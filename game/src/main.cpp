@@ -550,6 +550,12 @@ struct Options {
     float heroSkip = 0.0f;     // --hero-skip S: ... and run it S seconds on at once
     long spanAt = -1;          // --span-collapse FRAME bridge|el: bring down the nearest bridge deck or El bent (within 300 m)
     bool spanBridge = true;
+    long craterAt = -1;        // --crater FRAME X Z KG: a high-explosive charge on the ground there (for crater shots)
+    glm::vec2 craterSpot{0.0f};
+    float craterKg = 20.0f;
+    int craterStage = 0;
+    long facadeAt = -1;        // --facade-blast FRAME KG: a car bomb at the kerb by the nearest tall building (camera put across the street)
+    float facadeKg = 200.0f;       // --crater-stage S: then the city's response at once (0 open, 1 coned, 2 plated, 3 patched)
     long rebuildAt = -1;       // --rebuild FRAME STAGE: the nearest building wrecked and its rebuild at STAGE (0 debris .. 6 finishing)
     int rebuildStage = 0;
     bool rebuildGas = false;   // --rebuild-gas FRAME STAGE: the same for the nearest gas station
@@ -560,6 +566,8 @@ struct Options {
     float meltdownSkip = 0.0f;   // --meltdown-skip S: at --meltdown, run the reactor S of its seconds ahead at once
     long houseFireAt = -1;     // --house-fire FRAME: set the nearest breakable building on fire
     long fellAt = -1;          // --fell-trees FRAME: bring down the trees 45 m ahead of the view (falling across it)
+    long towerFireAt = -1;      // --tower-fire FRAME STOREY: the nearest framed building catches on that storey (+ --hero-skip S)
+    int towerFireFloor = 2;
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
     long pauseAt = -1;
@@ -974,6 +982,9 @@ Options parseOptions(int argc, char** argv)
             o.meltdownSpeed = std::max(0.1f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--pump-fire") && i + 1 < argc) {
             o.pumpFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--tower-fire") && i + 2 < argc) {
+            o.towerFireAt = std::strtol(argv[++i], nullptr, 10);
+            o.towerFireFloor = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--house-fire") && i + 1 < argc) {
             o.houseFireAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--fire-speed") && i + 1 < argc) {
@@ -1045,6 +1056,16 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--span-collapse") && i + 2 < argc) {
             o.spanAt = std::strtol(argv[++i], nullptr, 10);
             o.spanBridge = !std::strcmp(argv[++i], "bridge");
+        } else if (!std::strcmp(argv[i], "--crater") && i + 4 < argc) {
+            o.craterAt = std::strtol(argv[++i], nullptr, 10);
+            o.craterSpot.x = std::strtof(argv[++i], nullptr);
+            o.craterSpot.y = std::strtof(argv[++i], nullptr);
+            o.craterKg = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--facade-blast") && i + 2 < argc) {
+            o.facadeAt = std::strtol(argv[++i], nullptr, 10);
+            o.facadeKg = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--crater-stage") && i + 1 < argc) {
+            o.craterStage = int(std::strtol(argv[++i], nullptr, 10));
         } else {
             matched = false;
         }
@@ -3049,6 +3070,15 @@ int run(int argc, char** argv)
                               else
                                   frontEnd.dev().notify("No breakable building within 40 m (houses and walk-ups up to 4 floors)");
                           });
+            dev.addButton("WORLD", "Set the nearest tall building on fire",
+                          "Lights the third storey of the nearest framed building within 100 m (offices, towers, flats over shops, lofts). "
+                          "With sprinklers it stays in one room; without, it climbs floor by floor out of the windows until the "
+                          "fire department's standpipe attack gets on it.", [&] {
+                              if (sim.setNearestTowerOnFire(100.0f, 2))
+                                  frontEnd.dev().notify("Tower fire started: flashover in ~3-7 min unless the sprinklers get it");
+                              else
+                                  frontEnd.dev().notify("No framed building within 100 m");
+                          });
             dev.addButton("WORLD", "Set the nearest gas pump on fire",
                           "Knocks over the nearest gas pump (within 80 m) with its shear valve failed and lights the spill. "
                           "Propane cylinders vent and may rocket; a station with a bulk propane tank can BLEVE in 8-20 min "
@@ -5013,6 +5043,36 @@ int run(int argc, char** argv)
                     sim.update(still, sandbox::Simulation::kStep);
             }
         }
+        if (frame == opt.craterAt) {
+            const std::string what = sim.blowCraterAt(opt.craterSpot, opt.craterKg, opt.craterStage);
+            std::printf("Crater: %s\n", what.c_str());
+            if (opt.heroSkip > 0.0f)
+                sim.takeExplosions(); // the aftermath only: no fireball in the shot
+            if (opt.heroSkip > 0.0f) {
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
+        }
+        if (frame == opt.facadeAt) {
+            glm::vec3 at(0.0f), out(0.0f, 0.0f, 1.0f);
+            const std::string what = sim.blowFacadeNear(opt.facadeKg, 250.0f, &at, &out);
+            std::printf("Facade blast: %s\n", what.empty() ? "no tall building within 250 m" : what.c_str());
+            if (!what.empty()) {
+                if (opt.heroSkip > 0.0f) {
+                    sim.takeExplosions();
+                    sandbox::SimInput still;
+                    for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                        sim.update(still, sandbox::Simulation::kStep);
+                }
+                // A view from across the street, looking back up at the face (pass it to --camera).
+                const glm::vec3 side = glm::normalize(glm::cross(glm::vec3(0, 1, 0), out));
+                const glm::vec3 eye = at + out * 16.0f + side * 7.0f + glm::vec3(0.0f, 2.2f, 0.0f);
+                const glm::vec3 look = glm::normalize(at - out * 5.0f + glm::vec3(0.0f, 5.0f, 0.0f) - eye);
+                std::printf("Facade blast camera: --camera %.1f %.1f %.1f %.1f %.1f\n", eye.x, eye.y, eye.z,
+                            glm::degrees(std::atan2(look.x, -look.z)), glm::degrees(std::asin(look.y)));
+            }
+        }
         if (frame == opt.spanAt) {
             const std::string what = sim.bringDownNearestSpan(300.0f, opt.spanBridge);
             std::printf("Span collapse: %s\n", what.empty() ? "nothing within 300 m" : what.c_str());
@@ -5043,6 +5103,16 @@ int run(int argc, char** argv)
             sim.destruction().fireTimeScale = opt.fireTimeScale;
             if (!sim.setNearestBuildingOnFire(60.0f))
                 redline::log::warn("--house-fire: no breakable building within 60 m");
+        }
+        if (frame == opt.towerFireAt) {
+            sim.destruction().fireTimeScale = opt.fireTimeScale;
+            if (!sim.setNearestTowerOnFire(150.0f, opt.towerFireFloor))
+                redline::log::warn("--tower-fire: no framed building within 150 m");
+            else if (opt.heroSkip > 0.0f) {
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
         }
         // Buildings blown open or fallen: their chunks are drawn again without them.
         for (const redline::ChunkCoord& c : sim.takeChunkRebuilds())

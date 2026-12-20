@@ -384,6 +384,14 @@ public:
     const destruction::SpanSystem& spans() const { return *m_spans; }
     // Dev menu / --span-collapse: bring down the nearest bridge deck (bridge) or El bent within `reach` m. What, or empty.
     std::string bringDownNearestSpan(float reach, bool bridge);
+    // Dev / screenshots: a high-explosive charge of `kg` on the ground at p,
+    // then the city's response to the crater at `stage` (0 open .. 3 patched).
+    std::string blowCraterAt(glm::vec2 p, float kg, int stage);
+    // The nearest framed building (offices, towers, flats over shops) catches on storey `floor`.
+    bool setNearestTowerOnFire(float reach, int floor);
+    // A charge at the kerb in front of the nearest tall framed building with a
+    // street face (for facade shots). Empty when there's none within reach.
+    std::string blowFacadeNear(float kg, float reach, glm::vec3* charge = nullptr, glm::vec3* facing = nullptr);
     // Gas stations: spills, pool fires, propane cylinders, the bulk tank (fuel/).
     fuel::FuelSystem& fuel() { return *m_fuel; }
     const fuel::FuelSystem& fuel() const { return *m_fuel; }
@@ -727,6 +735,7 @@ private:
     static constexpr float kWakeFade = 1.5f;
     bool m_waking = false, m_wakePressed = false;
     float m_wokeAt = -100.0f;
+    bool m_blastFromCar = false; // blastAt is a car going up (its neighbours cook off)
     float m_time = 0.0f;
     uint32_t m_incident = 0;
     uint32_t m_weaponIncident = 0, m_shotIncident = 0;
