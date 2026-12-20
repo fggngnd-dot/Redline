@@ -91,6 +91,7 @@ private:
     bool m_carChase = false;
     float m_carFor = 0.0f, m_sneakFor = 0.0f, m_stealthHold = 0.0f;
     Intensity m_stealthLevel = Intensity::Calm;
+    float m_detection = 0.0f;
     // Exploring.
     float m_pieceLeft = 0.0f, m_quiet = 0.0f, m_gap = -1.0f;
     std::string m_exploreCue;

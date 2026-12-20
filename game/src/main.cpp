@@ -6357,6 +6357,9 @@ int run(int argc, char** argv)
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             gameMusic.enabled = settings.scoreInPlay;
+            if (missions) // a mission's start, pass and fail: the score's story stingers
+                for (const std::string& s : missions->takeMusic())
+                    gameMusic.storyStinger(s);
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);

@@ -127,9 +127,9 @@ int main()
         std::printf("%d check(s) failed\n", g_failed);
         return 1;
     }
-    // The exploring pieces (A8): each loads, every stem is exactly one loop long, and
-    // calm (on foot) and moving (driving) both have something playing.
-    for (const char* name : {"lake_effect", "sodium_lights", "squall"}) {
+    // The other pieces (A8, A9): each loads, every stem is exactly one loop long, and
+    // calm (on foot) and moving (driving, or squaring up for a fight) have something playing.
+    for (const char* name : {"lake_effect", "sodium_lights", "squall", "low_profile", "knuckles"}) {
         auto other = redline::audio::ScoreCue::load(bank, name);
         bool ok = other != nullptr && other->stems.size() >= 6 && other->bars >= 8;
         float calm = 0.0f, moving = 0.0f;
@@ -141,9 +141,15 @@ int main()
                 moving += s.level[1];
             }
         }
-        check(ok && calm > 2.0f && moving > calm * 0.9f, (std::string("the '") + name + "' cue loads, in step, calm and moving").c_str(),
+        // (a fight cue has no calm: it starts at tension)
+        check(ok && std::max(calm, moving) > 2.0f && moving > calm * 0.9f, (std::string("the '") + name + "' cue loads, in step, calm and moving").c_str(),
               double(calm));
     }
+    // The story stingers (A10): a bank of one-shots with no stems.
+    auto stings = redline::audio::ScoreCue::load(bank, "stings");
+    check(stings && stings->stems.empty() && stings->stinger("mission_start") && stings->stinger("mission_passed") &&
+              stings->stinger("mission_failed") && stings->stinger("reveal"),
+          "the story stingers load (assets/sounds/score/stings)");
     check(cue->bpm > 60.0f && cue->bpm < 200.0f && cue->beatsPerBar == 4 && cue->bars >= 8, "tempo and bars", cue->bpm);
     check(cue->stems.size() >= 8, "it has its stems", double(cue->stems.size()));
     const double loop = cue->loopFrames(48000.0f);
@@ -324,6 +330,11 @@ int main()
         k.detection = 0.8f;
         run(sneak, k, 0.5f);
         check(sneak.intensity() == Intensity::Action, "nearly seen: action", int(sneak.intensity()));
+        k.detection = 1.0f;
+        auto seen = run(sneak, k, 0.5f);
+        auto again = run(sneak, k, 1.0f);
+        check(std::count(seen.begin(), seen.end(), "spotted") == 1 && std::count(again.begin(), again.end(), "spotted") == 0,
+              "a meter fills: one 'spotted' stinger", double(seen.size()));
         k = MusicInput{};
         run(sneak, k, 3.0f);
         check(sneak.cue() == "low_profile", "standing up: it lingers a moment");
@@ -387,6 +398,23 @@ int main()
         voice->stinger("mission_passed");
         play(1.0);
         check(voice->stingersStarted() == st + 1, "a shared stinger plays over any cue", voice->stingersStarted());
+    }
+    // A story stinger with no score playing (the director between pieces) still sounds.
+    if (stings) {
+        redline::audio::AudioDevice mixer(false);
+        auto voice = std::make_shared<redline::audio::ScoreVoice>(&mixer);
+        mixer.add(voice);
+        voice->setStingerBank(stings);
+        voice->stinger("mission_passed");
+        std::vector<float> out, block(1024);
+        float loud = 0.0f;
+        for (int b = 0; b < int(2.0 * 48000.0 / 512.0); ++b) {
+            std::fill(block.begin(), block.end(), 0.0f);
+            mixer.mix(block.data(), 512);
+            for (float v : block)
+                loud = std::max(loud, std::abs(v));
+        }
+        check(voice->stingersStarted() == 1 && loud > 0.05f, "a story stinger plays over silence", loud);
     }
 
     // ---- The demo renders ----

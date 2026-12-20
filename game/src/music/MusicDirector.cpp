@@ -188,6 +188,12 @@ std::vector<std::string> MusicDirector::update(const MusicInput& in, float dt)
         }
     }
 
+    // Spotted while sneaking: a meter fills (someone has seen Teo) and the stealth
+    // cue gives a cold stab, once until the meters fall back.
+    if (mood == Mood::Stealth && in.detection >= 0.95f && m_detection < 0.95f && stingers.empty())
+        stingers.push_back("spotted");
+    m_detection = in.detection;
+
     m_mood = mood;
     if (level == Intensity::Out && cue.empty())
         cue = m_cue; // fade the cue that's playing
