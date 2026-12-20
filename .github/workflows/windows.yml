@@ -98,7 +98,7 @@ jobs:
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
             @{ name = "dev-menu";      args = "--textures 512 --menu dev" },
-            @{ name = "dlss-path-emulated"; args = "--textures 512 --dlss balanced --dof 6 8"; dlss = $true }, # the renderer's DLSS path (render size, motion vectors, post at window size) with a plain stretch: WARP has no DLSS
+            @{ name = "dlss-path-emulated"; args = "--textures 512 --dlss balanced --dof 6 8 --frame-gen 3 --reflex 2"; dlss = $true }, # Frame Generation asked for but not on WARP (must fall back quietly); the renderer's DLSS path (render size, motion vectors, post at window size) with a plain stretch: WARP has no DLSS
             @{ name = "noon-sm5-fxc";  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
             @{ name = "noon-ray-traced-ao"; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO
             @{ name = "walk-up-demolished"; args = "--textures 512 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --demolish 2" }, # breakable building drawn as chunks, dust
@@ -107,6 +107,7 @@ jobs:
             @{ name = "gas-station-fire"; args = "--textures 512 --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1" }, # forecourt, canopy, pool fire on the concrete, black smoke
             @{ name = "kaskaw-point"; args = "--textures 512 --player-at 5800 1250 45 --camera 5750 90 1300 45 -6" }, # the nuclear plant: cooling towers steaming
             @{ name = "unit-0-meltdown"; args = "--textures 512 --player-at 6450 1000 35 --camera 6510 35 960 32 -10 --meltdown 1 --meltdown-skip 16500" }, # Unit 0 blown open, steam out of the wreck
+            @{ name = "car-bomb-corner"; args = "--textures 512 --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20" }, # D8: 20 kg charge at a corner, fireball, the block's windows blown out
             @{ name = "walk-up-rebuild"; args = "--textures 512 --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4" }, # a wrecked walk-up being rebuilt: fence, footings, concrete frame, hoist
             @{ name = "teo-phone-texts"; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
             @{ name = "teo-phone-photo"; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)

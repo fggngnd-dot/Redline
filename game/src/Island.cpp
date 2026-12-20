@@ -586,6 +586,22 @@ float Island::cliffHeight(glm::vec2 p, float* rockyOut) const
     return cliffTop;
 }
 
+float Island::saltMarshWeight(const IsleField& isle, bool oceanSide, float ocean, float flat) const
+{
+    if (isle.index >= 0 && islandshape::isles()[size_t(isle.index)].kind == IsleKind::Barrier && isle.d > -1300.0f && oceanSide &&
+        ocean > 0.0f)
+        return smooth(280.0f, 50.0f, ocean) * (1.0f - flat);
+    return 0.0f;
+}
+
+float Island::saltMarsh(glm::vec2 p) const
+{
+    const float ocean = mainlandDistance(p), lake = lakeDistance(p);
+    if (ocean <= 0.0f)
+        return 0.0f;
+    return saltMarshWeight(isleField(p), ocean < lake, ocean, flatness(p));
+}
+
 float Island::baseHeight(glm::vec2 p) const
 {
     const auto seed = uint32_t(m_seed);
@@ -633,9 +649,8 @@ float Island::baseHeight(glm::vec2 p) const
     const IsleField isle = isleField(p);
     // Salt marsh: the mainland's low shore behind the barrier islands, cut
     // by meandering tidal creeks.
-    if (isle.index >= 0 && islandshape::isles()[size_t(isle.index)].kind == IsleKind::Barrier && isle.d > -1300.0f &&
-        oceanSide && ocean > 0.0f) {
-        const float w = smooth(280.0f, 50.0f, ocean) * (1.0f - flat);
+    {
+        const float w = saltMarshWeight(isle, oceanSide, ocean, flat);
         if (w > 0.0f) {
             const float n = std::abs(fbm(p / 120.0f, seed + 64, 3) - 0.5f);
             const float creek = smooth(0.035f, 0.005f, n);

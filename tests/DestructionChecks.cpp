@@ -32,6 +32,7 @@
 #include "destruction/BuildingFire.h"
 #include "destruction/Convex.h"
 #include "destruction/DestructionSystem.h"
+#include "destruction/Blast.h"
 #include "destruction/DestructionView.h"
 #include "destruction/Structure.h"
 #include "fuel/Forecourt.h"
@@ -1089,6 +1090,210 @@ int main()
                 hurt.update(idle, Simulation::kStep);
             std::printf("    standing inside a walk-up as it falls: health %.0f -> %.0f\n", before, hurt.health());
             check(hurt.health() < before, "standing under it as it falls hurts", hurt.health());
+        }
+    }
+
+    // Explosives in play (D8): grenades, sticky charges and rockets go
+    // through the same blast path, sized by their charge.
+    {
+        std::printf("Explosives:\n");
+        check(overpressureKpa(0.25f, 19.0f) > 3.0f && overpressureKpa(0.25f, 19.0f) < 4.5f, "a grenade breaks glass out to ~19 m",
+              overpressureKpa(0.25f, 19.0f));
+        check(std::abs(rangeForKpa(chargeForRadius(9.0f), 20.0f) - 9.0f) < 0.05f, "the old 9 m car blast round-trips through the charge",
+              rangeForKpa(chargeForRadius(9.0f), 20.0f));
+        check(rangeForKpa(200.0f, kWallsFail) > 20.0f, "a car bomb fails walls 20+ m away", rangeForKpa(200.0f, kWallsFail));
+        Simulation ex(world);
+        ex.trafficEnabled = false;
+        ex.pedestriansEnabled = false;
+        // A clear line to a building's wall: from 25 m out on each side, the first that hits its footprint.
+        auto clearShot = [&](const Found& f, glm::vec3& from, glm::vec3& at) {
+            StructureSpec sp;
+            breakableBuilding(f.plan, f.l, kerb, &sp);
+            const glm::vec2 c = (sp.lo + sp.hi) * 0.5f;
+            const glm::vec2 dirs[4] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+            for (const glm::vec2& d : dirs) {
+                const glm::vec3 a{c.x + d.x * 25.0f, sp.baseY + 3.0f, c.y + d.y * 25.0f};
+                const glm::vec3 b{c.x, sp.baseY + 3.0f, c.y};
+                const redline::physics::RayHit h = ex.physics().castRay(a, b);
+                if (!h.hit)
+                    continue;
+                const glm::vec2 hp{h.point.x, h.point.z};
+                const glm::vec2 q = glm::clamp(hp, sp.lo, sp.hi);
+                if (glm::length(hp - q) < 0.6f) {
+                    from = a;
+                    at = h.point;
+                    return true;
+                }
+            }
+            return false;
+        };
+        ex.dropPlayerAt(mid.x, house.l.z0 - 30.0f, 0.0f);
+        for (int i = 0; i < 30; ++i)
+            ex.update(idle, Simulation::kStep);
+        DestructionSystem& xd = ex.destruction();
+        glm::vec3 from, at;
+        if (clearShot(house, from, at)) {
+            const glm::vec3 out = glm::normalize(from - at);
+            // A grenade lobbed to land ~8 m short of the wall: it goes off in ~4-5 s and breaks no walls.
+            const glm::vec3 land = at + out * 8.0f;
+            ex.combat().launch(combat::WeaponId::Grenade, land + glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f));
+            int steps = 0;
+            while (!ex.combat().ordnance().empty() && steps < 60 * 8) {
+                ex.update(idle, Simulation::kStep);
+                ++steps;
+            }
+            const float fuse = float(steps) / 60.0f;
+            check(fuse > 3.9f && fuse < 5.0f, "a grenade goes off 4-5 s after it leaves the hand", fuse);
+            check(xd.structures().empty(), "8 m from a house it breaks no walls", double(xd.structures().size()));
+            // A sticky charge thrown at the wall from 4 m: it sticks, waits, and G sets it off.
+            ex.combat().launch(combat::WeaponId::Sticky, at + out * 4.0f, -out * 9.0f + glm::vec3(0.0f, 1.0f, 0.0f));
+            for (int i = 0; i < 60; ++i)
+                ex.update(idle, Simulation::kStep);
+            check(ex.combat().stickiesPlaced() == 1 && !ex.combat().ordnance().empty() && ex.combat().ordnance()[0].stuck,
+                  "a sticky charge sticks to the wall", double(ex.combat().stickiesPlaced()));
+            SimInput boom;
+            boom.combat.detonate = true;
+            ex.update(boom, Simulation::kStep);
+            check(ex.combat().stickiesPlaced() == 0, "the detonator sets it off", double(ex.combat().stickiesPlaced()));
+            for (int i = 0; i < 60 * 3; ++i)
+                ex.update(idle, Simulation::kStep);
+            const float after = xd.structures().empty() ? 1.0f : xd.structures()[0].structure->standingFraction();
+            std::printf("    sticky on the house wall: %zu woken, standing %.3f\n", xd.structures().size(), after);
+            check(xd.structures().size() == 1 && after < 0.99f, "a charge on the wall blows a hole in the house", after);
+            size_t scorch = 0, pocks = 0;
+            for (const BlastMark& m : xd.marks().marks()) {
+                scorch += m.kind == MarkKind::Scorch ? 1 : 0;
+                pocks += m.kind == MarkKind::Pocks ? 1 : 0;
+            }
+            std::printf("    marks round it: %zu (%zu soot, %zu fragment pocks)\n", xd.marks().marks().size(), scorch, pocks);
+            check(scorch > 0, "the blast leaves soot on the ground and walls round it", double(scorch));
+            check(pocks > 0, "and fragment pocks", double(pocks));
+        } else {
+            check(false, "a clear line to the house's wall", 0.0);
+        }
+        bool walkupShot = false;
+        if (walkup.lot >= 0) {
+            // Over to the walk-up (its streets have to stream in before anything can hit them).
+            ex.dropPlayerAt((walkup.l.x0 + walkup.l.x1) * 0.5f, walkup.l.z0 - 30.0f, 0.0f);
+            for (int i = 0; i < 60; ++i)
+                ex.update(idle, Simulation::kStep);
+            walkupShot = clearShot(walkup, from, at);
+            check(walkupShot, "a clear line to the walk-up's wall", walkupShot ? 1.0 : 0.0);
+        }
+        if (walkupShot) {
+            const size_t before = xd.structures().size();
+            const glm::vec3 dir = glm::normalize(at - from);
+            ex.combat().launch(combat::WeaponId::Rocket, from, dir * 117.0f);
+            for (int i = 0; i < 60 * 3; ++i)
+                ex.update(idle, Simulation::kStep);
+            float after = 1.0f;
+            for (const LiveStructure& s : xd.structures())
+                if (s.structure->spec().id == walkup.l.seed)
+                    after = s.structure->standingFraction();
+            std::printf("    rocket into the walk-up: %zu -> %zu woken, standing %.3f\n", before, xd.structures().size(), after);
+            check(xd.structures().size() > before && after < 0.995f, "a rocket blows a hole in a walk-up", after);
+            check(after > 0.6f, "one rocket doesn't bring a walk-up down", after);
+        }
+    }
+
+    // Windows on every building (GlassSystem).
+    {
+        std::printf("Glass:\n");
+        // A shop or office building near the middle of town (not one of the breakable ones the tests above blew up).
+        std::vector<WindowPane> panes;
+        Found gl;
+        const int nb = w.blocksPerSide();
+        for (int r = 0; r < nb && gl.lot < 0; ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r && gl.lot < 0; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r && gl.lot < 0; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 0 || bz < 0 || bx >= nb || bz >= nb ||
+                        w.blockKind(bx, bz) != BlockKind::Urban)
+                        continue;
+                    const BlockPlan plan = w.planBlock(bx, bz);
+                    for (size_t i = 0; i < plan.lots.size() && gl.lot < 0; ++i) {
+                        if (plan.lots[i].house || breakableBuilding(plan, plan.lots[i], kerb, nullptr))
+                            continue;
+                        windowPanes(plan, plan.lots[i], kerb, panes);
+                        if (panes.size() > 20) {
+                            gl.bx = bx;
+                            gl.bz = bz;
+                            gl.lot = int(i);
+                            gl.l = plan.lots[i];
+                            gl.plan = plan;
+                        }
+                    }
+                }
+        check(panes.size() > 20, "a city building's windows are found as panes", double(panes.size()));
+        if (!panes.empty()) {
+            const WindowPane& p = panes[0];
+            const glm::vec3 c = (p.corner[0] + p.corner[2]) * 0.5f;
+            const float front = GlassSystem::loadOn(p, c + p.normal * 10.0f, 1.0f);
+            const float back = GlassSystem::loadOn(p, c - p.normal * 10.0f, 1.0f);
+            check(front > back * 3.0f, "a pane facing the blast takes far more than one behind its building", front / std::max(back, 1e-3f));
+            float lo = 99.0f, hi = 0.0f;
+            for (size_t i = 0; i < panes.size(); ++i) {
+                lo = std::min(lo, GlassSystem::strengthOf(panes[i], gl.l.seed, i));
+                hi = std::max(hi, GlassSystem::strengthOf(panes[i], gl.l.seed, i));
+            }
+            std::printf("    %zu panes, they fail between %.1f and %.1f kPa\n", panes.size(), lo, hi);
+            check(lo >= 1.5f && hi <= 11.0f && hi > lo + 1.0f, "window glass fails at a spread of a few kPa", hi - lo);
+            GlassSystem gs(world);
+            // A 2.5 kg charge going off 12 m out from the facade.
+            gs.blast(c + p.normal * 12.0f + glm::vec3(0.0f, -c.y + kerb + 0.5f, 0.0f), chargeForRadius(9.0f));
+            int steps = 0;
+            double worst = 0.0;
+            while (gs.busy() && steps < 600) {
+                const auto t0 = std::chrono::steady_clock::now();
+                gs.step(1.0f / 60.0f, c);
+                worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                ++steps;
+            }
+            const int broken = gs.brokenPanes();
+            std::printf("    a 2.5 kg charge 12 m out: %d panes broken around it in %d steps, worst step %.2f ms\n", broken, steps, worst);
+            check(broken > 3, "a charge across the street blows windows in", double(broken));
+            check(gs.takeBreaks().size() >= 1, "...and says where (sound, falling glass)", 1.0);
+            std::ostringstream out;
+            gs.save(out);
+            GlassSystem loaded(world);
+            std::istringstream in(out.str());
+            std::string line;
+            while (std::getline(in, line))
+                loaded.loadLine(line);
+            check(loaded.brokenPanes() == broken, "broken windows are saved and loaded", double(loaded.brokenPanes()));
+            const glm::vec3 far = c + glm::vec3(500.0f, 0.0f, 0.0f);
+            gs.step(GlassSystem::kBoardAfter + 5.0f, c); // watched: nothing changes close by
+            auto boardedNear = [&](bool nearOnly) {
+                int b = 0;
+                for (const auto& kv : gs.lots()) {
+                    const glm::vec3 d = kv.second->centre - c;
+                    if (nearOnly && glm::length(glm::vec2(d.x, d.z)) >= GlassSystem::kOutOfSight)
+                        continue;
+                    for (PaneState st : kv.second->state)
+                        b += st == PaneState::Boarded ? 1 : 0;
+                }
+                return b;
+            };
+            check(boardedNear(true) == 0, "nobody boards up windows while you watch", double(boardedNear(true)));
+            gs.step(1.0f, far);
+            check(boardedNear(false) == broken, "out of sight, the holes are boarded up", double(boardedNear(false)));
+            gs.step(GlassSystem::kGlazeAfter, far);
+            check(gs.brokenPanes() == 0, "and later the glass is put back", double(gs.brokenPanes()));
+            // A car bomb downtown-size charge: lots of glass, still within the frame budget.
+            GlassSystem big(world);
+            big.blast(c + p.normal * 20.0f + glm::vec3(0.0f, -c.y + kerb + 0.8f, 0.0f), 200.0f);
+            steps = 0;
+            worst = 0.0;
+            while (big.busy() && steps < 1200) {
+                const auto t0 = std::chrono::steady_clock::now();
+                big.step(1.0f / 60.0f, c);
+                worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                ++steps;
+            }
+            std::printf("    a 200 kg car bomb: %d panes on %zu lots in %.1f s, worst step %.2f ms\n", big.brokenPanes(), big.lots().size(),
+                        float(steps) / 60.0f, worst);
+            check(big.brokenPanes() > broken * 4, "a car bomb blows out windows for blocks", double(big.brokenPanes()));
+            // ~6 ms alone on the cloud CPU; shared CI runners run slower and in bursts, so this only catches a real stall.
+            check(worst < 30.0, "without a stall (worst step under 30 ms, ~6 ms on an idle cloud CPU)", worst);
         }
     }
 

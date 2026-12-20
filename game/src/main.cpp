@@ -57,6 +57,8 @@
 
 #include "CarAudio.h"
 #include "WorldAudio.h"
+#include "acoustics/SceneAcoustics.h"
+#include "weather/WeatherSystem.h"
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
@@ -102,6 +104,7 @@
 #include "Grass.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
+#include "trees/Rocks.h"
 #include "trees/Undergrowth.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
@@ -334,6 +337,7 @@ bool writeRadioDemo(const std::string& path)
 //   --shove-player-at N S      shove the player sideways at S m/s worth (stagger, or down)
 //   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
+//   --charge KG                ...as a high-explosive charge of KG kg TNT (grenade 0.25, rocket 0.7, car bomb 200)
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
@@ -394,6 +398,8 @@ bool writeRadioDemo(const std::string& path)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
+//   --acoustics-demo FILE.wav  write the 3D sound demo (siren passing, steps circling, a shot behind a wall), then quit
+//   --acoustics-demo-phones FILE.wav  the same through the headphone head model
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
 //   --aim                      hold the aim button
@@ -506,6 +512,8 @@ struct Options {
     int walk = 0;
     long ragdollAt = -1;
     long blastAt = -1;
+    float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
+    std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
@@ -577,6 +585,8 @@ struct Options {
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    int frameGen = -1;                 // --frame-gen 1-4 (frames shown per rendered one; 1 = off); -1 = the setting
+    int reflex = -1;                   // --reflex 0|1|2; -1 = the setting
     int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
@@ -598,6 +608,8 @@ struct Options {
     bool mute = false;
     std::string audioDemo;
     std::string gunAudioDemo;
+    std::string acousticsDemo;
+    bool acousticsDemoPhones = false;
     std::string radioDemo;
     bool radio = true;
     bool subtitles = false;
@@ -778,6 +790,11 @@ Options parseOptions(int argc, char** argv)
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
+            o.chargeKg = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2000.0f);
+        } else if (!std::strcmp(argv[i], "--blast-spot") && i + 2 < argc) {
+            o.blastSpot = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
         } else if (!std::strcmp(argv[i], "--blast-ahead") && i + 1 < argc) {
             o.blastAhead = std::clamp(std::strtof(argv[++i], nullptr), 1.0f, 200.0f);
         } else if (!std::strcmp(argv[i], "--fall") && i + 1 < argc) {
@@ -850,6 +867,10 @@ Options parseOptions(int argc, char** argv)
             o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--frame-gen") && i + 1 < argc) {
+            o.frameGen = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 4);
+        } else if (!std::strcmp(argv[i], "--reflex") && i + 1 < argc) {
+            o.reflex = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2);
         } else if (!std::strcmp(argv[i], "--dlss") && i + 1 < argc) {
             static const char* const names[] = {"off", "dlaa", "quality", "balanced", "performance", "ultra"};
             const char* v = argv[++i];
@@ -917,6 +938,9 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
+        } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones")) && i + 1 < argc) {
+            o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
+            o.acousticsDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--gun-audio-demo") && i + 1 < argc) {
             o.gunAudioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--weapon") && i + 1 < argc) {
@@ -1464,6 +1488,11 @@ int run(int argc, char** argv)
         redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
         return ok ? 0 : 1;
     }
+    if (!opt.acousticsDemo.empty()) {
+        const bool ok = sandbox::renderAcousticsDemo(opt.acousticsDemo, opt.acousticsDemoPhones);
+        redline::log::info(ok ? "Wrote " + opt.acousticsDemo : "Could not write " + opt.acousticsDemo);
+        return ok ? 0 : 1;
+    }
     if (!opt.gunAudioDemo.empty()) {
         const bool ok = sandbox::combat::renderGunAudioDemo(opt.gunAudioDemo);
         redline::log::info(ok ? "Wrote " + opt.gunAudioDemo : "Could not write " + opt.gunAudioDemo);
@@ -1584,6 +1613,7 @@ int run(int argc, char** argv)
     // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
     sandbox::trees::TreeField trees;
     sandbox::trees::UndergrowthField undergrowth; // ferns, shrubs, saplings, fallen leaves
+    sandbox::trees::RockField rocks;              // boulders, slabs, crags, scree
     sandbox::ClutterField clutter;
 
     uint64_t seed = opt.seed;
@@ -1599,6 +1629,8 @@ int run(int argc, char** argv)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
     sim.trafficEnabled = opt.traffic;
     sim.blastAhead = opt.blastAhead;
+    sim.blastSpot = opt.blastSpot;
+    sim.blastChargeKg = opt.chargeKg;
     sim.pedestriansEnabled = opt.people;
     sim.setTime(opt.clock);
 
@@ -1825,6 +1857,9 @@ int run(int argc, char** argv)
         audio = std::make_unique<redline::audio::AudioDevice>(false);
     else
         audio = std::make_unique<redline::audio::AudioDevice>();
+    // How sounds reach the ears: direction, the air, walls in the way (acoustics/SceneAcoustics.h).
+    sandbox::SceneAcoustics sceneAcoustics;
+    sceneAcoustics.makeCurrent();
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
@@ -2172,6 +2207,8 @@ int run(int argc, char** argv)
         renderer.lensEffects = settings.lensEffects && opt.lens;
         renderer.renderScale = opt.renderScale > 0.0f ? opt.renderScale : renderScaleFor(settings.renderScale);
         renderer.dlssMode = opt.dlss >= 0 ? opt.dlss : settings.dlss;
+        renderer.frameGeneration = opt.frameGen >= 1 ? opt.frameGen : settings.frameGeneration + 1;
+        renderer.reflexMode = opt.reflex >= 0 ? opt.reflex : settings.reflex;
         {
             static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
             const bool on = settings.volumetricLight && opt.volumetrics;
@@ -3120,6 +3157,24 @@ int run(int argc, char** argv)
                               renderer.dlssSupported ? "" : (renderer.dlssStatus + ")").c_str());
                 out.push_back(v);
             }
+            // DLSS Frame Generation and Reflex.
+            {
+                const char* reflex = !renderer.reflexSupported ? "n/a"
+                                     : renderer.reflexMode == 2 ? "on + boost"
+                                     : renderer.reflexMode == 1 || rs.frameGenMultiplier > 1 ? "on" : "off";
+                std::string fg;
+                if (!renderer.frameGenSupported)
+                    fg = "n/a (" + (renderer.frameGenStatus.empty() ? std::string("not on this renderer") : renderer.frameGenStatus) + ")";
+                else if (rs.frameGenMultiplier > 1)
+                    fg = std::to_string(rs.frameGenMultiplier) + "x";
+                else
+                    fg = renderer.frameGeneration > 1 ? "paused" : "off";
+                if (renderer.frameGenSupported)
+                    fg += " (up to " + std::to_string(renderer.frameGenMax) + "x)";
+                if (rs.framesPresented > 0)
+                    fg += ", " + std::to_string(rs.framesPresented) + " frames shown";
+                out.push_back("Frame Gen: " + fg + ", Reflex " + reflex);
+            }
             return out;
         };
     }
@@ -3367,6 +3422,9 @@ int run(int argc, char** argv)
             reloadHandlingNow();
         if (populationWatch.changed(window.time()))
             reloadPopulationNow();
+        // Reflex: wait here (not after the frame is built) until the best moment to
+        // read input, so the frame reaches the screen with the least lag.
+        renderer.beginFrame();
         redline::profile::beginFrame();
         const double now = window.time();
         const float rawDt = float(now - lastTime);
@@ -3546,6 +3604,7 @@ int run(int argc, char** argv)
             grass.clear();
             trees.clear();
             undergrowth.clear();
+            rocks.clear();
             clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
@@ -4264,7 +4323,7 @@ int run(int argc, char** argv)
                 in.crouch = true;
             in.jump = window.wasKeyPressed(redline::Key::Space);
             in.toggleRagdoll = window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat());
-            in.dropProp = window.wasKeyPressed(redline::Key::G);
+            in.dropProp = window.wasKeyPressed(redline::Key::G) && !sandbox::combat::CombatView::detonateKeyTaken(sim.combat());
             if (opt.walk > 0) {
                 in.move.y = 1.0f;
                 in.walk = opt.walk == 1;
@@ -4749,6 +4808,17 @@ int run(int argc, char** argv)
         const glm::vec3 viewFwd = cinematic ? cinema.forward() : playFwd;
         liveCamera = viewPos;
         liveForward = viewFwd;
+        // Where every sound this frame is heard from: the camera's ears, the air
+        // (temperature and how damp it is) and what stands in the way (acoustics/SceneAcoustics.h).
+        {
+            const sandbox::weather::WeatherHere air = sim.weather().at(viewPos);
+            // No humidity in the weather model yet: damp in rain and fog, drier in the cold.
+            const float humidity = std::clamp(55.0f + 40.0f * std::min(1.0f, air.rainRate / 4.0f) + 40.0f * air.fog -
+                                                  std::max(0.0f, -air.temperature) * 1.0f,
+                                              20.0f, 100.0f);
+            sceneAcoustics.update(viewPos, viewFwd, glm::vec3(0.0f, 1.0f, 0.0f), air.temperature, humidity, &sim.physics(),
+                                  world.world.get(), paused ? 0.0f : dt);
+        }
 
         // Weapons: effects, sounds, and the recoil kick for the camera.
         std::vector<sandbox::CarTyreEvent> tyreEventsThisFrame; // bursts, shreds, kerb trips (seen here, heard below)
@@ -5444,6 +5514,8 @@ int run(int argc, char** argv)
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
             undergrowth.draw(viewPos, instances, environment.time, forcedWind);
+            rocks.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
+            rocks.draw(viewPos, instances);
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
             if (treeLog && frame % 30 == 0) {
                 const auto& ts = trees.stats();
@@ -5452,6 +5524,8 @@ int run(int argc, char** argv)
                             ts.farTriangles, ts.shaking);
                 const auto& us = undergrowth.stats();
                 std::printf("undergrowth: %zu blocks, %zu plants, %zu drawn\n", us.blocks, us.plants, us.drawn);
+                const auto& rs = rocks.stats();
+                std::printf("rocks: %zu blocks, %zu rocks, %zu drawn (%zu crags), %zu cliff faces\n", rs.blocks, rs.rocks, rs.drawn, rs.crags, rs.cliffs);
             }
         }
         if (opt.clutter) {
@@ -5905,6 +5979,8 @@ int run(int argc, char** argv)
             }
             // Cutscenes look shot on film: a little grain even with the setting off.
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
+            // Frame Generation only while the world is on screen and moving.
+            renderer.gameFrames = !paused && frontEnd.playing();
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
             // A photo was taken this frame: into the gallery, and onto the disk (in the background).
@@ -5973,7 +6049,7 @@ int run(int argc, char** argv)
                     trauma.felt(e.position, viewPos, 0.12f, 30.0f);
                 }
                 const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
-                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : 4;
+                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }

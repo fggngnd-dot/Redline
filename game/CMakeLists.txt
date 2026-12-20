@@ -52,8 +52,10 @@ add_library(RedlineGame STATIC
     src/motion/Motion.h
     src/CarAudio.cpp
     src/WorldAudio.cpp
+    src/acoustics/SceneAcoustics.cpp
     src/CarAudio.h
     src/WorldAudio.h
+    src/acoustics/SceneAcoustics.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -80,6 +82,7 @@ add_library(RedlineGame STATIC
     src/Island.cpp
     src/IslandShape.cpp
     src/coast/CoastFeatures.cpp
+    src/coast/CoastHouses.cpp
     src/Island.h
     src/Landmarks.cpp
     src/buildings/Buildings.cpp
@@ -117,6 +120,8 @@ add_library(RedlineGame STATIC
     src/trees/Species.cpp
     src/trees/Species.h
     src/trees/TreeSpots.cpp
+    src/trees/Rocks.cpp
+    src/trees/Rocks.h
     src/trees/Undergrowth.cpp
     src/trees/Undergrowth.h
     src/trees/TreeSpots.h
@@ -266,6 +271,10 @@ add_library(RedlineGame STATIC
     src/destruction/Convex.cpp
     src/destruction/Convex.h
     src/destruction/Structure.cpp
+    src/destruction/Blast.cpp
+    src/destruction/GlassSystem.cpp
+    src/destruction/GlassView.cpp
+    src/destruction/BlastMarks.cpp
     src/destruction/Structure.h
     src/destruction/DestructionSystem.cpp
     src/destruction/DestructionSystem.h

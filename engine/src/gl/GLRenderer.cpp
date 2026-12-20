@@ -138,6 +138,7 @@ GLRenderer::GLRenderer(Window& window)
     if (!window.hasOpenGL())
         throw std::logic_error("GLRenderer needs a window made with WindowSettings::openGL = true");
     dlssStatus = "needs the Direct3D 12 renderer";
+    frameGenStatus = "needs the Direct3D 12 renderer";
     m_deviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     const auto shaderStart = std::chrono::steady_clock::now();
     m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "lit");

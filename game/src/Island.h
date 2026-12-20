@@ -77,6 +77,9 @@ public:
     RiverInfo river(glm::vec2 p) const;
     // 0 in the lowlands, 1 high in the mountains (for rock and snow).
     float mountainAmount(glm::vec2 p) const;
+    // How much of the salt marsh behind the Outer Blanks is here (0..1): the
+    // mainland's low shore with its tidal creeks (cordgrass country).
+    float saltMarsh(glm::vec2 p) const;
 
     // Rivers as world-space polylines (for bridges and walls).
     struct River {
@@ -146,7 +149,8 @@ private:
     std::vector<Valley> m_valleys;
     // How much an island town levels the island's ground here (0..1).
     float isleFlatness(glm::vec2 p) const;      // 1 = keep flat (towns), 0 = hills allowed
-    float baseHeight(glm::vec2 p) const;    // the land before lakes and streams are cut
+    float baseHeight(glm::vec2 p) const;
+    float saltMarshWeight(const IsleField& isle, bool oceanSide, float ocean, float flat) const;    // the land before lakes and streams are cut
     float carveTarns(glm::vec2 p, float h) const;
     float carveStreams(glm::vec2 p, float h) const;
     void placeTarns();

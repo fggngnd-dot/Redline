@@ -44,7 +44,7 @@ public:
     enum class Sound {
         PistolShot, SmgShot, RifleShot, ShotgunShot, DryClick, MagOut, MagIn, SlideRack, ShellIn, Holster,
         Ricochet, ImpactHard, ImpactMetal, ImpactGlass, TyrePop, ImpactFlesh, Whoosh, BigWhoosh, Punch, BatHit,
-        KnifeHit, Casing, ShellCasing, Pump, Count
+        KnifeHit, Casing, ShellCasing, Pump, RocketLaunch, PinPull, Spoon, GrenadeBounce, Detonator, StickySlap, Count
     };
     // The recordings' name in assets/sounds ("guns/pistol" -> guns/pistol_1.flac, _2...).
     static const char* recording(Sound sound);

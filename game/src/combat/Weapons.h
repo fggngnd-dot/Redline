@@ -8,11 +8,13 @@
 
 namespace sandbox::combat {
 
-enum class WeaponId { Fists, Knife, Bat, Pistol, Smg, Rifle, Shotgun, HuntingRifle, Bow, Count };
+enum class WeaponId { Fists, Knife, Bat, Pistol, Smg, Rifle, Shotgun, HuntingRifle, Bow, Grenade, Sticky, Rocket, Count };
 constexpr int kWeaponCount = int(WeaponId::Count);
 
 // How the weapon is held, which decides the arm pose.
-enum class HoldStyle { Empty, Knife, Bat, Pistol, LongGun, Bow };
+// Throw: something small in the right hand, wound up overhand and let go.
+// Launcher: a tube on the right shoulder.
+enum class HoldStyle { Empty, Knife, Bat, Pistol, LongGun, Bow, Throw, Launcher };
 
 struct WeaponInfo {
     const char* name;     // on the weapon wheel
@@ -42,9 +44,16 @@ struct WeaponInfo {
 };
 
 const WeaponInfo& weaponInfo(WeaponId id);
-inline bool isFirearm(WeaponId id) { return weaponInfo(id).magazine > 0; } // (the bow counts: it has arrows to nock)
-// Weapons that shoot something you can watch fly (arrows), rather than a bullet that lands at once.
-inline bool isProjectile(WeaponId id) { return id == WeaponId::Bow; }
+// Has rounds to load (guns, the bow's arrows, grenades in the pouch, rockets).
+inline bool usesAmmo(WeaponId id) { return weaponInfo(id).magazine > 0; }
+// A gun (the bow counts: it has arrows to nock); explosives don't: nobody
+// wrestles a grenade off you or picks a dropped one up to shoot with.
+inline bool isFirearm(WeaponId id) { return usesAmmo(id) && weaponInfo(id).cls != WeaponClass::Explosive; }
+inline bool isExplosive(WeaponId id) { return weaponInfo(id).cls == WeaponClass::Explosive; }
+// Thrown by hand (a swing, let go part way through it).
+inline bool isThrown(WeaponId id) { return id == WeaponId::Grenade || id == WeaponId::Sticky; }
+// Weapons that shoot something you can watch fly (arrows, rockets), rather than a bullet that lands at once.
+inline bool isProjectile(WeaponId id) { return id == WeaponId::Bow || id == WeaponId::Rocket; }
 // Aiming looks through a scope.
 inline bool hasScope(WeaponId id) { return id == WeaponId::HuntingRifle; }
 

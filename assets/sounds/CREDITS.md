@@ -251,6 +251,19 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | construction/framing | [hammering nail](https://freesound.org/people/13FPansk%C3%A1_Tolar_David/sounds/378684/) | 13FPanská_Tolar_David | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | construction/framing | [Nail gun bangs distant urban construction 77mel 190917.flac](https://freesound.org/people/TRP/sounds/574283/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | construction/site_bed | [R05-20-Construction Site.wav](https://freesound.org/people/craigsmith/sounds/479535/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/rocket_launch | [rpg launcher  three shots.wav](https://freesound.org/people/klangfabrik/sounds/249298/) | klangfabrik | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pin_pull, guns/spoon | [Grenade pin pull.flac](https://freesound.org/people/CGEffex/sounds/93837/) | CGEffex | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/grenade_bounce | [Tossing grenade onto cement.flac](https://freesound.org/people/CGEffex/sounds/93839/) | CGEffex | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/detonator | [MECHClik_Plastic Button on off remote_SonicAgency.wav](https://freesound.org/people/afectos.de.sonido/sounds/615059/) | afectos.de.sonido | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/detonator | [Remotecontrol_Button_1_Click](https://freesound.org/people/hanasmusic/sounds/841491/) | hanasmusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/sticky_slap | [LIQImpt_clay soft slaps_Funky Audio_FASS.wav](https://freesound.org/people/Funky_Audio/sounds/696020/) | Funky_Audio | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_break | [window breaking](https://freesound.org/people/RangoAnimations/sounds/613879/) | RangoAnimations | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_break | [Glass Break](https://freesound.org/people/unfa/sounds/221528/) | unfa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_break | [Glass Shatter 1](https://freesound.org/people/lurpsis/sounds/444134/) | lurpsis | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_break | [window break with axe glass shatter in trailer.wav](https://freesound.org/people/kyles/sounds/452667/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_break | [window break glass shatter ext perspective trailer.wav](https://freesound.org/people/kyles/sounds/452666/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_shards | [Shards of glass 2](https://freesound.org/people/cb9382/sounds/883996/) | cb9382 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_shards | [Glass Shattering and Falling](https://freesound.org/people/221Beimesche/sounds/336425/) | 221Beimesche | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/lock | [Small_Flashlight_Click_on_01.wav](https://freesound.org/people/Rudmer_Rotteveel/sounds/457458/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/notify_bell | [ding2.wav](https://freesound.org/people/MashedTatoes2/sounds/515643/) | MashedTatoes2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/notify_ding | [ding.wav](https://freesound.org/people/Daphne_in_Wonderland/sounds/127149/) | Daphne_in_Wonderland | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
