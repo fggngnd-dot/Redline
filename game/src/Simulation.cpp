@@ -1,4 +1,8 @@
 #include "Simulation.h"
+#include "life/Life.h"
+#include "memory/Memory.h"
+#include "memory/Social.h"
+#include "investigation/Cases.h"
 #include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
@@ -338,6 +342,34 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
     m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
+    m_life = std::make_unique<life::LifeSystem>(*m_world);
+    m_memory = std::make_unique<memory::MemoryStore>();
+    m_cases = std::make_unique<investigation::Cases>();
+    m_scenes = std::make_unique<std::vector<investigation::CrimeScene>>();
+    m_reputation = std::make_unique<memory::Reputation>();
+    // Whether a witness calls it in: what they think of Teo, and his standing round here.
+    m_peds->callBias = [this](const Pedestrian& p) {
+        if (!lifeEnabled)
+            return 1.0f;
+        float bias = 1.0f;
+        const double now = m_body->clock();
+        if (p.resident)
+            if (const memory::PersonMemory* m = m_memory->find(p.resident); m && m->recall(now) > 0.3f) {
+                if (m->attitude > 0.4f)
+                    bias *= 0.45f; // they like him: they didn't see anything
+                else if (m->attitude < -0.3f)
+                    bias *= 1.4f;  // they've been waiting for this
+                if (m->fear > 0.6f)
+                    bias *= 0.8f;  // and afraid of what he'd do
+            }
+        const memory::DistrictStanding& d =
+            m_reputation->at(m_life->census(), m_world->blockX(p.position.x), m_world->blockZ(p.position.z));
+        if (d.fame > 0.2f)
+            bias *= 1.0f - 0.35f * d.standing * std::min(1.0f, d.fame * 1.5f); // round here they look after him, or want him gone
+        return bias;
+    };
+    if (const char* off = std::getenv("REDLINE_NO_LIFE"); off && *off && *off != '0')
+        lifeEnabled = false; // compare against the old random crowd
     m_combat = std::make_unique<combat::Combat>(*m_physics, m_rig, *m_cars, m_carModels);
     m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit, *m_combat);
     m_services = std::make_unique<EmergencyServices>(m_carModels, carModelWithLivery(Livery::Police),
@@ -424,6 +456,8 @@ Simulation::~Simulation()
 {
     m_playerCar = nullptr;
     m_playerBoat = nullptr;
+    m_ride = {};
+    m_excavatorBodies.clear(); // (they go with the physics world)
     m_marina.clear();
     m_boatTraffic.clear();
     m_boats.reset();
@@ -486,6 +520,12 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_dose = m_doseRate = 0.0f;
     m_doseStage = 0;
     m_playerBoat = nullptr;
+    m_ride = {};
+    for (auto& [id, b] : m_excavatorBodies) {
+        m_physics->removeAndDestroy(b.tracks);
+        m_physics->removeAndDestroy(b.house);
+    }
+    m_excavatorBodies.clear();
     m_marina.clear();
     m_boatTraffic.clear();
     m_boats->clear();
@@ -510,6 +550,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
 
 void Simulation::resetAfterStressTest()
 {
+    endExcavatorRide();
     glm::vec3 feet = m_player->feet();
     if (m_playerCar)
         feet = m_playerCar->current.position + glm::vec3(0.0f, 0.5f, 0.0f);
@@ -566,6 +607,7 @@ void Simulation::resetAfterStressTest()
 
 void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
 {
+    endExcavatorRide();
     if (m_playerCar) {
         m_playerCar = nullptr;
         m_cars->playerCarId = 0;
@@ -646,6 +688,7 @@ void Simulation::putPlayerInCar(Car& car)
 {
     if (m_playerCar == &car)
         return;
+    endExcavatorRide();
     if (m_playerBoat) {
         m_boats->leave(*m_playerBoat);
         m_playerBoat = nullptr;
@@ -678,6 +721,7 @@ void Simulation::putPlayerInBoat(water::Boat& boat)
 {
     if (m_playerBoat == &boat)
         return;
+    endExcavatorRide();
     if (m_playerCar) {
         m_playerCar = nullptr;
         m_cars->playerCarId = 0;
@@ -943,6 +987,14 @@ bool Simulation::getOffBoat()
 
 void Simulation::getInOrOut()
 {
+    if (m_ride.phase == ExcavatorRide::Phase::Seated) {
+        m_ride.phase = ExcavatorRide::Phase::ClimbOut; // out of the cab (ExcavatorRide.cpp)
+        m_ride.t = 0.0f;
+        m_city->leaveExcavator(m_ride.id);
+        return;
+    }
+    if (m_ride.phase != ExcavatorRide::Phase::None)
+        return; // (halfway in or out already)
     if (m_playerBoat) {
         getOffBoat();
         return;
@@ -994,8 +1046,12 @@ void Simulation::getInOrOut()
     if (m_player->state() != Player::State::OnFoot)
         return;
     Car* car = m_cars->nearest(m_player->feet(), 2.6f);
-    if (!car)
+    if (!car) {
+        // At an excavator's cab door: climb in (no car nearer to hand).
+        if (const uint32_t ex = m_city->excavatorAtDoor(m_player->feet(), 1.8f))
+            startExcavatorRide(ex);
         return;
+    }
     car->openDoor(m_carModels[size_t(car->model)].driverDoor.x > 0.0f ? 0 : 1, 0.7f); // in, and pulled shut
     if (m_traffic->agentFor(car)) {
         // Carjacking: the driver is dragged out and runs for it.
@@ -1166,6 +1222,15 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
             m_cars->crashes().blast(*car, centre, radius, strength, dist < 1.2f && radius >= 5.5f); // (a rocket strike counts)
         if (dist < radius * 0.55f && car.get() != m_playerCar)
             m_services->igniteCar(*car, 1.5f); // a blast this close sets the car alight
+        // Chain reactions down a row of parked cars: a charge right against
+        // one, or a car going up beside it, splits the tank and lights the
+        // fuel; the fireball follows a few tenths of a second later.
+        if (car.get() != m_playerCar && !(car->crash && car->crash->exploded)) {
+            const float cook = m_blastFromCar ? 7.0f : (highExplosive ? std::max(2.4f, radius * 0.5f) : 0.0f);
+            const uint32_t roll = (car->id * 2654435761u) ^ uint32_t(m_time * 61.0f);
+            if (dist < cook && (!m_blastFromCar || (roll % 100u) < 70u))
+                m_services->cookOff(*car, (m_blastFromCar ? 0.1f + 0.05f * dist : 0.05f + 0.06f * dist) + 0.002f * float(roll % 100u));
+        }
         if (dist > radius * 1.5f)
             continue;
         const float falloff = 1.0f - dist / (radius * 1.5f);
@@ -1333,6 +1398,16 @@ void Simulation::lookAround(const SimInput& input)
         me.player = true;
         m_scratchObstacles.push_back(me);
     }
+    // Blast craters in the road: drivers go round them too.
+    if (m_destruction)
+        for (const destruction::CraterSystem::Hole& h : m_destruction->craters().roadHoles()) {
+            TrafficObstacle o;
+            o.position = h.centre;
+            o.halfLength = h.radius;
+            o.halfWidth = h.radius;
+            o.stalled = true;
+            m_scratchObstacles.push_back(o);
+        }
     // Lanes a city crew has coned off: drivers go round, as round a stalled car.
     for (const city::WorkZone& z : m_city->workZones()) {
         TrafficObstacle o;
@@ -1349,9 +1424,25 @@ void Simulation::lookAround(const SimInput& input)
     else
         m_traffic->clear();
     if (pedestriansEnabled) {
+        if (lifeEnabled) {
+            // The residents' clock: today (from the body clock) at the hour the street is set to.
+            const double today = std::floor(m_body->clock() / 24.0) * 24.0;
+            m_life->setTime(today + double(m_peds->hour), m_weather->dayOfYear(), m_weather->at(centre).rainRate);
+            m_peds->life = m_life.get();
+        } else
+            m_peds->life = nullptr;
+        {
+            const auto here = m_weather->at(centre);
+            m_peds->rain = here.rainRate;
+            m_peds->snowing = here.snowRate > 0.3f;
+        }
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
+        if (lifeEnabled) {
+            stepMemory();
+            stepInvestigation();
+        }
     } else {
         m_peds->clear();
     }
@@ -1385,10 +1476,55 @@ void Simulation::stepCity(const SimInput& input)
         in.temperature = here.temperature;
         in.rain = here.rainRate + here.snowRate;
     }
+    if (servicesEnabled && m_services) {
+        // The news: what's going on (the open calls, by how big a story each is), and the chase.
+        for (const Incident& inc : m_services->incidents()) {
+            if (inc.closed)
+                continue;
+            city::NewsLead l;
+            l.id = inc.id;
+            l.position = inc.position;
+            l.what = inc.what;
+            l.age = m_time - inc.time;
+            const std::string& w = inc.what;
+            auto has = [&](const char* s) { return w.find(s) != std::string::npos; };
+            switch (inc.type) {
+            case Incident::Type::Fire:
+                l.weight = inc.structureFire ? 2 + (inc.alarm >= 2 ? 1 : 0) + (inc.alarm >= 3 ? 1 : 0) : 1;
+                break;
+            case Incident::Type::Crime:
+                l.weight = has("nuclear") ? 5 : has("explosion") ? 3 : has("shots") || has("someone shot") ? 2 : has("carjacking") ? 1 : 0;
+                break;
+            case Incident::Type::Accident:
+                l.weight = has("hit-and-run") || has("run down") ? 2 : 1;
+                break;
+            default: l.weight = 0; break;
+            }
+            if (has("nuclear"))
+                l.weight = 5;
+            if (l.weight > 0)
+                in.leads.push_back(std::move(l));
+        }
+        const WantedLevel& wanted = m_services->wanted();
+        in.wantedStars = wanted.active() ? wanted.stars() : 0;
+        in.wantedAt = wanted.lastKnown();
+        in.policeSeeYou = wanted.active() && wanted.sinceSeen(m_time) < 3.0f;
+    }
     m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
                  kStep);
-    for (city::CityEvent& e : m_city->takeEvents())
+    for (city::CityEvent& e : m_city->takeEvents()) {
+        // The news's live pictures show the police where you are (a sighting, as if an officer saw you).
+        if (e.kind == city::CityEvent::Kind::Footage && servicesEnabled && m_services && m_services->wanted().active()) {
+            m_services->wanted().sighting(e.position, m_time, describePlayer());
+            RadioLine line;
+            line.voice = RadioVoice::Dispatcher;
+            line.who = "Dispatch";
+            line.text = "Units be advised, " + e.text + " has him live on the air. Suspect is at " +
+                        services::radioPlace(*m_world, e.position) + ".";
+            m_services->radioLine(line, 1.5f);
+        }
         m_cityEvents.push_back(std::move(e));
+    }
     potholeJolts();
     if (m_cityEvents.size() > 64)
         m_cityEvents.erase(m_cityEvents.begin(), m_cityEvents.begin() + 32);
@@ -1480,11 +1616,12 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
         return best && m_city->sendAnimalControl(*m_world, *m_traffic, *m_peds, best);
     }
     case city::CrewKind::Coroner: {
-        // The nearest body (not one a van's already coming for).
+        // The nearest body (not one a van's already coming for). Called in by hand, that includes
+        // someone still waiting on an ambulance held up in traffic: they're past its help.
         uint32_t best = 0;
         float bestD = 250.0f;
         for (const auto& p : m_peds->people())
-            if (p->wounds.dead && !p->hidden && !p->keep && !p->dog) {
+            if (p->wounds.dead && !p->hidden && !p->dog && !p->riding && p->state != Pedestrian::State::Carried) {
                 const float d = glm::length(glm::vec2(p->position.x - near.x, p->position.z - near.y));
                 if (d < bestD) {
                     bestD = d;
@@ -1507,6 +1644,35 @@ bool Simulation::sendStreetVendor(city::VendorKind kind)
         return false;
     const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
     return m_city->sendVendor(*m_world, *m_traffic, *m_peds, kind, glm::vec2(at.x, at.z));
+}
+
+bool Simulation::sendNewsVan()
+{
+    if (!m_traffic || !m_peds)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    // The nearest open story within a few blocks, or a "developing story" right here.
+    glm::vec3 scene = at;
+    std::string what = "a developing story";
+    uint32_t lead = 0;
+    float best = 300.0f;
+    if (servicesEnabled && m_services)
+        for (const Incident& inc : m_services->incidents())
+            if (!inc.closed && inc.type != Incident::Type::Hoax && glm::length(inc.position - at) < best) {
+                best = glm::length(inc.position - at);
+                scene = inc.position;
+                what = inc.what;
+                lead = inc.id;
+            }
+    return m_city->sendNewsVan(*m_world, *m_traffic, *m_peds, scene, what, lead);
+}
+
+bool Simulation::sendNewsChopper()
+{
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const bool chase = servicesEnabled && m_services && m_services->wanted().active();
+    m_city->sendNewsChopper(chase ? m_services->wanted().lastKnown() : at, chase ? "a police chase" : "a developing story", chase);
+    return true;
 }
 
 bool Simulation::towNearestCar()
@@ -1622,12 +1788,14 @@ void Simulation::step(const SimInput& rawInput)
     // F belongs to stealth (a takedown, a dumpster) when it has something to offer.
     m_stealthAct = false;
     m_fightGrab = false;
-    if (stealthEnabled && input.enterExit && !m_playerCar && (m_stealth->keysTaken() || m_stealth->hidden()))
+    if (stealthEnabled && input.enterExit && !m_playerCar && !inExcavator() && (m_stealth->keysTaken() || m_stealth->hidden()))
         m_stealthAct = true; // handled in stepStealth
-    else if (fightEnabled && input.enterExit && !m_playerCar && m_fight->takesGrabKey())
+    else if (fightEnabled && input.enterExit && !m_playerCar && !inExcavator() && m_fight->takesGrabKey())
         m_fightGrab = true;  // grab, shove, slam (fight/)
     else if (input.enterExit && m_player->state() != Player::State::Hidden)
         getInOrOut();
+    stepExcavatorRide(input);
+    stepExcavatorBodies();
     lookAround(input);
     stepPower(input);
     stepBoatDamage();
@@ -1970,7 +2138,7 @@ void Simulation::applyFight(const fight::FightEvents& ev)
             // Light blows are shrugged off on the feet (Teo is tough); proper ones rock him.
             if (h.gun)
                 m_player->shot(hit, h.zone == 0 || h.zone == 3); // same rules as police fire
-            else if (h.damage > 6.0f || glm::length(h.impulse) > 70.0f)
+            else if (!h.held && (h.damage > 6.0f || glm::length(h.impulse) > 70.0f))
                 m_player->stagger(hit);
         }
     }
@@ -2277,7 +2445,9 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     m_serviceDisturbances = std::move(ev.disturbances);
     for (const glm::vec3& at : ev.explosions) {
+        m_blastFromCar = true; // (its neighbours' tanks: blastAt)
         blastAt(at, 9.0f, 16.0f);
+        m_blastFromCar = false;
         Disturbance d;
         d.kind = Disturbance::Kind::Gunshot;
         d.position = at;
@@ -2293,6 +2463,45 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     for (std::string& m : ev.messages) {
         redline::log::info(m);
         m_messages.push_back(std::move(m));
+    }
+    // Detectives canvassing: whoever saw something tells them (better than a phone call:
+    // they're face to face), and anyone who knows him and sees him nearby points him out.
+    for (const ServiceEvents::Interview& iv : ev.interviews) {
+        const Pedestrian* q = m_peds->find(iv.person);
+        if (!q || !q->resident || !lifeEnabled)
+            continue;
+        const glm::vec3 qp = q->position;
+        const double now = m_body->clock();
+        for (const investigation::CrimeScene& sc : *m_scenes) {
+            investigation::CaseFile* c = m_cases->byId(sc.caseId);
+            if (!c || sc.unit == 0 || glm::length(glm::vec2(sc.centre.x - qp.x, sc.centre.z - qp.z)) > 80.0f)
+                continue;
+            const memory::PersonMemory* m = m_memory->find(q->resident);
+            const memory::Impression* saw = nullptr;
+            if (m)
+                for (const memory::Impression& d : m->deeds)
+                    if ((d.incident && d.incident == c->incident) ||
+                        (std::abs(d.when - c->opened) < 0.25 && glm::length(d.where - c->where) < 60.0f && d.deed != memory::Deed::Met &&
+                         d.deed != memory::Deed::Greeted && d.deed != memory::Deed::Bought))
+                        saw = &d;
+            if (!saw)
+                break; // (didn't see anything)
+            investigation::Evidence e;
+            e.kind = investigation::EvidenceKind::Statement;
+            e.when = now;
+            e.quality = std::clamp(0.4f + 0.08f * float(std::min<int>(m->meetings, 6)), 0.0f, 1.0f);
+            e.source = q->resident;
+            e.outfit = m->outfit;
+            e.named = m->knowsName;
+            e.note = std::string("told a detective: ") + memory::deedName(saw->deed);
+            m_cases->add(*c, e);
+            const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+            if (glm::length(me - qp) < 30.0f && m_memory->recognition(q->resident, now, memory::outfitHash(describePlayer())) > 0.5f) {
+                m_messages.push_back("The witness points you out to the detectives");
+                m_services->wanted().crime(2, me, m_time, describePlayer(), true);
+            }
+            break;
+        }
     }
 
     // Hurt by gunfire: health comes back slowly once out of it.
@@ -2427,6 +2636,8 @@ void Simulation::stepPropKnocks()
         if (streetPropCollider(k.prop, lo, hi))
             m_destruction->ghostBoxes.push_back({lo - glm::vec3(0.03f, 0.0f, 0.03f), hi + glm::vec3(0.03f)});
     }
+    for (const auto& g : m_destruction->facades().ghostBoxes())
+        m_destruction->ghostBoxes.push_back(g);
     for (const destruction::PropKnockEvent& e : m_propKnocks->takeEvents())
         m_propKnockEvents.push_back(e);
 }
@@ -2545,6 +2756,14 @@ bool Simulation::setNearestBuildingOnFire(float reach, bool accelerant)
     return m_destruction->igniteNear(at, reach, accelerant) >= 0;
 }
 
+bool Simulation::setNearestTowerOnFire(float reach, int floor)
+{
+    if (!m_destruction)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    return m_destruction->igniteTower(at, reach, floor, true) >= 0;
+}
+
 void Simulation::stepDestruction()
 {
     // A car burning against a house sets it alight (petrol and tyres: fast).
@@ -2580,6 +2799,7 @@ void Simulation::stepDestruction()
             }
         }
         m_destruction->carImpact(e.position, e.speed, mass, dir);
+        m_destruction->facades().impact(e.position, dir, 0.5f * mass * e.speed * e.speed); // through a shop front
         m_spans->carImpact(e.position, e.speed, mass, dir); // El columns
     }
     stepPropKnocks();
@@ -2628,6 +2848,81 @@ std::string Simulation::bringDownNearestHero(float reach)
         return {};
     forwardChunkRebuilds();
     return m_heroes->site(id)->name;
+}
+
+std::string Simulation::blowCraterAt(glm::vec2 p, float kg, int stage)
+{
+    if (!m_destruction)
+        return "no destruction";
+    m_collision->preload({p.x, 0.0f, p.y}, 40.0f);
+    const auto hit = m_physics->castRay({p.x, 400.0f, p.y}, {p.x, -40.0f, p.y}, true);
+    const float ground = hit.hit ? hit.point.y : 0.0f;
+    blastAt({p.x, ground + 0.1f, p.y}, 6.58f * std::cbrt(std::max(kg, 0.01f)), 14.0f, true);
+    const auto& all = m_destruction->craters().craters();
+    if (all.empty())
+        return "no crater";
+    if (stage > 0)
+        m_destruction->craters().forceStage(GroundCrater::Stage(std::clamp(stage, 0, 3)));
+    forwardChunkRebuilds();
+    const GroundCrater& c = all.back();
+    char line[160];
+    std::snprintf(line, sizeof line, "%.1f m across, %.2f m deep at %.1f %.1f (%s)", c.radius * 2.0f, c.depth, c.centre.x, c.centre.y,
+                  c.soil ? "soil" : "pavement");
+    return line;
+}
+
+std::string Simulation::blowFacadeNear(float kg, float reach, glm::vec3* charge, glm::vec3* facing)
+{
+    if (!m_destruction)
+        return "no destruction";
+    const World& w = *m_world;
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const float kerb = w.settings().kerbHeight;
+    float best = reach;
+    FacadeBay pick{};
+    bool found = false;
+    std::vector<FacadeBay> bays;
+    for (int bz = w.blockZ(me.z - reach); bz <= w.blockZ(me.z + reach); ++bz)
+        for (int bx = w.blockX(me.x - reach); bx <= w.blockX(me.x + reach); ++bx) {
+            if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide() || w.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const BlockPlan plan = w.planBlock(bx, bz);
+            glm::vec2 lo{1e9f}, hi{-1e9f};
+            for (const Lot& q : plan.lots)
+                lo = glm::min(lo, glm::vec2(q.x0, q.z0)), hi = glm::max(hi, glm::vec2(q.x1, q.z1));
+            for (const Lot& lot : plan.lots) {
+                if (lot.house || lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || breakableBuilding(plan, lot, 0.0f, nullptr))
+                    continue;
+                bays.clear();
+                facadeBays(plan, lot, kerb, bays);
+                if (bays.size() < 40)
+                    continue; // something tall
+                for (const FacadeBay& b : bays) {
+                    if (b.floor != 1)
+                        continue;
+                    const glm::vec3 out = b.centre + b.normal * 6.0f;
+                    if (!(out.x < lo.x - 1.0f || out.x > hi.x + 1.0f || out.z < lo.y - 1.0f || out.z > hi.y + 1.0f))
+                        continue; // faces a neighbour or a yard
+                    const float d = glm::length(glm::vec2(out.x - me.x, out.z - me.z));
+                    if (d < best)
+                        best = d, pick = b, found = true;
+                }
+            }
+        }
+    if (!found)
+        return "";
+    const glm::vec3 at = glm::vec3(pick.centre.x, kerb + 0.6f, pick.centre.z) + pick.normal * 5.0f;
+    m_collision->preload(at, 60.0f);
+    blastAt(at, 6.58f * std::cbrt(std::max(kg, 0.01f)), 14.0f, true);
+    forwardChunkRebuilds();
+    if (charge)
+        *charge = at;
+    if (facing)
+        *facing = pick.normal;
+    char line[200];
+    std::snprintf(line, sizeof line, "%.0f kg at %.1f %.1f %.1f in front of a %s face (out %.2f %.2f): %zu bays out", kg, at.x, at.y, at.z,
+                  pick.glass ? "curtain-wall" : "masonry", pick.normal.x, pick.normal.z, m_destruction->facades().wounds().size());
+    return line;
 }
 
 std::string Simulation::bringDownNearestSpan(float reach, bool bridge)
@@ -3949,6 +4244,11 @@ void Simulation::stepConstruction()
     const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
     m_construction->keepCityBusy(me, m_body->clock());
     m_construction->step(m_body->clock());
+    if (m_destruction) {
+        m_destruction->craters().step(m_body->clock(), me); // coned, plated, patched; grass back
+        m_destruction->facades().upkeep(m_body->clock(), me); // boarded up, then rebuilt
+        forwardChunkRebuilds();
+    }
 
     using construction::SiteKind;
     using construction::Stage;
@@ -4026,6 +4326,511 @@ void Simulation::stepConstruction()
     forwardChunkRebuilds();
 }
 
+void Simulation::noteCustomer(const glm::vec3& staffFeet)
+{
+    for (const auto& p : m_peds->people())
+        if (p->stationed && p->resident && glm::length(p->post - staffFeet) < 2.5f) {
+            memory::PersonMemory& m = m_memory->note(p->resident, memory::Deed::Bought, m_body->clock(), {p->position.x, p->position.z});
+            p->playerMood = p->moodSynced = m.attitude;
+            return;
+        }
+}
+
+void Simulation::stepMemory()
+{
+    // Four times a second: who of the residents round Teo sees him, what he's done to them,
+    // and those who know him reacting when they do.
+    m_memoryTick -= kStep;
+    if (m_memoryTick > 0.0f)
+        return;
+    m_memoryTick = 0.25f;
+    const double now = m_body->clock();
+    const glm::vec3 feet = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const bool inCar = m_playerCar != nullptr;
+    const uint32_t outfit = memory::outfitHash(describePlayer());
+    const int stars = m_services->wanted().stars();
+    for (const auto& pp : m_peds->people()) {
+        Pedestrian& p = *pp;
+        if (p.stationed && !p.resident && !p.memoryApplied && p.role == Pedestrian::Role::Civilian) {
+            // Shop staff behind the counter: one of the people who work on this block (a clerk,
+            // a cook, a bartender), so the corner store's clerk is the same person every day.
+            p.memoryApplied = true; // (looked for once)
+            const int bx = m_world->blockX(p.post.x), bz = m_world->blockZ(p.post.z);
+            const auto workers = m_life->census().workersOn(bx, bz);
+            const uint64_t pick = uint64_t(std::llround(p.post.x * 4.0f)) * 73856093ull ^ uint64_t(std::llround(p.post.z * 4.0f)) * 19349663ull;
+            for (int k = 0; k < std::min(workers.second, 24); ++k) {
+                const life::ResidentId id = workers.first[(pick + uint64_t(k)) % uint64_t(workers.second)];
+                const life::Occupation job = m_life->census().resident(id).job;
+                if (job == life::Occupation::Retail || job == life::Occupation::Food || job == life::Occupation::Bar) {
+                    p.resident = id;
+                    p.memoryApplied = false;
+                    break;
+                }
+            }
+        }
+        if (!p.resident || p.hidden || p.role != Pedestrian::Role::Civilian)
+            continue;
+        memory::MemoryStore& mem = *m_memory;
+        if (!p.memoryApplied) {
+            // Just appeared: they bring what they remember of him with them.
+            p.memoryApplied = true;
+            const memory::PersonMemory* m = mem.find(p.resident);
+            if (m && (m->meetings > 0 || m->outfit == outfit))
+                p.playerMood = m->attitude * std::max(0.3f, m->recall(now)); // (heard of him: only if he looks the part)
+            else if (!m) {
+                // A stranger: what people round here say about him, if they say anything.
+                const memory::DistrictStanding& d = m_reputation->at(m_life->census(), m_world->blockX(p.position.x), m_world->blockZ(p.position.z));
+                if (d.fame > 0.15f)
+                    p.playerMood = std::clamp(d.standing * d.fame * 0.5f, -0.4f, 0.4f);
+            }
+            p.moodSynced = p.playerMood;
+        }
+        const glm::vec2 at{p.position.x, p.position.z};
+        // What he did to them (Shocks.cpp moves playerMood when he talks to them).
+        if (std::abs(p.playerMood - p.moodSynced) > 0.01f) {
+            const memory::Deed d = p.playerMood > p.moodSynced ? memory::Deed::Greeted : memory::Deed::Needled;
+            memory::PersonMemory& m = mem.note(p.resident, d, now, at);
+            m.attitude = std::clamp(p.playerMood, -1.0f, 1.0f);
+            p.moodSynced = p.playerMood;
+        }
+        if (p.hurtByPlayer && !p.hurtNoted) {
+            p.hurtNoted = true;
+            mem.note(p.resident, memory::Deed::Hurt, now, at);
+        }
+        if (p.hurtByPlayer && p.wounds.dead && !p.deathNoted) {
+            // Killed: their family will hear what happened, and what the man who did it was wearing.
+            p.deathNoted = true;
+            // The case it belongs to (the shooting or fight just called in near here) is a homicide now.
+            for (const investigation::CaseFile* c : m_cases->openCases())
+                if (now - c->opened < 1.0 && glm::length(c->where - at) < 80.0f)
+                    if (investigation::CaseFile* w = m_cases->byId(c->id)) {
+                        w->kind = investigation::CrimeKind::Homicide;
+                        w->what = "a person killed: " + w->what;
+                        w->lastLead = now;
+                        break;
+                    }
+            for (memory::ResidentId kin : memory::householdOf(m_life->census(), p.resident)) {
+                memory::PersonMemory& k = mem.note(kin, memory::Deed::KinKilled, now, at);
+                if (k.meetings == 0)
+                    k.outfit = outfit;
+                k.grudge = true;
+            }
+        }
+        // A crime they saw: his, if he's wanted now and was right there.
+        if (p.witnessedCrime && p.witnessed && p.crimeNoted != p.witnessed && stars > 0 &&
+            glm::length(glm::vec2(p.witnessedWhere.x - feet.x, p.witnessedWhere.z - feet.z)) < 30.0f) {
+            p.crimeNoted = p.witnessed;
+            const memory::Deed d = p.witnessedKind == Disturbance::Kind::Gunshot && stars >= 2 ? memory::Deed::SawKilling : memory::Deed::SawCrime;
+            mem.note(p.resident, d, now, at, p.witnessed);
+        }
+        // Seeing him: near enough to make out his face, and looking his way (or right beside him).
+        const glm::vec3 to = feet - p.position;
+        const float d = glm::length(glm::vec2(to.x, to.z));
+        const glm::vec2 facing{std::sin(p.yaw), std::cos(p.yaw)};
+        const bool looking = d < 3.5f || (d > 0.01f && glm::dot(facing, glm::vec2(to.x, to.z) / d) > -0.1f);
+        if (d > (inCar ? 8.0f : 14.0f) || !looking)
+            continue;
+        const float before = mem.recognition(p.resident, now, outfit);
+        memory::PersonMemory& m = mem.saw(p.resident, now, at, outfit, p.id);
+        // Seen often enough, and on good terms, they've got his name by now (the clerk who rings
+        // him up most days, the neighbour he says hello to).
+        if (!m.knowsName && m.meetings >= 10 && m.attitude > 0.2f)
+            m.knowsName = true;
+        // A grudge: someone he hurt, robbed or shamed, or whose family he took, who isn't afraid of
+        // him, comes at him when they know him again. Personal only.
+        if (!p.confronted && !inCar && d < 9.0f && before >= 0.5f && p.state != Pedestrian::State::Fighting &&
+            !(p.wounds.hurt() || p.wounds.dead) && m.fear < 0.45f && !m_dice->playerIn()) {
+            const fight::Temper t = m_fight->temper(p);
+            const bool kin = m.has(memory::Deed::KinKilled);
+            if (m.grudge || kin || (m.attitude < -0.6f && (t == fight::Temper::Hothead || t == fight::Temper::Trained)) ||
+                (m.attitude < -0.85f && t == fight::Temper::Average)) {
+                p.confronted = true;
+                p.acknowledged = true;
+                m.grudge = true;
+                const uint64_t h = (uint64_t(p.resident) * 0x9E3779B97F4A7C15ull) ^ uint64_t(now * 4.0);
+                static const char* const kKin[] = {"You! You killed my family!", "It was you. I know it was you!", "That's him. That's the one!"};
+                static const char* const kHurt[] = {"Hey! Remember me?", "You think I forgot?", "You and me, right now.", "Not so tough now, huh?"};
+                m_peds->acknowledge(p, feet, false, kin ? kKin[h % 3] : kHurt[h % 4]);
+                if (t != fight::Temper::Coward || kin)
+                    m_fight->engage(p, 0, true, true);
+                continue;
+            }
+        }
+        // Someone who knows him (three meetings or more, and still remembers) lets it show, once a meeting.
+        if (p.acknowledged || inCar || d > 9.0f || m.meetings < 3 || before < 0.55f)
+            continue;
+        if (m.fear > 0.5f) {
+            p.acknowledged = true; // (frightened of him: they look away and hurry on, Shocks handles the fleeing)
+            continue;
+        }
+        const uint64_t h = (uint64_t(p.resident) * 0x9E3779B97F4A7C15ull) ^ uint64_t(now * 4.0);
+        if (m.attitude > 0.12f || (m.meetings >= 6 && m.attitude > -0.1f)) {
+            static const char* const kKnows[] = {"Hey, Teo!", "Teo! How you doing?", "Hey, Teo."};
+            static const char* const kFace[] = {"Hey, man.", "Morning!", "How's it going?", "Hey again."};
+            const std::string line = m.knowsName ? kKnows[h % 3] : kFace[h % 4];
+            m_peds->acknowledge(p, feet, true, (h >> 8) % 3 == 0 ? std::string() : line);
+        } else if (m.attitude < -0.3f) {
+            static const char* const kCold[] = {"You again.", "Keep walking.", "Oh, great.", ""};
+            m_peds->acknowledge(p, feet, false, kCold[(h >> 4) % 4]);
+        } else {
+            p.acknowledged = true; // they know the face; a glance, nothing more
+            p.lookPoint = feet + glm::vec3(0.0f, 1.6f, 0.0f);
+            p.lookWant = 1.5f;
+        }
+    }
+    // Word gets round: once a game hour, and his standing district by district every half minute.
+    if (m_lastGossip < 0.0 || now - m_lastGossip >= 1.0) {
+        m_lastGossip = now;
+        memory::gossip(*m_memory, m_life->census(), now, uint64_t(now * 7.0));
+    }
+    m_reputationTick -= 0.25f;
+    if (m_reputationTick <= 0.0f) {
+        m_reputationTick = 30.0f;
+        m_reputation->rebuild(*m_memory, m_life->census(), now);
+    }
+    m_forgetTick -= 0.25f;
+    if (m_forgetTick <= 0.0f) {
+        m_forgetTick = 60.0f;
+        m_memory->forget(now);
+    }
+}
+
+
+namespace {
+
+investigation::CrimeKind crimeOf(const PoliceCall& c)
+{
+    using K = investigation::CrimeKind;
+    const auto has = [&](const char* w) { return c.what.find(w) != std::string::npos; };
+    if (has("body") || has("dead") || has("kill"))
+        return K::Homicide;
+    if (has("rob") || has("hold-up") || has("vault"))
+        return K::Robbery;
+    if (c.kind == Disturbance::Kind::Carjacking || has("carjack") || has("stolen"))
+        return K::CarTheft;
+    if (c.kind == Disturbance::Kind::Gunshot || has("shot"))
+        return K::Shooting;
+    if (has("beaten") || has("attack") || has("fight") || has("thrown") || has("punch") || c.kind == Disturbance::Kind::WeaponShown)
+        return K::Assault;
+    if (has("fire") || has("explosion") || has("smash") || has("window"))
+        return K::Vandalism;
+    return K::Other;
+}
+
+} // namespace
+
+void Simulation::stepInvestigation()
+{
+    // Once a second: new crimes he's behind open case files, with what the scene gives up
+    // (a camera on the block, casings, the car he left in); witnesses who remember him give
+    // statements while the case is hot; and once a game hour the detectives work them.
+    m_caseTick -= kStep;
+    if (m_caseTick > 0.0f)
+        return;
+    m_caseTick = 1.0f;
+    const double now = m_body->clock();
+    const glm::vec3 feet = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const life::Census& census = m_life->census();
+    if (m_caseCursor > m_policeLog.size())
+        m_caseCursor = 0; // (the log was cleared)
+    for (; m_caseCursor < m_policeLog.size(); ++m_caseCursor) {
+        const PoliceCall& call = m_policeLog[m_caseCursor];
+        if (!call.crime)
+            continue;
+        const auto it = m_incidentDescriptions.find(call.incident);
+        const bool his = it != m_incidentDescriptions.end() ||
+                         glm::length(glm::vec2(call.position.x - feet.x, call.position.z - feet.z)) < 45.0f;
+        if (!his)
+            continue;
+        const SuspectDescription seen = it != m_incidentDescriptions.end() ? it->second : describePlayer();
+        const uint32_t outfit = memory::outfitHash(seen);
+        const glm::vec2 at{call.position.x, call.position.z};
+        const int bx = m_world->blockX(call.position.x), bz = m_world->blockZ(call.position.z);
+        const bool inCity = census.inside(bx, bz);
+        const int district = inCity ? census.block(bx, bz).district : -1;
+        investigation::CaseFile& c = m_cases->open(call.incident, crimeOf(call), call.what, at, district, now, outfit);
+        // A camera on the block: a pole camera or a shop's, footage the detectives have to go
+        // and ask for. Dark hours and a car window make for a poor still.
+        const int kind = inCity ? int(census.block(bx, bz).kind) : int(PopDistrict::Country);
+        if (investigation::blockHasCamera(bx, bz, kind) || call.what.find("security camera") != std::string::npos) {
+            investigation::Evidence e;
+            e.kind = investigation::EvidenceKind::Camera;
+            e.when = now;
+            const bool dark = m_hourOfDay < 6.5f || m_hourOfDay > 19.5f;
+            e.quality = (dark ? 0.4f : 0.75f) * (m_playerCar ? 0.6f : 1.0f);
+            e.source = uint32_t(bx + 512) << 16 | uint32_t(bz + 512);
+            e.outfit = outfit;
+            e.pulled = call.what.find("security camera") != std::string::npos; // (the alarm company already sent it)
+            e.note = m_playerCar ? "a camera on the block: him at the wheel" : "a camera on the block";
+            m_cases->add(c, e);
+        }
+        const combat::WeaponId gun = m_combat->current();
+        if (call.kind == Disturbance::Kind::Gunshot && combat::isFirearm(gun)) {
+            investigation::Evidence e;
+            e.kind = investigation::EvidenceKind::Casing;
+            e.when = now;
+            e.quality = 0.5f;
+            e.source = uint32_t(gun) + 1;
+            e.note = std::string("casings from a ") + combat::weaponInfo(gun).name;
+            m_cases->add(c, e);
+        }
+        if (m_playerCar && call.saw) {
+            // Somebody got some of the plate as he drove off.
+            const uint64_t h = uint64_t(call.incident) * 0x9E3779B97F4A7C15ull;
+            investigation::Evidence e;
+            e.kind = investigation::EvidenceKind::Plate;
+            e.when = now;
+            e.quality = 0.25f + float((h >> 40) % 50) / 100.0f;
+            e.source = call.incident;
+            e.note = e.quality > 0.55f ? "the whole plate" : "part of the plate";
+            m_cases->add(c, e);
+        }
+    }
+
+    // Statements: residents who saw it, or who it happened to, and remember him.
+    for (const investigation::CaseFile* cf : m_cases->openCases()) {
+        if (now - cf->opened > investigation::Cases::kHotHours)
+            continue;
+        investigation::CaseFile& c = *m_cases->byId(cf->id);
+        for (const auto& [id, m] : m_memory->all()) {
+            const memory::Impression* saw = nullptr;
+            for (const memory::Impression& d : m.deeds) {
+                const bool same = d.incident && d.incident == c.incident;
+                const bool there = (d.deed == memory::Deed::Hurt || d.deed == memory::Deed::Robbed || d.deed == memory::Deed::Threatened ||
+                                    d.deed == memory::Deed::SawCrime || d.deed == memory::Deed::SawKilling) &&
+                                   std::abs(d.when - c.opened) < 0.25 && glm::length(d.where - c.where) < 60.0f;
+                if (same || there)
+                    saw = &d;
+            }
+            if (!saw)
+                continue;
+            // Some won't talk: friends of his, and the frightened (fewer the closer it came to them).
+            const uint64_t h = (uint64_t(id) << 20 ^ c.incident) * 0xBF58476D1CE4E5B9ull;
+            const float roll = float((h >> 40) & 0xFFFF) / 65535.0f;
+            float talks = 0.75f;
+            if (m.attitude > 0.4f)
+                talks = 0.25f;
+            talks *= 1.0f - 0.5f * std::clamp(m.fear - 0.5f, 0.0f, 1.0f);
+            if (saw->deed == memory::Deed::Hurt || saw->deed == memory::Deed::Robbed)
+                talks = std::max(talks, 0.8f); // victims nearly always do
+            if (roll > talks)
+                continue;
+            investigation::Evidence e;
+            e.kind = investigation::EvidenceKind::Statement;
+            e.when = now;
+            e.quality = std::clamp(0.25f + 0.08f * float(std::min<int>(m.meetings, 6)) +
+                                       (saw->deed == memory::Deed::Hurt || saw->deed == memory::Deed::Robbed ? 0.2f : 0.0f) +
+                                       (saw->deed == memory::Deed::SawKilling ? 0.1f : 0.0f),
+                                   0.0f, 1.0f);
+            e.source = id;
+            e.outfit = m.outfit;
+            e.named = m.knowsName;
+            e.note = std::string(e.named ? "a witness who knows him by name: " : "a witness statement: ") + memory::deedName(saw->deed);
+            m_cases->add(c, e);
+        }
+    }
+
+    stepScenes(feet);
+
+    // The detectives' day.
+    const double hour = std::floor(now);
+    if (hour == m_caseHour)
+        return;
+    m_caseHour = hour;
+    const investigation::Cases::Step step = m_cases->work(now);
+    for (uint32_t id : step.sketched)
+        if (const investigation::CaseFile* c = m_cases->byId(id))
+            m_messages.push_back("On the news: police release a sketch (" + std::string(investigation::crimeName(c->kind)) + ")");
+    for (uint32_t id : step.named)
+        if (const investigation::CaseFile* c = m_cases->byId(id))
+            m_messages.push_back("On the news: police name Teo Marisol (" + std::string(investigation::crimeName(c->kind)) + ")");
+    for (uint32_t id : step.warrants)
+        if (const investigation::CaseFile* c = m_cases->byId(id)) {
+            m_services->record().addWarrant(investigation::crimeName(c->kind));
+            m_messages.push_back("A warrant is out for Teo (" + std::string(investigation::crimeName(c->kind)) + ")");
+        }
+}
+
+int Simulation::reportSighting(const glm::vec3& where, const std::string& source)
+{
+    return m_cases->reportSighting(glm::vec2(where.x, where.z), m_body->clock(), memory::outfitHash(describePlayer()), source);
+}
+
+const std::vector<investigation::CrimeScene>& Simulation::crimeScenes() const { return *m_scenes; }
+
+void Simulation::stepScenes(const glm::vec3& feet)
+{
+    // Once a second (from stepInvestigation).
+    const int stars = m_services->wanted().stars();
+    // Scenes that are done: the detectives gone, the tape taken down.
+    for (size_t i = 0; i < m_scenes->size();) {
+        investigation::CrimeScene& sc = (*m_scenes)[i];
+        bool working = false;
+        for (const auto& u : m_services->units())
+            if (u->id == sc.unit && u->detective)
+                working = u->phase != ServiceUnit::Phase::Returning;
+        if (working)
+            sc.until = std::max(sc.until, m_time + 60.0f);
+        if (m_time > sc.until)
+            m_scenes->erase(m_scenes->begin() + std::ptrdiff_t(i));
+        else
+            ++i;
+    }
+    // A fresh case: once it's gone quiet (no manhunt on), the scene is taped off and two
+    // detectives come out to it, if it's near enough to matter (out of sight it all happens
+    // on paper: stepInvestigation's statements).
+    const double now = m_body->clock();
+    for (const investigation::CaseFile* c : m_cases->openCases()) {
+        const bool serious = c->kind == investigation::CrimeKind::Homicide || c->kind == investigation::CrimeKind::Shooting ||
+                             c->kind == investigation::CrimeKind::Robbery || c->kind == investigation::CrimeKind::Assault;
+        if (!serious || now - c->opened > 3.0 || std::find(m_scened.begin(), m_scened.end(), c->id) != m_scened.end())
+            continue;
+        const float away = glm::length(c->where - glm::vec2(feet.x, feet.z));
+        if (stars > 0 || away > 450.0f || m_scenes->size() >= 3)
+            continue;
+        // Detectives come out a while after the patrol: a quarter of a game hour.
+        if (now - c->opened < 0.25)
+            continue;
+        m_scened.push_back(c->id);
+        investigation::CrimeScene sc;
+        sc.caseId = c->id;
+        const auto it = std::find_if(m_policeLog.begin(), m_policeLog.end(), [&](const PoliceCall& p) { return p.incident == c->incident; });
+        const float y = it != m_policeLog.end() ? it->position.y : m_world->groundHeight(c->where);
+        sc.centre = {c->where.x, y, c->where.y};
+        sc.since = m_time;
+        sc.until = m_time + 360.0f; // (three game hours, if nobody comes to work it)
+        // The tape: tied off round the scene at about 9 m (more for a killing), shorter where a
+        // wall or a pole is in the way (it's tied to that instead).
+        const float r = c->kind == investigation::CrimeKind::Homicide ? 12.0f : 9.0f;
+        const int n = 8;
+        const float turn = float(c->id % 7) * 0.4f;
+        for (int k = 0; k < n; ++k) {
+            const float a = turn + float(k) * 2.0f * glm::pi<float>() / float(n);
+            const glm::vec3 dir{std::cos(a), 0.0f, std::sin(a)};
+            const glm::vec3 from = sc.centre + glm::vec3(0.0f, 1.0f, 0.0f);
+            glm::vec3 to = from + dir * r;
+            const auto hit = m_physics->castRay(from, to);
+            if (hit.hit)
+                to = hit.point - dir * 0.3f;
+            const auto down = m_physics->castRay(to + glm::vec3(0.0f, 1.5f, 0.0f), to - glm::vec3(0.0f, 4.0f, 0.0f));
+            sc.posts.push_back(down.hit ? down.point : to - glm::vec3(0.0f, 1.0f, 0.0f));
+        }
+        // Evidence tents: where the casings landed (a few metres right of where he stood), and
+        // by anyone left lying there.
+        if (c->weapon) {
+            const int casings = 2 + int(c->id % 4);
+            for (int k = 0; k < casings; ++k) {
+                const float a = float((c->id * 37u + uint32_t(k) * 101u) % 628u) / 100.0f;
+                const float d = 0.6f + float((c->id * 13u + uint32_t(k) * 7u) % 25u) / 10.0f;
+                glm::vec3 at = sc.centre + glm::vec3(std::cos(a) * d, 0.0f, std::sin(a) * d);
+                const auto down = m_physics->castRay(at + glm::vec3(0.0f, 1.5f, 0.0f), at - glm::vec3(0.0f, 3.0f, 0.0f));
+                if (down.hit)
+                    at = down.point;
+                sc.markers.push_back(at);
+            }
+        }
+        for (const auto& pp : m_peds->people())
+            if (!pp->hidden && (pp->wounds.dead || pp->state == Pedestrian::State::Down) && glm::length(pp->position - sc.centre) < r)
+                sc.markers.push_back(pp->position + glm::vec3(0.5f, 0.0f, 0.3f));
+        if (ServiceUnit* u = m_services->sendDetectives(*m_world, sc.centre, std::string("detectives: ") + investigation::crimeName(c->kind), m_time))
+            sc.unit = u->id;
+        m_scenes->push_back(std::move(sc));
+        if (away < 200.0f)
+            m_messages.push_back("Police tape goes up where the " + std::string(investigation::crimeName(c->kind)) + " was");
+    }
+
+    // An officer who's seen the sketch, or knows his name, looking twice at him.
+    float sketch = 0.0f;
+    bool outfitMatch = false;
+    const uint32_t outfit = memory::outfitHash(describePlayer());
+    for (const investigation::CaseFile* c : m_cases->openCases()) {
+        if (c->heat(now) == investigation::Heat::Cold || (!c->sketched && !c->named))
+            continue;
+        sketch = std::max(sketch, c->named ? 0.9f : c->sketchQuality());
+        outfitMatch |= c->outfit == outfit;
+    }
+    if (sketch > 0.0f && stars == 0) {
+        for (const auto& pp : m_peds->people()) {
+            const Pedestrian& p = *pp;
+            if (p.hidden || p.role != Pedestrian::Role::Officer || p.wounds.dead)
+                continue;
+            const glm::vec3 to = feet - p.position;
+            const float d = glm::length(glm::vec2(to.x, to.z));
+            if (d > (m_playerCar ? 9.0f : 18.0f) || d < 0.01f)
+                continue;
+            const glm::vec2 facing{std::sin(p.yaw), std::cos(p.yaw)};
+            if (glm::dot(facing, glm::vec2(to.x, to.z) / d) < 0.3f)
+                continue;
+            if (std::find(m_sketchSpotted.begin(), m_sketchSpotted.end(), p.id) != m_sketchSpotted.end())
+                continue;
+            // Each officer gets one good look (a second or so); closer and in the same clothes is likelier.
+            m_sketchSpotted.push_back(p.id);
+            if (m_sketchSpotted.size() > 64)
+                m_sketchSpotted.erase(m_sketchSpotted.begin());
+            const float chance = sketch * (outfitMatch ? 0.6f : 0.3f) * (1.0f - d / 24.0f);
+            const uint64_t h = (uint64_t(p.id) * 0x9E3779B97F4A7C15ull) ^ uint64_t(now * 60.0);
+            if (float((h >> 40) & 0xFFFF) / 65535.0f < chance) {
+                m_messages.push_back("An officer recognises you from the sketch");
+                m_services->wanted().crime(2, feet, m_time, describePlayer(), true);
+                break;
+            }
+        }
+    }
+
+    // A warrant: detectives wait outside one of his places (once a game day), and serve it when
+    // he turns up.
+    if (m_cases->warrant() && stars == 0 && !homeDoors.empty()) {
+        const ServiceUnit* stake = nullptr;
+        for (const auto& u : m_services->units())
+            if (u->id == m_stakeout && u->detective && u->phase != ServiceUnit::Phase::Returning)
+                stake = u.get();
+        if (!stake && m_time - m_stakeoutAt > 24.0f * 120.0f) {
+            const glm::vec3* best = nullptr;
+            for (const glm::vec3& door : homeDoors)
+                if (glm::length(door - feet) < 300.0f && (!best || glm::length(door - feet) < glm::length(*best - feet)))
+                    best = &door;
+            if (best)
+                if (ServiceUnit* u = m_services->sendDetectives(*m_world, *best, "detectives: serving a warrant", m_time, 900.0f)) {
+                    m_stakeout = u->id;
+                    m_stakeoutAt = m_time;
+                }
+        } else if (stake && stake->crewOut) {
+            for (uint32_t id : stake->crew)
+                if (const Pedestrian* p = m_peds->find(id))
+                    if (!p->hidden && glm::length(p->position - feet) < 16.0f) {
+                        m_messages.push_back("Detectives at your door: \"Teo Marisol? We have a warrant.\"");
+                        m_services->wanted().crime(2, feet, m_time, describePlayer(), true);
+                        m_stakeout = 0;
+                        break;
+                    }
+        }
+    }
+}
+
+uint32_t Simulation::stageCrimeScene(const glm::vec3& at)
+{
+    const uint32_t incident = newIncident();
+    PoliceCall call;
+    call.incident = incident;
+    call.time = m_time;
+    call.position = at;
+    call.what = "shots fired";
+    call.kind = Disturbance::Kind::Gunshot;
+    m_policeLog.push_back(call);
+    m_caseCursor = m_policeLog.size(); // (opened here, not by the log)
+    const double now = m_body->clock();
+    investigation::CaseFile& c = m_cases->open(incident, investigation::CrimeKind::Shooting, call.what, glm::vec2(at.x, at.z), -1, now - 0.3,
+                                               memory::outfitHash(describePlayer()));
+    investigation::Evidence e;
+    e.kind = investigation::EvidenceKind::Casing;
+    e.when = now;
+    e.source = uint32_t(combat::WeaponId::Pistol) + 1;
+    e.note = "casings";
+    m_cases->add(c, e);
+    m_caseTick = 0.0f;
+    redline::log::info("Crime scene staged at " + std::to_string(at.x) + " " + std::to_string(at.y) + " " + std::to_string(at.z));
+    return c.id;
+}
 
 // --- Winter S5: lake ice -----------------------------------------------------
 

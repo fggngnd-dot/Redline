@@ -323,6 +323,18 @@ SOUNDS = [
                                     T(416729, 10.0, 12.0)]),
     ('city/ice_cream_tune', 'loop', [T(846364, 7.0, 19.8)]),
     ('city/cart_wheels', 'loop', [T(218329, 15.0, 21.0)]),
+    # TV news live trucks: a small generator running (a real one, behind a house's air conditioner),
+    # a small air compressor (the mast's) running.
+    ('city/generator', 'loop', [T(367175, 1.0, 18.0)]),
+    ('city/compressor', 'loop', [T(740331, 1.0, 9.0)]),
+    # Excavators you drive (city/Excavators.cpp): a real excavator's diesel working (recorded beside
+    # one digging up a road), a bucket biting into sand and stones, a tracked construction
+    # machine's shoes clanking round, a real tractor cab's door latch opening and the door shut.
+    ('city/excavator_engine', 'loop', [T(737208, 5.0, 20.0)]),
+    ('city/excavator_dig', 'loop', [T(606942, 0.0, 10.0)]),
+    ('city/excavator_tracks', 'loop', [T(88422, 9.0, 17.5)]),
+    ('city/cab_door_open', 'hit', [T(545550, 0.45, 1.75)]),
+    ('city/cab_door_shut', 'hit', [T(545550, 5.7, 7.2)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

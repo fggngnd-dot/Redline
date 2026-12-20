@@ -1049,6 +1049,13 @@ int main()
         check(victim != nullptr, "someone near the player", best);
         if (victim)
             std::printf("    (victim at %.1f %.1f, player at %.1f %.1f)\n", double(victim->position.x), double(victim->position.z), double(me.x), double(me.z));
+        if (victim && best > 25.0f) {
+            // Near enough to hear the shutter and the zip (heard out to 35-40 m).
+            const glm::vec2 to = glm::normalize(glm::vec2(me.x - victim->position.x, me.z - victim->position.z));
+            const glm::vec3 at = victim->position + glm::vec3(to.x, 0.0f, to.y) * 15.0f;
+            sim.dropPlayerAt(at.x, at.z, 0.0f, victim->position.y + 2.0f);
+            std::printf("    (Teo moved up to 15 m from the victim)\n");
+        }
         if (victim) {
             const uint32_t id = victim->id;
             sim.pedestrians().wound(*victim, redline::physics::Head, sandbox::damage::Cause::Bullet, 3.0f, glm::vec3(0.0f),
