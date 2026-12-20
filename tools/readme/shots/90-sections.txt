@@ -20,3 +20,6 @@ clouds | Volumetric clouds over the lakefront at golden hour | --time 1 --clouds
 pistol-aim | Aiming the pistol on a downtown street | --pistol --aim | hidden
 shop-front | Walk up to a shop | --place 0 | hidden
 hair-wind | Teo's hair in the wind | --nopeople --notraffic --wind 7 2 --player-cam 0 0.8 60 1.62 | hidden
+phone-news | Tribulation on Teo's phone: Channel 9 breaking news and the paper's stories about what really happened | --city-news 1 --phone 2 --phone-app news | hidden
+phone-squawk | Squawk: witnesses and the scanner accounts during a manhunt round Teo | --city-news 1 --phone 2 --phone-app squawk | hidden
+phone-flexagram | Flexagram: Teo's profile and the city's influencers | --city-news 1 --phone 2 --phone-app flexagram | hidden

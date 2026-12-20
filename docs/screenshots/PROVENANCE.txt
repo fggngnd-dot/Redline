@@ -27,6 +27,7 @@ crash-barrier.jpg | c52cd0117e1f190dabb8b5488e8b0fa367b43c2080411958ad4851401faf
 crash-before.jpg | 7dd5678ffea7dc81327145c206d73dea11d1d7f5ae831786c722013cbdd4f59c | Redline engine screenshot, added in ea26842 (2026-12-18)
 crash-head-on.jpg | e8afd34c7fe7129829217fc4892d2e47a7f2b0961fd13f15e198706ab7638610 | Redline engine screenshot, added in ea26842 (2026-12-18)
 crash-smoke.jpg | ee17ecec071ef7b2cf9c786d04c8f01714409a54ccb3a1bdcfdc84551a02cfcd | Redline engine screenshot, added in ea26842 (2026-12-18)
+crime-scene-tape.jpg | 445e16e6846932060acf31e66588a3df24909f82cdbca370a34fdf2fe9c20b94 | Redline engine screenshot, added in 230edbf (2026-12-20)
 d3d12-night.jpg | d5d3d1d8b0d48aecee35ee1f4af2aae104b2b272dcba1306af6e60f4160803e0 | Redline engine screenshot, added in ea26842 (2026-12-18)
 d3d12-shadows.jpg | 434ba2d7e30e4940096f9eaab6a2d134b65dfa8992f958872b75ab45504c55bf | Redline engine screenshot, added in ea26842 (2026-12-18)
 d3d12-shopfront.jpg | 0afe8d5bf8d0374e81b07cdeed1e4f363252fa9977ad4761293243b7896f76b8 | Redline engine screenshot, added in ea26842 (2026-12-18)
@@ -123,8 +124,11 @@ people-before-lineup.jpg | 4e839f60acc5a41115dc292e4c47bdba19fa89bcb50e22a6a30ce
 people-street.jpg | 23fb924027adc9ec673f4fb97fefb5f323d01df3d3cf7425c8492e6d59233b8c | Redline engine screenshot, added in ea26842 (2026-12-18)
 phone-call.jpg | 4316fcedbb7d0aa90c789e5ac4dd302436cad4abfaa36727e33ade9f9c68ef33 | Redline engine screenshot, added in fcc09bf (2026-12-19)
 phone-camera.jpg | 7ddd141d8a6c79561dca2f77c05281680e74d827c19394508274b4f70d788683 | Redline engine screenshot, added in bdb4acb (2026-12-20)
+phone-flexagram.jpg | 50c459ce524c38ffc84982c378bbe4f19b074c2a2cee83d89d3061fe1bc9af46 | Redline engine screenshot (RedlineSandbox --city-news 1 --phone 2 --phone-app ...), added in PR 190 (2026-12-20)
+phone-news.jpg | e3b431c635e4b002aa2391397cd5ebee567e825ff5da0420d54ec844177690ec | Redline engine screenshot (RedlineSandbox --city-news 1 --phone 2 --phone-app ...), added in PR 190 (2026-12-20)
 phone-photo.jpg | ee792f6f388d7a85bef9a227c6a0d52e3a8163e42e231e53474ac979863db871 | Redline engine screenshot, added in bdb4acb (2026-12-20)
 phone-selfie.jpg | f99b3853d70bd72b3d4c652f733ce192a289cb50449e3dd1c62bf6b04e2aa525 | Redline engine screenshot, added in bdb4acb (2026-12-20)
+phone-squawk.jpg | 741c34a021b3699819873eb3825a1fd61dd16efe43ebbbdcdca4353236173cba | Redline engine screenshot (RedlineSandbox --city-news 1 --phone 2 --phone-app ...), added in PR 190 (2026-12-20)
 phone-texts.jpg | d240d5986c3d6939e828bdb67019c569c9e88f3904f94c320413b6bddd79c76d | Redline engine screenshot, added in fcc09bf (2026-12-19)
 places-bank-in.jpg | a7358a5672eabc420d31c556f12db7c031a2a2dac45ae7d81263ad49b4a17597 | Redline engine screenshot, added in ea26842 (2026-12-18)
 places-bank-out.jpg | 675051ff25c9b37baf3fdf60032fadf8c88f73cb429e4a877eee2a40b6a1510d | Redline engine screenshot, added in ea26842 (2026-12-18)
@@ -172,6 +176,9 @@ trees-t6-before-lane-grid.jpg | ef296d8b9bada336f194fd8f8b2afd0b40a1e814f732fc55
 trees-t6-woods-from-above.jpg | eb0899851e9bf6ba6c1ead228520b545dd705ee186dc796825a5aee67449c52a | Redline engine screenshot, added in 64990fb (2026-12-19)
 trees-t7-ironback-cliff.jpg | 90494bece434ea05161f6cd359cd4a8a39fc4973cb981fb78c86060aa26d3840 | Redline engine screenshot, added in f1e9ed8 (2026-12-19)
 trees-t8-snow-boughs.jpg | bd6a6afb5f75e51b877c405ea0cc93a1ff2d79ad2a5daccc2d98faaf0615df2f | Redline engine screenshot, added in 0ecfa41 (2026-12-20)
+valuables/banknotes.jpg | 8d9b4a45562bd860531d72d3f92b8ab7ff2fa05fbc1009944def02381dae50da | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
+valuables/loot-closeup.jpg | f7ada899125581a5943e9e06b73e921f0e212bc72a68732c21904e8a5931e7aa | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
+valuables/loot-spread.jpg | abdde58bed19c5e74ee449c8db29a2d19dfd0fa0dff3c8938831f56b186a423b | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
 visual-after-shopfront.jpg | 77923651ddc1710f53fb4c55bc90fa41bfe1ff3ea4beaa0e0b1a03baf642fd7a | Redline engine screenshot, added in ea26842 (2026-12-18)
 visual-after-street.jpg | f94203d7c0fc78f3add0e6099a2e3aae8d8b15658b3da9116611db291ee66aea | Redline engine screenshot, added in ea26842 (2026-12-18)
 visual-before-shopfront.jpg | 50993ff1e1105210c0bd6c4096fb6f219a397cb70c4fa7be482823a3eca79124 | Redline engine screenshot, added in ea26842 (2026-12-18)
@@ -199,7 +206,3 @@ wildlife-scope.jpg | abff76fd0de00fe21dddf00998491d42551ab64873760893f18f4c70cf8
 wildlife-showcase.jpg | 2a354e60431d0c440571e328e3a24a0e10482988b503b2a7ad45d15377bd212d | Redline engine screenshot, added in ea26842 (2026-12-18)
 wildlife-store.jpg | ab8470f7f35edd148a8cbaeaab89378c7d089d347ae36db550e1731e0f59de24 | Redline engine screenshot, added in ea26842 (2026-12-18)
 wildlife-wolves.jpg | 334ea23a91355d6a3ba8e2c63316c5b93866f1de82f4dc3a72e1468d0c21a13f | Redline engine screenshot, added in ea26842 (2026-12-18)
-crime-scene-tape.jpg | 445e16e6846932060acf31e66588a3df24909f82cdbca370a34fdf2fe9c20b94 | Redline engine screenshot, added in 230edbf (2026-12-20)
-valuables/banknotes.jpg | 8d9b4a45562bd860531d72d3f92b8ab7ff2fa05fbc1009944def02381dae50da | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
-valuables/loot-closeup.jpg | f7ada899125581a5943e9e06b73e921f0e212bc72a68732c21904e8a5931e7aa | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
-valuables/loot-spread.jpg | abdde58bed19c5e74ee449c8db29a2d19dfd0fa0dff3c8938831f56b186a423b | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
