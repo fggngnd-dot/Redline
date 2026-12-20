@@ -119,6 +119,8 @@ add_library(RedlineGame STATIC
     src/trees/Species.cpp
     src/trees/Species.h
     src/trees/TreeSpots.cpp
+    src/trees/Rocks.cpp
+    src/trees/Rocks.h
     src/trees/Undergrowth.cpp
     src/trees/Undergrowth.h
     src/trees/TreeSpots.h
