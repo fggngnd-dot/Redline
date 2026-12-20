@@ -156,6 +156,9 @@
 #include "city/CityView.h"
 #include "dice/DiceAudio.h"
 #include "dice/DiceView.h"
+#include "valuables/LootAudio.h"
+#include "valuables/LootSystem.h"
+#include "valuables/LootView.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
@@ -442,6 +445,8 @@ bool writeRadioDemo(const std::string& path)
 //   --no-life                  street people are random strangers, not the city's residents
 //   --crime-scene F            at frame F a shooting 2 m ahead of Teo, gone quiet: tape, evidence tents, detectives
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
+//   --loot-demo N              at frame N, a spread of valuables (gems, bullion, coins, jewelry, cash, papers) on the ground
+//                              in front of Teo, settling under the loot physics; --loot-demo-kind ID puts down one kind only
 //   --dice N M                 at frame N, a dice game at the nearest good spot with Teo beside it; M: 0 just watching,
 //                              1 he gets in and plays by himself, 2 a sore loser swings at him, 3 he walks away and gets
 //                              jumped, 4 the police scatter it, 5 the same as 1 on a stoop
@@ -745,6 +750,8 @@ struct Options {
     long crashDemo = -1;
     int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow, 14-19 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck), 20 TV news live truck, 21 news helicopter, 22 park an excavator ahead, 23 park one and climb in (then raises the boom)
     long cityCrewAt = -1;
+    long lootDemoAt = -1; // --loot-demo N
+    std::string lootDemoKind; // --loot-demo-kind ID
     long diceAt = -1;    // --dice N M
     int diceMode = 0;
     bool hasDiceCam = false;
@@ -1273,6 +1280,10 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--dice") && i + 2 < argc) {
             o.diceAt = std::strtol(argv[++i], nullptr, 10);
             o.diceMode = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--loot-demo") && i + 1 < argc) {
+            o.lootDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--loot-demo-kind") && i + 1 < argc) {
+            o.lootDemoKind = argv[++i];
         } else if (!std::strcmp(argv[i], "--dice-cam") && i + 3 < argc) {
             o.hasDiceCam = true;
             for (float& v : o.diceCam)
@@ -1755,6 +1766,7 @@ int run(int argc, char** argv)
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
     sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
     sandbox::dice::registerDiceArt(textureLibrary); // banknotes
+    sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
     if (opt.textureSize > 0) {
@@ -2205,6 +2217,7 @@ int run(int argc, char** argv)
     // The city crews at work: packer, brooms, tow beeper/bed/winch, air brakes (city/CityAudio.h).
     sandbox::city::CityAudio cityAudio(*audio);
     sandbox::dice::DiceAudio diceAudio(*audio);
+    sandbox::valuables::LootAudio lootAudio(*audio); // coins, bullion, chains, paper, bags landing and taken
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
     if (opt.gpuSkinning)
@@ -2219,6 +2232,15 @@ int run(int argc, char** argv)
     // The hand-built places: doors, staff, hold-ups, homes to buy.
     std::unique_ptr<sandbox::PlaceSystem> places;
     std::unique_ptr<sandbox::PlacesView> placesView;
+    // Loose valuables (GemProject): gems, bullion, coins, jewelry, cash, papers, and what Teo carries.
+    sandbox::valuables::LootSystem loot(sandbox::valuables::catalogue());
+    sandbox::valuables::LootView lootView(sandbox::valuables::catalogue());
+    lootView.loadHud();
+    loot.setWorld(&sim.physics());
+    loot.onCash = [&places](int dollars) {
+        if (places)
+            places->addCash(dollars);
+    };
     // Wheelie's Tower: its lifts, landing doors, glass and furniture.
     // (One TowerSystem + TowerView per building with lifts.)
     std::vector<std::unique_ptr<sandbox::buildings::TowerSystem>> towers;
@@ -2310,10 +2332,12 @@ int run(int argc, char** argv)
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim, &phone, &gearSys](std::ostream& f) {
+        loot.reset(); // a new game: nothing taken, nothing carried
+        places->saveExtra = [&sim, &phone, &gearSys, &loot](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
             for (const std::string& l : gearSys.kit().save())
                 f << l << "\n";             // his equipment: what he owns, charge, what he has on
+            loot.save(f);                    // valuables taken, the haul
             sim.body().save(f);
             sim.grid().save(f);              // the Blackout Sequence's progress
             sim.services().record().save(f); // fines owed, warrants
@@ -2327,8 +2351,8 @@ int run(int argc, char** argv)
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
         };
-        places->loadExtra = [&sim, &phone, &gearSys](const std::string& line) {
-            if (phone.loadLine(line) || gearSys.kit().load(line))
+        places->loadExtra = [&sim, &phone, &gearSys, &loot](const std::string& line) {
+            if (phone.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
@@ -5339,6 +5363,65 @@ int run(int argc, char** argv)
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             places->update(sim, placeIn, step);
+            {
+                // Loose valuables: the loot physics, E to take, G to drop.
+                sandbox::valuables::LootInput lootIn;
+                const bool onFootNow = !flying && !driving && sim.player().state() == sandbox::Player::State::OnFoot;
+                lootIn.onFoot = onFootNow;
+                lootIn.feet = sim.player().feet();
+                lootIn.viewPos = placeIn.viewPos;
+                lootIn.viewDir = placeIn.viewDir;
+                if (onFootNow && !places->interactKeyTaken()) {
+                    lootIn.take = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+                    lootIn.takeHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
+                    lootIn.drop = window.wasKeyPressed(redline::Key::G);
+                }
+                if (frame == opt.lootDemoAt) {
+                    // A spread on the ground in front of Teo: every family, a row each.
+                    const glm::vec3 feet = sim.player().feet();
+                    // With a fixed --camera the spread goes where that camera looks.
+                    glm::vec3 fw = flying ? camera.forward() : placeIn.viewDir;
+                    fw.y = 0.0f;
+                    fw = glm::length(fw) > 1e-3f ? glm::normalize(fw) : glm::vec3(0, 0, -1);
+                    auto& cat = sandbox::valuables::catalogue();
+                    const float ground = feet.y;
+                    uint32_t seed = 77;
+                    std::printf("[redline] Loot demo: spread from %.2f %.2f %.2f toward %.2f %.2f\n", feet.x, feet.y, feet.z, fw.x, fw.z);
+                    std::fflush(stdout);
+                    if (!opt.lootDemoKind.empty()) {
+                        loot.scatter(cat.find(opt.lootDemoKind), 6, feet + fw * 1.2f + glm::vec3(0, ground - feet.y, 0), {0.25f, 0.25f}, seed);
+                    } else {
+                        // Every family, a row each, the gems in two rows of a dozen.
+                        using F = sandbox::valuables::Family;
+                        std::vector<std::vector<int>> rows;
+                        for (F f : {F::Gem, F::Gem, F::Coin, F::Jewelry, F::Metal, F::Cash, F::Paper, F::Gadget, F::Bag}) {
+                            const std::vector<int> kinds = cat.ofFamily(f);
+                            const bool second = f == F::Gem && !rows.empty();
+                            const int n = std::min<int>(int(kinds.size()), f == F::Gem ? 12 : 8);
+                            std::vector<int> row;
+                            for (int i = 0; i < n; ++i)
+                                row.push_back(kinds[(size_t(2 * i + (second ? 1 : 0)) * kinds.size()) / size_t(2 * std::max(n, 1))]);
+                            rows.push_back(row);
+                        }
+                        loot.layOut(rows, glm::vec3(feet.x, ground, feet.z) + fw * 0.7f, fw);
+                    }
+                }
+                loot.update(step, lootIn);
+                if (opt.lootDemoAt >= 0 && (frame == opt.lootDemoAt + 1 || frame == opt.lootDemoAt + 20)) {
+                    // What the demo spread did: are the things where they were put, and what do they rest on?
+                    int alive = 0;
+                    float low = 1e9f, high = -1e9f;
+                    for (const auto& it : loot.items())
+                        if (it.alive) {
+                            ++alive;
+                            low = std::min(low, it.pose.position.y);
+                            high = std::max(high, it.pose.position.y);
+                        }
+                    std::printf("[redline] Loot demo: %d things, heights %.2f..%.2f, %d loot bodies, %d mirrored from the world, %d awake\n", alive,
+                                low, high, loot.physics().bodyCount(), loot.physics().mirroredCount(), loot.physics().awakeCount());
+                    std::fflush(stdout);
+                }
+            }
             sim.homeDoors.clear();
             for (const auto& pl : places->places())
                 if (pl.owned)
@@ -6539,6 +6622,7 @@ int run(int argc, char** argv)
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
+        lootView.draw(loot, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
         collectionView.draw(*world.world, story, viewPos, instances);
@@ -6995,6 +7079,7 @@ int run(int argc, char** argv)
         }
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud || dashNow);
+        lootView.drawHud(loot, renderer, size, flying || warming || hideHud || dashNow, !places->prompt().empty());
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->drawHud(*towers[i], renderer, size, flying || warming || hideHud || dashNow);
         if (collection)
@@ -7332,6 +7417,7 @@ int run(int argc, char** argv)
             bikeAudio.update(sim, viewPos, right, paused);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);
+            lootAudio.update(loot, paused ? 0.0f : dt, viewPos, right, paused, sim.playerCar() ? 0.35f : 1.0f);
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});
