@@ -742,6 +742,14 @@ void Vehicle::detachWheel(int wheel)
     m_world.bodies().ActivateBody(m_body);
 }
 
+void Vehicle::rollWheelsAt(float forwardSpeed)
+{
+    for (JPH::uint i = 0; i < m_constraint->GetWheels().size(); ++i) {
+        JPH::Wheel* w = m_constraint->GetWheel(i);
+        w->SetAngularVelocity(forwardSpeed / w->GetSettings()->mRadius);
+    }
+}
+
 void Vehicle::teleport(const glm::vec3& position, const glm::quat& rotation)
 {
     JPH::BodyInterface& bi = m_world.bodies();

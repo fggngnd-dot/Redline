@@ -218,6 +218,9 @@ public:
     void afterPhysics();
 
     void teleport(const glm::vec3& position, const glm::quat& rotation);
+    // A car put into the world already moving (traffic spawned at speed, a test launch): its wheels roll
+    // at the road speed too, or they'd scrub the car down while they spin up (a truck's heavy wheels a lot).
+    void rollWheelsAt(float forwardSpeed);
 
     // A bullet through a tyre: it leaks down over a couple of seconds, or
     // bursts outright when the car is going fast (the hot, loaded tyre lets go).
