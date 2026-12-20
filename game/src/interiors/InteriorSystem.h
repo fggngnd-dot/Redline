@@ -10,6 +10,7 @@
 #include "interiors/Clutter.h"
 #include "interiors/FixtureKit.h"
 #include "interiors/InteriorLifts.h"
+#include "interiors/InteriorPieces.h"
 #include "interiors/Interiors.h"
 #include "places/PlaceDesign.h"
 
@@ -80,11 +81,14 @@ public:
     const std::vector<DoorLeaf>& doors() const { return m_doors; }
     // The catalogue furniture standing in those buildings (I2), world placed.
     const std::vector<Fitting>& furniture() const { return m_furniture; }
+    // Each one's frame (its yaw, or however it was left after being knocked about; I10a).
+    const std::vector<glm::mat3>& furnitureBasis() const { return m_furnitureBasis; }
     // The fixture kit's parts (kitchens, baths, laundry, lights; I3), world placed.
     struct KitInstance {
         Kit kit;
         glm::mat3 basis;
         glm::vec3 position;
+        uint64_t key = 0; // which fitting of which block (I10a pieces)
     };
     const std::vector<KitInstance>& fixtures() const { return m_fixtures; }
     // What the households leave about (I4), world placed.
@@ -112,6 +116,19 @@ public:
     };
     Kick kick(const DoorLeaf& d);
     int brokenCount() const { return int(m_broken.size()); }
+
+    // ---- For whatever breaks or burns the rooms (I10a, interiors/InteriorPieces.h) ----
+    // Every loose thing round the player: furniture, kit fittings, clutter.
+    std::vector<InteriorPiece> pieces() const;
+    // Gone for good (smashed, burnt): not drawn, no collider. Saved.
+    void markBroken(uint64_t key);
+    bool isBroken(uint64_t key) const { return m_brokenPieces.count(key) > 0; }
+    // Left somewhere else (knocked over, thrown): `basis` its axes, `position` its model origin
+    // (furniture and clutter: the middle of its base; kit: as placed). Saved.
+    void setPieceTransform(uint64_t key, const glm::mat3& basis, const glm::vec3& position);
+    // The buildings round the player, their plans and frames (rooms, doors, stairs).
+    std::vector<const PlacedPlan*> buildings() const;
+    int pieceBodyCount() const { return int(m_pieceBodies.size()); }
     int takenCount() const { return int(m_taken.size()); }
     // Work out new blocks on a worker thread as you walk (the game); tests leave it off.
     void streamInBackground(bool on) { m_background = on; }
@@ -160,7 +177,17 @@ private:
     std::vector<Building> m_near;
     std::vector<DoorLeaf> m_doors;
     std::vector<Fitting> m_furniture;
+    std::vector<uint64_t> m_furnitureKeys;
+    std::vector<glm::mat3> m_furnitureBasis;
     std::vector<KitInstance> m_fixtures;
+    std::set<uint64_t> m_brokenPieces;
+    struct Moved {
+        glm::mat3 basis;
+        glm::vec3 position;
+    };
+    std::map<uint64_t, Moved> m_moved;
+    std::map<uint64_t, uint32_t> m_pieceBodies; // solid pieces near the player -> their bodies
+    void updatePieceBodies(const glm::vec3& feet);
     std::vector<PropInstance> m_props;
     std::set<uint64_t> m_taken;
     std::set<uint64_t> m_broken;          // door looks kicked in
@@ -178,6 +205,7 @@ private:
         std::vector<Building> near;
         std::vector<DoorLeaf> doors;
         std::vector<Fitting> furniture;
+        std::vector<uint64_t> furnitureKeys;
         std::vector<KitInstance> fixtures;
         std::vector<PropInstance> props;
     };

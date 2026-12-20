@@ -5805,14 +5805,13 @@ int run(int argc, char** argv)
             }
         }
         if (interiorSys && placesView)
-            for (const sandbox::Fitting& f : interiorSys->furniture()) {
+            for (size_t i = 0; i < interiorSys->furniture().size(); ++i) {
+                const sandbox::Fitting& f = interiorSys->furniture()[i];
                 const glm::vec3 d = f.position - viewPos;
                 if (glm::dot(d, d) > 32.0f * 32.0f)
                     continue;
-                if (const redline::Mesh* m = placesView->furnitureMesh(int(f.model))) {
-                    const float c = std::cos(f.yaw), sn = std::sin(f.yaw);
-                    instances.push_back({m, glm::mat3(glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)), f.position});
-                }
+                if (const redline::Mesh* m = placesView->furnitureMesh(int(f.model)))
+                    instances.push_back({m, interiorSys->furnitureBasis()[i], f.position}); // knocked-over pieces lie as they fell
             }
         if (interiorSys)
             for (const auto& f : interiorSys->fixtures()) {

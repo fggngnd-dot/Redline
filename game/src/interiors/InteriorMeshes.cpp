@@ -342,21 +342,12 @@ public:
         for (const Stair& s : plan.stairs)
             stair(s);
         // The furniture (I2): fitted fixtures here; the catalogue models are
-        // drawn by InteriorSystem's view, and stand solid in the collision.
+        // drawn by InteriorSystem's view.
         const std::vector<Piece> pieces = furnishPlan(plan, pp.lotSeed);
         for (const Piece& pc : pieces)
             piece(pc);
-        // The bigger things on the floor (a bin, a guitar, boxes) stand in the way too.
-        if (col) {
-            const Finish solid{-1, glm::vec3(0.5f), Material::Interior};
-            for (const PropPart& pr : dressPlan(plan, pieces, buildingKit(plan, pieces))) {
-                if (!propSolid(pr.prop))
-                    continue;
-                const Rect r = pr.rect();
-                const float y = plan.floorY(pr.floor);
-                box(r.u0, r.u1, r.v0, r.v1, y, y + std::min(propSize(pr.prop).y, 1.6f), solid);
-            }
-        }
+        // The catalogue furniture and the bigger things on the floor stand solid as
+        // InteriorSystem's own bodies near the player, so they can be broken or knocked over.
     }
 
     // ---- Furniture ----
@@ -376,7 +367,7 @@ public:
         const float w = pc.size.x, d = pc.size.y, h = pc.height;
         if (col) {
             // Solid: its footprint to its height (a rug and the wall-hung mailboxes are not in the way).
-            if (pc.fixture == Fixture::Rug || pc.fixture == Fixture::Mailboxes || h < 0.05f)
+            if (pc.fixture == Fixture::Rug || pc.fixture == Fixture::Mailboxes || pc.fixture == Fixture::None || h < 0.05f)
                 return;
             const Finish solid{-1, glm::vec3(0.5f), Material::Interior};
             if (pc.fixture == Fixture::KitchenRun)

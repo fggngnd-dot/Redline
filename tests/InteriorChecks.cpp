@@ -25,6 +25,7 @@
 #include "interiors/Furnish.h"
 #include "interiors/Interiors.h"
 #include "interiors/InteriorSystem.h"
+#include "interiors/InteriorPieces.h"
 #include "interiors/LandmarkInteriors.h"
 #include "buildings/MarinaPity.h"
 #include "buildings/WheeliesTower.h"
@@ -675,6 +676,123 @@ int main()
             check(wheelies > 300, "Wheelie's Tower's floors are dressed", wheelies);
             check(lights > 150, "and lit by the kit's fittings", lights);
             check(husk > 30, "the Husk is lived in", husk);
+        }
+        // The destruction hooks (I10a): every piece keyed, walls by build, a room graph, break and move.
+        {
+            int keyed = 0, unique = 1, solidBodies = 0, brokeGone = 0, noBody = 0, staysBroken = 0, moved = 0, stays = 0;
+            int walls = 0, masonry = 0, drywall = 0, wallsOk = 1, graphOk = 0, reachAll = 0;
+            size_t pieceCount = 0;
+            PlacedPlan at;
+            if (interiors::InteriorSystem::find(world, 0, at)) {
+                float yw = 0.0f;
+                const glm::vec3 p0 = interiors::InteriorSystem::entry(at, 0, yw);
+                redline::physics::PhysicsWorld physics;
+                interiors::InteriorSystem sys(world);
+                sys.setPhysics(&physics);
+                sys.setHour(12.0f);
+                sys.update(p0, 0.016f, nullptr);
+                const auto ps = sys.pieces();
+                pieceCount = ps.size();
+                std::map<uint64_t, int> seen;
+                for (const auto& p : ps) {
+                    keyed += p.key != 0 ? 1 : 0;
+                    if (++seen[p.key] > 1)
+                        unique = 0;
+                }
+                solidBodies = int(sys.pieceBodyCount());
+                // Break the nearest solid piece: it stops drawing and its body goes.
+                const interiors::InteriorPiece* target = nullptr;
+                float best = 1e9f;
+                for (const auto& p : ps)
+                    if (p.solid && p.source == interiors::InteriorPiece::Source::Furniture) {
+                        const float d = glm::length(p.centre - p0);
+                        if (d < best) { best = d; target = &p; }
+                    }
+                if (target) {
+                    const uint64_t key = target->key;
+                    const size_t before = sys.furniture().size();
+                    const size_t bodies = sys.pieceBodyCount();
+                    sys.markBroken(key);
+                    sys.update(p0, 0.016f, nullptr);
+                    brokeGone = sys.furniture().size() == before - 1 && sys.isBroken(key) ? 1 : 0;
+                    noBody = sys.pieceBodyCount() < bodies || best > 20.0f ? 1 : 0;
+                    // Knock another over: it lies where it was put.
+                    uint64_t other = 0;
+                    glm::vec3 where{0.0f};
+                    for (const auto& p : sys.pieces())
+                        if (p.source == interiors::InteriorPiece::Source::Furniture) {
+                            other = p.key;
+                            where = p.centre + glm::vec3(0.5f, 0.0f, 0.0f);
+                            break;
+                        }
+                    const glm::mat3 fallen(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, -1, 0));
+                    sys.setPieceTransform(other, fallen, where);
+                    for (size_t i = 0; i < sys.furniture().size(); ++i)
+                        if (glm::length(sys.furniture()[i].position - where) < 1e-3f && std::abs(sys.furnitureBasis()[i][1].z - 1.0f) < 1e-3f)
+                            moved = 1;
+                    std::ostringstream saved;
+                    sys.save(saved);
+                    interiors::InteriorSystem again(world);
+                    std::istringstream in(saved.str());
+                    std::string line;
+                    while (std::getline(in, line))
+                        again.loadLine(line);
+                    again.update(p0, 0.016f, nullptr);
+                    staysBroken = again.isBroken(key) ? 1 : 0;
+                    for (const auto& p : again.pieces())
+                        if (p.key == key)
+                            staysBroken = 0;
+                    for (size_t i = 0; i < again.furniture().size(); ++i)
+                        if (glm::length(again.furniture()[i].position - where) < 1e-2f)
+                            stays = 1;
+                }
+                // Walls by build, and every room reachable through the graph.
+                for (const PlacedPlan* b : sys.buildings()) {
+                    for (const auto& w : interiors::planWalls(*b)) {
+                        ++walls;
+                        (w.construction == interiors::Construction::Masonry ? masonry : drywall)++;
+                        if (!(w.half.x > 0.0f && w.half.y > 0.1f && w.half.z > 0.0f && w.half.z < 0.4f)) {
+                            if (wallsOk)
+                                std::printf("  odd wall: half %.2f %.2f %.2f floor %d rooms %d/%d\n", double(w.half.x), double(w.half.y),
+                                            double(w.half.z), w.floor, w.roomA, w.roomB);
+                            wallsOk = 0;
+                        }
+                    }
+                    const auto g = interiors::roomGraph(b->plan);
+                    graphOk = g.size() == b->plan.rooms.size() ? 1 : 0;
+                    // From the outside (any room linked to -1) walk the links.
+                    std::vector<int> seenRoom(g.size(), 0), stack;
+                    for (size_t r = 0; r < g.size(); ++r)
+                        for (const auto& l : g[r])
+                            if (l.to < 0 && !seenRoom[r]) { seenRoom[r] = 1; stack.push_back(int(r)); }
+                    while (!stack.empty()) {
+                        const int r = stack.back();
+                        stack.pop_back();
+                        for (const auto& l : g[size_t(r)])
+                            if (l.to >= 0 && !seenRoom[size_t(l.to)]) { seenRoom[size_t(l.to)] = 1; stack.push_back(l.to); }
+                    }
+                    int got = 0, rooms = 0;
+                    for (size_t r = 0; r < g.size(); ++r) {
+                        const auto k = b->plan.rooms[r].kind;
+                        if (k == RoomKind::LightCourt || k == RoomKind::LiftShaft)
+                            continue;
+                        ++rooms;
+                        got += seenRoom[r];
+                    }
+                    reachAll = got == rooms ? 1 : 0;
+                    if (!reachAll || !graphOk)
+                        break;
+                }
+                std::printf("  pieces: %zu near (%d bodies), walls %d (%d masonry, %d drywall)\n", pieceCount, solidBodies, walls, masonry, drywall);
+            }
+            check(pieceCount > 50 && keyed == int(pieceCount), "every piece near you has a key", double(pieceCount));
+            check(unique == 1, "no two pieces share a key", unique);
+            check(solidBodies > 0, "the furniture round you stands solid", solidBodies);
+            check(brokeGone == 1 && noBody == 1, "a broken piece stops drawing and its body goes", brokeGone);
+            check(moved == 1, "a knocked-over piece lies where it fell", moved);
+            check(staysBroken == 1 && stays == 1, "broken and moved pieces stay that way after a reload", staysBroken + stays);
+            check(walls > 20 && masonry > 0 && drywall > 0 && wallsOk == 1, "walls split into masonry and drywall pieces", walls);
+            check(graphOk == 1 && reachAll == 1, "every room is reachable from the street through the room graph", reachAll);
         }
         // Lifts that work: call one, ride it up standing on its floor, the shaft shut behind you.
         {

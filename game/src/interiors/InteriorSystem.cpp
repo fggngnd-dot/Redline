@@ -1,6 +1,7 @@
 #include "interiors/InteriorSystem.h"
 
 #include <ostream>
+#include <sstream>
 #include "interiors/Furnish.h"
 #include "interiors/Business.h"
 #include "interiors/LandmarkInteriors.h"
@@ -9,6 +10,7 @@
 #include "Surfaces.h"
 #include "World.h"
 #include "places/PlaceDesign.h"
+#include "places/Furniture.h"
 
 #include <algorithm>
 #include <chrono>
@@ -138,6 +140,15 @@ InteriorSystem::~InteriorSystem()
 std::shared_ptr<const InteriorSystem::BlockContents> InteriorSystem::buildBlock(const World& w, int bx, int bz)
 {
     auto out = std::make_shared<BlockContents>();
+    // Every fitting gets a key, so whatever breaks one can say which (I10a).
+    auto keyed = [bx, bz](std::shared_ptr<BlockContents>& c) {
+        c->furnitureKeys.resize(c->furniture.size());
+        for (size_t i = 0; i < c->furniture.size(); ++i)
+            c->furnitureKeys[i] = hashOf(0xF0F17ull, uint64_t(int64_t(bx)), uint64_t(int64_t(bz)), uint64_t(i));
+        for (size_t i = 0; i < c->fixtures.size(); ++i)
+            c->fixtures[i].key = hashOf(0xF17C5ull, uint64_t(int64_t(bx)), uint64_t(int64_t(bz)), uint64_t(i));
+        return std::shared_ptr<const BlockContents>(c);
+    };
     BlockContents& bc = *out;
     const int n = w.blocksPerSide();
     const float kerb = w.settings().kerbHeight;
@@ -154,7 +165,7 @@ std::shared_ptr<const InteriorSystem::BlockContents> InteriorSystem::buildBlock(
         bc.props.push_back(inst);
     }
     if (bx < 0 || bz < 0 || bx >= n || bz >= n || w.blockKind(bx, bz) != BlockKind::Urban)
-        return out;
+        return keyed(out);
     const BlockPlan block = w.planBlock(bx, bz);
         for (const Lot& lot : block.lots) {
             Building b;
@@ -237,7 +248,7 @@ std::shared_ptr<const InteriorSystem::BlockContents> InteriorSystem::buildBlock(
             }
             bc.near.push_back(std::move(b));
         }
-    return out;
+    return keyed(out);
 }
 
 void InteriorSystem::gather(int cbx, int cbz)
@@ -310,6 +321,8 @@ void InteriorSystem::assemble()
     m_near.clear();
     m_doors.clear();
     m_furniture.clear();
+    m_furnitureKeys.clear();
+    m_furnitureBasis.clear();
     m_fixtures.clear();
     m_props.clear();
     m_inside = -1;
@@ -336,11 +349,35 @@ void InteriorSystem::assemble()
                 d.broken = m_broken.count(d.look) > 0;
                 m_doors.push_back(d);
             }
-            m_furniture.insert(m_furniture.end(), c.furniture.begin(), c.furniture.end());
-            m_fixtures.insert(m_fixtures.end(), c.fixtures.begin(), c.fixtures.end());
-            for (const PropInstance& p : c.props)
-                if (!m_taken.count(p.key))
-                    m_props.push_back(p);
+            for (size_t i = 0; i < c.furniture.size(); ++i) {
+                const uint64_t key = c.furnitureKeys[i];
+                if (m_brokenPieces.count(key))
+                    continue;
+                Fitting f = c.furniture[i];
+                const float cy = std::cos(f.yaw), sy = std::sin(f.yaw);
+                glm::mat3 basis(glm::vec3(cy, 0, -sy), glm::vec3(0, 1, 0), glm::vec3(sy, 0, cy));
+                if (const auto m = m_moved.find(key); m != m_moved.end()) {
+                    basis = m->second.basis;
+                    f.position = m->second.position;
+                }
+                m_furniture.push_back(f);
+                m_furnitureKeys.push_back(key);
+                m_furnitureBasis.push_back(basis);
+            }
+            for (KitInstance k : c.fixtures) {
+                if (m_brokenPieces.count(k.key))
+                    continue;
+                if (const auto m = m_moved.find(k.key); m != m_moved.end())
+                    k.basis = m->second.basis, k.position = m->second.position;
+                m_fixtures.push_back(k);
+            }
+            for (PropInstance p : c.props) {
+                if (m_taken.count(p.key) || m_brokenPieces.count(p.key))
+                    continue;
+                if (const auto m = m_moved.find(p.key); m != m_moved.end())
+                    p.basis = m->second.basis, p.position = m->second.position;
+                m_props.push_back(p);
+            }
         }
     std::vector<const PlacedPlan*> plans;
     for (const Building& b : m_near)
@@ -398,6 +435,7 @@ void InteriorSystem::update(const glm::vec3& feet, float dt, const std::vector<g
         d.open += std::clamp(d.target - d.open, -rate * dt, rate * dt);
     }
     updateBodies(feet, dt);
+    updatePieceBodies(feet);
 }
 
 void InteriorSystem::updateLocks()
@@ -428,10 +466,145 @@ void InteriorSystem::setPhysics(redline::physics::PhysicsWorld* physics)
 
 void InteriorSystem::dropBodies()
 {
-    if (m_physics)
+    if (m_physics) {
         for (const auto& b : m_bodies)
             m_physics->removeAndDestroy(JPH::BodyID(b.second));
+        for (const auto& b : m_pieceBodies)
+            m_physics->removeAndDestroy(JPH::BodyID(b.second));
+    }
     m_bodies.clear();
+    m_pieceBodies.clear();
+}
+
+// ---- Pieces (I10a) ----
+
+std::vector<InteriorPiece> InteriorSystem::pieces() const
+{
+    std::vector<InteriorPiece> out;
+    out.reserve(m_furniture.size() + m_fixtures.size() + m_props.size());
+    for (size_t i = 0; i < m_furniture.size(); ++i) {
+        const Fitting& f = m_furniture[i];
+        const glm::vec3 sz = furnitureSize(f.model);
+        InteriorPiece p;
+        p.key = m_furnitureKeys[i];
+        p.source = InteriorPiece::Source::Furniture;
+        p.basis = m_furnitureBasis[i];
+        p.half = sz * 0.5f;
+        p.centre = f.position + p.basis[1] * p.half.y;
+        p.kind = furnitureInfo(f.model).name;
+        p.material = furnitureMaterial(f.model);
+        p.mass = furnitureMass(f.model);
+        p.solid = sz.y > 0.3f && f.model != FurnitureId::CeilingLamp && f.model != FurnitureId::Chandelier &&
+                  f.model != FurnitureId::PendantLamp && f.model != FurnitureId::FluorescentLight;
+        out.push_back(p);
+    }
+    for (const KitInstance& k : m_fixtures) {
+        const glm::vec3 sz = kitSize(k.kit);
+        InteriorPiece p;
+        p.key = k.key;
+        p.source = InteriorPiece::Source::Fixture;
+        // kitMatrix scales x/y for a narrower set: keep the axes unit, the scale in the half extents.
+        const float sx = glm::length(k.basis[0]), sy = glm::length(k.basis[1]);
+        p.basis = glm::mat3(k.basis[0] / std::max(sx, 1e-4f), k.basis[1] / std::max(sy, 1e-4f), glm::normalize(k.basis[2]));
+        p.half = glm::vec3(sz.x * sx, sz.y * sy, sz.z) * 0.5f;
+        p.centre = k.position + p.basis[1] * p.half.y;
+        p.kind = kitNodeName(k.kit);
+        p.material = kitMaterial(k.kit);
+        p.mass = kitMass(k.kit);
+        p.solid = false; // the fitting it belongs to is solid in the building's own collision
+        out.push_back(p);
+    }
+    for (const PropInstance& pr : m_props) {
+        const glm::vec3 sz = propSize(pr.prop);
+        InteriorPiece p;
+        p.key = pr.key;
+        p.source = InteriorPiece::Source::Prop;
+        p.basis = pr.basis;
+        p.half = sz * 0.5f;
+        p.centre = pr.position + p.basis[1] * p.half.y;
+        p.kind = propName(pr.prop);
+        p.material = propMaterial(pr.prop);
+        p.mass = propMass(pr.prop);
+        p.solid = propSolid(pr.prop);
+        out.push_back(p);
+    }
+    return out;
+}
+
+void InteriorSystem::markBroken(uint64_t key)
+{
+    if (!m_brokenPieces.insert(key).second)
+        return;
+    if (const auto b = m_pieceBodies.find(key); b != m_pieceBodies.end()) {
+        if (m_physics)
+            m_physics->removeAndDestroy(JPH::BodyID(b->second));
+        m_pieceBodies.erase(b);
+    }
+    if (!m_cache.empty())
+        assemble();
+}
+
+void InteriorSystem::setPieceTransform(uint64_t key, const glm::mat3& basis, const glm::vec3& position)
+{
+    m_moved[key] = {basis, position};
+    if (const auto b = m_pieceBodies.find(key); b != m_pieceBodies.end()) {
+        if (m_physics)
+            m_physics->removeAndDestroy(JPH::BodyID(b->second)); // made again where it lies
+        m_pieceBodies.erase(b);
+    }
+    if (!m_cache.empty())
+        assemble();
+}
+
+std::vector<const PlacedPlan*> InteriorSystem::buildings() const
+{
+    std::vector<const PlacedPlan*> out;
+    for (const Building& b : m_near)
+        out.push_back(&b.pp);
+    return out;
+}
+
+void InteriorSystem::updatePieceBodies(const glm::vec3& feet)
+{
+    if (!m_physics)
+        return;
+    // The furniture and the bigger things on the floor within reach stand solid
+    // (they used to be baked into the building's collision; now they can go).
+    constexpr float kReachBodies = 20.0f;
+    std::set<uint64_t> want;
+    auto solidBox = [&](uint64_t key, const glm::mat3& basis, const glm::vec3& base, glm::vec3 size, float cap) {
+        const glm::vec3 d = base - feet;
+        if (std::abs(d.y) > 5.0f || d.x * d.x + d.z * d.z > kReachBodies * kReachBodies)
+            return;
+        want.insert(key);
+        if (m_pieceBodies.count(key))
+            return;
+        size.y = std::min(size.y, cap);
+        const glm::vec3 half = glm::max(size * 0.5f - glm::vec3(0.01f), glm::vec3(0.03f));
+        const glm::vec3 c = base + basis[1] * half.y;
+        glm::mat3 r(glm::normalize(basis[0]), glm::normalize(basis[1]), glm::normalize(basis[2]));
+        const JPH::Shape* box = new JPH::BoxShape(JPH::Vec3(half.x, half.y, half.z), 0.01f);
+        m_pieceBodies[key] = m_physics->addKinematic(box, c, glm::quat_cast(r)).GetIndexAndSequenceNumber();
+    };
+    for (size_t i = 0; i < m_furniture.size(); ++i) {
+        const Fitting& f = m_furniture[i];
+        const glm::vec3 sz = furnitureSize(f.model);
+        if (sz.y < 0.3f || f.model == FurnitureId::CeilingLamp || f.model == FurnitureId::Chandelier ||
+            f.model == FurnitureId::PendantLamp || f.model == FurnitureId::FluorescentLight || f.model == FurnitureId::DeskLamp)
+            continue;
+        solidBox(m_furnitureKeys[i], m_furnitureBasis[i], f.position, sz, 2.0f);
+    }
+    for (const PropInstance& pr : m_props)
+        if (propSolid(pr.prop))
+            solidBox(pr.key, pr.basis, pr.position, propSize(pr.prop), 1.6f);
+    for (auto it = m_pieceBodies.begin(); it != m_pieceBodies.end();) {
+        if (want.count(it->first)) {
+            ++it;
+            continue;
+        }
+        m_physics->removeAndDestroy(JPH::BodyID(it->second));
+        it = m_pieceBodies.erase(it);
+    }
 }
 
 void InteriorSystem::updateBodies(const glm::vec3& feet, float dt)
@@ -724,10 +897,44 @@ void InteriorSystem::save(std::ostream& f) const
         f << "interior_taken " << k << "\n";
     for (uint64_t k : m_broken)
         f << "interior_broken " << k << "\n";
+    for (uint64_t k : m_brokenPieces)
+        f << "interior_broken_piece " << k << "\n";
+    for (const auto& [k, m] : m_moved) {
+        f << "interior_moved_piece " << k;
+        for (int c = 0; c < 3; ++c)
+            for (int r = 0; r < 3; ++r)
+                f << ' ' << m.basis[c][r];
+        f << ' ' << m.position.x << ' ' << m.position.y << ' ' << m.position.z << "\n";
+    }
 }
 
 bool InteriorSystem::loadLine(const std::string& line)
 {
+    static const std::string brokenPiece = "interior_broken_piece ", moved = "interior_moved_piece ";
+    if (line.compare(0, brokenPiece.size(), brokenPiece) == 0) {
+        try {
+            m_brokenPieces.insert(std::stoull(line.substr(brokenPiece.size())));
+        } catch (...) {
+        }
+        if (!m_cache.empty())
+            assemble();
+        return true;
+    }
+    if (line.compare(0, moved.size(), moved) == 0) {
+        std::istringstream in(line.substr(moved.size()));
+        uint64_t k = 0;
+        Moved m{glm::mat3(1.0f), glm::vec3(0.0f)};
+        in >> k;
+        for (int c = 0; c < 3; ++c)
+            for (int r = 0; r < 3; ++r)
+                in >> m.basis[c][r];
+        in >> m.position.x >> m.position.y >> m.position.z;
+        if (in)
+            m_moved[k] = m;
+        if (!m_cache.empty())
+            assemble();
+        return true;
+    }
     static const std::string broken = "interior_broken ";
     if (line.compare(0, broken.size(), broken) == 0) {
         try {

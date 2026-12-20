@@ -99,6 +99,8 @@ add_library(RedlineGame STATIC
     src/interiors/FixtureKit.h
     src/interiors/Clutter.cpp
     src/interiors/InteriorLifts.cpp
+    src/interiors/InteriorPieces.cpp
+    src/interiors/InteriorPieces.h
     src/interiors/LandmarkInteriors.cpp
     src/interiors/LandmarkInteriors.h
     src/interiors/InteriorLifts.h
