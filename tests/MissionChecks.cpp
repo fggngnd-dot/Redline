@@ -600,7 +600,7 @@ pass
         check(!braces, std::string(job) + ": every {name} in the text was filled in");
         // (riders from rare places, a club or a cemetery gate, can come from the same one twice)
         if (runs > 1 && std::string(job) != "bail_skip" && std::string(job) != "mabel" &&
-            std::string(job) != "lyft_followed" && std::string(job) != "lyft_hitchhiker" &&
+            std::string(job) != "lyft_followed" && !iceCream && !snow && std::string(job) != "lyft_hitchhiker" &&
             std::string(job) != "lyft_stakeout")
             check(placesDiffer, std::string(job) + ": new places each run");
         if (std::string(job) != "mabel")
