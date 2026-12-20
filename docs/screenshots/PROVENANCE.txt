@@ -203,3 +203,10 @@ crime-scene-tape.jpg | 445e16e6846932060acf31e66588a3df24909f82cdbca370a34fdf2fe
 valuables/banknotes.jpg | 8d9b4a45562bd860531d72d3f92b8ab7ff2fa05fbc1009944def02381dae50da | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
 valuables/loot-closeup.jpg | f7ada899125581a5943e9e06b73e921f0e212bc72a68732c21904e8a5931e7aa | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
 valuables/loot-spread.jpg | abdde58bed19c5e74ee449c8db29a2d19dfd0fa0dff3c8938831f56b186a423b | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
+armored/blender-front.jpg | da8a80b994c7245769c13e59eada687d1af9ec8f04657c3cbfd22226d71fd86e | Blender Cycles render of our own armored truck pack (tools/trucks), added 2026-12-20
+armored/blender-hold.jpg | e916954bb3b0a9565556200e0bf13266bbd3a998349bfd511790a6cc6b3a1483 | Blender Cycles render of our own armored truck pack (tools/trucks), added 2026-12-20
+armored/blender-rear.jpg | 334c95c79f19938d1ee0358e3ffd9808b3d5006282616202c5e9b5df1dbf6e1e | Blender Cycles render of our own armored truck pack (tools/trucks), added 2026-12-20
+armored/doors-blown.jpg | 69e1864fc4033b7e195118097f38091f68504ad2567e4ece5d16ec7a6a10d472 | Redline engine screenshot (G2 armored truck / stash bags), added 2026-12-20
+armored/hold-open.jpg | 633223a876b79c13e43ad279bfe23b3d6aa72f91bdfeb4aaca89376d47d146f5 | Redline engine screenshot (G2 armored truck / stash bags), added 2026-12-20
+stash/stash-card.jpg | c402938a2bd48bb247377b36a3373788ecfb99c2f7fa2ac25a43292299140c43 | Redline engine screenshot (G2 armored truck / stash bags), added 2026-12-20
+stash/two-bags.jpg | b48c5ce173a41326a7e629768820607d1f68a2631194fcd0be76d43677e412f6 | Redline engine screenshot (G2 armored truck / stash bags), added 2026-12-20
