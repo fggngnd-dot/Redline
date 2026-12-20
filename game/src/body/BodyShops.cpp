@@ -81,6 +81,7 @@ const VendorDef kDefs[] = {
     {VendorId::Dealer, VendorLook::Person, "A guy on the corner", "", 22},
     {VendorId::SkinDeep, VendorLook::Storefront, "Skin Deep Tattoo Co.", "SKIN DEEP TATTOO CO.", 17},
     {VendorId::LuckyNeedle, VendorLook::Storefront, "Lucky Needle Tattoo", "Lucky Needle Tattoo", 11},
+    {VendorId::JewelersThrow, VendorLook::Storefront, "Jewelers Throw (gold bought & sold)", "JEWELERS THROW", 8},
 };
 
 } // namespace
@@ -326,8 +327,14 @@ void BodyShops::parlourMenu(const Simulation& sim)
     if (m_page == 0) {
         m_menu.push_back({ItemId::Tattoo, kPageSpots, "New tattoo: pick a spot  >", 0, MenuAction::Page});
         m_menu.push_back({ItemId::Tattoo, kPageSets, "Flash sets (several at once, 15% off)  >", 0, MenuAction::Page});
+        m_menu.push_back({ItemId::Piercing, kPagePierce, "Piercings  >", 0, MenuAction::Page});
         if (!g.tattoos.empty())
             m_menu.push_back({ItemId::TattooRemoval, kPageRemove, "Laser removal  >", 0, MenuAction::Page});
+        return;
+    }
+    if (m_page == kPagePierce) {
+        m_menu.push_back({ItemId::Tattoo, 0, "<  Back", 0, MenuAction::Page});
+        jewelryRows(sim, true);
         return;
     }
     m_menu.push_back({ItemId::Tattoo, m_page >= kPageSpot ? kPageSpots : 0, "<  Back", 0, MenuAction::Page});
@@ -378,6 +385,51 @@ void BodyShops::parlourMenu(const Simulation& sim)
     }
 }
 
+void BodyShops::jewelryRows(const Simulation& sim, bool piercings)
+{
+    const Grooming& g = sim.body().grooming();
+    const JewelMetal metal = JewelMetal(std::clamp(m_metal, 0, int(JewelMetal::Count) - 1));
+    m_menu.push_back({piercings ? ItemId::Piercing : ItemId::Jewel, 0, std::string("Metal: ") + jewelMetalName(metal) + "  (E to change)", 0,
+                      MenuAction::Metal});
+    auto wearing = [&](JewelPiece p) -> const Jewel* {
+        for (const Jewel& j : g.jewels)
+            if (j.piece == p)
+                return &j;
+        return nullptr;
+    };
+    for (int i = 0; i < kJewelPieces; ++i) {
+        const JewelPiece p = JewelPiece(i);
+        const JewelDef& def = jewelDef(p);
+        if (def.piercing != piercings)
+            continue;
+        const Jewel* on = wearing(p);
+        if (on && on->metal == metal)
+            continue; // already wearing just that
+        bool owned = false;
+        for (const Jewel& j : g.stowed)
+            owned = owned || (j.piece == p && j.metal == metal);
+        // A healed hole in the same place takes new jewelry without the needle (and costs less).
+        bool hole = false;
+        for (const Jewel& j : g.jewels)
+            hole = hole || (jewelDef(j.piece).slot == def.slot && jewelDef(j.piece).piercing && !j.fresh());
+        std::string label = jewelName(p, metal);
+        label[0] = char(std::toupper(static_cast<unsigned char>(label[0])));
+        int price = jewelPrice(p, metal);
+        if (owned) {
+            label = "Put back on your " + jewelName(p, metal);
+            price = 0;
+        } else if (piercings && hole) {
+            label += "  (in your healed hole)";
+            price = std::max(5, price / 2);
+        }
+        m_menu.push_back({piercings ? ItemId::Piercing : ItemId::Jewel, jewelOption(p, metal), label, price});
+    }
+    for (const Jewel& j : g.jewels)
+        if (jewelDef(j.piece).piercing == piercings)
+            m_menu.push_back({ItemId::TakeOff, jewelOption(j.piece, j.metal),
+                              std::string(piercings ? "Take out the " : "Take off the ") + jewelName(j.piece, j.metal), 0});
+}
+
 bool BodyShops::act(const MenuEntry& e)
 {
     switch (e.action) {
@@ -390,6 +442,9 @@ bool BodyShops::act(const MenuEntry& e)
         return true;
     case MenuAction::InkTilt:
         m_inkTilt = m_inkTilt == 0 ? -15 : m_inkTilt == -15 ? 15 : 0;
+        return true;
+    case MenuAction::Metal:
+        m_metal = (m_metal + 1) % int(JewelMetal::Count);
         return true;
     default: return false;
     }
@@ -440,12 +495,14 @@ void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
         add(ItemId::Shave);
         m_menu.push_back({ItemId::Tattoo, kPageSpots, "Tattoos  >", 0, MenuAction::Page});
         m_menu.push_back({ItemId::Tattoo, kPageSets, "Tattoo flash sets  >", 0, MenuAction::Page});
+        m_menu.push_back({ItemId::Piercing, kPagePierce, "Piercings  >", 0, MenuAction::Page});
         if (!sim.body().grooming().tattoos.empty())
             m_menu.push_back({ItemId::TattooRemoval, kPageRemove, "Laser removal  >", 0, MenuAction::Page});
         break;
     }
     case VendorId::SkinDeep:
     case VendorId::LuckyNeedle: break; // parlourMenu() below
+    case VendorId::JewelersThrow: jewelryRows(sim, false); break;
     case VendorId::SecondWind:
         for (ItemId id : {ItemId::Meeting, ItemId::Therapy, ItemId::NicotinePatch, ItemId::Rehab})
             add(id);
@@ -524,7 +581,8 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
     const bool refunded =
         line.rfind("Not enough", 0) == 0 || line.rfind("\"Not enough", 0) == 0 || line.rfind("Your hair's too short", 0) == 0 ||
         line.rfind("You're out of skin", 0) == 0 || line.rfind("\"Your bones look fine", 0) == 0 ||
-        line.rfind("\"That won't sit right", 0) == 0 || line.rfind("No tattoo on", 0) == 0;
+        line.rfind("\"That won't sit right", 0) == 0 || line.rfind("No tattoo on", 0) == 0 ||
+        line.rfind("\"That goes through skin", 0) == 0 || line.rfind("\"That's jewelry", 0) == 0 || line.rfind("You're not wearing", 0) == 0;
     if (refunded) {
         places.addCash(e.price); // it didn't happen: money back
     } else if (e.price > 0 && (v.look == VendorLook::Counter || v.look == VendorLook::Storefront)) {

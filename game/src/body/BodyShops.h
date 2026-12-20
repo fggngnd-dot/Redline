@@ -31,6 +31,7 @@ namespace sandbox::body {
 enum class VendorId : int {
     Portlys, SevenElevated, ShadyDog, DryHeave, IronLung, InkClippers, SecondWind, CatCafe, AlleyDoc, Dealer, Hospital,
     SkinDeep, LuckyNeedle, // tattoo parlours (LB3)
+    JewelersThrow,         // the jewelry counter (LB4)
     Count
 };
 
@@ -50,6 +51,7 @@ enum class MenuAction : int {
     InkSize,   // tattoo parlour: small / medium / large
     InkTilt,   // tattoo parlour: straight / tilted
     FlashSet,  // tattoo parlour: several designs in one sitting (option = index into flashSets())
+    Metal,     // parlour piercings / jeweler: gold / silver / black steel
 };
 
 struct MenuEntry {
@@ -113,13 +115,14 @@ public:
     int find(VendorId id) const;
     int page() const { return m_page; }
 
-    static constexpr int kPageSpots = 1, kPageSets = 2, kPageRemove = 3, kPageSpot = 100;
+    static constexpr int kPageSpots = 1, kPageSets = 2, kPageRemove = 3, kPagePierce = 4, kPageSpot = 100;
 
 private:
     void place(Simulation& sim, Vendor& v);
     void buildMenu(const Simulation& sim, const Vendor& v);
     void buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const MenuEntry& e);
     void parlourMenu(const Simulation& sim);
+    void jewelryRows(const Simulation& sim, bool piercings); // the metal switch, what's for sale, what he can take off
     bool act(const MenuEntry& e); // free rows (pages, size, angle): true if handled
     void say(const std::string& s);
 
@@ -128,10 +131,11 @@ private:
     std::vector<MenuEntry> m_menu;
     int m_selected = 0;
     // Tattoo parlour pages: 0 the counter, kPageSpots the spots, kPageSets flash sets,
-    // kPageRemove laser removal, kPageSpot + spot that spot's designs.
+    // kPageRemove laser removal, kPagePierce piercings, kPageSpot + spot that spot's designs.
     int m_page = 0;
     int m_inkSize = 1;  // InkSize
     int m_inkTilt = 0;  // degrees
+    int m_metal = 0;    // JewelMetal
     std::string m_note, m_message;
     float m_messageAge = 100.0f;
 };

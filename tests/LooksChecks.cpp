@@ -101,6 +101,32 @@ int main()
               "a forearm piece shows in a tee, not under a jacket", look(f, tee).marksWords());
     }
 
+    // LB4: piercings and jewelry in a witness's words, and what covers them.
+    {
+        Body b;
+        b.use(ItemId::Piercing, jewelOption(JewelPiece::Septum, JewelMetal::Silver));
+        b.use(ItemId::Jewel, jewelOption(JewelPiece::CubanChain, JewelMetal::Gold));
+        const looks::Appearance a = look(b, jacket);
+        check(a.marksWords().find("a silver septum ring") != std::string::npos, "a septum ring is named", a.marksWords());
+        check(a.jewelry.find("a heavy gold chain") != std::string::npos, "a heavy gold chain is noticed", a.jewelry);
+        check(a.respectable < look(teo, jacket).respectable && a.intimidating > look(teo, jacket).intimidating,
+              "face metal and gold: less respectable, more intimidating", std::to_string(a.respectable));
+        check(look(b, masked).marksWords().find("septum") == std::string::npos, "a mask hides a septum ring", look(b, masked).marksWords());
+        looks::Worn scarved = jacket;
+        scarved.scarf = true;
+        check(look(b, scarved).jewelry.find("chain") == std::string::npos, "a scarf hides the chain", look(b, scarved).jewelry);
+        check(looks::lookHashes(a).piercings != 0 && looks::lookHashes(look(teo, jacket)).piercings == 0 &&
+                  looks::lookHashes(a).piercings != looks::lookHashes(look(b, scarved)).piercings,
+              "his jewelry has its own look hash (who remembers what)");
+        // Swapping and taking off: worn jewelry goes in his pocket, free to put back on.
+        b.use(ItemId::Jewel, jewelOption(JewelPiece::RopeChain, JewelMetal::Silver));
+        check(b.grooming().stowed.size() == 1 && b.grooming().stowed[0].piece == JewelPiece::CubanChain,
+              "swapping chains pockets the old one");
+        b.use(ItemId::Jewel, jewelOption(JewelPiece::CubanChain, JewelMetal::Gold));
+        check(b.grooming().stowed.size() == 1 && b.grooming().stowed[0].piece == JewelPiece::RopeChain,
+              "putting the Cuban back on pockets the rope chain");
+    }
+
     // Tattoos show where they aren't covered.
     {
         Body b;

@@ -59,6 +59,7 @@ FrontStyle styleFor(VendorId id)
     case VendorId::CatCafe: return {rgb(0x6B4C8A), rgb(0xF4B6C2), rgb(0xFFFFFF)};
     case VendorId::SkinDeep: return {rgb(0x161616), rgb(0x161616), rgb(0xB3121B)};
     case VendorId::LuckyNeedle: return {rgb(0x0E3B3A), rgb(0x0E3B3A), rgb(0xE9C46A)};
+    case VendorId::JewelersThrow: return {rgb(0x0B0B0B), rgb(0x0B0B0B), rgb(0xD4AF37)};
     default: return {rgb(0x333333), rgb(0x555555), rgb(0xAAAAAA)};
     }
 }

@@ -444,8 +444,11 @@ add_library(RedlineGame STATIC
     src/body/BodyView.h
     src/body/Style.cpp
     src/body/Ink.cpp
+    src/body/Jewels.cpp
     src/body/Style.h
     src/looks/Appearance.cpp
+    src/looks/JewelryRig.cpp
+    src/looks/JewelryRig.h
     src/looks/Appearance.h
     src/body/Workouts.cpp
     src/body/Workouts.h

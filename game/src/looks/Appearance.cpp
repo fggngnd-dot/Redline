@@ -205,6 +205,37 @@ Appearance appraise(const AppearanceInput& in)
         a.marks.push_back({"tattoos on both arms", 0.6f, false});
     else if (armInk > 0)
         a.marks.push_back({std::string("a tattoo on ") + hisHer + (leftArm ? " left arm" : " right arm"), 0.45f, false});
+    // Piercings and jewelry (LB4): face metal sticks in the mind; gold round the neck gets looked at.
+    int facePieces = 0;
+    bool goldChain = false;
+    {
+        for (const Jewel& j : g.jewels) {
+            const JewelDef& d = jewelDef(j.piece);
+            const bool ear = j.piece == JewelPiece::LobeStudL || j.piece == JewelPiece::LobeStudR || j.piece == JewelPiece::LobeHoopL ||
+                             j.piece == JewelPiece::LobeHoopR || j.piece == JewelPiece::HelixHoopR;
+            const bool neck = j.piece == JewelPiece::CubanChain || j.piece == JewelPiece::RopeChain || j.piece == JewelPiece::TagChain;
+            const bool hand = j.piece == JewelPiece::PinkyRing || j.piece == JewelPiece::SignetRing;
+            const bool wrist = j.piece == JewelPiece::Watch || j.piece == JewelPiece::ChainBracelet;
+            if ((d.face && w.mask) || (ear && w.hood) || (neck && w.scarf) || (hand && w.gloves))
+                continue;
+            const std::string metal = j.metal == JewelMetal::Gold ? "gold" : j.metal == JewelMetal::Silver ? "silver" : "black";
+            std::string words = d.word;
+            if (j.piece == JewelPiece::CubanChain)
+                words = "a heavy " + metal + " chain";
+            else if (j.piece == JewelPiece::TagChain)
+                words = metal + " dog tags";
+            else if (words.rfind("a ", 0) == 0)
+                words = "a " + metal + " " + words.substr(2); // "a gold nose ring"
+            float distinct = d.distinct;
+            if (wrist && w.longSleeves)
+                distinct *= 0.5f; // mostly under the cuff
+            if (neck && j.metal == JewelMetal::Gold)
+                distinct += 0.15f, goldChain = true;
+            a.marks.push_back({words, std::min(distinct, 0.95f), d.face});
+            a.jewelry += (a.jewelry.empty() ? "" : ", ") + words;
+            facePieces += d.face && !ear ? 1 : 0;
+        }
+    }
     // Fresh hurts on the face, and anything wrong with how he moves.
     for (const Injury& i : b.injuries()) {
         if (i.kind == InjuryKind::Bruising && i.spot == BodySpot::Face && !w.mask) {
@@ -248,6 +279,9 @@ Appearance appraise(const AppearanceInput& in)
         ink += visible(t.spot) ? 1 : 0;
     a.intimidating = clamp01(0.15f + 0.35f * b.muscle() + 0.1f * clamp01((b.weightKg() - 90.0f) / 30.0f) + 0.06f * float(std::min(ink, 4)) +
                              0.15f * faceInk + 0.35f * a.bloody + 0.2f * (w.mask ? 1.0f : 0.0f) + 0.05f * (w.hood ? 1.0f : 0.0f));
+    // Metal through the face reads rougher to a clerk; heavy gold round the neck gets looked at by anyone.
+    a.respectable = clamp01(a.respectable - std::min(0.08f, 0.03f * float(facePieces)));
+    a.intimidating = clamp01(a.intimidating + 0.02f * float(std::min(facePieces, 3)) + (goldChain ? 0.05f : 0.0f));
     const float fitLook = 1.0f - std::fabs(b.muscle() - 0.65f) * 1.2f;
     a.attractive = clamp01(0.35f + 0.2f * fitLook - 0.35f * b.bodyFat() + 0.12f * fresh - 0.08f * scruff - 0.5f * a.smell -
                            0.3f * a.haggard - 0.3f * in.clothesDirt - 0.6f * a.bloody);
@@ -274,6 +308,7 @@ LookHashes lookHashes(const Appearance& a, uint32_t faceId)
     for (const Mark& m : a.marks)
         marks += m.words + "|";
     h.marks = marks.empty() ? 0u : fnv(marks);
+    h.piercings = a.jewelry.empty() ? 0u : fnv(a.jewelry);
     return h;
 }
 

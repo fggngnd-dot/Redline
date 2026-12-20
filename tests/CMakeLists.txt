@@ -180,6 +180,11 @@ target_link_libraries(RedlineBoatChecks PRIVATE RedlineGame)
 add_executable(RedlineCharacterChecks CharacterChecks.cpp)
 target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)
 
+# Piercings and jewelry with physics (LB4): chains hang, swing and settle on
+# Teo without stretching or going through him; hoops, watch, rings, bracelet.
+add_executable(RedlineJewelryChecks JewelryChecks.cpp)
+target_link_libraries(RedlineJewelryChecks PRIVATE RedlineGame)
+
 # Street dice: the rules and the money, the odds of thrown dice over thousands of
 # real throws (fair and loaded), finding a spot, a whole game joined, shot and
 # left, and games going bad: sore losers, robbers, the police, caught cheats.

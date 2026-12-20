@@ -652,6 +652,54 @@ int main()
               "an old save's tattoo loads healed and medium");
     }
 
+    // LB4: piercings at the parlour, jewelry at the counter, healing, swaps, saves.
+    {
+        Body b;
+        std::string said = b.use(ItemId::Jewel, jewelOption(JewelPiece::Septum, JewelMetal::Gold));
+        check(b.grooming().jewels.empty() && said.find("goes through skin") != std::string::npos, "the jeweler won't pierce you", said);
+        said = b.use(ItemId::Piercing, jewelOption(JewelPiece::Septum, JewelMetal::Silver));
+        check(b.grooming().jewels.size() == 1 && b.grooming().jewels[0].fresh(), "a fresh septum piercing", said);
+        bool status = false;
+        for (const Status& st : b.statuses())
+            status = status || st.text.find("Fresh piercing") != std::string::npos;
+        check(status, "a fresh piercing shows on the status list");
+        live(b, 3);
+        check(!b.grooming().jewels[0].fresh(), "a piercing heals in two days");
+        said = b.use(ItemId::Piercing, jewelOption(JewelPiece::Septum, JewelMetal::Gold));
+        check(b.grooming().jewels.size() == 1 && b.grooming().jewels[0].metal == JewelMetal::Gold && !b.grooming().jewels[0].fresh() &&
+                  said.find("no needle") != std::string::npos,
+              "a healed hole takes new jewelry, no needle", said);
+        b.use(ItemId::Jewel, jewelOption(JewelPiece::Watch, JewelMetal::Silver));
+        said = b.use(ItemId::TakeOff, jewelOption(JewelPiece::Watch, JewelMetal::Silver));
+        check(b.grooming().jewels.size() == 1 && b.grooming().stowed.size() == 1 && said.find("pocket") != std::string::npos,
+              "taking off a watch pockets it", said);
+        b.use(ItemId::Jewel, jewelOption(JewelPiece::CubanChain, JewelMetal::Gold));
+        std::ostringstream out;
+        b.save(out);
+        Body c;
+        std::istringstream in(out.str());
+        for (std::string line; std::getline(in, line);)
+            c.loadLine(line);
+        check(c.grooming().jewels.size() == 2 && c.grooming().stowed.size() == 1 && c.grooming().stowed[0].piece == JewelPiece::Watch,
+              "jewelry worn and pocketed comes back from a save", out.str().find("body jewelbox") != std::string::npos ? "ok" : "no line");
+        // A swim with a fresh piercing.
+        Body w(22);
+        w.use(ItemId::Piercing, jewelOption(JewelPiece::LipRing, JewelMetal::Black));
+        Activity swim;
+        swim.swimming = true;
+        swim.speed = 1.0f;
+        swim.wet = true;
+        for (int i = 0, n = int(3.0f * kSecondsPerGameHour * 30.0f); i < n; ++i)
+            w.step(swim, 1.0f / 30.0f);
+        check(w.sickness(SicknessKind::Infection) > 0.05f, "a long swim with a fresh piercing infects it",
+              fmt("%.2f", w.sickness(SicknessKind::Infection)));
+        bool prices = true;
+        for (int p = 0; p < kJewelPieces; ++p)
+            prices = prices && jewelPrice(JewelPiece(p), JewelMetal::Gold) > jewelPrice(JewelPiece(p), JewelMetal::Silver) &&
+                     jewelPrice(JewelPiece(p), JewelMetal::Silver) > jewelPrice(JewelPiece(p), JewelMetal::Black);
+        check(prices, "gold costs more than silver, silver more than black steel");
+    }
+
     // Every dev command is understood.
     {
         bool all = true;

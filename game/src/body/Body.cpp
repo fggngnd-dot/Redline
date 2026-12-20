@@ -718,6 +718,22 @@ void Body::stepHygiene(const Activity& a, float h, bool asleep)
                 say(std::string("Your tattoo on the ") + bodySpotName(t.spot) + " has healed.");
         }
     }
+    // A fresh piercing: same story, two days.
+    for (Jewel& j : g.jewels) {
+        const bool wasFresh = j.fresh();
+        j.ageHours += h;
+        if (!wasFresh)
+            continue;
+        if (a.swimming && random() < 0.02f * realSeconds) {
+            float& inf = m_sick[size_t(SicknessKind::Infection)];
+            if (inf < 0.25f) {
+                inf = 0.25f;
+                say("Your new " + std::string(jewelDef(j.piece).name) + " is swollen and angry. It's infected.");
+            }
+        }
+        if (!j.fresh())
+            say("Your " + jewelName(j.piece, j.metal) + " has healed in.");
+    }
 }
 
 void Body::stepOldInjuries(const Activity& a, float h)
@@ -862,6 +878,11 @@ std::vector<Status> Body::statuses() const
         std::snprintf(buf, sizeof buf, "Fortified by Vial No. 9 (%.0f h)", double(m_boosted));
         add(buf, 0);
     }
+    for (const Jewel& j : m_groom.jewels)
+        if (j.fresh()) {
+            add(std::string("Fresh piercing (") + jewelDef(j.piece).name + "): salt soaks, no swimming", 0);
+            break;
+        }
     for (const Tattoo& t : m_groom.tattoos)
         if (t.fresh()) {
             add(std::string("Fresh ink (") + bodySpotName(t.spot) + "): keep it out of the water", 0);
@@ -1080,6 +1101,59 @@ std::string Body::use(ItemId id, int option)
             extra += ", over the old " + was;
         extra += ". Keep it clean and out of the lake for a few days.";
         break;
+    }
+    case ItemId::Piercing:
+    case ItemId::Jewel: {
+        const JewelPiece piece = JewelPiece(std::clamp(int(jewelOptionPiece(option)), 0, kJewelPieces - 1));
+        const JewelMetal metal = JewelMetal(std::clamp(int(jewelOptionMetal(option)), 0, 2));
+        const JewelDef& def = jewelDef(piece);
+        if (def.piercing != (id == ItemId::Piercing))
+            return def.piercing ? "\"That goes through skin, boss. The parlour does those.\""
+                                : "\"That's jewelry, not a piercing. Jewelers Throw, two blocks over.\"";
+        std::string was;
+        bool healed = false;
+        for (auto it = m_groom.jewels.begin(); it != m_groom.jewels.end(); ++it)
+            if (jewelDef(it->piece).slot == def.slot) {
+                was = jewelName(it->piece, it->metal);
+                healed = jewelDef(it->piece).piercing && !it->fresh(); // a healed hole takes new jewelry at once
+                if (!jewelDef(it->piece).piercing)
+                    m_groom.stowed.push_back(*it); // the old piece goes in his pocket
+                m_groom.jewels.erase(it);
+                break;
+            }
+        // Putting back on a piece he owns.
+        bool owned = false;
+        for (auto it = m_groom.stowed.begin(); it != m_groom.stowed.end(); ++it)
+            if (it->piece == piece && it->metal == metal) {
+                m_groom.stowed.erase(it);
+                owned = true;
+                break;
+            }
+        Jewel j;
+        j.piece = piece;
+        j.metal = metal;
+        j.ageHours = def.piercing && !healed ? 0.0f : 1e6f;
+        m_groom.jewels.push_back(j);
+        const std::string instead = was.empty() ? "" : ", in place of the " + was;
+        if (owned)
+            return "You put your " + jewelName(piece, metal) + " back on" + instead + ".";
+        if (def.piercing && healed)
+            return "Swapped in: " + jewelName(piece, metal) + instead + ". The hole was already there: no needle.";
+        extra = std::string(": ") + jewelName(piece, metal) + instead;
+        break;
+    }
+    case ItemId::TakeOff: {
+        const JewelPiece piece = jewelOptionPiece(option);
+        for (auto it = m_groom.jewels.begin(); it != m_groom.jewels.end(); ++it)
+            if (it->piece == piece) {
+                const std::string n = jewelName(it->piece, it->metal);
+                const bool hole = jewelDef(piece).piercing;
+                if (!hole)
+                    m_groom.stowed.push_back(*it);
+                m_groom.jewels.erase(it);
+                return "You take off the " + n + (hole ? ". The hole will close up in time." : ". It's in your pocket.");
+            }
+        return "You're not wearing that.";
     }
     case ItemId::TattooRemoval: {
         const BodySpot spot = BodySpot(std::clamp(option, 0, int(BodySpot::Count) - 1));
@@ -1535,6 +1609,10 @@ void Body::save(std::ostream& f) const
     f << "body hygiene " << m_groom.sweat << " " << m_groom.grime << " " << m_groom.hoursSinceWash << " " << m_groom.product << "\n";
     for (const Tattoo& t : m_groom.tattoos)
         f << "body tattoo " << int(t.spot) << " " << t.design << " " << t.size << " " << t.tilt << " " << std::min(t.ageHours, 1e5f) << "\n";
+    for (const Jewel& j : m_groom.jewels)
+        f << "body jewel " << int(j.piece) << " " << int(j.metal) << " " << std::min(j.ageHours, 1e5f) << "\n";
+    for (const Jewel& j : m_groom.stowed)
+        f << "body jewelbox " << int(j.piece) << " " << int(j.metal) << "\n";
     for (const Scar& s : m_groom.scars)
         f << "body scar " << int(s.spot) << " " << int(s.kind) << " " << s.day << "\n";
     f << "body profile " << profile.age << "\n";
@@ -1631,6 +1709,21 @@ bool Body::loadLine(const std::string& line)
             }
             m_groom.tattoos.push_back(t);
         }
+    } else if (what == "jewel") {
+        int piece = 0, metal = 0;
+        float age = 1e6f;
+        if (s >> piece >> metal && piece >= 0 && piece < kJewelPieces && metal >= 0 && metal < int(JewelMetal::Count)) {
+            s >> age;
+            Jewel j;
+            j.piece = JewelPiece(piece);
+            j.metal = JewelMetal(metal);
+            j.ageHours = age;
+            m_groom.jewels.push_back(j);
+        }
+    } else if (what == "jewelbox") {
+        int piece = 0, metal = 0;
+        if (s >> piece >> metal && piece >= 0 && piece < kJewelPieces && metal >= 0 && metal < int(JewelMetal::Count))
+            m_groom.stowed.push_back({JewelPiece(piece), JewelMetal(metal), 1e6f});
     } else if (what == "scar") {
         int spot = 0, kind = 0, d = 0;
         if (s >> spot >> kind >> d && spot >= 0 && spot < int(BodySpot::Count))
@@ -1656,7 +1749,7 @@ const std::vector<const char*>& Body::devCommandList()
         "withdrawal nicotine", "withdrawal alcohol", "withdrawal rush", "break leg", "break arm",
         "break ribs",    "bleed",           "concussion",        "sick cold",          "sick food",
         "sick hangover", "sick infection",  "stress 90",         "stress 10",          "weight 120",
-        "weight 65",     "fitness 0.9",     "beard 30",          "hair 20",            "tattoo",            "tattoo 39 16",       "healink",
+        "weight 65",     "fitness 0.9",     "beard 30",          "hair 20",            "tattoo",            "tattoo 39 16",       "healink",           "bling",              "bling silver",       "unbling",
         "vial heal",     "vial boost",      "vial worse",        "time 12",            "pocket",
         "muscle 0.9",    "unwashed 96",     "shower",            "oldbreak leg",       "oldbreak arm",
         "nosleep 30",    "blackeye"};
@@ -1776,6 +1869,18 @@ bool Body::devCommand(const std::string& command)
     } else if (what == "healink") {
         for (Tattoo& t : m_groom.tattoos)
             t.ageHours = 1e6f;
+        for (Jewel& j : m_groom.jewels)
+            j.ageHours = 1e6f;
+    } else if (what == "bling") {
+        // Everything at once (screenshots): gold chain, hoops, nose ring, brow bar, watch, rings.
+        for (JewelPiece p : {JewelPiece::CubanChain, JewelPiece::LobeHoopL, JewelPiece::LobeStudR, JewelPiece::HelixHoopR,
+                             JewelPiece::BrowBar, JewelPiece::NoseRing, JewelPiece::Watch, JewelPiece::PinkyRing,
+                             JewelPiece::ChainBracelet})
+            use(jewelDef(p).piercing ? ItemId::Piercing : ItemId::Jewel, jewelOption(p, arg == "silver" ? JewelMetal::Silver : JewelMetal::Gold));
+        for (Jewel& j : m_groom.jewels)
+            j.ageHours = 1e6f;
+    } else if (what == "unbling") {
+        m_groom.jewels.clear();
     } else if (what == "vial") {
         vial(arg == "heal" ? 0 : arg == "boost" ? 1 : arg == "worse" ? 2 : -1);
     } else if (what == "time") {

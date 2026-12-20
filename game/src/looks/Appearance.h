@@ -71,6 +71,7 @@ struct Appearance {
     // Words, for witnesses and the radio ("" = nothing to say).
     std::string sex, age, build, hair, facialHair;
     std::vector<Mark> marks;   // what shows, most distinctive first
+    std::string jewelry;       // the piercings and jewelry that show, as one phrase (LookHashes::piercings)
     // The marks as one phrase: the two that stand out most ("a tattoo on his neck, a black eye").
     std::string marksWords() const;
 };

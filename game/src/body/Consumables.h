@@ -39,6 +39,8 @@ enum class ItemId : int {
     Paleta, Elote, Esquites, Tamales, ChampurradoCup, ChicagoDog, IceCreamBar, SnoCone, StreetWiser,
     // Looks and body (LB1): a shower (home, the gym, a motel) and surgery on an old break
     Shower, Surgery,
+    // Piercings and jewelry (LB4): option = body::jewelOption(piece, metal) (body/Jewels.h)
+    Piercing, Jewel, TakeOff,
     Count
 };
 constexpr int kItemCount = int(ItemId::Count);

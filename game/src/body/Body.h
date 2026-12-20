@@ -29,6 +29,7 @@
 // seconds each), so a game day passes in 48 real minutes.
 
 #include "body/Consumables.h"
+#include "body/Jewels.h"
 #include "body/Style.h"
 #include "body/Workouts.h"
 
@@ -144,6 +145,8 @@ struct Grooming {
     float beardMm() const;  // the longest region
     std::vector<Tattoo> tattoos;
     std::vector<Scar> scars; // they stay
+    std::vector<Jewel> jewels; // piercings in, jewelry on (body/Jewels.h; one per slot)
+    std::vector<Jewel> stowed; // jewelry he owns but isn't wearing (taken off, or swapped out): free to put back on
     // Clean or not. Sweat from running, fights and heat; grime from the street,
     // falls and fights; both wash off in a shower (swimming takes some).
     float sweat = 0.0f;          // 0..1

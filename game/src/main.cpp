@@ -123,6 +123,7 @@
 #include "FaceSim.h"
 #include "CharacterGrime.h"
 #include "Tattoos.h"
+#include "looks/JewelryRig.h"
 #include "HairSim.h"
 #include "motion/Hands.h"
 #include "Occluders.h"
@@ -350,6 +351,7 @@ bool writeRadioDemo(const std::string& path)
 //   --grime-look L             Teo soaked, sweaty, dirty or bloodied at once: wet, rain, sweat, dirt, mud, blood, beaten, all
 //   --outfit a,b,c             what Teo wears from his pack (tee, jeans, bomber, trainers)
 //   --tattoo D S               ink on Teo (repeatable): design D (0-50, body::tattooTable), spot S (0-19, body::BodySpot)
+//   --jewel P M                jewelry on Teo (repeatable): piece P (0-16, body::JewelPiece), metal M (0 gold, 1 silver, 2 black)
 //   --novsync                  don't wait for the monitor (shows the real FPS)
 //   --fly                      start with the fly camera instead of on foot
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
@@ -724,6 +726,7 @@ struct Options {
     std::string outfit;         // --outfit a,b,c | none: what Teo wears (his pack's garments)
     std::string grimeLook;      // --grime-look wet|rain|sweat|dirt|mud|blood|beaten|all: show him soaked, sweaty, dirty, bloodied
     std::vector<std::pair<int, int>> tattoos; // --tattoo DESIGN SPOT (repeatable): ink on him (body::tattooDesigns, body::BodySpot)
+    std::vector<std::pair<int, int>> jewels;  // --jewel PIECE METAL (repeatable): jewelry on him (body::JewelPiece, body::JewelMetal)
     long playerCam = -1;        // from this frame, the fly camera frames Teo (--player-cam)
     float playerCamDistance = 0.6f, playerCamAngle = 0.0f, playerCamHeight = 1.62f, playerCamLook = 1.62f;
     bool ambient = true;        // street life (Ambient.cpp)
@@ -1276,6 +1279,9 @@ Options parseOptions(int argc, char** argv)
             o.outfit = argv[++i];
         } else if (!std::strcmp(argv[i], "--grime-look") && i + 1 < argc) {
             o.grimeLook = argv[++i];
+        } else if (!std::strcmp(argv[i], "--jewel") && i + 2 < argc) {
+            const int piece = int(std::strtol(argv[++i], nullptr, 10));
+            o.jewels.push_back({piece, int(std::strtol(argv[++i], nullptr, 10))});
         } else if (!std::strcmp(argv[i], "--tattoo") && i + 2 < argc) {
             const int design = int(std::strtol(argv[++i], nullptr, 10));
             o.tattoos.push_back({design, int(std::strtol(argv[++i], nullptr, 10))});
@@ -1940,6 +1946,8 @@ int run(int argc, char** argv)
     sandbox::CharacterGrime playerGrime;   // rain, sweat, dirt and blood on him (C6)
     sandbox::TattooMesh playerTattoos;      // his ink, riding on his skin
     std::unique_ptr<redline::Mesh> tattooMesh;
+    sandbox::JewelryRig playerJewelry;      // his piercings and jewelry, with their physics (looks/JewelryRig.h)
+    std::unique_ptr<redline::Mesh> jewelryMesh;
     bool playerWasDown = false;
     bool grimeForced = false;
     float shelterTimer = 0.0f;
@@ -2011,6 +2019,18 @@ int run(int argc, char** argv)
     };
     auto sameTattoos = [](const std::vector<sandbox::body::Tattoo>& a, const std::vector<sandbox::body::Tattoo>& b) {
         return sandbox::sameInk(a, b);
+    };
+    // His piercings and jewelry: the body's plus any --jewel (pieces sharing a place: the last wins).
+    auto wornJewels = [&]() {
+        std::vector<sandbox::body::Jewel> j = sim.body().grooming().jewels;
+        for (const auto& [piece, metal] : opt.jewels) {
+            const auto p = sandbox::body::JewelPiece(std::clamp(piece, 0, sandbox::body::kJewelPieces - 1));
+            const int slot = sandbox::body::jewelDef(p).slot;
+            j.erase(std::remove_if(j.begin(), j.end(), [&](const sandbox::body::Jewel& w) { return sandbox::body::jewelDef(w.piece).slot == slot; }),
+                    j.end());
+            j.push_back({p, sandbox::body::JewelMetal(std::clamp(metal, 0, 2)), 1e6f});
+        }
+        return j;
     };
     if (opt.runtimeBody) {
         sandbox::CharacterLook look = sim.playerLook();
@@ -5905,6 +5925,28 @@ int run(int argc, char** argv)
                     const redline::Bounds tb = sandbox::poseTattoos(playerTattoos, skinnedVertices);
                     tattooMesh->updateVertices(playerTattoos.mesh.vertices, tb);
                     instances.push_back({tattooMesh.get(), glm::mat3(1.0f), anchor});
+                }
+            }
+            {
+                // His piercings and jewelry (LB4): chains swing and settle, hoops sway, in the wind.
+                const std::vector<sandbox::body::Jewel> worn = wornJewels();
+                if (!sandbox::sameJewels(worn, playerJewelry.worn) || playerJewelry.skinVertices != humanSkin.bindPose.vertices.size()) {
+                    playerJewelry = sandbox::buildJewelry(humanSkin, worn);
+                    jewelryMesh.reset();
+                    if (!worn.empty())
+                        redline::log::info("Teo's jewelry: " + std::to_string(playerJewelry.placed) + " of " + std::to_string(worn.size()) +
+                                           " pieces on him");
+                }
+                if (!playerJewelry.empty()) {
+                    sandbox::JewelryWeather jw;
+                    jw.wind = opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time);
+                    const redline::Bounds jb =
+                        sandbox::poseJewelry(playerJewelry, humanSkin, boneMatrices, skinnedVertices, anchor, dt, jw);
+                    if (!jewelryMesh)
+                        jewelryMesh = std::make_unique<redline::Mesh>(playerJewelry.mesh, redline::MeshUsage::Dynamic);
+                    else
+                        jewelryMesh->updateVertices(playerJewelry.mesh.vertices, jb);
+                    instances.push_back({jewelryMesh.get(), glm::mat3(1.0f), anchor});
                 }
             }
         } else {
