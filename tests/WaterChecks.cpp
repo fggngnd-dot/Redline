@@ -10,6 +10,7 @@
 #include "Island.h"
 #include "World.h"
 #include "water/WaterSystem.h"
+#include "water/WaterDetail.h"
 #include "water/Waves.h"
 
 #include <cmath>
@@ -250,6 +251,34 @@ int main()
         std::printf("  %s\n", ws.describe().c_str());
         check(ws.target().hs > 2.0f, "an 18 m/s west wind raises a 2 m+ sea on Lake Kaskaw", ws.target().hs);
         check(east > west, "the far east shore is rougher than the Shy Town shore", east - west);
+    }
+
+    std::printf("The fine detail: an FFT sea of the short waves (water look W1)\n");
+    {
+        const DetailFrame a = detailFrame(0.0f), b = detailFrame(kDetailLoop), c = detailFrame(kDetailLoop * 0.37f);
+        double loopDiff = 0.0, changed = 0.0, msx = 0.0, msz = 0.0, folded = 0.0, hmax = 0.0;
+        const size_t n = a.sx.size();
+        for (size_t q = 0; q < n; ++q) {
+            loopDiff = std::max(loopDiff, double(std::fabs(a.sx[q] - b.sx[q]) + std::fabs(a.height[q] - b.height[q])));
+            changed += std::fabs(a.height[q] - c.height[q]);
+            msx += double(c.sx[q]) * c.sx[q];
+            msz += double(c.sz[q]) * c.sz[q];
+            folded += c.jacobian[q] < 0.6f ? 1.0 : 0.0;
+            hmax = std::max(hmax, double(std::fabs(c.height[q])));
+        }
+        check(loopDiff < 1e-3, "it loops: the sea after one loop is the sea it started as", loopDiff);
+        check(changed / double(n) > 0.003, "and it moves in between (mean change, m)", changed / double(n));
+        // Cox and Munk (1954): mean square slope 0.003 + 5.12e-3 U (upwind) for the whole sea; the short waves
+        // carry most of it. Upwind slopes steeper than crosswind (Cox-Munk: 3.16e-3 U vs 0.003 + 1.92e-3 U).
+        const double ms = msx / double(n) + msz / double(n);
+        check(ms > 0.01 && ms < 0.045, "mean square slope of the short waves at 8 m/s (Cox-Munk whole sea 0.044)", ms);
+        check(msx > msz, "steeper along the wind than across it (upwind/crosswind)", msx / std::max(msz, 1e-9));
+        check(folded / double(n) > 0.002 && folded / double(n) < 0.08, "a few crests bunch up to break (share)", folded / double(n));
+        check(hmax < 0.4, "short waves, small: the highest under 40 cm (m)", hmax);
+        const DetailAtlas atlas = buildDetailAtlas();
+        check(atlas.size == uint32_t(4 * (kDetailN + 2)) && atlas.rgba.size() == size_t(atlas.size) * atlas.size * 4,
+              "the renderers' atlas: 4 x 4 frames with borders", atlas.size);
+        check(detailStrength(0.0f) < 0.2f && detailStrength(8.0f) > 0.8f, "glassy in a calm, rippled by a breeze", detailStrength(8.0f));
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll water checks passed\n", g_failures);

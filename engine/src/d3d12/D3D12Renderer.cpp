@@ -1403,6 +1403,17 @@ void D3D12Renderer::writeOverlayView()
         writeSrv(T_OVERLAY, 0, m_overlayTexture.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
     if (m_pictureTexture)
         writeSrv(T_OVERLAY, 1, m_pictureTexture.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
+    // The water's fine detail rides along: every place that wipes the tables writes these views again.
+    if (m_waterDetail)
+        writeSrv(T_LIT, 7, m_waterDetail.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
+}
+
+void D3D12Renderer::setWaterDetail(uint32_t size, const std::vector<uint8_t>& rgba)
+{
+    if (size == 0 || rgba.size() < size_t(size) * size_t(size) * 4)
+        return;
+    uploadOverlayTexture(m_waterDetail, size, size, rgba, "water detail");
+    writeOverlayView();
 }
 
 void D3D12Renderer::setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba)

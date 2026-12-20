@@ -39,6 +39,7 @@ public:
     void setTextures(const TextureSetData& textures) override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
+    void setWaterDetail(uint32_t size, const std::vector<uint8_t>& rgba) override;
     using Renderer::render;
     void render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
                 const CameraView& camera, const Environment& env, glm::ivec2 viewportSize) override;
@@ -90,6 +91,7 @@ private:
     std::unique_ptr<Shader> m_overlayShader;
     GLuint m_overlayVao = 0, m_overlayVbo = 0, m_overlayTexture = 0;
     GLuint m_pictureTexture = 0; // setOverlayPictures (a 1x1 white until set)
+    GLuint m_waterDetailTexture = 0; // setWaterDetail (none until set: water keeps its plain ripples)
     // Per-instance data for this frame's draws (Renderer::InstanceRecord), refilled every frame.
     GLuint m_instanceVbo = 0;
     GLuint m_boneBuffer = 0, m_boneTexture = 0; // this frame's bone palette, read as a buffer texture

@@ -69,7 +69,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveInfo;        // x waves, y steepness Q, z seconds ahead of the phases, w 1 = wave patch drawn
     float4 gWaveGrid[25];    // 10 x 10 cells: how much of the sea reaches each (0..1), four to a row
     float4 gWaveGridInfo;    // xy grid origin (world X/Z), z 1 / cell size, w sum of k * amplitude
-    float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
+    float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z fine-detail strength, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
     float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), yzw spare
@@ -708,6 +708,37 @@ void wakeFamily(float r, float k, float R, float phase, float amp, inout float h
     float c = cos(ph);
     h += amp * e * c;
     dhdr += amp * e * (-2.0 * s / w * c - k * sin(ph));
+}
+
+// The fine detail (water look W1, game/src/water/WaterDetail.h): a Tessendorf FFT sea of the short
+// waves on a 16 m patch, 16 frames looping every 8 s, in a 4 x 4 atlas of (128 + 2)-texel frames with
+// wrapped borders, in the lit pass's slot 7 (tSrc3). rg slopes, b folding, a height (never 0 once set).
+float4 detailTap(float2 p, float frame)
+{
+    float fr = fmod(frame, 16.0);
+    float2 tile = float2(fmod(fr, 4.0), floor(fr / 4.0));
+    return tSrc3.SampleLevel(sLinear, (tile * 130.0 + 1.0 + frac(p) * 128.0) / 520.0, 0);
+}
+float4 detailAt(float2 p, float t)
+{
+    float f0 = floor(t);
+    return lerp(detailTap(p, f0), detailTap(p, f0 + 1.0), t - f0);
+}
+float4 waterDetail(float2 xz, float time, float windAngle, float near)
+{
+    float c = cos(windAngle), s = sin(windAngle);
+    float2 q = float2(c * xz.x + s * xz.y, -s * xz.x + c * xz.y);
+    float t = time * 2.0;
+    float4 d = detailAt(q / 16.0, t);
+    if (d.a < 0.005)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    float2 sl = d.rg * 2.0 - 1.0;
+    float2 q2 = float2(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y) * 3.7 + float2(5.3, 1.7);
+    float4 e = detailAt(q2 / 16.0, t * 1.93 + 5.0);
+    float2 s2 = (e.rg * 2.0 - 1.0) * 0.55 * near;
+    sl += float2(0.8 * s2.x + 0.6 * s2.y, -0.6 * s2.x + 0.8 * s2.y);
+    float fold = max(smoothstep(0.62, 0.8, d.b), smoothstep(0.62, 0.8, e.b) * near * 0.7);
+    return float4(c * sl.x - s * sl.y, s * sl.x + c * sl.y, fold, 1.0);
 }
 
 float boatWakes(float2 xz, out float2 slope, out float foam)
@@ -1777,6 +1808,13 @@ LitOut LitPS(LitVSOut i)
                  + waveGrad(q * 0.16 + float2(-gTime * 0.05, gTime * 0.034)) * 0.45
                  + waveGrad(q * 0.55 + float2(gTime * 0.09, -gTime * 0.07)) * 0.25 * fade;
         float3 ripple = float3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade));
+        // The fine detail (water look W1): real short wind waves from the FFT sea, close in.
+        float detailNear = 1.0 - smoothstep(60.0, 320.0, dist);
+        float4 det = waterDetail(P.xz, gTime, gWaveLook.w, 1.0 - smoothstep(15.0, 90.0, dist));
+        if (det.w > 0.5) {
+            float k = gWaveLook.z * (0.55 + 0.45 * fade);
+            ripple = lerp(float3(ripple.x * 0.5, 1.0, ripple.z * 0.5), float3(-det.x * k, 1.0, -det.y * k), detailNear);
+        }
         // The wind's waves underneath (look step 13), the ripples riding on them.
         float3 wn;
         float crest, wake;
@@ -1803,6 +1841,13 @@ LitOut LitPS(LitVSOut i)
                      0.4 * valueNoise(P.xz * float2(2.1, 1.6) + float2(-gTime * 0.25, gTime * 0.35));
         float churn = clamp(wake, 0.0, 1.0);
         foam = max(foam, smoothstep(1.1 - 0.75 * churn, 1.3 - 0.75 * churn, lace + 0.1 * churn) * (0.5 + 0.4 * churn) * waveFade);
+        // Wavelets breaking on their own crests once the wind freshens (folding FFT surface).
+        foam = max(foam, det.z * det.w * detailNear * smoothstep(4.0, 9.0, gWaveLook.z * 8.0) * min(cover * 80.0, 0.85));
+        // Light through the thin tops of the waves (subsurface scatter).
+        float through = pow(saturate(dot(V, -L) * 0.5 + 0.5), 4.0) * saturate(crest * 1.4 - 0.2);
+        float glance = saturate(1.0 - abs(N.y)) * 0.6 + 0.4;
+        emissive += float3(0.03, 0.16, 0.13) * gSunColor * gSunIntensity * through * glance * waveFade *
+                    smoothstep(-0.02, 0.15, gSunDir.y) * (1.0 - foam) * 0.35;
         albedo = lerp(albedo, float3(0.75, 0.78, 0.78), foam);
         roughness = lerp(roughness, 0.7, foam);
         mirror *= 1.0 - foam;

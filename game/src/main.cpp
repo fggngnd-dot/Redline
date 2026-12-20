@@ -68,6 +68,7 @@
 #include "water/BoatAudio.h"
 #include "water/BoatMeshes.h"
 #include "water/BoatSpray.h"
+#include "water/WaterDetail.h"
 #include "camera/ActionBeats.h"
 #include "camera/CinematicCamera.h"
 #include "camera/CinematicDriving.h"
@@ -1858,6 +1859,17 @@ int run(int argc, char** argv)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    {
+        // The water's fine detail (water look W1): a looping FFT sea of the short wind waves.
+        const auto t0 = std::chrono::steady_clock::now();
+        const sandbox::water::DetailAtlas atlas = sandbox::water::buildDetailAtlas();
+        renderer.setWaterDetail(atlas.size, atlas.rgba);
+        char msg[120];
+        std::snprintf(msg, sizeof msg, "Water detail: %d FFT frames of %d px, ready in %.0f ms", sandbox::water::kDetailFrames,
+                      sandbox::water::kDetailN,
+                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        redline::log::info(msg);
+    }
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));

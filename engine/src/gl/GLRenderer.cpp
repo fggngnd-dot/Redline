@@ -327,6 +327,21 @@ void GLRenderer::setOverlayPictures(uint32_t width, uint32_t height, const std::
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void GLRenderer::setWaterDetail(uint32_t size, const std::vector<uint8_t>& rgba)
+{
+    if (size == 0 || rgba.size() < size_t(size) * size_t(size) * 4)
+        return;
+    if (!m_waterDetailTexture)
+        glGenTextures(1, &m_waterDetailTexture);
+    glBindTexture(GL_TEXTURE_2D, m_waterDetailTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GLint(GL_RGBA8), GLsizei(size), GLsizei(size), 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void GLRenderer::drawOverlay(glm::ivec2 viewportSize)
 {
     if (!m_pictureTexture)
@@ -857,6 +872,10 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glActiveTexture(GL_TEXTURE0);
         sh.set("uProbe", 10);
         sh.set("uProbeOn", m_probe.valid ? 1 : 0);
+        glActiveTexture(GL_TEXTURE0 + 11);
+        glBindTexture(GL_TEXTURE_2D, m_waterDetailTexture);
+        glActiveTexture(GL_TEXTURE0);
+        sh.set("uWaterDetail", 11);
         sh.set("uReflect", std::clamp(reflectionStrength, 0.0f, 2.0f));
         glActiveTexture(GL_TEXTURE0);
     };

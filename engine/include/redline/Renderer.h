@@ -545,6 +545,10 @@ public:
     // (uv.x - 2, uv.y), multiplied by their colour (white = the picture as is).
     // Replaces any earlier picture image.
     virtual void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) = 0;
+    // The water's fine detail (water look W1): a square RGBA8 atlas of 4 x 4 looping FFT frames, each
+    // (n + 2) texels with a wrapped border (game/src/water/WaterDetail.h). Water reads it; until it is
+    // set, water keeps its plain ripples.
+    virtual void setWaterDetail(uint32_t size, const std::vector<uint8_t>& rgba) = 0;
     static constexpr float kPictureU = 2.0f;
     // Bytes of video memory the textures take.
     size_t textureBytes() const { return m_textureBytes; }

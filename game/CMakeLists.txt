@@ -217,6 +217,7 @@ add_library(RedlineGame STATIC
     src/water/Wakes.cpp
     src/water/Wakes.h
     src/water/Waves.cpp
+    src/water/WaterDetail.cpp
     src/water/Waves.h
     src/Surfaces.h
     src/TrafficLights.cpp

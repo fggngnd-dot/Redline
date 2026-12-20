@@ -557,7 +557,41 @@ uniform vec4 uWaves[16];
 uniform vec4 uWaveInfo;    // x waves, y steepness Q, z seconds ahead of the phases, w 1 = patch drawn
 uniform vec4 uWaveGrid[25];
 uniform vec4 uWaveGridInfo; // xy grid origin (world X/Z), z 1 / cell, w sum of k * amplitude
-uniform vec4 uWaveLook;     // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
+uniform vec4 uWaveLook;     // x whitecap cover, y rough-sea murk, z fine-detail strength, w wind direction (rad)
+// The fine detail (water look W1, game/src/water/WaterDetail.h): a Tessendorf FFT sea of the short
+// waves on a 16 m patch, 16 frames looping every 8 s, in a 4 x 4 atlas of (128 + 2)-texel frames with
+// wrapped borders. rg slopes (0.5 + 0.5 s), b folding (0.5 + 0.5 (1 - J)), a height (never 0 once set).
+uniform sampler2D uWaterDetail;
+vec4 detailTap(vec2 p, float frame)
+{
+    float fr = mod(frame, 16.0);
+    vec2 tile = vec2(mod(fr, 4.0), floor(fr / 4.0));
+    return textureLod(uWaterDetail, (tile * 130.0 + 1.0 + fract(p) * 128.0) / 520.0, 0.0);
+}
+vec4 detailAt(vec2 p, float t)
+{
+    float f0 = floor(t);
+    return mix(detailTap(p, f0), detailTap(p, f0 + 1.0), t - f0);
+}
+// Slopes (world x, z) and folding (0..1) of the fine detail at xz; `near` fades the small octave.
+// w = 0 when the detail isn't there (water then keeps its plain ripples).
+vec4 waterDetail(vec2 xz, float time, float windAngle, float near)
+{
+    float c = cos(windAngle), s = sin(windAngle);
+    vec2 q = vec2(c * xz.x + s * xz.y, -s * xz.x + c * xz.y); // the wind's frame: +x downwind
+    float t = time * 2.0;                                      // 16 frames in 8 s
+    vec4 d = detailAt(q / 16.0, t);
+    if (d.a < 0.005)
+        return vec4(0.0);
+    vec2 sl = d.rg * 2.0 - 1.0;
+    // a second octave 3.7 times smaller, turned and running on its own clock, breaks up the tiling
+    vec2 q2 = vec2(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y) * 3.7 + vec2(5.3, 1.7);
+    vec4 e = detailAt(q2 / 16.0, t * 1.93 + 5.0);
+    vec2 s2 = (e.rg * 2.0 - 1.0) * 0.55 * near;
+    sl += vec2(0.8 * s2.x + 0.6 * s2.y, -0.6 * s2.x + 0.8 * s2.y);
+    float fold = max(smoothstep(0.62, 0.8, d.b), smoothstep(0.62, 0.8, e.b) * near * 0.7);
+    return vec4(c * sl.x - s * sl.y, s * sl.x + c * sl.y, fold, 1.0);
+}
 // Boats' wakes (water milestone 3, game/src/water/Wakes.cpp wakeHeight()): rings of
 // waves left along each boat's track, three rows each: (x, z, k, seconds since),
 // (transverse height, diverging height, diverging k, 0), (the sample before's x, z,
@@ -1627,6 +1661,14 @@ void main()
                + waveGrad(q * 0.16 + vec2(-uTime * 0.05, uTime * 0.034)) * 0.45
                + waveGrad(q * 0.55 + vec2(uTime * 0.09, -uTime * 0.07)) * 0.25 * fade;
         vec3 ripple = vec3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade));
+        // The fine detail (water look W1): real short wind waves from the FFT sea, close in;
+        // far off (where its texels would shimmer) the soft ripples above take over.
+        float detailNear = 1.0 - smoothstep(60.0, 320.0, d);
+        vec4 det = waterDetail(P.xz, uTime, uWaveLook.w, 1.0 - smoothstep(15.0, 90.0, d));
+        if (det.w > 0.5) {
+            float k = uWaveLook.z * (0.55 + 0.45 * fade);
+            ripple = mix(vec3(ripple.x * 0.5, 1.0, ripple.z * 0.5), vec3(-det.x * k, 1.0, -det.y * k), detailNear);
+        }
         // The wind's waves underneath (look step 13), the ripples riding on them.
         vec3 wn;
         float crest, wake;
@@ -1653,6 +1695,14 @@ void main()
                      0.4 * valueNoise(P.xz * vec2(2.1, 1.6) + vec2(-uTime * 0.25, uTime * 0.35));
         float churn = clamp(wake, 0.0, 1.0);
         foam = max(foam, smoothstep(1.1 - 0.75 * churn, 1.3 - 0.75 * churn, lace + 0.1 * churn) * (0.5 + 0.4 * churn) * waveFade);
+        // Wavelets breaking on their own crests once the wind freshens (folding FFT surface).
+        foam = max(foam, det.z * det.w * detailNear * smoothstep(4.0, 9.0, uWaveLook.z * 8.0) * min(cover * 80.0, 0.85));
+        // Light through the thin tops of the waves (subsurface scatter): a green-blue glow on the
+        // side of a crest facing away from a low sun, as the light passes through the water.
+        float through = pow(clamp(dot(V, -uSunDir) * 0.5 + 0.5, 0.0, 1.0), 4.0) * clamp(crest * 1.4 - 0.2, 0.0, 1.0);
+        float glance = clamp(1.0 - abs(N.y), 0.0, 1.0) * 0.6 + 0.4;
+        emissive += vec3(0.03, 0.16, 0.13) * uSunColor * uSunIntensity * through * glance * waveFade *
+                    smoothstep(-0.02, 0.15, uSunDir.y) * (1.0 - foam) * 0.35;
         albedo = mix(albedo, vec3(0.75, 0.78, 0.78), foam);
         roughness = mix(roughness, 0.7, foam);
         mirror *= 1.0 - foam;
