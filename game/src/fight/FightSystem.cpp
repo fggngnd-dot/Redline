@@ -11,6 +11,8 @@
 #include <redline/physics/PhysicsWorld.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -28,6 +30,13 @@ constexpr float kGrabHold = 0.25f;      // seconds F must be held to grab (a tap
 constexpr float kParryWindow = 0.18f;   // seconds after raising the guard that a block is a parry
 constexpr float kSlipWindow = 0.38f;    // seconds a slip makes you hard to hit
 constexpr float kCounterWindow = 0.8f;
+constexpr float kDodgeCounter = 0.6f;   // seconds after a slip, duck or pull to throw back
+constexpr float kCaughtFor = 1.3f;      // seconds a caught leg is held
+
+bool catchable(MoveId m)
+{
+    return m == MoveId::BodyKick || m == MoveId::Teep || m == MoveId::FrontKick || m == MoveId::SpinningBackKick;
+}
 
 glm::vec3 forwardOf(float yaw) { return {std::sin(yaw), 0.0f, std::cos(yaw)}; }
 float yawToward(const glm::vec3& d) { return std::atan2(d.x, d.z); }
@@ -194,6 +203,18 @@ void FightSystem::startMove(Fighter& f, MoveId m, bool finisher, const std::stri
     f.counterWindow = 0.0f;
     f.stamina = std::max(0.0f, f.stamina - moveInfo(m).stamina);
     f.feint = false;
+    if (f.id == 0) {
+        // The people fighting Teo notice when he keeps throwing the same thing.
+        for (Fighter& o : m_npcs)
+            if (o.targetIsPlayer) {
+                if (o.seenMove == m) {
+                    ++o.seenRepeat;
+                } else {
+                    o.seenMove = m;
+                    o.seenRepeat = 1;
+                }
+            }
+    }
     // Every move burns a little of the tank too: a long fight leaves everyone slower and sloppier.
     FightBody& b = bodyFor(f.id);
     b.gas = std::max(0.0f, b.gas - moveInfo(m).stamina * 0.12f);
@@ -800,6 +821,21 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
         if (me.checkT > 0.55f)
             me.checkT = -1.0f;
     }
+    me.caught = std::max(0.0f, me.caught - dt);
+    if (me.legCaught > 0.0f) {
+        me.legCaught = std::max(0.0f, me.legCaught - dt);
+        me.stun = std::max(me.stun, me.legCaught); // hopping: nothing to do but try to stay up
+    }
+    if (me.caught > 0.0f) {
+        // Hold them by the leg, at arm's length.
+        if (Pedestrian* held = ctx.peds.find(me.caughtId)) {
+            const Fighter* hf = npc(held->id);
+            if (!hf || hf->legCaught <= 0.0f || !upright(*held))
+                me.caught = 0.0f;
+        } else {
+            me.caught = 0.0f;
+        }
+    }
 
     // Who we're squaring up to: someone fighting us, or whoever's in front within a few steps.
     const glm::vec3 feet = pl.feet();
@@ -1069,10 +1105,18 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
                         if (n == 2)
                             me.presses.clear();
                     }
-                } else if (me.counterWindow > 0.0f && c == 'L') {
-                    m = MoveId::Cross; // the counter: straight down the pipe
+                } else if (me.caught > 0.0f && fists) {
+                    // Their leg's trapped under your arm: punch them off the other one, or take it away.
+                    m = c == 'K' ? style.catchCounter : style.counter;
                     finisher = true;
-                    combo = "Counter";
+                    combo = std::string("Caught kick: ") + moveInfo(m).name;
+                    ++m_stats.counters;
+                } else if (me.counterWindow > 0.0f && c == 'L') {
+                    // The counter: what this art throws back into the hole the miss left.
+                    m = me.counterKind == 2 ? style.duckCounter : style.counter;
+                    finisher = true;
+                    combo = me.counterKind == 0 ? "Counter" : me.counterKind == 2 ? "Roll and counter" : me.counterKind == 3 ? "Pull counter" : "Slip and counter";
+                    ++m_stats.counters;
                 } else if (running && c == 'L') {
                     m = style.running;
                     finisher = true;
@@ -1080,9 +1124,14 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
                 } else {
                     m = nextMove(m_style, me.presses, c, finisher, combo);
                 }
-                // Grappling moves need someone in reach to grab: a double-leg shot works from range.
-                if (moveInfo(m).grapple && m != MoveId::DoubleLeg)
+                // Grappling moves need someone in reach to grab: a double-leg shot works from range
+                // (and a trip works on someone hopping with their leg caught).
+                if (moveInfo(m).grapple && m != MoveId::DoubleLeg && !(me.caught > 0.0f && m == MoveId::Trip))
                     m = c == 'K' ? MoveId::FrontKick : MoveId::Cross;
+                if (me.caught > 0.0f) {
+                    me.caught = 0.0f;
+                    me.counter = true;
+                }
                 startMove(me, m, finisher, combo);
             };
             if (melee && (in.strike || me.queued == 'L') && me.mt < 0.0f && me.queued != 'K') {
@@ -1124,7 +1173,12 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
                                      grabbable->orders.action == Pedestrian::Action::PistolLow));
                 m_prompt = armed ? "Hold F  Take their weapon    F  Shove" : "Hold F  Grab    F  Shove";
             }
-            if (in.grab && grabbable && melee) {
+            if (in.grab && me.caught > 0.0f && fists && me.mt < 0.0f) {
+                // Dump them: shove the trapped leg up and away.
+                me.caught = 0.0f;
+                startMove(me, MoveId::Shove, true, "Caught kick: dumped");
+                me.counter = true;
+            } else if (in.grab && grabbable && melee) {
                 m_grabDown = 0.0f;
                 m_grabTarget = grabbable->id;
             }
@@ -1181,6 +1235,8 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
                 }
             }
             me.stance.mode = (squaredUp || me.mt >= 0.0f || me.guarding) ? Stance::Mode::Stand : Stance::Mode::Off;
+            if (me.caught > 0.0f && me.mt < 0.0f)
+                m_prompt = std::string("LMB  ") + moveInfo(style.counter).name + "    Z  " + moveInfo(style.catchCounter).name + "    F  Dump them";
         }
     }
 
@@ -1204,6 +1260,7 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
                         if (tf->act == Act::Slip)
                             tf->act = Act::Idle;
                         tf->think = 0.7f;
+                        ++m_stats.feintsBitten;
                         m_lastCombo = "Feint";
                         m_lastComboTime = m_time;
                     }
@@ -1254,7 +1311,7 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
     st.slip += (slipTarget - st.slip) * std::min(1.0f, dt * 20.0f);
     st.duck += ((me.dodge == 1 ? dodgeArc : 0.0f) - st.duck) * std::min(1.0f, dt * 20.0f);
     st.pull += ((me.dodge == 2 ? dodgeArc : 0.0f) - st.pull) * std::min(1.0f, dt * 20.0f);
-    st.check += ((me.checkT >= 0.0f ? 1.0f : 0.0f) - st.check) * std::min(1.0f, dt * 22.0f);
+    st.check += ((me.checkT >= 0.0f || me.legCaught > 0.0f ? 1.0f : 0.0f) - st.check) * std::min(1.0f, dt * 22.0f);
     st.wobble += ((body.rocked > 0.0f ? std::min(1.0f, body.rocked) : 0.0f) - st.wobble) * std::min(1.0f, dt * 4.0f);
     if (body.balance < 35.0f || body.rocked > 0.0f)
         st.guard = std::min(st.guard, 0.55f);
@@ -1501,7 +1558,12 @@ void FightSystem::land(Fighter& f, Context& ctx, FightEvents& out)
             return; // whiff
         }
         if (f.move == MoveId::DoubleLeg) {
-            // The shot: grab the legs and drive them down.
+            // The shot: grab the legs and drive them down (unless they sprawl on it).
+            if (Fighter* bf0 = npc(best->id))
+                if (defend(*bf0, true, mi, f.move, bestD, bf0->stamina).sprawl) {
+                    sprawled(f, ctx);
+                    return;
+                }
             engage(*best, 0, true, false);
             if (Fighter* bf = npc(best->id)) {
                 f.act = Act::Clinch;
@@ -1567,12 +1629,22 @@ bool FightSystem::hitPed(Fighter& a, Pedestrian& v, const MoveInfo& mi, Context&
 
     // Their defence.
     Defence def;
+    if (vf && catchable(a.move)) {
+        const Defence c = defend(*vf, facing, mi, a.move, flatDist(from, v.position), vf->stamina);
+        if (c.caught) {
+            kickCaught(a, *vf, ctx);
+            return false;
+        }
+    }
     if (vf) {
         if (vf->guarding && facing && mi.target != Target::Legs && !mi.grapple) {
             const float parry = kParryWindow * styleInfo(vf->style).defence;
             if (vf->guardSince < parry) {
                 a.stun = 0.7f;
                 vf->counterWindow = kCounterWindow;
+                vf->counterKind = 0;
+                vf->cooldown = 0.0f;
+                ++m_stats.parries;
                 bodyFor(a.id).balance -= 20.0f; // knocked aside: off balance for the counter
                 combat::ImpactEvent ev;
                 ev.surface = combat::Surface::Prop;
@@ -1584,12 +1656,23 @@ bool FightSystem::hitPed(Fighter& a, Pedestrian& v, const MoveInfo& mi, Context&
             }
         }
         def = defend(*vf, facing, mi, a.move, flatDist(from, v.position), vf->stamina);
-        if (def.avoided)
+        if (def.avoided) {
+            if (def.sprawl) {
+                sprawled(a, ctx);
+            } else {
+                // Made them miss: now it's their turn.
+                vf->counterWindow = kDodgeCounter;
+                vf->counterKind = uint8_t(1 + vf->dodge);
+                vf->cooldown = 0.0f;
+                ++m_stats.dodges;
+            }
             return false;
+        }
         if (def.blocked > 0.0f)
             vf->stamina = std::max(0.0f, vf->stamina - mi.stamina * 1.4f * def.blocked);
         if (def.checked) {
             // Shin on shin: the kicker's leg pays for it.
+            ++m_stats.checks;
             FightBody& ab = bodyFor(a.id);
             ab.leg[1] = std::min(0.95f, ab.leg[1] + 0.3f);
             if (fromPlayer) {
@@ -1676,6 +1759,17 @@ bool FightSystem::hitPed(Fighter& a, Pedestrian& v, const MoveInfo& mi, Context&
                     m_lastCombo = hit.legBuckles ? "Leg gave out" : "Knockdown";
                     m_lastComboTime = m_time;
                 }
+            } else if (vf && vf->legCaught > 0.0f && v.state != S::Ragdoll) {
+                // On one leg with the other trapped: anything that lands puts them down.
+                ctx.peds.injure(v, impulse / 60.0f + glm::vec3(0.0f, 0.6f, 0.0f), std::max(v.injury, 0.2f));
+                vf->legCaught = 0.0f;
+                if (a.caughtId == v.id)
+                    a.caught = 0.0f;
+                dropped = true;
+                if (fromPlayer) {
+                    m_lastCombo = "Caught kick: dumped";
+                    m_lastComboTime = m_time;
+                }
             } else if (mi.knockdown && v.state != S::Ragdoll && (vb.balance <= 40.0f || hit.stumble)) {
                 ctx.peds.injure(v, impulse / 60.0f + glm::vec3(0.0f, 0.8f, 0.0f), std::max(v.injury, 0.2f));
                 dropped = true;
@@ -1731,12 +1825,20 @@ void FightSystem::hitPlayer(Fighter& a, Pedestrian& who, const MoveInfo& mi, Con
     Player& pl = ctx.player;
     const glm::vec3 dir = flatDir(who.position, pl.feet(), glm::vec3(0, 0, 1));
     const bool facing = glm::dot(forwardOf(pl.yaw()), -dir) > 0.3f;
+    if (catchable(a.move) && defend(m_me, facing, mi, a.move, 1.0f, m_me.stamina).caught) {
+        kickCaught(a, m_me, ctx);
+        m_lastCombo = "Caught the kick!  LMB punch   Z " + std::string(moveInfo(styleInfo(m_style).catchCounter).name);
+        m_lastComboTime = m_time;
+        return;
+    }
     if (m_me.guarding && facing && mi.target != Target::Legs && !mi.grapple) {
         const float parry = kParryWindow * styleInfo(m_style).defence;
         if (m_me.guardSince < parry) {
             a.stun = 0.8f;
             bodyFor(a.id).balance -= 20.0f;
             m_me.counterWindow = kCounterWindow;
+            m_me.counterKind = 0;
+            ++m_stats.parries;
             m_lastCombo = "Parry! Counter now";
             m_lastComboTime = m_time;
             combat::ImpactEvent ev;
@@ -1752,9 +1854,17 @@ void FightSystem::hitPlayer(Fighter& a, Pedestrian& who, const MoveInfo& mi, Con
     if (def.avoided) {
         m_lastCombo = def.what.empty() ? "Slipped" : def.what;
         m_lastComboTime = m_time;
+        if (def.sprawl) {
+            sprawled(a, ctx);
+        } else {
+            m_me.counterWindow = kDodgeCounter;
+            m_me.counterKind = uint8_t(1 + m_me.dodge);
+            ++m_stats.dodges;
+        }
         return;
     }
     if (def.checked) {
+        ++m_stats.checks;
         FightBody& ab = bodyFor(a.id);
         ab.leg[1] = std::min(0.95f, ab.leg[1] + 0.3f);
         m_lastCombo = "Checked!";
@@ -1795,7 +1905,11 @@ void FightSystem::hitPlayer(Fighter& a, Pedestrian& who, const MoveInfo& mi, Con
     h.impulse = dir * mi.push * std::clamp(force.ratio, 0.4f, 2.0f) * (blocked ? 0.3f : 1.0f);
     // Teo goes down from a real shot (or his legs going), not from a dice roll.
     h.knockdown = !blocked && (hit.head == HeadResult::FlashKnockdown || hit.head == HeadResult::Out || hit.legBuckles ||
-                               (mi.knockdown && (me.balance <= 40.0f || hit.stumble)));
+                               m_me.legCaught > 0.0f || (mi.knockdown && (me.balance <= 40.0f || hit.stumble)));
+    if (m_me.legCaught > 0.0f && !blocked) {
+        m_me.legCaught = 0.0f;
+        a.caught = 0.0f;
+    }
     h.blade = mi.blade;
     out.playerHits.push_back(h);
     combat::ImpactEvent ev;
@@ -1840,8 +1954,23 @@ FightSystem::Defence FightSystem::defend(const Fighter& def, bool facing, const 
     (void)dist;
     Defence d;
     const MoveBody& mb = moveBody(move);
+    // A shot at the legs: hips back and down onto their shoulders (any dodge but a sideways slip).
+    if (move == MoveId::DoubleLeg && def.act == Act::Slip && def.t < kSlipWindow + 0.1f && def.dodge != 0) {
+        d.avoided = true;
+        d.sprawl = true;
+        d.what = "Sprawl";
+        return d;
+    }
     if (mi.grapple)
         return d;
+    // A body kick into a guard that was already up and waiting: trap it under the arm.
+    if (catchable(move) && def.guarding && facing && def.caught <= 0.0f && def.legCaught <= 0.0f &&
+        def.guardSince < 0.1f + 0.35f * styleInfo(def.style).catchKicks) {
+        d.caught = true;
+        d.blocked = 0.8f;
+        d.what = "Caught the kick";
+        return d;
+    }
     if (def.act == Act::Slip && def.t < kSlipWindow && mi.target != Target::Legs) {
         switch (def.dodge) {
         case 0: // slip sideways: straight punches sail past; hooks still graze; uppercuts still come up the middle
@@ -1908,6 +2037,74 @@ StrikeIn FightSystem::strikeOf(const Fighter& a, MoveId move, float closing) con
     s.finisher = a.finisher;
     s.counter = a.counter;
     return s;
+}
+
+void FightSystem::sprawled(Fighter& shooter, Context& ctx)
+{
+    // The shot is stuffed: they end up flat on their face under the sprawler's hips.
+    ++m_stats.sprawls;
+    shooter.mt = -1.0f;
+    shooter.stun = std::max(shooter.stun, 1.4f);
+    bodyFor(shooter.id).balance = 5.0f;
+    if (shooter.id == 0) {
+        ctx.player.knockDown(forwardOf(ctx.player.yaw()) * 0.6f + glm::vec3(0.0f, 0.2f, 0.0f));
+        m_lastCombo = "Sprawled on";
+    } else if (Pedestrian* p = ctx.peds.find(shooter.id)) {
+        if (p->state != S::Ragdoll)
+            ctx.peds.injure(*p, forwardOf(p->yaw) * 0.6f + glm::vec3(0.0f, 0.2f, 0.0f), std::max(p->injury, 0.15f));
+        if (p->active)
+            p->active->setStayDown(1.0f);
+        if (shooter.targetIsPlayer)
+            m_lastCombo = "Sprawl!";
+    }
+    m_lastComboTime = m_time;
+}
+
+void FightSystem::kickCaught(Fighter& kicker, Fighter& catcher, Context& ctx)
+{
+    (void)ctx;
+    ++m_stats.catches;
+    kicker.mt = -1.0f;
+    kicker.landed = true;
+    kicker.legCaught = kCaughtFor;
+    kicker.stun = std::max(kicker.stun, kCaughtFor);
+    bodyFor(kicker.id).balance = 8.0f; // hopping on one leg
+    catcher.caught = kCaughtFor;
+    catcher.caughtId = kicker.id;
+    catcher.counterWindow = kCaughtFor;
+    catcher.counterKind = 4;
+    catcher.cooldown = 0.0f;
+    catcher.guarding = false;
+}
+
+std::vector<uint32_t> FightSystem::fightingPlayer() const
+{
+    std::vector<uint32_t> ids;
+    for (const Fighter& f : m_npcs)
+        if (f.targetIsPlayer)
+            ids.push_back(f.id);
+    return ids;
+}
+
+bool FightSystem::forceMove(uint32_t pedId, MoveId move)
+{
+    Fighter* f = npc(pedId);
+    if (!f || f->mt >= 0.0f || (f->act != Act::Idle && f->act != Act::Block))
+        return false;
+    f->stun = 0.0f;
+    f->act = Act::Idle;
+    startMove(*f, move, false, "");
+    f->cooldown = moveLength(*f) + 0.6f;
+    return true;
+}
+
+void FightSystem::setFighter(uint32_t pedId, StyleId style, Temper temper, float skill)
+{
+    if (Fighter* f = npc(pedId)) {
+        f->style = style;
+        f->temper = temper;
+        f->skill = skill;
+    }
 }
 
 const FightBody* FightSystem::bodyOf(uint32_t pedId) const
@@ -1984,6 +2181,8 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
         if (f.checkT > 0.55f)
             f.checkT = -1.0f;
     }
+    f.caught = std::max(0.0f, f.caught - dt);
+    f.legCaught = std::max(0.0f, f.legCaught - dt);
     Stance& st = f.stance;
     st.time += dt;
     st.bounce += dt;
@@ -2158,29 +2357,50 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
     }
 
     if (f.stun > 0.0f) {
-        st.mode = Stance::Mode::Dazed;
+        st.mode = f.legCaught > 0.0f ? Stance::Mode::Stand : Stance::Mode::Dazed;
+        st.check += ((f.legCaught > 0.0f ? 1.0f : 0.0f) - st.check) * std::min(1.0f, dt * 22.0f);
+        st.moveTime = -1.0f;
         f.mt = -1.0f;
         f.guarding = false;
+        if (f.legCaught > 0.0f) {
+            // Hopping, held by the leg at arm's length.
+            p.orders.hasGoal = false;
+            p.velocity = glm::vec2(0.0f);
+            const glm::vec3 spot = tPos - toT * 0.95f;
+            p.position = glm::vec3(spot.x, p.position.y, spot.z);
+        }
         p.stance = st;
         return;
     }
 
-    // Defence: they see it coming (sometimes).
-    if (tf && tf->mt >= 0.0f && !tf->landed && dist < 2.2f && f.think <= 0.0f && f.mt < 0.0f) {
+    // Defence: they see it coming (sometimes). Throw the same thing three times running and
+    // they're waiting for it: no tell needed, and they'll pull their own punch to meet it.
+    const bool read = tf && tf->id == 0 && f.seenRepeat >= 3 && tf->move == f.seenMove && tf->mt >= 0.0f && !tf->landed &&
+                      !tf->feint && m_me.target == p.id;
+    if (read && f.mt >= 0.0f && !f.landed)
+        f.mt = -1.0f; // bail on their own shot to meet it
+    if (tf && tf->mt >= 0.0f && !tf->landed && dist < 2.2f && (f.think <= 0.0f || read) && f.mt < 0.0f) {
         const bool atMe = (tf->id == 0 && m_me.target == p.id) || (tf->id != 0 && !tf->targetIsPlayer && tf->target == p.id);
         // They only react once the tell shows (a dipping shoulder, loading hips): trained
         // fighters hide it longer, brawlers telegraph it from the start.
         const MoveBody& tb = moveBody(tf->move);
         const MoveInfo& tmi = moveInfo(tf->move);
         const float tellAt = tmi.windup / std::max(speedOf(*tf), 0.1f) * (1.0f - tb.tell);
-        if (atMe && tf->mt >= tellAt * 0.6f) {
+        if (atMe && (tf->mt >= tellAt * 0.6f || read)) {
             f.think = 0.6f;
             const bool hidden = tf->id == 0 || tf->temper == Temper::Trained;
             const float react = f.skill * 0.75f * styleInfo(f.style).defence * (0.6f + 0.8f * tb.tell) * (hidden ? 0.85f : 1.1f) *
                                 (0.6f + 0.4f * body.balance / 100.0f) * (body.rocked > 0.0f ? 0.3f : 1.0f);
-            if (rnd() < react) {
-                const bool trained = f.temper == Temper::Trained;
-                if (tmi.target == Target::Legs && (trained || rnd() < f.skill * 0.5f) && f.checkT < 0.0f) {
+            if (read)
+                ++m_stats.reads;
+            if (rnd() < (read ? std::max(react, 0.85f) : react)) {
+                const bool trained = f.temper == Temper::Trained || read;
+                if (tf->move == MoveId::DoubleLeg && rnd() < styleInfo(f.style).sprawl * (0.4f + 0.6f * f.skill)) {
+                    f.act = Act::Slip;
+                    f.t = 0.0f;
+                    f.dodge = 2; // hips back: sprawl
+                    f.slipDir = 0.0f;
+                } else if (tmi.target == Target::Legs && (trained || rnd() < f.skill * 0.5f) && f.checkT < 0.0f) {
                     f.checkT = 0.0f; // shin up
                 } else if (trained && tb.straight && tmi.target == Target::Head && rnd() < 0.5f) {
                     f.act = Act::Slip;
@@ -2346,12 +2566,28 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
                 const StyleInfo& si = styleInfo(f.style);
                 const float kickChance = si.kickPower > 1.1f ? 0.45f : si.kickPower < 0.7f ? 0.15f : 0.3f;
                 char c = rnd() < kickChance ? 'K' : 'L';
-                m = nextMove(f.style, f.presses, c, finisher, combo);
-                // Grapplers shoot for takedowns now and then.
-                if (moveInfo(m).grapple && m != MoveId::DoubleLeg)
-                    m = MoveId::Cross;
-                if (si.grappling > 1.3f && rnd() < 0.12f)
-                    m = MoveId::DoubleLeg;
+                if (f.caught > 0.0f) {
+                    // Holding Teo's kicking leg: sweep the other one out, or punch him off it.
+                    m = rnd() < 0.6f ? si.catchCounter : si.counter;
+                    if (moveInfo(m).grapple && m != MoveId::Trip)
+                        m = MoveId::FootSweep;
+                    f.caught = 0.0f;
+                    f.counter = true;
+                    finisher = true;
+                    ++m_stats.counters;
+                } else if (f.counterWindow > 0.0f && rnd() < 0.4f + 0.6f * f.skill) {
+                    m = f.counterKind == 2 ? si.duckCounter : si.counter;
+                    f.counterWindow = 0.0f;
+                    finisher = true;
+                    ++m_stats.counters;
+                } else {
+                    m = nextMove(f.style, f.presses, c, finisher, combo);
+                    // Grapplers shoot for takedowns now and then.
+                    if (moveInfo(m).grapple && m != MoveId::DoubleLeg)
+                        m = MoveId::Cross;
+                    if (si.grappling > 1.3f && rnd() < 0.12f)
+                        m = MoveId::DoubleLeg;
+                }
             }
             startMove(f, m, finisher, combo);
             // Keep the combo going (aggressive people throw more).
@@ -2392,7 +2628,7 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
     st.slip += (slipTarget - st.slip) * std::min(1.0f, dt * 20.0f);
     st.duck += ((f.dodge == 1 ? dodgeArc : 0.0f) - st.duck) * std::min(1.0f, dt * 20.0f);
     st.pull += ((f.dodge == 2 ? dodgeArc : 0.0f) - st.pull) * std::min(1.0f, dt * 20.0f);
-    st.check += ((f.checkT >= 0.0f ? 1.0f : 0.0f) - st.check) * std::min(1.0f, dt * 22.0f);
+    st.check += ((f.checkT >= 0.0f || f.legCaught > 0.0f ? 1.0f : 0.0f) - st.check) * std::min(1.0f, dt * 22.0f);
     st.wobble += ((body.rocked > 0.0f ? std::min(1.0f, body.rocked) : 0.0f) - st.wobble) * std::min(1.0f, dt * 4.0f);
     if (body.balance < 35.0f || body.rocked > 0.0f)
         st.guard *= 0.6f;

@@ -162,6 +162,21 @@ public:
     // The current target (pedestrian id, 0 = none) for the HUD's marker.
     uint32_t lockedTarget() const { return m_me.target; }
 
+    // What's happened in fights so far (checks and the dev menu read these).
+    struct Stats {
+        int parries = 0, dodges = 0, counters = 0, catches = 0, sprawls = 0, feintsBitten = 0, reads = 0, checks = 0;
+    };
+    const Stats& stats() const { return m_stats; }
+    MoveId playerMove() const { return m_me.move; }
+    float playerCounterWindow() const { return m_me.counterWindow; }
+    bool playerHoldsLeg() const { return m_me.caught > 0.0f; }
+    // Everyone fighting Teo right now (pedestrian ids).
+    std::vector<uint32_t> fightingPlayer() const;
+    // Tests and the dev menu: make a fighter throw `move` now (false if they aren't fighting or are busy).
+    bool forceMove(uint32_t pedId, MoveId move);
+    // Tests: someone's style and temper as a fighter.
+    void setFighter(uint32_t pedId, StyleId style, Temper temper, float skill);
+
     // --- The world ---
     const std::vector<Pickup>& pickups() const { return m_pickups; }
     void dropWeapon(uint8_t weapon, int rounds, const glm::vec3& at, const glm::vec3& velocity);
@@ -202,6 +217,12 @@ private:
         bool finisher = false, counter = false;
         bool feint = false;           // this move is only shown, then pulled back
         uint8_t dodge = 0;            // Act::Slip: 0 slip sideways, 1 duck, 2 pull back
+        uint8_t counterKind = 0;      // what opened counterWindow: 0 parry, 1 slip, 2 duck, 3 pull back, 4 caught kick
+        float caught = 0.0f;          // seconds left holding someone's kicking leg
+        uint32_t caughtId = 0;        // whose (pedestrian id; 0 = Teo's leg)
+        float legCaught = 0.0f;       // seconds left hopping with our own leg caught
+        MoveId seenMove = MoveId::Count; // Teo's last move at us, and how many times running (people read spam)
+        int seenRepeat = 0;
         float checkT = -1.0f;         // seconds the shin has been up checking (-1: not)
         std::string presses;          // the combo so far
         float comboWindow = 0.0f;     // seconds left to carry the combo on
@@ -241,11 +262,14 @@ private:
         bool checked = false;
         float clean = 1.0f;
         bool walkedIn = false; // ducked into an uppercut, rolled into a hook
+        bool sprawl = false;   // a takedown stuffed
+        bool caught = false;   // a body kick caught under the arm
         std::string what;
     };
     Defence defend(const Fighter& def, bool facing, const MoveInfo& mi, MoveId move, float dist, float stamina) const;
     StrikeIn strikeOf(const Fighter& a, MoveId move, float closing) const;
-    void playerShakesOff(Context& ctx);
+    void sprawled(Fighter& shooter, Context& ctx);
+    void kickCaught(Fighter& kicker, Fighter& catcher, Context& ctx);
     struct Brawl {
         int id = 0;
         glm::vec3 centre{0.0f};
@@ -291,6 +315,7 @@ private:
     Fighter m_me;
     std::vector<Fighter> m_npcs;
     std::unordered_map<uint32_t, FightBody> m_bodies; // 0 = Teo
+    Stats m_stats;
     float m_lastFighting = -100.0f;  // when Teo last fought (his body resets a while after)
     std::vector<Brawl> m_brawls;
     std::vector<Pickup> m_pickups;

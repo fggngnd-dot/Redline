@@ -27,6 +27,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <glm/geometric.hpp>
 #include <memory>
@@ -371,6 +372,135 @@ int main()
         run(sim, idle, 3.0f);
     }
 
+    // --- Defence that pays: sprawls, caught kicks, counters, reading spam ---
+    {
+        // A trained fighter squared up to Teo, 1.1 m away.
+        auto opponent = [&](StyleId style) -> uint32_t {
+            calmFights(sim);
+            sim.changeHealth(100.0f);
+            run(sim, idle, 1.5f);
+            if (sim.player().state() != Player::State::OnFoot)
+                run(sim, idle, 4.0f);
+            Pedestrian* p = standInFront(sim, 1.1f);
+            if (!p)
+                return 0;
+            sim.fight().engage(*p, 0, true, false);
+            sim.fight().setFighter(p->id, style, Temper::Trained, 0.8f);
+            return p->id;
+        };
+        auto force = [&](uint32_t id, MoveId m) {
+            for (int i = 0; i < 180; ++i) {
+                if (sim.fight().forceMove(id, m))
+                    return true;
+                sim.update(idle, Simulation::kStep);
+            }
+            return false;
+        };
+        SimInput guard;
+        guard.fight.guard = guard.combat.aim = true;
+
+        // A wrestler shoots; Teo sprawls (dodge + back) and stays up.
+        uint32_t id = opponent(StyleId::Wrestling);
+        check(id != 0, "a wrestler squares up", id);
+        int before = sim.fight().stats().sprawls;
+        if (id && force(id, MoveId::DoubleLeg)) {
+            SimInput sprawl = guard;
+            sprawl.fight.dodge = true;
+            sprawl.move = glm::vec2(0.0f, -1.0f);
+            sim.update(sprawl, Simulation::kStep);
+            run(sim, guard, 1.0f);
+            check(sim.fight().stats().sprawls > before && sim.player().state() == Player::State::OnFoot,
+                  "Teo sprawls on the shot and stays on his feet", sim.fight().stats().sprawls - before);
+        } else {
+            check(false, "the wrestler shoots", 0);
+        }
+        // Same shot, no sprawl: Teo goes down.
+        id = opponent(StyleId::Wrestling);
+        if (id && force(id, MoveId::DoubleLeg)) {
+            bool down = false;
+            for (int i = 0; i < 70 && !down; ++i) {
+                sim.update(idle, Simulation::kStep);
+                down = sim.player().state() != Player::State::OnFoot;
+            }
+            check(down, "without one, the double leg takes him down", down);
+        } else {
+            check(false, "the wrestler shoots again", 0);
+        }
+
+        // A body kick into a raised guard: caught, then swept off the other leg.
+        id = opponent(StyleId::MuayThai);
+        before = sim.fight().stats().catches;
+        if (id && force(id, MoveId::BodyKick)) {
+            bool held = false;
+            for (int i = 0; i < 40 && !held; ++i) {
+                sim.update(guard, Simulation::kStep);
+                held = sim.fight().playerHoldsLeg();
+            }
+            check(held && sim.fight().stats().catches > before, "Teo catches the body kick under his arm", held);
+            SimInput sweep;
+            sweep.fight.kick = true;
+            sim.update(sweep, Simulation::kStep);
+            bool dropped = false;
+            for (int i = 0; i < 70 && !dropped; ++i) {
+                sim.update(idle, Simulation::kStep);
+                const Pedestrian* q = sim.pedestrians().find(id);
+                dropped = q && q->state == Pedestrian::State::Ragdoll;
+            }
+            check(dropped, "and sweeps the leg he's standing on", dropped);
+        } else {
+            check(false, "the kick comes", 0);
+        }
+
+        // A parried cross opens the style's counter.
+        id = opponent(StyleId::Boxing);
+        sim.fight().setStyle(StyleId::Boxing);
+        before = sim.fight().stats().parries;
+        if (id && force(id, MoveId::Cross)) {
+            bool open = false;
+            for (int i = 0; i < 30 && !open; ++i) {
+                sim.update(guard, Simulation::kStep);
+                open = sim.fight().playerCounterWindow() > 0.0f;
+            }
+            check(open && sim.fight().stats().parries > before, "a guard raised just in time parries the cross", open);
+            SimInput hit;
+            hit.fight.strike = true;
+            const int counters = sim.fight().stats().counters;
+            sim.update(hit, Simulation::kStep);
+            check(sim.fight().stats().counters > counters && sim.fight().playerMove() == styleInfo(StyleId::Boxing).counter,
+                  "and the strike after it is boxing's counter", int(sim.fight().playerMove()));
+        } else {
+            check(false, "the cross comes", 0);
+        }
+        // A slipped jab opens one too.
+        id = opponent(StyleId::Boxing);
+        before = sim.fight().stats().dodges;
+        if (id && force(id, MoveId::Jab)) {
+            SimInput slip = guard;
+            slip.fight.dodge = true;
+            slip.move = glm::vec2(1.0f, 0.0f);
+            sim.update(slip, Simulation::kStep);
+            run(sim, idle, 0.25f);
+            check(sim.fight().stats().dodges > before, "a slip makes the jab miss and opens a counter", sim.fight().stats().dodges - before);
+        } else {
+            check(false, "the jab comes", 0);
+        }
+        // Throw the same jab over and over and a trained man starts reading it.
+        id = opponent(StyleId::Kickboxing);
+        before = sim.fight().stats().reads;
+        if (id) {
+            for (int i = 0; i < 12; ++i) {
+                SimInput jab;
+                jab.fight.strike = true;
+                sim.update(jab, Simulation::kStep);
+                run(sim, idle, 1.1f);
+            }
+            check(sim.fight().stats().reads > before, "jab, jab, jab, jab: they start reading it", sim.fight().stats().reads - before);
+        }
+        sim.fight().setStyle(StyleId::Mma);
+        calmFights(sim);
+        run(sim, idle, 4.0f);
+    }
+
     // --- Taking a knife off someone (hold F up close) ---
     {
         sim.godMode = true;
@@ -485,6 +615,7 @@ int main()
     // --- Strangers fight; a crowd watches ---
     {
         sim.godMode = false;
+        sim.setWanted(0); // the car slam earlier brings police; gunfire would scatter the fighters
         sim.dropPlayerAt(sim.player().feet().x + 70.0f, sim.player().feet().z - 50.0f, sim.player().yaw());
         run(sim, idle, 8.0f);
         std::set<uint32_t> wasFighting;
