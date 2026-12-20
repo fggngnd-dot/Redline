@@ -199,6 +199,7 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
             m_stats.clustersOffScreen += cc.culledFrustum;
             m_stats.clustersBackface += cc.culledBackface;
             m_stats.clustersOccluded += cc.culledOccluded;
+            m_stats.clustersOtherLevel += cc.culledLod;
             m_stats.clusterRanges += batch.rangeCount;
             if (m_clusterPass->main) {
                 m_stats.clusterTrianglesCulled += cc.trianglesCulled;

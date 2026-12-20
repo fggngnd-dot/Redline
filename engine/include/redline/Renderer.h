@@ -250,6 +250,7 @@ struct RenderStats {
     size_t clustersOffScreen = 0;  // outside the view (or the shadow map)
     size_t clustersBackface = 0;   // every triangle facing away (main pass only)
     size_t clustersOccluded = 0;   // behind the occluders (main pass only)
+    size_t clustersOtherLevel = 0; // virtual geometry G3: another detail level of the same part drawn instead
     size_t clusterTrianglesCulled = 0; // main pass: triangles the skipped clusters would have drawn (not in `triangles`)
     size_t clusterShadowTrianglesCulled = 0; // the same for the shadow maps (not in shadowTriangles)
     size_t clusterRanges = 0;      // draw calls the kept clusters took (merged runs)
@@ -263,6 +264,7 @@ struct RenderStats {
     size_t gpuClustersOffScreen = 0;
     size_t gpuClustersBackface = 0;
     size_t gpuClustersOccluded = 0;  // still hidden after the second pass
+    size_t gpuClustersOtherLevel = 0; // G3: another detail level of the same part drawn instead
     size_t gpuClusterTriangles = 0;  // triangles the kept clusters drew (in `triangles`)
     size_t probeFaces = 0;     // scene-probe faces redrawn this frame (reflections)
     size_t probeTriangles = 0; // triangles drawn into them
@@ -454,6 +456,13 @@ public:
     // the real depth buffer, drawn with ExecuteIndirect). Off, or on the
     // OpenGL renderer = the CPU culling above. Shadows always use the CPU.
     bool gpuCulling = true;
+    // Virtual geometry G3: meshes built with detail levels (the world streamer's
+    // chunks) draw each part at the simplest level that strays from the
+    // original by under clusterLodPixels on screen (the shadow maps use the
+    // camera's choice, so shadows match what casts them). Off = the original
+    // triangles everywhere (for comparing).
+    bool clusterLod = true;
+    float clusterLodPixels = 1.0f;
     // Skip meshes hidden behind `occluders` (buildings), tested on a small
     // CPU depth buffer (OcclusionBuffer). Shadows are not affected.
     bool occlusionCulling = true;
@@ -642,6 +651,14 @@ protected:
         bool gpu = false; // the renderer culls this pass's clusters on the GPU (DrawBatch::gpuClusters)
     };
     const ClusterPass* m_clusterPass = nullptr;
+    // Fills a cluster view's detail-level fields for this camera (clusterLod).
+    void setClusterLod(ClusterView& view, const glm::vec3& cameraPos, const glm::mat4& projection, float renderHeight) const
+    {
+        view.lod = clusterLod && clusterLodPixels > 0.0f;
+        view.lodCamera = cameraPos;
+        view.lodScale = clusterLodScale(projection[1][1], renderHeight, clusterLodPixels);
+        view.lodNear = 0.1f;
+    }
     std::vector<IndexRange> m_ranges; // emptied by gatherDraws
     // Fading in (MeshInstance::fade > 0): the copy fading out casts the shadow.
     static bool isFadingIn(const DrawEntry& d) { return d.fade > 0.0f; }

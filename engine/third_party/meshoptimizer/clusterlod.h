@@ -42,6 +42,10 @@ struct clodConfig
 	// amplify the error of clusters that go through sloppy simplification to account for appearance degradation
 	float simplify_error_factor_sloppy;
 
+	// Redline addition: sloppy simplification can drop surface that lies in a plane (holes in a flat wall) at almost no
+	// quadric error; when this is > 0, a sloppy result's error is at least sqrt(surface area lost) * this factor
+	float simplify_error_area_sloppy;
+
 	// limit error by edge length, aiming to remove subpixel triangles even if the attribute error is high
 	float simplify_error_edge_limit;
 
@@ -455,6 +459,24 @@ static void simplifyFallback(std::vector<unsigned int>& lod, const clodMesh& mes
 		lod[i] = subset[lod[i]].id;
 }
 
+// Redline addition: total surface area of a triangle list
+static float triangleArea(const clodMesh& mesh, const std::vector<unsigned int>& indices)
+{
+	size_t stride = mesh.vertex_positions_stride / sizeof(float);
+	double area = 0;
+	for (size_t i = 0; i + 2 < indices.size(); i += 3)
+	{
+		const float* a = &mesh.vertex_positions[indices[i + 0] * stride];
+		const float* b = &mesh.vertex_positions[indices[i + 1] * stride];
+		const float* c = &mesh.vertex_positions[indices[i + 2] * stride];
+		float ab[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+		float ac[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+		float n[3] = {ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]};
+		area += 0.5 * sqrt(double(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]));
+	}
+	return float(area);
+}
+
 static void simplify(std::vector<unsigned int>& lod, const clodConfig& config, const clodMesh& mesh, const std::vector<unsigned int>& indices, const std::vector<unsigned char>& locks, size_t target_count, float* error)
 {
 	assert(target_count <= indices.size());
@@ -487,6 +509,14 @@ static void simplify(std::vector<unsigned int>& lod, const clodConfig& config, c
 	{
 		simplifyFallback(lod, mesh, indices, locks, target_count, error);
 		*error *= config.simplify_error_factor_sloppy; // scale error up to account for appearance degradation
+
+		// Redline addition (see clodConfig::simplify_error_area_sloppy)
+		if (config.simplify_error_area_sloppy > 0)
+		{
+			float lost = triangleArea(mesh, indices) - triangleArea(mesh, lod);
+			if (lost > 0)
+				*error = std::max(*error, sqrtf(lost) * config.simplify_error_area_sloppy);
+		}
 	}
 
 	// replace degenerate outputs with the first triangle; this ensures we do not produce empty clusters that break DAG invariants

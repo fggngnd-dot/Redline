@@ -739,7 +739,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
         skinView.StrideInBytes = sizeof(SkinVertex);
     }
     const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = buffer->GetGPUVirtualAddress();
-    auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
+    auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.drawnIndexCount()));
     mesh->skinView = skinView;
     if (gpuClusters) {
         mesh->clusterAddress = bufferAddress + clusterOffset;
@@ -2356,6 +2356,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         ClusterPass shadowClusters;
         shadowClusters.view.frustum = Frustum(fit.lightViewProj[c]);
         shadowClusters.view.ignoreNear = true;
+        setClusterLod(shadowClusters.view, camera.position, camera.projection, float(viewportSize.y));
         m_clusterPass = &shadowClusters;
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
         m_clusterPass = nullptr;
@@ -2402,6 +2403,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         mainClusters.view.camera = camera.position;
         mainClusters.view.occlusion = occlusion ? &m_occlusion : nullptr;
         mainClusters.main = true;
+        setClusterLod(mainClusters.view, camera.position, camera.projection, float(viewportSize.y));
+        m_cullLodScale = mainClusters.view.lod ? mainClusters.view.lodScale : 0.0f;
         // Virtual geometry G2: the graphics card culls them instead (two-pass Hi-Z, below).
         mainClusters.gpu = gpuCulling && clusterCulling && !wireframe && m_cullEarlyPso && m_drawIndexedSignature;
         m_clusterPass = &mainClusters;
@@ -2488,6 +2491,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_stats.gpuClustersLate = m_lastCullStats[5];
         m_stats.gpuClustersOccluded = m_lastCullStats[6];
         m_stats.gpuClusterTriangles = m_lastCullStats[7];
+        m_stats.gpuClustersOtherLevel = m_lastCullStats[8];
         m_stats.triangles += m_lastCullStats[7];
     } else {
         m_hizValid = false; // not built this frame: next frame's pass 1 must not trust it
@@ -2726,7 +2730,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         for (uint32_t k = 0; k < uint32_t(m_cullJobs.size()); ++k) {
             const CullJob& j = m_cullJobs[k];
             const InstanceRecord& r = m_records[m_batches[j.batch].first];
-            uint32_t c[20] = {};
+            uint32_t c[kCullConstants] = {};
             std::memcpy(c, r.rows, sizeof r.rows);
             float scale = 0.0f;
             for (int col = 0; col < 3; ++col)
@@ -2739,7 +2743,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             c[17] = uint32_t(m_cullJobs.size());
             c[18] = (m_hizW & 0xFFFFu) | (m_hizH << 16);
             std::memcpy(&c[19], &scale, sizeof scale);
-            cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+            // Virtual geometry G3: detail levels for the camera (0 = off: the original triangles).
+            std::memcpy(&c[20], &m_cullLodScale, sizeof m_cullLodScale);
+            const float lodNear = 0.1f;
+            std::memcpy(&c[21], &lodNear, sizeof lodNear);
+            cl->SetComputeRoot32BitConstants(1, kCullConstants, c, 0);
             cl->SetComputeRootShaderResourceView(2, j.mesh->clusterAddress);
             cl->Dispatch((j.mesh->clusterCount + 63) / 64, 1, 1);
         }
@@ -2747,9 +2755,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     if (gpuCull) {
         cullSetup();
         const uint32_t counters = kCullStatSlots + 3 * uint32_t(m_cullJobs.size());
-        uint32_t c[20] = {counters};
+        uint32_t c[kCullConstants] = {counters};
         cl->SetPipelineState(m_cullClearPso.Get());
-        cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+        cl->SetComputeRoot32BitConstants(1, kCullConstants, c, 0);
         cl->Dispatch((counters + 63) / 64, 1, 1);
         uavBarrier(m_cullCounters.Get());
         dispatchJobs(m_cullEarlyPso.Get());
@@ -2803,9 +2811,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             for (bool first = true;; first = false) {
                 const uint32_t dstW = (srcW + 1) / 2, dstH = (srcH + 1) / 2;
                 const uint32_t dstOffset = first ? 0 : offset + srcW * srcH;
-                uint32_t c[20] = {srcW, srcH, offset, dstOffset};
+                uint32_t c[kCullConstants] = {srcW, srcH, offset, dstOffset};
                 cl->SetPipelineState(first ? m_hizFirstPso.Get() : m_hizDownPso.Get());
-                cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+                cl->SetComputeRoot32BitConstants(1, kCullConstants, c, 0);
                 cl->Dispatch((dstW + 7) / 8, (dstH + 7) / 8, 1);
                 uavBarrier(m_hiz.Get());
                 if (dstW == 1 && dstH == 1)
@@ -3370,7 +3378,7 @@ void D3D12Renderer::createGpuCulling()
         params[0].Descriptor.ShaderRegister = 0;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         params[1].Constants.ShaderRegister = 2;
-        params[1].Constants.Num32BitValues = 20;
+        params[1].Constants.Num32BitValues = kCullConstants;
         params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
         params[2].Descriptor.ShaderRegister = 20;
         for (uint32_t u = 0; u < 4; ++u) {
