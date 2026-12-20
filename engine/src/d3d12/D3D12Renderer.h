@@ -78,6 +78,7 @@ public:
     std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) override;
     void setTextures(const TextureSetData& textures) override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
+    void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     uint32_t frameSlot() const { return m_frameIndex; } // which per-frame copy the CPU may write now
     using Renderer::render;
     void beginFrame() override;
@@ -300,9 +301,15 @@ private:
     std::string shaderCompilerName() const;
     void writeOverlayView();
     void drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target, Texture* uiAlpha = nullptr);
+    // Copies a texture into a new read-back buffer (photos, screenshots).
+    ComPtr<ID3D12Resource> copyToReadback(ID3D12GraphicsCommandList* cl, Texture& source,
+                                          D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint);
     ComPtr<ID3D12PipelineState> m_overlayPso;
     ComPtr<ID3D12PipelineState> m_overlayUiPso; // Frame Generation: also writes the HUD's opacity (second target)
     ComPtr<ID3D12Resource> m_overlayTexture;
+    ComPtr<ID3D12Resource> m_pictureTexture; // setOverlayPictures (1x1 white from the start)
+    void uploadOverlayTexture(ComPtr<ID3D12Resource>& texture, uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba,
+                              const char* what);
     int m_allocatedShadowSize = 0;
     uint32_t m_width = 0, m_height = 0;               // render size (every scene target)
     uint32_t m_displayW = 0, m_displayH = 0;          // window size (back buffers)

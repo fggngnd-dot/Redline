@@ -406,6 +406,27 @@ void Renderer::logHeaviestDraws(const std::vector<uint32_t>& visible, const glm:
     }
 }
 
+void Renderer::storeCapture(const uint8_t* pixels, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp, bool bgra)
+{
+    captureFrame = false;
+    if (!pixels || width == 0 || height == 0)
+        return;
+    capture.width = width;
+    capture.height = height;
+    capture.rgba.resize(size_t(width) * height * 4);
+    for (uint32_t y = 0; y < height; ++y) {
+        const uint8_t* src = pixels + size_t(bottomUp ? height - 1 - y : y) * rowPitch;
+        uint8_t* dst = capture.rgba.data() + size_t(y) * width * 4;
+        for (uint32_t x = 0; x < width; ++x) {
+            dst[x * 4 + 0] = src[x * 4 + (bgra ? 2 : 0)];
+            dst[x * 4 + 1] = src[x * 4 + 1];
+            dst[x * 4 + 2] = src[x * 4 + (bgra ? 0 : 2)];
+            dst[x * 4 + 3] = 255;
+        }
+    }
+    ++capture.serial;
+}
+
 void Renderer::saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp)
 {
     const std::string path = screenshotPath;

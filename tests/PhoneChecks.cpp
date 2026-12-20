@@ -29,7 +29,10 @@
 
 #include <redline/SoundBank.h>
 
+#include <redline/Image.h>
+
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -505,6 +508,125 @@ void checkBattery()
     check(std::abs(loaded.battery() - r.phone.battery()) < 0.001f, "the charge is saved", loaded.battery());
 }
 
+void checkCamera()
+{
+    std::printf("Camera and photos:\n");
+    Rig r;
+    r.ctx.canHold = true;
+    r.press(key(&PhoneInput::toggle));
+    r.run(0.4f);
+    int cam = -1;
+    for (size_t i = 0; i < apps().size(); ++i)
+        if (apps()[i].screen == Screen::Camera)
+            cam = int(i);
+    check(cam >= 0, "there's a Camera app on the home screen", cam);
+    for (int i = 0; i < cam; ++i)
+        r.press(key(&PhoneInput::right));
+    r.press(key(&PhoneInput::select));
+    r.run(0.2f);
+    check(r.phone.screen() == Screen::Camera && r.phone.inCamera(), "Enter opens the camera: the game looks through it");
+    auto shoot = [&](PhoneInput in) {
+        PhoneOutput out;
+        r.phone.step(in, r.ctx, 1.0f / 60.0f, out);
+        r.ctx.time += 1.0f / 60.0f;
+        return out;
+    };
+    PhoneInput click;
+    click.shutter = true;
+    PhoneOutput o = shoot(click);
+    check(o.takePhoto && std::count(o.sounds.begin(), o.sounds.end(), PhoneSound::Shutter) == 1, "a click takes a photo, with the shutter");
+    o = shoot(click);
+    check(!o.takePhoto, "not two in the same instant (two a second at most)");
+    r.run(0.6f);
+    o = shoot(key(&PhoneInput::select));
+    check(o.takePhoto, "Enter takes one too");
+    // Zoom (rear camera only).
+    for (int i = 0; i < 12; ++i)
+        r.press(key(&PhoneInput::up));
+    check(std::abs(r.phone.camera().zoom - 4.0f) < 0.01f, "up zooms in, to 4x at most", r.phone.camera().zoom);
+    PhoneInput wheel;
+    wheel.zoom = -40.0f;
+    shoot(wheel);
+    check(std::abs(r.phone.camera().zoom - 1.0f) < 0.01f, "the wheel zooms back out to 1x", r.phone.camera().zoom);
+    // Filters wrap round.
+    const int filters = int(photoFilters().size());
+    for (int i = 0; i < filters + 1; ++i)
+        r.press(key(&PhoneInput::right));
+    check(r.phone.camera().filter == 1, "left / right go through the filters and wrap", r.phone.camera().filter);
+    r.press(key(&PhoneInput::left));
+    // Selfie.
+    r.press(key(&PhoneInput::flip));
+    check(r.phone.camera().selfie, "F flips to the selfie camera");
+    r.press(key(&PhoneInput::down));
+    check(r.phone.camera().pose == SelfiePose::Peace, "down picks the next pose (a peace sign)", int(r.phone.camera().pose));
+    // Not in a car.
+    r.ctx.onFoot = false;
+    r.ctx.driving = true;
+    r.run(0.1f);
+    check(!r.phone.inCamera() && r.phone.screen() == Screen::Home, "getting into a car closes the camera");
+    r.press(key(&PhoneInput::select)); // Home cursor still on Camera
+    check(r.phone.screen() == Screen::Home, "and it won't open while driving");
+    r.ctx.onFoot = true;
+    r.ctx.driving = false;
+
+    // The gallery: newest first; view, browse, delete (twice to be sure).
+    for (int i = 0; i < 4; ++i)
+        r.phone.addPhoto({"p" + std::to_string(i) + ".jpg", "Oct 17, 9:0" + std::to_string(i) + " PM", "Lake Shore", i == 3, 0});
+    r.phone.showForTest("gallery");
+    check(r.phone.screen() == Screen::Gallery, "Photos opens the gallery");
+    r.press(key(&PhoneInput::select));
+    check(r.phone.screen() == Screen::Photo && r.phone.viewedPhoto() == 3, "the first on the grid is the newest", r.phone.viewedPhoto());
+    r.press(key(&PhoneInput::right));
+    check(r.phone.viewedPhoto() == 2, "right goes to an older one", r.phone.viewedPhoto());
+    o = shoot(key(&PhoneInput::select));
+    check(o.deletePhoto.empty() && r.phone.confirmingDelete(), "Enter asks first");
+    o = shoot(key(&PhoneInput::select));
+    check(o.deletePhoto == "p2.jpg" && r.phone.photos().size() == 3, "Enter again deletes it (and its file)", double(r.phone.photos().size()));
+    r.press(key(&PhoneInput::back));
+    check(r.phone.screen() == Screen::Gallery, "Backspace back to the grid");
+
+    // Saved with the game; a path in a save is never trusted.
+    std::ostringstream out;
+    r.phone.save(out);
+    Phone loaded;
+    std::istringstream in(out.str() + "phone photo 0 0 ../../evil.jpg|x|y\n");
+    std::string line;
+    while (std::getline(in, line))
+        loaded.loadLine(line);
+    check(loaded.photos().size() == 3 && loaded.photos().back().selfie && loaded.photos().back().place == "Lake Shore",
+          "photos come back with the save", double(loaded.photos().size()));
+    check(loaded.camera().selfie && loaded.camera().pose == SelfiePose::Peace, "and the camera as it was left");
+
+    // The files: a JPEG written and read back, a thumbnail cut from it.
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "redline-photo-check";
+    fs::create_directories(dir);
+    redline::image::Rgba img;
+    img.width = 320;
+    img.height = 180;
+    img.pixels.resize(size_t(img.width) * img.height * 4);
+    for (uint32_t y = 0; y < img.height; ++y)
+        for (uint32_t x = 0; x < img.width; ++x) {
+            uint8_t* p = &img.pixels[(size_t(y) * img.width + x) * 4];
+            p[0] = uint8_t(x * 255 / img.width);
+            p[1] = uint8_t(y * 255 / img.height);
+            p[2] = 90;
+            p[3] = 255;
+        }
+    const std::string file = (dir / "check.jpg").string();
+    check(redline::image::writeJpeg(file, img), "a photo writes as a JPEG");
+    const redline::image::Rgba back = redline::image::read(file);
+    check(back.width == 320 && back.height == 180, "and reads back the same size", back.width);
+    const uint8_t* mid = back.empty() ? nullptr : &back.pixels[(size_t(90) * 320 + 160) * 4];
+    check(mid && std::abs(int(mid[0]) - 127) < 12 && std::abs(int(mid[1]) - 127) < 12, "with the same colours (JPEG close)",
+          mid ? mid[0] : 0);
+    const redline::image::Rgba thumb = redline::image::fit(back, 160, 160);
+    check(thumb.width == 160 && thumb.height == 160, "a square thumbnail from the middle", thumb.width);
+    const uint8_t* left = &thumb.pixels[(size_t(80) * 160 + 0) * 4];
+    check(left[0] > 40, "cropped, not squashed: the thumbnail's left edge isn't the photo's", left[0]);
+    fs::remove_all(dir);
+}
+
 void checkSounds()
 {
     std::printf("Sounds (real recordings, assets/sounds/phone):\n");
@@ -544,6 +666,7 @@ int main(int argc, char** argv)
     part("keys", checkKeys);
     part("save", checkSave);
     part("battery", checkBattery);
+    part("camera", checkCamera);
     part("sounds", checkSounds);
     std::printf(g_failures ? "\n%d phone check(s) FAILED\n" : "\nAll phone checks passed\n", g_failures);
     return g_failures ? 1 : 0;

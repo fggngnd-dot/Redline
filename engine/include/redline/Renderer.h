@@ -515,6 +515,12 @@ public:
     // how much of each vertex colour shows (font letters, a solid white
     // corner for plain shapes). Replaces any earlier image.
     virtual void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) = 0;
+    // A second overlay image in full colour (RGBA, top row first), for pictures:
+    // the phone's photos. Overlay vertices whose uv.x is 2 or more sample it at
+    // (uv.x - 2, uv.y), multiplied by their colour (white = the picture as is).
+    // Replaces any earlier picture image.
+    virtual void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) = 0;
+    static constexpr float kPictureU = 2.0f;
     // Bytes of video memory the textures take.
     size_t textureBytes() const { return m_textureBytes; }
 
@@ -539,6 +545,17 @@ public:
     // 24-bit .bmp, then the path is cleared. For screenshots in automated runs
     // (the Windows build check saves Direct3D 12 frames this way).
     std::string screenshotPath;
+
+    // Set it and the next frame drawn is copied, WITHOUT the HUD (just the world,
+    // tone mapped, at the window's size), into `capture`: a camera's photo. The
+    // flag clears itself; capture.serial goes up by one each time.
+    bool captureFrame = false;
+    struct Capture {
+        std::vector<uint8_t> rgba; // top row first, 4 bytes a pixel, alpha 255
+        uint32_t width = 0, height = 0;
+        uint64_t serial = 0;
+    };
+    Capture capture;
 
     // One copy of a mesh as the vertex shader gets it (per-instance vertex
     // data, 64 bytes): the rotation's rows, with the position of the mesh's
@@ -570,6 +587,8 @@ protected:
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
     // to screenshotPath as a .bmp and clears the path. Logs the result.
     void saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp);
+    // Fills `capture` from rows of RGBA (or BGRA when `bgra`) and clears captureFrame.
+    void storeCapture(const uint8_t* pixels, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp, bool bgra = false);
 
     // One thing to draw this frame, static or moving, in a common form.
     struct DrawEntry {
