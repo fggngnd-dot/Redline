@@ -206,7 +206,8 @@ void headlights()
     vc.command(Command::LightsCycle); // Low
     step(vc, in, 0.1f);
     check(vc.lightMode() == LightMode::On && vc.headlightsOn() && !vc.highBeam(), "Off -> Low: lit in daylight", 0);
-    const TileState* lt = tile(vc.tiles(0, in), Command::LightsCycle);
+    const auto lightTiles = vc.tiles(0, in); // kept: tile() points into it
+    const TileState* lt = tile(lightTiles, Command::LightsCycle);
     check(lt && lt->state == "Low" && lt->action == "TURN ON - HIGH", "the tile says Low, next TURN ON - HIGH", 0);
     vc.command(Command::LightsCycle); // High
     step(vc, in, 0.1f);
