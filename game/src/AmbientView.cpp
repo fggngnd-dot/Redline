@@ -157,6 +157,43 @@ AmbientView::AmbientView()
         mb.box({-0.24f, -0.17f, -0.18f}, {0.24f, 0.17f, 0.18f}, {0.62f, 0.46f, 0.28f}, Material::Plain, false);
         mb.box({-0.241f, 0.13f, -0.03f}, {0.241f, 0.171f, 0.03f}, {0.75f, 0.68f, 0.5f}, Material::Plain, false); // tape
     });
+    // Street food from the vendors (origin at the grip).
+    make(Prop::Paleta, [&](MeshBuilder& mb) {
+        // A mango paleta dusted with chile, on a wooden stick (up along +Y).
+        mb.box({-0.003f, -0.03f, -0.0015f}, {0.003f, 0.03f, 0.0015f}, {0.82f, 0.7f, 0.5f}, Material::Plain, false);
+        mb.box({-0.024f, 0.03f, -0.011f}, {0.024f, 0.115f, 0.011f}, {0.98f, 0.62f, 0.12f}, Material::Plain, false);
+        mb.box({-0.0245f, 0.07f, -0.0115f}, {0.0245f, 0.115f, 0.0115f}, {0.75f, 0.18f, 0.08f}, Material::Plain, false); // chile
+    });
+    make(Prop::Elote, [&](MeshBuilder& mb) {
+        // A foam cup of esquites, cheese and chile on top, a plastic spoon standing in it.
+        mb.cylinder({0.0f, -0.05f, 0.0f}, 0.043f, 0.1f, white, Material::Plain, 16);
+        mb.cylinder({0.0f, 0.048f, 0.0f}, 0.041f, 0.012f, {0.96f, 0.86f, 0.42f}, Material::Plain, 16);
+        mb.cylinder({0.012f, 0.058f, 0.006f}, 0.018f, 0.004f, {0.85f, 0.22f, 0.1f}, Material::Plain, 8); // chile
+        mb.box({-0.004f, 0.05f, -0.015f}, {0.004f, 0.13f, -0.008f}, white, Material::Plain, false);       // spoon
+    });
+    make(Prop::HotDog, [&](MeshBuilder& mb) {
+        // Poppy seed bun along X, the dog, a pickle spear and tomato on top, in its paper.
+        const glm::vec3 bun{0.84f, 0.6f, 0.3f};
+        mb.box({-0.075f, -0.02f, -0.025f}, {0.075f, 0.012f, -0.006f}, bun, Material::Plain, false);
+        mb.box({-0.075f, -0.02f, 0.006f}, {0.075f, 0.012f, 0.025f}, bun, Material::Plain, false);
+        mb.box({-0.09f, -0.004f, -0.009f}, {0.09f, 0.02f, 0.009f}, {0.62f, 0.25f, 0.15f}, Material::Plain, false);
+        mb.box({-0.06f, 0.018f, -0.006f}, {0.04f, 0.026f, 0.003f}, {0.3f, 0.55f, 0.2f}, Material::Plain, false);  // pickle
+        mb.box({0.042f, 0.018f, -0.008f}, {0.07f, 0.03f, 0.008f}, {0.8f, 0.12f, 0.08f}, Material::Plain, false);  // tomato
+        mb.box({-0.065f, 0.02f, 0.003f}, {0.06f, 0.026f, 0.009f}, {0.95f, 0.78f, 0.1f}, Material::Plain, false);  // mustard
+        mb.box({-0.07f, -0.03f, -0.03f}, {0.07f, -0.005f, 0.03f}, {0.93f, 0.92f, 0.88f}, Material::Plain, false); // paper
+    });
+    make(Prop::IceCream, [&](MeshBuilder& mb) {
+        // A taco-shaped ice cream bar: a wafer shell, vanilla, a chocolate cap.
+        mb.box({-0.003f, -0.035f, -0.015f}, {0.003f, 0.0f, 0.015f}, {0.93f, 0.92f, 0.88f}, Material::Plain, false); // wrapper end
+        mb.ellipsoid({0.0f, 0.06f, 0.0f}, {0.018f, 0.065f, 0.045f}, {0.78f, 0.56f, 0.28f}, Material::Plain, 10, 8);
+        mb.ellipsoid({0.0f, 0.085f, 0.0f}, {0.02f, 0.04f, 0.04f}, {0.3f, 0.17f, 0.08f}, Material::Plain, 10, 6);
+    });
+    make(Prop::Magazine, [&](MeshBuilder& mb) {
+        // A StreetWiser held by its edge: cover on +Z, a bright masthead.
+        mb.box({-0.105f, -0.14f, -0.003f}, {0.105f, 0.14f, 0.003f}, {0.9f, 0.88f, 0.82f}, Material::Plain, false);
+        mb.box({-0.105f, 0.08f, 0.003f}, {0.105f, 0.14f, 0.004f}, {0.85f, 0.12f, 0.1f}, Material::Plain, true);
+        mb.box({-0.09f, -0.12f, 0.003f}, {0.09f, 0.06f, 0.004f}, {0.25f, 0.4f, 0.55f}, Material::Plain, true);
+    });
     make(Prop::Violin, [&](MeshBuilder& mb) {
         // From the chin (origin) along +Z to the scroll; the top faces +Y.
         const glm::vec3 varnish{0.5f, 0.22f, 0.07f};
@@ -324,7 +361,7 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 out.push_back({mesh, basisZ(toEyes, along), hand + hrot * glm::vec3(0.0f, 0.0f, 0.01f)});
                 break;
             }
-            case Prop::Cup: case Prop::Can: case Prop::Bottle: case Prop::BeerBag: case Prop::FoodBox: case Prop::Microphone: {
+            case Prop::Cup: case Prop::Can: case Prop::Bottle: case Prop::BeerBag: case Prop::FoodBox: case Prop::Microphone: case Prop::Elote: {
                 // Kept upright, tipped toward the mouth when it's raised to it.
                 const float nearMouth = std::clamp(1.0f - (glm::length(mouth - hand) - 0.1f) / 0.18f, 0.0f, 1.0f);
                 glm::vec3 toFace = mouth - hand;
@@ -335,12 +372,13 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 out.push_back({mesh, basisY(axis, hrot * glm::vec3(1, 0, 0)), at});
                 break;
             }
-            case Prop::Cigarette: case Prop::Hammer: case Prop::Frisbee: case Prop::Football: case Prop::Sandwich: {
+            case Prop::Cigarette: case Prop::Hammer: case Prop::Frisbee: case Prop::Football: case Prop::Sandwich:
+            case Prop::Paleta: case Prop::HotDog: case Prop::IceCream: case Prop::Magazine: {
                 glm::mat3 m = stickInFist(hrot);
                 glm::vec3 at = hand;
                 if (held == Prop::Cigarette)
                     at = hand + hrot * glm::vec3(0.0f, -0.02f, 0.03f);
-                if (held == Prop::Frisbee || held == Prop::Sandwich)
+                if (held == Prop::Frisbee || held == Prop::Sandwich || held == Prop::HotDog || held == Prop::Magazine)
                     m = glm::mat3_cast(hrot);
                 out.push_back({mesh, m, at});
                 if (held == Prop::Cigarette && dist < 30.0f) {

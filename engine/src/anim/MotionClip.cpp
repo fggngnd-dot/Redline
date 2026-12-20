@@ -30,6 +30,83 @@ glm::quat nlerpShortest(const glm::quat& a, glm::quat b, float t)
 
 } // namespace
 
+// Motion capture's head joint is its least trusted: markers on a cap slip,
+// the solver flips the neck through 180 degrees for a frame, and a retarget
+// onto our one-joint neck can pile a whole turn into a sideways roll. In the
+// stock idle (CMU 113_21) that laid the head on the shoulder for seconds at a
+// time: "his neck is always broken". So every clip's head is held to what a
+// neck can do: single-frame flips mended from their neighbours, then each
+// component of the turn (nod, shake, tilt) eased into a real range of motion
+// (nod 60, turn 75, ear-to-shoulder 18 degrees; a relaxed person tilts far less
+// than the 45 a neck can reach, and more reads as injured).
+void keepHeadOnNeck(MotionClip& clip)
+{
+    auto& fr = clip.frames;
+    const size_t head = size_t(physics::Head);
+    const size_t n = fr.size();
+    auto angle = [](const glm::quat& a, const glm::quat& b) {
+        return 2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(a, b))));
+    };
+    // 1) Flips: a frame far from both neighbours, which agree with each other.
+    for (int pass = 0; pass < 2 && n >= 3; ++pass)
+        for (size_t i = 0; i < n; ++i) {
+            if (!clip.loops && (i == 0 || i + 1 == n))
+                continue;
+            const glm::quat& a = fr[(i + n - 1) % n].local[head];
+            const glm::quat& c = fr[(i + 1) % n].local[head];
+            glm::quat& q = fr[i].local[head];
+            if (angle(q, a) > 0.45f && angle(q, c) > 0.45f && angle(a, c) < 0.45f)
+                q = nlerpShortest(a, c, 0.5f);
+        }
+    // 2) A standing loop (idles, waiting, chatting) looks ahead on the whole:
+    //    take away its average head turn, so the capture actor glancing at
+    //    someone off to one side for the whole take doesn't become a person
+    //    staring over their shoulder for ever. The glances around it stay.
+    if (clip.loops && clip.speed < 0.1f && n > 0) {
+        glm::vec4 sum(0.0f);
+        const glm::quat ref = fr[0].local[head];
+        for (const auto& f : fr) {
+            glm::quat q = f.local[head];
+            if (glm::dot(q, ref) < 0.0f)
+                q = -q;
+            sum += glm::vec4(q.x, q.y, q.z, q.w);
+        }
+        if (glm::length(sum) > 1e-4f) {
+            const glm::quat mean = glm::normalize(glm::quat(sum.w, sum.x, sum.y, sum.z));
+            const glm::quat undo = glm::inverse(mean);
+            for (auto& f : fr)
+                f.local[head] = glm::normalize(undo * f.local[head]);
+        }
+    }
+    // 3) Range: soft limits on the rotation vector (x nod, y turn, z tilt).
+    const glm::vec3 limit(glm::radians(60.0f), glm::radians(75.0f), glm::radians(18.0f));
+    auto soft = [](float v, float lim) { return lim * std::tanh(v / lim); };
+    for (auto& f : fr) {
+        glm::quat q = glm::normalize(f.local[head]);
+        if (q.w < 0.0f)
+            q = -q;
+        const float a = 2.0f * std::acos(std::min(1.0f, q.w));
+        const float s = std::sqrt(std::max(1.0f - q.w * q.w, 0.0f));
+        if (s < 1e-5f)
+            continue;
+        glm::vec3 rv = glm::vec3(q.x, q.y, q.z) / s * a;
+        rv = {soft(rv.x, limit.x), soft(rv.y, limit.y), soft(rv.z, limit.z)};
+        const float na = glm::length(rv);
+        f.local[head] = na < 1e-6f ? glm::quat(1, 0, 0, 0) : glm::angleAxis(na, rv / na);
+    }
+    // 4) Smooth what's left of the jerks (a light 1-2-1 pass).
+    if (n >= 3) {
+        std::vector<glm::quat> h(n);
+        for (size_t i = 0; i < n; ++i) h[i] = fr[i].local[head];
+        for (size_t i = 0; i < n; ++i) {
+            if (!clip.loops && (i == 0 || i + 1 == n))
+                continue;
+            const glm::quat mid = nlerpShortest(h[(i + n - 1) % n], h[(i + 1) % n], 0.5f);
+            fr[i].local[head] = nlerpShortest(h[i], mid, 0.5f);
+        }
+    }
+}
+
 bool loadMotionClip(const std::string& path, MotionClip& out)
 {
     std::ifstream f(path, std::ios::binary);
@@ -69,6 +146,7 @@ bool loadMotionClip(const std::string& path, MotionClip& out)
         }
     }
     out.name = std::filesystem::path(path).stem().string();
+    keepHeadOnNeck(out);
     return true;
 }
 

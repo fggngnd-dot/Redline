@@ -47,6 +47,12 @@ enum class Prop : uint8_t {
     Box,         // a cardboard box held in front in both hands
     Suitcase,
     Microphone,  // a reporter's handheld stick mic with the station's flag on it
+    // Street food from the city's vendors (city/StreetVendors.cpp), and their wares.
+    Paleta,      // a fruit popsicle on a stick
+    Elote,       // a foam cup of esquites (or corn on a stick)
+    HotDog,      // in a bun, dragged through the garden
+    IceCream,    // an ice cream bar or a sno-cone
+    Magazine,    // a StreetWiser held up for sale
     Count
 };
 
@@ -64,6 +70,8 @@ enum class Activity : uint8_t {
     Violin, Drums, Dance, Frisbee, Catch,
     // A reporter on camera: talking, the microphone up.
     Report,
+    // Street food (city/StreetVendors.cpp) and selling the StreetWiser.
+    EatPaleta, EatElote, EatHotDog, EatIceCream, SellMagazine,
     Count
 };
 

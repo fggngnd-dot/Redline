@@ -1,4 +1,5 @@
 #include "redline/Graphics.h"
+#include "redline/Crash.h"
 #include "redline/Log.h"
 #include "redline/Frustum.h"
 #include "redline/Profiler.h"
@@ -629,6 +630,8 @@ Graphics createGraphics(const WindowSettings& settings, GraphicsApi api)
 #endif
     Graphics g = openGLGraphics(settings);
     log::info(std::string("Renderer: OpenGL on ") + g.renderer->deviceName());
+    crash::note("Renderer", "OpenGL");
+    crash::note("Graphics card", g.renderer->deviceName());
     return g;
 }
 

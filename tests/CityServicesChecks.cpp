@@ -1233,7 +1233,7 @@ int main()
             const int delivered = city.mailDelivered(), lids = g_audio->mailboxLids();
             const bool sent = city.sendMailCarrier(w, sim.traffic(), sim.pedestrians(), mid);
             check(sent, "a carrier sent", sent);
-            bool mailTruck = false, posting = false, satchelOut = false, leftOff = false;
+            bool mailTruck = false, posting = false, satchelOut = false, leftOff = false, nearFirst = false;
             uint32_t crewId = 0;
             size_t houseCount = 0;
             const float took = run(sim, 600.0f, [&] {
@@ -1244,6 +1244,14 @@ int main()
                 if (const TrafficAgent* a = sim.traffic().findAgent(c->agent)) {
                     mailTruck |= a->model >= 0 && carCatalogue()[size_t(a->model)].livery == Livery::Mail;
                     houseCount = std::max(houseCount, c->mailStops.size());
+                }
+                // Walk over to the first house on the round, to be in earshot of its mailbox
+                // (from the corner, the far side of a big block is out of earshot).
+                if (!nearFirst && !c->mailStops.empty() && !c->mailDoors.empty()) {
+                    const glm::vec2 stand = c->mailStops.front(), out = stand - c->mailDoors.front();
+                    const glm::vec2 at = stand + (glm::length(out) > 0.01f ? glm::normalize(out) : glm::vec2(1.0f, 0.0f)) * 3.0f;
+                    sim.dropPlayerAt(at.x, at.y, 0.0f);
+                    nearFirst = true;
                 }
                 for (uint32_t pid : c->people)
                     if (const Pedestrian* p = sim.pedestrians().find(pid)) {
