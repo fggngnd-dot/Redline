@@ -1265,6 +1265,41 @@ private:
             hangAny(Prop::ArtGrid, 1.4f, 0.3f, false);
             hangAny(Prop::ArtBlocks, 1.4f, 0.7f, false);
             break;
+        case Business::Lounge:
+            for (int k = 0; k < 6; ++k)
+                onCounter(pick({Prop::WineBottle, Prop::WineBottle, Prop::Candles, Prop::Ashtray}), Anywhere, kPi);
+            for (Surface* s : surfacesIn(ri, {Surface::Coffee, Surface::Dining}))
+                scatter(*s, Prop::Candles, Middle, 0.3f);
+            hangAny(Prop::ArtWide, 1.5f, 0.5f, false);
+            hangAny(Prop::MirrorRound, 1.4f, 0.2f, false);
+            onCounter(Prop::CashRoll, Back, 0.2f);
+            break;
+        case Business::Takeout:
+            for (int k = 0; k < 3; ++k)
+                onCounter(pick({Prop::PizzaBox, Prop::PaperTowel, Prop::BeerCans}), Anywhere, 0.4f);
+            onCounter(Prop::Phone, Back, 0.3f); // the order line
+            hangAny(Prop::ArtPoster, 1.6f, 0.3f, false); // the menu board
+            hangAny(Prop::ArtPoster, 1.6f, 0.7f, false);
+            hangAny(Prop::WallClock, 2.0f, 0.5f, false);
+            floorAt(Prop::TrashCan, doorPoint(), 99.0f);
+            break;
+        case Business::Tattoo:
+            for (Surface* s : surfacesIn(ri, {Surface::Dresser}))
+                for (int k = 0; k < 4; ++k)
+                    scatter(*s, pick({Prop::Shampoo, Prop::Towels, Prop::PenCup, Prop::PaperStack}), Anywhere, 0.4f);
+            onCounter(Prop::BindersRow, Anywhere, 0.2f); // the flash books
+            onCounter(Prop::Laptop, Anywhere, 0.3f);
+            for (int k = 0; k < 4; ++k)
+                hangAny(k % 2 ? Prop::ArtPoster : Prop::PhotoFrames, 1.4f, 0.15f + 0.23f * float(k), false); // the flash wall
+            break;
+        case Business::Liquor:
+            onCounter(Prop::WineBottle, Anywhere, 0.4f);
+            onCounter(Prop::BeerCans, Anywhere, 0.4f);
+            onCounter(Prop::CashRoll, Back, 0.2f);
+            hangAny(Prop::Calendar, 1.3f, 0.5f, false);
+            floorAt(Prop::CardboardBoxes, corner(), 99.0f);
+            floorAt(Prop::TrashCan, doorPoint(), 99.0f);
+            break;
         case Business::Pawn:
             for (int k = 0; k < 3; ++k)
                 onCounter(pick({Prop::Watch, Prop::JewelryBox, Prop::Phone, Prop::Laptop}), Anywhere, 0.6f);

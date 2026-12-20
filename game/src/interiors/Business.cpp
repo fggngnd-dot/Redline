@@ -30,19 +30,28 @@ const std::array<Info, kBusinessCount>& infos()
         {"bakery", 0.8f, {"Rise Up Bakery", "Paczki Palace", "Kolache King", "The Daily Loaf", "Sweet Crumb", "Butter & Flour", "Oven Lovin'", "Dough Re Mi"}},
         {"hardware store", 0.8f, {"Ace in the Hole Hardware", "Nuts & Bolts", "Handy Andy's", "Tool Time Supply", "The Fix", "Hammer Time", "Bolt & Nut Co.", "True Grit Hardware"}},
         {"pawn shop", 0.7f, {"Cash 4 Gold", "Lucky Strike Pawn", "Second Chance Pawn", "Pawn Stars & Stripes", "EZ Loan", "Hock Shop", "Gold Rush Pawn", "Fast Cash Pawn"}},
+        {"liquor store", 1.1f, {"Sunset Liquors", "Bottoms Up Liquor", "Last Stop Package", "The Thirsty Owl", "Booze Brothers", "Lucky Ace Liquors", "Proof Positive", "Corner Cork"}},
+        {"tattoo parlour", 0.6f, {"Ink Slingers", "Needle & Thread Tattoo", "Second Skin Ink", "Lakeside Tattoo Co.", "Black Anchor Tattoo", "Ink Inc.", "Thick Skin Studio", "Ten Needles"}},
+        {"carry-out", 1.2f, {"Golden Wok", "Wing Kingdom", "Hot Box Chicken", "Gyro Hero", "Taco Fiesta", "Big Mama's Rib Tips", "Lucky Dragon Carry-Out", "Polish Pete's"}},
+        {"cocktail lounge", 0.7f, {"The Velvet Rope", "Neon Moon", "Blue Hour", "The Copper Still", "Midnight Velvet", "Club Static", "The Smoke Ring", "Dusk Till Dawn"}},
     }};
     return t;
 }
 
-uint64_t keyOf(const FloorPlan& plan, int unit) { return hashOf(plan.seed, 0xB5B5u, uint64_t(unit + 1)); }
+uint64_t keyOf(uint64_t seed, int unit) { return hashOf(seed, 0xB5B5u, uint64_t(unit + 1)); }
+uint64_t keyOf(const FloorPlan& plan, int unit) { return keyOf(plan.seed, unit); }
 
 } // namespace
 
 const char* businessKind(Business b) { return infos()[size_t(b)].kind; }
 
-Business businessFor(const FloorPlan& plan, int unit)
+Business businessFor(const FloorPlan& plan, int unit) { return businessAt(plan.seed, unit); }
+
+std::string businessName(const FloorPlan& plan, int unit) { return businessNameAt(plan.seed, unit); }
+
+Business businessAt(uint64_t planSeed, int unit)
 {
-    Random r(keyOf(plan, unit));
+    Random r(keyOf(planSeed, unit));
     float total = 0.0f;
     for (const Info& i : infos())
         total += i.weight;
@@ -55,16 +64,17 @@ Business businessFor(const FloorPlan& plan, int unit)
     return Business::CornerStore;
 }
 
-std::string businessName(const FloorPlan& plan, int unit)
+std::string businessNameAt(uint64_t planSeed, int unit)
 {
-    const Info& i = infos()[size_t(businessFor(plan, unit))];
-    Random r(keyOf(plan, unit) ^ 0x4E414D45u);
+    const Info& i = infos()[size_t(businessAt(planSeed, unit))];
+    Random r(keyOf(planSeed, unit) ^ 0x4E414D45u);
     return i.names[size_t(r.range(0, int(i.names.size()) - 1))];
 }
 
 bool businessSeats(Business b)
 {
-    return b == Business::Diner || b == Business::Tavern || b == Business::Pizzeria || b == Business::Bakery;
+    return b == Business::Diner || b == Business::Tavern || b == Business::Pizzeria || b == Business::Bakery || b == Business::Lounge ||
+           b == Business::Takeout;
 }
 
 void businessHours(Business b, float& open, float& close)
@@ -81,6 +91,10 @@ void businessHours(Business b, float& open, float& close)
     case Business::Bakery: open = 6.0f, close = 17.0f; break;
     case Business::Hardware: open = 8.0f, close = 19.0f; break;
     case Business::Pawn: open = 10.0f, close = 19.0f; break;
+    case Business::Liquor: open = 8.0f, close = 2.0f; break;     // packaged goods to the 2 AM licence
+    case Business::Tattoo: open = 12.0f, close = 23.0f; break;
+    case Business::Takeout: open = 11.0f, close = 3.0f; break;   // the late-night wing window
+    case Business::Lounge: open = 17.0f, close = 4.0f; break;    // a 4 AM licence
     default: open = close = 0.0f; break;
     }
 }

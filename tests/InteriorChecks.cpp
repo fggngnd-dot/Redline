@@ -491,6 +491,8 @@ int main()
     // Shops (I6): which --interior N is which business (verbose), and every trade turns up.
     {
         std::map<std::string, int> trades;
+        std::map<int, int> unitHist;
+        int agree = 0, shopsSeen = 0;
         for (int i = 0; i < 400; ++i) {
             PlacedPlan pp;
             if (!interiors::InteriorSystem::find(world, i, pp))
@@ -498,6 +500,11 @@ int main()
             for (const auto& r : pp.plan.rooms)
                 if (r.kind == RoomKind::ShopFloor && r.floor == 0) {
                     const char* kind = interiors::businessKind(interiors::businessFor(pp.plan, r.unit));
+                    agree += interiors::businessAt(pp.info.plan, r.unit) == interiors::businessFor(pp.plan, r.unit) &&
+                                     interiors::businessNameAt(pp.info.plan, r.unit) == interiors::businessName(pp.plan, r.unit)
+                                 ? 1 : 0;
+                    ++shopsSeen;
+                    unitHist[r.unit]++;
                     if (g_verbose && trades[kind] < 2)
                         std::printf("    --interior %d: %s, a %s\n", i, interiors::businessName(pp.plan, r.unit).c_str(), kind);
                     ++trades[kind];
@@ -505,6 +512,9 @@ int main()
         }
         check(int(trades.size()) == interiors::kBusinessCount, "every kind of business is somewhere in the 400 nearest interiors",
               double(trades.size()));
+        check(shopsSeen > 0 && agree == shopsSeen, "a lot's plan seed alone names the same business as its plan (signs match)", agree);
+        for (const auto& [u, n] : unitHist)
+            std::printf("    street shops in unit %d: %d\n", u, n);
     }
     // The property hook (I7): the buildings with interiors say they're ready; a plain one doesn't.
     {

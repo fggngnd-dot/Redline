@@ -849,6 +849,41 @@ public:
     {
         const Business biz = businessFor(p, room.unit);
         switch (biz) {
+        case Business::Lounge:
+            // A long bar, low lounge seating in the front window, room to stand.
+            barCounter(std::min(std::max(width(), depth()) - 1.5f, 6.5f), 0.95f, FurnitureId::BarStool, 1);
+            for (int s : {1, 3})
+                wall(make(FurnitureId::SofaChesterfield), s, 0.2f, 0.4f);
+            for (int k = 0; k < 2; ++k)
+                wall(make(FurnitureId::LoungeChair), 0, 0.25f + 0.5f * float(k), 0.2f);
+            corner(make(FurnitureId::PlantAnthurium));
+            return;
+        case Business::Takeout:
+            // The order counter across the room, the kitchen behind it, a ledge and stools in the window.
+            barCounter(std::min(width() - 1.0f, 4.0f), 0.0f, FurnitureId::MetalStool, 0);
+            for (int k = 0; k < 3; ++k)
+                wall(make(FurnitureId::MetalStool), 0, 0.2f + 0.3f * float(k), 0.15f);
+            wall(make(Fixture::WallShelf, std::min(wallLength(2) - 1.0f, 3.0f), 0.45f, 2.0f), 2, 0.5f);
+            return;
+        case Business::Tattoo: {
+            // Work chairs along a side wall with a shelf of inks, a flash wall, the waiting couch by the window.
+            for (int s : wallsFor(3.0f, false)) {
+                if (s == 0)
+                    continue;
+                const float len = std::min(wallLength(s) - 0.8f, 5.0f);
+                const int chairs = std::max(1, int(len / 2.2f));
+                for (int k = 0; k < chairs; ++k)
+                    wall(make(FurnitureId::ModernArmChair), s, (float(k) + 0.5f) / float(chairs), 0.9f);
+                wall(make(Fixture::WallShelf, len, 0.3f, 1.2f), s, 0.5f);
+                break;
+            }
+            wall(make(FurnitureId::Sofa), 0, 0.5f, 0.2f);
+            for (int s : wallsFor(1.8f, false))
+                if (s != 0 && wall(make(Fixture::Counter, 1.6f, 0.6f, 1.0f), s, 0.15f, 0.6f))
+                    break;
+            corner(make(FurnitureId::PlantFern));
+            return;
+        }
         case Business::Tavern:
             barCounter(std::min(std::max(width(), depth()) - 2.0f, 5.5f), 0.95f, FurnitureId::BarStool, 1);
             cafeTables(FurnitureId::WoodenChair, 3);

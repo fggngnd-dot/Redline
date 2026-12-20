@@ -14,7 +14,9 @@
 namespace sandbox::interiors {
 
 enum class Business : uint8_t {
-    CornerStore, Diner, Tavern, Barber, Laundromat, Boutique, Pharmacy, Pizzeria, Bakery, Hardware, Pawn, Count
+    CornerStore, Diner, Tavern, Barber, Laundromat, Boutique, Pharmacy, Pizzeria, Bakery, Hardware, Pawn,
+    Liquor, Tattoo, Takeout, Lounge, // liquor store, tattoo parlour, carry-out counter, cocktail lounge / club
+    Count
 };
 constexpr int kBusinessCount = int(Business::Count);
 
@@ -23,6 +25,10 @@ const char* businessKind(Business b); // "corner store"
 Business businessFor(const FloorPlan& plan, int unit);
 // Its name over the door ("Lucky Ace Liquors"), the same every time.
 std::string businessName(const FloorPlan& plan, int unit);
+// The same answers without building the plan, from the lot's plan seed (buildings::Catalog
+// entry's) and the street unit: signs, neon and maps agree with the shop inside.
+Business businessAt(uint64_t planSeed, int unit);
+std::string businessNameAt(uint64_t planSeed, int unit);
 // Is this shop floor a place you sit (diner, tavern, pizzeria, bakery)?
 bool businessSeats(Business b);
 // Its opening hours (24 h clock; `close` past midnight is less than `open`: a tavern 11-2).

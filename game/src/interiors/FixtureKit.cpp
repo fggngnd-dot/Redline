@@ -273,6 +273,8 @@ void roomLights(const FloorPlan& plan, int ri, std::vector<KitPart>& out)
         case Business::Pizzeria:
         case Business::Bakery:
         case Business::Barber:
+        case Business::Lounge:
+        case Business::Tattoo:
         case Business::Boutique: grid(Kit::LightPendant, 2.2f); return;
         default: grid(Kit::LightTroffer, 2.4f); return;
         }
