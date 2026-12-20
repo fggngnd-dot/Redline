@@ -333,6 +333,8 @@ int main()
         calmFights(sim);
         sim.changeHealth(100.0f);
         run(sim, idle, 1.0f);
+        for (int i = 0; i < 60 * 12 && sim.player().state() != Player::State::OnFoot; ++i)
+            sim.update(idle, Simulation::kStep); // (the hothead may have had him down)
         Pedestrian* p = standInFront(sim, 0.95f);
         check(p != nullptr, "someone to hit", p ? 1 : 0);
         if (p) {
@@ -379,8 +381,8 @@ int main()
             calmFights(sim);
             sim.changeHealth(100.0f);
             run(sim, idle, 1.5f);
-            if (sim.player().state() != Player::State::OnFoot)
-                run(sim, idle, 4.0f);
+            for (int i = 0; i < 60 * 12 && sim.player().state() != Player::State::OnFoot; ++i)
+                sim.update(idle, Simulation::kStep);
             Pedestrian* p = standInFront(sim, 1.1f);
             if (!p)
                 return 0;
@@ -485,20 +487,147 @@ int main()
             check(false, "the jab comes", 0);
         }
         // Throw the same jab over and over and a trained man starts reading it.
-        id = opponent(StyleId::Kickboxing);
+        // (the street is live: if a car or a stranger takes them out of it, square up to someone else)
         before = sim.fight().stats().reads;
-        if (id) {
-            for (int i = 0; i < 12; ++i) {
+        for (int attempt = 0; attempt < 3 && sim.fight().stats().reads == before; ++attempt) {
+            id = opponent(StyleId::Kickboxing);
+            for (int i = 0; id && i < 12; ++i) {
+                const Pedestrian* q = sim.pedestrians().find(id);
+                if (!q || !q->inFight)
+                    break;
                 SimInput jab;
                 jab.fight.strike = true;
                 sim.update(jab, Simulation::kStep);
                 run(sim, idle, 1.1f);
             }
-            check(sim.fight().stats().reads > before, "jab, jab, jab, jab: they start reading it", sim.fight().stats().reads - before);
         }
+        check(sim.fight().stats().reads > before, "jab, jab, jab, jab: they start reading it", sim.fight().stats().reads - before);
         sim.fight().setStyle(StyleId::Mma);
         calmFights(sim);
         run(sim, idle, 4.0f);
+    }
+
+    // --- Holds on Teo: the clinch, takedowns, the mount, chokes (and getting out) ---
+    {
+        using Hold = FightSystem::Hold;
+        sim.godMode = true;
+        auto upAgain = [&]() {
+            for (int i = 0; i < 60 * 12 && sim.player().state() != Player::State::OnFoot; ++i)
+                sim.update(idle, Simulation::kStep);
+        };
+        auto opponent = [&](StyleId style) -> uint32_t {
+            calmFights(sim);
+            sim.setWanted(0);
+            upAgain();
+            run(sim, idle, 1.0f);
+            Pedestrian* p = standInFront(sim, 1.0f);
+            if (!p)
+                return 0;
+            sim.fight().engage(*p, 0, true, false);
+            sim.fight().setFighter(p->id, style, Temper::Trained, 0.8f);
+            return p->id;
+        };
+        auto until = [&](float seconds, const SimInput& in, auto&& done) {
+            for (int i = 0; i < int(seconds * 60.0f); ++i) {
+                sim.update(in, Simulation::kStep);
+                if (done())
+                    return true;
+            }
+            return false;
+        };
+        const auto& stats = sim.fight().stats();
+
+        // A wrestler ties him up; mashing for underhooks, then F, gets him out.
+        uint32_t id = opponent(StyleId::Wrestling);
+        bool tied = id && sim.fight().startHold(id, Hold::Clinch) &&
+                    until(0.5f, idle, [&] { return sim.fight().playerHold() == Hold::Clinch; });
+        check(tied, "a wrestler ties Teo up in the clinch", tied);
+        if (tied) {
+            const int escapes = stats.teoEscapes;
+            bool free = false;
+            for (int i = 0; i < 60 * 6 && !free; ++i) {
+                SimInput in;
+                in.fight.strike = i % 5 == 0;
+                in.fight.grab = i % 5 == 2 && sim.fight().holdPosition() < -35.0f;
+                sim.update(in, Simulation::kStep);
+                free = sim.fight().playerHold() == Hold::None;
+            }
+            check(free && stats.teoEscapes > escapes && sim.player().state() == Player::State::OnFoot,
+                  "fighting for underhooks, then F: he breaks free", sim.fight().holdPosition());
+        }
+
+        // Left in there doing nothing: thrown, and the wrestler follows him down.
+        id = opponent(StyleId::Wrestling);
+        if (id && sim.fight().startHold(id, Hold::Clinch)) {
+            const int downs = stats.takedownsOnTeo;
+            const bool thrown = until(14.0f, idle, [&] { return sim.player().state() != Player::State::OnFoot; });
+            if (!thrown)
+                std::printf("    (hold %d, position %.0f)\n", int(sim.fight().playerHold()), sim.fight().holdPosition());
+            check(thrown, "doing nothing in the clinch, he ends up on the floor", stats.takedownsOnTeo - downs);
+            run(sim, idle, 0.2f);
+            check(sim.fight().playerHold() == Hold::Mounted && sim.player().pinned, "and the wrestler lands on top of him (the mount)",
+                  int(sim.fight().playerHold()));
+            // Bridge and shrimp out from under.
+            bool out = false;
+            for (int i = 0; i < 60 * 10 && !out; ++i) {
+                SimInput in;
+                in.fight.grab = i % 20 == 0;
+                in.fight.kick = i % 20 == 10;
+                sim.update(in, Simulation::kStep);
+                out = sim.fight().playerHold() == Hold::None;
+            }
+            check(out && !sim.player().pinned, "bridging and shrimping: he gets out from under", sim.fight().holdPosition());
+            upAgain();
+            check(sim.player().state() == Player::State::OnFoot, "and back on his feet", int(sim.player().state()));
+        } else {
+            check(false, "the wrestler gets hold of him", 0);
+        }
+
+        // A BJJ black belt sinks a choke; nobody fights it: he's put to sleep.
+        id = opponent(StyleId::Bjj);
+        if (id && sim.fight().startHold(id, Hold::Choked)) {
+            const int outs = stats.teoChokedOut;
+            float dark = 0.0f;
+            const bool slept = until(16.0f, idle, [&] {
+                dark = std::max(dark, sim.fight().blackout());
+                return stats.teoChokedOut > outs;
+            });
+            check(slept && dark > 0.5f, "an unfought choke puts Teo to sleep (the edges go dark)", dark);
+            check(sim.player().pinned, "and he lies there a while", sim.player().pinned);
+            run(sim, idle, 8.0f);
+            check(!sim.player().pinned, "then comes round", sim.player().pinned);
+        } else {
+            check(false, "the black belt gets the choke", 0);
+        }
+        // Same choke, fought: two hands on the arm, it comes off.
+        id = opponent(StyleId::Bjj);
+        if (id && sim.fight().startHold(id, Hold::Choked)) {
+            const bool on = until(4.0f, idle, [&] { return sim.fight().playerHold() == Hold::Choked; });
+            bool pried = false;
+            for (int i = 0; i < 60 * 8 && on && !pried; ++i) {
+                SimInput in;
+                in.fight.guard = true;
+                in.fight.strike = i % 4 == 0;
+                in.fight.grab = i % 4 == 2;
+                sim.update(in, Simulation::kStep);
+                pried = sim.fight().playerHold() == Hold::Mounted || sim.fight().playerHold() == Hold::None;
+            }
+            check(pried, "fighting the hands: he pries the choke off", sim.fight().chokeDepth());
+        } else {
+            check(false, "the black belt gets the choke again", 0);
+        }
+
+        // Nobody told them to: a Muay Thai fighter clinches for knees on his own.
+        id = opponent(StyleId::MuayThai);
+        if (id) {
+            const int before = stats.clinchesOnTeo;
+            const bool tiedUp = until(40.0f, idle, [&] { return stats.clinchesOnTeo > before; });
+            check(tiedUp, "a Muay Thai fighter grabs the plum by himself", stats.clinchesOnTeo - before);
+        }
+        calmFights(sim);
+        upAgain();
+        sim.godMode = false;
+        run(sim, idle, 2.0f);
     }
 
     // --- Taking a knife off someone (hold F up close) ---

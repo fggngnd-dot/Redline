@@ -89,6 +89,7 @@ struct PlayerHit {
     bool knockdown = false;
     bool gun = false;         // a shot (red arrow), not a blow (yellow)
     bool blade = false;
+    bool held = false;        // he's held up (in a clinch, pinned, on his back): no stagger from it
 };
 
 struct FightEvents {
@@ -165,7 +166,23 @@ public:
     // What's happened in fights so far (checks and the dev menu read these).
     struct Stats {
         int parries = 0, dodges = 0, counters = 0, catches = 0, sprawls = 0, feintsBitten = 0, reads = 0, checks = 0;
+        // Someone getting hold of Teo (and him getting out of it).
+        int clinchesOnTeo = 0, pinsOnTeo = 0, takedownsOnTeo = 0, mountsOnTeo = 0, chokesOnTeo = 0, submissionsOnTeo = 0;
+        int teoEscapes = 0, teoReversals = 0, teoChokedOut = 0, teoKneesInClinch = 0;
     };
+    // Someone has hold of Teo: tied up standing (the clinch), pinned against a wall or a car,
+    // sat on top of him on the ground (the mount), or choking him. While it lasts he fights
+    // the hold, not the person: hand fighting for inside position standing, bridging and
+    // shrimping on his back, prying at the arm round his neck.
+    enum class Hold : uint8_t { None, Clinch, Pinned, Mounted, Choked };
+    Hold playerHold() const { return m_ctl.hold; }
+    uint32_t playerHeldBy() const { return m_ctl.by; }
+    // -100 (Teo's way out) .. +100 (they finish it: the takedown, the slam, the choke).
+    float holdPosition() const { return m_ctl.position; }
+    float chokeDepth() const { return m_ctl.choke; } // 0..1: at 1 Teo's out
+    float blackout() const;                           // 0..1 how dark the edges go (a choke sinking in, choked out)
+    // Tests: put pedestrian `pedId` (already fighting Teo) on him in hold `h` now.
+    bool startHold(uint32_t pedId, Hold h);
     const Stats& stats() const { return m_stats; }
     MoveId playerMove() const { return m_me.move; }
     float playerCounterWindow() const { return m_me.counterWindow; }
@@ -309,10 +326,30 @@ private:
     void playerLosesWeapon(Context& ctx, Fighter& thief, Pedestrian& p, FightEvents& out);
     void playerDisarms(Context& ctx, Fighter& f, Pedestrian& p, FightEvents& out);
     void stepPickups(Context& ctx, float dt, FightEvents& out);
+    // Holds on Teo.
+    struct Control {
+        Hold hold = Hold::None;
+        uint32_t by = 0;
+        float t = 0.0f;          // seconds in this hold
+        float position = 0.0f;   // -100 Teo's out .. +100 they finish it
+        float next = 0.6f;       // seconds to their next knee, punch or squeeze
+        float teoCd = 0.0f;      // seconds before Teo can throw another knee
+        float choke = 0.0f;      // 0..1
+        EnvTarget wall;          // Pinned: what he's pinned against
+        float outFor = 0.0f;     // seconds left lying there after being choked or knocked out
+        float last = -100.0f;    // when the last hold on him ended (no instant re-grab)
+    };
+    bool tryHoldPlayer(Fighter& f, Pedestrian& p, Context& ctx, Hold h);
+    void stepControl(const FightInput& in, Context& ctx, float dt, FightEvents& out);
+    void endHold(Context& ctx, bool escaped);
+    EnvTarget findEnvironmentAt(const glm::vec3& head, const glm::vec3& chest, Context& ctx) const;
     float rnd();
 
     StyleId m_style = StyleId::Mma;
     Fighter m_me;
+    Control m_ctl;
+    uint32_t m_wantHold = 0; // (tests) startHold, done on the next step
+    Hold m_wantHoldKind = Hold::None;
     std::vector<Fighter> m_npcs;
     std::unordered_map<uint32_t, FightBody> m_bodies; // 0 = Teo
     Stats m_stats;
