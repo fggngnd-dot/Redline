@@ -5477,19 +5477,15 @@ int run(int argc, char** argv)
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
                               sim.player().state() == sandbox::Player::State::OnFoot;
             follow.aimZoom += (float(zoom) - follow.aimZoom) * (1.0f - std::exp(-14.0f * dt));
-            const bool scope = zoom && sandbox::combat::hasScope(sim.combat().current()) && !sim.combat().reloading();
-            // Binoculars or the camera at his eye: the same first-person view, at the optic's field of view.
+            // A scoped gun (built in or the 4x attachment) at the eye, or binoculars or the camera:
+            // the same first-person view, at that optic's field of view.
+            const float scopeFov = sim.combat().scopeFov();
+            const bool scope = zoom && scopeFov > 0.0f && !sim.combat().reloading();
             const bool optic = !flying && !driving && gearSys.opticFov() > 0.0f && gearSys.raise() > 0.5f;
-            follow.scopeFov = optic ? gearSys.opticFov() : 8.0f;
+            follow.scopeFov = optic ? gearSys.opticFov() : scopeFov > 0.0f ? scopeFov : 8.0f;
             const bool lookThrough = scope || optic;
             follow.scope += (float(lookThrough) - follow.scope) * (1.0f - std::exp(-20.0f * dt));
             if (!lookThrough && follow.scope < 0.02f)
-            const float scopeFov = sim.combat().scopeFov();
-            const bool scope = zoom && scopeFov > 0.0f && !sim.combat().reloading();
-            if (scopeFov > 0.0f)
-                follow.scopeFov = scopeFov;
-            follow.scope += (float(scope) - follow.scope) * (1.0f - std::exp(-20.0f * dt));
-            if (!scope && follow.scope < 0.02f)
                 follow.scope = 0.0f;
             chase.holdLook = driving && sim.combat().raised();
         }
