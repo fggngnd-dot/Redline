@@ -12,6 +12,10 @@ The score (`score/`) is the exception to the table below: real orchestral and dr
 recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
 (see `score/README.md`).
 
+The headphone mode's measured head (`hrtf/kemar.hrtf`) comes from the MIT Media Lab
+KEMAR measurements by Bill Gardner and Keith Martin (1994), provided without usage
+restrictions with a request to cite them (see `hrtf/README.md`).
+
 | Used for | Recording | By | Licence |
 |---|---|---|---|
 | amb/city_day | [New York Street Ambience.wav](https://freesound.org/people/lazymonk/sounds/214319/) | lazymonk | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -126,6 +130,12 @@ recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
 | city/mower | [166cc gas-powered pushmower, sitting nine months, "cold" start](https://freesound.org/people/Mihacappy/sounds/807190/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/trimmer | [Gasoline grass trimmer: start, idle, rev, shutoff](https://freesound.org/people/Mihacappy/sounds/746334/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/blower | [Leaf Blower.wav](https://freesound.org/people/Kiano.ow/sounds/594138/) | Kiano.ow | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/paletero_bells | [Rodrigo_Raymond_Antropo_fonia_Carrito_paletas.wav](https://freesound.org/people/artesmediales/sounds/385765/) | artesmediales | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/paletero_bells | [pablo_giraldo_alta_fidelidad_paletas.wav](https://freesound.org/people/patrickgiraldo/sounds/416729/) | patrickgiraldo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/ice_cream_tune | [Ice Cream Truck 2](https://freesound.org/people/Filmscore/sounds/846364/) | Filmscore | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/cart_wheels | [Shopping cart - wheels, slow speed.wav](https://freesound.org/people/SpliceSound/sounds/218329/) | SpliceSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/generator | [generator small 01](https://freesound.org/people/DiscoverSound/sounds/367175/) | DiscoverSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/compressor | [small air compressor running 1](https://freesound.org/people/FOSSarts/sounds/740331/) | FOSSarts | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/shovel | [Gravels lifting with a Shovel](https://freesound.org/people/Zeinel-2-and-Hope-sounds-3/sounds/787858/) | Zeinel-2-and-Hope-sounds-3 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -240,6 +250,15 @@ recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
 | collapse/snap | [wooden plank snap.wav](https://freesound.org/people/Tomlija/sounds/98056/) | Tomlija | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | collapse/water_dump | [Large Splash](https://freesound.org/people/roboroo/sounds/436792/) | roboroo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | collapse/water_dump | [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_groan | [Metallic Groan](https://freesound.org/people/hinchinbrook/sounds/496836/) | hinchinbrook | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_groan | [S35-22 Steel girders wrench and tear; creaking metal.wav](https://freesound.org/people/craigsmith/sounds/675486/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_groan | [Bending Metal](https://freesound.org/people/NachtmahrTV/sounds/556714/) | NachtmahrTV | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_snap | [ANI Big Pipe Hit](https://freesound.org/people/ani_music/sounds/244983/) | ani_music | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_snap | [Big falling debris (crash)](https://freesound.org/people/xkeril/sounds/703247/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_snap | [S35-22 Steel girders wrench and tear; creaking metal.wav](https://freesound.org/people/craigsmith/sounds/675486/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_land | [Scrap metal dropping / crashing](https://freesound.org/people/SamsterBirdies/sounds/587443/) | SamsterBirdies | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_land | [Big Structure Collision Heard from Inside](https://freesound.org/people/Osvoldon/sounds/653294/) | Osvoldon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_land | [Big falling debris (crash)](https://freesound.org/people/xkeril/sounds/703247/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/smoke_alarm | [Smoke detector alarm, distant neighboring room perspective.wav](https://freesound.org/people/SpliceSound/sounds/369847/) | SpliceSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Windowcrash.wav](https://freesound.org/people/eZZin/sounds/613311/) | eZZin | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Glass Breaking](https://freesound.org/people/ToxicFilmzSRsounds/sounds/378568/) | ToxicFilmzSRsounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -268,6 +287,11 @@ recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
 | city/glass_break | [window break glass shatter ext perspective trailer.wav](https://freesound.org/people/kyles/sounds/452666/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/glass_shards | [Shards of glass 2](https://freesound.org/people/cb9382/sounds/883996/) | cb9382 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/glass_shards | [Glass Shattering and Falling](https://freesound.org/people/221Beimesche/sounds/336425/) | 221Beimesche | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_knock | [Metal Pole Hit](https://freesound.org/people/Ev-Dawg/sounds/336000/) | Ev-Dawg | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_knock | [metal pole.wav](https://freesound.org/people/denalwa/sounds/57918/) | denalwa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_knock | [Metal Hit 2](https://freesound.org/people/dslrguide/sounds/321482/) | dslrguide | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_clatter | [CrashingMetalObjects.wav](https://freesound.org/people/Sclolex/sounds/178202/) | Sclolex | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/hydrant_gush | [WATRFlow_ Fire Hydrant Flushing to street MS RAW 01.wav](https://freesound.org/people/jdr3productions/sounds/637125/) | jdr3productions | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/lock | [Small_Flashlight_Click_on_01.wav](https://freesound.org/people/Rudmer_Rotteveel/sounds/457458/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/notify_bell | [ding2.wav](https://freesound.org/people/MashedTatoes2/sounds/515643/) | MashedTatoes2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/notify_ding | [ding.wav](https://freesound.org/people/Daphne_in_Wonderland/sounds/127149/) | Daphne_in_Wonderland | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

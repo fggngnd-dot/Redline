@@ -48,6 +48,7 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_zip = bank.takes("city/body_bag_zip");
     m_lid = bank.takes("city/mailbox_lid");
     m_busDoor = bank.takes("city/bus_door");
+    m_bells = bank.takes("city/paletero_bells");
     auto make = [&](Loop& l, const char* name) {
         if (ClipPtr clip = bank.get(name)) {
             l.voice = std::make_shared<LoopVoice>(clip);
@@ -65,6 +66,11 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     make(m_mower, "city/mower");
     make(m_trimmer, "city/trimmer");
     make(m_blower, "city/blower");
+    make(m_tune, "city/ice_cream_tune");
+    make(m_wheels, "city/cart_wheels");
+    make(m_generator, "city/generator");
+    make(m_compressor, "city/compressor");
+    make(m_newsRotor, "cars/helicopter");
 }
 
 float CityAudio::packerGain() const { return m_packer.level; }
@@ -77,6 +83,11 @@ float CityAudio::mixerGain() const { return m_mixer.level; }
 float CityAudio::mowerGain() const { return m_mower.level; }
 float CityAudio::trimmerGain() const { return m_trimmer.level; }
 float CityAudio::blowerGain() const { return m_blower.level; }
+float CityAudio::iceCreamTuneGain() const { return m_tune.level; }
+float CityAudio::cartWheelsGain() const { return m_wheels.level; }
+float CityAudio::generatorGain() const { return m_generator.level; }
+float CityAudio::compressorGain() const { return m_compressor.level; }
+float CityAudio::newsRotorGain() const { return m_newsRotor.level; }
 
 void CityAudio::oneShot(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, const glm::vec3& listener,
                         const glm::vec3& right, float reach)
@@ -114,7 +125,7 @@ void CityAudio::loop(Loop& l, float target, const glm::vec3& at, const glm::vec3
 void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused, float dt)
 {
     if (paused) {
-        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower})
+        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower, &m_tune, &m_wheels, &m_generator, &m_compressor, &m_newsRotor})
             if (l->voice)
                 l->voice->gain = 0.0f;
         return;
@@ -128,7 +139,7 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         float gain = 0.0f, heard = 0.0f;
         glm::vec3 at{0.0f};
     };
-    Best packer, brooms, winch, beeper, rake, hydraulic, mixer, mower, trimmer, blower;
+    Best packer, brooms, winch, beeper, rake, hydraulic, mixer, mower, trimmer, blower, tune, wheels, generator, compressor;
 
     // A rat squeaking as it bolts (the simulation counts them).
     // Several can squeak between two audio updates: each one near enough is heard (at most 3 at once).
@@ -183,6 +194,19 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         const bool near = a && glm::length(truck - listener) < 160.0f;
 
         switch (c.kind) {
+        case CrewKind::News:
+            // A live truck on the scene: its generator running behind the louvred door (kerb side),
+            // the mast's air compressor while the mast goes up or comes down.
+            if (a && c.phase != Crew::Phase::Driving) {
+                const glm::vec2 f{std::sin(a->yaw), std::cos(a->yaw)}, left{f.y, -f.x};
+                const glm::vec2 door = glm::vec2(truck.x, truck.z) + f * (a->halfLength - 3.6f) - left * a->halfWidth;
+                if (c.phase == Crew::Phase::Working)
+                    consider(generator, 0.32f, glm::vec3(door.x, truck.y + 0.8f, door.y), 70.0f);
+                if (std::abs(c.mast - was.lift) > 1e-5f && c.mast > 0.0f && c.mast < 1.0f)
+                    consider(compressor, 0.45f, truck + glm::vec3(0.0f, 2.2f, 0.0f), 80.0f);
+            }
+            now.lift = c.mast;
+            break;
         case CrewKind::Garbage: {
             if (near && now.atStop && !was.atStop) {
                 oneShot(m_brake, truck + glm::vec3(0, 1.0f, 0), 0.7f * muffle, listener, right, 120.0f);
@@ -403,6 +427,51 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         }
     }
 
+    // Street vendors: the ice cream truck's tune from its rooftop speaker (a long way off: that's
+    // what it's for), a cart's wheels on the sidewalk while it's pushed, the paletero's bells.
+    for (const auto& c : sim.city().crews()) {
+        if (c->kind != CrewKind::Vendor)
+            continue;
+        if (c->vendor == VendorKind::IceCream && c->tune)
+            if (const TrafficAgent* a = traffic.findAgent(c->agent)) {
+                const glm::vec3 p = a->car ? a->car->current.position : a->position;
+                consider(tune, 0.6f, p + glm::vec3(0.0f, 2.6f, 0.0f), 260.0f);
+            }
+        if (c->vendor != VendorKind::IceCream && c->vendor != VendorKind::StreetWiser && c->vendor != VendorKind::TamaleMan &&
+            !c->selling && !c->people.empty())
+            if (const Pedestrian* p = people.find(c->people.front()); p && glm::length(p->velocity) > 0.3f)
+                consider(wheels, 0.35f, glm::vec3(c->cartAt.x, p->position.y + 0.2f, c->cartAt.y), 35.0f);
+    }
+    if (sim.city().bellRings() != m_bellCount) {
+        if (m_bellCount >= 0 && !m_bells.empty()) {
+            float best = 1e9f;
+            glm::vec3 at{0.0f};
+            for (const auto& c : sim.city().crews())
+                if (c->kind == CrewKind::Vendor && c->vendor == VendorKind::Paletero)
+                    if (const Pedestrian* p = c->people.empty() ? nullptr : people.find(c->people.front())) {
+                        const glm::vec3 handle = p->position + glm::vec3(0.0f, 1.0f, 0.0f);
+                        if (glm::length(handle - listener) < best) {
+                            best = glm::length(handle - listener);
+                            at = handle;
+                        }
+                    }
+            if (best < 90.0f) {
+                oneShot(m_bells, at, 0.6f * muffle, listener, right, 90.0f);
+                ++m_bellsHeard;
+            }
+        }
+        m_bellCount = sim.city().bellRings();
+    }
+    loop(m_tune, tune.gain * muffle, tune.at, listener, right, 260.0f, dt);
+    loop(m_generator, generator.gain * muffle, generator.at, listener, right, 70.0f, dt);
+    loop(m_compressor, compressor.gain * muffle, compressor.at, listener, right, 80.0f, dt);
+    {
+        // The news helicopter, circling high: its blades a long way off.
+        const NewsChopper& h = sim.city().newsChopper();
+        const bool up = h.phase != NewsChopper::Phase::Away;
+        loop(m_newsRotor, up ? 0.85f * muffle : 0.0f, h.position, listener, right, 2200.0f, dt);
+    }
+    loop(m_wheels, wheels.gain * muffle, wheels.at, listener, right, 35.0f, dt);
     loop(m_mower, mower.gain * muffle, mower.at, listener, right, 130.0f, dt);
     loop(m_trimmer, trimmer.gain * muffle, trimmer.at, listener, right, 110.0f, dt);
     loop(m_blower, blower.gain * muffle, blower.at, listener, right, 160.0f, dt);

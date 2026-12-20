@@ -9,7 +9,7 @@
 // and outriggers, the rats, their burrows and the baiter's bait, and the
 // building sites' excavators and contractors' trucks (dump bodies, mixer
 // drums, boom truck cranes), the medical examiner's cot and body bag, and
-// the mail carrier's satchel.
+// the mail carrier's satchel, and the street vendors' carts.
 
 #include "../Cars.h"
 
@@ -77,6 +77,15 @@ private:
     std::unique_ptr<redline::Mesh> m_banSign, m_routeSign, m_dibs[7]; // (m_dibs[2] unused: the cone)
     std::unordered_map<uint64_t, std::vector<ParkedSlot>> m_slotCache; // parked-car slots by block (dibs)
     void drawBusesAndYards(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    // Street vendors: the carts, the tamale man's cooler, the umbrellas, the StreetWiser seller's bag.
+    void buildVendorMeshes();
+    void drawVendors(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    // TV news (NewsView.cpp): the live trucks' masts and dishes, the camera on its tripod, the helicopter.
+    void buildNewsMeshes();
+    void drawNews(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    std::unique_ptr<redline::Mesh> m_mast[7], m_mastHead, m_satDish, m_tripod, m_tripodCamera, m_cameraLight;
+    std::unique_ptr<redline::Mesh> m_newsHeli[4], m_newsRotor, m_newsTail, m_newsRed, m_newsGreen, m_newsWhite;
+    std::unique_ptr<redline::Mesh> m_paletaCart, m_eloteCart, m_hotDogCart, m_cooler, m_umbrellaElote, m_umbrellaDog, m_umbrellaShut, m_paperBag;
     float m_lastTime = 0.0f;
 };
 

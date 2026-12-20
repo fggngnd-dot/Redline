@@ -4,6 +4,11 @@
 //     (a boxer's one-two-hook, the kickboxer's Dutch drill finisher);
 //   * the fight poses throw the hand or foot where the move goes, with no
 //     broken (NaN) bones, for every move;
+//   * the body model (fight/Impact.h): forces match the force-plate numbers,
+//     hooks spin the head more than jabs, an average chin is rocked by a hook
+//     but not a jab, running in hits harder, liver shots fold people a beat
+//     late, leg kicks make a limp then buckle the leg, checks and blocks soak
+//     most of it but cost balance, and Teo's chin outlasts a stranger's;
 //   * on the island: punching someone hurts them and marks them as the
 //     player's victim; a hothead who picks a fight lands blows on Teo (the
 //     HUD gets yellow arrows); a raised guard takes less; a knife can be
@@ -17,10 +22,12 @@
 #include "World.h"
 #include "fight/FightPose.h"
 #include "fight/FightSystem.h"
+#include "fight/Impact.h"
 #include "fight/Styles.h"
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <glm/geometric.hpp>
 #include <memory>
@@ -163,6 +170,95 @@ int main()
         check(lowKickHeight < 0.75f, "a low kick stays low (m)", lowKickHeight);
     }
 
+    std::printf("Bodies and impact:\n");
+    {
+        auto near = [](float v, float want) { return std::abs(v - want) / want < 0.05f; };
+        const float jab = referenceForce(MoveId::Jab), cross = referenceForce(MoveId::Cross), hook = referenceForce(MoveId::RearHook);
+        check(near(jab, 1645.0f), "a jab lands like the force plate's (N)", jab);
+        check(near(cross, 2425.0f), "a cross too (N)", cross);
+        check(near(hook, 2624.0f), "and a rear hook (N)", hook);
+        auto standing = [](MoveId m, float closing = 0.0f) {
+            StrikeIn in;
+            in.move = m;
+            in.closing = closing;
+            return strikeForce(in);
+        };
+        const float jr = standing(MoveId::Jab).headRotation, cr = standing(MoveId::Cross).headRotation,
+                    hr = standing(MoveId::LeadHook).headRotation;
+        check(hr > cr && cr > jr, "a hook spins the head more than a cross, a cross more than a jab (rad/s^2)", hr);
+        auto headShot = [&](MoveId m, float chin) {
+            FightBody b;
+            b.chin = chin;
+            Landing at;
+            at.target = Target::Head;
+            StrikeIn in;
+            in.move = m;
+            return takeBlow(b, in, strikeForce(in), at, 0.0f).head;
+        };
+        check(headShot(MoveId::Jab, 1.0f) == HeadResult::Nothing, "an average chin shrugs off a jab", 0);
+        check(headShot(MoveId::RearHook, 1.0f) != HeadResult::Nothing, "but a clean rear hook rocks it", 0);
+        check(headShot(MoveId::RearHook, 1.6f) == HeadResult::Nothing, "Teo's chin takes that hook", 0);
+        check(headShot(MoveId::HeadKick, 1.0f) == HeadResult::Out, "a flush head kick switches the lights off", 0);
+        const float run = standing(MoveId::Cross, 5.0f).newtons, still = standing(MoveId::Cross).newtons;
+        check(run > still * 1.25f, "a cross thrown running in hits harder than one standing (x)", run / still);
+        {
+            FightBody b;
+            Landing at;
+            at.target = Target::Body;
+            at.liverSide = true;
+            StrikeIn in;
+            in.move = MoveId::BodyHook;
+            const StrikeForce f = strikeForce(in);
+            const BlowResult a = takeBlow(b, in, f, at, 0.0f);
+            const BlowResult c = takeBlow(b, in, f, at, 0.0f);
+            check(!a.fold && c.fold && b.foldIn > 0.3f, "two body hooks under the ribs fold them, a beat later (s)", b.foldIn);
+            FightBody other;
+            at.liverSide = false;
+            takeBlow(other, in, f, at, 0.0f);
+            takeBlow(other, in, f, at, 0.0f);
+            takeBlow(other, in, f, at, 0.0f);
+            check(other.foldIn < 0.0f, "the same shots on the other side don't", other.liver);
+        }
+        {
+            FightBody b;
+            Landing at;
+            at.target = Target::Legs;
+            StrikeIn in;
+            in.move = MoveId::LowKick;
+            const StrikeForce f = strikeForce(in);
+            const BlowResult k1 = takeBlow(b, in, f, at, 0.0f);
+            const BlowResult k2 = takeBlow(b, in, f, at, 0.0f);
+            const float legs2 = b.legs();
+            const BlowResult k3 = takeBlow(b, in, f, at, 0.0f);
+            check(!k1.legBuckles && !k2.legBuckles && legs2 < 0.7f, "two low kicks: limping (legs)", legs2);
+            check(k3.legBuckles, "the third buckles the leg", b.leg[0]);
+            FightBody c;
+            at.checked = true;
+            at.blocked = 0.75f;
+            takeBlow(c, in, f, at, 0.0f);
+            check(c.leg[0] < b.leg[0] * 0.25f, "a checked kick barely hurts the leg", c.leg[0]);
+        }
+        {
+            FightBody b;
+            Landing at;
+            at.target = Target::Head;
+            at.blocked = 0.85f;
+            StrikeIn in;
+            in.move = MoveId::RearHook;
+            const BlowResult r = takeBlow(b, in, strikeForce(in), at, 0.0f);
+            check(r.head == HeadResult::Nothing && b.balance < 100.0f, "a hook on the guard: no damage, but balance lost", b.balance);
+            FightBody t;
+            Landing body;
+            body.target = Target::Body;
+            StrikeIn teep;
+            teep.move = MoveId::Teep;
+            const BlowResult w = takeBlow(t, teep, strikeForce(teep), body, 0.0f);
+            check(w.winded && t.balance < 70.0f, "a teep to the gut winds them and knocks them off balance", t.balance);
+        }
+        check(whiffBalanceCost(MoveId::TornadoKick) > whiffBalanceCost(MoveId::Jab) * 3.0f,
+              "missing a tornado kick costs far more balance than missing a jab", whiffBalanceCost(MoveId::TornadoKick));
+    }
+
     std::printf("On the island:\n");
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
@@ -170,6 +266,9 @@ int main()
     Simulation sim(world);
     sim.fight().ambient = false;
     sim.trafficEnabled = true;
+    // No school buses, landscapers or street vendors turning up on their own: who's nearest to
+    // Teo (and so who picks the fight) shifts with every extra person on the street.
+    sim.city().scheduledRuns = false;
     SimInput idle;
     run(sim, idle, 6.0f);
 
@@ -230,6 +329,321 @@ int main()
         }
         check(melee > 0, "their blows reach Teo and show yellow damage arrows", melee);
         check(lowest < 100.0f, "and cost health", lowest);
+    }
+
+    // --- The body in a real fight: Teo's blows leave marks on their body, a miss costs his balance ---
+    {
+        calmFights(sim);
+        sim.changeHealth(100.0f);
+        run(sim, idle, 1.0f);
+        for (int i = 0; i < 60 * 12 && sim.player().state() != Player::State::OnFoot; ++i)
+            sim.update(idle, Simulation::kStep); // (the hothead may have had him down)
+        Pedestrian* p = standInFront(sim, 0.95f);
+        check(p != nullptr, "someone to hit", p ? 1 : 0);
+        if (p) {
+            const uint32_t id = p->id;
+            // (squared up and trained, so they stand there and take it rather than run off: running ends
+            // the fight, and with it the body's tally)
+            sim.fight().engage(*p, 0, true, false);
+            sim.fight().setFighter(id, StyleId::Boxing, Temper::Trained, 0.3f);
+            bool marked = false;
+            float balance = 100.0f;
+            for (int i = 0; i < 8 && !marked; ++i) {
+                SimInput in;
+                if (i % 2)
+                    in.fight.kick = true;
+                else
+                    in.fight.strike = true;
+                sim.update(in, Simulation::kStep);
+                for (int k = 0; k < 21 && !marked; ++k) {
+                    sim.update(idle, Simulation::kStep);
+                    const FightBody* b = sim.fight().bodyOf(id);
+                    marked = b && (b->balance < 99.0f || b->leg[0] > 0.0f || b->leg[1] > 0.0f || b->body > 0.0f || b->chinWear > 0.0f);
+                    if (b)
+                        balance = b->balance;
+                }
+            }
+            check(marked, "their body keeps score (balance, legs, ribs, chin)", balance);
+        }
+        calmFights(sim);
+        run(sim, idle, 2.0f);
+        // Throw a spinning kick at nobody.
+        const float before = sim.fight().playerBody().balance;
+        sim.fight().setStyle(StyleId::Taekwondo);
+        bool spun = false;
+        for (int i = 0; i < 4 && !spun; ++i) {
+            SimInput in;
+            in.fight.kick = true;
+            sim.update(in, Simulation::kStep);
+            for (int k = 0; k < 50; ++k) {
+                sim.update(idle, Simulation::kStep);
+                if (sim.fight().playerBody().balance < before - 5.0f)
+                    spun = true;
+            }
+        }
+        check(spun, "kicking air pulls Teo off balance", sim.fight().playerBody().balance);
+        sim.fight().setStyle(StyleId::Mma);
+        calmFights(sim);
+        run(sim, idle, 3.0f);
+    }
+
+    // --- Defence that pays: sprawls, caught kicks, counters, reading spam ---
+    {
+        // A trained fighter squared up to Teo, 1.1 m away.
+        auto opponent = [&](StyleId style) -> uint32_t {
+            calmFights(sim);
+            sim.changeHealth(100.0f);
+            run(sim, idle, 1.5f);
+            for (int i = 0; i < 60 * 12 && sim.player().state() != Player::State::OnFoot; ++i)
+                sim.update(idle, Simulation::kStep);
+            Pedestrian* p = standInFront(sim, 1.1f);
+            if (!p)
+                return 0;
+            sim.fight().engage(*p, 0, true, false);
+            sim.fight().setFighter(p->id, style, Temper::Trained, 0.8f);
+            return p->id;
+        };
+        auto force = [&](uint32_t id, MoveId m) {
+            for (int i = 0; i < 180; ++i) {
+                if (sim.fight().forceMove(id, m))
+                    return true;
+                sim.update(idle, Simulation::kStep);
+            }
+            return false;
+        };
+        SimInput guard;
+        guard.fight.guard = guard.combat.aim = true;
+
+        // A wrestler shoots; Teo sprawls (dodge + back) and stays up.
+        uint32_t id = opponent(StyleId::Wrestling);
+        check(id != 0, "a wrestler squares up", id);
+        int before = sim.fight().stats().sprawls;
+        if (id && force(id, MoveId::DoubleLeg)) {
+            SimInput sprawl = guard;
+            sprawl.fight.dodge = true;
+            sprawl.move = glm::vec2(0.0f, -1.0f);
+            sim.update(sprawl, Simulation::kStep);
+            run(sim, guard, 1.0f);
+            check(sim.fight().stats().sprawls > before && sim.player().state() == Player::State::OnFoot,
+                  "Teo sprawls on the shot and stays on his feet", sim.fight().stats().sprawls - before);
+        } else {
+            check(false, "the wrestler shoots", 0);
+        }
+        // Same shot, no sprawl: Teo goes down.
+        id = opponent(StyleId::Wrestling);
+        if (id && force(id, MoveId::DoubleLeg)) {
+            bool down = false;
+            for (int i = 0; i < 70 && !down; ++i) {
+                sim.update(idle, Simulation::kStep);
+                down = sim.player().state() != Player::State::OnFoot;
+            }
+            check(down, "without one, the double leg takes him down", down);
+        } else {
+            check(false, "the wrestler shoots again", 0);
+        }
+
+        // A body kick into a raised guard: caught, then swept off the other leg.
+        id = opponent(StyleId::MuayThai);
+        before = sim.fight().stats().catches;
+        if (id && force(id, MoveId::BodyKick)) {
+            bool held = false;
+            for (int i = 0; i < 40 && !held; ++i) {
+                sim.update(guard, Simulation::kStep);
+                held = sim.fight().playerHoldsLeg();
+            }
+            check(held && sim.fight().stats().catches > before, "Teo catches the body kick under his arm", held);
+            SimInput sweep;
+            sweep.fight.kick = true;
+            sim.update(sweep, Simulation::kStep);
+            bool dropped = false;
+            for (int i = 0; i < 70 && !dropped; ++i) {
+                sim.update(idle, Simulation::kStep);
+                const Pedestrian* q = sim.pedestrians().find(id);
+                dropped = q && q->state == Pedestrian::State::Ragdoll;
+            }
+            check(dropped, "and sweeps the leg he's standing on", dropped);
+        } else {
+            check(false, "the kick comes", 0);
+        }
+
+        // A parried cross opens the style's counter.
+        id = opponent(StyleId::Boxing);
+        sim.fight().setStyle(StyleId::Boxing);
+        before = sim.fight().stats().parries;
+        if (id && force(id, MoveId::Cross)) {
+            bool open = false;
+            for (int i = 0; i < 30 && !open; ++i) {
+                sim.update(guard, Simulation::kStep);
+                open = sim.fight().playerCounterWindow() > 0.0f;
+            }
+            check(open && sim.fight().stats().parries > before, "a guard raised just in time parries the cross", open);
+            SimInput hit;
+            hit.fight.strike = true;
+            const int counters = sim.fight().stats().counters;
+            sim.update(hit, Simulation::kStep);
+            check(sim.fight().stats().counters > counters && sim.fight().playerMove() == styleInfo(StyleId::Boxing).counter,
+                  "and the strike after it is boxing's counter", int(sim.fight().playerMove()));
+        } else {
+            check(false, "the cross comes", 0);
+        }
+        // A slipped jab opens one too.
+        id = opponent(StyleId::Boxing);
+        before = sim.fight().stats().dodges;
+        if (id && force(id, MoveId::Jab)) {
+            SimInput slip = guard;
+            slip.fight.dodge = true;
+            slip.move = glm::vec2(1.0f, 0.0f);
+            sim.update(slip, Simulation::kStep);
+            run(sim, idle, 0.25f);
+            check(sim.fight().stats().dodges > before, "a slip makes the jab miss and opens a counter", sim.fight().stats().dodges - before);
+        } else {
+            check(false, "the jab comes", 0);
+        }
+        // Throw the same jab over and over and a trained man starts reading it.
+        // (the street is live: if a car or a stranger takes them out of it, square up to someone else)
+        before = sim.fight().stats().reads;
+        for (int attempt = 0; attempt < 4 && sim.fight().stats().reads == before; ++attempt) {
+            id = opponent(StyleId::Kickboxing);
+            for (int i = 0; id && i < 16 && sim.fight().stats().reads == before; ++i) {
+                const Pedestrian* q = sim.pedestrians().find(id);
+                if (!q || !q->inFight)
+                    break;
+                // (wait for them to come back in range if the last one backed them off)
+                for (int w = 0; w < 120 && glm::length(glm::vec2(q->position.x - sim.player().feet().x, q->position.z - sim.player().feet().z)) > 1.5f; ++w)
+                    sim.update(idle, Simulation::kStep);
+                SimInput jab;
+                jab.fight.strike = true;
+                sim.update(jab, Simulation::kStep);
+                run(sim, idle, 1.1f);
+            }
+        }
+        check(sim.fight().stats().reads > before, "jab, jab, jab, jab: they start reading it", sim.fight().stats().reads - before);
+        sim.fight().setStyle(StyleId::Mma);
+        calmFights(sim);
+        run(sim, idle, 4.0f);
+    }
+
+    // --- Holds on Teo: the clinch, takedowns, the mount, chokes (and getting out) ---
+    {
+        using Hold = FightSystem::Hold;
+        sim.godMode = true;
+        auto upAgain = [&]() {
+            for (int i = 0; i < 60 * 12 && sim.player().state() != Player::State::OnFoot; ++i)
+                sim.update(idle, Simulation::kStep);
+        };
+        auto opponent = [&](StyleId style) -> uint32_t {
+            calmFights(sim);
+            sim.setWanted(0);
+            upAgain();
+            run(sim, idle, 1.0f);
+            Pedestrian* p = standInFront(sim, 1.0f);
+            if (!p)
+                return 0;
+            sim.fight().engage(*p, 0, true, false);
+            sim.fight().setFighter(p->id, style, Temper::Trained, 0.8f);
+            return p->id;
+        };
+        auto until = [&](float seconds, const SimInput& in, auto&& done) {
+            for (int i = 0; i < int(seconds * 60.0f); ++i) {
+                sim.update(in, Simulation::kStep);
+                if (done())
+                    return true;
+            }
+            return false;
+        };
+        const auto& stats = sim.fight().stats();
+
+        // A wrestler ties him up; mashing for underhooks, then F, gets him out.
+        uint32_t id = opponent(StyleId::Wrestling);
+        bool tied = id && sim.fight().startHold(id, Hold::Clinch) &&
+                    until(0.5f, idle, [&] { return sim.fight().playerHold() == Hold::Clinch; });
+        check(tied, "a wrestler ties Teo up in the clinch", tied);
+        if (tied) {
+            const int escapes = stats.teoEscapes;
+            bool free = false;
+            for (int i = 0; i < 60 * 6 && !free; ++i) {
+                SimInput in;
+                in.fight.strike = i % 5 == 0;
+                in.fight.grab = i % 5 == 2 && sim.fight().holdPosition() < -35.0f;
+                sim.update(in, Simulation::kStep);
+                free = sim.fight().playerHold() == Hold::None;
+            }
+            check(free && stats.teoEscapes > escapes && sim.player().state() == Player::State::OnFoot,
+                  "fighting for underhooks, then F: he breaks free", sim.fight().holdPosition());
+        }
+
+        // Left in there doing nothing: thrown, and the wrestler follows him down.
+        id = opponent(StyleId::Wrestling);
+        if (id && sim.fight().startHold(id, Hold::Clinch)) {
+            const int downs = stats.takedownsOnTeo;
+            const bool thrown = until(14.0f, idle, [&] { return sim.player().state() != Player::State::OnFoot; });
+            if (!thrown)
+                std::printf("    (hold %d, position %.0f)\n", int(sim.fight().playerHold()), sim.fight().holdPosition());
+            check(thrown, "doing nothing in the clinch, he ends up on the floor", stats.takedownsOnTeo - downs);
+            run(sim, idle, 0.2f);
+            check(sim.fight().playerHold() == Hold::Mounted && sim.player().pinned, "and the wrestler lands on top of him (the mount)",
+                  int(sim.fight().playerHold()));
+            // Bridge and shrimp out from under.
+            bool out = false;
+            for (int i = 0; i < 60 * 10 && !out; ++i) {
+                SimInput in;
+                in.fight.grab = i % 20 == 0;
+                in.fight.kick = i % 20 == 10;
+                sim.update(in, Simulation::kStep);
+                out = sim.fight().playerHold() == Hold::None;
+            }
+            check(out && !sim.player().pinned, "bridging and shrimping: he gets out from under", sim.fight().holdPosition());
+            upAgain();
+            check(sim.player().state() == Player::State::OnFoot, "and back on his feet", int(sim.player().state()));
+        } else {
+            check(false, "the wrestler gets hold of him", 0);
+        }
+
+        // A BJJ black belt sinks a choke; nobody fights it: he's put to sleep.
+        id = opponent(StyleId::Bjj);
+        if (id && sim.fight().startHold(id, Hold::Choked)) {
+            const int outs = stats.teoChokedOut;
+            float dark = 0.0f;
+            const bool slept = until(16.0f, idle, [&] {
+                dark = std::max(dark, sim.fight().blackout());
+                return stats.teoChokedOut > outs;
+            });
+            check(slept && dark > 0.5f, "an unfought choke puts Teo to sleep (the edges go dark)", dark);
+            check(sim.player().pinned, "and he lies there a while", sim.player().pinned);
+            run(sim, idle, 8.0f);
+            check(!sim.player().pinned, "then comes round", sim.player().pinned);
+        } else {
+            check(false, "the black belt gets the choke", 0);
+        }
+        // Same choke, fought: two hands on the arm, it comes off.
+        id = opponent(StyleId::Bjj);
+        if (id && sim.fight().startHold(id, Hold::Choked)) {
+            const bool on = until(4.0f, idle, [&] { return sim.fight().playerHold() == Hold::Choked; });
+            bool pried = false;
+            for (int i = 0; i < 60 * 8 && on && !pried; ++i) {
+                SimInput in;
+                in.fight.guard = true;
+                in.fight.strike = i % 4 == 0;
+                in.fight.grab = i % 4 == 2;
+                sim.update(in, Simulation::kStep);
+                pried = sim.fight().playerHold() == Hold::Mounted || sim.fight().playerHold() == Hold::None;
+            }
+            check(pried, "fighting the hands: he pries the choke off", sim.fight().chokeDepth());
+        } else {
+            check(false, "the black belt gets the choke again", 0);
+        }
+
+        // Nobody told them to: a Muay Thai fighter clinches for knees on his own.
+        id = opponent(StyleId::MuayThai);
+        if (id) {
+            const int before = stats.clinchesOnTeo;
+            const bool tiedUp = until(40.0f, idle, [&] { return stats.clinchesOnTeo > before; });
+            check(tiedUp, "a Muay Thai fighter grabs the plum by himself", stats.clinchesOnTeo - before);
+        }
+        calmFights(sim);
+        upAgain();
+        sim.godMode = false;
+        run(sim, idle, 2.0f);
     }
 
     // --- Taking a knife off someone (hold F up close) ---
@@ -346,6 +760,7 @@ int main()
     // --- Strangers fight; a crowd watches ---
     {
         sim.godMode = false;
+        sim.setWanted(0); // the car slam earlier brings police; gunfire would scatter the fighters
         sim.dropPlayerAt(sim.player().feet().x + 70.0f, sim.player().feet().z - 50.0f, sim.player().yaw());
         run(sim, idle, 8.0f);
         std::set<uint32_t> wasFighting;

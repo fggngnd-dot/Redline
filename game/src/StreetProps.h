@@ -34,6 +34,14 @@ struct StreetProp {
 // along its low-X and low-Z sides (each road belongs to one block).
 void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetProp>& out);
 
+// Props a car has knocked off their bases (destruction/PropKnocks): left out
+// of the chunk's collision and of the drawn street until the city puts them
+// back. Safe from any thread (collision is built on workers).
+uint64_t streetPropId(const StreetProp& prop);
+void setStreetPropKnocked(const StreetProp& prop, bool knocked);
+bool streetPropKnocked(const StreetProp& prop);
+bool anyStreetPropsKnocked();
+
 // How far away each kind is still drawn (metres).
 float streetPropDrawDistance(StreetPropKind kind);
 

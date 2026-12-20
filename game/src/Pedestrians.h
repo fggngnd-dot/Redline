@@ -100,6 +100,10 @@ enum class ResponderLook {
     MailCarrier, MailCarrierFemale, // the U.S. Postal Disservice: pale blue shirts, navy-grey trousers
     Landscaper, Landscaper2, // a lawn crew: lime hi-vis tees, work trousers or jeans, boots
     Soldier, Soldier2, SoldierFemale, // the Kaskaw National Guard (six stars): camouflage fatigues, tan boots
+    // Street vendors (city/StreetVendors.cpp): their own everyday clothes, an apron, a badge.
+    Paletero, Paletero2, Elotera, TamaleMan, HotDogVendor, StreetWiserVendor, StreetWiserVendor2, IceCreamDriver,
+    // TV news crews (city/NewsCrews.cpp): reporters dressed for the camera, photographers for the work.
+    Reporter, ReporterFemale, Photographer, PhotographerFemale,
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
@@ -115,6 +119,20 @@ struct PedLook {
 };
 // The people of Kaskaw: a fixed set of looks, the same every run.
 const std::vector<PedLook>& pedLooks();
+
+// Winter S6: how warmly Kaskaw dresses. People go by the wind chill (the "feels
+// like" temperature): 0 warm (shorts weather) .. 4 bitter (long coats, hats,
+// scarves, gloves and boots on nearly everyone).
+enum class DressTier { Warm, Mild, Cool, Cold, Bitter };
+// The NWS / Environment Canada wind chill (C) for air at `tempC` and a 10 m wind of `windMs`.
+float windChill(float tempC, float windMs);
+DressTier dressTierFor(float feelsLikeC);
+// Dresses a look for the tier (deterministic by `seed`: the same person picks
+// the same coat and hat every time). Uniforms keep their colours and add the
+// winter issue (a closed coat, gloves, a knit cap) when it's cold.
+void dressForWeather(PedLook& look, DressTier tier, uint64_t seed, bool uniform);
+// pedLooks(), each dressed for the tier.
+std::vector<PedLook> dressedLooks(DressTier tier);
 
 struct Pedestrian {
     enum class State {

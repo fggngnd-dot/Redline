@@ -671,6 +671,14 @@ void main()
     vec3 instOrigin = vec3(aInst0.w, aInst1.w, aInst2.w);
     vec3 worldPos = rotation * position + instOrigin;
     vec3 normal = rotation * modelNormal;
+    if (int(aMaterial + 0.5) == 27 && (int(max(aInstParams.w, 0.0) + 0.5) & 8192) != 0) {
+        // A fur shell (params.w flag 8192, x = how far out, 0..1): the skin pushed out along
+        // its normal by that share of the fur's length (layer = -1 - mm), the hairs sagging a
+        // little under their own weight toward their tips.
+        float furLen = max(-aLayer - 1.0, 0.0) * 0.001 * (aInstParams.y > 0.0 ? aInstParams.y : 1.0); // y: the season's share
+        float s = clamp(aInstParams.x, 0.0, 1.0);
+        worldPos += normalize(normal) * furLen * s - vec3(0.0, furLen * s * s * 0.3, 0.0);
+    }
     worldPos = treeBend(worldPos, instOrigin, aInstParams, uTime);
     worldPos = windSway(worldPos, int(aMaterial + 0.5), aLayer, aUV, uTime, localWind(aInstParams));
     if (int(aMaterial + 0.5) == 16 && (int(max(aInstParams.w, 0.0) + 0.5) & 512) != 0) {
@@ -800,7 +808,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 flat in float vNoSnow;    // 1: skinned (people): no snow from the ground's cover
@@ -911,6 +919,36 @@ vec3 eyeAlbedo(vec2 e, vec3 irisColor, out float occ)
 // Skin's diffuse light (a cheap stand-in for pre-integrated subsurface
 // scattering): each colour wraps past the shadow line by how far it travels
 // in skin, and red and green see a smoother normal (the bumps blur in them).
+// Fur (Material 27): one hair per cell of a grid in the coat's own surface
+// coordinates (uv, metres; u runs root to tip the way the hair lies). `h`: the
+// height being drawn (0 the skin/undercoat, else a shell's share of the fur's
+// length). Returns how much of a hair is here (>= 0.5: a hair) and, for the
+// shading, how deep in the coat it is (`shade`: light is shadowed by the hairs
+// above) and the hair's own tone. Hairs taper, vary in length, gather in
+// clumps, and clump and flatten when wet.
+float furCoverage(vec2 uv, float len, float h, float wet, float dist, out float shade, out float tone)
+{
+    float cell = mix(0.0017, 0.0045, clamp(len / 0.09, 0.0, 1.0)); // hair spacing grows with length
+    vec2 q = uv / cell;
+    q.x -= h * len * 0.45 / cell;                                   // tips lie back along the coat
+    vec2 sway = vec2(valueNoise(uv / (cell * 3.0) + 7.1), valueNoise(uv / (cell * 3.0) + 3.7)) - 0.5;
+    q += sway * (1.0 + 2.6 * wet) * h * 2.0;                        // wavy, clumping when wet
+    float clump = valueNoise(uv / (cell * 6.0));
+    vec2 id = floor(q);
+    vec2 f = fract(q) - 0.5;
+    vec2 off = (vec2(hash12(id), hash12(id + 17.31)) - 0.5) * 0.45;
+    float hairLen = mix(0.5, 1.0, hash12(id + 5.13)) * mix(0.7, 1.0, clump) * mix(1.0, 0.72, wet);
+    // Hairs finer than ~2 pixels would shimmer into moire: their tones blend to the average.
+    vec2 px = fwidth(uv) / cell;
+    float fine = smoothstep(0.3, 0.8, max(px.x, px.y));
+    tone = mix(0.8 + 0.38 * hash12(id + 9.71), 1.0, max(fine, smoothstep(6.0, 22.0, dist)));
+    float nearCoat = 1.0 - smoothstep(14.0, 24.0, dist);            // shells are only drawn close up
+    shade = h > 0.0 ? mix(0.42, 1.0, h) : mix(1.0, 0.5, nearCoat);
+    if (h <= 0.0) return 1.0;
+    float r = 0.4 * (1.0 - h / max(hairLen, 1e-3)) * mix(1.0, 0.75, wet);
+    return smoothstep(-0.06, 0.06, r - length(f - off)) * step(h, hairLen);
+}
+
 vec3 skinScatter(vec3 Ngeo, vec3 N, vec3 L)
 {
     float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
@@ -982,6 +1020,10 @@ vec4 windowLight(float building, vec2 cell, float night, float t)
 
 vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float night, out float lit)
 {
+    // The room kind rides in the seed's whole part (see buildings::roomCode):
+    // 0 a flat, 1 offices, 2 a shop, 3 a warehouse, 4 a hotel room, 5 a loft.
+    float kind = floor(seed);
+    seed = fract(seed);
     vec3 dp1 = dFdx(P), dp2 = dFdy(P);
     vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
     float det = duv1.x * duv2.y - duv1.y * duv2.x;
@@ -990,6 +1032,9 @@ vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float nigh
     vec3 right = normalize(Tu), down = normalize(Tv);
     vec3 d = -V;
     float depth = 3.5 + 2.5 * fract(seed * 7.13);
+    if (kind == 1.0) depth = 6.0 + 4.0 * fract(seed * 7.13);      // open-plan floors run deep
+    else if (kind == 3.0) depth = 10.0 + 8.0 * fract(seed * 7.13); // warehouse halls deeper still
+    else if (kind == 5.0) depth = 6.0 + 3.0 * fract(seed * 7.13);
     vec3 rd = vec3(dot(d, right) / size.x, dot(d, down) / size.y, dot(d, -N) / depth);
     vec3 ro = vec3(clamp(uv, 0.0, 1.0), 0.0);
     vec3 safeRd = vec3(abs(rd.x) > 1e-5 ? rd.x : 1e-5, abs(rd.y) > 1e-5 ? rd.y : 1e-5, abs(rd.z) > 1e-5 ? rd.z : 1e-5);
@@ -1021,14 +1066,101 @@ vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float nigh
         shade = 0.75;
         if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && fract(seed * 9.7) > 0.4) c = vec3(0.25, 0.2, 0.18);
     }
+    // Each kind of room dressed its own way (h: where the view ray leaves the room box,
+    // x across, y down from the top of the window, z into the room).
+    vec3 lampTint = vec3(1.0);
+    if (kind == 1.0) {          // offices: pale walls, grey carpet, ceiling panels, desks and screens
+        lampTint = vec3(0.86, 0.94, 1.08) * 0.45; // many panels, each dim: no blown-out glare
+        if (t == tExit.z) {
+            c = vec3(0.80, 0.81, 0.80);
+            float cell = fract(h.x * size.x * 0.6);
+            if (h.y > 0.62 && h.y < 0.8) c = vec3(0.42, 0.44, 0.47);                      // partitions
+            if (h.y > 0.55 && h.y < 0.64 && cell > 0.2 && cell < 0.5) c = vec3(0.05, 0.06, 0.08); // screens
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = mix(vec3(0.30, 0.32, 0.36), vec3(0.38, 0.35, 0.30), step(0.6, fract(seed * 2.3)));
+            c *= 0.92 + 0.08 * step(0.5, fract(h.x * size.x * 2.0 + floor(h.z * 8.0) * 0.5));
+        } else if (t == tExit.y) {
+            vec2 g = fract(vec2(h.x * size.x / 1.2, h.z * 6.0));
+            c = (g.x > 0.15 && g.x < 0.85 && g.y > 0.3 && g.y < 0.7) ? vec3(1.6, 1.65, 1.7) : vec3(0.82);
+        } else {
+            c = vec3(0.76, 0.77, 0.76);
+            if (h.y > 0.62 && fract(h.z * 4.0) < 0.7) c = vec3(0.42, 0.44, 0.47);
+        }
+    } else if (kind == 2.0) {   // a shop: bright, shelves of stock on the back wall
+        lampTint = vec3(1.05, 1.03, 0.98) * 0.5;
+        if (t == tExit.z || (t != tExit.y && h.z > 0.6)) {
+            float shelf = fract(h.y * 5.0);
+            vec3 stock = vec3(fract(floor(h.x * size.x * 3.0) * 0.37 + seed), fract(floor(h.x * size.x * 3.0) * 0.61 + seed * 2.0), 0.5);
+            c = shelf < 0.12 ? vec3(0.85) : mix(vec3(0.75, 0.3, 0.2), vec3(0.2, 0.45, 0.75), stock.x) * (0.6 + 0.5 * stock.y);
+            if (h.y < 0.25) c = vec3(0.92, 0.92, 0.9);
+        } else if (t == tExit.y && rd.y > 0.0) {
+            vec2 g = fract(vec2(h.x * size.x, h.z * 4.0));
+            c = vec3(0.78, 0.77, 0.74) * (0.9 + 0.1 * step(0.04, min(g.x, g.y)));
+        } else if (t == tExit.y) {
+            c = fract(h.z * 3.0) < 0.2 ? vec3(1.7) : vec3(0.9);
+        } else {
+            c = vec3(0.9, 0.9, 0.88);
+        }
+    } else if (kind == 3.0) {   // a warehouse: concrete, steel racking, sodium high-bays
+        lampTint = vec3(1.1, 0.85, 0.55);
+        if (t == tExit.z) {
+            c = vec3(0.36, 0.27, 0.22);
+            float bay = fract(h.x * size.x / 2.7);
+            if (h.y > 0.2) c = bay < 0.06 ? vec3(0.8, 0.35, 0.08) : (fract(h.y * 4.0) < 0.1 ? vec3(0.2, 0.35, 0.6) : vec3(0.5, 0.38, 0.24) * (0.7 + 0.3 * fract(bay * 7.0)));
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = vec3(0.48, 0.47, 0.45);
+            if (abs(h.x - 0.5) < 0.04) c = vec3(0.7, 0.6, 0.1); // a painted aisle line
+        } else if (t == tExit.y) {
+            c = fract(h.z * 3.0) < 0.12 ? vec3(0.15) : vec3(0.32, 0.31, 0.3);
+        } else {
+            c = vec3(0.34, 0.33, 0.32);
+        }
+    } else if (kind == 4.0) {   // a hotel room: wallpaper, carpet, the bed against the back wall
+        lampTint = vec3(1.1, 0.92, 0.72);
+        vec3 paper = mix(vec3(0.72, 0.62, 0.46), vec3(0.55, 0.6, 0.58), step(0.5, fract(seed * 3.7)));
+        if (t == tExit.z) {
+            c = paper * (0.92 + 0.08 * step(0.5, fract(h.x * size.x * 4.0)));
+            if (abs(h.x - 0.5) < 0.32 && h.y > 0.5 && h.y < 0.68) c = vec3(0.25, 0.16, 0.1); // headboard
+            if (abs(h.x - 0.5) < 0.3 && h.y >= 0.68) c = vec3(0.92, 0.9, 0.86);               // bedding
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = mix(vec3(0.42, 0.12, 0.12), vec3(0.18, 0.2, 0.32), step(0.6, fract(seed * 2.3)));
+            if (h.z > 0.55 && abs(h.x - 0.5) < 0.3) c = vec3(0.9, 0.88, 0.84);
+        } else if (t == tExit.y) {
+            c = vec3(0.86, 0.84, 0.8);
+        } else {
+            c = paper * 0.9;
+            if (h.y > 0.72 && h.z > 0.6) c = vec3(0.3, 0.2, 0.12); // a bedside table
+        }
+    } else if (kind == 5.0) {   // a loft: bare brick, old timber floor, beams overhead
+        lampTint = vec3(1.15, 0.9, 0.62);
+        if (t == tExit.z || t != tExit.y) {
+            vec2 b = vec2(h.x * size.x * 4.0 + (t == tExit.z ? 0.0 : h.z * 6.0), h.y * size.y * 13.0);
+            b.x += 0.5 * mod(floor(b.y), 2.0);
+            c = vec3(0.52, 0.26, 0.18) * (0.85 + 0.25 * fract(sin(dot(floor(b), vec2(12.9, 78.2))) * 43758.5));
+            if (fract(b.x) < 0.06 || fract(b.y) < 0.1) c = vec3(0.62, 0.6, 0.55);
+        } else if (rd.y > 0.0) {
+            c = vec3(0.42, 0.28, 0.17) * (0.85 + 0.15 * step(0.06, fract(h.x * 5.0 * size.x)));
+        } else {
+            c = fract(h.z * 4.0) < 0.25 ? vec3(0.22, 0.15, 0.1) : vec3(0.75, 0.72, 0.66);
+        }
+    }
     float qs = floor(seed * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
     vec4 wl = windowLight(fract(qs * 3.7), vec2(floor(fract(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, uTime);
     lit = wl.a;
-    vec3 lamp = wl.rgb * 1.3;
+    if (kind == 2.0) lit = max(lit, 0.85);     // shops keep their lights on
+    else if (kind == 1.0) lit = max(lit, (1.0 - night) * 0.8); // offices lit through the working day
+    vec3 lamp = wl.rgb * 1.3 * lampTint;
+    if (kind > 0.5) lamp *= mix(1.0, 0.3, night); // whole rooms you can read at night, not glare
     float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - vec2(0.5, 0.4), h.xz - vec2(0.5, 0.4)));
     vec3 daylight = (uSkyHorizon * 0.6 + uSkyZenith * 0.4) * uAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
     vec3 light = daylight + lamp * lit * mix(0.9, 2.2, night) * lampFall;
     float blind = fract(seed * 23.9) * 0.6;
+    if (kind == 2.0 || kind == 3.0) blind = 0.0;
+    if (kind == 4.0 && (uv.x < 0.14 || uv.x > 0.86)) {
+        // Heavy hotel curtains drawn to the sides.
+        float fold = 0.8 + 0.2 * sin(uv.x * 90.0);
+        return mix(vec3(0.45, 0.1, 0.1), vec3(0.6, 0.5, 0.3), step(0.5, fract(seed * 5.3))) * fold * (daylight * 1.2 + lamp * lit * 0.7);
+    }
     if (uv.y < blind) {
         c = mix(vec3(0.82, 0.78, 0.68), vec3(0.55, 0.58, 0.6), step(0.5, fract(seed * 3.3)));
         shade = 1.0;
@@ -1168,6 +1300,8 @@ void main()
         vec3 dp1 = dFdx(vWorldPos), dp2 = dFdy(vWorldPos);
         vec2 du1 = dFdx(vUV), du2 = dFdy(vUV);
         strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
+        if (vMaterial == 27) // fur: the hair lies along u, not v
+            strandT = cross(dp2, N) * du1.x + cross(N, dp1) * du2.x;
     }
     vec3 L = normalize(uSunDir);
     vec3 P = vWorldPos;
@@ -1188,6 +1322,18 @@ void main()
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
     bool pane = (int(max(vDrawParams.w, 0.0) + 0.5) & 32) != 0;
     float paneAlpha = 1.0;
+    // Fur: the undercoat, or a shell showing only the hairs that reach its height.
+    bool fur = vMaterial == MAT_FUR;
+    float furH = 0.0, furShade = 1.0, furTone = 1.0;
+    if (fur) {
+        furH = (int(max(vDrawParams.w, 0.0) + 0.5) & 8192) != 0 ? clamp(vDrawParams.x, 0.0, 1.0) : 0.0;
+        // Each pixel tests a slightly different height (z = the gap between shells), so the
+        // layers' edges blur into one another under temporal AA instead of showing as terraces.
+        float furTest = furH > 0.0 ? max(furH + (hash12(gl_FragCoord.xy + fract(uTime * 7.3) * 61.0) - 0.5) * 2.0 * vDrawParams.z, 0.001) : 0.0;
+        float cov = furCoverage(vUV, max(float(-vLayer - 1), 0.0) * 0.001, furTest, uWetness, length(uCameraPos - P),
+                                furShade, furTone);
+        if (cov < 0.5) discard;
+    }
 
     vec3 albedo = vAlbedo;
     float roughness = 0.75;
@@ -1649,6 +1795,12 @@ void main()
         f0s = 0.025;
         mirror = 0.6 * occ;
         textured = false;
+    } else if (fur) {
+        // Each hair its own shade, tips catching a little more light than roots.
+        albedo *= furTone * mix(1.0, 1.1, furH);
+        roughness = 0.62;
+        f0s = 0.035;
+        texAO = furShade;
     } else if (vMaterial == MAT_HAIR) {
         float strands = valueNoise(vec2(vUV.x * 900.0, vUV.y * 40.0));
         albedo *= 0.65 + 0.7 * strands;
@@ -1777,6 +1929,20 @@ void main()
         texAO = mix(texAO, 1.0, cover * 0.5);
         wet *= 1.0 - cover;
     }
+    // Winter S6: people out in falling snow wear a dusting of it on their
+    // shoulders, hats and sleeves (stuck to the cloth, not the world, so it
+    // walks with them); they shake off what builds up, so it follows the
+    // snowfall now rather than piling up.
+    if (vNoSnow > 0.5 && vMaterial == MAT_PLAIN && !pane && uSnow.x > 0.03 && uSnow.w > 0.3 && N.y > 0.3 &&
+        !any(greaterThan(indoorLight(P), vec3(0.0)))) {
+        float fall = smoothstep(0.03, 1.2, uSnow.x) * smoothstep(0.3, 0.8, uSnow.w);
+        float flakes = valueNoise(vUV * 90.0) * 0.6 + valueNoise(vUV * 23.0) * 0.4;
+        float dust = smoothstep(0.35, 0.85, N.y) * smoothstep(0.75 - 0.45 * fall, 0.95 - 0.3 * fall, flakes) * fall;
+        albedo = mix(albedo, vec3(0.86, 0.88, 0.92), dust);
+        roughness = mix(roughness, 0.7, dust);
+        mirror *= 1.0 - dust;
+        wet *= 1.0 - dust;
+    }
     // Wild grass sinks into deep snow.
     if (grassDraw && uSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, uSnow.y)) discard;
     // While it rains, drops ring the water lying on flat ground (strongest in puddles).
@@ -1897,6 +2063,25 @@ void main()
             vec3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
             diffuse = diffuseColor / PI * wrap;
             spec = (vec3(0.085) * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0); // silky
+        }
+        if (fur) {
+            // Fur: light wraps round and scatters through the coat (soft terminator,
+            // a fuzzy glow at the rim), with a dull sheen running across the hairs,
+            // which stand a little off the skin (Kajiya-Kay on the tilted strand).
+            // The hair's direction: down the coat as it hangs (the smooth normal's own slope,
+            // so the sheen flows across the body instead of banding with its triangles).
+            vec3 T = vec3(0.0, -1.0, 0.0) - N * (-N.y);
+            T = dot(T, T) > 1e-6 ? normalize(T) : normalize(strandT - N * dot(strandT, N) + vec3(1e-4, 0.0, 0.0));
+            T = normalize(T + N * (0.35 + 0.5 * furH));
+            float wrap = clamp((NdotLraw + 0.55) / 1.55, 0.0, 1.0);
+            float t1 = dot(T, H);
+            float t2 = dot(normalize(T + N * 0.3), H);
+            float s1 = pow(sqrt(max(1.0 - t1 * t1, 0.0)), 60.0);
+            float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 12.0);
+            vec3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
+            float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0) * 0.35;
+            diffuse = diffuseColor / PI * (wrap + rim * clamp(NdotLraw + 0.4, 0.0, 1.0));
+            spec = (vec3(0.04) * s1 + tint * 0.06 * s2) * (1.0 + 1.2 * wet) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0) * furShade;
         }
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
