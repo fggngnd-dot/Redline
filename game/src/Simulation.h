@@ -20,6 +20,7 @@
 #include "nuclear/Reactor.h"
 #include "construction/Construction.h"
 #include "destruction/HeroSystem.h"
+#include "destruction/PropKnocks.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
 #include "hunting/Hunting.h"
@@ -311,6 +312,10 @@ public:
     // Breakable buildings: blown apart, rammed, falling down (destruction/).
     destruction::DestructionSystem& destruction() { return *m_destruction; }
     const destruction::DestructionSystem& destruction() const { return *m_destruction; }
+    destruction::PropKnocks& propKnocks() { return *m_propKnocks; }
+    int knockPropsNear(float radius); // knocks over the street furniture round Teo as a car would (dev, --knock-props)
+    std::vector<destruction::PropKnockEvent> takePropKnockEvents() { return std::exchange(m_propKnockEvents, {}); }
+    const destruction::PropKnocks& propKnocks() const { return *m_propKnocks; }
     // Dev menu / --house-fire: a fire in the nearest breakable building's
     // nearest room (within `reach` m). False if there's none.
     bool setNearestBuildingOnFire(float reach, bool accelerant = false);
@@ -477,6 +482,9 @@ private:
     void readDice(SimInput& input); // (dice/DiceSim.cpp)
     void stepDice();
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
+    std::unique_ptr<destruction::PropKnocks> m_propKnocks;
+    void stepPropKnocks();
+    std::vector<destruction::PropKnockEvent> m_propKnockEvents;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
@@ -564,6 +572,8 @@ private:
     std::unique_ptr<stealth::Stealth> m_stealth;
     float m_daylight = 1.0f;
     double m_powerShotsUpTo = -1.0;
+    double m_buildingShotsUpTo = -1.0; // gunfire already handed to the buildings (stepBuildingShots)
+    void stepBuildingShots();
     double m_boatShotsUpTo = -1.0;
     bool m_toldLeak = false, m_toldEngine = false;
     uint32_t m_prowlIncident = 0;
