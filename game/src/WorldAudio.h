@@ -208,6 +208,8 @@ private:
     std::shared_ptr<redline::audio::LoopVoice> m_smokeAlarm; // a house's detectors, heard from outside
     std::vector<redline::audio::ClipPtr> m_windowOut;
     std::vector<redline::audio::ClipPtr> m_glassBreak, m_glassShards;
+    std::vector<redline::audio::ClipPtr> m_propKnock, m_propClatter; // street furniture knocked over
+    std::shared_ptr<redline::audio::LoopVoice> m_hydrantGush;          // the nearest sheared hydrant pouring
     std::vector<redline::audio::ClipPtr> m_bang, m_bangFar, m_clatter;
     struct Clatter {
         glm::vec3 at{0.0f};

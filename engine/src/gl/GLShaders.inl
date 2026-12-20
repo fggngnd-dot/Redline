@@ -982,6 +982,10 @@ vec4 windowLight(float building, vec2 cell, float night, float t)
 
 vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float night, out float lit)
 {
+    // The room kind rides in the seed's whole part (see buildings::roomCode):
+    // 0 a flat, 1 offices, 2 a shop, 3 a warehouse, 4 a hotel room, 5 a loft.
+    float kind = floor(seed);
+    seed = fract(seed);
     vec3 dp1 = dFdx(P), dp2 = dFdy(P);
     vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
     float det = duv1.x * duv2.y - duv1.y * duv2.x;
@@ -990,6 +994,9 @@ vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float nigh
     vec3 right = normalize(Tu), down = normalize(Tv);
     vec3 d = -V;
     float depth = 3.5 + 2.5 * fract(seed * 7.13);
+    if (kind == 1.0) depth = 6.0 + 4.0 * fract(seed * 7.13);      // open-plan floors run deep
+    else if (kind == 3.0) depth = 10.0 + 8.0 * fract(seed * 7.13); // warehouse halls deeper still
+    else if (kind == 5.0) depth = 6.0 + 3.0 * fract(seed * 7.13);
     vec3 rd = vec3(dot(d, right) / size.x, dot(d, down) / size.y, dot(d, -N) / depth);
     vec3 ro = vec3(clamp(uv, 0.0, 1.0), 0.0);
     vec3 safeRd = vec3(abs(rd.x) > 1e-5 ? rd.x : 1e-5, abs(rd.y) > 1e-5 ? rd.y : 1e-5, abs(rd.z) > 1e-5 ? rd.z : 1e-5);
@@ -1021,14 +1028,101 @@ vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float nigh
         shade = 0.75;
         if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && fract(seed * 9.7) > 0.4) c = vec3(0.25, 0.2, 0.18);
     }
+    // Each kind of room dressed its own way (h: where the view ray leaves the room box,
+    // x across, y down from the top of the window, z into the room).
+    vec3 lampTint = vec3(1.0);
+    if (kind == 1.0) {          // offices: pale walls, grey carpet, ceiling panels, desks and screens
+        lampTint = vec3(0.86, 0.94, 1.08) * 0.45; // many panels, each dim: no blown-out glare
+        if (t == tExit.z) {
+            c = vec3(0.80, 0.81, 0.80);
+            float cell = fract(h.x * size.x * 0.6);
+            if (h.y > 0.62 && h.y < 0.8) c = vec3(0.42, 0.44, 0.47);                      // partitions
+            if (h.y > 0.55 && h.y < 0.64 && cell > 0.2 && cell < 0.5) c = vec3(0.05, 0.06, 0.08); // screens
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = mix(vec3(0.30, 0.32, 0.36), vec3(0.38, 0.35, 0.30), step(0.6, fract(seed * 2.3)));
+            c *= 0.92 + 0.08 * step(0.5, fract(h.x * size.x * 2.0 + floor(h.z * 8.0) * 0.5));
+        } else if (t == tExit.y) {
+            vec2 g = fract(vec2(h.x * size.x / 1.2, h.z * 6.0));
+            c = (g.x > 0.15 && g.x < 0.85 && g.y > 0.3 && g.y < 0.7) ? vec3(1.6, 1.65, 1.7) : vec3(0.82);
+        } else {
+            c = vec3(0.76, 0.77, 0.76);
+            if (h.y > 0.62 && fract(h.z * 4.0) < 0.7) c = vec3(0.42, 0.44, 0.47);
+        }
+    } else if (kind == 2.0) {   // a shop: bright, shelves of stock on the back wall
+        lampTint = vec3(1.05, 1.03, 0.98) * 0.5;
+        if (t == tExit.z || (t != tExit.y && h.z > 0.6)) {
+            float shelf = fract(h.y * 5.0);
+            vec3 stock = vec3(fract(floor(h.x * size.x * 3.0) * 0.37 + seed), fract(floor(h.x * size.x * 3.0) * 0.61 + seed * 2.0), 0.5);
+            c = shelf < 0.12 ? vec3(0.85) : mix(vec3(0.75, 0.3, 0.2), vec3(0.2, 0.45, 0.75), stock.x) * (0.6 + 0.5 * stock.y);
+            if (h.y < 0.25) c = vec3(0.92, 0.92, 0.9);
+        } else if (t == tExit.y && rd.y > 0.0) {
+            vec2 g = fract(vec2(h.x * size.x, h.z * 4.0));
+            c = vec3(0.78, 0.77, 0.74) * (0.9 + 0.1 * step(0.04, min(g.x, g.y)));
+        } else if (t == tExit.y) {
+            c = fract(h.z * 3.0) < 0.2 ? vec3(1.7) : vec3(0.9);
+        } else {
+            c = vec3(0.9, 0.9, 0.88);
+        }
+    } else if (kind == 3.0) {   // a warehouse: concrete, steel racking, sodium high-bays
+        lampTint = vec3(1.1, 0.85, 0.55);
+        if (t == tExit.z) {
+            c = vec3(0.36, 0.27, 0.22);
+            float bay = fract(h.x * size.x / 2.7);
+            if (h.y > 0.2) c = bay < 0.06 ? vec3(0.8, 0.35, 0.08) : (fract(h.y * 4.0) < 0.1 ? vec3(0.2, 0.35, 0.6) : vec3(0.5, 0.38, 0.24) * (0.7 + 0.3 * fract(bay * 7.0)));
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = vec3(0.48, 0.47, 0.45);
+            if (abs(h.x - 0.5) < 0.04) c = vec3(0.7, 0.6, 0.1); // a painted aisle line
+        } else if (t == tExit.y) {
+            c = fract(h.z * 3.0) < 0.12 ? vec3(0.15) : vec3(0.32, 0.31, 0.3);
+        } else {
+            c = vec3(0.34, 0.33, 0.32);
+        }
+    } else if (kind == 4.0) {   // a hotel room: wallpaper, carpet, the bed against the back wall
+        lampTint = vec3(1.1, 0.92, 0.72);
+        vec3 paper = mix(vec3(0.72, 0.62, 0.46), vec3(0.55, 0.6, 0.58), step(0.5, fract(seed * 3.7)));
+        if (t == tExit.z) {
+            c = paper * (0.92 + 0.08 * step(0.5, fract(h.x * size.x * 4.0)));
+            if (abs(h.x - 0.5) < 0.32 && h.y > 0.5 && h.y < 0.68) c = vec3(0.25, 0.16, 0.1); // headboard
+            if (abs(h.x - 0.5) < 0.3 && h.y >= 0.68) c = vec3(0.92, 0.9, 0.86);               // bedding
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = mix(vec3(0.42, 0.12, 0.12), vec3(0.18, 0.2, 0.32), step(0.6, fract(seed * 2.3)));
+            if (h.z > 0.55 && abs(h.x - 0.5) < 0.3) c = vec3(0.9, 0.88, 0.84);
+        } else if (t == tExit.y) {
+            c = vec3(0.86, 0.84, 0.8);
+        } else {
+            c = paper * 0.9;
+            if (h.y > 0.72 && h.z > 0.6) c = vec3(0.3, 0.2, 0.12); // a bedside table
+        }
+    } else if (kind == 5.0) {   // a loft: bare brick, old timber floor, beams overhead
+        lampTint = vec3(1.15, 0.9, 0.62);
+        if (t == tExit.z || t != tExit.y) {
+            vec2 b = vec2(h.x * size.x * 4.0 + (t == tExit.z ? 0.0 : h.z * 6.0), h.y * size.y * 13.0);
+            b.x += 0.5 * mod(floor(b.y), 2.0);
+            c = vec3(0.52, 0.26, 0.18) * (0.85 + 0.25 * fract(sin(dot(floor(b), vec2(12.9, 78.2))) * 43758.5));
+            if (fract(b.x) < 0.06 || fract(b.y) < 0.1) c = vec3(0.62, 0.6, 0.55);
+        } else if (rd.y > 0.0) {
+            c = vec3(0.42, 0.28, 0.17) * (0.85 + 0.15 * step(0.06, fract(h.x * 5.0 * size.x)));
+        } else {
+            c = fract(h.z * 4.0) < 0.25 ? vec3(0.22, 0.15, 0.1) : vec3(0.75, 0.72, 0.66);
+        }
+    }
     float qs = floor(seed * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
     vec4 wl = windowLight(fract(qs * 3.7), vec2(floor(fract(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, uTime);
     lit = wl.a;
-    vec3 lamp = wl.rgb * 1.3;
+    if (kind == 2.0) lit = max(lit, 0.85);     // shops keep their lights on
+    else if (kind == 1.0) lit = max(lit, (1.0 - night) * 0.8); // offices lit through the working day
+    vec3 lamp = wl.rgb * 1.3 * lampTint;
+    if (kind > 0.5) lamp *= mix(1.0, 0.3, night); // whole rooms you can read at night, not glare
     float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - vec2(0.5, 0.4), h.xz - vec2(0.5, 0.4)));
     vec3 daylight = (uSkyHorizon * 0.6 + uSkyZenith * 0.4) * uAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
     vec3 light = daylight + lamp * lit * mix(0.9, 2.2, night) * lampFall;
     float blind = fract(seed * 23.9) * 0.6;
+    if (kind == 2.0 || kind == 3.0) blind = 0.0;
+    if (kind == 4.0 && (uv.x < 0.14 || uv.x > 0.86)) {
+        // Heavy hotel curtains drawn to the sides.
+        float fold = 0.8 + 0.2 * sin(uv.x * 90.0);
+        return mix(vec3(0.45, 0.1, 0.1), vec3(0.6, 0.5, 0.3), step(0.5, fract(seed * 5.3))) * fold * (daylight * 1.2 + lamp * lit * 0.7);
+    }
     if (uv.y < blind) {
         c = mix(vec3(0.82, 0.78, 0.68), vec3(0.55, 0.58, 0.6), step(0.5, fract(seed * 3.3)));
         shade = 1.0;
@@ -1776,6 +1870,20 @@ void main()
         N = normalize(mix(N, vec3(0.0, 1.0, 0.0), cover * 0.6));
         texAO = mix(texAO, 1.0, cover * 0.5);
         wet *= 1.0 - cover;
+    }
+    // Winter S6: people out in falling snow wear a dusting of it on their
+    // shoulders, hats and sleeves (stuck to the cloth, not the world, so it
+    // walks with them); they shake off what builds up, so it follows the
+    // snowfall now rather than piling up.
+    if (vNoSnow > 0.5 && vMaterial == MAT_PLAIN && !pane && uSnow.x > 0.03 && uSnow.w > 0.3 && N.y > 0.3 &&
+        !any(greaterThan(indoorLight(P), vec3(0.0)))) {
+        float fall = smoothstep(0.03, 1.2, uSnow.x) * smoothstep(0.3, 0.8, uSnow.w);
+        float flakes = valueNoise(vUV * 90.0) * 0.6 + valueNoise(vUV * 23.0) * 0.4;
+        float dust = smoothstep(0.35, 0.85, N.y) * smoothstep(0.75 - 0.45 * fall, 0.95 - 0.3 * fall, flakes) * fall;
+        albedo = mix(albedo, vec3(0.86, 0.88, 0.92), dust);
+        roughness = mix(roughness, 0.7, dust);
+        mirror *= 1.0 - dust;
+        wet *= 1.0 - dust;
     }
     // Wild grass sinks into deep snow.
     if (grassDraw && uSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, uSnow.y)) discard;

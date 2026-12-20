@@ -11,6 +11,7 @@
 #include "body/Body.h"
 #include "weather/StormDamage.h"
 #include "weather/Hail.h"
+#include "destruction/GlassSystem.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
@@ -241,6 +242,21 @@ void Simulation::stepTornadoes()
         if (speed > 38.0f)
             changeHealth(-(speed - 38.0f) * (m_playerCar ? 0.08f : 0.25f) * kStep);
     }
+    // Houses and street furniture along the track (destruction/): a few times a second.
+    m_tornadoBuildIn -= kStep;
+    if (m_tornadoBuildIn <= 0.0f) {
+        m_tornadoBuildIn = 0.25f;
+        const glm::vec3 eye = m_playerCar ? m_playerCar->current.position : m_player->feet();
+        for (const weather::Tornado& t : tor.tornadoes()) {
+            const float s = t.strength();
+            if (s < 0.1f || glm::length(glm::vec2(eye.x, eye.z) - t.pos) > 2500.0f)
+                continue;
+            const glm::vec3 c(t.pos.x, m_world->groundHeight(t.pos), t.pos.y);
+            m_destruction->windDamage(c, t.damageRadius, t.vmax * s, glm::vec3(t.vel.x, 0.0f, t.vel.y));
+            if (t.vmax * s > 35.0f)
+                m_propKnocks->knockNear(c, t.damageRadius, glm::vec3(t.vel.x * 1.5f, 10.0f, t.vel.y * 1.5f));
+        }
+    }
     // People round about see it coming (or hear it: the roar carries).
     m_tornadoShockIn -= kStep;
     if (m_tornadoShockIn <= 0.0f) {
@@ -438,6 +454,20 @@ void Simulation::stepHail()
                 if (c && m_hailDirty.count(c->id))
                     ++c->damageVersion;
         m_hailDirty.clear();
+    }
+    // Big hail breaks windows (destruction/GlassSystem): a few tries a second round the player.
+    if (hereHail >= 45.0f) {
+        m_hailGlassIn -= kStep;
+        if (m_hailGlassIn <= 0.0f) {
+            m_hailGlassIn = 0.5f;
+            for (int i = 0; i < 3; ++i) {
+                const glm::vec2 off((unit() - 0.5f) * 80.0f, (unit() - 0.5f) * 80.0f);
+                const glm::vec2 at(me.x + off.x, me.z + off.y);
+                const glm::vec3 p(at.x, m_world->groundHeight(at) + 2.0f + 10.0f * unit(), at.y);
+                if (unit() < weather::hailGlassBreak(weather::hailEnergy(hereHail)))
+                    m_destruction->glass().strike(p, 1.2f, p + glm::vec3(0.0f, 8.0f, 0.0f));
+            }
+        }
     }
     // The player out in it: every stone to the head and shoulders hurts; golf balls knock you about.
     if (!m_playerCar && m_player->state() == Player::State::OnFoot && hereHail >= 15.0f) {

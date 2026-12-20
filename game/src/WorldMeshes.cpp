@@ -20,6 +20,7 @@
 #include "roads/RoadNetwork.h"
 #include "coast/CoastFeatures.h"
 #include "buildings/Buildings.h"
+#include "buildings/Catalog.h"
 #include "weather/Felled.h"
 
 #include <algorithm>
@@ -338,7 +339,7 @@ void shopShell(MeshBuilder& mb, const Lot& lot, float baseY, int wallTexture, co
                 mb.texture = sf.plaster;
                 quadFacing(mb, f.at(a, g0, 0), f.at(b, g0, 0), f.at(b, g0, -depth), f.at(a, g0, -depth), {0, 1, 0}, glm::vec3(0.8f), Material::Plain);
                 mb.texture = -1;
-                const glm::vec3 roomInfo{glassRng.unit(), (b - a) / 4.0f, (g1 - g0) / 4.0f};
+                const glm::vec3 roomInfo{buildings::roomCode(buildings::Room::Shop, glassRng.unit()), (b - a) / 4.0f, (g1 - g0) / 4.0f};
                 const size_t first = mb.vertexCount();
                 f.rect(mb, a, b, g0, g1, -depth, roomInfo, Material::Window);
                 const glm::vec2 uvs[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
@@ -517,6 +518,7 @@ struct FacadeLook {
     bool cornice = true;
     bool fireEscape = false;
     int storefront = 0;     // 0 none, 1 glass, 2 roll-down shutters
+    buildings::Room room = buildings::Room::Flat; // what's behind the windows
 };
 
 // Everything about a building's shape that both the near and far versions
@@ -532,21 +534,28 @@ struct Massing {
     glm::vec2 roofMin{0.0f}, roofMax{0.0f};
 };
 
-FacadeLook lookFor(const Lot& lot, float density)
+FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float density)
 {
+    using buildings::Facade;
+    using buildings::Use;
     Random rng(hashOf(lot.seed, 77));
+    // The material used to be rolled here: still draw those numbers, so the
+    // rest of each building's look (tints, frames, window rhythm) keeps its seed.
+    if (rng.unit() >= 0.12f + 0.35f * density)
+        (void)rng.unit();
     const Surfaces& s = surfaces();
     FacadeLook f;
-    // Downtown leans to stone and concrete, neighbourhoods to brick.
-    const float r = rng.unit();
-    const float stone = 0.12f + 0.35f * density;
-    if (r < stone * 0.6f) f.style = Style::Limestone;
-    else if (r < stone) f.style = Style::Concrete;
-    else {
-        const float b = rng.unit();
-        f.style = b < 0.34f ? Style::RedBrick : b < 0.55f ? Style::DarkBrick : b < 0.75f ? Style::FactoryBrick
-                : b < 0.88f ? Style::YellowBrick : Style::Plaster;
+    // The catalog picked the material from the building's use and district.
+    switch (info.facade) {
+    case Facade::RedBrick: f.style = Style::RedBrick; break;
+    case Facade::DarkBrick: f.style = Style::DarkBrick; break;
+    case Facade::FactoryBrick: f.style = Style::FactoryBrick; break;
+    case Facade::YellowBrick: f.style = Style::YellowBrick; break;
+    case Facade::Limestone: f.style = Style::Limestone; break;
+    case Facade::Plaster: f.style = Style::Plaster; break;
+    default: f.style = Style::Concrete; break;
     }
+    f.room = info.room;
     switch (f.style) {
     case Style::RedBrick: f.wall = s.brickRed; break;
     case Style::DarkBrick: f.wall = s.brickDark; break;
@@ -576,10 +585,60 @@ FacadeLook lookFor(const Lot& lot, float density)
     f.windowH = rng.range(1.7f, 2.1f);
     f.lintels = f.style != Style::Concrete && f.style != Style::Plaster;
     f.cornice = f.style != Style::Concrete || rng.chance(0.3f);
-    f.fireEscape = (f.style == Style::RedBrick || f.style == Style::DarkBrick || f.style == Style::FactoryBrick ||
-                    f.style == Style::YellowBrick) && rng.chance(0.45f);
+    const bool brickish = f.style == Style::RedBrick || f.style == Style::DarkBrick || f.style == Style::FactoryBrick ||
+                          f.style == Style::YellowBrick;
+    f.fireEscape = brickish && rng.chance(0.45f);
     f.storefront = rng.chance(0.55f) ? (rng.chance(0.25f) ? 2 : 1) : 0;
+    switch (info.use) {
+    case Use::TwoFlat:
+        f.storefront = 0; // flats from the ground up
+        f.fireEscape = false;
+        break;
+    case Use::Greystone:
+        // Stone fronts: tall windows under heavy lintels, a deep cornice.
+        f.storefront = 0;
+        f.fireEscape = false;
+        f.lintels = true;
+        f.cornice = true;
+        f.windowW = std::min(f.bay - 0.8f, 1.25f);
+        f.windowH = 2.15f;
+        f.frame = {0.92f, 0.92f, 0.9f};
+        break;
+    case Use::MixedUse:
+        f.storefront = rng.chance(0.2f) ? 2 : 1; // the shops under the flats
+        break;
+    case Use::Office:
+    case Use::Hotel:
+        f.storefront = 1; // a glass lobby
+        f.fireEscape = false;
+        break;
+    case Use::Loft:
+    case Use::Warehouse:
+        // Big steel factory sash, dark frames, no shopfronts.
+        f.storefront = 0;
+        f.windowW = f.bay - 0.6f;
+        f.windowH = info.use == Use::Loft ? 2.3f : 1.9f;
+        f.frame = {0.07f, 0.07f, 0.08f};
+        f.lintels = brickish;
+        f.fireEscape = info.use == Use::Loft && brickish;
+        break;
+    default:
+        break;
+    }
     return f;
+}
+
+// The first rolls of a lot's own random stream: how tall, and glass or not.
+// (The catalog asks too, so it runs them the same way.)
+void rollShape(Random& rng, const Lot& lot, float density, int& floors, bool& glass)
+{
+    const float tall = rng.unit();
+    floors = 1 + rng.range(1, 3) + int(std::pow(tall, 2.2f) * 45.0f * density * density);
+    if (density > 0.55f && rng.chance(0.04f)) floors += rng.range(10, 25);
+    if (lot.shop != ShopKind::None) floors = std::max(floors, 2);
+    if (lot.lowRise) floors = std::min(floors, 3);
+    glass = floors >= 14 && rng.chance(0.55f);
+    if (lot.shop != ShopKind::None) glass = false;
 }
 
 Massing massingFor(const Lot& lot, float baseY, float density)
@@ -587,15 +646,9 @@ Massing massingFor(const Lot& lot, float baseY, float density)
     // Same random sequence as the original city, so streets keep their skyline.
     Random rng(lot.seed);
     Massing m;
-    const float tall = rng.unit();
-    m.floors = 1 + rng.range(1, 3) + int(std::pow(tall, 2.2f) * 45.0f * density * density);
-    if (density > 0.55f && rng.chance(0.04f)) m.floors += rng.range(10, 25);
-    if (lot.shop != ShopKind::None) m.floors = std::max(m.floors, 2);
-    if (lot.lowRise) m.floors = std::min(m.floors, 3);
+    rollShape(rng, lot, density, m.floors, m.glass);
     m.height = kGroundH + float(m.floors - 1) * kFloorH + 0.6f;
     const float footprint = std::min(lot.x1 - lot.x0, lot.z1 - lot.z0);
-    m.glass = m.floors >= 14 && rng.chance(0.55f);
-    if (lot.shop != ShopKind::None) m.glass = false;
     m.color = pick(rng, kGlassTints);
 
     float roofY = baseY + m.height;
@@ -634,7 +687,7 @@ void windowOpening(MeshBuilder& mb, const Side& s, float u0, float u1, float v0,
     // The glass: vertex colour carries (room seed, width / 4 m, height / 4 m) for the room shader.
     mb.texture = -1;
     Random r(seed);
-    const glm::vec3 room{r.unit(), (u1 - u0) / 4.0f, (v1 - v0) / 4.0f};
+    const glm::vec3 room{buildings::roomCode(f.room, r.unit()), (u1 - u0) / 4.0f, (v1 - v0) / 4.0f};
     const size_t first = mb.vertexCount();
     s.rect(mb, u0, u1, v0, v1, -depth, room, Material::Window);
     auto& verts = mb.data().vertices;
@@ -750,7 +803,7 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
             mb.texture = -1;
             s.rect(mb, a, b, v0 + 2.55f, v0 + 3.0f, -0.15f, mullion, Material::Plain); // over the door
             // A glass door, set back in a little vestibule.
-            const glm::vec3 room{rng.unit(), (b - a) / 4.0f, 2.5f / 4.0f};
+            const glm::vec3 room{buildings::roomCode(buildings::Room::Shop, rng.unit()), (b - a) / 4.0f, 2.5f / 4.0f};
             const size_t first = mb.vertexCount();
             s.rect(mb, a + 0.1f, b - 0.1f, v0, v0 + 2.5f, -1.0f, room, Material::Window);
             auto& verts = mb.data().vertices;
@@ -767,7 +820,7 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
             s.box(mb, a + 0.1f, b - 0.1f, v0, v0 + 2.5f, -1.0f, -0.95f, mullion, Material::Plain); // door frame hint
             continue;
         }
-        const glm::vec3 room{rng.unit(), (b - a) / 4.0f, 2.45f / 4.0f};
+        const glm::vec3 room{buildings::roomCode(f.room == buildings::Room::Flat ? buildings::Room::Shop : f.room, rng.unit()), (b - a) / 4.0f, 2.45f / 4.0f};
         const size_t first = mb.vertexCount();
         s.rect(mb, a, b, v0 + 0.55f, v0 + 3.0f, -0.12f, room, Material::Window);
         auto& verts = mb.data().vertices;
@@ -851,7 +904,7 @@ void fireEscape(MeshBuilder& mb, const Side& s, float u0, float groundTop, int f
     mb.texture = -1;
 }
 
-void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng)
+void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng, bool roofDoor = false)
 {
     const glm::vec2 rmin = m.roofMin, rmax = m.roofMax;
     const float roofY = m.roofY;
@@ -867,12 +920,20 @@ void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng
             const float w = rng.range(1.0f, 2.2f), d = rng.range(1.0f, 2.2f), h = rng.range(0.8f, 1.6f);
             mb.box({ux, roofY, uz}, {ux + w, roofY + h, uz + d}, glm::vec3(0.75f), Material::Plain);
         }
-        if (rng.chance(0.5f)) { // stair / lift housing
+        if (rng.chance(0.5f) || roofDoor) { // stair / lift housing
             const float ux = rng.range(rmin.x + 1.0f, rmax.x - 5.0f), uz = rng.range(rmin.y + 1.0f, rmax.y - 5.0f);
             mb.texture = f.wall;
             mb.box({ux, roofY, uz}, {ux + 4.0f, roofY + 3.2f, uz + 4.0f}, f.tint, Material::Plain);
             mb.texture = s.roofGravel;
             mb.quadXZ(ux, uz, ux + 4.0f, uz + 4.0f, roofY + 3.21f, glm::vec3(0.8f), Material::Plain);
+            if (roofDoor) {
+                // The roof door (the RoofOnly access tier): steel, in a frame, a lamp over it.
+                mb.texture = s.metal;
+                mb.box({ux + 1.35f, roofY, uz - 0.12f}, {ux + 2.65f, roofY + 2.3f, uz + 0.02f}, glm::vec3(0.18f), Material::Plain);
+                mb.box({ux + 1.45f, roofY + 0.05f, uz - 0.14f}, {ux + 2.55f, roofY + 2.2f, uz - 0.1f}, glm::vec3(0.42f, 0.44f, 0.42f), Material::Plain);
+                mb.box({ux + 2.3f, roofY + 1.0f, uz - 0.2f}, {ux + 2.45f, roofY + 1.08f, uz - 0.14f}, glm::vec3(0.7f), Material::Plain);
+                mb.box({ux + 1.85f, roofY + 2.45f, uz - 0.22f}, {ux + 2.15f, roofY + 2.62f, uz}, glm::vec3(1.0f, 0.92f, 0.7f), Material::Plain);
+            }
         }
         // A wooden water tower on legs: a classic big-city rooftop.
         if (m.floors >= 5 && m.floors <= 16 && rng.chance(0.35f)) {
@@ -989,7 +1050,7 @@ void officePane(MeshBuilder& mb, const Side& s, float u0, float u1, float v0, fl
 {
     const size_t first = mb.vertexCount();
     mb.texture = -1;
-    s.rect(mb, u0, u1, v0, v1, d, {seed, roomSize.x / 4.0f, roomSize.y / 4.0f}, Material::Window);
+    s.rect(mb, u0, u1, v0, v1, d, {buildings::roomCode(buildings::Room::Office, seed), roomSize.x / 4.0f, roomSize.y / 4.0f}, Material::Window);
     auto& verts = mb.data().vertices;
     const glm::vec2 uvs[4] = {{uSpan.x, vSpan.y}, {uSpan.y, vSpan.y}, {uSpan.y, vSpan.x}, {uSpan.x, vSpan.x}};
     for (size_t k = 0; k < 4; ++k)
@@ -1247,11 +1308,45 @@ void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint
     mb.texture = -1;
 }
 
+// A garage door or loading bay in a ground floor (the BackGarage access
+// tier): wall round a tall opening, a roll-up door set back in it, a steel
+// header and a pair of bollards.
+void garageFront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, bool loading, uint64_t seed)
+{
+    const Surfaces& sf = surfaces();
+    Random rng(seed);
+    const float w = loading ? 4.2f : 3.2f, h = loading ? 3.7f : 2.9f, depth = 0.35f;
+    const float c = std::clamp(s.length * rng.range(0.3f, 0.7f), w * 0.5f + 0.8f, s.length - w * 0.5f - 0.8f);
+    const float a = c - w * 0.5f, b = c + w * 0.5f;
+    const float top = v0 + kGroundH;
+    mb.texture = f.wall;
+    s.rect(mb, 0.0f, a, v0, top, 0.0f, f.tint, Material::Plain);
+    s.rect(mb, b, s.length, v0, top, 0.0f, f.tint, Material::Plain);
+    s.rect(mb, a, b, v0 + h, top, 0.0f, f.tint, Material::Plain);
+    // Reveals.
+    quadFacing(mb, s.at(a, v0, 0), s.at(a, v0 + h, 0), s.at(a, v0 + h, -depth), s.at(a, v0, -depth), s.t, f.tint, Material::Plain);
+    quadFacing(mb, s.at(b, v0, 0), s.at(b, v0 + h, 0), s.at(b, v0 + h, -depth), s.at(b, v0, -depth), -s.t, f.tint, Material::Plain);
+    // The roll-up door, painted.
+    const glm::vec3 paint[] = {{0.55f, 0.56f, 0.55f}, {0.25f, 0.32f, 0.42f}, {0.48f, 0.16f, 0.12f}, {0.85f, 0.84f, 0.78f}};
+    mb.texture = sf.shutter;
+    s.rect(mb, a, b, v0, v0 + h, -depth, paint[rng.next() % 4], Material::Plain);
+    // Steel header over the opening and the door's coil box.
+    mb.texture = sf.metal;
+    s.box(mb, a - 0.15f, b + 0.15f, v0 + h, v0 + h + 0.28f, 0.0f, 0.06f, glm::vec3(0.22f), Material::Plain);
+    s.box(mb, a, b, v0 + h - 0.3f, v0 + h, -depth, -depth + 0.18f, glm::vec3(0.35f), Material::Plain);
+    // Bollards either side (painted yellow at loading bays).
+    const glm::vec3 bollard = loading ? glm::vec3(0.85f, 0.7f, 0.1f) : glm::vec3(0.3f);
+    for (float u : {a - 0.35f, b + 0.35f})
+        s.box(mb, u - 0.11f, u + 0.11f, v0, v0 + 1.0f, 0.15f, 0.37f, bollard, Material::Plain);
+    mb.texture = -1;
+}
+
 void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float baseY, float density, bool far)
 {
     far = far || g_midDetail; // a few blocks away the window geometry is a few pixels: the shader paints it
     const Massing m = massingFor(lot, baseY, density);
-    FacadeLook f = lookFor(lot, density);
+    const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
+    FacadeLook f = lookFor(lot, info, density);
     const bool highRise = m.floors >= 10;
     if (highRise) {
         // High-rises: bigger windows between strong vertical piers, which
@@ -1300,6 +1395,15 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
     int firstStreet = -1;
     for (int i = 0; i < 4 && firstStreet < 0; ++i)
         if (street[i]) firstStreet = i;
+    // The access tier shows on the outside: a garage door or loading bay where
+    // you can drive in, a fire escape (and a roof door) where you can get up top.
+    int garageSide = -1;
+    const bool loading = info.use == buildings::Use::Warehouse || info.use == buildings::Use::Loft;
+    if (info.access == buildings::Access::BackGarage)
+        garageSide = loading ? firstStreet : info.sideStreet;
+    const bool roofAccess = info.access == buildings::Access::RoofOnly;
+    if (roofAccess && f.style != Style::Limestone && f.style != Style::Concrete && f.style != Style::Plaster)
+        f.fireEscape = true;
 
     for (size_t ti = 0; ti < m.tiers.size(); ++ti) {
         const Massing::Tier& t = m.tiers[ti];
@@ -1314,7 +1418,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             if (base) {
                 // Ground floor.
                 const bool shopSide = lot.shop != ShopKind::None;
-                if (shopSide) {
+                if (i == garageSide && !shopSide && s.length > 7.5f) {
+                    garageFront(mb, s, v, f, loading, hashOf(lot.seed, 95, i));
+                } else if (shopSide) {
                     // shopShell builds the shop's own walls and door at ground level.
                 } else if (front && f.storefront > 0) {
                     storefront(mb, s, v, f, hashOf(lot.seed, 91, i));
@@ -1380,7 +1486,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             mb.quadXZ(t.min.x, t.min.y, t.max.x, t.max.y, t.y1 + 0.03f, glm::vec3(1.0f), Material::Plain);
         }
     }
-    rooftop(mb, m, f, rng);
+    rooftop(mb, m, f, rng, roofAccess);
     if (lot.shop != ShopKind::None) {
         // The slab over the shop: the upper walls start there.
         shopShell(mb, lot, baseY, f.wall, f.tint);
@@ -1647,6 +1753,14 @@ void distantLampSprites(MeshBuilder& mb, const World& world, int bx, int bz)
     }
 }
 
+LotShape lotShape(const Lot& lot, float density)
+{
+    Random rng(lot.seed);
+    LotShape out;
+    rollShape(rng, lot, density, out.floors, out.glass);
+    return out;
+}
+
 redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int layer)
 {
     MeshBuilder mb;
@@ -1761,8 +1875,8 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
     MeshBuilder boxes;
     for (const StreetProp& p : props) {
         glm::vec3 lo, hi;
-        if (!streetPropCollider(p, lo, hi))
-            continue;
+        if (!streetPropCollider(p, lo, hi) || streetPropKnocked(p))
+            continue; // (knocked over: a loose body now, see destruction/PropKnocks)
         bool crushed = false;
         for (const glm::vec4& f : fallen)
             crushed = crushed || (hi.x > f.x && lo.x < f.z && hi.z > f.y && lo.z < f.w);
@@ -2279,7 +2393,7 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
         return false;
     if (!out)
         return true;
-    const FacadeLook f = lookFor(lot, block.density);
+    const FacadeLook f = lookFor(lot, buildings::catalogEntry(block, lot), block.density);
     destruction::StructureSpec& spec = *out;
     g_openings = &spec.openings; // walk-ups: old-growth joists and brick (not engineered)
     spec = {};
@@ -2290,7 +2404,8 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
     spec.hi = {lot.x1 + 0.5f, lot.z1 + 0.5f};
     spec.topY = baseY + m.height;
     WallLook w;
-    w.mat = (f.style == Style::Concrete || f.style == Style::Limestone) ? StructMat::Concrete : StructMat::Brick;
+    // Greystones and other stone-fronted walk-ups are load-bearing brick behind a limestone face.
+    w.mat = f.style == Style::Concrete ? StructMat::Concrete : StructMat::Brick;
     w.outside = {f.wall, f.tint, redline::Material::Plain};
     w.inside = {s.plaster, glm::vec3(0.85f, 0.84f, 0.8f), redline::Material::Plain};
     w.edge = w.outside;
