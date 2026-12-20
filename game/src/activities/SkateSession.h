@@ -66,6 +66,8 @@ public:
     glm::vec3 toWorld(glm::vec2 local, float z = 0.0f) const;
     glm::vec3 worldDir(glm::vec3 local) const; // plaza (x, y, z up) to a world direction
     glm::vec3 shop() const { return m_shop; }
+    // Which way the rider's been going along the ground (world, flat): held through the air, where a camera should stay.
+    glm::vec3 travelDirection() const { return m_travel; }
 
     int sessionPoints() const { return m_session; }
     int bestCombo() const { return m_best; }
@@ -90,6 +92,7 @@ private:
     bool findPlaza(const Simulation& sim, const PlaceSystem& places);
 
     bool m_hasPlaza = false, m_riding = false, m_rented = false, m_beaten = false, m_frozen = false, m_anywhere = false;
+    glm::vec3 m_travel{0.0f, 0.0f, 1.0f};
     glm::vec3 m_origin{0.0f}, m_ax{1.0f, 0.0f, 0.0f}, m_ay{0.0f, 0.0f, 1.0f}, m_shop{0.0f};
     Skateboard m_board;
     float m_pushPhase = 0.0f, m_pushBlend = 0.0f, m_crouchShown = 0.0f;

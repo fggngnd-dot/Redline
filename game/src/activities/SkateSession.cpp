@@ -123,6 +123,9 @@ void SkateSession::start(Simulation& sim, bool paid)
         m_rented = true;
     }
     m_board.place(kDropIn, kDropInHeading);
+    m_travel = boardNose();
+    m_travel.y = 0.0f;
+    m_travel = glm::normalize(m_travel);
     m_riding = true;
     m_frozen = false;
     m_pushPhase = m_pushBlend = 0.0f;
@@ -252,13 +255,14 @@ void SkateSession::poseTeo(Simulation& sim, const SkateInput& in, float dt)
         const glm::vec2 d2 = b.bailDirection();
         const glm::vec3 throwDir = glm::normalize(worldDir({d2.x, d2.y, 0.0f}));
         const glm::vec3 side = glm::normalize(glm::cross(glm::vec3(0, 1, 0), throwDir));
-        // Lying on the back, head toward where he was thrown.
-        const glm::quat lying = glm::quat_cast(glm::mat3(side, throwDir, glm::vec3(0, 1, 0)));
+        // Down on his back, rolled across the line he was going (a slam ends sideways, sliding on hip and shoulder).
+        const glm::vec3 skyward(0.0f, 1.0f, 0.0f);
+        const glm::quat lying = glm::quat_cast(glm::mat3(glm::cross(side, skyward), side, skyward));
         const float down = t < 0.45f ? smooth(t / 0.45f) : t < 1.05f ? 1.0f : 1.0f - smooth((t - 1.05f) / 0.55f);
         rot = glm::slerp(rot, lying, down);
         const glm::vec3 ground = boardPosition();
         const glm::vec3 standHips = ground + glm::vec3(0.0f, kDeckTop + reach, 0.0f);
-        const glm::vec3 lyingHips = ground + glm::vec3(0.0f, 0.14f, 0.0f) - throwDir * 0.2f;
+        const glm::vec3 lyingHips = ground + glm::vec3(0.0f, 0.14f, 0.0f) - side * 0.35f;
         hips = glm::mix(standHips, lyingHips, down);
         // Limbs: arms flung out, knees up as he lands, then curled to get up.
         const float flail = std::sin(t * 17.0f) * (t < 0.5f ? 0.5f : 0.08f);
@@ -365,6 +369,12 @@ void SkateSession::update(Simulation& sim, const PlaceSystem& places, const Skat
     in.crouch = keys.crouch;
     in.flip = keys.flip;
     handle(m_board.step(in, dt), now);
+    if (m_board.mode() == Skateboard::Mode::Rolling || m_board.mode() == Skateboard::Mode::Grind) {
+        glm::vec3 v = worldDir(m_board.velocity());
+        v.y = 0.0f;
+        if (glm::length(v) > 0.6f)
+            m_travel = glm::normalize(v);
+    }
     poseTeo(sim, in, dt);
     switch (m_board.mode()) {
     case Skateboard::Mode::Rolling: m_prompt = "W push  S drag  A/D carve  Space ollie  F off"; break;

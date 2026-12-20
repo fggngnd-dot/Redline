@@ -123,15 +123,10 @@ bool SkateView::camera(const SkateSession& s, float dt, glm::vec3& position, glm
     }
     const Skateboard& b = s.board();
     const glm::vec3 at = s.boardPosition();
-    // Follow the way it's travelling (the nose when still, or the last good direction in the air).
-    glm::vec3 v = s.worldDir(b.velocity());
-    v.y = 0.0f;
-    if (glm::length(v) > 0.6f && b.mode() != Skateboard::Mode::Bail)
-        m_dir = glm::normalize(glm::mix(m_dir, glm::normalize(v), m_camInit && dt > 0.0f ? std::min(1.0f, dt * 3.0f) : 1.0f));
-    else if (!m_camInit) {
-        const glm::vec3 n = s.boardNose();
-        m_dir = glm::normalize(glm::vec3(n.x, 0.0f, n.z) * (b.fakie() ? -1.0f : 1.0f));
-    }
+    // Follow the way it's been travelling along the ground: through an air the filmer holds the angle from
+    // takeoff (off a quarter pipe: down on the flat, looking up at the lip).
+    const glm::vec3 want = s.travelDirection();
+    m_dir = (!m_camInit || dt <= 0.0f) ? want : glm::normalize(glm::mix(m_dir, want, std::min(1.0f, dt * 3.0f)) + glm::vec3(1e-4f, 0.0f, 0.0f));
     // A filmer's follow line: behind and above; on the ramps it rides up with the board but not into the air.
     const float ground = b.mode() == Skateboard::Mode::Air ? std::min(at.y, s.toWorld({0, 0}).y + 1.4f) : at.y;
     glm::vec3 wantAt = glm::vec3(at.x, ground, at.z) - m_dir * 3.6f + glm::vec3(0.0f, 1.8f, 0.0f);
@@ -167,7 +162,7 @@ void SkateView::drawHud(redline::OverlayCanvas& hud, glm::ivec2 size, const Skat
     const Rgba pink{1.0f, 0.24f, 0.65f, 1.0f}, teal{0.18f, 0.92f, 0.85f, 1.0f};
     if (!s.line().empty() && now - s.lineTime() < 4.5f && now >= s.lineTime()) {
         const float a = std::clamp((s.lineTime() + 4.5f - now) * 2.0f, 0.0f, 1.0f);
-        hud.shadowedText(s.line(), {mid, float(size.y) - 300.0f * k}, 30.0f * k, Rgba::white(a), TextAlign::Center);
+        hud.shadowedText(s.line(), {mid, s.riding() ? 200.0f * k : float(size.y) - 300.0f * k}, 28.0f * k, Rgba::white(a), TextAlign::Center); // under the strip while riding
     }
     if (!s.prompt().empty()) {
         const float px = 24.0f * k, w = hud.textWidth(s.prompt(), px) + 40.0f * k, y = float(size.y) - 150.0f * k;
