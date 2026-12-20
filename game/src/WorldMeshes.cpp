@@ -19,6 +19,7 @@
 #include "roads/RoadMeshes.h"
 #include "roads/RoadNetwork.h"
 #include "coast/CoastFeatures.h"
+#include "airport/Airport.h"
 #include "buildings/Buildings.h"
 #include "buildings/Catalog.h"
 
@@ -1752,6 +1753,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             cellGround(mb, world, bx, bz, far);
             powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
             world.coast().buildForBlock(mb, world, bx, bz, far);
+            world.airport().buildForBlock(mb, bx, bz, far, g_buildingCollision);
             if ((layer == LayerMid || far) && !g_buildingCollision)
                 distantLampSprites(mb, world, bx, bz);
             switch (plan.kind) {

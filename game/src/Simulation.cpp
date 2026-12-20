@@ -374,7 +374,10 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
         geo.inRiver = [w](glm::vec2 p) {
             const RiverInfo r = w->island().river(p);
-            return r.distance < r.halfWidth;
+            if (r.distance < r.halfWidth)
+                return true;
+            // The Neverglades' sloughs and ponds: sheltered, flat calm water.
+            return w->island().glades(p).wet > 0.5f && w->island().shoreDistance(p) > 0.0f;
         };
         geo.halfSize = w->sizeMetres() * 0.5f;
         geo.stillLevel = kWaterLevel;

@@ -32,6 +32,11 @@ enum class FeatureKind {
     DuneWalkover,   // a boardwalk from `at` (behind the dunes) out over them, `size` metres long
     SandFence,      // a run of slatted fence along the dune foot, `size` metres long, across `seaward`
     BeachUmbrellas, // a cluster of umbrellas and towels round `at`; `size` = how many
+    // The Neverglades (map milestone 8, coast/GladesFeatures.cpp).
+    AirboatDock,  // a floating dock on the Cedar River at Pike's Landing; `seaward` = toward the water, `size` = length
+    LookoutTower, // the Grassriver Lookout: concrete tower with a spiral ramp; `size` = deck height
+    Chickee,      // a thatched camping platform on stilts over a slough; `size` = 1 single, 2 double
+    MissileSite,  // the abandoned missile battery on its filled hammock; `size` = half size
 };
 
 struct Feature {
