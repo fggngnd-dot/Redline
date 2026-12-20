@@ -336,6 +336,7 @@ bool writeRadioDemo(const std::string& path)
 //   --shove-player-at N S      shove the player sideways at S m/s worth (stagger, or down)
 //   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
+//   --charge KG                ...as a high-explosive charge of KG kg TNT (grenade 0.25, rocket 0.7, car bomb 200)
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
@@ -505,6 +506,8 @@ struct Options {
     int walk = 0;
     long ragdollAt = -1;
     long blastAt = -1;
+    float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
+    std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
@@ -777,6 +780,11 @@ Options parseOptions(int argc, char** argv)
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
+            o.chargeKg = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2000.0f);
+        } else if (!std::strcmp(argv[i], "--blast-spot") && i + 2 < argc) {
+            o.blastSpot = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
         } else if (!std::strcmp(argv[i], "--blast-ahead") && i + 1 < argc) {
             o.blastAhead = std::clamp(std::strtof(argv[++i], nullptr), 1.0f, 200.0f);
         } else if (!std::strcmp(argv[i], "--fall") && i + 1 < argc) {
@@ -1602,6 +1610,8 @@ int run(int argc, char** argv)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
     sim.trafficEnabled = opt.traffic;
     sim.blastAhead = opt.blastAhead;
+    sim.blastSpot = opt.blastSpot;
+    sim.blastChargeKg = opt.chargeKg;
     sim.pedestriansEnabled = opt.people;
     sim.setTime(opt.clock);
 
@@ -4288,7 +4298,7 @@ int run(int argc, char** argv)
                 in.crouch = true;
             in.jump = window.wasKeyPressed(redline::Key::Space);
             in.toggleRagdoll = window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat());
-            in.dropProp = window.wasKeyPressed(redline::Key::G);
+            in.dropProp = window.wasKeyPressed(redline::Key::G) && !sandbox::combat::CombatView::detonateKeyTaken(sim.combat());
             if (opt.walk > 0) {
                 in.move.y = 1.0f;
                 in.walk = opt.walk == 1;
@@ -5899,7 +5909,7 @@ int run(int argc, char** argv)
                     trauma.felt(e.position, viewPos, 0.12f, 30.0f);
                 }
                 const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
-                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : 4;
+                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }
