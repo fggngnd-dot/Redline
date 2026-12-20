@@ -1,0 +1,25 @@
+{
+  "_about": "Lambo-Not Revulto: the V12 supercar. A low wedge with a sharp crease down each side, thin lamps with LED cells and a split DRL, a closed nose over big honeycomb intakes, a carbon splitter, side intakes ahead of the rear wheels, louvres on the engine cover, a wing, a diffuser and hexagonal tips up high.",
+  "charLine": 0.5,
+  "charSharp": 0.95,
+  "rockerSharp": 0.85,
+  "head": {"x": 0.68, "y": 0.04, "rx": 0.22, "ry": 0.026, "p": 7.0, "sweep": 0.05, "taper": 0.45, "projectors": 0,
+           "leds": 3, "drl": "c", "indicatorStrip": false},
+  "tail": {"x": 0.0, "y": 0.07, "rx": 0.92, "ry": 0.03, "p": 9.0, "sweep": 0.0, "taper": 0.0, "bar": true},
+  "grille": {"rx": 0.3, "top": 0.2, "bottom": 0.26, "p": 6.0, "pattern": "closed", "chromeSurround": false},
+  "intake": {"rx": 0.9, "y": 0.05, "ry": 0.07, "p": 5.0},
+  "fogs": false,
+  "plateFront": false,
+  "spoiler": false,
+  "interior": "red",
+  "decor": "carbon",
+  "aero": {
+    "splitter": true,
+    "sideIntakes": true,
+    "louvres": true,
+    "diffuser": true,
+    "wing": {"back": 0.3, "height": 0.24, "span": 0.44, "chord": 0.26, "angle": 10.0},
+    "hexExhaust": 2,
+    "exhaustY": 0.56
+  }
+}

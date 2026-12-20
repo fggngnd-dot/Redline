@@ -1,4 +1,5 @@
 #include "destruction/BlastMarks.h"
+#include "destruction/Craters.h"
 
 #include "destruction/Blast.h"
 
@@ -186,7 +187,8 @@ void BlastMarks::clear()
     ++m_version;
 }
 
-void BlastMarks::cards(const std::vector<BlastMark>& marks, int layer, const glm::vec3& origin, redline::MeshData& out)
+void BlastMarks::cards(const std::vector<BlastMark>& marks, int layer, const glm::vec3& origin, redline::MeshData& out,
+                       const std::vector<GroundCrater>* craters)
 {
     for (const BlastMark& m : marks) {
         const glm::vec3 n = m.normal;
@@ -202,21 +204,49 @@ void BlastMarks::cards(const std::vector<BlastMark>& marks, int layer, const glm
         const float inset = 2.0f / 1024.0f;
         const float u0 = float(cell % 2) * 0.5f + inset, u1 = float(cell % 2 + 1) * 0.5f - inset;
         const float v0 = float(cell / 2) * 0.5f + inset, v1 = float(cell / 2 + 1) * 0.5f - inset;
-        const glm::vec3 corners[4] = {p - ra * h - rb * h, p + ra * h - rb * h, p + ra * h + rb * h, p - ra * h + rb * h};
-        const glm::vec2 uvs[4] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
-        const uint32_t base = uint32_t(out.vertices.size());
-        for (int k = 0; k < 4; ++k) {
-            redline::Vertex v{};
-            v.position = corners[k];
-            v.normal = n;
-            v.color = m.tint;
-            v.material = float(Material::Decal);
-            v.uv = uvs[k];
-            v.layer = float(layer);
-            out.vertices.push_back(v);
-            out.bounds.include(corners[k]);
-        }
-        out.indices.insert(out.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        // On the ground over a crater: a grid of little cards that follows its
+        // rim and leaves the hole bare.
+        std::vector<const GroundCrater*> under;
+        if (craters && n.y > 0.7f)
+            for (const GroundCrater& g : *craters)
+                if (glm::length(glm::vec2(m.position.x, m.position.z) - g.centre) < craterReach(g) + h * 1.42f)
+                    under.push_back(&g);
+        const int grid = under.empty() ? 1 : 14;
+        for (int gy = 0; gy < grid; ++gy)
+            for (int gx = 0; gx < grid; ++gx) {
+                const float s0 = float(gx) / float(grid), s1 = float(gx + 1) / float(grid);
+                const float t0 = float(gy) / float(grid), t1 = float(gy + 1) / float(grid);
+                const glm::vec2 st[4] = {{s0, t0}, {s1, t0}, {s1, t1}, {s0, t1}};
+                glm::vec3 corners[4];
+                bool hole = false;
+                for (int k = 0; k < 4; ++k) {
+                    corners[k] = p + ra * (h * (st[k].x * 2.0f - 1.0f)) + rb * (h * (st[k].y * 2.0f - 1.0f));
+                    const glm::vec2 w{corners[k].x + origin.x, corners[k].z + origin.z};
+                    for (const GroundCrater* g : under) {
+                        bool inside = false;
+                        const float drop = craterDrop(*g, w, &inside);
+                        if ((inside && g->stage != GroundCrater::Stage::Patched) || underPlates(*g, w))
+                            hole = true;
+                        if (glm::length(w - g->centre) < craterReach(*g))
+                            corners[k].y -= drop;
+                    }
+                }
+                if (hole)
+                    continue;
+                const uint32_t base = uint32_t(out.vertices.size());
+                for (int k = 0; k < 4; ++k) {
+                    redline::Vertex v{};
+                    v.position = corners[k];
+                    v.normal = n;
+                    v.color = m.tint;
+                    v.material = float(Material::Decal);
+                    v.uv = {glm::mix(u0, u1, st[k].x), glm::mix(v1, v0, st[k].y)};
+                    v.layer = float(layer);
+                    out.vertices.push_back(v);
+                    out.bounds.include(corners[k]);
+                }
+                out.indices.insert(out.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+            }
     }
 }
 
