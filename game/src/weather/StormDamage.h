@@ -79,6 +79,10 @@ struct Downed {
     float since = 0.0f;        // seconds since it started to go
     float outOfSight = 0.0f;   // seconds the player has been far from it (self-clearing)
     bool restChecked = false;  // the game has looked for what it lands on (checkRests)
+    // A crew's progress on it (city/StormCrews.cpp). Trees: 0 as it fell .. 0.5 limbed (the crown
+    // fed through the chipper, the bare trunk left) .. 1 bucked into rounds. Not saved: a crew
+    // coming back after a load starts over.
+    float worked = 0.0f;
     // What it looks like.
     uint64_t seed = 0;         // street trees: broadleafTree's seed
     float size = 1.0f;         // street trees: broadleafTree's size
@@ -205,7 +209,9 @@ public:
         glm::vec3 at{0.0f};
         uint32_t key = 0;        // the manhole's own (ManholeOpen)
         float since = 0.0f, outOfSight = 0.0f;
+        float lidBack = 0.0f;    // ManholeOpen: a sewer crew dragging the lid back over the hole (0 where it was thrown .. 1 home)
     };
+    Mess* messById(uint32_t id);
     // Adds one (or finds the same one already there: a manhole by its key, water within 60 m). Its id.
     uint32_t reportMess(Mess::Kind kind, const glm::vec3& at, uint32_t key = 0);
     const std::vector<Mess>& messes() const { return m_messes; }
@@ -220,6 +226,13 @@ public:
     // The city's crews: a job taken in hand, and finished.
     void setCrewed(uint32_t jobId, bool crewed);
     bool finishJob(uint32_t jobId);
+    const StormJob* job(uint32_t jobId) const;
+    // A crew's hands on what fell (city/StormCrews.cpp): how far a tree's been cut up (Downed::worked),
+    // or a pole being stood back up by the line truck's winch (`angle` from upright, never past
+    // where it lay). False if it's gone.
+    Downed* downedById(uint32_t id);
+    bool setWorked(uint32_t downedId, float worked);
+    bool raisePole(uint32_t downedId, float angle);
 
     // Tests, flags, the dev menu.
     void addGust(const ForcedGust& g) { m_gusts.push_back(g); }

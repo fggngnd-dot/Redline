@@ -1436,6 +1436,8 @@ void Simulation::stepCity(const SimInput& input)
     in.construction = m_construction.get();
     in.weather = m_weather.get();
     in.tracks = &m_tracks;
+    in.storm = stormDamageEnabled ? m_storm.get() : nullptr;
+    in.floods = m_floods.get();
     in.time = m_time;
     in.browse = input.cityBrowse;
     {

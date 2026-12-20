@@ -458,6 +458,8 @@ add_library(RedlineGame STATIC
     src/city/SnowBans.cpp
     src/city/Landscapers.cpp
     src/city/StreetVendors.cpp
+    src/city/StormCrews.cpp
+    src/city/StormCrewView.cpp
     src/city/NewsCrews.cpp
     src/city/NewsView.cpp
     src/city/CityServices.h

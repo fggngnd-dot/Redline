@@ -14,6 +14,9 @@
 //     hydraulics, buckets of debris crashing into a dump truck's body
 //   * a school bus's air brakes and its doors folding open at each stop
 //   * landscapers: a walk-behind mower, a string trimmer and a backpack leaf blower
+//   * after a storm: chainsaws limbing and bucking a fallen tree, the brush chipper chewing
+//     through what's fed it, rounds of trunk thudding down, a pump truck's diesel trash pump,
+//     a manhole lid dropped back into its frame
 //   * TV news: a live truck's generator, the air compressor running its mast up, the
 //     news helicopter's blades high overhead (the police helicopter's recording)
 // The trucks' engines are the traffic's (CarAudio::traffic).
@@ -73,6 +76,11 @@ public:
     float excavatorDigGain() const { return m_exDig.level; }
     int cabDoorsHeard() const { return m_cabDoorsHeard; }   // the news helicopter
     int vendorBells() const { return m_bellsHeard; } // a paletero's handlebar bells
+    float chainsawGain() const { return m_chainsaw.level; }
+    float chipperGain() const { return m_chipper.level; }
+    float pumpGain() const { return m_pump.level; }
+    int lidClanksHeard() const { return m_clanks; }
+    int logDropsHeard() const { return m_logThuds; }
 
 private:
     struct Seen {
@@ -95,6 +103,9 @@ private:
     std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble, m_shutter, m_zip, m_lid, m_busDoor, m_bells, m_doorOpen, m_doorShut;
     Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower, m_tune, m_wheels;
     Loop m_generator, m_compressor, m_newsRotor, m_exEngine, m_exDig, m_exTracks;
+    Loop m_chainsaw, m_chainsaw2, m_chipper, m_pump;
+    std::vector<redline::audio::ClipPtr> m_manholeLid, m_logDrop;
+    int m_clankCount = -1, m_clanks = 0, m_logCount = -1, m_logThuds = 0;
     std::unordered_map<uint32_t, float> m_exDoors; // each excavator's cab door, last time
     int m_cabDoorsHeard = 0;
     std::unordered_map<uint32_t, Seen> m_seen; // by crew id

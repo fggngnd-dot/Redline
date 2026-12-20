@@ -49,6 +49,9 @@ struct Site;
 namespace sandbox::weather {
 class WeatherSystem;
 class SnowTracks;
+class StormDamage;
+class FloodField;
+struct StormJob;
 struct GroundWater;
 } // namespace sandbox::weather
 
@@ -71,6 +74,11 @@ enum class CrewKind : uint8_t {
     SnowPlow,    // Snow Command: a plow-spreader, blade down on the snow, salt flying off its spinner
     Vendor,      // a street vendor (city/StreetVendors.cpp): a cart, a cooler, a stack of papers or the ice cream truck
     News,        // a TV news live truck (city/NewsCrews.cpp): reporter and photographer, live shots near a big story
+    // After a storm (city/StormCrews.cpp): the jobs weather::StormDamage lists. Line work (live
+    // wires down, a pole to stand back up, a blown transformer) goes to the LineCrew's bucket truck.
+    Forestry,    // the Bureau of Forgetry: a chip truck towing a brush chipper, two sawyers and a feeder, for a fallen tree
+    WaterPump,   // Dept. of Water Mismanagement: a pump truck, hoses into the floodwater and out to a sewer inlet
+    Sewer,       // Dept. of Water Mismanagement: a pickup and a sewer worker with a lid hook, for a manhole lid thrown off
     Count
 };
 // The street vendors (city/StreetVendors.cpp).
@@ -302,6 +310,47 @@ struct Crew {
     int liveShots = 0, brollAt = 0;
     bool tripod = false; // the camera's up on its sticks (else on the shoulder or in the truck)
     bool playerOnAir = false; // the player's walked into this live shot
+
+    // Storm damage (city/StormCrews.cpp): the job it's on (weather::StormJob id and kind), what
+    // that's about (the fallen tree's or pole's Downed id; the span or the pole key), where, how
+    // far the work's got (0..1), and whether it's been signed off (StormDamage::finishJob).
+    uint32_t stormJob = 0;
+    uint8_t stormKind = 0;
+    uint32_t stormTarget = 0;
+    uint64_t stormSpan = 0;
+    glm::vec3 stormAt{0.0f};
+    float work = 0.0f;
+    bool stormDone = false;
+    bool relocate = false; // line crew: done here, drive on to the fallen pole's end of the span
+    int jobsDone = 0;            // storm jobs this crew's finished on this trip (a line crew stays on for the restring)
+    // Forestry: the tree's trunk lying along the ground (foot, top), the chipper running and
+    // being fed (brush in its infeed: 0..1, chewed through in a few seconds), chips blowing into
+    // the truck's box (how full: 0..1), and the brush each feeder is dragging (index = people).
+    glm::vec3 treeFoot{0.0f}, treeTop{0.0f};
+    float treeRadius = 0.2f;
+    bool chipperOn = false;
+    float infeed = 0.0f, chipBox = 0.0f;
+    std::vector<uint8_t> dragging;
+    // Line crew on storm work: a pole being stood back up (Downed id, its foot, which way it lies).
+    uint32_t poleDowned = 0;
+    // Pump truck: the suction hose's end in the water, the discharge hose's end at a sewer
+    // inlet, how much of each is laid (0..1), the pump running.
+    glm::vec2 suctionEnd{0.0f}, dischargeEnd{0.0f};
+    float suctionOut = 0.0f, dischargeOut = 0.0f;
+    bool pumping = false;
+    float pumped = 0.0f; // seconds the pump's run
+    // Sewer: the lid (where it lies, thrown off; set back = the hole's covered).
+    glm::vec2 lidAt{0.0f}; // (the hole: holeAt, as the pothole crews)
+    bool lidSet = false;
+};
+
+// A round of trunk a tree crew sawed off and left at the kerb for the log loader (Chicago's
+// crews do: a knuckle-boom truck comes for them later).
+struct LogRound {
+    glm::vec3 at{0.0f};       // the middle of its underside
+    float radius = 0.2f, length = 0.6f;
+    float yaw = 0.0f;         // its axis lies along this (rolled to the kerb)
+    double placed = 0.0;      // game hours
 };
 
 // What the plows have done to one side of a street (Snow Command, winter S4).
@@ -444,6 +493,8 @@ struct CityInput {
     int cash = 0;               // in the wallet (what the impound can take)
     construction::ConstructionSystem* construction = nullptr; // building sites to send trucks and trades to
     const weather::WeatherSystem* weather = nullptr; // snow on the roads (Snow Command)
+    weather::StormDamage* storm = nullptr;           // what the storms brought down, and the jobs to put it right
+    const weather::FloodField* floods = nullptr;     // standing water (pump trucks)
     weather::SnowTracks* tracks = nullptr;           // where the plows leave their scraped lanes and salt
     float time = 0.0f;                               // game seconds (for the marks)
     float temperature = 20.0f;  // C, at the player (the weather)
@@ -704,6 +755,34 @@ public:
     bool newsCrews = true; // trucks and the helicopter go out by themselves (off in the checks that aren't about them)
     float newsAfter = 60.0f; // seconds a story runs before a truck is sent
 
+    // ---- After a storm (city/StormCrews.cpp) ----
+    // Any hour, any weather once the wind's down: the jobs weather::StormDamage lists near the
+    // player get a crew, live wires first, then roads, then yards. ComEdy's bucket truck makes
+    // live wires safe (cuts them clear at the pole), stands a snapped pole back up with its winch
+    // and strings the line again, and hangs a new transformer where lightning blew one; the
+    // Bureau of Forgetry saws fallen trees up, chips the crown and leaves the trunk in rounds at
+    // the kerb; Water Mismanagement pumps out flooded streets and puts back manhole lids.
+    bool sendStormCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, weather::StormDamage& storm,
+                       uint32_t jobId);
+    bool stormCrews = true;      // crews go out to storm jobs by themselves
+    int maxStormCrews = 4;       // at once, all kinds
+    float stormWindCap = 17.0f;  // m/s: crews don't go up in a bucket or fell in a gale (they wait it out)
+    int treesCleared() const { return m_treesCleared; }
+    int wiresMadeSafe() const { return m_wiresMadeSafe; }
+    int linesRestrung() const { return m_linesRestrung; }
+    int polesStood() const { return m_polesStood; }
+    int transformersHung() const { return m_transformersHung; }
+    int floodsPumped() const { return m_floodsPumped; }
+    int lidsReplaced() const { return m_lidsReplaced; }
+    int lidClanks() const { return m_lidClanks; }    // a lid dropped back in its frame (CityAudio)
+    int logDrops() const { return m_logDrops; }      // a round sawn off and dropped (CityAudio)
+    const std::vector<LogRound>& logRounds() const { return m_logRounds; }
+    // What a tree crew member (c.people[i]) has in hand: 0 nothing, 1 a chainsaw (running?),
+    // 2 an armful of brush being dragged to the chipper.
+    static int forestryTool(const Crew& c, size_t i, bool* running = nullptr);
+    // The chipper's infeed and its spout over the truck's box, in the world (truck pose given).
+    static glm::vec3 chipperInfeed(const glm::vec3& truckPos, const glm::quat& truckRot, float halfLength);
+
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
     int ticketsWritten() const { return m_ticketsWritten; }
@@ -778,6 +857,18 @@ private:
     void newsSays(const Crew& c, const Pedestrian& reporter, const std::string& text);
     bool startLandscapers(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepLandscapers(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void stormDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    bool startForestry(const World& w, TrafficSystem& traffic, const weather::StormDamage& storm, const weather::StormJob& job);
+    bool parkStormLine(const World& w, Crew& c, TrafficSystem& traffic, TrafficAgent* a, glm::vec3 base);
+    bool startStormLine(const World& w, TrafficSystem& traffic, const weather::StormDamage& storm, const weather::StormJob& job);
+    bool startWaterCrew(const World& w, TrafficSystem& traffic, const weather::StormJob& job);
+    void stepForestry(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void stepStormLine(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void stepWaterPump(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void stepSewer(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    // Signs off a storm crew's job (StormDamage::finishJob), or hands it back uncrewed.
+    void stormFinish(Crew& c);
+    void stormRelease(Crew& c);
     void releaseSites(); // every site back to serving itself
     const construction::Site* siteById(uint32_t id) const;
     static uint64_t burrowKey(glm::vec2 b) { return (uint64_t(uint32_t(int32_t(std::floor(b.x * 4.0f)))) << 32) | uint32_t(int32_t(std::floor(b.y * 4.0f))); }
@@ -794,6 +885,15 @@ private:
     int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1, m_lineModel = -1, m_pickupModel = -1;
     int m_dumpModel = -1, m_mixerModel = -1, m_boomTruckModel = -1;
     int m_coronerModel = -1, m_mailModel = -1, m_busModel = -1, m_plowModel = -1;
+    // After a storm.
+    int m_chipModel = -1, m_pumpModel = -1;
+    weather::StormDamage* m_storm = nullptr;
+    const weather::FloodField* m_floods = nullptr;
+    float m_wind = 0.0f; // m/s at the player (crews wait out a gale)
+    std::unordered_set<uint32_t> m_stormClaimed; // job ids a crew's on
+    std::vector<LogRound> m_logRounds;
+    int m_treesCleared = 0, m_wiresMadeSafe = 0, m_linesRestrung = 0, m_polesStood = 0, m_transformersHung = 0;
+    int m_floodsPumped = 0, m_lidsReplaced = 0, m_lidClanks = 0, m_logDrops = 0;
     // Snow Command: each face's plowing and salting, faces a plow has taken on.
     std::unordered_map<uint64_t, FaceWinter> m_faceWinter;
     std::unordered_set<uint64_t> m_plowClaimed;

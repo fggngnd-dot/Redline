@@ -772,6 +772,48 @@ void StormDamage::setCrewed(uint32_t jobId, bool crewed)
             j.crewed = crewed;
 }
 
+StormDamage::Mess* StormDamage::messById(uint32_t id)
+{
+    for (Mess& m : m_messes)
+        if (m.id == id)
+            return &m;
+    return nullptr;
+}
+
+const StormJob* StormDamage::job(uint32_t jobId) const
+{
+    for (const StormJob& j : m_jobs)
+        if (j.id == jobId)
+            return &j;
+    return nullptr;
+}
+
+Downed* StormDamage::downedById(uint32_t id)
+{
+    for (Downed& d : m_downed)
+        if (d.id == id)
+            return &d;
+    return nullptr;
+}
+
+bool StormDamage::setWorked(uint32_t downedId, float worked)
+{
+    Downed* d = downedById(downedId);
+    if (!d)
+        return false;
+    d->worked = std::clamp(worked, 0.0f, 1.0f);
+    return true;
+}
+
+bool StormDamage::raisePole(uint32_t downedId, float angle)
+{
+    Downed* d = downedById(downedId);
+    if (!d || d->kind != DownKind::Pole || !d->landed)
+        return false;
+    d->angle = std::clamp(angle, 0.0f, d->rest);
+    return true;
+}
+
 bool StormDamage::finishJob(uint32_t jobId)
 {
     for (const StormJob& j : m_jobs) {

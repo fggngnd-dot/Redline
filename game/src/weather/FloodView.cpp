@@ -118,17 +118,18 @@ void FloodView::draw(const FloodField& flood, const std::vector<StormDamage::Mes
     }
     // Lids thrown off (by a surging manhole now, or still lying there since): tipped against
     // the kerb side of the hole, the hole open beside it.
-    const auto lid = [&](glm::vec2 at, float ground, uint32_t key, bool surging) {
+    // A sewer crew (city/StormCrews.cpp) drags it back on its hook: `back` 0 where it lay .. 1 home.
+    const auto lid = [&](glm::vec2 at, float ground, uint32_t key, bool surging, float back = 0.0f) {
         if (glm::distance(glm::vec2(viewPos.x, viewPos.z), at) > 160.0f)
             return;
         const float a = float(key & 1023u) / 1023.0f * 6.2831853f;
         const glm::vec2 side(std::cos(a), std::sin(a));
-        const glm::vec2 p = at + side * 0.75f;
-        const float tilt = 0.12f;
+        const glm::vec2 p = at + side * (0.75f * (1.0f - back));
+        const float tilt = 0.12f * (1.0f - back);
         const glm::mat3 yawM(glm::vec3(std::cos(a), 0.0f, -std::sin(a)), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(std::sin(a), 0.0f, std::cos(a)));
         const glm::mat3 tip(glm::vec3(std::cos(tilt), std::sin(tilt), 0.0f), glm::vec3(-std::sin(tilt), std::cos(tilt), 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
         out.push_back({m_lid.get(), yawM * tip, glm::vec3(p.x, ground + 0.02f, p.y)});
-        if (!surging)
+        if (!surging && back < 0.97f)
             out.push_back({m_hole.get(), glm::mat3(1.0f), glm::vec3(at.x, ground + 0.002f, at.y)});
     };
     std::vector<uint32_t> done;
@@ -138,7 +139,7 @@ void FloodView::draw(const FloodField& flood, const std::vector<StormDamage::Mes
     }
     for (const StormDamage::Mess& m : messes)
         if (m.kind == StormDamage::Mess::Kind::ManholeOpen && std::find(done.begin(), done.end(), m.key) == done.end())
-            lid({m.at.x, m.at.z}, m.at.y, m.key, false);
+            lid({m.at.x, m.at.z}, m.at.y, m.key, false, m.lidBack);
 
     if (!flood.active() || !m_sheet || m_wetCorners == 0 || flood.origin() != m_origin)
         return;

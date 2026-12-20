@@ -249,3 +249,8 @@ target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
 # digging and dumping, the tracks, the pose kept after leaving.
 add_executable(RedlineExcavatorChecks ExcavatorChecks.cpp)
 target_link_libraries(RedlineExcavatorChecks PRIVATE RedlineGame)
+
+# The crews that put a storm right: tree crews and the chipper, line crews making live wires
+# safe, standing new poles and hanging transformers, pump trucks and sewer crews.
+add_executable(RedlineStormCrewChecks StormCrewChecks.cpp)
+target_link_libraries(RedlineStormCrewChecks PRIVATE RedlineGame)

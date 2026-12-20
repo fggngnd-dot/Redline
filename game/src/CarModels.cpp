@@ -690,6 +690,27 @@ std::vector<CarDesign> makeCatalogue()
             list.push_back(d);
         }
     }
+    // ---- After a storm (city/StormCrews.cpp; after everything else so no model id moves) ----
+    { // The Bureau of Forgetry's chip truck: the medium-duty cab with a tall steel chip box (the
+      // chipper blows into it over the front), a pintle hitch for the brush chipper behind.
+        CarDesign d = rollback;
+        d.make = "Internationale";
+        d.model = "DuraStir Chip Dump";
+        d.livery = Livery::ChipTruck;
+        d.chromeTrim = false;
+        d.physics.mass = 9600.0f;
+        list.push_back(d);
+    }
+    { // Water Mismanagement's pump truck: a flatbed carrying a skid-mounted diesel trash pump,
+      // suction and lay-flat discharge hose on reels.
+        CarDesign d = rollback;
+        d.make = "Fraud";
+        d.model = "F-650 Sump-Thing Pump Truck";
+        d.livery = Livery::PumpTruck;
+        d.chromeTrim = false;
+        d.physics.mass = 9600.0f;
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -2169,6 +2190,8 @@ const glm::vec3 kSanBlue{0.06f, 0.22f, 0.52f}, kSweepOrange{0.95f, 0.38f, 0.04f}
 const glm::vec3 kDotOrange{0.93f, 0.42f, 0.05f}, kAnimalGreen{0.10f, 0.38f, 0.20f};
 // ComEdy navy.
 const glm::vec3 kComEdyNavy{0.05f, 0.12f, 0.30f};
+// The Bureau of Forgetry's green; Water Mismanagement's teal.
+const glm::vec3 kForestGreen{0.08f, 0.30f, 0.14f}, kWaterTeal{0.02f, 0.40f, 0.48f};
 // Construction yellow (the boom truck's band and crane), the mixer's red stripe.
 const glm::vec3 kBuildYellow{0.93f, 0.68f, 0.05f}, kMixRed{0.72f, 0.06f, 0.05f};
 // The medical examiner's silver band; the mail truck's stripes.
@@ -2271,6 +2294,14 @@ void paintLivery(MeshData& m, const CarDesign& d)
         case Livery::Utility:
             if (side && p.y > belt - 0.30f && p.y < belt - 0.20f)
                 c = kComEdyNavy;
+            break;
+        case Livery::ChipTruck:
+            if (side && p.y > belt - 0.38f && p.y < belt - 0.16f)
+                c = kForestGreen;
+            break;
+        case Livery::PumpTruck:
+            if (side && p.y > belt - 0.34f && p.y < belt - 0.18f)
+                c = kWaterTeal;
             break;
         case Livery::Coroner:
             if (side && p.y > belt - 0.24f && p.y < belt - 0.20f)
@@ -2814,6 +2845,108 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
         for (float x : {-hw, hw})
             for (float z : {zBack, zFront})
                 out.physics.hullPoints.push_back({x, boxY, z});
+    }
+    if (d.livery == Livery::ChipTruck) {
+        // A chip box: steel walls taller than the cab, ribbed outside, the front wall cut low so
+        // the chipper's spout can blow in over it, a hinged tailgate, a tool box under the body
+        // for the saws and fuel, a pintle hitch and safety chains on the bumper.
+        const float zFront = half - d.backlightBase - 0.15f, zBack = -half + 0.05f;
+        const float floorY = 1.15f, wallY = 3.05f;
+        const glm::vec3 steel{0.30f, 0.30f, 0.31f}, green = kForestGreen;
+        mb.box({-0.55f, 0.62f, zBack}, {0.55f, 0.92f, zFront}, black, Material::Plain); // frame rails
+        mb.box({-hw + 0.03f, floorY - 0.12f, zBack}, {hw - 0.03f, floorY, zFront}, green * 0.8f, Material::Paint);
+        for (float sx : {-1.0f, 1.0f}) {
+            const float x0 = sx > 0 ? hw - 0.08f : -hw + 0.03f, x1 = sx > 0 ? hw - 0.03f : -hw + 0.08f;
+            mb.box({x0, floorY, zBack}, {x1, wallY, zFront}, green, Material::Paint);
+            if (!far)
+                for (int i = 0; i < 6; ++i) { // stiffening ribs down the outside
+                    const float z = zBack + 0.2f + float(i) * (zFront - zBack - 0.4f) / 5.0f;
+                    const float xs = sx * (hw - 0.01f);
+                    mb.box({std::min(xs, xs + sx * 0.05f), floorY, z - 0.04f}, {std::max(xs, xs + sx * 0.05f), wallY, z + 0.04f},
+                           green * 0.85f, Material::Paint);
+                }
+            // Fender over the wheels, mud flap.
+            const float f0 = sx > 0 ? hw - 0.42f : -hw, f1 = sx > 0 ? hw : -hw + 0.42f;
+            mb.box({f0, 1.05f, -half + 0.9f}, {f1, 1.12f, -half + 2.7f}, black, Material::Plain);
+            mb.box({f0 + sx * 0.02f, 0.25f, zBack + 0.02f}, {f1, 0.95f, zBack + 0.05f}, black, Material::Plain);
+        }
+        // The front wall, full height, a cab guard lip over the top.
+        mb.box({-hw + 0.03f, floorY, zFront - 0.1f}, {hw - 0.03f, wallY + 0.15f, zFront}, green, Material::Paint);
+        mb.box({-hw + 0.03f, wallY + 0.05f, zFront}, {hw - 0.03f, wallY + 0.15f, zFront + 0.35f}, green * 0.85f, Material::Paint);
+        // The tailgate (two doors, hinged at the top), its upper part left open: the chipper's
+        // spout comes over it and blows the chips in toward the front.
+        mb.box({-hw + 0.03f, floorY, zBack - 0.06f}, {hw - 0.03f, wallY - 0.8f, zBack}, green * 0.9f, Material::Paint);
+        mb.box({-hw + 0.03f, wallY - 0.1f, zBack - 0.06f}, {hw - 0.03f, wallY, zBack}, green * 0.9f, Material::Paint); // top rail
+        for (float sx : {-1.0f, 1.0f})
+            mb.box({sx > 0 ? hw - 0.25f : -hw + 0.03f, wallY - 0.8f, zBack - 0.06f}, {sx > 0 ? hw - 0.03f : -hw + 0.25f, wallY, zBack},
+                   green * 0.9f, Material::Paint); // corner posts
+        if (!far) {
+            mb.box({-0.02f, floorY, zBack - 0.08f}, {0.02f, wallY - 0.8f, zBack - 0.05f}, black, Material::Plain);
+            // Chips heaped in the box (seen through the open back), highest at the front where they're blown.
+            mb.box({-hw + 0.1f, floorY, zBack + 0.1f}, {hw - 0.1f, floorY + 0.9f, zFront - 0.15f}, {0.62f, 0.50f, 0.32f}, Material::Plain);
+            mb.box({-hw + 0.1f, floorY + 0.9f, zFront - 1.6f}, {hw - 0.1f, floorY + 1.4f, zFront - 0.15f}, {0.58f, 0.47f, 0.30f}, Material::Plain);
+            // Saw box under the body, the hitch and chains, tail lights.
+            mb.box({hw - 0.55f, 0.55f, zFront - 1.6f}, {hw - 0.05f, 1.0f, zFront - 0.4f}, steel, Material::Metal);
+            mb.box({-0.12f, 0.55f, zBack - 0.35f}, {0.12f, 0.72f, zBack}, black, Material::Plain);
+            for (float sx : {-1.0f, 1.0f})
+                mb.box({sx * (hw - 0.3f) - 0.12f, 0.75f, zBack - 0.08f}, {sx * (hw - 0.3f) + 0.12f, 0.85f, zBack - 0.05f},
+                       {0.75f, 0.05f, 0.04f}, Material::Plain);
+        }
+        for (float x : {-hw, hw})
+            for (float z : {-half - 0.02f, zFront})
+                out.physics.hullPoints.push_back({x, 2.05f, z});
+    }
+    if (d.livery == Livery::PumpTruck) {
+        // A steel flatbed with stake sides; on it the pump skid (a diesel engine under a yellow
+        // canopy, the pump's volute and its 6-inch suction and discharge ports at the back), a
+        // fuel tank, a reel of hard suction hose and a reel of blue lay-flat discharge hose.
+        const float zFront = half - d.backlightBase - 0.2f, zBack = -half + 0.05f;
+        const float deck = 1.22f;
+        const glm::vec3 steel{0.30f, 0.30f, 0.31f}, yellow{0.90f, 0.70f, 0.08f}, teal = kWaterTeal;
+        mb.box({-0.55f, 0.62f, zBack}, {0.55f, 0.92f, zFront}, black, Material::Plain);
+        mb.box({-hw + 0.02f, deck - 0.12f, zBack}, {hw - 0.02f, deck, zFront}, steel, Material::Metal);
+        for (float sx : {-1.0f, 1.0f}) {
+            const float x0 = sx > 0 ? hw - 0.07f : -hw + 0.02f, x1 = sx > 0 ? hw - 0.02f : -hw + 0.07f;
+            mb.box({x0, deck, zBack}, {x1, deck + 0.45f, zFront}, teal, Material::Paint); // stake sides
+            const float f0 = sx > 0 ? hw - 0.42f : -hw, f1 = sx > 0 ? hw : -hw + 0.42f;
+            mb.box({f0, 1.05f, -half + 0.9f}, {f1, 1.12f, -half + 2.7f}, black, Material::Plain);
+            mb.box({f0 + sx * 0.02f, 0.25f, zBack + 0.02f}, {f1, 0.95f, zBack + 0.05f}, black, Material::Plain);
+        }
+        mb.box({-hw + 0.02f, deck, zFront - 0.1f}, {hw - 0.02f, deck + 1.0f, zFront}, teal, Material::Paint); // headboard
+        // The skid: a frame, the engine under its canopy, the radiator end grille, the pump.
+        const float sz0 = zBack + 0.35f, sz1 = zBack + 2.35f;
+        mb.box({-0.75f, deck, sz0}, {0.75f, deck + 0.12f, sz1}, black, Material::Plain);
+        mb.box({-0.65f, deck + 0.12f, sz0 + 0.55f}, {0.65f, deck + 1.25f, sz1}, yellow, Material::Paint);
+        if (!far) {
+            mb.box({-0.55f, deck + 0.25f, sz1 + 0.001f}, {0.55f, deck + 1.1f, sz1 + 0.02f}, black, Material::Plain); // grille
+            mb.box({0.35f, deck + 1.25f, sz0 + 1.2f}, {0.45f, deck + 1.65f, sz0 + 1.3f}, black, Material::Plain);   // exhaust stack
+            // The pump's volute at the back of the skid, its suction port facing back and the
+            // discharge port up and to the side.
+            mb.cylinder({0.0f, deck + 0.55f, sz0 + 0.05f}, 0.38f, 0.45f, steel, Material::Metal, 14);
+            mb.box({-0.11f, deck + 0.44f, zBack - 0.02f}, {0.11f, deck + 0.66f, sz0 + 0.1f}, steel, Material::Metal);
+            mb.box({0.30f, deck + 0.85f, sz0 + 0.1f}, {0.52f, deck + 1.05f, sz0 + 0.4f}, steel, Material::Metal);
+            // Fuel tank, hose reels (hard black suction, blue lay-flat), a tool box.
+            mb.box({-hw + 0.12f, deck, sz1 + 0.15f}, {-0.2f, deck + 0.55f, sz1 + 0.75f}, steel * 0.8f, Material::Metal);
+            const float rz = zFront - 0.75f;
+            for (float sx : {-1.0f, 1.0f}) {
+                const glm::vec3 hose = sx < 0 ? glm::vec3(0.04f) : glm::vec3(0.10f, 0.25f, 0.60f);
+                // The reel: hose wound round a drum (axle across the truck), steel flanges either side.
+                const size_t first = mb.vertexCount();
+                mb.cylinder({0.0f, -0.24f, 0.0f}, 0.40f, 0.48f, hose, Material::Plain, 16);
+                mb.cylinder({0.0f, -0.27f, 0.0f}, 0.46f, 0.03f, steel, Material::Metal, 16);
+                mb.cylinder({0.0f, 0.24f, 0.0f}, 0.46f, 0.03f, steel, Material::Metal, 16);
+                const glm::mat3 across = glm::mat3_cast(glm::angleAxis(1.5707963f, glm::vec3(0, 0, 1)));
+                mb.transformFrom(first, across, {sx * 0.55f, deck + 0.5f, rz});
+            }
+            mb.box({-hw + 0.1f, deck + 0.05f, rz - 0.1f}, {-hw + 0.14f, deck + 1.0f, rz + 0.1f}, steel, Material::Metal);
+            mb.box({hw - 0.14f, deck + 0.05f, rz - 0.1f}, {hw - 0.1f, deck + 1.0f, rz + 0.1f}, steel, Material::Metal);
+            for (float sx : {-1.0f, 1.0f})
+                mb.box({sx * (hw - 0.3f) - 0.12f, 0.80f, zBack - 0.04f}, {sx * (hw - 0.3f) + 0.12f, 0.92f, zBack - 0.01f},
+                       {0.75f, 0.05f, 0.04f}, Material::Plain);
+        }
+        for (float x : {-hw, hw})
+            for (float z : {-half - 0.02f, zFront})
+                out.physics.hullPoints.push_back({x, 2.05f, z});
     }
     if (d.livery == Livery::DumpTruck || d.livery == Livery::Mixer || d.livery == Livery::BoomTruck) {
         // Behind the cab: frame rails, rear fenders over the wheels, mud flaps, and the fixed part of

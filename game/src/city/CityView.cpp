@@ -255,6 +255,7 @@ CityView::CityView()
     buildWinterMeshes();
     buildVendorMeshes();
     buildNewsMeshes();
+    buildStormMeshes();
 }
 
 namespace {
@@ -1136,6 +1137,7 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
     drawWinter(sim, blend, viewPos, time, out);
     drawVendors(sim, blend, viewPos, time, out);
     drawNews(sim, blend, viewPos, time, out);
+    drawStormCrews(sim, blend, viewPos, time, out);
 
     // Rats, their burrows, and the baiter's bait.
     {

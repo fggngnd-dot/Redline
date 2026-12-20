@@ -179,6 +179,16 @@ StormDamageView::StormDamageView()
         m_stump = std::make_unique<redline::Mesh>(mb.data());
     }
     {
+        // A unit log (radius 1, length 1 up +Y from the foot): bark, a few branch stubs sawn
+        // flush, and the fresh saw cut at the top end pale (the crew's chainsaw, city/StormCrews.cpp).
+        MeshBuilder mb;
+        mb.cylinder(glm::vec3(0.0f), 1.0f, 1.0f, {0.27f, 0.22f, 0.17f}, Material::Plain, 10);
+        mb.cylinder(glm::vec3(0, 0.995f, 0), 0.9f, 0.012f, {0.74f, 0.62f, 0.44f}, Material::Plain, 10);
+        for (float y : {0.3f, 0.55f, 0.8f})
+            mb.cylinder(glm::vec3(0.75f, y, 0.0f), 0.32f, 0.08f, {0.68f, 0.56f, 0.4f}, Material::Plain, 6);
+        m_log = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
         MeshBuilder mb;
         mb.box(glm::vec3(-0.5f), glm::vec3(0.5f), {6.0f, 7.0f, 10.0f}, Material::Emissive, false); // blue-white, very bright
         m_spark = std::make_unique<redline::Mesh>(mb.data());
@@ -457,6 +467,17 @@ void StormDamageView::drawTornadoes(const TornadoSystem& tornadoes, const glm::v
     }
 }
 
+namespace {
+// A fallen tree as the crew limbs it (Downed::worked 0..0.5): the crown cut back toward the trunk
+// and the top shortened, in the tree's own frame (up +Y) before it's tipped over.
+glm::mat3 trimmed(const Downed& d)
+{
+    const float k = std::clamp(d.worked / 0.5f, 0.0f, 1.0f);
+    const float side = 1.0f - 0.5f * k, up = 1.0f - 0.35f * k;
+    return glm::mat3(side, 0, 0, 0, up, 0, 0, 0, side);
+}
+} // namespace
+
 void StormDamageView::draw(const StormDamage& damage, const trees::TreeLibrary& library, const glm::vec3& viewPos,
                            std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights)
 {
@@ -477,19 +498,31 @@ void StormDamageView::draw(const StormDamage& damage, const trees::TreeLibrary& 
         }
         case DownKind::StreetTree: {
             keep[d.key] = true;
-            out.push_back({streetTree(d), tip, d.foot(), still});
+            if (d.worked >= 0.5f)
+                break; // limbed: only the trunk's left (below)
+            out.push_back({streetTree(d), tip * trimmed(d), d.foot(), still});
             break;
         }
         case DownKind::WildTree: {
+            if (d.worked >= 0.5f)
+                break;
             const redline::Mesh* m = library.mesh(d.species, d.variant, glm::length(glm::vec2(d.base.x, d.base.z) - v) > trees::kLod1From ? 1 : 0);
             if (!m)
                 break;
             trees::TreeSpot spot;
             spot.scale = d.scale;
             spot.yaw = d.yaw;
-            out.push_back({m, tip * trees::spotRotation(spot), d.foot(), still});
+            out.push_back({m, tip * trimmed(d) * trees::spotRotation(spot), d.foot(), still});
             break;
         }
+        }
+        if (d.kind != DownKind::Pole && d.worked >= 0.5f) {
+            // Limbed: the bare trunk, getting shorter as the crew bucks it into rounds from the top.
+            const float k = std::clamp((d.worked - 0.5f) / 0.5f, 0.0f, 1.0f);
+            const float len = std::max(d.height - d.pivot, 1.0f) * 0.58f * (1.0f - k);
+            const float r = std::max(d.radius, 0.1f);
+            if (len > 0.3f)
+                out.push_back({m_log.get(), tip * glm::mat3(r, 0, 0, 0, len, 0, 0, 0, r), d.foot(), glm::vec4(0.0f)});
         }
         if (d.kind != DownKind::Pole) {
             if (d.uprooted) {
@@ -523,7 +556,7 @@ void StormDamageView::draw(const StormDamage& damage, const trees::TreeLibrary& 
         size_t moving = 0;
         for (const Downed& d : damage.downed())
             if (d.kind == DownKind::Pole && (glm::length(d.base - sp.a) < 0.5f || glm::length(d.base - sp.b) < 0.5f))
-                moving += d.landed ? 1000 : size_t(d.angle * 20.0f) + 1;
+                moving += d.landed ? 1000 + size_t(d.angle * 20.0f) : size_t(d.angle * 20.0f) + 1; // (a pole stood back up moves again)
         if (!m.mesh || m.downedCount != moving) {
             m.mesh = std::make_unique<redline::Mesh>(spanMesh(sp, damage.downed()));
             m.downedCount = moving;

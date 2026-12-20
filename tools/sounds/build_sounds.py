@@ -361,6 +361,14 @@ SOUNDS = [
     ('city/excavator_tracks', 'loop', [T(88422, 9.0, 17.5)]),
     ('city/cab_door_open', 'hit', [T(545550, 0.45, 1.75)]),
     ('city/cab_door_shut', 'hit', [T(545550, 5.7, 7.2)]),
+    # Storm crews (city/StormCrews.cpp): a chainsaw cutting trees in the woods, a wood chipper
+    # eating small branches, a petrol water pump running, a big log thrown on dirt (bucked rounds
+    # dropped at the kerb), a wonky cast-iron manhole lid clanking into its seat.
+    ('city/chainsaw', 'loop', [T(396464, 5.0, 15.0)]),
+    ('city/chipper', 'loop', [T(453704, 0.0, 10.0)]),
+    ('city/trash_pump', 'loop', [T(856032, 20.0, 32.0)]),
+    ('city/log_drop', 'hit', [T(584891, 3.7, 4.7), T(584891, 7.1, 8.1), T(584891, 10.9, 11.9)]),
+    ('city/manhole_lid', 'hit', [T(365411, 15.7, 16.6), T(365411, 63.9, 64.8), T(365411, 18.0, 18.8)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

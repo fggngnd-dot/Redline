@@ -53,6 +53,11 @@ enum class Livery {
     // is the station, city::NewsStation). The mast, its microwave dish and the satellite dish are
     // drawn by the game so they can go up.
     NewsVan,
+    // After a storm (city/StormCrews.cpp).
+    ChipTruck,  // the Bureau of Forgetry's chip truck: white cab, forest green band, a tall enclosed chip box
+                // (the brush chipper it tows is drawn by the game, so its drum can turn and its spout blow)
+    PumpTruck,  // Dept. of Water Mismanagement: white cab, a teal band, a flatbed with a diesel trash pump skid
+                // and hose reels (the hoses laid out are drawn by the game)
 };
 inline bool armyLivery(Livery l) { return l == Livery::Army || l == Livery::ArmyApc; }
 // The city's trucks have amber beacons and never run lights and siren.
@@ -61,7 +66,7 @@ inline bool cityLivery(Livery l)
     return l == Livery::Garbage || l == Livery::Sweeper || l == Livery::TowTruck || l == Livery::RoadCrew ||
            l == Livery::AnimalControl || l == Livery::Utility || l == Livery::DumpTruck || l == Livery::Mixer ||
            l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus ||
-           l == Livery::SnowPlow;
+           l == Livery::SnowPlow || l == Livery::ChipTruck || l == Livery::PumpTruck;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
 inline bool heavyLivery(Livery l)

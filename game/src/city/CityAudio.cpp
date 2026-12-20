@@ -52,6 +52,8 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_doorOpen = bank.takes("city/cab_door_open");
     m_doorShut = bank.takes("city/cab_door_shut");
     m_bells = bank.takes("city/paletero_bells");
+    m_manholeLid = bank.takes("city/manhole_lid");
+    m_logDrop = bank.takes("city/log_drop");
     auto make = [&](Loop& l, const char* name) {
         if (ClipPtr clip = bank.get(name)) {
             l.voice = std::make_shared<LoopVoice>(clip);
@@ -77,6 +79,12 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     make(m_exEngine, "city/excavator_engine");
     make(m_exDig, "city/excavator_dig");
     make(m_exTracks, "city/excavator_tracks");
+    make(m_chainsaw, "city/chainsaw");
+    make(m_chainsaw2, "city/chainsaw");
+    make(m_chipper, "city/chipper");
+    make(m_pump, "city/trash_pump");
+    if (m_chainsaw2.voice)
+        m_chainsaw2.voice->pitch = 1.07f; // (the other saw, a little different)
 }
 
 float CityAudio::packerGain() const { return m_packer.level; }
@@ -131,7 +139,7 @@ void CityAudio::loop(Loop& l, float target, const glm::vec3& at, const glm::vec3
 void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused, float dt)
 {
     if (paused) {
-        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower, &m_tune, &m_wheels, &m_generator, &m_compressor, &m_newsRotor, &m_exEngine, &m_exDig, &m_exTracks})
+        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower, &m_tune, &m_wheels, &m_generator, &m_compressor, &m_newsRotor, &m_exEngine, &m_exDig, &m_exTracks, &m_chainsaw, &m_chainsaw2, &m_chipper, &m_pump})
             if (l->voice)
                 l->voice->gain = 0.0f;
         return;
@@ -499,6 +507,48 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
             }
         }
         m_bellCount = sim.city().bellRings();
+    }
+    // After a storm: the two nearest running saws, the chipper (much louder with brush in it:
+    // it bogs, then screams as it clears), the pump truck's trash pump; lids and rounds dropped.
+    {
+        Best saw1, saw2, chipper, pump;
+        for (const auto& c : sim.city().crews()) {
+            if (c->kind == CrewKind::Forestry) {
+                for (size_t i = 0; i < c->people.size(); ++i) {
+                    bool running = false;
+                    const Pedestrian* p = CityServices::forestryTool(*c, i, &running) == 1 && running ? people.find(c->people[i]) : nullptr;
+                    if (!p || p->hidden)
+                        continue;
+                    const glm::vec3 at = p->position + glm::vec3(0.0f, 0.6f, 0.0f);
+                    const float heard = falloff(glm::length(at - listener), 170.0f);
+                    if (heard >= saw1.heard) {
+                        saw2 = saw1;
+                        consider(saw1, 0.7f, at, 170.0f);
+                    } else {
+                        consider(saw2, 0.7f, at, 170.0f);
+                    }
+                }
+                if (c->chipperOn)
+                    if (const TrafficAgent* a = traffic.findAgent(c->agent)) {
+                        const glm::vec3 pos = a->car ? a->car->current.position : a->position;
+                        const glm::quat rot = a->car ? a->car->current.rotation : glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
+                        consider(chipper, 0.45f + 0.45f * c->infeed, CityServices::chipperInfeed(pos, rot, a->halfLength), 220.0f);
+                    }
+            }
+            if (c->kind == CrewKind::WaterPump && c->pumping)
+                if (const TrafficAgent* a = traffic.findAgent(c->agent)) {
+                    const glm::vec3 pos = a->car ? a->car->current.position : a->position;
+                    consider(pump, 0.6f, pos + glm::vec3(0.0f, 1.8f, 0.0f), 150.0f);
+                }
+        }
+        loop(m_chainsaw, saw1.gain * muffle, saw1.at, listener, right, 170.0f, dt);
+        loop(m_chainsaw2, saw2.gain * muffle, saw2.at, listener, right, 170.0f, dt);
+        loop(m_chipper, chipper.gain * muffle, chipper.at, listener, right, 220.0f, dt);
+        if (m_chipper.voice)
+            m_chipper.voice->pitch = chipper.gain > 0.6f ? 0.93f : 1.0f; // (loaded, the drum drags)
+        loop(m_pump, pump.gain * muffle, pump.at, listener, right, 150.0f, dt);
+        counted(sim.city().lidClanks(), m_clankCount, CrewKind::Sewer, m_manholeLid, 0.8f, 90.0f, m_clanks);
+        counted(sim.city().logDrops(), m_logCount, CrewKind::Forestry, m_logDrop, 0.7f, 70.0f, m_logThuds);
     }
     loop(m_tune, tune.gain * muffle, tune.at, listener, right, 260.0f, dt);
     loop(m_generator, generator.gain * muffle, generator.at, listener, right, 70.0f, dt);
