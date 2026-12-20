@@ -209,6 +209,11 @@ target_link_libraries(RedlineLifeChecks PRIVATE RedlineGame)
 add_executable(RedlineMemoryChecks MemoryChecks.cpp)
 target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 
+# Kin, friends and revenge (living city L7): ties, word of a killing, resolve and stages,
+# the revenge director, saves, memorials and vigils, avengers in the street, refused service.
+add_executable(RedlineRevengeChecks RevengeChecks.cpp)
+target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
+
 # Detectives working his crimes afterwards (living city L5): case files, evidence,
 # heat, sketches, names, warrants, sightings, linked guns, saves, and a street shooting.
 add_executable(RedlineInvestigationChecks InvestigationChecks.cpp)

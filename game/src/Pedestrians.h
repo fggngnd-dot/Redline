@@ -397,6 +397,9 @@ public:
     // Someone pulled out of their car (carjacking): they run.
     // A member of staff standing at `feet` facing `yaw` (see Pedestrian::stationed).
     uint32_t spawnStaff(const glm::vec3& feet, float yaw, int look);
+    // A resident of the census (life/) in person at `at`: one of the people who come after Teo
+    // or stand at a vigil (memory/Revenge.h). stay: they hold that spot (a vigil) until removed.
+    Pedestrian& spawnResident(const World& world, uint32_t resident, int look, glm::vec2 at, float yaw, bool stay);
     void removeStaff(uint32_t id);
     void spawnFleeing(const World& world, const glm::vec3& feet, const glm::vec3& from, int look, uint32_t incident,
                       const std::string& what);

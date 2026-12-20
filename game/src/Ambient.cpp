@@ -355,6 +355,21 @@ Pedestrian& PedestrianSystem::addPerson(const World& w, glm::vec2 at, float yaw,
     return p;
 }
 
+Pedestrian& PedestrianSystem::spawnResident(const World& w, uint32_t resident, int look, glm::vec2 at, float yaw, bool stay)
+{
+    Pedestrian& p = addPerson(w, at, yaw, look, hashOf(resident, uint64_t(m_time * 10.0f), 0xAE57));
+    p.resident = resident;
+    p.memoryApplied = false;
+    if (stay) {
+        p.stationed = true;
+        p.post = p.position;
+        p.postYaw = yaw;
+    }
+    pose(p, 0.0f);
+    p.previousBones = p.bones;
+    return p;
+}
+
 void PedestrianSystem::pickPause(Pedestrian& p)
 {
     if (!ambient)
