@@ -146,6 +146,7 @@ struct Cluster {
     uint32_t firstIndex = 0;              // into the mesh's index buffer
     uint32_t indexCount = 0;              // 3 per triangle
 };
+static_assert(sizeof(Cluster) == 40, "the Direct3D 12 culling shader's cluster layout assumes 40 bytes");
 // Neighbouring clusters under one sphere: one test skips (or keeps) them all.
 struct ClusterGroup {
     glm::vec3 center{0.0f};

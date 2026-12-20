@@ -1,0 +1,5 @@
+@section Playing
+map-city | The full map over Shy Town | --map-at 4
+menu-main | The main menu over Shy Town at dusk | --menu main
+police-station | The 1st District police station | --place 5
+phone-texts | Texting on Teo's phone | --phone 4 --phone-app thread

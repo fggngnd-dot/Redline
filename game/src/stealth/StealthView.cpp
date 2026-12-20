@@ -299,6 +299,10 @@ void StealthView::drawHud(const Simulation& sim, redline::Renderer& renderer, gl
         prompt = sim.city().prompt(); // the impound gate (city/)
     if (prompt.empty())
         prompt = sim.boatPrompt();    // a boat alongside (water/)
+    if (prompt.empty())
+        prompt = sim.bikePrompt();    // a bike within reach (bikes/)
+    if (prompt.empty())
+        prompt = sim.excavatorPrompt(); // an excavator's cab door (city/Excavators.cpp)
     if (!prompt.empty()) {
         const float th = 26.0f * u;
         const float tw = m_hud.textWidth(prompt, th);
