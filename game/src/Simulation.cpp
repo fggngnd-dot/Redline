@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "weather/Felled.h"
 #include "life/Life.h"
 #include "memory/Memory.h"
 #include "memory/Social.h"
@@ -470,6 +471,7 @@ Simulation::~Simulation()
     m_services.reset();
     m_spans.reset();
     m_heroes.reset();
+    m_propKnocks.reset(); // its loose props are physics bodies: before the physics world goes
     m_destruction.reset();
     m_construction.reset();
     m_fuel.reset();
@@ -1371,6 +1373,8 @@ void Simulation::lookAround(const SimInput& input)
         me.player = true;
         m_scratchObstacles.push_back(me);
     }
+    // Trees and poles a storm left across the road: drivers go round, or wait.
+    stormObstacles(m_scratchObstacles);
     // Lanes a city crew has coned off: drivers go round, as round a stalled car.
     for (const city::WorkZone& z : m_city->workZones()) {
         TrafficObstacle o;
@@ -1761,6 +1765,7 @@ void Simulation::step(const SimInput& rawInput)
     stepExcavatorBodies();
     lookAround(input);
     stepPower(input);
+    stepStormDamage();
     stepBoatDamage();
     stepWildlife(input);
     stepIce(input);
@@ -1814,6 +1819,7 @@ void Simulation::step(const SimInput& rawInput)
         const glm::vec3 f = m_player->feet();
         m_player->swimBottom = m_world->groundHeight({f.x, f.z});
     }
+    stepFloods(); // after the body's mods (wading slows on top) and the sea (floods float a swimmer too)
     m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time));
     stepFight(input, m_fightGrab, false);
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
@@ -2540,6 +2546,18 @@ void Simulation::makeDestruction()
     m_construction = std::make_unique<construction::ConstructionSystem>(*m_world);
     m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
     m_heroes = std::make_unique<destruction::HeroSystem>(*m_physics, m_world);
+    for (const auto& [id, body] : m_stormBodies)
+        m_physics->removeAndDestroy(body);
+    m_stormBodies.clear();
+    m_stormEvents.clear();
+    m_stormRebuilds.clear();
+    clearFelled();
+    m_storm = std::make_unique<weather::StormDamage>(m_world);
+    if (m_floods)
+        m_floods->clear();
+    m_carFlooded.clear();
+    m_hydrolocked.clear();
+    m_stormOutages = 0;
     m_spans = std::make_unique<destruction::SpanSystem>(*m_physics, m_world);
     m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
     m_destruction->extraContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& p) {
@@ -5004,4 +5022,3 @@ void Simulation::stepBodyCold()
 }
 
 } // namespace sandbox
-

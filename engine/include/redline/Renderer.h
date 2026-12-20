@@ -93,6 +93,10 @@ struct Environment {
     // Winter (S1) where the camera is (the game's weather sets these):
     glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
     glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
+    // Wetness W5: x water soaked into porous things (brick, concrete, wood, soil) 0..1, y drops
+    // standing on glass and car paint 0..1, z evaporation (mm/h), w relative humidity 0..1.
+    // (Wind-driven rain on walls comes from rainFx.x and wind.)
+    glm::vec4 wetFx{0.0f, 0.0f, 0.0f, 0.7f};
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
     // The lake and sea's waves (water milestone 1): Gerstner waves the game's
     // physics reads too (game/src/water/Waves.h), and how much of them reaches
@@ -143,6 +147,9 @@ struct MeshInstance {
     // 1024: its own wind (leaves, grass): xy = the wind where it stands (m/s,
     // x east, y south), z = how deep in a storm's gust front (0..1).
     // 2048 with 1024: a tree, leaning and swinging about its origin (the foot of the trunk).
+    // 4096 with 1024: z also carries the snow on its branches (trees thread).
+    // 16384 on water: flood water (storm damage SD4): vertex colour r = silt, g = depth (m),
+    // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
     // Zero for everything else.

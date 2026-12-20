@@ -160,6 +160,32 @@ SOUNDS = [
     ('weather/rain_roof', 'amb', [T(592996, 2.0, 34.0)]),
     ('weather/rain_window', 'amb', [T(158689, 10.0, 42.0)]),
     ('weather/wind_storm', 'amb', [T(656680, 60.0, 100.0)]),
+    # Storm damage (SD1): a trunk splitting as the wind takes it, and the tree crashing down
+    # (real felled and fallen trees in Oregon forests and on a farm).
+    ('weather/tree_crack', 'hit', [T(867699, 0.0, 1.45), T(867720, 0.7, 2.1), T(869103, 2.3, 4.1)]),
+    ('weather/tree_fall', 'hit', [T(494071, 0.2, 6.5), T(867699, 2.8, 5.0), T(867720, 3.1, 6.0), T(869103, 6.6, 9.5),
+                                  T(139952, 0.0, 4.5)]),
+    # Tornadoes (storm damage SD2): Illinois outdoor warning sirens (a monthly test in Streamwood, an American
+    # Signal siren turning), a city full of them going off in a real warning (Tulsa), one winding down
+    # (Atlanta), a phone's real emergency alert tone, a real small tornado rushing past (South Africa,
+    # just before the hail) and a freight train's rumble (the roar survivors describe, heard up close).
+    ('weather/siren_near', 'loop', [T(121532, 128.0, 168.0)]),
+    ('weather/siren_far', 'loop', [T(825481, 40.0, 80.0)]),
+    ('weather/siren_winddown', 'hit', [T(118754, 0.0, 30.0)]),
+    ('weather/phone_alert', 'hit', [T(490001, 0.0, 5.1)]),
+    ('weather/tornado_rush', 'loop', [T(331129, 1121.5, 1135.5)]),
+    ('weather/tornado_roar', 'loop', [T(830061, 6.0, 40.0)]),
+    ('weather/hail_car', 'loop', [T(594271, 6.0, 42.0)]),      # hail on a car's roof and windscreen (wipers going)
+    ('weather/hail_ground', 'loop', [T(851610, 38.0, 68.0)]),  # a hailstorm outside: stones on roofs, cars, the street
+    ('weather/hail_window', 'loop', [T(516087, 8.0, 34.0)]),   # rain and hail against a window (heard indoors)
+    # Flash floods (storm damage SD4): a flooded street pouring into a storm drain (Roland R-05 on the
+    # sidewalk), a river in flood after a cloudburst, rain water running down a gutter (LA), water
+    # surging out under a manhole cover, and a car driving through a burst water main (London).
+    ('weather/flood_street', 'loop', [T(258187, 60.0, 100.0)]),
+    ('weather/flood_torrent', 'loop', [T(436576, 0.3, 9.7)]),
+    ('weather/flood_gutter', 'loop', [T(467181, 2.0, 40.0)]),
+    ('weather/manhole_surge', 'loop', [T(583301, 5.0, 45.0)]),
+    ('weather/flood_car_splash', 'hit', [T(381698, 2.8, 8.0)]),
     ('weather/thunder_near', 'thunder', [T(572432, 1.5, 15.0), T(572432, 92.5, 110.0), T(796529, 33.5, 47.0),
                                          T(796529, 47.5, 60.0), T(376828, 89.5, 104.0), T(376828, 103.5, 118.0)]),
     ('weather/thunder_far', 'thunder', [T(572432, 69.5, 84.0), T(572432, 116.5, 130.0), T(572432, 167.5, 182.0),

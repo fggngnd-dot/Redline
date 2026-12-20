@@ -117,6 +117,7 @@ struct FrameConstants {
     glm::vec4 rainFx;          // rain rate (mm/h), cloud base (m), puddles, road water film (mm)
     glm::vec4 snow;            // winter S1: snowfall (mm/h water), ground snow (m), fresh, snow share of what falls
     glm::vec4 winter;          // winter S1: road snow, slush, black ice, snow line (m)
+    glm::vec4 wetFx;           // wetness W5: porous soaked, drops on glass, evaporation (mm/h), humidity
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
@@ -2260,6 +2261,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.rainFx = env.rainFx;
         fc.snow = env.snow;
         fc.winter = env.winter;
+        fc.wetFx = env.wetFx;
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }
     {
