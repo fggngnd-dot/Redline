@@ -19,7 +19,7 @@ jobs:
   windows:
     name: Windows (MSVC, Direct3D 12 WARP)
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 160 # ~42 min headless checks + ~65 min of WARP frames by 12-20, and growing
     steps:
       - uses: actions/checkout@v4
 
@@ -93,8 +93,12 @@ jobs:
           # WARP draws on the CPU, so each frame takes many seconds: a few
           # frames per scene only (the crash demo needs ~100, too slow here).
           $runs = @(
+<<<<<<< HEAD
             @{ name = "on-foot-noon";  args = "--textures 512" },
             @{ name = "on-foot-noon-cpu-clusters"; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
+=======
+            @{ name = "on-foot-noon";  args = "--textures 512"; bench = $true }, # also a benchmark: D3D12 work counters vs tools/perf/baseline.json
+>>>>>>> origin/main
             @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
@@ -111,6 +115,7 @@ jobs:
             @{ name = "car-bomb-corner"; args = "--textures 512 --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20" }, # D8: 20 kg charge at a corner, fireball, the block's windows blown out
             @{ name = "walk-up-rebuild"; args = "--textures 512 --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4" }, # a wrecked walk-up being rebuilt: fence, footings, concrete frame, hoist
             @{ name = "teo-phone-texts"; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
+            @{ name = "teo-phone-photo"; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)
             @{ name = "cooling-tower-collapse"; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" } # a Kaskaw Point cooling tower coming down (baked hero collapse)
           )
           $failed = @()
@@ -122,6 +127,7 @@ jobs:
             if ($r.fxc) { $env:REDLINE_SHADER_COMPILER = "fxc"; $env:REDLINE_REQUIRE_DXC = "0" }
             else { $env:REDLINE_SHADER_COMPILER = ""; $env:REDLINE_REQUIRE_DXC = "1" }
             $env:REDLINE_DLSS_EMULATE = if ($r.dlss) { "1" } else { "" }
+            if ($r.bench) { $all += " --bench `"$shots\$($r.name)-bench.txt`" --bench-label $($r.name)" }
             Write-Host "::group::$($r.name): RedlineSandbox $all"
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
                  -RedirectStandardOutput "$shots\$($r.name).log" -RedirectStandardError "$shots\$($r.name).err.log"
@@ -134,6 +140,7 @@ jobs:
             }
           }
           Pop-Location
+<<<<<<< HEAD
           # Virtual geometry G2: GPU cluster culling must draw the same picture as the CPU culling.
           $gpu = Join-Path $shots "on-foot-noon.bmp"; $cpu = Join-Path $shots "on-foot-noon-cpu-clusters.bmp"
           if ((Test-Path $gpu) -and (Test-Path $cpu)) {
@@ -141,6 +148,14 @@ jobs:
             $global:LASTEXITCODE = 0 # a report, not a gate (WARP runs may differ slightly)
           }
           Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" -ErrorAction SilentlyContinue | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
+=======
+          # Frame-time regression check on the benchmark runs: Direct3D 12 work
+          # counters vs tools/perf/baseline.json (warnings only: WARP's frame
+          # times say nothing about a real card).
+          $benches = @(Get-ChildItem $shots -Filter *-bench.txt.json | ForEach-Object { $_.FullName })
+          foreach ($j in $benches) { Write-Host "--- $j"; Get-Content $j }
+          if ($benches.Count -gt 0) { python "$env:GITHUB_WORKSPACE\tools\perf\check_perf.py" --warn-only @benches }
+>>>>>>> origin/main
           # Smaller PNGs for the artifact.
           Add-Type -AssemblyName System.Drawing
           foreach ($b in Get-ChildItem $shots -Filter *.bmp) {
@@ -149,6 +164,39 @@ jobs:
             $img.Dispose(); Remove-Item $b.FullName
           }
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
+
+      - name: Crash reports (crash on purpose, check the report and minidump)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        env:
+          REDLINE_D3D12_WARP: "1"
+        run: |
+          $bin = Resolve-Path "out/build/x64-release/bin"
+          $crashes = Join-Path $bin "crashes"
+          $failed = @()
+          Push-Location $bin
+          # segv: a bad memory read (unhandled exception filter); stack: a stack
+          # overflow (the report must be written from a second thread).
+          foreach ($kind in @("segv", "stack", "abort")) {
+            Remove-Item $crashes -Recurse -Force -ErrorAction SilentlyContinue
+            $p = Start-Process -FilePath ".\RedlineSandbox.exe" -NoNewWindow -PassThru `
+                 -ArgumentList "--require-d3d12 --skip-menu --mute --noradio --novsync --frames 10 --crash-test $kind" `
+                 -RedirectStandardOutput "crash-$kind.log" -RedirectStandardError "crash-$kind.err.log"
+            if (-not $p.WaitForExit(1200000)) { $p.Kill(); $failed += "$kind (hung)"; continue }
+            Write-Host "::group::crash test $kind (exit $($p.ExitCode))"
+            $report = Join-Path $crashes "crash.txt"
+            if (Test-Path $report) { Get-Content $report | Select-Object -First 60 } else { Get-Content "crash-$kind.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 30 }
+            Get-ChildItem $crashes -ErrorAction SilentlyContinue | Format-Table Name, Length
+            Write-Host "::endgroup::"
+            $dump = Get-ChildItem $crashes -Filter "crash-*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 }
+            if ($p.ExitCode -eq 0) { $failed += "$kind (exit code 0)" }
+            elseif (-not (Test-Path $report)) { $failed += "$kind (no crash.txt)" }
+            elseif (-not $dump) { $failed += "$kind (no minidump)" }
+            elseif (-not (Select-String -Path $report -Pattern "Call stack" -Quiet)) { $failed += "$kind (no call stack)" }
+          }
+          Pop-Location
+          Copy-Item $crashes -Destination "ci-shots/crashes" -Recurse -ErrorAction SilentlyContinue
+          if ($failed.Count -gt 0) { Write-Host "::error::Crash reports not right: $($failed -join ', ')"; exit 1 }
 
       - name: Upload screenshots and logs
         if: ${{ always() }}
@@ -196,10 +244,46 @@ jobs:
             if [ $code -ne 0 ]; then failed="$failed $t"; echo "::error::$t failed (exit $code)"; fi
           done
           [ -z "$failed" ] || { echo "Failed:$failed"; exit 1; }
+      - name: Frame-time regression check (benchmark scenes vs tools/perf/baseline.json)
+        if: ${{ always() }}
+        run: |
+          # Fixed cameras, fixed seed: the work counters (draw calls, triangles,
+          # shadow casters) are exactly the same every run, so any change is the
+          # code's. CPU section times only warn here (shared runner). To accept
+          # an intended change: python3 tools/perf/check_perf.py --update <the JSONs printed below>.
+          cd out/build/unix-release/bin
+          mkdir -p perf
+          bench() {
+            echo "::group::bench $1"
+            LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x900x24" ./RedlineSandbox --skip-menu --mute --noradio \
+              --novsync --frames 14 --warmup 4 --bench "perf/$1.txt" --bench-label "$1" "${@:2}" > "perf/$1.log" 2>&1 || echo "::error::bench $1 exited with $?"
+            cat "perf/$1.txt" || true
+            echo "--- perf/$1.txt.json"
+            cat "perf/$1.txt.json" || true
+            echo "::endgroup::"
+          }
+          bench street --fly-at 0 --camera 1012 3.5 -530 -61 -12
+          bench aerial --fly-at 0 --camera 700 140 200 20 -8
+          python3 "$GITHUB_WORKSPACE/tools/perf/check_perf.py" perf/street.txt.json perf/aerial.txt.json
+      - name: Crash reports (crash on purpose, check the report)
+        if: ${{ always() }}
+        run: |
+          cd out/build/unix-release/bin
+          rm -rf crashes
+          code=0
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x900x24" ./RedlineSandbox --skip-menu --mute --noradio \
+            --novsync --frames 10 --crash-test segv < /dev/null > crash-segv.log 2>&1 || code=$?
+          echo "exit code $code"
+          cat crashes/crash.txt || true
+          [ $code -ne 0 ] || { echo "::error::the crash test didn't crash"; exit 1; }
+          grep -q "SIGSEGV" crashes/crash.txt || { echo "::error::no crash report written"; exit 1; }
+          grep -q "Call stack" crashes/crash.txt || { echo "::error::the report has no call stack"; exit 1; }
       - name: Upload logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: linux-logs
-          path: out/build/unix-release/bin/*.log
+          path: |
+            out/build/unix-release/bin/*.log
+            out/build/unix-release/bin/perf/
           if-no-files-found: ignore

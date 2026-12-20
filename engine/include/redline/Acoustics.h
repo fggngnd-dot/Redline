@@ -65,6 +65,12 @@ private:
 struct Blocking {
     float occlusion = 0.0f;   // through solid matter: a wall, a hill, a building
     float obstruction = 0.0f; // the direct line is blocked but the sound bends around the edge
+    // Audio A6 pathing: where the sound bends (the corner, the end of a wall,
+    // a doorway). Set: you hear it from there, after the longer way round
+    // (direction, delay and distance follow the path, not the straight line).
+    bool bends = false;
+    glm::vec3 via{0.0f};
+    bool doorway = false; // the bend is an opening (a door): half the edge loss, it's mostly straight through
 };
 
 // How a sound reaches the listener: multiply your own gain and cutoff by these.
@@ -86,6 +92,38 @@ Placement place(const Listener& listener, const glm::vec3& at, const glm::vec3& 
 // Doppler pitch factor for a source and listener (clamped 0.5..2).
 float dopplerFactor(const glm::vec3& source, const glm::vec3& sourceVelocity, const glm::vec3& listener,
                     const glm::vec3& listenerVelocity, float speedOfSound);
+
+// ---- Measured head (audio A6) ----
+// Head-related impulse responses measured on a KEMAR dummy head (MIT Media Lab,
+// Gardner and Martin 1994; baked by tools/sounds/make_hrtf.py): 710 directions,
+// short minimum-phase filters per ear plus the time difference between the
+// ears. With one loaded, headphones get the real outer ear's colouring (above,
+// below, behind) instead of the spherical-head model.
+class Hrtf {
+public:
+    static constexpr int kMaxTaps = 64;
+    static constexpr int kMaxDirections = 1024;
+    bool loadFile(const char* path);
+    bool loaded() const { return m_count > 0; }
+    int taps() const { return m_taps; }
+    int directions() const { return m_count; }
+    // The response for a direction (radians, as Placement): the three nearest
+    // measured directions blended by closeness. itd: seconds, right ear minus left.
+    void lookup(float azimuth, float elevation, float* left, float* right, float& itd) const;
+
+private:
+    int m_count = 0, m_taps = 0;
+    float m_rate = 48000.0f;
+    std::array<glm::vec3, kMaxDirections> m_dir{};
+    std::array<float, kMaxDirections> m_itd{};
+    std::array<float, kMaxDirections * kMaxTaps * 2> m_ir{};
+};
+// The head every SpatialPanner uses on headphones. Load once at start-up
+// (later calls return the first result); false: no file, the head model stays.
+bool loadHrtf(const char* path);
+const Hrtf* hrtf(); // nullptr until loaded (or while switched off)
+// Switch the measured head off and on (the spherical-head model stands in); on by default.
+void useMeasuredHead(bool on);
 
 // Turns a mono signal into two ears from a direction, sample by sample. Used by
 // the voices in SoundBank.h; runs on the audio thread (no locks, no allocation).
@@ -120,6 +158,14 @@ private:
     float m_dl = 0.0f, m_dr = 0.0f, m_tdl = 0.0f, m_tdr = 0.0f; // delays in samples
     float m_step = 0.0f;
     bool m_phones = false, m_started = false;
+    // Measured head (A6): this block's filters and the last block's, crossfaded.
+    static constexpr int kTaps = Hrtf::kMaxTaps;
+    float m_firL[kTaps] = {}, m_firR[kTaps] = {}, m_oldL[kTaps] = {}, m_oldR[kTaps] = {};
+    float m_histL[kTaps * 2 + 8] = {}, m_histR[kTaps * 2 + 8] = {}; // doubled so a window never wraps
+    int m_hist = 0, m_taps = 0;
+    float m_fade = 1.0f, m_fadeStep = 0.0f;
+    float m_hrtfAz = 1e9f, m_hrtfEl = 1e9f;
+    bool m_useHrtf = false;
 };
 
 // Head-shadow gain at high frequencies for an ear `angle` radians off the ear's

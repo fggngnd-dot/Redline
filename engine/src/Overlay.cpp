@@ -167,6 +167,22 @@ void OverlayCanvas::quad(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d, Rgb
     m_out->push_back({d, m_whiteUv, pd});
 }
 
+void OverlayCanvas::picture(glm::vec2 p, glm::vec2 size, glm::vec2 uv0, glm::vec2 uv1, Rgba tint)
+{
+    if (!m_out || tint.a <= 0.0f)
+        return;
+    const uint32_t c = tint.packed();
+    const float u = 2.0f; // Renderer::kPictureU: these corners sample the picture image
+    const OverlayVertex a{p, {u + uv0.x, uv0.y}, c}, b{{p.x + size.x, p.y}, {u + uv1.x, uv0.y}, c},
+        d{p + size, {u + uv1.x, uv1.y}, c}, e{{p.x, p.y + size.y}, {u + uv0.x, uv1.y}, c};
+    m_out->push_back(a);
+    m_out->push_back(b);
+    m_out->push_back(d);
+    m_out->push_back(a);
+    m_out->push_back(d);
+    m_out->push_back(e);
+}
+
 void OverlayCanvas::verticalGradient(glm::vec2 p, glm::vec2 size, Rgba top, Rgba bottom)
 {
     quad(p, {p.x + size.x, p.y}, p + size, {p.x, p.y + size.y}, top, top, bottom, bottom);

@@ -3,6 +3,7 @@ add_library(RedlineEngine STATIC
     include/redline/Clusters.h
     include/redline/FlyCamera.h
     include/redline/Font.h
+    include/redline/Crash.h
     include/redline/DiskCache.h
     include/redline/Frustum.h
     include/redline/Graphics.h
@@ -24,10 +25,13 @@ add_library(RedlineEngine STATIC
     src/Clusters.cpp
     src/FlyCamera.cpp
     src/Font.cpp
+    src/Crash.cpp
     src/DiskCache.cpp
+    src/Log.cpp
     src/Frustum.cpp
     src/LocalLights.cpp
     src/Graphics.cpp
+    src/Image.cpp
     src/Mesh.cpp
     src/MeshBuilder.cpp
     src/Model.cpp
@@ -114,6 +118,7 @@ endif()
 
 if(WIN32)
     target_link_libraries(RedlineEngine PRIVATE ole32) # menu narration (Windows speech, SAPI)
+    target_link_libraries(RedlineEngine PRIVATE dbghelp) # crash reports: minidumps + call stacks
     # <windows.h> (also pulled in by GLFW's native header) otherwise defines
     # min/max macros that break std::min / std::max everywhere.
     target_compile_definitions(RedlineEngine PUBLIC NOMINMAX)

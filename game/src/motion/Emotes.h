@@ -54,4 +54,13 @@ void applyEmote(const EmotePlay& play, const redline::physics::HumanoidRig& rig,
 // The hands for it.
 GripPair emoteGrips(Emote e, float time);
 
+// Holding the phone up as a camera (phone/Phone.h's camera app). mode 1: the rear
+// camera, both hands round it at eye height in front of the face, elbows in;
+// mode 2: a selfie, the right arm out to `phoneAt` (world, where the game puts
+// the camera) and the free left hand doing `gesture` (phone::SelfiePose: 0 smile,
+// 1 peace, 2 thumbs up, 3 point, 4 tough, 5 wave), with the head turned to the lens.
+void applyPhoneCamera(int mode, int gesture, float time, const glm::vec3& phoneAt, const redline::physics::HumanoidRig& rig,
+                      redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& facing, float weight);
+GripPair phoneCameraGrips(int mode, int gesture);
+
 } // namespace sandbox::motion
