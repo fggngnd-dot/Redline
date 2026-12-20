@@ -15,6 +15,14 @@ namespace sandbox::roads {
 
 namespace {
 
+// What the land is like along one step of the search, worked out once.
+enum : uint8_t { kUnknown, kOpen, kWet, kBlocked };
+struct LandStep {
+    float across = 0.0f;   // slope across the road
+    int8_t hi = 0, lo = 0; // ground above / below the line (half metres)
+    uint8_t kind = kUnknown;
+};
+
 // Thirty-two headings, in turning order (8 to 18 degrees apart): every
 // step to a grid point up to three cells away that no nearer one lies on.
 constexpr int kDirs = 32;
@@ -86,15 +94,11 @@ std::vector<glm::vec2> routeOverLand(const Island& island, glm::vec2 a, glm::vec
     // What the land is like along each step, worked out the first time the
     // search asks: how far the ground strays above and below the straight
     // line between the smoothed ends, how steep it is across, water.
-    enum : uint8_t { kUnknown, kOpen, kWet, kBlocked };
-    struct Step {
-        float across = 0.0f; // slope across the road
-        int8_t hi = 0, lo = 0; // ground above / below the line (half metres)
-        uint8_t kind = kUnknown;
-    };
-    std::vector<Step> steps(cells * kDirs);
-    auto stepAt = [&](int x, int z, int d) -> const Step& {
-        Step& st = steps[(size_t(z) * nx + size_t(x)) * kDirs + size_t(d)];
+    // (Step lives at namespace scope: MSVC can't value-construct a vector
+    // of a function-local class with member initializers.)
+    std::vector<LandStep> steps(cells * kDirs);
+    auto stepAt = [&](int x, int z, int d) -> const LandStep& {
+        LandStep& st = steps[(size_t(z) * nx + size_t(x)) * kDirs + size_t(d)];
         if (st.kind != kUnknown)
             return st;
         st.kind = kBlocked;
@@ -259,7 +263,7 @@ std::vector<glm::vec2> routeOverLand(const Island& island, glm::vec2 a, glm::vec
                 continue;
             if (!clearOfLine(x + kOff[nd][0], z + kOff[nd][1]))
                 continue;
-            const Step& sp = stepAt(x, z, nd);
+            const LandStep& sp = stepAt(x, z, nd);
             if (sp.kind == kBlocked)
                 continue;
             const int x1 = x + kOff[nd][0], z1 = z + kOff[nd][1];
