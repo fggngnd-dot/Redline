@@ -43,6 +43,11 @@ struct CharacterLook {
     // "bomber", "trainers"), worn instead of the painted-on clothes above.
     // Empty, or no wardrobe in the pack: the painted clothes.
     std::vector<std::string> outfit;
+    // Each garment's dye (sRGB, multiplies its fabric; parallel to outfit, white when missing).
+    std::vector<glm::vec3> outfitTint;
+    // Wear garments from this pack's wardrobe on a body that isn't that pack (the
+    // people on the street dressed from Teo's): refitted to the body's own shape.
+    std::string wardrobe;
     // The pack's own groom (hair cards and brows built in tools/characters/
     // build_groom.py) when it has one; false: hair grown at run time from
     // hairLength (a new cut at the barber).
