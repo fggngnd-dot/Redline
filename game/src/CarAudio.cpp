@@ -38,6 +38,26 @@ uint32_t hashStep(uint32_t& s)
 }
 float unit(uint32_t& s) { return float(hashStep(s) >> 8) * (1.0f / 16777216.0f); }
 
+// Seconds into a recording where it's loudest (the moment a pass-by is level with the mic).
+float loudestAt(const redline::audio::Clip& c)
+{
+    const size_t win = size_t(c.rate * 0.1f), n = c.frames();
+    double best = -1.0;
+    size_t at = 0;
+    for (size_t f0 = 0; f0 + win <= n; f0 += win / 2) {
+        double e = 0.0;
+        for (size_t f = f0; f < f0 + win; f += 4) {
+            const float x = c.mono(double(f));
+            e += double(x) * x;
+        }
+        if (e > best) {
+            best = e;
+            at = f0 + win / 2;
+        }
+    }
+    return float(at) / c.rate;
+}
+
 const char* engineName(EngineSound s)
 {
     switch (s) {
@@ -184,7 +204,8 @@ public:
     std::atomic<float> rpm{800.0f}, load{0.0f}, volume{0.0f}, pan{0.0f}, redline{6500.0f};
     // 3D (SceneAcoustics): direction instead of pan, Doppler on the playback, air/walls as a low-pass.
     std::atomic<bool> spatial{false};
-    std::atomic<float> azimuth{0.0f}, elevation{0.0f}, doppler{1.0f}, cutoffHz{20000.0f};
+    std::atomic<float> azimuth{0.0f}, elevation{0.0f}, doppler{1.0f}, cutoffHz{20000.0f}, send{0.0f};
+    float reverbSend() const override { return send.load(std::memory_order_relaxed); }
 
     EngineVoice(std::shared_ptr<const EngineTable> table, bool electric, uint32_t seed)
         : m_table(std::move(table)), m_electric(electric)
@@ -302,6 +323,12 @@ private:
 CarAudio::CarAudio(redline::audio::AudioDevice& device) : m_device(device), m_bank(SoundBank::shared())
 {
     m_road = std::make_shared<LoopVoice>(m_bank.get("cars/road"));
+    m_roadWet = std::make_shared<LoopVoice>(m_bank.get("cars/road_wet"), Bus::Effects, 3.0f);
+    m_roadWet->gain = 0.0f;
+    m_device.add(m_roadWet);
+    m_wetPass = m_bank.takes("cars/wet_pass");
+    for (const ClipPtr& c : m_wetPass)
+        m_wetPassPeak.push_back(c ? loudestAt(*c) : 0.0f);
     m_squeal = std::make_shared<LoopVoice>(m_bank.get("cars/tyre_squeal"));
     m_horn = std::make_shared<LoopVoice>(m_bank.get("cars/horn_hold"));
     m_device.add(m_road);
@@ -336,6 +363,7 @@ CarAudio::~CarAudio()
     if (m_engine)
         m_device.remove(m_engine.get());
     m_device.remove(m_road.get());
+    m_device.remove(m_roadWet.get());
     m_device.remove(m_squeal.get());
     m_device.remove(m_horn.get());
     m_device.remove(m_flap.get());
@@ -387,6 +415,7 @@ void CarAudio::traffic(const TrafficSystem& traffic, const Car* own, const glm::
         if (t.agent && !isNear(t.agent)) {
             m_device.remove(t.engine.get());
             m_device.remove(t.road.get());
+            m_device.remove(t.roadWet.get());
             t = TrafficVoice{};
         }
     for (const auto& [d, a] : near) {
@@ -408,9 +437,13 @@ void CarAudio::traffic(const TrafficSystem& traffic, const Car* own, const glm::
                                                       a->id * 7919u + 3u);
             v->engine->redline = design.physics.redlineRpm;
             v->road = std::make_shared<LoopVoice>(m_bank.get("cars/road"), Bus::Effects, float(a->id % 7));
+            v->roadWet = std::make_shared<LoopVoice>(m_bank.get("cars/road_wet"), Bus::Effects, float(a->id % 11));
+            v->roadWet->gain = 0.0f;
             v->rpm = 800.0f;
+            v->lastDistance = d;
             m_device.add(v->engine);
             m_device.add(v->road);
+            m_device.add(v->roadWet);
         }
         // The revs: a physics car knows them; a far-off ghost gets them from its
         // speed through a plain five-speed box (shifting at ~2,900 rpm).
@@ -437,23 +470,59 @@ void CarAudio::traffic(const TrafficSystem& traffic, const Car* own, const glm::
         v->engine->volume = 0.55f * near01 * fade;
         v->engine->pan = pan;
         const float speed = std::abs(a->speed);
-        const float roadGain = std::min(1.0f, speed / 18.0f) * 0.5f * near01 * fade;
+        const float wet = std::clamp(roadWet, 0.0f, 1.0f);
+        const float rollGain = std::min(1.0f, speed / 18.0f) * 0.5f * near01 * fade;
+        const float roadGain = rollGain * (1.0f - 0.5f * wet);
+        const float wetGain = rollGain * wet * 1.1f;
         const float roadPitch = 0.8f + std::min(0.5f, speed / 60.0f);
+        const glm::vec3 vel = glm::vec3(std::sin(a->yaw), 0.0f, std::cos(a->yaw)) * a->speed;
+        // Audio A3: on a wet road a car coming by throws up a hiss of spray. The
+        // recording is a real wet pass-by, started so its loudest moment lands as
+        // the car draws level.
+        if (dt > 1e-4f) {
+            const float closing = (v->lastDistance - d) / dt;
+            v->lastDistance = d;
+            if (closing < -1.0f && d > 25.0f)
+                v->sprayed = false;
+            if (!v->sprayed && wet > 0.25f && speed > 8.0f && closing > 4.0f && !m_wetPass.empty()) {
+                const size_t k = size_t(a->id * 2654435761u) % m_wetPass.size();
+                const float arrive = d / closing;
+                if (arrive <= m_wetPassPeak[k] + 0.1f) {
+                    v->sprayed = true;
+                    // Where it'll be when it's level with you, and how close it passes.
+                    const glm::vec3 level = a->position + vel * arrive;
+                    const float miss = std::max(2.0f, glm::length(level - listener));
+                    const float g = wet * std::min(1.0f, speed / 20.0f) * 1.2f / (1.0f + (miss / 8.0f) * (miss / 8.0f));
+                    if (g > 0.01f) {
+                        OneShotVoice::Params p = placedOneShot(level, listener, listenerRight, g,
+                                                               0.9f + 0.2f * std::min(1.0f, speed / 30.0f), 12000.0f, vel);
+                        p.spread = 0.5f; // the spray comes from the whole car going by
+                        if (p.gain > 0.002f)
+                            m_device.add(std::make_shared<OneShotVoice>(m_wetPass[k], p));
+                        ++m_wetPasses;
+                    }
+                }
+            }
+        }
         if (SceneAcoustics* acoustics = SceneAcoustics::current()) {
             // Passing by: Doppler, the walls between, and which way it is in your head.
-            const glm::vec3 vel = glm::vec3(std::sin(a->yaw), 0.0f, std::cos(a->yaw)) * a->speed;
             const redline::audio::Placement where = acoustics->placeLasting(0x7a0000000ull + a->id, a->position, vel);
             v->engine->spatial = true;
             v->engine->azimuth = where.azimuth;
             v->engine->elevation = where.elevation;
             v->engine->doppler = where.doppler;
             v->engine->cutoffHz = where.cutoffHz;
+            v->engine->send = where.send;
             v->engine->volume = 0.55f * near01 * fade * where.gainScale;
             v->road->place(where, roadGain, roadPitch);
+            v->roadWet->place(where, wetGain, roadPitch * 1.05f);
         } else {
             v->road->gain = roadGain;
             v->road->pitch = roadPitch;
             v->road->pan = pan;
+            v->roadWet->gain = wetGain;
+            v->roadWet->pitch = roadPitch * 1.05f;
+            v->roadWet->pan = pan;
         }
     }
 }
@@ -633,6 +702,7 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
         float skid = 0.0f;
         const float speed = glm::length(s.velocity);
         float hush = 0.0f; // winter S2: snow under the tyres muffles the road roar
+        float wet = 0.0f;  // audio A3: standing water hisses under the tyres
         for (size_t i = 0; i < car->wheels.size(); ++i) {
             const auto& w = car->wheels[i];
             if (!w.onGround)
@@ -646,17 +716,25 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
             const float squealy = t * t * (3.0f - 2.0f * t) * (1.0f - 0.5f * road.wet);
             skid = std::max(skid, (std::min(lateral, 1.0f) * std::min(speed / 4.0f, 1.0f) + std::min(longitudinal, 1.0f)) * squealy);
             hush = std::max(hush, std::max(road.snow, road.ice ? 0.3f : 0.0f));
+            wet = std::max(wet, road.wet * (1.0f - road.snow) * (road.offRoad ? 0.4f : 1.0f));
         }
         skid = std::min(skid, 1.0f);
         const float rolling = s.wheelsOnGround > 0 ? speed : 0.0f;
         const float v = std::clamp(rolling / 30.0f, 0.0f, 1.6f);
-        m_road->gain = 0.55f * std::min(v * 1.4f, 1.3f) * (1.0f - 0.35f * hush);
+        const float roll = 0.55f * std::min(v * 1.4f, 1.3f) * (1.0f - 0.35f * hush);
+        // Wet: the dry roar gives way to the hiss and spray of water under the tyres
+        // (louder than dry at speed, as on a real wet road).
+        m_road->gain = roll * (1.0f - 0.55f * wet);
         m_road->pitch = 0.75f + 0.45f * std::min(v, 1.2f);
         m_road->cutoffHz = (2500.0f + 9000.0f * std::min(v, 1.0f)) * (1.0f - 0.55f * hush);
+        m_roadWet->gain = roll * wet * (0.9f + 0.4f * std::min(v, 1.0f));
+        m_roadWet->pitch = 0.85f + 0.3f * std::min(v, 1.2f);
+        m_roadWet->cutoffHz = 4000.0f + 14000.0f * std::min(v, 1.0f);
         m_squeal->gain = 0.5f * std::pow(skid, 1.3f);
         m_squeal->pitch = 0.94f + 0.1f * skid;
     } else {
         m_road->gain = 0.0f;
+        m_roadWet->gain = 0.0f;
         m_squeal->gain = 0.0f;
     }
     const bool hornOn = horn && car != nullptr;
@@ -724,8 +802,10 @@ void CarAudio::tyres(const std::vector<CarTyreEvent>& events, const Car* own, co
                 rim += std::clamp(speed / 15.0f, 0.2f, 1.2f) * (w.tyre.digging ? 1.4f : 1.0f);
         }
         const float g = distanceGain(own->current.position) * 1.5f;
-        m_flap->gain = 0.5f * std::min(flap, 1.6f) * std::min(g, 1.0f);
-        m_flap->pitch = 0.7f + 0.03f * speed;
+        m_flap->gain = 0.8f * std::min(flap, 1.6f) * std::min(g, 1.0f);
+        // The recording thumps once a turn at ~13.4 m/s: played faster or slower,
+        // the flapping keeps time with the wheel.
+        m_flap->pitch = std::clamp(speed / 13.4f, 0.35f, 2.2f);
         m_rim->gain = 0.55f * std::min(rim, 1.6f) * std::min(g, 1.0f);
         m_rim->pitch = 0.85f + 0.01f * speed;
         m_flap->pan = m_rim->pan = panOf(own->current.position) * 0.4f;

@@ -596,7 +596,163 @@ WeaponModel buildBow()
     return m;
 }
 
+// --- Pine-Apple M67 (frag grenade: 64 mm steel sphere, fuse on top) ----------
+// Held in the palm: the body's centre at the grip, the fuse up (+Y).
+WeaponModel buildGrenade()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    const glm::vec3 kOlive{0.24f, 0.26f, 0.15f};
+    const glm::vec3 kYellow{0.78f, 0.66f, 0.18f};
+    // The body: a smooth steel ball, painted olive, with a yellow band (HE filler).
+    std::vector<redline::LoftRing> body;
+    for (int i = 0; i <= 10; ++i) {
+        const float a = -kPi * 0.5f + kPi * float(i) / 10.0f;
+        const float r = 0.032f * std::cos(a);
+        const bool band = i == 6;
+        body.push_back({{0.0f, 0.0f, 0.032f * std::sin(a)}, std::max(r, 0.004f), std::max(r, 0.004f), band ? kYellow : kOlive});
+    }
+    size_t from = mb.vertexCount();
+    lathe(mb, body, 18, Material::Plain);
+    place(mb, from, glm::angleAxis(-kPi * 0.5f, glm::vec3(1, 0, 0)), {0.0f, 0.0f, 0.0f}); // its axis up
+    // The fuse: a short steel neck and cap.
+    from = mb.vertexCount();
+    mb.cylinder({0.0f, 0.028f, 0.0f}, 0.0095f, 0.02f, kSteel * 0.7f, Material::Metal, 12);
+    mb.cylinder({0.0f, 0.046f, 0.0f}, 0.007f, 0.008f, kSteel * 0.7f, Material::Metal, 12);
+    metal(mb, from, 0.4f);
+    // The safety lever (the spoon): a thin strip down the side.
+    from = mb.vertexCount();
+    block(mb, {0.0f, 0.045f, 0.012f}, {0.006f, 0.002f, 0.012f}, 0.0f, kOlive * 0.8f, Material::Plain);
+    block(mb, {0.0f, 0.012f, 0.033f}, {0.006f, 0.03f, 0.0015f}, 0.0f, kOlive * 0.8f, Material::Plain);
+    // The pin's ring, out to the side.
+    from = mb.vertexCount();
+    for (int i = 0; i < 10; ++i) {
+        const float a0 = 2.0f * kPi * float(i) / 10.0f, a1 = 2.0f * kPi * float(i + 1) / 10.0f;
+        const glm::vec3 p0{-0.018f, 0.038f + 0.011f * std::sin(a0), 0.011f * std::cos(a0)};
+        const glm::vec3 p1{-0.018f, 0.038f + 0.011f * std::sin(a1), 0.011f * std::cos(a1)};
+        block(mb, (p0 + p1) * 0.5f, {0.0012f, 0.0012f, 0.0012f}, 0.0f, kSteel, Material::Metal);
+    }
+    metal(mb, from, 0.25f);
+    m.mesh = mb.data();
+    m.muzzle = {0.0f, 0.0f, 0.04f};
+    return m;
+}
+
+// --- Stick-Em-Up C4 (two blocks of plastic explosive, taped, radio detonator)
+WeaponModel buildSticky()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    const glm::vec3 kWrap{0.30f, 0.31f, 0.22f};  // olive mylar film
+    const glm::vec3 kTape{0.05f, 0.05f, 0.05f};
+    // Two 28 x 5 x 4 cm blocks side by side, held flat in the palm.
+    block(mb, {0.0f, 0.0f, 0.0f}, {0.051f, 0.021f, 0.14f}, 0.003f, kWrap, Material::Plain);
+    // Black tape bands round them.
+    for (float z : {-0.09f, 0.0f, 0.09f})
+        block(mb, {0.0f, 0.0f, z}, {0.0525f, 0.0225f, 0.012f}, 0.003f, kTape, Material::Plain);
+    // The seam between the two blocks.
+    block(mb, {0.0f, 0.0215f, 0.0f}, {0.0012f, 0.0006f, 0.139f}, 0.0f, kWrap * 0.5f, Material::Plain);
+    // The radio receiver/detonator on top: a small box, antenna, a red light.
+    block(mb, {0.0f, 0.033f, 0.05f}, {0.022f, 0.012f, 0.032f}, 0.003f, glm::vec3(0.07f, 0.07f, 0.075f), Material::Plain);
+    size_t from = mb.vertexCount();
+    mb.cylinder({0.014f, 0.045f, 0.072f}, 0.0018f, 0.09f, kSteel * 0.5f, Material::Metal, 6);
+    metal(mb, from, 0.4f);
+    block(mb, {-0.01f, 0.0455f, 0.03f}, {0.003f, 0.0015f, 0.003f}, 0.0f, glm::vec3(1.0f, 0.08f, 0.05f), Material::Emissive);
+    // The blasting cap's wires into the block.
+    block(mb, {0.0f, 0.024f, 0.012f}, {0.0015f, 0.0015f, 0.008f}, 0.0f, glm::vec3(0.7f, 0.1f, 0.08f), Material::Plain);
+    m.mesh = mb.data();
+    m.muzzle = {0.0f, 0.0f, 0.14f};
+    return m;
+}
+
+// --- Rocket Pocket RPG (a 40 mm launch tube on the shoulder) ----------------
+// Origin at the rear (trigger) grip; the tube runs above it, the venturi
+// flares out behind the shoulder, the warhead (drawn on its own, see
+// buildRocketMesh) sits in the muzzle when loaded.
+WeaponModel buildLauncher()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    const glm::vec3 kTube{0.17f, 0.19f, 0.12f};    // olive-painted steel
+    const glm::vec3 kWood{0.40f, 0.20f, 0.08f};    // birch heat guards
+    const float ty = 0.095f;                         // tube axis above the grip
+    std::vector<redline::LoftRing> tube = {
+        {{0.0f, ty, -0.66f}, 0.046f, 0.046f, kGunmetal}, // venturi bell
+        {{0.0f, ty, -0.56f}, 0.034f, 0.034f, kGunmetal},
+        {{0.0f, ty, -0.48f}, 0.024f, 0.024f, kTube},
+        {{0.0f, ty, 0.30f}, 0.024f, 0.024f, kTube},
+        {{0.0f, ty, 0.34f}, 0.027f, 0.027f, kTube},       // muzzle lip
+    };
+    size_t from = mb.vertexCount();
+    lathe(mb, tube, 18, Material::Metal);
+    metal(mb, from, 0.55f);
+    // The bore, dark, so the muzzle reads as open.
+    mb.quad({-0.02f, ty - 0.02f, 0.341f}, {0.02f, ty - 0.02f, 0.341f}, {0.02f, ty + 0.02f, 0.341f}, {-0.02f, ty + 0.02f, 0.341f}, kBore,
+            Material::Plain);
+    // Two wooden heat guards round the middle (where the hands and cheek go).
+    for (float z : {-0.2f, 0.05f}) {
+        std::vector<redline::LoftRing> guard = {{{0.0f, ty, z}, 0.0275f, 0.0275f, kWood}, {{0.0f, ty, z + 0.17f}, 0.0275f, 0.0275f, kWood}};
+        lathe(mb, guard, 16, Material::Plain);
+    }
+    // Trigger grip (here) and the fore grip, both raked forward.
+    from = mb.vertexCount();
+    block(mb, {0.0f, -0.01f, 0.0f}, {0.014f, 0.055f, 0.02f}, 0.005f, kPolymer, Material::Plain);
+    place(mb, from, glm::angleAxis(0.25f, glm::vec3(1, 0, 0)), {0.0f, 0.02f, 0.0f});
+    block(mb, {0.0f, 0.05f, 0.035f}, {0.005f, 0.012f, 0.012f}, 0.0f, kGunmetal, Material::Metal); // trigger guard
+    from = mb.vertexCount();
+    block(mb, {0.0f, -0.01f, 0.0f}, {0.013f, 0.05f, 0.018f}, 0.005f, kPolymer, Material::Plain);
+    place(mb, from, glm::angleAxis(0.2f, glm::vec3(1, 0, 0)), {0.0f, 0.03f, 0.27f});
+    // The optical sight on the left of the tube, iron sights on top.
+    block(mb, {0.045f, ty + 0.03f, -0.02f}, {0.016f, 0.022f, 0.07f}, 0.004f, glm::vec3(0.06f, 0.065f, 0.05f), Material::Plain);
+    from = mb.vertexCount();
+    mb.cylinder({0.045f, ty + 0.03f, -0.11f}, 0.012f, 0.03f, glm::vec3(0.05f), Material::Plain, 10);
+    place(mb, from, glm::angleAxis(kPi * 0.5f, glm::vec3(1, 0, 0)), {0.0f, 0.0f, 0.0f});
+    block(mb, {0.0f, ty + 0.032f, 0.28f}, {0.003f, 0.009f, 0.003f}, 0.0f, kGunmetal, Material::Metal);
+    block(mb, {0.0f, ty + 0.03f, 0.0f}, {0.008f, 0.007f, 0.006f}, 0.0f, kGunmetal, Material::Metal);
+    // Sling swivels.
+    block(mb, {0.0f, ty - 0.028f, -0.38f}, {0.002f, 0.006f, 0.01f}, 0.0f, kSteel, Material::Metal);
+    m.mesh = mb.data();
+    m.muzzle = {0.0f, ty, 0.36f};
+    m.ejection = {0.0f, ty, -0.66f}; // the back-blast comes out here
+    return m;
+}
+
 } // namespace
+
+// The rocket: an 85 mm HE warhead on a 40 mm motor tube with fold-out fins.
+// Origin where it sits in the muzzle (the warhead's base), +Z its nose.
+redline::MeshData buildRocketMesh()
+{
+    MeshBuilder mb;
+    const glm::vec3 kWarhead{0.22f, 0.27f, 0.14f};
+    const glm::vec3 kBand{0.55f, 0.08f, 0.06f};
+    std::vector<redline::LoftRing> war = {
+        {{0.0f, 0.0f, -0.02f}, 0.02f, 0.02f, kWarhead},
+        {{0.0f, 0.0f, 0.02f}, 0.0425f, 0.0425f, kWarhead},
+        {{0.0f, 0.0f, 0.09f}, 0.0425f, 0.0425f, kBand},
+        {{0.0f, 0.0f, 0.1f}, 0.0425f, 0.0425f, kWarhead},
+        {{0.0f, 0.0f, 0.2f}, 0.032f, 0.032f, kWarhead},
+        {{0.0f, 0.0f, 0.28f}, 0.012f, 0.012f, kWarhead},
+        {{0.0f, 0.0f, 0.31f}, 0.008f, 0.008f, kSteel}, // the fuse probe
+    };
+    size_t from = mb.vertexCount();
+    lathe(mb, war, 18, Material::Plain);
+    // The motor and its fins, mostly inside the tube until it flies.
+    std::vector<redline::LoftRing> motor = {{{0.0f, 0.0f, -0.48f}, 0.019f, 0.019f, kGunmetal}, {{0.0f, 0.0f, -0.02f}, 0.019f, 0.019f, kGunmetal}};
+    from = mb.vertexCount();
+    lathe(mb, motor, 12, Material::Metal);
+    metal(mb, from, 0.5f);
+    for (int i = 0; i < 4; ++i) {
+        const float a = kPi * 0.25f + kPi * 0.5f * float(i);
+        const glm::vec3 out{std::cos(a), std::sin(a), 0.0f};
+        const glm::vec3 side{-out.y, out.x, 0.0f};
+        const glm::vec3 r0 = out * 0.019f, r1 = out * 0.06f;
+        const glm::vec3 z0{0.0f, 0.0f, -0.47f}, z1{0.0f, 0.0f, -0.39f};
+        mb.quad(r0 + z0 + side * 0.001f, r1 + z0 + side * 0.001f, r1 + z1 + side * 0.001f, r0 + z1 + side * 0.001f, kGunmetal, Material::Plain);
+        mb.quad(r0 + z1 - side * 0.001f, r1 + z1 - side * 0.001f, r1 + z0 - side * 0.001f, r0 + z0 - side * 0.001f, kGunmetal, Material::Plain);
+    }
+    return mb.data();
+}
 
 WeaponModel buildWeaponModel(WeaponId id)
 {
@@ -609,6 +765,9 @@ WeaponModel buildWeaponModel(WeaponId id)
     case WeaponId::Knife: return buildKnife();
     case WeaponId::HuntingRifle: return buildHuntingRifle();
     case WeaponId::Bow: return buildBow();
+    case WeaponId::Grenade: return buildGrenade();
+    case WeaponId::Sticky: return buildSticky();
+    case WeaponId::Rocket: return buildLauncher();
     default: return {};
     }
 }

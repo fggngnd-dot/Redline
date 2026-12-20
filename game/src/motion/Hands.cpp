@@ -52,6 +52,8 @@ GripPair gripsForWeapon(int weaponId)
     case WeaponId::Pistol: case WeaponId::Smg: g.right = Grip::Pistol; g.left = Grip::Handle; break; // the support hand wraps the grip
     case WeaponId::Rifle: case WeaponId::Shotgun: case WeaponId::HuntingRifle: g.right = Grip::Pistol; g.left = Grip::Rifle; break;
     case WeaponId::Bow: g.left = Grip::Handle; g.right = Grip::Pinch; break;
+    case WeaponId::Grenade: case WeaponId::Sticky: g.right = Grip::Handle; g.left = Grip::Open; break; // a fist round it
+    case WeaponId::Rocket: g.right = Grip::Pistol; g.left = Grip::Handle; break;
     default: break;
     }
     return g;
