@@ -125,6 +125,8 @@ struct GroundWater {
     float salt = 0.0f;        // 0..1 salt on the road (spreaders; washes off over a day)
     float berm = 0.0f;        // mm (water) of plowed snow piled along the kerbs
     float air = 20.0f;        // C, the air here at the last ground step (not saved: set again each step)
+    float fallen = 0.0f;      // mm (water) of snow fallen here since the game started, ever rising (not saved):
+                              // the plows (S4) measure what's come down since their last pass by it
 };
 
 // What the snow and the roads are like at one place (from its tile), for the
@@ -154,7 +156,7 @@ struct Geography {
     // 0 open country .. 1 the heart of the city: city streets get salted and
     // plowed first, and the city is a degree or so warmer (the heat island).
     std::function<float(glm::vec2)> urban;
-    float halfSize = 7488.0f; // the world spans -halfSize .. +halfSize on x and z
+    float halfSize = 9984.0f; // the world spans -halfSize .. +halfSize on x and z (Simulation sets it from the world)
 };
 
 class WeatherSystem {
@@ -219,6 +221,10 @@ public:
     // fallen and the city had been out plowing and salting (screenshots,
     // --snow, the dev menu). 0 clears it.
     void settleSnow(float depth);
+    // Leaves `mm` (water) of packed snow on every snowy tile's roads, unplowed and
+    // unsalted, as if the storm had just ended before the crews got round
+    // (screenshots of the plows, --road-snow, tests).
+    void setRoadSnow(float mm);
     const std::vector<Cell>& cells() const { return m_cells; }
 
     // Change the weather now (dev menu, --weather, missions). `instant` skips the build-up.

@@ -144,7 +144,7 @@ void scenarioPointsForBlock(const World& w, int bx, int bz, std::vector<Scenario
                 glm::normalize(outDir * 0.8f + along * 0.3f), 1.1f);
     }
     for (size_t i = first; i < out.size(); ++i)
-        out[i].key = uint32_t(hashOf(uint64_t(uint32_t(bx)), uint64_t(uint32_t(bz)), uint64_t(i - first), 0x9017u)) | 1u;
+        out[i].key = uint32_t(hashOf(uint64_t(uint32_t(legacyBlock(bx))), uint64_t(uint32_t(legacyBlock(bz))), uint64_t(i - first), 0x9017u)) | 1u;
 }
 
 } // namespace sandbox

@@ -3,6 +3,7 @@
 #include "../Random.h"
 #include "../ShyTown.h"
 #include "../Streets.h"
+#include "../roads/RoadNetwork.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,8 +17,8 @@ const char* weekdayName(int d)
     return names[((d % 7) + 7) % 7];
 }
 
-uint64_t faceKey(const Face& f) { return hashOf(0xFACEu, f.bx, f.bz, f.side); }
-uint64_t blockKey(int bx, int bz) { return hashOf(0xB10Cu, bx, bz); }
+uint64_t faceKey(const Face& f) { return hashOf(0xFACEu, legacyBlock(f.bx), legacyBlock(f.bz), f.side); }
+uint64_t blockKey(int bx, int bz) { return hashOf(0xB10Cu, legacyBlock(bx), legacyBlock(bz)); }
 
 float FaceGeometry::length() const { return glm::length(to - from); }
 
@@ -88,7 +89,7 @@ int pickupWeekday(const World& w, int bx, int bz)
 
 float pickupHour(const World& w, int bx, int bz)
 {
-    Random rng(hashOf(w.settings().seed, 0x6A2C, bx, bz));
+    Random rng(hashOf(w.settings().seed, 0x6A2C, legacyBlock(bx), legacyBlock(bz)));
     return 5.5f + rng.range(0.0f, 8.5f);
 }
 
@@ -144,7 +145,7 @@ int sweepDay(const World& w, const Face& f)
 {
     // Two weeks: days 0-4 and 7-11 are weekdays. Opposite sides of a block on different days.
     static const int weekdays[10] = {0, 1, 2, 3, 4, 7, 8, 9, 10, 11};
-    const int area = int(hashOf(w.settings().seed, 0x5EE9, f.bx >> 1, f.bz >> 1) % 10u);
+    const int area = int(hashOf(w.settings().seed, 0x5EE9, legacyBlock(f.bx) >> 1, legacyBlock(f.bz) >> 1) % 10u);
     return weekdays[(area + f.side * 3) % 10];
 }
 
@@ -160,11 +161,56 @@ bool sweepTomorrow(const World& w, const Face& f, double clock)
 
 float sweepHour(const World& w, const Face& f)
 {
-    Random rng(hashOf(w.settings().seed, 0x5EEA, f.bx, f.bz, f.side));
+    Random rng(hashOf(w.settings().seed, 0x5EEA, legacyBlock(f.bx), legacyBlock(f.bz), f.side));
     return kSweepFrom + rng.range(0.1f, kSweepTo - kSweepFrom - 0.6f);
 }
 
 bool scofflaw(uint64_t slotId) { return hashOf(slotId, 0x5C0F) % 7u == 0u; }
+
+// ---- Snow bans ------------------------------------------------------------------------
+
+namespace {
+roads::StreetClass faceClass(const World& w, const Face& f)
+{
+    switch (f.side) {
+    case 0: return w.roads().classX(f.bx, f.bz);
+    case 1: return w.roads().classX(f.bx, f.bz + 1);
+    case 2: return w.roads().classZ(f.bx, f.bz);
+    default: return w.roads().classZ(f.bx + 1, f.bz);
+    }
+}
+} // namespace
+
+bool overnightBanStreet(const World& w, const Face& f)
+{
+    return faceGeometry(w, f).street && faceClass(w, f) == roads::StreetClass::Mile;
+}
+
+bool snowRoute(const World& w, const Face& f)
+{
+    if (!faceGeometry(w, f).street)
+        return false;
+    const roads::StreetClass c = faceClass(w, f);
+    return c == roads::StreetClass::Mile || c == roads::StreetClass::HalfMile;
+}
+
+bool overnightBanSeason(float dayOfYear)
+{
+    // December 1 is day 334 (335 in a leap year: a day either way doesn't matter); April 1 is day 90.
+    return dayOfYear >= 334.0f || dayOfYear < 90.0f;
+}
+
+int dibsItem(uint64_t slotId, int day)
+{
+    // About one spot in five on a snowed-in side street; the same spots day to day
+    // (people keep "their" spot all winter), the odd one changes.
+    const uint64_t h = hashOf(slotId, 0xD1B5);
+    if (h % 5u != 0u)
+        return 0;
+    if (hashOf(slotId, uint64_t(day), 0xD1B6) % 9u == 0u)
+        return 0; // in it today (or given up)
+    return 1 + int((h >> 8) % uint64_t(kDibsKinds));
+}
 
 // ---- Potholes ---------------------------------------------------------------------------
 
@@ -178,7 +224,7 @@ void potholesForBlock(const World& w, int bx, int bz, std::vector<Pothole>& out)
         const FaceGeometry g = faceGeometry(w, f);
         if (!g.street)
             continue;
-        const uint64_t h = hashOf(0x9071E5u, w.settings().seed, bx, bz, side);
+        const uint64_t h = hashOf(0x9071E5u, w.settings().seed, legacyBlock(bx), legacyBlock(bz), side);
         // Most faces have none; about a third have one, the odd one two.
         const int roll = int(h % 100);
         const int n = roll < 62 ? 0 : roll < 92 ? 1 : 2;

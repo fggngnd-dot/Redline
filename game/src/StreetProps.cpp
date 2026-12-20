@@ -215,7 +215,7 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
     const float cx = world.origin().x + float(bx) * pitch, cz = world.origin().y + float(bz) * pitch;
 
     // Manhole covers in the roads on this block's low sides, in a lane.
-    Random road(hashOf(s.seed, 61, bx, bz));
+    Random road(hashOf(s.seed, 61, legacyBlock(bx), legacyBlock(bz)));
     if (world.roadX(bx, bz) == RoadKind::Street && road.chance(0.7f))
         out.push_back({StreetPropKind::Manhole,
                        {cx + rw + road.range(8.0f, pitch - rw - 8.0f), 0.0f, cz + rw * 0.5f + s.laneWidth * road.range(-1.5f, 1.5f)},

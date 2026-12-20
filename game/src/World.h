@@ -33,7 +33,7 @@ class RoadNetwork;
 
 struct WorldSettings {
     uint64_t seed = 1987;
-    int chunksPerSide = 96;    // 96 chunks x 156 m = 15 km per side: the island and the sea around it
+    int chunksPerSide = 128;   // 128 chunks x 156 m = 20 km per side: the island and the sea around it
     int blocksPerChunk = 2;    // city blocks along each side of a streaming chunk
     float blockSize = 64.0f;   // metres, kerb to kerb
     float laneWidth = 3.5f;    // two lanes each way per road
