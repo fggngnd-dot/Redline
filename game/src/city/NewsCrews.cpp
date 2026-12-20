@@ -293,13 +293,26 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
     else
         c.mast = std::max(0.0f, c.mast - dt / kMastDown);
 
+    // You're told who went live from here, once, however the visit ends after the hit.
+    auto tellWentLive = [&]() {
+        if (c.said == 0 || c.loaded)
+            return;
+        c.loaded = true;
+        CityEvent e;
+        e.kind = CityEvent::Kind::Message;
+        e.position = a->position;
+        e.text = std::string("KSHY-7 went live from here: ") + m_storyWhat;
+        m_events.push_back(e);
+    };
     size_t onJob = tendCrew(c, people, flat(a->position));
     for (uint32_t id : c.people) // (back in the truck counts as on the job)
         if (const Pedestrian* p = people.find(id); p && p->hidden)
             ++onJob;
     c.lostCrew = onJob ? 0.0f : c.lostCrew + dt;
     if (c.people.empty() || c.lostCrew > 45.0f) {
-        std::printf("[city] %s %u: nobody left to go live, the truck leaves\n", crewName(c.kind), c.id);
+        std::printf("[city] %s %u: %s, the truck leaves\n", crewName(c.kind), c.id,
+                    c.said > 0 ? "the crew's scattered after the hit" : "nobody left to go live");
+        tellWentLive();
         c.tripodOut = false;
         standDown();
         c.phase = Crew::Phase::Leaving;
@@ -585,11 +598,7 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
             c.people.clear();
             c.jobs.clear();
             c.tripodOut = false;
-            CityEvent e;
-            e.kind = CityEvent::Kind::Message;
-            e.position = a->position;
-            e.text = std::string("KSHY-7 went live from here: ") + m_storyWhat;
-            m_events.push_back(e);
+            tellWentLive();
             c.phase = Crew::Phase::Leaving;
         }
     }
