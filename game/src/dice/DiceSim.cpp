@@ -50,6 +50,7 @@ void Simulation::stepDice()
     in.yaw = m_player->yaw();
     in.onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
     in.down = m_player->state() == Player::State::Ragdoll || m_wastedTimer > 0.0f || m_bustedTimer > 0.0f;
+    in.health = m_health;
     in.stars = m_services->wanted().stars();
     in.hour = m_hourOfDay;
     in.rain = m_weather->rainRateAt(in.feet);

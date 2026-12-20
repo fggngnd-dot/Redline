@@ -110,12 +110,14 @@ void GlassSystem::evict()
         m_lots.erase(whole[i].second);
 }
 
-void GlassSystem::blast(const glm::vec3& centre, float tntKg)
+void GlassSystem::blast(const glm::vec3& centre, float tntKg, float maxReach)
 {
     if (tntKg <= 0.0f)
         return;
     // Out past this even a face-on big pane holds (reflection doubles it at most).
-    const float reach = rangeForKpa(tntKg, kWeakest * 0.5f);
+    float reach = rangeForKpa(tntKg, kWeakest * 0.5f);
+    if (maxReach > 0.0f)
+        reach = std::min(reach, maxReach);
     const World& w = *m_world;
     Front f;
     f.centre = centre;
@@ -138,6 +140,64 @@ void GlassSystem::blast(const glm::vec3& centre, float tntKg)
     std::sort(f.targets.begin(), f.targets.end(), [](const Front::Target& a, const Front::Target& b) { return a.distance < b.distance; });
     if (!f.targets.empty())
         m_fronts.push_back(std::move(f));
+}
+
+int GlassSystem::strike(const glm::vec3& point, float radius, const glm::vec3& from)
+{
+    const World& w = *m_world;
+    const glm::vec2 p{point.x, point.z};
+    const float reach = radius + 0.6f;
+    const int bx0 = w.blockX(p.x - reach), bx1 = w.blockX(p.x + reach);
+    const int bz0 = w.blockZ(p.y - reach), bz1 = w.blockZ(p.y + reach);
+    int total = 0;
+    for (int bz = bz0; bz <= bz1; ++bz)
+        for (int bx = bx0; bx <= bx1; ++bx) {
+            if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide() || w.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const BlockPlan plan = w.planBlock(bx, bz);
+            for (size_t i = 0; i < plan.lots.size(); ++i) {
+                const Lot& l = plan.lots[i];
+                if (rectDistance(p, {l.x0, l.z0}, {l.x1, l.z1}) > reach)
+                    continue;
+                LotGlass* g = lotGlass(bx, bz, int(i));
+                if (!g)
+                    continue;
+                GlassBreak b;
+                b.from = from;
+                glm::vec3 sum(0.0f);
+                for (size_t k = 0; k < g->panes.size(); ++k) {
+                    if (g->state[k] != PaneState::Intact)
+                        continue;
+                    const WindowPane& wp = g->panes[k];
+                    const glm::vec3 e1 = wp.corner[1] - wp.corner[0], e2 = wp.corner[3] - wp.corner[0];
+                    const float l1 = glm::length(e1), l2 = glm::length(e2);
+                    if (l1 < 1e-3f || l2 < 1e-3f)
+                        continue;
+                    const glm::vec3 d = point - wp.corner[0];
+                    const float off = std::abs(glm::dot(d, wp.normal));
+                    if (off > 0.4f + radius * 0.5f)
+                        continue;
+                    // Distance from the point to the pane's rectangle, in its plane.
+                    const float u = glm::dot(d, e1) / l1, v = glm::dot(d, e2) / l2;
+                    const float du = std::max({0.0f, -u, u - l1}), dv = std::max({0.0f, -v, v - l2});
+                    if (du * du + dv * dv > radius * radius + 1e-4f)
+                        continue;
+                    g->state[k] = PaneState::Broken;
+                    ++g->broken;
+                    ++b.panes;
+                    b.area += paneArea(wp);
+                    sum += paneCentre(wp);
+                }
+                if (b.panes == 0)
+                    continue;
+                g->brokenFor = 0.0f;
+                ++g->version;
+                b.position = sum / float(b.panes);
+                m_breaks.push_back(b);
+                total += b.panes;
+            }
+        }
+    return total;
 }
 
 void GlassSystem::breakLot(LotGlass& g, const glm::vec3& centre, float tntKg)

@@ -141,7 +141,7 @@ def write_flac(path, x):
                     '-sample_fmt', 's16', '-compression_level', '8', path], input=pcm, check=True)
 
 
-def render_cue(name, bpm, beats_per_bar, bars, stems, stingers, ir_path, preview=None):
+def render_cue(name, bpm, beats_per_bar, bars, stems, stingers, ir_path, preview=None, script=None, preview_levels=(1, 2, 3, 4)):
     """Renders every stem as a seamless loop and every stinger as a one-shot into
     assets/sounds/score/<name>/, writes cue.txt (what the game reads) and the MIDI."""
     folder = os.path.join(OUT, name)
@@ -173,7 +173,7 @@ def render_cue(name, bpm, beats_per_bar, bars, stems, stingers, ir_path, preview
     for k, v in stinger_audio.items():
         write_flac(os.path.join(folder, 'stinger_' + k + '.flac'), v * g)
     with open(os.path.join(folder, 'cue.txt'), 'w') as f:
-        f.write(f'# {name}: rendered by tools/music/{name}.py from real recorded instruments (VSCO 2 CE, VCSL; CC0)\n')
+        f.write(f'# {name}: rendered by tools/music/{script or name + ".py"} from real recorded instruments (VSCO 2 CE, VCSL; CC0)\n')
         f.write('# stem NAME gain at intensity 0 (calm) 1 (tension) 2 (action) 3 (chase) 4 (heat)\n')
         f.write(f'bpm {bpm:g}\nbeats {beats_per_bar}\nbars {bars}\n')
         for s in stems:
@@ -184,7 +184,7 @@ def render_cue(name, bpm, beats_per_bar, bars, stems, stingers, ir_path, preview
     if preview:
         # A listening preview: each intensity in turn, two passes each, then the stingers.
         parts = []
-        for lvl in range(1, 5):
+        for lvl in preview_levels:
             mix = sum(audio[s.name] * s.levels[lvl] for s in stems) * g
             parts += [mix, mix]
         for v in stinger_audio.values():
