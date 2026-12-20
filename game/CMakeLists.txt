@@ -35,6 +35,8 @@ add_library(RedlineGame STATIC
     src/fight/FightSystem.cpp
     src/fight/FightSystem.h
     src/fight/Styles.cpp
+    src/fight/Impact.cpp
+    src/fight/Impact.h
     src/fight/Styles.h
     src/fight/FightView.cpp
     src/fight/FightView.h
@@ -127,6 +129,8 @@ add_library(RedlineGame STATIC
     src/trees/Species.h
     src/trees/TreeSpots.cpp
     src/trees/Rocks.cpp
+    src/trees/Coast.cpp
+    src/trees/CoastPlants.cpp
     src/trees/Rocks.h
     src/trees/Undergrowth.cpp
     src/trees/Undergrowth.h
@@ -435,6 +439,8 @@ add_library(RedlineGame STATIC
     src/city/SnowBans.cpp
     src/city/Landscapers.cpp
     src/city/StreetVendors.cpp
+    src/city/NewsCrews.cpp
+    src/city/NewsView.cpp
     src/city/CityServices.h
     src/city/CityView.cpp
     src/city/CityView.h

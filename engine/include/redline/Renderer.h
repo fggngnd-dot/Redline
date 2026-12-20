@@ -144,8 +144,10 @@ struct MeshInstance {
     // x east, y south), z = how deep in a storm's gust front (0..1).
     // 2048 with 1024: a tree, leaning and swinging about its origin (the foot of the trunk).
     // 4096 with 1024: z also carries the snow on its branches (trees thread).
-    // 8192 on water: flood water (storm damage SD4): vertex colour r = silt, g = depth (m),
+    // 16384 on water: flood water (storm damage SD4): vertex colour r = silt, g = depth (m),
     // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
+    // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
+    // season's share of that length, z = the gap between shells (for dithering). No shadow.
     // Zero for everything else.
     glm::vec4 params{0.0f};
     // Skinned meshes (MeshData::skin): where this copy's bones start in
@@ -621,6 +623,8 @@ protected:
     // See-through glass (params.w flag 32): drawn after everything else, blended,
     // without writing depth, and casting no shadow.
     static bool isGlassDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 32) != 0; }
+    // Fur shells (params.w flag 8192): the coat's outer layers, left out of shadows and probes.
+    static bool isFurShellDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 8192) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
     // The sun's shadow cascades (Direct3D 12): four slices of the view, each

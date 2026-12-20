@@ -110,7 +110,7 @@ void FloodView::draw(const FloodField& flood, const glm::vec3& viewPos, std::vec
 {
     if (!flood.active() || !m_sheet || m_wetCorners == 0 || flood.origin() != m_origin)
         return;
-    redline::MeshInstance sheet{m_sheet.get(), glm::mat3(1.0f), glm::vec3(m_origin.x, 0.0f, m_origin.y), glm::vec4(0.0f, 0.0f, 0.0f, 8192.0f)};
+    redline::MeshInstance sheet{m_sheet.get(), glm::mat3(1.0f), glm::vec3(m_origin.x, 0.0f, m_origin.y), glm::vec4(0.0f, 0.0f, 0.0f, 16384.0f)};
     out.push_back(sheet);
     if (std::getenv("REDLINE_FLOOD_LOG")) {
         static int k = 0;
