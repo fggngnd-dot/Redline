@@ -31,11 +31,11 @@ const char* const kItems[] = {"a baby seat",           "a gym bag",          "a 
                               "a framed photo of the car itself"};
 
 const char* const kNotes[] = {"Lender says they stopped answering in March. Ask nicely once.",
-                              "Owner's a night-shift guy. Car sleeps in the driveway till noon.",
-                              "Third order on this one. Last guy got chased off with a rake.",
+                              "Owner works nights. Car sleeps in the driveway till noon.",
+                              "Third order on this one. Last agent got chased off with a rake.",
                               "Says they paid. They didn't. Lender has the bank statements.",
                               "Has a dog. Big one. Bring jerky.",
-                              "Nice lady. Lost her job. Do it quiet and do it at night."};
+                              "Nice enough. Lost the job in the spring. Do it quiet and do it at night."};
 
 std::string money(int d)
 {
