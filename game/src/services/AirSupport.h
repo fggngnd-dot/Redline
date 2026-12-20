@@ -15,6 +15,12 @@
 // gunship off the pad at Fort Ironclad. It hunts the same way (it shares
 // the code), flies higher and wider round the police machine, and the door
 // gunner fires rifle bursts whenever the crew has the suspect in sight.
+//
+// And when the story's big enough, KSHY-7 Eyewitless News sends Sky 7 from
+// O'Scare Airport: once Air One is up on a chase from three stars, or a
+// building fire has gone to a second alarm. It circles higher and wider
+// than the police, keeps out of their way, has no searchlight and tells
+// nobody anything: it's just there, the way a news chopper is.
 // Pure simulation: ServiceView draws it.
 
 #include <glm/vec2.hpp>
@@ -50,6 +56,7 @@ struct AirUnit {
     int sorties = 0;
 
     bool army = false;                    // Guard Six, the National Guard's gunship (six stars)
+    bool news = false;                    // Sky 7, KSHY-7's news helicopter (city/NewsCrews.cpp has the van)
     float shootIn = 0.0f;                 // the door gunner: until the next round
     int burst = 0, shotsFired = 0;
 

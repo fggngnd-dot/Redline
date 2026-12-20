@@ -1333,6 +1333,8 @@ void Simulation::stepCity(const SimInput& input)
     in.interact = input.cityAct;
     in.cash = input.cash;
     in.construction = m_construction.get();
+    in.services = m_services.get();
+    in.hourOfDay = m_hourOfDay;
     in.weather = m_weather.get();
     in.tracks = &m_tracks;
     in.time = m_time;
@@ -1395,6 +1397,8 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
     case city::CrewKind::Pothole: return m_city->sendPotholeCrew(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::LineCrew: return m_city->sendLineCrew(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::Rodent: return m_city->sendRodentCrew(*m_world, *m_traffic, *m_peds, near);
+    case city::CrewKind::News: return m_city->sendNewsCrew(*m_world, *m_traffic, *m_peds, near, m_services.get());
+    case city::CrewKind::Water: return m_city->sendWaterCrew(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::Construction: {
         // Everything the nearest building site's stage still needs, now.
         const construction::Site* best = nullptr;
@@ -3030,8 +3034,14 @@ void Simulation::stepRoadGrip()
             weather::RoadGripInput in;
             in.ground = wx.groundAt(at);
             in.kind = pavedAt({at.x, at.z}) ? weather::Ground::Road : weather::Ground::OffRoad;
-            if (in.kind == weather::Ground::Road)
+            if (in.kind == weather::Ground::Road) {
                 m_city->winterRoad(*m_world, {at.x, at.z}, in.ground); // a plowed, salted lane
+                float film = 0.0f;
+                if (m_city->waterUnder({at.x, at.z}, film)) { // a burst main's water lying on the road
+                    in.ground.film = std::max(in.ground.film, film);
+                    in.ground.wet = 1.0f;
+                }
+            }
             in.position = {at.x, at.z};
             in.speed = speed;
             const weather::RoadGrip g = weather::roadGrip(in);

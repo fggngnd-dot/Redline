@@ -522,6 +522,16 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 9600.0f;
         list.push_back(d);
     }
+    { // The Dept. of Water Mismanagement's crew truck (city/WaterCrews.cpp): the same medium-duty
+      // cab with the utility body and no boom (valve keys, pumps and repair clamps ride in the compartments).
+        CarDesign d = rollback;
+        d.make = "Fraud";
+        d.model = "F-750 Utility";
+        d.livery = Livery::Water;
+        d.chromeTrim = false;
+        d.physics.mass = 9200.0f;
+        list.push_back(d);
+    }
     { // Animal Scare & Control: a box van, kennel compartments down both sides of the box.
         CarDesign d;
         for (const CarDesign& e : list)
@@ -588,6 +598,17 @@ std::vector<CarDesign> makeCatalogue()
         d.length = 5.60f; d.wheelbase = 3.55f;
         d.roofHeight = 2.55f;
         d.roofBack = 5.45f; d.backlightBase = 5.56f;
+        list.push_back(d);
+    }
+    { // KSHY-7 Eyewitless News's live truck (city/NewsCrews.cpp): the kennel van's box van with
+      // a microwave dish and a telescoping mast on the roof (drawn by the game so the mast can rise).
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.livery == Livery::AnimalControl)
+                d = e;
+        d.make = "Fraud";
+        d.model = "E-350 Live Truck";
+        d.livery = Livery::News;
         list.push_back(d);
     }
     { // A conventional (Type C) school bus: the medium-duty cab's hood and windshield with the
@@ -2141,6 +2162,10 @@ const glm::vec3 kComEdyNavy{0.05f, 0.12f, 0.30f};
 const glm::vec3 kBuildYellow{0.93f, 0.68f, 0.05f}, kMixRed{0.72f, 0.06f, 0.05f};
 // The medical examiner's silver band; the mail truck's stripes.
 const glm::vec3 kExamSilver{0.62f, 0.64f, 0.67f}, kMailBlue{0.07f, 0.16f, 0.42f}, kMailRed{0.78f, 0.08f, 0.10f};
+// KSHY-7's red swoosh and blue band.
+const glm::vec3 kNewsRed{0.80f, 0.05f, 0.07f}, kNewsBlue{0.04f, 0.14f, 0.45f};
+// The water department's light blue.
+const glm::vec3 kWaterBlue{0.20f, 0.52f, 0.80f};
 
 // Paints the scheme into the body's own vertices (paint is the vertex colour
 // times the instance's paint, which is white for these).
@@ -2157,9 +2182,7 @@ void paintLivery(MeshData& m, const CarDesign& d)
         Material mat = Material(uint32_t(v.material + 0.5f));
         const bool apcBox = d.livery == Livery::ArmyApc && mat == Material::CarGlass &&
                             (p.z < half - 2.2f || p.y > d.beltFront + 0.38f); // armour: slit windows up front only
-        if (apcBox || ((d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
-             d.livery == Livery::Mail) &&
-            mat == Material::CarGlass && p.z < half - 2.75f)) {
+        if (apcBox || ((d.livery == Livery::Ambulance || boxVanLivery(d.livery)) && mat == Material::CarGlass && p.z < half - 2.75f)) {
             // The patient box behind the cab: painted panels, not glass.
             v.material = float(uint32_t(Material::Paint));
             v.color = glm::vec3(1.0f);
@@ -2212,6 +2235,10 @@ void paintLivery(MeshData& m, const CarDesign& d)
             if (side && p.y > belt - 0.30f && p.y < belt - 0.20f)
                 c = kComEdyNavy;
             break;
+        case Livery::Water:
+            if (side && p.y > belt - 0.34f && p.y < belt - 0.18f)
+                c = kWaterBlue;
+            break;
         case Livery::Coroner:
             if (side && p.y > belt - 0.24f && p.y < belt - 0.20f)
                 c = kExamSilver;
@@ -2226,6 +2253,20 @@ void paintLivery(MeshData& m, const CarDesign& d)
             if ((side || (std::abs(v.normal.z) > 0.6f && v.normal.z < 0.0f)) && p.y > 0.62f && p.y < 0.80f)
                 c = p.y > 0.71f ? kMailRed : kMailBlue;
             break;
+        case Livery::News: {
+            // A red swoosh that sweeps up along the box toward the back, over a straight blue band,
+            // on both sides and round the back doors.
+            const bool back = std::abs(v.normal.z) > 0.6f && v.normal.z < 0.0f;
+            if (side || back) {
+                const float t = side ? std::clamp((-p.z + half) / std::max(d.length, 1.0f), 0.0f, 1.0f) : 0.9f; // 0 at the nose .. 1 at the tail
+                const float swoosh = belt - 0.05f + t * t * 0.55f;
+                if (p.y > swoosh && p.y < swoosh + 0.22f + t * 0.1f)
+                    c = kNewsRed;
+                else if (p.y > belt - 0.42f && p.y < belt - 0.30f)
+                    c = kNewsBlue;
+            }
+            break;
+        }
         case Livery::BoomTruck:
             if (side && p.y > belt - 0.32f && p.y < belt - 0.18f)
                 c = kBuildYellow;
@@ -2538,9 +2579,9 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
             for (float z : {-half + 0.25f, zFront})
                 out.physics.hullPoints.push_back({x, 2.05f, z});
     }
-    if (d.livery == Livery::Utility) {
+    if (utilityBodyLivery(d.livery)) {
         // The utility body: white tool compartments down both sides, a flat deck between them,
-        // the boom's turret pedestal at the back and its rest over the cab.
+        // and for ComEdy's the boom's turret pedestal at the back and its rest over the cab.
         const float zFront = half - d.backlightBase - 0.2f, zBack = -half - 0.02f;
         const float floorY = 1.20f, boxY = 2.05f;
         const glm::vec3 white{0.95f, 0.95f, 0.94f}, steel{0.30f, 0.30f, 0.31f};
@@ -2559,13 +2600,23 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
                            Material::Metal);
                 }
         }
-        // Turret pedestal (the game draws the turret, booms and bucket on top of it).
-        const float tz = zBack + 1.3f;
-        mb.box({-0.45f, floorY, tz - 0.45f}, {0.45f, 2.55f, tz + 0.45f}, white, Material::Paint);
-        // The boom rest over the cab, and the outrigger housings under the back.
-        mb.box({-0.08f, 2.05f, zFront - 0.10f}, {0.08f, 3.05f, zFront + 0.05f}, steel, Material::Metal);
-        mb.box({-0.35f, 2.95f, zFront - 0.10f}, {0.35f, 3.05f, zFront + 0.05f}, steel, Material::Metal);
-        mb.box({-hw + 0.1f, 0.45f, zBack + 0.35f}, {hw - 0.1f, 0.65f, zBack + 0.75f}, black, Material::Plain);
+        if (d.livery == Livery::Utility) {
+            // Turret pedestal (the game draws the turret, booms and bucket on top of it).
+            const float tz = zBack + 1.3f;
+            mb.box({-0.45f, floorY, tz - 0.45f}, {0.45f, 2.55f, tz + 0.45f}, white, Material::Paint);
+            // The boom rest over the cab, and the outrigger housings under the back.
+            mb.box({-0.08f, 2.05f, zFront - 0.10f}, {0.08f, 3.05f, zFront + 0.05f}, steel, Material::Metal);
+            mb.box({-0.35f, 2.95f, zFront - 0.10f}, {0.35f, 3.05f, zFront + 0.05f}, steel, Material::Metal);
+            mb.box({-hw + 0.1f, 0.45f, zBack + 0.35f}, {hw - 0.1f, 0.65f, zBack + 0.75f}, black, Material::Plain);
+        } else {
+            // The water crew's: a pipe rack over the deck with a few lengths of pipe and a valve key on it.
+            const float ty = boxY + 0.05f;
+            for (float z : {zBack + 0.4f, zFront - 0.4f})
+                mb.box({-hw + 0.1f, floorY, z - 0.04f}, {hw - 0.1f, ty + 0.2f, z + 0.04f}, steel, Material::Metal);
+            for (float x : {-0.5f, -0.15f, 0.25f})
+                mb.box({x - 0.07f, ty + 0.05f, zBack + 0.2f}, {x + 0.07f, ty + 0.19f, zFront - 0.2f}, {0.25f, 0.27f, 0.30f}, Material::Metal);
+            mb.box({0.55f, ty + 0.05f, zBack + 0.2f}, {0.59f, ty + 0.09f, zFront - 0.2f}, {0.9f, 0.6f, 0.1f}, Material::Metal); // the valve key
+        }
         for (float x : {-hw, hw})
             for (float z : {zBack, zFront})
                 out.physics.hullPoints.push_back({x, boxY, z});
@@ -2769,8 +2820,7 @@ CarModelData buildCarModel(const CarDesign& d)
     CarModelData out;
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
     // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
-    const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl ||
-                                d.livery == Livery::Coroner || d.livery == Livery::Mail;
+    const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || boxVanLivery(d.livery);
     out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
@@ -2797,8 +2847,7 @@ CarModelData buildCarModel(const CarDesign& d)
         addWipers(mb, d, b, dress);
         addFrontAndRear(mb, d, g, seed);
         addDoorHandles(mb, d, b, fine, g);
-        if (d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
-            d.livery == Livery::Mail) {
+        if (d.livery == Livery::Ambulance || boxVanLivery(d.livery)) {
             // The patient box's "windows" are painted panels: back into the body with them.
             MeshData& gm = glass.data();
             std::vector<uint32_t> keep;

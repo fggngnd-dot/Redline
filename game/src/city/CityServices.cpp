@@ -89,7 +89,9 @@ const char* crewName(CrewKind k)
     case CrewKind::Mail: return "U.S. Postal Disservice carrier";
     case CrewKind::SchoolBus: return "school bus";
     case CrewKind::Landscaper: return "landscaping crew";
+    case CrewKind::News: return "KSHY-7 news crew";
     case CrewKind::SnowPlow: return "Snow Command plow";
+    case CrewKind::Water: return "Dept. of Water Mismanagement crew";
     default: return "city crew";
     }
 }
@@ -146,7 +148,9 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_coronerModel = carModelWithLivery(Livery::Coroner);
     m_mailModel = carModelWithLivery(Livery::Mail);
     m_busModel = carModelWithLivery(Livery::SchoolBus);
+    m_newsModel = carModelWithLivery(Livery::News);
     m_plowModel = carModelWithLivery(Livery::SnowPlow);
+    m_waterModel = carModelWithLivery(Livery::Water);
     const auto& list = carCatalogue();
     for (size_t i = 0; i < list.size(); ++i)
         if (list[i].model == "F-1500" && list[i].livery == Livery::None)
@@ -1485,6 +1489,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             rodentDirector(w, in, *traffic, *people);
             siteDirector(w, in, *traffic, *people);
             coronerDirector(w, in, *traffic, *people);
+            newsDirector(w, in, *traffic, *people);
+            waterDirector(w, in, *traffic, *people, 1.0f);
             mailDirector(w, in, *traffic, *people);
             snowDirector(w, in, *traffic);
             banDirector(w, in, cars);
@@ -1512,6 +1518,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     }
     const glm::vec2 me = flat(in.player);
     m_workZones.clear();
+    stepWaterBreaks(w, dt);
     stepRats(w, in, people, traffic, dt);
     stepExcavators(w, *traffic, dt);
     for (size_t i = 0; i < m_crews.size();) {
@@ -1530,7 +1537,9 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         case CrewKind::Mail: stepMail(w, c, *traffic, *people, dt); break;
         case CrewKind::SchoolBus: stepBus(w, c, *traffic, dt); break;
         case CrewKind::Landscaper: stepLandscapers(w, c, *traffic, *people, dt); break;
+        case CrewKind::News: stepNews(w, in, c, *traffic, *people, dt); break;
         case CrewKind::SnowPlow: stepSnowPlow(w, in, c, *traffic, dt); break;
+        case CrewKind::Water: stepWater(w, c, *traffic, *people, dt); break;
         default: break;
         }
         // Tidy away: out of range (the work finishes on the clock), or gone off once done.

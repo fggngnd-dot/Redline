@@ -129,6 +129,14 @@ AmbientView::AmbientView()
         mb.cylinder({0.0f, -0.05f, 0.0f}, 0.018f, 0.12f, black, Material::Plain, 8);
         mb.cylinder({0.0f, 0.07f, 0.0f}, 0.022f, 0.34f, {1.0f, 0.42f, 0.05f}, Material::Emissive, 10);
     });
+    make(Prop::Microphone, [&](MeshBuilder& mb) {
+        // A reporter's stick mic: a black handle up through the fist, a foam windscreen on top,
+        // and the station's red flag ("7") on the handle just under it.
+        mb.cylinder({0.0f, -0.02f, 0.0f}, 0.016f, 0.2f, black, Material::Plain, 10);
+        mb.ellipsoid({0.0f, 0.115f, 0.0f}, {0.034f, 0.04f, 0.034f}, {0.12f, 0.12f, 0.13f}, Material::Plain, 12, 8);
+        mb.box({-0.03f, 0.035f, -0.03f}, {0.03f, 0.075f, 0.03f}, {0.80f, 0.05f, 0.07f}, Material::Plain, false);
+        mb.box({-0.012f, 0.045f, 0.03f}, {0.012f, 0.065f, 0.0325f}, white, Material::Plain, false); // the 7
+    });
     make(Prop::ShoppingBag, [&](MeshBuilder& mb) {
         // Hanging from the hand at the origin.
         const glm::vec3 paper{0.66f, 0.5f, 0.32f};
@@ -316,7 +324,7 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 out.push_back({mesh, basisZ(toEyes, along), hand + hrot * glm::vec3(0.0f, 0.0f, 0.01f)});
                 break;
             }
-            case Prop::Cup: case Prop::Can: case Prop::Bottle: case Prop::BeerBag: case Prop::FoodBox: {
+            case Prop::Cup: case Prop::Can: case Prop::Bottle: case Prop::BeerBag: case Prop::FoodBox: case Prop::Microphone: {
                 // Kept upright, tipped toward the mouth when it's raised to it.
                 const float nearMouth = std::clamp(1.0f - (glm::length(mouth - hand) - 0.1f) / 0.18f, 0.0f, 1.0f);
                 glm::vec3 toFace = mouth - hand;

@@ -60,6 +60,7 @@ EmergencyServices::EmergencyServices(const std::vector<CarModelData>& models, in
     m_armyTruckModel = truck >= 0 && truck < int(models.size()) ? truck : policeModel;
     m_armyApcModel = apc >= 0 && apc < int(models.size()) ? apc : m_armyTruckModel;
     m_armyAir.army = true;
+    m_newsAir.news = true;
 }
 
 int EmergencyServices::modelOf(const ServiceUnit& u) const
@@ -104,6 +105,9 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_airRequest = false;
     m_armyAir = {};
     m_armyAir.army = true;
+    m_newsAir = {};
+    m_newsAir.news = true;
+    m_newsAirRequest = false;
     m_armyAirRequest = false;
     m_trapRequest = 0;
     m_block = {};
@@ -1008,6 +1012,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     enforceTraffic(w, traffic, people, physics, player, time, dt, out);
     stepAir(m_air, m_airRequest, w, physics, player, time, dt, out);
     stepAir(m_armyAir, m_armyAirRequest, w, physics, player, time, dt, out);
+    stepAir(m_newsAir, m_newsAirRequest, w, physics, player, time, dt, out);
     if (m_wanted.active() && time - m_wanted.lastCrime() < 90.0f) {
         // Nobody's searching yet (still on the way): the clock waits for them, a minute and a half at most.
         bool searching = false;

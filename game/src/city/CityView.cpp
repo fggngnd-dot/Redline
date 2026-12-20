@@ -251,8 +251,225 @@ CityView::CityView()
         mb.box({-0.14f, 1.05f, -0.03f}, {0.2f, 1.08f, 0.03f}, strap, Material::Plain); // up across the chest
         m_satchel = upload(mb.data());
     }
+    {
+        // KSHY-7's live truck. The dish: a white microwave dish on a short pedestal, tipped up
+        // (origin at the roof). The mast: a square base box on the roof, a section a metre tall
+        // (scaled up along Y as the mast rises), and the head: the transmit antenna and a small
+        // light on top.
+        const glm::vec3 white{0.90f, 0.90f, 0.90f}, dark{0.08f, 0.08f, 0.09f}, alloy{0.6f, 0.61f, 0.63f}, red{0.80f, 0.05f, 0.07f};
+        {
+            MeshBuilder mb;
+            mb.cylinder({0.0f, 0.12f, 0.0f}, 0.06f, 0.24f, dark, Material::Metal, 10);
+            MeshBuilder dish;
+            dish.cylinder({0.0f, 0.0f, 0.0f}, 0.48f, 0.05f, white, Material::Plain, 20);
+            dish.cylinder({0.0f, 0.03f, 0.0f}, 0.38f, 0.04f, {0.82f, 0.82f, 0.84f}, Material::Plain, 20); // the inner curve
+            dish.cylinder({0.0f, 0.1f, 0.0f}, 0.02f, 0.3f, dark, Material::Metal, 6);                      // the feed arm
+            mb.append(dish.data(), pitchMat(-0.9f), glm::vec3(0.0f, 0.3f, 0.0f));
+            m_dish = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.box({-0.22f, 0.0f, -0.22f}, {0.22f, 0.32f, 0.22f}, dark, Material::Plain);
+            mb.box({-0.11f, 0.32f, -0.11f}, {0.11f, 0.5f, 0.11f}, alloy, Material::Metal);
+            m_mastBase = upload(mb.data());
+        }
+        {
+            MeshBuilder mb; // one metre of mast, origin at its foot
+            mb.cylinder({0.0f, 0.5f, 0.0f}, 0.075f, 1.0f, alloy, Material::Metal, 12);
+            m_mastSection = upload(mb.data());
+        }
+        {
+            MeshBuilder mb; // the head: a cross-arm, the transmit antenna, the station's red light
+            mb.box({-0.3f, 0.0f, -0.03f}, {0.3f, 0.05f, 0.03f}, alloy, Material::Metal);
+            mb.box({-0.12f, 0.05f, -0.1f}, {0.12f, 0.35f, 0.1f}, white, Material::Plain);
+            mb.cylinder({0.0f, 0.5f, 0.0f}, 0.02f, 0.3f, alloy, Material::Metal, 6);
+            mb.ellipsoid({0.0f, 0.68f, 0.0f}, {0.05f, 0.05f, 0.05f}, red, Material::Emissive, 8, 6);
+            m_mastHead = upload(mb.data());
+        }
+        {
+            // Sticks: three legs splayed from a head 1.45 m up, a pan handle out the back.
+            MeshBuilder mb;
+            for (int i = 0; i < 3; ++i) {
+                const float ang = float(i) * 2.0943951f + 3.14159265f;
+                const glm::vec3 foot{std::sin(ang) * 0.55f, 0.0f, std::cos(ang) * 0.55f};
+                const glm::vec3 top{0.0f, 1.45f, 0.0f};
+                const glm::vec3 mid = (foot + top) * 0.5f, d = top - foot;
+                const float len = glm::length(d);
+                const glm::vec3 up = d / len;
+                const glm::vec3 side = glm::normalize(glm::cross(up, glm::vec3(0, 0, 1)));
+                const glm::mat3 r(side, up, glm::cross(side, up));
+                MeshBuilder leg;
+                leg.cylinder({0.0f, 0.0f, 0.0f}, 0.018f, len, dark, Material::Metal, 8);
+                mb.append(leg.data(), r, mid);
+            }
+            mb.cylinder({0.0f, 1.5f, 0.0f}, 0.09f, 0.12f, dark, Material::Metal, 12); // the fluid head
+            mb.box({-0.012f, 1.42f, -0.55f}, {0.012f, 1.48f, -0.05f}, dark, Material::Metal); // the pan handle, back toward the photographer
+            m_tripod = upload(mb.data());
+        }
+        {
+            // The camera: a shoulder-mount ENG camera on the head (origin at the tripod's feet,
+            // +Z the way the lens points), the lens hood out front, a viewfinder, the station's
+            // red tally light, a mic on top.
+            MeshBuilder mb;
+            mb.box({-0.11f, 1.56f, -0.3f}, {0.11f, 1.78f, 0.22f}, dark, Material::Plain);
+            mb.cylinder({0.0f, 1.67f, 0.3f}, 0.065f, 0.2f, {0.12f, 0.12f, 0.13f}, Material::Metal, 12);
+            MeshBuilder lens;
+            lens.cylinder({0.0f, 0.0f, 0.0f}, 0.065f, 0.22f, {0.12f, 0.12f, 0.13f}, Material::Metal, 12);
+            lens.cylinder({0.0f, 0.1f, 0.0f}, 0.05f, 0.02f, {0.02f, 0.02f, 0.03f}, Material::CarGlass, 12);
+            mb.append(lens.data(), pitchMat(1.5707963f), glm::vec3(0.0f, 1.67f, 0.33f));
+            mb.box({-0.2f, 1.76f, -0.12f}, {-0.12f, 1.86f, 0.0f}, dark, Material::Plain);          // the viewfinder
+            mb.box({-0.19f, 1.78f, -0.125f}, {-0.13f, 1.84f, -0.12f}, {0.5f, 0.6f, 0.75f}, Material::Emissive); // ... lit
+            mb.ellipsoid({0.0f, 1.8f, 0.2f}, {0.02f, 0.02f, 0.02f}, red, Material::Emissive, 6, 4);   // tally
+            mb.cylinder({0.0f, 1.86f, 0.05f}, 0.02f, 0.3f, dark, Material::Plain, 6);                 // the shotgun mic (along Y: stands in)
+            mb.box({-0.07f, 1.5f, -0.33f}, {0.07f, 1.56f, -0.28f}, {0.80f, 0.05f, 0.07f}, Material::Plain); // the battery, station red
+            m_tvCamera = upload(mb.data());
+        }
+    }
+    {
+        // A burst main. The sheet of water on the road: a thin dark mirror disc (unit radius).
+        // The spout: lumps of white water (unit size, scaled by the gush). The trench: a dark
+        // rectangular hole with ragged asphalt edges (2.6 x 1.6 m, +Z along the lane); the spoil
+        // beside it is the sites' dirt heap. The plate: a steel road plate 2.4 x 1.8 m, 25 mm, with
+        // the cold-patch ramp the crew tamps round its edges. The valve key: a 1.5 m T-bar; the
+        // valve box: a round cast-iron lid in the sidewalk.
+        const glm::vec3 water{0.10f, 0.13f, 0.15f}, foam{0.86f, 0.90f, 0.93f}, dark{0.03f, 0.03f, 0.032f}, steel{0.33f, 0.34f, 0.36f};
+        {
+            MeshBuilder mb;
+            mb.cylinder({0.0f, 0.0f, 0.0f}, 1.0f, 0.008f, water, Material::CarGlass, 28);
+            m_sheet = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.ellipsoid({0.0f, 0.5f, 0.0f}, {0.55f, 0.5f, 0.55f}, foam, Material::Plain, 12, 8);
+            mb.ellipsoid({0.1f, 0.95f, -0.05f}, {0.32f, 0.35f, 0.32f}, foam, Material::Plain, 10, 6);
+            mb.ellipsoid({-0.12f, 1.25f, 0.08f}, {0.2f, 0.25f, 0.2f}, foam, Material::Plain, 8, 6);
+            m_spout = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.box({-0.8f, -0.012f, -1.3f}, {0.8f, 0.0f, 1.3f}, dark, Material::Plain);
+            for (int k = 0; k < 10; ++k) {
+                const float t = float(k) / 10.0f * 6.2831853f;
+                const glm::vec3 at{std::sin(t) * 0.9f, 0.0f, std::cos(t) * 1.4f};
+                mb.box(at + glm::vec3(-0.08f, 0.0f, -0.07f), at + glm::vec3(0.08f, 0.03f, 0.07f), {0.2f, 0.19f, 0.18f}, Material::Plain);
+            }
+            m_trench = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.box({-0.9f, 0.0f, -1.2f}, {0.9f, 0.025f, 1.2f}, steel, Material::Metal);
+            mb.box({-1.1f, 0.0f, -1.4f}, {1.1f, 0.012f, 1.4f}, {0.05f, 0.05f, 0.052f}, Material::Plain); // the cold-patch ramp round it
+            m_plate = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.cylinder({0.0f, 0.75f, 0.0f}, 0.016f, 1.5f, steel, Material::Metal, 8);
+            mb.box({-0.22f, 1.48f, -0.016f}, {0.22f, 1.512f, 0.016f}, steel, Material::Metal);
+            m_valveKey = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.cylinder({0.0f, 0.006f, 0.0f}, 0.11f, 0.012f, {0.12f, 0.11f, 0.1f}, Material::Metal, 14);
+            m_valveBox = upload(mb.data());
+        }
+    }
     buildYardMeshes();
     buildWinterMeshes();
+}
+
+// Burst water mains and the crews on them.
+void CityView::drawWater(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out)
+{
+    (void)blend;
+    const World& w = sim.world();
+    const CityServices& cs = sim.city();
+    const glm::vec2 eye{viewPos.x, viewPos.z};
+    for (const WaterBreak& b : cs.waterBreaks()) {
+        if (glm::length(b.at - eye) > 220.0f)
+            continue;
+        const float y = std::max(0.0f, w.groundHeight(b.at));
+        const glm::vec3 at{b.at.x, y, b.at.y};
+        const glm::mat3 r = yawMat(b.yaw);
+        if (b.sheet > 0.5f && b.film > 0.0f)
+            out.push_back({m_sheet.get(), glm::mat3(glm::vec3(b.sheet, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, b.sheet * 0.85f)), at + glm::vec3(0.0f, 0.012f, 0.0f)});
+        if (b.gush > 0.02f && !b.plated) {
+            // Boiling up: a few lumps of white water at the break, pulsing.
+            for (int i = 0; i < 3; ++i) {
+                const float ph = time * 3.1f + float(i) * 2.1f;
+                const float s = b.gush * (0.55f + 0.2f * std::sin(ph)) * (i == 0 ? 1.0f : 0.6f);
+                const glm::vec3 off = r * glm::vec3(float(i - 1) * 0.35f, 0.0f, std::sin(ph * 0.7f) * 0.2f);
+                out.push_back({m_spout.get(), glm::mat3(s), at + off});
+            }
+        }
+        if (b.trench > 0.02f && !b.plated) {
+            // The hole opening up (its lip ragged), the spoil heaped beside it, going back in as they fill.
+            const float open = std::clamp(b.trench, 0.0f, 1.0f) * (1.0f - 0.9f * std::clamp(b.fill, 0.0f, 1.0f));
+            const float sz = std::sqrt(std::clamp(b.trench, 0.0f, 1.0f));
+            out.push_back({m_trench.get(), r * glm::mat3(glm::vec3(sz, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, sz)), at + glm::vec3(0.0f, 0.015f, 0.0f)});
+            if (open > 0.05f)
+                out.push_back({m_dirt.get(), glm::mat3(1.2f + 1.6f * open), at + r * glm::vec3(0.0f, 0.0f, 2.2f)});
+        }
+        if (b.plated)
+            out.push_back({m_plate.get(), r, at + glm::vec3(0.0f, 0.004f, 0.0f)});
+    }
+    // The crews: cones, the valve box and the key while it's being turned.
+    for (const auto& c : cs.crews()) {
+        if (c->kind != CrewKind::Water)
+            continue;
+        for (int i = 0; i < c->conesOut && i < int(c->coneSpots.size()); ++i) {
+            const glm::vec2 p = c->coneSpots[size_t(i)];
+            if (glm::length(p - eye) < 150.0f)
+                out.push_back({m_cone.get(), yawMat(float(i) * 0.9f), glm::vec3(p.x, std::max(0.0f, w.groundHeight(p)), p.y)});
+        }
+        if (glm::length(c->valveAt - eye) < 120.0f) {
+            const glm::vec3 box{c->valveAt.x, std::max(0.0f, w.groundHeight(c->valveAt)), c->valveAt.y};
+            out.push_back({m_valveBox.get(), glm::mat3(1.0f), box});
+            if (c->valveKeyOut)
+                out.push_back({m_valveKey.get(), yawMat(time * 1.3f) * glm::mat3_cast(glm::angleAxis(0.12f, glm::vec3(1, 0, 0))), box - glm::vec3(0.0f, 0.3f, 0.0f)});
+        }
+    }
+}
+
+// KSHY-7's live truck: the dish and the mast on the roof (the mast telescopes up on scene),
+// and the camera on its sticks once the photographer has set up.
+void CityView::drawNews(const Simulation& sim, float blend, const glm::vec3& viewPos, std::vector<MeshInstance>& out)
+{
+    const CityServices& cs = sim.city();
+    for (const auto& c : cs.crews()) {
+        if (c->kind != CrewKind::News)
+            continue;
+        if (const TrafficAgent* a = c->agent ? sim.traffic().findAgent(c->agent) : nullptr; a && a->model >= 0) {
+            glm::vec3 pos;
+            glm::quat rot;
+            if (a->car) {
+                pos = glm::mix(a->car->previous.position, a->car->current.position, blend);
+                rot = glm::slerp(a->car->previous.rotation, a->car->current.rotation, blend);
+            } else {
+                pos = glm::mix(a->previousPosition, a->position, blend);
+                rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
+            }
+            if (glm::length(pos - viewPos) < 300.0f) {
+                const CarDesign& d = carCatalogue()[size_t(a->model)];
+                const glm::mat3 r = glm::mat3_cast(rot);
+                const float half = d.length * 0.5f;
+                // The box's roof (the ambulance body the van is built on; a touch above it).
+                const float roof = d.beltFront + 1.12f;
+                auto at = [&](const glm::vec3& local) { return pos + r * local; };
+                out.push_back({m_dish.get(), r, at({-0.55f, roof, -half + 1.4f})});
+                out.push_back({m_mastBase.get(), r, at({0.55f, roof, -half + 1.2f})});
+                // The mast: 0.6 m stowed, 11 m up.
+                const float height = 0.6f + c->mast * 10.4f;
+                const glm::vec3 foot{0.55f, roof + 0.5f, -half + 1.2f};
+                out.push_back({m_mastSection.get(), r * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, height, 0), glm::vec3(0, 0, 1)), at(foot)});
+                out.push_back({m_mastHead.get(), r, at(foot + glm::vec3(0.0f, height, 0.0f))});
+            }
+        }
+        if (c->tripodOut && glm::length(c->tripod - viewPos) < 200.0f) {
+            const glm::mat3 r = yawMat(c->tripodYaw);
+            out.push_back({m_tripod.get(), r, c->tripod});
+            out.push_back({m_tvCamera.get(), r, c->tripod});
+        }
+    }
 }
 
 namespace {
@@ -791,6 +1008,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
     }
 
     drawBusesAndYards(sim, blend, viewPos, time, out);
+    drawNews(sim, blend, viewPos, out);
+    drawWater(sim, blend, viewPos, time, out);
     drawWinter(sim, blend, viewPos, time, out);
 
     // Rats, their burrows, and the baiter's bait.

@@ -40,6 +40,8 @@ enum class Livery {
     // More of the city's vans (city/CoronerCrews.cpp, city/MailCarriers.cpp).
     Coroner,    // the Crook County Medical Examiner's removal van: dark navy, a thin silver band, no windows behind the cab
     Mail,       // the U.S. Postal Disservice delivery truck: white, a red and blue stripe low down the sides
+    News,       // KSHY-7 Eyewitless News's live truck (city/NewsCrews.cpp): white box van, a red swoosh over a blue band, the mast and dish drawn by the game
+    Water,      // the Dept. of Water Mismanagement's crew truck (city/WaterCrews.cpp): the utility body without the boom, a light blue band
     SchoolBus,  // a Type C school bus: school bus yellow, black rub rails, the stop arm and 8-way lights (drawn by the game)
     // The Kaskaw National Guard (six stars): olive drab, no light bars.
     Army,       // a troop truck: the medium-duty cab with a canvas-covered cargo body, soldiers on benches
@@ -55,10 +57,15 @@ inline bool cityLivery(Livery l)
     return l == Livery::Garbage || l == Livery::Sweeper || l == Livery::TowTruck || l == Livery::RoadCrew ||
            l == Livery::AnimalControl || l == Livery::Utility || l == Livery::DumpTruck || l == Livery::Mixer ||
            l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus ||
-           l == Livery::SnowPlow;
+           l == Livery::SnowPlow || l == Livery::Water;
 }
+// Trucks with the utility body (tool compartments down both sides): ComEdy's bucket truck, the water crew's.
+inline bool utilityBodyLivery(Livery l) { return l == Livery::Utility || l == Livery::Water; }
+// Box vans built on the ambulance's body with the box's windows painted over (the kennel van, the
+// medical examiner's, the mail truck, the news truck).
+inline bool boxVanLivery(Livery l) { return l == Livery::AnimalControl || l == Livery::Coroner || l == Livery::Mail || l == Livery::News; }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
-inline bool heavyLivery(Livery l) { return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l); }
+inline bool heavyLivery(Livery l) { return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l) || l == Livery::News; }
 
 // Which real engine recordings the car plays (CarAudio reads this).
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric };

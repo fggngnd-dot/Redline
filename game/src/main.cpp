@@ -685,6 +685,14 @@ struct Options {
     int armyBlockBlocks = 3;
     bool airCam = false;
     float airCamAt[3] = {16.0f, 35.0f, -2.0f};
+    long newsAt = -1, newsAirAt = -1; // a KSHY-7 news crew to the nearest scene / Sky 7 overhead, at that frame
+    float newsSkip = 0.0f;            // --news-skip S: ... and run the game S seconds on at once (so the crew's set up for a screenshot)
+    long waterMainAt = -1;            // --water-main FRAME: a water main bursts in the nearest lane and a crew's sent
+    float waterSkip = 0.0f;           // --water-skip S: ... then the game runs S seconds on at once
+    bool waterCam = false;
+    float waterCamAt[3] = {9.0f, 40.0f, 2.2f}; // --water-cam D A H: on the break
+    bool newsCam = false;
+    float newsCamAt[3] = {5.0f, 30.0f, 1.7f}; // --news-cam D A H: on the reporter
     long trapAt = -1;
     int trapBlocks = 1;
     int roadblockBlocks = 2;
@@ -1182,6 +1190,22 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--air-cam") && i + 3 < argc) {
             o.airCam = true;
             for (float& v : o.airCamAt) v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--news-at") && i + 1 < argc) {
+            o.newsAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--water-main") && i + 1 < argc) {
+            o.waterMainAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--water-skip") && i + 1 < argc) {
+            o.waterSkip = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--water-cam") && i + 3 < argc) {
+            o.waterCam = true;
+            for (float& v : o.waterCamAt) v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--news-skip") && i + 1 < argc) {
+            o.newsSkip = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--news-air") && i + 1 < argc) {
+            o.newsAirAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--news-cam") && i + 3 < argc) {
+            o.newsCam = true;
+            for (float& v : o.newsCamAt) v = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--speed-trap") && i + 2 < argc) {
             o.trapAt = std::strtol(argv[++i], nullptr, 10);
             o.trapBlocks = int(std::strtol(argv[++i], nullptr, 10));
@@ -1916,6 +1940,7 @@ int run(int argc, char** argv)
     phoneProp.build();
     sandbox::phone::PhoneContext phoneCtx;
     uint32_t phoneSerial = 0x50000000u;
+    uint32_t newsSerial = 0x60000000u; // a reporter's lines (city/NewsCrews.cpp), through the same voices
     if (opt.phoneAt >= 0 || opt.phoneRingAt >= 0 || opt.phone911At >= 0)
         phone.ambientCalls = false; // test runs: only what the flags ask for
     float playSeconds = 0.0f;
@@ -2848,6 +2873,16 @@ int run(int argc, char** argv)
             });
             dev.addButton("CITY SERVICES", "Send the medical examiner", "The removal van for the nearest body: photographed, bagged, wheeled to the van on the cot.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Coroner) ? "The medical examiner's van is on its way" : "No body near here");
+            });
+            dev.addButton("CITY SERVICES", "Send a news crew", "KSHY-7's live truck to the nearest scene (or right here): mast up, camera on the sticks, a live hit.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::News) ? "A KSHY-7 news crew is on its way" : "No street for a news crew here");
+            });
+            dev.addButton("CITY SERVICES", "Burst a water main", "The main under the nearest lane lets go: water over the road (it floats your tyres at speed) until a Dept. of Water Mismanagement crew shuts the valve, digs, clamps and plates it.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Water) ? "A water main burst; a crew's on its way" : "No street here");
+            });
+            dev.addButton("CITY SERVICES", "Send Sky 7", "KSHY-7's news helicopter overhead (it stays while there's a chase or a big fire to film).", [&] {
+                sim.services().requestNewsAir();
+                frontEnd.dev().notify("Sky 7 is lifting off from O'Scare");
             });
             dev.addButton("CITY SERVICES", "Send a mail carrier", "The U.S. Postal Disservice truck to the nearest house block: the carrier walks each side.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Mail) ? "Mail carrier on the way" : "No houses near here");
@@ -3865,9 +3900,33 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
-        if (opt.airCam && ((opt.airAt >= 0 && frame > opt.airAt) || (opt.armyAirAt >= 0 && frame > opt.armyAirAt))) {
+        if (opt.waterCam && opt.waterMainAt >= 0 && frame > opt.waterMainAt && !sim.city().waterBreaks().empty()) {
+            // Screenshot helper: the burst main, from down the lane.
+            const sandbox::city::WaterBreak& b = sim.city().waterBreaks().back();
+            flying = true;
+            const float a = b.yaw + glm::radians(opt.waterCamAt[1]);
+            const glm::vec3 at{b.at.x, world.world->groundHeight(b.at), b.at.y};
+            camera.position = at + glm::vec3(std::sin(a) * opt.waterCamAt[0], opt.waterCamAt[2], std::cos(a) * opt.waterCamAt[0]);
+            const glm::vec3 d = at + glm::vec3(0.0f, 0.6f, 0.0f) - camera.position;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+        }
+        if (opt.newsCam && opt.newsAt >= 0 && frame > opt.newsAt) {
+            // Screenshot helper: the news crew's reporter (the scene over her shoulder).
+            for (const auto& c : sim.city().crews())
+                if (c->kind == sandbox::city::CrewKind::News && !c->people.empty())
+                    if (const sandbox::Pedestrian* p = sim.pedestrians().find(c->people.front()); p && !p->hidden) {
+                        flying = true;
+                        const float a = p->yaw + glm::radians(opt.newsCamAt[1]);
+                        camera.position = p->position + glm::vec3(std::sin(a) * opt.newsCamAt[0], opt.newsCamAt[2], std::cos(a) * opt.newsCamAt[0]);
+                        const glm::vec3 d = p->position + glm::vec3(0.0f, 1.3f, 0.0f) - camera.position;
+                        camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                        camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                    }
+        }
+        if (opt.airCam && ((opt.airAt >= 0 && frame > opt.airAt) || (opt.armyAirAt >= 0 && frame > opt.armyAirAt) || (opt.newsAirAt >= 0 && frame > opt.newsAirAt))) {
             // Screenshot helper: the helicopter.
-            const sandbox::AirUnit& heli = opt.armyAirAt >= 0 ? sim.services().armyAir() : sim.services().air();
+            const sandbox::AirUnit& heli = opt.newsAirAt >= 0 ? sim.services().newsAir() : opt.armyAirAt >= 0 ? sim.services().armyAir() : sim.services().air();
             const float a = heli.yaw + glm::radians(opt.airCamAt[1]);
             flying = true;
             camera.position = heli.position + glm::vec3(std::sin(a) * opt.airCamAt[0], opt.airCamAt[2], std::cos(a) * opt.airCamAt[0]);
@@ -4179,6 +4238,24 @@ int run(int argc, char** argv)
                 sim.services().requestAir();
             if (frame == opt.armyAirAt)
                 sim.services().requestArmyAir();
+            if (frame == opt.newsAirAt)
+                sim.services().requestNewsAir();
+            if (frame == opt.waterMainAt) {
+                redline::log::info(sim.sendCityCrew(sandbox::city::CrewKind::Water) ? "A water main burst; a crew's on its way" : "No street for a water main here");
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.waterSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
+            if (frame == opt.newsAt) {
+                // (A screenshot: first let whatever's burning or bleeding become a scene with
+                // responders at it, then send the crew, then let it set up and go live.)
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < std::min(opt.newsSkip * 0.35f, 40.0f); t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+                redline::log::info(sim.sendCityCrew(sandbox::city::CrewKind::News) ? "A KSHY-7 news crew is on its way" : "No street for a news crew here");
+                for (float t = 0.0f; t < opt.newsSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
             if (frame == opt.armyBlockAt)
                 sim.services().requestRoadblock(opt.armyBlockBlocks, 3, true);
             if (frame == opt.trapAt)
@@ -5482,6 +5559,23 @@ int run(int argc, char** argv)
         // The city: tickets and impound fees come out of the wallet.
         for (const sandbox::city::CityEvent& e : sim.takeCityEvents()) {
             using K = sandbox::city::CityEvent::Kind;
+            if (e.kind == K::Spoken) {
+                // A reporter's live hit: out loud (the cast's voices) with a subtitle, if you're
+                // near enough to hear her over the scene.
+                const float d = glm::length(e.position - (sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet()));
+                redline::log::info("[" + e.who + "] " + e.text);
+                if (d < 45.0f && !warming) {
+                    sandbox::story::SpokenLine sl;
+                    sl.who = e.who;
+                    sl.text = e.text;
+                    sl.voice = e.voice;
+                    sl.duration = 3.0f;
+                    sl.serial = ++newsSerial;
+                    missionVoice.say(sl);
+                    serviceView.radioSubtitle(e.who, e.text, float(sim.time()));
+                }
+                continue;
+            }
             std::string line = e.text;
             if ((e.kind == K::Ticket || e.kind == K::Paid) && e.amount > 0) {
                 places->spend(std::min(e.amount, places->cash()));
@@ -5873,13 +5967,13 @@ int run(int argc, char** argv)
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
             {
-                // One rotor voice: whichever machine is flying nearer.
-                const sandbox::AirUnit& police = sim.services().air(), &guard = sim.services().armyAir();
-                const bool guardNearer = guard.rotor > 0.0f &&
-                                         (police.rotor <= 0.0f || glm::length(guard.position - viewPos) < glm::length(police.position - viewPos));
-                const sandbox::AirUnit& air = guardNearer ? guard : police;
-                const glm::vec3 to = viewPos - air.position;
-                carAudio.helicopter(air.position, air.rotor, glm::dot(air.velocity, to) / std::max(glm::length(to), 1.0f), paused, viewPos, right);
+                // One rotor voice: whichever machine is flying nearer (Air One, Guard Six or Sky 7).
+                const sandbox::AirUnit* air = &sim.services().air();
+                for (const sandbox::AirUnit* other : {&sim.services().armyAir(), &sim.services().newsAir()})
+                    if (other->rotor > 0.0f && (air->rotor <= 0.0f || glm::length(other->position - viewPos) < glm::length(air->position - viewPos)))
+                        air = other;
+                const glm::vec3 to = viewPos - air->position;
+                carAudio.helicopter(air->position, air->rotor, glm::dot(air->velocity, to) / std::max(glm::length(to), 1.0f), paused, viewPos, right);
             }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);

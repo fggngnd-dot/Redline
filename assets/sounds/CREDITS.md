@@ -99,6 +99,8 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | cars/siren_police | [MISC_Police_Siren_Wailer_Static_001.wav](https://freesound.org/people/conleec/sounds/159753/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/tyre_squeal | [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/people/audible-edge/sounds/71739/) | audible-edge | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/air_brake, city/beeper, city/tow_bed, city/winch | [Flatbed Tow Truck Picking Up Car.wav](https://freesound.org/people/OverlookHotelRecords/sounds/273351/) | OverlookHotelRecords | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/water_gush | [Storm Drain](https://freesound.org/people/martialway47/sounds/258187/) | martialway47 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/tamper | [Tamper 2.wav](https://freesound.org/people/Pedaling%20Prince/sounds/389983/) | Pedaling Prince | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | city/air_brake | [air_brakes_loud_fade_out.wav](https://freesound.org/people/rabbydaw/sounds/504865/) | rabbydaw | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/air_brake | [Truck Brakes.wav](https://freesound.org/people/KnapfordMaster98/sounds/192170/) | KnapfordMaster98 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/brooms | [Broom_Bear_Street_Sweeper_Roadwork.wav](https://freesound.org/people/Spectrm/sounds/154941/) | Spectrm | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

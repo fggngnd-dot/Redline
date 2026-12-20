@@ -58,6 +58,8 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     make(m_packer, "city/packer");
     make(m_brooms, "city/brooms");
     make(m_winch, "city/winch");
+    make(m_gush, "city/water_gush");
+    make(m_tamper, "city/tamper");
     make(m_beeper, "city/beeper");
     make(m_rake, "city/rake");
     make(m_hydraulic, "city/hydraulic");
@@ -70,6 +72,8 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
 float CityAudio::packerGain() const { return m_packer.level; }
 float CityAudio::broomGain() const { return m_brooms.level; }
 float CityAudio::winchGain() const { return m_winch.level; }
+float CityAudio::gushGain() const { return m_gush.level; }
+float CityAudio::tamperGain() const { return m_tamper.level; }
 float CityAudio::beeperGain() const { return m_beeper.level; }
 float CityAudio::rakeGain() const { return m_rake.level; }
 float CityAudio::hydraulicGain() const { return m_hydraulic.level; }
@@ -114,7 +118,7 @@ void CityAudio::loop(Loop& l, float target, const glm::vec3& at, const glm::vec3
 void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused, float dt)
 {
     if (paused) {
-        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower})
+        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower, &m_gush, &m_tamper})
             if (l->voice)
                 l->voice->gain = 0.0f;
         return;
@@ -128,7 +132,7 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         float gain = 0.0f, heard = 0.0f;
         glm::vec3 at{0.0f};
     };
-    Best packer, brooms, winch, beeper, rake, hydraulic, mixer, mower, trimmer, blower;
+    Best packer, brooms, winch, beeper, rake, hydraulic, mixer, mower, trimmer, blower, gush, tamper;
 
     // A rat squeaking as it bolts (the simulation counts them).
     // Several can squeak between two audio updates: each one near enough is heard (at most 3 at once).
@@ -212,6 +216,11 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         case CrewKind::Sweeper:
             if (a && c.phase == Crew::Phase::Working)
                 consider(brooms, 0.6f, truck, 110.0f);
+            break;
+        case CrewKind::News:
+            // The mast's winch while it's going up or down (the tow truck's winch stands in).
+            if (a && c.mast > 0.0f && c.mast < 1.0f && c.phase != Crew::Phase::Driving)
+                consider(winch, 0.35f, truck + glm::vec3(0, 2.5f, 0), 70.0f);
             break;
         case CrewKind::Tow: {
             const bool working = c.phase == Crew::Phase::Working;
@@ -403,6 +412,20 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         }
     }
 
+    // Burst water mains: the water coming up (louder the harder it gushes), and the crew tamping
+    // the backfill once the hole's filled.
+    for (const WaterBreak& b : sim.city().waterBreaks()) {
+        const glm::vec3 at{b.at.x, sim.world().groundHeight(b.at) + 0.3f, b.at.y};
+        if (b.gush > 0.02f && !b.plated)
+            consider(gush, 0.25f + 0.55f * b.gush, at, 120.0f);
+    }
+    for (const auto& c : sim.city().crews())
+        if (c->kind == CrewKind::Water && c->phase == Crew::Phase::Working)
+            for (uint32_t id : c->people)
+                if (const Pedestrian* p = people.find(id); p && !p->hidden && p->activity == motion::Activity::Sweep && p->orders.action == Pedestrian::Action::Work)
+                    consider(tamper, 0.6f, p->position + glm::vec3(0.0f, 0.5f, 0.0f), 110.0f);
+    loop(m_gush, gush.gain * muffle, gush.at, listener, right, 120.0f, dt);
+    loop(m_tamper, tamper.gain * muffle, tamper.at, listener, right, 110.0f, dt);
     loop(m_mower, mower.gain * muffle, mower.at, listener, right, 130.0f, dt);
     loop(m_trimmer, trimmer.gain * muffle, trimmer.at, listener, right, 110.0f, dt);
     loop(m_blower, blower.gain * muffle, blower.at, listener, right, 160.0f, dt);

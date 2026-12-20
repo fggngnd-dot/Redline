@@ -260,6 +260,11 @@ SOUNDS = [
     ('city/mower', 'loop', [T(807190, 1.0, 8.0)]),
     ('city/trimmer', 'loop', [T(746334, 14.0, 23.0)]),
     ('city/blower', 'loop', [T(594138, 2.0, 10.0)]),
+    # Burst water mains (city/WaterCrews.cpp): a storm drain on a flooded street standing in for
+    # the main's water boiling up (a steady broadband rush), and the tamper packing the backfill,
+    # recorded at an actual main repair in 2017.
+    ('city/water_gush', 'loop', [T(258187, 20.0, 34.0)]),
+    ('city/tamper', 'loop', [T(389983, 40.0, 56.0)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

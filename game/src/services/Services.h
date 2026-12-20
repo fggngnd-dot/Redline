@@ -421,6 +421,14 @@ public:
     // The National Guard's gunship (AirSupport.h), at six stars.
     const AirUnit& armyAir() const { return m_armyAir; }
     void requestArmyAir() { m_armyAirRequest = true; } // dev menu, flags and checks: overhead right now
+    // KSHY-7's news helicopter, Sky 7 (AirSupport.h): up once Air One is on a chase, or a
+    // building fire's gone to a second alarm.
+    bool newsChopper = true;
+    const AirUnit& newsAir() const { return m_newsAir; }
+    void requestNewsAir() { m_newsAirRequest = true; } // dev menu, flags and checks: overhead right now
+    // Where Sky 7 would go right now (a chase from three stars with Air One up, or a
+    // second-alarm fire), if anywhere.
+    bool newsStory(glm::vec3& where) const;
     // ... and a patrol car parked with its radar on, `blocks` junctions ahead.
     void requestSpeedTrap(int blocks) { m_trapRequest = blocks; }
     // Police dogs and the scent they follow.
@@ -485,8 +493,8 @@ private:
     void callAir(AirUnit& a, const World& w, const PlayerStatus& player);
     void airGunner(AirUnit& a, const redline::physics::PhysicsWorld& physics, const PlayerStatus& player, float time, float dt, ServiceEvents& out);
     void stageSpeedTrap(const World& w, TrafficSystem& traffic, const PlayerStatus& player, int blocks);
-    AirUnit m_air, m_armyAir;
-    bool m_airRequest = false, m_armyAirRequest = false;
+    AirUnit m_air, m_armyAir, m_newsAir;
+    bool m_airRequest = false, m_armyAirRequest = false, m_newsAirRequest = false;
     int m_trapRequest = 0;
 
     // Traffic enforcement (TrafficStops.cpp): patrols, offences seen, the stop itself.

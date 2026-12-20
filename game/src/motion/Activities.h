@@ -46,6 +46,7 @@ enum class Prop : uint8_t {
     ShoppingBag, // hanging from a hand
     Box,         // a cardboard box held in front in both hands
     Suitcase,
+    Microphone,  // a reporter's handheld stick mic with the station's flag on it
     Count
 };
 
@@ -61,6 +62,8 @@ enum class Activity : uint8_t {
     Sweep, Mop, WashWindow, Rake, Hammer, DirectTraffic,
     // Busking and playing.
     Violin, Drums, Dance, Frisbee, Catch,
+    // A reporter on camera: talking, the microphone up.
+    Report,
     Count
 };
 

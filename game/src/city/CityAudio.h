@@ -61,6 +61,8 @@ public:
     float mowerGain() const;
     float trimmerGain() const;
     float blowerGain() const;
+    float gushGain() const;   // a burst main's water (city/WaterCrews.cpp)
+    float tamperGain() const; // the crew tamping the backfill
 
 private:
     struct Seen {
@@ -81,7 +83,7 @@ private:
 
     redline::audio::AudioDevice& m_device;
     std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble, m_shutter, m_zip, m_lid, m_busDoor;
-    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower;
+    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower, m_gush, m_tamper;
     std::unordered_map<uint32_t, Seen> m_seen; // by crew id
     uint32_t m_seed = 0xc17e;
     int m_tips = 0, m_brakes = 0, m_bedMoves = 0, m_thumps = 0, m_shovels = 0;
