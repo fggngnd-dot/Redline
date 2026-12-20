@@ -2114,7 +2114,12 @@ int run(int argc, char** argv)
     // The gig apps on the phone: DoorDosh, Amazoom Flex, Lyfted (gigs/GigSession.h).
     sandbox::gigs::GigSession gigs;
     gigs.hud.load();
-    gigs.notify = [&phone](const std::string& title, const std::string& text) { phone.notify(title, text); };
+    gigs.notify = [&phone](const std::string& title, const std::string& text) {
+        // A gig app already open on the phone shows its own news: no banner over its header.
+        if (phone.out() && sandbox::phone::hostedApp(phone.screen()))
+            return;
+        phone.notify(title, text);
+    };
     auto gigApp = [](sandbox::phone::Screen sc) {
         return sc == sandbox::phone::Screen::DoorDosh  ? sandbox::gigs::App::DoorDosh
                : sc == sandbox::phone::Screen::Amazoom ? sandbox::gigs::App::Amazoom
