@@ -192,6 +192,7 @@ void Simulation::startExcavatorRide(uint32_t id)
     city::Excavator* e = m_city->excavator(id);
     if (!e)
         return;
+    dropPlayerBike();
     const glm::vec3 base = city::CityServices::excavatorBase(*e);
     const glm::quat house = city::CityServices::excavatorHouse(*e);
     const glm::quat inv = glm::inverse(house);
