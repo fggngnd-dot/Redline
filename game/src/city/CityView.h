@@ -9,7 +9,7 @@
 // and outriggers, the rats, their burrows and the baiter's bait, and the
 // building sites' excavators and contractors' trucks (dump bodies, mixer
 // drums, boom truck cranes), the medical examiner's cot and body bag, and
-// the mail carrier's satchel.
+// the mail carrier's satchel, and the street vendors' carts.
 
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
@@ -69,6 +69,10 @@ private:
     std::unique_ptr<redline::Mesh> m_trailer, m_trailerGate, m_mower, m_trimmer, m_blower;
     void buildYardMeshes();
     void drawBusesAndYards(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    // Street vendors: the carts, the tamale man's cooler, the umbrellas, the StreetWiser seller's bag.
+    void buildVendorMeshes();
+    void drawVendors(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    std::unique_ptr<redline::Mesh> m_paletaCart, m_eloteCart, m_hotDogCart, m_cooler, m_umbrellaElote, m_umbrellaDog, m_umbrellaShut, m_paperBag;
     float m_lastTime = 0.0f;
 };
 

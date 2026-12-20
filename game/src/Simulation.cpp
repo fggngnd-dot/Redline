@@ -1330,6 +1330,12 @@ void Simulation::stepCity(const SimInput& input)
     in.interact = input.cityAct;
     in.cash = input.cash;
     in.construction = m_construction.get();
+    in.browse = input.cityBrowse;
+    {
+        const weather::WeatherHere here = m_weather->at(in.player);
+        in.temperature = here.temperature;
+        in.rain = here.rainRate + here.snowRate;
+    }
     m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
                  kStep);
     for (city::CityEvent& e : m_city->takeEvents())
@@ -1443,6 +1449,14 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
     default: break;
     }
     return false;
+}
+
+bool Simulation::sendStreetVendor(city::VendorKind kind)
+{
+    if (!m_traffic || !m_peds)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    return m_city->sendVendor(*m_world, *m_traffic, *m_peds, kind, glm::vec2(at.x, at.z));
 }
 
 bool Simulation::towNearestCar()

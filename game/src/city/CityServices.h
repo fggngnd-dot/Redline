@@ -58,8 +58,20 @@ enum class CrewKind : uint8_t {
     Mail,        // the U.S. Postal Disservice: a delivery truck and its carrier, walking a block's houses
     SchoolBus,   // a yellow school bus on its morning or afternoon run: stop arm out at each stop
     Landscaper,  // a landscaping crew: pickup and trailer, mowing, trimming and blowing a house's yard
+    Vendor,      // a street vendor (city/StreetVendors.cpp): a cart, a cooler, a stack of papers or the ice cream truck
     Count
 };
+// The street vendors (city/StreetVendors.cpp).
+enum class VendorKind : uint8_t {
+    Paletero,  // pushes a paleta cart round the blocks, ringing its handlebar bells (warm afternoons)
+    Elotero,   // an elote cart with an umbrella on a corner: elote and esquites (afternoon into the evening)
+    TamaleMan, // a cooler of hot tamales, block to block past the bars and diners at night
+    HotDog,    // a steel hot dog cart under an umbrella downtown at lunch (weekdays)
+    StreetWiser, // sells the StreetWiser on a busy downtown corner, holding this week's issue up
+    IceCream,  // Mister Melty's ice cream truck, playing its tune round the house blocks (hot days)
+    Count
+};
+const char* vendorName(VendorKind k);
 const char* crewName(CrewKind k);
 
 // Where a garbage cart is right now, while a crew has it (the rest of the
@@ -186,6 +198,22 @@ struct Crew {
 
     // Landscapers: the yard (its lawn's corners, the house side and the street side), the mower
     // on it (where, which way, running?), and the trailer's ramp (0 up .. 1 down).
+    // Street vendors: what kind, the cart (where, which way; walkers push it ahead of them), the
+    // way round the block they walk, how long they stand selling at each stop, the customers in
+    // line (pedestrian ids, first is being served), what's been sold, and the ice cream
+    // truck's tune (playing?).
+    VendorKind vendor = VendorKind::Paletero;
+    glm::vec2 cartAt{0.0f};
+    float cartYaw = 0.0f;
+    std::vector<glm::vec2> route;
+    size_t routeAt = 0;
+    float pause = 0.0f, nextCustomer = 0.0f, serving = 0.0f, closeAt = 0.0f;
+    std::vector<uint32_t> queue;
+    std::vector<float> queueTime;
+    int sold = 0;
+    bool selling = false, tune = false;
+    glm::vec2 servePoint{0.0f}, serveFacing{0.0f, 1.0f}; // where a customer stands, and the way they face
+
     uint64_t yard = 0; // the lot (Lot::seed)
     glm::vec2 lawnA{0.0f}, lawnB{0.0f}, lawnC{0.0f}, lawnD{0.0f};
     glm::vec2 mowerAt{0.0f};
@@ -256,11 +284,13 @@ struct CityEvent {
         Paid,     // you paid at the impound (amount)
         Released, // your car is waiting outside the impound gate
         Message,  // something for the screen
+        Bought,   // you bought something from a street vendor (amount: its price; item: body::ItemId)
     };
     Kind kind = Kind::Message;
     int amount = 0;
     glm::vec3 position{0.0f};
     std::string text;
+    int item = -1; // (Bought)
 };
 
 // A stretch of lane closed by a crew's cones (traffic drives round it).
@@ -278,6 +308,9 @@ struct CityInput {
     bool interact = false;      // E pressed (the impound gate)
     int cash = 0;               // in the wallet (what the impound can take)
     construction::ConstructionSystem* construction = nullptr; // building sites to send trucks and trades to
+    float temperature = 20.0f;  // C, at the player (the weather)
+    float rain = 0.0f;          // mm/h of rain or snow at the player
+    bool browse = false;        // N pressed (a vendor's menu: the next thing on it)
 };
 
 class CityServices {
@@ -426,6 +459,23 @@ public:
     // and whether that tool's running.
     static int landscaperTool(const Crew& c, size_t i, bool* running = nullptr);
     int mailboxesShut() const { return m_mailboxLids; }   // mailbox lids (CityAudio)
+    // ---- Street vendors ----
+    // Paleteros, eloteros, the tamale man, hot dog carts, StreetWiser sellers and Mister Melty's
+    // ice cream truck, each in its own hours, weather and kind of district near the player.
+    // People walk over and buy; walk up yourself and E buys (N: the other thing on the menu).
+    bool sendVendor(const World& world, TrafficSystem& traffic, PedestrianSystem& people, VendorKind kind, glm::vec2 near);
+    // Is it this vendor's time and weather? (hour 0..24, weekday 0 Monday, degrees C, rain mm/h.)
+    static bool vendorOut(VendorKind kind, float hour, int weekday, float temperature, float rain);
+    int vendorSales() const { return m_vendorSales; }   // to people on the street
+    int playerPurchases() const { return m_playerPurchases; }
+    int bellRings() const { return m_bellRings; }       // a paletero's bells (CityAudio)
+    // Something on a vendor's menu: what it is and what it costs.
+    struct VendorItem {
+        int item = 0; // body::ItemId
+        const char* label = "";
+        int price = 0;
+    };
+    static std::vector<VendorItem> vendorMenu(VendorKind kind);
 
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
@@ -484,6 +534,11 @@ private:
     bool startBus(const World& w, TrafficSystem& traffic, const std::vector<std::pair<glm::vec2, glm::vec2>>& stops);
     void stepBus(const World& w, Crew& c, TrafficSystem& traffic, float dt);
     void landscapeDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    void vendorDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    void stepVendor(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void stepIceCream(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void vendorCustomers(const World& w, Crew& c, PedestrianSystem& people, float dt);
+    void vendorPlayer(const CityInput& in);
     bool startLandscapers(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepLandscapers(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void releaseSites(); // every site back to serving itself
@@ -510,6 +565,11 @@ private:
     // Landscapers: yards done today (by lot), the block a crew's on.
     std::unordered_set<uint64_t> m_yardsToday, m_yardClaimed;
     int m_yardsDone = 0;
+    int m_iceCreamModel = -1;
+    int m_vendorSales = 0, m_playerPurchases = 0, m_bellRings = 0;
+    float m_vendorCooldown[int(VendorKind::Count)] = {};
+    int m_vendorPick = 0; // the menu row picked (N)
+    uint32_t m_vendorPickCrew = 0; // ... at this vendor
     float m_yardCooldown = 0.0f;
     // The medical examiner: how long each body near the player has lain (id -> seconds), bodies
     // a van is coming for.

@@ -366,7 +366,8 @@ bool writeRadioDemo(const std::string& path)
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
 //                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter, 8 the nearest building site's crew,
 //                              9 the medical examiner for the nearest body, 10 a mail carrier, 11 a school bus,
-//                              12 a landscaping crew (city/CityServices.h)
+//                              12 a landscaping crew, 13-18 a street vendor: paletero, elotero, tamale man, hot dog cart,
+//                              StreetWiser seller, Mister Melty ice cream truck (city/CityServices.h)
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
@@ -637,7 +638,7 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
-    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13-18 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck)
     long cityCrewAt = -1;
     long diceAt = -1;    // --dice N M
     int diceMode = 0;
@@ -2789,6 +2790,22 @@ int run(int argc, char** argv)
             dev.addButton("CITY SERVICES", "Send a landscaping crew", "Pickup and trailer to a house nearby: mowing round the house, edging, blowing the walk.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Landscaper) ? "Landscapers on the way" : "No yards near here");
             });
+            for (int k = 0; k < int(sandbox::city::VendorKind::Count); ++k) {
+                static const char* const what[] = {
+                    "A paletero pushes a paleta cart round the block, ringing the bells: paletas and ice cream bars.",
+                    "An elote cart and umbrella on the nearest corner: elote, esquites, champurrado.",
+                    "The tamale man walks the block with a red cooler of hot tamales.",
+                    "A steel hot dog cart under an umbrella on the corner: dragged through the garden.",
+                    "A StreetWiser vendor on the corner, holding this week's issue up.",
+                    "Mister Melty's ice cream truck plays its tune round the house blocks and stops at the kerb.",
+                };
+                const auto kind = sandbox::city::VendorKind(k);
+                std::string label = std::string("Send a ") + sandbox::city::vendorName(kind);
+                dev.addButton("CITY SERVICES", label, what[k], [&, kind] {
+                    frontEnd.dev().notify(sim.sendStreetVendor(kind) ? std::string(sandbox::city::vendorName(kind)) + " on the way"
+                                                                    : std::string("Nowhere for a ") + sandbox::city::vendorName(kind) + " near here");
+                });
+            }
             dev.addButton("CITY SERVICES", "Tow the nearest parked car", "", [&] {
                 frontEnd.dev().notify(sim.towNearestCar() ? "Tow truck on its way" : "No parked car within 60 m");
             });
@@ -4004,7 +4021,10 @@ int run(int argc, char** argv)
             }
         }
         if (opt.cityCrew >= 0 && frame == opt.cityCrewAt) {
-            const bool ok = sim.sendCityCrew(sandbox::city::CrewKind(std::clamp(opt.cityCrew, 0, int(sandbox::city::CrewKind::Count) - 1)));
+            const int vendorBase = int(sandbox::city::CrewKind::Vendor); // (13.. one per sandbox::city::VendorKind)
+            const bool ok = opt.cityCrew >= vendorBase
+                                ? sim.sendStreetVendor(sandbox::city::VendorKind(std::min(opt.cityCrew - vendorBase, int(sandbox::city::VendorKind::Count) - 1)))
+                                : sim.sendCityCrew(sandbox::city::CrewKind(std::clamp(opt.cityCrew, 0, int(sandbox::city::CrewKind::Count) - 1)));
             redline::log::info(std::string("City crew ") + std::to_string(opt.cityCrew) + (ok ? " sent" : " could not be sent"));
         }
         if (opt.crashDemo >= 0 && frame > opt.crashDemo && (frame - opt.crashDemo) % 30 == 0)
@@ -4152,6 +4172,7 @@ int run(int argc, char** argv)
         in.cash = places->cash();
         if (!flying && !driving && sim.city().keysTaken() && sim.payphonePrompt().empty() && !sim.grid().keysTaken()) {
             in.cityAct = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            in.cityBrowse = window.wasKeyPressed(redline::Key::N); // (a vendor's menu)
             placeIn.interact = placeIn.interactHeld = false;
             in.hunting.interact = in.hunting.interactHeld = false;
         }
@@ -5361,6 +5382,13 @@ int run(int argc, char** argv)
                 places->spend(std::min(e.amount, places->cash()));
                 if (line.empty())
                     line = (e.kind == K::Ticket ? "Parking ticket: $" : "Paid the auto pound: $") + std::to_string(e.amount);
+            }
+            if (e.kind == K::Bought && e.item >= 0) {
+                // A street vendor: paid from the wallet, and down the hatch (or into the pocket).
+                places->spend(std::min(e.amount, places->cash()));
+                const std::string said = sim.body().use(sandbox::body::ItemId(e.item));
+                if (!said.empty())
+                    line += " - " + said;
             }
             if (line.empty())
                 continue;

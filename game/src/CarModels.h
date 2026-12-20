@@ -44,6 +44,8 @@ enum class Livery {
     // The Kaskaw National Guard (six stars): olive drab, no light bars.
     Army,       // a troop truck: the medium-duty cab with a canvas-covered cargo body, soldiers on benches
     ArmyApc,    // an armoured car: slab-sided, small windows, a gun turret on the roof
+    // Street vendors (city/StreetVendors.cpp).
+    IceCream,   // an ice cream truck: white step van, pastel stripes, a serving window, a giant cone on the roof
 };
 inline bool armyLivery(Livery l) { return l == Livery::Army || l == Livery::ArmyApc; }
 // The city's trucks have amber beacons and never run lights and siren.
@@ -54,7 +56,10 @@ inline bool cityLivery(Livery l)
            l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
-inline bool heavyLivery(Livery l) { return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l); }
+inline bool heavyLivery(Livery l)
+{
+    return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l) || l == Livery::IceCream;
+}
 
 // Which real engine recordings the car plays (CarAudio reads this).
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric };

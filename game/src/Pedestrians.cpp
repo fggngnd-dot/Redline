@@ -107,6 +107,21 @@ void addResponderLooks(std::vector<PedLook>& out)
         {"caucasian-male-young", false, srgb(0.80f, 0.61f, 0.48f), srgb(0.20f, 0.14f, 0.09f), 0.0f, 4, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
         {"african-male-young", false, srgb(0.40f, 0.27f, 0.18f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
         {"caucasian-female-young", true, srgb(0.83f, 0.64f, 0.52f), srgb(0.30f, 0.20f, 0.11f), 0.3f, 1, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
+        // Street vendors. The paleteros: an older man in a white guayabera-style shirt and work
+        // trousers, a younger one in a sun-faded red polo and jeans.
+        {"caucasian-male-old", false, srgb(0.66f, 0.47f, 0.33f), srgb(0.32f, 0.30f, 0.28f), 0.0f, 3, srgb(0.92f, 0.91f, 0.86f), srgb(0.92f, 0.91f, 0.86f), srgb(0.30f, 0.27f, 0.22f), srgb(0.20f, 0.14f, 0.09f), false, true},
+        {"caucasian-male-young", false, srgb(0.62f, 0.43f, 0.29f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 2, srgb(0.62f, 0.16f, 0.14f), srgb(0.62f, 0.16f, 0.14f), jeans, srgb(0.12f, 0.12f, 0.13f), false, true},
+        // An elotera: a teal blouse under a white apron (the jacket colour), dark trousers.
+        {"caucasian-female-old", true, srgb(0.64f, 0.45f, 0.31f), srgb(0.10f, 0.08f, 0.07f), 0.55f, 1, srgb(0.10f, 0.45f, 0.46f), srgb(0.90f, 0.89f, 0.85f), srgb(0.12f, 0.12f, 0.15f), black, true, false},
+        // The tamale man: a grey hooded sweatshirt under a dark quilted jacket, jeans (nights are cold).
+        {"caucasian-male-young", false, srgb(0.58f, 0.40f, 0.27f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.40f, 0.40f, 0.42f), srgb(0.10f, 0.11f, 0.13f), jeans, black, true, false},
+        // The hot dog man: white tee, a red apron over it, black trousers.
+        {"african-male-young", false, srgb(0.44f, 0.29f, 0.20f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.93f, 0.93f, 0.92f), srgb(0.62f, 0.10f, 0.10f), black, black, true, false},
+        // StreetWiser vendors: an olive fleece with the badge on a lanyard, a navy windbreaker.
+        {"african-male-young", false, srgb(0.36f, 0.24f, 0.17f), srgb(0.25f, 0.24f, 0.23f), 0.0f, 3, srgb(0.30f, 0.32f, 0.22f), srgb(0.30f, 0.32f, 0.22f), srgb(0.20f, 0.20f, 0.22f), black, true, false},
+        {"african-female-young", true, srgb(0.42f, 0.28f, 0.19f), srgb(0.05f, 0.04f, 0.03f), 0.35f, 1, srgb(0.50f, 0.20f, 0.30f), srgb(0.10f, 0.14f, 0.28f), jeans, black, true, false},
+        // Mister Melty's driver: a pink Mister Melty polo, khaki shorts-length trousers.
+        {"asian-male-young", false, srgb(0.80f, 0.62f, 0.47f), srgb(0.06f, 0.05f, 0.04f), 0.0f, 2, srgb(0.95f, 0.55f, 0.68f), srgb(0.95f, 0.55f, 0.68f), khaki, srgb(0.90f, 0.90f, 0.90f), false, true},
     };
     for (const Uniform& x : u) {
         PedLook l;
