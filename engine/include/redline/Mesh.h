@@ -65,6 +65,11 @@ enum class Material : uint32_t {
                   // copies drawn with MeshInstance params.w flag 8192 are fur shells, pushed out
                   // along the normal by params.x (0..1) of the length, showing only the hairs that
                   // reach that high. Colour = the coat's
+    Neon = 28,    // a neon sign's glass tube (redline/Neon.h): glows its gas's colour, flickers by its
+                  // state. Colour = linear glow colour x brightness (not sRGB: may go over 1).
+                  // uv.x = state (0..7) + 8 blockout-painted + 16 phosphor-coated + seed (0..1);
+                  // uv.y = blink code (neon::blinkCode, whole number); layer = -(1 + tube radius x 10).
+                  // MeshInstance params.x = how much of the sign is switched on (hours x grid power)
 };
 
 // Fur's length rides in Vertex::layer (see Material::Fur).
