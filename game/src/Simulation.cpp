@@ -576,6 +576,12 @@ void Simulation::resetAfterStressTest()
     m_fight->clear();
     clearConstruction();        // no sites (lots they took come back)
     m_destruction->clear(true); // every building stands again
+    if (m_propKnocks) {
+        m_propKnocks->clear(); // and every meter and lamp post
+        for (const glm::ivec2& c : m_propKnocks->takeCollisionRebuilds())
+            m_collision->rebuild({c.x, c.y});
+        m_destruction->ghostBoxes.clear();
+    }
     m_heroes->clear();          // and every tower and stack
     m_fuel->clear();           // and every gas station is back open
     m_fuelEvents.clear();
@@ -1762,6 +1768,7 @@ void Simulation::step(const SimInput& rawInput)
     // (destruction/Blast.h), through the one path every explosion takes.
     for (const combat::Detonation& d : m_combat->takeDetonations())
         blastAt(d.position, destruction::blastRadius(d.tntKg), destruction::blastStrength(d.tntKg), true);
+    stepBuildingShots();
     stepFight(input, false, true);
     m_boats->afterPhysics(kStep);
     if (m_playerBoat)
@@ -2434,6 +2441,7 @@ void Simulation::makeDestruction()
     m_construction = std::make_unique<construction::ConstructionSystem>(*m_world);
     m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
     m_heroes = std::make_unique<destruction::HeroSystem>(*m_physics, m_world);
+    m_propKnocks = std::make_unique<destruction::PropKnocks>(m_world, *m_physics);
     // A woken building's pieces may only move once the baked walls' collision is gone.
     m_destruction->collisionClear = [this](glm::vec2 lo, glm::vec2 hi) {
         for (const glm::vec2 c : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)})
@@ -2441,6 +2449,56 @@ void Simulation::makeDestruction()
                 return false;
         return true;
     };
+}
+
+// Cars snapping street furniture off its base (destruction/PropKnocks).
+void Simulation::stepPropKnocks()
+{
+    std::vector<destruction::PropKnocker> knockers;
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    for (const auto& car : m_cars->cars()) {
+        if (glm::length(car->current.position - me) > 250.0f)
+            continue; // nobody to see it
+        destruction::PropKnocker k;
+        k.position = car->current.position;
+        k.rotation = car->current.rotation;
+        k.velocity = car->vehicle->state().velocity;
+        if (glm::length(k.velocity) < 1.0f)
+            continue;
+        const auto& hull = car->vehicle->settings().hullPoints;
+        if (!hull.empty()) {
+            glm::vec3 lo(1e9f), hi(-1e9f);
+            for (const glm::vec3& p : hull) {
+                lo = glm::min(lo, p);
+                hi = glm::max(hi, p);
+            }
+            k.halfExtents = {std::max(std::abs(lo.x), std::abs(hi.x)), hi.y * 0.5f, (hi.z - lo.z) * 0.5f};
+            k.centreZ = (hi.z + lo.z) * 0.5f;
+        }
+        k.mass = car->vehicle->settings().mass;
+        knockers.push_back(k);
+    }
+    m_propKnocks->step(kStep, knockers, me);
+    for (const glm::ivec2& c : m_propKnocks->takeCollisionRebuilds())
+        m_collision->rebuild({c.x, c.y});
+    m_destruction->ghostBoxes.clear();
+    for (const destruction::KnockedProp& k : m_propKnocks->knocked()) {
+        glm::vec3 lo, hi;
+        if (streetPropCollider(k.prop, lo, hi))
+            m_destruction->ghostBoxes.push_back({lo - glm::vec3(0.03f, 0.0f, 0.03f), hi + glm::vec3(0.03f)});
+    }
+    for (const destruction::PropKnockEvent& e : m_propKnocks->takeEvents())
+        m_propKnockEvents.push_back(e);
+}
+
+int Simulation::knockPropsNear(float radius)
+{
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const glm::vec3 fwd = m_playerCar ? m_playerCar->current.rotation * glm::vec3(0, 0, 1) : glm::vec3(std::sin(m_player->yaw()), 0.0f, std::cos(m_player->yaw()));
+    const int n = m_propKnocks->knockNear(me, radius, glm::normalize(glm::vec3(fwd.x, 0.0f, fwd.z) + glm::vec3(1e-4f)) * 11.0f);
+    for (const glm::ivec2& c : m_propKnocks->takeCollisionRebuilds())
+        m_collision->rebuild({c.x, c.y});
+    return n;
 }
 
 void Simulation::forwardChunkRebuilds()
@@ -2560,6 +2618,10 @@ void Simulation::stepDestruction()
     const std::vector<CrashEvent> crashes = m_cars->stepCrashes();
     stepFuel(crashes);
     for (const CrashEvent& e : crashes) {
+        // Plate glass gives at a walking-pace knock from a car: shop fronts, bus shelters, house windows down low.
+        if (e.speed >= 3.0f)
+            m_destruction->glass().strike(e.position + glm::vec3(0.0f, 0.4f, 0.0f), std::clamp(0.5f + e.speed * 0.08f, 0.6f, 2.2f),
+                                          e.position);
         if (e.speed < 8.0f)
             continue;
         glm::vec3 dir(0.0f, 0.0f, 1.0f);
@@ -2576,6 +2638,7 @@ void Simulation::stepDestruction()
         }
         m_destruction->carImpact(e.position, e.speed, mass, dir);
     }
+    stepPropKnocks();
     forwardChunkRebuilds();
     float damage = 0.0f;
     glm::vec3 push(0.0f);
@@ -3524,6 +3587,34 @@ void Simulation::stepBoatDamage()
         m_messages.push_back("She's going down.");
         redline::log::info("Off a sinking boat");
     }
+}
+
+// Every round fired (Teo's, police, gangs, the Guard) that landed on a
+// building: windows it went through break, a standing breakable takes the
+// knock, and a long burst into one spot of a house opens it up.
+void Simulation::stepBuildingShots()
+{
+    using combat::WeaponClass;
+    double newest = m_buildingShotsUpTo;
+    for (const combat::Gunshot& g : m_combat->noise().recent) {
+        if (g.time <= m_buildingShotsUpTo)
+            continue;
+        newest = std::max(newest, g.time);
+        float damage = 0.0f;
+        switch (g.weapon) {
+        case WeaponClass::Handgun: damage = 16.0f; break;
+        case WeaponClass::Smg: damage = 13.0f; break;
+        case WeaponClass::Rifle: damage = 28.0f; break;
+        case WeaponClass::Shotgun: damage = 30.0f; break;
+        case WeaponClass::Bow: damage = 6.0f; break;
+        default: break;
+        }
+        if (damage <= 0.0f)
+            continue;
+        const glm::vec3 dir = glm::length(g.direction) > 1e-3f ? glm::normalize(g.direction) : glm::vec3(0.0f, 0.0f, 1.0f);
+        m_destruction->bulletHit(g.hitPoint, dir, damage, g.position);
+    }
+    m_buildingShotsUpTo = newest;
 }
 
 void Simulation::stepPower(const SimInput& input)
