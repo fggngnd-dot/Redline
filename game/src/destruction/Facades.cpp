@@ -543,6 +543,17 @@ int FacadeDamage::impact(const glm::vec3& point, const glm::vec3& dir, float jou
     return 0;
 }
 
+int FacadeDamage::woundPanes(const BlockPlan& block, const Lot& lot, const std::vector<int>& panes, bool slab)
+{
+    std::vector<FacadeBay> bays;
+    facadeBays(block, lot, m_world->settings().kerbHeight, bays);
+    int n = 0;
+    for (const FacadeBay& b : bays)
+        if (std::find(panes.begin(), panes.end(), b.pane) != panes.end())
+            n += wound(lot, b, holdsKpa(b) + 25.0f, slab, b.centre - b.normal * 3.0f) ? 1 : 0;
+    return n;
+}
+
 bool FacadeDamage::wound(const Lot& lot, const FacadeBay& b, float pressure, bool slab, const glm::vec3& from)
 {
     for (FacadeWound& o : m_wounds)

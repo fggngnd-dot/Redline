@@ -142,6 +142,8 @@ void DestructionSystem::clear(bool rebuild)
         m_marks.clear();
         m_craters->clear();
         m_facades->clear();
+        m_towerFires.clear();
+        m_towerSince.clear();
     }
     refreshZones();
 }
@@ -555,7 +557,38 @@ void DestructionSystem::blastCharge(const glm::vec3& centre, float tntKg, float 
     m_glass->blast(centre, glassKg < 0.0f ? tntKg : glassKg);
     const bool highExplosive = glassKg < 0.0f || glassKg >= tntKg;
     // Framed buildings lose the bays facing it (a fuel blast's slow push: about a sixth as hard).
+    const size_t woundsBefore = m_facades->wounds().size();
     m_facades->blast(centre, highExplosive ? tntKg : tntKg * 0.16f);
+    {
+        // The rooms the fireball got into catch (some of them: it's quick, and
+        // much of what it reaches is hard surfaces); a framed building's
+        // sprinkler pipes in the blown bays are broken either way.
+        const float catchReach = tntKg >= 2.0f ? rangeForKpa(tntKg, 120.0f) : 0.0f;
+        const std::vector<FacadeWound>& all = m_facades->wounds();
+        std::vector<uint64_t> lots;
+        for (size_t k = std::min(woundsBefore, all.size()); k < all.size(); ++k)
+            if (std::find(lots.begin(), lots.end(), all[k].lot) == lots.end())
+                lots.push_back(all[k].lot);
+        for (uint64_t lotSeed : lots) {
+            std::vector<int> panes;
+            for (const FacadeWound& wd : all)
+                if (wd.lot == lotSeed)
+                    panes.push_back(wd.pane);
+            for (TowerFire& t : m_towerFires)
+                if (t.lot() == lotSeed)
+                    t.blastDamage(panes);
+            for (size_t k = std::min(woundsBefore, all.size()); k < all.size(); ++k) {
+                const FacadeWound& wd = all[k];
+                if (wd.lot != lotSeed || glm::length(wd.centre - centre) > catchReach || (wd.seed % 100u) >= 30u)
+                    continue;
+                const int t = towerFireNear(wd.centre - wd.normal * 1.0f, 1.0f);
+                if (t >= 0) {
+                    m_towerFires[size_t(t)].blastDamage(panes);
+                    m_towerFires[size_t(t)].ignite(wd.centre - wd.normal * 1.0f, true);
+                }
+            }
+        }
+    }
     // Marks on whatever's round it, cast before anything wakes (waking takes
     // the chunk's collision away until it's rebuilt), then cleared off the
     // buildings now coming apart.
@@ -594,8 +627,26 @@ void DestructionSystem::blastCharge(const glm::vec3& centre, float tntKg, float 
 int DestructionSystem::igniteNear(const glm::vec3& point, float reach, bool accelerant)
 {
     const int i = wakeNear(point, reach);
-    if (i < 0)
-        return -1;
+    if (i < 0) {
+        // A framed building: its zone at that point, else the street-level one nearest it.
+        const int t = towerFireNear(point, reach);
+        if (t < 0)
+            return -1;
+        TowerFire& f = m_towerFires[size_t(t)];
+        f.timeScale = fireTimeScale;
+        if (!f.ignite(point, accelerant)) {
+            int best = -1;
+            float bestD = 1e9f;
+            for (size_t k = 0; k < f.zones().size(); ++k)
+                if (f.zones()[k].room.floor == 0) {
+                    const float d = glm::length(f.zones()[k].face - point);
+                    if (d < bestD)
+                        bestD = d, best = int(k);
+                }
+            f.igniteZone(best, accelerant);
+        }
+        return kTowerFire + t;
+    }
     LiveStructure& s = m_live[size_t(i)];
     if (!s.fire)
         s.fire = std::make_unique<BuildingFire>(*s.structure);
@@ -608,6 +659,138 @@ int DestructionSystem::igniteNear(const glm::vec3& point, float reach, bool acce
         s.fire->ignite(in, accelerant);
     }
     return i;
+}
+
+int DestructionSystem::towerFireNear(const glm::vec3& point, float reach)
+{
+    const World& w = *m_world;
+    const glm::vec2 p{point.x, point.z};
+    int bestBx = 0, bestBz = 0;
+    size_t bestLot = 0;
+    float bestD = reach;
+    bool found = false;
+    for (int bz = w.blockZ(p.y - reach); bz <= w.blockZ(p.y + reach); ++bz)
+        for (int bx = w.blockX(p.x - reach); bx <= w.blockX(p.x + reach); ++bx) {
+            if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide())
+                continue;
+            const BlockPlan plan = w.planBlock(bx, bz);
+            for (size_t i = 0; i < plan.lots.size(); ++i) {
+                const Lot& lot = plan.lots[i];
+                const float d = rectDistance(p, {lot.x0, lot.z0}, {lot.x1, lot.z1});
+                if (d > bestD || lot.house || lot.utility || lot.place != PlaceId::None || lotRemoved(lot.seed) ||
+                    breakableBuilding(plan, lot, 0.0f, nullptr))
+                    continue;
+                bestD = d, bestBx = bx, bestBz = bz, bestLot = i, found = true;
+            }
+        }
+    if (!found)
+        return -1;
+    const BlockPlan plan = w.planBlock(bestBx, bestBz);
+    const Lot& lot = plan.lots[bestLot];
+    for (size_t i = 0; i < m_towerFires.size(); ++i)
+        if (m_towerFires[i].lot() == lot.seed)
+            return int(i);
+    TowerFire f(plan, lot, w.settings().kerbHeight);
+    if (!f.valid())
+        return -1;
+    if (m_towerFires.size() >= 48) {
+        // Forget the longest-out one.
+        for (size_t i = 0; i < m_towerFires.size(); ++i)
+            if (!m_towerFires[i].burning()) {
+                m_towerFires.erase(m_towerFires.begin() + std::ptrdiff_t(i));
+                m_towerSince.erase(m_towerSince.begin() + std::ptrdiff_t(i));
+                break;
+            }
+        if (m_towerFires.size() >= 48)
+            return -1;
+    }
+    f.timeScale = fireTimeScale;
+    // A blast that opened the building up has already broken its pipes.
+    std::vector<int> panes;
+    for (const FacadeWound& wd : m_facades->wounds())
+        if (wd.lot == lot.seed)
+            panes.push_back(wd.pane);
+    if (!panes.empty())
+        f.blastDamage(panes);
+    m_towerFires.push_back(std::move(f));
+    m_towerSince.push_back(0.0f);
+    char line[160];
+    std::snprintf(line, sizeof line, "Tower fire: lot %llu, %zu zones on %d floors, sprinklers %s", (unsigned long long)lot.seed,
+                  m_towerFires.back().zones().size(), m_towerFires.back().floors(), m_towerFires.back().sprinklersWorking() ? "working" : "none");
+    redline::log::info(line);
+    return int(m_towerFires.size() - 1);
+}
+
+int DestructionSystem::igniteTower(const glm::vec3& point, float reach, int floor, bool accelerant)
+{
+    const int t = towerFireNear(point, reach);
+    if (t < 0)
+        return -1;
+    TowerFire& f = m_towerFires[size_t(t)];
+    f.timeScale = fireTimeScale;
+    int best = -1;
+    float bestD = 1e9f;
+    for (size_t k = 0; k < f.zones().size(); ++k)
+        if (f.zones()[k].room.floor == std::min(floor, f.floors() - 1)) {
+            const float d = glm::length(f.zones()[k].face - point);
+            if (d < bestD)
+                bestD = d, best = int(k);
+        }
+    f.igniteZone(best, accelerant);
+    return t;
+}
+
+void DestructionSystem::stepTowerFires(float dt)
+{
+    using K = DestructionEvent::Kind;
+    const World& w = *m_world;
+    for (size_t i = 0; i < m_towerFires.size(); ++i) {
+        TowerFire& f = m_towerFires[i];
+        f.timeScale = fireTimeScale;
+        f.step(dt);
+        if (f.burning())
+            m_towerSince[i] += dt;
+        for (const FireEvent& e : f.takeEvents()) {
+            const TowerZone& z = f.zones()[size_t(e.room)];
+            switch (e.kind) {
+            case FireEvent::Kind::Ignite: m_events.push_back({K::FireStart, e.position, 1.0f, StructMat::Concrete}); break;
+            case FireEvent::Kind::SmokeAlarm: m_events.push_back({K::SmokeAlarm, e.position, 1.0f, StructMat::Concrete}); break;
+            case FireEvent::Kind::Flashover: m_events.push_back({K::Flashover, e.position, 1.0f, StructMat::Concrete}); break;
+            case FireEvent::Kind::WindowOut:
+                for (const TowerWindow& win : z.windows) {
+                    m_glass->strike(win.centre, 0.3f, win.centre - win.out * 2.0f);
+                    m_events.push_back({K::GlassOut, win.centre, 1.0f, StructMat::Concrete});
+                    // Soot up the wall over it, where the flames lick.
+                    BlastMark m;
+                    m.position = win.centre + glm::vec3(0.0f, win.size.y * 0.5f + 0.7f, 0.0f) + win.out * 0.04f;
+                    m.normal = win.out;
+                    m.size = std::max(win.size.x * 1.7f, 1.8f);
+                    m.kind = MarkKind::Scorch;
+                    m.tint = glm::vec3(0.12f, 0.11f, 0.1f);
+                    m_marks.addMark(m);
+                }
+                break;
+            case FireEvent::Kind::Out: m_events.push_back({K::FireOut, e.position, 1.0f, StructMat::Concrete}); break;
+            default: break;
+            }
+        }
+        for (const SlabFailure& sf : f.takeSlabFailures()) {
+            const BlockPlan plan = w.planBlock(f.bx(), f.bz());
+            for (const Lot& lot : plan.lots)
+                if (lot.seed == f.lot()) {
+                    const TowerZone& z = f.zones()[size_t(sf.zone)];
+                    const int n = m_facades->woundPanes(plan, lot, z.bays, true);
+                    const float width = glm::length(glm::vec2(z.room.hi.x - z.room.lo.x, z.room.hi.z - z.room.lo.z));
+                    m_events.push_back({K::Collapse, sf.position, std::max(width, 6.0f), StructMat::Concrete});
+                    m_events.push_back({K::Land, sf.position - glm::vec3(0.0f, z.room.hi.y - z.room.lo.y, 0.0f), 40000.0f, StructMat::Concrete});
+                    char line[160];
+                    std::snprintf(line, sizeof line, "Tower fire: the floor over zone %d (storey %d) fell in after %.0f min of full fire; %d bays open",
+                                  sf.zone, z.room.floor, z.room.exposure / 60.0f, n);
+                    redline::log::info(line);
+                    break;
+                }
+        }
+    }
 }
 
 std::vector<FireSite> DestructionSystem::fireSites() const
@@ -633,6 +816,25 @@ std::vector<FireSite> DestructionSystem::fireSites() const
         f.since = i < m_fireSince.size() ? m_fireSince[i] : 0.0f;
         out.push_back(f);
     }
+    for (size_t i = 0; i < m_towerFires.size(); ++i) {
+        const TowerFire& t = m_towerFires[i];
+        if (!t.burning())
+            continue;
+        FireSite f;
+        f.id = t.lot();
+        f.centre = t.centre();
+        f.halfSize = t.halfSize();
+        f.burning = true;
+        if (!t.hottest(f.hottest))
+            f.hottest = f.centre + glm::vec3(0.0f, 2.0f, 0.0f);
+        f.alarm = t.alarm();
+        f.house = false;
+        f.floors = t.floors();
+        f.roomsInvolved = t.zonesInvolved();
+        f.heat = t.heat();
+        f.since = m_towerSince[i];
+        out.push_back(f);
+    }
     return out;
 }
 
@@ -641,6 +843,9 @@ void DestructionSystem::hose(uint64_t id, const glm::vec3& point, float dt)
     for (LiveStructure& s : m_live)
         if (s.fire && s.structure->spec().id == id)
             s.fire->hose(point, dt);
+    for (TowerFire& t : m_towerFires)
+        if (t.lot() == id)
+            t.hose(point, dt);
 }
 
 void DestructionSystem::carImpact(const glm::vec3& point, float speed, float mass, const glm::vec3& direction)
@@ -939,6 +1144,7 @@ void DestructionSystem::step(float dt, PedestrianSystem* people, const glm::vec3
     m_glass->step(dt, playerPos);
     m_marks.step(dt, playerPos);
     m_facades->step(dt);
+    stepTowerFires(dt);
     for (const FacadeEvent& e : m_facades->takeEvents())
         m_events.push_back({e.kind == FacadeEvent::Kind::BlownOut ? DestructionEvent::Kind::Smash : DestructionEvent::Kind::Land, e.position,
                             e.kind == FacadeEvent::Kind::BlownOut ? 400.0f * e.size : e.size, StructMat::Concrete});
@@ -1133,12 +1339,33 @@ void DestructionSystem::save(std::ostream& f) const
     m_glass->save(f);
     m_craters->save(f);
     m_facades->save(f);
+    for (const TowerFire& t : m_towerFires)
+        f << t.save() << "\n";
 }
 
 bool DestructionSystem::loadLine(const std::string& line)
 {
     if (m_glass->loadLine(line) || m_craters->loadLine(line) || m_facades->loadLine(line))
         return true;
+    if (line.rfind("towerfire ", 0) == 0) {
+        std::istringstream in(line.substr(10));
+        int bx = 0, bz = 0;
+        unsigned long long lotSeed = 0;
+        if (!(in >> bx >> bz >> lotSeed) || bx < 0 || bz < 0 || bx >= m_world->blocksPerSide() || bz >= m_world->blocksPerSide())
+            return true;
+        const BlockPlan plan = m_world->planBlock(bx, bz);
+        for (const Lot& lot : plan.lots)
+            if (lot.seed == lotSeed) {
+                TowerFire t(plan, lot, m_world->settings().kerbHeight);
+                t.timeScale = fireTimeScale;
+                if (t.valid() && t.load(line)) {
+                    m_towerFires.push_back(std::move(t));
+                    m_towerSince.push_back(0.0f);
+                }
+                break;
+            }
+        return true;
+    }
     if (line.rfind("burn ", 0) == 0) {
         std::istringstream in(line.substr(5));
         int bx = 0, bz = 0, lot = 0;

@@ -47,6 +47,8 @@ public:
     // Ages marks; ones older than kLife fade off while `viewer` is far.
     void step(float dt, const glm::vec3& viewer);
     void clear();
+    // One mark placed directly (soot over a window a fire burnt out of).
+    void addMark(const BlastMark& m) { add(m); }
     // Drops marks that now sit on a building coming apart (onLiveBuilding).
     void prune();
 

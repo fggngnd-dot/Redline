@@ -290,6 +290,7 @@ add_library(RedlineGame STATIC
     src/destruction/Spans.cpp
     src/destruction/Craters.cpp
     src/destruction/Facades.cpp
+    src/destruction/TowerFire.cpp
     src/destruction/Spans.h
     src/destruction/Craters.h
     src/destruction/GlassView.cpp

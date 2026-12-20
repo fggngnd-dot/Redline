@@ -96,6 +96,9 @@ public:
     // A vehicle hit a building's face at `point`, moving along `dir`, with
     // this much energy (J). Returns bays knocked in.
     int impact(const glm::vec3& point, const glm::vec3& dir, float joules);
+    // The bays `panes` of `lot` give way from inside (a fire brought the
+    // floor over them down: slab). Returns bays newly open.
+    int woundPanes(const BlockPlan& block, const Lot& lot, const std::vector<int>& panes, bool slab);
     // Debris flying and settling.
     void step(float dt);
     // Boards go up and bays are rebuilt by game hours (clock) while `viewer` is away.

@@ -48,6 +48,7 @@
 #include "destruction/Spans.h"
 #include "destruction/Craters.h"
 #include "destruction/Facades.h"
+#include "destruction/TowerFire.h"
 #include "Grass.h"
 #include "GroundMeshes.h"
 #include "Streets.h"
@@ -2364,6 +2365,204 @@ int main()
             fd.clear();
         }
         check(!world->anyWounds(), "a finished game leaves the buildings whole", double(world->anyWounds()));
+    }
+
+    {
+        std::printf("Tower fires:\n");
+        // A framed building with sprinklers and one without, near the middle of town.
+        const int nb = w.blocksPerSide();
+        const float kerb = w.settings().kerbHeight;
+        BlockPlan wetPlan, dryPlan;
+        Lot wetLot{}, dryLot{};
+        bool haveWet = false, haveDry = false;
+        for (int r = 0; r < nb / 2 && !(haveWet && haveDry); ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || w.blockKind(bx, bz) != BlockKind::Urban)
+                        continue;
+                    const BlockPlan p = w.planBlock(bx, bz);
+                    for (const Lot& l : p.lots) {
+                        if (l.house || l.place != PlaceId::None || l.utility || breakableBuilding(p, l, 0.0f, nullptr))
+                            continue;
+                        std::vector<FacadeBay> b;
+                        facadeBays(p, l, kerb, b);
+                        int upper = 0;
+                        for (const FacadeBay& f : b)
+                            upper += f.floor >= 2 ? 1 : 0;
+                        if (upper < 12)
+                            continue;
+                        const bool wet = TowerFire::sprinklered(p, l);
+                        if (wet && !haveWet)
+                            wetPlan = p, wetLot = l, haveWet = true;
+                        if (!wet && !haveDry)
+                            dryPlan = p, dryLot = l, haveDry = true;
+                    }
+                }
+        check(haveWet && haveDry, "found framed buildings with and without sprinklers", double(haveWet) + double(haveDry));
+        auto zoneOn = [](const TowerFire& f, int floor) {
+            for (size_t i = 0; i < f.zones().size(); ++i)
+                if (f.zones()[i].room.floor == floor && !f.zones()[i].room.neighbours.empty() && !f.zones()[i].room.above.empty())
+                    return int(i);
+            return -1;
+        };
+        if (haveDry) {
+            // Unsprinklered, left alone: flashover, the floor, the floor above.
+            TowerFire f(dryPlan, dryLot, kerb);
+            std::printf("    no sprinklers: %zu zones on %d floors\n", f.zones().size(), f.floors());
+            check(f.valid() && !f.sprinklersWorking(), "a building without sprinklers zones up", double(f.zones().size()));
+            const int start = zoneOn(f, 1);
+            check(start >= 0, "a first-floor zone with a neighbour and one above", double(start));
+            if (start >= 0) {
+                f.igniteZone(start, false);
+                float flashover = -1.0f, windows = -1.0f, neighbour = -1.0f, above = -1.0f, firstOut = -1.0f, peak = 0.0f;
+                int maxAlarm = 0, maxFloors = 0;
+                const FireRoom& r0 = f.zones()[size_t(start)].room;
+                for (int t = 1; t <= 7200; ++t) {
+                    f.step(1.0f);
+                    for (const FireEvent& e : f.takeEvents()) {
+                        if (e.kind == FireEvent::Kind::Flashover && e.room == start && flashover < 0.0f)
+                            flashover = float(t);
+                        if (e.kind == FireEvent::Kind::WindowOut && e.room == start && windows < 0.0f)
+                            windows = float(t);
+                        if (e.kind == FireEvent::Kind::Out && e.room == start && firstOut < 0.0f)
+                            firstOut = float(t);
+                    }
+                    for (int n : r0.neighbours)
+                        if (neighbour < 0.0f && f.zones()[size_t(n)].room.stage != FireStage::None)
+                            neighbour = float(t);
+                    for (int n : r0.above)
+                        if (above < 0.0f && f.zones()[size_t(n)].room.stage != FireStage::None)
+                            above = float(t);
+                    peak = std::max(peak, r0.heat);
+                    maxAlarm = std::max(maxAlarm, f.alarm());
+                    maxFloors = std::max(maxFloors, f.floorsAlight());
+                }
+                std::printf("    flashover %.0f s, windows %.0f s, next zone %.0f s, floor above %.0f s, first zone out %.0f s, peak %.1f MW\n",
+                            flashover, windows, neighbour, above, firstOut, peak);
+                check(flashover > 180.0f && flashover < 520.0f, "flashover 3-8 minutes in (modern contents)", flashover);
+                check(windows >= flashover && windows < flashover + 60.0f, "the windows go with it", windows - flashover);
+                check(neighbour > flashover && neighbour < flashover + 480.0f, "the next zone catches within minutes", neighbour - flashover);
+                check(above > flashover && above < flashover + 1500.0f, "it climbs the outside to the floor above", above - flashover);
+                check(firstOut > flashover + 600.0f && firstOut < flashover + 4800.0f, "a zone burns out in 10-80 min", (firstOut - flashover) / 60.0f);
+                check(peak > 4.0f && peak < 45.0f, "a few to tens of MW out of its windows", peak);
+                check(maxAlarm >= 3 && maxFloors >= 2, "two floors alight: a 2-11", double(maxAlarm));
+            }
+        }
+        if (haveWet) {
+            TowerFire f(wetPlan, wetLot, kerb);
+            check(f.sprinklersWorking(), "the sprinklered one has them", 1.0);
+            const int start = zoneOn(f, 1);
+            if (start >= 0) {
+                f.igniteZone(start, false);
+                bool knocked = false, full = false;
+                int spread = 0;
+                float out = -1.0f;
+                for (int t = 1; t <= 3600 && out < 0.0f; ++t) {
+                    f.step(1.0f);
+                    for (const FireEvent& e : f.takeEvents()) {
+                        knocked = knocked || e.kind == FireEvent::Kind::KnockedDown;
+                        spread += e.kind == FireEvent::Kind::Spread ? 1 : 0;
+                        if (e.kind == FireEvent::Kind::Out)
+                            out = float(t);
+                    }
+                    full = full || f.zones()[size_t(start)].room.stage == FireStage::FullyDeveloped;
+                }
+                check(knocked && !full && spread == 0, "sprinklers hold it to the room it started in", double(knocked) - double(full) - double(spread));
+                check(out > 0.0f && out < 1800.0f, "and it's out within half an hour", out);
+                // A bomb that takes out the street-level bays breaks the riser.
+                TowerFire g(wetPlan, wetLot, kerb);
+                std::vector<int> street;
+                for (const TowerZone& z : g.zones())
+                    if (z.room.floor == 0)
+                        street.insert(street.end(), z.bays.begin(), z.bays.end());
+                g.blastDamage(street);
+                check(!g.sprinklersWorking(), "a blast that guts the ground floor puts the whole system out", 0.0);
+            }
+        }
+        if (haveDry) {
+            // The fire department: the standpipe attack gets going and puts it out, floor by floor.
+            TowerFire alone(dryPlan, dryLot, kerb), fought(dryPlan, dryLot, kerb);
+            const int start = zoneOn(alone, 1);
+            if (start >= 0) {
+                alone.igniteZone(start, true);
+                fought.igniteZone(start, true);
+                for (int t = 1; t <= 5400; ++t) {
+                    alone.step(1.0f);
+                    fought.step(1.0f);
+                    if (t > 240)
+                        fought.hose(fought.centre() + glm::vec3(0.0f, 1.0f, 0.0f), 1.0f); // crews on scene at 4 min
+                }
+                int burntAlone = 0, burntFought = 0;
+                for (size_t i = 0; i < alone.zones().size(); ++i) {
+                    burntAlone += alone.zones()[i].room.stage != FireStage::None ? 1 : 0;
+                    burntFought += fought.zones()[i].room.stage != FireStage::None ? 1 : 0;
+                }
+                std::printf("    90 min: %d zones caught left alone, %d with the fire department\n", burntAlone, burntFought);
+                check(burntFought < burntAlone, "firefighters keep it to fewer zones", double(burntFought));
+                check(!fought.burning(), "and have it out in 90 minutes", double(fought.zonesAlight()));
+                // Save and load mid-fire.
+                const std::string saved = alone.save();
+                TowerFire back(dryPlan, dryLot, kerb);
+                check(back.load(saved), "a saved fire loads", 1.0);
+                int same = 0;
+                for (size_t i = 0; i < back.zones().size(); ++i)
+                    same += back.zones()[i].room.stage == alone.zones()[i].room.stage ? 1 : 0;
+                check(same == int(back.zones().size()), "every zone as it was", double(same));
+            }
+            // Fireproofing blown off: the floor over a burning zone gives way.
+            TowerFire f(dryPlan, dryLot, kerb);
+            const int z = zoneOn(f, 1);
+            if (z >= 0) {
+                f.blastDamage(f.zones()[size_t(z)].bays);
+                f.igniteZone(z, true);
+                float fell = -1.0f;
+                for (int t = 1; t <= 7200 && fell < 0.0f; ++t) {
+                    f.step(1.0f);
+                    f.takeEvents();
+                    if (!f.takeSlabFailures().empty())
+                        fell = float(t);
+                }
+                std::printf("    stripped steel: the floor over it fell after %.0f min\n", fell / 60.0f);
+                check(fell > 600.0f && fell < 3600.0f, "stripped of fireproofing, the floor over it falls in under an hour", fell / 60.0f);
+            }
+        }
+        if (haveDry) {
+            // In the game: a petrol bomb at the shop front, the fire department called, the windows going.
+            Simulation ts(world);
+            ts.trafficEnabled = false;
+            ts.pedestriansEnabled = false;
+            const glm::vec3 mid{(dryLot.x0 + dryLot.x1) * 0.5f, kerb, (dryLot.z0 + dryLot.z1) * 0.5f};
+            ts.dropPlayerAt(mid.x + 80.0f, mid.z, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                ts.update(idle, Simulation::kStep);
+            ts.destruction().fireTimeScale = 20.0f;
+            std::vector<FacadeBay> b;
+            facadeBays(dryPlan, dryLot, kerb, b);
+            const FacadeBay* g = nullptr;
+            for (const FacadeBay& f : b)
+                if (f.floor == 0) {
+                    g = &f;
+                    break;
+                }
+            if (g) {
+                const int idx = ts.destruction().igniteNear(g->centre + g->normal * 0.8f, 3.0f, true);
+                check(idx >= DestructionSystem::kTowerFire, "a fire at a framed building's front catches it", double(idx));
+                bool site = false;
+                for (const FireSite& fs : ts.destruction().fireSites())
+                    site = site || fs.id == dryLot.seed;
+                check(site, "the fire department hears of it", double(site));
+                int glassOut = 0;
+                for (int i = 0; i < 1500; ++i) {
+                    ts.update(idle, Simulation::kStep);
+                    for (const DestructionEvent& e : ts.destruction().takeEvents())
+                        glassOut += e.kind == DestructionEvent::Kind::GlassOut ? 1 : 0;
+                }
+                check(glassOut > 0, "the heat breaks its windows", double(glassOut));
+                ts.destruction().clear(true);
+                check(ts.destruction().towerFires().empty(), "clear puts it out", double(ts.destruction().towerFires().size()));
+            }
+        }
     }
 
     reactorChecks(world);

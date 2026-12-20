@@ -2533,6 +2533,14 @@ bool Simulation::setNearestBuildingOnFire(float reach, bool accelerant)
     return m_destruction->igniteNear(at, reach, accelerant) >= 0;
 }
 
+bool Simulation::setNearestTowerOnFire(float reach, int floor)
+{
+    if (!m_destruction)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    return m_destruction->igniteTower(at, reach, floor, true) >= 0;
+}
+
 void Simulation::stepDestruction()
 {
     // A car burning against a house sets it alight (petrol and tyres: fast).

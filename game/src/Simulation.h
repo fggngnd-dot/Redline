@@ -333,6 +333,8 @@ public:
     // Dev / screenshots: a high-explosive charge of `kg` on the ground at p,
     // then the city's response to the crater at `stage` (0 open .. 3 patched).
     std::string blowCraterAt(glm::vec2 p, float kg, int stage);
+    // The nearest framed building (offices, towers, flats over shops) catches on storey `floor`.
+    bool setNearestTowerOnFire(float reach, int floor);
     // A charge at the kerb in front of the nearest tall framed building with a
     // street face (for facade shots). Empty when there's none within reach.
     std::string blowFacadeNear(float kg, float reach, glm::vec3* charge = nullptr, glm::vec3* facing = nullptr);
