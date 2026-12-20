@@ -12,16 +12,22 @@
 //     dark option (bag kept, victim robbed, a car kept, pockets gone through,
 //     a phone taken, the officer knocked down), with the money and police
 //     reports that go with them;
+//   * the second set (E2) both ways too: a shoplifter (goods back to the clerk
+//     or kept), a drunk at closing time (driven home, or pickpocketed), a lost
+//     tourist (walked to their landmark, or their camera snatched), a car
+//     fire (the driver hauled out, or robbed through the window, or left to it),
+//     the valet's wrong keys (handed back, or driven off with);
 //   * saving and loading the tally.
 //
 // Run RedlineEncounterChecks; it returns non-zero if any check failed. A part
 // by itself: lines, director, snatch, mugging, carjack, collapse, breakdown,
-// chase, save.
+// chase, save, shoplifter, drunk, tourist, fire, valet.
 
 #include "Pedestrians.h"
 #include "Population.h"
 #include "Simulation.h"
 #include "World.h"
+#include "services/Services.h"
 #include "encounters/EncounterAudio.h"
 #include "encounters/EncounterLines.h"
 #include "encounters/Encounters.h"
@@ -143,8 +149,12 @@ struct Street {
         in.encounterAct = true;
         step(in);
         in.encounterAct = false;
-        for (int i = 0; i < int(seconds / Simulation::kStep); ++i)
+        for (int i = 0; i < int(seconds / Simulation::kStep); ++i) {
             step(in);
+            if (std::getenv("ENC_HOLD_TRACE") && i % 6 == 0)
+                std::printf("      hold %d: progress %.2f, prompt '%s'/'%s', onFoot %d\n", i, double(enc().holdProgress()), enc().prompt().c_str(),
+                            enc().holdPrompt().c_str(), int(sim->player().state()));
+        }
         step({}, 2);
     }
     const EncounterEvent* ended(Kind k)
@@ -582,6 +592,258 @@ void checkChase()
     }
 }
 
+
+// ---- Shoplifter ------------------------------------------------------------------------
+
+void checkShoplifter()
+{
+    std::puts("Shoplifter");
+    for (int way = 0; way < 2; ++way) {
+        Street s(15.0f);
+        const uint32_t id = s.start(Kind::Shoplifter, 71 + uint64_t(way));
+        check(id != 0, "a shoplifter runs out of a shop, the clerk shouting after him", id);
+        if (!id)
+            continue;
+        const uint32_t clerk = s.live(id)->victim;
+        s.step({}, 2);
+        if (std::getenv("ENC_TRACE"))
+            for (const Spoken& l : s.lines)
+                std::printf("      said %s: %s\n", l.slot.c_str(), l.text.c_str());
+        check(s.said("shoplifter.victim_shout"), "...\"You didn't pay for that!\"", 1);
+        s.step({}, 40);
+        Pedestrian* t = s.ped(s.live(id) ? s.live(id)->culprit : 0);
+        check(t && t->state == Pedestrian::State::Fleeing, "...running with it", t ? int(t->state) : -1);
+        if (!t)
+            continue;
+        s.stand(t->position, -1.2f);
+        t->hurtByPlayer = true;
+        s.sim->pedestrians().injure(*t, glm::vec3(0.0f, 0.3f, 2.5f), 0.3f);
+        s.until([&] { const Encounter* x = s.live(id); return x && x->phase == 2; }, 3.0f);
+        const Loot* goods = nullptr;
+        for (const Loot& l : s.enc().loot())
+            if (l.encounter == id)
+                goods = &l;
+        check(goods && goods->item == Loot::Item::Goods && !goods->held, "...tackled, he drops the goods", goods ? 1 : 0);
+        if (!goods)
+            continue;
+        s.stand(goods->position, 0.6f);
+        s.tap();
+        check(goods->held && s.sim->carrying() == "an armful of shop goods", "...Teo picks them up", 1);
+        Pedestrian* c = s.ped(clerk);
+        if (!c)
+            continue;
+        s.stand(c->position, 2.1f);
+        s.until([&] { return !s.enc().holdPrompt().empty(); }, 10.0f);
+        if (std::getenv("ENC_TRACE")) {
+            Pedestrian* cc = s.ped(clerk);
+            std::printf("      clerk state %d at %.1f m, hold prompt '%s', live %d\n", cc ? int(cc->state) : -1,
+                        cc ? double(flat(cc->position, s.sim->player().feet())) : -1.0, s.enc().holdPrompt().c_str(), int(s.enc().live().size()));
+        }
+        const int wallet = s.wallet;
+        if (way == 0) {
+            s.tap();
+            s.until([&] { return s.ended(Kind::Shoplifter) != nullptr; }, 5.0f);
+            const EncounterEvent* end = s.ended(Kind::Shoplifter);
+            check(end && end->outcome == Outcome::Helped && s.said("shoplifter.thanks"), "carried back to the clerk: helped, thanked", end ? int(end->outcome) : -1);
+        } else {
+            s.hold(1.2f);
+            s.until([&] { return s.ended(Kind::Shoplifter) != nullptr; }, 3.0f);
+            const EncounterEvent* end = s.ended(Kind::Shoplifter);
+            if (std::getenv("ENC_TRACE") && s.live(id))
+                std::printf("      after: phase %d ending %d outcome %d, carrying '%s', events %d\n", s.live(id)->phase, int(s.live(id)->ending),
+                            int(s.live(id)->outcome), s.enc().carrying().c_str(), int(s.events.size()));
+            if (std::getenv("ENC_TRACE"))
+                std::printf("      prompt was '%s', end %d '%s' cash %d incident %u\n", s.enc().holdPrompt().c_str(), end ? int(end->outcome) : -1,
+                            end ? end->text.c_str() : "", end ? end->cash : 0, end ? end->incident : 0);
+            check(end && end->outcome == Outcome::Exploited && s.wallet > wallet && end->incident, "kept: his to sell, and reported", s.wallet - wallet);
+        }
+    }
+}
+
+// ---- A drunk who needs a ride ----------------------------------------------------------
+
+void checkDrunk()
+{
+    std::puts("Drunk at closing time");
+    for (int way = 0; way < 2; ++way) {
+        Street s(1.5f);
+        const uint32_t id = s.start(Kind::DrunkRide, 81 + uint64_t(way));
+        check(id != 0, "a drunk weaving up the sidewalk at 1:30 AM", id);
+        if (!id)
+            continue;
+        const uint32_t drunk = s.live(id)->victim;
+        const glm::vec2 home = s.live(id)->goal;
+        Pedestrian* d = s.ped(drunk);
+        if (!d)
+            continue;
+        check(d->style == motion::Gait::Drunk, "...unsteady on their feet", 1);
+        check(glm::length(home - glm::vec2(d->position.x, d->position.z)) > 300.0f, "...and home's a drive away", glm::length(home - glm::vec2(d->position.x, d->position.z)));
+        if (way == 0) {
+            s.stand(d->position, 6.0f);
+            Car* mine = s.sim->spawnCar(0, 1, d->position + glm::vec3(5.0f, 0.5f, 0.0f), 0.0f);
+            if (!mine)
+                continue;
+            s.sim->putPlayerInCar(*mine);
+            s.step({}, 60);
+            check(s.said("drunk_ride.hail"), "...they flag him down", 1);
+            check(s.enc().prompt() == "Drive them home", "...E: drive them home", 1);
+            s.tap();
+            const Encounter* x = s.live(id);
+            check(x && x->phase == 1 && x->route && s.ped(drunk)->hidden, "...in the passenger seat, home on the GPS", 1);
+            const float y = s.sim->pedestrians().groundHeight(s.sim->world(), home);
+            mine->vehicle->teleport(glm::vec3(home.x, y + 1.0f, home.y), mine->current.rotation);
+            const int wallet = s.wallet;
+            s.until([&] { return s.ended(Kind::DrunkRide) != nullptr; }, 8.0f);
+            const EncounterEvent* end = s.ended(Kind::DrunkRide);
+            check(end && end->outcome == Outcome::Helped && s.wallet > wallet && s.said("drunk_ride.thanks"), "home safe: they pay him", s.wallet - wallet);
+        } else {
+            s.stand(d->position, 1.4f);
+            s.step({}, 5);
+            check(s.enc().holdPrompt() == "Lift their wallet", "on foot: hold E lifts their wallet", 1);
+            const int wallet = s.wallet;
+            s.hold(1.2f);
+            const EncounterEvent* end = s.ended(Kind::DrunkRide);
+            check(end && end->outcome == Outcome::Exploited && s.wallet > wallet, "...lifted: took advantage", s.wallet - wallet);
+        }
+    }
+}
+
+// ---- A lost tourist --------------------------------------------------------------------
+
+void checkTourist()
+{
+    std::puts("Lost tourist");
+    for (int way = 0; way < 2; ++way) {
+        Street s(12.0f);
+        const uint32_t id = s.start(Kind::LostTourist, 91 + uint64_t(way));
+        check(id != 0, "a tourist downtown who can't find the landmark", id);
+        if (!id)
+            continue;
+        const uint32_t tourist = s.live(id)->victim;
+        const glm::vec2 goal = s.live(id)->goal;
+        Pedestrian* t = s.ped(tourist);
+        if (!t)
+            continue;
+        s.stand(t->position, 2.0f);
+        s.step({}, 10);
+        check(s.said("lost_tourist.ask"), "...they ask him the way", 1);
+        if (way == 0) {
+            check(s.enc().prompt() == "Show them the way", "...E: show them the way", 1);
+            s.tap();
+            check(s.live(id) && s.live(id)->route, "...the landmark goes on his GPS", 1);
+            // Teo walks there (put along the way in steps, so they keep up).
+            glm::vec3 at = s.sim->player().feet();
+            for (int leg = 0; leg < 60 && !s.ended(Kind::LostTourist); ++leg) {
+                const glm::vec2 to = goal - glm::vec2(at.x, at.z);
+                if (glm::length(to) < 8.0f)
+                    break;
+                const glm::vec2 stepTo = glm::vec2(at.x, at.z) + glm::normalize(to) * std::min(8.0f, glm::length(to));
+                at = glm::vec3(stepTo.x, s.sim->pedestrians().groundHeight(s.sim->world(), stepTo), stepTo.y);
+                s.sim->dropPlayerAt(at.x, at.z, 0.0f, at.y + 2.0f);
+                s.step({}, int(4.0f / Simulation::kStep));
+            }
+            s.until([&] { return s.ended(Kind::LostTourist) != nullptr; }, 20.0f);
+            const EncounterEvent* end = s.ended(Kind::LostTourist);
+            check(end && end->outcome == Outcome::Helped && s.said("lost_tourist.thanks"), "walked them there: thanked (and a coffee's worth)", end ? int(end->outcome) : -1);
+        } else {
+            const int wallet = s.wallet;
+            s.hold(1.2f);
+            const EncounterEvent* end = s.ended(Kind::LostTourist);
+            check(end && end->outcome == Outcome::Exploited && s.wallet > wallet && end->incident, "camera snatched: took advantage, reported", s.wallet - wallet);
+        }
+    }
+}
+
+// ---- A car on fire, the driver stuck inside --------------------------------------------
+
+void checkCarFire()
+{
+    std::puts("Car fire");
+    for (int way = 0; way < 3; ++way) {
+        Street s(14.0f, 400);
+        const uint32_t id = s.start(Kind::CarFire, 101 + uint64_t(way));
+        check(id != 0, "a parked car goes up with the driver still in it", id);
+        if (!id)
+            continue;
+        const uint32_t car = s.live(id)->car, driver = s.live(id)->victim;
+        bool lit = false;
+        for (const CarFire& f : s.sim->services().fires())
+            lit |= f.carId == car;
+        check(lit, "...it's smoking, then burning", 1);
+        const glm::vec2 door = s.live(id)->goal;
+        if (way == 0) {
+            const float y = s.sim->pedestrians().groundHeight(s.sim->world(), door);
+            s.sim->dropPlayerAt(door.x, door.y, 0.0f, y + 2.0f);
+            s.step({}, int(6.0f / Simulation::kStep));
+            check(s.said("car_fire.trapped"), "...banging on the glass", 1);
+            check(s.enc().prompt() == "Pull them out", "...E: pull them out", 1);
+            s.tap();
+            s.until([&] { return s.ended(Kind::CarFire) != nullptr; }, 5.0f);
+            const EncounterEvent* end = s.ended(Kind::CarFire);
+            Pedestrian* d = s.ped(driver);
+            check(end && end->outcome == Outcome::Helped && d && !d->hidden, "hauled out onto the pavement: helped", end ? int(end->outcome) : -1);
+        } else if (way == 1) {
+            const float y = s.sim->pedestrians().groundHeight(s.sim->world(), door);
+            s.sim->dropPlayerAt(door.x, door.y, 0.0f, y + 2.0f);
+            s.step({}, 20);
+            const int wallet = s.wallet;
+            s.hold(1.2f);
+            const EncounterEvent* end = s.ended(Kind::CarFire);
+            check(end && end->outcome == Outcome::Exploited && s.wallet > wallet && end->incident, "robbed them through the window: reported", s.wallet - wallet);
+        } else {
+            // Nobody helps: it burns out.
+            s.until([&] { return s.enc().live().empty() || s.live(id)->ending; }, 140.0f);
+            check(s.live(id) == nullptr || s.live(id)->ending, "left alone, it ends by itself (the fire wins)", 1);
+        }
+    }
+}
+
+// ---- The valet's wrong keys ------------------------------------------------------------
+
+void checkValet()
+{
+    std::puts("Valet");
+    for (int way = 0; way < 2; ++way) {
+        Street s(19.0f, 400);
+        const uint32_t id = s.start(Kind::Valet, 111 + uint64_t(way));
+        check(id != 0, "a valet by a parked car, keys out", id);
+        if (!id)
+            continue;
+        const uint32_t valet = s.live(id)->helper, car = s.live(id)->car;
+        Pedestrian* v = s.ped(valet);
+        if (!v)
+            continue;
+        // Walking up the sidewalk to him (from the kerb side away from the car).
+        const glm::vec3 up = v->position + glm::vec3(std::sin(v->yaw), 0.0f, std::cos(v->yaw)) * 1.6f;
+        s.sim->dropPlayerAt(up.x, up.z, v->yaw + 3.14159f, up.y + 1.0f);
+        s.step({}, 40);
+        check(s.said("valet.keys"), "...\"Here you go, sir\"", 1);
+        if (way == 0) {
+            check(s.enc().prompt() == "\"Not mine\"", "...E: not mine", 1);
+            s.tap();
+            const EncounterEvent* end = s.ended(Kind::Valet);
+            check(end && end->outcome == Outcome::Helped && s.said("valet.honest"), "honest: the valet's relieved", end ? int(end->outcome) : -1);
+        } else {
+            if (std::getenv("ENC_TRACE"))
+                std::printf("      prompt '%s' / '%s', player state %d\n", s.enc().prompt().c_str(), s.enc().holdPrompt().c_str(), int(s.sim->player().state()));
+            s.hold(1.2f);
+            Car* c = nullptr;
+            for (const auto& x : s.sim->cars().cars())
+                if (x.get() == s.sim->playerCar())
+                    c = x.get();
+            check(c && c->id == car, "hold E: he's in the car", c ? 1 : 0);
+            if (!c)
+                continue;
+            glm::vec3 p = c->current.position + glm::vec3(120.0f, 0.0f, 0.0f);
+            p.y = s.sim->pedestrians().groundHeight(s.sim->world(), {p.x, p.z}) + 1.0f;
+            c->vehicle->teleport(p, c->current.rotation);
+            s.until([&] { return s.ended(Kind::Valet) != nullptr; }, 5.0f);
+            const EncounterEvent* end = s.ended(Kind::Valet);
+            check(end && end->outcome == Outcome::Exploited && end->incident && s.said("valet.stolen"), "drove off: the owner comes out, reported stolen", end ? int(end->outcome) : -1);
+        }
+    }
+}
+
 // ---- Saving ----------------------------------------------------------------------------
 
 void checkSave()
@@ -609,7 +871,9 @@ int main(int argc, char** argv)
 {
     const std::pair<const char*, void (*)()> parts[] = {{"lines", checkLines},       {"director", checkDirector}, {"snatch", checkSnatch},
                                                         {"mugging", checkMugging},   {"carjack", checkCarjack},   {"collapse", checkCollapse},
-                                                        {"breakdown", checkBreakdown}, {"chase", checkChase},     {"save", checkSave}};
+                                                        {"breakdown", checkBreakdown}, {"chase", checkChase},     {"save", checkSave},
+                                                        {"shoplifter", checkShoplifter}, {"drunk", checkDrunk},   {"tourist", checkTourist},
+                                                        {"fire", checkCarFire},      {"valet", checkValet}};
     bool ran = false;
     for (const auto& [name, run] : parts)
         if (argc < 2 || std::string(argv[1]) == name) {
@@ -617,7 +881,7 @@ int main(int argc, char** argv)
             ran = true;
         }
     if (!ran) {
-        std::puts("Parts: lines director snatch mugging carjack collapse breakdown chase save");
+        std::puts("Parts: lines director snatch mugging carjack collapse breakdown chase save shoplifter drunk tourist fire valet");
         return 2;
     }
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll street event checks passed\n", g_failures);

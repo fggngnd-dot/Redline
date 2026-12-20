@@ -7458,11 +7458,22 @@ int run(int argc, char** argv)
                 }
             // A street event in progress: a light-blue dot while it's live (no icon over anyone).
             for (const sandbox::encounters::Encounter& e : sim.encounters().live())
-                if (!e.ending && glm::length(glm::vec2(e.at.x, e.at.z) - live.player) < 150.0f) {
+                if (!e.ending && !e.route && glm::length(glm::vec2(e.at.x, e.at.z) - live.player) < 150.0f) {
                     sandbox::map::MapBlip mb;
                     mb.at = {e.at.x, e.at.z};
                     mb.colour = {0.45f, 0.78f, 1.0f, 1.0f};
                     mb.label = "SOMETHING'S HAPPENING";
+                    live.blips.push_back(mb);
+                }
+            // Somewhere he's taking someone (a lift, a ride home, a tourist he's leading): routed on the GPS.
+            for (const sandbox::encounters::Encounter& e : sim.encounters().live())
+                if (!e.ending && e.route) {
+                    sandbox::map::MapBlip mb;
+                    mb.at = e.goal;
+                    mb.colour = {0.45f, 0.78f, 1.0f, 1.0f};
+                    mb.route = true;
+                    mb.edge = true;
+                    mb.label = e.kind == sandbox::encounters::Kind::LostTourist ? "WHERE THEY'RE GOING" : "DROP-OFF";
                     live.blips.push_back(mb);
                 }
             const sandbox::WantedLevel& wl = sim.services().wanted();
