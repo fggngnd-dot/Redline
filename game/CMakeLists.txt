@@ -158,6 +158,8 @@ add_library(RedlineGame STATIC
     src/weather/RoadGrip.cpp
     src/weather/IceMesh.cpp
     src/weather/LakeIce.cpp
+    src/weather/Breath.cpp
+    src/weather/BodyCold.cpp
     src/weather/LakeIceView.cpp
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp

@@ -206,3 +206,7 @@ target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
 # The adaptive score (audio A4/A5): the director, the cue, the player's timing, ducking.
 add_executable(RedlineMusicChecks MusicChecks.cpp)
 target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
+
+# Winter S6: breath, winter dress and Teo's body in the cold.
+add_executable(RedlineColdChecks ColdChecks.cpp)
+target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)

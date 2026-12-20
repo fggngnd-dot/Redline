@@ -1634,6 +1634,7 @@ void Simulation::step(const SimInput& rawInput)
         mods.frozen = fx.frozen;
         m_combat->bodySpread = fx.extraSpread;
     }
+    stepBodyCold(); // after the body's own mods: the cold slows and shakes him on top
     if (m_sea) {
         m_player->water = m_sea.get();
         const glm::vec3 f = m_player->feet();
@@ -4081,4 +4082,74 @@ void Simulation::stepIce(const SimInput& input)
     }
 }
 
+void Simulation::stepBodyCold()
+{
+    // Winter S6: the cold on Teo (weather/BodyCold.h).
+    const glm::vec3 feet = m_player->feet();
+    const weather::WeatherHere here = m_weather->at(feet);
+    m_shelterCheck -= kStep;
+    if (m_shelterCheck <= 0.0f) {
+        // Indoors: a roof over him and walls on at least three sides.
+        m_shelterCheck = 1.0f;
+        const glm::vec3 head = feet + glm::vec3(0.0f, 1.6f, 0.0f);
+        bool roof = m_physics->castRay(head, head + glm::vec3(0.0f, 30.0f, 0.0f)).hit;
+        int walls = 0;
+        if (roof)
+            for (int k = 0; k < 4; ++k) {
+                const float a = float(k) * 1.5708f + 0.3f;
+                if (m_physics->castRay(head, head + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * 10.0f).hit)
+                    ++walls;
+            }
+        m_sheltered = roof && walls >= 3;
+    }
+    weather::ColdInput in;
+    in.airC = here.temperature;
+    in.windMs = glm::length(glm::vec2(here.wind.x, here.wind.z));
+    in.rainMmh = m_sheltered ? 0.0f : here.rainRate;
+    in.snowMmh = m_sheltered ? 0.0f : here.snowRate;
+    in.sheltered = m_sheltered;
+    in.inCar = m_playerCar != nullptr;
+    in.swimming = m_player->swimming();
+    if (in.swimming) {
+        const glm::vec3 chest = m_player->swimmer().chest;
+        in.waterC = m_ice->waterTemperature({chest.x, chest.z});
+    }
+    const glm::vec3 v = m_player->velocity();
+    in.speed = in.inCar ? 0.0f : glm::length(glm::vec2(v.x, v.z));
+    weather::stepCold(m_cold, in, kStep);
+    if (godMode) {
+        m_cold.chill = 0.0f;
+        m_cold.frost = 0.0f;
+    }
+
+    // What he feels, and what it does to him.
+    const int level = m_cold.chill > 2.0f ? 3 : m_cold.chill > 1.2f ? 2 : m_cold.chill > 0.45f ? 1 : 0;
+    if (level > m_toldChill) {
+        static const char* kTold[] = {"", "You're getting cold. Get inside or into a car to warm up.",
+                                      "You're shaking with cold. Your hands won't stay steady.",
+                                      "Hypothermia is setting in. Get somewhere warm, now!"};
+        m_messages.push_back(m_cold.wet > 0.5f && level == 1 ? "You're soaked through and getting cold. Get somewhere warm." : kTold[level]);
+        m_toldChill = level;
+    } else if (level + 1 < m_toldChill) {
+        m_toldChill = level + 1; // warmed up a stage: tell again if it comes back
+    }
+    if (level == 0 && m_cold.chill < 0.1f)
+        m_toldChill = 0;
+    if (m_cold.chill > 2.0f)
+        changeHealth(-kStep * 0.12f * (m_cold.chill - 1.8f));
+    if (m_cold.frost >= 1.0f && !m_toldFrost) {
+        m_messages.push_back("Frostnip: your ears and fingers burn, then go numb. Cover up and get warm!");
+        changeHealth(-4.0f);
+        m_toldFrost = true;
+    } else if (m_cold.frost < 0.3f) {
+        m_toldFrost = false;
+    }
+    // Stiff, slow legs; shaky hands.
+    m_player->body.speed *= 1.0f - 0.12f * std::clamp(m_cold.chill - 1.0f, 0.0f, 1.0f) - 0.15f * std::clamp(m_cold.chill - 2.0f, 0.0f, 1.0f);
+    if (m_cold.chill > 2.6f)
+        m_player->body.canSprint = false;
+    m_combat->bodySpread += 0.012f * m_cold.shiver;
+}
+
 } // namespace sandbox
+

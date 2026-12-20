@@ -1227,7 +1227,7 @@ void addMirrors(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder&
     }
 }
 
-void addExhausts(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b)
+void addExhausts(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b, std::vector<glm::vec3>* tips = nullptr)
 {
     if (d.sound == EngineSound::Electric)
         return;
@@ -1237,6 +1237,8 @@ void addExhausts(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder
     for (int k = 0; k < pipes; ++k) {
         const float x = pipes == 2 ? (k == 0 ? 0.55f : -0.55f) : -0.45f;
         const glm::vec3 c{x * d.width * 0.5f, s.bottom + 0.06f, z};
+        if (tips)
+            tips->push_back(c + glm::vec3(0.0f, 0.0f, -0.04f));
         std::vector<redline::LoftRing> rings = {{c + glm::vec3(0, 0, -0.04f), 0.045f, 0.045f, {}},
                                                 {c + glm::vec3(0, 0, 0.18f), 0.045f, 0.045f, {}}};
         addLoftZ(mb, rings, Material::Metal, 12, {0.7f, 0.7f, 0.72f}, 0.2f);
@@ -2793,7 +2795,7 @@ CarModelData buildCarModel(const CarDesign& d)
         redline::MeshBuilder mb, glass;
         emitGrid(mb, g, fine, &glass);
         addMirrors(mb, d, b, dress, false);
-        addExhausts(mb, d, b);
+        addExhausts(mb, d, b, &out.exhausts);
         addWipers(mb, d, b, dress);
         addFrontAndRear(mb, d, g, seed);
         addDoorHandles(mb, d, b, fine, g);
