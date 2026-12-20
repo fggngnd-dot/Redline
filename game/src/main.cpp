@@ -555,10 +555,11 @@ struct Options {
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
     long pauseAt = -1;
-    long focusAt = -1;
+    long focusAt = -1;        // --focus-at F: the focus-aim look (violet, slowed) from frame F (screenshots)
+    std::vector<int> fitGuns; // --gun N (repeatable): fit roster gun N (combat/GunRoster.h GunModel) in its slot
     long jamAt = -1;          // --jam-at F KIND: the gun in hand's next shot after frame F goes wrong (Firearm.h Stoppage 1-7)
     int jamKind = 1;
-    int ammoKind = -1;        // --ammo K: load every gun with this ammunition (Firearm.h AmmoKind) where it fits        // --focus-at F: the focus-aim look (violet, slowed) from frame F (screenshots)
+    int ammoKind = -1;        // --ammo K: load every gun with this ammunition (Firearm.h AmmoKind) where it fits
     long mapAt = -1;           // --map-at: open the full map at this frame
     bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
     float mapView[3] = {};
@@ -844,6 +845,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--jam-at") && i + 2 < argc) {
             o.jamAt = std::strtol(argv[++i], nullptr, 10);
             o.jamKind = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--gun") && i + 1 < argc) {
+            o.fitGuns.push_back(std::atoi(argv[++i]));
         } else if (!std::strcmp(argv[i], "--ammo") && i + 1 < argc) {
             o.ammoKind = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--focus-at") && i + 1 < argc) {
@@ -2318,7 +2321,7 @@ int run(int argc, char** argv)
     if (opt.weapon >= 0) {
         const auto id = sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1));
         if (!sim.combat().owned(id))
-            sim.combat().give(id, sandbox::combat::weaponInfo(id).startAmmo); // (hunting guns: normally bought)
+            sim.combat().give(id, sim.combat().info(id).startAmmo); // (hunting guns: normally bought)
         sim.combat().select(id);
     }
 
@@ -2696,7 +2699,7 @@ int run(int argc, char** argv)
             dev.addButton("SPAWN", "Every weapon, full ammo", "", [&] {
                 for (int w = 0; w < sandbox::combat::kWeaponCount; ++w) {
                     const auto id = sandbox::combat::WeaponId(w);
-                    sim.combat().give(id, sandbox::combat::weaponInfo(id).startAmmo * 4);
+                    sim.combat().give(id, sim.combat().info(id).startAmmo * 4);
                 }
                 frontEnd.dev().notify("Every weapon added");
             });
@@ -4782,6 +4785,10 @@ int run(int argc, char** argv)
         sim.combat().aimAssist = settings.aimAssist;
         if (frame == opt.jamAt)
             sim.combat().forceStoppage = sandbox::combat::Stoppage(std::clamp(opt.jamKind, 1, 7));
+        if (frame == 1)
+            for (int g : opt.fitGuns)
+                if (g > 0 && g < sandbox::combat::kGunModelCount && sim.combat().fit(sandbox::combat::GunModel(g)))
+                    redline::log::info(std::string("Fitted ") + sandbox::combat::gunSpec(sandbox::combat::GunModel(g)).name);
         if (opt.ammoKind >= 0 && frame == 2)
             for (int w = 0; w < sandbox::combat::kWeaponCount; ++w)
                 sim.combat().setAmmo(sandbox::combat::WeaponId(w), sandbox::combat::AmmoKind(opt.ammoKind));
@@ -6767,7 +6774,7 @@ int run(int argc, char** argv)
             std::string weaponNote;
             if (sim.combat().current() != sandbox::combat::WeaponId::Fists && !sim.playerCar())
                 weaponNote = std::string(sim.combat().aiming() ? ", aiming the " : ", holding the ") +
-                             sandbox::combat::weaponInfo(sim.combat().current()).name;
+                             sim.combat().info(sim.combat().current()).name;
             char title[600];
             std::snprintf(title, sizeof title,
                           "Redline Sandbox (%s)  |  %.0f FPS  |  %s  |  %s%s  |  %d cars, %zu people  |  %zu chunks (%.0f MB), "

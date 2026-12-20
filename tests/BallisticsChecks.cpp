@@ -20,6 +20,8 @@
 #include "combat/Ballistics.h"
 #include "combat/Combat.h"
 #include "combat/Firearm.h"
+#include "combat/GunHandling.h"
+#include "combat/GunRoster.h"
 #include "combat/WeaponMeshes.h"
 
 #include <redline/Mesh.h>
@@ -454,6 +456,176 @@ int main()
         for (const auto& v : made.mesh.vertices)
             metal += int(v.material + 0.5f) == int(redline::Material::Metal);
         check(metal > 0 && metal < int(made.mesh.vertices.size()), name + ": metal parts shade as metal, the rest plain", metal);
+    }
+
+    // --- The roster (gunplay G4b, GunRoster.h): 26 guns, real figures, physics does the balancing ---
+    {
+        const GunConditions dry;
+        auto energyOf = [](GunModel m) {
+            const GunSpec& g = gunSpec(m);
+            return 0.5 * g.round.massKg * g.round.muzzleSpeed * g.round.muzzleSpeed * g.pellets;
+        };
+        int named = 0, sane = 0;
+        for (int i = 1; i < kGunModelCount; ++i) {
+            const GunModel m = GunModel(i);
+            const GunSpec& g = gunSpec(m);
+            named += g.name && g.name[0] && g.realType && g.realType[0] ? 1 : 0;
+            sane += g.capacity > 0 && g.massKg > 0.1f && g.round.muzzleSpeed > 30.0f && g.damage > 0.0f &&
+                            g.inertia > 0.0f && g.aimUpSeconds > 0.0f && fitsSlot(m, g.slot)
+                        ? 1
+                        : 0;
+        }
+        check(kGunModelCount - 1 == 26 && named == 26, "26 guns, every one named and labelled with what it is", named);
+        check(sane == 26, "every gun has a magazine, a mass, a speed, handling and a slot", sane);
+        for (WeaponId id : {WeaponId::Pistol, WeaponId::Smg, WeaponId::Rifle, WeaponId::Shotgun, WeaponId::HuntingRifle}) {
+            const GunModel m = defaultModel(id);
+            const std::string n = gunSpec(m).name;
+            check(std::abs(flipPeakDegrees(m) - flipPeakDegrees(id)) < 1e-4f &&
+                      std::abs(recoilImpulse(m) - recoilImpulse(id)) < 1e-5f,
+                  n + ": the slot's default kicks exactly as before", flipPeakDegrees(m));
+            check(&weaponInfo(m) != nullptr && weaponInfo(m).damage == weaponInfo(id).damage &&
+                      weaponInfo(m).magazine == weaponInfo(id).magazine,
+                  n + ": and keeps its weapon-table entry", weaponInfo(m).damage);
+        }
+        // Real numbers, real consequences.
+        const double bmg = energyOf(GunModel::HairClip), lr22 = energyOf(GunModel::Plinker);
+        check(bmg > 14000.0 && bmg < 17500.0, ".50 BMG leaves the Hair-Clip with ~15.5 kJ", bmg);
+        check(lr22 > 100.0 && lr22 < 200.0, "a .22 LR from the Plinker carries ~140 J (100x less)", lr22);
+        const double ae = energyOf(GunModel::DessertEagle), nine = energyOf(GunModel::Glockenspiel);
+        check(ae > 2000.0 && ae < 2300.0 && ae > 3.5 * nine, ".50 AE: ~2.1 kJ, four times a 9 mm", ae);
+        check(freeRecoilEnergy(GunModel::HairClip) > freeRecoilEnergy(GunModel::Wimpchester),
+              "the 14 kg .50 still kicks harder than a .30-06 deer rifle", freeRecoilEnergy(GunModel::HairClip));
+        // "Snappy": a 300 g pocket gun comes back at you faster than a full-size 9 mm, on a weaker round.
+        const float pocketV = recoilImpulse(GunModel::PocketRocket) / gunSpec(GunModel::PocketRocket).massKg;
+        const float glockV = recoilImpulse(GunModel::Glockenspiel) / gunSpec(GunModel::Glockenspiel).massKg;
+        check(pocketV > 1.4f * glockV, "a 300 g pocket .380 recoils faster than a full-size 9 mm (snappy)", pocketV);
+        check(flipPeakDegrees(GunModel::DessertEagle) > 2.0f * flipPeakDegrees(GunModel::Glockenspiel),
+              "the Dessert Eagle flips more than twice as far as a Glockenspiel", flipPeakDegrees(GunModel::DessertEagle));
+        check(flipPeakDegrees(GunModel::Plinker) < 0.5f * flipPeakDegrees(GunModel::Glockenspiel),
+              "a .22 target pistol barely moves", flipPeakDegrees(GunModel::Plinker));
+        check(flipPeakDegrees(GunModel::SawTooth) < flipPeakDegrees(GunModel::M4Ever),
+              "a 10 kg belt-fed sits flatter than a 3.4 kg carbine on the same round", flipPeakDegrees(GunModel::SawTooth));
+        check(flipPeakDegrees(GunModel::M4Ever) < flipPeakDegrees(GunModel::Kalashnicough),
+              "5.56 kicks less than 7.62x39", flipPeakDegrees(GunModel::M4Ever));
+        check(flipPeakDegrees(GunModel::CoachGun) > flipPeakDegrees(GunModel::Mossbird),
+              "a sawn-off double, lighter, kicks harder than the pump", flipPeakDegrees(GunModel::CoachGun));
+        // Penetration: .50 BMG goes through an engine block's worth of pine; a .22 barely through a door.
+        check(gunSpec(GunModel::HairClip).round.penetrationCm > 3.0f * gunSpec(GunModel::Glockenspiel).round.penetrationCm,
+              ".50 BMG goes through far more than a 9 mm", gunSpec(GunModel::HairClip).round.penetrationCm);
+        // Drop: the lever .30-30 drops more at 200 m than the .308.
+        {
+            Atmosphere air;
+            auto dropAt = [&](GunModel m, float d) {
+                return flightAt(gunSpec(m).round, d, air).drop;
+            };
+            const float lever = dropAt(GunModel::MarlinBrando, 250.0f), tac = dropAt(GunModel::SevenHundredTac, 250.0f);
+            check(lever > tac, "at 250 m a flat-nosed .30-30 has dropped more than a .308 boat-tail", lever - tac);
+        }
+
+        // Actions: a revolver has no feed to fail; a double holds two; the stun gun one.
+        GunState rev;
+        loadFresh(rev, GunModel::SixPack, 30, 30);
+        check(rev.inGun() == 6, "the Six-Pack holds six", rev.inGun());
+        int feedFails = 0;
+        for (int k = 0; k < 200; ++k) {
+            const Stoppage st = pickStoppage(GunModel::SixPack, float(k) / 200.0f);
+            feedFails += st == Stoppage::Stovepipe || st == Stoppage::FailureToFeed || st == Stoppage::DoubleFeed ? 1 : 0;
+        }
+        check(feedFails == 0, "a revolver never stovepipes or double feeds", feedFails);
+        for (int k = 0; k < 6; ++k)
+            pullTrigger(rev, GunModel::SixPack, dry, 1.0f, 0.0f, 0.5f);
+        check(rev.inGun() == 0 && !rev.lockedBack, "six shots, then empty (no slide to lock back)", rev.inGun());
+        check(reloadKindFor(rev, GunModel::SixPack) == ReloadKind::Empty, "a revolver is reloaded whole", 0.0);
+        GunState dbl;
+        loadFresh(dbl, GunModel::CoachGun, 10, 20);
+        check(dbl.inGun() == 2, "the coach gun holds two", dbl.inGun());
+        pullTrigger(dbl, GunModel::CoachGun, dry, 1.0f, 0.0f, 0.5f);
+        check(reloadKindFor(dbl, GunModel::CoachGun) == ReloadKind::Empty, "one barrel fired: break it open and load both",
+              int(reloadKindFor(dbl, GunModel::CoachGun)));
+        GunState taz;
+        loadFresh(taz, GunModel::Tazzer, 4, 8);
+        check(taz.inGun() == 1, "the Tazzer holds one cartridge", taz.inGun());
+        check(stoppageChance(GunModel::Tazzer, taz, dry) == 0.0f, "and never jams", 0.0);
+        pullTrigger(taz, GunModel::Tazzer, dry, 1.0f, 0.0f, 0.5f);
+        check(taz.inGun() == 0 && reloadKindFor(taz, GunModel::Tazzer) == ReloadKind::Empty, "fired: reload", taz.inGun());
+        for (float f = 0.0f, at = 0.0f; f <= 1.0001f; f += 0.01f) {
+            const ReloadStage st = stageAt(ReloadKind::Empty, f);
+            if (int(st) > int(at)) {
+                reloadStages(taz, GunModel::Tazzer, ReloadKind::Empty, ReloadStage(int(at)), st);
+                at = float(int(st));
+            }
+        }
+        check(taz.inGun() == 1 && taz.spare() == 2, "a fresh cartridge in, two left", taz.spare());
+        check(stoppageChance(GunModel::Plinker, GunState{}, dry) > stoppageChance(GunModel::Glockenspiel, GunState{}, dry),
+              "rimfire .22s have more duds than centrefire 9 mm", stoppageChance(GunModel::Plinker, GunState{}, dry));
+        check(cycledByHand(gunSpec(GunModel::MarlinBrando).action), "the lever gun is worked by hand", 0.0);
+        check(!ammoFits(GunModel::HairClip, AmmoKind::Subsonic) && ammoFits(GunModel::MpFive, AmmoKind::Subsonic),
+              "subsonic for the MP-Five, not for a .50", 0.0);
+        check(!ammoFits(GunModel::BeanBag, AmmoKind::Slug), "no slugs in the bean-bag gun", 0.0);
+
+        // Stat bars: in range, and in the right order.
+        const GunStats bmgS = gunStats(GunModel::HairClip), lrS = gunStats(GunModel::Plinker),
+                       macS = gunStats(GunModel::MacNCheese), boltS = gunStats(GunModel::Wimpchester);
+        check(bmgS.damage > 0.95f && lrS.damage < 0.2f, "damage bars: .50 full, .22 nearly empty", bmgS.damage);
+        check(macS.fireRate > 0.95f && boltS.fireRate < 0.1f, "fire-rate bars: the Mac full, the bolt gun empty",
+              macS.fireRate);
+        check(boltS.accuracy > macS.accuracy && bmgS.range > lrS.range, "accuracy and range bars order sensibly",
+              boltS.accuracy);
+        int inRange = 0;
+        for (int i = 1; i < kGunModelCount; ++i) {
+            const GunStats st = gunStats(GunModel(i));
+            for (float v : {st.damage, st.accuracy, st.handling, st.range, st.fireRate})
+                inRange += v >= 0.0f && v <= 1.0f ? 1 : 0;
+        }
+        check(inRange == 26 * 5, "every stat bar is between empty and full", inRange);
+
+        // Fitted in combat: a different gun in the slot fires its own round.
+        Scene s;
+        check(s.combat.fitted(WeaponId::Pistol) == GunModel::Glockenspiel, "the pistol slot starts with the Glockenspiel", 0.0);
+        const int before = s.combat.magazine(WeaponId::Pistol) + s.combat.spare(WeaponId::Pistol);
+        check(s.combat.fit(GunModel::ColdM1911) && s.combat.fitted(WeaponId::Pistol) == GunModel::ColdM1911,
+              "fit the Cold M1911", 0.0);
+        check(s.combat.magazine(WeaponId::Pistol) == 8, "7+1 of .45 in it", s.combat.magazine(WeaponId::Pistol));
+        check(std::string(s.combat.info(WeaponId::Pistol).name) == gunSpec(GunModel::ColdM1911).name,
+              "the HUD names the fitted gun", 0.0);
+        check(s.combat.fit(GunModel::MutualPeace) &&
+                  s.combat.magazine(WeaponId::Pistol) + s.combat.spare(WeaponId::Pistol) > 0,
+              "swap to the Mutual Peace (9 mm again)", before);
+        check(!s.combat.fit(GunModel::None), "fitting nothing does nothing", 0.0);
+        s.combat.fireRound(WeaponId::HuntingRifle, glm::vec3(0, 1.5f, 0), glm::vec3(0, 0, -1), true, true, 50.0f,
+                           AmmoKind::Standard, GunModel::HairClip);
+        check(!s.combat.projectiles().empty() &&
+                  std::abs(glm::length(s.combat.projectiles().back().velocity) - 860.0f) < 30.0f &&
+                  s.combat.projectiles().back().model == uint8_t(GunModel::HairClip),
+              "a fitted gun's round flies at its own speed (.50 BMG, 860 m/s)",
+              s.combat.projectiles().empty() ? 0.0 : glm::length(s.combat.projectiles().back().velocity));
+        // Every gun's held model builds (its own Blender model or its slot's stand-in).
+        auto differs = [](const redline::MeshData& a, const redline::MeshData& b) {
+            if (a.vertices.size() != b.vertices.size())
+                return true;
+            for (size_t k = 0; k < a.vertices.size(); ++k)
+                if (glm::length(a.vertices[k].color - b.vertices[k].color) > 0.05f)
+                    return true; // same shape, its own finish (the orange bean-bag gun)
+            return false;
+        };
+        int built = 0, own = 0;
+        for (int i = 1; i < kGunModelCount; ++i) {
+            const GunModel gm = GunModel(i);
+            const WeaponModel wm = buildWeaponModel(gm);
+            built += !wm.mesh.indices.empty() && wm.muzzle.z > 0.05f ? 1 : 0;
+            const WeaponModel slotModel = buildWeaponModel(gunSpec(gm).slot);
+            redline::Bounds b;
+            for (const auto& v : wm.mesh.vertices)
+                b.include(v.position);
+            const bool itsOwn = defaultModel(gunSpec(gm).slot) == gm ||
+                                (differs(wm.mesh, slotModel.mesh) && std::abs(b.max.z - wm.muzzle.z) < 0.02f &&
+                                 b.min.y < 0.0f && std::abs(b.max.x + b.min.x) < 0.06f);
+            if (!itsOwn)
+                std::printf("  %s: not its own model (or off-centre)\n", gunSpec(gm).name);
+            own += itsOwn ? 1 : 0;
+        }
+        check(built == 26, "every roster gun has something to hold, muzzle forward", built);
+        check(own == 26, "every roster gun has its own Blender model, upright, centred, muzzle at the front", own);
     }
 
     std::printf(g_failures == 0 ? "All ballistics checks passed\n" : "%d ballistics checks FAILED\n", g_failures);

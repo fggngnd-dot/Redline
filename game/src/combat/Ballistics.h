@@ -105,6 +105,7 @@ struct Projectile {
     uint32_t ignorePerson = 0;  // a person it just went through
     uint32_t ignoreDummy = 0;   // ...or a range dummy (index + 1)
     bool fresh = false;         // fired this step (its first step is already taken)
+    uint8_t model = 0;          // GunModel (GunRoster.h), 0 = the weapon slot's default
     uint8_t ammo = 0;           // AmmoKind (Firearm.h): hollow point, AP, subsonic, slug, birdshot
 };
 

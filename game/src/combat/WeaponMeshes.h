@@ -6,6 +6,7 @@
 // Every weapon model: origin at the grip (where the palm closes), +Z out
 // of the muzzle, +Y up, +X to the holder's left.
 
+#include "GunRoster.h"
 #include "Weapons.h"
 
 #include <redline/Mesh.h>
@@ -25,6 +26,9 @@ struct WeaponModel {
 // Fists have no model (an empty mesh). Guns come from Blender (assets/models/guns,
 // tools/blender/make_guns.py) when the file is there, else from code.
 WeaponModel buildWeaponModel(WeaponId id);
+// A roster gun (GunRoster.h): its own Blender model when it's been made, else its slot's,
+// with the muzzle moved to the model's length.
+WeaponModel buildWeaponModel(GunModel m);
 WeaponModel buildCodeModel(WeaponId id);
 // The Blender model's file name (without .glb), or null.
 const char* blenderGunFile(WeaponId id);

@@ -169,6 +169,13 @@ public:
     GunState& gun(WeaponId id) { return m_slots[size_t(id)].gun; }
     // Loads a different kind of ammunition (if it fits): a full reload with it next.
     bool setAmmo(WeaponId id, AmmoKind kind);
+    // Which roster gun fills a slot (GunRoster.h): the slot's default until another is fitted.
+    GunModel fitted(WeaponId id) const { return model(id); }
+    // Puts `m` in its slot (owned or not: the rounds carried over are unloaded and loaded into it
+    // where the calibre matches, otherwise the slot starts on the new gun's starting rounds).
+    bool fit(GunModel m);
+    // The slot's weapon-table entry for the fitted gun.
+    const WeaponInfo& info(WeaponId id) const { return isCartridgeGun(id) ? weaponInfo(model(id)) : weaponInfo(id); }
     ReloadKind reloadKind() const { return m_reload >= 0.0f ? m_reloadKind : ReloadKind::None; }
     ReloadStage reloadStage() const { return m_reloadStage; }
     // Rain, cold, a one-handed grip: set each step (Simulation).
@@ -258,7 +265,7 @@ public:
     // sighted-in gun is. For NPC gunfire (AI thread) and tests.
     // `targetDistance`: how far off what it's aimed at is (the sight height matters up close).
     void fireRound(WeaponId weapon, const glm::vec3& muzzle, const glm::vec3& dir, bool fromPlayer, bool zeroed = true,
-                   float targetDistance = 50.0f, AmmoKind ammo = AmmoKind::Standard);
+                   float targetDistance = 50.0f, AmmoKind ammo = AmmoKind::Standard, GunModel model = GunModel::None);
     // Flies every bullet in the air one step. Called from afterPhysics; public for tests.
     void stepProjectiles(float dt);
 
@@ -273,7 +280,13 @@ private:
         int magazine = 0; // the bow, the launcher, explosives (cartridge guns use `gun`)
         int spare = 0;
         GunState gun;
+        GunModel model = GunModel::None; // cartridge guns: what's fitted (set in the constructor)
     };
+    GunModel model(WeaponId id) const { return m_slots[size_t(id)].model; }
+    const GunHandling& handling(WeaponId id) const
+    {
+        return isCartridgeGun(id) ? handlingOf(model(id)) : handlingOf(id);
+    }
     struct Hit {
         bool hit = false;
         float distance = 0.0f;

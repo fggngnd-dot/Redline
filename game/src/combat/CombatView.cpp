@@ -814,16 +814,37 @@ void CombatView::ordnanceEffects(const Combat& combat, float dt)
 // ---------------------------------------------------------------------------
 // Drawing
 
+const WeaponModel& CombatView::heldModel(const Combat& combat, WeaponId id)
+{
+    const GunModel m = isCartridgeGun(id) ? combat.fitted(id) : GunModel::None;
+    if (m == GunModel::None || m == defaultModel(id))
+        return m_models[size_t(id)];
+    if (!m_rosterMeshes[size_t(m)]) {
+        m_rosterModels[size_t(m)] = buildWeaponModel(m);
+        m_rosterMeshes[size_t(m)] = std::make_unique<redline::Mesh>(m_rosterModels[size_t(m)].mesh);
+    }
+    return m_rosterModels[size_t(m)];
+}
+
+redline::Mesh* CombatView::heldMesh(const Combat& combat, WeaponId id)
+{
+    const GunModel m = isCartridgeGun(id) ? combat.fitted(id) : GunModel::None;
+    if (m == GunModel::None || m == defaultModel(id))
+        return m_weaponMeshes[size_t(id)].get();
+    heldModel(combat, id);
+    return m_rosterMeshes[size_t(m)].get();
+}
+
 bool CombatView::weaponTransform(const Simulation& sim, float blend, glm::vec3& pos, glm::mat3& rot)
 {
     const Combat& combat = sim.combat();
     const WeaponId id = combat.current();
-    if (!m_weaponMeshes[size_t(id)])
+    if (!heldMesh(combat, id))
         return false;
     const Player& player = sim.player();
     const auto& bones = sim.playerBones();
     if (const Car* car = sim.playerCar()) {
-        if (!combat.raised() || !weaponInfo(id).usableInCar)
+        if (!combat.raised() || !combat.info(id).usableInCar)
             return false;
         const glm::quat r = car->current.rotation;
         const glm::vec3 chest = bones[Chest].at(blend).position;
@@ -858,11 +879,11 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
     glm::mat3 gunRot;
     if (weaponTransform(sim, blend, gunPos, gunRot)) {
         const WeaponId id = combat.current();
-        out.push_back({m_weaponMeshes[size_t(id)].get(), gunRot, gunPos});
+        out.push_back({heldMesh(combat, id), gunRot, gunPos});
         if (weaponInfo(id).hold == HoldStyle::Bow)
             drawBow(sim, blend, gunPos, gunRot, out);
         else if (m_flash > 0.0f && isFirearm(id)) {
-            const glm::vec3 muzzle = gunPos + gunRot * m_models[size_t(id)].muzzle;
+            const glm::vec3 muzzle = gunPos + gunRot * heldModel(combat, id).muzzle;
             const glm::mat3 roll = glm::mat3_cast(glm::angleAxis(m_flashRoll, glm::vec3(0, 0, 1)));
             out.push_back({(m_flashBigNow ? m_flashBig : m_flashSmall).get(), gunRot * roll, muzzle});
         }
@@ -1110,7 +1131,7 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
     const float s = float(size.y) / 1080.0f;
     const glm::vec2 centre(float(size.x) * 0.5f, float(size.y) * 0.5f);
     const WeaponId id = combat.current();
-    const WeaponInfo& w = weaponInfo(id);
+    const WeaponInfo& w = combat.info(id);
     const bool driving = sim.playerCar() != nullptr;
     const bool onFoot = !driving && sim.player().state() == Player::State::OnFoot;
     const Rgba accent{0.86f, 0.13f, 0.16f, 1.0f}; // Redline red
@@ -1234,7 +1255,7 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
             if (inHand && !hover)
                 m_hud.arc(centre, r1 - 6.0f * s, r1, a0, a1, accent);
             const glm::vec2 label = centre + glm::vec2(std::cos(mid), std::sin(mid)) * ((r0 + r1) * 0.5f);
-            const WeaponInfo& wi = weaponInfo(WeaponId(i));
+            const WeaponInfo& wi = combat.info(WeaponId(i));
             m_hud.text(std::to_string(i + 1), label + glm::vec2(0.0f, -34.0f * s), 18.0f * s, Rgba::white(0.5f), TextAlign::Center);
             // Two-word names split over two lines, so they fit the slice.
             std::string name = wi.name, second;
@@ -1256,7 +1277,7 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
         }
         // The middle: what you're pointing at.
         m_hud.disc(centre, r0 - 6.0f * s, Rgba::black(0.6f));
-        const WeaponInfo& shown = weaponInfo(m_wheelHover >= 0 ? WeaponId(m_wheelHover) : id);
+        const WeaponInfo& shown = combat.info(m_wheelHover >= 0 ? WeaponId(m_wheelHover) : id);
         std::string name = shown.name, second;
         const size_t sp = name.find(' ');
         if (sp != std::string::npos && m_hud.textWidth(name, 30.0f * s) > r0 * 1.7f) {

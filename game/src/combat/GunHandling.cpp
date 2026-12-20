@@ -103,6 +103,76 @@ float patternYaw(WeaponId id, int shot)
     return g.patternDegrees * build * wave(g.patternSeed, float(shot)) + g.patternDrift * float(std::min(shot, 12));
 }
 
+namespace {
+
+GunHandling fromSpec(const GunSpec& g)
+{
+    return GunHandling{g.massKg,         g.ejectaKg,     g.chargeKg,       g.gasSpeed,
+                       g.boreHeightM,    g.inertia,      g.stiffnessHz,    g.cameraShare,
+                       g.aimUpSeconds,   g.swayScale,    g.patternDegrees, g.patternDrift,
+                       g.patternSeed};
+}
+
+std::array<GunHandling, kGunModelCount> buildModels()
+{
+    std::array<GunHandling, kGunModelCount> t{};
+    for (int i = 0; i < kGunModelCount; ++i)
+        t[size_t(i)] = fromSpec(gunSpec(GunModel(i)));
+    return t;
+}
+
+} // namespace
+
+const GunHandling& handlingOf(GunModel m)
+{
+    static const std::array<GunHandling, kGunModelCount> t = buildModels();
+    return t[size_t(std::clamp(int(m), 0, kGunModelCount - 1))];
+}
+
+float recoilImpulse(GunModel m)
+{
+    if (m == GunModel::None)
+        return 0.0f;
+    const GunSpec& gs = gunSpec(m);
+    const GunHandling& g = handlingOf(m);
+    const float v = gs.round.muzzleSpeed;
+    const float projectiles = gs.round.massKg * float(std::max(1, gs.pellets)) + g.ejectaKg;
+    return projectiles * v + g.chargeKg * g.gasSpeed * v;
+}
+
+float freeRecoilEnergy(GunModel m)
+{
+    const GunHandling& g = handlingOf(m);
+    const float j = recoilImpulse(m);
+    return g.gunMassKg > 0.0f ? j * j / (2.0f * g.gunMassKg) : 0.0f;
+}
+
+float flipRate(GunModel m)
+{
+    const GunHandling& g = handlingOf(m);
+    return recoilImpulse(m) * g.boreHeightM / std::max(g.inertia, 1e-4f);
+}
+
+float flipPeakDegrees(GunModel m)
+{
+    const GunHandling& g = handlingOf(m);
+    RecoilSpring s;
+    s.kick({flipRate(m), 0.0f});
+    float peak = 0.0f;
+    for (int i = 0; i < 240; ++i) {
+        s.step(1.0f / 240.0f, g.stiffnessHz);
+        peak = std::max(peak, s.angle.x);
+    }
+    return peak * 180.0f / kPi;
+}
+
+float patternYaw(GunModel m, int shot)
+{
+    const GunHandling& g = handlingOf(m);
+    const float build = std::min(1.0f, float(shot) / 3.0f);
+    return g.patternDegrees * build * wave(g.patternSeed, float(shot)) + g.patternDrift * float(std::min(shot, 12));
+}
+
 void RecoilSpring::step(float dt, float stiffnessHz, float damping)
 {
     const float w = 2.0f * kPi * std::max(stiffnessHz, 0.1f);

@@ -63,8 +63,14 @@ MATS = {
     "sight_white": ((0.9, 0.9, 0.86), 0.5, 0.0),
     "sight_orange": ((0.95, 0.45, 0.05), 0.5, 0.0),
     "red_bakelite": ((0.32, 0.08, 0.05), 0.45, 0.0),
+    "stainless": ((0.62, 0.62, 0.6), 0.26, 1.0),
+    "satin_nickel": ((0.55, 0.54, 0.5), 0.38, 1.0),
+    "stun_yellow": ((0.92, 0.74, 0.04), 0.55, 0.0),
+    "grip_rubber": ((0.06, 0.06, 0.06), 0.9, 0.0),
+    "od_green": ((0.24, 0.26, 0.17), 0.7, 0.0),
+    "fde": ((0.55, 0.45, 0.32), 0.65, 0.0),
 }
-METAL_GROUP = {"blued", "parkerized", "nitride", "steel", "bore", "brass", "alu_black"}
+METAL_GROUP = {"blued", "parkerized", "nitride", "steel", "bore", "brass", "alu_black", "stainless", "satin_nickel"}
 
 
 def part(op, mname, bevel=0.0, segs=2, **kw):
@@ -437,7 +443,7 @@ def kalashnicough():
     finish("kalashnicough_ak", (0, bore, 0.662), (-0.022, bore + 0.01, 0.1))
 
 
-def mossbird():
+def mossbird(name="mossbird_500"):
     """Mossbird 500: a pump 12-gauge (5+1), black synthetic, tang safety, bead sight."""
     bore = 0.075
     rec = box("alu_black", (0, bore - 0.012, 0.05), (0.036, 0.06, 0.2), bevel=0.004)
@@ -467,7 +473,7 @@ def mossbird():
                        0.03))
     box("steel", (0, bore - 0.055, 0.022), (0.005, 0.022, 0.005), bevel=0.001, rot=(0.2, 0, 0))
     box("steel", (0, bore - 0.045, 0.06), (0.006, 0.004, 0.01))  # action release
-    finish("mossbird_500", (0, bore, 0.702), (-0.02, bore + 0.01, 0.09))
+    finish(name, (0, bore, 0.702), (-0.02, bore + 0.01, 0.09))
 
 
 def wimpchester():
@@ -518,12 +524,831 @@ def wimpchester():
     finish("wimpchester_70", (0, bore, 0.772), (-0.02, bore + 0.01, 0.06))
 
 
+# --- Handguns (gunplay G4c) ----------------------------------------------
+
+def pistol_frame(mat, bore, front, back, grip_pts, width, grip_width, guard_front, rail=0):
+    """A polymer or steel pistol frame: the dust cover, the trigger guard and the grip."""
+    frame = profile(mat, [(back, bore - 0.012), (front, bore - 0.012), (front, bore - 0.026), (guard_front + 0.015, bore - 0.03),
+                          (guard_front, bore - 0.034), (0.02, bore - 0.034), (0.006, bore - 0.03), (back + 0.012, bore - 0.03),
+                          (back, bore - 0.02)], width, bevel=0.0016)
+    for i in range(rail):
+        cut(frame, cutter_box((0, bore - 0.028, front - 0.04 + i * 0.012), (width + 0.01, 0.004, 0.004)))
+    grip = profile(mat, grip_pts, grip_width, bevel=0.0035)
+    guard = profile(mat, [(0.002, bore - 0.03), (guard_front, bore - 0.034), (guard_front - 0.002, bore - 0.052),
+                          (guard_front - 0.01, bore - 0.06), (0.004, bore - 0.06), (-0.002, bore - 0.05)], 0.0105, bevel=0.0014)
+    cut(guard, profile("cut", [(0.004, bore - 0.034), (guard_front - 0.008, bore - 0.036), (guard_front - 0.008, bore - 0.05),
+                               (guard_front - 0.014, bore - 0.055), (0.008, bore - 0.055), (0.004, bore - 0.05)], 0.03))
+    return frame, grip
+
+
+def three_dot(bore_top, front_z, rear_z, mat="steel", dots="sight_white"):
+    """A blade front sight and a notched rear, white dots."""
+    box(mat, (0, bore_top + 0.0025, front_z), (0.0028, 0.005, 0.006), bevel=0.0006)
+    cyl_z(dots, (0, bore_top + 0.0035, front_z + 0.0032), 0.0009, 0.0008, verts=10)
+    rear = box(mat, (0, bore_top + 0.0025, rear_z), (0.013, 0.0055, 0.007), bevel=0.0007)
+    cut(rear, cutter_box((0, bore_top + 0.005, rear_z), (0.0034, 0.005, 0.012)))
+    for side in (-1, 1):
+        cyl_z(dots, (side * 0.0042, bore_top + 0.0035, rear_z - 0.0036), 0.0008, 0.0008, verts=10)
+
+
+def mutual_peace():
+    """Smitten & Wesson Mutual Peace 9: full-size police striker pistol (9 mm, 17+1, 19 cm)."""
+    bore = 0.066
+    slide = box("nitride", (0, bore + 0.002, 0.052), (0.0254, 0.03, 0.188), bevel=0.0028)
+    cut(slide, cutter_box((0, bore + 0.021, 0.144), (0.04, 0.02, 0.022), rot=(-0.55, 0, 0)))
+    cut(slide, cutter_box((-0.006, bore + 0.0165, 0.064), (0.016, 0.006, 0.036)))
+    # Scalloped serrations: short angled cuts, front and back.
+    serrations("nitride", slide, -0.038, -0.012, 6, bore + 0.0, 0.016, 0.0013, 0.0254, slant=0.28)
+    serrations("nitride", slide, 0.112, 0.132, 5, bore + 0.0, 0.016, 0.0013, 0.0254, slant=-0.28)
+    box("steel", (0, bore + 0.009, 0.064), (0.0112, 0.006, 0.035), bevel=0.001)
+    cyl_z("steel", (0, bore + 0.002, 0.146), 0.0068, 0.008)
+    cyl_z("bore", (0, bore + 0.002, 0.15), 0.0045, 0.003)
+    three_dot(bore + 0.017, 0.132, -0.03)
+    _, grip = pistol_frame("polymer", bore, 0.146, -0.044,
+                 [(-0.046, bore - 0.024), (0.006, bore - 0.03), (0.004, bore - 0.04), (-0.004, 0.0), (-0.016, -0.036),
+                  (-0.022, -0.05), (-0.074, -0.05), (-0.068, -0.016), (-0.064, 0.018), (-0.066, bore - 0.028),
+                  (-0.07, bore - 0.014)], 0.023, 0.0295, 0.064, rail=3)
+    # A stippled panel each side, the extended mag base.
+    for side in (-1, 1):
+        for i in range(6):
+            for j in range(4):
+                cut(grip, cutter_box((side * 0.0152, -0.035 + i * 0.008, -0.05 + j * 0.008 + i * 0.003), (0.001, 0.003, 0.003)))
+    box("polymer", (0, -0.053, -0.052), (0.0262, 0.006, 0.05), bevel=0.0015)
+    box("polymer", (0, bore - 0.044, 0.026), (0.006, 0.018, 0.005), bevel=0.0015, rot=(0.25, 0, 0))
+    box("steel", (0.0125, bore - 0.021, 0.04), (0.0018, 0.0035, 0.02), bevel=0.0006)   # slide stop
+    box("steel", (0.0125, bore - 0.016, 0.085), (0.0016, 0.006, 0.006), bevel=0.0005)  # takedown lever
+    box("polymer", (0.0128, bore - 0.034, 0.008), (0.0028, 0.008, 0.007), bevel=0.001)
+    finish("mutual_peace_9", (0, bore + 0.002, 0.151), (-0.01, bore + 0.016, 0.06))
+
+
+def cold_m1911():
+    """Cold M1911 Gov't: the 1911 single-action .45 (7+1, 21.6 cm), blued steel, walnut double-diamond grips."""
+    bore = 0.07
+    slide = box("blued", (0, bore + 0.003, 0.063), (0.0234, 0.028, 0.214), bevel=0.0024)
+    cut(slide, cutter_box((-0.007, bore + 0.016, 0.075), (0.014, 0.007, 0.032)))
+    serrations("blued", slide, -0.041, -0.017, 9, bore + 0.003, 0.02, 0.0011, 0.0234)
+    # Barrel bushing, recoil spring plug, muzzle.
+    cyl_z("blued", (0, bore + 0.002, 0.168), 0.0105, 0.006, bevel=0.0008)
+    cyl_z("blued", (0, bore - 0.016, 0.169), 0.0062, 0.004, bevel=0.0008)
+    cyl_z("bore", (0, bore + 0.002, 0.171), 0.0057, 0.003)
+    box("steel", (0, bore + 0.01, 0.075), (0.0112, 0.006, 0.03), bevel=0.001)
+    # GI sights: a small blade, a notched rear.
+    box("blued", (0, bore + 0.019, 0.155), (0.0024, 0.0045, 0.008), bevel=0.0004)
+    rear = box("blued", (0, bore + 0.0185, -0.035), (0.01, 0.004, 0.006), bevel=0.0005)
+    cut(rear, cutter_box((0, bore + 0.021, -0.035), (0.0026, 0.004, 0.01)))
+    # Frame: steel, the dust cover is short, a round trigger guard.
+    frame = profile("blued", [(-0.042, bore - 0.011), (0.162, bore - 0.011), (0.162, bore - 0.026), (0.07, bore - 0.03),
+                              (0.06, bore - 0.034), (0.018, bore - 0.034), (-0.03, bore - 0.03), (-0.046, bore - 0.02)],
+                    0.021, bevel=0.0014)
+    guard_loop("blued", bore, 0.0, 0.066, bore - 0.03, bore - 0.064, width=0.009)
+    # Grip frame: straight-ish (18 degrees), arched mainspring housing, beavertail grip safety.
+    profile("blued", [(-0.044, bore - 0.026), (0.004, bore - 0.03), (0.0, -0.05), (-0.06, -0.05), (-0.052, -0.01),
+                      (-0.05, bore - 0.026)], 0.0215, bevel=0.002)
+    box("blued", (0, -0.03, -0.055), (0.019, 0.045, 0.008), bevel=0.002, rot=(0.3, 0, 0))      # mainspring housing
+    box("blued", (0, bore - 0.03, -0.054), (0.02, 0.024, 0.012), bevel=0.004, rot=(-0.4, 0, 0))  # grip safety
+    # Walnut grip panels with the double diamond checkering and screws.
+    for side in (-1, 1):
+        panel = box("walnut", (side * 0.0125, -0.006, -0.026), (0.0045, 0.08, 0.032), bevel=0.0018, rot=(0.3, 0, 0))
+        for i in range(6):
+            for j in range(3):
+                cut(panel, cutter_box((side * 0.015, -0.03 + i * 0.008, -0.036 + j * 0.008 + i * 0.0026),
+                                      (0.0012, 0.0024, 0.0024), rot=(0.785, 0, 0)))
+        for y, z in ((0.022, -0.016), (-0.032, -0.032)):
+            cyl_x("steel", (side * 0.015, y, z), 0.0028, 0.0012, verts=12)
+    # Hammer (spur), thumb safety, slide stop, mag release, trigger (long, steel).
+    box("blued", (0, bore + 0.002, -0.05), (0.008, 0.02, 0.006), bevel=0.001, rot=(-0.5, 0, 0))
+    box("blued", (0.012, bore - 0.014, -0.032), (0.002, 0.006, 0.016), bevel=0.0006)
+    box("blued", (0.012, bore - 0.018, 0.038), (0.002, 0.008, 0.022), bevel=0.0006)
+    cyl_x("blued", (0.011, bore - 0.034, 0.008), 0.004, 0.004)
+    box("steel", (0, bore - 0.04, 0.03), (0.006, 0.014, 0.008), bevel=0.001)
+    box("blued", (0, -0.052, -0.03), (0.022, 0.004, 0.035), bevel=0.001)  # magazine base
+    finish("cold_m1911", (0, bore + 0.002, 0.172), (-0.01, bore + 0.016, 0.075))
+
+
+def pocket_rocket():
+    """Kel-Teck Pocket Rocket: a 300 g pocket .380 (6+1, 13 cm), black polymer, nubs for sights."""
+    bore = 0.05
+    slide = box("blued", (0, bore + 0.002, 0.04), (0.019, 0.022, 0.128), bevel=0.0028)
+    cut(slide, cutter_box((-0.005, bore + 0.012, 0.05), (0.012, 0.005, 0.024)))
+    serrations("blued", slide, -0.018, 0.0, 5, bore + 0.002, 0.014, 0.0011, 0.019)
+    cyl_z("bore", (0, bore + 0.002, 0.104), 0.0045, 0.003)
+    box("blued", (0, bore + 0.0135, 0.095), (0.006, 0.002, 0.008), bevel=0.0006)  # the sight is a groove and a nub
+    frame = profile("polymer", [(-0.022, bore - 0.009), (0.104, bore - 0.009), (0.104, bore - 0.02), (0.05, bore - 0.025),
+                                (0.04, bore - 0.03), (0.01, bore - 0.03), (-0.024, bore - 0.02)], 0.018, bevel=0.0016)
+    grip = profile("polymer", [(-0.024, bore - 0.02), (0.006, bore - 0.026), (0.0, -0.016), (-0.008, -0.03), (-0.044, -0.03),
+                               (-0.04, -0.005), (-0.038, bore - 0.02)], 0.021, bevel=0.003)
+    for i in range(5):
+        for side in (-1, 1):
+            cut(grip, cutter_box((side * 0.0105, -0.02 + i * 0.008, -0.022), (0.0012, 0.003, 0.025)))
+    guard = profile("polymer", [(0.002, bore - 0.026), (0.046, bore - 0.03), (0.044, bore - 0.046), (0.0, bore - 0.05)],
+                    0.009, bevel=0.0012)
+    cut(guard, profile("cut", [(0.006, bore - 0.03), (0.04, bore - 0.032), (0.038, bore - 0.043), (0.006, bore - 0.045)], 0.03))
+    box("polymer", (0, bore - 0.036, 0.02), (0.005, 0.014, 0.005), bevel=0.0012, rot=(0.25, 0, 0))
+    box("polymer", (0, -0.032, -0.022), (0.02, 0.004, 0.026), bevel=0.0012)
+    cyl_x("steel", (0, bore - 0.014, 0.05), 0.0018, 0.019)
+    finish("pocket_rocket", (0, bore + 0.002, 0.105), (-0.008, bore + 0.012, 0.05))
+
+
+def six_pack():
+    """Rugged Six-Pack .357: a stainless double-action revolver, 4-inch full-lug barrel, rubber grip with wood inserts."""
+    bore = 0.072
+    # Frame: the window for the cylinder, the topstrap, the frame nose.
+    frame = profile("stainless", [(-0.048, bore + 0.006), (-0.02, bore + 0.016), (0.052, bore + 0.016), (0.056, bore - 0.012),
+                                  (0.056, bore - 0.03), (0.03, bore - 0.034), (-0.006, bore - 0.034), (-0.034, bore - 0.028),
+                                  (-0.05, bore - 0.01)], 0.026, bevel=0.002)
+    cut(frame, profile("cut", [(-0.012, bore + 0.009), (0.05, bore + 0.009), (0.05, bore - 0.028), (-0.012, bore - 0.028)], 0.05))
+    # Cylinder: six chambers, flutes, the crane.
+    cyl = cyl_z("stainless", (0, bore - 0.009, 0.019), 0.0195, 0.04, verts=36, bevel=0.0018)
+    for i in range(6):
+        a = i / 6 * 2 * math.pi + math.pi / 6
+        cut(cyl, cyl_z("cut", (math.cos(a) * 0.0205, bore - 0.009 + math.sin(a) * 0.0205, 0.019), 0.0035, 0.03, verts=12))
+    for i in range(6):
+        a = i / 6 * 2 * math.pi
+        cyl_z("brass", (math.cos(a) * 0.0118, bore - 0.009 + math.sin(a) * 0.0118, 0.0), 0.0048, 0.003, verts=14)
+    cyl_z("stainless", (0, bore - 0.009, 0.045), 0.005, 0.014)  # ejector rod shroud stub
+    # Barrel with full underlug, the ramp front sight with an orange insert, the adjustable rear.
+    box("stainless", (0, bore, 0.105), (0.0175, 0.022, 0.104), bevel=0.003)
+    box("stainless", (0, bore - 0.019, 0.105), (0.016, 0.02, 0.104), bevel=0.003)
+    cyl_z("bore", (0, bore, 0.158), 0.0046, 0.003)
+    box("stainless", (0, bore + 0.015, 0.142), (0.0032, 0.01, 0.018), bevel=0.0006, rot=(0.2, 0, 0))
+    box("sight_orange", (0, bore + 0.018, 0.146), (0.0034, 0.0035, 0.004))
+    rear = box("blued", (0, bore + 0.019, -0.022), (0.011, 0.005, 0.02), bevel=0.0006)
+    cut(rear, cutter_box((0, bore + 0.021, -0.022), (0.0028, 0.005, 0.03)))
+    # Hammer (spur), trigger, guard, cylinder release.
+    box("stainless", (0, bore + 0.012, -0.054), (0.008, 0.022, 0.008), bevel=0.001, rot=(-0.6, 0, 0))
+    box("stainless", (0, bore - 0.045, 0.012), (0.007, 0.02, 0.006), bevel=0.0015, rot=(0.25, 0, 0))
+    guard = profile("stainless", [(-0.006, bore - 0.034), (0.032, bore - 0.034), (0.03, bore - 0.06), (0.012, bore - 0.068),
+                                  (-0.006, bore - 0.06)], 0.009, bevel=0.0012)
+    cut(guard, profile("cut", [(-0.002, bore - 0.036), (0.026, bore - 0.036), (0.024, bore - 0.056), (0.012, bore - 0.062),
+                               (-0.002, bore - 0.056)], 0.03))
+    box("stainless", (-0.014, bore - 0.004, -0.008), (0.002, 0.006, 0.01), bevel=0.0006)
+    # Grip: wraparound rubber with finger grooves, wood insert panels.
+    grip = profile("grip_rubber", [(-0.038, bore - 0.03), (-0.006, bore - 0.04), (-0.01, 0.006), (-0.022, -0.028),
+                                   (-0.03, -0.058), (-0.075, -0.058), (-0.07, -0.02), (-0.058, 0.02), (-0.054, bore - 0.012)],
+                   0.032, bevel=0.005)
+    for i in range(3):
+        cut(grip, cyl_x("cut", (0, 0.022 - i * 0.022, -0.004 - i * 0.008), 0.005, 0.05))
+    for side in (-1, 1):
+        box("walnut", (side * 0.0158, -0.002, -0.046), (0.0018, 0.05, 0.02), bevel=0.0012, rot=(0.25, 0, 0))
+    finish("six_pack_357", (0, bore, 0.159), (0.0, bore - 0.009, 0.0))
+
+
+def dessert_eagle():
+    """Dessert Eagle .50: the 2 kg gas-operated magnum pistol (.50 AE, 7+1, 27 cm), the triangular barrel."""
+    bore = 0.082
+    # Barrel: one long piece with a triangular profile and the rail on top, ported nose.
+    tri = profile("satin_nickel", [(0.02, bore + 0.026), (0.188, bore + 0.026), (0.19, bore - 0.006), (0.18, bore - 0.03),
+                                   (0.02, bore - 0.03)], 0.03, bevel=0.0025)
+    # The flanks lean in toward the top: the triangle.
+    for side in (-1, 1):
+        cut(tri, cutter_box((side * 0.021, bore + 0.022, 0.1), (0.012, 0.05, 0.2), rot=(0, 0, -side * 0.3)))
+    rail = box("satin_nickel", (0, bore + 0.03, 0.1), (0.012, 0.008, 0.17), bevel=0.001)  # top rail
+    for i in range(10):
+        cut(rail, cutter_box((0, bore + 0.034, 0.03 + i * 0.016), (0.02, 0.004, 0.005)))
+    cyl_z("bore", (0, bore, 0.191), 0.0064, 0.003)
+    # The slide behind it: wide, flat, angled serrations.
+    slide = box("satin_nickel", (0, bore + 0.006, -0.02), (0.032, 0.036, 0.09), bevel=0.003)
+    serrations("satin_nickel", slide, -0.06, -0.035, 8, bore + 0.006, 0.026, 0.0012, 0.032)
+    cut(slide, cutter_box((-0.009, bore + 0.018, 0.0), (0.016, 0.008, 0.034)))
+    three_dot(bore + 0.03, 0.17, -0.055)
+    # Frame, guard, grip (rubber wrap), big slide release and safety.
+    frame = profile("satin_nickel", [(-0.064, bore - 0.014), (0.18, bore - 0.014), (0.18, bore - 0.03), (0.08, bore - 0.036),
+                                     (0.07, bore - 0.04), (0.02, bore - 0.04), (-0.04, bore - 0.034), (-0.066, bore - 0.02)],
+                    0.03, bevel=0.002)
+    guard = profile("satin_nickel", [(0.006, bore - 0.036), (0.072, bore - 0.04), (0.07, bore - 0.062), (0.058, bore - 0.072),
+                                     (0.008, bore - 0.072), (0.0, bore - 0.058)], 0.012, bevel=0.0015)
+    cut(guard, profile("cut", [(0.01, bore - 0.04), (0.064, bore - 0.042), (0.064, bore - 0.06), (0.054, bore - 0.066),
+                               (0.012, bore - 0.066), (0.008, bore - 0.058)], 0.03))
+    grip = profile("grip_rubber", [(-0.06, bore - 0.03), (0.004, bore - 0.038), (0.0, -0.01), (-0.014, -0.05), (-0.024, -0.064),
+                                   (-0.084, -0.064), (-0.078, -0.02), (-0.072, bore - 0.03)], 0.036, bevel=0.005)
+    for i in range(8):
+        for side in (-1, 1):
+            cut(grip, cutter_box((side * 0.018, -0.05 + i * 0.012, -0.038), (0.003, 0.004, 0.045), rot=(0.3, 0, 0)))
+    box("satin_nickel", (0, -0.066, -0.054), (0.032, 0.006, 0.05), bevel=0.0015)
+    box("steel", (0, bore - 0.05, 0.032), (0.007, 0.02, 0.006), bevel=0.0012, rot=(0.25, 0, 0))
+    box("satin_nickel", (0.017, bore - 0.02, 0.04), (0.003, 0.006, 0.026), bevel=0.0008)
+    box("satin_nickel", (0.017, bore + 0.006, -0.05), (0.004, 0.01, 0.01), bevel=0.0008)
+    box("satin_nickel", (0, bore + 0.004, -0.07), (0.01, 0.014, 0.006), bevel=0.001, rot=(-0.3, 0, 0))  # hammer
+    finish("dessert_eagle", (0, bore, 0.192), (-0.012, bore + 0.018, 0.0))
+
+
+def plinker():
+    """Rugged Mark IV Plinker: a .22 target pistol, round receiver tube, 5.5-inch bull barrel, Luger-like grip angle."""
+    bore = 0.06
+    tube = cyl_z("blued", (0, bore, 0.015), 0.0135, 0.13, verts=32, bevel=0.0012)  # receiver tube
+    cyl_z("blued", (0, bore, 0.15), 0.0115, 0.14, verts=32)                         # bull barrel
+    cyl_z("bore", (0, bore, 0.221), 0.0029, 0.003)
+    cut(tube, cutter_box((-0.008, bore + 0.006, 0.03), (0.014, 0.009, 0.022)))
+    # Bolt ears out the back, the adjustable rear sight, the ramp front.
+    for side in (-1, 1):
+        box("steel", (side * 0.011, bore + 0.002, -0.058), (0.006, 0.01, 0.012), bevel=0.0012)
+    rear = box("blued", (0, bore + 0.017, -0.035), (0.016, 0.007, 0.016), bevel=0.0006)
+    cut(rear, cutter_box((0, bore + 0.02, -0.035), (0.003, 0.005, 0.03)))
+    box("blued", (0, bore + 0.015, 0.205), (0.003, 0.009, 0.014), bevel=0.0005, rot=(0.25, 0, 0))
+    # Frame: a stamped steel grip frame raked hard back; checkered grips.
+    profile("blued", [(-0.05, bore - 0.012), (0.08, bore - 0.012), (0.08, bore - 0.022), (0.046, bore - 0.026),
+                      (0.036, bore - 0.03), (0.004, bore - 0.03), (-0.05, bore - 0.02)], 0.022, bevel=0.0014)
+    grip = profile("grip_rubber", [(-0.048, bore - 0.02), (0.004, bore - 0.03), (-0.012, -0.01), (-0.032, -0.05),
+                                   (-0.08, -0.05), (-0.064, -0.01), (-0.058, bore - 0.02)], 0.03, bevel=0.004)
+    for i in range(7):
+        for side in (-1, 1):
+            cut(grip, cutter_box((side * 0.015, -0.04 + i * 0.012, -0.035 + i * 0.004), (0.003, 0.003, 0.03), rot=(0.785, 0, 0)))
+    guard = profile("blued", [(0.002, bore - 0.03), (0.046, bore - 0.03), (0.044, bore - 0.05), (0.034, bore - 0.058),
+                              (0.004, bore - 0.058)], 0.009, bevel=0.0012)
+    cut(guard, profile("cut", [(0.006, bore - 0.033), (0.04, bore - 0.033), (0.038, bore - 0.05), (0.03, bore - 0.054),
+                               (0.008, bore - 0.054)], 0.03))
+    box("steel", (0, bore - 0.042, 0.022), (0.005, 0.016, 0.005), bevel=0.001, rot=(0.25, 0, 0))
+    box("blued", (0.012, bore - 0.016, -0.02), (0.002, 0.006, 0.012), bevel=0.0006)
+    box("blued", (0, -0.051, -0.056), (0.022, 0.004, 0.03), bevel=0.001)
+    finish("plinker_mk4", (0, bore, 0.222), (-0.009, bore + 0.008, 0.03))
+
+
+def tazzer():
+    """Tazzer Ten: a stun gun, yellow so nobody mistakes it, the probe cartridge in the nose."""
+    bore = 0.05
+    body = profile("stun_yellow", [(-0.05, bore + 0.018), (0.06, bore + 0.02), (0.07, bore + 0.01), (0.07, bore - 0.03),
+                                   (0.03, bore - 0.034), (-0.004, bore - 0.034), (-0.05, bore - 0.02)], 0.034, bevel=0.005)
+    cut(body, cutter_box((0, bore + 0.022, -0.02), (0.008, 0.006, 0.05)))  # sight channel
+    # The cartridge: black, a smooth blast door with two probe ports.
+    cart = box("polymer", (0, bore - 0.006, 0.09), (0.034, 0.048, 0.04), bevel=0.004)
+    for y in (bore + 0.008, bore - 0.02):
+        cut(cart, cyl_z("cut", (0, y, 0.11), 0.0035, 0.01, verts=12))
+    box("sight_white", (0, bore - 0.006, 0.111), (0.02, 0.006, 0.001))
+    # Grip (black, textured), trigger, safety switch, LED, the battery pack under.
+    grip = profile("polymer", [(-0.048, bore - 0.02), (0.002, bore - 0.034), (-0.004, -0.004), (-0.016, -0.04),
+                               (-0.07, -0.04), (-0.06, -0.004), (-0.056, bore - 0.02)], 0.032, bevel=0.004)
+    for i in range(6):
+        for side in (-1, 1):
+            cut(grip, cutter_box((side * 0.016, -0.03 + i * 0.01, -0.036), (0.003, 0.004, 0.035), rot=(0.3, 0, 0)))
+    guard = profile("stun_yellow", [(0.0, bore - 0.034), (0.05, bore - 0.034), (0.048, bore - 0.058), (0.0, bore - 0.058)],
+                    0.01, bevel=0.0012)
+    cut(guard, profile("cut", [(0.004, bore - 0.037), (0.044, bore - 0.037), (0.044, bore - 0.054), (0.004, bore - 0.054)], 0.03))
+    box("polymer", (0, bore - 0.045, 0.02), (0.006, 0.016, 0.006), bevel=0.0012, rot=(0.25, 0, 0))
+    box("polymer", (0.0172, bore + 0.004, -0.03), (0.002, 0.008, 0.014), bevel=0.0008)
+    sphere("sight_orange", (0, bore + 0.021, -0.046), 0.0022)
+    box("polymer", (0, -0.044, -0.042), (0.03, 0.01, 0.05), bevel=0.003)
+    finish("tazzer_ten", (0, bore - 0.006, 0.111), (0.0, bore - 0.006, 0.09))
+
+
+# --- Sub-machine guns (gunplay G4c) --------------------------------------
+
+def mag_box(mat, top_z, top_y, length, width, depth, rake=0.0, ribs=0):
+    """A straight box magazine hanging from (top_z, top_y), `rake` radians forward at the bottom."""
+    m = box(mat, (0, top_y - length * 0.5, top_z + math.sin(rake) * length * 0.5), (width, length, depth), bevel=0.0015,
+            rot=(rake, 0, 0))
+    box(mat, (0, top_y - length - 0.004, top_z + math.sin(rake) * length), (width + 0.004, 0.008, depth + 0.006),
+        bevel=0.0015, rot=(rake, 0, 0))
+    for i in range(ribs):
+        box(mat, (0, top_y - length * (0.25 + 0.5 * i / max(1, ribs - 1)), top_z + math.sin(rake) * length * 0.5),
+            (width + 0.002, 0.003, depth * 0.6), rot=(rake, 0, 0))
+    return m
+
+
+def guard_loop(mat, bore, z0, z1, top, bottom, width=0.01):
+    g = profile(mat, [(z0, top), (z1, top), (z1, bottom + 0.008), (z1 - 0.012, bottom), (z0, bottom)], width, bevel=0.0012)
+    cut(g, profile("cut", [(z0 + 0.005, top - 0.002), (z1 - 0.005, top - 0.002), (z1 - 0.005, bottom + 0.01),
+                           (z1 - 0.014, bottom + 0.005), (z0 + 0.005, bottom + 0.005)], 0.03))
+    return g
+
+
+def pistol_grip(mat, bore, z_top, rake=0.3, length=0.1, width=0.03, depth=0.045, grooves=0):
+    """A rifle-style pistol grip under the receiver at z_top, raked back."""
+    zf, zb = z_top + depth * 0.5, z_top - depth * 0.5
+    dz = -math.tan(rake) * length
+    g = profile(mat, [(zb, bore - 0.03), (zf, bore - 0.03), (zf + dz, bore - 0.03 - length), (zb + dz - 0.004, bore - 0.03 - length),
+                      (zb + dz * 0.5 - 0.006, bore - 0.03 - length * 0.5)], width, bevel=0.004)
+    for i in range(grooves):
+        t = (i + 1) / (grooves + 1)
+        cut(g, cyl_x("cut", (0, bore - 0.03 - length * t, zf + dz * t + 0.006), 0.0045, width + 0.02))
+    return g
+
+
+def mp_five():
+    """Heckle & Coach MP-Five: the roller-delayed 9 mm SMG (30), drum-sight, slim fore-end, curved mag, fixed stock."""
+    bore = 0.07
+    rec = cyl_z("blued", (0, bore + 0.006, 0.07), 0.021, 0.3, verts=28, bevel=0.0015)
+    box("blued", (0, bore - 0.012, 0.07), (0.036, 0.028, 0.3), bevel=0.002)
+    cut(rec, cutter_box((-0.02, bore + 0.006, 0.07), (0.012, 0.016, 0.045)))
+    # Cocking tube over the barrel, the charging handle sticking up-left at the front.
+    cyl_z("blued", (0, bore + 0.018, 0.27), 0.012, 0.16, bevel=0.001)
+    box("blued", (0.02, bore + 0.026, 0.33), (0.02, 0.008, 0.01), bevel=0.0015, rot=(0, 0.6, 0))
+    # Front sight hood (ring), rear drum sight.
+    torus = torus_x("blued", (0, bore + 0.045, 0.335), 0.011, 0.0025, segs=24)
+    box("blued", (0, bore + 0.03, 0.335), (0.008, 0.02, 0.012), bevel=0.001)
+    box("steel", (0, bore + 0.044, 0.335), (0.0018, 0.012, 0.002))
+    cyl_x("blued", (0, bore + 0.045, -0.06), 0.014, 0.02, verts=24, bevel=0.001)
+    box("blued", (0, bore + 0.03, -0.06), (0.024, 0.02, 0.026), bevel=0.002)
+    # Barrel and the three-lug nub.
+    cyl_z("blued", (0, bore, 0.355), 0.0085, 0.05)
+    for i in range(3):
+        a = i / 3 * 2 * math.pi + math.pi / 2
+        box("blued", (math.cos(a) * 0.009, bore + math.sin(a) * 0.009, 0.37), (0.004, 0.004, 0.01))
+    cyl_z("bore", (0, bore, 0.381), 0.0045, 0.003)
+    # Slim fore-end, the polymer trigger pack and grip, guard.
+    hg = profile("polymer", [(0.17, bore - 0.004), (0.32, bore - 0.004), (0.33, bore - 0.02), (0.32, bore - 0.045),
+                             (0.18, bore - 0.045), (0.17, bore - 0.03)], 0.042, bevel=0.005)
+    for i in range(5):
+        cut(hg, cutter_box((0, bore - 0.045, 0.2 + i * 0.024), (0.05, 0.006, 0.01)))
+    profile("polymer", [(-0.05, bore - 0.026), (0.07, bore - 0.026), (0.07, bore - 0.04), (-0.05, bore - 0.04)], 0.036, bevel=0.003)
+    pistol_grip("polymer", bore, -0.005, rake=0.28, length=0.1, width=0.032, grooves=3)
+    guard_loop("polymer", bore, 0.012, 0.075, bore - 0.04, bore - 0.075)
+    box("steel", (0, bore - 0.055, 0.035), (0.005, 0.02, 0.005), bevel=0.001, rot=(0.2, 0, 0))
+    cyl_x("steel", (0.019, bore - 0.03, -0.01), 0.008, 0.004)  # selector
+    # The curved 30-round magazine.
+    front, back = [], []
+    for k in range(10):
+        t = k / 9
+        zc, yc = 0.115 + 0.05 * t * t, bore - 0.02 - 0.19 * t
+        hw = 0.016
+        front.append((zc + hw, yc))
+        back.append((zc - hw, yc))
+    profile("blued", front + back[::-1], 0.024, bevel=0.0016)
+    # Fixed polymer stock.
+    profile("polymer", [(-0.08, bore + 0.018), (-0.08, bore - 0.03), (-0.13, bore - 0.04), (-0.32, bore - 0.085),
+                        (-0.34, bore - 0.085), (-0.34, bore + 0.03), (-0.3, bore + 0.032)], 0.04, bevel=0.005)
+    box("rubber", (0, bore - 0.028, -0.345), (0.042, 0.12, 0.012), bevel=0.003)
+    finish("mp_five", (0, bore, 0.382), (-0.021, bore + 0.006, 0.07))
+
+
+def mac_n_cheese():
+    """Mac-N-Cheese 10: a stamped-steel .45 machine pistol (30), the magazine in the grip, a strap at the front."""
+    bore = 0.068
+    rec = box("parkerized", (0, bore - 0.004, 0.06), (0.05, 0.06, 0.27), bevel=0.002)
+    cut(rec, cutter_box((0, bore + 0.028, 0.06), (0.012, 0.01, 0.16)))   # cocking slot on top
+    cut(rec, cutter_box((-0.026, bore + 0.006, 0.08), (0.01, 0.018, 0.04)))
+    cyl_y("steel", (0, bore + 0.034, 0.12), 0.006, 0.012)  # cocking knob (notched)
+    for i in range(5):
+        cut(rec, cutter_box((0.026, bore - 0.008, 0.0 + i * 0.03), (0.004, 0.03, 0.006)))  # stamped ribs
+    cyl_z("steel", (0, bore + 0.004, 0.215), 0.0105, 0.04)
+    for i in range(8):
+        cut(bpy.context.view_layer.objects.active, cutter_box((0, bore + 0.004, 0.2 + i * 0.005), (0.03, 0.002, 0.0015)))
+    cyl_z("bore", (0, bore + 0.004, 0.236), 0.0058, 0.003)
+    # Sights: welded posts.
+    box("parkerized", (0, bore + 0.034, 0.18), (0.006, 0.012, 0.004), bevel=0.0005)
+    rear = box("parkerized", (0, bore + 0.034, -0.065), (0.02, 0.012, 0.004), bevel=0.0005)
+    cut(rear, cyl_z("cut", (0, bore + 0.036, -0.065), 0.002, 0.02, verts=10))
+    # Grip with the magazine in it, the guard, the strap loop at the front.
+    grip = profile("parkerized", [(-0.02, bore - 0.034), (0.03, bore - 0.034), (0.026, -0.09), (-0.024, -0.09)], 0.034, bevel=0.003)
+    box("parkerized", (0, -0.12, 0.003), (0.03, 0.05, 0.04), bevel=0.0015)  # the long mag sticks out
+    box("parkerized", (0, -0.148, 0.003), (0.034, 0.008, 0.044), bevel=0.0015)
+    guard_loop("parkerized", bore, 0.03, 0.09, bore - 0.034, bore - 0.072)
+    box("steel", (0, bore - 0.05, 0.05), (0.005, 0.02, 0.005), bevel=0.001, rot=(0.2, 0, 0))
+    box("rubber", (0, bore - 0.037, 0.15), (0.03, 0.006, 0.07), bevel=0.002)  # front strap
+    # Folded wire stock along the sides.
+    for side in (-1, 1):
+        cyl_z("steel", (side * 0.028, bore - 0.02, -0.02), 0.003, 0.22)
+    box("steel", (0, bore - 0.02, -0.13), (0.06, 0.03, 0.005), bevel=0.001)
+    finish("mac_n_cheese_10", (0, bore + 0.004, 0.237), (-0.026, bore + 0.006, 0.08))
+
+
+def typewriter():
+    """Shy Town Typewriter: the drum-fed .45 SMG (50) of old Shy Town, finned barrel, walnut grips and stock."""
+    bore = 0.07
+    rec = cyl_z("blued", (0, bore, 0.06), 0.022, 0.25, verts=28, bevel=0.0015)
+    box("blued", (0, bore - 0.015, 0.06), (0.036, 0.03, 0.25), bevel=0.002)
+    cut(rec, cutter_box((0, bore + 0.02, 0.06), (0.01, 0.012, 0.1)))
+    cyl_y("steel", (0, bore + 0.024, 0.12), 0.0055, 0.012)
+    # Finned barrel, the compensator.
+    cyl_z("blued", (0, bore, 0.3), 0.009, 0.25)
+    for i in range(14):
+        cyl_z("blued", (0, bore, 0.2 + i * 0.012), 0.017, 0.004)
+    comp = box("blued", (0, bore + 0.003, 0.445), (0.024, 0.028, 0.045), bevel=0.003)
+    for i in range(3):
+        cut(comp, cutter_box((0, bore + 0.018, 0.432 + i * 0.012), (0.012, 0.02, 0.004)))
+    cyl_z("bore", (0, bore, 0.468), 0.0058, 0.003)
+    box("blued", (0, bore + 0.025, 0.44), (0.003, 0.012, 0.004))
+    rear = box("blued", (0, bore + 0.028, -0.03), (0.02, 0.012, 0.01), bevel=0.0008)
+    cut(rear, cyl_z("cut", (0, bore + 0.03, -0.03), 0.002, 0.02, verts=10))
+    # Vertical foregrip (walnut), pistol grip (walnut), guard.
+    fg = profile("walnut", [(0.16, bore - 0.03), (0.2, bore - 0.03), (0.195, bore - 0.125), (0.165, bore - 0.125),
+                            (0.158, bore - 0.08)], 0.034, bevel=0.005)
+    for i in range(3):
+        cut(fg, cyl_x("cut", (0, bore - 0.055 - i * 0.022, 0.2), 0.006, 0.05))
+    pistol_grip("walnut", bore, 0.0, rake=0.25, length=0.1, width=0.032, depth=0.042)
+    guard_loop("blued", bore, 0.022, 0.085, bore - 0.03, bore - 0.068)
+    box("steel", (0, bore - 0.05, 0.05), (0.005, 0.02, 0.005), bevel=0.001, rot=(0.2, 0, 0))
+    # The 50-round drum.
+    drum = cyl_x("blued", (0, bore - 0.09, 0.11), 0.068, 0.034, verts=40, bevel=0.003)
+    cyl_x("blued", (0, bore - 0.09, 0.11), 0.018, 0.04, verts=20, bevel=0.002)
+    box("steel", (0.021, bore - 0.09, 0.11), (0.003, 0.004, 0.05))   # winding key
+    box("blued", (0, bore - 0.025, 0.11), (0.03, 0.02, 0.03), bevel=0.0015)
+    # Walnut buttstock.
+    profile("walnut", [(-0.065, bore + 0.014), (-0.065, bore - 0.034), (-0.12, bore - 0.04), (-0.36, bore - 0.11),
+                       (-0.37, bore - 0.11), (-0.37, bore + 0.01), (-0.3, bore + 0.016)], 0.04, bevel=0.006)
+    box("blued", (0, bore - 0.05, -0.373), (0.042, 0.125, 0.006), bevel=0.002)
+    finish("shy_town_typewriter", (0, bore, 0.469), (0.0, bore + 0.02, 0.06))
+
+
+# --- Rifles ---------------------------------------------------------------
+
+def ar_upper(mat, bore, front, rail_len, handguard="quad"):
+    """The AR-pattern upper: receiver, picatinny rail, forward assist, ejection port + dust cover, charging handle."""
+    up = box(mat, (0, bore + 0.006, 0.07), (0.032, 0.036, 0.19), bevel=0.0025)
+    cut(up, cutter_box((-0.017, bore + 0.004, 0.08), (0.008, 0.016, 0.05)))
+    rail = box(mat, (0, bore + 0.029, 0.07 + (rail_len - 0.19) * 0.5), (0.021, 0.01, rail_len), bevel=0.0008)
+    for i in range(int(rail_len / 0.01)):
+        cut(rail, cutter_box((0, bore + 0.034, -0.025 + i * 0.01), (0.03, 0.004, 0.005)))
+    cyl_z(mat, (0.018, bore + 0.012, 0.01), 0.006, 0.03)  # forward assist
+    box(mat, (0, bore + 0.018, -0.045), (0.022, 0.012, 0.025), bevel=0.0015)  # charging handle
+    box(mat, (-0.0175, bore + 0.004, 0.08), (0.0015, 0.016, 0.05))            # dust cover
+    return up
+
+
+def ar_lower(mat, bore):
+    low = profile(mat, [(-0.03, bore - 0.012), (0.17, bore - 0.012), (0.17, bore - 0.03), (0.15, bore - 0.04),
+                        (0.08, bore - 0.04), (-0.03, bore - 0.032)], 0.03, bevel=0.002)
+    box(mat, (0, bore - 0.03, 0.13), (0.034, 0.04, 0.046), bevel=0.002)  # magwell
+    guard_loop(mat, bore, 0.02, 0.085, bore - 0.04, bore - 0.072, width=0.012)
+    box("steel", (0, bore - 0.055, 0.04), (0.005, 0.02, 0.005), bevel=0.001, rot=(0.2, 0, 0))
+    cyl_x("steel", (0.017, bore - 0.025, 0.0), 0.006, 0.003)                     # safety selector
+    cyl_x("steel", (-0.017, bore - 0.03, 0.105), 0.005, 0.003)                   # mag release
+    box(mat, (0.017, bore - 0.02, 0.085), (0.003, 0.014, 0.02), bevel=0.0008)    # bolt catch
+    return low
+
+
+def m4_ever():
+    """Arm-a-Lite M4-Ever: a 5.56 carbine, 14.5-inch barrel, free-float rail, six-position stock, flip-up sights."""
+    bore = 0.07
+    ar_upper("alu_black", bore, 0.42, 0.44)
+    ar_lower("alu_black", bore)
+    pistol_grip("polymer", bore, 0.0, rake=0.33, length=0.1, width=0.03, depth=0.04, grooves=1)
+    mag_box("polymer", 0.13, bore - 0.05, 0.17, 0.024, 0.06, rake=0.25, ribs=3)
+    # Free-float handguard: a long octagon tube with M-LOK slots.
+    hg = cyl_z("alu_black", (0, bore + 0.003, 0.32), 0.024, 0.3, verts=8, bevel=0.002)
+    for i in range(6):
+        for a in (-1, 1):
+            cut(hg, cutter_box((a * 0.024, bore + 0.003, 0.2 + i * 0.045), (0.01, 0.007, 0.03)))
+        cut(hg, cutter_box((0, bore - 0.021, 0.2 + i * 0.045), (0.007, 0.01, 0.03)))
+    cyl_z("nitride", (0, bore, 0.53), 0.0075, 0.2)                          # barrel past the rail
+    brake = cyl_z("nitride", (0, bore, 0.645), 0.011, 0.055, verts=6, bevel=0.0015)  # A2 bird-cage
+    for i in range(4):
+        cut(brake, cutter_box((0, bore + 0.01, 0.63 + i * 0.008), (0.003, 0.01, 0.004)))
+    cyl_z("bore", (0, bore, 0.673), 0.0029, 0.003)
+    # Flip-up sights.
+    box("alu_black", (0, bore + 0.04, 0.45), (0.014, 0.022, 0.016), bevel=0.0012)
+    box("alu_black", (0, bore + 0.04, -0.01), (0.018, 0.022, 0.014), bevel=0.0012)
+    cut(bpy.context.view_layer.objects.active, cyl_z("cut", (0, bore + 0.046, -0.01), 0.0016, 0.03, verts=10))
+    # Buffer tube and the six-position stock.
+    cyl_z("alu_black", (0, bore + 0.002, -0.14), 0.0145, 0.2)
+    stock = profile("polymer", [(-0.17, bore + 0.03), (-0.31, bore + 0.03), (-0.31, bore - 0.1), (-0.29, bore - 0.1),
+                                (-0.2, bore - 0.03), (-0.17, bore - 0.02)], 0.04, bevel=0.004)
+    box("rubber", (0, bore - 0.034, -0.314), (0.04, 0.13, 0.008), bevel=0.002)
+    finish("m4_ever", (0, bore, 0.674), (-0.018, bore + 0.004, 0.08))
+
+
+def scarred_h():
+    """FN Scarred-H: a 7.62 NATO battle rifle (20), tan, monolithic upper, folding side stock, short-stroke piston."""
+    bore = 0.072
+    up = box("fde", (0, bore + 0.008, 0.2), (0.046, 0.05, 0.5), bevel=0.003)
+    cut(up, cutter_box((-0.024, bore + 0.002, 0.07), (0.008, 0.016, 0.055)))
+    rail = box("alu_black", (0, bore + 0.038, 0.2), (0.021, 0.01, 0.48), bevel=0.0008)
+    for i in range(47):
+        cut(rail, cutter_box((0, bore + 0.043, -0.035 + i * 0.01), (0.03, 0.004, 0.005)))
+    for side in (-1, 1):
+        box("alu_black", (side * 0.026, bore + 0.002, 0.36), (0.008, 0.01, 0.12), bevel=0.0008)  # side rails
+    box("alu_black", (-0.026, bore + 0.018, 0.17), (0.02, 0.008, 0.012), bevel=0.0015)          # charging handle
+    # Lower: polymer, the grip, the magazine (steel, 20 of 7.62).
+    profile("polymer", [(-0.06, bore - 0.017), (0.18, bore - 0.017), (0.18, bore - 0.035), (0.06, bore - 0.045),
+                        (-0.06, bore - 0.04)], 0.04, bevel=0.003)
+    guard_loop("polymer", bore, 0.015, 0.085, bore - 0.045, bore - 0.078, width=0.014)
+    box("steel", (0, bore - 0.06, 0.04), (0.005, 0.02, 0.005), bevel=0.001, rot=(0.2, 0, 0))
+    pistol_grip("polymer", bore - 0.01, 0.0, rake=0.3, length=0.1, width=0.032, depth=0.042, grooves=1)
+    mag_box("steel", 0.135, bore - 0.04, 0.13, 0.027, 0.075, rake=0.18, ribs=2)
+    # Barrel, gas block, flash hider; folding sights.
+    cyl_z("nitride", (0, bore, 0.53), 0.0095, 0.17)
+    cyl_z("nitride", (0, bore + 0.006, 0.48), 0.014, 0.03)
+    hider = cyl_z("nitride", (0, bore, 0.635), 0.011, 0.05, bevel=0.001)
+    for i in range(4):
+        a = i / 4 * math.pi
+        cut(hider, cutter_box((0, bore, 0.65), (0.03, 0.0025, 0.03), rot=(0, 0, a)))
+    cyl_z("bore", (0, bore, 0.661), 0.0039, 0.003)
+    box("alu_black", (0, bore + 0.052, 0.42), (0.012, 0.02, 0.014), bevel=0.001)
+    box("alu_black", (0, bore + 0.052, -0.02), (0.016, 0.02, 0.016), bevel=0.001)
+    # Stock: the side-folding hinge, the adjustable comb and pad.
+    box("polymer", (0, bore + 0.0, -0.07), (0.044, 0.06, 0.03), bevel=0.003)
+    profile("polymer", [(-0.085, bore + 0.03), (-0.31, bore + 0.03), (-0.33, bore + 0.02), (-0.33, bore - 0.09),
+                        (-0.3, bore - 0.09), (-0.22, bore - 0.03), (-0.085, bore - 0.03)], 0.036, bevel=0.004)
+    box("polymer", (0, bore + 0.04, -0.2), (0.03, 0.012, 0.1), bevel=0.003)
+    box("rubber", (0, bore - 0.03, -0.333), (0.038, 0.13, 0.008), bevel=0.002)
+    finish("scarred_h", (0, bore, 0.662), (-0.024, bore + 0.004, 0.07))
+
+
+def ranch_hand():
+    """Rugged Ranch-Hand: a 5.56 ranch rifle (20), walnut stock, the op-rod down the right side, peep sight."""
+    bore = 0.06
+    rec = box("stainless", (0, bore, 0.05), (0.03, 0.032, 0.2), bevel=0.003)
+    cut(rec, cutter_box((0, bore + 0.016, 0.06), (0.018, 0.01, 0.07)))
+    box("stainless", (-0.018, bore + 0.002, 0.11), (0.005, 0.008, 0.32), bevel=0.001)   # op-rod
+    box("stainless", (-0.024, bore + 0.006, 0.0), (0.012, 0.01, 0.014), bevel=0.0015)   # its handle
+    cyl_z("stainless", (0, bore, 0.38), 0.0085, 0.45, r2=0.0095)
+    cyl_z("stainless", (0, bore - 0.004, 0.43), 0.014, 0.03, bevel=0.0015)            # gas block
+    box("stainless", (0, bore + 0.018, 0.585), (0.003, 0.018, 0.008))                  # front sight
+    for side in (-1, 1):
+        box("stainless", (side * 0.008, bore + 0.016, 0.585), (0.002, 0.022, 0.01))
+    cyl_z("bore", (0, bore, 0.605), 0.0029, 0.003)
+    rear = box("stainless", (0, bore + 0.025, -0.04), (0.018, 0.02, 0.008), bevel=0.001)
+    cut(rear, cyl_z("cut", (0, bore + 0.028, -0.04), 0.0016, 0.02, verts=10))
+    # Walnut stock: wrist, fore-end with the steel cap, butt.
+    profile("walnut", [(0.45, bore - 0.008), (0.45, bore - 0.026), (0.2, bore - 0.04), (0.06, bore - 0.045), (0.03, bore - 0.04),
+                       (0.01, -0.035), (-0.03, -0.045), (-0.065, -0.03), (-0.4, bore - 0.12), (-0.41, bore - 0.12),
+                       (-0.41, bore + 0.015), (-0.2, bore + 0.008), (-0.07, bore - 0.005), (-0.05, bore - 0.015)], 0.042,
+            bevel=0.006)
+    box("stainless", (0, bore - 0.016, 0.455), (0.03, 0.022, 0.012), bevel=0.002)
+    box("rubber", (0, bore - 0.05, -0.415), (0.042, 0.14, 0.012), bevel=0.003)
+    guard_loop("stainless", bore, 0.0, 0.07, bore - 0.04, bore - 0.072)
+    box("steel", (0, bore - 0.055, 0.03), (0.005, 0.02, 0.005), bevel=0.001, rot=(0.2, 0, 0))
+    mag_box("stainless", 0.12, bore - 0.04, 0.1, 0.024, 0.06, rake=0.1, ribs=2)
+    finish("ranch_hand", (0, bore, 0.606), (0.0, bore + 0.016, 0.06))
+
+
+def ten_twenty_two():
+    """Rugged 10/Twenty-Two: the .22 small-game carbine, the flush 10-round rotary magazine, a birch stock."""
+    bore = 0.055
+    box("alu_black", (0, bore + 0.002, 0.05), (0.03, 0.036, 0.16), bevel=0.004)
+    cut(bpy.context.view_layer.objects.active, cutter_box((-0.016, bore + 0.006, 0.07), (0.008, 0.012, 0.035)))
+    box("steel", (-0.018, bore + 0.002, 0.04), (0.008, 0.006, 0.012), bevel=0.0015)  # bolt handle
+    cyl_z("blued", (0, bore, 0.33), 0.0085, 0.47)
+    box("blued", (0, bore - 0.01, 0.38), (0.018, 0.006, 0.012), bevel=0.0015)        # barrel band
+    cyl_z("bore", (0, bore, 0.566), 0.0029, 0.003)
+    box("blued", (0, bore + 0.012, 0.545), (0.004, 0.01, 0.012), bevel=0.0006, rot=(0.25, 0, 0))
+    sphere("brass", (0, bore + 0.017, 0.548), 0.0015)
+    rear = box("blued", (0, bore + 0.012, 0.2), (0.014, 0.008, 0.016), bevel=0.0006)
+    cut(rear, cutter_box((0, bore + 0.016, 0.2), (0.003, 0.006, 0.03)))
+    profile("birch", [(0.42, bore - 0.006), (0.42, bore - 0.022), (0.2, bore - 0.034), (0.08, bore - 0.04), (0.02, bore - 0.036),
+                      (0.005, -0.03), (-0.03, -0.04), (-0.06, -0.025), (-0.36, bore - 0.105), (-0.37, bore - 0.105),
+                      (-0.37, bore + 0.012), (-0.2, bore + 0.006), (-0.06, bore - 0.008)], 0.04, bevel=0.006)
+    box("polymer", (0, bore - 0.045, -0.373), (0.04, 0.12, 0.008), bevel=0.002)
+    box("polymer", (0, bore - 0.032, 0.08), (0.03, 0.016, 0.036), bevel=0.004)  # the rotary mag's base
+    guard_loop("alu_black", bore, 0.0, 0.065, bore - 0.034, bore - 0.064)
+    box("steel", (0, bore - 0.048, 0.03), (0.005, 0.018, 0.005), bevel=0.001, rot=(0.2, 0, 0))
+    finish("ten_twenty_two", (0, bore, 0.567), (-0.016, bore + 0.006, 0.07))
+
+
+def saw_tooth():
+    """Saw-Tooth Belt-Fed: the 5.56 squad machine gun, carry handle, feed cover, bipod, the 200-round box."""
+    bore = 0.08
+    rec = box("parkerized", (0, bore + 0.004, 0.08), (0.06, 0.07, 0.3), bevel=0.003)
+    cut(rec, cutter_box((-0.031, bore - 0.01, 0.1), (0.008, 0.02, 0.05)))
+    cover = box("parkerized", (0, bore + 0.046, 0.07), (0.055, 0.016, 0.16), bevel=0.003)
+    rail = box("alu_black", (0, bore + 0.058, 0.07), (0.021, 0.008, 0.14), bevel=0.0008)
+    for i in range(14):
+        cut(rail, cutter_box((0, bore + 0.062, 0.003 + i * 0.01), (0.03, 0.004, 0.005)))
+    box("parkerized", (0.032, bore + 0.01, 0.06), (0.006, 0.03, 0.03), bevel=0.0015)  # feed tray, left
+    # Barrel with its heat shield, the carry handle, gas tube, flash hider, bipod.
+    cyl_z("parkerized", (0, bore, 0.44), 0.011, 0.44)
+    shield = box("parkerized", (0, bore + 0.018, 0.34), (0.03, 0.012, 0.2), bevel=0.002)
+    for i in range(8):
+        cut(shield, cutter_box((0, bore + 0.024, 0.255 + i * 0.024), (0.02, 0.01, 0.012)))
+    cyl_z("parkerized", (0, bore - 0.022, 0.36), 0.009, 0.3)
+    box("parkerized", (0, bore + 0.05, 0.25), (0.01, 0.05, 0.012), bevel=0.0015)
+    box("parkerized", (0, bore + 0.074, 0.2), (0.012, 0.01, 0.1), bevel=0.002)
+    hider = cyl_z("parkerized", (0, bore, 0.685), 0.012, 0.05, verts=6)
+    for i in range(3):
+        cut(hider, cutter_box((0, bore + 0.01, 0.672 + i * 0.01), (0.004, 0.01, 0.004)))
+    cyl_z("bore", (0, bore, 0.711), 0.0029, 0.003)
+    box("parkerized", (0, bore + 0.02, 0.62), (0.004, 0.026, 0.006))
+    for side in (-1, 1):
+        box("parkerized", (side * 0.012, bore - 0.03, 0.5), (0.008, 0.008, 0.2), bevel=0.0015, rot=(-0.2, 0, side * 0.05))
+        box("rubber", (side * 0.012, bore - 0.05, 0.4), (0.014, 0.008, 0.02), bevel=0.002)
+    # Grip, guard, polymer handguard over the gas system.
+    pistol_grip("polymer", bore - 0.004, 0.0, rake=0.3, length=0.1, width=0.034, depth=0.044, grooves=2)
+    guard_loop("parkerized", bore - 0.004, 0.02, 0.095, bore - 0.036, bore - 0.08, width=0.014)
+    box("steel", (0, bore - 0.056, 0.045), (0.006, 0.022, 0.006), bevel=0.001, rot=(0.2, 0, 0))
+    hg = box("polymer", (0, bore - 0.034, 0.24), (0.05, 0.04, 0.14), bevel=0.005)
+    for i in range(5):
+        cut(hg, cutter_box((0, bore - 0.05, 0.19 + i * 0.024), (0.06, 0.006, 0.012)))
+    # The 200-round box under the gun, the belt going in.
+    ammo_box = box("polymer", (0.0, bore - 0.11, 0.1), (0.07, 0.11, 0.12), bevel=0.006)
+    box("polymer", (0.0, bore - 0.05, 0.1), (0.06, 0.012, 0.13), bevel=0.003)
+    for i in range(6):
+        box("brass", (0.034, bore - 0.032 + i * 0.006, 0.1), (0.008, 0.0045, 0.05))
+    # Stock: a skeletal fixed stock with the buffer.
+    profile("polymer", [(-0.07, bore + 0.03), (-0.37, bore + 0.03), (-0.39, bore + 0.02), (-0.39, bore - 0.1),
+                        (-0.36, bore - 0.1), (-0.22, bore - 0.04), (-0.07, bore - 0.04)], 0.044, bevel=0.005)
+    box("rubber", (0, bore - 0.035, -0.393), (0.044, 0.13, 0.008), bevel=0.002)
+    finish("saw_tooth", (0, bore, 0.712), (-0.031, bore - 0.01, 0.1))
+
+
+# --- Precision and hunting rifles -----------------------------------------
+
+def marlin_brando():
+    """Marlin' Brando 336: lever-action .30-30 (6 in the tube), walnut, the big loop lever, side ejection."""
+    bore = 0.06
+    rec = box("blued", (0, bore - 0.008, 0.06), (0.032, 0.05, 0.17), bevel=0.004)
+    cut(rec, cutter_box((-0.017, bore + 0.004, 0.06), (0.006, 0.016, 0.05)))   # side ejection port
+    cut(rec, cutter_box((0.017, bore - 0.02, 0.09), (0.006, 0.014, 0.04)))     # loading gate
+    box("steel", (0.0175, bore - 0.02, 0.09), (0.002, 0.012, 0.036), bevel=0.0006)
+    box("steel", (0, bore + 0.006, -0.02), (0.008, 0.016, 0.02), bevel=0.001, rot=(-0.5, 0, 0))  # hammer
+    cyl_z("blued", (0, bore, 0.4), 0.0095, 0.5)
+    cyl_z("blued", (0, bore - 0.022, 0.37), 0.008, 0.42)        # magazine tube
+    for z in (0.35, 0.56):
+        box("blued", (0, bore - 0.012, z), (0.022, 0.04, 0.01), bevel=0.002)  # barrel bands
+    box("blued", (0, bore + 0.014, 0.62), (0.004, 0.012, 0.014), bevel=0.0006)
+    sphere("brass", (0, bore + 0.02, 0.62), 0.0016)
+    rear = box("blued", (0, bore + 0.012, 0.28), (0.016, 0.01, 0.008), bevel=0.0006)
+    cut(rear, cutter_box((0, bore + 0.016, 0.28), (0.004, 0.008, 0.02)))
+    cyl_z("bore", (0, bore, 0.651), 0.0039, 0.003)
+    # Walnut fore-end and a straight-grip butt with a pistol grip cap.
+    profile("walnut", [(0.14, bore - 0.01), (0.33, bore - 0.01), (0.34, bore - 0.03), (0.33, bore - 0.04), (0.14, bore - 0.04)],
+            0.04, bevel=0.005)
+    profile("walnut", [(-0.025, bore + 0.01), (-0.025, bore - 0.032), (-0.05, -0.02), (-0.08, -0.04), (-0.39, bore - 0.12),
+                       (-0.4, bore - 0.12), (-0.4, bore + 0.01), (-0.2, bore + 0.002), (-0.06, bore + 0.006)], 0.04, bevel=0.006)
+    box("rubber", (0, bore - 0.06, -0.403), (0.04, 0.13, 0.008), bevel=0.002)
+    # The lever: a loop behind the trigger.
+    lever = profile("blued", [(0.0, bore - 0.033), (0.11, bore - 0.033), (0.11, bore - 0.045), (0.04, bore - 0.05),
+                              (0.0, bore - 0.09), (-0.05, bore - 0.09), (-0.05, bore - 0.078), (-0.01, bore - 0.074)], 0.01,
+                    bevel=0.0015)
+    cut(lever, profile("cut", [(-0.04, bore - 0.08), (-0.004, bore - 0.08), (0.01, bore - 0.05), (-0.004, bore - 0.045),
+                               (-0.04, bore - 0.072)], 0.03))
+    box("steel", (0, bore - 0.045, 0.015), (0.005, 0.02, 0.005), bevel=0.001, rot=(0.2, 0, 0))
+    finish("marlin_brando_336", (0, bore, 0.652), (-0.017, bore + 0.004, 0.06))
+
+
+def bolt_action(name, bore, stock_mat, length, scope_len, heavy=False):
+    cyl_z("blued", (0, bore, 0.08), 0.0165, 0.22, bevel=0.0015)
+    cut(bpy.context.view_layer.objects.active, cutter_box((-0.012, bore + 0.01, 0.06), (0.02, 0.016, 0.08)))
+    cyl_z("steel", (0, bore + 0.002, -0.03), 0.0095, 0.06)
+    cyl_x("steel", (-0.03, bore + 0.002, -0.04), 0.004, 0.05)
+    sphere("polymer" if heavy else "steel", (-0.056, bore - 0.004, -0.04), 0.011 if heavy else 0.009)
+    cyl_z("nitride", (0, bore, 0.08 + length * 0.5 + 0.11), 0.012 if heavy else 0.0105, length, r2=0.015 if heavy else 0.0145)
+    so = bore + 0.05
+    cyl_z("blued", (0, so, 0.1), 0.015, scope_len, bevel=0.0005)
+    cyl_z("blued", (0, so, 0.1 + scope_len * 0.5 + 0.035), 0.015, 0.07, r2=0.026)
+    cyl_z("blued", (0, so, 0.1 + scope_len * 0.5 + 0.09), 0.026, 0.04, bevel=0.002)
+    cyl_z("glass", (0, so, 0.1 + scope_len * 0.5 + 0.111), 0.023, 0.002)
+    cyl_z("blued", (0, so, 0.1 - scope_len * 0.5 - 0.025), 0.015, 0.05, r2=0.02)
+    cyl_z("rubber", (0, so, 0.1 - scope_len * 0.5 - 0.065), 0.02, 0.03, bevel=0.002)
+    cyl_y("blued", (0, so + 0.022, 0.1), 0.011, 0.022, bevel=0.001)
+    cyl_x("blued", (-0.022, so, 0.1), 0.011, 0.022, bevel=0.001)
+    for z in (0.03, 0.17):
+        cyl_z("blued", (0, so, z), 0.018, 0.014, bevel=0.0008)
+        box("blued", (0, bore + 0.026, z), (0.016, 0.022, 0.014), bevel=0.001)
+    return so
+
+
+def seven_hundred_tac():
+    """Remmington Seven-Hundred Tac: a police marksman's .308 (5), heavy barrel, OD tactical stock, 10x scope, bipod."""
+    bore = 0.06
+    bolt_action("seven_hundred_tac", bore, "od_green", 0.6, 0.24, heavy=True)
+    cyl_z("bore", (0, bore, 0.80), 0.0039, 0.003)
+    profile("od_green", [(0.6, bore - 0.004), (0.6, bore - 0.036), (0.2, bore - 0.05), (0.08, bore - 0.055), (0.04, bore - 0.045),
+                         (0.02, -0.055), (-0.02, -0.065), (-0.06, -0.04), (-0.12, bore - 0.06), (-0.42, bore - 0.13),
+                         (-0.44, bore - 0.135), (-0.44, bore + 0.03), (-0.2, bore + 0.03), (-0.07, bore + 0.004),
+                         (-0.05, bore - 0.01)], 0.05, bevel=0.006)
+    box("rubber", (0, bore - 0.05, -0.45), (0.046, 0.17, 0.02), bevel=0.004)
+    guard_loop("blued", bore, 0.0, 0.075, bore - 0.05, bore - 0.082)
+    box("steel", (0, bore - 0.064, 0.03), (0.005, 0.022, 0.005), bevel=0.001, rot=(0.2, 0, 0))
+    mag_box("blued", 0.08, bore - 0.05, 0.03, 0.03, 0.08)
+    for side in (-1, 1):
+        box("alu_black", (side * 0.014, bore - 0.07, 0.58), (0.008, 0.008, 0.18), bevel=0.0015, rot=(-1.3, 0, side * 0.1))
+    box("alu_black", (0, bore - 0.045, 0.55), (0.04, 0.012, 0.03), bevel=0.002)
+    finish("seven_hundred_tac", (0, bore, 0.802), (-0.02, bore + 0.01, 0.06))
+
+
+def hair_clip():
+    """Barrette Hair-Clip .50: the 14 kg .50 BMG anti-materiel rifle (10), the big arrow brake, bipod, monopod."""
+    bore = 0.075
+    up = box("parkerized", (0, bore + 0.01, 0.1), (0.06, 0.07, 0.5), bevel=0.004)
+    cut(up, cutter_box((-0.031, bore + 0.006, 0.12), (0.008, 0.03, 0.09)))
+    rail = box("alu_black", (0, bore + 0.05, 0.1), (0.021, 0.01, 0.46), bevel=0.0008)
+    for i in range(45):
+        cut(rail, cutter_box((0, bore + 0.055, -0.12 + i * 0.01), (0.03, 0.004, 0.005)))
+    box("parkerized", (0.034, bore + 0.006, 0.18), (0.012, 0.02, 0.03), bevel=0.002)  # charging handle
+    low = box("parkerized", (0, bore - 0.04, 0.05), (0.056, 0.04, 0.4), bevel=0.003)
+    # The fluted barrel, the double-chamber arrowhead brake.
+    cyl_z("nitride", (0, bore, 0.6), 0.018, 0.55, verts=24)
+    for i in range(6):
+        a = i / 6 * 2 * math.pi
+        box("nitride", (math.cos(a) * 0.018, bore + math.sin(a) * 0.018, 0.55), (0.004, 0.004, 0.4))
+    brake = box("nitride", (0, bore, 0.91), (0.07, 0.04, 0.09), bevel=0.004)
+    for z in (0.885, 0.93):
+        cut(brake, cutter_box((0, bore, z), (0.1, 0.03, 0.022)))
+    cyl_z("bore", (0, bore, 0.956), 0.0065, 0.003)
+    # Scope (big objective), carry handle, magazine, grip, guard.
+    so = bore + 0.085
+    cyl_z("blued", (0, so, 0.12), 0.017, 0.26)
+    cyl_z("blued", (0, so, 0.29), 0.017, 0.08, r2=0.03)
+    cyl_z("blued", (0, so, 0.35), 0.03, 0.04, bevel=0.002)
+    cyl_z("glass", (0, so, 0.371), 0.027, 0.002)
+    cyl_z("rubber", (0, so, -0.04), 0.022, 0.05, r2=0.024)
+    for z in (0.04, 0.2):
+        cyl_z("blued", (0, so, z), 0.02, 0.016, bevel=0.001)
+        box("blued", (0, bore + 0.064, z), (0.02, 0.04, 0.016), bevel=0.001)
+    cyl_y("blued", (0, so + 0.024, 0.12), 0.012, 0.024)
+    mag_box("parkerized", 0.12, bore - 0.06, 0.1, 0.04, 0.15, ribs=2)
+    pistol_grip("polymer", bore - 0.03, -0.02, rake=0.3, length=0.11, width=0.034, depth=0.046, grooves=2)
+    guard_loop("parkerized", bore - 0.03, 0.0, 0.08, bore - 0.06, bore - 0.1, width=0.014)
+    box("steel", (0, bore - 0.08, 0.03), (0.006, 0.022, 0.006), bevel=0.001, rot=(0.2, 0, 0))
+    # Bipod (folded forward), stock with the monopod.
+    for side in (-1, 1):
+        box("alu_black", (side * 0.02, bore - 0.04, 0.55), (0.012, 0.012, 0.3), bevel=0.002)
+        box("rubber", (side * 0.02, bore - 0.04, 0.71), (0.02, 0.02, 0.03), bevel=0.003)
+    box("parkerized", (0, bore - 0.03, 0.4), (0.06, 0.02, 0.03), bevel=0.002)
+    profile("parkerized", [(-0.15, bore + 0.04), (-0.48, bore + 0.04), (-0.5, bore + 0.02), (-0.5, bore - 0.12),
+                           (-0.46, bore - 0.12), (-0.3, bore - 0.06), (-0.15, bore - 0.06)], 0.05, bevel=0.005)
+    box("rubber", (0, bore - 0.04, -0.51), (0.05, 0.17, 0.025), bevel=0.005)
+    cyl_y("alu_black", (0, bore - 0.12, -0.42), 0.009, 0.06)
+    finish("hair_clip_50", (0, bore, 0.957), (-0.031, bore + 0.006, 0.12))
+
+
+# --- Shotguns ---------------------------------------------------------------
+
+def belly_nelli():
+    """Belly-Nelli Super 90: the inertia-driven semi-auto 12 (7), pistol-grip stock, ghost-ring sights, the big bolt handle."""
+    bore = 0.075
+    rec = box("alu_black", (0, bore - 0.01, 0.05), (0.036, 0.058, 0.22), bevel=0.004)
+    cut(rec, cutter_box((-0.02, bore - 0.004, 0.06), (0.01, 0.024, 0.07)))
+    cut(rec, cutter_box((0, bore - 0.042, 0.07), (0.024, 0.02, 0.08)))
+    box("steel", (-0.024, bore - 0.004, 0.08), (0.02, 0.012, 0.012), bevel=0.003)  # oversized bolt handle
+    rail = box("alu_black", (0, bore + 0.024, 0.05), (0.021, 0.008, 0.16), bevel=0.0008)
+    for i in range(15):
+        cut(rail, cutter_box((0, bore + 0.028, -0.02 + i * 0.01), (0.03, 0.004, 0.005)))
+    cyl_z("blued", (0, bore, 0.38), 0.0115, 0.48)
+    cyl_z("bore", (0, bore, 0.621), 0.0093, 0.003)
+    cyl_z("blued", (0, bore - 0.025, 0.33), 0.011, 0.35)
+    cyl_z("blued", (0, bore - 0.025, 0.505), 0.012, 0.02, bevel=0.002)
+    box("blued", (0, bore - 0.012, 0.5), (0.026, 0.046, 0.012), bevel=0.002)
+    # Ghost-ring rear, protected post front.
+    box("alu_black", (0, bore + 0.034, 0.0), (0.026, 0.014, 0.012), bevel=0.0012)
+    torus_x("steel", (0, bore + 0.048, 0.0), 0.006, 0.0018, segs=20)
+    fs = box("blued", (0, bore + 0.018, 0.6), (0.02, 0.02, 0.012), bevel=0.001)
+    cut(fs, cutter_box((0, bore + 0.024, 0.6), (0.014, 0.014, 0.02)))
+    box("sight_white", (0, bore + 0.022, 0.6), (0.002, 0.012, 0.002))
+    fe = cyl_z("polymer", (0, bore - 0.018, 0.27), 0.025, 0.2, bevel=0.003)
+    for i in range(6):
+        cut(fe, cutter_box((0, bore - 0.045, 0.19 + i * 0.03), (0.06, 0.008, 0.012)))
+    profile("polymer", [(-0.06, bore + 0.01), (-0.06, bore - 0.042), (-0.04, bore - 0.045), (-0.36, bore - 0.12),
+                        (-0.36, bore + 0.006), (-0.2, bore + 0.012)], 0.042, bevel=0.005)
+    pistol_grip("polymer", bore - 0.014, -0.04, rake=0.3, length=0.1, width=0.034, depth=0.044, grooves=2)
+    box("rubber", (0, bore - 0.055, -0.37), (0.044, 0.135, 0.022), bevel=0.004)
+    guard_loop("alu_black", bore, 0.0, 0.06, bore - 0.042, bore - 0.075)
+    box("steel", (0, bore - 0.055, 0.022), (0.005, 0.022, 0.005), bevel=0.001, rot=(0.2, 0, 0))
+    finish("belly_nelli_90", (0, bore, 0.622), (-0.02, bore - 0.004, 0.06))
+
+
+def coach_gun():
+    """Grandpa's Coach Gun: a side-by-side 12, sawn short, double triggers, outside hammers, walnut."""
+    bore = 0.07
+    gap = 0.0105
+    rec = box("blued", (0, bore - 0.01, 0.03), (0.046, 0.05, 0.1), bevel=0.006)
+    for side in (-1, 1):
+        cyl_z("blued", (side * gap, bore, 0.27), 0.0118, 0.38)
+        cyl_z("bore", (side * gap, bore, 0.461), 0.0093, 0.003)
+        box("blued", (side * 0.016, bore + 0.014, -0.02), (0.006, 0.024, 0.008), bevel=0.0012, rot=(-0.6, 0, 0))  # hammers
+    box("blued", (0, bore + 0.01, 0.27), (0.008, 0.006, 0.37), bevel=0.001)   # rib
+    box("blued", (0, bore - 0.012, 0.27), (0.01, 0.008, 0.37), bevel=0.001)
+    sphere("brass", (0, bore + 0.015, 0.45), 0.0022)
+    box("steel", (0, bore + 0.018, -0.03), (0.01, 0.006, 0.03), bevel=0.0015)  # top lever
+    # Splinter fore-end, the double triggers, the walnut stock (sawn to a pistol grip).
+    profile("walnut", [(0.1, bore - 0.012), (0.24, bore - 0.012), (0.25, bore - 0.026), (0.1, bore - 0.03)], 0.04, bevel=0.004)
+    guard_loop("blued", bore, -0.01, 0.06, bore - 0.035, bore - 0.068)
+    for z in (0.018, 0.036):
+        box("steel", (0, bore - 0.05, z), (0.004, 0.02, 0.004), bevel=0.001, rot=(0.2, 0, 0))
+    profile("walnut", [(-0.02, bore + 0.006), (-0.02, bore - 0.035), (-0.04, -0.02), (-0.07, -0.04), (-0.11, -0.04),
+                       (-0.1, -0.01), (-0.16, bore - 0.04), (-0.26, bore - 0.06), (-0.27, bore - 0.04), (-0.27, bore + 0.004),
+                       (-0.1, bore + 0.006)], 0.04, bevel=0.006)
+    finish("coach_gun", (0, bore, 0.462), (0.0, bore, -0.02))
+
+
+def bean_bag():
+    """Bean-Bag Mossbird: the Mossbird 500 with orange furniture, so nobody loads it with buckshot by mistake."""
+    orange = MATS["sight_orange"]
+    MATS["polymer_orange"] = ((0.95, 0.4, 0.05), 0.6, 0.0)
+    old = MATS["polymer"]
+    MATS["polymer"] = MATS["polymer_orange"]
+    try:
+        mossbird(name="bean_bag_mossbird")
+    finally:
+        MATS["polymer"] = old
+
+
 GUNS = {
     "glockenspiel_g19": glockenspiel,
     "uzi_does_it": uzi,
     "kalashnicough_ak": kalashnicough,
     "mossbird_500": mossbird,
     "wimpchester_70": wimpchester,
+    "mutual_peace_9": mutual_peace,
+    "cold_m1911": cold_m1911,
+    "pocket_rocket": pocket_rocket,
+    "six_pack_357": six_pack,
+    "dessert_eagle": dessert_eagle,
+    "plinker_mk4": plinker,
+    "tazzer_ten": tazzer,
+    "mp_five": mp_five,
+    "mac_n_cheese_10": mac_n_cheese,
+    "shy_town_typewriter": typewriter,
+    "m4_ever": m4_ever,
+    "scarred_h": scarred_h,
+    "ranch_hand": ranch_hand,
+    "ten_twenty_two": ten_twenty_two,
+    "saw_tooth": saw_tooth,
+    "marlin_brando_336": marlin_brando,
+    "seven_hundred_tac": seven_hundred_tac,
+    "hair_clip_50": hair_clip,
+    "belly_nelli_90": belly_nelli,
+    "coach_gun": coach_gun,
+    "bean_bag_mossbird": bean_bag,
 }
 
 for name, build in GUNS.items():

@@ -775,9 +775,8 @@ namespace {
 // The Blender-made gun (assets/models/guns/<name>.glb, tools/blender/make_guns.py):
 // its metal parts shaded as metal, the rest plain, no textures (baked occlusion in the
 // vertex colours). Same origin and axes as the code-built models.
-bool loadBlenderGun(WeaponId id, redline::MeshData& out)
+bool loadBlenderGun(const char* name, redline::MeshData& out)
 {
-    const char* name = blenderGunFile(id);
     if (!name)
         return false;
     const std::string path = redline::assetPath(std::string("models/guns/") + name + ".glb");
@@ -815,7 +814,27 @@ WeaponModel buildWeaponModel(WeaponId id)
     // Prefer the detailed Blender model where there is one (the code-built one is the fallback,
     // and keeps the muzzle and ejection points, which the Blender script matches).
     if (!gunModelsOff())
-        loadBlenderGun(id, m.mesh);
+        loadBlenderGun(blenderGunFile(id), m.mesh);
+    return m;
+}
+
+WeaponModel buildWeaponModel(GunModel model)
+{
+    const GunSpec& g = gunSpec(model);
+    if (model == GunModel::None || defaultModel(g.slot) == model)
+        return buildWeaponModel(g.slot);
+    WeaponModel m = buildCodeModel(g.slot);
+    const bool own = !gunModelsOff() && g.file && loadBlenderGun(g.file, m.mesh);
+    if (own) {
+        // The Blender script puts the muzzle at the model's front (+Z), on the bore line.
+        m.muzzle.z = m.mesh.bounds.max.z;
+    } else {
+        if (!gunModelsOff())
+            loadBlenderGun(blenderGunFile(g.slot), m.mesh);
+        const float stock = gunSpec(defaultModel(g.slot)).muzzle;
+        if (stock > 0.0f)
+            m.muzzle.z *= g.muzzle / stock;
+    }
     return m;
 }
 

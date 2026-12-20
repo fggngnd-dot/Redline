@@ -13,20 +13,21 @@ bool isCartridgeGun(WeaponId id)
            id == WeaponId::HuntingRifle;
 }
 
-ActionKind actionOf(WeaponId id)
-{
-    switch (id) {
-    case WeaponId::Rifle: return ActionKind::SemiNoLock;
-    case WeaponId::Shotgun: return ActionKind::Pump;
-    case WeaponId::HuntingRifle: return ActionKind::Bolt;
-    default: return ActionKind::SemiLockBack;
-    }
-}
+ActionKind actionOf(WeaponId id) { return gunSpec(defaultModel(id)).action; }
+ActionKind actionOf(GunModel m) { return gunSpec(m).action; }
+bool isCartridgeGun(GunModel m) { return m != GunModel::None; }
 
 namespace {
 
-bool magFed(WeaponId id) { return !weaponInfo(id).reloadsByShell; }
-int capacity(WeaponId id) { return std::max(1, weaponInfo(id).magazine); }
+bool magFed(GunModel m) { return !gunSpec(m).byShell; }
+int capacity(GunModel m) { return std::max(1, gunSpec(m).capacity); }
+// Revolvers and doubles: every round sits in a chamber; the model's "magazine"
+// is the chambers behind the one under the hammer.
+int magCapacity(GunModel m)
+{
+    const ActionKind a = gunSpec(m).action;
+    return a == ActionKind::Revolver || a == ActionKind::Break ? std::max(1, capacity(m) - 1) : capacity(m);
+}
 
 // name, mass, speed, penetration, damage, pellets, expands, stoppages, loudness
 const std::array<AmmoInfo, size_t(AmmoKind::Count)> kAmmo = {{
@@ -47,23 +48,25 @@ const std::array<AmmoInfo, size_t(AmmoKind::Count)> kAmmo = {{
 
 const AmmoInfo& ammoInfo(AmmoKind kind) { return kAmmo[size_t(std::min(kind, AmmoKind::Birdshot))]; }
 
-bool ammoFits(WeaponId id, AmmoKind kind)
+bool ammoFits(GunModel m, AmmoKind kind)
 {
-    if (!isCartridgeGun(id))
+    const GunSpec& gs = gunSpec(m);
+    if (!isCartridgeGun(m) || gs.lessLethal)
         return kind == AmmoKind::Standard;
-    if (id == WeaponId::Shotgun)
+    if (gs.slot == WeaponId::Shotgun)
         return kind == AmmoKind::Standard || kind == AmmoKind::Slug || kind == AmmoKind::Birdshot;
     if (kind == AmmoKind::Slug || kind == AmmoKind::Birdshot)
         return false;
-    if (id == WeaponId::HuntingRifle && kind == AmmoKind::Subsonic)
+    // Subsonic loads exist for pistol and SMG calibres and the .22 (it's nearly there already).
+    if (kind == AmmoKind::Subsonic && gs.round.muzzleSpeed > 500.0f && m != GunModel::TenTwentyTwo)
         return false;
     return true;
 }
 
-RoundSpec roundFor(WeaponId id, AmmoKind kind)
+RoundSpec roundFor(GunModel m, AmmoKind kind)
 {
-    RoundSpec r = roundOf(id);
-    if (!ammoFits(id, kind) || kind == AmmoKind::Standard)
+    RoundSpec r = gunSpec(m).round;
+    if (!ammoFits(m, kind) || kind == AmmoKind::Standard)
         return r;
     const AmmoInfo& a = ammoInfo(kind);
     r.massKg *= a.massScale;
@@ -86,10 +89,10 @@ RoundSpec roundFor(WeaponId id, AmmoKind kind)
     return r;
 }
 
-int pelletsFor(WeaponId id, AmmoKind kind)
+int pelletsFor(GunModel m, AmmoKind kind)
 {
     const AmmoInfo& a = ammoInfo(kind);
-    return ammoFits(id, kind) && a.pellets > 0 ? a.pellets : std::max(1, weaponInfo(id).pellets);
+    return ammoFits(m, kind) && a.pellets > 0 ? a.pellets : std::max(1, gunSpec(m).pellets);
 }
 
 const char* stoppageName(Stoppage s)
@@ -123,16 +126,16 @@ const char* clearHint(Stoppage s)
 int GunState::inGun() const { return std::max(magazine, 0) + (chamber == Chamber::Live ? 1 : 0); }
 int GunState::spare() const { return std::accumulate(pouch.begin(), pouch.end(), 0) + loose; }
 
-void addRounds(GunState& g, WeaponId id, int rounds, int limit)
+void addRounds(GunState& g, GunModel m, int rounds, int limit)
 {
     rounds = std::min(rounds, std::max(0, limit - g.spare()));
     if (rounds <= 0)
         return;
-    if (!magFed(id)) {
+    if (!magFed(m)) {
         g.loose += rounds;
         return;
     }
-    const int cap = capacity(id);
+    const int cap = magCapacity(m);
     // Top up part-used magazines, then fill new ones.
     for (int& m : g.pouch) {
         const int put = std::min(cap - m, rounds);
@@ -146,7 +149,7 @@ void addRounds(GunState& g, WeaponId id, int rounds, int limit)
     }
 }
 
-void loadFresh(GunState& g, WeaponId id, int rounds, int limit)
+void loadFresh(GunState& g, GunModel m, int rounds, int limit)
 {
     const AmmoKind ammo = g.ammo;
     const float condition = g.condition;
@@ -157,17 +160,20 @@ void loadFresh(GunState& g, WeaponId id, int rounds, int limit)
         return;
     g.chamber = Chamber::Live; // carried with one up the spout
     --rounds;
-    g.magazine = std::min(capacity(id), rounds);
+    // A single-shot (the stun gun's cartridge): nothing behind the one in it.
+    g.magazine = actionOf(m) == ActionKind::Single ? 0 : std::min(magCapacity(m), rounds);
     rounds -= g.magazine;
-    addRounds(g, id, rounds, limit);
+    addRounds(g, m, rounds, limit);
 }
 
-float stoppageChance(WeaponId id, const GunState& g, const GunConditions& c)
+float stoppageChance(GunModel m, const GunState& g, const GunConditions& c)
 {
     // Clean gun, good ammo: a service pistol goes a few thousand rounds between
     // stoppages; a cheap stamped SMG less; an AK and a bolt gun shrug everything off.
+    // Revolvers and doubles only fail on the cartridge (duds, hang fires, squibs).
     float p = 0.0f;
-    switch (id) {
+    const ActionKind a = actionOf(m);
+    switch (gunSpec(m).slot) {
     case WeaponId::Pistol: p = 1.0f / 4000.0f; break;
     case WeaponId::Smg: p = 1.0f / 1500.0f; break;
     case WeaponId::Rifle: p = 1.0f / 6000.0f; break;
@@ -175,19 +181,31 @@ float stoppageChance(WeaponId id, const GunState& g, const GunConditions& c)
     case WeaponId::HuntingRifle: p = 1.0f / 8000.0f; break;
     default: return 0.0f;
     }
+    switch (m) {
+    case GunModel::PocketRocket: p = 1.0f / 800.0f; break;   // tiny, snappy, picky about ammo
+    case GunModel::MacNCheese: p = 1.0f / 900.0f; break;     // cheap stamped sheet metal
+    case GunModel::Typewriter: p = 1.0f / 1200.0f; break;    // drum magazines
+    case GunModel::Plinker:
+    case GunModel::TenTwentyTwo: p = 1.0f / 600.0f; break;   // rimfire: duds are a fact of life
+    case GunModel::Kalashnicough: p = 1.0f / 8000.0f; break;
+    case GunModel::SawTooth: p = 1.0f / 2500.0f; break;      // links, belts, heat
+    case GunModel::Tazzer: return 0.0f;
+    default: break;
+    }
+    if (a == ActionKind::Revolver || a == ActionKind::Break)
+        p *= 0.5f;
     p *= 1.0f + 40.0f * g.condition * g.condition; // filthy: ~1 in 100 for the pistol
     p *= ammoInfo(g.ammo).stoppageScale;
     if (c.wet) p *= 1.5f;
     if (c.frozen) p *= 2.0f;
-    const ActionKind a = actionOf(id);
-    if (c.limpWrist && a == ActionKind::SemiLockBack && id == WeaponId::Pistol)
+    if (c.limpWrist && a == ActionKind::SemiLockBack && gunSpec(m).slot == WeaponId::Pistol)
         p *= 6.0f; // a pistol needs a firm frame to cycle against
     if (g.bulged)
         p *= 3.0f;
     return std::min(p, 0.5f);
 }
 
-Stoppage pickStoppage(WeaponId id, float u)
+Stoppage pickStoppage(GunModel m, float u)
 {
     struct W {
         Stoppage s;
@@ -200,16 +218,23 @@ Stoppage pickStoppage(WeaponId id, float u)
                              {Stoppage::Squib, 0.1f}};
     static const W bolt[] = {{Stoppage::Dud, 0.6f}, {Stoppage::HangFire, 0.2f}, {Stoppage::FailureToFeed, 0.1f},
                              {Stoppage::Squib, 0.1f}};
-    const ActionKind a = actionOf(id);
-    const W* t = a == ActionKind::Pump ? pump : a == ActionKind::Bolt ? bolt : semi;
-    const size_t n = a == ActionKind::Pump ? std::size(pump) : a == ActionKind::Bolt ? std::size(bolt) : std::size(semi);
+    // A revolver or a double has no feed to fail: only the cartridge can.
+    static const W cartridge[] = {{Stoppage::Dud, 0.7f}, {Stoppage::HangFire, 0.18f}, {Stoppage::Squib, 0.12f}};
+    const ActionKind a = actionOf(m);
+    const bool byHand = a == ActionKind::Pump || a == ActionKind::Lever;
+    const bool noFeed = a == ActionKind::Revolver || a == ActionKind::Break || a == ActionKind::Single;
+    const W* t = noFeed ? cartridge : byHand ? pump : a == ActionKind::Bolt ? bolt : semi;
+    const size_t n = noFeed ? std::size(cartridge)
+                   : byHand ? std::size(pump)
+                   : a == ActionKind::Bolt ? std::size(bolt)
+                                           : std::size(semi);
     float total = 0.0f;
     for (size_t i = 0; i < n; ++i)
         total += t[i].w;
     float x = std::clamp(u, 0.0f, 0.9999f) * total;
     for (size_t i = 0; i < n; ++i) {
         if (x < t[i].w) {
-            if (t[i].s == Stoppage::Runaway && !weaponInfo(id).automatic)
+            if (t[i].s == Stoppage::Runaway && !gunSpec(m).automatic)
                 return Stoppage::Stovepipe;
             return t[i].s;
         }
@@ -228,14 +253,14 @@ void wear(GunState& g, const GunConditions& c)
 }
 
 // Feeds the next round from the magazine into an empty chamber.
-void feed(GunState& g, WeaponId id, bool* lockedBack = nullptr)
+void feed(GunState& g, GunModel m, bool* lockedBack = nullptr)
 {
     g.chamber = Chamber::Empty;
     if (g.magazine > 0) {
         --g.magazine;
         g.chamber = Chamber::Live;
         g.lockedBack = false;
-    } else if (actionOf(id) == ActionKind::SemiLockBack && g.magazine == 0) {
+    } else if (actionOf(m) == ActionKind::SemiLockBack && g.magazine == 0) {
         g.lockedBack = true;
         if (lockedBack)
             *lockedBack = true;
@@ -243,7 +268,7 @@ void feed(GunState& g, WeaponId id, bool* lockedBack = nullptr)
 }
 
 // After a round went off: the action ejects and feeds, unless it fails to.
-void cycle(GunState& g, WeaponId id, Stoppage failure, TriggerResult& r)
+void cycle(GunState& g, GunModel m, Stoppage failure, TriggerResult& r)
 {
     switch (failure) {
     case Stoppage::Stovepipe:
@@ -261,15 +286,14 @@ void cycle(GunState& g, WeaponId id, Stoppage failure, TriggerResult& r)
         return;
     default: break;
     }
-    feed(g, id, &r.lockedBack);
-    const ActionKind a = actionOf(id);
-    r.cycled = a == ActionKind::Pump || a == ActionKind::Bolt;
+    feed(g, m, &r.lockedBack);
+    r.cycled = cycledByHand(actionOf(m));
     g.stoppage = failure == Stoppage::Runaway && g.chamber == Chamber::Live ? Stoppage::Runaway : Stoppage::None;
 }
 
 } // namespace
 
-TriggerResult pullTrigger(GunState& g, WeaponId id, const GunConditions& c, float uChance, float uKind, float uHang,
+TriggerResult pullTrigger(GunState& g, GunModel m, const GunConditions& c, float uChance, float uKind, float uHang,
                           Stoppage force)
 {
     TriggerResult r;
@@ -279,11 +303,11 @@ TriggerResult pullTrigger(GunState& g, WeaponId id, const GunConditions& c, floa
         return r;
     }
     Stoppage s = force;
-    if (s == Stoppage::None && !runaway && uChance < stoppageChance(id, g, c))
-        s = pickStoppage(id, uKind);
+    if (s == Stoppage::None && !runaway && uChance < stoppageChance(m, g, c))
+        s = pickStoppage(m, uKind);
     if (runaway)
         s = Stoppage::Runaway; // keeps going till the magazine runs dry
-    if (s == Stoppage::Runaway && !weaponInfo(id).automatic)
+    if (s == Stoppage::Runaway && !gunSpec(m).automatic)
         s = Stoppage::Stovepipe;
     switch (s) {
     case Stoppage::Dud:
@@ -315,11 +339,11 @@ TriggerResult pullTrigger(GunState& g, WeaponId id, const GunConditions& c, floa
     }
     wear(g, c);
     g.chamber = Chamber::Spent;
-    cycle(g, id, s, r);
+    cycle(g, m, s, r);
     return r;
 }
 
-void hangFireGoesOff(GunState& g, WeaponId id)
+void hangFireGoesOff(GunState& g, GunModel m)
 {
     g.hangFire = -1.0f;
     g.stoppage = Stoppage::None;
@@ -328,7 +352,7 @@ void hangFireGoesOff(GunState& g, WeaponId id)
     g.chamber = Chamber::Spent;
     ++g.fired;
     TriggerResult r;
-    cycle(g, id, Stoppage::None, r);
+    cycle(g, m, Stoppage::None, r);
 }
 
 const char* reloadStageName(ReloadStage s)
@@ -357,9 +381,9 @@ int fullestSpare(const GunState& g)
 
 } // namespace
 
-ReloadKind reloadKindFor(const GunState& g, WeaponId id)
+ReloadKind reloadKindFor(const GunState& g, GunModel m)
 {
-    if (!isCartridgeGun(id))
+    if (m == GunModel::None)
         return ReloadKind::None;
     switch (g.stoppage) {
     case Stoppage::DoubleFeed: return ReloadKind::ClearJam;
@@ -371,8 +395,8 @@ ReloadKind reloadKindFor(const GunState& g, WeaponId id)
     case Stoppage::Runaway: return ReloadKind::None;
     default: break;
     }
-    if (!magFed(id)) {
-        if (g.magazine < capacity(id) && g.loose > 0)
+    if (!magFed(m)) {
+        if (g.magazine < magCapacity(m) && g.loose > 0)
             return ReloadKind::Shells;
         if (g.chamber != Chamber::Live && g.magazine > 0)
             return ReloadKind::TapRack; // work the action to chamber one
@@ -385,6 +409,12 @@ ReloadKind reloadKindFor(const GunState& g, WeaponId id)
             return ReloadKind::TapRack;
         return ReloadKind::None;
     }
+    // A revolver, a double or a stun gun is emptied and refilled whole.
+    const ActionKind a = actionOf(m);
+    if (a == ActionKind::Single)
+        return g.chamber == Chamber::Live ? ReloadKind::None : ReloadKind::Empty;
+    if (a == ActionKind::Revolver || a == ActionKind::Break)
+        return ReloadKind::Empty;
     return g.chamber == Chamber::Live ? ReloadKind::Tactical : ReloadKind::Empty;
 }
 
@@ -400,14 +430,19 @@ ReloadKind triggerClearFor(const GunState& g)
     }
 }
 
-float reloadDuration(WeaponId id, ReloadKind kind, float baseSeconds)
+float reloadDuration(GunModel m, ReloadKind kind, float baseSeconds)
 {
-    const ActionKind a = actionOf(id);
+    const ActionKind a = actionOf(m);
+    const bool closes = a == ActionKind::Revolver || a == ActionKind::Break || a == ActionKind::Single;
     switch (kind) {
     case ReloadKind::Tactical: return baseSeconds * 0.85f;
-    case ReloadKind::Empty: return baseSeconds * 0.85f + 0.4f; // the slide release (or the rack)
+    // The slide release (or the rack); a cylinder or a break-open just closes.
+    case ReloadKind::Empty: return closes ? baseSeconds : baseSeconds * 0.85f + 0.4f;
     case ReloadKind::Shells: return baseSeconds;
-    case ReloadKind::TapRack: return a == ActionKind::Pump || a == ActionKind::Bolt ? 0.55f : 0.9f;
+    case ReloadKind::TapRack:
+        if (a == ActionKind::Revolver || a == ActionKind::Break)
+            return 0.35f; // pull the trigger again: the next chamber
+        return cycledByHand(a) ? 0.55f : 0.9f;
     case ReloadKind::ClearJam: return 3.0f;
     case ReloadKind::ClearBarrel: return 6.0f;
     default: return 0.0f;
@@ -447,7 +482,7 @@ ReloadStage stageAt(ReloadKind kind, float f)
     return s;
 }
 
-void reloadStages(GunState& g, WeaponId id, ReloadKind kind, ReloadStage from, ReloadStage to)
+void reloadStages(GunState& g, GunModel m, ReloadKind kind, ReloadStage from, ReloadStage to)
 {
     for (int st = int(from) + 1; st <= int(to); ++st) {
         switch (ReloadStage(st)) {
@@ -486,9 +521,9 @@ void reloadStages(GunState& g, WeaponId id, ReloadKind kind, ReloadStage from, R
                     g.barrelBlocked = false;
                 g.stoppage = Stoppage::None;
                 g.hangFire = -1.0f;
-                feed(g, id);
+                feed(g, m);
             } else if (g.chamber != Chamber::Live) {
-                feed(g, id); // slide release (or the AK's rack)
+                feed(g, m); // slide release (or the AK's rack)
             }
             break;
         default: break;
@@ -496,13 +531,13 @@ void reloadStages(GunState& g, WeaponId id, ReloadKind kind, ReloadStage from, R
     }
 }
 
-bool loadShell(GunState& g, WeaponId id)
+bool loadShell(GunState& g, GunModel m)
 {
-    if (g.loose <= 0 || g.magazine >= capacity(id))
+    if (g.loose <= 0 || g.magazine >= magCapacity(m))
         return false;
     g.magazine = std::max(g.magazine, 0) + 1;
     --g.loose;
-    return g.loose > 0 && g.magazine < capacity(id);
+    return g.loose > 0 && g.magazine < magCapacity(m);
 }
 
 } // namespace sandbox::combat

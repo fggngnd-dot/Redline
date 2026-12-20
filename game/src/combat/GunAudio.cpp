@@ -231,7 +231,7 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
         m_lastWeapon = w;
     }
     if (r >= 0.0f) {
-        if (weaponInfo(w).reloadsByShell) {
+        if (combat.info(w).reloadsByShell) {
             if (m_lastReload >= 0.0f && r < m_lastReload)
                 play(Sound::ShellIn, hands, 0.5f);
         } else if (isCartridgeGun(w)) {

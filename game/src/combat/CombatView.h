@@ -158,6 +158,11 @@ private:
 
     std::array<WeaponModel, kWeaponCount> m_models;
     std::array<std::unique_ptr<redline::Mesh>, kWeaponCount> m_weaponMeshes;
+    // Roster guns other than the slot defaults, built the first time one is held.
+    std::array<WeaponModel, kGunModelCount> m_rosterModels;
+    std::array<std::unique_ptr<redline::Mesh>, kGunModelCount> m_rosterMeshes;
+    const WeaponModel& heldModel(const Combat& combat, WeaponId id);
+    redline::Mesh* heldMesh(const Combat& combat, WeaponId id);
     std::unique_ptr<redline::Mesh> m_flashSmall, m_flashBig;
     std::array<std::unique_ptr<redline::Mesh>, 3> m_casingMeshes;
     std::unique_ptr<redline::Mesh> m_arrowMesh;   // flying and nocked arrows

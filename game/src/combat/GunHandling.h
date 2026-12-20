@@ -27,6 +27,8 @@
 #include "Ballistics.h"
 #include "Weapons.h"
 
+#include "GunRoster.h"
+
 #include <glm/vec2.hpp>
 
 namespace sandbox::combat {
@@ -47,6 +49,13 @@ struct GunHandling {
     uint32_t patternSeed;
 };
 const GunHandling& handlingOf(WeaponId id);
+// A roster model's handling (GunRoster.h); a slot's default model matches handlingOf(slot).
+const GunHandling& handlingOf(GunModel m);
+float recoilImpulse(GunModel m);
+float freeRecoilEnergy(GunModel m);
+float flipRate(GunModel m);
+float flipPeakDegrees(GunModel m);
+float patternYaw(GunModel m, int shot);
 
 // Momentum the gun takes per shot (N·s), all pellets counted.
 float recoilImpulse(WeaponId id);
