@@ -1282,6 +1282,8 @@ void main()
         if (vMaterial == MAT_DECAL) {
             // Soft edges: dithered against how much shows (temporal AA smooths it), fading far off.
             float show = arm.r * (1.0 - smoothstep(80.0, 120.0, length(uCameraPos - P)));
+            // Filled in (snow tracks): the whole part of u, 0..15 sixteenths (the atlas wraps).
+            show *= 1.0 - clamp(floor(vUV.x) / 16.0, 0.0, 1.0);
             if (show <= hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
             texAO = 1.0;
         }

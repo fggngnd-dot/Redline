@@ -72,6 +72,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), yzw spare
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -914,9 +915,9 @@ void sampleSet(int layer, float2 uvMetres, out float3 albedo, out float2 nxy, ou
 {
     TextureLayerParams lp = gLayers[layer];
     float3 tc = float3(uvMetres * lp.uvScale, layer);
-    albedo = tAlbedo.Sample(sAniso, tc).rgb;
-    nxy = (tNormalMap.Sample(sAniso, tc).xy * 2.0 - 1.0) * lp.normalStrength;
-    arm = tArm.Sample(sAniso, tc).rgb;
+    albedo = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb;
+    nxy = (tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0) * lp.normalStrength;
+    arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
     arm.g *= lp.roughness;
 }
 
@@ -1421,13 +1422,13 @@ LitOut LitPS(LitVSOut i)
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
         float3 tc = float3(tuv, i.layer);
-        float3 a = tAlbedo.Sample(sAniso, tc).rgb; // BC1 sRGB: already linear here
+        float3 a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb; // BC1 sRGB: already linear here
         albedo *= a;
-        float2 nxy = tNormalMap.Sample(sAniso, tc).xy * 2.0 - 1.0;
+        float2 nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, tuv, tn);
-        float3 arm = tArm.Sample(sAniso, tc).rgb;
+        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
@@ -1438,6 +1439,8 @@ LitOut LitPS(LitVSOut i)
         if (i.mat == MAT_DECAL) {
             // Soft edges: dithered against how much shows (temporal AA smooths it), fading far off.
             float show = arm.r * (1.0 - smoothstep(80.0, 120.0, length(i.rel)));
+            // Filled in (snow tracks): the whole part of u, 0..15 sixteenths (the atlas wraps).
+            show *= 1.0 - saturate(floor(i.uv.x) / 16.0);
             if (show <= hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
             texAO = 1.0;
         }
@@ -2371,7 +2374,9 @@ float dofCoc(float depth, float2 uv)
 float4 DofPS(FullscreenOut i) : SV_Target
 {
     int3 px = int3(i.pos.xy, 0);
-    float depthC = tSrc1.Load(px).r;
+    // Depth by UV, not pixel: after DLSS this pass runs at the window's size
+    // while depth stays at the render size.
+    float depthC = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
     float centreCoc = dofCoc(depthC, i.uv);
     float3 sum = tSrc0.Load(px).rgb;
     float total = 1.0;
@@ -2398,10 +2403,12 @@ float4 DofPS(FullscreenOut i) : SV_Target
 // motion covers it (a cheap form of McGuire et al. 2012), with nearer
 // surfaces winning. t0 = HDR scene, t1 = depth, t2 = motion (uv per frame;
 // zero on the sky, which follows the camera's turn instead).
-float2 motionAt(int3 px, float2 uv, float depth)
+// (By UV, not pixel: after DLSS this runs at the window's size, depth and
+// motion stay at the render size.)
+float2 motionAt(float2 uv, float depth)
 {
     if (depth > 0.0)
-        return tSrc2.Load(px).rg;
+        return tSrc2.SampleLevel(sPoint, uv, 0).rg;
     float4 prev = mul(gPrevViewProj, float4(normalize(relFromDepth(uv, 1.0)), 0.0));
     float4 cur = mul(gViewProjNoJitter, float4(normalize(relFromDepth(uv, 1.0)), 0.0));
     return (cur.xy / cur.w - prev.xy / prev.w) * float2(0.5, -0.5);
@@ -2410,8 +2417,8 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
 {
     int3 px = int3(i.pos.xy, 0);
     float3 centre = tSrc0.Load(px).rgb;
-    float depthC = tSrc1.Load(px).r;
-    float2 v = motionAt(px, i.uv, depthC) * gScreenSize * gCamera.x; // pixels the shutter sees
+    float depthC = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
+    float2 v = motionAt(i.uv, depthC) * gScreenSize * gCamera.x; // pixels the shutter sees
     float len = length(v);
     if (len < 0.5 || gCamera.z < 0.5)
         return float4(centre, 1.0);
@@ -2425,9 +2432,8 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
     [unroll] for (int k = 0; k < 12; ++k) {
         float t = ((k + 0.5 + jitter) / 12.0) - 0.5; // -0.5 .. 0.5 along the motion
         float2 uv = i.uv + v * t * gInvScreenSize;
-        int3 sp = int3(uv * gScreenSize, 0);
-        float depthS = tSrc1.Load(sp).r;
-        float lenS = length(motionAt(sp, uv, depthS) * gScreenSize * gCamera.x);
+        float depthS = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        float lenS = length(motionAt(uv, depthS) * gScreenSize * gCamera.x);
         float d = abs(t) * len;
         float front = saturate((depthS - depthC) * 4000.0 + 0.5); // reversed Z: bigger = nearer
         float w = front * saturate(1.0 - d / max(lenS, 1e-3) + 0.5) + (1.0 - front) * saturate(1.0 - d / len + 0.5);
@@ -2435,6 +2441,23 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
         total += w;
     }
     return float4(sum / total, 1.0);
+}
+
+// DLSS's motion vectors (Streamline.h): for every pixel, where it was last
+// frame minus where it is now, in UV units (y down), the sky's included
+// (from the camera's turn; the scene pass leaves it at zero). Render size.
+// t1 = depth, t2 = motion.
+float4 DlssMotionPS(FullscreenOut i) : SV_Target
+{
+    float depth = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
+    return float4(-motionAt(i.uv, depth), 0.0, 1.0);
+}
+
+// A plain bilinear stretch of t0 over this target: DLSS's stand-in when it
+// is emulated (REDLINE_DLSS_EMULATE, CI) or has just failed.
+float4 StretchPS(FullscreenOut i) : SV_Target
+{
+    return float4(tSrc0.SampleLevel(sLinear, i.uv, 0).rgb, 1.0);
 }
 
 // Auto exposure, 1: the brightness of 32 x 16 patches of the screen, each

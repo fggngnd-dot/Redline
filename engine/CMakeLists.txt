@@ -88,6 +88,14 @@ if(WIN32 AND REDLINE_D3D12)
         target_include_directories(RedlineEngine PRIVATE ${REDLINE_DXC_INCLUDE})
         target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_DXC)
     endif()
+    # DLSS: NVIDIA Streamline fetched from NVIDIA's GitHub (see cmake/Streamline.cmake).
+    # Streamline.cpp always builds; without the SDK it says DLSS isn't available.
+    include(${CMAKE_SOURCE_DIR}/cmake/Streamline.cmake)
+    target_sources(RedlineEngine PRIVATE src/d3d12/Streamline.cpp src/d3d12/Streamline.h)
+    if(REDLINE_STREAMLINE_FOUND)
+        target_include_directories(RedlineEngine PRIVATE ${REDLINE_STREAMLINE_INCLUDE})
+        target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_STREAMLINE)
+    endif()
 endif()
 
 if(WIN32)
