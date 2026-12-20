@@ -671,6 +671,14 @@ void main()
     vec3 instOrigin = vec3(aInst0.w, aInst1.w, aInst2.w);
     vec3 worldPos = rotation * position + instOrigin;
     vec3 normal = rotation * modelNormal;
+    if (int(aMaterial + 0.5) == 27 && (int(max(aInstParams.w, 0.0) + 0.5) & 8192) != 0) {
+        // A fur shell (params.w flag 8192, x = how far out, 0..1): the skin pushed out along
+        // its normal by that share of the fur's length (layer = -1 - mm), the hairs sagging a
+        // little under their own weight toward their tips.
+        float furLen = max(-aLayer - 1.0, 0.0) * 0.001 * (aInstParams.y > 0.0 ? aInstParams.y : 1.0); // y: the season's share
+        float s = clamp(aInstParams.x, 0.0, 1.0);
+        worldPos += normalize(normal) * furLen * s - vec3(0.0, furLen * s * s * 0.3, 0.0);
+    }
     worldPos = treeBend(worldPos, instOrigin, aInstParams, uTime);
     worldPos = windSway(worldPos, int(aMaterial + 0.5), aLayer, aUV, uTime, localWind(aInstParams));
     if (int(aMaterial + 0.5) == 16 && (int(max(aInstParams.w, 0.0) + 0.5) & 512) != 0) {
@@ -800,7 +808,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 flat in float vNoSnow;    // 1: skinned (people): no snow from the ground's cover
@@ -911,6 +919,36 @@ vec3 eyeAlbedo(vec2 e, vec3 irisColor, out float occ)
 // Skin's diffuse light (a cheap stand-in for pre-integrated subsurface
 // scattering): each colour wraps past the shadow line by how far it travels
 // in skin, and red and green see a smoother normal (the bumps blur in them).
+// Fur (Material 27): one hair per cell of a grid in the coat's own surface
+// coordinates (uv, metres; u runs root to tip the way the hair lies). `h`: the
+// height being drawn (0 the skin/undercoat, else a shell's share of the fur's
+// length). Returns how much of a hair is here (>= 0.5: a hair) and, for the
+// shading, how deep in the coat it is (`shade`: light is shadowed by the hairs
+// above) and the hair's own tone. Hairs taper, vary in length, gather in
+// clumps, and clump and flatten when wet.
+float furCoverage(vec2 uv, float len, float h, float wet, float dist, out float shade, out float tone)
+{
+    float cell = mix(0.0017, 0.0045, clamp(len / 0.09, 0.0, 1.0)); // hair spacing grows with length
+    vec2 q = uv / cell;
+    q.x -= h * len * 0.45 / cell;                                   // tips lie back along the coat
+    vec2 sway = vec2(valueNoise(uv / (cell * 3.0) + 7.1), valueNoise(uv / (cell * 3.0) + 3.7)) - 0.5;
+    q += sway * (1.0 + 2.6 * wet) * h * 2.0;                        // wavy, clumping when wet
+    float clump = valueNoise(uv / (cell * 6.0));
+    vec2 id = floor(q);
+    vec2 f = fract(q) - 0.5;
+    vec2 off = (vec2(hash12(id), hash12(id + 17.31)) - 0.5) * 0.45;
+    float hairLen = mix(0.5, 1.0, hash12(id + 5.13)) * mix(0.7, 1.0, clump) * mix(1.0, 0.72, wet);
+    // Hairs finer than ~2 pixels would shimmer into moire: their tones blend to the average.
+    vec2 px = fwidth(uv) / cell;
+    float fine = smoothstep(0.3, 0.8, max(px.x, px.y));
+    tone = mix(0.8 + 0.38 * hash12(id + 9.71), 1.0, max(fine, smoothstep(6.0, 22.0, dist)));
+    float nearCoat = 1.0 - smoothstep(14.0, 24.0, dist);            // shells are only drawn close up
+    shade = h > 0.0 ? mix(0.42, 1.0, h) : mix(1.0, 0.5, nearCoat);
+    if (h <= 0.0) return 1.0;
+    float r = 0.4 * (1.0 - h / max(hairLen, 1e-3)) * mix(1.0, 0.75, wet);
+    return smoothstep(-0.06, 0.06, r - length(f - off)) * step(h, hairLen);
+}
+
 vec3 skinScatter(vec3 Ngeo, vec3 N, vec3 L)
 {
     float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
@@ -1262,6 +1300,8 @@ void main()
         vec3 dp1 = dFdx(vWorldPos), dp2 = dFdy(vWorldPos);
         vec2 du1 = dFdx(vUV), du2 = dFdy(vUV);
         strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
+        if (vMaterial == 27) // fur: the hair lies along u, not v
+            strandT = cross(dp2, N) * du1.x + cross(N, dp1) * du2.x;
     }
     vec3 L = normalize(uSunDir);
     vec3 P = vWorldPos;
@@ -1282,6 +1322,18 @@ void main()
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
     bool pane = (int(max(vDrawParams.w, 0.0) + 0.5) & 32) != 0;
     float paneAlpha = 1.0;
+    // Fur: the undercoat, or a shell showing only the hairs that reach its height.
+    bool fur = vMaterial == MAT_FUR;
+    float furH = 0.0, furShade = 1.0, furTone = 1.0;
+    if (fur) {
+        furH = (int(max(vDrawParams.w, 0.0) + 0.5) & 8192) != 0 ? clamp(vDrawParams.x, 0.0, 1.0) : 0.0;
+        // Each pixel tests a slightly different height (z = the gap between shells), so the
+        // layers' edges blur into one another under temporal AA instead of showing as terraces.
+        float furTest = furH > 0.0 ? max(furH + (hash12(gl_FragCoord.xy + fract(uTime * 7.3) * 61.0) - 0.5) * 2.0 * vDrawParams.z, 0.001) : 0.0;
+        float cov = furCoverage(vUV, max(float(-vLayer - 1), 0.0) * 0.001, furTest, uWetness, length(uCameraPos - P),
+                                furShade, furTone);
+        if (cov < 0.5) discard;
+    }
 
     vec3 albedo = vAlbedo;
     float roughness = 0.75;
@@ -1743,6 +1795,12 @@ void main()
         f0s = 0.025;
         mirror = 0.6 * occ;
         textured = false;
+    } else if (fur) {
+        // Each hair its own shade, tips catching a little more light than roots.
+        albedo *= furTone * mix(1.0, 1.1, furH);
+        roughness = 0.62;
+        f0s = 0.035;
+        texAO = furShade;
     } else if (vMaterial == MAT_HAIR) {
         float strands = valueNoise(vec2(vUV.x * 900.0, vUV.y * 40.0));
         albedo *= 0.65 + 0.7 * strands;
@@ -2005,6 +2063,25 @@ void main()
             vec3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
             diffuse = diffuseColor / PI * wrap;
             spec = (vec3(0.085) * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0); // silky
+        }
+        if (fur) {
+            // Fur: light wraps round and scatters through the coat (soft terminator,
+            // a fuzzy glow at the rim), with a dull sheen running across the hairs,
+            // which stand a little off the skin (Kajiya-Kay on the tilted strand).
+            // The hair's direction: down the coat as it hangs (the smooth normal's own slope,
+            // so the sheen flows across the body instead of banding with its triangles).
+            vec3 T = vec3(0.0, -1.0, 0.0) - N * (-N.y);
+            T = dot(T, T) > 1e-6 ? normalize(T) : normalize(strandT - N * dot(strandT, N) + vec3(1e-4, 0.0, 0.0));
+            T = normalize(T + N * (0.35 + 0.5 * furH));
+            float wrap = clamp((NdotLraw + 0.55) / 1.55, 0.0, 1.0);
+            float t1 = dot(T, H);
+            float t2 = dot(normalize(T + N * 0.3), H);
+            float s1 = pow(sqrt(max(1.0 - t1 * t1, 0.0)), 60.0);
+            float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 12.0);
+            vec3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
+            float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0) * 0.35;
+            diffuse = diffuseColor / PI * (wrap + rim * clamp(NdotLraw + 0.4, 0.0, 1.0));
+            spec = (vec3(0.04) * s1 + tint * 0.06 * s2) * (1.0 + 1.2 * wet) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0) * furShade;
         }
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);

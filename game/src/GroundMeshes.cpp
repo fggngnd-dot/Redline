@@ -1,4 +1,5 @@
 #include "GroundMeshes.h"
+#include "trees/Coast.h"
 #include "Foliage.h"
 #include "Random.h"
 #include "Surfaces.h"
@@ -80,6 +81,18 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
             const RiverInfo r = isl.river(p);
             if (!r.walled && r.distance < r.halfWidth + 14.0f)
                 sand = smooth(1.2f, 0.0f, h) * 0.85f;
+        }
+    }
+    if (!paved && sandy && h < 14.0f && sand < 0.9f) {
+        // The sea's dunes (trees/Coast.h): bare sand between the beachgrass
+        // on the foredune, sandy in the swale behind it.
+        if (isl.shoreDistance(p) < 200.0f) {
+            const trees::CoastHere c = trees::coastAt(w, p, h, false);
+            const float dune = c.zone == trees::CoastZone::Beach      ? 1.0f
+                               : c.zone == trees::CoastZone::Foredune ? 0.8f
+                               : c.zone == trees::CoastZone::BackDune ? 0.45f * smooth(200.0f, 90.0f, c.shore)
+                                                                      : 0.0f;
+            sand = std::max(sand, dune);
         }
     }
     const float steep = std::sqrt(std::max(0.0f, 1.0f - n.y * n.y)) / std::max(n.y, 0.05f); // tan(slope)

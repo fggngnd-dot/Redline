@@ -301,6 +301,10 @@ public:
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
     bool sendStreetVendor(city::VendorKind kind); // (dev menu, tests: whatever the hour and weather)
+    // TV news (city/NewsCrews.cpp): a live truck to the nearest open story (or where you stand), and the
+    // helicopter (over the chase if you're wanted, else over you). Dev menu and checks.
+    bool sendNewsVan();
+    bool sendNewsChopper();
     // Your car's wheels hitting potholes (city/): where, and how hard (0..1), since last taken.
     struct PotholeThump {
         glm::vec3 position{0.0f};

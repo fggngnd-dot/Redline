@@ -91,6 +91,13 @@ struct StyleInfo {
     float grappling = 1.0f;     // throws, takedowns, chokes, escaping holds
     float disarm = 0.7f;        // chance to take a weapon off someone (Krav Maga is best at it)
     bool takesYouDown = false;  // a throw ends on top (mount): ground strikes and submissions follow
+    // Counters (fight/FightSystem.h): what strike comes back after a parry or a slip, what comes
+    // up out of a duck, and what a caught kick turns into.
+    MoveId counter = MoveId::Cross;
+    MoveId duckCounter = MoveId::LeadHook;
+    MoveId catchCounter = MoveId::FootSweep; // kick with their leg caught: sweep the standing leg (or dump them)
+    float sprawl = 1.0f;        // how well they stuff a takedown (wrestlers, BJJ, MMA best)
+    float catchKicks = 0.6f;    // 0..1 how readily they catch a body kick
 };
 const StyleInfo& styleInfo(StyleId id);
 
