@@ -416,7 +416,9 @@ vec3 treeBend(vec3 worldPos, vec3 origin, vec4 params, float time)
     gust *= (1.0 + 1.5 * treeGust(params)) * (1.0 - 0.35 * load);
     float phase = fract(dot(origin.xz, vec2(0.137, 0.071))) * 6.2832;
     float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
-    float h = max(rel.y, 0.0) * 0.1;
+    // Flag 32768: a crop row (trees/Crops.h): stalks a few metres tall bend
+    // like a tree's top does, so its height counts for more.
+    float h = max(rel.y, 0.0) * ((drawFlags(params) & 32768) != 0 ? 0.42 : 0.1);
     float lean = (0.012 * s + 0.0022 * s * s) * gust * swing * h * h; // metres; 10 m up in a 10 m/s wind: ~0.3 m
     vec3 bent = rel + vec3(dir.x, 0.0, dir.y) * min(lean, len * 0.35);
     float reach = length(rel.xz);
@@ -1315,6 +1317,11 @@ void main()
         float b = (float(bayer[q.y * 4 + q.x]) + 0.5) / 16.0;
         if (vFade > 0.0 ? b >= vFade : b < -vFade) discard;
     }
+    // A far crop sheet (flag 16384, trees/Crops.h) gives way to the real plants
+    // near the camera: gone inside params.x metres, thinning in over params.y.
+    if ((int(max(vDrawParams.w, 0.0) + 0.5) & 16384) != 0 &&
+        hash12(floor(gl_FragCoord.xy) + vec2(17.0, 3.0)) > smoothstep(vDrawParams.x - vDrawParams.y, vDrawParams.x, length((uCameraPos - P).xz)))
+        discard;
     bool grassDraw = (int(max(vDrawParams.w, 0.0) + 0.5) & 128) != 0;
     // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
     if (grassDraw &&
@@ -1336,6 +1343,17 @@ void main()
     }
 
     vec3 albedo = vAlbedo;
+    // A far crop sheet's rows (params.z: row spacing, + rows along X, - along Z)
+    // and the leafy unevenness of a canopy, fading out before the stripes alias.
+    if ((int(max(vDrawParams.w, 0.0) + 0.5) & 16384) != 0 && abs(vDrawParams.z) > 0.01) {
+        float across = vDrawParams.z > 0.0 ? P.z : P.x;
+        float sp = abs(vDrawParams.z);
+        float fw = fwidth(across) / sp;
+        float rows = 0.5 + 0.5 * cos(across / sp * 6.2832);
+        albedo *= mix(0.72 + 0.4 * rows, 1.0, smoothstep(0.25, 0.6, fw));
+        albedo *= 0.8 + 0.35 * valueNoise(P.xz * 1.7) * (1.0 - smoothstep(0.3, 1.5, fwidth(P.x)));
+        albedo *= 0.9 + 0.2 * valueNoise(P.xz * 0.12);
+    }
     float roughness = 0.75;
     float metal = 0.0;
     float f0s = 0.04;
@@ -1617,7 +1635,8 @@ void main()
         float lush = clamp(vRawColor.g, 0.0, 1.0);
         float floorW = clamp(vRawColor.b, 0.0, 1.0);
         int layerPair = int(vUV.x + 0.5);
-        int rockL = layerPair - (layerPair / 256) * 256, sandL = layerPair / 256;
+        int rockL = layerPair - (layerPair / 256) * 256, sandL = (layerPair / 256) - (layerPair / 65536) * 256;
+        int soilL = layerPair / 65536; // ploughed fields' soil (trees/Fields.h)
         vec2 guv = P.xz;
         vec2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
         vec3 gA = vec3(0.16, 0.24, 0.08), rA = vec3(0.30, 0.29, 0.27), sA = vec3(0.62, 0.55, 0.42);
@@ -1662,6 +1681,25 @@ void main()
             litter = mix(litter, vec3(0.045, 0.06, 0.028), smoothstep(250.0, 700.0, length(P - uCameraPos)));
             gA = mix(gA, litter, fw);
             gM.g = mix(gM.g, 0.95, fw);
+        }
+        // A ploughed field (trees/Fields.h): colour.b below zero, -1 with the
+        // rows along X, -2 along Z. Turned soil, its tracks along the rows,
+        // patchy with damp and dry, darker and shinier after rain.
+        float soilW = clamp(-vRawColor.b, 0.0, 1.0);
+        if (soilW > 0.0) {
+            bool rowsZ = vRawColor.b < -1.5;
+            vec2 suv = rowsZ ? P.zx : P.xz;
+            vec3 soA = vec3(0.13, 0.095, 0.07), soM = vec3(1.0, 0.9, 0.0);
+            vec2 soN = vec2(0.0);
+            if (uTexturesLoaded != 0 && soilL > 0) {
+                sampleSet(soilL, suv, soA, soN, soM);
+                soN = rowsZ ? soN.yx : soN;
+            }
+            soA *= (0.8 + 0.4 * valueNoise(P.xz * 0.018)) * (0.9 + 0.2 * valueNoise(P.xz * 0.13));
+            soA *= mix(1.0, 0.55, uWetness);
+            gA = mix(gA, soA, soilW);
+            gN = mix(gN, soN, soilW);
+            gM = mix(gM, vec3(soM.r, mix(soM.g, 0.35, uWetness), soM.b), soilW);
         }
         // Rocky ground is mottled by lichen and weather at a scale the photo can't hold,
         // a far bigger repeat of the rock hides its tiling on the mountainsides,

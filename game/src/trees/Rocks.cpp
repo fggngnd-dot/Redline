@@ -1,4 +1,5 @@
 #include "trees/Rocks.h"
+#include "trees/Fields.h"
 
 #include "GroundMeshes.h"
 #include "Island.h"
@@ -274,6 +275,8 @@ void wildRockSpots(const World& w, const BlockPlan& b, std::vector<RockSpot>& ou
         h = groundAt(w, p);
         if (h < 0.8f || h > 760.0f || w.island().inlandWater(p) || w.coast().clearing(p))
             return false;
+        if (farmland(w).fieldAt(p).valid())
+            return false; // picked off the fields (rock piles wait at their edges)
         if (w.roads().onCorridor(p, r + 3.0f) || wild.nearPoi(p, r + 2.0f) || (strict && wild.trailDistance(p) < r + 1.5f))
             return false;
         for (const TreeSpot& t : trees) {

@@ -1,5 +1,6 @@
 #include "GroundMeshes.h"
 #include "trees/Coast.h"
+#include "trees/Fields.h"
 #include "Foliage.h"
 #include "Random.h"
 #include "Surfaces.h"
@@ -568,6 +569,16 @@ void terrainPatch(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, i
     if (o.skipDeepWater && top < kWaterLevel - 3.0f)
         return; // deep under the water: nobody sees it
     const float e = std::max(1.0f, std::min((hi.x - lo.x) / float(nx), (hi.y - lo.y) / float(nz)));
+    // A ploughed field (a block or a lane of one, trees/Fields.h): turned
+    // soil instead of grass, its tracks along the rows (terrain colour.b
+    // below zero: -1 rows along X, -2 along Z; the soil's texture rides in
+    // uv.x above the rock and sand).
+    float soil = 0.0f;
+    if (!o.paved && o.baseLayer < 0 && surfaces().soil >= 0 && std::max(hi.x - lo.x, hi.y - lo.y) <= w.pitch() + 1.0f) {
+        const trees::Field f = trees::farmland(w).fieldAt((lo + hi) * 0.5f);
+        if (f.valid() && f.crop != trees::Crop::Hay) // alfalfa stands for years: its ground stays grassy
+            soil = f.alongX ? -1.0f : -2.0f;
+    }
     const auto first = uint32_t(mb.vertexCount());
     for (int j = 0; j <= nz; ++j)
         for (int i = 0; i <= nx; ++i) {
@@ -576,7 +587,12 @@ void terrainPatch(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, i
             glm::vec3 n = terrainNormal(w, p, e);
             if (h >= o.maxHeight - 0.01f)
                 n = {0, 1, 0};
-            mb.vertex(terrainVertex(w, p, h, n, base, o.paved, o.sand));
+            Vertex v = terrainVertex(w, p, h, n, base, o.paved, o.sand);
+            if (soil < 0.0f) {
+                v.color.b = soil;
+                v.uv.x += 65536.0f * float(surfaces().soil);
+            }
+            mb.vertex(v);
         }
     for (int j = 0; j < nz; ++j)
         for (int i = 0; i < nx; ++i) {

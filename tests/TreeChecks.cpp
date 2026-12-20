@@ -27,6 +27,10 @@
 #include "WorldMeshes.h"
 #include "trees/Impostors.h"
 #include "trees/Rocks.h"
+#include "trees/Fields.h"
+#include "trees/Crops.h"
+#include "Grass.h"
+#include "Random.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
@@ -887,6 +891,197 @@ int main()
         for (const redline::Vertex& vx : ivySummer.vertices)
             summerLeaves += vx.material == float(redline::Material::Leaves);
         check(summerLeaves > 400 && winterLeaves == 0, "and is bare stems in winter (leaf corners left)", double(winterLeaves));
+    }
+
+
+    std::printf("\nFarmland\n");
+    {
+        const Farmland& farms = farmland(world);
+        const int last = world.blocksPerSide() - 1;
+        const auto t0 = std::chrono::steady_clock::now();
+        size_t fieldBlocks = 0, badKind = 0, badTown = 0, badCorridor = 0, badTrees = 0, cropCount[4] = {};
+        struct CellCount { int cx, cz, n; glm::vec2 centre; Crop crop; };
+        std::vector<CellCount> cells;
+        std::vector<TreeSpot> trees;
+        for (int bz = 0; bz <= last; ++bz)
+            for (int bx = 0; bx <= last; ++bx) {
+                if (!farms.fieldBlock(bx, bz))
+                    continue;
+                ++fieldBlocks;
+                const Field f = farms.fieldOfBlock(bx, bz);
+                ++cropCount[int(f.crop)];
+                const glm::vec2 mid = world.blockMin(bx, bz) + glm::vec2(32.0f);
+                badKind += world.blockKind(bx, bz) != BlockKind::Rural;
+                badTown += world.density(mid) > 0.0f;
+                badCorridor += world.roads().onCorridor(mid, 0.0f);
+                const BlockPlan b = world.planBlock(bx, bz);
+                wildTreeSpots(world, b, trees);
+                for (const TreeSpot& t : trees)
+                    badTrees += farms.fieldAt({t.base.x, t.base.z}).valid();
+                bool found = false;
+                for (CellCount& c : cells)
+                    if (c.cx == f.cellX && c.cz == f.cellZ) {
+                        ++c.n;
+                        found = true;
+                    }
+                if (!found)
+                    cells.push_back({f.cellX, f.cellZ, 1, (f.cellMin + f.cellMax) * 0.5f, f.crop});
+            }
+        const double scanMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const double km2 = double(fieldBlocks) * 64.0 * 64.0 / 1e6;
+        std::printf("  %zu field blocks (%.1f km2 of blocks alone), %zu farm cells: corn %zu, soy %zu, wheat %zu, hay %zu blocks; scan %.0f ms\n",
+                    fieldBlocks, km2, cells.size(), cropCount[0], cropCount[1], cropCount[2], cropCount[3], scanMs);
+        std::sort(cells.begin(), cells.end(), [](const CellCount& a, const CellCount& b) { return a.n > b.n; });
+        for (size_t i = 0; i < std::min<size_t>(cells.size(), 8); ++i)
+            std::printf("    cell %d,%d: %d blocks of %s round %.0f %.0f (ground %.0f)\n", cells[i].cx, cells[i].cz, cells[i].n, cropName(cells[i].crop),
+                        double(cells[i].centre.x), double(cells[i].centre.y), double(groundAt(world, cells[i].centre)));
+        check(km2 > 4.0, "there is real farmland on the island (km2 of field blocks)", km2);
+        check(cropCount[0] > 0 && cropCount[1] > 0 && cropCount[2] > 0 && cropCount[3] > 0, "corn, soybeans, wheat and hay all grow", double(cells.size()));
+        check(cropCount[0] + cropCount[1] > (cropCount[2] + cropCount[3]) * 2, "mostly corn and soybeans, like Illinois (corn+soy blocks)",
+              double(cropCount[0] + cropCount[1]));
+        check(badKind == 0 && badTown == 0, "fields only out in the country, never in a town", double(badKind + badTown));
+        check(badCorridor == 0, "no field under a highway", double(badCorridor));
+        check(badTrees == 0, "no tree standing in a field (fencerows on the edges only)", double(badTrees));
+        // Lanes: a field runs on across the unused lanes between its blocks.
+        size_t throughLanes = 0;
+        for (int bz = 1; bz <= last; ++bz)
+            for (int bx = 1; bx <= last; ++bx)
+                throughLanes += farms.laneInField(bx, bz, 0) + farms.laneInField(bx, bz, 1);
+        check(throughLanes > fieldBlocks / 3, "fields run on across the lanes between their blocks (lanes)", double(throughLanes));
+
+        // The crop calendar.
+        Field corn, soy, wheat, hay;
+        for (const CellCount& c : cells) {
+            const Field f = farms.fieldOfBlock(c.cx * Farmland::kCell + 1, c.cz * Farmland::kCell + 1);
+            const Field g = f.valid() ? f : farms.fieldAt(c.centre);
+            if (!g.valid())
+                continue;
+            Field& slot = g.crop == Crop::Corn ? corn : g.crop == Crop::Soy ? soy : g.crop == Crop::Wheat ? wheat : hay;
+            if (!slot.valid())
+                slot = g;
+        }
+        auto st = [](const Field& f, float day) { return cropState(f, day, 0.5f); };
+        for (const Field* f : {&corn, &soy, &wheat, &hay})
+            if (f->valid()) {
+                glm::vec2 inside = (f->cellMin + f->cellMax) * 0.5f;
+                for (int k = 0; k < 16; ++k) {
+                    const int bx = f->cellX * Farmland::kCell + k % 4, bz = f->cellZ * Farmland::kCell + k / 4;
+                    if (farms.fieldBlock(bx, bz)) {
+                        inside = world.blockMin(bx, bz) + glm::vec2(32.0f);
+                        break;
+                    }
+                }
+                std::printf("  a %s field: cell %d,%d, a block of it at %.0f %.0f (ground %.1f), rows along %s\n", cropName(f->crop), f->cellX, f->cellZ,
+                            double(inside.x), double(inside.y), double(groundAt(world, inside)), f->alongX ? "x" : "z");
+            }
+        std::printf("  corn through the year:");
+        for (int d = 0; d < 365; d += 15)
+            std::printf(" %d:%s(%.1f)", d, cropLookName(st(corn, float(d)).look), double(st(corn, float(d)).height));
+        std::printf("\n");
+        check(corn.valid() && st(corn, 186).height > 0.5f && st(corn, 186).height < 2.0f, "corn is knee to head high by the Fourth of July (m)",
+              st(corn, 186).height);
+        check(st(corn, 210).look == CropLook::CornTassel && st(corn, 210).height > 2.3f, "and tasselled at full height by late July (m)", st(corn, 210).height);
+        check(st(corn, 268).look == CropLook::CornDry, "brown and dry by late September", double(int(st(corn, 268).look)));
+        check(st(corn, 320).look == CropLook::CornStubble || st(corn, 320).look == CropLook::Bare, "harvested by mid November",
+              double(int(st(corn, 320).look)));
+        check(soy.valid() && st(soy, 210).look == CropLook::SoyFull, "soybeans are a green canopy in late July", double(int(st(soy, 210).look)));
+        bool soyGold = false;
+        for (int d = 245; d < 285; ++d)
+            soyGold = soyGold || st(soy, float(d)).look == CropLook::SoyYellow;
+        check(soyGold, "and turn gold in September", 1.0);
+        check(st(soy, 320).look == CropLook::SoyStubble, "and are stubble by November", double(int(st(soy, 320).look)));
+        check(wheat.valid() && st(wheat, 30).look == CropLook::WheatShoots, "winter wheat is green shoots in January", double(int(st(wheat, 30).look)));
+        check(st(wheat, 150).look == CropLook::WheatHeaded, "headed by June", double(int(st(wheat, 150).look)));
+        check(st(wheat, 176).look == CropLook::WheatRipe || st(wheat, 176).look == CropLook::WheatTurning, "golden by late June",
+              double(int(st(wheat, 176).look)));
+        check(st(wheat, 230).residue || st(wheat, 230).look == CropLook::SoyFull || st(wheat, 230).look == CropLook::SoyBush,
+              "straw stubble (or double-crop soybeans) in August", double(int(st(wheat, 230).look)));
+        int cuts = 0;
+        CropLook prev = st(hay, 90).look;
+        for (int d = 91; d < 300; ++d) {
+            const CropLook l = st(hay, float(d)).look;
+            cuts += l == CropLook::HaySwath && prev != CropLook::HaySwath;
+            prev = l;
+        }
+        check(hay.valid() && cuts == 4, "alfalfa is cut four times a summer (cuts)", double(cuts));
+        check(st(hay, 20).look == CropLook::HayDormant, "and lies dormant in winter", double(int(st(hay, 20).look)));
+        // The harvest sweeps across a field over a day or so.
+        int sweep = 0;
+        for (int d = 270; d < 310 && !sweep; ++d)
+            sweep = cropState(corn, float(d), 0.0f).look != cropState(corn, float(d), 1.0f).look ? d : 0;
+        check(sweep > 0, "the combine works its way across the field (harvest day)", double(sweep));
+
+        // The prepared pieces.
+        setCropAtlasLayer(1);
+        size_t worst = 0;
+        for (int l = 1; l < kCropLooks; ++l) {
+            const CropLook look = CropLook(l);
+            const float spacing = l <= int(CropLook::SoyStubble) ? 0.76f : 0.19f;
+            const int rows = spacing < 0.3f ? 8 : 1;
+            const redline::MeshData d0 = buildCropPiece(look, spacing, rows, 0, 0), d1 = buildCropPiece(look, spacing, rows, 0, 1);
+            worst = std::max(worst, d0.indices.size() / 3);
+            const bool ok = !d0.indices.empty() && d1.indices.size() <= d0.indices.size();
+            if (!ok || std::getenv("CROP_DEBUG"))
+                std::printf("    %-18s lod0 %6zu tris, lod1 %6zu tris\n", cropLookName(look), d0.indices.size() / 3, d1.indices.size() / 3);
+            check(ok, std::string(cropLookName(look)) + ": a piece with plants in it, lighter far off (tris)", double(d0.indices.size() / 3));
+        }
+        check(worst < 6000, "every 2 m row piece within budget (most tris)", double(worst));
+        const redline::MeshData tall = buildCropPiece(CropLook::CornTassel, 0.76f, 1, 0, 0);
+        check(tall.bounds.max.y > 2.3f && tall.bounds.max.y < 3.0f, "grown corn stands ~2.6 m (m)", tall.bounds.max.y);
+
+        // Pieces on a real field: on the ground, inside the field.
+        if (corn.valid()) {
+            const glm::vec2 c = (corn.cellMin + corn.cellMax) * 0.5f;
+            size_t pieces = 0, outside = 0, floating = 0;
+            double ms = 0.0;
+            int tiles = 0;
+            std::vector<CropField::Piece> out;
+            for (int tz = -3; tz <= 3; ++tz)
+                for (int tx = -3; tx <= 3; ++tx) {
+                    const int ix = int(std::floor((c.x - world.origin().x) / CropField::kTile)) + tx;
+                    const int iz = int(std::floor((c.y - world.origin().y) / CropField::kTile)) + tz;
+                    const auto a = std::chrono::steady_clock::now();
+                    CropField::tilePieces(world, ix, iz, 210.0f, out);
+                    ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
+                    ++tiles;
+                    for (const CropField::Piece& p : out) {
+                        ++pieces;
+                        const glm::vec3 mid = p.origin + p.basis[0] * 1.0f + p.basis[2] * 0.2f;
+                        outside += !farms.fieldAt({mid.x, mid.z}).valid() || world.roads().onCorridor({mid.x, mid.z}, 0.0f);
+                        floating += std::abs(p.origin.y - groundAt(world, {p.origin.x, p.origin.z})) > 0.35f;
+                    }
+                }
+            std::printf("  a corn field in July: %zu pieces in %d tiles, %.2f ms a tile\n", pieces, tiles, ms / double(tiles));
+            check(pieces > 1000, "a field is full of rows (pieces in 112 m square)", double(pieces));
+            check(outside == 0, "every piece inside its field, none on a road (outside)", double(outside));
+            check(floating == 0, "the rows stand on the ground (floating or sunk)", double(floating));
+            check(ms / double(tiles) < 4.0, "laying out a tile of field is quick (ms)", ms / double(tiles));
+            const int bx = world.blockX(c.x), bz = world.blockZ(c.y);
+            const auto a = std::chrono::steady_clock::now();
+            const redline::MeshData sheet = buildCropSheet(world, bx, bz, 210.0f);
+            const double sheetMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
+            const redline::MeshData winter = buildCropSheet(world, bx, bz, 120.0f);
+            std::printf("  its far canopy: %zu tris in July (%.1f ms), %zu tris in early May\n", sheet.indices.size() / 3, sheetMs, winter.indices.size() / 3);
+            check(!farms.fieldBlock(bx, bz) || (sheet.indices.size() > 300 && sheet.indices.size() / 3 < 12000), "the far canopy of a corn block (tris)",
+                  double(sheet.indices.size() / 3));
+            check(sheetMs < 20.0, "and is quick to build (ms)", sheetMs);
+        }
+        // Nothing else grows in a field: no meadow grass, undergrowth or rocks.
+        size_t grassy = 0, samples = 0;
+        Random rng(77);
+        for (const CellCount& c : cells) {
+            if (samples > 2000)
+                break;
+            for (int k = 0; k < 20; ++k) {
+                const glm::vec2 p = c.centre + glm::vec2(rng.range(-150.0f, 150.0f), rng.range(-150.0f, 150.0f));
+                if (!farms.fieldAt(p).valid())
+                    continue;
+                float h = 0.0f;
+                grassy += grassAmount(world, p, h) > 0.0f;
+                ++samples;
+            }
+        }
+        check(samples > 200 && grassy == 0, "no meadow grass in the fields (grassy samples)", double(grassy));
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll tree checks passed\n", g_failures);

@@ -10,6 +10,7 @@
 #include "coast/CoastFeatures.h"
 #include "trees/CityGreen.h"
 #include "trees/Coast.h"
+#include "trees/Fields.h"
 #include "roads/RoadNetwork.h"
 #include "wild/WildCountry.h"
 
@@ -132,6 +133,32 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
             return; // brought down: gone from the woods
         out.push_back(s);
     };
+    // Farmland (trees/Fields.h): no trees in the fields; along the grass
+    // headlands round them, here and there a fencerow of open-grown trees
+    // (left standing when the prairie was broken, or grown up along an old fence).
+    const Farmland& farms = farmland(w);
+    const bool field = farms.fieldBlock(b.bx, b.bz);
+    if (field || cover <= 0.05f) {
+        const float rw = w.roadWidth();
+        auto fencerow = [&](glm::vec2 a, glm::vec2 c, int first) {
+            Random fr(hashOf(b.seed, 0xFE7C, first));
+            if (!fr.chance(0.5f))
+                return; // most field edges are open
+            const float len = glm::length(c - a);
+            const glm::vec2 dir = (c - a) / len, side{-dir.y, dir.x};
+            const float gaps = fr.range(0.1f, 0.45f);
+            int k = 0;
+            for (float t = fr.range(0.0f, 9.0f); t < len; t += fr.range(6.0f, 15.0f), ++k)
+                if (!fr.chance(gaps))
+                    plant(a + dir * t + side * fr.range(-2.0f, 2.0f), fr, first + k);
+        };
+        if (farms.laneIsHeadland(b.bx, b.bz, 1))
+            fencerow({b.x0 - rw * 0.5f, b.z0 + 1.0f}, {b.x0 - rw * 0.5f, b.z1 - 1.0f}, 5000);
+        if (farms.laneIsHeadland(b.bx, b.bz, 0))
+            fencerow({b.x0 + 1.0f, b.z0 - rw * 0.5f}, {b.x1 - 1.0f, b.z0 - rw * 0.5f}, 6000);
+    }
+    if (field)
+        return; // nothing else on a ploughed field
     for (int i = 0; i < count; ++i) {
         const glm::vec2 p{rng.range(b.x0 + 2.0f, b.x1 - 2.0f), rng.range(b.z0 + 2.0f, b.z1 - 2.0f)};
         plant(p, rng, i);

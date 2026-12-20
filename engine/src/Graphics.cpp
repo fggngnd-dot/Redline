@@ -683,7 +683,7 @@ void Renderer::pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector
             continue;
         if (c == 0 ? d.shadowProxy : d.hasProxy)
             continue; // the nearest cascade gets the real mesh, the rest its stand-in
-        if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFurShellDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
+        if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFurShellDraw(d.params) || isCropSheetDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
             continue;
         // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
         const glm::vec3 size = d.bounds.max - d.bounds.min;

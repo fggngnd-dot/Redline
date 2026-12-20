@@ -567,7 +567,9 @@ float3 treeBend(float3 worldPos, float3 origin, float4 params, float time)
     gust *= (1.0 + 1.5 * treeGust(params)) * (1.0 - 0.35 * load);
     float phase = frac(dot(origin.xz, float2(0.137, 0.071))) * 6.2832;
     float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
-    float h = max(rel.y, 0.0) * 0.1;
+    // Flag 32768: a crop row (trees/Crops.h): stalks a few metres tall bend
+    // like a tree's top does, so its height counts for more.
+    float h = max(rel.y, 0.0) * ((drawFlags(params) & 32768u) != 0u ? 0.42 : 0.1);
     float lean = (0.012 * s + 0.0022 * s * s) * gust * swing * h * h;
     float3 bent = rel + float3(dir.x, 0.0, dir.y) * min(lean, len * 0.35);
     float reach = length(rel.xz);
@@ -1452,6 +1454,11 @@ LitOut LitPS(LitVSOut i)
         float b = (kBayer[q.y * 4u + q.x] + 0.5) / 16.0;
         if (i.fade > 0.0 ? b >= i.fade : b < -i.fade) discard;
     }
+    // A far crop sheet (flag 16384, trees/Crops.h) gives way to the real plants
+    // near the camera: gone inside params.x metres, thinning in over params.y.
+    if ((((uint)(max(drawParams.w, 0.0) + 0.5)) & 16384u) != 0u &&
+        hash12(floor(i.svPos.xy) + float2(17.0, 3.0)) > smoothstep(drawParams.x - drawParams.y, drawParams.x, length((gCameraPos - P).xz)))
+        discard;
     bool grassDraw = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 128u) != 0u;
     // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
     if (grassDraw &&
@@ -1472,6 +1479,17 @@ LitOut LitPS(LitVSOut i)
     }
 
     float3 albedo = i.albedo;
+    // A far crop sheet's rows (params.z: row spacing, + rows along X, - along Z)
+    // and the leafy unevenness of a canopy, fading out before the stripes alias.
+    if ((((uint)(max(drawParams.w, 0.0) + 0.5)) & 16384u) != 0u && abs(drawParams.z) > 0.01) {
+        float across = drawParams.z > 0.0 ? P.z : P.x;
+        float sp = abs(drawParams.z);
+        float fw = fwidth(across) / sp;
+        float rows = 0.5 + 0.5 * cos(across / sp * 6.2832);
+        albedo *= lerp(0.72 + 0.4 * rows, 1.0, smoothstep(0.25, 0.6, fw));
+        albedo *= 0.8 + 0.35 * valueNoise(P.xz * 1.7) * (1.0 - smoothstep(0.3, 1.5, fwidth(P.x)));
+        albedo *= 0.9 + 0.2 * valueNoise(P.xz * 0.12);
+    }
     float roughness = 0.75;
     float metal = 0.0;
     float f0s = 0.04;
@@ -1756,7 +1774,8 @@ LitOut LitPS(LitVSOut i)
         float lush = saturate(i.rawColor.g);
         float floorW = saturate(i.rawColor.b);
         int layerPair = (int)(i.uv.x + 0.5);
-        int rockL = layerPair % 256, sandL = layerPair / 256;
+        int rockL = layerPair % 256, sandL = (layerPair / 256) % 256;
+        int soilL = layerPair / 65536; // ploughed fields' soil (trees/Fields.h)
         float2 guv = P.xz;
         float2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
         float3 gA = float3(0.16, 0.24, 0.08), rA = float3(0.30, 0.29, 0.27), sA = float3(0.62, 0.55, 0.42);
@@ -1800,6 +1819,25 @@ LitOut LitPS(LitVSOut i)
             litter = lerp(litter, float3(0.045, 0.06, 0.028), smoothstep(250.0, 700.0, length(P - gCameraPos)));
             gA = lerp(gA, litter, fw);
             gM.g = lerp(gM.g, 0.95, fw);
+        }
+        // A ploughed field (trees/Fields.h): colour.b below zero, -1 with the
+        // rows along X, -2 along Z. Turned soil, its tracks along the rows,
+        // patchy with damp and dry, darker and shinier after rain.
+        float soilW = saturate(-i.rawColor.b);
+        if (soilW > 0.0) {
+            bool rowsZ = i.rawColor.b < -1.5;
+            float2 suv = rowsZ ? P.zx : P.xz;
+            float3 soA = float3(0.13, 0.095, 0.07), soM = float3(1.0, 0.9, 0.0);
+            float2 soN = float2(0.0, 0.0);
+            if (gIndoorInfo.y > 0.5 && soilL > 0) {
+                sampleSet(soilL, suv, soA, soN, soM);
+                soN = rowsZ ? soN.yx : soN;
+            }
+            soA *= (0.8 + 0.4 * valueNoise(P.xz * 0.018)) * (0.9 + 0.2 * valueNoise(P.xz * 0.13));
+            soA *= lerp(1.0, 0.55, gWetness);
+            gA = lerp(gA, soA, soilW);
+            gN = lerp(gN, soN, soilW);
+            gM = lerp(gM, float3(soM.r, lerp(soM.g, 0.35, gWetness), soM.b), soilW);
         }
         // Rocky ground is mottled by lichen and weather at a scale the photo can't hold,
         // a far bigger repeat of the rock hides its tiling on the mountainsides,

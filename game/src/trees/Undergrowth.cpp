@@ -10,6 +10,7 @@
 #include "trees/CityGreen.h"
 #include "trees/CityPlants.h"
 #include "trees/CoastPlants.h"
+#include "trees/Fields.h"
 #include "roads/RoadNetwork.h"
 #include "trees/TreeField.h"
 #include "trees/TreeSpots.h"
@@ -226,6 +227,7 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
     const CoastGrid coastGrid = nearSaltCoast(w, mid) && w.island().heightAt(mid) < 90.0f ? CoastGrid(w, ground, hi) : CoastGrid();
     const bool coastal = coastGrid.any();
     const float area = (b.x1 - ground.x) * (b.z1 - ground.y) / ((b.x1 - b.x0) * (b.z1 - b.z0));
+    const Farmland& fields = farmland(w);
     auto fits = [&](glm::vec2 p, float& h, float keepClear) {
         if (p.x < ground.x + 0.3f || p.y < ground.y + 0.3f || p.x > b.x1 - 0.3f || p.y > b.z1 - 0.3f)
             return false;
@@ -234,6 +236,8 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
             return false;
         if (wild.trailDistance(p) < 1.6f || wild.nearPoi(p, 2.0f) || w.roads().onCorridor(p, 2.0f) || w.coast().clearing(p))
             return false;
+        if (fields.fieldAt(p).valid())
+            return false; // ploughed ground: the crops grow there (trees/Crops.h)
         if (coastal) { // sand, dunes, marsh and mangroves get the coast's own plants (coastPlantSpots)
             const CoastZone z = coastGrid.at(p).zone;
             if (z == CoastZone::Beach || z == CoastZone::Foredune || z == CoastZone::Marsh || z == CoastZone::KeyFringe ||
