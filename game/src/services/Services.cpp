@@ -122,6 +122,7 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_strips.clear();
     m_leaks.clear();
     m_carStillFor = m_doorTimer = 0.0f;
+    m_boxedOnAir = -1e9f; // a new chase gets its own "Out of the car!"
 }
 
 void EmergencyServices::standDown()
@@ -131,6 +132,7 @@ void EmergencyServices::standDown()
     if (m_stop.active())
         endStop(nullptr, m_time);
     m_complyTimer = m_arrestTimer = m_doorTimer = 0.0f;
+    m_boxedOnAir = -1e9f;
     m_block.staged = false;
     endRoadblock(m_time);
     for (Incident& i : m_incidents)

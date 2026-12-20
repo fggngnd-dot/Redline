@@ -442,8 +442,9 @@ int main()
         s4.pedestrians().hour = 23.5f;
         run(s4, 1.0f);
         std::vector<uint32_t> fighters;
-        for (int i = 0; i < 6; ++i)
-            if (const uint32_t id = s4.pedestrians().spawnSceneAt(*world, 4, s4.player().feet() + glm::vec3(float(i) * 20.0f, 0, 0)))
+        // (Each argument boils over a third to a half of the time: twelve so at least one does.)
+        for (int i = 0; i < 12; ++i)
+            if (const uint32_t id = s4.pedestrians().spawnSceneAt(*world, 4, s4.player().feet() + glm::vec3(float(i % 6) * 20.0f, 0, i < 6 ? 0.0f : 24.0f)))
                 for (const auto& p : s4.pedestrians().people())
                     if (p->scene == id)
                         fighters.push_back(p->id);
@@ -457,7 +458,13 @@ int main()
                     break;
                 }
         }
-        std::printf("    %d of 6 arguments ended in a shove\n", shoved);
+        if (std::getenv("AMBIENT_DEBUG"))
+            for (uint32_t id : fighters)
+                if (const Pedestrian* p = s4.pedestrians().find(id))
+                    std::printf("      fighter %u state %d scene %u resident %u activity %d\n", id, int(p->state), p->scene, p->resident, int(p->activity));
+                else
+                    std::printf("      fighter %u gone\n", id);
+        std::printf("    %d of 12 arguments ended in a shove\n", shoved);
         check(shoved >= 1, "an argument turned into a shove", shoved);
     }
 
