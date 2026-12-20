@@ -255,6 +255,113 @@ const std::vector<PedLook>& pedLooks()
     return looks;
 }
 
+// ---- Winter dress (S6) -----------------------------------------------------------
+
+float windChill(float tempC, float windMs)
+{
+    const float v = std::max(windMs, 0.0f) * 3.6f; // km/h
+    if (tempC > 10.0f || v < 4.8f)
+        return tempC;
+    const float p = std::pow(v, 0.16f);
+    return 13.12f + 0.6215f * tempC - 11.37f * p + 0.3965f * tempC * p;
+}
+
+DressTier dressTierFor(float feelsLikeC)
+{
+    if (feelsLikeC >= 18.0f) return DressTier::Warm;
+    if (feelsLikeC >= 10.0f) return DressTier::Mild;
+    if (feelsLikeC >= 2.0f) return DressTier::Cool;
+    if (feelsLikeC >= -7.0f) return DressTier::Cold;
+    return DressTier::Bitter;
+}
+
+void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
+{
+    CharacterLook& c = l.look;
+    Random rng(hashOf(0x5eed, int(seed & 0x7fffffff), int(seed >> 31)));
+    // Coats, hats and scarves in what Kaskaw actually wears in winter: black,
+    // navy, charcoal, camel and olive parkas, with the odd bright one; knits
+    // in every colour.
+    const glm::vec3 coats[] = {srgb(0.05f, 0.05f, 0.06f), srgb(0.07f, 0.09f, 0.16f), srgb(0.16f, 0.16f, 0.17f),
+                               srgb(0.24f, 0.17f, 0.11f), srgb(0.20f, 0.23f, 0.15f), srgb(0.40f, 0.07f, 0.07f),
+                               srgb(0.34f, 0.33f, 0.32f), srgb(0.10f, 0.22f, 0.30f)};
+    const glm::vec3 knits[] = {srgb(0.08f, 0.08f, 0.09f), srgb(0.55f, 0.09f, 0.10f), srgb(0.62f, 0.60f, 0.56f),
+                               srgb(0.10f, 0.14f, 0.30f), srgb(0.78f, 0.55f, 0.16f), srgb(0.30f, 0.32f, 0.20f),
+                               srgb(0.70f, 0.40f, 0.45f), srgb(0.22f, 0.40f, 0.42f)};
+    const glm::vec3 gloveCols[] = {srgb(0.04f, 0.04f, 0.04f), srgb(0.20f, 0.12f, 0.07f), srgb(0.30f, 0.30f, 0.32f)};
+    const int t = int(tier);
+    if (t <= int(DressTier::Mild)) {
+        if (t == int(DressTier::Mild))
+            c.shorts = false;
+        return;
+    }
+    c.shorts = false;
+    c.shortSleeves = false;
+    // How many layers by tier: chance of a proper coat, hat, scarf, gloves, boots.
+    const float pCoat[] = {0, 0, 0.35f, 0.9f, 1.0f};
+    const float pHat[] = {0, 0, 0.12f, 0.55f, 0.88f};
+    const float pScarf[] = {0, 0, 0.15f, 0.45f, 0.8f};
+    const float pGloves[] = {0, 0, 0.05f, 0.55f, 0.95f};
+    const float pBoots[] = {0, 0, 0.1f, 0.55f, 0.85f};
+    const float older = l.older ? 0.15f : 0.0f; // older people wrap up more
+    if (uniform) {
+        // Winter issue: a closed duty coat in the uniform's own colour, gloves,
+        // a knit cap when it's bitter. Hi-vis stays on top (jacket colour).
+        if (t >= int(DressTier::Cold)) {
+            c.coatLength = 0.3f;
+            c.coatClosed = true;
+            c.coat = c.wearsJacket ? c.jacket : c.shirt;
+            c.gloves = true;
+            c.gloveColor = gloveCols[0];
+            c.boots = true;
+            if (t == int(DressTier::Bitter) || rng.chance(0.4f)) {
+                c.hat = 1;
+                c.hatColor = c.pants * 0.8f;
+            }
+        } else {
+            c.wearsJacket = true;
+        }
+        return;
+    }
+    if (rng.chance(pCoat[t] + older)) {
+        // Parkas to the hip for most; wool coats to the knee for some (more
+        // often women and older people), puffers in between.
+        const float r = rng.range(0.0f, 1.0f);
+        const float longOdds = 0.25f + (l.female ? 0.15f : 0.0f) + older;
+        c.coatLength = r < longOdds ? rng.range(0.85f, 1.0f) : r < longOdds + 0.25f ? rng.range(0.5f, 0.65f) : rng.range(0.28f, 0.38f);
+        c.coat = coats[rng.range(0, 7)] * rng.range(0.9f, 1.1f);
+        c.coatClosed = rng.chance(t == int(DressTier::Bitter) ? 0.92f : t == int(DressTier::Cold) ? 0.7f : 0.35f);
+    } else {
+        c.wearsJacket = true; // at least a jacket
+    }
+    if (rng.chance(pHat[t] + older)) {
+        c.hat = c.coatLength > 0.0f && c.coatLength < 0.7f && rng.chance(t == int(DressTier::Bitter) ? 0.35f : 0.15f) ? 2 : 1;
+        c.hatColor = knits[rng.range(0, 7)];
+    }
+    if (rng.chance(pScarf[t] + older)) {
+        c.scarf = true;
+        c.scarfColor = rng.chance(0.3f) && c.hat == 1 ? c.hatColor : knits[rng.range(0, 7)]; // a matching set, sometimes
+    }
+    if (rng.chance(pGloves[t] + older)) {
+        c.gloves = true;
+        c.gloveColor = rng.chance(0.75f) ? gloveCols[rng.range(0, 2)] : (c.hat == 1 ? c.hatColor : knits[rng.range(0, 7)]);
+    }
+    if (rng.chance(pBoots[t] + older)) {
+        c.boots = true;
+        const glm::vec3 bootCols[] = {srgb(0.05f, 0.045f, 0.04f), srgb(0.36f, 0.22f, 0.11f), srgb(0.55f, 0.42f, 0.24f)};
+        c.shoes = bootCols[rng.range(0, 2)];
+        c.soles = c.shoes * 0.35f;
+    }
+}
+
+std::vector<PedLook> dressedLooks(DressTier tier)
+{
+    std::vector<PedLook> out = pedLooks();
+    for (size_t i = 0; i < out.size(); ++i)
+        dressForWeather(out[i], tier, hashOf(4242, int(i)), int(i) >= kCivilianLooks);
+    return out;
+}
+
 // ---- The system ---------------------------------------------------------------
 
 PedestrianSystem::PedestrianSystem(PhysicsWorld& physics) : m_physics(physics)

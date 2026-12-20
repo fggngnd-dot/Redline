@@ -154,6 +154,8 @@ struct CarModelData {
     glm::vec3 driverDoor{0.0f};          // car frame: where to stand to get in (outside the door)
     glm::vec3 halfExtents{0.0f};         // of the body box (car frame, around its centre)
     glm::vec3 center{0.0f};
+    // Tailpipe tips (car frame), where the exhaust leaves (winter S6: it steams in the cold). None: electric.
+    std::vector<glm::vec3> exhausts;
     // Emergency vehicles: the light bar's centre on the roof (car frame) and its half width.
     bool hasLightBar = false;
     glm::vec3 lightBar{0.0f};

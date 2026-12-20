@@ -160,6 +160,8 @@ add_library(RedlineGame STATIC
     src/weather/RoadGrip.cpp
     src/weather/IceMesh.cpp
     src/weather/LakeIce.cpp
+    src/weather/Breath.cpp
+    src/weather/BodyCold.cpp
     src/weather/LakeIceView.cpp
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
@@ -288,6 +290,9 @@ add_library(RedlineGame STATIC
     src/destruction/Structure.cpp
     src/destruction/Blast.cpp
     src/destruction/GlassSystem.cpp
+    src/destruction/PropKnocks.cpp
+    src/destruction/Spans.cpp
+    src/destruction/Spans.h
     src/destruction/GlassView.cpp
     src/destruction/BlastMarks.cpp
     src/destruction/Structure.h
