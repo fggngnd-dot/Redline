@@ -1,0 +1,5 @@
+# Lakefront Smooth 101.9: smooth jazz and soul
+station | name=Lakefront Smooth | dial=101.9 FM | dj=Sterling Hush | genre=Smooth jazz & soul | breaks=10 31 49 | ads=2 | links=0.35 | artist_gap=1800
+song | file=stations/lakefront/breakwater.mp3 | title=Breakwater Sunset | artist=Delbert Velour | length=193.84 | intro=10.43 | outro=177.39 | bpm=92 | energy=1 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)
+song | file=stations/lakefront/marina_bossa.mp3 | title=Marina Pity Bossa | artist=Brisa del Lago Quartet | length=189.5 | intro=7.06 | outro=176.47 | bpm=136 | energy=2 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)
+song | file=stations/lakefront/velvet_rope.mp3 | title=Velvet Rope | artist=Lorraine Satinwood | length=194.12 | intro=13.71 | outro=178.29 | bpm=70 | energy=1 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)

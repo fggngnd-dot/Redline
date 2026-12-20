@@ -162,6 +162,7 @@ int GameRadio::worldVoicesPlaying() const
 void GameRadio::update(const RadioInput& in, const std::vector<RadioEmitter>& emitters, float dt)
 {
     const float step = in.paused ? 0.0f : std::max(dt, 0.0f);
+    m_paused = in.paused;
     for (auto& c : m_clocks)
         c->advance(step, in.context);
 
@@ -181,7 +182,10 @@ void GameRadio::update(const RadioInput& in, const std::vector<RadioEmitter>& em
         }
         sync(m_car, m_carStation, false);
         m_car.voice->spatial = false;
-        m_car.voice->gain = 1.0f;
+        // The score can dip the car radio (story moments, high wanted levels):
+        // a smooth ~0.4 s glide to whatever GameMusic asks for.
+        m_duckNow += (m_duck - m_duckNow) * std::min(1.0f, step * 6.0f);
+        m_car.voice->gain = m_duckNow;
         m_car.voice->cutoffHz = 20000.0f;
         // A new record on your station: its name comes up.
         if (m_carStation >= 0) {

@@ -1,0 +1,5 @@
+# WKSW Kountry Kaskaw 91.9: honky-tonk, two-steps and waltzes
+station | name=WKSW Kountry Kaskaw | dial=91.9 FM | dj=Darla June Haybarn | genre=Country | breaks=12 31 49 | ads=3 | links=0.4 | artist_gap=1800
+song | file=stations/kaskaw/gravel_road.mp3 | title=Gravel Road Two-Step | artist=Darlene Fescue | length=178.2 | intro=8 | outro=168 | bpm=120 | energy=2 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)
+song | file=stations/kaskaw/last_call_silo.mp3 | title=Last Call at the Silo | artist=Earl Wainscott Jr. Jr. | length=182.21 | intro=7.5 | outro=172.5 | bpm=96 | energy=1 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)
+song | file=stations/kaskaw/truck_payment.mp3 | title=Ninety-Six Payments on a Pickup | artist=The Overdraft Brothers | length=177.82 | intro=5.85 | outro=169.76 | bpm=164 | energy=3 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)

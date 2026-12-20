@@ -1,0 +1,41 @@
+# tools/music: Redline's songs and score
+
+Everything here is free and runs from Python 3.11+. Nothing is synthesised in software: every note is
+played back from a recording of a real instrument, a real hardware synth or a real drum machine.
+
+```
+pip install numpy scipy mido soundfile pyloudnorm
+# plus ffmpeg on the PATH (Windows: winget install Gyan.FFmpeg)
+```
+
+On Windows, `band.bat` runs `redline_band.py` with the same arguments, e.g. `tools\music\band.bat render-all`.
+
+## Radio station songs
+
+1. **Get the instruments** (about 20 GB, once):
+   `python tools/music/fetch_band.py %USERPROFILE%\radio-instruments`
+   This clones the CC0 SFZ libraries (Karoryfer, Splendid Grand Piano, VSCO-2-CE, VCSL). With a Freesound
+   API key in the `FREESOUND_API_KEY` environment variable it also downloads the multisampled hardware
+   synths (Juno-6, Jupiter-4, JX-3P, JX-8P, SH-2, Minitaur, Mono/Poly, Chroma Polaris) and drum machines
+   (Behringer RD-6, Korg Mini Pops 45, a TR-808 kick). Only CC0 sounds are taken. Set
+   `REDLINE_INSTRUMENTS` to the folder if it is not `~/radio-instruments`.
+2. **Make the programs**: `python tools/music/programs.py` writes `programs/*.sfz` (key maps for the
+   libraries that ship without SFZ files, octave checked by ear-like pitch tracking).
+3. **Write or change a song**: each song is a short Python script in `songs/<station>/<id>.py` using
+   `compose.py` (chords, sections, grooves, bass lines, comping, melodies, humanising). Running it writes
+   `<id>.mid` (open it in LMMS, FL Studio or any DAW) and `<id>.toml` (which instrument plays each track
+   and the mix: gain, pan, EQ, amp, compressor, room).
+   If you edit the `.mid` by hand, do not run the `.py` again, or it overwrites your edit.
+4. **Render**: `python tools/music/redline_band.py render tools/music/songs/blueline/night_shift.toml`
+   or `render-all [--station blueline] [--jobs 2] [--missing]`. Each song becomes
+   `assets/sounds/stations/<station>/<id>.mp3` and its line in that station's `station.txt` (title,
+   artist, length, where the intro ends for the DJ, where the outro starts). `preview SONG.toml` writes a
+   quick listen beside the song. A job can need several GB of memory, so keep `--jobs` low on a 16 GB machine.
+5. **Credits**: `python tools/music/credits.py` rewrites `assets/sounds/stations/CREDITS.md`.
+
+MIDI markers the renderer understands: `intro_end`, `outro_start`, `fade`, `end`.
+
+## Score (reactive music)
+
+`instruments.py`, `score.py`, `fetch_samples.py` and the cue scripts (`heat.py`, `score_cues/`) build the
+stems for the in-game score; see `assets/sounds/score/README.md`. They share `sfz.py` and `programs/`.

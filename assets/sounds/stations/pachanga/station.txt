@@ -1,0 +1,5 @@
+# La Pachanga 103.5: salsa, cumbia and boleros
+station | name=La Pachanga | dial=103.5 FM | dj=Paco "El Volumen" Ruiz | genre=Latin | breaks=10 31 49 | ads=2 | links=0.4 | artist_gap=1800
+song | file=stations/pachanga/bolero_faro.mp3 | title=Bolero del Faro | artist=Amparo Lunares | length=184.4 | intro=12.97 | outro=168.65 | bpm=74 | energy=1 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)
+song | file=stations/pachanga/cumbia_lago.mp3 | title=Cumbia del Lago | artist=Los Primos del Muelle | length=181.55 | intro=10 | outro=170 | bpm=96 | energy=2 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)
+song | file=stations/pachanga/salsa_puente.mp3 | title=Salsa del Puente Levadizo | artist=Orquesta Aguacero | length=188.08 | intro=10.43 | outro=177.39 | bpm=184 | energy=3 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)

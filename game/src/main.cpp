@@ -455,6 +455,7 @@ bool writeRadioDemo(const std::string& path)
 //   --carry                    start carrying a black duffel bag (as after a bank job)
 //   --subtitles                start with subtitles on (the radio's words, the call log and what the police know; U toggles)
 //   --radio-demo FILE.wav      write a sample dispatcher callout through the radio to a WAV file, then quit
+//   --stations-demo FILE.wav   write a minute of the car radio (across the dial, then out past a shop radio), then quit
 //   --nowildlife               no animals or birds
 //   --poi K D                  start on foot D m in front of wild-country place K, facing it (0 Bass Ackwards
 //                              (D < 0: at its counter), 1 trailhead, 2 hunting stand, 3 cabin, 4 mine, 5 plane crash,
@@ -620,6 +621,7 @@ struct Options {
     std::string soundGapsDemo;
     std::string musicDemo;
     std::string radioDemo;
+    std::string stationsDemo;
     bool radio = true;
     bool subtitles = false;
     bool carry = false;
@@ -1242,6 +1244,8 @@ Options parseOptions(int argc, char** argv)
             o.carry = true;
         } else if (!std::strcmp(argv[i], "--radio-demo") && i + 1 < argc) {
             o.radioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--stations-demo") && i + 1 < argc) {
+            o.stationsDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--clock") && i + 1 < argc) {
             o.clock = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--nowildlife")) {
@@ -1505,6 +1509,11 @@ int run(int argc, char** argv)
     if (!opt.radioDemo.empty()) {
         const bool ok = writeRadioDemo(opt.radioDemo);
         redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.stationsDemo.empty()) {
+        const bool ok = sandbox::radio::renderRadioDemo(opt.stationsDemo);
+        redline::log::info(ok ? "Wrote " + opt.stationsDemo : "Could not write " + opt.stationsDemo);
         return ok ? 0 : 1;
     }
     if (!opt.musicDemo.empty()) {

@@ -137,8 +137,14 @@ public:
     const std::vector<StationInfo>& stations() const { return m_stations; }
     const std::vector<Spot>& ads() const { return m_ads; }
     const std::string& folder() const { return m_folder; }
-    // The full path of a recording named like a SoundBank clip.
-    std::string path(const std::string& file) const { return m_folder + "/" + file + ".flac"; }
+    // A piece's recording: "name.mp3" as written, or "name" = name.flac.
+    std::string path(const std::string& file) const { return m_folder + "/" + withExtension(file); }
+    static std::string withExtension(const std::string& file)
+    {
+        const auto dot = file.find_last_of('.');
+        const auto slash = file.find_last_of('/');
+        return (dot != std::string::npos && (slash == std::string::npos || dot > slash)) ? file : file + ".flac";
+    }
     // Problems found while loading (a missing file, a link longer than its intro...).
     const std::vector<std::string>& problems() const { return m_problems; }
 

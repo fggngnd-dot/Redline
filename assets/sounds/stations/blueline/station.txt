@@ -1,0 +1,5 @@
+# Blue Line Blues 88.5: Chicago-style electric blues, shuffles and slow burners
+station | name=Blue Line Blues | dial=88.5 FM | dj="Deacon" Ray Mudwater | genre=Blues | breaks=10 31 49 | ads=2 | links=0.35 | artist_gap=1800
+song | file=stations/blueline/bait_shop.mp3 | title=Boogie at the Bait Shop | artist=Lefty Two-Hands & the Minnows | length=193.05 | intro=6.49 | outro=181.62 | bpm=148 | energy=3 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)
+song | file=stations/blueline/night_shift.mp3 | title=Night Shift at the Rail Yard | artist=Rusty Hinge & the Third Shift | length=205.27 | intro=8.57 | outro=188.57 | bpm=112 | energy=2 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)
+song | file=stations/blueline/slow_train.mp3 | title=Slow Train to Ironback | artist=Odessa "Hard Luck" Pruitt | length=184.32 | intro=16.55 | outro=165.52 | bpm=58 | energy=1 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)

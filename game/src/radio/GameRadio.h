@@ -18,6 +18,7 @@
 #include "radio/RadioVoice.h"
 #include "radio/Station.h"
 
+#include <algorithm>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <memory>
@@ -76,6 +77,11 @@ public:
     void stepCarStation(int direction); // through the stations and "off"
     int carStation() const { return m_carStation; }
     bool carRadioOn() const { return m_inCar && m_carStation >= 0; }
+    // The car radio is on and can be heard (not paused, not dipped right out):
+    // the score fades itself out under it unless the moment needs the score.
+    bool audible() const { return carRadioOn() && !m_paused && m_duckNow > 0.05f; }
+    // The score asks the car radio to dip (1 = full, 0.25 = well under the score).
+    void setDuck(float gain) { m_duck = std::clamp(gain, 0.0f, 1.0f); }
     // The station a car comes on to (the same car always picks the same).
     int presetFor(uint32_t carId) const;
 
@@ -114,6 +120,8 @@ private:
     int m_carStation = -1;
     uint32_t m_carId = 0;
     bool m_inCar = false;
+    bool m_paused = false;
+    float m_duck = 1.0f, m_duckNow = 1.0f;
     // The car you got out of, still playing.
     struct Parked {
         uint32_t carId = 0;

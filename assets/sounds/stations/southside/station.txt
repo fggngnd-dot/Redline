@@ -1,0 +1,5 @@
+# Southside Static 96.3: hip-hop, boom bap to trap
+station | name=Southside Static | dial=96.3 FM | dj=Lil Static & MC Overdue | genre=Hip-hop | breaks=10 31 49 | ads=2 | links=0.45 | artist_gap=1800
+song | file=stations/southside/corner_store.mp3 | title=Corner Store Philosophy | artist=Professor Loosie | length=219.32 | intro=10.67 | outro=202.67 | bpm=90 | energy=2 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)
+song | file=stations/southside/lofi_lakeshore.mp3 | title=Lo-Fi on the Lakeshore | artist=Bedroom Budget Beats | length=216.76 | intro=11.71 | outro=199.02 | bpm=82 | energy=1 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)
+song | file=stations/southside/overdue.mp3 | title=Overdue on Everything | artist=Lil Late Fee | length=197.66 | intro=6.86 | outro=185.14 | bpm=140 | energy=3 | licence=Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)

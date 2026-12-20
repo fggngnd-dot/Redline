@@ -36,8 +36,11 @@ float toFloat(const std::string& s, float fallback)
 
 std::string lastPart(const std::string& file)
 {
+    // "stations/blueline/night_shift.mp3" -> "night_shift" (intro:<id> tags use it)
     const size_t slash = file.find_last_of('/');
-    return slash == std::string::npos ? file : file.substr(slash + 1);
+    std::string name = slash == std::string::npos ? file : file.substr(slash + 1);
+    const size_t dot = name.find_last_of('.');
+    return dot == std::string::npos ? name : name.substr(0, dot);
 }
 
 } // namespace
@@ -320,10 +323,10 @@ namespace {
 float lengthOf(const std::string& folder, const std::string& file, float given, std::vector<std::string>& problems)
 {
     namespace fs = std::filesystem;
-    const std::string path = folder + "/" + file + ".flac";
+    const std::string path = folder + "/" + RadioLibrary::withExtension(file);
     std::error_code ec;
     if (!fs::exists(path, ec)) {
-        problems.push_back("missing " + file + ".flac");
+        problems.push_back("missing " + RadioLibrary::withExtension(file));
         return 0.0f;
     }
     if (given > 0.0f)
