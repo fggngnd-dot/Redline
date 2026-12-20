@@ -148,6 +148,8 @@
 #include "city/CityView.h"
 #include "dice/DiceAudio.h"
 #include "dice/DiceView.h"
+#include "valuables/LootSystem.h"
+#include "valuables/LootView.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
@@ -425,6 +427,8 @@ bool writeRadioDemo(const std::string& path)
 //                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
+//   --loot-demo N              at frame N, a spread of valuables (gems, bullion, coins, jewelry, cash, papers) on the ground
+//                              in front of Teo, settling under the loot physics; --loot-demo-kind ID puts down one kind only
 //   --dice N M                 at frame N, a dice game at the nearest good spot with Teo beside it; M: 0 just watching,
 //                              1 he gets in and plays by himself, 2 a sore loser swings at him, 3 he walks away and gets
 //                              jumped, 4 the police scatter it, 5 the same as 1 on a stoop
@@ -694,6 +698,8 @@ struct Options {
     long crashDemo = -1;
     int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow
     long cityCrewAt = -1;
+    long lootDemoAt = -1; // --loot-demo N
+    std::string lootDemoKind; // --loot-demo-kind ID
     long diceAt = -1;    // --dice N M
     int diceMode = 0;
     bool hasDiceCam = false;
@@ -1181,6 +1187,10 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--dice") && i + 2 < argc) {
             o.diceAt = std::strtol(argv[++i], nullptr, 10);
             o.diceMode = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--loot-demo") && i + 1 < argc) {
+            o.lootDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--loot-demo-kind") && i + 1 < argc) {
+            o.lootDemoKind = argv[++i];
         } else if (!std::strcmp(argv[i], "--dice-cam") && i + 3 < argc) {
             o.hasDiceCam = true;
             for (float& v : o.diceCam)
@@ -1637,6 +1647,7 @@ int run(int argc, char** argv)
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
     sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
     sandbox::dice::registerDiceArt(textureLibrary); // banknotes
+    sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
     if (opt.textureSize > 0) {
@@ -2055,6 +2066,15 @@ int run(int argc, char** argv)
     // The hand-built places: doors, staff, hold-ups, homes to buy.
     std::unique_ptr<sandbox::PlaceSystem> places;
     std::unique_ptr<sandbox::PlacesView> placesView;
+    // Loose valuables (GemProject): gems, bullion, coins, jewelry, cash, papers, and what Teo carries.
+    sandbox::valuables::LootSystem loot(sandbox::valuables::catalogue());
+    sandbox::valuables::LootView lootView(sandbox::valuables::catalogue());
+    lootView.loadHud();
+    loot.setWorld(&sim.physics());
+    loot.onCash = [&places](int dollars) {
+        if (places)
+            places->addCash(dollars);
+    };
     // Wheelie's Tower: its lifts, landing doors, glass and furniture.
     // (One TowerSystem + TowerView per building with lifts.)
     std::vector<std::unique_ptr<sandbox::buildings::TowerSystem>> towers;
@@ -2126,8 +2146,10 @@ int run(int argc, char** argv)
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim, &phone](std::ostream& f) {
+        loot.reset(); // a new game: nothing taken, nothing carried
+        places->saveExtra = [&sim, &phone, &loot](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
+            loot.save(f);                    // valuables taken, the haul
             sim.body().save(f);
             sim.grid().save(f);              // the Blackout Sequence's progress
             sim.services().record().save(f); // fines owed, warrants
@@ -2138,8 +2160,8 @@ int run(int argc, char** argv)
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
         };
-        places->loadExtra = [&sim, &phone](const std::string& line) {
-            if (phone.loadLine(line))
+        places->loadExtra = [&sim, &phone, &loot](const std::string& line) {
+            if (phone.loadLine(line) || loot.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
@@ -4728,6 +4750,50 @@ int run(int argc, char** argv)
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             places->update(sim, placeIn, step);
+            {
+                // Loose valuables: the loot physics, E to take, G to drop.
+                sandbox::valuables::LootInput lootIn;
+                const bool onFootNow = !flying && !driving && sim.player().state() == sandbox::Player::State::OnFoot;
+                lootIn.onFoot = onFootNow;
+                lootIn.feet = sim.player().feet();
+                lootIn.viewPos = placeIn.viewPos;
+                lootIn.viewDir = placeIn.viewDir;
+                if (onFootNow && !places->interactKeyTaken()) {
+                    lootIn.take = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+                    lootIn.takeHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
+                    lootIn.drop = window.wasKeyPressed(redline::Key::G);
+                }
+                if (frame == opt.lootDemoAt) {
+                    // A spread on the ground in front of Teo: every family, a row each.
+                    const glm::vec3 feet = sim.player().feet();
+                    glm::vec3 fw = placeIn.viewDir;
+                    fw.y = 0.0f;
+                    fw = glm::length(fw) > 1e-3f ? glm::normalize(fw) : glm::vec3(0, 0, -1);
+                    const glm::vec3 side(-fw.z, 0.0f, fw.x);
+                    auto& cat = sandbox::valuables::catalogue();
+                    const float ground = feet.y;
+                    uint32_t seed = 77;
+                    if (!opt.lootDemoKind.empty()) {
+                        loot.scatter(cat.find(opt.lootDemoKind), 6, feet + fw * 1.2f + glm::vec3(0, ground - feet.y, 0), {0.25f, 0.25f}, seed);
+                    } else {
+                        using F = sandbox::valuables::Family;
+                        const F rows[] = {F::Gem, F::Metal, F::Coin, F::Jewelry, F::Cash, F::Paper, F::Gadget};
+                        for (int r = 0; r < 7; ++r) {
+                            std::vector<int> kinds = cat.ofFamily(rows[r]);
+                            const int n = std::min<int>(int(kinds.size()), rows[r] == F::Gem ? 24 : 8);
+                            for (int i = 0; i < n; ++i) {
+                                const int k = kinds[size_t((size_t(i) * kinds.size()) / size_t(std::max(n, 1)))];
+                                const float across = (float(i) - float(n - 1) * 0.5f) * (rows[r] == F::Gem ? 0.06f : 0.2f);
+                                sandbox::valuables::Pose p;
+                                p.position = feet + fw * (0.9f + 0.28f * float(r)) + side * across + glm::vec3(0.0f, 0.06f, 0.0f);
+                                p.rotation = glm::angleAxis(float(seed++ % 628) * 0.01f, glm::vec3(0, 1, 0));
+                                loot.spawn(k, p);
+                            }
+                        }
+                    }
+                }
+                loot.update(step, lootIn);
+            }
             for (auto& t : towers)
                 t->update(sim.player(), towerIn, step);
             if (collection) {
@@ -5602,6 +5668,7 @@ int run(int argc, char** argv)
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
+        lootView.draw(loot, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
         collectionView.draw(*world.world, story, viewPos, instances);
@@ -6002,6 +6069,7 @@ int run(int argc, char** argv)
         }
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud || dashNow);
+        lootView.drawHud(loot, renderer, size, flying || warming || hideHud || dashNow, !places->prompt().empty());
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->drawHud(*towers[i], renderer, size, flying || warming || hideHud || dashNow);
         if (collection)

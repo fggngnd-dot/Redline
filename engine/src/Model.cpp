@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -47,8 +48,12 @@ float linearToSrgb(float v)
 
 } // namespace
 
-bool loadGltfModel(const std::string& path, TextureLibrary& textures, MeshData& out, const ModelLoadOptions& opt,
-                   std::string* error)
+namespace {
+
+// Reads the file once; `part(nodeName)` says which part each node goes in
+// (-1 = left out). Fills one MeshData per part.
+bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<MeshData>& parts, size_t partCount,
+               const std::function<int(const std::string&)>& part, const ModelLoadOptions& opt, std::string* error)
 {
     auto fail = [&](const std::string& why) {
         if (error)
@@ -101,16 +106,15 @@ bool loadGltfModel(const std::string& path, TextureLibrary& textures, MeshData& 
             layerOf[m] = textures.add(d);
     }
 
-    MeshData result;
+    parts.assign(partCount, MeshData{});
     for (size_t n = 0; n < data->nodes_count; ++n) {
         const cgltf_node& node = data->nodes[n];
         if (!node.mesh)
             continue;
-        if (!opt.nodes.empty()) {
-            const std::string name = node.name ? node.name : "";
-            if (std::find(opt.nodes.begin(), opt.nodes.end(), name) == opt.nodes.end())
-                continue;
-        }
+        const int which = part(node.name ? node.name : "");
+        if (which < 0 || size_t(which) >= partCount)
+            continue;
+        MeshData& result = parts[size_t(which)];
         float world[16];
         cgltf_node_transform_world(&node, world);
         const glm::mat4 M = glm::make_mat4(world);
@@ -179,27 +183,71 @@ bool loadGltfModel(const std::string& path, TextureLibrary& textures, MeshData& 
             }
         }
     }
-    if (result.indices.empty())
-        return fail("no triangles in it");
-
-    for (const Vertex& v : result.vertices)
-        result.bounds.include(v.position);
-    glm::vec3 shift(0.0f);
-    if (opt.groundAtZero)
-        shift.y = -result.bounds.min.y;
-    if (opt.centerXZ) {
-        shift.x = -(result.bounds.min.x + result.bounds.max.x) * 0.5f;
-        shift.z = -(result.bounds.min.z + result.bounds.max.z) * 0.5f;
-    }
-    if (shift != glm::vec3(0.0f)) {
-        result.bounds = Bounds{};
-        for (Vertex& v : result.vertices) {
-            v.position += shift;
+    bool any = false;
+    for (MeshData& result : parts) {
+        if (result.indices.empty())
+            continue;
+        any = true;
+        for (const Vertex& v : result.vertices)
             result.bounds.include(v.position);
+        glm::vec3 shift(0.0f);
+        if (opt.groundAtZero)
+            shift.y = -result.bounds.min.y;
+        if (opt.centerXZ) {
+            shift.x = -(result.bounds.min.x + result.bounds.max.x) * 0.5f;
+            shift.z = -(result.bounds.min.z + result.bounds.max.z) * 0.5f;
+        }
+        if (shift != glm::vec3(0.0f)) {
+            result.bounds = Bounds{};
+            for (Vertex& v : result.vertices) {
+                v.position += shift;
+                result.bounds.include(v.position);
+            }
         }
     }
-    out = std::move(result);
+    if (!any)
+        return fail("no triangles in it");
     return true;
+}
+
+} // namespace
+
+bool loadGltfModel(const std::string& path, TextureLibrary& textures, MeshData& out, const ModelLoadOptions& opt,
+                   std::string* error)
+{
+    std::vector<MeshData> parts;
+    auto pick = [&](const std::string& name) {
+        return opt.nodes.empty() || std::find(opt.nodes.begin(), opt.nodes.end(), name) != opt.nodes.end() ? 0 : -1;
+    };
+    if (!loadParts(path, textures, parts, 1, pick, opt, error))
+        return false;
+    out = std::move(parts[0]);
+    return true;
+}
+
+bool loadGltfParts(const std::string& path, TextureLibrary& textures, std::vector<std::string>& names,
+                   std::vector<MeshData>& out, const ModelLoadOptions& opt, std::string* error)
+{
+    // Every node with a mesh is its own part, in file order (names may repeat: then they share one).
+    names.clear();
+    {
+        cgltf_options options{};
+        cgltf_data* data = nullptr;
+        if (fileExists(path) && cgltf_parse_file(&options, path.c_str(), &data) == cgltf_result_success) {
+            for (size_t n = 0; n < data->nodes_count; ++n)
+                if (data->nodes[n].mesh) {
+                    const std::string name = data->nodes[n].name ? data->nodes[n].name : "";
+                    if (std::find(names.begin(), names.end(), name) == names.end())
+                        names.push_back(name);
+                }
+            cgltf_free(data);
+        }
+    }
+    auto pick = [&](const std::string& name) {
+        const auto it = std::find(names.begin(), names.end(), name);
+        return it == names.end() ? -1 : int(it - names.begin());
+    };
+    return loadParts(path, textures, out, names.size(), pick, opt, error);
 }
 
 } // namespace redline
