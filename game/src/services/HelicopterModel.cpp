@@ -39,12 +39,13 @@ void fin(MeshBuilder& mb, const std::array<glm::vec2, 4>& zy, float half, const 
 
 } // namespace
 
-redline::MeshData body(bool army)
+redline::MeshData body(bool army, bool news)
 {
     MeshBuilder mb;
-    // The Guard's: olive drab over a darker belly and tail, no checkers.
-    const glm::vec3 kWhite = army ? glm::vec3(0.24f, 0.26f, 0.13f) : heli::kWhite;
-    const glm::vec3 kBlue = army ? glm::vec3(0.11f, 0.12f, 0.065f) : heli::kBlue;
+    // The Guard's: olive drab over a darker belly and tail, no checkers. Sky 7: white over
+    // the station's red, no checkers either.
+    const glm::vec3 kWhite = army ? glm::vec3(0.24f, 0.26f, 0.13f) : news ? glm::vec3(0.90f, 0.90f, 0.90f) : heli::kWhite;
+    const glm::vec3 kBlue = army ? glm::vec3(0.11f, 0.12f, 0.065f) : news ? glm::vec3(0.72f, 0.05f, 0.07f) : heli::kBlue;
     // The cabin and tail boom, nose to tail.
     mb.loft({{{0, -0.42f, 2.62f}, 0.1f, 0.08f, kWhite},
              {{0, -0.4f, 2.45f}, 0.42f, 0.3f, kWhite},
@@ -106,7 +107,7 @@ redline::MeshData body(bool army)
         mb.box({x - 0.1f, -1.4f, -0.1f}, {x + 0.1f, -1.37f, 0.5f}, kBlack, Material::Plain, false);
     }
     // The checkered band every Shy Town police car wears, along the boom.
-    for (int i = 0; i < (army ? 0 : 8); ++i)
+    for (int i = 0; i < (army || news ? 0 : 8); ++i)
         for (int row = 0; row < 2; ++row) {
             const float z = -2.95f - float(i) * 0.16f, r = 0.245f - float(i) * 0.0055f;
             const float y = 0.315f + float(i) * 0.0085f + (row ? 0.0f : -0.075f);

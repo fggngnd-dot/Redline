@@ -107,6 +107,11 @@ void addResponderLooks(std::vector<PedLook>& out)
         {"caucasian-male-young", false, srgb(0.80f, 0.61f, 0.48f), srgb(0.20f, 0.14f, 0.09f), 0.0f, 4, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
         {"african-male-young", false, srgb(0.40f, 0.27f, 0.18f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
         {"caucasian-female-young", true, srgb(0.83f, 0.64f, 0.52f), srgb(0.30f, 0.20f, 0.11f), 0.3f, 1, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
+        // KSHY-7 Eyewitless News: the reporters camera-ready in a blazer (burgundy over a white
+        // top; navy over a pale blue shirt), the camera operator in black.
+        {"african-female-young", true, srgb(0.47f, 0.32f, 0.22f), srgb(0.08f, 0.06f, 0.05f), 0.5f, 1, srgb(0.92f, 0.91f, 0.90f), srgb(0.42f, 0.07f, 0.12f), black, black, true, false},
+        {"caucasian-male-young", false, srgb(0.80f, 0.61f, 0.48f), srgb(0.25f, 0.17f, 0.10f), 0.0f, 3, srgb(0.70f, 0.78f, 0.88f), navy, srgb(0.22f, 0.22f, 0.25f), black, true, false},
+        {"caucasian-male-old", false, srgb(0.78f, 0.60f, 0.48f), srgb(0.30f, 0.29f, 0.28f), 0.0f, 4, black, black, srgb(0.10f, 0.10f, 0.11f), black, true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;

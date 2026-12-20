@@ -8,8 +8,8 @@
 // the animal control officer's catch pole, ComEdy line trucks' booms, bucket
 // and outriggers, the rats, their burrows and the baiter's bait, and the
 // building sites' excavators and contractors' trucks (dump bodies, mixer
-// drums, boom truck cranes), the medical examiner's cot and body bag, and
-// the mail carrier's satchel.
+// drums, boom truck cranes), the medical examiner's cot and body bag, the
+// mail carrier's satchel, and the news truck's mast, dish and tripod camera.
 
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
@@ -65,6 +65,10 @@ private:
     std::unordered_map<uint32_t, float> m_drumAngle; // by traffic agent id
     // The medical examiner's cot and body bag; the mail carrier's satchel.
     std::unique_ptr<redline::Mesh> m_cot, m_bodyBag, m_satchel;
+    // KSHY-7's live truck: the dish and mast base on the roof, a mast section (scaled up as it
+    // rises), the mast head; the camera on its tripod.
+    std::unique_ptr<redline::Mesh> m_dish, m_mastBase, m_mastSection, m_mastHead, m_tripod, m_tvCamera;
+    void drawNews(const Simulation& sim, float blend, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
     std::unique_ptr<redline::Mesh> m_busRed, m_busAmber, m_stopArm, m_armLamp;
     std::unique_ptr<redline::Mesh> m_trailer, m_trailerGate, m_mower, m_trimmer, m_blower;
     void buildYardMeshes();

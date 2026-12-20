@@ -590,6 +590,17 @@ std::vector<CarDesign> makeCatalogue()
         d.roofBack = 5.45f; d.backlightBase = 5.56f;
         list.push_back(d);
     }
+    { // KSHY-7 Eyewitless News's live truck (city/NewsCrews.cpp): the kennel van's box van with
+      // a microwave dish and a telescoping mast on the roof (drawn by the game so the mast can rise).
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.livery == Livery::AnimalControl)
+                d = e;
+        d.make = "Fraud";
+        d.model = "E-350 Live Truck";
+        d.livery = Livery::News;
+        list.push_back(d);
+    }
     { // A conventional (Type C) school bus: the medium-duty cab's hood and windshield with the
       // bus body over and behind it (the body's a kit, below). The line truck's chassis and handling.
         CarDesign d = rollback;
@@ -2130,6 +2141,8 @@ const glm::vec3 kComEdyNavy{0.05f, 0.12f, 0.30f};
 const glm::vec3 kBuildYellow{0.93f, 0.68f, 0.05f}, kMixRed{0.72f, 0.06f, 0.05f};
 // The medical examiner's silver band; the mail truck's stripes.
 const glm::vec3 kExamSilver{0.62f, 0.64f, 0.67f}, kMailBlue{0.07f, 0.16f, 0.42f}, kMailRed{0.78f, 0.08f, 0.10f};
+// KSHY-7's red swoosh and blue band.
+const glm::vec3 kNewsRed{0.80f, 0.05f, 0.07f}, kNewsBlue{0.04f, 0.14f, 0.45f};
 
 // Paints the scheme into the body's own vertices (paint is the vertex colour
 // times the instance's paint, which is white for these).
@@ -2146,9 +2159,7 @@ void paintLivery(MeshData& m, const CarDesign& d)
         Material mat = Material(uint32_t(v.material + 0.5f));
         const bool apcBox = d.livery == Livery::ArmyApc && mat == Material::CarGlass &&
                             (p.z < half - 2.2f || p.y > d.beltFront + 0.38f); // armour: slit windows up front only
-        if (apcBox || ((d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
-             d.livery == Livery::Mail) &&
-            mat == Material::CarGlass && p.z < half - 2.75f)) {
+        if (apcBox || ((d.livery == Livery::Ambulance || boxVanLivery(d.livery)) && mat == Material::CarGlass && p.z < half - 2.75f)) {
             // The patient box behind the cab: painted panels, not glass.
             v.material = float(uint32_t(Material::Paint));
             v.color = glm::vec3(1.0f);
@@ -2214,6 +2225,20 @@ void paintLivery(MeshData& m, const CarDesign& d)
             if ((side || (std::abs(v.normal.z) > 0.6f && v.normal.z < 0.0f)) && p.y > 0.62f && p.y < 0.80f)
                 c = p.y > 0.71f ? kMailRed : kMailBlue;
             break;
+        case Livery::News: {
+            // A red swoosh that sweeps up along the box toward the back, over a straight blue band,
+            // on both sides and round the back doors.
+            const bool back = std::abs(v.normal.z) > 0.6f && v.normal.z < 0.0f;
+            if (side || back) {
+                const float t = side ? std::clamp((-p.z + half) / std::max(d.length, 1.0f), 0.0f, 1.0f) : 0.9f; // 0 at the nose .. 1 at the tail
+                const float swoosh = belt - 0.05f + t * t * 0.55f;
+                if (p.y > swoosh && p.y < swoosh + 0.22f + t * 0.1f)
+                    c = kNewsRed;
+                else if (p.y > belt - 0.42f && p.y < belt - 0.30f)
+                    c = kNewsBlue;
+            }
+            break;
+        }
         case Livery::BoomTruck:
             if (side && p.y > belt - 0.32f && p.y < belt - 0.18f)
                 c = kBuildYellow;
@@ -2683,8 +2708,7 @@ CarModelData buildCarModel(const CarDesign& d)
     CarModelData out;
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
     // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
-    const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl ||
-                                d.livery == Livery::Coroner || d.livery == Livery::Mail;
+    const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || boxVanLivery(d.livery);
     out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
@@ -2711,8 +2735,7 @@ CarModelData buildCarModel(const CarDesign& d)
         addWipers(mb, d, b, dress);
         addFrontAndRear(mb, d, g, seed);
         addDoorHandles(mb, d, b, fine, g);
-        if (d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
-            d.livery == Livery::Mail) {
+        if (d.livery == Livery::Ambulance || boxVanLivery(d.livery)) {
             // The patient box's "windows" are painted panels: back into the body with them.
             MeshData& gm = glass.data();
             std::vector<uint32_t> keep;

@@ -5,7 +5,9 @@
 #include "Places.h"
 #include "Services.h"
 #include "../Random.h"
+#include "../ShyTown.h"
 #include "../Streets.h"
+#include "../map/MapPlaces.h"
 
 #include <algorithm>
 #include <array>
@@ -43,6 +45,26 @@ bool sees(const PhysicsWorld& physics, const glm::vec3& eye, const glm::vec3& to
 
 } // namespace
 
+// Where Sky 7 would go: the chase Air One is on (from three stars), or a building fire that's
+// gone to a second alarm (the biggest, by alarm).
+bool EmergencyServices::newsStory(glm::vec3& where) const
+{
+    using P = AirUnit::Phase;
+    if (m_wanted.active() && m_wanted.stars() >= 3 && (m_air.phase == P::Enroute || m_air.phase == P::OnStation)) {
+        where = m_wanted.lastKnown();
+        return true;
+    }
+    int best = 1;
+    bool found = false;
+    for (const Incident& i : m_incidents)
+        if (!i.closed && i.type == Incident::Type::Fire && i.structureFire && i.alarm > best) {
+            best = i.alarm;
+            where = i.position;
+            found = true;
+        }
+    return found;
+}
+
 void EmergencyServices::callAir(AirUnit& a, const World& w, const PlayerStatus& player)
 {
     // Dev menu, flags and checks: overhead right now.
@@ -65,7 +87,32 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
                                 float time, float dt, ServiceEvents& out)
 {
     using P = AirUnit::Phase;
-    const std::string name = a.army ? "Guard Six" : "Air One";
+    const std::string name = a.army ? "Guard Six" : a.news ? "Sky 7" : "Air One";
+    if (!a.based && a.news) {
+        // Sky 7 lives at O'Scare Airport (the station's hangar on the general aviation side).
+        glm::vec2 at{0.0f};
+        bool found = false;
+        for (const map::DraftPlace& d : map::draftPlaces())
+            if (!found && std::string(d.name).find("O'Scare") != std::string::npos && std::string(d.type) == "Airport") {
+                at = shytown::toWorld(d.map, w.origin()) + glm::vec2(140.0f, -90.0f);
+                found = true;
+            }
+        if (!found) {
+            // No airport on this map: a pad well off the police station's roof.
+            for (const Station& s : services::stations(w))
+                if (s.kind == StationKind::Police) {
+                    at = s.door + glm::vec2(260.0f, 0.0f);
+                    found = true;
+                    break;
+                }
+        }
+        if (!found)
+            return;
+        a.pad = {at.x, w.groundHeight(at) + 1.5f, at.y};
+        a.based = true;
+        a.position = a.previousPosition = a.pad;
+        a.yaw = a.previousYaw = 0.0f;
+    }
     if (!a.based) {
         // Air One: the roof behind the 1st District. Guard Six: the pad on the parade ground at Fort Ironclad.
         const Station* home = nullptr;
@@ -84,7 +131,7 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
     }
     const glm::vec2 me = xz(player.feet);
     // On the station's roof, once there's a roof to stand on.
-    if (!a.army && glm::length(xz(a.pad) - me) < 180.0f && std::fmod(time, 2.0f) < dt) {
+    if (!a.army && !a.news && glm::length(xz(a.pad) - me) < 180.0f && std::fmod(time, 2.0f) < dt) {
         a.pad.y = topAt(w, physics, xz(a.pad), me) + 1.5f;
         if (a.phase == P::Parked || a.phase == P::SpoolUp)
             a.position.y = a.previousPosition.y = a.pad.y;
@@ -104,21 +151,26 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
     };
 
     // ---- Up and down again ----
-    const bool wantedUp = airSupport && m_wanted.active() && m_wanted.stars() >= (a.army ? WantedLevel::kArmyStars : 3);
+    // Sky 7 goes where the story is: Air One's chase, or a big fire.
+    glm::vec3 story{0.0f};
+    const bool newsUp = a.news && newsChopper && newsStory(story);
+    const bool wantedUp = a.news ? newsUp : airSupport && m_wanted.active() && m_wanted.stars() >= (a.army ? WantedLevel::kArmyStars : 3);
     switch (a.phase) {
     case P::Parked:
         a.rotor = std::max(0.0f, a.rotor - dt / 25.0f);
         if (wantedUp && time >= a.nextAt && m_mode != DispatchMode::Down) {
             if (windy) {
                 a.nextAt = time + 120.0f;
-                dispatchSays(time + 2.0f, a.army ? "Be advised, the Guard can't fly, high winds." : "Be advised, air support is grounded, high winds.");
+                if (!a.news)
+                    dispatchSays(time + 2.0f, a.army ? "Be advised, the Guard can't fly, high winds." : "Be advised, air support is grounded, high winds.");
                 break;
             }
             go(P::SpoolUp);
             a.fuel = AirUnit::kFuel;
             a.top = a.pad.y;
-            dispatchSays(time + (a.army ? 4.0f : 2.0f), a.army ? "Guard Six is spinning up at Fort Ironclad. Gunship inbound."
-                                                                : "Air One is spooling up at the 1st District.");
+            if (!a.news)
+                dispatchSays(time + (a.army ? 4.0f : 2.0f), a.army ? "Guard Six is spinning up at Fort Ironclad. Gunship inbound."
+                                                                    : "Air One is spooling up at the 1st District.");
         }
         break;
     case P::SpoolUp:
@@ -133,18 +185,19 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
     case P::Enroute:
         if (!wantedUp || windy) {
             go(P::Returning);
-        } else if (glm::length(xz(a.position) - xz(m_wanted.lastKnown())) < 130.0f) {
+        } else if (glm::length(xz(a.position) - xz(a.news ? story : m_wanted.lastKnown())) < (a.news ? 200.0f : 130.0f)) {
             go(P::OnStation);
-            a.lightAim = a.previousLightAim = m_wanted.lastKnown();
-            dispatchSays(time, a.army ? "Guard Six is on station. Weapons free." : "Air One is overhead.", false, true);
+            a.lightAim = a.previousLightAim = a.news ? story : m_wanted.lastKnown();
+            if (!a.news)
+                dispatchSays(time, a.army ? "Guard Six is on station. Weapons free." : "Air One is overhead.", false, true);
         }
         break;
     case P::OnStation:
         a.fuel -= dt;
-        if (!airSupport || !m_wanted.active() || windy || a.fuel <= 0.0f) {
+        if (a.news ? !newsUp || windy || a.fuel <= 0.0f : !airSupport || !m_wanted.active() || windy || a.fuel <= 0.0f) {
             go(P::Returning);
             a.nextAt = time + AirUnit::kRefuel;
-            if (m_wanted.active())
+            if (m_wanted.active() && !a.news)
                 dispatchSays(time, windy ? name + " is breaking off, the wind's too high."
                                          : name + " is low on fuel and heading back." +
                                                (a.army ? std::string() : std::string(" Ground units, you're on your own.")),
@@ -163,7 +216,7 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
     // ---- What the crew can see ----
     const bool dark = player.daylight < 0.3f;
     bool seen = false;
-    if (a.phase == P::OnStation) {
+    if (a.phase == P::OnStation && !a.news) {
         const glm::vec3 eye = a.position - glm::vec3(0.0f, 1.2f, 0.0f);
         const glm::vec3 to = player.chest + glm::vec3(0.0f, player.car ? 0.6f : 0.4f, 0.0f);
         bool clear = false;
@@ -198,7 +251,7 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
         m_wanted.sighting(player.feet, time, player.description);
     }
     a.eyesOn = seen || (had && time - a.lastSaw < 2.5f);
-    if (a.phase == P::OnStation && m_wanted.active()) {
+    if (a.phase == P::OnStation && m_wanted.active() && !a.news) {
         if (a.eyesOn && time - a.saidAt > (had ? (a.army ? 30.0f : 17.0f) : 6.0f) && !(a.army && m_air.eyesOn)) {
             a.saidAt = time;
             const services::StreetTravel st = services::streetTravel(w, player.feet, player.velocity);
@@ -224,8 +277,8 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
     const glm::vec3 lead = a.eyesOn ? glm::vec3(0.0f) : glm::vec3(on.x, 0.0f, on.y);
 
     // ---- The searchlight ----
-    a.lightOn = dark && a.phase == P::OnStation;
-    if (a.phase == P::OnStation) {
+    a.lightOn = dark && a.phase == P::OnStation && !a.news;
+    if (a.phase == P::OnStation && !a.news) {
         glm::vec3 want = m_wanted.active() ? m_wanted.lastKnown() : player.feet;
         if (a.eyesOn) {
             want = player.feet + glm::vec3(player.velocity.x, 0.0f, player.velocity.z) * 0.25f;
@@ -243,11 +296,13 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
 
     // ---- Flying ----
     glm::vec2 goal = xz(a.pad);
-    float fastest = a.army ? 62.0f : 55.0f;
+    float fastest = a.army ? 62.0f : a.news ? 58.0f : 55.0f;
     if (a.phase == P::Enroute) {
-        goal = xz(m_wanted.lastKnown());
+        goal = xz(a.news ? story : m_wanted.lastKnown());
     } else if (a.phase == P::OnStation) {
-        const glm::vec3 c = a.eyesOn ? player.feet + player.velocity * 2.0f : m_wanted.lastKnown() + lead;
+        // (Sky 7's camera follows whatever Air One has; otherwise the story itself.)
+        const glm::vec3 c = a.news ? (m_air.eyesOn && m_wanted.active() ? player.feet + player.velocity * 2.0f : story)
+                            : a.eyesOn ? player.feet + player.velocity * 2.0f : m_wanted.lastKnown() + lead;
         auto spot = [&](float angle, float radius) { return glm::vec2(c.x, c.z) + glm::vec2(std::cos(angle), std::sin(angle)) * radius; };
         // Circling, but between towers most of a circle sees nothing but roofs: the
         // pilot keeps to the stretch of it that looks down into the street.
@@ -272,7 +327,9 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
             }
             float best = -1e9f, bestAngle = a.orbit, bestRadius = a.orbitRadius;
             // (The gunship keeps wider, and higher, than Air One: the two never share a circle.)
-            const std::array<float, 3> radii = a.army ? std::array<float, 3>{110.0f, 85.0f, 60.0f} : std::array<float, 3>{65.0f, 40.0f, 18.0f};
+            const std::array<float, 3> radii = a.army ? std::array<float, 3>{110.0f, 85.0f, 60.0f}
+                                               : a.news ? std::array<float, 3>{170.0f, 145.0f, 125.0f}
+                                                        : std::array<float, 3>{65.0f, 40.0f, 18.0f};
             for (float radius : radii)
                 for (int i = 0; i < 12; ++i) {
                     const float angle = a.orbit + float(i) * kPi / 6.0f;
@@ -308,12 +365,12 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
         a.top = std::max(a.top, topAt(w, physics, goal, me));
     }
     const float ground = w.groundHeight(xz(a.position));
-    const float wantY = landing ? a.pad.y : std::max(ground + (a.army ? 92.0f : 75.0f), a.top + (a.army ? 40.0f : 22.0f));
+    const float wantY = landing ? a.pad.y : std::max(ground + (a.army ? 92.0f : a.news ? 135.0f : 75.0f), a.top + (a.army ? 40.0f : a.news ? 50.0f : 22.0f));
     // Not high enough yet for what's ahead: climb first.
     if (!landing && a.position.y < a.top + 8.0f)
         fastest = a.position.y < a.top ? 0.0f : 10.0f;
     glm::vec2 wantV = off * (a.phase == P::OnStation ? 0.8f : 0.35f);
-    if (a.phase == P::OnStation && a.eyesOn)
+    if (a.phase == P::OnStation && (a.eyesOn || (a.news && m_air.eyesOn && m_wanted.active())))
         wantV += xz(player.velocity);
     if (const float s = glm::length(wantV); s > fastest)
         wantV *= fastest / s;

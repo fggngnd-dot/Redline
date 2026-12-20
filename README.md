@@ -94,6 +94,30 @@ Camera, news, social apps, rideshare and car delivery come in later milestones.
 ![Texting Ma on the Plumm Ego: two quick replies to pick from](docs/screenshots/phone-texts.jpg)
 ![On a call: Teo holds the phone to his ear and keeps walking](docs/screenshots/phone-call.jpg)
 
+## KSHY-7 Eyewitless News: a news crew at the scene
+
+When something near you is big enough (engines working a fire, two squads on a shooting, a bad
+accident with paramedics and police at it, for about a minute), the assignment desk at KSHY-7
+hears it on the scanner and sends a live truck: a white box van with the station's red swoosh, a
+dish and a telescoping microwave mast on the roof. It parks back from the scene, the mast goes up
+(the winch runs while it does), and two people get out: the photographer carries the camera and
+the sticks onto the sidewalk and sets up with the scene over the reporter's shoulder, and the
+reporter does a live hit on the mic, three lines said out loud by the same offline voices as the
+police radio (with subtitles if you're near enough to hear her over the scene): who she is and
+where, what happened, what the police or the fire department are saying, back to you. Then she's
+on the phone to the desk until the scene winds down, they pack up, the mast comes down and they
+go. Two reporters take turns: Lena Shaw and Dale Kowalczyk. One story at a time, and a few minutes
+between stories.
+
+The station's helicopter, Sky 7, flies from O'Scare Airport whenever Air One is up on a chase from
+three stars, or a building fire has gone to a second alarm. It circles higher and wider than the
+police machine, keeps out of its way, has no searchlight and says nothing on the radio.
+
+Dev menu: CITY SERVICES, "Send a news crew" and "Send Sky 7". Sandbox: `--news-at FRAME`
+(`--news-skip S` runs the game S seconds on at once so the crew is set up), `--news-air FRAME`,
+`--news-cam D A H`. Checked by RedlineCityServicesChecks (the truck, the mast,
+the camera, the three lines, the wrap; Sky 7 above and wider than Air One, no light).
+
 ## Water and boats
 
 Lake Kaskaw is one shared sea: the waves the boats ride are the waves you see, built from the wind
