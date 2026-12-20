@@ -108,9 +108,16 @@ public:
     DevMenu& dev() { return m_dev; }
     // Where the player is (for the pause screen), set by the game.
     void setLocation(const std::string& place) { m_location = place; }
+    // The mission in progress, for the pause screen's top-right card (empty title: none).
+    // `restart` (may be empty) backs its RESTART MISSION button.
+    struct PauseMission {
+        std::string heading, title, objective;
+        std::function<void()> restart;
+    };
+    void setPauseMission(PauseMission m) { m_mission = std::move(m); }
     // A short message in the corner (e.g. "Settings saved").
     void toast(const std::string& text) { m_toast = text; m_toastTime = 2.5f; }
-    // Screenshots and tests: show one screen and hold it (`menu`: intro, title, main, settings, pause, credits, dev).
+    // Screenshots and tests: show one screen and hold it (`menu`: intro, title, main, settings, pause, pausegame, credits, dev).
     void debugShow(const std::string& menu, int settingsTab, int row, float introTime);
 
     // UI scale for the current window size (1 at 1080p, times the UI scale setting).
@@ -185,6 +192,11 @@ private:
 
     std::vector<Entry> m_mainEntries, m_pauseEntries, m_confirmEntries, m_saveEntries;
     size_t m_mainSel = 1, m_pauseSel = 0, m_confirmSel = 1, m_saveSel = 0;
+    // The pause sidebar's GAME row opens a second list in its place (save, load, quit).
+    std::vector<Entry> m_pauseGameEntries;
+    size_t m_pauseGameSel = 0;
+    bool m_pauseGame = false;
+    PauseMission m_mission;
     GameHooks m_hooks;
     bool m_saving = false;          // the saves screen: saving (or loading)
     Screen m_savesReturn = Screen::Pause;

@@ -7042,6 +7042,28 @@ int run(int argc, char** argv)
             window.setTitle(fullTitle.c_str());
             frontEnd.setLocation(placeName(*world.world, flying ? camera.position : sim.player().feet()));
             {
+                // The pause screen's mission card (top right) and its RESTART MISSION.
+                sandbox::ui::FrontEnd::PauseMission pm;
+                if (missions && missions->active() && missions->current()) {
+                    const sandbox::story::Mission& m = *missions->current();
+                    pm.heading = m.kind == sandbox::story::MissionKind::Story ? "ACT " + std::to_string(std::max(1, m.act))
+                                                                              : std::string(sandbox::story::kindName(m.kind));
+                    for (char& ch : pm.heading)
+                        ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                    pm.title = m.title;
+                    for (char& ch : pm.title)
+                        ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                    pm.objective = missions->objective();
+                    const std::string id = m.id;
+                    pm.restart = [&missions, &sim, &story, id] {
+                        missions->abandon(sim, story);
+                        missions->goToStart(sim, id);
+                        missions->start(sim, story, id);
+                    };
+                }
+                frontEnd.setPauseMission(std::move(pm));
+            }
+            {
                 // For crash reports: where the player was and what the game was doing.
                 const glm::vec3 at = flying ? camera.position : sim.player().feet();
                 char where[160];
