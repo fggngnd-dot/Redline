@@ -675,6 +675,8 @@ private:
     bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
     // Into and out of the water (water milestone 5): after the physics step.
+    // Jump beside a parked car: climb over it (Player::clamberOver). True if he went.
+    bool tryClamber();
     void stepSwimming(const SimInput& input);
     bool m_toldBreath = false;
     std::unique_ptr<water::BoatSystem> m_boats;

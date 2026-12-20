@@ -1889,6 +1889,8 @@ void Simulation::step(const SimInput& rawInput)
     stepFight(input, m_fightGrab, false);
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
         input.jump = false; // (jump while guarding slips instead)
+    if (input.jump && tryClamber())
+        input.jump = false;
     m_player->step(input, kStep);
     m_combat->afterPlayer(*m_player, m_playerCar);
     m_combat->dummies().beforePhysics(kStep);
@@ -3434,6 +3436,96 @@ void Simulation::stepStealth(const SimInput& /*input*/)
         }
         }
     }
+}
+
+bool Simulation::tryClamber()
+{
+    if (m_playerCar || m_playerBoat || m_playerBike || m_player->state() != Player::State::OnFoot || m_player->clambering() ||
+        !m_player->body.canJump || m_player->body.frozen)
+        return false;
+    const glm::vec3 feet = m_player->feet();
+    const float yaw = m_player->yaw();
+    const glm::vec2 dir(std::sin(yaw), std::cos(yaw));
+    Car* best = nullptr;
+    float bestIn = 0.0f, bestOut = 0.0f;
+    for (const auto& car : m_cars->cars()) {
+        if (!car->vehicle || car.get() == m_playerCar)
+            continue;
+        const glm::vec3 p = car->current.position;
+        if (glm::length(glm::vec2(p.x - feet.x, p.z - feet.z)) > 7.0f)
+            continue;
+        if (glm::length(car->vehicle->state().velocity) > 1.0f)
+            continue; // only a car that's standing still
+        const CarModelData& md = m_carModels[size_t(car->model)];
+        // Where his line straight ahead goes into and out of its body box, on the flat (car frame).
+        const glm::quat inv = glm::inverse(car->current.rotation);
+        const glm::vec3 o = inv * (feet - p) - md.center;
+        const glm::vec3 d = inv * glm::vec3(dir.x, 0.0f, dir.y);
+        float t0 = -1e9f, t1 = 1e9f;
+        bool hit = true;
+        for (int k : {0, 2}) {
+            const float h = md.halfExtents[k] + 0.05f;
+            if (std::abs(d[k]) < 1e-4f) {
+                if (std::abs(o[k]) > h)
+                    hit = false;
+                continue;
+            }
+            float a = (-h - o[k]) / d[k], b = (h - o[k]) / d[k];
+            if (a > b)
+                std::swap(a, b);
+            t0 = std::max(t0, a);
+            t1 = std::min(t1, b);
+        }
+        if (!hit || t1 <= t0 || t0 < 0.0f || t0 > 0.9f || t1 - t0 > 3.4f)
+            continue; // not right in front of him, or the long way down its length
+        if (!best || t0 < bestIn) {
+            best = car.get();
+            bestIn = t0;
+            bestOut = t1;
+        }
+    }
+    static const bool debug = std::getenv("CLAMBER_DEBUG") != nullptr;
+    if (debug)
+        redline::log::info(std::string("clamber: car ") + (best ? "found" : "none") + " in " + std::to_string(bestIn) + " out " + std::to_string(bestOut));
+    if (!best)
+        return false;
+    // The top along his line: the highest point the rays find over its body.
+    float top = -1e9f, nearTop = -1e9f, farTop = -1e9f;
+    for (int i = 0; i <= 8; ++i) {
+        const float s = glm::mix(bestIn + 0.08f, bestOut - 0.08f, float(i) / 8.0f);
+        const glm::vec3 at(feet.x + dir.x * s, feet.y, feet.z + dir.y * s);
+        const RayHit h = m_physics->castRay(at + glm::vec3(0.0f, 3.0f, 0.0f), at - glm::vec3(0.0f, 0.2f, 0.0f), false);
+        if (!h.hit)
+            continue;
+        top = std::max(top, h.point.y);
+        if (i <= 1)
+            nearTop = std::max(nearTop, h.point.y);
+        if (i >= 7)
+            farTop = std::max(farTop, h.point.y);
+    }
+    const float rise = top - feet.y;
+    if (debug)
+        redline::log::info("clamber: rise " + std::to_string(rise));
+    if (rise < 0.45f || rise > 2.0f)
+        return false; // nothing to climb (a flattened wreck), or a van or truck too tall to get over
+    // Land a stride past the far side, on whatever's there.
+    const glm::vec3 land(feet.x + dir.x * (bestOut + 0.45f), feet.y, feet.z + dir.y * (bestOut + 0.45f));
+    const RayHit g = m_physics->castRay(land + glm::vec3(0.0f, 1.5f, 0.0f), land - glm::vec3(0.0f, 2.5f, 0.0f));
+    if (!g.hit || g.point.y > top - 0.3f || g.point.y < feet.y - 1.2f)
+        return false; // a wall or a drop on the other side
+    // A bonnet or boot (low and the same height across) gets slid over on a hip; a roof clambered over.
+    const bool low = rise < 1.25f;
+    const float sitH = low ? top - 0.9f : top; // sliding: the hip on the panel (the feet hang below it)
+    std::array<glm::vec3, 4> path;
+    path[0] = feet;
+    path[1] = glm::vec3(feet.x + dir.x * (bestIn + 0.15f), std::max(std::max(sitH, feet.y), nearTop > -1e8f ? nearTop - (low ? 0.9f : 0.0f) : sitH),
+                        feet.z + dir.y * (bestIn + 0.15f));
+    path[2] = glm::vec3(feet.x + dir.x * (bestOut - 0.15f), std::max(std::max(sitH, feet.y), farTop > -1e8f ? farTop - (low ? 0.9f : 0.0f) : sitH),
+                        feet.z + dir.y * (bestOut - 0.15f));
+    path[3] = g.point + glm::vec3(0.0f, 0.02f, 0.0f);
+    // Real timing: a bonnet slide ~1.2 s, a clamber over a roof ~2.2 s (up 1.2 s, across and off).
+    m_player->clamberOver(path, low ? 1.2f : 2.2f, low);
+    return true;
 }
 
 void Simulation::stepSwimming(const SimInput& input)

@@ -138,6 +138,13 @@ public:
     water::WaterSampler* water = nullptr;
     float swimBottom = -1000.0f;
     void startSwimming();
+    // Climbing over a parked car (jump at its side, its bonnet or its boot):
+    // `path` = his feet at the start, up on its top at the near edge, at the
+    // far edge, and landed on the other side. `low`: a slide across a bonnet
+    // or boot on one hip; otherwise a clamber over the roof (hands down, a
+    // knee up, across, off). Takes `seconds`; nothing else moves him meanwhile.
+    void clamberOver(const std::array<glm::vec3, 4>& path, float seconds, bool low);
+    bool clambering() const { return m_clamberT >= 0.0f; }
     void stopSwimming(const glm::vec3& feet);
     const water::Swimmer& swimmer() const { return m_swim; }
     water::Swimmer& swimmer() { return m_swim; } // the sim keeps a swimmer in an ice hole (winter S5)
@@ -282,6 +289,10 @@ private:
     // Caught their balance: blend from the ragdoll's last pose back into animation.
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> m_blendFrom{};
     float m_recoverBlend = 1.0f;
+    std::array<glm::vec3, 4> m_clamberPath{};
+    float m_clamberT = -1.0f, m_clamberSeconds = 1.0f; // -1: not climbing over anything
+    bool m_clamberLow = false;
+    void stepClamber(float dt);
 
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> m_bones{};
 

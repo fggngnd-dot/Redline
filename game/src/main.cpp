@@ -648,6 +648,8 @@ struct Options {
     bool bikeDocks = true;             // --no-bike-docks
     float bikeLean = 0.0f;             // --bike-lean F: hold the rider's weight back (-) or forward (+)
     int bikeHopAt = -1;                // --bike-hop-at N: bunny hop at frame N
+    long clamberAt = -1;               // --clamber FRAME [low]: stand Teo by the nearest parked car, climb over it 30 frames later
+    bool clamberLow = false;
     long bikeCam = -1;                 // --bike-cam F dist angle height: from frame F, a screenshot camera on the player's bike
     float bikeCamDistance = 3.0f, bikeCamAngle = 90.0f, bikeCamHeight = 1.2f;
     bool boatTraffic = true;           // --no-boat-traffic
@@ -1273,6 +1275,12 @@ Options parseOptions(int argc, char** argv)
             o.bikeCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--bike-hop-at") && i + 1 < argc) {
             o.bikeHopAt = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--clamber") && i + 1 < argc) {
+            o.clamberAt = std::strtol(argv[++i], nullptr, 10);
+            if (i + 1 < argc && !std::strcmp(argv[i + 1], "low")) {
+                o.clamberLow = true;
+                ++i;
+            }
         } else if (!std::strcmp(argv[i], "--boat")) {
             o.boat = true;
             if (i + 1 < argc && argv[i + 1][0] != '-')
@@ -5199,7 +5207,7 @@ int run(int argc, char** argv)
             in.crouch = window.wasKeyPressed(redline::Key::LeftControl); // sneak (toggles)
             if (opt.crouch && frame == 2 && !sim.player().crouched())
                 in.crouch = true;
-            in.jump = window.wasKeyPressed(redline::Key::Space);
+            in.jump = window.wasKeyPressed(redline::Key::Space) || (opt.clamberAt >= 0 && frame == opt.clamberAt + 30);
             in.toggleRagdoll = window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat());
             in.dropProp = window.wasKeyPressed(redline::Key::G) && !sandbox::combat::CombatView::detonateKeyTaken(sim.combat());
             if (opt.walk > 0) {
@@ -5672,6 +5680,26 @@ int run(int argc, char** argv)
         }
         if (frame == opt.demolishAt)
             sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
+        if (frame == opt.clamberAt) {
+            // Beside the nearest parked car, facing across it (by its middle, or its bonnet with "low").
+            const sandbox::Car* best = nullptr;
+            float bestD = 1e9f;
+            for (const auto& c : sim.cars().cars())
+                if (c->vehicle && !c->aiDriving && glm::length(c->vehicle->state().velocity) < 0.3f) {
+                    const float d = glm::length(c->current.position - sim.player().feet());
+                    if (d < bestD)
+                        bestD = d, best = c.get();
+                }
+            if (best) {
+                const sandbox::CarModelData& md = sim.carModels()[size_t(best->model)];
+                const glm::vec3 side = best->current.rotation * glm::vec3(1, 0, 0), fwd = best->current.rotation * glm::vec3(0, 0, 1);
+                const glm::vec3 c = best->current.position + best->current.rotation * md.center +
+                                    (opt.clamberLow ? fwd * (md.halfExtents.z - 0.55f) : glm::vec3(0.0f));
+                const glm::vec3 at = c + side * (md.halfExtents.x + 0.45f);
+                sim.dropPlayerAt(at.x, at.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
+                follow.yaw = -glm::degrees(std::atan2(-side.x, -side.z)) + 180.0f + 55.0f; // from behind and off to one side
+            }
+        }
         if (frame == 0)
             sim.construction().speed = opt.buildSpeed;
         if (frame == opt.heroAt) {

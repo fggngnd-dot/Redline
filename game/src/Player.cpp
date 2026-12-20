@@ -549,8 +549,120 @@ void Player::stepSwimming(const PlayerInput& input, float dt)
     m_rig.poseToWorld(swimPose(m_swim.stroke, m_swim.pace, m_time), feet, rot, m_bones);
 }
 
+void Player::clamberOver(const std::array<glm::vec3, 4>& path, float seconds, bool low)
+{
+    if (m_state != State::OnFoot)
+        return;
+    m_clamberPath = path;
+    m_clamberSeconds = std::max(seconds, 0.3f);
+    m_clamberLow = low;
+    m_clamberT = 0.0f;
+    m_horizontalVelocity = glm::vec3(0.0f);
+    const glm::vec3 d = path[3] - path[0];
+    if (glm::length(glm::vec2(d.x, d.z)) > 0.1f)
+        m_yaw = std::atan2(d.x, d.z);
+    m_blendFrom = m_bones; // ease from the step he was in
+    m_recoverBlend = 0.0f;
+    m_matcher.reset();
+    redline::log::info(low ? "Sliding over a car" : "Climbing over a car");
+}
+
+// Over a car: the feet follow the path in three legs (up, across, down), the
+// body goes through the moves of a real clamber or a bonnet slide.
+void Player::stepClamber(float dt)
+{
+    using namespace redline::physics;
+    m_clamberT += dt / m_clamberSeconds;
+    const float t = std::min(m_clamberT, 1.0f);
+    const auto& P = m_clamberPath;
+    const float a = m_clamberLow ? 0.3f : 0.45f, b = m_clamberLow ? 0.75f : 0.7f;
+    glm::vec3 feet;
+    if (t < a) {
+        // Up: hands on, weight on them, a knee (or a hip) up onto it; the rise leads the step in.
+        const float u = t / a;
+        feet = glm::mix(P[0], P[1], glm::vec3(smooth01(u * 0.8f), smooth01(u), smooth01(u * 0.8f)));
+        feet.y = glm::mix(P[0].y, P[1].y, smooth01(std::min(u * 1.25f, 1.0f)));
+    } else if (t < b) {
+        feet = glm::mix(P[1], P[2], smooth01((t - a) / (b - a)));
+    } else {
+        // Off the far side: out first, then down (a short drop, knees taking it).
+        const float u = (t - b) / (1.0f - b);
+        feet = glm::mix(P[2], P[3], glm::vec3(smooth01(std::min(u * 1.6f, 1.0f)), u * u, smooth01(std::min(u * 1.6f, 1.0f))));
+    }
+    m_controller.teleport(feet);
+    auto rx = [](float v) { return glm::angleAxis(v, glm::vec3(1, 0, 0)); };
+    auto rz = [](float v) { return glm::angleAxis(v, glm::vec3(0, 0, 1)); };
+    auto ry = [](float v) { return glm::angleAxis(v, glm::vec3(0, 1, 0)); };
+    auto bump = [](float x, float lo, float hi) { // 0 outside [lo,hi], 1 in the middle
+        if (x <= lo || x >= hi)
+            return 0.0f;
+        return std::sin((x - lo) / (hi - lo) * 3.1415927f);
+    };
+    HumanoidPose pose;
+    float turn = 0.0f; // the body turned off the way he's going (a slide goes over on one hip)
+    if (m_clamberLow) {
+        // Bonnet slide: two steps in, the left hip goes onto the panel, the left hand plants,
+        // the legs swing across together, off on the far side and away.
+        const float on = bump(t, 0.12f, 0.92f), sit = std::clamp(on * 1.4f, 0.0f, 1.0f);
+        turn = 1.25f * sit;
+        pose.local[Spine] = rx(0.25f * sit) * rz(0.18f * sit);
+        pose.local[Chest] = rx(0.1f * sit);
+        pose.local[ThighL] = rx(-1.35f * sit) * rz(-0.12f * sit);
+        pose.local[ThighR] = rx(-1.2f * sit) * rz(0.05f * sit);
+        pose.local[ShinL] = rx(0.9f * sit);
+        pose.local[ShinR] = rx(0.75f * sit);
+        // The left hand flat on the bonnet behind the hip, the right out for balance.
+        pose.local[UpperArmL] = rz(0.35f * sit) * rx(0.45f * sit);
+        pose.local[ForeArmL] = rx(-0.2f * sit);
+        pose.local[UpperArmR] = rz(-0.9f * sit) * rx(-0.4f * sit);
+        pose.local[ForeArmR] = rx(-0.6f * sit);
+        pose.local[Head] = ry(-0.9f * sit); // eyes on where he's going
+    } else {
+        // Roof clamber: reach and plant both hands, the right knee comes up onto the roof,
+        // then crouched across on hands and feet, then a sit and push off the far edge.
+        const float reach = bump(t, 0.0f, 0.55f), knee = bump(t, 0.15f, 0.55f), cross = bump(t, 0.4f, 0.8f),
+                    off = bump(t, 0.68f, 1.0f);
+        pose.local[Spine] = rx(0.55f * reach + 0.45f * cross + 0.1f * off);
+        pose.local[Chest] = rx(0.25f * reach + 0.2f * cross);
+        pose.local[Head] = rx(-0.35f * (reach + cross));
+        const glm::quat armDown = rx(-0.95f * reach - 0.6f * cross + 0.35f * off);
+        pose.local[UpperArmL] = armDown * rz(0.12f);
+        pose.local[UpperArmR] = armDown * rz(-0.12f);
+        pose.local[ForeArmL] = rx(-0.35f * reach);
+        pose.local[ForeArmR] = rx(-0.35f * reach);
+        pose.local[ThighR] = rx(-1.55f * knee - 1.2f * cross - 1.0f * off);
+        pose.local[ShinR] = rx(1.9f * knee + 1.7f * cross + 0.6f * off);
+        pose.local[ThighL] = rx(-0.35f * knee - 1.2f * cross - 0.7f * off);
+        pose.local[ShinL] = rx(0.6f * knee + 1.7f * cross + 0.5f * off);
+    }
+    // Crouched on the roof the hips sit low over the knees: the drawn body drops with the crouch.
+    glm::vec3 drawn = feet;
+    if (!m_clamberLow)
+        drawn.y -= 0.48f * bump(t, 0.4f, 0.8f) + 0.22f * bump(t, 0.15f, 0.55f) + 0.25f * bump(t, 0.68f, 1.0f);
+    m_rig.poseToWorld(pose, drawn, yawRotation(m_yaw + turn), m_bones);
+    if (m_recoverBlend < 1.0f) {
+        m_recoverBlend = std::min(1.0f, m_recoverBlend + dt / 0.2f);
+        const float w = smooth01(m_recoverBlend);
+        for (int i = 0; i < BoneCount; ++i) {
+            m_bones[size_t(i)].position = glm::mix(m_blendFrom[size_t(i)].position, m_bones[size_t(i)].position, w);
+            m_bones[size_t(i)].rotation = glm::slerp(m_blendFrom[size_t(i)].rotation, m_bones[size_t(i)].rotation, w);
+        }
+    }
+    if (m_clamberT >= 1.0f) {
+        // Down: ease back into his step, carrying a little pace on the way he went.
+        m_clamberT = -1.0f;
+        m_blendFrom = m_bones;
+        m_recoverBlend = 0.0f;
+        m_horizontalVelocity = glm::vec3(std::sin(m_yaw), 0.0f, std::cos(m_yaw)) * 1.2f;
+    }
+}
+
 void Player::stepOnFoot(const PlayerInput& input, float dt)
 {
+    if (m_clamberT >= 0.0f) {
+        stepClamber(dt);
+        return;
+    }
     // Where the player wants to go, relative to the camera.
     const glm::vec3 camForward(std::sin(input.cameraYaw), 0.0f, -std::cos(input.cameraYaw));
     const glm::vec3 camRight(std::cos(input.cameraYaw), 0.0f, std::sin(input.cameraYaw));
@@ -919,6 +1031,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
 
 void Player::startRagdoll(const glm::vec3& velocity)
 {
+    m_clamberT = -1.0f; // knocked off a car he was climbing over
     char msg[128];
     std::snprintf(msg, sizeof msg, "Ragdoll (moving at %.1f m/s)", double(glm::length(velocity)));
     redline::log::info(msg);

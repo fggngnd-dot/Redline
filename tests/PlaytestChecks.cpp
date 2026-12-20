@@ -117,6 +117,42 @@ int main()
         }
     }
 
+    // --- Climbing over a parked car: over the roof from its side, a slide across its bonnet ---
+    {
+        const Car* car = nearestParked(sim);
+        if (car) {
+            const CarModelData& md = sim.carModels()[size_t(car->model)];
+            const glm::vec3 side = car->current.rotation * glm::vec3(1, 0, 0);
+            const glm::vec3 fwd = car->current.rotation * glm::vec3(0, 0, 1);
+            const glm::vec3 c = car->current.position + car->current.rotation * md.center;
+            auto over = [&](const glm::vec3& along, const char* what, float minS, float maxS) {
+                const glm::vec3 start = along + side * (md.halfExtents.x + 0.45f);
+                sim.dropPlayerAt(start.x, start.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
+                run(sim, idle, 1.0f);
+                SimInput jump;
+                jump.jump = true;
+                sim.update(jump, Simulation::kStep);
+                const bool went = sim.player().clambering();
+                float took = 0.0f, high = -1e9f;
+                for (int i = 0; i < 60 * 4 && sim.player().clambering(); ++i) {
+                    sim.update(idle, Simulation::kStep);
+                    took += Simulation::kStep;
+                    high = std::max(high, sim.player().bones()[redline::physics::Pelvis].position.y);
+                }
+                run(sim, idle, 0.5f);
+                const float across = glm::dot(sim.player().feet() - along, side);
+                check(went, (std::string(what) + ": jump at it and he goes").c_str(), went ? 1 : 0);
+                check(across < -(md.halfExtents.x + 0.1f), (std::string(what) + ": lands on the far side (m past the middle)").c_str(), -across);
+                check(took > minS && took < maxS, (std::string(what) + ": in real time (s)").c_str(), took);
+                check(sim.player().state() == Player::State::OnFoot, (std::string(what) + ": and on his feet").c_str(), 0.0);
+                return high;
+            };
+            const float roofHips = over(c, "over the roof", 1.8f, 2.6f);
+            const float bonnetHips = over(c + fwd * (md.halfExtents.z - 0.55f), "across the bonnet", 0.9f, 1.5f);
+            check(roofHips > bonnetHips + 0.15f, "the roof takes him higher than the bonnet (m)", roofHips - bonnetHips);
+        }
+    }
+
     // --- Blown up in a car: wasted, watch as long as you like, wake up at the hospital ---
     {
         sim.takeMessages();
