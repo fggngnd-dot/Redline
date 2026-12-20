@@ -48,6 +48,8 @@ add_library(RedlineGame STATIC
     src/motion/Emotes.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
+    src/motion/ClimbAboard.cpp
+    src/motion/ClimbAboard.h
     src/motion/GetUp.cpp
     src/motion/GetUp.h
     src/motion/Motion.cpp
@@ -188,6 +190,9 @@ add_library(RedlineGame STATIC
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
+    src/water/BoatDeck.cpp
+    src/MeshPack.cpp
+    src/water/BoatDeck.h
     src/bikes/BikeAudio.cpp
     src/bikes/BikeAudio.h
     src/bikes/BikeMeshes.cpp
