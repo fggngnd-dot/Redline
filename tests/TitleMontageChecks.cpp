@@ -64,7 +64,11 @@ MeshData standIn(ChunkCoord c, int layer)
 {
     static const float kMs[] = {33.0f, 5.0f, 0.4f, 4.6f};
     const float ms = kMs[std::min(layer, 3)] / kSpeed;
-    std::this_thread::sleep_for(std::chrono::microseconds(int(ms * 1000.0f)));
+    // Spun, not slept: Windows sleeps in ~15 ms steps, which would make a
+    // 1 ms build take 15 (and the check wrong about the real builder).
+    const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(int(ms * 1000.0f));
+    while (std::chrono::steady_clock::now() < until) {
+    }
     MeshData m;
     for (int k = 0; k < 3; ++k) {
         Vertex v{};
@@ -152,6 +156,9 @@ int main()
         srl::Player player;
         player.start(&seq);
         title.restart();
+        // As the game does on its very first title frame: the opening shot loads up front.
+        streamer.groundLevel = title.groundLevel();
+        streamer.preload(title.position(), 450.0f);
         const float dt = 1.0f / 60.0f;
         const auto start = std::chrono::steady_clock::now();
         size_t frames = 0;
