@@ -10,6 +10,7 @@
 #include "Player.h"
 #include "Props.h"
 #include "Traffic.h"
+#include "vehicles/Occupants.h"
 #include "body/Body.h"
 #include "city/CityServices.h"
 #include "dice/DiceSystem.h"
@@ -171,6 +172,9 @@ public:
     const Car* playerCar() const { return m_playerCar; }
     // Puts the player at the wheel of a new car here (for testing).
     void spawnPlayerInCar(int model, const glm::vec3& position, float yaw);
+    // A semi (vehicle V2): the tractor with a trailer coupled behind, the player at the wheel.
+    void spawnPlayerInRig(int tractorModel, int trailerModel, const glm::vec3& position, float yaw);
+    Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);
     // A new parked car standing on the ground at (x, z) (collision loaded there first). Missions' cars.
     Car* spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw);
     // Puts the player at the wheel of this car, wherever they are.
@@ -190,6 +194,7 @@ public:
     TrafficSystem& traffic() { return *m_traffic; }
     const TrafficSystem& traffic() const { return *m_traffic; }
     PedestrianSystem& pedestrians() { return *m_peds; }
+    const Occupants& occupants() const { return m_occupants; }
     const PedestrianSystem& pedestrians() const { return *m_peds; }
     // The living city (life/Life.h): the island's residents and their days. People on the
     // street are residents whose day puts them there (off: the population table's strangers).
@@ -219,6 +224,7 @@ public:
     uint32_t stageCrimeScene(const glm::vec3& at);
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
+    bool occupantsEnabled = true;   // people drawn sitting in the traffic (vehicles/Occupants.h)
     // Animals in the wild country, and the hunting that goes with them.
     wildlife::WildlifeSystem& wildlife() { return *m_wildlife; }
     const wildlife::WildlifeSystem& wildlife() const { return *m_wildlife; }
@@ -758,6 +764,7 @@ private:
     std::unique_ptr<CarSystem> m_cars;
     std::unique_ptr<TrafficSystem> m_traffic;
     std::unique_ptr<PedestrianSystem> m_peds;
+    Occupants m_occupants;
     std::unique_ptr<life::LifeSystem> m_life;
     std::unique_ptr<memory::MemoryStore> m_memory;
     std::unique_ptr<memory::Reputation> m_reputation;

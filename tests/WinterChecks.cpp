@@ -23,6 +23,7 @@
 // Run RedlineWinterChecks; non-zero exit if any check failed.
 
 #include "CarModels.h"
+#include "vehicles/Handling.h"
 #include "weather/RoadGrip.h"
 #include "weather/SnowTracks.h"
 #include "weather/Seasons.h"
@@ -35,8 +36,9 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <glm/gtc/quaternion.hpp>
-#include <sstream>
+#include <fstream>
 #include <memory>
+#include <sstream>
 
 #include "weather/Fireworks.h"
 #include "weather/FlagCloth.h"
@@ -210,6 +212,45 @@ void drivingChecks()
         glazed.air = -1.0f;
         glazed.ice = 1.0f;
         check(surfaceOf(glazed).grip < 0.1f, "on a black ice patch: almost nothing", surfaceOf(glazed).grip);
+    }
+    {
+        // A loaded work truck pulls away from a standstill: the plow at its real weight (empty
+        // body, salt box full, the blade: ~9.6 t) on a dry street and on packed snow, and the
+        // troop truck. (It used to sit spinning its wheels in first.)
+        // (As the game has them: the built-in models with the shipped handling file on top.)
+        std::vector<sandbox::CarModelData> models;
+        for (const sandbox::CarDesign& d : sandbox::carCatalogue())
+            models.push_back(sandbox::buildCarModel(d));
+        sandbox::fitBuiltInTyres(models);
+        {
+            std::ifstream f(sandbox::handlingPath());
+            std::stringstream text;
+            text << f.rdbuf();
+            sandbox::applyHandling(text.str(), models);
+        }
+        for (size_t m = 0; m < models.size(); ++m) {
+            if (sandbox::carCatalogue()[m].livery != sandbox::Livery::SnowPlow)
+                continue;
+            redline::physics::VehicleSettings s = models[m].physics;
+            s.mass = 9600.0f;
+            for (int snow = 0; snow < 2; ++snow) {
+                Pad pad(s);
+                const redline::physics::WheelSurface w = snow ? surfaceOf(packed) : redline::physics::WheelSurface{};
+                pad.surface(w, w);
+                redline::physics::DriverInput in;
+                in.throttle = 1.0f;
+                float at5 = 0.0f;
+                for (int i = 0; i < 60 * 10; ++i) {
+                    pad.step(in);
+                    if (i == 60 * 5)
+                        at5 = pad.car->state().forwardSpeed * 3.6f;
+                }
+                const float at10 = pad.car->state().forwardSpeed * 3.6f;
+                std::printf("    9.6 t plow from rest, %s: %.1f km/h at 5 s, %.1f at 10 s (gear %d, %.0f rpm)\n",
+                            snow ? "packed snow" : "dry", at5, at10, pad.car->state().gear, pad.car->state().rpm);
+                check(at10 > (snow ? 12.0f : 25.0f), snow ? "... pulls away on packed snow (km/h at 10 s)" : "a 9.6 t plow pulls away on a dry street (km/h at 10 s)", at10);
+            }
+        }
     }
     GroundWater field = dry;
     field.air = -6.0f;
