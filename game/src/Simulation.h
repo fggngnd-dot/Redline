@@ -353,6 +353,7 @@ public:
     void putPlayerInBoat(water::Boat& boat);
     // The marina's boats tied up along Navel Pier's south side (empty on a map without the pier).
     const std::vector<water::Boat*>& marinaBoats() const { return m_marina; }
+    const std::vector<water::Boat*>& harbourBoats() const { return m_harbour; }
     // A boat of this model in open water just off the end of Navel Pier, heading out (--boat MODEL),
     // or the marina's own if one of that model is tied up there. Null on a map without the pier.
     water::Boat* boatOffPier(int model);
@@ -478,6 +479,7 @@ private:
     std::unique_ptr<water::BoatSystem> m_boats;
     water::Boat* m_playerBoat = nullptr;
     std::vector<water::Boat*> m_marina;
+    std::vector<water::Boat*> m_harbour; // tied up at the coast piers (placeHarbours)
     struct BoatTraffic {
         water::Boat* boat = nullptr;
         glm::vec2 target{0.0f};
@@ -494,6 +496,8 @@ private:
     std::string m_boatPrompt;
     glm::vec2 m_waterWind{0.0f}; // the weather's wind over the water near the focus (boats' windage)
     void placeMarina();
+    // Working boats tied up at the coast's piers (island towns' harbours, the fishing pier).
+    void placeHarbours();
     bool getOffBoat();
     glm::vec3 m_waterFocus{0.0f};
     bool m_waterFocusSet = false;
