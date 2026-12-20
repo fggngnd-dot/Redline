@@ -72,7 +72,7 @@ const std::array<PropInfo, kPropCount>& infos()
         {"pet_bed", "a pet bed", {0.83f, 0.137f, 0.528f}, M::Floor},
         {"trash_can", "a bin", {0.29f, 0.66f, 0.325f}, M::Floor, L::None, true},
         {"laundry_basket", "a laundry basket", {0.44f, 0.565f, 0.44f}, M::Floor, L::None, true},
-        {"clothes_heap", "a heap of clothes", {0.611f, 0.093f, 0.389f}, M::Floor},
+        {"clothes_heap", "a heap of clothes", {0.629f, 0.106f, 0.569f}, M::Floor},
         {"shoes", "shoes", {0.21f, 0.084f, 0.26f}, M::Floor},
         {"sneakers", "sneakers", {0.226f, 0.09f, 0.28f}, M::Floor},
         {"umbrella_stand", "an umbrella stand", {0.22f, 0.91f, 0.22f}, M::Floor, L::None, true},
@@ -419,9 +419,10 @@ private:
                 if (!pc.solid() || pieceTucks(pc) || !overlaps(pc.rect(), strip, -0.01f))
                     continue;
                 const float h = pc.fixture == Fixture::None ? furnitureSize(pc.model).y : pc.height;
-                if (!overFurniture || h > 1.3f)
+                const bool bed = pc.fixture == Fixture::None && pc.model == FurnitureId::Bed; // over the headboard is fine
+                if (!overFurniture || (h > 1.3f && !bed))
                     ok = false;
-                bottom = std::max(bottom, h + 0.22f);
+                bottom = std::max(bottom, h + (bed ? 0.12f : 0.22f));
             }
             const Rect wide = band(side, t0 - 0.25f, t1 + 0.25f, 0.95f);
             for (const KitPart& kp : kit) {
@@ -926,7 +927,8 @@ private:
         if (const Piece* bed = findPiece({FurnitureId::Bed})) {
             const int side = sideOf(*bed);
             if (side >= 0)
-                hang(art(), side, along(side, bed->at), 1.35f);
+                hang(rng.chance(0.5f) ? Prop::ArtWide : Prop::ArtPrairie, side, along(side, bed->at), 1.35f) ||
+                    hang(Prop::PhotoFrames, side, along(side, bed->at), 1.35f);
             // Shoes by the bed, a heap of clothes if they're messy.
             floorAt(rng.chance(0.5f) ? Prop::Shoes : Prop::Sneakers, bed->at + bed->front() * (bed->size.y * 0.5f), 2.0f, true);
         }
