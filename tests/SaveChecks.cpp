@@ -16,6 +16,8 @@
 #include "save/SaveRegistry.h"
 #include "save/SaveStore.h"
 #include "services/Services.h"
+#include "city/CityServices.h"
+#include "weather/Seasons.h"
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
 
@@ -431,9 +433,12 @@ int main()
         refs.places = [&places] { return places.get(); };
         refs.story = &story;
         refs.session = &session;
+        weather::SeasonClock seasons;
+        seasons.mode = weather::SeasonMode::Fast;
+        refs.seasons = &seasons;
         registerGameSections(reg, refs);
         for (const char* key : {"clock", "grid", "destruction", "fuel", "reactor", "construction", "heroes", "spans", "weather",
-                                "places", "record", "story", "residents", "cases", "body", "player"})
+                                "places", "record", "story", "residents", "cases", "body", "hunting", "stats", "impound", "seasons", "player"})
             check(reg.has(key), key);
 
         for (int i = 0; i < 30; ++i)
@@ -443,6 +448,10 @@ int main()
         story.set("done.out", 1);
         sim.services().record().ticket(250, sim.time());
         sim.combat().give(combat::WeaponId::Pistol, 30);
+        sim.city().loadImpoundLine("impound 3 77 0.4 1 2");
+        seasons.startDay = 300.0f;
+        stats().clear();
+        stats().add("combat.kills", 7);
         session.timeOfDay = 2;
         session.playSeconds = 777.0f;
         const glm::vec3 where = sim.player().feet();
@@ -456,6 +465,9 @@ int main()
         story.set("junk", 1);
         sim.services().record().clear();
         sim.combat().take(combat::WeaponId::Pistol);
+        sim.city().clearImpound();
+        seasons.startDay = 10.0f;
+        stats().clear();
         session = SessionState{};
         sim.dropPlayerAt(where.x + 150.0f, where.z + 150.0f, 0.0f);
         // (A new PlaceSystem, the way main.cpp remakes it: the section asks for the current one.)
@@ -469,6 +481,11 @@ int main()
         check(sim.services().record().owed() == 250, "the unpaid ticket is back (was lost from slots before)",
               sim.services().record().owed());
         check(sim.combat().owned(combat::WeaponId::Pistol), "the pistol back");
+        check(sim.city().impounded().size() == 1 && sim.city().impounded()[0].model == 3 &&
+                  std::abs(sim.city().impounded()[0].damage - 0.4f) < 0.01f,
+              "the impounded car is still waiting at the pound", double(sim.city().impounded().size()));
+        check(seasons.startDay == 300.0f, "the season clock keeps its start day", seasons.startDay);
+        check(stats().get("combat.kills") == 7.0, "stats back", stats().get("combat.kills"));
         check(session.timeOfDay == 2 && session.playSeconds > 776.0f, "time of day and play time back", session.playSeconds);
         const float off = glm::length(glm::vec2(sim.player().feet().x - where.x, sim.player().feet().z - where.z));
         check(off < 3.0f, "Teo back where he saved (m off)", off);
@@ -484,6 +501,8 @@ int main()
         check(places->cash() == 999 && story.get("done.calle26") == 1 && !story.has("done.out"), "an old slot loads its money and story");
         check(session.timeOfDay == 1 && session.playSeconds > 119.0f, "and its clock and play time", session.playSeconds);
         check(sim.services().record().owed() == 0, "systems it never had start fresh (no ticket)", sim.services().record().owed());
+        check(sim.city().impounded().empty() && seasons.startDay < 0.0f && stats().get("combat.kills") == 0.0,
+              "no impound, a fresh season clock, no stats");
 
         // The story's own API (PR 52) goes through the same code.
         story::SaveExtras ex;

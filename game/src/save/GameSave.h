@@ -41,6 +41,9 @@ class StoryState;
 namespace phone {
 class Phone;
 }
+namespace weather {
+struct SeasonClock;
+}
 } // namespace sandbox
 
 namespace sandbox::save {
@@ -57,6 +60,7 @@ struct GameRefs {
     std::function<PlaceSystem*()> places; // main.cpp remakes its PlaceSystem: always ask for the current one
     story::StoryState* story = nullptr;
     phone::Phone* phone = nullptr;        // optional
+    weather::SeasonClock* seasons = nullptr; // optional: the Fast season clock's start day
     SessionState* session = nullptr;
 };
 

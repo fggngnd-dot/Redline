@@ -46,6 +46,7 @@ struct StoredCar {
     uint32_t paint = 0;
     glm::vec3 position{0.0f};
     float yaw = 0.0f;
+    float damage = 0.0f; // 0 new .. 1 wrecked: it comes back as it was left
     uint32_t carId = 0; // the car standing there now (0: not spawned)
 };
 

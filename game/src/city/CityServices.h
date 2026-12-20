@@ -33,6 +33,7 @@
 #include "../Traffic.h"
 
 #include <cmath>
+#include <iosfwd>
 #include <cstdint>
 #include <glm/vec3.hpp>
 #include <memory>
@@ -441,6 +442,10 @@ public:
     const std::string& prompt() const { return m_prompt; }
     bool keysTaken() const { return !m_prompt.empty(); }
     const std::vector<ImpoundedCar>& impounded() const { return m_impounded; }
+    // Saves (save/GameSave.cpp "impound" section): "impound <model> <paint> <damage> <lot> <dayTowed>".
+    void saveImpound(std::ostream& out) const;
+    bool loadImpoundLine(const std::string& line);
+    void clearImpound() { m_impounded.clear(); }
     double clock() const { return m_clock; }
 
     // The last car the player drove (towed if they leave it on a sweeping-day block).

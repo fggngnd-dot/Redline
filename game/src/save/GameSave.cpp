@@ -1,12 +1,14 @@
 #include "save/GameSave.h"
 
 #include "Simulation.h"
+#include "city/CityServices.h"
 #include "investigation/Cases.h"
 #include "memory/Memory.h"
 #include "phone/Phone.h"
 #include "places/PlaceSystem.h"
 #include "save/Stats.h"
 #include "story/StoryState.h"
+#include "weather/Seasons.h"
 
 #include <algorithm>
 #include <chrono>
@@ -214,6 +216,30 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
         "hunting", 1, 1, [&sim](std::ostream& f) { sim.hunting().save(f); },
         [&sim](const std::string& l, int) { return sim.hunting().loadLine(l); }, [&sim] { sim.hunting().clearProgress(); },
         order::People + 60);
+    // Cars of Teo's in the city impound (city/CityServices.h).
+    reg.addLines(
+        "impound", 1, 1, [&sim](std::ostream& f) { sim.city().saveImpound(f); },
+        [&sim](const std::string& l, int) { return sim.city().loadImpoundLine(l); }, [&sim] { sim.city().clearImpound(); },
+        order::Economy + 20);
+    // The season clock in Fast mode: the day of the year this game started on
+    // (otherwise a load would jump to today's real date).
+    if (weather::SeasonClock* seasons = refs.seasons)
+        reg.addLines(
+            "seasons", 1, 1,
+            [seasons](std::ostream& f) {
+                if (seasons->startDay >= 0.0f)
+                    f << "season start " << seasons->startDay << "\n";
+            },
+            [seasons](const std::string& l, int) {
+                if (l.rfind("season start ", 0) != 0)
+                    return false;
+                try {
+                    seasons->startDay = std::clamp(std::stof(l.substr(13)), 0.0f, 365.0f);
+                } catch (...) {
+                }
+                return true;
+            },
+            [seasons] { seasons->startDay = -1.0f; }, order::Clock + 10);
     // The stats screen's numbers (save/Stats.h).
     reg.addLines(
         "stats", 1, 1, [](std::ostream& f) { stats().save(f); },

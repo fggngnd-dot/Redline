@@ -2276,6 +2276,7 @@ int run(int argc, char** argv)
         refs.story = &story;
         refs.phone = &phone;
         refs.session = &saveSession;
+        refs.seasons = &seasons;
         sandbox::save::registerGameSections(saves, refs);
     }
     // Stats and the 100% checklist (save/Stats.h, save/Completion.h).
