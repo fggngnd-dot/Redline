@@ -3185,7 +3185,7 @@ int run(int argc, char** argv)
             dev.addButton("CITY SERVICES", "Send a school bus", "A yellow bus runs its stops on the house blocks near you: ambers, stop arm, reds; traffic waits.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::SchoolBus) ? "School bus on its run" : "No house blocks near here");
             });
-            dev.addButton("CITY SERVICES", "Send a landscaping crew", "Pickup and trailer to a house nearby: mowing round the house, edging, blowing the walk.", [&] {
+            dev.addButton("CITY SERVICES", "Send a landscaping crew", "Pickup and trailer to a house nearby: mowing round the house, edging, blowing the walk (in the fall: raking, blowing and bagging the leaves).", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Landscaper) ? "Landscapers on the way" : "No yards near here");
             });
             for (int k = 0; k < int(sandbox::city::VendorKind::Count); ++k) {
