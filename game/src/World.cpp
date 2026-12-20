@@ -1138,4 +1138,33 @@ glm::vec3 World::nearestDryLand(glm::vec2 p) const
     return {p.x, 0.0f, p.y};
 }
 
+std::shared_ptr<const std::vector<GroundCrater>> World::craters() const
+{
+    std::lock_guard<std::mutex> lock(m_craterMutex);
+    return m_craters;
+}
+
+void World::setCraters(std::vector<GroundCrater> craters) const
+{
+    auto next = std::make_shared<const std::vector<GroundCrater>>(std::move(craters));
+    std::lock_guard<std::mutex> lock(m_craterMutex);
+    m_craterCount.store(int(next->size()), std::memory_order_relaxed);
+    m_craters = std::move(next);
+    m_craterVersion.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::shared_ptr<const std::vector<FacadeWound>> World::wounds() const
+{
+    std::lock_guard<std::mutex> lock(m_craterMutex);
+    return m_wounds;
+}
+
+void World::setWounds(std::vector<FacadeWound> wounds) const
+{
+    auto next = std::make_shared<const std::vector<FacadeWound>>(std::move(wounds));
+    std::lock_guard<std::mutex> lock(m_craterMutex);
+    m_woundCount.store(int(next->size()), std::memory_order_relaxed);
+    m_wounds = std::move(next);
+}
+
 } // namespace sandbox

@@ -115,6 +115,7 @@ add_library(RedlineGame STATIC
     src/Signs.cpp
     src/Signs.h
     src/Simulation.cpp
+    src/ExcavatorRide.cpp
     src/Simulation.h
     src/Streets.cpp
     src/Streets.h
@@ -138,6 +139,22 @@ add_library(RedlineGame STATIC
     src/trees/TreeField.cpp
     src/trees/TreeField.h
     src/Clutter.cpp
+    src/memory/Memory.cpp
+    src/memory/Memory.h
+    src/memory/Social.cpp
+    src/memory/Social.h
+    src/investigation/Cases.cpp
+    src/investigation/Cases.h
+    src/investigation/SceneView.cpp
+    src/investigation/SceneView.h
+    src/life/Census.cpp
+    src/life/Census.h
+    src/life/Life.cpp
+    src/life/Life.h
+    src/life/Names.cpp
+    src/life/Names.h
+    src/life/Routine.cpp
+    src/life/Routine.h
     src/Population.cpp
     src/ScenarioPoints.cpp
     src/ShockingEvents.cpp
@@ -300,7 +317,11 @@ add_library(RedlineGame STATIC
     src/destruction/GlassSystem.cpp
     src/destruction/PropKnocks.cpp
     src/destruction/Spans.cpp
+    src/destruction/Craters.cpp
+    src/destruction/Facades.cpp
+    src/destruction/TowerFire.cpp
     src/destruction/Spans.h
+    src/destruction/Craters.h
     src/destruction/GlassView.cpp
     src/destruction/BlastMarks.cpp
     src/destruction/Structure.h
@@ -357,6 +378,7 @@ add_library(RedlineGame STATIC
     src/hunting/HuntingView.cpp
     src/hunting/HuntingView.h
     src/wildlife/AnimalBody.cpp
+    src/wildlife/AnimalPack.cpp
     src/wildlife/AnimalBody.h
     src/wildlife/AnimalMeshes.cpp
     src/wildlife/AnimalMeshes.h
@@ -378,6 +400,8 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/roads/LandRouter.cpp
+    src/roads/LandRouter.h
     src/roads/RoadMeshes.cpp
     src/roads/RoadMeshes.h
     src/roads/RoadNetwork.cpp
@@ -429,6 +453,7 @@ add_library(RedlineGame STATIC
     src/city/RoadCrews.cpp
     src/city/LineCrews.cpp
     src/city/ConstructionCrews.cpp
+    src/city/Excavators.cpp
     src/city/CoronerCrews.cpp
     src/city/MailCarriers.cpp
     src/city/SchoolBuses.cpp
@@ -519,3 +544,9 @@ if(REDLINE_SHADER_BAKE)
         COMMENT "Baking Direct3D 12 shaders into bin/cache"
         VERBATIM)
 endif()
+
+# Wildlife W2: dumps a species' code-built body for tools/wildlife/build_animal.py (Blender).
+add_executable(RedlineAnimalGuide ${CMAKE_SOURCE_DIR}/tools/wildlife/AnimalGuide.cpp)
+target_link_libraries(RedlineAnimalGuide PRIVATE RedlineGame)
+target_include_directories(RedlineAnimalGuide PRIVATE ${CMAKE_SOURCE_DIR}/game/src)
+set_target_properties(RedlineAnimalGuide PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
