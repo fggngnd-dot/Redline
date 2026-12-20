@@ -1,4 +1,5 @@
 #pragma once
+#include "redline/Clusters.h"
 #include "redline/Mesh.h"
 #include "redline/Occlusion.h"
 #include "redline/Textures.h"
@@ -89,6 +90,9 @@ struct Environment {
     // Storms and rain where the camera is (the game's weather system sets these):
     glm::vec4 storm{0.0f};           // x storm severity 0..1, y towering cloud 0..1, z stratus deck 0..1, w lightning flash 0..1
     glm::vec4 rainFx{0.0f, 1500.0f, 0.0f, 0.0f}; // x rain rate (mm/h, murk), y cloud base (m), z puddles 0..1, w road water film (mm)
+    // Winter (S1) where the camera is (the game's weather sets these):
+    glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
+    glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
     // The lake and sea's waves (water milestone 1): Gerstner waves the game's
     // physics reads too (game/src/water/Waves.h), and how much of them reaches
@@ -228,6 +232,16 @@ struct RenderStats {
     size_t meshesOccluded = 0; // skipped because they were hidden behind buildings (occlusion culling)
     size_t occluders = 0;      // boxes drawn into the occlusion buffer
     size_t trianglesOccluded = 0; // triangles those skipped meshes would have drawn
+    // Clusters (virtual geometry): pieces of big static meshes tested one by one
+    // in the main pass and the shadow maps (see Renderer::clusterCulling).
+    size_t clustersTested = 0;
+    size_t clustersDrawn = 0;
+    size_t clustersOffScreen = 0;  // outside the view (or the shadow map)
+    size_t clustersBackface = 0;   // every triangle facing away (main pass only)
+    size_t clustersOccluded = 0;   // behind the occluders (main pass only)
+    size_t clusterTrianglesCulled = 0; // main pass: triangles the skipped clusters would have drawn (not in `triangles`)
+    size_t clusterShadowTrianglesCulled = 0; // the same for the shadow maps (not in shadowTriangles)
+    size_t clusterRanges = 0;      // draw calls the kept clusters took (merged runs)
     size_t probeFaces = 0;     // scene-probe faces redrawn this frame (reflections)
     size_t probeTriangles = 0; // triangles drawn into them
     // How long each pass took on the graphics card (Direct3D 12, a few frames
@@ -240,6 +254,12 @@ struct RenderStats {
     float gpuFrameMs = 0.0f;  // all of them together
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
+    // What the upscaler did this frame: "DLSS Quality", "TAA", "TAA + upscale"...
+    const char* upscaler = "";
+    int renderWidth = 0, renderHeight = 0;   // the world was drawn at this size
+    int outputWidth = 0, outputHeight = 0;   // and shown at this one
+    int frameGenMultiplier = 1;   // DLSS Frame Generation this frame: frames shown per rendered one (1 = off)
+    uint32_t framesPresented = 0; // frames actually shown since the last one (generated ones too); 0 = not counted
 };
 
 // Full-screen effects for how the person you play feels: drunk, high, hurt,
@@ -288,6 +308,35 @@ public:
     // contrast-adaptive sharpening) fills the window. 1 = native.
     float renderScale = 1.0f;
     float upscaleSharpness = 0.5f; // 0 soft .. 1 crisp
+    // NVIDIA DLSS Super Resolution (Direct3D 12 on an NVIDIA RTX card, with
+    // NVIDIA Streamline downloaded at configure time). While on it replaces
+    // temporal AA, the resolution scale above and the sharpening upscaler: the
+    // world is drawn at DLSS's own render size for the mode and DLSS rebuilds
+    // the full-size picture before depth of field, motion blur, bloom and
+    // tone mapping, which then run at the window's size.
+    // dlssMode: 0 off, 1 DLAA (native size, best edges), 2 Quality (67%),
+    // 3 Balanced (58%), 4 Performance (50%), 5 Ultra Performance (33%).
+    int dlssMode = 0;
+    bool dlssSupported = false; // set by the renderer at start: this PC can use DLSS
+    std::string dlssStatus;     // set by the renderer: why not, or which version is running
+    // NVIDIA DLSS Frame Generation (RTX 40/50 cards, Direct3D 12): AI-made
+    // frames shown between the rendered ones. frameGeneration = how many
+    // frames are shown per rendered one: 1 off, 2, 3, 4 (up to
+    // frameGenMax, what the card allows). Runs only while gameFrames is true
+    // (not in menus, pauses or loading) and pairs with Reflex, which it turns on.
+    int frameGeneration = 1;
+    bool frameGenSupported = false; // set by the renderer at start
+    int frameGenMax = 1;            // set by the renderer: most frames shown per rendered one
+    std::string frameGenStatus;     // set by the renderer: why not, or "ready (up to 4x)"
+    bool gameFrames = true;         // the game world is on screen and moving (set by the game every frame)
+    // NVIDIA Reflex (any GeForce, Direct3D 12): the CPU waits just long
+    // enough that the GPU never queues frames up, cutting input lag.
+    // 0 off, 1 on, 2 on + boost (GPU clocks kept up). On with Frame Generation regardless.
+    int reflexMode = 1;
+    bool reflexSupported = false;   // set by the renderer at start
+    // Call at the very start of each frame of the game loop, before reading
+    // input: Reflex waits there for the best moment to start the frame.
+    virtual void beginFrame() {}
     // Ray tracing (look step 15, optional): ambient occlusion from real rays
     // against the nearby world instead of the screen-space guess, so shade
     // under cars, in doorways and behind things off screen is right. Needs
@@ -371,6 +420,13 @@ public:
     float coarseCastersFrom = 0.0f;
     static constexpr int kProbeSize = 128;
     static constexpr int kProbeMips = 5; // 128, 64, 32, 16, 8 pixels
+    // Virtual geometry (milestone G1): big static meshes built with clusters
+    // (buildClusters, redline/Clusters.h; the world streamer does it for every
+    // chunk) are tested piece by piece: pieces off screen, facing away from the
+    // camera or hidden behind the occluders are not drawn, and the shadow maps
+    // skip pieces outside their area. Draws exactly the same picture with less
+    // work. Off = every mesh drawn whole (for comparing).
+    bool clusterCulling = true;
     // Skip meshes hidden behind `occluders` (buildings), tested on a small
     // CPU depth buffer (OcclusionBuffer). Shadows are not affected.
     bool occlusionCulling = true;
@@ -457,6 +513,12 @@ public:
     // how much of each vertex colour shows (font letters, a solid white
     // corner for plain shapes). Replaces any earlier image.
     virtual void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) = 0;
+    // A second overlay image in full colour (RGBA, top row first), for pictures:
+    // the phone's photos. Overlay vertices whose uv.x is 2 or more sample it at
+    // (uv.x - 2, uv.y), multiplied by their colour (white = the picture as is).
+    // Replaces any earlier picture image.
+    virtual void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) = 0;
+    static constexpr float kPictureU = 2.0f;
     // Bytes of video memory the textures take.
     size_t textureBytes() const { return m_textureBytes; }
 
@@ -482,6 +544,17 @@ public:
     // (the Windows build check saves Direct3D 12 frames this way).
     std::string screenshotPath;
 
+    // Set it and the next frame drawn is copied, WITHOUT the HUD (just the world,
+    // tone mapped, at the window's size), into `capture`: a camera's photo. The
+    // flag clears itself; capture.serial goes up by one each time.
+    bool captureFrame = false;
+    struct Capture {
+        std::vector<uint8_t> rgba; // top row first, 4 bytes a pixel, alpha 255
+        uint32_t width = 0, height = 0;
+        uint64_t serial = 0;
+    };
+    Capture capture;
+
     // One copy of a mesh as the vertex shader gets it (per-instance vertex
     // data, 64 bytes): the rotation's rows, with the position of the mesh's
     // (0,0,0) in their w (relative to a point the renderer picks), then params.
@@ -498,12 +571,22 @@ public:
         uint32_t first = 0;
         uint32_t count = 0;
         bool skinned = false; // bent by bones on the GPU (the skinned pipeline)
+        // Clusters (one copy only): rangeCount runs of the index buffer,
+        // m_ranges[firstRange, firstRange + rangeCount), instead of the whole mesh.
+        uint32_t firstRange = 0;
+        uint32_t rangeCount = 0;
     };
+    // Triangles one batch draws (its ranges, or the whole mesh per copy).
+    size_t batchTriangles(const DrawBatch& b) const;
+    // This frame's cluster draw ranges (DrawBatch::firstRange indexes it).
+    const std::vector<IndexRange>& drawRanges() const { return m_ranges; }
 
 protected:
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
     // to screenshotPath as a .bmp and clears the path. Logs the result.
     void saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp);
+    // Fills `capture` from rows of RGBA (or BGRA when `bgra`) and clears captureFrame.
+    void storeCapture(const uint8_t* pixels, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp, bool bgra = false);
 
     // One thing to draw this frame, static or moving, in a common form.
     struct DrawEntry {
@@ -519,6 +602,15 @@ protected:
         bool shadowProxy = false; // MeshInstance::shadowMesh standing in: far cascades and the probe only
         bool hasProxy = false;    // has a shadowProxy entry: the far cascades and the probe skip this one
     };
+    // Cluster culling for the next batchDraws() calls: set before a pass's
+    // batchDraws, cleared after (null = draw every mesh whole). `main` = the
+    // camera's own pass (counts into the main-pass stats).
+    struct ClusterPass {
+        ClusterView view;
+        bool main = false;
+    };
+    const ClusterPass* m_clusterPass = nullptr;
+    std::vector<IndexRange> m_ranges; // emptied by gatherDraws
     // Fading in (MeshInstance::fade > 0): the copy fading out casts the shadow.
     static bool isFadingIn(const DrawEntry& d) { return d.fade > 0.0f; }
     // Horizon meshes (params.w flag 16) are kilometres away: no shadows for them.
@@ -581,6 +673,11 @@ protected:
         uint32_t frame = 0;
         int history = 0; // which of the two history images is last frame's
     } m_taa;
+    // An upscaler that needs the jitter even with temporalAA off (DLSS), and
+    // how many Halton positions to cycle through (8 for TAA; DLSS wants
+    // 8 x (output / render size)^2 so each output pixel still gets 8).
+    bool m_jitterForUpscaler = false;
+    uint32_t m_jitterPhases = 8;
     bool hiddenByOccluders(const DrawEntry& d);
     // Motion vectors without help from the game: each moving copy of a mesh
     // (MeshInstance) is matched to the nearest copy of the same mesh last

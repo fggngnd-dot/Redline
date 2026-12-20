@@ -52,8 +52,14 @@ add_library(RedlineGame STATIC
     src/motion/Motion.h
     src/CarAudio.cpp
     src/WorldAudio.cpp
+    src/acoustics/SceneAcoustics.cpp
+    src/music/MusicDirector.cpp
+    src/music/GameMusic.cpp
     src/CarAudio.h
     src/WorldAudio.h
+    src/acoustics/SceneAcoustics.h
+    src/music/MusicDirector.h
+    src/music/GameMusic.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -80,6 +86,7 @@ add_library(RedlineGame STATIC
     src/Island.cpp
     src/IslandShape.cpp
     src/coast/CoastFeatures.cpp
+    src/coast/CoastHouses.cpp
     src/Island.h
     src/Landmarks.cpp
     src/buildings/Buildings.cpp
@@ -117,6 +124,10 @@ add_library(RedlineGame STATIC
     src/trees/Species.cpp
     src/trees/Species.h
     src/trees/TreeSpots.cpp
+    src/trees/Rocks.cpp
+    src/trees/Rocks.h
+    src/trees/Undergrowth.cpp
+    src/trees/Undergrowth.h
     src/trees/TreeSpots.h
     src/trees/TreeField.cpp
     src/trees/TreeField.h
@@ -137,10 +148,19 @@ add_library(RedlineGame STATIC
     src/HairSim.cpp
     src/ClothSim.cpp
     src/FaceSim.cpp
+    src/CharacterGrime.cpp
+    src/Tattoos.cpp
     src/HumanDetail.cpp
     src/Weather.cpp
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
     src/weather/WeatherSystem.cpp
+    src/weather/Seasons.cpp
+    src/weather/RoadGrip.cpp
+    src/weather/IceMesh.cpp
+    src/weather/LakeIce.cpp
+    src/weather/LakeIceView.cpp
+    src/weather/SnowTracks.cpp
+    src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
     src/water/BoatHull.cpp
     src/water/BoatHull.h
@@ -260,6 +280,10 @@ add_library(RedlineGame STATIC
     src/destruction/Convex.cpp
     src/destruction/Convex.h
     src/destruction/Structure.cpp
+    src/destruction/Blast.cpp
+    src/destruction/GlassSystem.cpp
+    src/destruction/GlassView.cpp
+    src/destruction/BlastMarks.cpp
     src/destruction/Structure.h
     src/destruction/DestructionSystem.cpp
     src/destruction/DestructionSystem.h
@@ -391,6 +415,9 @@ add_library(RedlineGame STATIC
     src/city/CoronerCrews.cpp
     src/city/MailCarriers.cpp
     src/city/SchoolBuses.cpp
+    src/city/SnowPlows.cpp
+    src/city/SnowPlowView.cpp
+    src/city/SnowBans.cpp
     src/city/Landscapers.cpp
     src/city/CityServices.h
     src/city/CityView.cpp
@@ -457,3 +484,18 @@ target_compile_definitions(RedlineGame PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURC
 add_executable(RedlineBakeHeroes ${CMAKE_SOURCE_DIR}/tools/bake/BakeHeroes.cpp)
 target_link_libraries(RedlineBakeHeroes PRIVATE RedlineGame)
 set_target_properties(RedlineBakeHeroes PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+# Compiles every Direct3D 12 shader into bin/cache after each build (Windows
+# with DXC), so the first launch reads them instead of compiling. Only shaders
+# whose source changed are compiled again; it never fails the build.
+if(REDLINE_SHADER_BAKE)
+    add_executable(RedlineShaderBake ${CMAKE_SOURCE_DIR}/tools/shaderbake/ShaderBake.cpp)
+    target_link_libraries(RedlineShaderBake PRIVATE RedlineEngine)
+    set_target_properties(RedlineShaderBake PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    add_dependencies(RedlineSandbox RedlineShaderBake)
+    add_custom_command(TARGET RedlineSandbox POST_BUILD
+        COMMAND $<TARGET_FILE:RedlineShaderBake>
+        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+        COMMENT "Baking Direct3D 12 shaders into bin/cache"
+        VERBATIM)
+endif()

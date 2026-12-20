@@ -1,7 +1,9 @@
 # The Redline engine: a reusable library that every Redline game links against.
 add_library(RedlineEngine STATIC
+    include/redline/Clusters.h
     include/redline/FlyCamera.h
     include/redline/Font.h
+    include/redline/DiskCache.h
     include/redline/Frustum.h
     include/redline/Graphics.h
     include/redline/Log.h
@@ -19,11 +21,14 @@ add_library(RedlineEngine STATIC
     include/redline/Textures.h
     include/redline/Window.h
     include/redline/WorldStreamer.h
+    src/Clusters.cpp
     src/FlyCamera.cpp
     src/Font.cpp
+    src/DiskCache.cpp
     src/Frustum.cpp
     src/LocalLights.cpp
     src/Graphics.cpp
+    src/Image.cpp
     src/Mesh.cpp
     src/MeshBuilder.cpp
     src/Model.cpp
@@ -54,6 +59,10 @@ add_library(RedlineEngine STATIC
     src/audio/Audio.cpp
     include/redline/SoundBank.h
     src/audio/SoundBank.cpp
+    src/audio/Acoustics.cpp
+    src/audio/Reverb.cpp
+    include/redline/Music.h
+    src/audio/Music.cpp
     src/audio/miniaudio.c
     # OpenGL renderer (all platforms; the fallback on Windows)
     src/gl/GL.cpp
@@ -66,9 +75,18 @@ add_library(RedlineEngine STATIC
 )
 add_library(Redline::Engine ALIAS RedlineEngine)
 
+# meshoptimizer (MIT, Arseny Kapoulkine; v1.3 copied into third_party so a
+# fresh clone needs no download): cuts big meshes into clusters for virtual
+# geometry (redline/Clusters.h), and later their levels of detail.
+file(GLOB REDLINE_MESHOPT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/meshoptimizer/*.cpp)
+add_library(meshoptimizer STATIC ${REDLINE_MESHOPT_SOURCES})
+target_include_directories(meshoptimizer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/meshoptimizer)
+target_link_libraries(RedlineEngine PRIVATE meshoptimizer)
+
 # Direct3D 12 renderer (Windows). Everything it needs ships with Windows 10/11
 # and the Windows SDK that Visual Studio installs: nothing extra to download.
 option(REDLINE_D3D12 "Build the Direct3D 12 renderer (Windows only)" ON)
+set(REDLINE_SHADER_BAKE OFF CACHE INTERNAL "Bake D3D12 shaders after each build")
 if(WIN32 AND REDLINE_D3D12)
     target_sources(RedlineEngine PRIVATE
         src/d3d12/D3D12Renderer.cpp
@@ -79,10 +97,19 @@ if(WIN32 AND REDLINE_D3D12)
     target_link_libraries(RedlineEngine PRIVATE d3d12 dxgi d3dcompiler)
     # Shader Model 6: DXC fetched from NuGet (see cmake/Dxc.cmake); FXC / 5.0 without it.
     include(${CMAKE_SOURCE_DIR}/cmake/Dxc.cmake)
+    set(REDLINE_SHADER_BAKE ${REDLINE_DXC_FOUND} CACHE INTERNAL "Bake D3D12 shaders after each build")
     if(REDLINE_DXC_FOUND)
         target_sources(RedlineEngine PRIVATE src/d3d12/DxcCompiler.cpp src/d3d12/DxcCompiler.h)
         target_include_directories(RedlineEngine PRIVATE ${REDLINE_DXC_INCLUDE})
         target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_DXC)
+    endif()
+    # DLSS: NVIDIA Streamline fetched from NVIDIA's GitHub (see cmake/Streamline.cmake).
+    # Streamline.cpp always builds; without the SDK it says DLSS isn't available.
+    include(${CMAKE_SOURCE_DIR}/cmake/Streamline.cmake)
+    target_sources(RedlineEngine PRIVATE src/d3d12/Streamline.cpp src/d3d12/Streamline.h)
+    if(REDLINE_STREAMLINE_FOUND)
+        target_include_directories(RedlineEngine PRIVATE ${REDLINE_STREAMLINE_INCLUDE})
+        target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_STREAMLINE)
     endif()
 endif()
 

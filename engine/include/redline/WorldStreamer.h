@@ -54,6 +54,11 @@ struct StreamerSettings {
     // coarser level (dithered: see MeshInstance::fade) instead of popping.
     // Needs the `fading` list of collectMeshes; 0 = switch at once.
     float lodFadeBand = 0.0f;
+
+    // Cut every finished piece into clusters on the background thread
+    // (buildClusters, redline/Clusters.h), so the renderer can skip the parts
+    // of a chunk that are off screen, facing away or hidden.
+    bool clusters = true;
 };
 
 // Makes the geometry for one layer of one chunk. Runs on background threads,

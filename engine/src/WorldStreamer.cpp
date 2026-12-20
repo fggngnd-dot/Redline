@@ -1,4 +1,6 @@
 #include "redline/WorldStreamer.h"
+#include "redline/Clusters.h"
+#include "redline/Profiler.h"
 #include "redline/Log.h"
 
 #include <algorithm>
@@ -176,6 +178,9 @@ void WorldStreamer::workerLoop()
         const int split = size_t(job.layer) < m_settings.layerSplit.size() ? m_settings.layerSplit[size_t(job.layer)] : 1;
         const double mb = double(data.vertices.size() * sizeof(GpuVertex) + data.indices.size() * sizeof(uint32_t)) / (1024.0 * 1024.0);
         result.parts = splitMesh(std::move(data), split, m_settings.chunkSize);
+        if (m_settings.clusters)
+            for (MeshData& part : result.parts)
+                buildClusters(part);
         const double ms = msSince(buildStart);
 
         std::lock_guard lock(m_mutex);
@@ -459,6 +464,8 @@ void WorldStreamer::collectCoarse(const glm::vec3& cameraPos, int minLod, float 
 
 void WorldStreamer::preload(const glm::vec3& pos, float radius, float timeoutSeconds)
 {
+    // A deliberate wait (teleports, loading a save): named so the hitch log says so.
+    profile::Scope scope("area preload");
     const auto start = Clock::now();
     const int lods = int(m_settings.lodRanges.size());
     const ChunkCoord centre = chunkAt(pos);

@@ -40,6 +40,7 @@ struct CombatInput {
     int cycle = 0;             // +1 next weapon, -1 previous
     bool spawnDummies = false; // pressed: a row of range dummies ahead
     bool refillAmmo = false;   // pressed (sandbox)
+    bool detonate = false;     // pressed: sets off every sticky charge you've placed
     glm::vec3 cameraPos{0.0f};
     glm::vec3 cameraDir{0.0f, 0.0f, -1.0f};
 };
@@ -87,6 +88,36 @@ struct Arrow {
     float age = 0.0f;
 };
 
+// A grenade, sticky charge or rocket you threw or fired, until it goes off.
+struct Ordnance {
+    WeaponId kind = WeaponId::Grenade;
+    glm::vec3 position{0.0f}, previous{0.0f}, velocity{0.0f};
+    glm::vec3 spinAxis{1.0f, 0.0f, 0.0f};
+    float spin = 0.0f;       // radians turned (tumbling in the air, for drawing)
+    float age = 0.0f;
+    float fuse = 4.2f;       // grenades: seconds until it goes off
+    bool resting = false;    // came to rest on the ground
+    bool stuck = false;      // a sticky charge holding on to something
+    glm::vec3 stuckNormal{0.0f, 1.0f, 0.0f};
+    uint32_t stuckCar = 0;   // ...to a car (its id), riding along with it
+    glm::vec3 carLocal{0.0f}, carLocalNormal{0.0f, 1.0f, 0.0f};
+    float motor = 0.0f;      // rockets: seconds the motor has burned
+};
+
+// Small sounds ordnance makes before it goes off (GunAudio).
+struct OrdnanceSound {
+    enum class Kind { Bounce, Stick, Detonator } kind = Kind::Bounce;
+    glm::vec3 position{0.0f};
+    float strength = 1.0f; // bounces: impact speed (m/s)
+};
+
+// Something that just went off: Simulation turns it into Simulation::blastAt.
+struct Detonation {
+    WeaponId kind = WeaponId::Grenade;
+    glm::vec3 position{0.0f};
+    float tntKg = 0.25f;
+};
+
 class Combat {
 public:
     Combat(redline::physics::PhysicsWorld& physics, const redline::physics::HumanoidRig& rig, CarSystem& cars,
@@ -131,6 +162,14 @@ public:
 
     const CombatNoise& noise() const { return m_noise; }
     const std::vector<Arrow>& arrows() const { return m_arrows; }
+    const std::vector<Ordnance>& ordnance() const { return m_ordnance; }
+    std::vector<Detonation> takeDetonations();
+    // This step's bounces, slaps and detonator clicks (cleared each step).
+    const std::vector<OrdnanceSound>& ordnanceSounds() const { return m_ordnanceSounds; }
+    // Sticky charges placed and waiting for the detonator.
+    int stickiesPlaced() const;
+    // Throws (or launches) one of `kind` from `from` along `velocity` as if the player had (tests, scripted scenes).
+    void launch(WeaponId kind, const glm::vec3& from, const glm::vec3& velocity);
     // --- Hand-to-hand (fight/FightSystem.h) ---
     // True while the fight system throws the punches and swings the bat or
     // knife: Combat then leaves melee alone (it still draws the weapon).
@@ -215,6 +254,13 @@ private:
     std::vector<ShotEvent> m_shots;
     std::vector<Arrow> m_arrows;
     void stepArrows(float dt);
+    std::vector<Ordnance> m_ordnance;
+    std::vector<Detonation> m_detonations;
+    std::vector<OrdnanceSound> m_ordnanceSounds;
+    void stepOrdnance(float dt);
+    void detonate(Ordnance& o, const glm::vec3& at);
+    void throwHeld(Player& player);
+    bool m_detonate = false;
     std::vector<ImpactEvent> m_impacts;
     CombatNoise m_noise;
     std::mt19937 m_rng{1234u};

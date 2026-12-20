@@ -2,7 +2,9 @@
 #include "Foliage.h"
 #include "Random.h"
 #include "Surfaces.h"
+#include "coast/CoastFeatures.h"
 #include "roads/RoadNetwork.h"
+#include "wild/WildCountry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -88,7 +90,16 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
     Vertex v;
     v.position = {p.x, h, p.y};
     v.normal = n;
-    v.color = {sand, lush, 0.0f};
+    // Under the woods the ground is old leaves, needles and moss, not lawn
+    // (the shader paints it); kept off road corridors and cleared shores.
+    float forestFloor = 0.0f;
+    const glm::vec2 cell = glm::floor((p - w.origin()) / w.pitch());
+    if (!paved && sand < 0.5f && w.blockKind(int(cell.x), int(cell.y)) == BlockKind::Rural) { // not fields or towns
+        forestFloor = smooth(0.22f, 0.55f, wild::forestCover(w, p));
+        if (forestFloor > 0.0f && (w.roads().onCorridor(p, 4.0f) || w.coast().clearing(p)))
+            forestFloor = 0.0f;
+    }
+    v.color = {sand, lush, forestFloor};
     v.material = float(Material::Terrain);
     const int rockLayer = paved ? sf.concrete : sf.rock;
     v.uv = {float(std::max(rockLayer, 0) + 256 * std::max(sf.sand, 0)), std::clamp(rock, 0.0f, 1.0f)};

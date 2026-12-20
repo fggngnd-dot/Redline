@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
 #include "Weather.h"
@@ -12,10 +13,14 @@
 #include "damage/Scene.h"
 #include "gore/GoreSettings.h"
 #include "water/BoatMeshes.h"
+#include "weather/IceMesh.h"
+#include "weather/RoadGrip.h"
+#include "wildlife/Species.h"
 
 #include <redline/Log.h>
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
 #include <algorithm>
 #include <iterator>
@@ -354,7 +359,11 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.mountains = [w](glm::vec2 p) { return w->island().mountainAmount(p); };
         geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
         geo.halfSize = w->sizeMetres() * 0.5f;
+        geo.urban = [w](glm::vec2 p) { return w->density(p); }; // winter S1: salt and plows, the heat island
         m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
+        // Traffic drivers ease off on wet, snowy and icy roads (winter S2).
+        const weather::WeatherSystem* wx = m_weather.get();
+        m_traffic->gripAt = [wx](glm::vec2 p) { return weather::expectedGrip(wx->groundAt({p.x, 0.0f, p.y})); };
     }
     {
         // The water knows where the lake, the sea and the rivers are.
@@ -367,6 +376,18 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         };
         geo.halfSize = w->sizeMetres() * 0.5f;
         geo.stillLevel = kWaterLevel;
+        // Winter S5: the ice. Its geography first, so the waves can die under it.
+        weather::IceGeography ig;
+        ig.shoreDistance = geo.shoreDistance;
+        ig.inRiver = geo.inRiver;
+        ig.inLake = [w](glm::vec2 p) { return w->island().inLake(p); };
+        ig.floor = [w](glm::vec2 p) { return w->island().heightAt(p); };
+        ig.origin = w->origin();
+        ig.size = w->sizeMetres();
+        ig.stillLevel = kWaterLevel;
+        m_ice = std::make_unique<weather::LakeIce>(std::move(ig), mixHash(m_world->settings().seed, 0x1CE5ULL));
+        const weather::LakeIce* ice = m_ice.get();
+        geo.iceCover = [ice](glm::vec2 p) { return ice->coverAt(p); };
         m_water = std::make_unique<water::WaterSystem>(mixHash(m_world->settings().seed, 0x3A7E5ULL), std::move(geo));
         m_sea = std::make_unique<water::SeaSampler>(*m_water);
     }
@@ -1078,14 +1099,14 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         m_accumulator = std::min(m_accumulator, kStep); // running slow: don't spiral
 }
 
-void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
+void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive)
 {
     if (m_explosions.size() < 64)
         m_explosions.push_back({centre, radius, strength});
     if (m_grid)
         m_grid->blast(centre, radius, strength, m_time);
     if (m_destruction) {
-        m_destruction->blast(centre, radius, strength);
+        m_destruction->blast(centre, radius, strength, highExplosive);
         if (m_heroes)
             m_heroes->blast(centre, radius, strength);
         forwardChunkRebuilds();
@@ -1113,7 +1134,7 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
         const float dist = glm::length(d);
         // The blast bends the bodywork (and a car blowing up blows itself apart).
         if (dist < radius * 1.5f)
-            m_cars->crashes().blast(*car, centre, radius, strength, dist < 1.2f && radius >= 6.0f);
+            m_cars->crashes().blast(*car, centre, radius, strength, dist < 1.2f && radius >= 5.5f); // (a rocket strike counts)
         if (dist < radius * 0.55f && car.get() != m_playerCar)
             m_services->igniteCar(*car, 1.5f); // a blast this close sets the car alight
         if (dist > radius * 1.5f)
@@ -1326,6 +1347,9 @@ void Simulation::stepCity(const SimInput& input)
     in.interact = input.cityAct;
     in.cash = input.cash;
     in.construction = m_construction.get();
+    in.weather = m_weather.get();
+    in.tracks = &m_tracks;
+    in.time = m_time;
     m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
                  kStep);
     for (city::CityEvent& e : m_city->takeEvents())
@@ -1379,6 +1403,7 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
     switch (kind) {
     case city::CrewKind::Garbage: return m_city->sendGarbageTruck(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::Sweeper: return m_city->sendSweeper(*m_world, *m_traffic, near);
+    case city::CrewKind::SnowPlow: return m_city->sendSnowPlow(*m_world, *m_traffic, near);
     case city::CrewKind::ParkingAide: return m_city->sendParkingAide(*m_world, *m_peds, near);
     case city::CrewKind::Tow: return towNearestCar();
     case city::CrewKind::Pothole: return m_city->sendPotholeCrew(*m_world, *m_traffic, *m_peds, near);
@@ -1531,6 +1556,7 @@ void Simulation::step(const SimInput& rawInput)
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
     m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f));
+    m_ice->step(kStep, *m_weather);
     {
         // The waves follow the weather over the water near the camera.
         const glm::vec3 focus = m_waterFocusSet ? m_waterFocus : m_player->feet();
@@ -1563,6 +1589,8 @@ void Simulation::step(const SimInput& rawInput)
     stepPower(input);
     stepBoatDamage();
     stepWildlife(input);
+    stepIce(input);
+    stepRoadGrip();
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
     if (m_playerBoat) {
         // W/S: throttle ahead and astern; A/D: the wheel.
@@ -1573,6 +1601,25 @@ void Simulation::step(const SimInput& rawInput)
         const glm::vec3 me = m_playerBoat ? m_playerBoat->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet();
         stepBoatTraffic(me);
         m_boats->beforePhysics(*m_water, m_waterWind, kStep, me, true);
+        // Winter S5: ice in the way. Pancakes drag like porridge; a sheet has to be
+        // broken by the bow (thin ice opens up a channel, thick ice stops it dead).
+        for (const auto& b : m_boats->boats()) {
+            if (b->body.IsInvalid() || b->sunk)
+                continue;
+            const glm::vec2 v(b->velocity.x, b->velocity.z);
+            const float speed = glm::length(v);
+            if (speed < 0.05f)
+                continue;
+            const water::BoatDesign& d = m_boats->design(*b);
+            const glm::vec3 bow = b->current.position + b->current.rotation * glm::vec3(0.0f, 0.0f, d.hull.length * 0.5f);
+            if (m_ice->coverAt({bow.x, bow.z}) <= 0.0f)
+                continue;
+            const float force = m_ice->shove({bow.x, bow.z}, v, water::overallBeam(d.hull), kStep);
+            // Never more than stops it this step (the ice pushes back, it doesn't throw the boat).
+            const float stop = d.mass * speed / kStep;
+            const glm::vec2 f = -v / speed * std::min(force, stop * 0.9f);
+            m_physics->bodies().AddForce(b->body, JPH::Vec3(f.x, 0.0f, f.y), toJolt(bow));
+        }
     }
     {
         // How the body is doing changes how you move and shoot.
@@ -1608,8 +1655,18 @@ void Simulation::step(const SimInput& rawInput)
         spawnProp(kind, m_player->feet() + fwd * 2.0f + glm::vec3(0.0f, 2.2f, 0.0f), m_player->yaw(),
                   glm::vec3(0.0f, -1.0f, 0.0f));
     }
-    if (input.blast)
-        blastAt(m_player->feet() + fwd * blastAhead + glm::vec3(0.0f, 0.3f, 0.0f), 9.0f, 14.0f);
+    if (input.blast) {
+        glm::vec3 at = m_player->feet() + fwd * blastAhead + glm::vec3(0.0f, 0.3f, 0.0f);
+        if (blastSpot)
+        {
+            const RayHit g = m_physics->castRay({blastSpot->x, 80.0f, blastSpot->y}, {blastSpot->x, -59.0f, blastSpot->y});
+            at = {blastSpot->x, (g.hit ? g.point.y : 0.0f) + 0.3f, blastSpot->y};
+        }
+        if (blastChargeKg > 0.0f)
+            blastAt(at, destruction::blastRadius(blastChargeKg), destruction::blastStrength(blastChargeKg), true);
+        else
+            blastAt(at, 9.0f, 14.0f);
+    }
     if ((input.greet || input.antagonize) && !m_playerCar && m_player->state() == Player::State::OnFoot)
         playerSpeaks(input.antagonize);
 
@@ -1631,6 +1688,10 @@ void Simulation::step(const SimInput& rawInput)
     m_peds->afterPhysics();
     m_wildlife->afterPhysics();
     m_combat->afterPhysics(*m_player);
+    // Grenades, charges and rockets that went off: a blast sized by the charge
+    // (destruction/Blast.h), through the one path every explosion takes.
+    for (const combat::Detonation& d : m_combat->takeDetonations())
+        blastAt(d.position, destruction::blastRadius(d.tntKg), destruction::blastStrength(d.tntKg), true);
     stepFight(input, false, true);
     m_boats->afterPhysics(kStep);
     if (m_playerBoat)
@@ -1656,6 +1717,7 @@ void Simulation::step(const SimInput& rawInput)
         }
     }
     m_cars->afterPhysics(kStep);
+    stepSnowTracks();
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
         for (const auto& c : m_cars->cars())
@@ -2963,6 +3025,346 @@ void Simulation::stepSwimming(const SimInput& input)
     }
 }
 
+int Simulation::groundKindAt(glm::vec2 p) const
+{
+    const World& w = *m_world;
+    const int bx = w.blockX(p.x), bz = w.blockZ(p.y);
+    const float pitch = w.pitch(), road = w.roadWidth();
+    const glm::vec2 o = w.origin();
+    const float lx = p.x - o.x - float(bx) * pitch, lz = p.y - o.y - float(bz) * pitch;
+    const bool inX = lx < road, inZ = lz < road; // in the strip on the block's low-X / low-Z side
+    if (inX && inZ && w.intersection(bx, bz))
+        return 0;
+    if (inX && !inZ && w.roadAlongZ(bx, bz))
+        return 0;
+    if (inZ && !inX && w.roadAlongX(bx, bz))
+        return 0;
+    if (w.roads().onCorridor(p, 0.5f))
+        return 0;
+    // Inside a block: the city's are paved (pavements, lots, plazas, drives);
+    // the countryside's are fields and woods.
+    if (!inX && !inZ && w.isUrban(bx, bz))
+        return 1;
+    return 2;
+}
+
+bool Simulation::pavedAt(glm::vec2 p) const { return groundKindAt(p) != 2; }
+
+void Simulation::stepRoadGrip()
+{
+    if (!m_weather)
+        return;
+    const weather::WeatherSystem& wx = *m_weather;
+    for (const auto& c : m_cars->cars()) {
+        if (!c->vehicle)
+            continue;
+        const float speed = glm::length(c->vehicle->state().velocity);
+        for (int i = 0; i < 4; ++i) {
+            const redline::physics::WheelState& ws = c->wheels[size_t(i)];
+            const glm::vec3 at = ws.onGround ? ws.contactPoint : (ws.position == glm::vec3(0.0f) ? c->vehicle->state().position : ws.position);
+            weather::RoadGripInput in;
+            in.ground = wx.groundAt(at);
+            in.kind = pavedAt({at.x, at.z}) ? weather::Ground::Road : weather::Ground::OffRoad;
+            if (ws.onGround && onLakeIce(at)) {
+                const weather::IceHere ice = m_ice->at({at.x, at.z});
+                in.kind = weather::Ground::LakeIce;
+                in.iceSnow = ice.snow;
+                in.iceRot = ice.rot;
+            }
+            if (in.kind == weather::Ground::Road)
+                m_city->winterRoad(*m_world, {at.x, at.z}, in.ground); // a plowed, salted lane
+            in.position = {at.x, at.z};
+            in.speed = speed;
+            const weather::RoadGrip g = weather::roadGrip(in);
+            c->vehicle->setWheelSurface(i, g.surface);
+            WheelRoad& r = c->road[size_t(i)];
+            r.wet = g.wet;
+            r.snow = g.snow;
+            r.depth = in.kind == weather::Ground::OffRoad ? in.ground.snowDepth : in.kind == weather::Ground::LakeIce ? in.iceSnow : 0.0f;
+            r.slush = g.slush;
+            r.ice = g.onIce;
+            r.offRoad = in.kind != weather::Ground::Road;
+            r.grip = g.surface.grip;
+        }
+    }
+}
+
+glm::vec3 Simulation::groundNormalAt(glm::vec2 p) const
+{
+    const float e = 0.6f;
+    const float hx = m_world->groundHeight({p.x + e, p.y}) - m_world->groundHeight({p.x - e, p.y});
+    const float hz = m_world->groundHeight({p.x, p.y + e}) - m_world->groundHeight({p.x, p.y - e});
+    return glm::normalize(glm::vec3(-hx, 2.0f * e, -hz));
+}
+
+weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p) const
+{
+    weather::TrackGround t;
+    weather::GroundWater g = m_weather->groundAt(p);
+    t.fresh = g.fresh;
+    if (onLakeIce(p, 0.6f)) {
+        // On the lake ice: prints only where snow lies on it (bare ice takes none).
+        const float snow = m_ice->at({p.x, p.z}).snow;
+        if (snow > 0.008f) {
+            t.snow = true;
+            t.depth = snow;
+        }
+        return t;
+    }
+    const int kind = groundKindAt({p.x, p.z});
+    if (kind == 0)
+        m_city->winterRoad(*m_world, {p.x, p.z}, g); // plowed lanes print like bare road
+    switch (kind) {
+    case 0: // a road: packed snow traffic hasn't cleared, or slush
+        if (g.slush > 0.5f && g.slush * 1.5f > g.roadSnow) {
+            t.slush = true;
+        } else if (g.roadSnow > 0.8f) {
+            t.snow = true;
+            t.packed = true;
+        }
+        break;
+    case 1: // pavements: trodden, part shovelled
+        if (g.snowDepth > 0.01f) {
+            t.snow = true;
+            t.depth = g.snowDepth * 0.35f;
+        }
+        break;
+    default:
+        if (g.snowDepth > 0.008f) {
+            t.snow = true;
+            t.depth = g.snowDepth;
+        }
+        break;
+    }
+    return t;
+}
+
+void Simulation::stepSnowTracks()
+{
+    if (!m_weather)
+        return;
+    const glm::vec3 me = m_player->feet();
+    // Nothing to print in anywhere near (summer, or a thaw): skip the work.
+    {
+        const weather::GroundWater& g = m_weather->groundAt(me);
+        if (g.snowDepth < 0.004f && g.roadSnow < 0.3f && g.slush < 0.3f && m_tracks.count() == 0)
+            return;
+    }
+    const float now = m_time;
+
+    // Tyres: every car near the player.
+    for (const auto& c : m_cars->cars()) {
+        if (!c->vehicle)
+            continue;
+        const auto& st = c->vehicle->state();
+        const bool near = glm::length(st.position - me) < 160.0f;
+        for (int w = 0; w < 4; ++w) {
+            const uint32_t key = c->id * 4u + uint32_t(w);
+            const redline::physics::WheelState& ws = c->wheels[size_t(w)];
+            if (!near || !ws.onGround || ws.detached) {
+                m_tracks.tyreLifted(key);
+                continue;
+            }
+            const weather::TrackGround tg = trackGroundAt(ws.contactPoint);
+            const glm::vec3 n = groundKindAt({ws.contactPoint.x, ws.contactPoint.z}) == 2 ? groundNormalAt({ws.contactPoint.x, ws.contactPoint.z})
+                                                                                         : glm::vec3(0, 1, 0);
+            const glm::vec3 fwd = ws.steering * glm::vec3(0, 0, 1);
+            // A flat or a bare rim cuts a narrower, deeper groove.
+            const float width = c->vehicle->settings().wheelWidth * (ws.tyre.condition == redline::physics::TyreCondition::Rim ? 0.5f : 1.0f);
+            m_tracks.tyre(key, ws.contactPoint, n, fwd, width, tg, now);
+        }
+    }
+
+    // Footfalls: a foot lands each half stride (left, right, left...).
+    auto walker = [&](uint32_t id, const LocomotionState& loco, const glm::vec3& feet, float yaw, float scale) {
+        auto [it, fresh] = m_trackPhase.try_emplace(id, loco.phase);
+        const float before = it->second;
+        it->second = loco.phase;
+        if (fresh || !loco.grounded || loco.speed < 0.3f)
+            return;
+        const int a = int(std::floor(before / kPi)), b = int(std::floor(loco.phase / kPi));
+        if (a == b)
+            return;
+        const weather::TrackGround tg = trackGroundAt(feet);
+        if (!tg.snow && !tg.slush)
+            return;
+        const bool left = (b & 1) == 0;
+        const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw)), side(fwd.z, 0.0f, -fwd.x); // side: to the left
+        // Feet land ~10 cm either side of the line of travel; running, almost on it.
+        const float spread = loco.speed > 2.8f ? 0.05f : 0.1f;
+        const glm::vec3 at = feet + side * (left ? spread : -spread) + fwd * 0.05f;
+        const glm::vec3 n = groundKindAt({at.x, at.z}) == 2 ? groundNormalAt({at.x, at.z}) : glm::vec3(0, 1, 0);
+        // Toes turn out a few degrees.
+        const float splay = (left ? 1.0f : -1.0f) * 0.12f;
+        m_tracks.foot({at.x, feet.y, at.z}, n, yaw + splay, left ? weather::TrackKind::BootLeft : weather::TrackKind::BootRight, scale, tg,
+                      now, id);
+    };
+    if (m_player->state() == Player::State::OnFoot)
+        walker(0, m_player->locomotion(), m_player->feet(), m_player->yaw(), 1.05f);
+    // Lying in the snow: the player's shape, once each time they go down.
+    if (m_player->state() == Player::State::Ragdoll) {
+        if (!m_playerPrinted && m_player->locomotion().speed < 0.5f) {
+            const weather::TrackGround tg = trackGroundAt(m_player->feet());
+            if (tg.snow) {
+                const glm::vec3 p = m_player->feet();
+                m_tracks.foot(p, groundNormalAt({p.x, p.z}), m_player->yaw(), weather::TrackKind::Body, 1.0f, tg, now, 0);
+                m_playerPrinted = true;
+            }
+        }
+    } else {
+        m_playerPrinted = false;
+    }
+    for (const auto& p : m_peds->people()) {
+        if (glm::length(p->position - me) > 90.0f || p->hidden || p->riding)
+            continue;
+        const uint32_t id = 0x100000u + p->id;
+        if (p->state == Pedestrian::State::Down) {
+            if (m_trackBodies.insert(id).second) {
+                const weather::TrackGround tg = trackGroundAt(p->position);
+                if (tg.snow)
+                    m_tracks.foot(p->position, groundNormalAt({p->position.x, p->position.z}), p->yaw, weather::TrackKind::Body, 1.0f, tg,
+                                  now, id);
+            }
+            continue;
+        }
+        if (p->state == Pedestrian::State::Ragdoll || p->state == Pedestrian::State::Carried)
+            continue;
+        walker(id, p->loco, p->position, p->yaw, 1.0f);
+    }
+
+    // Animals: a print every stride, sized to the animal; trotting and
+    // galloping animals put their hind feet in their front prints, so one
+    // line of single prints (a walk leaves pairs, side by side).
+    for (const auto& a : m_wildlife->animals()) {
+        if (glm::length(a->position - me) > 120.0f || a->state == wildlife::AnimalState::Dead)
+            continue;
+        const uint32_t id = 0x400000u + a->id;
+        auto [lit, first] = m_trackLast.try_emplace(id, a->position);
+        const glm::vec3 moved = a->position - lit->second;
+        lit->second = a->position;
+        if (first)
+            continue;
+        const wildlife::SpeciesInfo& info = wildlife::species(a->species);
+        const float step = std::max(0.25f, info.bodyLength * 0.6f);
+        float& acc = m_trackStride[id];
+        acc += glm::length(glm::vec2(moved.x, moved.z));
+        if (acc < step)
+            continue;
+        acc = std::fmod(acc, step);
+        const weather::TrackGround tg = trackGroundAt(a->position);
+        if (!tg.snow)
+            continue;
+        weather::TrackKind kind = weather::TrackKind::Paw;
+        float scale = std::clamp(info.shoulderHeight / 0.6f, 0.35f, 2.6f);
+        switch (info.feet) {
+        case wildlife::Feet::Hoof: kind = weather::TrackKind::Hoof; scale = std::clamp(info.shoulderHeight / 0.95f, 0.5f, 2.2f); break;
+        case wildlife::Feet::Paw: kind = weather::TrackKind::Paw; break;
+        case wildlife::Feet::Pad: kind = weather::TrackKind::CatPaw; break;
+        case wildlife::Feet::Claw: kind = weather::TrackKind::Paw; scale *= 1.2f; break;
+        }
+        const glm::vec3 fwd(std::sin(a->yaw), 0.0f, std::cos(a->yaw)), side(fwd.z, 0.0f, -fwd.x);
+        const float spread = a->speed > 2.5f ? 0.0f : info.shoulderHeight * 0.12f;
+        const glm::vec3 n = groundNormalAt({a->position.x, a->position.z});
+        for (int s2 = -1; s2 <= 1; s2 += 2) {
+            if (spread == 0.0f && s2 > 0)
+                break;
+            const glm::vec3 at = a->position + side * (float(s2) * spread);
+            m_tracks.foot({at.x, a->position.y, at.z}, n, a->yaw, kind, scale, tg, now, id);
+        }
+    }
+
+    // Birds walking about on the snow (crows, pigeons, turkeys): little arrows, a hop apart.
+    for (const wildlife::Bird& b : m_wildlife->birds()) {
+        if (!b.landed || b.dead || b.walkSpeed < 0.05f || glm::length(b.position - me) > 60.0f)
+            continue;
+        const uint32_t id = 0x800000u + b.id;
+        auto [lit, first] = m_trackLast.try_emplace(id, b.position);
+        const glm::vec3 moved = b.position - lit->second;
+        lit->second = b.position;
+        if (first)
+            continue;
+        float& acc = m_trackStride[id];
+        acc += glm::length(glm::vec2(moved.x, moved.z));
+        if (acc < 0.09f)
+            continue;
+        acc = 0.0f;
+        const weather::TrackGround tg = trackGroundAt(b.position);
+        if (!tg.snow)
+            continue;
+        const glm::vec3 fwd(std::sin(b.yaw), 0.0f, std::cos(b.yaw)), side(fwd.z, 0.0f, -fwd.x);
+        const float hop = (m_trackStride.size() & 1) ? 0.025f : -0.025f;
+        m_tracks.foot(b.position + side * hop, glm::vec3(0, 1, 0), b.yaw, weather::TrackKind::Bird, 0.7f, tg, now, id);
+    }
+
+    // New snow and wind fill them in; slush closes up.
+    {
+        const weather::WeatherHere wh = m_weather->at(me);
+        m_tracks.step(kStep, wh.snowRate, glm::length(wh.wind));
+    }
+    // Every few seconds: drop prints where the snow has gone, or far behind.
+    m_trackPrune -= kStep;
+    if (m_trackPrune <= 0.0f) {
+        m_trackPrune = 3.0f;
+        const weather::WeatherSystem& wx = *m_weather;
+        m_tracks.prune([&](const weather::TrackMark& m) {
+            if (glm::length(glm::vec2(m.position.x - me.x, m.position.z - me.z)) > 600.0f)
+                return true;
+            const weather::GroundWater& g = wx.groundAt(m.position);
+            // A plow's lane and its salt last as long as it's wintry (salt goes down ahead of the snow).
+            if (m.kind == weather::TrackKind::Plowed || m.kind == weather::TrackKind::Salt)
+                return g.air > 3.0f && g.snowDepth < 0.004f && g.roadSnow < 0.3f;
+            return g.snowDepth < 0.004f && g.roadSnow < 0.3f && g.slush < 0.2f;
+        });
+        if (m_trackPhase.size() > 600)
+            m_trackPhase.clear();
+        if (m_trackStride.size() > 600) {
+            m_trackStride.clear();
+            m_trackLast.clear();
+        }
+        if (m_trackBodies.size() > 300)
+            m_trackBodies.clear();
+    }
+}
+
+void Simulation::demoTracks(const glm::vec3& centre)
+{
+    // A walker's trail curving past, a deer's line crossing it, a car's ruts,
+    // and someone who fell flat: the screenshot for the tracks (winter S3).
+    const float now = m_time;
+    auto groundAt = [&](float x, float z) { return glm::vec3(x, m_world->groundHeight({x, z}), z); };
+    for (int i = 0; i < 40; ++i) {
+        const float t = float(i) * 0.36f;
+        const glm::vec3 p = groundAt(centre.x + std::sin(t * 0.06f) * 6.0f - 3.0f, centre.z + 4.0f + t);
+        const float yaw = std::atan2(std::cos(t * 0.06f) * 0.36f, 1.0f);
+        const glm::vec3 side(std::cos(yaw), 0.0f, -std::sin(yaw));
+        const bool left = (i & 1) == 0;
+        const glm::vec3 at = p + side * (left ? 0.1f : -0.1f);
+        m_tracks.foot(at, groundNormalAt({at.x, at.z}), yaw + (left ? 0.12f : -0.12f),
+                      left ? weather::TrackKind::BootLeft : weather::TrackKind::BootRight, 1.05f, trackGroundAt(at), now, 0);
+    }
+    for (int i = 0; i < 26; ++i) {
+        const glm::vec3 p = groundAt(centre.x - 9.0f + float(i) * 0.75f, centre.z + 14.0f - float(i) * 0.2f);
+        for (int s2 = -1; s2 <= 1; s2 += 2) {
+            const glm::vec3 at = p + glm::vec3(0.0f, 0.0f, float(s2) * 0.11f);
+            m_tracks.foot(at, groundNormalAt({at.x, at.z}), 1.31f, weather::TrackKind::Hoof, 1.0f, trackGroundAt(at), now, 1);
+        }
+    }
+    for (int w = 0; w < 2; ++w) {
+        const uint32_t key = 0xDE0000u + uint32_t(w);
+        for (int i = 0; i <= 300; ++i) {
+            const float t = float(i) * 0.1f;
+            const glm::vec3 p = groundAt(centre.x + 4.0f + float(w) * 1.6f + std::sin(t * 0.05f) * 2.0f, centre.z + 2.0f + t);
+            m_tracks.tyre(key, p, groundNormalAt({p.x, p.z}), {0, 0, 1}, 0.24f, trackGroundAt(p), now);
+        }
+    }
+    const glm::vec3 body = groundAt(centre.x - 2.0f, centre.z + 9.0f);
+    m_tracks.foot(body, groundNormalAt({body.x, body.z}), 0.4f, weather::TrackKind::Body, 1.0f, trackGroundAt(body), now, 2);
+    for (int i = 0; i < 14; ++i) {
+        const glm::vec3 p = groundAt(centre.x - 4.0f + float(i) * 0.09f, centre.z + 6.0f + std::sin(float(i)) * 0.05f);
+        m_tracks.foot(p, glm::vec3(0, 1, 0), 1.5f, weather::TrackKind::Bird, 0.7f, trackGroundAt(p), now, 3);
+    }
+}
+
 void Simulation::stepBoatDamage()
 {
     using combat::WeaponClass;
@@ -3180,6 +3582,11 @@ std::vector<HornEvent> Simulation::takeHorns()
 }
 
 // ---- Construction: wrecked things rebuilt over in-game days (construction/) ----
+
+bool Simulation::collisionRebuilding(glm::vec2 p) const
+{
+    return m_collision && m_collision->rebuilding(m_collision->chunkOf({p.x, 0.0f, p.y}));
+}
 
 void Simulation::rebuildChunksAround(glm::vec2 lo, glm::vec2 hi)
 {
@@ -3433,6 +3840,245 @@ void Simulation::stepConstruction()
         m_constructionEvents.push_back(e);
     }
     forwardChunkRebuilds();
+}
+
+
+// --- Winter S5: lake ice -----------------------------------------------------
+
+bool Simulation::onLakeIce(const glm::vec3& p, float above) const
+{
+    if (!m_ice->solidAt({p.x, p.z}))
+        return false;
+    const float top = m_ice->topAt({p.x, p.z});
+    return p.y > top - 0.25f && p.y < top + above;
+}
+
+void Simulation::updateIceCollision(bool force)
+{
+    // 64 m squares of ice within reach of the player (and their car), sampled
+    // every metre, each a static mesh; rebuilt when the ice there changes.
+    constexpr float kSquare = 64.0f, kReach = 48.0f;
+    std::vector<glm::vec3> focus{m_player->feet()};
+    if (m_playerCar)
+        focus.push_back(m_playerCar->current.position);
+    // The squares wanted, with how far each is from the nearest focus (0: one stands in it).
+    std::unordered_map<uint64_t, float> wanted;
+    for (const glm::vec3& f : focus)
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const glm::vec2 p = glm::vec2(f.x, f.z) + glm::vec2(float(dx), float(dz)) * kReach;
+                const int x = int(std::floor(p.x / kSquare)), z = int(std::floor(p.y / kSquare));
+                const uint64_t key = (uint64_t(uint32_t(x + 0x8000)) << 32) | uint64_t(uint32_t(z + 0x8000));
+                const glm::vec2 lo(float(x) * kSquare, float(z) * kSquare);
+                const float d = glm::length(glm::clamp(glm::vec2(f.x, f.z), lo, lo + glm::vec2(kSquare)) - glm::vec2(f.x, f.z));
+                auto it = wanted.find(key);
+                wanted[key] = it == wanted.end() ? d : std::min(it->second, d);
+            }
+    for (auto it = m_iceBodies.begin(); it != m_iceBodies.end();) {
+        if (!wanted.count(it->first)) {
+            if (!it->second.body.IsInvalid())
+                m_physics->removeAndDestroy(it->second.body);
+            it = m_iceBodies.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    std::vector<std::pair<float, uint64_t>> order;
+    for (const auto& [key, d] : wanted)
+        order.push_back({d, key});
+    std::sort(order.begin(), order.end());
+    int budget = force ? 16 : 1; // one more square a check (a ~4 ms build) unless the ice just broke
+    for (const auto& [dist, key] : order) {
+        const int x = int(uint32_t(key >> 32)) - 0x8000, z = int(uint32_t(key & 0xffffffffu)) - 0x8000;
+        const glm::vec2 origin(float(x) * kSquare, float(z) * kSquare);
+        auto it = m_iceBodies.find(key);
+        if (it != m_iceBodies.end() && it->second.version >= m_ice->stampIn(origin, origin + glm::vec2(kSquare)))
+            continue;
+        // The square someone stands in is always brought up to date; the rest a few at a time.
+        if (it != m_iceBodies.end() && dist > 0.0f && budget <= 0)
+            continue;
+        --budget;
+        weather::IceChunkMesh mesh;
+        weather::buildIceChunk(*m_ice, origin, kSquare, 1.0f, false, true, mesh);
+        if (it != m_iceBodies.end()) {
+            it->second.version = m_ice->version();
+            if (it->second.signature == mesh.signature)
+                continue;
+            if (!it->second.body.IsInvalid())
+                m_physics->removeAndDestroy(it->second.body);
+            m_iceBodies.erase(it);
+        }
+        IceBody body;
+        body.version = m_ice->version();
+        body.signature = mesh.signature;
+        if (mesh.topIndices >= 3) {
+            JPH::VertexList vertices;
+            vertices.reserve(mesh.data.vertices.size());
+            for (const redline::Vertex& v : mesh.data.vertices)
+                vertices.push_back(JPH::Float3(v.position.x, v.position.y, v.position.z));
+            JPH::IndexedTriangleList triangles;
+            for (size_t i = 0; i + 2 < mesh.topIndices; i += 3)
+                triangles.push_back(JPH::IndexedTriangle(mesh.data.indices[i], mesh.data.indices[i + 1], mesh.data.indices[i + 2], 0));
+            JPH::Ref<JPH::MeshShapeSettings> settings = new JPH::MeshShapeSettings(std::move(vertices), std::move(triangles));
+            JPH::ShapeSettings::ShapeResult result = settings->Create();
+            if (!result.HasError())
+                body.body = m_physics->addStatic(result.Get().GetPtr(), glm::vec3(origin.x, 0.0f, origin.y));
+        }
+        m_iceBodies[key] = body; // (no ice there: an invalid body, remembered so it isn't rebuilt every check)
+    }
+}
+
+void Simulation::stepIce(const SimInput& input)
+{
+    const uint32_t before = m_ice->version();
+    m_iceTimer -= kStep;
+    m_iceTalk = std::max(m_iceTalk - kStep, 0.0f);
+    bool broke = false;
+    // What stands on the ice, and whether it holds.
+    using S = Player::State;
+    if (!m_playerCar && !m_playerBoat && m_player->state() == S::OnFoot) {
+        const glm::vec3 f = m_player->feet();
+        if (onLakeIce(f)) {
+            const glm::vec3 v = m_player->velocity();
+            const float moving = glm::length(glm::vec2(v.x, v.z));
+            const float kg = 80.0f * (moving > 3.5f ? 1.35f : 1.0f); // a running stride stamps down
+            const weather::LakeIce::Load load = m_ice->bear(1, {f.x, f.z}, kg, 0.3f, kStep);
+            if (load.breaks) {
+                broke = true;
+                m_messages.push_back("The ice gave way!");
+            } else if (load.cracking && m_iceTalk <= 0.0f) {
+                m_messages.push_back(load.stress > 0.85f ? "The ice is cracking all round you. Get off it!" : "The ice creaks and cracks under you...");
+                m_iceTalk = 6.0f;
+            }
+            // Bare ice is slick underfoot; snow on it gives the boots some grip.
+            const weather::IceHere here = m_ice->at({f.x, f.z});
+            const float bare = weather::iceFriction(m_weather->temperatureAt(f)) * (1.0f - 0.3f * here.rot);
+            m_player->footGrip = glm::mix(bare + 0.05f, 0.45f, std::clamp(here.snow / 0.03f, 0.0f, 1.0f));
+        } else {
+            m_player->footGrip = 1.0f;
+        }
+    } else {
+        m_player->footGrip = 1.0f;
+    }
+    for (const auto& c : m_cars->cars()) {
+        if (!c->vehicle)
+            continue;
+        int onIce = 0;
+        for (const redline::physics::WheelState& ws : c->wheels)
+            if (ws.onGround && onLakeIce(ws.contactPoint))
+                ++onIce;
+        if (onIce < 2)
+            continue;
+        const glm::vec3 at = c->current.position;
+        const float mass = c->vehicle->settings().mass * float(onIce) / 4.0f;
+        const weather::LakeIce::Load load = m_ice->bear(1000u + c->id, {at.x, at.z}, mass, 1.6f, kStep);
+        if (load.breaks) {
+            broke = true;
+            if (c.get() == m_playerCar)
+                m_messages.push_back("The ice broke under the car!");
+        } else if (load.cracking && c.get() == m_playerCar && m_iceTalk <= 0.0f) {
+            m_messages.push_back("The ice is groaning under the car's weight...");
+            m_iceTalk = 6.0f;
+        }
+    }
+    if (broke || m_iceTimer <= 0.0f || m_ice->version() != before) {
+        updateIceCollision(broke);
+        m_iceTimer = 0.25f;
+    }
+    // The warning signs follow the ice along the shore (rechecked now and then).
+    m_iceSignsTimer -= kStep;
+    if (m_ice->version() != m_iceSignsVersion && m_iceSignsTimer <= 0.0f) {
+        m_iceSignsVersion = m_ice->version();
+        m_iceSignsTimer = 20.0f;
+        const World* w = m_world.get();
+        m_iceSigns = m_ice->shoreSigns([this, w](glm::vec2 p) { return groundKindAt(p) != 0 && !w->roads().onCorridor(p, 3.0f); },
+                                       [w](glm::vec2 p) { return w->groundHeight(p); });
+    }
+
+    // In the water: how cold it is, and the holes in the ice.
+    if (m_player->swimming()) {
+        const glm::vec3 chest = m_player->swimmer().chest;
+        const float tw = m_ice->waterTemperature({chest.x, chest.z});
+        if (tw < 12.0f) {
+            // Cold shock (the first minute's gasping), then the cold takes the
+            // strength from the arms over the next ten (the "1-10-1" of cold water).
+            m_coldWater += kStep;
+            const float cold = std::clamp((12.0f - tw) / 12.0f, 0.0f, 1.0f);
+            if (!m_toldCold && cold > 0.5f) {
+                m_messages.push_back("The cold water knocks the breath out of you. Get out, fast!");
+                m_toldCold = true;
+            }
+            changeHealth(-kStep * cold * (m_coldWater < 60.0f ? 0.45f : 0.3f));
+            water::Swimmer& sw = m_player->swimmer();
+            sw.stamina = std::max(sw.stamina - kStep * cold / 300.0f, 0.0f);
+        }
+        // A swimmer in an ice hole can't swim off under the ice: the edge is all round.
+        const auto& holes = m_ice->holes();
+        int inHole = -1;
+        float best = 1e9f;
+        for (size_t i = 0; i < holes.size(); ++i) {
+            const float d = glm::distance(holes[i].pos, glm::vec2(chest.x, chest.z));
+            if (d < holes[i].radius + 1.5f && d < best) {
+                best = d;
+                inHole = int(i);
+            }
+        }
+        float rimIce = 0.0f; // the ice round the hole (open water once it's all gone)
+        if (inHole >= 0)
+            for (int k = 0; k < 6; ++k) {
+                const float a = float(k) * 1.047f;
+                rimIce = std::max(rimIce, m_ice->thicknessAt(holes[size_t(inHole)].pos +
+                                                             glm::vec2(std::cos(a), std::sin(a)) * (holes[size_t(inHole)].radius * 1.3f + 0.6f)));
+            }
+        if (inHole >= 0 && rimIce > 0.0f) {
+            water::Swimmer& sw = m_player->swimmer();
+            const weather::LakeIce::Hole& h = holes[size_t(inHole)];
+            glm::vec2 off = glm::vec2(chest.x, chest.z) - h.pos;
+            const float r = std::max(h.radius * 0.8f - 0.35f, 0.2f);
+            const float d = glm::length(off);
+            if (d > r) {
+                off *= r / d;
+                sw.chest.x = h.pos.x + off.x;
+                sw.chest.z = h.pos.y + off.y;
+                const glm::vec2 n = off / std::max(glm::length(off), 1e-3f);
+                const float out = sw.velocity.x * n.x + sw.velocity.z * n.y;
+                if (out > 0.0f) {
+                    sw.velocity.x -= out * n.x;
+                    sw.velocity.z -= out * n.y;
+                }
+            }
+            // Hauling out: kick flat and roll onto the ice, toward where it's thickest.
+            const glm::vec3 fwd(std::sin(sw.yaw), 0.0f, std::cos(sw.yaw));
+            const glm::vec2 ahead = glm::vec2(chest.x, chest.z) + glm::vec2(fwd.x, fwd.z) * (h.radius * 0.5f + 1.0f);
+            if (!sw.under && glm::length(input.move) > 0.5f && m_ice->solidAt(ahead)) {
+                m_climbOut += kStep * (sw.stamina > 0.2f ? 1.0f : 0.4f);
+                if (m_climbOut > 0.2f && m_climbOut < 0.2f + kStep * 1.5f)
+                    m_messages.push_back("Kicking and hauling yourself up onto the ice...");
+                if (m_climbOut >= 2.5f) {
+                    m_climbOut = 0.0f;
+                    const weather::IceHere edge = m_ice->at(ahead);
+                    if (edge.capacity() < 90.0f) {
+                        // Too thin at the edge: it breaks off under you again.
+                        m_ice->breakAt(ahead, 1.0f);
+                        updateIceCollision(true);
+                        m_messages.push_back("The edge breaks off under you!");
+                    } else {
+                        updateIceCollision(true);
+                        m_player->stopSwimming({ahead.x, m_ice->topAt(ahead) + 0.05f, ahead.y});
+                        m_messages.push_back("You crawl out onto the ice. Spread your weight and get to shore.");
+                        m_toldCold = false;
+                    }
+                }
+            } else {
+                m_climbOut = std::max(m_climbOut - kStep, 0.0f);
+            }
+        }
+    } else {
+        m_coldWater = std::max(m_coldWater - kStep * 0.2f, 0.0f);
+        m_climbOut = 0.0f;
+        if (m_coldWater <= 0.0f)
+            m_toldCold = false;
+    }
 }
 
 } // namespace sandbox

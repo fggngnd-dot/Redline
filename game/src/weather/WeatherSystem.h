@@ -45,6 +45,7 @@ enum class Regime : uint8_t {
     Fog,           // lake fog / valley fog, burns off by midday
     LakeEffect,    // a cold north-east wind over the lake: bands off the downwind shore
     Tropical,      // a tropical storm coming ashore from the south sea
+    Blizzard,      // winter only: a deep low's north-west gale with heavy, blowing snow
     Count
 };
 const char* regimeName(Regime r);
@@ -86,7 +87,10 @@ struct WeatherHere {
     float stratus = 0.0f;     // 0..1: how much of the cloud is a flat grey deck
     float towering = 0.0f;    // 0..1: cumulonimbus (storm towers, anvils)
     float cloudBase = 1500.0f;// m: where the cloud starts (drops in rain and fog)
-    float rainRate = 0.0f;    // mm/h at the ground
+    float rainRate = 0.0f;    // mm/h of RAIN at the ground (liquid only: snow is snowRate)
+    float snowRate = 0.0f;    // mm/h of SNOW, as melted water (1 mm/h ~ 1-1.5 cm/h of fresh snow)
+    float snowFraction = 0.0f;// 0..1: how much of what falls here is snow (sleet in between)
+    float temperature = 20.0f;// C, the air at head height
     float severity = 0.0f;    // 0..1: storm strength here (darkness, alerts)
     float tornadic = 0.0f;    // 0..1: under a strong supercell (the green-tinted sky before a tornado)
     float fog = 0.0f;         // 0..1: fog (1 = ~150 m of sight)
@@ -111,6 +115,31 @@ struct GroundWater {
     float puddles = 0.0f; // 0 none .. 1 every low spot full
     float film = 0.0f;    // mm of water running over the road surface (the Gallaway film)
     float storage = 0.0f; // mm of rain held in the ground and drains (floods past ~20 mm)
+    // Winter (S1): the snowpack on open ground and roofs, and what is on the roads.
+    float snowWater = 0.0f;   // mm of water held in the snowpack (snow water equivalent)
+    float snowDepth = 0.0f;   // m of snow on open ground
+    float fresh = 0.0f;       // 0 old, grey, crusted .. 1 just fallen (bright, sparkly, soft)
+    float roadSnow = 0.0f;    // mm (water) of snow left on a typical road here: packed by traffic, not yet plowed
+    float slush = 0.0f;       // mm of grey slush on the road (salted or melting snow)
+    float ice = 0.0f;         // 0..1 of the road glazed with ice (melt and slush that froze again: black ice)
+    float salt = 0.0f;        // 0..1 salt on the road (spreaders; washes off over a day)
+    float berm = 0.0f;        // mm (water) of plowed snow piled along the kerbs
+    float air = 20.0f;        // C, the air here at the last ground step (not saved: set again each step)
+    float fallen = 0.0f;      // mm (water) of snow fallen here since the game started, ever rising (not saved):
+                              // the plows (S4) measure what's come down since their last pass by it
+};
+
+// What the snow and the roads are like at one place (from its tile), for the
+// renderer, the cars and the crews.
+struct SnowHere {
+    float depth = 0.0f;     // m of snow on open ground
+    float cover = 0.0f;     // 0..1: how much of open ground is white (a dusting leaves grass showing)
+    float fresh = 0.0f;     // 0..1
+    float roadCover = 0.0f; // 0..1: snow on the road (white, packed)
+    float slush = 0.0f;     // 0..1: grey slush on the road
+    float ice = 0.0f;       // 0..1: black ice on the road
+    float berm = 0.0f;      // m: height of the plowed ridge along the kerbs
+    float temperature = 20.0f; // C
 };
 
 // Where land, lake, sea and mountains are (kept out of World so the system
@@ -124,6 +153,9 @@ struct Geography {
     // Lightning goes for tall things: given a strike point, return where it
     // really hits (the top of a tower, a mast, a lone tree). Optional.
     std::function<glm::vec3(glm::vec3)> strikeTarget;
+    // 0 open country .. 1 the heart of the city: city streets get salted and
+    // plowed first, and the city is a degree or so warmer (the heat island).
+    std::function<float(glm::vec2)> urban;
     float halfSize = 9984.0f; // the world spans -halfSize .. +halfSize on x and z (Simulation sets it from the world)
 };
 
@@ -154,7 +186,7 @@ public:
     float flashAt(glm::vec3 eye) const;
     // Thunder reaching `ear` since the last call with the same `since` time:
     // each flash's thunder arrives distance / 343 m/s later. W4's audio plays these.
-    struct Thunder { float distance; float strength; bool ground; };
+    struct Thunder { float distance; float strength; bool ground; glm::vec3 from{0.0f}; }; // from: the flash
     std::vector<Thunder> thunderBetween(glm::vec3 ear, float fromClock, float toClock) const;
 
     Regime regime() const { return m_regime; }
@@ -162,7 +194,37 @@ public:
     float transition() const { return m_blend; } // 0 .. 1 into the next regime
     float clock() const { return m_clock; }      // weather seconds since the game started
     int month() const { return m_month; }        // 1..12 (default 7: July, like the reference)
-    void setMonth(int m) { m_month = m < 1 ? 1 : m > 12 ? 12 : m; }
+    void setMonth(int m);                        // the middle of that month
+    // The date (winter S1): day of the year, 0 = 1 January .. 365. The season
+    // clock (weather/Seasons.h) sets it every frame; the month follows.
+    float dayOfYear() const { return m_day; }
+    void setDayOfYear(float day);
+    // How far today runs warmer (+) or colder (-) than the normal for the date
+    // (C): cold snaps and thaws, wandering over days. Saved.
+    float anomaly() const { return m_anomaly; }
+    // Push it colder (-) or warmer (+) by `c` C now; fades over a couple of days.
+    void pushAnomaly(float c) { m_push += c; m_anomaly += c; }
+    // The air temperature (C) at a place right now: the date's normal (Shy
+    // Town's climate, from Chicago's 1991-2020 normals), the time of day
+    // (less swing under cloud), the cold snap or thaw, the lake (milder in
+    // winter, cooler on summer afternoons), the city's heat, height (6.5 C
+    // colder per km) and cooling under heavy precipitation.
+    float temperatureAt(glm::vec3 p) const;
+    // The normal daily mean (C) for a day of the year (no weather, no place).
+    static float normalTemperature(float dayOfYear);
+    // The snow and the roads here (winter S1).
+    SnowHere snowAt(glm::vec3 p) const;
+    // Height (m) above which the ground stays white this time of year (the
+    // Ironbacks' snow line), never above the old summer snowcaps (~580 m).
+    float snowLine() const;
+    // Puts snow on the ground everywhere cold enough, as if `depth` metres had
+    // fallen and the city had been out plowing and salting (screenshots,
+    // --snow, the dev menu). 0 clears it.
+    void settleSnow(float depth);
+    // Leaves `mm` (water) of packed snow on every snowy tile's roads, unplowed and
+    // unsalted, as if the storm had just ended before the crews got round
+    // (screenshots of the plows, --road-snow, tests).
+    void setRoadSnow(float mm);
     const std::vector<Cell>& cells() const { return m_cells; }
 
     // Change the weather now (dev menu, --weather, missions). `instant` skips the build-up.
@@ -178,7 +240,8 @@ public:
     float timeScale = 8.0f;
     bool frozen = false; // tests and screenshots: the weather holds still
 
-    // Save lines: "weather <regime> <next> <blend> <regimeAge> <regimeLen> <clock> <month> <rng> <nextId>",
+    // Save lines: "weather <regime> <next> <blend> <regimeAge> <regimeLen> <clock> <month> <rng> <nextId> <day> <anomaly>",
+    // "wsnow <tile> <snowWater> <snowDepth> <fresh> <roadSnow> <slush> <ice> <salt> <berm>" (snowy tiles only),
     // "wcell <id> <kind> <x> <z> <vx> <vz> <ax> <az> <radius> <length> <peak> <severity> <age> <life> <flashes owed>",
     // "wground <tile> <wet> <puddles> <film> <storage>" (wet tiles only).
     void save(std::ostream& f) const;
@@ -198,10 +261,15 @@ private:
     void spawnCells(float dt, float hour);
     void stepLightning(float dt);
     void stepGround(float dt, float hour);
+    void stepSnow(GroundWater& g, const WeatherHere& w, float urban, float dtw, float sun);
+    void stepAnomaly(float dtw);
+    float urbanAt(glm::vec2 p) const;
+    float coldFactor(float temperature) const;
     Regime pickNext(float hour);
     float lakeFetch(glm::vec2 p, glm::vec2 windDir) const;
     glm::vec2 prevailingWind() const;          // regime's steady wind (m/s)
-    void cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& rainCore) const;
+    void cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& rainCore, float cold, float lakeBoost) const;
+    float dryTemperature(glm::vec3 p, float cloudCover) const;
     bool inLake(glm::vec2 p) const;
     float shore(glm::vec2 p) const;
     float mountains(glm::vec2 p) const;
@@ -216,6 +284,9 @@ private:
     float m_clock = 0.0f;
     float m_hour = 12.0f;
     int m_month = 7;
+    float m_day = 196.0f;   // 15 July
+    float m_anomaly = 0.0f; // C
+    float m_push = 0.0f;    // C, fading
     uint32_t m_nextId = 1;
     float m_spawnDebt = 0.0f;
     float m_groundTimer = 0.0f;

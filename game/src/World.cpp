@@ -248,6 +248,20 @@ World::World(const WorldSettings& s) : m_s(s)
 
 World::~World() = default;
 
+CoastTown World::coastTownAt(glm::vec2 p) const
+{
+    const Settlement* t = settlementAt(p);
+    if (!t)
+        return CoastTown::None;
+    if (t->name == "Deadbolt")
+        return CoastTown::Deadbolt;
+    if (t->name == "Kitty Squawk")
+        return CoastTown::KittySquawk;
+    if (t->name == "Dam Fine")
+        return CoastTown::DamFine;
+    return CoastTown::None;
+}
+
 bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& zs, bool& houses, bool& industrial) const
 {
     // Must cut exactly as planBlock does (same random stream).
@@ -262,12 +276,28 @@ bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& 
     const glm::vec2 lo = blockMin(bx, bz);
     Random rng(hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz)));
     houses = style == DistrictKind::Bungalow || (in->district < 0 && in->density < 0.3f);
+    // The island towns are all houses and little shops (coast/CoastHouses.h).
+    if (in->district < 0 && coastTownAt(lo + glm::vec2(m_s.blockSize * 0.5f)) != CoastTown::None)
+        houses = true;
     industrial = style == DistrictKind::Industrial;
     const float sw = m_s.sidewalkWidth;
     const float minLot = houses ? 12.0f : industrial ? 26.0f : 14.0f;
     const int maxPieces = houses ? 4 : industrial ? 2 : 3;
     xs = splitRange(lo.x + sw, lo.x + m_s.blockSize - sw, minLot, maxPieces, rng);
     zs = splitRange(lo.y + sw, lo.y + m_s.blockSize - sw, minLot, maxPieces, rng);
+    if (houses && in->district < 0 && coastTownAt(lo + glm::vec2(m_s.blockSize * 0.5f)) != CoastTown::None) {
+        // Island towns are close-built: cottage lots 11-16 m wide, never a whole-block house.
+        for (std::vector<float>* v : {&xs, &zs}) {
+            std::vector<float> fine{v->front()};
+            for (size_t i = 0; i + 1 < v->size(); ++i) {
+                const float a = (*v)[i], b = (*v)[i + 1];
+                const int n = std::max(1, int(std::round((b - a) / 13.5f)));
+                for (int k = 1; k <= n; ++k)
+                    fine.push_back(a + (b - a) * float(k) / float(n));
+            }
+            v->swap(fine);
+        }
+    }
     return true;
 }
 
@@ -809,6 +839,8 @@ BlockPlan World::planBlock(int bx, int bz) const
         b.style = shytown::districts()[size_t(b.district)].kind;
     else
         b.style = b.density < 0.3f ? DistrictKind::Bungalow : DistrictKind::Neighbour;
+    if (b.district < 0)
+        b.coastTown = coastTownAt(lo + glm::vec2(m_s.blockSize * 0.5f));
     if (b.kind != BlockKind::Urban)
         return b;
 
@@ -849,7 +881,9 @@ BlockPlan World::planBlock(int bx, int bz) const
             const bool edge = i == 0 || j == 0 || i + 2 == xs.size() || j + 2 == zs.size();
             Random shopRng(hashOf(lot.seed, 5));
             const float shopChance = industrial ? 0.08f : b.style == DistrictKind::Downtown ? 0.4f : 0.3f;
-            if (!houses && edge && lot.x1 - lot.x0 >= 11.0f && lot.z1 - lot.z0 >= 11.0f && shopRng.chance(shopChance)) {
+            // (An island town's main street has little shops among the houses.)
+            const bool mainStreet = b.coastTown != CoastTown::None && b.density > 0.3f;
+            if ((!houses || mainStreet) && edge && lot.x1 - lot.x0 >= 11.0f && lot.z1 - lot.z0 >= 11.0f && shopRng.chance(shopChance)) {
                 lot.shop = ShopKind(1 + shopRng.next() % 3);
                 lot.facing = j == 0 ? 0 : j + 2 == zs.size() ? 1 : i == 0 ? 2 : 3;
                 // The door must open onto a street, not a riverbank or a park.
@@ -859,6 +893,10 @@ BlockPlan World::planBlock(int bx, int bz) const
                                                          : roadZ(bx + 1, bz) == RoadKind::Street;
                 if (!streetThere)
                     lot.shop = ShopKind::None;
+                if (lot.shop != ShopKind::None) {
+                    lot.house = false;
+                    lot.lowRise = mainStreet;
+                }
             }
             b.lots.push_back(lot);
         }

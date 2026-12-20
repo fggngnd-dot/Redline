@@ -118,7 +118,8 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
     const float s = rig.scale();
     const float pitch = std::clamp(hold.aimPitch, -1.2f, 1.2f);
     const bool raised = hold.aiming && !reloading;
-    const bool longGun = hold.style == HoldStyle::LongGun;
+    const bool launcher = hold.style == HoldStyle::Launcher;
+    const bool longGun = hold.style == HoldStyle::LongGun || launcher;
     const bool bow = hold.style == HoldStyle::Bow;
 
     // Lean into the aim: the spine and chest share the pitch, and a long
@@ -188,6 +189,58 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
             leftHand = grip + axis * (0.28f * s);
         }
         useLeft = true;
+        break;
+    }
+    case HoldStyle::Launcher: {
+        if (raised) {
+            // The tube on top of the right shoulder, cheek against the guard,
+            // right hand on the trigger grip below it, left on the fore grip.
+            const glm::vec3 top = shoulderR + glm::vec3(-0.02f, 0.0f, 0.0f) * s;
+            grip = top + aim * (0.16f * s) - aimUp * (0.015f * s);
+            grip += -aim * (0.05f * hold.kick * s) + aimUp * (0.03f * hold.kick * s);
+            axis = safeNormalize(aim + aimUp * (0.1f * hold.kick), aim);
+            up = safeNormalize(aimUp - aim * (0.1f * hold.kick), aimUp);
+            leftHand = grip + axis * (0.27f * s) + up * (0.02f * s);
+        } else {
+            // Carried at the hip, muzzle forward and a little down, the
+            // venturi behind the elbow.
+            grip = shoulderR + glm::vec3(0.04f, -0.42f, 0.16f) * s;
+            axis = glm::normalize(glm::vec3(0.12f, -0.18f, 1.0f));
+            up = glm::normalize(glm::cross(axis, left));
+            if (up.y < 0.0f)
+                up = -up;
+            leftHand = grip + axis * (0.27f * s) + up * (0.02f * s);
+        }
+        useLeft = true;
+        break;
+    }
+    case HoldStyle::Throw: {
+        // Overhand: wound up behind the shoulder, over the top, released out
+        // in front at about head height, then the follow-through down across.
+        static const std::array<Key, 5> kThrow = {{
+            {0.00f, {0.03f, -0.22f, 0.06f}, {0.0f, 0.3f, 1.0f}},
+            {0.30f, {0.06f, 0.14f, -0.22f}, {0.0f, 0.9f, -0.4f}}, // cocked back
+            {0.52f, {-0.03f, 0.18f, 0.34f}, {0.0f, 0.4f, 1.0f}},  // let go
+            {0.75f, {-0.16f, -0.22f, 0.42f}, {-0.3f, -0.5f, 1.0f}}, // follow through
+            {1.00f, {0.03f, -0.45f, 0.12f}, {0.0f, -0.2f, 1.0f}},
+        }};
+        glm::vec3 rel;
+        if (swinging) {
+            sampleKeys(kThrow, hold.swing, rel, axis);
+        } else if (raised) {
+            rel = kThrow[1].grip; // holding it cocked, ready
+            axis = glm::normalize(kThrow[1].axis);
+        } else {
+            rel = {0.03f, -0.5f, 0.1f}; // down by the hip
+            axis = glm::normalize(glm::vec3(0.0f, -0.3f, 1.0f));
+        }
+        grip = shoulderR + rel * s;
+        up = safeNormalize(glm::cross(axis, left), glm::vec3(0, 1, 0));
+        // The free arm points at the target while winding up.
+        if (raised || (swinging && hold.swing < 0.55f)) {
+            leftHand = shoulderL + aim * (0.5f * s) + glm::vec3(0.06f, -0.04f, 0.0f) * s;
+            useLeft = true;
+        }
         break;
     }
     case HoldStyle::Bow: {

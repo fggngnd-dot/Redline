@@ -28,6 +28,8 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "weather/LakeIce.h"
+#include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
 #include "water/WaterSystem.h"
@@ -40,6 +42,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <optional>
 #include <vector>
@@ -107,7 +110,10 @@ public:
     // cars fill back in on their own.
     void resetAfterStressTest();
     // A shock wave: knocks people, props and cars away from `centre` (the B key; the dev menu's explosion tests).
-    void blastAt(const glm::vec3& centre, float radius, float strength);
+    // highExplosive: a real detonation (grenades, charges, rockets). Otherwise
+    // a fuel or gas explosion: a deflagration, as hard up close, but the
+    // pressure falls off much sooner (far fewer windows broken down the street).
+    void blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive = false);
 
     // A payphone in reach: its prompt ("E: call 911..."), or empty.
     const std::string& payphonePrompt() const { return m_payphonePrompt; }
@@ -211,6 +217,9 @@ public:
         return since >= 0.0f && since < kWakeFade ? 1.0f - since / kWakeFade : 0.0f;
     }
     bool busted() const { return m_bustedTimer > 0.0f; }
+    // Seconds since the player last fired or swung (heard by the city), and since they were last hurt (the score, music/).
+    float sincePlayerShot() const { return m_time - m_lastShot; }
+    float sinceHurt() const { return m_time - m_lastHurt; }
     // Traffic tickets written and bail set since the last call (dollars): the game takes
     // them out of the wallet and tells the record what it couldn't pay (services().record().paid()).
     int takeTickets() { return std::exchange(m_ticketsDue, 0); }
@@ -257,6 +266,8 @@ public:
     // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
     bool godMode = false;
     float blastAhead = 3.5f; // metres in front of Teo the B key's blast goes off (--blast-ahead)
+    float blastChargeKg = 0.0f; // > 0: that blast is a high-explosive charge of this many kg TNT (--charge KG)
+    std::optional<glm::vec2> blastSpot; // set: the B-key / --blast-at blast goes off here (x, z on the ground), not in front of Teo (--blast-spot X Z)
 
     // Hand-to-hand fighting (fight/FightSystem.h): punches, kicks, grapples,
     // brawls, disarms, dropped weapons.
@@ -323,9 +334,19 @@ public:
     // "E: open the emergency cooling valve" at Unit 0's annex door, or empty.
     std::string reactorPrompt() const;
     // Kaskaw's weather (weather/): regimes, storm cells, lightning, the ground's water.
+    // Winter S3: the tracks in the snow (for drawing, hunting and the checks).
+    const weather::SnowTracks& snowTracks() const { return m_tracks; }
+    weather::SnowTracks& snowTracks() { return m_tracks; }
+    // Lays a sample of every kind of track in the snow round `centre` (screenshots, the dev menu).
+    void demoTracks(const glm::vec3& centre);
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
+    // Ice on the lake, the harbours, the river (winter S5).
+    weather::LakeIce& lakeIce() { return *m_ice; }
+    const weather::LakeIce& lakeIce() const { return *m_ice; }
+    // "Danger: thin ice" signs along the shore next to the ice (kept up to date with it).
+    const std::vector<weather::IceCamp>& iceSigns() const { return m_iceSigns; }
     water::WaterSystem& water() { return *m_water; }
     const water::WaterSystem& water() const { return *m_water; }
     // Where the waves are worked out in most detail (the camera); the player's feet by default.
@@ -367,6 +388,10 @@ public:
     uint32_t startGasRebuildNear(float reach, int stage);
     // City chunks whose meshes must be built again (a building left them): main.cpp's WorldStreamer.
     std::vector<redline::ChunkCoord> takeChunkRebuilds() { return std::exchange(m_chunkRebuilds, {}); }
+    // The world's collision there is built again (e.g. felled trees' trunks
+    // gone); collisionRebuilding says while that is still on its way.
+    void rebuildCollisionAround(glm::vec2 lo, glm::vec2 hi) { rebuildChunksAround(lo, hi); }
+    bool collisionRebuilding(glm::vec2 p) const;
     power::PowerGrid& grid() { return *m_grid; }
     const power::PowerGrid& grid() const { return *m_grid; }
     // Being seen or not (stealth/Stealth.h): detection meters, takedowns, hiding.
@@ -407,6 +432,29 @@ private:
     void stepPower(const SimInput& input);
     // Rounds that hit boats (holes), and what the player's boat is doing about it (water milestone 4).
     void stepBoatDamage();
+    // Winter S2: the road under every car's tyres (wet, snow, slush, black
+    // ice) as grip and drag for the physics, before each step.
+    void stepRoadGrip();
+    // Winter S5: the ice's collision round the player, what stands on it (and
+    // breaks through), cold water, climbing out of a hole.
+    void stepIce(const SimInput& input);
+    void updateIceCollision(bool force);
+    bool onLakeIce(const glm::vec3& p, float above = 0.35f) const; // standing (or a tyre) on solid ice at p
+    bool pavedAt(glm::vec2 p) const;
+    // What is underfoot: 0 a road strip, 1 a city block (pavements, lots,
+    // plazas), 2 open ground (fields, woods, verges).
+    int groundKindAt(glm::vec2 p) const;
+    // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
+    void stepSnowTracks();
+    weather::TrackGround trackGroundAt(const glm::vec3& p) const;
+    glm::vec3 groundNormalAt(glm::vec2 p) const;
+    weather::SnowTracks m_tracks;
+    std::unordered_map<uint32_t, float> m_trackPhase;   // footfalls: the stride phase each walker was at
+    std::unordered_map<uint32_t, float> m_trackStride;  // animals: metres since the last footfall
+    std::unordered_map<uint32_t, glm::vec3> m_trackLast; // animals: where they were last step
+    std::unordered_set<uint32_t> m_trackBodies;         // people already printed lying in the snow
+    bool m_playerPrinted = false;
+    float m_trackPrune = 0.0f;
     void stepFight(const SimInput& input, bool grab, bool afterPhysics);
     void applyFight(const fight::FightEvents& ev);
     std::unique_ptr<fight::FightSystem> m_fight;
@@ -438,6 +486,21 @@ private:
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
     std::unique_ptr<water::WaterSystem> m_water;
+    std::unique_ptr<weather::LakeIce> m_ice;
+    struct IceBody {
+        JPH::BodyID body;
+        uint64_t signature = 0;
+        uint32_t version = 0;
+    };
+    std::unordered_map<uint64_t, IceBody> m_iceBodies; // 64 m squares of ice you can stand on, round the player
+    float m_iceTimer = 0.0f;
+    std::vector<weather::IceCamp> m_iceSigns;
+    uint32_t m_iceSignsVersion = 0;
+    float m_iceSignsTimer = 0.0f;
+    float m_iceTalk = 0.0f;      // seconds till the next "the ice is cracking" line
+    float m_climbOut = 0.0f;     // s spent hauling out over a hole's edge
+    float m_coldWater = 0.0f;    // s in cold water (cold shock, then the cold taking hold)
+    bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
     // Into and out of the water (water milestone 5): after the physics step.
     void stepSwimming(const SimInput& input);

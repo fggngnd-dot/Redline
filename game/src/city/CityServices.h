@@ -11,6 +11,10 @@
 //     Fine-ance's parking aides walk the block writing $60 tickets, and
 //     Untied Road Towing hauls the cars still there off to the city impound,
 //     yours included: pay the tow and storage at the impound to get it back.
+//   * Snow Command (winter S4): when it snows, Streets & San's plow-spreaders
+//     work the streets round the clock, salting ahead of the snow and
+//     plowing the lanes down to wet asphalt, piling the snow into ridges
+//     along the kerbs.
 //
 // The world goes on whether you're there or not: away from the player the
 // work happens on the clock (each block's garbage is picked up at its own
@@ -42,6 +46,12 @@ class ConstructionSystem;
 struct Site;
 } // namespace sandbox::construction
 
+namespace sandbox::weather {
+class WeatherSystem;
+class SnowTracks;
+struct GroundWater;
+} // namespace sandbox::weather
+
 namespace sandbox::city {
 
 enum class CrewKind : uint8_t {
@@ -58,6 +68,7 @@ enum class CrewKind : uint8_t {
     Mail,        // the U.S. Postal Disservice: a delivery truck and its carrier, walking a block's houses
     SchoolBus,   // a yellow school bus on its morning or afternoon run: stop arm out at each stop
     Landscaper,  // a landscaping crew: pickup and trailer, mowing, trimming and blowing a house's yard
+    SnowPlow,    // Snow Command: a plow-spreader, blade down on the snow, salt flying off its spinner
     Count
 };
 const char* crewName(CrewKind k);
@@ -191,6 +202,22 @@ struct Crew {
     glm::vec2 mowerAt{0.0f};
     float mowerYaw = 0.0f, ramp = 0.0f, mowed = 0.0f;
     bool mowerOff = false, mowing = false;
+
+    // Snow plow: the blade (0 up .. 1 down on the road) and the spinner throwing salt (0 off .. 1 full).
+    float blade = 0.0f, spread = 0.0f;
+    bool plowing = false, salting = false; // what this face needs
+    bool passStarted = false; // blade down / salt flying on this face
+    float scraped = 0.0f;     // mm (water) on the lane when the blade started this face
+};
+
+// What the plows have done to one side of a street (Snow Command, winter S4).
+struct FaceWinter {
+    float plowedFallen = -1.0f; // the tile's GroundWater::fallen when its blade went by (-1: never)
+    float plowedTo = 0.0f;      // metres along the face the blade has got to on its latest pass
+    double plowedAt = -1e9;     // game hours
+    double saltedAt = -1e9;     // game hours
+    float saltedTo = 0.0f;
+    float berm = 0.0f;          // mm (water) of snow the blade has pushed onto this kerb (on top of the tile's)
 };
 
 // An excavator on a building site (it came on a lowboy; it stays while the site needs digging).
@@ -278,6 +305,9 @@ struct CityInput {
     bool interact = false;      // E pressed (the impound gate)
     int cash = 0;               // in the wallet (what the impound can take)
     construction::ConstructionSystem* construction = nullptr; // building sites to send trucks and trades to
+    const weather::WeatherSystem* weather = nullptr; // snow on the roads (Snow Command)
+    weather::SnowTracks* tracks = nullptr;           // where the plows leave their scraped lanes and salt
+    float time = 0.0f;                               // game seconds (for the marks)
 };
 
 class CityServices {
@@ -426,6 +456,39 @@ public:
     // and whether that tool's running.
     static int landscaperTool(const Crew& c, size_t i, bool* running = nullptr);
     int mailboxesShut() const { return m_mailboxLids; }   // mailbox lids (CityAudio)
+    // ---- Snow Command (winter S4) ----
+    // When snow is falling or lying on the streets near the player, up to two
+    // plow-spreaders work the street faces round them, any hour: salt goes
+    // down as soon as it snows (and on ice), the blade comes down once about
+    // an inch has built up on the lane. Each face remembers how much snow
+    // had fallen when it was plowed, so the lane stays clearer than the rest
+    // of the tile until new snow builds up again.
+    bool sendSnowPlow(const World& world, TrafficSystem& traffic, glm::vec2 near, bool force = true);
+    // The road at `p` as the plows left it: the tile's snow `g` (from the weather) with what's
+    // been plowed off or salted on the near face's lane taken into account. Unchanged off the city's streets.
+    void winterRoad(const World& world, glm::vec2 p, weather::GroundWater& g) const;
+    const FaceWinter* faceWinter(const Face& f) const;
+    const std::unordered_map<uint64_t, FaceWinter>& facesWinter() const { return m_faceWinter; }
+    int plowPasses() const { return m_plowPasses; } // faces plowed by a truck you could see
+    int saltPasses() const { return m_saltPasses; }
+    float plowMetres() const { return m_plowMetres; }
+    // ---- Snow bans and dibs (winter S4b; city/SnowBans.cpp) ----
+    // Which ban, if any, is on for this face right now.
+    SnowBan banNow(const World& world, const Face& f) const;
+    bool twoInchBan() const { return m_twoInchBan; }
+    // Dibs chairs out on the side streets (a big snow lying).
+    bool dibsOut() const { return m_dibs; }
+    int day() const { return m_day; }
+    int banTows() const { return m_banTows; }
+    int dibsNotes() const { return m_dibsNotes; }
+    // Hold the ban and dibs state as set (tests): skip the weather's say.
+    bool holdSnowRules = false;
+    void setSnowRules(bool twoInchBan, bool dibs, float dayOfYear)
+    {
+        m_twoInchBan = twoInchBan;
+        m_dibs = dibs;
+        m_dayOfYear = dayOfYear;
+    }
 
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
@@ -481,6 +544,11 @@ private:
     bool startMail(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepMail(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void busDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
+    void snowDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
+    void banDirector(const World& w, const CityInput& in, CarSystem& cars);
+    void stepSnowPlow(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, float dt);
+    bool faceNeedsPlow(const World& w, const Face& f, bool* salt) const;
+    void finishPlowFace(const World& w, Crew& c, const Face& f, bool sawIt);
     bool startBus(const World& w, TrafficSystem& traffic, const std::vector<std::pair<glm::vec2, glm::vec2>>& stops);
     void stepBus(const World& w, Crew& c, TrafficSystem& traffic, float dt);
     void landscapeDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
@@ -495,13 +563,26 @@ private:
     void checkPlayerCar(const World& w, const CityInput& in, TrafficSystem* traffic, PedestrianSystem* people, CarSystem& cars);
     bool planGarbage(const World& w, Crew& c, int bx, int bz);
     bool blockDone(const World& w, int bx, int bz) const;
-    void ticket(const World& w, const Car& car, bool playerCar);
+    void ticket(const World& w, const Car& car, bool playerCar, const char* why = "street cleaning", int amount = kStreetCleaningTicket);
     TrafficAgent* truckOf(TrafficSystem& traffic, const Crew& c) const;
 
     const std::vector<CarModelData>& m_models;
     int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1, m_lineModel = -1, m_pickupModel = -1;
     int m_dumpModel = -1, m_mixerModel = -1, m_boomTruckModel = -1;
-    int m_coronerModel = -1, m_mailModel = -1, m_busModel = -1;
+    int m_coronerModel = -1, m_mailModel = -1, m_busModel = -1, m_plowModel = -1;
+    // Snow Command: each face's plowing and salting, faces a plow has taken on.
+    std::unordered_map<uint64_t, FaceWinter> m_faceWinter;
+    std::unordered_set<uint64_t> m_plowClaimed;
+    const weather::WeatherSystem* m_weather = nullptr;
+    int m_plowPasses = 0, m_saltPasses = 0;
+    float m_plowMetres = 0.0f, m_plowCooldown = 0.0f;
+    // Snow bans and dibs.
+    float m_dayOfYear = 196.0f;
+    bool m_twoInchBan = false, m_dibs = false;
+    float m_banCooldown = 0.0f, m_myCarOnBan = 0.0f, m_myCarInDibs = 0.0f;
+    uint64_t m_dibsTaken = 0; // the dibs spot your car is in (slot id)
+    int m_dibsStage = 0;      // 0 nothing yet, 1 the note, 2 the tyre
+    int m_banTows = 0, m_dibsNotes = 0;
     // School buses: blocks a bus has stopped at this run (morning or afternoon), stops made.
     std::unordered_set<uint64_t> m_busServed;
     int m_busRun = -1; // dayIndex * 2 + (afternoon)
