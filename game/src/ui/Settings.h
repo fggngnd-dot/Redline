@@ -74,6 +74,7 @@ struct GameSettings {
     float cameraShake = 1.0f;     // weapon kick, impacts, blasts (camera/Trauma.h), cutscene camera sway
     int actionCameras = 2;        // 0 off, 1 rare, 2 on: short cinematic angles on big moments (camera/ActionBeats.h)
     bool aimSlowMotion = false;   // time slows while aiming (accessibility)
+    int aimAssist = 0;            // 0 free aim, 1 soft pull, 2 lock-on (combat/Combat.h aimAssist)
     float gameSpeed = 1.0f;       // 0.5 .. 1 (accessibility)
     int goreLevel = 2;            // 0 off, 1 reduced, 2 full (gore/GoreSettings.h)
     int seasonMode = 0;           // 0 your computer's date, 1 fast seasons, 2 one month always (weather/Seasons.h)

@@ -246,6 +246,62 @@ int main()
         check(when > 0.2f && when < 0.32f, "a .30-06 reaches 200 m in ~0.25 s, and still lands on the dummy (s)", when);
     }
 
+    // --- Recoil and handling (gunplay G2, GunHandling.h) ---
+    {
+        // Free recoil energy from momentum, against the published free-recoil table
+        // (Glock 17 ~7.7 J, AKM 7.2 J, 12-gauge field gun ~30 J, .30-06 hunting rifle ~20 J).
+        const float pistol = freeRecoilEnergy(WeaponId::Pistol), ak = freeRecoilEnergy(WeaponId::Rifle);
+        const float shotgun = freeRecoilEnergy(WeaponId::Shotgun), deer = freeRecoilEnergy(WeaponId::HuntingRifle);
+        const float smg = freeRecoilEnergy(WeaponId::Smg);
+        check(pistol > 4.0f && pistol < 9.0f, "a compact 9 mm kicks with ~4-9 J of free recoil", pistol);
+        check(ak > 6.0f && ak < 9.5f, "the AK ~7 J", ak);
+        check(shotgun > 25.0f && shotgun < 42.0f, "the 12-gauge ~30 J", shotgun);
+        check(deer > 17.0f && deer < 28.0f, "the .30-06 ~20 J", deer);
+        check(smg > 1.0f && smg < 3.0f, "a heavy 9 mm SMG soaks most of it up (~2 J)", smg);
+        check(freeRecoilEnergy(WeaponId::Bow) == 0.0f && freeRecoilEnergy(WeaponId::Rocket) == 0.0f,
+              "bows and the recoilless launcher have none", 0.0);
+        const float fp = flipPeakDegrees(WeaponId::Pistol), fa = flipPeakDegrees(WeaponId::Rifle);
+        const float fs = flipPeakDegrees(WeaponId::Shotgun), fd = flipPeakDegrees(WeaponId::HuntingRifle);
+        const float fm = flipPeakDegrees(WeaponId::Smg);
+        check(fp > 3.0f && fp < 7.0f, "one pistol shot flips the muzzle ~5 degrees", fp);
+        check(fa > 1.5f && fa < 4.0f, "an AK shot ~2.5 degrees (a stock in the shoulder)", fa);
+        check(fs > 5.0f && fs < 11.0f, "a 12-gauge shot ~8 degrees", fs);
+        check(fd > 4.0f && fd < 8.0f, "a .30-06 shot ~6 degrees", fd);
+        check(fs > fp && fp > fa && fa > fm, "shotgun > pistol > AK > SMG for flip", fs - fm);
+        // The arms bring it back: a quarter second later it's nearly home, and it doesn't swing far past.
+        RecoilSpring spring;
+        spring.kick({flipRate(WeaponId::Pistol), 0.0f});
+        float low = 0.0f;
+        for (int i = 0; i < 60; ++i) {
+            spring.step(1.0f / 120.0f, handlingOf(WeaponId::Pistol).stiffnessHz);
+            low = std::min(low, spring.angle.x);
+        }
+        check(std::abs(glm::degrees(spring.angle.x)) < 0.6f, "the pistol settles back within half a second (deg)",
+              glm::degrees(spring.angle.x));
+        check(glm::degrees(-low) < 0.5f, "...without dipping far below the line (deg)", glm::degrees(-low));
+        // Spray patterns repeat every burst, the first round goes straight.
+        check(patternYaw(WeaponId::Rifle, 0) == 0.0f, "a burst's first round has no sideways push", patternYaw(WeaponId::Rifle, 0));
+        check(patternYaw(WeaponId::Rifle, 7) == patternYaw(WeaponId::Rifle, 7), "the AK's pattern is the same every burst", 0.0);
+        check(patternYaw(WeaponId::Rifle, 10) > 0.5f, "an AK burst walks right", patternYaw(WeaponId::Rifle, 10));
+        // Breathing sway: worse winded and scared, much less while holding the breath.
+        auto swayOver = [](float stamina, float stress, float steady) {
+            SwayInput in;
+            in.stamina01 = stamina;
+            in.stress01 = stress;
+            in.steady = steady;
+            float bp = 0.0f, hp = 0.0f, most = 0.0f;
+            for (int i = 0; i < 600; ++i)
+                most = std::max(most, glm::length(breathingSway(in, bp, hp, 1.0f / 60.0f)));
+            return most;
+        };
+        const float rested = swayOver(1.0f, 0.1f, 1.0f), blown = swayOver(0.1f, 0.6f, 1.0f), held = swayOver(1.0f, 0.1f, 0.15f);
+        check(rested > 0.05f && rested < 0.4f, "rested, the sights drift a few tenths of a degree", rested);
+        check(blown > rested * 2.5f, "after a sprint, scared: far more", blown);
+        check(held < rested * 0.5f, "holding the breath: much less (the pulse still shows)", held);
+        check(heartRate(1.0f, 0.0f) < 75.0f && heartRate(0.0f, 1.0f) > 170.0f, "heart ~70 bpm at rest, ~200 blown and terrified",
+              heartRate(0.0f, 1.0f));
+    }
+
     std::printf(g_failures == 0 ? "All ballistics checks passed\n" : "%d ballistics checks FAILED\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

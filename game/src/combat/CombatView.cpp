@@ -191,6 +191,9 @@ CombatInput CombatView::readInput(const redline::Window& window, const Combat& c
     in.fire = captured && !clickToCapture && window.isMouseDown(MouseButton::Left);
     in.firePressed = captured && !clickToCapture && window.wasMousePressed(MouseButton::Left);
     in.reload = window.wasKeyPressed(Key::R) && usesAmmo(combat.current());
+    // Shift while aiming holds the breath (on foot it's sprint); Caps Lock while aiming is focus.
+    in.holdBreath = in.aim && window.isKeyDown(Key::LeftShift);
+    in.focusPressed = in.aim && window.wasKeyPressed(Key::CapsLock);
     // 1-9: fists to the bow; the explosives come off the wheel or Q/E.
     const Key numbers[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9};
     for (int i = 0; i < std::min(kWeaponCount, 9); ++i)
@@ -1114,7 +1117,16 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
     const bool scoped = hasScope(id) && combat.aiming() && onFoot; // the scope has its own reticle
     const bool showCross = usesAmmo(id) && (combat.raised() || combat.aiming()) && (onFoot || (driving && w.usableInCar)) &&
                            !m_wheelOpen && !scoped;
+    // The crosshair sits where the muzzle points: recoil the arms haven't
+    // brought back yet moves it, so it's always where the next bullet goes.
+    glm::vec2 reticle = centre;
+    {
+        const glm::vec2 off = combat.reticleOffset();
+        const float pxPerTan = float(size.y) * 0.5f / std::tan(glm::radians(fovY * 0.5f));
+        reticle += glm::vec2(std::tan(glm::radians(off.y)), -std::tan(glm::radians(off.x))) * pxPerTan;
+    }
     if (showCross) {
+        const glm::vec2 centre = reticle;
         const float spreadPx = std::tan(glm::radians(combat.spreadDegrees())) / std::tan(glm::radians(fovY * 0.5f)) *
                                (float(size.y) * 0.5f);
         const float gap = std::max(spreadPx, 5.0f * s) + 3.0f * s;
@@ -1127,6 +1139,16 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
             m_hud.line(centre + d * gap, centre + d * (gap + len), thick, col);
         m_hud.disc(centre, 2.6f * s, Rgba::black(0.45f));
         m_hud.disc(centre, 1.6f * s, col);
+        // Holding the breath: a thin bar under the crosshair runs down; red once it's a gasp.
+        if (combat.holdingBreath() || combat.gasping()) {
+            const float bw = 46.0f * s, bh = 3.0f * s;
+            const glm::vec2 p(centre.x - bw * 0.5f, centre.y + gap + len + 10.0f * s);
+            m_hud.rect(p, {bw, bh}, Rgba::black(0.45f));
+            if (combat.gasping())
+                m_hud.rect(p, {bw, bh}, accent.withAlpha(0.8f));
+            else
+                m_hud.rect(p, {bw * combat.breath01(), bh}, Rgba::white(0.85f));
+        }
     } else if (onFoot && (combat.aiming() || combat.raised()) && !m_wheelOpen && !scoped) {
         m_hud.disc(centre, 3.0f * s, Rgba::black(0.4f));
         m_hud.disc(centre, 2.0f * s, Rgba::white(0.85f));

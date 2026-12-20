@@ -89,6 +89,9 @@ void Combat::clear()
     m_noise.recent.clear();
     m_reload = -1.0f;
     m_swing = -1.0f;
+    m_gun.reset();
+    m_focus = m_holding = false;
+    m_lockTarget = 0;
 }
 
 void Combat::give(WeaponId id, int rounds)
@@ -185,11 +188,126 @@ float Combat::spreadDegrees() const
     const WeaponInfo& w = weaponInfo(m_current);
     if (!usesAmmo(m_current) || isThrown(m_current))
         return 0.0f;
-    float s = (m_aimHeld ? w.spreadAimed : w.spreadHip) + m_bloom + bodySpread;
+    // Bringing the sights up takes a moment (GunHandling::aimUpSeconds): the
+    // cone closes from hip to aimed as they come up. Focus steadies it further.
+    const float up = m_aimHeld ? m_aimUp * m_aimUp * (3.0f - 2.0f * m_aimUp) : 0.0f;
+    float s = w.spreadHip + (w.spreadAimed - w.spreadHip) * up;
+    if (m_focus)
+        s *= 0.6f;
+    s += m_bloom + bodySpread;
     s += std::min(m_moving * 0.45f, 2.5f);
     if (m_inCar)
         s += 1.2f;
     return s;
+}
+
+glm::vec2 Combat::reticleOffset() const { return glm::degrees(m_gun.angle); }
+
+float Combat::breath01() const
+{
+    const float most = 4.0f * (0.5f + 0.5f * std::clamp(bodyStamina01, 0.0f, 1.0f));
+    return std::clamp(m_breath / most, 0.0f, 1.0f);
+}
+
+glm::vec2 Combat::takeSway()
+{
+    const glm::vec2 d = m_sway - m_swayTaken;
+    m_swayTaken = m_sway;
+    return d;
+}
+
+glm::vec2 Combat::takeAssist() { return std::exchange(m_assist, glm::vec2(0.0f)); }
+
+float Combat::steadiness() const { return m_steady; }
+
+void Combat::stepHandling(const CombatInput& input, bool firearm, float dt)
+{
+    const GunHandling& gh = handlingOf(m_current);
+    m_gun.step(dt, gh.stiffnessHz);
+    m_sinceShot += dt;
+    if (m_sinceShot > 0.3f)
+        m_burstShot = 0; // the trigger was let go long enough: a new burst
+    const bool aimingGun = firearm && m_aimHeld && m_switch <= 0.0f;
+    if (aimingGun)
+        m_aimUp = std::min(1.0f, m_aimUp + dt / std::max(gh.aimUpSeconds, 0.05f));
+    else
+        m_aimUp = std::max(0.0f, m_aimUp - dt / 0.2f);
+
+    // Holding the breath: about 4 s rested (less winded), then a gasp that
+    // shakes the sights worse for a couple of seconds.
+    const float stamina = std::clamp(bodyStamina01, 0.0f, 1.0f);
+    const float most = 4.0f * (0.5f + 0.5f * stamina);
+    const bool want = input.holdBreath && aimingGun && m_gasp <= 0.0f;
+    if (want && (m_holding || m_breath > 0.6f)) {
+        m_holding = true;
+        m_breath -= dt;
+        if (m_breath <= 0.0f) {
+            m_holding = false;
+            m_breath = 0.0f;
+            m_gasp = 2.0f;
+        }
+    } else {
+        m_holding = false;
+        m_breath = std::min(most, m_breath + dt * most / 2.5f);
+    }
+    m_gasp = std::max(0.0f, m_gasp - dt);
+
+    // Focus: press while aiming; lasts while the aim is held and the bar lasts.
+    if (input.focusPressed && aimingGun && !m_inCar)
+        m_focus = !m_focus && focusAvailable;
+    if (!aimingGun || !focusAvailable || m_inCar)
+        m_focus = false;
+
+    // Holding the breath settles the sights over a quarter second or so, not at once.
+    float steadyNow = m_holding ? 0.15f : (m_gasp > 0.0f ? 1.6f : 1.0f);
+    if (m_focus)
+        steadyNow *= 0.35f;
+    m_steady += (steadyNow - m_steady) * (1.0f - std::exp(-8.0f * dt));
+
+    // Breathing and pulse move the sights while aiming.
+    if (aimingGun) {
+        SwayInput in;
+        in.stamina01 = stamina;
+        in.stress01 = bodyStress01;
+        in.scale = gh.swayScale;
+        in.steady = steadiness();
+        m_sway = breathingSway(in, m_breathPhase, m_heartPhase, dt);
+    } else {
+        m_sway *= std::exp(-6.0f * dt); // the sights come back to rest
+    }
+
+    // Aim assist (settings): soft pulls the sights gently onto someone close to
+    // them; lock-on picks the person nearest the crosshair when the aim goes
+    // up and follows them while it's held.
+    if (aimAssist > 0 && m_targets && aimingGun) {
+        uint32_t who = 0;
+        glm::vec3 at(0.0f);
+        bool have = false;
+        if (aimAssist >= 2) {
+            if ((!m_aimWas || m_lockTarget == 0) && m_targets->aimTarget(m_cameraPos, m_cameraDir, 12.0f, 60.0f, who, at))
+                m_lockTarget = who;
+            have = m_lockTarget != 0 && m_targets->targetPoint(m_lockTarget, at);
+            if (!have)
+                m_lockTarget = 0;
+        } else {
+            have = m_targets->aimTarget(m_cameraPos, m_cameraDir, 3.5f, 80.0f, who, at);
+        }
+        const glm::vec3 to = at - m_cameraPos;
+        if (have && glm::length(to) > 1.0f) {
+            const glm::vec3 d = glm::normalize(to);
+            const auto yawOf = [](const glm::vec3& v) { return glm::degrees(std::atan2(v.x, -v.z)); };
+            const auto pitchOf = [](const glm::vec3& v) { return glm::degrees(std::asin(std::clamp(v.y, -1.0f, 1.0f))); };
+            float dy = yawOf(d) - yawOf(m_cameraDir);
+            dy -= 360.0f * std::round(dy / 360.0f);
+            const float dp = pitchOf(d) - pitchOf(m_cameraDir);
+            const float rate = aimAssist >= 2 ? 14.0f : 2.5f;
+            const float k = 1.0f - std::exp(-rate * dt);
+            m_assist += glm::vec2(dp, dy) * k;
+        }
+    } else {
+        m_lockTarget = 0;
+    }
+    m_aimWas = aimingGun;
 }
 
 glm::vec2 Combat::takeRecoil()
@@ -329,6 +447,7 @@ void Combat::beforePlayer(const CombatInput& input, Player& player, const Car* p
     // The arms and the body's facing.
     // (a rocket launcher shoulders like a gun; a grenade winds up like a swing)
     const bool firearm = usesAmmo(m_current) && !isThrown(m_current);
+    stepHandling(input, firearm, dt);
     m_hold.style = w.hold;
     m_hold.muzzle = w.muzzle;
     m_hold.aiming = firearm ? (m_aimHeld || m_fireHeld || m_raisedFor > 0.0f)
@@ -570,6 +689,14 @@ void Combat::fire(Player& player, const Car* playerCar)
     aimDir = glm::length(aimDir) > 0.5f ? glm::normalize(aimDir) : m_cameraDir;
     if (glm::dot(aimDir, m_cameraDir) < 0.2f)
         aimDir = m_cameraDir; // the target is behind the muzzle (pressed against a wall): shoot where the camera looks
+    // The muzzle is still off the line by whatever recoil the arms haven't
+    // brought back (the crosshair is drawn there too: reticleOffset).
+    if (m_gun.angle.x != 0.0f || m_gun.angle.y != 0.0f) {
+        glm::vec3 right = glm::cross(aimDir, glm::vec3(0.0f, 1.0f, 0.0f));
+        right = glm::length(right) > 1e-4f ? glm::normalize(right) : glm::vec3(1.0f, 0.0f, 0.0f);
+        const glm::vec3 up = glm::cross(right, aimDir);
+        aimDir = glm::normalize(aimDir + up * std::tan(m_gun.angle.x) + right * std::tan(m_gun.angle.y));
+    }
     const float spread = spreadDegrees();
     glm::vec3 firstEnd = muzzle + aimDir * w.range;
     for (int p = 0; p < w.pellets; ++p) {
@@ -617,8 +744,25 @@ void Combat::fire(Player& player, const Car* playerCar)
     m_cooldown = 60.0f / w.roundsPerMinute;
     m_bloom = std::min(m_bloom + w.spreadPerShot, w.spreadMax);
     const float steady = m_aimHeld ? 0.75f : 1.0f;
-    m_recoil.x += w.recoilPitch * steady * (0.8f + 0.4f * randomUnit());
-    m_recoil.y += w.recoilYaw * steady * (randomUnit() * 2.0f - 1.0f);
+    if (const float flip = flipRate(m_current); flip > 0.0f) {
+        // Real recoil (GunHandling.h): the round's and the gas's momentum flips the
+        // muzzle up about the hand or shoulder; the arms bring it back, and the
+        // part they don't is climb the camera follows. Sideways, every burst walks
+        // the same learnable way.
+        const GunHandling& gh = handlingOf(m_current);
+        const float grip = (m_aimHeld ? 0.85f : 1.0f) * (m_focus ? 0.8f : 1.0f);
+        const float shot = grip * (0.9f + 0.2f * randomUnit());
+        const float yawDeg = patternYaw(m_current, m_burstShot) * (0.85f + 0.3f * randomUnit()) +
+                             (randomUnit() * 2.0f - 1.0f) * 0.12f * w.recoilYaw;
+        m_gun.kick({flip * shot, glm::radians(yawDeg) * 2.0f * 3.14159265f * gh.stiffnessHz * 0.5f});
+        m_recoil.x += gh.cameraShare * flipPeakDegrees(m_current) * shot;
+        m_recoil.y += yawDeg;
+        ++m_burstShot;
+        m_sinceShot = 0.0f;
+    } else {
+        m_recoil.x += w.recoilPitch * steady * (0.8f + 0.4f * randomUnit());
+        m_recoil.y += w.recoilYaw * steady * (randomUnit() * 2.0f - 1.0f);
+    }
     m_hold.kick = 1.0f;
     player.weaponHold.kick = 1.0f;
     m_raisedFor = 1.2f;

@@ -665,6 +665,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(withReset(slider("Field of view", "How wide the camera sees on foot.", &s.fov, 50.0f, 90.0f, 1.0f,
                                          [](float v) { return std::to_string(int(v)); }), def.fov));
         items.push_back(header("ASSISTS"));
+        items.push_back(withReset(choice("Aim assist", "Free aim: the sights go only where you point them. Soft: a gentle pull onto someone near the crosshair. Lock-on: aiming snaps to the person nearest the crosshair and follows them while you hold aim.", &s.aimAssist, {"Free aim", "Soft", "Lock-on"}), 0));
         items.push_back(withReset(toggle("Slow motion while aiming", "Time slows down while you aim a weapon, so you have longer to line up a shot.", &s.aimSlowMotion), false));
         items.push_back(withReset(slider("Game speed", "Slows the whole game down: more time to react, everywhere.", &s.gameSpeed, 0.5f, 1.0f, 0.05f, percent), 1.0f));
         items.push_back(header("SEASONS"));

@@ -118,6 +118,7 @@ struct Activity {
     float speed = 0.0f;       // m/s across the ground (on foot)
     bool sprinting = false;   // holding sprint and moving
     bool aiming = false;      // a weapon raised
+    bool focusing = false;    // focus aim (combat): burns the focus bar fast
     bool inCar = false;
     bool firedShot = false;   // pulled the trigger this step
     int wantedStars = 0;

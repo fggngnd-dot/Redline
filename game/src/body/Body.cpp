@@ -250,7 +250,9 @@ void Body::step(const Activity& a, float dt)
     }
     if (m_winded && m_stamina > 25.0f)
         m_winded = false;
-    if (a.aiming)
+    if (a.focusing)
+        m_focus -= (m_boosted > 0.0f ? 6.0f : 24.0f) * dt; // a few seconds of slowed time (about 11 s real at 0.35x)
+    else if (a.aiming)
         m_focus -= (m_boosted > 0.0f ? 1.0f : 5.0f) * dt;
     else
         m_focus += 10.0f * (0.2f + 0.8f * focusCore) * dt;

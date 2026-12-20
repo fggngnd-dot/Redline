@@ -555,6 +555,7 @@ struct Options {
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
     long pauseAt = -1;
+    long focusAt = -1;        // --focus-at F: the focus-aim look (violet, slowed) from frame F (screenshots)
     long mapAt = -1;           // --map-at: open the full map at this frame
     bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
     float mapView[3] = {};
@@ -837,6 +838,8 @@ Options parseOptions(int argc, char** argv)
             o.blastAhead = std::clamp(std::strtof(argv[++i], nullptr), 1.0f, 200.0f);
         } else if (!std::strcmp(argv[i], "--fall") && i + 1 < argc) {
             o.fall = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--focus-at") && i + 1 < argc) {
+            o.focusAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--pause-at") && i + 1 < argc) {
             o.pauseAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--noprops")) {
@@ -2457,6 +2460,7 @@ int run(int argc, char** argv)
 
     // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
+    float focusBlend = 0.0f; // focus aim's slow time and violet screen, eased in and out
     bool infiniteAmmo = false;
     struct Scheduled {
         float at;
@@ -4765,6 +4769,9 @@ int run(int argc, char** argv)
                 in.crouch = false;
             }
         }
+        if (in.combat.holdBreath)
+            in.sprint = false; // Shift while aiming holds the breath instead
+        sim.combat().aimAssist = settings.aimAssist;
         in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
@@ -4840,6 +4847,10 @@ int run(int argc, char** argv)
         if (settings.aimSlowMotion && sim.combat().aiming() && !sim.playerCar())
             speed *= 0.4f;
         speed *= beats.timeScale(); // an action beat's moment of slow motion
+        // Focus aim (Caps Lock while aiming): time slows while the focus bar lasts.
+        focusBlend += (float(sim.combat().focusing() || (opt.focusAt >= 0 && frame >= opt.focusAt)) - focusBlend) *
+                      (1.0f - std::exp(-10.0f * dt));
+        speed *= 1.0f - 0.65f * focusBlend;
         if (!paused && !mapOpen) {
             const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
             sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
@@ -5010,9 +5021,14 @@ int run(int argc, char** argv)
             }
             // The body's aim sway: drink, nerves, withdrawal shakes, a tired mind.
             if (!paused) {
-                const glm::vec2 sway = bodyView.aimSway(sim, sim.combat().aiming(), dt);
+                const glm::vec2 sway = bodyView.aimSway(sim, sim.combat().aiming(), dt, sim.combat().steadiness());
                 follow.pitch += sway.x;
                 follow.yaw += sway.y;
+                // Breathing and the pulse (gunplay G2), and aim assist's pull.
+                const glm::vec2 breath = sim.combat().takeSway();
+                const glm::vec2 assist = sim.combat().takeAssist();
+                follow.pitch += breath.x + assist.x;
+                follow.yaw += breath.y + assist.y;
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
@@ -6291,6 +6307,14 @@ int run(int argc, char** argv)
                 fx.tint = glm::vec3(float((fl.tint >> 16) & 255u), float((fl.tint >> 8) & 255u), float(fl.tint & 255u)) / 255.0f;
                 fx.tintAmount = std::max(fx.tintAmount, fl.tintAmount);
             }
+        }
+        if (focusBlend > 0.01f) {
+            // Focus aim: the world drains of colour toward violet, edges darken.
+            redline::ScreenEffects& fx = renderer.screenEffects;
+            fx.desaturate = std::max(fx.desaturate, 0.55f * focusBlend);
+            fx.vignette = std::max(fx.vignette, 0.45f * focusBlend);
+            fx.tint = glm::mix(fx.tintAmount > 0.0f ? fx.tint : glm::vec3(1.0f), glm::vec3(0.72f, 0.52f, 1.0f), focusBlend);
+            fx.tintAmount = std::max(fx.tintAmount, 0.4f * focusBlend);
         }
         if (dashNow)
             stopView.screenEffects(renderer.screenEffects,

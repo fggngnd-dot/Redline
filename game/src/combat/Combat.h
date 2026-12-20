@@ -9,6 +9,7 @@
 // game's CombatView turns those into flashes, sparks, holes and bangs.
 
 #include "Ballistics.h"
+#include "GunHandling.h"
 #include "CombatEvents.h"
 #include "TargetDummies.h"
 #include "WeaponPose.h"
@@ -42,6 +43,8 @@ struct CombatInput {
     bool spawnDummies = false; // pressed: a row of range dummies ahead
     bool refillAmmo = false;   // pressed (sandbox)
     bool detonate = false;     // pressed: sets off every sticky charge you've placed
+    bool holdBreath = false;   // held while aiming: steadies the sights for a few seconds
+    bool focusPressed = false; // pressed while aiming: focus (time slows, the world goes violet)
     glm::vec3 cameraPos{0.0f};
     glm::vec3 cameraDir{0.0f, 0.0f, -1.0f};
 };
@@ -58,6 +61,19 @@ public:
     virtual bool findBody(const JPH::BodyID& body, uint32_t& who, int& bone) const = 0;
     // A hit: damage (a person has 100), the push (N·s), where. True if it put them down for good.
     virtual bool hit(uint32_t who, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee) = 0;
+    // Aim assist: the person standing nearest the sight line within `coneDeg`
+    // (their chest), and where someone already picked is now. False = nobody / gone.
+    virtual bool aimTarget(const glm::vec3& from, const glm::vec3& dir, float coneDeg, float maxDistance, uint32_t& who,
+                           glm::vec3& point) const
+    {
+        (void)from, (void)dir, (void)coneDeg, (void)maxDistance, (void)who, (void)point;
+        return false;
+    }
+    virtual bool targetPoint(uint32_t who, glm::vec3& point) const
+    {
+        (void)who, (void)point;
+        return false;
+    }
 };
 
 enum class Surface { World, Prop, CarBody, CarGlass, Tyre, Flesh };
@@ -164,6 +180,27 @@ public:
 
     // View kick from recoil since the last call (degrees: x = pitch up, y = yaw right).
     glm::vec2 takeRecoil();
+
+    // --- Handling (gunplay G2, GunHandling.h) ---
+    // Where the muzzle points off the sight line right now (degrees, x = up,
+    // y = right): recoil the arms haven't brought back yet. Bullets leave along
+    // it and the crosshair is drawn there, so the reticle never lies.
+    glm::vec2 reticleOffset() const;
+    float aimUp() const { return m_aimUp; }              // 0 hip .. 1 steady on the sights
+    bool holdingBreath() const { return m_holding; }
+    float breath01() const;                              // breath left to hold (HUD)
+    bool gasping() const { return m_gasp > 0.0f; }
+    bool focusing() const { return m_focus; }            // focus aim: time slows (main.cpp), violet screen
+    // Breathing and heart sway since the last call (degrees, x = pitch, y = yaw): the camera adds it.
+    glm::vec2 takeSway();
+    // Aim assist's turn of the camera since the last call (degrees, x = pitch up, y = yaw right).
+    glm::vec2 takeAssist();
+    // How much of the body's own sway (drink, nerves) gets through: less when holding the breath.
+    float steadiness() const;
+    // Set each step from the body (Simulation): how rested and scared the shooter is.
+    float bodyStamina01 = 1.0f, bodyStress01 = 0.15f;
+    bool focusAvailable = true; // the focus bar has some left
+    int aimAssist = 0;          // 0 free aim, 1 soft (a gentle pull), 2 lock-on (settings)
     std::vector<ShotEvent> takeShots();
     std::vector<ImpactEvent> takeImpacts();
 
@@ -295,6 +332,22 @@ private:
     std::vector<ImpactEvent> m_impacts;
     CombatNoise m_noise;
     std::mt19937 m_rng{1234u};
+
+    // Handling (G2).
+    void stepHandling(const CombatInput& input, bool firearm, float dt);
+    RecoilSpring m_gun;
+    int m_burstShot = 0;
+    float m_sinceShot = 99.0f;
+    float m_aimUp = 0.0f;
+    float m_breath = 4.0f, m_gasp = 0.0f;
+    bool m_holding = false;
+    bool m_focus = false;
+    float m_breathPhase = 0.0f, m_heartPhase = 0.0f;
+    glm::vec2 m_sway{0.0f}, m_swayTaken{0.0f};
+    glm::vec2 m_assist{0.0f};
+    uint32_t m_lockTarget = 0;
+    bool m_aimWas = false;
+    float m_steady = 1.0f; // steadiness(), eased
 };
 
 } // namespace sandbox::combat

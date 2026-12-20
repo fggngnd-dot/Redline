@@ -245,6 +245,8 @@ add_library(RedlineGame STATIC
     # Weapons and fighting
     src/combat/Ballistics.cpp
     src/combat/Ballistics.h
+    src/combat/GunHandling.cpp
+    src/combat/GunHandling.h
     src/combat/Combat.cpp
     src/combat/Combat.h
     src/combat/CombatEvents.h
