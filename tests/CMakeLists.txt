@@ -220,3 +220,8 @@ target_link_libraries(RedlineGigChecks PRIVATE RedlineGame)
 # Winter S6: breath, winter dress and Teo's body in the cold.
 add_executable(RedlineColdChecks ColdChecks.cpp)
 target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
+
+# Bar games (gigs J7): the pool table's physics against real billiards numbers, eight-ball's rules,
+# the computer players.
+add_executable(RedlinePoolChecks PoolChecks.cpp)
+target_link_libraries(RedlinePoolChecks PRIVATE RedlineGame)
