@@ -1,5 +1,9 @@
 #include "trees/TreeSpots.h"
 
+#include <atomic>
+#include <mutex>
+#include <unordered_set>
+
 #include "GroundMeshes.h"
 #include "Island.h"
 #include "Random.h"
@@ -12,6 +16,40 @@
 #include <glm/glm.hpp>
 
 namespace sandbox::trees {
+
+namespace {
+std::mutex g_felledLock;
+std::unordered_set<uint64_t> g_felled;
+std::atomic<size_t> g_felledCount{0};
+uint64_t felledKey(int bx, int bz, int index)
+{
+    return (uint64_t(uint16_t(bx)) << 48) | (uint64_t(uint16_t(bz)) << 32) | uint32_t(index);
+}
+} // namespace
+
+void markFelled(int bx, int bz, int index)
+{
+    std::lock_guard<std::mutex> lock(g_felledLock);
+    g_felled.insert(felledKey(bx, bz, index));
+    g_felledCount = g_felled.size();
+}
+
+bool isFelled(int bx, int bz, int index)
+{
+    if (g_felledCount.load(std::memory_order_relaxed) == 0)
+        return false;
+    std::lock_guard<std::mutex> lock(g_felledLock);
+    return g_felled.count(felledKey(bx, bz, index)) != 0;
+}
+
+size_t felledCount() { return g_felledCount.load(); }
+
+void clearFelled()
+{
+    std::lock_guard<std::mutex> lock(g_felledLock);
+    g_felled.clear();
+    g_felledCount = 0;
+}
 
 glm::vec2 wildGroundMin(const World& w, const BlockPlan& b)
 {
@@ -69,6 +107,9 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
         s.scale = relative;
         const float girth = form.trunkGirth;
         s.trunkRadius = (form.conifer ? 0.08f + form.height * 0.012f : 0.10f + 0.016f * form.height) * girth * relative;
+        s.index = i;
+        if (isFelled(b.bx, b.bz, i))
+            return; // brought down: gone from the woods
         out.push_back(s);
     };
     for (int i = 0; i < count; ++i) {

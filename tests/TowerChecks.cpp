@@ -13,6 +13,8 @@
 
 #include "Simulation.h"
 #include "World.h"
+#include <cstdlib>
+#include "buildings/Catalog.h"
 #include "buildings/Elevator.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/WheeliesTower.h"
@@ -394,6 +396,93 @@ int main()
         for (size_t i = 1; i < list.size(); ++i)
             empty += sys.bayCar(i) == 0 && !collectionFound(st, list[i]) ? 1 : 0;
         check(empty == int(list.size()) - 1, "the rest are still under covers", empty);
+    }
+
+
+    // ---- The building catalog (B3) ---------------------------------------------
+    std::printf("Building catalog:\n");
+    {
+        using namespace sandbox::buildings;
+        int uses[int(Use::Count)] = {}, access[int(Access::Count)] = {};
+        int lots = 0, buildingsCounted = 0, stable = 0, industrialLots = 0, industrialMills = 0, downtownTall = 0,
+            downtownWork = 0, garagesOnStreet = 0, garages = 0, houses = 0, houseGarages = 0, greyStone = 0, greys = 0, glassRight = 0, glassTowers = 0;
+        bool shown[int(Use::Count)] = {}, shownAccess[int(Access::Count)] = {};
+        const int n = w.blocksPerSide();
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                const BlockPlan b = w.planBlock(bx, bz);
+                if (b.kind != BlockKind::Urban || b.district < 0)
+                    continue; // Shy Town's own blocks
+                for (const Lot& lot : b.lots) {
+                    const BuildingInfo info = catalogEntry(b, lot);
+                    const BuildingInfo again = catalogEntry(b, lot);
+                    ++lots;
+                    stable += info.use == again.use && info.access == again.access && info.plan == again.plan ? 1 : 0;
+                    ++uses[int(info.use)];
+                    if (info.use == Use::Place || info.use == Use::Yard)
+                        continue;
+                    if (info.use == Use::House) {
+                        ++houses;
+                        houseGarages += info.access == Access::BackGarage ? 1 : 0;
+                    } else if (info.use != Use::CornerShop) { // shops: walk-in, every one
+                        ++buildingsCounted;
+                        ++access[int(info.access)];
+                    }
+                    if (b.style == DistrictKind::Industrial && !lot.house && lot.shop == ShopKind::None) {
+                        ++industrialLots;
+                        industrialMills += info.use == Use::Loft || info.use == Use::Warehouse || info.use == Use::OfficeTower ? 1 : 0;
+                    }
+                    if (b.style == DistrictKind::Downtown && info.floors >= 10) {
+                        ++downtownTall;
+                        downtownWork += info.use == Use::Office || info.use == Use::OfficeTower || info.use == Use::Hotel ? 1 : 0;
+                    }
+                    if (info.access == Access::BackGarage && info.use != Use::House) {
+                        ++garages;
+                        const bool loading = info.use == Use::Warehouse || info.use == Use::Loft;
+                        garagesOnStreet += loading || info.sideStreet >= 0 ? 1 : 0;
+                    }
+                    if (info.use == Use::Greystone) {
+                        ++greys;
+                        greyStone += info.facade == Facade::Limestone ? 1 : 0;
+                    }
+                    if (info.glass) {
+                        ++glassTowers;
+                        glassRight += info.use == Use::OfficeTower && info.access != Access::BackGarage ? 1 : 0;
+                    }
+                    if (std::getenv("REDLINE_CATALOG_EXAMPLES") && (!shown[int(info.use)] || !shownAccess[int(info.access)]) &&
+                        b.style != DistrictKind::Downtown) {
+                        shown[int(info.use)] = shownAccess[int(info.access)] = true;
+                        std::printf("    e.g. %s, %s, %d floors: lot %.0f %.0f .. %.0f %.0f (side street %d)\n", useName(info.use),
+                                    accessName(info.access), info.floors, lot.x0, lot.z0, lot.x1, lot.z1, info.sideStreet);
+                    }
+                }
+            }
+        const auto share = [&](Access a) { return double(access[int(a)]) / std::max(1, buildingsCounted); };
+        for (int u = 0; u < int(Use::Count); ++u)
+            std::printf("    %-17s %d\n", useName(Use(u)), uses[u]);
+        for (int a = 0; a < int(Access::Count); ++a)
+            std::printf("    access %-12s %.1f%% (city buildings; houses and shops aside)\n", accessName(Access(a)), 100.0 * share(Access(a)));
+        check(lots > 2000, "Shy Town's lots are all catalogued", lots);
+        check(stable == lots, "every entry is the same every time it's asked", lots - stable);
+        check(share(Access::Exterior) > 0.35, "most buildings you only see from outside (share)", share(Access::Exterior));
+        check(share(Access::RoofOnly) > 0.08 && share(Access::RoofOnly) < 0.35, "plenty you can get up onto the roof of (share)",
+              share(Access::RoofOnly));
+        check(share(Access::BackGarage) > 0.03 && share(Access::BackGarage) < 0.25, "some with a garage or loading bay (share)",
+              share(Access::BackGarage));
+        check(share(Access::Interior) > 0.05 && share(Access::Interior) < 0.3, "and plenty with an interior of their own (share)",
+              share(Access::Interior));
+        check(houses > 0 && houseGarages > houses / 5 && houseGarages < houses / 2, "a good share of houses have a garage (share)",
+              double(houseGarages) / std::max(1, houses));
+        check(garages > 0 && garagesOnStreet == garages, "every garage door opens onto a street", garages - garagesOnStreet);
+        check(industrialLots > 0 && industrialMills > industrialLots * 0.8, "the industrial belt is lofts and warehouses (share)",
+              double(industrialMills) / std::max(1, industrialLots));
+        check(downtownTall > 0 && downtownWork > downtownTall / 2, "downtown's tall buildings are mostly offices and hotels (share)",
+              double(downtownWork) / std::max(1, downtownTall));
+        check(greys > 0 && greyStone == greys, "greystones are stone-fronted", greys - greyStone);
+        check(glassTowers > 0 && glassRight == glassTowers, "glass towers are offices, no garage doors in the glass", glassTowers - glassRight);
+        check(uses[int(Use::TwoFlat)] > uses[int(Use::Apartments)], "two-flats outnumber high-rise flats", uses[int(Use::TwoFlat)]);
+        check(roomCode(Room::Hotel, 0.999f) < 5.0f && roomCode(Room::Flat, 0.0f) > 0.0f && roomCode(Room::Flat, 1.0f) < 1.0f,
+              "room codes keep their kind (the whole part) and seed apart", roomCode(Room::Hotel, 0.999f));
     }
 
     std::printf("%s (%d failed)\n", g_failures == 0 ? "All tower checks passed" : "TOWER CHECKS FAILED", g_failures);
