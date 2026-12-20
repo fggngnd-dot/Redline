@@ -119,6 +119,11 @@ struct GroundWater {
     float puddles = 0.0f; // 0 none .. 1 every low spot full
     float film = 0.0f;    // mm of water running over the road surface (the Gallaway film)
     float storage = 0.0f; // mm of rain held in the ground and drains (floods past ~20 mm)
+    // Wetness W5: how the water dries, by an evaporation model (Penman 1948) rather than a timer.
+    float porous = 0.0f;  // 0..1: water soaked into brick, concrete, wood and soil (darkest longest, dries in patches)
+    float glass = 0.0f;   // 0..1: drops standing on glass and car paint (rain, dew; evaporate after)
+    float humid = 0.7f;   // 0..1: the air's relative humidity here (near 1 in rain and fog, lowest on sunny afternoons)
+    float evap = 0.0f;    // mm/h: how fast open water dries here now (0 in rain; ~0.6 on a hot sunny breezy day)
     // Winter (S1): the snowpack on open ground and roofs, and what is on the roads.
     float snowWater = 0.0f;   // mm of water held in the snowpack (snow water equivalent)
     float snowDepth = 0.0f;   // m of snow on open ground
@@ -246,6 +251,11 @@ public:
     // Set the ground's water to what the current rain would leave after a
     // while (screenshots, a storm placed by hand, a loaded mission start).
     void settleGround();
+    // Wetness W5 (tests, screenshots, --drying H): as if a heavy shower ended
+    // `hours` ago (game hours, ending at hourNow) and everything has been
+    // drying since under the weather here now: puddles part-gone, damp rims,
+    // brick and soil still dark, a few drops left on the glass.
+    void dryAfterRain(float hours, float hourNow);
     // Run the weather forward (skip time): `seconds` of weather time, coarse steps.
     void advance(float seconds, float hourOfDay, glm::vec3 focus);
 
@@ -274,6 +284,7 @@ private:
     void stepLightning(float dt);
     void stepGround(float dt, float hour);
     void stepSnow(GroundWater& g, const WeatherHere& w, float urban, float dtw, float sun);
+    void stepDrying(GroundWater& g, const WeatherHere& w, float sunUp, float dtw, float mm);
     void stepAnomaly(float dtw);
     float urbanAt(glm::vec2 p) const;
     float coldFactor(float temperature) const;
@@ -312,6 +323,13 @@ private:
 // Water above the road's texture (mm) in rain of `rainRate` mm/h on a
 // two-lane road (Gallaway, 7.3 m drainage path, 2% cross slope, 1 mm texture).
 float roadFilmDepth(float rainRate);
+// Wetness W5: how fast open water evaporates (mm/h), Penman (1948), from the
+// air temperature (C), relative humidity (0..1), wind (m/s), sunshine on the
+// ground (W/m2) and cloud cover (longwave loss to the sky).
+float evaporationRate(float tempC, float humid, float wind, float sunWm2, float cloudCover);
+// The sun's power on level ground (W/m2) from its height (0..1, sin of the
+// elevation-ish) and the cloud cover (Kasten & Czeplak 1980).
+float sunIrradiance(float sunUp, float cloudCover);
 // How far you can see in rain alone (m): sigma = 0.16 R^0.74 per km (Shipley
 // et al. 1974), visibility = 3 / sigma. Infinite when dry.
 float rainVisibility(float rainRate);

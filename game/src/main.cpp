@@ -307,6 +307,7 @@ bool writeRadioDemo(const std::string& path)
 //   (env REDLINE_D3D12_WARP=1 draws with Windows' software renderer: build servers with no graphics card)
 //   --time N                   time of day: 0 noon, 1 golden hour, 2 dusk, 3 night
 //   --wet                      start with rain-wet streets
+//   --drying H                 a heavy shower ended H hours ago: everything drying since (puddles, damp brick, drops on glass)
 //   --rain R                   falling rain, 0..1 (wets the streets; ripples in the puddles), whatever the weather
 //   --weather NAME             start in this weather: fair, overcast, showery, rainy, thunderstorms,
 //                              squall, fog, lake, tropical (screenshots without it: fair, held still)
@@ -617,6 +618,7 @@ struct Options {
     bool volumetrics = true;           // --no-volumetrics
     bool grime = true;                 // --no-grime
     float rain = 0.0f;                 // --rain R (0..1)
+    float drying = -1.0f;              // --drying H: a heavy shower ended H hours ago (wetness W5)
     std::string weather;               // --weather NAME
     int stormHere = 0;                 // --storm-here (1), --supercell-here (2)
     float seaWind = -1.0f;             // --sea WIND [FROM]
@@ -835,6 +837,8 @@ Options parseOptions(int argc, char** argv)
             o.timeOfDay = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--wet")) {
             o.wet = true;
+        } else if (!std::strcmp(argv[i], "--drying") && i + 1 < argc) {
+            o.drying = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--wind") && i + 2 < argc) {
             o.wind = true;
             o.windVector.x = std::strtof(argv[++i], nullptr);
@@ -1696,6 +1700,8 @@ int run(int argc, char** argv)
         environment.fogDensity = 0.0002f; // a light haze: the mountains show 10 km away
         environment.fogEnd = 0.0f;        // no fade-out at the edge of the streamed chunks: the horizon mesh carries on beyond
         environment.wetness = wet ? 1.0f : 0.0f;
+        environment.wetFx = glm::vec4(wet ? 1.0f : 0.0f, wet ? 0.7f : 0.0f, 0.0f, wet ? 0.95f : 0.7f);
+        environment.rainFx.z = wet ? 0.6f : 0.0f; // puddles in the low spots
         renderer.resetExposure = true; // a new time of day: no slow fade into it
     };
     applyEnvironment();
@@ -1863,6 +1869,8 @@ int run(int argc, char** argv)
             wx.frozen = true;
         if (!opt.weather.empty())
             wx.settleGround();
+        if (opt.drying >= 0.0f)
+            wx.dryAfterRain(opt.drying, opt.hour >= 0.0f ? opt.hour : peopleHour());
         // Snow on the ground: --snow, or for a new game in winter, what a typical
         // winter day would have lying (a saved game brings its own back).
         if (opt.snow >= 0.0f)
@@ -6777,6 +6785,14 @@ int run(int argc, char** argv)
                 if (!titleShot) {
                     const sandbox::weather::WeatherHere here = wx.at(viewPos);
                     sandbox::applyWeather(here, wx.groundAt(viewPos), wx.flashAt(viewPos), frameEnv);
+                    if (!opt.screenshots.empty() && frame + 2 == opt.screenshots.front().first) {
+                        char msg[220];
+                        std::snprintf(msg, sizeof msg,
+                                      "Wetness: rain %.1f mm/h, surfaces %.2f, puddles %.2f, soaked in %.2f, drops on glass %.2f, drying %.2f mm/h, humidity %.0f%%",
+                                      here.rainRate, frameEnv.wetness, frameEnv.rainFx.z, frameEnv.wetFx.x, frameEnv.wetFx.y, frameEnv.wetFx.z,
+                                      frameEnv.wetFx.w * 100.0f);
+                        redline::log::info(msg);
+                    }
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);

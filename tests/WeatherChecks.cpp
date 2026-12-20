@@ -265,6 +265,41 @@ int main()
         const GroundWater later = w.groundAt(glm::vec3(0.0f));
         check(later.wet < 0.3f && later.film < 0.05f, "and dries again in the sun", later.wet);
         check(later.puddles < soaked.puddles, "puddles shrink more slowly", later.puddles);
+        check(soaked.porous > 0.9f && soaked.glass > 0.9f && soaked.humid > 0.9f, "brick and glass soaked, the air saturated in the storm",
+              soaked.porous);
+        check(later.porous > later.wet, "soaked-in water outlasts the road's shine (brick stays dark)", later.porous);
+        check(later.glass < 0.2f, "drops on glass evaporate in sun", later.glass);
+        check(later.humid < soaked.humid, "the air dries after the rain", later.humid);
+    }
+
+    std::printf("Evaporation (wetness W5)\n");
+    {
+        // Penman: a hot, sunny, breezy afternoon dries open water at ~0.4-0.8 mm/h,
+        // grey damp mornings a tenth of that, calm humid nights almost nothing.
+        const float sunny = evaporationRate(28.0f, 0.45f, 4.0f, sunIrradiance(0.95f, 0.1f), 0.1f);
+        const float grey = evaporationRate(12.0f, 0.9f, 1.5f, sunIrradiance(0.5f, 0.95f), 0.95f);
+        const float night = evaporationRate(15.0f, 0.95f, 0.5f, 0.0f, 0.2f);
+        check(sunny > 0.4f && sunny < 0.9f, "hot sunny breezy afternoon: ~0.5 mm/h", sunny);
+        check(grey > 0.02f && grey < sunny * 0.4f, "grey damp morning: much slower", grey);
+        check(night < 0.03f, "humid night: hardly any", night);
+        check(evaporationRate(20.0f, 0.5f, 8.0f, 0.0f, 1.0f) > evaporationRate(20.0f, 0.5f, 1.0f, 0.0f, 1.0f), "wind dries faster", sunny);
+        check(sunIrradiance(1.0f, 0.0f) > 900.0f && sunIrradiance(1.0f, 1.0f) < 300.0f && sunIrradiance(0.0f, 0.0f) == 0.0f,
+              "sunshine: ~1 kW/m2 at noon, a quarter under overcast, none at night", sunIrradiance(1.0f, 1.0f));
+        // A 0.4 mm film on the road at 0.5 mm/h: dry in under an hour; a full puddle (6 mm) takes all day.
+        check(0.4f / sunny < 1.0f && 6.0f / sunny > 6.0f, "road dries in under an hour, a full puddle takes most of the day", 0.4f / sunny);
+    }
+
+    std::printf("Dew (wetness W5)\n");
+    {
+        WeatherSystem w(5);
+        w.setMonth(8);
+        w.setRegime(Regime::Fair, true);
+        w.frozen = false;
+        run(w, 6.0f * 3600.0f / 8.0f, 1.0f, 2.0f); // a clear night, 1-7 AM
+        const GroundWater g = w.groundAt(glm::vec3(0.0f));
+        check(g.humid > 0.8f, "the night air turns humid", g.humid);
+        check(g.glass > 0.1f || glm::length(w.at(glm::vec3(0.0f)).wind) > 3.0f || w.at(glm::vec3(0.0f)).cloudCover > 0.6f,
+              "dew forms on glass on a clear, calm night", g.glass);
     }
 
     std::printf("Physics helpers\n");
