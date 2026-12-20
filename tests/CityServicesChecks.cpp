@@ -444,6 +444,7 @@ int main()
     }
 
     std::printf("Potholes and a Dept. of Transportation crew:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Where they are and when they get fixed.
         const glm::vec3 me = sim.player().feet();
