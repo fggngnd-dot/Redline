@@ -245,7 +245,8 @@ int main()
                 check(top > 100.0f && top < 200.0f, name + ": believable top speed (a truck or van)", top);
             } else {
                 check(zeroTo100 > 2.5f && zeroTo100 < 14.0f, name + ": 0-100 km/h in a believable time", zeroTo100);
-                check(top > 150.0f && top < 340.0f, name + ": believable top speed", top);
+                // Hypercars are real: a V12 supercar tops out around 350 km/h, the fastest near 440.
+                check(top > 150.0f && top < 440.0f, name + ": believable top speed", top);
             }
         }
         // Brakes from 100 km/h.

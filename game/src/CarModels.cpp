@@ -811,6 +811,57 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 9600.0f; // a full salt box and the blade (the handling file has the same figure)
         list.push_back(d);
     }
+    // ---- The roster (vehicle V5), after everything else so no model id moves ----
+    { // A V12 hybrid supercar: a wedge a hand's width over 1.1 m tall, scissor doors, a carbon
+      // splitter, side intakes the size of a suitcase, a diffuser and a wing out back.
+      // Measurements from the class (about 4.95 x 2.03 x 1.16 m, 2.78 m wheelbase, ~1,770 kg, a
+      // mid-mounted naturally aspirated V12 with three motors, eight-speed twin-clutch, all-drive).
+        CarDesign d;
+        d.make = "Lambo-Not";
+        d.model = "Revulto";
+        d.style = BodyStyle::Coupe;
+        d.length = 4.95f; d.width = 2.03f; d.frontOverhang = 1.05f; d.wheelbase = 2.78f;
+        d.wheelRadius = 0.355f; d.rimRadius = 0.27f; d.tyreWidth = 0.31f; d.frontTrack = 1.72f; d.rearTrack = 1.70f;
+        d.clearance = 0.10f; d.bumperFront = 0.13f; d.bumperRear = 0.22f;
+        d.beltFront = 0.76f; d.beltRear = 0.86f; d.noseHeight = 0.50f; d.cowlHeight = 0.80f;
+        d.deckHeight = 0.98f; d.tailHeight = 0.90f; d.roofHeight = 1.16f;
+        d.windshieldBase = 1.30f; d.roofFront = 2.28f; d.roofBack = 2.72f; d.backlightBase = 4.10f;
+        d.tumblehome = 0.62f; d.planRoundness = 5.5f; d.noseRake = 0.30f; d.tailRake = 0.04f;
+        d.twoDoors = true;
+        d.scissorDoors = true;
+        d.spokes = 10;
+        d.rimColor = {0.08f, 0.08f, 0.09f};
+        d.rimRoughness = 0.25f;
+        d.redCalipers = true;
+        d.paints = {{0.90f, 0.55f, 0.02f}, {0.30f, 0.62f, 0.10f}, {0.05f, 0.05f, 0.055f}, {0.93f, 0.93f, 0.92f},
+                    {0.62f, 0.03f, 0.03f}, {0.10f, 0.25f, 0.62f}, {0.55f, 0.56f, 0.58f}};
+        d.metallicShare = 0.6f;
+        d.physics.mass = 1770.0f;
+        d.physics.drive = DriveLayout::AllWheel;
+        d.physics.engineTorque = 900.0f;      // the V12's 725 Nm and the front motors' shove off the line
+        d.physics.idleRpm = 1000.0f;
+        d.physics.redlineRpm = 9500.0f;
+        d.physics.shiftUpRpm = 9200.0f;
+        d.physics.shiftDownRpm = 5200.0f;
+        d.physics.shiftTime = 0.08f;          // a twin-clutch: next gear's already in
+        d.physics.gearRatios = {3.42f, 2.39f, 1.85f, 1.48f, 1.21f, 1.0f, 0.83f, 0.66f};
+        d.physics.finalDrive = 3.9f;
+        d.physics.centerOfMassHeight = 0.40f;
+        d.physics.centerOfMassForward = -0.25f; // the V12 behind the seats
+        d.physics.frontGrip = 1.18f;
+        d.physics.rearGrip = 1.22f;
+        d.physics.frontalArea = 2.05f;
+        d.physics.dragCoefficient = 0.37f;    // the wing and the intakes cost it
+        d.physics.suspensionTravel = 0.14f;
+        d.physics.frontSpringHz = 2.3f;
+        d.physics.rearSpringHz = 2.4f;
+        d.physics.antiRollStiffness = 42000.0f;
+        d.physics.brakeTorque = 4600.0f;      // carbon-ceramic discs
+        d.physics.maxSteerDegrees = 30.0f;
+        d.sound = EngineSound::V8;            // (a real V12 recording is on the sound list)
+        d.cylinders = 12;
+        list.push_back(d);
+    }
     return list;
 }
 

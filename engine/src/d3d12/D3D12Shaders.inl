@@ -1861,7 +1861,7 @@ LitOut LitPS(LitVSOut i)
             float fade = saturate(1.0 - dist / 14.0);
             float g = pow(saturate(dot(fn, H)), 900.0) * step(0.5, hash12(cell.xz * 1.7 + cell.y));
             float3 fc = lerp(float3(1.0, 1.0, 1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02), 0.55);
-            spec += fc * (g * 2.5 * paintFlake * fade * saturate(NdotLraw));
+            spec += fc * (g * 0.7 * paintFlake * fade * saturate(NdotLraw));
         }
         if (i.mat == MAT_SKIN) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).

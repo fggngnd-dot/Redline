@@ -1702,7 +1702,7 @@ void main()
             float fade = clamp(1.0 - length(uCameraPos - P) / 14.0, 0.0, 1.0);
             float g = pow(clamp(dot(fn, H), 0.0, 1.0), 900.0) * step(0.5, hash12(cell.xz * 1.7 + cell.y));
             vec3 fc = mix(vec3(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02), 0.55);
-            spec += fc * (g * 2.5 * paintFlake * fade * NdotL);
+            spec += fc * (g * 0.7 * paintFlake * fade * NdotL);
         }
         if (vMaterial == MAT_SKIN) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).

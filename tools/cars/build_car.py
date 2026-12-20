@@ -1894,6 +1894,122 @@ def add_extras(part, surf, design, style):
                  cut=lambda q: q[1] < -0.025)
 
 
+def _side_x(surf, y, z, side):
+    p, _ = surf.hit(np.array([side * 3.0, y, z]), np.array([-side, 0.0, 0.0]))
+    return None if p is None else float(p[0])
+
+
+def add_aero(part, surf, design, style):
+    """A supercar's aero (style "aero"): a carbon splitter with end plates and canards, intakes
+    ahead of the rear wheels with slats, engine-cover louvres, a diffuser with strakes, a wing on
+    swan-neck struts, hexagonal exhaust tips."""
+    aero = style.get("aero")
+    if not aero:
+        return
+    d = design.d
+    W, L = design.W, design.L
+    carbon = look(METAL, (0.05, 0.05, 0.056), 0.22)
+    black = look(PLAIN, (0.012, 0.012, 0.014))
+    zf, zr = L * 0.5, -L * 0.5
+    # --- The splitter: a carbon blade under the nose, end plates, two canards a side.
+    if aero.get("splitter", True):
+        y = d["bumperFront"] - 0.015
+        nose = _face_z(surf, 0.0, y + 0.03) or zf - 0.02
+        hw = W * 0.44
+        pts = []
+        for x in np.linspace(-hw, hw, 21):
+            zz = _face_z(surf, x, y + 0.03)
+            pts.append((x, zz if zz is not None else nose - 0.1))
+        for (x0, z0), (x1, z1) in zip(pts[:-1], pts[1:]):
+            zc = 0.5 * (z0 + z1)
+            flat_box(part, (0.5 * (x0 + x1), y, zc - 0.07 + 0.045), np.eye(3), (0.5 * (x1 - x0) + 0.002, 0.006, 0.075), carbon)
+        for sx in (1.0, -1.0):
+            x = sx * hw
+            zz = _face_z(surf, x * 0.98, y + 0.04) or nose - 0.1
+            flat_box(part, (x, y + 0.04, zz - 0.02), np.eye(3), (0.005, 0.045, 0.09), carbon)  # the end plate
+            for k, (yy, ln) in enumerate(((y + 0.09, 0.1), (y + 0.15, 0.08))):                # canards
+                xc = sx * (W * 0.47 - 0.02 * k)
+                zc = _face_z(surf, xc * 0.97, yy) or zz
+                ang = norm(np.array([0.0, 0.25, 1.0]))
+                B = np.column_stack([np.array([1.0, 0.0, 0.0]), norm(np.cross(ang, [1.0, 0.0, 0.0])), ang])
+                flat_box(part, (xc, yy, zc - 0.03), B, (ln * 0.5, 0.004, 0.045), carbon)
+    # --- Side intakes ahead of the rear wheels: a black mouth, slats, a carbon lip.
+    if aero.get("sideIntakes", True):
+        rear_axle = d.get("rearAxleZ", zr + 1.0)
+        z0, z1 = rear_axle + d["wheelRadius"] + 0.12, rear_axle + d["wheelRadius"] + 0.72
+        for side in (1.0, -1.0):
+            ys = np.linspace(0.34, 0.68, 7)
+            for yy in ys:
+                xs = [(_side_x(surf, yy, z, side), z) for z in np.linspace(z0, z1, 9)]
+                xs = [(x, z) for x, z in xs if x is not None]
+                if len(xs) < 2:
+                    continue
+                for (xa, za), (xb, zb) in zip(xs[:-1], xs[1:]):
+                    xm = 0.5 * (xa + xb) - side * 0.006
+                    flat_box(part, (xm, yy, 0.5 * (za + zb)), np.eye(3), (0.004, 0.0035, 0.5 * (zb - za) + 0.001), L_TRIM)  # slats
+            # The dark mouth behind the slats, and the carbon lip along its front edge.
+            for z in np.linspace(z0, z1, 9)[:-1]:
+                zm = z + 0.5 * (z1 - z0) / 8
+                x = _side_x(surf, 0.51, zm, side)
+                if x is not None:
+                    flat_box(part, (x - side * 0.012, 0.51, zm), np.eye(3), (0.002, 0.19, 0.5 * (z1 - z0) / 8 + 0.002), black)
+            xl = _side_x(surf, 0.51, z1, side)
+            if xl is not None:
+                flat_box(part, (xl + side * 0.004, 0.51, z1), np.eye(3), (0.008, 0.2, 0.012), carbon)
+    # --- Louvres in the engine cover.
+    if aero.get("louvres", True):
+        zb = d["backlightZ"] if "backlightZ" in d else zr + 1.4
+        for k in range(7):
+            z = zb - 0.12 - k * 0.07
+            for x in (-0.22, 0.22):
+                p, _ = surf.hit(np.array([x, 3.0, z]), np.array([0.0, -1.0, 0.0]))
+                if p is None:
+                    continue
+                flat_box(part, (x, p[1] - 0.004, z), np.eye(3), (0.17, 0.006, 0.012), black)
+                flat_box(part, (x, p[1] + 0.003, z + 0.016), np.eye(3), (0.17, 0.003, 0.009), carbon)
+    # --- The diffuser: a carbon plate rising to the tail, strakes between the channels.
+    if aero.get("diffuser", True):
+        y = d["bumperRear"] - 0.02
+        hw = W * 0.38
+        flat_box(part, (0.0, y, zr + 0.2), np.eye(3), (hw, 0.005, 0.2), carbon)
+        for x in np.linspace(-hw, hw, 7):
+            flat_box(part, (x, y + 0.035, zr + 0.17), np.eye(3), (0.004, 0.035, 0.18), carbon)  # strakes above the plate
+    # --- The wing: on two swan necks from the engine cover, end plates, a gurney flap.
+    wing = aero.get("wing")
+    if wing:
+        z = zr + wing.get("back", 0.28)
+        p, _ = surf.hit(np.array([0.3, 3.0, z]), np.array([0.0, -1.0, 0.0]))
+        deck = p[1] if p is not None else d["tailHeight"]
+        y = deck + wing.get("height", 0.26)
+        span = W * wing.get("span", 0.46)
+        chord = wing.get("chord", 0.26)
+        tilt = math.radians(wing.get("angle", 9.0))
+        ax = norm(np.array([0.0, -math.sin(tilt), math.cos(tilt)]))   # along the chord, nose down
+        up = norm(np.cross(ax, np.array([1.0, 0.0, 0.0])))
+        if up[1] < 0:
+            up = -up
+        B = np.column_stack([np.array([1.0, 0.0, 0.0]), up, ax])
+        flat_box(part, (0.0, y, z), B, (span, 0.012, chord * 0.5), carbon)  # the main plane
+        flat_box(part, (0.0, y + 0.018, z - chord * 0.48), B, (span, 0.012, 0.004), carbon)  # the gurney flap
+        for sx in (1.0, -1.0):
+            flat_box(part, (sx * (span + 0.004), y, z), np.eye(3), (0.005, 0.07, chord * 0.62), carbon)  # end plates
+            neck = [(sx * span * 0.45, deck - 0.01, z + 0.12), (sx * span * 0.45, y - 0.02, z + 0.1),
+                    (sx * span * 0.45, y + 0.035, z - 0.02)]
+            tube(part, neck, 0.012, carbon, sides=8)
+    # --- Exhaust: hexagonal tips up high in the tail.
+    hexes = aero.get("hexExhaust", 0)
+    for k in range(hexes):
+        x = (k - (hexes - 1) * 0.5) * 0.11
+        y = aero.get("exhaustY", 0.52)
+        zz = _face_z(surf, x, y, -1)
+        if zz is None:
+            continue
+        ring_pts = [np.array([x + 0.045 * math.cos(a), y + 0.045 * math.sin(a), zz - 0.01])
+                    for a in np.linspace(0, 2 * math.pi, 7)]
+        tube(part, ring_pts, 0.006, look(METAL, (0.75, 0.76, 0.78), 0.18), sides=6, caps=False)
+        flat_box(part, (x, y, zz + 0.02), np.eye(3), (0.04, 0.04, 0.003), black)
+
+
 # ---------------------------------------------------------------------------
 # The cabin
 
@@ -2608,6 +2724,7 @@ def build(design_path, out_root, samples, style_path=None):
     add_arch_liners(details, design, True)
     add_exhaust(details, design)
     add_extras(details, surf, design, style)
+    add_aero(details, surf, design, style)
     cabin_shell = Body(design, style, LOD1["step"], LOD1["counts"], fine=False)
     cabin = Part("cabin")
     add_cabin(cabin, design, style, cabin_shell, True)
