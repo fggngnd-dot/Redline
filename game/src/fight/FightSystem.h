@@ -169,12 +169,28 @@ public:
         // Someone getting hold of Teo (and him getting out of it).
         int clinchesOnTeo = 0, pinsOnTeo = 0, takedownsOnTeo = 0, mountsOnTeo = 0, chokesOnTeo = 0, submissionsOnTeo = 0;
         int teoEscapes = 0, teoReversals = 0, teoChokedOut = 0, teoKneesInClinch = 0;
+        // The ground ladder.
+        int passes = 0, lostPosition = 0, sweptTeo = 0, teoSweeps = 0, subsDefended = 0, subsFinished = 0, guardRecovered = 0;
     };
     // Someone has hold of Teo: tied up standing (the clinch), pinned against a wall or a car,
     // sat on top of him on the ground (the mount), or choking him. While it lasts he fights
     // the hold, not the person: hand fighting for inside position standing, bridging and
     // shrimping on his back, prying at the arm round his neck.
-    enum class Hold : uint8_t { None, Clinch, Pinned, Mounted, Choked };
+    // (Guard: he's on his back but has them between his legs: far safer than the mount, and he
+    // can sweep, submit or stand back up from it.)
+    enum class Hold : uint8_t { None, Clinch, Pinned, Mounted, Choked, Guard };
+    // The ladder on the ground, worst to best for whoever's on top: inside the other's guard,
+    // half guard, side control, the mount, the back. Each rung up is harder to hold and
+    // gives better strikes and submissions.
+    enum class GroundPos : uint8_t { Guard, HalfGuard, SideControl, Mount, Back };
+    static const char* groundName(GroundPos g);
+    // Teo on top of someone on the ground: where he is on the ladder, and how far through
+    // the next pass he is (0..100).
+    bool teoOnTop() const { return m_me.act == Act::Ground; }
+    GroundPos teoGround() const { return m_gpos; }
+    float teoPass() const { return m_gpass; }
+    // Tests: Teo on top of someone fighting him, at rung `g`.
+    bool startGround(uint32_t pedId, GroundPos g);
     Hold playerHold() const { return m_ctl.hold; }
     uint32_t playerHeldBy() const { return m_ctl.by; }
     // -100 (Teo's way out) .. +100 (they finish it: the takedown, the slam, the choke).
@@ -348,6 +364,12 @@ private:
     StyleId m_style = StyleId::Mma;
     Fighter m_me;
     Control m_ctl;
+    GroundPos m_gpos = GroundPos::SideControl; // Teo on top (m_me.act == Ground)
+    float m_gpass = 0.0f;
+    float m_gnext = 1.0f;                       // seconds to the bottom person's next try
+    uint32_t m_wantGround = 0;                  // (tests) startGround, done on the next step
+    GroundPos m_wantGroundPos = GroundPos::SideControl;
+    float m_wantHoldFor = 0.0f;                 // seconds a wanted hold waits for the person to stand
     uint32_t m_wantHold = 0; // (tests) startHold, done on the next step
     Hold m_wantHoldKind = Hold::None;
     std::vector<Fighter> m_npcs;

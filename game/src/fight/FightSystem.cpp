@@ -128,6 +128,8 @@ void FightSystem::clear()
     m_me = Fighter{};
     m_ctl = Control{};
     m_wantHold = 0;
+    m_wantHoldFor = 0.0f;
+    m_wantGround = 0;
     m_prompt.clear();
     m_grabDown = -1.0f;
     m_bodies.clear();
@@ -791,6 +793,26 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
         out.messages.push_back(std::string("Fighting style: ") + styleInfo(m_style).name + ". " + styleInfo(m_style).blurb);
     }
     const StyleInfo& style = styleInfo(m_style);
+    if (m_wantGround != 0) {
+        // (tests) put him on top of them
+        if (Pedestrian* v = ctx.peds.find(m_wantGround)) {
+            if (v->state != S::Ragdoll)
+                ctx.peds.injure(*v, glm::vec3(0.0f, -0.5f, 0.0f), std::max(v->injury, 0.05f));
+            if (me.holding != 0)
+                release(me, ctx);
+            me.act = Act::Ground;
+            me.holding = v->id;
+            me.t = 0.0f;
+            me.mt = -1.0f;
+            if (v->active)
+                v->active->setStayDown(30.0f);
+            v->inFight = true;
+            m_gpos = m_wantGroundPos;
+            m_gpass = 0.0f;
+            m_gnext = 1.2f;
+        }
+        m_wantGround = 0;
+    }
 
     // Timers.
     me.t += dt;
@@ -1032,33 +1054,93 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
     // --- On the ground on top of someone ------------------------------------------
     if (me.act == Act::Ground) {
         Pedestrian* v = ctx.peds.find(me.holding);
+        Fighter* vf = v ? npc(v->id) : nullptr;
         const bool stillDown = v && (v->state == S::Ragdoll || v->state == S::Down) && !v->wounds.dead;
-        if (!stillDown || me.t > 14.0f || in.grab || in.dodge) {
+        auto getOff = [&](float stayDown) {
             if (v && v->active)
-                v->active->setStayDown(1.5f + 4.0f * v->injury);
+                v->active->setStayDown(stayDown);
             me.act = Act::Idle;
             me.holding = 0;
             me.mt = -1.0f;
             me.stance.mode = Stance::Mode::Stand;
+        };
+        if (!stillDown || me.t > 40.0f || in.dodge) {
+            getOff(v ? 1.5f + 4.0f * v->injury : 0.0f);
         } else {
             pl.fightRooted = true;
             if (v->active)
                 v->active->setStayDown(30.0f); // pinned
             const glm::vec3 head = v->bones[Head].position;
-            const glm::vec3 pelvis = v->bones[Pelvis].position;
             pl.aimYaw = yawToward(flat(head - feet));
             pl.weaponHold.aiming = true;
             const glm::quat inv = glm::inverse(glm::angleAxis(pl.yaw(), glm::vec3(0, 1, 0)));
             me.stance.mode = me.move == MoveId::Choke && me.mt >= 0.0f ? Stance::Mode::Choke : Stance::Mode::Ground;
             me.stance.reach = inv * (head - feet);
             me.stance.reach.y = std::max(me.stance.reach.y, 0.15f);
-            (void)pelvis;
-            m_prompt = std::string("LMB  ") + moveInfo(style.groundStrike).name + "    Z  " + moveInfo(style.submission).name + "    F  Get up";
+            me.stance.shake = me.move == MoveId::Choke || me.move == MoveId::Armbar ? 1.0f : 0.0f;
+            const bool conscious = v->wounds.conscious();
+            const float vGrap = vf && conscious ? styleInfo(vf->style).grappling * (0.5f + vf->skill) : 0.0f;
+            const float gas = std::clamp(me.stamina / 40.0f, 0.25f, 1.0f);
+
+            // F: pass to the next rung (they fight it: grapplers hard, a dazed civilian hardly at all).
+            if (in.grab && me.mt < 0.0f && m_gpos != GroundPos::Back && me.stamina > 4.0f) {
+                m_gpass += 34.0f * style.grappling * gas / (0.6f + 0.6f * vGrap);
+                me.stamina = std::max(0.0f, me.stamina - 7.0f);
+                if (m_gpass >= 100.0f) {
+                    m_gpos = GroundPos(int(m_gpos) + 1);
+                    m_gpass = 0.0f;
+                    m_gnext = std::max(m_gnext, 0.8f);
+                    ++m_stats.passes;
+                    m_lastCombo = groundName(m_gpos);
+                    m_lastComboTime = m_time;
+                }
+            }
+            // Them, underneath: shrimp back to guard, sweep from guard or half guard, or wriggle.
+            if (vGrap > 0.0f) {
+                m_gpass = std::max(0.0f, m_gpass - dt * 6.0f * vGrap);
+                m_gnext -= dt;
+                if (m_gnext <= 0.0f && me.mt < 0.0f) {
+                    m_gnext = (1.1f + 0.8f * rnd()) / std::max(0.4f, styleInfo(vf->style).speed);
+                    const float tired = me.stamina < 20.0f ? 1.5f : 1.0f;
+                    if ((m_gpos == GroundPos::Guard || m_gpos == GroundPos::HalfGuard) &&
+                        rnd() < 0.16f * vGrap * tired * (m_gpos == GroundPos::Guard ? 1.0f : 0.7f)) {
+                        // Swept: he's on his back, they come up on top.
+                        const uint32_t vid = v->id;
+                        getOff(0.0f);
+                        pl.knockDown(glm::vec3(rnd() - 0.5f, 0.8f, rnd() - 0.5f));
+                        ++m_stats.sweptTeo;
+                        m_lastCombo = "Swept!";
+                        m_lastComboTime = m_time;
+                        if (styleInfo(vf->style).takesYouDown || vf->temper != Temper::Coward) {
+                            m_wantHold = vid;
+                            m_wantHoldKind = Hold::Mounted;
+                            m_wantHoldFor = 4.0f;
+                        }
+                        bark(vid, "Who's on top now?", m_time);
+                        return;
+                    } else if (m_gpos != GroundPos::Guard && m_gpos != GroundPos::Back && rnd() < 0.22f * vGrap * tired) {
+                        // Hip escape: back down a rung.
+                        m_gpos = GroundPos(int(m_gpos) - 1);
+                        m_gpass = 0.0f;
+                        ++m_stats.lostPosition;
+                        m_lastCombo = std::string("They got back to ") + groundName(m_gpos);
+                        m_lastComboTime = m_time;
+                    }
+                }
+            }
+            const bool canSub = (style.submission == MoveId::Choke && (m_gpos == GroundPos::Back || m_gpos == GroundPos::Mount)) ||
+                                (style.submission == MoveId::Armbar && (m_gpos == GroundPos::Mount || m_gpos == GroundPos::SideControl)) ||
+                                (style.submission != MoveId::Choke && style.submission != MoveId::Armbar);
+            m_prompt = std::string(groundName(m_gpos)) + ":   LMB  " + moveInfo(style.groundStrike).name +
+                       (m_gpos != GroundPos::Back ? "    F  Pass" : "") +
+                       (canSub ? std::string("    Z  ") + moveInfo(style.submission).name
+                               : std::string("    (") + moveInfo(style.submission).name +
+                                     (style.submission == MoveId::Choke ? " from the mount or back)" : " from side control or the mount)")) +
+                       "    Space  Stand up";
             if (me.mt < 0.0f && in.strike)
                 startMove(me, style.groundStrike, false, "");
-            else if (me.mt < 0.0f && in.kick)
+            else if (me.mt < 0.0f && in.kick && canSub)
                 startMove(me, style.submission, true, moveInfo(style.submission).name);
-            me.stance.shake = me.move == MoveId::Choke || me.move == MoveId::Armbar ? 1.0f : 0.0f;
         }
     }
 
@@ -1425,6 +1507,26 @@ void FightSystem::land(Fighter& f, Context& ctx, FightEvents& out)
         if (!v)
             return;
         v->hurtByPlayer = true;
+        if (f.move == MoveId::Choke || f.move == MoveId::Armbar) {
+            // Does it finish? Position first (the back is the best seat there is), then who knows more.
+            const Fighter* vf = npc(v->id);
+            static const float kSeat[] = {0.15f, 0.25f, 0.5f, 0.65f, 0.85f};
+            const float defence = vf && v->wounds.conscious() ? styleInfo(vf->style).grappling * (0.4f + vf->skill) : 0.0f;
+            const float chance = std::clamp(kSeat[int(m_gpos)] * style.grappling / (0.55f + 0.45f * defence), 0.05f, 0.97f);
+            if (rnd() > chance) {
+                ++m_stats.subsDefended;
+                m_lastCombo = std::string(moveInfo(f.move).name) + ": they fought it off";
+                m_lastComboTime = m_time;
+                if (m_gpos != GroundPos::Guard && m_gpos != GroundPos::Back)
+                    m_gpos = GroundPos(int(m_gpos) - 1);
+                m_gpass = 0.0f;
+                f.stamina = std::max(0.0f, f.stamina - 12.0f);
+                return;
+            }
+            ++m_stats.subsFinished;
+        }
+        static const float kRungStrike[] = {0.45f, 0.7f, 0.9f, 1.25f, 1.0f};
+        scale *= kRungStrike[int(m_gpos)];
         if (f.move == MoveId::Choke) {
             v->wounds.consciousness = 0.0f;
             v->injury = std::max(v->injury, 0.9f);
@@ -1521,6 +1623,12 @@ void FightSystem::land(Fighter& f, Context& ctx, FightEvents& out)
             if (v->active)
                 v->active->setStayDown(30.0f);
             v->inFight = true;
+            // Where he lands: a grappler gets a leg back in (half guard); anyone else, side control.
+            m_gpos = styleInfo(vf->style).grappling * (0.5f + vf->skill) >= 1.3f ? GroundPos::HalfGuard : GroundPos::SideControl;
+            if (f.move == MoveId::DoubleLeg && styleInfo(vf->style).grappling >= 1.2f)
+                m_gpos = GroundPos::Guard; // (they pulled guard on the way down)
+            m_gpass = 0.0f;
+            m_gnext = 1.2f;
         }
         return;
     }
@@ -2723,6 +2831,27 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
 // Someone has hold of Teo
 
 
+const char* FightSystem::groundName(GroundPos g)
+{
+    switch (g) {
+    case GroundPos::Guard: return "In their guard";
+    case GroundPos::HalfGuard: return "Half guard";
+    case GroundPos::SideControl: return "Side control";
+    case GroundPos::Mount: return "Mount";
+    case GroundPos::Back: return "Their back";
+    }
+    return "";
+}
+
+bool FightSystem::startGround(uint32_t pedId, GroundPos g)
+{
+    if (!npc(pedId))
+        return false;
+    m_wantGround = pedId;
+    m_wantGroundPos = g;
+    return true;
+}
+
 bool FightSystem::startHold(uint32_t pedId, Hold h)
 {
     const Fighter* f = npc(pedId);
@@ -2730,6 +2859,7 @@ bool FightSystem::startHold(uint32_t pedId, Hold h)
         return false;
     m_wantHold = pedId;
     m_wantHoldKind = h;
+    m_wantHoldFor = 0.0f;
     return true;
 }
 
@@ -2789,6 +2919,8 @@ void FightSystem::endHold(Context& ctx, bool escaped)
     m_ctl.outFor = outFor;
     m_ctl.last = m_time;
     ctx.player.pinned = outFor > 0.0f;
+    if (escaped && ctx.player.state() == Player::State::Ragdoll)
+        ctx.player.getUpSoon();
     if (m_me.act == Act::Held)
         m_me.act = Act::Idle;
 }
@@ -2811,7 +2943,14 @@ void FightSystem::stepControl(const FightInput& in, Context& ctx, float dt, Figh
         Pedestrian* wp = ctx.peds.find(m_wantHold);
         Fighter* wf = wp ? npc(wp->id) : nullptr;
         m_wantHold = 0;
-        if (wp && wf && m_ctl.hold == Hold::None) {
+        const bool sweep = m_wantHoldFor > 0.0f;
+        if (sweep && pl.state() == Player::State::OnFoot)
+            wp = nullptr; // (he got up before they could come on top)
+        if (wp && wf && h == Hold::Choked && m_ctl.hold == Hold::Mounted && m_ctl.by == wp->id) {
+            m_ctl.hold = Hold::Choked; // (already on him by themselves)
+            m_ctl.choke = 0.15f;
+            m_ctl.t = 0.0f;
+        } else if (wp && wf && m_ctl.hold == Hold::None) {
             m_ctl.last = -100.0f;
             if ((h == Hold::Mounted || h == Hold::Choked) && pl.state() == Player::State::OnFoot)
                 pl.knockDown(glm::vec3(0.0f, 0.5f, 0.0f));
@@ -2831,14 +2970,21 @@ void FightSystem::stepControl(const FightInput& in, Context& ctx, float dt, Figh
                 m_wantHold = wp->id; // (wait for the fall)
                 m_wantHoldKind = h;
             }
+            if (sweep && m_ctl.hold == Hold::None && m_wantHold == 0) {
+                m_wantHold = wp->id; // (a sweep: wait for them to come up on top)
+                m_wantHoldKind = h;
+            }
         }
     }
+    m_wantHoldFor = m_ctl.hold != Hold::None ? 0.0f : std::max(0.0f, m_wantHoldFor - dt);
     if (m_ctl.hold == Hold::None && m_ctl.outFor <= 0.0f)
         pl.pinned = false;
     // Choked or knocked out: he lies there a while.
     if (m_ctl.outFor > 0.0f) {
         m_ctl.outFor -= dt;
         pl.pinned = m_ctl.outFor > 0.0f;
+        if (!pl.pinned && pl.state() == Player::State::Ragdoll)
+            pl.getUpSoon(); // (coming round)
         m_me.stun = std::max(m_me.stun, 0.5f);
         if (m_ctl.hold == Hold::None)
             return;
@@ -3100,7 +3246,8 @@ void FightSystem::stepControl(const FightInput& in, Context& ctx, float dt, Figh
     const glm::vec3 head = pl.bones()[Head].position;
     const glm::vec3 up = flat(head - pelvis);
     const glm::vec3 along = glm::length(up) > 0.05f ? glm::normalize(up) : forwardOf(p->yaw);
-    const glm::vec3 seat = m_ctl.hold == Hold::Choked ? head + along * 0.3f : pelvis - along * 0.1f;
+    const glm::vec3 seat = m_ctl.hold == Hold::Choked ? head + along * 0.3f : m_ctl.hold == Hold::Guard ? pelvis - along * 0.45f
+                                                                                                       : pelvis - along * 0.1f;
     p->position = glm::vec3(seat.x, p->position.y, seat.z);
     p->yaw = yawToward(m_ctl.hold == Hold::Choked ? -along : along);
     p->velocity = glm::vec2(0.0f);
@@ -3119,6 +3266,94 @@ void FightSystem::stepControl(const FightInput& in, Context& ctx, float dt, Figh
     const float sincePunch = f->t; // (f.t: seconds since their last action on top)
     f->t += dt;
     me.stamina = std::min(std::max(tb.gas, 25.0f), me.stamina + dt * 12.0f); // (breathing on his back)
+    if (m_ctl.hold == Hold::Guard) {
+        // They're between his legs: they work to pass, he works to sweep, submit or stand up.
+        m_ctl.position += dt * 3.5f * ns.grappling * skill * theirGas;
+        const float offBase = sincePunch < 0.35f ? 1.7f : 1.0f;
+        if (in.strike && me.stamina > 1.0f) {
+            m_ctl.position -= 5.0f * ms.grappling * teoGas; // break their posture
+            spend(2.0f);
+        }
+        if (in.grab && me.stamina > 5.0f) {
+            m_ctl.position -= 20.0f * ms.grappling * teoGas * offBase; // off-balance them for the sweep
+            spend(6.0f);
+        }
+        if (in.dodge && m_ctl.position < 0.0f) {
+            // Technical stand-up: a hand posted, a heel to the hip, back on his feet.
+            endHold(ctx, true);
+            m_lastCombo = "Stood back up";
+            m_lastComboTime = m_time;
+            return;
+        }
+        if (in.kick && me.stamina > 8.0f && m_ctl.position <= -40.0f && (ms.submission == MoveId::Armbar || ms.submission == MoveId::Choke)) {
+            spend(14.0f);
+            const float defence = ns.grappling * (0.4f + f->skill);
+            if (rnd() < std::clamp(0.35f * ms.grappling / (0.55f + 0.45f * defence), 0.05f, 0.9f)) {
+                // From the bottom: a triangle (chokers) or an armbar.
+                ++m_stats.subsFinished;
+                if (ms.submission == MoveId::Choke) {
+                    p->wounds.consciousness = 0.0f;
+                    ctx.peds.injure(*p, glm::vec3(0.0f), std::max(p->injury, 0.9f));
+                    m_lastCombo = "Triangle: they're out";
+                } else {
+                    const int arm = (p->seed & 1u) ? UpperArmL : UpperArmR;
+                    ctx.peds.wound(*p, arm, damage::Cause::Blunt, 3.0f, glm::vec3(0.0f, -20.0f, 0.0f), p->bones[size_t(arm)].position,
+                                   damage::Organ::Bone);
+                    bark(p->id, "AAAH! My ARM!", m_time);
+                    m_lastCombo = "Armbar from guard";
+                }
+                p->hurtByPlayer = true;
+                m_lastComboTime = m_time;
+                endHold(ctx, true);
+                return;
+            }
+            ++m_stats.subsDefended;
+            m_ctl.position += 25.0f; // they postured out and stacked him
+            m_lastCombo = "They pulled out of it";
+            m_lastComboTime = m_time;
+        }
+        if (m_ctl.position <= -100.0f) {
+            // Swept: they go over, he comes up on top.
+            const uint32_t id = p->id;
+            endHold(ctx, true);
+            ++m_stats.teoSweeps;
+            ctx.peds.injure(*p, glm::vec3(0.0f, -0.3f, 0.0f) - along * 1.5f, std::max(p->injury, 0.05f));
+            if (p->active)
+                p->active->setStayDown(4.0f);
+            m_wantGround = id;
+            m_wantGroundPos = GroundPos::Mount;
+            pl.pinned = false;
+            pl.getUpSoon();
+            m_lastCombo = "Swept them";
+            m_lastComboTime = m_time;
+            return;
+        }
+        if (m_ctl.position >= 100.0f) {
+            m_ctl.hold = Hold::Mounted; // passed: mounted again
+            m_ctl.position = 20.0f;
+            m_ctl.t = 0.0f;
+            m_lastCombo = "They passed your guard";
+            m_lastComboTime = m_time;
+            return;
+        }
+        if (m_ctl.next <= 0.0f) {
+            m_ctl.next = (0.9f + 0.5f * rnd()) / std::max(ns.speed, 0.5f);
+            if (f->stamina > 4.0f) {
+                const MoveId g = ns.groundStrike;
+                f->move = g;
+                f->finisher = f->counter = false;
+                f->t = 0.0f;
+                f->stamina = std::max(0.0f, f->stamina - moveInfo(g).stamina * 0.5f);
+                const size_t before = out.playerHits.size();
+                hitPlayer(*f, *p, moveInfo(g), ctx, out);
+                held(before);
+                for (size_t i = before; i < out.playerHits.size(); ++i)
+                    out.playerHits[i].damage *= covering ? 0.15f : 0.4f; // (no reach on him from in there)
+            }
+        }
+        m_prompt = "Guard:   F  Sweep    Z  " + std::string(moveInfo(ms.submission).name) + " from guard    LMB  Break posture    Space  Stand up";
+        return;
+    }
     if (m_ctl.hold == Hold::Mounted) {
         m_ctl.position += dt * 6.0f * ns.grappling * skill * theirGas;
         // Him: frame and punch up (LMB), shrimp out (Z), bridge (F; best right as they post a hand to punch).
@@ -3135,6 +3370,17 @@ void FightSystem::stepControl(const FightInput& in, Context& ctx, float dt, Figh
             m_ctl.position -= 22.0f * ms.grappling * teoGas * offBase;
             spend(8.0f);
         }
+        if (m_ctl.position <= -100.0f && ms.grappling >= 1.0f) {
+            // Shrimped out and got a leg back in: they're in his guard now.
+            m_ctl.hold = Hold::Guard;
+            m_ctl.position = 0.0f;
+            m_ctl.t = 0.0f;
+            m_ctl.next = 1.0f;
+            ++m_stats.guardRecovered;
+            m_lastCombo = "Back to guard";
+            m_lastComboTime = m_time;
+            return;
+        }
         if (m_ctl.position <= -100.0f) {
             const glm::vec3 off = -along;
             endHold(ctx, true);
@@ -3149,7 +3395,7 @@ void FightSystem::stepControl(const FightInput& in, Context& ctx, float dt, Figh
         }
         m_ctl.position = std::min(m_ctl.position, 100.0f);
         if (m_ctl.next <= 0.0f) {
-            m_ctl.next = (0.6f + 0.35f * rnd()) / std::max(ns.speed, 0.5f);
+            m_ctl.next = (0.45f + 0.2f * rnd()) / std::max(ns.speed, 0.5f); // (~0.5 s apart, as filmed)
             if (ns.submission == MoveId::Choke && m_ctl.position >= 60.0f) {
                 m_ctl.hold = Hold::Choked;
                 m_ctl.choke = 0.15f;

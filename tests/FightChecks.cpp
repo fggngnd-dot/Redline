@@ -564,7 +564,7 @@ int main()
             for (int i = 0; i < 60 * 6 && !free; ++i) {
                 SimInput in;
                 in.fight.strike = i % 5 == 0;
-                in.fight.grab = i % 5 == 2 && sim.fight().holdPosition() < -35.0f;
+                in.enterExit = i % 5 == 2 && sim.fight().holdPosition() < -35.0f;
                 sim.update(in, Simulation::kStep);
                 free = sim.fight().playerHold() == Hold::None;
             }
@@ -587,16 +587,109 @@ int main()
             bool out = false;
             for (int i = 0; i < 60 * 10 && !out; ++i) {
                 SimInput in;
-                in.fight.grab = i % 20 == 0;
+                in.enterExit = i % 20 == 0;
                 in.fight.kick = i % 20 == 10;
                 sim.update(in, Simulation::kStep);
-                out = sim.fight().playerHold() == Hold::None;
+                out = sim.fight().playerHold() != Hold::Mounted;
             }
-            check(out && !sim.player().pinned, "bridging and shrimping: he gets out from under", sim.fight().holdPosition());
+            check(out && sim.fight().playerHold() == Hold::Guard, "bridging and shrimping: out from under the mount, into his guard",
+                  sim.fight().holdPosition());
+            // From guard: sweep them (F to off-balance, best right after they punch); he comes up on top.
+            const int sweeps = stats.teoSweeps;
+            bool swept = false;
+            for (int i = 0; i < 60 * 10 && !swept && sim.fight().playerHold() == Hold::Guard; ++i) {
+                SimInput in;
+                in.enterExit = i % 16 == 0;
+                sim.update(in, Simulation::kStep);
+                swept = stats.teoSweeps > sweeps;
+            }
+            check(swept, "a sweep from guard", stats.teoSweeps - sweeps);
+            const bool onTop = until(8.0f, idle, [&] { return sim.fight().teoOnTop(); });
+            check(onTop && sim.fight().teoGround() == FightSystem::GroundPos::Mount, "and he comes up mounted on them",
+                  int(sim.fight().teoGround()));
+            run(sim, idle, 0.5f);
+            {
+                SimInput stand;
+                stand.fight.dodge = true;
+                sim.update(stand, Simulation::kStep);
+            }
+            check(!sim.fight().teoOnTop(), "Space: he stands up off them", sim.fight().teoOnTop());
+            run(sim, idle, 1.0f);
             upAgain();
             check(sim.player().state() == Player::State::OnFoot, "and back on his feet", int(sim.player().state()));
         } else {
             check(false, "the wrestler gets hold of him", 0);
+        }
+
+        // Out from under the mount into guard, then the technical stand-up (Space).
+        id = opponent(StyleId::Wrestling);
+        if (id && sim.fight().startHold(id, Hold::Mounted) && until(3.0f, idle, [&] { return sim.fight().playerHold() == Hold::Mounted; })) {
+            for (int i = 0; i < 60 * 10 && sim.fight().playerHold() == Hold::Mounted; ++i) {
+                SimInput in;
+                in.enterExit = i % 20 == 0;
+                in.fight.kick = i % 20 == 10;
+                sim.update(in, Simulation::kStep);
+            }
+            bool stood = false;
+            for (int i = 0; i < 60 * 6 && sim.fight().playerHold() == Hold::Guard && !stood; ++i) {
+                SimInput in;
+                in.fight.strike = i % 10 == 0;
+                in.fight.dodge = i % 10 == 5 && sim.fight().holdPosition() < 0.0f;
+                sim.update(in, Simulation::kStep);
+                stood = sim.fight().playerHold() == Hold::None;
+            }
+            check(stood && !sim.player().pinned, "from guard, a technical stand-up gets him out", sim.fight().holdPosition());
+            upAgain();
+            check(sim.player().state() == Player::State::OnFoot, "on his feet again", int(sim.player().state()));
+        }
+
+        // Teo on top: pass guard -> half -> side -> mount against a weak grappler.
+        {
+            using G = FightSystem::GroundPos;
+            sim.fight().setStyle(StyleId::Mma);
+            id = opponent(StyleId::Street);
+            if (id) {
+                sim.fight().setFighter(id, StyleId::Street, Temper::Average, 0.2f);
+                sim.fight().startGround(id, G::Guard);
+                const bool down = until(2.0f, idle, [&] { return sim.fight().teoOnTop(); });
+                check(down && sim.fight().teoGround() == G::Guard, "Teo on top, in their guard", int(sim.fight().teoGround()));
+                const int passes = stats.passes;
+                for (int i = 0; i < 60 * 10 && sim.fight().teoOnTop() && sim.fight().teoGround() != G::Mount; ++i) {
+                    SimInput in;
+                    in.enterExit = i % 14 == 0;
+                    sim.update(in, Simulation::kStep);
+                }
+                check(sim.fight().teoGround() == G::Mount && stats.passes - passes >= 3, "F, F, F: he passes up to the mount",
+                      stats.passes - passes);
+            }
+            // From the back, a BJJ player's choke finishes.
+            sim.fight().setStyle(StyleId::Bjj);
+            id = opponent(StyleId::Street);
+            if (id) {
+                sim.fight().setFighter(id, StyleId::Street, Temper::Average, 0.3f);
+                sim.fight().startGround(id, G::Back);
+                until(2.0f, idle, [&] { return sim.fight().teoOnTop(); });
+                const int subs = stats.subsFinished;
+                SimInput z;
+                z.fight.kick = true;
+                sim.update(z, Simulation::kStep);
+                run(sim, idle, 3.0f);
+                const Pedestrian* q = sim.pedestrians().find(id);
+                check(stats.subsFinished > subs && q && !q->wounds.conscious(), "a rear choke from the back: out", stats.subsFinished - subs);
+            }
+            // Sat in a black belt's guard doing nothing: swept.
+            sim.fight().setStyle(StyleId::Mma);
+            id = opponent(StyleId::Bjj);
+            if (id) {
+                sim.fight().setFighter(id, StyleId::Bjj, Temper::Trained, 1.0f);
+                sim.fight().startGround(id, G::Guard);
+                until(2.0f, idle, [&] { return sim.fight().teoOnTop(); });
+                const int swept = stats.sweptTeo;
+                const bool got = until(20.0f, idle, [&] { return stats.sweptTeo > swept; });
+                check(got && sim.player().state() != Player::State::OnFoot, "idle in a black belt's guard: swept onto his back",
+                      stats.sweptTeo - swept);
+            }
+            sim.fight().setStyle(StyleId::Mma);
         }
 
         // A BJJ black belt sinks a choke; nobody fights it: he's put to sleep.
@@ -624,7 +717,7 @@ int main()
                 SimInput in;
                 in.fight.guard = true;
                 in.fight.strike = i % 4 == 0;
-                in.fight.grab = i % 4 == 2;
+                in.enterExit = i % 4 == 2;
                 sim.update(in, Simulation::kStep);
                 pried = sim.fight().playerHold() == Hold::Mounted || sim.fight().playerHold() == Hold::None;
             }
