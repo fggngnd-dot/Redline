@@ -430,6 +430,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_city = std::make_unique<city::CityServices>(m_carModels);
     m_city->setWorld(m_world.get());
     m_dice = std::make_unique<dice::DiceSystem>();
+    m_encounters = std::make_unique<encounters::EncounterSystem>();
     setParkingFilter(&city::CityServices::parkingFilter, m_city.get());
     m_stealth = std::make_unique<stealth::Stealth>();
     m_fight = std::make_unique<fight::FightSystem>();
@@ -469,6 +470,7 @@ Simulation::~Simulation()
     setParkingFilter(nullptr, nullptr);
     m_city->clear(m_traffic.get(), m_peds.get());
     m_dice->clear(m_peds.get(), m_physics.get());
+    m_encounters->clear(nullptr);
     m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
@@ -501,6 +503,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_services->clear(*m_traffic, *m_peds);
     m_city->clear(m_traffic.get(), m_peds.get());
     m_dice->clear(m_peds.get(), m_physics.get());
+    m_encounters->clear(this);
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
@@ -579,6 +582,7 @@ void Simulation::resetAfterStressTest()
     m_services->clear(*m_traffic, *m_peds);
     m_city->clear(m_traffic.get(), m_peds.get());
     m_dice->clear(m_peds.get(), m_physics.get());
+    m_encounters->clear(this);
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
@@ -1171,6 +1175,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
     m_pending.blast |= input.blast;
     m_pending.enterExit |= input.enterExit;
     m_pending.diceAct |= input.diceAct;
+    m_pending.encounterAct |= input.encounterAct;
     combat::CombatInput& pc = m_pending.combat;
     pc.firePressed |= input.combat.firePressed;
     pc.reload |= input.combat.reload;
@@ -1193,6 +1198,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         in.blast = m_pending.blast;
         in.enterExit = m_pending.enterExit;
         in.diceAct = m_pending.diceAct;
+        in.encounterAct = m_pending.encounterAct;
         in.combat.firePressed = m_pending.combat.firePressed;
         in.combat.reload = m_pending.combat.reload;
         in.combat.spawnDummies = m_pending.combat.spawnDummies;
@@ -1484,6 +1490,7 @@ void Simulation::lookAround(const SimInput& input)
         stepCity(input);
     }
     stepDice();
+    stepEncounters(input);
     m_disturbances.clear();
     // What the services did this step (officers' shots, a burning car) is seen next step.
     m_disturbances.insert(m_disturbances.end(), m_serviceDisturbances.begin(), m_serviceDisturbances.end());

@@ -1,5 +1,7 @@
 #include "gear/GearKit.h"
 
+#include <cstdlib>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -239,6 +241,21 @@ std::vector<std::string> GearKit::save() const
     std::snprintf(buf, sizeof buf, "gear_masks %u %d %s", m_masks, int(m_mask),
                   m_held == GearId::Count ? "-" : gearInfo(m_held).key);
     out.push_back(buf);
+    // Dug finds, 64 to a line (hex uids).
+    std::string line;
+    int n = 0;
+    for (uint64_t uid : m_dug) {
+        if (n == 0)
+            line = "gear_dug";
+        std::snprintf(buf, sizeof buf, " %llx", static_cast<unsigned long long>(uid));
+        line += buf;
+        if (++n == 64) {
+            out.push_back(line);
+            n = 0;
+        }
+    }
+    if (n > 0)
+        out.push_back(line);
     return out;
 }
 
@@ -261,6 +278,12 @@ bool GearKit::load(const std::string& line)
         s.count = std::max(0, s.count);
         m_state[size_t(index(id))] = s;
         m_worn[size_t(index(id))] = worn != 0;
+        return true;
+    }
+    if (tag == "gear_dug") {
+        std::string hex;
+        while (in >> hex)
+            m_dug.insert(std::strtoull(hex.c_str(), nullptr, 16));
         return true;
     }
     if (tag == "gear_masks") {
