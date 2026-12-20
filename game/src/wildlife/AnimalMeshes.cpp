@@ -366,7 +366,7 @@ void carcassLook(const AnimalSkeleton& sk, const redline::SkinnedMeshData& skin,
     const float rot = smoothstep01(60.0f, kRemainsHours, h);
     const float dry = smoothstep01(kRemainsHours * 0.8f, kRemainsHours * 1.8f, h);
     const float bare = smoothstep01(kBonesHours * 0.8f, kBonesHours * 1.3f, h);
-    if (bloat <= 0.0f && rot <= 0.0f && eaten <= 0.01f && bare <= 0.0f)
+    if (bloat <= 0.0f && rot <= 0.0f && eaten <= 0.01f && bare <= 0.0f && !a.dressed)
         return;
     glm::vec3 p0[AnimalBoneCount], p1[AnimalBoneCount];
     for (int b = 0; b < AnimalBoneCount; ++b) {
@@ -402,6 +402,15 @@ void carcassLook(const AnimalSkeleton& sk, const redline::SkinnedMeshData& skin,
         // Rump (0) to shoulders (1): scavengers open the belly and haunches first.
         const float along = b == Pelvis ? 0.5f * t : b == Chest ? 0.5f + 0.5f * t : 1.0f;
         const bool opened = torso && along < eaten * 1.35f;
+        // Field dressed (W7): one long cut down the belly from the pelvis to the brisket, the
+        // cavity open and empty, the edges of the hide rolled back.
+        bool slit = false, slitEdge = false;
+        if (a.dressed && torso && along > 0.12f && along < 0.86f) {
+            const glm::vec3 belly = at[size_t(b)].rotation * glm::vec3(0.0f, -1.0f, 0.0f);
+            const float down = glm::dot(r, belly) / std::max(glm::length(r), 1e-4f);
+            slit = down > 0.62f;
+            slitEdge = !slit && down > 0.48f;
+        }
         const bool legGone = !torso && b != Head && b != Neck && eaten > 0.75f && (uint32_t(b) * 2654435761u >> 30) == 0u;
         float k = 1.0f;
         k *= 1.0f + (torso ? 0.38f : 0.06f) * bloat;
@@ -409,6 +418,8 @@ void carcassLook(const AnimalSkeleton& sk, const redline::SkinnedMeshData& skin,
             k *= 0.5f;
         if (legGone)
             k *= 0.3f;
+        if (slit)
+            k *= 0.72f; // the cavity sags in, empty
         k *= 1.0f - (torso ? 0.22f : 0.1f) * rot;
         k *= 1.0f - 0.35f * dry;
         k = glm::mix(k, torso ? 0.32f : 0.28f, bare);
@@ -421,13 +432,21 @@ void carcassLook(const AnimalSkeleton& sk, const redline::SkinnedMeshData& skin,
             if (b == Chest && eaten > 0.35f && std::fmod(t * 7.0f, 1.0f) < 0.4f)
                 col = glm::mix(col, boneCol, 0.85f); // ribs
         }
+        if (slit && !opened) {
+            const glm::vec3 cavity(0.34f, 0.05f, 0.05f), fat(0.78f, 0.70f, 0.58f);
+            col = glm::mix(cavity, meatOld, std::clamp(h / 90.0f, 0.0f, 1.0f));
+            if (b == Chest && std::fmod(t * 7.0f, 1.0f) < 0.3f)
+                col = glm::mix(col, fat, 0.22f); // the ribs inside, faint under the fat
+        } else if (slitEdge && !opened) {
+            col = glm::mix(col, glm::vec3(0.82f, 0.76f, 0.66f), 0.55f); // the pale hide rolled back
+        }
         col = glm::mix(col, leather, dry * (opened ? 0.4f : 0.75f));
         col = glm::mix(col, boneCol, bare);
         v.color = col;
         // The hair slips off in patches as it rots, then it's all bare.
         if (mat == int(redline::Material::Fur)) {
             const float patch = float((uint32_t(i) * 2246822519u) >> 8) / float(1u << 24);
-            if (opened || legGone || bare > 0.3f || patch < rot * 0.7f + dry * 0.5f) {
+            if (opened || legGone || slit || slitEdge || bare > 0.3f || patch < rot * 0.7f + dry * 0.5f) {
                 v.material = float(redline::Material::Plain);
                 v.layer = -1.0f;
             }
@@ -477,7 +496,8 @@ void AnimalMeshes::draw(const WildlifeSystem& w, float blend, const glm::vec3& v
         // A carcass is re-skinned when its look moves on (W5): every few hours of rot, every
         // bit more eaten.
         const int decayKey = a.state == AnimalState::Dead
-                                 ? std::min(int(a.decay / (a.decay < 120.0f ? 4.0f : 24.0f)), 400) + 1000 * int(a.eaten * 20.0f)
+                                 ? std::min(int(a.decay / (a.decay < 120.0f ? 4.0f : 24.0f)), 400) + 1000 * int(a.eaten * 20.0f) +
+                                       (a.dressed ? 100000 : 0)
                                  : -1;
         if (decayKey != slot.decayKey) {
             slot.decayKey = decayKey;

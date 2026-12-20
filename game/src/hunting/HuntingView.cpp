@@ -3,6 +3,7 @@
 #include "Simulation.h"
 #include "combat/Combat.h"
 #include "wild/WildCountry.h"
+#include "wildlife/Species.h"
 
 #include <redline/Log.h>
 #include <redline/Textures.h>
@@ -232,12 +233,20 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
             std::string blurb = it.blurb;
             bool dim = false;
             switch (i) {
-            case 0:
-                price = h.peltsValue();
-                blurb = h.pelts().empty() ? "Nothing to sell"
-                                          : std::to_string(h.pelts().size()) + " pelts; poached ones go half price";
-                dim = h.pelts().empty();
+            case 0: {
+                // Pelts you carry, and whole carcasses out front (W7).
+                const Hunting::CarcassOffer& co = h.carcassOffer();
+                price = h.peltsValue() + co.value;
+                name = co.count > 0 ? "Sell pelts and carcasses" : name;
+                std::string what;
+                if (!h.pelts().empty())
+                    what = std::to_string(h.pelts().size()) + (h.pelts().size() == 1 ? " pelt" : " pelts");
+                if (co.count > 0)
+                    what += (what.empty() ? "" : ", ") + std::to_string(co.count) + (co.count == 1 ? " whole carcass" : " whole carcasses");
+                blurb = what.empty() ? "Nothing to sell" : what + "; poached go half price";
+                dim = h.pelts().empty() && co.count == 0;
                 break;
+            }
             case 1: dim = h.licence(); break;
             case 2: dim = c.owned(combat::WeaponId::HuntingRifle); break;
             case 3: dim = !c.owned(combat::WeaponId::HuntingRifle); break;
@@ -265,6 +274,50 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
                 m_hud.text("FREE", {left + w - 22.0f * s, y + 22.0f * s}, 22.0f * s, Rgba::white(0.7f * a), TextAlign::Right);
             }
         }
+        // Earl's price board (W7): what a hide fetches by grade, and the meat on top when you
+        // bring the animal in whole and fresh (more if it's been field dressed).
+        std::vector<wildlife::SpeciesId> board;
+        for (int k = 0; k < wildlife::kSpeciesCount; ++k) {
+            const wildlife::SpeciesInfo& sp = wildlife::species(wildlife::SpeciesId(k));
+            if (!sp.exotic && sp.gameClass >= 1 && sp.peltValue >= 20)
+                board.push_back(wildlife::SpeciesId(k));
+        }
+        std::sort(board.begin(), board.end(), [](wildlife::SpeciesId x, wildlife::SpeciesId y) {
+            return wildlife::species(x).peltValue > wildlife::species(y).peltValue;
+        });
+        if (board.size() > 12)
+            board.resize(12);
+        const float bw = 430.0f * s, bRow = 26.0f * s;
+        const float bh = float(board.size()) * bRow + 104.0f * s;
+        const float bl = left - bw - 18.0f * s, bt = centre.y - bh * 0.5f;
+        m_hud.rect({bl, bt}, {bw, bh}, Rgba{0.10f, 0.08f, 0.05f, 0.82f});
+        m_hud.rect({bl, bt}, {bw, 4.0f * s}, Rgba{0.55f, 0.42f, 0.22f, 1.0f});
+        m_hud.shadowedText("EARL'S PRICES", {bl + 18.0f * s, bt + 36.0f * s}, 26.0f * s, Rgba{0.95f, 0.85f, 0.6f, 1.0f});
+        const float c3 = bl + bw - 190.0f * s, c2 = bl + bw - 130.0f * s, c1 = bl + bw - 76.0f * s, cm = bl + bw - 18.0f * s;
+        const float hy = bt + 64.0f * s;
+        const Rgba head = Rgba::white(0.55f);
+        m_hud.text("HIDE 3*", {c3, hy}, 14.0f * s, head, TextAlign::Right);
+        m_hud.text("2*", {c2, hy}, 14.0f * s, head, TextAlign::Right);
+        m_hud.text("1*", {c1, hy}, 14.0f * s, head, TextAlign::Right);
+        m_hud.text("+MEAT", {cm, hy}, 14.0f * s, head, TextAlign::Right);
+        for (size_t k = 0; k < board.size(); ++k) {
+            const wildlife::SpeciesInfo& sp = wildlife::species(board[k]);
+            const float y = hy + 26.0f * s + float(k) * bRow;
+            if (k % 2 == 0)
+                m_hud.rect({bl + 10.0f * s, y - 18.0f * s}, {bw - 20.0f * s, bRow}, Rgba::white(0.04f));
+            m_hud.text(sp.name, {bl + 18.0f * s, y}, 17.0f * s, Rgba::white(0.9f));
+            char v[16];
+            const float mult[3] = {1.0f, 0.6f, 0.25f};
+            const float col[3] = {c3, c2, c1};
+            for (int g = 0; g < 3; ++g) {
+                std::snprintf(v, sizeof v, "$%d", int(std::lround(float(sp.peltValue) * mult[g])));
+                m_hud.text(v, {col[g], y}, 17.0f * s, g == 0 ? Rgba{0.6f, 0.9f, 0.55f, 1.0f} : Rgba::white(0.8f), TextAlign::Right);
+            }
+            std::snprintf(v, sizeof v, "$%d", sp.meatValue);
+            m_hud.text(v, {cm, y}, 17.0f * s, Rgba{0.95f, 0.75f, 0.55f, 1.0f}, TextAlign::Right);
+        }
+        m_hud.text("Whole and fresh, the meat comes too: dressed pays 15% more", {bl + 18.0f * s, bt + bh - 14.0f * s}, 13.0f * s,
+                   Rgba::white(0.5f));
     }
     (void)m_ready;
 }

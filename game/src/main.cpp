@@ -4806,6 +4806,8 @@ int run(int argc, char** argv)
                                                 sandbox::combat::WeaponClass::Rifle, false);
                             x->decay = hours[k];
                             x->eaten = eaten[k];
+                            // REDLINE_CARCASS_DRESSED=1: every one field dressed (W7).
+                            x->dressed = std::getenv("REDLINE_CARCASS_DRESSED") != nullptr;
                         }
                     }
                     sim.wildlife().ragdollRange = keep;

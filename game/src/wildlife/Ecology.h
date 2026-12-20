@@ -18,6 +18,11 @@ namespace sandbox::wildlife {
 
 // Real seconds in a game hour (the same as body::kSecondsPerGameHour: checked in Ecology.cpp).
 constexpr float kGameHourSeconds = 120.0f;
+// Share of a carcass left once it's field dressed: the guts, heart and lungs are about a fifth
+// of a whitetail's live weight (a 150 lb buck dresses out near 120 lb).
+constexpr float kDressedShare = 0.78f;
+// Anything lighter than this (a rabbit, a fox) isn't gutted in the field.
+constexpr float kDressMinKg = 15.0f;
 
 enum class CarcassStage : uint8_t { Fresh, Bloated, Decaying, Remains, Bones, Gone };
 const char* carcassStageName(CarcassStage s);

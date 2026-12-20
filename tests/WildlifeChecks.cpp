@@ -188,7 +188,10 @@ int main()
     run(sim, idle, 1.0f);
     SimInput skin;
     skin.hunting.interactHeld = true;
-    run(sim, skin, 5.0f);
+    run(sim, skin, 5.0f); // the first hold field dresses it (W7)
+    check(deer && deer->dressed, "held E: field dressed it", deer && deer->dressed ? 1.0 : 0.0);
+    run(sim, idle, 0.3f);
+    run(sim, skin, 5.0f); // the second skins it
     const bool pelt = sim.hunting().pelts().size() == 1;
     check(pelt, "held E: skinned into a pelt", double(sim.hunting().pelts().size()));
     if (pelt)
@@ -1113,6 +1116,58 @@ int main()
                 y->grade = 3;
                 y->decay = 80.0f;
                 check(sim.hunting().carcassValue(*y) < poor, "and a rotten one less again", sim.hunting().carcassValue(*y));
+            }
+        }
+
+        // Field dressing: hold E on a fresh doe guts it first, then a second hold skins it.
+        {
+            sim.wildlife().clear();
+            sim.dropPlayerAt(sim.player().feet().x, sim.player().feet().z, sim.player().yaw());
+            run(sim, idle, 1.5f);
+            const glm::vec3 f1 = sim.player().feet();
+            const float y1 = sim.player().yaw();
+            const glm::vec2 fw1(std::sin(y1), std::cos(y1));
+            const uint32_t doe = sim.wildlife().spawnCarcass(*world, SpeciesId::Whitetail, flat(f1) + fw1 * 1.5f, y1, 0.5f, 0.0f, false);
+            const uint32_t other = sim.wildlife().spawnCarcass(*world, SpeciesId::Whitetail, flat(f1) - fw1 * 6.0f, y1, 0.5f, 0.0f, false);
+            Animal* d = sim.wildlife().find(doe);
+            Animal* o = sim.wildlife().find(other);
+            check(d && o, "two fresh does", d && o ? 1.0 : 0.0);
+            if (d && o) {
+                d->killedByPlayer = o->killedByPlayer = true;
+                run(sim, idle, 0.3f);
+                const float kgBefore = sim.wildlife().carcassKg(*d);
+                const int valueBefore = sim.hunting().carcassValue(*d);
+                std::printf("    prompt: %s\n", sim.hunting().prompt().c_str());
+                check(sim.hunting().prompt().find("field dress") != std::string::npos, "the prompt offers to field dress it", 0.0);
+                SimInput hold;
+                hold.hunting.interactHeld = true;
+                hold.hunting.interact = true;
+                sim.update(hold, Simulation::kStep);
+                hold.hunting.interact = false;
+                run(sim, hold, 5.5f);
+                d = sim.wildlife().find(doe);
+                check(d && d->dressed && !d->skinned, "holding E field dresses it (and doesn't skin it in the same press)",
+                      d ? double(d->dressed) + 2.0 * double(d->skinned) : -1.0);
+                if (d) {
+                    const float kgAfter = sim.wildlife().carcassKg(*d);
+                    std::printf("    %.0f kg -> %.0f kg dressed, worth $%d -> $%d\n", double(kgBefore), double(kgAfter), valueBefore,
+                                sim.hunting().carcassValue(*d));
+                    check(kgAfter < kgBefore * 0.8f, "lighter once dressed", kgAfter);
+                    check(sim.hunting().carcassValue(*d) > valueBefore, "and worth more whole", sim.hunting().carcassValue(*d));
+                    const float d0 = d->decay, o0 = o->decay;
+                    run(sim, idle, 30.0f);
+                    d = sim.wildlife().find(doe);
+                    o = sim.wildlife().find(other);
+                    if (d && o) {
+                        std::printf("    in 30 s it aged %.3f game h, the undressed one %.3f\n", double(d->decay - d0), double(o->decay - o0));
+                        check(d->decay - d0 < (o->decay - o0) * 0.7f, "a dressed carcass keeps longer", d->decay - d0);
+                    }
+                    const size_t pelts = sim.hunting().pelts().size();
+                    sim.update(hold, Simulation::kStep);
+                    run(sim, hold, 4.5f);
+                    run(sim, idle, 0.2f);
+                    check(sim.hunting().pelts().size() == pelts + 1, "a second hold skins it", double(sim.hunting().pelts().size()));
+                }
             }
         }
         sim.wildlife().clear();

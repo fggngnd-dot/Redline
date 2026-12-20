@@ -281,8 +281,9 @@ void Hunting::step(const HuntingInput& in, const HuntingContext& ctx, std::vecto
     if (in.interactHeld) {
         m_held += dt;
     } else {
-        m_tap = m_wasHeld && m_held < 0.35f;
+        m_tap = m_wasHeld && m_held < 0.35f && !m_spent;
         m_held = 0.0f;
+        m_spent = false;
     }
     m_wasHeld = in.interactHeld;
     m_sinceHurt += dt;
@@ -401,8 +402,12 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
             m_skinTime = 0.0f;
         }
         // Small enough to drag whole (W7): a tap of E takes hold of it by the antlers or the legs.
-        const float kg = ctx.wildlife->build(best->build).skeleton.mass() * (1.0f - best->eaten);
+        const float kg = ctx.wildlife->carcassKg(*best);
         const bool draggable = kg <= kDragKg && best->legendary < 0;
+        // Field dressing (W7): anything deer-sized gets gutted first while it's fresh. It sheds
+        // about a fifth of its weight, cools and keeps longer, and Earl pays more for the meat.
+        const bool dressable = !best->dressed && kg >= wildlife::kDressMinKg && stage == wildlife::CarcassStage::Fresh &&
+                               !spoiled && best->eaten < 0.08f;
         if (draggable && m_tap) {
             m_dragging = best->id;
             best->hauledBy = 1;
@@ -412,7 +417,21 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
                 " Haul it to your truck or to Earl's counter.");
             return;
         }
-        if (in.interactHeld && (m_held > 0.35f || !draggable)) {
+        if (m_spent) {
+            m_prompt = "Field dressed: let go of E, then hold it again to skin";
+        } else if (dressable && in.interactHeld && (m_held > 0.35f || !draggable)) {
+            const float dressTime = s.gameClass == 2 ? 4.5f : 3.0f;
+            m_skinTime += dt;
+            m_prompt = "Field dressing " + what + "...";
+            m_progress = std::min(1.0f, m_skinTime / dressTime);
+            if (m_skinTime >= dressTime) {
+                best->dressed = true;
+                say("Field dressed " + what + ": the guts are out, it's lighter to haul and it'll keep longer.");
+                m_skinning = 0;
+                m_skinTime = 0.0f;
+                m_spent = true; // let go of E before the skinning starts
+            }
+        } else if (in.interactHeld && (m_held > 0.35f || !draggable) && !dressable) {
             m_skinTime += dt;
             m_prompt = "Skinning " + what + "...";
             m_progress = std::min(1.0f, m_skinTime / duration);
@@ -436,7 +455,8 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
         } else {
             if (!in.interactHeld)
                 m_skinTime = 0.0f;
-            m_prompt = "Hold E to skin " + what + state + gradeTag(*best) + (draggable ? ", tap E to drag it whole" : "");
+            m_prompt = std::string(dressable ? "Hold E to field dress " : "Hold E to skin ") + what + state + gradeTag(*best) +
+                       (best->dressed ? " (dressed)" : "") + (draggable ? ", tap E to drag it whole" : "");
         }
         return;
     }
@@ -519,6 +539,7 @@ void Hunting::store(const HuntingInput& in, const HuntingContext& ctx)
     m_prompt = "1-8 to buy or sell, E to leave the counter";
     if (in.menuPick >= 0 && in.menuPick < int(m_items.size()))
         buy(in.menuPick, ctx);
+    sellCarcasses(ctx, false); // what's out front, for the menu
 }
 
 void Hunting::buy(int index, const HuntingContext& ctx)
@@ -647,7 +668,7 @@ bool Hunting::hauling(const HuntingInput& in, const HuntingContext& ctx, float d
             if (ap->inCar == b.car && ap->state == AnimalState::Dead) {
                 ++n;
                 if (kg)
-                    *kg += ctx.wildlife->build(ap->build).skeleton.mass() * (1.0f - ap->eaten);
+                    *kg += ctx.wildlife->carcassKg(*ap);
             }
         return n;
     };
@@ -658,7 +679,7 @@ bool Hunting::hauling(const HuntingInput& in, const HuntingContext& ctx, float d
             return false;
         }
         const SpeciesInfo& s = wildlife::species(a->species);
-        const float kg = ctx.wildlife->build(a->build).skeleton.mass() * (1.0f - a->eaten);
+        const float kg = ctx.wildlife->carcassKg(*a);
         m_burden = std::clamp(kg / kDragKg, 0.15f, 1.0f);
         // Head first behind you, sliding over the ground.
         const float reach = 0.7f + s.bodyLength * 0.45f;
@@ -766,12 +787,16 @@ int Hunting::carcassValue(const Animal& a) const
     // Whole, the meat comes too (Earl has a cooler and a butcher's block out back), as long as
     // it hasn't turned and wasn't run over.
     const bool spoiled = wildlife::meatSpoiled(a.decay);
-    const int meat = a.roadkill || spoiled ? 0 : int(std::lround(float(s.meatValue) * (1.0f - a.eaten)));
+    // Gutted in the field, the meat's cleaner and cooler: Earl pays a bit more for it.
+    const int meat = a.roadkill || spoiled ? 0
+                                           : int(std::lround(float(s.meatValue) * (1.0f - a.eaten) * (a.dressed ? 1.15f : 1.0f)));
     return int(std::lround(float(base) * mult)) + meat;
 }
 
-int Hunting::sellCarcasses(const HuntingContext& ctx)
+int Hunting::sellCarcasses(const HuntingContext& ctx, bool sell)
 {
+    if (!sell)
+        m_carcassOffer = {};
     if (!ctx.wildlife || !ctx.world)
         return 0;
     const glm::vec3 counter = wild::wildCountry(*ctx.world).storeCounter();
@@ -790,6 +815,12 @@ int Hunting::sellCarcasses(const HuntingContext& ctx)
         total += poached ? v / 2 : v;
         ++count;
         sold.push_back(a.id);
+    }
+    if (!sell) {
+        // Just looking (the counter's open): what Earl would give, for the menu.
+        m_carcassOffer.count = count;
+        m_carcassOffer.value = total;
+        return total;
     }
     for (uint32_t id : sold) {
         if (id == m_dragging) {

@@ -115,6 +115,13 @@ public:
     bool storeOpen() const { return m_storeOpen; }
     const std::vector<StoreItem>& storeItems() const { return m_items; }
     int peltsValue() const;
+    // Whole carcasses Earl would buy right now (in your truck out front or dragged to the
+    // counter), refreshed while the counter is open (W7).
+    struct CarcassOffer {
+        int count = 0;
+        int value = 0;
+    };
+    const CarcassOffer& carcassOffer() const { return m_carcassOffer; }
 
     // HUD: a line of what you can do here ("Hold E to skin the elk"), how far
     // through skinning you are, and messages that come and go.
@@ -159,7 +166,7 @@ private:
     // The carcass at your feet, the one you're dragging, truck beds (W7). True if it set the prompt.
     bool hauling(const HuntingInput& in, const HuntingContext& ctx, float dt);
     void studyAnimal(const HuntingContext& ctx);
-    int sellCarcasses(const HuntingContext& ctx);
+    int sellCarcasses(const HuntingContext& ctx, bool sell = true);
 
     float m_time = 0.0f;
     float m_startDay = 290.0f;
@@ -193,6 +200,8 @@ private:
     float m_held = 0.0f;       // seconds E has been held this press
     bool m_wasHeld = false;
     bool m_tap = false;        // E pressed and let go quickly this step
+    CarcassOffer m_carcassOffer;
+    bool m_spent = false;      // this press already did a job (field dressing): wait for E to come up
     std::string m_study;
 };
 

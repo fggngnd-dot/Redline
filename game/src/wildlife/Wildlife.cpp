@@ -559,7 +559,9 @@ void WildlifeSystem::step(const World& world, const WildlifeInputs& in, float dt
             a.deadTime += dt;
             // Rotting (W5): a game hour of decay at 20 C per game hour, faster in the heat,
             // next to nothing frozen.
-            a.decay += dt / kGameHourSeconds * decayRate(seasons() ? m_air : 12.0f);
+            // Field dressed, the body heat gets out and the gut bacteria are gone: it keeps
+            // a good deal longer (W7).
+            a.decay += dt / kGameHourSeconds * decayRate(seasons() ? m_air : 12.0f) * (a.dressed ? 0.6f : 1.0f);
             continue;
         }
         if (a.posing) {
@@ -3142,6 +3144,11 @@ void WildlifeSystem::stepSnakes(const World& world, const WildlifeInputs& in, fl
 void WildlifeSystem::removeBird(uint32_t id)
 {
     m_birds.erase(std::remove_if(m_birds.begin(), m_birds.end(), [id](const Bird& b) { return b.id == id; }), m_birds.end());
+}
+
+float WildlifeSystem::carcassKg(const Animal& a) const
+{
+    return build(a.build).skeleton.mass() * (1.0f - a.eaten) * (a.dressed ? kDressedShare : 1.0f);
 }
 
 } // namespace sandbox::wildlife

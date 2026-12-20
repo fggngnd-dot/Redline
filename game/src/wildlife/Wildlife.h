@@ -166,6 +166,7 @@ struct Animal {
     uint32_t hauledBy = 0;     // dead: being dragged by the player (1) or riding in car `inCar`
     uint32_t inCar = 0;        // dead: lying in this car's bed (car id)
     AnimalBones carLocal{};    // ...its bones in the car's frame
+    bool dressed = false;      // dead: field dressed (gutted): lighter, cools and keeps longer
 };
 
 // An animal standing in the road, for the traffic's drivers (W6).
@@ -275,6 +276,9 @@ public:
     Animal* find(uint32_t id);
     const Animal* find(uint32_t id) const;
     const AnimalBuild& build(int index) const { return *m_builds[size_t(index)]; }
+    // What a carcass weighs now (W7): the body less what's been eaten, less the guts once it's
+    // been field dressed (about a fifth of a deer's live weight).
+    float carcassKg(const Animal& a) const;
     int buildCount() const { return int(m_builds.size()); }
     const std::vector<Bird>& birds() const { return m_birds; }
 
