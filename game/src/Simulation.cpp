@@ -1180,17 +1180,160 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
     }
 }
 
+// ---- The city's log of what happened (events/CityEvents.h) --------------------------
+
+namespace {
+
+bool has(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
+
+// What kind of story a police call is, and how big (1..5), from what the callers said.
+events::Kind classifyCall(const PoliceCall& c, int& severity) {
+    using events::Kind;
+    const std::string& w = c.what;
+    severity = 1;
+    if (has(w, "vault")) { severity = 5; return Kind::Robbery; }
+    if (has(w, "robbery")) { severity = 4; return Kind::Robbery; }
+    if (has(w, "nuclear")) { severity = 5; return Kind::Explosion; }
+    if (has(w, "explosion")) { severity = 3; return Kind::Explosion; }
+    if (has(w, " on fire") || w == "a fire") { severity = 2; return Kind::Fire; }
+    if (has(w, "hit-and-run")) { severity = 3; return Kind::HitAndRun; }
+    if (has(w, "carjacking")) { severity = 2; return Kind::Carjacking; }
+    if (has(w, "shots") || has(w, "shot")) { severity = has(w, "someone shot") ? 4 : 3; return Kind::Shooting; }
+    if (has(w, "stabbed")) { severity = 4; return Kind::Fight; }
+    if (has(w, "gun") || has(w, "weapon")) { severity = 2; return Kind::Gunpoint; }
+    if (has(w, "fight") || has(w, "beaten") || has(w, "punches") || has(w, "attacking") || has(w, "smashed") ||
+        has(w, "thrown") || has(w, "bat")) {
+        severity = has(w, "beaten") || has(w, "smashed") ? 2 : 1;
+        return Kind::Fight;
+    }
+    switch (c.kind) {
+    case Disturbance::Kind::Gunshot: severity = 3; return Kind::Shooting;
+    case Disturbance::Kind::WeaponShown: severity = 2; return Kind::Gunpoint;
+    case Disturbance::Kind::Carjacking: severity = 2; return Kind::Carjacking;
+    case Disturbance::Kind::PersonHit: severity = c.crime ? 3 : 2; return c.crime ? Kind::HitAndRun : Kind::Crash;
+    case Disturbance::Kind::Crash: return Kind::Crash;
+    case Disturbance::Kind::Panic: break;
+    }
+    return events::Kind::Count; // a prowler, somebody creeping about, an evacuation: not a story
+}
+
+} // namespace
+
+void Simulation::logEvent(events::CityEvent e)
+{
+    e.time = m_time;
+    if (e.place.empty() && m_world)
+        e.place = services::radioPlace(*m_world, e.position);
+    if (m_hunting)
+        e.day = m_hunting->date().dayOfYear;
+    if (m_body)
+        e.hour = float(std::fmod(m_body->clock(), 24.0));
+    m_eventLog.record(std::move(e));
+}
+
+void Simulation::logCall(const PoliceCall& c, const SuspectDescription& heard, bool player)
+{
+    events::CityEvent e;
+    e.kind = classifyCall(c, e.severity);
+    if (e.kind == events::Kind::Count)
+        return;
+    e.incident = c.incident;
+    e.position = c.position;
+    e.what = c.what;
+    e.callers = 1;
+    e.player = player;
+    if (c.crime && !heard.empty()) {
+        e.suspect = heard.text(m_time);
+        e.outfitHash = outfitHash(heard);
+    }
+    logEvent(std::move(e));
+}
+
+void Simulation::logManhunt()
+{
+    if (!m_services)
+        return;
+    const WantedLevel& w = m_services->wanted();
+    const int stars = w.stars();
+    events::CityEvent* hunt = m_eventLog.openManhunt();
+    const bool busted = m_bustedTimer > 0.0f, wasted = m_wastedTimer > 0.0f;
+    auto ending = [&](events::Kind kind, const char* what, int severity) {
+        events::CityEvent e;
+        e.kind = kind;
+        e.incident = hunt->incident;
+        e.position = kind == events::Kind::Escape ? hunt->position : (m_playerCar ? m_playerCar->current.position : m_player->feet());
+        e.what = what;
+        e.player = true;
+        e.stars = hunt->stars;
+        e.severity = std::clamp(severity + hunt->stars / 2, 1, 5);
+        e.suspect = hunt->suspect;
+        e.outfitHash = hunt->outfitHash;
+        hunt->closed = true;
+        logEvent(std::move(e));
+    };
+    if (hunt && busted)
+        ending(events::Kind::Arrest, "suspect in custody", 2);
+    else if (hunt && wasted)
+        ending(events::Kind::Killed, "suspect killed", 3);
+    else if (hunt && stars == 0)
+        ending(events::Kind::Escape, "the search called off", 2);
+    else if (stars >= 2 && !busted && !wasted) {
+        const SuspectDescription& d = w.description();
+        events::CityEvent e;
+        e.kind = events::Kind::Manhunt;
+        e.incident = hunt ? hunt->incident : 0xF0000000u + ++m_manhunts; // its own number: the endings fold onto it
+        e.position = w.lastKnown();
+        e.what = stars >= WantedLevel::kArmyStars ? "the National Guard is out" : "a manhunt";
+        e.player = true;
+        e.stars = stars;
+        e.severity = std::clamp(stars - 1, 1, 5);
+        e.suspect = d.text(m_time);
+        e.outfitHash = outfitHash(d);
+        e.callers = 0;
+        if (!hunt || stars > hunt->stars) {
+            if (hunt)
+                e.place = hunt->place; // where it began
+            logEvent(e);
+        }
+        if (stars >= WantedLevel::kArmyStars && m_eventStars < WantedLevel::kArmyStars) {
+            e.kind = events::Kind::Army;
+            e.what = "the National Guard called out";
+            e.severity = 5;
+            e.place.clear();
+            logEvent(std::move(e));
+        }
+    }
+    m_eventStars = stars;
+}
+
+void Simulation::logSighting(const glm::vec3& where, const std::string& source)
+{
+    const SuspectDescription d = describePlayer();
+    events::CityEvent e;
+    e.kind = events::Kind::Sighting;
+    e.position = where;
+    e.what = source;
+    e.player = true;
+    e.suspect = d.text(m_time);
+    e.outfitHash = outfitHash(d);
+    logEvent(std::move(e));
+    if (m_services && m_services->wanted().active())
+        m_services->wanted().sighting(where, m_time, d);
+}
+
 void Simulation::reportCrime(uint32_t incident, const glm::vec3& where, const std::string& what)
 {
     for (PoliceCall& old : m_policeLog)
         if (old.incident == incident) {
             ++old.callers;
             m_newCalls.push_back(old);
+            logCall(old, describePlayer(), true);
             return;
         }
     PoliceCall call{incident, m_time, where, what, 1};
     m_policeLog.push_back(call);
     m_newCalls.push_back(call);
+    logCall(call, describePlayer(), true); // a hold-up: the cameras saw Teo
 }
 
 std::vector<PoliceCall> Simulation::takePoliceCalls()
@@ -1842,13 +1985,14 @@ void Simulation::step(const SimInput& rawInput)
             m_policeLog.push_back(c);
             m_newCalls.push_back(c);
         }
-        if (servicesEnabled) {
-            auto it = m_incidentDescriptions.find(c.incident);
-            // What the callers could tell: the closer the nearest one stood, the more they saw.
-            const SuspectDescription truth = it != m_incidentDescriptions.end() ? it->second : describePlayer();
-            m_services->call(*m_world, c, witnessed(truth, c.distance, c.saw, c.callers, c.incident * 31u + uint32_t(c.callers), m_time),
-                             m_time);
-        }
+        auto it = m_incidentDescriptions.find(c.incident);
+        // What the callers could tell: the closer the nearest one stood, the more they saw.
+        const SuspectDescription truth = it != m_incidentDescriptions.end() ? it->second : describePlayer();
+        const SuspectDescription heard =
+            witnessed(truth, c.distance, c.saw, c.callers, c.incident * 31u + uint32_t(c.callers), m_time);
+        logCall(c, heard, it != m_incidentDescriptions.end());
+        if (servicesEnabled)
+            m_services->call(*m_world, c, heard, m_time);
     }
 
     for (int b = 0; b < BoneCount; ++b)
@@ -2169,6 +2313,19 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
 
     // Attacking officers: the heat goes way up, and they've seen you do it.
     if (m_officersHit > 0) {
+        {
+            events::CityEvent e;
+            e.kind = events::Kind::Shootout;
+            e.incident = 0xE0000000u + m_manhunts; // one story per manhunt, more officers down fold in
+            e.position = ps.feet;
+            e.what = m_officersHit >= 2 ? "officers down" : "shots fired at officers";
+            e.player = true;
+            e.severity = m_officersHit >= 2 ? 5 : 4;
+            e.callers = m_officersHit;
+            e.suspect = ps.description.text(m_time);
+            e.outfitHash = outfitHash(ps.description);
+            logEvent(std::move(e));
+        }
         m_services->crime(m_officersHit >= 2 ? 5 : 4, ps.feet, m_time, ps.description, true);
         m_services->officerRadio(m_officersHit >= 2 ? "officer down! Officer down! " + services::radioPlace(*m_world, ps.feet) + ". Shots fired, we need help now!"
                                                     : "shots fired at officers, " + services::radioPlace(*m_world, ps.feet) + "! Requesting immediate backup!",
@@ -2226,6 +2383,19 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     m_serviceDisturbances = std::move(ev.disturbances);
     for (const glm::vec3& at : ev.explosions) {
+        // A car going up: news if nobody's already reported a blast right there.
+        bool known = false;
+        for (const events::CityEvent* e : m_eventLog.since(m_time - 30.0f))
+            if (e->kind == events::Kind::Explosion && glm::length(glm::vec2(e->position.x - at.x, e->position.z - at.z)) < 40.0f)
+                known = true;
+        if (!known) {
+            events::CityEvent e;
+            e.kind = events::Kind::Explosion;
+            e.position = at;
+            e.what = "a car exploded";
+            e.severity = 3;
+            logEvent(std::move(e));
+        }
         blastAt(at, 9.0f, 16.0f);
         Disturbance d;
         d.kind = Disturbance::Kind::Gunshot;
@@ -2293,6 +2463,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         m_combat->select(combat::WeaponId::Fists);
         m_messages.push_back("BUSTED");
     }
+    logManhunt();
     if (m_wastedTimer > 0.0f) {
         // After the banner, the game can hold here (the aftermath plays on) until you choose to wake up.
         if (holdWhenWasted && m_wastedTimer <= kWakeFade && !m_waking) {
@@ -2954,6 +3125,7 @@ void Simulation::stepStealth(const SimInput& /*input*/)
             c.saw = true;
             m_policeLog.push_back(c);
             m_newCalls.push_back(c);
+            logCall(c, d, true);
             if (servicesEnabled)
                 m_services->call(*m_world, c, d, m_time);
             m_messages.push_back("Caught on a security camera");

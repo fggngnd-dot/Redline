@@ -154,6 +154,22 @@ std::string SuspectDescription::text(float time) const
     return out;
 }
 
+uint32_t outfitHash(const SuspectDescription& d) {
+    uint32_t h = 2166136261u; // FNV-1a over the clothes
+    bool any = false;
+    for (Trait t : {Trait::Top, Trait::Shirt, Trait::Bottoms, Trait::Shoes, Trait::Hair, Trait::Carrying}) {
+        const std::string& v = d.get(t);
+        any = any || !v.empty();
+        for (char c : v) {
+            h ^= uint8_t(c);
+            h *= 16777619u;
+        }
+        h ^= 0x1fu; // a separator, so "red|cap" and "redc|ap" differ
+        h *= 16777619u;
+    }
+    return any ? (h ? h : 1u) : 0u;
+}
+
 SuspectDescription witnessed(const SuspectDescription& truth, float distance, bool saw, int callers, uint32_t seed,
                              float time)
 {

@@ -13,6 +13,7 @@
 #include "body/Body.h"
 #include "city/CityServices.h"
 #include "dice/DiceSystem.h"
+#include "events/CityEvents.h"
 #include "World.h"
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
@@ -182,6 +183,15 @@ public:
     uint32_t openIncident() { return newIncident(); }
     // A crime reported straight to the police (a bank's silent alarm).
     void reportCrime(uint32_t incident, const glm::vec3& where, const std::string& what);
+    // What the city knows happened: every crime called in, manhunts and how
+    // they ended, explosions (events/CityEvents.h). The news and social apps on
+    // Teo's phone and the detectives read it. Saved with the game.
+    events::CityEventLog& cityEvents() { return m_eventLog; }
+    const events::CityEventLog& cityEvents() const { return m_eventLog; }
+    // A sighting of the suspect from outside the police (a post, a photo) for the
+    // city log (detectives get theirs from reportSighting, investigation/):
+    // logged, and the manhunt (if any) gets a fresh fix on them.
+    void logSighting(const glm::vec3& where, const std::string& source);
 
     // The emergency services: police, ambulances, fire engines (services/Services.h).
     EmergencyServices& services() { return *m_services; }
@@ -572,6 +582,13 @@ private:
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;
+    events::CityEventLog m_eventLog;
+    int m_eventStars = 0; // the stars when the log last looked (manhunt starts, the army)
+    uint32_t m_manhunts = 0;
+    // A police call into the city's log (`heard`: what the callers could say).
+    void logCall(const PoliceCall& c, const SuspectDescription& heard, bool player);
+    void logManhunt();
+    void logEvent(events::CityEvent e);
     std::unique_ptr<EmergencyServices> m_services;
     std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident
     // Teo: the character pack built in Blender (assets/characters/teo), or

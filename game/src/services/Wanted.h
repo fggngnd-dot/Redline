@@ -78,6 +78,12 @@ struct SuspectDescription {
     bool empty() const;
 };
 
+// The suspect's look as one number: top, shirt, bottoms, shoes, hair and what
+// they carry (0 when none of it is known). Teo in the same clothes later gives
+// the same hash, so a post or a photo can be tied back to a crime
+// (events::CityEvent::outfitHash, investigation::Cases::reportSighting).
+uint32_t outfitHash(const SuspectDescription& d);
+
 // What one witness standing `distance` metres away could make out (`saw`:
 // false if they only heard it). `seed` varies who notices what.
 SuspectDescription witnessed(const SuspectDescription& truth, float distance, bool saw, int callers, uint32_t seed,

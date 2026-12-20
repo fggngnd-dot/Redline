@@ -2131,9 +2131,10 @@ int run(int argc, char** argv)
             sim.construction().save(f);      // rebuilds and the city's own building sites
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
+            sim.cityEvents().save(f);        // what the city knows happened (the news, posts, detectives)
         };
         places->loadExtra = [&sim, &phone](const std::string& line) {
-            if (phone.loadLine(line))
+            if (phone.loadLine(line) || sim.cityEvents().loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||

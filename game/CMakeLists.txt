@@ -259,6 +259,8 @@ add_library(RedlineGame STATIC
     src/places/PlaceCatalog.h
     src/places/PlaceDesign.cpp
     src/places/PlaceDesign.h
+    src/events/CityEvents.cpp
+    src/events/CityEvents.h
     src/phone/Phone.cpp
     src/phone/Phone.h
     src/phone/PhoneContent.cpp
