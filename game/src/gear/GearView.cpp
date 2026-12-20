@@ -299,10 +299,11 @@ void GearView::draw(const GearSystem& gear, const std::array<BoneTransform, Bone
     const glm::mat3 chestRot = glm::mat3_cast(bones[Chest].rotation);
     if (kit.worn(GearId::Scuba) && !inCar)
         push(m_props.item(GearId::Scuba), chestRot, head.position + chestRot * (glm::vec3(0.0f, 0.112f, 0.088f) * scale));
-    // The duffel across his back, its handles over the right shoulder, the bag along the spine.
+    // The duffel worn backpack-style (its handles as shoulder straps): lying across his back,
+    // just under the shoulder blades, tilted a little with the lean of the chest.
     if (kit.worn(GearId::Duffel) && !inCar) {
-        const glm::mat3 bagRot = chestRot * glm::mat3_cast(glm::angleAxis(1.25f, glm::vec3(0.0f, 0.0f, 1.0f)));
-        push(m_props.item(GearId::Duffel), bagRot, bones[Chest].position + chestRot * (glm::vec3(-0.06f, 0.26f, -0.19f) * scale));
+        const glm::mat3 bagRot = chestRot * glm::mat3_cast(glm::angleAxis(-0.12f, glm::vec3(1.0f, 0.0f, 0.0f)));
+        push(m_props.item(GearId::Duffel), bagRot, bones[Chest].position + chestRot * (glm::vec3(0.0f, 0.2f, -0.29f) * scale));
     }
 }
 
