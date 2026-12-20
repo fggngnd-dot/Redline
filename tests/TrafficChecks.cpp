@@ -16,6 +16,8 @@
 
 #include <algorithm>
 #include "Simulation.h"
+
+#include <set>
 #include "World.h"
 
 #include <redline/Log.h>
@@ -29,6 +31,8 @@
 #include <string>
 
 using namespace sandbox;
+using redline::physics::Head;
+using redline::physics::Pelvis;
 
 namespace {
 
@@ -56,6 +60,8 @@ int main()
     double movingSpeedSum = 0.0;
     long movingSamples = 0;
     int flipped = 0, offRoad = 0;
+    int driverChecks = 0, noDriver = 0, outOfSeat = 0, maxSeated = 0, passengers = 0;
+    std::set<uint32_t> carsWithDrivers;
     const auto t0 = std::chrono::steady_clock::now();
     const int steps = 120 * 60;
     for (int i = 0; i < steps; ++i) {
@@ -69,6 +75,39 @@ int main()
         maxWaiting = std::max(maxWaiting, ps.waiting);
         if (i > 600)
             maxStoppedAtLights = std::max(maxStoppedAtLights, ts.stoppedAtLights);
+        maxSeated = std::max(maxSeated, ps.seated);
+        if (i % 60 == 0 && i > 120) {
+            // Someone at the wheel of every traffic car near the player, sitting in the seat.
+            const glm::vec3 me = sim.player().feet();
+            for (const auto& a : sim.traffic().agents()) {
+                const Car* car = a->car;
+                if (!car || !car->driven || glm::length(car->current.position - me) > sim.occupants().range - 5.0f)
+                    continue;
+                ++driverChecks;
+                const Pedestrian* driver = nullptr;
+                for (const auto& p : sim.pedestrians().people())
+                    if (p->seatedIn == car->id) {
+                        if (p->seat == 0)
+                            driver = p.get();
+                        else
+                            ++passengers;
+                    }
+                if (!driver) {
+                    ++noDriver;
+                    continue;
+                }
+                carsWithDrivers.insert(car->id);
+                const glm::vec3 seat = car->current.position + car->current.rotation * sim.carModels()[size_t(car->model)].seats[0];
+                const float off = glm::length(driver->bones[Pelvis].position - seat);
+                const float headUp = glm::dot(driver->bones[Head].position - driver->bones[Pelvis].position,
+                                              car->current.rotation * glm::vec3(0, 1, 0));
+                if (off > 0.25f || headUp < 0.45f || headUp > 0.95f) {
+                    ++outOfSeat;
+                    std::printf("    driver of car %u out of the seat: hips %.2f m off, head %.2f m up\n", car->id, double(off),
+                                double(headUp));
+                }
+            }
+        }
         if (i % 60 == 0) {
             for (const auto& a : sim.traffic().agents()) {
                 if (a->speed > 1.0f) {
@@ -111,6 +150,20 @@ int main()
         if (a->mode == TrafficAgent::Mode::Abandoned)
             ++lost;
     check(lost <= 2, "traffic cars that lost their way", lost);
+    std::printf("    people in the traffic: up to %d seated; %d driver checks in %zu cars, %d passengers seen\n", maxSeated, driverChecks,
+                carsWithDrivers.size(), passengers);
+    check(driverChecks >= 30 && noDriver == 0, "every traffic car near the player has a driver at the wheel (cars without)", noDriver);
+    check(outOfSeat == 0, "drivers sit in the driver's seat (hips on it, head up under the roof)", outOfSeat);
+    {
+        double people = 0.0;
+        for (uint32_t id = 1; id <= 2000; ++id) {
+            const uint32_t t = Occupants::whoRides(id, 4);
+            for (int s = 0; s < 4; ++s)
+                people += (t >> s) & 1u;
+        }
+        check(people / 2000.0 > 1.35 && people / 2000.0 < 1.7, "people per car (US traffic ~1.5)", people / 2000.0);
+    }
+    check(maxSeated <= 40, "people sitting in cars stay within the drawing budget", maxSeated);
     check(maxPeople >= 40, "people on the sidewalks downtown", maxPeople);
     check(maxWaiting >= 1, "people waiting to cross", maxWaiting);
     check(maxCrossing >= 1, "people crossing at crosswalks", maxCrossing);

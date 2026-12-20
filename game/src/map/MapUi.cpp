@@ -520,6 +520,17 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
         p.polylineWorld(pts, 2.2f, Rgba{0.710f, 0.549f, 1.0f, 1.0f});
     }
 
+    // The island ferries: a dashed line over the water, dock to pier.
+    for (const roads::FerryLine& f : roads::RoadNetwork::ferries()) {
+        const glm::vec2 d = f.to - f.from;
+        const float len = glm::length(d);
+        const float dash = std::max(40.0f, 7.0f / std::max(s, 0.01f));
+        for (float t = 0.0f; t < len; t += dash * 2.0f) {
+            const std::vector<glm::vec2> seg = {f.from + d * (t / len), f.from + d * (std::min(t + dash, len) / len)};
+            p.polylineWorld(seg, 2.0f, Rgba{0.420f, 0.780f, 0.900f, 0.95f});
+        }
+    }
+
     // The El, on the full map.
     if (full && s > 0.09f)
         for (const ElPath& e : g.el())

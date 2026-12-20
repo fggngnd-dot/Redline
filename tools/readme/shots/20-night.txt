@@ -1,0 +1,7 @@
+# Night shots: --no-lens keeps the software renderer's lens ghosts out.
+@section Shy Town at night
+night-skyline | The skyline at night across Lake Kaskaw, Navel Pier reaching out | --time 3 --no-lens --camera 2100 95 -500 -83 3
+night-aerial | Downtown at night from the air | --time 3 --no-lens --camera 1500 250 0 -55 -8
+night-street | A downtown street at night: lamps, lit windows, parked cars | --time 3 --no-lens --camera 1012 3.5 -530 -61 -12
+night-rain | Downtown at night in the rain | --time 3 --no-lens --rain 0.8 --camera 1012 3.5 -530 -61 -12
+aurora | Northern lights over the lakefront | --time 3 --aurora 1 --clouds 0 --no-lens --camera 1500 40 -300 0 9
