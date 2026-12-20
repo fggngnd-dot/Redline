@@ -121,11 +121,12 @@ void PedestrianSystem::stepShocks(const World& w, float dt)
             if (m_time < p.shockUntil && info.priority <= p.shockPriority)
                 continue; // busy with something as big
             const float dist = glm::length(p.position - e.position);
-            if (dist > info.radius || std::abs(p.position.y - e.position.y) > 6.0f)
+            if (dist > info.radius || (e.kind != Shock::Tornado && std::abs(p.position.y - e.position.y) > 6.0f))
                 continue;
             // Seen (in front, or close), or loud enough to turn round for.
             const bool loud = e.kind == Shock::Crash || e.kind == Shock::Siren || e.kind == Shock::Horn ||
-                              e.kind == Shock::CarFire || e.kind == Shock::Fight || e.kind == Shock::CarOnSidewalk;
+                              e.kind == Shock::CarFire || e.kind == Shock::Fight || e.kind == Shock::CarOnSidewalk ||
+                              e.kind == Shock::Tornado;
             const glm::vec2 to = flat(e.position) - flat(p.position);
             const glm::vec2 facing{std::sin(p.yaw), std::cos(p.yaw)};
             if (!loud && dist > 7.0f && glm::dot(to / std::max(dist, 1e-3f), facing) < -0.2f)

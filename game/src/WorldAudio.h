@@ -116,6 +116,11 @@ public:
     // down (a pole: its butt snapping and the thud of it landing), live wires
     // on the ground cracking and spitting.
     void stormDamage(const std::vector<weather::StormEvent>& events, const glm::vec3& listener, const glm::vec3& listenerRight);
+    // Tornado events: a siren winding down at the end of its three minutes.
+    void tornadoEvents(const std::vector<weather::TornadoEvent>& events, const glm::vec3& listener, const glm::vec3& listenerRight);
+    // The phone's emergency alert tone (a Wireless Emergency Alert arriving), close by the ear.
+    void phoneAlert();
+    int sirensHeard() const { return m_sirensHeard; }
     int treeFalls() const { return m_treeFalls; } // since the start (for the checks)
 
     // Gas stations (fuel/): the whoomp of a spill lighting, the canopy coming down.
@@ -213,7 +218,10 @@ private:
         m_rubbleSlide;
     float m_creakQuiet = 0.0f; // a short gap between groans
     std::vector<redline::audio::ClipPtr> m_bodyFall, m_scream, m_crowdPanic, m_doorOpen, m_doorClose, m_shopBell, m_spark;
-    std::vector<redline::audio::ClipPtr> m_treeCrack, m_treeFall;
+    std::vector<redline::audio::ClipPtr> m_treeCrack, m_treeFall, m_sirenWinddown, m_phoneAlert;
+    std::shared_ptr<redline::audio::LoopVoice> m_twSirenNear, m_twSirenFar, m_tornadoRush, m_tornadoRoar;
+    int m_sirensHeard = 0;
+    void tornadoSounds(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, float through, float cutoff);
     int m_treeFalls = 0;
     // Audio A3: roller doors, the vault, tills.
     std::vector<redline::audio::ClipPtr> m_rollerStart, m_rollerStop, m_vaultLock, m_vaultSwing, m_scan, m_tillOpen, m_receipt;

@@ -185,6 +185,30 @@ int main()
         check(w.flashAt(kShyTown) <= w.flashAt(kIronbacks) + 1e-6f, "its lightning brightest close by", w.flashAt(kIronbacks));
     }
 
+    std::printf("A supercell's shape: rain core ahead, rain-free base behind\n");
+    {
+        WeatherSystem w(5);
+        w.setRegime(Regime::Fair, true);
+        const glm::vec2 over(kIronbacks.x, kIronbacks.z);
+        const glm::vec2 motion = w.spawnSupercellOver(over, 0.95f, glm::vec2(13.0f, -4.0f));
+        const Cell& c = w.cells().back();
+        check(glm::length(c.updraft() - over) < 1.0f, "placed with its updraft where asked", glm::length(c.updraft() - over));
+        const glm::vec2 d = glm::normalize(motion), left(d.y, -d.x);
+        const auto rainAt = [&](glm::vec2 p) { return w.at(glm::vec3(p.x, 0.0f, p.y)).rainRate; };
+        const float base = rainAt(over);
+        const float core = rainAt(c.pos + (0.25f * d + 0.15f * left) * c.radius);
+        check(base < 3.0f, "under the updraft: the rain-free base (mm/h)", base);
+        check(core > 50.0f, "ahead and left: the heavy core (mm/h)", core);
+        float hook = 0.0f;
+        for (int a = 0; a < 36; ++a) {
+            const float t = float(a) * 6.2832f / 36.0f;
+            hook = std::max(hook, rainAt(over + glm::vec2(std::cos(t), std::sin(t)) * 0.17f * c.radius));
+        }
+        check(hook > 8.0f && hook < core, "a thin curtain of rain wraps round it (the hook)", hook);
+        check(w.at(glm::vec3(over.x, 0.0f, over.y)).tornadic > 0.5f, "and that's where it looks tornadic (green only here)",
+              w.at(glm::vec3(over.x, 0.0f, over.y)).tornadic);
+    }
+
     std::printf("A squall line crossing the island\n");
     {
         WeatherSystem w(9);

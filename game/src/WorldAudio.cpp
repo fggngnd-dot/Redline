@@ -459,7 +459,13 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_rainRoof = loop("weather/rain_roof", 1.0f);
         m_rainWindow = loop("weather/rain_window", 3.0f);
         m_stormWind = loop("weather/wind_storm", 9.0f);
+        m_twSirenNear = loop("weather/siren_near", 0.0f);
+        m_twSirenFar = loop("weather/siren_far", 11.0f);
+        m_tornadoRush = loop("weather/tornado_rush", 0.0f);
+        m_tornadoRoar = loop("weather/tornado_roar", 5.0f);
     }
+    m_sirenWinddown = bank.takes("weather/siren_winddown");
+    m_phoneAlert = bank.takes("weather/phone_alert");
     m_thunderNear = bank.takes("weather/thunder_near");
     m_thunderFar = bank.takes("weather/thunder_far");
     m_birdCalls.resize(size_t(wildlife::kBirdKindCount));
@@ -504,7 +510,7 @@ WorldAudio::~WorldAudio()
     if (m_jetFire)
         m_device.remove(m_jetFire.get());
     for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm, &m_siteBed, &m_excavator, &m_framing, &m_rainLight, &m_rainHeavy,
-                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_stormWind})
+                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_stormWind, &m_twSirenNear, &m_twSirenFar, &m_tornadoRush, &m_tornadoRoar})
         if (*v)
             m_device.remove(v->get());
 }
@@ -686,6 +692,105 @@ void WorldAudio::stormDamage(const std::vector<weather::StormEvent>& events, con
     }
 }
 
+void WorldAudio::tornadoSounds(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, float through, float cutoff)
+{
+    const weather::TornadoSystem& tor = sim.stormDamage().tornadoes();
+    const SceneAcoustics* acoustics = SceneAcoustics::current();
+    auto aim = [&](const std::shared_ptr<redline::audio::LoopVoice>& v, const glm::vec3& at, float gain, float pitch, float cut, float spread) {
+        if (!v)
+            return;
+        gain = std::clamp(gain, 0.0f, 1.6f);
+        if (acoustics && gain > 0.001f) {
+            const redline::audio::Placement where = redline::audio::place(acoustics->listener(), at, glm::vec3(0.0f));
+            v->spatial = true;
+            v->azimuth = where.azimuth;
+            v->elevation = where.elevation * 0.5f;
+            v->spread = spread;
+            v->gain = gain;
+            v->pitch = pitch;
+            v->cutoffHz = cut;
+            return;
+        }
+        v->spatial = false;
+        const glm::vec3 d = at - listener;
+        v->pan = glm::length(d) > 1.0f ? glm::dot(glm::normalize(d), right) * 0.7f : 0.0f;
+        v->gain = gain;
+        v->pitch = pitch;
+        v->cutoffHz = cut;
+    };
+    // The tornado: a rushing roar you hear for kilometres, the freight-train rumble up close.
+    const weather::Tornado* nearest = nullptr;
+    float nd = 1e9f;
+    for (const weather::Tornado& t : tor.tornadoes()) {
+        const float d = glm::length(glm::vec2(listener.x, listener.z) - t.pos);
+        if (d < nd) {
+            nd = d;
+            nearest = &t;
+        }
+    }
+    if (nearest) {
+        const float s = nearest->strength();
+        const float size = std::max(nearest->damageRadius, 20.0f);
+        const glm::vec3 at(nearest->pos.x, listener.y + 20.0f, nearest->pos.y);
+        const float far = s / (1.0f + std::pow(nd / (size * 6.0f), 1.3f));
+        const float close = s * smooth(size * 10.0f, size * 1.2f, nd);
+        // Air soaks up the highs over distance (and through walls, glass).
+        const float cut = std::min(cutoff, 16000.0f / (1.0f + nd / 400.0f));
+        aim(m_tornadoRush, at, far * 1.3f * through, 0.85f + 0.15f * s, cut, 0.6f);
+        aim(m_tornadoRoar, at, close * 1.4f * through, 0.7f + 0.1f * s, std::min(cut, 2500.0f + 6000.0f * close), 0.8f);
+    } else {
+        aim(m_tornadoRush, listener, 0.0f, 1.0f, 20000.0f, -1.0f);
+        aim(m_tornadoRoar, listener, 0.0f, 1.0f, 20000.0f, -1.0f);
+    }
+    // Sirens: the nearest one sounding, its horn sweeping round (loud as it faces you), and the
+    // city's others blending into a far wail.
+    float sd = 0.0f;
+    const weather::Siren* siren = tor.loudestSiren(listener, &sd);
+    int sounding = 0;
+    for (const weather::Siren& x : tor.sirens())
+        sounding += x.sounding > 0.0f ? 1 : 0;
+    if (siren) {
+        const glm::vec2 to = glm::vec2(listener.x, listener.z) - siren->pos;
+        const float facing = 0.5f + 0.5f * std::cos(siren->yaw - std::atan2(to.y, to.x));
+        const float sweep = 0.45f + 0.55f * facing;
+        const glm::vec3 at(siren->pos.x, siren->ground + 15.0f, siren->pos.y);
+        const float g = 1.2f / (1.0f + sd / 350.0f);
+        const float fadeOut = std::min(siren->sounding / 4.0f, 1.0f);
+        const float cut = std::min(cutoff, 14000.0f / (1.0f + sd / 900.0f));
+        aim(m_twSirenNear, at, g * sweep * fadeOut * (0.5f + 0.5f * through), 1.0f, cut, 0.3f);
+        const float farGain = std::min(0.15f * float(sounding), 0.7f) * smooth(200.0f, 1500.0f, sd + 300.0f) * fadeOut;
+        aim(m_twSirenFar, at, farGain * (0.5f + 0.5f * through), 1.0f, cut, 0.9f);
+        ++m_sirensHeard;
+    } else {
+        aim(m_twSirenNear, listener, 0.0f, 1.0f, 20000.0f, -1.0f);
+        aim(m_twSirenFar, listener, 0.0f, 1.0f, 20000.0f, -1.0f);
+    }
+}
+
+void WorldAudio::tornadoEvents(const std::vector<weather::TornadoEvent>& events, const glm::vec3& listener, const glm::vec3& right)
+{
+    int winddowns = 0;
+    for (const weather::TornadoEvent& e : events) {
+        if (e.kind != weather::TornadoEvent::Kind::SirensOff || winddowns > 0)
+            continue;
+        const float d = glm::length(glm::vec2(e.position.x - listener.x, e.position.z - listener.z));
+        if (d > 2500.0f)
+            continue;
+        ++winddowns;
+        oneShot(m_sirenWinddown, e.position + glm::vec3(0.0f, 15.0f, 0.0f), 1.1f, 1.0f, listener, right, 900.0f);
+    }
+}
+
+void WorldAudio::phoneAlert()
+{
+    if (m_phoneAlert.empty())
+        return;
+    redline::audio::OneShotVoice::Params p;
+    p.gain = 0.9f;
+    p.pan = 0.15f;
+    m_device.add(std::make_shared<redline::audio::OneShotVoice>(m_phoneAlert[0], p));
+}
+
 void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3& listener, const glm::vec3& right, float dt)
 {
     // A collapse throws off hundreds of events a second: play the loudest
@@ -810,6 +915,7 @@ void WorldAudio::weatherSounds(const Simulation& sim, const glm::vec3& listener,
     set(m_rainRoof, inCar ? smooth(0.3f, 25.0f, rate) * 1.1f : 0.0f, 20000.0f);
     set(m_rainWindow, indoors ? smooth(0.3f, 25.0f, rate) * 0.8f : 0.0f, 20000.0f);
     set(m_stormWind, smooth(8.0f, 24.0f, wind) * (0.9f + 0.4f * here.gustFront) * through, cutoff);
+    tornadoSounds(sim, listener, right, through, cutoff);
     // Thunder: each flash's crack and roll reaches us at the speed of sound.
     const float now = wx.clock();
     if (m_thunderClock < 0.0f || now < m_thunderClock)

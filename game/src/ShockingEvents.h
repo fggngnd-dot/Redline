@@ -29,6 +29,7 @@ enum class Shock : uint8_t {
     Injured,       // someone hurt on the ground
     DeadBody,
     CarFire,
+    Tornado,       // a tornado in sight (most run for cover; some film it)
     Count
 };
 

@@ -109,7 +109,10 @@ glm::vec3 Downed::top() const
     return foot() + glm::vec3(dir.x * std::sin(angle), std::cos(angle), dir.y * std::sin(angle)) * len;
 }
 
-StormDamage::StormDamage(std::shared_ptr<const World> world) : m_world(std::move(world)) {}
+StormDamage::StormDamage(std::shared_ptr<const World> world)
+    : m_world(std::move(world)), m_tornado(std::make_unique<TornadoSystem>(m_world))
+{
+}
 
 StormDamage::~StormDamage() = default;
 
@@ -154,7 +157,7 @@ glm::vec2 StormDamage::windAt(const WeatherSystem& weather, const glm::vec3& p) 
         const float f = 1.0f - (d / g.radius) * (d / g.radius);
         v += g.dir * (g.speed * f);
     }
-    return v;
+    return v + m_tornado->windAt(glm::vec2(p.x, p.z));
 }
 
 bool StormDamage::onRoad(glm::vec2 p) const
@@ -189,6 +192,8 @@ StormDamage::BlockCache& StormDamage::block(int bx, int bz)
         b.bz = bz;
         fill(b);
         b.checkedAt = m_time;
+        if (!m_tornado->track().empty())
+            applyTrack(b);
     }
     b.usedAt = m_time;
     return b;
@@ -288,6 +293,9 @@ void StormDamage::checkBlock(BlockCache& b, const WeatherSystem& weather)
     for (const ForcedGust& g : m_gusts)
         if (glm::length(c - g.centre) < g.radius + w.pitch())
             gusty = true;
+    for (const Tornado& t : m_tornado->tornadoes())
+        if (glm::length(c - t.pos) < t.damageRadius * 4.0f + w.pitch())
+            gusty = true;
     const float speed0 = glm::length(blockWind);
     m_stats.windMax = std::max(m_stats.windMax, speed0);
     if (!gusty && speed0 < 18.0f)
@@ -315,6 +323,7 @@ void StormDamage::checkBlock(BlockCache& b, const WeatherSystem& weather)
                 if (d < g.radius)
                     v += g.dir * (g.speed * (1.0f - (d / g.radius) * (d / g.radius)));
             }
+            v += m_tornado->windAt(glm::vec2(k.base.x, k.base.z));
         }
         const float speed = glm::length(v) / k.strength;
         const float chance = k.kind == DownKind::Pole ? poleFailChance(speed, dtb) : treeFailChance(speed, dtb, soak);
@@ -333,6 +342,62 @@ void StormDamage::checkBlock(BlockCache& b, const WeatherSystem& weather)
         else if (standing(k))
             fall(k, f.dir, f.uprooted);
     }
+}
+
+void StormDamage::applyTrack(BlockCache& b)
+{
+    const TornadoSystem& tor = *m_tornado;
+    const size_t events = m_events.size();
+    for (size_t i = 0; i < b.items.size(); ++i) {
+        const Candidate k = b.items[i];
+        if (!standing(k))
+            continue;
+        const glm::vec2 p(k.base.x, k.base.z);
+        float seconds = 0.0f;
+        const float peak = tor.trackPeakAt(p, 25.0f * k.strength, &seconds);
+        if (peak < 25.0f || seconds <= 0.0f)
+            continue;
+        const float speed = peak / k.strength;
+        const float chance = k.kind == DownKind::Pole ? poleFailChance(speed, seconds) : treeFailChance(speed, seconds);
+        if (unit() >= chance)
+            continue;
+        // Which way: the vortex's wind where it was strongest (round the track, toward its left as it passed).
+        glm::vec2 dir(1.0f, 0.0f);
+        float best = 1e9f;
+        for (const TrackStep& st : tor.track()) {
+            const glm::vec2 mid = (st.a + st.b) * 0.5f;
+            const float d = glm::length(p - mid);
+            if (d < best) {
+                best = d;
+                Tornado t;
+                t.pos = mid;
+                t.vel = st.vel;
+                t.vmax = st.vmax;
+                t.coreRadius = st.coreRadius;
+                t.damageRadius = st.radius;
+                t.age = 60.0f;
+                t.life = 300.0f;
+                const glm::vec2 v = t.windAt(p);
+                if (glm::length(v) > 0.1f)
+                    dir = glm::normalize(v);
+            }
+        }
+        if (k.kind == DownKind::Pole) {
+            fallPole(k.site, dir);
+        } else {
+            fall(k, dir, unit() < 0.3f);
+        }
+    }
+    // It all came down while nobody was here: lying where it fell, nothing heard.
+    m_loading = true;
+    for (Downed& d : m_downed)
+        if (!d.landed && d.since <= 0.0f) {
+            d.restChecked = true;
+            land(d);
+        }
+    m_loading = false;
+    m_events.resize(events);
+    makeJobs();
 }
 
 void StormDamage::fall(const Candidate& c, glm::vec2 dir, bool uprooted)
@@ -697,6 +762,8 @@ std::vector<power::BlackoutZone> StormDamage::outages() const
 void StormDamage::step(float dt, const WeatherSystem& weather, const glm::vec3& focus, const glm::vec3& viewer)
 {
     m_time += dt;
+    m_tornado->enabled = enabled;
+    m_tornado->step(dt, weather, clockHours);
     m_stats.checked = 0;
     for (ForcedGust& g : m_gusts)
         g.seconds -= dt;
@@ -938,10 +1005,12 @@ void StormDamage::clear()
     m_gusts.clear();
     m_queue.clear();
     m_events.clear();
+    m_tornado->clear();
 }
 
 void StormDamage::save(std::ostream& f) const
 {
+    m_tornado->save(f);
     for (const Downed& d : m_downed)
         f << "sdown " << int(d.kind) << ' ' << d.key << ' ' << d.base.x << ' ' << d.base.y << ' ' << d.base.z << ' ' << d.dir.x << ' '
           << d.dir.y << ' ' << d.pivot << ' ' << d.rest << ' ' << int(d.uprooted) << ' ' << d.since << '\n';
@@ -955,6 +1024,8 @@ void StormDamage::save(std::ostream& f) const
 
 bool StormDamage::loadLine(const std::string& line)
 {
+    if (m_tornado->loadLine(line))
+        return true;
     std::istringstream in(line);
     std::string tag;
     in >> tag;

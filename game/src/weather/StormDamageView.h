@@ -31,6 +31,11 @@ public:
     void draw(const StormDamage& damage, const trees::TreeLibrary& library, const glm::vec3& viewPos,
               std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights);
     void clear();
+    // Tornadoes (SD2): the condensation funnel down from the cloud base, the debris cloud whirling at its
+    // foot, boards and shingles orbiting in it. `cloudBase` m above the ground.
+    void drawTornadoes(const TornadoSystem& tornadoes, const glm::vec3& viewPos, float cloudBase,
+                       std::vector<redline::MeshInstance>& out) const;
+    size_t tornadoPuffs() const { return m_tornadoPuffs; }
 
     // The rotation that tips something standing on its origin over by `angle` toward `dir`.
     static glm::mat3 tipOver(glm::vec2 dir, float angle);
@@ -66,6 +71,9 @@ private:
     std::vector<Bit> m_bits;
     std::vector<Flash> m_flashes;
     glm::vec3 m_wind{0.0f};
+    float m_clock = 0.0f;
+    mutable size_t m_tornadoPuffs = 0;
+    std::unique_ptr<redline::Mesh> m_funnelPuff, m_debrisPuff, m_wallPuff, m_board;
     uint32_t m_seed = 7;
 };
 

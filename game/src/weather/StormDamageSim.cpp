@@ -4,7 +4,11 @@
 
 #include "Simulation.h"
 
+#include "Cars.h"
+#include "Pedestrians.h"
 #include "Player.h"
+#include "ShockingEvents.h"
+#include "body/Body.h"
 #include "weather/StormDamage.h"
 
 #include <Jolt/Jolt.h>
@@ -17,6 +21,8 @@
 #include <glm/gtc/quaternion.hpp>
 
 namespace sandbox {
+
+using namespace redline::physics;
 
 namespace {
 
@@ -46,6 +52,7 @@ void Simulation::stepStormDamage()
     if (!m_storm)
         return;
     m_storm->enabled = stormDamageEnabled;
+    m_storm->clockHours = m_body->clock();
     const glm::vec3 focus = m_playerCar ? m_playerCar->current.position : m_player->feet();
     m_storm->step(kStep, *m_weather, focus, focus);
 
@@ -129,6 +136,119 @@ void Simulation::stepStormDamage()
         m_stormEvents.push_back(e);
     if (m_stormEvents.size() > 256)
         m_stormEvents.erase(m_stormEvents.begin(), m_stormEvents.end() - 256);
+    stepTornadoes();
+}
+
+void Simulation::stepTornadoes()
+{
+    const weather::TornadoSystem& tor = m_storm->tornadoes();
+    for (const weather::TornadoEvent& e : m_storm->takeTornadoEvents())
+        m_tornadoEvents.push_back(e);
+    if (m_tornadoEvents.size() > 128)
+        m_tornadoEvents.erase(m_tornadoEvents.begin(), m_tornadoEvents.end() - 128);
+    if (tor.tornadoes().empty())
+        return;
+    JPH::BodyInterface& bi = m_physics->bodies();
+    const float rho = 1.2f; // kg/m3
+    auto windAt = [&](const glm::vec3& p) { return m_storm->tornadoes().windAt(glm::vec2(p.x, p.z)); };
+    auto liftAt = [&](const glm::vec3& p) {
+        float w = 0.0f;
+        for (const weather::Tornado& t : tor.tornadoes())
+            w += t.liftAt(glm::vec2(p.x, p.z));
+        return w;
+    };
+    auto near = [&](const glm::vec3& p) {
+        for (const weather::Tornado& t : tor.tornadoes())
+            if (glm::length(glm::vec2(p.x, p.z) - t.pos) < t.damageRadius * 3.0f + 30.0f)
+                return true;
+        return false;
+    };
+
+    // Cars: drag across their side, lift over the roof and the updraft under the floor. A car
+    // shrugs off an EF0, slides in an EF2's core, and an EF3's lifts and rolls it (as surveys find).
+    for (const auto& car : m_cars->cars()) {
+        if (!car->vehicle || !near(car->current.position))
+            continue;
+        const JPH::BodyID body = car->vehicle->body();
+        const glm::vec3 v = toGlm(bi.GetLinearVelocity(body));
+        const glm::vec2 w = windAt(car->current.position);
+        const glm::vec2 rel = w - glm::vec2(v.x, v.z);
+        const float speed = glm::length(rel);
+        if (speed < 15.0f)
+            continue;
+        const float side = 6.5f, top = 8.0f;
+        const glm::vec2 drag = rel * (0.5f * rho * 1.0f * side * speed);
+        const float up = 0.5f * rho * 0.35f * top * speed * speed + 0.5f * rho * 1.0f * top * liftAt(car->current.position) *
+                                                                         liftAt(car->current.position);
+        // Pushed a little above its middle: it rocks onto two wheels before it goes.
+        bi.AddForce(body, JPH::Vec3(drag.x, up, drag.y), toJolt(car->current.position + glm::vec3(0.0f, 0.5f, 0.0f)));
+    }
+    // Loose props (bins, signs, cones) fly.
+    for (const Prop& p : m_props) {
+        const glm::vec3 pos = toGlm(bi.GetPosition(p.body));
+        if (!near(pos))
+            continue;
+        const glm::vec2 rel = windAt(pos) - glm::vec2(toGlm(bi.GetLinearVelocity(p.body)).x, toGlm(bi.GetLinearVelocity(p.body)).z);
+        const float speed = glm::length(rel);
+        if (speed < 12.0f)
+            continue;
+        const float area = 0.6f;
+        const float lift = liftAt(pos);
+        bi.AddForce(p.body, JPH::Vec3(rel.x * 0.5f * rho * area * speed, 0.5f * rho * area * lift * lift, rel.y * 0.5f * rho * area * speed));
+    }
+    // People out in it are knocked flat (EF1 and up), and the debris in the air hurts.
+    for (auto& pp : m_peds->people()) {
+        Pedestrian& p = *pp;
+        if (p.hidden || p.state == Pedestrian::State::Ragdoll || p.state == Pedestrian::State::Down || !near(p.position))
+            continue;
+        const glm::vec2 w = windAt(p.position);
+        const float speed = glm::length(w);
+        auto it = m_tornadoKnocked.find(p.id);
+        if (speed < 36.0f || (it != m_tornadoKnocked.end() && m_time - it->second < 5.0f))
+            continue;
+        m_tornadoKnocked[p.id] = m_time;
+        const float lift = liftAt(p.position);
+        m_peds->injure(p, glm::vec3(w.x, std::min(lift * 0.5f, 12.0f), w.y) * 0.35f, std::clamp((speed - 36.0f) / 40.0f, 0.15f, 1.0f));
+    }
+    if (m_tornadoKnocked.size() > 512)
+        m_tornadoKnocked.clear();
+    // The player: on foot, it staggers then floors him; debris cuts him up. In a car, it's the car's problem.
+    m_tornadoHurt = std::max(m_tornadoHurt - kStep, 0.0f);
+    if (!m_playerCar && m_player->state() == Player::State::OnFoot) {
+        const glm::vec3 me = m_player->feet();
+        const glm::vec2 w = windAt(me);
+        const float speed = glm::length(w);
+        if (speed > 40.0f && m_tornadoHurt <= 0.0f) {
+            const float lift = liftAt(me);
+            m_player->knockDown(glm::vec3(w.x, std::min(2.0f + lift * 0.4f, 14.0f), w.y) * 0.4f);
+            m_tornadoHurt = 3.0f;
+        } else if (speed > 30.0f && m_tornadoHurt <= 0.0f) {
+            motion::Hit hit;
+            hit.kind = motion::Hit::Kind::Blast;
+            hit.bone = Chest;
+            hit.impulse = glm::vec3(w.x, 0.0f, w.y) * 2.0f;
+            m_player->stagger(hit);
+            m_tornadoHurt = 1.5f;
+        }
+    }
+    if (!godMode && m_wastedTimer <= 0.0f && m_bustedTimer <= 0.0f) {
+        const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+        const float speed = glm::length(windAt(me));
+        // Debris: wood, glass, gravel at highway speeds (in a car the glass goes first).
+        if (speed > 38.0f)
+            changeHealth(-(speed - 38.0f) * (m_playerCar ? 0.08f : 0.25f) * kStep);
+    }
+    // People round about see it coming (or hear it: the roar carries).
+    m_tornadoShockIn -= kStep;
+    if (m_tornadoShockIn <= 0.0f) {
+        m_tornadoShockIn = 1.0f;
+        const glm::vec3 me = m_player->feet();
+        for (const weather::Tornado& t : tor.tornadoes()) {
+            if (glm::length(glm::vec2(me.x, me.z) - t.pos) > 1500.0f)
+                continue;
+            m_peds->shock(Shock::Tornado, glm::vec3(t.pos.x, me.y, t.pos.y), 0x7A000000u | t.id);
+        }
+    }
 }
 
 void Simulation::stormObstacles(std::vector<TrafficObstacle>& out) const

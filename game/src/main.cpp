@@ -200,6 +200,7 @@
 #include <utility>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace {
 
@@ -311,6 +312,9 @@ bool writeRadioDemo(const std::string& path)
 //   --gust X Z SPEED [R]       storm damage: a downburst of SPEED m/s at world X Z (radius R m, default 220) for three minutes
 //   --fell-tree FRAME          storm damage: at FRAME the nearest tree to the player comes down (lands at once)
 //   --fell-pole FRAME          storm damage: at FRAME the nearest utility pole comes down with its wires (lands at once)
+//   --tornado X Z EF [SECS]    a tornado (EF 0-5) touches down at world X Z under a supercell, warned for, lasting SECS
+//                              (default: as long as its rating's track), moving east-north-east
+//   --sirens                   sound the outdoor warning sirens from the start (the monthly test)
 //   --month M                  the month the weather plays to, 1..12 (default: the season setting;
 //                              screenshots: July)
 //   --date MM-DD               a fixed date instead (winter S1), e.g. --date 01-20
@@ -548,6 +552,9 @@ struct Options {
     long fellTreeAt = -1;      // --fell-tree FRAME (storm damage)
     long fellPoleAt = -1;      // --fell-pole FRAME
     bool gust = false;         // --gust X Z SPEED [R]
+    bool tornado = false;      // --tornado X Z EF [SECS]
+    float tornadoAt[4] = {0.0f, 0.0f, 2.0f, -1.0f};
+    bool sirens = false;       // --sirens
     float gustAt[4] = {0.0f, 0.0f, 45.0f, 220.0f};
     long fellAt = -1;          // --fell-trees FRAME: bring down the trees 45 m ahead of the view (falling across it)
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
@@ -1151,6 +1158,15 @@ Options parseOptions(int argc, char** argv)
             o.gustAt[2] = std::strtof(argv[++i], nullptr);
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.gustAt[3] = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--tornado") && i + 3 < argc) {
+            o.tornado = true;
+            o.tornadoAt[0] = std::strtof(argv[++i], nullptr);
+            o.tornadoAt[1] = std::strtof(argv[++i], nullptr);
+            o.tornadoAt[2] = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.tornadoAt[3] = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--sirens")) {
+            o.sirens = true;
         } else if (!std::strcmp(argv[i], "--fell-tree") && i + 1 < argc) {
             o.fellTreeAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--fell-pole") && i + 1 < argc) {
@@ -1717,6 +1733,7 @@ int run(int argc, char** argv)
     sandbox::weather::LakeIceView lakeIceView;     // winter S5: ice on the water
     sandbox::destruction::DestructionView destructionView;
     sandbox::weather::StormDamageView stormView; // trees, poles and wires a storm brought down
+    std::unordered_set<uint32_t> weaAlerted;      // tornado warnings this phone has already alerted for
     sandbox::fuel::FuelView fuelView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
@@ -2955,6 +2972,28 @@ int run(int argc, char** argv)
                               g.dir = glm::length(glm::vec2(w.x, w.z)) > 0.5f ? glm::normalize(glm::vec2(w.x, w.z)) : glm::vec2(1.0f, 0.0f);
                               sim.stormDamage().addGust(g);
                               frontEnd.dev().notify("Downburst: 50 m/s for three minutes");
+                          });
+            dev.addButton("WORLD", "Tornado touches down 700 m west of me (EF2)",
+                          "A supercell builds overhead, the warning goes out (phone alert, sirens) and an EF2 tornado drops "
+                          "700 m to the west, heading east-north-east toward you at 30 mph.", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              const glm::vec2 at(me.x - 700.0f, me.z + 200.0f);
+                              sim.weather().spawnSupercellOver(at, 0.95f, glm::vec2(13.0f, -4.0f));
+                              sim.stormDamage().tornadoes().spawn(at, 2, glm::vec2(13.0f, -4.0f), true);
+                              frontEnd.dev().notify("Tornado on the ground: EF2, 700 m west");
+                          });
+            dev.addButton("WORLD", "Tornado warning here (radar-indicated)",
+                          "A supercell with rotation overhead and a tornado warning for it: phones alert, sirens sound. "
+                          "Whether it drops a tornado is up to the storm (about three in ten do).", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              sim.weather().spawnStorm(glm::vec2(me.x - 2500.0f, me.z), sandbox::weather::CellKind::Supercell, 0.9f);
+                              sim.stormDamage().tornadoes().warn(glm::vec2(me.x - 2500.0f, me.z), glm::vec2(13.0f, -4.0f));
+                              frontEnd.dev().notify("Tornado warning issued");
+                          });
+            dev.addButton("WORLD", "Sound the tornado sirens (test)", "Every outdoor warning siren in the city, three minutes, like the monthly test.",
+                          [&] {
+                              sim.stormDamage().tornadoes().soundSirens(-1, sandbox::weather::TornadoSystem::kSirenSeconds, true);
+                              frontEnd.dev().notify("Sirens sounding");
                           });
             dev.addButton("WORLD", "Set the nearest building on fire",
                           "A fire starts in the nearest room of the nearest house or walk-up (within 40 m). It grows room by room; "
@@ -4826,6 +4865,15 @@ int run(int argc, char** argv)
             g.dir = glm::length(glm::vec2(w.x, w.z)) > 0.5f ? glm::normalize(glm::vec2(w.x, w.z)) : glm::vec2(1.0f, 0.0f);
             sim.stormDamage().addGust(g);
         }
+        if (frame == 0 && opt.tornado) {
+            const glm::vec2 at(opt.tornadoAt[0], opt.tornadoAt[1]);
+            const glm::vec2 motion = sim.weather().spawnSupercellOver(at, 0.95f, glm::vec2(13.0f, -4.0f));
+            sim.stormDamage().tornadoes().spawn(at, int(opt.tornadoAt[2]), motion, true, opt.tornadoAt[3]);
+            if (opt.screenshots.size() > 0)
+                sim.stormDamage().tornadoes().age(40.0f); // screenshots: already on the ground, funnel down
+        }
+        if (frame == 0 && opt.sirens)
+            sim.stormDamage().tornadoes().soundSirens(-1, sandbox::weather::TornadoSystem::kSirenSeconds, true);
         if (frame == opt.fellTreeAt || frame == opt.fellPoleAt) {
             const glm::vec3 me = sim.player().feet();
             const bool ok = frame == opt.fellTreeAt ? sim.stormDamage().fellNearestTree(me, 120.0f)
@@ -4854,6 +4902,33 @@ int run(int argc, char** argv)
         destructionView.addEvents(destructionEvents);
         const std::vector<sandbox::weather::StormEvent> stormEvents = sim.takeStormEvents();
         stormView.addEvents(stormEvents);
+        const std::vector<sandbox::weather::TornadoEvent> tornadoEvents = sim.takeTornadoEvents();
+        {
+            // Wireless Emergency Alerts: a phone in a warning's polygon gets it once (and again if it's
+            // upgraded to a confirmed tornado), including on driving into one later.
+            const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+            for (const sandbox::weather::TornadoEvent& e : tornadoEvents) {
+                using TK = sandbox::weather::TornadoEvent::Kind;
+                if (e.kind == TK::WarningUpgraded)
+                    weaAlerted.erase(e.id);
+                if (e.kind == TK::Warning || e.kind == TK::WarningUpgraded || e.kind == TK::Touchdown || e.kind == TK::Lifted) {
+                    char msg[160];
+                    std::snprintf(msg, sizeof msg, "Tornado: %s %u at %.0f %.0f%s",
+                                  e.kind == TK::Warning ? "warning" : e.kind == TK::WarningUpgraded ? "warning upgraded to observed"
+                                  : e.kind == TK::Touchdown ? "touchdown" : "lifted", e.id, e.position.x, e.position.z,
+                                  e.kind == TK::Touchdown ? (" EF" + std::to_string(int(e.strength))).c_str() : "");
+                    redline::log::info(msg);
+                }
+            }
+            for (const sandbox::weather::TornadoWarning* w : sim.stormDamage().tornadoes().warningsAt(glm::vec2(me.x, me.z))) {
+                if (weaAlerted.count(w->id) || !sim.stormDamage().tornadoes().clockKnown())
+                    continue;
+                weaAlerted.insert(w->id);
+                phone.notify("Emergency Alert", w->alertText());
+                worldAudio.phoneAlert();
+                redline::log::info("Emergency alert: " + w->alertText());
+            }
+        }
         {
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
                               sim.player().state() == sandbox::Player::State::OnFoot;
@@ -5865,6 +5940,7 @@ int run(int argc, char** argv)
             trees.bump(*world.world, movers, environment.time);
             trees.draw(*world.world, streamer, viewPos, instances, environment.time, forcedWind);
             stormView.draw(sim.stormDamage(), trees.library(), viewPos, instances, &renderer.localLights);
+            stormView.drawTornadoes(sim.stormDamage().tornadoes(), viewPos, sim.weather().at(viewPos).cloudBase, instances);
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
             undergrowth.draw(viewPos, instances, environment.time, forcedWind);
@@ -6434,6 +6510,7 @@ int run(int argc, char** argv)
             }
             worldAudio.destruction(crumbles, viewPos, right, paused ? 0.0f : dt);
             worldAudio.stormDamage(stormEvents, viewPos, right);
+            worldAudio.tornadoEvents(tornadoEvents, viewPos, right);
             std::vector<sandbox::fuel::FuelEvent> fuelEvents = sim.takeFuelEvents();
             for (const sandbox::fuel::FuelEvent& e : fuelEvents) {
                 using FK = sandbox::fuel::FuelEvent::Kind;

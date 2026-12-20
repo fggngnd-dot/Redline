@@ -30,6 +30,7 @@
 #include "PowerLines.h"
 #include "power/PowerGrid.h"
 #include "trees/Species.h"
+#include "weather/Tornadoes.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -166,6 +167,12 @@ public:
     const std::vector<DownedSpan>& spans() const { return m_spans; }
     const std::vector<StormJob>& jobs() const { return m_jobs; }
     std::vector<StormEvent> takeEvents() { return std::exchange(m_events, {}); }
+    // Tornadoes, their warnings and the sirens (SD2): stepped with the rest.
+    TornadoSystem& tornadoes() { return *m_tornado; }
+    const TornadoSystem& tornadoes() const { return *m_tornado; }
+    std::vector<TornadoEvent> takeTornadoEvents() { return m_tornado->takeEvents(); }
+    // The game clock (hours since day 1, a Monday): the warnings' times, the monthly siren test.
+    double clockHours = 8.0;
     // Areas (world xz) whose chunks must be built again: something baked there fell or went back up.
     std::vector<std::pair<glm::vec2, glm::vec2>> takeRebuilds() { return std::exchange(m_rebuilds, {}); }
     // The streets with no power because of wires down (for PowerGrid::setLineOutages).
@@ -271,8 +278,11 @@ private:
     bool onRoad(glm::vec2 p) const;
     float unit();
     void rebuildAround(glm::vec3 p, float r);
+    // A block first loaded after a tornado went through it: what its track would have brought down there is down.
+    void applyTrack(BlockCache& b);
 
     std::shared_ptr<const World> m_world;
+    std::unique_ptr<TornadoSystem> m_tornado;
     std::unordered_map<uint64_t, BlockCache> m_blocks;
     std::vector<uint64_t> m_queue; // blocks round the focus still to check this pass
     std::vector<Downed> m_downed;

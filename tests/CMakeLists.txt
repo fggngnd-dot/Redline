@@ -143,6 +143,8 @@ add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
 add_executable(RedlineStormDamageChecks StormDamageChecks.cpp)
 target_link_libraries(RedlineStormDamageChecks PRIVATE RedlineGame)
+add_executable(RedlineTornadoChecks TornadoChecks.cpp)
+target_link_libraries(RedlineTornadoChecks PRIVATE RedlineGame)
 add_executable(RedlineWinterChecks WinterChecks.cpp)
 target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 # Winter S5: ice on the lake, the harbours and the river (growth, loads,

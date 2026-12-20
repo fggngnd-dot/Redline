@@ -128,6 +128,13 @@ const char* cellKindName(CellKind k)
     return int(k) < int(CellKind::Count) ? names[int(k)] : "?";
 }
 
+glm::vec2 Cell::updraft() const
+{
+    const glm::vec2 d = glm::length(vel) > 0.01f ? glm::normalize(vel) : glm::vec2(1.0f, 0.0f);
+    const glm::vec2 right(-d.y, d.x);
+    return pos + (-0.3f * d + 0.18f * right) * radius;
+}
+
 float Cell::strength() const
 {
     // Cumulus stage (towers growing, little rain) -> mature (heaviest rain,
@@ -656,6 +663,16 @@ void WeatherSystem::spawnStorm(glm::vec2 p, CellKind kind, float severity)
     m_cells.push_back(c);
 }
 
+glm::vec2 WeatherSystem::spawnSupercellOver(glm::vec2 p, float severity, glm::vec2 motion)
+{
+    spawnStorm(p, CellKind::Supercell, severity);
+    Cell& c = m_cells.back();
+    if (glm::length(motion) > 0.5f)
+        c.vel = motion;
+    c.pos += p - c.updraft();
+    return c.vel;
+}
+
 void WeatherSystem::setRegime(Regime r, bool instant)
 {
     if (instant) {
@@ -1073,6 +1090,24 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
         cover = s * smooth(1.7f * r, 0.8f * r, dist);
         tower = (c.kind == CellKind::Shower ? 0.4f : 1.0f) * s * smooth(1.3f * r, 0.4f * r, dist);
         rain = c.peakRain * rainStage * s * std::exp(-(dist / (0.55f * r)) * (dist / (0.55f * r))) * lumpy;
+        if (c.kind == CellKind::Supercell) {
+            // A classic supercell isn't a disc of rain. The core (rain and hail) falls ahead and
+            // left of its motion; the updraft on the rear flank is rain-free (the dark flat base
+            // with the wall cloud), and the rear-flank downdraft wraps a thin curtain of rain round
+            // it: the hook. That's where tornadoes come down, and why chasers can see them from
+            // the south and west while the north and east get the rain and hail.
+            const glm::vec2 right(-move.y, move.x);
+            const glm::vec2 core = c.pos + (0.25f * move - 0.15f * right) * r;
+            const float cd = glm::length(p - core);
+            const glm::vec2 du = p - c.updraft();
+            const float ud = glm::length(du);
+            const float base = std::exp(-(ud / (0.13f * r)) * (ud / (0.13f * r)));
+            const float ringR = 0.17f * r, ringW = 0.045f * r;
+            const float wrap = ud > 1.0f ? smooth(-0.6f, 0.5f, glm::dot(du / ud, right - move)) : 0.0f;
+            const float hook = std::exp(-((ud - ringR) / ringW) * ((ud - ringR) / ringW)) * wrap;
+            const float main = std::exp(-(cd / (0.45f * r)) * (cd / (0.45f * r)));
+            rain = c.peakRain * rainStage * s * (std::max(main * (1.0f - 0.97f * base), 0.25f * hook)) * lumpy;
+        }
         sev = c.severity * s * smooth(1.6f * r, 0.5f * r, dist);
         // The anvil: high flat cloud spreading downwind (and the light rain under it as the storm dies).
         if (c.kind != CellKind::Shower) {

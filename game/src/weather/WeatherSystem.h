@@ -79,6 +79,9 @@ struct Cell {
     // thunderstorm life cycle, cumulus stage, mature, dissipating.
     float strength() const;
     bool line() const { return kind == CellKind::LakeBand || kind == CellKind::Front || kind == CellKind::SquallLine; }
+    // A supercell's main updraft: on its rear flank, right of its motion, under the rain-free base
+    // and wall cloud. Where its tornado forms; the heavy rain and hail fall ahead and left of it.
+    glm::vec2 updraft() const;
 };
 
 // The weather at one place.
@@ -231,6 +234,9 @@ public:
     void setRegime(Regime r, bool instant);
     // A storm right here (dev menu "Storm on me", --storm-here): a mature cell over `p`.
     void spawnStorm(glm::vec2 p, CellKind kind = CellKind::Thunderstorm, float severity = 0.8f);
+    // A mature supercell placed so its updraft (where tornadoes form) is over p, moving with motion
+    // (or the steering wind if that's zero); returns its motion.
+    glm::vec2 spawnSupercellOver(glm::vec2 p, float severity = 0.95f, glm::vec2 motion = glm::vec2(0.0f));
     // Set the ground's water to what the current rain would leave after a
     // while (screenshots, a storm placed by hand, a loaded mission start).
     void settleGround();

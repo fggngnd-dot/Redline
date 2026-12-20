@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -18,6 +20,13 @@ using redline::Material;
 using redline::MeshBuilder;
 
 namespace {
+
+float smooth(float a, float b, float x)
+{
+    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 
 const glm::vec3 kWood{0.26f, 0.2f, 0.15f};
 const glm::vec3 kArm{0.3f, 0.25f, 0.19f};
@@ -184,6 +193,29 @@ StormDamageView::StormDamageView()
         mb.ellipsoid(glm::vec3(0.0f), glm::vec3(0.5f), {0.36f, 0.32f, 0.26f}, Material::Plain, 8, 6);
         m_dust = std::make_unique<redline::Mesh>(mb.data());
     }
+    {
+        // Soft see-through puffs (the renderer's smoke flag): the funnel's grey condensation and the
+        // brown debris cloud of dirt, wood and insulation at its foot.
+        MeshBuilder mb;
+        mb.ellipsoid(glm::vec3(0.0f), glm::vec3(1.0f), {0.30f, 0.31f, 0.33f}, Material::Plain, 12, 8);
+        m_funnelPuff = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        mb.ellipsoid(glm::vec3(0.0f), glm::vec3(1.0f, 0.8f, 1.0f), {0.27f, 0.22f, 0.17f}, Material::Plain, 12, 8);
+        m_debrisPuff = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb; // the wall cloud: the storm's dark base
+        mb.ellipsoid(glm::vec3(0.0f), glm::vec3(1.0f), {0.20f, 0.21f, 0.22f}, Material::Plain, 12, 8);
+        m_wallPuff = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        // A board, a sheet of siding or a shingle: what's flying round in it.
+        MeshBuilder mb;
+        mb.box(glm::vec3(-0.6f, -0.02f, -0.1f), glm::vec3(0.6f, 0.02f, 0.1f), {0.33f, 0.26f, 0.18f}, Material::Plain, true);
+        m_board = std::make_unique<redline::Mesh>(mb.data());
+    }
 }
 
 StormDamageView::~StormDamageView() = default;
@@ -261,6 +293,7 @@ void StormDamageView::addEvents(const std::vector<StormEvent>& events)
 void StormDamageView::update(float dt, const glm::vec3& wind)
 {
     m_wind = wind;
+    m_clock += dt;
     for (Bit& b : m_bits) {
         b.age += dt;
         switch (b.kind) {
@@ -294,6 +327,100 @@ const redline::Mesh* StormDamageView::streetTree(const Downed& d)
     const redline::Mesh* m = mesh.get();
     m_streetTrees[d.key] = std::move(mesh);
     return m;
+}
+
+void StormDamageView::drawTornadoes(const TornadoSystem& tornadoes, const glm::vec3& viewPos, float cloudBase,
+                                    std::vector<redline::MeshInstance>& out) const
+{
+    m_tornadoPuffs = 0;
+    constexpr float kSmoke = 32.0f + 256.0f;
+    const float H = std::clamp(cloudBase, 300.0f, 1500.0f);
+    for (const Tornado& t : tornadoes.tornadoes()) {
+        const float dist = glm::length(glm::vec2(viewPos.x, viewPos.z) - t.pos);
+        if (dist > 9000.0f)
+            continue;
+        const float s = t.strength();
+        const float f = t.funnel();
+        const float rope = std::clamp((t.age / std::max(t.life, 1.0f) - 0.78f) / 0.22f, 0.0f, 1.0f);
+        const glm::vec2 motion = glm::length(t.vel) > 0.1f ? glm::normalize(t.vel) : glm::vec2(1.0f, 0.0f);
+        const float ground = t.ground; // the funnel's foot
+        // Wedges are wide and dark, ropes thin and pale; a young funnel is only part way down.
+        const float rBase = std::max(t.coreRadius * (0.7f - 0.5f * rope), 4.0f);
+        const float rTop = std::max(rBase * 2.5f, 90.0f + 60.0f * float(t.ef)) * (1.0f - 0.6f * rope);
+        const float lowest = H * (1.0f - f);
+        static const bool logIt = std::getenv("REDLINE_TORNADO_LOG") != nullptr;
+        if (logIt)
+            std::fprintf(stderr, "[tornado] at %.0f %.0f ground %.1f dist %.0f strength %.2f funnel %.2f rBase %.0f rTop %.0f H %.0f\n",
+                         t.pos.x, t.pos.y, ground, dist, s, f, rBase, rTop, H);
+        const int levels = dist < 2500.0f ? 46 : 24;
+        for (int i = 0; i < levels; ++i) {
+            const float u = (float(i) + 0.5f) / float(levels); // 0 ground .. 1 cloud base
+            const float h = u * H;
+            if (h < lowest)
+                continue;
+            // The axis: trailing behind aloft, more as it ropes out, snaking.
+            const float trail = t.lean * h * (0.35f + 0.65f * u);
+            const glm::vec2 snake(std::sin(h * 0.011f + m_clock * 0.35f + float(t.seed & 63u)) * (8.0f + 60.0f * rope) * u,
+                                  std::cos(h * 0.008f + m_clock * 0.27f) * (6.0f + 40.0f * rope) * u);
+            const glm::vec2 axis = t.pos - motion * trail + snake;
+            const float r = rBase + (rTop - rBase) * std::pow(u, 1.8f);
+            const int around = r > 30.0f ? 4 : 3;
+            for (int k = 0; k < around; ++k) {
+                const float a = float(k) * 6.2832f / float(around) + m_clock * (1.2f + 2.0f / std::max(r / 20.0f, 0.5f)) + h * 0.02f;
+                const glm::vec3 at(axis.x + std::cos(a) * r * 0.45f, ground + h, axis.y + std::sin(a) * r * 0.45f);
+                const float size = r * 0.85f;
+                const float op = std::clamp(0.85f * (0.5f + 0.5f * s) * smooth(lowest, lowest + 40.0f, h) * (1.0f - 0.35f * rope), 0.0f, 0.9f);
+                out.push_back({m_funnelPuff.get(), glm::mat3(size, 0, 0, 0, size * 1.1f, 0, 0, 0, size), at, glm::vec4(op, 0, 0, kSmoke)});
+                ++m_tornadoPuffs;
+            }
+        }
+        // The wall cloud: the storm's base lowered round the updraft, a dark flat skirt the funnel
+        // hangs from, turning slowly (you can see it rotate from a few miles off).
+        {
+            const int puffs = dist < 3000.0f ? 26 : 14;
+            const float spinRate = 0.05f + 0.03f * float(t.ef); // rad/s
+            for (int k = 0; k < puffs; ++k) {
+                const float k01 = float(k) / float(puffs);
+                const float r = (160.0f + 70.0f * float(t.ef)) * (0.3f + 0.9f * std::fmod(k01 * 7.13f, 1.0f));
+                const float a = k01 * 6.2832f * 2.0f + m_clock * spinRate;
+                const float drop = (90.0f + 25.0f * float(t.ef)) * (1.0f - 0.5f * r / (230.0f + 70.0f * float(t.ef))) * (1.0f - rope);
+                const glm::vec2 c = t.pos - motion * (t.lean * H * 0.6f) + glm::vec2(std::cos(a), std::sin(a)) * r;
+                const float size = 120.0f + 60.0f * std::fmod(k01 * 3.3f, 1.0f);
+                out.push_back({m_wallPuff.get(), glm::mat3(size * 1.6f, 0, 0, 0, size * 0.45f, 0, 0, 0, size * 1.6f),
+                               glm::vec3(c.x, ground + H - drop, c.y), glm::vec4(0.75f, 0, 0, kSmoke)});
+                ++m_tornadoPuffs;
+            }
+        }
+        // The debris cloud: dirt and everything else torn up, whirling round the foot.
+        if (s > 0.15f && f > 0.3f) {
+            const int puffs = dist < 2500.0f ? 28 : 14;
+            const float R = std::max(t.coreRadius * 1.6f, 12.0f) * (0.6f + 0.4f * s);
+            for (int k = 0; k < puffs; ++k) {
+                const float k01 = float(k) / float(puffs);
+                const float r = R * (0.35f + 0.65f * std::fmod(k01 * 7.31f, 1.0f));
+                const float spin = t.spinAt(r) * s / std::max(r, 1.0f) * 0.6f; // rad/s
+                const float a = k01 * 6.2832f * 3.0f + m_clock * spin;
+                const float h = 6.0f + R * 1.4f * std::fmod(k01 * 3.77f, 1.0f);
+                const glm::vec3 at(t.pos.x + std::cos(a) * r, ground + h, t.pos.y + std::sin(a) * r);
+                const float size = R * (0.35f + 0.25f * std::fmod(k01 * 5.13f, 1.0f));
+                out.push_back({m_debrisPuff.get(), glm::mat3(size), at, glm::vec4(0.55f * s, 0, 0, kSmoke)});
+                ++m_tornadoPuffs;
+            }
+            // Boards and shingles orbiting in it (close up only).
+            if (dist < 1200.0f)
+                for (int k = 0; k < 60; ++k) {
+                    const float k01 = float(k) / 60.0f;
+                    const float r = R * (0.5f + 1.3f * std::fmod(k01 * 9.7f, 1.0f));
+                    const float spin = t.spinAt(r) * s / std::max(r, 1.0f);
+                    const float a = k01 * 6.2832f * 5.0f + m_clock * spin;
+                    const float h = 2.0f + R * 3.0f * std::fmod(k01 * 4.31f + m_clock * 0.05f, 1.0f);
+                    const glm::vec3 at(t.pos.x + std::cos(a) * r, ground + h, t.pos.y + std::sin(a) * r);
+                    const glm::mat3 rot = glm::mat3_cast(glm::angleAxis(m_clock * (3.0f + 5.0f * k01) + float(k), glm::normalize(glm::vec3(std::sin(float(k)), 0.7f, std::cos(float(k) * 1.3f)))));
+                    const float size = 0.6f + 1.2f * std::fmod(k01 * 2.9f, 1.0f);
+                    out.push_back({m_board.get(), rot * glm::mat3(size), at, glm::vec4(0.0f)});
+                }
+        }
+    }
 }
 
 void StormDamageView::draw(const StormDamage& damage, const trees::TreeLibrary& library, const glm::vec3& viewPos,

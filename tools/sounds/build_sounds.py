@@ -160,6 +160,16 @@ SOUNDS = [
     ('weather/tree_crack', 'hit', [T(867699, 0.0, 1.45), T(867720, 0.7, 2.1), T(869103, 2.3, 4.1)]),
     ('weather/tree_fall', 'hit', [T(494071, 0.2, 6.5), T(867699, 2.8, 5.0), T(867720, 3.1, 6.0), T(869103, 6.6, 9.5),
                                   T(139952, 0.0, 4.5)]),
+    # Tornadoes (storm damage SD2): Illinois outdoor warning sirens (a monthly test in Streamwood, an American
+    # Signal siren turning), a city full of them going off in a real warning (Tulsa), one winding down
+    # (Atlanta), a phone's real emergency alert tone, a real small tornado rushing past (South Africa,
+    # just before the hail) and a freight train's rumble (the roar survivors describe, heard up close).
+    ('weather/siren_near', 'loop', [T(121532, 128.0, 168.0)]),
+    ('weather/siren_far', 'loop', [T(825481, 40.0, 80.0)]),
+    ('weather/siren_winddown', 'hit', [T(118754, 0.0, 30.0)]),
+    ('weather/phone_alert', 'hit', [T(490001, 0.0, 5.1)]),
+    ('weather/tornado_rush', 'loop', [T(331129, 1121.5, 1135.5)]),
+    ('weather/tornado_roar', 'loop', [T(830061, 6.0, 40.0)]),
     ('weather/thunder_near', 'thunder', [T(572432, 1.5, 15.0), T(572432, 92.5, 110.0), T(796529, 33.5, 47.0),
                                          T(796529, 47.5, 60.0), T(376828, 89.5, 104.0), T(376828, 103.5, 118.0)]),
     ('weather/thunder_far', 'thunder', [T(572432, 69.5, 84.0), T(572432, 116.5, 130.0), T(572432, 167.5, 182.0),
