@@ -74,6 +74,20 @@ def main():
         name = NAMES.get(folder) or re.sub(r'\s*-\s*[A-G][#b]?-?\d.*$', '', items[0]['name']).strip() if len(items) > 3 else items[0]['name']
         links = ', '.join(f'[{s["id"]}]({s["url"]})' for s in sorted(items, key=lambda s: s['id']))
         out.append(f'| {name} | {", ".join(users)} | {links} | {", ".join(sorted(fs_folders[folder]))} |')
+    out += ['', '## Voices', '',
+            'No voice on the radio is generated. The DJs, station IDs, ads, talk shows and news are real people',
+            'reading the scripts in tools/music/scripts, assembled by tools/music/radio_voices.py. Every product,',
+            'company and person in them is made up. The stings and ad beds are the real-instrument recordings above.', '']
+    readers = []
+    for perf in sorted(glob.glob(os.path.join(HERE, 'takes', '*', 'performers.txt'))):
+        import radio_voices
+        script = os.path.basename(os.path.dirname(perf))
+        for code, who in radio_voices.performers(script).items():
+            readers.append(f'| {script} | {code or "main voice"} | {who} |')
+    if readers:
+        out += ['| Script | Part | Read by |', '| --- | --- | --- |'] + readers
+    else:
+        out.append('No lines are recorded yet, so the stations play music only. Recording sheets: tools/music/recording.')
     path = os.path.join(REPO, 'assets', 'sounds', 'stations', 'CREDITS.md')
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(out) + '\n')

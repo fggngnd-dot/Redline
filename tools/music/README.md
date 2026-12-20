@@ -42,6 +42,20 @@ track's licence, and `fetch` downloads the picks listed at the top of the file. 
 its station's loudness and gets its station line, which credits the artist, licence and FMA page;
 `credits` then lists them in CREDITS.md. To change a station's picks, edit `PICKS` and run `fetch`.
 
+## DJs, station IDs, ads, talk and news
+
+No voice is generated (project rule: ethically sourced assets). The scripts in `scripts/` (one per
+station, plus `ads.txt` for the shared ad breaks) are read by real people. `python
+tools/music/radio_voices.py sheet` writes a recording sheet per script into `recording/`: the cast,
+then every line with its line ID and a box that ticks once its take exists. Save each take as
+`takes/<script>/<LINE ID>.wav` (raw takes stay out of git) and name the readers in
+`takes/<script>/performers.txt`, then run `python tools/music/radio_voices.py build <script>`.
+A spot is built only once all its lines are recorded: a station ID (with a chord sting on a real
+recorded instrument), a DJ link tagged `general`, `time:<morning|day|evening|night>`,
+`weather:<rain|snow|storm|fog>` or `intro:<song id>` (said over that song's intro), an ad over a
+stretch of one of our songs, a talk-show segment (callers go through a phone-line filter) or a KNEWS
+lead or place. Until then the station just plays music. `status` counts the recorded lines.
+
 MIDI markers the renderer understands: `intro_end`, `outro_start`, `fade`, `end`.
 
 ## Score (reactive music)

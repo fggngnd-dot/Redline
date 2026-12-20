@@ -5,6 +5,8 @@
 #include <redline/SoundBank.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -217,6 +219,136 @@ Segment StationClock::pickSong(const RadioContext& ctx)
     return seg;
 }
 
+std::string newsCategory(const std::string& w0)
+{
+    std::string w = w0;
+    std::transform(w.begin(), w.end(), w.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    auto has = [&](const char* s) { return w.find(s) != std::string::npos; };
+    if (has("caught on a security camera"))
+        return "camera";
+    if (has("nuclear"))
+        return "nuclear";
+    if (has("explosion"))
+        return "explosion";
+    if (has("car on fire"))
+        return "car_fire";
+    if (has("fire") && !has("fired"))
+        return "fire";
+    if (has("hit-and-run"))
+        return "hit_and_run";
+    if (has("carjacking"))
+        return "carjacking";
+    if (has("shot") || has("shots fired") || has("person with a gun"))
+        return "shooting";
+    if (has("waving a gun") || has("threatening") || has("weapon"))
+        return "armed";
+    if (has("beaten") || has("a fight"))
+        return "assault";
+    return {};
+}
+
+std::string newsPlace(const std::string& place)
+{
+    std::string p = place;
+    const size_t comma = p.rfind(", ");
+    if (comma != std::string::npos)
+        p = p.substr(comma + 2);
+    for (const char* lead : {"the county road outside ", "the back roads of "})
+        if (p.rfind(lead, 0) == 0)
+            p = p.substr(std::strlen(lead));
+    if (p == "the countryside")
+        return "kaskaw";
+    std::string out;
+    for (unsigned char c : p) {
+        if (std::isalnum(c))
+            out += char(std::tolower(c));
+        else if (!out.empty() && out.back() != '_')
+            out += '_';
+    }
+    while (!out.empty() && out.back() == '_')
+        out.pop_back();
+    return out;
+}
+
+bool StationClock::queueStory(const NewsItem& item, bool headline)
+{
+    const std::string cat = newsCategory(item.what);
+    if (cat.empty())
+        return false;
+    const char* when = item.minutesAgo < 6.0f && !headline ? "now" : "earlier";
+    const Spot* lead = pickSpot(m_info->spots, "news", "lead:" + cat + ":" + when, 40.0f);
+    if (!lead)
+        lead = pickSpot(m_info->spots, "news", "lead:" + cat + ":" + (when[0] == 'n' ? "earlier" : "now"), 40.0f);
+    if (!lead)
+        return false;
+    const Spot* where = pickSpot(m_info->spots, "news", "place:" + newsPlace(item.place), 10.0f);
+    if (!where)
+        where = pickSpot(m_info->spots, "news", "place:kaskaw", 10.0f);
+    Segment s;
+    s.kind = SegmentKind::News;
+    s.file = lead->file;
+    s.length = lead->length;
+    s.title = "News";
+    if (where) { // the place follows straight on (it rides the overlay, so no gap)
+        s.overlay = where->file;
+        s.overlayAt = std::max(0.0f, lead->length - 0.05f);
+        s.overlayLength = where->length;
+        s.length = s.overlayAt + where->length + 0.35f;
+    }
+    m_queue.push_back(s);
+    return true;
+}
+
+bool StationClock::newsBreak(const RadioContext& ctx)
+{
+    // Breaking news: a fresh call nobody here has read out yet.
+    for (const NewsItem& n : ctx.news) {
+        if (n.minutesAgo > 45.0f || newsCategory(n.what).empty())
+            continue;
+        if (std::find(m_reported.begin(), m_reported.end(), n.id) != m_reported.end())
+            continue;
+        m_reported.push_back(n.id);
+        if (m_reported.size() > 64)
+            m_reported.erase(m_reported.begin());
+        if (const Spot* flash = pickSpot(m_info->spots, "news", "flash", 15.0f)) {
+            Segment f;
+            f.kind = SegmentKind::News;
+            f.file = flash->file;
+            f.length = flash->length;
+            f.title = "News";
+            m_queue.push_back(f);
+        }
+        if (!queueStory(n, false)) {
+            m_queue.clear();
+            continue;
+        }
+        return true;
+    }
+    // Headlines on the hour and the half hour: the last hour's stories again.
+    const int half = int(m_clock / 1800.0);
+    if (half != m_lastHeadlines && std::fmod(m_clock, 1800.0) < 480.0) {
+        m_lastHeadlines = half;
+        int told = 0;
+        if (const Spot* open = pickSpot(m_info->spots, "news", "headlines", 20.0f)) {
+            Segment h;
+            h.kind = SegmentKind::News;
+            h.file = open->file;
+            h.length = open->length;
+            h.title = "Headlines";
+            m_queue.push_back(h);
+        }
+        for (const NewsItem& n : ctx.news)
+            if (told < 3 && n.minutesAgo < 60.0f && queueStory(n, true))
+                ++told;
+        if (told == 0) {
+            m_queue.clear();
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 void StationClock::next(const RadioContext& ctx)
 {
     if (m_now.serial > 0) {
@@ -225,7 +357,10 @@ void StationClock::next(const RadioContext& ctx)
             m_history.pop_back();
     }
     Segment seg;
-    if (!m_queue.empty()) {
+    if (m_queue.empty() && m_info->news && newsBreak(ctx)) {
+        seg = m_queue.front();
+        m_queue.pop_front();
+    } else if (!m_queue.empty()) {
         seg = m_queue.front();
         m_queue.pop_front();
     } else {
@@ -378,6 +513,7 @@ bool RadioLibrary::loadStation(const std::string& id, StationInfo& st)
                 st.linkChance = std::clamp(toFloat(get("links"), 0.35f), 0.0f, 1.0f);
             if (!get("artist_gap").empty())
                 st.artistGapSeconds = std::max(0.0f, toFloat(get("artist_gap"), 1800.0f));
+            st.news = get("news") == "1";
         } else if (what == "song") {
             Song s;
             s.file = get("file");

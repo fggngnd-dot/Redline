@@ -37,6 +37,8 @@ class AudioDevice;
 
 namespace sandbox {
 class World;
+class TrafficSystem;
+class Car;
 }
 
 namespace sandbox::radio {
@@ -99,6 +101,11 @@ public:
 
     // The radios standing in the world: shop counters, gas station kiosks.
     static std::vector<RadioEmitter> worldRadios(const World& world, const glm::vec3& listener, int stations);
+    // Radios in passing traffic (radio R6): about a third of drivers have one on, heard muffled
+    // through the glass as they pass; a few (more at night) drive windows down, bass up.
+    // Emergency vehicles keep theirs off. `own`: the player's car (its radio is the car radio).
+    static std::vector<RadioEmitter> trafficRadios(const TrafficSystem& traffic, const Car* own, const glm::vec3& listener,
+                                                   int stations, float hour);
 
 private:
     struct Receiver {

@@ -1,5 +1,6 @@
 #include "radio/GameRadio.h"
 
+#include "Traffic.h"
 #include "World.h"
 #include "acoustics/SceneAcoustics.h"
 #include "places/PlaceCatalog.h"
@@ -296,6 +297,45 @@ void GameRadio::update(const RadioInput& in, const std::vector<RadioEmitter>& em
     for (Receiver& r : m_world)
         r.voice->collect();
     m_bannerTime = std::max(0.0f, m_bannerTime - dt);
+}
+
+std::vector<RadioEmitter> GameRadio::trafficRadios(const TrafficSystem& traffic, const Car* own, const glm::vec3& listener,
+                                                   int stations, float hour)
+{
+    std::vector<RadioEmitter> out;
+    if (stations <= 0)
+        return out;
+    const bool night = hour >= 20.0f || hour < 4.0f;
+    for (const auto& a : traffic.agents()) {
+        if (a->mode == TrafficAgent::Mode::Abandoned || a->unit != 0 || (own && a->car == own))
+            continue;
+        const float d = glm::length(a->position - listener);
+        if (d > 45.0f)
+            continue;
+        const uint32_t h = mix32(a->id * 0x9E3779B1u + 17u);
+        if (h % 100u >= 34u)
+            continue; // radio off
+        const bool loud = (h >> 8) % 100u < (night ? 22u : 9u);
+        RadioEmitter e;
+        e.key = 0x7AFF1C0000000000ull + a->id;
+        e.position = a->position + glm::vec3(0.0f, 0.9f, 0.0f);
+        // Loud cars lean to the stations with a beat (hip-hop, house, rock), the rest anywhere on the dial.
+        e.station = int((h >> 16) % uint32_t(stations));
+        if (loud) {
+            static const char* const kBeat[] = {"southside", "deepdish", "krust", "pachanga"};
+            const auto& all = RadioLibrary::shared().stations();
+            const std::string want = kBeat[(h >> 16) % 4u];
+            for (int k = 0; k < int(all.size()) && k < stations; ++k)
+                if (all[size_t(k)].id == want)
+                    e.station = k;
+        }
+        e.speaker = loud ? Speaker::Boombox : Speaker::CarCabin;
+        e.volume = loud ? 1.1f : 0.32f;
+        e.range = loud ? 45.0f : 16.0f;
+        e.muffle = loud ? 9000.0f : 1600.0f; // windows down, or through the glass
+        out.push_back(e);
+    }
+    return out;
 }
 
 std::vector<RadioEmitter> GameRadio::worldRadios(const World& world, const glm::vec3& listener, int stations)

@@ -60,17 +60,38 @@ struct StationInfo {
     int adsPerBreak = 2;
     float linkChance = 0.35f;             // a DJ link over a song's intro
     float artistGapSeconds = 1800.0f;     // the same artist not again inside this
+    bool news = false;                    // a newsroom: reads out police calls (station line "news=1")
+};
+
+// The newsroom's words for a police call (radio R5): "shooting", "assault",
+// "carjacking", "armed", "explosion", "nuclear", "fire", "car_fire",
+// "hit_and_run", "camera"; empty for calls that aren't news.
+std::string newsCategory(const std::string& what);
+// Where it was, as the slug of the district, town or county the place names:
+// "Elm and 5th, Pilsner" -> "pilsner", "the county road outside Millbrook" -> "millbrook",
+// "the back roads of Lark County" -> "lark_county". Empty when it names none.
+std::string newsPlace(const std::string& radioPlace);
+
+// A police call the newsroom heard about (radio R5): main.cpp fills these
+// from Simulation::policeLog().
+struct NewsItem {
+    uint32_t id = 0;          // the incident (reported once per station, then only in headlines)
+    std::string what;         // PoliceCall::what: "someone shot", "a carjacking", ...
+    std::string place;        // services::radioPlace(): "Elm and 5th, Pilsner"
+    float minutesAgo = 0.0f;  // game minutes since the call
+    int callers = 1;
 };
 
 // What the DJs can talk about right now.
 struct RadioContext {
     float hour = 12.0f; // game clock, 0..24
     bool rain = false, snow = false, storm = false, fog = false;
+    std::vector<NewsItem> news; // the latest police calls, newest first
     const char* timeOfDay() const;   // "morning", "day", "evening", "night"
     const char* weather() const;     // "storm", "snow", "rain", "fog", "clear"
 };
 
-enum class SegmentKind { Song, Link, Ad, Id, Silence };
+enum class SegmentKind { Song, Link, Ad, Id, News, Silence };
 
 // One piece on air.
 struct Segment {
@@ -111,6 +132,9 @@ private:
     Segment pickSong(const RadioContext& ctx);
     const Spot* pickSpot(const std::vector<Spot>& from, const std::string& kind, const std::string& tag, float maxLength);
     const Spot* pickLink(const Song& song, const RadioContext& ctx, float maxLength);
+    // Queues a news story for `item` (the lead, then where); false if there's no recording for it.
+    bool queueStory(const NewsItem& item, bool headline);
+    bool newsBreak(const RadioContext& ctx);
 
     const StationInfo* m_info;
     const std::vector<Spot>* m_ads;
@@ -125,6 +149,8 @@ private:
     std::vector<std::string> m_recentSpots;
     int m_lastBreak = -1;  // broadcast hour * 100 + break index of the last ad break played
     int m_lastIdHour = -1;
+    int m_lastHeadlines = -1;           // broadcast half-hour of the last headlines
+    std::vector<uint32_t> m_reported;   // incidents this station has read out
     int m_lastEnergy = 0;
     bool m_lastWasLink = false;
 };

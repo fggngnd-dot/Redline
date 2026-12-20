@@ -203,6 +203,82 @@ void schedulerChecks()
     check(rainTalk, "the DJ talks about the rain when it rains");
 }
 
+// ---- The newsroom (radio R5) ------------------------------------------------------
+
+void newsChecks()
+{
+    check(newsCategory("someone shot") == "shooting" && newsCategory("shots fired") == "shooting",
+          "a shooting is a shooting story");
+    check(newsCategory("a carjacking") == "carjacking" && newsCategory("a fire") == "fire" &&
+          newsCategory("a car on fire") == "car_fire" && newsCategory("an explosion at the nuclear plant") == "nuclear",
+          "carjackings, fires, car fires and the plant each get their own story");
+    check(newsCategory("caught on a security camera: a carjacking") == "camera", "camera footage is its own story");
+    check(newsCategory("a caller asking for police").empty(), "a plain call for police isn't news");
+    check(newsPlace("Elm and 5th, Pilsner") == "pilsner" && newsPlace("Oak near Main, The Ring") == "the_ring",
+          "the place is the district after the street");
+    check(newsPlace("the county road outside Millbrook") == "millbrook" &&
+          newsPlace("the back roads of Lark County") == "lark_county" && newsPlace("the countryside") == "kaskaw",
+          "out of town, the town or the county");
+
+    StationInfo st = testStation();
+    st.news = true;
+    auto spot = [&](const std::string& tag, float len) {
+        Spot s;
+        s.file = "news/" + tag;
+        s.kind = "news";
+        s.tag = tag;
+        s.length = len;
+        st.spots.push_back(s);
+    };
+    spot("flash", 3.0f);
+    spot("headlines", 4.0f);
+    spot("lead:shooting:now", 5.0f);
+    spot("lead:shooting:earlier", 5.5f);
+    spot("place:pilsner", 1.2f);
+    spot("place:kaskaw", 1.0f);
+    const std::vector<Spot> ads = testAds();
+    RadioContext ctx;
+    StationClock clock(st, ads, 55u);
+    clock.advance(600.0, ctx);
+    NewsItem n;
+    n.id = 42;
+    n.what = "someone shot";
+    n.place = "Elm and 5th, Pilsner";
+    n.minutesAgo = 1.0f;
+    ctx.news.push_back(n);
+    int stories = 0, flashes = 0;
+    bool placed = false, inTime = false;
+    uint64_t last = clock.segment().serial;
+    for (int i = 0; i < 1800 * 4; ++i) {
+        clock.advance(0.25, ctx);
+        const Segment& g = clock.segment();
+        if (g.serial == last)
+            continue;
+        last = g.serial;
+        if (g.kind != SegmentKind::News)
+            continue;
+        if (g.file == "news/flash")
+            ++flashes;
+        if (g.file.rfind("news/lead:shooting", 0) == 0) {
+            ++stories;
+            placed = placed || g.overlay == "news/place:pilsner";
+            inTime = g.overlayAt + g.overlayLength <= g.length + 0.01f;
+        }
+    }
+    check(flashes == 1, "breaking news is flashed once", flashes);
+    check(stories >= 1, "the station reads out the shooting", stories);
+    check(placed, "and says where it was");
+    check(inTime, "the place fits inside the story");
+    StationInfo music = testStation();
+    StationClock quiet(music, ads, 55u);
+    int musicNews = 0;
+    for (int i = 0; i < 3600; ++i) {
+        quiet.advance(1.0, ctx);
+        musicNews += quiet.segment().kind == SegmentKind::News ? 1 : 0;
+    }
+    check(musicNews == 0, "music stations leave the news to the newsroom", musicNews);
+}
+
 // ---- A test station on disk, from the game's own real recordings -------------------
 
 std::string makeTestLibrary()
@@ -404,6 +480,23 @@ void shippedChecks()
                         ++longLinks;
     }
     check(names.size() == lib.stations().size(), "every station has its own name", double(names.size()));
+    for (const StationInfo& st : lib.stations()) {
+        if (!st.news)
+            continue;
+        int missingLeads = 0, places = 0;
+        for (const char* cat : {"shooting", "assault", "carjacking", "armed", "explosion", "nuclear", "fire", "car_fire",
+                                "hit_and_run", "camera"})
+            for (const char* when : {"now", "earlier"}) {
+                bool found = false;
+                for (const Spot& sp : st.spots)
+                    found = found || (sp.kind == "news" && sp.tag == std::string("lead:") + cat + ":" + when);
+                missingLeads += found ? 0 : 1;
+            }
+        for (const Spot& sp : st.spots)
+            places += sp.kind == "news" && sp.tag.rfind("place:", 0) == 0 ? 1 : 0;
+        check(missingLeads == 0, "the newsroom has a story for every kind of call", missingLeads);
+        check(places >= 50, "and a recording of every district, town and county", places);
+    }
     check(noLicence == 0, "every shipped song names its licence", noLicence);
     check(longLinks == 0, "every song's own DJ intro fits before its post", longLinks);
     std::printf("       %zu stations, %d songs, %zu ads\n", lib.stations().size(), songs, lib.ads().size());
@@ -414,6 +507,7 @@ void shippedChecks()
 int main()
 {
     schedulerChecks();
+    newsChecks();
     const std::string dir = makeTestLibrary();
     streamChecks(dir);
     playChecks(dir);

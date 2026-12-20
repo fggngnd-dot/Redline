@@ -1,5 +1,6 @@
 # Redline radio: station ids in dial order (FM, then AM). Each has <id>/station.txt.
-# Talk, sports and news stations join with their hosts (radio R4/R5).
+# The talk stations (WGAB, The Score Settler) and KNEWS join once their scripts
+# (tools/music/scripts) are recorded by real voices.
 blueline
 kaskaw
 krust
