@@ -1398,54 +1398,52 @@ BikeDockMeshes bikeDockMeshes()
 
 BikeDockMeshes corralMeshes(float spacing)
 {
-    // A sidewalk scooter corral: a box painted on the paving, a scooter outline in each space, a low lock-to
-    // rail ahead of the noses (Shy Town's rentals must be locked to something), a sign and a delineator post.
+    // A sidewalk scooter corral in the furniture zone by the kerb (out of the walkers' way): a box painted on
+    // the paving with a scooter pictogram per space, a low lock-to rail along its building side (Shy Town's
+    // rentals must be locked to something) and a sign at the kerb at each end. Corral frame: each scooter
+    // stands at its space's middle, nose +Z; the spaces follow one another along Z; local -X is the
+    // building side, +X the kerb.
     BikeDockMeshes out;
     const glm::vec3 white{0.92f, 0.92f, 0.9f}, rail{0.18f, 0.19f, 0.2f};
-    const float zBack = -0.68f, zFront = 0.68f, half = 0.5f * spacing;
+    const float half = 0.5f * spacing, side = 0.4f, railX = -0.5f;
     {
         MeshBuilder mb;
-        // The two long edges of the box, this space's share of them, and its scooter symbol.
-        for (float z : {zBack, zFront})
-            obox(mb, glm::vec3(0.0f, 0.004f, z), glm::vec3(half, 0, 0), glm::vec3(0, 0.002f, 0), glm::vec3(0, 0, 0.05f), white, Material::Plain);
-        obox(mb, glm::vec3(0.0f, 0.004f, -0.28f), glm::vec3(0.08f, 0, 0), glm::vec3(0, 0.0015f, 0), glm::vec3(0, 0, 0.012f), white, Material::Plain);
-        for (float z : {-0.38f, -0.18f}) // two wheels and a stem
-            obox(mb, glm::vec3(0.0f, 0.004f, z), glm::vec3(0.03f, 0, 0), glm::vec3(0, 0.0015f, 0), glm::vec3(0, 0, 0.03f), white, Material::Plain);
-        obox(mb, glm::vec3(0.0f, 0.004f, -0.14f), glm::vec3(0.01f, 0, 0), glm::vec3(0, 0.0015f, 0), glm::vec3(0, 0, 0.06f), white, Material::Plain);
-        // The lock-to rail: a 48 mm steel tube on a post at the space's edge, its cable loop.
+        // The two long edges of the box (this space's share), and the scooter pictogram: two wheels and a stem.
+        for (float x : {-side, side})
+            obox(mb, glm::vec3(x, 0.004f, 0.0f), glm::vec3(0.05f, 0, 0), glm::vec3(0, 0.002f, 0), glm::vec3(0, 0, half), white, Material::Plain);
+        for (float z : {-0.32f, 0.32f})
+            obox(mb, glm::vec3(0.18f, 0.004f, z), glm::vec3(0.03f, 0, 0), glm::vec3(0, 0.0015f, 0), glm::vec3(0, 0, 0.05f), white, Material::Plain);
+        obox(mb, glm::vec3(0.18f, 0.004f, 0.0f), glm::vec3(0.012f, 0, 0), glm::vec3(0, 0.0015f, 0), glm::vec3(0, 0, 0.26f), white, Material::Plain);
+        obox(mb, glm::vec3(0.24f, 0.004f, 0.24f), glm::vec3(0.06f, 0, 0), glm::vec3(0, 0.0015f, 0), glm::vec3(0, 0, 0.012f), white, Material::Plain);
+        // The lock-to rail: a 48 mm steel tube at knee height on posts, a cable ring at each post's foot.
         size_t first = mb.vertexCount();
-        const float railY = 0.42f, railZ = zFront + 0.12f;
-        tube(mb, glm::vec3(-half, railY, railZ), glm::vec3(half, railY, railZ), 0.024f, rail, Material::Metal, 12);
-        tube(mb, glm::vec3(-half + 0.02f, 0.0f, railZ), glm::vec3(-half + 0.02f, railY, railZ), 0.024f, rail, Material::Metal, 12);
-        ringX(mb, glm::vec3(-half + 0.02f, 0.006f, railZ), 0.024f, 0.06f, 0.012f, rail, Material::Metal, 20);
+        const float railY = 0.42f;
+        tube(mb, glm::vec3(railX, railY, -half), glm::vec3(railX, railY, half), 0.024f, rail, Material::Metal, 12);
+        tube(mb, glm::vec3(railX, 0.0f, -half + 0.02f), glm::vec3(railX, railY, -half + 0.02f), 0.024f, rail, Material::Metal, 12);
+        ringX(mb, glm::vec3(railX, 0.2f, -half + 0.02f), 0.024f, 0.055f, 0.012f, rail, Material::Metal, 20);
         finish(mb, first, 0.45f);
         out.bay = mb.data();
     }
     {
         MeshBuilder mb;
-        // An end of the box (drawn at both ends), the end post of the rail, the sign and a delineator.
-        obox(mb, glm::vec3(0.0f, 0.004f, 0.5f * (zBack + zFront)), glm::vec3(0.05f, 0, 0), glm::vec3(0, 0.002f, 0),
-             glm::vec3(0, 0, 0.5f * (zFront - zBack) + 0.05f), white, Material::Plain);
+        // An end (drawn at both ends): the box's end line, the rail's end post, and the sign at the kerb.
+        obox(mb, glm::vec3(0.0f, 0.004f, 0.0f), glm::vec3(side + 0.05f, 0, 0), glm::vec3(0, 0.002f, 0), glm::vec3(0, 0, 0.05f), white, Material::Plain);
         size_t first = mb.vertexCount();
-        tube(mb, glm::vec3(0.0f, 0.0f, zFront + 0.12f), glm::vec3(0.0f, 0.42f, zFront + 0.12f), 0.024f, rail, Material::Metal, 12);
-        // Sign: a square post with a blue plate, a white band and the scooter pictogram.
-        tube(mb, glm::vec3(0.0f, 0.0f, zFront + 0.35f), glm::vec3(0.0f, 2.25f, zFront + 0.35f), 0.03f, glm::vec3(0.55f, 0.56f, 0.58f), Material::Metal, 4);
+        tube(mb, glm::vec3(railX, 0.0f, 0.0f), glm::vec3(railX, 0.42f, 0.0f), 0.024f, rail, Material::Metal, 12);
+        tube(mb, glm::vec3(side + 0.12f, 0.0f, 0.0f), glm::vec3(side + 0.12f, 2.25f, 0.0f), 0.03f, glm::vec3(0.55f, 0.56f, 0.58f), Material::Metal, 4);
         finish(mb, first, 0.4f);
-        const glm::vec3 plate(0.0f, 2.0f, zFront + 0.35f);
-        obox(mb, plate + glm::vec3(0.0f, 0.0f, -0.035f), glm::vec3(0.15f, 0, 0), glm::vec3(0, 0.2f, 0), glm::vec3(0, 0, 0.003f), glm::vec3(0.06f, 0.24f, 0.6f),
-             Material::Plain);
-        obox(mb, plate + glm::vec3(0.0f, 0.1f, -0.039f), glm::vec3(0.13f, 0, 0), glm::vec3(0, 0.05f, 0), glm::vec3(0, 0, 0.001f), white, Material::Plain);
-        for (int k = 0; k < 2; ++k) // wheels on the pictogram
-            tube(mb, plate + glm::vec3(-0.06f + 0.12f * float(k), -0.11f, -0.04f), plate + glm::vec3(-0.06f + 0.12f * float(k), -0.11f, -0.042f), 0.025f,
-                 white, Material::Plain, 14);
-        obox(mb, plate + glm::vec3(0.0f, -0.08f, -0.041f), glm::vec3(0.07f, 0, 0), glm::vec3(0, 0.008f, 0), glm::vec3(0, 0, 0.001f), white, Material::Plain);
-        obox(mb, plate + glm::vec3(0.065f, -0.02f, -0.041f), glm::vec3(0.008f, 0, 0), glm::vec3(0, 0.07f, 0), glm::vec3(0, 0, 0.001f), white, Material::Plain);
-        // Delineator: a white flexible post with two reflective bands, at the back corner.
-        tube(mb, glm::vec3(0.0f, 0.0f, zBack - 0.15f), glm::vec3(0.0f, 0.9f, zBack - 0.15f), 0.04f, 0.035f, glm::vec3(0.9f), Material::Plain, 14);
-        for (float y : {0.62f, 0.78f}) {
-            first = mb.vertexCount();
-            tube(mb, glm::vec3(0.0f, y, zBack - 0.15f), glm::vec3(0.0f, y + 0.06f, zBack - 0.15f), 0.0375f, glm::vec3(0.9f), Material::Lamp, 14);
-            finish(mb, first, 3.0f);
+        // A blue plate facing along the corral both ways, a white band and the scooter pictogram.
+        const glm::vec3 plate(side + 0.12f, 2.0f, 0.0f);
+        for (int f = -1; f <= 1; f += 2) {
+            const float z = float(f) * 0.034f;
+            obox(mb, plate + glm::vec3(0.0f, 0.0f, z * 0.9f), glm::vec3(0.15f, 0, 0), glm::vec3(0, 0.2f, 0), glm::vec3(0, 0, 0.003f), glm::vec3(0.06f, 0.24f, 0.6f),
+                 Material::Plain);
+            obox(mb, plate + glm::vec3(0.0f, 0.1f, z), glm::vec3(0.13f, 0, 0), glm::vec3(0, 0.05f, 0), glm::vec3(0, 0, 0.001f), white, Material::Plain);
+            for (int k = 0; k < 2; ++k)
+                tube(mb, plate + glm::vec3(-0.06f + 0.12f * float(k), -0.11f, z), plate + glm::vec3(-0.06f + 0.12f * float(k), -0.11f, z * 1.06f), 0.025f, white,
+                     Material::Plain, 14);
+            obox(mb, plate + glm::vec3(0.0f, -0.08f, z * 1.03f), glm::vec3(0.07f, 0, 0), glm::vec3(0, 0.008f, 0), glm::vec3(0, 0, 0.001f), white, Material::Plain);
+            obox(mb, plate + glm::vec3(0.065f, -0.02f, z * 1.03f), glm::vec3(0.008f, 0, 0), glm::vec3(0, 0.07f, 0), glm::vec3(0, 0, 0.001f), white, Material::Plain);
         }
         out.kiosk = mb.data();
     }

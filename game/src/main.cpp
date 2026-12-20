@@ -2100,7 +2100,7 @@ int run(int argc, char** argv)
         const sandbox::bikes::BikeDockMeshes dm = sandbox::bikes::bikeDockMeshes();
         bikeDockBay = std::make_unique<redline::Mesh>(dm.bay);
         bikeDockKiosk = std::make_unique<redline::Mesh>(dm.kiosk);
-        const sandbox::bikes::BikeDockMeshes cm = sandbox::bikes::corralMeshes(0.62f);
+        const sandbox::bikes::BikeDockMeshes cm = sandbox::bikes::corralMeshes(sandbox::Simulation::kCorralSpacing);
         corralBay = std::make_unique<redline::Mesh>(cm.bay);
         corralEnd = std::make_unique<redline::Mesh>(cm.kiosk);
     }
@@ -5963,8 +5963,9 @@ int run(int argc, char** argv)
                     put(m.pedal, m.parts.bottomBracket + glm::vec3(m.parts.pedalOffset, L, 0.0f));
                 }
                 if (dock.corral) {
-                    instances.push_back({corralEnd.get(), r, dock.position + q * glm::vec3(-0.5f * dock.spacing, 0.0f, 0.0f), params});
-                    instances.push_back({corralEnd.get(), r, dock.position + q * glm::vec3((float(dock.bays) - 0.5f) * dock.spacing, 0.0f, 0.0f), params});
+                    // (The spaces follow one another along world X, whichever way the scooters face.)
+                    instances.push_back({corralEnd.get(), r, dock.bayPosition(0) - glm::vec3(0.5f * dock.spacing, 0.0f, 0.0f), params});
+                    instances.push_back({corralEnd.get(), r, dock.bayPosition(dock.bays - 1) + glm::vec3(0.5f * dock.spacing, 0.0f, 0.0f), params});
                 } else {
                     instances.push_back({bikeDockKiosk.get(), r, dock.position + q * glm::vec3(-1.0f, 0.0f, 0.0f), params});
                 }

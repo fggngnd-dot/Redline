@@ -477,6 +477,7 @@ public:
         glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * spacing, 0.0f, 0.0f); }
     };
     const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
+    static constexpr float kCorralSpacing = 1.3f; // m between scooters in a corral (parked nose to tail along the kerb)
     // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
     const std::string& bikePrompt() const { return m_bikePrompt; }
     // What bikes did lately, for the sound: each with a running number, so a listener plays each once.

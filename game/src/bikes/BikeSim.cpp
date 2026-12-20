@@ -22,8 +22,7 @@ namespace {
 
 constexpr float kDockSpacing = 0.8f;   // m between bays (a real dock's bays are 0.75-0.9 m apart)
 constexpr float kDockFromKerb = 1.9f;  // the bikes' middle, in from the kerb (they stand across the sidewalk)
-constexpr float kCorralSpacing = 0.62f; // m between scooters in a corral (a T-bar is 0.47-0.64 m wide)
-constexpr float kCorralFromKerb = 1.05f; // in the furniture zone by the kerb
+constexpr float kCorralFromKerb = 0.6f;  // the scooters' middle: in the furniture zone by the kerb, parked along it
 constexpr float kDockStream = 140.0f;  // docks appear inside this
 constexpr float kDockReal = 30.0f;     // ... and their bikes become physics bodies inside this
 constexpr float kDockDrop = 200.0f;    // ... and empty again past this
@@ -375,29 +374,30 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
             BikeDock dock;
             dock.id = h;
             dock.corral = corral;
-            dock.bays = corral ? 4 + int((h >> 8) % 5) : 6 + int((h >> 8) % 7); // 4..8 scooters, 6..12 bikes
+            dock.bays = corral ? 3 + int((h >> 8) % 4) : 6 + int((h >> 8) % 7); // 3..6 scooters, 6..12 bikes
             dock.spacing = corral ? kCorralSpacing : kDockSpacing;
             const float length = float(dock.bays - 1) * dock.spacing;
             const float x0 = corner.x + w.settings().blockSize * (0.3f + 0.3f * float((h >> 16) % 100) / 100.0f) - length * 0.5f;
             const float z = corner.y + (corral ? kCorralFromKerb : kDockFromKerb);
             dock.position = {x0, 0.0f, z};
-            dock.yaw = 0.0f; // noses +Z, into the block, back wheels toward the kerb
+            // Bikes: noses +Z, into the block, back wheels toward the kerb. Scooters: parked along the kerb, noses +X.
+            dock.yaw = corral ? 0.5f * 3.14159265f : 0.0f;
             if (far2(dock.position, kDockStream))
                 continue;
             // On clear, flat sidewalk at both ends (no lamp post, tree or step in the way), once the
             // ground there has loaded (no preload: that would change what's loaded round the player).
-            float ys[2]{};
+            float ys[3]{};
             bool flat = true;
-            for (int e = 0; e < 2 && flat; ++e) {
-                const glm::vec3 at(x0 + float(e) * length, 0.0f, z);
+            for (int e = 0; e < 3 && flat; ++e) {
+                const glm::vec3 at(x0 + float(e) * 0.5f * length, 0.0f, z); // both ends and the middle (a tree pit, a meter)
                 const float ground = w.groundHeight({at.x, at.z});
                 const RayHit hit = m_physics->castRay(glm::vec3(at.x, ground + 4.0f, at.z), glm::vec3(at.x, ground - 3.0f, at.z));
                 flat = hit.hit && std::abs(hit.point.y - (ground + kerb)) < 0.35f && hit.normal.y > 0.97f;
                 ys[e] = hit.point.y;
             }
-            if (!flat || std::abs(ys[0] - ys[1]) > 0.08f)
+            if (!flat || std::abs(ys[0] - ys[2]) > 0.08f || std::abs(ys[1] - ys[0]) > 0.08f)
                 continue;
-            dock.position.y = 0.5f * (ys[0] + ys[1]);
+            dock.position.y = 0.5f * (ys[0] + ys[2]);
             // Some bays full, some empty; about one bike in four is the electric one.
             dock.bayModel.assign(size_t(dock.bays), -1);
             dock.bayBike.assign(size_t(dock.bays), nullptr);
