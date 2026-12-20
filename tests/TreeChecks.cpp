@@ -1135,6 +1135,53 @@ int main()
     }
 
 
+    std::printf("\nSoft ground (prints in mud and sand)\n");
+    {
+        // Walk a coarse grid over the island: where would a foot sink in?
+        size_t sand = 0, mudWet = 0, mudDry = 0, land = 0, fieldDry = 0, fieldWet = 0;
+        glm::vec2 sandAt(0.0f), mudAt(0.0f);
+        double ms = 0.0;
+        for (float z = -9800.0f; z < 9800.0f; z += 61.0f)
+            for (float x = -9800.0f; x < 9800.0f; x += 61.0f) {
+                const glm::vec2 p(x, z);
+                const float h = groundAt(world, p);
+                if (h < kWaterLevel || world.roads().onCorridor(p, 2.0f) || world.isUrban(world.blockX(x), world.blockZ(z)))
+                    continue;
+                ++land;
+                const auto t0 = std::chrono::steady_clock::now();
+                const SoftGround dry = softGroundAt(world, p, 0.0f), wet = softGroundAt(world, p, 0.9f);
+                ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                if (dry.sand > 0.35f && sand++ == 30)
+                    sandAt = p;
+                mudDry += dry.mud > 0.35f;
+                if (wet.mud > 0.35f && mudWet++ == 200)
+                    mudAt = p;
+                if (trees::farmland(world).fieldAt(p).valid()) {
+                    fieldDry += dry.mud > 0.35f;
+                    fieldWet += wet.mud > 0.35f;
+                }
+            }
+        std::printf("  %zu land samples: sand %zu (one at %.0f %.0f), mud when wet %zu (one at %.0f %.0f), mud when dry %zu; fields %zu dry / %zu wet; %.4f ms a look\n",
+                    land, sand, sandAt.x, sandAt.y, mudWet, mudAt.x, mudAt.y, mudDry, fieldDry, fieldWet, ms / double(std::max<size_t>(land * 2, 1)));
+        check(sand > 100, "the beaches and dunes take prints in the sand", double(sand));
+        check(mudWet > mudDry * 3 && mudWet > 500, "rain makes far more ground soft (mud when wet vs dry)", double(mudWet));
+        check(fieldDry == 0 && fieldWet > 100, "ploughed fields go to mud only after rain", double(fieldWet));
+        check(ms / double(std::max<size_t>(land * 2, 1)) < 0.05, "a look at the ground is quick (ms)", ms / double(std::max<size_t>(land * 2, 1)));
+        if (const char* at = std::getenv("SOFT_AT")) {
+            float cx = 0.0f, cz = 0.0f;
+            if (std::sscanf(at, "%f,%f", &cx, &cz) == 2)
+                for (int j = -12; j <= 12; ++j) {
+                    std::printf("  %6.0f ", cz + float(j) * 4.0f);
+                    for (int i = -20; i <= 20; ++i) {
+                        const glm::vec2 p(cx + float(i) * 4.0f, cz + float(j) * 4.0f);
+                        const SoftGround g = softGroundAt(world, p, 0.9f);
+                        std::printf("%c", groundAt(world, p) < kWaterLevel ? '~' : g.sand > 0.35f ? 's' : g.mud > 0.35f ? 'm' : '.');
+                    }
+                    std::printf("\n");
+                }
+        }
+    }
+
     std::printf("\nPrairie and marsh\n");
     {
         // Walk the countryside: how much prairie and marsh is there, where, and what grows in it.

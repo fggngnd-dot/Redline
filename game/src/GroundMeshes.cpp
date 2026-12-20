@@ -526,6 +526,69 @@ float bareGroundAt(const World& world, glm::vec2 p)
     return t * t * (3.0f - 2.0f * t) * flat * flat * (3.0f - 2.0f * flat);
 }
 
+SoftGround softGroundAt(const World& world, glm::vec2 p, float wet)
+{
+    SoftGround g;
+    const Island& isl = world.island();
+    const float h = groundAt(world, p);
+    if (h < kWaterLevel - 0.4f)
+        return g; // under water: the prints wash out at once
+    auto smooth = [](float a, float b, float x) {
+        const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    // Sand: the sea's beaches and dunes (as terrainVertex lays them out).
+    const float shore = isl.shoreDistance(p);
+    if (h < 14.0f && shore < 200.0f) {
+        float sand = h < 2.5f && shore < 70.0f ? smooth(1.6f, 0.2f, h) * smooth(70.0f, 25.0f, shore) : 0.0f;
+        const trees::CoastHere c = trees::coastAt(world, p, h, false);
+        sand = std::max(sand, c.zone == trees::CoastZone::Beach      ? 1.0f
+                              : c.zone == trees::CoastZone::Foredune ? 0.8f
+                              : c.zone == trees::CoastZone::BackDune ? 0.45f
+                                                                     : 0.0f);
+        if (sand > 0.3f) {
+            g.sand = sand;
+            g.damp = h < kWaterLevel + 0.9f || wet > 0.4f; // the swash zone, or after rain
+            g.depth = g.damp ? 0.03f : 0.06f;              // dry sand: a foot sinks in, a shapeless hole
+            return g;
+        }
+    }
+    // Ploughed fields after rain.
+    if (wet > 0.15f && trees::farmland(world).fieldAt(p).valid()) {
+        g.mud = smooth(0.15f, 0.5f, wet);
+        g.depth = 0.05f + 0.07f * g.mud;
+        return g;
+    }
+    // The rivers' natural banks: stony mud down by the water.
+    if (h < kWaterLevel + 1.4f && shore > 85.0f) {
+        const RiverInfo r = isl.river(p);
+        if (!r.walled && r.distance < r.halfWidth + 14.0f) {
+            g.mud = smooth(kWaterLevel + 1.4f, kWaterLevel + 0.3f, h);
+            g.depth = 0.04f;
+        }
+    }
+    // Marsh: always soft.
+    if (h < kWaterLevel + 2.2f && h > kWaterLevel - 1.2f)
+        g.mud = std::max(g.mud, smooth(0.25f, 0.6f, trees::wetAt(world, p, h).marsh));
+    // The bare hollows: dirt that goes to mud after rain (the terrain shader's mudW).
+    if (wet > 0.05f) {
+        const float hollow = shaderValueNoise(p * 0.045f) * 0.55f + shaderValueNoise(p * 0.27f) * 0.3f + shaderValueNoise(p * 1.9f) * 0.15f;
+        const float soaked = smooth(0.62f - 0.1f * wet, 0.7f - 0.1f * wet, hollow) * smooth(0.05f, 0.5f, wet);
+        const float bare = smooth(0.66f, 0.72f, hollow) * smooth(0.1f, 0.4f, wet); // dry dirt takes only a faint print
+        if (std::max(soaked, bare) > 0.0f) {
+            const glm::vec2 slope = isl.slopeAt(p);
+            const float ny = 1.0f / std::sqrt(1.0f + glm::dot(slope, slope));
+            float floor = 0.0f;
+            if (world.blockKind(world.blockX(p.x), world.blockZ(p.y)) == BlockKind::Rural)
+                floor = smooth(0.22f, 0.55f, wild::forestCover(world, p));
+            g.mud = std::max(g.mud, std::max(soaked, bare) * smooth(0.92f, 0.99f, ny) * (1.0f - floor));
+        }
+    }
+    if (g.mud > 0.0f)
+        g.depth = std::max(g.depth, 0.03f + 0.08f * g.mud * std::min(wet + 0.3f, 1.0f));
+    return g;
+}
+
 float groundAt(const World& world, glm::vec2 p)
 {
     const Island& isl = world.island();

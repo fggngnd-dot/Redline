@@ -71,6 +71,31 @@ void registerSurfaces(redline::TextureLibrary& lib)
     trees::setMeadowAtlasLayer(s.meadowCards);
     s.decals = lib.add(decalAtlas());
     s.snowTracks = lib.add(weather::snowTrackAtlas());
+    {
+        // The prints in mud and sand: the colours of brown_mud_03 and coast_sand_01
+        // (their average, linear), wet and dark in the bottom of a print.
+        weather::TrackPalette mud;
+        mud.name = "mud_tracks";
+        mud.ground = {0.16f, 0.125f, 0.085f};
+        mud.pressed = {0.1f, 0.076f, 0.05f};
+        mud.rim = {0.2f, 0.158f, 0.108f};
+        mud.roughGround = 0.8f;
+        mud.roughPressed = 0.25f; // water lying in the bottom
+        mud.pressedShare = 0.7f;
+        mud.coverInside = 0.6f;   // the bank's own grit shows through
+        mud.normalStrength = 2.4f;
+        s.mudTracks = lib.add(weather::trackAtlas(mud));
+        weather::TrackPalette sand;
+        sand.name = "sand_tracks";
+        sand.ground = {0.235f, 0.18f, 0.112f};
+        sand.pressed = {0.15f, 0.112f, 0.07f};
+        sand.rim = {0.3f, 0.235f, 0.15f};
+        sand.roughGround = 0.92f;
+        sand.roughPressed = 0.85f;
+        sand.pressedShare = 0.75f;
+        sand.normalStrength = 2.6f;
+        s.sandTracks = lib.add(weather::trackAtlas(sand));
+    }
     s.blastMarks = lib.add(destruction::blastMarksAtlas());
     {
         // Weathering masks (look step 10), kept in the repository rather than

@@ -115,6 +115,7 @@ add_library(RedlineGame STATIC
     src/Signs.cpp
     src/Signs.h
     src/Simulation.cpp
+    src/GroundTrackStep.cpp
     src/ExcavatorRide.cpp
     src/Simulation.h
     src/Streets.cpp

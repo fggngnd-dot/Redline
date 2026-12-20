@@ -1913,6 +1913,7 @@ void Simulation::step(const SimInput& rawInput)
     }
     m_cars->afterPhysics(kStep);
     stepSnowTracks();
+    stepGroundTracks();
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
         for (const auto& c : m_cars->cars())

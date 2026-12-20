@@ -1768,6 +1768,7 @@ int run(int argc, char** argv)
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     sandbox::weather::SnowTrackView snowTrackView; // winter S3: tracks in the snow
+    sandbox::weather::SnowTrackView mudTrackView, sandTrackView; // trees T13: prints and ruts in mud and sand
     sandbox::weather::LakeIceView lakeIceView;     // winter S5: ice on the water
     sandbox::weather::BreathSystem breath;         // winter S6: breath and exhaust you can see in the cold
     std::unique_ptr<redline::Mesh> breathPuffMesh;
@@ -1856,6 +1857,15 @@ int run(int argc, char** argv)
             const glm::vec3 c = sim.lakeIce().camps().front().pos;
             redline::log::info("Ice fishing: " + std::to_string(sim.lakeIce().camps().size()) + " out on the ice (one at " +
                                std::to_string(int(c.x)) + ", " + std::to_string(int(c.z)) + ")");
+        }
+        // Trees T13: REDLINE_GROUND_TRACKS="x z [sand]" lays the tracks scene in mud (or sand) there.
+        if (const char* gt = std::getenv("REDLINE_GROUND_TRACKS")) {
+            float gx = 0.0f, gz = 0.0f;
+            if (std::sscanf(gt, "%f %f", &gx, &gz) == 2) {
+                sim.demoGroundTracks({gx, 0.0f, gz}, std::strstr(gt, "sand") != nullptr);
+                redline::log::info("Ground tracks demo: " + std::to_string(sim.mudTracks().count()) + " in mud, " +
+                                   std::to_string(sim.sandTracks().count()) + " in sand");
+            }
         }
         if (opt.tracksDemo) {
             sim.demoTracks({opt.tracksDemoAt.x, 0.0f, opt.tracksDemoAt.y});
@@ -5967,6 +5977,8 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope tracksScope("draw list: snow tracks");
             snowTrackView.draw(sim.snowTracks(), sandbox::surfaces().snowTracks, viewPos, instances);
+            mudTrackView.draw(sim.mudTracks(), sandbox::surfaces().mudTracks, viewPos, instances);
+            sandTrackView.draw(sim.sandTracks(), sandbox::surfaces().sandTracks, viewPos, instances);
         }
         // Ice on the lake, the harbours and the river (winter S5).
         {

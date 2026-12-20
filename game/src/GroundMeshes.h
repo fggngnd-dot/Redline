@@ -20,6 +20,17 @@ float groundAt(const World& world, glm::vec2 p);
 // there that goes to mud after rain, and the meadow grass thins over them.
 // The same noise as the shader's (valueNoise over hash12), so they line up.
 float bareGroundAt(const World& world, glm::vec2 p);
+// Ground soft enough to take a print (trees T13): mud (the wet hollows the
+// shader turns to mud, ploughed fields after rain, marsh, the rivers' stony
+// banks) or sand (beaches, dunes). `wet`: the weather's ground wetness 0..1.
+// Open ground only: the caller keeps roads and pavements out.
+struct SoftGround {
+    float mud = 0.0f;   // 0..1
+    float sand = 0.0f;  // 0..1
+    float depth = 0.0f; // m a foot or tyre sinks (deeper prints take longer to heal)
+    bool damp = false;  // sand: wet sand by the water (crisp prints) rather than loose dry sand
+};
+SoftGround softGroundAt(const World& world, glm::vec2 p, float wet);
 
 struct TerrainOptions {
     int baseLayer = -1;      // texture of the ground (default: grass)
