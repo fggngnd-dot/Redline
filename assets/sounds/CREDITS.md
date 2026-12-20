@@ -12,6 +12,10 @@ The score (`score/`) is the exception to the table below: real orchestral and dr
 recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
 (see `score/README.md`).
 
+The headphone mode's measured head (`hrtf/kemar.hrtf`) comes from the MIT Media Lab
+KEMAR measurements by Bill Gardner and Keith Martin (1994), provided without usage
+restrictions with a request to cite them (see `hrtf/README.md`).
+
 | Used for | Recording | By | Licence |
 |---|---|---|---|
 | amb/city_day | [New York Street Ambience.wav](https://freesound.org/people/lazymonk/sounds/214319/) | lazymonk | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

@@ -395,6 +395,8 @@ bool writeRadioDemo(const std::string& path)
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
 //   --acoustics-demo FILE.wav  write the 3D sound demo (siren passing, steps circling, a shot behind a wall), then quit
 //   --acoustics-demo-phones FILE.wav  the same through the headphone head model
+//   --pathing-demo FILE.wav    audio A6: round a corner, through a shop door, a helicopter overhead
+//   --pathing-demo-phones FILE.wav  the same on headphones (the measured KEMAR head)
 //   --music-demo FILE.wav  audio A4: the score following a scripted chase (tension, chase, heat, evaded, gunfight, wasted)
 //   --sound-gaps-demo FILE.wav  audio A3: wet road, spray, flat tyre, roller shutter, vault job, tills, new animals
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
@@ -607,6 +609,7 @@ struct Options {
     std::string gunAudioDemo;
     std::string acousticsDemo;
     bool acousticsDemoPhones = false;
+    bool pathingDemo = false; // --pathing-demo: the audio A6 demo instead
     std::string soundGapsDemo;
     std::string musicDemo;
     std::string radioDemo;
@@ -934,6 +937,7 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
         } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones") ||
+                    !std::strcmp(argv[i], "--pathing-demo") || !std::strcmp(argv[i], "--pathing-demo-phones") ||
                     !std::strcmp(argv[i], "--sound-gaps-demo") || !std::strcmp(argv[i], "--music-demo")) && i + 1 < argc) {
             // (one branch for these: MSVC's nesting limit, see PR 53)
             if (!std::strcmp(argv[i], "--music-demo")) {
@@ -941,7 +945,8 @@ Options parseOptions(int argc, char** argv)
             } else if (!std::strcmp(argv[i], "--sound-gaps-demo")) {
                 o.soundGapsDemo = argv[++i];
             } else {
-                o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
+                o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones") || !std::strcmp(argv[i], "--pathing-demo-phones");
+                o.pathingDemo = !std::strncmp(argv[i], "--pathing", 9);
                 o.acousticsDemo = argv[++i];
             }
         } else if (!std::strcmp(argv[i], "--gun-audio-demo") && i + 1 < argc) {
@@ -1493,7 +1498,8 @@ int run(int argc, char** argv)
         return ok ? 0 : 1;
     }
     if (!opt.acousticsDemo.empty()) {
-        const bool ok = sandbox::renderAcousticsDemo(opt.acousticsDemo, opt.acousticsDemoPhones);
+        const bool ok = opt.pathingDemo ? sandbox::renderPathingDemo(opt.acousticsDemo, opt.acousticsDemoPhones)
+                                        : sandbox::renderAcousticsDemo(opt.acousticsDemo, opt.acousticsDemoPhones);
         redline::log::info(ok ? "Wrote " + opt.acousticsDemo : "Could not write " + opt.acousticsDemo);
         return ok ? 0 : 1;
     }
@@ -4746,6 +4752,8 @@ int run(int argc, char** argv)
                                                   std::max(0.0f, -air.temperature) * 1.0f,
                                               20.0f, 100.0f);
             sceneAcoustics.setInsideCar(dashNow);
+            // Doorways the city's sounds come in (and out) through (audio A6).
+            sceneAcoustics.setPortals(places ? sandbox::placePortals(*places, viewPos) : std::vector<sandbox::SoundPortal>{});
             sceneAcoustics.update(viewPos, viewFwd, glm::vec3(0.0f, 1.0f, 0.0f), air.temperature, humidity, &sim.physics(),
                                   world.world.get(), paused ? 0.0f : dt);
             // The space you're in rings with it (real recorded spaces, redline/Reverb.h).
