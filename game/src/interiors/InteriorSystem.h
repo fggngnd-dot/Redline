@@ -27,6 +27,9 @@
 namespace sandbox {
 class World;
 }
+namespace redline::physics {
+class PhysicsWorld;
+}
 
 namespace sandbox::interiors {
 
@@ -42,6 +45,16 @@ struct DoorLeaf {
     uint64_t look = 0;    // picks its paint and pattern
     float open = 0.0f;    // 0 shut .. 1 wide open (about 95 degrees)
     float target = 0.0f;
+    // Locks (doors that work): when it's open to anyone, on the 24 h clock (a shop's
+    // hours, a lobby's 6 AM to 11 PM; open == close: never locked; both < 0: always). A flat's own door
+    // (`keyed`) is locked at night and, by day, whenever nobody's in.
+    float openFrom = 0.0f, openTo = 0.0f;
+    bool keyed = false;
+    bool locked = false;  // right now
+    bool broken = false;  // kicked in: never locks or quite shuts again (saved)
+    int strength = 3;     // kicks it takes
+    int kicks = 0;        // taken so far
+    std::string sign;     // what a closed shop's door says ("Kelly's Tap opens at 11 AM")
     glm::vec3 centre() const { return hinge + along * (width * 0.5f) + glm::vec3(0.0f, height * 0.5f, 0.0f); }
     // The leaf's frame now: x along the leaf from the hinge, y up, z its thickness.
     glm::mat3 rotation() const;
@@ -50,6 +63,12 @@ struct DoorLeaf {
 class InteriorSystem {
 public:
     explicit InteriorSystem(const World& world);
+
+    // The hour (0-24) the locks go by; set it before update().
+    void setHour(float hour) { m_hour = hour; }
+    // Makes the doors near the player solid (kinematic leaves that block and push).
+    void setPhysics(redline::physics::PhysicsWorld* physics);
+    int solidDoorCount() const { return int(m_bodies.size()); }
 
     // `people`: anyone else walking about who opens doors (feet positions).
     void update(const glm::vec3& playerFeet, float dt, const std::vector<glm::vec3>* people = nullptr);
@@ -78,6 +97,17 @@ public:
     const PropInstance* lootAt(const glm::vec3& feet, const glm::vec3& forward) const;
     // Takes it: it's gone for good. Returns it as it was.
     PropInstance take(const PropInstance& p);
+    // A locked door right in front of you (within reach, facing it), or nullptr.
+    const DoorLeaf* lockedDoorAt(const glm::vec3& feet, const glm::vec3& forward) const;
+    // Kicks that door: true when it gives (it swings open and stays broken).
+    struct Kick {
+        bool broke = false;
+        glm::vec3 at{0.0f};
+        int left = 0;          // kicks still to go
+        bool home = false;     // a flat's door (someone may be in)
+    };
+    Kick kick(const DoorLeaf& d);
+    int brokenCount() const { return int(m_broken.size()); }
     int takenCount() const { return int(m_taken.size()); }
     // Work out new blocks on a worker thread as you walk (the game); tests leave it off.
     void streamInBackground(bool on) { m_background = on; }
@@ -129,6 +159,13 @@ private:
     std::vector<KitInstance> m_fixtures;
     std::vector<PropInstance> m_props;
     std::set<uint64_t> m_taken;
+    std::set<uint64_t> m_broken;          // door looks kicked in
+    float m_hour = 12.0f;
+    redline::physics::PhysicsWorld* m_physics = nullptr;
+    std::map<uint64_t, uint32_t> m_bodies; // door look -> its kinematic body (JPH::BodyID's value)
+    void updateLocks();
+    void updateBodies(const glm::vec3& feet, float dt);
+    void dropBodies();
     int m_bx = -1 << 20, m_bz = -1 << 20;
     int m_inside = -1, m_floor = -1, m_room = -1;
     // Each block's buildings, doors, furniture and clutter, worked out once (I5).

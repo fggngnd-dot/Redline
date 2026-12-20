@@ -1950,6 +1950,7 @@ int run(int argc, char** argv)
         sim.body() = sandbox::body::Body();
         interiorSys = std::make_unique<sandbox::interiors::InteriorSystem>(*world.world); // before the save loads
         interiorSys->streamInBackground(true); // furnishing the next blocks never stalls a frame
+        interiorSys->setPhysics(&sim.physics()); // shut doors are solid
         if (opt.ownHomes) {
             places->savePath = "redline_save_screenshots.txt";
             places->ownAllHomes();
@@ -4331,6 +4332,27 @@ int run(int argc, char** argv)
                     towerIn.interact = towerIn.interactHeld = false;
                     in.hunting.interact = in.hunting.interactHeld = false;
                 }
+            } else if (const auto* door = interiorSys->lockedDoorAt(sim.player().feet(),
+                                                                    glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)))) {
+                // A locked door (closed shop, a flat nobody's home in, the hotel's keycard rooms):
+                // kick it in. Every kick is loud; the one that gives is a crime people call in.
+                stealthView.extraPrompt = (door->sign.empty() ? std::string("Locked") : door->sign) + "   E: kick it in";
+                if (window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt) {
+                    const auto k = interiorSys->kick(*door);
+                    in.fight.kick = true; // Teo puts his foot to it
+                    sandbox::Disturbance noise;
+                    noise.kind = sandbox::Disturbance::Kind::Panic;
+                    noise.position = k.at;
+                    noise.radius = k.broke ? 22.0f : 8.0f;
+                    noise.crime = k.broke;
+                    noise.what = k.home ? "someone kicking in an apartment door" : "someone breaking into a building";
+                    noise.stars = 1;
+                    sim.disturb(noise);
+                    frontEnd.toast(k.broke ? "The door gives" : "Thud. The frame holds");
+                    placeIn.interact = placeIn.interactHeld = false;
+                    towerIn.interact = towerIn.interactHeld = false;
+                    in.hunting.interact = in.hunting.interactHeld = false;
+                }
             }
         }
         if (!flying && !driving && sim.grid().keysTaken()) {
@@ -4520,8 +4542,10 @@ int run(int argc, char** argv)
             places->update(sim, placeIn, step);
             for (auto& t : towers)
                 t->update(sim.player(), towerIn, step);
-            if (interiorSys)
+            if (interiorSys) {
+                interiorSys->setHour(float(std::fmod(sim.body().clock(), 24.0))); // the HUD's clock
                 interiorSys->update(sim.player().feet(), step);
+            }
             if (collection) {
                 std::vector<std::string> said;
                 collection->update(sim, story, said);

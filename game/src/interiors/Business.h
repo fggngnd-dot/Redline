@@ -25,5 +25,9 @@ Business businessFor(const FloorPlan& plan, int unit);
 std::string businessName(const FloorPlan& plan, int unit);
 // Is this shop floor a place you sit (diner, tavern, pizzeria, bakery)?
 bool businessSeats(Business b);
+// Its opening hours (24 h clock; `close` past midnight is less than `open`: a tavern 11-2).
+void businessHours(Business b, float& open, float& close);
+// Is the hour inside [open, close), wrapping past midnight? open == close: always.
+bool withinHours(float hour, float open, float close);
 
 } // namespace sandbox::interiors

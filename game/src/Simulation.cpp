@@ -1165,6 +1165,15 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
     }
 }
 
+void Simulation::disturb(Disturbance d)
+{
+    if (d.crime && d.incident == 0) {
+        d.incident = newIncident();
+        m_incidentDescriptions[d.incident] = describePlayer();
+    }
+    m_disturbances.push_back(d);
+}
+
 void Simulation::reportCrime(uint32_t incident, const glm::vec3& where, const std::string& what)
 {
     for (PoliceCall& old : m_policeLog)

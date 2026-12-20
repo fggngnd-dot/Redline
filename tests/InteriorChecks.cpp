@@ -13,6 +13,7 @@
 // Run RedlineInteriorChecks; non-zero exit if any check failed.
 // INTERIOR_VERBOSE=1 prints every failing rule and a census by use.
 
+#include <redline/physics/PhysicsWorld.h>
 #include "World.h"
 #include "WorldMeshes.h"
 #include "buildings/Catalog.h"
@@ -565,6 +566,89 @@ int main()
                     std::printf("  took %s worth $%d\n", interiors::propName(took.prop), worth);
                 }
             }
+        }
+        // Doors that work: locks by the hour, a kick-in that stays broken, solid shut leaves.
+        {
+            PlacedPlan at;
+            int nightLocked = 0, noonLocked = 0, shopsOpenAtNoon = 0, shopsShutAtNight = 0, shops = 0;
+            int found = 0, broke = 0, kicksTaken = 0, opensAfter = 0, staysBroken = 0, solid = 0, blocks = 0;
+            if (interiors::InteriorSystem::find(world, 0, at)) {
+                float yw = 0.0f;
+                const glm::vec3 p0 = interiors::InteriorSystem::entry(at, 0, yw);
+                redline::physics::PhysicsWorld physics; // outlives the doors' bodies
+                interiors::InteriorSystem sys(world);
+                sys.setPhysics(&physics);
+                sys.setHour(12.5f);
+                sys.update(p0, 0.016f, nullptr);
+                for (const auto& d : sys.doors()) {
+                    noonLocked += d.locked ? 1 : 0;
+                    if (d.kind == interiors::DoorKind::Street && d.sign.find("closed, opens") != std::string::npos) {
+                        ++shops;
+                        shopsOpenAtNoon += d.locked ? 0 : 1;
+                    }
+                }
+                sys.setHour(4.0f);
+                sys.update(p0, 0.016f, nullptr);
+                const interiors::DoorLeaf* street = nullptr;
+                for (const auto& d : sys.doors()) {
+                    nightLocked += d.locked ? 1 : 0;
+                    if (d.kind == interiors::DoorKind::Street && d.sign.find("closed, opens") != std::string::npos)
+                        shopsShutAtNight += d.locked ? 1 : 0;
+                    if (!street && d.locked && d.kind == interiors::DoorKind::Street)
+                        street = &d;
+                }
+                solid = sys.solidDoorCount();
+                if (street) {
+                    // Stand a metre out in the street, facing the door.
+                    const glm::vec3 mid = street->hinge + street->along * (street->width * 0.5f);
+                    const glm::vec3 feet = mid - street->into * 1.0f;
+                    const uint64_t look = street->look;
+                    // Shut and solid: a ray through the doorway at chest height hits the leaf.
+                    for (int i = 0; i < 120; ++i) // let it swing shut if it was ajar
+                        sys.update(feet, 0.016f, nullptr);
+                    physics.step(1.0f / 60.0f);
+                    const auto hit = physics.castRay(feet + glm::vec3(0, 1.2f, 0), mid + street->into * 0.6f + glm::vec3(0, 1.2f, 0), false);
+                    blocks = hit.hit ? 1 : 0;
+                    const interiors::DoorLeaf* seen = sys.lockedDoorAt(feet, street->into);
+                    found = seen && seen->look == look ? 1 : 0;
+                    for (int k = 0; k < 8 && seen; ++k) {
+                        ++kicksTaken;
+                        const auto r = sys.kick(*seen);
+                        if (r.broke) {
+                            broke = 1;
+                            break;
+                        }
+                    }
+                    for (int i = 0; i < 60; ++i)
+                        sys.update(feet, 0.016f, nullptr);
+                    for (const auto& d : sys.doors())
+                        if (d.look == look)
+                            opensAfter = d.open > 0.9f && !d.locked ? 1 : 0;
+                    std::ostringstream saved;
+                    sys.save(saved);
+                    interiors::InteriorSystem again(world);
+                    std::istringstream in(saved.str());
+                    std::string line;
+                    while (std::getline(in, line))
+                        again.loadLine(line);
+                    again.setHour(4.0f);
+                    again.update(p0, 0.016f, nullptr);
+                    for (const auto& d : again.doors())
+                        if (d.look == look)
+                            staysBroken = d.broken && !d.locked ? 1 : 0;
+                }
+                std::printf("  doors: %zu near, %d locked at 4 AM, %d at noon; %d of %d shops open at noon; %d solid; kicked in after %d\n",
+                            sys.doors().size(), nightLocked, noonLocked, shopsOpenAtNoon, shops, solid, kicksTaken);
+            }
+            check(nightLocked > noonLocked, "more doors are locked at 4 AM than at noon", nightLocked - noonLocked);
+            check(shops == 0 || shopsShutAtNight == shops, "every shop is shut at 4 AM", shopsShutAtNight);
+            check(shops == 0 || shopsOpenAtNoon * 10 >= shops * 8, "most shops are open at noon", shopsOpenAtNoon);
+            check(solid > 0, "the shut doors round the player are solid", solid);
+            check(blocks == 1, "a shut street door stops you walking through it", blocks);
+            check(found == 1, "standing at a locked door, facing it, offers a kick", found);
+            check(broke == 1 && kicksTaken >= 2 && kicksTaken <= 4, "a locked door gives after a few kicks", kicksTaken);
+            check(opensAfter == 1, "a kicked-in door opens for you and stays unlocked", opensAfter);
+            check(staysBroken == 1, "a kicked-in door is still broken after a reload", staysBroken);
         }
         // Streaming (I5): built on a worker as you walk, the same as built on the spot, never a long stall.
         {

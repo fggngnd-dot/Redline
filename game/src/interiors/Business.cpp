@@ -1,5 +1,7 @@
 #include "interiors/Business.h"
 
+#include <cmath>
+
 #include "Random.h"
 
 #include <array>
@@ -63,6 +65,32 @@ std::string businessName(const FloorPlan& plan, int unit)
 bool businessSeats(Business b)
 {
     return b == Business::Diner || b == Business::Tavern || b == Business::Pizzeria || b == Business::Bakery;
+}
+
+void businessHours(Business b, float& open, float& close)
+{
+    switch (b) {
+    case Business::CornerStore: open = 7.0f, close = 23.0f; break; // the liquor store keeps late hours
+    case Business::Diner: open = 6.0f, close = 22.0f; break;
+    case Business::Tavern: open = 11.0f, close = 2.0f; break;     // Chicago's 2 AM licence
+    case Business::Barber: open = 9.0f, close = 19.0f; break;
+    case Business::Laundromat: open = 6.0f, close = 23.0f; break;
+    case Business::Boutique: open = 10.0f, close = 20.0f; break;
+    case Business::Pharmacy: open = 8.0f, close = 22.0f; break;
+    case Business::Pizzeria: open = 11.0f, close = 23.5f; break;
+    case Business::Bakery: open = 6.0f, close = 17.0f; break;
+    case Business::Hardware: open = 8.0f, close = 19.0f; break;
+    case Business::Pawn: open = 10.0f, close = 19.0f; break;
+    default: open = close = 0.0f; break;
+    }
+}
+
+bool withinHours(float hour, float open, float close)
+{
+    if (open == close)
+        return true;
+    hour = std::fmod(std::fmod(hour, 24.0f) + 24.0f, 24.0f);
+    return open < close ? hour >= open && hour < close : hour >= open || hour < close;
 }
 
 } // namespace sandbox::interiors

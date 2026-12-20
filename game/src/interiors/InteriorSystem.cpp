@@ -16,6 +16,10 @@
 #include <cstdio>
 #include <glm/glm.hpp>
 #include <redline/MeshBuilder.h>
+#include <redline/physics/PhysicsWorld.h>
+
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <glm/gtc/quaternion.hpp>
 
 using redline::Material;
 
@@ -28,6 +32,88 @@ constexpr float kHalfWall = 0.06f;
 constexpr float kOpenAngle = 1.66f; // about 95 degrees
 
 int blockIndex(float coord, float origin, float pitch) { return int(std::floor((coord - origin) / pitch)); }
+
+std::string clockText(float h)
+{
+    h = std::fmod(std::fmod(h, 24.0f) + 24.0f, 24.0f);
+    int hh = int(h), mm = int(std::lround((h - float(hh)) * 60.0f));
+    if (mm == 60)
+        hh = (hh + 1) % 24, mm = 0;
+    const int h12 = hh % 12 == 0 ? 12 : hh % 12;
+    char buf[24];
+    if (mm)
+        std::snprintf(buf, sizeof buf, "%d:%02d %s", h12, mm, hh < 12 ? "AM" : "PM");
+    else
+        std::snprintf(buf, sizeof buf, "%d %s", h12, hh < 12 ? "AM" : "PM");
+    return buf;
+}
+
+// Who may come through a door, and when (doors that work).
+void setLock(DoorLeaf& leaf, const FloorPlan& p, const Door& d)
+{
+    using buildings::Use;
+    const bool office = p.use == Use::Office || p.use == Use::OfficeTower;
+    const bool hotel = p.use == Use::Hotel;
+    auto unitKind = [&](int room) {
+        const int u = p.rooms[size_t(room)].unit;
+        return u >= 0 && size_t(u) < p.units.size() ? p.units[size_t(u)].kind : UnitKind::Flat;
+    };
+    switch (d.kind) {
+    case DoorKind::Street: {
+        const Room& in = p.rooms[size_t(d.a)];
+        leaf.strength = 4; // a proper front door with a deadbolt
+        if (in.kind == RoomKind::ShopFloor) {
+            const Business b = businessFor(p, in.unit);
+            businessHours(b, leaf.openFrom, leaf.openTo);
+            leaf.strength = 3; // glass and an aluminium frame
+            leaf.sign = businessName(p, in.unit) + ": closed, opens at " + clockText(leaf.openFrom);
+        } else if (hotel) {
+            leaf.openFrom = leaf.openTo = 0.0f; // the front desk never closes
+        } else if (office) {
+            leaf.openFrom = 7.0f, leaf.openTo = 20.0f;
+            leaf.sign = "Building closed: opens at 7 AM";
+        } else if (in.kind == RoomKind::Workshop || in.kind == RoomKind::Warehouse) {
+            leaf.openFrom = 7.0f, leaf.openTo = 18.0f;
+            leaf.sign = "Closed: opens at 7 AM";
+        } else {
+            leaf.openFrom = 6.0f, leaf.openTo = 23.0f; // residents' hours; after that it's the buzzer
+            leaf.sign = "Locked: the buzzer's for residents";
+        }
+        break;
+    }
+    case DoorKind::Unit: {
+        const int flatSide = d.b >= 0 ? d.b : d.a;
+        switch (unitKind(flatSide)) {
+        case UnitKind::Flat:
+        case UnitKind::Loft:
+            leaf.keyed = true;
+            leaf.strength = 3;
+            leaf.sign = "Locked";
+            break;
+        case UnitKind::HotelRoom:
+            leaf.openFrom = leaf.openTo = -1.0f; // keycard only: always locked
+            leaf.strength = 3;
+            leaf.sign = "Locked: the reader wants a keycard";
+            break;
+        default: // office suites, workshops: working hours
+            leaf.openFrom = 7.5f, leaf.openTo = 19.0f;
+            leaf.strength = 3;
+            leaf.sign = "Locked: closed for the day";
+            break;
+        }
+        break;
+    }
+    case DoorKind::Rear:
+        if (d.b < 0) { // the back door out to the yard or the alley
+            leaf.keyed = true;
+            leaf.strength = 2; // a wood door and a hook-and-eye as often as not
+            leaf.sign = "Locked";
+        }
+        break; // a flat's own back porch door: never locked
+    default:
+        break;
+    }
+}
 
 } // namespace
 
@@ -43,6 +129,7 @@ InteriorSystem::InteriorSystem(const World& world) : m_world(world) {}
 
 InteriorSystem::~InteriorSystem()
 {
+    dropBodies();
     if (m_job.valid())
         m_job.wait();
 }
@@ -97,6 +184,7 @@ std::shared_ptr<const InteriorSystem::BlockContents> InteriorSystem::buildBlock(
                     leaf.along = fr.dir(0.0f, 1.0f);
                     leaf.into = fr.dir(sgn, 0.0f);
                 }
+                setLock(leaf, p, d);
                 bc.doors.push_back(leaf);
             }
             b.doorCount = bc.doors.size() - b.firstDoor;
@@ -197,9 +285,13 @@ void InteriorSystem::pollJob()
 void InteriorSystem::assemble()
 {
     // Doors keep how open they were.
-    std::map<uint64_t, std::pair<float, float>> was;
+    struct Was {
+        float open, target;
+        int kicks;
+    };
+    std::map<uint64_t, Was> was;
     for (const DoorLeaf& d : m_doors)
-        was[d.look] = {d.open, d.target};
+        was[d.look] = {d.open, d.target, d.kicks};
     const PlacedPlan* in = inside();
     const uint64_t inSeed = in ? in->lotSeed : 0;
     m_near.clear();
@@ -224,9 +316,11 @@ void InteriorSystem::assemble()
             for (DoorLeaf d : c.doors) {
                 const auto w = was.find(d.look);
                 if (w != was.end()) {
-                    d.open = w->second.first;
-                    d.target = w->second.second;
+                    d.open = w->second.open;
+                    d.target = w->second.target;
+                    d.kicks = w->second.kicks;
                 }
+                d.broken = m_broken.count(d.look) > 0;
                 m_doors.push_back(d);
             }
             m_furniture.insert(m_furniture.end(), c.furniture.begin(), c.furniture.end());
@@ -269,19 +363,144 @@ void InteriorSystem::update(const glm::vec3& feet, float dt, const std::vector<g
         const glm::vec3 to = at - c;
         return std::abs(to.y) < 1.4f && to.x * to.x + to.z * to.z < kOpenRange * kOpenRange;
     };
+    updateLocks();
     for (DoorLeaf& d : m_doors) {
-        bool open = near(d, feet);
-        if (!open && people)
+        // A locked door still opens from inside: the thumb-turn on the deadbolt.
+        const bool insideSide = glm::dot(feet - d.hinge, d.into) > 0.0f;
+        bool open = near(d, feet) && (!d.locked || insideSide);
+        if (!open && people && !d.locked)
             for (const glm::vec3& p : *people)
                 if (near(d, p)) {
                     open = true;
                     break;
                 }
-        d.target = open ? 1.0f : 0.0f;
+        // A kicked-in door hangs off its splintered frame: it never shuts again.
+        d.target = open ? 1.0f : d.broken ? 0.18f : 0.0f;
         // Swing at a person's pace (about 0.6 s), a little slower shutting (a door closer).
         const float rate = d.target > d.open ? 1.8f : 1.1f;
         d.open += std::clamp(d.target - d.open, -rate * dt, rate * dt);
     }
+    updateBodies(feet, dt);
+}
+
+void InteriorSystem::updateLocks()
+{
+    for (DoorLeaf& d : m_doors) {
+        if (d.broken) {
+            d.locked = false;
+        } else if (d.keyed) {
+            // Locked overnight; by day whenever nobody's in, which changes every few hours.
+            const bool night = !withinHours(m_hour, 7.0f, 22.5f);
+            const int shift = int(std::floor(m_hour / 3.0f));
+            const bool out = hashOf(d.look, 0x10C, uint64_t(shift)) % 100 < 45;
+            d.locked = night || out;
+        } else if (d.openFrom < 0.0f) {
+            d.locked = true;
+        } else {
+            d.locked = !withinHours(m_hour, d.openFrom, d.openTo);
+        }
+    }
+}
+
+void InteriorSystem::setPhysics(redline::physics::PhysicsWorld* physics)
+{
+    dropBodies();
+    m_physics = physics;
+}
+
+void InteriorSystem::dropBodies()
+{
+    if (m_physics)
+        for (const auto& b : m_bodies)
+            m_physics->removeAndDestroy(JPH::BodyID(b.second));
+    m_bodies.clear();
+}
+
+void InteriorSystem::updateBodies(const glm::vec3& feet, float dt)
+{
+    if (!m_physics)
+        return;
+    // Only the leaves round the player are solid, and only at rest (shut, or wide open
+    // against the wall): a leaf mid-swing would shove the player about as it opens for them.
+    constexpr float kSolidReach = 10.0f;
+    std::set<uint64_t> want;
+    for (const DoorLeaf& d : m_doors) {
+        const glm::vec3 to = d.centre() - feet;
+        if (std::abs(to.y) > 4.0f || to.x * to.x + to.z * to.z > kSolidReach * kSolidReach)
+            continue;
+        if (d.open > 0.03f && d.open < 0.97f && !(d.broken && std::abs(d.open - d.target) < 0.01f))
+            continue;
+        want.insert(d.look);
+        const glm::mat3 r = d.rotation();
+        const glm::vec3 c = d.hinge + r * glm::vec3(d.width * 0.5f, d.height * 0.5f, 0.0f);
+        const glm::quat q = glm::quat_cast(r);
+        auto it = m_bodies.find(d.look);
+        if (it == m_bodies.end()) {
+            const JPH::Shape* box =
+                new JPH::BoxShape(JPH::Vec3(d.width * 0.5f - 0.01f, d.height * 0.5f - 0.01f, 0.022f), 0.005f);
+            const JPH::BodyID id = m_physics->addKinematic(box, c, q);
+            m_bodies[d.look] = id.GetIndexAndSequenceNumber();
+        } else {
+            m_physics->moveKinematic(JPH::BodyID(it->second), c, q, std::max(dt, 1e-3f));
+        }
+    }
+    for (auto it = m_bodies.begin(); it != m_bodies.end();) {
+        if (want.count(it->first)) {
+            ++it;
+            continue;
+        }
+        m_physics->removeAndDestroy(JPH::BodyID(it->second));
+        it = m_bodies.erase(it);
+    }
+}
+
+const DoorLeaf* InteriorSystem::lockedDoorAt(const glm::vec3& feet, const glm::vec3& forward) const
+{
+    const DoorLeaf* best = nullptr;
+    float bestD = 1.5f;
+    for (const DoorLeaf& d : m_doors) {
+        if (!d.locked || d.open > 0.05f)
+            continue;
+        const glm::vec3 mid = d.hinge + d.along * (d.width * 0.5f);
+        glm::vec3 to = mid - feet;
+        if (std::abs(to.y) > 1.0f)
+            continue;
+        to.y = 0.0f;
+        const float dist = glm::length(to);
+        if (dist >= bestD || dist < 1e-3f)
+            continue;
+        if (glm::dot(feet - d.hinge, d.into) > 0.0f) // inside: you'd just turn the lock
+            continue;
+        if (glm::dot(glm::normalize(to), glm::normalize(glm::vec3(forward.x, 0.0f, forward.z))) < 0.4f)
+            continue;
+        best = &d;
+        bestD = dist;
+    }
+    return best;
+}
+
+InteriorSystem::Kick InteriorSystem::kick(const DoorLeaf& target)
+{
+    Kick k;
+    for (DoorLeaf& d : m_doors) {
+        if (d.look != target.look)
+            continue;
+        k.at = d.hinge + d.along * (d.width * 0.5f) + glm::vec3(0.0f, 1.0f, 0.0f);
+        k.home = d.keyed;
+        if (!d.locked)
+            return k;
+        ++d.kicks;
+        k.left = std::max(0, d.strength - d.kicks);
+        if (k.left == 0) {
+            d.broken = true;
+            d.locked = false;
+            d.target = 1.0f;
+            m_broken.insert(d.look);
+            k.broke = true; // the cached blocks don't know; assemble() reads m_broken
+        }
+        return k;
+    }
+    return k;
 }
 
 std::string InteriorSystem::whereText() const
@@ -480,10 +699,24 @@ void InteriorSystem::save(std::ostream& f) const
 {
     for (uint64_t k : m_taken)
         f << "interior_taken " << k << "\n";
+    for (uint64_t k : m_broken)
+        f << "interior_broken " << k << "\n";
 }
 
 bool InteriorSystem::loadLine(const std::string& line)
 {
+    static const std::string broken = "interior_broken ";
+    if (line.compare(0, broken.size(), broken) == 0) {
+        try {
+            const uint64_t k = std::stoull(line.substr(broken.size()));
+            m_broken.insert(k);
+            for (DoorLeaf& d : m_doors)
+                if (d.look == k)
+                    d.broken = true;
+        } catch (...) {
+        }
+        return true;
+    }
     static const std::string tag = "interior_taken ";
     if (line.compare(0, tag.size(), tag) != 0)
         return false;
