@@ -55,7 +55,13 @@ enum class InjuryKind : int { Bruising, Bleeding, BrokenArm, BrokenLeg, BrokenRi
 const char* injuryName(InjuryKind k);
 
 // Where something is on the body (scars, tattoos).
-enum class BodySpot : int { Face, Neck, Chest, Back, LeftArm, RightArm, LeftHand, RightHand, LeftLeg, RightLeg, Count };
+// (LeftArm / RightArm are the upper arms, LeftLeg / RightLeg the shins; the
+// rest were added for the tattoo parlours and come after, so old saves keep.)
+enum class BodySpot : int {
+    Face, Neck, Chest, Back, LeftArm, RightArm, LeftHand, RightHand, LeftLeg, RightLeg,
+    LeftForearm, RightForearm, Stomach, Ribs, Throat, BehindEar, LeftKnuckles, RightKnuckles, LeftThigh, RightThigh,
+    Count
+};
 const char* bodySpotName(BodySpot s);
 
 struct Injury {
@@ -92,7 +98,11 @@ struct Scar {
 };
 struct Tattoo {
     BodySpot spot = BodySpot::RightArm;
-    int design = 0; // index into tattooDesigns()
+    int design = 0;        // index into tattooDesigns() / tattooTable() (body/Ink.h)
+    int size = 1;          // InkSize: 0 small, 1 medium, 2 large
+    float tilt = 0.0f;     // degrees, + = turned clockwise as you look at it
+    float ageHours = 1e6f; // game hours since the needle (fresh under kInkHealHours)
+    bool fresh() const { return ageHours < 72.0f; }
 };
 
 // What a barber or tattoo artist can do (names, for menus and the save file).

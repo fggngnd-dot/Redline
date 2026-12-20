@@ -183,6 +183,14 @@ clothes, and is lit as skin. Changing tattoos rebuilds only that small patch.
 
     python tools/characters/build_tattoos.py --preview sheet.png
 
+LB3 (the tattoo parlours) adds three more 2048 pages, `tattoos2-4_*.jpg`: twelve
+512 x 640 cells each plus a strip of four 512 x 128 knuckle words along the
+bottom. Page 4 also holds the red, glossy skin laid under fresh ink (it fades in
+sixteenths as the tattoo heals: the decal shader takes the whole part of u off
+its coverage) and five healed scars (bullet, cut, surgery, road rash, claws), so
+Teo's scars show on his skin too. The design list, which spots each suits and the
+flash sets live in `game/src/body/Ink.cpp`; ids 0-8 are the C6 sheet and never move.
+
 Game flags for screenshots: `--grime-look wet|rain|sweat|dirt|mud|blood|beaten|all`,
 `--tattoo DESIGN SPOT` (repeatable; `body::tattooDesigns()`, `body::BodySpot`),
 `--outfit jeans,trainers` (what he wears from his pack).

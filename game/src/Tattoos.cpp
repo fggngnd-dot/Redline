@@ -1,5 +1,7 @@
 #include "Tattoos.h"
 
+#include "body/Ink.h"
+
 #include <redline/Textures.h>
 #include <redline/anim/Skeleton.h>
 #include <redline/physics/Humanoid.h>
@@ -19,6 +21,9 @@ namespace {
 constexpr int kBandDesign = 6; // "Barbed wire band"
 constexpr float kAtlas = 2048.0f, kCellW = 512.0f, kCellH = 640.0f;
 constexpr float kBandY0 = 1408.0f, kBandH = 448.0f, kBandPeriod = 1024.0f;
+constexpr float kWordY0 = 1920.0f, kWordW = 512.0f, kWordH = 128.0f; // knuckle words, pages 1-3
+// Page 3's cells for what isn't a design (tools/characters/build_tattoos.py PAGES[2]).
+constexpr int kFreshCell = 6, kScarCell0 = 7;
 constexpr float kPi = 3.14159265f;
 
 // The bind pose is in the base mesh's units (decimetres for MakeHuman bodies);
@@ -199,6 +204,92 @@ Placement placeFor(const redline::SkinnedMeshData& skin, const Frame& f, body::B
         p.width = 0.045f, p.height = 0.056f;
         break;
     }
+    case S::LeftForearm:
+    case S::RightForearm: {
+        const bool right = spot == S::RightForearm;
+        p.limb = true;
+        p.a = jointOf(skin, right ? Bone::ForeArmR : Bone::ForeArmL);
+        p.b = detail >= 0 ? jointOf(skin, detail + (right ? redline::anim::HandR : redline::anim::HandL))
+                          : p.a + (p.a - (right ? armR : armL)) * 0.9f;
+        p.bones = {right ? int(Bone::ForeArmR) : int(Bone::ForeArmL)};
+        const glm::vec3 axis = glm::normalize(p.b - p.a);
+        p.origin = glm::mix(p.a, p.b, 0.45f);
+        // The outside of the forearm (what shows with the arm at his side).
+        glm::vec3 out = perpTo((right ? f.right : -f.right) + f.forward * 0.4f, axis);
+        if (glm::length(out) < 0.5f)
+            out = perpTo(f.forward, axis);
+        p.direction = out;
+        p.width = 0.07f, p.height = 0.1f;
+        break;
+    }
+    case S::Stomach:
+        p.origin = core - f.up * 0.36f - f.forward * 0.06f;
+        p.direction = f.forward;
+        p.width = 0.15f, p.height = 0.15f;
+        break;
+    case S::Ribs:
+        // Down his left side, under the arm.
+        p.origin = core - f.up * 0.2f + f.forward * 0.0f;
+        p.direction = glm::normalize(-f.right + f.forward * 0.1f);
+        p.width = 0.11f, p.height = 0.16f;
+        break;
+    case S::Throat: {
+        const glm::vec3 neck = detail >= 0 ? jointOf(skin, detail + redline::anim::Neck) : head;
+        const glm::vec3 c = glm::mix(neck, head, 0.35f);
+        p.origin = c - f.forward * 0.02f;
+        p.direction = glm::normalize(f.forward - f.up * 0.35f);
+        p.width = 0.045f, p.height = 0.045f;
+        break;
+    }
+    case S::BehindEar: {
+        // Behind his right ear, on the bone.
+        const glm::vec3 eyes = f.eyes ? (f.eyeL + f.eyeR) * 0.5f : head + f.up * 0.1f + f.forward * 0.08f;
+        p.origin = eyes - f.forward * 0.09f - f.up * 0.035f; // the middle of the head, at the ears
+        p.direction = glm::normalize(f.right - f.forward * 0.35f);
+        p.width = 0.022f, p.height = 0.028f;
+        break;
+    }
+    case S::LeftKnuckles:
+    case S::RightKnuckles: {
+        const bool right = spot == S::RightKnuckles;
+        if (detail < 0)
+            break;
+        using namespace redline::anim;
+        const int i1 = detail + (right ? IndexR1 : IndexL1), i2 = detail + (right ? IndexR2 : IndexL2);
+        const int p1 = detail + (right ? PinkyR1 : PinkyL1), p2 = detail + (right ? PinkyR2 : PinkyL2);
+        const int m1 = detail + (right ? MiddleR1 : MiddleL1), r1 = detail + (right ? RingR1 : RingL1);
+        const int m2 = detail + (right ? MiddleR2 : MiddleL2), r2 = detail + (right ? RingR2 : RingL2);
+        const glm::vec3 base = (jointOf(skin, i1) + jointOf(skin, m1) + jointOf(skin, r1) + jointOf(skin, p1)) * 0.25f;
+        const glm::vec3 mid = (jointOf(skin, i2) + jointOf(skin, m2) + jointOf(skin, r2) + jointOf(skin, p2)) * 0.25f;
+        const glm::vec3 hand = jointOf(skin, detail + (right ? HandR : HandL));
+        const glm::vec3 thumb = jointOf(skin, detail + (right ? ThumbR1 : ThumbL1));
+        const glm::vec3 axis = glm::normalize(mid - base);
+        glm::vec3 back = glm::cross(glm::normalize(mid - hand), thumb - hand);
+        if (!right)
+            back = -back;
+        back = perpTo(back, axis);
+        p.origin = glm::mix(base, mid, 0.5f) - back * 0.02f;
+        p.direction = back;
+        p.upHint = axis; // upright as he looks down at the backs of his hands
+        // Up toward the fingertips: he reads it himself looking down at his fists (seen from
+        // outside that runs pinky to index on the left hand, index to pinky on the right).
+        p.width = glm::length(jointOf(skin, i1) - jointOf(skin, p1)) * 1.25f;
+        p.height = p.width * 0.25f;
+        break;
+    }
+    case S::LeftThigh:
+    case S::RightThigh: {
+        const bool right = spot == S::RightThigh;
+        p.limb = true;
+        p.a = jointOf(skin, right ? Bone::ThighR : Bone::ThighL);
+        p.b = jointOf(skin, right ? Bone::ShinR : Bone::ShinL);
+        p.bones = {right ? int(Bone::ThighR) : int(Bone::ThighL)};
+        const glm::vec3 axis = glm::normalize(p.b - p.a);
+        p.origin = glm::mix(p.a, p.b, 0.55f);
+        p.direction = perpTo(f.forward + (right ? f.right : -f.right) * 0.35f, axis);
+        p.width = 0.11f, p.height = 0.14f;
+        break;
+    }
     default:
         break;
     }
@@ -213,37 +304,105 @@ struct Local {
 
 } // namespace
 
-int tattooLayer(redline::TextureLibrary& lib)
+std::array<int, 4> tattooLayers(redline::TextureLibrary& lib)
 {
-    redline::TextureLayerDesc d;
-    d.name = "character_tattoos";
-    d.albedo = redline::assetPath("characters/tattoos/tattoos_albedo.jpg");
-    d.normal = redline::assetPath("characters/tattoos/tattoos_normal.jpg");
-    d.arm = redline::assetPath("characters/tattoos/tattoos_arm.jpg");
-    d.tileMetres = 1.0f;
-    d.normalStrength = 0.0f;
-    d.roughness = 1.0f;
-    d.flatColor = glm::vec3(0.1f);
-    d.flatRoughness = 0.45f;
-    return lib.add(d);
+    std::array<int, 4> out{-1, -1, -1, -1};
+    for (int page = 0; page < 4; ++page) {
+        const std::string stem = page == 0 ? "tattoos" : "tattoos" + std::to_string(page + 1);
+        if (page > 0 && !redline::fileExists(redline::assetPath("characters/tattoos/" + stem + "_albedo.jpg")))
+            continue; // an older asset folder: the C6 sheet only
+        redline::TextureLayerDesc d;
+        d.name = page == 0 ? "character_tattoos" : "character_tattoos" + std::to_string(page + 1);
+        d.albedo = redline::assetPath("characters/tattoos/" + stem + "_albedo.jpg");
+        d.normal = redline::assetPath("characters/tattoos/" + stem + "_normal.jpg");
+        d.arm = redline::assetPath("characters/tattoos/" + stem + "_arm.jpg");
+        d.tileMetres = 1.0f;
+        d.normalStrength = 0.0f;
+        d.roughness = 1.0f;
+        d.flatColor = glm::vec3(0.1f);
+        d.flatRoughness = 0.45f;
+        out[size_t(page)] = lib.add(d);
+    }
+    return out;
 }
 
-glm::vec2 tattooAtlasUV(int design, float lu, float lv)
+glm::vec2 tattooAtlasUV(int design, float lu, float lv, int* page)
 {
     // Image rows run down from the top; texture v runs the same way.
-    if (design == kBandDesign) {
-        const float y = kBandY0 + (1.0f - lv) * kBandH;
-        return {lu * (kBandPeriod / kAtlas), y / kAtlas};
+    auto cellUV = [](int cell, float u, float v) {
+        const int col = std::clamp(cell, 0, 11) % 4, row = std::clamp(cell, 0, 11) / 4;
+        return glm::vec2((float(col) * kCellW + u * kCellW) / kAtlas, (float(row) * kCellH + (1.0f - v) * kCellH) / kAtlas);
+    };
+    if (page)
+        *page = 0;
+    if (design == body::kFreshInk || design >= body::kScarBase) {
+        if (page)
+            *page = 3;
+        const int cell = design == body::kFreshInk ? kFreshCell : kScarCell0 + std::clamp(design - body::kScarBase, 0, 4);
+        return cellUV(cell, lu, lv);
     }
-    const int cell = design > kBandDesign ? design - 1 : design;
-    const int col = std::clamp(cell, 0, 7) % 4, row = std::clamp(cell, 0, 7) / 4;
-    const float x = float(col) * kCellW + lu * kCellW;
-    const float y = float(row) * kCellH + (1.0f - lv) * kCellH;
-    return {x / kAtlas, y / kAtlas};
+    const auto& table = body::tattooTable();
+    const body::TattooDesignDef& d = table[size_t(std::clamp(design, 0, int(table.size()) - 1))];
+    if (page)
+        *page = d.page;
+    if (d.style == body::InkStyle::Knuckles) {
+        const float x = float(std::clamp(d.cell, 0, 3)) * kWordW + lu * kWordW;
+        const float y = kWordY0 + (1.0f - lv) * kWordH;
+        return {x / kAtlas, y / kAtlas};
+    }
+    if (d.page == 0) {
+        if (d.cell < 0) {
+            const float y = kBandY0 + (1.0f - lv) * kBandH;
+            return {lu * (kBandPeriod / kAtlas), y / kAtlas};
+        }
+        const int col = std::clamp(d.cell, 0, 7) % 4, row = std::clamp(d.cell, 0, 7) / 4;
+        return {(float(col) * kCellW + lu * kCellW) / kAtlas, (float(row) * kCellH + (1.0f - lv) * kCellH) / kAtlas};
+    }
+    return cellUV(d.cell, lu, lv);
 }
 
-TattooMesh buildTattoos(const redline::SkinnedMeshData& skin, const std::vector<body::Tattoo>& tattoos, int layer)
+std::vector<body::Tattoo> inkOnSkin(const body::Grooming& g)
 {
+    std::vector<body::Tattoo> out;
+    // The sore skin first (under the ink), then the scars, then the ink.
+    for (const body::Tattoo& t : g.tattoos)
+        if (t.fresh()) {
+            body::Tattoo r = t;
+            r.design = body::kFreshInk;
+            out.push_back(r);
+        }
+    for (const body::Scar& sc : g.scars) {
+        body::Tattoo t;
+        t.spot = sc.spot;
+        t.design = body::kScarBase + int(sc.kind);
+        t.size = 0;
+        // Scars sit off to one side of the spot's middle, each its own way.
+        t.tilt = float((int(sc.kind) * 37 + sc.day * 11 + int(sc.spot) * 7) % 90 - 45);
+        out.push_back(t);
+    }
+    for (const body::Tattoo& t : g.tattoos)
+        out.push_back(t);
+    return out;
+}
+
+bool sameInk(const std::vector<body::Tattoo>& a, const std::vector<body::Tattoo>& b)
+{
+    if (a.size() != b.size())
+        return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        const body::Tattoo &x = a[i], &y = b[i];
+        // Fresh redness fades in steps (sixteenths), so it only rebuilds now and then.
+        auto step = [](const body::Tattoo& t) { return t.fresh() ? int(t.ageHours / body::kInkHealHours * 8.0f) : 8; };
+        if (x.spot != y.spot || x.design != y.design || x.size != y.size || x.tilt != y.tilt || step(x) != step(y))
+            return false;
+    }
+    return true;
+}
+
+TattooMesh buildTattoos(const redline::SkinnedMeshData& skin, const std::vector<body::Tattoo>& tattoos,
+                        const std::array<int, 4>& layers)
+{
+    const int layer = layers[0];
     TattooMesh out;
     out.worn = tattoos;
     const auto& verts = skin.bindPose.vertices;
@@ -260,28 +419,50 @@ TattooMesh buildTattoos(const redline::SkinnedMeshData& skin, const std::vector<
         const Placement pl = placeFor(skin, frame, tat.spot);
         if (glm::length(pl.direction) < 0.5f)
             continue;
-        const int design = std::clamp(tat.design, 0, designs - 1);
+        const bool special = tat.design == body::kFreshInk || tat.design >= body::kScarBase;
+        const int design = special ? tat.design : std::clamp(tat.design, 0, designs - 1);
+        int page = 0;
+        tattooAtlasUV(design, 0.5f, 0.5f, &page);
+        const int pageLayer = layers[size_t(std::clamp(page, 0, 3))];
+        if (pageLayer < 0)
+            continue;
+        const bool fresh = tat.design == body::kFreshInk;
+        const bool scar = tat.design >= body::kScarBase;
+        // How big: the spot's own size times the size asked for (the sore skin reaches past the ink).
+        float scale = body::inkSizeScale(body::InkSize(std::clamp(tat.size, 0, 2)));
+        if (fresh)
+            scale *= 1.22f;
+        const float lift = fresh ? 0.0003f : scar ? 0.00045f : 0.0006f;
+        // Fades as it heals: the decal shader takes the whole part of u off its coverage, in sixteenths.
+        const float fade = fresh ? std::floor(std::clamp(tat.ageHours / body::kInkHealHours, 0.0f, 1.0f) * 14.0f) : 0.0f;
+        const float tilt = glm::radians(tat.tilt);
+        const float ct = std::cos(tilt), st = std::sin(tilt);
         // The spot's centre: the outermost skin along the ray (the surface, not the inside of the mouth).
         int centre = -1;
-        float best = -1e9f;
-        for (size_t i = 0; i < verts.size(); ++i) {
-            if (!isSkin(verts[i]))
-                continue;
-            const glm::vec3 d = at[i] - pl.origin;
-            const float t = glm::dot(d, pl.direction);
-            if (t <= 0.0f || t > 0.4f)
-                continue;
-            if (glm::length(d - pl.direction * t) > 0.012f)
-                continue;
-            if (!pl.bones.empty()) {
-                float w = 0.0f;
-                for (int b : pl.bones)
-                    w += weightOn(skin.weights[i], b);
-                if (w < 0.3f)
+        // Where the mesh is coarse (round the back of the ears) look a little wider.
+        for (const float lane : {0.012f, 0.025f}) {
+            float best = -1e9f;
+            for (size_t i = 0; i < verts.size(); ++i) {
+                if (!isSkin(verts[i]))
                     continue;
+                const glm::vec3 d = at[i] - pl.origin;
+                const float t = glm::dot(d, pl.direction);
+                if (t <= 0.0f || t > 0.4f)
+                    continue;
+                if (glm::length(d - pl.direction * t) > lane)
+                    continue;
+                if (!pl.bones.empty()) {
+                    float w = 0.0f;
+                    for (int b : pl.bones)
+                        w += weightOn(skin.weights[i], b);
+                    if (w < 0.3f)
+                        continue;
+                }
+                if (t > best)
+                    best = t, centre = int(i);
             }
-            if (t > best)
-                best = t, centre = int(i);
+            if (centre >= 0)
+                break;
         }
         if (centre < 0)
             continue;
@@ -294,7 +475,7 @@ TattooMesh buildTattoos(const redline::SkinnedMeshData& skin, const std::vector<
         n = glm::length(n) > 1e-5f ? glm::normalize(n) : pl.direction;
 
         // Where each skin vertex falls on the design.
-        const bool band = design == kBandDesign;
+        const bool band = design == kBandDesign && !special;
         std::vector<Local> loc(verts.size());
         glm::vec3 axis(0.0f), tx(0.0f), ty(0.0f), radial(0.0f);
         float sc = 0.0f, radius = 0.05f;
@@ -315,14 +496,15 @@ TattooMesh buildTattoos(const redline::SkinnedMeshData& skin, const std::vector<
                 ty = perpTo(frame.forward, n);
             tx = glm::cross(ty, n);
         }
-        const float w = band && !pl.limb ? pl.width * 1.6f : pl.width;
-        const float h = band ? bandH : pl.height;
+        const float w = (band && !pl.limb ? pl.width * 1.6f : pl.width) * (band ? 1.0f : scale);
+        const float h = band ? bandH : pl.height * scale;
         for (size_t i = 0; i < verts.size(); ++i) {
             const redline::Vertex& v = verts[i];
             if (!isSkin(v))
                 continue;
             const glm::vec3 d = at[i] - c;
-            if (glm::dot(d, d) > (pl.limb && band ? 0.25f : std::max(w, h) * std::max(w, h)) * 1.0f)
+            const float reach = std::max(w, h) * 1.15f;
+            if (glm::dot(d, d) > (pl.limb && band ? 0.25f : reach * reach))
                 continue;
             Local& L = loc[i];
             if (pl.limb) {
@@ -335,15 +517,22 @@ TattooMesh buildTattoos(const redline::SkinnedMeshData& skin, const std::vector<
                 const glm::vec3 q = (at[i] - pl.a) - axis * s;
                 const float ang = std::atan2(glm::dot(q, tx), glm::dot(q, radial));
                 L.angle = ang;
-                L.lv = 0.5f + (sc - s) / h; // up = toward the joint above
-                L.lu = band ? 0.0f : 0.5f + ang * radius / w;
-                if (!band && std::abs(ang) > 2.2f)
-                    continue;
+                if (band) {
+                    L.lv = 0.5f + (sc - s) / h; // up = toward the joint above
+                    L.lu = 0.0f;
+                } else {
+                    const float du = ang * radius, dv = sc - s;
+                    L.lu = 0.5f + (du * ct + dv * st) / w;
+                    L.lv = 0.5f + (-du * st + dv * ct) / h;
+                    if (std::abs(ang) > 2.2f)
+                        continue;
+                }
             } else {
                 if (glm::dot(v.normal, n) < 0.15f)
                     continue;
-                L.lu = 0.5f + glm::dot(d, tx) / w;
-                L.lv = 0.5f + glm::dot(d, ty) / h;
+                const float du = glm::dot(d, tx), dv = glm::dot(d, ty);
+                L.lu = 0.5f + (du * ct + dv * st) / w;
+                L.lv = 0.5f + (-du * st + dv * ct) / h;
             }
             // A little past the design at most: the atlas keeps a blank margin round every cell.
             L.ok = L.lv > -0.04f && L.lv < 1.04f && (band || (L.lu > -0.04f && L.lu < 1.04f));
@@ -377,13 +566,15 @@ TattooMesh buildTattoos(const redline::SkinnedMeshData& skin, const std::vector<
                 v.material = float(redline::Material::Decal);
                 v.color = glm::vec3(1.0f);
                 v.uv = tattooAtlasUV(design, lu, L.lv);
-                v.layer = float(layer);
+                v.uv.x += fade;
+                v.layer = float(pageLayer);
                 out.mesh.vertices.push_back(v);
                 out.mesh.indices.push_back(uint32_t(out.mesh.vertices.size() - 1));
                 out.source.push_back(tri[k]);
+                out.lift.push_back(lift);
             }
         }
-        if (out.mesh.vertices.size() > before)
+        if (out.mesh.vertices.size() > before && !special)
             ++out.tattoos;
     }
     for (const redline::Vertex& v : out.mesh.vertices)
@@ -401,7 +592,7 @@ redline::Bounds poseTattoos(TattooMesh& t, const std::vector<redline::Vertex>& s
         const redline::Vertex& src = skinned[s];
         redline::Vertex& v = t.mesh.vertices[i];
         v.normal = src.normal;
-        v.position = src.position + src.normal * 0.0006f; // a hair above the skin
+        v.position = src.position + src.normal * (i < t.lift.size() ? t.lift[i] : 0.0006f); // a hair above the skin
         // The ink is as wet as the skin it's in (always marked as a character's, so it's lit as skin).
         const float wet = redline::ownWetness(src.material);
         v.material = redline::withOwnWetness(float(redline::Material::Decal), std::max(wet, 0.0f));

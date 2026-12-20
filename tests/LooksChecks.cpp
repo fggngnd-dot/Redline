@@ -6,6 +6,7 @@
 
 #include "CharacterMeshes.h"
 #include "body/Body.h"
+#include "body/Ink.h"
 #include "looks/Appearance.h"
 #include "services/Wanted.h"
 
@@ -75,6 +76,31 @@ int main()
         check(a.marksWords().find("eyebrow") != std::string::npos, "his brow scar is the only mark", a.marksWords());
     }
 
+    // LB3: knuckle words, a teardrop and forearm pieces, in a witness's words.
+    {
+        Body b;
+        b.use(ItemId::Tattoo, tattooOption(findTattoo("LOVE"), BodySpot::LeftKnuckles, InkSize::Medium));
+        b.use(ItemId::Tattoo, tattooOption(findTattoo("HATE"), BodySpot::RightKnuckles, InkSize::Medium));
+        const looks::Appearance a = look(b, jacket);
+        bool knuckles = false;
+        for (const looks::Mark& m : a.marks)
+            knuckles = knuckles || m.words == "\"LOVE HATE\" across his knuckles";
+        check(knuckles && a.marks.front().words.find("knuckles") != std::string::npos, "LOVE HATE across his knuckles leads the description",
+              a.marksWords());
+        looks::Worn gloved = jacket;
+        gloved.gloves = true;
+        check(look(b, gloved).marksWords().find("knuckles") == std::string::npos, "gloves hide the knuckle letters");
+        Body t;
+        t.use(ItemId::Tattoo, tattooOption(findTattoo("Teardrop"), BodySpot::Face, InkSize::Small));
+        check(look(t, jacket).marksWords().find("a teardrop tattooed on his face") != std::string::npos, "a teardrop is named",
+              look(t, jacket).marksWords());
+        Body f;
+        f.use(ItemId::Tattoo, tattooOption(findTattoo("Koi fish"), BodySpot::RightForearm, InkSize::Large));
+        check(look(f, tee).marksWords().find("a koi fish on his forearm") != std::string::npos &&
+                  look(f, jacket).marksWords().find("koi") == std::string::npos,
+              "a forearm piece shows in a tee, not under a jacket", look(f, tee).marksWords());
+    }
+
     // Tattoos show where they aren't covered.
     {
         Body b;
@@ -92,7 +118,7 @@ int main()
         scarf.scarf = true;
         check(look(b, scarf).marksWords().find("neck") == std::string::npos, "a scarf covers the neck tattoo");
         b.grooming().tattoos.push_back({BodySpot::Face, 4});
-        check(look(b, jacket).marks.front().words == "a face tattoo", "a face tattoo beats everything");
+        check(look(b, jacket).marks.front().words == "a MOM heart tattooed on his face", "a face tattoo beats everything", look(b, jacket).marks.front().words);
         check(look(b, jacket).recognisable > look(teo, jacket).recognisable + 0.2f, "ink makes him easier to know again");
     }
 

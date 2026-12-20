@@ -1,6 +1,7 @@
 #include "looks/Appearance.h"
 
 #include "CharacterMeshes.h"
+#include "body/Ink.h"
 
 #include <algorithm>
 #include <cmath>
@@ -135,17 +136,53 @@ Appearance appraise(const AppearanceInput& in)
         case BodySpot::LeftHand:
         case BodySpot::RightHand: return !w.gloves;
         case BodySpot::LeftLeg:
-        case BodySpot::RightLeg: return !w.longPants;
+        case BodySpot::RightLeg:
+        case BodySpot::LeftThigh:
+        case BodySpot::RightThigh: return !w.longPants;
+        case BodySpot::LeftForearm:
+        case BodySpot::RightForearm: return !w.longSleeves;
+        case BodySpot::Stomach:
+        case BodySpot::Ribs: return !w.shirt;
+        case BodySpot::Throat: return !w.mask && !w.scarf;
+        case BodySpot::BehindEar: return !w.hood && !w.mask;
+        case BodySpot::LeftKnuckles:
+        case BodySpot::RightKnuckles: return !w.gloves;
         default: return true;
         }
     };
+    const auto& inkTable = tattooTable();
+    auto inkWord = [&](const Tattoo& t) -> std::string {
+        return t.design >= 0 && t.design < int(inkTable.size()) ? inkTable[size_t(t.design)].word : "a tattoo";
+    };
+    auto inkDistinct = [&](const Tattoo& t) {
+        return t.design >= 0 && t.design < int(inkTable.size()) ? inkTable[size_t(t.design)].distinct : 0.5f;
+    };
     int armInk = 0, handInk = 0;
     bool leftArm = false, rightArm = false;
+    std::string knuckles[2];
     for (const Tattoo& t : g.tattoos) {
         if (!visible(t.spot))
             continue;
+        // Big, bold and fresh ink sticks better.
+        const float sizeBoost = t.size >= 2 ? 0.1f : t.size == 0 ? -0.1f : 0.0f;
         switch (t.spot) {
-        case BodySpot::Face: a.marks.push_back({"a face tattoo", 0.95f, true}); break;
+        case BodySpot::Face:
+            a.marks.push_back({inkWord(t) + " tattooed on " + hisHer + " face", std::max(0.95f, inkDistinct(t)), true});
+            break;
+        case BodySpot::Throat:
+            a.marks.push_back({inkWord(t) + " tattooed on " + hisHer + " throat", 0.85f + sizeBoost, true});
+            break;
+        case BodySpot::BehindEar: a.marks.push_back({std::string("a little tattoo behind ") + hisHer + " ear", 0.4f, true}); break;
+        case BodySpot::LeftKnuckles: knuckles[0] = inkWord(t); break;
+        case BodySpot::RightKnuckles: knuckles[1] = inkWord(t); break;
+        case BodySpot::LeftForearm:
+        case BodySpot::RightForearm:
+            a.marks.push_back({inkWord(t) + " on " + hisHer + " forearm", 0.45f + 0.3f * inkDistinct(t) + sizeBoost, false});
+            break;
+        case BodySpot::Stomach:
+        case BodySpot::Ribs: a.marks.push_back({std::string("a tattoo on ") + hisHer + " stomach", 0.45f, false}); break;
+        case BodySpot::LeftThigh:
+        case BodySpot::RightThigh: a.marks.push_back({"a tattooed thigh", 0.35f, false}); break;
         case BodySpot::Neck: a.marks.push_back({std::string("a tattoo on ") + hisHer + " neck", 0.8f, true}); break;
         case BodySpot::Chest: a.marks.push_back({std::string("a tattoo across ") + hisHer + " chest", 0.6f, false}); break;
         case BodySpot::Back: a.marks.push_back({std::string("a tattoo on ") + hisHer + " back", 0.5f, false}); break;
@@ -157,6 +194,10 @@ Appearance appraise(const AppearanceInput& in)
         case BodySpot::RightLeg: a.marks.push_back({"a tattooed leg", 0.35f, false}); break;
         default: break;
         }
+    }
+    if (!knuckles[0].empty() || !knuckles[1].empty()) {
+        const std::string words = knuckles[0].empty() ? knuckles[1] : knuckles[1].empty() ? knuckles[0] : knuckles[0] + " " + knuckles[1];
+        a.marks.push_back({"\"" + words + "\" across " + hisHer + " knuckles", 0.92f, false});
     }
     if (handInk > 0)
         a.marks.push_back({"tattooed hands", 0.7f, false});

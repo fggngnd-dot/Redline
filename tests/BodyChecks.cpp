@@ -4,6 +4,7 @@
 // Prints a line per check; exits non-zero if any fail.
 
 #include "body/Body.h"
+#include "body/Ink.h"
 
 #include <algorithm>
 #include <cmath>
@@ -579,11 +580,76 @@ int main()
         const BodySpot first = b.grooming().tattoos.front().spot;
         b.use(ItemId::TattooRemoval, int(first));
         check(b.grooming().tattoos.size() == 1 && b.grooming().tattoos.front().spot != first, "tattoo removal: gone in one visit");
-        for (int i = 0; i < 12; ++i)
-            b.use(ItemId::Tattoo, i % int(tattooDesigns().size()));
+        for (int i = 0; i < 40; ++i)
+            b.use(ItemId::Tattoo, i % 36);
         const size_t full = b.grooming().tattoos.size();
         const std::string said = b.use(ItemId::Tattoo, 2);
         check(b.grooming().tattoos.size() == full && b.grooming().tattoos.back().design == 2, "out of skin: the oldest is swapped for the new one", said);
+    }
+
+    // LB3 parlours: a spot and a size by order, fresh ink heals (and a swim can infect it), flash sets, saves.
+    {
+        const TattooOrder o = decodeTattooOption(tattooOption(findTattoo("Koi fish"), BodySpot::Back, InkSize::Large, 15));
+        check(o.design == findTattoo("Koi fish") && o.spot == BodySpot::Back && o.size == InkSize::Large && o.tilt == 15.0f,
+              "a parlour order packs design, spot, size and angle");
+        const TattooOrder old = decodeTattooOption(3);
+        check(old.design == 3 && old.spot == BodySpot::Count && old.size == InkSize::Medium, "old menu options still mean the next free spot");
+        check(tattooTable().size() >= 49, "40+ designs on the flash wall", fmt("%.0f", double(tattooTable().size())));
+        bool namesOk = true;
+        for (size_t i = 0; i < tattooTable().size(); ++i)
+            namesOk = namesOk && tattooDesigns()[i] == std::string(tattooTable()[i].name);
+        check(namesOk && std::string(tattooDesigns()[6]) == "Barbed wire band", "the first nine keep their ids (old saves)");
+        Body b;
+        std::string said = b.use(ItemId::Tattoo, tattooOption(findTattoo("Teardrop"), BodySpot::Back, InkSize::Small));
+        check(b.grooming().tattoos.empty() && said.find("won't sit right") != std::string::npos, "a teardrop only goes under the eye", said);
+        said = b.use(ItemId::Tattoo, tattooOption(findTattoo("HOLD"), BodySpot::LeftKnuckles, InkSize::Medium));
+        check(b.grooming().tattoos.size() == 1 && b.grooming().tattoos[0].spot == BodySpot::LeftKnuckles &&
+                  b.grooming().tattoos[0].fresh(), "knuckle letters go on the knuckles, fresh", said);
+        bool status = false;
+        for (const Status& st : b.statuses())
+            status = status || st.text.find("Fresh ink") != std::string::npos;
+        check(status, "fresh ink shows on the status list");
+        live(b, 4);
+        check(!b.grooming().tattoos[0].fresh(), "fresh ink heals in three days");
+        // A swim with fresh ink.
+        Body w(21);
+        w.use(ItemId::Tattoo, tattooOption(findTattoo("Swallow"), BodySpot::RightForearm, InkSize::Medium));
+        Activity swim;
+        swim.swimming = true;
+        swim.speed = 1.0f;
+        swim.wet = true;
+        for (int i = 0, n = int(3.0f * kSecondsPerGameHour * 30.0f); i < n; ++i)
+            w.step(swim, 1.0f / 30.0f);
+        check(w.sickness(SicknessKind::Infection) > 0.05f, "a long swim with fresh ink infects it",
+              fmt("%.2f", w.sickness(SicknessKind::Infection)));
+        // A flash set's pieces land where it says.
+        const FlashSet& sailor = flashSets()[0];
+        Body f;
+        for (const FlashSet::Piece& pc : sailor.pieces)
+            f.use(ItemId::Tattoo, tattooOption(findTattoo(pc.design), pc.spot, pc.size));
+        check(f.grooming().tattoos.size() == sailor.pieces.size() && flashSetPrice(sailor) > 0, "a flash set inks every piece",
+              fmt("%.0f pieces, $%.0f", double(f.grooming().tattoos.size()), double(flashSetPrice(sailor))));
+        bool fits = true;
+        for (const FlashSet& set : flashSets())
+            for (const FlashSet::Piece& pc : set.pieces)
+                fits = fits && findTattoo(pc.design) >= 0 && tattooFits(findTattoo(pc.design), pc.spot);
+        check(fits, "every flash set's pieces exist and fit their spots");
+        // Save round trip keeps size, angle and age.
+        Body s1;
+        s1.use(ItemId::Tattoo, tattooOption(findTattoo("Peony"), BodySpot::Ribs, InkSize::Large, -15));
+        std::ostringstream out;
+        s1.save(out);
+        Body s2;
+        std::istringstream in(out.str());
+        for (std::string line; std::getline(in, line);)
+            s2.loadLine(line);
+        const auto& t2 = s2.grooming().tattoos;
+        check(t2.size() == 1 && t2[0].spot == BodySpot::Ribs && t2[0].size == 2 && t2[0].tilt == -15.0f && t2[0].fresh(),
+              "saved ink comes back the same size, angle and freshness");
+        Body s3;
+        s3.loadLine("body tattoo 5 3");
+        check(s3.grooming().tattoos.size() == 1 && !s3.grooming().tattoos[0].fresh() && s3.grooming().tattoos[0].size == 1,
+              "an old save's tattoo loads healed and medium");
     }
 
     // Every dev command is understood.

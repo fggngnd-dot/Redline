@@ -1,4 +1,5 @@
 #include "body/Body.h"
+#include "body/Ink.h"
 
 #include <algorithm>
 #include <cmath>
@@ -73,8 +74,11 @@ const char* injuryName(InjuryKind k)
 
 const char* bodySpotName(BodySpot s)
 {
-    static const char* names[] = {"face", "neck", "chest", "back", "left arm", "right arm",
-                                  "left hand", "right hand", "left leg", "right leg"};
+    static const char* names[] = {"face",        "neck",         "chest",      "back",          "left arm",
+                                  "right arm",   "left hand",    "right hand", "left leg",      "right leg",
+                                  "left forearm", "right forearm", "stomach",  "ribs",          "throat",
+                                  "skin behind your ear", "left knuckles", "right knuckles", "left thigh", "right thigh"};
+    static_assert(sizeof(names) / sizeof(names[0]) == size_t(BodySpot::Count));
     const int i = int(s);
     return i >= 0 && i < int(BodySpot::Count) ? names[i] : "?";
 }
@@ -134,9 +138,12 @@ const char* bruiseStageName(BruiseStage s)
 
 const std::vector<const char*>& tattooDesigns()
 {
-    static const std::vector<const char*> v{"Shy Town skyline", "Lake Kaskaw anchor", "Rose and dagger",
-                                            "Skull with dice", "\"MOM\" heart",   "Koi fish",
-                                            "Barbed wire band", "Grubs bear cub", "Red six-point star"};
+    static const std::vector<const char*> v = [] {
+        std::vector<const char*> r;
+        for (const TattooDesignDef& d : tattooTable())
+            r.push_back(d.name);
+        return r;
+    }();
     return v;
 }
 
@@ -694,6 +701,23 @@ void Body::stepHygiene(const Activity& a, float h, bool asleep)
         g.grime -= 0.002f * realSeconds;
     }
     g.product = std::max(0.0f, g.product - h);
+    // Fresh ink heals over three days. A swim (or the street's dirt) in that time can infect it.
+    for (Tattoo& t : g.tattoos) {
+        const bool wasFresh = t.fresh();
+        t.ageHours += h;
+        if (wasFresh) {
+            const float risk = (a.swimming ? 0.02f : 0.0f) * realSeconds + (g.grime > 0.6f ? 0.0005f * realSeconds : 0.0f);
+            if (risk > 0.0f && random() < risk) {
+                float& inf = m_sick[size_t(SicknessKind::Infection)];
+                if (inf < 0.3f) {
+                    inf = 0.3f;
+                    say(std::string("Your new tattoo on the ") + bodySpotName(t.spot) + " is hot and weeping. It's infected.");
+                }
+            }
+            if (!t.fresh())
+                say(std::string("Your tattoo on the ") + bodySpotName(t.spot) + " has healed.");
+        }
+    }
 }
 
 void Body::stepOldInjuries(const Activity& a, float h)
@@ -838,6 +862,11 @@ std::vector<Status> Body::statuses() const
         std::snprintf(buf, sizeof buf, "Fortified by Vial No. 9 (%.0f h)", double(m_boosted));
         add(buf, 0);
     }
+    for (const Tattoo& t : m_groom.tattoos)
+        if (t.fresh()) {
+            add(std::string("Fresh ink (") + bodySpotName(t.spot) + "): keep it out of the water", 0);
+            break;
+        }
     for (const Injury& i : m_injuries) {
         if (i.kind == InjuryKind::Bleeding) {
             if (!i.treated)
@@ -1000,32 +1029,56 @@ std::string Body::use(ItemId id, int option)
         break;
     }
     case ItemId::Tattoo: {
-        static const BodySpot order[] = {BodySpot::RightArm, BodySpot::LeftArm, BodySpot::Chest, BodySpot::Back,
-                                         BodySpot::Neck, BodySpot::RightHand, BodySpot::LeftHand, BodySpot::LeftLeg,
-                                         BodySpot::RightLeg};
-        BodySpot spot = BodySpot::Count;
-        for (BodySpot s : order) {
-            bool taken = false;
-            for (const Tattoo& t : m_groom.tattoos)
-                taken |= t.spot == s;
-            if (!taken) {
-                spot = s;
+        const TattooOrder o = decodeTattooOption(option);
+        const int design = std::clamp(o.design, 0, int(tattooDesigns().size()) - 1);
+        BodySpot spot = o.spot;
+        if (spot != BodySpot::Count && !tattooFits(design, spot))
+            return std::string("\"That won't sit right on your ") + bodySpotName(spot) + ", boss. Pick another spot.\"";
+        if (spot == BodySpot::Count) {
+            // No spot asked for: the next free one it suits.
+            static const BodySpot order[] = {BodySpot::RightArm, BodySpot::LeftArm, BodySpot::RightForearm, BodySpot::LeftForearm,
+                                             BodySpot::Chest, BodySpot::Back, BodySpot::Neck, BodySpot::RightHand,
+                                             BodySpot::LeftHand, BodySpot::LeftLeg, BodySpot::RightLeg, BodySpot::Stomach,
+                                             BodySpot::Ribs, BodySpot::LeftThigh, BodySpot::RightThigh, BodySpot::Throat,
+                                             BodySpot::BehindEar, BodySpot::Face, BodySpot::LeftKnuckles, BodySpot::RightKnuckles};
+            for (BodySpot s : order) {
+                bool taken = false;
+                for (const Tattoo& t : m_groom.tattoos)
+                    taken |= t.spot == s;
+                if (!taken && tattooFits(design, s)) {
+                    spot = s;
+                    break;
+                }
+            }
+            if (spot == BodySpot::Count) {
+                // Out of skin it suits: the oldest one it fits over is lasered off and the new one goes there.
+                for (const Tattoo& t : m_groom.tattoos)
+                    if (tattooFits(design, t.spot)) {
+                        spot = t.spot;
+                        break;
+                    }
+            }
+            if (spot == BodySpot::Count)
+                return "You're out of skin for that one.";
+        }
+        std::string was;
+        for (auto it = m_groom.tattoos.begin(); it != m_groom.tattoos.end(); ++it)
+            if (it->spot == spot) {
+                was = tattooDesigns()[size_t(std::clamp(it->design, 0, int(tattooDesigns().size()) - 1))];
+                m_groom.tattoos.erase(it);
                 break;
             }
-        }
-        const int design = std::clamp(option, 0, int(tattooDesigns().size()) - 1);
-        if (spot == BodySpot::Count) {
-            // Out of skin: the oldest one is lasered off and the new one goes there, on the spot.
-            Tattoo& old = m_groom.tattoos.front();
-            const char* was = tattooDesigns()[size_t(std::clamp(old.design, 0, int(tattooDesigns().size()) - 1))];
-            spot = old.spot;
-            m_groom.tattoos.erase(m_groom.tattoos.begin());
-            m_groom.tattoos.push_back({spot, design});
-            extra = std::string(": ") + tattooDesigns()[size_t(design)] + " on your " + bodySpotName(spot) + ", over the old " + was;
-            break;
-        }
-        m_groom.tattoos.push_back({spot, design});
+        Tattoo t;
+        t.spot = spot;
+        t.design = design;
+        t.size = int(o.size);
+        t.tilt = o.tilt;
+        t.ageHours = 0.0f;
+        m_groom.tattoos.push_back(t);
         extra = std::string(": ") + tattooDesigns()[size_t(design)] + " on your " + bodySpotName(spot);
+        if (!was.empty())
+            extra += ", over the old " + was;
+        extra += ". Keep it clean and out of the lake for a few days.";
         break;
     }
     case ItemId::TattooRemoval: {
@@ -1481,7 +1534,7 @@ void Body::save(std::ostream& f) const
     f << "\n";
     f << "body hygiene " << m_groom.sweat << " " << m_groom.grime << " " << m_groom.hoursSinceWash << " " << m_groom.product << "\n";
     for (const Tattoo& t : m_groom.tattoos)
-        f << "body tattoo " << int(t.spot) << " " << t.design << "\n";
+        f << "body tattoo " << int(t.spot) << " " << t.design << " " << t.size << " " << t.tilt << " " << std::min(t.ageHours, 1e5f) << "\n";
     for (const Scar& s : m_groom.scars)
         f << "body scar " << int(s.spot) << " " << int(s.kind) << " " << s.day << "\n";
     f << "body profile " << profile.age << "\n";
@@ -1565,8 +1618,19 @@ bool Body::loadLine(const std::string& line)
         m_groom.beardStyle = beardMm < 0.8f ? 0 : findBeardStyle("Stubble");
     } else if (what == "tattoo") {
         int spot = 0, design = 0;
-        if (s >> spot >> design && spot >= 0 && spot < int(BodySpot::Count))
-            m_groom.tattoos.push_back({BodySpot(spot), design});
+        if (s >> spot >> design && spot >= 0 && spot < int(BodySpot::Count)) {
+            Tattoo t;
+            t.spot = BodySpot(spot);
+            t.design = design;
+            int size = 1;
+            float tilt = 0.0f, age = 1e6f;
+            if (s >> size >> tilt >> age) { // (older saves: healed, medium, straight)
+                t.size = std::clamp(size, 0, 2);
+                t.tilt = tilt;
+                t.ageHours = age;
+            }
+            m_groom.tattoos.push_back(t);
+        }
     } else if (what == "scar") {
         int spot = 0, kind = 0, d = 0;
         if (s >> spot >> kind >> d && spot >= 0 && spot < int(BodySpot::Count))
@@ -1592,7 +1656,7 @@ const std::vector<const char*>& Body::devCommandList()
         "withdrawal nicotine", "withdrawal alcohol", "withdrawal rush", "break leg", "break arm",
         "break ribs",    "bleed",           "concussion",        "sick cold",          "sick food",
         "sick hangover", "sick infection",  "stress 90",         "stress 10",          "weight 120",
-        "weight 65",     "fitness 0.9",     "beard 30",          "hair 20",            "tattoo",
+        "weight 65",     "fitness 0.9",     "beard 30",          "hair 20",            "tattoo",            "tattoo 39 16",       "healink",
         "vial heal",     "vial boost",      "vial worse",        "time 12",            "pocket",
         "muscle 0.9",    "unwashed 96",     "shower",            "oldbreak leg",       "oldbreak arm",
         "nosleep 30",    "blackeye"};
@@ -1699,7 +1763,19 @@ bool Body::devCommand(const std::string& command)
     } else if (what == "blackeye") {
         addInjury(InjuryKind::Bruising, 0.7f, false, BodySpot::Face);
     } else if (what == "tattoo") {
-        use(ItemId::Tattoo, int(random() * float(tattooDesigns().size())));
+        // "tattoo" = a random one; "tattoo <design id> <spot id> [size]" = that one there.
+        std::string rest;
+        std::getline(s, rest);
+        std::istringstream as(arg + " " + rest);
+        int design = -1, spot = -1, size = 1;
+        as >> design >> spot >> size;
+        if (design >= 0 && spot >= 0 && spot < int(BodySpot::Count))
+            say(use(ItemId::Tattoo, tattooOption(design, BodySpot(spot), InkSize(std::clamp(size, 0, 2)))));
+        else
+            use(ItemId::Tattoo, int(random() * float(tattooDesigns().size())));
+    } else if (what == "healink") {
+        for (Tattoo& t : m_groom.tattoos)
+            t.ageHours = 1e6f;
     } else if (what == "vial") {
         vial(arg == "heal" ? 0 : arg == "boost" ? 1 : arg == "worse" ? 2 : -1);
     } else if (what == "time") {

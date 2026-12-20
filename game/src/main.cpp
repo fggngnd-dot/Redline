@@ -344,7 +344,7 @@ bool writeRadioDemo(const std::string& path)
 //   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
 //   --grime-look L             Teo soaked, sweaty, dirty or bloodied at once: wet, rain, sweat, dirt, mud, blood, beaten, all
 //   --outfit a,b,c             what Teo wears from his pack (tee, jeans, bomber, trainers)
-//   --tattoo D S               ink on Teo (repeatable): design D (0-8, body::tattooDesigns), spot S (0-9, body::BodySpot)
+//   --tattoo D S               ink on Teo (repeatable): design D (0-50, body::tattooTable), spot S (0-19, body::BodySpot)
 //   --novsync                  don't wait for the monitor (shows the real FPS)
 //   --fly                      start with the fly camera instead of on foot
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
@@ -1966,20 +1966,15 @@ int run(int argc, char** argv)
         playerWasDown = pl.stayDown;
         return gi;
     };
-    // His tattoos: the body's (the parlour's work) plus any --tattoo.
+    // His tattoos: the body's (the parlour's work, his scars, fresh ink's sore skin) plus any --tattoo.
     auto wornTattoos = [&]() {
-        std::vector<sandbox::body::Tattoo> t = sim.body().grooming().tattoos;
+        std::vector<sandbox::body::Tattoo> t = sandbox::inkOnSkin(sim.body().grooming());
         for (const auto& [design, spot] : opt.tattoos)
             t.push_back({sandbox::body::BodySpot(std::clamp(spot, 0, int(sandbox::body::BodySpot::Count) - 1)), design});
         return t;
     };
     auto sameTattoos = [](const std::vector<sandbox::body::Tattoo>& a, const std::vector<sandbox::body::Tattoo>& b) {
-        if (a.size() != b.size())
-            return false;
-        for (size_t i = 0; i < a.size(); ++i)
-            if (a[i].spot != b[i].spot || a[i].design != b[i].design)
-                return false;
-        return true;
+        return sandbox::sameInk(a, b);
     };
     if (opt.runtimeBody) {
         sandbox::CharacterLook look = sim.playerLook();
@@ -5648,7 +5643,7 @@ int run(int argc, char** argv)
             {
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
                 if (!sameTattoos(worn, playerTattoos.worn)) {
-                    playerTattoos = sandbox::buildTattoos(humanSkin, worn, sandbox::humanTextures().tattoos);
+                    playerTattoos = sandbox::buildTattoos(humanSkin, worn, sandbox::humanTextures().tattooPages);
                     redline::log::info("Teo's tattoos: " + std::to_string(playerTattoos.tattoos) + " of " + std::to_string(worn.size()) +
                                        " inked, " + std::to_string(playerTattoos.mesh.indices.size() / 3) + " triangles (layer " +
                                        std::to_string(sandbox::humanTextures().tattoos) + ")");

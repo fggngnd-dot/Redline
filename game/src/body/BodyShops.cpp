@@ -3,10 +3,12 @@
 #include "Simulation.h"
 #include "World.h"
 #include "body/Body.h"
+#include "body/Ink.h"
 #include "places/PlaceSystem.h"
 #include "services/Stations.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <glm/geometric.hpp>
@@ -77,6 +79,8 @@ const VendorDef kDefs[] = {
     {VendorId::CatCafe, VendorLook::Storefront, "Purr-gatory Cat Cafe", "Purr-gatory Cat Cafe", 14},
     {VendorId::AlleyDoc, VendorLook::Doorway, "The back-alley doc", "NO QUESTIONS ASKED", 20},
     {VendorId::Dealer, VendorLook::Person, "A guy on the corner", "", 22},
+    {VendorId::SkinDeep, VendorLook::Storefront, "Skin Deep Tattoo Co.", "SKIN DEEP TATTOO CO.", 17},
+    {VendorId::LuckyNeedle, VendorLook::Storefront, "Lucky Needle Tattoo", "Lucky Needle Tattoo", 11},
 };
 
 } // namespace
@@ -304,9 +308,100 @@ void BodyShops::say(const std::string& s)
     m_messageAge = 0.0f;
 }
 
+namespace {
+bool isParlour(VendorId id) { return id == VendorId::InkClippers || id == VendorId::SkinDeep || id == VendorId::LuckyNeedle; }
+} // namespace
+
+void BodyShops::parlourMenu(const Simulation& sim)
+{
+    const Grooming& g = sim.body().grooming();
+    const auto& table = tattooTable();
+    auto onSpot = [&](BodySpot spot) -> const Tattoo* {
+        for (const Tattoo& t : g.tattoos)
+            if (t.spot == spot)
+                return &t;
+        return nullptr;
+    };
+    auto nameOf = [&](int design) { return std::string(table[size_t(std::clamp(design, 0, int(table.size()) - 1))].name); };
+    if (m_page == 0) {
+        m_menu.push_back({ItemId::Tattoo, kPageSpots, "New tattoo: pick a spot  >", 0, MenuAction::Page});
+        m_menu.push_back({ItemId::Tattoo, kPageSets, "Flash sets (several at once, 15% off)  >", 0, MenuAction::Page});
+        if (!g.tattoos.empty())
+            m_menu.push_back({ItemId::TattooRemoval, kPageRemove, "Laser removal  >", 0, MenuAction::Page});
+        return;
+    }
+    m_menu.push_back({ItemId::Tattoo, m_page >= kPageSpot ? kPageSpots : 0, "<  Back", 0, MenuAction::Page});
+    if (m_page == kPageSpots) {
+        // Where it goes, most-asked-for first.
+        static const BodySpot order[] = {BodySpot::RightArm, BodySpot::LeftArm, BodySpot::RightForearm, BodySpot::LeftForearm,
+                                         BodySpot::Chest, BodySpot::Back, BodySpot::Stomach, BodySpot::Ribs, BodySpot::Neck,
+                                         BodySpot::Throat, BodySpot::BehindEar, BodySpot::Face, BodySpot::RightHand,
+                                         BodySpot::LeftHand, BodySpot::LeftKnuckles, BodySpot::RightKnuckles,
+                                         BodySpot::LeftThigh, BodySpot::RightThigh, BodySpot::LeftLeg, BodySpot::RightLeg};
+        for (BodySpot s : order) {
+            std::string label = bodySpotName(s);
+            label[0] = char(std::toupper(static_cast<unsigned char>(label[0])));
+            if (const Tattoo* t = onSpot(s))
+                label += " (has " + nameOf(t->design) + ")";
+            m_menu.push_back({ItemId::Tattoo, kPageSpot + int(s), label + "  >", 0, MenuAction::Page});
+        }
+    } else if (m_page == kPageSets) {
+        const auto& sets = flashSets();
+        for (size_t i = 0; i < sets.size(); ++i) {
+            std::string label = std::string(sets[i].name) + ":";
+            for (size_t k = 0; k < sets[i].pieces.size(); ++k)
+                label += (k ? ", " : " ") + std::string(sets[i].pieces[k].design);
+            m_menu.push_back({ItemId::Tattoo, int(i), label, flashSetPrice(sets[i]), MenuAction::FlashSet});
+        }
+    } else if (m_page == kPageRemove) {
+        for (const Tattoo& t : g.tattoos)
+            m_menu.push_back({ItemId::TattooRemoval, int(t.spot), "Remove " + nameOf(t.design) + " (" + bodySpotName(t.spot) + ")",
+                              itemInfo(ItemId::TattooRemoval).price});
+    } else if (m_page >= kPageSpot && m_page < kPageSpot + int(BodySpot::Count)) {
+        const BodySpot spot = BodySpot(m_page - kPageSpot);
+        const InkSize size = InkSize(std::clamp(m_inkSize, 0, 2));
+        const bool knuckles = spot == BodySpot::LeftKnuckles || spot == BodySpot::RightKnuckles;
+        if (!knuckles) {
+            m_menu.push_back({ItemId::Tattoo, 0, std::string("Size: ") + inkSizeName(size) + "  (E to change)", 0, MenuAction::InkSize});
+            m_menu.push_back({ItemId::Tattoo, 0,
+                              std::string("Angle: ") + (m_inkTilt == 0 ? "straight" : m_inkTilt < 0 ? "tilted left" : "tilted right") +
+                                  "  (E to change)",
+                              0, MenuAction::InkTilt});
+        }
+        for (size_t d = 0; d < table.size(); ++d) {
+            if (!tattooFits(int(d), spot))
+                continue;
+            const InkSize sz = knuckles ? InkSize::Medium : size;
+            std::string label = std::string(table[d].name) + "  [" + inkStyleName(table[d].style) + "]";
+            m_menu.push_back({ItemId::Tattoo, tattooOption(int(d), spot, sz, knuckles ? 0 : m_inkTilt), label, tattooPrice(int(d), sz)});
+        }
+    }
+}
+
+bool BodyShops::act(const MenuEntry& e)
+{
+    switch (e.action) {
+    case MenuAction::Page:
+        m_page = e.option;
+        m_selected = 0;
+        return true;
+    case MenuAction::InkSize:
+        m_inkSize = (m_inkSize + 1) % 3;
+        return true;
+    case MenuAction::InkTilt:
+        m_inkTilt = m_inkTilt == 0 ? -15 : m_inkTilt == -15 ? 15 : 0;
+        return true;
+    default: return false;
+    }
+}
+
 void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
 {
     m_menu.clear();
+    if (isParlour(v.id) && (m_page != 0 || v.id != VendorId::InkClippers)) {
+        parlourMenu(sim);
+        return;
+    }
     auto add = [&](ItemId id, int option = 0, std::string label = {}, int price = -1) {
         const ItemInfo& info = itemInfo(id);
         m_menu.push_back({id, option, label.empty() ? info.name : label, price < 0 ? info.price : price});
@@ -343,15 +438,14 @@ void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
         for (size_t i = 1; i < beard.size(); ++i)
             add(ItemId::BeardTrim, int(i), std::string("Beard: ") + beard[i].name, beard[i].price);
         add(ItemId::Shave);
-        const auto& tats = tattooDesigns();
-        for (size_t i = 0; i < tats.size(); ++i)
-            add(ItemId::Tattoo, int(i), std::string("Tattoo: ") + tats[i], 120 + int(i % 4) * 60);
-        // Each tattoo you have can come straight off (one quick laser pass, no sessions).
-        for (const Tattoo& t : sim.body().grooming().tattoos)
-            add(ItemId::TattooRemoval, int(t.spot),
-                std::string("Remove: ") + tats[size_t(std::clamp(t.design, 0, int(tats.size()) - 1))] + " (" + bodySpotName(t.spot) + ")");
+        m_menu.push_back({ItemId::Tattoo, kPageSpots, "Tattoos  >", 0, MenuAction::Page});
+        m_menu.push_back({ItemId::Tattoo, kPageSets, "Tattoo flash sets  >", 0, MenuAction::Page});
+        if (!sim.body().grooming().tattoos.empty())
+            m_menu.push_back({ItemId::TattooRemoval, kPageRemove, "Laser removal  >", 0, MenuAction::Page});
         break;
     }
+    case VendorId::SkinDeep:
+    case VendorId::LuckyNeedle: break; // parlourMenu() below
     case VendorId::SecondWind:
         for (ItemId id : {ItemId::Meeting, ItemId::Therapy, ItemId::NicotinePatch, ItemId::Rehab})
             add(id);
@@ -383,6 +477,8 @@ void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
 
 void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const MenuEntry& e)
 {
+    if (act(e))
+        return;
     Body& body = sim.body();
     const bool care = e.item == ItemId::HospitalCare || e.item == ItemId::AlleyPatchUp;
     if (care && body.injuries().empty() && body.sickness(SicknessKind::Cold) < 0.05f &&
@@ -411,7 +507,15 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
     }
     const ItemInfo& info = itemInfo(e.item);
     std::string line;
-    if (info.kind == ItemKind::Pocket && e.price != info.price) {
+    if (e.action == MenuAction::FlashSet) {
+        // One sitting, every piece at once (each takes its spot, over whatever was there).
+        const auto& sets = flashSets();
+        const FlashSet& set = sets[size_t(std::clamp(e.option, 0, int(sets.size()) - 1))];
+        for (const FlashSet::Piece& p : set.pieces)
+            body.use(ItemId::Tattoo, tattooOption(findTattoo(p.design), p.spot, p.size));
+        line = std::string("The ") + set.name + ", done in one long sitting. Keep it all clean and dry for a few days.";
+        m_page = 0;
+    } else if (info.kind == ItemKind::Pocket && e.price != info.price) {
         body.stock(e.item, info.pocketCount); // the same pills at another price
         line = std::string("Bought ") + e.label + ". (I: your pocket, U: use)";
     } else {
@@ -419,7 +523,8 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
     }
     const bool refunded =
         line.rfind("Not enough", 0) == 0 || line.rfind("\"Not enough", 0) == 0 || line.rfind("Your hair's too short", 0) == 0 ||
-        line.rfind("You're out of skin", 0) == 0 || line.rfind("\"Your bones look fine", 0) == 0;
+        line.rfind("You're out of skin", 0) == 0 || line.rfind("\"Your bones look fine", 0) == 0 ||
+        line.rfind("\"That won't sit right", 0) == 0 || line.rfind("No tattoo on", 0) == 0;
     if (refunded) {
         places.addCash(e.price); // it didn't happen: money back
     } else if (e.price > 0 && (v.look == VendorLook::Counter || v.look == VendorLook::Storefront)) {
@@ -532,6 +637,7 @@ void BodyShops::update(Simulation& sim, PlaceSystem& places, const ShopInput& in
     if (open != m_open) {
         m_open = open;
         m_selected = 0;
+        m_page = 0;
     }
     if (m_open < 0) {
         m_menu.clear();
