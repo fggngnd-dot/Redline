@@ -44,6 +44,7 @@ struct JewelChain {
     // Dog tags: a pendulum hanging off the lowest particle.
     int tagFrom = -1;
     glm::vec3 tagAt{0.0f}, tagPrev{0.0f};
+    glm::vec3 tagNormal{0.0f};            // the surface the tags lie on (zero: hanging free)
     // The body's motion: particles ride along with it and feel only its changes in speed (inertia).
     glm::mat4 lastBody{1.0f};
     std::vector<glm::vec3> bodyVel; // per particle: how fast the body under it moved last frame

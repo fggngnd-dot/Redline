@@ -534,39 +534,67 @@ std::vector<uint32_t> chainSurface(const redline::SkinnedMeshData& skin, const s
         if (isSurface(skin.bindPose.vertices[i]) && glm::dot(at[i] - centre, f.up) > -0.4f &&
             glm::dot(at[i] - centre, f.up) < 0.22f && std::fabs(glm::dot(at[i] - centre, f.right)) < 0.28f)
             box.push_back(uint32_t(i));
-    // Only the outermost layer: skin under a shirt, and a garment's inside face (it looks in at
-    // him), have another surface facing them just outside. A chain can't touch those.
-    constexpr float kCell = 0.01f;
-    auto key = [&](glm::vec3 p) {
-        const glm::ivec3 c = glm::ivec3(glm::floor(p / kCell));
-        return (int64_t(c.x) * 73856093) ^ (int64_t(c.y) * 19349663) ^ (int64_t(c.z) * 83492791);
-    };
+    // Only the outermost layer. Look out along each vertex's normal: skin with a shirt over it,
+    // and a garment's inside face (it looks in at the skin), have something else out there within
+    // a few centimetres (a loose T-shirt hangs that far off him). A chain can't touch those.
+    constexpr float kCell = 0.015f;
+    auto cellOf = [&](glm::vec3 p) { return glm::ivec3(glm::floor(p / kCell)); };
+    auto key = [&](glm::ivec3 c) { return (int64_t(c.x) * 73856093) ^ (int64_t(c.y) * 19349663) ^ (int64_t(c.z) * 83492791); };
     std::unordered_map<int64_t, std::vector<uint32_t>> grid;
     for (uint32_t i : box)
-        grid[key(at[i])].push_back(i);
+        grid[key(cellOf(at[i]))].push_back(i);
     std::vector<uint32_t> surface;
+    std::vector<int64_t> seen;
     for (uint32_t i : box) {
         const glm::vec3 n = safeNormal(skin.bindPose.vertices[i].normal, f.up);
+        const int mi = materialOf(skin.bindPose.vertices[i]);
         bool covered = false;
-        const glm::ivec3 c = glm::ivec3(glm::floor(at[i] / kCell));
-        for (int dx = -1; dx <= 1 && !covered; ++dx)
-            for (int dy = -1; dy <= 1 && !covered; ++dy)
-                for (int dz = -1; dz <= 1 && !covered; ++dz) {
-                    const glm::vec3 cell = (glm::vec3(c + glm::ivec3(dx, dy, dz)) + 0.5f) * kCell;
-                    const auto it = grid.find(key(cell));
-                    if (it == grid.end())
-                        continue;
-                    for (uint32_t j : it->second) {
-                        const glm::vec3 d = at[j] - at[i];
-                        const float along = glm::dot(d, n);
-                        if (along <= 0.0005f || along > 0.01f || glm::dot(d, d) - along * along > 0.006f * 0.006f)
+        seen.clear();
+        // A double-sided garment (the tee is two faces a millimetre apart): its inside face is
+        // the twin that looks in towards his middle. The chain only ever touches the outside one.
+        glm::vec3 radial = at[i] - centre;
+        radial -= f.up * glm::dot(radial, f.up);
+        if (glm::dot(n, radial) < 0.0f) {
+            const glm::ivec3 c = cellOf(at[i]);
+            for (int dx = -1; dx <= 1 && !covered; ++dx)
+                for (int dy = -1; dy <= 1 && !covered; ++dy)
+                    for (int dz = -1; dz <= 1 && !covered; ++dz) {
+                        const auto it = grid.find(key(c + glm::ivec3(dx, dy, dz)));
+                        if (it == grid.end())
                             continue;
-                        if (glm::dot(skin.bindPose.vertices[j].normal, n) < -0.3f || materialOf(skin.bindPose.vertices[j]) != materialOf(skin.bindPose.vertices[i])) {
-                            covered = true;
-                            break;
+                        for (uint32_t j : it->second)
+                            if (j != i && glm::length(at[j] - at[i]) < 0.004f &&
+                                glm::dot(skin.bindPose.vertices[j].normal, n) < -0.3f) {
+                                covered = true;
+                                break;
+                            }
+                    }
+        }
+        for (float t = 0.004f; t <= 0.08f && !covered; t += 0.01f) {
+            const glm::ivec3 c = cellOf(at[i] + n * t);
+            for (int dx = -1; dx <= 1 && !covered; ++dx)
+                for (int dy = -1; dy <= 1 && !covered; ++dy)
+                    for (int dz = -1; dz <= 1 && !covered; ++dz) {
+                        const int64_t k = key(c + glm::ivec3(dx, dy, dz));
+                        if (std::find(seen.begin(), seen.end(), k) != seen.end())
+                            continue;
+                        seen.push_back(k);
+                        const auto it = grid.find(k);
+                        if (it == grid.end())
+                            continue;
+                        for (uint32_t j : it->second) {
+                            const glm::vec3 d = at[j] - at[i];
+                            const float along = glm::dot(d, n);
+                            if (along <= 0.0005f || along > 0.08f || glm::dot(d, d) - along * along > 0.012f * 0.012f)
+                                continue;
+                            const redline::Vertex& vj = skin.bindPose.vertices[j];
+                            if (materialOf(vj) != mi || glm::dot(vj.normal, n) < -0.3f) {
+                                covered = true;
+                                break;
+                            }
                         }
                     }
-                }
+        }
         if (!covered)
             surface.push_back(i);
     }
@@ -693,7 +721,7 @@ bool collide(glm::vec3& p, float radius, const std::vector<uint32_t>& near, cons
     if (k < 0)
         return false;
     const float depth = glm::dot(p - surf[size_t(k)].at, surf[size_t(k)].normal);
-    if (depth >= radius || depth < -0.02f)
+    if (depth >= radius || depth < -0.05f) // deep inside (a shirt the cloth sim moved out past it): still out
         return false;
     p += surf[size_t(k)].normal * (radius - depth);
     if (normalOut)
@@ -772,9 +800,21 @@ void stepChain(JewelChain& ch, const glm::mat4& pal, float unit, const std::vect
                 ch.previous[size_t(i)] += vel * friction;
             }
         }
-        if (ch.tagFrom >= 0)
-            collide(ch.tagAt, 0.002f, ch.near[size_t(ch.tagFrom)], surf, nullptr,
-                    ch.tagFrom < int(ch.nearNow.size()) ? &ch.nearNow[size_t(ch.tagFrom)] : nullptr);
+        if (ch.tagFrom >= 0) {
+            // The tags are plates 5 cm long: their middle and their bottom edge both rest on him.
+            const std::vector<uint32_t>* now = ch.tagFrom < int(ch.nearNow.size()) ? &ch.nearNow[size_t(ch.tagFrom)] : nullptr;
+            glm::vec3 n(0.0f);
+            const bool mid = collide(ch.tagAt, 0.0022f, ch.near[size_t(ch.tagFrom)], surf, &n, now);
+            const glm::vec3 pin = ch.at[size_t(ch.tagFrom)];
+            glm::vec3 bottom = pin + (ch.tagAt - pin) * 1.75f;
+            const glm::vec3 was = bottom;
+            glm::vec3 nb(0.0f);
+            const bool low = collide(bottom, 0.0022f, ch.near[size_t(ch.tagFrom)], surf, &nb, now);
+            if (low)
+                ch.tagAt += (bottom - was) * (1.0f / 1.75f);
+            const glm::vec3 touch = mid ? n : low ? nb : glm::vec3(0.0f);
+            ch.tagNormal = glm::length(touch) > 0.5f ? safeNormal(glm::mix(ch.tagNormal, touch, 0.3f), touch) : ch.tagNormal * 0.98f;
+        }
     }
 }
 
@@ -1213,7 +1253,8 @@ redline::Bounds poseJewelry(JewelryRig& rig, const redline::SkinnedMeshData& ski
             if (ch.tagFrom >= 0) {
                 const glm::vec3 pin = ch.at[size_t(ch.tagFrom)] - anchor, tip = ch.tagAt - anchor;
                 const glm::vec3 down = safeNormal(tip - pin, glm::vec3(0, -1, 0));
-                const glm::vec3 out = outAt(pin, down);
+                const glm::vec3 out =
+                    glm::length(ch.tagNormal) > 0.3f && glm::length(perpTo(ch.tagNormal, down)) > 0.5f ? perpTo(ch.tagNormal, down) : outAt(pin, down);
                 const glm::vec3 side = glm::cross(down, out);
                 addRing(m, pin + down * 0.003f, side, down, 0.0032f, 0.0026f, 0.0006f, 1.0f, 8, 4, paint);
                 addTag(m, pin + down * 0.03f + out * 0.0016f, down, out, 0.025f, 0.0142f, 0.0006f, paint);

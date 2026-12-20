@@ -75,6 +75,26 @@ float worstDepth(const JewelChain& ch, const std::vector<redline::Vertex>& skinn
     return worst;
 }
 
+// How far the chain is buried behind the body or the clothes, seen from in front (metres): for each
+// link on his front, the most of him that lies further forward within a centimetre to either side.
+// A double-sided garment can't fool this, unlike the nearest-vertex depth.
+float buriedFromFront(const JewelChain& ch, const std::vector<redline::Vertex>& skinned, glm::vec3 anchor, glm::vec3 fwd)
+{
+    float worst = 0.0f;
+    for (const glm::vec3& p : ch.at) {
+        for (const redline::Vertex& v : skinned) {
+            const int m = int(v.material + 0.5f);
+            if (m == int(redline::Material::Strands) || m == int(redline::Material::Eye))
+                continue;
+            const glm::vec3 d = (v.position + anchor) - p;
+            const float along = glm::dot(d, fwd);
+            if (along > worst && along < 0.12f && glm::dot(d, d) - along * along < 0.008f * 0.008f)
+                worst = along;
+        }
+    }
+    return worst;
+}
+
 // How much longer the chain is than its links (a Verlet chain gives a little under its own weight).
 float maxStretch(const JewelChain& ch)
 {
@@ -113,6 +133,14 @@ int main()
     redline::SkinnedMeshData bareBody, dressedBody;
     check(loadHumanBody(rig, bare, bareBody, &error) && loadHumanBody(rig, dressed, dressedBody, &error),
           "Teo's pack loads bare-chested and dressed", double(bareBody.bindPose.vertices.size()));
+
+    {
+        // Putting a chain on happens mid-game: fitting it (settling it on him) must not hitch for long.
+        const auto t0 = std::chrono::steady_clock::now();
+        const JewelryRig one = buildJewelry(dressedBody, {{JewelPiece::CubanChain, JewelMetal::Gold, 1e6f}});
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        check(one.placed == 1 && ms < 600.0, "fitting a chain to him takes a moment, not a stall (ms)", ms);
+    }
 
     // Everything at once (one of each piece).
     std::vector<body::Jewel> all;
@@ -207,6 +235,17 @@ int main()
               top - lo.y);
         check(depth > -0.004f, dressedCase ? "over the shirt: it rests on the shirt, not inside it" : "it rests on the skin, not in it",
               depth);
+        // Only the links that hang on his front: round the back of the neck the collar may cover it.
+        JewelChain front = ch;
+        front.at.clear();
+        for (const glm::vec3& p : ch.at)
+            if (glm::dot(p - anchor - eyes, fwd) > -0.12f && p.y < top - 0.04f)
+                front.at.push_back(p);
+        const float buried = buriedFromFront(front, r.skinned, anchor, fwd);
+        std::printf("  %s: %zu front links, buried %.4f m at worst\n", dressedCase ? "dressed" : "bare", front.at.size(), buried);
+        check(buried < 0.006f, dressedCase ? "over the shirt: nothing of the shirt hides the chain from in front"
+                                           : "nothing of him hides the chain from in front",
+              buried);
     }
 
     {
@@ -283,6 +322,24 @@ int main()
             for (size_t i = 0; i < c.chains[0].at.size(); ++i)
                 off = std::max(off, glm::length(c.chains[0].at[i] - at - c.chains[0].rest[i]));
             const float depth = worstDepth(c.chains[0], dr.skinned, at);
+            if (piece == JewelPiece::TagChain) {
+                // The tags lie on the shirt, in front of it (not sunk in, not standing off it).
+                const JewelChain& ch = c.chains[0];
+                const glm::vec3 pin = ch.at[size_t(ch.tagFrom)];
+                for (float t : {1.0f, 1.75f}) {
+                    const glm::vec3 q = pin + (ch.tagAt - pin) * t;
+                    float best = 1e9f, dep = 0.0f;
+                    for (uint32_t v : ch.surface) {
+                        const float d = glm::length(q - (dr.skinned[v].position + at));
+                        if (d < best)
+                            best = d, dep = glm::dot(q - (dr.skinned[v].position + at), dr.skinned[v].normal);
+                    }
+                    std::printf("  dog tag %s: %.4f m off the shirt (pin %.3f, tag %.3f below)\n", t > 1.5f ? "bottom" : "middle", dep,
+                                pin.y - at.y, pin.y - ch.tagAt.y);
+                    check(dep > -0.003f && dep < 0.015f, t > 1.5f ? "the dog tags' bottom edge rests on the shirt" : "the dog tags rest on the shirt",
+                          dep);
+                }
+            }
             std::printf("  landing: %s ends %.3f m from where it rests, worst depth %.4f\n", body::jewelDef(piece).name, off, depth);
             check(off < 0.06f && depth > -0.006f, "a hard landing doesn't throw the chain off or into him (it may tuck under the collar a little)", off);
         }
