@@ -1897,6 +1897,7 @@ int run(int argc, char** argv)
 
     // --- The simulation: physics, the player, props ---
     sandbox::Simulation sim(world.world);
+    sim.destruction().glass().buildInBackground(true); // a big blast's panes never stall a frame
     sim.holdWhenWasted = true; // wasted: watch the aftermath until Space
     if (opt.props)
         sim.spawnPlayground();
