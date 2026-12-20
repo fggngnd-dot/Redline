@@ -2017,6 +2017,28 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
             break;
         case A::None: break;
         }
+        // Fighting from cover: tuck in, lean out, reload, blind-fire.
+        Pedestrian::Cover& cv = p.cover;
+        if (cv.active && !p.disarmed) {
+            const float yaw = p.yaw;
+            const glm::vec2 right = rightOf(glm::vec2(std::sin(yaw), std::cos(yaw)));
+            const float side = glm::dot(cv.peek, right) >= 0.0f ? 1.0f : -1.0f;
+            const bool stepOut = glm::dot(cv.peek, cv.peek) > 0.25f;
+            const float leanWant = cv.peeking && stepOut && !moving ? 1.0f : 0.0f;
+            cv.lean += std::clamp(leanWant - cv.lean, -dt * 5.0f, dt * 5.0f);
+            if (cv.reload > 0.0f)
+                coverReload(pose, 1.0f - cv.reload / std::max(cv.reloadLength, 0.1f));
+            else if (cv.blindFire)
+                coverBlindFire(pose, cv.low, side, p.loco.time);
+            else if (cv.peeking)
+                coverLean(pose, side, cv.lean, std::clamp(pitch, -0.8f, 0.8f));
+            else if (!moving)
+                coverHide(pose, cv.low, p.loco.time + float(p.id));
+        } else {
+            cv.lean = 0.0f;
+        }
+        if (p.orders.action == A::AimPistol || (cv.active && (cv.peeking || cv.blindFire)))
+            gunKick(pose, m_time - p.orders.lastShot);
         break;
     }
     default:

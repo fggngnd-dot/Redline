@@ -157,6 +157,19 @@ struct Pedestrian {
         Dice,       // round a dice game: crouched, betting, shooting (`dice`)
         Work,       // doing `activity` (motion capture: sweeping, hammering, directing traffic...), its prop in hand
     };
+    // Fighting from cover (set each step by whoever runs the fight: the
+    // police/army combat brain, ai/CombatBrain). Only how they look: where
+    // they go, crouched or not, is still Orders + the crouch gait.
+    struct Cover {
+        bool active = false;      // in a fight, at (or settling into) a cover point
+        bool low = true;          // waist-high (crouch behind, rise over) or a wall/corner (stand, lean out)
+        bool peeking = false;     // up over it or stepped out past the edge, on target
+        glm::vec2 peek{0.0f};     // world, unit: the step out past the corner (zero = rise over the top)
+        float reload = 0.0f;      // seconds of reload left (0 = not reloading)
+        float reloadLength = 2.2f;
+        bool blindFire = false;   // gun held out over/round it, head down
+        float lean = 0.0f;        // eased 0..1 (drawn lean)
+    };
     struct Orders {
         glm::vec2 goal{0.0f};   // where to go (if hasGoal)
         float speed = 1.4f;     // how fast (m/s): 1.4 walk, 3 jog, 5.5+ run
@@ -236,6 +249,7 @@ struct Pedestrian {
     // The emergency services.
     Role role = Role::Civilian;
     Orders orders;
+    Cover cover;
     uint32_t unit = 0;    // the unit (car and crew) they belong to
     bool keep = false;    // not tidied away when far from the player (on a job, or a patient)
     bool riding = false;  // riding on a vehicle (a garbage truck's back step): not an obstacle for traffic

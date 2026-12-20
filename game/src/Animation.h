@@ -64,6 +64,26 @@ void writeNotes(redline::physics::HumanoidPose& p);
 void reachToCuff(redline::physics::HumanoidPose& p, float time);
 void shoulderRadio(redline::physics::HumanoidPose& p);
 
+// Fighting from cover (police and soldiers, ai/CombatBrain). Arm and torso
+// overrides on top of the crouched or standing body:
+//  coverHide   between peeks: pistol in tight at the chin ("compressed
+//              ready"), elbows in, head down below the top (low cover) or
+//              tucked against the wall (high cover);
+//  coverLean   stepped out past a corner: both hands up on the target, the
+//              torso leaning out (side +1 = out to their right, -1 = left;
+//              amount 0..1) so the head and gun clear the edge first;
+//  coverReload a pistol reload in four beats over t = 0..1: tilt and drop
+//              the empty, off hand to the belt, new magazine up into the
+//              grip, a rack of the slide;
+//  coverBlindFire  the gun held up over the top (low) or out round the
+//              corner (high) at arm's length, head kept down;
+//  gunKick     muzzle climb after a shot (since: seconds since it fired).
+void coverHide(redline::physics::HumanoidPose& p, bool low, float time);
+void coverLean(redline::physics::HumanoidPose& p, float side, float amount, float pitch);
+void coverReload(redline::physics::HumanoidPose& p, float t);
+void coverBlindFire(redline::physics::HumanoidPose& p, bool low, float side, float time);
+void gunKick(redline::physics::HumanoidPose& p, float since);
+
 // Blends two poses (t = 0 gives a, t = 1 gives b).
 redline::physics::HumanoidPose blendPoses(const redline::physics::HumanoidPose& a,
                                           const redline::physics::HumanoidPose& b, float t);

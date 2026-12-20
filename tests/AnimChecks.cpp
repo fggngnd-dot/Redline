@@ -2,6 +2,7 @@
 // toes and helpers on top of the 14 physics bones), hand grips, pose layers
 // with bone masks, additive poses, inertialization and two-bone IK.
 
+#include "Animation.h"
 #include "CharacterMeshes.h"
 #include "HairSim.h"
 #include "HumanBody.h"
@@ -267,6 +268,76 @@ int main()
         check(angleBetween(partial.local[UpperArmL], glm::quat(1, 0, 0, 0)) > 0.05f &&
                   angleBetween(partial.local[UpperArmL], pose.local[UpperArmL]) > 0.05f,
               "half-weight IK goes part way", angleBetween(partial.local[UpperArmL], pose.local[UpperArmL]));
+    }
+
+    // --- Fighting from cover ---
+    {
+        std::printf("Fighting from cover:\n");
+        const glm::quat id(1, 0, 0, 0);
+        auto worldOf = [&](const HumanoidPose& pose) {
+            std::array<BoneTransform, BoneCount> w;
+            rig.poseToWorld(pose, glm::vec3(0.0f), id, w);
+            return w;
+        };
+        HumanoidPose stand;
+        const auto base = worldOf(stand);
+        // Right is -x for someone facing +z (hands check above).
+        HumanoidPose leanR = stand, leanL = stand;
+        sandbox::coverLean(leanR, 1.0f, 1.0f, 0.0f);
+        sandbox::coverLean(leanL, -1.0f, 1.0f, 0.0f);
+        const float outR = base[Head].position.x - worldOf(leanR)[Head].position.x;
+        const float outL = worldOf(leanL)[Head].position.x - base[Head].position.x;
+        check(outR > 0.08f && outL > 0.08f, "leaning out past a corner moves the head out that way (m)", std::min(outR, outL));
+        HumanoidPose hideLow = stand;
+        sandbox::coverHide(hideLow, true, 0.0f);
+        const auto hl = worldOf(hideLow);
+        check(hl[Head].position.y < base[Head].position.y - 0.02f, "head down behind low cover",
+              base[Head].position.y - hl[Head].position.y);
+        check(hl[ForeArmR].position.y > hl[UpperArmR].position.y - 0.35f && hl[ForeArmR].position.z > 0.0f,
+              "gun tucked in at the chest between peeks", hl[ForeArmR].position.y);
+        // The reload: off hand down to the belt mid-way, back on the gun at the end.
+        auto offHand = [&](float t) {
+            HumanoidPose r = stand;
+            sandbox::coverReload(r, t);
+            const auto w = worldOf(r);
+            return w[ForeArmL].position + (w[ForeArmL].rotation * glm::vec3(0.0f, -0.26f, 0.0f));
+        };
+        const glm::vec3 h0 = offHand(0.0f), hMid = offHand(0.38f), h1 = offHand(1.0f);
+        check(hMid.y < h0.y - 0.15f, "reload: off hand drops to the belt for a magazine (m)", h0.y - hMid.y);
+        check(glm::length(h1 - h0) < 0.02f, "reload: ends with both hands back on the gun", glm::length(h1 - h0));
+        float worst = 0.0f;
+        glm::vec3 prev = h0;
+        for (int i = 1; i <= 60; ++i) {
+            const glm::vec3 h = offHand(float(i) / 60.0f);
+            worst = std::max(worst, glm::length(h - prev));
+            prev = h;
+        }
+        check(worst < 0.06f, "reload: the hand moves smoothly (largest step in 1/60, m)", worst);
+        HumanoidPose blind = stand;
+        sandbox::coverBlindFire(blind, true, 1.0f, 0.0f);
+        const auto bw = worldOf(blind);
+        const glm::vec3 gunHand = bw[ForeArmR].position + bw[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+        check(gunHand.y > bw[Head].position.y + 0.1f, "blind fire over low cover: the gun up above the head", gunHand.y - bw[Head].position.y);
+        auto blindHigh = [&](float side) {
+            HumanoidPose b = stand;
+            sandbox::coverBlindFire(b, false, side, 0.0f);
+            const auto w = worldOf(b);
+            return w[ForeArmR].position + w[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+        };
+        const glm::vec3 restHand = base[ForeArmR].position + base[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+        const glm::vec3 outRight = blindHigh(1.0f), outLeft = blindHigh(-1.0f);
+        std::printf("    blind fire round a corner: right %.2f %.2f %.2f, left %.2f %.2f %.2f\n", outRight.x, outRight.y, outRight.z,
+                    outLeft.x, outLeft.y, outLeft.z);
+        check(outRight.x < restHand.x - 0.1f && outLeft.x > restHand.x + 0.25f && outRight.z > 0.3f && outLeft.z > 0.3f,
+              "blind fire round a corner: the gun out past the edge on that side", outLeft.x - outRight.x);
+        HumanoidPose aim = stand, kicked = stand;
+        sandbox::aimTwoHands(aim, 0.0f);
+        sandbox::aimTwoHands(kicked, 0.0f);
+        sandbox::gunKick(kicked, 0.04f);
+        const auto aw = worldOf(aim), kw = worldOf(kicked);
+        const glm::vec3 a0 = aw[ForeArmR].position + aw[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+        const glm::vec3 a1 = kw[ForeArmR].position + kw[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+        check(a1.y > a0.y + 0.02f, "a shot kicks the muzzle up (m)", a1.y - a0.y);
     }
 
     // --- Motion matching ---
