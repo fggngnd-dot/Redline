@@ -104,6 +104,7 @@ bool outdoors(Doing d)
     case Doing::DogWalk:
     case Doing::Park:
     case Doing::Beach:
+    case Doing::Event:
         return true;
     default:
         return false;
@@ -434,6 +435,7 @@ Whereabouts whereAt(const Census& census, const Resident& r, const DayContext& t
     w.toBx = s->bx;
     w.toBz = s->bz;
     w.progress = std::clamp((h - s->from) / std::max(1e-3f, s->to - s->from), 0.0f, 1.0f);
+    w.since = h - s->from;
     const glm::vec2 d = s->at - s->fromAt;
     const float len = glm::length(d);
     const glm::vec2 dir = len > 1e-3f ? d / len : glm::vec2(1.0f, 0.0f);

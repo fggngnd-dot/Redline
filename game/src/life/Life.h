@@ -22,6 +22,7 @@
 // Everything is worked out on demand and cached for 10 game minutes; nothing
 // is saved, so the same street at the same time has the same people.
 
+#include "Calendar.h"
 #include "Census.h"
 #include "Routine.h"
 
@@ -72,6 +73,9 @@ public:
 
     DayContext context(int day) const;
     GameDay gameOn(int day) const;
+    // What's on that day (life/Calendar.h), and what's on at a block right now.
+    const std::vector<Happening>& happenings(int day) const;
+    const Happening* happeningAt(int bx, int bz) const;
     // Where someone is now.
     Whereabouts whereNow(const Resident& r) const;
 
@@ -84,6 +88,11 @@ public:
     // A resident to put on the street at `at` (not one of `active`). `seed`
     // varies the pick. False if nobody fits (the spawner then makes no one).
     bool pickWalker(glm::vec2 at, uint64_t seed, const std::vector<ResidentId>& active, Walker& out);
+
+    // People coming out of a door near `at` (within `radius` m) right now: setting off from
+    // home, out of work for lunch or at the end of the shift, out of the bar. Each Walker's
+    // `where.from` is the door. Looks at up to `budget` people a call (round the 3x3 blocks).
+    int departures(glm::vec2 at, float radius, const std::vector<ResidentId>& active, int budget, std::vector<Walker>& out);
 
     // Someone walking along with them: a partner or housemate, else a workmate (kNobody if none).
     ResidentId companionFor(const Resident& r, uint64_t seed) const;
@@ -113,6 +122,13 @@ private:
     std::unordered_map<uint64_t, Cached> m_blockCache;
     float blockOutdoors(int bx, int bz);
     float visitors(int bx, int bz) const;
+    uint32_t m_departureCursor = 0;
+    // The calendar's places, found once: Millennial Park, Grant-ed Park, the lakefront, the neighbourhood parks.
+    glm::ivec2 m_legume{-1}, m_grantPark{-1};
+    std::vector<glm::ivec2> m_beaches, m_parks, m_homeBlocks;
+    mutable int m_happeningsDay = -1, m_happeningsDoy = -1;
+    mutable std::vector<Happening> m_happenings;
+    bool walkerFrom(const Resident& r, const Whereabouts& w, bool passer, Walker& out);
 };
 
 } // namespace sandbox::life

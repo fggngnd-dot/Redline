@@ -36,8 +36,37 @@ LifeSystem::LifeSystem(const World& world) : m_world(world), m_census(std::make_
         } else if (lm.id == LandmarkId::ShoulderField) {
             m_shoulderBx = cx;
             m_shoulderBz = cz;
+        } else if (lm.id == LandmarkId::TheLegume) {
+            m_legume = {cx, cz};
+        } else if (lm.id == LandmarkId::CourtlandFountain) {
+            m_grantPark = {cx, cz};
         }
     }
+    // The calendar's places: the lakefront beaches (nearest Millennial Park first), the
+    // neighbourhood parks and the streets of houses that throw block parties.
+    const int side = m_census->side();
+    for (int bz = 0; bz < side; ++bz)
+        for (int bx = 0; bx < side; ++bx) {
+            const BlockCensus& b = m_census->block(bx, bz);
+            if (b.district < 0)
+                continue;
+            if (b.amenities & AmBeach)
+                m_beaches.push_back({bx, bz});
+            else if ((b.amenities & AmPark) && b.kind != PopDistrict::Downtown)
+                m_parks.push_back({bx, bz});
+            if ((b.kind == PopDistrict::Neighbour || b.kind == PopDistrict::Bungalow) && b.homes >= 12)
+                m_homeBlocks.push_back({bx, bz});
+        }
+    if (m_legume.x < 0 && !m_beaches.empty())
+        m_legume = m_beaches.front();
+    if (m_grantPark.x < 0)
+        m_grantPark = m_legume;
+    const glm::ivec2 hub = m_legume;
+    auto byHub = [&](glm::ivec2 a, glm::ivec2 b) {
+        const glm::ivec2 da = a - hub, db = b - hub;
+        return da.x * da.x + da.y * da.y < db.x * db.x + db.y * db.y;
+    };
+    std::sort(m_beaches.begin(), m_beaches.end(), byHub);
 }
 
 LifeSystem::~LifeSystem() = default;
@@ -114,6 +143,106 @@ Whereabouts LifeSystem::whereNow(const Resident& r) const
     return whereAt(*m_census, r, context(d), context(d - 1), hour());
 }
 
+const char* happeningKindName(HappeningKind k)
+{
+    switch (k) {
+    case HappeningKind::FarmersMarket: return "farmers market";
+    case HappeningKind::BlockParty: return "block party";
+    case HappeningKind::Parade: return "parade";
+    case HappeningKind::Marathon: return "marathon";
+    case HappeningKind::AirShow: return "air show";
+    case HappeningKind::HolidayMarket: return "holiday market";
+    default: return "happening";
+    }
+}
+
+const std::vector<Happening>& LifeSystem::happenings(int d) const
+{
+    const DayContext c = context(d);
+    if (m_happeningsDay == d && m_happeningsDoy == int(c.dayOfYear))
+        return m_happenings;
+    m_happeningsDay = d;
+    m_happeningsDoy = int(c.dayOfYear);
+    m_happenings.clear();
+    const float doy = c.dayOfYear;
+    const int wd = c.weekday; // 0 Monday .. 6 Sunday
+    const bool sat = wd == 5, sun = wd == 6;
+    auto add = [&](HappeningKind k, std::string name, float start, float end, std::vector<glm::ivec2> blocks, float crowd, bool route) {
+        std::vector<glm::ivec2> in;
+        for (glm::ivec2 b : blocks)
+            if (m_census->inside(b.x, b.y))
+                in.push_back(b);
+        if (in.empty())
+            return;
+        Happening h;
+        h.kind = k;
+        h.name = std::move(name);
+        h.start = start;
+        h.end = end;
+        h.blocks = std::move(in);
+        h.crowd = crowd;
+        h.route = route;
+        m_happenings.push_back(std::move(h));
+    };
+    // A straight run of blocks from `from`, `n` long, stepping (dx, dz).
+    auto line = [](glm::ivec2 from, int dx, int dz, int n) {
+        std::vector<glm::ivec2> v;
+        for (int i = 0; i < n; ++i)
+            v.push_back(from + glm::ivec2(dx * i, dz * i));
+        return v;
+    };
+    // Farmers markets: Wednesdays and Saturdays, May to October; Millennial Park, and on
+    // Saturdays three neighbourhood parks (a different few each week).
+    if ((wd == 2 || sat) && doy >= 128.0f && doy <= 304.0f) {
+        add(HappeningKind::FarmersMarket, "Millennial Park Farmers Market", 7.0f, 13.0f, {m_legume}, 70.0f, false);
+        if (sat && !m_parks.empty())
+            for (int k = 0; k < 3; ++k) {
+                const glm::ivec2 p = m_parks[hashOf(0xFA43ULL, int(doy / 7.0f), k) % m_parks.size()];
+                add(HappeningKind::FarmersMarket, "Neighborhood Farmers Market", 7.0f, 13.0f, {p}, 45.0f, false);
+            }
+    }
+    // Block parties: summer weekends, a handful of streets of houses, noon till ten.
+    if ((sat || sun) && doy >= 152.0f && doy <= 250.0f && !m_homeBlocks.empty())
+        for (int k = 0; k < 5; ++k) {
+            const glm::ivec2 b = m_homeBlocks[hashOf(0xB10CULL, d, k) % m_homeBlocks.size()];
+            add(HappeningKind::BlockParty, "Block Party", 12.0f, 22.0f, {b}, 40.0f, false);
+        }
+    // Kelly Green Day: the Saturday on or before March 17 (the river dyed green that morning),
+    // up the avenue through the Loop at noon.
+    if (sat && doy > 76.0f - 7.0f && doy <= 76.0f)
+        add(HappeningKind::Parade, "Kelly Green Day Parade", 12.0f, 15.0f, line(m_legume + glm::ivec2(-2, 0), 0, -1, 9), 210.0f, true);
+    // The Holiday Lights parade: the Saturday before Thanksgiving, after dark.
+    if (sat && doy >= 319.0f && doy < 326.0f)
+        add(HappeningKind::Parade, "Holiday Lights Parade", 17.5f, 19.5f, line(m_legume + glm::ivec2(-1, -1), 0, -1, 8), 190.0f, true);
+    // The Shy Town Marathon: the second Sunday of October, from Grant-ed Park, along the lake and back.
+    if (sun && doy >= 280.0f && doy < 287.0f) {
+        std::vector<glm::ivec2> course = line(m_grantPark, 0, -1, 6);
+        for (size_t i = 0; i < std::min<size_t>(m_beaches.size(), 10); ++i)
+            course.push_back(m_beaches[i]);
+        add(HappeningKind::Marathon, "Shy Town Marathon", 7.5f, 14.0f, course, 85.0f, true);
+    }
+    // The Lakefront Air & Water Show: a mid-August weekend, on the beaches nearest downtown.
+    if ((sat || sun) && doy >= 225.0f && doy < 232.0f && !m_beaches.empty()) {
+        std::vector<glm::ivec2> shore(m_beaches.begin(), m_beaches.begin() + std::min<ptrdiff_t>(8, ptrdiff_t(m_beaches.size())));
+        add(HappeningKind::AirShow, "Lakefront Air & Water Show", 10.0f, 15.5f, shore, 380.0f, false);
+    }
+    // The holiday market at Millennial Park, late November to Christmas Eve (later on weekends).
+    if (doy >= 324.0f && doy <= 358.0f)
+        add(HappeningKind::HolidayMarket, "Kriskindl Holiday Market", 11.0f, (wd >= 4 ? 22.0f : 21.0f), {m_legume}, 120.0f, false);
+    return m_happenings;
+}
+
+const Happening* LifeSystem::happeningAt(int bx, int bz) const
+{
+    const float h = hour();
+    for (const Happening& e : happenings(day()))
+        if (e.on(h))
+            for (glm::ivec2 b : e.blocks)
+                if (std::max(std::abs(b.x - bx), std::abs(b.y - bz)) <= (e.route ? 1 : 0))
+                    return &e;
+    return nullptr;
+}
+
 float LifeSystem::visitors(int bx, int bz) const
 {
     const BlockCensus& b = m_census->block(bx, bz);
@@ -150,6 +279,22 @@ float LifeSystem::visitors(int bx, int bz) const
                 f = 1.3f * (1.0f - (h - g.end) / 0.8f);                 // everyone leaving at once
             v += (g.football ? 900.0f : 700.0f) * near * f;
         }
+    }
+    // What's on: the market, the block party, the crowd along a parade route (the route's own
+    // blocks and the ones either side), filling up, at its busiest in the middle, thinning at the end.
+    for (const Happening& e : happenings(d)) {
+        if (!e.on(h))
+            continue;
+        float near = 0.0f;
+        for (glm::ivec2 hb : e.blocks) {
+            const int dist = std::max(std::abs(hb.x - bx), std::abs(hb.y - bz));
+            near = std::max(near, dist == 0 ? 1.0f : dist == 1 ? (e.route ? 0.7f : 0.25f) : 0.0f);
+        }
+        if (near <= 0.0f)
+            continue;
+        const float peak = e.start + (e.end - e.start) * 0.45f;
+        const float shape = 0.35f + 0.65f * bell(h, e.start - 0.3f, peak, e.end + 0.2f);
+        v += e.crowd * near * shape * (rain && e.kind != HappeningKind::HolidayMarket ? 0.45f : 1.0f);
     }
     // Bars and clubs: smokers out front all night, then closing time empties them onto the sidewalk.
     const bool saturdayNight = (c.weekday == 6 && h < 6.0f); // Sunday small hours
@@ -288,40 +433,43 @@ ResidentId LifeSystem::companionFor(const Resident& r, uint64_t seed) const
     return kNobody;
 }
 
+bool LifeSystem::walkerFrom(const Resident& r, const Whereabouts& w, bool passer, Walker& out)
+{
+    out = {};
+    out.who = r;
+    out.where = w;
+    out.passerBy = passer;
+    if (w.travelling) {
+        out.hasDest = true;
+        const glm::vec2 d = w.to - w.from;
+        const float len = glm::length(d);
+        const glm::vec2 dir = len > 1e-3f ? d / len : glm::vec2(1.0f, 0.0f);
+        if (w.mode == Mode::Walk || w.progress > 0.5f) {
+            out.dest = w.to;
+            out.destBx = w.toBx;
+            out.destBz = w.toBz;
+        } else {
+            // Off to the El stop (or the car) on the way.
+            const float walk = w.mode == Mode::Transit ? std::min(350.0f, len * 0.15f) : 20.0f;
+            out.dest = w.from + dir * walk;
+            out.destBx = m_world.blockX(out.dest.x);
+            out.destBz = m_world.blockZ(out.dest.y);
+        }
+    }
+    ++m_stats.picks;
+    if (passer)
+        ++m_stats.passersBy;
+    else
+        ++m_stats.locals;
+    return true;
+}
+
 bool LifeSystem::pickWalker(glm::vec2 at, uint64_t seed, const std::vector<ResidentId>& active, Walker& out)
 {
     const int cx = m_world.blockX(at.x), cz = m_world.blockZ(at.y);
     Random rng(hashOf(seed, 0x9A1C));
     auto isActive = [&](ResidentId id) { return std::find(active.begin(), active.end(), id) != active.end(); };
-    auto finish = [&](const Resident& r, const Whereabouts& w, bool passer) {
-        out = {};
-        out.who = r;
-        out.where = w;
-        out.passerBy = passer;
-        if (w.travelling) {
-            out.hasDest = true;
-            const glm::vec2 d = w.to - w.from;
-            const float len = glm::length(d);
-            const glm::vec2 dir = len > 1e-3f ? d / len : glm::vec2(1.0f, 0.0f);
-            if (w.mode == Mode::Walk || w.progress > 0.5f) {
-                out.dest = w.to;
-                out.destBx = w.toBx;
-                out.destBz = w.toBz;
-            } else {
-                // Off to the El stop (or the car) on the way.
-                const float walk = w.mode == Mode::Transit ? std::min(350.0f, len * 0.15f) : 20.0f;
-                out.dest = w.from + dir * walk;
-                out.destBx = m_world.blockX(out.dest.x);
-                out.destBz = m_world.blockZ(out.dest.y);
-            }
-        }
-        ++m_stats.picks;
-        if (passer)
-            ++m_stats.passersBy;
-        else
-            ++m_stats.locals;
-        return true;
-    };
+    auto finish = [&](const Resident& r, const Whereabouts& w, bool passer) { return walkerFrom(r, w, passer, out); };
     // Locals: people who live or work on the blocks round here, out on the street right here, right now.
     for (int attempt = 0; attempt < 36; ++attempt) {
         const int bx = cx + rng.range(-1, 1), bz = cz + rng.range(-1, 1);
@@ -381,6 +529,8 @@ bool LifeSystem::pickWalker(glm::vec2 at, uint64_t seed, const std::vector<Resid
         const GameDay g = gameOn(day());
         if (g.on && std::max(std::abs(cx - g.bx), std::abs(cz - g.bz)) <= 3)
             w.doing = Doing::Ballgame;
+        else if (happeningAt(cx, cz))
+            w.doing = Doing::Event;
         else if (here.amenities & AmBeach)
             w.doing = Doing::Beach;
         else if (here.amenities & AmPark)
@@ -403,6 +553,71 @@ bool LifeSystem::pickWalker(glm::vec2 at, uint64_t seed, const std::vector<Resid
     }
     ++m_stats.misses;
     return false;
+}
+
+int LifeSystem::departures(glm::vec2 at, float radius, const std::vector<ResidentId>& active, int budget, std::vector<Walker>& out)
+{
+    // Round the 3x3 blocks, a slice of the people who live or work there each call (the cursor
+    // carries on where the last call stopped), looking for anyone just setting off from a door
+    // close by: within the last minute and a half of game time.
+    constexpr float kJustLeft = 1.5f / 60.0f;
+    const int cx = m_world.blockX(at.x), cz = m_world.blockZ(at.y);
+    struct Slot {
+        int bx, bz, homes;
+        const ResidentId* workers;
+        int nWorkers;
+    };
+    std::array<Slot, 9> slots{};
+    int total = 0, n = 0;
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx) {
+            const int bx = cx + dx, bz = cz + dz;
+            Slot s{bx, bz, 0, nullptr, 0};
+            if (m_census->inside(bx, bz)) {
+                s.homes = m_census->block(bx, bz).homes;
+                const auto wk = m_census->workersOn(bx, bz);
+                s.workers = wk.first;
+                s.nWorkers = wk.second;
+            }
+            total += s.homes + s.nWorkers;
+            slots[size_t(n++)] = s;
+        }
+    if (total == 0)
+        return 0;
+    int found = 0;
+    const int looks = std::min(budget, total);
+    for (int k = 0; k < looks; ++k) {
+        int i = int(m_departureCursor++ % uint32_t(total));
+        ResidentId id = kNobody;
+        for (const Slot& s : slots) {
+            if (i < s.homes) {
+                id = m_census->residentOn(s.bx, s.bz, i);
+                break;
+            }
+            i -= s.homes;
+            if (i < s.nWorkers) {
+                id = s.workers[i];
+                break;
+            }
+            i -= s.nWorkers;
+        }
+        if (id == kNobody || std::find(active.begin(), active.end(), id) != active.end())
+            continue;
+        const Resident r = m_census->resident(id);
+        if (r.job == Occupation::Child)
+            continue;
+        const Whereabouts w = whereNow(r);
+        ++m_stats.evaluations;
+        if (!w.travelling || !w.outside || w.since > kJustLeft || w.since < 0.0f || glm::length(w.from - at) > radius)
+            continue;
+        if (w.mode == Mode::Drive)
+            continue; // (out to the car: the traffic system's business)
+        Walker wk;
+        walkerFrom(r, w, false, wk);
+        out.push_back(wk);
+        ++found;
+    }
+    return found;
 }
 
 } // namespace sandbox::life

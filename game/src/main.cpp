@@ -91,6 +91,7 @@
 #include "HumanBody.h"
 #include "Props.h"
 #include "Simulation.h"
+#include "life/Life.h"
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
@@ -2644,6 +2645,17 @@ int run(int argc, char** argv)
             dev.addHeader("WORLD", "LIFE");
             dev.addToggle("WORLD", "Residents (living city)", "People on the street are Shy Town's residents on their day: home, work, lunch, bars, church, the beach, game days. Off: random strangers.",
                           [&] { return sim.lifeEnabled; }, [&](bool v) { sim.lifeEnabled = v; });
+            dev.addButton("WORLD", "What's on today", "The city's calendar for today: markets, block parties, parades, the marathon, the air show.", [&] {
+                const auto& lifeSys = sim.life();
+                std::string s;
+                for (const auto& e : lifeSys.happenings(lifeSys.day())) {
+                    char line[160];
+                    std::snprintf(line, sizeof line, "%s%s %d:%02d-%d:%02d", s.empty() ? "" : "; ", e.name.c_str(), int(e.start),
+                                  int(e.start * 60.0f) % 60, int(e.end), int(e.end * 60.0f) % 60);
+                    s += line;
+                }
+                frontEnd.dev().notify(s.empty() ? "Nothing special on today" : s);
+            });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
                           [&] { return patrolsOn; }, [&](bool v) { patrolsOn = v; });
             dev.addButton("WORLD", "Get pulled over", "In a car: a patrol car pulls in behind and lights you up. Stop for the ticket, or floor it.",
@@ -3687,6 +3699,8 @@ int run(int argc, char** argv)
                     float d = glm::length(p->position - sim.player().feet());
                     if (p->state == S::WaitingToCross)
                         d *= 0.5f;
+                    if (p->umbrella)
+                        d *= 0.3f; // (in the rain: someone under an umbrella)
                     if (p->state != S::Ragdoll && p->state != S::Down && !p->stationed && !p->hidden && d < best) {
                         best = d;
                         who = p.get();

@@ -47,6 +47,7 @@ enum class Doing : uint8_t {
     Park,
     Beach,
     Ballgame,
+    Event,     // at what's on: a market, a block party, watching the parade (life/Calendar.h)
     Count
 };
 const char* doingName(Doing d);
@@ -111,6 +112,7 @@ struct Whereabouts {
     int toBx = 0, toBz = 0;
     glm::vec2 to{0.0f}, from{0.0f};
     float progress = 0.0f;
+    float since = 0.0f;        // hours since they set off
     Doing next = Doing::Home;  // what they're going to do there
     float until = 0.0f;        // hours from the start of `day` this lasts until
 };

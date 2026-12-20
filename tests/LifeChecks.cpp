@@ -19,6 +19,8 @@
 // Run RedlineLifeChecks; it returns non-zero if any check failed.
 
 #include "Simulation.h"
+#include "motion/Activities.h"
+#include "weather/WeatherSystem.h"
 #include "World.h"
 #include "life/Census.h"
 #include "life/Life.h"
@@ -331,6 +333,53 @@ int main()
         check(crowd > 0.0f && crowd <= 1.6f, "crowd factor in range", crowd);
     }
 
+    std::printf("What's on (the city's calendar):\n");
+    {
+        auto find = [&](int day, float doy, HappeningKind k) -> const Happening* {
+            life.setTime(double(day) * 24.0 + 12.0, doy, 0.0f);
+            for (const Happening& e : life.happenings(day))
+                if (e.kind == k)
+                    return &e;
+            return nullptr;
+        };
+        auto list = [&](int day, float doy) {
+            life.setTime(double(day) * 24.0 + 12.0, doy, 0.0f);
+            std::printf("    day %d (doy %.0f):", day, double(doy));
+            for (const Happening& e : life.happenings(day))
+                std::printf(" [%s %.1f-%.1f, %zu blocks]", e.name.c_str(), double(e.start), double(e.end), e.blocks.size());
+            std::printf("\n");
+        };
+        // (Day 0 is a Monday: day 5 a Saturday, day 6 a Sunday, day 2 a Wednesday.)
+        list(5, 75.0f);
+        list(5, 190.0f);
+        list(5, 228.0f);
+        list(6, 283.0f);
+        list(1, 340.0f);
+        check(find(5, 75.0f, HappeningKind::Parade) != nullptr, "Kelly Green Day parade the Saturday before the 17th", 1);
+        check(find(12, 82.0f, HappeningKind::Parade) == nullptr, "and not the Saturday after", 0);
+        check(find(5, 190.0f, HappeningKind::FarmersMarket) != nullptr, "farmers markets on a July Saturday", 1);
+        check(find(2, 200.0f, HappeningKind::FarmersMarket) != nullptr, "and a July Wednesday", 1);
+        check(find(3, 201.0f, HappeningKind::FarmersMarket) == nullptr, "but not a Thursday", 0);
+        check(find(5, 20.0f, HappeningKind::FarmersMarket) == nullptr, "nor in January", 0);
+        check(find(5, 190.0f, HappeningKind::BlockParty) != nullptr, "block parties on summer weekends", 1);
+        check(find(5, 228.0f, HappeningKind::AirShow) != nullptr, "the air show in mid-August", 1);
+        check(find(6, 283.0f, HappeningKind::Marathon) != nullptr, "the marathon on the second Sunday in October", 1);
+        check(find(1, 340.0f, HappeningKind::HolidayMarket) != nullptr, "the holiday market in December", 1);
+        // Crowds: the parade route at 1 PM against the same block a week later.
+        if (const Happening* pr = find(5, 75.0f, HappeningKind::Parade)) {
+            const glm::ivec2 b = pr->blocks[pr->blocks.size() / 2];
+            const glm::vec2 c = world->blockMin(b.x, b.y) + glm::vec2(world->settings().blockSize * 0.5f);
+            const float during = (life.setTime(5.0 * 24.0 + 13.0, 75.0f, 0.0f), life.outdoorsAt(c));
+            const float weekAfter = (life.setTime(12.0 * 24.0 + 13.0, 82.0f, 0.0f), life.outdoorsAt(c));
+            const float morning = (life.setTime(5.0 * 24.0 + 9.0, 75.0f, 0.0f), life.outdoorsAt(c));
+            std::printf("    parade route block: %.0f out at 1 PM, %.0f at 9 AM, %.0f the next Saturday\n", double(during), double(morning),
+                        double(weekAfter));
+            check(during > weekAfter * 2.0f, "crowds line the parade route", during / std::max(1.0f, weekAfter));
+            life.setTime(5.0 * 24.0 + 13.0, 75.0f, 0.0f);
+            check(life.happeningAt(b.x, b.y) == pr, "the route knows what's on", 1);
+        }
+    }
+
     std::printf("The street:\n");
     {
         // Downtown on a weekday (day 3, a Thursday) at lunch, then the same time the next day.
@@ -396,6 +445,55 @@ int main()
         int resN = 0, civN = 0, headN = 0, inN = 0;
         streetIds(3, 4.3f, 30.0f, &resN, &civN, &headN, &inN, &perStep);
         check(civN < civ, "4 AM: far fewer people out than at lunch", civN);
+        // Out of their own front doors: 8 AM on a weekday in the neighbourhoods, people setting off.
+        {
+            Simulation sim(world);
+            sim.body().setClock(3.0 * 24.0 + 8.0);
+            sim.pedestrians().hour = 8.0f;
+            SimInput idle;
+            for (int i = 0; i < 60 * 40; ++i)
+                sim.update(idle, Simulation::kStep);
+            std::printf("    8 AM, 40 s: %d came out of a door, %d went in\n", sim.pedestrians().cameOut(), sim.pedestrians().wentInside());
+            check(sim.pedestrians().cameOut() >= 2, "people come out of their doors in the morning", sim.pedestrians().cameOut());
+        }
+    }
+
+    std::printf("Rain on the street:\n");
+    {
+        Simulation sim(world);
+        sim.body().setClock(3.0 * 24.0 + 12.5);
+        sim.pedestrians().hour = 12.5f;
+        sim.weather().setRegime(weather::Regime::Rainy, true);
+        SimInput idle;
+        float rain = 0.0f;
+        int umbrellas = 0, people = 0, overHead = 0;
+        float dryPace = 0.0f, wetPace = 0.0f;
+        int dryN = 0, wetN = 0;
+        for (int i = 0; i < 60 * 40; ++i) {
+            sim.update(idle, Simulation::kStep);
+            if (i < 60 * 25 || i % 30)
+                continue;
+            rain = std::max(rain, sim.weather().at(sim.player().feet()).rainRate);
+            umbrellas = people = 0;
+            for (const auto& p : sim.pedestrians().people()) {
+                if (p->role != Pedestrian::Role::Civilian || p->stationed || p->jogger || p->state != Pedestrian::State::Walking)
+                    continue;
+                ++people;
+                umbrellas += p->umbrella;
+                overHead += p->umbrella && PedestrianSystem::heldProp(*p) == motion::Prop::Umbrella &&
+                            p->bones[redline::physics::ForeArmR].position.y > p->position.y + 0.95f;
+                if (p->follow == 0 && p->loco.speed > 0.6f) {
+                    (p->umbrella ? dryPace : wetPace) += p->loco.speed / std::max(0.5f, p->walkSpeed);
+                    ++(p->umbrella ? dryN : wetN);
+                }
+            }
+        }
+        std::printf("    rain %.1f mm/h: %d of %d walkers under umbrellas; pace vs their own walk: %.2f under one, %.2f without\n",
+                    double(rain), umbrellas, people, double(dryPace / std::max(1, dryN)), double(wetPace / std::max(1, wetN)));
+        check(rain > 0.4f, "it's raining downtown", rain);
+        check(umbrellas * 4 >= people && umbrellas * 4 <= people * 3, "a good share of walkers have umbrellas up", umbrellas);
+        check(overHead > 0, "held up: hand at chest height or above", overHead);
+        check(wetN == 0 || dryN == 0 || wetPace / wetN > dryPace / dryN, "those without one walk quicker", wetPace / std::max(1, wetN));
     }
 
     std::printf("    %d evaluations, %d picks\n", life.stats().evaluations, life.stats().picks);

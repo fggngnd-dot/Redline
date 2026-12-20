@@ -46,6 +46,7 @@ enum class Prop : uint8_t {
     ShoppingBag, // hanging from a hand
     Box,         // a cardboard box held in front in both hands
     Suitcase,
+    Umbrella,    // held up over the head in the rain
     Count
 };
 

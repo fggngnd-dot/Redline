@@ -326,6 +326,7 @@ struct Pedestrian {
     // The living city (life/Life.h): who they are and where they're going.
     uint32_t resident = 0;       // life::ResidentId (0: a stranger the census doesn't know)
     bool passerBy = false;       // from elsewhere on the island, passing through
+    bool umbrella = false;       // has one up (it's raining)
     bool hasDest = false;        // walking somewhere: their door, the El stop, a bar
     glm::vec2 dest{0.0f};        // the door they're heading for (they go in when they reach it)
     int destBx = 0, destBz = 0;
@@ -399,7 +400,10 @@ public:
     // them right there right now, and how full the sidewalks are comes from their days too.
     life::LifeSystem* life = nullptr;
     float lifeBlend = 0.8f;      // how much the crowd size follows the residents (vs the population table)
+    float rain = 0.0f;           // mm/h where the player is (umbrellas up, people hurrying)
+    bool snowing = false;
     int wentInside() const { return m_wentInside; }
+    int cameOut() const { return m_cameOut; }
     float range = 130.0f; // people further than this from the player are removed
 
     // Pushes people out of the way of someone walking through them (the player).
@@ -515,6 +519,8 @@ private:
     bool m_hasViewPoint = false;
     uint32_t m_poseTick = 0;
     void spawnAround(const World& world, const glm::vec3& centre, bool initial);
+    // The living city: residents stepping out of their own doors near the player (life/).
+    void spawnDepartures(const World& world, const glm::vec3& centre);
     void chooseNext(const World& world, Pedestrian& p, const glm::vec3* awayFrom);
     void react(Pedestrian& p, const Disturbance& d, float dist);
     void knockDown(Pedestrian& p, const glm::vec3& velocity, float severity);
@@ -569,6 +575,8 @@ private:
     std::vector<uint32_t> m_reportedIncidents;
     uint32_t m_nextId = 1;
     int m_wentInside = 0;
+    int m_cameOut = 0;
+    float m_nextDepartures = 0.0f;
     uint64_t m_rng = 99;
     bool m_started = false;
     float m_time = 0.0f;

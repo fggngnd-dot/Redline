@@ -181,6 +181,8 @@ void wallSpot(const World& w, const BlockPlan& b, int edge, float t, glm::vec2& 
 Prop PedestrianSystem::heldProp(const Pedestrian& p)
 {
     using S = Pedestrian::State;
+    if (p.umbrella && calmState(p.state) && p.seatHeight < 0.0f && !p.hidden)
+        return Prop::Umbrella; // (whatever else they're doing, that hand holds the umbrella)
     if (p.activity != Activity::None) {
         const auto& info = motion::activityInfo(p.activity);
         const bool working = p.state == S::Responding && p.orders.action == Pedestrian::Action::Work; // a city crew's tool

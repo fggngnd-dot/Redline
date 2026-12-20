@@ -523,6 +523,15 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
                 p.style = motion::Gait::Talk;
                 p.walkSpeed = std::clamp(motion::gaitPace(motion::Gait::Talk), 0.95f, 1.25f);
             }
+            // Heading home from the bars in the small hours: a fair few are unsteady on their feet.
+            const bool smallHours = hour < 5.0f || hour >= 23.5f;
+            if (smallHours && !p.jogger && !p.dog && (doing == Doing::NightOut || (doing == Doing::Travel && to == Doing::Home)) &&
+                walker.who.age >= 21 && walker.who.age < 55 && rng.chance(0.3f))
+            {
+                p.style = friendAlong ? motion::Gait::Talk : motion::Gait::Drunk;
+                if (const float pace = motion::gaitPace(p.style); pace > 0.2f)
+                    p.walkSpeed = std::clamp(pace, 0.75f, 1.3f);
+            }
             if (p.jogger) {
                 friendAlong = false;
                 p.style = motion::Gait::Normal;
@@ -532,7 +541,9 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
                 p.walkSpeed = looks[size_t(p.look)].walkSpeed; // dressed as a jogger, but their day says walk
             }
         }
-        if (rng.chance(0.08f) && !friendAlong) {
+        const bool atEvent = resident && life::Doing(p.doing) == life::Doing::Event;
+        if ((rng.chance(0.08f) || (atEvent && rng.chance(0.6f))) && !friendAlong) {
+            // (At the market or along the parade route most are stood about, watching, talking.)
             p.state = Pedestrian::State::Idle;
             p.stateTime = rng.range(-12.0f, 0.0f);
             pickPause(p);
@@ -556,6 +567,97 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
                 }
             }
         }
+    }
+}
+
+void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
+{
+    // Every second or so (half a minute of game time), whoever's just come out of a door
+    // close by: home in the morning, out of the office for lunch, the bar at closing time.
+    if (!life || m_time < m_nextDepartures)
+        return;
+    m_nextDepartures = m_time + 1.0f;
+    const glm::vec2 c{centre.x, centre.z};
+    std::vector<uint32_t> active;
+    for (const auto& o : m_people)
+        if (o->resident)
+            active.push_back(o->resident);
+    std::vector<life::Walker> out;
+    life->departures(c, range - 20.0f, active, 500, out);
+    const auto& looks = pedLooks();
+    int made = 0;
+    for (const life::Walker& walker : out) {
+        if (int(m_people.size()) >= maxPeople + 12 || made >= 4)
+            break;
+        const glm::vec2 door = walker.where.from;
+        const int bx = w.blockX(door.x), bz = w.blockZ(door.y);
+        if (!streets::hasSidewalk(w, bx, bz) || glm::length(door - c) < 4.0f)
+            continue;
+        bool clear = true;
+        for (const auto& o : m_people)
+            if (glm::length(glm::vec2(o->position.x, o->position.z) - door) < 0.9f) {
+                clear = false;
+                break;
+            }
+        if (!clear)
+            continue;
+        auto person = std::make_unique<Pedestrian>();
+        Pedestrian& p = *person;
+        p.seed = walker.who.seed ^ (uint64_t(walker.where.since * 1e6f) << 17) ^ 0xD00Bull;
+        Random rng(hashOf(p.seed, 0xD007));
+        p.inset = rng.range(2.3f, 3.3f);
+        p.bx = p.fromBx = bx;
+        p.bz = p.fromBz = bz;
+        // Onto the sidewalk along the side of the block the door is on, turning the way they're going.
+        int side = 0;
+        float bestD = 1e30f;
+        for (int k = 0; k < 4; ++k) {
+            const glm::vec2 a = streets::sidewalkCorner(w, bx, bz, k, p.inset), b = streets::sidewalkCorner(w, bx, bz, (k + 1) % 4, p.inset);
+            const glm::vec2 ab = b - a;
+            const float t = std::clamp(glm::dot(door - a, ab) / std::max(1e-4f, glm::dot(ab, ab)), 0.0f, 1.0f);
+            const float d = glm::length(a + ab * t - door);
+            if (d < bestD) {
+                bestD = d;
+                side = k;
+            }
+        }
+        p.fromCorner = side;
+        p.corner = (side + 1) % 4;
+        if (walker.hasDest) {
+            const glm::vec2 a = streets::sidewalkCorner(w, bx, bz, p.fromCorner, p.inset), b = streets::sidewalkCorner(w, bx, bz, p.corner, p.inset);
+            if (glm::length(a - walker.dest) < glm::length(b - walker.dest))
+                std::swap(p.fromCorner, p.corner);
+        }
+        p.id = m_nextId++;
+        p.look = walker.who.look;
+        p.resident = walker.who.id;
+        p.passerBy = false;
+        p.hasDest = walker.hasDest;
+        p.dest = walker.dest;
+        p.destBx = walker.destBx;
+        p.destBz = walker.destBz;
+        p.doing = uint8_t(walker.where.doing);
+        p.walkSpeed = looks[size_t(p.look)].walkSpeed;
+        p.position = {door.x, groundY(w, door), door.y};
+        p.yaw = yawToward(streets::sidewalkCorner(w, bx, bz, p.corner, p.inset) - door);
+        p.loco.phase = rng.range(0.0f, 6.28f);
+        dressWalker(w, p, rng.next());
+        // (Their day says walk: no jogging, no dog unless that's what they came out for.)
+        p.jogger = false;
+        p.dog = false;
+        if (p.walkSpeed > 1.7f)
+            p.walkSpeed = looks[size_t(p.look)].walkSpeed;
+        if (p.carry == motion::Prop::Box || p.carry == motion::Prop::Suitcase) {
+            p.style = motion::Gait::Normal;
+            p.carry = motion::Prop::None;
+        }
+        if (p.style == motion::Gait::Talk)
+            p.style = motion::Gait::Normal;
+        pose(p, 0.0f);
+        p.previousBones = p.bones;
+        m_people.push_back(std::move(person));
+        ++m_cameOut;
+        ++made;
     }
 }
 
@@ -1169,9 +1271,28 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
         ++i;
     }
+    // Umbrellas: up when it rains (for those who brought one), down when it stops; a few
+    // people a second, so they don't all go up on the same frame.
+    for (auto& pp : m_people) {
+        Pedestrian& p = *pp;
+        if (p.role != Pedestrian::Role::Civilian || p.stationed || p.jogger)
+            continue;
+        if (std::fmod(time + float(p.id % 17) * 0.06f, 1.0f) >= dt)
+            continue;
+        // About three in five brought one out on a wet day (fewer for snow: hoods and hats).
+        const bool owns = (p.seed >> 29) % 100 < (snowing ? 12u : 58u);
+        if (!owns)
+            p.umbrella = false;
+        else if (!p.umbrella && rain > 0.4f && (p.carry == motion::Prop::None || p.carry == motion::Prop::ShoppingBag) && !p.dog)
+            p.umbrella = hashOf(p.seed, uint64_t(time), 0x0B4E11Aull) % 3 == 0; // getting it out takes a moment
+        else if (p.umbrella && rain < 0.15f)
+            p.umbrella = false;
+    }
     m_player = centre;
     spawnScenes(w, c, !m_started);
     spawnAround(w, centre, !m_started);
+    if (m_started)
+        spawnDepartures(w, centre);
     m_started = true;
     if (ambient)
         stepAmbient(w, dt);
@@ -1381,9 +1502,15 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             const glm::vec2 t = target(w, p);
             glm::vec2 d = t - pos;
             const float len = glm::length(d);
+            // Caught in the rain with nothing over their head: a quicker step, shoulders up.
+            // Snow and slush: a shorter, careful one.
+            const float weather = fleeing || p.jogger ? 1.0f
+                                  : snowing         ? 0.9f
+                                  : rain > 0.5f && !p.umbrella ? 1.0f + std::min(rain, 6.0f) * 0.045f
+                                                               : 1.0f;
             const float speed = (fleeing ? p.walkSpeed * 3.6f + float(p.id % 7) * 0.12f
                                : p.state == S::Crossing ? p.walkSpeed * 1.12f : p.walkSpeed) *
-                                damage::mobility(p.wounds);
+                                damage::mobility(p.wounds) * weather;
             if (!fleeing && p.follow && followLeader(p, want, faceYaw, faceSet))
                 break; // beside their friend (who picks the way)
             if (p.toPoint && p.state == S::Walking) {
@@ -2008,6 +2135,8 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     default:
         break;
     }
+    if (heldProp(p) == motion::Prop::Umbrella)
+        holdUmbrella(pose, p.loco.time);
     if ((p.state == S::Fighting || p.state == S::Watching) && p.stance.mode != fight::Stance::Mode::Off) {
         fight::Stance st = p.stance;
         st.moving = p.loco.speed > 0.5f;

@@ -1316,6 +1316,11 @@ void Simulation::lookAround(const SimInput& input)
             m_peds->life = m_life.get();
         } else
             m_peds->life = nullptr;
+        {
+            const auto here = m_weather->at(centre);
+            m_peds->rain = here.rainRate;
+            m_peds->snowing = here.snowRate > 0.3f;
+        }
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
