@@ -122,7 +122,7 @@ void GLMesh::updateVertices(const Vertex* vertices, size_t count)
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
-void GLMesh::draw(GLuint instanceBuffer, uint32_t first, uint32_t count) const
+void GLMesh::draw(GLuint instanceBuffer, uint32_t first, uint32_t count, const IndexRange* ranges, uint32_t rangeCount) const
 {
     glBindVertexArray(m_vao);
     // Point the per-instance attributes (6-9) at this batch's records (OpenGL 3.3 has no base instance).
@@ -130,7 +130,13 @@ void GLMesh::draw(GLuint instanceBuffer, uint32_t first, uint32_t count) const
     for (GLuint k = 0; k < 6; ++k)
         glVertexAttribPointer(k < 5 ? 6 + k : 13, 4, GL_FLOAT, GL_FALSE, GLsizei(sizeof(Renderer::InstanceRecord)),
                               reinterpret_cast<void*>(size_t(first) * sizeof(Renderer::InstanceRecord) + k * 16));
-    glDrawElementsInstanced(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr, GLsizei(count));
+    if (!ranges || rangeCount == 0) {
+        glDrawElementsInstanced(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr, GLsizei(count));
+        return;
+    }
+    for (uint32_t r = 0; r < rangeCount; ++r) // clusters: the runs that show
+        glDrawElementsInstanced(GL_TRIANGLES, GLsizei(ranges[r].count), GL_UNSIGNED_INT,
+                                reinterpret_cast<const void*>(size_t(ranges[r].first) * sizeof(uint32_t)), 1);
 }
 
 GLRenderer::GLRenderer(Window& window)
@@ -564,11 +570,17 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             if (!d.coarseOnly && !d.shadowProxy && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
                 m_picked.push_back(i);
         }
+        // Clusters: only the pieces inside the shadow map's box cast.
+        ClusterPass shadowClusters;
+        shadowClusters.view.frustum = lightFrustum;
+        shadowClusters.view.ignoreNear = true;
+        m_clusterPass = &shadowClusters;
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
+        m_clusterPass = nullptr;
     }
     const size_t sceneBegin = m_batches.size();
     for (size_t b = 0; b < sceneBegin; ++b)
-        m_stats.shadowTriangles += m_batches[b].mesh->triangleCount() * m_batches[b].count;
+        m_stats.shadowTriangles += batchTriangles(m_batches[b]);
     std::vector<std::pair<float, uint32_t>> glass;
     {
         const Frustum cameraFrustum(camera.projection * camera.view);
@@ -595,7 +607,16 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         }
         if (!screenshotPath.empty() && std::getenv("REDLINE_TRI_REPORT"))
             logHeaviestDraws(m_picked, camera.position);
+        // Clusters: skip the pieces off screen, facing away or behind the occluders.
+        ClusterPass mainClusters;
+        mainClusters.view.frustum = cameraFrustum;
+        mainClusters.view.cones = !wireframe;
+        mainClusters.view.camera = camera.position;
+        mainClusters.view.occlusion = occlusion ? &m_occlusion : nullptr;
+        mainClusters.main = true;
+        m_clusterPass = &mainClusters;
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
+        m_clusterPass = nullptr;
     }
     const size_t glassBegin = m_batches.size();
     // See-through glass: farthest first, one at a time (blending needs the order).
@@ -660,7 +681,10 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                 skinning = m_batches[b].skinned;
                 shader.set("uSkinned", skinning ? 1 : 0);
             }
-            static_cast<const GLMesh*>(m_batches[b].mesh->gpu())->draw(m_instanceVbo, m_batches[b].first, m_batches[b].count);
+            const DrawBatch& batch = m_batches[b];
+            static_cast<const GLMesh*>(batch.mesh->gpu())
+                ->draw(m_instanceVbo, batch.first, batch.count, batch.rangeCount ? &m_ranges[batch.firstRange] : nullptr,
+                       batch.rangeCount);
         }
         if (skinning)
             shader.set("uSkinned", 0);

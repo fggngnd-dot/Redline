@@ -37,6 +37,16 @@ public:
     void finish(); // builds the Hi-Z levels; call before occluded()
     // True if the box is certainly hidden behind what was drawn.
     bool occluded(const Bounds& bounds) const;
+    // The same for a sphere (tested as the box round it).
+    bool occludedSphere(const glm::vec3& center, float radius) const
+    {
+        Bounds b;
+        b.min = center - glm::vec3(radius);
+        b.max = center + glm::vec3(radius);
+        return occluded(b);
+    }
+    // finish() has been called since begin(): tests mean something.
+    bool ready() const { return m_ready; }
 
     size_t trianglesDrawn() const { return m_triangles; }
     // Level 0 as 8-bit grey (near = bright), for debugging.

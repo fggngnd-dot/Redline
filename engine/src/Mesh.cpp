@@ -59,7 +59,8 @@ void MeshData::rebase(const glm::vec3& newOrigin)
 
 Mesh::Mesh(const MeshData& data, MeshUsage usage)
     : m_indexCount(data.indices.size()), m_vertexCount(data.vertices.size()), m_bounds(data.bounds),
-      m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size())
+      m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
+      m_clusters(usage == MeshUsage::Static && !m_skinned ? data.clusters : ClusterSet{})
 {
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");

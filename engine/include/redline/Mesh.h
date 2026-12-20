@@ -97,6 +97,38 @@ struct Bounds {
     bool valid() const { return min.x <= max.x; }
 };
 
+// A small piece of a big static mesh (virtual geometry, see redline/Clusters.h):
+// up to 124 triangles that sit next to each other, stored as one run of the
+// mesh's index buffer, with a sphere round them and a cone holding all their
+// facing directions, so the renderer can skip the piece when it is off
+// screen, hidden, or turned away. Positions are like the mesh's vertices
+// (relative to MeshData::origin). 32 bytes.
+struct Cluster {
+    glm::vec3 center{0.0f};
+    float radius = 0.0f;
+    glm::vec3 coneAxis{0.0f, 1.0f, 0.0f}; // the average facing direction
+    float coneCutoff = 1.0f;              // cos of the cone's half angle; 1 or more = facing every way (never skipped as facing away)
+    uint32_t firstIndex = 0;              // into the mesh's index buffer
+    uint32_t indexCount = 0;              // 3 per triangle
+};
+// Neighbouring clusters under one sphere: one test skips (or keeps) them all.
+struct ClusterGroup {
+    glm::vec3 center{0.0f};
+    float radius = 0.0f;
+    uint32_t firstCluster = 0;
+    uint32_t clusterCount = 0;
+};
+struct ClusterSet {
+    std::vector<Cluster> clusters;
+    std::vector<ClusterGroup> groups;
+    bool empty() const { return clusters.empty(); }
+};
+// A run of a mesh's index buffer to draw: indices [first, first + count).
+struct IndexRange {
+    uint32_t first = 0;
+    uint32_t count = 0;
+};
+
 // CPU-side geometry: build it, then upload it as a Mesh.
 //
 // Vertex positions are relative to `origin`. Keeping each chunk's numbers
@@ -110,6 +142,10 @@ struct MeshData {
     // Optional, one per vertex: a skinned mesh (people, animals), bent by
     // bones on the GPU. Draw it with MeshInstance::bones set.
     std::vector<SkinVertex> skin;
+    // Optional: the mesh cut into clusters (buildClusters in redline/Clusters.h,
+    // which also reorders `indices` to match). Kept by the Mesh so the renderer
+    // can draw only the pieces that show. Rebuild it after changing the indices.
+    ClusterSet clusters;
 
     // Re-expresses every vertex relative to a new origin (same world positions).
     void rebase(const glm::vec3& newOrigin);
@@ -166,6 +202,8 @@ public:
     size_t vertexCount() const { return m_vertexCount; }
     size_t triangleCount() const { return m_indexCount / 3; }
     bool skinned() const { return m_skinned; }
+    // The clusters, if it was built with any (empty = always drawn whole).
+    const ClusterSet& clusters() const { return m_clusters; }
 
 private:
     std::unique_ptr<GpuMesh> m_gpu;
@@ -174,6 +212,7 @@ private:
     Bounds m_bounds;
     glm::vec3 m_origin{0.0f};
     bool m_skinned = false;
+    ClusterSet m_clusters;
 };
 
 } // namespace redline
