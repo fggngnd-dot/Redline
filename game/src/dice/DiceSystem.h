@@ -77,6 +77,7 @@ struct DiceInput {
     float yaw = 0.0f;
     bool onFoot = false;       // up and about, not in a car
     bool down = false;         // knocked down or out cold
+    float health = 100.0f;     // Teo's
     bool act = false;          // E pressed
     bool leave = false;        // F pressed
     bool fireHeld = false;     // shaking the dice

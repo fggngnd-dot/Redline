@@ -199,3 +199,4 @@ wildlife-scope.jpg | abff76fd0de00fe21dddf00998491d42551ab64873760893f18f4c70cf8
 wildlife-showcase.jpg | 2a354e60431d0c440571e328e3a24a0e10482988b503b2a7ad45d15377bd212d | Redline engine screenshot, added in ea26842 (2026-12-18)
 wildlife-store.jpg | ab8470f7f35edd148a8cbaeaab89378c7d089d347ae36db550e1731e0f59de24 | Redline engine screenshot, added in ea26842 (2026-12-18)
 wildlife-wolves.jpg | 334ea23a91355d6a3ba8e2c63316c5b93866f1de82f4dc3a72e1468d0c21a13f | Redline engine screenshot, added in ea26842 (2026-12-18)
+crime-scene-tape.jpg | 445e16e6846932060acf31e66588a3df24909f82cdbca370a34fdf2fe9c20b94 | Redline engine screenshot, added in 230edbf (2026-12-20)
