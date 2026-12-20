@@ -10,8 +10,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 #include <map>
 #include <mutex>
+#include <unordered_map>
 
 #include <glm/glm.hpp>
 
@@ -284,6 +286,101 @@ const char* cropLookName(CropLook l)
 
 glm::vec3 soilColour() { return kSoil; }
 
+namespace {
+
+struct HarvestRegistry {
+    std::mutex lock;
+    std::unordered_map<uint64_t, std::pair<float, uint32_t>> cells; // share, the cell's version
+    std::unordered_map<uint64_t, uint32_t> versions;                // kept after a clear, so tiles still redraw
+    std::atomic<uint32_t> version{0};
+    std::atomic<bool> any{false};
+};
+
+HarvestRegistry& harvests()
+{
+    static HarvestRegistry r;
+    return r;
+}
+
+uint64_t cellKey(int x, int z) { return (uint64_t(uint32_t(x)) << 32) | uint32_t(z); }
+
+// The day a cut row at `across` is combined (the calendar's sweep).
+float sweepDay(const Field& f, const Dates& d, float across)
+{
+    switch (f.crop) {
+    case Crop::Corn: return d.harvest + 1.6f * across;
+    case Crop::Soy: return d.harvest + 1.2f * across;
+    case Crop::Wheat: return d.harvest + 1.4f * across;
+    default: return -1.0f;
+    }
+}
+
+} // namespace
+
+void setHarvested(int cellX, int cellZ, float share)
+{
+    HarvestRegistry& r = harvests();
+    std::lock_guard<std::mutex> g(r.lock);
+    uint32_t& v = r.versions[cellKey(cellX, cellZ)];
+    auto& c = r.cells[cellKey(cellX, cellZ)];
+    share = std::clamp(share, 0.0f, 1.0f);
+    if (c.second != 0 && c.first == share)
+        return;
+    c = {share, ++v};
+    r.any = true;
+    ++r.version;
+}
+
+void clearHarvest(int cellX, int cellZ)
+{
+    HarvestRegistry& r = harvests();
+    std::lock_guard<std::mutex> g(r.lock);
+    if (r.cells.erase(cellKey(cellX, cellZ))) {
+        ++r.versions[cellKey(cellX, cellZ)];
+        r.any = !r.cells.empty();
+        ++r.version;
+    }
+}
+
+float harvestedShare(int cellX, int cellZ)
+{
+    HarvestRegistry& r = harvests();
+    if (!r.any)
+        return -1.0f;
+    std::lock_guard<std::mutex> g(r.lock);
+    auto it = r.cells.find(cellKey(cellX, cellZ));
+    return it == r.cells.end() ? -1.0f : it->second.first;
+}
+
+uint32_t harvestVersion() { return harvests().version; }
+
+uint32_t harvestVersion(int cellX, int cellZ)
+{
+    HarvestRegistry& r = harvests();
+    if (r.version == 0)
+        return 0;
+    std::lock_guard<std::mutex> g(r.lock);
+    auto it = r.versions.find(cellKey(cellX, cellZ));
+    return it == r.versions.end() ? 0 : it->second;
+}
+
+float harvestDay(const Field& f)
+{
+    if (!f.valid() || f.crop == Crop::Hay)
+        return -1.0f;
+    return datesFor(f, f.crop).harvest;
+}
+
+bool harvestDue(const Field& f, float day)
+{
+    if (!f.valid() || f.crop == Crop::Hay)
+        return false;
+    day = std::fmod(std::max(day, 0.0f), 365.0f);
+    const Dates d = datesFor(f, f.crop);
+    const float from = f.crop == Crop::Wheat ? d.harvest - 6.0f : d.dry + (f.crop == Crop::Corn ? 20.0f : 7.0f);
+    return day >= from && day < sweepDay(f, d, 1.0f);
+}
+
 CropState cropState(const Field& f, float day, float across)
 {
     if (!f.valid())
@@ -291,6 +388,14 @@ CropState cropState(const Field& f, float day, float across)
     day = std::fmod(std::max(day, 0.0f), 365.0f);
     across = std::clamp(across, 0.0f, 1.0f);
     const Dates d = datesFor(f, f.crop);
+    if (f.crop != Crop::Hay && harvests().any) {
+        // A field being worked from outside: ripe ahead of the cut, stubble behind it.
+        const float share = harvestedShare(f.cellX, f.cellZ);
+        if (share >= 0.0f) {
+            const float cut = sweepDay(f, d, across);
+            day = across < share ? std::max(day, cut + 0.05f) : std::min(day, d.harvest - 0.05f);
+        }
+    }
     switch (f.crop) {
     case Crop::Wheat: return wheatOn(d, day, across);
     case Crop::Hay: return hayOn(d, day, across);

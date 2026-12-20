@@ -543,6 +543,7 @@ bool tallLook(CropLook l)
 uint64_t tileKey(int x, int z) { return (uint64_t(uint32_t(x)) << 32) | uint32_t(z); }
 
 float floorMod(float a, float b) { return a - b * std::floor(a / b); }
+int floorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
 } // namespace
 
@@ -931,6 +932,30 @@ void CropField::update(const World& world, const glm::vec3& view, int budget)
         }
     }
     const glm::vec2 v(view.x, view.z);
+    // A combine moved on somewhere (trees/Fields.h setHarvested): the tiles and
+    // sheets over that farm cell are redrawn.
+    const uint32_t harvestNow = harvestVersion();
+    const bool harvestMoved = harvestNow != m_harvestSeen;
+    m_harvestSeen = harvestNow;
+    auto harvestSum = [&](glm::vec2 lo, glm::vec2 hi) {
+        uint32_t sum = 0;
+        if (harvestNow == 0)
+            return sum;
+        const int cx0 = floorDiv(world.blockX(lo.x), Farmland::kCell), cx1 = floorDiv(world.blockX(hi.x - 0.01f), Farmland::kCell);
+        const int cz0 = floorDiv(world.blockZ(lo.y), Farmland::kCell), cz1 = floorDiv(world.blockZ(hi.y - 0.01f), Farmland::kCell);
+        for (int cz = cz0; cz <= cz1; ++cz)
+            for (int cx = cx0; cx <= cx1; ++cx)
+                sum += harvestVersion(cx, cz);
+        return sum;
+    };
+    if (harvestMoved) {
+        for (auto& [k, t] : m_tiles)
+            if (t.harvest != harvestSum(t.lo, t.lo + glm::vec2(kTile)))
+                t.stamp = -1;
+        for (auto& [k, sh] : m_sheets)
+            if (sh.mesh && sh.harvest != harvestSum(sh.lo, sh.hi))
+                sh.stamp = -1;
+    }
     // Near: the tiles round the camera.
     const float reach = kRange + kTile;
     const int tx0 = int(std::floor((v.x - reach - world.origin().x) / kTile)), tx1 = int(std::floor((v.x + reach - world.origin().x) / kTile));
@@ -956,6 +981,7 @@ void CropField::update(const World& world, const glm::vec3& view, int budget)
         Tile t;
         t.lo = world.origin() + glm::vec2(float(m.second.first), float(m.second.second)) * kTile;
         t.stamp = m_stamp;
+        t.harvest = harvestSum(t.lo, t.lo + glm::vec2(kTile));
         tilePieces(world, m.second.first, m.second.second, m_day, t.pieces, &t.bales);
         work += t.pieces.empty() ? 0 : 1;
         for (const Piece& p : t.pieces) {
@@ -1022,6 +1048,7 @@ void CropField::update(const World& world, const glm::vec3& view, int budget)
         sh.stamp = m_stamp;
         sh.lo = world.blockMin(s.second.first, s.second.second) - glm::vec2(world.roadWidth());
         sh.hi = sh.lo + glm::vec2(world.pitch());
+        sh.harvest = harvestSum(sh.lo, sh.hi);
         const MeshData d = buildCropSheet(world, s.second.first, s.second.second, m_day);
         const Field f = farms.fieldOfBlock(s.second.first, s.second.second);
         sh.rows = f.rowSpacing * (f.alongX ? 1.0f : -1.0f);

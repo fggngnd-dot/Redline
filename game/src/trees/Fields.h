@@ -113,6 +113,29 @@ CropState cropState(const Field& field, float dayOfYear, float across = 0.5f);
 // The colour of the tilled soil (for the far crop sheet between the rows).
 glm::vec3 soilColour();
 
+// ---- The harvest, driven from outside (combines working a field) --------------------
+//
+// By default each corn, soy and wheat field is combined by the calendar, the
+// cut sweeping across it over a day or two. Something that works the field
+// itself (the seasons' combines) takes a farm cell over with setHarvested:
+// `share` 0..1 is how far across the field the cut has reached, measured
+// across the rows from the cell's low edge (cellMin.y when the rows run along
+// X, cellMin.x when they run along Z). The crop stands ripe beyond it and is
+// stubble behind it, whatever the calendar says, till clearHarvest hands the
+// cell back. Thread-safe. Hay fields keep their own cutting.
+void setHarvested(int cellX, int cellZ, float share);
+void clearHarvest(int cellX, int cellZ);
+float harvestedShare(int cellX, int cellZ); // -1: the calendar's
+// Bumped on every change (all cells, and the one cell): the crops redraw
+// the tiles of a cell whose count moved.
+uint32_t harvestVersion();
+uint32_t harvestVersion(int cellX, int cellZ);
+// The calendar's harvest day for this field this year (day of year), or -1 (hay).
+float harvestDay(const Field& field);
+// Is the crop ripe and dry, waiting for the combine, on this day (by the
+// calendar: from drying down till its own harvest is done)?
+bool harvestDue(const Field& field, float dayOfYear);
+
 class Farmland {
 public:
     static constexpr int kCell = 4; // blocks per side of a farm cell

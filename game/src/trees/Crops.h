@@ -109,11 +109,13 @@ private:
         std::vector<glm::mat4> bales;
         glm::vec2 lo{0.0f};
         int stamp = -1;
+        uint32_t harvest = 0; // the harvest versions of the farm cells it touches, summed
     };
     struct Sheet {
         std::unique_ptr<redline::Mesh> mesh;
         glm::vec2 lo{0.0f}, hi{0.0f};
         int stamp = -1;
+        uint32_t harvest = 0;
         float rows = 0.0f; // the shader's row stripes: spacing, + along X, - along Z
     };
     struct LibKey {
@@ -128,6 +130,7 @@ private:
     std::unordered_map<uint64_t, Sheet> m_sheets;
     float m_day = 200.0f;
     int m_stamp = 0; // bumped when the day moves on enough to show
+    uint32_t m_harvestSeen = 0; // harvestVersion() when the tiles were last checked against it
     mutable Stats m_stats;
     mutable std::vector<std::pair<int, int>> m_needed; // library slots asked for while drawing
 };

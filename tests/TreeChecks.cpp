@@ -1011,6 +1011,18 @@ int main()
         for (int d = 270; d < 310 && !sweep; ++d)
             sweep = cropState(corn, float(d), 0.0f).look != cropState(corn, float(d), 1.0f).look ? d : 0;
         check(sweep > 0, "the combine works its way across the field (harvest day)", double(sweep));
+        // Driven from outside (the seasons' combines): ripe ahead of the cut, stubble behind.
+        if (corn.valid()) {
+            const float due = harvestDay(corn) - 3.0f;
+            const uint32_t v0 = harvestVersion(corn.cellX, corn.cellZ);
+            setHarvested(corn.cellX, corn.cellZ, 0.5f);
+            const CropLook behind = cropState(corn, due, 0.2f).look, ahead = cropState(corn, due, 0.8f).look;
+            const bool bumped = harvestVersion(corn.cellX, corn.cellZ) != v0 && harvestedShare(corn.cellX, corn.cellZ) == 0.5f;
+            clearHarvest(corn.cellX, corn.cellZ);
+            check(harvestDue(corn, due) && behind == CropLook::CornStubble && ahead == CropLook::CornDry && bumped &&
+                      cropState(corn, due, 0.2f).look == CropLook::CornDry && harvestedShare(corn.cellX, corn.cellZ) < 0.0f,
+                  "a combine can cut a field its own way (stubble behind, ripe ahead, handed back after)", double(int(behind)));
+        }
 
         // The prepared pieces.
         setCropAtlasLayer(1);
