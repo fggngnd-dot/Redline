@@ -50,6 +50,7 @@ namespace sandbox {
 
 namespace memory {
 class MemoryStore;
+class Reputation;
 }
 namespace life {
 class LifeSystem;
@@ -174,6 +175,8 @@ public:
     memory::MemoryStore& memory() { return *m_memory; }
     // Teo bought something from the staff standing at `staffFeet`: they remember a customer.
     void noteCustomer(const glm::vec3& staffFeet);
+    // His standing district by district, from what everyone remembers (memory/Social.h).
+    const memory::Reputation& reputation() const { return *m_reputation; }
     const memory::MemoryStore& memory() const { return *m_memory; }
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
@@ -473,7 +476,8 @@ private:
     void readDice(SimInput& input); // (dice/DiceSim.cpp)
     void stepDice();
     void stepMemory();
-    float m_memoryTick = 0.0f, m_forgetTick = 0.0f;
+    float m_memoryTick = 0.0f, m_forgetTick = 0.0f, m_reputationTick = 0.0f;
+    double m_lastGossip = -1.0;
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
@@ -560,6 +564,7 @@ private:
     std::unique_ptr<PedestrianSystem> m_peds;
     std::unique_ptr<life::LifeSystem> m_life;
     std::unique_ptr<memory::MemoryStore> m_memory;
+    std::unique_ptr<memory::Reputation> m_reputation;
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;

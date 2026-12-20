@@ -34,6 +34,7 @@ enum class Deed : uint8_t {
     Robbed,      // took their money
     SawCrime,    // saw him do something
     SawKilling,  // saw him kill someone
+    KinKilled,   // he killed someone of theirs (they heard; they know what he wore)
     Count
 };
 const char* deedName(Deed d);
@@ -60,6 +61,9 @@ struct PersonMemory {
     float fear = 0.0f;       // 0..1
     float strength = 0.0f;   // the memory's stability: hours for recall to fall to 1/e
     bool knowsName = false;  // he told them, or they heard it
+    bool hearsay = false;    // never met him: only heard about him (gossip, the news, a death in the family)
+    bool told = false;       // has passed on what happened (gossip, life/../Social.h)
+    bool grudge = false;     // wants to settle it with him personally
     uint32_t outfit = 0;     // what he wore when they last saw him (outfitHash)
     std::vector<Impression> deeds; // the few that stuck (newest last, at most kMaxDeeds)
     static constexpr size_t kMaxDeeds = 8;
@@ -89,6 +93,7 @@ public:
     size_t size() const { return m_people.size(); }
     void clear() { m_people.clear(); m_lastMeeting.clear(); }
     const std::unordered_map<ResidentId, PersonMemory>& all() const { return m_people; }
+    std::unordered_map<ResidentId, PersonMemory>& all() { return m_people; }
 
     // Save lines "memory ..." (one per person) in the save file.
     void save(std::ostream& f) const;

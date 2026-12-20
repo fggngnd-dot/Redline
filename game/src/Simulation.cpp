@@ -1,6 +1,7 @@
 #include "Simulation.h"
 #include "life/Life.h"
 #include "memory/Memory.h"
+#include "memory/Social.h"
 #include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
@@ -340,6 +341,28 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
     m_life = std::make_unique<life::LifeSystem>(*m_world);
     m_memory = std::make_unique<memory::MemoryStore>();
+    m_reputation = std::make_unique<memory::Reputation>();
+    // Whether a witness calls it in: what they think of Teo, and his standing round here.
+    m_peds->callBias = [this](const Pedestrian& p) {
+        if (!lifeEnabled)
+            return 1.0f;
+        float bias = 1.0f;
+        const double now = m_body->clock();
+        if (p.resident)
+            if (const memory::PersonMemory* m = m_memory->find(p.resident); m && m->recall(now) > 0.3f) {
+                if (m->attitude > 0.4f)
+                    bias *= 0.45f; // they like him: they didn't see anything
+                else if (m->attitude < -0.3f)
+                    bias *= 1.4f;  // they've been waiting for this
+                if (m->fear > 0.6f)
+                    bias *= 0.8f;  // and afraid of what he'd do
+            }
+        const memory::DistrictStanding& d =
+            m_reputation->at(m_life->census(), m_world->blockX(p.position.x), m_world->blockZ(p.position.z));
+        if (d.fame > 0.2f)
+            bias *= 1.0f - 0.35f * d.standing * std::min(1.0f, d.fame * 1.5f); // round here they look after him, or want him gone
+        return bias;
+    };
     if (const char* off = std::getenv("REDLINE_NO_LIFE"); off && *off && *off != '0')
         lifeEnabled = false; // compare against the old random crowd
     m_combat = std::make_unique<combat::Combat>(*m_physics, m_rig, *m_cars, m_carModels);
@@ -3856,8 +3879,15 @@ void Simulation::stepMemory()
         if (!p.memoryApplied) {
             // Just appeared: they bring what they remember of him with them.
             p.memoryApplied = true;
-            if (const memory::PersonMemory* m = mem.find(p.resident))
-                p.playerMood = m->attitude * std::max(0.3f, m->recall(now));
+            const memory::PersonMemory* m = mem.find(p.resident);
+            if (m && (m->meetings > 0 || m->outfit == outfit))
+                p.playerMood = m->attitude * std::max(0.3f, m->recall(now)); // (heard of him: only if he looks the part)
+            else if (!m) {
+                // A stranger: what people round here say about him, if they say anything.
+                const memory::DistrictStanding& d = m_reputation->at(m_life->census(), m_world->blockX(p.position.x), m_world->blockZ(p.position.z));
+                if (d.fame > 0.15f)
+                    p.playerMood = std::clamp(d.standing * d.fame * 0.5f, -0.4f, 0.4f);
+            }
             p.moodSynced = p.playerMood;
         }
         const glm::vec2 at{p.position.x, p.position.z};
@@ -3871,6 +3901,16 @@ void Simulation::stepMemory()
         if (p.hurtByPlayer && !p.hurtNoted) {
             p.hurtNoted = true;
             mem.note(p.resident, memory::Deed::Hurt, now, at);
+        }
+        if (p.hurtByPlayer && p.wounds.dead && !p.deathNoted) {
+            // Killed: their family will hear what happened, and what the man who did it was wearing.
+            p.deathNoted = true;
+            for (memory::ResidentId kin : memory::householdOf(m_life->census(), p.resident)) {
+                memory::PersonMemory& k = mem.note(kin, memory::Deed::KinKilled, now, at);
+                if (k.meetings == 0)
+                    k.outfit = outfit;
+                k.grudge = true;
+            }
         }
         // A crime they saw: his, if he's wanted now and was right there.
         if (p.witnessedCrime && p.witnessed && p.crimeNoted != p.witnessed && stars > 0 &&
@@ -3892,6 +3932,26 @@ void Simulation::stepMemory()
         // him up most days, the neighbour he says hello to).
         if (!m.knowsName && m.meetings >= 10 && m.attitude > 0.2f)
             m.knowsName = true;
+        // A grudge: someone he hurt, robbed or shamed, or whose family he took, who isn't afraid of
+        // him, comes at him when they know him again. Personal only.
+        if (!p.confronted && !inCar && d < 9.0f && before >= 0.5f && p.state != Pedestrian::State::Fighting &&
+            !(p.wounds.hurt() || p.wounds.dead) && m.fear < 0.45f && !m_dice->playerIn()) {
+            const fight::Temper t = m_fight->temper(p);
+            const bool kin = m.has(memory::Deed::KinKilled);
+            if (m.grudge || kin || (m.attitude < -0.6f && (t == fight::Temper::Hothead || t == fight::Temper::Trained)) ||
+                (m.attitude < -0.85f && t == fight::Temper::Average)) {
+                p.confronted = true;
+                p.acknowledged = true;
+                m.grudge = true;
+                const uint64_t h = (uint64_t(p.resident) * 0x9E3779B97F4A7C15ull) ^ uint64_t(now * 4.0);
+                static const char* const kKin[] = {"You! You killed my family!", "It was you. I know it was you!", "That's him. That's the one!"};
+                static const char* const kHurt[] = {"Hey! Remember me?", "You think I forgot?", "You and me, right now.", "Not so tough now, huh?"};
+                m_peds->acknowledge(p, feet, false, kin ? kKin[h % 3] : kHurt[h % 4]);
+                if (t != fight::Temper::Coward || kin)
+                    m_fight->engage(p, 0, true, true);
+                continue;
+            }
+        }
         // Someone who knows him (three meetings or more, and still remembers) lets it show, once a meeting.
         if (p.acknowledged || inCar || d > 9.0f || m.meetings < 3 || before < 0.55f)
             continue;
@@ -3913,6 +3973,16 @@ void Simulation::stepMemory()
             p.lookPoint = feet + glm::vec3(0.0f, 1.6f, 0.0f);
             p.lookWant = 1.5f;
         }
+    }
+    // Word gets round: once a game hour, and his standing district by district every half minute.
+    if (m_lastGossip < 0.0 || now - m_lastGossip >= 1.0) {
+        m_lastGossip = now;
+        memory::gossip(*m_memory, m_life->census(), now, uint64_t(now * 7.0));
+    }
+    m_reputationTick -= 0.25f;
+    if (m_reputationTick <= 0.0f) {
+        m_reputationTick = 30.0f;
+        m_reputation->rebuild(*m_memory, m_life->census(), now);
     }
     m_forgetTick -= 0.25f;
     if (m_forgetTick <= 0.0f) {

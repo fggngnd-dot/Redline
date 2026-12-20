@@ -94,6 +94,7 @@
 #include "Simulation.h"
 #include "life/Life.h"
 #include "memory/Memory.h"
+#include "memory/Social.h"
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
@@ -2823,9 +2824,13 @@ int run(int argc, char** argv)
                     grudges += m.attitude < -0.4f;
                     afraid += m.fear > 0.5f;
                 }
-                char buf[200];
-                std::snprintf(buf, sizeof buf, "%zu remember you (%d would know you now), %d know your name, %d can't stand you, %d are afraid of you",
-                              mem.size(), known, names, grudges, afraid);
+                const glm::vec3 me = sim.player().feet();
+                const auto& here = sim.reputation().at(sim.life().census(), world.world->blockX(me.x), world.world->blockZ(me.z));
+                char buf[260];
+                std::snprintf(buf, sizeof buf,
+                              "%zu remember you (%d would know you now), %d know your name, %d can't stand you, %d are afraid of you. "
+                              "Round here: standing %+.2f, known %.0f%%",
+                              mem.size(), known, names, grudges, afraid, double(here.standing), double(here.fame * 100.0f));
                 frontEnd.dev().notify(buf);
             });
             dev.addButton("WORLD", "Everyone forgets me", "Wipe what the residents remember of Teo.", [&] { sim.memory().clear(); });

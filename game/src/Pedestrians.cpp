@@ -802,7 +802,7 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         p.witnessedSaw = seen;
         p.witnessedKind = d.kind;
         p.witnessedCrime = true;
-        p.willCall = rng.chance(d.kind == K::Gunshot ? 0.7f : 0.55f);
+        p.willCall = rng.chance(std::clamp((d.kind == K::Gunshot ? 0.7f : 0.55f) * (callBias ? callBias(p) : 1.0f), 0.05f, 0.95f));
     }
     if (p.state == S::Fleeing) {
         // Already running: keep running, from the newest danger. Others' panic doesn't start
@@ -1461,7 +1461,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                         p.witnessedSaw = true;
                         p.witnessedKind = d.kind;
                         p.witnessedCrime = d.crime;
-                        p.willCall = d.incident != 0 && rng.chance(0.5f);
+                        p.willCall = d.incident != 0 && rng.chance(std::clamp(0.5f * (callBias ? callBias(p) : 1.0f), 0.05f, 0.95f));
                     }
                     break;
                 case K::Panic:

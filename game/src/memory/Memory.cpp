@@ -28,6 +28,7 @@ float deedHours(Deed d)
     case Deed::Threatened: return 15000.0f;
     case Deed::Robbed: case Deed::Hurt: return 20000.0f;
     case Deed::SawKilling: return 30000.0f;
+    case Deed::KinKilled: return 40000.0f;
     default: return 0.0f;
     }
 }
@@ -46,6 +47,7 @@ const char* deedName(Deed d)
     case Deed::Robbed: return "robbed";
     case Deed::SawCrime: return "saw-crime";
     case Deed::SawKilling: return "saw-killing";
+    case Deed::KinKilled: return "kin-killed";
     default: return "?";
     }
 }
@@ -63,6 +65,7 @@ float deedWeight(Deed d)
     case Deed::Robbed: return 30.0f;
     case Deed::Hurt: return 30.0f;
     case Deed::SawKilling: return 40.0f;
+    case Deed::KinKilled: return 50.0f;
     default: return 1.0f;
     }
 }
@@ -79,6 +82,7 @@ float deedAttitude(Deed d)
     case Deed::Hurt: return -0.9f;
     case Deed::Robbed: return -0.9f;
     case Deed::SawKilling: return -0.6f;
+    case Deed::KinKilled: return -1.0f;
     default: return 0.0f;
     }
 }
@@ -92,6 +96,7 @@ float deedFear(Deed d)
     case Deed::Hurt: return 0.6f;
     case Deed::Robbed: return 0.7f;
     case Deed::SawKilling: return 0.9f;
+    case Deed::KinKilled: return 0.2f;
     default: return 0.0f;
     }
 }
@@ -153,8 +158,11 @@ PersonMemory& MemoryStore::note(ResidentId id, Deed deed, double now, glm::vec2 
         m.id = id;
         m.firstSeen = now;
     }
-    if (m.meetings == 0)
+    if (m.meetings == 0 && deed != Deed::KinKilled) {
         m.meetings = 1;
+        m.hearsay = false;
+    } else if (m.meetings == 0)
+        m.hearsay = true;
     m.lastSeen = now;
     m.lastWhere = where;
     // How it sticks: a frightening thing is a flashbulb memory, good for years.
@@ -180,6 +188,8 @@ float MemoryStore::recognition(ResidentId id, double now, uint32_t outfit) const
     if (!m)
         return 0.0f;
     float r = m->recall(now);
+    if (m->meetings == 0)
+        return outfit == m->outfit ? std::min(r, 0.75f) : 0.0f; // never met: only by the description they were given
     // Someone who's seen him once or twice goes by his clothes; someone who knows him, by his face.
     if (outfit != m->outfit && m->meetings < 6 && !m->knowsName)
         r *= 0.35f + 0.1f * float(m->meetings);
@@ -212,7 +222,7 @@ void MemoryStore::save(std::ostream& f) const
             std::snprintf(buf, sizeof buf, " %d %.4f %.1f %.1f %u", int(i.deed), i.when, double(i.where.x), double(i.where.y), i.incident);
             f << buf;
         }
-        f << '\n';
+        f << " f" << (m.hearsay ? 1 : 0) << (m.told ? 1 : 0) << (m.grudge ? 1 : 0) << '\n';
     }
 }
 
@@ -237,6 +247,12 @@ bool MemoryStore::loadLine(const std::string& line)
             break;
         i.deed = Deed(std::clamp(deed, 0, int(Deed::Count) - 1));
         m.deeds.push_back(i);
+    }
+    std::string flags;
+    if (in >> flags && flags.size() == 4 && flags[0] == 'f') {
+        m.hearsay = flags[1] == '1';
+        m.told = flags[2] == '1';
+        m.grudge = flags[3] == '1';
     }
     if (m.id)
         m_people[m.id] = m;

@@ -40,6 +40,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <glm/geometric.hpp>
 #include <memory>
 #include <string>
@@ -331,6 +332,8 @@ struct Pedestrian {
     bool memoryApplied = false;
     bool acknowledged = false;   // nodded, waved or glared at him this time
     bool hurtNoted = false;
+    bool deathNoted = false;     // their family's been told (memory/Social.h)
+    bool confronted = false;     // came at him over a grudge this time
     uint32_t crimeNoted = 0;     // the incident they saw that's been remembered
     float moodSynced = 0.0f;     // playerMood as last written to their memory
     bool hasDest = false;        // walking somewhere: their door, the El stop, a bar
@@ -407,6 +410,9 @@ public:
     life::LifeSystem* life = nullptr;
     float lifeBlend = 0.8f;      // how much the crowd size follows the residents (vs the population table)
     float rain = 0.0f;           // mm/h where the player is (umbrellas up, people hurrying)
+    // How much likelier (>1) or less likely (<1) this witness is to call the police: what they
+    // think of Teo and his standing round here (memory/Social.h). Unset: 1.
+    std::function<float(const Pedestrian&)> callBias;
     bool snowing = false;
     int wentInside() const { return m_wentInside; }
     int cameOut() const { return m_cameOut; }
