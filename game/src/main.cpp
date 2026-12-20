@@ -1654,10 +1654,14 @@ int run(int argc, char** argv)
     sandbox::dice::registerDiceArt(textureLibrary); // banknotes
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    // Layers the renderer keeps in a cache of its own (Direct3D 12 + DirectStorage) aren't read here.
+    const redline::TextureLibrary::ElsewhereProbe ownTextureCache = [&renderer](const std::string& id) {
+        return renderer.hasOwnTextureCache(id);
+    };
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
-        renderer.setTextures(textureLibrary.build(size));
+        renderer.setTextures(textureLibrary.build(size, ownTextureCache));
         char msg[160];
         std::snprintf(msg, sizeof msg, "Textures: %zu sets at %u px, %.0f MB on the GPU, ready in %.1f s",
                       textureLibrary.size(), size, double(renderer.textureBytes()) / (1024.0 * 1024.0),
@@ -2433,10 +2437,10 @@ int run(int argc, char** argv)
         if (opt.textureSize > 0 && opt.textureSize == 2048 && appliedTextures != settings.textureQuality) {
             if (appliedTextures >= 0) {
                 const uint32_t px = uint32_t(textureSizeFor(settings.textureQuality));
-                renderer.setTextures(textureLibrary.build(px));
+                renderer.setTextures(textureLibrary.build(px, ownTextureCache));
                 redline::log::info("Textures rebuilt at " + std::to_string(px) + " px");
             } else if (settings.textureQuality < 2) {
-                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality))));
+                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality)), ownTextureCache));
             }
             appliedTextures = settings.textureQuality;
         }

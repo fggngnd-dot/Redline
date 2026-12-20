@@ -536,6 +536,11 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+    // True when this renderer keeps texture layer `cacheId` (TextureSetData::
+    // cacheIds) in a cache of its own and will load it itself: pass it to
+    // TextureLibrary::build so those pixels aren't read for nothing.
+    // Direct3D 12 with DirectStorage does; called from several threads.
+    virtual bool hasOwnTextureCache(const std::string& cacheId) const { (void)cacheId; return false; }
 
     // 2D on top of everything: triangles (three vertices each), drawn in
     // order with alpha blending after the frame is finished. The caller

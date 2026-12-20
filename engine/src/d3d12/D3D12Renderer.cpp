@@ -23,6 +23,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -1245,6 +1247,16 @@ void D3D12Renderer::createDevice()
     crash::note("Graphics card", m_deviceName);
     crash::note("Renderer", "Direct3D 12");
 
+    // DirectStorage: the texture cache straight into video memory (perf Q4).
+    {
+        std::string status;
+        m_storage = d3d12::DirectStorage::create(m_device.Get(), status);
+        if (m_storage && cache::enabled())
+            m_gpuTextureFolder = cache::folder("textures-d3d12");
+        log::info("DirectStorage: " + status);
+        crash::note("DirectStorage", status);
+    }
+
     // DLSS: on an NVIDIA card, load and start NVIDIA Streamline now (before
     // the swap chain, which it has to see). A no-op anywhere else.
     {
@@ -2167,6 +2179,174 @@ void D3D12Renderer::writeSurfaceTextureViews()
         }
 }
 
+// ---- The texture cache in the GPU's own layout (DirectStorage) -------------
+
+namespace {
+
+constexpr uint32_t kGpuTextureVersion = 1;
+constexpr uint32_t kCodecNone = 0, kCodecGDeflate = 1;
+
+// cache/textures-d3d12/<id>.rdtx: this header, then the three blobs.
+struct GpuTextureFile {
+    char magic[4];
+    uint32_t version;
+    uint32_t size, mips;
+    struct Part {
+        uint64_t offset;  // in the file
+        uint32_t stored;  // bytes in the file
+        uint32_t raw;     // after decompression: one array slice, all mips, in the copy layout
+        uint32_t codec;   // kCodecNone / kCodecGDeflate
+        uint32_t reserved;
+    } parts[3];           // albedo (BC1 sRGB), normal (BC5), arm (BC1)
+};
+static_assert(sizeof(GpuTextureFile) == 88, "the cache files' header");
+
+constexpr DXGI_FORMAT kSurfaceFormats[3] = {DXGI_FORMAT_BC1_UNORM_SRGB, DXGI_FORMAT_BC5_UNORM, DXGI_FORMAT_BC1_UNORM};
+constexpr uint32_t kSurfaceBlockBytes[3] = {8, 16, 8};
+
+D3D12_RESOURCE_DESC surfaceDesc(uint32_t array, uint32_t size, uint32_t mips, uint32_t layers)
+{
+    D3D12_RESOURCE_DESC d{};
+    d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    d.Width = size;
+    d.Height = size;
+    d.DepthOrArraySize = UINT16(std::max(layers, 1u));
+    d.MipLevels = UINT16(mips);
+    d.Format = kSurfaceFormats[array];
+    d.SampleDesc.Count = 1;
+    d.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    return d;
+}
+
+// One array slice's mips in the copy layout (every slice is laid out the same).
+struct SliceLayout {
+    std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints;
+    std::vector<UINT> rows;
+    std::vector<UINT64> rowBytes;
+    uint64_t bytes = 0;
+};
+
+SliceLayout sliceLayout(ID3D12Device* device, uint32_t array, uint32_t size, uint32_t mips)
+{
+    SliceLayout l;
+    const D3D12_RESOURCE_DESC d = surfaceDesc(array, size, mips, 1);
+    l.footprints.resize(mips);
+    l.rows.resize(mips);
+    l.rowBytes.resize(mips);
+    device->GetCopyableFootprints(&d, 0, mips, 0, l.footprints.data(), l.rows.data(), l.rowBytes.data(), &l.bytes);
+    return l;
+}
+
+// Layer `layer` of array `array` from the library's tight mip chains into the copy layout at `out`.
+void packSlice(const TextureSetData& tex, uint32_t array, uint32_t layer, const SliceLayout& l, uint8_t* out, bool clear)
+{
+    const std::vector<uint8_t>& src = array == 0 ? tex.albedo : array == 1 ? tex.normal : tex.arm;
+    const uint32_t block = kSurfaceBlockBytes[array];
+    if (clear)
+        std::memset(out, 0, size_t(l.bytes));
+    size_t srcOffset = tex.layerBytes(block) * layer;
+    for (uint32_t mip = 0; mip < tex.mipCount; ++mip) {
+        const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& fp = l.footprints[mip];
+        const size_t srcRow = size_t(std::max(tex.size >> mip, 4u) / 4) * block;
+        for (UINT r = 0; r < l.rows[mip]; ++r)
+            std::memcpy(out + fp.Offset + size_t(r) * fp.Footprint.RowPitch, src.data() + srcOffset + size_t(r) * srcRow,
+                        std::min<size_t>(srcRow, size_t(l.rowBytes[mip])));
+        srcOffset += TextureSetData::mipBytes(tex.size, mip, block);
+    }
+}
+
+// Reads and checks a cache file's header: whole, ours, this size, the layout this device copies with.
+bool readGpuTextureHeader(ID3D12Device* device, const std::string& path, GpuTextureFile& h)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f || !f.read(reinterpret_cast<char*>(&h), sizeof h))
+        return false;
+    if (std::memcmp(h.magic, "RDTX", 4) != 0 || h.version != kGpuTextureVersion || h.size < 4 || h.size > 16384 ||
+        h.mips == 0 || h.mips > 16)
+        return false;
+    std::error_code ec;
+    const uint64_t fileBytes = std::filesystem::file_size(path, ec);
+    if (ec)
+        return false;
+    for (uint32_t i = 0; i < 3; ++i) {
+        const GpuTextureFile::Part& p = h.parts[i];
+        if ((p.codec != kCodecNone && p.codec != kCodecGDeflate) || p.stored == 0 || p.offset < sizeof h ||
+            p.offset + p.stored > fileBytes || (p.codec == kCodecNone && p.stored != p.raw))
+            return false;
+        if (p.raw != sliceLayout(device, i, h.size, h.mips).bytes)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
+std::string D3D12Renderer::gpuTexturePath(const std::string& cacheId) const
+{
+    return m_gpuTextureFolder + "/" + cacheId + ".rdtx";
+}
+
+bool D3D12Renderer::hasOwnTextureCache(const std::string& cacheId) const
+{
+    if (m_gpuTextureFolder.empty() || !m_storage || cacheId.empty())
+        return false;
+    GpuTextureFile h;
+    return readGpuTextureHeader(m_device.Get(), gpuTexturePath(cacheId), h);
+}
+
+void D3D12Renderer::writeGpuTextureCache(const TextureSetData& tex, const std::vector<uint32_t>& layers)
+{
+    if (m_gpuTextureFolder.empty() || !m_storage || layers.empty())
+        return;
+    const auto start = std::chrono::steady_clock::now();
+    SliceLayout layouts[3];
+    for (uint32_t i = 0; i < 3; ++i)
+        layouts[i] = sliceLayout(m_device.Get(), i, tex.size, tex.mipCount);
+    std::atomic<uint32_t> written{0};
+    std::atomic<uint64_t> rawBytes{0}, storedBytes{0};
+    parallelFor(layers.size(), 1, [&](size_t begin, size_t end, size_t) {
+        std::vector<uint8_t> raw, packed[3];
+        for (size_t k = begin; k < end; ++k) {
+            const uint32_t layer = layers[k];
+            const std::string path = gpuTexturePath(tex.cacheIds[layer]);
+            GpuTextureFile h{};
+            std::memcpy(h.magic, "RDTX", 4);
+            h.version = kGpuTextureVersion;
+            h.size = tex.size;
+            h.mips = tex.mipCount;
+            uint64_t offset = sizeof h;
+            for (uint32_t i = 0; i < 3; ++i) {
+                raw.resize(size_t(layouts[i].bytes));
+                packSlice(tex, i, layer, layouts[i], raw.data(), true);
+                GpuTextureFile::Part& p = h.parts[i];
+                p.raw = uint32_t(raw.size());
+                if (m_storage->compress(raw.data(), raw.size(), packed[i]) && packed[i].size() < raw.size()) {
+                    p.codec = kCodecGDeflate;
+                } else {
+                    packed[i] = raw;
+                    p.codec = kCodecNone;
+                }
+                p.stored = uint32_t(packed[i].size());
+                p.offset = offset;
+                offset += p.stored;
+                rawBytes += p.raw;
+                storedBytes += p.stored;
+            }
+            std::vector<uint8_t> file(static_cast<size_t>(offset));
+            std::memcpy(file.data(), &h, sizeof h);
+            for (uint32_t i = 0; i < 3; ++i)
+                std::memcpy(file.data() + h.parts[i].offset, packed[i].data(), packed[i].size());
+            if (cache::writeFileAtomic(path, file.data(), file.size()))
+                ++written;
+        }
+    });
+    char msg[200];
+    std::snprintf(msg, sizeof msg, "DirectStorage cache: %u texture sets saved (%.0f MB, GDeflate to %.0f MB) in %.1f s",
+                  written.load(), double(rawBytes.load()) / 1048576.0, double(storedBytes.load()) / 1048576.0,
+                  std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    log::info(msg);
+}
+
 void D3D12Renderer::setTextures(const TextureSetData& tex)
 {
     flushUploads();
@@ -2185,85 +2365,162 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
         writeProbeViews();
     if (tex.empty())
         return;
+    const auto start = std::chrono::steady_clock::now();
+    const uint32_t mips = tex.mipCount;
 
-    const DXGI_FORMAT formats[3] = {DXGI_FORMAT_BC1_UNORM_SRGB, DXGI_FORMAT_BC5_UNORM, DXGI_FORMAT_BC1_UNORM};
-    const std::vector<uint8_t>* sources[3] = {&tex.albedo, &tex.normal, &tex.arm};
-    const uint32_t blockBytes[3] = {8, 16, 8};
-    const uint32_t subresources = tex.mipCount * tex.layerCount;
+    // Where each layer comes from: the library's pixels (copied through an
+    // upload buffer, as always), or our own cache file read by DirectStorage.
+    std::vector<uint32_t> fromLibrary, fromStorage;
+    for (uint32_t layer = 0; layer < tex.layerCount; ++layer) {
+        const bool elsewhere = layer < tex.loadedElsewhere.size() && tex.loadedElsewhere[layer] && layer < tex.cacheIds.size();
+        (elsewhere ? fromStorage : fromLibrary).push_back(layer);
+    }
 
+    // The arrays start in COMMON: DirectStorage writes only into that state.
+    SliceLayout layouts[3];
     for (uint32_t i = 0; i < 3; ++i) {
-        D3D12_RESOURCE_DESC d{};
-        d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        d.Width = tex.size;
-        d.Height = tex.size;
-        d.DepthOrArraySize = UINT16(tex.layerCount);
-        d.MipLevels = UINT16(tex.mipCount);
-        d.Format = formats[i];
-        d.SampleDesc.Count = 1;
-        d.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+        const D3D12_RESOURCE_DESC d = surfaceDesc(i, tex.size, mips, tex.layerCount);
         const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
-        check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+        check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COMMON, nullptr,
                                                 IID_PPV_ARGS(&m_surfaceTextures[i])),
               "Creating a texture array");
-
-        std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(subresources);
-        std::vector<UINT> rows(subresources);
-        std::vector<UINT64> rowBytes(subresources);
+        layouts[i] = sliceLayout(m_device.Get(), i, tex.size, mips);
         UINT64 total = 0;
-        m_device->GetCopyableFootprints(&d, 0, subresources, 0, footprints.data(), rows.data(), rowBytes.data(), &total);
+        m_device->GetCopyableFootprints(&d, 0, mips * tex.layerCount, 0, nullptr, nullptr, nullptr, &total);
+        m_textureBytes += size_t(total);
+    }
 
-        ComPtr<ID3D12Resource> staging;
-        const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
-        const D3D12_RESOURCE_DESC sd = bufferDesc(total);
-        check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_GENERIC_READ,
-                                                nullptr, IID_PPV_ARGS(&staging)),
-              "Creating a texture upload buffer");
-        uint8_t* mapped = nullptr;
-        const D3D12_RANGE noRead{0, 0};
-        check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a texture upload buffer");
-        const size_t layerBytes = tex.layerBytes(blockBytes[i]);
-        for (uint32_t layer = 0; layer < tex.layerCount; ++layer) {
-            size_t srcOffset = layerBytes * layer;
-            for (uint32_t mip = 0; mip < tex.mipCount; ++mip) {
-                const uint32_t sub = mip + layer * tex.mipCount; // D3D12CalcSubresource
-                const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& fp = footprints[sub];
-                const size_t srcRow = size_t(std::max(tex.size >> mip, 4u) / 4) * blockBytes[i];
-                for (UINT r = 0; r < rows[sub]; ++r)
-                    std::memcpy(mapped + fp.Offset + size_t(r) * fp.Footprint.RowPitch,
-                                sources[i]->data() + srcOffset + size_t(r) * srcRow, std::min<size_t>(srcRow, size_t(rowBytes[sub])));
-                srcOffset += TextureSetData::mipBytes(tex.size, mip, blockBytes[i]);
+    // 1) DirectStorage: every cached layer's three slices, straight from disk
+    // into the arrays (GDeflate decompressed on the GPU). A layer whose file
+    // turns out unreadable is read back on the CPU below instead.
+    std::vector<uint32_t> readBack; // cached layers to unpack on the CPU (DirectStorage failed them)
+    std::vector<GpuTextureFile> headers(tex.layerCount);
+    uint64_t storageRead = 0;
+    uint32_t storageLayers = 0;
+    if (!fromStorage.empty()) {
+        std::vector<uint32_t> queued;
+        for (uint32_t layer : fromStorage) {
+            const std::string path = gpuTexturePath(tex.cacheIds[layer]);
+            GpuTextureFile& h = headers[layer];
+            bool ok = m_storage && readGpuTextureHeader(m_device.Get(), path, h) && h.size == tex.size && h.mips == mips;
+            for (uint32_t i = 0; ok && i < 3; ++i)
+                ok = m_storage->readSubresources(path, h.parts[i].offset, h.parts[i].stored, h.parts[i].raw,
+                                                 h.parts[i].codec == kCodecGDeflate, m_surfaceTextures[i].Get(), layer * mips, mips);
+            if (ok) {
+                queued.push_back(layer);
+                for (uint32_t i = 0; i < 3; ++i)
+                    storageRead += h.parts[i].stored;
+            } else {
+                readBack.push_back(layer); // (if the header itself is bad this fails too, and says so)
             }
         }
-        staging->Unmap(0, nullptr);
+        std::string why;
+        if (m_storage && !m_storage->finish(why)) {
+            log::warn("DirectStorage: " + why + "; reading those textures on the CPU instead");
+            readBack.insert(readBack.end(), queued.begin(), queued.end());
+            storageRead = 0;
+        } else {
+            storageLayers = uint32_t(queued.size());
+        }
+    }
+    const double storageSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+
+    // 2) Everything else through an upload buffer: one slot per layer, in the copy layout.
+    std::vector<uint32_t> lost; // cached layers that couldn't be read at all (shown blank; files removed)
+    for (uint32_t i = 0; i < 3; ++i) {
+        const uint64_t slot = (layouts[i].bytes + D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1) &
+                              ~uint64_t(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1);
+        const size_t cpuLayers = fromLibrary.size() + readBack.size();
+        ComPtr<ID3D12Resource> staging;
+        if (cpuLayers > 0) {
+            const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+            const D3D12_RESOURCE_DESC sd = bufferDesc(slot * cpuLayers);
+            check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                    nullptr, IID_PPV_ARGS(&staging)),
+                  "Creating a texture upload buffer");
+            uint8_t* mapped = nullptr;
+            const D3D12_RANGE noRead{0, 0};
+            check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a texture upload buffer");
+            for (size_t k = 0; k < fromLibrary.size(); ++k)
+                packSlice(tex, i, fromLibrary[k], layouts[i], mapped + k * slot, false);
+            std::vector<uint8_t> file;
+            for (size_t k = 0; k < readBack.size(); ++k) {
+                const uint32_t layer = readBack[k];
+                const GpuTextureFile& h = headers[layer];
+                const GpuTextureFile::Part& p = h.parts[i];
+                uint8_t* dst = mapped + (fromLibrary.size() + k) * slot;
+                bool ok = h.version == kGpuTextureVersion && p.raw == layouts[i].bytes;
+                if (ok) {
+                    std::ifstream f(gpuTexturePath(tex.cacheIds[layer]), std::ios::binary);
+                    file.resize(p.stored);
+                    ok = f && f.seekg(std::streamoff(p.offset)) && f.read(reinterpret_cast<char*>(file.data()), std::streamsize(p.stored));
+                }
+                if (ok)
+                    ok = p.codec == kCodecNone ? (std::memcpy(dst, file.data(), p.raw), true)
+                                               : (m_storage && m_storage->decompress(file.data(), file.size(), dst, p.raw));
+                if (!ok) {
+                    std::memset(dst, 0, size_t(layouts[i].bytes));
+                    if (std::find(lost.begin(), lost.end(), layer) == lost.end())
+                        lost.push_back(layer);
+                }
+            }
+            staging->Unmap(0, nullptr);
+        }
 
         openUploadList();
-        for (uint32_t sub = 0; sub < subresources; ++sub) {
-            D3D12_TEXTURE_COPY_LOCATION dst{};
-            dst.pResource = m_surfaceTextures[i].Get();
-            dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            dst.SubresourceIndex = sub;
-            D3D12_TEXTURE_COPY_LOCATION src{};
-            src.pResource = staging.Get();
-            src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            src.PlacedFootprint = footprints[sub];
-            m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-        }
         D3D12_RESOURCE_BARRIER b{};
         b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b.Transition.pResource = m_surfaceTextures[i].Get();
         b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-        b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        b.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
+        b.Transition.StateAfter = cpuLayers > 0 ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         m_uploadList->ResourceBarrier(1, &b);
-        m_frames[m_frameIndex].staging.push_back(std::move(staging));
+        if (cpuLayers > 0) {
+            for (size_t k = 0; k < cpuLayers; ++k) {
+                const uint32_t layer = k < fromLibrary.size() ? fromLibrary[k] : readBack[k - fromLibrary.size()];
+                for (uint32_t mip = 0; mip < mips; ++mip) {
+                    D3D12_TEXTURE_COPY_LOCATION dst{};
+                    dst.pResource = m_surfaceTextures[i].Get();
+                    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+                    dst.SubresourceIndex = mip + layer * mips; // D3D12CalcSubresource
+                    D3D12_TEXTURE_COPY_LOCATION src{};
+                    src.pResource = staging.Get();
+                    src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+                    src.PlacedFootprint = layouts[i].footprints[mip];
+                    src.PlacedFootprint.Offset += k * slot;
+                    m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+                }
+            }
+            b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+            b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+            m_uploadList->ResourceBarrier(1, &b);
+            m_frames[m_frameIndex].staging.push_back(std::move(staging));
+        }
         flushUploads(); // one array at a time keeps the temporary memory small
-        m_textureBytes += size_t(total);
     }
     writeSurfaceTextureViews();
-    char msg[128];
-    std::snprintf(msg, sizeof msg, "Textures: %u sets at %ux%u, %.0f MB of video memory", tex.layerCount, tex.size,
-                  tex.size, double(m_textureBytes) / (1024.0 * 1024.0));
+    for (uint32_t layer : lost) {
+        std::error_code ec;
+        std::filesystem::remove(gpuTexturePath(tex.cacheIds[layer]), ec);
+    }
+    if (!lost.empty())
+        log::warn("DirectStorage cache: " + std::to_string(lost.size()) +
+                  " texture set(s) could not be read and show blank until the next start (their files were removed and get rebuilt)");
+
+    char msg[256];
+    std::snprintf(msg, sizeof msg,
+                  "Textures: %u sets at %ux%u, %.0f MB of video memory; %u by DirectStorage (%.0f MB read, %.2f s), %zu from the CPU",
+                  tex.layerCount, tex.size, tex.size, double(m_textureBytes) / (1024.0 * 1024.0), storageLayers,
+                  double(storageRead) / (1024.0 * 1024.0), storageSeconds, fromLibrary.size() + readBack.size());
     log::info(msg);
+
+    // 3) Sets that came from the library and aren't in our cache yet: save
+    // them for DirectStorage next time (once per set; a few seconds the first time).
+    std::vector<uint32_t> toSave;
+    for (uint32_t layer : fromLibrary)
+        if (layer < tex.cacheIds.size() && !tex.cacheIds[layer].empty() && !hasOwnTextureCache(tex.cacheIds[layer]))
+            toSave.push_back(layer);
+    writeGpuTextureCache(tex, toSave);
 }
 
 // ---------------------------------------------------------------------------

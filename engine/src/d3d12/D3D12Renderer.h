@@ -25,6 +25,7 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
+#include "DirectStorage.h"
 #include "GpuMemory.h"
 
 #include <array>
@@ -96,6 +97,7 @@ public:
     std::unique_ptr<GpuMesh> finish(std::unique_ptr<PreparedUpload> prepared) override;
     void flushPrepared() override;
     void setTextures(const TextureSetData& textures) override;
+    bool hasOwnTextureCache(const std::string& cacheId) const override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     uint32_t frameSlot() const { return m_frameIndex; } // which per-frame copy the CPU may write now
@@ -282,6 +284,14 @@ private:
     // this frame's uploads) for the compute queue to wait on. Separate from
     // m_fence, whose values mean "a frame is done". REDLINE_NO_ASYNC_COMPUTE=1
     // keeps the culling on the graphics queue.
+    // DirectStorage (perf Q4): the texture cache straight into video memory.
+    // Each texture set has a file in cache/textures-d3d12 holding its three
+    // array slices as GDeflate blobs in the GPU's copy layout.
+    std::unique_ptr<d3d12::DirectStorage> m_storage;
+    std::string m_gpuTextureFolder; // empty: no own texture cache
+    std::string gpuTexturePath(const std::string& cacheId) const;
+    void writeGpuTextureCache(const TextureSetData& tex, const std::vector<uint32_t>& layers);
+
     ComPtr<ID3D12CommandQueue> m_computeQueue;
     ComPtr<ID3D12Fence> m_computeFence, m_gfxSyncFence;
     uint64_t m_computeSignaled = 0, m_gfxSyncSignaled = 0;

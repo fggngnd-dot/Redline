@@ -22,12 +22,15 @@
 
 #include "redline/Mesh.h"
 #include "redline/RangeAllocator.h"
+#include "redline/Textures.h"
 #include "redline/VideoMemoryBudget.h"
 #include "redline/WorldStreamer.h"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
 #include <cstdio>
 #include <map>
 #include <mutex>
@@ -444,13 +447,68 @@ void streamerChecks()
     (void)totalBuilt;
 }
 
+// The texture library's hook for a renderer with its own texture cache
+// (Direct3D 12 + DirectStorage, perf Q4): cached layers it says it has are
+// left out (not read), every layer gets its cache id, and a layer whose files
+// are missing gets none (it isn't cached).
+void textureCacheChecks()
+{
+    TextureLibrary lib;
+    for (int k = 0; k < 3; ++k) {
+        TextureLayerDesc d;
+        d.name = "flat " + std::to_string(k);
+        d.flatColor = glm::vec3(0.2f * float(k + 1), 0.5f, 0.3f);
+        lib.add(d);
+    }
+    TextureLayerDesc missing;
+    missing.name = "missing";
+    missing.albedo = "no/such/file.png";
+    lib.add(missing);
+
+    const TextureSetData first = lib.build(64);
+    check(first.cacheIds.size() == 4 && first.loadedElsewhere.size() == 4, "textures: an id and an elsewhere flag per layer");
+    check(!first.cacheIds[0].empty() && first.cacheIds[0].size() == 32 && first.cacheIds[0] != first.cacheIds[1],
+          "textures: cached layers get distinct 32-digit ids");
+    check(first.cacheIds[3].empty(), "textures: a layer with a missing file gets no id (never cached)");
+    check(std::count(first.loadedElsewhere.begin(), first.loadedElsewhere.end(), 1) == 0, "textures: no probe, nothing left out");
+
+    std::mutex asked;
+    std::set<std::string> askedIds;
+    const TextureSetData second = lib.build(64, [&](const std::string& id) {
+        std::lock_guard lock(asked);
+        askedIds.insert(id);
+        return id == first.cacheIds[1]; // "the renderer has layer 1"
+    });
+    check(second.cacheIds == first.cacheIds, "textures: the same ids on the second build");
+    check(second.loadedElsewhere[1] == 1 && second.loadedElsewhere[0] == 0 && second.loadedElsewhere[2] == 0,
+          "textures: only the layer the renderer has is left out");
+    const size_t bc1 = second.layerBytes(8);
+    const bool zeros = std::all_of(second.albedo.begin() + bc1, second.albedo.begin() + 2 * bc1, [](uint8_t b) { return b == 0; });
+    check(zeros, "textures: a left-out layer's pixels aren't read (zeros)");
+    check(std::equal(second.albedo.begin(), second.albedo.begin() + bc1, first.albedo.begin()),
+          "textures: the other layers are the same pixels as before");
+    check(askedIds.count(first.cacheIds[0]) == 1 && askedIds.count("") == 0,
+          "textures: the renderer is asked about cached layers only");
+}
+
 } // namespace
 
 int main()
 {
+    // A cache folder of our own (the texture checks write into it).
+    const std::string cacheDir = (std::filesystem::temp_directory_path() / "redline-streaming-checks-cache").string();
+    std::error_code ec;
+    std::filesystem::remove_all(cacheDir, ec);
+#if defined(_WIN32)
+    _putenv_s("REDLINE_CACHE_DIR", cacheDir.c_str());
+#else
+    setenv("REDLINE_CACHE_DIR", cacheDir.c_str(), 1);
+#endif
+    textureCacheChecks();
     rangeAllocatorChecks();
     budgetChecks();
     streamerChecks();
+    std::filesystem::remove_all(cacheDir, ec);
     std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
     return g_failed == 0 ? 0 : 1;
 }
