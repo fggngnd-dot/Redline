@@ -1989,20 +1989,16 @@ void Simulation::step(const SimInput& rawInput)
             spawnPlayer({land.x, (hit.hit ? hit.point.y : land.y) + 0.05f, land.z}, m_player->yaw());
         }
     }
-<<<<<<< HEAD
     {
         redline::profile::Scope ps("sim: cars");
         m_cars->afterPhysics(kStep);
     }
-=======
-    m_cars->afterPhysics(kStep);
     // The people in the traffic: in their seats where the cars went.
     if (pedestriansEnabled && occupantsEnabled)
         m_occupants.update(*m_cars, *m_peds, m_carModels, m_playerCar ? m_playerCar->current.position : m_player->feet(),
                            m_playerCar ? m_playerCar->id : 0);
     else
         m_occupants.clear(*m_peds);
->>>>>>> origin/main
     stepSnowTracks();
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
