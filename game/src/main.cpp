@@ -5319,6 +5319,10 @@ int run(int argc, char** argv)
             } else {
                 pl.phoneCamera = 0;
             }
+            // A bag carried by its handles: the loot duffel, or a bag that isn't his (a stranger's,
+            // --carry). The worn gear duffel rides on his back instead (GearView).
+            pl.handBag = loot.hasBag() || sim.carrying().find("bag") != std::string::npos;
+            pl.handBagGunOut = sim.combat().current() != sandbox::combat::WeaponId::Fists;
             if (phone.takesInput()) {
                 // Phone in hand: no sprinting, jumping or ducking (the pad's A and B work the phone).
                 in.jump = false;
@@ -6263,6 +6267,13 @@ int run(int argc, char** argv)
                     default: g.right = AG::Handle; break;
                     }
                 }
+                // A bag's handles in the carrying hand (unless that hand is busy with something else).
+                if (pl.bagBlend() > 0.3f && pl.phoneCamera == 0) {
+                    if (pl.bagSide() > 0 && g.right == redline::anim::Grip::Relaxed)
+                        g.right = redline::anim::Grip::Handle;
+                    else if (pl.bagSide() < 0)
+                        g.left = redline::anim::Grip::Handle;
+                }
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
@@ -6295,6 +6306,9 @@ int run(int argc, char** argv)
                 }
                 gearView.draw(gearSys, core, h, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 1.0f, false,
                               float(sim.time()), instances, renderer.localLights);
+                if (pl.bagBlend() > 0.5f && pl.state() == sandbox::Player::State::OnFoot)
+                    gearView.drawHandBag(core, playerHands, humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig(),
+                                         pl.bagSide(), pl.bagSwing(), instances);
             }
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,

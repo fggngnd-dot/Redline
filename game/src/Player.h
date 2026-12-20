@@ -152,6 +152,17 @@ public:
     // Water over his feet (m) when he's standing in the lake, a river or a
     // flooded street (0 dry). Set each step: he wades, arms up out of it.
     float wadeDepth = 0.0f;
+    // A bag carried by its handles (a loot duffel, a bag someone gave him),
+    // set by the game each frame. It hangs from his right hand, or his left
+    // while a gun is out (`handBagGunOut`); the arm hangs straight with the
+    // weight and he leans away from it.
+    bool handBag = false;
+    bool handBagGunOut = false;
+    float handBagKg = 18.0f;
+    // Which hand has it (+1 right, -1 left) and how far the carry is posed (0..1).
+    int bagSide() const { return m_bagSide; }
+    float bagBlend() const { return m_bagBlend; }
+    float bagSwing() const { return m_bagSwing; } // the bag's swing fore and aft (rad)
     bool swimming() const { return m_state == State::Swimming; }
 
     State state() const { return m_state; }
@@ -245,6 +256,9 @@ private:
     glm::vec2 m_lastGoal{0.0f};
     bool m_footDown[2] = {false, false};
     float m_highStep[2] = {0.0f, 0.0f}; // each leg's lift out of deep snow or mud (eased)
+    int m_bagSide = 1;
+    float m_bagBlend = 0.0f;
+    float m_bagSwing = 0.0f, m_bagSwingVel = 0.0f; // the bag's pendulum (rad), pushed by his steps
     float m_wadeArms = 0.0f;            // 0 arms down .. 1 held up out of waist-deep water (eased)
     float m_time = 0.0f;
     float m_stateTime = 0.0f;

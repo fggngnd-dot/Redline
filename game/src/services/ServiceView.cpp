@@ -452,13 +452,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
     for (const auto& u : sim.services().units())
         if (u->stretcherOut)
             out.push_back({m_stretcher.get(), yawMat(u->stretcherYaw), u->stretcher});
-    // What the player's carrying (a bag of loot), in the left hand.
-    if (!sim.carrying().empty() && !sim.playerCar() && sim.player().state() == Player::State::OnFoot) {
-        const BoneTransform fore = sim.playerBones()[ForeArmL].at(blend);
-        const glm::vec3 hand = fore.position + fore.rotation * glm::vec3(0.0f, -0.36f * sim.rig().scale(), 0.0f);
-        // Hangs straight down, swinging with the body's facing.
-        out.push_back({m_duffel.get(), yawMat(sim.player().yaw() + 1.5708f), hand});
-    }
+    // What the player's carrying by hand is drawn from his grip (main.cpp, GearView::drawHandBag).
 }
 
 std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const

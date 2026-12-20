@@ -508,6 +508,33 @@ int main()
             check(sim.player().wadeDepth < 0.75f || std::min(hl.y, hr.y) > surface + 0.03f, "his hands are held up out of the water (m over)",
                   std::min(hl.y, hr.y) - surface);
         }
+
+        // A bag carried by its handles (standing on the shore ice): the arm
+        // hangs out from his hip with the weight; a gun out moves it left.
+        sim.lakeIce().force(0.35f);
+        sim.spawnPlayer({spot.x, sim.lakeIce().topAt(spot) + 0.1f, spot.y}, 0.0f);
+        run(idle, 1.5f);
+        auto handOut = [&](bool right) {
+            using namespace redline::physics;
+            const auto& b = sim.player().bones();
+            const size_t fore = right ? ForeArmR : ForeArmL;
+            const glm::vec3 hand = b[fore].position + b[fore].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+            const glm::vec3 side = glm::normalize(b[right ? UpperArmR : UpperArmL].position - b[Chest].position);
+            return glm::dot(hand - b[Pelvis].position, glm::normalize(glm::vec3(side.x, 0.0f, side.z)));
+        };
+        const float plain = handOut(true);
+        sim.player().handBag = true;
+        run(idle, 1.0f);
+        const float carrying = handOut(true);
+        check(sim.player().bagSide() > 0 && sim.player().bagBlend() > 0.9f, "a bag in his right hand (blend)", sim.player().bagBlend());
+        check(carrying > plain + 0.02f, "the arm hangs out from the hip with its weight (m further out)", carrying - plain);
+        sim.player().handBagGunOut = true;
+        run(idle, 1.0f);
+        check(sim.player().bagSide() < 0 && sim.player().bagBlend() > 0.9f, "a gun out moves it to his left hand", sim.player().bagSide());
+        sim.player().handBag = false;
+        sim.player().handBagGunOut = false;
+        run(idle, 1.0f);
+        check(sim.player().bagBlend() < 0.05f, "put down, the arm comes back", sim.player().bagBlend());
     }
 
     std::printf(g_failures == 0 ? "All ice checks passed.\n" : "%d ice check(s) FAILED.\n", g_failures);

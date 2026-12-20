@@ -589,6 +589,9 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     maxSpeed *= sinkSpeedScale(footSink, mud);
     // Wading: the water pushes back on every stride.
     maxSpeed *= wadeSpeedScale(wadeDepth);
+    // A heavy bag in one hand: a shorter, heavier stride (30 kg about 0.9x).
+    if (handBag)
+        maxSpeed *= 1.0f - 0.1f * std::clamp(handBagKg / 30.0f, 0.0f, 1.5f);
     if (m_flinch > 0.0f)
         maxSpeed *= 1.0f - 0.5f * (m_flinch / 0.35f); // jolted by a hit: a half step, then on
     if (aiming)
@@ -796,6 +799,33 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         if (stepping)
             pose.local[redline::physics::Spine] =
                 pose.local[redline::physics::Spine] * glm::angleAxis(0.14f * deep, glm::vec3(1.0f, 0.0f, 0.0f));
+    }
+    // A bag by its handles: that arm hangs nearly straight and a little out
+    // from the hip with the weight (it barely swings), the shoulder drops,
+    // he leans away to balance it; the bag itself swings like a pendulum
+    // with each step. A gun out moves it to the left hand.
+    {
+        const int side = handBagGunOut ? -1 : 1;
+        if (side != m_bagSide && m_bagBlend < 0.05f)
+            m_bagSide = side;
+        const float want = handBag && side == m_bagSide && m_state == State::OnFoot ? 1.0f : 0.0f;
+        m_bagBlend += (want - m_bagBlend) * std::min(1.0f, dt * 7.0f);
+        // Pendulum (about a 0.8 m hang): kicked forward and back by the stride.
+        const float kick = speed > 0.2f ? std::sin(m_loco.phase * 2.0f) * 2.2f * std::min(speed, 4.0f) : 0.0f;
+        m_bagSwingVel += (-12.0f * m_bagSwing - 2.2f * m_bagSwingVel + kick) * dt;
+        m_bagSwing = std::clamp(m_bagSwing + m_bagSwingVel * dt, -0.6f, 0.6f);
+        if (m_bagBlend > 0.002f) {
+            using namespace redline::physics;
+            const float b = m_bagBlend, heavy = std::clamp(handBagKg / 30.0f, 0.3f, 1.3f);
+            const float s = float(m_bagSide);
+            const size_t upper = m_bagSide > 0 ? UpperArmR : UpperArmL, fore = m_bagSide > 0 ? ForeArmR : ForeArmL;
+            const glm::quat hang = glm::angleAxis(-s * (0.14f + 0.06f * heavy), glm::vec3(0, 0, 1)) *
+                                   glm::angleAxis(0.12f * m_bagSwing, glm::vec3(1, 0, 0));
+            pose.local[upper] = glm::slerp(pose.local[upper], hang, 0.85f * b);
+            pose.local[fore] = glm::slerp(pose.local[fore], glm::angleAxis(-0.06f, glm::vec3(1, 0, 0)), 0.85f * b);
+            pose.local[Spine] = pose.local[Spine] * glm::angleAxis(-s * 0.05f * heavy * b, glm::vec3(0, 0, 1));
+            pose.local[Chest] = pose.local[Chest] * glm::angleAxis(-s * 0.035f * heavy * b, glm::vec3(0, 0, 1));
+        }
     }
     // Waist-deep water: the arms come up out of it, elbows bent, hands just
     // over the surface, swaying to keep his balance; he leans into the push.

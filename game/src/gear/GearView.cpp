@@ -363,6 +363,29 @@ void GearView::draw(const GearSystem& gear, const std::array<BoneTransform, Bone
     }
 }
 
+void GearView::drawHandBag(const std::array<BoneTransform, BoneCount>& bones, const redline::anim::DetailPose& hands,
+                           const redline::anim::DetailRig& rig, int side, float swing, std::vector<redline::MeshInstance>& out) const
+{
+    const redline::Mesh* bag = m_props.item(GearId::Duffel);
+    if (!bag)
+        return;
+    std::array<BoneTransform, redline::anim::DetailCount> detail;
+    redline::anim::detailTransforms(bones, hands, rig, detail);
+    const BoneTransform grip = redline::anim::gripSocket(detail, side > 0 ? redline::anim::Side::Right : redline::anim::Side::Left, rig);
+    // His facing on the flat (from the hips), the bag's long side (its x) along it.
+    glm::vec3 fwd = bones[Pelvis].rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+    fwd.y = 0.0f;
+    fwd = glm::length(fwd) > 1e-4f ? glm::normalize(fwd) : glm::vec3(0.0f, 0.0f, 1.0f);
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::vec3 across = glm::normalize(glm::cross(up, fwd));
+    // Hanging from the handles: swung about the hand, fore and aft.
+    const glm::quat sw = glm::angleAxis(swing, across);
+    const glm::vec3 x = sw * fwd, y = sw * up, z = glm::cross(x, y);
+    const glm::mat3 rot(x, y, z);
+    // The kit's duffel has its origin at the handles' grip; the bag hangs below it.
+    out.push_back({bag, rot, grip.position});
+}
+
 float GearView::nightVision(const GearSystem& gear) const
 {
     const GearKit& k = gear.kit();
