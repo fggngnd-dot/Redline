@@ -145,7 +145,7 @@ struct Corner { int v, vt; };
 struct Face { int group; std::array<Corner, 4> c; int count; int index; }; // index: among every face of base.obj
 enum Group { Body, Hair, EyeL, EyeR, Lash, GroupCount };
 
-enum class Cloth { Skin, Tee, Jacket, Jeans, Shoes, Soles, Hair, Eye, Lash, Count };
+enum class Cloth { Skin, Tee, Jacket, Jeans, Shoes, Soles, Hair, Eye, Lash, Coat, Hat, Scarf, Gloves, Hood, Count };
 
 // How far each cloth stands off the skin, in metres.
 float thicknessOf(Cloth c)
@@ -156,6 +156,11 @@ float thicknessOf(Cloth c)
     case Cloth::Jeans: return 0.0035f;
     case Cloth::Shoes: return 0.006f;
     case Cloth::Soles: return 0.006f;
+    case Cloth::Coat: return 0.024f;   // a padded winter coat
+    case Cloth::Hat: return 0.016f;    // a knit beanie over flattened hair
+    case Cloth::Scarf: return 0.03f;   // a scarf wound round the neck
+    case Cloth::Gloves: return 0.005f;
+    case Cloth::Hood: return 0.04f;    // a hood stands well off the head
     default: return 0.0f;
     }
 }
@@ -477,6 +482,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
 
     // --- Clothes: decide each face's cloth from where it is on the body ---
     const glm::vec3 restHead = rig.restJoint(Head);
+    const float restKnee = rig.restJoint(ShinL).y;
     auto metres = [&](int v) { return (pos[size_t(v)] - glm::vec3(0.0f, minY, 0.0f)) * scale; }; // feet at y = 0
     auto mainBone = [&](int v) {
         return int(std::max_element(vw[size_t(v)].begin(), vw[size_t(v)].end()) - vw[size_t(v)].begin());
@@ -587,17 +593,35 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         if (f.group == Lash)
             return Cloth::Lash;
         const int b = int(std::max_element(w.begin(), w.end()) - w.begin());
+        if (b == Head) {
+            // A hood covers the scalp and frames the face; a beanie sits down to
+            // just above the brows and over the tops of the ears.
+            const float depth = (m.z - headBackZ) / std::max(0.05f, headFrontZ - headBackZ); // 0 back .. 1 front
+            if (look.hat == 2 && m.y > restHead.y + 0.02f && (depth < 0.58f || m.y > crown - 0.055f))
+                return Cloth::Hood;
+            if (look.hat == 1 && m.y > crown - 0.11f + 0.03f * depth && depth < 0.9f)
+                return Cloth::Hat;
+            if (look.scarf && m.y < restHead.y + 0.03f && depth < 0.6f)
+                return Cloth::Scarf; // round the back and sides of the neck
+        }
         if (b == Head && isHair(m))
             return Cloth::Hair;
-        if (b == FootL || b == FootR || m.y < 0.085f)
-            return m.y < 0.025f ? Cloth::Soles : Cloth::Shoes;
+        const float shoeTop = look.boots ? 0.17f : 0.085f;
+        if (b == FootL || b == FootR || m.y < shoeTop)
+            return m.y < (look.boots ? 0.03f : 0.025f) ? Cloth::Soles : Cloth::Shoes;
         if (b == ThighL || b == ThighR || b == ShinL || b == ShinR || b == Pelvis) {
+            if (look.coatLength > 0.05f && (b == Pelvis || ((b == ThighL || b == ThighR) &&
+                                                             along(thigh[b == ThighL ? 0 : 1], m) < look.coatLength * 0.95f - 0.25f) ||
+                                            ((b == ShinL || b == ShinR) && look.coatLength > 0.97f && m.y > restKnee - 0.05f)))
+                return Cloth::Coat;
             if (look.shorts && b != Pelvis && (b == ShinL || b == ShinR || along(thigh[b == ThighL ? 0 : 1], m) > 0.55f))
                 return Cloth::Skin;
             return Cloth::Jeans;
         }
         const bool torso = b == Spine || b == Chest;
         const bool arm = b == UpperArmL || b == UpperArmR || b == ForeArmL || b == ForeArmR;
+        if (arm && look.coatLength > 0.05f)
+            return Cloth::Coat; // sleeves; gloves or bare hands are sorted out below
         if (arm) {
             if (!look.wearsJacket && look.shortSleeves &&
                 (b == ForeArmL || b == ForeArmR || along(upperArm[b == UpperArmL ? 0 : 1], m) > 0.42f))
@@ -605,6 +629,13 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             return look.wearsJacket ? Cloth::Jacket : Cloth::Tee; // sleeves; bare hands are sorted out below
         }
         if (torso) {
+            if (look.scarf && m.y > restHead.y - 0.075f) return Cloth::Scarf; // wound round the neck, tucked in
+            if (look.coatLength > 0.05f) {
+                if (m.y > restHead.y - (look.coatClosed ? 0.0f : 0.035f)) return look.coatClosed ? Cloth::Coat : Cloth::Skin; // a collar up
+                if (!look.coatClosed && std::abs(m.x) < 0.05f && m.z > 0.0f && m.y < restHead.y - 0.09f)
+                    return look.wearsJacket ? Cloth::Jacket : Cloth::Tee; // unzipped down the front
+                return Cloth::Coat;
+            }
             if (m.y > restHead.y - 0.035f) return Cloth::Skin; // neck
             if (!look.wearsJacket) return Cloth::Tee;
             // An open jacket shows the tee down the middle of the chest.
@@ -644,6 +675,12 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         {look.iris, -1, redline::Material::Eye, 1.0f},
         skinLayer >= 0 ? ClothLook{glm::vec3(0.035f, 0.03f, 0.027f), skinLayer, redline::Material::Strands, 1.0f}
                        : ClothLook{glm::vec3(0.03f), -1, redline::Material::Hair, 1.0f},
+        // Winter dress (S6): a wool or padded coat, knits for the hat, scarf and gloves.
+        {look.coat * 1.9f, sf.cotton, redline::Material::Plain, 1.1f},
+        {look.hatColor * 1.8f, sf.cotton, redline::Material::Plain, 3.2f},
+        {look.scarfColor * 1.8f, sf.cotton, redline::Material::Plain, 2.6f},
+        {look.gloveColor * 2.0f, sf.leather, redline::Material::Plain, 1.4f},
+        {look.coat * 1.9f, sf.cotton, redline::Material::Plain, 1.1f},
     };
 
     // --- Build the mesh: one vertex per (MakeHuman vertex, cloth) ---
@@ -741,8 +778,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         Cloth cloth = clothOf(f);
         if (!worn.empty())
             return cloth == Cloth::Hair || cloth == Cloth::Eye || cloth == Cloth::Lash ? cloth : Cloth::Skin;
-        if (cloth == Cloth::Jacket || cloth == Cloth::Tee) {
-            // Bare hands: anything on a forearm past the wrist.
+        if (cloth == Cloth::Jacket || cloth == Cloth::Tee || cloth == Cloth::Coat) {
+            // Bare hands (or gloved ones): anything on a forearm past the wrist.
             const int b = mainBone(f.c[0].v);
             if (b == ForeArmL || b == ForeArmR) {
                 const glm::vec3 w = wrist[b == ForeArmL ? 0 : 1];
@@ -753,8 +790,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 joint(b == ForeArmL ? "lowerarm01.L____head" : "lowerarm01.R____head", el);
                 el = (el - glm::vec3(0.0f, minY, 0.0f)) * scale;
                 const glm::vec3 dir = glm::normalize(w - el);
-                if (glm::dot(m - w, dir) > -0.01f)
-                    cloth = Cloth::Skin;
+                if (glm::dot(m - w, dir) > (look.gloves ? -0.035f : -0.01f)) // gloves come up over the wrist
+                    cloth = look.gloves ? Cloth::Gloves : Cloth::Skin;
             }
         }
         return cloth;
@@ -799,6 +836,11 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 } else if (b == Spine || b == Chest || b == Head) {
                     p.y = restHead.y - 0.035f;
                 }
+            } else if (has(m, Cloth::Coat) && (has(m, Cloth::Tee) || has(m, Cloth::Jacket)) && (b == Spine || b == Chest)) {
+                // An open coat's front edges, straight down.
+                if (p.z > 0.0f && p.y < restHead.y - 0.095f) p.x = (p.x >= 0.0f ? 1.0f : -1.0f) * 0.05f;
+            } else if (has(m, Cloth::Coat) && has(m, Cloth::Jeans) && (b == ThighL || b == ThighR)) {
+                alongTo(thigh[b == ThighL ? 0 : 1], look.coatLength * 0.95f - 0.25f); // the coat's hem
             } else if (has(m, Cloth::Jacket) && has(m, Cloth::Tee) && (b == Spine || b == Chest)) {
                 if (p.z > 0.0f) p.x = (p.x >= 0.0f ? 1.0f : -1.0f) * 0.07f;
             } else if (has(m, Cloth::Jeans) && has(m, Cloth::Skin) && (b == ThighL || b == ThighR)) {
