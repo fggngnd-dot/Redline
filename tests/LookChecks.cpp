@@ -380,6 +380,48 @@ int main()
         sandbox::HolidayDecor jul(false);
         jul.update(world, at, float(dayOfYearOf({2027, 7, 15})), 100000);
         check(jul.counts().houses == 0, "nothing up in mid July", double(jul.counts().houses));
+        std::printf("  20 December: %d window candles; 28 October: %d autumn porches\n", c.candles, h.autumnPorches);
+        check(c.candles > 20, "electric candles in the front windows at Christmas", double(c.candles));
+        check(h.autumnPorches > 3, "mums, straw bales and corn stalks on autumn porches", double(h.autumnPorches));
+        // Hanukkah 2026 (first night 4 December): a menorah with one more bulb each night.
+        int litNight2 = 0, litNight6 = 0, menorahs = 0;
+        for (int night : {2, 6}) {
+            sandbox::HolidayDecor hk(false);
+            hk.update(world, at, float(dayOfYearOf({2026, 12, 4})) + float(night - 1), 100000);
+            menorahs = std::max(menorahs, hk.counts().menorahs);
+            (night == 2 ? litNight2 : litNight6) = hk.counts().menorahs ? hk.counts().menorahLit / hk.counts().menorahs : 0;
+        }
+        std::printf("  Hanukkah: %d menorahs here, %d lit on the 2nd night, %d on the 6th (with the shamash)\n", menorahs, litNight2, litNight6);
+        check(menorahs == 0 || (litNight2 == 3 && litNight6 == 7), "the menorah: one more light each night, and the shamash", double(litNight6));
+        // Lunar New Year in the Lantern Quarter: red lanterns under the eaves.
+        glm::vec3 quarter{0.0f};
+        bool inQuarter = false;
+        for (float z = -9000.0f; z < 9000.0f && !inQuarter; z += 60.0f)
+            for (float x = -9000.0f; x < 9000.0f && !inQuarter; x += 60.0f) {
+                const sandbox::District* d = world.districtAt({x, z});
+                if (d && !std::strcmp(d->id, "lantern")) {
+                    inQuarter = true;
+                    quarter = {x, 0.0f, z};
+                }
+            }
+        if (inQuarter) {
+            sandbox::HolidayDecor lny(false);
+            lny.update(world, quarter, float(dayOfYearOf(lunarNewYear(2027))) + 1.0f, 100000);
+            if (std::getenv("LNY_DEBUG")) {
+                const sandbox::BlockPlan pl = world.planBlock(world.blockX(quarter.x + 60.0f), world.blockZ(quarter.z + 60.0f));
+                std::printf("  plan %.1f %.1f %.1f %.1f lots %zu coast %d\n", double(pl.x0), double(pl.z0), double(pl.x1), double(pl.z1), pl.lots.size(), int(pl.coastTown));
+                for (size_t i = 0; i < pl.lots.size() && i < 6; ++i)
+                    std::printf("   lot %.1f %.1f %.1f %.1f house %d util %d place %d\n", double(pl.lots[i].x0), double(pl.lots[i].z0), double(pl.lots[i].x1),
+                                double(pl.lots[i].z1), int(pl.lots[i].house), int(pl.lots[i].utility), int(pl.lots[i].place));
+            }
+            std::printf("  Lunar New Year round %.0f %.0f: %d red lanterns\n", double(quarter.x), double(quarter.z), lny.counts().redLanterns);
+            sandbox::HolidayDecor summer(false);
+            summer.update(world, quarter, float(dayOfYearOf({2027, 7, 15})), 100000);
+            check(lny.counts().redLanterns > summer.counts().redLanterns * 2 && summer.counts().redLanterns > 0,
+                  "red lanterns along the Lantern Quarter's shopfronts for the New Year, a few all year", double(lny.counts().redLanterns));
+        } else {
+            std::printf("  (no Lantern Quarter found)\n");
+        }
 
         // Flags on the houses: more for the Fourth, and the near ones are cloth.
         sandbox::PorchFlags fourth, feb;

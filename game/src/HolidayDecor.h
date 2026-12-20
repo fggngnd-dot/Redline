@@ -6,7 +6,10 @@
 // Christmas at all, how keen it is: first up and last down, colour or warm
 // white bulbs, a wreath, an inflatable snowman; pumpkins, carved
 // jack-o'-lanterns, orange and purple lights; marigolds and papel picado for
-// Dia de Muertos in Pilsner and La Villita). The calendar (weather/Holidays)
+// Dia de Muertos in Pilsner and La Villita; an electric candle in every
+// front window at Christmas; a menorah in the window lit one more bulb each
+// night of Hanukkah; mums, a hay bale and corn stalks on autumn porches; red
+// lanterns under the eaves for Lunar New Year in the Lantern Quarter). The calendar (weather/Holidays)
 // says what's up today. Bulbs and jack-o'-lanterns light at dusk and go off
 // at bedtime; a few stay on all night.
 //
@@ -41,6 +44,7 @@ public:
     // What's up in the blocks built so far (tests).
     struct Counts {
         int houses = 0, lightStrings = 0, bulbs = 0, wreaths = 0, snowmen = 0, pumpkins = 0, lanterns = 0, ofrendas = 0;
+        int candles = 0, menorahs = 0, menorahLit = 0, autumnPorches = 0, redLanterns = 0;
     };
     Counts counts() const;
     // How many bulbs would glow at `hour` (tests: on at dusk, off at bedtime).
@@ -49,6 +53,9 @@ public:
     // One house's decorations, standalone (tests, the lineup shot).
     static void decorateHouse(const World& world, int bx, int bz, size_t lot, int day, int year, redline::MeshData* base,
                               redline::MeshData* bulbsOff, redline::MeshData* bulbsOn[3], Counts& counts);
+
+    // The Lantern Quarter's shopfronts (Lunar New Year lanterns), for one block.
+    static void decorateShopfronts(const World& world, const struct BlockPlan& plan, int day, int year, redline::MeshData* base, Counts& counts);
 
 private:
     struct Block {
