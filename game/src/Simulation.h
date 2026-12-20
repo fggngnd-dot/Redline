@@ -13,6 +13,7 @@
 #include "body/Body.h"
 #include "city/CityServices.h"
 #include "dice/DiceSystem.h"
+#include "encounters/Encounters.h"
 #include "World.h"
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
@@ -71,6 +72,8 @@ struct SimInput : PlayerInput {
     bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
+    bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
+    bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -295,6 +298,13 @@ public:
     // Dev menu, --dice and tests: a game near the player (0 = nowhere for one); somebody shouts "cops!".
     uint32_t startDiceGame(float reach = 90.0f, int wantStoop = -1);
     bool scatterDiceGame();
+    // Random street events (encounters/Encounters.h): purse snatches, muggings, carjackings...
+    encounters::EncounterSystem& encounters() { return *m_encounters; }
+    const encounters::EncounterSystem& encounters() const { return *m_encounters; }
+    bool encountersEnabled = false; // the game switches them on (checks that don't want strangers on their streets get none)
+    bool encountersPaused = false; // a mission or a cutscene: nothing new starts (the game sets it every frame)
+    // Dev menu, --encounter and the checks: one near Teo now (0 if there was nobody to stage it with).
+    uint32_t startEncounter(encounters::Kind kind, uint64_t seed = 0);
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
     bool sendStreetVendor(city::VendorKind kind); // (dev menu, tests: whatever the hour and weather)
@@ -491,6 +501,10 @@ private:
     dice::DiceContext diceContext();
     void readDice(SimInput& input); // (dice/DiceSim.cpp)
     void stepDice();
+    std::unique_ptr<encounters::EncounterSystem> m_encounters;
+    encounters::EncounterInput encounterInput(const SimInput& input) const; // (encounters/EncounterSim.cpp)
+    void stepEncounters(const SimInput& input);
+    bool m_encounterCarrying = false; // we set m_carrying (a bag that isn't his)
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
     std::unique_ptr<destruction::PropKnocks> m_propKnocks;
     void stepPropKnocks();

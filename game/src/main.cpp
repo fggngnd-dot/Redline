@@ -149,6 +149,9 @@
 #include "city/CityView.h"
 #include "dice/DiceAudio.h"
 #include "dice/DiceView.h"
+#include "encounters/EncounterAudio.h"
+#include "encounters/EncounterLines.h"
+#include "encounters/EncounterView.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
@@ -434,6 +437,10 @@ bool writeRadioDemo(const std::string& path)
 //                              1 he gets in and plays by himself, 2 a sore loser swings at him, 3 he walks away and gets
 //                              jumped, 4 the police scatter it, 5 the same as 1 on a stoop
 //   --dice-cam D A H           with --dice: the camera D m from the pit, A degrees round from the street, H m up
+//   --encounter KIND N         at frame N, a street event near Teo (purse_snatch, mugging, carjack, collapse,
+//                              breakdown, foot_chase), whatever the hour; --encounter-cam D H frames it
+//   --no-encounters            no random street events (also REDLINE_NO_ENCOUNTERS=1)
+//   --write-encounter-script F every street event line with its voice slot, as a recording script, then quit
 //   --hour H                   the hour (0-24) people live by (default: from the time of day)
 //   --scene K N                at frame N, set up a street-life scene near the player and point
 //                              --ped-cam at it: 0 bench, 1 group, 2 loner, 3 worker, 4 argument,
@@ -709,6 +716,12 @@ struct Options {
     int diceMode = 0;
     bool hasDiceCam = false;
     float diceCam[3] = {4.0f, 25.0f, 1.8f}; // --dice-cam D A H
+    std::string encounterKind; // --encounter KIND N
+    long encounterAt = -1;
+    bool hasEncounterCam = false;
+    float encounterCam[2] = {9.0f, 3.0f}; // --encounter-cam D H
+    bool noEncounters = false;
+    std::string writeEncounterScript;
     bool hasGo = false;  // --go X Z: put the player here at frame 2 (screenshots)
     float goX = 0.0f, goZ = 0.0f;
     long cityCam = -1;   // --city-cam F WHO D A H: from frame F, frame the newest city crew (WHO 0 its truck, 1 its first worker)
@@ -1199,6 +1212,17 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--dice") && i + 2 < argc) {
             o.diceAt = std::strtol(argv[++i], nullptr, 10);
             o.diceMode = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--encounter") && i + 2 < argc) {
+            o.encounterKind = argv[++i];
+            o.encounterAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--encounter-cam") && i + 2 < argc) {
+            o.hasEncounterCam = true;
+            for (float& v : o.encounterCam)
+                v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--no-encounters")) {
+            o.noEncounters = true;
+        } else if (!std::strcmp(argv[i], "--write-encounter-script") && i + 1 < argc) {
+            o.writeEncounterScript = argv[++i];
         } else if (!std::strcmp(argv[i], "--dice-cam") && i + 3 < argc) {
             o.hasDiceCam = true;
             for (float& v : o.diceCam)
@@ -1550,6 +1574,17 @@ int run(int argc, char** argv)
         std::printf("Wrote %s\n", opt.writePopulation.c_str());
         return 0;
     }
+    if (!opt.writeEncounterScript.empty()) {
+        // docs/voice/encounters.md: every street event line and the slot its recording goes in.
+        std::FILE* f = std::fopen(opt.writeEncounterScript.c_str(), "wb");
+        if (!f)
+            return 1;
+        const std::string text = sandbox::encounters::recordingScript();
+        std::fwrite(text.data(), 1, text.size(), f);
+        std::fclose(f);
+        std::printf("Wrote %s\n", opt.writeEncounterScript.c_str());
+        return 0;
+    }
     if (!opt.audioDemo.empty()) {
         const bool ok = sandbox::renderCarAudioDemo(opt.audioDemo);
         redline::log::info(ok ? "Wrote " + opt.audioDemo : "Could not write " + opt.audioDemo);
@@ -1841,6 +1876,8 @@ int run(int argc, char** argv)
     sandbox::gore::GoreDemo goreDemo(opt.goreDemo, opt.goreDemoAt);
     // Wildlife: every animal build's body, birds, tracks; and the hunting HUD.
     sim.wildlifeEnabled = opt.wildlife;
+    // Random street events (encounters/Encounters.h).
+    sim.encountersEnabled = !opt.noEncounters && !std::getenv("REDLINE_NO_ENCOUNTERS");
     sandbox::wildlife::AnimalMeshes animalMeshes;
     sandbox::hunting::HuntingView huntingView;
     huntingView.loadHud();
@@ -2078,6 +2115,7 @@ int run(int argc, char** argv)
     // The city crews at work: packer, brooms, tow beeper/bed/winch, air brakes (city/CityAudio.h).
     sandbox::city::CityAudio cityAudio(*audio);
     sandbox::dice::DiceAudio diceAudio(*audio);
+    sandbox::encounters::EncounterAudio encounterAudio(*audio); // screams, falls, recorded lines
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
     if (opt.gpuSkinning)
@@ -2178,13 +2216,14 @@ int run(int argc, char** argv)
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.spans().save(f);             // bridge decks and El spans brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
+            sim.encounters().save(f);        // street events: how each has gone (helped, took advantage, walked on)
         };
         places->loadExtra = [&sim, &phone](const std::string& line) {
             if (phone.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
-                sim.weather().loadLine(line))
+                sim.weather().loadLine(line) || sim.encounters().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -2279,6 +2318,8 @@ int run(int argc, char** argv)
     sandbox::ServiceView serviceView;
     sandbox::city::CityView cityView;
     sandbox::dice::DiceView diceView;
+    sandbox::encounters::EncounterView encounterView; // dropped bags, subtitles, the E prompt
+    std::vector<sandbox::encounters::Spoken> encounterLines; // this frame's (the HUD and the audio both see them)
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
     diceCamera.nearPlane = 0.08f;
     // The phone's camera (rear or selfie) when its app is open (phone/Phone.h).
@@ -3082,6 +3123,36 @@ int run(int argc, char** argv)
             dev.addButton("STREET DICE", "Give me loaded dice", "Use them when it's your throw.", [&] {
                 sim.dice().giveLoadedDice();
                 frontEnd.dev().notify("A crooked pair in your pocket");
+            });
+            // Random street events (encounters/Encounters.h).
+            dev.addToggle("WORLD", "Street events", "Purse snatches, muggings, carjackings, people collapsing, breakdowns, foot chases: now and then, near you.",
+                          [&] { return sim.encountersEnabled; }, [&](bool v) { sim.encountersEnabled = v; });
+            for (int k = 0; k < sandbox::encounters::kKinds; ++k) {
+                const auto kind = sandbox::encounters::Kind(k);
+                const sandbox::encounters::KindInfo& info = sandbox::encounters::kindInfo(kind);
+                dev.addButton("STREET EVENTS", std::string("Start: ") + info.name, "Near you now, whatever the hour.", [&, kind] {
+                    frontEnd.dev().notify(sim.startEncounter(kind, uint64_t(sim.time() * 1000.0f) + 7919u) ? std::string(sandbox::encounters::kindInfo(kind).name) + " starting near you"
+                                                                                            : "Nobody near here to stage it with");
+                });
+            }
+            dev.addButton("STREET EVENTS", "Skip the wait", "No quiet gap, no cooldowns: the next one can start at once.", [&] {
+                sim.encounters().resetCooldowns();
+                frontEnd.dev().notify("Cooldowns cleared");
+            });
+            dev.addButton("STREET EVENTS", "How it's gone", "Helped / took advantage / walked on, for each kind.", [&] {
+                const auto& t = sim.encounters().tally();
+                std::string text = std::to_string(t.started) + " so far, goodwill " + std::to_string(t.goodwill) + ".";
+                for (int k = 0; k < sandbox::encounters::kKinds; ++k) {
+                    const auto& o = t.outcomes[size_t(k)];
+                    using O = sandbox::encounters::Outcome;
+                    text += std::string("  ") + sandbox::encounters::kindInfo(sandbox::encounters::Kind(k)).name + " " +
+                            std::to_string(o[size_t(O::Helped)]) + "/" + std::to_string(o[size_t(O::Exploited)]) + "/" + std::to_string(o[size_t(O::Ignored)]);
+                }
+                frontEnd.dev().notify(text);
+            });
+            dev.addButton("STREET EVENTS", "End them all", "Everyone involved goes back to the street.", [&] {
+                sim.encounters().clear(&sim);
+                frontEnd.dev().notify("Street events cleared");
             });
             // City services (city/CityServices.h): garbage, sweeping, parking tickets, tows, the impound.
             dev.addToggle("CITY SERVICES", "City crews", "Garbage trucks, street sweepers, parking aides, tow trucks, pothole crews and animal control.",
@@ -4231,6 +4302,17 @@ int run(int argc, char** argv)
                 shotCam = true;
                 break;
             }
+        if (opt.hasEncounterCam && !sim.encounters().live().empty()) {
+            // Screenshot helper: frame the street event from behind Teo's shoulder side, D m off, H m up.
+            const sandbox::encounters::Encounter& e = sim.encounters().live().front();
+            const glm::vec3 me = sim.player().feet();
+            glm::vec2 off = glm::vec2(me.x - e.at.x, me.z - e.at.z);
+            off = glm::length(off) > 0.5f ? glm::normalize(off) : glm::vec2(0.0f, 1.0f);
+            off = glm::normalize(off + 0.6f * glm::vec2(-off.y, off.x));
+            camera.position = glm::vec3(e.at.x + off.x * opt.encounterCam[0], e.at.y + opt.encounterCam[1], e.at.z + off.y * opt.encounterCam[0]);
+            camera.lookAt(e.at + glm::vec3(0.0f, 1.0f, 0.0f));
+            shotCam = true;
+        }
         if (frame == opt.flyAt && opt.hasCamera) {
             flying = true;
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
@@ -4412,6 +4494,15 @@ int run(int argc, char** argv)
         }
         if (opt.hasGo && frame == 2)
             sim.dropPlayerAt(opt.goX, opt.goZ, sim.player().yaw());
+        if (opt.encounterAt >= 0 && frame == opt.encounterAt) {
+            // Screenshot/test helper: a street event near Teo now.
+            const sandbox::encounters::Kind kind = sandbox::encounters::kindFromName(opt.encounterKind);
+            if (kind == sandbox::encounters::Kind::Count)
+                redline::log::warn("--encounter: no such event \"" + opt.encounterKind + "\"");
+            else
+                redline::log::info(sim.startEncounter(kind, uint64_t(opt.seed) + 1u) ? std::string("Street event: ") + sandbox::encounters::kindInfo(kind).name
+                                                                                     : "Street event: nobody near here to stage it with");
+        }
         if (opt.diceAt >= 0 && frame >= opt.diceAt) {
             // Screenshot helper: a game, Teo beside it, and (mode 1 up) playing it by himself.
             static uint32_t id = 0;
@@ -4611,6 +4702,15 @@ int run(int argc, char** argv)
             in.combat.cycle = std::min(in.combat.cycle, 0);
             if (sim.dice().playerIn() && window.wasKeyPressed(redline::Key::C))
                 diceView.ownCamera = !diceView.ownCamera;
+        }
+        // A street event: E helps (pick up the bag, give it back, give them a ride), E held does the other thing.
+        sim.encountersPaused = missions && missions->active();
+        if (!flying && sim.encounters().takesKeys() && sim.payphonePrompt().empty() && !sim.grid().keysTaken() && !sim.dice().takesKeys()) {
+            in.encounterAct |= window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            in.encounterHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
+            placeIn.interact = placeIn.interactHeld = false;
+            in.hunting.interact = in.hunting.interactHeld = false;
+            in.cityAct = false;
         }
         // Unit 0's annex door: E opens the emergency cooling valve.
         if (!flying && !driving && !sim.reactorPrompt().empty()) {
@@ -5832,6 +5932,8 @@ int run(int argc, char** argv)
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
         // Dice on the kerb, the money down, the stoops.
         diceView.draw(sim, blend, viewPos, instances);
+        // A snatched handbag, a dropped wallet.
+        encounterView.draw(sim, viewPos, instances);
         for (const auto& t : cityView.towedCars(sim, blend)) {
             const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(t.model)], t.paint);
             drawCar(t.model, nullptr, t.position, t.rotation, carParams(paint, 0), nullptr, nullptr);
@@ -6157,6 +6259,17 @@ int run(int argc, char** argv)
                 redline::log::info("dice: " + e.text + " (wallet $" + std::to_string(places->cash()) + ")");
             }
         }
+        // Street events: the same wallet; what happened goes in the log.
+        for (const sandbox::encounters::EncounterEvent& e : sim.encounters().takeEvents()) {
+            if (e.cash > 0)
+                places->addCash(e.cash);
+            else if (e.cash < 0)
+                places->spend(std::min(-e.cash, places->cash()));
+            if (!e.text.empty())
+                encounterView.notice(e.text, float(sim.time()));
+            redline::log::info(std::string("street event: ") + sandbox::encounters::kindInfo(e.kind).name + ", " +
+                               sandbox::encounters::outcomeName(e.outcome) + (e.text.empty() ? std::string() : " (" + e.text + ")"));
+        }
         // The main HUD (hud/Hud.h), under the rest of the HUD so prompts and menus sit on top of its glows.
         {
             // One wallet: whatever hunting earned or spent goes through the main one.
@@ -6218,6 +6331,9 @@ int run(int argc, char** argv)
         cityView.drawHud(combatView.hud(), size, float(sim.time()), (flying && !shotCam) || warming || hideHud);
         diceView.update(sim, flying ? viewPos : sim.player().feet());
         diceView.drawHud(combatView.hud(), size, sim, places->cash(), frontEnd.usingPad(), (flying && !shotCam) || warming || hideHud || dashNow);
+        encounterLines = sim.encounters().takeLines();
+        encounterView.heard(encounterLines, flying ? viewPos : sim.player().feet());
+        encounterView.drawHud(combatView.hud(), size, sim, frontEnd.usingPad(), (flying && !shotCam) || warming || hideHud || dashNow);
         {
             // Traffic stops: tickets come out of the wallet (what it can't cover is owed), bail too.
             if (const int due = sim.takeTickets(); due > 0) {
@@ -6380,6 +6496,15 @@ int run(int argc, char** argv)
                     mb.at = {g->site.wall.x, g->site.wall.z};
                     mb.colour = {0.90f, 0.20f, 0.22f, 1.0f};
                     mb.label = "DICE GAME";
+                    live.blips.push_back(mb);
+                }
+            // A street event in progress: a light-blue dot while it's live (no icon over anyone).
+            for (const sandbox::encounters::Encounter& e : sim.encounters().live())
+                if (!e.ending && glm::length(glm::vec2(e.at.x, e.at.z) - live.player) < 150.0f) {
+                    sandbox::map::MapBlip mb;
+                    mb.at = {e.at.x, e.at.z};
+                    mb.colour = {0.45f, 0.78f, 1.0f, 1.0f};
+                    mb.label = "SOMETHING'S HAPPENING";
                     live.blips.push_back(mb);
                 }
             const sandbox::WantedLevel& wl = sim.services().wanted();
@@ -6594,6 +6719,7 @@ int run(int argc, char** argv)
             boatAudio.update(sim, viewPos, right, paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);
+            encounterAudio.update(sim, encounterLines, viewPos, right, paused);
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});

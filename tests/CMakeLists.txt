@@ -216,3 +216,10 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # Winter S6: breath, winter dress and Teo's body in the cold.
 add_executable(RedlineColdChecks ColdChecks.cpp)
 target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
+
+# Random street events: every line has its voice slot and the recording script
+# lists them; the director's timing and odds; and each of the six events (purse
+# snatch, mugging, carjacking, collapse, breakdown, foot chase) played to the
+# helping end and the darker one, with the money and police reports; saving.
+add_executable(RedlineEncounterChecks EncounterChecks.cpp)
+target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
