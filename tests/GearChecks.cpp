@@ -25,7 +25,10 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <unordered_set>
+#include <vector>
 #include <cstdio>
 #include <string>
 #include <unordered_map>
@@ -452,6 +455,114 @@ void entry()
           "entry: cutting a modern car's glass sets the alarm off ~70% of the time (" + std::to_string(alarms) + "/400)");
 }
 
+void detector()
+{
+    // Buried things are laid out per cell from the seed: the same every time, none on pavement.
+    std::vector<BuriedFind> a, b, none;
+    findsInCell(10, -4, Ground::Sand, 77, a);
+    findsInCell(10, -4, Ground::Sand, 77, b);
+    findsInCell(10, -4, Ground::None, 77, none);
+    bool same = a.size() == b.size();
+    for (size_t i = 0; same && i < a.size(); ++i)
+        same = a[i].uid == b[i].uid && a[i].kind == b[i].kind && a[i].position == b[i].position;
+    check(same && none.empty(), "detector: finds are the same for a seed and cell, none under pavement");
+    int beach = 0, soil = 0, treasure = 0;
+    std::vector<BuriedFind> many;
+    for (int i = 0; i < 400; ++i) {
+        many.clear();
+        findsInCell(i, 3, Ground::Sand, 5, many);
+        beach += int(many.size());
+        for (const BuriedFind& f : many)
+            treasure += findKinds()[size_t(f.kind)].value >= 100;
+        many.clear();
+        findsInCell(i, 3, Ground::Soil, 5, many);
+        soil += int(many.size());
+    }
+    check(beach > soil * 2 && beach > 900 && beach < 1200, "detector: a beach holds ~2.6 targets per 6 m square, soil fewer (" +
+                                                              std::to_string(beach) + " vs " + std::to_string(soil) + ")");
+    check(treasure > 2 && treasure < beach / 15, "detector: real treasure is rare (" + std::to_string(treasure) + " of " +
+                                                    std::to_string(beach) + ")");
+
+    // A quarter 20 cm down answers loudly; 40 cm down it's gone; a nail is shown as iron.
+    const std::unordered_set<uint64_t> dug;
+    int quarter = 0, nail = 0;
+    for (int i = 0; i < int(findKinds().size()); ++i) {
+        if (std::string(findKinds()[size_t(i)].key) == "quarter")
+            quarter = i;
+        if (std::string(findKinds()[size_t(i)].key) == "nail")
+            nail = i;
+    }
+    std::vector<BuriedFind> one{{42, quarter, {0.0f, 0.0f}, 0.2f}};
+    const DetectorReading shallow = readCoil(one, {0.05f, 0.0f}, 0.05f, dug);
+    one[0].depth = 0.4f;
+    const DetectorReading deep = readCoil(one, {0.05f, 0.0f}, 0.05f, dug);
+    one[0].depth = 0.2f;
+    const DetectorReading aside = readCoil(one, {0.45f, 0.0f}, 0.05f, dug);
+    check(shallow.signal > 0.6f && shallow.targetId == findKinds()[size_t(quarter)].targetId && !shallow.iron,
+          "detector: a quarter 20 cm down rings loud with its ID");
+    check(deep.signal == 0.0f && deep.targetId < 0, "detector: 40 cm down it's out of reach");
+    check(aside.signal < 0.2f, "detector: 45 cm off to the side, barely a whisper");
+    std::vector<BuriedFind> iron{{43, nail, {0.0f, 0.0f}, 0.05f}};
+    check(readCoil(iron, {0.0f, 0.0f}, 0.05f, dug).iron, "detector: a nail reads as iron");
+    check(toneForId(20) < toneForId(60) && toneForId(60) < toneForId(90), "detector: tones rise with the target ID");
+
+    // In the game: sweep over a beach, a tone, dig it up, it stays dug (and saved).
+    GearSystem g;
+    GearKit& kit = g.kit();
+    kit.give(GearId::MetalDetector);
+    GearWorld w = quietWorld();
+    w.seed = 5;
+    w.ground = [](glm::vec2, float& h) {
+        h = 0.0f;
+        return Ground::Sand;
+    };
+    // Put the coil on top of the first find in a cell that has one.
+    std::vector<BuriedFind> cell;
+    int cx = 0;
+    for (; cx < 200 && cell.empty(); ++cx) {
+        cell.clear();
+        findsInCell(cx, 0, Ground::Sand, 5, cell);
+        cell.erase(std::remove_if(cell.begin(), cell.end(), [](const BuriedFind& f) { return f.depth > 0.18f; }), cell.end());
+    }
+    check(!cell.empty(), "detector: found a shallow target to test with");
+    if (cell.empty())
+        return;
+    const BuriedFind target = cell.front();
+    w.coil = {target.position.x, 0.05f, target.position.y};
+    GearInput pick;
+    pick.pick = int(GearId::MetalDetector);
+    g.step(pick, w, 1.0f / 60.0f);
+    bool toned = heard(g, GearSound::DetectTone);
+    for (int i = 0; i < 30; ++i) {
+        g.step({}, w, 1.0f / 60.0f);
+        for (const GearEvent& e : g.events())
+            toned |= e.sound == GearSound::DetectTone;
+    }
+    const bool ironNow = g.reading().iron;
+    check(g.reading().signal > 0.45f && (toned || ironNow), "detector: over a target it answers (tone unless iron)");
+    GearInput dig;
+    dig.use = true;
+    run(g, w, dig, 0.5f);
+    check(g.digging() > 0.0f, "detector: holding use over it digs");
+    run(g, w, dig, 8.0f);
+    check(kit.dug().size() == 1 && g.digging() < 0.0f, "detector: dug up, marked dug");
+    bool saved = false;
+    for (const std::string& line : kit.save())
+        if (line.rfind("gear_dug", 0) == 0) {
+            GearKit back;
+            saved = back.load(line) && back.dug().size() == kit.dug().size();
+        }
+    check(saved, "detector: dug finds are saved");
+    check(!g.notice().empty(), "detector: says what it was: " + g.notice());
+    // No ground (pavement, a building): nothing.
+    w.ground = [](glm::vec2, float& h) {
+        h = 0.0f;
+        return Ground::None;
+    };
+    run(g, w, {}, 0.2f);
+    check(g.reading().signal == 0.0f, "detector: silent over pavement");
+}
+
 } // namespace
 
 int main()
@@ -466,6 +577,7 @@ int main()
     poses();
     models();
     entry();
+    detector();
     std::printf("\n%s: %d failed\n", g_failed ? "FAILED" : "PASSED", g_failed);
     return g_failed ? 1 : 0;
 }
