@@ -1,10 +1,13 @@
 #include "AnimalBody.h"
+#include "AnimalPack.h"
 
 #include <redline/MeshBuilder.h>
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <sstream>
+#include <string>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -50,6 +53,22 @@ void sidesOf(const glm::vec3& dir, glm::vec3& a, glm::vec3& b)
     if (glm::dot(a, glm::vec3(1, 0, 0)) < 0.0f && std::abs(dir.x) <= 0.9f)
         a = -a;
     b = glm::normalize(glm::cross(dir, a));
+}
+
+// For heads, necks, tails, horns and antlers: `a` across the animal (left or right) and
+// `b` upward, both at right angles to `dir`. (sidesOf's pair is arbitrary round the
+// axis: built with it, one eye and one ear sat above the other.)
+void sideAndUp(const glm::vec3& dir, glm::vec3& a, glm::vec3& b)
+{
+    glm::vec3 side = glm::cross(glm::vec3(0, 1, 0), dir);
+    if (glm::length(side) < 1e-3f)
+        side = glm::vec3(1, 0, 0);
+    a = glm::normalize(side);
+    b = glm::normalize(glm::cross(dir, a));
+    if (b.y < 0.0f) { // keep the pair's handedness (lofts face outward): turn both
+        a = -a;
+        b = -b;
+    }
 }
 
 float segmentDistance(const glm::vec3& p, const glm::vec3& a, const glm::vec3& b)
@@ -519,6 +538,44 @@ public:
 
     redline::SkinnedMeshData build()
     {
+        parts();
+        if (m_detailed)
+            applyPack();
+        return finish();
+    }
+
+    // The parts as built in code, for the Blender pipeline (tools/wildlife/build_animal.py):
+    // the skeleton, each part's range and bones, the vertices and triangles.
+    std::string guide()
+    {
+        parts();
+        const auto& d = m_mb.data();
+        std::ostringstream o;
+        o << "RLAG 1\nsize " << m_sk.size() << "\nbones " << int(AnimalBoneCount) << "\n";
+        for (int b = 0; b < AnimalBoneCount; ++b) {
+            const glm::vec3 j = m_sk.joint(b), e = m_sk.end(b);
+            o << b << ' ' << animalBoneParent(b) << ' ' << j.x << ' ' << j.y << ' ' << j.z << ' ' << e.x << ' ' << e.y << ' '
+              << e.z << ' ' << m_sk.radius(b) << "\n";
+        }
+        o << "parts " << m_parts.size() << "\n";
+        for (const PartRange& r : m_parts) {
+            o << int(r.part) << ' ' << r.first << ' ' << r.last << ' ' << r.bones.size();
+            for (int b : r.bones)
+                o << ' ' << b;
+            o << "\n";
+        }
+        o << "verts " << d.vertices.size() << "\n";
+        for (const auto& v : d.vertices)
+            o << v.position.x << ' ' << v.position.y << ' ' << v.position.z << "\n";
+        o << "tris " << d.indices.size() / 3 << "\n";
+        for (size_t i = 0; i + 2 < d.indices.size(); i += 3)
+            o << d.indices[i] << ' ' << d.indices[i + 1] << ' ' << d.indices[i + 2] << "\n";
+        return o.str();
+    }
+
+private:
+    void parts()
+    {
         torso();
         neckAndHead();
         tail();
@@ -541,10 +598,149 @@ public:
             quills();
         if (m_s.spines && m_detailed)
             spines();
-        return finish();
     }
 
-private:
+    // A sculpted body from Blender (wildlife W2): the soft parts (body, neck, head, legs,
+    // mane) are swapped for the pack's one seamless skin, split by part so each keeps
+    // its hair grid, colours and bones. Eyes, nose, ears, tail, hooves, antlers stay.
+    void applyPack()
+    {
+        const AnimalPack* pack = animalPack(m_sk.look().species, m_sk.look().male);
+        if (!pack || pack->groups.empty())
+            return;
+        auto& d = m_mb.data();
+        auto replaced = [](Part p) {
+            return p == Part::Body || p == Part::Neck || p == Part::Head || p == Part::Muzzle || p == Part::Leg ||
+                   p == Part::Mane;
+        };
+        std::vector<int> keepOf(d.vertices.size(), -1);
+        std::vector<redline::Vertex> verts;
+        std::vector<PartRange> parts;
+        for (const PartRange& r : m_parts) {
+            if (replaced(r.part))
+                continue;
+            PartRange n{verts.size(), 0, r.part, r.bones};
+            for (size_t i = r.first; i < r.last && i < d.vertices.size(); ++i) {
+                keepOf[i] = int(verts.size());
+                verts.push_back(d.vertices[i]);
+            }
+            n.last = verts.size();
+            parts.push_back(std::move(n));
+        }
+        std::vector<uint32_t> idx;
+        for (size_t i = 0; i + 2 < d.indices.size(); i += 3) {
+            const int a = keepOf[d.indices[i]], b = keepOf[d.indices[i + 1]], c = keepOf[d.indices[i + 2]];
+            if (a >= 0 && b >= 0 && c >= 0)
+                idx.insert(idx.end(), {uint32_t(a), uint32_t(b), uint32_t(c)});
+        }
+        // The pack is modelled at size 1: grow it to this animal.
+        const float k = m_sk.size() / std::max(pack->size, 0.01f);
+        m_packFirst = verts.size();
+        for (const AnimalPack::Group& g : pack->groups) {
+            const uint32_t base = uint32_t(verts.size());
+            PartRange n{verts.size(), 0, Part(g.part), g.bones};
+            for (size_t i = 0; i < g.positions.size(); ++i) {
+                redline::Vertex v{};
+                v.position = g.positions[i] * k;
+                v.normal = g.normals[i];
+                v.color = glm::vec3(0.5f);
+                v.material = float(Material::Plain);
+                v.layer = -1.0f;
+                verts.push_back(v);
+            }
+            n.last = verts.size();
+            for (uint32_t t : g.indices)
+                idx.push_back(base + t);
+            parts.push_back(std::move(n));
+        }
+        m_packWeld = &pack->weld;
+        d.vertices = std::move(verts);
+        d.indices = std::move(idx);
+        d.bounds = {};
+        for (const auto& v : d.vertices)
+            d.bounds.include(v.position);
+        m_parts = std::move(parts);
+    }
+
+    // The pack's skin is one surface cut into parts: copies of a vertex on a part's edge
+    // get the same weights, spread a little across the cut so no crease opens when it moves.
+    void smoothPackWeights(redline::SkinnedMeshData& out) const
+    {
+        if (!m_packWeld || m_packWeld->empty())
+            return;
+        const size_t n = m_packWeld->size();
+        int welded = 0;
+        for (int w : *m_packWeld)
+            welded = std::max(welded, w + 1);
+        using Dense = std::array<float, AnimalBoneCount>;
+        std::vector<Dense> w(size_t(welded), Dense{});
+        std::vector<float> count(size_t(welded), 0.0f);
+        for (size_t i = 0; i < n; ++i) {
+            const auto& sw = out.weights[m_packFirst + i];
+            const int id = (*m_packWeld)[i];
+            for (int c = 0; c < 4; ++c)
+                w[size_t(id)][sw.bone[size_t(c)]] += sw.weight[size_t(c)];
+            count[size_t(id)] += 1.0f;
+        }
+        for (int id = 0; id < welded; ++id)
+            if (count[size_t(id)] > 0.0f)
+                for (float& x : w[size_t(id)])
+                    x /= count[size_t(id)];
+        // Neighbours through the triangles (welded ids).
+        std::vector<std::vector<int>> nb(static_cast<size_t>(welded));
+        const auto& idx = out.bindPose.indices;
+        for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+            if (idx[t] < m_packFirst || idx[t + 1] < m_packFirst || idx[t + 2] < m_packFirst)
+                continue;
+            const size_t a = idx[t] - m_packFirst, b = idx[t + 1] - m_packFirst, c = idx[t + 2] - m_packFirst;
+            if (a >= n || b >= n || c >= n)
+                continue;
+            const int ids[3] = {(*m_packWeld)[a], (*m_packWeld)[b], (*m_packWeld)[c]};
+            for (int x = 0; x < 3; ++x)
+                for (int y = 0; y < 3; ++y)
+                    if (x != y)
+                        nb[size_t(ids[x])].push_back(ids[y]);
+        }
+        for (auto& l : nb) {
+            std::sort(l.begin(), l.end());
+            l.erase(std::unique(l.begin(), l.end()), l.end());
+        }
+        std::vector<Dense> next(w.size());
+        for (int it = 0; it < 4; ++it) {
+            for (size_t id = 0; id < w.size(); ++id) {
+                Dense acc = w[id];
+                for (float& x : acc)
+                    x *= 2.0f;
+                float total = 2.0f;
+                for (int o : nb[id]) {
+                    for (int b = 0; b < AnimalBoneCount; ++b)
+                        acc[size_t(b)] += w[size_t(o)][size_t(b)];
+                    total += 1.0f;
+                }
+                for (float& x : acc)
+                    x /= total;
+                next[id] = acc;
+            }
+            std::swap(w, next);
+        }
+        for (size_t i = 0; i < n; ++i) {
+            const Dense& d = w[size_t((*m_packWeld)[i])];
+            std::array<std::pair<float, int>, AnimalBoneCount> c{};
+            for (int b = 0; b < AnimalBoneCount; ++b)
+                c[size_t(b)] = {d[size_t(b)], b};
+            std::partial_sort(c.begin(), c.begin() + 4, c.end(), [](auto& x, auto& y) { return x.first > y.first; });
+            redline::SkinWeights sw;
+            float total = 0.0f;
+            for (int k = 0; k < 4; ++k)
+                total += c[size_t(k)].first;
+            for (int k = 0; k < 4; ++k) {
+                sw.bone[size_t(k)] = uint8_t(c[size_t(k)].second);
+                sw.weight[size_t(k)] = total > 0.0f ? c[size_t(k)].first / total : (k == 0 ? 1.0f : 0.0f);
+            }
+            out.weights[m_packFirst + i] = sw;
+        }
+    }
+
     int seg(int detailed, int light) const { return m_detailed ? detailed : light; }
 
     void begin() { m_start = m_mb.vertexCount(); }
@@ -686,7 +882,7 @@ private:
         const glm::vec3 n0 = m_sk.joint(Neck), n1 = m_sk.joint(Head);
         const glm::vec3 nd = glm::normalize(n1 - n0);
         glm::vec3 a, b;
-        sidesOf(nd, a, b);
+        sideAndUp(nd, a, b);
         const float headR = m_sk.radius(Head);
         const float nl = glm::length(n1 - n0);
         const bool male = m_sk.look().male;
@@ -744,7 +940,7 @@ private:
         // The head: skull to the tip of the nose.
         const glm::vec3 h0 = m_sk.joint(Head), h1 = m_sk.end(Head);
         const glm::vec3 hd = glm::normalize(h1 - h0);
-        sidesOf(hd, a, b);
+        sideAndUp(hd, a, b);
         const float hl = glm::length(h1 - h0);
         float muzzleW = 0.45f, muzzleH = 0.5f;
         if (m_s.canid) { muzzleW = 0.32f; muzzleH = 0.34f; }
@@ -870,7 +1066,7 @@ private:
         const glm::vec3 t0 = m_sk.joint(Tail), t1 = m_sk.end(Tail);
         const glm::vec3 td = glm::normalize(t1 - t0);
         glm::vec3 a, b;
-        sidesOf(td, a, b);
+        sideAndUp(td, a, b);
         const float tl = glm::length(t1 - t0);
         const float r = m_sk.radius(Tail);
         std::vector<LoftRing> rings;
@@ -1042,7 +1238,7 @@ private:
         const glm::vec3 h0 = m_sk.joint(Head), h1 = m_sk.end(Head);
         const glm::vec3 hd = glm::normalize(h1 - h0);
         glm::vec3 a, b;
-        sidesOf(hd, a, b);
+        sideAndUp(hd, a, b);
         const float headR = m_sk.radius(Head);
         const float hl = glm::length(h1 - h0);
         const float sc = m_s.hornScale * (male ? 1.0f : 0.55f) * k;
@@ -1148,7 +1344,7 @@ private:
         const glm::vec3 h0 = m_sk.joint(Head), h1 = m_sk.end(Head);
         const glm::vec3 hd = glm::normalize(h1 - h0);
         glm::vec3 a, b;
-        sidesOf(hd, a, b);
+        sideAndUp(hd, a, b);
         const float headR = m_sk.radius(Head);
         const glm::vec3 base = h0 + hd * (headR * 0.15f) + a * (side * headR * 0.45f) + b * (headR * 0.85f);
         const float L = elk ? 1.15f * k : 0.55f * k;
@@ -1202,7 +1398,7 @@ private:
         const glm::vec3 h0 = m_sk.joint(Head), h1 = m_sk.end(Head);
         const glm::vec3 hd = glm::normalize(h1 - h0);
         glm::vec3 a, b;
-        sidesOf(hd, a, b);
+        sideAndUp(hd, a, b);
         const float headR = m_sk.radius(Head);
         const float hl = glm::length(h1 - h0);
         const float k = m_sk.size();
@@ -1245,7 +1441,7 @@ private:
         const glm::vec3 h0 = m_sk.joint(Head), h1 = m_sk.end(Head);
         const glm::vec3 hd = glm::normalize(h1 - h0);
         glm::vec3 a, b;
-        sidesOf(hd, a, b);
+        sideAndUp(hd, a, b);
         const float headR = m_sk.radius(Head);
         const float drop = std::max(0.3f, h1.y * 0.9f);
         const glm::vec3 base = h1 - b * (headR * 0.1f);
@@ -1736,6 +1932,7 @@ private:
                 out.weights[i] = sw;
             }
         }
+        smoothPackWeights(out);
         furSeam(out);
         return out;
     }
@@ -1988,6 +2185,8 @@ private:
     MeshBuilder m_mb;
     size_t m_start = 0;
     std::vector<PartRange> m_parts;
+    size_t m_packFirst = 0;
+    const std::vector<int>* m_packWeld = nullptr;
     float m_skullW = 0.1f, m_skullH = 0.1f;
 };
 
@@ -1997,6 +2196,12 @@ redline::SkinnedMeshData buildAnimalMesh(const AnimalSkeleton& skeleton, bool de
 {
     BodyBuilder b(skeleton, detailed);
     return b.build();
+}
+
+std::string animalGuide(const AnimalSkeleton& skeleton)
+{
+    BodyBuilder b(skeleton, true);
+    return b.guide();
 }
 
 } // namespace sandbox::wildlife
