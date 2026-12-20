@@ -52,6 +52,9 @@ enum class Prop : uint8_t {
     HotDog,      // in a bun, dragged through the garden
     IceCream,    // an ice cream bar or a sno-cone
     Magazine,    // a StreetWiser held up for sale
+    // TV news crews (city/NewsCrews.cpp).
+    Microphone,  // a reporter's hand mic with the station's flag on it
+    NewsCamera,  // a shoulder-mount news camera (carried by its top handle, or up on the shoulder)
     Count
 };
 
@@ -69,6 +72,8 @@ enum class Activity : uint8_t {
     Violin, Drums, Dance, Frisbee, Catch,
     // Street food (city/StreetVendors.cpp) and selling the StreetWiser.
     EatPaleta, EatElote, EatHotDog, EatIceCream, SellMagazine,
+    // TV news (city/NewsCrews.cpp): a reporter on the air, a photographer shooting on the shoulder.
+    ReportLive, ShootVideo,
     Count
 };
 

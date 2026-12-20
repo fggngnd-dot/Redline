@@ -320,6 +320,46 @@ MeshData ConstructionView::siteMesh(const Site& s, const World& world)
     const float storeyH = s.house ? 2.9f : 3.3f;
     const int storeys = std::max(1, s.floors);
 
+    if (s.kind == SiteKind::Span) {
+        // A fallen span coming back: shoring and new steel climbing across the gap.
+        const bool alongX = s.halfSize.x > s.halfSize.y;
+        const float len = (alongX ? s.halfSize.x : s.halfSize.y) * 2.0f;
+        const glm::vec2 along = alongX ? glm::vec2(1, 0) : glm::vec2(0, 1), across{-along.y, along.x};
+        const bool el = s.house;
+        const float top = s.topY, girderTop = el ? top : top - 0.8f, girderBot = el ? top - 0.8f : top - 2.1f;
+        const float bed = el ? 0.0f : std::min(s.baseY, top - 3.0f);
+        if (s.stage >= Stage::Foundation) {
+            // Shoring towers every 10 m from the bed (or the street) up to the steel.
+            for (float t = -len * 0.5f + 6.0f; t < len * 0.5f - 4.0f; t += 10.0f)
+                for (float c : {-4.0f, 4.0f}) {
+                    const glm::vec2 at = s.centre + along * t + across * c;
+                    for (int q = 0; q < 4; ++q) {
+                        const glm::vec2 o = at + glm::vec2((q & 1) ? 0.9f : -0.9f, (q & 2) ? 0.9f : -0.9f);
+                        stick(mb, {o.x, bed, o.y}, {o.x, girderBot, o.y}, 0.1f, kScaffold, Material::Metal);
+                    }
+                    for (float yy = bed + 1.0f; yy < girderBot - 0.5f; yy += 1.6f)
+                        stick(mb, {at.x - 0.9f, yy, at.y - 0.9f}, {at.x + 0.9f, yy + 1.4f, at.y + 0.9f}, 0.06f, kScaffold, Material::Metal);
+                }
+        }
+        if (s.stage >= Stage::Frame) {
+            // New girders, set from one end, primer red until they're painted.
+            const float done = s.stage == Stage::Frame ? std::clamp(p, 0.05f, 1.0f) : 1.0f;
+            const glm::vec3 primer{0.55f, 0.2f, 0.14f};
+            for (float c : el ? std::vector<float>{-3.9f, -1.9f, 1.9f, 3.9f} : std::vector<float>{-4.5f, 0.0f, 4.5f}) {
+                const glm::vec2 a = s.centre - along * (len * 0.5f) + across * c, b = a + along * (len * done);
+                const glm::vec2 lo = glm::min(a, b) - glm::abs(across) * 0.2f, hi = glm::max(a, b) + glm::abs(across) * 0.2f;
+                mb.box({lo.x, girderBot, lo.y}, {hi.x, girderTop, hi.y}, primer, Material::Plain, false);
+            }
+        }
+        if (s.stage >= Stage::Enclosed && !el) {
+            // Deck forms and rebar going on, then the pour.
+            const glm::vec2 lo = s.centre - s.halfSize, hi = s.centre + s.halfSize;
+            mb.box({lo.x, top - 0.8f, lo.y}, {hi.x, top - (s.stage >= Stage::Finishing ? 0.02f : 0.6f), hi.y},
+                   s.stage >= Stage::Finishing ? glm::vec3(0.8f) : glm::vec3(0.55f, 0.45f, 0.35f), Material::Concrete, false);
+        }
+        return mb.data();
+    }
+
     if (s.kind == SiteKind::Bridge) {
         // Shoring towers from the water up to the deck, barriers on it.
         const float deck = s.baseY;

@@ -45,6 +45,10 @@
 #include "destruction/HeroSystem.h"
 #include "destruction/HeroView.h"
 #include "destruction/PropKnocks.h"
+#include "destruction/Spans.h"
+#include "GroundMeshes.h"
+#include "Streets.h"
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include "StreetProps.h"
 #include <redline/physics/PhysicsWorld.h>
 
@@ -1356,6 +1360,211 @@ int main()
                 const int car = shot.strike(glm::vec3(bottom.x, kerb + 0.9f, bottom.z) + sf.normal * 0.3f, 1.3f, bottom + sf.normal * 3.0f);
                 check(car >= 1, "a car into the shop front takes the glass out", double(car));
             }
+        }
+    }
+
+    // Bridges and the El coming down (Spans).
+    {
+        std::printf("Bridges and the El:\n");
+        // Two bridge strips (different bridges) and an El strip over a street, nearest the middle.
+        struct Strip {
+            int axis = 0, line = 0, i = 0;
+        };
+        std::vector<Strip> bridges;
+        Strip el{};
+        bool haveEl = false;
+        const int nb = w.blocksPerSide();
+        for (int r = 0; r < nb && (bridges.size() < 2 || !haveEl); ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 1 || bz < 1 || bx >= nb - 1 || bz >= nb - 1)
+                        continue;
+                    for (int ax = 0; ax < 2; ++ax) {
+                        const int ln = ax == 0 ? bz : bx, k = ax == 0 ? bx : bz;
+                        const RoadKind kind = ax == 0 ? w.roadX(k, ln) : w.roadZ(ln, k);
+                        const bool isEl = ax == 0 ? w.elX(k, ln) : w.elZ(ln, k);
+                        if (kind == RoadKind::Bridge && !isEl && bridges.size() < 2) {
+                            bool far = true; // a different bridge: not next to the first
+                            for (const Strip& b : bridges)
+                                far = far && (b.axis != ax || b.line != ln || std::abs(b.i - k) > 3);
+                            if (far)
+                                bridges.push_back({ax, ln, k});
+                        }
+                        if (kind == RoadKind::Street && isEl && !haveEl && !elStationAt(w, ax == 0 ? k : ln, ax == 0 ? ln : k, ax)) {
+                            el = {ax, ln, k};
+                            haveEl = true;
+                        }
+                    }
+                }
+        check(bridges.size() == 2, "the city has bridges", double(bridges.size()));
+        check(haveEl, "and the El over its streets", double(haveEl));
+        if (bridges.size() == 2 && haveEl) {
+            redline::physics::PhysicsWorld physics;
+            // The ground under everything (the city's own collision isn't loaded here).
+            JPH::Ref<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(20000.0f, 1.0f, 20000.0f));
+            SpanSystem spans(physics, world);
+            auto stripMid = [&](const Strip& st, float y) {
+                Span probe;
+                probe.axis = st.axis;
+                glm::vec2 lo, hi;
+                const glm::vec2 o = w.origin();
+                const float p = w.pitch(), rw = w.roadWidth();
+                if (st.axis == 0) {
+                    lo = o + glm::vec2(float(st.i) * p + rw, float(st.line) * p);
+                    hi = o + glm::vec2(float(st.i + 1) * p, float(st.line) * p + rw);
+                } else {
+                    lo = o + glm::vec2(float(st.line) * p, float(st.i) * p + rw);
+                    hi = o + glm::vec2(float(st.line) * p + rw, float(st.i + 1) * p);
+                }
+                probe.lo = lo;
+                probe.hi = hi;
+                return probe.toWorld({0.0f, y, 0.0f});
+            };
+            const Strip& b0 = bridges[0];
+            const float deck0 = b0.axis == 0 ? w.bridgeDeckX(b0.i, b0.line) : w.bridgeDeckZ(b0.line, b0.i);
+            const glm::vec3 onDeck = stripMid(b0, deck0 + 0.05f) + glm::vec3(3.0f, 0.0f, 3.0f) * 0.0f;
+            const float bed0 = w.island().heightAt({onDeck.x, onDeck.z});
+            physics.addStatic(floor.GetPtr(), {onDeck.x, deck0 - 8.0f, onDeck.z}); // a river bed 7 m down
+            std::printf("    bridge %d %d %d: deck %.1f m, bed %.1f m\n", b0.axis, b0.line, b0.i, double(deck0), double(bed0));
+
+            spans.blast(onDeck, kGrenadeKg, true);
+            const Span* s0 = spans.span(spanId(b0.axis, b0.line, b0.i));
+            check(!s0 || s0->deckDamage < 0.05f, "a grenade on a bridge deck barely scratches the steel", s0 ? double(s0->deckDamage) : 0.0);
+            int stickies = 0;
+            while (stickies < 20 && (b0.axis == 0 ? w.roadX(b0.i, b0.line) : w.roadZ(b0.line, b0.i)) == RoadKind::Bridge) {
+                spans.blast(onDeck, kStickyKg, true);
+                ++stickies;
+            }
+            std::printf("    sticky bombs to drop the deck: %d\n", stickies);
+            check(stickies >= 3 && stickies <= 6, "3-6 sticky bombs on the deck bring a bridge down", double(stickies));
+            s0 = spans.span(spanId(b0.axis, b0.line, b0.i));
+            check(s0 && s0->state == Span::State::Falling && s0->deckDown, "the deck is falling", 1.0);
+            check((b0.axis == 0 ? w.roadX(b0.i, b0.line) : w.roadZ(b0.line, b0.i)) == RoadKind::None,
+                  "the city sees the gap (no road there for meshes, collision, traffic)", 0.0);
+            {
+                const Heading h = b0.axis == 0 ? Heading::PosX : Heading::PosZ;
+                const int lx = b0.axis == 0 ? b0.i : b0.line, lz = b0.axis == 0 ? b0.line : b0.i;
+                check(streets::roadFrom(w, lx, lz, h) == RoadKind::None, "no car turns onto it", 0.0);
+            }
+            check(!spans.takeChunkRebuilds().empty(), "its chunks are rebuilt", 1.0);
+            bool snapped = false, collapse = false;
+            for (const DestructionEvent& e : spans.takeEvents()) {
+                snapped = snapped || e.kind == DestructionEvent::Kind::SteelSnap;
+                collapse = collapse || e.kind == DestructionEvent::Kind::Collapse;
+            }
+            check(snapped && collapse, "with a snap of steel and a collapse (sound, dust)", double(snapped + collapse));
+            const size_t pieces = s0->pieces.size();
+            check(pieces >= 2, "the deck breaks into pieces (two halves and lumps of slab, or the whole deck)", double(pieces));
+            float dummyDamage = 0.0f;
+            glm::vec3 dummyPush(0.0f);
+            int steps = 0;
+            for (; steps < 60 * 32 && spans.span(s0->id)->state == Span::State::Falling; ++steps) {
+                physics.step(1.0f / 60.0f);
+                spans.step(1.0f / 60.0f, nullptr, onDeck + glm::vec3(500.0f, 0.0f, 0.0f), dummyDamage, dummyPush);
+            }
+            s0 = spans.span(spanId(b0.axis, b0.line, b0.i));
+            float lowest = 1e9f;
+            for (const SpanPiece& p : s0->pieces)
+                if (p.kind == SpanPiece::Kind::Deck)
+                    lowest = std::min(lowest, (p.position + p.rotation * glm::vec3(0.0f, deck0 - 1.0f, 0.0f)).y);
+            std::printf("    settled after %.1f s, the deck's middle now %.1f m (was %.1f)\n", double(steps) / 60.0, double(lowest), double(deck0 - 1.0f));
+            check(s0->state == Span::State::Down, "it comes to rest (static ruins)", double(steps) / 60.0);
+            check(lowest < deck0 - 2.5f, "the deck lies down in the gap", double(lowest));
+            check(s0->ruins.size() == s0->pieces.size(), "every piece is a static ruin for cars and people", double(s0->ruins.size()));
+            bool landed = false;
+            for (const DestructionEvent& e : spans.takeEvents())
+                landed = landed || e.kind == DestructionEvent::Kind::Land || e.kind == DestructionEvent::Kind::Splash;
+            check(landed, "it lands with a thud or a splash", double(landed));
+            check(!SpansView::pieceMesh(s0->pieces.front()).indices.empty(), "pieces draw (torn ends and all)", 1.0);
+
+            // Saves.
+            std::ostringstream saved;
+            spans.save(saved);
+            spans.clear();
+            check((b0.axis == 0 ? w.roadX(b0.i, b0.line) : w.roadZ(b0.line, b0.i)) == RoadKind::Bridge, "clear() puts the bridge back", 0.0);
+            {
+                std::istringstream in(saved.str());
+                std::string line;
+                while (std::getline(in, line))
+                    spans.loadLine(line);
+            }
+            const Span* l0 = spans.span(spanId(b0.axis, b0.line, b0.i));
+            check(l0 && l0->state == Span::State::Down && l0->pieces.size() == pieces && l0->ruins.size() == pieces,
+                  "a save brings the ruin back where it lay", l0 ? double(l0->pieces.size()) : 0.0);
+            check((b0.axis == 0 ? w.roadX(b0.i, b0.line) : w.roadZ(b0.line, b0.i)) == RoadKind::None, "and the gap with it", 0.0);
+            spans.clearRuin(l0->id);
+            check(spans.span(l0->id)->ruins.empty(), "construction hauls the wreck out", 0.0);
+            spans.restore(l0->id);
+            check(!spans.span(spanId(b0.axis, b0.line, b0.i)) &&
+                      (b0.axis == 0 ? w.roadX(b0.i, b0.line) : w.roadZ(b0.line, b0.i)) == RoadKind::Bridge,
+                  "and the rebuilt bridge carries again", 1.0);
+            spans.takeEvents();
+
+            // A car bomb on another bridge: down at once.
+            const Strip& b1 = bridges[1];
+            const float deck1 = b1.axis == 0 ? w.bridgeDeckX(b1.i, b1.line) : w.bridgeDeckZ(b1.line, b1.i);
+            spans.blast(stripMid(b1, deck1 + 0.6f), 20.0f, true);
+            check((b1.axis == 0 ? w.roadX(b1.i, b1.line) : w.roadZ(b1.line, b1.i)) == RoadKind::None, "a 20 kg car bomb on a deck drops it", 0.0);
+            // A burning car (a fuel fireball, ~2.6 kg) on it: steel shrugs it off.
+            spans.clear();
+            spans.blast(stripMid(b1, deck1 + 0.6f), chargeForRadius(9.0f), false);
+            const Span* s1 = spans.span(spanId(b1.axis, b1.line, b1.i));
+            check(!s1 || s1->deckDamage < 0.25f, "a car going up on a bridge doesn't drop it", s1 ? double(s1->deckDamage) : 0.0);
+            spans.clear();
+
+            // The El: columns at the kerbs every 16 m.
+            Span elProbe;
+            elProbe.axis = el.axis;
+            {
+                const glm::vec3 m = stripMid(el, 0.0f);
+                elProbe.lo = glm::vec2(m.x, m.z) - (el.axis == 0 ? glm::vec2(32.0f, 7.0f) : glm::vec2(7.0f, 32.0f));
+                elProbe.hi = glm::vec2(m.x, m.z) + (el.axis == 0 ? glm::vec2(32.0f, 7.0f) : glm::vec2(7.0f, 32.0f));
+            }
+            const float L = 64.0f;
+            const glm::vec3 column = elProbe.toWorld({elBentAt(-L * 0.5f, 1), 0.3f, kElColumnOffset - 0.3f});
+            physics.addStatic(floor.GetPtr(), {column.x, -1.0f, column.z});
+            spans.blast(column, kStickyKg, true);
+            const uint8_t afterOne = el.axis == 0 ? w.elBentsDown(0, el.line, el.i) : w.elBentsDown(1, el.line, el.i);
+            check(afterOne == 0, "one sticky bomb on an El column doesn't cut it", double(afterOne));
+            spans.blast(column, kStickyKg, true);
+            const uint8_t afterTwo = el.axis == 0 ? w.elBentsDown(0, el.line, el.i) : w.elBentsDown(1, el.line, el.i);
+            check(afterTwo == 0x02, "two do: that bent is down", double(afterTwo));
+            check(el.axis == 0 ? w.closedX(el.i, el.line) : w.closedZ(el.line, el.i), "the street under it is closed to traffic", 1.0);
+            const Span* se = spans.span(spanId(el.axis, el.line, el.i));
+            int elSpans = 0, columns = 0, girders = 0, hinged = 0;
+            for (const SpanPiece& p : se->pieces) {
+                elSpans += p.kind == SpanPiece::Kind::ElSpan;
+                columns += p.kind == SpanPiece::Kind::Column;
+                girders += p.kind == SpanPiece::Kind::CrossGirder;
+                hinged += p.hinge != nullptr;
+            }
+            check(elSpans == 2 && columns == 2 && girders == 1, "the spans either side, both columns and the cross girder come down",
+                  double(elSpans * 100 + columns * 10 + girders));
+            check(hinged == 2, "each span swinging down on its seat at the far bent", double(hinged));
+            float elLowest = 1e9f;
+            for (int k = 0; k < 60 * 30 && spans.span(se->id)->state == Span::State::Falling; ++k) {
+                physics.step(1.0f / 60.0f);
+                spans.step(1.0f / 60.0f, nullptr, column + glm::vec3(500.0f, 0.0f, 0.0f), dummyDamage, dummyPush);
+            }
+            se = spans.span(spanId(el.axis, el.line, el.i));
+            for (const SpanPiece& p : se->pieces)
+                if (p.kind == SpanPiece::Kind::ElSpan) {
+                    const float h = (p.a1 - p.a0) * 0.5f;
+                    for (float a : {-h, h})
+                        elLowest = std::min(elLowest, (p.position + p.rotation * glm::vec3(a, 6.4f, 0.0f)).y);
+                }
+            std::printf("    the El's spans: torn ends down to %.1f m\n", double(elLowest));
+            check(se->state == Span::State::Down && elLowest < 1.5f, "the torn ends lie in the street", double(elLowest));
+            // A car into another column at 108 km/h: dented. A loaded semi at 72 km/h: it goes.
+            const glm::vec3 col2 = elProbe.toWorld({elBentAt(-L * 0.5f, 3), 0.8f, -kElColumnOffset + 0.4f});
+            spans.carImpact(col2, 30.0f, 1500.0f, glm::vec3(1, 0, 0));
+            check(!((el.axis == 0 ? w.elBentsDown(0, el.line, el.i) : w.elBentsDown(1, el.line, el.i)) & 0x08),
+                  "a car at 108 km/h dents an El column", 0.0);
+            spans.carImpact(col2, 20.0f, 15000.0f, glm::vec3(1, 0, 0));
+            check(((el.axis == 0 ? w.elBentsDown(0, el.line, el.i) : w.elBentsDown(1, el.line, el.i)) & 0x08) != 0,
+                  "a loaded semi at 72 km/h knocks it out", 1.0);
+            spans.clear();
+            check(!w.anySpansDown(), "clear() stands everything back up", 0.0);
         }
     }
 

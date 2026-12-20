@@ -171,6 +171,23 @@ void DestructionView::addEvents(const std::vector<DestructionEvent>& events)
             }
             break;
         }
+        case DestructionEvent::Kind::SteelGroan: // flakes of old paint and rust shaken off the girders
+            puff(e.position, glm::vec3(0.0f, -0.6f, 0.0f), 0.3f, 0.3f, 3.5f, 0.2f, StructMat::Concrete);
+            break;
+        case DestructionEvent::Kind::SteelSnap:
+            for (int i = 0; i < 2; ++i)
+                puff(e.position + jitter(0.4f), jitter(1.2f), 0.7f, 0.7f, 4.5f, 0.35f, StructMat::Concrete);
+            break;
+        case DestructionEvent::Kind::SteelLand: {
+            // Old ballast dust, rust and the street's grit thrown up where the steel came down.
+            const float big = std::clamp(std::cbrt(e.size / 8000.0f), 0.6f, 3.0f);
+            for (int i = 0; i < 4; ++i) {
+                const glm::vec3 out = glm::vec3(r.range(-1.0f, 1.0f), 0.0f, r.range(-1.0f, 1.0f));
+                puff(e.position + out * big, out * r.range(1.5f, 4.0f) * big + glm::vec3(0, 0.5f, 0), 1.2f * big, 1.0f * big, 8.0f, 0.5f,
+                     StructMat::Concrete);
+            }
+            break;
+        }
         default: break; // fire events: drawn from the fire's own state
         }
     }

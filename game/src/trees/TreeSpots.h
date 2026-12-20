@@ -38,6 +38,10 @@ struct TreeSpot {
 // chooseSpecies (where the tree stands); conifers stand where conifers
 // always stood.
 void wildTreeSpots(const World& world, const BlockPlan& block, std::vector<TreeSpot>& out);
+// The coast's own trees in a block (part of wildTreeSpots; `lo` is the low
+// corner of the ground it covers, wildGroundMin): mangroves, buttonwood,
+// pitch pine and salt-pruned cedar (trees/Coast.h).
+void coastTrees(const World& world, const BlockPlan& block, glm::vec2 lo, std::vector<TreeSpot>& out);
 
 // The wild ground a countryside block looks after: the block itself, plus the
 // lane on its low-X and low-Z sides wherever no road runs there and the
