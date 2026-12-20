@@ -15,6 +15,8 @@
 //   record        fines owed, warrants                           (Economy)
 //   phone         texts, settings                                (People)
 //   story         every flag and choice                          (People)
+//   residents     what the residents remember of Teo             (People)
+//   cases         the detectives' case files and evidence        (People)
 //   body          cores, injuries, habits, looks, workouts       (People)
 //   player        where Teo stands, health, weapons, licence     (Player)
 //

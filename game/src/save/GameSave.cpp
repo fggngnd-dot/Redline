@@ -1,6 +1,8 @@
 #include "save/GameSave.h"
 
 #include "Simulation.h"
+#include "investigation/Cases.h"
+#include "memory/Memory.h"
 #include "phone/Phone.h"
 #include "places/PlaceSystem.h"
 #include "story/StoryState.h"
@@ -190,6 +192,17 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
         "story", 1, 1, [&story](std::ostream& f) { story.save(f); },
         [&story](const std::string& l, int) { return story.loadLine(l); }, [&story] { story.clear(); },
         order::People + 20);
+    // What the residents remember of Teo, and the detectives' case files
+    // (Living city, PR 165). Reputation is rebuilt from memory; crime-scene
+    // tape is never saved. Cases load before their evidence (same block, in order).
+    reg.addLines(
+        "residents", 1, 1, [&sim](std::ostream& f) { sim.memory().save(f); },
+        [&sim](const std::string& l, int) { return sim.memory().loadLine(l); }, [&sim] { sim.memory().clear(); },
+        order::People + 40);
+    reg.addLines(
+        "cases", 1, 1, [&sim](std::ostream& f) { sim.cases().save(f); },
+        [&sim](const std::string& l, int) { return sim.cases().loadLine(l); }, [&sim] { sim.cases().clear(); },
+        order::People + 45);
     reg.addLines(
         "body", 1, 1, [&sim](std::ostream& f) { sim.body().save(f); },
         [&sim](const std::string& l, int) { return sim.body().loadLine(l); }, [&sim] { sim.body() = body::Body(); },

@@ -270,7 +270,7 @@ int main()
         refs.session = &session;
         registerGameSections(reg, refs);
         for (const char* key : {"clock", "grid", "destruction", "fuel", "reactor", "construction", "heroes", "spans", "weather",
-                                "places", "record", "story", "body", "player"})
+                                "places", "record", "story", "residents", "cases", "body", "player"})
             check(reg.has(key), key);
 
         for (int i = 0; i < 30; ++i)
