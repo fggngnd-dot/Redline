@@ -862,8 +862,12 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
             continue;
         // Heavy rain drowns the birds and the park (and sends them quiet).
         const AmbienceBed b = AmbienceBed(i);
-        const float rainDuck = (b == AmbienceBed::Park || b == AmbienceBed::Woods || b == AmbienceBed::Night)
-                                   ? 1.0f - 0.75f * smooth(1.0f, 20.0f, sim.weather().rainRateAt(listener)) : 1.0f;
+        const bool wild = b == AmbienceBed::Park || b == AmbienceBed::Woods || b == AmbienceBed::Night;
+        const float rainDuck = wild ? 1.0f - 0.75f * smooth(1.0f, 20.0f, sim.weather().rainRateAt(listener)) : 1.0f;
+        if (wild && titleQuiet) { // birdsong and crickets: not under the title
+            m_beds[size_t(i)]->gain = 0.0f;
+            continue;
+        }
         m_beds[size_t(i)]->gain = mix.gain[size_t(i)] * (0.35f + 0.65f * mix.muffle) * 0.9f * rainDuck;
         m_beds[size_t(i)]->cutoffHz = mix.muffle < 1.0f ? 600.0f + 4000.0f * mix.muffle : 20000.0f;
     }
@@ -1100,6 +1104,8 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
     using wildlife::SpeciesId;
     const float night = nightAmount(hour);
     for (const auto& a : sim.wildlife().animals()) {
+        if (titleQuiet)
+            break;
         const SpeciesId sp = a->species;
         const auto& takes = m_calls[size_t(sp)];
         if (takes.empty() || a->state == AnimalState::Dead)
@@ -1169,7 +1175,7 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
     {
         std::unordered_map<int, std::pair<float, const wildlife::Bird*>> nearest; // flock -> nearest live bird
         for (const wildlife::Bird& b : sim.wildlife().birds()) {
-            if (b.dead)
+            if (b.dead || titleQuiet)
                 continue;
             const float d = glm::length(b.position - listener);
             auto it = nearest.find(b.flock);

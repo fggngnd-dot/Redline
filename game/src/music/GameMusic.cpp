@@ -104,6 +104,7 @@ void GameMusic::update(const Simulation& sim, bool paused, float dt)
     }
     in.storyCue = storyCue;
     in.storyLevel = storyLevel;
+    m_director.exploreMusic = exploreMusic;
     std::vector<std::string> stingers = m_director.update(in, paused ? 0.0f : dt);
     for (std::string& s : m_storyStingers)
         stingers.push_back(std::move(s));
@@ -122,6 +123,7 @@ bool renderMusicDemo(const std::string& path)
     voice->setStingerBank(cues.stings());
     mixer.add(voice);
     music::MusicDirector director;
+    director.exploreMusic = true; // (the demo shows the exploring pieces too; off in play by default)
     director.firstQuiet = 1.0f; // (a demo can't wait 45 s for the first piece)
     std::vector<float> all, block(size_t(512 * 2));
     music::MusicInput in;

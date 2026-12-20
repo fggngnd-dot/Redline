@@ -6550,8 +6550,10 @@ int run(int argc, char** argv)
                 carAudio.roadWet = std::clamp(g.wet, 0.0f, 1.0f) * (1.0f - std::clamp(g.roadSnow / 2.5f, 0.0f, 1.0f));
             }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
+            worldAudio.titleQuiet = frontEnd.showsTitle();
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
-            gameMusic.enabled = settings.scoreInPlay;
+            gameMusic.enabled = settings.scoreInPlay && !frontEnd.showsTitle(); // (the title has its own theme)
+            gameMusic.exploreMusic = settings.exploreMusic;
             if (missions) // a mission's start, pass and fail: the score's story stingers
                 for (const std::string& s : missions->takeMusic())
                     gameMusic.storyStinger(s);

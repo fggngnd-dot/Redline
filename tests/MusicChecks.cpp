@@ -257,7 +257,13 @@ int main()
     // ---- Many cues: the director picks by mood (audio A7) ----
     {
         using sandbox::music::Mood;
+        // By default free roam has no music at all (vvslov's playtest 12-20).
+        MusicDirector plain;
+        MusicInput roam;
+        run(plain, roam, 600.0f);
+        check(plain.cue().empty() && plain.intensity() == Intensity::Out, "free roam by default: no music, ten minutes on");
         MusicDirector d;
+        d.exploreMusic = true; // the "Music while exploring" setting
         MusicInput in;
         run(d, in, 10.0f);
         check(d.cue().empty() && d.intensity() == Intensity::Out, "exploring: quiet at first (the city only)");
@@ -267,16 +273,19 @@ int main()
         run(d, in, 200.0f);
         check(d.intensity() == Intensity::Out && d.pieceLeft() <= 0.0f, "and bows out after a couple of minutes", d.pieceLeft());
         MusicDirector night;
+        night.exploreMusic = true;
         MusicInput dark;
         dark.daylight = 0.0f;
         run(night, dark, 50.0f);
         check(night.cue() == "sodium_lights", "at night: the night piece");
         MusicDirector storm;
+        storm.exploreMusic = true;
         MusicInput wet;
         wet.storm = 0.9f;
         run(storm, wet, 50.0f);
         check(storm.cue() == "squall", "in a storm: the storm piece");
         MusicDirector radio;
+        radio.exploreMusic = true;
         MusicInput drive;
         drive.inCar = true;
         drive.radioOn = true;

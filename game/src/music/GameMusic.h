@@ -47,6 +47,8 @@ public:
     void update(const Simulation& sim, bool paused, float dt);
     // The settings' "Score during play" switch.
     bool enabled = true;
+    // The settings' "Music while exploring" switch (off: free roam is the city's own sound).
+    bool exploreMusic = false;
     // The car radio is playing (it carries calm driving; the score takes over from three stars).
     bool radioOn = false;
     // A mission's music: a cue at an intensity ("" none: the director decides), and its stingers.
