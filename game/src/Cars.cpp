@@ -390,6 +390,14 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
 void CarSystem::finishCrashes() { m_crash->finish(m_cars); }
 void CarSystem::rebuildCrashStructures() { m_crash->rebuildStructures(m_cars); }
 
+Car* CarSystem::findById(uint32_t id)
+{
+    for (auto& c : m_cars)
+        if (c->id == id)
+            return c.get();
+    return nullptr;
+}
+
 void CarSystem::bulletHit(Car& car, const glm::vec3& localPoint) { m_crash->bullet(car, localPoint); }
 
 void CarSystem::afterPhysics(float dt)

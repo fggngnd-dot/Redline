@@ -1,5 +1,6 @@
 #include "redline/physics/CollisionStreamer.h"
 #include "redline/Log.h"
+#include "redline/physics/SurfaceTags.h"
 
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
@@ -85,9 +86,15 @@ void CollisionStreamer::workerLoop()
             JPH::IndexedTriangleList triangles;
             triangles.reserve(data.indices.size() / 3);
             for (size_t i = 0; i + 2 < data.indices.size(); i += 3)
-                triangles.push_back(JPH::IndexedTriangle(data.indices[i], data.indices[i + 1], data.indices[i + 2], 0));
+            {
+                // Each triangle remembers what it's made of (the render material of its first
+                // corner) so bullets can tell drywall from brick (SurfaceTags.h).
+                const uint32_t tag = std::min(uint32_t(data.vertices[data.indices[i]].material + 0.5f), kSurfaceTags - 1);
+                triangles.push_back(JPH::IndexedTriangle(data.indices[i], data.indices[i + 1], data.indices[i + 2], tag));
+            }
             r.triangles = triangles.size();
-            JPH::Ref<JPH::MeshShapeSettings> settings = new JPH::MeshShapeSettings(std::move(vertices), std::move(triangles));
+            JPH::Ref<JPH::MeshShapeSettings> settings =
+                new JPH::MeshShapeSettings(std::move(vertices), std::move(triangles), surfaceMaterials());
             JPH::ShapeSettings::ShapeResult result = settings->Create();
             if (result.HasError())
                 log::warn("Collision for a chunk failed: " + std::string(result.GetError().c_str()));

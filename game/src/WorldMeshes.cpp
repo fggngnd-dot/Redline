@@ -1842,8 +1842,8 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
         bool crushed = false;
         for (const glm::vec4& f : fallen)
             crushed = crushed || (hi.x > f.x && lo.x < f.z && hi.z > f.y && lo.z < f.w);
-        if (!crushed)
-            boxes.box(lo - out.origin, hi - out.origin, glm::vec3(1.0f), Material::Plain);
+        if (!crushed) // (Metal: bullets ring off lamp posts and hydrants, see combat/Ballistics.h)
+            boxes.box(lo - out.origin, hi - out.origin, glm::vec3(1.0f), Material::Metal);
     }
     // Hand-built places: their furniture and windows as boxes.
     std::vector<redline::Bounds> placeBoxes;

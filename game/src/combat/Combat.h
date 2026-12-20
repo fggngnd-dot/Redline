@@ -8,6 +8,7 @@
 // or plays anything: it hands out events (takeShots, takeImpacts) and the
 // game's CombatView turns those into flashes, sparks, holes and bangs.
 
+#include "Ballistics.h"
 #include "CombatEvents.h"
 #include "TargetDummies.h"
 #include "WeaponPose.h"
@@ -78,6 +79,12 @@ struct ImpactEvent {
     uint32_t carId = 0;               // car hits: which car
     glm::vec3 carPoint{0.0f}, carNormal{0.0f}; // and where, in the car's own frame
     bool killed = false;              // a person went down from this
+    // Gunplay G1 (real bullets): what it was made of, and what the bullet did there.
+    SurfaceKind material = SurfaceKind::Generic;
+    bool ricochet = false;            // glanced off (and flew on)
+    bool exit = false;                // the hole where a bullet came out the far side
+    bool pierced = false;             // went through (an entry hole with a way out)
+    float speed = 0.0f;               // the bullet's speed arriving (m/s); 0 for blows
 };
 
 // An arrow in flight (or stuck where it landed).
@@ -188,6 +195,20 @@ public:
     // A dent (or smashed glass) in a car from something hard hitting it (world point, outward normal).
     void dentCar(Car& car, const glm::vec3& point, const glm::vec3& normal, float depth, float radius);
 
+    // --- Real bullets (gunplay G1, Ballistics.h) ---
+    // The air bullets fly through (the game sets density, temperature and wind from the weather).
+    Atmosphere atmosphere;
+    // Bullets in flight, for drawing tracers and for tests.
+    const std::vector<Projectile>& projectiles() const { return m_projectiles; }
+    // Fires one round of `weapon` (shotguns: every pellet) from `muzzle` along `dir`
+    // as a real projectile. `zeroed`: tilt the bore up to the weapon's zero, as a
+    // sighted-in gun is. For NPC gunfire (AI thread) and tests.
+    // `targetDistance`: how far off what it's aimed at is (the sight height matters up close).
+    void fireRound(WeaponId weapon, const glm::vec3& muzzle, const glm::vec3& dir, bool fromPlayer, bool zeroed = true,
+                   float targetDistance = 50.0f);
+    // Flies every bullet in the air one step. Called from afterPhysics; public for tests.
+    void stepProjectiles(float dt);
+
     // Pedestrians (or anyone else) to shoot at; null for none.
     void setTargets(ShotTargets* targets) { m_targets = targets; }
     TargetDummies& dummies() { return *m_dummies; }
@@ -209,10 +230,20 @@ private:
         int bone = -1;
         Car* car = nullptr;
         int tyre = -1;
+        uint8_t surfaceTag = 0; // the static world's triangle (SurfaceTags.h)
     };
 
-    Hit traceBullet(const glm::vec3& from, const glm::vec3& dir, float range) const;
-    void applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w, WeaponId id, bool melee);
+    // `skipCar`: a car the bullet is flying through (its body and tyres are ignored).
+    Hit traceBullet(const glm::vec3& from, const glm::vec3& dir, float range, const Car* skipCar = nullptr) const;
+    // `scale` multiplies damage and push (a bullet that has slowed, or went through).
+    ImpactEvent& applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w, WeaponId id, bool melee,
+                          float scale = 1.0f);
+    // One bullet's step: flies it, and settles every surface it meets on the way. False = it's done.
+    bool advance(Projectile& p, float dt);
+    SurfaceKind surfaceOf(const Hit& h, const glm::vec3& dir, float& thicknessCm) const;
+    std::vector<Projectile> m_projectiles;
+    std::array<float, kWeaponCount> m_zero{}; // bore elevation per weapon (radians), -1 = not worked out yet
+    float zeroOf(WeaponId id);
     void fire(Player& player, const Car* playerCar);
     void meleeStrike(Player& player);
     glm::vec3 muzzlePosition(const Player& player, const Car* playerCar, glm::vec3& gunForward) const;

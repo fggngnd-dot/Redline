@@ -1,5 +1,6 @@
 #include "redline/physics/PhysicsWorld.h"
 #include "redline/Log.h"
+#include "redline/physics/SurfaceTags.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -342,9 +343,68 @@ RayHit PhysicsWorld::castBullet(const glm::vec3& from, const glm::vec3& to, cons
     out.point = from + (to - from) * result.mFraction;
     out.body = result.mBodyID;
     JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), result.mBodyID);
-    if (lock.Succeeded())
+    if (lock.Succeeded()) {
         out.normal = toGlm(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, ray.GetPointOnRay(result.mFraction)));
+        out.surface = surfaceTagOf(lock.GetBody().GetShape()->GetMaterial(result.mSubShapeID2));
+    }
     return out;
+}
+
+RayHit PhysicsWorld::castBulletThrough(const glm::vec3& from, const glm::vec3& to,
+                                       const std::vector<JPH::BodyID>& ignore) const
+{
+    RayHit out;
+    const JPH::RRayCast ray{toJolt(from), toJolt(to - from)};
+    JPH::RayCastSettings settings;
+    settings.SetBackFaceMode(JPH::EBackFaceMode::CollideWithBackFaces);
+    settings.mTreatConvexAsSolid = false;
+    JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> collector;
+    const JPH::BroadPhaseLayerFilter broad;
+    const BulletLayerFilter layers;
+    const IgnoreBodies bodies(ignore);
+    m_system->GetNarrowPhaseQuery().CastRay(ray, settings, collector, broad, layers, bodies);
+    if (!collector.HadHit())
+        return out;
+    const JPH::RayCastResult& result = collector.mHit;
+    out.hit = true;
+    out.fraction = result.mFraction;
+    out.point = from + (to - from) * result.mFraction;
+    out.body = result.mBodyID;
+    JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), result.mBodyID);
+    if (lock.Succeeded()) {
+        out.normal = toGlm(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, ray.GetPointOnRay(result.mFraction)));
+        out.surface = surfaceTagOf(lock.GetBody().GetShape()->GetMaterial(result.mSubShapeID2));
+        out.backFace = glm::dot(out.normal, to - from) > 0.0f;
+    }
+    return out;
+}
+
+namespace {
+class TaggedMaterial final : public JPH::PhysicsMaterial {
+public:
+    explicit TaggedMaterial(uint8_t tag) : tag(tag) {}
+    uint8_t tag;
+};
+} // namespace
+
+const JPH::PhysicsMaterialList& surfaceMaterials()
+{
+    static const JPH::PhysicsMaterialList list = [] {
+        JPH::PhysicsMaterialList l;
+        for (uint32_t i = 0; i < kSurfaceTags; ++i)
+            l.push_back(new TaggedMaterial(uint8_t(i)));
+        return l;
+    }();
+    return list;
+}
+
+uint8_t surfaceTagOf(const JPH::PhysicsMaterial* material)
+{
+    const JPH::PhysicsMaterialList& list = surfaceMaterials();
+    for (uint32_t i = 0; i < kSurfaceTags; ++i)
+        if (list[i].GetPtr() == material)
+            return uint8_t(i);
+    return 0;
 }
 
 float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly) const

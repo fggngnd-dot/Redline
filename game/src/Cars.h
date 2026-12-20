@@ -143,6 +143,8 @@ public:
     // The nearest car within `reach` of `point` (for getting in).
     Car* nearest(const glm::vec3& point, float reach);
     Car* find(JPH::BodyID body);
+    // A car by its id (nullptr if it's gone).
+    Car* findById(uint32_t id);
 
     const std::vector<std::unique_ptr<Car>>& cars() const { return m_cars; }
     // Slots currently stood in by a real car (or left empty because it was driven off).

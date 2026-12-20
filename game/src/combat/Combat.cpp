@@ -1,5 +1,8 @@
 #include "Combat.h"
 
+#include <cstdio>
+#include <cstdlib>
+
 #include "../CarModels.h"
 #include "../Cars.h"
 #include "../Player.h"
@@ -63,6 +66,7 @@ Combat::Combat(PhysicsWorld& physics, const HumanoidRig& rig, CarSystem& cars, c
     : m_physics(physics), m_rig(rig), m_cars(cars), m_carModels(carModels),
       m_dummies(std::make_unique<TargetDummies>(physics, rig))
 {
+    m_zero.fill(-1.0f);
     m_slots[size_t(WeaponId::Fists)].owned = true;
     // The sandbox hands you everything (later: shops, pick-ups and the story),
     // except the hunting rifle and the bow: those are bought at the outdoors store.
@@ -80,6 +84,7 @@ void Combat::clear()
     m_impacts.clear();
     m_arrows.clear();
     m_ordnance.clear();
+    m_projectiles.clear();
     m_detonations.clear();
     m_noise.recent.clear();
     m_reload = -1.0f;
@@ -128,8 +133,9 @@ void Combat::strayShot(WeaponId id, const glm::vec3& muzzle, const glm::vec3& di
     shot.end = hit.hit ? hit.point : muzzle + d * w.range;
     shot.hit = hit.hit;
     m_shots.push_back(shot);
-    if (hit.hit)
-        applyHit(hit, d, w, id, false);
+    // The bullet itself: a real round that flies, drops and goes through what it can (G1).
+    // Nobody aimed it, so no zero.
+    fireRound(id, muzzle, d, false, false);
     Gunshot g;
     g.position = muzzle;
     g.direction = d;
@@ -384,17 +390,21 @@ glm::vec3 Combat::muzzlePosition(const Player& player, const Car* playerCar, glm
     return palm + forward * w.muzzle + up * 0.07f;
 }
 
-Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, float range) const
+Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, float range, const Car* skipCar) const
 {
     Hit best;
     float bestDist = range;
-    const RayHit ph = m_physics.castBullet(from, from + dir * range, m_ignore);
+    std::vector<JPH::BodyID> ignore = m_ignore;
+    if (skipCar)
+        ignore.push_back(skipCar->vehicle->body());
+    const RayHit ph = m_physics.castBullet(from, from + dir * range, ignore);
     if (ph.hit) {
         best.hit = true;
         best.distance = bestDist = ph.fraction * range;
         best.point = ph.point;
         best.normal = ph.normal;
         best.body = ph.body;
+        best.surfaceTag = ph.surface;
     }
     // People standing (not physics bodies).
     size_t which = 0;
@@ -420,6 +430,8 @@ Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, flo
     }
     // Tyres: the car's physics shape is its body; wheels are checked here.
     for (const auto& c : m_cars.cars()) {
+        if (c.get() == skipCar)
+            continue;
         const glm::vec3 oc = from - c->current.position;
         const float along = -glm::dot(oc, dir);
         if (along < 0.0f || along > bestDist + 4.0f || glm::length(oc + dir * along) > 4.0f)
@@ -467,7 +479,7 @@ Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, flo
     return best;
 }
 
-void Combat::applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w, WeaponId id, bool melee)
+ImpactEvent& Combat::applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w, WeaponId id, bool melee, float scale)
 {
     ImpactEvent ev;
     ev.point = hit.point;
@@ -478,14 +490,14 @@ void Combat::applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w,
     JPH::BodyInterface& bi = m_physics.bodies();
     if (hit.dummy != SIZE_MAX) {
         ev.surface = Surface::Flesh;
-        const glm::vec3 push = dir * w.push + (melee ? glm::vec3(0.0f, w.push * 0.25f, 0.0f) : glm::vec3(0.0f));
-        ev.killed = m_dummies->hit(hit.dummy, hit.bone, w.damage, push, hit.point, melee);
+        const glm::vec3 push = dir * (w.push * scale) + (melee ? glm::vec3(0.0f, w.push * 0.25f, 0.0f) : glm::vec3(0.0f));
+        ev.killed = m_dummies->hit(hit.dummy, hit.bone, w.damage * scale, push, hit.point, melee);
         m_sinceHit = 0.0f;
         m_lastHitKilled = ev.killed;
     } else if (hit.person != 0 && m_targets) {
         ev.surface = Surface::Flesh;
-        const glm::vec3 push = dir * w.push + (melee ? glm::vec3(0.0f, w.push * 0.25f, 0.0f) : glm::vec3(0.0f));
-        ev.killed = m_targets->hit(hit.person, hit.bone, w.damage, push, hit.point, melee);
+        const glm::vec3 push = dir * (w.push * scale) + (melee ? glm::vec3(0.0f, w.push * 0.25f, 0.0f) : glm::vec3(0.0f));
+        ev.killed = m_targets->hit(hit.person, hit.bone, w.damage * scale, push, hit.point, melee);
         m_sinceHit = 0.0f;
         m_lastHitKilled = ev.killed;
     } else if (hit.car) {
@@ -537,14 +549,15 @@ void Combat::applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w,
             if (ev.surface == Surface::World)
                 ev.surface = Surface::CarBody;
         }
-        bi.AddImpulse(car.vehicle->body(), toJolt(dir * w.push * 3.0f), toJolt(hit.point));
+        bi.AddImpulse(car.vehicle->body(), toJolt(dir * (w.push * scale * 3.0f)), toJolt(hit.point));
     } else if (!hit.body.IsInvalid() && bi.GetMotionType(hit.body) == JPH::EMotionType::Dynamic) {
         ev.surface = Surface::Prop;
-        bi.AddImpulse(hit.body, toJolt(dir * w.push), toJolt(hit.point));
+        bi.AddImpulse(hit.body, toJolt(dir * (w.push * scale)), toJolt(hit.point));
     } else {
         ev.surface = Surface::World;
     }
     m_impacts.push_back(ev);
+    return m_impacts.back();
 }
 
 void Combat::fire(Player& player, const Car* playerCar)
@@ -585,6 +598,9 @@ void Combat::fire(Player& player, const Car* playerCar)
             m_shots.push_back(shot);
             continue;
         }
+        // Where the tracer and the flash point: the first thing along the bore line. The bullet
+        // itself is a real round (Ballistics.h): it drops, takes its time and goes on through
+        // whatever it can, landing in stepProjectiles.
         const Hit hit = traceBullet(muzzle, d, w.range);
         ShotEvent shot;
         shot.weapon = m_current;
@@ -595,8 +611,7 @@ void Combat::fire(Player& player, const Car* playerCar)
         if (p == 0)
             firstEnd = shot.end;
         m_shots.push_back(shot);
-        if (hit.hit)
-            applyHit(hit, d, w, m_current, false);
+        fireRound(m_current, muzzle, d, true, true, glm::length(m_aimPoint - muzzle));
     }
     --slot.magazine;
     m_cooldown = 60.0f / w.roundsPerMinute;
@@ -750,6 +765,7 @@ void Combat::afterPhysics(const Player& player)
     m_dummies->afterPhysics(player.feet());
     stepArrows(1.0f / 60.0f);
     stepOrdnance(1.0f / 60.0f);
+    stepProjectiles(1.0f / 60.0f);
 }
 
 std::vector<Detonation> Combat::takeDetonations() { return std::exchange(m_detonations, {}); }
@@ -966,6 +982,265 @@ void Combat::stepArrows(float dt)
         }
         ++i;
     }
+}
+
+// --- Real bullets (gunplay G1) ----------------------------------------------
+
+namespace {
+
+// The cm of flesh a bullet crosses through each part of a person.
+float fleshThicknessCm(int bone)
+{
+    switch (bone) {
+    case Pelvis:
+    case Spine:
+    case Chest: return 26.0f;
+    case Head: return 16.0f;
+    default: return 10.0f; // arms and legs
+    }
+}
+
+glm::vec3 tiltUp(const glm::vec3& d, float radians)
+{
+    if (radians == 0.0f)
+        return d;
+    glm::vec3 side = glm::cross(d, glm::vec3(0.0f, 1.0f, 0.0f));
+    if (glm::length(side) < 1e-4f)
+        return d;
+    side = glm::normalize(side);
+    const glm::vec3 up = glm::cross(side, d);
+    return glm::normalize(d * std::cos(radians) + up * std::sin(radians));
+}
+
+} // namespace
+
+float Combat::zeroOf(WeaponId id)
+{
+    float& z = m_zero[size_t(id)];
+    if (z < -1.0f + 1e-6f && z > -1.0f - 1e-6f)
+        z = zeroAngle(roundOf(id));
+    return z;
+}
+
+void Combat::fireRound(WeaponId weapon, const glm::vec3& muzzle, const glm::vec3& dir, bool fromPlayer, bool zeroed,
+                       float targetDistance)
+{
+    const RoundSpec& r = roundOf(weapon);
+    Projectile p;
+    p.weapon = weapon;
+    p.position = muzzle;
+    const glm::vec3 d = glm::normalize(dir);
+    // A gun sighted in at its zero shoots a touch high of the bore line so the falling bullet
+    // crosses the line of sight again there.
+    const float tilt = zeroOf(weapon) - r.sightHeightM / std::max(targetDistance, 0.5f);
+    p.velocity = (zeroed ? tiltUp(d, tilt) : d) * r.muzzleSpeed;
+    p.muzzleSpeed = r.muzzleSpeed;
+    p.fromPlayer = fromPlayer;
+    // First step at once: close shots land the same step the trigger is pulled.
+    if (advance(p, 1.0f / 60.0f)) {
+        p.fresh = true;
+        if (m_projectiles.size() < 512)
+            m_projectiles.push_back(p);
+    }
+}
+
+void Combat::stepProjectiles(float dt)
+{
+    for (size_t i = 0; i < m_projectiles.size();) {
+        Projectile& p = m_projectiles[i];
+        if (p.fresh) {
+            p.fresh = false; // its first step was taken as it left the barrel
+            ++i;
+            continue;
+        }
+        if (advance(p, dt)) {
+            ++i;
+        } else {
+            m_projectiles[i] = m_projectiles.back();
+            m_projectiles.pop_back();
+        }
+    }
+}
+
+SurfaceKind Combat::surfaceOf(const Hit& h, const glm::vec3& dir, float& thicknessCm) const
+{
+    thicknessCm = -1.0f;
+    if (h.dummy != SIZE_MAX || h.person != 0) {
+        thicknessCm = fleshThicknessCm(h.bone);
+        return SurfaceKind::Flesh;
+    }
+    if (h.car) {
+        if (h.tyre >= 0)
+            return SurfaceKind::Rubber;
+        // Glass or paint: the same look-up applyHit does.
+        const Car& car = *h.car;
+        const glm::vec3 local = glm::inverse(car.current.rotation) * (h.point - car.current.position);
+        const redline::MeshData& body = m_carModels[size_t(car.model)].body;
+        const glm::vec3 bodyLocal = local - body.origin;
+        for (const redline::Vertex& v : body.vertices)
+            if (redline::Material(int(v.material + 0.5f)) == redline::Material::CarGlass && glm::length(v.position - bodyLocal) < 0.14f)
+                return SurfaceKind::CarGlass;
+        return SurfaceKind::SheetMetal;
+    }
+    // A prop or the world: how thick is it here? Look for where the ray comes out.
+    const float probe = 1.5f;
+    const glm::vec3 in = h.point + dir * 0.004f;
+    const RayHit out = m_physics.castBulletThrough(in, in + dir * probe, m_ignore);
+    if (out.hit && out.backFace && out.body == h.body)
+        thicknessCm = (out.fraction * probe + 0.004f) * 100.0f;
+    if (!h.body.IsInvalid() && m_physics.bodies().GetMotionType(h.body) == JPH::EMotionType::Dynamic)
+        return SurfaceKind::Generic; // a loose prop (bin, crate, chair)
+    return surfaceOfMaterial(h.surfaceTag, thicknessCm);
+}
+
+bool Combat::advance(Projectile& p, float dt)
+{
+    const RoundSpec& r = roundOf(p.weapon);
+    const WeaponInfo& w = weaponInfo(p.weapon);
+    glm::vec3 from = p.position;
+    integrate(r, p, atmosphere, dt);
+    glm::vec3 to = p.position;
+    p.travelled += glm::length(to - from);
+    const Car* skipCar = p.ignoreCar ? m_cars.findById(p.ignoreCar) : nullptr;
+    for (int contact = 0; contact < 8; ++contact) {
+        glm::vec3 seg = to - from;
+        const float len = glm::length(seg);
+        if (len < 1e-4f)
+            break;
+        const glm::vec3 dir = seg / len;
+        Hit h = traceBullet(from, dir, len, skipCar);
+        // Coming out of someone it just went through: don't hit them again from the inside.
+        if (h.hit && h.distance < 0.5f &&
+            ((h.person != 0 && h.person == p.ignorePerson) || (h.dummy != SIZE_MAX && h.dummy + 1 == p.ignoreDummy))) {
+            from = h.point + dir * 0.35f;
+            p.ignorePerson = p.ignoreDummy = 0;
+            continue;
+        }
+        if (!h.hit)
+            break;
+        p.ignorePerson = p.ignoreDummy = 0;
+        const float speed = glm::length(p.velocity);
+        float thicknessCm = -1.0f;
+        const SurfaceKind kind = surfaceOf(h, dir, thicknessCm);
+        const SurfaceInfo& info = surfaceInfo(kind);
+        if (std::getenv("REDLINE_BALLISTICS_DEBUG"))
+            std::printf("[ballistics] %s hits %s at (%.1f %.1f %.1f) %.0f m/s, %.1f cm thick, person %u dummy %d car %d\n",
+                        weaponInfo(p.weapon).name, info.name, h.point.x, h.point.y, h.point.z, glm::length(p.velocity),
+                        thicknessCm, h.person, h.dummy == SIZE_MAX ? -1 : int(h.dummy), h.car ? int(h.car->id) : -1);
+        const float sq = std::clamp(-glm::dot(dir, h.normal), 0.0f, 1.0f);
+        const float grazingDeg = glm::degrees(std::asin(sq));
+        const float energyIn = energy(r, speed), muzzleEnergy = energy(r, r.muzzleSpeed);
+
+        // Glances off?
+        if (p.bounces < 2 && randomUnit() < ricochetChance(kind, grazingDeg)) {
+            ImpactEvent& ev = applyHit(h, dir, w, p.weapon, false, 0.15f * energyIn / muzzleEnergy);
+            ev.material = kind;
+            ev.ricochet = true;
+            ev.speed = speed;
+            const glm::vec3 along = dir + h.normal * sq;
+            const glm::vec3 t = glm::length(along) > 1e-4f ? glm::normalize(along) : dir;
+            const float leave = glm::radians(grazingDeg * (0.3f + 0.4f * randomUnit()));
+            glm::vec3 nd = glm::normalize(t * std::cos(leave) + h.normal * std::sin(leave));
+            const glm::vec3 side = glm::normalize(glm::cross(nd, h.normal) + glm::vec3(1e-4f));
+            nd = glm::normalize(nd + side * ((randomUnit() - 0.5f) * 0.12f));
+            const float newSpeed = speed * (0.65f + 0.25f * randomUnit());
+            p.velocity = nd * newSpeed;
+            p.tumbling = true;
+            ++p.bounces;
+            from = h.point + h.normal * 0.01f;
+            to = from + nd * std::max(0.02f, len - h.distance) * (newSpeed / std::max(speed, 1.0f));
+            p.position = to;
+            skipCar = nullptr;
+            p.ignoreCar = 0;
+            continue;
+        }
+
+        // Goes through? Spend the penetration budget on what's in the way.
+        const bool flesh = kind == SurfaceKind::Flesh;
+        const bool solid = thicknessCm > info.maxThicknessCm;
+        float through = thicknessCm >= 0.0f ? thicknessCm : info.defaultThicknessCm;
+        float cost = info.costPerCm * through;
+        if (kind == SurfaceKind::SheetMetal || kind == SurfaceKind::CarGlass) {
+            // Into a car: the panel, the cabin, and the far side's panel (or the engine block).
+            cost = info.costPerCm * info.defaultThicknessCm + surfaceInfo(SurfaceKind::SheetMetal).costPerCm * 0.08f;
+            if (h.car) {
+                const CarModelData& m = m_carModels[size_t(h.car->model)];
+                const glm::vec3 local = glm::inverse(h.car->current.rotation) * (h.point - h.car->current.position) - m.center;
+                if (local.z > m.halfExtents.z * 0.4f && local.y < m.halfExtents.y * 0.4f)
+                    cost += 60.0f; // the engine block: stops pistols and most rifles
+            }
+            through = 1.0f;
+        }
+        if (flesh && r.expands)
+            cost *= 2.2f; // a hollow point or soft point mushrooms: it stays in
+        if (p.tumbling)
+            cost *= 1.6f;
+        const float budget = penetrationBudget(r, speed, p.budgetScale);
+        const float newSpeed = (solid || kind == SurfaceKind::Rubber) ? 0.0f : speedAfter(speed, budget, cost);
+        const bool goesOn = newSpeed > 45.0f;
+        // What the hit does: a person takes the energy left in them (all of it if the bullet
+        // stays; a tumbling or mushrooming round tears more), anything else is shoved by it.
+        // A person or an animal: the weapons' damage numbers are tuned for a round at the muzzle,
+        // so they hold full until it has lost 15% of its speed, then scale with it (a spent round far
+        // off does less); a round that
+        // yaws after a wall or a ricochet tears a bigger wound.
+        float scale = energyIn / muzzleEnergy;
+        if (flesh)
+            scale = std::min(1.0f, speed / (0.85f * std::max(r.muzzleSpeed, 1.0f))) * (p.tumbling ? 1.3f : 1.0f);
+        ImpactEvent& ev = applyHit(h, dir, w, p.weapon, false, scale);
+        ev.material = kind;
+        ev.speed = speed;
+        ev.pierced = goesOn;
+        if (!goesOn)
+            return false;
+
+        // Out the far side, a little off line, slower and maybe yawing.
+        const glm::vec3 exitPoint = h.point + dir * (through * 0.01f);
+        if (!flesh && !h.car && thicknessCm >= 0.0f) {
+            ImpactEvent ex;
+            ex.surface = ev.surface;
+            ex.material = kind;
+            ex.point = exitPoint;
+            ex.normal = dir;
+            ex.direction = dir;
+            ex.weapon = p.weapon;
+            ex.exit = true;
+            ex.speed = newSpeed;
+            m_impacts.push_back(ex);
+        }
+        const float deflect = glm::radians(info.deflectDeg) * randomUnit();
+        glm::vec3 nd = dir;
+        if (deflect > 0.0f) {
+            glm::vec3 a = glm::cross(dir, glm::vec3(0.0f, 1.0f, 0.0f));
+            if (glm::length(a) < 1e-3f)
+                a = glm::vec3(1.0f, 0.0f, 0.0f);
+            a = glm::normalize(a);
+            const glm::vec3 b = glm::cross(a, dir);
+            const float spin = randomUnit() * 6.2831853f;
+            nd = glm::normalize(dir * std::cos(deflect) + (a * std::cos(spin) + b * std::sin(spin)) * std::sin(deflect));
+        }
+        if (cost > budget * 0.4f)
+            p.tumbling = true;
+        p.budgetScale *= 0.97f; // deformed a little by each thing it goes through
+        ++p.pierced;
+        p.velocity = nd * newSpeed;
+        if (h.car) {
+            p.ignoreCar = h.car->id;
+            skipCar = h.car;
+        }
+        if (flesh) {
+            p.ignorePerson = h.person;
+            p.ignoreDummy = h.dummy != SIZE_MAX ? uint32_t(h.dummy) + 1u : 0u;
+        }
+        const float left = std::max(0.02f, len - h.distance - through * 0.01f);
+        from = exitPoint + nd * 0.003f;
+        to = from + nd * left * (newSpeed / std::max(speed, 1.0f));
+        p.position = to;
+        if (p.pierced > 6)
+            return false;
+    }
+    const float v = glm::length(p.velocity);
+    return v > 45.0f && p.age < 3.0f && p.position.y > -60.0f;
 }
 
 } // namespace sandbox::combat
