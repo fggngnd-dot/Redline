@@ -14,7 +14,8 @@ class RangeAllocator {
 public:
     static constexpr uint64_t kInvalid = ~uint64_t(0);
 
-    explicit RangeAllocator(uint64_t size = 0) { reset(size); }
+    RangeAllocator() = default;
+    explicit RangeAllocator(uint64_t size) { reset(size); }
 
     void reset(uint64_t size)
     {
