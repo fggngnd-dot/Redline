@@ -1056,7 +1056,10 @@ float furCoverage(float2 uv, float len, float h, float wet, float dist, out floa
     float2 f = frac(q) - 0.5;
     float2 off = (float2(hash12(id), hash12(id + 17.31)) - 0.5) * 0.45;
     float hairLen = lerp(0.5, 1.0, hash12(id + 5.13)) * lerp(0.7, 1.0, clump) * lerp(1.0, 0.72, wet);
-    tone = lerp(0.8 + 0.38 * hash12(id + 9.71), 1.0, smoothstep(6.0, 22.0, dist));
+    // Hairs finer than ~2 pixels would shimmer into moire: their tones blend to the average.
+    float2 px = fwidth(uv) / cell;
+    float fine = smoothstep(0.3, 0.8, max(px.x, px.y));
+    tone = lerp(0.8 + 0.38 * hash12(id + 9.71), 1.0, max(fine, smoothstep(6.0, 22.0, dist)));
     float nearCoat = 1.0 - smoothstep(14.0, 24.0, dist);       // shells are only drawn close up
     shade = h > 0.0 ? lerp(0.42, 1.0, h) : lerp(1.0, 0.5, nearCoat);
     if (h <= 0.0) return 1.0;
@@ -2104,8 +2107,10 @@ LitOut LitPS(LitVSOut i)
             // Fur: light wraps round and scatters through the coat (soft terminator,
             // a fuzzy glow at the rim), with a dull sheen running across the hairs,
             // which stand a little off the skin (Kajiya-Kay on the tilted strand).
-            float3 T = strandT - N * dot(strandT, N);
-            T = dot(T, T) > 1e-12 ? normalize(T) : float3(0.0, 1.0, 0.0);
+            // The hair's direction: down the coat as it hangs (the smooth normal's own slope,
+            // so the sheen flows across the body instead of banding with its triangles).
+            float3 T = float3(0.0, -1.0, 0.0) - N * (-N.y);
+            T = dot(T, T) > 1e-6 ? normalize(T) : normalize(strandT - N * dot(strandT, N) + float3(1e-4, 0.0, 0.0));
             T = normalize(T + N * (0.35 + 0.5 * furH));
             float wrap = saturate((NdotLraw + 0.55) / 1.55);
             float t1 = dot(T, H);

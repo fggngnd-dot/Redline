@@ -567,8 +567,15 @@ private:
                 const glm::vec3 c = 0.5f * ((2.0f * p1.center) + (-p0.center + p2.center) * t +
                                             (2.0f * p0.center - 5.0f * p1.center + 4.0f * p2.center - p3.center) * t2 +
                                             (-p0.center + 3.0f * p1.center - 3.0f * p2.center + p3.center) * t3);
-                const float sm = smooth01(t);
-                out.push_back({c, glm::mix(p1.ra, p2.ra, sm), glm::mix(p1.rb, p2.rb, sm), glm::mix(p1.color, p2.color, t)});
+                // Radii follow the same smooth curve (a smoothstep between each pair of rings
+                // left a step at every original ring: terraces down a neck), kept from
+                // overshooting past their neighbours so nothing pinches to nothing.
+                auto curve = [&](float r0, float r1, float r2, float r3) {
+                    const float v = 0.5f * ((2.0f * r1) + (-r0 + r2) * t + (2.0f * r0 - 5.0f * r1 + 4.0f * r2 - r3) * t2 +
+                                            (-r0 + 3.0f * r1 - 3.0f * r2 + r3) * t3);
+                    return std::clamp(v, std::min(r1, r2) * 0.97f, std::max(r1, r2) * 1.03f);
+                };
+                out.push_back({c, curve(p0.ra, p1.ra, p2.ra, p3.ra), curve(p0.rb, p1.rb, p2.rb, p3.rb), glm::mix(p1.color, p2.color, t)});
             }
         }
         out.push_back(rings.back());
@@ -1667,8 +1674,12 @@ private:
             m[3] = glm::vec4(-m_sk.joint(b), 1.0f);
             out.inverseBind[size_t(b)] = m;
         }
+        m_furRadius.assign(verts.size(), 0.0f);
+        m_furBase = verts.data();
         for (const PartRange& part : m_parts) {
-            const FurFrame frame = furFrame(part);
+            FurFrame frame = furFrame(part);
+            if (frame.fur)
+                furSlices(frame, verts, part.first, part.last);
             glm::vec3 eyeCentre(0.0f);
             float eyeRadius = 0.01f;
             if (part.part == Part::Eye && part.last > part.first) {
@@ -1725,7 +1736,49 @@ private:
                 out.weights[i] = sw;
             }
         }
+        furSeam(out);
         return out;
+    }
+
+    // Where a ring's hair grid comes round underneath, v jumps from +pi r to -pi r: a
+    // triangle across the jump would squeeze the whole grid into itself. Those triangles
+    // get their own copies of the far-side corners, carried on round past +pi instead.
+    void furSeam(redline::SkinnedMeshData& out) const
+    {
+        auto& verts = out.bindPose.vertices;
+        auto& idx = out.bindPose.indices;
+        const size_t original = verts.size();
+        std::vector<int64_t> copyOf(original, -1);
+        const float kPi = 3.14159265f;
+        for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+            float lo = 1e9f, hi = -1e9f;
+            bool furred = true;
+            for (int k = 0; k < 3; ++k) {
+                const size_t i = idx[t + size_t(k)];
+                if (i >= original || m_furRadius[i] <= 0.0f) {
+                    furred = false;
+                    break;
+                }
+                const float a = verts[i].uv.y / m_furRadius[i];
+                lo = std::min(lo, a);
+                hi = std::max(hi, a);
+            }
+            if (!furred || hi - lo < kPi)
+                continue;
+            for (int k = 0; k < 3; ++k) {
+                const size_t i = idx[t + size_t(k)];
+                if (verts[i].uv.y >= 0.0f)
+                    continue;
+                if (copyOf[i] < 0) {
+                    redline::Vertex v = verts[i];
+                    v.uv.y += 2.0f * kPi * m_furRadius[i];
+                    copyOf[i] = int64_t(verts.size());
+                    verts.push_back(v);
+                    out.weights.push_back(out.weights[i]);
+                }
+                idx[t + size_t(k)] = uint32_t(copyOf[i]);
+            }
+        }
     }
 
     // Fur (wildlife W1): which parts grow hair, how long, and which way it lies. Each part
@@ -1737,7 +1790,50 @@ private:
         float scale = 0.0f;              // share of the species' coat length
         glm::vec3 origin{0.0f}, axis{0.0f, 0.0f, -1.0f}, up{0.0f, 1.0f, 0.0f}, side{1.0f, 0.0f, 0.0f};
         bool leg = false;
+        // The flesh's middle in slices along the axis (every sliceStep metres from sliceStart).
+        std::vector<glm::vec3> sliceCentre;
+        float sliceStart = 0.0f, sliceStep = 0.02f;
     };
+
+    void furSlices(FurFrame& f, const std::vector<redline::Vertex>& verts, size_t first, size_t last) const
+    {
+        if (last <= first)
+            return;
+        float lo = 1e9f, hi = -1e9f;
+        for (size_t i = first; i < last; ++i) {
+            const float u = glm::dot(verts[i].position - f.origin, f.axis);
+            lo = std::min(lo, u);
+            hi = std::max(hi, u);
+        }
+        f.sliceStep = std::max(0.01f, (hi - lo) / 48.0f);
+        f.sliceStart = lo;
+        const size_t n = size_t((hi - lo) / f.sliceStep) + 1;
+        std::vector<glm::vec3> sum(n, glm::vec3(0.0f));
+        std::vector<float> count(n, 0.0f);
+        for (size_t i = first; i < last; ++i) {
+            const float u = glm::dot(verts[i].position - f.origin, f.axis);
+            const size_t k = std::min(n - 1, size_t((u - lo) / f.sliceStep));
+            sum[k] += verts[i].position;
+            count[k] += 1.0f;
+        }
+        f.sliceCentre.assign(n, f.origin);
+        glm::vec3 lastGood = f.origin;
+        bool any = false;
+        for (size_t k = 0; k < n; ++k)
+            if (count[k] > 0.0f) {
+                lastGood = sum[k] / count[k];
+                any = true;
+                f.sliceCentre[k] = lastGood;
+            } else {
+                f.sliceCentre[k] = any ? lastGood : f.origin;
+            }
+        // Empty slices before the first filled one take its centre.
+        for (size_t k = n; k-- > 0;)
+            if (count[k] > 0.0f)
+                lastGood = f.sliceCentre[k];
+            else if (k + 1 < n && count[k + 1] <= 0.0f && !any)
+                f.sliceCentre[k] = lastGood;
+    }
 
     FurFrame furFrame(const PartRange& part) const
     {
@@ -1847,11 +1943,23 @@ private:
             return; // too short to show as hair: sleek coat
         const glm::vec3 d = v.position - f.origin;
         const float u = glm::dot(d, f.axis);
-        const glm::vec3 across = d - f.axis * u;
+        // Round the part's own middle at this point along it (the bone can run off to one
+        // side of the flesh: a neck's along its top), so the hair grid is even all round.
+        glm::vec3 centre = f.origin + f.axis * u;
+        if (!f.sliceCentre.empty()) {
+            const float x = std::clamp((u - f.sliceStart) / f.sliceStep, 0.0f, float(f.sliceCentre.size() - 1));
+            const size_t i0 = size_t(x), i1 = std::min(i0 + 1, f.sliceCentre.size() - 1);
+            centre = glm::mix(f.sliceCentre[i0], f.sliceCentre[i1], x - float(i0));
+            centre -= f.axis * glm::dot(centre - (f.origin + f.axis * u), f.axis);
+        }
+        const glm::vec3 across = v.position - centre;
         const float r = std::max(glm::length(across), 0.01f);
-        const float angle = std::atan2(glm::dot(across, f.side), glm::dot(across, f.up)); // 0 on top, +-pi underneath
+        // Round from the top (0 on top, +-pi underneath, where furSeam() splits the triangles
+        // that straddle the jump so none of them squeezes the whole way round into a streak).
+        const float angle = std::atan2(glm::dot(across, f.side), glm::dot(across, f.up));
         v.material = float(Material::Fur);
         v.uv = {u, angle * r};
+        m_furRadius[&v - m_furBase] = r;
         v.layer = redline::furLayer(std::min(length, 0.4f));
     }
 
@@ -1874,6 +1982,9 @@ private:
     const AnimalSkeleton& m_sk;
     const SpeciesInfo& m_s;
     bool m_detailed;
+    // Fur seams: each furred vertex's distance round from its part's middle (0 = no fur).
+    mutable std::vector<float> m_furRadius;
+    const redline::Vertex* m_furBase = nullptr;
     MeshBuilder m_mb;
     size_t m_start = 0;
     std::vector<PartRange> m_parts;

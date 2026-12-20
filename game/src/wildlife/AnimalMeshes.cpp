@@ -6,6 +6,8 @@
 #include <redline/MeshBuilder.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -397,6 +399,13 @@ void AnimalMeshes::draw(const WildlifeSystem& w, float blend, const glm::vec3& v
             }
             redline::Bounds bounds;
             redline::skinVertices(skin, m_bones, m_vertices, bounds);
+            static const char* furDebug = std::getenv("REDLINE_FUR"); // "off": plain coats (to compare)
+            if (furDebug && std::strcmp(furDebug, "off") == 0)
+                for (redline::Vertex& v : m_vertices)
+                    if (int(v.material + 0.5f) == int(redline::Material::Fur)) {
+                        v.material = float(redline::Material::Plain);
+                        v.layer = -1.0f;
+                    }
             if (a.skinned) // the pelt's been taken: what's left is meat
                 for (redline::Vertex& v : m_vertices) {
                     if (v.color.r + v.color.g + v.color.b > 0.25f || v.color.r > 0.1f)
@@ -413,7 +422,9 @@ void AnimalMeshes::draw(const WildlifeSystem& w, float blend, const glm::vec3& v
         // Fur shells: the same skinned body drawn again, pushed out layer by layer (the
         // shader keeps only the hairs that reach each layer). Most layers right up close.
         const SpeciesInfo& info = species(a.species);
-        if (detailed && !a.skinned && info.furLength > 0.0f && furShells > 0 && it.dist < furDistance) {
+        static const char* furShellDebug = std::getenv("REDLINE_FUR"); // "noshells": the undercoat only
+        const bool shellsOn = !furShellDebug || (std::strcmp(furShellDebug, "noshells") != 0 && std::strcmp(furShellDebug, "off") != 0);
+        if (shellsOn && detailed && !a.skinned && info.furLength > 0.0f && furShells > 0 && it.dist < furDistance) {
             const float nearness = 1.0f - std::clamp((it.dist - 4.0f) / std::max(furDistance - 4.0f, 1.0f), 0.0f, 1.0f);
             const int layers = std::max(3, int(std::round(float(furShells) * (0.3f + 0.7f * nearness))));
             const float share = coatShare(info, winter);
