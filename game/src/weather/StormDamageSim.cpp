@@ -286,6 +286,34 @@ void Simulation::stormObstacles(std::vector<TrafficObstacle>& out) const
         o.stalled = true;
         out.push_back(o);
     }
+    // Floods (SD4): drivers stop short of water deeper than about a hubcap
+    // ("turn around, don't drown"), nearest first, a block of 8 m at a time.
+    if (m_floods && m_floods->active()) {
+        const weather::FloodField& F = *m_floods;
+        const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+        std::vector<std::pair<float, glm::vec2>> deep;
+        for (int z = 1; z < weather::FloodField::kN; z += 4)
+            for (int x = 1; x < weather::FloodField::kN; x += 4) {
+                const weather::FloodBed k = F.kind(x, z);
+                if (k != weather::FloodBed::Street && k != weather::FloodBed::Trench)
+                    continue;
+                float d = 0.0f;
+                for (int j = 0; j < 4; ++j)
+                    d = std::max(d, F.depth(x + (j & 1) * 2 - 1, z + (j >> 1) * 2 - 1 + 1));
+                if (d < 0.28f)
+                    continue;
+                const glm::vec2 c = F.origin() + glm::vec2(float(x) + 1.0f, float(z) + 1.0f) * weather::FloodField::kCell;
+                deep.push_back({glm::length(c - glm::vec2(me.x, me.z)), c});
+            }
+        std::sort(deep.begin(), deep.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (size_t i = 0; i < deep.size() && i < 64; ++i) {
+            TrafficObstacle o;
+            o.position = deep[i].second;
+            o.halfLength = o.halfWidth = 4.2f;
+            o.stalled = true;
+            out.push_back(o);
+        }
+    }
 }
 
 // Lightning (SD3): people and cars as targets; what a strike does to them,

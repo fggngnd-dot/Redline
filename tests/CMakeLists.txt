@@ -153,6 +153,9 @@ add_executable(RedlineLightningChecks LightningChecks.cpp)
 target_link_libraries(RedlineLightningChecks PRIVATE RedlineGame)
 add_executable(RedlineHailChecks HailChecks.cpp)
 target_link_libraries(RedlineHailChecks PRIVATE RedlineGame)
+# Storm damage SD4: flash floods (the water grid, drains, pumps, sewers; cars, wading).
+add_executable(RedlineFloodChecks FloodChecks.cpp)
+target_link_libraries(RedlineFloodChecks PRIVATE RedlineGame)
 add_executable(RedlineWinterChecks WinterChecks.cpp)
 target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 # Winter S5: ice on the lake, the harbours and the river (growth, loads,

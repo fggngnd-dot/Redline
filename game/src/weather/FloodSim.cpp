@@ -1,0 +1,262 @@
+// Flash floods in the game (storm damage SD4): the flood grid's ground, what the
+// water does to cars (they float, drift, drown their engines, fill up) and to
+// people (wading, swept off their feet, swimming), and the traffic stopping short of it.
+
+#include "Simulation.h"
+
+#include "Island.h"
+#include "roads/RoadNetwork.h"
+#include "water/BoatHull.h"
+
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+
+namespace sandbox {
+
+namespace {
+
+JPH::Vec3 toJ(const glm::vec3& v) { return JPH::Vec3(v.x, v.y, v.z); }
+
+float smooth(float a, float b, float x)
+{
+    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// The sea, with any flood water lying deeper than it on top: what a swimmer or a
+// boat floats in.
+struct FloodWater final : water::WaterSampler {
+    water::WaterSampler* sea = nullptr;
+    const weather::FloodField* flood = nullptr;
+    float height(glm::vec2 xz) override
+    {
+        float h = sea ? sea->height(xz) : kWaterLevel;
+        if (flood && flood->depthAt(xz) > weather::FloodField::kShow)
+            h = std::max(h, flood->levelAt(xz));
+        return h;
+    }
+    glm::vec3 velocity(glm::vec2 xz) override
+    {
+        if (flood && flood->depthAt(xz) > weather::FloodField::kShow) {
+            const glm::vec2 v = flood->flowAt(xz);
+            return {v.x, 0.0f, v.y};
+        }
+        return sea ? sea->velocity(xz) : glm::vec3(0.0f);
+    }
+};
+
+struct CarBox {
+    glm::vec3 lo{-0.9f, 0.2f, -2.2f}, hi{0.9f, 1.45f, 2.2f};
+};
+
+} // namespace
+
+void Simulation::stepFloods()
+{
+    if (!m_floods) {
+        m_floods = std::make_unique<weather::FloodField>();
+        m_floodBlocks.clear();
+    }
+    weather::FloodField& F = *m_floods;
+    if (!F.ground) {
+        F.ground = [this](glm::vec2 p) {
+            weather::FloodGround g;
+            const World& W = *m_world;
+            const float terrain = W.groundHeight(p);
+            const roads::RoadNetwork& roads = W.roads();
+            const bool dry = roads.dryBelowSea(p);
+            // The block this is in (sidewalk and lots stand a kerb above the street).
+            const int bx = W.blockX(p.x), bz = W.blockZ(p.y);
+            const uint64_t key = (uint64_t(uint32_t(bx)) << 32) | uint32_t(bz);
+            auto it = m_floodBlocks.find(key);
+            if (it == m_floodBlocks.end()) {
+                if (m_floodBlocks.size() > 4096)
+                    m_floodBlocks.clear();
+                glm::vec4 r(1e9f, 1e9f, -1e9f, -1e9f);
+                if (W.blockKind(bx, bz) == BlockKind::Urban) {
+                    const BlockPlan plan = W.planBlock(bx, bz);
+                    r = glm::vec4(plan.x0, plan.z0, plan.x1, plan.z1);
+                }
+                it = m_floodBlocks.emplace(key, r).first;
+            }
+            const glm::vec4& r = it->second;
+            const bool inBlock = p.x > r.x && p.x < r.z && p.y > r.y && p.y < r.w;
+            // What is really there: the collision, looked at from a few metres over the
+            // ground down (under a viaduct's deck, not on it; a trench's floor under a street slab).
+            const float top = std::max(terrain, 0.0f) + (dry ? -2.0f : 3.0f);
+            const redline::physics::RayHit hit = m_physics->castRay({p.x, top, p.y}, {p.x, terrain - 40.0f, p.y}, true);
+            if (hit.hit)
+                g.height = hit.point.y;
+            else
+                g.height = terrain + (inBlock ? W.settings().kerbHeight : 0.0f);
+            // The lake, the harbour, a river or a tarn: water that holds its own level
+            // (not a trench's floor, dug below the lake's level but dry behind its walls).
+            float inland = 0.0f;
+            if (W.island().inlandWater(p, &inland) && inland > g.height) {
+                g.kind = weather::FloodBed::Lake;
+                g.level = inland;
+                return g;
+            }
+            if (!dry && g.height < kWaterLevel - 0.05f && !roads.trenchNear(p, 60.0f)) {
+                g.kind = weather::FloodBed::Lake;
+                g.level = kWaterLevel;
+                return g;
+            }
+            if (dry || (g.height < -1.5f && roads.trenchNear(p, 30.0f)))
+                g.kind = weather::FloodBed::Trench;
+            else if (inBlock)
+                g.kind = weather::FloodBed::Paved;
+            else if (roads.inStreetStrip(p) || roads.onCorridor(p, 0.0f))
+                g.kind = weather::FloodBed::Street;
+            else if (W.blockKind(bx, bz) == BlockKind::Urban)
+                g.kind = weather::FloodBed::Paved;
+            else
+                g.kind = weather::FloodBed::Ground;
+            if (!hit.hit)
+                g.kind = weather::FloodBed::Unknown;
+            return g;
+        };
+        F.pumpsPowered = [this](glm::vec2 p) { return !m_grid || m_grid->powered(p); };
+    }
+    const glm::vec3 focus3 = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    F.enabled = stormDamageEnabled;
+    F.step(kStep, *m_weather, {focus3.x, focus3.z});
+
+    // The swimmer (and boats) float in the flood where it is deeper than the sea.
+    if (F.active()) {
+        if (!m_floodWater)
+            m_floodWater = std::make_unique<FloodWater>();
+        auto* fw = static_cast<FloodWater*>(m_floodWater.get());
+        fw->sea = m_sea.get();
+        fw->flood = &F;
+        m_player->water = fw;
+        const glm::vec3 f = m_player->feet();
+        if (F.depthAt({f.x, f.z}) > weather::FloodField::kShow)
+            m_player->swimBottom = std::max(m_player->swimBottom, F.levelAt({f.x, f.z}) - F.depthAt({f.x, f.z}));
+    }
+    if (!F.active()) {
+        m_carFlooded.clear();
+        return;
+    }
+
+    // People in it: wading slows you (knee deep about a third, waist deep to a crawl);
+    // fast water knocks you down (depth x speed past ~0.6 m2/s takes an adult's feet).
+    {
+        const glm::vec3 f = m_player->feet();
+        const float d = F.depthAt({f.x, f.z});
+        if (d > 0.08f && m_player->state() == Player::State::OnFoot) {
+            Player::BodyMods& mods = m_player->body;
+            mods.speed *= 1.0f - 0.75f * smooth(0.08f, 1.0f, d);
+            if (d > 0.35f)
+                mods.canSprint = false;
+            if (d > 0.6f)
+                mods.canJump = false;
+            const glm::vec2 v = F.flowAt({f.x, f.z});
+            const float hv = d * glm::length(v);
+            static float sweptFor = 0.0f;
+            sweptFor = hv > 0.6f ? sweptFor + kStep : 0.0f;
+            if (sweptFor > 0.8f) {
+                sweptFor = 0.0f;
+                const glm::vec2 dir = glm::normalize(v);
+                m_player->knockDown(glm::vec3(dir.x, 0.15f, dir.y) * (2.0f + 2.0f * hv));
+            }
+        }
+    }
+
+    // Cars: buoyancy at the four corners, the current dragging the hull, water into
+    // the cabin, and an engine that breathes water drowns (hydrolock, for good).
+    static std::unordered_map<int, CarBox> boxes;
+    JPH::BodyInterface& bi = m_physics->bodies();
+    for (const auto& car : m_cars->cars()) {
+        if (!car->vehicle)
+            continue;
+        const glm::vec3 pos = car->current.position;
+        if (!F.covers({pos.x, pos.z}))
+            continue;
+        if (F.depthAt({pos.x, pos.z}) < 0.08f && m_carFlooded.find(car->id) == m_carFlooded.end())
+            continue;
+        auto bit = boxes.find(car->model);
+        if (bit == boxes.end()) {
+            CarBox b;
+            const auto& hull = car->vehicle->settings().hullPoints;
+            if (!hull.empty()) {
+                b.lo = glm::vec3(1e9f), b.hi = glm::vec3(-1e9f);
+                for (const glm::vec3& h : hull)
+                    b.lo = glm::min(b.lo, h), b.hi = glm::max(b.hi, h);
+            }
+            bit = boxes.emplace(car->model, b).first;
+        }
+        const CarBox& box = bit->second;
+        const glm::quat rot = car->current.rotation;
+        const glm::vec3 size = box.hi - box.lo;
+        float& cabin = m_carFlooded[car->id];
+        float wetSum = 0.0f;
+        const float corner = size.x * size.z * 0.25f * 0.8f; // footprint per corner (a car isn't a box)
+        const float mass = car->vehicle->settings().mass;
+        const float bodyH = std::max(size.y - std::max(box.lo.y, 0.0f), 0.6f);
+        for (int c = 0; c < 4; ++c) {
+            const glm::vec3 local((c & 1) ? box.hi.x * 0.8f : box.lo.x * 0.8f, box.lo.y, (c & 2) ? box.hi.z * 0.75f : box.lo.z * 0.75f);
+            const glm::vec3 w = pos + rot * local;
+            const float level = F.levelAt({w.x, w.z});
+            const float under = level - w.y; // how deep the floor pan is under the water
+            if (under <= 0.0f)
+                continue;
+            const float sub = std::min(under, bodyH);
+            wetSum += sub;
+            // Air in the body keeps it up until the cabin fills; then only the metal, glass and
+            // tyres displace anything (a few percent of the outline).
+            const float air = 1.0f - 0.94f * cabin;
+            const float lift = 1000.0f * 9.81f * corner * sub * air;
+            bi.AddForce(car->vehicle->body(), JPH::Vec3(0.0f, std::min(lift, mass * 9.81f * 0.6f), 0.0f), toJ(w));
+        }
+        const float wet = wetSum * 0.25f;
+        if (wet <= 0.0f) {
+            cabin = std::max(0.0f, cabin - kStep / 600.0f); // drains out (slowly) back on dry ground
+            if (cabin <= 0.0f)
+                m_carFlooded.erase(car->id);
+            continue;
+        }
+        // Water in through the door seals once it's over the sills.
+        // (A car afloat fills in a minute or three, settles, and sinks nose first.)
+        const float sill = 0.2f;
+        if (wet > sill)
+            cabin = std::min(1.0f, cabin + kStep * (wet - sill) / 30.0f);
+        // Drag: the hull against the water moving past it (both ways: the current pushes
+        // a floating car, and driving in fast throws up a bow wave that stops you hard).
+        const glm::vec3 v3 = car->vehicle->state().velocity;
+        const glm::vec2 flow = F.flowAt({pos.x, pos.z});
+        const glm::vec2 rel = flow - glm::vec2(v3.x, v3.z);
+        const float rs = glm::length(rel);
+        if (rs > 0.01f) {
+            const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
+            const glm::vec2 f2 = glm::normalize(glm::vec2(fwd.x, fwd.z) + glm::vec2(1e-6f, 0.0f));
+            const float along = std::abs(glm::dot(rel / rs, f2));
+            const float area = glm::mix(size.z, size.x, along) * std::min(wet, bodyH);
+            const glm::vec2 drag = 0.5f * 1000.0f * 1.05f * area * rs * rel;
+            const float cap = mass * 12.0f; // never more than stops it in a step or two
+            const float dl = glm::length(drag);
+            const glm::vec2 df = dl > cap ? drag * (cap / dl) : drag;
+            bi.AddForce(car->vehicle->body(), JPH::Vec3(df.x, 0.0f, df.y), toJ(pos + glm::vec3(0.0f, 0.4f, 0.0f)));
+        }
+        // The air intake sits ~0.5-0.7 m up behind the grille: water there with the
+        // engine turning and it's done.
+        if (car->driven && car->vehicle->enginePower() > 0.0f) {
+            const glm::vec3 nose = pos + rot * glm::vec3(0.0f, box.lo.y, box.hi.z * 0.7f);
+            const float atNose = F.levelAt({nose.x, nose.z}) - nose.y; // over the bottom of the body at the grille
+            const float intake = 0.45f; // the intake's mouth, ~0.45 m over the body's underside (higher on trucks: their bodies sit higher)
+            const float speed = glm::length(glm::vec2(v3.x, v3.z));
+            // A bow wave at speed lifts the water at the grille.
+            const float bow = std::min(0.35f, speed * speed * 0.012f);
+            if (atNose + bow > intake) {
+                car->vehicle->setEnginePower(0.0f);
+                m_drownedEngines.push_back(car->id);
+            }
+        }
+    }
+}
+
+} // namespace sandbox

@@ -36,6 +36,7 @@
 #include "weather/WeatherSystem.h"
 #include "weather/StormDamage.h"
 #include "weather/Hail.h"
+#include "weather/Floods.h"
 #include "water/Boats.h"
 #include "water/WaterSystem.h"
 #include <redline/physics/CollisionStreamer.h>
@@ -360,6 +361,13 @@ public:
     // Storm damage (weather/StormDamage.h): trees, poles and wires the wind brings down.
     weather::StormDamage& stormDamage() { return *m_storm; }
     const weather::StormDamage& stormDamage() const { return *m_storm; }
+    // Flash floods (SD4): the water lying round the player.
+    weather::FloodField& floods() { return *m_floods; }
+    const weather::FloodField& floods() const { return *m_floods; }
+    // Cars whose engines drowned since the last call (sucked water in: hydrolock).
+    std::vector<uint32_t> takeDrownedEngines() { std::vector<uint32_t> v; v.swap(m_drownedEngines); return v; }
+    // How much of a car's cabin is full of water (0..1).
+    float carFlooded(uint32_t carId) const { const auto it = m_carFlooded.find(carId); return it == m_carFlooded.end() ? 0.0f : it->second; }
     // What the storms did since the last call (sounds, sparks, messages).
     std::vector<weather::StormEvent> takeStormEvents() { return std::exchange(m_stormEvents, {}); }
     // Tornado touchdowns, warnings and sirens since the last call (the phone's alerts, the HUD, the sounds).
@@ -476,6 +484,12 @@ private:
     std::vector<weather::CarTop> m_carTops;
     float m_hailFlush = 0.0f, m_hailOnMe = 0.0f, m_hailShockIn = 0.0f, m_hailGlassIn = 0.0f, m_tornadoBuildIn = 0.0f;
     uint32_t m_hailRng = 0x4A11u;
+    std::unique_ptr<weather::FloodField> m_floods;
+    std::unique_ptr<water::WaterSampler> m_floodWater; // the sea, or a flood's water where it is deeper
+    std::unordered_map<uint32_t, float> m_carFlooded;
+    std::unordered_map<uint64_t, glm::vec4> m_floodBlocks;
+    std::vector<uint32_t> m_drownedEngines;
+    void stepFloods();
     std::unordered_map<uint32_t, float> m_tornadoKnocked; // pedestrian id -> game time knocked down by the wind
     float m_tornadoShockIn = 0.0f, m_tornadoHurt = 0.0f;
     void stepTornadoes();

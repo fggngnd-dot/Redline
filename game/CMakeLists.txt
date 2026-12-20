@@ -168,6 +168,8 @@ add_library(RedlineGame STATIC
     src/weather/Felled.cpp
     src/weather/StormDamage.cpp
     src/weather/StormDamageSim.cpp
+    src/weather/Floods.cpp
+    src/weather/FloodSim.cpp
     src/weather/StormDamageView.cpp
     src/weather/Tornadoes.cpp
     src/weather/Lightning.cpp

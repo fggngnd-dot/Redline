@@ -1670,6 +1670,7 @@ void Simulation::step(const SimInput& rawInput)
         const glm::vec3 f = m_player->feet();
         m_player->swimBottom = m_world->groundHeight({f.x, f.z});
     }
+    stepFloods(); // after the body's mods (wading slows on top) and the sea (floods float a swimmer too)
     m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time));
     stepFight(input, m_fightGrab, false);
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
@@ -2364,6 +2365,9 @@ void Simulation::makeDestruction()
     m_stormRebuilds.clear();
     clearFelled();
     m_storm = std::make_unique<weather::StormDamage>(m_world);
+    if (m_floods)
+        m_floods->clear();
+    m_carFlooded.clear();
     m_stormOutages = 0;
     m_spans = std::make_unique<destruction::SpanSystem>(*m_physics, m_world);
     m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
