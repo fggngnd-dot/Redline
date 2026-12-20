@@ -33,6 +33,7 @@
 #include "weather/BodyCold.h"
 #include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
+#include "trees/Trample.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
 #include "water/WaterSystem.h"
@@ -416,6 +417,9 @@ public:
     // Trees T13: footprints and tyre ruts in mud and in sand.
     const weather::SnowTracks& mudTracks() const { return m_mudTracks; }
     const weather::SnowTracks& sandTracks() const { return m_sandTracks; }
+    // Trees T13: what is pressing the grass, crops and brush down near the player.
+    const trees::Trample& trample() const { return m_trample; }
+    trees::Trample& trample() { return m_trample; }
     // Lays a sample of every kind of track in the snow round `centre` (screenshots, the dev menu).
     void demoTracks(const glm::vec3& centre);
     // Trees T13: the same scene pressed into mud or sand (whichever is there; mud if neither).
@@ -552,6 +556,7 @@ private:
     // own SnowTracks, drawn with mud and sand atlases). GroundTrackStep.cpp.
     void stepGroundTracks();
     weather::SnowTracks m_mudTracks, m_sandTracks;
+    trees::Trample m_trample;
     std::unordered_map<uint32_t, float> m_softPhase;
     std::unordered_map<uint32_t, float> m_softStride;
     std::unordered_map<uint32_t, glm::vec3> m_softLast;

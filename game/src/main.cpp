@@ -6775,6 +6775,7 @@ int run(int argc, char** argv)
                 // the rain; while it rains, a box of falling drops goes with the camera.
                 const glm::vec3 wv = opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time);
                 frameEnv.wind = {wv.x, wv.z};
+                sim.trample().pack(viewPos, frameEnv); // trees T13: plants pressed down by feet, bodies and tyres
                 if (frameEnv.rain > 0.0f) {
                     frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
                     instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,

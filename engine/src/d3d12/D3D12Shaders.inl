@@ -73,6 +73,8 @@ cbuffer FrameConstants : register(b0)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
     float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), yzw spare
+    float4 gPushers[64];     // trees T13: what presses the plants down: two rows each, (start (world), radius + 16 x strength in 64ths), (end, 0)
+    float4 gPusherInfo;      // x how many
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -602,6 +604,41 @@ float3 windSway(float3 worldPos, uint material, float layer, float2 uv, float ti
     return worldPos + off * bend;
 }
 
+// Trees T13: grass, crops and brush pushed aside and pressed down (see the GL
+// shaders' trample; gPushers from Environment::pushers).
+float3 trample(float3 worldPos, float3 origin, uint material, float layer, float2 uv)
+{
+    int n = (int)(gPusherInfo.x + 0.5);
+    if (n == 0 || material != 18u)
+        return worldPos;
+    bool grass = abs(layer - gWind.w) < 0.5;
+    float tip = saturate(1.0 - frac(uv.y * 2.0) * 1.1);
+    if (grass && tip <= 0.0)
+        return worldPos;
+    float3 off = float3(0.0, 0.0, 0.0);
+    for (int i = 0; i < 32; ++i) {
+        if (i >= n)
+            break;
+        float4 q = gPushers[i * 2];
+        float3 b = gPushers[i * 2 + 1].xyz;
+        float r = fmod(q.w, 16.0);
+        float2 ab = b.xz - q.xz;
+        float t = dot(ab, ab) > 1e-6 ? saturate(dot(worldPos.xz - q.xz, ab) / dot(ab, ab)) : 0.0;
+        float3 c = lerp(q.xyz, b, t);
+        float2 d = worldPos.xz - c.xz;
+        float dist = length(d);
+        float above = worldPos.y - c.y;
+        if (dist > r * 1.8 || above < -0.6 || above > 2.6)
+            continue;
+        float up = grass ? tip : saturate(above / 1.2);
+        float k = (1.0 - smoothstep(r * 0.3, r * 1.8, dist)) * floor(q.w / 16.0) / 63.0 * up;
+        float2 dir = dist > 1e-3 ? d / dist : float2(0.0, 1.0);
+        off.xz += dir * (k * min(r, 1.0) * 0.5);
+        off.y = min(off.y, -k * 0.8 * clamp(above + 0.02, 0.0, 2.6));
+    }
+    return worldPos + off;
+}
+
 // Rain on standing water: rings spreading from where drops land, one drop per
 // 0.6 m cell at a time, two staggered sets. Returns the slope (xz) they add.
 float2 rainRipples(float2 p, float time)
@@ -797,7 +834,7 @@ ShadowVSOut ShadowVS(VSIn i)
     uint m = (uint)(i.mat + 0.5);
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
     float3 placed = treeBend(instancePlace(i, i.pos) + gCameraPos, instOrigin, i.instParams, gTime);
-    placed = windSway(placed, m, i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
+    placed = trample(windSway(placed, m, i.layer, i.uv, gTime, localWind(i.instParams)), instOrigin, m, i.layer, i.uv) - gCameraPos;
     o.pos = mul(gLightViewProj[gDrawIndex], float4(placed, 1.0));
     o.uv = i.uv;
     o.cutout = (m == 18u || m == 19u) ? (int)floor(i.layer + 0.5) : -1;
@@ -846,7 +883,8 @@ LitVSOut LitVS(VSIn i)
     o.ownWet = i.nrm.w;
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
     float3 swayed = treeBend(o.rel + gCameraPos, instOrigin, i.instParams, gTime);
-    o.rel = windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
+    o.rel = trample(windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)), instOrigin, (uint)(i.mat + 0.5),
+                    i.layer, i.uv) - gCameraPos;
     if ((uint)(i.mat + 0.5) == 27u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 8192u) != 0u) {
         // A fur shell (params.w flag 8192, x = how far out, 0..1): the skin pushed out along
         // its normal by that share of the fur's length (layer = -1 - mm), the hairs sagging a

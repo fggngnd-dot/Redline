@@ -93,6 +93,13 @@ struct Environment {
     // Winter (S1) where the camera is (the game's weather sets these):
     glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
     glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
+    // What is pressing the plants down near the camera (the game's trees/Trample):
+    // up to kMaxPushers stretches, two rows each: (start on the ground (world),
+    // radius m (< 16) + 16 x how hard (0..63)), (end, 0). Grass, crops and brush
+    // lean away and are pressed down.
+    static constexpr size_t kMaxPushers = 32;
+    glm::vec4 pushers[kMaxPushers * 2]{};
+    glm::vec4 pusherInfo{0.0f};      // x how many
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
     // The lake and sea's waves (water milestone 1): Gerstner waves the game's
     // physics reads too (game/src/water/Waves.h), and how much of them reaches

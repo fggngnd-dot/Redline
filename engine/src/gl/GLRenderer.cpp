@@ -730,6 +730,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_depthShader->set("uLightViewProj", lightViewProj);
         m_depthShader->set("uTime", env.time);
         m_depthShader->set("uWind", glm::vec4(env.wind, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)));
+        glUniform4fv(m_depthShader->location("uPushers"), GLsizei(Environment::kMaxPushers * 2), &env.pushers[0].x);
+        m_depthShader->set("uPusherInfo", env.pusherInfo);
         glActiveTexture(GL_TEXTURE0 + 3);
         glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[2]);
         m_depthShader->set("uArmMaps", 3);
@@ -765,6 +767,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         sh.set("uShadowMap", 0);
         sh.set("uWetness", env.wetness);
         sh.set("uWind", glm::vec4(env.wind, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)));
+        glUniform4fv(sh.location("uPushers"), GLsizei(Environment::kMaxPushers * 2), &env.pushers[0].x);
+        sh.set("uPusherInfo", env.pusherInfo);
         // The lake and sea's waves (water milestone 1), shared with the game's physics.
         glUniform4fv(sh.location("uWaves"), 16, &env.water.waves[0].x);
         sh.set("uWaveInfo", env.water.info);

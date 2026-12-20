@@ -51,6 +51,38 @@ void Simulation::stepGroundTracks()
     };
     auto tracksFor = [&](int k) -> weather::SnowTracks& { return k == 2 ? m_sandTracks : m_mudTracks; };
 
+    // What presses the plants down (trample), off the roads: live this step, with trails that spring back.
+    m_trample.step(kStep);
+    auto offRoad = [&](const glm::vec3& p) { return groundKindAt({p.x, p.z}) != 0; };
+    if (m_player->state() == Player::State::OnFoot && m_player->locomotion().grounded && offRoad(me))
+        m_trample.touch(1, me, 0.32f, trees::PushKind::Foot);
+    if (m_player->state() == Player::State::Ragdoll && offRoad(me))
+        m_trample.touch(2, me + glm::vec3(0.0f, 0.0f, 0.0f), 0.75f, trees::PushKind::Body);
+    for (const auto& p : m_peds->people()) {
+        if (p->hidden || p->riding || glm::length(p->position - me) > 70.0f || !offRoad(p->position))
+            continue;
+        const bool down = p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Ragdoll;
+        m_trample.touch(0x100000u + p->id, p->position, down ? 0.75f : 0.3f, down ? trees::PushKind::Body : trees::PushKind::Foot);
+    }
+    for (const auto& a : m_wildlife->animals()) {
+        if (glm::length(a->position - me) > 70.0f)
+            continue;
+        const wildlife::SpeciesInfo& info = wildlife::species(a->species);
+        const bool dead = a->state == wildlife::AnimalState::Dead;
+        m_trample.touch(0x400000u + a->id, a->position, std::clamp(info.bodyLength * (dead ? 0.5f : 0.3f), 0.12f, 1.4f),
+                        dead ? trees::PushKind::Body : trees::PushKind::Paw);
+    }
+    for (const auto& c : m_cars->cars()) {
+        if (!c->vehicle || glm::length(c->vehicle->state().position - me) > 90.0f)
+            continue;
+        for (int w = 0; w < 4; ++w) {
+            const redline::physics::WheelState& ws = c->wheels[size_t(w)];
+            if (ws.onGround && !ws.detached && offRoad(ws.contactPoint))
+                m_trample.touch(0x10000000u + c->id * 4u + uint32_t(w), ws.contactPoint, std::max(0.35f, c->vehicle->settings().wheelWidth * 1.6f),
+                                trees::PushKind::Tyre);
+        }
+    }
+
     // Tyres: ruts behind every wheel near the player, off the roads.
     for (const auto& c : m_cars->cars()) {
         if (!c->vehicle)
@@ -262,6 +294,7 @@ void Simulation::demoGroundTracks(const glm::vec3& centre, bool sand)
         const glm::vec3 at = p + side * (left ? 0.1f : -0.1f);
         t.foot(at, groundNormalAt({at.x, at.z}), yaw + (left ? 0.12f : -0.12f), left ? weather::TrackKind::BootLeft : weather::TrackKind::BootRight,
                1.05f, tg, now, 0);
+        m_trample.touch(0xDF1000u, at, 0.32f, trees::PushKind::Foot);
     }
     for (int i = 0; i < 26; ++i) {
         const glm::vec3 p = ground(centre.x - 9.0f + float(i) * 0.75f, centre.z + 14.0f - float(i) * 0.2f);
@@ -276,11 +309,13 @@ void Simulation::demoGroundTracks(const glm::vec3& centre, bool sand)
             const float s = float(i) * 0.1f;
             const glm::vec3 p = ground(centre.x + 4.0f + float(w) * 1.6f + std::sin(s * 0.05f) * 2.0f, centre.z + 2.0f + s);
             t.tyre(key, p, groundNormalAt({p.x, p.z}), {0, 0, 1}, 0.24f, tg, now);
+            m_trample.touch(key, p, 0.38f, trees::PushKind::Tyre);
         }
         t.tyreLifted(key);
     }
     const glm::vec3 body = ground(centre.x - 2.0f, centre.z + 9.0f);
     t.foot(body, groundNormalAt({body.x, body.z}), 0.4f, weather::TrackKind::Body, 1.0f, tg, now, 2);
+    m_trample.touch(0xDF2000u, body, 0.8f, trees::PushKind::Body);
     for (int i = 0; i < 14; ++i) {
         const glm::vec3 p = ground(centre.x - 4.0f + float(i) * 0.09f, centre.z + 6.0f + std::sin(float(i)) * 0.05f);
         t.foot(p, glm::vec3(0, 1, 0), 1.5f, weather::TrackKind::Bird, 0.7f, tg, now, 3);

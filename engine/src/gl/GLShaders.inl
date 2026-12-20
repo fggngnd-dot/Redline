@@ -450,6 +450,49 @@ vec3 windSway(vec3 worldPos, int material, float layer, vec2 uv, float time, vec
     return worldPos + off * bend;
 }
 
+// Trees T13: grass, crops and brush pushed aside and pressed down by what is
+// on them (Environment::pushers from the game's trees/Trample: xyz the contact
+// with the ground, w radius m + 16 x strength in 64ths). Grass cards bend by
+// their tips (v), plants by their height over their own foot; only stems
+// within a couple of metres above the contact (not the trees' crowns).
+uniform vec4 uPushers[64]; // two rows each: (start, radius + 16 x strength), (end, 0)
+uniform vec4 uPusherInfo;
+vec3 trample(vec3 worldPos, vec3 origin, int material, float layer, vec2 uv)
+{
+    int n = int(uPusherInfo.x + 0.5);
+    if (n == 0 || material != 18)
+        return worldPos;
+    bool grass = abs(layer - uWind.w) < 0.5;
+    float tip = clamp(1.0 - fract(uv.y * 2.0) * 1.1, 0.0, 1.0); // grass cards: 1 at the tips, 0 at the roots
+    if (grass && tip <= 0.0)
+        return worldPos;
+    vec3 off = vec3(0.0);
+    for (int i = 0; i < 32; ++i) {
+        if (i >= n)
+            break;
+        vec4 q = uPushers[i * 2];
+        vec3 b = uPushers[i * 2 + 1].xyz;
+        float r = mod(q.w, 16.0);
+        // The nearest point of the pressed stretch.
+        vec2 ab = b.xz - q.xz;
+        float t = dot(ab, ab) > 1e-6 ? clamp(dot(worldPos.xz - q.xz, ab) / dot(ab, ab), 0.0, 1.0) : 0.0;
+        vec3 c = mix(q.xyz, b, t);
+        vec2 d = worldPos.xz - c.xz;
+        float dist = length(d);
+        float above = worldPos.y - c.y;
+        if (dist > r * 1.8 || above < -0.6 || above > 2.6)
+            continue;
+        // How much of the stem's length is below this point (plants: by height; grass: by v).
+        float up = grass ? tip : clamp(above / 1.2, 0.0, 1.0);
+        float k = (1.0 - smoothstep(r * 0.3, r * 1.8, dist)) * floor(q.w / 16.0) / 63.0 * up;
+        vec2 dir = dist > 1e-3 ? d / dist : vec2(0.0, 1.0);
+        off.xz += dir * (k * min(r, 1.0) * 0.5);
+        // Laid over and pressed down toward the ground (to a fifth of its height), never through it.
+        off.y = min(off.y, -k * 0.8 * clamp(above + 0.02, 0.0, 2.6));
+    }
+    return worldPos + off;
+}
+
 // Rain sheets: a downpour comes in curtains of heavier and lighter rain that
 // the wind sweeps past (the "sheets" you see crossing a road or a field). The
 // rain murk's optical depth along a view ray: Shipley's rainSigma, made uneven
@@ -683,6 +726,7 @@ void main()
     }
     worldPos = treeBend(worldPos, instOrigin, aInstParams, uTime);
     worldPos = windSway(worldPos, int(aMaterial + 0.5), aLayer, aUV, uTime, localWind(aInstParams));
+    worldPos = trample(worldPos, instOrigin, int(aMaterial + 0.5), aLayer, aUV);
     if (int(aMaterial + 0.5) == 16 && (int(max(aInstParams.w, 0.0) + 0.5) & 512) != 0) {
         // The wave patch round the camera (params.w flag 512): the lake's surface moves,
         // calming to the flat far water at its edge.
@@ -2310,6 +2354,7 @@ void main()
     vec3 instOrigin = vec3(aInst0.w, aInst1.w, aInst2.w);
     vec3 worldPos = treeBend(rotation * position + instOrigin, instOrigin, aInstParams, uTime);
     worldPos = windSway(worldPos, m, aLayer, aUV, uTime, localWind(aInstParams));
+    worldPos = trample(worldPos, instOrigin, m, aLayer, aUV);
     gl_Position = uLightViewProj * vec4(worldPos, 1.0);
     if (m == 22 || m == 23)
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // decals and rain cast no shadow
