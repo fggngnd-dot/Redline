@@ -55,7 +55,7 @@ class Island;
 float streamDistance(const Island& island, const glm::vec2& p);
 
 // What the ground under someone's feet sounds like.
-enum class StepSurface : uint8_t { Concrete, Wood, Gravel, Grass, Sand, Snow, Mud, Count };
+enum class StepSurface : uint8_t { Concrete, Wood, Gravel, Grass, Sand, Snow, Mud, Leaves, Count };
 const char* stepSurfaceName(StepSurface s);
 // The ground at a point: streets and pavements are concrete, parks and fields
 // grass, beaches sand, the mountains gravel and rock; indoors wood; snow

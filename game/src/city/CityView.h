@@ -69,6 +69,7 @@ private:
     std::unique_ptr<redline::Mesh> m_cot, m_bodyBag, m_satchel;
     std::unique_ptr<redline::Mesh> m_busRed, m_busAmber, m_stopArm, m_armLamp;
     std::unique_ptr<redline::Mesh> m_trailer, m_trailerGate, m_mower, m_trimmer, m_blower;
+    std::unique_ptr<redline::Mesh> m_rake, m_leafBag, m_leafPile, m_leafBits; // autumn S11 fall cleanups
     void buildYardMeshes();
     // Snow Command (SnowPlowView.cpp): the spreader's spinner and salt, snow off the blade, kerb ridges.
     void buildWinterMeshes();

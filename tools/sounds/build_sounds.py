@@ -394,6 +394,11 @@ SOUNDS = [
     ('amb/cicadas', 'amb', [T(717894, 45.0, 75.0)]),
     ('amb/ac_units', 'amb', [T(148906, 0.5, 19.5)]),
     ('amb/summer_night', 'amb', [T(825635, 10.0, 40.0)]),
+    # Autumn S11: walking through dry fallen leaves (mics at the feet, a Tascam in
+    # leaf litter and a woodland floor), and a fan rake's long pulls across a lawn.
+    ('steps/leaves_walk', 'steps', [T(398776, 1.0, 16.5), T(419312, 0.3, 17.5)]),
+    ('steps/leaves_run', 'steps', [T(787462, 17.0, 24.5), T(419312, 0.3, 17.5)]),
+    ('city/leaf_rake', 'loop', [T(421790, 1.0, 19.5)]),
 ]
 
 # ---- Engines ----------------------------------------------------------------------

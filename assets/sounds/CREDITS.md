@@ -371,3 +371,7 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | amb/cicadas | [230906 Cicadas close up and distant, hot summer, EM272s para, Toronto, 10am](https://freesound.org/people/TRP/sounds/717894/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/ac_units | [A/C Hum.aif](https://freesound.org/people/timgormly/sounds/148906/) | timgormly | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/summer_night | [Night Insects in September - Midwest US (loop)](https://freesound.org/people/NickTayloe/sounds/825635/) | NickTayloe | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/leaves_walk | [footsteps - leaves 01.wav](https://freesound.org/people/Anthousai/sounds/398776/) | Anthousai | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/leaves_walk, steps/leaves_run | [Woodland Footsteps (Mono).wav](https://freesound.org/people/James.Keeble/sounds/419312/) | James.Keeble | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/leaves_run | [Crunching Leaves](https://freesound.org/people/pascalcolors/sounds/787462/) | pascalcolors | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/leaf_rake | [Raking leaves](https://freesound.org/people/markbolden/sounds/421790/) | markbolden | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

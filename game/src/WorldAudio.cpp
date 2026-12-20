@@ -195,6 +195,7 @@ const char* stepSurfaceName(StepSurface s)
     case StepSurface::Sand: return "sand";
     case StepSurface::Snow: return "snow";
     case StepSurface::Mud: return "mud";
+    case StepSurface::Leaves: return "leaves";
     default: return "concrete";
     }
 }
@@ -221,6 +222,12 @@ StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoor
         if ((ground == StepSurface::Grass || (ground == StepSurface::Gravel && world.island().mountainAmount({feet.x, feet.z}) < 0.4f)) &&
             g.mud > 0.35f && w->at(feet).temperature > -1.5f)
             return StepSurface::Mud;
+        // Autumn S11: a carpet of dry fallen leaves crunches and rustles (on
+        // lawns and in the woods from a light cover, on pavements once thick);
+        // wet, they just go soft and quiet.
+        if (g.wet < 0.4f && w->at(feet).rainRate < 0.2f &&
+            ((ground == StepSurface::Grass || ground == StepSurface::Gravel) ? g.leaves > 0.3f : (paved && g.leaves > 0.7f)))
+            return StepSurface::Leaves;
     }
     return ground;
 }

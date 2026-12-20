@@ -280,6 +280,13 @@ struct Crew {
     glm::vec2 mowerAt{0.0f};
     float mowerYaw = 0.0f, ramp = 0.0f, mowed = 0.0f;
     bool mowerOff = false, mowing = false;
+    // Autumn S11: a fall cleanup instead of a mow: raking and blowing the lawn's
+    // leaves into a pile at the front (raked 0..1), then bagging it in kraft
+    // paper lawn bags set out at the kerb for the city's yard-waste pickup.
+    bool fall = false;
+    float raked = 0.0f;
+    int bags = 0, bagsWanted = 0;
+    glm::vec2 pileAt{0.0f};
 
     // Snow plow: the blade (0 up .. 1 down on the road) and the spinner throwing salt (0 off .. 1 full).
     float blade = 0.0f, spread = 0.0f;
@@ -765,6 +772,27 @@ private:
     float m_busCooldown = 0.0f;
     // Landscapers: yards done today (by lot), the block a crew's on.
     std::unordered_set<uint64_t> m_yardsToday, m_yardClaimed;
+public:
+    // Autumn S11: paper lawn bags of leaves waiting at kerbs for the yard-waste
+    // pickup (they go on the second morning), and the leaf piles crews left.
+    struct LeafBags {
+        glm::vec2 at{0.0f};
+        glm::vec2 along{1.0f, 0.0f}; // the kerb's direction (they stand in a row)
+        int count = 0;
+        int day = 0;     // the day they went out
+        uint64_t yard = 0;
+        float pile = 0.0f; // what's left of the leaf pile on the lawn (0..1)
+        glm::vec2 pileAt{0.0f};
+    };
+    const std::vector<LeafBags>& leafBags() const { return m_leafBags; }
+    // Fall cleanups instead of mowing: leaves down and the season for it.
+    bool fallCleanups() const { return m_fallCleanup; }
+
+private:
+    void watchLeaves(const CityInput& in);
+    std::vector<LeafBags> m_leafBags;
+    bool m_fallCleanup = false, m_leafBagsDirty = false;
+    float m_leafCover = 0.0f;
     int m_yardsDone = 0;
     int m_iceCreamModel = -1;
     int m_vendorSales = 0, m_playerPurchases = 0, m_bellRings = 0;

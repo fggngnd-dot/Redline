@@ -1980,6 +1980,7 @@ int run(int argc, char** argv)
         case sandbox::StepSurface::Sand: gi.groundDirt = 0.75f, gi.groundTint = {0.7f, 0.6f, 0.44f}; break;
         case sandbox::StepSurface::Snow: gi.groundDirt = 0.1f, gi.groundTint = {0.78f, 0.8f, 0.84f}; break;
         case sandbox::StepSurface::Mud: gi.groundDirt = 1.0f, gi.groundTint = {0.2f, 0.15f, 0.1f}; break;
+        case sandbox::StepSurface::Leaves: gi.groundDirt = 0.15f, gi.groundTint = {0.4f, 0.28f, 0.14f}; break;
         default: break;
         }
         for (const sandbox::body::Injury& inj : sim.body().injuries())

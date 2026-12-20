@@ -68,6 +68,7 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     make(m_mower, "city/mower");
     make(m_trimmer, "city/trimmer");
     make(m_blower, "city/blower");
+    make(m_leafRake, "city/leaf_rake");
     make(m_tune, "city/ice_cream_tune");
     make(m_wheels, "city/cart_wheels");
     make(m_plow, "city/plow_scrape");
@@ -86,6 +87,7 @@ float CityAudio::mixerGain() const { return m_mixer.level; }
 float CityAudio::mowerGain() const { return m_mower.level; }
 float CityAudio::trimmerGain() const { return m_trimmer.level; }
 float CityAudio::blowerGain() const { return m_blower.level; }
+float CityAudio::leafRakeGain() const { return m_leafRake.level; }
 float CityAudio::iceCreamTuneGain() const { return m_tune.level; }
 float CityAudio::cartWheelsGain() const { return m_wheels.level; }
 float CityAudio::plowGain() const { return m_plow.level; }
@@ -129,7 +131,7 @@ void CityAudio::loop(Loop& l, float target, const glm::vec3& at, const glm::vec3
 void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused, float dt)
 {
     if (paused) {
-        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower, &m_tune, &m_wheels, &m_generator, &m_compressor, &m_newsRotor, &m_plow})
+        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower, &m_leafRake, &m_tune, &m_wheels, &m_generator, &m_compressor, &m_newsRotor, &m_plow})
             if (l->voice)
                 l->voice->gain = 0.0f;
         return;
@@ -143,7 +145,7 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         float gain = 0.0f, heard = 0.0f;
         glm::vec3 at{0.0f};
     };
-    Best packer, brooms, winch, beeper, rake, hydraulic, mixer, mower, trimmer, blower, tune, wheels, generator, compressor, plow;
+    Best packer, brooms, winch, beeper, rake, hydraulic, mixer, mower, trimmer, blower, leafRake, tune, wheels, generator, compressor, plow;
 
     // A rat squeaking as it bolts (the simulation counts them).
     // Several can squeak between two audio updates: each one near enough is heard (at most 3 at once).
@@ -439,6 +441,8 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
                 consider(trimmer, 0.5f, p->position + glm::vec3(0.0f, 0.4f, 0.0f), 110.0f);
             else if (tool == 2)
                 consider(blower, 0.6f, p->position + glm::vec3(0.0f, 1.0f, 0.0f), 160.0f);
+            else if (tool == 3)
+                consider(leafRake, 0.45f, p->position + glm::vec3(0.0f, 0.1f, 1.0f), 45.0f);
         }
     }
 
@@ -491,6 +495,7 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
     loop(m_mower, mower.gain * muffle, mower.at, listener, right, 130.0f, dt);
     loop(m_trimmer, trimmer.gain * muffle, trimmer.at, listener, right, 110.0f, dt);
     loop(m_blower, blower.gain * muffle, blower.at, listener, right, 160.0f, dt);
+    loop(m_leafRake, leafRake.gain * muffle, leafRake.at, listener, right, 45.0f, dt);
     loop(m_packer, packer.gain * muffle, packer.at, listener, right, 110.0f, dt);
     loop(m_brooms, brooms.gain * muffle, brooms.at, listener, right, 110.0f, dt);
     loop(m_winch, winch.gain * muffle, winch.at, listener, right, 80.0f, dt);

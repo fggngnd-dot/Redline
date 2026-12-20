@@ -63,6 +63,7 @@ public:
     float mowerGain() const;
     float trimmerGain() const;
     float blowerGain() const;
+    float leafRakeGain() const;
     float iceCreamTuneGain() const;
     float cartWheelsGain() const;
     float plowGain() const; // winter S8: a plow's blade scraping the street
@@ -91,6 +92,7 @@ private:
     redline::audio::AudioDevice& m_device;
     std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble, m_shutter, m_zip, m_lid, m_busDoor, m_bells;
     Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower, m_tune, m_wheels, m_plow;
+    Loop m_leafRake; // autumn S11: a fan rake through dry leaves
     Loop m_generator, m_compressor, m_newsRotor;
     std::unordered_map<uint32_t, Seen> m_seen; // by crew id
     uint32_t m_seed = 0xc17e;
