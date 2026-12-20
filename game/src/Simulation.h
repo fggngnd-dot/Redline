@@ -52,6 +52,18 @@
 
 namespace sandbox {
 
+namespace memory {
+class MemoryStore;
+class Reputation;
+}
+namespace investigation {
+class Cases;
+struct CrimeScene;
+}
+namespace life {
+class LifeSystem;
+}
+
 struct SimInput : PlayerInput {
     bool dropProp = false; // drop something in front of the player
     bool greet = false;      // on foot: say hello to the person in front (H)
@@ -163,6 +175,32 @@ public:
     const TrafficSystem& traffic() const { return *m_traffic; }
     PedestrianSystem& pedestrians() { return *m_peds; }
     const PedestrianSystem& pedestrians() const { return *m_peds; }
+    // The living city (life/Life.h): the island's residents and their days. People on the
+    // street are residents whose day puts them there (off: the population table's strangers).
+    life::LifeSystem& life() { return *m_life; }
+    const life::LifeSystem& life() const { return *m_life; }
+    bool lifeEnabled = true;
+    // What the residents remember of Teo (memory/Memory.h): saved with the game.
+    memory::MemoryStore& memory() { return *m_memory; }
+    // Teo bought something from the staff standing at `staffFeet`: they remember a customer.
+    void noteCustomer(const glm::vec3& staffFeet);
+    // His standing district by district, from what everyone remembers (memory/Social.h).
+    const memory::Reputation& reputation() const { return *m_reputation; }
+    const memory::MemoryStore& memory() const { return *m_memory; }
+    // The detectives' case files on Teo's crimes (investigation/Cases.h): saved with the game.
+    investigation::Cases& cases() { return *m_cases; }
+    const investigation::Cases& cases() const { return *m_cases; }
+    // A photo of Teo posted from `where` (the phone's Squawk / Flexagram): open cases where he
+    // wore the same clothes get a lead. Returns how many cases it touched.
+    int reportSighting(const glm::vec3& where, const std::string& source);
+    // Crime scenes being worked right now (tape, markers, detectives): investigation/Cases.h.
+    const std::vector<investigation::CrimeScene>& crimeScenes() const;
+    // Teo's homes' front doors (main sets these from the places he owns): with a warrant out,
+    // detectives wait outside one.
+    std::vector<glm::vec3> homeDoors;
+    // Tests and the dev menu: a shooting at `at` already called in and gone quiet, so the
+    // tape goes up and detectives come out on the next investigation step. Returns the case id.
+    uint32_t stageCrimeScene(const glm::vec3& at);
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
     // Animals in the wild country, and the hunting that goes with them.
@@ -298,6 +336,10 @@ public:
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
     bool sendStreetVendor(city::VendorKind kind); // (dev menu, tests: whatever the hour and weather)
+    // TV news (city/NewsCrews.cpp): a live truck to the nearest open story (or where you stand), and the
+    // helicopter (over the chase if you're wanted, else over you). Dev menu and checks.
+    bool sendNewsVan();
+    bool sendNewsChopper();
     // Your car's wheels hitting potholes (city/): where, and how hard (0..1), since last taken.
     struct PotholeThump {
         glm::vec3 position{0.0f};
@@ -487,6 +529,19 @@ private:
     dice::DiceContext diceContext();
     void readDice(SimInput& input); // (dice/DiceSim.cpp)
     void stepDice();
+    void stepMemory();
+    void stepInvestigation();
+    float m_caseTick = 0.0f;
+    size_t m_caseCursor = 0;  // m_policeLog entries looked at
+    double m_caseHour = -1.0; // last game hour the detectives worked
+    std::unique_ptr<std::vector<investigation::CrimeScene>> m_scenes;
+    std::vector<uint32_t> m_scened;       // case ids that have had a scene
+    std::vector<uint32_t> m_sketchSpotted; // officers who've already looked twice at him
+    uint32_t m_stakeout = 0;              // the detectives' unit waiting at his door
+    float m_stakeoutAt = -1e9f;           // when they last went
+    void stepScenes(const glm::vec3& feet);
+    float m_memoryTick = 0.0f, m_forgetTick = 0.0f, m_reputationTick = 0.0f;
+    double m_lastGossip = -1.0;
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
     std::unique_ptr<destruction::PropKnocks> m_propKnocks;
     void stepPropKnocks();
@@ -598,6 +653,10 @@ private:
     std::unique_ptr<CarSystem> m_cars;
     std::unique_ptr<TrafficSystem> m_traffic;
     std::unique_ptr<PedestrianSystem> m_peds;
+    std::unique_ptr<life::LifeSystem> m_life;
+    std::unique_ptr<memory::MemoryStore> m_memory;
+    std::unique_ptr<memory::Reputation> m_reputation;
+    std::unique_ptr<investigation::Cases> m_cases;
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;
