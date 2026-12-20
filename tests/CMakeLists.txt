@@ -202,3 +202,8 @@ target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
 # The adaptive score (audio A4/A5): the director, the cue, the player's timing, ducking.
 add_executable(RedlineMusicChecks MusicChecks.cpp)
 target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
+
+# Shy Town's living infrastructure (infra/): bascule bridges that open for
+# boats with the real signal sequence, traffic waiting at the gates.
+add_executable(RedlineInfraChecks InfraChecks.cpp)
+target_link_libraries(RedlineInfraChecks PRIVATE RedlineGame)

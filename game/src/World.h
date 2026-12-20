@@ -74,6 +74,27 @@ enum class RoadKind : uint8_t {
     Bridge,  // a deck over a river (or an inlet)
 };
 
+// A city street bridge over a walled river that opens for boats: two bascule
+// leaves on trunnions at the river walls (infra/Bridges.h moves them). The
+// world's chunks build only the fixed ends of the deck; the leaves between
+// a0 and a1 are moving bodies.
+struct MovableBridge {
+    int axis = 0;          // 0: the street runs along X (strip roadX(k, line)); 1: along Z (roadZ(line, k))
+    int line = 0, k = 0;   // the strip
+    float a0 = 0, a1 = 0;  // the channel's edges along the street (world X or Z): the leaves' trunnions
+    float across = 0;      // the street's centre line (world Z or X)
+    float deck = 0;        // deck height
+    float halfWidth = 0;   // half the deck's width (kerb to kerb plus the walkways)
+    // A world point at (along, up, across) in the bridge's frame.
+    glm::vec3 at(float along, float up, float side) const
+    {
+        return axis == 0 ? glm::vec3(along, up, across + side) : glm::vec3(across + side, up, along);
+    }
+    glm::vec2 centre() const { return axis == 0 ? glm::vec2((a0 + a1) * 0.5f, across) : glm::vec2(across, (a0 + a1) * 0.5f); }
+    // The bridge tender's house: on the bank at the a0 end, off the deck's left edge.
+    glm::vec3 house() const { return at(a0 - 1.8f, deck, axis == 0 ? -(halfWidth + 2.6f) : (halfWidth + 2.6f)); }
+};
+
 // Businesses you can walk into. More kinds (and homes) come later.
 enum class ShopKind { None, CornerStore, Diner, Clothing };
 
@@ -188,6 +209,11 @@ public:
     float bridgeDeckX(int bx, int lineZ) const;
     float bridgeDeckZ(int lineX, int bz) const;
 
+    // The bascule bridges over the walled rivers (infra/Bridges.h), and which
+    // one a strip is (-1: a fixed deck, or no bridge).
+    const std::vector<MovableBridge>& movableBridges() const { return m_movable; }
+    int movableBridgeAt(int axis, int line, int k) const;
+
     // The El (Constantly Tardy Authority) runs above these road strips.
     bool elX(int bx, int lineZ) const;
     bool elZ(int lineX, int bz) const;
@@ -246,6 +272,7 @@ private:
     void classifyBlocks();
     void layRoads();
     void layEl();
+    void findMovableBridges();
     float townDensity(glm::vec2 p) const;
     // How a building block is cut into lots: the cut lines along X and Z.
     CoastTown coastTownAt(glm::vec2 p) const;
@@ -264,6 +291,7 @@ private:
     std::vector<Strip> m_stripsX;     // (n + 1) lines x n segments
     std::vector<Strip> m_stripsZ;
     int m_streetsClosed = 0;          // street stretches closed off at a trench
+    std::vector<MovableBridge> m_movable;
     std::vector<PlaceSite> m_sites;   // one per PlaceId
     std::vector<UtilitySite> m_utility;
     std::vector<FuelSite> m_fuel;

@@ -105,6 +105,23 @@ of breath. Every engine, splash and slap of water on a hull is a real recording.
 ![The Lakefront Lightning 39 flat out: spray off the bow, the wake breaking up behind](docs/screenshots/water-lightning-spray.jpg)
 ![A Big Shoulders 25 shot through the bottom, settling at the dock as the cockpit fills](docs/screenshots/water-sinking.jpg)
 
+## Opening bridges on the Kessick
+
+Seventy of the streets that cross the walled Kessick are double-leaf trunnion bascules that open for
+boats the way a real one does. A boat sounds one prolonged and one short blast; the tender answers with
+the same (or five short if the bridge is already coming down). Then the lights go yellow and red, the bell
+starts, the entry gates come down, the tender waits for the deck to clear, the exit gates follow, the
+locks pull back and the two leaves swing up to 72 degrees on their counterweights. Cars queue at the stop
+lines and nobody drives onto a moving leaf. The leaves are real moving physics bodies, so anything left
+on one slides off. Tour boats and cruisers run the open stretch of the river and ask for each bridge in
+turn; at a boat's helm, **H** sounds your own horn. The bell, the machinery, the locks and the horns are
+all real recordings. The dev menu (WORLD, BRIDGES) can open the nearest bridge or take you to the next one.
+
+![A bascule bridge up for a boat on the Kessick: the leaves' girders and floor beams from the water](docs/screenshots/bridges-up-day.jpg)
+![Down the Kessick at night with the leaves up](docs/screenshots/bridges-up-night.jpg)
+![Waiting at the gates: red lights, the arms down, the road standing up ahead](docs/screenshots/bridges-street.jpg)
+![Looking down the river from the next bridge along](docs/screenshots/bridges-river.jpg)
+
 ## Street dice: shooting craps on the curb
 
 ![A dice game against a shuttered shop in the afternoon](docs/screenshots/dice-day.jpg)

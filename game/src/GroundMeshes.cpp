@@ -24,6 +24,7 @@ const glm::vec3 kMarkingWhite{0.86f, 0.86f, 0.84f};
 const glm::vec3 kMarkingYellow{0.90f, 0.70f, 0.18f};
 const glm::vec3 kElSteel{0.20f, 0.23f, 0.22f};   // the El's dark green-grey paint
 const glm::vec3 kBridgeSteel{0.16f, 0.22f, 0.19f};
+constexpr float kTrunnionDropForMesh = 1.25f; // infra::BridgeSystem::kTrunnionDrop
 const glm::vec3 kRailMetal{0.45f, 0.42f, 0.40f};
 
 float smooth(float e0, float e1, float x)
@@ -226,8 +227,73 @@ void railing(MeshBuilder& mb, glm::vec2 a, glm::vec2 b, float y, float height, c
     }
 }
 
+// A bascule bridge's fixed parts: the heel piers each side of the channel, the
+// counterweight pits under the approaches, and the tender's house on the bank.
+// The leaves themselves move, so infra/InfraView draws them.
+void bascule(MeshBuilder& mb, const MovableBridge& b, bool far)
+{
+    const Surfaces& sf = surfaces();
+    const RoadFrame f{b.axis == 0, b.across};
+    const float half = b.halfWidth;
+    const float bed = b.deck - 6.5f;
+    for (int side = 0; side < 2; ++side) {
+        const float edge = side == 0 ? b.a0 : b.a1;
+        const float out = side == 0 ? -1.0f : 1.0f; // away from the channel
+        // The pier: a concrete block from the river bed up to under the trunnion,
+        // its face flush with the channel, a granite cap and a fender of timbers.
+        mb.texture = sf.concrete;
+        f.box(mb, edge + out * 6.5f, edge, -half - 1.2f, half + 1.2f, bed, b.deck - 2.4f, glm::vec3(0.78f), Material::Concrete);
+        f.box(mb, edge + out * 6.7f, edge - out * 0.2f, -half - 1.4f, half + 1.4f, b.deck - 2.4f, b.deck - 2.1f,
+              glm::vec3(0.62f, 0.6f, 0.58f), Material::Concrete);
+        // The pit walls the counterweight swings down between, open to the sky
+        // only under the deck (the approach slab covers it).
+        for (float s : {-1.0f, 1.0f})
+            f.box(mb, edge + out * 6.5f, edge, s * (half + 0.6f), s * (half + 1.2f), b.deck - 2.1f, b.deck - 0.1f,
+                  glm::vec3(0.8f), Material::Concrete);
+        if (!far) {
+            mb.texture = sf.wood;
+            for (float c = -half; c <= half + 0.01f; c += 1.75f)
+                f.box(mb, edge - out * 0.3f, edge - out * 0.05f, c - 0.15f, c + 0.15f, kWaterLevel - 1.5f, b.deck - 2.4f,
+                      glm::vec3(0.38f, 0.3f, 0.22f), Material::Plain);
+            // Trunnion bearings: big steel blocks either side under the leaf's pivot.
+            mb.texture = sf.metal;
+            for (float s : {-1.0f, 1.0f})
+                f.box(mb, edge + out * 1.2f, edge + out * 0.1f, s * (half - 0.2f), s * (half + 0.5f), b.deck - 2.1f,
+                      b.deck - kTrunnionDropForMesh + 0.35f, kBridgeSteel, Material::Plain);
+        }
+        // Signal and gate posts are drawn with the moving parts.
+    }
+    // The tender's house: a brick box on a concrete plinth with a band of
+    // windows all round and a copper roof that's gone green.
+    const glm::vec3 h = b.house();
+    const float hs = 2.1f;
+    mb.texture = sf.concrete;
+    mb.box({h.x - hs - 0.2f, bed, h.z - hs - 0.2f}, {h.x + hs + 0.2f, h.y + 0.3f, h.z + hs + 0.2f}, glm::vec3(0.78f),
+           Material::Concrete);
+    mb.texture = sf.brickRed;
+    mb.box({h.x - hs, h.y + 0.3f, h.z - hs}, {h.x + hs, h.y + 1.2f, h.z + hs}, glm::vec3(0.9f), Material::Plain);
+    mb.box({h.x - hs, h.y + 2.5f, h.z - hs}, {h.x + hs, h.y + 3.1f, h.z + hs}, glm::vec3(0.9f), Material::Plain);
+    mb.texture = -1;
+    mb.box({h.x - hs + 0.08f, h.y + 1.2f, h.z - hs + 0.08f}, {h.x + hs - 0.08f, h.y + 2.5f, h.z + hs - 0.08f},
+           glm::vec3(0.25f, 0.32f, 0.36f), Material::Glass);
+    if (!far)
+        for (float u : {-1.0f, 0.0f, 1.0f})
+            for (int face = 0; face < 4; ++face) {
+                const float px = face < 2 ? h.x + u * hs * 0.98f : h.x + (face == 2 ? -hs : hs);
+                const float pz = face < 2 ? h.z + (face == 0 ? -hs : hs) : h.z + u * hs * 0.98f;
+                mb.box({px - 0.06f, h.y + 1.2f, pz - 0.06f}, {px + 0.06f, h.y + 2.5f, pz + 0.06f}, glm::vec3(0.85f),
+                       Material::Plain);
+            }
+    mb.texture = sf.metal;
+    mb.box({h.x - hs - 0.35f, h.y + 3.1f, h.z - hs - 0.35f}, {h.x + hs + 0.35f, h.y + 3.3f, h.z + hs + 0.35f},
+           glm::vec3(0.36f, 0.58f, 0.5f), Material::Metal);
+    mb.box({h.x - hs * 0.6f, h.y + 3.3f, h.z - hs * 0.6f}, {h.x + hs * 0.6f, h.y + 3.9f, h.z + hs * 0.6f},
+           glm::vec3(0.36f, 0.58f, 0.5f), Material::Metal);
+    mb.texture = -1;
+}
+
 void bridgePiece(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int axis, float deck, bool far,
-                 const bool openSides[4])
+                 const bool openSides[4], const MovableBridge* mov = nullptr)
 {
     const Surfaces& sf = surfaces();
     // The ground (and the river) under it.
@@ -240,6 +306,26 @@ void bridgePiece(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, in
         terrainPatch(mb, w, lo, hi, std::max(1, int(std::round(size.x / step))), std::max(1, int(std::round(size.y / step))), t);
         if (!far)
             riverWalls(mb, w, lo, hi, deck - 1.7f, false);
+    }
+    if (mov && axis >= 0) {
+        // A bascule span: the fixed deck stops at the heel piers and the
+        // channel between them is left to the leaves.
+        const float a0 = axis == 0 ? lo.x : lo.y, a1 = axis == 0 ? hi.x : hi.y;
+        const glm::vec2 c0 = axis == 0 ? glm::vec2(0, lo.y) : glm::vec2(lo.x, 0);
+        const glm::vec2 c1 = axis == 0 ? glm::vec2(0, hi.y) : glm::vec2(hi.x, 0);
+        auto part = [&](float p0, float p1) {
+            if (p1 - p0 < 0.05f)
+                return;
+            const glm::vec2 plo = axis == 0 ? glm::vec2(p0, c0.y) : glm::vec2(c0.x, p0);
+            const glm::vec2 phi = axis == 0 ? glm::vec2(p1, c1.y) : glm::vec2(c1.x, p1);
+            bridgePiece(mb, w, plo, phi, axis, deck, far, openSides, nullptr);
+        };
+        part(a0, std::min(mov->a0, a1));
+        part(std::max(mov->a1, a0), a1);
+        // Only the piece holding a0 draws the piers and the house, once.
+        if (mov->a0 >= a0 - 0.01f && mov->a0 <= a1 + 0.01f)
+            bascule(mb, *mov, far);
+        return;
     }
     // Deck: asphalt on a concrete slab, steel girders underneath.
     mb.texture = sf.asphalt;
@@ -755,7 +841,13 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
                 open[2] = w.roadX(bx - 1, bz) != RoadKind::None; // -X side
                 open[3] = w.roadX(bx, bz) != RoadKind::None;     // +X side
             }
-            bridgePiece(mb, w, p.lo, p.hi, p.axis, p.deck, far, open);
+            const MovableBridge* mov = nullptr;
+            if (p.axis >= 0) {
+                const int mi = p.axis == 0 ? w.movableBridgeAt(0, bz, bx) : w.movableBridgeAt(1, bx, bz);
+                if (mi >= 0)
+                    mov = &w.movableBridges()[size_t(mi)];
+            }
+            bridgePiece(mb, w, p.lo, p.hi, p.axis, p.deck, far, open, mov);
             break;
         }
         case RoadKind::None:

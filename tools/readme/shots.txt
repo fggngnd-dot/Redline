@@ -16,3 +16,4 @@ storm-downtown | Downtown under a thunderstorm | --weather thunderstorms --storm
 cooling-tower-collapse | A Kaskaw Point cooling tower coming down, three seconds in | --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3
 teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62
 ironback-forest | Spruce and pine woods in the Ironback foothills, drawn from the shared tree library | --nopeople --notraffic --player-at -3698 -2450 45 --camera -3698 268 -2450 45 -2
+bridge-up | A bascule bridge up for a boat on the Kessick: the leaves' girders and floor beams from the water | --player-at 770 -905 180 --camera 752 5 -818 80 2 --bridge-angle 40
