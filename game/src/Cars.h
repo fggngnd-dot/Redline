@@ -9,6 +9,7 @@
 #include "CarModels.h"
 #include "World.h"
 
+#include <redline/physics/Coupling.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
@@ -71,7 +72,18 @@ struct WheelRoad {
     float grip = 1.0f;   // what the physics was given (1 = dry asphalt)
 };
 
+// A semi: the tractor and the trailer on its fifth wheel share one of these.
+struct Hitch {
+    uint32_t tractor = 0, trailer = 0; // car ids
+    std::unique_ptr<redline::physics::FifthWheel> joint; // null once uncoupled (or either car is gone)
+    bool coupled() const { return joint != nullptr; }
+};
+
 struct Car {
+    Car() = default;
+    ~Car(); // lets go of the trailer (or tractor) first: the coupling holds both bodies
+    Car(const Car&) = delete;
+    Car& operator=(const Car&) = delete;
     uint32_t id = 0;
     int model = 0;
     CarPaint paint;
@@ -97,9 +109,21 @@ struct Car {
     // (drawn by city/CityView towedCars; -1 = an empty deck).
     int deckModel = -1;
     uint32_t deckPaint = 0;
+    // The doors (front left, front right, rear left, rear right, as softbody::PartKind): how far
+    // open (0 shut .. 1 wide), where each is going and how long it's held open before it swings shut.
+    std::array<float, 4> door{}, doorSpeed{}, doorTarget{}, doorHold{};
+    void openDoor(int which, float hold) { if (which >= 0 && which < 4) { doorTarget[size_t(which)] = 1.0f; doorHold[size_t(which)] = hold; } }
+    bool anyDoorOpen() const { return door[0] > 0.002f || door[1] > 0.002f || door[2] > 0.002f || door[3] > 0.002f; }
+    float dirt = 0.0f;          // 0 just washed .. 1 filthy (drawn as road grime on the paint)
+    bool someoneIn = false;     // someone sitting in it though it isn't being driven (waiting at the kerb): drawn in the seat
 
     // Soft-body crash damage (vehicles/softbody/CrashSystem.h): made the first time it's hit hard.
     std::shared_ptr<softbody::CarCrash> crash;
+
+    // Semis: the coupling to the trailer behind (a tractor) or the tractor in front (a trailer).
+    std::shared_ptr<Hitch> hitch;
+    std::unique_ptr<redline::physics::TankSlosh> slosh; // a tanker's part-filled load
+    bool isTrailer() const { return hitch && hitch->trailer == id; }
 };
 
 // A car's Kaskaw licence plate, made up from its id (seven characters, no
@@ -131,6 +155,13 @@ public:
     void clear();
 
     Car* spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot = 0);
+    // A semi: the tractor at `position` facing `yaw`, the trailer coupled behind it, straight.
+    // Returns the tractor (its hitch names the trailer).
+    Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);
+    // Drops the kingpin out of the fifth wheel (the trailer stands on its landing gear).
+    void uncouple(Car& car);
+    // The other half of a rig: the trailer behind a tractor, the tractor in front of a trailer (null: none).
+    Car* coupledTo(const Car& car);
     void remove(Car* car);
 
     // Before the physics step.
@@ -147,6 +178,7 @@ public:
     // The nearest car within `reach` of `point` (for getting in).
     Car* nearest(const glm::vec3& point, float reach);
     Car* find(JPH::BodyID body);
+    Car* byId(uint32_t id);
 
     const std::vector<std::unique_ptr<Car>>& cars() const { return m_cars; }
     // Slots currently stood in by a real car (or left empty because it was driven off).

@@ -131,7 +131,20 @@ void DamageView::build(int model, int variant, bool parallel)
         const glm::vec3 centre = (a.position + b.position + c.position) / 3.0f + src.origin;
         glm::vec3 n = a.normal + b.normal + c.normal;
         n = glm::length(n) > 1e-6f ? glm::normalize(n) : glm::vec3(0, 1, 0);
-        const int part = st.partOf(md.shape, centre, n, glass);
+        int part = st.partOf(md.shape, centre, n, glass);
+        if (part >= 0) {
+            // A door takes only triangles wholly inside its span: a long sliver of the sill whose
+            // middle happens to fall in it would swing out with the door like a blade.
+            const PartDef& def = st.parts[size_t(part)];
+            if (def.side != 0)
+                for (const Vertex* v : {&a, &b, &c}) {
+                    const float z = v->position.z + src.origin.z;
+                    if (z < def.zMin - 0.01f || z > def.zMax + 0.01f) {
+                        part = -1;
+                        break;
+                    }
+                }
+        }
         tris[size_t(part + 1)].push_back(uint32_t(i));
     }
     std::vector<int32_t> remap(src.vertices.size(), -1);
@@ -283,11 +296,78 @@ void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
     m_lastBendMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
+bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
+                               std::vector<redline::MeshInstance>& out)
+{
+    if (car.model < 0 || size_t(car.model) >= m_models.size())
+        return false;
+    const CarStructure& st = m_crashes.structure(car.model);
+    if (m_rest.size() < m_models.size())
+        m_rest.resize(m_models.size());
+    RestMeshes& rest = m_rest[size_t(car.model)];
+    if (rest.parts.size() != st.parts.size())
+        rest.parts.resize(st.parts.size());
+    const int body = near ? 0 : 2;
+    for (int v : {body, near ? 1 : -1}) {
+        if (v < 0)
+            continue;
+        build(car.model, v);
+        const Split& split = m_split[size_t(car.model)];
+        auto upload = [](const Piece& piece, std::unique_ptr<redline::Mesh>& mesh) {
+            if (!mesh && !piece.data.indices.empty())
+                mesh = std::make_unique<redline::Mesh>(piece.data);
+        };
+        upload(split.shell[size_t(v)], rest.shell[v]);
+        for (size_t p = 0; p < st.parts.size(); ++p)
+            upload(split.parts[p][size_t(v)], rest.parts[p][size_t(v)]);
+    }
+    const glm::mat3 r = glm::mat3_cast(rot);
+    const glm::vec4 glassParams(0.0f, 0.0f, 0.0f, 32.0f);
+    if (rest.shell[body])
+        out.push_back({rest.shell[body].get(), r, pos, params});
+    if (near && rest.shell[1])
+        out.push_back({rest.shell[1].get(), r, pos, glassParams});
+    const bool scissor = m_models[size_t(car.model)].scissorDoors;
+    for (size_t p = 0; p < st.parts.size(); ++p) {
+        const PartDef& def = st.parts[p];
+        glm::mat3 pr(1.0f);
+        glm::vec3 pp(0.0f);
+        const int k = int(def.kind) - int(PartKind::DoorFrontLeft);
+        if (k >= 0 && k < 4 && car.door[size_t(k)] > 0.0f && def.nodes.size() >= 4) {
+            // The hinge line: the door's front edge, low node to high (CarStructure doors).
+            const glm::vec3 lo = st.lattice.nodes[def.nodes[0]].rest, hi = st.lattice.nodes[def.nodes[3]].rest;
+            const float open = car.door[size_t(k)];
+            const float side = float(def.side);
+            glm::quat q;
+            if (scissor) {
+                // Up and forward about an axis across the car at the A-pillar, leaning out a little
+                // at the top so the door clears the roof rail.
+                const float a = open * glm::radians(78.0f);
+                q = glm::angleAxis(a, glm::normalize(glm::vec3(1.0f, 0.0f, 0.0f) + glm::vec3(0.0f, 0.0f, 0.12f * side))) *
+                    glm::angleAxis(-side * open * glm::radians(6.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+            } else {
+                // Out on two hinges (a front door ~65 degrees, a back door a little less).
+                const float a = open * glm::radians(k < 2 ? 66.0f : 60.0f);
+                q = glm::angleAxis(-side * a, glm::normalize(hi - lo));
+            }
+            pr = glm::mat3_cast(q);
+            pp = lo - pr * lo;
+        }
+        const glm::mat3 wr = r * pr;
+        const glm::vec3 wp = pos + r * pp;
+        if (rest.parts[p][size_t(body)])
+            out.push_back({rest.parts[p][size_t(body)].get(), wr, wp, params});
+        if (near && rest.parts[p][1])
+            out.push_back({rest.parts[p][1].get(), wr, wp, glassParams});
+    }
+    return true;
+}
+
 bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
                           const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out)
 {
     if (!car.crash)
-        return false;
+        return car.anyDoorOpen() && drawOpenDoors(car, pos, rot, params, near, out);
     const CarCrash& crash = *car.crash;
     const DamageSnapshot& snap = crash.view();
     const CarStructure& st = crash.structure();
