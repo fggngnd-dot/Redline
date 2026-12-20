@@ -89,6 +89,7 @@ struct Lot {
     PlaceId place = PlaceId::None; // a hand-built place (places/): its own building and interior
     bool utility = false;  // a power substation's yard (power/) or a gas station (fuel/): no building, the game draws it
     bool fuel = false;     // a gas station's forecourt (fuel/Forecourt.h)
+    bool customs = false;  // a Redline Customs garage (customs/Garage.h): drawn by the game, like a gas station
     bool lowRise = false;  // an island town's main-street shop: two or three storeys at most
 };
 
@@ -122,6 +123,17 @@ struct FuelSite {
     glm::vec2 want{0.0f};   // where the map draft puts it
     PlaceSite plot;         // the block's lots it took
     glm::vec2 centre{0.0f}; // the forecourt's middle
+    glm::vec2 half{0.0f};   // half size in its own frame (x along the street, y back from it)
+    float yaw = 0.0f;       // the street side faces this way (0 = +Z, as people's yaw)
+};
+
+// A car customs garage (customs/Garage.h): the map draft's "Mod shop" places
+// that are Redline Customs, on a plot of their own off an ordinary street.
+struct ModShopSite {
+    std::string name;
+    glm::vec2 want{0.0f};
+    PlaceSite plot;
+    glm::vec2 centre{0.0f}; // the plot's middle
     glm::vec2 half{0.0f};   // half size in its own frame (x along the street, y back from it)
     float yaw = 0.0f;       // the street side faces this way (0 = +Z, as people's yaw)
 };
@@ -280,6 +292,7 @@ public:
     const std::vector<UtilitySite>& utilitySites() const { return m_utility; }
     // The gas stations.
     const std::vector<FuelSite>& fuelSites() const { return m_fuel; }
+    const std::vector<ModShopSite>& modShops() const { return m_modShops; }
 
     // A good place to start: on the pavement outside a shop downtown.
     void findSpawn(glm::vec3& position, glm::vec3& lookAt) const;
@@ -339,6 +352,7 @@ private:
     std::vector<PlaceSite> m_sites;   // one per PlaceId
     std::vector<UtilitySite> m_utility;
     std::vector<FuelSite> m_fuel;
+    std::vector<ModShopSite> m_modShops;
     std::unique_ptr<roads::RoadNetwork> m_roads;
     std::unique_ptr<coast::Coast> m_coast;
 };

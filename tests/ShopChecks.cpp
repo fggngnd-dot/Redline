@@ -22,6 +22,9 @@
 #include "body/Body.h"
 #include "shops/MiniMart.h"
 #include "shops/Till.h"
+#include "customs/Customs.h"
+#include "customs/Garage.h"
+#include "services/Services.h"
 
 #include <algorithm>
 #include <cmath>
@@ -469,6 +472,160 @@ int main()
         }
         std::printf("    %d lifted, %d seen\n", clerks.lifted, clerks.caught);
         check(!sim.pedestriansEnabled || clerks.caught >= 1, "in full view of the clerk: they call it in", clerks.caught);
+    }
+
+    std::printf("Redline Customs:\n");
+    {
+        using namespace sandbox::customs;
+        const auto& shops = world->modShops();
+        check(shops.size() >= 2, "Redline Customs garages on the map", double(shops.size()));
+        int badBays = 0, blocked = 0;
+        for (const ModShopSite& m : shops) {
+            const GarageLayout g = garageLayout(m);
+            std::printf("    %s at (%.0f, %.0f), plot %.0f x %.0f m, %zu bays\n", m.name.c_str(), double(m.centre.x), double(m.centre.y),
+                        double(m.half.x * 2.0f), double(m.half.y * 2.0f), g.bays.size());
+            badBays += g.bays.size() < 2 || g.bays.size() > 3 ? 1 : 0;
+            for (const GarageBay& b : g.bays)
+                badBays += b.x1 - b.x0 < 5.2f || b.car.z < g.shellMin.z + 3.0f || b.car.z > g.shellMax.z - 3.0f ? 1 : 0;
+            // The way in: a car's width (2.1 m) from the apron to the lift, door height, clear of every collider.
+            std::vector<redline::Bounds> parts;
+            garageColliders(m, parts);
+            for (const GarageBay& b : g.bays) {
+                const redline::Bounds lane{{b.doorX - 1.05f, 0.1f, b.car.z - 2.4f}, {b.doorX + 1.05f, 1.9f, b.apron.z}};
+                for (const redline::Bounds& c : parts) {
+                    const bool overlap = c.min.x < lane.max.x && c.max.x > lane.min.x && c.min.y < lane.max.y && c.max.y > lane.min.y &&
+                                         c.min.z < lane.max.z && c.max.z > lane.min.z;
+                    blocked += overlap ? 1 : 0;
+                }
+            }
+            for (const FuelSite& f : world->fuelSites())
+                badBays += glm::length(f.centre - m.centre) < 40.0f ? 1 : 0;
+        }
+        check(badBays == 0, "2-3 real-size bays each, lifts inside, not on top of a gas station", badBays);
+        check(blocked == 0, "every bay: a clear lane from the apron through the door to the lift", blocked);
+
+        RedlineCustoms shop(*world);
+        Till& till = mart.till();
+        places.addCash(40000);
+        const ModShopSite& m = shops[0];
+        const GarageLayout g = garageLayout(m);
+        const GarageBay& bay = g.bays[0];
+        auto stepC = [&](int n, CustomsInput in = {}) {
+            for (int i = 0; i < n; ++i) {
+                SimInput idle;
+                sim.update(idle, Simulation::kStep);
+                shop.update(sim, places, till, in, Simulation::kStep);
+                in = {};
+            }
+        };
+        auto untilStage = [&](CustomsStage s, float seconds) {
+            for (int i = 0; i < int(seconds * 60.0f) && shop.stage() != s; ++i)
+                stepC(1);
+            return shop.stage() == s;
+        };
+        const glm::vec3 apron = garageToWorld(*world, m, bay.apron + glm::vec3(0.0f, 0.9f, 0.0f));
+        sim.spawnPlayerInCar(0, apron, m.yaw + 3.14159265f);
+        stepC(90);
+        check(shop.prompt().find("Redline Customs") != std::string::npos, "stopped at a bay door: E for Redline Customs", 1);
+        stepC(1, {true, 0, false});
+        check(shop.stage() == CustomsStage::DoorUp && shop.keysTaken(), "E: the door rolls up", int(shop.stage()));
+        const bool menu = untilStage(CustomsStage::Menu, 20.0f);
+        const Car* car = sim.playerCar();
+        const glm::vec3 inBay = garageToWorld(*world, m, bay.car);
+        const float off = car ? glm::length(glm::vec2(car->current.position.x - inBay.x, car->current.position.z - inBay.z)) : 99.0f;
+        check(menu && off < 0.5f && shop.bayState(0, 0).door == 0.0f, "rolled onto the lift, the door down behind it, the menu up", off);
+        if (car)
+            std::printf("    as it came in: damage %.3f, %zu dents, engine %.2f, \"%s\"\n", double(car->damage), car->dents.size(),
+                        double(car->vehicle->enginePower()), shop.rows().empty() ? "" : shop.rows()[0].price.c_str());
+        check(shop.rows().size() == 3 && !shop.rows()[0].enabled, "a car with nothing wrong: nothing to fix", double(shop.rows().size()));
+
+        // Wreck it: dents, crumple, a flat, a tired engine.
+        Car* wreck = const_cast<Car*>(car);
+        wreck->damage = 0.45f;
+        for (int k = 0; k < 14; ++k)
+            wreck->dents.push_back({glm::vec3(0.0f, 0.6f, float(k) * 0.3f - 2.0f), glm::vec3(1.0f, 0.0f, 0.0f), 0.08f, 0.35f});
+        wreck->vehicle->setEnginePower(0.55f);
+        wreck->vehicle->setTyreCondition(1, redline::physics::TyreCondition::Flat);
+        stepC(2);
+        int parts = 0, labour = 0;
+        repairQuote(*wreck, parts, labour);
+        const Receipt quote = Till::ring({{"Parts", parts, 1, TaxClass::General}, {"Labour", labour, 1, TaxClass::TaxIncluded}});
+        std::printf("    the quote: parts %s, labour %s, %s with tax\n", cents(parts).c_str(), cents(labour).c_str(), cents(quote.total).c_str());
+        check(quote.total > 300000 && quote.total < 1500000 && shop.rows()[0].enabled, "a banged-up sedan: a few thousand dollars", quote.total / 100.0);
+        const int cash0 = places.cash() * 100 + till.coins();
+        stepC(1, {true, 0, false});
+        check(shop.stage() == CustomsStage::Working, "E on Repair: paid, onto the lift", int(shop.stage()));
+        float topLift = 0.0f;
+        for (int i = 0; i < 60 * 20 && shop.stage() == CustomsStage::Working; ++i) {
+            stepC(1);
+            topLift = std::max(topLift, shop.bayState(0, 0).lift);
+        }
+        const Car* fixed = sim.playerCar();
+        const int spent = cash0 - (places.cash() * 100 + till.coins());
+        check(topLift > 0.99f && shop.stage() == CustomsStage::Menu, "the lift went all the way up and back down", topLift);
+        check(fixed && fixed->damage == 0.0f && fixed->dents.empty() && !fixed->vehicle->flat(1) && fixed->vehicle->enginePower() > 0.99f &&
+                  !fixed->crash,
+              "good as new: no dents, no crumple, the tyre up, full power", fixed ? fixed->damage : -1.0f);
+        check(spent == quote.total && shop.repairs() == 1, "paid exactly the quote", spent / 100.0);
+
+        // Respray: browse the chart (shown on the car), back out (the old colour back), then buy one.
+        const glm::vec3 own = fixed->paint.linear;
+        stepC(1, {false, 1, false});
+        stepC(1, {true, 0, false});
+        check(shop.title() == "RESPRAY" && shop.rows().size() == paintChart().size(), "the colour chart", double(shop.rows().size()));
+        stepC(1, {false, 1, false});
+        stepC(1, {false, 1, false});
+        const glm::vec3 shown = sim.playerCar()->paint.linear;
+        const glm::vec3 want = glm::pow(paintChart()[2].srgb, glm::vec3(2.2f));
+        check(glm::length(shown - want) < 1e-4f, "browsing paints the car as you go", glm::length(shown - want));
+        stepC(1, {false, 0, true});
+        check(glm::length(sim.playerCar()->paint.linear - own) < 1e-4f && shop.title() == "REDLINE CUSTOMS", "Backspace: its own colour back", 1);
+        stepC(1, {true, 0, false}); // (the pick is on Respray)
+        for (int k = 0; k < 9; ++k)
+            stepC(1, {false, 1, false});
+        const PaintChip& chip = paintChart()[9];
+        const int cash1 = places.cash() * 100 + till.coins();
+        stepC(1, {true, 0, false});
+        untilStage(CustomsStage::Menu, 20.0f);
+        const int paid = cash1 - (places.cash() * 100 + till.coins());
+        check(shop.resprays() == 1 && sim.playerCar()->paint.metallic == chip.metallic &&
+                  glm::length(sim.playerCar()->paint.linear - glm::pow(chip.srgb, glm::vec3(2.2f))) < 1e-4f,
+              std::string("resprayed ") + chip.name, shop.resprays());
+        check(paid == Till::ring({{"x", chip.cents, 1, TaxClass::General}}).total, "paid the chart price plus tax", paid / 100.0);
+
+        // Leave: door up, rolled back out onto the apron.
+        stepC(1, {false, 1, false});
+        stepC(1, {false, 1, false});
+        stepC(1, {true, 0, false});
+        const bool out = untilStage(CustomsStage::None, 20.0f);
+        const glm::vec3 l = worldToGarage(*world, m, sim.playerCar()->current.position);
+        check(out && l.z > g.shellMax.z + 2.0f && !shop.keysTaken(), "Leave: rolled back out onto the apron, the keys back", l.z);
+        stepC(60 * 6);
+        check(shop.bayState(0, 0).door == 0.0f && shop.bayState(0, 0).car == 0, "the door comes down behind it", shop.bayState(0, 0).door);
+        // It still drives: hold the brake (it backs up) for two seconds.
+        {
+            const glm::vec3 p0 = sim.playerCar()->current.position;
+            for (int i = 0; i < 120; ++i) {
+                SimInput drive;
+                drive.drive.brake = 1.0f;
+                sim.update(drive, Simulation::kStep);
+                shop.update(sim, places, till, {}, Simulation::kStep);
+            }
+            const float moved = glm::length(sim.playerCar()->current.position - p0);
+            check(moved > 1.0f, "the mended car drives (backs off the apron)", moved);
+        }
+
+        // Wanted: they won't open up.
+        {
+            const glm::vec3 a = garageToWorld(*world, m, g.bays[1].apron + glm::vec3(0.0f, 0.9f, 0.0f));
+            sim.spawnPlayerInCar(0, a, m.yaw + 3.14159265f);
+            stepC(90);
+            sim.services().crime(2, a, float(sim.time()), SuspectDescription{}, true);
+            stepC(1, {true, 0, false});
+            std::printf("    wanted (%d stars): \"%s\"\n", sim.services().wanted().stars(), shop.toast().c_str());
+            check(sim.services().wanted().stars() == 0 || (shop.stage() == CustomsStage::None && shop.toast().find("police") != std::string::npos),
+                  "with the police after you: the door stays shut", int(shop.stage()));
+        }
     }
 
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "All shop checks passed");

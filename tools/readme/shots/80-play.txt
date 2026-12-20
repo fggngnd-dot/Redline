@@ -7,3 +7,5 @@ gas-pump | Filling up at a Shill station: the pump's own screen, the hose and no
 mini-mart | A gas station's food mart: the counter's shelf list, Chicago tax on the receipt | --at-counter 2 --press-e-at 12 | at=40
 kiosk-inside | Walk into any gas station: Blender-built shelves, coolers, coffee bar and counter under a drop ceiling | --kiosk-cam 2 | at=30
 kiosk-front | A Shill station's shop from the pumps: storefront glass that breaks, doors that swing open as you walk up | --kiosk-cam 2 out | at=30
+customs-front | Pull up to a Redline Customs bay door: roll-up doors, a two-post lift in every bay, the office and pole sign | --at-customs 0 | at=40
+customs-respray | In the bay at Redline Customs: repairs priced by the damage, and a paint chart shown on the car as you browse | --at-customs 0 --customs-menu 40 --customs-paint 11 | at=62

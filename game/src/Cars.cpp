@@ -243,6 +243,20 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
     return m_cars.back().get();
 }
 
+void CarSystem::repair(Car& car, const glm::vec3& position, const glm::quat& rotation)
+{
+    // Any crash job still running on the workers lands first, so it can't dent the mended car.
+    m_crash->finish(m_cars);
+    car.crash.reset();
+    car.dents.clear();
+    car.damage = 0.0f;
+    ++car.damageVersion;
+    // A new body on the same chassis: the hull, wheels, tyres, engine and drivetrain all reset.
+    car.vehicle = std::make_unique<Vehicle>(m_physics, m_models[size_t(car.model)].physics, position, rotation);
+    car.current = car.previous = {position, rotation};
+    car.wheels = car.previousWheels = car.vehicle->wheels();
+}
+
 void CarSystem::remove(Car* car)
 {
     for (size_t i = 0; i < m_cars.size(); ++i)

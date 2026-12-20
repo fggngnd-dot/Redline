@@ -208,3 +208,5 @@ valuables/loot-spread.jpg | abdde58bed19c5e74ee449c8db29a2d19dfd0fa0dff3c8938831
 shops/s2-mini-mart.jpg | 79fb3bd673a51e91c0c52db87accbdd15472708549afc315c63bad5faefb9fb8 | Redline engine screenshot (software GL), shops thread 2026-12-20
 shops/s2b-kiosk-inside.jpg | 81e1a643e12058ceae6e7664d75fbff2b343a6e925d1e220c66143ee3fc10371 | Redline engine screenshot (software GL), shops thread 2026-12-20
 shops/s2b-kiosk-front.jpg | 8b140e5bcdf955a86408a1769f29b1a06ac921afb356c5b39d5fec0d5bd37cea | Redline engine screenshot (software GL), shops thread 2026-12-20
+shops/s3-customs-front.jpg | 6532d6551b7b63f5e25b29051bb9244597c146352ca81f34db69a75b69d6bd4b | Redline engine screenshot (software GL), shops thread 2026-12-20
+shops/s3-customs-respray.jpg | 35e0279181f499c9beb60afbbda0c86bf3154fee1b1bf6e0c5020ebe964ee981 | Redline engine screenshot (software GL), shops thread 2026-12-20

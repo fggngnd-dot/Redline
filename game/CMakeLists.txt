@@ -342,6 +342,12 @@ add_library(RedlineGame STATIC
     src/destruction/DestructionSystem.h
     src/destruction/DestructionView.cpp
     src/destruction/DestructionView.h
+    src/customs/Customs.cpp
+    src/customs/Customs.h
+    src/customs/CustomsView.cpp
+    src/customs/CustomsView.h
+    src/customs/Garage.cpp
+    src/customs/Garage.h
     src/fuel/Forecourt.cpp
     src/fuel/Forecourt.h
     src/fuel/FuelSystem.cpp

@@ -1,6 +1,7 @@
 #include "WorldMeshes.h"
 #include "destruction/Craters.h"
 #include "destruction/Facades.h"
+#include "customs/Garage.h"
 #include "fuel/Forecourt.h"
 #include "nuclear/Plant.h"
 #include "PowerLines.h"
@@ -1895,6 +1896,21 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
         std::vector<redline::Bounds> parts;
         fuel::forecourtColliders(site, parts);
         const glm::mat3 R = fuel::forecourtRotation(site);
+        for (const redline::Bounds& b : parts) {
+            const size_t first = boxes.vertexCount();
+            boxes.box(b.min, b.max, glm::vec3(1.0f), Material::Plain, false);
+            boxes.transformFrom(first, R, o - out.origin);
+        }
+    }
+    // Redline Customs: the garage's walls round its door openings, the lift columns, the pole sign.
+    for (const ModShopSite& site : world.modShops()) {
+        const glm::vec3 o = customs::garageToWorld(world, site, glm::vec3(0.0f));
+        if (o.x < out.origin.x || o.x >= out.origin.x + world.chunkSize() || o.z < out.origin.z ||
+            o.z >= out.origin.z + world.chunkSize())
+            continue;
+        std::vector<redline::Bounds> parts;
+        customs::garageColliders(site, parts);
+        const glm::mat3 R = customs::garageRotation(site);
         for (const redline::Bounds& b : parts) {
             const size_t first = boxes.vertexCount();
             boxes.box(b.min, b.max, glm::vec3(1.0f), Material::Plain, false);
