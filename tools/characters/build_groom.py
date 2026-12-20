@@ -253,7 +253,7 @@ def main():
         depth = (p[:, 2] - backZ) / (frontZ - backZ)  # 0 back .. 1 front
         side = np.abs(p[:, 0]) / 0.075
         # Front hairline: ~5.5 cm above the brows in the middle, receding a little at the temples.
-        front_edge = 0.87 - 0.07 * smooth(0.25, 0.8, side) - 0.02 * np.cos(side * 3.0)
+        front_edge = 0.9 - 0.07 * smooth(0.25, 0.8, side) - 0.02 * np.cos(side * 3.0)
         f = smooth(front_edge + 0.03, front_edge - 0.02, depth) * smooth(0.125, 0.09, h)
         # The sides, above and in front of the ear, with sideburns to mid-ear.
         ear_front = 0.6 + 0.06 * smooth(0.10, 0.15, h)

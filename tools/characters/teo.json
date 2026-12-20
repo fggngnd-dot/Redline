@@ -159,5 +159,9 @@
       "thick": 0.0015,
       "atlas": "bottom"
     }
-  ]
+  ],
+  "groom": {
+    "cards": 4400,
+    "flyaways": 160
+  }
 }
