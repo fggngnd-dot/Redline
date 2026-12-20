@@ -79,6 +79,9 @@ public:
     // How wet the roads are, 0..1 (the weather's wetness; set each frame): the
     // traffic's tyres hiss and throw spray going by (audio A3).
     float roadWet = 0.0f;
+    // The player's engine running on fuel, 0..1 (fuel/Refuel.h throttleFactor):
+    // dips as a dry tank sputters, silent once it has run out.
+    float engineFuel = 1.0f;
     // Wet pass-bys heard since the start (for the checks).
     int wetPasses() const { return m_wetPasses; }
     // Tyres: bursts and kerb trips anywhere nearby, and the player's own car

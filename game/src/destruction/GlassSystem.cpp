@@ -118,6 +118,8 @@ void GlassSystem::blast(const glm::vec3& centre, float tntKg, float maxReach)
     float reach = rangeForKpa(tntKg, kWeakest * 0.5f);
     if (maxReach > 0.0f)
         reach = std::min(reach, maxReach);
+    if (extraBlast)
+        extraBlast(centre, tntKg, reach, m_breaks);
     const World& w = *m_world;
     Front f;
     f.centre = centre;
@@ -144,6 +146,7 @@ void GlassSystem::blast(const glm::vec3& centre, float tntKg, float maxReach)
 
 int GlassSystem::strike(const glm::vec3& point, float radius, const glm::vec3& from)
 {
+    const int extra = extraStrike ? extraStrike(point, radius, from, m_breaks) : 0;
     const World& w = *m_world;
     const glm::vec2 p{point.x, point.z};
     const float reach = radius + 0.6f;
@@ -197,7 +200,7 @@ int GlassSystem::strike(const glm::vec3& point, float radius, const glm::vec3& f
                 total += b.panes;
             }
         }
-    return total;
+    return total + extra;
 }
 
 void GlassSystem::breakLot(LotGlass& g, const glm::vec3& centre, float tntKg)

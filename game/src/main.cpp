@@ -88,6 +88,14 @@
 #include "Decals.h"
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
+#include "fuel/Forecourt.h"
+#include "fuel/RefuelView.h"
+#include "customs/Customs.h"
+#include "customs/CustomsView.h"
+#include "shops/Kiosk.h"
+#include "shops/KioskView.h"
+#include "shops/Clerks.h"
+#include "shops/MiniMartView.h"
 #include "fx/ExplosionFx.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
@@ -816,6 +824,18 @@ struct Options {
     float legendDistance = 40.0f;
     bool sense = false;
     long pressEAt = -1, holdEFrom = -1;
+    float fuelLevel = -1.0f;            // --fuel F: the car's tank at F (0..1) at the start
+    int atPump = -1, pumpCar = 0;       // --at-pump SITE [PUMP SIDE]: on foot at a pump, a car (--pump-car MODEL) at it
+    int atPumpPump = 0, atPumpSide = 1;
+    int atCounter = -1;                 // --at-counter SITE: on foot at a gas station's mini-mart counter
+    int atCustoms = -1;                 // --at-customs SITE [BAY]: in a car on that Redline Customs' apron (wrecked with --customs-wreck)
+    int atCustomsBay = 0;
+    bool customsWreck = false;
+    int customsMenu = -1;               // --customs-menu F: at frame F the shop takes the car straight in, menu open
+    int customsBrowse = 0;              // --customs-paint N: open the respray chart and browse N colours along          // --customs-wreck: the car comes in banged up
+    int kioskCam = 0;                   // --kiosk-cam SITE [out]: a camera in that kiosk's front corner (1) or out on the forecourt (2)
+    bool pumpCam = false;               // --pump-cam: the camera on the filler, nozzle and hose
+    int refuelSteps = -1;               // --refuel-demo F: from frame F, walk the whole fill (pay, grade, lift, pump, hang)
     long storePickAt = -1;
     int storePick = 0;
     bool licence = false;
@@ -1415,6 +1435,39 @@ Options parseOptions(int argc, char** argv)
             o.services = false;
         } else if (!std::strcmp(argv[i], "--collection") && i + 1 < argc) {
             o.collectionFound = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--fuel") && i + 1 < argc) {
+            o.fuelLevel = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--at-pump") && i + 1 < argc) {
+            o.atPump = std::atoi(argv[++i]);
+            if (i + 2 < argc && argv[i + 1][0] != '-') {
+                o.atPumpPump = std::atoi(argv[++i]);
+                o.atPumpSide = std::atoi(argv[++i]) < 0 ? -1 : 1;
+            }
+        } else if (!std::strcmp(argv[i], "--at-counter") && i + 1 < argc) {
+            o.atCounter = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--at-customs") && i + 1 < argc) {
+            o.atCustoms = std::atoi(argv[++i]);
+            if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+                o.atCustomsBay = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--customs-menu") && i + 1 < argc) {
+            o.customsMenu = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--customs-paint") && i + 1 < argc) {
+            o.customsBrowse = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--customs-wreck")) {
+            o.customsWreck = true;
+        } else if (!std::strcmp(argv[i], "--kiosk-cam") && i + 1 < argc) {
+            o.atCounter = std::atoi(argv[++i]);
+            o.kioskCam = 1;
+            if (i + 1 < argc && !std::strcmp(argv[i + 1], "out")) {
+                o.kioskCam = 2;
+                ++i;
+            }
+        } else if (!std::strcmp(argv[i], "--pump-cam")) {
+            o.pumpCam = true;
+        } else if (!std::strcmp(argv[i], "--pump-car") && i + 1 < argc) {
+            o.pumpCar = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--refuel-demo") && i + 1 < argc) {
+            o.refuelSteps = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--noradio")) {
             o.radio = false;
         } else if (!std::strcmp(argv[i], "--subtitles")) {
@@ -1893,6 +1946,18 @@ int run(int argc, char** argv)
     std::unique_ptr<redline::Mesh> breathPuffMesh;
     sandbox::destruction::DestructionView destructionView;
     sandbox::fuel::FuelView fuelView;
+    sandbox::fuel::Refuel refuel;         // shops S1: tanks, pumps, paying for fuel
+    sandbox::fuel::RefuelView refuelView; // the hose and nozzle, the pump's screen, the gauge
+    refuelView.loadHud();
+    sandbox::shops::MiniMart miniMart;         // shops S2: every gas station's food mart, its till
+    sandbox::shops::MiniMartView miniMartView;
+    miniMartView.loadHud();
+    std::unique_ptr<sandbox::shops::Kiosks> kiosks; // shops S2b: the walk-in kiosks' storefront glass (made with the places)
+    sandbox::shops::KioskView kioskView;            // the kiosks: shell, glass, lights, the Blender kit inside, the doors
+    std::unique_ptr<sandbox::shops::KioskClerks> clerks; // the kiosks' clerks: hold-ups, the time-delay safe, shoplifting
+    std::unique_ptr<sandbox::customs::RedlineCustoms> customs; // shops S3: Redline Customs' bays (repair, respray)
+    sandbox::customs::CustomsView customsView;
+    customsView.loadHud();
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
@@ -2384,10 +2449,30 @@ int run(int argc, char** argv)
         placesView.reset();
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
+        kiosks = std::make_unique<sandbox::shops::Kiosks>(*world.world);
+        kioskView.clear();
+        if (clerks)
+            clerks->forget(sim);
+        clerks = std::make_unique<sandbox::shops::KioskClerks>(*world.world);
+        miniMart.clerks = clerks.get();
+        customs = std::make_unique<sandbox::customs::RedlineCustoms>(*world.world);
+        customsView.clear();
+        {
+            sandbox::shops::Kiosks* k = kiosks.get();
+            sim.destruction().glass().extraBlast = [k](const glm::vec3& c, float tnt, float reach, std::vector<sandbox::destruction::GlassBreak>& out) {
+                k->blast(c, tnt, reach, out);
+            };
+            sim.destruction().glass().extraStrike = [k](const glm::vec3& p, float r, const glm::vec3& from,
+                                                        std::vector<sandbox::destruction::GlassBreak>& out) { return k->strike(p, r, from, out); };
+        }
         // The body is saved in the same file as the places.
         loot.reset(); // a new game: nothing taken, nothing carried
-        places->saveExtra = [&sim, &phone, &gearSys, &loot](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &gearSys, &loot, &refuel, &miniMart, &kiosks, &clerks](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
+            refuel.save(f, sim);             // fuel prices' day, cents owed, gas cans
+            miniMart.save(f);                // pocket change, scratch-offs
+            kiosks->save(f);                 // kiosk windows broken or boarded
+            clerks->save(f);                 // kiosks closed after a hold-up
             for (const std::string& l : gearSys.kit().save())
                 f << l << "\n";             // his equipment: what he owns, charge, what he has on
             loot.save(f);                    // valuables taken, the haul
@@ -2404,8 +2489,9 @@ int run(int argc, char** argv)
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
         };
-        places->loadExtra = [&sim, &phone, &gearSys, &loot](const std::string& line) {
-            if (phone.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
+        places->loadExtra = [&sim, &phone, &gearSys, &loot, &refuel, &miniMart, &kiosks, &clerks](const std::string& line) {
+            if (phone.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line) || refuel.loadLine(line) || miniMart.loadLine(line) ||
+                kiosks->loadLine(line) || clerks->loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
@@ -3662,6 +3748,8 @@ int run(int argc, char** argv)
                 goreView.clear();
                 destructionView.clear();
                 fuelView.clear();
+                kioskView.clear();
+                customsView.clear();
                 explosionFx.clear();
                 nuclearView.clear();
                 constructionView.clear();
@@ -4807,6 +4895,89 @@ int run(int argc, char** argv)
             if (window.wasKeyPressed(redline::Key::P))
                 places->teleportNext(sim);
         }
+        if (opt.pumpCam && frame >= 3 && sim.cars().lastCarId) {
+            // Screenshot helper (shops S1): from behind the car's quarter, on the pump's side,
+            // looking at the filler, the nozzle in it and the hose up to the dispenser.
+            for (const auto& c : sim.cars().cars())
+                if (c->id == sim.cars().lastCarId) {
+                    const sandbox::fuel::TankSpec spec = sandbox::fuel::tankSpecFor(sandbox::carCatalogue()[size_t(c->model)]);
+                    const glm::vec3 filler = sandbox::fuel::Refuel::fillerOf(*c, spec);
+                    const glm::vec3 out = c->current.rotation * glm::vec3(float(spec.fillerSide), 0.0f, 0.0f);
+                    const glm::vec3 back = c->current.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+                    camera.position = filler + out * 1.15f + back * 2.3f + glm::vec3(0.0f, 0.55f, 0.0f);
+                    const glm::vec3 look = filler + out * 0.45f + glm::vec3(0.0f, 0.1f, 0.0f) - back * 0.6f;
+                    const glm::vec3 d = look - camera.position;
+                    camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                    camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                    flying = true;
+                    shotCam = true;
+                }
+        }
+        if (frame == 2 && opt.atCounter >= 0 && !flying && !world.world->fuelSites().empty()) {
+            const auto& site = world.world->fuelSites()[size_t(opt.atCounter) % world.world->fuelSites().size()];
+            float yaw = 0.0f;
+            const glm::vec3 c = sandbox::shops::kioskCustomerPoint(*world.world, site, &yaw);
+            sim.dropPlayerAt(c.x, c.z, yaw, c.y + 2.0f);
+            faceCameraBehindPlayer();
+            {
+                // Where to put a --camera for a look inside (the doors, the back corner, the room's middle).
+                const sandbox::shops::KioskLayout k = sandbox::shops::kioskLayout(site);
+                auto w = [&](glm::vec3 l) { return sandbox::fuel::forecourtToWorld(*world.world, site, l); };
+                const glm::vec3 door = w({k.doorX, 1.6f, k.shellMax.z + 3.0f}), mid = w((k.inMin + k.inMax) * 0.5f),
+                                corner = w({k.inMin.x + 0.4f, 2.5f, k.inMax.z - 0.3f});
+                char where[300];
+                std::snprintf(where, sizeof where, " (customer %.2f %.2f %.2f, outside the doors %.2f %.2f %.2f, room middle %.2f %.2f %.2f, front left corner %.2f %.2f %.2f)",
+                              double(c.x), double(c.y), double(c.z), double(door.x), double(door.y), double(door.z), double(mid.x), double(mid.y),
+                              double(mid.z), double(corner.x), double(corner.y), double(corner.z));
+                redline::log::info("At the counter of " + site.name + where);
+                if (opt.kioskCam) {
+                    // A still for the README: from the front corner by the ATM across the aisles to
+                    // the counter and the coolers, or from the forecourt at the storefront.
+                    const glm::vec3 from = opt.kioskCam == 1 ? corner : w({k.doorX - 2.5f, 1.9f, k.shellMax.z + 10.0f});
+                    const glm::vec3 to = opt.kioskCam == 1 ? w({k.inMax.x - 2.2f, 1.0f, k.inMin.z + 2.0f}) : w({k.doorX, 2.0f, k.shellMax.z});
+                    const glm::vec3 d = to - from;
+                    camera.position = from;
+                    camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                    camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                    flying = true;
+                    shotCam = true;
+                }
+            }
+        }
+        if (frame == 2 && opt.atCustoms >= 0 && !flying && !world.world->modShops().empty()) {
+            // On the apron of a Redline Customs bay, in a car, nose to the door (for shots and the soak).
+            const auto& site = world.world->modShops()[size_t(opt.atCustoms) % world.world->modShops().size()];
+            const sandbox::customs::GarageLayout g = sandbox::customs::garageLayout(site);
+            const sandbox::customs::GarageBay& bay = g.bays[size_t(opt.atCustomsBay) % g.bays.size()];
+            const glm::vec3 at = sandbox::customs::garageToWorld(*world.world, site, bay.apron + glm::vec3(0.0f, 0.9f, 0.0f));
+            sim.spawnPlayerInCar(opt.pumpCar, at, site.yaw + 3.14159265f);
+            if (opt.customsWreck)
+                if (const sandbox::Car* c = sim.playerCar()) {
+                    sandbox::Car* car = const_cast<sandbox::Car*>(c);
+                    car->damage = 0.45f;
+                    for (int k = 0; k < 14; ++k)
+                        car->dents.push_back({glm::vec3(float(k % 3) - 1.0f, 0.6f, float(k / 3) - 2.0f) * 0.7f, glm::vec3(0.0f, 0.0f, 1.0f), 0.08f, 0.35f});
+                    ++car->damageVersion;
+                    car->vehicle->setEnginePower(0.6f);
+                    car->vehicle->setTyreCondition(1, redline::physics::TyreCondition::Flat);
+                }
+            char where[200];
+            std::snprintf(where, sizeof where, " (apron %.1f %.1f %.1f, %zu bays)", double(at.x), double(at.y), double(at.z), g.bays.size());
+            redline::log::info("At " + site.name + where);
+        }
+        if (frame == 2 && opt.atPump >= 0 && !flying) {
+            if (sandbox::Car* c = sandbox::fuel::Refuel::parkAtPump(sim, opt.atPump, opt.atPumpPump, opt.atPumpSide, opt.pumpCar)) {
+                const glm::vec3 f = sandbox::fuel::Refuel::fillerOf(*c, sandbox::fuel::tankSpecFor(sandbox::carCatalogue()[size_t(c->model)]));
+                char where[200];
+                std::snprintf(where, sizeof where, " (car at %.1f %.1f %.1f, filler at %.1f %.1f %.1f)", double(c->current.position.x),
+                              double(c->current.position.y), double(c->current.position.z), double(f.x), double(f.y), double(f.z));
+                redline::log::info("Parked car " + std::to_string(c->id) + " at a pump of " +
+                                   world.world->fuelSites()[size_t(opt.atPump) % world.world->fuelSites().size()].name + where);
+                faceCameraBehindPlayer();
+            }
+        }
+        if (frame == 3 && opt.fuelLevel >= 0.0f)
+            refuel.setLastCarFuel(sim, opt.fuelLevel);
         if (opt.place >= 0 && frame == 2) {
             places->teleport(sim, opt.place);
             faceCameraBehindPlayer();
@@ -5078,6 +5249,36 @@ int run(int argc, char** argv)
             placeIn.interact = placeIn.interactHeld = false;
             in.hunting.interact = in.hunting.interactHeld = false;
             in.combat.cycle = std::min(in.combat.cycle, 0);
+        }
+        // Filling up: at a pump or a gas station's counter E, N/M and Backspace work the pump.
+        sandbox::fuel::RefuelInput refuelIn;
+        if (!flying || shotCam) {
+            refuelIn.interact = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            refuelIn.interactHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
+            refuelIn.browse = int(window.wasKeyPressed(redline::Key::M)) - int(window.wasKeyPressed(redline::Key::N));
+            refuelIn.back = window.wasKeyPressed(redline::Key::Backspace);
+            if (opt.refuelSteps >= 0 && frame >= opt.refuelSteps) {
+                // --refuel-demo: a scripted fill for shots and the soak (card, regular, lift, pump, hang).
+                const long k = frame - opt.refuelSteps;
+                refuelIn.interact = k == 0 || k == 6 || k == 12 || k == 18;
+                refuelIn.interactHeld = k >= 18;
+                refuelIn.back = refuel.session().stage == sandbox::fuel::PumpStage::Pumping && refuel.session().full;
+                if (refuelIn.back)
+                    opt.refuelSteps = -1; // (one fill)
+            }
+            if ((refuel.keysTaken() || miniMart.keysTaken() || clerks->keysTaken() || customs->keysTaken()) && !sim.grid().keysTaken()) {
+                placeIn.interact = placeIn.interactHeld = false;
+                placeIn.browse = 0;
+                placeIn.remove = false;
+                towerIn.interact = towerIn.interactHeld = false;
+                towerIn.browse = 0;
+                shopIn.interact = false;
+                shopIn.browse = 0;
+                in.hunting.interact = in.hunting.interactHeld = false;
+            } else if (!refuel.keysTaken() && !miniMart.keysTaken() && !clerks->keysTaken() && !customs->keysTaken()) {
+                refuelIn.browse = 0;
+                refuelIn.back = false;
+            }
         }
         if (!flying && !driving) {
             in.move.y = float(window.isKeyDown(redline::Key::W)) - float(window.isKeyDown(redline::Key::S));
@@ -5461,7 +5662,31 @@ int run(int argc, char** argv)
             }
             sim.pedestrians().hour = peopleHour();
             redline::profile::Scope simScope("simulation");
+            in.drive.throttle *= refuel.throttleFactor(sim); // a dry tank sputters, then the engine dies
+            if (customs && customs->holdsCar()) {
+                in.drive = {}; // the shop moves the car
+                in.enterExit = false;
+            }
             sim.update(in, step);
+            refuel.update(sim, *places, refuelIn, step);
+            miniMart.update(sim, *places, refuel, {refuelIn.interact, refuelIn.browse, refuelIn.back}, step);
+            clerks->update(sim, *places, *kiosks, {placeIn.viewPos, placeIn.viewDir, refuelIn.interact, refuelIn.interactHeld}, step);
+            {
+                sandbox::customs::CustomsInput ci{refuelIn.interact, refuelIn.browse, refuelIn.back};
+                if (opt.atCustoms >= 0 && frame == opt.customsMenu)
+                    customs->takeIn(sim, opt.atCustoms % std::max<int>(1, int(world.world->modShops().size())), opt.atCustomsBay);
+                if (opt.customsMenu >= 0 && opt.customsBrowse > 0 && frame > opt.customsMenu) {
+                    // --customs-paint: down to Respray, into the chart, then along it.
+                    const long k = frame - opt.customsMenu;
+                    ci.browse = k == 2 || (k >= 6 && k < 6 + opt.customsBrowse) ? 1 : 0;
+                    ci.interact = k == 4;
+                }
+                customs->update(sim, *places, miniMart.till(), ci, step);
+            }
+            {
+                std::vector<sandbox::destruction::GlassBreak> fireBreaks; // (the fire's own roar covers the glass)
+                kiosks->step(step, sim.fuel(), sim.player().feet(), fireBreaks);
+            }
             places->update(sim, placeIn, step);
             {
                 // Loose valuables: the loot physics, E to take, G to drop.
@@ -5819,6 +6044,18 @@ int run(int argc, char** argv)
                 diceCamera.position = at;
                 diceCamera.lookAt(look);
                 diceCamera.fovY = fov;
+            }
+        }
+        if (!diceNow && !freeCamera && !dashNow && !exNow && customs) {
+            // Redline Customs' own camera: the car through the door, then in the bay on the lift.
+            glm::vec3 at, look;
+            if (customs->shopCamera(*world.world, at, look)) {
+                diceNow = true;
+                diceCamera.position = at;
+                diceCamera.lookAt(look);
+                diceCamera.fovY = chase.currentFov();
+                if (opt.customsMenu >= 0 && frame == opt.customsMenu + 5)
+                    redline::log::info("Customs camera " + std::to_string(at.x) + " " + std::to_string(at.y) + " " + std::to_string(at.z));
             }
         }
         // The phone's camera: through the lens on the back of the phone, or the selfie lens at arm's length.
@@ -6749,7 +6986,11 @@ int run(int argc, char** argv)
         }
         {
             redline::profile::Scope fuelScope("draw list: gas stations");
+            refuelView.holster(refuel, fuelView.emptyHolsterSite, fuelView.emptyHolsterPump, fuelView.emptyHolsterSide);
             fuelView.draw(sim, viewPos, float(sim.time()), instances, &renderer.localLights);
+            kioskView.draw(sim, *kiosks, viewPos, {sim.player().feet()}, dt, instances, &renderer.localLights);
+            customsView.draw(sim, *customs, viewPos, instances, &renderer.localLights);
+            refuelView.draw(refuel, sim, instances);
             nuclearView.draw(sim, viewPos, float(sim.time()), paused ? 0.0f : dt, instances, &renderer.localLights);
         }
         {
@@ -6814,6 +7055,8 @@ int run(int argc, char** argv)
             for (const auto& t : towers)
                 t->litRooms(viewPos, 45.0f, placeRooms); // Wheelie's Tower's floors (lit day and night)
             places->litRooms(viewPos, 70.0f, placeRooms);
+            kioskView.litRooms(sim, *kiosks, viewPos, 60.0f, renderer.indoorVolumes, 3); // gas station shops
+            customsView.litRooms(sim, *customs, viewPos, 60.0f, renderer.indoorVolumes, 2); // Redline Customs
             for (const redline::Bounds& room : placeRooms)
                 if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
                     const glm::vec3 c = (room.min + room.max) * 0.5f;
@@ -7234,6 +7477,9 @@ int run(int argc, char** argv)
             phoneView.drawHud(renderer, size, phone, phoneCtx);
         }
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
+        miniMartView.drawHud(miniMart, sim, renderer, size, (flying && !shotCam) || warming || hideHud || dashNow, clerks.get());
+        customsView.drawHud(*customs, *places, renderer, size, (flying && !shotCam) || warming || hideHud);
+        refuelView.drawHud(refuel, sim, renderer, size, std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count(), (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
@@ -7533,6 +7779,7 @@ int run(int argc, char** argv)
 
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
+            carAudio.engineFuel = refuel.throttleFactor(sim) > 0.0f ? std::max(0.35f, refuel.throttleFactor(sim)) : 0.0f;
             carAudio.update(sim.playerCar(), std::move(crashes), viewPos, right, horn && !paused, dt);
             carAudio.tyres(tyreEventsThisFrame, paused ? nullptr : sim.playerCar(), viewPos, right);
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
@@ -7616,6 +7863,8 @@ int run(int argc, char** argv)
                 worldAudio.doors(*places, viewPos, right, dt);
                 worldAudio.placeSounds(places->takeSounds(), viewPos, right);
             }
+            if (!paused)
+                worldAudio.refuel(refuel, refuel.takeEvents(), *world.world, viewPos, right);
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);

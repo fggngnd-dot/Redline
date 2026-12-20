@@ -1,6 +1,7 @@
 #include "fuel/Forecourt.h"
 
 #include "Random.h"
+#include "shops/Kiosk.h"
 
 #include <algorithm>
 #include <cmath>
@@ -64,6 +65,13 @@ void beam(MeshBuilder& mb, const glm::vec3& a, const glm::vec3& b, float width, 
 }
 
 } // namespace
+
+void brandColours(Brand b, glm::vec3& main, glm::vec3& accent)
+{
+    const BrandLook l = look(b);
+    main = l.main;
+    accent = l.accent;
+}
 
 Brand brandOf(const std::string& name)
 {
@@ -158,7 +166,7 @@ void forecourtColliders(const FuelSite& site, std::vector<redline::Bounds>& out)
 {
     const ForecourtLayout L = forecourtLayout(site);
     auto box = [&](glm::vec3 a, glm::vec3 b) { out.push_back({a, b}); };
-    box(L.kioskMin, L.kioskMax);
+    shops::kioskColliders(shops::kioskLayout(site), out); // walls, storefront, roof and the shop's furniture
     box(L.canopyMin, L.canopyMax);
     for (const glm::vec3& c : L.columns)
         box(c - glm::vec3(0.22f, 0.0f, 0.22f), c + glm::vec3(0.22f, 4.75f, 0.22f));
@@ -174,7 +182,7 @@ void forecourtColliders(const FuelSite& site, std::vector<redline::Bounds>& out)
             L.bulkCentre + glm::vec3(L.bulkLength * 0.5f + 1.0f, 2.0f - L.bulkCentre.y, 1.4f));
 }
 
-MeshData buildDispenser(Brand brand, bool burnt)
+MeshData buildDispenser(Brand brand, bool burnt, int withoutHose)
 {
     MeshBuilder mb;
     const BrandLook b = look(brand);
@@ -196,6 +204,8 @@ MeshData buildDispenser(Brand brand, bool burnt)
                 mb.box({x - 0.015f, 0.72f, -0.22f + float(g) * 0.1f}, {x + 0.015f, 0.78f, -0.15f + float(g) * 0.1f},
                        g == 0 ? kWhite : g == 1 ? glm::vec3(0.1f, 0.3f, 0.8f) : glm::vec3(0.1f, 0.6f, 0.2f), Material::Plain);
             // The nozzle in its holster and the hose looping down to it.
+            if (side == withoutHose)
+                continue;
             const glm::vec3 holster{x * 1.04f, 0.95f, -0.28f};
             const size_t first = mb.vertexCount();
             mb.box(holster - glm::vec3(0.04f, 0.12f, 0.05f), holster + glm::vec3(0.04f, 0.05f, 0.05f), kSteel * 0.5f, Material::Metal);
@@ -250,13 +260,11 @@ MeshData buildForecourt(const FuelSite& site, ForecourtPart part, int seed)
             for (float z = L.canopyMin.z + 1.5f; z < L.canopyMax.z - 1.0f; z += 3.0f)
                 mb.box({x - 0.5f, L.canopyMin.y - 0.03f, z - 0.5f}, {x + 0.5f, L.canopyMin.y + 0.01f, z + 0.5f}, {1.0f, 0.97f, 0.9f},
                        Material::Emissive);
-        // Price sign panel (both faces) and the kiosk's lit shop window.
+        // Price sign panel (both faces). (The kiosk's own lights: shops/Kiosk.)
         const glm::vec3 s = L.sign;
         for (int k = 0; k < 3; ++k)
             mb.box({s.x - 0.9f, 3.0f + float(k) * 0.55f, s.z - 0.08f}, {s.x + 0.9f, 3.42f + float(k) * 0.55f, s.z + 0.08f},
                    k == 2 ? b.accent : glm::vec3(1.0f, 0.4f, 0.1f), Material::Emissive);
-        mb.box({L.kioskMin.x + 0.4f, 0.5f, L.kioskMax.z + 0.01f}, {L.kioskMax.x - 0.4f, 2.7f, L.kioskMax.z + 0.03f}, {0.95f, 0.92f, 0.82f},
-               Material::Emissive);
         return mb.data();
     }
     // The concrete forecourt with expansion joints, a little above the street's kerb.
@@ -265,19 +273,7 @@ MeshData buildForecourt(const FuelSite& site, ForecourtPart part, int seed)
         mb.box({x - 0.015f, 0.03f, -L.half.y}, {x + 0.015f, 0.032f, L.half.y}, kConcrete * 0.6f, Material::Plain);
     if (part == ForecourtPart::Slab)
         return mb.data();
-    // Kiosk: block walls, a glass front, a flat roof with the brand band.
-    const glm::vec3 k0 = L.kioskMin, k1 = L.kioskMax;
-    const glm::vec3 wall{0.72f, 0.68f, 0.62f};
-    mb.box({k0.x, 0.0f, k0.z}, {k1.x, k1.y - 0.5f, k1.z - 0.3f}, wall, Material::Plain);
-    mb.box({k0.x, 0.0f, k1.z - 0.3f}, {k1.x, 0.5f, k1.z}, wall * 0.9f, Material::Plain);
-    mb.box({k0.x + 0.3f, 0.5f, k1.z - 0.12f}, {k1.x - 0.3f, 2.8f, k1.z - 0.02f}, {0.3f, 0.36f, 0.4f}, Material::Window);
-    mb.box({k0.x, 2.8f, k1.z - 0.3f}, {k1.x, k1.y - 0.5f, k1.z}, wall * 0.9f, Material::Plain);
-    mb.box({k0.x - 0.1f, k1.y - 0.5f, k0.z - 0.1f}, {k1.x + 0.1f, k1.y, k1.z + 0.4f}, b.main, Material::Plain);
-    mb.box({k0.x - 0.12f, k1.y - 0.32f, k1.z + 0.4f}, {k1.x + 0.12f, k1.y - 0.18f, k1.z + 0.42f}, b.accent, Material::Plain);
-    // Door (glass) and the ice chest beside it.
-    mb.box({L.kioskDoor.x - 0.9f, 0.0f, k1.z - 0.04f}, {L.kioskDoor.x + 0.9f, 2.3f, k1.z + 0.01f}, {0.25f, 0.3f, 0.33f}, Material::Window);
-    mb.box({L.kioskDoor.x - 3.2f, 0.0f, k1.z + 0.1f}, {L.kioskDoor.x - 1.6f, 1.2f, k1.z + 0.85f}, kWhite, Material::Plain);
-    mb.box({L.kioskDoor.x - 3.15f, 0.75f, k1.z + 0.86f}, {L.kioskDoor.x - 1.65f, 1.05f, k1.z + 0.87f}, {0.1f, 0.35f, 0.8f}, Material::Plain);
+    // (The kiosk, the shop you walk into, is shops/Kiosk: drawn by shops/KioskView.)
     // Canopy columns (clad), islands (kerbs with yellow-tipped bollards).
     for (const glm::vec3& c : L.columns) {
         mb.box(c - glm::vec3(0.22f, 0.0f, 0.22f), c + glm::vec3(0.22f, L.canopyMin.y - c.y, 0.22f), kWhite * 0.9f, Material::Plain);

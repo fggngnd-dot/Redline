@@ -472,6 +472,29 @@ void World::findPlaceSites()
         used.push_back({plot.bx, plot.bz});
         m_fuel.push_back(f);
     }
+    // Redline Customs (the map draft's mod shops of that name): a garage plot,
+    // after the gas stations so none of theirs moves.
+    for (const map::DraftPlace& dp : map::draftPlaces()) {
+        if (std::string(dp.type) != "Mod shop" || std::string(dp.name).rfind("Redline Customs", 0) != 0)
+            continue;
+        if (dp.map.x < 0.0f || dp.map.y < 0.0f || dp.map.x > shytown::kMapWidth || dp.map.y > shytown::kMapHeight)
+            continue;
+        ModShopSite m;
+        m.name = dp.name;
+        m.want = shytown::toWorld(dp.map, m_origin);
+        PlaceSite plot = bestPlot(m.want, 26.0f, 44.0f, 24.0f, 40.0f, used, false);
+        if (!plot.valid() || glm::length(glm::vec2((plot.x0 + plot.x1) * 0.5f, (plot.z0 + plot.z1) * 0.5f) - m.want) > 300.0f)
+            continue;
+        plot.id = PlaceId::None;
+        m.plot = plot;
+        m.centre = {(plot.x0 + plot.x1) * 0.5f, (plot.z0 + plot.z1) * 0.5f};
+        const bool alongX = plot.facing <= 1;
+        m.half = alongX ? glm::vec2((plot.x1 - plot.x0) * 0.5f, (plot.z1 - plot.z0) * 0.5f)
+                        : glm::vec2((plot.z1 - plot.z0) * 0.5f, (plot.x1 - plot.x0) * 0.5f);
+        m.yaw = plot.facing == 0 ? glm::pi<float>() : plot.facing == 1 ? 0.0f : plot.facing == 2 ? -glm::half_pi<float>() : glm::half_pi<float>();
+        used.push_back({plot.bx, plot.bz});
+        m_modShops.push_back(m);
+    }
 }
 
 glm::vec2 World::blockMin(int bx, int bz) const
@@ -907,18 +930,25 @@ BlockPlan World::planBlock(int bx, int bz) const
         for (const UtilitySite& u : m_utility)
             if (u.urban && u.plot.bx == bx && u.plot.bz == bz)
                 site = &u.plot;
-    bool fuel = false;
+    bool fuel = false, customs = false;
     if (!site)
         for (const FuelSite& f : m_fuel)
             if (f.plot.bx == bx && f.plot.bz == bz) {
                 site = &f.plot;
                 fuel = true;
             }
+    if (!site)
+        for (const ModShopSite& m : m_modShops)
+            if (m.plot.bx == bx && m.plot.bz == bz) {
+                site = &m.plot;
+                customs = true;
+            }
     if (site) {
         Lot lot{site->x0, site->z0, site->x1, site->z1, hashOf(b.seed, 77)};
         lot.place = site->id;
         lot.utility = site->id == PlaceId::None; // a substation yard (power/) or gas station (fuel/), drawn by the game
         lot.fuel = fuel;
+        lot.customs = customs;
         lot.facing = site->facing;
         b.lots.push_back(lot);
     }

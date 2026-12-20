@@ -344,12 +344,36 @@ add_library(RedlineGame STATIC
     src/destruction/DestructionSystem.h
     src/destruction/DestructionView.cpp
     src/destruction/DestructionView.h
+    src/customs/Customs.cpp
+    src/customs/Customs.h
+    src/customs/CustomsView.cpp
+    src/customs/CustomsView.h
+    src/customs/Garage.cpp
+    src/customs/Garage.h
     src/fuel/Forecourt.cpp
     src/fuel/Forecourt.h
     src/fuel/FuelSystem.cpp
     src/fuel/FuelSystem.h
     src/fuel/FuelView.cpp
     src/fuel/FuelView.h
+    src/fuel/Refuel.cpp
+    src/fuel/Refuel.h
+    src/fuel/RefuelView.cpp
+    src/fuel/RefuelView.h
+    src/fuel/Tanks.cpp
+    src/fuel/Tanks.h
+    src/shops/Clerks.cpp
+    src/shops/Clerks.h
+    src/shops/Kiosk.cpp
+    src/shops/Kiosk.h
+    src/shops/KioskView.cpp
+    src/shops/KioskView.h
+    src/shops/MiniMart.cpp
+    src/shops/MiniMart.h
+    src/shops/MiniMartView.cpp
+    src/shops/MiniMartView.h
+    src/shops/Till.cpp
+    src/shops/Till.h
     src/fx/ExplosionFx.cpp
     src/fx/ExplosionFx.h
     src/destruction/HeroBake.cpp

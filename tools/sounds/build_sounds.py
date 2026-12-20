@@ -234,6 +234,16 @@ SOUNDS = [
     # A robbery: the drill on the vault's time lock, a 240 V under-dome alarm bell
     ('shop/vault_drill', 'loop', [T(501176, 7.0, 19.0)]),
     ('shop/alarm_bell', 'loop', [T(323239, 0.5, 6.5)]),
+    # Refuelling (shops S1): the nozzle flowing into a car's tank (steady), the fuel rising in the
+    # filler neck until the nozzle's venturi trips it with its clunk (three real fills), the
+    # trigger squeezed and the flow starting, the nozzle hung back on the pump, the filler cap
+    # twisted off and on, and a busy forecourt (pumps, cars pulling in and out, doors).
+    ('fuel/flow', 'loop', [T(117419, 3.0, 30.0)]),
+    ('fuel/shutoff', 'hit', [T(209608, 9.6, 12.8), T(117419, 37.2, 40.4), T(451551, 35.6, 38.8)]),
+    ('fuel/start', 'hit', [T(451551, 0.0, 2.4)]),
+    ('fuel/nozzle_hang', 'hit', [T(117420), T(747048, 0.0, 2.2)]),
+    ('fuel/cap', 'hit', [T(452651, 89.4, 91.0), T(452651, 92.9, 93.9)]),
+    ('amb/gas_station', 'amb', [T(115381, 4.0, 64.0)]),
     # Animals that had no voice yet
     ('animals/groundhog', 'calls', [T(754589), T(754588)]),   # a "whistle pig" whistling
     ('animals/porcupine', 'calls', [T(675452)]),              # puffing, grunting, rattling its quills

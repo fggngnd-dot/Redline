@@ -149,6 +149,11 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
             if (d && d->broken && !d->burnt) {
                 const glm::mat3 down = glm::mat3_cast(glm::angleAxis(1.45f, glm::vec3(1, 0, 0)));
                 out.push_back({m.pump.get(), R * down, p + R * glm::vec3(0.0f, 0.4f, 0.0f)});
+            } else if (!(d && d->burnt) && int(si) == emptyHolsterSite && int(i) == emptyHolsterPump && emptyHolsterSide != 0) {
+                auto& mesh = m.pumpNoHose[emptyHolsterSide > 0 ? 1 : 0];
+                if (!mesh)
+                    mesh = std::make_unique<redline::Mesh>(buildDispenser(brand, false, emptyHolsterSide > 0 ? 1 : -1));
+                out.push_back({mesh.get(), R, p});
             } else {
                 out.push_back({(d && d->burnt ? m.pumpBurnt : m.pump).get(), R, p});
             }

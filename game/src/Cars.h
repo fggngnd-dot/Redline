@@ -151,6 +151,11 @@ public:
     void clear();
 
     Car* spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot = 0);
+    // A body shop's work (customs/Customs.h): every dent, the crumpled body and its hull, torn-off
+    // wheels, bent mounts, flat tyres, the engine and drivetrain, all as new. The car keeps its id,
+    // paint and place (`position`/`rotation`: where it stands when the work's done).
+    void repair(Car& car, const glm::vec3& position, const glm::quat& rotation);
+    const CarModelData& model(int index) const { return m_models[size_t(index)]; }
     // A semi: the tractor at `position` facing `yaw`, the trailer coupled behind it, straight.
     // Returns the tractor (its hitch names the trailer).
     Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);

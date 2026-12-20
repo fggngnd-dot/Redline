@@ -24,13 +24,15 @@ public:
     void draw(const Simulation& sim, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out,
               std::vector<redline::LocalLight>* lights);
     void clear() { m_sites.clear(); }
+    // A nozzle out of its holster (fuel/RefuelView::holster): that face is drawn without its hose.
+    int emptyHolsterSite = -1, emptyHolsterPump = -1, emptyHolsterSide = 0;
 
     static constexpr size_t kMaxLights = 6;
 
 private:
     struct SiteMeshes {
         std::unique_ptr<redline::Mesh> base, slab, lights, canopy, canopyBurnt;
-        std::unique_ptr<redline::Mesh> pump, pumpBurnt;
+        std::unique_ptr<redline::Mesh> pump, pumpBurnt, pumpNoHose[2]; // [0]: -1 face, [1]: +1 face
     };
     std::vector<SiteMeshes> m_sites;
     std::unique_ptr<redline::Mesh> m_cylinder, m_fragment;

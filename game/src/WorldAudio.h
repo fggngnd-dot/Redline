@@ -28,6 +28,7 @@
 
 #include <redline/SoundBank.h>
 #include "fuel/FuelSystem.h"
+#include "fuel/Refuel.h"
 #include "construction/Construction.h"
 
 #include <glm/vec2.hpp>
@@ -135,6 +136,11 @@ public:
     void doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& listenerRight, float dt = 0.0f);
     // Tills and safes (PlaceSystem::takeSounds): the scanner's beep, the drawer, the receipt.
     void placeSounds(const std::vector<PlaceSound>& sounds, const glm::vec3& listener, const glm::vec3& listenerRight);
+    // Filling up (fuel/Refuel.h): the nozzle's flow while the trigger is squeezed, its
+    // clunk when full, the nozzle lifted and hung up, the cap, the pump's keypad and
+    // printer; and a busy forecourt's bed near any station (all real recordings).
+    void refuel(const fuel::Refuel& refuel, std::vector<fuel::RefuelEvent> events, const World& world,
+                const glm::vec3& listener, const glm::vec3& listenerRight);
 
     // Footsteps heard this frame (for the checks).
     int stepsPlayed() const { return m_stepsPlayed; }
@@ -214,6 +220,8 @@ private:
     std::vector<redline::audio::ClipPtr> m_rollerStart, m_rollerStop, m_vaultLock, m_vaultSwing, m_scan, m_tillOpen, m_receipt;
     std::array<std::shared_ptr<redline::audio::LoopVoice>, 2> m_rollerRun; // the two nearest doors running
     std::shared_ptr<redline::audio::LoopVoice> m_drill, m_alarmBell;
+    std::shared_ptr<redline::audio::LoopVoice> m_fuelFlow, m_forecourt;
+    std::vector<redline::audio::ClipPtr> m_fuelShutoff, m_fuelStart, m_nozzleHang, m_fuelCap;
     std::unordered_map<uint32_t, float> m_doorLast;     // by place * 64 + door: how open last frame
     std::unordered_map<uint32_t, bool> m_doorMoving;    // by place * 64 + door
     std::unordered_map<uint32_t, bool> m_vaultWasOpen;  // by place
