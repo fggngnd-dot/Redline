@@ -21,6 +21,7 @@
 #include <deque>
 #include <memory>
 #include <random>
+#include <unordered_set>
 #include <vector>
 
 namespace sandbox {
@@ -43,6 +44,7 @@ enum class AnimalState : uint8_t {
     Dead,
     Rest,    // bedded down: lying with the legs folded under, chewing, watching (W3)
     Spar,    // rutting males squaring up: antlers locked and shoving, or rams backing off and clashing (W4)
+    Freeze,  // stock-still in a car's headlights, staring into them, before it bolts (W6)
 };
 const char* stateName(AnimalState s);
 
@@ -143,6 +145,35 @@ struct Animal {
     float eaten = 0.0f;       // dead: 0 whole .. 1 picked clean
     uint32_t scavenging = 0;  // alive: the carcass it has come to eat (0 = none)
     float ate = 0.0f;         // alive: kg eaten at this sitting
+
+    // Wildlife W6: roads and towns.
+    bool crossing = false;     // on its way across a road (a.goal is on the far side)
+    float hesitate = 0.0f;     // seconds it stands in the road, looking, before it goes on
+    bool hesitated = false;    // (once a crossing)
+    glm::vec2 fleeDir{0.0f};   // a bolt from a car: this way, not straight away from the threat
+    uint32_t lightsOf = 0;     // the car whose lights froze it
+    float onRoad = 0.0f;       // seconds on the pavement (drivers see it after a moment)
+    bool urban = false;        // lives in town: used to people, sticks to parks, parkways and sidewalks
+    float frozenFor = 0.0f;    // how long it'll stand in the lights
+    float roadTimer = 0.0f;    // (where the road is: looked up a few times a second)
+    bool paved = false;        // standing on the pavement
+    float roadDistance = 1e9f; // to the nearest road's centre line (within 40 m)
+    glm::vec2 roadPoint{0.0f}, roadAlong{1.0f, 0.0f};
+    float roadHalf = 7.0f;
+};
+
+// An animal standing in the road, for the traffic's drivers (W6).
+struct RoadAnimal {
+    glm::vec2 position{0.0f}, velocity{0.0f}, forward{0.0f, 1.0f};
+    float halfLength = 0.5f, halfWidth = 0.3f;
+};
+
+// A carcass lying on or by a road, for the animal control van (W6).
+struct RoadCarcass {
+    uint32_t id = 0;
+    glm::vec3 position{0.0f};
+    float kg = 0.0f;
+    SpeciesId species = SpeciesId::Whitetail;
 };
 
 struct WildlifeInputs {
@@ -306,6 +337,24 @@ public:
     // How many of a species should be about here and now: dormancy and the hour (W4).
     float presence(SpeciesId species) const;
 
+    // Wildlife W6: roads and towns.
+    // A carcass laid out where it is: `decay` game hours gone at 20 C, `eaten` 0..1 (no ragdoll,
+    // no death reported: it was dead before the player got here).
+    uint32_t spawnCarcass(const World& world, SpeciesId species, const glm::vec2& at, float yaw, float decay, float eaten,
+                          bool roadkill);
+    // Animals standing in a lane long enough for a driver to have seen them.
+    void roadObstacles(std::vector<RoadAnimal>& out) const;
+    // Carcasses on or beside a road within `range` of `near`.
+    void roadCarcasses(const World& world, const glm::vec3& near, float range, std::vector<RoadCarcass>& out) const;
+    // Animal control dragging a carcass to the van (its chest to `to`), and loading it.
+    bool dragCarcass(const World& world, uint32_t id, const glm::vec3& to);
+    bool removeCarcass(uint32_t id);
+    bool roadkill = true;          // carcasses found lying by the roads
+    int maxRoadkill = 8;           // ...within a kilometre or so
+    bool townWildlife = true;      // raccoons, squirrels, possums, skunks and coyotes in town
+    int maxTownAnimals = 12;
+    int townAnimals() const;
+
 private:
     int buildFor(SpeciesId species, bool male, int legendary, float young = 0.0f);
     void autoSpawnAround(const World& world, const glm::vec3& player);
@@ -315,7 +364,15 @@ private:
     bool scavenge(const World& world, Animal& a, const WildlifeInputs& in, bool noticed, bool scared, float dt);
     float habitat(const World& world, SpeciesId species, glm::vec2 p) const;
     float remoteness(const World& world, glm::vec2 p) const;
-    bool walkable(const World& world, glm::vec2 p) const;
+    // townLimit: how built-up a block it will walk into (0.06 = keeps out of towns; W6).
+    bool walkable(const World& world, glm::vec2 p, float townLimit = 0.06f) const;
+    float townLimit(const Animal& a) const;
+    void autoSpawnTown(const World& world, const glm::vec3& player);
+    void seedRoadkill(const World& world, const glm::vec3& player);
+    // Cars bearing down: freeze in the lights, bolt, or get out of the way (W6).
+    void watchTraffic(const World& world, Animal& a, const WildlifeInputs& in, float dt);
+    bool roadCrossingGoal(const World& world, Animal& a);
+    void alarmGroupFreeze(const Animal& a);
     void think(const World& world, Animal& a, const WildlifeInputs& in, float dt);
     void move(const World& world, Animal& a, float dt);
     void pose(const World& world, Animal& a, float dt);
@@ -357,6 +414,8 @@ private:
     float m_hour = -1.0f, m_day = -1.0f, m_air = 10.0f, m_snow = 0.0f;
     float m_scavengeTimer = 5.0f;
     float m_spawnTimer = 0.0f;
+    float m_roadkillTimer = 2.0f, m_townTimer = 1.0f;
+    std::unordered_set<uint64_t> m_roadkillCells; // road cells already given their roadkill (W6)
     bool m_firstSpawn = true;
     uint32_t m_nextId = 1;
     int m_nextGroup = 1;

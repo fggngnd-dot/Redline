@@ -208,6 +208,10 @@ struct Crew {
     // Animal control: the dog's owner (the dog is drawn with them), whether it's in the van.
     uint32_t dogOwner = 0;
     bool dogAboard = false;
+    // ...or a dead animal off the road (wildlife W6): which, and where it lies now.
+    uint32_t carcass = 0;
+    glm::vec3 carcassAt{0.0f};
+    float carcassKg = 0.0f;
 
     // Line crew: the pole, the bucket's place up there (world), how far the boom's up
     // (0 stowed .. 1 at the pole), its pose now (truck-local, for CityView), and the
@@ -435,6 +439,20 @@ struct WorkZone {
     bool stop = false; // traffic stops and waits at it (a school bus's stop arm), it doesn't go round
 };
 
+// A dead animal lying on or by a road (wildlife W6), for animal control to come and pick up.
+struct CarcassLead {
+    uint32_t id = 0;
+    glm::vec3 position{0.0f};
+    float kg = 0.0f;
+};
+
+// What animal control did with one this step: dragged it (its middle to `to`), or loaded it.
+struct CarcassMove {
+    uint32_t id = 0;
+    glm::vec3 to{0.0f};
+    bool loaded = false;
+};
+
 struct CityInput {
     double clock = 8.0;         // game hours (body::Body::clock)
     glm::vec3 player{0.0f};     // feet (or the car, when driving)
@@ -454,6 +472,7 @@ struct CityInput {
     int wantedStars = 0;
     glm::vec3 wantedAt{0.0f};   // where the police last knew you were
     bool policeSeeYou = false;  // an officer or the police helicopter has eyes on you now
+    std::vector<CarcassLead> carcasses; // roadkill near the player (wildlife W6)
 };
 
 class CityServices {
@@ -520,6 +539,11 @@ public:
     // The kennel van for the dog of `ownerId` (its owner dead or down). False if it can't come.
     bool sendAnimalControl(const World& world, TrafficSystem& traffic, PedestrianSystem& people, uint32_t ownerId);
     int dogsTaken() const { return m_dogsTaken; }
+    // Roadkill (wildlife W6): send the van for it, and what the officer did with it this step.
+    bool sendCarcassPickup(const World& world, TrafficSystem& traffic, const CarcassLead& lead);
+    std::vector<CarcassMove> takeCarcassMoves();
+    int carcassesTaken() const { return m_carcassesTaken; }
+    float carcassWait = 90.0f; // seconds a carcass lies in the road near the player before someone calls it in
     // ---- ComEdy line crews ----
     // A block's street poles (cached).
     const std::vector<PoleSite>& poles(const World& w, int bx, int bz) const;
@@ -735,6 +759,7 @@ private:
     void stepImpound(const World& w, const CityInput& in, CarSystem& cars);
     void stepPothole(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void stepCarcassPickup(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void watchPotholes(const World& w, const CityInput& in);
     void roadDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
     void animalDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
@@ -885,6 +910,10 @@ private:
     std::unordered_set<uint32_t> m_dogsClaimed;
     std::unordered_map<uint32_t, float> m_dogAlone; // owner id -> seconds their dog's been on its own
     int m_dogsTaken = 0;
+    std::unordered_set<uint32_t> m_carcassesClaimed;
+    std::unordered_map<uint32_t, float> m_carcassSeen; // id -> seconds it's lain there near the player
+    std::vector<CarcassMove> m_carcassMoves;
+    int m_carcassesTaken = 0;
     // Line crews: poles per block (cached), jobs done (by pole id and day).
     mutable std::unordered_map<uint64_t, std::vector<PoleSite>> m_poleCache;
     std::unordered_set<uint64_t> m_poleJobsDone, m_poleJobsClaimed;

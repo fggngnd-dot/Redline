@@ -25,6 +25,8 @@
 #include "weather/RoadGrip.h"
 #include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
+#include "wildlife/Roadside.h"
+#include "wildlife/Wildlife.h"
 
 #include <algorithm>
 #include <chrono>
@@ -634,6 +636,39 @@ int main()
             sim.fight().ambient = fightsWere;
             sim.servicesEnabled = servicesWere;
             check(heardEvent(CityEvent::Kind::Message), "you're told where it went", 0.0);
+        }
+    }
+
+    std::printf("Animal Scare & Control clears roadkill off the street (wildlife W6):\n");
+    freshScene(sim);
+    {
+        g_events.clear();
+        const glm::vec3 me = sim.player().feet();
+        const wildlife::RoadSpot road = wildlife::nearestRoad(w, glm::vec2(me.x, me.z), 80.0f);
+        check(road.found, "a street near the player", road.distance);
+        if (road.found) {
+            const glm::vec2 at = road.point + road.along * 12.0f + glm::vec2(road.along.y, -road.along.x) * (road.halfWidth - 2.0f);
+            const uint32_t id =
+                sim.wildlife().spawnCarcass(w, wildlife::SpeciesId::Raccoon, at, 0.4f, 3.0f, 0.0f, true);
+            check(id != 0, "a raccoon lies dead in the road", 0.0);
+            const bool fightsWere = sim.fight().ambient;
+            sim.fight().ambient = false;
+            const float waitWas = city.carcassWait;
+            city.carcassWait = 5.0f;
+            const int taken = city.carcassesTaken();
+            bool vanCame = false, dragged = false;
+            const glm::vec3 lay = sim.wildlife().find(id) ? sim.wildlife().find(id)->position : glm::vec3(0.0f);
+            const float took = run(sim, 300.0f, [&] {
+                vanCame |= crewOf(city, CrewKind::AnimalControl) != nullptr;
+                if (const wildlife::Animal* a = sim.wildlife().find(id))
+                    dragged |= glm::length(a->position - lay) > 1.5f;
+                return city.carcassesTaken() > taken;
+            });
+            check(vanCame, "a kennel van came for it", vanCame);
+            check(dragged, "the officer dragged it to the van", dragged);
+            check(city.carcassesTaken() > taken && !sim.wildlife().find(id), "and took it away", took);
+            city.carcassWait = waitWas;
+            sim.fight().ambient = fightsWere;
         }
     }
 

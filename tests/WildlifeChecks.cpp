@@ -27,6 +27,8 @@
 #include "wildlife/AnimalPack.h"
 #include "wildlife/Ecology.h"
 #include "wildlife/Rhythms.h"
+#include "wildlife/Roadside.h"
+#include "Cars.h"
 #include "wildlife/Wildlife.h"
 
 #include <redline/Log.h>
@@ -603,7 +605,7 @@ int main()
         w.find(deer2)->decay = 8.0f;
         w.scavengers = true;
         int vultures = 0;
-        for (int i = 0; i < 120 * 60 && vultures == 0; ++i) {
+        for (int i = 0; i < 300 * 60 && vultures == 0; ++i) { // (a 40% chance every 10-20 s)
             w.step(*world, in, Simulation::kStep);
             for (const Bird& b : w.birds())
                 vultures += b.kind == BirdKind::Vulture && glm::distance(flat(b.position), flat(w.find(deer2)->position)) < 160.0f ? 1 : 0;
@@ -756,6 +758,239 @@ int main()
         check(charged, "too close: it charged", charged ? 1.0 : 0.0);
     }
 
+
+    std::printf("Roads and towns (W6):\n");
+    {
+        sim.godMode = true;
+        using namespace wildlife;
+        const float nov = crossingMonth(SpeciesId::Whitetail, 320.0f), apr = crossingMonth(SpeciesId::Whitetail, 105.0f);
+        check(nov > 3.0f * apr, "deer cross roads most in November (vs April)", nov / apr);
+        const float dusk = crossingHour(SpeciesId::Whitetail, sunset(300.0f) + 0.9f, 300.0f);
+        const float noon = crossingHour(SpeciesId::Whitetail, 12.5f, 300.0f);
+        check(dusk > 5.0f * noon, "...and in the hour or two after sunset (vs noon)", dusk / noon);
+        check(crossingMonth(SpeciesId::SnappingTurtle, 160.0f) > 10.0f * crossingMonth(SpeciesId::SnappingTurtle, 30.0f),
+              "turtles cross in June", crossingMonth(SpeciesId::SnappingTurtle, 160.0f));
+
+        // A straight, level stretch of country road near the meadow.
+        glm::vec2 roadAt{0.0f};
+        bool haveRoad = false;
+        const int mbx = world->blockX(meadow->position.x), mbz = world->blockZ(meadow->position.y);
+        for (int r = 0; r < 30 && !haveRoad; ++r)
+            for (int dz = -r; dz <= r && !haveRoad; ++dz)
+                for (int dx = -r; dx <= r && !haveRoad; ++dx) {
+                    if (std::max(std::abs(dx), std::abs(dz)) != r)
+                        continue;
+                    const int bx = mbx + dx, line = mbz + dz;
+                    if (world->roadX(bx, line) != RoadKind::Country || world->roadX(bx + 1, line) != RoadKind::Country ||
+                        world->roadX(bx - 1, line) != RoadKind::Country)
+                        continue;
+                    const glm::vec2 c(world->origin().x + (float(bx) + 0.5f) * world->pitch(),
+                                      world->origin().y + float(line) * world->pitch() + world->roadWidth() * 0.5f);
+                    const float h0 = world->groundHeight(c - glm::vec2(80.0f, 0.0f)), h1 = world->groundHeight(c + glm::vec2(30.0f, 0.0f));
+                    if (std::abs(h1 - h0) > 6.0f || world->density(c) > 0.06f)
+                        continue;
+                    roadAt = c;
+                    haveRoad = true;
+                }
+        check(haveRoad, "found a country road", haveRoad ? 1.0 : 0.0);
+        if (haveRoad) {
+            const RoadSpot rs = nearestRoad(*world, roadAt + glm::vec2(0.0f, 25.0f), 60.0f);
+            check(rs.found && std::abs(rs.distance - 25.0f) < 1.0f, "the nearest road is 25 m off", rs.distance);
+            check(onRoad(*world, roadAt) && !onRoad(*world, roadAt + glm::vec2(0.0f, 20.0f)), "on it, and off it", 1.0);
+
+            // Night: a car coming down the road, a deer standing in the lane.
+            const float hour0 = sim.hourOfDay();
+            sim.setHourOfDay(21.5f);
+            sim.setNight(true); // (main turns the lights on by the clock)
+            sim.dropPlayerAt(roadAt.x - 90.0f, roadAt.y + 30.0f, 0.0f);
+            sim.wildlife().clear();
+            run(sim, idle, 1.0f);
+            const glm::vec2 carAt = roadAt - glm::vec2(90.0f, 1.8f);
+            Car* car = sim.cars().spawn(0, 7u, glm::vec3(carAt.x, world->groundHeight(carAt) + 0.8f, carAt.y), 1.5707963f);
+            check(car != nullptr, "a car on the road", car ? 1.0 : 0.0);
+            if (car) {
+                sim.putPlayerInCar(*car);
+                const uint32_t deer = sim.wildlife().spawn(*world, SpeciesId::Whitetail, roadAt - glm::vec2(0.0f, 1.8f), 0.0f, false);
+                run(sim, idle, 1.0f);
+                if (Animal* d = sim.wildlife().find(deer)) {
+                    d->state = AnimalState::Graze;
+                    d->stateTime = -60.0f; // stays put, head down in the road
+                }
+                SimInput drive;
+                drive.drive.throttle = 0.55f;
+                bool froze = false, bolted = false, hit = false, seenByDrivers = false;
+                for (int i = 0; i < 14 * 60; ++i) {
+                    sim.update(drive, Simulation::kStep);
+                    const Animal* d = sim.wildlife().find(deer);
+                    if (!d)
+                        break;
+                    if (std::getenv("W6_DEBUG") && i % 20 == 0)
+                        std::printf("    t=%.2f %s dist %.1f paved %d road %.1f car v %.1f lights %d\n", double(i) / 60.0,
+                                    stateName(d->state), double(glm::distance(d->position, car->current.position)), int(d->paved),
+                                    double(d->roadDistance), double(glm::length(car->vehicle->state().velocity)), int(car->headlights));
+                    froze = froze || d->state == AnimalState::Freeze;
+                    bolted = bolted || (froze && d->state == AnimalState::Flee);
+                    hit = hit || (d->state == AnimalState::Dead && d->roadkill);
+                    if (!seenByDrivers && d->state != AnimalState::Dead) {
+                        std::vector<RoadAnimal> ra;
+                        sim.wildlife().roadObstacles(ra);
+                        seenByDrivers = !ra.empty();
+                    }
+                    if (hit || (bolted && i > 6 * 60))
+                        break;
+                }
+                std::printf("    froze %d, bolted %d, hit %d, car damage %.3f, dents %zu\n", int(froze), int(bolted), int(hit),
+                            double(car->damage), car->dents.size());
+                check(froze, "the deer froze in the headlights", froze ? 1.0 : 0.0);
+                check(bolted || hit, "then bolted, or was hit", bolted ? 1.0 : hit ? 2.0 : 0.0);
+                // In daylight, one steps out right in front of the car: no time to do anything.
+                if (!hit) {
+                    sim.setHourOfDay(12.0f);
+                    sim.setNight(false);
+                    for (int i = 0; i < 3 * 60 && glm::length(car->vehicle->state().velocity) < 18.0f; ++i)
+                        sim.update(drive, Simulation::kStep);
+                    const glm::vec3 cf = car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                    const glm::vec2 ahead = flat(car->current.position) + glm::vec2(cf.x, cf.z) * 9.0f;
+                    const uint32_t buck = sim.wildlife().spawn(*world, SpeciesId::Whitetail, ahead, 1.5707963f, true);
+                    for (int i = 0; i < 2 * 60; ++i) {
+                        sim.update(drive, Simulation::kStep);
+                        const Animal* d = sim.wildlife().find(buck);
+                        hit = hit || (d && d->state == AnimalState::Dead && d->roadkill);
+                    }
+                    std::printf("    stepped out in front: hit %d, car damage %.3f, dents %zu\n", int(hit), double(car->damage),
+                                car->dents.size());
+                }
+                check(hit, "a deer stepping out in front gets hit", hit ? 1.0 : 0.0);
+                check(!hit || !car->dents.empty(), "a deer strike dents the car", double(car->dents.size()));
+                check(seenByDrivers, "drivers see a deer standing in the road", seenByDrivers ? 1.0 : 0.0);
+            }
+            sim.setHourOfDay(hour0);
+            sim.setNight(false);
+            SimInput stop;
+            stop.drive.brake = 1.0f;
+            run(sim, stop, 9.0f);
+            SimInput out;
+            out.enterExit = true;
+            sim.update(out, Simulation::kStep);
+            run(sim, idle, 1.0f);
+            sim.wildlife().clear();
+
+            // Crossings: at dusk in November, deer near a road head over it.
+            sim.setHourOfDay(sunset(std::max(sim.wildlife().dayOfYear(), 1.0f)) + 0.8f);
+            int crossings = 0;
+            for (int g = 0; g < 12; ++g) {
+                const uint32_t id = sim.wildlife().spawn(*world, SpeciesId::Whitetail, roadAt + glm::vec2(float(g) * 12.0f - 60.0f, 32.0f),
+                                                         0.0f, g % 2 == 0);
+                (void)id;
+            }
+            for (int i = 0; i < 150 * 60; ++i) {
+                sim.update(idle, Simulation::kStep);
+                if (i % 30 == 0)
+                    for (const auto& a : sim.wildlife().animals())
+                        if (a->crossing)
+                            ++crossings;
+            }
+            int over = 0;
+            if (std::getenv("W6_DEBUG"))
+                for (const auto& a : sim.wildlife().animals())
+                    std::printf("    deer %u %s dz %.1f goal dz %.1f crossing %d\n", a->id, stateName(a->state),
+                                double(a->position.z - roadAt.y), double(a->goal.y - roadAt.y), int(a->crossing));
+            for (const auto& a : sim.wildlife().animals())
+                if (a->state != AnimalState::Dead && a->position.z < roadAt.y - world->roadWidth() * 0.5f)
+                    ++over;
+            std::printf("    crossing samples %d, %d deer now across the road\n", crossings, over);
+            check(crossings > 0 && over > 0, "deer crossed the road at dusk", over);
+            sim.wildlife().clear();
+            sim.setHourOfDay(hour0);
+
+            // Roadkill along the roads.
+            sim.wildlife().autoSpawn = true;
+            sim.wildlife().maxAnimals = 0; // (just the dead)
+            sim.wildlife().townWildlife = false;
+            run(sim, idle, 75.0f);
+            int dead = 0, onPavement = 0;
+            std::set<int> deadKinds;
+            for (const auto& a : sim.wildlife().animals())
+                if (a->state == AnimalState::Dead && a->roadkill) {
+                    ++dead;
+                    deadKinds.insert(int(a->species));
+                    onPavement += onRoad(*world, flat(a->position), 3.5f) ? 1 : 0;
+                }
+            std::printf("    %d roadkill of %zu kinds\n", dead, deadKinds.size());
+            check(dead > 0, "roadkill lies along the roads", dead);
+            check(onPavement == dead, "all of it on or by the road", onPavement);
+            sim.wildlife().autoSpawn = false;
+            sim.wildlife().maxAnimals = 64;
+            sim.wildlife().townWildlife = true;
+            sim.wildlife().clear();
+        }
+
+        // Town wildlife: Shy Town at night has raccoons and possums, never in a building.
+        {
+            glm::vec2 townAt{0.0f};
+            bool found = false;
+            // A built-up stretch of Shy Town on dry land, not downtown.
+            for (const Settlement& st : world->settlements()) {
+                if (!st.isCity || found)
+                    continue;
+                const int cbx = world->blockX(st.centre.x), cbz = world->blockZ(st.centre.y);
+                for (int r = 3; r < 60 && !found; ++r)
+                    for (int dz = -r; dz <= r && !found; ++dz)
+                        for (int dx = -r; dx <= r && !found; ++dx) {
+                            if (std::max(std::abs(dx), std::abs(dz)) != r)
+                                continue;
+                            const int bx = cbx + dx, bz = cbz + dz;
+                            if (bx < 0 || bz < 0 || bx >= world->blocksPerSide() || bz >= world->blocksPerSide())
+                                continue;
+                            const glm::vec2 p = world->blockMin(bx, bz) + glm::vec2(world->settings().blockSize * 0.5f);
+                            const float d = world->density(p);
+                            if (world->blockKind(bx, bz) == BlockKind::Park && d > 0.1f && d < 0.75f && world->groundHeight(p) > -0.5f &&
+                                !world->island().inlandWater(p)) {
+                                townAt = p;
+                                found = true;
+                            }
+                        }
+            }
+            if (!found) {
+                int parks = 0, cities = 0;
+                for (const Settlement& st : world->settlements())
+                    cities += st.isCity ? 1 : 0;
+                for (int bz = 0; bz < world->blocksPerSide(); ++bz)
+                    for (int bx = 0; bx < world->blocksPerSide(); ++bx)
+                        parks += world->blockKind(bx, bz) == BlockKind::Park ? 1 : 0;
+                std::printf("    (%d cities, %d park blocks)\n", cities, parks);
+            }
+            check(found, "a park in Shy Town", found ? 1.0 : 0.0);
+            if (found) {
+                sim.setHourOfDay(23.0f);
+                sim.dropPlayerAt(townAt.x, townAt.y, 0.0f);
+                sim.wildlife().clear();
+                sim.wildlife().autoSpawn = true;
+                run(sim, idle, 30.0f);
+                int townies = 0, badSpots = 0;
+                std::set<int> townKinds;
+                for (const auto& a : sim.wildlife().animals())
+                    if (a->urban && a->state != AnimalState::Dead) {
+                        ++townies;
+                        townKinds.insert(int(a->species));
+                        const glm::vec2 p = flat(a->position);
+                        const BlockKind k = world->blockKind(world->blockX(p.x), world->blockZ(p.y));
+                        const glm::vec2 local = p - world->origin() - glm::vec2(float(world->blockX(p.x)), float(world->blockZ(p.y))) * world->pitch();
+                        const float edge = world->roadWidth() + world->settings().sidewalkWidth + 1.2f;
+                        const bool open = k == BlockKind::Park || k == BlockKind::Shore || k == BlockKind::River || k == BlockKind::Corridor ||
+                                          local.x < edge || local.y < edge || local.x > world->pitch() - edge + 0.2f ||
+                                          local.y > world->pitch() - edge + 0.2f || world->density(p) <= 0.06f;
+                        badSpots += open ? 0 : 1;
+                    }
+                std::printf("    %d town animals of %zu kinds at 11 PM\n", townies, townKinds.size());
+                check(townies > 0, "wildlife in the city at night", townies);
+                check(badSpots == 0, "none inside a building's lot", badSpots);
+                sim.wildlife().autoSpawn = false;
+                sim.wildlife().clear();
+                sim.setHourOfDay(12.0f);
+            }
+        }
+    }
     std::printf(g_failures == 0 ? "\nAll wildlife checks passed\n" : "\n%d wildlife check(s) FAILED\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -130,6 +130,7 @@
 #include "ui/FrontEnd.h"
 #include "ui/Settings.h"
 #include "wild/WildCountry.h"
+#include "wildlife/Roadside.h"
 #include "wildlife/Species.h"
 #include "places/Furniture.h"
 #include "places/PlaceArt.h"
@@ -788,6 +789,7 @@ struct Options {
     int spar = -1; // wildlife W4: two rutting males of species N squared up, posed
     float sparDistance = 12.0f;
     float carcasses = -1.0f; // wildlife W5: a row of deer carcasses at each stage, this far ahead
+    int roadScene = -1;      // wildlife W6: 0 deer in the headlights, 1 roadkill on the shoulder, 2 a raccoon in town
     bool lookAtAnimal = false;
     bool skipMenu = false;
     std::string menu;
@@ -1007,6 +1009,8 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--carcasses") && i + 1 < argc) { // W5: fresh..bones in a row, D m ahead
             o.carcasses = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--road-scene") && i + 1 < argc) { // W6 (0 headlights, 1 roadkill, 2 town)
+            o.roadScene = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--spar") && i + 2 < argc) { // two males of species S sparring D m ahead (W4)
             o.spar = int(std::strtol(argv[++i], nullptr, 10));
             o.sparDistance = std::strtof(argv[++i], nullptr);
@@ -4806,6 +4810,75 @@ int run(int argc, char** argv)
                     }
                     sim.wildlife().ragdollRange = keep;
                     sim.wildlife().scavengers = false;
+                }
+                if (opt.roadScene >= 0) {
+                    // Wildlife W6 for the camera: the nearest road to the player.
+                    using namespace sandbox::wildlife;
+                    const sandbox::World& ww = *world.world;
+                    if (opt.roadScene == 2) {
+                        // A built-up Shy Town street near the player: a raccoon and a possum on the parkway.
+                        const int cbx = ww.blockX(me.x), cbz = ww.blockZ(me.y);
+                        bool found = false;
+                        for (int r = 0; r < 80 && !found; ++r)
+                            for (int dz = -r; dz <= r && !found; ++dz)
+                                for (int dx = -r; dx <= r && !found; ++dx) {
+                                    if (std::max(std::abs(dx), std::abs(dz)) != r)
+                                        continue;
+                                    const int bx = cbx + dx, bz = cbz + dz;
+                                    if (bx < 1 || bz < 1 || bx >= ww.blocksPerSide() - 1 || bz >= ww.blocksPerSide() - 1)
+                                        continue;
+                                    const glm::vec2 c = ww.blockMin(bx, bz) + glm::vec2(ww.settings().blockSize * 0.5f);
+                                    const float d = ww.density(c);
+                                    if (ww.blockKind(bx, bz) != sandbox::BlockKind::Urban || d < 0.25f || d > 0.6f || ww.roadX(bx, bz) != sandbox::RoadKind::Street)
+                                        continue;
+                                    // Stand on the street's far kerb looking back at the parkway.
+                                    const glm::vec2 park = ww.blockMin(bx, bz) + glm::vec2(ww.settings().blockSize * 0.5f, 2.2f);
+                                    const glm::vec2 stand = park - glm::vec2(0.0f, 13.0f);
+                                    sim.dropPlayerAt(stand.x, stand.y, 0.0f);
+                                    const uint32_t coon = sim.wildlife().spawn(ww, SpeciesId::Raccoon, park + glm::vec2(-1.2f, 0.0f), 1.9f, true);
+                                    const uint32_t pos = sim.wildlife().spawn(ww, SpeciesId::Opossum, park + glm::vec2(1.6f, 0.6f), -2.2f, false);
+                                    for (uint32_t id : {coon, pos})
+                                        if (Animal* x = sim.wildlife().find(id)) {
+                                            x->urban = true;
+                                            x->posing = true;
+                                            x->state = id == coon ? AnimalState::Alert : AnimalState::Graze;
+                                            x->threat = glm::vec3(stand.x, 0.0f, stand.y);
+                                        }
+                                    found = true;
+                                }
+                    } else {
+                        const RoadSpot road = nearestRoad(ww, me, 800.0f);
+                        if (road.found) {
+                            const glm::vec2 side(road.along.y, -road.along.x);
+                            const float yaw = std::atan2(road.along.x, road.along.y);
+                            if (opt.roadScene == 0) {
+                                // A doe and her yearling frozen in the lane, 30 m ahead of the player's car.
+                                const glm::vec2 carAt = road.point - side * 1.9f;
+                                if (sandbox::Car* car = sim.cars().spawn(0, 7u, glm::vec3(carAt.x, ww.groundHeight(carAt) + 0.8f, carAt.y), yaw)) {
+                                    sim.putPlayerInCar(*car);
+                                    const glm::vec2 deerAt = carAt + road.along * 30.0f;
+                                    const uint32_t doe = sim.wildlife().spawn(ww, SpeciesId::Whitetail, deerAt + side * 0.6f, yaw + 3.1416f - 0.5f, false);
+                                    const uint32_t kid = sim.wildlife().spawn(ww, SpeciesId::Whitetail, deerAt + side * 3.2f + road.along * 2.5f,
+                                                                              yaw + 3.1416f + 0.9f, true);
+                                    for (uint32_t id : {doe, kid})
+                                        if (Animal* x = sim.wildlife().find(id)) {
+                                            x->posing = true;
+                                            x->state = AnimalState::Freeze;
+                                            x->threat = car->current.position;
+                                        }
+                                }
+                            } else {
+                                // What the night left on the shoulder: a deer, a raccoon, a possum.
+                                const glm::vec2 at = road.point + road.along * 25.0f;
+                                sim.wildlife().spawnCarcass(ww, SpeciesId::Whitetail, at + side * (road.halfWidth + 0.8f), yaw + 0.4f, 8.0f, 0.0f, true);
+                                sim.wildlife().spawnCarcass(ww, SpeciesId::Raccoon, at + side * (road.halfWidth - 1.8f) + road.along * 6.0f, yaw - 1.2f, 30.0f, 0.2f, true);
+                                sim.wildlife().spawnCarcass(ww, SpeciesId::Opossum, at - side * 1.2f - road.along * 5.0f, yaw + 2.0f, 4.0f, 0.0f, true);
+                                sim.dropPlayerAt(at.x + side.x * (road.halfWidth + 4.0f), at.y + side.y * (road.halfWidth + 4.0f), yaw);
+                                sim.wildlife().scavengers = false;
+                            }
+                        }
+                    }
+                    sim.wildlife().roadkill = false;
                 }
                 if (opt.spar >= 0) {
                     using sandbox::wildlife::AnimalState;

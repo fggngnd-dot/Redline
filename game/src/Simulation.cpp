@@ -1390,6 +1390,22 @@ void Simulation::lookAround(const SimInput& input)
             o.stalled = true;
             m_scratchObstacles.push_back(o);
         }
+    // Animals standing in the road (wildlife W6): a driver who's seen it brakes for it, as for
+    // someone on foot (a deer frozen in the lights, a moose that won't move).
+    if (wildlifeEnabled) {
+        std::vector<wildlife::RoadAnimal> inRoad;
+        m_wildlife->roadObstacles(inRoad);
+        for (const wildlife::RoadAnimal& r : inRoad) {
+            TrafficObstacle o;
+            o.position = r.position;
+            o.velocity = r.velocity;
+            o.forward = r.forward;
+            o.halfLength = r.halfLength;
+            o.halfWidth = r.halfWidth;
+            o.person = true;
+            m_scratchObstacles.push_back(o);
+        }
+    }
     // Lanes a city crew has coned off: drivers go round, as round a stalled car.
     for (const city::WorkZone& z : m_city->workZones()) {
         TrafficObstacle o;
@@ -1492,8 +1508,21 @@ void Simulation::stepCity(const SimInput& input)
         in.wantedAt = wanted.lastKnown();
         in.policeSeeYou = wanted.active() && wanted.sinceSeen(m_time) < 3.0f;
     }
+    // Roadkill lying near the player, for animal control (wildlife W6).
+    if (wildlifeEnabled) {
+        std::vector<wildlife::RoadCarcass> dead;
+        m_wildlife->roadCarcasses(*m_world, in.player, 400.0f, dead);
+        for (const wildlife::RoadCarcass& d : dead)
+            in.carcasses.push_back({d.id, d.position, d.kg});
+    }
     m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
                  kStep);
+    for (const city::CarcassMove& mv : m_city->takeCarcassMoves()) {
+        if (mv.loaded)
+            m_wildlife->removeCarcass(mv.id);
+        else
+            m_wildlife->dragCarcass(*m_world, mv.id, mv.to);
+    }
     for (city::CityEvent& e : m_city->takeEvents()) {
         // The news's live pictures show the police where you are (a sighting, as if an officer saw you).
         if (e.kind == city::CityEvent::Kind::Footage && servicesEnabled && m_services && m_services->wanted().active()) {

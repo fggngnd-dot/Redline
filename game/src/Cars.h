@@ -135,6 +135,11 @@ public:
     void afterPhysics(float dt = 1.0f / 60.0f);
     // A bullet into a car's bodywork (car frame): engine and fuel tank damage.
     void bulletHit(Car& car, const glm::vec3& localPoint);
+    // An animal struck at speed (wildlife W6): a crease where it hit, the softer the bigger it was.
+    void animalStrike(Car& car, const glm::vec3& worldPoint, const glm::vec3& worldDirection, float speed)
+    {
+        addDent(car, worldPoint, worldDirection, speed);
+    }
     softbody::CrashSystem& crashes() { return *m_crash; }
     void finishCrashes(); // waits for the crash jobs and applies them (tests)
     void rebuildCrashStructures(); // the handling file changed the crash strengths

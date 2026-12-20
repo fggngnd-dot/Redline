@@ -2,6 +2,7 @@
 
 #include "Ecology.h"
 #include "Rhythms.h"
+#include "Roadside.h"
 
 #include "Cars.h"
 #include "World.h"
@@ -64,6 +65,7 @@ const char* stateName(AnimalState s)
     case AnimalState::Dead: return "dead";
     case AnimalState::Rest: return "bedded down";
     case AnimalState::Spar: return "sparring";
+    case AnimalState::Freeze: return "frozen in the lights";
     }
     return "?";
 }
@@ -152,19 +154,40 @@ int WildlifeSystem::buildFor(SpeciesId species, bool male, int legend, float you
 // ---------------------------------------------------------------------------
 // Where animals live
 
-bool WildlifeSystem::walkable(const World& world, glm::vec2 p) const
+bool WildlifeSystem::walkable(const World& world, glm::vec2 p, float townLimit) const
 {
     const Island& island = world.island();
     const float h = island.heightAt(p);
-    if (h < 0.35f || island.inlandWater(p))
+    const float dens = world.density(p);
+    // (Town ground is built flat at street level, a little above the lake: W6.)
+    if (h < (dens > 0.06f && townLimit > 0.06f ? -0.5f : 0.35f) || island.inlandWater(p))
         return false;
     if (glm::length(island.slopeAt(p)) > 1.15f)
         return false;
-    if (world.density(p) > 0.06f)
-        return false; // they keep out of towns
+    if (dens > 0.06f) {
+        if (dens > townLimit)
+            return false; // most keep out of towns
+        // The town kinds (W6): the parks, the riverbanks and the lakefront, the sidewalks and
+        // parkways and the streets themselves; never through a building.
+        const int bx = world.blockX(p.x), bz = world.blockZ(p.y);
+        const BlockKind k = world.blockKind(bx, bz);
+        if (k == BlockKind::Water || (k == BlockKind::Shore && island.shoreDistance(p) < 3.0f))
+            return false;
+        if (k != BlockKind::Park && k != BlockKind::Shore && k != BlockKind::River && k != BlockKind::Corridor) {
+            const float pitch = world.pitch(), rw = world.roadWidth(), sw = world.settings().sidewalkWidth + 1.0f;
+            const glm::vec2 local = p - world.origin() - glm::vec2(float(bx), float(bz)) * pitch;
+            if (!(local.x < rw + sw || local.y < rw + sw || local.x > pitch - sw || local.y > pitch - sw))
+                return false;
+        }
+    }
     const float bs = world.pitch() * float(world.blocksPerSide());
     const glm::vec2 rel = p - world.origin();
     return rel.x > 10.0f && rel.y > 10.0f && rel.x < bs - 10.0f && rel.y < bs - 10.0f;
+}
+
+float WildlifeSystem::townLimit(const Animal& a) const
+{
+    return a.urban ? std::max(0.06f, townDensityLimit(a.species)) : 0.06f;
 }
 
 float WildlifeSystem::remoteness(const World& world, glm::vec2 p) const
@@ -504,6 +527,19 @@ void WildlifeSystem::step(const World& world, const WildlifeInputs& in, float dt
         m_firstSpawn = false;
         m_spawnTimer = 0.5f;
     }
+    // Roads and towns (W6): what's lying dead by the road, and who lives in town.
+    if (autoSpawn && seasons()) {
+        m_roadkillTimer -= dt;
+        if (roadkill && m_roadkillTimer <= 0.0f) {
+            seedRoadkill(world, in.player);
+            m_roadkillTimer = 1.5f;
+        }
+        m_townTimer -= dt;
+        if (townWildlife && m_townTimer <= 0.0f) {
+            autoSpawnTown(world, in.player);
+            m_townTimer = 2.0f;
+        }
+    }
 
     // How loud and how visible the player is.
     const float pSpeed = in.playerInCar ? 0.0f : glm::length(glm::vec2(in.playerVelocity.x, in.playerVelocity.z));
@@ -528,6 +564,8 @@ void WildlifeSystem::step(const World& world, const WildlifeInputs& in, float dt
         // The hour and the season (W4).
         a.activity = m_hour >= 0.0f ? activityAt(a.species, m_hour, std::max(m_day, 1.0f)) : 0.75f;
         a.rut = seasons() && a.male && a.mother == 0 && a.legendary < 0 ? rutAt(a.species, m_day) : 0.0f;
+        // Cars first (W6): an animal caught in the lights freezes before it thinks about the engine noise.
+        watchTraffic(world, a, in, dt);
         think(world, a, in, dt);
         move(world, a, dt);
         pose(world, a, dt);
@@ -598,8 +636,14 @@ void WildlifeSystem::setState(Animal& a, AnimalState s)
 {
     if (a.state == s)
         return;
+    if (a.state == AnimalState::Freeze)
+        a.lightsOf = 0;
     a.state = s;
     a.stateTime = 0.0f;
+    a.fleeDir = glm::vec2(0.0f); // (a bolt from a car sets its own after this)
+    if (s != AnimalState::Wander && s != AnimalState::Freeze)
+        a.crossing = false;
+    a.hesitate = 0.0f;
 }
 
 void WildlifeSystem::alarmGroup(const Animal& a, const glm::vec3& threat, bool player)
@@ -712,8 +756,10 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
         glm::vec2 pick = me;
         for (int t = 0; t < 6; ++t) {
             const glm::vec2 g = centre + glm::vec2(randRange(-range, range), randRange(-range, range));
-            if (!walkable(world, g))
+            if (!walkable(world, g, townLimit(a)))
                 continue;
+            if (a.urban && onRoad(world, g, 0.5f))
+                continue; // in town it crosses the street, it doesn't stop in it (W6)
             float score = rand01() * 0.5f;
             if (!mum && seasons()) {
                 const float cover = wild::forestCover(world, g);
@@ -748,7 +794,8 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                 break;
             }
 
-    if (!scavengerHandled && a.state != AnimalState::Spar)
+    // Frozen in a car's lights: watchTraffic() decides when it bolts (W6).
+    if (!scavengerHandled && a.state != AnimalState::Spar && a.state != AnimalState::Freeze)
     switch (temper) {
     case Temperament::Prey:
     case Temperament::Skittish: {
@@ -808,10 +855,15 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                     } else {
                         newGoal((a.leader || a.group < 0 ? 35.0f : 12.0f) * (1.0f + 2.5f * a.rut));
                         setState(a, AnimalState::Wander);
+                        // Now and then the next spot is over the road (W6): deer most at dusk in
+                        // November, possums and raccoons on warm nights, turtles in June.
+                        if (!mum && (a.leader || a.group < 0) && a.roadDistance < 160.0f &&
+                            rand01() < crossingChance(a.species, m_hour, m_day) * (1.0f + a.rut))
+                            roadCrossingGoal(world, a);
                     }
                 } else if (a.state == AnimalState::Wander && glm::distance(me, a.goal) < 1.5f) {
                     setState(a, AnimalState::Graze);
-                } else if (a.state == AnimalState::Wander && a.stateTime > 25.0f) {
+                } else if (a.state == AnimalState::Wander && a.stateTime > (a.crossing ? 80.0f : 25.0f)) {
                     setState(a, AnimalState::Graze);
                 }
             }
@@ -841,7 +893,11 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
             }
             break;
         case AnimalState::Flee:
-            if (dThreat > std::max(s.sight * 1.7f, 150.0f) && a.stateTime > 6.0f) {
+            if (glm::length(a.fleeDir) > 0.1f && a.stateTime > 2.5f + float(a.id % 5u) * 0.5f) {
+                // Bolted from a car: a few bounds, then it stops to look back (W6).
+                setState(a, AnimalState::Alert);
+                a.sinceNoticed = 2.5f;
+            } else if (dThreat > std::max(s.sight * 1.7f, 150.0f) && a.stateTime > 6.0f) {
                 setState(a, AnimalState::Alert);
                 a.sinceNoticed = 2.0f;
             } else if (a.stateTime > 40.0f) {
@@ -1165,6 +1221,13 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
         speed = s.walkSpeed * (a.state == AnimalState::Retreat ? 1.2f : 1.0f);
         if (a.group >= 0 && !a.leader && glm::length(to) > 25.0f)
             speed = s.trotSpeed;
+        // Out in the open on the pavement it doesn't dawdle, unless it stops to look (W6).
+        if (a.crossing && a.paved)
+            speed = std::max(speed, 0.5f * (s.walkSpeed + s.trotSpeed));
+        if (a.hesitate > 0.0f) {
+            speed = 0.0f;
+            want = heading(a.yaw);
+        }
         // A young one trots to catch up with its mother (W4).
         if (mum && a.state == AnimalState::Wander) {
             const float d = glm::distance(me, flat(mum->position));
@@ -1174,15 +1237,19 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
         break;
     }
     case AnimalState::Alert:
+    case AnimalState::Freeze:
         if (dThreat > 0.1f)
             want = toThreat / dThreat;
         speed = 0.0f;
         break;
     case AnimalState::Flee: {
-        if (dThreat > 0.1f)
+        const bool bolt = glm::length(a.fleeDir) > 0.1f;
+        if (bolt)
+            want = a.fleeDir; // from a car: where it chose to go, right or wrong (W6)
+        else if (dThreat > 0.1f)
             want = -toThreat / dThreat;
         // Zig a little, like a startled deer.
-        const float zig = std::sin(m_time * 1.3f + float(a.id)) * 0.45f;
+        const float zig = std::sin(m_time * 1.3f + float(a.id)) * (bolt ? 0.15f : 0.45f);
         want = glm::vec2(want.x * std::cos(zig) - want.y * std::sin(zig), want.x * std::sin(zig) + want.y * std::cos(zig));
         speed = s.runSpeed * (0.85f + 0.15f * std::sin(float(a.id))) * hurtFactor;
         // A fawn or calf runs with its mother, tucked in behind her (W4).
@@ -1244,11 +1311,11 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
     // Turn toward where it wants to go, checking the ground ahead.
     if (speed > 0.3f) {
         const float look = std::clamp(speed * 1.2f, 3.0f, 14.0f);
-        if (!walkable(world, me + want * look)) {
+        if (!walkable(world, me + want * look, townLimit(a))) {
             const float tries[] = {0.5f, -0.5f, 1.0f, -1.0f, 1.6f, -1.6f, 2.4f, -2.4f, kPi};
             for (float t : tries) {
                 const glm::vec2 w(want.x * std::cos(t) - want.y * std::sin(t), want.x * std::sin(t) + want.y * std::cos(t));
-                if (walkable(world, me + w * look)) {
+                if (walkable(world, me + w * look, townLimit(a))) {
                     want = w;
                     break;
                 }
@@ -1554,7 +1621,7 @@ void WildlifeSystem::move(const World& world, Animal& a, float dt)
         return; // (negative: backing off, a ram squaring up for another run, W4)
     const glm::vec2 from = flat(a.position);
     glm::vec2 to = from + heading(a.yaw) * a.speed * dt;
-    if (!walkable(world, to)) {
+    if (!walkable(world, to, townLimit(a))) {
         // Blocked (water, a cliff, a town): stop and turn round next step.
         a.speed *= 0.5f;
         to = from;
@@ -1622,7 +1689,8 @@ void WildlifeSystem::pose(const World& world, Animal& a, float dt)
         graze = cycle > -0.6f ? 1.0f : 0.0f;
         break;
     }
-    case AnimalState::Alert: {
+    case AnimalState::Alert:
+    case AnimalState::Freeze: {
         alert = 1.0f;
         const glm::vec2 to = flat(a.threat) - flat(a.position);
         look = wrapAngle(yawOf(to) - a.yaw);
@@ -1654,7 +1722,8 @@ void WildlifeSystem::pose(const World& world, Animal& a, float dt)
         graze = 0.0f, m.graze = std::min(m.graze, 1.0f - m.rest);
     // Every minute or so at ease, a shake of the head at the flies (W3).
     {
-        const bool easy = a.state == AnimalState::Graze || a.state == AnimalState::Rest || a.state == AnimalState::Wander;
+        const bool easy = (a.state == AnimalState::Graze || a.state == AnimalState::Rest || a.state == AnimalState::Wander) &&
+                          a.hesitate <= 0.0f;
         const float cycle = std::fmod(m.time + float(a.id % 29u) * 3.1f, 53.0f);
         m.shake = easy && cycle < 0.9f ? std::sin(cycle / 0.9f * kPi) : 0.0f;
     }
@@ -1683,6 +1752,439 @@ void WildlifeSystem::pose(const World& world, Animal& a, float dt)
         plantFeet(sk, base, a.facing, [&](float x, float z) { return world.groundHeight(glm::vec2(x, z)); }, a.bones);
 }
 
+// ---------------------------------------------------------------------------
+// Wildlife W6: roads and towns
+
+bool WildlifeSystem::roadCrossingGoal(const World& world, Animal& a)
+{
+    const glm::vec2 me = flat(a.position);
+    const RoadSpot r = nearestRoad(world, me, 160.0f);
+    if (!r.found)
+        return false;
+    const glm::vec2 perp(r.along.y, -r.along.x);
+    const float lateral = glm::dot(me - r.point, perp);
+    if (std::abs(lateral) < r.halfWidth + 1.0f)
+        return false; // already on it
+    // Over at a slant, the way deer do, to well clear of the far verge.
+    const glm::vec2 over = r.point + r.along * randRange(-35.0f, 35.0f);
+    const float side = lateral > 0.0f ? -1.0f : 1.0f;
+    for (int t = 0; t < 4; ++t) {
+        const glm::vec2 goal = over + perp * side * (r.halfWidth + randRange(12.0f, 55.0f)) + r.along * randRange(-15.0f, 15.0f);
+        if (!walkable(world, goal, townLimit(a)))
+            continue;
+        a.goal = goal;
+        a.crossing = true;
+        a.hesitated = false;
+        return true;
+    }
+    return false;
+}
+
+void WildlifeSystem::watchTraffic(const World& world, Animal& a, const WildlifeInputs& in, float dt)
+{
+    if (a.state == AnimalState::Dead)
+        return;
+    const glm::vec2 me = flat(a.position);
+    // Where the road is (a few times a second: it doesn't move).
+    a.roadTimer -= dt;
+    if (a.roadTimer <= 0.0f) {
+        a.roadTimer = 0.2f + 0.1f * rand01();
+        const RoadSpot r = nearestRoad(world, me, 160.0f);
+        a.paved = false;
+        a.roadDistance = 1e9f;
+        if (r.found) {
+            const glm::vec2 perp(r.along.y, -r.along.x);
+            a.roadDistance = std::abs(glm::dot(me - r.point, perp));
+            a.paved = a.roadDistance < r.halfWidth + 0.3f;
+            a.roadPoint = r.point;
+            a.roadAlong = r.along;
+            a.roadHalf = r.halfWidth;
+        }
+    }
+    a.onRoad = a.paved ? a.onRoad + dt : 0.0f;
+    a.hesitate = std::max(0.0f, a.hesitate - dt);
+    // Out on the pavement for the first time this crossing: a moment to stop and look.
+    if (a.crossing && a.paved && !a.hesitated && a.state == AnimalState::Wander) {
+        a.hesitated = true;
+        if (rand01() < 0.3f)
+            a.hesitate = randRange(1.2f, 4.5f);
+    }
+    if (a.crossing && a.state == AnimalState::Wander && glm::distance(me, a.goal) < 2.0f)
+        a.crossing = false;
+    // A bolt from a car is a few bounds, whatever kind of animal: then it looks for its next spot.
+    if (a.state == AnimalState::Flee && glm::length(a.fleeDir) > 0.1f && a.stateTime > 4.5f) {
+        const glm::vec2 on = me + a.fleeDir * 12.0f;
+        setState(a, AnimalState::Wander);
+        a.goal = walkable(world, on, townLimit(a)) ? on : me;
+    }
+    if (!in.cars || a.posing || a.legendary >= 0)
+        return;
+    const bool nearRoad = a.paved || a.roadDistance < a.roadHalf + 10.0f;
+    if (!nearRoad && a.state != AnimalState::Freeze)
+        return;
+    if (a.state == AnimalState::Attack || a.state == AnimalState::Spar || a.state == AnimalState::Chase)
+        return;
+    const SpeciesInfo& s = species(a.species);
+    const AnimalSkeleton& sk = build(a.build).skeleton;
+    const float day = std::max(m_day, 1.0f);
+    const bool night = m_hour >= 0.0f && (m_hour < sunrise(day) - 0.4f || m_hour > sunset(day) + 0.4f);
+
+    // The car bearing down on it soonest.
+    const Car* worst = nullptr;
+    float worstT = 1e9f, worstLat = 0.0f, worstSpeed = 0.0f;
+    glm::vec2 worstFwd{0.0f, 1.0f};
+    bool worstBeam = false;
+    for (const auto& c : in.cars->cars()) {
+        if (!c->vehicle || !c->driven)
+            continue;
+        const glm::vec3 v = c->vehicle->state().velocity;
+        const glm::vec2 v2(v.x, v.z);
+        const float speed = glm::length(v2);
+        const glm::vec3 cp = c->current.position;
+        if (std::abs(cp.y - a.position.y) > 4.0f)
+            continue;
+        const glm::vec2 rel = me - flat(cp);
+        if (glm::dot(rel, rel) > 110.0f * 110.0f)
+            continue;
+        if (a.state == AnimalState::Freeze && c->id == a.lightsOf && speed < 2.0f) {
+            // The car that froze it has stopped: it comes to, and goes on.
+            if (a.stateTime > 1.5f) {
+                setState(a, AnimalState::Wander);
+                a.goal = a.crossing ? a.goal : me + heading(a.yaw) * 15.0f;
+            }
+            continue;
+        }
+        if (speed < 3.0f)
+            continue;
+        const glm::vec2 fwd = v2 / speed;
+        const float along = glm::dot(rel, fwd);
+        const float lat = glm::dot(rel, glm::vec2(fwd.y, -fwd.x));
+        if (along < -2.0f || along > 95.0f)
+            continue;
+        const float t = std::max(along, 0.0f) / speed;
+        // Low beams light about 50-60 m of road and spread a few metres to each side.
+        const bool beam = c->headlights && night && along < 70.0f && std::abs(lat) < 2.5f + along * 0.1f;
+        const bool path = std::abs(lat) < 1.6f + sk.radius(Chest) + 0.6f;
+        if (!(beam || (path && t < 4.0f) || std::abs(lat) < 7.0f))
+            continue;
+        if (t < worstT) {
+            worst = c.get();
+            worstT = t;
+            worstLat = lat;
+            worstSpeed = speed;
+            worstFwd = fwd;
+            worstBeam = beam;
+        }
+    }
+    const bool runs = s.temperament == Temperament::Prey || s.temperament == Temperament::Skittish || s.massKg < 200.0f ||
+                      freezesInLights(a.species);
+    auto bolt = [&](glm::vec2 dir) {
+        setState(a, AnimalState::Flee);
+        a.fleeDir = glm::normalize(dir);
+        if (worst) {
+            a.threat = worst->current.position;
+            a.threatIsPlayer = false;
+        }
+    };
+    if (a.state == AnimalState::Freeze) {
+        if (!worst || worstT > 8.0f) {
+            // Lights gone by (or never came on): it comes to and goes on.
+            if (a.stateTime > 1.0f)
+                setState(a, a.crossing ? AnimalState::Wander : AnimalState::Alert);
+            return;
+        }
+        a.threat = worst->current.position; // stares into the lights
+        a.threatIsPlayer = false;
+        const bool lastMoment = worstT < 0.9f && rand01() < 6.0f * dt;
+        if (a.stateTime > a.frozenFor || lastMoment) {
+            // Which way it goes is anyone's guess: on across, back the way it came, or straight
+            // down the road in the beam ahead of the car.
+            const glm::vec2 side(worstFwd.y, -worstFwd.x);
+            glm::vec2 across = a.crossing ? glm::normalize(a.goal - me) : side * (worstLat >= 0.0f ? 1.0f : -1.0f);
+            if (glm::length(across) < 0.1f)
+                across = side;
+            const float r = rand01();
+            bolt(r < 0.45f ? across : r < 0.78f ? -across : worstFwd + across * 0.25f);
+            if (a.state == AnimalState::Flee)
+                alarmGroup(a, a.threat, false);
+            // The rest of a group lost in the lights follow the first one's lead.
+            for (auto& op : m_animals)
+                if (op->group == a.group && a.group >= 0 && op.get() != &a && op->state == AnimalState::Flee &&
+                    glm::distance(op->position, a.position) < 40.0f)
+                    op->fleeDir = a.fleeDir;
+        }
+        return;
+    }
+    if (!worst || !runs || a.state == AnimalState::Flee)
+        return;
+    const glm::vec2 side(worstFwd.y, -worstFwd.x);
+    const glm::vec2 away = side * (worstLat >= 0.0f ? 1.0f : -1.0f);
+    // Caught in the lights at night: deer, rabbits, possums and the like stand and stare.
+    if (worstBeam && worstT < 7.0f && freezesInLights(a.species) && (a.paved || a.roadDistance < a.roadHalf + 4.0f)) {
+        if (rand01() < 0.75f) {
+            setState(a, AnimalState::Freeze);
+            a.lightsOf = worst->id;
+            a.frozenFor = randRange(0.8f, 4.0f);
+            a.threat = worst->current.position;
+            a.threatIsPlayer = false;
+            alarmGroupFreeze(a);
+        } else {
+            bolt(rand01() < 0.6f ? away : -away);
+        }
+        return;
+    }
+    // A car coming at it: out of the way, usually away from it, but now and then a deer
+    // darts the wrong way, across the front of the car.
+    if (a.paved && std::abs(worstLat) < 4.0f && worstT < 3.0f) {
+        bolt(rand01() < 0.75f ? away + worstFwd * 0.2f : -away + worstFwd * 0.3f);
+        return;
+    }
+    // On the verge as a car roars past: most shy off; a deer now and then jumps out into it.
+    if (!a.paved && worstT < 1.6f && std::abs(worstLat) < a.roadHalf + 6.0f && worstSpeed > 12.0f) {
+        const bool deer = a.species == SpeciesId::Whitetail || a.species == SpeciesId::MuleDeer;
+        const float wrong = deer ? 0.12f : 0.03f;
+        bolt(rand01() < wrong ? -away : away);
+    }
+}
+
+void WildlifeSystem::alarmGroupFreeze(const Animal& a)
+{
+    // "Where there's one, there's more": the rest of the group stop dead too.
+    if (a.group < 0)
+        return;
+    for (auto& op : m_animals) {
+        Animal& o = *op;
+        if (&o == &a || o.group != a.group || o.state == AnimalState::Dead || o.state == AnimalState::Freeze)
+            continue;
+        if (glm::distance(o.position, a.position) > 35.0f || !freezesInLights(o.species))
+            continue;
+        setState(o, AnimalState::Freeze);
+        o.lightsOf = a.lightsOf;
+        o.frozenFor = a.frozenFor + randRange(0.3f, 2.5f);
+        o.threat = a.threat;
+        o.threatIsPlayer = false;
+    }
+}
+
+uint32_t WildlifeSystem::spawnCarcass(const World& world, SpeciesId sp, const glm::vec2& at, float yaw, float decay, float eaten,
+                                      bool road)
+{
+    const float keep = ragdollRange;
+    ragdollRange = 0.0f; // it fell long before anyone was here to see
+    const uint32_t id = spawn(world, sp, at, yaw, rand01() < 0.5f);
+    Animal* a = find(id);
+    if (!a) {
+        ragdollRange = keep;
+        return 0;
+    }
+    a->roadkill = road;
+    a->speed = 0.0f;
+    const size_t deaths = m_deaths.size();
+    kill(*a, glm::vec3(0.0f), Chest, a->position, a->position + glm::vec3(1e5f, 0.0f, 0.0f));
+    m_deaths.resize(deaths); // (not news: nobody saw it die)
+    a->decay = decay;
+    a->eaten = eaten;
+    a->deadTime = 600.0f;
+    ragdollRange = keep;
+    return id;
+}
+
+void WildlifeSystem::seedRoadkill(const World& world, const glm::vec3& player)
+{
+    // Every stretch of road near the player gets its share of what's been hit there lately,
+    // once; how much depends on the season and how busy the road is.
+    int dead = 0;
+    for (const auto& a : m_animals)
+        if (a->state == AnimalState::Dead && a->roadkill && glm::distance(flat(a->position), flat(player)) < 900.0f)
+            ++dead;
+    if (dead >= maxRoadkill)
+        return;
+    const float ang = randRange(0.0f, 2.0f * kPi);
+    const float r = randRange(160.0f, 520.0f);
+    const glm::vec2 p = flat(player) + glm::vec2(std::cos(ang), std::sin(ang)) * r;
+    const RoadSpot road = nearestRoad(world, p, 50.0f);
+    if (!road.found)
+        return;
+    // One draw per 120 m stretch of road, ever (until it's tidied away and the cells forgotten).
+    const glm::ivec2 cell(int(std::floor(road.point.x / 120.0f)), int(std::floor(road.point.y / 120.0f)));
+    const uint64_t key = (uint64_t(uint32_t(cell.x)) << 32) | uint32_t(cell.y);
+    if (!m_roadkillCells.insert(key).second)
+        return;
+    if (m_roadkillCells.size() > 20000)
+        m_roadkillCells.clear();
+    const bool town = road.town || world.density(road.point) > 0.06f;
+    // Busier roads (highways, town streets) kill more; the quiet back roads less.
+    const float traffic = road.highway ? 1.0f : town ? 0.7f : 0.45f;
+    if (rand01() > 0.5f * traffic)
+        return;
+    float weights[kSpeciesCount], total = 0.0f;
+    for (int i = 0; i < kSpeciesCount; ++i) {
+        const SpeciesId id = SpeciesId(i);
+        const float w = roadkillWeight(id, m_day, town);
+        weights[i] = w > 0.0f ? w * (1.0f - dormant(id, std::max(m_day, 1.0f), m_air)) * (town ? 1.0f : habitat(world, id, p) + 0.2f)
+                              : 0.0f;
+        total += weights[i];
+    }
+    if (total <= 0.0f)
+        return;
+    float pick = randRange(0.0f, total);
+    int chosen = 0;
+    for (int i = 0; i < kSpeciesCount; ++i) {
+        pick -= weights[i];
+        if (pick <= 0.0f) {
+            chosen = i;
+            break;
+        }
+    }
+    // Where it lies: small things mostly in the lane where they were hit; a deer usually
+    // thrown or dragged onto the shoulder.
+    const SpeciesId sp = SpeciesId(chosen);
+    const bool big = species(sp).massKg > 30.0f;
+    const glm::vec2 perp(road.along.y, -road.along.x);
+    const float sideSign = rand01() < 0.5f ? -1.0f : 1.0f;
+    const float off = (big ? rand01() < 0.75f : rand01() < 0.3f) ? road.halfWidth + randRange(-0.6f, 2.5f)
+                                                                 : randRange(0.6f, road.halfWidth - 0.5f);
+    const glm::vec2 at = road.point + road.along * randRange(-40.0f, 40.0f) + perp * sideSign * off;
+    if (world.island().inlandWater(at) || world.groundHeight(at) < 0.4f)
+        return;
+    // How long ago: mostly the last day or two (they don't last), some long since.
+    const float u = rand01();
+    const float decay = u < 0.55f ? randRange(1.0f, 30.0f) : u < 0.85f ? randRange(30.0f, 200.0f) : randRange(200.0f, 900.0f);
+    const float eaten = decay > 20.0f ? std::min(0.85f, randRange(0.0f, 0.3f) + decay / 1200.0f) : 0.0f;
+    spawnCarcass(world, sp, at, randRange(-kPi, kPi), decay, eaten, true);
+}
+
+int WildlifeSystem::townAnimals() const
+{
+    int n = 0;
+    for (const auto& a : m_animals)
+        n += a->urban && a->state != AnimalState::Dead ? 1 : 0;
+    return n;
+}
+
+void WildlifeSystem::autoSpawnTown(const World& world, const glm::vec3& player)
+{
+    // Shy Town's own wildlife: raccoons and possums along the alleys and parkways at night,
+    // squirrels in every park and parkway tree by day, skunks, rabbits on the lawns at dusk,
+    // and the coyotes that live in the city's parks and rail yards.
+    if (townAnimals() >= maxTownAnimals)
+        return;
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        const float ang = randRange(0.0f, 2.0f * kPi);
+        const float r = randRange(70.0f, 260.0f);
+        const glm::vec2 p = flat(player) + glm::vec2(std::cos(ang), std::sin(ang)) * r;
+        const float dens = world.density(p);
+        if (dens <= 0.06f)
+            continue;
+        const BlockKind k = world.blockKind(world.blockX(p.x), world.blockZ(p.y));
+        const bool park = k == BlockKind::Park || k == BlockKind::Shore || k == BlockKind::River;
+        float weights[kSpeciesCount], total = 0.0f;
+        for (int i = 0; i < kSpeciesCount; ++i) {
+            const SpeciesId id = SpeciesId(i);
+            const float tol = townTolerance(id);
+            weights[i] = 0.0f;
+            if (tol <= 0.0f || dens > townDensityLimit(id) || !walkable(world, p, townDensityLimit(id)))
+                continue;
+            float w = tol * presence(id) * (park ? 1.6f : 1.0f);
+            // Squirrels by day, the rest mostly after dark.
+            if (m_hour >= 0.0f)
+                w *= 0.15f + activityAt(id, m_hour, std::max(m_day, 1.0f));
+            if (id == SpeciesId::Whitetail || id == SpeciesId::Groundhog || id == SpeciesId::Beaver)
+                w *= park ? 0.8f : 0.05f;
+            weights[i] = w;
+            total += w;
+        }
+        if (total <= 0.02f)
+            continue;
+        float pick = randRange(0.0f, total);
+        int chosen = 0;
+        for (int i = 0; i < kSpeciesCount; ++i) {
+            pick -= weights[i];
+            if (pick <= 0.0f) {
+                chosen = i;
+                break;
+            }
+        }
+        const SpeciesId sp = SpeciesId(chosen);
+        const size_t before = m_animals.size();
+        const int count = sp == SpeciesId::Coyote ? (rand01() < 0.4f ? 2 : 1) : sp == SpeciesId::Whitetail ? 2 + int(rand01() * 3.0f) : 1;
+        spawnGroup(world, sp, p, count);
+        for (size_t i = before; i < m_animals.size(); ++i) {
+            Animal& a = *m_animals[i];
+            a.urban = true;
+            a.homeRange = std::min(a.homeRange, 350.0f);
+        }
+        return;
+    }
+}
+
+void WildlifeSystem::roadObstacles(std::vector<RoadAnimal>& out) const
+{
+    for (const auto& ap : m_animals) {
+        const Animal& a = *ap;
+        if (a.state == AnimalState::Dead || !a.paved)
+            continue;
+        // A driver sees it once it has stood there a moment (darting ones get hit).
+        const bool still = a.speed < 2.0f || a.state == AnimalState::Freeze || a.hesitate > 0.0f;
+        if (!still || a.onRoad < 0.8f)
+            continue;
+        const AnimalSkeleton& sk = build(a.build).skeleton;
+        if (sk.mass() < 4.0f)
+            continue; // nobody brakes for a squirrel
+        RoadAnimal r;
+        r.position = flat(a.position);
+        r.forward = heading(a.yaw);
+        r.velocity = r.forward * a.speed;
+        r.halfLength = std::max(0.3f, sk.length() * 0.5f);
+        r.halfWidth = std::max(0.2f, sk.radius(Chest));
+        out.push_back(r);
+    }
+}
+
+void WildlifeSystem::roadCarcasses(const World& world, const glm::vec3& near, float range, std::vector<RoadCarcass>& out) const
+{
+    for (const auto& ap : m_animals) {
+        const Animal& a = *ap;
+        if (a.state != AnimalState::Dead || a.ragdoll || a.eaten > 0.9f || a.skinned)
+            continue;
+        if (glm::distance(flat(a.position), flat(near)) > range)
+            continue;
+        if (!onRoad(world, flat(a.position), 3.0f))
+            continue;
+        RoadCarcass c;
+        c.id = a.id;
+        c.position = a.bones[Chest].position;
+        c.kg = build(a.build).skeleton.mass() * (1.0f - a.eaten);
+        c.species = a.species;
+        out.push_back(c);
+    }
+}
+
+bool WildlifeSystem::dragCarcass(const World& world, uint32_t id, const glm::vec3& to)
+{
+    Animal* a = find(id);
+    if (!a || a->state != AnimalState::Dead)
+        return false;
+    a->ragdoll.reset();
+    const glm::vec3 chest = a->bones[Chest].position;
+    glm::vec3 d = to - chest;
+    d.y = world.groundHeight(flat(to)) - world.groundHeight(flat(chest));
+    for (auto& b : a->bones)
+        b.position += d;
+    a->position += d;
+    return true;
+}
+
+bool WildlifeSystem::removeCarcass(uint32_t id)
+{
+    for (size_t i = 0; i < m_animals.size(); ++i)
+        if (m_animals[i]->id == id && m_animals[i]->state == AnimalState::Dead) {
+            m_animals.erase(m_animals.begin() + std::ptrdiff_t(i));
+            return true;
+        }
+    return false;
+}
+
 void WildlifeSystem::hitByCars(Animal& a, const WildlifeInputs& in)
 {
     if (!in.cars || a.state == AnimalState::Dead)
@@ -1708,6 +2210,9 @@ void WildlifeSystem::hitByCars(Animal& a, const WildlifeInputs& in)
                 // Hitting a bison, a rhino or an elephant is like hitting a wall: the car stops, the animal is hurt.
                 if (m_time - a.lastCarHit > 2.0f) {
                     a.lastCarHit = m_time;
+                    const glm::vec3 fwd = c->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                    in.cars->animalStrike(*c, c->current.position + fwd * 2.1f + glm::vec3(0.0f, 0.6f, 0.0f), -fwd, speed);
+                    c->damage = std::min(1.0f, c->damage + 0.15f * speed / 20.0f);
                     m_physics.bodies().AddImpulse(c->vehicle->body(), redline::physics::toJolt(-v * 1500.0f));
                     hurt(a, Chest, speed * 3.0f, v * m * 0.05f, a.position + glm::vec3(0, sk.height() * 0.6f, 0),
                          combat::WeaponClass::None, true);
@@ -1716,6 +2221,13 @@ void WildlifeSystem::hitByCars(Animal& a, const WildlifeInputs& in)
             }
             a.roadkill = true;
             a.killedByPlayer = c->id != 0 && !c->traffic;
+            // The front end takes it (W6): a deer folds a bumper and a grille, a raccoon doesn't.
+            if (m > 15.0f) {
+                const glm::vec3 fwd = c->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                const glm::vec3 hitAt = c->current.position + fwd * 2.1f + glm::vec3(0.0f, std::min(sk.height() * 0.6f, 0.9f) - 0.2f, 0.0f);
+                in.cars->animalStrike(*c, hitAt, -fwd, speed * std::clamp(m / 200.0f, 0.2f, 1.0f));
+                c->damage = std::min(1.0f, c->damage + std::clamp(m / 4000.0f, 0.0f, 0.06f) * speed / 20.0f);
+            }
             kill(a, (v * 0.9f + glm::vec3(0.0f, 2.5f, 0.0f)) * m, Chest, a.position + glm::vec3(0, sk.height() * 0.6f, 0), in.player);
             // The car feels it: a deer is a thump, an elk stops you dead.
             m_physics.bodies().AddImpulse(c->vehicle->body(), redline::physics::toJolt(-v * std::min(m, 350.0f) * 0.6f));
