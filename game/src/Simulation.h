@@ -46,6 +46,10 @@
 
 namespace sandbox {
 
+namespace life {
+class LifeSystem;
+}
+
 struct SimInput : PlayerInput {
     bool dropProp = false; // drop something in front of the player
     bool greet = false;      // on foot: say hello to the person in front (H)
@@ -153,6 +157,11 @@ public:
     const TrafficSystem& traffic() const { return *m_traffic; }
     PedestrianSystem& pedestrians() { return *m_peds; }
     const PedestrianSystem& pedestrians() const { return *m_peds; }
+    // The living city (life/Life.h): the island's residents and their days. People on the
+    // street are residents whose day puts them there (off: the population table's strangers).
+    life::LifeSystem& life() { return *m_life; }
+    const life::LifeSystem& life() const { return *m_life; }
+    bool lifeEnabled = true;
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
     // Animals in the wild country, and the hunting that goes with them.
@@ -510,6 +519,7 @@ private:
     std::unique_ptr<CarSystem> m_cars;
     std::unique_ptr<TrafficSystem> m_traffic;
     std::unique_ptr<PedestrianSystem> m_peds;
+    std::unique_ptr<life::LifeSystem> m_life;
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;

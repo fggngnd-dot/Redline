@@ -1033,7 +1033,7 @@ int main()
             return p.x > lo.x + 0.3f && p.z > lo.y + 0.3f && p.x < hi.x - 0.3f && p.z < hi.y - 0.3f;
         };
         Pedestrian* victim = nullptr;
-        float best = 60.0f;
+        float best = 32.0f; // (near enough to hear the shutter and the zip)
         for (const auto& p : sim.pedestrians().people())
             if ((p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle) && p->role == Pedestrian::Role::Civilian &&
                 !p->keep && !p->stationed && !p->dog && onSidewalk(p->position) && glm::length(p->position - me) > 6.0f &&
@@ -1067,7 +1067,12 @@ int main()
                 if (!c && !sentByHand && sim.time() - shotAt > 120.0f && sim.pedestrians().find(id)) {
                     sentByHand = true;
                     std::printf("    (no van called yet: sending the medical examiner)\n");
-                    sim.sendCityCrew(CrewKind::Coroner);
+                    const bool sent = sim.sendCityCrew(CrewKind::Coroner);
+                    if (std::getenv("CITY_DEBUG"))
+                        if (const Pedestrian* b = sim.pedestrians().find(id))
+                            std::printf("    (sent %d; body state %d dead %d covered %d hidden %d keep %d dog %d resident %u at %.1f %.1f)\n", sent,
+                                        int(b->state), int(b->wounds.dead), int(b->wounds.covered), int(b->hidden), int(b->keep), int(b->dog),
+                                        b->resident, double(b->position.x), double(b->position.z));
                 }
                 if (c) {
                     van = true;

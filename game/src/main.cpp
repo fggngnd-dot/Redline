@@ -393,6 +393,7 @@ bool writeRadioDemo(const std::string& path)
 //   --orbit A D H              with --fly-at: put the fly camera D m from the player, A degrees round
 //                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
+//   --no-life                  street people are random strangers, not the city's residents
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
 //   --dice N M                 at frame N, a dice game at the nearest good spot with Teo beside it; M: 0 just watching,
 //                              1 he gets in and plays by himself, 2 a sore loser swings at him, 3 he walks away and gets
@@ -622,6 +623,7 @@ struct Options {
     float orbit[3] = {0, 0, 0};
     bool traffic = true;
     bool people = true;
+    bool life = true;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
@@ -900,6 +902,8 @@ Options parseOptions(int argc, char** argv)
             o.traffic = false;
         } else if (!std::strcmp(argv[i], "--nopeople")) {
             o.people = false;
+        } else if (!std::strcmp(argv[i], "--no-life")) {
+            o.life = false;
         } else if (!std::strcmp(argv[i], "--pistol")) {
             o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
@@ -1560,6 +1564,7 @@ int run(int argc, char** argv)
     sim.trafficEnabled = opt.traffic;
     sim.blastAhead = opt.blastAhead;
     sim.pedestriansEnabled = opt.people;
+    sim.lifeEnabled = opt.life;
     sim.setTime(opt.clock);
 
     // People on the streets: every look's body, detailed and light.
@@ -2581,6 +2586,8 @@ int run(int argc, char** argv)
                               applyEnvironment();
                           });
             dev.addHeader("WORLD", "LIFE");
+            dev.addToggle("WORLD", "Residents (living city)", "People on the street are Shy Town's residents on their day: home, work, lunch, bars, church, the beach, game days. Off: random strangers.",
+                          [&] { return sim.lifeEnabled; }, [&](bool v) { sim.lifeEnabled = v; });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
                           [&] { return patrolsOn; }, [&](bool v) { patrolsOn = v; });
             dev.addButton("WORLD", "Get pulled over", "In a car: a patrol car pulls in behind and lights you up. Stop for the ticket, or floor it.",

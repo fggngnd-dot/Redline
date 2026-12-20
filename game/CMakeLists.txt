@@ -123,6 +123,14 @@ add_library(RedlineGame STATIC
     src/trees/TreeField.cpp
     src/trees/TreeField.h
     src/Clutter.cpp
+    src/life/Census.cpp
+    src/life/Census.h
+    src/life/Life.cpp
+    src/life/Life.h
+    src/life/Names.cpp
+    src/life/Names.h
+    src/life/Routine.cpp
+    src/life/Routine.h
     src/Population.cpp
     src/ScenarioPoints.cpp
     src/ShockingEvents.cpp

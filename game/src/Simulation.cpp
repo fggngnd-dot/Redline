@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "life/Life.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
 #include "Weather.h"
@@ -334,6 +335,9 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
     m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
+    m_life = std::make_unique<life::LifeSystem>(*m_world);
+    if (const char* off = std::getenv("REDLINE_NO_LIFE"); off && *off && *off != '0')
+        lifeEnabled = false; // compare against the old random crowd
     m_combat = std::make_unique<combat::Combat>(*m_physics, m_rig, *m_cars, m_carModels);
     m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit, *m_combat);
     m_services = std::make_unique<EmergencyServices>(m_carModels, carModelWithLivery(Livery::Police),
@@ -1303,6 +1307,13 @@ void Simulation::lookAround(const SimInput& input)
     else
         m_traffic->clear();
     if (pedestriansEnabled) {
+        if (lifeEnabled) {
+            // The residents' clock: today (from the body clock) at the hour the street is set to.
+            const double today = std::floor(m_body->clock() / 24.0) * 24.0;
+            m_life->setTime(today + double(m_peds->hour), m_weather->dayOfYear(), m_weather->at(centre).rainRate);
+            m_peds->life = m_life.get();
+        } else
+            m_peds->life = nullptr;
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
@@ -1424,11 +1435,12 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
         return best && m_city->sendAnimalControl(*m_world, *m_traffic, *m_peds, best);
     }
     case city::CrewKind::Coroner: {
-        // The nearest body (not one a van's already coming for).
+        // The nearest body (not one a van's already coming for). Called in by hand, that includes
+        // someone still waiting on an ambulance held up in traffic: they're past its help.
         uint32_t best = 0;
         float bestD = 250.0f;
         for (const auto& p : m_peds->people())
-            if (p->wounds.dead && !p->hidden && !p->keep && !p->dog) {
+            if (p->wounds.dead && !p->hidden && !p->dog && !p->riding && p->state != Pedestrian::State::Carried) {
                 const float d = glm::length(glm::vec2(p->position.x - near.x, p->position.z - near.y));
                 if (d < bestD) {
                     bestD = d;

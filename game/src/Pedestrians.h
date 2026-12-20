@@ -48,6 +48,10 @@
 
 namespace sandbox {
 
+namespace life {
+class LifeSystem;
+}
+
 // Something people notice and react to.
 struct Disturbance {
     enum class Kind {
@@ -319,6 +323,15 @@ struct Pedestrian {
     float shockUntil = 0.0f;    // game time the reaction is over (a smaller event can take over again)
     ShockReaction shockReaction = ShockReaction::Ignore;
     float lastBark = -100.0f;   // game time they last said something
+    // The living city (life/Life.h): who they are and where they're going.
+    uint32_t resident = 0;       // life::ResidentId (0: a stranger the census doesn't know)
+    bool passerBy = false;       // from elsewhere on the island, passing through
+    bool hasDest = false;        // walking somewhere: their door, the El stop, a bar
+    glm::vec2 dest{0.0f};        // the door they're heading for (they go in when they reach it)
+    int destBx = 0, destBz = 0;
+    uint8_t doing = 0;           // life::Doing
+    bool goingIn = false;        // stepping in through the door (removed once there)
+    bool wentIn = false;         // gone inside: tidied away next step
     // How they feel about the player: + greeted kindly, - insulted (greet/antagonize).
     float playerMood = 0.0f;
     uint8_t insults = 0;
@@ -382,6 +395,11 @@ public:
     int rigCount() const { return int(m_rigs.size()); }
 
     int maxPeople = 120;
+    // The living city (life/Life.h): when set, the people who spawn are residents whose day puts
+    // them right there right now, and how full the sidewalks are comes from their days too.
+    life::LifeSystem* life = nullptr;
+    float lifeBlend = 0.8f;      // how much the crowd size follows the residents (vs the population table)
+    int wentInside() const { return m_wentInside; }
     float range = 130.0f; // people further than this from the player are removed
 
     // Pushes people out of the way of someone walking through them (the player).
@@ -550,6 +568,7 @@ private:
     void stepWounds(const World& world, Pedestrian& p, float dt);
     std::vector<uint32_t> m_reportedIncidents;
     uint32_t m_nextId = 1;
+    int m_wentInside = 0;
     uint64_t m_rng = 99;
     bool m_started = false;
     float m_time = 0.0f;

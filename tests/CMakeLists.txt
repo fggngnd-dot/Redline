@@ -186,3 +186,10 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 # the keys while it's up, saving, and its real recorded sounds.
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
+
+# The living city (life/): the census of residents and jobs, day plans that
+# follow the hour-by-hour working day, weekends, nights out to closing time,
+# game days, beaches by season, crowds by block and hour, and the people on
+# the street being residents with homes, names and somewhere to be.
+add_executable(RedlineLifeChecks LifeChecks.cpp)
+target_link_libraries(RedlineLifeChecks PRIVATE RedlineGame)
