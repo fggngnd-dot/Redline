@@ -849,6 +849,25 @@ void WeatherSystem::stepGround(float dtw, float hour)
     const float tile = 2.0f * h / kTiles;
     const bool day = hour > 6.5f && hour < 19.5f;
     const float sunUp = day ? std::sin(std::clamp((hour - 6.5f) / 13.0f, 0.0f, 1.0f) * kPi) : 0.0f;
+    // Autumn S11: the leaves coming off the trees. They follow the season's
+    // curve, and a gale strips them early (a windy night at the peak can take a
+    // fifth of what's left). In spring the new leaves come out on the curve.
+    const float leafWind = glm::length(glm::vec2(at({0.0f, 0.0f, 0.0f}).wind.x, at({0.0f, 0.0f, 0.0f}).wind.z));
+    const float canopy = canopyShareOn(m_day, m_anomaly);
+    const float wasOn = m_leafOn;
+    const bool autumn = m_day > 230.0f || m_day < 60.0f;
+    if (autumn) {
+        m_leafOn = std::min(m_leafOn, canopy);
+        // Ready to fall (coloured) leaves go in the wind first: only once the drop has begun.
+        const float ripe = smooth(0.99f, 0.8f, canopy) + (m_day > 300.0f ? 1.0f : 0.0f);
+        m_leafOn -= m_leafOn * std::min(1.0f, ripe) * 0.03f * smooth(8.0f, 22.0f, leafWind) * dtw / 3600.0f;
+        m_leafOn = std::max(m_leafOn, 0.0f);
+    } else {
+        m_leafOn = canopy;
+    }
+    const float dropped = std::max(0.0f, wasOn - m_leafOn);
+    // 1 = about 4% of the canopy an hour: a windy day at the peak of the drop.
+    m_leafFall = std::clamp(dropped / std::max(dtw / 3600.0f, 1e-4f) / 0.04f, 0.0f, 1.0f);
     for (int z = 0; z < kTiles; ++z)
         for (int x = 0; x < kTiles; ++x) {
             GroundWater& g = m_ground[z * kTiles + x];
@@ -877,6 +896,97 @@ void WeatherSystem::stepGround(float dtw, float hour)
             stepSnow(g, w, urbanAt({p.x, p.z}), dtw, sun);
             stepFrost(g, w, dtw, day ? sunUp : 0.0f);
             g.fallen += std::max(w.snowRate, 0.0f) / 3600.0f * dtw;
+            stepLeaves(g, w.temperature, urbanAt({p.x, p.z}), dtw, dropped, glm::length(glm::vec2(w.wind.x, w.wind.z)), mm);
+        }
+}
+
+// ---- Fallen leaves (autumn S11) --------------------------------------------------
+//
+// A street tree drops a few square metres of leaf for every square metre of
+// crown (leaf area index ~3-5), so a fully treed block is covered several times
+// over by mid November. In the woods they lie until the spring warmth and the
+// worms take them (half gone by June); on Shy Town's streets the residents rake
+// and blow them to the kerb, the crews bag and sweep them (the city's leaf
+// collection runs late October to early December), so the cover in town stays
+// a scatter that comes and goes. Fresh leaves are gold, orange and red; they
+// brown in a week or two, faster when wet. Strong dry wind sweeps the open
+// pavements and drifts them against kerbs and fences.
+
+float WeatherSystem::canopyShareOn(float day, float anomaly)
+{
+    const float shift = std::clamp(anomaly, -6.0f, 6.0f) * 1.5f; // days later per K warmer
+    const float out = smooth(108.0f - shift, 142.0f - shift, day);
+    const float on = 1.0f - smooth(283.0f + shift, 320.0f + shift, day);
+    return day < 200.0f ? out : on;
+}
+
+float WeatherSystem::leafCoverFor(float urban)
+{
+    // Woods and leafy suburbs most, the open farm country (hedgerows, woodlots)
+    // less, downtown's few planters least.
+    const float u = std::clamp(urban, 0.0f, 1.0f);
+    return 0.75f + 0.2f * smooth(0.2f, 0.6f, u) - 0.82f * smooth(0.8f, 1.0f, u);
+}
+
+void WeatherSystem::stepLeaves(GroundWater& g, float T, float urban, float dtw, float dropped, float wind, float rainMM)
+{
+    const float days = dtw / 86400.0f;
+    if (dropped > 0.0f) {
+        // New leaves land on top: they're what you see even on a full carpet.
+        const float fall = 3.5f * leafCoverFor(urban) * dropped;
+        g.leafFresh += (1.0f - g.leafFresh) * std::min(1.0f, fall / std::max(g.leaves + fall, 0.25f));
+        g.leaves = std::min(1.0f, g.leaves + fall);
+    }
+    if (g.leaves <= 0.0f) {
+        g.leaves = g.leafFresh = 0.0f;
+        return;
+    }
+    // Browning: ~10 days dry, ~5 wet; frost and snow kill the colour fast.
+    const float brown = (1.0f / 10.0f + 0.1f * std::min(g.wet, 1.0f) + (T < -1.0f ? 0.15f : 0.0f) + (g.snowDepth > 0.02f ? 0.3f : 0.0f));
+    g.leafFresh = std::max(0.0f, g.leafFresh - g.leafFresh * std::min(1.0f, brown * days));
+    // Rot: slow in the cold, ~4 months to half in mild weather, under snow almost nothing.
+    const float rot = smooth(2.0f, 18.0f, T) * (g.snowDepth > 0.05f ? 0.1f : 1.0f) / 120.0f;
+    // People and crews: in town about a third raked, blown or bagged a week in the
+    // collection season (late October to mid December: in the snow, the plows win).
+    const float town = smooth(0.35f, 0.75f, urban);
+    const float cleanup = town * (g.snowDepth > 0.05f ? 0.1f : 1.0f) / 18.0f;
+    // A dry gale scours the open pavement (piled against kerbs: it stays there, just thinner).
+    const float scour = (1.0f - std::min(g.wet, 1.0f)) * smooth(9.0f, 20.0f, wind) * town / 3.0f;
+    (void)rainMM;
+    g.leaves = std::max(0.0f, g.leaves - g.leaves * (rot + cleanup + scour) * days * 1.0f);
+    if (g.leaves < 0.003f)
+        g.leaves = g.leafFresh = 0.0f;
+}
+
+void WeatherSystem::settleLeaves(float leaves)
+{
+    // Run the season up to today a day at a time on a typical autumn: the drop on
+    // its curve, the usual breeze, mild-to-cold days, browning and the cleanup.
+    m_leafOn = canopyShareOn(m_day, m_anomaly);
+    const float h = m_geo.halfSize;
+    const float tile = 2.0f * h / kTiles;
+    for (int z = 0; z < kTiles; ++z)
+        for (int x = 0; x < kTiles; ++x) {
+            GroundWater& g = m_ground[z * kTiles + x];
+            const float urban = urbanAt({-h + (float(x) + 0.5f) * tile, -h + (float(z) + 0.5f) * tile});
+            GroundWater s;
+            float on = 1.0f;
+            // Last year's drop starts in late August (day 240) before the
+            // year turns: count back through the new year.
+            float start = m_day >= 240.0f ? 240.0f : 240.0f - 365.0f;
+            for (float d = start; d <= m_day - 1.0f; d += 1.0f) {
+                const float dd = d < 0.0f ? d + 365.0f : d;
+                const float now = (dd > 230.0f || dd < 60.0f) ? std::min(on, canopyShareOn(dd, 0.0f)) : on;
+                const float drop = std::max(0.0f, on - now);
+                on = now;
+                s.wet = 0.35f;
+                s.snowDepth = 0.5f * typicalSnowDepth(dd);
+                stepLeaves(s, yearCurve(kMeanC, dd), urban, 86400.0f, drop, 4.0f, 0.0f);
+                if (dd > 60.0f && dd < 230.0f)
+                    on = 1.0f;
+            }
+            g.leaves = leaves >= 0.0f ? std::clamp(leaves, 0.0f, 1.0f) : s.leaves;
+            g.leafFresh = leaves >= 0.0f ? (s.leafFresh > 0.0f ? s.leafFresh : 0.8f) : s.leafFresh;
         }
 }
 
@@ -1557,6 +1667,7 @@ void WeatherSystem::save(std::ostream& f) const
     const std::streamsize precision = f.precision(9);
     f << "weather " << int(m_regime) << ' ' << int(m_next) << ' ' << m_blend << ' ' << m_regimeAge << ' ' << m_regimeLen << ' '
       << m_clock << ' ' << m_month << ' ' << m_rng << ' ' << m_nextId << ' ' << m_day << ' ' << m_push << '\n';
+    f << "wcanopy " << m_leafOn << '\n';
     for (const Cell& c : m_cells)
         f << "wcell " << c.id << ' ' << int(c.kind) << ' ' << c.pos.x << ' ' << c.pos.y << ' ' << c.vel.x << ' ' << c.vel.y << ' '
           << c.axis.x << ' ' << c.axis.y << ' ' << c.radius << ' ' << c.length << ' ' << c.peakRain << ' ' << c.severity << ' '
@@ -1570,6 +1681,8 @@ void WeatherSystem::save(std::ostream& f) const
               << g.ice << ' ' << g.salt << ' ' << g.berm << '\n';
         if (g.soilFrost > 0.001f || g.mud > 0.001f)
             f << "wsoil " << i << ' ' << g.soilFrost << ' ' << g.mud << ' ' << g.soilThaw << '\n';
+        if (g.leaves > 0.001f)
+            f << "wleaf " << i << ' ' << g.leaves << ' ' << g.leafFresh << '\n';
     }
     f.precision(precision);
 }
@@ -1618,6 +1731,17 @@ bool WeatherSystem::loadLine(const std::string& line)
             GroundWater& t = m_ground[i];
             t.wet = g.wet, t.puddles = g.puddles, t.film = g.film, t.storage = g.storage;
         }
+        return true;
+    }
+    if (what == "wcanopy") {
+        s >> m_leafOn;
+        return true;
+    }
+    if (what == "wleaf") {
+        int i = -1;
+        float l = 0.0f, fr = 0.0f;
+        if ((s >> i >> l >> fr) && i >= 0 && i < kTiles * kTiles)
+            m_ground[i].leaves = l, m_ground[i].leafFresh = fr;
         return true;
     }
     if (what == "wsoil") {

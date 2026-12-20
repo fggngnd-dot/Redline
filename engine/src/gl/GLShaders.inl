@@ -32,6 +32,7 @@ uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, 
 uniform vec4 uSnow;   // x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
 uniform vec4 uWinter; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
 uniform vec4 uSeason; // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
+uniform vec4 uAutumn; // seasons S11: x fallen leaves 0..1, y how fresh their colour 0..1, z wet 0..1, w falling now 0..1
 uniform vec4 uSummer; // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
 float rainSigma()
 {
@@ -1969,6 +1970,50 @@ void main()
         roughness = mix(roughness, 0.04, ic);
         mirror = max(mirror, ic * 0.7);
         N = normalize(mix(N, vec3(0.0, 1.0, 0.0), ic));
+    }
+    // Seasons S11: fallen leaves. Each 15 cm cell may hold a leaf (a rotated
+    // oval with a midrib), two layers deep where it's thick; maple gold,
+    // orange and red, oak and linden brown, fading to brown and matting flat
+    // as they age and get rained on. Most on lawns and in the woods, drifted
+    // along pavements, thinner on roads (traffic and sweepers clear them).
+    if (uAutumn.x > 0.01 && !wall && N.y > 0.6 && !ownWet && !pane &&
+        (vMaterial == MAT_TERRAIN || vMaterial == MAT_ASPHALT || vMaterial == MAT_CONCRETE || (vMaterial == MAT_FOLIAGE && N.y > 0.92)) &&
+        !any(greaterThan(indoorLight(P), vec3(0.0)))) {
+        // Lawns (flat foliage) hold them like open ground.
+        float onIt = vMaterial == MAT_TERRAIN || vMaterial == MAT_FOLIAGE ? 1.0 : vMaterial == MAT_CONCRETE ? 0.6 : 0.3;
+        float drift = valueNoise(P.xz * 0.35 + vec2(7.3, 1.9)) * 0.7 + valueNoise(P.xz * 1.6) * 0.3;
+        float density = clamp(uAutumn.x * onIt * (0.35 + 1.1 * drift), 0.0, 0.95);
+        float cover = 0.0;
+        vec3 leafCol = vec3(0.0, 0.0, 0.0);
+        for (int layer = 0; layer < 2; ++layer) {
+            vec2 q = P.xz * 6.5 + vec2(float(layer) * 0.47, float(layer) * 0.31);
+            vec2 c = floor(q);
+            float h = hash12(c + float(layer) * 17.0);
+            if (h > density) continue;
+            vec2 d = fract(q) - 0.5 - (vec2(hash12(c + 3.1), hash12(c + 7.7)) - 0.5) * 0.35;
+            float a = hash12(c + 11.3) * 6.2832;
+            vec2 r = vec2(cos(a) * d.x + sin(a) * d.y, -sin(a) * d.x + cos(a) * d.y);
+            float size = 0.24 + 0.12 * hash12(c + 5.5);
+            float e = length(r * vec2(1.0, 1.7)) / size;
+            float shape = 1.0 - smoothstep(0.85, 1.0, e + 0.12 * sin(atan(r.y, r.x) * 5.0)); // lobed edge
+            if (shape <= 0.0) continue;
+            float k = hash12(c + 23.9);
+            vec3 col = k < 0.35 ? vec3(0.62, 0.42, 0.06) : k < 0.6 ? vec3(0.66, 0.26, 0.04) : k < 0.75 ? vec3(0.48, 0.07, 0.04)
+                     : vec3(0.32, 0.2, 0.08);
+            col = mix(vec3(0.22, 0.14, 0.07), col, uAutumn.y * (0.6 + 0.4 * hash12(c + 2.2)));
+            col *= 1.0 - 0.35 * smoothstep(0.03, 0.0, abs(r.x)) * step(e, 0.8); // the midrib
+            col *= 0.85 + 0.3 * hash12(c + 9.4);
+            leafCol = mix(leafCol, col, shape);
+            cover = max(cover, shape);
+        }
+        if (cover > 0.0) {
+            float wetLeaf = max(uAutumn.z, wet);
+            leafCol *= 1.0 - 0.35 * wetLeaf;
+            albedo = mix(albedo, leafCol, cover);
+            roughness = mix(roughness, mix(0.75, 0.35, wetLeaf), cover);
+            mirror *= 1.0 - cover;
+            N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.5 * cover));
+        }
     }
     bool snowable = vNoSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (vMaterial == MAT_PLAIN || vMaterial == MAT_FACADE || vMaterial == MAT_ASPHALT || vMaterial == MAT_CONCRETE ||

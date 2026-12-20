@@ -119,6 +119,7 @@ struct FrameConstants {
     glm::vec4 winter;          // winter S1: road snow, slush, black ice, snow line (m)
     glm::vec4 season;          // winter S7: grass green, hoar frost, frozen puddles
     glm::vec4 summer;          // summer S10: road heat, shimmer, sweat, humidity haze
+    glm::vec4 autumn;          // seasons S11: leaves on the ground, freshness, wet, falling
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
@@ -2264,6 +2265,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.winter = env.winter;
         fc.season = env.season;
         fc.summer = env.summer;
+        fc.autumn = env.autumn;
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }
     {

@@ -57,7 +57,8 @@ cbuffer FrameConstants : register(b0)
     float4 gSnow;            // winter S1: x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
     float4 gWinter;          // winter S1: x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
     float4 gSeason;          // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
-    float4 gSummer;          // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
+    float4 gSummer;
+    float4 gAutumn;          // seasons S11: x fallen leaves 0..1, y how fresh their colour 0..1, z wet 0..1, w falling now 0..1          // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -2110,6 +2111,50 @@ LitOut LitPS(LitVSOut i)
         roughness = lerp(roughness, 0.04, ic);
         mirror = max(mirror, ic * 0.7);
         N = normalize(lerp(N, float3(0.0, 1.0, 0.0), ic));
+    }
+    // Seasons S11: fallen leaves. Each 15 cm cell may hold a leaf (a rotated
+    // oval with a midrib), two layers deep where it's thick; maple gold,
+    // orange and red, oak and linden brown, fading to brown and matting flat
+    // as they age and get rained on. Most on lawns and in the woods, drifted
+    // along pavements, thinner on roads (traffic and sweepers clear them).
+    if (gAutumn.x > 0.01 && !wall && N.y > 0.6 && !ownWet && !pane &&
+        (i.mat == MAT_TERRAIN || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE || (i.mat == MAT_FOLIAGE && N.y > 0.92)) &&
+        !any(indoorLight(i.rel) > 0.0)) {
+        // Lawns (flat foliage) hold them like open ground.
+        float onIt = (i.mat == MAT_TERRAIN || i.mat == MAT_FOLIAGE) ? 1.0 : i.mat == MAT_CONCRETE ? 0.6 : 0.3;
+        float drift = valueNoise(P.xz * 0.35 + float2(7.3, 1.9)) * 0.7 + valueNoise(P.xz * 1.6) * 0.3;
+        float density = clamp(gAutumn.x * onIt * (0.35 + 1.1 * drift), 0.0, 0.95);
+        float cover = 0.0;
+        float3 leafCol = float3(0.0, 0.0, 0.0);
+        for (int layer = 0; layer < 2; ++layer) {
+            float2 q = P.xz * 6.5 + float2(float(layer) * 0.47, float(layer) * 0.31);
+            float2 c = floor(q);
+            float h = hash12(c + float(layer) * 17.0);
+            if (h > density) continue;
+            float2 d = frac(q) - 0.5 - (float2(hash12(c + 3.1), hash12(c + 7.7)) - 0.5) * 0.35;
+            float a = hash12(c + 11.3) * 6.2832;
+            float2 r = float2(cos(a) * d.x + sin(a) * d.y, -sin(a) * d.x + cos(a) * d.y);
+            float size = 0.24 + 0.12 * hash12(c + 5.5);
+            float e = length(r * float2(1.0, 1.7)) / size;
+            float shape = 1.0 - smoothstep(0.85, 1.0, e + 0.12 * sin(atan2(r.y, r.x) * 5.0)); // lobed edge
+            if (shape <= 0.0) continue;
+            float k = hash12(c + 23.9);
+            float3 col = k < 0.35 ? float3(0.62, 0.42, 0.06) : k < 0.6 ? float3(0.66, 0.26, 0.04) : k < 0.75 ? float3(0.48, 0.07, 0.04)
+                     : float3(0.32, 0.2, 0.08);
+            col = lerp(float3(0.22, 0.14, 0.07), col, gAutumn.y * (0.6 + 0.4 * hash12(c + 2.2)));
+            col *= 1.0 - 0.35 * smoothstep(0.03, 0.0, abs(r.x)) * step(e, 0.8); // the midrib
+            col *= 0.85 + 0.3 * hash12(c + 9.4);
+            leafCol = lerp(leafCol, col, shape);
+            cover = max(cover, shape);
+        }
+        if (cover > 0.0) {
+            float wetLeaf = max(gAutumn.z, wet);
+            leafCol *= 1.0 - 0.35 * wetLeaf;
+            albedo = lerp(albedo, leafCol, cover);
+            roughness = lerp(roughness, lerp(0.75, 0.35, wetLeaf), cover);
+            mirror *= 1.0 - cover;
+            N = normalize(lerp(N, float3(0.0, 1.0, 0.0), 0.5 * cover));
+        }
     }
     bool snowable = i.noSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (i.mat == MAT_PLAIN || i.mat == MAT_FACADE || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE ||

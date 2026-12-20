@@ -94,6 +94,9 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
         env.summer = glm::vec4(heat, heat * (1.0f - 0.75f * smooth(2.0f, 9.0f, wind)), smooth(26.0f, 38.0f, feels),
                                smooth(13.0f, 22.0f, here.dewPoint));
     }
+    // Autumn S11: the fallen leaves under foot, how fresh, wet, and how hard they're coming down.
+    env.autumn = glm::vec4(std::clamp(ground.leaves, 0.0f, 1.0f), std::clamp(ground.leafFresh, 0.0f, 1.0f),
+                           std::clamp(std::max(ground.wet, ground.puddles), 0.0f, 1.0f), env.autumn.w); // w: set by the caller (WeatherSystem::leafFall)
     // Storms are dark: the cloud overhead takes most of the sun and some of the sky.
     const float sev = std::clamp(here.severity, 0.0f, 1.0f);
     const float overcast = smooth(0.6f, 1.0f, here.cloudCover);

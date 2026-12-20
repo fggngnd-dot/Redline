@@ -139,6 +139,11 @@ struct GroundWater {
     float soilThaw = 0.0f;    // the thawed top over it (same units): mud season is a thawed top on frozen ground
     float mud = 0.0f;         // 0 firm .. 1 a quagmire (unpaved ground, lawns, fields, verges)
     float berm = 0.0f;        // mm (water) of plowed snow piled along the kerbs
+    // Autumn S11: fallen leaves on the ground (0 bare .. 1 every lawn, verge and
+    // gutter covered) and how fresh their colour is (1 just fallen gold and red,
+    // 0 brown and matted). Raked, bagged and swept in the city; left to rot in the woods.
+    float leaves = 0.0f;
+    float leafFresh = 0.0f;
     float air = 20.0f;        // C, the air here at the last ground step (not saved: set again each step)
     float fallen = 0.0f;      // mm (water) of snow fallen here since the game started, ever rising (not saved):
                               // the plows (S4) measure what's come down since their last pass by it
@@ -284,6 +289,20 @@ public:
     // Spring S9: the frost in the soil and the mud on top as the season would
     // have them today (a new game, screenshots); `mud` >= 0 sets it outright (--mud).
     void settleSoil(float mud = -1.0f);
+    // Autumn S11: the leaves on the ground as the season would have them today;
+    // `leaves` >= 0 sets the cover outright (--leaves).
+    void settleLeaves(float leaves = -1.0f);
+    // Share of the broadleaf canopy in leaf on a day (0 bare .. 1 full summer
+    // leaf): Shy Town's leaf-out in late April-May, the drop from about 10 Oct to
+    // mid November, a warm autumn holding it a few days longer.
+    static float canopyShareOn(float dayOfYear, float anomaly);
+    // Leaves still on the trees now (wind strips them early in a gale).
+    float leavesOnTrees() const { return m_leafOn; }
+    // How hard they're coming down now, 0..1 (1 = a windy day at the peak of the drop).
+    float leafFall() const { return m_leafFall; }
+    // How much of a tile's ground lies under broadleaf trees (street trees, yards, woods).
+    static float leafCoverFor(float urban);
+    static void stepLeaves(GroundWater& g, float T, float urban, float dtw, float dropped, float wind, float rainMM);
     const std::vector<Cell>& cells() const { return m_cells; }
 
     // Change the weather now (dev menu, --weather, missions). `instant` skips the build-up.
@@ -347,6 +366,8 @@ private:
     int m_month = 7;
     float m_day = 196.0f;   // 15 July
     float m_anomaly = 0.0f; // C
+    float m_leafOn = 1.0f;   // autumn S11: share of the broadleaf leaves still on the trees
+    float m_leafFall = 0.0f; // 0..1 how hard they are falling now
     float m_push = 0.0f;    // C, fading
     uint32_t m_nextId = 1;
     float m_spawnDebt = 0.0f;

@@ -34,6 +34,7 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <glm/gtc/quaternion.hpp>
+#include <sstream>
 #include <memory>
 
 #include <cmath>
@@ -918,6 +919,58 @@ int main()
         float lit = 0.0f;
         moonDirectionAt(356.0f, 0.0f, &lit);
         check(lit > 0.9f, "a full moon around Christmas 2026", lit);
+    }
+
+    std::printf("Fallen leaves (autumn S11)\n");
+    {
+        check(WeatherSystem::canopyShareOn(200.0f, 0.0f) > 0.99f, "full leaf in July", WeatherSystem::canopyShareOn(200.0f, 0.0f));
+        const float oct27 = WeatherSystem::canopyShareOn(300.0f, 0.0f);
+        check(oct27 > 0.25f && oct27 < 0.8f, "half the leaves down in late October", oct27);
+        check(WeatherSystem::canopyShareOn(330.0f, 0.0f) < 0.03f, "bare by late November", WeatherSystem::canopyShareOn(330.0f, 0.0f));
+        check(WeatherSystem::canopyShareOn(300.0f, 4.0f) > oct27 + 0.05f, "a warm autumn holds them longer", WeatherSystem::canopyShareOn(300.0f, 4.0f));
+        const float may = WeatherSystem::canopyShareOn(125.0f, 0.0f);
+        check(may > 0.2f && may < 0.8f && WeatherSystem::canopyShareOn(100.0f, 0.0f) < 0.01f, "leaf-out in early May", may);
+        Geography g3 = geo();
+        g3.urban = [](glm::vec2 p) { return p.x > 3000.0f ? 0.0f : (p.x > 0.0f ? 0.6f : 1.0f); };
+        const glm::vec3 woods{6000.0f, 0.0f, 0.0f}, suburb{1500.0f, 0.0f, 0.0f}, downtown{-1500.0f, 0.0f, 0.0f};
+        auto settled = [&](float day) {
+            WeatherSystem w(9, g3);
+            w.setDayOfYear(day);
+            w.settleLeaves();
+            return w;
+        };
+        const WeatherSystem nov = settled(310.0f);
+        const GroundWater a = nov.groundAt(woods), b = nov.groundAt(suburb), c = nov.groundAt(downtown);
+        std::printf("    Nov 6: woods %.2f (fresh %.2f), suburb %.2f, downtown %.2f\n", a.leaves, a.leafFresh, b.leaves, c.leaves);
+        check(a.leaves > 0.7f, "early November: the woods floor covered", a.leaves);
+        check(b.leaves > 0.2f && b.leaves < a.leaves, "the leafy streets carpeted but raked", b.leaves);
+        check(c.leaves < 0.6f * b.leaves, "downtown just a scatter", c.leaves);
+        check(a.leafFresh > 0.25f, "still gold and red", a.leafFresh);
+        const WeatherSystem dec = settled(350.0f);
+        check(dec.groundAt(woods).leafFresh < 0.15f, "brown by mid December", dec.groundAt(woods).leafFresh);
+        check(dec.groundAt(suburb).leaves < 0.5f * b.leaves, "the city's leaf collection clears the streets", dec.groundAt(suburb).leaves);
+        const WeatherSystem jul = settled(200.0f);
+        check(jul.groundAt(woods).leaves < 0.7f * a.leaves && jul.groundAt(woods).leaves > 0.05f, "last year's litter rotting under the summer woods",
+              jul.groundAt(woods).leaves);
+        check(jul.groundAt(suburb).leaves < 0.02f, "no leaves on summer lawns", jul.groundAt(suburb).leaves);
+        check(settled(260.0f).groundAt(suburb).leaves < 0.05f, "mid September: barely any down yet", settled(260.0f).groundAt(suburb).leaves);
+        // A dry gale sweeps pavements; rain keeps them matted down.
+        GroundWater calm, gale, wetGale;
+        calm.leaves = gale.leaves = wetGale.leaves = 0.6f;
+        wetGale.wet = 1.0f;
+        WeatherSystem::stepLeaves(calm, 10.0f, 0.6f, 6.0f * 3600.0f, 0.0f, 2.0f, 0.0f);
+        WeatherSystem::stepLeaves(gale, 10.0f, 0.6f, 6.0f * 3600.0f, 0.0f, 18.0f, 0.0f);
+        WeatherSystem::stepLeaves(wetGale, 10.0f, 0.6f, 6.0f * 3600.0f, 0.0f, 18.0f, 0.0f);
+        check(gale.leaves < calm.leaves - 0.03f && wetGale.leaves > gale.leaves, "a dry gale blows the streets clear, wet leaves stay", gale.leaves);
+        // Saved with the game.
+        std::stringstream s;
+        nov.save(s);
+        WeatherSystem back(9, g3);
+        std::string line;
+        while (std::getline(s, line))
+            back.loadLine(line);
+        check(std::abs(back.groundAt(woods).leaves - a.leaves) < 1e-3f && std::abs(back.leavesOnTrees() - nov.leavesOnTrees()) < 1e-3f,
+              "leaves saved", back.groundAt(woods).leaves);
     }
 
     if (g_failures == 0)

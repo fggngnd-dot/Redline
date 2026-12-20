@@ -610,6 +610,7 @@ struct Options {
     float puddles = -1.0f;             // --puddles P (0..1 standing water, frozen if cold)
     float frost = -1.0f;               // --frost F (0..1 hoar frost, for screenshots)
     float mud = -1.0f;                 // --mud M (0..1 spring mud season on unpaved ground, for screenshots)
+    float leaves = -1.0f;              // --leaves L (0..1 fallen leaves on the ground, autumn S11 screenshots)
     float roadSnow = -1.0f;            // --road-snow MM
     float ice = -1.0f;                 // --ice CM
     float iceRun = -1.0f;              // --ice-run M (spring S9: the rivers broken up, floes M thick, jams at the mouths)
@@ -1401,6 +1402,8 @@ Options parseOptions(int argc, char** argv)
         // Chain 5 (seasons S10+; MSVC's 128 nested blocks).
         if (!std::strcmp(argv[i], "--hydrants") && i + 1 < argc) {
             o.hydrants = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--leaves") && i + 1 < argc) {
+            o.leaves = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         }
     }
     return o;
@@ -1848,6 +1851,8 @@ int run(int argc, char** argv)
         wx.settleFrost(peopleHour(), opt.puddles, opt.frost);
         // Frost in the soil and the spring's mud (S9).
         wx.settleSoil(opt.mud);
+        // The autumn's fallen leaves (S11).
+        wx.settleLeaves(opt.leaves);
         // Ice on the water (winter S5): --ice, or what the season has made by now.
         if (opt.ice >= 0.0f)
             sim.lakeIce().force(opt.ice * 0.01f);
@@ -6577,6 +6582,7 @@ int run(int argc, char** argv)
                 if (!titleShot) {
                     const sandbox::weather::WeatherHere here = wx.at(viewPos);
                     sandbox::applyWeather(here, wx.groundAt(viewPos), wx.flashAt(viewPos), frameEnv);
+                    frameEnv.autumn.w = wx.leafFall();
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);

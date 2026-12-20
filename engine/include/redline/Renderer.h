@@ -96,6 +96,9 @@ struct Environment {
     // Summer S10: x road heat 0..1 (mirage pools on sun-baked tarmac), y shimmer
     // 0..1 (the hot air boiling: less in wind), z sweat 0..1 (skin sheen), w humid haze.
     glm::vec4 summer{0.0f};
+    // Seasons S11: x fallen leaves on the ground 0..1, y how fresh their colour
+    // (1 just fallen .. 0 brown), z wet 0..1, w how fast they are falling now.
+    glm::vec4 autumn{0.0f};
     glm::vec4 season{1.0f, 0.0f, 0.0f, 0.0f}; // winter S7: x grass green 0..1 (0 dormant straw), y hoar frost 0..1, z frozen puddles 0..1, w mud (spring S9)
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
     // The lake and sea's waves (water milestone 1): Gerstner waves the game's
