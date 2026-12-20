@@ -574,6 +574,7 @@ int main()
     // Watch 45 s of it.
     std::map<ai::FightPhase, int> phaseSteps;
     int fighterSteps = 0, hiddenSamples = 0, hiddenTrue = 0, hiddenBySpot = 0, peekShots = 0;
+    float threeFor = 0.0f; // seconds with three or more fighting (enough for a flank)
     int worstRays = 0, worstQueries = 0;
     float worstExposed = 0.0f;
     std::map<uint32_t, int> peeksSeen;
@@ -583,6 +584,8 @@ int main()
         const auto& st = brain->scheduler().lastStats();
         worstRays = std::max(worstRays, st.rays);
         worstQueries = std::max(worstQueries, st.queries);
+        if (brain->fighters().size() >= 3)
+            threeFor += Simulation::kStep;
         const glm::vec3 eye = sim.player().feet() + glm::vec3(0.0f, 1.5f, 0.0f);
         for (const auto& [id, f] : brain->fighters()) {
             ++fighterSteps;
@@ -638,7 +641,10 @@ int main()
         std::printf("    squad: %zu fighters, flanks started %d made %d called off %d, best flank angle %.0f deg, flank covers %d, suppressing shots %d\n",
                     brain->fighters().size(), ss.flanksStarted, ss.flanksMade, ss.flanksCalledOff, double(ss.bestFlankAngle), stats.flanks,
                     sim.services().suppressingShots());
-        if (brain->fighters().size() >= 3) {
+        // (Only once three or more have fought together long enough to send one round: the
+        // third car can turn up late, as it did on one Windows run.)
+        std::printf("    three or more fighting for %.0f s\n", double(threeFor));
+        if (threeFor >= ai::SquadSettings{}.engagedBeforeFlank + 10.0f) {
             check(ss.flanksStarted >= 1, "with three or more, someone goes round the side", ss.flanksStarted);
             check(stats.flanks >= 1, "the flanker finds cover off to the side", stats.flanks);
             // (Or every flank was called off: the flanker went down or lost the way. The coordinator's

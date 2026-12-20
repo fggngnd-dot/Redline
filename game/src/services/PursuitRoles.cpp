@@ -153,10 +153,11 @@ void EmergencyServices::stepChaseRoles(const World& w, TrafficSystem& traffic, c
             c.u->chaseRole = chasing == 0 ? Role::Lead : Role::Follow;
             ++chasing;
             c.a = nullptr; // taken
-        } else if (behind && c.u->phase == ServiceUnit::Phase::Pursuit && (c.u->chaseRole == Role::Lead || c.u->chaseRole == Role::Follow)) {
-            c.u->chaseRole = Role::Trail; // the rest hang back instead of joining the line
-        } else if (c.u->chaseRole == Role::Trail && !behind) {
-            c.u->chaseRole = Role::Lead;
+        } else if (c.u->phase == ServiceUnit::Phase::Pursuit && (c.u->chaseRole == Role::Lead || c.u->chaseRole == Role::Follow)) {
+            // The rest hang back instead of joining the line: one he has just turned round
+            // past, one coming up a side street, one still catching up from blocks away
+            // (it closes in to 30 m behind, and takes a chase slot when one comes free).
+            c.u->chaseRole = Role::Trail;
         }
     }
 
