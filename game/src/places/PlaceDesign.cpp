@@ -2791,8 +2791,11 @@ void designGrindhouse(Designer& g, const Finishes& f, uint64_t seed)
               {-1, k % 3 ? glm::vec3(0.95f, 0.95f, 0.9f) : glm::vec3(0.95f, 0.5f, 0.1f), Material::Plain}); // wheels
     g.light((cu0 + cu1) * 0.5f, (cv0 + cv1) * 0.5f, 2.52f, 3.0f, 0.3f);
     g.room(cu0, cu1, cv0, cv1, 0.08f, 2.53f);
-    if (const SignRef* sign = signNamed("WHEEL BITE"))
-        wallSign(g.shell, g.P((wu0 + wu1) * 0.5f, cv0 - 0.02f, 1.75f), g.dir(0, -1), 0.4f, *sign, wu1 - wu0 + 0.2f);
+    if (const SignRef* sign = signNamed("WHEEL BITE")) {
+        // On a steel frame on the roof, over the window, where the street sees it.
+        g.box(g.shell, wu0 - 0.4f, wu1 + 0.4f, cv0 + 0.1f, cv0 + 0.2f, 2.59f, 3.35f, f.blackMetal);
+        wallSign(g.shell, g.P((wu0 + wu1) * 0.5f, cv0 + 0.09f, 2.97f), g.dir(0, -1), 0.55f, *sign, wu1 - wu0 + 0.6f);
+    }
     g.staff((wu0 + wu1) * 0.5f, cv0 + 0.6f, 0.08f, 0.0f, -1.0f, 4, 0);
     g.spot(SpotKind::Register, (wu0 + wu1) * 0.5f, cv0 - 0.7f, 0.0f, 1.5f, 0);
     g.spot(SpotKind::SkatePark, (wu0 + wu1) * 0.5f, cv0 - 0.7f, 0.0f, 1.5f, 0);
