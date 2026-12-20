@@ -435,6 +435,8 @@ add_library(RedlineGame STATIC
     src/city/SnowBans.cpp
     src/city/Landscapers.cpp
     src/city/StreetVendors.cpp
+    src/city/NewsCrews.cpp
+    src/city/NewsView.cpp
     src/city/CityServices.h
     src/city/CityView.cpp
     src/city/CityView.h
