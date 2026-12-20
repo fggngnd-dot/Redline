@@ -1701,6 +1701,31 @@ void main()
             gN = mix(gN, soN, soilW);
             gM = mix(gM, vec3(soM.r, mix(soM.g, 0.35, uWetness), soM.b), soilW);
         }
+        // Bare ground and mud after rain (trees T12): flat, low patches where
+        // the grass has worn away (Grass.cpp thins its blades over the same
+        // noise, GroundMeshes.h bareGroundAt) show dry dirt, going to dark
+        // mud as the ground soaks (the weather's wetness) and spreading out
+        // into the sward round them, water standing in the lowest. The soil
+        // slot holds the mud's layer off the fields.
+        float mudW = 0.0, hollow = 0.0;
+        if (soilW <= 0.0) {
+            hollow = valueNoise(P.xz * 0.045) * 0.55 + valueNoise(P.xz * 0.27) * 0.3 + valueNoise(P.xz * 1.9) * 0.15;
+            float flatGround = smoothstep(0.92, 0.99, N.y) * (1.0 - floorW) * (1.0 - sandW);
+            float bare = smoothstep(0.66, 0.72, hollow);
+            float soaked = smoothstep(0.62 - 0.1 * uWetness, 0.7 - 0.1 * uWetness, hollow) * smoothstep(0.05, 0.5, uWetness);
+            mudW = max(bare, soaked) * flatGround;
+            if (mudW > 0.0) {
+                vec3 muA = vec3(0.1, 0.08, 0.06), muM = vec3(1.0, 0.5, 0.0);
+                vec2 muN = vec2(0.0, 0.0);
+                if (uTexturesLoaded != 0 && soilL > 0)
+                    sampleSet(soilL, P.xz, muA, muN, muM);
+                // Dry it's a paler, dusty brown; wet, dark and slick.
+                muA *= mix(1.35, 0.62, uWetness);
+                gA = mix(gA, muA, mudW);
+                gN = mix(gN, muN, mudW);
+                gM = mix(gM, vec3(muM.r, mix(min(muM.g + 0.15, 1.0), 0.22, uWetness), muM.b), mudW);
+            }
+        }
         // Rocky ground is mottled by lichen and weather at a scale the photo can't hold,
         // a far bigger repeat of the rock hides its tiling on the mountainsides,
         // and steep faces show their bedding as faint level bands.
@@ -1730,6 +1755,14 @@ void main()
         roughness = clamp(arm.g, 0.3, 1.0);
         vec3 tn = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
         N = perturbNormal(N, P, guv, tn);
+        // Water standing in the deepest of the mud.
+        float pool = mudW * smoothstep(0.76, 0.8, hollow + 0.05 * uWetness) * uWetness * (1.0 - wS) * (1.0 - wR);
+        if (pool > 0.0) {
+            mirror = max(mirror, pool * 0.85);
+            roughness = mix(roughness, 0.03, pool);
+            albedo *= 1.0 - 0.45 * pool;
+            N = normalize(mix(N, vec3(0, 1, 0), pool));
+        }
         float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
         albedo = mix(albedo, vec3(0.86, 0.88, 0.92), snow);
         roughness = mix(roughness, 0.5, snow);

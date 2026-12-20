@@ -125,7 +125,8 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
     v.color = {sand, lush, forestFloor};
     v.material = float(Material::Terrain);
     const int rockLayer = paved ? sf.concrete : sf.rock;
-    v.uv = {float(std::max(rockLayer, 0) + 256 * std::max(sf.sand, 0)), std::clamp(rock, 0.0f, 1.0f)};
+    // Off the paving, the mud that comes up after rain (the shader's; trees T12).
+    v.uv = {float(std::max(rockLayer, 0) + 256 * std::max(sf.sand, 0) + (paved ? 0 : 65536 * std::max(sf.mud, 0))), std::clamp(rock, 0.0f, 1.0f)};
     v.layer = float(base);
     return v;
 }
@@ -483,6 +484,39 @@ bool insideLandmark(const World& w, glm::vec2 p)
 
 } // namespace
 
+namespace {
+
+// The shaders' hash12 and valueNoise, in C++ (GLShaders.inl), for bareGroundAt.
+float shaderHash12(glm::vec2 p)
+{
+    glm::vec3 p3 = glm::fract(glm::vec3(p.x, p.y, p.x) * 0.1031f);
+    p3 += glm::dot(p3, glm::vec3(p3.y, p3.z, p3.x) + 33.33f);
+    return glm::fract((p3.x + p3.y) * p3.z);
+}
+
+float shaderValueNoise(glm::vec2 p)
+{
+    const glm::vec2 i = glm::floor(p), f = glm::fract(p);
+    const glm::vec2 u = f * f * (3.0f - 2.0f * f);
+    return glm::mix(glm::mix(shaderHash12(i), shaderHash12(i + glm::vec2(1, 0)), u.x),
+                    glm::mix(shaderHash12(i + glm::vec2(0, 1)), shaderHash12(i + glm::vec2(1, 1)), u.x), u.y);
+}
+
+} // namespace
+
+float bareGroundAt(const World& world, glm::vec2 p)
+{
+    // As the terrain shader works it out (its bare patches, before rain spreads them).
+    const float hollow = shaderValueNoise(p * 0.045f) * 0.55f + shaderValueNoise(p * 0.27f) * 0.3f + shaderValueNoise(p * 1.9f) * 0.15f;
+    if (hollow < 0.66f)
+        return 0.0f;
+    const float t = std::clamp((hollow - 0.66f) / 0.06f, 0.0f, 1.0f);
+    const glm::vec2 slope = world.island().slopeAt(p);
+    const float ny = 1.0f / std::sqrt(1.0f + glm::dot(slope, slope));
+    const float flat = std::clamp((ny - 0.92f) / 0.07f, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t) * flat * flat * (3.0f - 2.0f * flat);
+}
+
 float groundAt(const World& world, glm::vec2 p)
 {
     const Island& isl = world.island();
@@ -599,7 +633,7 @@ void terrainPatch(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, i
             Vertex v = terrainVertex(w, p, h, n, base, o.paved, o.sand);
             if (soil < 0.0f) {
                 v.color.b = soil;
-                v.uv.x += 65536.0f * float(surfaces().soil);
+                v.uv.x += 65536.0f * float(std::max(surfaces().soil, 0) - std::max(surfaces().mud, 0)); // the field's soil in the mud's slot
             }
             mb.vertex(v);
         }

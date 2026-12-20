@@ -16,6 +16,10 @@ namespace sandbox {
 // Ground height used by every mesh: the island's heights, with the walled
 // city river cut cleanly (straight down at its walls).
 float groundAt(const World& world, glm::vec2 p);
+// Bare, worn patches of flat ground (0..1): the terrain shader shows dirt
+// there that goes to mud after rain, and the meadow grass thins over them.
+// The same noise as the shader's (valueNoise over hash12), so they line up.
+float bareGroundAt(const World& world, glm::vec2 p);
 
 struct TerrainOptions {
     int baseLayer = -1;      // texture of the ground (default: grass)

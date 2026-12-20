@@ -1839,6 +1839,31 @@ LitOut LitPS(LitVSOut i)
             gN = lerp(gN, soN, soilW);
             gM = lerp(gM, float3(soM.r, lerp(soM.g, 0.35, gWetness), soM.b), soilW);
         }
+        // Bare ground and mud after rain (trees T12): flat, low patches where
+        // the grass has worn away (Grass.cpp thins its blades over the same
+        // noise, GroundMeshes.h bareGroundAt) show dry dirt, going to dark
+        // mud as the ground soaks (the weather's wetness) and spreading out
+        // into the sward round them, water standing in the lowest. The soil
+        // slot holds the mud's layer off the fields.
+        float mudW = 0.0, hollow = 0.0;
+        if (soilW <= 0.0) {
+            hollow = valueNoise(P.xz * 0.045) * 0.55 + valueNoise(P.xz * 0.27) * 0.3 + valueNoise(P.xz * 1.9) * 0.15;
+            float flatGround = smoothstep(0.92, 0.99, N.y) * (1.0 - floorW) * (1.0 - sandW);
+            float bare = smoothstep(0.66, 0.72, hollow);
+            float soaked = smoothstep(0.62 - 0.1 * gWetness, 0.7 - 0.1 * gWetness, hollow) * smoothstep(0.05, 0.5, gWetness);
+            mudW = max(bare, soaked) * flatGround;
+            if (mudW > 0.0) {
+                float3 muA = float3(0.1, 0.08, 0.06), muM = float3(1.0, 0.5, 0.0);
+                float2 muN = float2(0.0, 0.0);
+                if (gIndoorInfo.y > 0.5 && soilL > 0)
+                    sampleSet(soilL, P.xz, muA, muN, muM);
+                // Dry it's a paler, dusty brown; wet, dark and slick.
+                muA *= lerp(1.35, 0.62, gWetness);
+                gA = lerp(gA, muA, mudW);
+                gN = lerp(gN, muN, mudW);
+                gM = lerp(gM, float3(muM.r, lerp(min(muM.g + 0.15, 1.0), 0.22, gWetness), muM.b), mudW);
+            }
+        }
         // Rocky ground is mottled by lichen and weather at a scale the photo can't hold,
         // a far bigger repeat of the rock hides its tiling on the mountainsides,
         // and steep faces show their bedding as faint level bands.
@@ -1868,6 +1893,14 @@ LitOut LitPS(LitVSOut i)
         roughness = clamp(arm.g, 0.3, 1.0);
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, guv, tn);
+        // Water standing in the deepest of the mud.
+        float pool = mudW * smoothstep(0.76, 0.8, hollow + 0.05 * gWetness) * gWetness * (1.0 - wS) * (1.0 - wR);
+        if (pool > 0.0) {
+            mirror = max(mirror, pool * 0.85);
+            roughness = lerp(roughness, 0.03, pool);
+            albedo *= 1.0 - 0.45 * pool;
+            N = normalize(lerp(N, float3(0, 1, 0), pool));
+        }
         float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
         albedo = lerp(albedo, float3(0.86, 0.88, 0.92), snow);
         roughness = lerp(roughness, 0.5, snow);

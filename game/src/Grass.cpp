@@ -433,6 +433,8 @@ float amountAt(const World& w, glm::vec2 p, float& height, std::unordered_map<ui
         return 0.0f;
     // Deep in the woods it's shadier: thinner grass.
     amount *= 1.0f - 0.55f * wild::forestCover(w, p);
+    // Worn bare patches (dirt, mud after rain: the terrain shader's).
+    amount *= 1.0f - 0.9f * bareGroundAt(w, p);
     return amount;
 }
 
