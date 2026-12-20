@@ -1,20 +1,10 @@
 #pragma once
-// Saving and loading the whole game: one autosave and five manual slots.
-//
-// Each slot is a small text file in the saves folder:
-//   Windows: %APPDATA%\Redline\saves\slot0.sav ... slot5.sav
-//   elsewhere: ~/.config/redline/saves/   (REDLINE_SAVE_DIR overrides both)
-// Slot 0 is the autosave (after a mission, buying a home, sleeping...);
-// slots 1-5 are the pause menu's. What's in one:
-//   meta ...            what the load screen shows (where, when, play time, story progress)
-//   player x y z yaw health
-//   clock <time of day 0-3> <game seconds>
-//   weapon <id> <magazine> <spare> / holding <id> / licence 1
-//   cash, home, furniture, car (places/PlaceSystem: money, homes, garages)
-//   body ...            cores, injuries, habits, looks (body/Body.h)
-//   grid ...            the Blackout Sequence (power/PowerGrid.h)
-//   story ...           every story flag and choice (story/StoryState.h)
-// Lines a game doesn't know are skipped, so older saves still load.
+// The story's view of saving (PR 52's API, kept for the missions code and
+// its checks). The real work is in save/: the file format and its blocks
+// (SaveArchive), every system's section (GameSave, SaveRegistry) and the
+// slots on disk (SaveStore). Slot numbers here: 0 = the autosave, 1..12 =
+// the manual slots. main.cpp uses save/ directly (quicksave, rotating
+// autosaves, background writes).
 
 #include <functional>
 #include <iosfwd>
@@ -29,7 +19,7 @@ namespace sandbox::story {
 
 class StoryState;
 
-constexpr int kSaveSlots = 6;   // 0 autosave, 1..5 manual
+constexpr int kSaveSlots = 13;  // 0 autosave, 1..12 manual
 constexpr int kAutosaveSlot = 0;
 
 std::string saveDirectory();

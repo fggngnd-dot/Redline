@@ -154,8 +154,8 @@ void FrontEnd::openSaves(bool saving)
     for (size_t i = 0; i < slots.size(); ++i) {
         const SaveSlotView& v = slots[i];
         const int slot = int(i);
-        if (saving && slot == 0)
-            continue; // the autosave is the game's own
+        if (saving && v.readOnly)
+            continue; // the autosaves and the quicksave are the game's own
         Entry e{v.title, v.exists ? v.detail : "EMPTY", saving || v.exists, {}};
         if (saving) {
             e.action = [this, slot, exists = v.exists, title = v.title] {
@@ -1442,11 +1442,36 @@ void FrontEnd::drawSaves(redline::OverlayCanvas& c, glm::vec2 size, float s)
     c.rect({124.0f * s, 222.0f * s}, {110.0f * s, 6.0f * s}, theme::red());
     c.setFont(textFont());
     c.shadowedText(m_jobsList ? "Gig apps on Teo's phone. Pick one and the job starts right away."
-                   : m_saving ? "Pick a slot. The autosave keeps itself up to date after missions and when you sleep."
+                   : m_saving ? "Pick a slot. The autosaves keep themselves up to date; F11 quicksaves anywhere you can save."
                             : "Pick a save to carry on from.",
                    {124.0f * s, 268.0f * s}, 22.0f * s, theme::text(0.85f));
-    drawMenu(c, size, s, m_saveEntries, m_saveSel, {150.0f * s, 400.0f * s}, 44.0f * s);
-    pointerMenu(m_saveEntries, m_saveSel, 400.0f * s, 44.0f * s, s);
+    // Autosaves, quicksave and twelve slots don't fit on one screen: show a
+    // window of rows that follows the selection.
+    const float rowH = 44.0f * s * 1.38f;
+    const size_t fits = size_t(std::max(3.0f, std::floor((size.y - 400.0f * s - 140.0f * s) / rowH) + 1.0f));
+    const size_t count = m_saveEntries.size();
+    if (count <= fits) {
+        m_saveFirst = 0;
+    } else {
+        if (m_saveSel < m_saveFirst)
+            m_saveFirst = m_saveSel;
+        if (m_saveSel >= m_saveFirst + fits)
+            m_saveFirst = m_saveSel + 1 - fits;
+        m_saveFirst = std::min(m_saveFirst, count - fits);
+    }
+    const size_t shown = std::min(fits, count - std::min(m_saveFirst, count));
+    std::vector<Entry> window(m_saveEntries.begin() + long(m_saveFirst), m_saveEntries.begin() + long(m_saveFirst + shown));
+    size_t sel = m_saveSel - std::min(m_saveSel, m_saveFirst);
+    drawMenu(c, size, s, window, sel, {150.0f * s, 400.0f * s}, 44.0f * s);
+    if (pointerMenu(window, sel, 400.0f * s, 44.0f * s, s))
+        return; // a row was clicked: its action may have rebuilt the list
+    m_saveSel = m_saveFirst + std::min(sel, shown ? shown - 1 : 0);
+    c.setFont(textFont());
+    if (m_saveFirst > 0)
+        c.shadowedText("MORE ABOVE", {150.0f * s, 400.0f * s - rowH * 0.95f}, 17.0f * s, theme::text(0.55f));
+    if (m_saveFirst + shown < count)
+        c.shadowedText(std::to_string(count - m_saveFirst - shown) + " MORE BELOW", {150.0f * s, 400.0f * s + rowH * float(shown) - 6.0f * s},
+                       17.0f * s, theme::text(0.55f));
     if (m_in.usingPad)
         drawFooter(c, size, s, {{"A", "Select"}, {"B", "Back"}});
     else

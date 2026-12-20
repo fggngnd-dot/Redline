@@ -85,6 +85,7 @@ public:
     void setCash(int dollars) { m_cash = dollars; } // one wallet: the game keeps this in step with PlaceSystem's
     bool licence() const { return m_licence; }
     void giveLicence() { m_licence = true; }
+    void takeLicence() { m_licence = false; } // (a load from a save made before it was bought)
     const std::vector<Pelt>& pelts() const { return m_pelts; }
 
     // Health (animals bite).

@@ -1,0 +1,275 @@
+#include "save/GameSave.h"
+
+#include "Simulation.h"
+#include "phone/Phone.h"
+#include "places/PlaceSystem.h"
+#include "story/StoryState.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <ctime>
+#include <memory>
+#include <sstream>
+
+#ifndef REDLINE_BUILD_COMMIT
+#define REDLINE_BUILD_COMMIT "unknown"
+#endif
+
+namespace sandbox::save {
+
+std::string buildName() { return std::string("redline ") + REDLINE_BUILD_COMMIT; }
+
+std::vector<std::pair<std::string, std::string>> makeMeta(const std::string& place, const std::string& progress,
+                                                          const SessionState& session, int cash)
+{
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t t = std::chrono::system_clock::to_time_t(now);
+    std::tm local{};
+#if defined(_WIN32)
+    localtime_s(&local, &t);
+#else
+    localtime_r(&t, &local);
+#endif
+    char when[32];
+    std::strftime(when, sizeof when, "%Y-%m-%d %H:%M", &local);
+    std::ostringstream play;
+    play << session.playSeconds;
+    return {
+        {"place", place},
+        {"when", when},
+        {"stamp", std::to_string((long long)t)},
+        {"playtime", play.str()},
+        {"progress", progress},
+        {"cash", std::to_string(cash)},
+        {"saves", std::to_string(session.saveCount)},
+        {"build", buildName()},
+    };
+}
+
+namespace {
+
+// What the player block read, applied once every block is in (the world
+// has to be back before Teo is dropped into it).
+struct PendingPlayer {
+    bool have = false;
+    glm::vec3 at{0.0f};
+    float yaw = 0.0f, health = 100.0f;
+    int holding = 0;
+};
+
+} // namespace
+
+void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
+{
+    Simulation& sim = *refs.sim;
+    story::StoryState& story = *refs.story;
+    SessionState* session = refs.session;
+    auto places = refs.places;
+
+    // --- clock ------------------------------------------------------------
+    {
+        SectionHooks h;
+        h.key = "clock";
+        h.version = 1;
+        h.order = order::Clock;
+        h.write = [&sim, session](std::ostream& f) {
+            f << "clock " << (session ? session->timeOfDay : 0) << " " << sim.time() << "\n";
+            if (session)
+                f << "played " << session->playSeconds << " " << session->saveCount << "\n";
+        };
+        h.read = [&sim, session](const std::string& line, int) {
+            std::istringstream s(line);
+            std::string what;
+            s >> what;
+            if (what == "clock") {
+                int tod = 0;
+                float t = 0.0f;
+                if (s >> tod >> t) {
+                    sim.setTime(t);
+                    if (session)
+                        session->timeOfDay = std::clamp(tod, 0, 3);
+                }
+                return true;
+            }
+            if (what == "played") {
+                if (session)
+                    s >> session->playSeconds >> session->saveCount;
+                return true;
+            }
+            if (what == "meta") { // an old flat save's play time
+                std::string key;
+                s >> key;
+                if (key == "playtime" && session)
+                    s >> session->playSeconds;
+                return key == "playtime";
+            }
+            return false;
+        };
+        h.reset = [session] {
+            if (session) {
+                session->playSeconds = 0.0f;
+                session->saveCount = 0;
+            }
+        };
+        reg.add(std::move(h));
+    }
+
+    // --- the world ----------------------------------------------------------
+    // Load order inside the world follows the old flat file's, which every
+    // system's loader was written against: grid, destruction (+ glass),
+    // construction, heroes, spans, weather. Construction's rebuild lots are
+    // put back on the map after everything is in.
+    reg.addLines(
+        "grid", 1, 1, [&sim](std::ostream& f) { sim.grid().save(f); },
+        [&sim](const std::string& l, int) { return sim.grid().loadLine(l); }, {}, order::World + 10);
+    reg.addLines(
+        "destruction", 1, 1, [&sim](std::ostream& f) { sim.destruction().save(f); },
+        [&sim](const std::string& l, int) { return sim.destruction().loadLine(l); },
+        [&sim] { sim.destruction().clear(true); }, order::World + 20);
+    reg.addLines(
+        "fuel", 1, 1, [&sim](std::ostream& f) { sim.fuel().save(f); },
+        [&sim](const std::string& l, int) { return sim.fuel().loadLine(l); }, [&sim] { sim.fuel().clear(); },
+        order::World + 30);
+    reg.addLines(
+        "reactor", 1, 1, [&sim](std::ostream& f) { sim.reactor().save(f); },
+        [&sim](const std::string& l, int) { return sim.reactor().loadLine(l); }, [&sim] { sim.reactor().clear(); },
+        order::World + 40);
+    {
+        SectionHooks h;
+        h.key = "construction";
+        h.order = order::World + 50;
+        h.write = [&sim](std::ostream& f) { sim.construction().save(f); };
+        h.read = [&sim](const std::string& l, int) { return sim.construction().loadLine(l); };
+        h.reset = [&sim] { sim.construction().clear(); };
+        h.finish = [&sim] { sim.applyConstructionLots(); }; // lots mid-rebuild come off the map again
+        reg.add(std::move(h));
+    }
+    reg.addLines(
+        "heroes", 1, 1, [&sim](std::ostream& f) { sim.heroes().save(f); },
+        [&sim](const std::string& l, int) { return sim.heroes().loadLine(l); }, [&sim] { sim.heroes().clear(); },
+        order::World + 60);
+    reg.addLines(
+        "spans", 1, 1, [&sim](std::ostream& f) { sim.spans().save(f); },
+        [&sim](const std::string& l, int) { return sim.spans().loadLine(l); }, [&sim] { sim.spans().clear(); },
+        order::World + 70);
+    reg.addLines(
+        "weather", 1, 1, [&sim](std::ostream& f) { sim.weather().save(f); },
+        [&sim](const std::string& l, int) { return sim.weather().loadLine(l); }, {}, order::World + 80);
+
+    // --- the economy -------------------------------------------------------
+    reg.addLines(
+        "places", 1, 1,
+        [places](std::ostream& f) {
+            if (PlaceSystem* p = places())
+                p->writeLines(f);
+        },
+        [places](const std::string& l, int) {
+            PlaceSystem* p = places();
+            return p && p->readLine(l);
+        },
+        [places] {
+            if (PlaceSystem* p = places()) {
+                p->beginLoad();
+                p->spend(p->cash());
+                p->addCash(PlaceSystem::kStartingCash);
+            }
+        },
+        order::Economy + 10);
+    reg.addLines(
+        "record", 1, 1, [&sim](std::ostream& f) { sim.services().record().save(f); },
+        [&sim](const std::string& l, int) { return sim.services().record().loadLine(l); },
+        [&sim] { sim.services().record().clear(); }, order::Economy + 20);
+
+    // --- people ------------------------------------------------------------
+    if (phone::Phone* ph = refs.phone)
+        reg.addLines(
+            "phone", 1, 1, [ph](std::ostream& f) { ph->save(f); },
+            [ph](const std::string& l, int) { return ph->loadLine(l); }, {}, order::People + 10);
+    reg.addLines(
+        "story", 1, 1, [&story](std::ostream& f) { story.save(f); },
+        [&story](const std::string& l, int) { return story.loadLine(l); }, [&story] { story.clear(); },
+        order::People + 20);
+    reg.addLines(
+        "body", 1, 1, [&sim](std::ostream& f) { sim.body().save(f); },
+        [&sim](const std::string& l, int) { return sim.body().loadLine(l); }, [&sim] { sim.body() = body::Body(); },
+        order::People + 30);
+
+    // --- the player ----------------------------------------------------------
+    {
+        auto pending = std::make_shared<PendingPlayer>();
+        SectionHooks h;
+        h.key = "player";
+        h.version = 1;
+        h.order = order::Player;
+        h.write = [&sim](std::ostream& f) {
+            // Where Teo stands (in a car: beside it, the way a load always starts on foot).
+            const Car* car = sim.playerCar();
+            glm::vec3 at = car ? car->current.position : sim.player().feet();
+            float yaw = sim.player().yaw();
+            if (car) {
+                const glm::vec3 fwd = car->current.rotation * glm::vec3(0, 0, 1);
+                const glm::vec3 side = car->current.rotation * glm::vec3(1, 0, 0);
+                at += side * 2.2f;
+                yaw = std::atan2(fwd.x, fwd.z);
+            }
+            f << "player " << at.x << " " << at.y << " " << at.z << " " << yaw << " " << sim.health() << "\n";
+            const combat::Combat& c = sim.combat();
+            for (int w = 1; w < combat::kWeaponCount; ++w)
+                if (c.owned(combat::WeaponId(w)))
+                    f << "weapon " << w << " " << c.magazine(combat::WeaponId(w)) << " " << c.spare(combat::WeaponId(w)) << "\n";
+            f << "holding " << int(c.current()) << "\n";
+            if (sim.hunting().licence())
+                f << "licence 1\n";
+        };
+        h.read = [&sim, pending](const std::string& line, int) {
+            std::istringstream s(line);
+            std::string what;
+            s >> what;
+            if (what == "player") {
+                PendingPlayer& p = *pending;
+                p.have = bool(s >> p.at.x >> p.at.y >> p.at.z >> p.yaw >> p.health);
+                return true;
+            }
+            if (what == "weapon") {
+                int id = 0, mag = 0, spare = 0;
+                if ((s >> id >> mag >> spare) && id > 0 && id < combat::kWeaponCount)
+                    sim.combat().give(combat::WeaponId(id), mag + spare);
+                return true;
+            }
+            if (what == "holding") {
+                s >> pending->holding;
+                return true;
+            }
+            if (what == "licence") {
+                sim.hunting().giveLicence();
+                return true;
+            }
+            return false;
+        };
+        h.reset = [&sim, pending] {
+            *pending = PendingPlayer{};
+            combat::Combat& c = sim.combat();
+            for (int w = 1; w < combat::kWeaponCount; ++w)
+                c.take(combat::WeaponId(w));
+            sim.hunting().takeLicence();
+        };
+        h.finish = [&sim, pending] {
+            combat::Combat& c = sim.combat();
+            const int holding = pending->holding;
+            if (holding > 0 && holding < combat::kWeaponCount && c.owned(combat::WeaponId(holding)))
+                c.select(combat::WeaponId(holding));
+            else
+                c.select(combat::WeaponId::Fists);
+            // No police waiting for you after a load (saving is refused while wanted).
+            sim.services().clear(sim.traffic(), sim.pedestrians());
+            if (pending->have) {
+                sim.dropPlayerAt(pending->at.x, pending->at.z, pending->yaw, pending->at.y + 2.5f);
+                sim.changeHealth(std::clamp(pending->health, 10.0f, 100.0f) - sim.health());
+            }
+        };
+        reg.add(std::move(h));
+    }
+}
+
+} // namespace sandbox::save

@@ -109,6 +109,7 @@ public:
     DispatchDesk dispatchDesk(Simulation& sim) const;
     // How long a relief shift takes to come in (seconds, while you're away from the building).
     float reliefAfter = 480.0f;
+    static constexpr int kStartingCash = 300000; // a new game's wallet
     int cash() const { return m_cash; }
     // Pays out of the wallet: false (and nothing paid) if there isn't enough.
     bool spend(int dollars)
@@ -181,7 +182,7 @@ private:
 
     const World& m_world;
     std::vector<PlaceState> m_places;
-    int m_cash = 300000;
+    int m_cash = kStartingCash;
     std::string m_prompt, m_message, m_status;
     float m_messageAge = 100.0f;
     float m_progress = -1.0f;

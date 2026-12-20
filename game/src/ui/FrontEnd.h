@@ -37,6 +37,7 @@ struct SaveSlotView {
     std::string title;  // "AUTOSAVE", "SLOT 1"
     std::string detail; // "Kowal Park  |  Story: Out (Act 1)  |  12-18 06:10  |  1 h 4 min", or "Empty"
     bool exists = false;
+    bool readOnly = false; // the game's own (autosaves, quicksave): loads, but you can't save over it
 };
 // A gig job on Teo's phone (pause menu > JOBS).
 struct JobView {
@@ -175,6 +176,7 @@ private:
 
     std::vector<Entry> m_mainEntries, m_pauseEntries, m_confirmEntries, m_saveEntries;
     size_t m_mainSel = 1, m_pauseSel = 0, m_confirmSel = 1, m_saveSel = 0;
+    size_t m_saveFirst = 0; // the save list's first row on screen (it scrolls)
     GameHooks m_hooks;
     bool m_saving = false;          // the saves screen: saving (or loading)
     Screen m_savesReturn = Screen::Pause;

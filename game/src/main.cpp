@@ -54,6 +54,7 @@
 //   F8                reflections on/off (Direct3D 12)
 //   F9                anti-aliasing on/off (Direct3D 12)
 //   F10               traffic and people on/off
+//   F11               quicksave (Shift+F11 twice: load the quicksave); rebindable as "quicksave"
 
 #include "CarAudio.h"
 #include "WorldAudio.h"
@@ -178,6 +179,8 @@
 #include "phone/PhoneView.h"
 #include "phone/PhoneWorld.h"
 #include "story/Missions.h"
+#include "save/GameSave.h"
+#include "save/SaveStore.h"
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
 
@@ -2240,25 +2243,59 @@ int run(int argc, char** argv)
             return story.flags().empty() ? "Free roam" : "Story: just started";
         return "Story: " + last + (act > 0 ? " (Act " + std::to_string(act) + ")" : "") + " done";
     };
-    auto saveExtras = [&] {
-        sandbox::story::SaveExtras e;
-        e.timeOfDay = timeOfDay;
-        e.playSeconds = playSeconds;
-        e.place = placeName(*world.world, sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet());
-        e.progress = storyProgress();
-        return e;
+    // Every system's part of a save (save/GameSave.h), the slots on disk and
+    // the background writer (save/SaveStore.h). Other systems add their own
+    // sections to `saves` (see save/SaveRegistry.h).
+    sandbox::save::SaveRegistry saves;
+    sandbox::save::SessionState saveSession;
+    sandbox::save::SaveWriter saveWriter; // (quitting waits for a save still being written)
+    {
+        sandbox::save::GameRefs refs;
+        refs.sim = &sim;
+        refs.places = [&places] { return places.get(); };
+        refs.story = &story;
+        refs.phone = &phone;
+        refs.session = &saveSession;
+        sandbox::save::registerGameSections(saves, refs);
+    }
+    // The whole game as a save file's text (fast: the writing happens on the writer's thread).
+    auto captureSave = [&] {
+        saveSession.timeOfDay = timeOfDay;
+        saveSession.playSeconds = playSeconds;
+        ++saveSession.saveCount;
+        const std::string where =
+            placeName(*world.world, sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet());
+        return sandbox::save::writeArchive(saves.capture(
+            sandbox::save::makeMeta(where, storyProgress(), saveSession, places ? places->cash() : 0), sandbox::save::buildName()));
     };
-    auto saveToSlot = [&](int slot) {
-        return sandbox::story::writeSave(sandbox::story::slotPath(slot), sim, *places, story, saveExtras());
+    // Manual slots wait for the write (the menu says whether it worked); the
+    // autosave and quicksave are written in the background and toast when done.
+    auto saveToSlot = [&](sandbox::save::SlotId slot) {
+        std::string why;
+        const bool ok = saveWriter.writeNow(slot, captureSave(), &why);
+        if (!ok)
+            frontEnd.toast("COULDN'T SAVE: " + why);
+        return ok;
     };
+    // Why saving isn't allowed right now ("" = it is): the pause menu, the quicksave, the timed autosave.
+    auto saveBlockedWhy = [&]() -> std::string {
+        if (missions && !missions->canSave())
+            return "CAN'T SAVE DURING A MISSION";
+        if (sim.services().wanted().stars() > 0)
+            return "CAN'T SAVE WITH THE POLICE AFTER YOU";
+        if (sim.wasted() || sim.busted())
+            return "CAN'T SAVE RIGHT NOW";
+        return "";
+    };
+    float lastAutosaveAt = 0.0f; // play time of the last autosave (the timed one waits 10 minutes after any)
+    double quickloadArmedUntil = -1.0;
     auto autosave = [&] {
         if (opt.ownHomes || (missions && !missions->canSave()))
             return false;
+        lastAutosaveAt = playSeconds;
         places->save(places->savePath); // (the free-roam file that's read at start-up)
-        const bool ok = saveToSlot(sandbox::story::kAutosaveSlot);
-        if (ok)
-            frontEnd.toast("AUTOSAVED");
-        return ok;
+        saveWriter.write(sandbox::save::autosaveSlot(0), captureSave());
+        return true;
     };
     auto hookMissions = [&] {
         places->onPersist = autosave;
@@ -2484,25 +2521,32 @@ int run(int argc, char** argv)
         frontEnd.dev().notify("Teleported to " + name);
     };
     // Saving, loading and the story from the menus.
-    auto loadSlot = [&](int slot) {
+    auto loadSlot = [&](sandbox::save::SlotId slot) {
+        saveWriter.flush(); // a save still being written lands first
+        sandbox::save::LoadedSave loaded;
+        if (!sandbox::save::loadSlotFile(slot, loaded))
+            return false;
         missions->abandon(sim, story);
         missionVoice.stop();
-        sandbox::story::SaveExtras e;
-        if (!sandbox::story::readSave(sandbox::story::slotPath(slot), sim, *places, story, e))
-            return false;
-        sim.applyConstructionLots();
-        playSeconds = e.playSeconds;
-        timeOfDay = std::clamp(e.timeOfDay, 0, int(TimeOfDay::Count) - 1);
+        const sandbox::save::LoadReport report = saves.apply(loaded.archive);
+        playSeconds = saveSession.playSeconds;
+        timeOfDay = std::clamp(saveSession.timeOfDay, 0, int(TimeOfDay::Count) - 1);
         applyEnvironment();
         flying = false;
         faceCameraBehindPlayer();
         streamer.preload(sim.player().focus(), 400.0f);
+        if (loaded.fromBackup)
+            frontEnd.toast("THAT SAVE WAS DAMAGED: LOADED ITS BACKUP");
+        else if (!report.tooNew.empty())
+            frontEnd.toast("MADE BY A NEWER REDLINE: SOME PROGRESS IS KEPT BUT NOT SHOWN");
         return true;
     };
     auto newStory = [&] {
         missions->abandon(sim, story);
         missionVoice.stop();
-        story.clear();
+        saves.resetAll(); // every system back to a new game: money, homes, the world, the story
+        sim.applyConstructionLots();
+        saveSession = sandbox::save::SessionState{};
         playSeconds = 0.0f;
         flying = false;
         if (!missions->start(sim, story, "out"))
@@ -2510,18 +2554,22 @@ int run(int argc, char** argv)
     };
     {
         sandbox::ui::GameHooks hooks;
+        // The menu's rows are save::allSlots() in order: autosaves, quicksave, slots 1-12.
         hooks.slots = [] {
             std::vector<sandbox::ui::SaveSlotView> out;
-            for (int i = 0; i < sandbox::story::kSaveSlots; ++i) {
-                const sandbox::story::SlotSummary sum = sandbox::story::readSummary(i);
+            for (const sandbox::save::SlotId id : sandbox::save::allSlots()) {
+                const sandbox::save::SlotInfo sum = sandbox::save::readSlotInfo(id);
                 sandbox::ui::SaveSlotView v;
-                v.title = i == sandbox::story::kAutosaveSlot ? "AUTOSAVE" : "SLOT " + std::to_string(i);
+                v.title = sandbox::save::slotTitle(id);
                 v.exists = sum.exists;
+                v.readOnly = id.kind != sandbox::save::SlotKind::Manual; // the game's own (autosaves, quicksave)
                 if (sum.exists) {
                     std::string d = sum.place;
-                    for (const std::string& part : {sum.progress, sum.when, sandbox::story::playTimeText(sum.playSeconds)})
+                    for (const std::string& part : {sum.progress, sum.when, sandbox::save::playTimeText(sum.playSeconds)})
                         if (!part.empty())
                             d += (d.empty() ? "" : "  |  ") + part;
+                    if (sum.newer)
+                        d += "  |  NEWER VERSION";
                     for (char& ch : d)
                         ch = char(std::toupper(static_cast<unsigned char>(ch)));
                     v.detail = d;
@@ -2530,19 +2578,21 @@ int run(int argc, char** argv)
             }
             return out;
         };
-        hooks.save = [&](int slot) { return saveToSlot(slot); };
-        hooks.load = [&](int slot) { return loadSlot(slot); };
-        hooks.saveBlocked = [&]() -> std::string {
-            if (missions && !missions->canSave())
-                return "CAN'T SAVE DURING A MISSION";
-            if (sim.services().wanted().stars() > 0)
-                return "CAN'T SAVE WITH THE POLICE AFTER YOU";
-            if (sim.wasted() || sim.busted())
-                return "CAN'T SAVE RIGHT NOW";
-            return "";
+        auto slotAt = [](int row) {
+            const std::vector<sandbox::save::SlotId> all = sandbox::save::allSlots();
+            return all[size_t(std::clamp(row, 0, int(all.size()) - 1))];
         };
+        hooks.save = [&, slotAt](int row) { return saveToSlot(slotAt(row)); };
+        hooks.load = [&, slotAt](int row) { return loadSlot(slotAt(row)); };
+        hooks.saveBlocked = saveBlockedWhy;
         hooks.newStory = [&] { newStory(); };
-        hooks.continueSlot = [] { return sandbox::story::newestSlot(); };
+        hooks.continueSlot = [] {
+            const std::optional<sandbox::save::SlotId> newest = sandbox::save::newestSlot();
+            if (!newest)
+                return -1;
+            const std::vector<sandbox::save::SlotId> all = sandbox::save::allSlots();
+            return int(std::find(all.begin(), all.end(), *newest) - all.begin());
+        };
         hooks.jobs = [&] {
             std::vector<sandbox::ui::JobView> out;
             if (!missions)
@@ -3871,6 +3921,45 @@ int run(int argc, char** argv)
                 window.setInputSuspended(true); // the game sees nothing while the map is up
             }
             frontEnd.setGameOverlay(mapUi->isOpen()); // Esc closes the map, not into the pause menu
+        }
+        // Saves: the quicksave (F11, rebindable: "quicksave"), the quickload
+        // (Shift+F11 twice), the timed autosave, and the background writer's news.
+        if (frontEnd.playing() && !mapUi->isOpen() && !opt.ownHomes) {
+            const bool shift = window.isKeyDown(redline::Key::LeftShift) || window.isKeyDown(redline::Key::RightShift);
+            if (window.wasKeyPressed(redline::Key::F11) && shift) {
+                if (!sandbox::save::readSlotInfo(sandbox::save::quickSlot()).exists) {
+                    frontEnd.toast("NO QUICKSAVE YET");
+                } else if (window.time() < quickloadArmedUntil) {
+                    quickloadArmedUntil = -1.0;
+                    if (loadSlot(sandbox::save::quickSlot()))
+                        frontEnd.toast("QUICKSAVE LOADED");
+                    else
+                        frontEnd.toast("COULDN'T LOAD THE QUICKSAVE");
+                } else {
+                    quickloadArmedUntil = window.time() + 3.0;
+                    frontEnd.toast("SHIFT+F11 AGAIN TO LOAD THE QUICKSAVE");
+                }
+            } else if (window.wasKeyPressed(redline::Key::F11)) {
+                const std::string why = saveBlockedWhy();
+                if (!why.empty()) {
+                    frontEnd.toast(why);
+                } else {
+                    saveWriter.write(sandbox::save::quickSlot(), captureSave());
+                    lastAutosaveAt = playSeconds;
+                }
+            }
+            // Free roam autosaves every 10 minutes of play, when nothing's going on.
+            if (!testRun && playSeconds - lastAutosaveAt > 600.0f && saveBlockedWhy().empty() && !sim.playerCar() &&
+                !saveWriter.busy())
+                autosave();
+        }
+        for (const sandbox::save::SaveWriter::Done& d : saveWriter.takeDone()) {
+            if (!d.ok)
+                frontEnd.toast("COULDN'T SAVE: " + d.why);
+            else if (d.slot.kind == sandbox::save::SlotKind::Auto)
+                frontEnd.toast("AUTOSAVED");
+            else if (d.slot.kind == sandbox::save::SlotKind::Quick)
+                frontEnd.toast("QUICKSAVED");
         }
         const bool mapOpen = mapUi->isOpen();
         if (window.wasKeyPressed(redline::Key::F1))
