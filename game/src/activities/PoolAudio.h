@@ -19,6 +19,8 @@ class BarDarts;
 class BarShuffle;
 class BarDice;
 class BarCornhole;
+class ParkChess;
+class GolfRound;
 
 class PoolAudio {
 public:
@@ -29,13 +31,15 @@ public:
     void update(BarShuffle& shuffle, const glm::vec3& listener, const glm::vec3& right, bool paused); // weights sliding, clacking, dropping
     void update(BarDice& dice, const glm::vec3& listener, const glm::vec3& right, bool paused);       // the cup shaken and slammed
     void update(BarCornhole& bags, const glm::vec3& listener, const glm::vec3& right, bool paused);   // bags on the boards and the grass
+    void update(ParkChess& chess, const glm::vec3& listener, const glm::vec3& right, bool paused);    // pieces set down, the clock
+    void update(GolfRound& golf, const glm::vec3& listener, const glm::vec3& right, bool paused);     // putts, rails, the cup, the water
 
 private:
     void play(const std::vector<redline::audio::ClipPtr>& takes, const glm::vec3& at, float gain, float pitch,
               const glm::vec3& listener, const glm::vec3& right);
 
     redline::audio::AudioDevice& m_device;
-    std::vector<redline::audio::ClipPtr> m_click, m_cue, m_cushion, m_pocket, m_break, m_dart, m_slide, m_clack, m_gutter, m_cupShake, m_cupSlam, m_bagBoard, m_bagGround;
+    std::vector<redline::audio::ClipPtr> m_click, m_cue, m_cushion, m_pocket, m_break, m_dart, m_slide, m_clack, m_gutter, m_cupShake, m_cupSlam, m_bagBoard, m_bagGround, m_chessPiece, m_chessCapture, m_chessClock, m_golfPutt, m_golfCup, m_golfSplash;
     uint32_t m_seed = 0x9b411u;
 };
 

@@ -4,6 +4,7 @@
 #include "activities/BarDarts.h"
 #include "activities/BarDice.h"
 #include "activities/BarShuffle.h"
+#include "activities/ParkChess.h"
 #include "activities/Pool.h"
 #include "places/PlaceSystem.h"
 
@@ -17,7 +18,7 @@ bool near(const glm::vec3& a, const glm::vec3& b, float r) { return glm::length(
 } // namespace
 
 std::vector<Site> sites(const PlaceSystem& places, const BarPool* pool, const BarDarts* darts, const BarShuffle* shuffle,
-                        const BarDice* dice, const BarCornhole* bags)
+                        const BarDice* dice, const BarCornhole* bags, const ParkChess* chess)
 {
     std::vector<Site> out;
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
@@ -61,6 +62,13 @@ std::vector<Site> sites(const PlaceSystem& places, const BarPool* pool, const Ba
                                 s.position + f * 4.4f - r * 0.6f};
                 site.watchers = {s.position + r * 1.6f, s.position + r * 1.6f + f * 2.0f};
                 site.teoPlaying = bags && bags->playing() && near(bags->centre(), s.position, 0.5f);
+                break;
+            case SpotKind::ChessTable:
+                site.kind = Site::Kind::Chess;
+                // The challenger's stool (the hustler's is taken by the regular); kibitzers stand at the board's sides.
+                site.players = {s.position - f * 0.55f};
+                site.watchers = {s.position + r * 0.9f, s.position - r * 0.9f - f * 0.3f, s.position + r * 0.8f + f * 0.4f};
+                site.teoPlaying = chess && chess->atTable() && near(chess->boardCentre(), s.position, 0.5f);
                 break;
             default: continue;
             }

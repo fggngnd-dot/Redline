@@ -478,6 +478,11 @@ add_library(RedlineGame STATIC
     src/activities/BarCornhole.cpp
     src/activities/CornholeView.cpp
     src/activities/Chess.cpp
+    src/activities/ParkChess.cpp
+    src/activities/ChessView.cpp
+    src/activities/MiniGolf.cpp
+    src/activities/GolfRound.cpp
+    src/activities/GolfView.cpp
     src/activities/DartsView.cpp
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp

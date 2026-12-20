@@ -1,6 +1,8 @@
 #include "activities/PoolAudio.h"
 
 #include "activities/BarCornhole.h"
+#include "activities/ParkChess.h"
+#include "activities/GolfRound.h"
 #include "activities/BarDarts.h"
 #include "activities/BarDice.h"
 #include "activities/BarShuffle.h"
@@ -34,6 +36,12 @@ PoolAudio::PoolAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_cupSlam = bank.takes("pool/cupslam");
     m_bagBoard = bank.takes("pool/bagboard");
     m_bagGround = bank.takes("pool/bagground");
+    m_chessPiece = bank.takes("pool/chess_piece");
+    m_chessCapture = bank.takes("pool/chess_capture");
+    m_chessClock = bank.takes("pool/chess_clock");
+    m_golfPutt = bank.takes("pool/golf_putt");
+    m_golfCup = bank.takes("pool/golf_cup");
+    m_golfSplash = bank.takes("pool/golf_splash");
 }
 
 void PoolAudio::play(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, float pitch, const glm::vec3& listener,
@@ -129,6 +137,36 @@ void PoolAudio::update(BarCornhole& bags, const glm::vec3& listener, const glm::
         // Through the hole: the same pellets, muffled and lower, into the box under the deck.
         case CornholeSound::Kind::Hole: play(m_bagBoard, s.at, 0.7f, 0.72f, listener, right); break;
         case CornholeSound::Kind::Ground: play(m_bagGround, s.at, 0.3f + 0.5f * s.strength, 1.0f, listener, right); break;
+        }
+    }
+}
+
+void PoolAudio::update(ParkChess& chess, const glm::vec3& listener, const glm::vec3& right, bool paused)
+{
+    const std::vector<ChessSound> sounds = chess.takeSounds();
+    if (paused)
+        return;
+    for (const ChessSound& s : sounds) {
+        switch (s.kind) {
+        case ChessSound::Kind::Place: play(m_chessPiece, s.at, 0.55f, 1.0f, listener, right); break;
+        case ChessSound::Kind::Capture: play(m_chessCapture, s.at, 0.75f, 1.0f, listener, right); break;
+        case ChessSound::Kind::Clock: play(m_chessClock, s.at, 0.6f, 1.0f, listener, right); break;
+        }
+    }
+}
+
+void PoolAudio::update(GolfRound& golf, const glm::vec3& listener, const glm::vec3& right, bool paused)
+{
+    const std::vector<GolfSound> sounds = golf.takeSounds();
+    if (paused)
+        return;
+    for (const GolfSound& s : sounds) {
+        switch (s.kind) {
+        case GolfSound::Kind::Putt: play(m_golfPutt, s.at, 0.3f + 0.6f * s.strength, 1.0f, listener, right); break;
+        // A golf ball off a timber rail: a hard little knock on wood (the shuffleboard gutter takes, pitched up).
+        case GolfSound::Kind::Rail: play(m_gutter, s.at, 0.15f + 0.5f * s.strength, 1.6f, listener, right); break;
+        case GolfSound::Kind::Cup: play(m_golfCup, s.at, 0.85f, 1.0f, listener, right); break;
+        case GolfSound::Kind::Splash: play(m_golfSplash, s.at, 0.7f, 1.0f, listener, right); break;
         }
     }
 }

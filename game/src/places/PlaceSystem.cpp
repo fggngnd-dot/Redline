@@ -67,6 +67,8 @@ const char* placeShortName(PlaceId id)
     case PlaceId::PoliceHQ: return "the 1st District";
     case PlaceId::PackersTavern: return "Packers Tavern";
     case PlaceId::KessickYard: return "Kessick Yard";
+    case PlaceId::CheckPoint: return "Check Point";
+    case PlaceId::BogeyBay: return "Bogey Bay";
     default: return "here";
     }
 }
@@ -218,7 +220,7 @@ void PlaceSystem::updateStaff(Simulation& sim, PlaceState& p, float distance)
         for (size_t s = 0; s < p.design.staff.size(); ++s) {
             const StaffPost& post = p.design.staff[s];
             const bool out = s < p.staffOutAt.size() && p.staffOutAt[s] >= 0.0f;
-            p.staffIds.push_back(out ? 0u : peds.spawnStaff(post.feet, post.yaw, post.look));
+            p.staffIds.push_back(out ? 0u : peds.spawnStaff(post.feet, post.yaw, post.look, post.seat));
         }
         p.staffHere = true;
     } else if (p.staffHere && distance > 140.0f) {
@@ -532,6 +534,8 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
     case SpotKind::Shuffleboard: break;
     case SpotKind::BarDice: break;
     case SpotKind::Cornhole: break;
+    case SpotKind::ChessTable: break;
+    case SpotKind::MiniGolf: break;
     case SpotKind::RadioRack:
         if (p.rackWreckedAt >= 0.0f) {
             m_prompt = "The radio racks are dead: Shy Town dispatch is off the air";

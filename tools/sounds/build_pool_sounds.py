@@ -20,6 +20,11 @@ tables (gigs J7: activities/Pool.h). Only cut, faded and levelled; nothing is sy
   pool/bagboard_* a bag landing on a plywood deck (bags/cornhole): "FX_MARBLES_BAG_DROP_ON_WOOD.wav" (Olichite, 238886),
                   "Bag of pistachio shells - drops on wood (dry/close)" (Zabuhailo, 871411): pellet bags on wood
   pool/bagground_* a bag coming down in the grass: the drop in "sandbag pick up and drop.wav" (launchsite, 623691)
+  pool/chess_*    park chess: wooden pieces set down and knocked off, "Chess Pieces Move (Close)" (JJTaynos, 733927);
+                  the clock's button, "CLOCK PRESS Close-T001" (JJTaynos, 733930)
+  pool/golf_putt_* a putter on a golf ball: "Minigolf putt, right into the hole!" (pfranzen, 512505), "Golf Ball Putt.wav" (lmbubec, 119451)
+  pool/golf_cup_*  the ball dropping into the cup: the end of 512505, "Golf ball in hole.wav" (Scottrex05, 593482)
+  pool/golf_splash a ball into the water: "Rock In Water Splash-Plop 1.aif" (jc144940, 178735)
 The previews are the high-quality OGG previews Freesound serves through its API (the key stays in
 the environment and is never written anywhere).
 """
@@ -29,7 +34,7 @@ import numpy as np
 SR = 44100
 UA = {'User-Agent': 'redline-sound-tool'}
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'sounds', 'pool')
-IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977, 238886, 871411, 623691]
+IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977, 238886, 871411, 623691, 733927, 733930, 512505, 119451, 593482, 178735]
 
 
 def api(path, params, key):
@@ -201,6 +206,30 @@ def main():
     a = max(0, (o[-1][0] if o else 0) - int(0.004 * SR))  # the drop comes after the pick-up
     save('bagground_1', fade(g[a:a + int(0.5 * SR)], tail=0.2), 0.75)
     print('bagboards', len(bagboards))
+    # Chess: single piece set-downs (the loudest clean knocks are the captures, the rest plain moves), clock presses.
+    pieces = knocks(load(cache, 733927), length=0.25, keep=7, thresh=0.06)
+    for k, c in enumerate(pieces[:2]):
+        save(f'chess_capture_{k + 1}', c, 0.8)
+    for k, c in enumerate(pieces[2:]):
+        save(f'chess_piece_{k + 1}', c, 0.7)
+    presses = knocks(load(cache, 733930), length=0.25, keep=3, thresh=0.06)
+    for k, c in enumerate(presses):
+        save(f'chess_clock_{k + 1}', c, 0.7)
+    print('chess pieces', len(pieces), 'clock presses', len(presses))
+    # Mini golf.
+    mg = load(cache, 512505)
+    o = onsets(mg, 0.15, gap=0.3)
+    print('minigolf onsets', [(round(a / SR, 2), round(l, 2)) for a, l in o])
+    save('golf_putt_1', fade(mg[max(0, o[0][0] - int(0.003 * SR)):][:int(0.3 * SR)], tail=0.12), 0.75)
+    a = max(0, o[1][0] - int(0.005 * SR))  # the drop and its rattle round the cup
+    save('golf_cup_1', fade(mg[a:a + int(1.0 * SR)], tail=0.3), 0.75)
+    save('golf_putt_2', first_hit(load(cache, 119451), 0.3), 0.75)
+    hole = load(cache, 593482)
+    oh = onsets(hole, 0.2, gap=0.5)
+    print('hole onsets', [(round(a / SR, 2), round(l, 2)) for a, l in oh])
+    a = max(0, (oh[0][0] if oh else 0) - int(0.005 * SR))
+    save('golf_cup_2', fade(hole[a:a + int(0.9 * SR)], tail=0.3), 0.75)
+    save('golf_splash', first_hit(load(cache, 178735), 1.2, 0.15), 0.75)
     print('clicks', len(clicks), 'cues', len(cues), 'darts', len(darts), 'clacks', len(clacks), 'drops', len(drops))
     for i in IDS:
         m = meta[str(i)]

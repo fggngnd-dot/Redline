@@ -1,5 +1,9 @@
 #include "places/PlaceDesign.h"
 
+#include "activities/ChessView.h"
+#include "activities/MiniGolf.h"
+#include "activities/ParkChess.h"
+
 #include "GroundMeshes.h"
 #include "Pedestrians.h"
 #include "Random.h"
@@ -2084,7 +2088,7 @@ void designKessickYard(Designer& g, const Finishes& f, uint64_t seed)
     const float gateW = 1.6f, gateU = std::max(6.4f, W * 0.5f - 0.8f); // clear of the bags lanes on the left
     Random rng(seed);
     const Style boards = tinted(f.wood, {0.62f, 0.5f, 0.4f});
-    const Style gravel{-1, {0.52f, 0.49f, 0.44f}, Material::Plain};
+    const Style gravel{f.roof.tex, {1.15f, 1.05f, 0.92f}, Material::Plain}; // the gravel texture, warmed to pea gravel
     // The fence: vertical boards on posts, the gate in front, a sign board over it.
     g.wall(g.shell, true, 0.0f, t, 0.0f, W, 0.0f, fenceH, {{gateU, gateU + gateW, 0.0f, fenceH}}, boards, boards);
     g.wall(g.shell, false, 0.0f, t, t, D, 0.0f, fenceH, {}, boards, boards);
@@ -2161,6 +2165,259 @@ void designKessickYard(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, fenceH, boards);
 }
 
+// Check Point Chess Pavilion (gigs J8): a lakefront park pavilion, open on every side. A long concrete
+// canopy on slim round-cornered columns shades six stone chess tables (granite tops with the board inlaid,
+// two concrete stools each); the regulars hold the far stool of every table and play anyone for money.
+// Lawn round it, a paved plaza underneath, benches for the kibitzers, bins, park lamps, the name on the fascia.
+void designCheckPoint(Designer& g, const Finishes& f, uint64_t seed)
+{
+    const float W = g.W, D = std::min(g.D, 30.0f);
+    Random rng(seed);
+    (void)rng;
+    const Style concrete{f.concrete.tex, {0.92f, 0.9f, 0.86f}, Material::Plain};
+    const Style paint{-1, {0.18f, 0.42f, 0.44f}, Material::Plain}; // the canopy's lakefront teal fascia
+    const Style granite = f.granite;
+    const Style light{-1, {activities::kChessLight[0], activities::kChessLight[1], activities::kChessLight[2]}, Material::Interior};
+    const Style dark{-1, {activities::kChessDark[0], activities::kChessDark[1], activities::kChessDark[2]}, Material::Interior};
+    // Ground: lawn over the whole lot, the plaza paved under and round the canopy, a path in from the street.
+    g.floor(g.shell, 0.0f, W, 0.0f, D, 0.02f, f.grass);
+    const float px0 = 2.0f, px1 = W - 2.0f, pv0 = 3.0f, pv1 = std::min(D - 2.0f, 15.0f);
+    g.floor(g.shell, px0, px1, pv0, pv1, 0.05f, concrete);
+    g.floor(g.shell, W * 0.5f - 1.2f, W * 0.5f + 1.2f, 0.0f, pv0, 0.05f, concrete);
+    // The canopy: a slab on two rows of columns, a teal fascia with the name lit along the street side.
+    const float cu0 = px0 + 0.8f, cu1 = px1 - 0.8f, cv0 = pv0 + 1.0f, cv1 = pv1 - 1.0f, roofY = 3.3f;
+    g.box(g.shell, cu0 - 0.6f, cu1 + 0.6f, cv0 - 0.6f, cv1 + 0.6f, roofY, roofY + 0.22f, concrete, true);
+    for (float v : {cv0 - 0.6f, cv1 + 0.6f})
+        g.box(g.shell, cu0 - 0.62f, cu1 + 0.62f, v - 0.03f, v + 0.03f, roofY - 0.08f, roofY + 0.42f, paint);
+    for (float u : {cu0 - 0.6f, cu1 + 0.6f})
+        g.box(g.shell, u - 0.03f, u + 0.03f, cv0 - 0.62f, cv1 + 0.62f, roofY - 0.08f, roofY + 0.42f, paint);
+    g.box(g.shell, W * 0.5f - 2.4f, W * 0.5f + 2.4f, cv0 - 0.64f, cv0 - 0.63f, roofY + 0.02f, roofY + 0.34f,
+          {-1, {0.98f, 0.92f, 0.78f}, Material::Emissive}); // the name board's lit panel (CHECK POINT)
+    const int cols = std::max(2, int((cu1 - cu0) / 3.2f) + 1);
+    for (int k = 0; k < cols; ++k) {
+        const float u = cu0 + (cu1 - cu0) * float(k) / float(cols - 1);
+        for (float v : {cv0, cv1}) {
+            g.box(g.shell, u - 0.14f, u + 0.14f, v - 0.14f, v + 0.14f, 0.05f, roofY, concrete);
+            g.box(g.shell, u - 0.17f, u + 0.17f, v - 0.17f, v + 0.17f, 0.05f, 0.35f, concrete); // the plinth
+        }
+    }
+    for (float u = cu0 + 1.6f; u < cu1 - 1.0f; u += 3.2f)
+        g.light(u, (cv0 + cv1) * 0.5f, roofY - 0.01f, 0.25f, 1.4f);
+
+    // The tables: two rows of three, Teo's stool to -u, the regular's to +u. Each: a pedestal, a granite
+    // top with a bevelled edge, the 8 x 8 inlay (a1 dark at white's left, whichever side white is), stools.
+    const float S = activities::ParkChess::kSquare, top = activities::ParkChess::kTableTop;
+    const int perRow = std::clamp(int((cu1 - cu0) / 2.6f), 1, 3);
+    const float rowV[2] = {cv0 + (cv1 - cv0) * 0.3f, cv0 + (cv1 - cv0) * 0.72f};
+    const int looks[6] = {7, 13, 2, 19, 5, 22};
+    int index = 0;
+    for (int row = 0; row < 2; ++row)
+        for (int k = 0; k < perRow; ++k, ++index) {
+            const float tu = cu0 + (cu1 - cu0) * (float(k) + 0.5f) / float(perRow), tv = rowV[row];
+            g.box(g.inner, tu - 0.16f, tu + 0.16f, tv - 0.16f, tv + 0.16f, 0.05f, top - 0.06f, concrete);      // pedestal
+            g.box(g.inner, tu - 0.26f, tu + 0.26f, tv - 0.26f, tv + 0.26f, 0.05f, 0.12f, concrete);           // its foot
+            g.box(g.inner, tu - 0.38f, tu + 0.38f, tv - 0.38f, tv + 0.38f, top - 0.06f, top - 0.012f, granite); // the slab
+            g.box(g.inner, tu - 0.37f, tu + 0.37f, tv - 0.37f, tv + 0.37f, top - 0.012f, top - 0.001f, granite);
+            // The inlay, and a darker border round it.
+            g.box(g.inner, tu - 4.0f * S - 0.012f, tu + 4.0f * S + 0.012f, tv - 4.0f * S - 0.012f, tv + 4.0f * S + 0.012f, top - 0.001f,
+                  top - 0.0004f, {-1, {0.1f, 0.1f, 0.1f}, Material::Interior});
+            const glm::vec3 c = g.P(tu, tv, 0.0f), up(0.0f, 1.0f, 0.0f);
+            const float yaw = g.yawFacing(1.0f, 0.0f);
+            const glm::vec3 wf(std::sin(yaw), 0.0f, std::cos(yaw)), wr = glm::cross(wf, up);
+            for (int i = 0; i < 8; ++i)
+                for (int j = 0; j < 8; ++j) {
+                    const float u0 = tu + (float(i) - 4.0f) * S, v0 = tv + (float(j) - 4.0f) * S;
+                    const glm::vec3 w = g.P(u0 + S * 0.5f, v0 + S * 0.5f, 0.0f) - c;
+                    const int file = int(std::lround(glm::dot(w, wr) / S + 3.5f)), rank = int(std::lround(glm::dot(w, wf) / S + 3.5f));
+                    g.box(g.inner, u0, u0 + S, v0, v0 + S, top - 0.0004f, top, (file + rank) % 2 == 0 ? dark : light);
+                }
+            for (float side : {-1.0f, 1.0f}) // stools: a squat concrete drum each side
+                g.box(g.inner, tu + side * 0.55f - 0.17f, tu + side * 0.55f + 0.17f, tv - 0.17f, tv + 0.17f, 0.05f, 0.47f, concrete);
+            g.spot(SpotKind::ChessTable, tu, tv, 0.0f, 1.4f, index, 1.0f, 0.0f);
+            g.staff(tu + 0.55f, tv, 0.05f, -1.0f, 0.0f, looks[index % 6]);
+            g.d.staff.back().seat = 0.42f;
+        }
+    // Benches for the kibitzers along both long sides, bins at the ends, park lamps on the lawn.
+    for (float v : {pv0 + 0.5f, pv1 - 0.5f})
+        for (float u = px0 + 1.5f; u + 1.8f < px1 - 1.0f; u += 4.0f) {
+            for (float lu : {u + 0.15f, u + 1.45f})
+                g.box(g.inner, lu - 0.07f, lu + 0.07f, v - 0.22f, v + 0.22f, 0.05f, 0.42f, concrete);
+            for (int sl = 0; sl < 4; ++sl)
+                g.box(g.inner, u, u + 1.6f, v - 0.22f + float(sl) * 0.115f, v - 0.22f + float(sl) * 0.115f + 0.09f, 0.42f, 0.46f, f.darkWood);
+        }
+    for (float u : {px0 + 0.4f, px1 - 0.4f})
+        g.box(g.inner, u - 0.22f, u + 0.22f, pv0 + 0.4f, pv0 + 0.84f, 0.05f, 0.95f, {-1, {0.12f, 0.24f, 0.16f}, Material::Plain});
+    for (float u : {1.0f, W - 1.0f})
+        for (float v : {1.5f, std::min(D - 1.5f, pv1 + 1.5f)}) {
+            g.box(g.shell, u - 0.06f, u + 0.06f, v - 0.06f, v + 0.06f, 0.0f, 3.9f, f.blackMetal);
+            g.box(g.shell, u - 0.2f, u + 0.2f, v - 0.2f, v + 0.2f, 3.9f, 4.3f, {-1, {1.0f, 0.9f, 0.7f}, Material::Emissive});
+        }
+
+    g.d.entrance = g.P(W * 0.5f, -2.0f, 0.0f);
+    g.d.entranceYaw = g.yawFacing(0, 1);
+    g.d.inside = g.P(W * 0.5f, pv0 + 0.6f, 0.0f);
+    g.box(g.far, cu0 - 0.6f, cu1 + 0.6f, cv0 - 0.6f, cv1 + 0.6f, roofY, roofY + 0.22f, concrete);
+}
+
+// Bogey Bay Mini Golf (gigs J8): nine holes of adventure golf on a lakefront lot, a nautical theme (a
+// striped lighthouse, rope-and-post fence, a lift bridge over a moat, a lagoon either side of a causeway,
+// a mock El girder to putt under). Every rail, ramp, moat and post here is built from the same data the
+// ball rolls on (activities/MiniGolf.h golfCourse()), so what Teo sees is what the ball feels.
+void designBogeyBay(Designer& g, const Finishes& f, uint64_t seed)
+{
+    using activities::GolfHole;
+    const float W = g.W, D = g.D;
+    Random rng(seed);
+    const float u0 = std::max(1.0f, (W - 21.0f) * 0.5f), v0 = 3.6f; // the course's corner
+    const Style concrete{f.concrete.tex, {0.9f, 0.88f, 0.84f}, Material::Plain};
+    const Style rail{-1, {0.45f, 0.3f, 0.18f}, Material::Interior};      // stained timber edging
+    const Style railCap{-1, {0.55f, 0.38f, 0.22f}, Material::Interior};
+    const glm::vec3 carpet{0.10f, 0.40f, 0.15f}, water{0.05f, 0.16f, 0.22f};
+    MeshBuilder& mb = g.inner;
+    auto at = [&](const GolfHole& h, glm::vec2 p, float y) { return g.P(u0 + h.offset.x + p.x, v0 + h.offset.y + p.y, y); };
+    auto tri = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 col) {
+        if (glm::cross(b - a, c - a).y < 0.0f)
+            std::swap(b, c);
+        mb.triangle(a, b, c, col, Material::Interior);
+    };
+    auto flatQuad = [&](const GolfHole& h, glm::vec2 a, glm::vec2 b, float ya, float yb, glm::vec3 col, bool alongY) {
+        // a rectangle a..b, its height running ya -> yb along y (or x)
+        const glm::vec3 p00 = at(h, {a.x, a.y}, ya), p10 = at(h, {b.x, a.y}, alongY ? ya : yb), p11 = at(h, {b.x, b.y}, yb),
+                        p01 = at(h, {a.x, b.y}, alongY ? yb : ya);
+        tri(p00, p10, p11, col);
+        tri(p00, p11, p01, col);
+    };
+    // Ground: lawn, a paved apron along the street with the booth on it, the path round the holes.
+    g.floor(g.shell, 0.0f, W, 0.0f, D, 0.02f, f.grass);
+    g.floor(g.shell, 0.0f, W, 0.0f, v0 - 0.4f, 0.04f, concrete);
+    for (int k = 0; k < 3; ++k) // paths between the columns of holes, from the apron up
+        g.floor(g.shell, u0 + 7.0f * float(k) - 0.55f, u0 + 7.0f * float(k) + 0.45f, v0 - 0.4f, v0 + 27.0f, 0.035f, concrete);
+
+    for (const GolfHole& h : activities::golfCourse()) {
+        const activities::GolfBall probe(h);
+        // The carpet: a fan from the outline's last corner (every outline is star-shaped from there).
+        const auto& o = h.outline;
+        for (size_t i = 0; i + 2 < o.size(); ++i)
+            tri(at(h, o.back(), 0.06f), at(h, o[i], 0.06f), at(h, o[i + 1], 0.06f), carpet);
+        // Ramps over it, with their skirts.
+        for (const activities::GolfSlope& sl : h.slopes) {
+            const float y0 = 0.063f + sl.base, y1 = 0.063f + sl.base + sl.grad.y * (sl.r.max.y - sl.r.min.y);
+            flatQuad(h, sl.r.min, sl.r.max, y0, y1, carpet * 1.08f, true);
+            for (float x : {sl.r.min.x, sl.r.max.x}) {
+                const glm::vec3 a = at(h, {x, sl.r.min.y}, 0.06f), b = at(h, {x, sl.r.max.y}, 0.06f);
+                const glm::vec3 c = at(h, {x, sl.r.max.y}, y1), d = at(h, {x, sl.r.min.y}, y0);
+                mb.quad(a, b, c, d, {0.42f, 0.3f, 0.2f}, Material::Interior);
+                mb.quad(a, d, c, b, {0.42f, 0.3f, 0.2f}, Material::Interior);
+            }
+        }
+        // Water: a dark pool set into the carpet, coping round it.
+        for (const activities::GolfRect& w : h.water) {
+            flatQuad(h, w.min, w.max, 0.045f, 0.045f, water, true);
+            for (float y : {w.min.y, w.max.y})
+                g.box(g.inner, u0 + h.offset.x + w.min.x, u0 + h.offset.x + w.max.x, v0 + h.offset.y + y - 0.03f, v0 + h.offset.y + y + 0.03f, 0.03f,
+                      0.07f, concrete);
+        }
+        // Rails: timber on edge along every side and inner wall, its top 9 cm over the carpet's highest point along it.
+        auto railAlong = [&](glm::vec2 a, glm::vec2 b, glm::vec2 out, float thick) {
+            float top = 0.0f;
+            for (int k = 0; k <= 8; ++k)
+                top = std::max(top, probe.heightAt(a + (b - a) * (float(k) / 8.0f) - out * 0.05f));
+            const glm::vec2 lo = glm::min(a, b) + glm::min(out * thick, glm::vec2(0.0f)) - glm::abs(glm::vec2(out.y, out.x)) * 0.0f,
+                            hi = glm::max(a, b) + glm::max(out * thick, glm::vec2(0.0f));
+            const float ox = u0 + h.offset.x, oy = v0 + h.offset.y;
+            g.box(g.inner, ox + lo.x - 0.001f, ox + hi.x + 0.001f, oy + lo.y - 0.001f, oy + hi.y + 0.001f, 0.0f, 0.06f + top + 0.09f, rail);
+            g.box(g.inner, ox + lo.x - 0.008f, ox + hi.x + 0.008f, oy + lo.y - 0.008f, oy + hi.y + 0.008f, 0.06f + top + 0.09f, 0.06f + top + 0.105f,
+                  railCap);
+        };
+        for (size_t i = 0; i < o.size(); ++i) {
+            const glm::vec2 a = o[i], b = o[(i + 1) % o.size()], e = glm::normalize(b - a);
+            railAlong(a, b, glm::vec2(e.y, -e.x), 0.06f); // outward of a counter-clockwise outline
+        }
+        for (const activities::GolfWall& w : h.walls) {
+            const glm::vec2 e = glm::normalize(w.b - w.a);
+            railAlong(w.a - glm::vec2(e.y, -e.x) * 0.03f, w.b - glm::vec2(e.y, -e.x) * 0.03f, glm::vec2(e.y, -e.x), 0.06f);
+        }
+        // Bumper posts: red, a white cap.
+        for (const activities::GolfBumper& bp : h.bumpers) {
+            mb.cylinder(at(h, bp.c, 0.06f), bp.r, 0.12f, {0.75f, 0.08f, 0.07f}, Material::Plain, 16);
+            mb.cylinder(at(h, bp.c, 0.18f), bp.r * 0.9f, 0.02f, {0.95f, 0.95f, 0.93f}, Material::Plain, 16);
+        }
+        // The cup, its flag (numbered by colour round the course), the tee mat.
+        mb.cylinder(at(h, h.cup, 0.0605f), 0.054f, 0.0015f, {0.02f, 0.02f, 0.02f}, Material::Interior, 20);
+        const float cupY = probe.heightAt(h.cup);
+        const glm::vec3 pole = at(h, h.cup + glm::vec2(0.0f, 0.0f), 0.062f + cupY);
+        mb.cylinder(pole, 0.006f, 1.05f, {0.92f, 0.92f, 0.9f}, Material::Plain, 8);
+        const glm::vec3 flagCol = glm::vec3(rng.range(0.6f, 0.95f), rng.range(0.1f, 0.8f), rng.range(0.05f, 0.4f));
+        const glm::vec3 fx = g.dir(1.0f, 0.0f);
+        mb.box(pole + glm::vec3(0.0f, 0.82f, 0.0f) + glm::min(fx * 0.28f, glm::vec3(0.0f)) - glm::vec3(0.002f, 0.0f, 0.002f),
+               pole + glm::vec3(0.0f, 1.02f, 0.0f) + glm::max(fx * 0.28f, glm::vec3(0.0f)) + glm::vec3(0.002f, 0.0f, 0.002f), flagCol, Material::Plain);
+        flatQuad(h, h.tee - glm::vec2(0.25f, 0.15f), h.tee + glm::vec2(0.25f, 0.15f), 0.064f + probe.heightAt(h.tee), 0.064f + probe.heightAt(h.tee),
+                 {0.05f, 0.18f, 0.07f}, true);
+        // The hole's sign by the tee: a white board on a post.
+        const float su = u0 + h.offset.x + o[0].x - 0.35f, sv = v0 + h.offset.y + 0.6f;
+        g.box(g.inner, su - 0.03f, su + 0.03f, sv - 0.03f, sv + 0.03f, 0.0f, 0.9f, f.darkWood);
+        g.box(g.inner, su - 0.2f, su + 0.2f, sv - 0.02f, sv + 0.02f, 0.62f, 0.9f, {-1, {0.93f, 0.9f, 0.82f}, Material::Plain});
+        if (h.name == "Under the El") {
+            // The footings in concrete, the girder overhead on two steel posts, rivet-grey.
+            for (float x0 : {2.0f, 3.16f})
+                g.box(g.inner, u0 + h.offset.x + x0, u0 + h.offset.x + x0 + 0.84f, v0 + h.offset.y + 4.0f, v0 + h.offset.y + 5.2f, 0.0f, 0.55f, concrete);
+            const Style girder{-1, {0.24f, 0.25f, 0.24f}, Material::Metal};
+            for (float x : {1.5f, 4.5f})
+                g.box(g.inner, u0 + h.offset.x + x - 0.12f, u0 + h.offset.x + x + 0.12f, v0 + h.offset.y + 4.48f, v0 + h.offset.y + 4.72f, 0.0f, 2.1f, girder);
+            g.box(g.inner, u0 + h.offset.x + 1.2f, u0 + h.offset.x + 4.8f, v0 + h.offset.y + 4.3f, v0 + h.offset.y + 4.9f, 2.1f, 2.55f, girder);
+            g.box(g.inner, u0 + h.offset.x + 1.2f, u0 + h.offset.x + 4.8f, v0 + h.offset.y + 4.32f, v0 + h.offset.y + 4.88f, 2.55f, 2.6f, f.darkWood); // ties
+        }
+    }
+    // The lighthouse at the back corner: red and white bands, the lamp room lit.
+    {
+        const float lu = std::min(W - 1.6f, u0 + 21.0f + 0.4f), lv = std::min(D - 1.6f, v0 + 25.5f);
+        for (int k = 0; k < 6; ++k) {
+            const float r = 0.95f - float(k) * 0.08f;
+            g.box(g.inner, lu - r, lu + r, lv - r, lv + r, float(k) * 0.75f, float(k + 1) * 0.75f,
+                  {-1, k % 2 ? glm::vec3(0.95f, 0.95f, 0.92f) : glm::vec3(0.72f, 0.1f, 0.08f), Material::Plain});
+        }
+        g.box(g.inner, lu - 0.5f, lu + 0.5f, lv - 0.5f, lv + 0.5f, 4.5f, 5.2f, {-1, {1.0f, 0.92f, 0.6f}, Material::Emissive});
+        g.box(g.inner, lu - 0.6f, lu + 0.6f, lv - 0.6f, lv + 0.6f, 5.2f, 5.35f, f.blackMetal);
+    }
+    // The fence: rope swags between timber posts, a gap at the booth.
+    for (float u = 0.4f; u < W - 0.3f; u += 2.0f) {
+        if (std::abs(u - W * 0.5f) < 1.5f)
+            continue;
+        g.box(g.shell, u - 0.06f, u + 0.06f, 0.2f, 0.32f, 0.0f, 0.95f, f.darkWood);
+        if (u + 2.0f < W - 0.3f && std::abs(u + 2.0f - W * 0.5f) >= 1.5f)
+            g.box(g.shell, u, u + 2.0f, 0.245f, 0.275f, 0.72f, 0.75f, {-1, {0.75f, 0.65f, 0.45f}, Material::Interior});
+    }
+    // The booth: a little clapboard hut on the apron with a service window, the putters racked beside it.
+    const float bu = W * 0.5f + 3.0f, bv = 1.6f;
+    g.box(g.inner, bu - 1.2f, bu + 1.2f, bv - 0.8f, bv + 0.8f, 0.0f, 0.95f, {-1, {0.85f, 0.88f, 0.9f}, Material::Plain});
+    g.box(g.inner, bu - 1.2f, bu + 1.2f, bv - 0.8f, bv + 0.8f, 1.85f, 2.4f, {-1, {0.85f, 0.88f, 0.9f}, Material::Plain});
+    for (float u : {bu - 1.2f, bu + 1.15f})
+        g.box(g.inner, u, u + 0.05f, bv - 0.8f, bv + 0.8f, 0.95f, 1.85f, {-1, {0.85f, 0.88f, 0.9f}, Material::Plain});
+    g.box(g.inner, bu - 1.2f, bu + 1.2f, bv + 0.75f, bv + 0.8f, 0.95f, 1.85f, {-1, {0.85f, 0.88f, 0.9f}, Material::Plain});
+    g.box(g.inner, bu - 1.25f, bu + 1.25f, bv - 0.95f, bv - 0.75f, 0.95f, 1.0f, f.wood); // the counter
+    g.box(g.inner, bu - 1.4f, bu + 1.4f, bv - 1.0f, bv + 1.0f, 2.4f, 2.5f, {-1, {0.15f, 0.35f, 0.55f}, Material::Plain}); // roof
+    for (int k = 0; k < 8; ++k) {
+        const float u = bu + 1.45f + float(k) * 0.07f;
+        g.box(g.inner, u - 0.006f, u + 0.006f, bv - 0.5f, bv - 0.49f, 0.0f, 0.88f, {-1, {0.75f, 0.75f, 0.78f}, Material::Metal});
+    }
+    g.staff(bu, bv, 0.0f, 0.0f, -1.0f, 15, 0);
+    g.spot(SpotKind::Register, bu, bv - 0.5f, 0.0f, 1.6f, 0);
+    g.spot(SpotKind::MiniGolf, bu, bv - 1.4f, 0.0f, 1.6f, 0);
+    g.spot(SpotKind::MiniGolf, u0, v0, 0.06f, 0.5f, 1); // on the carpet's surface: the ball's height 0
+    g.spot(SpotKind::MiniGolf, u0 + 1.0f, v0, 0.06f, 0.5f, 2);
+    g.spot(SpotKind::MiniGolf, u0, v0 + 1.0f, 0.06f, 0.5f, 3);
+    for (float u = 2.0f; u < W - 1.0f; u += 6.0f)
+        for (float v = v0 + 4.5f; v < v0 + 27.0f; v += 9.0f) {
+            g.box(g.shell, u - 0.05f, u + 0.05f, v - 0.05f, v + 0.05f, 0.0f, 3.6f, f.blackMetal);
+            g.box(g.shell, u - 0.18f, u + 0.18f, v - 0.18f, v + 0.18f, 3.6f, 3.9f, {-1, {1.0f, 0.9f, 0.7f}, Material::Emissive});
+        }
+
+    g.d.entrance = g.P(W * 0.5f, -2.0f, 0.0f);
+    g.d.entranceYaw = g.yawFacing(0, 1);
+    g.d.inside = g.P(W * 0.5f, 1.2f, 0.0f);
+    g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, 0.1f, {-1, carpet, Material::Plain});
+}
+
 void registerPlaceSurfaces(redline::TextureLibrary& lib)
 {
     auto add = [&](const char* name, float tileMetres, glm::vec3 flat, float flatRough) {
@@ -2207,6 +2464,8 @@ PlaceDesign designPlace(const World& world, const PlaceSite& site)
     case PlaceId::PoliceHQ: designPoliceHQ(g, f, seed); break;
     case PlaceId::PackersTavern: designPackersTavern(g, f, seed); break;
     case PlaceId::KessickYard: designKessickYard(g, f, seed); break;
+    case PlaceId::CheckPoint: designCheckPoint(g, f, seed); break;
+    case PlaceId::BogeyBay: designBogeyBay(g, f, seed); break;
     default: break;
     }
     d.shell = std::move(g.shell.data());

@@ -593,7 +593,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
     }
 }
 
-uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look)
+uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look, float seat)
 {
     auto pp = std::make_unique<Pedestrian>();
     Pedestrian& p = *pp;
@@ -609,6 +609,12 @@ uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look
     p.postYaw = yaw;
     p.state = Pedestrian::State::Idle;
     p.loco.phase = 0.0f;
+    if (seat >= 0.0f) {
+        p.seatHeight = seat;
+        p.sitBlend = 1.0f;
+        p.activity = motion::Activity::Sit;
+        p.activityBlend = 1.0f;
+    }
     pose(p, 0.0f);
     p.previousBones = p.bones;
     m_people.push_back(std::move(pp));

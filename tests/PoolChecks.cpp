@@ -14,6 +14,7 @@
 #include "activities/BarDice.h"
 #include "activities/Cornhole.h"
 #include "activities/Chess.h"
+#include "activities/MiniGolf.h"
 #include "activities/EightBall.h"
 #include "activities/PoolPhysics.h"
 
@@ -583,6 +584,78 @@ int main()
         }
         check(strongWins >= 3, "depth 3 beats a depth-1 hustler who slips (of 4)", strongWins);
         (void)decided;
+    }
+
+    std::printf("Mini golf\n");
+    {
+        const auto& course = golfCourse();
+        check(course.size() == 9, "nine holes", double(course.size()));
+        // Green speed: 1.83 m/s on the flat (a stimpmeter's release) rolls about 3.0-3.5 m.
+        GolfHole flat = course[0];
+        flat.outline = {{-10.0f, -10.0f}, {10.0f, -10.0f}, {10.0f, 30.0f}, {-10.0f, 30.0f}};
+        flat.tee = {0.0f, 0.0f};
+        flat.cup = {0.0f, 25.0f};
+        GolfBall stimp(flat);
+        stimp.strike(0.0f, 1.83f);
+        stimp.settle();
+        check(stimp.position().y > 2.9f && stimp.position().y < 3.6f, "a stimpmeter roll goes 3.0-3.5 m (m)", stimp.position().y);
+        // A firm, straight putt at the cup drops; a hard one goes over the hole and lips out.
+        GolfBall good(course[0]);
+        good.strike(0.0f, std::sqrt(2.0f * good.spec().rolling * 6.5f));
+        good.settle();
+        check(good.holed(), "a straight putt with the right pace drops");
+        GolfBall hard(course[0]);
+        hard.strike(0.0f, 4.0f);
+        bool lipped = false, droppedFirst = false;
+        for (const GolfEvent& e : hard.settle()) {
+            if (e.kind == GolfEvent::LipOut && !droppedFirst)
+                lipped = true;
+            if (e.kind == GolfEvent::Cup && !lipped)
+                droppedFirst = true;
+        }
+        check(lipped && !droppedFirst, "a putt racing over the hole lips out");
+        GolfBall weak(course[2]);
+        weak.strike(0.0f, 1.6f);
+        weak.settle();
+        check(!weak.holed() && weak.position().y < 3.0f, "too soft up the hump: it rolls back down (y)", weak.position().y);
+        GolfBall wet(course[6]);
+        wet.strike(0.35f, 2.2f);
+        bool splash = false;
+        for (const GolfEvent& e : wet.settle())
+            splash = splash || e.kind == GolfEvent::Water;
+        check(splash && glm::length(wet.position() - course[6].tee) < 0.01f, "into the lagoon: back where it was struck");
+        GolfBall up(course[3]), down(course[3]);
+        up.setTime(course[3].bridges[0].period * 0.75f);   // raised
+        down.setTime(0.0f);                                // down for 3.5 s: long enough to cross
+        up.strike(0.0f, 2.4f);
+        down.strike(0.0f, 2.4f);
+        up.settle();
+        down.settle();
+        check(up.position().y < 3.8f, "the bridge raised: the ball comes back off its leaf (y)", up.position().y);
+        check(down.position().y > 4.6f, "the bridge down: across the moat (y)", down.position().y);
+        // The course pro (a steady hand, not a perfect one): reads every putt, gets round about par.
+        int total = 0, par = 0, aces = 0;
+        bool none = true;
+        uint32_t seed = 99;
+        for (const GolfHole& h : course) {
+            GolfBall b(h);
+            int strokes = 0;
+            while (!b.holed() && strokes < 6) {
+                const GolfPlan p = wobble(planPutt(b), 0.85f, seed += 7919u);
+                b.strike(p.angle, p.speed);
+                b.settle();
+                ++strokes;
+            }
+            none = none && b.holed();
+            aces += strokes == 1;
+            total += strokes;
+            par += h.par;
+            if (strokes > h.par + 1)
+                std::printf("    %s: %d (par %d)\n", h.name.c_str(), strokes, h.par);
+        }
+        check(none, "the pro holes out everywhere");
+        check(total <= par + 2, "the pro goes round within two of par (strokes over)", total - par);
+        check(aces <= 5, "aces are a thrill, not the norm (of 9)", aces);
     }
     if (g_failures) {
         std::printf("\n%d pool check(s) failed\n", g_failures);

@@ -373,7 +373,8 @@ public:
     void afterPhysics();
     // Someone pulled out of their car (carjacking): they run.
     // A member of staff standing at `feet` facing `yaw` (see Pedestrian::stationed).
-    uint32_t spawnStaff(const glm::vec3& feet, float yaw, int look);
+    // seat >= 0: sitting on a seat that high (a stool, a park bench).
+    uint32_t spawnStaff(const glm::vec3& feet, float yaw, int look, float seat = -1.0f);
     void removeStaff(uint32_t id);
     void spawnFleeing(const World& world, const glm::vec3& feet, const glm::vec3& from, int look, uint32_t incident,
                       const std::string& what);
