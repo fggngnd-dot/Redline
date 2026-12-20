@@ -160,6 +160,8 @@ add_library(RedlineGame STATIC
     src/crowds/CrowdPoses.h
     src/crowds/Crowds.cpp
     src/crowds/Crowds.h
+    src/crowds/Nightlife.cpp
+    src/crowds/Nightlife.h
     src/crowds/CrowdView.cpp
     src/crowds/CrowdView.h
     src/Population.cpp

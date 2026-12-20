@@ -10,6 +10,11 @@
 //   * the ballpark organ between innings, the seventh-inning stretch sung by
 //     a real ballpark crowd ("Take Me Out to the Ball Game", 1908, public
 //     domain), and the beer vendor calling up the aisles.
+//
+// At night (crowds C2) the bars: the room's talk and glasses heard through
+// the walls and the door as you pass (a busy bar, a pub, a jazz lounge
+// before the set), muffled outside, opening up by the door. The music
+// comes from the radio (GameRadio's venue emitters), not from here.
 
 #include "crowds/Crowds.h"
 
@@ -35,6 +40,7 @@ private:
     using ClipPtr = redline::audio::ClipPtr;
     redline::audio::AudioDevice& m_device;
     std::shared_ptr<redline::audio::LoopVoice> m_ballparkBed, m_stadiumBed, m_booLoop;
+    std::shared_ptr<redline::audio::LoopVoice> m_barBed, m_pubBed, m_loungeBed;
     std::vector<ClipPtr> m_cheer, m_roar, m_groan, m_boo, m_clap, m_organ, m_stretch, m_vendor;
     uint32_t m_seed = 0xC40Du;
     float m_vendorWait = 20.0f;

@@ -397,6 +397,12 @@ public:
     // Someone pulled out of their car (carjacking): they run.
     // A member of staff standing at `feet` facing `yaw` (see Pedestrian::stationed).
     uint32_t spawnStaff(const glm::vec3& feet, float yaw, int look);
+    // Someone standing at `at` (Idle; set their state and orders after): `look` < 0 picks one for the
+    // district. Night venues' doors (crowds/Nightlife.cpp) use it for smokers, lines and leavers.
+    Pedestrian& spawnAt(const World& world, glm::vec2 at, float yaw, int look, uint64_t seed)
+    {
+        return addPerson(world, at, yaw, look, seed);
+    }
     void removeStaff(uint32_t id);
     void spawnFleeing(const World& world, const glm::vec3& feet, const glm::vec3& from, int look, uint32_t incident,
                       const std::string& what);

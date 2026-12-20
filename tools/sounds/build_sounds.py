@@ -331,6 +331,11 @@ SOUNDS = [
     ('crowd/clap', 'hit', [T(18364, 0.0, 4.0)]),
     ('crowd/stretch_song', 'hit', [T(274515, 3.5, 43.6)]),
     ('crowd/vendor', 'hit', [T(784896, 0.0, 7.8)]),
+    # Bars at night (crowds/Nightlife.cpp): a real busy bar's talk and glasses, an English pub,
+    # a jazz bar's room before the set (talk only; the music is the radio's).
+    ('crowd/bar_bed', 'amb', [T(383265, 30.0, 52.0)]),
+    ('crowd/pub_bed', 'amb', [T(376456, 40.0, 62.0)]),
+    ('crowd/lounge_bed', 'amb', [T(573840, 20.0, 42.0)]),
     # Street vendors (city/StreetVendors.cpp): a paleta cart's handlebar bells (a real cart in
     # Cali, and one in another Colombian street), a real neighbourhood ice cream truck's rooftop
     # speaker playing "The Entertainer" (Joplin, 1902) as it passes close, a cart's small wheels

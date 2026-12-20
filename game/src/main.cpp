@@ -697,6 +697,8 @@ struct Options {
     int crowdGame = -1;        // --crowd-game V H: a game at venue V (0 Wriggly Field, 1 Shoulder Field) starting at hour H today
     float crowdGameHour = 13.33f;
     long crowdWaveAt = -1;     // --crowd-wave-at F: the wave starts at frame F
+    std::string nightVenue;    // --night-venue NAME: Teo outside that bar or club, the camera across the street
+    int day = -1;              // --day D: the residents' calendar day (0 = day 1, a Monday; 5 = Saturday)
     int crimeScene = -1;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
@@ -1023,6 +1025,10 @@ Options parseOptions(int argc, char** argv)
             o.crowdGameHour = float(std::atof(argv[++i]));
         } else if (!std::strcmp(argv[i], "--crowd-wave-at") && i + 1 < argc) {
             o.crowdWaveAt = std::atol(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--night-venue") && i + 1 < argc) {
+            o.nightVenue = argv[++i];
+        } else if (!std::strcmp(argv[i], "--day") && i + 1 < argc) {
+            o.day = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--crime-scene") && i + 1 < argc) {
             o.crimeScene = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
@@ -2234,6 +2240,8 @@ int run(int argc, char** argv)
             places->load(places->savePath);
             sim.applyConstructionLots(); // lots mid-rebuild come off the map again
         }
+        if (opt.day >= 0) // (a night out: --day 5 --hour 23.5 is a Saturday night)
+            sim.body().setClock(double(opt.day) * 24.0 + double(opt.hour >= 0.0f ? opt.hour : 12.0f));
         placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureData);
         placesView->loadHud();
         sim.beforePhysicsStep = nullptr;
@@ -2381,6 +2389,20 @@ int run(int argc, char** argv)
         camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
         camera.yaw = opt.cam[3];
         camera.pitch = opt.cam[4];
+    }
+    for (const auto& v : sim.crowds().nightlife().venues()) {
+        if (opt.nightVenue.empty() || v.name != opt.nightVenue)
+            continue;
+        // Teo on the sidewalk by the door; the camera across the street looking back at it.
+        const glm::vec3 out(v.out.x, 0.0f, v.out.y), along(v.along.x, 0.0f, v.along.y);
+        sim.player().teleport(v.door + out * 3.2f - along * 3.0f, std::atan2(-v.out.x, -v.out.y));
+        const glm::vec3 cam = v.door + out * 15.0f + along * 7.0f + glm::vec3(0.0f, 2.4f, 0.0f);
+        const glm::vec3 d = glm::normalize(v.door + along * 3.0f + glm::vec3(0.0f, 1.3f, 0.0f) - cam);
+        camera.position = cam;
+        camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+        camera.pitch = glm::degrees(std::asin(d.y));
+        flying = true;
+        break;
     }
     if (opt.hasView) {
         follow.yaw = opt.view[0];

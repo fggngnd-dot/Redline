@@ -1382,6 +1382,9 @@ void Simulation::lookAround(const SimInput& input)
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         // The ballparks and stadiums: on the residents' clock (the same game every time you visit that day).
         m_crowds->step(std::floor(m_body->clock() / 24.0) * 24.0 + double(m_peds->hour), kStep, centre);
+        // The bars and clubs: smokers, lines and doormen at the doors near Teo.
+        if (m_crowds->enabled)
+            m_crowds->nightlife().stepStreet(*m_world, *m_peds, centre, kStep);
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
         if (lifeEnabled) {
@@ -1389,6 +1392,7 @@ void Simulation::lookAround(const SimInput& input)
             stepInvestigation();
         }
     } else {
+        m_crowds->nightlife().clearStreet(*m_peds);
         m_peds->clear();
     }
     serviceStep(m_disturbances);

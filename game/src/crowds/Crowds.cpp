@@ -152,7 +152,7 @@ void FootballGame::step(float hour, float dt, bool live, std::vector<Play>& out)
 
 // ---- Venues ------------------------------------------------------------------
 
-CrowdSystem::CrowdSystem(const World& world, const life::LifeSystem* life) : m_world(world), m_life(life)
+CrowdSystem::CrowdSystem(const World& world, life::LifeSystem* life) : m_world(world), m_life(life), m_night(world, life)
 {
     for (const LandmarkPlacement& l : world.landmarks()) {
         if (l.id != LandmarkId::WrigglyField && l.id != LandmarkId::ShoulderField)
@@ -553,6 +553,7 @@ void CrowdSystem::step(double clockHours, float dt, const glm::vec3& viewer)
     if (!enabled)
         return;
     m_time += dt;
+    m_night.update(clockHours);
     if (m_moments.size() > 64) // nobody's listening (no sound): keep the newest
         m_moments.erase(m_moments.begin(), m_moments.end() - 32);
     const int day = int(std::floor(clockHours / 24.0));

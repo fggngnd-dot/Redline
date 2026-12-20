@@ -321,6 +321,9 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | crowd/roar, crowd/stadium_bed | [Sports Crowd Various Sounds](https://freesound.org/people/FlatHill/sounds/324756/) | FlatHill | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | crowd/stretch_song | [Take me Out to the Ball Game](https://freesound.org/people/stomachache/sounds/274515/) | stomachache | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | crowd/vendor | [Beer Sale At the Game](https://freesound.org/people/jdbingle/sounds/784896/) | jdbingle | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/bar_bed | [Busy Bar Ambience](https://freesound.org/people/deleted_user_7146007/sounds/383265/) | deleted_user_7146007 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/pub_bed | [Pub in Cambridge](https://freesound.org/people/domasmo/sounds/376456/) | domasmo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/lounge_bed | [Jazz Bar People Ambience (La Fontaine, Copenhagen)](https://freesound.org/people/Eightmate/sounds/573840/) | Eightmate | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

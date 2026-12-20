@@ -18,6 +18,7 @@
 
 #include "crowds/Ballgame.h"
 #include "crowds/CrowdPoses.h"
+#include "crowds/Nightlife.h"
 #include "ShyTown.h"
 #include "World.h"
 
@@ -136,7 +137,7 @@ struct Venue {
 
 class CrowdSystem {
 public:
-    CrowdSystem(const World& world, const life::LifeSystem* life);
+    CrowdSystem(const World& world, life::LifeSystem* life);
 
     // One step: `clockHours` hours since day 1 at midnight (LifeSystem::clock),
     // `dt` real seconds, `viewer` the camera (or Teo): fans react live within
@@ -156,6 +157,14 @@ public:
     // -1 the visitors'; `boo`: at the umpire), and everyone up for the stretch.
     void reactNow(int v, float homeGood, float strength, bool boo, const std::string& text);
     void stretchNow(int v);
+    // The bars, taverns, lounges and clubs (Nightlife.h): their hours, how full, the life at their doors.
+    Nightlife& nightlife() { return m_night; }
+    const Nightlife& nightlife() const { return m_night; }
+    // The night venues whose door is within `radius` of `at` (the radio plays their music through the walls).
+    void nightVenuesNear(const glm::vec3& at, float radius, std::vector<const NightVenue*>& out) const
+    {
+        m_night.venuesNear(at, radius, out);
+    }
     // Fans in all venues right now.
     size_t fanCount() const;
 
@@ -169,6 +178,7 @@ private:
     const World& m_world;
     const life::LifeSystem* m_life;
     std::vector<Venue> m_venues;
+    Nightlife m_night;
     std::vector<CrowdMoment> m_moments;
     float m_time = 0.0f;
     uint32_t m_seed = 0x5EA75u;

@@ -49,6 +49,9 @@ CrowdAudio::CrowdAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_ballparkBed = loop("crowd/ballpark_bed", 0.0f);
     m_stadiumBed = loop("crowd/stadium_bed", 3.0f);
     m_booLoop = loop("crowd/boo_loop", 1.0f);
+    m_barBed = loop("crowd/bar_bed", 0.0f);
+    m_pubBed = loop("crowd/pub_bed", 2.0f);
+    m_loungeBed = loop("crowd/lounge_bed", 1.0f);
     m_cheer = bank.takes("crowd/cheer");
     m_roar = bank.takes("crowd/roar");
     m_groan = bank.takes("crowd/groan");
@@ -145,6 +148,40 @@ void CrowdAudio::update(const CrowdSystem& crowds, const std::vector<CrowdMoment
     booTarget = m_booLevel * (nearest ? 1.0f / (1.0f + (nearestD / 80.0f) * (nearestD / 80.0f)) : 0.0f);
     if (m_booLoop)
         m_booLoop->gain = booTarget;
+    // The bars near you: their talk through the walls, opening up by the door.
+    float bar = 0.0f, pub = 0.0f, lounge = 0.0f, barCut = 900.0f, pubCut = 900.0f, loungeCut = 900.0f;
+    for (const NightVenue& v : crowds.nightlife().venues()) {
+        if (!v.open || v.crowd <= 0.02f)
+            continue;
+        const glm::vec2 to(listener.x - v.door.x, listener.z - v.door.z);
+        const float d = glm::length(to);
+        if (d > 45.0f)
+            continue;
+        // Behind the building line (inside): the room itself.
+        const bool inside = glm::dot(to, v.out) < -0.3f && std::abs(glm::dot(to, v.along)) < v.halfSize.x &&
+                            -glm::dot(to, v.out) < v.halfSize.y * 2.0f;
+        float g = (0.15f + 0.85f * v.crowd) * (inside ? 1.0f : 0.55f / (1.0f + (d / 4.0f) * (d / 4.0f)));
+        const float cut = inside ? 16000.0f : 650.0f + 3800.0f / (1.0f + d * d / 2.0f);
+        float* gain = &bar;
+        float* c = &barCut;
+        if (v.kind == NightVenue::Kind::Tavern || v.kind == NightVenue::Kind::Dive)
+            gain = &pub, c = &pubCut;
+        else if (v.kind == NightVenue::Kind::Lounge)
+            gain = &lounge, c = &loungeCut;
+        if (g > *gain) {
+            *gain = g;
+            *c = cut;
+        }
+    }
+    auto setBed = [&](const std::shared_ptr<LoopVoice>& l, float g, float c) {
+        if (!l)
+            return;
+        l->gain += (g - l->gain) * std::min(1.0f, dt * 2.0f);
+        l->cutoffHz = c;
+    };
+    setBed(m_barBed, bar, barCut);
+    setBed(m_pubBed, pub, pubCut);
+    setBed(m_loungeBed, lounge, loungeCut);
     // The beer vendor up the aisle, if you're in the stands.
     m_vendorWait -= dt;
     if (nearest && nearestD <= 0.0f && m_vendorWait <= 0.0f && !nearest->fans.empty()) {
