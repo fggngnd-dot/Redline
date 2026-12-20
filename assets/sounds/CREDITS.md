@@ -285,6 +285,18 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | phone/shutter | [350d shutter.wav](https://freesound.org/people/xef6/sounds/61059/) | xef6 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/tap | [Finger Tapping Phone](https://freesound.org/people/jentlemen/sounds/704862/) | jentlemen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/vibrate | [phone vibrate.wav](https://freesound.org/people/lartti/sounds/529979/) | lartti | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/freewheel | [bike-wheel-free-looped.flac](https://freesound.org/people/yurkobb/sounds/274481/) | yurkobb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/chain | [bicycle forward movement](https://freesound.org/people/dawidwmika/sounds/380288/) | dawidwmika | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/roll | [Fast bicycle ride 3](https://freesound.org/people/unfa/sounds/160158/) | unfa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/skid | [bike-skid.wav](https://freesound.org/people/gerfaut83/sounds/185346/) | gerfaut83 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/bell | [bicycle-bell_09.wav](https://freesound.org/people/newagesoup/sounds/383602/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/bell | [bicycle_bell_03.wav](https://freesound.org/people/magedu/sounds/328824/) | magedu | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| bikes/bell | [Bicycle Bell.wav](https://freesound.org/people/PanosA/sounds/546371/) | PanosA | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/kickstand, bikes/kickstand_up | [Kickstand.wav](https://freesound.org/people/RoofDog/sounds/78978/) | RoofDog | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [bicycle crash 5.wav](https://freesound.org/people/bouncyballblue/sounds/534161/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [bicycle crash 3.wav](https://freesound.org/people/bouncyballblue/sounds/534157/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [bicycle crash 4.wav](https://freesound.org/people/bouncyballblue/sounds/534156/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [Bike_Wreck.wav](https://freesound.org/people/1sticky8/sounds/78483/) | 1sticky8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

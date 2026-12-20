@@ -464,7 +464,6 @@ Bike* BikeSystem::spawnParked(int model, const glm::vec3& position, float yaw, b
 void BikeSystem::setParked(Bike& b, bool parked)
 {
     b.parked = parked;
-    Rig& rig = rigOf(b);
     JPH::BodyInterface& bi = m_physics.bodies();
     if (parked) {
         // On its kickstand (leaning a little to the left), or upright in its dock: held still and
@@ -509,8 +508,11 @@ void BikeSystem::take(Bike& b)
     const BikeDesign& d = design(b);
     Rig& rig = rigOf(b);
     JPH::BodyInterface& bi = m_physics.bodies();
-    if (b.parked)
+    if (b.parked) {
+        if (!b.docked)
+            m_events.push_back({BikeEventKind::StandUp, b.id, b.current.position, glm::vec3(0.0f), 0.0f});
         setParked(b, false);
+    }
     if (b.down) {
         // Picked up off the ground and stood back on its wheels.
         JPH::RVec3 p;
@@ -547,6 +549,7 @@ void BikeSystem::leave(Bike& b)
     // floor would roll on upright forever; nothing real is that balanced).
     if (std::abs(speed(b)) < 0.8f && std::abs(b.lean) < 0.25f) {
         setParked(b, true);
+        m_events.push_back({BikeEventKind::StandDown, b.id, b.current.position, glm::vec3(0.0f), 0.0f});
     } else {
         const glm::vec3 fwd = b.current.rotation * glm::vec3(0, 0, 1);
         JPH::BodyLockRead lock(m_physics.system().GetBodyLockInterface(), b.body);
@@ -567,6 +570,12 @@ void BikeSystem::knock(Bike& b, const glm::vec3& impulse)
     if (b.parked)
         setParked(b, false);
     m_physics.bodies().AddImpulse(b.body, toJolt(impulse));
+    m_events.push_back({BikeEventKind::Knocked, b.id, b.current.position, impulse / std::max(design(b).mass, 1.0f), glm::length(impulse) / std::max(design(b).mass, 1.0f)});
+}
+
+void BikeSystem::ringBell(const Bike& b)
+{
+    m_events.push_back({BikeEventKind::Bell, b.id, b.current.position + b.current.rotation * design(b).grips, b.velocity, 1.0f});
 }
 
 void BikeSystem::throwRider(Bike& b, float strength)

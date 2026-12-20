@@ -140,6 +140,9 @@ enum class BikeEventKind : int {
     Skid,       // a wheel locked and started sliding
     Landed,     // came back down after leaving the ground
     Bell,
+    StandDown,  // the kickstand went down (left standing)
+    StandUp,    // ... and came up (taken off its stand)
+    Knocked,    // something hit it while nobody was on it
 };
 struct BikeEvent {
     BikeEventKind kind = BikeEventKind::Thrown;
@@ -209,6 +212,7 @@ public:
     const std::vector<std::unique_ptr<Bike>>& bikes() const { return m_bikes; }
     const BikeDesign& design(const Bike& b) const { return bikeCatalogue()[size_t(b.model)]; }
     std::vector<BikeEvent> takeEvents();
+    void ringBell(const Bike& b);
 
     // Where the rider's hips go, and the bike's rotation (world).
     glm::vec3 saddlePosition(const Bike& b) const;

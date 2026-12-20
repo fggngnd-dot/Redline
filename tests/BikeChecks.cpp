@@ -5,11 +5,15 @@
 // bike to tan(lean) = v^2 / (g r); hard braking stops a town bike at a real
 // rate and lifts the rear wheel of a road bike (a stoppie); a bike let go
 // rolls on and falls over; one parked on its stand stays put until knocked;
-// riding into a wall throws the rider; a BMX hops; and every run is the same.
+// riding into a wall throws the rider; a BMX hops; every run is the same; and
+// the sounds are real recordings that follow the wheels and the pedals.
 //
 // Run RedlineBikeChecks; non-zero exit if any check failed.
 
+#include "bikes/BikeAudio.h"
 #include "bikes/Bikes.h"
+
+#include <redline/Audio.h>
 
 #include <redline/physics/PhysicsWorld.h>
 
@@ -335,6 +339,40 @@ int main()
             ends[r] = b->current.position;
         }
         check(glm::length(ends[0] - ends[1]) < 1e-4f, "two runs end in the same place", double(glm::length(ends[0] - ends[1])));
+    }
+
+    // --- Sounds: real recordings, following the wheels and the pedals ---
+    {
+        std::printf("Bike sounds\n");
+        redline::audio::SoundBank& bank = redline::audio::SoundBank::shared();
+        for (const char* s : {"bikes/freewheel", "bikes/chain", "bikes/roll"}) {
+            const redline::audio::ClipPtr c = bank.get(s);
+            check(c && c->seconds() > 1.5f, std::string("a real recording: ") + s + " (s)", c ? double(c->seconds()) : 0.0);
+        }
+        for (const char* s : {"bikes/skid", "bikes/bell", "bikes/kickstand", "bikes/kickstand_up", "bikes/crash"})
+            check(!bank.takes(s).empty(), std::string("takes of ") + s, double(bank.takes(s).size()));
+        check(BikeAudio::freewheelPitch(4.0f) > BikeAudio::freewheelPitch(1.0f) * 2.0f, "the freewheel ticks faster as the wheel spins faster",
+              double(BikeAudio::freewheelPitch(4.0f)));
+        redline::audio::AudioDevice mixer(false);
+        BikeAudio audio(mixer);
+        Yard y;
+        Bike* b = y.bikes.spawn(int(BikeModel::VelocitronAero), {0.0f, 0.0f, 0.0f}, 0.0f);
+        y.bikes.take(*b);
+        b->controls.pedal = 1.0f;
+        y.run(8.0f);
+        const glm::vec3 ear = b->current.position + glm::vec3(0.0f, 2.0f, -4.0f), right(-1.0f, 0.0f, 0.0f);
+        audio.update(y.bikes, b, y.bikes.takeEvents(), ear, right, false);
+        check(audio.chainGain() > 0.2f && audio.freewheelGain() < 0.05f, "pedalling: the chain, and the freewheel silent (chain gain)",
+              double(audio.chainGain()));
+        check(audio.rollGain() > 0.3f, "and the tyres on the road", double(audio.rollGain()));
+        b->controls.pedal = 0.0f;
+        y.run(1.0f);
+        audio.update(y.bikes, b, y.bikes.takeEvents(), ear, right, false);
+        check(audio.freewheelGain() > 0.2f && audio.chainGain() < 0.05f, "coasting: the freewheel ticks (gain)", double(audio.freewheelGain()));
+        const int before = audio.oneShotsPlayed();
+        y.bikes.ringBell(*b);
+        audio.update(y.bikes, b, y.bikes.takeEvents(), ear, right, false);
+        check(audio.oneShotsPlayed() == before + 1, "the bell rings", double(audio.oneShotsPlayed() - before));
     }
 
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "passed", g_failures);
