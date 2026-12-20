@@ -89,6 +89,38 @@ glm::vec3 metalColour(const Kind& k)
     return {1.0f, 0.80f, 0.40f}; // gold
 }
 
+// A kit part's tag (valuables_kit.gltf node `<node>.<tag>`, see make_valuables_kit.py):
+// bare metals keep their texture set (white, relief, worn polish) and take their colour
+// here; diamonds and pearls become gems.
+void shadeKitPart(redline::MeshData& part, const std::string& tag)
+{
+    struct Metal {
+        const char* tag;
+        glm::vec3 colour; // sRGB albedo of the polished metal
+    };
+    static const Metal metals[] = {
+        {"gold24", {1.0f, 0.79f, 0.36f}},  {"gold", {0.96f, 0.78f, 0.45f}},  {"rose", {0.95f, 0.66f, 0.55f}},
+        {"white", {0.93f, 0.92f, 0.9f}},   {"silver", {0.97f, 0.96f, 0.93f}}, {"platinum", {0.86f, 0.85f, 0.82f}},
+        {"steel", {0.78f, 0.78f, 0.79f}},
+    };
+    for (const Metal& m : metals)
+        if (tag == m.tag) {
+            for (redline::Vertex& v : part.vertices)
+                if (v.layer >= 0.0f) // the metal set; flat-coloured bits (a blued hand) keep theirs
+                    v.color = m.colour;
+            return;
+        }
+    if (tag == "gem" || tag == "pearl") {
+        const bool pearl = tag == "pearl";
+        for (redline::Vertex& v : part.vertices) {
+            v.material = float(redline::Material::Gem);
+            v.color = pearl ? glm::vec3(0.95f, 0.93f, 0.88f) : glm::vec3(1.0f);
+            v.uv = pearl ? glm::vec2(6.0f, 1.53f) : glm::vec2(0.0f, 2.417f);
+            v.layer = -1.0f;
+        }
+    }
+}
+
 } // namespace
 
 void Catalogue::parse(const std::string& text, bool gems)
@@ -245,10 +277,35 @@ redline::MeshData Catalogue::meshFor(int index)
         return out;
     }
     if (!k.node.empty()) {
-        // A kit part, or a chain's link (drawn once per link by the loot view).
-        for (size_t i = 0; i < m_kitNames.size(); ++i)
-            if (m_kitNames[i] == k.node && !m_kit[i].empty())
-                return m_kit[i];
+        // A kit model (or a chain's link, drawn once per link by the loot view): its node
+        // and every `<node>.<tag>` part, each shaded as its tag says.
+        bool found = false;
+        for (size_t i = 0; i < m_kitNames.size(); ++i) {
+            const std::string& n = m_kitNames[i];
+            if (m_kit[i].empty() || n.compare(0, k.node.size(), k.node) != 0 || (n.size() > k.node.size() && n[k.node.size()] != '.'))
+                continue;
+            const std::string tag = n.size() > k.node.size() ? n.substr(k.node.size() + 1) : std::string();
+            redline::MeshData part = m_kit[i];
+            shadeKitPart(part, tag);
+            const auto base = uint32_t(out.vertices.size());
+            out.vertices.insert(out.vertices.end(), part.vertices.begin(), part.vertices.end());
+            for (uint32_t idx : part.indices)
+                out.indices.push_back(base + idx);
+            found = true;
+        }
+        if (found) {
+            // Centred on its middle, as the physics and the layouts take it.
+            redline::Bounds b;
+            for (const redline::Vertex& v : out.vertices)
+                b.include(v.position);
+            const glm::vec3 mid = k.shape == Shape::Chain ? glm::vec3(0.0f) : (b.min + b.max) * 0.5f;
+            out.bounds = redline::Bounds{};
+            for (redline::Vertex& v : out.vertices) {
+                v.position -= mid;
+                out.bounds.include(v.position);
+            }
+            return out;
+        }
     }
     // A plain stand-in at the right size, until the kit has it.
     redline::MeshBuilder mb;

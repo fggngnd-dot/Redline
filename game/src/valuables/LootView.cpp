@@ -71,8 +71,9 @@ void LootView::draw(const LootSystem& loot, const glm::vec3& viewPos, std::vecto
                 for (int j = 0; j < per; ++j, ++n) {
                     redline::MeshInstance inst;
                     inst.mesh = m;
-                    // Curb links sit at right angles to each other; pearls don't care.
-                    inst.rotation = n % 2 ? r * glm::mat3_cast(glm::angleAxis(1.5707963f, glm::vec3(0, 0, 1))) : r;
+                    // Curb links are twisted to lie flat, each the other way up from the
+                    // last so they nest (a quarter turn would be a cable chain).
+                    inst.rotation = n % 2 ? r * glm::mat3_cast(glm::angleAxis(3.14159265f, glm::vec3(0, 0, 1))) : r;
                     inst.position = l.position + r * glm::vec3(0.0f, 0.0f, (float(j) + 0.5f) * seg / float(per) - seg * 0.5f);
                     out.push_back(inst);
                 }

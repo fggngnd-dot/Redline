@@ -424,6 +424,8 @@ add_library(RedlineGame STATIC
     src/city/CityView.h
     # Street dice: craps on the kerb with real thrown dice.
     # Valuables (GemProject): gems, bullion, coins, jewelry, cash, papers; loot physics, the haul
+    src/valuables/LootAudio.cpp
+    src/valuables/LootAudio.h
     src/valuables/LootPhysics.cpp
     src/valuables/LootPhysics.h
     src/valuables/LootSystem.cpp

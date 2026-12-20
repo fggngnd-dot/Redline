@@ -278,8 +278,15 @@ void worldChecks(Catalogue& c)
                                           {c.find("note_100"), c.find("cuban_chain"), c.find("duffel_bag")}};
     const std::vector<uint32_t> ids = loot.layOut(rows, in.feet + glm::vec3(0.0f, 0.0f, -0.7f), {0.0f, 0.0f, -1.0f});
     // Long, slow frames (a hitch) must not let anything through.
-    for (int i = 0; i < 40; ++i)
+    int clinks = 0, coinClinks = 0;
+    for (int i = 0; i < 40; ++i) {
         loot.update(1.0f / 15.0f, in);
+        for (const Clink& k : loot.takeClinks()) {
+            ++clinks;
+            coinClinks += k.family == Family::Coin;
+        }
+    }
+    check(coinClinks > 0 && clinks < 40 * 48, "landing things report hits for their sounds (coin hits)", coinClinks);
     float lowest = 1.0f;
     for (uint32_t id : ids)
         lowest = std::min(lowest, loot.item(id)->pose.position.y - y);

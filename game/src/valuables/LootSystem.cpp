@@ -350,6 +350,8 @@ void LootSystem::takeItem(size_t index)
     }
     if (!it.key.empty() && !wasTaken(it.key))
         m_taken.push_back(it.key);
+    if (m_pickUps.size() < 16)
+        m_pickUps.push_back({it.pose.position, it.kind});
     if (!it.where.empty() && onTaken)
         onTaken(it);
     say(k.family == Family::Bag ? "Took the " + k.name + ": you can carry more now"

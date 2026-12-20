@@ -42,6 +42,7 @@ struct Clink {
     glm::vec3 position{0.0f};
     float speed = 0.0f; // m/s into the surface
     Family family = Family::Gem;
+    Shape shape = Shape::Box;
     float mass = 0.0f;
     bool onLoot = false; // hit another loose valuable (coin on coin)
 };

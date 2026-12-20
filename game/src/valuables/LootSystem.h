@@ -108,6 +108,17 @@ public:
     const std::string& message() const { return m_message; }
     float messageAge() const { return m_messageAge; }
     std::vector<Clink> takeClinks() { return m_physics.takeClinks(); }
+    // Things picked up since last asked (for the sound of it): where, and what.
+    struct PickUp {
+        glm::vec3 position{0.0f};
+        int kind = -1;
+    };
+    std::vector<PickUp> takePickUps()
+    {
+        std::vector<PickUp> out;
+        out.swap(m_pickUps);
+        return out;
+    }
 
     // Save lines: what's been taken (per place) and the haul.
     void save(std::ostream& out) const;
@@ -132,6 +143,7 @@ private:
     std::vector<Carried> m_haul;
     std::vector<std::string> m_taken; // place keys taken from (save)
     std::vector<std::vector<glm::vec3>> m_hulls;
+    std::vector<PickUp> m_pickUps;
     int m_bag = -1;                   // the duffel's kind, while carrying one
     uint32_t m_nextId = 1;
     int m_aimed = -1;

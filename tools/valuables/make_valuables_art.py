@@ -621,6 +621,80 @@ def drive_label(W, H):
 # ---------------------------------------------------------------- struck metal (relief)
 
 
+def watch_dial(S, kind):
+    """Watch faces. 'pocket': white enamel, black Roman hours, a railway minute track, a small
+    seconds dial at six, signed by a made-up Shy Town maker. 'wrist': the Kronwell Meridian's
+    deep blue sunburst with applied baton indices, a date window and its lume dots."""
+    y, x = np.mgrid[0:S, 0:S].astype(np.float32)
+    c = S / 2
+    r = np.sqrt((x - c) ** 2 + (y - c) ** 2) / c
+    a = np.arctan2(y - c, x - c)
+    img = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(img)
+    if kind == "pocket":
+        base = np.stack([np.full((S, S), 0.96), np.full((S, S), 0.95), np.full((S, S), 0.9)], -1).astype(np.float32)
+        base *= (1.0 - 0.05 * r[..., None] ** 4)
+        for i in range(60):  # the minute track
+            t = i / 60 * 2 * math.pi
+            r0, r1 = (0.8, 0.9) if i % 5 == 0 else (0.84, 0.9)
+            d.line([(c + c * r0 * math.sin(t), c - c * r0 * math.cos(t)), (c + c * r1 * math.sin(t), c - c * r1 * math.cos(t))],
+                   fill=255, width=max(1, S // 170))
+        d.ellipse([c - c * 0.9, c - c * 0.9, c + c * 0.9, c + c * 0.9], outline=255, width=max(1, S // 200))
+        d.ellipse([c - c * 0.84, c - c * 0.84, c + c * 0.84, c + c * 0.84], outline=255, width=max(1, S // 260))
+        romans = ["XII", "I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI"]
+        f = F("cinzel", S * 0.085)
+        for i, txt in enumerate(romans):
+            if i == 6:
+                continue  # the seconds dial sits there
+            t = i / 12 * 2 * math.pi
+            g = Image.new("L", (int(S * 0.2), int(S * 0.2)), 0)
+            ImageDraw.Draw(g).text((g.width / 2, g.height / 2), txt, font=f, fill=255, anchor="mm")
+            g = g.rotate(-math.degrees(t), resample=Image.BICUBIC)
+            px, py = c + c * 0.66 * math.sin(t), c - c * 0.66 * math.cos(t)
+            img.paste(255, (int(px - g.width / 2), int(py - g.height / 2)), g)
+        sx, sy, sr = c, c + c * 0.45, c * 0.2
+        d.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], outline=255, width=max(1, S // 260))
+        for i in range(12):
+            t = i / 12 * 2 * math.pi
+            d.line([(sx + sr * 0.8 * math.sin(t), sy - sr * 0.8 * math.cos(t)), (sx + sr * math.sin(t), sy - sr * math.cos(t))], fill=255, width=1)
+        d.text((c, c - c * 0.32), "H. ASHBY & SONS", font=F("cinzel", S * 0.045), fill=255, anchor="mm")
+        d.text((c, c - c * 0.22), "SHY TOWN", font=F("cinzel", S * 0.032), fill=255, anchor="mm")
+        ink = np.asarray(img, np.float32)[..., None] / 255.0
+        return base * (1 - ink) + np.array([0.06, 0.06, 0.07], np.float32) * ink
+    # the wristwatch: sunburst blue, brighter along a band that turns with the light
+    burst = 0.5 + 0.5 * np.cos(2 * a) * 0.35 + 0.08 * np.sin(a * 90)
+    blue = np.stack([0.03 + 0.05 * burst, 0.08 + 0.1 * burst, 0.22 + 0.22 * burst], -1).astype(np.float32)
+    blue *= (1.0 - 0.35 * r[..., None] ** 3)
+    for i in range(12):
+        t = i / 12 * 2 * math.pi
+        if i == 3:
+            continue  # the date window
+        r0, r1 = (0.6, 0.86) if i % 3 else (0.56, 0.88)
+        wdt = S * (0.028 if i % 3 else 0.04)
+        x0, y0 = c + c * r0 * math.sin(t), c - c * r0 * math.cos(t)
+        x1, y1 = c + c * r1 * math.sin(t), c - c * r1 * math.cos(t)
+        d.line([(x0, y0), (x1, y1)], fill=255, width=int(wdt))
+    for i in range(60):
+        t = i / 60 * 2 * math.pi
+        d.line([(c + c * 0.9 * math.sin(t), c - c * 0.9 * math.cos(t)), (c + c * 0.95 * math.sin(t), c - c * 0.95 * math.cos(t))], fill=170, width=1)
+    d.text((c, c - c * 0.3), "KRONWELL", font=F("cinzel", S * 0.06), fill=255, anchor="mm")
+    d.text((c, c + c * 0.3), "MERIDIAN", font=F("barlow", S * 0.04), fill=230, anchor="mm")
+    d.text((c, c + c * 0.4), "AUTOMATIC  200 m", font=F("barlow", S * 0.03), fill=200, anchor="mm")
+    ink = np.asarray(img, np.float32)[..., None] / 255.0
+    out = blue * (1 - ink) + np.array([0.9, 0.9, 0.92], np.float32) * ink
+    # the date window at three: a white wheel with "17"
+    w = Image.new("L", (S, S), 0)
+    dw = ImageDraw.Draw(w)
+    wx, wy = c + c * 0.72, c
+    dw.rectangle([wx - S * 0.045, wy - S * 0.035, wx + S * 0.045, wy + S * 0.035], fill=255)
+    win = np.asarray(w, np.float32)[..., None] / 255.0
+    out = out * (1 - win) + np.array([0.95, 0.95, 0.93], np.float32) * win
+    t = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(t).text((wx, wy), "17", font=F("barlow", S * 0.05), fill=255, anchor="mm")
+    num = np.asarray(t, np.float32)[..., None] / 255.0
+    return out * (1 - num) + np.array([0.05, 0.05, 0.05], np.float32) * num
+
+
 def coin_relief(S, kind):
     """A coin face's height (0..1): rim, beads, legend, and a design in the middle."""
     img = Image.new("L", (S, S), 0)
@@ -749,6 +823,8 @@ def main():
     put("brick_label", brick_label(256, 256), 1686, 868)
     put("canvas", canvas_weave(256, 256), 1686, 1124)
     put("drive_label", drive_label(128, 64), 1536, 1540)
+    put("dial_pocket", watch_dial(256, "pocket"), 1700, 1400)
+    put("dial_wrist", watch_dial(256, "wrist"), 1700, 1680)
     # plain white for the rest of the paper (backs of documents, envelope back)
     atlas[1530:2048, 0:1024] = paper(1024, 518, (0.95, 0.94, 0.9), fibres=False, seed=99)
     slots["blank"] = ("paper", 0, 1530, 1024, 518)
@@ -758,6 +834,7 @@ def main():
     arm[..., 1] = 0.82  # paper is matt
     arm[..., 2] = 0.0
     arm[1610:1750, 1024:1536, 1] = 0.45  # the bands are glossy paper
+    arm[1400:1936, 1700:1956, 1] = 0.22  # watch dials: enamel and lacquer
     to_img(arm).save(os.path.join(OUT, "paper_arm.png"))
 
     # metal: relief only (albedo is white: the vertex colour says gold or silver)

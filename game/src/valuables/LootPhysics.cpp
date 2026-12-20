@@ -162,6 +162,7 @@ struct LootPhysics::World final : public JPH::ContactListener {
         c.position = glm::vec3(float(at.GetX()), float(at.GetY()), float(at.GetZ())); // local: made world by the caller
         c.speed = into;
         c.family = loot->family;
+        c.shape = loot->shape;
         c.mass = loot->mass / float(std::max<size_t>(1, loot->ids.size()));
         c.onLoot = la && lb;
         clinks.push_back(c);

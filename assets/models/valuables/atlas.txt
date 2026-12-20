@@ -13,6 +13,8 @@ coin_old_ob metal 0 256 256 256
 coin_old_rev metal 256 256 256 256
 coin_silver_ob metal 512 0 256 256
 coin_silver_rev metal 768 0 256 256
+dial_pocket paper 1700 1400 256 256
+dial_wrist paper 1700 1680 256 256
 drive_label paper 1536 1540 128 64
 ingot_100g metal 768 256 144 256
 metal_plain metal 912 0 112 256
