@@ -2185,6 +2185,7 @@ int run(int argc, char** argv)
     sandbox::gear::GearView gearView(opt.mute ? nullptr : audio.get());
     gearView.loadHud();
     gearView.build();
+    gearView.fitHead(humanSkin); // masks and headphones sized to his head
     auto giveStarterGear = [&gearSys] {
         // What a man like Teo already has at home: the rest is bought, stolen or fenced.
         using G = sandbox::gear::GearId;
@@ -4988,6 +4989,11 @@ int run(int argc, char** argv)
             const bool pausedG = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame() || mapOpen;
             if (!pausedG)
                 gearSys.step(gin, gw, float(dt));
+            if ((!opt.gearPick.empty() || opt.gearMask >= 0) && frame == opt.gearAt + 30)
+                redline::log::info(std::string("[gear] in hand: ") + (kit.held() == GearId::Count ? "nothing" : gearInfo(kit.held()).key) +
+                                   ", mask " + (kit.masked() ? maskInfo(kit.mask()).key : "off") + " (" +
+                                   std::to_string(gearSys.maskBlend()) + "), duffel " + (kit.worn(GearId::Duffel) ? "on" : "off") +
+                                   ", hold posed " + (pl.gearHold.posed ? "yes" : "no"));
             if (gearSys.takePhoto() && !renderer.captureFrame) {
                 renderer.captureFrame = true; // saved into the phone's gallery below, once drawn
                 gearPhoto = true;

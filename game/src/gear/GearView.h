@@ -14,6 +14,7 @@
 #include <redline/Overlay.h>
 #include <redline/Renderer.h>
 #include <redline/SoundBank.h>
+#include <redline/Skinning.h>
 #include <redline/physics/Humanoid.h>
 
 #include <glm/mat4x4.hpp>
@@ -36,6 +37,9 @@ public:
     void loadHud();
     // The kit (assets/models/gear/gear_kit.gltf), after the graphics device exists.
     void build();
+    // Fits the worn things (masks, headphones, goggles) to this character's head: where
+    // the eyes really are, and how big the head is with the hair left out.
+    void fitHead(const redline::SkinnedMeshData& skin);
 
     // Reads this frame's controls. `allowed`: on foot (or in a car, for the wheel's worn
     // things), playing, no other wheel or menu open. `gearOut`: a tool is in his hands (the
@@ -84,6 +88,11 @@ private:
     uint32_t m_seed = 0x6e3a91u;
     float m_flicker = 0.0f;
     float m_shutterFlash = 0.0f;
+    // The head (head bone's own frame, metres): where the masks' origin goes and their scale.
+    glm::vec3 m_eyeLocal{0.0f, 0.112f, 0.088f};
+    glm::vec3 m_maskLocal{0.0f, 0.112f, 0.088f};
+    float m_maskScale = 1.0f;
+    float m_wearScale = 1.0f;
     MaskKind m_lastMask = MaskKind::Balaclava;
 };
 

@@ -1,6 +1,7 @@
 #include "gear/GearView.h"
 
 #include <redline/Audio.h>
+#include <redline/Log.h>
 #include <redline/Textures.h>
 #include <redline/Window.h>
 
@@ -94,6 +95,58 @@ void GearView::loadHud()
 void GearView::build()
 {
     m_props.build(redline::assetPath("models/gear/gear_kit.gltf"));
+}
+
+void GearView::fitHead(const redline::SkinnedMeshData& skin)
+{
+    if (skin.inverseBind.size() <= size_t(Head) || skin.weights.size() != skin.bindPose.vertices.size())
+        return;
+    const glm::mat4& toHead = skin.inverseBind[size_t(Head)];
+    glm::vec3 eyeSum(0.0f);
+    int eyes = 0;
+    for (const redline::Vertex& v : skin.bindPose.vertices)
+        if (int(v.material + 0.5f) == int(redline::Material::Eye)) {
+            eyeSum += glm::vec3(toHead * glm::vec4(v.position, 1.0f));
+            ++eyes;
+        }
+    if (eyes == 0)
+        return;
+    const float eyeY = eyeSum.y / float(eyes);
+    // The skull from the cheekbones up (not the jaw, neck or ears' lobes: the mask's own
+    // fabric hangs loose there), hair left out.
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (size_t i = 0; i < skin.bindPose.vertices.size(); ++i) {
+        const redline::Vertex& v = skin.bindPose.vertices[i];
+        const glm::vec3 p = glm::vec3(toHead * glm::vec4(v.position, 1.0f));
+        const int mat = int(v.material + 0.5f);
+        if (p.y < eyeY - 0.04f || p.y > eyeY + 0.1f || mat == int(redline::Material::Eye))
+            continue;
+        if (mat == int(redline::Material::Hair))
+            continue;
+        float w = 0.0f;
+        for (int k = 0; k < 4; ++k)
+            if (skin.weights[i].bone[size_t(k)] == Head)
+                w += skin.weights[i].weight[size_t(k)];
+        if (w < 0.6f)
+            continue;
+        lo = glm::min(lo, p);
+        hi = glm::max(hi, p);
+    }
+    if (hi.x < lo.x)
+        return;
+    m_eyeLocal = eyeSum / float(eyes);
+    // The kit's masks are modelled round a head 0.174 m wide (x +-0.087) and 0.211 m deep
+    // (z -0.181..+0.03 about the point between the eyes): grow them to clear this one.
+    const float halfWidth = std::max(std::abs(lo.x), std::abs(hi.x));
+    const float depth = hi.z - lo.z;
+    m_maskScale = std::clamp(std::max((depth + 0.012f) / 0.211f, (halfWidth + 0.006f) / 0.087f), 0.9f, 1.25f);
+    m_wearScale = std::clamp((halfWidth + 0.004f) / 0.087f, 0.9f, 1.2f); // headphones, goggles: by width
+    const float centreZ = (hi.z + lo.z) * 0.5f;
+    m_maskLocal = {0.0f, m_eyeLocal.y, centreZ + 0.0755f * m_maskScale};
+    char b[240];
+    std::snprintf(b, sizeof b, "[gear] head fit: eyes %.3f %.3f %.3f, head %.3f wide %.3f deep (z %.3f..%.3f), masks x%.2f", m_eyeLocal.x, m_eyeLocal.y,
+                  m_eyeLocal.z, halfWidth * 2.0f, depth, lo.z, hi.z, m_maskScale);
+    redline::log::info(b);
 }
 
 // --- Input -------------------------------------------------------------------
@@ -234,7 +287,10 @@ void GearView::draw(const GearSystem& gear, const std::array<BoneTransform, Bone
     // Between the eyes, turned with the head (the worn things' origin).
     const BoneTransform& head = bones[Head];
     const glm::mat3 headRot = glm::mat3_cast(head.rotation);
-    const glm::vec3 eyes = head.position + headRot * (glm::vec3(0.0f, 0.112f, 0.088f) * scale);
+    const glm::vec3 eyes = head.position + headRot * (m_maskLocal * scale);
+    const glm::mat3 maskRot = headRot * m_maskScale; // (push multiplies by `scale` too)
+    const glm::mat3 wornRot = headRot * m_wearScale;
+    const glm::vec3 eyePoint = head.position + headRot * (m_eyeLocal * scale);
 
     // The tool in his hands.
     const GearId held = kit.held();
@@ -289,16 +345,16 @@ void GearView::draw(const GearSystem& gear, const std::array<BoneTransform, Bone
     // A mask, pulled down over the face as it goes on.
     if (gear.maskBlend() > 0.01f) {
         const float drop = (1.0f - gear.maskBlend()) * 0.09f * scale;
-        push(m_props.mask(kit.mask()), headRot, eyes + headRot * glm::vec3(0.0f, drop, 0.0f));
+        push(m_props.mask(kit.mask()), maskRot, eyes + headRot * glm::vec3(0.0f, drop, 0.0f));
     }
     if (kit.worn(GearId::Headphones))
-        push(m_props.item(GearId::Headphones), headRot, eyes);
+        push(m_props.item(GearId::Headphones), wornRot, eyePoint);
     if (kit.worn(GearId::NightVision))
-        push(m_props.item(GearId::NightVision), headRot, eyes);
+        push(m_props.item(GearId::NightVision), wornRot, eyePoint);
     // The tank sits on his back: hung from the chest, not the head.
     const glm::mat3 chestRot = glm::mat3_cast(bones[Chest].rotation);
     if (kit.worn(GearId::Scuba) && !inCar)
-        push(m_props.item(GearId::Scuba), chestRot, head.position + chestRot * (glm::vec3(0.0f, 0.112f, 0.088f) * scale));
+        push(m_props.item(GearId::Scuba), chestRot, head.position + chestRot * (m_maskLocal * scale));
     // The duffel worn backpack-style (its handles as shoulder straps): lying across his back,
     // just under the shoulder blades, tilted a little with the lean of the chest.
     if (kit.worn(GearId::Duffel) && !inCar) {
