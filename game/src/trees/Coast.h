@@ -36,7 +36,11 @@ struct CoastHere {
 };
 
 // What coast this is (h: the ground height there).
-CoastHere coastAt(const World& world, glm::vec2 p, float h);
+// `withSeaward`: also work out `seaward` (four more shore lookups; it's
+// worked out anyway on barrier islands, which need it).
+CoastHere coastAt(const World& world, glm::vec2 p, float h, bool withSeaward = true);
+// Toward the nearest open water from p (unit).
+glm::vec2 seawardAt(const World& world, glm::vec2 p);
 // Could a block centred here have any salt coast at all? (A cheap test
 // before working anything out: within ~1 km of the sea or a sea island.)
 bool nearSaltCoast(const World& world, glm::vec2 p);
@@ -46,7 +50,7 @@ bool nearSaltCoast(const World& world, glm::vec2 p);
 class CoastGrid {
 public:
     CoastGrid() = default;
-    CoastGrid(const World& world, glm::vec2 lo, glm::vec2 hi, float cell = 5.0f);
+    CoastGrid(const World& world, glm::vec2 lo, glm::vec2 hi, float cell = 6.0f);
     CoastHere at(glm::vec2 p) const;
     bool any() const { return m_any; }
 

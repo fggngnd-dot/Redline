@@ -408,7 +408,7 @@ float amountAt(const World& w, glm::vec2 p, float& height, std::unordered_map<ui
     }
     if (height < 14.0f && isl.shoreDistance(p) < 200.0f) {
         // The sea's dunes grow beachgrass (the undergrowth's), not meadow.
-        const trees::CoastZone z = trees::coastAt(w, p, height).zone;
+        const trees::CoastZone z = trees::coastAt(w, p, height, false).zone;
         if (z == trees::CoastZone::Beach || z == trees::CoastZone::Foredune || z == trees::CoastZone::Marsh)
             sand = 1.0f;
         else if (z == trees::CoastZone::BackDune)

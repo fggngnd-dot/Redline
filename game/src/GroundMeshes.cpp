@@ -86,7 +86,7 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
         // The sea's dunes (trees/Coast.h): bare sand between the beachgrass
         // on the foredune, sandy in the swale behind it.
         if (isl.shoreDistance(p) < 200.0f) {
-            const trees::CoastHere c = trees::coastAt(w, p, h);
+            const trees::CoastHere c = trees::coastAt(w, p, h, false);
             const float dune = c.zone == trees::CoastZone::Beach      ? 1.0f
                                : c.zone == trees::CoastZone::Foredune ? 0.8f
                                : c.zone == trees::CoastZone::BackDune ? 0.45f * smooth(200.0f, 90.0f, c.shore)

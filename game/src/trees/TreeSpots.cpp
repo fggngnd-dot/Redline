@@ -90,7 +90,7 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
         const float slope = glm::length(w.island().slopeAt(p));
         if (h < 0.6f || slope > 1.25f || (slope > 0.85f && draws.chance(0.6f)))
             return; // no trees on beaches, in water or on cliffs
-        const CoastHere coast = coastal ? coastAt(w, p, h) : CoastHere{};
+        const CoastHere coast = coastal ? coastAt(w, p, h, false) : CoastHere{};
         if (coast.zone == CoastZone::Beach || coast.zone == CoastZone::Foredune || coast.zone == CoastZone::Marsh ||
             coast.zone == CoastZone::KeyFringe)
             return; // sand, dune grass, cordgrass, mangroves (the coast pass below)
@@ -112,7 +112,7 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
         else
             needles = isConifer(s.species);
         if (isSaltPruned(s.species) && coast.zone != CoastZone::None)
-            s.yaw = leeYaw(coast.seaward) + (s.yaw - 3.1415927f) * 0.12f; // away from the sea, give or take
+            s.yaw = leeYaw(seawardAt(w, p)) + (s.yaw - 3.1415927f) * 0.12f; // away from the sea, give or take
         s.base = {p.x, h - (needles ? 0.2f : 0.1f), p.y};
         const SpeciesLook form = speciesLook(s.species, Season::Summer);
         // Conifers keep the heights they always had (relative to a 14 m tree),
@@ -167,7 +167,7 @@ void coastTrees(const World& w, const BlockPlan& b, glm::vec2 lo, std::vector<Tr
         const glm::vec2 p{rng.range(lo.x + 1.0f, b.x1 - 1.0f), rng.range(lo.y + 1.0f, b.z1 - 1.0f)};
         const float keep = rng.unit();
         const float h = groundAt(w, p);
-        const CoastHere c = coastAt(w, p, h);
+        const CoastHere c = coastAt(w, p, h, false);
         float chance = 0.0f, gap = 3.0f;
         switch (c.zone) {
         case CoastZone::KeyFringe: chance = 0.85f; gap = 2.6f; break;
@@ -194,7 +194,7 @@ void coastTrees(const World& w, const BlockPlan& b, glm::vec2 lo, std::vector<Tr
         if (s.species == Species::Count)
             continue;
         s.variant = uint8_t(look.next() % uint32_t(kVariants));
-        s.yaw = isSaltPruned(s.species) ? leeYaw(c.seaward) + look.range(-0.35f, 0.35f) : look.range(0.0f, 6.2831853f);
+        s.yaw = isSaltPruned(s.species) ? leeYaw(seawardAt(w, p)) + look.range(-0.35f, 0.35f) : look.range(0.0f, 6.2831853f);
         const SpeciesLook form = speciesLook(s.species, Season::Summer);
         // Stunted toward the sea front.
         const float front = c.zone == CoastZone::BackDune ? std::clamp((c.shore - 170.0f) / 300.0f, 0.0f, 1.0f) : 0.7f;

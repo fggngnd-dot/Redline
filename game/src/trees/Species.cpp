@@ -198,7 +198,7 @@ SpeciesLook speciesLook(Species s, Season season)
 
 Species coastSpecies(const World& world, glm::vec3 g, float pick)
 {
-    const CoastHere c = coastAt(world, {g.x, g.z}, g.y);
+    const CoastHere c = coastAt(world, {g.x, g.z}, g.y, false);
     switch (c.zone) {
     case CoastZone::KeyFringe: return Species::RedMangrove;
     case CoastZone::KeyUpland: return pick < 0.85f ? Species::Buttonwood : Species::SaltCedar;

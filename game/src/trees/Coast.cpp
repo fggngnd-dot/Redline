@@ -9,15 +9,24 @@
 
 namespace sandbox::trees {
 
-CoastHere coastAt(const World& w, glm::vec2 p, float h)
+glm::vec2 seawardAt(const World& w, glm::vec2 p)
+{
+    const Island& isl = w.island();
+    const float e = 6.0f;
+    const glm::vec2 g{isl.shoreDistance(p + glm::vec2(e, 0)) - isl.shoreDistance(p - glm::vec2(e, 0)),
+                      isl.shoreDistance(p + glm::vec2(0, e)) - isl.shoreDistance(p - glm::vec2(0, e))};
+    return glm::length(g) > 1e-4f ? -glm::normalize(g) : glm::vec2(0.0f, 1.0f);
+}
+
+CoastHere coastAt(const World& w, glm::vec2 p, float h, bool withSeaward)
 {
     CoastHere c;
     const Island& isl = w.island();
     if (h > 70.0f)
         return c; // well up off the shore
     c.shore = isl.shoreDistance(p);
-    if (c.shore > 900.0f)
-        return c;
+    if (c.shore > 600.0f)
+        return c; // every coast zone lies nearer the water than this
     c.isle = isl.isleAt(p, 8.0f);
     const IsleKind kind = c.isle >= 0 ? isl.isles()[size_t(c.isle)].kind : IsleKind::Key;
     const bool lakeIsle = c.isle >= 0 && isl.mainlandDistance(isl.isles()[size_t(c.isle)].spine.front()) > 0.0f;
@@ -33,11 +42,8 @@ CoastHere coastAt(const World& w, glm::vec2 p, float h)
         if (isl.mainlandDistance(p) > c.shore + 30.0f)
             return c; // the lake's shore, rivers and streams
     }
-    // Toward the water: down the shore distance.
-    const float e = 6.0f;
-    const glm::vec2 g{isl.shoreDistance(p + glm::vec2(e, 0)) - isl.shoreDistance(p - glm::vec2(e, 0)),
-                      isl.shoreDistance(p + glm::vec2(0, e)) - isl.shoreDistance(p - glm::vec2(0, e))};
-    c.seaward = glm::length(g) > 1e-4f ? -glm::normalize(g) : glm::vec2(0.0f, 1.0f);
+    if (withSeaward || (c.isle >= 0 && kind == IsleKind::Barrier))
+        c.seaward = seawardAt(w, p); // toward the water: down the shore distance
     if (c.isle >= 0 && kind == IsleKind::Key) {
         if (c.shore < 10.0f && c.shore > -7.0f && h < 1.4f && h > -1.0f)
             c.zone = CoastZone::KeyFringe;
@@ -46,9 +52,6 @@ CoastHere coastAt(const World& w, glm::vec2 p, float h)
         return c;
     }
     if (c.shore < 0.0f)
-        return c;
-    // The lake's own shore isn't salt country.
-    if (c.isle < 0 && isl.inLake(p + c.seaward * (c.shore + 15.0f)))
         return c;
     if (c.isle >= 0 && kind == IsleKind::Barrier) {
         // Across a barrier island: ocean beach, the foredune, a swale of
@@ -103,7 +106,7 @@ CoastGrid::CoastGrid(const World& w, glm::vec2 lo, glm::vec2 hi, float cell)
         for (int x = 0; x < m_nx; ++x) {
             const glm::vec2 p = lo + glm::vec2((float(x) + 0.5f) * cell, (float(z) + 0.5f) * cell);
             CoastHere& c = m_cells[size_t(z * m_nx + x)];
-            c = coastAt(w, p, w.island().heightAt(p));
+            c = coastAt(w, p, w.island().heightAt(p), false);
             m_any = m_any || c.zone != CoastZone::None;
         }
 }
