@@ -132,6 +132,18 @@ void addResponderLooks(std::vector<PedLook>& out)
         // fleece over a tee, jeans, trainers.
         {"caucasian-male-old", false, srgb(0.80f, 0.61f, 0.49f), srgb(0.40f, 0.37f, 0.33f), 0.0f, 4, srgb(0.06f, 0.06f, 0.07f), srgb(0.06f, 0.06f, 0.07f), srgb(0.32f, 0.33f, 0.31f), boots, false, true},
         {"asian-female-young", true, srgb(0.85f, 0.68f, 0.53f), srgb(0.06f, 0.05f, 0.04f), 0.35f, 1, srgb(0.55f, 0.55f, 0.57f), srgb(0.12f, 0.13f, 0.16f), jeans, srgb(0.85f, 0.85f, 0.85f), true, false},
+        // Funeral clothes: an older man's black suit over a white shirt; an older woman's black
+        // coat and dress; a young man's black suit; a young woman's charcoal jacket over a black
+        // blouse; a navy-black suit; a dark plum top under a black coat; an all-black suit with
+        // a black shirt; a black dress and cardigan. Black dress shoes for all.
+        {"caucasian-male-old", false, srgb(0.82f, 0.63f, 0.52f), srgb(0.62f, 0.60f, 0.58f), 0.0f, 3, srgb(0.92f, 0.92f, 0.90f), srgb(0.035f, 0.035f, 0.04f), srgb(0.07f, 0.07f, 0.08f), black, true, false},
+        {"caucasian-female-old", true, srgb(0.40f, 0.27f, 0.19f), srgb(0.30f, 0.29f, 0.28f), 0.3f, 1, srgb(0.04f, 0.04f, 0.045f), srgb(0.03f, 0.03f, 0.035f), black, black, true, false},
+        {"african-male-young", false, srgb(0.36f, 0.24f, 0.17f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.93f, 0.93f, 0.92f), srgb(0.035f, 0.035f, 0.04f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
+        {"caucasian-female-young", true, srgb(0.85f, 0.66f, 0.54f), srgb(0.30f, 0.19f, 0.10f), 0.5f, 1, srgb(0.04f, 0.04f, 0.045f), srgb(0.13f, 0.13f, 0.14f), black, black, true, false},
+        {"asian-male-young", false, srgb(0.83f, 0.66f, 0.50f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 2, srgb(0.92f, 0.92f, 0.90f), srgb(0.05f, 0.06f, 0.10f), srgb(0.05f, 0.06f, 0.10f), black, true, false},
+        {"caucasian-female-old", true, srgb(0.64f, 0.45f, 0.31f), srgb(0.22f, 0.20f, 0.19f), 0.45f, 1, srgb(0.20f, 0.08f, 0.16f), srgb(0.04f, 0.04f, 0.045f), black, black, true, false},
+        {"caucasian-male-young", false, srgb(0.62f, 0.43f, 0.29f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
+        {"african-female-young", true, srgb(0.47f, 0.31f, 0.21f), srgb(0.05f, 0.04f, 0.03f), 0.45f, 1, srgb(0.035f, 0.035f, 0.04f), srgb(0.06f, 0.06f, 0.07f), black, black, true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;

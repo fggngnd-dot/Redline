@@ -42,6 +42,7 @@ constexpr int kGameYear = 2026;
 
 using ResidentId = uint32_t; // block x (9 bits) | block z (9 bits) | unit (14 bits); 0 = nobody
 constexpr ResidentId kNobody = 0;
+class LifeChanges;
 
 enum class Occupation : uint8_t {
     Child,      // under 16: at school or at home, not out on their own
@@ -120,6 +121,10 @@ struct Resident {
     float chrono = 0.0f;       // -1 early bird .. +1 night owl (shifts their free time up to 2 h)
     uint16_t hobbies = 0;
     bool car = false;          // drives (else walks and takes the El)
+    // Living city L12 (life/Changes.h): how their life has moved on since the game began.
+    uint8_t gone = 0;          // 1 died, 2 left town (never out on the street again)
+    bool moved = false;        // lives somewhere else now (homeBx/homeBz/home are the new place)
+    bool newJob = false;       // works somewhere else now (or lost the job, or retired)
     bool workFromHomeFridays = false;
     std::string first, last, nick;
 
@@ -156,8 +161,12 @@ public:
     // The people living on a block (units 0 .. homes-1) and who works there.
     ResidentId residentOn(int bx, int bz, int unit) const;
     std::pair<const ResidentId*, int> workersOn(int bx, int bz) const;
-    // Everything about one person (worked out from their id). Invalid id: id == kNobody.
+    // Everything about one person (worked out from their id), as they are now: with the
+    // changes in their life since the game began (setChanges). Invalid id: id == kNobody.
     Resident resident(ResidentId id) const;
+    // As they were when the game began (the census alone).
+    Resident baseResident(ResidentId id) const;
+    void setChanges(const LifeChanges* changes) { m_changes = changes; }
     bool valid(ResidentId id) const;
     static int unitOf(ResidentId id) { return int(id & 0x3FFF); }
     static int blockXOf(ResidentId id) { return int(id >> 23); }
@@ -176,6 +185,7 @@ public:
 
 private:
     const World& m_world;
+    const LifeChanges* m_changes = nullptr;
     int m_side = 0;
     std::vector<BlockCensus> m_blocks;
     // Per resident (in block order): their workplace block (index, or kNoWork) and occupation.

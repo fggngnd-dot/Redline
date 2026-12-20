@@ -497,6 +497,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-life                  street people are random strangers, not the city's residents
 //   --crime-scene F            at frame F a shooting 2 m ahead of Teo, gone quiet: tape, evidence tents, detectives
 //   --memorial F               at frame F a street memorial 2.5 m ahead of Teo (candles, flowers, balloons) and a vigil
+//   --funeral F                at frame F a funeral outside the church nearest Teo's block; Teo moved to watch it
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
 //   --loot-demo N              at frame N, a spread of valuables (gems, bullion, coins, jewelry, cash, papers) on the ground
 //                              in front of Teo, settling under the loot physics; --loot-demo-kind ID puts down one kind only
@@ -822,6 +823,7 @@ struct Options {
     bool life = true;
     int crimeScene = -1;
     int memorial = -1; // frame: a memorial 2.5 m ahead with a vigil round it
+    int funeral = -1;  // frame: a funeral at the church nearest Teo's block, Teo across the street
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
@@ -1187,6 +1189,8 @@ Options parseOptions(int argc, char** argv)
             o.crimeScene = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--memorial") && i + 1 < argc) {
             o.memorial = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--funeral") && i + 1 < argc) {
+            o.funeral = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
             o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
@@ -2717,6 +2721,7 @@ int run(int argc, char** argv)
             sim.cases().save(f);             // the detectives' case files on him
             sim.memorials().save(f);         // candles and flowers where people died
             sim.encounters().save(f);        // street events: how each has gone (helped, took advantage, walked on)
+            sim.life().changes().save(f);    // the dead, the leavers, funerals (life/Changes.h)
         };
         places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot](const std::string& line) {
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
@@ -2724,7 +2729,7 @@ int run(int argc, char** argv)
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
                 sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line) || sim.encounters().loadLine(line) ||
-                sim.memorials().loadLine(line))
+                sim.memorials().loadLine(line) || sim.life().changes().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -2733,6 +2738,7 @@ int run(int argc, char** argv)
         sim.memory().clear();
         sim.cases().clear();
         sim.memorials().clear();
+        sim.life().changes().clear();
         giveStarterGear();
         if (opt.gearAll)
             gearSys.kit().giveAll();
@@ -3609,6 +3615,29 @@ int run(int argc, char** argv)
                 const float yaw = sim.player().yaw();
                 if (sim.stageMemorial(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 3.0f, yaw + 3.14159f, true) < 0)
                     frontEnd.dev().notify("Nobody lives near enough here to be mourned");
+            });
+            dev.addButton("WORLD", "Neighbourhood news", "How lives round here have moved on in the last month: who moved, new jobs, babies, the dead, funerals, who left town.", [&] {
+                const auto& census = sim.life().census();
+                const glm::vec3 me = sim.player().feet();
+                const double now = sim.body().clock();
+                const auto news = sim.life().changes().news(census, now - 24.0 * 30.0, now, world.world->blockX(me.x), world.world->blockZ(me.z), 3);
+                std::string s = std::to_string(news.size()) + " things in the last month round here. ";
+                for (size_t k = 0; k < news.size() && k < 8; ++k) {
+                    char line[160];
+                    std::snprintf(line, sizeof line, "%s %s (%.0f days ago). ", census.baseResident(news[k].who).name().c_str(),
+                                  sandbox::life::lifeEventName(news[k].kind), (now - news[k].when) / 24.0);
+                    s += line;
+                }
+                char tot[120];
+                std::snprintf(tot, sizeof tot, "City-wide: %d dead, %d left town.", sim.life().changes().deaths(), sim.life().changes().leavers(now));
+                frontEnd.dev().notify(s + tot);
+            });
+            dev.addButton("WORLD", "Hold a funeral", "Someone from this block is buried this morning: family and friends gather outside the nearest church.", [&] {
+                const glm::vec3 me = sim.player().feet();
+                const auto& census = sim.life().census();
+                const uint32_t id = census.residentOn(world.world->blockX(me.x), world.world->blockZ(me.z), 1);
+                if (!id || sim.holdFuneral(id) < 0)
+                    frontEnd.dev().notify("Nobody from here to bury (no homes on this block)");
             });
             dev.addButton("WORLD", "Close my cases", "Every case on Teo closed (the detectives give up).", [&] { sim.cases().closeAll(); });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
@@ -6289,6 +6318,20 @@ int run(int argc, char** argv)
             if (frame == opt.crimeScene) {
                 const float yaw = sim.player().yaw();
                 sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 2.0f);
+            }
+            if (frame == opt.funeral) {
+                const glm::vec3 me = sim.player().feet();
+                const uint32_t id = sim.life().census().residentOn(world.world->blockX(me.x), world.world->blockZ(me.z), 1);
+                if (id && sim.holdFuneral(id) > 0)
+                    if (const auto* f = sim.life().changes().funeralFor(id)) {
+                        glm::vec2 d{0.0f};
+                        for (uint32_t g : sim.funeralGoers())
+                            if (const auto* p = sim.pedestrians().find(g))
+                                d += glm::vec2(p->position.x, p->position.z) - f->door;
+                        d = glm::length(d) > 0.1f ? glm::normalize(d) : glm::vec2(0.0f, 1.0f);
+                        const glm::vec2 at = f->door + d * 7.0f;
+                        sim.spawnPlayer(glm::vec3(at.x, me.y + 0.3f, at.y), std::atan2(f->door.x - at.x, f->door.y - at.y));
+                    }
             }
             if (frame == opt.memorial) {
                 const float yaw = sim.player().yaw();

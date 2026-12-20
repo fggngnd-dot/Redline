@@ -4623,7 +4623,11 @@ void Simulation::stepMemory()
             const uint64_t pick = uint64_t(std::llround(p.post.x * 4.0f)) * 73856093ull ^ uint64_t(std::llround(p.post.z * 4.0f)) * 19349663ull;
             for (int k = 0; k < std::min(workers.second, 24); ++k) {
                 const life::ResidentId id = workers.first[(pick + uint64_t(k)) % uint64_t(workers.second)];
-                const life::Occupation job = m_life->census().resident(id).job;
+                const life::Resident who = m_life->census().resident(id);
+                const life::Occupation job = who.job;
+                // (not someone who's died, left, quit or moved on to another job since: someone new serves)
+                if (who.gone || who.workBx != bx || who.workBz != bz)
+                    continue;
                 if (job == life::Occupation::Retail || job == life::Occupation::Food || job == life::Occupation::Bar) {
                     p.resident = id;
                     p.memoryApplied = false;
@@ -4662,6 +4666,9 @@ void Simulation::stepMemory()
             if (!p.wounds.dead) // (a death reaches them below, harder)
                 memory::spreadHarm(mem, m_life->census(), p.resident, false, now, at, outfit);
         }
+        // Living city L12: whoever killed them, a resident who dies stays dead (a funeral follows).
+        if (p.wounds.dead && !m_life->changes().dead(p.resident))
+            m_life->changes().died(p.resident, now);
         if (p.hurtByPlayer && p.wounds.dead && !p.deathNoted) {
             // Killed: their family will hear what happened, and what the man who did it was wearing.
             p.deathNoted = true;
@@ -4676,6 +4683,12 @@ void Simulation::stepMemory()
                     }
             // Everyone close to them hears: family and close friends take it personally.
             memory::spreadHarm(mem, m_life->census(), p.resident, true, now, at, outfit);
+            // Some of the family can't bear to stay (the timid, the frightened): they leave town
+            // within a fortnight. The bold stay, and some of them want him to pay.
+            for (const memory::Tie& t : memory::tiesOf(m_life->census(), p.resident))
+                if ((t.kind == memory::TieKind::Household || t.kind == memory::TieKind::Kin) &&
+                    memory::nerveOf(m_life->census(), t.id) < 0.3f && (t.id * 2654435761u >> 28) < 9u)
+                    m_life->changes().leaveTown(t.id, now + 48.0 + double((t.id * 40503u) % 288u));
             // A memorial where they fell, facing the street.
             const life::Resident who = m_life->census().resident(p.resident);
             if (who.id != life::kNobody)
@@ -5580,10 +5593,12 @@ void Simulation::stepRevenge()
         if (glm::length(m->at - feet) < 260.0f)
             startVigil(*m);
     }
+    stepLives(now, feet);
     if (m_vigilFor && !m_vigilForced && (m_hourOfDay > 21.5f || m_hourOfDay < 12.0f)) {
         for (uint32_t id : m_mourners)
             if (Pedestrian* p = m_peds->find(id); p && p->state == Pedestrian::State::Idle) {
                 p->stationed = false; // they go home
+                p->keep = false;
                 p->activityFor = 0.5f; // (the ambient step ends it and sends them off)
             }
         m_mourners.clear();
@@ -5600,7 +5615,7 @@ int Simulation::startVigil(memory::Memorial& m)
         if (n >= 9 || t.kind == memory::TieKind::Workmate)
             continue;
         const life::Resident r = m_life->census().resident(t.id);
-        if (r.id == life::kNobody)
+        if (r.id == life::kNobody || r.gone)
             continue;
         // In an arc round the candles, facing them, the closest family nearest.
         const float a = m.yaw + (float(n) - 4.0f) * 0.32f;
@@ -5608,6 +5623,7 @@ int Simulation::startVigil(memory::Memorial& m)
         const float face = std::atan2(m.at.x - at.x, m.at.z - at.y);
         Pedestrian& p = m_peds->spawnResident(*m_world, t.id, r.look, at, face, true);
         p.memoryApplied = true; // (stepMemory still sees them: a mourner who knows him reacts)
+        p.keep = true;
         p.activity = n % 3 == 0 ? motion::Activity::PhoneText : motion::Activity::Listen; // (a phone held up as a light, or heads bowed)
         p.activityTime = 0.0f;
         p.activityBlend = 0.0f;
@@ -5642,6 +5658,104 @@ int Simulation::stageMemorial(const glm::vec3& at, float yaw, bool vigil)
     m.vigilHeld = true;
     m_vigilForced = true;
     return startVigil(m);
+}
+
+// --- Living city L12: lives that move on --------------------------------------------------
+
+void Simulation::stepLives(double now, const glm::vec3& feet)
+{
+    life::LifeChanges& ch = m_life->changes();
+    const life::Census& census = m_life->census();
+    // Every half game hour: the frightened leave, the robbed quit.
+    m_livesTick -= 1.0f;
+    if (m_livesTick <= 0.0f) {
+        m_livesTick = 60.0f;
+        for (const auto& [id, m] : m_memory->all()) {
+            if (ch.gone(id, now))
+                continue;
+            const float nerve = memory::nerveOf(census, id);
+            // Too frightened of him to stay (robbed at gunpoint, a beating, their street shot up).
+            if (m.fear > 0.8f && nerve < 0.3f && m.attitude < -0.3f && (id * 2246822519u >> 28) < 7u)
+                ch.leaveTown(id, now + 72.0 + double((id * 40503u) % 240u));
+            // Held up at work: some don't go back.
+            if (m.has(memory::Deed::Robbed) && nerve < 0.55f) {
+                const life::Resident r = census.resident(id);
+                if (r.employed() && glm::length(m.lastWhere - r.work) < 45.0f)
+                    ch.quitJob(id, now + 24.0);
+            }
+        }
+    }
+    // Funerals: a weekday morning at the church, family and friends outside the doors.
+    if (life::LifeChanges::Funeral* f = ch.funeralAt(now); f && !m_funeralFor) {
+        f->held = true;
+        if (glm::length(f->door - glm::vec2(feet.x, feet.z)) < 300.0f)
+            startFuneral(*f);
+    }
+    if (m_funeralFor && !m_funeralForced && (m_hourOfDay > 12.75f || m_hourOfDay < 9.0f)) {
+        for (uint32_t id : m_funeralGoers)
+            if (Pedestrian* p = m_peds->find(id); p && p->stationed) {
+                p->stationed = false;
+                p->keep = false;
+                p->activityFor = 0.5f;
+            }
+        m_funeralGoers.clear();
+        m_funeralFor = 0;
+    }
+}
+
+int Simulation::startFuneral(const life::LifeChanges::Funeral& f)
+{
+    const life::Census& census = m_life->census();
+    m_funeralFor = f.who;
+    // The church steps: along the sidewalk either side of the door, facing it.
+    float yaw = 0.0f;
+    const glm::vec3 door = memorialSpot(*m_world, glm::vec3(f.door.x, 0.0f, f.door.y), yaw);
+    const glm::vec2 out{std::sin(yaw), std::cos(yaw)}, along{out.y, -out.x};
+    int n = 0;
+    for (const memory::Tie& t : memory::tiesOf(census, f.who)) {
+        if (n >= 14)
+            break;
+        const life::Resident r = census.resident(t.id);
+        if (r.id == life::kNobody || r.gone)
+            continue;
+        // Family nearest the door, the rest behind them.
+        const int row = n < 6 ? 0 : 1, col = n < 6 ? n : n - 6;
+        const float side = (col % 2 ? 1.0f : -1.0f) * (0.9f + 0.75f * float(col / 2));
+        const glm::vec2 at = glm::vec2(door.x, door.z) + out * (1.6f + 0.9f * float(row)) + along * side;
+        const float face = std::atan2(door.x - at.x, door.z - at.y);
+        // In their funeral clothes: a dark suit, a black dress or coat (by sex and age).
+        using RL = ResponderLook;
+        const RL dark = r.female ? (r.age >= 55 ? ((t.id & 1) ? RL::MournerOldWoman : RL::MournerOldWoman2)
+                                                : ((t.id & 1) ? RL::MournerWoman : RL::MournerWoman2))
+                                 : (r.age >= 55 ? RL::MournerOldMan
+                                                : (t.id % 3 == 0 ? RL::MournerMan : t.id % 3 == 1 ? RL::MournerMan2 : RL::MournerMan3));
+        Pedestrian& p = m_peds->spawnResident(*m_world, t.id, responderLook(dark), at, face, true);
+        p.memoryApplied = true;
+        p.keep = true; // (held there till it's over, wherever he is)
+        p.activity = (n % 4 == 1) ? motion::Activity::Talk : motion::Activity::Listen;
+        p.activityTime = 0.0f;
+        p.activityBlend = 0.0f;
+        p.activityFor = 1e6f;
+        m_funeralGoers.push_back(p.id);
+        ++n;
+    }
+    const life::Resident who = census.baseResident(f.who);
+    m_messages.push_back("The funeral of " + who.name() + " at the church");
+    return n;
+}
+
+int Simulation::holdFuneral(uint32_t resident)
+{
+    life::LifeChanges& ch = m_life->changes();
+    if (!ch.dead(resident))
+        ch.died(resident, m_body->clock() - 24.0 * 6.0);
+    for (life::LifeChanges::Funeral& f : ch.funerals())
+        if (f.who == resident && f.churchBx >= 0) {
+            f.held = true;
+            m_funeralForced = true;
+            return startFuneral(f);
+        }
+    return -1;
 }
 
 } // namespace sandbox

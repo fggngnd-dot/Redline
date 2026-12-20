@@ -223,6 +223,11 @@ target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 add_executable(RedlineRevengeChecks RevengeChecks.cpp)
 target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
 
+# Lives that move on (living city L12): the city's turnover, the dead staying dead, funerals,
+# leaving town, quitting, the neighbourhood news, saves, and a funeral in the street.
+add_executable(RedlineLifeChangesChecks LifeChangesChecks.cpp)
+target_link_libraries(RedlineLifeChangesChecks PRIVATE RedlineGame)
+
 # Detectives working his crimes afterwards (living city L5): case files, evidence,
 # heat, sketches, names, warrants, sightings, linked guns, saves, and a street shooting.
 add_executable(RedlineInvestigationChecks InvestigationChecks.cpp)
