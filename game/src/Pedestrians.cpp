@@ -661,6 +661,29 @@ void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
     }
 }
 
+void PedestrianSystem::acknowledge(Pedestrian& p, const glm::vec3& player, bool warm, const std::string& line)
+{
+    using S = Pedestrian::State;
+    p.lookPoint = player + glm::vec3(0.0f, 1.6f, 0.0f);
+    p.lookWant = warm ? 3.0f : 4.5f;
+    p.acknowledged = true;
+    if (!line.empty())
+        m_barks.push_back({p.id, line, m_time});
+    // A wave, stopping for a moment if they were only walking along (not someone in a
+    // scene, sitting, or walking with a friend: they wave from where they are).
+    if (warm && p.state == S::Walking && !p.scene && !p.follow && p.seatHeight < 0.0f && p.activity == motion::Activity::None &&
+        !p.umbrella) {
+        p.state = S::Idle;
+        p.stateTime = 0.0f;
+        p.facePoint = true;
+        p.faceTo = {player.x, player.z};
+        p.activity = motion::Activity::Wave;
+        p.activityTime = 0.0f;
+        p.activityBlend = 0.0f;
+        p.activityFor = 2.2f;
+    }
+}
+
 uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look)
 {
     auto pp = std::make_unique<Pedestrian>();

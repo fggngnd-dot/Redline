@@ -327,6 +327,12 @@ struct Pedestrian {
     uint32_t resident = 0;       // life::ResidentId (0: a stranger the census doesn't know)
     bool passerBy = false;       // from elsewhere on the island, passing through
     bool umbrella = false;       // has one up (it's raining)
+    // Their memory of Teo (memory/Memory.h, kept by the Simulation): applied when they appear.
+    bool memoryApplied = false;
+    bool acknowledged = false;   // nodded, waved or glared at him this time
+    bool hurtNoted = false;
+    uint32_t crimeNoted = 0;     // the incident they saw that's been remembered
+    float moodSynced = 0.0f;     // playerMood as last written to their memory
     bool hasDest = false;        // walking somewhere: their door, the El stop, a bar
     glm::vec2 dest{0.0f};        // the door they're heading for (they go in when they reach it)
     int destBx = 0, destBz = 0;
@@ -521,6 +527,11 @@ private:
     void spawnAround(const World& world, const glm::vec3& centre, bool initial);
     // The living city: residents stepping out of their own doors near the player (life/).
     void spawnDepartures(const World& world, const glm::vec3& centre);
+public:
+    // Someone who knows Teo reacts on seeing him: a wave and a hello (`warm`), or a hard look
+    // and a muttered word. `line` is what they say ("" for nothing).
+    void acknowledge(Pedestrian& p, const glm::vec3& player, bool warm, const std::string& line);
+private:
     void chooseNext(const World& world, Pedestrian& p, const glm::vec3* awayFrom);
     void react(Pedestrian& p, const Disturbance& d, float dist);
     void knockDown(Pedestrian& p, const glm::vec3& velocity, float severity);

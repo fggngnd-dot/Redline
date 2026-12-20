@@ -48,6 +48,9 @@
 
 namespace sandbox {
 
+namespace memory {
+class MemoryStore;
+}
 namespace life {
 class LifeSystem;
 }
@@ -167,6 +170,11 @@ public:
     life::LifeSystem& life() { return *m_life; }
     const life::LifeSystem& life() const { return *m_life; }
     bool lifeEnabled = true;
+    // What the residents remember of Teo (memory/Memory.h): saved with the game.
+    memory::MemoryStore& memory() { return *m_memory; }
+    // Teo bought something from the staff standing at `staffFeet`: they remember a customer.
+    void noteCustomer(const glm::vec3& staffFeet);
+    const memory::MemoryStore& memory() const { return *m_memory; }
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
     // Animals in the wild country, and the hunting that goes with them.
@@ -464,6 +472,8 @@ private:
     dice::DiceContext diceContext();
     void readDice(SimInput& input); // (dice/DiceSim.cpp)
     void stepDice();
+    void stepMemory();
+    float m_memoryTick = 0.0f, m_forgetTick = 0.0f;
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
@@ -549,6 +559,7 @@ private:
     std::unique_ptr<TrafficSystem> m_traffic;
     std::unique_ptr<PedestrianSystem> m_peds;
     std::unique_ptr<life::LifeSystem> m_life;
+    std::unique_ptr<memory::MemoryStore> m_memory;
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;

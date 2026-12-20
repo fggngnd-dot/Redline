@@ -1,5 +1,6 @@
 #include "Simulation.h"
 #include "life/Life.h"
+#include "memory/Memory.h"
 #include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
@@ -338,6 +339,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
     m_life = std::make_unique<life::LifeSystem>(*m_world);
+    m_memory = std::make_unique<memory::MemoryStore>();
     if (const char* off = std::getenv("REDLINE_NO_LIFE"); off && *off && *off != '0')
         lifeEnabled = false; // compare against the old random crowd
     m_combat = std::make_unique<combat::Combat>(*m_physics, m_rig, *m_cars, m_carModels);
@@ -1325,6 +1327,8 @@ void Simulation::lookAround(const SimInput& input)
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
+        if (lifeEnabled)
+            stepMemory();
     } else {
         m_peds->clear();
     }
@@ -3802,6 +3806,119 @@ void Simulation::stepConstruction()
         m_constructionEvents.push_back(e);
     }
     forwardChunkRebuilds();
+}
+
+void Simulation::noteCustomer(const glm::vec3& staffFeet)
+{
+    for (const auto& p : m_peds->people())
+        if (p->stationed && p->resident && glm::length(p->post - staffFeet) < 2.5f) {
+            memory::PersonMemory& m = m_memory->note(p->resident, memory::Deed::Bought, m_body->clock(), {p->position.x, p->position.z});
+            p->playerMood = p->moodSynced = m.attitude;
+            return;
+        }
+}
+
+void Simulation::stepMemory()
+{
+    // Four times a second: who of the residents round Teo sees him, what he's done to them,
+    // and those who know him reacting when they do.
+    m_memoryTick -= kStep;
+    if (m_memoryTick > 0.0f)
+        return;
+    m_memoryTick = 0.25f;
+    const double now = m_body->clock();
+    const glm::vec3 feet = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const bool inCar = m_playerCar != nullptr;
+    const uint32_t outfit = memory::outfitHash(describePlayer());
+    const int stars = m_services->wanted().stars();
+    for (const auto& pp : m_peds->people()) {
+        Pedestrian& p = *pp;
+        if (p.stationed && !p.resident && !p.memoryApplied && p.role == Pedestrian::Role::Civilian) {
+            // Shop staff behind the counter: one of the people who work on this block (a clerk,
+            // a cook, a bartender), so the corner store's clerk is the same person every day.
+            p.memoryApplied = true; // (looked for once)
+            const int bx = m_world->blockX(p.post.x), bz = m_world->blockZ(p.post.z);
+            const auto workers = m_life->census().workersOn(bx, bz);
+            const uint64_t pick = uint64_t(std::llround(p.post.x * 4.0f)) * 73856093ull ^ uint64_t(std::llround(p.post.z * 4.0f)) * 19349663ull;
+            for (int k = 0; k < std::min(workers.second, 24); ++k) {
+                const life::ResidentId id = workers.first[(pick + uint64_t(k)) % uint64_t(workers.second)];
+                const life::Occupation job = m_life->census().resident(id).job;
+                if (job == life::Occupation::Retail || job == life::Occupation::Food || job == life::Occupation::Bar) {
+                    p.resident = id;
+                    p.memoryApplied = false;
+                    break;
+                }
+            }
+        }
+        if (!p.resident || p.hidden || p.role != Pedestrian::Role::Civilian)
+            continue;
+        memory::MemoryStore& mem = *m_memory;
+        if (!p.memoryApplied) {
+            // Just appeared: they bring what they remember of him with them.
+            p.memoryApplied = true;
+            if (const memory::PersonMemory* m = mem.find(p.resident))
+                p.playerMood = m->attitude * std::max(0.3f, m->recall(now));
+            p.moodSynced = p.playerMood;
+        }
+        const glm::vec2 at{p.position.x, p.position.z};
+        // What he did to them (Shocks.cpp moves playerMood when he talks to them).
+        if (std::abs(p.playerMood - p.moodSynced) > 0.01f) {
+            const memory::Deed d = p.playerMood > p.moodSynced ? memory::Deed::Greeted : memory::Deed::Needled;
+            memory::PersonMemory& m = mem.note(p.resident, d, now, at);
+            m.attitude = std::clamp(p.playerMood, -1.0f, 1.0f);
+            p.moodSynced = p.playerMood;
+        }
+        if (p.hurtByPlayer && !p.hurtNoted) {
+            p.hurtNoted = true;
+            mem.note(p.resident, memory::Deed::Hurt, now, at);
+        }
+        // A crime they saw: his, if he's wanted now and was right there.
+        if (p.witnessedCrime && p.witnessed && p.crimeNoted != p.witnessed && stars > 0 &&
+            glm::length(glm::vec2(p.witnessedWhere.x - feet.x, p.witnessedWhere.z - feet.z)) < 30.0f) {
+            p.crimeNoted = p.witnessed;
+            const memory::Deed d = p.witnessedKind == Disturbance::Kind::Gunshot && stars >= 2 ? memory::Deed::SawKilling : memory::Deed::SawCrime;
+            mem.note(p.resident, d, now, at, p.witnessed);
+        }
+        // Seeing him: near enough to make out his face, and looking his way (or right beside him).
+        const glm::vec3 to = feet - p.position;
+        const float d = glm::length(glm::vec2(to.x, to.z));
+        const glm::vec2 facing{std::sin(p.yaw), std::cos(p.yaw)};
+        const bool looking = d < 3.5f || (d > 0.01f && glm::dot(facing, glm::vec2(to.x, to.z) / d) > -0.1f);
+        if (d > (inCar ? 8.0f : 14.0f) || !looking)
+            continue;
+        const float before = mem.recognition(p.resident, now, outfit);
+        memory::PersonMemory& m = mem.saw(p.resident, now, at, outfit, p.id);
+        // Seen often enough, and on good terms, they've got his name by now (the clerk who rings
+        // him up most days, the neighbour he says hello to).
+        if (!m.knowsName && m.meetings >= 10 && m.attitude > 0.2f)
+            m.knowsName = true;
+        // Someone who knows him (three meetings or more, and still remembers) lets it show, once a meeting.
+        if (p.acknowledged || inCar || d > 9.0f || m.meetings < 3 || before < 0.55f)
+            continue;
+        if (m.fear > 0.5f) {
+            p.acknowledged = true; // (frightened of him: they look away and hurry on, Shocks handles the fleeing)
+            continue;
+        }
+        const uint64_t h = (uint64_t(p.resident) * 0x9E3779B97F4A7C15ull) ^ uint64_t(now * 4.0);
+        if (m.attitude > 0.12f || (m.meetings >= 6 && m.attitude > -0.1f)) {
+            static const char* const kKnows[] = {"Hey, Teo!", "Teo! How you doing?", "Hey, Teo."};
+            static const char* const kFace[] = {"Hey, man.", "Morning!", "How's it going?", "Hey again."};
+            const std::string line = m.knowsName ? kKnows[h % 3] : kFace[h % 4];
+            m_peds->acknowledge(p, feet, true, (h >> 8) % 3 == 0 ? std::string() : line);
+        } else if (m.attitude < -0.3f) {
+            static const char* const kCold[] = {"You again.", "Keep walking.", "Oh, great.", ""};
+            m_peds->acknowledge(p, feet, false, kCold[(h >> 4) % 4]);
+        } else {
+            p.acknowledged = true; // they know the face; a glance, nothing more
+            p.lookPoint = feet + glm::vec3(0.0f, 1.6f, 0.0f);
+            p.lookWant = 1.5f;
+        }
+    }
+    m_forgetTick -= 0.25f;
+    if (m_forgetTick <= 0.0f) {
+        m_forgetTick = 60.0f;
+        m_memory->forget(now);
+    }
 }
 
 } // namespace sandbox
