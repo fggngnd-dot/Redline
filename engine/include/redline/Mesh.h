@@ -50,6 +50,10 @@ enum class Material : uint32_t {
                   // camera-centred box (position, metres from the box centre); uv = its corner (x -1..1
                   // across, y 0..1 along). The vertex shader drops it with the wind and wraps it round the
                   // camera; colour red = when it shows (drops show while red < rain). See-through
+    Ice = 26,     // ice on the water (winter S5): clear black ice with its bubbles and cracks, white
+                  // snow ice, snow drifted over it. Colour: r = snow cover (0..1), g = how white the
+                  // ice is (0 clear .. 1 white), b = how rotten (thawing: grey, wet, candled).
+                  // uv.x = thickness (m); uv.y = 0 the top, 1 a broken edge, 2 a pancake
     Eye = 24,     // an eyeball: its texture (sclera, iris, pupil) under a wet, mirror-smooth cornea
                   // that catches the sky and lights. Colour darkens it where the lids shade it
     Rock = 25,    // natural stone (boulders, crags, scree): its texture set projected from all three

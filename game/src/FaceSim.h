@@ -34,6 +34,7 @@ struct FaceInputs {
     float anger = 0.0f;  // 0 .. 1 fighting / aiming
     float fear = 0.0f;   // 0 .. 1 hunted
     float talk = 0.0f;   // 0 .. 1 talking
+    float smile = 0.0f;  // 0 .. 1 a real smile (a selfie): cheeks up, eyes narrowed
     bool out = false;    // knocked out or dead: eyes closed, jaw slack
     bool noBlink = false; // hold the eyes still (screenshots)
 };

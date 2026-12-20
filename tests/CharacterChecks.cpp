@@ -19,6 +19,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <redline/anim/Skeleton.h>
+#include <redline/anim/MotionClip.h>
 
 #include <algorithm>
 #include <cmath>
@@ -470,5 +471,31 @@ int main()
         check(off > 0.0f && off < 0.002f, "the ink rides a hair above the skin", off);
     }
     std::printf("%s\n", g_failed ? "SOME CHECKS FAILED" : "all character checks passed");
+    // ---- The neck: no clip lays the head on a shoulder ----
+    {
+        std::printf("-- head on the neck --\n");
+        redline::anim::MotionLibrary lib;
+        const int loaded = lib.load(redline::assetPath("motion"));
+        float worstTilt = 0.0f, worstJump = 0.0f;
+        std::string tiltClip, jumpClip;
+        for (const auto& c : lib.clips()) {
+            for (size_t i = 0; i < c->frames.size(); ++i) {
+                glm::quat q = c->frames[i].local[redline::physics::Head];
+                if (q.w < 0.0f) q = -q;
+                const float s = std::sqrt(std::max(1.0f - q.w * q.w, 0.0f));
+                const glm::vec3 rv = s > 1e-5f ? glm::vec3(q.x, q.y, q.z) / s * 2.0f * std::acos(std::min(1.0f, q.w)) : glm::vec3(0.0f);
+                if (std::abs(rv.z) > worstTilt) { worstTilt = std::abs(rv.z); tiltClip = c->name; }
+                if (i > 0) {
+                    const float d = 2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(q, c->frames[i - 1].local[redline::physics::Head]))));
+                    if (d > worstJump) { worstJump = d; jumpClip = c->name; }
+                }
+            }
+        }
+        std::printf("   worst tilt in %s, worst jump in %s\n", tiltClip.c_str(), jumpClip.c_str());
+        check(loaded > 20, "motion clips load", loaded);
+        check(glm::degrees(worstTilt) <= 18.5f, "no clip tilts the head ear-to-shoulder past 18 degrees", glm::degrees(worstTilt));
+        check(glm::degrees(worstJump) < 40.0f, "no clip flips the head (over 40 degrees in a frame)", glm::degrees(worstJump));
+    }
+
     return g_failed ? 1 : 0;
 }

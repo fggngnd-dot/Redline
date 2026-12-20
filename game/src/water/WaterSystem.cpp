@@ -49,6 +49,8 @@ float WaterSystem::fetchAt(glm::vec2 p, glm::vec2 windDir) const
             return dist * kFetchScale + kOceanFetch; // out past the coast: the open ocean
         if (m_geo.shoreDistance(q) >= 0.0f)
             break;
+        if (m_geo.iceCover && m_geo.iceCover(q) > 0.6f)
+            break; // the wind gets no grip on the water across the ice
         dist += kStep;
     }
     return dist * kFetchScale;
@@ -105,14 +107,43 @@ float WaterSystem::exposureOfCell(int cx, int cz)
     return e;
 }
 
+float WaterSystem::iced(int cx, int cz)
+{
+    // A cell's exposure, damped by the ice on and next to it now (the cache keeps the
+    // open-water value). The grid is coarse and bilinear, so a cell takes the most ice
+    // in itself and its eight neighbours: then no wave reaches anywhere over the ice
+    // (it would poke through a 2 cm freeboard), and the water just off the edge is
+    // calm too, as it is in life (the ice and its brash soak up the short waves).
+    const float e = exposureOfCell(cx, cz);
+    if (!m_geo.iceCover || e <= 0.0f)
+        return e;
+    const uint64_t key = cellKey(cx, cz);
+    auto it = m_iceCells.find(key);
+    if (it != m_iceCells.end() && std::abs(clock() - it->second.when) < 2.0)
+        return e * (1.0f - std::clamp(it->second.most * 1.6f, 0.0f, 1.0f));
+    float most = 0.0f;
+    for (int j = -1; j <= 1 && most < 1.0f; ++j)
+        for (int i = -1; i <= 1 && most < 1.0f; ++i)
+            for (int b = 0; b < 3; ++b)
+                for (int a = 0; a < 3; ++a) {
+                    const glm::vec2 q((float(cx + i) + (float(a) + 0.5f) / 3.0f) * kExposureCell,
+                                      (float(cz + j) + (float(b) + 0.5f) / 3.0f) * kExposureCell);
+                    most = std::max(most, m_geo.iceCover(q));
+                }
+    if (m_iceCells.size() > 20000)
+        m_iceCells.clear();
+    m_iceCells[key] = {most, clock()};
+    return e * (1.0f - std::clamp(most * 1.6f, 0.0f, 1.0f));
+}
+
 float WaterSystem::exposureAt(glm::vec2 xz)
 {
     // Bilinear between cell centres, exactly as the shaders read their grid.
     const glm::vec2 g = xz / kExposureCell - 0.5f;
     const glm::vec2 f0 = glm::floor(g), t = g - f0;
     const int cx = int(f0.x), cz = int(f0.y);
-    const float a = exposureOfCell(cx, cz), b = exposureOfCell(cx + 1, cz);
-    const float c = exposureOfCell(cx, cz + 1), d = exposureOfCell(cx + 1, cz + 1);
+    const float a = iced(cx, cz), b = iced(cx + 1, cz);
+    const float c = iced(cx, cz + 1), d = iced(cx + 1, cz + 1);
     return glm::mix(glm::mix(a, b, t.x), glm::mix(c, d, t.x), t.y);
 }
 
@@ -215,7 +246,7 @@ Packed WaterSystem::pack()
     for (int j = 0; j < kExposureGrid; ++j)
         for (int i = 0; i < kExposureGrid; ++i) {
             const int n = j * kExposureGrid + i;
-            p.grid[size_t(n / 4)][n % 4] = exposureOfCell(ox + i, oz + j);
+            p.grid[size_t(n / 4)][n % 4] = iced(ox + i, oz + j);
         }
     m_refetchBudget = budget;
     p.gridInfo = {m_origin.x, m_origin.y, 1.0f / kExposureCell, m_surface.slopeSum};

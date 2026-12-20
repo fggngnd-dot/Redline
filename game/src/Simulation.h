@@ -28,6 +28,8 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "weather/BodyCold.h"
+#include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
@@ -64,6 +66,7 @@ struct SimInput : PlayerInput {
     bool wakeUp = false;                 // wasted: done watching, wake up at the hospital
     bool reactorValve = false;           // E at Unit 0's annex door: open the emergency cooling valve
     bool cityAct = false;                // E at the impound gate: pay and get your car back
+    bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
 };
@@ -292,6 +295,7 @@ public:
     bool scatterDiceGame();
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
+    bool sendStreetVendor(city::VendorKind kind); // (dev menu, tests: whatever the hour and weather)
     // Your car's wheels hitting potholes (city/): where, and how hard (0..1), since last taken.
     struct PotholeThump {
         glm::vec3 position{0.0f};
@@ -341,6 +345,13 @@ public:
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
+    // Ice on the lake, the harbours, the river (winter S5).
+    const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
+    bool sheltered() const { return m_sheltered; }
+    weather::LakeIce& lakeIce() { return *m_ice; }
+    const weather::LakeIce& lakeIce() const { return *m_ice; }
+    // "Danger: thin ice" signs along the shore next to the ice (kept up to date with it).
+    const std::vector<weather::IceCamp>& iceSigns() const { return m_iceSigns; }
     water::WaterSystem& water() { return *m_water; }
     const water::WaterSystem& water() const { return *m_water; }
     // Where the waves are worked out in most detail (the camera); the player's feet by default.
@@ -429,6 +440,12 @@ private:
     // Winter S2: the road under every car's tyres (wet, snow, slush, black
     // ice) as grip and drag for the physics, before each step.
     void stepRoadGrip();
+    // Winter S5: the ice's collision round the player, what stands on it (and
+    // breaks through), cold water, climbing out of a hole.
+    void stepIce(const SimInput& input);
+    void stepBodyCold();
+    void updateIceCollision(bool force);
+    bool onLakeIce(const glm::vec3& p, float above = 0.35f) const; // standing (or a tyre) on solid ice at p
     bool pavedAt(glm::vec2 p) const;
     // What is underfoot: 0 a road strip, 1 a city block (pavements, lots,
     // plazas), 2 open ground (fields, woods, verges).
@@ -475,6 +492,27 @@ private:
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
     std::unique_ptr<water::WaterSystem> m_water;
+    std::unique_ptr<weather::LakeIce> m_ice;
+    struct IceBody {
+        JPH::BodyID body;
+        uint64_t signature = 0;
+        uint32_t version = 0;
+    };
+    std::unordered_map<uint64_t, IceBody> m_iceBodies; // 64 m squares of ice you can stand on, round the player
+    float m_iceTimer = 0.0f;
+    std::vector<weather::IceCamp> m_iceSigns;
+    uint32_t m_iceSignsVersion = 0;
+    float m_iceSignsTimer = 0.0f;
+    float m_iceTalk = 0.0f;      // seconds till the next "the ice is cracking" line
+    float m_climbOut = 0.0f;     // s spent hauling out over a hole's edge
+    float m_coldWater = 0.0f;    // s in cold water (cold shock, then the cold taking hold)
+    // Winter S6: Teo's body in the cold (weather/BodyCold.h).
+    weather::ColdState m_cold;
+    float m_shelterCheck = 0.0f;
+    bool m_sheltered = false;
+    int m_toldChill = 0;        // 1 cold, 2 shaking, 3 hypothermic
+    bool m_toldFrost = false;
+    bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
     // Into and out of the water (water milestone 5): after the physics step.
     void stepSwimming(const SimInput& input);

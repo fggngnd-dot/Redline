@@ -56,10 +56,31 @@ const std::vector<AppInfo>& apps()
     static const std::vector<AppInfo> list = {
         {"Phone", Screen::Contacts, 0x2fb35a, "Ph"},
         {"Yapp", Screen::Messages, 0x25a7e8, "Y"},
+        {"Camera", Screen::Camera, 0x3a3d45, "Cam"},
+        {"Photos", Screen::Gallery, 0xf2a93b, "Pix"},
         {"911", Screen::Emergency, 0xd8262c, "911"},
         {"Settings", Screen::Settings, 0x6d7480, "S"},
     };
     return list;
+}
+
+const std::vector<PhotoFilter>& photoFilters()
+{
+    static const std::vector<PhotoFilter> list = {
+        {"Natural", 0.0f, 0xffffff, 0.0f, 0.0f},
+        {"Golden", 0.0f, 0xffb36b, 0.16f, 0.15f},   // warm late-afternoon light
+        {"Lake", 0.15f, 0x7fb6ff, 0.14f, 0.1f},     // cold blue off the water
+        {"Faded", 0.45f, 0xe8dcc4, 0.18f, 0.0f},    // an old print
+        {"Mono", 1.0f, 0xffffff, 0.0f, 0.25f},
+        {"Noir", 1.0f, 0xffffff, 0.0f, 0.75f},      // black and white, heavy corners
+    };
+    return list;
+}
+
+const char* selfiePoseName(SelfiePose p)
+{
+    static const char* names[int(SelfiePose::Count)] = {"Smile", "Peace", "Thumbs up", "Point", "Tough", "Wave"};
+    return names[std::clamp(int(p), 0, int(SelfiePose::Count) - 1)];
 }
 
 const std::vector<SoundChoice>& ringtones()
@@ -256,6 +277,7 @@ int Phone::itemCount(const PhoneContext& ctx) const
         return t ? int(t->replies.size()) : 0;
     }
     case Screen::Settings: return 6;
+    case Screen::Gallery: return int(m_photos.size());
     default: return 0;
     }
 }
@@ -263,7 +285,53 @@ int Phone::itemCount(const PhoneContext& ctx) const
 void Phone::stepScreens(const PhoneInput& in, const PhoneContext& ctx, PhoneOutput& out)
 {
     const int count = itemCount(ctx);
-    const int columns = m_screen == Screen::Home ? 4 : 1;
+    if (m_screen == Screen::Camera) {
+        stepCamera(in, out);
+        return;
+    }
+    if (m_screen == Screen::Photo) {
+        // One photo full size: left / right browse, Enter twice deletes, Backspace back.
+        const int n = int(m_photos.size());
+        if (n == 0) {
+            m_screen = Screen::Gallery;
+            return;
+        }
+        m_viewed = std::clamp(m_viewed, 0, n - 1);
+        if (in.left || in.right) {
+            // The gallery shows the newest first, so "right" is older.
+            m_viewed = std::clamp(m_viewed + (in.right ? -1 : 1), 0, n - 1);
+            m_confirmDelete = false;
+            out.sounds.push_back(PhoneSound::Tap);
+        }
+        if (in.select) {
+            out.sounds.push_back(PhoneSound::Tap);
+            if (!m_confirmDelete) {
+                m_confirmDelete = true;
+            } else {
+                out.deletePhoto = m_photos[size_t(m_viewed)].file;
+                m_photos.erase(m_photos.begin() + m_viewed);
+                ++m_photosVersion;
+                m_confirmDelete = false;
+                if (m_photos.empty()) {
+                    m_screen = Screen::Gallery;
+                    m_cursor = 0;
+                } else {
+                    m_viewed = std::min(m_viewed, int(m_photos.size()) - 1);
+                }
+            }
+        }
+        if (in.back) {
+            out.sounds.push_back(PhoneSound::Tap);
+            if (m_confirmDelete) {
+                m_confirmDelete = false;
+            } else {
+                m_screen = Screen::Gallery;
+                m_cursor = std::clamp(int(m_photos.size()) - 1 - m_viewed, 0, std::max(0, int(m_photos.size()) - 1));
+            }
+        }
+        return;
+    }
+    const int columns = m_screen == Screen::Home ? 4 : m_screen == Screen::Gallery ? 3 : 1;
     const int before = m_cursor;
     if (count > 0) {
         if (in.down)
@@ -311,6 +379,10 @@ void Phone::stepScreens(const PhoneInput& in, const PhoneContext& ctx, PhoneOutp
             if (m_cursor < int(apps().size())) {
                 out.sounds.push_back(PhoneSound::Tap);
                 const Screen s = apps()[size_t(m_cursor)].screen;
+                if (s == Screen::Camera && !ctx.onFoot) {
+                    notify("Camera", "Not while driving. Pull over first.", true);
+                    break;
+                }
                 open(s);
                 if (s == Screen::Contacts)
                     m_missed = 0;
@@ -335,6 +407,15 @@ void Phone::stepScreens(const PhoneInput& in, const PhoneContext& ctx, PhoneOutp
             m_backCursor.push_back(m_cursor);
             dial911(m_cursor + 1, ctx, out);
             m_screen = Screen::Call;
+            break;
+        case Screen::Gallery:
+            if (m_cursor < int(m_photos.size())) {
+                out.sounds.push_back(PhoneSound::Tap);
+                m_viewed = int(m_photos.size()) - 1 - m_cursor; // newest first on the grid
+                m_confirmDelete = false;
+                m_backCursor.push_back(m_cursor);
+                m_screen = Screen::Photo;
+            }
             break;
         case Screen::Messages:
             if (m_cursor < int(m_threads.size())) {
@@ -381,6 +462,60 @@ void Phone::stepScreens(const PhoneInput& in, const PhoneContext& ctx, PhoneOutp
                 m_backCursor.pop_back();
         }
     }
+}
+
+void Phone::stepCamera(const PhoneInput& in, PhoneOutput& out)
+{
+    CameraState& c = m_camera;
+    const int filters = int(photoFilters().size());
+    if (in.left || in.right) {
+        c.filter = ((c.filter + (in.right ? 1 : -1)) % filters + filters) % filters;
+        out.sounds.push_back(PhoneSound::Tap);
+    }
+    if (c.selfie) {
+        // Up / down: the pose.
+        if (in.up || in.down) {
+            const int n = int(SelfiePose::Count);
+            c.pose = SelfiePose(((int(c.pose) + (in.down ? 1 : -1)) % n + n) % n);
+            out.sounds.push_back(PhoneSound::Tap);
+        }
+    } else {
+        // Up / down and the wheel: zoom (a phone's digital zoom, 1x to 4x).
+        float z = c.zoom;
+        if (in.up)
+            z *= 1.25f;
+        if (in.down)
+            z /= 1.25f;
+        if (in.zoom != 0.0f)
+            z *= std::pow(1.12f, in.zoom);
+        c.zoom = std::clamp(z, 1.0f, 4.0f);
+    }
+    if (in.flip) {
+        c.selfie = !c.selfie;
+        c.zoom = 1.0f;
+        out.sounds.push_back(PhoneSound::Tap);
+    }
+    // The shutter: at most two a second.
+    if ((in.shutter || in.select) && c.sinceShot > 0.5f) {
+        out.takePhoto = true;
+        out.sounds.push_back(PhoneSound::Shutter);
+        c.sinceShot = 0.0f;
+    }
+    if (in.back) {
+        out.sounds.push_back(PhoneSound::Tap);
+        m_screen = Screen::Home;
+        m_cursor = m_backCursor.empty() ? 0 : m_backCursor.back();
+        if (!m_backCursor.empty())
+            m_backCursor.pop_back();
+    }
+}
+
+void Phone::addPhoto(const Photo& p)
+{
+    m_photos.push_back(p);
+    if (m_photos.size() > kMaxPhotos)
+        m_photos.erase(m_photos.begin()); // (the file stays on disk)
+    ++m_photosVersion;
 }
 
 void Phone::stepCall(const PhoneInput& in, const PhoneContext& ctx, float dt, PhoneOutput& out)
@@ -566,6 +701,7 @@ void Phone::watchWorld(const PhoneContext& ctx)
 void Phone::step(const PhoneInput& input, const PhoneContext& ctx, float dt, PhoneOutput& out)
 {
     m_clock += dt;
+    m_camera.sinceShot += dt;
     m_lastTime = ctx.time;
     PhoneInput in = input;
 
@@ -604,6 +740,12 @@ void Phone::step(const PhoneInput& input, const PhoneContext& ctx, float dt, Pho
     else if (m_up && in.back && m_call.state == CallState::None && !wasRinging)
         putAway(out);
 
+    if (m_screen == Screen::Camera && !ctx.onFoot) {
+        m_screen = Screen::Home; // got into a car with the camera open
+        m_cursor = m_backCursor.empty() ? 0 : m_backCursor.back();
+        if (!m_backCursor.empty())
+            m_backCursor.pop_back();
+    }
     stepBattery(ctx, dt);
     watchWorld(ctx);
     stepAmbient(ctx, out);
@@ -639,6 +781,15 @@ void Phone::showForTest(const std::string& name)
         m_screen = Screen::Messages;
     else if (name == "settings")
         m_screen = Screen::Settings;
+    else if (name == "camera" || name == "selfie") {
+        m_screen = Screen::Camera;
+        m_camera.selfie = name == "selfie";
+    } else if (name == "gallery")
+        m_screen = Screen::Gallery;
+    else if (name == "photo") {
+        m_screen = m_photos.empty() ? Screen::Gallery : Screen::Photo;
+        m_viewed = int(m_photos.size()) - 1;
+    }
     else if (name == "thread") {
         if (m_threads.empty()) {
             receiveText("ma", "Did you eat", {"Yes Ma", "Define eat"});
@@ -678,6 +829,10 @@ void Phone::save(std::ostream& out) const
     }
     for (const auto& lc : m_lastCalled)
         out << "phone called " << lc.first << ' ' << lc.second << '\n';
+    out << "phone camera " << int(m_camera.selfie) << ' ' << m_camera.filter << ' ' << int(m_camera.pose) << '\n';
+    for (const Photo& p : m_photos)
+        out << "phone photo " << int(p.selfie) << ' ' << p.filter << ' ' << escape(p.file) << '|' << escape(p.when) << '|'
+            << escape(p.place) << '\n';
 }
 
 bool Phone::loadLine(const std::string& line)
@@ -722,6 +877,28 @@ bool Phone::loadLine(const std::string& line)
         float b = m_battery;
         if (in >> b)
             m_battery = std::clamp(b, 0.03f, 1.0f);
+    } else if (what == "camera") {
+        int selfie = 0, filter = 0, pose = 0;
+        in >> selfie >> filter >> pose;
+        m_camera.selfie = selfie != 0;
+        m_camera.filter = std::clamp(filter, 0, int(photoFilters().size()) - 1);
+        m_camera.pose = SelfiePose(std::clamp(pose, 0, int(SelfiePose::Count) - 1));
+    } else if (what == "photo") {
+        Photo p;
+        int selfie = 0;
+        std::string rest;
+        in >> selfie >> p.filter;
+        std::getline(in, rest);
+        if (!rest.empty() && rest[0] == ' ')
+            rest.erase(0, 1);
+        const std::vector<std::string> parts = split(rest, '|');
+        p.file = parts.empty() ? "" : parts[0];
+        p.when = parts.size() > 1 ? parts[1] : "";
+        p.place = parts.size() > 2 ? parts[2] : "";
+        p.selfie = selfie != 0;
+        p.filter = std::clamp(p.filter, 0, int(photoFilters().size()) - 1);
+        if (!p.file.empty() && p.file.find_first_of("/\\") == std::string::npos) // a plain name: never a path
+            addPhoto(p);
     } else if (what == "called") {
         std::string contact;
         float time = 0.0f;

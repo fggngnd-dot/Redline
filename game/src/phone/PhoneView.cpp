@@ -1,5 +1,7 @@
 #include "phone/PhoneView.h"
 
+#include "story/SaveGame.h"
+
 #include <redline/SoundBank.h>
 #include <redline/Textures.h>
 
@@ -7,6 +9,11 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <redline/Log.h>
+#include <cstdlib>
+#include <thread>
+#include <ctime>
 
 namespace sandbox::phone {
 
@@ -69,7 +76,7 @@ std::vector<std::string> wrap(const redline::OverlayCanvas& c, const std::string
     return out;
 }
 
-std::string clockText(float hour)
+std::string clockTextImpl(float hour)
 {
     int h = int(std::floor(hour)) % 24, m = int((hour - std::floor(hour)) * 60.0f) % 60;
     const char* ap = h < 12 ? "AM" : "PM";
@@ -133,6 +140,10 @@ PhoneInput PhoneView::readInput(const redline::Window& window, bool allowed)
     p.select = window.rawPressed(in::key(redline::Key::Enter)) || window.rawPressed(335 /* numpad Enter */) ||
                window.rawPressed(in::pad(in::PadA));
     p.back = window.rawPressed(in::key(redline::Key::Backspace)) || window.rawPressed(in::pad(in::PadB));
+    // The camera app's own (the caller only passes these on while it's open).
+    p.shutter = window.wasMousePressed(redline::MouseButton::Left);
+    p.flip = window.rawPressed(in::key(redline::Key::F)) || window.rawPressed(in::pad(in::PadY));
+    p.zoom = window.scrollDelta();
     return p;
 }
 
@@ -201,6 +212,7 @@ void PhoneView::playSounds(const Phone& phone, const PhoneOutput& out)
         case PhoneSound::Tap: play("phone/tap", 0.3f, Bus::Interface); break;
         case PhoneSound::Pocket: play("phone/pocket", 0.35f, Bus::Effects); break;
         case PhoneSound::Lock: play("phone/lock", 0.3f, Bus::Effects); break;
+        case PhoneSound::Shutter: play("phone/shutter", 0.5f, Bus::Effects); break;
         }
     }
     // Answered, declined or gone to missed: the ring stops at once.
@@ -242,7 +254,9 @@ void PhoneView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Phon
         return;
     m_hud.append(renderer.overlay);
     const float s = float(size.y) / 1080.0f * uiScale;
-    if (phone.raise() > 0.0f)
+    if (phone.inCamera())
+        drawViewfinder(size, phone, s);
+    else if (phone.raise() > 0.0f)
         drawPhone(size, phone, ctx, s);
     drawBanners(size, phone, s);
     drawCaption(size, s);
@@ -334,7 +348,7 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
 
     // Status bar: time, signal, battery.
     const float big = phone.settings.textSize ? 1.18f : 1.0f;
-    m_hud.text(clockText(ctx.hour), {scrAt.x + 28.0f * s, scrAt.y + 30.0f * s}, 22.0f * s, ink);
+    m_hud.text(clockTextImpl(ctx.hour), {scrAt.x + 28.0f * s, scrAt.y + 30.0f * s}, 22.0f * s, ink);
     for (int b = 0; b < 4; ++b) {
         const float bh = (5.0f + 3.5f * float(b)) * s;
         m_hud.rect({scrAt.x + scr.x - 92.0f * s + float(b) * 7.0f * s, scrAt.y + 28.0f * s - bh}, {5.0f * s, bh},
@@ -372,13 +386,13 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
 
     switch (screen) {
     case Screen::Home: {
-        m_hud.text(clockText(ctx.hour).substr(0, clockText(ctx.hour).size() - 3), {at.x + body.x * 0.5f, y + 62.0f * s}, 92.0f * s, ink,
+        m_hud.text(clockTextImpl(ctx.hour).substr(0, clockTextImpl(ctx.hour).size() - 3), {at.x + body.x * 0.5f, y + 62.0f * s}, 92.0f * s, ink,
                    TextAlign::Center);
         m_hud.text(ctx.date.empty() ? std::string("PLUMM EGO") : ctx.date, {at.x + body.x * 0.5f, y + 96.0f * s}, 20.0f * s, soft,
                    TextAlign::Center);
         const auto& list = apps();
         const float cell = width / 4.0f;
-        const float gy = scrAt.y + scr.y - 170.0f * s;
+        const float gy = scrAt.y + scr.y - 70.0f * s - float((list.size() + 3) / 4) * 100.0f * s;
         for (size_t i = 0; i < list.size(); ++i) {
             const glm::vec2 c(left + cell * (float(i % 4) + 0.5f), gy + float(i / 4) * 100.0f * s);
             if (int(i) == phone.cursor())
@@ -564,7 +578,89 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
         }
         break;
     }
+    case Screen::Gallery: {
+        title("PHOTOS");
+        const auto& photos = phone.photos();
+        if (photos.empty()) {
+            m_hud.setFont(1);
+            m_hud.text("No photos yet.", {left, y + 20.0f * s}, 20.0f * s, soft);
+            m_hud.text("Open Camera to take one.", {left, y + 46.0f * s}, 20.0f * s, soft);
+            m_hud.setFont(0);
+            break;
+        }
+        m_hud.text(std::to_string(photos.size()) + (photos.size() == 1 ? " PHOTO" : " PHOTOS"), {left + width, y - 30.0f * s},
+                   18.0f * s, soft, TextAlign::Right);
+        const float gap = 6.0f * s, side = (width - 2.0f * gap) / 3.0f;
+        for (int slot = 0; slot < kThumbCols * kThumbRows; ++slot) {
+            const int i = m_firstThumb + slot; // gallery index, newest first
+            if (i >= int(photos.size()))
+                break;
+            const int row = (i - m_firstThumb) / 3, col = i % 3;
+            const glm::vec2 c(left + float(col) * (side + gap), y + float(row) * (side + gap));
+            if (c.y + side > scrAt.y + scr.y - 16.0f * s)
+                break;
+            if (i == phone.cursor())
+                roundRect(m_hud, c - glm::vec2(4.0f * s), glm::vec2(side + 8.0f * s), 8.0f * s, hex(0x2a7de1, a));
+            if (!drawThumb(slot, c, side, a))
+                m_hud.rect(c, {side, side}, Rgba{0.8f, 0.8f, 0.82f, a});
+            if (photos[photos.size() - 1 - size_t(i)].selfie)
+                m_hud.text("S", c + glm::vec2(side - 8.0f * s, 18.0f * s), 16.0f * s, Rgba::white(0.9f * a), TextAlign::Right);
+        }
+        break;
+    }
+    case Screen::Photo: {
+        const auto& photos = phone.photos();
+        m_hud.rect(scrAt + glm::vec2(0.0f, 40.0f * s), {scr.x, scr.y - 80.0f * s}, Rgba{0.0f, 0.0f, 0.0f, a});
+        const int v = phone.viewedPhoto();
+        if (v < 0 || v >= int(photos.size()))
+            break;
+        const Photo& ph = photos[size_t(v)];
+        // The photo across the screen, its own shape (16:9).
+        const float pw = scr.x - 8.0f * s, phh = pw * float(kViewH) / float(kViewW);
+        const glm::vec2 pAt(scrAt.x + 4.0f * s, scrAt.y + scr.y * 0.42f - phh * 0.5f);
+        if (m_atlasReady && m_viewFile == ph.file)
+            m_hud.picture(pAt, {pw, phh}, {0.0f, float(kViewY) / float(kAtlasH)}, {1.0f, float(kViewY + kViewH) / float(kAtlasH)},
+                          Rgba::white(a));
+        else
+            m_hud.rect(pAt, {pw, phh}, Rgba{0.15f, 0.15f, 0.16f, a});
+        const Rgba light = Rgba::white(0.9f * a), dim = Rgba::white(0.6f * a);
+        float ty = pAt.y + phh + 34.0f * s;
+        m_hud.text(ph.when, {left, ty}, 24.0f * s, light);
+        ty += 26.0f * s;
+        m_hud.setFont(1);
+        m_hud.text(clip(m_hud, ph.place, width, 18.0f * s), {left, ty}, 18.0f * s, dim);
+        ty += 22.0f * s;
+        m_hud.text(std::string(ph.selfie ? "Selfie" : "Photo") + " - " +
+                       photoFilters()[size_t(std::clamp(ph.filter, 0, int(photoFilters().size()) - 1))].name,
+                   {left, ty}, 18.0f * s, dim);
+        m_hud.setFont(0);
+        m_hud.text(std::to_string(int(photos.size()) - v) + " / " + std::to_string(photos.size()), {left + width, scrAt.y + 70.0f * s},
+                   18.0f * s, dim, TextAlign::Right);
+        if (phone.confirmingDelete()) {
+            const glm::vec2 b(left, scrAt.y + scr.y - 118.0f * s);
+            roundRect(m_hud, b, {width, 52.0f * s}, 12.0f * s, Rgba{0.8f, 0.12f, 0.12f, a});
+            m_hud.text("ENTER AGAIN TO DELETE", b + glm::vec2(width * 0.5f, 34.0f * s), 22.0f * s, Rgba::white(a), TextAlign::Center);
+        }
+        break;
+    }
     default: break;
+    }
+
+    // A note on the screen itself (the banners are hidden while it's in the hand).
+    for (auto it = phone.notifications().rbegin(); it != phone.notifications().rend(); ++it) {
+        const float at0 = it->at < 0.0f ? -it->at - 1.0f : it->at;
+        const float age = m_clock - at0;
+        if (age < 0.0f || age > 2.5f || screen == Screen::Call)
+            break;
+        const float fade = std::min(1.0f, (2.5f - age) / 0.4f) * a;
+        const glm::vec2 b(left - 6.0f * s, scrAt.y + 46.0f * s);
+        roundRect(m_hud, b, {width + 12.0f * s, 56.0f * s}, 14.0f * s, Rgba{0.1f, 0.1f, 0.12f, 0.92f * fade});
+        m_hud.text(it->title, b + glm::vec2(14.0f * s, 22.0f * s), 18.0f * s, Rgba::white(fade));
+        m_hud.setFont(1);
+        m_hud.text(clip(m_hud, it->text, width - 16.0f * s, 16.0f * s), b + glm::vec2(14.0f * s, 44.0f * s), 16.0f * s,
+                   Rgba::white(0.8f * fade));
+        m_hud.setFont(0);
+        break;
     }
 
     // What the keys do, under the phone.
@@ -575,10 +671,237 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
         hint = "ARROWS CHANGE   BACKSPACE BACK";
     else if (screen == Screen::Home)
         hint = "ARROWS   ENTER OPEN   BACKSPACE PUT AWAY";
+    else if (screen == Screen::Photo)
+        hint = phone.confirmingDelete() ? "ENTER DELETE   BACKSPACE KEEP" : "LEFT RIGHT BROWSE   ENTER DELETE   BACKSPACE BACK";
     else
         hint = "ARROWS   ENTER SELECT   BACKSPACE BACK";
     if (!hint.empty() && at.y + body.y + 30.0f * s < float(size.y))
         m_hud.shadowedText(hint, {at.x + body.x * 0.5f, at.y + body.y + 30.0f * s}, 18.0f * s, Rgba::white(0.85f * a), TextAlign::Center);
+}
+
+// ---- Photos on disk ------------------------------------------------------------------
+
+std::string clockText(float hour) { return clockTextImpl(hour); }
+
+std::string photoDirectory()
+{
+    namespace fs = std::filesystem;
+    if (const char* env = std::getenv("REDLINE_PHOTO_DIR"); env && *env)
+        return env;
+    // Beside the saves: %APPDATA%\Redline\Photos on Windows, ~/.config/redline/Photos elsewhere.
+    return (fs::path(story::saveDirectory()).parent_path() / "Photos").string();
+}
+
+std::string savePhoto(redline::image::Rgba image, PhoneView& view)
+{
+    namespace fs = std::filesystem;
+    if (image.empty())
+        return {};
+    const fs::path dir = photoDirectory();
+    std::error_code ec;
+    fs::create_directories(dir / "thumbs", ec);
+    if (ec) {
+        redline::log::warn("Photos: can't make " + dir.string() + " (" + ec.message() + ")");
+        return {};
+    }
+    // A name of its own: the real date and time, then a number if two land in one second.
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+#if defined(_WIN32)
+    localtime_s(&tm, &now);
+#else
+    localtime_r(&now, &tm);
+#endif
+    char stamp[64];
+    std::strftime(stamp, sizeof stamp, "Redline %Y-%m-%d %H-%M-%S", &tm);
+    std::string file = std::string(stamp) + ".jpg";
+    for (int n = 2; fs::exists(dir / file, ec); ++n)
+        file = std::string(stamp) + " (" + std::to_string(n) + ").jpg";
+    redline::image::Rgba thumb = redline::image::fit(image, PhoneView::kThumb, PhoneView::kThumb);
+    view.rememberThumbnail(file, thumb);
+    // JPEG encoding takes a few tens of milliseconds at 1080p: off the main thread. Written to a
+    // temporary name first so the gallery never reads half a file.
+    const std::string full = (dir / file).string(), small = (dir / "thumbs" / file).string();
+    std::thread([image = std::move(image), thumb = std::move(thumb), full, small]() {
+        const std::string part = full + ".part";
+        if (redline::image::writeJpeg(part, image, 92)) {
+            std::error_code e;
+            std::filesystem::rename(part, full, e);
+        }
+        redline::image::writeJpeg(small, thumb, 85);
+    }).detach();
+    return file;
+}
+
+void deletePhotoFiles(const std::string& file)
+{
+    namespace fs = std::filesystem;
+    if (file.empty() || file.find_first_of("/\\") != std::string::npos)
+        return;
+    std::error_code ec;
+    fs::remove(fs::path(photoDirectory()) / file, ec);
+    fs::remove(fs::path(photoDirectory()) / "thumbs" / file, ec);
+}
+
+// ---- The camera ----------------------------------------------------------------------
+
+void PhoneView::drawViewfinder(glm::ivec2 size, const Phone& phone, float s)
+{
+    const CameraState& cam = phone.camera();
+    const glm::vec2 full(float(size.x), float(size.y));
+    const Rgba white = Rgba::white(0.92f), soft = Rgba::white(0.55f);
+    // The thirds and the corner brackets.
+    for (int i = 1; i < 3; ++i) {
+        m_hud.line({full.x * float(i) / 3.0f, 0.0f}, {full.x * float(i) / 3.0f, full.y}, 1.0f, Rgba::white(0.16f));
+        m_hud.line({0.0f, full.y * float(i) / 3.0f}, {full.x, full.y * float(i) / 3.0f}, 1.0f, Rgba::white(0.16f));
+    }
+    const float inset = 46.0f * s, arm = 54.0f * s, th = 3.0f * s;
+    const glm::vec2 corners[4] = {{inset, inset}, {full.x - inset, inset}, {full.x - inset, full.y - inset}, {inset, full.y - inset}};
+    for (int c = 0; c < 4; ++c) {
+        const float dx = (c == 0 || c == 3) ? 1.0f : -1.0f, dy = c < 2 ? 1.0f : -1.0f;
+        m_hud.line(corners[c], corners[c] + glm::vec2(dx * arm, 0.0f), th, white);
+        m_hud.line(corners[c], corners[c] + glm::vec2(0.0f, dy * arm), th, white);
+    }
+    // The focus square in the middle (rear camera).
+    if (!cam.selfie) {
+        const glm::vec2 c = full * 0.5f;
+        const float h = 34.0f * s;
+        m_hud.frame(c - glm::vec2(h), glm::vec2(2.0f * h), 1.5f * s, Rgba{1.0f, 0.82f, 0.2f, 0.8f});
+    }
+
+    // Top: the mode, the filter and the zoom (or the pose).
+    const float top = 92.0f * s;
+    const char* filter = photoFilters()[size_t(std::clamp(cam.filter, 0, int(photoFilters().size()) - 1))].name;
+    std::string f = filter;
+    for (char& ch : f)
+        ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    m_hud.shadowedText(cam.selfie ? "SELFIE" : "PHOTO", {full.x * 0.5f, top}, 30.0f * s, Rgba{1.0f, 0.82f, 0.2f, 1.0f},
+                       TextAlign::Center);
+    m_hud.shadowedText("<  " + f + "  >", {full.x * 0.5f, top + 34.0f * s}, 24.0f * s, white, TextAlign::Center);
+    if (cam.selfie) {
+        std::string pose = selfiePoseName(cam.pose);
+        for (char& ch : pose)
+            ch = char(std::toupper(static_cast<unsigned char>(ch)));
+        m_hud.shadowedText("POSE: " + pose, {full.x - inset - 8.0f * s, top}, 24.0f * s, white, TextAlign::Right);
+    } else {
+        char z[16];
+        std::snprintf(z, sizeof z, "%.1fx", double(cam.zoom));
+        m_hud.shadowedText(z, {full.x - inset - 8.0f * s, top}, 28.0f * s, white, TextAlign::Right);
+    }
+
+    // Bottom: the shutter, the last photo, the flip.
+    const glm::vec2 shutter(full.x * 0.5f, full.y - 110.0f * s);
+    const float press = std::clamp(cam.sinceShot / 0.18f, 0.0f, 1.0f);
+    m_hud.ring(shutter, 40.0f * s, 5.0f * s, white);
+    m_hud.disc(shutter, (30.0f - 5.0f * (1.0f - press)) * s, Rgba::white(0.85f));
+    const glm::vec2 last(full.x * 0.5f - 190.0f * s, shutter.y - 32.0f * s);
+    if (!phone.photos().empty()) {
+        roundRect(m_hud, last - glm::vec2(3.0f * s), glm::vec2(70.0f * s), 10.0f * s, Rgba::white(0.9f));
+        if (!drawThumb(0, last, 64.0f * s, 1.0f))
+            m_hud.rect(last, glm::vec2(64.0f * s), Rgba{0.3f, 0.3f, 0.32f, 1.0f});
+    }
+    m_hud.disc({full.x * 0.5f + 190.0f * s, shutter.y}, 30.0f * s, Rgba{0.0f, 0.0f, 0.0f, 0.35f});
+    m_hud.shadowedText("F", {full.x * 0.5f + 190.0f * s, shutter.y + 10.0f * s}, 28.0f * s, white, TextAlign::Center);
+    m_hud.shadowedText(cam.selfie ? "REAR" : "SELFIE", {full.x * 0.5f + 190.0f * s, shutter.y + 56.0f * s}, 18.0f * s, soft,
+                       TextAlign::Center);
+    const std::string hint = cam.selfie ? "CLICK OR ENTER  SHOOT     LEFT RIGHT  FILTER     UP DOWN  POSE     MOUSE  ANGLE     BACKSPACE  CLOSE"
+                                        : "CLICK OR ENTER  SHOOT     LEFT RIGHT  FILTER     UP DOWN OR WHEEL  ZOOM     BACKSPACE  CLOSE";
+    m_hud.shadowedText(hint, {full.x * 0.5f, full.y - 30.0f * s}, 18.0f * s, Rgba::white(0.8f), TextAlign::Center);
+
+    // The shutter's flash, then "Saved".
+    if (cam.sinceShot < 0.16f)
+        m_hud.rect({0.0f, 0.0f}, full, Rgba::white(0.85f * (1.0f - cam.sinceShot / 0.16f)));
+    if (cam.sinceShot < 1.6f) {
+        const float fade = std::min(1.0f, (1.6f - cam.sinceShot) / 0.4f);
+        m_hud.shadowedText("SAVED TO PHOTOS", {full.x * 0.5f, shutter.y - 70.0f * s}, 22.0f * s, Rgba::white(fade), TextAlign::Center);
+    }
+}
+
+void PhoneView::rememberThumbnail(const std::string& file, redline::image::Rgba thumb)
+{
+    m_thumbs[file] = std::move(thumb);
+    m_atlasVersion = 0; // rebuild
+}
+
+const redline::image::Rgba& PhoneView::thumbnail(const std::string& file)
+{
+    auto it = m_thumbs.find(file);
+    if (it != m_thumbs.end())
+        return it->second;
+    namespace fs = std::filesystem;
+    redline::image::Rgba img;
+    if (!m_photoDir.empty()) {
+        img = redline::image::read((fs::path(m_photoDir) / "thumbs" / file).string());
+        if (img.empty()) { // no thumbnail on disk: make one from the photo (slower) and keep it
+            const redline::image::Rgba full = redline::image::read((fs::path(m_photoDir) / file).string());
+            if (!full.empty()) {
+                img = redline::image::fit(full, kThumb, kThumb);
+                std::error_code ec;
+                fs::create_directories(fs::path(m_photoDir) / "thumbs", ec);
+                redline::image::writeJpeg((fs::path(m_photoDir) / "thumbs" / file).string(), img, 85);
+            }
+        }
+        if (!img.empty() && (img.width != kThumb || img.height != kThumb))
+            img = redline::image::fit(img, kThumb, kThumb);
+    }
+    return m_thumbs.emplace(file, std::move(img)).first->second;
+}
+
+void PhoneView::updatePictures(redline::Renderer& renderer, const Phone& phone)
+{
+    const auto& photos = phone.photos();
+    const int n = int(photos.size());
+    // Which photos the screens want: the gallery's rows round the cursor (newest first), the one viewed.
+    int first = 0;
+    if (phone.screen() == Screen::Gallery || phone.screen() == Screen::Photo) {
+        const int cur = phone.screen() == Screen::Photo ? n - 1 - phone.viewedPhoto() : phone.cursor();
+        first = std::max(0, (cur / 3 - 3) * 3);
+    }
+    std::vector<std::string> want;
+    for (int slot = 0; slot < kThumbCols * kThumbRows && first + slot < n; ++slot)
+        want.push_back(photos[size_t(n - 1 - (first + slot))].file);
+    std::string view;
+    if (phone.screen() == Screen::Photo && phone.viewedPhoto() >= 0 && phone.viewedPhoto() < n)
+        view = photos[size_t(phone.viewedPhoto())].file;
+    if (m_atlasReady && m_atlasVersion == phone.photosVersion() && want == m_slotFiles && (view.empty() || view == m_viewFile)) {
+        m_firstThumb = first;
+        return;
+    }
+    redline::image::Rgba atlas;
+    atlas.width = kAtlasW;
+    atlas.height = kAtlasH;
+    atlas.pixels.assign(size_t(kAtlasW) * kAtlasH * 4, 255);
+    for (size_t i = 0; i < want.size(); ++i) {
+        const redline::image::Rgba& t = thumbnail(want[i]);
+        if (!t.empty())
+            redline::image::blit(atlas, t, uint32_t(i % kThumbCols) * kThumb, uint32_t(i / kThumbCols) * kThumb);
+    }
+    bool viewLoaded = true;
+    if (!view.empty() && !m_photoDir.empty()) {
+        const redline::image::Rgba full = redline::image::read((std::filesystem::path(m_photoDir) / view).string());
+        viewLoaded = !full.empty();
+        if (viewLoaded)
+            redline::image::blit(atlas, redline::image::fit(full, kViewW, kViewH), 0, kViewY);
+        else
+            redline::image::blit(atlas, redline::image::fit(thumbnail(view), kViewW, kViewH), 0, kViewY);
+    }
+    renderer.setOverlayPictures(atlas.width, atlas.height, atlas.pixels);
+    m_slotFiles = want;
+    // A photo just taken is still being written on its own thread: show its thumbnail and look again next frame.
+    m_viewFile = viewLoaded ? view : std::string();
+    m_firstThumb = first;
+    m_atlasVersion = phone.photosVersion();
+    m_atlasReady = true;
+}
+
+bool PhoneView::drawThumb(int slot, glm::vec2 at, float side, float alpha)
+{
+    if (!m_atlasReady || slot < 0 || slot >= int(m_slotFiles.size()))
+        return false;
+    const glm::vec2 uv0(float(slot % kThumbCols) * float(kThumb) / float(kAtlasW), float(slot / kThumbCols) * float(kThumb) / float(kAtlasH));
+    const glm::vec2 uv1 = uv0 + glm::vec2(float(kThumb) / float(kAtlasW), float(kThumb) / float(kAtlasH));
+    m_hud.picture(at, {side, side}, uv0, uv1, Rgba::white(alpha));
+    return true;
 }
 
 } // namespace sandbox::phone
