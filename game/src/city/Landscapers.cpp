@@ -264,7 +264,9 @@ void CityServices::stepLandscapers(const World& w, Crew& c, TrafficSystem& traff
         c.phaseTime += dt;
         if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && glm::length(flat(a->position) - 0.5f * (c.lawnA + c.lawnB)) < 40.0f)) {
             if (c.phaseTime > 300.0f) {
-                std::printf("[city] landscapers %u: never got to the yard, gave up\n", c.id);
+                std::printf("[city] landscapers %u: never got to the yard, gave up (at %.0f,%.0f speed %.1f, %.0f m from the yard)\n", c.id,
+                            double(a->position.x), double(a->position.z), double(a->speed),
+                            double(glm::length(flat(a->position) - 0.5f * (c.lawnA + c.lawnB))));
                 m_yardClaimed.erase(yardId);
                 c.phase = Crew::Phase::Leaving;
             }

@@ -2124,7 +2124,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
         // A car stopped across their way (on the crosswalk, double-parked, waiting on them):
         // walk round its nearer end instead of standing against its side (each waiting on the other).
-        if ((p.state == S::Walking || p.state == S::Crossing) && glm::length(want) > 0.3f)
+        // Officers and crews on foot too (a cruiser or a queue of traffic between them and the
+        // driver they've stopped): not the cars they're working at, only ones in their way.
+        if ((p.state == S::Walking || p.state == S::Crossing ||
+             (p.state == S::Responding && p.orders.hasGoal && glm::length(p.orders.goal - pos) > 2.5f)) &&
+            glm::length(want) > 0.3f)
             for (const TrafficObstacle& car : cars) {
                 if (car.person || glm::length(car.velocity) > 1.0f)
                     continue;
