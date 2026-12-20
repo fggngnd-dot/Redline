@@ -529,6 +529,36 @@ int main()
         ex.place = "Facade";
         check(story::writeSave(story::slotPath(5), sim, *places, story, ex), "story::writeSave");
         check(story::readSummary(5).place == "Facade", "story::readSummary");
+
+        // Golden saves: files written by earlier builds, kept in the repo. Every
+        // later build must still load them, so a change to any system's lines
+        // that would break old saves fails here first. (REDLINE_WRITE_GOLDEN=1
+        // rewrites golden-v3.sav from this run: only when adding a new golden.)
+        const std::string goldenDir = std::string(REDLINE_SOURCE_DIR) + "/tests/data/saves/";
+        if (const char* w = std::getenv("REDLINE_WRITE_GOLDEN"); w && *w == '1')
+            writeText(goldenDir + "golden-v3.sav", text);
+        {
+            std::printf("\n-- golden saves --\n");
+            Archive g;
+            std::string why;
+            const std::string gtext = readText(goldenDir + "golden-v3.sav");
+            check(readArchive(gtext, g, &why) == ReadStatus::Ok, "golden-v3.sav (S1-S3 build) reads", double(gtext.size()));
+            const LoadReport gr = reg.apply(g);
+            check(gr.tooOld.empty() && gr.tooNew.empty() && gr.unknown.empty(), "every block in it is still understood");
+            check(places->cash() == 304321, "its money", places->cash());
+            check(story.get("done.out") == 1, "its story");
+            check(sim.services().record().owed() == 250, "its unpaid ticket", sim.services().record().owed());
+            check(sim.combat().owned(combat::WeaponId::Pistol), "its pistol");
+            check(sim.city().impounded().size() == 1, "its impounded car", double(sim.city().impounded().size()));
+            check(stats().get("combat.kills") == 7.0 && seasons.startDay == 300.0f, "its stats and season clock");
+            check(session.timeOfDay == 2 && session.playSeconds > 776.0f, "its clock");
+
+            Archive v2;
+            const std::string v2text = readText(goldenDir + "golden-v2.sav");
+            check(readArchive(v2text, v2, &why) == ReadStatus::Ok && v2.isLegacy(), "golden-v2.sav (PR 52 build) reads");
+            reg.apply(v2);
+            check(places->cash() == 999 && story.get("done.calle26") == 1, "its money and story", places->cash());
+        }
     }
 
     fs::remove_all(dir);
