@@ -101,6 +101,7 @@ enum class ResponderLook {
     Landscaper, Landscaper2, // a lawn crew: lime hi-vis tees, work trousers or jeans, boots
     Soldier, Soldier2, SoldierFemale, // the Kaskaw National Guard (six stars): camouflage fatigues, tan boots
     Reporter, ReporterMale, CameraOp, // KSHY-7 Eyewitless News (city/NewsCrews.cpp): blazers for the reporters, black for the camera operator
+    WaterWorker, WaterWorker2, WaterWorkerFemale, // Dept. of Water Mismanagement (city/WaterCrews.cpp): yellow hi-vis over navy work clothes, boots
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }

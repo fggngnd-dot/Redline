@@ -71,6 +71,10 @@ private:
     // rises), the mast head; the camera on its tripod.
     std::unique_ptr<redline::Mesh> m_dish, m_mastBase, m_mastSection, m_mastHead, m_tripod, m_tvCamera;
     void drawNews(const Simulation& sim, float blend, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    // Burst water mains: the water boiling up, the sheet on the road, the trench and spoil, the
+    // steel plate; the crew's valve key.
+    std::unique_ptr<redline::Mesh> m_sheet, m_spout, m_trench, m_plate, m_valveKey, m_valveBox;
+    void drawWater(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
     std::unique_ptr<redline::Mesh> m_busRed, m_busAmber, m_stopArm, m_armLamp;
     std::unique_ptr<redline::Mesh> m_trailer, m_trailerGate, m_mower, m_trimmer, m_blower;
     void buildYardMeshes();

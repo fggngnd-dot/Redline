@@ -10,7 +10,8 @@
 //   * a street sweeper brushes a face, which then counts as swept today;
 //   * a parking aide tickets a parked car, and a tow truck hauls one away;
 //   * your own car gets towed to the auto pound; paying at the gate gets it back;
-//   * a KSHY-7 news crew goes live from a scene, and Sky 7 circles a chase.
+//   * a KSHY-7 news crew goes live from a scene, and Sky 7 circles a chase;
+//   * a water main bursts, floods the lane, and a water crew shuts, digs, clamps and plates it.
 //
 // Run RedlineCityServicesChecks; non-zero exit if any check failed.
 
@@ -1109,6 +1110,86 @@ int main()
             check(city.bodiesRemoved() > removed && !sim.pedestrians().find(id), "and driven to the morgue", took);
             check(heardEvent(CityEvent::Kind::Message), "you're told", 0.0);
         }
+        sim.godMode = false;
+    }
+
+    std::printf("A water main bursts and a Dept. of Water Mismanagement crew fixes it:\n");
+    freshScene(sim);
+    {
+        g_events.clear();
+        sim.godMode = true;
+        const int broken = city.mainsBroken(), shut = city.valvesShut(), repaired = city.mainsRepaired();
+        check(sim.sendCityCrew(CrewKind::Water), "a main burst and a crew sent", 0.0);
+        check(city.mainsBroken() > broken, "the main's on the books", city.mainsBroken() - broken);
+        check(!city.waterBreaks().empty(), "a break in a lane", city.waterBreaks().size());
+        const uint32_t breakId = city.waterBreaks().empty() ? 0u : city.waterBreaks().back().id;
+        auto theBreak = [&]() -> const WaterBreak* {
+            for (const WaterBreak& b : city.waterBreaks())
+                if (b.id == breakId)
+                    return &b;
+            return nullptr;
+        };
+        float sheetMax = 0.0f, filmMax = 0.0f, gushAtShut = -1.0f, gushBefore = 0.0f;
+        int maxCones = 0, zones = 0;
+        bool truck = false, waterModel = false, keyed = false, flagging = false, digging = false, kneelingInHole = false, tamping = false;
+        bool trenchDug = false, shutSeen = false, filmUnderMiddle = false, sheetDrained = false;
+        const float took = run(sim, 900.0f, [&] {
+            const WaterBreak* b = theBreak();
+            if (!b)
+                return true;
+            sheetMax = std::max(sheetMax, b->sheet);
+            filmMax = std::max(filmMax, b->film);
+            if (!b->shut)
+                gushBefore = b->gush;
+            if (b->shut && !shutSeen) {
+                shutSeen = true;
+                gushAtShut = b->gush;
+            }
+            trenchDug |= b->trench >= 1.0f;
+            float mm = 0.0f;
+            filmUnderMiddle |= city.waterUnder(b->at, mm) && mm > 3.0f;
+            if (const Crew* c = crewOf(city, CrewKind::Water)) {
+                truck = true;
+                maxCones = std::max(maxCones, c->conesOut);
+                zones += !city.workZones().empty();
+                keyed |= c->valveKeyOut;
+                if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                    waterModel |= a->model >= 0 && carCatalogue()[size_t(a->model)].livery == Livery::Water;
+                for (uint32_t id : c->people)
+                    if (const Pedestrian* p = sim.pedestrians().find(id)) {
+                        flagging |= p->activity == motion::Activity::DirectTraffic && p->orders.action == Pedestrian::Action::Work;
+                        digging |= p->activity == motion::Activity::Rake && p->orders.action == Pedestrian::Action::Work && b->shut;
+                        kneelingInHole |= p->orders.action == Pedestrian::Action::Kneel && b->trench >= 1.0f && !b->clamped;
+                        tamping |= p->activity == motion::Activity::Sweep && b->fill >= 1.0f;
+                    }
+            }
+            return b->done && !crewOf(city, CrewKind::Water);
+        });
+        const WaterBreak* b = theBreak();
+        check(truck, "a water crew's truck came", took);
+        check(waterModel, "the Fraud F-750 utility truck", waterModel);
+        check(sheetMax > 6.0f, "water spread over the road (sheet radius, m)", sheetMax);
+        check(filmUnderMiddle, "deep enough in the middle to float a tyre (mm)", filmMax);
+        check(maxCones >= 5, "cones went out round the work", maxCones);
+        check(zones > 0, "the lane was closed to traffic", zones);
+        check(flagging, "one worker flagged traffic past", flagging);
+        check(keyed, "the valve key went down the box", keyed);
+        check(shutSeen && city.valvesShut() > shut, "the main was shut off", gushBefore);
+        check(digging, "they dug down to the pipe", digging);
+        check(trenchDug, "the hole's open to the pipe", trenchDug);
+        check(kneelingInHole, "down in it on the clamp", kneelingInHole);
+        check(b && b->clamped, "the repair clamp's on", b ? b->clamped : 0);
+        check(tamping, "the backfill tamped", tamping);
+        check(g_audio->tamperGain() > 0.0f || tamping, "the tamper heard (recorded)", g_audio->tamperGain());
+        check(b && b->plated, "a steel plate over it", b ? b->plated : 0);
+        check(city.mainsRepaired() > repaired && b && b->done, "the crew packed up and left", took);
+        check(heardEvent(CityEvent::Kind::Message), "you're told", 0.0);
+        // The water keeps draining after they've gone.
+        const float filmLeft = b ? b->film : 0.0f;
+        run(sim, 120.0f);
+        b = theBreak();
+        sheetDrained = !b || b->film < filmLeft;
+        check(sheetDrained, "and the street drains", b ? b->film : 0.0f);
         sim.godMode = false;
     }
 

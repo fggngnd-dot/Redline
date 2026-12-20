@@ -94,6 +94,22 @@ Camera, news, social apps, rideshare and car delivery come in later milestones.
 ![Texting Ma on the Plumm Ego: two quick replies to pick from](docs/screenshots/phone-texts.jpg)
 ![On a call: Teo holds the phone to his ear and keeps walking](docs/screenshots/phone-call.jpg)
 
+## Burst water mains and the Dept. of Water Mismanagement
+
+Now and then (about once every three game hours near you) a century-old main lets go under a
+lane: water boils up through the asphalt and spreads in a sheet over the road, deep enough in the
+middle to float a tyre at speed (the same hydroplaning as a storm's standing water). Traffic
+creeps round it. A Dept. of Water Mismanagement crew comes in a utility truck: one worker cones
+the lane off and flags traffic past, one finds the valve box at the kerb and shuts the main with a
+long valve key (twenty-odd turns), and once the water's off the two on the pipe dig down to it,
+bolt a repair clamp over the split, backfill the hole, tamp it (a recording made at a real main
+repair) and drop a steel road plate over it. The plate stays. The street drains over the next few
+minutes.
+
+Dev menu: CITY SERVICES, "Burst a water main". Sandbox: `--water-main FRAME`, `--water-skip S`,
+`--water-cam D A H`. Checked by RedlineCityServicesChecks (the sheet, the tyre-floating depth, the
+cones and the lane closure, the valve, the dig, the clamp, the plate, the drain).
+
 ## KSHY-7 Eyewitless News: a news crew at the scene
 
 When something near you is big enough (engines working a fire, two squads on a shooting, a bad

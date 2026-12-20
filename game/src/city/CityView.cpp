@@ -325,8 +325,109 @@ CityView::CityView()
             m_tvCamera = upload(mb.data());
         }
     }
+    {
+        // A burst main. The sheet of water on the road: a thin dark mirror disc (unit radius).
+        // The spout: lumps of white water (unit size, scaled by the gush). The trench: a dark
+        // rectangular hole with ragged asphalt edges (2.6 x 1.6 m, +Z along the lane); the spoil
+        // beside it is the sites' dirt heap. The plate: a steel road plate 2.4 x 1.8 m, 25 mm, with
+        // the cold-patch ramp the crew tamps round its edges. The valve key: a 1.5 m T-bar; the
+        // valve box: a round cast-iron lid in the sidewalk.
+        const glm::vec3 water{0.10f, 0.13f, 0.15f}, foam{0.86f, 0.90f, 0.93f}, dark{0.03f, 0.03f, 0.032f}, steel{0.33f, 0.34f, 0.36f};
+        {
+            MeshBuilder mb;
+            mb.cylinder({0.0f, 0.0f, 0.0f}, 1.0f, 0.008f, water, Material::CarGlass, 28);
+            m_sheet = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.ellipsoid({0.0f, 0.5f, 0.0f}, {0.55f, 0.5f, 0.55f}, foam, Material::Plain, 12, 8);
+            mb.ellipsoid({0.1f, 0.95f, -0.05f}, {0.32f, 0.35f, 0.32f}, foam, Material::Plain, 10, 6);
+            mb.ellipsoid({-0.12f, 1.25f, 0.08f}, {0.2f, 0.25f, 0.2f}, foam, Material::Plain, 8, 6);
+            m_spout = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.box({-0.8f, -0.012f, -1.3f}, {0.8f, 0.0f, 1.3f}, dark, Material::Plain);
+            for (int k = 0; k < 10; ++k) {
+                const float t = float(k) / 10.0f * 6.2831853f;
+                const glm::vec3 at{std::sin(t) * 0.9f, 0.0f, std::cos(t) * 1.4f};
+                mb.box(at + glm::vec3(-0.08f, 0.0f, -0.07f), at + glm::vec3(0.08f, 0.03f, 0.07f), {0.2f, 0.19f, 0.18f}, Material::Plain);
+            }
+            m_trench = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.box({-0.9f, 0.0f, -1.2f}, {0.9f, 0.025f, 1.2f}, steel, Material::Metal);
+            mb.box({-1.1f, 0.0f, -1.4f}, {1.1f, 0.012f, 1.4f}, {0.05f, 0.05f, 0.052f}, Material::Plain); // the cold-patch ramp round it
+            m_plate = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.cylinder({0.0f, 0.75f, 0.0f}, 0.016f, 1.5f, steel, Material::Metal, 8);
+            mb.box({-0.22f, 1.48f, -0.016f}, {0.22f, 1.512f, 0.016f}, steel, Material::Metal);
+            m_valveKey = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.cylinder({0.0f, 0.006f, 0.0f}, 0.11f, 0.012f, {0.12f, 0.11f, 0.1f}, Material::Metal, 14);
+            m_valveBox = upload(mb.data());
+        }
+    }
     buildYardMeshes();
     buildWinterMeshes();
+}
+
+// Burst water mains and the crews on them.
+void CityView::drawWater(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out)
+{
+    (void)blend;
+    const World& w = sim.world();
+    const CityServices& cs = sim.city();
+    const glm::vec2 eye{viewPos.x, viewPos.z};
+    for (const WaterBreak& b : cs.waterBreaks()) {
+        if (glm::length(b.at - eye) > 220.0f)
+            continue;
+        const float y = std::max(0.0f, w.groundHeight(b.at));
+        const glm::vec3 at{b.at.x, y, b.at.y};
+        const glm::mat3 r = yawMat(b.yaw);
+        if (b.sheet > 0.5f && b.film > 0.0f)
+            out.push_back({m_sheet.get(), glm::mat3(glm::vec3(b.sheet, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, b.sheet * 0.85f)), at + glm::vec3(0.0f, 0.012f, 0.0f)});
+        if (b.gush > 0.02f && !b.plated) {
+            // Boiling up: a few lumps of white water at the break, pulsing.
+            for (int i = 0; i < 3; ++i) {
+                const float ph = time * 3.1f + float(i) * 2.1f;
+                const float s = b.gush * (0.55f + 0.2f * std::sin(ph)) * (i == 0 ? 1.0f : 0.6f);
+                const glm::vec3 off = r * glm::vec3(float(i - 1) * 0.35f, 0.0f, std::sin(ph * 0.7f) * 0.2f);
+                out.push_back({m_spout.get(), glm::mat3(s), at + off});
+            }
+        }
+        if (b.trench > 0.02f && !b.plated) {
+            // The hole opening up (its lip ragged), the spoil heaped beside it, going back in as they fill.
+            const float open = std::clamp(b.trench, 0.0f, 1.0f) * (1.0f - 0.9f * std::clamp(b.fill, 0.0f, 1.0f));
+            const float sz = std::sqrt(std::clamp(b.trench, 0.0f, 1.0f));
+            out.push_back({m_trench.get(), r * glm::mat3(glm::vec3(sz, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, sz)), at + glm::vec3(0.0f, 0.015f, 0.0f)});
+            if (open > 0.05f)
+                out.push_back({m_dirt.get(), glm::mat3(1.2f + 1.6f * open), at + r * glm::vec3(0.0f, 0.0f, 2.2f)});
+        }
+        if (b.plated)
+            out.push_back({m_plate.get(), r, at + glm::vec3(0.0f, 0.004f, 0.0f)});
+    }
+    // The crews: cones, the valve box and the key while it's being turned.
+    for (const auto& c : cs.crews()) {
+        if (c->kind != CrewKind::Water)
+            continue;
+        for (int i = 0; i < c->conesOut && i < int(c->coneSpots.size()); ++i) {
+            const glm::vec2 p = c->coneSpots[size_t(i)];
+            if (glm::length(p - eye) < 150.0f)
+                out.push_back({m_cone.get(), yawMat(float(i) * 0.9f), glm::vec3(p.x, std::max(0.0f, w.groundHeight(p)), p.y)});
+        }
+        if (glm::length(c->valveAt - eye) < 120.0f) {
+            const glm::vec3 box{c->valveAt.x, std::max(0.0f, w.groundHeight(c->valveAt)), c->valveAt.y};
+            out.push_back({m_valveBox.get(), glm::mat3(1.0f), box});
+            if (c->valveKeyOut)
+                out.push_back({m_valveKey.get(), yawMat(time * 1.3f) * glm::mat3_cast(glm::angleAxis(0.12f, glm::vec3(1, 0, 0))), box - glm::vec3(0.0f, 0.3f, 0.0f)});
+        }
+    }
 }
 
 // KSHY-7's live truck: the dish and the mast on the roof (the mast telescopes up on scene),
@@ -908,6 +1009,7 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
 
     drawBusesAndYards(sim, blend, viewPos, time, out);
     drawNews(sim, blend, viewPos, out);
+    drawWater(sim, blend, viewPos, time, out);
     drawWinter(sim, blend, viewPos, time, out);
 
     // Rats, their burrows, and the baiter's bait.

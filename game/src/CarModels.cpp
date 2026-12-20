@@ -522,6 +522,16 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 9600.0f;
         list.push_back(d);
     }
+    { // The Dept. of Water Mismanagement's crew truck (city/WaterCrews.cpp): the same medium-duty
+      // cab with the utility body and no boom (valve keys, pumps and repair clamps ride in the compartments).
+        CarDesign d = rollback;
+        d.make = "Fraud";
+        d.model = "F-750 Utility";
+        d.livery = Livery::Water;
+        d.chromeTrim = false;
+        d.physics.mass = 9200.0f;
+        list.push_back(d);
+    }
     { // Animal Scare & Control: a box van, kennel compartments down both sides of the box.
         CarDesign d;
         for (const CarDesign& e : list)
@@ -2154,6 +2164,8 @@ const glm::vec3 kBuildYellow{0.93f, 0.68f, 0.05f}, kMixRed{0.72f, 0.06f, 0.05f};
 const glm::vec3 kExamSilver{0.62f, 0.64f, 0.67f}, kMailBlue{0.07f, 0.16f, 0.42f}, kMailRed{0.78f, 0.08f, 0.10f};
 // KSHY-7's red swoosh and blue band.
 const glm::vec3 kNewsRed{0.80f, 0.05f, 0.07f}, kNewsBlue{0.04f, 0.14f, 0.45f};
+// The water department's light blue.
+const glm::vec3 kWaterBlue{0.20f, 0.52f, 0.80f};
 
 // Paints the scheme into the body's own vertices (paint is the vertex colour
 // times the instance's paint, which is white for these).
@@ -2222,6 +2234,10 @@ void paintLivery(MeshData& m, const CarDesign& d)
         case Livery::Utility:
             if (side && p.y > belt - 0.30f && p.y < belt - 0.20f)
                 c = kComEdyNavy;
+            break;
+        case Livery::Water:
+            if (side && p.y > belt - 0.34f && p.y < belt - 0.18f)
+                c = kWaterBlue;
             break;
         case Livery::Coroner:
             if (side && p.y > belt - 0.24f && p.y < belt - 0.20f)
@@ -2563,9 +2579,9 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
             for (float z : {-half + 0.25f, zFront})
                 out.physics.hullPoints.push_back({x, 2.05f, z});
     }
-    if (d.livery == Livery::Utility) {
+    if (utilityBodyLivery(d.livery)) {
         // The utility body: white tool compartments down both sides, a flat deck between them,
-        // the boom's turret pedestal at the back and its rest over the cab.
+        // and for ComEdy's the boom's turret pedestal at the back and its rest over the cab.
         const float zFront = half - d.backlightBase - 0.2f, zBack = -half - 0.02f;
         const float floorY = 1.20f, boxY = 2.05f;
         const glm::vec3 white{0.95f, 0.95f, 0.94f}, steel{0.30f, 0.30f, 0.31f};
@@ -2584,13 +2600,23 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
                            Material::Metal);
                 }
         }
-        // Turret pedestal (the game draws the turret, booms and bucket on top of it).
-        const float tz = zBack + 1.3f;
-        mb.box({-0.45f, floorY, tz - 0.45f}, {0.45f, 2.55f, tz + 0.45f}, white, Material::Paint);
-        // The boom rest over the cab, and the outrigger housings under the back.
-        mb.box({-0.08f, 2.05f, zFront - 0.10f}, {0.08f, 3.05f, zFront + 0.05f}, steel, Material::Metal);
-        mb.box({-0.35f, 2.95f, zFront - 0.10f}, {0.35f, 3.05f, zFront + 0.05f}, steel, Material::Metal);
-        mb.box({-hw + 0.1f, 0.45f, zBack + 0.35f}, {hw - 0.1f, 0.65f, zBack + 0.75f}, black, Material::Plain);
+        if (d.livery == Livery::Utility) {
+            // Turret pedestal (the game draws the turret, booms and bucket on top of it).
+            const float tz = zBack + 1.3f;
+            mb.box({-0.45f, floorY, tz - 0.45f}, {0.45f, 2.55f, tz + 0.45f}, white, Material::Paint);
+            // The boom rest over the cab, and the outrigger housings under the back.
+            mb.box({-0.08f, 2.05f, zFront - 0.10f}, {0.08f, 3.05f, zFront + 0.05f}, steel, Material::Metal);
+            mb.box({-0.35f, 2.95f, zFront - 0.10f}, {0.35f, 3.05f, zFront + 0.05f}, steel, Material::Metal);
+            mb.box({-hw + 0.1f, 0.45f, zBack + 0.35f}, {hw - 0.1f, 0.65f, zBack + 0.75f}, black, Material::Plain);
+        } else {
+            // The water crew's: a pipe rack over the deck with a few lengths of pipe and a valve key on it.
+            const float ty = boxY + 0.05f;
+            for (float z : {zBack + 0.4f, zFront - 0.4f})
+                mb.box({-hw + 0.1f, floorY, z - 0.04f}, {hw - 0.1f, ty + 0.2f, z + 0.04f}, steel, Material::Metal);
+            for (float x : {-0.5f, -0.15f, 0.25f})
+                mb.box({x - 0.07f, ty + 0.05f, zBack + 0.2f}, {x + 0.07f, ty + 0.19f, zFront - 0.2f}, {0.25f, 0.27f, 0.30f}, Material::Metal);
+            mb.box({0.55f, ty + 0.05f, zBack + 0.2f}, {0.59f, ty + 0.09f, zFront - 0.2f}, {0.9f, 0.6f, 0.1f}, Material::Metal); // the valve key
+        }
         for (float x : {-hw, hw})
             for (float z : {zBack, zFront})
                 out.physics.hullPoints.push_back({x, boxY, z});
