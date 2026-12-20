@@ -65,6 +65,12 @@ public:
     // pressure drops below what any pane survives start breaking as the
     // shock reaches them.
     void blast(const glm::vec3& centre, float tntKg);
+    // Something solid going through the glass right here: a bullet (radius
+    // ~0), a bat, a car or a body through a shop window (a metre or two).
+    // Breaks every intact pane within `radius` of `point` (and no further than
+    // ~0.4 m off its plane), at once. `from` is where it came from (for the
+    // shards and the sound). Returns the panes broken.
+    int strike(const glm::vec3& point, float radius, const glm::vec3& from);
     // Moves shock fronts on (within a time budget), and patches things up
     // out of sight of `viewer`.
     void step(float dt, const glm::vec3& viewer);

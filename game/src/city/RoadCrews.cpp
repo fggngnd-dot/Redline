@@ -743,7 +743,11 @@ void CityServices::stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, P
         goTo(*p, kennel, 1.1f, 0.4f);
         p->orders.hasFace = false;
         doing(*p, Pedestrian::Action::None);
-        if (near(*p, kennel, 0.6f)) {
+        // (Hemmed in by the van and the dog a step or two short of the back door: load from there.)
+        if (near(*p, kennel, 0.6f) || (j.time > 40.0f && near(*p, kennel, 6.0f))) {
+            if (!near(*p, kennel, 0.6f))
+                std::printf("[city] %s %u: couldn't get right up to the kennel, loading from %.1f m\n", crewName(c.kind), c.id,
+                            double(glm::length(flat(p->position) - kennel)));
             j.stage = Load2;
             j.time = 0.0f;
         }

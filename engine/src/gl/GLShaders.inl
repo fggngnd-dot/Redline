@@ -1966,6 +1966,20 @@ void main()
         texAO = mix(texAO, 1.0, cover * 0.5);
         wet *= 1.0 - cover;
     }
+    // Winter S6: people out in falling snow wear a dusting of it on their
+    // shoulders, hats and sleeves (stuck to the cloth, not the world, so it
+    // walks with them); they shake off what builds up, so it follows the
+    // snowfall now rather than piling up.
+    if (vNoSnow > 0.5 && vMaterial == MAT_PLAIN && !pane && uSnow.x > 0.03 && uSnow.w > 0.3 && N.y > 0.3 &&
+        !any(greaterThan(indoorLight(P), vec3(0.0)))) {
+        float fall = smoothstep(0.03, 1.2, uSnow.x) * smoothstep(0.3, 0.8, uSnow.w);
+        float flakes = valueNoise(vUV * 90.0) * 0.6 + valueNoise(vUV * 23.0) * 0.4;
+        float dust = smoothstep(0.35, 0.85, N.y) * smoothstep(0.75 - 0.45 * fall, 0.95 - 0.3 * fall, flakes) * fall;
+        albedo = mix(albedo, vec3(0.86, 0.88, 0.92), dust);
+        roughness = mix(roughness, 0.7, dust);
+        mirror *= 1.0 - dust;
+        wet *= 1.0 - dust;
+    }
     // Wild grass sinks into deep snow.
     if (grassDraw && uSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, uSnow.y)) discard;
     // While it rains, drops ring the water lying on flat ground (strongest in puddles).
