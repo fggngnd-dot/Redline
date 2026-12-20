@@ -2079,7 +2079,7 @@ void Simulation::applyFight(const fight::FightEvents& ev)
             // Light blows are shrugged off on the feet (Teo is tough); proper ones rock him.
             if (h.gun)
                 m_player->shot(hit, h.zone == 0 || h.zone == 3); // same rules as police fire
-            else if (h.damage > 6.0f || glm::length(h.impulse) > 70.0f)
+            else if (!h.held && (h.damage > 6.0f || glm::length(h.impulse) > 70.0f))
                 m_player->stagger(hit);
         }
     }

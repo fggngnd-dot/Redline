@@ -1988,6 +1988,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     p.stateTime = 0.0f;
                     if (p.role != Pedestrian::Role::Civilian) {
                         p.state = S::Responding;
+                    } else if (p.inFight) {
+                        p.state = S::Fighting; // back on their feet and back into it
                     } else {
                         p.state = S::Fleeing;
                         p.panicHops = 2; // back on their feet and off: no fresh wave of panic for others

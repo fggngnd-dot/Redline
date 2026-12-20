@@ -35,6 +35,8 @@ add_library(RedlineGame STATIC
     src/fight/FightSystem.cpp
     src/fight/FightSystem.h
     src/fight/Styles.cpp
+    src/fight/Impact.cpp
+    src/fight/Impact.h
     src/fight/Styles.h
     src/fight/FightView.cpp
     src/fight/FightView.h
