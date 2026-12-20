@@ -38,6 +38,7 @@
 #include <iosfwd>
 #include <memory>
 #include <string>
+#include <map>
 #include <vector>
 
 namespace sandbox {
@@ -158,7 +159,25 @@ public:
     static constexpr float kDeflagrationGlass = 0.08f;
     void carImpact(const glm::vec3& point, float speed, float mass, const glm::vec3& direction);
     // A bullet: chips at whatever it hits (only on buildings already awake).
-    void bulletHit(const glm::vec3& point, const glm::vec3& direction, float damage);
+    // A round landing at `point`: holes the glass it went through, knocks at a
+    // standing breakable's chunk, and a long burst into one spot of a house
+    // (about 20 rifle rounds within a metre and a half, inside 20 s) wakes it
+    // so the wall can come apart. `from` is the muzzle.
+    void bulletHit(const glm::vec3& point, const glm::vec3& direction, float damage, const glm::vec3& from = glm::vec3(0.0f));
+    static constexpr float kBurstWakeDamage = 560.0f;
+    // Storm hook (the weather thread's StormDamage calls it along a tornado's
+    // track, a few times a second): wind of `windSpeed` m/s over a circle of
+    // `radius` round `centre`, turning counter-clockwise about it (a
+    // tornado's) plus `translation` (the storm's own motion). By EF scale:
+    // under EF1 (38 m/s) only glass goes; EF1 lifts roof sheathing; EF2 (49)
+    // takes roofs off; EF3 (60) brings walls down; EF4 (74) and up level the
+    // house. Wrecks become construction sites by themselves. Each house is hit
+    // at most once every 2 s. Returns houses woken this call.
+    int windDamage(const glm::vec3& centre, float radius, float windSpeed, const glm::vec3& translation = glm::vec3(0.0f));
+    // Boxes the static world no longer has (street furniture knocked off its
+    // base, see PropKnocks) though the chunk's collision may still be being
+    // rebuilt: nothing touches the static world inside them. Set between steps.
+    std::vector<std::pair<glm::vec3, glm::vec3>> ghostBoxes;
     // Dev menu / tests: wake the breakable building nearest `point` (within
     // `reach` m of its footprint) and knock out its ground floor's walls on
     // the side facing `point` (fraction 0..1 of them). Index or -1.
@@ -247,6 +266,16 @@ private:
     std::unique_ptr<GlassSystem> m_glass;
     BlastMarks m_marks;
     std::vector<LiveStructure> m_live;
+    // Where sustained gunfire has been pouring into one bit of a standing
+    // house (no structure awake yet): enough of it in one spot wakes it.
+    struct BulletSpot {
+        glm::vec3 point{0.0f};
+        float damage = 0.0f;
+        float age = 0.0f;
+    };
+    std::vector<BulletSpot> m_bulletSpots;
+    std::map<uint64_t, float> m_windHit; // lot seed -> m_windClock when the wind last worked on it
+    float m_windClock = 0.0f;
     std::vector<Piece> m_pieces;
     std::vector<DestructionEvent> m_events;
     std::vector<redline::ChunkCoord> m_rebuilds;

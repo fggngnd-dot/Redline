@@ -215,3 +215,7 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # boats with the real signal sequence, traffic waiting at the gates.
 add_executable(RedlineInfraChecks InfraChecks.cpp)
 target_link_libraries(RedlineInfraChecks PRIVATE RedlineGame)
+
+# Winter S6: breath, winter dress and Teo's body in the cold.
+add_executable(RedlineColdChecks ColdChecks.cpp)
+target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
