@@ -186,6 +186,17 @@ SOUNDS = [
     # outboard heard from the bank, one aboard at full chat, a fishing boat ticking over,
     # a marine diesel, a jet ski), the water against the hull, splashes, a swimmer,
     # a lake heard from under the surface
+    # Bicycles (fleet F1): the freewheel ticking while coasting (a wheel spun up and left to run), the chain and
+    # hub under pedalling (an old MTB upside down, cranked by hand), tyres and wind on a fast ride, a skid on
+    # concrete, bells, the kickstand going down and coming up, and a bike going down on the road.
+    ('bikes/freewheel', 'loop', [T(274481, 0.0, 2.0)]),
+    ('bikes/chain', 'loop', [T(380288, 8.0, 24.0)]),
+    ('bikes/roll', 'loop', [T(160158, 36.0, 48.0)]),
+    ('bikes/skid', 'hit', [T(185346, 0.0, 1.18)]),
+    ('bikes/bell', 'hit', [T(383602, 0.0, 2.9), T(328824, 0.3, 3.28), T(546371, 0.08, 2.35)]),
+    ('bikes/kickstand', 'hit', [T(78978, 0.75, 2.0)]),
+    ('bikes/kickstand_up', 'hit', [T(78978, 4.3, 5.6)]),
+    ('bikes/crash', 'hit', [T(534161), T(534157), T(534156), T(78483, 0.1, 3.8)]),
     ('boats/outboard', 'loop', [T(690161, 60.0, 100.0)]),
     ('boats/outboard_onboard', 'loop', [T(637744, 10.0, 50.0)]),
     ('boats/idle', 'loop', [T(451396, 3.0, 33.0)]),

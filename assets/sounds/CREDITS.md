@@ -338,6 +338,18 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | phone/shutter | [350d shutter.wav](https://freesound.org/people/xef6/sounds/61059/) | xef6 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/tap | [Finger Tapping Phone](https://freesound.org/people/jentlemen/sounds/704862/) | jentlemen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/vibrate | [phone vibrate.wav](https://freesound.org/people/lartti/sounds/529979/) | lartti | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/freewheel | [bike-wheel-free-looped.flac](https://freesound.org/people/yurkobb/sounds/274481/) | yurkobb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/chain | [bicycle forward movement](https://freesound.org/people/dawidwmika/sounds/380288/) | dawidwmika | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/roll | [Fast bicycle ride 3](https://freesound.org/people/unfa/sounds/160158/) | unfa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/skid | [bike-skid.wav](https://freesound.org/people/gerfaut83/sounds/185346/) | gerfaut83 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/bell | [bicycle-bell_09.wav](https://freesound.org/people/newagesoup/sounds/383602/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/bell | [bicycle_bell_03.wav](https://freesound.org/people/magedu/sounds/328824/) | magedu | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| bikes/bell | [Bicycle Bell.wav](https://freesound.org/people/PanosA/sounds/546371/) | PanosA | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/kickstand, bikes/kickstand_up | [Kickstand.wav](https://freesound.org/people/RoofDog/sounds/78978/) | RoofDog | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [bicycle crash 5.wav](https://freesound.org/people/bouncyballblue/sounds/534161/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [bicycle crash 3.wav](https://freesound.org/people/bouncyballblue/sounds/534157/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [bicycle crash 4.wav](https://freesound.org/people/bouncyballblue/sounds/534156/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [Bike_Wreck.wav](https://freesound.org/people/1sticky8/sounds/78483/) | 1sticky8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -390,3 +402,24 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | birds/heron | [grey heron calls at night on lake](https://freesound.org/people/Garuda1982/sounds/645157/) | Garuda1982 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | birds/ostrich | [Ratites - Ostrich; Snort, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/867550/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | birds/ostrich | [Ratites - Ostrich; Male, Single](https://freesound.org/people/TheKingOfGeeks360/sounds/846529/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/click | [Flashlight Switch Click](https://freesound.org/people/Ralph0o7/sounds/690300/) | Ralph0o7 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/click | [Small_Flashlight_Click_on_Fast.wav](https://freesound.org/people/Rudmer_Rotteveel/sounds/502506/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/click | [flashlightClick](https://freesound.org/people/quetum/sounds/770346/) | quetum | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/shutter | [Leica_M11_Shutter_burst_dry_sound](https://freesound.org/people/TSP-Talk/sounds/720702/) | TSP-Talk | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/shutter | [DSLR Camera Click](https://freesound.org/people/akonze/sounds/157812/) | akonze | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/zoom | [Zoom Camera](https://freesound.org/people/sheepfilms/sounds/154795/) | sheepfilms | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/zipper | [zipper closing.wav](https://freesound.org/people/hmilleo/sounds/412551/) | hmilleo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/zipper | [Opening & closing zipper on a bag](https://freesound.org/people/randbsoundbites/sounds/829758/) | randbsoundbites | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/cloth | [Cloth Rustle 3.wav](https://freesound.org/people/zazz.sound.design/sounds/435289/) | zazz.sound.design | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/latex | [Rubber Mask Stretch, Wet.wav](https://freesound.org/people/bmacphail/sounds/569533/) | bmacphail | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/phones | [RemovingHeadphones.wav](https://freesound.org/people/tabiCATcreations/sounds/415784/) | tabiCATcreations | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/lighter | [Zippo lighter open & close #2](https://freesound.org/people/RSSC/sounds/838151/) | RSSC | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/lighter | [Zippo Strike Close](https://freesound.org/people/magnuscarlssen/sounds/700894/) | magnuscarlssen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/equip | [Tool Belt.wav](https://freesound.org/people/emmanuel_rojas/sounds/635880/) | emmanuel_rojas | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/raise | [Binoculars and dangling strap - Foley](https://freesound.org/people/khenshom/sounds/481078/) | khenshom | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/beep | [Digital watch beep](https://freesound.org/people/cb9382/sounds/875010/) | cb9382 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/switch | [Toggle switch On Off](https://freesound.org/people/cookies+policy/sounds/556636/) | cookies+policy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/switch | [Toggle Switch](https://freesound.org/people/pillwave/sounds/423957/) | pillwave | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/velcro | [Velcro Pull 01](https://freesound.org/people/Rudmer_Rotteveel/sounds/536231/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/wrapper | [candyWrapper](https://freesound.org/people/MrFossy/sounds/590221/) | MrFossy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/bag | [Fast_pickup_duffel_bag.wav](https://freesound.org/people/Ferguido/sounds/272484/) | Ferguido | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
