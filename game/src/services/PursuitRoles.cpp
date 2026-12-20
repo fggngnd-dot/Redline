@@ -199,7 +199,8 @@ void EmergencyServices::stepChaseRoles(const World& w, TrafficSystem& traffic, c
                 ++newFields;
             }
             // On lights and siren a car beats the plain drive time a little.
-            const float eta = traffic.driveTime(w, *c.a, j->centre) * 0.9f;
+            // (Never better than straight there at 15 m/s: the grid estimate is rough close by.)
+            const float eta = std::max(traffic.driveTime(w, *c.a, j->centre) * 0.9f, glm::length(j->centre - c.at) / 15.0f);
             if (eta + 4.0f > j->eta)
                 continue;
             ServiceUnit& u = *c.u;
@@ -304,14 +305,20 @@ bool EmergencyServices::chaseRoleDrives(const World& w, TrafficSystem& traffic, 
             return false;
         }
         const float toWait = glm::length(u.roleWait - carAt);
-        if (a.hold || (a.orders.parkAcross && toWait < 4.0f)) {
+        // Pulled up at the mouth of the side street (or parked): waiting.
+        if (a.hold || toWait < 10.0f) {
+            if (!a.orders.parkAcross && !a.hold) {
+                a.orders.parkAcross = true;
+                a.orders.parkAt = u.roleWait;
+                a.orders.parkYaw = u.roleWaitYaw;
+            }
             if (!u.roleInPlace) {
                 u.roleInPlace = true;
                 ++m_chaseStats.inPlace;
             }
             return true; // waiting, engine running
         }
-        if (toWait < 24.0f || a.orders.parkAcross) {
+        if (a.orders.parkAcross) {
             if (!a.orders.parkAcross) {
                 a.orders.parkAcross = true;
                 a.orders.parkAt = u.roleWait;
