@@ -214,3 +214,9 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # Winter S6: breath, winter dress and Teo's body in the cold.
 add_executable(RedlineColdChecks ColdChecks.cpp)
 target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
+
+# Teo's equipment: the catalogue, the kit and its saves, binoculars ranging and
+# tagging, the camera, the flashlight's strobe, the lighter, first aid, worn
+# things, every hold's grip, and the Blender kit's meshes.
+add_executable(RedlineGearChecks GearChecks.cpp)
+target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)

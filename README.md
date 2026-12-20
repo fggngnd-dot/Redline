@@ -1046,7 +1046,7 @@ On foot:
 | Right mouse (hold) | Aim the pistol |
 | Left click | Fire (with the pistol out and the mouse grabbed) |
 | F | Get into a car (a traffic car's driver is pulled out) |
-| J | Set the nearest car on fire (the fire department comes) |
+| J (hold) | Equipment wheel: binoculars, flashlight, masks, the duffel, tools (Shift+J sets the nearest car on fire for testing) |
 | K | The nearest person collapses (an ambulance comes) |
 | N / M, E | At a shop counter: choose from the menu, buy |
 | I | Body panel: habits, pocket, build, looks |

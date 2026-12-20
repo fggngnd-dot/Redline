@@ -1999,8 +1999,12 @@ SuspectDescription Simulation::describePlayer() const
     d.set(Trait::Build, "medium build", 1.0f, t);
     d.set(Trait::Height, look.female ? "5'6\"" : "5'10\"", 1.0f, t);
     const std::string length = look.hairLength < 0.25f ? "short" : look.hairLength < 0.6f ? "medium-length" : "shoulder-length";
-    d.set(Trait::Hair, length + " " + hairColour(look.hair) + " hair", 1.0f, t);
-    if (!look.female && look.stubble)
+    // A mask hides the hair and the face: all a witness can give is the mask.
+    if (!m_gearMask.empty())
+        d.set(Trait::Hair, "face hidden by " + m_gearMask, 1.0f, t);
+    else
+        d.set(Trait::Hair, length + " " + hairColour(look.hair) + " hair", 1.0f, t);
+    if (!look.female && look.stubble && m_gearMask.empty())
         d.set(Trait::FacialHair, "stubble", 1.0f, t);
     if (look.wearsJacket) {
         d.set(Trait::Top, std::string(colourName(look.jacket)) + " bomber jacket", 1.0f, t);
@@ -2015,6 +2019,8 @@ SuspectDescription Simulation::describePlayer() const
     d.set(Trait::Shoes, std::string(colourName(look.shoes)) + " sneakers", 1.0f, t);
     if (!m_carrying.empty())
         d.set(Trait::Carrying, m_carrying, 1.0f, t);
+    else if (!m_gearCarrying.empty() || !m_gearTool.empty())
+        d.set(Trait::Carrying, !m_gearTool.empty() ? m_gearTool : m_gearCarrying, 1.0f, t);
     using combat::WeaponId;
     const WeaponId w = m_combat->current();
     if (!m_playerCar && w != WeaponId::Fists) {

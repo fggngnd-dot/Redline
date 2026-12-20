@@ -255,6 +255,14 @@ public:
     // Something the player is carrying that people notice ("black duffel bag"; "" for nothing).
     void setCarrying(const std::string& item) { m_carrying = item; }
     const std::string& carrying() const { return m_carrying; }
+    // Teo's equipment as a witness sees it (gear/GearSystem.h): a mask over his face
+    // ("black ski mask"), something on his back, a tool in his hand ("" for none).
+    void setGearLook(std::string mask, std::string carrying, std::string tool)
+    {
+        m_gearMask = std::move(mask);
+        m_gearCarrying = std::move(carrying);
+        m_gearTool = std::move(tool);
+    }
     // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
     bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
     bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
@@ -612,6 +620,7 @@ private:
         return l;
     }();
     std::string m_carrying;
+    std::string m_gearMask, m_gearCarrying, m_gearTool;
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;
     std::vector<RadioLine> m_radio;
