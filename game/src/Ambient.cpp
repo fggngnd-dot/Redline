@@ -306,8 +306,20 @@ bool PedestrianSystem::dressWalker(const World& w, Pedestrian& p, uint64_t seed)
 void PedestrianSystem::addCompanion(const World& w, Pedestrian& leader)
 {
     const glm::vec2 right(std::cos(leader.yaw), -std::sin(leader.yaw));
-    const float side = (leader.seed & 1u) ? 0.75f : -0.75f;
-    const glm::vec2 at = flat(leader.position) + right * side;
+    float side = (leader.seed & 1u) ? 0.75f : -0.75f;
+    // At their side, if there's room there (not across a railing, a bike dock or a wall from
+    // them): else the other side; else a step behind them.
+    const glm::vec3 waist = leader.position + glm::vec3(0.0f, 0.8f, 0.0f);
+    auto roomAt = [&](glm::vec2 q) {
+        return m_physics.sphereCast(waist, {q.x, waist.y, q.y}, 0.27f, true, nullptr) >= 1.0f;
+    };
+    glm::vec2 at = flat(leader.position) + right * side;
+    if (!roomAt(at)) {
+        side = -side;
+        at = flat(leader.position) + right * side;
+        if (!roomAt(at))
+            at = flat(leader.position) - heading(leader.yaw) * 0.95f;
+    }
     Random rng(hashOf(leader.seed, 0xC0FFEE));
     int look = rng.range(0, kCivilianLooks - 1);
     // Usually someone of a similar age.
@@ -1108,7 +1120,18 @@ bool PedestrianSystem::followLeader(Pedestrian& p, glm::vec2& want, float& faceY
     if (!l)
         return false;
     const glm::vec2 lfwd = heading(l->yaw), right(lfwd.y, -lfwd.x);
-    const glm::vec2 spot = flat(l->position) + right * p.followSide - lfwd * 0.1f;
+    glm::vec2 spot = flat(l->position) + right * p.followSide - lfwd * 0.1f;
+    // No room at their side (a wall, a railing, a bin is where we'd walk), or left behind: fall in
+    // behind them, single file, until there's room again. (Pressing on for the spot at their side
+    // pins a friend against whatever's there while the other walks on.)
+    const float apart = glm::length(flat(l->position) - flat(p.position));
+    if (p.wallFor > 0.0f || apart > 1.6f)
+        p.singleFile = 1.5f;
+    if (p.singleFile > 0.0f) {
+        spot = flat(l->position) - lfwd * 0.95f;
+        if (apart < 1.3f)
+            p.singleFile = std::max(0.0f, p.singleFile - 1.0f / 60.0f);
+    }
     const glm::vec2 d = spot - flat(p.position);
     const float lspeed = glm::length(l->velocity);
     want = l->velocity + d * 2.5f;

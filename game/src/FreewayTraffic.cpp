@@ -140,14 +140,28 @@ void TrafficSystem::spawnFreeway(const World& w, const glm::vec3& centre, bool i
             TrafficAgent& a = *agent;
             a.id = m_nextId++;
             a.driverSeed = rng.next();
-            a.model = int(rng.next() % uint32_t(m_models.size()));
-            // Mostly cars; the odd truck in the right lanes.
+            // Who's on an expressway: everyday cars, and in the right lane the odd work truck (a
+            // dump truck, a mixer, a utility or mail truck). Never a police car, ambulance, fire
+            // engine or army truck going about no business, and never a trailer on its own (no
+            // engine: semis come as whole rigs).
             {
+                const auto& catalogue = carCatalogue();
+                auto everyday = [&](size_t i) { return i < catalogue.size() && catalogue[i].livery == Livery::None; };
+                auto workTruck = [&](size_t i) {
+                    if (i >= catalogue.size())
+                        return false;
+                    const Livery l = catalogue[i].livery;
+                    return l == Livery::DumpTruck || l == Livery::Mixer || l == Livery::Utility || l == Livery::Mail;
+                };
                 Random pick(hashOf(a.driverSeed, 3));
-                for (int tries = 0; tries < 6; ++tries) {
-                    a.model = int(pick.next() % uint32_t(m_models.size()));
-                    if (m_models[size_t(a.model)].halfExtents.z < 3.4f || lane == 0)
+                a.model = 0;
+                for (int tries = 0; tries < 24; ++tries) {
+                    const size_t m = size_t(pick.next() % uint32_t(m_models.size()));
+                    const bool big = m_models[m].halfExtents.z >= 3.4f;
+                    if ((everyday(m) && (!big || lane == 0)) || (lane == 0 && workTruck(m) && pick.chance(0.35f))) {
+                        a.model = int(m);
                         break;
+                    }
                 }
             }
             a.paint = rng.next();
@@ -228,10 +242,15 @@ void TrafficSystem::driveFreeway(const World& w, TrafficAgent& a, float dt)
                         hit = &o;
                     }
                 if (hit) {
-                    int route = -2;
+                    int route = -2, model = -1;
                     for (const auto& b : m_agents)
-                        if ((b->car && b->car->id == hit->carId) || (0x80000000u | b->id) == hit->carId)
+                        if ((b->car && b->car->id == hit->carId) || (0x80000000u | b->id) == hit->carId) {
                             route = b->fwRoute;
+                            model = b->model;
+                        }
+                    std::printf("    models: mine %d (half %.1f x %.1f, centre z %.2f), theirs %d (obstacle half %.1f x %.1f)\n", a.model,
+                                double(a.halfLength), double(a.halfWidth), double(m_models[size_t(a.model)].center.z), model,
+                                double(hit->halfLength), double(hit->halfWidth));
                     std::printf("    nearest: id %x %.1f m, y %.1f, route %d, player %d, fwd %.2f %.2f vs mine %.2f %.2f\n", hit->carId, double(nd),
                                 double(hit->y), route, int(hit->player), double(hit->forward.x), double(hit->forward.y),
                                 double(std::sin(a.yaw)), double(std::cos(a.yaw)));

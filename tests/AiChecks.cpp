@@ -530,6 +530,11 @@ void crowdChecks()
 
 int main()
 {
+    if (std::getenv("AI_ONLY_FREEWAY")) { // (just the expressway scene)
+        freewayChecks();
+        std::printf("%d check(s) failed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
     schedulerChecks();
     detourChecks();
     squadChecks();

@@ -320,6 +320,7 @@ struct Pedestrian {
     uint32_t scene = 0;          // a scene they're part of (a group chatting, a busker's crowd...)
     uint32_t follow = 0;         // walking along beside this person (friends, a couple)
     float followSide = 0.75f;    // metres to the side of them (+ = their right)
+    float singleFile = 0.0f; // walking with a friend (follow) but behind them for now: no room at their side (seconds)
     float seatHeight = -1.0f;    // sitting: the seat's top above their feet (< 0: not sitting)
     float sitBlend = 0.0f;       // 0 standing .. 1 down on the seat
     float rising = 0.0f;         // seconds left of getting up from a seat
