@@ -206,3 +206,5 @@ valuables/loot-spread.jpg | abdde58bed19c5e74ee449c8db29a2d19dfd0fa0dff3c8938831
 window-rooms/curtain-wall-day.jpg | 688b747376b0515e9bb1b2074a6a80111d71c937a39601d0ecd897352455ca50 | Redline engine screenshot (software GL), added in e34b9a38 (2026-12-20)
 window-rooms/downtown-day.jpg | 79d5b6385aa68bf724c737aa87fadac173b6baa016be57e64c41043bee26d866 | Redline engine screenshot (software GL), added in e34b9a38 (2026-12-20)
 window-rooms/downtown-night.jpg | c11ee07bedd2a835dae99f9543b9f3bb20265a889eec64e7400cc68909e619b4 | Redline engine screenshot (software GL), added in e34b9a38 (2026-12-20)
+neon/club-blade-wet.jpg | dd7ae8976d3b885ac80416db4f972fb55a8528b1832d5d2218450e9eae101aec | Redline engine screenshot (software GL), added 2026-12-20
+neon/theatre-marquee.jpg | 899cef84a4e4737ac0fc479762b04c4d3281fd9748e360d0b4afdb4ce72cb69b | Redline engine screenshot (software GL), added 2026-12-20

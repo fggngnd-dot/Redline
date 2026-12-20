@@ -13,8 +13,10 @@
 
 #include "Simulation.h"
 #include "World.h"
+#include "ShyTown.h"
 #include <cstdlib>
 #include "buildings/Catalog.h"
+#include "buildings/NeonPlan.h"
 #include "buildings/Elevator.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/WheeliesTower.h"
@@ -30,6 +32,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <glm/geometric.hpp>
 #include <memory>
 #include <string>
@@ -483,6 +486,72 @@ int main()
         check(uses[int(Use::TwoFlat)] > uses[int(Use::Apartments)], "two-flats outnumber high-rise flats", uses[int(Use::TwoFlat)]);
         check(roomCode(Room::Hotel, 0.999f) < 5.0f && roomCode(Room::Flat, 0.0f) > 0.0f && roomCode(Room::Flat, 1.0f) < 1.0f,
               "room codes keep their kind (the whole part) and seed apart", roomCode(Room::Hotel, 0.999f));
+    }
+
+    // ---- Neon (where the signs go) ------------------------------------------------
+    std::printf("Neon:\n");
+    {
+        using namespace sandbox::buildings;
+        int total = 0, failing = 0, onWall = 0, inFront = 0, named = 0, mounts[int(NeonMount::Count)] = {},
+            bizs[int(NeonBiz::Count)] = {}, stable = 0, blocks = 0;
+        std::map<std::string, int> perDistrict, failPerDistrict;
+        const int n = w.blocksPerSide();
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                const BlockPlan b = w.planBlock(bx, bz);
+                if (b.kind != BlockKind::Urban || b.district < 0)
+                    continue;
+                ++blocks;
+                const std::vector<NeonSpot> spots = neonSpots(b);
+                const std::vector<NeonSpot> again = neonSpots(b);
+                stable += spots.size() == again.size() && (spots.empty() || spots[0].text == again[0].text) ? 1 : 0;
+                const std::string id = sandbox::shytown::districts()[size_t(b.district)].id;
+                for (const NeonSpot& s : spots) {
+                    if (const char* ex = std::getenv("REDLINE_NEON_EXAMPLES"); ex && (id == ex || (std::string(ex) == "1" && mounts[int(s.mount)] < 3)))
+                        std::printf("    e.g. %s %s \"%s\" in %s at %.1f %.1f %.1f facing %.0f %.0f\n", neonMountName(s.mount),
+                                    neonBizName(s.biz), s.text.c_str(), id.c_str(), s.centre.x, s.centre.y, s.centre.z, s.out.x, s.out.z);
+                    ++total;
+                    ++mounts[int(s.mount)];
+                    ++bizs[int(s.biz)];
+                    ++perDistrict[id];
+                    const bool bad = s.state == redline::neon::State::Flicker || s.state == redline::neon::State::Failing ||
+                                     s.state == redline::neon::State::Dead;
+                    failing += bad ? 1 : 0;
+                    failPerDistrict[id] += bad ? 1 : 0;
+                    named += s.text.empty() ? 0 : 1;
+                    const Lot& lot = b.lots[size_t(s.lot)];
+                    // On (or just off) the lot's street wall, facing the street.
+                    const glm::vec2 c{s.centre.x, s.centre.z};
+                    const float off = std::max({lot.x0 - c.x, c.x - lot.x1, lot.z0 - c.y, c.y - lot.z1, 0.0f});
+                    onWall += off < 0.2f || s.mount == NeonMount::Window ? 1 : 0;
+                    const glm::vec2 mid{(b.x0 + b.x1) * 0.5f, (b.z0 + b.z1) * 0.5f};
+                    inFront += glm::dot(glm::vec2(s.out.x, s.out.z), c - mid) > 0.0f ? 1 : 0;
+                }
+            }
+        for (int m = 0; m < int(NeonMount::Count); ++m)
+            std::printf("    %-8s %d\n", neonMountName(NeonMount(m)), mounts[m]);
+        for (int k = 0; k < int(NeonBiz::Count); ++k)
+            if (bizs[k])
+                std::printf("    %-13s %d\n", neonBizName(NeonBiz(k)), bizs[k]);
+        const auto per = [&](const char* id) { return double(perDistrict[id]); };
+        std::printf("    signs: upturn %.0f, lantern %.0f, gold %.0f, wicker %.0f, bronze %.0f, cragmore %.0f\n", per("upturn"),
+                    per("lantern"), per("gold"), per("wicker"), per("bronze"), per("cragmore"));
+        check(total > 1500, "Shy Town is full of neon (signs)", total);
+        check(stable == blocks, "every block's signs are the same every time", blocks - stable);
+        check(named == total, "every sign says something", total - named);
+        check(onWall == total, "every sign is on its building's wall", total - onWall);
+        check(inFront == total, "and faces the street", total - inFront);
+        check(mounts[int(NeonMount::Marquee)] >= 10 && mounts[int(NeonMount::Rooftop)] >= 20 && mounts[int(NeonMount::Blade)] > 200,
+              "theatre marquees, rooftop signs and plenty of blades", mounts[int(NeonMount::Marquee)]);
+        check(bizs[int(NeonBiz::Motel)] >= 5 && bizs[int(NeonBiz::Club)] >= 10 && bizs[int(NeonBiz::Diner)] >= 10,
+              "motels, clubs and diners all lit", bizs[int(NeonBiz::Motel)]);
+        check(double(failing) / std::max(1, total) > 0.03 && double(failing) / std::max(1, total) < 0.15,
+              "a few dying tubes, not everywhere (share)", double(failing) / std::max(1, total));
+        check(failPerDistrict["bronze"] > failPerDistrict["gold"], "the tired arterials flicker more than the glamorous strip",
+              failPerDistrict["bronze"] - failPerDistrict["gold"]);
+        // Lantern Quarter is the densest per block, Gold Shore's strip and the Upturn row next.
+        check(perDistrict["lantern"] > 0 && perDistrict["upturn"] > 0 && perDistrict["gold"] > 0 && perDistrict["wicker"] > 0,
+              "the neon districts are lit", perDistrict["lantern"]);
     }
 
     std::printf("%s (%d failed)\n", g_failures == 0 ? "All tower checks passed" : "TOWER CHECKS FAILED", g_failures);

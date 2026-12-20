@@ -108,6 +108,12 @@ add_library(RedlineGame STATIC
     src/buildings/TowerView.cpp
     src/buildings/TowerView.h
     src/buildings/WheeliesTower.cpp
+    src/buildings/NeonPlan.cpp
+    src/buildings/NeonPlan.h
+    src/buildings/NeonStructures.cpp
+    src/buildings/NeonSigns.cpp
+    src/buildings/NeonCity.cpp
+    src/buildings/NeonCity.h
     src/buildings/WheeliesTower.h
     src/Landmarks.h
     src/ShyTown.cpp

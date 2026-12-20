@@ -140,6 +140,7 @@
 #include "body/BodyShops.h"
 #include "body/BodyView.h"
 #include "places/PlacesView.h"
+#include "buildings/NeonCity.h"
 #include "buildings/Buildings.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/TowerView.h"
@@ -1890,6 +1891,7 @@ int run(int argc, char** argv)
     // Neon signs (redline/Neon.h): the buildings code registers them per chunk;
     // --neon-demo / dev menu WORLD > "Neon wall here" puts up a showcase wall.
     redline::neon::SignSet neonSigns;
+    sandbox::buildings::NeonCity neonCity; // Shy Town's own signs round the camera (buildings/NeonPlan)
     bool neonDemoPlaced = false;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
     sandbox::GrassField grass;
@@ -4366,6 +4368,7 @@ int run(int argc, char** argv)
         if (window.wasKeyPressed(redline::Key::F2))
             renderer.shadowsEnabled = !renderer.shadowsEnabled;
         if (window.wasKeyPressed(redline::Key::F3)) {
+            neonCity.clear(neonSigns); // a new city: its own signs
             world = makeWorld(++seed);
             frontEnd.setWorld(*world.world);
             benchPath = sandbox::ui::TitleScene(*world.world);
@@ -7169,6 +7172,7 @@ int run(int argc, char** argv)
                 sandbox::buildNeonDemo(neonSigns, sim.player().feet(), sim.player().yaw(), 40.0f);
                 neonDemoPlaced = true;
             }
+            neonCity.update(*world.world, viewPos, neonSigns);
             redline::neon::DrawContext nc;
             nc.viewPos = viewPos;
             nc.time = environment.time;
