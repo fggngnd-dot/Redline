@@ -208,6 +208,7 @@ public:
     CharacterProfile profile;
     float hoursAwake() const { return m_awake; }
     double clock() const { return m_clock; } // game hours since the start (day 1, 8 AM = 8)
+    void setClock(double hours) { m_clock = hours; } // tests and the dev menu: jump to a day and time
     int day() const { return int(m_clock / 24.0) + 1; }
     std::string clockText() const;          // "Day 2, 14:20"
     // Body shape for the character meshes (later): 0..1 each.
