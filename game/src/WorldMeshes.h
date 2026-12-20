@@ -80,6 +80,29 @@ struct WindowPane {
 // nothing on yards, hand-built places or lots already gone). baseY = kerb height.
 void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out);
 
+// One window bay of a building's facade, floor to ceiling: what a blast
+// blows out of a tower or a shop block that stays standing
+// (destruction/Facades). Built from the window panes, so every pane has its
+// bay; `pane` is its index in windowPanes().
+struct FacadeBay {
+    int pane = 0;
+    glm::vec3 centre{0.0f};       // on the wall's face, halfway up the bay
+    glm::vec3 right{1, 0, 0};     // along the wall
+    glm::vec3 normal{0, 0, 1};    // out of the building
+    float halfWidth = 1.0f;       // the opening, pier to pier (a strip of pier left each side)
+    float y0 = 0.0f, y1 = 3.0f;   // floor slab top .. ceiling (slab underside)
+    int floor = 0;                // 0 = ground
+    float storey = 3.4f;          // floor to floor here
+    float depth = 5.0f;           // how far the room behind goes in
+    bool glass = false;           // a glass tower's curtain wall
+    bool shop = false;            // a ground-floor shop front (the shop's own room is behind)
+    glm::vec3 wallTint{1.0f};     // the facade's own material, for the broken edges and the rubble
+    int wallLayer = -1;
+};
+// Every bay of the lot's building (none for houses, breakable walk-ups'
+// own pieces, yards, places or lots already gone). baseY = kerb height.
+void facadeBays(const BlockPlan& block, const Lot& lot, float baseY, std::vector<FacadeBay>& out);
+
 // Lots whose building is gone (blown up, fallen down): the city leaves them
 // out of the chunks it builds from then on (and the destruction code draws
 // what is left). Safe from any thread.
