@@ -131,7 +131,7 @@ void BarCornhole::update(Simulation& sim, const PlaceSystem& places, const Cornh
                         m_hasLane = true;
                         m_centre = s.position;
                         m_axis = glm::vec3(std::sin(s.yaw), 0.0f, std::cos(s.yaw));
-                        m_right = glm::cross(m_axis, glm::vec3(0.0f, 1.0f, 0.0f));
+                        m_right = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), m_axis); // (so across, up, along is a true rotation)
                     }
                 }
         if (!m_hasLane)

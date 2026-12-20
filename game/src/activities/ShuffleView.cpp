@@ -40,7 +40,7 @@ void ShuffleView::draw(const BarShuffle& game, std::vector<redline::MeshInstance
 {
     if (!game.hasBoard())
         return;
-    const glm::mat3 frame(game.across(), glm::vec3(0.0f, 1.0f, 0.0f), game.axis());
+    const glm::mat3 frame(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), game.axis()), glm::vec3(0.0f, 1.0f, 0.0f), game.axis()); // (a true rotation)
     // The weights in play (the dead lie in the alley until the round's done: drawn there).
     for (const Weight& w : game.game().board().weights()) {
         redline::MeshInstance m;

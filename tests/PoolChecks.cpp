@@ -13,6 +13,7 @@
 #include "activities/Shuffleboard.h"
 #include "activities/BarDice.h"
 #include "activities/Cornhole.h"
+#include "activities/Chess.h"
 #include "activities/EightBall.h"
 #include "activities/PoolPhysics.h"
 
@@ -487,6 +488,101 @@ int main()
         }
         check(!stuck, "every game to 21 finishes (innings)", innings);
         check(league >= 6, "the league thrower beats the beginner (of 8)", league);
+    }
+
+    std::printf("Chess\n");
+    {
+        // Perft: the standard counts of legal move trees (chessprogramming.org "Perft Results").
+        struct Perft {
+            static long run(const ChessPosition& p, int d)
+            {
+                if (d == 0)
+                    return 1;
+                long n = 0;
+                for (const ChessMove& m : p.legalMoves()) {
+                    ChessPosition c = p;
+                    c.play(m);
+                    n += run(c, d - 1);
+                }
+                return n;
+            }
+        };
+        ChessPosition start;
+        check(Perft::run(start, 3) == 8902, "perft 3 from the start = 8,902", double(Perft::run(start, 3)));
+        check(Perft::run(start, 4) == 197281, "perft 4 from the start = 197,281", double(Perft::run(start, 4)));
+        ChessPosition kiwi;
+        kiwi.fromFen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1");
+        check(Perft::run(kiwi, 1) == 48, "Kiwipete perft 1 = 48", double(Perft::run(kiwi, 1)));
+        check(Perft::run(kiwi, 2) == 2039, "Kiwipete perft 2 = 2,039 (castling, pins)", double(Perft::run(kiwi, 2)));
+        check(Perft::run(kiwi, 3) == 97862, "Kiwipete perft 3 = 97,862", double(Perft::run(kiwi, 3)));
+        ChessPosition p3;
+        p3.fromFen("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1");
+        check(Perft::run(p3, 4) == 43238, "position 3 perft 4 = 43,238 (en passant pins)", double(Perft::run(p3, 4)));
+        ChessPosition p4;
+        p4.fromFen("r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1");
+        check(Perft::run(p4, 3) == 9467, "position 4 perft 3 = 9,467 (promotions)", double(Perft::run(p4, 3)));
+
+        ChessPosition f;
+        check(f.fen() == "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "FEN round trip");
+        ChessGame g;
+        g.start();
+        auto byName = [&](const char* san) {
+            for (const ChessMove& m : g.position().legalMoves())
+                if (g.position().san(m) == san)
+                    return g.play(m);
+            return false;
+        };
+        const char* mate[] = {"f3", "e5", "g4", "Qh4#"};
+        bool all = true;
+        for (const char* m : mate)
+            all = all && byName(m);
+        check(all && g.result() == ChessPosition::Result::BlackMates, "fool's mate: f3 e5 g4 Qh4# ends it");
+        ChessGame r;
+        r.start();
+        g = r;
+        const char* shuffle[] = {"Nf3", "Nf6", "Ng1", "Ng8", "Nf3", "Nf6", "Ng1", "Ng8"};
+        for (const char* m : shuffle)
+            byName(m);
+        check(g.result() == ChessPosition::Result::Repetition, "knights back and forth three times = draw by repetition");
+        ChessPosition stale;
+        stale.fromFen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1");
+        check(stale.result() == ChessPosition::Result::Stalemate, "K on h8 boxed in by Q f7 + K g6 = stalemate");
+        ChessPosition dead;
+        dead.fromFen("8/8/4k3/8/8/2B5/4K3/8 w - - 0 1");
+        check(dead.result() == ChessPosition::Result::DeadPosition, "K+B v K is a dead draw");
+
+        // The hustler finds mates and wins material.
+        ChessPosition m1;
+        m1.fromFen("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1");
+        const ChessMove back = ChessAI::choose(m1, 3, 0.0f, 1);
+        check(m1.san(back) == "Rd8#", "finds the back-rank mate (Rd8#)");
+        ChessPosition hang;
+        hang.fromFen("4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1");
+        check(hang.san(ChessAI::choose(hang, 3, 0.0f, 2)) == "Rxd5", "takes a hanging queen");
+        // A strong hustler beats a weak one.
+        int strongWins = 0, decided = 0;
+        for (int game = 0; game < 4; ++game) {
+            ChessGame cg;
+            cg.start();
+            int ply = 0;
+            while (cg.result() == ChessPosition::Result::Playing && ply < 200) {
+                const bool strongToMove = (cg.position().side() > 0) == (game % 2 == 0);
+                const ChessMove m = ChessAI::choose(cg.position(), strongToMove ? 3 : 1, strongToMove ? 0.0f : 0.35f, uint32_t(ply * 7 + game));
+                cg.play(m);
+                ++ply;
+            }
+            const auto res = cg.result();
+            if (res == ChessPosition::Result::WhiteMates || res == ChessPosition::Result::BlackMates) {
+                ++decided;
+                strongWins += (res == ChessPosition::Result::WhiteMates) == (game % 2 == 0);
+            } else if (ply >= 200) {
+                // Count material instead.
+                const int e = ChessAI::evaluate(cg.position()) * cg.position().side();
+                strongWins += (e > 300) == (game % 2 == 0) && std::abs(e) > 300;
+            }
+        }
+        check(strongWins >= 3, "depth 3 beats a depth-1 hustler who slips (of 4)", strongWins);
+        (void)decided;
     }
     if (g_failures) {
         std::printf("\n%d pool check(s) failed\n", g_failures);

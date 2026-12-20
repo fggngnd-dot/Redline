@@ -471,6 +471,7 @@ add_library(RedlineGame STATIC
     src/activities/Cornhole.cpp
     src/activities/BarCornhole.cpp
     src/activities/CornholeView.cpp
+    src/activities/Chess.cpp
     src/activities/DartsView.cpp
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp

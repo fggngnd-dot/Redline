@@ -187,8 +187,8 @@ bool CornholeView::camera(const BarCornhole& game, float dt, glm::vec3& position
         look = game.toWorld(b.deckToWorld({0.0f, sp.boardLength * 0.55f}));
         fovY = 40.0f;
     } else {
-        // From behind Teo's shoulder in the pitcher's box, the far board under the string lights.
-        at = game.toWorld({0.55f, 1.75f, -1.9f});
+        // From behind the near board, past Teo in the pitcher's box, the far board under the string lights.
+        at = game.toWorld({-0.55f, 1.95f, -2.3f}); // (Teo throws from the other side of the board)
         look = game.toWorld(b.deckToWorld(b.hole()) - glm::vec3(0.0f, 0.0f, 0.4f));
         fovY = 24.0f;
     }

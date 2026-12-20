@@ -2096,8 +2096,8 @@ void designKessickYard(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.shell, gateU - 0.05f, gateU + gateW + 0.05f, -0.07f, -0.06f, fenceH + 0.3f, fenceH + 0.55f, {-1, {0.95f, 0.85f, 0.55f}, Material::Emissive});
     g.door(true, gateU, t * 0.5f, 0.0f, gateW, fenceH, 1.0f, DoorSpec::Lock::Never, boards);
     // Underfoot: pea gravel, a paved strip in from the gate to the bar.
-    g.floor(g.shell, t, W - t, t, D - t, 0.01f, gravel);
-    g.floor(g.shell, gateU, gateU + gateW, t, D - 4.0f, 0.02f, f.concrete);
+    g.floor(g.shell, t, W - t, t, D - t, 0.05f, gravel);
+    g.floor(g.shell, gateU, gateU + gateW, t, D - 4.0f, 0.06f, f.concrete);
 
     // The bar shack across the back: a counter under a shed roof, taps, a cooler, the menu board.
     const float shack = D - 3.4f;
