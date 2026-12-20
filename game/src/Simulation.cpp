@@ -2921,6 +2921,13 @@ void Simulation::stepBody(const SimInput& input)
     a.aiming = m_combat->aiming();
     a.wantedStars = m_services->wanted().stars();
     a.ragdoll = m_player->state() == Player::State::Ragdoll;
+    a.swimming = m_player->swimming();
+    {
+        // Blows landed: the fight's hit streak going up (it resets on a miss or a pause).
+        const int streak = m_fight->hitStreak();
+        a.blowsLanded = streak > m_bodyStreak ? streak - m_bodyStreak : 0;
+        m_bodyStreak = streak;
+    }
     for (const combat::Gunshot& g : m_combat->noise().recent)
         if (g.time > m_bodyShotsUpTo) {
             a.firedShot = true;

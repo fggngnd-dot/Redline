@@ -461,6 +461,95 @@ void WeaponGrid::weaponIcon(WeaponId id, glm::vec2 c, float u, Rgba col)
     }
 }
 
+// The gear thread's items (gear::GearId order, stable): small flat pictograms, about 80 x 50 units.
+void WeaponGrid::gearIcon(int icon, glm::vec2 c, float u, Rgba col)
+{
+    auto& k = m_canvas;
+    const Rgba cut = Rgba::black(col.a * 0.6f);
+    const auto R = [&](float x, float y, float w, float h, Rgba cc) { k.rect(c + glm::vec2(x, y) * u, glm::vec2(w, h) * u, cc); };
+    const auto L = [&](float x0, float y0, float x1, float y1, float w, Rgba cc) {
+        k.line(c + glm::vec2(x0, y0) * u, c + glm::vec2(x1, y1) * u, w * u, cc);
+    };
+    const auto D = [&](float x, float y, float r, Rgba cc) { k.disc(c + glm::vec2(x, y) * u, r * u, cc); };
+    const auto O = [&](float x, float y, float r0, float r1, Rgba cc) { k.arc(c + glm::vec2(x, y) * u, r0 * u, r1 * u, 0.0f, 2.0f * kPi, cc); };
+    const auto B = [&](float x, float y, float w, float h, float r, Rgba cc) { roundRect(c + glm::vec2(x, y) * u, glm::vec2(w, h) * u, r * u, cc); };
+    switch (icon) {
+    case 0: // binoculars
+        B(-30, -16, 24, 36, 6, col); B(6, -16, 24, 36, 6, col); R(-8, -8, 16, 10, col); O(-18, 12, 4, 8, cut); O(18, 12, 4, 8, cut); break;
+    case 1: // flashlight
+        R(-34, -6, 42, 12, col); k.quad(c + glm::vec2(8, -6) * u, c + glm::vec2(24, -13) * u, c + glm::vec2(24, 13) * u, c + glm::vec2(8, 6) * u, col);
+        R(-14, -9, 7, 3, col); L(30, -8, 40, -14, 2, col); L(31, 0, 42, 0, 2, col); L(30, 8, 40, 14, 2, col); break;
+    case 2: // duffel bag
+        B(-34, -10, 68, 30, 12, col); L(-16, -10, -8, -24, 3, col); L(16, -10, 8, -24, 3, col); L(-8, -24, 8, -24, 3, col); L(-26, 0, 26, 0, 1.5f, cut); break;
+    case 3: // headphones
+        k.arc(c + glm::vec2(0, 6) * u, 22 * u, 27 * u, kPi, 2.0f * kPi, col); B(-30, 2, 11, 22, 4, col); B(19, 2, 11, 22, 4, col); break;
+    case 4: // pry bar
+        L(-30, 22, 24, -18, 5, col); L(24, -18, 32, -12, 5, col); L(-30, 22, -36, 18, 4, col); break;
+    case 5: // mask
+        B(-22, -24, 44, 50, 18, col); k.quad(c + glm::vec2(-14, -6) * u, c + glm::vec2(-3, -6) * u, c + glm::vec2(-4, 1) * u, c + glm::vec2(-13, 1) * u, cut);
+        k.quad(c + glm::vec2(3, -6) * u, c + glm::vec2(14, -6) * u, c + glm::vec2(13, 1) * u, c + glm::vec2(4, 1) * u, cut); R(-7, 12, 14, 3, cut); break;
+    case 6: // metal detector
+        L(-26, -26, 8, 14, 3.5f, col); B(-30, -30, 10, 8, 2, col); B(-6, 14, 38, 10, 5, col); R(0, 17, 26, 4, cut); break; // shaft, grip, flat coil
+    case 7: // slim jim
+        R(-36, -3, 64, 6, col); L(28, 0, 34, 10, 4, col); L(34, 10, 26, 14, 4, col); R(-36, -6, 16, 12, col); break;
+    case 8: // snap gun
+        B(-26, -14, 40, 16, 4, col); B(-22, 0, 12, 24, 3, col); R(14, -8, 22, 3, col); L(-6, 2, 4, 12, 2.5f, col); break;
+    case 9: // cut-off tool (angle grinder)
+        B(-34, -8, 40, 16, 6, col); O(18, 0, 0, 18, col); D(18, 0, 4, cut); R(-10, -18, 6, 10, col); break;
+    case 10: // key cloner
+        B(-30, -18, 34, 36, 5, col); R(-24, -12, 22, 12, cut); L(4, 0, 34, 0, 4, col); R(22, 0, 3, 7, col); R(28, 0, 3, 5, col); break;
+    case 11: // dye pack jammer
+        B(-22, -16, 44, 32, 6, col); L(-12, -16, -16, -30, 2.5f, col); D(-16, -30, 3, col); O(6, 0, 4, 7, cut); O(6, 0, 10, 12, cut); break;
+    case 12: // camera
+        B(-30, -14, 60, 32, 6, col); R(-14, -20, 18, 8, col); O(0, 2, 7, 12, cut); D(20, -8, 3, cut); break;
+    case 13: // fishing rod
+        L(-34, 24, 34, -22, 3, col); O(-18, 14, 3, 7, col); L(34, -22, 34, 14, 1.2f, col); k.arc(c + glm::vec2(30, 14) * u, 2 * u, 4 * u, 0.0f, kPi, col); break;
+    case 14: // lock picks
+        L(-30, 10, 26, 10, 3, col); L(26, 10, 32, 2, 3, col); L(-30, -2, 24, -2, 3, col); L(24, -2, 28, -8, 3, col); L(-30, -2, -30, 22, 3, col); break;
+    case 15: // thermal drill
+        B(-30, -14, 40, 22, 5, col); B(-20, 6, 14, 22, 4, col); R(10, -8, 10, 10, col); L(20, -3, 38, -3, 4, col); break;
+    case 16: // glass cutter
+        D(-20, -14, 12, col); L(-14, -8, 26, 22, 5, col); O(-20, -14, 0, 5, cut); break;
+    case 17: // zip ties
+        k.arc(c + glm::vec2(-10, 0) * u, 14 * u, 18 * u, 0.0f, 2.0f * kPi, col); k.arc(c + glm::vec2(10, 0) * u, 14 * u, 18 * u, 0.0f, 2.0f * kPi, col);
+        R(-3, -22, 6, 8, col); break;
+    case 18: // night vision
+        // goggles face-on: two tubes on a bridge, the head strap behind
+        L(-34, -14, 34, -14, 3, col); B(-20, -14, 40, 12, 4, col); D(-14, 8, 13, col); D(14, 8, 13, col); D(-14, 8, 7, cut); D(14, 8, 7, cut);
+        D(-14, 8, 3, col); D(14, 8, 3, col); break;
+    case 19: // police scanner
+        B(-14, -18, 28, 44, 5, col); L(6, -18, 10, -34, 3, col); R(-8, -10, 16, 10, cut); for (int i = 0; i < 3; ++i) R(-8, 6.0f + float(i) * 6.0f, 16, 2, cut); break;
+    case 20: // mini drone
+        R(-10, -6, 20, 12, col); L(-10, -4, -24, -16, 3, col); L(10, -4, 24, -16, 3, col); L(-10, 4, -24, 16, 3, col); L(10, 4, 24, 16, 3, col);
+        for (float x : {-24.0f, 24.0f})
+            for (float y : {-16.0f, 16.0f})
+                O(x, y, 6, 8, col);
+        break;
+    case 21: // GPS tracker
+        // a map pin
+        D(0, -8, 16, col); k.triangle(c + glm::vec2(-13, 2) * u, c + glm::vec2(13, 2) * u, c + glm::vec2(0, 28) * u, col); D(0, -8, 6, cut); break;
+    case 22: // laptop
+        B(-26, -22, 52, 32, 3, col); R(-22, -18, 44, 24, cut); k.quad(c + glm::vec2(-32, 12) * u, c + glm::vec2(32, 12) * u, c + glm::vec2(38, 20) * u, c + glm::vec2(-38, 20) * u, col); break;
+    case 23: // grappling hook
+        L(0, -26, 0, 16, 4, col); k.arc(c + glm::vec2(-11, 16) * u, 9 * u, 13 * u, 0.0f, kPi, col); k.arc(c + glm::vec2(11, 16) * u, 9 * u, 13 * u, 0.0f, kPi, col);
+        O(0, -28, 3, 6, col); break;
+    case 24: // first aid kit
+        B(-28, -16, 56, 36, 5, col); R(-4, -10, 8, 24, cut); R(-12, -2, 24, 8, cut); R(-8, -22, 16, 6, col); break;
+    case 25: // jerry can
+        B(-22, -18, 40, 44, 4, col); L(-12, -18, 2, -18, 4, cut); k.quad(c + glm::vec2(10, -18) * u, c + glm::vec2(18, -26) * u, c + glm::vec2(24, -22) * u, c + glm::vec2(18, -12) * u, col);
+        L(-14, -6, 10, 18, 2, cut); L(10, -6, -14, 18, 2, cut); break;
+    case 26: // lighter
+        B(-12, -8, 24, 36, 4, col); R(-12, -14, 24, 6, col); k.quad(c + glm::vec2(0, -34) * u, c + glm::vec2(7, -22) * u, c + glm::vec2(0, -16) * u, c + glm::vec2(-7, -22) * u, col); break;
+    case 27: // bolt cutters
+        L(-34, 18, 10, -2, 4, col); L(-34, -18, 10, 2, 4, col); L(10, -2, 30, -10, 5, col); L(10, 2, 30, 10, 5, col); D(10, 0, 4, col); break;
+    case 28: // scuba set
+        B(-24, -26, 18, 52, 8, col); B(-2, -26, 18, 52, 8, col); L(-15, -26, 22, -30, 2.5f, col); D(24, -30, 4, col); break;
+    default:
+        slotIcon(GridSlot::Equipment, c, u, col);
+        break;
+    }
+}
+
 void WeaponGrid::slotIcon(GridSlot s, glm::vec2 c, float u, Rgba col)
 {
     switch (s) {
@@ -589,7 +678,8 @@ void WeaponGrid::draw(redline::Renderer& renderer, glm::ivec2 size, const GridHa
             if (e.weapon >= 0)
                 weaponIcon(WeaponId(e.weapon), mid + glm::vec2(0.0f, -8.0f * u), 1.05f * u, ic);
             else
-                slotIcon(GridSlot::Equipment, mid + glm::vec2(0.0f, -8.0f * u), 1.05f * u, kTeal.withAlpha(ic.a));
+                gearIcon(e.gear < int(gear.size()) ? gear[size_t(e.gear)].icon : -1, mid + glm::vec2(0.0f, -8.0f * u), 1.05f * u,
+                         kTeal.withAlpha(ic.a));
             // Ammo along the bottom: loaded / spare, or a count for things you throw.
             if (e.weapon >= 0 && combat::usesAmmo(WeaponId(e.weapon))) {
                 const WeaponId id = WeaponId(e.weapon);
@@ -772,6 +862,30 @@ void WeaponGrid::draw(redline::Renderer& renderer, glm::ivec2 size, const GridHa
             prompt(H - 118.0f * u, "LMB", "USE", m_hover >= 0 && size_t(m_itemPage * kGridSlots + itemOrder(GridSlot(m_hover))) < items.size());
             prompt(H - 86.0f * u, "Q E", "PAGE", items.size() > size_t(kGridSlots));
         }
+    }
+}
+
+} // namespace sandbox::hud
+
+namespace sandbox::hud {
+
+void WeaponGrid::drawIconSheet(redline::Renderer& renderer, glm::ivec2 size)
+{
+    if (!m_ready || size.y <= 0)
+        return;
+    m_canvas.append(renderer.overlay);
+    const float u = float(size.y) / 1080.0f;
+    m_canvas.rect({0, 0}, glm::vec2(size), Rgba::black(0.85f));
+    m_canvas.setFont(ui::theme::kTextFont);
+    for (int i = 0; i < 29 + combat::kWeaponCount; ++i) {
+        const glm::vec2 cell(80.0f * u + float(i % 8) * 220.0f * u, 90.0f * u + float(i / 8) * 190.0f * u);
+        roundRect(cell, glm::vec2(150.0f) * u, 8.0f * u, Rgba::black(0.6f));
+        const glm::vec2 mid = cell + glm::vec2(75.0f) * u;
+        if (i < 29)
+            gearIcon(i, mid, 1.05f * u, kTeal);
+        else
+            weaponIcon(WeaponId(i - 29), mid, 1.05f * u, Rgba::white());
+        m_canvas.text(std::to_string(i < 29 ? i : i - 29), cell + glm::vec2(8.0f, 20.0f) * u, 16.0f * u, Rgba::white(0.6f));
     }
 }
 

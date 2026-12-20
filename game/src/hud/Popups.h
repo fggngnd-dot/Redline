@@ -112,6 +112,7 @@ public:
         std::string title, line;
         float progress = -1.0f; // 0..1: a ring round the icon (workouts); < 0 none
         float age = 0.0f, life = kToastLife;
+        bool bad = false; // gains lost, a level gone: the ring goes red
         float alpha() const;
     };
     struct Event {
@@ -122,7 +123,7 @@ public:
 
     // A toast with the same title already up is refreshed in place (its line and ring move on).
     void toast(ToastIcon icon, const std::string& title, const std::string& line, float progress = -1.0f,
-               float seconds = kToastLife);
+               float seconds = kToastLife, bool bad = false);
     // The same text already up just restarts.
     void event(const std::string& text, float seconds = kEventLife);
     void step(float dt);

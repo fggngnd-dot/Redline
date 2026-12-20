@@ -237,17 +237,18 @@ std::string satnavDistance(float metres, bool metric)
 float ToastQueue::Toast::alpha() const { return fadeAlpha(age, life); }
 float ToastQueue::Event::alpha() const { return fadeAlpha(age, life); }
 
-void ToastQueue::toast(ToastIcon icon, const std::string& title, const std::string& line, float progress, float seconds)
+void ToastQueue::toast(ToastIcon icon, const std::string& title, const std::string& line, float progress, float seconds, bool bad)
 {
     for (Toast& t : m_toasts)
         if (t.title == title) {
             t.icon = icon;
             t.line = line;
             t.progress = progress;
+            t.bad = bad;
             t.life = std::max(t.age + seconds, t.life);
             return;
         }
-    m_toasts.push_back({icon, title, line, progress, 0.0f, seconds});
+    m_toasts.push_back({icon, title, line, progress, 0.0f, seconds, bad});
     while (m_toasts.size() > kMaxToasts)
         m_toasts.erase(m_toasts.begin());
 }
@@ -557,8 +558,11 @@ void PopupView::draw(const PopupFrame& f, redline::Renderer& renderer, glm::ivec
             m_canvas.rect(at, {w, h}, kPanel.withAlpha(a));
             const glm::vec2 ic(at.x + 34.0f * u, at.y + h * 0.5f);
             // The ring: dim all round, bright for the progress.
-            m_canvas.ring(ic, 22.0f * u, 3.0f * u, Rgba::white(0.18f * a));
-            if (t.progress >= 0.0f)
+            if (t.bad) // gains lost: the whole ring red
+                m_canvas.ring(ic, 22.0f * u, 3.0f * u, Rgba{0.9f, 0.2f, 0.2f, a});
+            else
+                m_canvas.ring(ic, 22.0f * u, 3.0f * u, Rgba::white(0.18f * a));
+            if (t.progress >= 0.0f && !t.bad)
                 m_canvas.arc(ic, 20.5f * u, 23.5f * u, -kPi * 0.5f, -kPi * 0.5f + 2.0f * kPi * std::clamp(t.progress, 0.0f, 1.0f),
                              kStreet.withAlpha(a), 40);
             icon(t.icon, ic, 13.0f * u, Rgba::white(0.95f * a));

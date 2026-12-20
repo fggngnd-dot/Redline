@@ -431,6 +431,7 @@ bool writeRadioDemo(const std::string& path)
 //   --fire-at N --fire-for M   pull the trigger at frame N, holding it for M frames (default 1)
 //   --dummies                  stand a row of range dummies ahead at the start
 //   --wheel-at N               open the weapon wheel from frame N (for screenshots)
+//   --icon-sheet               every weapon-grid pictogram on one sheet (art check)
 //   --grid-at F [SLOT] [TAB]   hold the weapon grid open from frame F, pointing at SLOT (0 handguns, clockwise
 //                              to 7 throwables), TAB 1 = ITEMS; gives every weapon and a few pocket items first
 //   --orbit A D H              with --fly-at: put the fly camera D m from the player, A degrees round
@@ -682,6 +683,7 @@ struct Options {
     bool nobody = false;      // --nobody: no body simulation
     long wheelAt = -1;
     long gridAt = -1;   // --grid-at F SLOT TAB
+    bool iconSheet = false; // --icon-sheet
     int gridSlot = 6;
     int gridTab = 0;
     int emote = -1;
@@ -1129,6 +1131,8 @@ Options parseOptions(int argc, char** argv)
             o.emoteAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--wheel-at") && i + 1 < argc) {
             o.wheelAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--icon-sheet")) {
+            o.iconSheet = true;
         } else if (!std::strcmp(argv[i], "--grid-at") && i + 1 < argc) {
             o.gridAt = std::strtol(argv[++i], nullptr, 10);
             if (i + 1 < argc && argv[i + 1][0] != '-')
@@ -2157,6 +2161,7 @@ int run(int argc, char** argv)
     float lastCarDamage = 0.0f;  // for "Engine damaged"
     uint32_t lastDamageCar = 0;
     int lastPopupStars = 0;
+    std::vector<std::string> lastNeeds; // body statuses last frame (hunger / tiredness toasts)
     mainHud.demo = opt.hudDemo;
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
@@ -6455,14 +6460,32 @@ int run(int argc, char** argv)
             if (hf.stars > 0 && lastPopupStars == 0)
                 popups.toasts.event("Crime reported");
             lastPopupStars = hf.stars;
+            // Workouts and needs (body/Workouts.h) as toasts.
+            if (sim.bodyEnabled) {
+                for (const sandbox::body::WorkoutNote& n : sim.body().workouts().takeNotes())
+                    popups.toasts.toast(n.kind == sandbox::body::WorkoutKind::Cardio ? sandbox::hud::ToastIcon::Cardio
+                                                                                     : sandbox::hud::ToastIcon::Strength,
+                                        n.title, n.line, n.progress, sandbox::hud::ToastQueue::kToastLife, n.bad);
+                std::vector<std::string> needs;
+                for (const sandbox::body::Status& st : sim.body().statuses())
+                    needs.push_back(st.text);
+                if (frame > 30) // not for how the save starts out
+                    for (const sandbox::body::NeedNote& n : sandbox::body::needNotes(lastNeeds, needs))
+                        popups.toasts.toast(n.icon == 0 ? sandbox::hud::ToastIcon::Food : sandbox::hud::ToastIcon::Sleep, n.title, n.line);
+                lastNeeds = std::move(needs);
+            }
             if (long(frame) == opt.popupDemo) {
-                popups.toasts.toast(sandbox::hud::ToastIcon::Cardio, "Cardio workout", "+2% from jogging", 0.62f);
-                popups.toasts.toast(sandbox::hud::ToastIcon::Food, "Hungry", "Health recovers slowly until you eat");
+                popups.toasts.toast(sandbox::hud::ToastIcon::Cardio, "Cardio Workout", "+2%", 0.62f);
+                popups.toasts.toast(sandbox::hud::ToastIcon::Food, "Hungry", "Health recovery is affected until fed.");
+                popups.toasts.toast(sandbox::hud::ToastIcon::Cardio, "Workout incomplete", "Gains lost.", 0.0f,
+                                    sandbox::hud::ToastQueue::kToastLife, true);
                 popups.toasts.event("Engine damaged");
                 moments.landing(14.0f, 7.0f);
             }
             popups.draw(pf, renderer, size, popupsHidden);
             weaponGrid.draw(renderer, size, sandbox::hud::handsOf(sim.combat()), gridGear, gridItems, settings.reduceMotion);
+            if (opt.iconSheet)
+                weaponGrid.drawIconSheet(renderer, size);
         }
         serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);

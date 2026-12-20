@@ -26,6 +26,8 @@
 #include "hud/Popups.h"
 #include "hud/ScreenMoments.h"
 #include "hud/WeaponGrid.h"
+#include "body/Body.h"
+#include "body/Workouts.h"
 #include "ui/Captions.h"
 #include "redline/Audio.h"
 
@@ -34,6 +36,7 @@
 #include <memory>
 #include <glm/geometric.hpp>
 #include <cstdio>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -569,6 +572,125 @@ int main()
               "pocket items lose the pack size in the grid", 0);
         const auto nothing = h.update(let, hands, gear, items, 1.0f / 60.0f);
         check(nothing.selectWeapon < 0 && nothing.equipGear.empty(), "letting go on the ITEMS tab takes nothing out", 0);
+    }
+
+
+    std::printf("Workouts and needs\n");
+    {
+        using body::Workouts;
+        using body::WorkoutKind;
+        const float hourPerSec = 1.0f / body::kSecondsPerGameHour;
+        Workouts w;
+        Workouts::Doing run;
+        run.running = true;
+        // 19 s of running: nothing yet; the 20th second earns the first chunk.
+        for (int i = 0; i < 19 * 60; ++i)
+            w.step(run, 1.0f / 60.0f, hourPerSec / 60.0f);
+        check(w.takeNotes().empty(), "under 20 s of running says nothing", 0);
+        for (int i = 0; i < 61; ++i)
+            w.step(run, 1.0f / 60.0f, hourPerSec / 60.0f);
+        auto notes = w.takeNotes();
+        check(notes.size() == 1 && notes[0].title == "Cardio Workout" && notes[0].line == "+2%" && std::abs(notes[0].progress - 0.2f) < 0.01f,
+              "20 s of running: \"Cardio Workout +2%\" with the ring a fifth round", notes.empty() ? -1.0 : notes[0].progress);
+        Workouts::Doing swim;
+        swim.swimming = true;
+        for (int i = 0; i < 30 * 60 + 1; ++i)
+            w.step(swim, 1.0f / 60.0f, hourPerSec / 60.0f);
+        notes = w.takeNotes();
+        check(notes.size() == 1 && notes[0].line == "+4%", "30 s of swimming earns +4%", notes.size());
+        for (int i = 0; i < 40 * 60 + 1; ++i)
+            w.step(run, 1.0f / 60.0f, hourPerSec / 60.0f);
+        notes = w.takeNotes();
+        check(!notes.empty() && notes.back().line.find("Workout complete") == 0 && w.levelProgress(WorkoutKind::Cardio) > 0.09f &&
+                  w.sessionsToday(WorkoutKind::Cardio) == 1,
+              "reaching 10% finishes the session and banks it toward the next level", w.levelProgress(WorkoutKind::Cardio));
+        check(w.takeFitness() > 0.0f, "a finished session makes Teo fitter", 0);
+
+        // Started, then left: the window runs out.
+        Workouts w2;
+        for (int i = 0; i < 20 * 60 + 1; ++i)
+            w2.step(run, 1.0f / 60.0f, hourPerSec / 60.0f);
+        w2.takeNotes();
+        w2.passHours(Workouts::kWindowHours * 0.8f);
+        notes = w2.takeNotes();
+        check(notes.size() == 1 && notes[0].line == "Workout window closing...", "three quarters through the window: a reminder", notes.size());
+        w2.passHours(Workouts::kWindowHours * 0.3f);
+        notes = w2.takeNotes();
+        check(notes.size() == 1 && notes[0].title == "Workout incomplete" && notes[0].line == "Gains lost." && notes[0].bad &&
+                  w2.levelProgress(WorkoutKind::Cardio) == 0.0f,
+              "the window runs out: \"Workout incomplete - Gains lost\", nothing banked", notes.size());
+
+        // Strength: blows landed; neglect costs a level.
+        Workouts w3;
+        w3.setLevel(WorkoutKind::Strength, 4);
+        Workouts::Doing hit;
+        hit.blowsLanded = 1;
+        w3.step(hit, 0.1f, 0.0f);
+        check(w3.takeNotes().empty(), "one blow alone says nothing", 0);
+        w3.step(hit, 0.1f, 0.0f);
+        notes = w3.takeNotes();
+        check(notes.size() == 1 && notes[0].title == "Strength Workout" && notes[0].line == "+2%", "every second blow landed: Strength +2%", notes.size());
+        w3.passHours(Workouts::kNeglectHours + 1.0f);
+        notes = w3.takeNotes();
+        bool lost = false;
+        for (const auto& n : notes)
+            lost = lost || (n.title == "Strength Workout" && n.line == "You lost a level." && n.bad);
+        check(lost && w3.level(WorkoutKind::Strength) == 3, "two game days without training: \"You lost a level\"", w3.level(WorkoutKind::Strength));
+        check(w3.level(WorkoutKind::Cardio) == 1, "and a stat never drops below level 1", w3.level(WorkoutKind::Cardio));
+
+        // The gym: a whole session; three a day at most.
+        Workouts w4;
+        for (int i = 0; i < 3; ++i)
+            w4.gymSession();
+        w4.takeNotes();
+        w4.gymSession();
+        notes = w4.takeNotes();
+        check(w4.sessionsToday(WorkoutKind::Strength) == 3 && notes.size() == 1 && notes[0].line == "You've trained enough for today.",
+              "three sessions a day count; the fourth is turned away", w4.sessionsToday(WorkoutKind::Strength));
+        w4.passHours(24.0f);
+        w4.gymSession();
+        check(w4.sessionsToday(WorkoutKind::Strength) == 1, "and a new day starts the count again", w4.sessionsToday(WorkoutKind::Strength));
+        // Ten sessions make a level.
+        Workouts w5;
+        for (int d = 0; d < 4; ++d) {
+            for (int i = 0; i < 3; ++i)
+                w5.gymSession();
+            w5.passHours(24.0f);
+        }
+        check(w5.level(WorkoutKind::Strength) == 2, "ten finished sessions: a level up", w5.level(WorkoutKind::Strength));
+        // Saving.
+        std::ostringstream out;
+        w5.save(out);
+        Workouts w6;
+        std::istringstream in(out.str());
+        std::string line;
+        int loaded = 0;
+        while (std::getline(in, line))
+            if (line.rfind("body workout ", 0) == 0 && w6.loadLine(line.substr(13)))
+                ++loaded;
+        check(loaded == 2 && w6.level(WorkoutKind::Strength) == 2 && std::abs(w6.levelProgress(WorkoutKind::Strength) - w5.levelProgress(WorkoutKind::Strength)) < 1e-4f,
+              "levels and progress survive a save", loaded);
+
+        // The body: running builds cardio, the gym builds strength, both through Body.
+        body::Body b;
+        body::Activity a;
+        a.speed = 5.0f;
+        for (int i = 0; i < 21 * 60; ++i)
+            b.step(a, 1.0f / 60.0f);
+        bool cardio = false;
+        for (const auto& n : b.workouts().takeNotes())
+            cardio = cardio || n.title == "Cardio Workout";
+        check(cardio, "Body: a jog through town ticks the cardio workout", 0);
+
+        // Needs: hunger and tiredness only on the way down.
+        using body::needNotes;
+        auto nn = needNotes({}, {"Hungry"});
+        check(nn.size() == 1 && nn[0].title == "Hungry" && nn[0].line == "Health recovery is affected until fed.",
+              "getting hungry: \"Hungry - Health recovery is affected until fed.\"", nn.size());
+        check(needNotes({"Hungry"}, {"Hungry"}).empty() && needNotes({"Starving"}, {"Hungry"}).empty(),
+              "said once, and not again on the way back up from starving", 0);
+        nn = needNotes({"Hungry"}, {"Starving", "Tired"});
+        check(nn.size() == 2 && nn[0].title == "Starving" && nn[1].title == "Tired", "starving and tired each get their own", nn.size());
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll HUD checks passed\n", g_failures);

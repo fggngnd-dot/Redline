@@ -66,7 +66,7 @@ GridStats weaponStats(combat::WeaponId id);
 // (gear::GearKit::wheelEntries()). `id` comes back in Result::equipGear.
 struct GearEntry {
     std::string id, name, blurb, category;
-    int icon = 0;
+    int icon = 0;   // gear::GearId: 0 binoculars, 1 flashlight ... 28 scuba set (WeaponGrid::gearIcon)
     bool owned = true;
     int count = -1; // -1: not counted (a flashlight); else uses or battery %
 };
@@ -141,10 +141,14 @@ public:
     void draw(redline::Renderer& renderer, glm::ivec2 size, const GridHands& hands, const std::vector<GearEntry>& gear,
               const std::vector<ItemEntry>& items, bool reduceMotion);
 
+    // Dev: every gear and weapon pictogram on one sheet (--icon-sheet).
+    void drawIconSheet(redline::Renderer& renderer, glm::ivec2 size);
+
 private:
     void rebuild(const GridHands& hands, const std::vector<GearEntry>& gear);
     void roundRect(glm::vec2 p, glm::vec2 size, float r, redline::Rgba col);
     void weaponIcon(combat::WeaponId id, glm::vec2 c, float u, redline::Rgba col);
+    void gearIcon(int icon, glm::vec2 c, float u, redline::Rgba col);
     void slotIcon(GridSlot s, glm::vec2 c, float u, redline::Rgba col);
     void statCard(glm::vec2 at, float u, const Entry& e, const GridHands& hands, const std::vector<GearEntry>& gear,
                   float alpha);
