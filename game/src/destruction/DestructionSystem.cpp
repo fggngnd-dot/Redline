@@ -82,6 +82,8 @@ bool DestructionSystem::allowContact(const JPH::Body& a, const JPH::Body& b, con
         const size_t i = x.GetID().GetIndex();
         return i < m_isDebris.size() && m_isDebris[i];
     };
+    if (extraContact && !extraContact(a, b, point))
+        return false;
     if (!ghostBoxes.empty() && (a.IsStatic() || b.IsStatic()))
         for (const auto& g : ghostBoxes)
             if (point.x > g.first.x && point.x < g.second.x && point.z > g.first.z && point.z < g.second.z && point.y > g.first.y + 0.08f &&

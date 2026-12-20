@@ -63,7 +63,11 @@ struct DestructionEvent {
         GlassOut,   // windows failed in the heat
         FireOut,    // a room's fire is out
         Splash,     // a water tower's tank burst on the ground (size: litres / 1000)
-        GlassBreak  // windows blown out on one building (size: panes)
+        GlassBreak, // windows blown out on one building (size: panes)
+        // Bridges and the El (Spans.h):
+        SteelGroan, // a span's steel straining (a long low groan)
+        SteelSnap,  // rivets and a girder letting go
+        SteelLand   // a steel span or column hitting the street (size: kg)
     };
     Kind kind = Kind::Snap;
     glm::vec3 position{0.0f};
@@ -178,6 +182,8 @@ public:
     // base, see PropKnocks) though the chunk's collision may still be being
     // rebuilt: nothing touches the static world inside them. Set between steps.
     std::vector<std::pair<glm::vec3, glm::vec3>> ghostBoxes;
+    // Another filter asked first (bridges and the El falling: Spans.h). false refuses the contact.
+    std::function<bool(const JPH::Body& a, const JPH::Body& b, const glm::vec3& point)> extraContact;
     // Dev menu / tests: wake the breakable building nearest `point` (within
     // `reach` m of its footprint) and knock out its ground floor's walls on
     // the side facing `point` (fraction 0..1 of them). Index or -1.
