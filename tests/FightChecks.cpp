@@ -342,18 +342,28 @@ int main()
         check(p != nullptr, "someone to hit", p ? 1 : 0);
         if (p) {
             const uint32_t id = p->id;
-            for (int i = 0; i < 6; ++i) {
+            // (squared up and trained, so they stand there and take it rather than run off: running ends
+            // the fight, and with it the body's tally)
+            sim.fight().engage(*p, 0, true, false);
+            sim.fight().setFighter(id, StyleId::Boxing, Temper::Trained, 0.3f);
+            bool marked = false;
+            float balance = 100.0f;
+            for (int i = 0; i < 8 && !marked; ++i) {
                 SimInput in;
                 if (i % 2)
                     in.fight.kick = true;
                 else
                     in.fight.strike = true;
                 sim.update(in, Simulation::kStep);
-                run(sim, idle, 0.35f);
+                for (int k = 0; k < 21 && !marked; ++k) {
+                    sim.update(idle, Simulation::kStep);
+                    const FightBody* b = sim.fight().bodyOf(id);
+                    marked = b && (b->balance < 99.0f || b->leg[0] > 0.0f || b->leg[1] > 0.0f || b->body > 0.0f || b->chinWear > 0.0f);
+                    if (b)
+                        balance = b->balance;
+                }
             }
-            const FightBody* b = sim.fight().bodyOf(id);
-            check(b != nullptr && (b->balance < 100.0f || b->leg[0] > 0.0f || b->leg[1] > 0.0f || b->body > 0.0f || b->chinWear > 0.0f),
-                  "their body keeps score (balance, legs, ribs, chin)", b ? b->balance : -1.0);
+            check(marked, "their body keeps score (balance, legs, ribs, chin)", balance);
         }
         calmFights(sim);
         run(sim, idle, 2.0f);
@@ -492,12 +502,15 @@ int main()
         // Throw the same jab over and over and a trained man starts reading it.
         // (the street is live: if a car or a stranger takes them out of it, square up to someone else)
         before = sim.fight().stats().reads;
-        for (int attempt = 0; attempt < 3 && sim.fight().stats().reads == before; ++attempt) {
+        for (int attempt = 0; attempt < 4 && sim.fight().stats().reads == before; ++attempt) {
             id = opponent(StyleId::Kickboxing);
-            for (int i = 0; id && i < 12; ++i) {
+            for (int i = 0; id && i < 16 && sim.fight().stats().reads == before; ++i) {
                 const Pedestrian* q = sim.pedestrians().find(id);
                 if (!q || !q->inFight)
                     break;
+                // (wait for them to come back in range if the last one backed them off)
+                for (int w = 0; w < 120 && glm::length(glm::vec2(q->position.x - sim.player().feet().x, q->position.z - sim.player().feet().z)) > 1.5f; ++w)
+                    sim.update(idle, Simulation::kStep);
                 SimInput jab;
                 jab.fight.strike = true;
                 sim.update(jab, Simulation::kStep);
