@@ -88,6 +88,17 @@ void keepHeadOnNeck(MotionClip& clip)
         if (standing) {
             recentre(size_t(physics::Spine));
             recentre(size_t(physics::Chest));
+            // The pelvis keeps its own tilt, so stand the chest itself upright:
+            // the average chest-up is swung back to vertical through the spine.
+            const size_t P = size_t(physics::Pelvis), S = size_t(physics::Spine), C = size_t(physics::Chest);
+            glm::vec3 up(0.0f);
+            for (const auto& f : fr)
+                up += f.local[P] * f.local[S] * f.local[C] * glm::vec3(0, 1, 0);
+            if (glm::length(up) > 1e-4f) {
+                const glm::quat fix = glm::quat(glm::normalize(up), glm::vec3(0, 1, 0));
+                for (auto& f : fr)
+                    f.local[S] = glm::normalize(glm::inverse(f.local[P]) * fix * f.local[P] * f.local[S]);
+            }
         }
     }
     // 3) Range: soft limits on the rotation vector (x nod, y turn, z tilt).

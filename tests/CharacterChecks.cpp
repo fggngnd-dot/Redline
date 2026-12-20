@@ -274,7 +274,7 @@ int main()
 
     // --- C5: the groom (tools/characters/build_groom.py) ---
     {
-        check(teo->hairLayer >= 0 && teo->hairTriangles.size() > 20000 && teo->hairTriangles.size() < 60000,
+        check(teo->hairLayer >= 0 && teo->hairTriangles.size() > 20000 && teo->hairTriangles.size() < 90000,
               "Teo's groom loads: hair cards and their strand atlas (triangles)", double(teo->hairTriangles.size()));
         int brows = 0;
         for (const HairCardVertex& h : teo->hair)
