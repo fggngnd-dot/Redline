@@ -483,6 +483,11 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_windowOut = bank.takes("fire/window_out");
     m_glassBreak = bank.takes("city/glass_break");
     m_iceBoom = bank.takes("ice/boom");
+    m_fwShell = bank.takes("fireworks/shell");
+    m_fwBurst = bank.takes("fireworks/burst");
+    m_fwRocket = bank.takes("fireworks/rocket");
+    m_fwCrackle = bank.takes("fireworks/crackle");
+    m_fwCracker = bank.takes("fireworks/firecracker");
     m_glassShards = bank.takes("city/glass_shards");
     m_propKnock = bank.takes("city/prop_knock");
     m_propClatter = bank.takes("city/prop_clatter");
@@ -543,6 +548,7 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_rainLeaves = loop("weather/rain_leaves", 5.0f);
         m_rainRoof = loop("weather/rain_roof", 1.0f);
         m_rainWindow = loop("weather/rain_window", 3.0f);
+        m_fwFar = loop("amb/fireworks_far", 0.0f);
         m_stormWind = loop("weather/wind_storm", 9.0f);
     }
     m_thunderNear = bank.takes("weather/thunder_near");
@@ -589,7 +595,7 @@ WorldAudio::~WorldAudio()
     if (m_jetFire)
         m_device.remove(m_jetFire.get());
     for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm, &m_siteBed, &m_hydrantGush, &m_excavator, &m_framing, &m_rainLight, &m_rainHeavy,
-                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_stormWind})
+                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_stormWind, &m_fwFar})
         if (*v)
             m_device.remove(v->get());
 }
@@ -710,6 +716,45 @@ void WorldAudio::fuel(const std::vector<fuel::FuelEvent>& events, const glm::vec
         default: break; // blasts: explosions(); fires and valves: the loops in update()
         }
     }
+}
+
+void WorldAudio::fireworks(const weather::Fireworks& fw, float busy, float muffle, const glm::vec3& listener, const glm::vec3& right,
+                           bool paused)
+{
+    using K = weather::Fireworks::BangKind;
+    if (fw.bangSerial() < m_fwHeard)
+        m_fwHeard = 0; // (cleared and started again)
+    for (const weather::Fireworks::Bang& b : fw.bangs()) {
+        if (b.serial <= m_fwHeard)
+            continue;
+        if (paused)
+            continue;
+        const float g = b.loudness * (0.35f + 0.65f * muffle);
+        const float var = 0.94f + 0.12f * unit(m_seed);
+        switch (b.kind) {
+        case K::Lift: // the mortar's thump: a deep, short cough
+            oneShot(m_fwBurst, b.position, 0.5f * g, 0.55f * var, listener, right, 2500.0f);
+            break;
+        case K::Shell: // a display shell's boom, rolling off the towers and the water
+            oneShot(m_fwShell.empty() ? m_fwBurst : m_fwShell, b.position, 2.2f * g, var, listener, right, 6000.0f);
+            break;
+        case K::Report:
+            oneShot(m_fwBurst, b.position, 1.6f * g, var, listener, right, 4000.0f);
+            break;
+        case K::Crackle:
+            oneShot(m_fwCrackle, b.position, 1.2f * g, var, listener, right, 2500.0f);
+            break;
+        case K::Rocket:
+            oneShot(m_fwRocket, b.position, 1.0f * g, var, listener, right, 900.0f);
+            break;
+        case K::Firecracker:
+            oneShot(m_fwCracker, b.position, 0.9f * g, var, listener, right, 700.0f);
+            break;
+        }
+    }
+    m_fwHeard = fw.bangSerial();
+    if (m_fwFar)
+        m_fwFar->gain = paused ? 0.0f : std::clamp(busy, 0.0f, 1.0f) * 0.55f * (0.3f + 0.7f * muffle);
 }
 
 void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& right, float dt)

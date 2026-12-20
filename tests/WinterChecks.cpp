@@ -38,6 +38,7 @@
 #include <sstream>
 #include <memory>
 
+#include "weather/Fireworks.h"
 #include <cmath>
 #include <cstdio>
 #include <glm/glm.hpp>
@@ -1004,6 +1005,87 @@ int main()
               "lights on at dusk, off at bedtime, a few all night", sunset);
         check(holidayOn(Holiday::Hanukkah, 2026, dayOfYearOf({2026, 12, 8})) && !holidayOn(Holiday::Hanukkah, 2026, dayOfYearOf({2026, 12, 20})),
               "Hanukkah: eight nights from 4 December 2026", 1.0f);
+    }
+
+    std::printf("Fireworks (S12)\n");
+    {
+        using namespace sandbox::weather;
+        const float jul4 = float(dayOfYearOf({2027, 7, 4}));
+        float progress = 0.0f, minutes = 0.0f;
+        check(Fireworks::showOn(jul4, 21.6f, 2027, &progress, &minutes) && minutes > 15.0f, "a show over the lake on the Fourth at 21:36", minutes);
+        check(!Fireworks::showOn(jul4, 20.9f, 2027) && !Fireworks::showOn(jul4, 22.2f, 2027), "not before half past nine, over before ten", progress);
+        check(Fireworks::showOn(float(dayOfYearOf({2027, 7, 7})), 21.55f, 2027) && !Fireworks::showOn(float(dayOfYearOf({2027, 7, 8})), 21.55f, 2027),
+              "summer Wednesday nights, not Thursdays", 1.0f);
+        check(Fireworks::showOn(float(dayOfYearOf({2027, 7, 10})), 22.3f, 2027) && !Fireworks::showOn(float(dayOfYearOf({2027, 10, 9})), 22.3f, 2027),
+              "Saturdays at 22:15 in summer, none in October", 1.0f);
+        check(Fireworks::showOn(0.0f, 0.05f, 2027), "midnight on New Year's", 1.0f);
+        const float peak = Fireworks::neighbourhoodBusy(jul4, 22.0f, 2027);
+        check(peak > 0.9f && Fireworks::neighbourhoodBusy(jul4, 19.0f, 2027) < 0.01f && Fireworks::neighbourhoodBusy(jul4 + 1.0f, 0.2f, 2027) > 0.3f,
+              "the neighbourhoods go off after dark on the Fourth, into the small hours", peak);
+        check(Fireworks::neighbourhoodBusy(float(dayOfYearOf({2027, 2, 10})), 22.0f, 2027) == 0.0f, "nothing in February", 0.0f);
+        check(Fireworks::neighbourhoodBusy(364.0f, 23.95f, 2026) > 0.5f && Fireworks::neighbourhoodBusy(0.0f, 0.1f, 2027) > 0.5f,
+              "everyone at midnight on New Year's Eve", Fireworks::neighbourhoodBusy(0.0f, 0.1f, 2027));
+
+        // A show's physics: shells burst high, the stars spread tens of metres and fall slowly.
+        Fireworks fw;
+        fw.showSite = {0.0f, 0.0f, 0.0f};
+        fw.startShow(90.0f);
+        float topBurst = 0.0f, lowBurst = 1e9f, widest = 0.0f;
+        int bursts = 0, maxStars = 0;
+        uint32_t lastSerial = 0;
+        bool serialsRise = true;
+        for (int i = 0; i < 30 * 95; ++i) {
+            const size_t before = fw.stars().size();
+            fw.step(1.0f / 30.0f, 100.0f, 12.0f, 2027, {0.0f, 2.0f, 400.0f});
+            maxStars = std::max(maxStars, int(fw.stars().size()));
+            if (fw.burstsSoFar() > bursts) {
+                bursts = fw.burstsSoFar();
+                if (fw.stars().size() > before) {
+                    const float h = fw.stars().back().position.y;
+                    topBurst = std::max(topBurst, h);
+                    lowBurst = std::min(lowBurst, h);
+                }
+            }
+            for (const auto& st : fw.stars())
+                if (st.age > 1.0f)
+                    widest = std::max(widest, glm::length(glm::vec2(st.position.x, st.position.z)));
+            for (size_t k = 1; k < fw.bangs().size(); ++k)
+                if (fw.bangs()[k].serial != fw.bangs()[k - 1].serial + 1)
+                    serialsRise = false;
+            if (!fw.bangs().empty() && fw.bangs().back().serial != fw.bangSerial())
+                serialsRise = false;
+            lastSerial = fw.bangSerial();
+        }
+        check(bursts > 60 && bursts < 400, "about a shell a second, faster at the finale", float(bursts));
+        check(lowBurst > 70.0f && topBurst < 330.0f && topBurst > 180.0f, "bursts from ~100 m (3-inch) to ~280 m (8-inch)", topBurst);
+        check(widest > 25.0f && widest < 160.0f, "stars spread tens of metres against the drag", widest);
+        check(maxStars <= int(Fireworks::kMaxStars) && maxStars > 300, "the star budget holds", float(maxStars));
+        check(serialsRise && lastSerial > uint32_t(bursts), "every bang heard once: lifts and bursts", float(lastSerial));
+        check(!fw.showRunning(), "the show ends", 1.0f);
+        for (int i = 0; i < 30 * 70; ++i)
+            fw.step(1.0f / 30.0f, 100.0f, 12.0f, 2027, {0.0f, 2.0f, 400.0f});
+        check(fw.stars().empty() && fw.smoke().empty(), "the sky clears: stars burn out, the smoke drifts off", float(fw.smoke().size()));
+
+        // The neighbourhoods on the night of the Fourth: cakes, candles, rockets and strings.
+        Fireworks home;
+        int asked = 0;
+        home.neighbourhood = [&](glm::vec2 near, uint32_t, glm::vec3& out) {
+            ++asked;
+            out = {near.x + 50.0f, 0.0f, near.y};
+            return true;
+        };
+        int lowStars = 0;
+        float highest = 0.0f;
+        for (int i = 0; i < 30 * 120; ++i) {
+            home.step(1.0f / 30.0f, jul4, 22.0f, 2027, {0.0f, 0.0f, 0.0f});
+            for (const auto& st : home.stars()) {
+                highest = std::max(highest, st.position.y);
+                ++lowStars;
+            }
+        }
+        check(asked > 60 && asked < 400, "a firework every second or so within earshot", float(asked));
+        check(lowStars > 0 && highest < 90.0f && highest > 15.0f, "back-yard fireworks go 20-60 m up", highest);
+        check(home.showRunning() == false, "no lakefront show at 22:00 the night of the Fourth (it's done by 21:50)", 1.0f);
     }
 
     if (g_failures == 0)

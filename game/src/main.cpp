@@ -111,6 +111,7 @@
 #include "GroundMeshes.h"
 #include "Clutter.h"
 #include "HolidayDecor.h"
+#include "weather/FireworksView.h"
 #include "weather/Holidays.h"
 #include "Grass.h"
 #include "trees/TreeField.h"
@@ -621,6 +622,7 @@ struct Options {
     float mud = -1.0f;                 // --mud M (0..1 spring mud season on unpaved ground, for screenshots)
     float leaves = -1.0f;              // --leaves L (0..1 fallen leaves on the ground, autumn S11 screenshots)
     float greenRiver = -1.0f;          // --green-river G (0..1: the St. Patrick's dye in the river, S12 screenshots)
+    float fireworks = -1.0f;           // --fireworks S: start a lakefront show now, S seconds already under way (S12)
     float roadSnow = -1.0f;            // --road-snow MM
     float ice = -1.0f;                 // --ice CM
     float iceRun = -1.0f;              // --ice-run M (spring S9: the rivers broken up, floes M thick, jams at the mouths)
@@ -1422,6 +1424,8 @@ Options parseOptions(int argc, char** argv)
             o.leaves = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--green-river") && i + 1 < argc) {
             o.greenRiver = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--fireworks") && i + 1 < argc) {
+            o.fireworks = std::max(0.0f, std::strtof(argv[++i], nullptr));
         }
     }
     return o;
@@ -1750,6 +1754,8 @@ int run(int argc, char** argv)
     sandbox::trees::RockField rocks;              // boulders, slabs, crags, scree
     sandbox::ClutterField clutter;
     sandbox::HolidayDecor holidayDecor; // seasons S12: Christmas lights, pumpkins, ofrendas on the houses
+    sandbox::weather::Fireworks fireworks;  // seasons S12: the lakefront shows and the neighbourhoods' own
+    sandbox::weather::FireworksView fireworksView;
 
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
@@ -2959,6 +2965,8 @@ int run(int argc, char** argv)
                 });
                 dev.addButton("WORLD", "Cold snap", "Arctic air: 8 C colder for a couple of days.", [&] { sim.weather().pushAnomaly(-8.0f); });
                 dev.addButton("WORLD", "Thaw", "A mild spell: 8 C warmer for a couple of days.", [&] { sim.weather().pushAnomaly(8.0f); });
+                dev.addButton("WORLD", "Fireworks show", "Start a ten-minute fireworks show off the barge east of the river mouth (S12).",
+                              [&] { fireworks.startShow(600.0f); });
                 dev.addButton("WORLD", "Blizzard", "A north-west gale with heavy snow, right now (colder, too).", [&] {
                     sim.weather().pushAnomaly(-6.0f);
                     sim.weather().setRegime(sandbox::weather::Regime::Blizzard, true);
@@ -6271,6 +6279,67 @@ int run(int argc, char** argv)
                 holidayDecor.update(*world.world, viewPos, doy, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 2);
                 holidayDecor.draw(instances, viewPos, peopleHour(), sandbox::weather::sunsetHour(doy));
             }
+            {
+                // Seasons S12: fireworks. The barge sits out in the lake off the river mouth.
+                redline::profile::Scope fwScope("fireworks");
+                static bool fireworksReady = false;
+                if (!fireworksReady) {
+                    fireworksReady = true;
+                    glm::vec2 mouth{0.0f};
+                    float best = -1e9f;
+                    for (const auto& r : world.world->island().rivers())
+                        if (r.walled && r.points.size() >= 2)
+                            for (const glm::vec2& q : {r.points.front(), r.points.back()})
+                                if (q.x > best) {
+                                    best = q.x;
+                                    mouth = q;
+                                }
+                    // East from the mouth until the lake is deep, then a few hundred metres on.
+                    glm::vec2 at = mouth;
+                    for (int k = 0; k < 200 && world.world->groundHeight(at) > sandbox::kWaterLevel - 3.0f; ++k)
+                        at.x += 20.0f;
+                    at.x += 350.0f;
+                    fireworks.showSite = {at.x, sandbox::kWaterLevel + 1.0f, at.y};
+                    if (opt.fireworks >= 0.0f)
+                        std::printf("fireworks: the barge at %.0f %.0f (river mouth %.0f %.0f)\n", double(at.x), double(at.y), double(mouth.x), double(mouth.y));
+                    const sandbox::World* w = world.world.get();
+                    fireworks.neighbourhood = [w](glm::vec2 nearTo, uint32_t seed, glm::vec3& out) {
+                        // A back yard or a front walk within a few blocks: a house lot, the
+                        // side of it with the most room.
+                        const float a = float(seed % 6283u) * 0.001f, d = 60.0f + float(seed / 6283u % 420u);
+                        const glm::vec2 p = nearTo + d * glm::vec2(std::cos(a), std::sin(a));
+                        const sandbox::BlockPlan plan = w->planBlock(w->blockX(p.x), w->blockZ(p.y));
+                        std::vector<const sandbox::Lot*> houses;
+                        for (const sandbox::Lot& lot : plan.lots)
+                            if (lot.house)
+                                houses.push_back(&lot);
+                        if (houses.empty())
+                            return false;
+                        const sandbox::Lot& lot = *houses[seed % houses.size()];
+                        const sandbox::HouseShape hs = sandbox::houseShape(lot);
+                        const float gaps[4] = {hs.x0 - lot.x0, lot.x1 - hs.x1, hs.z0 - lot.z0, lot.z1 - hs.z1};
+                        const int side = int(std::max_element(gaps, gaps + 4) - gaps);
+                        if (gaps[side] < 3.0f)
+                            return false;
+                        const float cx = 0.5f * (hs.x0 + hs.x1), cz = 0.5f * (hs.z0 + hs.z1);
+                        glm::vec2 q = side == 0 ? glm::vec2(0.5f * (lot.x0 + hs.x0), cz) : side == 1 ? glm::vec2(0.5f * (lot.x1 + hs.x1), cz)
+                                    : side == 2 ? glm::vec2(cx, 0.5f * (lot.z0 + hs.z0)) : glm::vec2(cx, 0.5f * (lot.z1 + hs.z1));
+                        out = {q.x, w->groundHeight(q), q.y};
+                        return true;
+                    };
+                    if (opt.fireworks >= 0.0f) {
+                        fireworks.startShow(opt.fireworks + 600.0f);
+                        for (float t = 0.0f; t < opt.fireworks; t += 1.0f / 30.0f)
+                            fireworks.step(1.0f / 30.0f, 0.0f, 12.0f, 2027, viewPos);
+                    }
+                }
+                const float doy = sim.weather().dayOfYear();
+                const glm::vec3 wind = sim.weather().at(fireworks.showSite + glm::vec3(0.0f, 120.0f, 0.0f)).wind;
+                fireworks.wind = {wind.x, wind.z};
+                if (!paused)
+                    fireworks.step(dt, doy, float(std::fmod(peopleHour(), 24.0f)), sandbox::weather::yearForDay(doy), viewPos);
+                fireworksView.draw(fireworks, viewPos, float(sim.time()), instances, &renderer.localLights);
+            }
             clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
             const size_t before = instances.size();
             clutter.draw(instances, viewPos);
@@ -6851,6 +6920,11 @@ int run(int argc, char** argv)
                 beats.event(sandbox::ActionBeats::Kind::Blast, e.position, e.radius);
             }
             worldAudio.explosions(blasts, viewPos, right, paused ? 0.0f : dt);
+            {
+                const float doy = sim.weather().dayOfYear();
+                worldAudio.fireworks(fireworks, sandbox::weather::Fireworks::neighbourhoodBusy(doy, float(std::fmod(peopleHour(), 24.0f)), sandbox::weather::yearForDay(doy)),
+                                     sim.playerCar() ? 0.45f : 1.0f, viewPos, right, paused);
+            }
             std::vector<sandbox::WorldAudio::Crumble> crumbles;
             for (const auto& e : destructionEvents) {
                 using K = sandbox::destruction::DestructionEvent::Kind;

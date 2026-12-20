@@ -375,3 +375,20 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | steps/leaves_walk, steps/leaves_run | [Woodland Footsteps (Mono).wav](https://freesound.org/people/James.Keeble/sounds/419312/) | James.Keeble | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | steps/leaves_run | [Crunching Leaves](https://freesound.org/people/pascalcolors/sounds/787462/) | pascalcolors | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/leaf_rake | [Raking leaves](https://freesound.org/people/markbolden/sounds/421790/) | markbolden | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Fireworks1](https://freesound.org/people/vialgames/sounds/736641/) | vialgames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Fireworks2](https://freesound.org/people/vialgames/sounds/736642/) | vialgames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Fireworks3](https://freesound.org/people/vialgames/sounds/736643/) | vialgames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Sharp Explosion Weird_Natural_reverb](https://freesound.org/people/Rudmer_Rotteveel/sounds/336009/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 5 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336010/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 2 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336005/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 4 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336011/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 1 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336006/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 3 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336004/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/rocket | [Whistle and Explosion Single_Firework](https://freesound.org/people/Rudmer_Rotteveel/sounds/336008/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/rocket | [BottleRocket15.wav](https://freesound.org/people/kingsrow/sounds/349818/) | kingsrow | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/crackle | [Firework Crackle](https://freesound.org/people/LukaCafuka/sounds/750682/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/crackle | [NYE Crackle.wav](https://freesound.org/people/LOVEBURD/sounds/376656/) | LOVEBURD | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/firecracker | [Firecracker Explosion (1)](https://freesound.org/people/LukaCafuka/sounds/750677/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/firecracker | [Firecracker Explosion (2)](https://freesound.org/people/LukaCafuka/sounds/750678/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/firecracker | [Firecracker Explosion (3)](https://freesound.org/people/LukaCafuka/sounds/750679/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/fireworks_far | [Fireworks 2014](https://freesound.org/people/secretmojo/sounds/242507/) | secretmojo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

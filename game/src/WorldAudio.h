@@ -30,6 +30,7 @@
 #include "fuel/FuelSystem.h"
 #include "construction/Construction.h"
 #include "weather/LakeIce.h"
+#include "weather/Fireworks.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -125,6 +126,12 @@ public:
     };
     // Each blast's bang, then the clatter of the pieces coming down around it (`dt`: real seconds since the last call).
     void explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& listenerRight, float dt);
+
+    // Seasons S12: the fireworks' bangs (each once, by serial; they reach you at the
+    // speed of sound), and the far-off popping all over town on the busy nights
+    // (`busy`: Fireworks::neighbourhoodBusy, `muffle` 0..1 indoors or in a car).
+    void fireworks(const weather::Fireworks& fw, float busy, float muffle, const glm::vec3& listener, const glm::vec3& right,
+                   bool paused);
 
     // Buildings coming apart (destruction/): one per DestructionEvent.
     // kind: 0 creak, 1 snap, 2 chunk knocked out, 3 piece landed (size = kg),
@@ -226,6 +233,9 @@ private:
     std::vector<redline::audio::ClipPtr> m_glassBreak, m_glassShards;
     // Winter S8: lake ice cracking and booming as it shifts (more as it chills at night).
     std::vector<redline::audio::ClipPtr> m_iceBoom;
+    std::vector<redline::audio::ClipPtr> m_fwShell, m_fwBurst, m_fwRocket, m_fwCrackle, m_fwCracker;
+    std::shared_ptr<redline::audio::LoopVoice> m_fwFar;
+    uint32_t m_fwHeard = 0;
     float m_iceBoomIn = 15.0f;
     int m_iceBooms = 0;
     std::vector<redline::audio::ClipPtr> m_propKnock, m_propClatter; // street furniture knocked over

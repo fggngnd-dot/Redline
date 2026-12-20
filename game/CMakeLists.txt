@@ -181,6 +181,10 @@ add_library(RedlineGame STATIC
     src/weather/SunPath.h
     src/weather/Holidays.cpp
     src/weather/Holidays.h
+    src/weather/Fireworks.cpp
+    src/weather/Fireworks.h
+    src/weather/FireworksView.cpp
+    src/weather/FireworksView.h
     src/weather/WeatherSystem.cpp
     src/weather/Seasons.cpp
     src/weather/RoadGrip.cpp

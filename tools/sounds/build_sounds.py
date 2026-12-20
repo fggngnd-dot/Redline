@@ -399,6 +399,15 @@ SOUNDS = [
     ('steps/leaves_walk', 'steps', [T(398776, 1.0, 16.5), T(419312, 0.3, 17.5)]),
     ('steps/leaves_run', 'steps', [T(787462, 17.0, 24.5), T(419312, 0.3, 17.5)]),
     ('city/leaf_rake', 'loop', [T(421790, 1.0, 19.5)]),
+    # Seasons S12: fireworks. Big shells bursting with their echo off the
+    # buildings; sharp salute reports; a rocket's whistle and pop; crackle
+    # stars; firecrackers; and a Midwest Fourth of July night from a way off.
+    ('fireworks/shell', 'thunder', [T(736641), T(736642), T(736643), T(336009)]),
+    ('fireworks/burst', 'hit', [T(336010), T(336005), T(336011), T(336006), T(336004)]),
+    ('fireworks/rocket', 'hit', [T(336008), T(349818)]),
+    ('fireworks/crackle', 'hit', [T(750682), T(376656, 0.0, 8.0)]),
+    ('fireworks/firecracker', 'hit', [T(750677), T(750678), T(750679)]),
+    ('amb/fireworks_far', 'amb', [T(242507, 2.0, 50.0)]),
 ]
 
 # ---- Engines ----------------------------------------------------------------------
