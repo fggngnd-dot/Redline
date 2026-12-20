@@ -56,6 +56,11 @@ enum class Material : uint32_t {
                   // uv.x = thickness (m); uv.y = 0 the top, 1 a broken edge, 2 a pancake
     Eye = 24,     // an eyeball: its texture (sclera, iris, pupil) under a wet, mirror-smooth cornea
                   // that catches the sky and lights. Colour darkens it where the lids shade it
+    Gem = 28,     // a gemstone (GemProject): flat facets that flash with fire (each colour bent its own way)
+                  // and brilliance, lit from inside by whatever light falls on it. Colour = the body colour
+                  // (or MeshInstance::params rgb if set). uv.x = optics: 0 clear faceted, 1 included
+                  // faceted, 2 opaque polished, 3 opal play of colour, 4 star stone, 5 cat's eye, 6 pearl,
+                  // 7 banded, 8 glittering (aventurine, sunstone), 9 labradorite flash. uv.y = refractive index
     Rock = 25,    // natural stone (boulders, crags, scree): its texture set projected from all three
                   // directions in the world (no UVs; for things that don't move), lichen-spotted,
                   // mossy on top by MeshInstance params.x (0..1). Colour multiplies it

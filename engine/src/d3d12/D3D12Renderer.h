@@ -243,6 +243,7 @@ private:
 
     ComPtr<IDXGIFactory4> m_factory;
     ComPtr<IDXGIAdapter1> m_adapter;
+    bool m_softwareAdapter = false; // WARP: async compute and parallel recording start off
     ComPtr<ID3D12Device> m_device;
     ComPtr<ID3D12CommandQueue> m_queue;
     ComPtr<IDXGISwapChain3> m_swapChain;

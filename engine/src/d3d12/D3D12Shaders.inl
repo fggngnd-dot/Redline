@@ -932,7 +932,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -1421,6 +1421,35 @@ void applyGrime(inout float3 albedo, inout float roughness, float g)
     roughness = lerp(roughness, 0.95, g * 0.35);
 }
 
+
+// Gemstones (GemProject G1): see gemFire in GLShaders.inl, the same here.
+float3 gemHash3(float3 p)
+{
+    p = frac(p * float3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return frac((p.xxy + p.yxx) * p.zyx);
+}
+float3 gemFire(float3 Nf, float3 V, float ior, float3 keyDir, float3 facetId)
+{
+    float disp = clamp((ior - 1.38) * 0.045, 0.004, 0.06);
+    float3 tilt = gemHash3(facetId) - 0.5;
+    float3 pav = normalize(-Nf + tilt * 0.95);
+    float3 col = 0.0;
+    [unroll] for (int c = 0; c < 3; ++c) {
+        float n = ior + (float(c) - 1.0) * disp * 3.0;
+        float3 t = refract(-V, Nf, 1.0 / n);
+        float3 r = reflect(t, pav);
+        float3 o = refract(r, -Nf, n);
+        if (dot(o, o) < 1e-4) o = reflect(r, -Nf);
+        o = normalize(o);
+        float key = pow(saturate(dot(o, keyDir)), 48.0) * 9.0;
+        float lamps = step(0.955, gemHash3(floor(o * 7.0) + 17.0).x) * 2.2;
+        float room = 0.18 + 0.25 * saturate(o.y);
+        col[c] = key + lamps + room;
+    }
+    return col;
+}
+
 float3 indoorLight(float3 rel)
 {
     float3 light = 0.0;
@@ -1476,8 +1505,12 @@ LitOut LitPS(LitVSOut i)
     float metal = 0.0;
     float f0s = 0.04;
     float mirror = 0.0;      // 0..1: extra mirror-like reflection (glass, puddles)
+    float paintFlake = 0.0;  // car paint: how metallic its flake (glints in the sun, below)
     float3 emissive = 0.0;
     float texAO = 1.0;
+    float3 gemBody = 0.0; // gems: body colour; zero for everything else
+    float gemIor = 1.55, gemClear = 0.0, gemSun = 1.0;
+    float3 gemNf = N;
     bool wall = abs(N.y) < 0.5;
     float across = abs(N.x) > 0.5 ? P.z : P.x;
     // Rain: water sits on flat ground, and darkens and smooths everything.
@@ -1922,6 +1955,59 @@ LitOut LitPS(LitVSOut i)
         albedo *= 0.94 + 0.12 * valueNoise(i.uv * 60.0);
         roughness = textured ? roughness : 0.48 + pores * 0.1;
         f0s = 0.028;
+    } else if (i.mat == MAT_GEM) {
+        // A gemstone: see the GL shader for what uv and the colour mean.
+        gemBody = any(drawParams.rgb > 0.0) ? drawParams.rgb : i.albedo;
+        int optic = int(i.uv.x + 0.5);
+        gemIor = i.uv.y > 1.0 ? i.uv.y : 1.55;
+        gemNf = normalize(cross(ddx(P), ddy(P)));
+        if (dot(gemNf, V) < 0.0) gemNf = -gemNf;
+        float r0 = (gemIor - 1.0) / (gemIor + 1.0);
+        f0s = r0 * r0;
+        metal = 0.0;
+        textured = false;
+        gemClear = optic == 0 ? 1.0 : optic == 1 ? 0.55 : 0.0;
+        albedo = gemBody * (1.0 - gemClear * 0.92);
+        roughness = optic <= 1 ? 0.02 : 0.09;
+        mirror = optic <= 1 ? 1.0 : 0.7;
+        if (optic <= 1) N = gemNf;
+        float3 lp = (P - floor(P / 8.0) * 8.0) * 60.0;
+        if (optic == 2) {
+            albedo *= 0.8 + 0.4 * valueNoise3(lp * 0.7);
+        } else if (optic == 3) {
+            float cell = valueNoise3(lp * 1.3);
+            float hue = frac(cell * 3.0 + dot(V, N) * 1.7 + dot(V, float3(0.3, 0.5, 0.2)));
+            float3 spec = saturate(abs(frac(hue + float3(0.0, 0.333, 0.667)) * 6.0 - 3.0) - 1.0);
+            emissive += spec * smoothstep(0.55, 0.8, valueNoise3(lp * 2.1 + 5.0)) * 0.6;
+            roughness = 0.06;
+        } else if (optic == 4 || optic == 5) {
+            float3 H0 = normalize(L + V);
+            float3 t1 = normalize(cross(N, float3(0.0, 1.0, 0.001)));
+            float3 t2 = cross(N, t1);
+            float3 h = H0 - N * dot(H0, N);
+            float rays = exp(-abs(dot(h, t1)) * 40.0);
+            if (optic == 4)
+                rays += exp(-abs(dot(h, t1 * 0.5 + t2 * 0.866)) * 40.0) + exp(-abs(dot(h, t1 * 0.5 - t2 * 0.866)) * 40.0);
+            emissive += float3(0.95, 0.97, 1.0) * rays * 0.5 * smoothstep(0.0, 0.4, dot(N, H0));
+            albedo = gemBody * 0.7;
+        } else if (optic == 6) {
+            float rim = 1.0 - saturate(dot(N, V));
+            albedo = gemBody * (0.85 + 0.15 * valueNoise3(lp * 0.5));
+            emissive += lerp(float3(1.0, 0.8, 0.85), float3(0.75, 0.95, 0.85), valueNoise3(lp * 0.3)) * rim * rim * 0.12;
+            roughness = 0.2;
+            mirror = 0.4;
+        } else if (optic == 7) {
+            float b = sin(dot(P - floor(P / 8.0) * 8.0, float3(70.0, 23.0, 41.0)) + valueNoise3(lp * 0.25) * 9.0);
+            albedo = gemBody * lerp(0.45, 1.25, b * 0.5 + 0.5);
+        } else if (optic == 8) {
+            float g = step(0.93, gemHash3(floor(lp * 3.0)).x) * pow(saturate(dot(reflect(-V, N), L) * 0.5 + 0.5), 3.0);
+            emissive += float3(1.0, 0.85, 0.6) * g * 2.0;
+        } else if (optic == 9) {
+            float patch = valueNoise3(lp * 0.35);
+            float flash = pow(saturate(dot(N, V)), 4.0) * smoothstep(0.45, 0.7, patch);
+            emissive += lerp(float3(0.1, 0.4, 1.0), float3(1.0, 0.7, 0.15), step(0.6, patch)) * flash * 0.8;
+            albedo = gemBody * 0.5;
+        }
     } else if (i.mat == MAT_EYE) {
         // An eyeball, painted from where the pixel sits on it (uv: across and
         // up, in eyeball radii) under a wet, mirror-smooth cornea that
@@ -1955,6 +2041,18 @@ LitOut LitPS(LitVSOut i)
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        // Road grime (see the GL twin): uv.y where it collects, draw flags bits 13-15 how dirty.
+        float dirtLevel = (float)(((uint)(max(drawParams.w, 0.0) + 0.5) >> 13) & 7u) / 7.0;
+        if (dirtLevel > 0.0 && i.uv.y > 0.0) {
+            float n = valueNoise3(P * 5.0) * 0.6 + valueNoise3(P * 29.0) * 0.4; // dried splashes, blotchy
+            float dirt = smoothstep(0.25, 0.85, saturate(i.uv.y) * dirtLevel * (0.55 + 0.9 * n));
+            albedo = lerp(albedo, float3(0.2, 0.175, 0.14) * (0.8 + 0.4 * n), dirt * 0.9);
+            roughness = lerp(roughness, 0.82, dirt);
+            metal *= 1.0 - dirt;
+            mirror *= 1.0 - dirt;
+            flake *= 1.0 - dirt;
+        }
+        paintFlake = flake;
         textured = false;
     } else if (i.mat == MAT_BLOOD) {
         // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
@@ -1988,8 +2086,13 @@ LitOut LitPS(LitVSOut i)
             albedo = float3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = float3(1.0, 1.0, 1.0) * ((bits & 4u) ? 5.0 : 0.0);
-        } else {                   // indicator
+        } else if (i.uv.x < 3.5) { // indicator
             albedo = float3(0.8, 0.36, 0.02);
+        } else {                   // a dashboard display: black glass, lit while the ignition is on (flag 4096)
+            emissive = albedo * ((bits & 4096u) ? 2.2 : 0.0);
+            albedo = float3(0.006, 0.007, 0.008);
+            metal = 0.0;
+            roughness = 0.05;
         }
         textured = false;
     }
@@ -2162,6 +2265,7 @@ LitOut LitPS(LitVSOut i)
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
         float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact;
+        gemSun = shadow;
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
         float3 H = normalize(L + V);
@@ -2189,6 +2293,16 @@ LitOut LitPS(LitVSOut i)
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         float3 spec = D_GGX(NdotH, min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
+        if (i.mat == MAT_PAINT && paintFlake > 0.0) {
+            // Metallic flake glints (see the GL twin).
+            float3 cell = floor(P * 1500.0);
+            float3 tilt = float3(hash12(cell.xy + cell.z * 0.37), hash12(cell.yz + 11.3), hash12(cell.zx + 5.1)) - 0.5;
+            float3 fn = normalize(N + tilt * 0.7);
+            float fade = saturate(1.0 - dist / 14.0);
+            float g = pow(saturate(dot(fn, H)), 900.0) * step(0.5, hash12(cell.xz * 1.7 + cell.y));
+            float3 fc = lerp(float3(1.0, 1.0, 1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02), 0.55);
+            spec += fc * (g * 0.7 * paintFlake * fade * saturate(NdotLraw));
+        }
         if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
@@ -2273,6 +2387,15 @@ LitOut LitPS(LitVSOut i)
     } else {
         color *= 1.0 - reflectWeight;
         ambientPart *= 1.0 - reflectWeight;
+    }
+
+    // Gems: the light the stone sends back out of its body (fire and brilliance).
+    if (i.mat == MAT_GEM && gemClear > 0.0) {
+        float3 keyDir = indoors ? normalize(float3(0.15, 1.0, 0.1)) : L;
+        float3 lit = indoors ? roomLight * 1.4 : gSunColor * gSunIntensity * PI * 0.12 * gemSun + gSkyZenith * gAmbientIntensity * 0.6;
+        float3 fire = gemFire(gemNf, V, gemIor, keyDir, floor(gemNf * 23.0) + floor((P - floor(P / 64.0) * 64.0) * 7.0));
+        float3 tint = lerp(float3(1.0, 1.0, 1.0), gemBody / max(max(gemBody.r, max(gemBody.g, gemBody.b)), 0.02), 0.85);
+        color += fire * tint * lit * gemClear * 0.35 * (1.0 - fresnelSchlick3(f0, NdotV).r);
     }
 
     bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;

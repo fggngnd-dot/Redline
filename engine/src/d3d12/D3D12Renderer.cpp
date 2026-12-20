@@ -1028,7 +1028,21 @@ D3D12Renderer::D3D12Renderer(Window& window)
     check(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)), "CreateFence");
     if (!std::getenv("REDLINE_NO_COPY_QUEUE"))
         createCopyQueue();
-    if (const char* off = std::getenv("REDLINE_NO_ASYNC_COMPUTE"); !off || !*off || *off == '0')
+    // Async compute and recording on worker threads pay off on a real card. On
+    // WARP (Microsoft's software renderer, the CI runners) the "GPU" is the same
+    // CPU cores: a second queue and extra recording threads only fight WARP's own
+    // rasterizer threads (Windows CI frames ran ~2.5x slower with them on), so
+    // they start off there. REDLINE_ASYNC_COMPUTE / REDLINE_PARALLEL_RECORD = 1 or 0
+    // force either way; the older REDLINE_NO_ASYNC_COMPUTE / REDLINE_NO_PARALLEL_RECORD
+    // still turn them off.
+    auto feature = [&](const char* name, const char* offName) {
+        if (const char* off = std::getenv(offName); off && *off && *off != '0')
+            return false;
+        if (const char* v = std::getenv(name); v && *v)
+            return *v != '0';
+        return !m_softwareAdapter;
+    };
+    if (feature("REDLINE_ASYNC_COMPUTE", "REDLINE_NO_ASYNC_COMPUTE"))
         createComputeQueue();
 
     for (Frame& f : m_frames) {
@@ -1060,8 +1074,9 @@ D3D12Renderer::D3D12Renderer(Window& window)
         m_recordLists[k]->SetName(name.c_str());
         m_recordLists[k]->Close();
     }
-    if (const char* off = std::getenv("REDLINE_NO_PARALLEL_RECORD"); off && *off && *off != '0')
-        m_parallelRecording = false;
+    m_parallelRecording = feature("REDLINE_PARALLEL_RECORD", "REDLINE_NO_PARALLEL_RECORD");
+    log::info(std::string("Direct3D 12: async compute ") + (m_computeQueue ? "on" : "off") + ", command lists recorded " +
+              (m_parallelRecording ? "on worker threads" : "on the main thread") + ", copy queue " + (m_copyQueue ? "on" : "off"));
     {
         // GPU timestamps for the per-pass timings (optional: skipped if anything fails).
         D3D12_QUERY_HEAP_DESC qd{};
@@ -1238,6 +1253,7 @@ void D3D12Renderer::createDevice()
             warp->GetDesc1(&desc);
             m_adapter = warp;
             m_deviceName = toUtf8(desc.Description);
+            m_softwareAdapter = true;
             log::info("Graphics card: " + m_deviceName + " (software, WARP)");
         }
     }

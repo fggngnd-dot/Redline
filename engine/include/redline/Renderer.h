@@ -164,6 +164,10 @@ struct MeshInstance {
     // car casts the same shadow at 0.07+ metres a shadow pixel as its
     // far-away model. The first cascade still gets the real thing.
     const Mesh* shadowMesh = nullptr;
+    // With a shadowMesh: it stands in for every shadow cascade, the nearest too (and GL's single map). For a
+    // mesh whose extra triangles are hidden inside its own shell (a car's modelled cabin): the lighter model's
+    // shell casts the same shadow.
+    bool shadowMeshEverywhere = false;
 
     // Where the instance's mesh ends up in the world (for culling).
     Bounds worldBounds() const;
@@ -643,6 +647,7 @@ protected:
         glm::vec3 motion{0.0f}; // how far it moved since last frame (metres; motion blur)
         bool shadowProxy = false; // MeshInstance::shadowMesh standing in: far cascades and the probe only
         bool hasProxy = false;    // has a shadowProxy entry: the far cascades and the probe skip this one
+        bool proxyEverywhere = false; // MeshInstance::shadowMeshEverywhere: the proxy casts in every cascade, the original in none
     };
     // Cluster culling for the next batchDraws() calls: set before a pass's
     // batchDraws, cleared after (null = draw every mesh whole). `main` = the

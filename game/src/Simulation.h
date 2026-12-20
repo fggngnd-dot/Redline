@@ -10,9 +10,11 @@
 #include "Player.h"
 #include "Props.h"
 #include "Traffic.h"
+#include "vehicles/Occupants.h"
 #include "body/Body.h"
 #include "city/CityServices.h"
 #include "dice/DiceSystem.h"
+#include "encounters/Encounters.h"
 #include "World.h"
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
@@ -84,6 +86,8 @@ struct SimInput : PlayerInput {
     bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
+    bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
+    bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
     float bikeLean = 0.0f;               // on a bike: the rider's weight, -1 back (wheelie) .. +1 forward over the bars
     bool bikeBell = false;               // on a bike: ring the bell (H)
     city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
@@ -170,6 +174,9 @@ public:
     const Car* playerCar() const { return m_playerCar; }
     // Puts the player at the wheel of a new car here (for testing).
     void spawnPlayerInCar(int model, const glm::vec3& position, float yaw);
+    // A semi (vehicle V2): the tractor with a trailer coupled behind, the player at the wheel.
+    void spawnPlayerInRig(int tractorModel, int trailerModel, const glm::vec3& position, float yaw);
+    Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);
     // A new parked car standing on the ground at (x, z) (collision loaded there first). Missions' cars.
     Car* spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw);
     // Puts the player at the wheel of this car, wherever they are.
@@ -189,6 +196,7 @@ public:
     TrafficSystem& traffic() { return *m_traffic; }
     const TrafficSystem& traffic() const { return *m_traffic; }
     PedestrianSystem& pedestrians() { return *m_peds; }
+    const Occupants& occupants() const { return m_occupants; }
     const PedestrianSystem& pedestrians() const { return *m_peds; }
     // The living city (life/Life.h): the island's residents and their days. People on the
     // street are residents whose day puts them there (off: the population table's strangers).
@@ -218,6 +226,7 @@ public:
     uint32_t stageCrimeScene(const glm::vec3& at);
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
+    bool occupantsEnabled = true;   // people drawn sitting in the traffic (vehicles/Occupants.h)
     // Animals in the wild country, and the hunting that goes with them.
     wildlife::WildlifeSystem& wildlife() { return *m_wildlife; }
     const wildlife::WildlifeSystem& wildlife() const { return *m_wildlife; }
@@ -356,6 +365,13 @@ public:
     // Dev menu, --dice and tests: a game near the player (0 = nowhere for one); somebody shouts "cops!".
     uint32_t startDiceGame(float reach = 90.0f, int wantStoop = -1);
     bool scatterDiceGame();
+    // Random street events (encounters/Encounters.h): purse snatches, muggings, carjackings...
+    encounters::EncounterSystem& encounters() { return *m_encounters; }
+    const encounters::EncounterSystem& encounters() const { return *m_encounters; }
+    bool encountersEnabled = false; // the game switches them on (checks that don't want strangers on their streets get none)
+    bool encountersPaused = false; // a mission or a cutscene: nothing new starts (the game sets it every frame)
+    // Dev menu, --encounter and the checks: one near Teo now (0 if there was nobody to stage it with).
+    uint32_t startEncounter(encounters::Kind kind, uint64_t seed = 0);
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
     bool sendStreetVendor(city::VendorKind kind); // (dev menu, tests: whatever the hour and weather)
@@ -599,6 +615,10 @@ private:
     dice::DiceContext diceContext();
     void readDice(SimInput& input); // (dice/DiceSim.cpp)
     void stepDice();
+    std::unique_ptr<encounters::EncounterSystem> m_encounters;
+    encounters::EncounterInput encounterInput(const SimInput& input) const; // (encounters/EncounterSim.cpp)
+    void stepEncounters(const SimInput& input);
+    bool m_encounterCarrying = false; // we set m_carrying (a bag that isn't his)
     void stepMemory();
     void stepInvestigation();
     float m_caseTick = 0.0f;
@@ -749,6 +769,7 @@ private:
     std::unique_ptr<CarSystem> m_cars;
     std::unique_ptr<TrafficSystem> m_traffic;
     std::unique_ptr<PedestrianSystem> m_peds;
+    Occupants m_occupants;
     std::unique_ptr<life::LifeSystem> m_life;
     std::unique_ptr<memory::MemoryStore> m_memory;
     std::unique_ptr<memory::Reputation> m_reputation;
