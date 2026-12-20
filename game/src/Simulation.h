@@ -35,6 +35,7 @@
 #include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
+#include "bikes/Bikes.h"
 #include "water/WaterSystem.h"
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
@@ -83,6 +84,20 @@ struct SimInput : PlayerInput {
     bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
+    float bikeLean = 0.0f;               // on a bike: the rider's weight, -1 back (wheelie) .. +1 forward over the bars
+    bool bikeBell = false;               // on a bike: ring the bell (H)
+    city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
+};
+
+// Climbing into an excavator's cab, working it, climbing out (ExcavatorRide.cpp).
+struct ExcavatorRide {
+    enum class Phase : uint8_t { None, ClimbIn, Seated, ClimbOut };
+    uint32_t id = 0;               // the machine (CityServices::excavator)
+    Phase phase = Phase::None;
+    float t = 0.0f;                // seconds into this phase
+    glm::vec3 startPelvis{0.0f};   // where he was standing (in the house's frame) when he started climbing in
+    float startYaw = 0.0f;         // which way he faced (house frame)
+    static constexpr float kClimbIn = 2.0f, kClimbOut = 0.8f;
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -293,6 +308,14 @@ public:
     // Something the player is carrying that people notice ("black duffel bag"; "" for nothing).
     void setCarrying(const std::string& item) { m_carrying = item; }
     const std::string& carrying() const { return m_carrying; }
+    // Teo's equipment as a witness sees it (gear/GearSystem.h): a mask over his face
+    // ("black ski mask"), something on his back, a tool in his hand ("" for none).
+    void setGearLook(std::string mask, std::string carrying, std::string tool)
+    {
+        m_gearMask = std::move(mask);
+        m_gearCarrying = std::move(carrying);
+        m_gearTool = std::move(tool);
+    }
     // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
     bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
     bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
@@ -372,6 +395,14 @@ public:
     const destruction::SpanSystem& spans() const { return *m_spans; }
     // Dev menu / --span-collapse: bring down the nearest bridge deck (bridge) or El bent within `reach` m. What, or empty.
     std::string bringDownNearestSpan(float reach, bool bridge);
+    // Dev / screenshots: a high-explosive charge of `kg` on the ground at p,
+    // then the city's response to the crater at `stage` (0 open .. 3 patched).
+    std::string blowCraterAt(glm::vec2 p, float kg, int stage);
+    // The nearest framed building (offices, towers, flats over shops) catches on storey `floor`.
+    bool setNearestTowerOnFire(float reach, int floor);
+    // A charge at the kerb in front of the nearest tall framed building with a
+    // street face (for facade shots). Empty when there's none within reach.
+    std::string blowFacadeNear(float kg, float reach, glm::vec3* charge = nullptr, glm::vec3* facing = nullptr);
     // Gas stations: spills, pool fires, propane cylinders, the bulk tank (fuel/).
     fuel::FuelSystem& fuel() { return *m_fuel; }
     const fuel::FuelSystem& fuel() const { return *m_fuel; }
@@ -428,6 +459,45 @@ public:
     size_t boatTrafficCount() const { return m_boatTraffic.size(); }
     // A boat within reach to board with F ("F: take the Big Shoulders 25"), or empty.
     const std::string& boatPrompt() const { return m_boatPrompt; }
+
+    // Bikes (fleet F1, bikes/Bikes.h): share bikes in their docks along the city's sidewalks, any
+    // bike lying about, and the player's while riding one.
+    bikes::BikeSystem& bikes() { return *m_bikes; }
+    const bikes::BikeSystem& bikes() const { return *m_bikes; }
+    const bikes::Bike* playerBike() const { return m_playerBike; }
+    bikes::Bike* playerBike() { return m_playerBike; }
+    void putPlayerOnBike(bikes::Bike& bike);
+    // A bike of this model on the ground just ahead of the player, ready to ride (--bike MODEL).
+    bikes::Bike* bikeNearPlayer(int model);
+    // A share-bike dock: a row of bays on the sidewalk, the kiosk at the low end.
+    struct BikeDock {
+        glm::vec3 position{0.0f}; // the middle of the rail, on the sidewalk
+        float yaw = 0.0f;         // the way docked bikes point (into the dock)
+        int bays = 8;
+        uint64_t id = 0;
+        // Each bay: the model of the bike locked in it (-1 = empty), and that bike once it is real.
+        // A dock's bikes only become physics bodies with the player close by; until then they are
+        // drawn where they stand (bikeAt) and nothing else in the world feels them.
+        std::vector<int> bayModel;
+        std::vector<bikes::Bike*> bayBike;
+        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f); }
+    };
+    const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
+    // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
+    const std::string& bikePrompt() const { return m_bikePrompt; }
+    // What bikes did lately, for the sound: each with a running number, so a listener plays each once.
+    struct NumberedBikeEvent { uint64_t number = 0; bikes::BikeEvent event; };
+    const std::vector<NumberedBikeEvent>& bikeEvents() const { return m_bikeEvents; }
+    bool bikeDocksEnabled = true;
+    // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
+    const ExcavatorRide& excavatorRide() const { return m_ride; }
+    bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
+    // At a cab door ("F: climb into the Cattypillar 320"), or empty.
+    const std::string& excavatorPrompt() const { return m_excavatorPrompt; }
+    // Sets one down `ahead` metres in front of the player, facing across his path (--excavator, dev menu).
+    uint32_t parkExcavatorAhead(float ahead = 9.0f);
+    // Climbs straight into this one (from wherever he stands: the climb walks him to the door).
+    void climbIntoExcavator(uint32_t id) { startExcavatorRide(id); }
     // The hour (0..24) the weather plays to: storms build in the afternoon, fog at dawn.
     void setHourOfDay(float hour) { m_hourOfDay = hour; }
     float hourOfDay() const { return m_hourOfDay; }
@@ -604,6 +674,32 @@ private:
     bool deepWater(glm::vec2 p, float depth) const;
     bool clearRun(glm::vec2 a, glm::vec2 b, float depth) const;
     std::string m_boatPrompt;
+    std::unique_ptr<bikes::BikeSystem> m_bikes;
+    bikes::Bike* m_playerBike = nullptr;
+    std::vector<BikeDock> m_bikeDocks;
+    float m_bikeDockTimer = 0.0f, m_bikeRealTimer = 0.0f;
+    std::string m_bikePrompt;
+    bool getOffBike();
+    void dropPlayerBike(); // off the bike at once (teleports, resets): it's left where it is
+    void stepBikeDocks(const glm::vec3& me);
+    void stepBikesBefore(const SimInput& input);
+    void stepBikesAfter();
+    void stepBikeRider(bool snap);
+    float m_bikeStanding = 0.0f;
+    std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
+    uint64_t m_bikeEventCount = 0;
+    // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
+    ExcavatorRide m_ride;
+    std::string m_excavatorPrompt;
+    struct ExcavatorBodies {
+        JPH::BodyID tracks, house;
+        bool seen = false;
+    };
+    std::unordered_map<uint32_t, ExcavatorBodies> m_excavatorBodies;
+    void startExcavatorRide(uint32_t id);
+    void stepExcavatorRide(const SimInput& input);
+    void endExcavatorRide(); // out at once (a reset, a teleport): no climbing
+    void stepExcavatorBodies();
     glm::vec2 m_waterWind{0.0f}; // the weather's wind over the water near the focus (boats' windage)
     void placeMarina();
     bool getOffBoat();
@@ -671,6 +767,7 @@ private:
         return l;
     }();
     std::string m_carrying;
+    std::string m_gearMask, m_gearCarrying, m_gearTool;
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;
     std::vector<RadioLine> m_radio;
@@ -694,6 +791,7 @@ private:
     static constexpr float kWakeFade = 1.5f;
     bool m_waking = false, m_wakePressed = false;
     float m_wokeAt = -100.0f;
+    bool m_blastFromCar = false; // blastAt is a car going up (its neighbours cook off)
     float m_time = 0.0f;
     uint32_t m_incident = 0;
     uint32_t m_weaponIncident = 0, m_shotIncident = 0;
