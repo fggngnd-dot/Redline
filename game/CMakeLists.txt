@@ -286,6 +286,9 @@ add_library(RedlineGame STATIC
     src/destruction/Structure.cpp
     src/destruction/Blast.cpp
     src/destruction/GlassSystem.cpp
+    src/destruction/PropKnocks.cpp
+    src/destruction/Spans.cpp
+    src/destruction/Spans.h
     src/destruction/GlassView.cpp
     src/destruction/BlastMarks.cpp
     src/destruction/Structure.h

@@ -430,6 +430,11 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_glassBreak = bank.takes("city/glass_break");
     m_iceBoom = bank.takes("ice/boom");
     m_glassShards = bank.takes("city/glass_shards");
+    m_propKnock = bank.takes("city/prop_knock");
+    m_propClatter = bank.takes("city/prop_clatter");
+    m_steelGroan = bank.takes("collapse/steel_groan");
+    m_steelSnap = bank.takes("collapse/steel_snap");
+    m_steelLand = bank.takes("collapse/steel_land");
     for (FireVoice& f : m_fuelFires) {
         f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"), redline::audio::Bus::Effects, 5.0f);
         f.roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"), redline::audio::Bus::Effects, 14.0f);
@@ -478,6 +483,7 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_siteBed = loop("construction/site_bed", 0.0f);
         m_excavator = loop("construction/excavator", 7.0f);
         m_framing = loop("construction/framing", 3.0f);
+        m_hydrantGush = loop("city/hydrant_gush", 0.0f);
         m_rainLight = loop("weather/rain_light", 0.0f);
         m_rainHeavy = loop("weather/rain_heavy", 2.0f);
         m_rainLeaves = loop("weather/rain_leaves", 5.0f);
@@ -528,7 +534,7 @@ WorldAudio::~WorldAudio()
         m_device.remove(m_reliefValve.get());
     if (m_jetFire)
         m_device.remove(m_jetFire.get());
-    for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm, &m_siteBed, &m_excavator, &m_framing, &m_rainLight, &m_rainHeavy,
+    for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm, &m_siteBed, &m_hydrantGush, &m_excavator, &m_framing, &m_rainLight, &m_rainHeavy,
                     &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_stormWind})
         if (*v)
             m_device.remove(v->get());
@@ -683,8 +689,9 @@ void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3
     // A collapse throws off hundreds of events a second: play the loudest
     // few of each kind, not all of them (one landing thud per frame, etc.).
     const Crumble* loudestLand = nullptr;
-    int snaps = 0, smashes = 0, glassBreaks = 0;
+    int snaps = 0, smashes = 0, glassBreaks = 0, steelSnaps = 0, steelLands = 0;
     m_creakQuiet -= dt;
+    m_steelGroanQuiet -= dt;
     for (const Crumble& e : events) {
         const float dist = glm::length(e.position - listener);
         switch (e.kind) {
@@ -717,6 +724,31 @@ void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3
                     oneShot(m_glassShards, e.position, 0.6f * many, 0.95f + 0.1f * unit(m_seed), listener, right, 120.0f);
             }
             break;
+        case 8: { // a meter, newspaper box or lamp post snapped off by a car: the clang, then it hitting the road
+            const float hard = std::clamp(e.size / 10.0f, 0.5f, 1.4f);
+            oneShot(m_propKnock, e.position, 0.9f * hard, 0.9f + 0.2f * unit(m_seed), listener, right, 140.0f);
+            oneShot(m_propClatter, e.position, 0.7f * hard, 0.92f + 0.16f * unit(m_seed), listener, right, 110.0f);
+            break;
+        }
+        case 9: // a span's steel straining: one long groan at a time, pitched down (it's a lot of steel)
+            if (m_steelGroanQuiet <= 0.0f) {
+                oneShot(m_steelGroan, e.position, 1.0f, 0.62f + 0.12f * unit(m_seed), listener, right, 420.0f);
+                m_steelGroanQuiet = 1.8f + unit(m_seed);
+            }
+            break;
+        case 10: // rivets and a girder letting go: a bang that carries
+            if (steelSnaps++ < 2)
+                oneShot(m_steelSnap, e.position, 1.3f * std::clamp(e.size / 2.0f, 0.6f, 1.4f), 0.78f + 0.2f * unit(m_seed), listener, right, 700.0f);
+            break;
+        case 11: { // steel hitting the street: heavier pieces lower and louder
+            if (steelLands++ >= 3)
+                break;
+            const float heavy = std::clamp(std::cbrt(e.size / 4000.0f), 0.5f, 2.0f);
+            oneShot(m_steelLand, e.position, 0.9f + 0.4f * heavy, 1.05f - 0.18f * heavy, listener, right, 600.0f);
+            if (heavy > 1.2f && !m_collapseMasonry.empty())
+                oneShot(m_collapseMasonry, e.position, 0.7f, 0.85f, listener, right, 900.0f); // the street and its rubble with it
+            break;
+        }
         case 5: // a window giving way in the heat
             oneShot(m_windowOut, e.position, 0.9f, 0.9f + 0.2f * unit(m_seed), listener, right, 160.0f);
             break;
@@ -1037,6 +1069,15 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
         };
         loop(m_reliefValve, valveD, valveAt, 18.0f, 0.9f);
         loop(m_jetFire, jetD, jetAt, 15.0f + 40.0f * jetSize, 0.7f + 0.8f * jetSize);
+        // A hydrant a car sheared off, pouring until the city caps it.
+        float gushD = 1e9f;
+        glm::vec3 gushAt(0.0f);
+        for (const glm::vec3& g : sim.propKnocks().gushers())
+            if (const float d = glm::length(g - listener); d < gushD) {
+                gushD = d;
+                gushAt = g;
+            }
+        loop(m_hydrantGush, gushD, gushAt, 16.0f, paused ? 0.0f : 1.0f);
     }
 
     // The El: a train every minute or two when you're near its tracks.

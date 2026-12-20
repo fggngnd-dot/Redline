@@ -204,6 +204,10 @@ private:
     std::vector<redline::audio::ClipPtr> m_iceBoom;
     float m_iceBoomIn = 15.0f;
     int m_iceBooms = 0;
+    std::vector<redline::audio::ClipPtr> m_propKnock, m_propClatter; // street furniture knocked over
+    std::vector<redline::audio::ClipPtr> m_steelGroan, m_steelSnap, m_steelLand; // bridges and the El coming down
+    float m_steelGroanQuiet = 0.0f;
+    std::shared_ptr<redline::audio::LoopVoice> m_hydrantGush;          // the nearest sheared hydrant pouring
     std::vector<redline::audio::ClipPtr> m_bang, m_bangFar, m_clatter;
     struct Clatter {
         glm::vec3 at{0.0f};

@@ -25,6 +25,15 @@ struct TerrainOptions {
     bool sand = true;        // sand by the water (off for lawns that run down to it)
 };
 
+// The El's steel (shared with destruction/Spans.cpp, which brings spans down):
+// the girders' top, the columns' offset from the strip's centre line, and the
+// bents (column pairs) along a strip that starts at a0: 4 of them, 16 m apart.
+constexpr float kElSteelTop = 7.2f;
+constexpr float kElColumnOffset = 7.35f;
+inline float elBentAt(float a0, int k) { return a0 + 8.0f + 16.0f * float(k); }
+// Does the El strip of cell (bx, bz) along `axis` (0: its low-Z side, along X) have a station on it?
+bool elStationAt(const World& world, int bx, int bz, int axis);
+
 // Natural ground over a rectangle, nx by nz cells.
 void terrainPatch(redline::MeshBuilder& mb, const World& world, glm::vec2 lo, glm::vec2 hi, int nx, int nz,
                   const TerrainOptions& options = {});
