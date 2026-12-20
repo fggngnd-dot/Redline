@@ -24,8 +24,10 @@ namespace sandbox {
 class CrowdMeshes {
 public:
     // Builds every look's bodies (a second or two). False if the body files are missing.
-    bool load(const PedestrianSystem& people);
+    // `tier`: the weather they dress for (winter S6); load again when it changes.
+    bool load(const PedestrianSystem& people, DressTier tier = DressTier::Mild);
     bool loaded() const { return !m_looks.empty(); }
+    DressTier tier() const { return m_tier; }
 
     // Adds an instance for everyone in view. `blend`: how far between the
     // last two simulation steps this frame is.
@@ -76,6 +78,7 @@ public:
     int lineupGrips = -1;
 
 private:
+    DressTier m_tier = DressTier::Mild;
     struct Look {
         redline::SkinnedMeshData full, light;
         HairRig hair; // the guides both bodies' hair is bound to

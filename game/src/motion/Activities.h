@@ -47,6 +47,12 @@ enum class Prop : uint8_t {
     Box,         // a cardboard box held in front in both hands
     Suitcase,
     Umbrella,    // held up over the head in the rain
+    // Street food from the city's vendors (city/StreetVendors.cpp), and their wares.
+    Paleta,      // a fruit popsicle on a stick
+    Elote,       // a foam cup of esquites (or corn on a stick)
+    HotDog,      // in a bun, dragged through the garden
+    IceCream,    // an ice cream bar or a sno-cone
+    Magazine,    // a StreetWiser held up for sale
     Count
 };
 
@@ -62,6 +68,8 @@ enum class Activity : uint8_t {
     Sweep, Mop, WashWindow, Rake, Hammer, DirectTraffic,
     // Busking and playing.
     Violin, Drums, Dance, Frisbee, Catch,
+    // Street food (city/StreetVendors.cpp) and selling the StreetWiser.
+    EatPaleta, EatElote, EatHotDog, EatIceCream, SellMagazine,
     Count
 };
 

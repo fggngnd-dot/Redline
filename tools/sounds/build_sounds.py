@@ -320,6 +320,14 @@ SOUNDS = [
     ('crowd/clap', 'hit', [T(18364, 0.0, 4.0)]),
     ('crowd/stretch_song', 'hit', [T(274515, 3.5, 43.6)]),
     ('crowd/vendor', 'hit', [T(784896, 0.0, 7.8)]),
+    # Street vendors (city/StreetVendors.cpp): a paleta cart's handlebar bells (a real cart in
+    # Cali, and one in another Colombian street), a real neighbourhood ice cream truck's rooftop
+    # speaker playing "The Entertainer" (Joplin, 1902) as it passes close, a cart's small wheels
+    # rattling over a sidewalk.
+    ('city/paletero_bells', 'hit', [T(385765, 0.0, 1.55), T(385765, 1.55, 4.1), T(385765, 4.1, 5.6), T(416729, 5.0, 7.0),
+                                    T(416729, 10.0, 12.0)]),
+    ('city/ice_cream_tune', 'loop', [T(846364, 7.0, 19.8)]),
+    ('city/cart_wheels', 'loop', [T(218329, 15.0, 21.0)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

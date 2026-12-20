@@ -284,6 +284,7 @@ GLRenderer::~GLRenderer()
     glDeleteVertexArrays(1, &m_emptyVao);
     glDeleteTextures(3, m_surfaceTextures);
     glDeleteTextures(1, &m_overlayTexture);
+    glDeleteTextures(1, &m_pictureTexture);
     glDeleteBuffers(1, &m_overlayVbo);
     glDeleteVertexArrays(1, &m_overlayVao);
     glDeleteBuffers(1, &m_instanceVbo);
@@ -309,8 +310,27 @@ void GLRenderer::setOverlayImage(uint32_t width, uint32_t height, const std::vec
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void GLRenderer::setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba)
+{
+    if (width == 0 || height == 0 || rgba.size() < size_t(width) * size_t(height) * 4)
+        return;
+    if (!m_pictureTexture)
+        glGenTextures(1, &m_pictureTexture);
+    glBindTexture(GL_TEXTURE_2D, m_pictureTexture);
+    // Stored as seen on screen (sRGB bytes), sampled raw like the HUD's own colours.
+    glTexImage2D(GL_TEXTURE_2D, 0, GLint(GL_RGBA8), GLsizei(width), GLsizei(height), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                 rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void GLRenderer::drawOverlay(glm::ivec2 viewportSize)
 {
+    if (!m_pictureTexture)
+        setOverlayPictures(1, 1, {255, 255, 255, 255});
     if (overlay.empty() || !m_overlayTexture)
         return;
     glViewport(0, 0, viewportSize.x, viewportSize.y);
@@ -324,6 +344,10 @@ void GLRenderer::drawOverlay(glm::ivec2 viewportSize)
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_overlayTexture);
     m_overlayShader->set("uOverlayImage", 0);
+    glActiveTexture(GL_TEXTURE0 + 1);
+    glBindTexture(GL_TEXTURE_2D, m_pictureTexture);
+    m_overlayShader->set("uOverlayPictures", 1);
+    glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(m_overlayVao);
     glBindBuffer(GL_ARRAY_BUFFER, m_overlayVbo);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(overlay.size() * sizeof(OverlayVertex)), overlay.data(), GL_STREAM_DRAW);
@@ -1175,6 +1199,15 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     glBindVertexArray(0);
+    if (captureFrame && viewportSize.x > 0 && viewportSize.y > 0) {
+        // A photo: the world as tone mapped, before the HUD goes on.
+        std::vector<uint8_t> pixels(size_t(viewportSize.x) * size_t(viewportSize.y) * 4);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, viewportSize.x, viewportSize.y, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        storeCapture(pixels.data(), uint32_t(viewportSize.x), uint32_t(viewportSize.y), size_t(viewportSize.x) * 4, true);
+    }
     drawOverlay(viewportSize);
 
     if (!screenshotPath.empty() && viewportSize.x > 0 && viewportSize.y > 0) {

@@ -66,6 +66,9 @@ public:
     // A quad with its own colour at each corner (a, b, c, d in order round it): gradients.
     void quad(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d, Rgba ca, Rgba cb, Rgba cc, Rgba cd);
     void verticalGradient(glm::vec2 topLeft, glm::vec2 size, Rgba top, Rgba bottom);
+    // Part of the renderer's picture image (Renderer::setOverlayPictures): `uv0`..`uv1`
+    // in it (0..1), drawn over `topLeft`..+`size`, tinted (white = as it is).
+    void picture(glm::vec2 topLeft, glm::vec2 size, glm::vec2 uv0, glm::vec2 uv1, Rgba tint = Rgba::white());
     void horizontalGradient(glm::vec2 topLeft, glm::vec2 size, Rgba left, Rgba right);
     // A rectangle outline `width` pixels thick, inside the rectangle.
     void frame(glm::vec2 topLeft, glm::vec2 size, float width, Rgba color);

@@ -40,6 +40,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <glm/geometric.hpp>
 #include <memory>
 #include <string>
@@ -104,6 +105,8 @@ enum class ResponderLook {
     MailCarrier, MailCarrierFemale, // the U.S. Postal Disservice: pale blue shirts, navy-grey trousers
     Landscaper, Landscaper2, // a lawn crew: lime hi-vis tees, work trousers or jeans, boots
     Soldier, Soldier2, SoldierFemale, // the Kaskaw National Guard (six stars): camouflage fatigues, tan boots
+    // Street vendors (city/StreetVendors.cpp): their own everyday clothes, an apron, a badge.
+    Paletero, Paletero2, Elotera, TamaleMan, HotDogVendor, StreetWiserVendor, StreetWiserVendor2, IceCreamDriver,
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
@@ -119,6 +122,20 @@ struct PedLook {
 };
 // The people of Kaskaw: a fixed set of looks, the same every run.
 const std::vector<PedLook>& pedLooks();
+
+// Winter S6: how warmly Kaskaw dresses. People go by the wind chill (the "feels
+// like" temperature): 0 warm (shorts weather) .. 4 bitter (long coats, hats,
+// scarves, gloves and boots on nearly everyone).
+enum class DressTier { Warm, Mild, Cool, Cold, Bitter };
+// The NWS / Environment Canada wind chill (C) for air at `tempC` and a 10 m wind of `windMs`.
+float windChill(float tempC, float windMs);
+DressTier dressTierFor(float feelsLikeC);
+// Dresses a look for the tier (deterministic by `seed`: the same person picks
+// the same coat and hat every time). Uniforms keep their colours and add the
+// winter issue (a closed coat, gloves, a knit cap) when it's cold.
+void dressForWeather(PedLook& look, DressTier tier, uint64_t seed, bool uniform);
+// pedLooks(), each dressed for the tier.
+std::vector<PedLook> dressedLooks(DressTier tier);
 
 struct Pedestrian {
     enum class State {
@@ -327,6 +344,14 @@ struct Pedestrian {
     uint32_t resident = 0;       // life::ResidentId (0: a stranger the census doesn't know)
     bool passerBy = false;       // from elsewhere on the island, passing through
     bool umbrella = false;       // has one up (it's raining)
+    // Their memory of Teo (memory/Memory.h, kept by the Simulation): applied when they appear.
+    bool memoryApplied = false;
+    bool acknowledged = false;   // nodded, waved or glared at him this time
+    bool hurtNoted = false;
+    bool deathNoted = false;     // their family's been told (memory/Social.h)
+    bool confronted = false;     // came at him over a grudge this time
+    uint32_t crimeNoted = 0;     // the incident they saw that's been remembered
+    float moodSynced = 0.0f;     // playerMood as last written to their memory
     bool hasDest = false;        // walking somewhere: their door, the El stop, a bar
     glm::vec2 dest{0.0f};        // the door they're heading for (they go in when they reach it)
     int destBx = 0, destBz = 0;
@@ -401,6 +426,9 @@ public:
     life::LifeSystem* life = nullptr;
     float lifeBlend = 0.8f;      // how much the crowd size follows the residents (vs the population table)
     float rain = 0.0f;           // mm/h where the player is (umbrellas up, people hurrying)
+    // How much likelier (>1) or less likely (<1) this witness is to call the police: what they
+    // think of Teo and his standing round here (memory/Social.h). Unset: 1.
+    std::function<float(const Pedestrian&)> callBias;
     bool snowing = false;
     int wentInside() const { return m_wentInside; }
     int cameOut() const { return m_cameOut; }
@@ -521,6 +549,11 @@ private:
     void spawnAround(const World& world, const glm::vec3& centre, bool initial);
     // The living city: residents stepping out of their own doors near the player (life/).
     void spawnDepartures(const World& world, const glm::vec3& centre);
+public:
+    // Someone who knows Teo reacts on seeing him: a wave and a hello (`warm`), or a hard look
+    // and a muttered word. `line` is what they say ("" for nothing).
+    void acknowledge(Pedestrian& p, const glm::vec3& player, bool warm, const std::string& line);
+private:
     void chooseNext(const World& world, Pedestrian& p, const glm::vec3* awayFrom);
     void react(Pedestrian& p, const Disturbance& d, float dist);
     void knockDown(Pedestrian& p, const glm::vec3& velocity, float severity);

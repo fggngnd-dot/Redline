@@ -109,6 +109,21 @@ void addResponderLooks(std::vector<PedLook>& out)
         {"caucasian-male-young", false, srgb(0.80f, 0.61f, 0.48f), srgb(0.20f, 0.14f, 0.09f), 0.0f, 4, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
         {"african-male-young", false, srgb(0.40f, 0.27f, 0.18f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
         {"caucasian-female-young", true, srgb(0.83f, 0.64f, 0.52f), srgb(0.30f, 0.20f, 0.11f), 0.3f, 1, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
+        // Street vendors. The paleteros: an older man in a white guayabera-style shirt and work
+        // trousers, a younger one in a sun-faded red polo and jeans.
+        {"caucasian-male-old", false, srgb(0.66f, 0.47f, 0.33f), srgb(0.32f, 0.30f, 0.28f), 0.0f, 3, srgb(0.92f, 0.91f, 0.86f), srgb(0.92f, 0.91f, 0.86f), srgb(0.30f, 0.27f, 0.22f), srgb(0.20f, 0.14f, 0.09f), false, true},
+        {"caucasian-male-young", false, srgb(0.62f, 0.43f, 0.29f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 2, srgb(0.62f, 0.16f, 0.14f), srgb(0.62f, 0.16f, 0.14f), jeans, srgb(0.12f, 0.12f, 0.13f), false, true},
+        // An elotera: a teal blouse under a white apron (the jacket colour), dark trousers.
+        {"caucasian-female-old", true, srgb(0.64f, 0.45f, 0.31f), srgb(0.10f, 0.08f, 0.07f), 0.55f, 1, srgb(0.10f, 0.45f, 0.46f), srgb(0.90f, 0.89f, 0.85f), srgb(0.12f, 0.12f, 0.15f), black, true, false},
+        // The tamale man: a grey hooded sweatshirt under a dark quilted jacket, jeans (nights are cold).
+        {"caucasian-male-young", false, srgb(0.58f, 0.40f, 0.27f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.40f, 0.40f, 0.42f), srgb(0.10f, 0.11f, 0.13f), jeans, black, true, false},
+        // The hot dog man: white tee, a red apron over it, black trousers.
+        {"african-male-young", false, srgb(0.44f, 0.29f, 0.20f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.93f, 0.93f, 0.92f), srgb(0.62f, 0.10f, 0.10f), black, black, true, false},
+        // StreetWiser vendors: an olive fleece with the badge on a lanyard, a navy windbreaker.
+        {"african-male-young", false, srgb(0.36f, 0.24f, 0.17f), srgb(0.25f, 0.24f, 0.23f), 0.0f, 3, srgb(0.30f, 0.32f, 0.22f), srgb(0.30f, 0.32f, 0.22f), srgb(0.20f, 0.20f, 0.22f), black, true, false},
+        {"african-female-young", true, srgb(0.42f, 0.28f, 0.19f), srgb(0.05f, 0.04f, 0.03f), 0.35f, 1, srgb(0.50f, 0.20f, 0.30f), srgb(0.10f, 0.14f, 0.28f), jeans, black, true, false},
+        // Mister Melty's driver: a pink Mister Melty polo, khaki shorts-length trousers.
+        {"asian-male-young", false, srgb(0.80f, 0.62f, 0.47f), srgb(0.06f, 0.05f, 0.04f), 0.0f, 2, srgb(0.95f, 0.55f, 0.68f), srgb(0.95f, 0.55f, 0.68f), khaki, srgb(0.90f, 0.90f, 0.90f), false, true},
     };
     for (const Uniform& x : u) {
         PedLook l;
@@ -240,6 +255,113 @@ const std::vector<PedLook>& pedLooks()
         return out;
     }();
     return looks;
+}
+
+// ---- Winter dress (S6) -----------------------------------------------------------
+
+float windChill(float tempC, float windMs)
+{
+    const float v = std::max(windMs, 0.0f) * 3.6f; // km/h
+    if (tempC > 10.0f || v < 4.8f)
+        return tempC;
+    const float p = std::pow(v, 0.16f);
+    return 13.12f + 0.6215f * tempC - 11.37f * p + 0.3965f * tempC * p;
+}
+
+DressTier dressTierFor(float feelsLikeC)
+{
+    if (feelsLikeC >= 18.0f) return DressTier::Warm;
+    if (feelsLikeC >= 10.0f) return DressTier::Mild;
+    if (feelsLikeC >= 2.0f) return DressTier::Cool;
+    if (feelsLikeC >= -7.0f) return DressTier::Cold;
+    return DressTier::Bitter;
+}
+
+void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
+{
+    CharacterLook& c = l.look;
+    Random rng(hashOf(0x5eed, int(seed & 0x7fffffff), int(seed >> 31)));
+    // Coats, hats and scarves in what Kaskaw actually wears in winter: black,
+    // navy, charcoal, camel and olive parkas, with the odd bright one; knits
+    // in every colour.
+    const glm::vec3 coats[] = {srgb(0.05f, 0.05f, 0.06f), srgb(0.07f, 0.09f, 0.16f), srgb(0.16f, 0.16f, 0.17f),
+                               srgb(0.24f, 0.17f, 0.11f), srgb(0.20f, 0.23f, 0.15f), srgb(0.40f, 0.07f, 0.07f),
+                               srgb(0.34f, 0.33f, 0.32f), srgb(0.10f, 0.22f, 0.30f)};
+    const glm::vec3 knits[] = {srgb(0.08f, 0.08f, 0.09f), srgb(0.55f, 0.09f, 0.10f), srgb(0.62f, 0.60f, 0.56f),
+                               srgb(0.10f, 0.14f, 0.30f), srgb(0.78f, 0.55f, 0.16f), srgb(0.30f, 0.32f, 0.20f),
+                               srgb(0.70f, 0.40f, 0.45f), srgb(0.22f, 0.40f, 0.42f)};
+    const glm::vec3 gloveCols[] = {srgb(0.04f, 0.04f, 0.04f), srgb(0.20f, 0.12f, 0.07f), srgb(0.30f, 0.30f, 0.32f)};
+    const int t = int(tier);
+    if (t <= int(DressTier::Mild)) {
+        if (t == int(DressTier::Mild))
+            c.shorts = false;
+        return;
+    }
+    c.shorts = false;
+    c.shortSleeves = false;
+    // How many layers by tier: chance of a proper coat, hat, scarf, gloves, boots.
+    const float pCoat[] = {0, 0, 0.35f, 0.9f, 1.0f};
+    const float pHat[] = {0, 0, 0.12f, 0.55f, 0.88f};
+    const float pScarf[] = {0, 0, 0.15f, 0.45f, 0.8f};
+    const float pGloves[] = {0, 0, 0.05f, 0.55f, 0.95f};
+    const float pBoots[] = {0, 0, 0.1f, 0.55f, 0.85f};
+    const float older = l.older ? 0.15f : 0.0f; // older people wrap up more
+    if (uniform) {
+        // Winter issue: a closed duty coat in the uniform's own colour, gloves,
+        // a knit cap when it's bitter. Hi-vis stays on top (jacket colour).
+        if (t >= int(DressTier::Cold)) {
+            c.coatLength = 0.3f;
+            c.coatClosed = true;
+            c.coat = c.wearsJacket ? c.jacket : c.shirt;
+            c.gloves = true;
+            c.gloveColor = gloveCols[0];
+            c.boots = true;
+            if (t == int(DressTier::Bitter) || rng.chance(0.4f)) {
+                c.hat = 1;
+                c.hatColor = c.pants * 0.8f;
+            }
+        } else {
+            c.wearsJacket = true;
+        }
+        return;
+    }
+    if (rng.chance(pCoat[t] + older)) {
+        // Parkas to the hip for most; wool coats to the knee for some (more
+        // often women and older people), puffers in between.
+        const float r = rng.range(0.0f, 1.0f);
+        const float longOdds = 0.25f + (l.female ? 0.15f : 0.0f) + older;
+        c.coatLength = r < longOdds ? rng.range(0.85f, 1.0f) : r < longOdds + 0.25f ? rng.range(0.5f, 0.65f) : rng.range(0.28f, 0.38f);
+        c.coat = coats[rng.range(0, 7)] * rng.range(0.9f, 1.1f);
+        c.coatClosed = rng.chance(t == int(DressTier::Bitter) ? 0.92f : t == int(DressTier::Cold) ? 0.7f : 0.35f);
+    } else {
+        c.wearsJacket = true; // at least a jacket
+    }
+    if (rng.chance(pHat[t] + older)) {
+        c.hat = c.coatLength > 0.0f && c.coatLength < 0.7f && rng.chance(t == int(DressTier::Bitter) ? 0.35f : 0.15f) ? 2 : 1;
+        c.hatColor = knits[rng.range(0, 7)];
+    }
+    if (rng.chance(pScarf[t] + older)) {
+        c.scarf = true;
+        c.scarfColor = rng.chance(0.3f) && c.hat == 1 ? c.hatColor : knits[rng.range(0, 7)]; // a matching set, sometimes
+    }
+    if (rng.chance(pGloves[t] + older)) {
+        c.gloves = true;
+        c.gloveColor = rng.chance(0.75f) ? gloveCols[rng.range(0, 2)] : (c.hat == 1 ? c.hatColor : knits[rng.range(0, 7)]);
+    }
+    if (rng.chance(pBoots[t] + older)) {
+        c.boots = true;
+        const glm::vec3 bootCols[] = {srgb(0.05f, 0.045f, 0.04f), srgb(0.36f, 0.22f, 0.11f), srgb(0.55f, 0.42f, 0.24f)};
+        c.shoes = bootCols[rng.range(0, 2)];
+        c.soles = c.shoes * 0.35f;
+    }
+}
+
+std::vector<PedLook> dressedLooks(DressTier tier)
+{
+    std::vector<PedLook> out = pedLooks();
+    for (size_t i = 0; i < out.size(); ++i)
+        dressForWeather(out[i], tier, hashOf(4242, int(i)), int(i) >= kCivilianLooks);
+    return out;
 }
 
 // ---- The system ---------------------------------------------------------------
@@ -661,6 +783,29 @@ void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
     }
 }
 
+void PedestrianSystem::acknowledge(Pedestrian& p, const glm::vec3& player, bool warm, const std::string& line)
+{
+    using S = Pedestrian::State;
+    p.lookPoint = player + glm::vec3(0.0f, 1.6f, 0.0f);
+    p.lookWant = warm ? 3.0f : 4.5f;
+    p.acknowledged = true;
+    if (!line.empty())
+        m_barks.push_back({p.id, line, m_time});
+    // A wave, stopping for a moment if they were only walking along (not someone in a
+    // scene, sitting, or walking with a friend: they wave from where they are).
+    if (warm && p.state == S::Walking && !p.scene && !p.follow && p.seatHeight < 0.0f && p.activity == motion::Activity::None &&
+        !p.umbrella) {
+        p.state = S::Idle;
+        p.stateTime = 0.0f;
+        p.facePoint = true;
+        p.faceTo = {player.x, player.z};
+        p.activity = motion::Activity::Wave;
+        p.activityTime = 0.0f;
+        p.activityBlend = 0.0f;
+        p.activityFor = 2.2f;
+    }
+}
+
 uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look)
 {
     auto pp = std::make_unique<Pedestrian>();
@@ -779,7 +924,7 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         p.witnessedSaw = seen;
         p.witnessedKind = d.kind;
         p.witnessedCrime = true;
-        p.willCall = rng.chance(d.kind == K::Gunshot ? 0.7f : 0.55f);
+        p.willCall = rng.chance(std::clamp((d.kind == K::Gunshot ? 0.7f : 0.55f) * (callBias ? callBias(p) : 1.0f), 0.05f, 0.95f));
     }
     if (p.state == S::Fleeing) {
         // Already running: keep running, from the newest danger. Others' panic doesn't start
@@ -1438,7 +1583,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                         p.witnessedSaw = true;
                         p.witnessedKind = d.kind;
                         p.witnessedCrime = d.crime;
-                        p.willCall = d.incident != 0 && rng.chance(0.5f);
+                        p.willCall = d.incident != 0 && rng.chance(std::clamp(0.5f * (callBias ? callBias(p) : 1.0f), 0.05f, 0.95f));
                     }
                     break;
                 case K::Panic:

@@ -60,12 +60,24 @@ EmergencyServices::EmergencyServices(const std::vector<CarModelData>& models, in
     m_armyTruckModel = truck >= 0 && truck < int(models.size()) ? truck : policeModel;
     m_armyApcModel = apc >= 0 && apc < int(models.size()) ? apc : m_armyTruckModel;
     m_armyAir.army = true;
+    // Detectives drive the patrol car's civilian twin: the same body, no light bar, no livery.
+    m_detectiveModel = policeModel;
+    const auto& designs = carCatalogue();
+    if (policeModel >= 0 && size_t(policeModel) < designs.size())
+        for (size_t i = 0; i < designs.size() && i < models.size(); ++i)
+            if (designs[i].livery == Livery::None && designs[i].make == designs[size_t(policeModel)].make &&
+                designs[i].style == designs[size_t(policeModel)].style) {
+                m_detectiveModel = int(i);
+                break;
+            }
 }
 
 int EmergencyServices::modelOf(const ServiceUnit& u) const
 {
     if (u.army)
         return u.id % 3 == 0 ? m_armyApcModel : m_armyTruckModel; // one armoured car to two trucks
+    if (u.detective)
+        return m_detectiveModel;
     return u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
 }
 
@@ -110,6 +122,7 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_strips.clear();
     m_leaks.clear();
     m_carStillFor = m_doorTimer = 0.0f;
+    m_boxedOnAir = -1e9f; // a new chase gets its own "Out of the car!"
 }
 
 void EmergencyServices::standDown()
@@ -119,6 +132,7 @@ void EmergencyServices::standDown()
     if (m_stop.active())
         endStop(nullptr, m_time);
     m_complyTimer = m_arrestTimer = m_doorTimer = 0.0f;
+    m_boxedOnAir = -1e9f;
     m_block.staged = false;
     endRoadblock(m_time);
     for (Incident& i : m_incidents)
@@ -776,6 +790,15 @@ void EmergencyServices::crewOut(const World& w, TrafficSystem& traffic, Pedestri
             if (u.army) {
                 const ResponderLook l[3] = {ResponderLook::Soldier, ResponderLook::Soldier2, ResponderLook::SoldierFemale};
                 look = responderLook(l[(u.id + uint32_t(i)) % 3]);
+            } else if (u.detective) {
+                // Plain clothes: a jacket, no denim (one man, one woman when the looks allow).
+                const auto& looks = pedLooks();
+                int found = -1, n = 0;
+                for (int k = 0; k < kCivilianLooks && k < int(looks.size()); ++k)
+                    if (lookStyle(looks[size_t(k)]) == LookStyle::Office && looks[size_t(k)].female == (i == 1) && !looks[size_t(k)].older)
+                        if (found < 0 || int((u.id * 7u + uint32_t(n++)) % 3u) == 0)
+                            found = k;
+                look = found >= 0 ? found : int((u.id + uint32_t(i)) % uint32_t(kCivilianLooks));
             } else if (u.kind == UnitKind::Police) {
                 const ResponderLook l[3] = {ResponderLook::OfficerMale, ResponderLook::OfficerFemale, ResponderLook::OfficerMale2};
                 look = responderLook(l[(u.id + uint32_t(i)) % 3]);
@@ -1330,7 +1353,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
 
     // The manhunt is over (or this was a report that's done): back to the car and away.
     const bool finished = rescuer == 0 &&
-                          (manhunt ? !m_wanted.active() && !(u.phase == P::Blocking && m_block.staged) : (inc == nullptr || inc->closed || (u.phaseTime > 60.0f && u.phase == P::OnScene)));
+                          (manhunt ? !m_wanted.active() && !(u.phase == P::Blocking && m_block.staged) : (inc == nullptr || inc->closed || (u.phaseTime > (u.detective ? u.canvassFor : 60.0f) && u.phase == P::OnScene)));
     if (finished && u.phase != P::Returning) {
         if (!u.crewOut || crewAboard(traffic, people, u, false)) {
             if (inc && inc->type == Incident::Type::Hoax && !inc->closed)
@@ -1672,17 +1695,32 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                 o.action = i == 0 ? A::Notepad : A::Radio;
                 o.hasFace = true;
                 o.face = scene;
-                if (cs.timer < 18.0f && i == 1) {
-                    // Find a witness to talk to.
-                    float best = 25.0f;
+                if (cs.timer < 18.0f && (i == 1 || u.detective)) {
+                    // Find a witness to talk to (detectives: everyone about, one after another).
+                    float best = u.detective ? 45.0f : 25.0f;
+                    cs.other = 0;
                     for (const auto& q : people.people())
-                        if (q->role == Pedestrian::Role::Civilian && q->state != Pedestrian::State::Down &&
-                            q->state != Pedestrian::State::Ragdoll && flatDistance(q->position, p->position) < best) {
+                        if (q->role == Pedestrian::Role::Civilian && !q->hidden && q->state != Pedestrian::State::Down &&
+                            q->state != Pedestrian::State::Ragdoll && q->state != Pedestrian::State::Fleeing &&
+                            flatDistance(q->position, p->position) < best &&
+                            std::find(u.canvassed.begin(), u.canvassed.end(), q->id) == u.canvassed.end()) {
                             best = flatDistance(q->position, p->position);
                             cs.other = q->id;
                         }
-                    if (cs.other)
+                    if (cs.other) {
                         cs.task = Task::Interview;
+                        cs.timer = 30.0f;
+                        if (u.detective)
+                            u.canvassed.push_back(cs.other); // (the partner picks someone else)
+                    } else if (u.detective) {
+                        // Nobody left to ask here: walk the scene a little further out.
+                        Random rng(hashOf(p->id, uint64_t(time), 41));
+                        const float ang = rng.range(0.0f, 2.0f * kPi);
+                        o.goal = xz(scene) + glm::vec2(std::cos(ang), std::sin(ang)) * rng.range(6.0f, 22.0f);
+                        o.hasGoal = true;
+                        o.action = A::None;
+                        cs.timer = 26.0f;
+                    }
                 }
             }
             break;
@@ -1699,6 +1737,20 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                     // They stop to answer.
                     q->state = Pedestrian::State::Idle;
                     q->stateTime = std::min(q->stateTime, 0.0f);
+                    if (u.detective && cs.slot == 0) {
+                        cs.slot = 1; // (once per person)
+                        out.interviews.push_back({q->id, u.incident});
+                    }
+                    if (u.detective && cs.timer > 12.0f)
+                        cs.timer = 12.0f; // a few questions, a card with a number on it
+                }
+                // Detectives: on to the next one.
+                if (u.detective && cs.timer <= 0.0f) {
+                    cs.task = Task::Investigate;
+                    cs.other = 0;
+                    cs.slot = 0;
+                    cs.timer = 17.0f;
+                    o.action = A::Notepad;
                 }
             } else {
                 cs.task = Task::Investigate;
@@ -3024,6 +3076,32 @@ void EmergencyServices::stepDog(const World& w, PedestrianSystem& people, const 
     const float stride = dog.speed < 2.5f ? 0.9f : dog.speed < 5.0f ? 1.3f : 2.2f;
     dog.phase += dog.speed / stride * dt;
     dog.phase -= std::floor(dog.phase);
+}
+
+
+ServiceUnit* EmergencyServices::sendDetectives(const World& w, const glm::vec3& scene, const std::string& what, float time, float canvass)
+{
+    Incident inc;
+    inc.id = m_nextIncident++;
+    inc.type = Incident::Type::Crime;
+    inc.position = scene;
+    inc.what = what;
+    inc.time = time;
+    m_incidents.push_back(inc);
+    ServiceUnit* u = dispatch(w, UnitKind::Police, xz(scene), inc.id, false, time);
+    if (!u || u->phase != ServiceUnit::Phase::Dispatched || !u->crew.empty()) {
+        // (only a fresh car from a station: not a patrol car on its way home in uniform)
+        if (u)
+            u->incident = 0, u->phase = ServiceUnit::Phase::Returning;
+        if (Incident* i = incident(inc.id))
+            i->closed = true;
+        return nullptr;
+    }
+    u->detective = true;
+    u->canvassFor = canvass;
+    u->siren = false;
+    u->lights = false;
+    return u;
 }
 
 } // namespace sandbox
