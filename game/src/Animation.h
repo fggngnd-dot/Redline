@@ -63,6 +63,8 @@ void talkGesture(redline::physics::HumanoidPose& p, float time);
 void writeNotes(redline::physics::HumanoidPose& p);
 void reachToCuff(redline::physics::HumanoidPose& p, float time);
 void shoulderRadio(redline::physics::HumanoidPose& p);
+// An umbrella held up in the right hand: the forearm up in front of the chest, a little out.
+void holdUmbrella(redline::physics::HumanoidPose& p, float time);
 
 // Blends two poses (t = 0 gives a, t = 1 gives b).
 redline::physics::HumanoidPose blendPoses(const redline::physics::HumanoidPose& a,
