@@ -115,6 +115,7 @@ add_library(RedlineGame STATIC
     src/Signs.cpp
     src/Signs.h
     src/Simulation.cpp
+    src/ExcavatorRide.cpp
     src/Simulation.h
     src/Streets.cpp
     src/Streets.h
@@ -186,6 +187,13 @@ add_library(RedlineGame STATIC
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
+    src/bikes/BikeAudio.cpp
+    src/bikes/BikeAudio.h
+    src/bikes/BikeMeshes.cpp
+    src/bikes/BikeMeshes.h
+    src/bikes/BikeSim.cpp
+    src/bikes/Bikes.cpp
+    src/bikes/Bikes.h
     src/water/BoatHull.cpp
     src/water/BoatHull.h
     src/water/BoatSpray.cpp
@@ -283,6 +291,20 @@ add_library(RedlineGame STATIC
     src/places/PlaceCatalog.h
     src/places/PlaceDesign.cpp
     src/places/PlaceDesign.h
+    src/gear/Entry.cpp
+    src/gear/Entry.h
+    src/gear/Gear.cpp
+    src/gear/Gear.h
+    src/gear/GearKit.cpp
+    src/gear/GearKit.h
+    src/gear/GearPose.cpp
+    src/gear/GearPose.h
+    src/gear/GearProps.cpp
+    src/gear/GearProps.h
+    src/gear/GearSystem.cpp
+    src/gear/GearSystem.h
+    src/gear/GearView.cpp
+    src/gear/GearView.h
     src/phone/Phone.cpp
     src/phone/Phone.h
     src/phone/PhoneContent.cpp
@@ -308,7 +330,11 @@ add_library(RedlineGame STATIC
     src/destruction/GlassSystem.cpp
     src/destruction/PropKnocks.cpp
     src/destruction/Spans.cpp
+    src/destruction/Craters.cpp
+    src/destruction/Facades.cpp
+    src/destruction/TowerFire.cpp
     src/destruction/Spans.h
+    src/destruction/Craters.h
     src/destruction/GlassView.cpp
     src/destruction/BlastMarks.cpp
     src/destruction/Structure.h
@@ -365,6 +391,7 @@ add_library(RedlineGame STATIC
     src/hunting/HuntingView.cpp
     src/hunting/HuntingView.h
     src/wildlife/AnimalBody.cpp
+    src/wildlife/AnimalPack.cpp
     src/wildlife/AnimalBody.h
     src/wildlife/AnimalMeshes.cpp
     src/wildlife/AnimalMeshes.h
@@ -386,6 +413,8 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/roads/LandRouter.cpp
+    src/roads/LandRouter.h
     src/roads/RoadMeshes.cpp
     src/roads/RoadMeshes.h
     src/roads/RoadNetwork.cpp
@@ -437,6 +466,7 @@ add_library(RedlineGame STATIC
     src/city/RoadCrews.cpp
     src/city/LineCrews.cpp
     src/city/ConstructionCrews.cpp
+    src/city/Excavators.cpp
     src/city/CoronerCrews.cpp
     src/city/MailCarriers.cpp
     src/city/SchoolBuses.cpp
@@ -451,6 +481,17 @@ add_library(RedlineGame STATIC
     src/city/CityView.cpp
     src/city/CityView.h
     # Street dice: craps on the kerb with real thrown dice.
+    # Valuables (GemProject): gems, bullion, coins, jewelry, cash, papers; loot physics, the haul
+    src/valuables/LootAudio.cpp
+    src/valuables/LootAudio.h
+    src/valuables/LootPhysics.cpp
+    src/valuables/LootPhysics.h
+    src/valuables/LootSystem.cpp
+    src/valuables/LootSystem.h
+    src/valuables/LootView.cpp
+    src/valuables/LootView.h
+    src/valuables/Valuables.cpp
+    src/valuables/Valuables.h
     src/dice/Craps.cpp
     src/dice/Craps.h
     src/dice/DiceAudio.cpp
@@ -537,3 +578,9 @@ if(REDLINE_SHADER_BAKE)
         COMMENT "Baking Direct3D 12 shaders into bin/cache"
         VERBATIM)
 endif()
+
+# Wildlife W2: dumps a species' code-built body for tools/wildlife/build_animal.py (Blender).
+add_executable(RedlineAnimalGuide ${CMAKE_SOURCE_DIR}/tools/wildlife/AnimalGuide.cpp)
+target_link_libraries(RedlineAnimalGuide PRIVATE RedlineGame)
+target_include_directories(RedlineAnimalGuide PRIVATE ${CMAKE_SOURCE_DIR}/game/src)
+set_target_properties(RedlineAnimalGuide PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
