@@ -22,6 +22,7 @@
 // (Traffic.h), the crews are pedestrians with roles (Pedestrians.h).
 
 #include "Stations.h"
+#include "RadioEditor.h"
 #include "RadioScript.h"
 #include "K9.h"
 #include "TrafficLaw.h"
@@ -576,6 +577,7 @@ private:
     float m_arrestTimer = 0.0f;
     std::vector<std::pair<float, std::string>> m_pendingMessages;
     std::vector<std::pair<float, RadioLine>> m_pendingRadio;
+    radio::RadioEditor m_radioEditor; // keeps the scanner to meaningful lines (RadioEditor.h)
     float m_lastRadioAt = -100.0f; // when the latest dispatch or unit line was (or is due) on the air
     std::string m_vehicleOnAir;   // the suspect vehicle the radio last gave out
     int m_starsOnAir = 0;

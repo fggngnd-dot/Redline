@@ -217,6 +217,7 @@ add_library(RedlineGame STATIC
     src/services/DispatchRadio.h
     src/services/Places.cpp
     src/services/Places.h
+    src/services/RadioEditor.cpp
     src/services/RadioScript.cpp
     src/services/K9.cpp
     src/services/RadioScript.h
