@@ -1,4 +1,5 @@
 #include "story/Missions.h"
+#include "roads/RoadNetwork.h"
 
 #include "Simulation.h"
 #include "World.h"
@@ -78,6 +79,29 @@ bool nearestBreakable(const World& w, glm::vec2 p, float reach, glm::vec2& out)
 
 float carSpeed(const Car& c) { return glm::length(c.vehicle->state().velocity); }
 
+// A kerb spot must be on solid street, not on a slab over (or beside) a sunk
+// expressway, where a car set down would drop into the trench among the
+// freeway traffic. Slides along the street (within lo..hi of the start) to
+// the nearest spot clear of any route; false if there's none.
+bool offTrench(const World& w, glm::vec2 at, glm::vec2 dir, float lo, float hi, float& along)
+{
+    const auto clear = [&](glm::vec2 q) { // (the block index can miss a segment that starts next door: the dug-out ground can't lie)
+        return !w.roads().onCorridor(q, 4.0f) && w.groundHeight(q) > -1.5f;
+    };
+    const float start = std::clamp(0.0f, lo, hi);
+    for (float d = 0.0f; d <= 60.0f; d += 2.0f)
+        for (float sgn : {1.0f, -1.0f}) {
+            const float a = start + sgn * d;
+            if (a < lo || a > hi)
+                continue;
+            if (clear(at + dir * (a - start))) {
+                along = a;
+                return true;
+            }
+        }
+    return false;
+}
+
 // The kerb of the street nearest `p` (on p's side), and the way traffic on that side drives.
 bool kerbSpot(const World& w, glm::vec2 p, glm::vec2& out, float& yaw)
 {
@@ -92,13 +116,16 @@ bool kerbSpot(const World& w, glm::vec2 p, glm::vec2& out, float& yaw)
             continue;
         const float zc = o.y + float(lineZ) * pitch + rw * 0.5f;
         const float d = std::abs(p.y - zc);
-        if (d >= best)
-            continue;
         const float x0 = o.x + float(bx) * pitch + rw + 8.0f, x1 = o.x + float(bx + 1) * pitch - 8.0f;
         const float side = p.y >= zc ? 1.0f : -1.0f;
-        best = d;
+        float along = 0.0f;
+        if (!offTrench(w, {std::clamp(p.x, x0, x1), zc + side * kerb}, {1, 0}, x0 - p.x, x1 - p.x, along))
+            continue;
+        if (d + std::abs(along) >= best) // (a street that needs no slide past a trench wins)
+            continue;
+        best = d + std::abs(along);
         found = true;
-        out = {std::clamp(p.x, x0, x1), zc + side * kerb};
+        out = {std::clamp(p.x + along, x0, x1), zc + side * kerb};
         const glm::vec2 dir = side > 0.0f ? glm::vec2(1, 0) : glm::vec2(-1, 0);
         yaw = std::atan2(dir.x, dir.y);
     }
@@ -107,13 +134,16 @@ bool kerbSpot(const World& w, glm::vec2 p, glm::vec2& out, float& yaw)
             continue;
         const float xc = o.x + float(lineX) * pitch + rw * 0.5f;
         const float d = std::abs(p.x - xc);
-        if (d >= best)
-            continue;
         const float z0 = o.y + float(bz) * pitch + rw + 8.0f, z1 = o.y + float(bz + 1) * pitch - 8.0f;
         const float side = p.x >= xc ? 1.0f : -1.0f;
-        best = d;
+        float along = 0.0f;
+        if (!offTrench(w, {xc + side * kerb, std::clamp(p.y, z0, z1)}, {0, 1}, z0 - p.y, z1 - p.y, along))
+            continue;
+        if (d + std::abs(along) >= best) // (a street that needs no slide past a trench wins)
+            continue;
+        best = d + std::abs(along);
         found = true;
-        out = {xc + side * kerb, std::clamp(p.y, z0, z1)};
+        out = {xc + side * kerb, std::clamp(p.y + along, z0, z1)};
         const glm::vec2 dir = side < 0.0f ? glm::vec2(0, 1) : glm::vec2(0, -1);
         yaw = std::atan2(dir.x, dir.y);
     }

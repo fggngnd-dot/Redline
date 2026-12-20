@@ -42,6 +42,7 @@ struct TrafficObstacle {
     bool serviceDriving = false; // an emergency vehicle on its way somewhere (people step out of its way)
     bool parkedService = false;  // an emergency vehicle stopped at a scene: drive around it
     bool stalled = false;        // a wreck or abandoned car standing in the road: drive around it
+    bool freeway = false;        // on an expressway (FreewayTraffic): street traffic gives way where it crosses one at grade
     float y = kObstacleNoHeight; // height of its feet / wheels (kObstacleNoHeight = not known: counts at every level)
 };
 
@@ -167,6 +168,9 @@ struct TrafficAgent {
     uint32_t formerCarId = 0;  // the physics car it was until it last went back to being a ghost
     float laneHold = 8.0f;     // this driver's wait after a change before the next
     int laneChanges = 0;
+    // Street traffic: where its path crosses an expressway at street level
+    // (path s, -1 none), worked out once per path (levelKey).
+    float levelKey = -1.0f, levelS0 = -1.0f, levelS1 = -1.0f;
     ai::IdmParams idm;
     ai::MobilParams mobil;
 };

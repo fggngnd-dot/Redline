@@ -20,6 +20,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <redline/physics/PhysicsWorld.h>
@@ -211,6 +213,30 @@ void TrafficSystem::driveFreeway(const World& w, TrafficAgent& a, float dt)
             a.mode = TrafficAgent::Mode::Crashed; // hit: stop where it is, hazards on
             a.modeTime = 0.0f;
             ++m_stats.crashes;
+            if (std::getenv("FREEWAY_DEBUG")) {
+                const glm::vec2 cen = pos;
+                float dk = 0.0f;
+                freewayLanePoint(w, a.fwRoute, a.fwDir, a.fwLane, a.fwS, nullptr, &dk);
+                std::printf("[freeway] crash: %s (kind %d) at %.0f %.1f %.0f deck %.1f ground %.1f speed %.1f, player %.0f m away\n", r.spec.name.c_str(),
+                            int(r.spec.kind), double(a.position.x), double(a.position.y), double(a.position.z), double(dk),
+                            double(w.groundHeight(cen)), double(speed), double(glm::length(cen - glm::vec2(m_centre.x, m_centre.z))));
+                float nd = 1e9f;
+                const TrafficObstacle* hit = nullptr;
+                for (const TrafficObstacle& o : m_obstacles)
+                    if (o.carId != a.car->id && glm::length(o.position - cen) < nd) {
+                        nd = glm::length(o.position - cen);
+                        hit = &o;
+                    }
+                if (hit) {
+                    int route = -2;
+                    for (const auto& b : m_agents)
+                        if ((b->car && b->car->id == hit->carId) || (0x80000000u | b->id) == hit->carId)
+                            route = b->fwRoute;
+                    std::printf("    nearest: id %x %.1f m, y %.1f, route %d, player %d, fwd %.2f %.2f vs mine %.2f %.2f\n", hit->carId, double(nd),
+                                double(hit->y), route, int(hit->player), double(hit->forward.x), double(hit->forward.y),
+                                double(std::sin(a.yaw)), double(std::cos(a.yaw)));
+                }
+            }
         }
         a.lastDamage = a.car->damage;
     }
@@ -240,11 +266,19 @@ void TrafficSystem::driveFreeway(const World& w, TrafficAgent& a, float dt)
             // another level: not in the way.
             if (o.y != kObstacleNoHeight && std::abs(o.y - deck) > 3.0f)
                 continue;
-            const glm::vec2 rel = o.position - laneCentre;
+            glm::vec2 rel = o.position - laneCentre;
             const float along = glm::dot(rel, t);
             if (along > 160.0f || along < -90.0f)
                 continue;
-            const float lateral = glm::dot(rel, right);
+            float lateral = glm::dot(rel, right);
+            // Someone crossing (a street car at a level crossing, a person running across):
+            // where they'll be when we get there, if that's in this lane.
+            if (!o.freeway && along > 0.0f && std::abs(glm::dot(o.velocity, right)) > 1.0f) {
+                const float when = std::min(along / std::max(speed, 3.0f), 5.0f);
+                const float later = glm::dot(o.position + o.velocity * when - laneCentre, right);
+                if (std::abs(later - laneAt) < std::abs(lateral - laneAt))
+                    lateral = later;
+            }
             const float half = std::abs(glm::dot(o.forward, t)) * o.halfWidth + std::abs(glm::dot(o.forward, right)) * o.halfLength;
             if (std::abs(lateral - laneAt) > laneW * 0.5f + half * 0.6f)
                 continue;
