@@ -269,6 +269,46 @@ int main()
         check(wildlife::kSpeciesCount >= 50, "a dense roster", wildlife::kSpeciesCount);
     }
 
+    std::printf("Coats, eyes and noses (W1):\n");
+    {
+        // A whitetail grows hair (a sensible length, laid along the body) on its body,
+        // not on its hooves; an alligator has none; every furred body has real eyes.
+        auto coatOf = [](SpeciesId id, int& fur, int& eyes, int& wetNose, float& longest, bool& sane) {
+            wildlife::AnimalLook look;
+            look.species = id;
+            const wildlife::AnimalSkeleton sk(look);
+            const redline::SkinnedMeshData m = wildlife::buildAnimalMesh(sk, true);
+            fur = eyes = wetNose = 0;
+            longest = 0.0f;
+            sane = true;
+            for (const redline::Vertex& v : m.bindPose.vertices) {
+                const int mat = int(v.material + 0.5f);
+                if (mat == int(redline::Material::Fur)) {
+                    ++fur;
+                    const float len = redline::furLengthOf(v.layer);
+                    longest = std::max(longest, len);
+                    sane = sane && len > 0.0f && len < 0.4f && std::isfinite(v.uv.x) && std::isfinite(v.uv.y);
+                }
+                eyes += mat == int(redline::Material::Eye) ? 1 : 0;
+                wetNose += mat == int(redline::Material::Blood) ? 1 : 0;
+            }
+        };
+        int fur, eyes, nose;
+        float longest;
+        bool sane;
+        coatOf(SpeciesId::Whitetail, fur, eyes, nose, longest, sane);
+        check(fur > 1000 && sane && longest > 0.03f && longest < 0.12f, "a whitetail's coat: hair everywhere but hooves, eyes and nose",
+              double(fur));
+        check(eyes > 20 && nose > 10, "its eyes are real eyes and its nose is wet", double(eyes));
+        coatOf(SpeciesId::BlackBear, fur, eyes, nose, longest, sane);
+        check(sane && longest > 0.06f, "a black bear's coat is long and shaggy (m)", double(longest));
+        coatOf(SpeciesId::Alligator, fur, eyes, nose, longest, sane);
+        check(fur == 0, "an alligator has scales, not fur", double(fur));
+        const wildlife::SpeciesInfo& deer = wildlife::species(SpeciesId::Whitetail);
+        check(wildlife::coatShare(deer, 0.0f) < 0.5f && wildlife::coatShare(deer, 1.0f) == 1.0f,
+              "a deer's summer coat is much shorter than its winter coat", double(wildlife::coatShare(deer, 0.0f)));
+    }
+
     std::printf("Big Ernie's escapees keep to the back country:\n");
     {
         sim.wildlife().autoSpawn = true;
