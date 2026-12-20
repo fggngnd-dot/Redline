@@ -101,7 +101,7 @@ bool CityServices::mailToday(const World& w, int bx, int bz, float* hour) const
     if (weekday(m_clock) == 6 || !cityPickup(w, bx, bz))
         return false; // (no letter carriers on Sundays)
     if (hour)
-        *hour = kMailFrom + float(hashOf(w.settings().seed, 0x3A11, bx, bz, dayIndex(m_clock)) % 26u) * 0.25f;
+        *hour = kMailFrom + float(hashOf(w.settings().seed, 0x3A11, legacyBlock(bx), legacyBlock(bz), dayIndex(m_clock)) % 26u) * 0.25f;
     return true;
 }
 

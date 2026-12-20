@@ -34,6 +34,21 @@ public:
     struct FlatArea {
         glm::vec2 min, max; // a rectangle kept flat at street level (a town or city)
         float margin;       // over how many metres the hills ease back in
+        bool isleOnly = false; // an island town: levels that island's own ground, nothing else
+        // A town (radius > 0): a round, ragged patch round `centre` instead of
+        // the rectangle, so its edge never reads as a cut in the hills.
+        glm::vec2 centre{0.0f};
+        float radius = 0.0f;
+        // A mountain town: the valley it sits in, from its head up in the
+        // range, through the centre, out to its mouth in the low country. The
+        // floor rises to `valleyRise` metres at the head; the mountains fall
+        // to it in concave slopes on either side.
+        std::vector<glm::vec2> valley;
+        float valleyRise = 80.0f;
+        // A valley town is long and narrow, strung along its floor: `along`
+        // (unit) is its long axis, `across` how wide it is over how long (< 1).
+        glm::vec2 along{1.0f, 0.0f};
+        float across = 1.0f;
     };
 
     // `origin` is the world's low corner, `size` its width (metres).
@@ -117,7 +132,20 @@ private:
     float isleHeight(const IsleField& f, glm::vec2 p) const;
     void bakeShape();
     float lakeDistance(glm::vec2 p) const;  // positive outside the lake
-    float flatness(glm::vec2 p) const;      // 1 = keep flat (towns), 0 = hills allowed
+    float flatness(glm::vec2 p) const;
+    float flatAmount(const FlatArea& a, glm::vec2 p) const;
+    // The town valleys: their pull on the ground here (0..1) and the floor's height.
+    struct Valley {
+        std::vector<glm::vec2> path; // head -> mouth, densified
+        std::vector<float> s;        // distance along it
+        float townS = 0.0f, length = 0.0f, radius = 0.0f, rise = 0.0f;
+        glm::vec2 lo{0.0f}, hi{0.0f};
+    };
+    float valleyPull(glm::vec2 p, float* floor) const;
+    float ridgeAmount(glm::vec2 p) const; // the range before the valleys
+    std::vector<Valley> m_valleys;
+    // How much an island town levels the island's ground here (0..1).
+    float isleFlatness(glm::vec2 p) const;      // 1 = keep flat (towns), 0 = hills allowed
     float baseHeight(glm::vec2 p) const;    // the land before lakes and streams are cut
     float carveTarns(glm::vec2 p, float h) const;
     float carveStreams(glm::vec2 p, float h) const;

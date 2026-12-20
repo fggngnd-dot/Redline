@@ -44,6 +44,9 @@ enum class Livery {
     // The Kaskaw National Guard (six stars): olive drab, no light bars.
     Army,       // a troop truck: the medium-duty cab with a canvas-covered cargo body, soldiers on benches
     ArmyApc,    // an armoured car: slab-sided, small windows, a gun turret on the roof
+    // Winter (S4): Streets & Sanitization's Snow Command.
+    SnowPlow,   // a white cab with the Sanitation blue band, an orange V-box salt spreader behind it,
+                // a reversible plow blade out front (the spinner and the salt are drawn by the game)
     // Street vendors (city/StreetVendors.cpp).
     IceCream,   // an ice cream truck: white step van, pastel stripes, a serving window, a giant cone on the roof
 };
@@ -53,7 +56,8 @@ inline bool cityLivery(Livery l)
 {
     return l == Livery::Garbage || l == Livery::Sweeper || l == Livery::TowTruck || l == Livery::RoadCrew ||
            l == Livery::AnimalControl || l == Livery::Utility || l == Livery::DumpTruck || l == Livery::Mixer ||
-           l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus;
+           l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus ||
+           l == Livery::SnowPlow;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
 inline bool heavyLivery(Livery l)

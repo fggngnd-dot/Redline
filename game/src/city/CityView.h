@@ -11,6 +11,8 @@
 // drums, boom truck cranes), the medical examiner's cot and body bag, and
 // the mail carrier's satchel, and the street vendors' carts.
 
+#include "../Cars.h"
+
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
 #include <redline/Renderer.h>
@@ -68,6 +70,12 @@ private:
     std::unique_ptr<redline::Mesh> m_busRed, m_busAmber, m_stopArm, m_armLamp;
     std::unique_ptr<redline::Mesh> m_trailer, m_trailerGate, m_mower, m_trimmer, m_blower;
     void buildYardMeshes();
+    // Snow Command (SnowPlowView.cpp): the spreader's spinner and salt, snow off the blade, kerb ridges.
+    void buildWinterMeshes();
+    void drawWinter(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    std::unique_ptr<redline::Mesh> m_spinner, m_snowPuff, m_saltGrain, m_saltBeet, m_berm[3];
+    std::unique_ptr<redline::Mesh> m_banSign, m_routeSign, m_dibs[7]; // (m_dibs[2] unused: the cone)
+    std::unordered_map<uint64_t, std::vector<ParkedSlot>> m_slotCache; // parked-car slots by block (dibs)
     void drawBusesAndYards(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
     // Street vendors: the carts, the tamale man's cooler, the umbrellas, the StreetWiser seller's bag.
     void buildVendorMeshes();

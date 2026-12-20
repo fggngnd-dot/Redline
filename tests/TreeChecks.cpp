@@ -168,6 +168,8 @@ int main()
             if (plan.kind != BlockKind::Rural || wild::forestCover(world, {(plan.x0 + plan.x1) * 0.5f, (plan.z0 + plan.z1) * 0.5f}) < 0.8f)
                 continue;
             wildTreeSpots(world, plan, a);
+            if (a.size() < 20)
+                continue; // thick cover on the map, but steep rock or water here: not a thick block
             size_t expect = 0;
             for (const TreeSpot& s : a)
                 expect += buildTree(s.species, s.variant, 2).indices.size();
