@@ -601,8 +601,8 @@ int main()
 
         // The beatings above bring police (witnesses call 911 a little after, and the people now
         // sitting in the traffic see more of it): Teo would be cuffed while choked out and released
-        // mid-way through the next hold, which ends it. These two scenes are about the holds, so
-        // no police for them.
+        // mid-way through the next hold, which ends it. These scenes are about the holds (the
+        // chokes and the Muay Thai plum after them), so no police for them.
         sim.setWanted(0);
         sim.servicesEnabled = false;
         // A BJJ black belt sinks a choke; nobody fights it: he's put to sleep.
@@ -638,7 +638,6 @@ int main()
         } else {
             check(false, "the black belt gets the choke again", 0);
         }
-        sim.servicesEnabled = true;
 
         // Nobody told them to: a Muay Thai fighter clinches for knees on his own.
         id = opponent(StyleId::MuayThai);
@@ -648,6 +647,8 @@ int main()
             check(tiedUp, "a Muay Thai fighter grabs the plum by himself", stats.clinchesOnTeo - before);
         }
         calmFights(sim);
+        sim.setWanted(0);
+        sim.servicesEnabled = true;
         upAgain();
         sim.godMode = false;
         run(sim, idle, 2.0f);
