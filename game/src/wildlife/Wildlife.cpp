@@ -318,6 +318,12 @@ uint32_t WildlifeSystem::spawn(const World& world, SpeciesId id, const glm::vec2
     a->lastSeen = m_time;
     a->home = at;
     a->homeRange = rhythm(id).homeRange;
+    // How fine an animal (W7): most are ordinary, a few are something special; an old male in
+    // his prime more often than a doe.
+    {
+        const float r = rand01() + (male ? 0.08f : 0.0f);
+        a->grade = legend >= 0 ? 3 : r < 0.45f ? 1 : r < 0.85f ? 2 : 3;
+    }
     if (m_hour >= 0.0f) {
         // Out of its hours, most of its kind are bedded or lying up (W4).
         a->activity = activityAt(id, m_hour, std::max(m_day, 1.0f));
@@ -610,9 +616,10 @@ void WildlifeSystem::step(const World& world, const WildlifeInputs& in, float dt
         // Carcasses stay where they fell until they've rotted away or been picked clean
         // (W5), unless the player is long gone or there are too many to keep.
         if (a.state == AnimalState::Dead) {
-            remove = d > 2500.0f || carcassStage(a.decay) == CarcassStage::Gone ||
+            const bool kept = a.inCar != 0 || a.hauledBy != 0; // in your truck, or being dragged (W7)
+            remove = (d > 2500.0f && !kept) || carcassStage(a.decay) == CarcassStage::Gone ||
                      (a.eaten > 0.98f && a.decay > kBonesHours * 0.5f) ||
-                     (carcasses > maxCarcasses && d > 200.0f && a.deadTime > 120.0f);
+                     (carcasses > maxCarcasses && d > 200.0f && a.deadTime > 120.0f && !kept);
             if (remove)
                 --carcasses;
         }
@@ -1384,7 +1391,7 @@ void WildlifeSystem::stepCarcasses(const World& world, const WildlifeInputs& in,
     const glm::vec2 pp = flat(in.player);
     for (auto& cp : m_animals) {
         Animal& c = *cp;
-        if (c.state != AnimalState::Dead || c.eaten > 0.92f || c.ragdoll)
+        if (c.state != AnimalState::Dead || c.eaten > 0.92f || c.ragdoll || c.inCar || c.hauledBy)
             continue;
         const CarcassStage stage = carcassStage(c.decay);
         if (stage >= CarcassStage::Remains)
@@ -2145,7 +2152,7 @@ void WildlifeSystem::roadCarcasses(const World& world, const glm::vec3& near, fl
 {
     for (const auto& ap : m_animals) {
         const Animal& a = *ap;
-        if (a.state != AnimalState::Dead || a.ragdoll || a.eaten > 0.9f || a.skinned)
+        if (a.state != AnimalState::Dead || a.ragdoll || a.eaten > 0.9f || a.skinned || a.inCar || a.hauledBy)
             continue;
         if (glm::distance(flat(a.position), flat(near)) > range)
             continue;
@@ -2183,6 +2190,81 @@ bool WildlifeSystem::removeCarcass(uint32_t id)
             return true;
         }
     return false;
+}
+
+
+// ---------------------------------------------------------------------------
+// Wildlife W7: hauling carcasses
+
+bool WildlifeSystem::layCarcass(const World& world, uint32_t id, const glm::vec3& chestAt, float headYaw, bool ground)
+{
+    Animal* a = find(id);
+    if (!a || a->state != AnimalState::Dead)
+        return false;
+    a->ragdoll.reset();
+    const glm::vec3 chest = a->bones[Chest].position;
+    // Turn it about its middle so the head points the way it's pulled.
+    const glm::vec3 spine = a->bones[Head].position - a->bones[Pelvis].position;
+    const float now = std::atan2(spine.x, spine.z);
+    const glm::quat turn = glm::angleAxis(wrapAngle(headYaw - now), glm::vec3(0.0f, 1.0f, 0.0f));
+    const float oldGround = world.groundHeight(glm::vec2(chest.x, chest.z));
+    for (auto& b : a->bones) {
+        glm::vec3 p = turn * (b.position - chest) + chestAt;
+        // On the ground it slides over it, each part at the height it lay above the ground.
+        if (ground)
+            p.y += world.groundHeight(glm::vec2(p.x, p.z)) - oldGround + (chest.y - chestAt.y);
+        b.position = p;
+        b.rotation = turn * b.rotation;
+    }
+    a->position = a->bones[Chest].position;
+    a->yaw = headYaw;
+    return true;
+}
+
+bool WildlifeSystem::attachCarcass(uint32_t id, uint32_t carId, const glm::vec3& carPosition, const glm::quat& carRotation)
+{
+    Animal* a = find(id);
+    if (!a || a->state != AnimalState::Dead)
+        return false;
+    a->ragdoll.reset();
+    const glm::quat inv = glm::inverse(carRotation);
+    for (size_t i = 0; i < a->bones.size(); ++i) {
+        a->carLocal[i].position = inv * (a->bones[i].position - carPosition);
+        a->carLocal[i].rotation = inv * a->bones[i].rotation;
+    }
+    a->inCar = carId;
+    a->hauledBy = 0;
+    return true;
+}
+
+void WildlifeSystem::detachCarcass(uint32_t id)
+{
+    if (Animal* a = find(id))
+        a->inCar = 0;
+}
+
+void WildlifeSystem::followCars(const CarSystem& cars)
+{
+    for (auto& ap : m_animals) {
+        Animal& a = *ap;
+        if (!a.inCar)
+            continue;
+        const Car* car = nullptr;
+        for (const auto& c : cars.cars())
+            if (c->id == a.inCar) {
+                car = c.get();
+                break;
+            }
+        if (!car) {
+            a.inCar = 0; // the truck's gone (towed, tidied away): it lies where it was
+            continue;
+        }
+        for (size_t i = 0; i < a.bones.size(); ++i) {
+            a.bones[i].position = car->current.position + car->current.rotation * a.carLocal[i].position;
+            a.bones[i].rotation = car->current.rotation * a.carLocal[i].rotation;
+        }
+        a.position = a.bones[Chest].position;
+    }
 }
 
 void WildlifeSystem::hitByCars(Animal& a, const WildlifeInputs& in)

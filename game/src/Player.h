@@ -66,6 +66,8 @@ public:
     bool shot(const motion::Hit& hit, bool knocks);
     // Seconds left of the brief slow-down from the last flinch (0 = none).
     float flinch() const { return m_flinch; }
+    // Dragging something heavy (a carcass: hunting W7), 0 = nothing .. 1 = all he can shift.
+    float burden = 0.0f;
     // Where he's been hit since the game last looked (blood on his clothes, bruises:
     // CharacterGrime). The game empties it. point = zero: the bone's middle.
     struct HitMark {

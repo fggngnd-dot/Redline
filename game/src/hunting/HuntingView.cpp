@@ -166,8 +166,12 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
             const Rgba col = legal ? kHunter : Rgba{1.0f, 0.45f, 0.4f, 1.0f};
             // Above the animal (not over it): a tick down to it, the name, then the law.
             m_hud.line(p - glm::vec2(0.0f, 4.0f * s), p - glm::vec2(0.0f, 16.0f * s), 1.5f * s, col.withAlpha(0.7f));
-            char sub[96];
-            std::snprintf(sub, sizeof sub, "%.0f M  -  %s", double(d), legal ? "IN SEASON" : why.c_str());
+            char sub[128];
+            // How fine an animal (W7: 1-3 stars, caps what its hide fetches).
+            char grade[24] = "";
+            if (a.legendary < 0 && a.state != wildlife::AnimalState::Dead)
+                std::snprintf(grade, sizeof grade, "  -  %d STAR%s", a.grade, a.grade == 1 ? "" : "S");
+            std::snprintf(sub, sizeof sub, "%.0f M  -  %s%s", double(d), legal ? "IN SEASON" : why.c_str(), grade);
             m_hud.shadowedText(sub, p - glm::vec2(0.0f, 20.0f * s), 13.0f * s, col.withAlpha(0.8f), TextAlign::Center);
             m_hud.shadowedText(name, p - glm::vec2(0.0f, 36.0f * s), 18.0f * s, col, TextAlign::Center);
         }

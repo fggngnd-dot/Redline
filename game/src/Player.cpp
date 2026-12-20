@@ -474,6 +474,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     maxSpeed *= body.speed;
     if (m_flinch > 0.0f)
         maxSpeed *= 1.0f - 0.5f * (m_flinch / 0.35f); // jolted by a hit: a half step, then on
+    if (burden > 0.0f)
+        maxSpeed *= 1.0f - 0.6f * std::min(burden, 1.0f); // dragging a deer out of the woods (hunting W7)
     if (aiming)
         maxSpeed = std::min(maxSpeed, kAimMoveSpeed * std::min(body.speed, 1.0f)); // careful steps with a weapon up
     glm::vec3 target = wish * maxSpeed;

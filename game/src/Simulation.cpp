@@ -1774,7 +1774,33 @@ void Simulation::stepWildlife(const SimInput& input)
     ctx.playerYaw = m_player->yaw();
     ctx.onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
     ctx.time = m_time;
+    if (m_weather)
+        ctx.dayOfYear = m_weather->dayOfYear(); // one calendar for the whole game (hunting W7)
+    // Truck beds near the player, for hauling carcasses (hunting W7). The bed's floor from the
+    // design's sizes: its top at deckHeight above the ground, from the back window to the tail.
+    for (const auto& car : m_cars->cars()) {
+        const glm::vec3 cp = car->current.position;
+        if (glm::length(glm::vec2(cp.x - ctx.player.x, cp.z - ctx.player.z)) > 25.0f || car.get() == m_playerCar)
+            continue;
+        const CarDesign& d = carCatalogue()[size_t(car->model)];
+        if (!d.bed)
+            continue;
+        const CarModelData& md = m_carModels[size_t(car->model)];
+        const float groundY = md.center.y - md.halfExtents.y - d.clearance;
+        const float frontZ = md.center.z + md.halfExtents.z;
+        const float bedFront = frontZ - d.backlightBase - 0.1f, bedBack = frontZ - d.length + 0.08f;
+        hunting::TruckBed b;
+        b.car = car->id;
+        b.carPosition = cp;
+        b.carRotation = car->current.rotation;
+        b.centre = cp + b.carRotation * glm::vec3(0.0f, groundY + d.deckHeight, 0.5f * (bedFront + bedBack));
+        b.tail = cp + b.carRotation * glm::vec3(0.0f, groundY, bedBack - 0.9f);
+        b.length = std::max(0.8f, bedFront - bedBack);
+        b.width = d.width * 0.82f;
+        ctx.beds.push_back(b);
+    }
     m_hunting->step(input.hunting, ctx, m_wildlife->takeDeaths(), kStep);
+    m_player->burden = m_hunting->burden();
 }
 
 void Simulation::step(const SimInput& rawInput)
@@ -1948,6 +1974,7 @@ void Simulation::step(const SimInput& rawInput)
         }
     }
     m_cars->afterPhysics(kStep);
+    m_wildlife->followCars(*m_cars); // carcasses in truck beds ride with the truck (hunting W7)
     stepSnowTracks();
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())

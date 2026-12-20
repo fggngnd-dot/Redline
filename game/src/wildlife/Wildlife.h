@@ -160,6 +160,12 @@ struct Animal {
     float roadDistance = 1e9f; // to the nearest road's centre line (within 40 m)
     glm::vec2 roadPoint{0.0f}, roadAlong{1.0f, 0.0f};
     float roadHalf = 7.0f;
+
+    // Wildlife W7: hunting.
+    int grade = 2;             // 1..3 stars: how fine an animal it is (size, age, condition): caps the pelt
+    uint32_t hauledBy = 0;     // dead: being dragged by the player (1) or riding in car `inCar`
+    uint32_t inCar = 0;        // dead: lying in this car's bed (car id)
+    AnimalBones carLocal{};    // ...its bones in the car's frame
 };
 
 // An animal standing in the road, for the traffic's drivers (W6).
@@ -349,6 +355,15 @@ public:
     // Animal control dragging a carcass to the van (its chest to `to`), and loading it.
     bool dragCarcass(const World& world, uint32_t id, const glm::vec3& to);
     bool removeCarcass(uint32_t id);
+
+    // Wildlife W7: hunting. A carcass laid with its middle at `chestAt`, its head pointing along
+    // `headYaw` (dragged by the antlers, laid in a truck bed); `ground` keeps it on the ground.
+    bool layCarcass(const World& world, uint32_t id, const glm::vec3& chestAt, float headYaw, bool ground);
+    // Ride in a car (its bed): the bones follow the car until taken out.
+    bool attachCarcass(uint32_t id, uint32_t carId, const glm::vec3& carPosition, const glm::quat& carRotation);
+    void detachCarcass(uint32_t id);
+    // Every carcass riding in a car follows it (after the physics step).
+    void followCars(const CarSystem& cars);
     bool roadkill = true;          // carcasses found lying by the roads
     int maxRoadkill = 8;           // ...within a kilometre or so
     bool townWildlife = true;      // raccoons, squirrels, possums, skunks and coyotes in town

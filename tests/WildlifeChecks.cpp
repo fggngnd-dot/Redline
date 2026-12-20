@@ -29,6 +29,9 @@
 #include "wildlife/Rhythms.h"
 #include "wildlife/Roadside.h"
 #include "Cars.h"
+#include "CarModels.h"
+#include "hunting/Hunting.h"
+#include "weather/WeatherSystem.h"
 #include "wildlife/Wildlife.h"
 
 #include <redline/Log.h>
@@ -990,6 +993,124 @@ int main()
                 sim.setHourOfDay(12.0f);
             }
         }
+    }
+
+    std::printf("Hunting depth (W7):\n");
+    {
+        using namespace wildlife;
+        sim.godMode = true;
+        sim.wildlife().autoSpawn = false;
+        sim.dropPlayerAt(meadow->position.x, meadow->position.y, 0.0f);
+        sim.wildlife().clear();
+        run(sim, idle, 1.0f);
+        check(sim.hunting().date().dayOfYear == std::clamp(int(sim.weather().dayOfYear()), 1, 365),
+              "the hunting calendar is the weather's", double(sim.hunting().date().dayOfYear));
+        // Grades: most deer ordinary, some fine, a few exceptional.
+        int grades[4] = {0, 0, 0, 0};
+        for (int i = 0; i < 300; ++i) {
+            const uint32_t id = sim.wildlife().spawn(*world, SpeciesId::Whitetail, flat(sim.player().feet()) + glm::vec2(40.0f, 0.0f), 0.0f, i % 2 == 0);
+            if (const Animal* a = sim.wildlife().find(id))
+                ++grades[std::clamp(a->grade, 1, 3)];
+            sim.wildlife().removeCarcass(id); // (not dead: just tidy them)
+        }
+        sim.wildlife().clear();
+        std::printf("    grades of 300 deer: %d one-star, %d two-star, %d three-star\n", grades[1], grades[2], grades[3]);
+        check(grades[1] > grades[3] && grades[3] > 15, "1-star common, 3-star rare", grades[3]);
+
+        // A buck shot dead at your feet: tap E to drag it.
+        const glm::vec3 f0 = sim.player().feet();
+        const float y0 = sim.player().yaw();
+        const glm::vec2 fw(std::sin(y0), std::cos(y0));
+        const uint32_t buck = sim.wildlife().spawnCarcass(*world, SpeciesId::Whitetail, flat(f0) + fw * 1.6f, y0, 1.0f, 0.0f, false);
+        if (Animal* b = sim.wildlife().find(buck)) {
+            b->killedByPlayer = true;
+            b->grade = 3;
+            b->cleanKill = true;
+            b->hits = 1;
+            b->killedWith = combat::WeaponClass::Rifle;
+        }
+        run(sim, idle, 0.5f);
+        SimInput tap;
+        tap.hunting.interact = tap.hunting.interactHeld = true;
+        sim.update(tap, Simulation::kStep);
+        run(sim, idle, 0.2f);
+        check(sim.hunting().dragging() == buck, "a tap of E takes hold of the buck", double(sim.hunting().dragging()));
+        check(sim.hunting().burden() > 0.2f, "it's heavy going", sim.hunting().burden());
+        SimInput walk;
+        walk.move = {0.0f, 1.0f};
+        walk.cameraYaw = std::atan2(fw.x, -fw.y);
+        const glm::vec3 start = sim.player().feet();
+        run(sim, walk, 6.0f);
+        const float walked = glm::distance(flat(sim.player().feet()), flat(start));
+        const Animal* b = sim.wildlife().find(buck);
+        const float behind = b ? glm::distance(flat(b->position), flat(sim.player().feet())) : 99.0f;
+        std::printf("    walked %.1f m dragging it, it's %.1f m behind\n", double(walked), double(behind));
+        check(walked > 4.0f && behind < 3.0f, "dragged along behind you", behind);
+
+        // A pickup: into the bed, and it rides along.
+        int pickupModel = -1;
+        for (size_t i = 0; i < carCatalogue().size() && pickupModel < 0; ++i)
+            if (carCatalogue()[i].bed && carCatalogue()[i].style == BodyStyle::Pickup && carCatalogue()[i].livery == Livery::None)
+                pickupModel = int(i);
+        check(pickupModel >= 0, "there's a pickup truck", pickupModel);
+        if (pickupModel >= 0 && b) {
+            // Park it a few metres ahead, tail toward the player.
+            const glm::vec3 me = sim.player().feet();
+            const float py = sim.player().yaw();
+            const glm::vec2 pf(std::sin(py), std::cos(py));
+            const glm::vec2 truckAt = flat(me) + pf * 5.6f;
+            Car* truck = sim.cars().spawn(pickupModel, 3u, glm::vec3(truckAt.x, world->groundHeight(truckAt) + 1.0f, truckAt.y), py);
+            run(sim, idle, 2.0f);
+            SimInput press;
+            press.hunting.interact = press.hunting.interactHeld = true;
+            bool loaded = false;
+            for (int i = 0; i < 4 * 60 && !loaded && truck; ++i) {
+                // Step up to the tailgate.
+                sim.update(walk, Simulation::kStep);
+                if (sim.hunting().prompt().find("truck bed") != std::string::npos) {
+                    sim.update(press, Simulation::kStep);
+                    run(sim, idle, 0.1f);
+                    const Animal* x = sim.wildlife().find(buck);
+                    loaded = x && x->inCar == truck->id;
+                }
+            }
+            check(loaded, "loaded it into the truck bed", loaded ? 1.0 : 0.0);
+            if (loaded && truck) {
+                const Animal* x = sim.wildlife().find(buck);
+                const glm::vec3 rel0 = glm::inverse(truck->current.rotation) * (x->position - truck->current.position);
+                std::printf("    the buck lies %.2f m above the ground in the bed (deck %.2f m)\n",
+                            double(x->position.y - world->groundHeight(flat(x->position))), double(carCatalogue()[size_t(pickupModel)].deckHeight));
+                sim.putPlayerInCar(*truck);
+                SimInput go;
+                go.drive.throttle = 0.5f;
+                run(sim, go, 4.0f);
+                const glm::vec3 rel1 = glm::inverse(truck->current.rotation) * (x->position - truck->current.position);
+                std::printf("    truck drove %.1f m/s, the buck stayed %.2f m from its spot in the bed (bed height %.2f m)\n",
+                            double(glm::length(truck->vehicle->state().velocity)), double(glm::distance(rel0, rel1)), double(rel0.y));
+                check(glm::distance(rel0, rel1) < 0.05f && glm::length(truck->vehicle->state().velocity) > 3.0f, "it rides along in the bed",
+                      glm::distance(rel0, rel1));
+                SimInput stop;
+                stop.drive.brake = 1.0f;
+                run(sim, stop, 5.0f);
+                SimInput out;
+                out.enterExit = true;
+                sim.update(out, Simulation::kStep);
+                run(sim, idle, 1.0f);
+                // Whole, a fresh clean-killed 3-star buck is worth more than its hide alone.
+                const int whole = sim.hunting().carcassValue(*x);
+                const int hide = species(SpeciesId::Whitetail).peltValue;
+                check(whole > hide, "a whole fresh carcass sells for more than the hide", whole);
+                Animal* y = sim.wildlife().find(buck);
+                y->grade = 1;
+                const int poor = sim.hunting().carcassValue(*y);
+                check(poor < whole, "a 1-star buck fetches less", poor);
+                y->grade = 3;
+                y->decay = 80.0f;
+                check(sim.hunting().carcassValue(*y) < poor, "and a rotten one less again", sim.hunting().carcassValue(*y));
+            }
+        }
+        sim.wildlife().clear();
+        run(sim, idle, 1.0f);
     }
     std::printf(g_failures == 0 ? "\nAll wildlife checks passed\n" : "\n%d wildlife check(s) FAILED\n", g_failures);
     return g_failures == 0 ? 0 : 1;

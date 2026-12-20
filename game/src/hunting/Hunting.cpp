@@ -24,6 +24,14 @@ constexpr float kDaySeconds = 1440.0f; // a game day: 24 real minutes
 constexpr int kMaxPelts = 10;          // what fits over your shoulders and in the truck bed
 constexpr float kWardenHeat = 180.0f;
 constexpr int kPoachingFine = 250;
+constexpr float kDragKg = 160.0f;      // the heaviest carcass one person can drag (a big buck, a hog); elk and bears get skinned
+constexpr float kSellRange = 40.0f;    // a carcass this near Earl's counter (dragged in, or in your truck outside) sells whole
+
+// " (3-star)" for prompts.
+std::string gradeTag(const wildlife::Animal& a)
+{
+    return a.legendary >= 0 ? std::string() : " (" + std::to_string(std::clamp(a.grade, 1, 3)) + "-star)";
+}
 
 const int kMonthStart[13] = {1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366};
 const char* const kMonths[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
@@ -146,6 +154,11 @@ Hunting::Hunting()
 GameDate Hunting::date() const
 {
     GameDate d;
+    if (m_day >= 1.0f) {
+        // The game's one calendar (the weather's, W7): seasons, the rut and hunting all agree.
+        d.dayOfYear = std::clamp(int(m_day), 1, 365);
+        return d;
+    }
     const int day = int(m_startDay + m_time / kDaySeconds);
     d.dayOfYear = (day - 1) % 365 + 1;
     return d;
@@ -251,12 +264,27 @@ PeltQuality Hunting::judge(const Animal& a, const SpeciesInfo& s) const
         q -= 2;
     else if (a.hits >= 2 && !a.cleanKill)
         q -= 1;
+    // A poor animal never makes a fine hide, however clean the shot (W7: its grade caps it),
+    // and a day in the summer sun (or the truck bed) takes the shine off it.
+    q = std::min(q, a.grade);
+    if (a.decay > 18.0f)
+        q -= 1;
     return PeltQuality(std::clamp(q, 1, 3));
 }
 
 void Hunting::step(const HuntingInput& in, const HuntingContext& ctx, std::vector<wildlife::AnimalDeath> deaths, float dt)
 {
     m_time += dt;
+    m_day = ctx.dayOfYear;
+    // A tap of E (let go quickly) or a hold (W7: tap to drag, hold to skin).
+    m_tap = false;
+    if (in.interactHeld) {
+        m_held += dt;
+    } else {
+        m_tap = m_wasHeld && m_held < 0.35f;
+        m_held = 0.0f;
+    }
+    m_wasHeld = in.interactHeld;
     m_sinceHurt += dt;
     if (m_sinceHurt > 6.0f && m_health < 100.0f)
         m_health = std::min(100.0f, m_health + 4.0f * dt);
@@ -311,15 +339,28 @@ void Hunting::step(const HuntingInput& in, const HuntingContext& ctx, std::vecto
     m_trackTimer -= dt;
     if (m_sense && m_trackTimer <= 0.0f) {
         readTracks(ctx);
+        studyAnimal(ctx);
         m_trackTimer = 0.25f;
     } else if (!m_sense) {
         m_trackReading.clear();
+        m_study.clear();
     }
 }
 
 void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float dt)
 {
-    if (!ctx.wildlife || !ctx.onFoot)
+    if (!ctx.wildlife)
+        return;
+    if (!ctx.onFoot) {
+        // Got in a car (or fell): let go of whatever you were dragging.
+        if (m_dragging)
+            if (Animal* a = ctx.wildlife->find(m_dragging))
+                a->hauledBy = 0;
+        m_dragging = 0;
+        m_burden = 0.0f;
+        return;
+    }
+    if (hauling(in, ctx, dt))
         return;
     // The nearest carcass at your feet.
     Animal* best = nullptr;
@@ -359,7 +400,19 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
             m_skinning = best->id;
             m_skinTime = 0.0f;
         }
-        if (in.interactHeld) {
+        // Small enough to drag whole (W7): a tap of E takes hold of it by the antlers or the legs.
+        const float kg = ctx.wildlife->build(best->build).skeleton.mass() * (1.0f - best->eaten);
+        const bool draggable = kg <= kDragKg && best->legendary < 0;
+        if (draggable && m_tap) {
+            m_dragging = best->id;
+            best->hauledBy = 1;
+            m_skinning = 0;
+            m_skinTime = 0.0f;
+            say("You take hold of " + what + (s.horns == wildlife::Horns::Antlers ? " by the antlers." : ".") +
+                " Haul it to your truck or to Earl's counter.");
+            return;
+        }
+        if (in.interactHeld && (m_held > 0.35f || !draggable)) {
             m_skinTime += dt;
             m_prompt = "Skinning " + what + "...";
             m_progress = std::min(1.0f, m_skinTime / duration);
@@ -381,8 +434,9 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
                 m_skinTime = 0.0f;
             }
         } else {
-            m_skinTime = 0.0f;
-            m_prompt = "Hold E to skin " + what + state;
+            if (!in.interactHeld)
+                m_skinTime = 0.0f;
+            m_prompt = "Hold E to skin " + what + state + gradeTag(*best) + (draggable ? ", tap E to drag it whole" : "");
         }
         return;
     }
@@ -480,8 +534,12 @@ void Hunting::buy(int index, const HuntingContext& ctx)
     combat::Combat* c = ctx.combat;
     switch (index) {
     case 0: {
+        // Whole carcasses first: in your truck out front, or dragged in to the counter (W7).
+        const int whole = sellCarcasses(ctx);
+        m_cash += whole;
         if (m_pelts.empty()) {
-            say("\"You got nothing to sell. Go shoot something. In season.\"");
+            if (whole == 0)
+                say("\"You got nothing to sell. Go shoot something. In season.\"");
             return;
         }
         int legal = 0, under = 0;
@@ -561,6 +619,190 @@ void Hunting::buy(int index, const HuntingContext& ctx)
         break;
     default: break;
     }
+}
+
+// ---- Hauling (W7) ----------------------------------------------------------------------------
+
+bool Hunting::hauling(const HuntingInput& in, const HuntingContext& ctx, float dt)
+{
+    (void)dt;
+    m_burden = 0.0f;
+    const float yaw = ctx.playerYaw;
+    const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw));
+    // The nearest tailgate within reach.
+    const TruckBed* bed = nullptr;
+    float bedD = 2.8f;
+    for (const TruckBed& b : ctx.beds) {
+        const float d = glm::distance(glm::vec2(b.tail.x, b.tail.z), glm::vec2(ctx.player.x, ctx.player.z));
+        if (d < bedD) {
+            bedD = d;
+            bed = &b;
+        }
+    }
+    auto inBed = [&](const TruckBed& b, float* kg) {
+        int n = 0;
+        if (kg)
+            *kg = 0.0f;
+        for (const auto& ap : ctx.wildlife->animals())
+            if (ap->inCar == b.car && ap->state == AnimalState::Dead) {
+                ++n;
+                if (kg)
+                    *kg += ctx.wildlife->build(ap->build).skeleton.mass() * (1.0f - ap->eaten);
+            }
+        return n;
+    };
+    if (m_dragging) {
+        Animal* a = ctx.wildlife->find(m_dragging);
+        if (!a || a->state != AnimalState::Dead || a->inCar) {
+            m_dragging = 0;
+            return false;
+        }
+        const SpeciesInfo& s = wildlife::species(a->species);
+        const float kg = ctx.wildlife->build(a->build).skeleton.mass() * (1.0f - a->eaten);
+        m_burden = std::clamp(kg / kDragKg, 0.15f, 1.0f);
+        // Head first behind you, sliding over the ground.
+        const float reach = 0.7f + s.bodyLength * 0.45f;
+        const glm::vec3 at = ctx.player - fwd * reach;
+        if (ctx.world)
+            ctx.wildlife->layCarcass(*ctx.world, a->id, at, yaw, true);
+        const std::string what = "the " + lower(s.name);
+        if (bed) {
+            float load = 0.0f;
+            const int n = inBed(*bed, &load);
+            const bool room = n < 4 && load + kg < 450.0f;
+            m_prompt = room ? "Press E to load " + what + " into the truck bed" : "The truck bed's full: press E to drop " + what;
+            if (in.interact) {
+                if (room) {
+                    // Laid along the bed, head to the tailgate, side by side with what's there.
+                    const glm::vec3 right = bed->carRotation * glm::vec3(1.0f, 0.0f, 0.0f);
+                    const glm::vec3 along = bed->carRotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                    const float side = n == 0 ? 0.0f : (n % 2 == 1 ? 1.0f : -1.0f) * bed->width * 0.22f;
+                    const float lie = std::max(0.12f, a->bones[wildlife::Chest].position.y -
+                                                          (ctx.world ? ctx.world->groundHeight(glm::vec2(a->bones[wildlife::Chest].position.x,
+                                                                                                         a->bones[wildlife::Chest].position.z))
+                                                                     : 0.0f));
+                    const glm::vec3 spot = bed->centre + right * side + along * (n >= 2 ? 0.25f : 0.0f) + glm::vec3(0.0f, lie, 0.0f);
+                    const float headYaw = std::atan2(-along.x, -along.z);
+                    ctx.wildlife->layCarcass(*ctx.world, a->id, spot, headYaw, false);
+                    ctx.wildlife->attachCarcass(a->id, bed->car, bed->carPosition, bed->carRotation);
+                    a->hauledBy = 0;
+                    m_dragging = 0;
+                    m_burden = 0.0f;
+                    say("Loaded " + what + " into the truck bed" + (a->decay < 6.0f ? ". Get it to Earl before it turns." : "."));
+                } else {
+                    a->hauledBy = 0;
+                    m_dragging = 0;
+                    m_burden = 0.0f;
+                }
+            }
+        } else {
+            m_prompt = "Dragging " + what + gradeTag(*a) + ": press E to let go";
+            if (in.interact) {
+                a->hauledBy = 0;
+                m_dragging = 0;
+                m_burden = 0.0f;
+            }
+        }
+        return true;
+    }
+    // At a tailgate with something in the bed: take it out.
+    if (bed && inBed(*bed, nullptr) > 0) {
+        Animal* last = nullptr;
+        for (const auto& ap : ctx.wildlife->animals())
+            if (ap->inCar == bed->car && ap->state == AnimalState::Dead)
+                last = ap.get();
+        if (last) {
+            const std::string what = "the " + lower(wildlife::species(last->species).name);
+            m_prompt = "Press E to take " + what + " out of the truck bed";
+            if (in.interact) {
+                ctx.wildlife->detachCarcass(last->id);
+                last->hauledBy = 1;
+                m_dragging = last->id;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+void Hunting::studyAnimal(const HuntingContext& ctx)
+{
+    // The hunter's eye on what you're facing: the nearest animal in a narrow cone.
+    m_study.clear();
+    if (!ctx.wildlife)
+        return;
+    const glm::vec2 me(ctx.player.x, ctx.player.z), f(std::sin(ctx.playerYaw), std::cos(ctx.playerYaw));
+    const Animal* best = nullptr;
+    float bestD = 140.0f;
+    for (const auto& ap : ctx.wildlife->animals()) {
+        const Animal& a = *ap;
+        if (a.state == AnimalState::Dead)
+            continue;
+        const glm::vec2 to = glm::vec2(a.position.x, a.position.z) - me;
+        const float d = glm::length(to);
+        if (d < 1.0f || d > bestD || glm::dot(to / d, f) < 0.975f)
+            continue;
+        best = &a;
+        bestD = d;
+    }
+    if (!best)
+        return;
+    const SpeciesInfo& s = wildlife::species(best->species);
+    std::string what = best->legendary >= 0 ? std::string(wildlife::legendary(best->legendary).name)
+                                            : std::to_string(std::clamp(best->grade, 1, 3)) + "-star " + lower(s.name) +
+                                                  (best->young > 0.05f ? " (young)" : best->male ? " (male)" : " (female)");
+    std::string why;
+    if (!inSeason(best->species, &why))
+        what += " - " + why;
+    m_study = what + ", " + std::to_string(int(bestD)) + " m";
+}
+
+int Hunting::carcassValue(const Animal& a) const
+{
+    const SpeciesInfo& s = wildlife::species(a.species);
+    const PeltQuality q = a.legendary >= 0 ? PeltQuality::Perfect : judge(a, s);
+    const int base = a.legendary >= 0 ? wildlife::legendary(a.legendary).peltValue : s.peltValue;
+    const float mult = q == PeltQuality::Perfect ? 1.0f : q == PeltQuality::Good ? 0.6f : 0.25f;
+    // Whole, the meat comes too (Earl has a cooler and a butcher's block out back), as long as
+    // it hasn't turned and wasn't run over.
+    const bool spoiled = wildlife::meatSpoiled(a.decay);
+    const int meat = a.roadkill || spoiled ? 0 : int(std::lround(float(s.meatValue) * (1.0f - a.eaten)));
+    return int(std::lround(float(base) * mult)) + meat;
+}
+
+int Hunting::sellCarcasses(const HuntingContext& ctx)
+{
+    if (!ctx.wildlife || !ctx.world)
+        return 0;
+    const glm::vec3 counter = wild::wildCountry(*ctx.world).storeCounter();
+    std::vector<uint32_t> sold;
+    int total = 0, count = 0;
+    for (const auto& ap : ctx.wildlife->animals()) {
+        const Animal& a = *ap;
+        if (a.state != AnimalState::Dead || a.skinned || wildlife::carcassStage(a.decay) >= wildlife::CarcassStage::Remains)
+            continue;
+        if (glm::distance(glm::vec2(a.position.x, a.position.z), glm::vec2(counter.x, counter.z)) > kSellRange)
+            continue;
+        if (!a.inCar && a.hauledBy == 0 && !a.killedByPlayer)
+            continue; // (not someone else's roadkill that happens to be lying in the lot)
+        const bool poached = std::find(m_poached.begin(), m_poached.end(), a.id) != m_poached.end();
+        const int v = carcassValue(a);
+        total += poached ? v / 2 : v;
+        ++count;
+        sold.push_back(a.id);
+    }
+    for (uint32_t id : sold) {
+        if (id == m_dragging) {
+            m_dragging = 0;
+            m_burden = 0.0f;
+        }
+        ctx.wildlife->removeCarcass(id);
+    }
+    if (count > 0)
+        say("Earl took " + std::to_string(count) + (count == 1 ? " carcass" : " carcasses") + " off your hands for $" +
+                std::to_string(total),
+            true);
+    return total;
 }
 
 void Hunting::readTracks(const HuntingContext& ctx)

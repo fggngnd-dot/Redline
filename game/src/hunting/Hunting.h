@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <string>
 #include <vector>
@@ -34,6 +35,16 @@ struct HuntingInput {
     bool menuClose = false;
 };
 
+// A pickup's (or flatbed's) bed, where a carcass can ride (W7). Filled in by the game each step.
+struct TruckBed {
+    uint32_t car = 0;
+    glm::vec3 centre{0.0f};       // the middle of the bed, on top of its floor
+    glm::vec3 tail{0.0f};         // where you stand at the tailgate
+    glm::vec3 carPosition{0.0f};
+    glm::quat carRotation{1.0f, 0.0f, 0.0f, 0.0f};
+    float length = 1.6f, width = 1.4f; // inside
+};
+
 struct HuntingContext {
     const World* world = nullptr;
     wildlife::WildlifeSystem* wildlife = nullptr;
@@ -42,6 +53,8 @@ struct HuntingContext {
     float playerYaw = 0.0f;
     bool onFoot = true;
     float time = 0.0f;
+    float dayOfYear = -1.0f;        // the weather's calendar (W7: one calendar for the whole game); < 1: the old own one
+    std::vector<TruckBed> beds;     // truck beds near the player
 };
 
 enum class PeltQuality { Poor = 1, Good = 2, Perfect = 3 };
@@ -125,6 +138,14 @@ public:
     glm::vec3 legendaryArea(int i) const { return m_legendaryArea[size_t(i)]; }
     int kills(wildlife::SpeciesId s) const { return m_kills[size_t(s)]; }
     bool senseOn() const { return m_sense; }
+    // Wildlife W7: hauling and grading.
+    // The carcass being dragged (0 = none) and how hard going it is (0..1: slows you down).
+    uint32_t dragging() const { return m_dragging; }
+    float burden() const { return m_burden; }
+    // Through the hunter's eye: the animal you're looking at and how fine it is ("3-star whitetail buck, 85 m").
+    const std::string& study() const { return m_study; }
+    // What a whole carcass fetches at the counter: the hide by its grade, the meat if it's fresh.
+    int carcassValue(const wildlife::Animal& a) const;
 
     void say(const std::string& text, bool important = false);
 
@@ -135,6 +156,10 @@ private:
     void readTracks(const HuntingContext& ctx);
     void legendaries(const HuntingContext& ctx, float dt);
     PeltQuality judge(const wildlife::Animal& a, const wildlife::SpeciesInfo& s) const;
+    // The carcass at your feet, the one you're dragging, truck beds (W7). True if it set the prompt.
+    bool hauling(const HuntingInput& in, const HuntingContext& ctx, float dt);
+    void studyAnimal(const HuntingContext& ctx);
+    int sellCarcasses(const HuntingContext& ctx);
 
     float m_time = 0.0f;
     float m_startDay = 290.0f;
@@ -161,6 +186,14 @@ private:
     std::vector<uint32_t> m_poached; // animals killed illegally
     int m_taleIndex = 0;
     std::array<float, wildlife::kLegendaryCount> m_legendaryCooldown{};
+    // W7.
+    float m_day = -1.0f;
+    uint32_t m_dragging = 0;
+    float m_burden = 0.0f;
+    float m_held = 0.0f;       // seconds E has been held this press
+    bool m_wasHeld = false;
+    bool m_tap = false;        // E pressed and let go quickly this step
+    std::string m_study;
 };
 
 } // namespace sandbox::hunting
