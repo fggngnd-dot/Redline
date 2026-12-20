@@ -267,6 +267,8 @@ add_library(RedlineGame STATIC
     src/places/PlaceCatalog.h
     src/places/PlaceDesign.cpp
     src/places/PlaceDesign.h
+    src/gear/Entry.cpp
+    src/gear/Entry.h
     src/gear/Gear.cpp
     src/gear/Gear.h
     src/gear/GearKit.cpp

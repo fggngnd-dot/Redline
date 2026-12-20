@@ -12,6 +12,7 @@
 //
 // Run RedlineGearChecks; it returns non-zero if any check failed.
 
+#include "gear/Entry.h"
 #include "gear/Gear.h"
 #include "gear/GearKit.h"
 #include "gear/GearPose.h"
@@ -384,6 +385,73 @@ void models()
     check(binoLen > 0.11f && binoLen < 0.2f, "models: binoculars are hand-sized (" + std::to_string(binoLen) + " m)");
 }
 
+void entry()
+{
+    // Every lock can be opened by something, and every break-in tool opens something.
+    bool locks = true;
+    for (int l = 0; l < kLockCount; ++l) {
+        bool any = false;
+        for (int t = 0; t < kGearCount; ++t)
+            any |= entryMethod(GearId(t), LockKind(l)) != nullptr;
+        locks &= any;
+    }
+    check(locks, "entry: every kind of lock has a way in");
+    bool tools = true;
+    for (GearId t : {GearId::PryBar, GearId::SlimJim, GearId::SnapGun, GearId::CutOffTool, GearId::KeyCloner, GearId::LockPicks,
+                     GearId::ThermalDrill, GearId::GlassCutter, GearId::BoltCutters}) {
+        bool any = false;
+        for (int l = 0; l < kLockCount; ++l)
+            any |= entryMethod(t, LockKind(l)) != nullptr;
+        tools &= any;
+    }
+    check(tools, "entry: every break-in tool opens something");
+    // The asks: snap gun silent on doors, slim jim only older cars, cut-off on containers, cloner on exotics.
+    const EntryMethod* snap = entryMethod(GearId::SnapGun, LockKind::PinTumbler);
+    const EntryMethod* pry = entryMethod(GearId::PryBar, LockKind::PinTumbler);
+    check(snap && pry && snap->noiseMetres < 5.0f && snap->marks < 0.1f && pry->noiseMetres > 20.0f && pry->marks > 0.9f,
+          "entry: the snap gun opens a door quietly and cleanly, the pry bar loudly with marks");
+    check(!entryMethod(GearId::SnapGun, LockKind::HighSecurity), "entry: no snap gun on security pins");
+    check(entryMethod(GearId::SlimJim, LockKind::CarRodLinkage) && !entryMethod(GearId::SlimJim, LockKind::CarModern) &&
+              !entryMethod(GearId::SlimJim, LockKind::CarKeyless),
+          "entry: the slim jim only works on older cars");
+    check(entryMethod(GearId::CutOffTool, LockKind::ContainerBar) && entryMethod(GearId::CutOffTool, LockKind::ContainerBar)->consumes == 1,
+          "entry: the cut-off tool opens containers, using up a wheel");
+    check(entryMethod(GearId::KeyCloner, LockKind::CarKeyless) && entryMethod(GearId::KeyCloner, LockKind::CarKeyless)->noiseMetres == 0.0f,
+          "entry: the key cloner takes an exotic silently");
+
+    // An attempt: hold to work, picks lose ground when let go, the end can slip.
+    EntryAttempt a;
+    a.start(GearId::SnapGun, LockKind::PinTumbler, 12345u);
+    EntryAttempt::Result r = EntryAttempt::Result::Working;
+    float t = 0.0f;
+    while (r == EntryAttempt::Result::Working && t < 20.0f) {
+        r = a.step(true, 0.1f);
+        t += 0.1f;
+    }
+    check(r != EntryAttempt::Result::Working && t > 5.5f && t < 6.6f, "entry: the snap gun takes ~6 s (" + std::to_string(t) + ")");
+    EntryAttempt p;
+    p.start(GearId::LockPicks, LockKind::PinTumbler, 7u);
+    p.step(true, 10.0f);
+    const float held = p.progress();
+    p.step(false, 2.0f);
+    check(p.progress() < held, "entry: letting go of the picks loses the set pins");
+    EntryAttempt no;
+    no.start(GearId::SlimJim, LockKind::CarKeyless, 1u);
+    check(no.step(true, 1.0f) == EntryAttempt::Result::CantOpen, "entry: the wrong tool can't start");
+    int alarms = 0, opened = 0;
+    for (uint32_t seed = 1; seed <= 400; ++seed) {
+        EntryAttempt g;
+        g.start(GearId::GlassCutter, LockKind::CarModern, seed * 2654435761u);
+        EntryAttempt::Result gr = EntryAttempt::Result::Working;
+        while (gr == EntryAttempt::Result::Working)
+            gr = g.step(true, 0.25f);
+        alarms += gr == EntryAttempt::Result::Alarm;
+        opened += gr == EntryAttempt::Result::Opened;
+    }
+    check(alarms > 240 && alarms < 320 && opened + alarms == 400,
+          "entry: cutting a modern car's glass sets the alarm off ~70% of the time (" + std::to_string(alarms) + "/400)");
+}
+
 } // namespace
 
 int main()
@@ -397,6 +465,7 @@ int main()
     worn();
     poses();
     models();
+    entry();
     std::printf("\n%s: %d failed\n", g_failed ? "FAILED" : "PASSED", g_failed);
     return g_failed ? 1 : 0;
 }
