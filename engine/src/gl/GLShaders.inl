@@ -896,7 +896,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 flat in float vNoSnow;    // 1: skinned (people): no snow from the ground's cover
@@ -1293,6 +1293,41 @@ float gridPower(vec2 p)
     return power;
 }
 
+
+// Gemstones (GemProject G1). How light comes back out of a cut stone: it goes
+// in through the crown, bounces off the pavilion's mirrored facets and leaves
+// through the crown again, each colour bent a little differently (fire). We
+// trace that one bounce per colour from the facet we're looking at: the
+// pavilion facet it meets is picked from the facet's own id, so every facet
+// flashes on its own as the stone or the eye moves. What it sees out there is a
+// key light (the sun, or a ceiling lamp indoors) and a scatter of bright lamps.
+vec3 gemHash3(vec3 p)
+{
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
+}
+vec3 gemFire(vec3 Nf, vec3 V, float ior, vec3 keyDir, vec3 facetId)
+{
+    float disp = clamp((ior - 1.38) * 0.045, 0.004, 0.06);
+    vec3 tilt = gemHash3(facetId) - 0.5;
+    vec3 pav = normalize(-Nf + tilt * 0.95);
+    vec3 col;
+    for (int c = 0; c < 3; ++c) {
+        float n = ior + (float(c) - 1.0) * disp * 3.0;
+        vec3 t = refract(-V, Nf, 1.0 / n);
+        vec3 r = reflect(t, pav);
+        vec3 o = refract(r, -Nf, n);
+        if (dot(o, o) < 1e-4) o = reflect(r, -Nf); // trapped: one more bounce inside
+        o = normalize(o);
+        float key = pow(clamp(dot(o, keyDir), 0.0, 1.0), 48.0) * 9.0;
+        float lamps = step(0.955, gemHash3(floor(o * 7.0) + 17.0).x) * 2.2;
+        float room = 0.18 + 0.25 * clamp(o.y, 0.0, 1.0);
+        col[c] = key + lamps + room;
+    }
+    return col;
+}
+
 vec3 indoorLight(vec3 P)
 {
     for (int k = 0; k < uIndoorCount; ++k)
@@ -1433,6 +1468,9 @@ void main()
     float mirror = 0.0;
     vec3 emissive = vec3(0.0);
     float texAO = 1.0;
+    vec3 gemBody = vec3(0.0); // gems: body colour; zero for everything else
+    float gemIor = 1.55, gemClear = 0.0;
+    vec3 gemNf = N;
     bool wall = abs(N.y) < 0.5;
     float across = abs(N.x) > 0.5 ? P.z : P.x;
     float wet = uWetness * (wall ? 0.35 : 1.0);
@@ -1923,6 +1961,63 @@ void main()
         albedo *= 0.94 + 0.12 * valueNoise(vUV * 60.0);
         if (!textured) roughness = 0.48 + pores * 0.1;
         f0s = 0.028;
+    } else if (vMaterial == MAT_GEM) {
+        // A gemstone (see gemFire). Colour: the instance's params rgb if set,
+        // else the vertex colour. uv.x = optics: 0 clear faceted, 1 included
+        // faceted, 2 opaque polished, 3 opal (play of colour), 4 star stone,
+        // 5 cat's eye, 6 pearl, 7 banded (agate, malachite), 8 glittering
+        // (aventurine, sunstone), 9 labradorite flash. uv.y = refractive index.
+        gemBody = any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vAlbedo;
+        int optic = int(vUV.x + 0.5);
+        gemIor = vUV.y > 1.0 ? vUV.y : 1.55;
+        gemNf = normalize(cross(dFdx(P), dFdy(P)));
+        if (dot(gemNf, V) < 0.0) gemNf = -gemNf;
+        float r0 = (gemIor - 1.0) / (gemIor + 1.0);
+        f0s = r0 * r0;
+        metal = 0.0;
+        textured = false;
+        gemClear = optic == 0 ? 1.0 : optic == 1 ? 0.55 : 0.0;
+        albedo = gemBody * (1.0 - gemClear * 0.92);
+        roughness = optic <= 1 ? 0.02 : 0.09;
+        mirror = optic <= 1 ? 1.0 : 0.7;
+        if (optic <= 1) N = gemNf; // a cut stone's facets are flat
+        vec3 lp = (P - floor(P / 8.0) * 8.0) * 60.0; // (local: world coordinates are too big for fine noise)
+        if (optic == 2) {
+            albedo *= 0.8 + 0.4 * valueNoise3(lp * 0.7);
+        } else if (optic == 3) { // opal: flecks of spectral colour that shift as you move
+            float cell = valueNoise3(lp * 1.3);
+            float hue = fract(cell * 3.0 + dot(V, N) * 1.7 + dot(V, vec3(0.3, 0.5, 0.2)));
+            vec3 spec = clamp(abs(fract(hue + vec3(0.0, 0.333, 0.667)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+            emissive += spec * smoothstep(0.55, 0.8, valueNoise3(lp * 2.1 + 5.0)) * 0.6;
+            roughness = 0.06;
+        } else if (optic == 4 || optic == 5) { // asterism / chatoyancy: bright rays through the highlight
+            vec3 H0 = normalize(normalize(uSunDir) + V);
+            vec3 t1 = normalize(cross(N, vec3(0.0, 1.0, 0.001)));
+            vec3 t2 = cross(N, t1);
+            vec3 h = H0 - N * dot(H0, N);
+            float rays = exp(-abs(dot(h, t1)) * 40.0);
+            if (optic == 4)
+                rays += exp(-abs(dot(h, t1 * 0.5 + t2 * 0.866)) * 40.0) + exp(-abs(dot(h, t1 * 0.5 - t2 * 0.866)) * 40.0);
+            emissive += vec3(0.95, 0.97, 1.0) * rays * 0.5 * smoothstep(0.0, 0.4, dot(N, H0));
+            albedo = gemBody * 0.7;
+        } else if (optic == 6) { // pearl: soft lustre with a pink-green orient at the edges
+            float rim = 1.0 - clamp(dot(N, V), 0.0, 1.0);
+            albedo = gemBody * (0.85 + 0.15 * valueNoise3(lp * 0.5));
+            emissive += mix(vec3(1.0, 0.8, 0.85), vec3(0.75, 0.95, 0.85), valueNoise3(lp * 0.3)) * rim * rim * 0.12;
+            roughness = 0.2;
+            mirror = 0.4;
+        } else if (optic == 7) { // banded: concentric layers wandering through the stone
+            float b = sin(dot(P, vec3(70.0, 23.0, 41.0)) + valueNoise3(lp * 0.25) * 9.0);
+            albedo = gemBody * mix(0.45, 1.25, b * 0.5 + 0.5);
+        } else if (optic == 8) { // glitter: tiny mirror platelets inside
+            float g = step(0.93, gemHash3(floor(lp * 3.0)).x) * pow(clamp(dot(reflect(-V, N), normalize(uSunDir)) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+            emissive += vec3(1.0, 0.85, 0.6) * g * 2.0;
+        } else if (optic == 9) { // labradorescence: whole patches flash blue or gold at their angle
+            float patch = valueNoise3(lp * 0.35);
+            float flash = pow(clamp(dot(N, V), 0.0, 1.0), 4.0) * smoothstep(0.45, 0.7, patch);
+            emissive += mix(vec3(0.1, 0.4, 1.0), vec3(1.0, 0.7, 0.15), step(0.6, patch)) * flash * 0.8;
+            albedo = gemBody * 0.5;
+        }
     } else if (vMaterial == MAT_EYE) {
         // An eyeball, painted from where the pixel sits on it (uv: across and
         // up, in eyeball radii) under a wet, mirror-smooth cornea that
@@ -2329,6 +2424,16 @@ void main()
         float mirrorWeight = clamp(mirror * F * uReflect, 0.0, 1.0);
         color = mix(color, refl, mirrorWeight) + refl * envSpec * ao * (1.0 - mirrorWeight) * 0.6 * uReflect;
         ambientPart *= 1.0 - mirrorWeight;
+    }
+
+    // Gems: the light the stone sends back out of its body (fire and brilliance),
+    // tinted by its colour, as bright as the light falling on it.
+    if (vMaterial == MAT_GEM && gemClear > 0.0) {
+        vec3 keyDir = indoors ? normalize(vec3(0.15, 1.0, 0.1)) : normalize(uSunDir);
+        vec3 lit = indoors ? roomLight * 1.4 : uSunColor * uSunIntensity * PI * 0.12 * shadow + uSkyZenith * uAmbientIntensity * 0.6;
+        vec3 fire = gemFire(gemNf, V, gemIor, keyDir, floor(gemNf * 23.0) + floor((P - floor(P / 64.0) * 64.0) * 7.0));
+        vec3 tint = mix(vec3(1.0), gemBody / max(max(gemBody.r, max(gemBody.g, gemBody.b)), 0.02), 0.85);
+        color += fire * tint * lit * gemClear * 0.35 * (1.0 - fresnel3(f0, NdotV).r);
     }
 
     bool haze = (int(max(vDrawParams.w, 0.0) + 0.5) & 256) != 0;
