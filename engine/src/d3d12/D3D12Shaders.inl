@@ -56,7 +56,7 @@ cbuffer FrameConstants : register(b0)
     float4 gRainFx;          // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w road water film (mm)
     float4 gSnow;            // winter S1: x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
     float4 gWinter;          // winter S1: x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
-    float4 gSeason;          // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1
+    float4 gSeason;          // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -1795,6 +1795,25 @@ LitOut LitPS(LitVSOut i)
         roughness = clamp(arm.g, 0.3, 1.0);
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, guv, tn);
+        // Spring S9: mud season. Over ground still frozen below, the thawed top
+        // holds every drop: the sward goes dark and sodden, worn and low spots
+        // turn to brown mud, glossy where it's wettest, water standing in the
+        // hollows and ruts (gSeason.w: 0 firm .. 1 a quagmire).
+        if (gSeason.w > 0.001) {
+            float mudN = valueNoise(P.xz * 0.07) * 0.55 + valueNoise(P.xz * 0.6) * 0.3 + valueNoise(P.xz * 3.1) * 0.15;
+            float soft = wG * (1.0 - 0.6 * fw) * gSeason.w;
+            float bare = smoothstep(0.62 - 0.22 * gSeason.w, 0.7 - 0.2 * gSeason.w, mudN) * soft;
+            float3 mudA = lerp(float3(0.075, 0.058, 0.04), float3(0.045, 0.036, 0.026), smoothstep(0.6, 0.9, mudN)) *
+                        (0.85 + 0.3 * valueNoise(P.xz * 7.0));
+            albedo *= 1.0 - 0.28 * soft;
+            albedo = lerp(albedo, mudA, bare);
+            roughness = lerp(roughness, lerp(0.45, 0.14, gSeason.w), bare);
+            float pool = smoothstep(0.8 - 0.1 * gSeason.w, 0.84 - 0.1 * gSeason.w, mudN) * soft * smoothstep(0.85, 0.95, N.y);
+            albedo = lerp(albedo, mudA * 0.45 + float3(0.02, 0.018, 0.012), pool);
+            mirror = max(mirror, pool * 0.75);
+            roughness = lerp(roughness, 0.03, pool);
+            N = normalize(lerp(N, float3(0, 1, 0), max(pool, bare * 0.4)));
+        }
         float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
         albedo = lerp(albedo, float3(0.86, 0.88, 0.92), snow);
         roughness = lerp(roughness, 0.5, snow);

@@ -465,6 +465,25 @@ int main()
         check(inLane == holes, "each one is in a driving lane", inLane);
         check(sized == holes, "a foot or two across, a few centimetres deep", sized);
         check(timely == holes * 9, "filled 3 to 6 days after they open, on the day shift", timely);
+        // Spring S9: pothole season. The same streets in March's bloom and in summer.
+        {
+            const bool held = city.holdPotholeSeason;
+            const float was = city.potholeSeason();
+            city.holdPotholeSeason = true;
+            int summer = 0, march = 0;
+            for (const float season : {0.0f, 1.0f}) {
+                city.setPotholeSeason(season);
+                int open = 0;
+                for (int bz = w.blockZ(me.z) - 8; bz <= w.blockZ(me.z) + 8; ++bz)
+                    for (int bx = w.blockX(me.x) - 8; bx <= w.blockX(me.x) + 8; ++bx)
+                        for (const Pothole& h : city.potholes(w, bx, bz))
+                            open += city.potholeOpen(w, h) ? 1 : 0;
+                (season > 0.5f ? march : summer) = open;
+            }
+            check(march >= 2 * std::max(summer, 1), "pothole season: the March freeze-thaw opens far more of them", double(march) / std::max(summer, 1));
+            city.setPotholeSeason(was);
+            city.holdPotholeSeason = held;
+        }
 
         // A crew to the nearest one, mid-block a couple of blocks over.
         const int bx = w.blockX(me.x) + 2, bz = w.blockZ(me.z) - 2;

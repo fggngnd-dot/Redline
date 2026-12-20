@@ -314,6 +314,120 @@ void branch(MeshBuilder& mb, glm::vec3 a, glm::vec3 b, float r0, float r1, int s
 
 } // namespace
 
+// ---- Spring S9: the blossom atlas ----------------------------------------------------
+//
+// Same layout as the leaf atlas, painted near-white so each tree's tint
+// gives its colour (Callery pear and serviceberry white, crabapple pink,
+// redbud magenta):
+//   0 dense blossom: umbels of five-petalled flowers on short spurs
+//   1 redbud: tiny pea-flowers crowded right along bare twigs
+//   2 late bloom: thinner blossom among the first fresh leaves
+//   3 dense blossom, another arrangement (so neighbours differ)
+
+// One five-petalled flower facing the viewer at `c`, petals `r` px long.
+void flower(Canvas& cv, glm::vec2 c, float r, float spin, glm::vec3 petal, glm::ivec2 lo, glm::ivec2 hi, Random& rng)
+{
+    for (int k = 0; k < 5; ++k) {
+        const float a = spin + float(k) * (2.0f * kPi / 5.0f) + rng.range(-0.15f, 0.15f);
+        const glm::vec2 dir(std::cos(a), std::sin(a));
+        // A rounded petal: an oval from the centre out, the tip notched a little.
+        const float len = r * rng.range(0.85f, 1.1f);
+        const glm::vec3 col = petal * rng.range(0.9f, 1.04f);
+        leaf(cv, c + dir * 0.5f, dir, len, len * 0.78f, col, dir * 0.45f, lo, hi);
+    }
+    // The heart: a green-yellow eye ringed with stamens (dark-tipped on pear).
+    const int R = int(r * 0.32f) + 1;
+    for (int y = -R; y <= R; ++y)
+        for (int x = -R; x <= R; ++x) {
+            const float d = std::sqrt(float(x * x + y * y));
+            if (d > float(R))
+                continue;
+            cv.put(int(c.x) + x, int(c.y) + y, 1.0f, glm::vec3(0.55f, 0.6f, 0.25f), glm::vec2(0.0f));
+        }
+    for (int k = 0; k < 9; ++k) {
+        const float a = float(k) * 0.698f + spin;
+        const glm::vec2 q = c + glm::vec2(std::cos(a), std::sin(a)) * (r * 0.42f);
+        if (q.x >= float(lo.x) && q.y >= float(lo.y) && q.x <= float(hi.x) && q.y <= float(hi.y))
+            cv.put(int(q.x), int(q.y), 1.0f, glm::vec3(0.35f, 0.22f, 0.25f), glm::vec2(0.0f));
+    }
+}
+
+void blossomCluster(Canvas& cv, glm::ivec2 cell, uint64_t seed, float flowerR, int umbels, int leaves, bool alongTwigs)
+{
+    Random rng(seed);
+    const glm::ivec2 lo = cell * kCell + 4, hi = cell * kCell + kCell - 5;
+    const glm::vec2 c = glm::vec2(cell * kCell) + glm::vec2(kCell * 0.5f);
+    const glm::vec3 bark(0.2f, 0.15f, 0.12f);
+    const glm::vec3 white(0.94f, 0.93f, 0.9f);
+    const glm::vec3 fresh(0.2f, 0.34f, 0.08f);
+    const glm::vec2 root = c + glm::vec2(0.0f, kCell * 0.47f);
+    std::vector<std::pair<glm::vec2, glm::vec2>> twigs;
+    for (int i = 0; i < 7; ++i) {
+        const float a = -kPi * 0.5f + rng.range(-1.1f, 1.1f);
+        const glm::vec2 tip = c + glm::vec2(std::cos(a), std::sin(a)) * rng.range(0.28f, 0.44f) * float(kCell);
+        twigs.push_back({root, tip});
+        twig(cv, root, tip, rng.range(2.5f, 4.5f), bark, lo, hi);
+    }
+    // A few fresh leaves, under the flowers.
+    for (int i = 0; i < leaves; ++i) {
+        const auto& t = twigs[size_t(rng.range(0, int(twigs.size()) - 1))];
+        const glm::vec2 p = glm::mix(t.first, t.second, rng.range(0.4f, 1.0f));
+        const glm::vec2 dir = glm::vec2(rng.range(-1.0f, 1.0f), rng.range(-1.0f, 0.4f));
+        const float len = rng.range(22.0f, 34.0f);
+        leaf(cv, p, glm::length(dir) > 0.1f ? dir : glm::vec2(0.0f, -1.0f), len, len * 0.55f, fresh * rng.range(0.8f, 1.2f),
+             glm::vec2(rng.range(-0.4f, 0.4f), rng.range(-0.4f, 0.4f)), lo, hi);
+    }
+    if (alongTwigs) {
+        // Redbud: the flowers burst straight from the old wood, in tight knots.
+        for (const auto& t : twigs) {
+            const float len = glm::length(t.second - t.first);
+            const int n = int(len / (flowerR * 1.1f));
+            for (int k = 0; k < n; ++k) {
+                const glm::vec2 p = glm::mix(t.first, t.second, (float(k) + rng.unit()) / float(n)) +
+                                    glm::vec2(rng.range(-1.0f, 1.0f), rng.range(-1.0f, 1.0f)) * flowerR * 0.6f;
+                for (int f = 0; f < 3; ++f)
+                    flower(cv, p + glm::vec2(rng.range(-1.0f, 1.0f), rng.range(-1.0f, 1.0f)) * flowerR * 0.9f, flowerR * rng.range(0.8f, 1.1f),
+                           rng.range(0.0f, 6.28f), white, lo, hi, rng);
+            }
+        }
+        return;
+    }
+    // Umbels: 4-7 flowers on short stalks from one spur, all over the crown's surface.
+    const float R = kCell * 0.45f;
+    for (int i = 0; i < umbels; ++i) {
+        const float ang = rng.range(0.0f, 2.0f * kPi);
+        const glm::vec2 spur = c + glm::vec2(std::cos(ang), std::sin(ang)) * R * std::pow(rng.unit(), 0.55f);
+        const int n = rng.range(4, 7);
+        for (int f = 0; f < n; ++f) {
+            const float a = rng.range(0.0f, 2.0f * kPi);
+            const glm::vec2 at = spur + glm::vec2(std::cos(a), std::sin(a)) * flowerR * rng.range(0.6f, 1.5f);
+            twig(cv, spur, at, 1.2f, glm::vec3(0.3f, 0.36f, 0.18f), lo, hi);
+            flower(cv, at, flowerR * rng.range(0.85f, 1.15f), rng.range(0.0f, 6.28f), white, lo, hi, rng);
+        }
+    }
+}
+
+redline::TextureLayerDesc blossomAtlas()
+{
+    Canvas cv;
+    blossomCluster(cv, {0, 0}, 101, 13.0f, 95, 0, false);
+    blossomCluster(cv, {1, 0}, 103, 6.0f, 0, 0, true);
+    blossomCluster(cv, {0, 1}, 107, 12.0f, 42, 70, false);
+    blossomCluster(cv, {1, 1}, 109, 11.0f, 120, 8, false);
+    fillGaps(cv);
+    redline::TextureLayerDesc d;
+    d.name = "blossom_atlas";
+    d.pixelsWidth = d.pixelsHeight = kAtlas;
+    d.albedoPixels = toBytes(cv, 0);
+    d.normalPixels = toBytes(cv, 1);
+    d.armPixels = toBytes(cv, 2);
+    d.tileMetres = 1.0f;
+    d.normalStrength = 0.6f;
+    d.flatColor = {0.85f, 0.84f, 0.82f};
+    d.flatRoughness = 0.7f;
+    return d;
+}
+
 redline::TextureLayerDesc leafAtlas()
 {
     Canvas cv;
@@ -355,6 +469,38 @@ int streetTreePhase(int m)
     return 0;
 }
 
+namespace {
+struct Blossom {
+    float share = 0.0f;       // of the crown's cards that are flowers
+    glm::vec3 tint{1.0f};
+    int cell = 0;             // in the blossom atlas
+};
+Blossom blossomFor(uint64_t seed)
+{
+    Random r(seed ^ 0xB10550A1ull);
+    const float kind = r.unit(), when = r.unit();
+    Blossom b;
+    if (kind < 0.18f) { // Callery pear
+        b.tint = glm::vec3(1.02f, 1.0f, 0.96f);
+        b.cell = when < 0.65f ? 0 : 2;
+    } else if (kind < 0.30f) { // crabapple
+        b.tint = when < 0.5f ? glm::vec3(1.05f, 0.62f, 0.75f) : glm::vec3(1.04f, 0.8f, 0.86f);
+        b.cell = when < 0.6f ? 3 : 2;
+    } else if (kind < 0.36f) { // redbud
+        b.tint = glm::vec3(0.86f, 0.42f, 0.78f);
+        b.cell = 1;
+    } else if (kind < 0.41f) { // serviceberry
+        b.tint = glm::vec3(1.0f, 0.99f, 0.95f);
+        b.cell = 2;
+    } else {
+        return b;
+    }
+    // Full bloom, or going over (petals falling among the new leaves).
+    b.share = b.cell == 2 ? 0.45f + 0.2f * when : 0.75f + 0.2f * when;
+    return b;
+}
+} // namespace
+
 void broadleafTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, float size, bool far, bool sparse)
 {
     Random rng(seed);
@@ -379,6 +525,14 @@ void broadleafTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, float size, b
     }
     const bool bare = phase == 5;
     const Surfaces& s = surfaces();
+    // Spring S9: April's flowering street trees. About two in five of Shy
+    // Town's planted trees bloom: Callery pear (a cloud of white before its
+    // leaves), crabapple (pink), redbud (magenta right along its twigs) and
+    // serviceberry (white, airy). Each blooms its own week: some full, some
+    // going over among their new leaves.
+    const Blossom bloom = phase == 1 ? blossomFor(seed) : Blossom{};
+    if (bloom.share > 0.0f)
+        leafShare = std::max(leafShare, bloom.share + 0.15f);
     const float clear = rng.range(2.3f, 3.1f) * size;       // bare trunk under the crown
     const float R = rng.range(2.5f, 3.4f) * size;           // crown radius
     const int cell = rng.chance(0.65f) ? 0 : 1;
@@ -410,7 +564,10 @@ void broadleafTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, float size, b
             const float rr = std::sqrt(std::max(0.0f, 1.0f - y * y));
             const float a = float(i) * 2.39996f + rng.unit();
             const glm::vec3 dir(std::cos(a) * rr, y, std::sin(a) * rr);
-            crownCard(mb, rng, crown, crown.centre + dir * crown.radii * 0.62f, R * 1.05f, cell, tint * seasonTint, s.leaves);
+            if (bloom.share > 0.0f && seasonRng.chance(bloom.share))
+                crownCard(mb, rng, crown, crown.centre + dir * crown.radii * 0.62f, R * 1.05f, bloom.cell, bloom.tint, s.blossoms);
+            else
+                crownCard(mb, rng, crown, crown.centre + dir * crown.radii * 0.62f, R * 1.05f, cell, tint * seasonTint, s.leaves);
         }
         return;
     }
@@ -480,7 +637,10 @@ void broadleafTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, float size, b
             const glm::vec3 at = t + glm::vec3(rng.range(-0.5f, 0.5f), rng.range(-0.3f, 0.5f), rng.range(-0.5f, 0.5f));
             if (leafShare < 1.0f && !seasonRng.chance(leafShare))
                 continue;
-            crownCard(mb, rng, crown, at, cardSize, cell, tint * seasonTint, s.leaves);
+            if (bloom.share > 0.0f && seasonRng.chance(bloom.share))
+                crownCard(mb, rng, crown, at, cardSize, bloom.cell, bloom.tint, s.blossoms);
+            else
+                crownCard(mb, rng, crown, at, cardSize, cell, tint * seasonTint, s.leaves);
         }
     // Fill the rest of the crown's shell (most cards near the surface).
     const int fill = int((sparse ? 45.0f : 95.0f) * size * size);
@@ -495,7 +655,10 @@ void broadleafTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, float size, b
             d.y *= 0.6f;
         if (leafShare < 1.0f && !seasonRng.chance(leafShare))
             continue;
-        crownCard(mb, rng, crown, crown.centre + d * crown.radii * 0.88f, cardSize, cell, tint * seasonTint, s.leaves);
+        if (bloom.share > 0.0f && seasonRng.chance(bloom.share))
+            crownCard(mb, rng, crown, crown.centre + d * crown.radii * 0.88f, cardSize, bloom.cell, bloom.tint, s.blossoms);
+        else
+            crownCard(mb, rng, crown, crown.centre + d * crown.radii * 0.88f, cardSize, cell, tint * seasonTint, s.leaves);
     }
 }
 

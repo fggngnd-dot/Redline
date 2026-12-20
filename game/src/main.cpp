@@ -607,8 +607,10 @@ struct Options {
     float snow = -1.0f;                // --snow D (metres)
     float puddles = -1.0f;             // --puddles P (0..1 standing water, frozen if cold)
     float frost = -1.0f;               // --frost F (0..1 hoar frost, for screenshots)
+    float mud = -1.0f;                 // --mud M (0..1 spring mud season on unpaved ground, for screenshots)
     float roadSnow = -1.0f;            // --road-snow MM
     float ice = -1.0f;                 // --ice CM
+    float iceRun = -1.0f;              // --ice-run M (spring S9: the rivers broken up, floes M thick, jams at the mouths)
     float cold = 0.0f;                 // --cold C
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
@@ -1167,10 +1169,14 @@ Options parseOptions(int argc, char** argv)
             o.frost = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--puddles") && i + 1 < argc) {
             o.puddles = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--mud") && i + 1 < argc) {
+            o.mud = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--snow") && i + 1 < argc) {
             o.snow = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--road-snow") && i + 1 < argc) {
             o.roadSnow = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--ice-run") && i + 1 < argc) {
+            o.iceRun = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 3.0f);
         } else if (!std::strcmp(argv[i], "--ice") && i + 1 < argc) {
             o.ice = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--cold") && i + 1 < argc) {
@@ -1809,9 +1815,17 @@ int run(int argc, char** argv)
             wx.setRoadSnow(opt.roadSnow);
         // Last night's hoar frost and any frozen puddles (winter S7).
         wx.settleFrost(peopleHour(), opt.puddles, opt.frost);
+        // Frost in the soil and the spring's mud (S9).
+        wx.settleSoil(opt.mud);
         // Ice on the water (winter S5): --ice, or what the season has made by now.
         if (opt.ice >= 0.0f)
             sim.lakeIce().force(opt.ice * 0.01f);
+        if (opt.iceRun >= 0.0f) {
+            if (opt.ice < 0.0f)
+                sim.lakeIce().force(0.3f); // the lake still frozen: the run jams against it
+            for (const glm::vec2 j : sim.lakeIce().breakUp(opt.iceRun))
+                redline::log::info("Ice run: a jam at " + std::to_string(int(j.x)) + " " + std::to_string(int(j.y)));
+        }
         else if (sandbox::weather::iceSeason(wx.dayOfYear()))
             sim.lakeIce().settle(wx);
         redline::log::info(sim.lakeIce().describe());
@@ -1929,6 +1943,7 @@ int run(int argc, char** argv)
         case sandbox::StepSurface::Grass: gi.groundDirt = 0.6f, gi.groundTint = {0.3f, 0.31f, 0.17f}; break;
         case sandbox::StepSurface::Sand: gi.groundDirt = 0.75f, gi.groundTint = {0.7f, 0.6f, 0.44f}; break;
         case sandbox::StepSurface::Snow: gi.groundDirt = 0.1f, gi.groundTint = {0.78f, 0.8f, 0.84f}; break;
+        case sandbox::StepSurface::Mud: gi.groundDirt = 1.0f, gi.groundTint = {0.2f, 0.15f, 0.1f}; break;
         default: break;
         }
         for (const sandbox::body::Injury& inj : sim.body().injuries())
@@ -5680,6 +5695,7 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope iceScope("draw list: lake ice");
             lakeIceView.draw(sim.lakeIce(), viewPos, instances);
+            lakeIceView.drawFloes(sim.lakeIce(), viewPos, float(sim.time()), instances);
             lakeIceView.drawCamps(sim.lakeIce().camps(), viewPos, instances);
             lakeIceView.drawCamps(sim.iceSigns(), viewPos, instances);
         }

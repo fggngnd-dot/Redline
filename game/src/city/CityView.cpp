@@ -883,6 +883,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
             for (const Pothole& h : cs.potholes(w, bx, bz)) {
                 if (glm::length(h.at - eye) > potholeDistance)
                     continue;
+                if (h.frost > cs.patchSeason())
+                    continue; // spring S9: a frost one this year hasn't brought
                 const float y = std::max(0.0f, w.groundHeight(h.at)) + 0.004f;
                 const FaceGeometry g = faceGeometry(w, h.face);
                 const float yaw = std::atan2(g.drive.x, g.drive.y);

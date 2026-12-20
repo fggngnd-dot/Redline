@@ -194,6 +194,7 @@ const char* stepSurfaceName(StepSurface s)
     case StepSurface::Grass: return "grass";
     case StepSurface::Sand: return "sand";
     case StepSurface::Snow: return "snow";
+    case StepSurface::Mud: return "mud";
     default: return "concrete";
     }
 }
@@ -215,6 +216,11 @@ StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoor
         const bool paved = ground == StepSurface::Concrete;
         if ((!paved && g.snowDepth > 0.015f) || (paved && (g.roadSnow > 2.0f || g.snowDepth > 0.08f)))
             return StepSurface::Snow;
+        // Mud season (spring S9): lawns, verges, fields and trails go soft and
+        // sucking (not sand, not the mountains' scree; hard-frozen ruts don't squelch).
+        if ((ground == StepSurface::Grass || (ground == StepSurface::Gravel && world.island().mountainAmount({feet.x, feet.z}) < 0.4f)) &&
+            g.mud > 0.35f && w->at(feet).temperature > -1.5f)
+            return StepSurface::Mud;
     }
     return ground;
 }
@@ -258,6 +264,8 @@ const char* ambienceName(AmbienceBed b)
     case AmbienceBed::CityDay: return "amb/city_day";
     case AmbienceBed::CityNight: return "amb/city_night";
     case AmbienceBed::Park: return "amb/park";
+    case AmbienceBed::IceRun: return "amb/ice_run";
+    case AmbienceBed::MeltDrip: return "amb/melt_drip";
     case AmbienceBed::Woods: return "amb/woods";
     case AmbienceBed::Night: return "amb/night";
     case AmbienceBed::Wind: return "amb/wind";
@@ -306,7 +314,7 @@ float streamDistance(const Island& island, const glm::vec2& p)
     return std::max(best, 0.0f);
 }
 
-AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce)
+AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce, ThawSounds thaw)
 {
     AmbienceMix m;
     const glm::vec2 p(listener.x, listener.z);
@@ -339,6 +347,14 @@ AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour
     const RiverInfo river = island.river(p);
     if (river.distance < 1e8f && !river.walled)
         g[size_t(AmbienceBed::River)] = smooth(70.0f, 8.0f, river.distance - river.halfWidth) * (1.0f - 0.7f * high);
+    // Spring S9: an ice run grinds and hisses past (it drowns the river's own
+    // babble); the thaw drips off every eave, gutter and branch, most in the
+    // city's roofs and downspouts and under trees, nothing up high.
+    const float run = std::clamp(thaw.iceRun, 0.0f, 1.0f);
+    g[size_t(AmbienceBed::IceRun)] = run;
+    g[size_t(AmbienceBed::River)] *= 1.0f - 0.6f * run;
+    g[size_t(AmbienceBed::MeltDrip)] = std::clamp(thaw.melt, 0.0f, 1.0f) * (0.45f + 0.55f * std::max(urban, rural * (1.0f - mountain))) *
+                                       (1.0f - 0.8f * high);
     for (float& x : g)
         x = std::clamp(x, 0.0f, 1.0f);
     if (indoors)
@@ -888,7 +904,23 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
     float iceNear = 0.0f;
     for (const glm::vec2 o : {glm::vec2(0.0f), glm::vec2(80.0f, 0.0f), glm::vec2(-80.0f, 0.0f), glm::vec2(0.0f, 80.0f), glm::vec2(0.0f, -80.0f)})
         iceNear = std::max(iceNear, lakeIce.coverAt(glm::vec2(listener.x, listener.z) + o));
-    const AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar, iceNear);
+    // Spring S9: floes running down a river nearby, and the thaw dripping.
+    ThawSounds thaw;
+    {
+        lakeIce.riverIceNear(glm::vec2(listener.x, listener.z), 140.0f, m_runNear);
+        for (const auto& r : m_runNear) {
+            if (r.speed <= 0.0f)
+                continue;
+            const float d = glm::length(r.centre - glm::vec2(listener.x, listener.z));
+            thaw.iceRun = std::max(thaw.iceRun, smooth(0.03f, 0.3f, r.floes) * smooth(140.0f, 15.0f, d) * smooth(0.3f, 1.2f, r.speed));
+        }
+        const weather::GroundWater& g = sim.weather().groundAt(listener);
+        const float t = sim.weather().at(listener).temperature;
+        const float sun = 1.0f - nightAmount(hour);
+        const float lying = smooth(0.005f, 0.05f, g.snowDepth) + 0.5f * smooth(5.0f, 40.0f, g.berm);
+        thaw.melt = std::clamp(lying, 0.0f, 1.0f) * std::clamp(smooth(0.0f, 4.0f, t) + 0.6f * sun * smooth(-4.0f, 0.5f, t), 0.0f, 1.0f);
+    }
+    const AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar, iceNear, thaw);
     // A frozen lake talks: the sheet cracks as it contracts in the cold and
     // the crack runs off across it with a deep, ringing boom (sound travels
     // fast and far through the ice). Most as the air chills in the evening

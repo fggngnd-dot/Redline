@@ -20,3 +20,6 @@ ironback-forest | Spruce and pine woods in the Ironback foothills, drawn from th
 winter-street-snow | A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees | --date 01-20 --snow 0.25 --cold -4 --camera 1012 3.5 -530 -61 -12
 winter-frost-morning | A clear January morning with no snow down: hoar frost, frozen puddles, bare street trees | --date 01-10 --cold -6 --hour 7.6 --snow 0 --puddles 0.8 --frost 0.85 --camera 1012 3.5 -530 -61 -12
 winter-blizzard | A blizzard downtown | --date 01-20 --weather blizzard --snow 0.3 --camera 1012 3.5 -530 -61 -12
+spring-ice-jam | Spring break-up: the river's ice run jammed at its mouth against the harbour ice | --date 03-20 --hour 12 --snow 0 --ice-run 0.25 --fly-at 61 --camera 1568 80 -760 0 -60
+spring-mud-season | Late March in the country: the frost coming out of the ground, mud and standing meltwater in the fields | --date 03-25 --hour 12 --snow 0 --mud 0.9 --fly-at 61 --camera 946 22 4700 52 -22
+spring-blossom | April in Shy Town: fresh leaves and the first flowering street trees | --date 04-14 --hour 11 --camera 1012 3.5 -530 -61 -12

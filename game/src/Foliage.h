@@ -19,6 +19,8 @@ namespace sandbox {
 // Draws the leaf atlas (colour, normal and outline maps). registerSurfaces
 // adds it to the texture library as Surfaces::leaves.
 redline::TextureLayerDesc leafAtlas();
+// Spring S9: flowering street trees' blossom (white-painted; tinted per tree).
+redline::TextureLayerDesc blossomAtlas();
 
 // The street and park trees baked into the world's chunks follow the calendar
 // (winter S7): bare from December to the end of March, leafing out in April,

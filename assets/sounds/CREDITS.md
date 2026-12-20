@@ -362,3 +362,7 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | cars/road_snow | [tires_snow_ice_slow.wav](https://freesound.org/people/dunebuggy/sounds/71099/) | dunebuggy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/lake_ice | [Shoreline ice](https://freesound.org/people/toban/sounds/613572/) | toban | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | ice/boom | [Ice - Lake fractures](https://freesound.org/people/Vrymaa/sounds/737896/) | Vrymaa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/mud_walk | [Footsteps_Mountain_Boots_Mud_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/548384/) | Nox_Sound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/mud_walk, steps/mud_run | [Hiking on Soft Ground 1 - Through Mud](https://freesound.org/people/Yoyodaman234/sounds/349077/) | Yoyodaman234 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/ice_run | [Pieces of ice twisting on a river during winter](https://freesound.org/people/felix.blume/sounds/380923/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/melt_drip | [230304 Dripping melting snow late winter outside roof, EM272](https://freesound.org/people/TRP/sounds/717841/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

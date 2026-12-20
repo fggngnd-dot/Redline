@@ -378,6 +378,11 @@ SOUNDS = [
     ('cars/road_snow', 'loop', [T(71099, 1.0, 10.0)]),
     ('amb/lake_ice', 'amb', [T(613572, 3.0, 28.0)]),
     ('ice/boom', 'calls', [T(737896)]),
+    # Spring S9: mud season, the melt, the rivers' ice run.
+    ('steps/mud_walk', 'steps', [T(548384, 0.0, 5.2), T(349077, 0.5, 22.0)]),
+    ('steps/mud_run', 'steps', [T(548384, 5.3, 10.2), T(349077, 12.0, 22.0)]),
+    ('amb/ice_run', 'amb', [T(380923, 1.0, 31.0)]),
+    ('amb/melt_drip', 'amb', [T(717841, 1.0, 31.0)]),
 ]
 
 # ---- Engines ----------------------------------------------------------------------

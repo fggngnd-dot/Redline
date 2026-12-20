@@ -31,7 +31,7 @@ uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, 
 // snow (~0.5 mm/h) leaves ~1.5 km. Fitted: 0.0035 S^0.82 per metre.
 uniform vec4 uSnow;   // x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
 uniform vec4 uWinter; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
-uniform vec4 uSeason; // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1
+uniform vec4 uSeason; // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
 float rainSigma()
 {
     float s = uRainFx.x > 0.05 ? 0.0002 * pow(uRainFx.x, 0.74) : 0.0;
@@ -1650,6 +1650,25 @@ void main()
         roughness = clamp(arm.g, 0.3, 1.0);
         vec3 tn = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
         N = perturbNormal(N, P, guv, tn);
+        // Spring S9: mud season. Over ground still frozen below, the thawed top
+        // holds every drop: the sward goes dark and sodden, worn and low spots
+        // turn to brown mud, glossy where it's wettest, water standing in the
+        // hollows and ruts (uSeason.w: 0 firm .. 1 a quagmire).
+        if (uSeason.w > 0.001) {
+            float mudN = valueNoise(P.xz * 0.07) * 0.55 + valueNoise(P.xz * 0.6) * 0.3 + valueNoise(P.xz * 3.1) * 0.15;
+            float soft = wG * (1.0 - 0.6 * fw) * uSeason.w;
+            float bare = smoothstep(0.62 - 0.22 * uSeason.w, 0.7 - 0.2 * uSeason.w, mudN) * soft;
+            vec3 mudA = mix(vec3(0.075, 0.058, 0.04), vec3(0.045, 0.036, 0.026), smoothstep(0.6, 0.9, mudN)) *
+                        (0.85 + 0.3 * valueNoise(P.xz * 7.0));
+            albedo *= 1.0 - 0.28 * soft;
+            albedo = mix(albedo, mudA, bare);
+            roughness = mix(roughness, mix(0.45, 0.14, uSeason.w), bare);
+            float pool = smoothstep(0.8 - 0.1 * uSeason.w, 0.84 - 0.1 * uSeason.w, mudN) * soft * smoothstep(0.85, 0.95, N.y);
+            albedo = mix(albedo, mudA * 0.45 + vec3(0.02, 0.018, 0.012), pool);
+            mirror = max(mirror, pool * 0.75);
+            roughness = mix(roughness, 0.03, pool);
+            N = normalize(mix(N, vec3(0, 1, 0), max(pool, bare * 0.4)));
+        }
         float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
         albedo = mix(albedo, vec3(0.86, 0.88, 0.92), snow);
         roughness = mix(roughness, 0.5, snow);

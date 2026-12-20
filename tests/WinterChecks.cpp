@@ -766,6 +766,68 @@ int main()
         check(thaw.puddleIce < 0.1f, "and thaw in a couple of hours at +5 C", thaw.puddleIce);
     }
 
+    std::printf("Spring thaw (S9)\n");
+    {
+        const float feb = WeatherSystem::freezeThawCyclesOn(45.0f, 0.0f), mar = WeatherSystem::freezeThawCyclesOn(74.0f, 0.0f);
+        const float apr = WeatherSystem::freezeThawCyclesOn(105.0f, 0.0f), jul = WeatherSystem::freezeThawCyclesOn(196.0f, 0.0f);
+        check(feb > 8.0f && mar > 8.0f, "Shy Town's late winter is full of freeze-thaw days (weighted count)", feb);
+        check(apr < mar && jul < 0.5f, "fewer in April, none in July", apr);
+        const float sMar = WeatherSystem::potholeSeasonOn(80.0f, 0.0f), sJan = WeatherSystem::potholeSeasonOn(15.0f, 0.0f);
+        const float sJul = WeatherSystem::potholeSeasonOn(196.0f, 0.0f), sMay = WeatherSystem::potholeSeasonOn(140.0f, 0.0f);
+        check(sMar > 0.7f, "pothole season peaks in March", sMar);
+        check(sJan < sMar && sMay < 0.25f && sJul < 0.02f, "a little in a cold January, over by late May, none in summer", sJan + sMay + sJul);
+        check(WeatherSystem::potholeSeasonOn(15.0f, 8.0f) > sJan + 0.1f, "a January thaw brings them out early",
+              WeatherSystem::potholeSeasonOn(15.0f, 8.0f));
+        // Frost in the soil.
+        auto days = [](GroundWater g, float t, float n, float sun, float waterPerDay, float snow = 0.0f) {
+            for (int i = 0; i < int(n * 4.0f); ++i) {
+                g.snowDepth = snow;
+                WeatherSystem::stepSoil(g, t, 0.0f, 21600.0f, sun, waterPerDay / 4.0f);
+            }
+            return g;
+        };
+        const GroundWater bare = days({}, -8.0f, 30.0f, 0.0f, 0.0f);
+        const GroundWater snowy = days({}, -8.0f, 30.0f, 0.0f, 0.0f, 0.3f);
+        check(bare.soilFrost > 0.5f, "a month at -8 C drives frost deep into bare ground", bare.soilFrost);
+        check(snowy.soilFrost < 0.3f * bare.soilFrost, "a foot of snow keeps the ground far from it", snowy.soilFrost);
+        const GroundWater mudSeason = days(bare, 4.0f, 5.0f, 0.4f, 3.0f);
+        GroundWater thawed;
+        const GroundWater thawedRain = days(thawed, 4.0f, 5.0f, 0.4f, 3.0f);
+        check(mudSeason.mud > 0.5f, "a mild wet week over frozen ground: mud season", mudSeason.mud);
+        check(thawedRain.mud < 0.5f * mudSeason.mud, "the same rain on thawed ground soaks away", thawedRain.mud);
+        const GroundWater dry = days(mudSeason, 12.0f, 45.0f, 0.8f, 0.0f);
+        check(dry.soilFrost < 0.01f && dry.mud < 0.15f, "once the frost is out it dries in days", dry.mud);
+        // A new game: what the season would have left.
+        WeatherSystem w(11, geo());
+        w.setDayOfYear(50.0f);
+        w.settleSoil();
+        const GroundWater febG = w.groundAt(kCountry);
+        w.setDayOfYear(80.0f);
+        w.settleSoil();
+        const GroundWater marG = w.groundAt(kCountry);
+        w.setDayOfYear(196.0f);
+        w.settleSoil();
+        const GroundWater julG = w.groundAt(kCountry);
+        check(febG.soilFrost > 0.2f, "February's ground is frozen", febG.soilFrost);
+        check(marG.mud > 0.25f, "late March is mud season in the country", marG.mud);
+        check(julG.soilFrost == 0.0f && julG.mud < 0.05f, "July's ground is thawed and firm", julG.mud);
+        // Meltwater fills the drains and the low ground like rain.
+        WeatherSystem m(23, geo());
+        m.setMonth(1);
+        m.settleSnow(0.25f);
+        m.setRegime(Regime::Fair, true);
+        const float before = m.groundAt(kCountry).storage;
+        m.pushAnomaly(+16.0f);
+        float hour = 9.0f, stored = 0.0f, pooled = 0.0f;
+        for (int i = 0; i < 30; ++i) {
+            runHours(m, 1.0f, hour);
+            stored = std::max(stored, m.groundAt(kCountry).storage);
+            pooled = std::max(pooled, m.groundAt(kShyTown).puddles);
+        }
+        check(stored > before + 5.0f, "a fast thaw's meltwater fills the ground (mm)", stored);
+        check(pooled > 0.3f, "and pools in the city's low spots", pooled);
+    }
+
     if (g_failures == 0)
         std::printf("All winter checks passed\n");
     else

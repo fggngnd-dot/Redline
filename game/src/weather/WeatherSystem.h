@@ -127,6 +127,13 @@ struct GroundWater {
     // its heat to the sky and drops below the frost point) and frozen puddles.
     float frost = 0.0f;       // 0..1 frost on grass, roofs and benches
     float puddleIce = 0.0f;   // 0..1 of the puddles frozen over
+    // Spring S9: the frost in the soil (0 thawed .. 1 frozen ~0.6 m down, Shy
+    // Town's design frost depth: it grows on cold nights without snow over it,
+    // thaws from the top in March) and mud season: water from the melt and
+    // the rain that can't soak away through the frozen layer below.
+    float soilFrost = 0.0f;
+    float soilThaw = 0.0f;    // the thawed top over it (same units): mud season is a thawed top on frozen ground
+    float mud = 0.0f;         // 0 firm .. 1 a quagmire (unpaved ground, lawns, fields, verges)
     float berm = 0.0f;        // mm (water) of plowed snow piled along the kerbs
     float air = 20.0f;        // C, the air here at the last ground step (not saved: set again each step)
     float fallen = 0.0f;      // mm (water) of snow fallen here since the game started, ever rising (not saved):
@@ -225,6 +232,25 @@ public:
     // the last fortnight's warmth (Kaskaw's lawns green up in April, brown off
     // after the hard freezes of late November).
     float grassGreen() const;
+    // Spring S9: one step of a tile's soil frost and mud (air C, 0..1 city,
+    // seconds, sun 0..1, mm of melt or rain reaching the ground).
+    static void stepSoil(GroundWater& g, float T, float urban, float dtw, float sun, float waterMM);
+    // Spring S9: freeze-thaw cycles (a day whose high is above 0 C and low
+    // below) over the last few weeks, weighted to the recent ones (e-folding
+    // 20 days), from the date's normal and this spell's anomaly. Water in the
+    // road's cracks freezes, swells 9% and pries the asphalt apart: Shy Town
+    // sees ~10-12 in a weighted window from Jan to Mar, ~8 in April.
+    float freezeThawCycles() const;
+    // How hard pothole season is biting (0 none .. 1 the March bloom): the
+    // cycles, and the thaw that lets the loosened asphalt break out under tyres.
+    float potholeSeason() const;
+    static float freezeThawCyclesOn(float dayOfYear, float anomaly);
+    static float potholeSeasonOn(float dayOfYear, float anomaly);
+    // The worst pothole season of the last months, faded over ~3 (new games:
+    // the patches the spring has left on the streets).
+    float patchSeasonGuess() const;
+    // The odds that today is a freeze-thaw day (0..1), for a mean (C) and half-swing (C).
+    static float freezeThawOdds(float mean, float swing);
     // One step of a tile's hoar frost and puddle ice (sunUp 0 night .. 1 noon sun).
     static void stepFrost(GroundWater& g, const WeatherHere& w, float dtw, float sunUp);
     // Puts snow on the ground everywhere cold enough, as if `depth` metres had
@@ -241,6 +267,9 @@ public:
     // (meltwater for a frozen-puddle shot: --puddles); `frost` >= 0 then sets the
     // hoar frost everywhere outright (screenshots: --frost).
     void settleFrost(float hour, float puddles = -1.0f, float frost = -1.0f);
+    // Spring S9: the frost in the soil and the mud on top as the season would
+    // have them today (a new game, screenshots); `mud` >= 0 sets it outright (--mud).
+    void settleSoil(float mud = -1.0f);
     const std::vector<Cell>& cells() const { return m_cells; }
 
     // Change the weather now (dev menu, --weather, missions). `instant` skips the build-up.
@@ -259,7 +288,8 @@ public:
     // Save lines: "weather <regime> <next> <blend> <regimeAge> <regimeLen> <clock> <month> <rng> <nextId> <day> <anomaly>",
     // "wsnow <tile> <snowWater> <snowDepth> <fresh> <roadSnow> <slush> <ice> <salt> <berm>" (snowy tiles only),
     // "wcell <id> <kind> <x> <z> <vx> <vz> <ax> <az> <radius> <length> <peak> <severity> <age> <life> <flashes owed>",
-    // "wground <tile> <wet> <puddles> <film> <storage>" (wet tiles only).
+    // "wground <tile> <wet> <puddles> <film> <storage>" (wet tiles only),
+    // "wsoil <tile> <soilFrost> <mud> <soilThaw>" (spring S9).
     void save(std::ostream& f) const;
     bool loadLine(const std::string& line);
 
@@ -286,6 +316,7 @@ private:
     glm::vec2 prevailingWind() const;          // regime's steady wind (m/s)
     void cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& rainCore, float cold, float lakeBoost) const;
     float dryTemperature(glm::vec3 p, float cloudCover) const;
+    float airMassTemperature(float cloudCover) const; // the date, the hour, the anomaly and the regime (no place)
     bool inLake(glm::vec2 p) const;
     float shore(glm::vec2 p) const;
     float mountains(glm::vec2 p) const;

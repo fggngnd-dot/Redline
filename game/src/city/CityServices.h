@@ -32,6 +32,7 @@
 #include "../PowerLines.h"
 #include "../Traffic.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <glm/vec3.hpp>
@@ -397,6 +398,14 @@ public:
     const std::vector<Pothole>& potholes(const World& w, int bx, int bz) const;
     // Is this pothole open right now (else: a patch of newer asphalt)?
     bool potholeOpen(const World& world, const Pothole& p) const;
+    // Spring S9: how hard pothole season is biting (0..1, the weather's
+    // freeze-thaw; frost potholes past it break out). Tests may set it.
+    float potholeSeason() const { return m_potholeSeason; }
+    void setPotholeSeason(float s) { m_potholeSeason = m_patchSeason = std::clamp(s, 0.0f, 1.0f); }
+    // The worst of this pothole season, fading over ~3 months: frost potholes
+    // under it that are shut now show as patches (the spring's crop of squares).
+    float patchSeason() const { return m_patchSeason; }
+    bool holdPotholeSeason = false;
     // An open pothole under `p` (its depth, and how close to its middle 0..1). False if none.
     bool potholeUnder(const World& world, glm::vec2 p, float& depth) const;
     // A pothole crew to the nearest open pothole to `near` (due or not). False if none in reach.
@@ -664,6 +673,8 @@ private:
     std::vector<std::unique_ptr<Crew>> m_crews;
     uint32_t m_nextCrew = 1;
     double m_clock = 8.0;
+    float m_potholeSeason = 0.0f, m_patchSeason = 0.0f;
+    double m_seasonClock = -1.0;
     int m_day = 0;
     float m_hour = 8.0f;
     float m_scanTimer = 0.0f;

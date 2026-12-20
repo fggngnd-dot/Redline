@@ -29,6 +29,7 @@
 #include <redline/SoundBank.h>
 #include "fuel/FuelSystem.h"
 #include "construction/Construction.h"
+#include "weather/LakeIce.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -54,16 +55,18 @@ class Island;
 float streamDistance(const Island& island, const glm::vec2& p);
 
 // What the ground under someone's feet sounds like.
-enum class StepSurface : uint8_t { Concrete, Wood, Gravel, Grass, Sand, Snow, Count };
+enum class StepSurface : uint8_t { Concrete, Wood, Gravel, Grass, Sand, Snow, Mud, Count };
 const char* stepSurfaceName(StepSurface s);
 // The ground at a point: streets and pavements are concrete, parks and fields
 // grass, beaches sand, the mountains gravel and rock; indoors wood; snow
 // wherever enough of it lies (winter S8: shovelled pavements and plowed roads
-// only once it has built up).
+// only once it has built up); spring S9: mud on unpaved ground in mud season.
 StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoors);
 
 // The ambience beds, in the order WorldAudio mixes them.
-enum class AmbienceBed : uint8_t { CityDay, CityNight, Park, Woods, Night, Wind, Lake, Stream, River, LakeIce, Count };
+// Spring S9: IceRun (a river's floes grinding down past), MeltDrip (the thaw
+// dripping off roofs, gutters and trees, trickling down the downspouts).
+enum class AmbienceBed : uint8_t { CityDay, CityNight, Park, Woods, Night, Wind, Lake, Stream, River, LakeIce, IceRun, MeltDrip, Count };
 constexpr int kAmbienceBeds = int(AmbienceBed::Count);
 const char* ambienceName(AmbienceBed b); // the recording: "amb/city_day"...
 
@@ -74,7 +77,13 @@ struct AmbienceMix {
 };
 // lakeIce: how much of the water by the listener is frozen over (0..1): the
 // waves fall quiet and the shore ice creaks and squeaks instead (winter S8).
-AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce = 0.0f);
+// Spring S9: what the thaw adds where you are.
+struct ThawSounds {
+    float iceRun = 0.0f; // 0..1 moving river floes nearby (and how many)
+    float melt = 0.0f;   // 0..1 how hard snow and ice are melting off things round about
+};
+AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce = 0.0f,
+                       ThawSounds thaw = {});
 
 // The recorded reflections a gunshot fired here rings with ("guns/tail_street",
 // "guns/tail_alley", "guns/tail_room", "guns/tail_stairwell"), or nullptr out in
@@ -175,6 +184,7 @@ private:
     std::array<std::shared_ptr<redline::audio::LoopVoice>, kAmbienceBeds> m_beds;
     // steps[surface][0 walk, 1 run]
     std::array<std::array<std::vector<redline::audio::ClipPtr>, 2>, int(StepSurface::Count)> m_steps;
+    std::vector<weather::LakeIce::RiverIce> m_runNear; // spring S9 (scratch)
     std::vector<redline::audio::ClipPtr> m_el;
     std::vector<std::vector<redline::audio::ClipPtr>> m_calls; // per species
     std::vector<std::vector<redline::audio::ClipPtr>> m_birdCalls; // per bird kind
