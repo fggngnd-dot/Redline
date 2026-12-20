@@ -677,6 +677,33 @@ void StormDamageView::drawHail(float hail, float air, const glm::vec3& viewPos, 
         m_hailMaxD = std::max(m_hailMaxD * (1.0f - dt * 0.01f), hail);
     if (m_hailCover <= 0.0f)
         m_hailMaxD = 0.0f;
+    // The ground under the stones: sampled on a 4 m grid round the camera (the terrain query is
+    // too slow to ask per stone), rebuilt when the camera moves to another cell.
+    constexpr float kG = 4.0f;
+    constexpr int kN = 16; // 64 m square
+    const glm::ivec2 gc(int(std::floor(viewPos.x / kG)), int(std::floor(viewPos.z / kG)));
+    if (ground && (m_groundGrid.empty() || gc != m_groundCell)) {
+        m_groundCell = gc;
+        m_groundGrid.resize(size_t((kN + 1) * (kN + 1)));
+        for (int k = 0; k <= kN; ++k)
+            for (int i = 0; i <= kN; ++i)
+                m_groundGrid[size_t(k * (kN + 1) + i)] = ground(glm::vec2(float(gc.x - kN / 2 + i) * kG, float(gc.y - kN / 2 + k) * kG));
+    }
+    const auto groundAt = [&](glm::vec2 p) {
+        if (m_groundGrid.empty())
+            return viewPos.y - 1.7f;
+        const float fx = std::clamp(p.x / kG - float(gc.x - kN / 2), 0.0f, float(kN) - 0.001f);
+        const float fz = std::clamp(p.y / kG - float(gc.y - kN / 2), 0.0f, float(kN) - 0.001f);
+        const int i = int(fx), k = int(fz);
+        const float tx = fx - float(i), tz = fz - float(k);
+        const auto at = [&](int a, int b) { return m_groundGrid[size_t(b * (kN + 1) + a)]; };
+        // Nearest of the four for kerbs (a step, not a slope), else bilinear.
+        const float h00 = at(i, k), h10 = at(i + 1, k), h01 = at(i, k + 1), h11 = at(i + 1, k + 1);
+        const float lo = std::min(std::min(h00, h10), std::min(h01, h11)), hi = std::max(std::max(h00, h10), std::max(h01, h11));
+        if (hi - lo > 0.12f)
+            return tx < 0.5f ? (tz < 0.5f ? h00 : h01) : (tz < 0.5f ? h10 : h11);
+        return glm::mix(glm::mix(h00, h10, tx), glm::mix(h01, h11, tx), tz);
+    };
     const auto hash = [](uint32_t x) {
         x ^= x >> 16;
         x *= 0x7feb352dU;
@@ -696,7 +723,7 @@ void StormDamageView::drawHail(float hail, float air, const glm::vec3& viewPos, 
         int drawn = 0;
         for (int dz = -half; dz <= half && drawn < 900; ++dz)
             for (int dx = -half; dx <= half && drawn < 900; ++dx) {
-                const uint32_t key = uint32_t((cx + dx) * 73856093) ^ uint32_t((cz + dz) * 19349663);
+                const uint32_t key = uint32_t(cx + dx) * 73856093u ^ uint32_t(cz + dz) * 19349663u; // unsigned: signed overflow is UB
                 if (hash(key) > std::min(rate * 3.0f, 1.0f))
                     continue; // not every cell has a stone in the air at once
                 const float d = hailStoneSize(hail, hash(key ^ 0x51u));
@@ -704,7 +731,7 @@ void StormDamageView::drawHail(float hail, float air, const glm::vec3& viewPos, 
                 const float period = drop / v + 0.6f;
                 const float ph = std::fmod(m_hailClock + hash(key ^ 0x77u) * period, period);
                 const glm::vec2 xz((float(cx + dx) + hash(key ^ 0x13u)) * cell, (float(cz + dz) + hash(key ^ 0x29u)) * cell);
-                const float g = ground ? ground(xz) : viewPos.y - 1.7f;
+                const float g = groundAt(xz);
                 float y = g + drop - ph * v;
                 if (y < g) {
                     // The bounce: up a little, off to the side, down again.
@@ -725,7 +752,7 @@ void StormDamageView::drawHail(float hail, float air, const glm::vec3& viewPos, 
         int drawn = 0;
         for (int dz = -half; dz <= half && drawn < 2500; ++dz)
             for (int dx = -half; dx <= half && drawn < 2500; ++dx) {
-                const uint32_t key = uint32_t((cx + dx) * 83492791) ^ uint32_t((cz + dz) * 2654435761u);
+                const uint32_t key = uint32_t(cx + dx) * 83492791u ^ uint32_t(cz + dz) * 2654435761u;
                 if (hash(key) > m_hailCover)
                     continue;
                 const glm::vec2 xz((float(cx + dx) + hash(key ^ 0x3u)) * cell, (float(cz + dz) + hash(key ^ 0x5u)) * cell);
@@ -733,7 +760,7 @@ void StormDamageView::drawHail(float hail, float air, const glm::vec3& viewPos, 
                     continue;
                 // Melting rounds them down.
                 const float s = hailStoneSize(m_hailMaxD, hash(key ^ 0x9u)) * 0.001f * (0.5f + 0.5f * std::min(m_hailCover * 3.0f, 1.0f));
-                const float g = ground ? ground(xz) : viewPos.y - 1.7f;
+                const float g = groundAt(xz);
                 out.push_back({m_hailStone.get(), glm::mat3(s, 0, 0, 0, s * 0.8f, 0, 0, 0, s), glm::vec3(xz.x, g + s * 0.3f, xz.y), glm::vec4(0.0f)});
                 ++drawn;
             }

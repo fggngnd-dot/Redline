@@ -91,6 +91,8 @@ private:
     mutable size_t m_boltSegments = 0;
     std::unique_ptr<redline::Mesh> m_hailStone;
     float m_hailCover = 0.0f, m_hailClock = 0.0f, m_hailMaxD = 0.0f;
+    std::vector<float> m_groundGrid;
+    glm::ivec2 m_groundCell{0};
     uint32_t m_seed = 7;
 };
 
