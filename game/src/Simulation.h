@@ -28,6 +28,7 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "weather/BodyCold.h"
 #include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
@@ -345,6 +346,8 @@ public:
     const weather::WeatherSystem& weather() const { return *m_weather; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
     // Ice on the lake, the harbours, the river (winter S5).
+    const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
+    bool sheltered() const { return m_sheltered; }
     weather::LakeIce& lakeIce() { return *m_ice; }
     const weather::LakeIce& lakeIce() const { return *m_ice; }
     // "Danger: thin ice" signs along the shore next to the ice (kept up to date with it).
@@ -440,6 +443,7 @@ private:
     // Winter S5: the ice's collision round the player, what stands on it (and
     // breaks through), cold water, climbing out of a hole.
     void stepIce(const SimInput& input);
+    void stepBodyCold();
     void updateIceCollision(bool force);
     bool onLakeIce(const glm::vec3& p, float above = 0.35f) const; // standing (or a tyre) on solid ice at p
     bool pavedAt(glm::vec2 p) const;
@@ -502,6 +506,12 @@ private:
     float m_iceTalk = 0.0f;      // seconds till the next "the ice is cracking" line
     float m_climbOut = 0.0f;     // s spent hauling out over a hole's edge
     float m_coldWater = 0.0f;    // s in cold water (cold shock, then the cold taking hold)
+    // Winter S6: Teo's body in the cold (weather/BodyCold.h).
+    weather::ColdState m_cold;
+    float m_shelterCheck = 0.0f;
+    bool m_sheltered = false;
+    int m_toldChill = 0;        // 1 cold, 2 shaking, 3 hypothermic
+    bool m_toldFrost = false;
     bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
     // Into and out of the water (water milestone 5): after the physics step.

@@ -77,6 +77,7 @@
 #include "Weather.h"
 #include "weather/Seasons.h"
 #include "weather/LakeIceView.h"
+#include "weather/Breath.h"
 #include "weather/SnowTrackView.h"
 #include "hunting/HuntingView.h"
 #include "wild/WildCountry.h"
@@ -1697,12 +1698,20 @@ int run(int argc, char** argv)
 
     // People on the streets: every look's body, detailed and light.
     sandbox::CrowdMeshes crowd;
-    if (opt.people || !opt.lineup.empty())
-        crowd.load(sim.pedestrians());
+    // Winter S6: everyone dresses for the day's wind chill where Teo is (checked
+    // again each new day, when the morning crowd would have chosen their coats).
+    auto dressTierNow = [&]() {
+        const sandbox::weather::WeatherHere here = sim.weather().at(sim.player().feet());
+        const float wind10 = glm::length(glm::vec2(here.wind.x, here.wind.z)) * 1.4f; // head height to 10 m
+        return sandbox::dressTierFor(sandbox::windChill(here.temperature, wind10));
+    };
+    int dressedDay = -1;
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     sandbox::weather::SnowTrackView snowTrackView; // winter S3: tracks in the snow
     sandbox::weather::LakeIceView lakeIceView;     // winter S5: ice on the water
+    sandbox::weather::BreathSystem breath;         // winter S6: breath and exhaust you can see in the cold
+    std::unique_ptr<redline::Mesh> breathPuffMesh;
     sandbox::destruction::DestructionView destructionView;
     sandbox::fuel::FuelView fuelView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
@@ -1792,6 +1801,11 @@ int run(int argc, char** argv)
             sim.demoTracks({opt.tracksDemoAt.x, 0.0f, opt.tracksDemoAt.y});
             redline::log::info("Tracks demo: " + std::to_string(sim.snowTracks().count()) + " marks in the snow");
         }
+    }
+    // (After the date and weather are set, so they dress for them.)
+    if (opt.people || !opt.lineup.empty()) {
+        crowd.load(sim.pedestrians(), dressTierNow());
+        dressedDay = int(sim.weather().dayOfYear());
     }
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
     bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
@@ -2890,7 +2904,7 @@ int run(int argc, char** argv)
             dev.addToggle("WORLD", "Pedestrians", "", [&] { return sim.pedestriansEnabled; }, [&](bool v) {
                 sim.pedestriansEnabled = v;
                 if (v && !crowd.loaded())
-                    crowd.load(sim.pedestrians());
+                    crowd.load(sim.pedestrians(), dressTierNow());
             });
             dev.addToggle("WORLD", "Wildlife", "", [&] { return sim.wildlifeEnabled; }, [&](bool v) { sim.wildlifeEnabled = v; });
             dev.addHeader("WORLD", "POWER AND STEALTH");
@@ -3230,7 +3244,7 @@ int run(int argc, char** argv)
                 applyEnvironment();
                 sim.trafficEnabled = sim.pedestriansEnabled = true;
                 if (!crowd.loaded())
-                    crowd.load(sim.pedestrians());
+                    crowd.load(sim.pedestrians(), dressTierNow());
             });
             dev.addButton("STRESS TESTS", "Fly-through benchmark", "40 seconds through Shy Town on the title screen's camera path, then the average and worst frame times.", [&, stress] {
                 stress("Benchmark");
@@ -3271,7 +3285,7 @@ int run(int argc, char** argv)
                 constructionView.clear();
                 heroView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
-                    crowd.load(sim.pedestrians());
+                    crowd.load(sim.pedestrians(), dressTierNow());
                 liveStats.mark(window.time(), what);
             };
             dev.addHeader("STRESS TESTS", "RESET");
@@ -3857,7 +3871,7 @@ int run(int argc, char** argv)
         if (window.wasKeyPressed(redline::Key::F10)) {
             sim.trafficEnabled = sim.pedestriansEnabled = !(sim.trafficEnabled || sim.pedestriansEnabled);
             if (sim.pedestriansEnabled && !crowd.loaded())
-                crowd.load(sim.pedestrians());
+                crowd.load(sim.pedestrians(), dressTierNow());
             redline::log::info(sim.trafficEnabled ? "Traffic and people on" : "Traffic and people off");
         }
         if (window.wasKeyPressed(redline::Key::F5) && window.isKeyDown(redline::Key::LeftShift)) {
@@ -5128,6 +5142,15 @@ int run(int argc, char** argv)
         }
         const auto drawListStart = redline::profile::Clock::now();
 
+        // A new day: the crowd dresses for it (winter S6).
+        if (crowd.loaded() && int(sim.weather().dayOfYear()) != dressedDay) {
+            dressedDay = int(sim.weather().dayOfYear());
+            const sandbox::DressTier t = dressTierNow();
+            if (t != crowd.tier()) {
+                redline::log::info("People dress for the weather: tier " + std::to_string(int(t)));
+                crowd.load(sim.pedestrians(), t);
+            }
+        }
         // --- Draw ---
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
@@ -5597,6 +5620,73 @@ int run(int argc, char** argv)
             lakeIceView.draw(sim.lakeIce(), viewPos, instances);
             lakeIceView.drawCamps(sim.lakeIce().camps(), viewPos, instances);
             lakeIceView.drawCamps(sim.iceSigns(), viewPos, instances);
+        }
+        // Breath and exhaust in the cold (winter S6): everyone near breathes out a
+        // puff that goes white where the air is cold enough; running engines steam.
+        {
+            redline::profile::Scope breathScope("draw list: breath");
+            if (!breathPuffMesh) {
+                redline::MeshBuilder mb;
+                mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.45f, 0.5f}, {0.86f, 0.88f, 0.9f}, redline::Material::Plain, 10, 6);
+                breathPuffMesh = std::make_unique<redline::Mesh>(mb.data(), redline::MeshUsage::Static);
+            }
+            const sandbox::weather::WeatherHere here = sim.weather().at(viewPos);
+            sandbox::weather::OutsideAir air;
+            air.temperature = here.temperature;
+            air.humidity = sandbox::weather::outsideHumidity(here);
+            air.wind = here.wind;
+            breath.begin();
+            if (sandbox::weather::BreathSystem::breathShows(air) > 0.004f || air.temperature < 8.0f) {
+                using redline::physics::Head;
+                const sandbox::Player& pl = sim.player();
+                if (!sim.playerCar() && pl.state() != sandbox::Player::State::Hidden && !pl.stayDown) {
+                    const redline::physics::BoneTransform head = sim.playerBones()[Head].at(blend);
+                    const glm::vec3 vel = pl.velocity();
+                    float effort = std::clamp((glm::length(glm::vec2(vel.x, vel.z)) - 2.0f) / 4.5f, 0.0f, 1.0f);
+                    effort = std::max(effort, std::clamp(1.0f - sim.body().stamina() / 60.0f, 0.0f, 1.0f) * 0.8f);
+                    const float phase = playerFaceRig.valid() ? playerFace.breath : -1.0f;
+                    breath.person(1, head.position + head.rotation * glm::vec3(0.0f, 0.1f, 0.09f),
+                                  head.rotation * glm::vec3(0.0f, 0.0f, 1.0f), vel, effort, phase);
+                }
+                for (const auto& pp : sim.pedestrians().people()) {
+                    const sandbox::Pedestrian& p = *pp;
+                    if (p.hidden || p.wounds.dead || glm::length(p.position - viewPos) > 40.0f)
+                        continue;
+                    const redline::physics::BoneTransform head = p.drawBones()[Head];
+                    const glm::vec3 v(p.velocity.x, 0.0f, p.velocity.y);
+                    float effort = std::clamp((glm::length(p.velocity) - 1.8f) / 3.5f, 0.0f, 1.0f);
+                    if (p.state == sandbox::Pedestrian::State::Fleeing)
+                        effort = std::max(effort, 0.5f + 0.5f * p.fear);
+                    effort = std::max(effort, p.injury * 0.7f);
+                    breath.person(100 + p.id, head.position + head.rotation * glm::vec3(0.0f, 0.1f, 0.09f),
+                                  head.rotation * glm::vec3(0.0f, 0.0f, 1.0f), v, effort);
+                }
+                const auto& models = sim.carModels();
+                for (const auto& cp : sim.cars().cars()) {
+                    const sandbox::Car& c = *cp;
+                    if (!c.vehicle || c.damage > 0.95f || size_t(c.model) >= models.size())
+                        continue;
+                    const sandbox::CarModelData& m = models[size_t(c.model)];
+                    const bool running = c.driven || c.id == sim.cars().playerCarId;
+                    if (!running || m.exhausts.empty() || glm::length(c.current.position - viewPos) > 70.0f)
+                        continue;
+                    const redline::physics::VehicleState& st = c.vehicle->state();
+                    const glm::quat rot = glm::slerp(c.previous.rotation, c.current.rotation, blend);
+                    const glm::vec3 at = glm::mix(c.previous.position, c.current.position, blend);
+                    // Exhaust flow: the engine's swept volume (~100 Nm a litre) at its revs,
+                    // as much as the throttle lets in, swollen by the heat.
+                    const float litres = std::clamp(m.physics.engineTorque / 100.0f, 1.0f, 7.0f);
+                    const float rpm = std::max(st.rpm, m.physics.idleRpm);
+                    const float tempC = 70.0f + 130.0f * st.throttle;
+                    const float flow = litres * rpm / 120.0f * (0.22f + 0.68f * st.throttle) * (tempC + 273.0f) / 288.0f /
+                                       float(m.exhausts.size());
+                    for (size_t k = 0; k < m.exhausts.size(); ++k)
+                        breath.exhaust(uint32_t(0x40000000u + c.id * 4u + uint32_t(k)), at + rot * m.exhausts[k],
+                                       rot * glm::vec3(0.0f, -0.1f, -1.0f), st.velocity, flow, tempC);
+                }
+            }
+            breath.step(frontEnd.pausesGame() ? 0.0f : dt, air);
+            breath.draw(breathPuffMesh.get(), viewPos, instances);
         }
         // Blood: drops in flight, splats, pools, stumps and bone.
         {
