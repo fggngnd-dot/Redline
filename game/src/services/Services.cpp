@@ -2227,6 +2227,21 @@ void EmergencyServices::hurryExplosion(uint32_t carId, float seconds)
         }
 }
 
+void EmergencyServices::cookOff(Car& car, float seconds)
+{
+    bool found = false;
+    for (const CarFire& f : m_fires)
+        found = found || (f.carId == car.id && !f.out);
+    if (!found)
+        igniteCar(car, 0.0f);
+    for (CarFire& f : m_fires)
+        if (f.carId == car.id && !f.out && !f.exploded) {
+            f.smoulder = 0.0f;
+            f.intensity = 1.0f;
+            f.burning = std::max(f.burning, 110.0f - std::max(seconds, 0.0f));
+        }
+}
+
 bool EmergencyServices::burning(uint32_t carId) const
 {
     for (const CarFire& f : m_fires)

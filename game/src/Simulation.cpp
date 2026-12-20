@@ -1148,6 +1148,15 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
             m_cars->crashes().blast(*car, centre, radius, strength, dist < 1.2f && radius >= 5.5f); // (a rocket strike counts)
         if (dist < radius * 0.55f && car.get() != m_playerCar)
             m_services->igniteCar(*car, 1.5f); // a blast this close sets the car alight
+        // Chain reactions down a row of parked cars: a charge right against
+        // one, or a car going up beside it, splits the tank and lights the
+        // fuel; the fireball follows a few tenths of a second later.
+        if (car.get() != m_playerCar && !(car->crash && car->crash->exploded)) {
+            const float cook = m_blastFromCar ? 7.0f : (highExplosive ? std::max(2.4f, radius * 0.5f) : 0.0f);
+            const uint32_t roll = (car->id * 2654435761u) ^ uint32_t(m_time * 61.0f);
+            if (dist < cook && (!m_blastFromCar || (roll % 100u) < 70u))
+                m_services->cookOff(*car, (m_blastFromCar ? 0.1f + 0.05f * dist : 0.05f + 0.06f * dist) + 0.002f * float(roll % 100u));
+        }
         if (dist > radius * 1.5f)
             continue;
         const float falloff = 1.0f - dist / (radius * 1.5f);
@@ -2263,7 +2272,9 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     m_serviceDisturbances = std::move(ev.disturbances);
     for (const glm::vec3& at : ev.explosions) {
+        m_blastFromCar = true; // (its neighbours' tanks: blastAt)
         blastAt(at, 9.0f, 16.0f);
+        m_blastFromCar = false;
         Disturbance d;
         d.kind = Disturbance::Kind::Gunshot;
         d.position = at;

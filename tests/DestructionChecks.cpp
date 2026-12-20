@@ -2565,6 +2565,64 @@ int main()
         }
     }
 
+    {
+        std::printf("Chain reactions:\n");
+        // A row of parked cars along a street; a grenade lands against the first.
+        const int nb = w.blocksPerSide();
+        glm::vec2 street{0.0f};
+        bool have = false;
+        for (int r = 0; r < nb / 2 && !have; ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r && !have; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r && !have; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 1 || bz < 1)
+                        continue;
+                    const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch();
+                    if (w.roadX(bx, bz) == RoadKind::Street && !w.elX(bx, bz) && w.blockKind(bx, bz) == BlockKind::Urban &&
+                        std::abs(groundAt(w, c + glm::vec2(39.0f, 7.0f))) < 0.05f) {
+                        street = c + glm::vec2(w.roadWidth() + 20.0f, w.roadWidth() * 0.5f - 4.5f);
+                        have = true;
+                    }
+                }
+        check(have, "found a street to park on", double(have));
+        if (have) {
+            Simulation cs(world);
+            cs.trafficEnabled = true; // (the fire department only runs with the city running)
+            cs.pedestriansEnabled = true;
+            cs.dropPlayerAt(street.x - 60.0f, street.y, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                cs.update(idle, Simulation::kStep);
+            std::vector<uint32_t> row;
+            for (int k = 0; k < 4; ++k) {
+                const glm::vec3 at{street.x + float(k) * 6.0f, groundAt(w, {street.x + float(k) * 6.0f, street.y}) + 0.4f, street.y};
+                if (Car* c = cs.spawnCar(k % 3, 0x808080u, at, 1.5708f))
+                    row.push_back(c->id);
+            }
+            check(row.size() == 4, "four cars parked nose to tail, 6 m apart", double(row.size()));
+            for (int i = 0; i < 60; ++i)
+                cs.update(idle, Simulation::kStep);
+            const glm::vec3 g{street.x - 2.1f, groundAt(w, street) + 0.15f, street.y + 0.3f};
+            cs.blastAt(g, 6.58f * std::cbrt(0.25f), 14.0f, true); // a grenade by the first car's tail
+            std::vector<float> when(row.size(), -1.0f);
+            for (int i = 0; i < 6 * 60; ++i) {
+                cs.update(idle, Simulation::kStep);
+                for (size_t k = 0; k < row.size(); ++k)
+                    for (const CarFire& f : cs.services().fires())
+                        if (f.carId == row[k] && f.exploded && when[k] < 0.0f)
+                            when[k] = float(i + 1) * Simulation::kStep;
+            }
+            std::printf("    went up at %.2f %.2f %.2f %.2f s\n", when[0], when[1], when[2], when[3]);
+            check(when[0] > 0.05f && when[0] < 0.7f, "the first car goes up a moment after the grenade", when[0]);
+            int chain = 0;
+            for (size_t k = 1; k < when.size(); ++k)
+                if (when[k] > when[k - 1] + 0.15f && when[k] < when[k - 1] + 1.2f && when[k - 1] > 0.0f)
+                    ++chain;
+                else
+                    break;
+            check(chain >= 1, "and the next one catches from it, a fraction of a second later", double(chain));
+        }
+    }
+
     reactorChecks(world);
     constructionChecks(world, house);
     heroChecks(world);

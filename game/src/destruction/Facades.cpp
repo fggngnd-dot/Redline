@@ -187,7 +187,10 @@ glm::mat3 turn(float yaw, float pitch, float roll)
 }
 
 // The room behind a blown bay, and the hole's broken edges (near detail).
-void woundGeometry(MeshData& d, const FacadeWound& w, bool collision, const glm::vec3& org)
+// openLeft/openRight > 0: the bay beside it on that side is blown out too,
+// that far along (to the middle of the pier between): one long gutted room,
+// no wall across it.
+void woundGeometry(MeshData& d, const FacadeWound& w, bool collision, const glm::vec3& org, float openLeft = 0.0f, float openRight = 0.0f)
 {
     const Surfaces& sf = surfaces();
     const Frame f = frameOf(w);
@@ -231,26 +234,30 @@ void woundGeometry(MeshData& d, const FacadeWound& w, bool collision, const glm:
         return;
     }
     // The room: sooted, gutted, open to the street.
-    const float hw = w.halfWidth + 0.55f, depth = std::max(w.depth, 2.0f);
+    const float hwL = openLeft > 0.0f ? openLeft : w.halfWidth + 0.55f, hwR = openRight > 0.0f ? openRight : w.halfWidth + 0.55f;
+    const float hw = std::max(hwL, hwR), depth = std::max(w.depth, 2.0f);
     const float vb = w.y0 - w.centre.y, vt = (w.slab ? w.y1 + w.storey : w.y1) - w.centre.y;
     if (!w.shop) {
         const Vertex floorLk = look(Material::Concrete, sf.concrete, glm::vec3(0.55f - 0.32f * soot));
         const Vertex ceilLk = look(Material::Concrete, sf.concrete, glm::vec3(0.45f - 0.3f * soot));
         const Vertex wallLk = look(Material::Plain, sf.plaster, glm::vec3(0.62f - 0.42f * soot, 0.6f - 0.42f * soot, 0.57f - 0.4f * soot));
-        quad(d, P(-hw, vb, -wall), P(hw, vb, -wall), P(hw, vb, -depth), P(-hw, vb, -depth), glm::vec3(0, 1, 0), floorLk);
-        quad(d, P(-hw, vt, -wall), P(hw, vt, -wall), P(hw, vt, -depth), P(-hw, vt, -depth), glm::vec3(0, -1, 0), ceilLk);
-        quad(d, P(-hw, vb, -depth), P(hw, vb, -depth), P(hw, vt, -depth), P(-hw, vt, -depth), f.n, wallLk);
-        quad(d, P(-hw, vb, -wall), P(-hw, vb, -depth), P(-hw, vt, -depth), P(-hw, vt, -wall), f.u, wallLk);
-        quad(d, P(hw, vb, -wall), P(hw, vb, -depth), P(hw, vt, -depth), P(hw, vt, -wall), -f.u, wallLk);
+        quad(d, P(-hwL, vb, -wall), P(hwR, vb, -wall), P(hwR, vb, -depth), P(-hwL, vb, -depth), glm::vec3(0, 1, 0), floorLk);
+        quad(d, P(-hwL, vt, -wall), P(hwR, vt, -wall), P(hwR, vt, -depth), P(-hwL, vt, -depth), glm::vec3(0, -1, 0), ceilLk);
+        quad(d, P(-hwL, vb, -depth), P(hwR, vb, -depth), P(hwR, vt, -depth), P(-hwL, vt, -depth), f.n, wallLk);
+        if (openLeft <= 0.0f)
+            quad(d, P(-hwL, vb, -wall), P(-hwL, vb, -depth), P(-hwL, vt, -depth), P(-hwL, vt, -wall), f.u, wallLk);
+        if (openRight <= 0.0f)
+            quad(d, P(hwR, vb, -wall), P(hwR, vb, -depth), P(hwR, vt, -depth), P(hwR, vt, -wall), -f.u, wallLk);
         // The wall behind the piers (inside face), so the room has no gaps beside the hole.
-        quad(d, P(-hw, vb, -wall), P(-w.halfWidth, vb, -wall), P(-w.halfWidth, vt, -wall), P(-hw, vt, -wall), -f.n, wallLk);
-        quad(d, P(w.halfWidth, vb, -wall), P(hw, vb, -wall), P(hw, vt, -wall), P(w.halfWidth, vt, -wall), -f.n, wallLk);
+        quad(d, P(-hwL, vb, -wall), P(-w.halfWidth, vb, -wall), P(-w.halfWidth, vt, -wall), P(-hwL, vt, -wall), -f.n, wallLk);
+        quad(d, P(w.halfWidth, vb, -wall), P(hwR, vb, -wall), P(hwR, vt, -wall), P(w.halfWidth, vt, -wall), -f.n, wallLk);
         if (w.slab) {
             // What's left of the floor above: a ledge along the back and sides, the rest gone.
             const float sy = w.y1 - w.centre.y;
             const float ledge = 0.35f + 0.4f * hashUnit(w.seed, 60);
             orientedBox(d, P(0.0f, sy + 0.15f, -depth + ledge * 0.5f), glm::mat3(f.u, f.v, f.n), {hw, 0.15f, ledge * 0.5f}, floorLk);
-            orientedBox(d, P(-hw + 0.25f, sy + 0.15f, -(wall + depth) * 0.5f), glm::mat3(f.u, f.v, f.n), {0.25f, 0.15f, (depth - wall) * 0.5f},
+            if (openLeft <= 0.0f)
+                orientedBox(d, P(-hwL + 0.25f, sy + 0.15f, -(wall + depth) * 0.5f), glm::mat3(f.u, f.v, f.n), {0.25f, 0.15f, (depth - wall) * 0.5f},
                         floorLk);
             if (!collision) // a slab section hanging off its rebar into the room below
                 orientedBox(d, P(0.25f * hw, sy - 0.9f, -depth * 0.55f), glm::mat3(f.u, f.v, f.n) * turn(0.2f, 0.9f, 0.15f),
@@ -266,7 +273,7 @@ void woundGeometry(MeshData& d, const FacadeWound& w, bool collision, const glm:
         const glm::vec2 a = hole[size_t(e)], b = hole[size_t(e + 1) % hole.size()];
         const glm::vec2 q = glm::mix(a, b, t) + (mid - glm::mix(a, b, t)) * 0.04f;
         const float s = 0.06f + 0.1f * hashUnit(w.seed, 160 + uint32_t(i));
-        orientedBox(d, P(q.x, q.y, -wall * 0.5f), glm::mat3(f.u, f.v, f.n) * turn(t * 3.0f, t * 1.7f, t * 2.3f), {s * 1.4f, s, wall * 0.45f},
+        orientedBox(d, P(q.x, q.y, -wall * 0.5f), glm::mat3(f.u, f.v, f.n) * turn((t - 0.5f) * 0.5f, (t - 0.5f) * 0.3f, (t - 0.5f) * 0.4f), {s * 1.4f, s, wall * 0.45f},
                     edge);
     }
     // Rebar stubs out of the slab edges at the top and bottom of the hole, bent by the blast.
@@ -377,8 +384,23 @@ void carveWounds(MeshData& data, const std::vector<FacadeWound>& wounds, glm::ve
         MeshData extra;
         if (far)
             farRoom(extra, w, org);
-        else
-            woundGeometry(extra, w, collision, org);
+        else {
+            // Neighbours on the same storey of the same face, blown out too.
+            float openL = 0.0f, openR = 0.0f;
+            for (const FacadeWound& o : wounds) {
+                if (&o == &w || o.lot != w.lot || glm::dot(o.normal, w.normal) < 0.99f || std::abs(o.y0 - w.y0) > 0.2f ||
+                    std::abs(glm::dot(o.centre - w.centre, w.normal)) > 0.2f || o.shop != w.shop)
+                    continue;
+                const float along = glm::dot(o.centre - w.centre, w.right);
+                if (std::abs(along) > w.halfWidth + o.halfWidth + 1.2f)
+                    continue;
+                if (along > 0.0f)
+                    openR = openR > 0.0f ? std::min(openR, along * 0.5f) : along * 0.5f;
+                else
+                    openL = openL > 0.0f ? std::min(openL, -along * 0.5f) : -along * 0.5f;
+            }
+            woundGeometry(extra, w, collision, org, openL, openR);
+        }
         const auto shift = uint32_t(data.vertices.size());
         data.vertices.insert(data.vertices.end(), extra.vertices.begin(), extra.vertices.end());
         for (uint32_t i : extra.indices)

@@ -643,6 +643,7 @@ private:
     static constexpr float kWakeFade = 1.5f;
     bool m_waking = false, m_wakePressed = false;
     float m_wokeAt = -100.0f;
+    bool m_blastFromCar = false; // blastAt is a car going up (its neighbours cook off)
     float m_time = 0.0f;
     uint32_t m_incident = 0;
     uint32_t m_weaponIncident = 0, m_shotIncident = 0;
