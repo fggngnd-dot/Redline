@@ -110,12 +110,14 @@ void GlassSystem::evict()
         m_lots.erase(whole[i].second);
 }
 
-void GlassSystem::blast(const glm::vec3& centre, float tntKg)
+void GlassSystem::blast(const glm::vec3& centre, float tntKg, float maxReach)
 {
     if (tntKg <= 0.0f)
         return;
     // Out past this even a face-on big pane holds (reflection doubles it at most).
-    const float reach = rangeForKpa(tntKg, kWeakest * 0.5f);
+    float reach = rangeForKpa(tntKg, kWeakest * 0.5f);
+    if (maxReach > 0.0f)
+        reach = std::min(reach, maxReach);
     const World& w = *m_world;
     Front f;
     f.centre = centre;
