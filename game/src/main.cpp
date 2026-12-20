@@ -6732,7 +6732,11 @@ int run(int argc, char** argv)
                     wtr.settle({here.wind.x, here.wind.z}, here.severity, viewPos);
                 }
                 wtr.renderAhead = blend * sandbox::Simulation::kStep;
-                wtr.patchOn = viewPos.y < sandbox::kWaterLevel + 400.0f;
+                // Only where the wave patch is really drawn (never near a city trench,
+                // below): with it on, the flat water hides itself round the camera,
+                // which left the river dry wherever a trench ran close by.
+                wtr.patchOn = viewPos.y < sandbox::kWaterLevel + 400.0f &&
+                              !world.world->roads().trenchNear({viewPos.x, viewPos.z}, 300.0f);
                 const sandbox::water::Packed pk = wtr.pack();
                 for (int w = 0; w < 16; ++w)
                     frameEnv.water.waves[w] = pk.waves[size_t(w)];
