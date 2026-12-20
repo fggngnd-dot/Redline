@@ -723,7 +723,10 @@ int main()
         const glm::vec2 fw(std::sin(y0), std::cos(y0));
         const float hour0 = sim.hourOfDay();
         sim.setHourOfDay(22.0f); // big cats hunt by night; at noon they lie up (W4)
-        sim.wildlife().spawnGroup(*world, SpeciesId::Tiger, flat(f0) + fw * 35.0f, 1);
+        // Downwind of you, so it gets your scent (where the wind is when the check runs depends on
+        // how long the checks before it took).
+        const glm::vec2 wnd = glm::length(sim.wildlife().wind()) > 0.01f ? glm::normalize(sim.wildlife().wind()) : fw;
+        sim.wildlife().spawnGroup(*world, SpeciesId::Tiger, flat(f0) + wnd * 35.0f, 1);
         bool hunted = false, attacked = false;
         for (int i = 0; i < 25 * 60 && !attacked; ++i) {
             sim.update(idle, Simulation::kStep);
@@ -732,8 +735,11 @@ int main()
                     hunted = hunted || ((a->state == AnimalState::Stalk || a->state == AnimalState::Chase) && a->targetPlayer);
                     attacked = attacked || a->state == AnimalState::Attack;
                     if (std::getenv("TIGER_DEBUG") && i % 60 == 0)
-                        std::printf("    t=%d %s d=%.1f act=%.2f\n", i / 60, wildlife::stateName(a->state),
-                                    double(glm::distance(a->position, sim.player().feet())), double(a->activity));
+                        std::printf("    t=%d %s d=%.1f act=%.2f dens %.2f kind %d h %.1f player dens %.2f kind %d noticed %.1f\n", i / 60, wildlife::stateName(a->state),
+                                    double(glm::distance(a->position, sim.player().feet())), double(a->activity),
+                                    double(world->density(flat(a->position))), int(world->blockKind(world->blockX(a->position.x), world->blockZ(a->position.z))),
+                                    double(world->groundHeight(flat(a->position))), double(world->density(flat(sim.player().feet()))),
+                                    int(world->blockKind(world->blockX(sim.player().feet().x), world->blockZ(sim.player().feet().z))), double(a->sinceNoticed));
                 }
         }
         check(hunted, "it came for you", hunted ? 1.0 : 0.0);
