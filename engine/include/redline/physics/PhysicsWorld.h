@@ -99,8 +99,11 @@ public:
     // A body moved by the game, not by forces (a lift car, a sliding door):
     // pushes dynamic bodies and carries characters standing on it. Move it
     // with moveKinematic() each step so it has a velocity to carry them with.
+    // Layers::Static suits a piece of the world that only sometimes moves (a
+    // bascule leaf): the static-only ground rays traffic and spawning use still
+    // find it, and it still pushes cars and carries characters.
     JPH::BodyID addKinematic(const JPH::Shape* shape, const glm::vec3& position,
-                             const glm::quat& rotation = glm::quat(1, 0, 0, 0));
+                             const glm::quat& rotation = glm::quat(1, 0, 0, 0), JPH::ObjectLayer layer = Layers::Moving);
     // Sets the velocity that takes the body to `position` over the next `dt`.
     void moveKinematic(JPH::BodyID id, const glm::vec3& position, const glm::quat& rotation, float dt);
     void removeAndDestroy(JPH::BodyID id);

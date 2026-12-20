@@ -85,6 +85,8 @@ struct BridgeState {
     int openings = 0;
     JPH::BodyID leaf[2];
     bool bodies = false;
+    float bodyAngle = -1.0f;     // the angle the bodies were last moved to
+    bool bodyMoving = false;
 };
 
 // A leaf's place: the trunnion (world), and the leaf's frame (+X toward the
@@ -100,7 +102,7 @@ public:
     // Leaf geometry (metres, in the leaf's frame).
     static constexpr float kTrunnionDrop = 1.25f; // trunnion axle below the road surface
     static constexpr float kMaxAngle = 1.2566f;   // 72 degrees: fully open
-    static constexpr float kBodyRange = 650.0f;   // leaves get physics bodies within this of the player
+    static constexpr float kBodyRange = 1e9f;     // leaves get physics bodies within this of the player (all of them)
 
     BridgeSystem(const World& world, redline::physics::PhysicsWorld& physics);
     ~BridgeSystem();

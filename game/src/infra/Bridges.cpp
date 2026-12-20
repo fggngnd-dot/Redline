@@ -316,7 +316,10 @@ void BridgeSystem::makeBodies(int i)
         if (s.broken[side])
             continue;
         const LeafPose p = leaf(i, side);
-        s.leaf[side] = m_physics.addKinematic(shape.GetPtr(), p.trunnion, p.rotation);
+        // On the Static layer: the leaf is the road over the channel, and the
+        // static-only ground rays (traffic turning ghosts into real cars,
+        // spawning, solidAhead) must find it like the deck either side.
+        s.leaf[side] = m_physics.addKinematic(shape.GetPtr(), p.trunnion, p.rotation, redline::physics::Layers::Static);
     }
     s.bodies = true;
 }
@@ -475,18 +478,23 @@ void BridgeSystem::step(float dt, const DeckQuery& deck, glm::vec3 focus)
             }
         }
 
-        // Bodies near the player, moved to the leaves every step.
+        // Every bridge keeps its leaves as bodies: a crew truck or a chase far
+        // from the player is still a physics car, and it needs the road under it.
+        // They only get moved while they move (a still kinematic body costs nothing).
         const float d = glm::length(b.centre() - here);
         if (d < kBodyRange)
             makeBodies(i);
         else if (d > kBodyRange + 150.0f)
             dropBodies(i);
-        if (s.bodies)
+        const bool moving = s.rate != 0.0f || s.angle != s.bodyAngle;
+        if (s.bodies && (moving || s.bodyMoving))
             for (int side = 0; side < 2; ++side)
                 if (!s.leaf[side].IsInvalid()) {
                     const LeafPose p = leaf(i, side);
                     m_physics.moveKinematic(s.leaf[side], p.trunnion, p.rotation, dt);
                 }
+        s.bodyMoving = moving; // one more step after it stops, to bring the velocity to zero
+        s.bodyAngle = s.angle;
     }
 }
 
