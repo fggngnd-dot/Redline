@@ -41,6 +41,7 @@ enum class AnimalState : uint8_t {
     Feed,    // predators at a kill
     Retreat, // walking off after a scuffle
     Dead,
+    Rest,    // bedded down: lying with the legs folded under, chewing, watching (W3)
 };
 const char* stateName(AnimalState s);
 

@@ -772,7 +772,7 @@ struct Options {
     long storePickAt = -1;
     int storePick = 0;
     bool licence = false;
-    bool pose = false;
+    bool pose = false, bed = false;
     bool lookAtAnimal = false;
     bool skipMenu = false;
     std::string menu;
@@ -1358,6 +1358,8 @@ Options parseOptions(int argc, char** argv)
             o.licence = true;
         } else if (!std::strcmp(argv[i], "--pose")) {
             o.pose = true;
+        } else if (!std::strcmp(argv[i], "--bed")) { // with --pose: the animals are bedded down (wildlife W3)
+            o.pose = o.bed = true;
         } else if (!std::strcmp(argv[i], "--look-at-animal")) {
             o.lookAtAnimal = true;
         } else if (!std::strcmp(argv[i], "--skip-menu")) {
@@ -4672,8 +4674,13 @@ int run(int argc, char** argv)
                     sim.wildlife().spawnLegendary(*world.world, opt.legend % sandbox::wildlife::kLegendaryCount,
                                                   me + fwd * opt.legendDistance);
                 if (opt.pose)
-                    for (const auto& a : sim.wildlife().animals())
+                    for (const auto& a : sim.wildlife().animals()) {
                         a->posing = true;
+                        if (opt.bed) {
+                            a->state = sandbox::wildlife::AnimalState::Rest;
+                            a->motion.rest = 1.0f;
+                        }
+                    }
             }
         }
         // The auto pound's gate: E pays the fees and gets your car back.

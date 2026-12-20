@@ -85,6 +85,9 @@ struct AnimalMotion {
     float lunge = 0.0f;   // 0..1 an attack: a bite or a swipe
     float rear = 0.0f;    // 0..1 standing up on the hind legs (bears)
     float time = 0.0f;    // seconds, for idle movement
+    float rest = 0.0f;    // 0 standing .. 1 bedded down, legs folded under (W3)
+    float shake = 0.0f;   // 0..1 a shake of the head (flies) or, wet, the whole body
+    float wet = 0.0f;     // a shake throws the whole coat about when wet
 };
 
 struct AnimalPose {

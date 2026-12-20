@@ -59,6 +59,7 @@ const char* stateName(AnimalState s)
     case AnimalState::Feed: return "feeding";
     case AnimalState::Retreat: return "backing off";
     case AnimalState::Dead: return "dead";
+    case AnimalState::Rest: return "bedded down";
     }
     return "?";
 }
@@ -581,13 +582,30 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                         break;
                 }
                 if (a.state == AnimalState::Graze && a.stateTime > randRange(6.0f, 40.0f)) {
-                    newGoal(a.leader || a.group < 0 ? 35.0f : 12.0f);
-                    setState(a, AnimalState::Wander);
+                    // Now and then, full of grazing, it beds down for a while (W3).
+                    if (!s.sprawl && !s.hopper && randRange(0.0f, 1.0f) < 0.22f) {
+                        setState(a, AnimalState::Rest);
+                    } else {
+                        newGoal(a.leader || a.group < 0 ? 35.0f : 12.0f);
+                        setState(a, AnimalState::Wander);
+                    }
                 } else if (a.state == AnimalState::Wander && glm::distance(me, a.goal) < 1.5f) {
                     setState(a, AnimalState::Graze);
                 } else if (a.state == AnimalState::Wander && a.stateTime > 25.0f) {
                     setState(a, AnimalState::Graze);
                 }
+            }
+            break;
+        case AnimalState::Rest:
+            // Bedded: up and away if scared, up to look if something is noticed, else up
+            // again after a minute or few.
+            if (scared) {
+                setState(a, AnimalState::Flee);
+                alarmGroup(a, a.threat, a.threatIsPlayer);
+            } else if (noticed) {
+                setState(a, AnimalState::Alert);
+            } else if (a.stateTime > 40.0f + float(a.id % 7u) * 18.0f) {
+                setState(a, AnimalState::Graze);
             }
             break;
         case AnimalState::Alert:
@@ -871,6 +889,7 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
     const float hurtFactor = 1.0f - 0.55f * a.limp;
     switch (a.state) {
     case AnimalState::Graze: speed = 0.15f; break;
+    case AnimalState::Rest: speed = 0.0f; break;
     case AnimalState::Wander:
     case AnimalState::Retreat: {
         glm::vec2 to = a.goal - me;
@@ -1045,6 +1064,16 @@ void WildlifeSystem::pose(const World& world, Animal& a, float dt)
     }
     const float rate = 3.0f * dt;
     m.graze = approach(m.graze, graze, rate);
+    // Bedding down is slow and careful; getting up in a hurry is quick (W3).
+    m.rest = approach(m.rest, a.state == AnimalState::Rest ? 1.0f : 0.0f, dt * (a.state == AnimalState::Rest ? 0.7f : 2.8f));
+    if (m.rest > 0.0f)
+        graze = 0.0f, m.graze = std::min(m.graze, 1.0f - m.rest);
+    // Every minute or so at ease, a shake of the head at the flies (W3).
+    {
+        const bool easy = a.state == AnimalState::Graze || a.state == AnimalState::Rest || a.state == AnimalState::Wander;
+        const float cycle = std::fmod(m.time + float(a.id % 29u) * 3.1f, 53.0f);
+        m.shake = easy && cycle < 0.9f ? std::sin(cycle / 0.9f * kPi) : 0.0f;
+    }
     m.alert = approach(m.alert, alert, rate * 1.5f);
     m.tailUp = approach(m.tailUp, tail, rate * 2.0f);
     m.lunge = lunge;
@@ -1066,7 +1095,8 @@ void WildlifeSystem::pose(const World& world, Animal& a, float dt)
     const glm::vec3 feet(p.x, std::min(world.groundHeight(p), std::min(hf, hb)) + 0.0f, p.y);
     const glm::vec3 base(feet.x, (hf + hb) * 0.5f, feet.z);
     poseToWorld(sk, pz, base, a.facing, a.bones);
-    plantFeet(sk, base, a.facing, [&](float x, float z) { return world.groundHeight(glm::vec2(x, z)); }, a.bones);
+    if (m.rest < 0.05f)
+        plantFeet(sk, base, a.facing, [&](float x, float z) { return world.groundHeight(glm::vec2(x, z)); }, a.bones);
 }
 
 void WildlifeSystem::hitByCars(Animal& a, const WildlifeInputs& in)

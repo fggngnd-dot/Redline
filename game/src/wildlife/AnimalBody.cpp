@@ -252,7 +252,9 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
     case Gait::Gallop: off[0] = 0.52f; off[1] = 0.62f; off[2] = 0.0f; off[3] = 0.1f; duty = 0.38f; amp = 0.72f; ref = s.runSpeed * 0.7f; break;
     case Gait::Bound: off[0] = 0.5f; off[1] = 0.56f; off[2] = 0.0f; off[3] = 0.02f; duty = 0.34f; amp = 0.8f; ref = s.runSpeed * 0.6f; break;
     }
-    const float moving = smooth01(m.speed / std::max(0.2f, s.walkSpeed * 0.5f));
+    // Turning on the spot still takes steps (W3): the legs walk round the turn.
+    const float pivot = smooth01(std::abs(m.turn) / 1.2f) * (1.0f - m.rest);
+    const float moving = std::max(smooth01(m.speed / std::max(0.2f, s.walkSpeed * 0.5f)), pivot * 0.55f);
     amp *= moving * std::clamp(0.55f + 0.45f * m.speed / std::max(ref, 0.1f), 0.0f, 1.15f);
     const glm::vec3 X(1, 0, 0), Y(0, 1, 0);
     auto rx = [&](float a) { return glm::angleAxis(a, X); };
@@ -345,6 +347,28 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
         }
     }
 
+    // Bedded down (W3): the body sinks to the ground on folded legs. Deer and their kind
+    // fold the forelegs under the chest and tuck the hind legs alongside; the head stays
+    // up, chewing the cud and watching.
+    if (m.rest > 0.0f && !s.sprawl && !s.hopper) {
+        const float r = smooth01(m.rest);
+        const float drop = std::max(0.0f, sk.joint(Pelvis).y - sk.radius(Chest) * 1.15f);
+        out.rootOffset.y -= drop * r;
+        for (int b : {FrontUpperL, FrontUpperR}) {
+            out.local[size_t(b)] = glm::slerp(out.local[size_t(b)], rx(-0.55f), r);
+            out.local[size_t(b + 1)] = glm::slerp(out.local[size_t(b + 1)], rx(2.55f), r);
+            out.local[size_t(b + 2)] = glm::slerp(out.local[size_t(b + 2)], rx(0.6f), r);
+        }
+        for (int b : {HindUpperL, HindUpperR}) {
+            const float side = b == HindUpperL ? 1.0f : -1.0f;
+            out.local[size_t(b)] = glm::slerp(out.local[size_t(b)],
+                                             rx(-1.05f) * glm::angleAxis(0.25f * side, glm::vec3(0, 0, 1)), r);
+            out.local[size_t(b + 1)] = glm::slerp(out.local[size_t(b + 1)], rx(2.3f), r);
+            out.local[size_t(b + 2)] = glm::slerp(out.local[size_t(b + 2)], rx(-1.7f), r);
+        }
+        out.local[Pelvis] = glm::slerp(out.local[Pelvis], glm::angleAxis(0.06f, glm::vec3(0, 0, 1)), r);
+    }
+
     // Neck and head: grazing, alert, looking round, bobbing with the walk.
     float neck = 0.0f, head = 0.0f;
     // Tall necks browse rather than reach the grass; lizards barely dip their heads.
@@ -365,7 +389,21 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
     const float glance = std::sin(m.time * 0.37f) * std::sin(m.time * 0.23f + 1.0f) * 0.45f * idle;
     neck += m.lunge * -0.25f;
     head += m.lunge * -0.45f + std::sin(m.time * 7.0f) * 0.02f * m.graze;
-    const float yaw = std::clamp(m.headYaw + glance, -1.4f, 1.4f);
+    // Lying down, the neck rises a little and the jaw works.
+    neck -= 0.2f * m.rest;
+    head += 0.1f * m.rest + std::sin(m.time * 5.5f) * 0.015f * m.rest;
+    float yaw = std::clamp(m.headYaw + glance, -1.4f, 1.4f);
+    // A shake: of the head at the flies, or when wet the whole coat, front to back.
+    if (m.shake > 0.0f) {
+        const float w = std::sin(m.time * 24.0f) * m.shake;
+        yaw += w * 0.35f;
+        const glm::vec3 Z(0, 0, 1);
+        if (m.wet > 0.3f) {
+            out.local[Chest] = glm::angleAxis(w * 0.22f, Z) * out.local[Chest];
+            out.local[Pelvis] = glm::angleAxis(-std::sin(m.time * 24.0f - 1.2f) * m.shake * 0.16f, Z) * out.local[Pelvis];
+        }
+        head += std::abs(w) * 0.05f;
+    }
     out.local[Neck] = glm::angleAxis(yaw * 0.6f, Y) * rx(neck);
     out.local[Head] = glm::angleAxis(yaw * 0.4f, Y) * rx(head);
 
