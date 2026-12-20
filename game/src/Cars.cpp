@@ -220,6 +220,39 @@ void CarSystem::clear()
     lastCarId = 0;
 }
 
+vehicles::Capabilities carCapabilities(const CarDesign& d)
+{
+    using namespace vehicles;
+    Capabilities c = kHasEngine | kHeadlights | kHighBeams | kSignals | kWindows | kHood | kInteriorLight | kLocks | kCruise |
+                     kParkingBrake;
+    c |= d.bed ? kTailgate : kTrunk;
+    if (d.sound == EngineSound::Electric)
+        c |= kElectric;
+    if (d.convertible)
+        c |= kConvertible;
+    if (d.nitrous)
+        c |= kNitrous;
+    if (d.livery == Livery::Police || d.livery == Livery::Ambulance || d.livery == Livery::FireEngine)
+        c |= kSiren;
+    else if (cityLivery(d.livery))
+        c |= kBeacons;
+    if (heavyLivery(d.livery))
+        c |= kAirHorn;
+    if (d.livery == Livery::TowTruck)
+        c = (c & ~kTrunk & ~kTailgate) | kTowFlatbed | kWinch;
+    // Box bodies, buses and the army's trucks have no trunk lid to pop (their doors are their own).
+    if (d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::Garbage ||
+        d.livery == Livery::Mixer || d.livery == Livery::SchoolBus || armyLivery(d.livery) || d.livery == Livery::Coroner ||
+        d.livery == Livery::Mail || d.livery == Livery::AnimalControl || d.livery == Livery::SnowPlow || d.livery == Livery::Sweeper)
+        c &= ~(kTrunk | kTailgate);
+    return c;
+}
+
+vehicles::VehicleControls carControls(const CarDesign& d)
+{
+    return vehicles::VehicleControls(vehicles::VehicleClass::Car, carCapabilities(d), d.twoDoors ? 2 : 4, d.roofSeconds);
+}
+
 Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot)
 {
     if (model < 0 || model >= int(m_models.size()))
@@ -235,6 +268,7 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
     car->current = car->previous = {position, rot};
     car->wheels = car->previousWheels = car->vehicle->wheels();
     car->spawnPosition = position;
+    car->controls = carControls(carCatalogue()[size_t(model)]);
     if (slot) {
         m_slots.insert(slot);
         m_slotCar[slot] = car->id;
@@ -370,6 +404,7 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
 
 void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
 {
+    ++m_stepCount;
     for (auto& c : m_cars) {
         c->previous = c->current;
         c->previousWheels = c->wheels;
@@ -377,13 +412,48 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
         if (player)
             c->aiDriving = false;
         c->driven = player || c->aiDriving;
-        if (player)
-            c->vehicle->drive(input, dt);
-        else if (c->aiDriving)
+        vehicles::VehicleControls& vc = c->controls;
+        if (c->aiDriving && !vc.engineRunning())
+            vc.setRunning(true); // traffic drives with its engine on
+        const auto& vs = c->vehicle->state();
+        if (player || c->aiDriving || vc.engineRunning() || vc.hazards() || vc.signal() != 0) {
+            // The switches: motors, the flasher, the engine catching, the automatic headlights.
+            vehicles::ControlStepInput ci;
+            ci.dt = dt;
+            ci.speed = vs.forwardSpeed;
+            ci.steer = player ? input.steer : c->aiInput.steer;
+            ci.reversing = vs.reversing;
+            ci.driverIn = c->driven;
+            ci.playerDriving = player;
+            ci.ambientLight = m_daylight;
+            ci.heavyRain = m_heavyRain;
+            ci.covered = covered && (player || c->aiDriving) ? covered(c->current.position) : false;
+            ci.engineHealth = 1.0f - std::clamp(c->damage, 0.0f, 1.0f);
+            ci.seed = c->id * 7919u + uint32_t(m_stepCount);
+            vc.step(ci);
+        }
+        if (player) {
+            // The engine must be running to drive: no power otherwise (the car still rolls and steers).
+            DriverInput in = input;
+            if (!vc.engineRunning())
+                in.throttle = 0.0f;
+            // Cruise control holds the speed until the brake (or a crash) cancels it.
+            if (vc.cruiseSpeed() > 0.0f) {
+                if (in.brake > 0.05f || in.handbrake)
+                    vc.cancelCruise();
+                else if (in.throttle < 0.05f)
+                    in.throttle = std::clamp((vc.cruiseSpeed() - vs.forwardSpeed) * 0.35f + 0.18f, 0.0f, 1.0f);
+            }
+            c->vehicle->drive(in, dt);
+        } else if (c->aiDriving)
             c->vehicle->drive(c->aiInput, dt);
         else
             c->vehicle->park();
-        c->headlights = c->driven && m_night;
+        // Headlights: the player's (and a car left running) follow its switch, traffic switches on at dusk.
+        if (player || (!c->aiDriving && vc.engineRunning()))
+            c->headlights = vc.headlightsOn();
+        else
+            c->headlights = c->driven && m_night;
     }
 }
 

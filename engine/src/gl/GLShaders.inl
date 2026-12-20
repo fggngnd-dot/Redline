@@ -1778,17 +1778,30 @@ void main()
         int bits = int(max(vDrawParams.w, 0.0) + 0.5);
         roughness = 0.1;
         mirror = 0.45;
+        // The car's own lamp switches (vehicles/VehicleControls.h lampBits): the right side's
+        // lamps carry +0.25 on their kind; each side's signal blinks (65536 / 131072 lit now,
+        // 1048576 / 2097152 signalling at all), 262144 high beams.
+        bool rightSide = fract(vUV.x) > 0.1;
+        bool sigLit = (bits & (rightSide ? 131072 : 65536)) != 0;
+        bool sigOn = (bits & (rightSide ? 2097152 : 1048576)) != 0;
+        bool highBeam = (bits & 262144) != 0;
         if (vUV.x < 0.5) {
             albedo = vec3(0.78, 0.8, 0.84);
             metal = 0.9;
-            emissive = vec3(1.0, 0.95, 0.86) * ((bits & 1) != 0 ? 10.0 : 0.0);
+            emissive = vec3(1.0, 0.95, 0.86) * (highBeam ? 15.0 : ((bits & 1) != 0 ? 10.0 : 0.0));
         } else if (vUV.x < 1.5) {
+            // A US-style combined lamp: while it signals, that side blinks bright and dark (the brake light gives way).
             albedo = vec3(0.42, 0.01, 0.01);
-            emissive = vec3(1.0, 0.03, 0.015) * (((bits & 2) != 0 ? 7.0 : 0.0) + ((bits & 1) != 0 ? 1.8 : 0.0));
+            float brake = (bits & 2) != 0 && !sigOn ? 7.0 : 0.0;
+            float signal = sigOn ? (sigLit ? 8.0 : 0.0) : 0.0;
+            emissive = vec3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1) != 0 ? 1.8 : 0.0));
         } else if (vUV.x < 2.5) {
             albedo = vec3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = vec3(1.0) * ((bits & 4) != 0 ? 5.0 : 0.0);
+        } else if (vUV.x < 3.5) {
+            albedo = vec3(0.8, 0.36, 0.02);
+            emissive = vec3(1.0, 0.45, 0.04) * (sigLit ? 9.0 : 0.0);
         } else {
             albedo = vec3(0.8, 0.36, 0.02);
         }

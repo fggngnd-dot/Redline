@@ -2888,7 +2888,18 @@ CarModelData buildCarModel(const CarDesign& d)
     const float seatZ = b.zOf(dress.tWB()) - 0.75f;
     out.driverSeat = {0.37f, d.clearance + 0.38f, seatZ};
     out.driverDoor = {d.width * 0.5f + 0.55f, 0.0f, seatZ + 0.15f};
+    markLampSides(out.body);
+    markLampSides(out.bodyFar);
     return out;
+}
+
+void markLampSides(redline::MeshData& mesh)
+{
+    // The car's right side is -X (nose +Z, driver on the left at +X): its lamps
+    // get +0.25 on their kind, so each side's signal can blink on its own.
+    for (redline::Vertex& v : mesh.vertices)
+        if (int(v.material + 0.5f) == int(redline::Material::Lamp) && v.position.x < -0.02f && v.uv.x - std::floor(v.uv.x) < 0.1f)
+            v.uv.x += 0.25f;
 }
 
 } // namespace sandbox

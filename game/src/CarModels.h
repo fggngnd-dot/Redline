@@ -85,6 +85,9 @@ struct CarDesign {
     float planRoundness = 5.0f; // how square the corners are seen from above (bigger = squarer)
     float noseRake = 0.10f, tailRake = 0.06f; // how far the top of each end leans back (m)
     bool grille = true, chromeTrim = false, blackCladding = false, twoDoors = false, bed = false;
+    bool convertible = false;  // a folding roof (vehicles/VehicleControls.h: the Roof switch)
+    bool nitrous = false;      // a nitrous bottle fitted
+    float roofSeconds = 14.0f; // how long its roof takes to fold (soft tops ~12 s, folding hard tops ~20 s)
     int spokes = 5;
     glm::vec3 rimColor{0.72f, 0.73f, 0.75f};
     float rimRoughness = 0.22f;
@@ -101,6 +104,9 @@ struct CarDesign {
 
 // Every model on the road, in a fixed order (an index is a model id).
 const std::vector<CarDesign>& carCatalogue();
+// Marks the lamps on a car body's right side (-X) so each side's signals blink alone
+// (Lamp kind + 0.25; the car shaders read it). Done by buildCarModel; call it on any other car body.
+void markLampSides(redline::MeshData& mesh);
 
 // The body's shape in numbers, for the crash structure (vehicles/softbody):
 // cross-sections from tail to nose and where the panels part.

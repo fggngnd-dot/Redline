@@ -619,6 +619,23 @@ Car* Simulation::spawnCar(int model, uint32_t paint, const glm::vec3& position, 
     return m_cars->spawn(model, paint, at, yaw);
 }
 
+const Car* Simulation::lastCar() const
+{
+    if (!m_cars->lastCarId)
+        return nullptr;
+    for (const auto& c : m_cars->cars())
+        if (c->id == m_cars->lastCarId)
+            return c.get();
+    return nullptr;
+}
+
+std::vector<vehicles::ControlEvent> Simulation::takeVehicleEvents()
+{
+    std::vector<vehicles::ControlEvent> out;
+    out.swap(m_vehicleEvents);
+    return out;
+}
+
 void Simulation::putPlayerInCar(Car& car)
 {
     if (m_playerCar == &car)
@@ -634,6 +651,8 @@ void Simulation::putPlayerInCar(Car& car)
     m_player->enterCar();
     m_playerCar = &car;
     m_cars->playerCarId = car.id;
+    car.controls.driverEntered();
+    car.controls.setRunning(true); // put straight at the wheel (tests, missions): already running
     m_playerCarVelocity = car.vehicle->state().velocity;
     m_player->sitIn(seatPosition(car), car.current.rotation);
     for (int b = 0; b < BoneCount; ++b)
@@ -959,6 +978,7 @@ void Simulation::getInOrOut()
             feet.y = ground.point.y + 0.03f;
         const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
         m_player->exitCar(feet, std::atan2(fwd.x, fwd.z), m_playerCar->vehicle->state().velocity);
+        m_playerCar->controls.driverLeft(); // the key turns as Teo gets out (unless he leaves it running)
         m_cars->lastCarId = m_playerCar->id; // left where you parked it (towed if it's in the street cleaning's way)
         m_playerCar = nullptr;
         m_cars->playerCarId = 0;
@@ -1005,6 +1025,10 @@ void Simulation::getInOrOut()
     m_playerCar = car;
     m_cars->playerCarId = car->id;
     m_playerCarVelocity = car->vehicle->state().velocity;
+    // In at the wheel: a car someone just left running runs on; otherwise Teo turns the key.
+    car->controls.driverEntered();
+    if (!car->controls.engineRunning())
+        car->controls.command(vehicles::Command::EngineStart);
     const CarDesign& d = carCatalogue()[size_t(car->model)];
     redline::log::info("Driving a " + d.make + " " + d.model);
 }
@@ -1062,6 +1086,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
     m_pending.blast |= input.blast;
     m_pending.enterExit |= input.enterExit;
     m_pending.diceAct |= input.diceAct;
+    m_pending.leaveRunning |= input.leaveRunning;
+    m_pending.vehicleCommands.insert(m_pending.vehicleCommands.end(), input.vehicleCommands.begin(), input.vehicleCommands.end());
     combat::CombatInput& pc = m_pending.combat;
     pc.firePressed |= input.combat.firePressed;
     pc.reload |= input.combat.reload;
@@ -1084,6 +1110,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         in.blast = m_pending.blast;
         in.enterExit = m_pending.enterExit;
         in.diceAct = m_pending.diceAct;
+        in.leaveRunning = m_pending.leaveRunning;
+        in.vehicleCommands = std::move(m_pending.vehicleCommands);
         in.combat.firePressed = m_pending.combat.firePressed;
         in.combat.reload = m_pending.combat.reload;
         in.combat.spawnDummies = m_pending.combat.spawnDummies;
@@ -1591,7 +1619,33 @@ void Simulation::step(const SimInput& rawInput)
     stepWildlife(input);
     stepIce(input);
     stepRoadGrip();
+    // The driver's switches: what the menu and the keys asked for, then the car left running.
+    m_ducking = input.duck && m_playerCar != nullptr;
+    if (m_playerCar) {
+        vehicles::VehicleControls& vc = m_playerCar->controls;
+        for (vehicles::Command c : input.vehicleCommands)
+            vc.command(c);
+        vc.setHighBeamFlash(input.flashHighBeams);
+    }
+    if (input.leaveRunning && !m_playerCar && m_cars->lastCarId)
+        for (const auto& c : m_cars->cars())
+            if (c->id == m_cars->lastCarId)
+                c->controls.command(vehicles::Command::LeaveRunning);
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
+    {
+        // Collect what the switches did (sounds, the menu's notes): the player's car and the one they left.
+        auto collect = [&](Car& c) {
+            for (vehicles::ControlEvent& e : c.controls.takeEvents())
+                if (m_vehicleEvents.size() < 256)
+                    m_vehicleEvents.push_back(std::move(e));
+        };
+        for (const auto& c : m_cars->cars()) {
+            if (c.get() == m_playerCar || c->id == m_cars->lastCarId)
+                collect(*c);
+            else if (!c->controls.events().empty())
+                c->controls.takeEvents(); // nobody's listening: traffic's own switches
+        }
+    }
     if (m_playerBoat) {
         // W/S: throttle ahead and astern; A/D: the wheel.
         m_playerBoat->controls.throttle = std::clamp(input.drive.throttle - input.drive.brake, -1.0f, 1.0f);

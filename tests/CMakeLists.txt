@@ -206,3 +206,9 @@ target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
 # The adaptive score (audio A4/A5): the director, the cue, the player's timing, ducking.
 add_executable(RedlineMusicChecks MusicChecks.cpp)
 target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
+
+# The vehicle controls (VC1): signals that self-cancel and blink at the legal
+# rate, auto headlights, the starter, leaving it running, windows, trunk and
+# roof rules, the menu's tiles for each kind of car, keys, the switch sounds.
+add_executable(RedlineVehicleControlsChecks VehicleControlsChecks.cpp)
+target_link_libraries(RedlineVehicleControlsChecks PRIVATE RedlineGame)

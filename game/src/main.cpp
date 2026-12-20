@@ -58,6 +58,9 @@
 #include "CarAudio.h"
 #include "WorldAudio.h"
 #include "music/GameMusic.h"
+#include "ui/VehicleMenu.h"
+#include "vehicles/VehicleAudio.h"
+#include "vehicles/VehicleInput.h"
 #include "acoustics/SceneAcoustics.h"
 #include "weather/WeatherSystem.h"
 #include "CarModels.h"
@@ -421,6 +424,8 @@ bool writeRadioDemo(const std::string& path)
 //   --fire-at N --fire-for M   pull the trigger at frame N, holding it for M frames (default 1)
 //   --dummies                  stand a row of range dummies ahead at the start
 //   --wheel-at N               open the weapon wheel from frame N (for screenshots)
+//   --vehicle-menu F PAGE TILE the vehicle menu open from frame F on a page (0 radio, 1 vehicle, 2 drive), tile picked
+//   --vehicle-command F NAME   work a car switch at frame F (signal_left, hazards, lights, high_beams, windows...; repeat)
 //   --orbit A D H              with --fly-at: put the fly camera D m from the player, A degrees round
 //                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
@@ -660,6 +665,11 @@ struct Options {
     bool bodyPanel = false;   // --body-panel: the body / pocket panel open
     bool nobody = false;      // --nobody: no body simulation
     long wheelAt = -1;
+    // --vehicle-menu F PAGE TILE: the vehicle menu open from frame F (page 0 radio, 1 vehicle, 2 drive) on a tile.
+    long vehicleMenuAt = -1;
+    int vehicleMenuPage = 1, vehicleMenuTile = 0;
+    // --vehicle-command F NAME (repeatable): work a switch at frame F (signal_left, hazards, lights, windows... see commandName).
+    std::vector<std::pair<long, std::string>> vehicleCommands;
     int emote = -1;
     long emoteAt = -1;
     long phoneAt = -1, phoneRingAt = -1, phone911At = -1;
@@ -1090,6 +1100,13 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--emote") && i + 2 < argc) {
             o.emote = std::strtol(argv[++i], nullptr, 10);
             o.emoteAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--vehicle-menu") && i + 3 < argc) {
+            o.vehicleMenuAt = std::strtol(argv[++i], nullptr, 10);
+            o.vehicleMenuPage = int(std::strtol(argv[++i], nullptr, 10));
+            o.vehicleMenuTile = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--vehicle-command") && i + 2 < argc) {
+            const long at = std::strtol(argv[++i], nullptr, 10);
+            o.vehicleCommands.emplace_back(at, argv[++i]);
         } else if (!std::strcmp(argv[i], "--wheel-at") && i + 1 < argc) {
             o.wheelAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--shove-at") && i + 2 < argc) {
@@ -1834,6 +1851,13 @@ int run(int argc, char** argv)
     sandbox::FaceState playerFace;
     redline::anim::HandGrips playerGrips;
     sandbox::ui::EmoteWheel emoteWheel;
+    // In a vehicle: hold U (D-pad left) for the vehicle menu; the direct keys (signals, lights, duck...).
+    sandbox::ui::VehicleMenu vehicleMenu;
+    sandbox::vehicles::VehicleInput vehicleKeys;
+    float sinceGotOut = 99.0f;   // seconds since the player got out of a car (a second press soon after: leave it running)
+    bool wasInCar = false;
+    int cameraDistancePick = 1;  // the Drive page's camera: 0 close, 1 normal, 2 far
+    bool cinematicLatched = false; // the Drive page's cinematic camera (stays on without holding N)
     std::unique_ptr<redline::Mesh> humanMesh;
     sandbox::CharacterGrime playerGrime;   // rain, sweat, dirt and blood on him (C6)
     sandbox::TattooMesh playerTattoos;      // his ink, riding on his skin
@@ -2048,6 +2072,7 @@ int run(int argc, char** argv)
     // Gunshots ring with the space they're fired in (WorldAudio.h: gunTailAt).
     combatView.audio().tailAt = [&](const glm::vec3& p) { return sandbox::gunTailAt(*world.world, p); };
     carAudio.tailAt = combatView.audio().tailAt;
+    sandbox::vehicles::VehicleAudio vehicleAudio(*audio);
     combatView.loadHud(renderer);
     // The front end: title screen, menus, settings, subtitles, dev menu (its fonts share the HUD's image).
     sandbox::ui::FrontEnd frontEnd(window, *audio, settings, *world.world, showMenus);
@@ -2076,6 +2101,7 @@ int run(int argc, char** argv)
     sandbox::body::BodyView bodyView;
     bodyView.loadHud();
     emoteWheel.loadHud();
+    vehicleMenu.loadHud();
     // Substations and the power grid; being seen (detection meters, dumpsters, cameras).
     sandbox::power::PowerView powerView;
     sandbox::stealth::StealthView stealthView;
@@ -4159,7 +4185,6 @@ int run(int argc, char** argv)
         const bool driving = sim.playerCar() != nullptr;
         const bool boating = sim.playerBoat() != nullptr;
         bool horn = false;
-        static bool headlightsManual = false, headlightsOn = false;
         if (!flying && boating) {
             redline::physics::DriverInput& d = in.drive;
             d.throttle = window.isKeyDown(redline::Key::W) ? 1.0f : std::max(opt.throttle, 0.0f);
@@ -4187,13 +4212,70 @@ int run(int argc, char** argv)
                         sim.playerCar()->vehicle->setTyreCondition(
                             k, redline::physics::TyreCondition(std::clamp(opt.tyresState, 0, 4)));
             horn = window.isKeyDown(redline::Key::H);
-            if (window.wasKeyPressed(redline::Key::L)) {
-                headlightsManual = true;
-                headlightsOn = !headlightsOn;
-            }
+            // The vehicle menu has the pad's A while it's open (it works the tile, not the handbrake).
+            if (vehicleMenu.open() && window.rawDown(redline::input::pad(redline::input::PadA)))
+                d.handbrake = false;
         }
         if (!flying && (window.wasKeyPressed(redline::Key::F) || frame == opt.enterAt))
             in.enterExit = true;
+        // Out of the car just now: a second press of exit (double-tap F / Y) leaves the engine running.
+        {
+            const bool inCarNow = sim.playerCar() != nullptr;
+            sinceGotOut = (wasInCar && !inCarNow) ? 0.0f : sinceGotOut + dt;
+            wasInCar = inCarNow;
+            if (!inCarNow && in.enterExit && sinceGotOut < 0.45f && frame != opt.enterAt) {
+                in.enterExit = false;
+                in.leaveRunning = true;
+                sinceGotOut = 99.0f;
+            }
+        }
+        // The vehicle menu (hold U / D-pad left: radio, vehicle, drive pages) and the vehicle's own keys.
+        sandbox::ui::VehicleMenuFrame vmFrame;
+        {
+            const sandbox::Car* vc = flying ? nullptr : sim.playerCar();
+            vmFrame.inVehicle = vc != nullptr;
+            vmFrame.cameraDistance = cameraDistancePick;
+            vmFrame.cinematic = cinematicLatched;
+            if (vc) {
+                const sandbox::CarDesign& cd = sandbox::carCatalogue()[size_t(vc->model)];
+                vmFrame.cls = sandbox::vehicles::VehicleClass::Car;
+                vmFrame.controls = &vc->controls;
+                vmFrame.vehicleName = cd.make + " " + cd.model;
+                vmFrame.now.speed = vc->vehicle->state().forwardSpeed;
+                vmFrame.now.reversing = vc->vehicle->state().reversing;
+                vmFrame.now.driverIn = true;
+                vmFrame.now.engineHealth = 1.0f - vc->damage;
+            }
+            sandbox::ui::VehicleMenuOutput vmOut;
+            vehicleMenu.readInput(window, vmFrame, frontEnd.playing() && !mapOpen && !combatView.wheelOpen(),
+                                  window.isKeyDown(redline::Key::U), dt, vmOut);
+            if (vc && opt.vehicleMenuAt >= 0 && frame == opt.vehicleMenuAt)
+                vehicleMenu.forceOpen(sandbox::ui::VehicleMenu::Page(std::clamp(opt.vehicleMenuPage, 0, 2)), opt.vehicleMenuTile);
+            for (const auto& [at, name] : opt.vehicleCommands)
+                if (frame == at)
+                    for (int c = 0; c < int(sandbox::vehicles::Command::Count); ++c)
+                        if (name == sandbox::vehicles::commandName(sandbox::vehicles::Command(c)))
+                            vmOut.commands.push_back(sandbox::vehicles::Command(c));
+            if (vc) {
+                const sandbox::vehicles::VehicleKeys keys =
+                    vehicleKeys.read(window, vc->controls, vehicleMenu.open(), vehicleMenu.padTapped(), dt);
+                in.vehicleCommands = vmOut.commands;
+                in.vehicleCommands.insert(in.vehicleCommands.end(), keys.commands.begin(), keys.commands.end());
+                in.duck = keys.duck;
+                in.flashHighBeams = keys.flashHigh;
+            } else {
+                vehicleKeys.reset();
+            }
+            if (vmOut.drive == sandbox::ui::DriveAction::CameraDistance) {
+                cameraDistancePick = (cameraDistancePick + 1) % 3;
+                static const float kDistances[] = {4.6f, 6.5f, 9.5f};
+                chase.distance = kDistances[cameraDistancePick];
+            } else if (vmOut.drive == sandbox::ui::DriveAction::CinematicCamera) {
+                cinematicLatched = !cinematicLatched;
+            }
+            if (!vc)
+                cinematicLatched = false;
+        }
         // Weapons (the camera this frame starts from is where the last frame's was).
         {
             const bool chasingNow = !flying && (driving || boating);
@@ -4202,6 +4284,15 @@ int run(int argc, char** argv)
             in.combat = combatView.readInput(window, sim.combat(), !flying && !driving, !flying && driving, camPos, camDir);
             if (opt.aim)
                 in.combat.aim = true;
+            // The vehicle menu has the mouse and Q / E while it's open; in a vehicle the D-pad's
+            // left and right are the signals (and the menu), not the weapons.
+            if (vehicleMenu.open()) {
+                in.combat.fire = in.combat.firePressed = in.combat.aim = false;
+                in.combat.cycle = 0;
+            }
+            if (sim.playerCar() && (window.rawDown(redline::input::pad(redline::input::PadLeft)) ||
+                                    window.rawDown(redline::input::pad(redline::input::PadRight))))
+                in.combat.cycle = 0;
             if (opt.fireAt >= 0 && frame >= opt.fireAt && frame < opt.fireAt + std::max(opt.fireFor, 1L)) {
                 in.combat.fire = true;
                 in.combat.firePressed = frame == opt.fireAt;
@@ -4709,7 +4800,8 @@ int run(int argc, char** argv)
         if (audio)
             audio->paused = frontEnd.pausesGame() || mapOpen;
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
-        const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
+        const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || vehicleMenu.open() ||
+                               (opt.wheelAt >= 0 && frame >= opt.wheelAt);
         follow.mouseLook = !wheelOpen && !mapOpen;
         chase.mouseLook = !wheelOpen && !mapOpen;
         // Accessibility (game speed, slow motion while aiming) and the dev menu's time scale.
@@ -4720,6 +4812,13 @@ int run(int argc, char** argv)
         if (!paused && !mapOpen) {
             const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
             sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
+            {
+                // The automatic headlights' sensor: how light it is, and whether it's pouring.
+                const glm::vec3 at = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                const float sunUp = std::clamp((environment.sunDirection.y + 0.04f) / 0.24f, 0.0f, 1.0f);
+                sim.cars().setAmbient(std::min(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f), sunUp * sunUp * (3.0f - 2.0f * sunUp)),
+                                      sim.weather().at(at).rainRate > 6.0f);
+            }
             if (frame == 3 && (opt.blackout >= 0 || opt.blow >= 0) && !sim.grid().substations().empty()) {
                 const int n = (opt.blow >= 0 ? opt.blow : opt.blackout) % int(sim.grid().substations().size());
                 sim.grid().knockOut(n, opt.blow >= 0, sim.time());
@@ -4974,7 +5073,8 @@ int run(int argc, char** argv)
                     carNow.eye = 1.15f;
                     carNow.velocity = pc->vehicle->state().velocity;
                 }
-                const bool held = !paused && !mapOpen && window.isKeyDown(redline::Key::N) && !(missions && missions->shot());
+                const bool held = !paused && !mapOpen && (window.isKeyDown(redline::Key::N) || cinematicLatched) &&
+                                  !(missions && missions->shot());
                 driveCam.update(paused ? 0.0f : dt, held, carNow);
             }
             const sandbox::cam::ShotFrame* shotNow = (missions && !freeCamera && !dashNow) ? missions->shot() : nullptr;
@@ -5343,7 +5443,7 @@ int run(int argc, char** argv)
         }
         // --- Cars ---
         const bool night = timeOfDay >= int(TimeOfDay::Dusk);
-        sim.setNight(headlightsManual ? headlightsOn : night);
+        sim.setNight(night); // traffic switches on at dusk; the player's car follows its own switch (Auto, On, Off)
         auto carParams = [](const sandbox::CarPaint& paint, int lights) {
             return glm::vec4(paint.linear, float(lights + (paint.metallic ? 8 : 0)));
         };
@@ -5367,20 +5467,53 @@ int run(int argc, char** argv)
                 return;
             const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
             const int carLights = int(params.w + 0.5f);
-            if ((carLights & 1) && dist < 260.0f) {
-                // Headlights: a beam from each lamp, a little down and splayed out.
+            const bool highBeams = (carLights & sandbox::vehicles::kLampHighBeam) != 0;
+            if ((carLights & 1 || highBeams) && dist < (highBeams ? 420.0f : 260.0f)) {
+                // Headlights: a beam from each lamp, a little down and splayed out. High beams
+                // reach about twice as far, level and narrower (a real high beam lights ~100 m).
                 const glm::vec3 fwd = rot * glm::vec3(0, 0, 1), side = rot * glm::vec3(1, 0, 0);
                 for (int s = -1; s <= 1; s += 2) {
                     redline::LocalLight beam;
                     beam.position = pos + rot * glm::vec3(float(s) * md.halfExtents.x * 0.62f, md.center.y * 0.55f,
                                                           md.halfExtents.z + 0.05f);
-                    beam.direction = glm::normalize(fwd + side * (float(s) * 0.05f) + glm::vec3(0.0f, -0.09f, 0.0f));
-                    beam.radius = 40.0f;
-                    beam.color = glm::vec3(1.0f, 0.95f, 0.85f) * 75.0f;
-                    beam.cosOuter = 0.78f; // about 39 degrees
-                    beam.cosInner = 0.95f;
+                    beam.direction = glm::normalize(fwd + side * (float(s) * (highBeams ? 0.02f : 0.05f)) +
+                                                    glm::vec3(0.0f, highBeams ? -0.025f : -0.09f, 0.0f));
+                    beam.radius = highBeams ? 95.0f : 40.0f;
+                    beam.color = glm::vec3(1.0f, 0.96f, 0.9f) * (highBeams ? 150.0f : 75.0f);
+                    beam.cosOuter = highBeams ? 0.86f : 0.78f; // about 31 / 39 degrees
+                    beam.cosInner = highBeams ? 0.975f : 0.95f;
                     renderer.localLights.push_back(beam);
                 }
+            }
+            if ((carLights & (sandbox::vehicles::kLampSignalLeft | sandbox::vehicles::kLampSignalRight)) && dist < 90.0f) {
+                // A signal's amber blink on the road and the wall beside it, front and back corners (+X is the car's left).
+                for (int sideBit = 0; sideBit < 2; ++sideBit) {
+                    const int bit = sideBit == 0 ? sandbox::vehicles::kLampSignalLeft : sandbox::vehicles::kLampSignalRight;
+                    if (!(carLights & bit))
+                        continue;
+                    const float x = (sideBit == 0 ? 1.0f : -1.0f) * md.halfExtents.x * 0.85f;
+                    for (int end = -1; end <= 1; end += 2) {
+                        redline::LocalLight blink;
+                        blink.position = pos + rot * glm::vec3(x, md.center.y * 0.62f, float(end) * (md.halfExtents.z + 0.1f));
+                        blink.direction = rot * glm::normalize(glm::vec3(x > 0.0f ? 0.6f : -0.6f, -0.1f, float(end)));
+                        blink.cosOuter = -0.1f;
+                        blink.cosInner = 0.6f;
+                        blink.radius = 4.5f;
+                        blink.color = end > 0 ? glm::vec3(1.0f, 0.5f, 0.05f) * 7.0f : glm::vec3(1.0f, 0.06f, 0.02f) * 6.0f;
+                        renderer.localLights.push_back(blink);
+                    }
+                }
+            }
+            if ((carLights & sandbox::vehicles::kLampInterior) && dist < 70.0f) {
+                // The dome light: a warm bulb under the headliner, lighting the seats (and whoever's in them).
+                redline::LocalLight dome;
+                dome.position = pos + rot * glm::vec3(0.0f, md.center.y * 1.7f, 0.0f);
+                dome.direction = rot * glm::vec3(0, -1, 0);
+                dome.cosOuter = -0.3f;
+                dome.cosInner = 0.3f;
+                dome.radius = 2.6f;
+                dome.color = glm::vec3(1.0f, 0.86f, 0.62f) * 3.2f;
+                renderer.localLights.push_back(dome);
             }
             if ((carLights & 7) && dist < 160.0f) {
                 // Tail lights (brighter when braking) and reversing lights: a red
@@ -5466,6 +5599,7 @@ int run(int argc, char** argv)
             int lights = c->headlights ? 1 : 0;
             if (c->driven && vs.braking) lights |= 2;
             if (c->driven && vs.reversing) lights |= 4;
+            lights |= sandbox::vehicles::lampBits(c->controls); // signals, hazards, high beams, the dome light
             const redline::Mesh* body = nullptr;
             // Burning or burnt out: the paint chars.
             float burnt = c->crash && c->crash->exploded ? 1.0f : 0.0f;
@@ -6010,6 +6144,19 @@ int run(int argc, char** argv)
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
         emoteWheel.drawHud(renderer, size);
+        if (!flying && !warming && !hideHud) {
+            // The vehicle menu, drawn with this frame's car (the switches may have moved since the input).
+            const sandbox::Car* vc = sim.playerCar();
+            vmFrame.inVehicle = vc != nullptr;
+            vmFrame.controls = vc ? &vc->controls : nullptr;
+            vmFrame.cinematic = cinematicLatched;
+            vmFrame.cameraDistance = cameraDistancePick;
+            if (vc) {
+                vmFrame.now.speed = vc->vehicle->state().forwardSpeed;
+                vmFrame.now.reversing = vc->vehicle->state().reversing;
+            }
+            vehicleMenu.drawHud(renderer, size, vmFrame);
+        }
         if (!flying && !warming && (!hideHud || (phoneCamNow && frontEnd.playing()))) {
             phoneView.updatePictures(renderer, phone);
             phoneView.drawHud(renderer, size, phone, phoneCtx);
@@ -6309,7 +6456,21 @@ int run(int argc, char** argv)
 
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
-            carAudio.update(sim.playerCar(), std::move(crashes), viewPos, right, horn && !paused, dt);
+            // The car you're in, or the one you just left with its engine running (heard idling from outside).
+            const sandbox::Car* heardCar = sim.playerCar();
+            if (!heardCar && sim.lastCar() && sim.lastCar()->controls.engineRunning())
+                heardCar = sim.lastCar();
+            carAudio.update(heardCar, std::move(crashes), viewPos, right, horn && !paused && sim.playerCar(), dt);
+            {
+                // The switches: relay, buttons, windows, latches, the starter.
+                const sandbox::Car* own = sim.playerCar() ? sim.playerCar() : sim.lastCar();
+                auto events = sim.takeVehicleEvents();
+                for (const auto& e : events)
+                    if (e.kind == sandbox::vehicles::EventKind::Refused && !e.text.empty())
+                        vehicleMenu.note(e.text);
+                vehicleAudio.update(events, own ? &own->controls : nullptr, own ? own->current.position : viewPos,
+                                    sim.playerCar() != nullptr, viewPos, right, paused, dt);
+            }
             carAudio.tyres(tyreEventsThisFrame, paused ? nullptr : sim.playerCar(), viewPos, right);
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);

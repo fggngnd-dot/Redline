@@ -8,12 +8,14 @@
 
 #include "CarModels.h"
 #include "World.h"
+#include "vehicles/VehicleControls.h"
 
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
 
 #include <array>
+#include <functional>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -93,10 +95,17 @@ struct Car {
     bool aiDriving = false;
     redline::physics::DriverInput aiInput;
     bool keep = false;          // a mission's car (story/Missions.h): never tidied away, however far
+    // The driver's switches (vehicles/VehicleControls.h): engine, lights, signals, windows, trunk, roof...
+    vehicles::VehicleControls controls;
 
     // Soft-body crash damage (vehicles/softbody/CrashSystem.h): made the first time it's hit hard.
     std::shared_ptr<softbody::CarCrash> crash;
 };
+
+// What a car model has to switch and work (siren, tailgate, roof...), for its VehicleControls.
+vehicles::Capabilities carCapabilities(const CarDesign& design);
+// A fresh set of controls for a car of this design.
+vehicles::VehicleControls carControls(const CarDesign& design);
 
 // A car's Kaskaw licence plate, made up from its id (seven characters, no
 // space: "7KXD418"; a digit, three letters, three digits). Same id, same plate.
@@ -160,6 +169,14 @@ public:
     static constexpr float kWreckDamage = 0.3f;
 
     void setNightLights(bool on) { m_night = on; }
+    // How light it is (0 night .. 1 noon) and whether it's pouring: the automatic headlights' sensor.
+    void setAmbient(float daylight, bool heavyRain)
+    {
+        m_daylight = daylight;
+        m_heavyRain = heavyRain;
+    }
+    // A car is under a roof here (a tunnel, a garage): automatic headlights come on. Set by the simulation.
+    std::function<bool(const glm::vec3&)> covered;
     uint32_t playerCarId = 0; // whose crashes count as the player's
     uint32_t lastCarId = 0;   // the car the player last got out of: kept wherever they go (it can still be towed: city/)
     // The last car while the player is far from it (not a physics car then: put back as they come near).
@@ -192,6 +209,9 @@ private:
     uint32_t m_nextId = 1;
     int m_scanCountdown = 0;
     bool m_night = false;
+    float m_daylight = 1.0f;
+    bool m_heavyRain = false;
+    uint64_t m_stepCount = 0;
 };
 
 // Applies dents to a copy of a car's mesh: pushes the panels in, breaks

@@ -115,6 +115,7 @@ private:
     static constexpr int kTrafficVoices = 5;
     TrafficVoice m_traffic[kTrafficVoices];
     uint32_t m_engineCar = 0;
+    float m_engineLevel = 1.0f; // 0 engine off .. 1 running
     std::unordered_map<uint32_t, glm::vec3> m_sirenLast; // where each siren was last frame
     float m_sirenDt = 1.0f / 60.0f;
     uint32_t m_seed = 1;

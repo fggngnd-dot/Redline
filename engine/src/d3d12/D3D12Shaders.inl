@@ -1926,18 +1926,29 @@ LitOut LitPS(LitVSOut i)
         uint bits = (uint)(max(drawParams.w, 0.0) + 0.5);
         roughness = 0.1;
         mirror = 0.45;
+        // The car's own lamp switches (vehicles/VehicleControls.h lampBits): right-side lamps carry
+        // +0.25 on their kind; 65536 / 131072 a side's signal lit now, 1048576 / 2097152 signalling, 262144 high beams.
+        bool rightSide = frac(i.uv.x) > 0.1;
+        bool sigLit = (bits & (rightSide ? 131072u : 65536u)) != 0u;
+        bool sigOn = (bits & (rightSide ? 2097152u : 1048576u)) != 0u;
+        bool highBeam = (bits & 262144u) != 0u;
         if (i.uv.x < 0.5) {        // headlight: a chrome reflector behind clear glass
             albedo = float3(0.78, 0.8, 0.84);
             metal = 0.9;
-            emissive = float3(1.0, 0.95, 0.86) * ((bits & 1u) ? 10.0 : 0.0);
-        } else if (i.uv.x < 1.5) { // tail light: deep red lens, brighter when braking
+            emissive = float3(1.0, 0.95, 0.86) * (highBeam ? 15.0 : ((bits & 1u) ? 10.0 : 0.0));
+        } else if (i.uv.x < 1.5) { // tail light: deep red lens, brighter when braking; blinks when it signals
             albedo = float3(0.42, 0.01, 0.01);
-            emissive = float3(1.0, 0.03, 0.015) * (((bits & 2u) ? 7.0 : 0.0) + ((bits & 1u) ? 1.8 : 0.0));
+            float brake = ((bits & 2u) && !sigOn) ? 7.0 : 0.0;
+            float signal = sigOn ? (sigLit ? 8.0 : 0.0) : 0.0;
+            emissive = float3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1u) ? 1.8 : 0.0));
         } else if (i.uv.x < 2.5) { // reversing light
             albedo = float3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = float3(1.0, 1.0, 1.0) * ((bits & 4u) ? 5.0 : 0.0);
-        } else {                   // indicator
+        } else if (i.uv.x < 3.5) { // indicator
+            albedo = float3(0.8, 0.36, 0.02);
+            emissive = float3(1.0, 0.45, 0.04) * (sigLit ? 9.0 : 0.0);
+        } else {
             albedo = float3(0.8, 0.36, 0.02);
         }
         textured = false;
