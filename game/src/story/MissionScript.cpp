@@ -176,6 +176,7 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         else if (w == "act") { isStep = false; if (need(2)) whole(arg(1), m.act); }
         else if (w == "repeatable") { isStep = false; m.repeatable = true; }
         else if (w == "app") { isStep = false; if (need(2)) m.app = arg(1); }
+        else if (w == "board") { isStep = false; if (need(2)) m.board = arg(1); }
         else if (w == "weight") {
             isStep = false;
             if (need(2)) {
@@ -390,6 +391,7 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
             }
         } else if (w == "scrap") { s.op = Op::Scrap; if (need(2)) s.a = arg(1); }
         else if (w == "vanish") { s.op = Op::Vanish; if (need(2)) s.a = arg(1); }
+        else if (w == "escort") { s.op = Op::Escort; if (need(2)) s.a = arg(1); }
         else if (w == "shoot") {
             s.op = Op::Shoot;
             if (need(2))
@@ -548,7 +550,16 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                 if (!whole(arg(2), s.n))
                     error(w + ": a whole number");
             }
-        } else if (w == "cash") { s.op = Op::Cash; if (need(2)) whole(arg(1), s.n); }
+        } else if (w == "cash") {
+            s.op = Op::Cash;
+            if (need(2)) {
+                const std::string& v = arg(1);
+                if (!v.empty() && (std::isalpha(static_cast<unsigned char>(v[0])) || v[0] == '_'))
+                    s.a = v; // a story flag holds the amount
+                else
+                    whole(v, s.n);
+            }
+        }
         else if (w == "log") { s.op = Op::Log; if (need(2)) s.text = arg(1); }
         else if (w == "checkpoint") { s.op = Op::Checkpoint; s.a = arg(1); }
         else if (w == "fail_if" || w == "clear_fail") {

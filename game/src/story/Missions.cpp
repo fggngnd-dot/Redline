@@ -141,7 +141,7 @@ const char* const kLastNames[] = {"Kowalski", "Okafor", "Delgado", "Brennan", "N
 
 // A cast member out in the world, or riding along.
 struct MissionSystem::Actor {
-    enum class State { Gone, Standing, WalkingToCar, InCar, WalkingAway, Fleeing, Fighting };
+    enum class State { Gone, Standing, WalkingToCar, InCar, WalkingAway, Fleeing, Fighting, Escorted };
     std::string cast;
     int look = 0;
     State state = State::Gone;
@@ -478,6 +478,8 @@ std::string MissionSystem::fill(const std::string& text) const
                 k = m->marker(k->near);
             if (k && !k->name.empty())
                 value = k->name;
+            else if (auto w = m_words.find(key); w != m_words.end())
+                value = w->second;
         }
         out += value;
         i = close + 1;
@@ -802,6 +804,9 @@ void MissionSystem::begin(Simulation& sim, StoryState& story, int index)
         story.erasePrefix("caught." + mm.id + ".");
         if (mm.repeatable)
             story.erasePrefix("choice." + mm.id + ".");
+        for (const std::string& k : m_pinnedFlags) // the last file's flags (skip.fee...) don't leak into this run
+            story.erase(k);
+        m_pinnedFlags.clear();
         if (m_pinned && m_pinned->mission == mm.id) {
             // A run rolled ahead (a gig offer): the same places, names and voices.
             for (Marker& k : mm.markers)
@@ -809,7 +814,15 @@ void MissionSystem::begin(Simulation& sim, StoryState& story, int index)
                     k = *r;
             m_castNames = m_pinned->names;
             m_castVoices = m_pinned->voices;
+            m_castLooks = m_pinned->looks;
+            m_words = m_pinned->words;
+            for (const auto& [k, v] : m_pinned->flags) {
+                story.set(k, v);
+                m_pinnedFlags.push_back(k);
+            }
         } else {
+            m_castLooks.clear();
+            m_words.clear();
             rollRandom(sim, mm);
         }
     }
@@ -888,7 +901,8 @@ void MissionSystem::takeSnapshot(Simulation& sim, const StoryState& story, int p
         as.name = name;
         as.look = a->look;
         as.state = a->state == Actor::State::WalkingToCar || a->state == Actor::State::Fleeing ||
-                           a->state == Actor::State::Fighting ? Actor::State::Standing
+                           a->state == Actor::State::Fighting || a->state == Actor::State::Escorted
+                       ? Actor::State::Standing
                  : a->state == Actor::State::WalkingAway ? Actor::State::Gone : a->state;
         as.pos = a->lastPos;
         as.yaw = a->lastYaw;
@@ -1117,6 +1131,32 @@ void MissionSystem::stepActors(Simulation& sim, float dt)
                 a->ped = 0;
                 a->state = Actor::State::InCar;
             }
+            break;
+        }
+        case Actor::State::Escorted: {
+            // Cuffed, a hand on the arm: half a step behind Teo's right shoulder.
+            if (!p || p->wounds.dead)
+                break;
+            if (p->state == Pedestrian::State::Ragdoll || p->state == Pedestrian::State::Down ||
+                p->state == Pedestrian::State::GettingUp)
+                break;
+            p->state = Pedestrian::State::Responding;
+            p->stateTime = 0.0f;
+            p->fear = 0.0f;
+            if (sim.playerCar()) { // Teo's driving off without them: they wait, hands behind their back
+                p->orders.hasGoal = false;
+                break;
+            }
+            const glm::vec3 me = sim.player().feet();
+            const float yaw = sim.player().yaw();
+            const glm::vec3 fwd{std::sin(yaw), 0.0f, std::cos(yaw)};
+            const glm::vec3 right{fwd.z, 0.0f, -fwd.x};
+            const glm::vec3 spot = me - fwd * 0.7f + right * 0.55f;
+            const float d = glm::length(glm::vec2(p->position.x - spot.x, p->position.z - spot.z));
+            p->orders.goal = {spot.x, spot.z};
+            p->orders.hasGoal = d > 0.35f;
+            p->orders.speed = d > 3.0f ? 3.6f : d > 1.2f ? 2.2f : 1.3f;
+            p->orders.arriveWithin = 0.3f;
             break;
         }
         case Actor::State::WalkingAway: {
@@ -1522,6 +1562,11 @@ void MissionSystem::freeRoam(Simulation& sim, StoryState& story)
         if (armed && d < m.startRadius && speed < 4.0f && !sim.wasted() && !sim.busted() &&
             sim.services().wanted().stars() == 0) {
             armed = false;
+            if (!m.board.empty()) { // a board to pick from (gigs/Bounty.h): the pick starts the run
+                if (openBoard)
+                    openBoard(m);
+                return;
+            }
             begin(sim, story, i);
             return;
         }
@@ -1687,6 +1732,8 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         a->cast = s.a;
         if (s.n >= 0) {
             a->look = s.n;
+        } else if (auto pinned = m_castLooks.find(s.a); pinned != m_castLooks.end()) {
+            a->look = pinned->second; // the face in the file
         } else { // random: an everyday look that fits the voice (a woman's voice, a woman)
             int voice = -1;
             if (auto v = m_castVoices.find(s.a); v != m_castVoices.end())
@@ -1749,6 +1796,8 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         b.kind = MissionBlip::Kind::Person;
         b.at = {at.x, at.z};
         b.at3 = at + glm::vec3(0, 2.2f, 0);
+        if (a.state == Actor::State::Escorted) // at Teo's shoulder: the car comes to them
+            a.state = Actor::State::Standing;
         b.route = a.state == Actor::State::Standing;
         b.radius = a.state == Actor::State::Standing ? 9.0f : 0.0f;
         b.label = name;
@@ -2043,6 +2092,17 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         }
         return true;
     }
+    case Op::Escort: {
+        auto it = m_actors.find(s.a);
+        if (it != m_actors.end() && it->second->ped && it->second->state == Actor::State::Standing) {
+            it->second->state = Actor::State::Escorted;
+            if (Pedestrian* p = sim.pedestrians().find(it->second->ped)) {
+                p->stationed = false;
+                p->keep = true;
+            }
+        }
+        return true;
+    }
     case Op::Wanted: sim.setWanted(s.n); return true;
     case Op::LoseCops: {
         const int stars = sim.services().wanted().stars();
@@ -2079,7 +2139,7 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
     }
     case Op::Set: story.set(s.a, s.n); return true;
     case Op::Add: story.add(s.a, s.n); return true;
-    case Op::Cash: story.add("reward.pending", s.n); return true; // paid when the mission's passed
+    case Op::Cash: story.add("reward.pending", s.a.empty() ? s.n : story.get(s.a)); return true; // paid when the mission's passed
     case Op::Log: story.log(fill(s.text)); return true;
     case Op::Checkpoint:
         takeSnapshot(sim, story, m_pc + 1);

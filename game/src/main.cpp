@@ -175,6 +175,7 @@
 #include "phone/PhoneProp.h"
 #include "phone/PhoneView.h"
 #include "gigs/GigSession.h"
+#include "gigs/Bounty.h"
 #include "phone/PhoneWorld.h"
 #include "story/Missions.h"
 #include "story/SaveGame.h"
@@ -400,6 +401,8 @@ bool writeRadioDemo(const std::string& path)
 //   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings|camera|selfie|gallery|photo|doordosh|amazoom|lyfted
 //   --gig APP                  goes online in a gig app at frame 2 (doordosh|amazoom|lyfted|all); an offer pings soon after
 //   --gig-accept N             accepts the offer showing at frame N (the run starts)
+//   --bounty-board N           opens Brandt Bail Bonds' board of skip files at frame N (gigs/Bounty.h)
+//   --bounty-take N            takes the picked skip file at frame N (the hunt starts)
 //                              (thread: Ma's texts)
 //   --phone-shoot FRAME        the phone's camera takes a photo at FRAME (with --phone-app camera or selfie)
 //   --phone-then APP FRAME     switch the phone to APP (gallery, photo, camera...) at FRAME, e.g. after --phone-shoot
@@ -668,6 +671,8 @@ struct Options {
     std::string phoneApp;
     std::string gigApp;      // --gig APP
     long gigAcceptAt = -1;   // --gig-accept N
+    long bountyBoardAt = -1; // --bounty-board N
+    long bountyTakeAt = -1;  // --bounty-take N
     long phoneShootAt = -1;
     std::string phoneThenApp;
     long phoneThenAt = -1;
@@ -1075,6 +1080,10 @@ Options parseOptions(int argc, char** argv)
             o.gigApp = argv[++i];
         } else if (!std::strcmp(argv[i], "--gig-accept") && i + 1 < argc) {
             o.gigAcceptAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--bounty-board") && i + 1 < argc) {
+            o.bountyBoardAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--bounty-take") && i + 1 < argc) {
+            o.bountyTakeAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-shoot") && i + 1 < argc) {
             o.phoneShootAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-then") && i + 2 < argc) {
@@ -2114,6 +2123,11 @@ int run(int argc, char** argv)
     // The gig apps on the phone: DoorDosh, Amazoom Flex, Lyfted (gigs/GigSession.h).
     sandbox::gigs::GigSession gigs;
     gigs.hud.load();
+    // Brandt Bail Bonds' board of skip files (gigs/Bounty.h): walking into the office opens it.
+    sandbox::gigs::BountyBoard bounty;
+    sandbox::gigs::BountyView bountyView;
+    bountyView.load();
+    bool bountyAsked = false;
     gigs.notify = [&phone](const std::string& title, const std::string& text) {
         // A gig app already open on the phone shows its own news: no banner over its header.
         if (phone.out() && sandbox::phone::hostedApp(phone.screen()))
@@ -2272,6 +2286,10 @@ int run(int argc, char** argv)
         missions->speaking = [&] { return missionVoice.speaking(); };
         gigs.pay = [&](int d) { places->addCash(d); };
         gigs.hook(*missions, story, sim);
+        missions->openBoard = [&](const sandbox::story::Mission& m) {
+            if (m.id == "bail_skip")
+                bountyAsked = true;
+        };
     };
     hookMissions();
     sandbox::ServiceView serviceView;
@@ -3840,7 +3858,35 @@ int run(int argc, char** argv)
                 window.setCursorCaptured(false);
                 window.setInputSuspended(true); // the game sees nothing while the map is up
             }
-            frontEnd.setGameOverlay(mapUi->isOpen()); // Esc closes the map, not into the pause menu
+            // Brandt's board of skip files: takes the input like the map while it's up.
+            if ((bountyAsked || frame == opt.bountyBoardAt) && frontEnd.playing() && !mapUi->isOpen() && missions) {
+                bounty.refresh(*missions, sim, sim.body().day());
+                bountyView.open();
+                window.setCursorCaptured(false);
+                window.setInputSuspended(true);
+            }
+            bountyAsked = false;
+            if (bountyView.isOpen()) {
+                using redline::Key;
+                namespace pin = redline::input;
+                sandbox::gigs::BountyView::Input bi;
+                bi.up = window.rawPressed(key(Key::Up)) || window.rawPressed(key(Key::W)) || window.rawPressed(pin::pad(pin::PadUp));
+                bi.down = window.rawPressed(key(Key::Down)) || window.rawPressed(key(Key::S)) || window.rawPressed(pin::pad(pin::PadDown));
+                bi.take = window.rawPressed(key(Key::Enter)) || window.rawPressed(pin::pad(pin::PadA)) || frame == opt.bountyTakeAt;
+                bi.back = window.rawPressed(key(Key::Backspace)) || window.rawPressed(key(Key::Escape)) ||
+                          window.rawPressed(pin::pad(pin::PadB)) || !frontEnd.playing();
+                const auto r = bountyView.handle(bi, bounty);
+                if (r != sandbox::gigs::BountyView::Result::None) {
+                    window.setInputSuspended(frontEnd.dev().isOpen());
+                    if (frontEnd.playing())
+                        window.setCursorCaptured(true);
+                    window.swallowPresses();
+                }
+                sandbox::gigs::SkipFile file;
+                if (r == sandbox::gigs::BountyView::Result::Take && bounty.take(bountyView.pick(), file))
+                    missions->start(sim, story, file.run);
+            }
+            frontEnd.setGameOverlay(mapUi->isOpen() || bountyView.isOpen()); // Esc closes the map, not into the pause menu
         }
         const bool mapOpen = mapUi->isOpen();
         if (window.wasKeyPressed(redline::Key::F1))
@@ -6081,6 +6127,7 @@ int run(int argc, char** argv)
             phoneView.drawHud(renderer, size, phone, phoneCtx);
         if (!flying && !warming && !hideHud)
             gigs.hud.draw(renderer, size, 1.0f, phone.raise() > 0.05f, gigs.board, gigs.context(), gigs.live());
+            bountyView.draw(renderer, size, 1.0f, bounty, places->cash(), story.get("standing.bail"), float(dt));
         }
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());

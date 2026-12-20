@@ -18,6 +18,7 @@
 //   start jail 6                      where it starts: a marker and the trigger radius (metres)
 //   repeatable                        side jobs that can be played again
 //   app "DoorDosh"                    a gig job: offered on Teo's phone (pause menu > JOBS), not by a start marker
+//   board "Brandt Bail Bonds"         the start marker opens a board of rolled runs (skip files) to pick from
 //   weight 0.2                        a gig job's share of the app's offers (default 1; rare riders 0.1-0.3)
 //
 //   cast roz "Roz" voice 2            who talks: id, subtitle name, voice (0 older man, 1 Teo, 2 Roz, 3 another
@@ -69,6 +70,7 @@
 //   lose_cops                         waits: until the wanted level is gone
 //   choice teller "The teller hit the alarm!" 10 1   waits: a timed choice (seconds, the option picked if time runs out)
 //     option shoot "Shoot her"        options, in order (1, 2, 3...); the flag choice.<mission>.<name> = 1, 2, 3...
+//   cash skip.fee                     ... or the amount in a story flag (a skip's bond fee)
 //   set loyalty.roz 50 / add loyalty.roz -10 / add standing.combine 5
 //   cash 2500                         reward (negative: a cost)
 //   log "Out: took the teller hostage"   the run summary
@@ -97,6 +99,7 @@
 //                                     spotted (spotted.sedan == 1 once Teo has looked at it for a moment)
 //   ram sedan                         waits: Teo rams it (it stops following; rammed.sedan == 1)
 //   pickup skip any / drop skip any at office    "any": whatever car Teo is driving
+//   escort skip                       a caught cast member walks at Teo's shoulder, cuffed, until put in a car
 //   vanish fare                       a cast member is simply gone (out of the car, off the street): ghosts
 //   if <condition> / elif <condition> / else / end      branches (StoryState conditions,
 //                                     plus choice.<name> == <option name>, roll.<name> == 2 and
@@ -145,7 +148,7 @@ struct Marker {
 
 enum class Op {
     Objective, Say, WaitTalk, Wait, Cutscene, CutsceneEnd, FadeOut, FadeIn, Time, Teleport, Car, PutIn, Enter, Reach,
-    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Vanish, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
+    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Vanish, Escort, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
     Jump,     // unconditional (else / end of a branch / jump)
     JumpIfNot, // if / elif: jump when the condition is false
     Pass, Fail, Nop,
@@ -175,6 +178,7 @@ struct Mission {
     int act = 0;
     bool repeatable = false;
     std::string app; // gig jobs: the phone app that offers it
+    std::string board; // a board of jobs at the start marker (gigs/Bounty.h): walking up opens it, a pick starts a run
     float weight = 1.0f; // gig jobs: how often it's offered next to the app's others (0.1 = rare)
     std::string startMarker;
     float startRadius = 5.0f;

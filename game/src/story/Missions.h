@@ -85,6 +85,9 @@ struct RolledRun {
     std::vector<Marker> markers; // every marker, resolved
     std::map<std::string, std::string> names;
     std::map<std::string, int> voices;
+    std::map<std::string, int> looks; // cast -> pedestrian look (a skip file's photo); absent: random
+    std::map<std::string, int> flags; // story flags set when the run starts (skip.fee, skip.where...)
+    std::map<std::string, std::string> words; // extra {words} for the text ({charge}, {bond}...)
     const Marker* marker(const std::string& id) const
     {
         for (const Marker& m : markers)
@@ -145,6 +148,9 @@ public:
     // A mission ended: passed, or given up / dropped (`passed` false). Gig jobs
     // settle their pay and rating here (gigs/GigBoard.h).
     std::function<void(const Mission&, bool passed)> finished;
+    // A mission with a `board` (gigs/Bounty.h): Teo walked up to it. The board shows its runs; a
+    // pick calls start(sim, story, run). Without this hook a board mission never starts by itself.
+    std::function<void(const Mission&)> openBoard;
 
     // --- State, for the HUD ---
     bool active() const { return m_mission >= 0; }
@@ -255,6 +261,9 @@ private:
     std::mt19937 m_rng{0x5eed1e5u};
     std::map<std::string, std::string> m_castNames; // this run's names (random cast)
     std::map<std::string, int> m_castVoices;
+    std::map<std::string, int> m_castLooks;          // pinned looks (a skip file's photo)
+    std::map<std::string, std::string> m_words;      // a pinned run's extra {words}
+    std::vector<std::string> m_pinnedFlags;          // flags the last pinned run set (cleared when the next run starts)
     std::set<std::string> m_borrowed; // "cars" that are really Teo's own (pickup ... any): never removed
     uint32_t m_lastCar = 0;           // the car Teo drove last
     bool m_timerOn = false;

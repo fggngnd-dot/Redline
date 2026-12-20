@@ -15,6 +15,7 @@
 
 #include "Simulation.h"
 #include "World.h"
+#include "gigs/Bounty.h"
 #include "gigs/GigBoard.h"
 #include "map/MapRoute.h"
 #include "places/PlaceSystem.h"
@@ -551,6 +552,115 @@ pass
         }
         if (std::string(job) == "mabel")
             check(story.get("stranger.mabel") == 1, "mabel: she's seen Teo drive");
+    }
+
+    // --- Brandt Bail Bonds' board of skip files (gigs/Bounty.h) ---
+    if (!onlyJob || std::string(onlyJob) == "bounty_board") {
+        std::printf("The bounty board\n");
+        Simulation sim(world);
+        sim.godMode = true;
+        sim.fight().ambient = false;
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        ms.seed(77);
+        StoryState story;
+        story.set("done.out", 1);
+        int cash = 0;
+        ms.giveCash = [&](int d) { cash += d; };
+        int opened = 0;
+        ms.openBoard = [&](const Mission& m) { opened += m.id == "bail_skip"; };
+        gigs::BountyBoard board;
+        board.seed(9);
+        board.refresh(ms, sim, 1);
+        check(int(board.files().size()) == gigs::BountyBoard::kFiles, "four skip files on the board",
+              double(board.files().size()));
+        bool feesFair = true, looksFit = true, placesNamed = true, described = true;
+        for (const gigs::SkipFile& f : board.files()) {
+            const int pct = f.fee * 100 / std::max(f.bond, 1) / (f.danger >= 3 ? 2 : 1);
+            feesFair = feesFair && (pct >= 9 || f.fee == 300) && (pct <= 21 || f.fee == 15000) && f.deadFee < f.fee;
+            looksFit = looksFit && pedLooks()[size_t(f.look)].female == f.female;
+            placesNamed = placesNamed && !f.home.empty() && !f.work.empty() && !f.hangout.empty();
+            described = described && !f.looks.empty() && f.habit.find('{') == std::string::npos;
+            std::printf("      %s, %d: %s, bond $%d, fee $%d, danger %d, at %d (%s / %s / %s)\n      looks: %s\n", f.name.c_str(),
+                        f.age, gigs::charges()[size_t(f.charge)].name, f.bond, f.fee, f.danger, f.where, f.home.c_str(),
+                        f.work.c_str(), f.hangout.c_str(), f.looks.c_str());
+        }
+        check(feesFair, "fees are 10-20% of the bond (doubled for dangerous skips), a body pays less");
+        check(looksFit, "each photo fits the skip (a woman's name, a woman's face)");
+        check(placesNamed, "every file has a home, a work place and a hangout");
+        check(described, "every file describes the photo and fills in its habits");
+        // Walking up to Brandt's door opens the board instead of starting a hunt.
+        {
+            ms.goToStart(sim, "bail_skip");
+            {
+                for (int i = 0; i < 30 && !ms.active(); ++i) {
+                    MissionInput in;
+                    sim.update(SimInput{}, Simulation::kStep);
+                    ms.update(sim, story, in, Simulation::kStep);
+                }
+            }
+            check(opened > 0 && !ms.active(), "Brandt's door opens the board (no hunt starts by itself)", opened);
+        }
+        // Play files through: each starts exactly as the file says, pays its fee.
+        std::set<int> wheres;
+        bool pinned = true, paid = true, passedAll = true, braces = false;
+        for (int run = 0; run < 6; ++run) {
+            if (board.files().empty())
+                board.refresh(ms, sim, 1 + run);
+            gigs::SkipFile f;
+            if (!board.take(0, f)) {
+                passedAll = false;
+                break;
+            }
+            const int before = cash;
+            if (!ms.start(sim, story, f.run)) {
+                passedAll = false;
+                break;
+            }
+            pinned = pinned && story.get("roll.bail_skip.where") == f.where && story.get("skip.fee") == f.fee &&
+                     ms.castName("skip") == f.name;
+            wheres.insert(f.where);
+            int frames = 0;
+            for (; frames < 60 * 60 * 12 && ms.active() && !ms.failed(); ++frames) {
+                MissionInput in;
+                ms.autopilot(sim, in, run % 3 + 1);
+                sim.update(SimInput{}, Simulation::kStep);
+                ms.update(sim, story, in, Simulation::kStep);
+                for (const SpokenLine& l : ms.takeLines())
+                    braces = braces || l.text.find('{') != std::string::npos;
+                braces = braces || ms.objective().find('{') != std::string::npos;
+                sim.takeMessages();
+                sim.takeRadio();
+                if (sim.services().wanted().stars() > 0 && frames % 600 == 0)
+                    sim.setWanted(0); // (the checks don't drive away from police)
+            }
+            const bool passed = !ms.active() && !ms.failed();
+            if (!passed) {
+                std::printf("      file %d didn't pass (line %d)%s\n", f.id, ms.stepLine(),
+                            ms.failed() ? (": " + ms.failReason()).c_str() : "");
+                if (ms.active())
+                    ms.abandon(sim, story);
+            }
+            passedAll = passedAll && passed;
+            const int got = cash - before;
+            const bool dead = story.get("caught.bail_skip.skip") == 2;
+            paid = paid && (dead ? got >= f.deadFee - 50 && got <= f.deadFee : got >= f.fee - 50 && got <= f.fee);
+            std::printf("      file %d (at %d, nerve %d, friends %d): %.0f s, +$%d%s\n", f.id, f.where, f.nerve, f.friends,
+                        frames / 60.0, got, dead ? " (dead)" : "");
+        }
+        check(pinned, "a taken file starts its own run: the name, the place, the fee");
+        check(passedAll, "every hunt from the board passed");
+        check(paid, "Brandt paid each file's fee (less any fifty paid for a tip)");
+        check(wheres.size() >= 2, "skips were found in different places", double(wheres.size()));
+        check(!braces, "every {word} in the hunts was filled in");
+        // Files come down at their deadline.
+        board.refresh(ms, sim, 1);
+        const int oldest = board.files().empty() ? 0 : board.files().front().id;
+        board.refresh(ms, sim, 40);
+        bool fresh = int(board.files().size()) == gigs::BountyBoard::kFiles;
+        for (const gigs::SkipFile& f : board.files())
+            fresh = fresh && f.id != oldest && f.postedDay == 40;
+        check(fresh, "past their deadline, files come down and new ones go up");
     }
 
     // A delivery left too long goes cold.
