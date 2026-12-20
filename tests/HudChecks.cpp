@@ -25,6 +25,7 @@
 #include "hud/HudLogic.h"
 #include "hud/Popups.h"
 #include "hud/ScreenMoments.h"
+#include "hud/WeaponGrid.h"
 #include "ui/Captions.h"
 #include "redline/Audio.h"
 
@@ -459,6 +460,115 @@ int main()
         device.paused = false;
         device.mix(buf.data(), 512);
         check(world->played == 1024 && radio->played == 1024, "and carry on from the same spot when play resumes", world->played);
+    }
+
+
+    std::printf("Weapon grid\n");
+    {
+        using combat::WeaponId;
+        // Directions: up is handguns, clockwise round to throwables up-left.
+        check(slotToward({0.0f, -50.0f}, 22.0f) == int(GridSlot::Handgun) && slotToward({50.0f, 0.0f}, 22.0f) == int(GridSlot::Unarmed) &&
+                  slotToward({-50.0f, 0.0f}, 22.0f) == int(GridSlot::Longarm) && slotToward({-40.0f, -40.0f}, 22.0f) == int(GridSlot::Throwable) &&
+                  slotToward({35.0f, 35.0f}, 22.0f) == int(GridSlot::Equipment) && slotToward({5.0f, 5.0f}, 22.0f) == -1,
+              "a push toward a slot points at it; a nudge inside the dead zone doesn't", 0);
+        bool cellsOk = true;
+        for (int i = 0; i < kGridSlots; ++i) {
+            const glm::ivec2 c = slotCell(GridSlot(i));
+            for (int j = 0; j < i; ++j)
+                cellsOk = cellsOk && slotCell(GridSlot(j)) != c;
+            cellsOk = cellsOk && c != glm::ivec2(1, 1);
+        }
+        check(cellsOk, "eight slots, each its own cell round the middle", 0);
+        check(slotOf(WeaponId::Shotgun) == GridSlot::Longarm && slotOf(WeaponId::Bow) == GridSlot::Longarm &&
+                  slotOf(WeaponId::Grenade) == GridSlot::Throwable && slotOf(WeaponId::Rocket) == GridSlot::Heavy,
+              "long guns share the longarm slot, grenades are throwables, the rocket is heavy", 0);
+        const GridStats shotgun = weaponStats(WeaponId::Shotgun), sniper = weaponStats(WeaponId::HuntingRifle),
+                        pistol = weaponStats(WeaponId::Pistol), smg = weaponStats(WeaponId::Smg);
+        check(shotgun.damage > pistol.damage && sniper.range > shotgun.range && sniper.accuracy > smg.accuracy &&
+                  pistol.handling > sniper.handling,
+              "the bars rank sensibly: shotgun hits hardest, the scoped rifle reaches and aims best, a pistol handles best", shotgun.damage);
+        bool inRange = true;
+        for (int i = 0; i < combat::kWeaponCount; ++i) {
+            const GridStats st = weaponStats(WeaponId(i));
+            for (float v : {st.damage, st.accuracy, st.handling, st.range, st.mods})
+                inRange = inRange && v >= 0.0f && v <= 1.0f;
+        }
+        check(inRange, "every bar stays between empty and full", 0);
+
+        GridHands hands;
+        hands.owned[int(WeaponId::Pistol)] = hands.owned[int(WeaponId::Shotgun)] = hands.owned[int(WeaponId::HuntingRifle)] = true;
+        hands.owned[int(WeaponId::Grenade)] = true;
+        hands.magazine[int(WeaponId::Pistol)] = 15;
+        hands.current = int(WeaponId::Shotgun);
+        std::vector<GearEntry> gear{{"flashlight", "Beam Me Up", "Flashlight", "EQUIPMENT", 0, true, -1}};
+        std::vector<ItemEntry> items{{1, "Bandage", 3}, {2, "Painkillers", 2}};
+        WeaponGrid g;
+        WeaponGrid::Input in;
+        in.held = true;
+        g.update(in, hands, gear, items, 1.0f / 60.0f);
+        check(g.open() && g.hovered() == int(GridSlot::Longarm) && g.hoveredEntry() && g.hoveredEntry()->weapon == int(WeaponId::Shotgun),
+              "it opens pointing at the gun in your hands", g.hovered());
+        check(g.entries(GridSlot::Longarm).size() == 2 && g.entries(GridSlot::Smg).empty() && g.entries(GridSlot::Equipment).size() == 1,
+              "only what you own fills the slots; gear goes under equipment", double(g.entries(GridSlot::Longarm).size()));
+        const float t0 = g.timeScale();
+        for (int i = 0; i < 9; ++i)
+            g.update(in, hands, gear, items, 1.0f / 60.0f);
+        const float tMid = g.timeScale();
+        for (int i = 0; i < 12; ++i)
+            g.update(in, hands, gear, items, 1.0f / 60.0f);
+        check(t0 > 0.9f && tMid < t0 && tMid > 0.2f && std::abs(g.timeScale() - WeaponGrid::kSlowTo) < 1e-3f,
+              "the world eases down to a tenth over 0.3 s, not at once", g.timeScale());
+        check(g.backdrop() > 0.99f, "and blurs behind it", g.backdrop());
+        WeaponGrid::Input cyc = in;
+        cyc.cycle = 1;
+        g.update(cyc, hands, gear, items, 1.0f / 60.0f);
+        check(g.hoveredEntry() && g.hoveredEntry()->weapon == int(WeaponId::HuntingRifle), "Q / E cycles the long guns kept in the slot", 0);
+        WeaponGrid::Input up = in;
+        up.mouse = {0.0f, -80.0f};
+        g.update(up, hands, gear, items, 1.0f / 60.0f);
+        check(g.hovered() == int(GridSlot::Handgun) && g.hoveredEntry()->weapon == int(WeaponId::Pistol), "pushing up points at the handgun", g.hovered());
+        WeaponGrid::Input drop = in;
+        drop.drop = true;
+        const auto dr = g.update(drop, hands, gear, items, 1.0f / 60.0f);
+        check(dr.dropWeapon == int(WeaponId::Pistol), "X drops the weapon pointed at", dr.dropWeapon);
+        WeaponGrid::Input right = in;
+        right.mouse = {200.0f, 80.0f}; // swing round to the right (cursor sits at the reach)
+        g.update(right, hands, gear, items, 1.0f / 60.0f);
+        const auto noFists = g.update(drop, hands, gear, items, 1.0f / 60.0f);
+        check(g.hovered() == int(GridSlot::Unarmed) && noFists.dropWeapon < 0, "you can't drop your fists", g.hovered());
+        WeaponGrid::Input dn = in;
+        dn.stick = {0.0f, 1.0f};
+        g.update(dn, hands, gear, items, 1.0f / 60.0f);
+        check(g.hovered() == int(GridSlot::Heavy) && g.hoveredEntry() == nullptr, "a stick points too; an empty slot shows nothing to take", g.hovered());
+        WeaponGrid::Input back = in;
+        back.stick = {-1.0f, 0.0f};
+        g.update(back, hands, gear, items, 1.0f / 60.0f);
+        WeaponGrid::Input let;
+        const auto rel = g.update(let, hands, gear, items, 1.0f / 60.0f);
+        check(!g.open() && rel.selectWeapon == int(WeaponId::HuntingRifle), "letting go takes out the long gun pointed at", rel.selectWeapon);
+        for (int i = 0; i < 20; ++i)
+            g.update(let, hands, gear, items, 1.0f / 60.0f);
+        check(g.timeScale() > 0.999f && g.shown() == 0.0f, "and the world is back to full speed a moment later", g.timeScale());
+
+        // Equipment and the ITEMS tab.
+        WeaponGrid h;
+        WeaponGrid::Input eq = in;
+        eq.stick = {0.7f, 0.7f};
+        h.update(eq, hands, gear, items, 1.0f / 60.0f);
+        const auto gearPick = h.update(let, hands, gear, items, 1.0f / 60.0f);
+        check(gearPick.equipGear == "flashlight" && gearPick.selectWeapon < 0, "letting go on equipment takes the gear out, not a weapon", 0);
+        WeaponGrid::Input tab = in;
+        tab.switchTab = true;
+        h.update(tab, hands, gear, items, 1.0f / 60.0f);
+        WeaponGrid::Input useFirst = in;
+        useFirst.stick = {-0.7f, -0.7f}; // the first item sits top left, like a page
+        useFirst.click = true;
+        const auto used = h.update(useFirst, hands, gear, items, 1.0f / 60.0f);
+        check(h.tab() == WeaponGrid::Tab::Items && used.useItem == 1, "RMB flips to ITEMS; a click uses the item pointed at", used.useItem);
+        check(itemLabel("Wallgreed Bandages (3)") == "Wallgreed Bandages" && itemLabel("Beer") == "Beer",
+              "pocket items lose the pack size in the grid", 0);
+        const auto nothing = h.update(let, hands, gear, items, 1.0f / 60.0f);
+        check(nothing.selectWeapon < 0 && nothing.equipGear.empty(), "letting go on the ITEMS tab takes nothing out", 0);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll HUD checks passed\n", g_failures);

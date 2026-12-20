@@ -65,6 +65,7 @@
 #include "ChaseCamera.h"
 #include "camera/CameraHandoff.h"
 #include "hud/DeathScreen.h"
+#include "hud/WeaponGrid.h"
 #include "hud/Popups.h"
 #include "hud/ScreenMoments.h"
 #include "water/BoatAudio.h"
@@ -430,6 +431,8 @@ bool writeRadioDemo(const std::string& path)
 //   --fire-at N --fire-for M   pull the trigger at frame N, holding it for M frames (default 1)
 //   --dummies                  stand a row of range dummies ahead at the start
 //   --wheel-at N               open the weapon wheel from frame N (for screenshots)
+//   --grid-at F [SLOT] [TAB]   hold the weapon grid open from frame F, pointing at SLOT (0 handguns, clockwise
+//                              to 7 throwables), TAB 1 = ITEMS; gives every weapon and a few pocket items first
 //   --orbit A D H              with --fly-at: put the fly camera D m from the player, A degrees round
 //                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
@@ -678,6 +681,9 @@ struct Options {
     bool bodyPanel = false;   // --body-panel: the body / pocket panel open
     bool nobody = false;      // --nobody: no body simulation
     long wheelAt = -1;
+    long gridAt = -1;   // --grid-at F SLOT TAB
+    int gridSlot = 6;
+    int gridTab = 0;
     int emote = -1;
     long emoteAt = -1;
     long phoneAt = -1, phoneRingAt = -1, phone911At = -1;
@@ -1123,6 +1129,12 @@ Options parseOptions(int argc, char** argv)
             o.emoteAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--wheel-at") && i + 1 < argc) {
             o.wheelAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--grid-at") && i + 1 < argc) {
+            o.gridAt = std::strtol(argv[++i], nullptr, 10);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.gridSlot = int(std::strtol(argv[++i], nullptr, 10));
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.gridTab = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--shove-at") && i + 2 < argc) {
             o.shoveAt = std::strtol(argv[++i], nullptr, 10);
             o.shoveStrength = std::strtof(argv[++i], nullptr);
@@ -2354,6 +2366,12 @@ int run(int argc, char** argv)
     // Killed or arrested: the cut, the slow motion, the red and grey, our own word (hud/DeathScreen.h).
     sandbox::hud::DeathScreen death;
     death.loadFonts();
+    // The weapon grid (hud/WeaponGrid.h) replaces the old ring on Tab.
+    sandbox::hud::WeaponGrid weaponGrid;
+    weaponGrid.loadFonts();
+    combatView.externalWheel = true;
+    std::vector<sandbox::hud::GearEntry> gridGear;   // Teo's equipment (gear::GearKit::wheelEntries() once it lands)
+    std::vector<sandbox::hud::ItemEntry> gridItems;  // pocket items, refreshed each frame
     bool wasDown = false, wasCuffed = false;
     sandbox::CinematicCamera cinema; // cutscene and scripted shots (mission `shot` steps)
     sandbox::CameraTrauma trauma;    // shake from blasts, collapses, crashes (every camera)
@@ -4347,7 +4365,60 @@ int run(int argc, char** argv)
             const bool chasingNow = !flying && (driving || boating);
             const glm::vec3 camPos = chasingNow ? chase.position() : follow.position();
             const glm::vec3 camDir = chasingNow ? chase.forward() : follow.forward();
+            // The weapon grid first: while it's up the weapons read nothing else.
+            sandbox::hud::WeaponGrid::Result gridPick;
+            {
+                if (opt.gridAt >= 0 && long(frame) == opt.gridAt - 1) {
+                    for (int w = 1; w < sandbox::combat::kWeaponCount; ++w)
+                        sim.combat().give(sandbox::combat::WeaponId(w), sandbox::combat::weaponInfo(sandbox::combat::WeaponId(w)).startAmmo);
+                    sim.body().stock(sandbox::body::ItemId::Bandage, 3);
+                    sim.body().stock(sandbox::body::ItemId::Painkillers, 2);
+                    sim.body().stock(sandbox::body::ItemId::Cigarettes, 20);
+                    sim.body().stock(sandbox::body::ItemId::ColdMedicine, 1);
+                    sim.body().stock(sandbox::body::ItemId::NicotinePatch, 4);
+                }
+                gridItems.clear();
+                for (const sandbox::body::ItemId it : sim.body().pocketItems())
+                    gridItems.push_back({int(it), sandbox::body::itemInfo(it).name, sim.body().pocketCount(it)});
+                const bool gridAllowed = !flying && frontEnd.playing() && !mapOpen && !death.active() && !emoteWheel.open() &&
+                                         sim.player().state() != sandbox::Player::State::Ragdoll;
+                const bool scripted = opt.gridAt >= 0 && frame >= opt.gridAt;
+                sandbox::hud::WeaponGrid::Input gi;
+                gi.held = gridAllowed && (window.isKeyDown(redline::Key::Tab) || scripted);
+                gi.mouse = window.mouseDelta();
+                if (window.gamepadConnected())
+                    gi.stick = window.padStick(true);
+                if (scripted) {
+                    const float ang = float(opt.gridSlot) * 3.14159265f / 4.0f;
+                    gi.stick = glm::vec2(std::sin(ang), -std::cos(ang));
+                    gi.switchTab = long(frame) == opt.gridAt + 1 && opt.gridTab == 1;
+                }
+                const float scroll = window.scrollDelta();
+                gi.cycle = (window.wasKeyPressed(redline::Key::E) || scroll < 0.0f) ? 1
+                           : (window.wasKeyPressed(redline::Key::Q) || scroll > 0.0f) ? -1 : 0;
+                gi.switchTab = gi.switchTab || window.wasMousePressed(redline::MouseButton::Right);
+                gi.click = window.wasMousePressed(redline::MouseButton::Left);
+                gi.drop = window.wasKeyPressed(redline::Key::X);
+                const float gridDt = std::clamp(rawDt, 0.0f, 0.25f);
+                gridPick = weaponGrid.update(gi, sandbox::hud::handsOf(sim.combat()), gridGear, gridItems, gridDt);
+                combatView.gridOpen = weaponGrid.open();
+            }
             in.combat = combatView.readInput(window, sim.combat(), !flying && !driving, !flying && driving, camPos, camDir);
+            if (gridPick.selectWeapon >= 0)
+                in.combat.select = gridPick.selectWeapon;
+            if (gridPick.useItem >= 0) {
+                const std::string said = sim.body().usePocket(sandbox::body::ItemId(gridPick.useItem));
+                if (!said.empty())
+                    popups.toasts.toast(sandbox::hud::ToastIcon::Health, sandbox::body::itemInfo(sandbox::body::ItemId(gridPick.useItem)).name, said);
+            }
+            if (gridPick.dropWeapon > 0 && !driving) {
+                // Thrown down a step ahead: it lands as a pickup anyone can grab.
+                const auto id = sandbox::combat::WeaponId(gridPick.dropWeapon);
+                const int rounds = sim.combat().take(id);
+                const glm::vec3 fwd = glm::normalize(glm::vec3(camDir.x, 0.0f, camDir.z) + glm::vec3(1e-4f, 0.0f, 0.0f));
+                sim.fight().dropWeapon(uint8_t(id), rounds, sim.player().feet() + glm::vec3(0.0f, 1.0f, 0.0f) + fwd * 0.4f,
+                                       fwd * 1.6f + glm::vec3(0.0f, 1.2f, 0.0f));
+            }
             if (opt.aim)
                 in.combat.aim = true;
             if (opt.fireAt >= 0 && frame >= opt.fireAt && frame < opt.fireAt + std::max(opt.fireFor, 1L)) {
@@ -4880,7 +4951,9 @@ int run(int argc, char** argv)
         if (long(frame) == opt.dieAt)
             sim.changeHealth(-1000.0f);
         if (!paused && !mapOpen) {
-            const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
+            // The weapon grid eases the world down to a tenth; the emote wheel to 0.3.
+            const bool slowWheel = emoteWheel.open() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
+            const float step = (slowWheel ? dt * 0.3f : dt) * weaponGrid.timeScale() * speed;
             sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
             if (frame == 3 && (opt.blackout >= 0 || opt.blow >= 0) && !sim.grid().substations().empty()) {
                 const int n = (opt.blow >= 0 ? opt.blow : opt.blackout) % int(sim.grid().substations().size());
@@ -6389,6 +6462,7 @@ int run(int argc, char** argv)
                 moments.landing(14.0f, 7.0f);
             }
             popups.draw(pf, renderer, size, popupsHidden);
+            weaponGrid.draw(renderer, size, sandbox::hud::handsOf(sim.combat()), gridGear, gridItems, settings.reduceMotion);
         }
         serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
@@ -6466,8 +6540,8 @@ int run(int argc, char** argv)
             moments.apply(renderer.screenEffects, settings.reduceMotion);
         if (!((flying && !shotCam) || warming || titleShot))
             death.screenEffects(renderer.screenEffects, settings.reduceMotion);
-        // The world behind the pause menu and its screens: heavily blurred, with a little colour fringing.
-        if (const float bd = frontEnd.backdrop(); bd > 0.0f && !titleShot) {
+        // The world behind the pause menu, its screens and the weapon grid: heavily blurred, with a little colour fringing.
+        if (const float bd = std::max(frontEnd.backdrop(), weaponGrid.backdrop()); bd > 0.0f && !titleShot) {
             renderer.screenEffects.backdrop = std::max(renderer.screenEffects.backdrop, bd);
             if (!settings.reduceMotion)
                 renderer.screenEffects.fringe = std::max(renderer.screenEffects.fringe, 0.12f * bd);
