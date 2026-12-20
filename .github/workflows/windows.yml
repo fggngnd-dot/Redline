@@ -35,7 +35,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: out/build/x64-release/bin/assets
-          key: assets-win-${{ hashFiles('assets/assets.txt', 'cmake/Assets.cmake', 'cmake/Voices.cmake') }}
+          key: assets-win-${{ hashFiles('assets/assets.txt', 'cmake/Assets.cmake') }}
           restore-keys: assets-win-
 
       # NVIDIA Streamline (DLSS): a 276 MB download from NVIDIA's GitHub,
@@ -204,15 +204,15 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
-            libgl-dev libxkbcommon-dev xvfb mesa-utils libgl1-mesa-dri espeak-ng
+            libgl-dev libxkbcommon-dev xvfb mesa-utils libgl1-mesa-dri
       - name: Cache downloaded assets
         uses: actions/cache@v4
         with:
           path: out/build/unix-release/bin/assets
-          key: assets-linux-${{ hashFiles('assets/assets.txt', 'cmake/Assets.cmake', 'cmake/Voices.cmake') }}
+          key: assets-linux-${{ hashFiles('assets/assets.txt', 'cmake/Assets.cmake') }}
           restore-keys: assets-linux-
       - name: Configure
-        run: cmake --preset unix-release -DREDLINE_DOWNLOAD_VOICES=OFF
+        run: cmake --preset unix-release
       - name: Build
         run: cmake --build out/build/unix-release
       - name: Headless checks

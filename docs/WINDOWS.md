@@ -148,7 +148,7 @@ and copy the console text into the chat.
 - [ ] Crash demo (`2-crash-demo.bat`): cars crumple, panels hang off, smoke rises.
 - [ ] Blackout (`3-blackout-night.bat`): the district's windows and street lights go out, then come back.
 - [ ] Police dog (`4-police-k9.bat`): hide, wait; the K9 unit arrives and the handler talks on the radio.
-- [ ] Police radio voice sounds natural (Piper voices); subtitles with **O**.
+- [ ] Police radio calls show as subtitles over real radio key-up, static and squelch (no synthetic voices); call log with **O**.
 - [ ] HUD (`5-hud-test.bat`): bars top left, stars and money top right, compass, minimap, edge glows, damage arrows.
 - [ ] Reflections: parked cars, shop windows and wet streets mirror the buildings and street around them (not just the sky). The dev menu (~) DEBUG > *Scene probe* turns it off to compare; the stats show "Reflection probe: N faces" and the GPU line a "reflection probe" time.
 - [ ] Full map (**M**): drag, zoom with the wheel, right-click for a waypoint.
