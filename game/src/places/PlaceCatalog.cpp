@@ -25,10 +25,10 @@ const PlaceInfo kPlaces[kPlaceCount] = {
      16.0f, 26.0f, 22.0f, 34.0f, 1, 0, 0},
     {PlaceId::SweetSpot, "Sweet Spot Batting Cages", "gold", PlaceKind::Business, {885.0f, 560.0f},
      24.0f, 34.0f, 26.0f, 40.0f, 1, 0, 0},
-    {PlaceId::BogeyBay, "Bogey Bay Mini Golf", "gold", PlaceKind::Business, {930.0f, 535.0f},
-     24.0f, 34.0f, 32.0f, 42.0f, 1, 0, 0},
-    {PlaceId::CheckPoint, "Check Point Chess Pavilion", "gold", PlaceKind::Business, {965.0f, 470.0f},
-     18.0f, 30.0f, 18.0f, 34.0f, 0, 0, 0},
+    {PlaceId::BogeyBay, "Bogey Bay Mini Golf", "gold", PlaceKind::Business, {870.0f, 520.0f},
+     22.5f, 44.0f, 31.5f, 52.0f, 1, 0, 0},
+    {PlaceId::CheckPoint, "Check Point Chess Pavilion", "jackson", PlaceKind::Business, {760.0f, 1150.0f},
+     16.0f, 40.0f, 16.0f, 40.0f, 0, 0, 0},
 };
 
 } // namespace
