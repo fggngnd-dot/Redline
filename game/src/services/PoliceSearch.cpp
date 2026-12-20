@@ -199,7 +199,9 @@ bool EmergencyServices::searchOrders(const Pedestrian& p, CrewState& cs, const P
         s.arrivedAt = -1.0f;
         s.hasTarget = false;
     }
-    if (!s.hasTarget || time - s.pickedAt > 40.0f || m_search.probabilityAt(s.target) <= 0.0f) {
+    // (Seen clear from afar on the way: pick another, unless nearly there: then go and look
+    // round the spot anyway, the corners a look from the street doesn't reach.)
+    if (!s.hasTarget || time - s.pickedAt > 40.0f || (m_search.probabilityAt(s.target) <= 0.0f && glm::length(s.target - me) > 12.0f)) {
         glm::vec2 t;
         if (!m_search.pick(p.id, me, t))
             return false; // nothing left to look at: the old search takes over

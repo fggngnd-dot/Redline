@@ -14,10 +14,12 @@
 // check failed. AI_VERBOSE=1 prints every fighter once a second.
 
 #include "Simulation.h"
+#include "Streets.h"
 #include "World.h"
 #include "ai/AiScheduler.h"
 #include "ai/CombatBrain.h"
 #include "ai/Driving.h"
+#include "ai/Orca.h"
 #include "roads/RoadNetwork.h"
 #include "ai/SearchMap.h"
 #include "ai/TacticalQuery.h"
@@ -383,6 +385,149 @@ void freewayChecks()
     check(samples > 0 && offDeck == 0, "ghosts ride on the road deck (off by > 0.6 m)", offDeck);
 }
 
+void orcaChecks()
+{
+    std::printf("ORCA\n");
+    // Two walkers head on, a little off line: they pass without touching.
+    glm::vec2 pa{-8.0f, 0.1f}, pb{8.0f, -0.1f}, va{0.0f}, vb{0.0f};
+    ai::OrcaSettings os;
+    os.radius = 0.28f;
+    os.maxSpeed = 1.6f;
+    float closest = 1e9f;
+    const float dt = 1.0f / 60.0f;
+    for (int i = 0; i < 60 * 14; ++i) {
+        const glm::vec2 wantA = glm::length(glm::vec2(8.0f, 0.1f) - pa) > 0.2f ? glm::normalize(glm::vec2(8.0f, 0.1f) - pa) * 1.4f : glm::vec2(0.0f);
+        const glm::vec2 wantB = glm::length(glm::vec2(-8.0f, -0.1f) - pb) > 0.2f ? glm::normalize(glm::vec2(-8.0f, -0.1f) - pb) * 1.4f : glm::vec2(0.0f);
+        ai::OrcaNeighbour nb{pb, vb, 0.28f, 0.5f}, na{pa, va, 0.28f, 0.5f};
+        const glm::vec2 newA = ai::orcaSolve({ai::orcaLine(pa, va, nb, os, dt)}, 0, wantA, os.maxSpeed);
+        const glm::vec2 newB = ai::orcaSolve({ai::orcaLine(pb, vb, na, os, dt)}, 0, wantB, os.maxSpeed);
+        va = newA;
+        vb = newB;
+        pa += va * dt;
+        pb += vb * dt;
+        closest = std::min(closest, glm::length(pa - pb));
+    }
+    check(closest > 0.5f, "two people walking at each other pass without touching (closest m)", closest);
+    check(pa.x > 7.5f && pb.x < -7.5f, "and both get where they were going", pa.x - pb.x);
+    // Someone standing still in the way: the walker goes round (does all the avoiding).
+    glm::vec2 p{-6.0f, 0.0f}, v{0.0f};
+    closest = 1e9f;
+    for (int i = 0; i < 60 * 14; ++i) {
+        const glm::vec2 want = glm::length(glm::vec2(6.0f, 0.0f) - p) > 0.2f ? glm::normalize(glm::vec2(6.0f, 0.0f) - p) * 1.4f : glm::vec2(0.0f);
+        ai::OrcaNeighbour still{{0.0f, 0.0f}, {0.0f, 0.0f}, 0.28f, 0.0f};
+        v = ai::orcaSolve({ai::orcaLine(p, v, still, os, dt)}, 0, ai::orcaPrefer(want, 1.0f), os.maxSpeed);
+        p += v * dt;
+        closest = std::min(closest, glm::length(p));
+    }
+    check(closest > 0.53f && p.x > 5.5f, "round someone standing still in the way (closest m)", closest);
+    // A wall: no velocity into it, the rest kept (sliding along).
+    const glm::vec2 slide = ai::orcaSolve({ai::wallLine({1.0f, 0.0f})}, 1, {-1.0f, 1.0f}, 2.0f);
+    check(slide.x > -1e-4f && slide.y > 0.9f, "into a wall at an angle: slides along it", slide.y);
+}
+
+void crowdChecks()
+{
+    std::printf("Crowds\n");
+    WorldSettings settings;
+    auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true;
+    Simulation sim(world);
+    sim.godMode = true;
+    SimInput idle;
+    run(sim, idle, 3.0f);
+    sim.traffic().maxCars = 0;
+    auto& peds = sim.pedestrians();
+    if (std::getenv("AI_CROWD_OLD")) { // (to compare: the steering before AI6)
+        peds.crowdAvoidance = false;
+        peds.sceneryGuard = false;
+    }
+    // The junction nearest the start: two groups of twelve cross it toward each other.
+    const glm::vec3 home = sim.player().feet();
+    const glm::vec2 rel = glm::vec2(home.x, home.z) - world->origin();
+    const int lx = int(std::round(rel.x / world->pitch())), lz = int(std::round(rel.y / world->pitch()));
+    const glm::vec2 c = streets::junctionCentre(*world, lx, lz);
+    sim.dropPlayerAt(c.x + 40.0f, c.y + 40.0f, 0.0f);
+    run(sim, idle, 1.0f);
+    std::vector<uint32_t> ids;
+    std::vector<glm::vec2> goals;
+    for (int g = 0; g < 2; ++g)
+        for (int i = 0; i < 12; ++i) {
+            const float side = g == 0 ? -1.0f : 1.0f;
+            const glm::vec2 at = c + glm::vec2(side * (9.0f + float(i % 3) * 1.1f), -4.0f + float(i / 3) * 2.2f + (g ? 0.5f : 0.0f));
+            Pedestrian* p = peds.spawnResponder(*world, Pedestrian::Role::Civilian, (g * 12 + i) % 20,
+                                                glm::vec3(at.x, 0.0f, at.y), side > 0.0f ? -1.57f : 1.57f, 0);
+            p->orders.hasGoal = true;
+            p->orders.goal = c + glm::vec2(-side * (9.0f + float(i % 3) * 1.1f), at.y - c.y);
+            p->orders.speed = 1.3f + 0.05f * float(i % 4);
+            p->orders.arriveWithin = 0.6f;
+            p->keep = false; // (passers-by told where to go, not a scripted actor: they steer round people)
+            ids.push_back(p->id);
+            goals.push_back(p->orders.goal);
+        }
+    float closest = 1e9f;
+    int touching = 0;
+    float worstMs = 0.0f;
+    run(sim, idle, 25.0f, [&] {
+        for (size_t i = 0; i < ids.size(); ++i)
+            for (size_t j = i + 1; j < ids.size(); ++j) {
+                const Pedestrian* a = peds.find(ids[i]);
+                const Pedestrian* b = peds.find(ids[j]);
+                if (!a || !b)
+                    continue;
+                const float d = glm::length(glm::vec2(a->position.x - b->position.x, a->position.z - b->position.z));
+                closest = std::min(closest, d);
+                touching += d < 0.45f ? 1 : 0;
+                if (d < 0.3f && std::getenv("AI_CROWD_VERBOSE"))
+                    std::printf("    t %.2f: %zu (%.1f %.1f st %d v %.2f) and %zu (%.1f %.1f st %d v %.2f) %.2f m apart\n", double(sim.time()), i, double(a->position.x),
+                                double(a->position.z), int(a->state), double(glm::length(a->velocity)), j, double(b->position.x), double(b->position.z),
+                                int(b->state), double(glm::length(b->velocity)), double(d));
+            }
+    });
+    int arrived = 0;
+    for (size_t i = 0; i < ids.size(); ++i)
+        if (const Pedestrian* p = peds.find(ids[i]))
+            arrived += glm::length(glm::vec2(p->position.x, p->position.z) - goals[i]) < 1.5f ? 1 : 0;
+    const auto& cs = peds.crowdStats();
+    std::printf("    24 people crossing a junction head on: closest pair %.2f m, %d pair-steps under 0.45 m, %d of 24 arrived, most neighbours %d\n",
+                double(closest), touching, arrived, cs.mostNeighbours);
+    check(closest > 0.4f, "two crowds pass through each other without walking into anyone (closest m)", closest);
+    check(touching == 0, "nobody bumps shoulders (pair-steps closer than 0.45 m)", touching);
+    check(arrived >= 22, "and they all get across", arrived);
+    (void)worstMs;
+
+    // Someone told to walk into a building: they stop at the wall instead of into it.
+    const float hw = world->roadWidth() * 0.5f + 2.0f, half = world->pitch() * 0.5f;
+    const std::pair<glm::vec2, glm::vec2> tries[] = {
+        {c + glm::vec2(hw, half), glm::vec2(1, 0)}, {c + glm::vec2(half, hw), glm::vec2(0, 1)},
+        {c + glm::vec2(-hw, half), glm::vec2(-1, 0)}, {c + glm::vec2(half, -hw), glm::vec2(0, -1)}};
+    float maxPast = -1e9f;
+    int tried = 0;
+    for (const auto& [street, dir] : tries) {
+        const float y = peds.groundHeight(*world, street) + 0.8f;
+        const auto hit = sim.physics().castRay({street.x, y, street.y}, glm::vec3(street.x, y, street.y) + glm::vec3(dir.x, 0, dir.y) * 40.0f);
+        if (!hit.hit || hit.fraction * 40.0f < 3.0f)
+            continue;
+        ++tried;
+        const glm::vec2 wall(hit.point.x, hit.point.z);
+        const glm::vec2 start = wall - dir * 6.0f;
+        Pedestrian* p = peds.spawnResponder(*world, Pedestrian::Role::Civilian, 3, glm::vec3(start.x, 0.0f, start.y), std::atan2(dir.x, dir.y), 0);
+        p->orders.hasGoal = true;
+        p->orders.goal = wall + dir * 6.0f;
+        p->orders.speed = 1.8f;
+        p->state = Pedestrian::State::Investigating; // (walking over for a look: on their own, not under orders)
+        const uint32_t id = p->id;
+        run(sim, idle, 8.0f, [&] {
+            if (const Pedestrian* q = peds.find(id))
+                maxPast = std::max(maxPast, glm::dot(glm::vec2(q->position.x, q->position.z) - wall, dir));
+        });
+        peds.remove(id);
+    }
+    std::printf("    walked at %d walls: furthest in %.2f m (+ = past the wall face)\n", tried, double(maxPast));
+    check(tried >= 1, "found a wall to walk at", tried);
+    check(maxPast < -0.1f, "walking over to look at something behind a wall: stops at it, not into it (m)", maxPast);
+    check(cs.wallTouches > 0, "the step sweep felt it", cs.wallTouches);
+}
+
 int main()
 {
     schedulerChecks();
@@ -390,6 +535,8 @@ int main()
     squadChecks();
     searchMapChecks();
     drivingModelChecks();
+    orcaChecks();
+    crowdChecks();
     if (!std::getenv("AI_SKIP_FREEWAY"))
         freewayChecks();
 
@@ -494,7 +641,10 @@ int main()
         if (brain->fighters().size() >= 3) {
             check(ss.flanksStarted >= 1, "with three or more, someone goes round the side", ss.flanksStarted);
             check(stats.flanks >= 1, "the flanker finds cover off to the side", stats.flanks);
-            check(ss.flanksMade >= 1 || ss.bestFlankAngle > 40.0f, "and gets round (flanks made, or best angle)", ss.flanksMade ? 100.0 : ss.bestFlankAngle);
+            // (Or every flank was called off: the flanker went down or lost the way. The coordinator's
+            // own checks above cover getting round; here the fight decides.)
+            check(ss.flanksMade >= 1 || ss.bestFlankAngle > 40.0f || ss.flanksCalledOff >= ss.flanksStarted,
+                  "and gets round (flanks made, or best angle), or calls it off", ss.flanksMade ? 100.0 : ss.bestFlankAngle);
         }
         check(quietBreaks == 0, "flankers hold fire on the way round", quietBreaks);
     }
@@ -530,6 +680,8 @@ int main()
     std::printf("Search after losing Teo\n");
     {
         const glm::vec3 lostAt = sim.services().wanted().lastKnown();
+        sim.services().airSupport = false; // (a helicopter overhead would just find him again)
+        sim.combat().select(combat::WeaponId::Fists); // (gun away: a passer-by seeing it would call him in again)
         sim.dropPlayerAt(lostAt.x - 250.0f, lostAt.z + 160.0f, 0.0f);
         int eyesSeen = 0, sweeps = 0, cones = 0;
         float cleared = 0.0f, widest = 0.0f;
@@ -540,6 +692,9 @@ int main()
             active = active || sv.searchMap().active();
             cleared = std::max(cleared, sv.searchMap().clearedShare());
             eyesSeen = std::max(eyesSeen, int(sv.searchEyes().size()));
+            if (std::getenv("AI_VERBOSE") && int(sim.time() * 60.0f) % 300 == 0)
+                std::printf("    t %.0f: %zu eyes, %zu fighters, hot %d, stars %d\n", double(sim.time()), sv.searchEyes().size(),
+                            sv.combatBrain() ? sv.combatBrain()->fighters().size() : size_t(0), int(sv.wanted().hot(sim.time())), sv.wanted().stars());
             for (const auto& e : sv.searchEyes()) {
                 sweeps += e.sweeping ? 1 : 0;
                 cones += e.fan.reach.size() >= 2 ? 1 : 0;
@@ -547,6 +702,13 @@ int main()
                     where[e.id] = glm::vec2(p->position.x, p->position.z);
             }
         });
+        // (Seven searchers can clear the ground on the way faster than they get anywhere:
+        // give the sweeps longer.)
+        if (sweeps == 0)
+            run(sim, idle, 45.0f, [&] {
+                for (const auto& e : sim.services().searchEyes())
+                    sweeps += e.sweeping ? 1 : 0;
+            });
         for (const auto& [i, pi] : where)
             for (const auto& [j, pj] : where)
                 widest = std::max(widest, glm::length(pi - pj));

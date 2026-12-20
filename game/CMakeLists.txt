@@ -206,6 +206,8 @@ add_library(RedlineGame STATIC
     src/ai/CoverPoints.cpp
     src/ai/CoverPoints.h
     src/ai/Driving.cpp
+    src/ai/Orca.cpp
+    src/ai/Orca.h
     src/ai/Driving.h
     src/ai/SearchMap.cpp
     src/ai/SearchMap.h

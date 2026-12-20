@@ -2,6 +2,7 @@
 #include "motion/Hands.h"
 #include "AmbientScene.h"
 #include "Random.h"
+#include "ai/Orca.h"
 #include "damage/WoundPoses.h"
 #include "gore/GoreSettings.h"
 
@@ -248,6 +249,13 @@ PedestrianSystem::PedestrianSystem(PhysicsWorld& physics) : m_physics(physics)
 {
     for (size_t i = 0; i < sizeof(kRigHeights) / sizeof(kRigHeights[0]); ++i)
         m_rigs.push_back(std::make_unique<HumanoidRig>(kRigHeights[i], kRigMasses[i]));
+    // REDLINE_OLD_CROWDS=1: the steering from before AI6 (to compare).
+    if (std::getenv("REDLINE_OLD_CROWDS"))
+        crowdAvoidance = sceneryGuard = false;
+    if (std::getenv("REDLINE_NO_ORCA"))
+        crowdAvoidance = false;
+    if (std::getenv("REDLINE_NO_GUARD"))
+        sceneryGuard = false;
 }
 
 PedestrianSystem::~PedestrianSystem() { clear(); }
@@ -1157,6 +1165,21 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
     }
 
+    // Who is where (3 m cells), for steering round each other.
+    constexpr float kCell = 3.0f;
+    auto cellKey = [](int cx, int cz) { return (uint64_t(uint32_t(cx)) << 32) | uint64_t(uint32_t(cz)); };
+    for (auto& [key, list] : m_cells)
+        list.clear();
+    for (auto& pp : m_people)
+        if (onFoot(pp->state) && !pp->hidden)
+            m_cells[cellKey(int(std::floor(pp->position.x / kCell)), int(std::floor(pp->position.z / kCell)))].push_back(pp.get());
+    m_crowd.orcaSolves = m_crowd.sweeps = 0;
+    std::vector<ai::OrcaLine> orcaLines;
+    std::vector<std::pair<float, const Pedestrian*>> near;
+    auto movingState = [](const Pedestrian& o) {
+        return o.state == S::Walking || o.state == S::Crossing || o.state == S::Fleeing || o.state == S::Responding || o.state == S::Investigating;
+    };
+
     // Each person.
     for (auto& pp : m_people) {
         Pedestrian& p = *pp;
@@ -1696,11 +1719,31 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             if (p.avoidFor > 0.0f && glm::dot(p.avoid, dir) > 0.0f)
                 want = p.avoid * wantLen;
         }
+        // The people around them (3 m cells round them).
+        near.clear();
+        {
+            const int cx = int(std::floor(pos.x / kCell)), cz = int(std::floor(pos.y / kCell));
+            for (int dz = -1; dz <= 1; ++dz)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const auto it = m_cells.find(cellKey(cx + dx, cz + dz));
+                    if (it == m_cells.end())
+                        continue;
+                    for (const Pedestrian* o : it->second) {
+                        if (o == &p)
+                            continue;
+                        const glm::vec2 d = glm::vec2(o->position.x, o->position.z) - pos;
+                        const float dd = glm::dot(d, d);
+                        if (dd < 3.5f * 3.5f)
+                            near.push_back({dd, o});
+                    }
+                }
+        }
         // Keep a little room from the people around them.
         if (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing ||
             ((p.state == S::Responding || p.state == S::Investigating || p.state == S::Watching) && glm::length(want) > 0.3f)) {
-            for (const auto& o : m_people) {
-                if (o.get() == &p || !onFoot(o->state) || o->hidden)
+            for (const auto& [dd, oc] : near) {
+                Pedestrian* o = const_cast<Pedestrian*>(oc);
+                if (!onFoot(o->state) || o->hidden)
                     continue;
                 const glm::vec2 d = pos - glm::vec2(o->position.x, o->position.z);
                 const float len = glm::length(d);
@@ -1718,7 +1761,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                         continue;
                     }
                 }
-                if (len < 0.85f && len > 1e-3f)
+                if ((!crowdAvoidance || p.role != Pedestrian::Role::Civilian) && len < 0.85f && len > 1e-3f)
                     want += d / len * (0.85f - len) * 2.5f;
             }
         }
@@ -1740,6 +1783,64 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     continue; // not heading into its side
                 want += car.forward * ((along >= 0.0f ? 1.0f : -1.0f) * glm::length(want) * 1.4f);
             }
+        // Through the crowd: the velocity nearest the one they want that keeps clear of everyone
+        // near for the next two seconds (ORCA), and never into a wall they're against. Only
+        // where it can be seen: further out the plain shove above is enough.
+        p.wallFor = std::max(0.0f, p.wallFor - dt);
+        // Arriving: someone a step or two from where they're going (a scenario point by a
+        // shop window, a patient, the hospital doors, a crew's job) goes the last of the way
+        // as told: no steering round people there, no stopping short of the wall.
+        const float toGoal = (p.state == S::Responding || p.state == S::Investigating) && p.orders.hasGoal ? glm::length(p.orders.goal - pos) : 1e9f;
+        const bool arriving = (p.toPoint && glm::length(p.pointAt - pos) < 1.2f) || toGoal < 2.5f;
+        const bool lastStep = (p.toPoint && glm::length(p.pointAt - pos) < 0.8f) || toGoal < 0.8f;
+        // (Near the camera or the player: the game's view point can trail the player.)
+        const glm::vec3 fromView = p.position - m_viewPoint;
+        const glm::vec2 fromCentre = pos - c;
+        const float viewDistSq = std::min(glm::dot(fromView, fromView), glm::dot(fromCentre, fromCentre));
+        // (Civilians: police, paramedics and firefighters on a job go straight through, as before,
+        // and people make way for them.)
+        // (Not on a crosswalk: there they keep going, as people do, rather than slow in the road.)
+        // (Nor anyone a mission or a job has placed and walks about, `keep`: they go exactly
+        // where the script sends them.)
+        if (crowdAvoidance && p.role == Pedestrian::Role::Civilian && movingState(p) && p.state != S::Crossing && !lastStep &&
+            !(p.keep && p.state == S::Responding) && p.stagger <= 0.0f && p.seatHeight < 0.0f && glm::length(want) > 0.05f &&
+            viewDistSq < 90.0f * 90.0f) {
+            orcaLines.clear();
+            size_t walls = 0;
+            if (p.wallFor > 0.0f) {
+                orcaLines.push_back(ai::wallLine(p.wallNormal));
+                walls = 1;
+            }
+            std::sort(near.begin(), near.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+            ai::OrcaSettings os;
+            os.radius = 0.28f;
+            os.horizon = p.state == S::Fleeing ? 1.0f : 2.0f;
+            const float wantLen = glm::length(want);
+            os.maxSpeed = std::max(wantLen * 1.15f, 0.6f);
+            int used = 0;
+            for (const auto& [dd, o] : near) {
+                if (used >= 10 || !onFoot(o->state) || o->hidden)
+                    continue;
+                // Friends walking together keep their own spacing (Pedestrian::follow).
+                if (o->follow == p.id || p.follow == o->id || (p.follow && o->follow == p.follow))
+                    continue;
+                ai::OrcaNeighbour n;
+                n.position = {o->position.x, o->position.z};
+                n.velocity = o->velocity;
+                n.radius = o->dog ? 0.22f : 0.28f;
+                // A walker steering too shares the job; someone standing about, sitting or busy doesn't.
+                n.share = movingState(*o) && glm::length(o->velocity) > 0.1f && o->role == Pedestrian::Role::Civilian ? 0.5f : 0.0f;
+                orcaLines.push_back(ai::orcaLine(pos, p.velocity, n, os, dt));
+                ++used;
+            }
+            m_crowd.mostNeighbours = std::max(m_crowd.mostNeighbours, used);
+            if (orcaLines.size() > walls) {
+                // (Each person has a side they pass people on, by their seed: mostly the right.)
+                const float passSide = (p.seed % 5u) == 0u ? -1.0f : 1.0f;
+                want = ai::orcaSolve(orcaLines, walls, ai::orcaPrefer(want, passSide), os.maxSpeed);
+                ++m_crowd.orcaSolves;
+            }
+        }
         // Knocked back by a hit: carried along by it for a moment, still facing the same way.
         if (p.stagger > 0.0f) {
             const float k = std::clamp(p.stagger / 0.55f, 0.0f, 1.0f);
@@ -1755,6 +1856,38 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         const glm::vec2 dv = want - p.velocity;
         const float dvl = glm::length(dv);
         p.velocity += dvl > accel * dt ? dv / dvl * accel * dt : dv;
+        // Never into the scenery: sweep the step ahead (waist high), and slide along whatever's there.
+        // (People going about on their own: anyone under orders, a crew on a job, police in a
+        // fight, paramedics, goes exactly where they're sent, as before.)
+        const bool ownWay = p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing || p.state == S::Investigating;
+        if (sceneryGuard && ownWay && !arriving && p.seatHeight < 0.0f && !p.stationed && p.raised == 0.0f && p.stagger <= 0.0f) {
+            const float vLen = glm::length(p.velocity);
+            const uint32_t every = viewDistSq < 50.0f * 50.0f ? 2u : 6u;
+            if (vLen > 0.05f && (m_poseTick + p.id) % every == 0u) {
+                const glm::vec2 dir = p.velocity / vLen;
+                const float reach = 0.12f + vLen * (dt * float(every) + 0.15f);
+                const glm::vec3 from(pos.x, p.position.y + 0.8f, pos.y);
+                glm::vec3 n(0.0f, 1.0f, 0.0f);
+                ++m_crowd.sweeps;
+                const float f = m_physics.sphereCast(from, from + glm::vec3(dir.x, 0.0f, dir.y) * reach, 0.27f, true, &n);
+                const glm::vec2 nFlat(n.x, n.z);
+                if (f < 1.0f && glm::length(nFlat) > 0.35f && n.y < 0.7f) {
+                    p.wallNormal = glm::normalize(nFlat);
+                    p.wallFor = 0.35f;
+                    ++m_crowd.wallTouches;
+                    if (f <= 0.0f) {
+                        // Already into it (spawned there, or shoved): ease back out.
+                        p.position.x += p.wallNormal.x * 0.4f * dt;
+                        p.position.z += p.wallNormal.y * 0.4f * dt;
+                    }
+                }
+            }
+            if (p.wallFor > 0.0f) {
+                const float into = glm::dot(p.velocity, p.wallNormal);
+                if (into < 0.0f)
+                    p.velocity -= into * p.wallNormal;
+            }
+        }
         p.position.x += p.velocity.x * dt;
         p.position.z += p.velocity.y * dt;
         const float ground = (p.stationed ? p.post.y : groundY(w, {p.position.x, p.position.z})) + p.raised;

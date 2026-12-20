@@ -178,6 +178,8 @@ struct Pedestrian {
     glm::vec2 velocity{0.0f};
     glm::vec2 avoid{0.0f};       // a sidestep round a lamp post, bin, tree or wall corner seen just ahead
     float avoidFor = 0.0f;       // seconds the sidestep holds
+    glm::vec2 wallNormal{0.0f};  // a wall, post or bin they're right up against (its outward normal)
+    float wallFor = 0.0f;        // seconds that still holds (no walking into it)
     float walkSpeed = 1.35f;
     float inset = 2.8f;        // how far from the kerb they like to walk
     LocomotionState loco;
@@ -341,6 +343,22 @@ public:
     void clear();
     // Animation LOD: people far from the camera have their pose worked out
     bool avoidScenery = true; // step round posts, bins, trees and walls seen ahead
+    // People walking past each other and through crowds steer with ORCA
+    // (ai/Orca.h): each picks the velocity nearest the one they want that keeps
+    // them clear of everyone near for the next two seconds. Off: the old shove
+    // apart once they're within 0.85 m.
+    bool crowdAvoidance = true;
+    // A short sphere sweep along each walker's step: they never walk into a wall,
+    // post or bin, they slide along it (every 2nd step near the camera, every 6th
+    // further out, none past `range`).
+    bool sceneryGuard = true;
+    struct CrowdStats {
+        int orcaSolves = 0;       // this step
+        int sweeps = 0;           // this step
+        int wallTouches = 0;      // so far: sweeps that found something in the way
+        int mostNeighbours = 0;   // so far
+    };
+    const CrowdStats& crowdStats() const { return m_crowd; }
     // less often (every 2nd step beyond animationLodNear metres, every 4th
     // beyond animationLodFar), sliding along with their feet in between.
     bool animationLod = true;
@@ -497,6 +515,9 @@ private:
     glm::vec3 m_viewPoint{0.0f};
     bool m_hasViewPoint = false;
     uint32_t m_poseTick = 0;
+    CrowdStats m_crowd;
+    // Who is where, by 3 m cell (rebuilt each step), for ORCA neighbours.
+    std::unordered_map<uint64_t, std::vector<Pedestrian*>> m_cells;
     void spawnAround(const World& world, const glm::vec3& centre, bool initial);
     void chooseNext(const World& world, Pedestrian& p, const glm::vec3* awayFrom);
     void react(Pedestrian& p, const Disturbance& d, float dist);
