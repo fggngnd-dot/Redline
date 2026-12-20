@@ -1,0 +1,153 @@
+# Job: Hook & Crook Recovery repo orders (gigs/Repo.h), out of the Cragmore yard.
+#
+# Walking into the yard opens the clipboard of orders; each is a rolled run of
+# this mission: the car (repo.model, repo.paint), the owner, the lender, home
+# and work (roll.where: 1 at home, 2 at work) and the owner's temper
+# (roll.temper). Started without an order (dev menu, checks) it rolls its own.
+#
+# Teo takes the yard's rollback, backs the deck up to the car and winches it
+# on (`winch`). If the owner comes out and objects, that's a breach of the
+# peace: real agents have to stop and leave. Teo can leave and come back at
+# night, talk them into paying up (half pay, no tow), or hook it anyway
+# (a crime: the cops get called). The car goes back to the yard (`unload`).
+
+mission repo
+title "Repo order"
+kind job
+giver "Hook & Crook Recovery"
+blurb "Behind on payments? Not for long."
+requires done.out
+repeatable
+start office 4
+board "Hook & Crook Recovery"
+word car "the car"
+word lender "the lender"
+word owed "the past due"
+word items "a gym bag and a baby seat"
+word months "four"
+
+cast dot "Dot (dispatch)" voice 6
+cast teo "Teo" voice 1
+cast owner random voice random
+
+marker yard place "24/7 Cragmore Recovery" kerb
+marker office near yard 0 6
+marker truckspot near yard 14 -2
+marker lot near yard -16 6
+marker home random home from yard within 500 2200 kerb
+marker homecar near home 7 0
+marker homedoor near home 0 6
+marker work random shop from home within 300 1500 kerb
+marker workcar near work 9 0
+marker workdoor near work 0 6
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+if repo.file == 0
+  # No order: roll one here (a sedan, model 0).
+  roll where 2
+  roll temper 3
+  set repo.model 0
+  set repo.paint 3
+  set repo.pay 250
+  say dot phone "Got one for you. {owner}, four months behind. Car's at {home} or at work, {work}. Truck's out front."
+else
+  say dot phone "{owner}. {car}. {months} months behind with {lender}, {owed} past due."
+  say dot phone "Sleeps at {home}, works at {work}. Truck's out front. Be nice, be quick."
+end
+wait_talk
+car truck tow at truckspot
+objective "Get in the rollback"
+enter truck
+checkpoint truck
+
+if roll.where == 1
+  car target $repo.model at homecar paint $repo.paint
+  objective "Find {car} at {home}"
+  reach homecar in truck 25
+else
+  car target $repo.model at workcar paint $repo.paint
+  objective "Find {car} at {work}"
+  reach workcar in truck 25
+end
+
+# Does the owner come out? At night only the angry ones do; by day, most.
+set repo.seen 0
+if gig.night == 0 and roll.temper >= 2
+  set repo.seen 1
+end
+if roll.temper == 3
+  set repo.seen 1
+end
+
+if repo.seen == 1
+  if roll.where == 1
+    actor owner random at homedoor 180
+  else
+    actor owner random at workdoor 180
+  end
+  say owner "Hey! HEY! That's my car! What are you doing?"
+  say teo "Repo. {lender} sent me. You're behind."
+  say owner "I'm not giving you my car. Get off my property!"
+  wait_talk
+  choice peace "The owner objects. That's a breach of the peace." 10 1
+    option leave "Leave, come back tonight"
+    option talk "Talk it through"
+    option force "Hook it anyway"
+  if choice.peace == leave
+    say teo "Alright. I'm going. Have a good one."
+    say owner "Yeah, you better go!"
+    wait_talk
+    objective "Come back after dark"
+    fade out
+    wait 1.5
+    time 3
+    vanish owner
+    fade in
+    say teo "Lights are off. Let's do this quiet."
+  elif choice.peace == talk
+    say teo "Look. Call {lender}. Make a payment today and I drive away with nothing on the deck."
+    if roll.temper == 1
+      say owner "...Fine. Fine! I'm calling. Don't touch it."
+      wait_talk
+      wait 4
+      say dot phone "Lender says they paid the past due. Stand down. Half pay for the trip, sorry."
+      cash 125
+      set gig.mood 1
+      log "Repo: {owner} paid up in the driveway. No tow."
+      wait_talk
+      pass
+    end
+    say owner "I'm not calling nobody. Get out of here!"
+    wait_talk
+    say teo "Have it your way."
+    wanted 1
+    if roll.temper == 3
+      fight owner
+    end
+  else
+    say teo "Should've made the payments."
+    log "Repo: hooked {owner}'s car with them standing there. A breach of the peace."
+    wanted 1
+    if roll.temper == 3
+      fight owner
+    end
+  end
+end
+
+objective "Back the deck up to {car} and winch it on"
+winch target truck
+say teo "Hooked. Let's go."
+log "Repo condition report: {car}. Inside: {items}. Bagged and tagged."
+if repo.seen == 1
+  objective "Lose the cops"
+  lose_cops
+end
+objective "Take it to the yard"
+reach lot in truck 12 stop
+unload truck at lot
+say dot phone "Got it on the camera. Nice work. Paperwork's on your seat."
+cash repo.pay
+add standing.repo 1
+wait_talk
+pass

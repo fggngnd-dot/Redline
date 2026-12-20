@@ -177,6 +177,7 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         else if (w == "repeatable") { isStep = false; m.repeatable = true; }
         else if (w == "app") { isStep = false; if (need(2)) m.app = arg(1); }
         else if (w == "board") { isStep = false; if (need(2)) m.board = arg(1); }
+        else if (w == "word") { isStep = false; if (need(3)) m.words[arg(1)] = arg(2); }
         else if (w == "weight") {
             isStep = false;
             if (need(2)) {
@@ -312,11 +313,18 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
             s.op = Op::Car;
             if (need(5)) {
                 s.a = arg(1);
-                whole(arg(2), s.n);
+                if (arg(2) == "tow")
+                    s.n = -2; // the rollback (Livery::TowTruck), found when it's spawned
+                else if (!arg(2).empty() && arg(2)[0] == '$')
+                    s.c = arg(2).substr(1); // the model in a story flag (a repo order's car)
+                else
+                    whole(arg(2), s.n);
                 s.b = arg(4);
                 s.x = 1e9f; // no heading: along the kerb
                 for (size_t i = 5; i < t.size(); ++i) {
-                    if (arg(i) == "paint")
+                    if (arg(i) == "paint" && i + 1 < t.size() && !arg(i + 1).empty() && arg(i + 1)[0] == '$')
+                        s.d = arg(++i).substr(1);
+                    else if (arg(i) == "paint")
                         whole(arg(++i), s.m);
                     else
                         number(arg(i), s.x);
@@ -392,6 +400,18 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         } else if (w == "scrap") { s.op = Op::Scrap; if (need(2)) s.a = arg(1); }
         else if (w == "vanish") { s.op = Op::Vanish; if (need(2)) s.a = arg(1); }
         else if (w == "escort") { s.op = Op::Escort; if (need(2)) s.a = arg(1); }
+        else if (w == "winch") { s.op = Op::Winch; if (need(3)) { s.a = arg(1); s.b = arg(2); } }
+        else if (w == "unload") {
+            // unload <truck> at <marker> [heading]
+            s.op = Op::Unload;
+            if (need(4)) {
+                s.a = arg(1);
+                s.b = arg(3);
+                s.x = 1e9f;
+                if (t.size() > 4)
+                    number(arg(4), s.x);
+            }
+        }
         else if (w == "shoot") {
             s.op = Op::Shoot;
             if (need(2))

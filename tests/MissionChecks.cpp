@@ -16,6 +16,8 @@
 #include "Simulation.h"
 #include "World.h"
 #include "gigs/Bounty.h"
+#include "gigs/Repo.h"
+#include "CarModels.h"
 #include "gigs/GigBoard.h"
 #include "map/MapRoute.h"
 #include "places/PlaceSystem.h"
@@ -437,7 +439,9 @@ pass
                           "lyft_eater",        "lyft_underage",   "lyft_stakeout",   "lyft_fan",      "lyft_granny",
                           "lyft_off_duty",
                           // DoorDosh and Amazoom Flex variations (14_*)
-                          "dash_double",       "dash_wrong_door", "amazoom_pirate"};
+                          "dash_double",       "dash_wrong_door", "amazoom_pirate",
+                          // Hook & Crook Recovery (22_repo): once per answer to an owner who objects
+                          "repo"};
     const char* onlyJob = std::getenv("MISSION_JOB"); // (one job while writing it)
     for (const char* job : jobs) {
         if (onlyJob && std::string(job) != onlyJob)
@@ -445,6 +449,7 @@ pass
         const bool rider = (std::string(job).rfind("lyft_", 0) == 0 && std::string(job) != "lyft_ride") ||
                            std::string(job).rfind("dash_", 0) == 0 && std::string(job) != "dash_food" ||
                            std::string(job) == "amazoom_pirate"; // the variations: once per answer
+        const bool repo = std::string(job) == "repo";
         std::printf("Playing \"%s\" a few times\n", job);
         Simulation sim(world);
         sim.godMode = true;
@@ -473,7 +478,7 @@ pass
                 story.erase(k);
             board.finish(passed, q, gctx);
         };
-        const int runs = std::string(job) == "bail_skip" ? 9 : std::string(job) == "mabel" || rider ? 2 : 3;
+        const int runs = std::string(job) == "bail_skip" ? 9 : repo ? 6 : std::string(job) == "mabel" || rider ? 2 : 3;
         std::vector<glm::vec2> firstMarkers;
         std::set<int> nerves;
         bool allPassed = true, braces = false, placesDiffer = false;
@@ -481,6 +486,8 @@ pass
             if (std::string(job) == "mabel")
                 story.erase("done.mabel");
             story.set("gig.comfort", run == 0 ? 95 : 40); // a smooth ride, then a rough one
+            if (repo)
+                story.set("gig.night", run % 2); // by day the owners come out; at night only the angry ones
             story.set("gig.spills", run == 0 ? 0 : 1);
             const int cashBefore = cash;
             if (!ms.start(sim, story, job)) {
@@ -532,6 +539,9 @@ pass
             if (ms.active())
                 ms.abandon(sim, story);
             nerves.insert(story.get("roll.bail_skip.nerve"));
+            if (repo)
+                std::printf("      (temper %d, night %d, owner came out %d, answer %d)\n", story.get("roll.repo.temper"),
+                            story.get("gig.night"), story.get("repo.seen"), story.get("choice.repo.peace"));
             std::printf("      run %d: %.0f s, +$%d (fees so far $%d, cash tips $%d)\n", run, frames / 60.0,
                         cash - cashBefore, fees, cashTips);
         }
@@ -661,6 +671,99 @@ pass
         for (const gigs::SkipFile& f : board.files())
             fresh = fresh && f.id != oldest && f.postedDay == 40;
         check(fresh, "past their deadline, files come down and new ones go up");
+    }
+
+    // --- Hook & Crook Recovery's repo orders (gigs/Repo.h) ---
+    if (!onlyJob || std::string(onlyJob) == "repo_board") {
+        std::printf("The repo orders\n");
+        Simulation sim(world);
+        sim.godMode = true;
+        sim.fight().ambient = false;
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        ms.seed(31);
+        StoryState story;
+        story.set("done.out", 1);
+        int cash = 0;
+        ms.giveCash = [&](int d) { cash += d; };
+        gigs::RepoBoard board;
+        board.seed(5);
+        board.refresh(ms, sim);
+        check(int(board.orders().size()) == gigs::RepoBoard::kOrders, "four repo orders on the clipboard",
+              double(board.orders().size()));
+        bool fair = true, civilian = true;
+        for (const gigs::RepoOrder& o : board.orders()) {
+            fair = fair && o.pay >= 150 && o.pay <= 400 && o.owed > 0 && !o.home.empty() && !o.work.empty();
+            civilian = civilian && carCatalogue()[size_t(o.model)].livery == Livery::None;
+            std::printf("      %s: %s, %d months behind with %s, pays $%d (temper %d, at %d)\n", o.owner.c_str(), o.car.c_str(),
+                        o.monthsBehind, o.lender.c_str(), o.pay, o.temper, o.where);
+        }
+        check(fair, "each order pays $150-$400 and names the home, the work and what's owed");
+        check(civilian, "the cars are everyday cars (no liveries)");
+        bool passedAll = true, onDeck = true, delivered = true, braces = false;
+        for (int run = 0; run < 4; ++run) {
+            gigs::RepoOrder o;
+            if (!board.take(0, o) || !ms.start(sim, story, o.run)) {
+                passedAll = false;
+                break;
+            }
+            const int before = cash;
+            bool sawDeck = false;
+            int frames = 0;
+            for (; frames < 60 * 60 * 12 && ms.active() && !ms.failed(); ++frames) {
+                MissionInput in;
+                ms.autopilot(sim, in, run % 3 + 1);
+                sim.update(SimInput{}, Simulation::kStep);
+                ms.update(sim, story, in, Simulation::kStep);
+                for (const SpokenLine& l : ms.takeLines())
+                    braces = braces || l.text.find('{') != std::string::npos;
+                braces = braces || ms.objective().find('{') != std::string::npos;
+                if (const Car* c = sim.playerCar(); c && c->deckModel == o.model)
+                    sawDeck = true;
+                sim.takeMessages();
+                sim.takeRadio();
+            }
+            const bool passed = !ms.active() && !ms.failed();
+            if (!passed) {
+                std::printf("      order %d didn't pass (line %d)\n", o.id, ms.stepLine());
+                if (ms.active())
+                    ms.abandon(sim, story);
+            }
+            const bool paidUp = story.get("choice.repo.peace") == 2 && cash - before == 125; // talked into paying
+            passedAll = passedAll && passed;
+            onDeck = onDeck && (sawDeck || paidUp);
+            delivered = delivered && (cash - before == o.pay || paidUp);
+            std::printf("      order %d (%s, temper %d): %.0f s, +$%d%s\n", o.id, o.car.c_str(), o.temper, frames / 60.0,
+                        cash - before, sawDeck ? ", rode the deck" : "");
+        }
+        // By day, a calm owner who comes out can be talked into paying: half pay, no tow.
+        {
+            board.refresh(ms, sim);
+            gigs::RepoOrder o;
+            bool ok = board.take(0, o);
+            o.run.flags["roll.repo.temper"] = 2; // comes out by day...
+            story.set("gig.night", 0);
+            story.set("repo.seen", 0); // (last order's)
+            const int before = cash;
+            ok = ok && ms.start(sim, story, o.run);
+            for (int f = 0; ok && f < 60 * 60 * 6 && ms.active() && !ms.failed(); ++f) {
+                MissionInput in;
+                ms.autopilot(sim, in, 2); // talk it through
+                if (story.get("repo.seen") == 1)
+                    story.set("roll.repo.temper", 1); // ...and turns out to be reasonable
+                sim.update(SimInput{}, Simulation::kStep);
+                ms.update(sim, story, in, Simulation::kStep);
+                ms.takeLines();
+                sim.takeMessages();
+                sim.takeRadio();
+            }
+            check(ok && !ms.active() && cash - before == 125, "an owner talked into paying: half pay, nothing towed",
+                  cash - before);
+        }
+        check(passedAll, "every repo order passed");
+        check(onDeck, "each car rode the rollback's deck to the yard (unless the owner paid up)");
+        check(delivered, "Hook & Crook paid each order");
+        check(!braces, "every {word} in the repo text was filled in");
     }
 
     // A delivery left too long goes cold.

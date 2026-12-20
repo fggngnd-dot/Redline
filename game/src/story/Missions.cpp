@@ -480,6 +480,8 @@ std::string MissionSystem::fill(const std::string& text) const
                 value = k->name;
             else if (auto w = m_words.find(key); w != m_words.end())
                 value = w->second;
+            else if (auto d = m->words.find(key); d != m->words.end())
+                value = d->second;
         }
         out += value;
         i = close + 1;
@@ -593,6 +595,21 @@ void MissionSystem::autopilot(Simulation& sim, MissionInput& in, int answer)
                     moveCar(*c, at + away * 5.0f, std::atan2(away.y, -away.x));
                 }
             }
+        }
+        break;
+    }
+    case Op::Winch: { // back the deck up to the car, as a driver would
+        Car* target = findCar(sim, carId(s.a));
+        Car* truck = jobCar(sim, s.b);
+        if (target && truck) {
+            const glm::vec3 tp = target->current.position;
+            const glm::vec3 fwd = target->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            const float half = sim.carModels()[size_t(truck->model)].halfExtents.z;
+            const glm::vec2 ahead(tp.x + fwd.x * (half + 3.2f), tp.z + fwd.z * (half + 3.2f));
+            const glm::vec3 tail = truck->current.position +
+                                   truck->current.rotation * glm::vec3(0.0f, 0.0f, -half);
+            if (glm::length(glm::vec2(tail.x - tp.x, tail.z - tp.z)) > 6.0f || sim.playerCar() != truck)
+                moveCar(*truck, ahead, std::atan2(fwd.x, fwd.z)); // facing away, deck toward its nose
         }
         break;
     }
@@ -1678,7 +1695,11 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
                 sim.cars().remove(old);
         const glm::vec2 p = markerPosition(m, s.b);
         const float yaw = s.x > 1e8f ? markerYaw(m, s.b) : yawFromHeading(s.x);
-        const uint32_t id = spawnCar(sim, s.n, uint32_t(std::max(s.m, 0)), p, yaw);
+        const int model = s.n == -2 ? std::max(carModelWithLivery(Livery::TowTruck), 0)
+                          : !s.c.empty()  ? story.get(s.c)
+                                          : s.n;
+        const int paint = !s.d.empty() ? story.get(s.d) : s.m;
+        const uint32_t id = spawnCar(sim, model, uint32_t(std::max(paint, 0)), p, yaw);
         if (id)
             m_cars[s.a] = id;
         else
@@ -2090,6 +2111,64 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
             it->second->state = Actor::State::Gone;
             it->second->car.clear();
         }
+        return true;
+    }
+    case Op::Winch: {
+        Car* target = findCar(sim, carId(s.a));
+        if (!target) // gone (driven off, burned): nothing left to hook
+            return true;
+        Car* truck = jobCar(sim, s.b);
+        MissionBlip b;
+        b.kind = MissionBlip::Kind::Car;
+        b.at = {target->current.position.x, target->current.position.z};
+        b.at3 = target->current.position + glm::vec3(0.0f, 2.2f, 0.0f);
+        b.route = true;
+        b.label = "Hook it";
+        m_blips.push_back(b);
+        if (!truck || sim.playerCar() != truck) {
+            m_winch = 0.0f;
+            m_hint = "Get in the tow truck";
+            return false;
+        }
+        const CarModelData& model = sim.carModels()[size_t(truck->model)];
+        // The deck's tail, behind the rear wheels: where the winch line comes off.
+        const glm::vec3 tail = truck->current.position + truck->current.rotation * glm::vec3(0.0f, 0.0f, -model.halfExtents.z);
+        const float d = glm::length(glm::vec2(tail.x - target->current.position.x, tail.z - target->current.position.z));
+        if (d > 6.5f) {
+            m_winch = 0.0f;
+            if (d < 30.0f)
+                m_hint = "Back the deck up to the car";
+            return false;
+        }
+        if (carSpeed(*truck) > 1.0f) {
+            m_winch = 0.0f;
+            m_hint = "Stop to hook it up";
+            return false;
+        }
+        m_winch += dt;
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "Winching it onto the deck... %d%%", int(std::min(m_winch / 6.0f, 1.0f) * 100.0f));
+        m_hint = buf;
+        if (m_winch < 6.0f) // real rollbacks take a minute or two; six seconds of it here
+            return false;
+        truck->deckModel = target->model;
+        truck->deckPaint = target->paintPick;
+        story.set("winched." + m.id + "." + s.a, 1);
+        sim.cars().remove(target);
+        m_cars.erase(s.a);
+        m_winch = 0.0f;
+        return true;
+    }
+    case Op::Unload: {
+        Car* truck = jobCar(sim, s.a);
+        if (!truck || truck->deckModel < 0)
+            return true;
+        const glm::vec2 p = markerPosition(m, s.b);
+        const float yaw = s.x > 1e8f ? markerYaw(m, s.b) : yawFromHeading(s.x);
+        const uint32_t id = spawnCar(sim, truck->deckModel, truck->deckPaint, p, yaw);
+        truck->deckModel = -1;
+        if (Car* c = findCar(sim, id))
+            c->keep = false; // parked in the lot now: the yard's car
         return true;
     }
     case Op::Escort: {

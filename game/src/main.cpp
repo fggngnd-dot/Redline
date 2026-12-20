@@ -176,6 +176,7 @@
 #include "phone/PhoneView.h"
 #include "gigs/GigSession.h"
 #include "gigs/Bounty.h"
+#include "gigs/Repo.h"
 #include "phone/PhoneWorld.h"
 #include "story/Missions.h"
 #include "story/SaveGame.h"
@@ -403,6 +404,9 @@ bool writeRadioDemo(const std::string& path)
 //   --gig-accept N             accepts the offer showing at frame N (the run starts)
 //   --bounty-board N           opens Brandt Bail Bonds' board of skip files at frame N (gigs/Bounty.h)
 //   --bounty-take N            takes the picked skip file at frame N (the hunt starts)
+//   --repo-board N             opens Hook & Crook Recovery's clipboard of repo orders at frame N (gigs/Repo.h)
+//   --repo-take N              takes the picked repo order at frame N
+//   --tow-demo N               parks a rollback with a car on its deck 9 m ahead of Teo at frame N
 //                              (thread: Ma's texts)
 //   --phone-shoot FRAME        the phone's camera takes a photo at FRAME (with --phone-app camera or selfie)
 //   --phone-then APP FRAME     switch the phone to APP (gallery, photo, camera...) at FRAME, e.g. after --phone-shoot
@@ -673,6 +677,9 @@ struct Options {
     long gigAcceptAt = -1;   // --gig-accept N
     long bountyBoardAt = -1; // --bounty-board N
     long bountyTakeAt = -1;  // --bounty-take N
+    long repoBoardAt = -1;   // --repo-board N
+    long repoTakeAt = -1;    // --repo-take N
+    long towDemoAt = -1;     // --tow-demo N
     long phoneShootAt = -1;
     std::string phoneThenApp;
     long phoneThenAt = -1;
@@ -1084,6 +1091,12 @@ Options parseOptions(int argc, char** argv)
             o.bountyBoardAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--bounty-take") && i + 1 < argc) {
             o.bountyTakeAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--repo-board") && i + 1 < argc) {
+            o.repoBoardAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--repo-take") && i + 1 < argc) {
+            o.repoTakeAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--tow-demo") && i + 1 < argc) {
+            o.towDemoAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-shoot") && i + 1 < argc) {
             o.phoneShootAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-then") && i + 2 < argc) {
@@ -2128,6 +2141,11 @@ int run(int argc, char** argv)
     sandbox::gigs::BountyView bountyView;
     bountyView.load();
     bool bountyAsked = false;
+    // Hook & Crook Recovery's clipboard of repo orders (gigs/Repo.h): at the yard's office.
+    sandbox::gigs::RepoBoard repoBoard;
+    sandbox::gigs::RepoView repoView;
+    repoView.load();
+    bool repoAsked = false;
     gigs.notify = [&phone](const std::string& title, const std::string& text) {
         // A gig app already open on the phone shows its own news: no banner over its header.
         if (phone.out() && sandbox::phone::hostedApp(phone.screen()))
@@ -2289,6 +2307,8 @@ int run(int argc, char** argv)
         missions->openBoard = [&](const sandbox::story::Mission& m) {
             if (m.id == "bail_skip")
                 bountyAsked = true;
+            else if (m.id == "repo")
+                repoAsked = true;
         };
     };
     hookMissions();
@@ -3859,6 +3879,14 @@ int run(int argc, char** argv)
                 window.setInputSuspended(true); // the game sees nothing while the map is up
             }
             // Brandt's board of skip files: takes the input like the map while it's up.
+            if (frame == opt.towDemoAt) { // a rollback with a repo on the deck, to look at
+                const float y = sim.player().yaw();
+                const glm::vec3 at = sim.player().feet() + glm::vec3(std::sin(y), 0.0f, std::cos(y)) * 9.0f + glm::vec3(0, 1.0f, 0);
+                if (sandbox::Car* t = sim.spawnCar(std::max(sandbox::carModelWithLivery(sandbox::Livery::TowTruck), 0), 0, at, y + 1.5708f)) {
+                    t->deckModel = 0;
+                    t->deckPaint = 3;
+                }
+            }
             if ((bountyAsked || frame == opt.bountyBoardAt) && frontEnd.playing() && !mapUi->isOpen() && missions) {
                 bounty.refresh(*missions, sim, sim.body().day());
                 bountyView.open();
@@ -3886,7 +3914,36 @@ int run(int argc, char** argv)
                 if (r == sandbox::gigs::BountyView::Result::Take && bounty.take(bountyView.pick(), file))
                     missions->start(sim, story, file.run);
             }
-            frontEnd.setGameOverlay(mapUi->isOpen() || bountyView.isOpen()); // Esc closes the map, not into the pause menu
+            // Hook & Crook's clipboard: the same way.
+            if ((repoAsked || frame == opt.repoBoardAt) && frontEnd.playing() && !mapUi->isOpen() && !bountyView.isOpen() &&
+                missions) {
+                repoBoard.refresh(*missions, sim);
+                repoView.open();
+                window.setCursorCaptured(false);
+                window.setInputSuspended(true);
+            }
+            repoAsked = false;
+            if (repoView.isOpen()) {
+                using redline::Key;
+                namespace pin = redline::input;
+                sandbox::gigs::RepoView::Input ri;
+                ri.up = window.rawPressed(key(Key::Up)) || window.rawPressed(key(Key::W)) || window.rawPressed(pin::pad(pin::PadUp));
+                ri.down = window.rawPressed(key(Key::Down)) || window.rawPressed(key(Key::S)) || window.rawPressed(pin::pad(pin::PadDown));
+                ri.take = window.rawPressed(key(Key::Enter)) || window.rawPressed(pin::pad(pin::PadA)) || frame == opt.repoTakeAt;
+                ri.back = window.rawPressed(key(Key::Backspace)) || window.rawPressed(key(Key::Escape)) ||
+                          window.rawPressed(pin::pad(pin::PadB)) || !frontEnd.playing();
+                const auto r = repoView.handle(ri, repoBoard);
+                if (r != sandbox::gigs::RepoView::Result::None) {
+                    window.setInputSuspended(frontEnd.dev().isOpen());
+                    if (frontEnd.playing())
+                        window.setCursorCaptured(true);
+                    window.swallowPresses();
+                }
+                sandbox::gigs::RepoOrder order;
+                if (r == sandbox::gigs::RepoView::Result::Take && repoBoard.take(repoView.pick(), order))
+                    missions->start(sim, story, order.run);
+            }
+            frontEnd.setGameOverlay(mapUi->isOpen() || bountyView.isOpen() || repoView.isOpen()); // Esc closes the map, not into the pause menu
         }
         const bool mapOpen = mapUi->isOpen();
         if (window.wasKeyPressed(redline::Key::F1))
@@ -6272,6 +6329,7 @@ int run(int argc, char** argv)
         }
         // Brandt's board over everything else on screen (it has the input while it's up).
         bountyView.draw(renderer, size, 1.0f, bounty, places->cash(), story.get("standing.bail"), float(dt));
+        repoView.draw(renderer, size, 1.0f, repoBoard, story.get("jobs.repo"), float(dt));
         {
             const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
             missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,

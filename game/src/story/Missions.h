@@ -274,6 +274,7 @@ private:
     int m_mission = -1;
     int m_pc = 0;
     float m_stepTime = 0.0f; // seconds on this step
+    float m_winch = 0.0f;    // a `winch` under way: seconds of winching so far
     int m_phase = 0;         // a waiting step's own progress
     bool m_failed = false, m_passed = false;
     float m_endTime = 0.0f;

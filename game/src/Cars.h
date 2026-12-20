@@ -93,6 +93,10 @@ struct Car {
     bool aiDriving = false;
     redline::physics::DriverInput aiInput;
     bool keep = false;          // a mission's car (story/Missions.h): never tidied away, however far
+    // A rollback tow truck Teo drives (gigs J4, story `winch`): the car riding on its deck
+    // (drawn by city/CityView towedCars; -1 = an empty deck).
+    int deckModel = -1;
+    uint32_t deckPaint = 0;
 
     // Soft-body crash damage (vehicles/softbody/CrashSystem.h): made the first time it's hit hard.
     std::shared_ptr<softbody::CarCrash> crash;

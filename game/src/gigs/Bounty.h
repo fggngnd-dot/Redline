@@ -21,6 +21,7 @@
 #include <redline/Overlay.h>
 
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 #include <cstdint>
 #include <random>
@@ -116,6 +117,8 @@ private:
     float m_age = 0.0f;
 };
 
+// A colour's everyday name ("maroon", "dark blue"; sRGB 0..1).
+std::string colourWord(glm::vec3 srgb);
 // Words for a look's photo ("short dark hair, a green jacket over a white tee, jeans").
 std::string describeLook(int look);
 

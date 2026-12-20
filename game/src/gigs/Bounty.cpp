@@ -129,6 +129,8 @@ std::string fillFile(const SkipFile& f, std::string s)
 
 } // namespace
 
+std::string colourWord(glm::vec3 srgb) { return colourName(srgb); }
+
 std::string describeLook(int look)
 {
     const auto& looks = pedLooks();

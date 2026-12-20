@@ -331,6 +331,7 @@ add_library(RedlineGame STATIC
     src/gigs/GigRide.cpp
     src/gigs/GigSession.cpp
     src/gigs/Bounty.cpp
+    src/gigs/Repo.cpp
     src/gigs/GigSession.h
     src/gigs/GigRide.h
     src/gore/BodyGore.cpp
