@@ -55,6 +55,10 @@ public:
     float holdDown = 8.0f;
     float combatWindow = 12.0f;
     // Exploring: quiet before the first piece, the gaps between pieces, how long a piece lasts.
+    // Exploring pieces in free roam (Lake Effect, Sodium Lights, Squall). Off by
+    // default (vvslov's playtest 12-20: the city, the radio and headphones carry
+    // free roam; music there gets old fast). Settings: audio.explore_music.
+    bool exploreMusic = false;
     float firstQuiet = 45.0f;
     float gapMin = 120.0f, gapMax = 300.0f;
     float pieceSeconds = 150.0f;
@@ -91,6 +95,7 @@ private:
     bool m_carChase = false;
     float m_carFor = 0.0f, m_sneakFor = 0.0f, m_stealthHold = 0.0f;
     Intensity m_stealthLevel = Intensity::Calm;
+    float m_detection = 0.0f;
     // Exploring.
     float m_pieceLeft = 0.0f, m_quiet = 0.0f, m_gap = -1.0f;
     std::string m_exploreCue;

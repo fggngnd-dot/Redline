@@ -56,6 +56,7 @@ struct GameSettings {
     float reverbAmount = 1.0f;  // how much the spaces ring (recorded tunnels, alleys, garages...)
     bool headphones3D = false; // 3D sound for headphones (head model: time and level between the ears)
     bool scoreInPlay = true;   // the adaptive score in chases and fights (music/GameMusic)
+    bool exploreMusic = false; // the score's exploring pieces in free roam (off: only the city, the radio)
 
     // --- Controls ---
     float mouseSensitivity = 1.0f;

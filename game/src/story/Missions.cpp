@@ -766,6 +766,7 @@ void MissionSystem::begin(Simulation& sim, StoryState& story, int index)
     takeSnapshot(sim, story, 0);
     const Mission& m = m_missions[size_t(index)];
     setBanner(m.title, m.kind == MissionKind::Story && m.act > 0 ? "ACT " + std::to_string(m.act) : kindName(m.kind), true);
+    m_music.push_back("mission_start");
     redline::log::info("Mission started: " + m.title);
 }
 
@@ -921,6 +922,7 @@ void MissionSystem::failNow(const std::string& why)
     m_hint.clear();
     m_timerOn = false;
     setBanner("MISSION FAILED", why, false);
+    m_music.push_back("mission_failed");
     redline::log::info("Mission failed: " + why);
 }
 
@@ -940,6 +942,7 @@ void MissionSystem::passNow(Simulation& sim, StoryState& story)
     if (reward > 0)
         sub = "+$" + std::to_string(reward);
     setBanner("MISSION PASSED", sub.empty() ? m.title : sub, true);
+    m_music.push_back("mission_passed");
     redline::log::info("Mission passed: " + m.title + (sub.empty() ? "" : " (" + sub + ")"));
     // Everything it spawned goes back to the world: the car Teo's in stays his.
     for (auto& [name, a] : m_actors)
@@ -1136,6 +1139,7 @@ void MissionSystem::update(Simulation& sim, StoryState& story, const MissionInpu
             m_failed = false;
             const Mission& m = m_missions[size_t(m_mission)];
             setBanner(m.title, "RETRY", true);
+            m_music.push_back("mission_start");
         } else if (in.giveUp && !sim.wasted() && !sim.busted()) {
             abandon(sim, story);
         }

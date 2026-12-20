@@ -104,6 +104,7 @@ void GameMusic::update(const Simulation& sim, bool paused, float dt)
     }
     in.storyCue = storyCue;
     in.storyLevel = storyLevel;
+    m_director.exploreMusic = exploreMusic;
     std::vector<std::string> stingers = m_director.update(in, paused ? 0.0f : dt);
     for (std::string& s : m_storyStingers)
         stingers.push_back(std::move(s));
@@ -122,18 +123,23 @@ bool renderMusicDemo(const std::string& path)
     voice->setStingerBank(cues.stings());
     mixer.add(voice);
     music::MusicDirector director;
+    director.exploreMusic = true; // (the demo shows the exploring pieces too; off in play by default)
     director.firstQuiet = 1.0f; // (a demo can't wait 45 s for the first piece)
     std::vector<float> all, block(size_t(512 * 2));
     music::MusicInput in;
     // A stand-in for the dispatcher talking (a real recording on the radio bus), to hear the ducking.
     redline::audio::ClipPtr talk = redline::audio::SoundBank::shared().get("radio/static");
     std::string said;
+    std::vector<std::string> story;
     auto step = [&](float seconds) {
         const float dt = 512.0f / float(sr);
         for (int b = 0; b < int(seconds * float(sr) / 512.0f); ++b) {
             in.sinceCombat += dt;
             in.sinceShot += dt;
-            cues.apply(director, director.update(in, dt), *voice, true);
+            std::vector<std::string> st = director.update(in, dt);
+            st.insert(st.end(), story.begin(), story.end()); // a mission's stingers, like GameMusic::storyStinger
+            story.clear();
+            cues.apply(director, st, *voice, true);
             const std::string now = std::string(music::moodName(director.mood())) + " / " + director.cue() + " " +
                                     std::to_string(int(director.intensity()));
             if (now != said) { // the demo's running log: when the director changes its mind
@@ -145,11 +151,15 @@ bool renderMusicDemo(const std::string& path)
             all.insert(all.end(), block.begin(), block.end());
         }
     };
-    step(30.0f);                      // exploring by day: a piece comes in
+    step(24.0f);                      // exploring by day: a piece comes in
+    story.push_back("mission_start"); // a mission starts
+    step(6.0f);
     in.sneaking = true;               // crouch toward a back door
     step(6.0f);
     in.detection = 0.4f;              // someone grows suspicious
     step(8.0f);
+    in.detection = 1.0f;              // seen!
+    step(2.0f);
     in.detection = 0.0f;
     in.sneaking = false;
     in.fighting = true;               // a fist fight
@@ -187,7 +197,9 @@ bool renderMusicDemo(const std::string& path)
     in.daylight = 0.0f;
     step(36.0f);
     in.storm = 0.9f;
-    step(28.0f);
+    step(22.0f);
+    story.push_back("mission_passed"); // and a job done
+    step(8.0f);
     return redline::audio::writeWav(path, all, sr);
 }
 

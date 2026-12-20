@@ -87,6 +87,10 @@ public:
     explicit WorldAudio(redline::audio::AudioDevice& device);
     ~WorldAudio();
 
+    // The title and intro are on: no birdsong or animal calls under them (vvslov's
+    // playtest 12-20); the city's hum and traffic stay.
+    bool titleQuiet = false;
+
     // Once per frame. hour: 0..24 (the hour people live by).
     void update(const Simulation& sim, const World& world, const glm::vec3& listener, const glm::vec3& listenerRight,
                 float hour, bool paused, float dt);

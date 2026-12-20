@@ -1,0 +1,16 @@
+# knuckles: rendered by tools/music/score_cues/knuckles.py from real recorded instruments (VSCO 2 CE, VCSL; CC0)
+# stem NAME gain at intensity 0 (calm) 1 (tension) 2 (action) 3 (chase) 4 (heat)
+bpm 112
+beats 4
+bars 16
+stem drone 0 0.85 0.6 0.5 0.5
+stem riff 0 0.65 0.95 1 1
+stem frame 0 0.75 0.8 0.85 0.85
+stem drums 0 0 0.9 1 1
+stem metal 0 0 0 0.9 1
+stem brass 0 0 0.35 0.95 1
+stem violins 0 0 0 0.85 1
+stinger in
+stinger star_up
+stinger evaded
+stinger wasted

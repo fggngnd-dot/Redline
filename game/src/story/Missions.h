@@ -28,6 +28,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sandbox {
@@ -137,6 +138,9 @@ public:
     const std::string& banner() const { return m_banner; }
     const std::string& bannerSub() const { return m_bannerSub; }
     float bannerAge() const { return m_bannerAge; }
+    // The score's story stingers since the last call ("mission_start", "mission_passed",
+    // "mission_failed"; see assets/sounds/score/stings).
+    std::vector<std::string> takeMusic() { return std::exchange(m_music, {}); }
     bool bannerGood() const { return m_bannerGood; }
     // A short status line ("Roz is getting in", "Lose the cops: 2 stars").
     const std::string& hint() const { return m_hint; }
@@ -254,6 +258,7 @@ private:
     float m_cutsceneAge = 0.0f;
     std::string m_banner, m_bannerSub;
     float m_bannerAge = 100.0f;
+    std::vector<std::string> m_music;
     bool m_bannerGood = true;
     // Camera shots (camera/Shot.h).
     void endShots();

@@ -527,6 +527,8 @@ pass
         StoryState story;
         story.set("done.out", 1);
         ms.start(sim, story, "dash_food");
+        const std::vector<std::string> startMusic = ms.takeMusic();
+        check(startMusic.size() == 1 && startMusic[0] == "mission_start", "the score gets a mission_start stinger");
         int frames = 0;
         while (ms.active() && !ms.failed() && ms.timerLeft() < 0.0f && frames < 60 * 300) {
             MissionInput in;
@@ -538,6 +540,8 @@ pass
         check(total > 20.0f && total < 400.0f, "the clock starts once the food's picked up (s)", total);
         stepFrames(sim, ms, story, {}, int((total + 2.0f) * 60.0f));
         check(ms.failed() && ms.failReason().find("cold") != std::string::npos, "it fails when the clock runs out");
+        const std::vector<std::string> failMusic = ms.takeMusic();
+        check(!failMusic.empty() && failMusic.back() == "mission_failed", "and a mission_failed stinger");
         ms.abandon(sim, story);
     }
 

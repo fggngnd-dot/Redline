@@ -30,7 +30,15 @@ FOLDERS = {
              'Idiophones/Struck Idiophones/Shaker, Small/', 'Idiophones/Struck Idiophones/Gong 1/',
              'Idiophones/Struck Idiophones/Mark Trees/', 'Aerophones/Reed Aerophones/Tenor Saxophone/',
              'Electrophones/TX81Z/FM Piano/', 'Membranophones/Other Membranophones/Ocean Drum/',
-             'Membranophones/Struck Membranophones/Snare Drum, Rope Tension/', 'LICENSE'],
+             'Membranophones/Struck Membranophones/Snare Drum, Rope Tension/',
+             # A9 stealth and fight cues:
+             'Idiophones/Struck Idiophones/Woodblock/', 'Idiophones/Struck Idiophones/Claves/',
+             'Idiophones/Struck Idiophones/Slit Drum/', 'Idiophones/Struck Idiophones/Anvil/',
+             'Idiophones/Struck Idiophones/Brake Drum/', 'Idiophones/Struck Idiophones/Xylophone/',
+             'Idiophones/Struck Idiophones/Cajon/', 'Idiophones/Struck Idiophones/Claps/',
+             'Idiophones/Struck Idiophones/Ratchet/', 'Membranophones/Struck Membranophones/Frame Drum/',
+             'Membranophones/Struck Membranophones/Bass Drum 2/', 'Membranophones/Struck Membranophones/Darbuka/',
+             'Membranophones/Struck Membranophones/Snare Drum, Modern 2/', 'LICENSE'],
 }
 
 

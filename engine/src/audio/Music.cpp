@@ -50,7 +50,8 @@ std::shared_ptr<const ScoreCue> ScoreCue::load(SoundBank& bank, const std::strin
                 cue->stingers.emplace_back(n, c);
         }
     }
-    if (cue->stems.empty() || cue->bpm <= 0.0f || cue->beatsPerBar <= 0 || cue->bars <= 0)
+    // (a bank of stingers alone, like "stings", has no stems)
+    if ((cue->stems.empty() && cue->stingers.empty()) || cue->bpm <= 0.0f || cue->beatsPerBar <= 0 || cue->bars <= 0)
         return nullptr;
     return cue;
 }

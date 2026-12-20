@@ -1,0 +1,9 @@
+# stings: rendered by tools/music/score_cues/stings.py from real recorded instruments (VSCO 2 CE, VCSL; CC0)
+# stem NAME gain at intensity 0 (calm) 1 (tension) 2 (action) 3 (chase) 4 (heat)
+bpm 96
+beats 4
+bars 1
+stinger mission_start
+stinger mission_passed
+stinger mission_failed
+stinger reveal
