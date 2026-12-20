@@ -64,6 +64,8 @@
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
+#include "bikes/BikeAudio.h"
+#include "bikes/BikeMeshes.h"
 #include "water/BoatAudio.h"
 #include "water/BoatMeshes.h"
 #include "water/BoatSpray.h"
@@ -401,7 +403,8 @@ bool writeRadioDemo(const std::string& path)
 //                              9 the medical examiner for the nearest body, 10 a mail carrier, 11 a school bus,
 //                              12 a landscaping crew, 13 a Snow Command plow-spreader, 14-19 a street vendor: paletero,
 //                              elotero, tamale man, hot dog cart, StreetWiser seller, Mister Melty ice cream truck (city/CityServices.h)
-//                              20 a TV news live truck (at the nearest story, or where you stand), 21 the news helicopter
+//                              20 a TV news live truck (at the nearest story, or where you stand), 21 the news helicopter,
+//                              22 an excavator parked 9 m ahead, 23 one 4 m ahead that Teo climbs into (then raises the arm)
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
@@ -554,6 +557,12 @@ struct Options {
     float heroSkip = 0.0f;     // --hero-skip S: ... and run it S seconds on at once
     long spanAt = -1;          // --span-collapse FRAME bridge|el: bring down the nearest bridge deck or El bent (within 300 m)
     bool spanBridge = true;
+    long craterAt = -1;        // --crater FRAME X Z KG: a high-explosive charge on the ground there (for crater shots)
+    glm::vec2 craterSpot{0.0f};
+    float craterKg = 20.0f;
+    int craterStage = 0;
+    long facadeAt = -1;        // --facade-blast FRAME KG: a car bomb at the kerb by the nearest tall building (camera put across the street)
+    float facadeKg = 200.0f;       // --crater-stage S: then the city's response at once (0 open, 1 coned, 2 plated, 3 patched)
     long rebuildAt = -1;       // --rebuild FRAME STAGE: the nearest building wrecked and its rebuild at STAGE (0 debris .. 6 finishing)
     int rebuildStage = 0;
     bool rebuildGas = false;   // --rebuild-gas FRAME STAGE: the same for the nearest gas station
@@ -564,6 +573,8 @@ struct Options {
     float meltdownSkip = 0.0f;   // --meltdown-skip S: at --meltdown, run the reactor S of its seconds ahead at once
     long houseFireAt = -1;     // --house-fire FRAME: set the nearest breakable building on fire
     long fellAt = -1;          // --fell-trees FRAME: bring down the trees 45 m ahead of the view (falling across it)
+    long towerFireAt = -1;      // --tower-fire FRAME STOREY: the nearest framed building catches on that storey (+ --hero-skip S)
+    int towerFireFloor = 2;
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
     long pauseAt = -1;
@@ -608,6 +619,13 @@ struct Options {
     float seaWind = -1.0f;             // --sea WIND [FROM]
     bool boat = false;                 // --boat
     std::string boatModel;             // --boat MODEL
+    bool bike = false;                 // --bike [MODEL]: on a bike (bikes/), by number or name
+    std::string bikeModel;
+    bool bikeDocks = true;             // --no-bike-docks
+    float bikeLean = 0.0f;             // --bike-lean F: hold the rider's weight back (-) or forward (+)
+    int bikeHopAt = -1;                // --bike-hop-at N: bunny hop at frame N
+    long bikeCam = -1;                 // --bike-cam F dist angle height: from frame F, a screenshot camera on the player's bike
+    float bikeCamDistance = 3.0f, bikeCamAngle = 90.0f, bikeCamHeight = 1.2f;
     bool boatTraffic = true;           // --no-boat-traffic
     int boatHoles = 0;                 // --boat-holes N
     bool swim = false;                 // --swim
@@ -717,7 +735,7 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
-    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow, 14-19 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck), 20 TV news live truck, 21 news helicopter
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow, 14-19 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck), 20 TV news live truck, 21 news helicopter, 22 park an excavator ahead, 23 park one and climb in (then raises the boom)
     long cityCrewAt = -1;
     long diceAt = -1;    // --dice N M
     int diceMode = 0;
@@ -978,6 +996,9 @@ Options parseOptions(int argc, char** argv)
             o.meltdownSpeed = std::max(0.1f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--pump-fire") && i + 1 < argc) {
             o.pumpFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--tower-fire") && i + 2 < argc) {
+            o.towerFireAt = std::strtol(argv[++i], nullptr, 10);
+            o.towerFireFloor = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--house-fire") && i + 1 < argc) {
             o.houseFireAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--fire-speed") && i + 1 < argc) {
@@ -1049,6 +1070,16 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--span-collapse") && i + 2 < argc) {
             o.spanAt = std::strtol(argv[++i], nullptr, 10);
             o.spanBridge = !std::strcmp(argv[++i], "bridge");
+        } else if (!std::strcmp(argv[i], "--crater") && i + 4 < argc) {
+            o.craterAt = std::strtol(argv[++i], nullptr, 10);
+            o.craterSpot.x = std::strtof(argv[++i], nullptr);
+            o.craterSpot.y = std::strtof(argv[++i], nullptr);
+            o.craterKg = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--facade-blast") && i + 2 < argc) {
+            o.facadeAt = std::strtol(argv[++i], nullptr, 10);
+            o.facadeKg = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--crater-stage") && i + 1 < argc) {
+            o.craterStage = int(std::strtol(argv[++i], nullptr, 10));
         } else {
             matched = false;
         }
@@ -1165,6 +1196,21 @@ Options parseOptions(int argc, char** argv)
             o.boatHoles = std::max(std::atoi(argv[++i]), 0);
         } else if (!std::strcmp(argv[i], "--no-boat-traffic")) {
             o.boatTraffic = false;
+        } else if (!std::strcmp(argv[i], "--bike")) {
+            o.bike = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.bikeModel = argv[++i];
+        } else if (!std::strcmp(argv[i], "--no-bike-docks")) {
+            o.bikeDocks = false;
+        } else if (!std::strcmp(argv[i], "--bike-lean") && i + 1 < argc) {
+            o.bikeLean = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--bike-cam") && i + 4 < argc) {
+            o.bikeCam = std::strtol(argv[++i], nullptr, 10);
+            o.bikeCamDistance = std::strtof(argv[++i], nullptr);
+            o.bikeCamAngle = std::strtof(argv[++i], nullptr);
+            o.bikeCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--bike-hop-at") && i + 1 < argc) {
+            o.bikeHopAt = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--boat")) {
             o.boat = true;
             if (i + 1 < argc && argv[i + 1][0] != '-')
@@ -2032,6 +2078,35 @@ int run(int argc, char** argv)
         boatMeshes.push_back({std::make_unique<redline::Mesh>(bm.hull), std::make_unique<redline::Mesh>(bm.engine), bm.enginePivot});
     }
 
+    // Bikes (bikes/): every moving part its own mesh, per model; and the share-bike dock's bay and kiosk.
+    struct BikeMeshSet {
+        std::unique_ptr<redline::Mesh> frame, front, bars, rear, wheelFront, wheelRear, crank, pedal;
+        sandbox::bikes::BikeMeshes parts; // pivots and axes (the mesh data inside is dropped after upload)
+    };
+    std::vector<BikeMeshSet> bikeMeshes;
+    for (int m = 0; m < int(sandbox::bikes::BikeModel::Count); ++m) {
+        sandbox::bikes::BikeMeshes bm = sandbox::bikes::bikeMeshes(m);
+        BikeMeshSet set;
+        auto up = [](const redline::MeshData& d) { return d.indices.empty() ? nullptr : std::make_unique<redline::Mesh>(d); };
+        set.frame = up(bm.frame);
+        set.front = up(bm.front);
+        set.bars = up(bm.bars);
+        set.rear = up(bm.rear);
+        set.wheelFront = up(bm.wheelFront);
+        set.wheelRear = up(bm.wheelRear);
+        set.crank = up(bm.crank);
+        set.pedal = up(bm.pedal);
+        bm.frame = bm.front = bm.bars = bm.rear = bm.wheelFront = bm.wheelRear = bm.crank = bm.pedal = {};
+        set.parts = std::move(bm);
+        bikeMeshes.push_back(std::move(set));
+    }
+    std::unique_ptr<redline::Mesh> bikeDockBay, bikeDockKiosk;
+    {
+        const sandbox::bikes::BikeDockMeshes dm = sandbox::bikes::bikeDockMeshes();
+        bikeDockBay = std::make_unique<redline::Mesh>(dm.bay);
+        bikeDockKiosk = std::make_unique<redline::Mesh>(dm.kiosk);
+    }
+
     // Cars: one set of meshes per model (each car on the street is drawn with
     // its own paint colour), plus a private copy for each dented car.
     struct CarMeshes {
@@ -2093,6 +2168,8 @@ int run(int argc, char** argv)
     sandbox::GameMusic gameMusic(*audio);
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
+    // Freewheel, chain, tyres, bells, kickstands and crashes (bikes/BikeAudio.h).
+    sandbox::bikes::BikeAudio bikeAudio(*audio);
     sandbox::water::BoatSpray boatSpray; // bow spray and splashes (particles)
     // The city crews at work: packer, brooms, tow beeper/bed/winch, air brakes (city/CityAudio.h).
     sandbox::city::CityAudio cityAudio(*audio);
@@ -2365,6 +2442,11 @@ int run(int argc, char** argv)
     sandbox::dice::DiceView diceView;
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
     diceCamera.nearPlane = 0.08f;
+    // Climbing into an excavator and working it: over his shoulder, then the operator's high view.
+    redline::FlyCamera exCamera;
+    exCamera.nearPlane = 0.08f;
+    float exHeading = 0.0f;
+    bool wasInExcavator = false;
     // The phone's camera (rear or selfie) when its app is open (phone/Phone.h).
     redline::FlyCamera phoneCamera;
     phoneCamera.nearPlane = 0.04f;
@@ -3135,6 +3217,15 @@ int run(int argc, char** argv)
                               else
                                   frontEnd.dev().notify("No breakable building within 40 m (houses and walk-ups up to 4 floors)");
                           });
+            dev.addButton("WORLD", "Set the nearest tall building on fire",
+                          "Lights the third storey of the nearest framed building within 100 m (offices, towers, flats over shops, lofts). "
+                          "With sprinklers it stays in one room; without, it climbs floor by floor out of the windows until the "
+                          "fire department's standpipe attack gets on it.", [&] {
+                              if (sim.setNearestTowerOnFire(100.0f, 2))
+                                  frontEnd.dev().notify("Tower fire started: flashover in ~3-7 min unless the sprinklers get it");
+                              else
+                                  frontEnd.dev().notify("No framed building within 100 m");
+                          });
             dev.addButton("WORLD", "Set the nearest gas pump on fire",
                           "Knocks over the nearest gas pump (within 80 m) with its shear valve failed and lights the spill. "
                           "Propane cylinders vent and may rocket; a station with a bulk propane tank can BLEVE in 8-20 min "
@@ -3321,6 +3412,11 @@ int run(int argc, char** argv)
             dev.addButton("CITY SERVICES", "Send the news helicopter",
                           "The stations' pool helicopter circles high overhead with its camera on you. Wanted, the police watch its pictures.",
                           [&] { frontEnd.dev().notify(sim.sendNewsChopper() ? "The news helicopter is up" : "The news helicopter can't go up now"); });
+            dev.addButton("CITY SERVICES", "Park an excavator here",
+                          "A Cattypillar 320 set down in front of you, bucket on the ground. F at its cab door climbs in: the mouse (or the left "
+                          "stick) moves the arm and slews the cab, left/right mouse button (RB/LB) curl and open the bucket, W/S/A/D (triggers, "
+                          "right stick) drive the tracks.",
+                          [&] { sim.parkExcavatorAhead(); frontEnd.dev().notify("An excavator, parked in front of you"); });
             dev.addButton("CITY SERVICES", "Tow the nearest parked car", "", [&] {
                 frontEnd.dev().notify(sim.towNearestCar() ? "Tow truck on its way" : "No parked car within 60 m");
             });
@@ -3681,6 +3777,33 @@ int run(int argc, char** argv)
         follow.snapTo(sim.player().focus());
     }
     sim.boatTrafficEnabled = opt.boatTraffic;
+    sim.bikeDocksEnabled = opt.bikeDocks;
+    if (opt.bike) {
+        int model = int(sandbox::bikes::BikeModel::DivvyUp);
+        const auto& cat = sandbox::bikes::bikeCatalogue();
+        if (!opt.bikeModel.empty()) {
+            char* end = nullptr;
+            const long n = std::strtol(opt.bikeModel.c_str(), &end, 10);
+            if (end && *end == 0 && n >= 0 && n < long(cat.size()))
+                model = int(n);
+            else {
+                auto lower = [](std::string t) {
+                    for (char& c : t)
+                        c = char(std::tolower(static_cast<unsigned char>(c)));
+                    return t;
+                };
+                for (size_t k = 0; k < cat.size(); ++k)
+                    if ((lower(cat[k].name) + " " + lower(cat[k].style)).find(lower(opt.bikeModel)) != std::string::npos) {
+                        model = int(k);
+                        break;
+                    }
+            }
+        }
+        if (sandbox::bikes::Bike* b = sim.bikeNearPlayer(model)) {
+            sim.putPlayerOnBike(*b);
+            flying = false;
+        }
+    }
     if (opt.boat) {
         int model = int(sandbox::water::BoatModel::BigShoulders25);
         if (!opt.boatModel.empty()) {
@@ -4269,6 +4392,18 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
+        if (opt.bikeCam >= 0 && frame >= opt.bikeCam && sim.playerBike()) {
+            // Screenshot helper: the bike and rider from the side (angle 90 = the rider's left), front (0) or back (180).
+            const sandbox::bikes::Bike& b = *sim.playerBike();
+            const glm::vec3 f = b.current.rotation * glm::vec3(0, 0, 1);
+            const float a = std::atan2(f.x, f.z) + glm::radians(opt.bikeCamAngle);
+            const glm::vec3 subject = b.current.position + glm::vec3(0.0f, 0.85f, 0.0f);
+            camera.position = b.current.position + glm::vec3(std::sin(a) * opt.bikeCamDistance, opt.bikeCamHeight, std::cos(a) * opt.bikeCamDistance);
+            const glm::vec3 d = subject - camera.position;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+            shotCam = true;
+        }
         if (opt.animalCam >= 0 && frame >= opt.animalCam) {
             // Screenshot helper (wildlife W1): the nearest living animal up close, from
             // `angle` degrees round from its nose (0 = head on, 90 = its left side).
@@ -4481,6 +4616,7 @@ int run(int argc, char** argv)
         sandbox::SimInput in;
         const bool driving = sim.playerCar() != nullptr;
         const bool boating = sim.playerBoat() != nullptr;
+        const bool biking = sim.playerBike() != nullptr;
         bool horn = false;
         static bool headlightsManual = false, headlightsOn = false;
         if (!flying && boating) {
@@ -4517,12 +4653,35 @@ int run(int argc, char** argv)
         }
         if (!flying && (window.wasKeyPressed(redline::Key::F) || frame == opt.enterAt))
             in.enterExit = true;
+        // At an excavator's levers (city/Excavators.cpp). Keyboard: W/S/A/D the tracks, the mouse
+        // (or Q/E, R/V) slews the house and moves the arm, Z/X the stick, left/right mouse button
+        // curl/open the bucket. Pad: left stick slews (sideways) and moves the arm (fore and aft),
+        // RB curls the bucket and LB opens it, RT/LT drive the tracks, the right stick turns them
+        // (sideways) and works the stick (fore and aft).
+        if (!flying && sim.excavatorRide().phase == sandbox::ExcavatorRide::Phase::Seated && !window.inputSuspended()) {
+            namespace in_ = redline::input;
+            using K = redline::Key;
+            auto key = [&](K k) { return window.rawDown(in_::key(k)) ? 1.0f : 0.0f; };
+            auto padB = [&](int code) { return window.rawDown(code) ? 1.0f : 0.0f; };
+            sandbox::city::ExcavatorControls& x = in.excavator;
+            const glm::vec2 md = window.mouseDelta();
+            const glm::vec2 ls = window.padStick(false), rs = window.padStick(true);
+            x.tracks = key(K::W) - key(K::S) + padB(in_::padAxis(in_::RightTrigger, true)) - padB(in_::padAxis(in_::LeftTrigger, true));
+            x.turn = key(K::A) - key(K::D) - rs.x;
+            x.slew = std::clamp(-md.x * 0.08f, -1.0f, 1.0f) + key(K::Q) - key(K::E) - ls.x;
+            x.boom = std::clamp(-md.y * 0.08f, -1.0f, 1.0f) + key(K::R) - key(K::V) - ls.y;
+            x.stick = key(K::X) - key(K::Z) - rs.y + std::clamp(-window.scrollDelta(), -1.0f, 1.0f);
+            x.bucket = float(window.isMouseDown(redline::MouseButton::Left)) - float(window.isMouseDown(redline::MouseButton::Right)) +
+                       padB(in_::pad(in_::PadRB)) - padB(in_::pad(in_::PadLB));
+            for (float* v : {&x.tracks, &x.turn, &x.slew, &x.boom, &x.stick, &x.bucket})
+                *v = std::clamp(*v, -1.0f, 1.0f);
+        }
         // Weapons (the camera this frame starts from is where the last frame's was).
         {
-            const bool chasingNow = !flying && (driving || boating);
+            const bool chasingNow = !flying && (driving || boating || biking);
             const glm::vec3 camPos = chasingNow ? chase.position() : follow.position();
             const glm::vec3 camDir = chasingNow ? chase.forward() : follow.forward();
-            in.combat = combatView.readInput(window, sim.combat(), !flying && !driving, !flying && driving, camPos, camDir);
+            in.combat = combatView.readInput(window, sim.combat(), !flying && !driving && !sim.inExcavator(), !flying && driving, camPos, camDir);
             if (opt.aim)
                 in.combat.aim = true;
             if (opt.fireAt >= 0 && frame >= opt.fireAt && frame < opt.fireAt + std::max(opt.fireFor, 1L)) {
@@ -4659,9 +4818,18 @@ int run(int argc, char** argv)
                     sim.scatterDiceGame();
             }
         }
+        if (opt.cityCrew == int(sandbox::city::CrewKind::Vendor) + int(sandbox::city::VendorKind::Count) + 3 && opt.cityCrewAt >= 0 &&
+            frame > opt.cityCrewAt + 180 && frame < opt.cityCrewAt + 360 && sim.excavatorRide().phase == sandbox::ExcavatorRide::Phase::Seated)
+            in.excavator.boom = 1.0f; // (--city-crew 23: show the arm going up)
         if (opt.cityCrew >= 0 && frame == opt.cityCrewAt) {
             const int vendorBase = int(sandbox::city::CrewKind::Vendor); // (13.. one per sandbox::city::VendorKind)
-            const bool ok = opt.cityCrew == vendorBase + int(sandbox::city::VendorKind::Count) ? sim.sendNewsVan()
+            const int newsBase = vendorBase + int(sandbox::city::VendorKind::Count);
+            uint32_t ex = 0;
+            if (opt.cityCrew == newsBase + 2 || opt.cityCrew == newsBase + 3) // an excavator 9 m ahead (+ climb straight in)
+                ex = sim.parkExcavatorAhead(opt.cityCrew == newsBase + 3 ? 4.0f : 9.0f);
+            if (ex && opt.cityCrew == newsBase + 3)
+                sim.climbIntoExcavator(ex);
+            const bool ok = ex ? true : opt.cityCrew == vendorBase + int(sandbox::city::VendorKind::Count) ? sim.sendNewsVan()
                             : opt.cityCrew == vendorBase + int(sandbox::city::VendorKind::Count) + 1 ? sim.sendNewsChopper()
                             : opt.cityCrew >= vendorBase
                                 ? sim.sendStreetVendor(sandbox::city::VendorKind(std::min(opt.cityCrew - vendorBase, int(sandbox::city::VendorKind::Count) - 1)))
@@ -4866,9 +5034,9 @@ int run(int argc, char** argv)
         // Teo's phone (phone/Phone.h): Up arrow / D-pad up takes it out.
         {
             sandbox::Player& pl = sim.player();
-            const bool onFootNow = !flying && !driving && !boating && pl.state() == sandbox::Player::State::OnFoot;
+            const bool onFootNow = !flying && !driving && !boating && !biking && pl.state() == sandbox::Player::State::OnFoot;
             const bool fighting = pl.fightStance.mode != sandbox::fight::Stance::Mode::Off;
-            const bool inVehicle = !flying && (driving || boating);
+            const bool inVehicle = !flying && (driving || boating || biking);
             phoneCtx.time = sim.time();
             phoneCtx.hour = float(std::fmod(sim.body().clock(), 24.0)); // the same clock as the HUD
             {
@@ -4981,6 +5149,30 @@ int run(int argc, char** argv)
                 in.crouch = false;
             }
         }
+        if (!flying && biking) {
+            // On a bike: W pedal (Shift out of the saddle), S both brakes, A/D steer, Space the back brake
+            // alone (skid), Ctrl a bunny hop, Q/E the rider's weight back (wheelie) or forward over the bars.
+            redline::physics::DriverInput& d = in.drive;
+            d.throttle = window.isKeyDown(redline::Key::W) ? 1.0f : std::max(opt.throttle, 0.0f);
+            d.brake = window.isKeyDown(redline::Key::S) ? 1.0f : 0.0f;
+            d.steer = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
+            if (d.steer == 0.0f)
+                d.steer = opt.steer;
+            d.handbrake = window.isKeyDown(redline::Key::Space) ||
+                          (opt.handbrakeAt >= 0 && frame >= opt.handbrakeAt && frame < opt.handbrakeAt + 60);
+            if (opt.brakeAt >= 0 && frame >= opt.brakeAt) {
+                d.throttle = 0.0f;
+                d.brake = 1.0f;
+            }
+            in.bikeLean = float(window.isKeyDown(redline::Key::E)) - float(window.isKeyDown(redline::Key::Q));
+            if (in.bikeLean == 0.0f)
+                in.bikeLean = opt.bikeLean;
+            in.sprint = window.isKeyDown(redline::Key::LeftShift) || opt.walk >= 3;
+            in.jump = window.wasKeyPressed(redline::Key::LeftControl) || frame == opt.bikeHopAt;
+            in.move = glm::vec2(0.0f);
+            in.crouch = false;
+            in.bikeBell = window.wasKeyPressed(redline::Key::H);
+        }
         in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
@@ -4988,7 +5180,7 @@ int run(int argc, char** argv)
                 std::fprintf(stderr, "  knocked kind %d at %.1f %.1f %.1f\n", int(k.prop.kind), k.prop.position.x, k.prop.position.y, k.prop.position.z);
         }
         // On foot, the horn key says hello to the person in front (with Sprint held: needles them).
-        if (!flying && !driving && (window.wasKeyPressed(redline::Key::H) || frame == opt.greetAt)) {
+        if (!flying && !driving && !biking && (window.wasKeyPressed(redline::Key::H) || frame == opt.greetAt)) {
             if (window.isKeyDown(redline::Key::LeftShift) || opt.greetNeedle)
                 in.antagonize = true;
             else
@@ -5144,6 +5336,36 @@ int run(int argc, char** argv)
                     sim.update(still, sandbox::Simulation::kStep);
             }
         }
+        if (frame == opt.craterAt) {
+            const std::string what = sim.blowCraterAt(opt.craterSpot, opt.craterKg, opt.craterStage);
+            std::printf("Crater: %s\n", what.c_str());
+            if (opt.heroSkip > 0.0f)
+                sim.takeExplosions(); // the aftermath only: no fireball in the shot
+            if (opt.heroSkip > 0.0f) {
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
+        }
+        if (frame == opt.facadeAt) {
+            glm::vec3 at(0.0f), out(0.0f, 0.0f, 1.0f);
+            const std::string what = sim.blowFacadeNear(opt.facadeKg, 250.0f, &at, &out);
+            std::printf("Facade blast: %s\n", what.empty() ? "no tall building within 250 m" : what.c_str());
+            if (!what.empty()) {
+                if (opt.heroSkip > 0.0f) {
+                    sim.takeExplosions();
+                    sandbox::SimInput still;
+                    for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                        sim.update(still, sandbox::Simulation::kStep);
+                }
+                // A view from across the street, looking back up at the face (pass it to --camera).
+                const glm::vec3 side = glm::normalize(glm::cross(glm::vec3(0, 1, 0), out));
+                const glm::vec3 eye = at + out * 16.0f + side * 7.0f + glm::vec3(0.0f, 2.2f, 0.0f);
+                const glm::vec3 look = glm::normalize(at - out * 5.0f + glm::vec3(0.0f, 5.0f, 0.0f) - eye);
+                std::printf("Facade blast camera: --camera %.1f %.1f %.1f %.1f %.1f\n", eye.x, eye.y, eye.z,
+                            glm::degrees(std::atan2(look.x, -look.z)), glm::degrees(std::asin(look.y)));
+            }
+        }
         if (frame == opt.spanAt) {
             const std::string what = sim.bringDownNearestSpan(300.0f, opt.spanBridge);
             std::printf("Span collapse: %s\n", what.empty() ? "nothing within 300 m" : what.c_str());
@@ -5174,6 +5396,16 @@ int run(int argc, char** argv)
             sim.destruction().fireTimeScale = opt.fireTimeScale;
             if (!sim.setNearestBuildingOnFire(60.0f))
                 redline::log::warn("--house-fire: no breakable building within 60 m");
+        }
+        if (frame == opt.towerFireAt) {
+            sim.destruction().fireTimeScale = opt.fireTimeScale;
+            if (!sim.setNearestTowerOnFire(150.0f, opt.towerFireFloor))
+                redline::log::warn("--tower-fire: no framed building within 150 m");
+            else if (opt.heroSkip > 0.0f) {
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
         }
         // Buildings blown open or fallen: their chunks are drawn again without them.
         for (const redline::ChunkCoord& c : sim.takeChunkRebuilds())
@@ -5220,6 +5452,23 @@ int run(int argc, char** argv)
                          {d.hull.length * 1.15f, d.hull.depth + 1.0f}, sim.physics());
             if (boat->slamShake > 0.25f && !paused)
                 chase.kick(-std::min(boat->slamShake, 2.0f) * 0.8f, 0.0f);
+        } else if (const sandbox::bikes::Bike* bike = sim.playerBike()) {
+            // Low and close behind the rider, following the heading, not the lean.
+            const glm::vec3 pos = glm::mix(bike->previous.position, bike->current.position, blend);
+            const glm::quat rot = glm::slerp(bike->previous.rotation, bike->current.rotation, blend);
+            const bool jumped = glm::length(pos - lastFollowed) > 40.0f;
+            lastFollowed = pos;
+            if (jumped)
+                streamer.preload(pos, 400.0f);
+            const glm::vec3 f = rot * glm::vec3(0, 0, 1);
+            const glm::quat level = glm::angleAxis(std::atan2(f.x, f.z), glm::vec3(0, 1, 0));
+            const uint32_t chaseId = 0x40000000u | bike->id;
+            const glm::vec2 size(2.6f, 1.25f);
+            if (chaseCar != chaseId || jumped) {
+                chase.snapBehind(pos, level, size);
+                chaseCar = chaseId;
+            }
+            chase.update(window, paused ? 0.0f : dt, pos + glm::vec3(0.0f, 0.35f, 0.0f), level, bike->velocity, size, sim.physics());
         } else if (const sandbox::Car* car = sim.playerCar()) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[size_t(car->model)];
             const glm::vec3 pos = glm::mix(car->previous.position, car->current.position, blend);
@@ -5279,7 +5528,7 @@ int run(int argc, char** argv)
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
-        const bool chasing = !flying && !shotCam && (sim.playerCar() != nullptr || sim.playerBoat() != nullptr);
+        const bool chasing = !flying && !shotCam && (sim.playerCar() != nullptr || sim.playerBoat() != nullptr || sim.playerBike() != nullptr);
         // Pulled over: the patrol car's dash cam (C switches back to the normal camera).
         stopView.update(sim, !flying && !paused && window.wasKeyPressed(redline::Key::C) && sim.services().trafficStop().active());
         bool dashNow = !flying && !shotCam && !titleShot && stopView.showing(sim);
@@ -5290,7 +5539,54 @@ int run(int argc, char** argv)
             dashCamera.lookAt(dashAt);
         }
         const bool freeCamera = flying || shotCam || titleShot;
-        bool diceNow = !freeCamera && !dashNow && !chasing;
+        // In an excavator: over his shoulder as he climbs, blending (about a second, once he's at the
+        // door) out to the operator's view, 12 m behind the cab and 6 m up, looking 30 degrees down,
+        // turning with the cab. Climbing out cuts straight back to his shoulder.
+        bool exNow = false;
+        if (!freeCamera && !dashNow && sim.inExcavator())
+            if (const sandbox::city::Excavator* ex = sim.city().excavator(sim.excavatorRide().id)) {
+                using Phase = sandbox::ExcavatorRide::Phase;
+                const sandbox::ExcavatorRide& ride = sim.excavatorRide();
+                const glm::vec3 base = sandbox::city::CityServices::excavatorBase(*ex);
+                const float h = ex->yaw + ex->swing;
+                if (!wasInExcavator)
+                    exHeading = h;
+                float dh = h - exHeading;
+                while (dh > 3.14159265f)
+                    dh -= 6.2831853f;
+                while (dh < -3.14159265f)
+                    dh += 6.2831853f;
+                exHeading += dh * (1.0f - std::exp(-(paused ? 0.0f : dt) * 5.0f));
+                const glm::vec3 f(std::sin(exHeading), 0.0f, std::cos(exHeading)), up(0.0f, 1.0f, 0.0f);
+                const glm::vec3 opPos = base - f * 12.0f + up * 6.0f;
+                const glm::vec3 opDir = glm::normalize(f * std::cos(glm::radians(30.0f)) - up * std::sin(glm::radians(30.0f)));
+                const auto& bones = sim.playerBones();
+                const glm::vec3 head = bones[redline::physics::Head].at(blend).position;
+                glm::vec3 fb = bones[redline::physics::Chest].at(blend).rotation * glm::vec3(0, 0, 1);
+                fb.y = 0.0f;
+                fb = glm::length(fb) > 1e-3f ? glm::normalize(fb) : f;
+                const glm::vec3 right(-fb.z, 0.0f, fb.x);
+                const glm::vec3 shPos = head - fb * 2.0f + up * 0.35f - right * 0.35f;
+                const glm::vec3 shDir = glm::normalize(head + fb * 3.0f - up * 0.3f - shPos);
+                float w = 1.0f;
+                if (ride.phase == Phase::ClimbIn)
+                    w = glm::smoothstep(1.0f, 2.0f, ride.t);
+                else if (ride.phase == Phase::ClimbOut)
+                    w = 0.0f;
+                exCamera.position = glm::mix(shPos, opPos, w);
+                exCamera.lookAt(exCamera.position + glm::normalize(glm::mix(shDir, opDir, w)));
+                exCamera.fovY = follow.currentFov();
+                exNow = true;
+            }
+        if (wasInExcavator && !sim.inExcavator()) {
+            // Down on the ground: carry on looking the way the camera was.
+            const glm::vec3 d = exCamera.forward();
+            follow.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            follow.pitch = -10.0f;
+            follow.snapTo(sim.player().focus());
+        }
+        wasInExcavator = sim.inExcavator();
+        bool diceNow = !freeCamera && !dashNow && !chasing && !exNow;
         if (diceNow) {
             glm::vec3 at = follow.position(), look = at + follow.forward() * 3.0f;
             float fov = follow.currentFov();
@@ -5302,7 +5598,7 @@ int run(int argc, char** argv)
             }
         }
         // The phone's camera: through the lens on the back of the phone, or the selfie lens at arm's length.
-        phoneCamNow = !freeCamera && !dashNow && !chasing && !diceNow && phone.inCamera() &&
+        phoneCamNow = !freeCamera && !dashNow && !chasing && !diceNow && !exNow && phone.inCamera() &&
                       sim.player().state() == sandbox::Player::State::OnFoot;
         if (phoneCamNow) {
             const sandbox::Player& pl = sim.player();
@@ -5335,8 +5631,8 @@ int run(int argc, char** argv)
                 phoneLensAt = phoneCamera.position;
             }
         }
-        const glm::vec3 playPos = phoneCamNow ? phoneCamera.position : diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 playFwd = phoneCamNow ? phoneCamera.forward() : diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        const glm::vec3 playPos = exNow ? exCamera.position : phoneCamNow ? phoneCamera.position : diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 playFwd = exNow ? exCamera.forward() : phoneCamNow ? phoneCamera.forward() : diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
         // Cutscenes and scripted shots: the virtual camera operator takes over (and hands back).
         {
             // Action beats, unless something else has the camera or the moment is wrong.
@@ -5519,6 +5815,7 @@ int run(int argc, char** argv)
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
         const redline::CameraView viewUnshaken = cinematic ? redline::CameraView{cinema.view(), cinema.projection(aspect), cinema.position()}
+            : exNow ? redline::CameraView{exCamera.view(), exCamera.projection(aspect), exCamera.position}
             : phoneCamNow ? redline::CameraView{phoneCamera.view(), phoneCamera.projection(aspect), phoneCamera.position}
             : diceNow ? redline::CameraView{diceCamera.view(), diceCamera.projection(aspect), diceCamera.position}
             : dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
@@ -5748,6 +6045,96 @@ int run(int argc, char** argv)
             instances.push_back({m.hull.get(), glm::mat3_cast(rot), pos, gelcoat});
             const glm::quat engineRot = rot * glm::angleAxis(b->steer, glm::vec3(0, 1, 0));
             instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
+        }
+        // --- Bikes: frame, fork and bars turned by the steering, rear end swinging with the suspension, wheels,
+        // cranks and level pedals; and the share-bike docks ---
+        {
+            const bool dark = timeOfDay >= int(TimeOfDay::Dusk);
+            for (const auto& bp : sim.bikes().bikes()) {
+                const sandbox::bikes::Bike& b = *bp;
+                const glm::vec3 pos = glm::mix(b.previous.position, b.current.position, blend);
+                if (glm::dot(pos - viewPos, pos - viewPos) > 160.0f * 160.0f)
+                    continue;
+                const glm::quat rot = glm::slerp(b.previous.rotation, b.current.rotation, blend);
+                const glm::quat invNow = glm::inverse(b.current.rotation);
+                const BikeMeshSet& m = bikeMeshes[size_t(b.model)];
+                const sandbox::bikes::BikeMeshes& p = m.parts;
+                // Lamps: on whenever it's dark and someone's riding (share bikes' dynamo lamps); brake light when braking.
+                const int lamps = (dark && b.ridden ? 1 : 0) + (b.controls.brake > 0.1f || b.controls.rearBrake > 0.1f ? 2 : 0);
+                // The frame's paint (the meshes are painted white and tinted per instance; the catalogue's colours are sRGB).
+                const glm::vec3 paint = glm::pow(glm::max(sim.bikes().design(b).frameColour, glm::vec3(0.0f)), glm::vec3(2.2f));
+                const glm::vec4 params(glm::max(paint, glm::vec3(0.002f)), float(lamps));
+                const glm::mat3 r = glm::mat3_cast(rot);
+                auto put = [&](const std::unique_ptr<redline::Mesh>& mesh, const glm::quat& local, const glm::vec3& at) {
+                    if (mesh)
+                        instances.push_back({mesh.get(), glm::mat3_cast(rot * local), pos + rot * at, params});
+                };
+                if (m.frame)
+                    instances.push_back({m.frame.get(), r, pos, params});
+                // The fork turns about the steering axis by the front wheel's steer angle.
+                const glm::quat steer = glm::angleAxis(b.wheels[0].steer, p.steerAxis);
+                put(m.front, steer, p.steerPivot - steer * p.steerPivot);
+                if (m.bars) {
+                    // A cargo bike's bars turn the front wheel through a rod: the same angle on their own headset.
+                    const glm::quat bars = glm::angleAxis(b.wheels[0].steer, p.barAxis);
+                    put(m.bars, bars, p.barPivot - bars * p.barPivot);
+                }
+                // Wheels where the physics has them, relative to the frame (so they blend with it).
+                glm::vec3 axle[2];
+                for (int w = 0; w < 2; ++w) {
+                    const sandbox::bikes::BikeWheel& wh = b.wheels[size_t(w)];
+                    axle[w] = invNow * (wh.centre - b.current.position);
+                    put(w == 0 ? m.wheelFront : m.wheelRear, invNow * wh.rotation, axle[w]);
+                }
+                if (m.rear) {
+                    // The rear end swings about its pivot to keep the axle where the wheel is.
+                    const glm::vec2 rest(p.rearAxleRest.y - p.rearPivot.y, p.rearAxleRest.z - p.rearPivot.z);
+                    const glm::vec2 now(axle[1].y - p.rearPivot.y, axle[1].z - p.rearPivot.z);
+                    // (A turn about +X by a carries (y, z) round by a in the y-z plane.)
+                    const float swing = std::atan2(now.y, now.x) - std::atan2(rest.y, rest.x);
+                    const glm::quat q = glm::angleAxis(std::isfinite(swing) ? swing : 0.0f, glm::vec3(1, 0, 0));
+                    put(m.rear, q, p.rearPivot - q * p.rearPivot);
+                }
+                const glm::quat crank = glm::angleAxis(b.crank, glm::vec3(1, 0, 0));
+                put(m.crank, crank, p.bottomBracket);
+                const float L = p.crankLength, c = b.crank;
+                put(m.pedal, glm::quat(1, 0, 0, 0), p.bottomBracket + glm::vec3(-p.pedalOffset, -L * std::cos(c), -L * std::sin(c)));
+                put(m.pedal, glm::quat(1, 0, 0, 0), p.bottomBracket + glm::vec3(p.pedalOffset, L * std::cos(c), L * std::sin(c)));
+            }
+            for (const sandbox::Simulation::BikeDock& dock : sim.bikeDocks()) {
+                if (glm::dot(dock.position - viewPos, dock.position - viewPos) > 200.0f * 200.0f)
+                    continue;
+                const glm::quat q = glm::angleAxis(dock.yaw, glm::vec3(0, 1, 0));
+                const glm::mat3 r = glm::mat3_cast(q);
+                const glm::vec4 params(1.0f, 1.0f, 1.0f, dark ? 1.0f : 0.0f);
+                for (int bay = 0; bay < dock.bays; ++bay) {
+                    instances.push_back({bikeDockBay.get(), r, dock.position + q * glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f), params});
+                    // A bike locked in the bay that isn't a physics body yet (the player is far off): drawn standing there.
+                    const int model = size_t(bay) < dock.bayModel.size() ? dock.bayModel[size_t(bay)] : -1;
+                    if (model < 0 || dock.bayBike[size_t(bay)])
+                        continue;
+                    const BikeMeshSet& m = bikeMeshes[size_t(model)];
+                    const sandbox::bikes::BikeDesign& d = sandbox::bikes::bikeCatalogue()[size_t(model)];
+                    const glm::vec3 paint = glm::pow(glm::max(d.frameColour, glm::vec3(0.0f)), glm::vec3(2.2f));
+                    const glm::vec4 bp(glm::max(paint, glm::vec3(0.002f)), 0.0f);
+                    const glm::vec3 at = dock.bayPosition(bay);
+                    auto put = [&](const std::unique_ptr<redline::Mesh>& mesh, const glm::vec3& local) {
+                        if (mesh)
+                            instances.push_back({mesh.get(), r, at + q * local, bp});
+                    };
+                    put(m.frame, glm::vec3(0.0f));
+                    put(m.front, glm::vec3(0.0f));
+                    put(m.bars, glm::vec3(0.0f));
+                    put(m.rear, glm::vec3(0.0f));
+                    put(m.wheelFront, glm::vec3(0.0f, d.frontRadius, 0.5f * d.wheelbase));
+                    put(m.wheelRear, m.parts.rearAxleRest);
+                    put(m.crank, m.parts.bottomBracket);
+                    const float L = m.parts.crankLength;
+                    put(m.pedal, m.parts.bottomBracket + glm::vec3(-m.parts.pedalOffset, -L, 0.0f));
+                    put(m.pedal, m.parts.bottomBracket + glm::vec3(m.parts.pedalOffset, L, 0.0f));
+                }
+                instances.push_back({bikeDockKiosk.get(), r, dock.position + q * glm::vec3(-1.0f, 0.0f, 0.0f), params});
+            }
         }
         // --- Cars ---
         const bool night = timeOfDay >= int(TimeOfDay::Dusk);
@@ -6480,6 +6867,7 @@ int run(int argc, char** argv)
         serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
         cityView.drawHud(combatView.hud(), size, float(sim.time()), (flying && !shotCam) || warming || hideHud);
+        cityView.drawExcavatorHud(combatView.hud(), size, sim, frontEnd.usingPad(), (flying && !shotCam) || warming || hideHud);
         diceView.update(sim, flying ? viewPos : sim.player().feet());
         diceView.drawHud(combatView.hud(), size, sim, places->cash(), frontEnd.usingPad(), (flying && !shotCam) || warming || hideHud || dashNow);
         {
@@ -6744,7 +7132,11 @@ int run(int argc, char** argv)
                     wtr.settle({here.wind.x, here.wind.z}, here.severity, viewPos);
                 }
                 wtr.renderAhead = blend * sandbox::Simulation::kStep;
-                wtr.patchOn = viewPos.y < sandbox::kWaterLevel + 400.0f;
+                // Only where the wave patch is really drawn (never near a city trench,
+                // below): with it on, the flat water hides itself round the camera,
+                // which left the river dry wherever a trench ran close by.
+                wtr.patchOn = viewPos.y < sandbox::kWaterLevel + 400.0f &&
+                              !world.world->roads().trenchNear({viewPos.x, viewPos.z}, 300.0f);
                 const sandbox::water::Packed pk = wtr.pack();
                 for (int w = 0; w < 16; ++w)
                     frameEnv.water.waves[w] = pk.waves[size_t(w)];
@@ -6877,6 +7269,7 @@ int run(int argc, char** argv)
             gameMusic.enabled = settings.scoreInPlay;
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
+            bikeAudio.update(sim, viewPos, right, paused);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);
             std::vector<sandbox::WorldAudio::Blast> blasts;
