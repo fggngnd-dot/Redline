@@ -94,6 +94,11 @@
 #include "HumanBody.h"
 #include "Props.h"
 #include "Simulation.h"
+#include "life/Life.h"
+#include "memory/Memory.h"
+#include "memory/Social.h"
+#include "investigation/Cases.h"
+#include "investigation/SceneView.h"
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
@@ -392,6 +397,7 @@ bool writeRadioDemo(const std::string& path)
 //                              9 the medical examiner for the nearest body, 10 a mail carrier, 11 a school bus,
 //                              12 a landscaping crew, 13 a Snow Command plow-spreader, 14-19 a street vendor: paletero,
 //                              elotero, tamale man, hot dog cart, StreetWiser seller, Mister Melty ice cream truck (city/CityServices.h)
+//                              20 a TV news live truck (at the nearest story, or where you stand), 21 the news helicopter
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
@@ -418,7 +424,7 @@ bool writeRadioDemo(const std::string& path)
 //   --acoustics-demo-phones FILE.wav  the same through the headphone head model
 //   --pathing-demo FILE.wav    audio A6: round a corner, through a shop door, a helicopter overhead
 //   --pathing-demo-phones FILE.wav  the same on headphones (the measured KEMAR head)
-//   --music-demo FILE.wav  audio A4: the score following a scripted chase (tension, chase, heat, evaded, gunfight, wasted)
+//   --music-demo FILE.wav  audio A4/A8: the score following a scripted day (exploring, stealth, a fist fight, car and foot chases, a gunfight, wasted, night and storm exploring)
 //   --sound-gaps-demo FILE.wav  audio A3: wet road, spray, flat tyre, roller shutter, vault job, tills, new animals
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
@@ -429,6 +435,8 @@ bool writeRadioDemo(const std::string& path)
 //   --orbit A D H              with --fly-at: put the fly camera D m from the player, A degrees round
 //                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
+//   --no-life                  street people are random strangers, not the city's residents
+//   --crime-scene F            at frame F a shooting 2 m ahead of Teo, gone quiet: tape, evidence tents, detectives
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
 //   --dice N M                 at frame N, a dice game at the nearest good spot with Teo beside it; M: 0 just watching,
 //                              1 he gets in and plays by himself, 2 a sore loser swings at him, 3 he walks away and gets
@@ -540,6 +548,8 @@ struct Options {
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
     float heroSkip = 0.0f;     // --hero-skip S: ... and run it S seconds on at once
+    long spanAt = -1;          // --span-collapse FRAME bridge|el: bring down the nearest bridge deck or El bent (within 300 m)
+    bool spanBridge = true;
     long rebuildAt = -1;       // --rebuild FRAME STAGE: the nearest building wrecked and its rebuild at STAGE (0 debris .. 6 finishing)
     int rebuildStage = 0;
     bool rebuildGas = false;   // --rebuild-gas FRAME STAGE: the same for the nearest gas station
@@ -682,6 +692,8 @@ struct Options {
     float orbit[3] = {0, 0, 0};
     bool traffic = true;
     bool people = true;
+    bool life = true;
+    int crimeScene = -1;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
@@ -697,10 +709,12 @@ struct Options {
     long shoveAt = -1, shootPedAt = -1, shovePlayerAt = -1; // active ragdoll demos
     float shoveStrength = 2.0f, shootSeverity = 0.4f, shovePlayerStrength = 2.0f;
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
+    long animalCam = -1;        // from this frame, the fly camera frames the nearest animal (screenshots)
+    float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
-    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow, 14-19 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck)
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow, 14-19 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck), 20 TV news live truck, 21 news helicopter
     long cityCrewAt = -1;
     long diceAt = -1;    // --dice N M
     int diceMode = 0;
@@ -1000,6 +1014,10 @@ Options parseOptions(int argc, char** argv)
             o.traffic = false;
         } else if (!std::strcmp(argv[i], "--nopeople")) {
             o.people = false;
+        } else if (!std::strcmp(argv[i], "--no-life")) {
+            o.life = false;
+        } else if (!std::strcmp(argv[i], "--crime-scene") && i + 1 < argc) {
+            o.crimeScene = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
             o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
@@ -1027,6 +1045,9 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--army-roadblock") && i + 2 < argc) {
             o.armyBlockAt = std::strtol(argv[++i], nullptr, 10);
             o.armyBlockBlocks = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--span-collapse") && i + 2 < argc) {
+            o.spanAt = std::strtol(argv[++i], nullptr, 10);
+            o.spanBridge = !std::strcmp(argv[++i], "bridge");
         } else {
             matched = false;
         }
@@ -1218,6 +1239,11 @@ Options parseOptions(int argc, char** argv)
             o.playerCamHeight = std::strtof(argv[++i], nullptr);
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.playerCamLook = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--animal-cam") && i + 4 < argc) {
+            o.animalCam = std::strtol(argv[++i], nullptr, 10);
+            o.animalCamDistance = std::strtof(argv[++i], nullptr);
+            o.animalCamAngle = std::strtof(argv[++i], nullptr);
+            o.animalCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -1587,7 +1613,7 @@ int run(int argc, char** argv)
     // The player's settings (menus, controls, accessibility). Test runs leave
     // the window as it is and go straight into the game.
     const bool testRun = opt.frames >= 0 || opt.pauseAt >= 0 || opt.hasCamera || opt.flyAt >= 0 || opt.drive >= 0 ||
-                         opt.pedCam >= 0 || opt.playerCam >= 0 || opt.poi >= 0 || opt.showroom || opt.crashDemo >= 0;
+                         opt.pedCam >= 0 || opt.animalCam >= 0 || opt.playerCam >= 0 || opt.poi >= 0 || opt.showroom || opt.crashDemo >= 0;
     const bool showMenus = !opt.skipMenu && (!testRun || !opt.menu.empty());
     const std::string settingsFile = opt.settingsFile.empty() ? sandbox::ui::settingsPath() : opt.settingsFile;
     sandbox::ui::GameSettings settings;
@@ -1706,6 +1732,7 @@ int run(int argc, char** argv)
     sim.blastSpot = opt.blastSpot;
     sim.blastChargeKg = opt.chargeKg;
     sim.pedestriansEnabled = opt.people;
+    sim.lifeEnabled = opt.life;
     sim.setTime(opt.clock);
 
     // People on the streets: every look's body, detailed and light.
@@ -1730,6 +1757,7 @@ int run(int argc, char** argv)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
     sandbox::destruction::HeroView heroView;
+    sandbox::destruction::SpansView spansView;
     crowd.gore = &goreView.bodies();
     // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
     sim.pedestrians().ambient = opt.ambient;
@@ -2128,6 +2156,9 @@ int run(int argc, char** argv)
     sandbox::story::MissionView missionView;
     missionView.loadFonts();
     sandbox::story::MissionVoice missionVoice(opt.mute ? nullptr : audio.get());
+    // TV reporters on the air near you (city/NewsCrews.cpp): the same voices, louder the closer you stand.
+    sandbox::story::MissionVoice newsVoice(opt.mute ? nullptr : audio.get());
+    uint32_t newsHeard = 0;
     // Teo's phone (phone/Phone.h): Up arrow / D-pad up.
     sandbox::phone::Phone phone;
     sandbox::phone::PhoneView phoneView(opt.mute ? nullptr : audio.get());
@@ -2164,19 +2195,24 @@ int run(int argc, char** argv)
             sim.reactor().save(f);           // Unit 0 and its fallout
             sim.construction().save(f);      // rebuilds and the city's own building sites
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
+            sim.spans().save(f);             // bridge decks and El spans brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
+            sim.memory().save(f);            // what the residents remember of Teo
+            sim.cases().save(f);             // the detectives' case files on him
         };
         places->loadExtra = [&sim, &phone](const std::string& line) {
             if (phone.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
-                sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
-                sim.weather().loadLine(line))
+                sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
+                sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
         };
         sim.body() = sandbox::body::Body();
+        sim.memory().clear();
+        sim.cases().clear();
         if (opt.ownHomes) {
             places->savePath = "redline_save_screenshots.txt";
             places->ownAllHomes();
@@ -2265,6 +2301,7 @@ int run(int argc, char** argv)
     hookMissions();
     sandbox::ServiceView serviceView;
     sandbox::city::CityView cityView;
+    sandbox::investigation::SceneView sceneView;
     sandbox::dice::DiceView diceView;
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
     diceCamera.nearPlane = 0.08f;
@@ -2889,6 +2926,66 @@ int run(int argc, char** argv)
                               applyEnvironment();
                           });
             dev.addHeader("WORLD", "LIFE");
+            dev.addToggle("WORLD", "Residents (living city)", "People on the street are Shy Town's residents on their day: home, work, lunch, bars, church, the beach, game days. Off: random strangers.",
+                          [&] { return sim.lifeEnabled; }, [&](bool v) { sim.lifeEnabled = v; });
+            dev.addButton("WORLD", "What's on today", "The city's calendar for today: markets, block parties, parades, the marathon, the air show.", [&] {
+                const auto& lifeSys = sim.life();
+                std::string s;
+                for (const auto& e : lifeSys.happenings(lifeSys.day())) {
+                    char line[160];
+                    std::snprintf(line, sizeof line, "%s%s %d:%02d-%d:%02d", s.empty() ? "" : "; ", e.name.c_str(), int(e.start),
+                                  int(e.start * 60.0f) % 60, int(e.end), int(e.end * 60.0f) % 60);
+                    s += line;
+                }
+                frontEnd.dev().notify(s.empty() ? "Nothing special on today" : s);
+            });
+            dev.addButton("WORLD", "Who remembers me", "How many residents remember Teo, and the ones who know him best or like him least.", [&] {
+                const auto& mem = sim.memory();
+                const double now = sim.body().clock();
+                int known = 0, names = 0, grudges = 0, afraid = 0;
+                for (const auto& [id, m] : mem.all()) {
+                    known += m.recall(now) > 0.5f;
+                    names += m.knowsName;
+                    grudges += m.attitude < -0.4f;
+                    afraid += m.fear > 0.5f;
+                }
+                const glm::vec3 me = sim.player().feet();
+                const auto& here = sim.reputation().at(sim.life().census(), world.world->blockX(me.x), world.world->blockZ(me.z));
+                char buf[260];
+                std::snprintf(buf, sizeof buf,
+                              "%zu remember you (%d would know you now), %d know your name, %d can't stand you, %d are afraid of you. "
+                              "Round here: standing %+.2f, known %.0f%%",
+                              mem.size(), known, names, grudges, afraid, double(here.standing), double(here.fame * 100.0f));
+                frontEnd.dev().notify(buf);
+            });
+            dev.addButton("WORLD", "Everyone forgets me", "Wipe what the residents remember of Teo.", [&] { sim.memory().clear(); });
+            dev.addButton("WORLD", "Case files", "The detectives' open cases on Teo: how hot each is, what's in it, how sure they are.", [&] {
+                const double now = sim.body().clock();
+                const auto open = sim.cases().openCases();
+                std::string s;
+                int shown = 0;
+                for (auto it = open.rbegin(); it != open.rend() && shown < 6; ++it, ++shown) {
+                    const auto& c = **it;
+                    int statements = 0, cameras = 0, other = 0;
+                    for (const auto& e : c.evidence)
+                        (e.kind == sandbox::investigation::EvidenceKind::Statement ? statements
+                         : e.kind == sandbox::investigation::EvidenceKind::Camera  ? cameras
+                                                                                    : other) += 1;
+                    static const char* kHeat[] = {"hot", "warm", "cold"};
+                    char line[260];
+                    std::snprintf(line, sizeof line, "#%u %s (%s, %.0f h ago): %d statements, %d cameras, %d other; %.0f%% sure%s%s%s. ", c.id,
+                                  sandbox::investigation::crimeName(c.kind), kHeat[int(c.heat(now))], now - c.opened, statements, cameras,
+                                  other, double(c.confidence * 100.0f), c.sketched ? ", sketch out" : "", c.named ? ", named" : "",
+                                  c.warrant ? ", WARRANT" : "");
+                    s += line;
+                }
+                frontEnd.dev().notify(s.empty() ? "No open cases on you" : std::to_string(open.size()) + " open: " + s);
+            });
+            dev.addButton("WORLD", "Stage a crime scene", "A shooting 8 m ahead, called in and gone quiet: police tape, evidence tents, and detectives come to canvass.", [&] {
+                const float yaw = sim.player().yaw();
+                sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 8.0f);
+            });
+            dev.addButton("WORLD", "Close my cases", "Every case on Teo closed (the detectives give up).", [&] { sim.cases().closeAll(); });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
                           [&] { return patrolsOn; }, [&](bool v) { patrolsOn = v; });
             dev.addButton("WORLD", "Get pulled over", "In a car: a patrol car pulls in behind and lights you up. Stop for the ticket, or floor it.",
@@ -2966,6 +3063,17 @@ int run(int argc, char** argv)
                           "districts' smokestacks and water towers) gives way at its foot and comes down, away from you.", [&] {
                               const std::string name = sim.bringDownNearestHero(400.0f);
                               frontEnd.dev().notify(name.empty() ? "No tower, stack or water tower within 400 m" : "Coming down: " + name);
+                          });
+            dev.addButton("WORLD", "Bring down the nearest bridge",
+                          "The deck of the nearest bridge within 300 m breaks where you are and folds into the river (the El "
+                          "goes with it if it runs over).", [&] {
+                              const std::string what = sim.bringDownNearestSpan(300.0f, true);
+                              frontEnd.dev().notify(what.empty() ? "No bridge within 300 m" : "Coming down: " + what);
+                          });
+            dev.addButton("WORLD", "Bring down the nearest El span",
+                          "The El bent (pair of columns) nearest you within 300 m gives way: the spans either side drop onto the street.", [&] {
+                              const std::string what = sim.bringDownNearestSpan(300.0f, false);
+                              frontEnd.dev().notify(what.empty() ? "No El within 300 m" : "Coming down: " + what);
                           });
             dev.addButton("WORLD", "Rebuild: next stage at the nearest site",
                           "The nearest construction site (within 80 m) finishes its stage now: debris hauled, fence up, "
@@ -3119,6 +3227,13 @@ int run(int argc, char** argv)
                                                                     : std::string("Nowhere for a ") + sandbox::city::vendorName(kind) + " near here");
                 });
             }
+            dev.addButton("CITY SERVICES", "Send a TV news live truck",
+                          "A station's live truck parks up the street: mast up, the photographer sets up the shot, the reporter goes live with "
+                          "you behind them. Walk into the shot to get on TV.",
+                          [&] { frontEnd.dev().notify(sim.sendNewsVan() ? "A live truck is on its way" : "No street for a live truck near here"); });
+            dev.addButton("CITY SERVICES", "Send the news helicopter",
+                          "The stations' pool helicopter circles high overhead with its camera on you. Wanted, the police watch its pictures.",
+                          [&] { frontEnd.dev().notify(sim.sendNewsChopper() ? "The news helicopter is up" : "The news helicopter can't go up now"); });
             dev.addButton("CITY SERVICES", "Tow the nearest parked car", "", [&] {
                 frontEnd.dev().notify(sim.towNearestCar() ? "Tow truck on its way" : "No parked car within 60 m");
             });
@@ -3302,6 +3417,7 @@ int run(int argc, char** argv)
                 nuclearView.clear();
                 constructionView.clear();
                 heroView.clear();
+                spansView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
                     crowd.load(sim.pedestrians(), dressTierNow());
                 liveStats.mark(window.time(), what);
@@ -3975,6 +4091,8 @@ int run(int argc, char** argv)
                     float d = glm::length(p->position - sim.player().feet());
                     if (p->state == S::WaitingToCross)
                         d *= 0.5f;
+                    if (p->umbrella)
+                        d *= 0.3f; // (in the rain: someone under an umbrella)
                     if (p->state != S::Ragdoll && p->state != S::Down && !p->stationed && !p->hidden && d < best) {
                         best = d;
                         who = p.get();
@@ -4030,6 +4148,32 @@ int run(int argc, char** argv)
                 const glm::vec3 d = look - camera.position;
                 camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
                 camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                shotCam = true;
+            }
+        }
+        if (opt.animalCam >= 0 && frame >= opt.animalCam) {
+            // Screenshot helper (wildlife W1): the nearest living animal up close, from
+            // `angle` degrees round from its nose (0 = head on, 90 = its left side).
+            const sandbox::wildlife::Animal* best = nullptr;
+            float bestD = 1e30f;
+            for (const auto& a : sim.wildlife().animals()) {
+                const float d = glm::length(a->position - sim.player().feet());
+                if (a->state != sandbox::wildlife::AnimalState::Dead && d < bestD) {
+                    bestD = d;
+                    best = a.get();
+                }
+            }
+            if (best) {
+                const glm::vec3 chest = best->bones[sandbox::wildlife::Chest].position;
+                const glm::vec3 pelvis = best->bones[sandbox::wildlife::Pelvis].position;
+                const glm::vec3 mid = glm::mix(chest, pelvis, 0.35f);
+                const float a = best->yaw + glm::radians(opt.animalCamAngle);
+                camera.position = glm::vec3(mid.x, best->position.y, mid.z) +
+                                  glm::vec3(std::sin(a) * opt.animalCamDistance, opt.animalCamHeight, std::cos(a) * opt.animalCamDistance);
+                const glm::vec3 d = mid - camera.position;
+                camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                flying = true;
                 shotCam = true;
             }
         }
@@ -4283,6 +4427,9 @@ int run(int argc, char** argv)
             in.fight.guard = in.combat.aim;
             in.fight.kick = !flying && !driving && window.wasKeyPressed(redline::Key::Z) && !places->interactKeyTaken();
             in.fight.nextStyle = !flying && window.wasKeyPressed(redline::Key::Num0);
+            // The holster key does nothing with fists up, so there it feints.
+            in.fight.feint = !flying && !driving && window.wasKeyPressed(redline::Key::X) &&
+                             in.combat.cycle == 0 && sim.combat().current() == sandbox::combat::WeaponId::Fists;
             in.enterHeld = !flying && window.isKeyDown(redline::Key::F);
             in.wakeUp = window.wasKeyPressed(redline::Key::Space) || window.wasKeyPressed(redline::Key::Enter);
             auto scripted = [&](long at, long len, long every) {
@@ -4396,7 +4543,9 @@ int run(int argc, char** argv)
         }
         if (opt.cityCrew >= 0 && frame == opt.cityCrewAt) {
             const int vendorBase = int(sandbox::city::CrewKind::Vendor); // (13.. one per sandbox::city::VendorKind)
-            const bool ok = opt.cityCrew >= vendorBase
+            const bool ok = opt.cityCrew == vendorBase + int(sandbox::city::VendorKind::Count) ? sim.sendNewsVan()
+                            : opt.cityCrew == vendorBase + int(sandbox::city::VendorKind::Count) + 1 ? sim.sendNewsChopper()
+                            : opt.cityCrew >= vendorBase
                                 ? sim.sendStreetVendor(sandbox::city::VendorKind(std::min(opt.cityCrew - vendorBase, int(sandbox::city::VendorKind::Count) - 1)))
                                 : sim.sendCityCrew(sandbox::city::CrewKind(std::clamp(opt.cityCrew, 0, int(sandbox::city::CrewKind::Count) - 1)));
             redline::log::info(std::string("City crew ") + std::to_string(opt.cityCrew) + (ok ? " sent" : " could not be sent"));
@@ -4790,6 +4939,10 @@ int run(int argc, char** argv)
         if (!paused && !mapOpen) {
             const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
             sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
+            if (frame == opt.crimeScene) {
+                const float yaw = sim.player().yaw();
+                sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 2.0f);
+            }
             if (frame == 3 && (opt.blackout >= 0 || opt.blow >= 0) && !sim.grid().substations().empty()) {
                 const int n = (opt.blow >= 0 ? opt.blow : opt.blackout) % int(sim.grid().substations().size());
                 sim.grid().knockOut(n, opt.blow >= 0, sim.time());
@@ -4798,6 +4951,10 @@ int run(int argc, char** argv)
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             places->update(sim, placeIn, step);
+            sim.homeDoors.clear();
+            for (const auto& pl : places->places())
+                if (pl.owned)
+                    sim.homeDoors.push_back(pl.design.entrance);
             for (auto& t : towers)
                 t->update(sim.player(), towerIn, step);
             if (collection) {
@@ -4823,6 +4980,15 @@ int run(int argc, char** argv)
                 for (const sandbox::destruction::HeroSite& s : sim.heroes().sites())
                     std::printf("  hero site: %s at %.0f %.0f\n", s.name.c_str(), s.base.x, s.base.z);
             if (!name.empty() && opt.heroSkip > 0.0f) {
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
+        }
+        if (frame == opt.spanAt) {
+            const std::string what = sim.bringDownNearestSpan(300.0f, opt.spanBridge);
+            std::printf("Span collapse: %s\n", what.empty() ? "nothing within 300 m" : what.c_str());
+            if (!what.empty() && opt.heroSkip > 0.0f) {
                 sandbox::SimInput still;
                 for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
                     sim.update(still, sandbox::Simulation::kStep);
@@ -5749,6 +5915,7 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope heroScope("draw list: hero collapses");
             heroView.draw(sim.heroes(), viewPos, instances);
+            spansView.draw(sim.spans(), viewPos, instances);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -5767,13 +5934,17 @@ int run(int argc, char** argv)
         mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
+        sceneView.draw(sim, viewPos, float(sim.time()), instances);
         // Dice on the kerb, the money down, the stoops.
         diceView.draw(sim, blend, viewPos, instances);
         for (const auto& t : cityView.towedCars(sim, blend)) {
             const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(t.model)], t.paint);
             drawCar(t.model, nullptr, t.position, t.rotation, carParams(paint, 0), nullptr, nullptr);
         }
-        // Animals, birds, and their tracks.
+        // Animals, birds, and their tracks. Coats follow the calendar: the winter coat
+        // grows in through the fall, is full from about November to March, and sheds in spring.
+        animalMeshes.winter = std::clamp(
+            0.5f + 0.8f * std::cos((sim.weather().dayOfYear() - 20.0f) * (6.2831853f / 365.0f)), 0.0f, 1.0f);
         animalMeshes.draw(sim.wildlife(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         animalMeshes.drawTracks(sim.wildlife(), *world.world, flying ? viewPos : sim.player().feet(),
                                 sim.hunting().senseOn(), instances);
@@ -6061,6 +6232,10 @@ int run(int argc, char** argv)
                 if (line.empty())
                     line = (e.kind == K::Ticket ? "Parking ticket: $" : "Paid the auto pound: $") + std::to_string(e.amount);
             }
+            if (e.kind == K::OnTheNews)
+                line = "You're on TV: " + e.text + (e.text.find("helicopter") != std::string::npos ? " has you live" : ", live");
+            if (e.kind == K::Footage)
+                line = "The police are watching " + e.text + "'s live pictures";
             if (e.kind == K::Bought && e.item >= 0) {
                 // A street vendor: paid from the wallet, and down the hatch (or into the pocket).
                 places->spend(std::min(e.amount, places->cash()));
@@ -6166,6 +6341,24 @@ int run(int argc, char** argv)
             stopView.drawHud(combatView.hud(), size, sim, realNow, peopleHour(), int(sim.body().clock() / 24.0),
                              (flying && !shotCam) || warming || hideHud);
         }
+        if (const auto& nl = sim.city().newsLine(); nl.serial != newsHeard) {
+            // A reporter's live shot: heard (and subtitled) within 30 m of them.
+            newsHeard = nl.serial;
+            const float d = glm::length(nl.at - viewPos);
+            if (!warming && frontEnd.playing() && d < 30.0f) {
+                sandbox::story::SpokenLine sl;
+                sl.who = nl.who;
+                sl.cast = "news";
+                sl.text = nl.text;
+                sl.voice = nl.voice;
+                sl.duration = 2.0f + float(nl.text.size()) * 0.06f;
+                sl.serial = nl.serial;
+                newsVoice.volume = std::clamp(1.0f - (d - 4.0f) / 28.0f, 0.12f, 1.0f);
+                newsVoice.say(sl);
+                serviceView.radioSubtitle(nl.who, nl.text, float(sim.time()));
+            }
+        }
+        newsVoice.update(float(dt));
         for (const sandbox::RadioLine& line : sim.takeRadio()) {
             redline::log::info("[radio] " + line.who + ": " + line.text);
             if (!warming && frontEnd.playing()) {
@@ -6529,7 +6722,8 @@ int run(int argc, char** argv)
                     trauma.felt(e.position, viewPos, 0.12f, 30.0f);
                 }
                 const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
-                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7 : 4;
+                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7
+                               : e.kind == K::SteelGroan ? 9 : e.kind == K::SteelSnap ? 10 : e.kind == K::SteelLand ? 11 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }

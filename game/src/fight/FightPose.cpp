@@ -170,6 +170,17 @@ void applyStance(HumanoidPose& pose, const Stance& st, const HumanoidRig& rig)
         lean += 0.15f * st.block;
     side += 0.28f * st.slip;
     drop += 0.08f * std::abs(st.slip);
+    // Ducking under it: knees bend, the trunk folds forward, eyes still up.
+    drop += 0.26f * st.duck;
+    lean += 0.38f * st.duck;
+    // Pulling back out of range: weight on the back foot, chin away.
+    lean -= 0.32f * st.pull;
+    drop += 0.03f * st.pull;
+    // Rocked: the knees dip and the trunk sways.
+    if (st.wobble > 0.0f) {
+        drop += 0.06f * st.wobble * (0.6f + 0.4f * std::sin(st.time * 3.1f));
+        side += 0.12f * st.wobble * std::sin(st.time * 2.2f);
+    }
     if (striking) {
         switch (mi.limb) {
         case Limb::RearHand:
@@ -253,9 +264,11 @@ void applyStance(HumanoidPose& pose, const Stance& st, const HumanoidRig& rig)
     if (standing && (!moving || kicking || mi.jump)) {
         // Fighting stance: lead foot ahead, rear foot back and out, knees soft.
         const float groundY = 0.09f * s;
-        const glm::vec3 leadAt = leadSideV * (0.14f * s) + fwd * (0.2f * s) + glm::vec3(0, groundY, 0);
+        const glm::vec3 leadAt = leadSideV * (0.14f * s) + fwd * ((0.2f + 0.06f * st.check) * s) + glm::vec3(0, groundY, 0);
         const glm::vec3 rearAt = -leadSideV * (0.17f * s) - fwd * (0.2f * s) + glm::vec3(0, groundY, 0);
-        solveTwoBone(pose, mp, leadThigh, leadShin, thigh, shin, glm::vec3(leadAt.x, groundY, leadAt.z), fwd, true);
+        // A check: the lead knee comes up and out so the kick meets the shin, not the thigh.
+        const float checkLift = 0.34f * s * smooth(st.check);
+        solveTwoBone(pose, mp, leadThigh, leadShin, thigh, shin, glm::vec3(leadAt.x, groundY + checkLift, leadAt.z), fwd, true);
         solveTwoBone(pose, mp, rearThigh, rearShin, thigh, shin, glm::vec3(rearAt.x, groundY, rearAt.z), fwd, true);
         plantFoot(leadFoot);
         plantFoot(rearFoot);

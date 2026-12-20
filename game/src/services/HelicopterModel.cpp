@@ -39,12 +39,21 @@ void fin(MeshBuilder& mb, const std::array<glm::vec2, 4>& zy, float half, const 
 
 } // namespace
 
-redline::MeshData body(bool army)
+namespace {
+redline::MeshData build(bool army, const glm::vec3* paint, const glm::vec3* trim, const glm::vec3* stripe);
+}
+
+redline::MeshData body(bool army) { return build(army, nullptr, nullptr, nullptr); }
+redline::MeshData newsBody(const glm::vec3& paint, const glm::vec3& trim, const glm::vec3& stripe) { return build(false, &paint, &trim, &stripe); }
+
+namespace {
+redline::MeshData build(bool army, const glm::vec3* paint, const glm::vec3* trim, const glm::vec3* stripe)
 {
     MeshBuilder mb;
-    // The Guard's: olive drab over a darker belly and tail, no checkers.
-    const glm::vec3 kWhite = army ? glm::vec3(0.24f, 0.26f, 0.13f) : heli::kWhite;
-    const glm::vec3 kBlue = army ? glm::vec3(0.11f, 0.12f, 0.065f) : heli::kBlue;
+    const bool news = paint != nullptr;
+    // The Guard's: olive drab over a darker belly and tail, no checkers. The news: the station's.
+    const glm::vec3 kWhite = news ? *paint : army ? glm::vec3(0.24f, 0.26f, 0.13f) : heli::kWhite;
+    const glm::vec3 kBlue = news ? *trim : army ? glm::vec3(0.11f, 0.12f, 0.065f) : heli::kBlue;
     // The cabin and tail boom, nose to tail.
     mb.loft({{{0, -0.42f, 2.62f}, 0.1f, 0.08f, kWhite},
              {{0, -0.4f, 2.45f}, 0.42f, 0.3f, kWhite},
@@ -106,13 +115,28 @@ redline::MeshData body(bool army)
         mb.box({x - 0.1f, -1.4f, -0.1f}, {x + 0.1f, -1.37f, 0.5f}, kBlack, Material::Plain, false);
     }
     // The checkered band every Shy Town police car wears, along the boom.
-    for (int i = 0; i < (army ? 0 : 8); ++i)
+    for (int i = 0; i < (army || news ? 0 : 8); ++i)
         for (int row = 0; row < 2; ++row) {
             const float z = -2.95f - float(i) * 0.16f, r = 0.245f - float(i) * 0.0055f;
             const float y = 0.315f + float(i) * 0.0085f + (row ? 0.0f : -0.075f);
             for (float s : {-1.0f, 1.0f})
                 mb.box({s * r - 0.012f, y, z - 0.16f}, {s * r + 0.012f, y + 0.075f, z}, (i + row) % 2 ? kBlue : kWhite, Material::Paint, false);
         }
+    if (news) {
+        // The station's stripe down the cabin and boom, the big camera ball (a gyro-stabilised
+        // gimbal about 40 cm across) on its mount under the chin, and a nose-mounted aerial.
+        for (float s : {-1.0f, 1.0f}) {
+            mb.box({s * 0.955f - 0.012f, -0.3f, -1.3f}, {s * 0.955f + 0.012f, -0.15f, 1.0f}, *stripe, Material::Paint, false);
+            mb.box({s * 0.2f - 0.012f, 0.3f, -6.2f}, {s * 0.2f + 0.012f, 0.4f, -2.8f}, *stripe, Material::Paint, false);
+        }
+        mb.box({-0.08f, -0.95f, 1.9f}, {0.08f, -0.86f, 2.2f}, kBlack, Material::Metal, false);
+        mb.cylinder({0.0f, -1.0f, 2.05f}, 0.07f, 0.1f, kBlack, Material::Metal, 10);
+        mb.ellipsoid(kNewsCamera, {0.21f, 0.21f, 0.21f}, glm::vec3(0.88f, 0.88f, 0.86f), Material::Paint, 18, 12);
+        mb.ellipsoid(kNewsCamera + glm::vec3(0.0f, -0.02f, 0.17f), {0.09f, 0.09f, 0.06f}, kBlack, Material::CarGlass, 12, 8);
+        bar(mb, {0.0f, -0.9f, 2.3f}, {0.0f, -0.98f, 2.75f}, 0.01f, kBlack, Material::Plain);
+        bar(mb, {0.0f, 0.75f, -2.0f}, {0.0f, 1.35f, -2.35f}, 0.008f, kBlack, Material::Plain);
+        return mb.data();
+    }
     // Under the nose: the camera ball and the searchlight's housing.
     mb.cylinder({0.32f, -0.98f, 1.75f}, 0.05f, 0.16f, kBlack, Material::Metal, 10);
     mb.ellipsoid({0.32f, -1.06f, 1.75f}, {0.17f, 0.17f, 0.17f}, kBlack, Material::CarGlass, 16, 12);
@@ -137,6 +161,7 @@ redline::MeshData body(bool army)
     }
     return mb.data();
 }
+} // namespace
 
 redline::MeshData mainRotor()
 {

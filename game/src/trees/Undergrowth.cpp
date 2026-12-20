@@ -6,6 +6,8 @@
 #include "Surfaces.h"
 #include "World.h"
 #include "coast/CoastFeatures.h"
+#include "trees/Coast.h"
+#include "trees/CoastPlants.h"
 #include "roads/RoadNetwork.h"
 #include "trees/TreeField.h"
 #include "trees/TreeSpots.h"
@@ -122,7 +124,9 @@ void groundCard(MeshBuilder& mb, glm::vec3 centre, float size, float yaw, float 
 // shrubs and saplings grow straight up.
 glm::mat3 plantFrame(const PlantSpot& s)
 {
-    const float follow = s.plant == Plant::Litter ? 1.0f : (s.plant == Plant::Fern || s.plant == Plant::Tuft ? 0.5f : 0.0f);
+    const float follow = s.plant == Plant::Litter ? 1.0f
+                         : (s.plant == Plant::Fern || s.plant == Plant::Tuft || s.plant == Plant::DuneGrass || s.plant == Plant::Cordgrass) ? 0.5f
+                                                                                                                                          : 0.0f;
     const glm::vec3 up = glm::normalize(glm::vec3(-s.slope.x * follow, 1.0f, -s.slope.y * follow));
     const glm::vec3 x0(std::cos(s.yaw), 0.0f, -std::sin(s.yaw));
     const glm::vec3 x = glm::normalize(x0 - up * glm::dot(x0, up));
@@ -186,7 +190,10 @@ MeshData buildPlant(Plant plant, int variant, Season season, bool needleLitter)
             flatten(d, 0.5f);
         return d;
     }
-    default: break;
+    default:
+        if (int(plant) >= int(Plant::DuneGrass) && plant != Plant::Count)
+            return buildCoastPlant(CoastPlant(int(plant) - int(Plant::DuneGrass)), variant, season);
+        break;
     }
     return std::move(mb.data());
 }
@@ -206,6 +213,8 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
     Random rng(hashOf(b.seed, 90));
     // The block and the open lanes beside it (the woods carry on across them).
     const glm::vec2 ground = wildGroundMin(w, b);
+    const CoastGrid coastGrid = nearSaltCoast(w, mid) && w.island().heightAt(mid) < 90.0f ? CoastGrid(w, ground, hi) : CoastGrid();
+    const bool coastal = coastGrid.any();
     const float area = (b.x1 - ground.x) * (b.z1 - ground.y) / ((b.x1 - b.x0) * (b.z1 - b.z0));
     auto fits = [&](glm::vec2 p, float& h, float keepClear) {
         if (p.x < ground.x + 0.3f || p.y < ground.y + 0.3f || p.x > b.x1 - 0.3f || p.y > b.z1 - 0.3f)
@@ -215,6 +224,12 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
             return false;
         if (wild.trailDistance(p) < 1.6f || wild.nearPoi(p, 2.0f) || w.roads().onCorridor(p, 2.0f) || w.coast().clearing(p))
             return false;
+        if (coastal) { // sand, dunes, marsh and mangroves get the coast's own plants (coastPlantSpots)
+            const CoastZone z = coastGrid.at(p).zone;
+            if (z == CoastZone::Beach || z == CoastZone::Foredune || z == CoastZone::Marsh || z == CoastZone::KeyFringe ||
+                z == CoastZone::KeyUpland)
+                return false;
+        }
         for (const TreeSpot& t : trees) { // not growing through a trunk
             const float clear = keepClear + t.trunkRadius;
             if (std::abs(t.base.x - p.x) < clear && std::abs(t.base.z - p.y) < clear && glm::length(glm::vec2(t.base.x, t.base.z) - p) < clear)
@@ -287,6 +302,103 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
     for (int i = 0; i < tufts; ++i)
         if (spot(p, h, 0.3f))
             add(Plant::Tuft, p, h, rng.range(0.8f, 1.3f));
+    if (coastal)
+        coastPlantSpots(w, b, coastGrid, ground, trees, out);
+}
+
+void coastPlantSpots(const World& w, const BlockPlan& b, const CoastGrid& grid, glm::vec2 lo, const std::vector<TreeSpot>& trees,
+                     std::vector<PlantSpot>& out)
+{
+    Random rng(hashOf(b.seed, 95));
+    const wild::WildCountry& wild = wild::wildCountry(w);
+    const float area = (b.x1 - lo.x) * (b.z1 - lo.y);
+    auto add = [&](Plant plant, glm::vec2 p, float h, float scale, float yaw) {
+        PlantSpot s;
+        s.plant = plant;
+        s.base = {p.x, h - 0.04f, p.y};
+        s.variant = uint8_t(rng.next() % uint32_t(kPlantVariants));
+        s.yaw = yaw;
+        s.scale = scale;
+        const float e = 0.75f;
+        s.slope = {(groundAt(w, p + glm::vec2(e, 0)) - groundAt(w, p - glm::vec2(e, 0))) / (2.0f * e),
+                   (groundAt(w, p + glm::vec2(0, e)) - groundAt(w, p - glm::vec2(0, e))) / (2.0f * e)};
+        out.push_back(s);
+    };
+    // Grass every ~2.5 m where it grows thick (dune grass binding the dunes,
+    // cordgrass in the marsh); shrubs in thickets behind the dunes.
+    const int tries = int(area / 5.0f);
+    for (int k = 0; k < tries; ++k) {
+        const glm::vec2 p{rng.range(lo.x + 0.4f, b.x1 - 0.4f), rng.range(lo.y + 0.4f, b.z1 - 0.4f)};
+        const float roll = rng.unit();
+        const float yaw = rng.range(0.0f, kTau);
+        const float h = groundAt(w, p);
+        if (h < kWaterLevel + 0.1f || glm::length(w.island().slopeAt(p)) > 1.0f || w.island().inlandWater(p) || w.roads().onCorridor(p, 2.0f) ||
+            w.coast().clearing(p) || wild.trailDistance(p) < 1.4f)
+            continue;
+        const CoastHere c = grid.at(p);
+        if (h < 0.15f && c.zone != CoastZone::Marsh)
+            continue; // the wet sand at the water's edge
+        Plant plant = Plant::Count;
+        float scale = 1.0f, gap = 0.5f;
+        switch (c.zone) {
+        case CoastZone::Beach:
+            // The upper beach: a few pioneer clumps of beachgrass creeping down.
+            if (h > 0.8f && roll < 0.05f)
+                plant = Plant::DuneGrass, scale = rng.range(0.6f, 0.9f);
+            break;
+        case CoastZone::Foredune: {
+            // Beachgrass all over the dunes, thinning on the blowouts;
+            // rugosa rose creeping in at the back.
+            const float back = std::clamp((c.shore - 90.0f) / 80.0f, 0.0f, 1.0f);
+            if (roll < 0.06f * back)
+                plant = Plant::RugosaRose, scale = rng.range(0.8f, 1.3f), gap = 1.4f;
+            else if (roll < 0.85f)
+                plant = Plant::DuneGrass, scale = rng.range(0.95f, 1.5f);
+            break;
+        }
+        case CoastZone::BackDune: {
+            // Thickets: bayberry, beach plum and rose in drifts (patchy, by a slow noise).
+            const float patch = 0.5f + 0.5f * std::sin(p.x * 0.045f + std::sin(p.y * 0.03f) * 2.0f) * std::cos(p.y * 0.05f);
+            const float thicket = 0.18f + 0.3f * patch;
+            if (roll < thicket) {
+                const float which = rng.unit();
+                plant = which < 0.45f ? Plant::Bayberry : which < 0.75f ? Plant::BeachPlum : Plant::RugosaRose;
+                scale = rng.range(0.85f, 1.5f);
+                gap = 1.3f;
+            } else if (roll < thicket + 0.3f) {
+                plant = Plant::DuneGrass, scale = rng.range(0.7f, 1.1f); // the swale's grass between the thickets
+            }
+            break;
+        }
+        case CoastZone::Bluff:
+            if (roll < 0.1f)
+                plant = Plant::Bayberry, scale = rng.range(0.7f, 1.2f), gap = 1.3f;
+            else if (roll < 0.14f)
+                plant = Plant::RugosaRose, scale = rng.range(0.7f, 1.1f), gap = 1.2f;
+            break;
+        case CoastZone::Marsh:
+            // Cordgrass meadow, solid over the low marsh, broken toward its edge.
+            if (roll < 0.45f + 0.45f * std::clamp((c.marsh - 0.35f) / 0.4f, 0.0f, 1.0f))
+                plant = Plant::Cordgrass, scale = rng.range(0.85f, 1.2f), gap = 1.5f;
+            break;
+        case CoastZone::KeyUpland:
+            if (roll < 0.035f)
+                plant = Plant::SeaGrape, scale = rng.range(0.8f, 1.4f), gap = 1.6f;
+            break;
+        default: break;
+        }
+        if (plant == Plant::Count)
+            continue;
+        bool blocked = false;
+        for (const TreeSpot& t : trees)
+            if (std::abs(t.base.x - p.x) < 1.2f && std::abs(t.base.z - p.y) < 1.2f &&
+                glm::length(glm::vec2(t.base.x, t.base.z) - p) < t.trunkRadius + gap) {
+                blocked = true;
+                break;
+            }
+        if (!blocked)
+            add(plant, p, h, scale, yaw);
+    }
 }
 
 void UndergrowthField::setSeason(Season season)
@@ -389,7 +501,9 @@ void UndergrowthField::draw(const glm::vec3& view, std::vector<redline::MeshInst
         for (const PlantSpot& s : b.spots) {
             const float d = glm::length(glm::vec2(s.base.x, s.base.z) - v);
             // Small things go first: litter and tufts by 60 m, the rest by kRange.
-            const float range = s.plant == Plant::Litter || s.plant == Plant::Tuft ? 60.0f : kRange;
+            const float range = s.plant == Plant::Litter || s.plant == Plant::Tuft ? 60.0f
+                                : s.plant == Plant::DuneGrass || s.plant == Plant::Cordgrass ? 80.0f
+                                                                                             : kRange;
             if (d > range)
                 continue;
             const redline::Mesh* m = mesh(s);

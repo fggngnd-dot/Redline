@@ -55,11 +55,29 @@ std::shared_ptr<const ScoreCue> ScoreCue::load(SoundBank& bank, const std::strin
     return cue;
 }
 
-void ScoreVoice::play(std::shared_ptr<const ScoreCue> cue)
+void ScoreVoice::play(std::shared_ptr<const ScoreCue> cue, int level, Quantize when)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_wantCue = std::move(cue);
+    m_wantCueLevel = level;
+    m_wantWhen = when;
     m_cueDirty = true;
+    if (level >= -1) {
+        m_wantLevel = std::clamp(level, -1, kIntensityLevels - 1);
+        m_levelDirty = false; // the level travels with the cue
+    }
+}
+
+void ScoreVoice::setStingerBank(std::shared_ptr<const ScoreCue> bank)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_bank = std::move(bank);
+}
+
+std::string ScoreVoice::cueName() const
+{
+    std::lock_guard<std::mutex> lock(m_nameMutex);
+    return m_cueName;
 }
 
 void ScoreVoice::setIntensity(int level)
@@ -92,6 +110,7 @@ void ScoreVoice::render(float* out, int frames, float sampleRate)
 {
     // The game's requests (never wait on the game thread: try again next block).
     if (m_mutex.try_lock()) {
+        m_bankNow = m_bank;
         if (m_cueDirty) {
             m_cueDirty = false;
             if (m_wantCue && (!m_cue || !m_playing.load())) {
@@ -102,9 +121,21 @@ void ScoreVoice::render(float* out, int frames, float sampleRate)
                 m_target.fill(0.0f);
                 m_stopping = false;
                 m_levelPending = true;
-                m_pendingLevel = std::max(0, m_level);
-            } else if (m_wantCue != m_cue) {
-                m_nextCue = m_wantCue; // on the next bar line
+                m_pendingLevel = m_wantCueLevel >= -1 ? m_wantCueLevel : std::max(0, m_level);
+                m_nextCue.reset();
+                m_cueChanges.fetch_add(1);
+                if (ClipPtr in = m_cue->stinger("in"))
+                    m_stingers.push_back({in, 0.0, 0.0});
+            } else if (m_wantCue && m_wantCue != m_cue) {
+                m_nextCue = m_wantCue; // hands over on the next bar line (or beat)
+                m_nextLevel = m_wantCueLevel;
+                m_nextWhen = m_wantWhen;
+            } else if (m_wantCue == m_cue) {
+                m_nextCue.reset(); // changed its mind: stay
+                if (m_wantCueLevel >= -1) {
+                    m_pendingLevel = m_wantCueLevel;
+                    m_levelPending = true;
+                }
             }
         }
         if (m_levelDirty) {
@@ -115,6 +146,8 @@ void ScoreVoice::render(float* out, int frames, float sampleRate)
         const std::shared_ptr<const ScoreCue>& ref = m_cue ? m_cue : m_wantCue;
         for (const auto& [name, when] : m_wantStingers) {
             ClipPtr clip = ref ? ref->stinger(name) : nullptr;
+            if (!clip && m_bankNow)
+                clip = m_bankNow->stinger(name);
             if (!clip)
                 continue;
             double at = 0.0;
@@ -158,11 +191,29 @@ void ScoreVoice::render(float* out, int frames, float sampleRate)
         }
     };
     auto boundary = [&](bool barLine, double fpb) {
-        if (barLine && m_nextCue) {
-            m_cue = std::move(m_nextCue); // the next cue picks up on the bar line, levels carried over
+        if (m_nextCue && (barLine || m_nextWhen != Quantize::Bar)) {
+            // Hand over: this cue fades out over a bar (half a bar on a beat
+            // cut) on its own playhead; the next comes in from its top.
+            m_out.cue = m_cue;
+            m_out.frame = m_frame;
+            m_out.gain = m_gain;
+            m_out.fade = 1.0f;
+            m_out.step = float(1.0 / std::max(1.0, fpb * cue->beatsPerBar * (barLine ? 1.0 : 0.5)));
+            m_cue = std::move(m_nextCue);
             cue = m_cue.get();
             m_frame = 0.0;
-            setTargets(m_level, fpb);
+            m_gain.fill(0.0f);
+            if (m_nextLevel >= -1) {
+                m_level = m_nextLevel;
+                m_levelPending = false;
+            }
+            m_stopping = m_level < 0;
+            const double newFpb = cue->framesPerBeat(sampleRate);
+            setTargets(m_level, newFpb);
+            m_cueChanges.fetch_add(1);
+            if (ClipPtr in = cue->stinger("in"))
+                m_stingers.push_back({in, 0.0, 0.0});
+            return;
         }
         if (!m_levelPending)
             return;
@@ -205,6 +256,28 @@ void ScoreVoice::render(float* out, int frames, float sampleRate)
             m_totalBeats += 1.0 / fpb;
             if (m_frame >= loop)
                 m_frame -= loop;
+        }
+        if (m_out.cue && m_out.fade > 0.0f) {
+            const ScoreCue& oc = *m_out.cue;
+            const size_t at = size_t(m_out.frame);
+            // An equal-power fade so the hand-over doesn't dip.
+            const float f = std::sin(m_out.fade * 1.5707963f);
+            float ol = 0.0f, orr = 0.0f;
+            for (size_t s = 0; s < oc.stems.size(); ++s) {
+                const float g = m_out.gain[s] * f;
+                if (g <= 1e-5f)
+                    continue;
+                ol += stereoAt(*oc.stems[s].clip, at, 0) * g;
+                orr += stereoAt(*oc.stems[s].clip, at, 1) * g;
+            }
+            l += ol * m_stingerDuck;
+            r += orr * m_stingerDuck;
+            m_out.frame += 1.0;
+            if (m_out.frame >= oc.loopFrames(sampleRate))
+                m_out.frame -= oc.loopFrames(sampleRate);
+            m_out.fade -= m_out.step;
+            if (m_out.fade <= 0.0f)
+                m_out.cue.reset();
         }
         for (Stinger& s : m_stingers) {
             if (s.at > 0.0) {
@@ -249,6 +322,13 @@ void ScoreVoice::render(float* out, int frames, float sampleRate)
         for (size_t s = 0; s < m_stemShown.size(); ++s)
             m_stemShown[s].store(s < m_gain.size() ? m_gain[s] : 0.0f);
     m_duckShown.store(m_duck * m_stingerDuck);
+    m_outShown.store(m_out.cue ? std::max(0.0f, m_out.fade) : 0.0f);
+    if (m_nameMutex.try_lock()) { // (never wait on the game thread)
+        const std::string& now = running && m_cue ? m_cue->name : std::string();
+        if (m_cueName != now)
+            m_cueName = now;
+        m_nameMutex.unlock();
+    }
 }
 
 } // namespace redline::audio

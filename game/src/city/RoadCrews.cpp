@@ -594,8 +594,11 @@ void CityServices::animalDirector(const World& w, const CityInput& in, TrafficSy
         alone[id] = (it == m_dogAlone.end() ? 0.0f : it->second) + 1.0f; // (once a second)
     }
     m_dogAlone.swap(alone);
-    if (crewsOut(CrewKind::AnimalControl) > 0)
-        return;
+    // One van at a time, but a van heading home without the dog (its officer hurt, or scared
+    // off) doesn't stop the next call: the dog's still sitting there.
+    for (const auto& c : m_crews)
+        if (c->kind == CrewKind::AnimalControl && c->phase != Crew::Phase::Leaving)
+            return;
     for (const auto& [id, secs] : m_dogAlone)
         if (secs > 40.0f) {
             sendAnimalControl(w, traffic, people, id);

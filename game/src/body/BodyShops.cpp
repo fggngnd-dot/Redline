@@ -415,6 +415,8 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
         // Rung up on the till (audio A3); the convenience store scans it first.
         places.noteSound(PlaceSoundKind::Sale, (v.counter + v.staffFeet) * 0.5f + glm::vec3(0, 1.0f, 0), v.id == VendorId::SevenElevated);
     }
+    if (!refunded && e.price > 0)
+        sim.noteCustomer(v.staffFeet); // the clerk remembers a regular (memory/)
     if (v.id == VendorId::Hospital && e.item == ItemId::HospitalCare && sim.services().wanted().stars() > 0) {
         sim.reportPlayer(std::max(1, sim.services().wanted().stars()));
         line += " The nurse recognised you from the news. The police are on their way.";
