@@ -33,7 +33,9 @@ class World;
 
 namespace sandbox::destruction {
 
-enum class PaneState : uint8_t { Intact = 0, Broken = 1, Boarded = 2 };
+// Gone: its whole bay was blown out of the building (Facades.h): no plywood,
+// no new glass, until the bay itself is rebuilt.
+enum class PaneState : uint8_t { Intact = 0, Broken = 1, Boarded = 2, Gone = 3 };
 
 struct LotGlass {
     int bx = 0, bz = 0, lot = 0;
@@ -77,6 +79,9 @@ public:
     // out of sight of `viewer`.
     void step(float dt, const glm::vec3& viewer);
     void clear();
+    // A bay blown out (gone) or rebuilt with new glass (!gone). `inside` is any
+    // point in the building (finds its block).
+    void setGone(uint64_t lotSeed, const glm::vec3& inside, int pane, bool gone);
 
     const std::map<uint64_t, std::unique_ptr<LotGlass>>& lots() const { return m_lots; }
     std::vector<GlassBreak> takeBreaks();

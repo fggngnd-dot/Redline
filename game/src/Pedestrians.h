@@ -158,6 +158,7 @@ struct Pedestrian {
         Investigating, // something caught their eye (stealth/): stop and stare, or walk over for a look (orders.goal)
         Fighting,      // in a fist fight (fight/FightSystem.h): moves where orders.goal says, faces orders.face, poses from `stance`
         Watching,      // watching a fight: edges to a spot in the ring (orders.goal), films it or cheers
+        Seated,        // sitting in a car (seatedIn): placed in the seat by vehicles/Occupants, takes no part in the street
     };
     // Who they are. Everyone but civilians works for the emergency services
     // and is told what to do by them (services/Services.h): they don't run
@@ -260,6 +261,10 @@ struct Pedestrian {
     bool riding = false;  // riding on a vehicle (a garbage truck's back step): not an obstacle for traffic
     float raised = 0.0f;  // standing on something above the ground (a line truck's bucket), metres
     bool hidden = false;  // inside a vehicle: not drawn, not in anyone's way
+    // Sitting in a car (vehicles/Occupants.h): still hidden from the street's goings-on (not in
+    // anyone's way, reacts to nothing), but drawn in seat `seat` of car `seatedIn` (0 = not seated).
+    uint32_t seatedIn = 0;
+    uint8_t seat = 0;
     bool atGoal() const { return !orders.hasGoal || glm::length(glm::vec2(position.x - orders.goal.x, position.z - orders.goal.y)) <= orders.arriveWithin + 0.05f; }
 
     // Fighting (fight/FightSystem.h). inFight: once they've caught their balance
@@ -371,6 +376,7 @@ struct Pedestrian {
 
 struct PedestrianStats {
     int total = 0, walking = 0, crossing = 0, waiting = 0, fleeing = 0, cowering = 0, calling = 0, down = 0, ragdolls = 0;
+    int seated = 0; // sitting in the traffic (vehicles/Occupants.h), not in `total`
 };
 
 class PedestrianSystem {
@@ -404,6 +410,11 @@ public:
         return addPerson(world, at, yaw, look, seed);
     }
     void removeStaff(uint32_t id);
+    // Someone sitting in a car's seat (drawn there; vehicles/Occupants places them each step).
+    Pedestrian* spawnSeated(int look, uint32_t car, int seat, const glm::vec3& hips, const glm::quat& rotation,
+                            const redline::physics::HumanoidPose& pose);
+    // Puts a seated person's body in the seat: hips at `hips`, facing the car's way, in `pose`.
+    void seat(Pedestrian& p, const glm::vec3& hips, const glm::quat& rotation, const redline::physics::HumanoidPose& pose);
     void spawnFleeing(const World& world, const glm::vec3& feet, const glm::vec3& from, int look, uint32_t incident,
                       const std::string& what);
 

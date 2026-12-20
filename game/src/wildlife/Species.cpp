@@ -89,7 +89,7 @@ std::array<SpeciesInfo, kSpeciesCount> buildTable()
     // ---- The original eight ----
     {
         SpeciesInfo& s = at(SpeciesId::Whitetail) = make("Whitetail deer", "whitetails", "Whitetail hide", T::Prey,
-            {0.95f, 1.05f, 0.30f, 0.42f, 0.46f, 0.78f, 0.30f, 0.22f, 0.07f, 1.12f, 68.0f, 0.0f},
+            {0.95f, 1.05f, 0.30f, 0.42f, 0.40f, 0.70f, 0.30f, 0.22f, 0.07f, 1.12f, 68.0f, 0.0f},
             coat(vec3(0.40f, 0.29f, 0.19f), vec3(0.55f, 0.40f, 0.26f), vec3(0.88f, 0.84f, 0.78f), vec3(0.22f, 0.18f, 0.15f),
                  vec3(0.50f, 0.38f, 0.27f), vec3(0.42f, 0.30f, 0.19f), vec3(0.96f, 0.95f, 0.93f), 0.07f),
             {1.3f, 4.0f, 13.0f, 1.4f, Gait::Gallop}, {70.0f, 45.0f, 140.0f, 90.0f}, {0.8f, 0.6f, 0.35f, 0.3f, 1, 4, 1.0f},
