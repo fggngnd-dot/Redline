@@ -1954,6 +1954,7 @@ void Simulation::step(const SimInput& rawInput)
     if (m_player->swimming())
         if (const water::Boat* b = m_boats->nearest(m_player->feet() + glm::vec3(0.0f, 1.35f, 0.0f), 1.6f))
             m_boatPrompt = "F: climb aboard the " + m_boats->design(*b).name;
+    m_player->wadeDepth = 0.0f;
     if (!m_playerCar && !m_playerBoat && !m_playerBike)
         stepSwimming(input);
     if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming()) {
@@ -3447,6 +3448,8 @@ void Simulation::stepSwimming(const SimInput& input)
     const bool wet = ground < surface - 0.05f && !m_world->roads().dryBelowSea(xz);
     const float deep = surface - ground;
     using S = Player::State;
+    // How deep he's standing in it (wading slows him and brings his arms up).
+    m_player->wadeDepth = m_player->state() == S::OnFoot && wet ? std::max(0.0f, surface - f.y) : 0.0f;
     switch (m_player->state()) {
     case S::OnFoot:
         // Waded out past chest depth, or came down into it (off the pier, off a sinking boat).

@@ -41,6 +41,10 @@ struct PlayerInput {
 
 // How much of his pace is left wading through `sink` m of snow and `mud` (0..1) soft ground.
 float sinkSpeedScale(float sink, float mud);
+// How much of his pace is left wading with `depth` m of water over his feet:
+// ankle-deep barely slows him, knee-deep is a slog, waist-deep about a
+// third of a jog (~1 m/s), chest-deep he's nearly swimming.
+float wadeSpeedScale(float depth);
 
 class Player {
 public:
@@ -141,6 +145,9 @@ public:
     // snow and mud slow him down and he high-steps through them.
     float footSink = 0.0f;
     float mud = 0.0f;
+    // Water over his feet (m) when he's standing in the lake, a river or a
+    // flooded street (0 dry). Set each step: he wades, arms up out of it.
+    float wadeDepth = 0.0f;
     bool swimming() const { return m_state == State::Swimming; }
 
     State state() const { return m_state; }
@@ -234,6 +241,7 @@ private:
     glm::vec2 m_lastGoal{0.0f};
     bool m_footDown[2] = {false, false};
     float m_highStep[2] = {0.0f, 0.0f}; // each leg's lift out of deep snow or mud (eased)
+    float m_wadeArms = 0.0f;            // 0 arms down .. 1 held up out of waist-deep water (eased)
     float m_time = 0.0f;
     float m_stateTime = 0.0f;
     float m_fallSpeed = 0.0f;         // fastest downward speed since leaving the ground

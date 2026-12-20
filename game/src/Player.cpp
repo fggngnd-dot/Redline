@@ -23,6 +23,12 @@ float sinkSpeedScale(float sink, float mud)
     return (1.0f / (1.0f + 1.8f * d)) * (1.0f - 0.35f * std::clamp(mud, 0.0f, 1.0f));
 }
 
+float wadeSpeedScale(float depth)
+{
+    const float d = std::clamp(depth - 0.12f, 0.0f, 1.4f);
+    return 1.0f / (1.0f + 1.9f * d + 1.6f * d * d);
+}
+
 namespace {
 
 constexpr float kPi = 3.14159265f;
@@ -575,6 +581,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     // Deep snow and mud: every step has to be pulled out (knee-deep snow
     // about halves his pace, waist-deep leaves a third; thick mud ~two thirds).
     maxSpeed *= sinkSpeedScale(footSink, mud);
+    // Wading: the water pushes back on every stride.
+    maxSpeed *= wadeSpeedScale(wadeDepth);
     if (m_flinch > 0.0f)
         maxSpeed *= 1.0f - 0.5f * (m_flinch / 0.35f); // jolted by a hit: a half step, then on
     if (aiming)
@@ -761,7 +769,10 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     // through (thigh up, knee bent), and he leans into the effort.
     {
         const float sink = std::clamp(footSink / 0.5f, 0.0f, 1.0f), soft = std::clamp(mud, 0.0f, 1.0f) * 0.45f;
-        const float deep = std::max(sink, soft);
+        // Shin- to thigh-deep water too: he lifts each foot clear rather than
+        // dragging it (past the thigh the legs push through instead).
+        const float wet = std::clamp((wadeDepth - 0.2f) / 0.4f, 0.0f, 1.0f) * (1.0f - 0.5f * std::clamp((wadeDepth - 0.8f) / 0.4f, 0.0f, 1.0f));
+        const float deep = std::max(std::max(sink, soft), wet * 0.8f);
         const bool stepping = nowGrounded && speed > 0.2f && deep > 0.01f;
         for (int f = 0; f < 2; ++f) {
             // Swinging: the capture says the foot is up (matching), else the cycle's half.
@@ -779,6 +790,23 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         if (stepping)
             pose.local[redline::physics::Spine] =
                 pose.local[redline::physics::Spine] * glm::angleAxis(0.14f * deep, glm::vec3(1.0f, 0.0f, 0.0f));
+    }
+    // Waist-deep water: the arms come up out of it, elbows bent, hands just
+    // over the surface, swaying to keep his balance; he leans into the push.
+    {
+        const float want = m_state == State::OnFoot && nowGrounded ? std::clamp((wadeDepth - 0.75f) / 0.35f, 0.0f, 1.0f) : 0.0f;
+        m_wadeArms += (want - m_wadeArms) * std::min(1.0f, dt * 4.0f);
+        if (m_wadeArms > 0.002f) {
+            using namespace redline::physics;
+            const float a = m_wadeArms, rock = std::sin(m_loco.phase) * 0.12f * std::min(speed, 1.5f);
+            auto toward = [&](size_t b, const glm::quat& q) { pose.local[b] = glm::slerp(pose.local[b], q, a); };
+            toward(UpperArmL, glm::angleAxis(0.8f + rock, glm::vec3(0, 0, 1)) * glm::angleAxis(-0.65f, glm::vec3(1, 0, 0)));
+            toward(UpperArmR, glm::angleAxis(-0.8f + rock, glm::vec3(0, 0, 1)) * glm::angleAxis(-0.65f, glm::vec3(1, 0, 0)));
+            toward(ForeArmL, glm::angleAxis(-1.45f, glm::vec3(1, 0, 0)) * glm::angleAxis(0.25f, glm::vec3(0, 0, 1)));
+            toward(ForeArmR, glm::angleAxis(-1.45f, glm::vec3(1, 0, 0)) * glm::angleAxis(-0.25f, glm::vec3(0, 0, 1)));
+            if (speed > 0.2f)
+                pose.local[Spine] = pose.local[Spine] * glm::angleAxis(0.12f * a, glm::vec3(1, 0, 0));
+        }
     }
     if (body.limp > 0.01f && speed > 0.2f && !motion::available()) {
         // A limp: the bad leg stays stiff, and the hips drop each time it takes the weight.

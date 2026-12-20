@@ -23,6 +23,7 @@
 #include "Simulation.h"
 #include "World.h"
 #include "water/WaterSystem.h"
+#include <redline/physics/Humanoid.h>
 #include "weather/IceMesh.h"
 #include "weather/LakeIce.h"
 #include "weather/RoadGrip.h"
@@ -32,6 +33,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -457,6 +459,55 @@ int main()
         car = sim.playerCar();
         check(saidAny(through, "broke under the car") || (car && car->current.position.y < -1.6f), "on 6 cm the car goes through",
               car ? car->current.position.y : 0.0);
+
+        // Wading off the lakefront in open water: waist-deep he slogs along at
+        // about a metre a second with his arms up out of it.
+        sim.lakeIce().force(0.0f);
+        run(idle, 0.5f);
+        glm::vec2 wade(0.0f);
+        float bestWade = 9.0f;
+        const float still = -1.0f; // Island kWaterLevel
+        for (float z = -3600.0f; z <= -1500.0f; z += 25.0f)
+            for (float x = 900.0f; x < 1700.0f; x += 2.0f) {
+                const float d = still - sim.world().groundHeight({x, z});
+                if (std::abs(d - 1.0f) > 0.08f)
+                    continue;
+                // Gentle all round, so a few metres' walk stays waist-deep.
+                float worst = 0.0f;
+                for (int k = 0; k < 8; ++k) {
+                    const glm::vec2 q = glm::vec2(x, z) + 4.0f * glm::vec2(std::cos(k * 0.785f), std::sin(k * 0.785f));
+                    worst = std::max(worst, std::abs(still - sim.world().groundHeight(q) - 1.0f));
+                }
+                if (worst < bestWade) {
+                    bestWade = worst;
+                    wade = {x, z};
+                }
+            }
+        check(bestWade < 0.3f, "there's a gentle waist-deep shelf off the shore (worst m off)", bestWade);
+        if (std::getenv("WADE_DEBUG"))
+            std::printf("    wade spot %.1f %.1f\n", wade.x, wade.y);
+        sim.spawnPlayer({wade.x, sim.world().groundHeight(wade) + 0.1f, wade.y}, 0.0f);
+        run(idle, 1.5f);
+        const float standing = sim.player().wadeDepth;
+        SimInput slog;
+        slog.cameraYaw = 0.0f;
+        slog.move = {0.0f, 1.0f};
+        run(slog, 0.8f);
+        const glm::vec3 w0 = sim.player().feet();
+        run(slog, 1.5f);
+        const glm::vec3 w1 = sim.player().feet();
+        const float wadePace = glm::length(glm::vec2(w1.x - w0.x, w1.z - w0.z)) / 1.5f;
+        check(standing > 0.8f && standing < 1.3f && !sim.player().swimming(), "Teo stands waist-deep (m of water)", standing);
+        check(wadePace > 0.6f && wadePace < 1.6f, "and wades at about a metre a second (m/s)", wadePace);
+        {
+            using namespace redline::physics;
+            const auto& b = sim.player().bones();
+            const float surface = sim.water().heightAt({w1.x, w1.z});
+            const glm::vec3 hl = b[ForeArmL].position + b[ForeArmL].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+            const glm::vec3 hr = b[ForeArmR].position + b[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+            check(sim.player().wadeDepth < 0.75f || std::min(hl.y, hr.y) > surface + 0.03f, "his hands are held up out of the water (m over)",
+                  std::min(hl.y, hr.y) - surface);
+        }
     }
 
     std::printf(g_failures == 0 ? "All ice checks passed.\n" : "%d ice check(s) FAILED.\n", g_failures);
