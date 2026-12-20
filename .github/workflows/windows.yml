@@ -66,15 +66,18 @@ jobs:
 
       - name: Headless checks
         shell: pwsh
-        # Four at a time (the runner has 4 cores; ~48 min one by one, ~15 this
-        # way), longest first. Checks that time themselves (CPU budgets, build
+        # Four at a time (the runner has 4 cores; ~48 min one by one, ~25 this
+        # way: each check runs ~2x slower beside the others), longest first. Checks that time themselves (CPU budgets, build
         # speed, threads) run alone afterwards, so a busy runner can't fail them.
         run: |
           $bin = (Resolve-Path "out/build/x64-release/bin").Path
           Push-Location $bin
+          # (CityServicesChecks too: its garbage-truck scene ran out of its 60 s
+          # "moved on" window when it shared the runner on PR 213; alone it passes.)
           $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
-                     "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks")
-          $longFirst = @("RedlineDiceChecks", "RedlineMissionChecks", "RedlineBoatChecks", "RedlineCityServicesChecks",
+                     "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks",
+                     "RedlineCityServicesChecks")
+          $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks", "RedlineBoatChecks",
                          "RedlineServicesChecks", "RedlineAmbientChecks", "RedlineDestructionChecks", "RedlinePursuitChecks")
           $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
           $together = @($all | Where-Object { $alone -notcontains $_.BaseName } |
