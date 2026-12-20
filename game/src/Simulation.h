@@ -348,6 +348,8 @@ public:
     // What the storms did since the last call (sounds, sparks, messages).
     std::vector<weather::StormEvent> takeStormEvents() { return std::exchange(m_stormEvents, {}); }
     // Tornado touchdowns, warnings and sirens since the last call (the phone's alerts, the HUD, the sounds).
+    // Lightning: the player's key among strike targets (people are keyed by Pedestrian::id).
+    static constexpr uint64_t kPlayerStrikeKey = 0xFFFFFFFFFFull;
     std::vector<weather::TornadoEvent> takeTornadoEvents() { return std::exchange(m_tornadoEvents, {}); }
     bool stormDamageEnabled = true;
     // Fallen trees lying across a road, as traffic sees them (stalled obstacles to go round).
@@ -454,6 +456,7 @@ private:
     std::unordered_map<uint32_t, float> m_tornadoKnocked; // pedestrian id -> game time knocked down by the wind
     float m_tornadoShockIn = 0.0f, m_tornadoHurt = 0.0f;
     void stepTornadoes();
+    void stepLightning();
     // Rounds that hit boats (holes), and what the player's boat is doing about it (water milestone 4).
     void stepBoatDamage();
     // Winter S2: the road under every car's tyres (wet, snow, slush, black

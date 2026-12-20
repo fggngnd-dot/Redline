@@ -313,6 +313,8 @@ bool writeRadioDemo(const std::string& path)
 //   --fell-tree FRAME          storm damage: at FRAME the nearest tree to the player comes down (lands at once)
 //   --fell-pole FRAME          storm damage: at FRAME the nearest utility pole comes down with its wires (lands at once)
 //   --tornado X Z EF [SECS]    a tornado (EF 0-5) touches down at world X Z under a supercell, warned for, lasting SECS
+//   --strike X Z [KA]          a lightning flash comes down at world X Z (peak current KA, default rolled): it finds the
+//                              tallest thing in reach; with --screenshot-at it strikes the frame before the first shot
 //                              (default: as long as its rating's track), moving east-north-east
 //   --sirens                   sound the outdoor warning sirens from the start (the monthly test)
 //   --month M                  the month the weather plays to, 1..12 (default: the season setting;
@@ -554,6 +556,8 @@ struct Options {
     bool gust = false;         // --gust X Z SPEED [R]
     bool tornado = false;      // --tornado X Z EF [SECS]
     float tornadoAt[4] = {0.0f, 0.0f, 2.0f, -1.0f};
+    bool strike = false;       // --strike X Z [KA]
+    float strikeAt[3] = {0.0f, 0.0f, -1.0f};
     bool sirens = false;       // --sirens
     float gustAt[4] = {0.0f, 0.0f, 45.0f, 220.0f};
     long fellAt = -1;          // --fell-trees FRAME: bring down the trees 45 m ahead of the view (falling across it)
@@ -1165,6 +1169,12 @@ Options parseOptions(int argc, char** argv)
             o.tornadoAt[2] = std::strtof(argv[++i], nullptr);
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.tornadoAt[3] = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--strike") && i + 2 < argc) {
+            o.strike = true;
+            o.strikeAt[0] = std::strtof(argv[++i], nullptr);
+            o.strikeAt[1] = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.strikeAt[2] = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--sirens")) {
             o.sirens = true;
         } else if (!std::strcmp(argv[i], "--fell-tree") && i + 1 < argc) {
@@ -2981,6 +2991,16 @@ int run(int argc, char** argv)
                               sim.weather().spawnSupercellOver(at, 0.95f, glm::vec2(13.0f, -4.0f));
                               sim.stormDamage().tornadoes().spawn(at, 2, glm::vec2(13.0f, -4.0f), true);
                               frontEnd.dev().notify("Tornado on the ground: EF2, 700 m west");
+                          });
+            dev.addButton("WORLD", "Lightning strikes near me",
+                          "A ground flash comes down 40-150 m away: it takes the tallest thing in reach (a tree, a pole, a roof, "
+                          "maybe you). Trees split or burn, transformers blow, houses can catch.", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              static uint32_t roll = 0x51f15e;
+                              roll = roll * 1664525u + 1013904223u;
+                              const float a = float(roll >> 8 & 1023u) * (6.2832f / 1024.0f), d = 40.0f + float(roll >> 20 & 127u) * 0.86f;
+                              sim.weather().forceGroundFlash(me + glm::vec3(std::cos(a) * d, 0.0f, std::sin(a) * d), 1.0f);
+                              frontEnd.dev().notify("Lightning!");
                           });
             dev.addButton("WORLD", "Tornado warning here (radar-indicated)",
                           "A supercell with rotation overhead and a tornado warning for it: phones alert, sirens sound. "
@@ -4872,6 +4892,16 @@ int run(int argc, char** argv)
             if (opt.screenshots.size() > 0)
                 sim.stormDamage().tornadoes().age(40.0f); // screenshots: already on the ground, funnel down
         }
+        if (opt.strike && frame == (opt.screenshots.empty() ? 30 : std::max(opt.screenshots.front().first - 1, 0L))) {
+            const glm::vec3 p(opt.strikeAt[0], 0.0f, opt.strikeAt[1]);
+            const sandbox::weather::Strike& s = sim.stormDamage().strikeAt(sim.weather(), p, opt.strikeAt[2]);
+            static const char* const kinds[] = {"the ground", "a tree", "a power pole", "a roof", "a tower", "a car", "a person", "the water"};
+            char msg[200];
+            std::snprintf(msg, sizeof msg, "Lightning: %.0f kA, %d strokes, hit %s at %.1f %.1f %.1f%s%s%s", s.peakKA, s.strokes,
+                          kinds[std::min(int(s.kind), 7)], s.at.x, s.at.y, s.at.z, s.fire ? ", set it burning" : "",
+                          s.split ? ", split it" : "", s.transformer ? ", blew the transformer" : "");
+            redline::log::info(msg);
+        }
         if (frame == 0 && opt.sirens)
             sim.stormDamage().tornadoes().soundSirens(-1, sandbox::weather::TornadoSystem::kSirenSeconds, true);
         if (frame == opt.fellTreeAt || frame == opt.fellPoleAt) {
@@ -5941,6 +5971,7 @@ int run(int argc, char** argv)
             trees.draw(*world.world, streamer, viewPos, instances, environment.time, forcedWind);
             stormView.draw(sim.stormDamage(), trees.library(), viewPos, instances, &renderer.localLights);
             stormView.drawTornadoes(sim.stormDamage().tornadoes(), viewPos, sim.weather().at(viewPos).cloudBase, instances);
+            stormView.drawLightning(sim.stormDamage(), viewPos, dt, instances, &renderer.localLights);
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
             undergrowth.draw(viewPos, instances, environment.time, forcedWind);

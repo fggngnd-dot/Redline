@@ -355,6 +355,12 @@ glm::vec2 WeatherSystem::prevailingWind() const
 void WeatherSystem::step(float dt, float hourOfDay, glm::vec3 focus)
 {
     m_newFlashes.clear();
+    for (Flash& f : m_forcedFlashes) {
+        f.time = m_clock;
+        m_flashes.push_back(f);
+        m_newFlashes.push_back(f);
+    }
+    m_forcedFlashes.clear();
     m_hour = hourOfDay;
     if (frozen || dt <= 0.0f)
         return;
@@ -748,6 +754,16 @@ void WeatherSystem::stepLightning(float dt)
             m_newFlashes.push_back(f);
         }
     }
+}
+
+void WeatherSystem::forceGroundFlash(glm::vec3 p, float strength)
+{
+    Flash f;
+    f.pos = glm::vec3(p.x, m_geo.groundHeight ? m_geo.groundHeight(glm::vec2(p.x, p.z)) : p.y, p.z);
+    f.strength = std::clamp(strength, 0.5f, 1.5f);
+    f.ground = true;
+    f.seed = uint32_t(m_rng >> 17) ^ uint32_t(m_flashes.size() * 2654435761u) ^ 0x51u;
+    m_forcedFlashes.push_back(f);
 }
 
 float roadFilmDepth(float rainRate)

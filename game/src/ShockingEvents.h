@@ -30,6 +30,7 @@ enum class Shock : uint8_t {
     DeadBody,
     CarFire,
     Tornado,       // a tornado in sight (most run for cover; some film it)
+    Lightning,     // lightning striking close by: a flash and a crack at once (people flinch, run for cover)
     Count
 };
 

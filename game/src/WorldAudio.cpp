@@ -683,6 +683,10 @@ void WorldAudio::stormDamage(const std::vector<weather::StormEvent>& events, con
         case K::PoleLands:
             oneShot(m_debrisWood, e.position, 1.0f, 0.7f + 0.1f * unit(m_seed), listener, right, 200.0f);
             break;
+        case K::TransformerBlows: // a muffled boom up the pole, then the crackle of the arc
+            oneShot(m_bang, e.position, 0.45f, 1.45f + 0.1f * unit(m_seed), listener, right, 450.0f);
+            oneShot(m_spark, e.position, 1.0f, 0.7f, listener, right, 200.0f);
+            break;
         case K::Arc:
             if (arcs++ < 2)
                 oneShot(m_spark, e.position, 0.6f + 0.35f * e.strength, 0.8f + 0.3f * unit(m_seed), listener, right, 140.0f);

@@ -137,6 +137,7 @@ void Simulation::stepStormDamage()
     if (m_stormEvents.size() > 256)
         m_stormEvents.erase(m_stormEvents.begin(), m_stormEvents.end() - 256);
     stepTornadoes();
+    stepLightning();
 }
 
 void Simulation::stepTornadoes()
@@ -266,6 +267,92 @@ void Simulation::stormObstacles(std::vector<TrafficObstacle>& out) const
         o.halfWidth = d.kind == weather::DownKind::Pole ? 0.6f : std::max(1.5f, d.height * 0.22f);
         o.stalled = true;
         out.push_back(o);
+    }
+}
+
+// Lightning (SD3): people and cars as targets; what a strike does to them,
+// and to the roof it set alight.
+void Simulation::stepLightning()
+{
+    if (!m_storm->extraTargets) {
+        m_storm->extraTargets = [this](glm::vec3 p, float radius, std::vector<weather::StrikeTarget>& out) {
+            const auto within = [&](const glm::vec3& q) { return glm::length(glm::vec2(q.x - p.x, q.z - p.z)) <= radius; };
+            for (const auto& car : m_cars->cars()) {
+                if (!car || !within(car->current.position))
+                    continue;
+                weather::StrikeTarget t;
+                t.kind = weather::StrikeKind::Car;
+                t.top = car->current.position + glm::vec3(0.0f, 0.8f, 0.0f);
+                t.height = 1.5f;
+                t.key = car->id;
+                out.push_back(t);
+            }
+            for (const auto& pp : m_peds->people()) {
+                const Pedestrian& q = *pp;
+                if (q.hidden || q.state == Pedestrian::State::Ragdoll || q.state == Pedestrian::State::Down || !within(q.position))
+                    continue;
+                weather::StrikeTarget t;
+                t.kind = weather::StrikeKind::Person;
+                t.top = q.position + glm::vec3(0.0f, 1.75f, 0.0f);
+                t.height = 1.75f;
+                t.key = q.id;
+                out.push_back(t);
+            }
+            if (!m_playerCar && m_player->state() == Player::State::OnFoot && within(m_player->feet())) {
+                weather::StrikeTarget t;
+                t.kind = weather::StrikeKind::Person;
+                t.top = m_player->feet() + glm::vec3(0.0f, 1.8f, 0.0f);
+                t.height = 1.8f;
+                t.key = kPlayerStrikeKey;
+                out.push_back(t);
+            }
+        };
+    }
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    for (const weather::Strike& s : m_storm->takeNewStrikes()) {
+        if (!s.near)
+            continue;
+        switch (s.kind) {
+        case weather::StrikeKind::Building:
+            // Wiring arcing in the attic: a fire that takes a while to show.
+            if (s.fire)
+                m_destruction->igniteNear(s.at - glm::vec3(0.0f, 1.0f, 0.0f), 25.0f, false);
+            break;
+        case weather::StrikeKind::Person:
+            if (s.key == kPlayerStrikeKey) {
+                // Most people struck live: thrown down, burnt, ears ringing, heart in a twist.
+                m_player->knockDown(glm::vec3(0.0f, 2.5f, 0.0f));
+                if (!godMode)
+                    changeHealth(-(55.0f + 30.0f * std::clamp((s.peakKA - 20.0f) / 60.0f, 0.0f, 1.0f)));
+            } else if (Pedestrian* q = m_peds->find(uint32_t(s.key))) {
+                m_peds->injure(*q, glm::vec3(0.0f, 3.0f, 0.0f), s.peakKA > 60.0f ? 1.0f : 0.7f);
+            }
+            break;
+        default:
+            break;
+        }
+        // Close by, it's a flash and a deafening crack at once: everybody jumps.
+        if (glm::length(glm::vec2(s.at.x - me.x, s.at.z - me.z)) < 600.0f)
+            m_peds->shock(Shock::Lightning, s.ground, 0x7B000000u | s.id);
+        // Side flash and step potential: people standing within a few metres go down too.
+        for (auto& pp : m_peds->people()) {
+            Pedestrian& q = *pp;
+            if (q.hidden || q.state == Pedestrian::State::Ragdoll || q.state == Pedestrian::State::Down)
+                continue;
+            if (s.kind == weather::StrikeKind::Person && q.id == uint32_t(s.key))
+                continue;
+            const float d = glm::length(glm::vec2(q.position.x - s.ground.x, q.position.z - s.ground.z));
+            if (d < 3.0f + 0.04f * s.peakKA)
+                m_peds->injure(q, glm::normalize(glm::vec3(q.position.x - s.ground.x + 0.01f, 1.0f, q.position.z - s.ground.z)) * 2.0f, 0.4f);
+        }
+        if (!m_playerCar && m_player->state() == Player::State::OnFoot && s.key != kPlayerStrikeKey) {
+            const float d = glm::length(glm::vec2(m_player->feet().x - s.ground.x, m_player->feet().z - s.ground.z));
+            if (d < 3.0f + 0.04f * s.peakKA) {
+                m_player->knockDown(glm::vec3(m_player->feet().x - s.ground.x, 1.5f, m_player->feet().z - s.ground.z) * 0.3f);
+                if (!godMode)
+                    changeHealth(-15.0f);
+            }
+        }
     }
 }
 

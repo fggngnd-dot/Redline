@@ -184,6 +184,9 @@ public:
 
     // Lightning that flashed during the last step() (ground strikes and in-cloud).
     const std::vector<Flash>& lightningStrikes() const { return m_newFlashes; }
+    // A ground flash at p (dev menu, flags, checks): it comes out of the next step like any other
+    // (thunder, the strike's target and damage), strength 0.5..1.5.
+    void forceGroundFlash(glm::vec3 p, float strength = 1.0f);
     // How bright the lightning is right now, seen from `eye` (0 .. ~1.5):
     // flickers over a fraction of a second after each flash, fades with distance.
     float flashAt(glm::vec3 eye) const;
@@ -299,6 +302,7 @@ private:
     std::vector<Cell> m_cells;
     std::vector<Flash> m_flashes;    // the last ~2 minutes (for thunder and flicker)
     std::vector<Flash> m_newFlashes; // this step
+    std::vector<Flash> m_forcedFlashes; // forceGroundFlash: out with the next step
     std::vector<GroundWater> m_ground;
 };
 

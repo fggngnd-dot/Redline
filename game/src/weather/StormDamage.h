@@ -28,6 +28,7 @@
 // frame; the rest of the island is spared (for now) rather than settled in bulk.
 
 #include "PowerLines.h"
+#include "weather/Lightning.h"
 #include "power/PowerGrid.h"
 #include "trees/Species.h"
 #include "weather/Tornadoes.h"
@@ -112,6 +113,7 @@ struct StormJob {
         CutTree,   // a fallen tree to saw up and chip (forestry)
         MakeSafe,  // live wires down: cut them dead (line crew, first)
         Restring,  // put the pole back up and string the wires again (line crew)
+        Transformer, // lightning blew a pole-top transformer: hang a new one (line crew, bucket truck); span = the pole's key
     };
     uint32_t id = 0;
     Kind kind = Kind::CutTree;
@@ -133,6 +135,8 @@ struct StormEvent {
         PowerOut,   // streets going dark
         PowerBack,
         Cleared,    // a crew (or time) cleared something
+        Strike,     // lightning came down here (strength: peak current / 31 kA)
+        TransformerBlows, // a pole-top transformer blowing: a blue-white flash, a bang, sparks
     };
     Kind kind = Kind::TreeCrack;
     glm::vec3 position{0.0f};
@@ -154,6 +158,14 @@ class StormDamage {
 public:
     explicit StormDamage(std::shared_ptr<const World> world);
     ~StormDamage();
+
+    // A transformer lightning blew: the streets it fed stay dark until a crew hangs a new one.
+    struct BlownTransformer {
+        uint64_t pole = 0;          // the pole's key
+        glm::vec3 at{0.0f};         // the can, up on the pole
+        glm::vec2 outMin{0.0f}, outMax{0.0f};
+        float since = 0.0f, outOfSight = 0.0f;
+    };
 
     // One step: `time` the sim clock (s), `focus` where damage is tested
     // round (the player), `viewer` the camera (things clear themselves only
@@ -229,6 +241,23 @@ public:
     void save(std::ostream& f) const;
     bool loadLine(const std::string& line);
 
+    // Lightning (SD3): ground flashes near the focus find the tallest thing in reach
+    // and do what lightning does to it. strikes() are the recent ones (for the
+    // bolts, the flash, burning trees); takeNewStrikes() the ones since last asked
+    // (the simulation sets roofs alight, knocks people down, kills car electrics).
+    const std::vector<Strike>& strikes() const { return m_strikes; }
+    float time() const { return m_time; } // the clock strikes are timed on (s)
+    std::vector<Strike> takeNewStrikes() { return std::exchange(m_newStrikes, {}); }
+    const std::vector<BlownTransformer>& transformers() const { return m_blown; }
+    // Things the storm doesn't keep that could take a strike near p (people, cars):
+    // the simulation fills it in.
+    std::function<void(glm::vec3 p, float radius, std::vector<StrikeTarget>& out)> extraTargets;
+    // A ground flash coming down at p now (the dev menu, flags, the checks); peakKA <= 0 rolls one.
+    const Strike& strikeAt(const WeatherSystem& weather, glm::vec3 p, float peakKA = -1.0f);
+    // Fires lightning starts in a tree burn this long (s) at most; a split tree comes down.
+    static constexpr float kStrikeReach = 2500.0f; // m from the focus: further off, just seen and heard
+    float transformerAfter = 1200.0f; // out of sight, nobody came: a new one hung anyway
+
     // Diagnostics.
     struct Stats {
         size_t blocksCached = 0, candidates = 0, checked = 0;
@@ -280,6 +309,9 @@ private:
     void rebuildAround(glm::vec3 p, float r);
     // A block first loaded after a tornado went through it: what its track would have brought down there is down.
     void applyTrack(BlockCache& b);
+    Strike& strike(const WeatherSystem& weather, glm::vec3 p, float peakKA, bool near, uint32_t seed);
+    void gatherTargets(glm::vec3 p, float radius, std::vector<StrikeTarget>& out, std::vector<Candidate>& cands);
+    void blowTransformer(const Candidate& pole);
 
     std::shared_ptr<const World> m_world;
     std::unique_ptr<TornadoSystem> m_tornado;
@@ -292,6 +324,9 @@ private:
     std::vector<StormEvent> m_events;
     std::vector<std::pair<glm::vec2, glm::vec2>> m_rebuilds;
     std::vector<ForcedGust> m_gusts;
+    std::vector<Strike> m_strikes, m_newStrikes;
+    std::vector<BlownTransformer> m_blown;
+    uint32_t m_nextStrike = 1;
     uint64_t m_rng = 0x5707D4A9E5ULL;
     uint32_t m_nextId = 1;
     uint32_t m_nextJob = 1;

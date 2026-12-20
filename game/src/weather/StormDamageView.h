@@ -36,6 +36,11 @@ public:
     void drawTornadoes(const TornadoSystem& tornadoes, const glm::vec3& viewPos, float cloudBase,
                        std::vector<redline::MeshInstance>& out) const;
     size_t tornadoPuffs() const { return m_tornadoPuffs; }
+    // Lightning (SD3): the bolts while their strokes light them, the ground flash, struck
+    // trees burning. `frameDt` so a stroke shorter than a frame still shows.
+    void drawLightning(const StormDamage& damage, const glm::vec3& viewPos, float frameDt,
+                       std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights) const;
+    size_t boltSegments() const { return m_boltSegments; }
 
     // The rotation that tips something standing on its origin over by `angle` toward `dir`.
     static glm::mat3 tipOver(glm::vec2 dir, float angle);
@@ -73,7 +78,9 @@ private:
     glm::vec3 m_wind{0.0f};
     float m_clock = 0.0f;
     mutable size_t m_tornadoPuffs = 0;
-    std::unique_ptr<redline::Mesh> m_funnelPuff, m_debrisPuff, m_wallPuff, m_board;
+    std::unique_ptr<redline::Mesh> m_funnelPuff, m_debrisPuff, m_wallPuff, m_board, m_boltSeg, m_firePuff, m_smokePuff;
+    mutable std::unordered_map<uint32_t, BoltPath> m_boltPaths;
+    mutable size_t m_boltSegments = 0;
     uint32_t m_seed = 7;
 };
 

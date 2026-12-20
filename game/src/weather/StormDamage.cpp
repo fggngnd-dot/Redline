@@ -689,6 +689,14 @@ void StormDamage::makeJobs()
         j.road = true;
         keep(j);
     }
+    for (const BlownTransformer& b : m_blown) {
+        StormJob j;
+        j.kind = StormJob::Kind::Transformer;
+        j.at = glm::vec3(b.at.x, b.at.y, b.at.z);
+        j.span = b.pole;
+        j.road = true; // the bucket truck works from the street
+        keep(j);
+    }
     for (const Downed& d : m_downed) {
         if (!d.landed || d.kind == DownKind::Pole)
             continue;
@@ -743,6 +751,15 @@ bool StormDamage::finishJob(uint32_t jobId)
                     break;
                 }
             break;
+        case StormJob::Kind::Transformer:
+            for (size_t i = 0; i < m_blown.size(); ++i)
+                if (m_blown[i].pole == j.span) {
+                    m_events.push_back({StormEvent::Kind::PowerBack, m_blown[i].at, 1.0f, 0});
+                    m_blown.erase(m_blown.begin() + std::ptrdiff_t(i));
+                    ++m_outageVersion;
+                    break;
+                }
+            break;
         }
         makeJobs();
         return true;
@@ -756,6 +773,8 @@ std::vector<power::BlackoutZone> StormDamage::outages() const
     out.reserve(m_spans.size());
     for (const DownedSpan& sp : m_spans)
         out.push_back({sp.outMin, sp.outMax, 1.0f});
+    for (const BlownTransformer& b : m_blown)
+        out.push_back({b.outMin, b.outMax, 1.0f});
     return out;
 }
 
@@ -842,6 +861,17 @@ void StormDamage::step(float dt, const WeatherSystem& weather, const glm::vec3& 
         }
     }
 
+    // Lightning: every ground flash the weather made this step.
+    for (const Flash& f : weather.lightningStrikes())
+        if (f.ground) {
+            const bool near = enabled && glm::length(glm::vec2(f.pos.x - focus.x, f.pos.z - focus.z)) < kStrikeReach;
+            strike(weather, f.pos, peakCurrentFor(unit()) * std::clamp(f.strength, 0.5f, 1.5f), near, f.seed);
+        }
+    // Old bolts go; burning trees burn out.
+    m_strikes.erase(std::remove_if(m_strikes.begin(), m_strikes.end(),
+                                   [&](const Strike& k) { return m_time - k.time > (k.fire ? k.burnFor : 2.0f); }),
+                    m_strikes.end());
+
     // Nobody came: things are put right on their own, out of sight.
     auto crewed = [&](StormJob::Kind kind, uint32_t target, uint64_t span) {
         for (const StormJob& j : m_jobs)
@@ -849,6 +879,18 @@ void StormDamage::step(float dt, const WeatherSystem& weather, const glm::vec3& 
                 return j.crewed;
         return false;
     };
+    for (size_t i = m_blown.size(); i-- > 0;) {
+        BlownTransformer& b = m_blown[i];
+        b.since += dt;
+        const bool far = glm::length(glm::vec2(b.at.x - viewer.x, b.at.z - viewer.z)) > kOutOfSight;
+        b.outOfSight = far ? b.outOfSight + dt : 0.0f;
+        if (b.outOfSight >= transformerAfter && !crewed(StormJob::Kind::Transformer, 0, b.pole)) {
+            m_events.push_back({StormEvent::Kind::PowerBack, b.at, 1.0f, 0});
+            m_blown.erase(m_blown.begin() + std::ptrdiff_t(i));
+            ++m_outageVersion;
+            makeJobs();
+        }
+    }
     for (DownedSpan& sp : m_spans)
         if (sp.live && sp.since >= makeSafeAfter && !crewed(StormJob::Kind::MakeSafe, 0, sp.id)) {
             sp.live = false;
@@ -1005,6 +1047,11 @@ void StormDamage::clear()
     m_gusts.clear();
     m_queue.clear();
     m_events.clear();
+    if (!m_blown.empty())
+        ++m_outageVersion;
+    m_blown.clear();
+    m_strikes.clear();
+    m_newStrikes.clear();
     m_tornado->clear();
 }
 
@@ -1020,6 +1067,9 @@ void StormDamage::save(std::ostream& f) const
     for (const Stump& s : m_stumps)
         f << "sstump " << int(s.kind) << ' ' << s.key << ' ' << s.base.x << ' ' << s.base.y << ' ' << s.base.z << ' ' << s.radius << ' '
           << s.height << '\n';
+    for (const BlownTransformer& b : m_blown)
+        f << "sxfmr " << b.pole << ' ' << b.at.x << ' ' << b.at.y << ' ' << b.at.z << ' ' << b.outMin.x << ' ' << b.outMin.y << ' '
+          << b.outMax.x << ' ' << b.outMax.y << ' ' << b.since << '\n';
 }
 
 bool StormDamage::loadLine(const std::string& line)
@@ -1029,6 +1079,15 @@ bool StormDamage::loadLine(const std::string& line)
     std::istringstream in(line);
     std::string tag;
     in >> tag;
+    if (tag == "sxfmr") {
+        BlownTransformer b;
+        if (in >> b.pole >> b.at.x >> b.at.y >> b.at.z >> b.outMin.x >> b.outMin.y >> b.outMax.x >> b.outMax.y >> b.since) {
+            m_blown.push_back(b);
+            ++m_outageVersion;
+            makeJobs();
+        }
+        return true;
+    }
     if (tag == "sdown") {
         int kind = 0, uprooted = 0;
         uint64_t key = 0;
@@ -1084,6 +1143,179 @@ bool StormDamage::loadLine(const std::string& line)
         return true;
     }
     return false;
+}
+
+
+// ---- Lightning (SD3) ----------------------------------------------------------
+
+void StormDamage::gatherTargets(glm::vec3 p, float radius, std::vector<StrikeTarget>& out, std::vector<Candidate>& cands)
+{
+    const World& w = *m_world;
+    const int bx0 = w.blockX(p.x - radius), bx1 = w.blockX(p.x + radius);
+    const int bz0 = w.blockZ(p.z - radius), bz1 = w.blockZ(p.z + radius);
+    std::vector<BuildingBox> boxes;
+    for (int bz = bz0; bz <= bz1; ++bz)
+        for (int bx = bx0; bx <= bx1; ++bx) {
+            // The storm's own lists: trees and poles still standing.
+            const BlockCache& b = block(bx, bz);
+            for (const Candidate& c : b.items) {
+                if (!standing(c) || glm::length(glm::vec2(c.base.x - p.x, c.base.z - p.z)) > radius)
+                    continue;
+                StrikeTarget t;
+                t.kind = c.kind == DownKind::Pole ? StrikeKind::Pole : StrikeKind::Tree;
+                t.top = c.base + glm::vec3(0.0f, c.height, 0.0f);
+                t.height = c.height;
+                t.key = uint64_t(cands.size()); // index into cands, swapped for the real key after the pick
+                t.transformer = c.transformer;
+                out.push_back(t);
+                cands.push_back(c);
+            }
+            // The buildings: roofs, and towers with lightning rods.
+            const BlockPlan plan = w.planBlock(bx, bz);
+            for (const Lot& lot : plan.lots) {
+                if (lot.utility || lot.fuel || lotRemoved(lot.seed))
+                    continue;
+                const glm::vec2 mid((lot.x0 + lot.x1) * 0.5f, (lot.z0 + lot.z1) * 0.5f);
+                if (glm::length(mid - glm::vec2(p.x, p.z)) > radius + 30.0f)
+                    continue;
+                boxes.clear();
+                buildingShape(lot, plan.density, boxes);
+                if (boxes.empty())
+                    continue;
+                float top = 0.0f;
+                glm::vec2 at = mid;
+                for (const BuildingBox& bb : boxes)
+                    if (bb.y1 > top) {
+                        top = bb.y1;
+                        at = (bb.min + bb.max) * 0.5f;
+                    }
+                const float ground = w.groundHeight(at);
+                StrikeTarget t;
+                // Anything over ~12 storeys has an air-terminal system: it takes the
+                // strike and nothing comes of it. Houses and walk-ups can catch fire.
+                t.kind = top > 40.0f ? StrikeKind::Tower : StrikeKind::Building;
+                t.top = glm::vec3(at.x, ground + top, at.y);
+                t.height = top;
+                t.key = lot.seed;
+                t.transformer = lot.house; // (houses: wood frame, burns more readily)
+                out.push_back(t);
+            }
+        }
+    if (extraTargets)
+        extraTargets(p, radius, out);
+}
+
+Strike& StormDamage::strike(const WeatherSystem& weather, glm::vec3 p, float peakKA, bool near, uint32_t seed)
+{
+    const World& w = *m_world;
+    Strike s;
+    s.id = m_nextStrike++;
+    s.seed = seed ? seed : uint32_t(unit() * 4294967040.0f) + 1u;
+    s.peakKA = peakKA;
+    s.strokes = strokesFor(unit());
+    // Return strokes 30-90 ms apart (geometric mean ~60 ms).
+    s.strokeAt[0] = 0.0f;
+    for (int i = 1; i < s.strokes; ++i)
+        s.strokeAt[i] = s.strokeAt[i - 1] + 0.025f + 0.07f * unit() * unit() + 0.02f * unit();
+    s.time = m_time;
+    s.near = near;
+    s.ground = glm::vec3(p.x, w.groundHeight(glm::vec2(p.x, p.z)), p.z);
+    s.at = s.ground;
+    s.kind = s.ground.y < 0.5f && w.groundHeight(glm::vec2(p.x, p.z)) <= 0.05f ? StrikeKind::Water : StrikeKind::Ground;
+    const float base = std::clamp(weather.at(s.ground).cloudBase, 400.0f, 2500.0f);
+    s.cloud = s.ground + glm::vec3((unit() - 0.5f) * 0.6f * base, base, (unit() - 0.5f) * 0.6f * base);
+
+    if (near) {
+        std::vector<StrikeTarget> targets;
+        std::vector<Candidate> cands;
+        const float reach = attractiveRadius(320.0f, peakKA) + 20.0f; // as far as the tallest tower could pull it
+        gatherTargets(s.ground, reach, targets, cands);
+        const int pick = pickTarget(targets, s.ground, peakKA);
+        if (pick >= 0) {
+            const StrikeTarget& t = targets[size_t(pick)];
+            s.kind = t.kind;
+            s.at = t.top;
+            s.ground = glm::vec3(t.top.x, t.top.y - t.height, t.top.z);
+            s.key = t.key;
+            const float hot = std::clamp(peakKA / 31.0f, 0.3f, 3.0f);
+            const float soak = clamp01(weather.groundAt(s.ground).storage / 20.0f);
+            if (t.kind == StrikeKind::Tree || t.kind == StrikeKind::Pole) {
+                const Candidate c = cands[size_t(t.key)];
+                s.key = c.key;
+                if (t.kind == StrikeKind::Tree) {
+                    // Sap boils, the bark blows off in a strip down the trunk; now and then
+                    // the trunk bursts apart. Dry wood smoulders and burns, wet hardly ever.
+                    if (unit() < std::min(0.08f + 0.06f * hot, 0.35f)) {
+                        s.split = true;
+                        glm::vec2 dir(unit() - 0.5f, unit() - 0.5f);
+                        fall(c, glm::length(dir) > 1e-3f ? glm::normalize(dir) : glm::vec2(1.0f, 0.0f), false);
+                    }
+                    if (unit() < 0.10f * hot * (1.0f - 0.85f * soak) * (weather.at(s.ground).rainRate > 20.0f ? 0.4f : 1.0f)) {
+                        s.fire = true;
+                        s.burnFor = 90.0f + 210.0f * unit();
+                    }
+                } else {
+                    // Surge arresters save most cans; a direct hit blows about half.
+                    if (c.transformer && unit() < 0.5f + 0.1f * hot) {
+                        s.transformer = true;
+                        blowTransformer(c);
+                    }
+                    if (unit() < 0.06f * hot) { // the crossarm splinters and catches
+                        s.fire = true;
+                        s.burnFor = 40.0f + 60.0f * unit();
+                    }
+                }
+            } else if (t.kind == StrikeKind::Building) {
+                // A house is struck: wiring arcs in the attic, insulation and framing catch.
+                // (US: ~4% of lightning-caused fires; a direct hit sets a wood-frame roof going
+                // a good part of the time.) The simulation lights the building.
+                const float chance = (t.transformer ? 0.30f : 0.12f) * hot * (1.0f - 0.4f * soak);
+                s.fire = unit() < chance;
+                s.burnFor = 0.0f; // the building's own fire burns (destruction/)
+            }
+        }
+    }
+    m_strikes.push_back(s);
+    m_newStrikes.push_back(s);
+    if (m_newStrikes.size() > 32)
+        m_newStrikes.erase(m_newStrikes.begin());
+    m_events.push_back({StormEvent::Kind::Strike, s.at, s.peakKA / 31.0f, s.id});
+    return m_strikes.back();
+}
+
+const Strike& StormDamage::strikeAt(const WeatherSystem& weather, glm::vec3 p, float peakKA)
+{
+    return strike(weather, p, peakKA > 0.0f ? peakKA : peakCurrentFor(unit()), true, 0);
+}
+
+void StormDamage::blowTransformer(const Candidate& c)
+{
+    for (const BlownTransformer& b : m_blown)
+        if (b.pole == c.key)
+            return;
+    BlownTransformer b;
+    b.pole = c.key;
+    b.at = c.base + glm::vec3(0.0f, c.height - 1.6f, 0.0f);
+    // A can feeds the houses on its stretch of the secondary: about a block's
+    // face either way of the pole, both sides of the street.
+    const World& w = *m_world;
+    const glm::vec2 along = glm::length(glm::vec2(c.along.x, c.along.z)) > 1e-3f ? glm::normalize(glm::vec2(c.along.x, c.along.z))
+                                                                                     : glm::vec2(1.0f, 0.0f);
+    const glm::vec2 across(-along.y, along.x), at(c.base.x, c.base.z);
+    glm::vec2 lo(1e9f), hi(-1e9f);
+    for (float sa : {-1.0f, 1.0f})
+        for (float sc : {-1.0f, 1.0f}) {
+            const glm::vec2 q = at + along * (sa * w.pitch() * 0.35f) + across * (sc * w.pitch() * 0.6f);
+            lo = glm::min(lo, q);
+            hi = glm::max(hi, q);
+        }
+    b.outMin = lo;
+    b.outMax = hi;
+    m_blown.push_back(b);
+    ++m_outageVersion;
+    m_events.push_back({StormEvent::Kind::TransformerBlows, b.at, 1.0f, 0});
+    m_events.push_back({StormEvent::Kind::PowerOut, b.at, 1.0f, 0});
+    makeJobs();
 }
 
 } // namespace sandbox::weather

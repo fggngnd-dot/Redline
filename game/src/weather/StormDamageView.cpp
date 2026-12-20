@@ -206,6 +206,20 @@ StormDamageView::StormDamageView()
         m_debrisPuff = std::make_unique<redline::Mesh>(mb.data());
     }
     {
+        // The lightning channel: a unit stick along +Y (scaled to each step of the bolt), glowing.
+        MeshBuilder mb;
+        mb.box(glm::vec3(-0.5f, 0.0f, -0.5f), glm::vec3(0.5f, 1.0f, 0.5f), {0.78f, 0.84f, 1.0f}, Material::Emissive, true);
+        m_boltSeg = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb; // flames (colour from the shader's fire flag) and grey-brown wood smoke
+        mb.ellipsoid(glm::vec3(0.0f), glm::vec3(1.0f), {1.0f, 0.5f, 0.1f}, Material::Plain, 10, 8);
+        m_firePuff = std::make_unique<redline::Mesh>(mb.data());
+        MeshBuilder ms;
+        ms.ellipsoid(glm::vec3(0.0f), glm::vec3(1.0f), {0.32f, 0.31f, 0.30f}, Material::Plain, 10, 8);
+        m_smokePuff = std::make_unique<redline::Mesh>(ms.data());
+    }
+    {
         MeshBuilder mb; // the wall cloud: the storm's dark base
         mb.ellipsoid(glm::vec3(0.0f), glm::vec3(1.0f), {0.20f, 0.21f, 0.22f}, Material::Plain, 12, 8);
         m_wallPuff = std::make_unique<redline::Mesh>(mb.data());
@@ -233,6 +247,20 @@ void StormDamageView::addEvents(const std::vector<StormEvent>& events)
     for (const StormEvent& e : events) {
         Random r(m_seed++ * 2654435761u + 17u);
         switch (e.kind) {
+        case StormEvent::Kind::TransformerBlows: {
+            // The can lets go: a blinding blue-green flash, a shower of burning oil and sparks.
+            m_flashes.push_back({e.position, 0.0f, 0.35f, 3.0f});
+            for (int i = 0; i < 90 && m_bits.size() < kMaxParticles; ++i) {
+                Bit b;
+                b.kind = 0;
+                b.position = e.position;
+                b.velocity = glm::vec3(r.range(-7.0f, 7.0f), r.range(-1.0f, 8.0f), r.range(-7.0f, 7.0f));
+                b.life = r.range(0.5f, 1.8f);
+                b.size = r.range(0.02f, 0.05f);
+                m_bits.push_back(b);
+            }
+            break;
+        }
         case StormEvent::Kind::Arc: {
             // A crack of blue-white light and a spray of sparks off the wire.
             m_flashes.push_back({e.position + glm::vec3(0, 0.3f, 0), 0.0f, 0.06f + 0.1f * r.unit(), e.strength});
@@ -522,6 +550,108 @@ void StormDamageView::draw(const StormDamage& damage, const trees::TreeLibrary& 
             l.color = glm::vec3(0.55f, 0.7f, 1.0f) * (60.0f * f.strength * (1.0f - f.age / f.life));
             lights->push_back(l);
         }
+}
+
+} // namespace sandbox::weather
+
+namespace sandbox::weather {
+
+void StormDamageView::drawLightning(const StormDamage& damage, const glm::vec3& viewPos, float frameDt,
+                                    std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights) const
+{
+    // Forget the shapes of bolts that are gone.
+    for (auto it = m_boltPaths.begin(); it != m_boltPaths.end();) {
+        bool live = false;
+        for (const Strike& s : damage.strikes())
+            live = live || s.id == it->first;
+        it = live ? std::next(it) : m_boltPaths.erase(it);
+    }
+    m_boltSegments = 0;
+    const float now = damage.time();
+    for (const Strike& s : damage.strikes()) {
+        const float t = now - s.time;
+        const float dist = glm::length(s.ground - viewPos);
+        // The channel: only while a stroke lights it (a few frames each), as wide as
+        // its glow (a couple of metres close by) but never thinner than about a pixel.
+        const float bright = boltBrightness(s, t, frameDt);
+        if (bright > 0.2f && dist < 30000.0f) {
+            auto it = m_boltPaths.find(s.id);
+            if (it == m_boltPaths.end())
+                it = m_boltPaths.emplace(s.id, boltPath(s.cloud, s.at, s.seed)).first;
+            const BoltPath& path = it->second;
+            const float wMain = std::max(0.5f, dist * 0.0022f) * (0.7f + 0.3f * bright);
+            const auto segment = [&](const glm::vec3& a, const glm::vec3& b, float width, bool halo = true) {
+                const glm::vec3 d = b - a;
+                const float len = glm::length(d);
+                if (len < 1e-3f)
+                    return;
+                const glm::vec3 y = d;
+                glm::vec3 x = glm::cross(d / len, glm::normalize(viewPos - a));
+                if (glm::length(x) < 1e-3f)
+                    x = glm::vec3(1.0f, 0.0f, 0.0f);
+                x = glm::normalize(x) * width;
+                const glm::vec3 z = glm::normalize(glm::cross(x, y)) * width;
+                out.push_back({m_boltSeg.get(), glm::mat3(x, y, z), a, glm::vec4(0.0f, 0.0f, 0.0f, 16.0f)});
+                ++m_boltSegments;
+                // The glow round the channel (lit air and the rain round it): soft, wide, see-through.
+                if (halo)
+                    out.push_back({m_boltSeg.get(), glm::mat3(x * 5.0f, y, z * 5.0f), a,
+                                   glm::vec4(0.22f * bright, 1.0f, 2.5f, 32.0f + 512.0f)});
+            };
+            const int mainEnd = path.branchStart.empty() ? int(path.points.size()) : path.branchStart.front();
+            for (int i = 0; i + 1 < mainEnd; ++i)
+                segment(path.points[size_t(i)], path.points[size_t(i + 1)], wMain);
+            // Branches carry far less current: thinner, and only in the first, brightest stroke.
+            if (t - s.strokeAt[0] < 0.12f)
+                for (size_t b = 0; b < path.branchStart.size(); ++b) {
+                    const int start = path.branchStart[b];
+                    const int end = b + 1 < path.branchStart.size() ? path.branchStart[b + 1] : int(path.points.size());
+                    glm::vec3 prev = path.points[size_t(path.branchParent[b])];
+                    for (int i = start; i < end; ++i) {
+                        const float fade = 1.0f - float(i - start) / float(std::max(end - start, 1));
+                        segment(prev, path.points[size_t(i)], wMain * (0.25f + 0.35f * fade), false);
+                        prev = path.points[size_t(i)];
+                    }
+                }
+            if (lights && dist < 3000.0f) {
+                // The ground lit blue-white for an instant all round where it came down.
+                redline::LocalLight l;
+                l.position = s.at + glm::vec3(0.0f, 4.0f, 0.0f);
+                l.radius = 140.0f;
+                l.color = glm::vec3(0.72f, 0.8f, 1.0f) * (900.0f * bright * std::clamp(s.peakKA / 31.0f, 0.5f, 2.0f));
+                lights->push_back(l);
+            }
+        }
+        // A struck tree or crossarm burning: flames in the crown, a smoke column leaning with the wind.
+        if (s.fire && s.burnFor > 0.0f && (s.kind == StrikeKind::Tree || s.kind == StrikeKind::Pole) && dist < 2500.0f) {
+            const float grow = smooth(0.0f, 12.0f, t) * (1.0f - smooth(s.burnFor - 25.0f, s.burnFor, t));
+            if (grow > 0.01f) {
+                Random r(s.seed);
+                const float size = (s.kind == StrikeKind::Tree ? 2.2f : 0.9f) * (0.4f + 0.6f * grow);
+                const glm::vec3 crown = s.at - glm::vec3(0.0f, s.kind == StrikeKind::Tree ? 3.0f : 0.8f, 0.0f);
+                for (int i = 0; i < 9; ++i) {
+                    const float ph = std::fmod(t * (0.9f + 0.2f * r.unit()) + r.unit(), 1.0f); // each tongue rises and dies
+                    const glm::vec3 at = crown + glm::vec3(r.range(-1.0f, 1.0f) * size, ph * size * 1.6f, r.range(-1.0f, 1.0f) * size);
+                    const float sz = size * (0.7f - 0.4f * ph);
+                    out.push_back({m_firePuff.get(), glm::mat3(sz, 0, 0, 0, sz * 1.5f, 0, 0, 0, sz), at,
+                                   glm::vec4(0.8f * (1.0f - ph) * grow, 0.75f - 0.4f * ph, 1.2f, 32.0f + 512.0f)});
+                }
+                for (int i = 0; i < 8; ++i) {
+                    const float ph = std::fmod(t * 0.12f + float(i) / 8.0f, 1.0f);
+                    const glm::vec3 at = crown + glm::vec3(ph * 14.0f, 2.0f + ph * 26.0f, ph * 4.0f);
+                    const float sz = (1.5f + 6.0f * ph) * (0.5f + 0.5f * grow);
+                    out.push_back({m_smokePuff.get(), glm::mat3(sz), at, glm::vec4(0.5f * (1.0f - ph) * grow, 0, 0, 32.0f + 256.0f)});
+                }
+                if (lights && dist < 600.0f) {
+                    redline::LocalLight l;
+                    l.position = crown + glm::vec3(0.0f, size, 0.0f);
+                    l.radius = 18.0f + 10.0f * grow;
+                    l.color = glm::vec3(1.0f, 0.5f, 0.18f) * (40.0f * grow * (0.85f + 0.15f * std::sin(t * 23.0f)));
+                    lights->push_back(l);
+                }
+            }
+        }
+    }
 }
 
 } // namespace sandbox::weather
