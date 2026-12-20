@@ -7422,8 +7422,15 @@ int run(int argc, char** argv)
                 frameEnv.rain = titleShot ? 0.0f : rain;
                 if (!titleShot) {
                     const sandbox::weather::WeatherHere here = wx.at(viewPos);
+                    const float sunAbove = frameEnv.sunIntensity; // the light on the cloud tops, before the weather dims it
                     sandbox::applyWeather(here, wx.groundAt(viewPos), wx.flashAt(viewPos), frameEnv);
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
+                    // Volumetric clouds (clouds C1): the weather map follows the storm cells;
+                    // --clouds forces one cover everywhere instead.
+                    if (opt.cloudCover >= 0.0f)
+                        sim.clouds().clear(renderer);
+                    else
+                        sim.clouds().update(wx, here, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
                 }

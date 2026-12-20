@@ -1,5 +1,6 @@
 # The Redline engine: a reusable library that every Redline game links against.
 add_library(RedlineEngine STATIC
+    include/redline/Clouds.h
     include/redline/Clusters.h
     include/redline/FlyCamera.h
     include/redline/Font.h
@@ -22,6 +23,7 @@ add_library(RedlineEngine STATIC
     include/redline/Textures.h
     include/redline/Window.h
     include/redline/WorldStreamer.h
+    src/Clouds.cpp
     src/Clusters.cpp
     src/FlyCamera.cpp
     src/Font.cpp
@@ -97,6 +99,7 @@ if(WIN32 AND REDLINE_D3D12)
         src/d3d12/D3D12Renderer.cpp
         src/d3d12/D3D12Renderer.h
         src/d3d12/D3D12Shaders.inl
+        src/d3d12/D3D12CloudShaders.inl
     )
     target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_D3D12)
     target_link_libraries(RedlineEngine PRIVATE d3d12 dxgi d3dcompiler)

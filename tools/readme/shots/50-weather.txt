@@ -4,3 +4,5 @@ storm-downtown | Downtown under a thunderstorm | --weather thunderstorms --storm
 snow-street | Winter: snow on a downtown street | --month 1 --snow 0.3 --camera 1012 3.5 -530 -61 -12
 snow-country | Winter in the country | --month 1 --snow 0.4 --player-at 946 4600 0 --camera 946 18 4700 0 -4
 autumn-road | October on a country road | --month 10 --time 1 --player-at 946 4600 0 --camera 946 18 4700 180 -4
+clouds-city | Fair-weather cumulus over Shy Town: real 3D clouds with flat bases and billowing tops | --fly-at 0 --camera 700 120 1500 20 12 --time 0
+clouds-flyover | Flying over the clouds at 3 km at golden hour: every cloud is a volume you can fly into | --fly-at 0 --camera 0 3000 3000 0 -10 --time 1
