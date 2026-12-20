@@ -57,8 +57,10 @@ cbuffer FrameConstants : register(b0)
     float4 gSnow;            // winter S1: x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
     float4 gWinter;          // winter S1: x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
     float4 gSeason;          // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
-    float4 gSummer;
-    float4 gAutumn;          // seasons S11: x fallen leaves 0..1, y how fresh their colour 0..1, z wet 0..1, w falling now 0..1          // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
+    float4 gSummer;          // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
+    float4 gAutumn;          // seasons S11: x fallen leaves 0..1, y how fresh their colour 0..1, z wet 0..1, w falling now 0..1
+    float4 gGreenRiver;      // seasons S12: x the green river 0..1, y its half width (m)
+    float4 gGreenSeg;        // seasons S12: the dyed stretch, from xy to zw (world x,z)
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -1674,6 +1676,22 @@ LitOut LitPS(LitVSOut i)
         roughness = lerp(roughness, 0.7, foam);
         mirror *= 1.0 - foam;
         wet = 0.0;
+        // Seasons S12: the St. Patrick's green river. The parade Saturday morning
+        // a few boats churn vegetable dye into the main stem and it turns an
+        // opaque emerald, brightest that afternoon, swirled where the dye mixes,
+        // paling over the next day as the river carries it out to the lake.
+        if (gGreenRiver.x > 0.001) {
+            float2 sa = gGreenSeg.xy, sb = gGreenSeg.zw;
+            float2 sd = sb - sa;
+            float st = clamp(dot(P.xz - sa, sd) / max(dot(sd, sd), 1.0), 0.0, 1.0);
+            float sdist = length(P.xz - (sa + sd * st));
+            float swirl = valueNoise(P.xz * 0.06 + float2(gTime * 0.01, 0.0)) * 0.6 + valueNoise(P.xz * 0.25 - float2(gTime * 0.03, 0.0)) * 0.4;
+            float dye = gGreenRiver.x * (1.0 - smoothstep(gGreenRiver.y - 6.0, gGreenRiver.y + 4.0, sdist)) *
+                        smoothstep(0.0, 0.08, st) * smoothstep(0.0, 0.08, 1.0 - st) * (0.75 + 0.35 * swirl);
+            dye = clamp(dye, 0.0, 1.0);
+            albedo = lerp(albedo, lerp(float3(0.012, 0.19, 0.03), float3(0.035, 0.32, 0.06), swirl), dye);
+            mirror *= 1.0 - 0.45 * dye;
+        }
         textured = false;
     } else if (i.mat == MAT_ICE) {
         // Ice on the water (winter S5): as the OpenGL shader. Clear "black" ice

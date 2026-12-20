@@ -111,6 +111,7 @@
 #include "GroundMeshes.h"
 #include "Clutter.h"
 #include "HolidayDecor.h"
+#include "weather/Holidays.h"
 #include "Grass.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
@@ -619,6 +620,7 @@ struct Options {
     float frost = -1.0f;               // --frost F (0..1 hoar frost, for screenshots)
     float mud = -1.0f;                 // --mud M (0..1 spring mud season on unpaved ground, for screenshots)
     float leaves = -1.0f;              // --leaves L (0..1 fallen leaves on the ground, autumn S11 screenshots)
+    float greenRiver = -1.0f;          // --green-river G (0..1: the St. Patrick's dye in the river, S12 screenshots)
     float roadSnow = -1.0f;            // --road-snow MM
     float ice = -1.0f;                 // --ice CM
     float iceRun = -1.0f;              // --ice-run M (spring S9: the rivers broken up, floes M thick, jams at the mouths)
@@ -1418,6 +1420,8 @@ Options parseOptions(int argc, char** argv)
             o.hydrants = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--leaves") && i + 1 < argc) {
             o.leaves = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--green-river") && i + 1 < argc) {
+            o.greenRiver = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         }
     }
     return o;
@@ -6690,6 +6694,24 @@ int run(int argc, char** argv)
                     const sandbox::weather::WeatherHere here = wx.at(viewPos);
                     sandbox::applyWeather(here, wx.groundAt(viewPos), wx.flashAt(viewPos), frameEnv);
                     frameEnv.autumn.w = wx.leafFall();
+                    {
+                        // Seasons S12: the main stem dyed green for the St. Patrick's parade
+                        // (the walled river reaching furthest toward the lake, from the forks out).
+                        static glm::vec4 seg{0.0f};
+                        static float halfWidth = 0.0f;
+                        if (halfWidth == 0.0f) {
+                            halfWidth = -1.0f;
+                            for (const auto& r : world.world->island().rivers())
+                                if (r.walled && r.points.size() >= 2 && (halfWidth < 0.0f || std::max(r.points.front().x, r.points.back().x) > std::max(seg.x, seg.z))) {
+                                    seg = glm::vec4(r.points.front(), r.points.back());
+                                    halfWidth = r.halfWidth;
+                                }
+                        }
+                        const float doy = wx.dayOfYear() + float(std::fmod(peopleHour(), 24.0f)) / 24.0f;
+                        const float green = opt.greenRiver >= 0.0f ? opt.greenRiver : sandbox::weather::greenRiver(sandbox::weather::yearForDay(doy), doy);
+                        frameEnv.greenRiver = glm::vec4(halfWidth > 0.0f ? green : 0.0f, halfWidth, 0.0f, 0.0f);
+                        frameEnv.greenSeg = seg;
+                    }
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);

@@ -99,6 +99,10 @@ struct Environment {
     // Seasons S11: x fallen leaves on the ground 0..1, y how fresh their colour
     // (1 just fallen .. 0 brown), z wet 0..1, w how fast they are falling now.
     glm::vec4 autumn{0.0f};
+    // Seasons S12: the green river on St. Patrick's: x amount 0..1, y the channel's half
+    // width; greenSeg the dyed stretch (x,z from xy to zw).
+    glm::vec4 greenRiver{0.0f};
+    glm::vec4 greenSeg{0.0f};
     glm::vec4 season{1.0f, 0.0f, 0.0f, 0.0f}; // winter S7: x grass green 0..1 (0 dormant straw), y hoar frost 0..1, z frozen puddles 0..1, w mud (spring S9)
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
     // The lake and sea's waves (water milestone 1): Gerstner waves the game's
