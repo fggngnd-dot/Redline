@@ -37,6 +37,10 @@ public:
     // Pieces in the road and fuel on the ground.
     void drawDebris(float blend, const glm::vec3& viewPos, const std::vector<std::unique_ptr<Car>>& cars,
                     const std::vector<const redline::Mesh*>& wheelMeshes, std::vector<redline::MeshInstance>& out);
+    // An undamaged car with a door open: the body as built with its doors swung on their
+    // hinges (out, or up and forward for scissor doors). Called by drawBody.
+    bool drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
+                       std::vector<redline::MeshInstance>& out);
     // Forget cars not drawn since the last call (they've been tidied away or are far off).
     void endFrame();
 
@@ -89,6 +93,12 @@ private:
     std::thread m_prewarm;
     std::atomic<bool> m_stopPrewarm{false};
     std::unordered_map<uint32_t, CarMeshes> m_cars;
+    // Per model: the pieces as built, uploaded once (drawn for doors opening on undamaged cars).
+    struct RestMeshes {
+        std::unique_ptr<redline::Mesh> shell[3];
+        std::vector<std::array<std::unique_ptr<redline::Mesh>, 3>> parts;
+    };
+    std::vector<RestMeshes> m_rest;
     std::unordered_map<uint32_t, DebrisMesh> m_debris;
     std::unique_ptr<redline::Mesh> m_engine, m_steam, m_smoke, m_puddle;
     float m_lastBendMs = 0.0f;
