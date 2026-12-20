@@ -2355,8 +2355,10 @@ def add_cockpit(part, design, style, trim, fine):
             flat_box(part, (x, floorY + 0.014, z_), np.eye(3), (0.2, 0.0035, 0.006), binding)
 
     # --- The mirror, visors and the dome light under the headliner ---
-    roofY = d["roofHeight"] - 0.07
-    zr = d["roofFront"] - 0.06 if "roofFront" in d else zWB - 0.25
+    # (Behind the windscreen header and under the roof as it is there: a supercar's roof is low and
+    # starts far back, so a saloon's numbers would put the mirror and visors through it.)
+    zr = min(zWB - 0.25, d["roofFrontZ"] - 0.03)
+    roofY = min(d["roofHeight"], float(design.at(zr)[3])) - 0.07
     mc = np.array([0.0, roofY - 0.08, zr - 0.02])
     tube(part, [np.array([0.0, roofY, zr + 0.01]), mc + np.array([0.0, 0.02, 0.0])], 0.008, L_D, sides=8)
     mB = np.column_stack([np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), norm(np.array([0.0, 0.0, -1.0]))])
@@ -2396,7 +2398,8 @@ def add_cockpit(part, design, style, trim, fine):
                 flat_box(part, (x - sx * 0.055, hipY + 0.155, sz_), np.eye(3), (0.012, 0.006, 0.011), look(PLAIN, (0.02, 0.02, 0.022)))
     # Seat belts: the strap from the B-pillar down to the seat, the buckle by the seat.
     for sx in (1.0, -1.0):
-        top = np.array([sx * (float(design.at(seatZ - 0.25)[0]) - 0.12), d["roofHeight"] - 0.28, seatZ - 0.27])
+        top = np.array([sx * (float(design.at(seatZ - 0.25)[0]) - 0.12), min(d["roofHeight"], float(design.at(seatZ - 0.27)[3])) - 0.28,
+                        seatZ - 0.27])
         bottom = np.array([sx * (float(design.at(seatZ - 0.1)[0]) - 0.1), hipY - 0.02, seatZ - 0.12])
         tube(part, [top, 0.5 * (top + bottom) + np.array([-sx * 0.02, 0.0, 0.03]), bottom], 0.0028, look(PLAIN, (0.05, 0.05, 0.055)),
              sides=4, caps=False)

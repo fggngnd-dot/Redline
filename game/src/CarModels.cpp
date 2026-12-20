@@ -26,6 +26,18 @@ namespace {
 
 constexpr float kPi = 3.14159265f;
 
+// The seated driver's hip height (H-point). A saloon's is about 0.38 m over its clearance; a supercar's
+// roof is so low that its seats sit on the floor: the hips stay ~0.84 m under the roof so a 1.8 m driver's
+// head clears it (a real V12 wedge has its H-point ~0.3 m up). A big rig's cab floor is up over the engine.
+float seatHipY(const CarDesign& d)
+{
+    if (d.livery == Livery::SemiTractor)
+        return 1.75f;
+    return std::min(d.clearance + 0.38f, d.roofHeight - 0.84f);
+}
+// Under this roof height there is no head room for a back row (a two-seat supercar).
+constexpr float kBackSeatRoof = 1.25f;
+
 float smooth01(float x)
 {
     x = std::clamp(x, 0.0f, 1.0f);
@@ -2931,7 +2943,7 @@ void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder
     const float zWB = b.zOf(dress.tWB());
     const float seatZ = zWB - 0.75f;
     // (A big rig's cab floor is up over the engine: the H-point ~1.75 m, as CarModelData::seats.)
-    const float hipY = d.livery == Livery::SemiTractor ? 1.75f : d.clearance + 0.38f;
+    const float hipY = seatHipY(d);
     const float floorY = hipY - 0.30f;
 
     // Seats: a cushion, a reclined back with side bolsters, a headrest.
@@ -2959,7 +2971,7 @@ void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder
     seat(0.37f, seatZ, 0.25f, true);
     seat(-0.37f, seatZ, 0.25f, true);
     const float rearZ = seatZ - 0.88f;
-    const bool rearRow = rearZ - 0.25f > b.zOf(dress.tBB()) && !(d.style == BodyStyle::Pickup && d.twoDoors);
+    const bool rearRow = rearZ - 0.25f > b.zOf(dress.tBB()) && !(d.style == BodyStyle::Pickup && d.twoDoors) && d.roofHeight >= kBackSeatRoof;
     if (rearRow) {
         seat(0.38f, rearZ, 0.24f, d.style != BodyStyle::Coupe);
         seat(-0.38f, rearZ, 0.24f, d.style != BodyStyle::Coupe);
@@ -4377,7 +4389,7 @@ CarModelData buildCarModel(const CarDesign& d)
     out.center = {0.0f, d.roofHeight * 0.5f, 0.0f};
     const float seatZ = b.zOf(dress.tWB()) - 0.75f;
     // A big rig's driver sits high: the cab floor is up over the engine (H-point ~1.75 m).
-    const float seatY = d.livery == Livery::SemiTractor ? 1.75f : d.clearance + 0.38f;
+    const float seatY = seatHipY(d);
     const float seatX = 0.37f; // (the interior's seats: CarModels interior)
     out.driverSeat = {seatX, seatY, seatZ - 0.06f}; // hips a hand's width in front of the seat back's crease
     out.driverDoor = {d.width * 0.5f + 0.55f, 0.0f, seatZ + 0.15f};
@@ -4385,7 +4397,7 @@ CarModelData buildCarModel(const CarDesign& d)
     out.seats = {out.driverSeat, {-seatX, seatY, seatZ - 0.06f}};
     // The back seat: behind the front ones, a touch higher (stadium seating), where there is one.
     // (Where the cabin's back row is: CarModels' interior, the same test.)
-    const bool backSeat = seatZ - 0.88f - 0.25f > b.zOf(dress.tBB()) && !(d.style == BodyStyle::Pickup && d.twoDoors) &&
+    const bool backSeat = seatZ - 0.88f - 0.25f > b.zOf(dress.tBB()) && !(d.style == BodyStyle::Pickup && d.twoDoors) && d.roofHeight >= kBackSeatRoof &&
                           d.livery == Livery::None;
     if (backSeat)
         for (float x : {0.38f, -0.38f})
@@ -4473,8 +4485,8 @@ std::string carDesignJson(const CarDesign& d)
       << (dress.trunkLid() ? b.zOf(dress.tBB() - 0.025f) : b.zOf(dress.tBB())) << ",\n";
     // Seats and the wheel (CarModels interior / buildCarModel).
     const float seatZ = b.zOf(dress.tWB()) - 0.75f;
-    const float hipY = d.clearance + 0.38f;
-    const bool rearRow = seatZ - 0.88f - 0.25f > b.zOf(dress.tBB()) && !(d.style == BodyStyle::Pickup && d.twoDoors);
+    const float hipY = seatHipY(d);
+    const bool rearRow = seatZ - 0.88f - 0.25f > b.zOf(dress.tBB()) && !(d.style == BodyStyle::Pickup && d.twoDoors) && d.roofHeight >= kBackSeatRoof;
     o << "  \"seatZ\": " << seatZ << ", \"hipY\": " << hipY << ", \"rearRow\": " << (rearRow ? "true" : "false") << ",\n";
     o << "  \"steeringWheel\": ";
     v3({0.37f, hipY + 0.36f, seatZ + 0.44f});

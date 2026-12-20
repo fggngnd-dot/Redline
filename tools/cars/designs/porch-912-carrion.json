@@ -12,8 +12,8 @@
   "tumblehome": 0.7000, "planRoundness": 3.6000, "noseRake": 0.1600, "tailRake": 0.1000, "spokes": 5,
   "windshieldZ": 0.8400, "roofFrontZ": 0.1400, "roofBackZ": -0.3600, "backlightZ": -1.5400,
   "doorFrontZ": 0.8608, "doorMiddleZ": -0.2892, "doorRearZ": -0.2892, "hoodRearZ": 0.9756, "trunkFrontZ": -1.6530,
-  "seatZ": 0.0900, "hipY": 0.4900, "rearRow": true,
-  "steeringWheel": [0.3700, 0.8500, 0.5300],
+  "seatZ": 0.0900, "hipY": 0.4600, "rearRow": true,
+  "steeringWheel": [0.3700, 0.8200, 0.5300],
   "sections": [
     [-2.2600, 0.0000, 0.2600, 0.9200, 0.9024, 0.0000, 0.0000],
     [-2.2500, 0.2939, 0.2599, 0.9198, 0.9034, 0.0000, 0.2645],
