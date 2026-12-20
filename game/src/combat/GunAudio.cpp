@@ -1,5 +1,7 @@
 #include "GunAudio.h"
 
+#include "acoustics/SceneAcoustics.h"
+
 #include <redline/Audio.h>
 #include <redline/Log.h>
 
@@ -25,7 +27,10 @@ Sound shotSound(WeaponId id)
     }
 }
 
-bool isShot(Sound s) { return s == Sound::PistolShot || s == Sound::SmgShot || s == Sound::RifleShot || s == Sound::ShotgunShot; }
+bool isShot(Sound s)
+{
+    return s == Sound::PistolShot || s == Sound::SmgShot || s == Sound::RifleShot || s == Sound::ShotgunShot || s == Sound::RocketLaunch;
+}
 
 } // namespace
 
@@ -56,6 +61,12 @@ const char* GunAudio::recording(Sound sound)
     case Sound::Casing: return "guns/casing";
     case Sound::ShellCasing: return "guns/shell_casing";
     case Sound::Pump: return "guns/pump";
+    case Sound::RocketLaunch: return "guns/rocket_launch";
+    case Sound::PinPull: return "guns/pin_pull";
+    case Sound::Spoon: return "guns/spoon";
+    case Sound::GrenadeBounce: return "guns/grenade_bounce";
+    case Sound::Detonator: return "guns/detonator";
+    case Sound::StickySlap: return "guns/sticky_slap";
     case Sound::Count: break;
     }
     return "";
@@ -81,38 +92,41 @@ void GunAudio::play(Sound sound, const glm::vec3& at, float gain, float delay)
     const glm::vec3 d = at - m_listener;
     const float dist = glm::length(d);
     const uint32_t r = ++m_counter * 2654435761u;
-    redline::audio::OneShotVoice::Params p;
-    p.pan = dist > 0.5f ? glm::dot(d / dist, m_right) * 0.8f : 0.0f;
-    p.gain = gain / (1.0f + dist / 10.0f);
-    p.cutoffHz = 18000.0f / (1.0f + dist / 70.0f); // far away sounds lose their top
-    p.pitch = 0.96f + 0.08f * float(r >> 24) / 255.0f;
-    p.delay = delay + dist / 343.0f; // far-off shots arrive late
-    if (p.gain < 0.003f)
+    // Direction in your head, the air, walls in the way and the arrival delay
+    // (sound takes ~3 s to cross a kilometre): SceneAcoustics.h.
+    redline::audio::OneShotVoice::Params p = placedOneShot(at, m_listener, m_right, gain / (1.0f + dist / 10.0f),
+                                                           0.96f + 0.08f * float(r >> 24) / 255.0f, 18000.0f / (1.0f + dist / 70.0f));
+    p.delay += delay;
+    if (p.gain < 0.002f)
         return;
+    const float blocked = std::min(1.0f, p.gain * (1.0f + dist / 10.0f) / std::max(gain, 1e-4f)); // 1 = clear line
     m_device.add(std::make_shared<redline::audio::OneShotVoice>(takes[(r >> 8) % takes.size()], p));
     // A gunshot's report comes back off the buildings and trees: the
     // reflections of the space it was fired in (real impulse responses: a
     // street of five-storey blocks, an alley, a room, a stairwell), and out
     // in the open a real recording of far gunfire, low and late.
     if (isShot(sound)) {
-        const bool heavy = sound == Sound::ShotgunShot || sound == Sound::RifleShot;
+        const bool heavy = sound == Sound::ShotgunShot || sound == Sound::RifleShot || sound == Sound::RocketLaunch;
         const char* space = tailAt ? tailAt(at) : nullptr;
         if (space) {
             const auto ring = redline::audio::SoundBank::shared().takes(space);
             if (!ring.empty()) {
                 redline::audio::OneShotVoice::Params t = p;
-                t.gain = gain * (heavy ? 0.75f : 0.6f) / (1.0f + dist / 40.0f);
-                t.cutoffHz = 12000.0f / (1.0f + dist / 150.0f);
+                // The space's ring fills the streets around it and comes round corners: walls take less off it.
+                t.gain = gain * (heavy ? 0.75f : 0.6f) / (1.0f + dist / 40.0f) * (0.45f + 0.55f * blocked);
+                t.cutoffHz = std::min(p.cutoffHz * 1.6f, 12000.0f / (1.0f + dist / 150.0f));
                 t.delay = p.delay + 0.004f;
                 t.pan = p.pan * 0.5f;
+                t.spread = 0.6f; // the room's reflections come from all round
                 t.pitch = heavy ? 0.9f : 1.0f;
                 m_device.add(std::make_shared<redline::audio::OneShotVoice>(ring[(r >> 6) % ring.size()], t));
             }
         }
         if (!m_tails.empty()) {
             redline::audio::OneShotVoice::Params t = p;
-            t.gain = gain * (heavy ? 0.32f : 0.22f) / (1.0f + dist / 120.0f) * (space ? 0.45f : 1.0f);
+            t.gain = gain * (heavy ? 0.32f : 0.22f) / (1.0f + dist / 120.0f) * (space ? 0.45f : 1.0f) * (0.6f + 0.4f * blocked);
             t.cutoffHz = 5000.0f / (1.0f + dist / 200.0f);
+            t.spread = 0.6f;
             t.delay = p.delay + 0.045f;
             t.pan = p.pan * 0.3f;
             m_device.add(std::make_shared<redline::audio::OneShotVoice>(m_tails[(r >> 4) % m_tails.size()], t));
@@ -128,12 +142,24 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
     m_right = listenerRight;
     int casings = 0;
     for (const ShotEvent& s : shots) {
+        if (s.swing && isThrown(s.weapon)) {
+            // The pin out, the arm over, and the spoon flying off as it leaves the hand.
+            play(Sound::PinPull, s.muzzle, 0.55f);
+            play(Sound::Whoosh, s.muzzle, 0.4f, 0.35f);
+            if (s.weapon == WeaponId::Grenade)
+                play(Sound::Spoon, s.muzzle, 0.5f, 0.5f);
+            continue;
+        }
         if (s.swing) {
             play(s.weapon == WeaponId::Bat ? Sound::BigWhoosh : Sound::Whoosh, s.muzzle, 0.6f);
             continue;
         }
         if (s.dry) {
             play(Sound::DryClick, s.muzzle, 0.5f);
+            continue;
+        }
+        if (s.weapon == WeaponId::Rocket) {
+            play(Sound::RocketLaunch, s.muzzle, 1.0f);
             continue;
         }
         if (isProjectile(s.weapon)) {
@@ -144,6 +170,13 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
         if (casings++ < 2 && !s.fromCar) // brass on the pavement a moment later
             play(s.weapon == WeaponId::Shotgun ? Sound::ShellCasing : Sound::Casing, s.muzzle - glm::vec3(0, 1.2f, 0), 0.5f,
                  s.weapon == WeaponId::Shotgun ? 0.75f : 0.35f);
+    }
+    for (const OrdnanceSound& o : combat.ordnanceSounds()) {
+        switch (o.kind) {
+        case OrdnanceSound::Kind::Bounce: play(Sound::GrenadeBounce, o.position, std::min(0.8f, 0.2f + o.strength * 0.08f)); break;
+        case OrdnanceSound::Kind::Stick: play(Sound::StickySlap, o.position, 0.6f); break;
+        case OrdnanceSound::Kind::Detonator: play(Sound::Detonator, listener, 0.45f); break;
+        }
     }
     int ricochets = 0;
     for (const ImpactEvent& e : impacts) {

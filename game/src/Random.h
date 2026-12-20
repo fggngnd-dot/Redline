@@ -38,6 +38,12 @@ inline uint64_t mixHash(uint64_t h, uint64_t v)
     return z ^ (z >> 31);
 }
 
+// Blocks are hashed by their number in the 15 km world: the world grew by
+// 32 blocks on each side (island shape milestone 4), and keeping the old
+// numbers keeps every block's buildings, props and people as they were.
+constexpr int kLegacyBlockShift = 32;
+inline int64_t legacyBlock(int b) { return int64_t(b) - kLegacyBlockShift; }
+
 template <typename... Ts>
 uint64_t hashOf(uint64_t seed, Ts... values)
 {

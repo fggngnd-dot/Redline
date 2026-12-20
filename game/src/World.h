@@ -33,7 +33,7 @@ class RoadNetwork;
 
 struct WorldSettings {
     uint64_t seed = 1987;
-    int chunksPerSide = 96;    // 96 chunks x 156 m = 15 km per side: the island and the sea around it
+    int chunksPerSide = 128;   // 128 chunks x 156 m = 20 km per side: the island and the sea around it
     int blocksPerChunk = 2;    // city blocks along each side of a streaming chunk
     float blockSize = 64.0f;   // metres, kerb to kerb
     float laneWidth = 3.5f;    // two lanes each way per road
@@ -87,6 +87,7 @@ struct Lot {
     PlaceId place = PlaceId::None; // a hand-built place (places/): its own building and interior
     bool utility = false;  // a power substation's yard (power/) or a gas station (fuel/): no building, the game draws it
     bool fuel = false;     // a gas station's forecourt (fuel/Forecourt.h)
+    bool lowRise = false;  // an island town's main-street shop: two or three storeys at most
 };
 
 // The plot a hand-built place stands on: a rectangle of whole lots along
@@ -123,6 +124,9 @@ struct FuelSite {
     float yaw = 0.0f;       // the street side faces this way (0 = +Z, as people's yaw)
 };
 
+// The island towns with a look of their own (coast/CoastHouses.h).
+enum class CoastTown : uint8_t { None, Deadbolt, KittySquawk, DamFine };
+
 struct BlockPlan {
     int bx = 0, bz = 0;
     BlockKind kind = BlockKind::Rural;
@@ -133,6 +137,7 @@ struct BlockPlan {
     uint64_t seed = 0;
     std::vector<Lot> lots;
     LandmarkId landmark = LandmarkId::None;
+    CoastTown coastTown = CoastTown::None; // an island town: its own houses
 };
 
 // Where a landmark stands: the blocks it covers (inclusive) and the ground they make up.
@@ -243,6 +248,7 @@ private:
     void layEl();
     float townDensity(glm::vec2 p) const;
     // How a building block is cut into lots: the cut lines along X and Z.
+    CoastTown coastTownAt(glm::vec2 p) const;
     bool lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& zs, bool& houses, bool& industrial) const;
     void findPlaceSites();
     PlaceSite bestPlot(glm::vec2 want, float minWidth, float maxWidth, float minDepth, float maxDepth,

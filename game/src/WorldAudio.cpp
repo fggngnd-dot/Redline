@@ -1,5 +1,7 @@
 #include "WorldAudio.h"
 
+#include "acoustics/SceneAcoustics.h"
+
 #include "Pedestrians.h"
 #include "Player.h"
 #include "Simulation.h"
@@ -371,6 +373,8 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_device.add(m_smokeAlarm);
     }
     m_windowOut = bank.takes("fire/window_out");
+    m_glassBreak = bank.takes("city/glass_break");
+    m_glassShards = bank.takes("city/glass_shards");
     for (FireVoice& f : m_fuelFires) {
         f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"), redline::audio::Bus::Effects, 5.0f);
         f.roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"), redline::audio::Bus::Effects, 14.0f);
@@ -620,7 +624,7 @@ void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3
     // A collapse throws off hundreds of events a second: play the loudest
     // few of each kind, not all of them (one landing thud per frame, etc.).
     const Crumble* loudestLand = nullptr;
-    int snaps = 0, smashes = 0;
+    int snaps = 0, smashes = 0, glassBreaks = 0;
     m_creakQuiet -= dt;
     for (const Crumble& e : events) {
         const float dist = glm::length(e.position - listener);
@@ -645,6 +649,14 @@ void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3
             break;
         case 6: // a water tower's tank bursting: a wall of water hitting the yard
             oneShot(m_waterDump, e.position, 1.6f, 0.62f + 0.1f * unit(m_seed), listener, right, 900.0f);
+            break;
+        case 7: // windows blown out by a blast: a crash for the building, the glass raining down after
+            if (glassBreaks++ < 4) {
+                const float many = std::clamp(e.size / 6.0f, 0.4f, 1.6f);
+                oneShot(m_glassBreak, e.position, 0.9f * many, 0.92f + 0.16f * unit(m_seed), listener, right, 260.0f);
+                if (e.size >= 3.0f)
+                    oneShot(m_glassShards, e.position, 0.6f * many, 0.95f + 0.1f * unit(m_seed), listener, right, 120.0f);
+            }
             break;
         case 5: // a window giving way in the heat
             oneShot(m_windowOut, e.position, 0.9f, 0.9f + 0.2f * unit(m_seed), listener, right, 160.0f);
@@ -679,12 +691,10 @@ void WorldAudio::oneShot(const std::vector<ClipPtr>& takes, const glm::vec3& at,
     const float g = gain / (1.0f + (dist / ref) * (dist / ref) * 0.5f);
     if (g < 0.004f || dist > reach)
         return;
-    OneShotVoice::Params p;
-    p.gain = g;
-    p.pan = dist > 0.5f ? glm::dot(d / dist, right) * 0.75f : 0.0f;
-    p.pitch = pitch;
-    p.cutoffHz = 18000.0f / (1.0f + dist / 180.0f); // the air takes the top off far sounds
-    p.delay = dist / 343.0f;
+    // Direction, the air, walls in the way and the arrival delay (SceneAcoustics.h).
+    OneShotVoice::Params p = placedOneShot(at, listener, right, g, pitch, 18000.0f / (1.0f + dist / 180.0f));
+    if (p.gain < 0.002f)
+        return;
     m_device.add(std::make_shared<OneShotVoice>(takes[hashStep(m_seed) % takes.size()], p));
 }
 
@@ -750,6 +760,18 @@ void WorldAudio::weatherSounds(const Simulation& sim, const glm::vec3& listener,
             p.pan = (unit(m_seed) - 0.5f) * 0.8f;
             p.pitch = 1.0f - std::min(t.distance / 60000.0f, 0.12f) + (unit(m_seed) - 0.5f) * 0.06f;
             p.cutoffHz = std::min(cutoff, 18000.0f / (1.0f + t.distance / 1500.0f));
+            if (const SceneAcoustics* acoustics = SceneAcoustics::current()) {
+                // Rolling in from where the bolt came down, broad as the sky (the roll comes off clouds and hills).
+                const redline::audio::Placement where = redline::audio::place(acoustics->listener(), t.from, glm::vec3(0.0f));
+                p.spatial = true;
+                p.azimuth = where.azimuth;
+                p.elevation = where.elevation * 0.5f;
+                p.spread = 0.55f;
+            } else {
+                const glm::vec3 d = t.from - listener;
+                if (glm::length(d) > 1.0f)
+                    p.pan = glm::dot(glm::normalize(d), right) * 0.6f;
+            }
             m_device.add(std::make_shared<redline::audio::OneShotVoice>(takes[hashStep(m_seed) % takes.size()], p));
             ++m_thunderPlayed;
         }

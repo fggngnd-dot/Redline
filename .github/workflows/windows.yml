@@ -38,8 +38,24 @@ jobs:
           key: assets-win-${{ hashFiles('assets/assets.txt', 'cmake/Assets.cmake', 'cmake/Voices.cmake') }}
           restore-keys: assets-win-
 
+      # NVIDIA Streamline (DLSS): a 276 MB download from NVIDIA's GitHub,
+      # pinned by version + checksum in cmake/Streamline.cmake; keep the
+      # extracted SDK between runs. Never committed (NVIDIA's licence).
+      - name: Cache NVIDIA Streamline
+        uses: actions/cache@v4
+        with:
+          path: out/build/x64-release/_deps/streamline-2.14.16
+          key: streamline-2.14.16-${{ hashFiles('cmake/Streamline.cmake') }}
+          restore-keys: streamline-2.14.16-
+
       - name: Configure (CMakePresets x64-release, as in Visual Studio)
         run: cmake --preset x64-release
+
+      - name: DLSS SDK present
+        shell: pwsh
+        run: |
+          if (Test-Path "out/build/x64-release/bin/sl.interposer.dll") { Write-Host "NVIDIA Streamline found: the DLSS code is compiled" }
+          else { Write-Host "::warning::NVIDIA Streamline was not downloaded: this build has no DLSS (fallback path only)" }
 
       - name: Build
         id: build
@@ -82,6 +98,7 @@ jobs:
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
             @{ name = "dev-menu";      args = "--textures 512 --menu dev" },
+            @{ name = "dlss-path-emulated"; args = "--textures 512 --dlss balanced --dof 6 8 --frame-gen 3 --reflex 2"; dlss = $true }, # Frame Generation asked for but not on WARP (must fall back quietly); the renderer's DLSS path (render size, motion vectors, post at window size) with a plain stretch: WARP has no DLSS
             @{ name = "noon-sm5-fxc";  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
             @{ name = "noon-ray-traced-ao"; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO
             @{ name = "walk-up-demolished"; args = "--textures 512 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --demolish 2" }, # breakable building drawn as chunks, dust
@@ -90,6 +107,7 @@ jobs:
             @{ name = "gas-station-fire"; args = "--textures 512 --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1" }, # forecourt, canopy, pool fire on the concrete, black smoke
             @{ name = "kaskaw-point"; args = "--textures 512 --player-at 5800 1250 45 --camera 5750 90 1300 45 -6" }, # the nuclear plant: cooling towers steaming
             @{ name = "unit-0-meltdown"; args = "--textures 512 --player-at 6450 1000 35 --camera 6510 35 960 32 -10 --meltdown 1 --meltdown-skip 16500" }, # Unit 0 blown open, steam out of the wreck
+            @{ name = "car-bomb-corner"; args = "--textures 512 --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20" }, # D8: 20 kg charge at a corner, fireball, the block's windows blown out
             @{ name = "walk-up-rebuild"; args = "--textures 512 --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4" }, # a wrecked walk-up being rebuilt: fence, footings, concrete frame, hoist
             @{ name = "teo-phone-texts"; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
             @{ name = "cooling-tower-collapse"; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" } # a Kaskaw Point cooling tower coming down (baked hero collapse)
@@ -102,6 +120,7 @@ jobs:
             $all = "--require-d3d12 $menu--mute --noradio --novsync --frames 8 --screenshot-at 6 `"$file`" $($r.args)"
             if ($r.fxc) { $env:REDLINE_SHADER_COMPILER = "fxc"; $env:REDLINE_REQUIRE_DXC = "0" }
             else { $env:REDLINE_SHADER_COMPILER = ""; $env:REDLINE_REQUIRE_DXC = "1" }
+            $env:REDLINE_DLSS_EMULATE = if ($r.dlss) { "1" } else { "" }
             Write-Host "::group::$($r.name): RedlineSandbox $all"
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
                  -RedirectStandardOutput "$shots\$($r.name).log" -RedirectStandardError "$shots\$($r.name).err.log"

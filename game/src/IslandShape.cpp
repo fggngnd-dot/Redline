@@ -1,4 +1,5 @@
 #include "IslandShape.h"
+#include "ShyTown.h"
 
 namespace sandbox::islandshape {
 
@@ -7,9 +8,30 @@ using V = std::vector<glm::vec2>;
 using W = std::vector<float>;
 } // namespace
 
+namespace {
+
+// The outlines below were drawn for the 15 km world; the state has since
+// grown north and south (shytown::growState).
+std::vector<std::vector<glm::vec2>> grown(std::vector<std::vector<glm::vec2>> polys)
+{
+    for (auto& poly : polys)
+        for (glm::vec2& p : poly)
+            p = shytown::growState(p);
+    return polys;
+}
+std::vector<IsleSpec> grown(std::vector<IsleSpec> isles)
+{
+    for (IsleSpec& s : isles)
+        for (glm::vec2& p : s.spine)
+            p = shytown::growState(p);
+    return isles;
+}
+
+} // namespace
+
 const std::vector<std::vector<glm::vec2>>& mainland()
 {
-    static const std::vector<V> list = {
+    static const std::vector<V> list = grown(std::vector<V>{
         // The main body, from the Kaskaw Narrows west along the north shore,
         // down the Ironback coast, round the toe and up the Saltmarsh coast.
         // The last points run through Lake Kaskaw (cut out afterwards) back
@@ -42,13 +64,13 @@ const std::vector<std::vector<glm::vec2>>& mainland()
         // The Saltmarsh spit, between the Cut and the Narrows.
         V{{4300, -5050}, {3850, -5400}, {3400, -5680}, {2950, -5930}, {2500, -6170}, {2050, -6380}, {1760, -6520},
           {1650, -6000}, {2500, -5300}, {3700, -4700}},
-    };
+    });
     return list;
 }
 
 const std::vector<IsleSpec>& isles()
 {
-    static const std::vector<IsleSpec> list = {
+    static const std::vector<IsleSpec> list = grown(std::vector<IsleSpec>{
         // ---- The Lost Keys: off the toe, arcing east to Master Key ----
         // Upper Keys run along the chain; the last few before Master Key lie
         // across it, as the lower Florida Keys do (tidal channels cut them).
@@ -105,7 +127,7 @@ const std::vector<IsleSpec>& isles()
         {"The Molars", "", IsleKind::Rock, V{{-7180, 420}}, W{32}, {0, 0}, 22.0f},
         {"The Molars", "", IsleKind::Rock, V{{-7090, 520}}, W{28}, {0, 0}, 18.0f},
         {"Widowmaker Stack", "", IsleKind::Rock, V{{-5900, 3500}}, W{35}, {0, 0}, 30.0f},
-    };
+    });
     return list;
 }
 
