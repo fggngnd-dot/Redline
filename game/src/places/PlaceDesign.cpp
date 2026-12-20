@@ -1,6 +1,7 @@
 #include "places/PlaceDesign.h"
 
 #include "activities/ChessView.h"
+#include "activities/Karts.h"
 #include "activities/MiniGolf.h"
 #include "activities/ParkChess.h"
 
@@ -2421,6 +2422,186 @@ void designBogeyBay(Designer& g, const Finishes& f, uint64_t seed)
 // Sweet Spot Batting Cages (gigs J8): five cages side by side under a frame of galvanised pipe and black
 // netting, a wheel pitching machine behind an L-screen at the end of each, a rubber mat and plate, the
 // speed painted on a board over every gate, a token machine and benches out front.
+// Lead Foot Raceway (gigs J8): an outdoor rental kart track that fills a whole
+// block. The track's own centreline (activities/Karts.h) lays the asphalt, the
+// kerbs and the tyre walls, so what you see is what the karts drive on.
+void designLeadFoot(Designer& g, const Finishes& f, uint64_t seed)
+{
+    using V2 = glm::vec2;
+    const activities::KartTrack& t = activities::kartTrack();
+    const float W = g.W, D = g.D;
+    Random rng(seed);
+    // The walls span local 0.3..52.6 x 0.3..53.7: centre that in the plot.
+    const float u0 = W * 0.5f - 26.45f, v0 = D * 0.5f - 27.0f;
+    auto L = [&](V2 p, float y) { return g.P(u0 + p.x, v0 + p.y, y); };
+    const Style asphalt{surfaces().asphalt, {0.62f, 0.62f, 0.64f}, Material::Plain};
+    const Style apron{surfaces().asphalt, {0.85f, 0.85f, 0.86f}, Material::Plain};
+    MeshBuilder& mb = g.inner;
+    auto flat = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, const Style& s) {
+        Designer::quadFacing(mb, a, b, c, d, {0, 1, 0}, s);
+    };
+    const size_t n = t.centre.size();
+    auto tangent = [&](size_t i) { return glm::normalize(t.centre[(i + 1) % n] - t.centre[(i + n - 1) % n]); };
+    auto leftOf = [&](size_t i) { const V2 e = tangent(i); return V2(-e.y, e.x); };
+    // Ground: the block paved (old lot), grass in the infield pockets would need their outlines: paved it is.
+    g.floor(g.shell, 0.0f, W, 0.0f, D, 0.02f, apron);
+    // The racing surface: a ribbon 6 m wide, fresh dark asphalt, a white edge line each side.
+    const float half = t.width * 0.5f;
+    for (size_t i = 0; i < n; ++i) {
+        const size_t j = (i + 1) % n;
+        const V2 a = t.centre[i], b = t.centre[j], la = leftOf(i), lb = leftOf(j);
+        flat(L(a - la * half, 0.04f), L(b - lb * half, 0.04f), L(b + lb * half, 0.04f), L(a + la * half, 0.04f), asphalt);
+        for (float side : {-1.0f, 1.0f}) {
+            const float o0 = side * (half - 0.25f), o1 = side * (half - 0.15f);
+            flat(L(a + la * o0, 0.045f), L(b + lb * o0, 0.045f), L(b + lb * o1, 0.045f), L(a + la * o1, 0.045f),
+                 {-1, {0.85f, 0.85f, 0.82f}, Material::Plain});
+        }
+    }
+    // Kerbs: red and white, on the inside of every real corner, a metre a block.
+    for (size_t i = 0; i < n; ++i) {
+        const float k = t.curvature[i];
+        if (std::abs(k) < 0.09f)
+            continue;
+        const size_t j = (i + 1) % n;
+        const float side = k > 0.0f ? 1.0f : -1.0f; // the inside: left in a left-hander
+        const V2 a = t.centre[i], b = t.centre[j], la = leftOf(i), lb = leftOf(j);
+        const glm::vec3 col = (i / 1) % 2 ? glm::vec3(0.75f, 0.07f, 0.06f) : glm::vec3(0.92f, 0.92f, 0.9f);
+        flat(L(a + la * side * (half - 0.7f), 0.06f), L(b + lb * side * (half - 0.7f), 0.06f), L(b + lb * side * half, 0.07f),
+             L(a + la * side * half, 0.07f), {-1, col, Material::Plain});
+    }
+    // The start/finish line: a chequered band across the straight, and the grid's slots behind it.
+    {
+        const V2 c = t.at(0.0f), e = glm::normalize(t.at(0.5f) - t.at(-0.5f)), l(-e.y, e.x);
+        for (int r = 0; r < 2; ++r)
+            for (int q = 0; q < 12; ++q) {
+                const float o0 = -half + 0.5f * float(q), a0 = 0.3f * float(r) - 0.3f;
+                const glm::vec3 col = (q + r) % 2 ? glm::vec3(0.05f) : glm::vec3(0.93f);
+                flat(L(c + l * o0 + e * a0, 0.05f), L(c + l * o0 + e * (a0 + 0.3f), 0.05f), L(c + l * (o0 + 0.5f) + e * (a0 + 0.3f), 0.05f),
+                     L(c + l * (o0 + 0.5f) + e * a0, 0.05f), {-1, col, Material::Plain});
+            }
+        for (int slot = 0; slot < 6; ++slot) {
+            const float s = -4.0f - float(slot / 2) * 3.5f;
+            const V2 p = t.at(s), es = glm::normalize(t.at(s + 0.5f) - t.at(s - 0.5f)), ls(-es.y, es.x);
+            const V2 m = p + ls * (slot % 2 ? -1.3f : 1.3f) + es * 0.9f;
+            flat(L(m - ls * 0.6f, 0.05f), L(m - ls * 0.6f + es * 0.08f, 0.05f), L(m + ls * 0.6f + es * 0.08f, 0.05f), L(m + ls * 0.6f, 0.05f),
+                 {-1, {0.9f, 0.9f, 0.88f}, Material::Plain});
+        }
+        // The gantry over the line: two posts, a beam, the five-light box (activities/KartView lights it).
+        for (float side : {-1.0f, 1.0f}) {
+            const glm::vec3 base = L(c + l * side * (half + 0.9f), 0.0f);
+            mb.cylinder(base, 0.09f, 3.6f, {0.15f, 0.15f, 0.16f}, Material::Plain, 12);
+        }
+        const glm::vec3 b0 = L(c - l * (half + 0.9f), 3.3f), b1 = L(c + l * (half + 0.9f), 3.3f);
+        const glm::vec3 up(0.0f, 1.0f, 0.0f), along = glm::normalize(b1 - b0), across = glm::cross(up, along);
+        const size_t first = mb.vertexCount();
+        mb.box({-glm::length(b1 - b0) * 0.5f, -0.12f, -0.12f}, {glm::length(b1 - b0) * 0.5f, 0.12f, 0.12f}, {0.15f, 0.15f, 0.16f}, Material::Plain,
+               false);
+        mb.box({-0.8f, -0.55f, -0.16f}, {0.8f, -0.12f, 0.16f}, {0.04f, 0.04f, 0.045f}, Material::Plain, false);
+        mb.transformFrom(first, glm::mat3(along, up, across), (b0 + b1) * 0.5f);
+    }
+    // Tyre walls: stacks of three old tyres just off each edge, white-painted ones on the corners'
+    // outsides so you see them coming. Where two parts of the track run close, one wall serves both.
+    std::vector<V2> stacks;
+    for (size_t i = 0; i < n; ++i)
+        for (float side : {-1.0f, 1.0f}) {
+            const V2 p = t.centre[i] + leftOf(i) * side * (half + 0.36f);
+            bool skip = false;
+            for (size_t m = 0; m < n && !skip; ++m) {
+                const float ds = std::abs(t.along[m] - t.along[i]);
+                if (std::min(ds, t.length - ds) > 10.0f && glm::length(t.centre[m] - p) < half + 0.3f)
+                    skip = true;
+            }
+            for (const V2& q : stacks)
+                if (glm::length(q - p) < 0.56f) {
+                    skip = true;
+                    break;
+                }
+            const V2 gate = p - V2(27.0f, 4.0f); // the walk-in gap across the start straight
+            if (skip || (std::abs(gate.x) < 1.3f && std::abs(gate.y) < 4.5f))
+                continue;
+            stacks.push_back(p);
+            const bool outside = side * t.curvature[i] < -0.08f;
+            const bool white = outside && (stacks.size() % 2 == 0);
+            for (int k = 0; k < 3; ++k) {
+                const float r = 0.29f - 0.012f * float(k % 2) + 0.01f * rng.range(-1.0f, 1.0f);
+                const glm::vec3 col = white ? glm::vec3(0.82f, 0.82f, 0.8f) : glm::vec3(0.035f, 0.035f, 0.038f);
+                mb.cylinder(L(p, 0.2f * float(k)), r, 0.2f, col, Material::Plain, 10, false, k == 2);
+            }
+        }
+    // The infield pit: the booth on the inside of the start straight (walk in across the line),
+    // the rental karts lined up beside it (drawn by activities/KartView), a timing screen.
+    const V2 booth{27.0f, 11.0f};
+    const float bu = u0 + booth.x, bv = v0 + booth.y;
+    const Style hut{-1, {0.92f, 0.92f, 0.9f}, Material::Plain}, red{-1, {0.72f, 0.08f, 0.07f}, Material::Plain};
+    g.box(g.inner, bu - 1.6f, bu + 1.6f, bv - 1.0f, bv + 1.0f, 0.0f, 1.0f, hut);
+    g.box(g.inner, bu - 1.6f, bu + 1.6f, bv - 1.0f, bv + 1.0f, 2.0f, 2.5f, hut);
+    for (float u : {bu - 1.6f, bu + 1.55f})
+        g.box(g.inner, u, u + 0.05f, bv - 1.0f, bv + 1.0f, 1.0f, 2.0f, hut);
+    g.box(g.inner, bu - 1.6f, bu + 1.6f, bv + 0.95f, bv + 1.0f, 1.0f, 2.0f, hut);
+    g.box(g.inner, bu - 1.65f, bu + 1.65f, bv - 1.15f, bv - 0.95f, 1.0f, 1.05f, f.steel); // the counter
+    g.box(g.inner, bu - 1.8f, bu + 1.8f, bv - 1.3f, bv + 1.2f, 2.5f, 2.62f, red);
+    // Helmets on the shelf behind the counter: open-face rental lids in a run of colours.
+    const glm::vec3 lids[] = {{0.85f, 0.85f, 0.85f}, {0.1f, 0.1f, 0.12f}, {0.75f, 0.1f, 0.08f}, {0.1f, 0.25f, 0.6f}, {0.9f, 0.75f, 0.1f}};
+    g.box(g.inner, bu - 1.4f, bu + 1.4f, bv + 0.6f, bv + 0.95f, 1.35f, 1.38f, f.wood);
+    for (int k = 0; k < 9; ++k)
+        mb.ellipsoid(g.P(bu - 1.25f + 0.31f * float(k), bv + 0.78f, 1.5f), {0.13f, 0.12f, 0.14f}, lids[k % 5], Material::Plain, 12, 8);
+    // The timing screen: a black panel on a post, its board lit (KartView writes the times on the HUD).
+    g.box(g.inner, bu + 2.6f, bu + 2.7f, bv - 0.1f, bv + 0.0f, 0.0f, 2.2f, f.blackMetal);
+    g.box(g.inner, bu + 1.9f, bu + 3.4f, bv - 0.16f, bv - 0.1f, 2.2f, 3.1f, f.blackMetal);
+    g.box(g.inner, bu + 1.95f, bu + 3.35f, bv - 0.18f, bv - 0.16f, 2.25f, 3.05f, {-1, {0.15f, 0.55f, 0.25f}, Material::Emissive});
+    g.staff(bu, bv + 0.3f, 0.0f, 0.0f, -1.0f, 6, 0);
+    g.spot(SpotKind::Register, bu, bv - 0.6f, 0.0f, 1.6f, 0);
+    g.spot(SpotKind::KartTrack, bu, bv - 1.6f, 0.0f, 1.6f, 0);
+    g.spot(SpotKind::KartTrack, u0, v0, 0.0f, 0.5f, 1);
+    g.spot(SpotKind::KartTrack, u0 + 1.0f, v0, 0.0f, 0.5f, 2);
+    g.spot(SpotKind::KartTrack, u0, v0 + 1.0f, 0.0f, 0.5f, 3);
+    // A marshal with a flag post at the gate.
+    g.staff(u0 + 25.4f, v0 + 9.0f, 0.0f, 0.0f, -1.0f, 9, 0);
+    // The perimeter: a block wall to knee height, a post-and-wire fence above it, the sign over the gate.
+    const Style block{f.concrete.tex, {0.78f, 0.78f, 0.76f}, Material::Plain};
+    for (int side = 0; side < 4; ++side) {
+        const bool alongU = side < 2;
+        const float fixed = side == 0 ? 0.0f : side == 1 ? D - 0.2f : side == 2 ? 0.0f : W - 0.2f;
+        const float len = alongU ? W : D;
+        for (float a = 0.0f; a < len - 0.01f; a += 3.0f) {
+            const float a1 = std::min(len, a + 3.0f);
+            const bool gate = side == 0 && a1 > u0 + 25.5f && a < u0 + 28.5f;
+            if (gate)
+                continue;
+            if (alongU) {
+                g.box(g.shell, a, a1, fixed, fixed + 0.2f, 0.0f, 0.6f, block);
+                g.box(g.shell, a, a + 0.06f, fixed + 0.07f, fixed + 0.13f, 0.6f, 2.6f, f.steel);
+                g.box(g.shell, a, a1, fixed + 0.08f, fixed + 0.12f, 2.55f, 2.6f, f.steel);
+                for (float y : {1.2f, 1.9f})
+                    g.box(g.inner, a, a1, fixed + 0.095f, fixed + 0.105f, y, y + 0.01f, f.steel); // tension wires
+            } else {
+                g.box(g.shell, fixed, fixed + 0.2f, a, a1, 0.0f, 0.6f, block);
+                g.box(g.shell, fixed + 0.07f, fixed + 0.13f, a, a + 0.06f, 0.6f, 2.6f, f.steel);
+                g.box(g.shell, fixed + 0.08f, fixed + 0.12f, a, a1, 2.55f, 2.6f, f.steel);
+                for (float y : {1.2f, 1.9f})
+                    g.box(g.inner, fixed + 0.095f, fixed + 0.105f, a, a1, y, y + 0.01f, f.steel);
+            }
+        }
+    }
+    for (float u : {u0 + 25.4f, u0 + 28.6f})
+        g.box(g.shell, u - 0.12f, u + 0.12f, -0.12f, 0.12f, 0.0f, 4.4f, f.blackMetal);
+    g.box(g.shell, u0 + 25.3f, u0 + 28.7f, -0.1f, 0.1f, 3.5f, 4.4f, {-1, {0.07f, 0.07f, 0.07f}, Material::Plain});
+    if (const SignRef* sign = signNamed("LEAD FOOT RACEWAY"))
+        wallSign(g.shell, g.P(u0 + 27.0f, -0.11f, 3.95f), g.dir(0, -1), 0.75f, *sign, 3.3f);
+    // Floodlights: a mast in each corner, two lamps on a bar.
+    for (V2 c : {V2{1.0f, 1.0f}, V2{W - 1.0f, 1.0f}, V2{1.0f, D - 1.0f}, V2{W - 1.0f, D - 1.0f}}) {
+        g.box(g.shell, c.x - 0.12f, c.x + 0.12f, c.y - 0.12f, c.y + 0.12f, 0.0f, 9.0f, f.steel);
+        g.box(g.shell, c.x - 0.9f, c.x + 0.9f, c.y - 0.08f, c.y + 0.08f, 9.0f, 9.15f, f.steel);
+        for (float o : {-0.6f, 0.6f})
+            g.box(g.shell, c.x + o - 0.28f, c.x + o + 0.28f, c.y - 0.2f, c.y + 0.2f, 8.75f, 9.0f, {-1, {1.0f, 0.97f, 0.9f}, Material::Emissive});
+    }
+
+    g.d.entrance = g.P(u0 + 27.0f, -2.0f, 0.0f);
+    g.d.entranceYaw = g.yawFacing(0, 1);
+    g.d.inside = g.P(u0 + 27.0f, 1.2f, 0.0f);
+    g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, 0.1f, {-1, {0.25f, 0.25f, 0.26f}, Material::Plain});
+}
+
 void designSweetSpot(Designer& g, const Finishes& f, uint64_t seed)
 {
     (void)seed;
@@ -2530,6 +2711,7 @@ PlaceDesign designPlace(const World& world, const PlaceSite& site)
     case PlaceId::CheckPoint: designCheckPoint(g, f, seed); break;
     case PlaceId::BogeyBay: designBogeyBay(g, f, seed); break;
     case PlaceId::SweetSpot: designSweetSpot(g, f, seed); break;
+    case PlaceId::LeadFoot: designLeadFoot(g, f, seed); break;
     default: break;
     }
     d.shell = std::move(g.shell.data());

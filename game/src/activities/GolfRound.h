@@ -70,6 +70,7 @@ public:
     glm::vec3 boothAt() const { return m_booth; }
 
 private:
+    bool m_anywhere = false;
     void say(const std::string& text, float now);
     void startHole(Simulation& sim, int hole);
     void standAtBall(Simulation& sim);

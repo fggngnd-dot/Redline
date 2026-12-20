@@ -96,7 +96,9 @@ void GolfRound::startHole(Simulation& sim, int hole)
 void GolfRound::demo(Simulation& sim, const PlaceSystem& places, int hole)
 {
     m_phase = Phase::Away;
+    m_anywhere = true; // the demo finds the place from anywhere in town
     update(sim, places, GolfInput{}, 1000, 0.0f);
+    m_anywhere = false;
     if (!m_hasCourse)
         return;
     m_strokes = {};
@@ -114,7 +116,7 @@ void GolfRound::update(Simulation& sim, const PlaceSystem& places, const GolfInp
     const glm::vec3 me = sim.player().feet();
     if (m_phase == Phase::Away) {
         m_hasCourse = false;
-        float bestD = 40.0f;
+        float bestD = m_anywhere ? 1e9f : 40.0f;
         for (const PlaceState& p : places.places()) {
             // Spots: the booth (0), the course's corner (1), a metre along its x (2) and along its y (3).
             glm::vec3 pts[4]{};
@@ -127,7 +129,7 @@ void GolfRound::update(Simulation& sim, const PlaceSystem& places, const GolfInp
             if (found != 15)
                 continue;
             const float d = glm::length(glm::vec2(pts[0].x - me.x, pts[0].z - me.z));
-            if (d < bestD && std::abs(pts[0].y - me.y) < 3.0f) {
+            if (d < bestD && (m_anywhere || std::abs(pts[0].y - me.y) < 3.0f)) {
                 bestD = d;
                 m_hasCourse = true;
                 m_booth = pts[0];

@@ -98,6 +98,7 @@ public:
     static constexpr float kTableTop = 0.74f;
 
 private:
+    bool m_anywhere = false;
     void say(const std::string& who, const std::string& text, float now);
     void chatter(const char* const* lines, int count, float now, float chance = 1.0f);
     void startGame(Simulation& sim);

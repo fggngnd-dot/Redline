@@ -6,6 +6,7 @@
 
 #include <redline/SoundBank.h>
 #include <glm/vec3.hpp>
+#include <memory>
 #include <vector>
 
 namespace redline::audio {
@@ -22,6 +23,7 @@ class BarCornhole;
 class ParkChess;
 class GolfRound;
 class BattingCage;
+class Raceway;
 
 class PoolAudio {
 public:
@@ -35,13 +37,17 @@ public:
     void update(ParkChess& chess, const glm::vec3& listener, const glm::vec3& right, bool paused);    // pieces set down, the clock
     void update(BattingCage& cage, const glm::vec3& listener, const glm::vec3& right, bool paused);  // the crack of the bat, the net
     void update(GolfRound& golf, const glm::vec3& listener, const glm::vec3& right, bool paused);     // putts, rails, the cup, the water
+    void update(Raceway& raceway, const glm::vec3& listener, const glm::vec3& right, bool paused);   // the karts' engines, the tyre walls
 
 private:
     void play(const std::vector<redline::audio::ClipPtr>& takes, const glm::vec3& at, float gain, float pitch,
               const glm::vec3& listener, const glm::vec3& right);
 
     redline::audio::AudioDevice& m_device;
-    std::vector<redline::audio::ClipPtr> m_click, m_cue, m_cushion, m_pocket, m_break, m_dart, m_slide, m_clack, m_gutter, m_cupShake, m_cupSlam, m_bagBoard, m_bagGround, m_chessPiece, m_chessCapture, m_chessClock, m_golfPutt, m_golfCup, m_golfSplash, m_bat;
+    std::vector<redline::audio::ClipPtr> m_click, m_cue, m_cushion, m_pocket, m_break, m_dart, m_slide, m_clack, m_gutter, m_cupShake, m_cupSlam, m_bagBoard, m_bagGround, m_chessPiece, m_chessCapture, m_chessClock, m_golfPutt, m_golfCup, m_golfSplash, m_bat, m_kartTyres;
+    redline::audio::ClipPtr m_kartIdle, m_kartTrack;
+    std::vector<std::shared_ptr<redline::audio::LoopVoice>> m_engines;
+    std::shared_ptr<redline::audio::LoopVoice> m_trackBed;
     uint32_t m_seed = 0x9b411u;
 };
 

@@ -65,6 +65,7 @@ enum class SpotKind {
     BattingCage, // a batting cage's home plate, facing the pitching machine; index = which cage (speed) (activities/BattingCage.h)
     MiniGolf,    // Bogey Bay mini golf: 0 the booth, 1 the course's corner, 2 a metre along its x, 3 a metre along its y (activities/GolfRound.h)
     ChessTable,  // a park chess table's centre on the ground, facing from Teo's stool to the hustler's; index = which hustler (activities/ParkChess.h)
+    KartTrack,   // Lead Foot Raceway: 0 the booth, 1 the track's origin, 2 a metre along its x, 3 a metre along its y (activities/Raceway.h)
 };
 
 struct Spot {

@@ -53,7 +53,9 @@ void BattingCage::standIn(Simulation& sim)
 void BattingCage::demo(Simulation& sim, const PlaceSystem& places, int cage)
 {
     m_phase = Phase::Away;
+    m_anywhere = true; // the demo finds the place from anywhere in town
     update(sim, places, CageInput{}, 1000, 0.0f);
+    m_anywhere = false;
     if (!m_hasCage)
         return;
     // The nearest cage was found; take the one asked for at the same place.
@@ -83,12 +85,12 @@ void BattingCage::update(Simulation& sim, const PlaceSystem& places, const CageI
     const glm::vec3 me = sim.player().feet();
     if (m_phase == Phase::Away) {
         m_hasCage = false;
-        float bestD = 30.0f;
+        float bestD = m_anywhere ? 1e9f : 30.0f;
         for (const PlaceState& p : places.places())
             for (const Spot& s : p.design.spots)
                 if (s.kind == SpotKind::BattingCage) {
                     const float d = glm::length(glm::vec2(s.position.x - me.x, s.position.z - me.z));
-                    if (d < bestD && std::abs(s.position.y - me.y) < 2.5f) {
+                    if (d < bestD && (m_anywhere || std::abs(s.position.y - me.y) < 2.5f)) {
                         bestD = d;
                         m_hasCage = true;
                         m_plate = s.position;

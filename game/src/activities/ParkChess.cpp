@@ -193,7 +193,9 @@ void ParkChess::teoMove(Simulation& sim, const ChessMove& m)
 void ParkChess::demo(Simulation& sim, const PlaceSystem& places)
 {
     m_phase = Phase::Away;
+    m_anywhere = true; // the demo finds the place from anywhere in town
     update(sim, places, ParkChessInput{}, 1000, 0.0f);
+    m_anywhere = false;
     if (!m_hasTable)
         return;
     m_demoGame = true;
@@ -225,12 +227,12 @@ void ParkChess::update(Simulation& sim, const PlaceSystem& places, const ParkChe
     const glm::vec3 me = sim.player().feet();
     if (m_phase == Phase::Away) {
         m_hasTable = false;
-        float bestD = 30.0f;
+        float bestD = m_anywhere ? 1e9f : 30.0f;
         for (const PlaceState& p : places.places())
             for (const Spot& s : p.design.spots)
                 if (s.kind == SpotKind::ChessTable) {
                     const float d = glm::length(glm::vec2(s.position.x - me.x, s.position.z - me.z));
-                    if (d < bestD && std::abs(s.position.y - me.y) < 2.5f) {
+                    if (d < bestD && (m_anywhere || std::abs(s.position.y - me.y) < 2.5f)) {
                         bestD = d;
                         m_hasTable = true;
                         m_forward = glm::vec3(std::sin(s.yaw), 0.0f, std::cos(s.yaw));

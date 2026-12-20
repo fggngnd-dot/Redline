@@ -16,6 +16,7 @@
 #include "activities/Chess.h"
 #include "activities/MiniGolf.h"
 #include "activities/Batting.h"
+#include "activities/Karts.h"
 #include "activities/EightBall.h"
 #include "activities/PoolPhysics.h"
 
@@ -690,6 +691,97 @@ int main()
         check(ts > 0.68f, "45 mph takes 0.7 s+ (s)", ts);
         check(bat.carry(44.7f, 28.0f) > 115.0f && bat.carry(44.7f, 28.0f) < 140.0f, "100 mph at 28 degrees carries ~125 m (m)", bat.carry(44.7f, 28.0f));
     }
+    std::printf("Go-karts\n");
+    {
+        const KartTrack& t = kartTrack();
+        check(t.length > 215.0f && t.length < 240.0f, "Lead Foot's lap is ~225 m (m)", t.length);
+        float tight = 1e9f;
+        for (float k : t.curvature)
+            tight = std::min(tight, 1.0f / std::max(std::abs(k), 1e-4f));
+        check(tight > 3.8f, "its tightest hairpin is wider than a kart's full-lock circle (m)", tight);
+        float closest = 1e9f;
+        for (size_t i = 0; i < t.centre.size(); ++i)
+            for (size_t j = i + 1; j < t.centre.size(); ++j) {
+                const float ds = std::abs(t.along[i] - t.along[j]);
+                if (std::min(ds, t.length - ds) > 25.0f)
+                    closest = std::min(closest, glm::length(t.centre[i] - t.centre[j]));
+            }
+        check(closest > 9.0f, "parts of the track never come closer than 6 m of tarmac + walls (m)", closest);
+        glm::vec2 lo(1e9f), hi(-1e9f);
+        for (glm::vec2 p : t.centre)
+            lo = glm::min(lo, p), hi = glm::max(hi, p);
+        check(lo.x - 3.4f > 0.0f && lo.y - 3.4f > 0.0f && hi.x + 3.4f < 53.5f && hi.y + 3.4f < 54.5f, "walls and all, it fits a city block (m)",
+              std::max(hi.x, hi.y) + 3.4f);
+
+        // Off the line: a rental kart's 9 hp gets it to ~30 km/h in about two seconds.
+        KartRace solo(1);
+        solo.step({KartControls{1.0f, 0.0f, 0.0f}}, 2.0f);
+        const float v2 = solo.karts()[0].speed;
+        check(v2 > 6.0f && v2 < 10.0f, "full gas from a standstill: 6-10 m/s after 2 s (m/s)", v2);
+        // Rear brake only: about 0.4-0.5 g before the rears lock.
+        KartRace br(1);
+        br.karts()[0].speed = 12.0f;
+        br.step({KartControls{0.0f, 1.0f, 0.0f}}, 0.5f);
+        const float decel = (12.0f - br.karts()[0].speed) / 0.5f;
+        check(decel > 3.2f && decel < 6.0f, "full brake from 43 km/h: 0.35-0.6 g (m/s^2)", decel);
+        // Brake hard with the wheel at full lock and the rear lets go: a rental kart spins.
+        KartRace spin(1);
+        spin.karts()[0].speed = 11.0f;
+        float slide = 0.0f; // the slip angle: how far the kart's pointing from where it's going
+        for (int f = 0; f < 60; ++f) {
+            spin.step({KartControls{0.0f, 1.0f, -1.0f}}, 1.0f / 60.0f);
+            const Kart& k = spin.karts()[0];
+            if (k.speed > 1.0f)
+                slide = std::max(slide, std::abs(std::atan2(k.lateral, k.speed)));
+        }
+        check(slide > 0.5f, "full lock and full brake at speed: the rear lets go and it spins (slip, rad)", slide);
+        KartRace grip(1); // the same lock off the brake: it turns, the tail stays in line
+        grip.karts()[0].speed = 7.0f;
+        float tidy = 0.0f;
+        for (int f = 0; f < 30; ++f) {
+            grip.step({KartControls{0.3f, 0.0f, -0.6f}}, 1.0f / 60.0f);
+            const Kart& k = grip.karts()[0];
+            tidy = std::max(tidy, std::abs(std::atan2(k.lateral, std::max(k.speed, 1.0f))));
+        }
+        check(tidy < 0.2f, "turning in on a whiff of gas at 25 km/h: no slide (slip, rad)", tidy);
+        // Straight into the tyres: no reverse, so a marshal comes and swings it back.
+        KartRace wall(1);
+        bool marshal = false;
+        for (int f = 0; f < 60 * 12 && !marshal; ++f) {
+            wall.karts()[0].steerAngle = 0.0f;
+            for (const KartEvent& e : wall.step({KartControls{1.0f, 0.0f, 0.0f}}, 1.0f / 60.0f))
+                marshal |= e.kind == KartEvent::Marshal;
+        }
+        check(marshal, "nosed into the wall at the first turn: a marshal frees it");
+
+        // A race: six karts, five laps, the regulars driving the line.
+        const float skills[6] = {0.95f, 0.8f, 0.7f, 0.55f, 0.45f, 0.35f};
+        KartRace race(6);
+        int marshals = 0, walls = 0;
+        bool done = false;
+        for (int f = 0; f < 60 * 240 && !done; ++f) {
+            std::vector<KartControls> c;
+            for (int k = 0; k < 6; ++k)
+                c.push_back(race.drive(k, skills[k], uint32_t(k) * 7919u));
+            for (const KartEvent& e : race.step(c, 1.0f / 60.0f)) {
+                marshals += e.kind == KartEvent::Marshal;
+                walls += e.kind == KartEvent::Wall;
+            }
+            done = true;
+            for (const Kart& k : race.karts())
+                done &= k.laps > 5;
+        }
+        check(done, "every kart finishes five laps", race.time());
+        float fastest = 1e9f, slowest = 0.0f;
+        for (const Kart& k : race.karts())
+            fastest = std::min(fastest, k.bestLap), slowest = std::max(slowest, k.bestLap);
+        check(fastest > 22.0f && fastest < 28.0f, "the best lap is 22-28 s (~30 km/h average on a tight rental track) (s)", fastest);
+        check(race.karts()[0].bestLap < race.karts()[5].bestLap, "the quick regular laps faster than the slow one (s)",
+              race.karts()[5].bestLap - race.karts()[0].bestLap);
+        check(marshals <= 3, "the regulars hardly ever need a marshal", marshals);
+        std::printf("    laps %.2f..%.2f s, %d wall touches, %d marshals\n", fastest, slowest, walls, marshals);
+    }
+
     if (g_failures) {
         std::printf("\n%d pool check(s) failed\n", g_failures);
         return 1;

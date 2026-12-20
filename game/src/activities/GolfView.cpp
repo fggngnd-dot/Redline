@@ -91,9 +91,11 @@ void GolfView::draw(const GolfRound& round, std::vector<redline::MeshInstance>& 
         const glm::vec3 across = glm::cross(up, fwd);
         redline::MeshInstance putter;
         putter.mesh = m_putter.get();
-        const float lean = 0.32f; // the shaft leans in toward Teo's hands
-        const glm::vec3 yAxis = glm::normalize(up * std::cos(lean) - glm::cross(fwd, up) * std::sin(lean) * -1.0f);
-        const glm::vec3 zAxis = fwd, xAxis = glm::cross(yAxis, zAxis);
+        // The shaft leans in toward Teo's hands: toward the side of the line he stands on (GolfRound::standAtBall).
+        const glm::vec3 toTeo = glm::normalize(round.courseX() * dir.y - round.courseY() * dir.x);
+        const float lean = 0.38f;
+        const glm::vec3 yAxis = glm::normalize(up * std::cos(lean) + toTeo * std::sin(lean));
+        const glm::vec3 zAxis = glm::normalize(fwd - yAxis * glm::dot(fwd, yAxis)), xAxis = glm::cross(yAxis, zAxis);
         putter.rotation = glm::mat3(xAxis, yAxis, zAxis);
         (void)across;
         putter.position = round.toWorld(ball.position() - dir * (0.035f + round.power() * 0.25f), ball.height() + 0.002f);

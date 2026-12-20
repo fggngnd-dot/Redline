@@ -92,6 +92,7 @@ const Brand kBrands[] = {
     {"KASKAW POINT NUCLEAR GENERATING STATION", SignKind::Landmark, 0xF2F2EE, 0x1D3557, Face::Wide, 0xC8102E},
     {"ComEdy Electric", SignKind::Landmark, 0x1D3557, 0xFFFFFF, Face::Bold},
     {"PROTECTED AREA - AUTHORIZED PERSONNEL ONLY", SignKind::Landmark, 0xF4F1E8, 0xB00020, Face::Tall},
+    {"LEAD FOOT RACEWAY", SignKind::Landmark, 0x121212, 0xF4C20D, Face::Wide, 0xE0201B},
     // Wheelie's Tower (buildings/WheeliesTower.cpp).
     {"WHEELIE'S TOWER", SignKind::Landmark, 0x16181C, 0xFFFFFF, Face::Wide, 0xC8102E},
     {"SKYDECK SHY TOWN", SignKind::Landmark, 0x16181C, 0xF2F2F2, Face::Tall, 0xC8102E},

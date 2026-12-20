@@ -4,6 +4,7 @@
 #include "activities/ParkChess.h"
 #include "activities/GolfRound.h"
 #include "activities/BattingCage.h"
+#include "activities/Raceway.h"
 #include "activities/BarDarts.h"
 #include "activities/BarDice.h"
 #include "activities/BarShuffle.h"
@@ -44,6 +45,9 @@ PoolAudio::PoolAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_golfCup = bank.takes("pool/golf_cup");
     m_golfSplash = bank.takes("pool/golf_splash");
     m_bat = bank.takes("pool/bat");
+    m_kartTyres = bank.takes("pool/kart_tyres");
+    m_kartIdle = bank.get("pool/kart_idle");
+    m_kartTrack = bank.get("pool/kart_track");
 }
 
 void PoolAudio::play(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, float pitch, const glm::vec3& listener,
@@ -186,6 +190,54 @@ void PoolAudio::update(BattingCage& cage, const glm::vec3& listener, const glm::
         case CageSound::Kind::Net: play(m_bagGround, s.at, 0.25f * s.strength, 1.3f, listener, right); break;
         case CageSound::Kind::Mitt: play(m_bagGround, s.at, 0.5f, 1.1f, listener, right); break;
         case CageSound::Kind::Machine: break; // (no clean recording of a wheel machine yet)
+        }
+    }
+}
+
+void PoolAudio::update(Raceway& raceway, const glm::vec3& listener, const glm::vec3& right, bool paused)
+{
+    using redline::audio::LoopVoice;
+    const std::vector<RacewaySound> sounds = raceway.takeSounds();
+    const KartRace* race = raceway.race();
+    // The engines: one loop per kart, the recorded idle pitched up with its revs (a centrifugal clutch:
+    // the engine's speed follows the road speed once it bites, and flares on the gas).
+    if (m_kartIdle && m_engines.empty() && race) {
+        for (int k = 0; k < Raceway::kKarts; ++k) {
+            auto v = std::make_shared<LoopVoice>(m_kartIdle, redline::audio::Bus::Effects, 0.37f * float(k));
+            m_device.add(v);
+            m_engines.push_back(v);
+        }
+        if (m_kartTrack) {
+            m_trackBed = std::make_shared<LoopVoice>(m_kartTrack, redline::audio::Bus::Effects);
+            m_device.add(m_trackBed);
+        }
+    }
+    for (size_t k = 0; k < m_engines.size(); ++k) {
+        LoopVoice& v = *m_engines[k];
+        if (!race || paused) {
+            v.gain = 0.0f;
+            continue;
+        }
+        const Kart& kart = race->karts()[k];
+        const glm::vec3 at = raceway.toWorld(kart.pos, 0.3f), d = at - listener;
+        const float dist = glm::length(d);
+        const float revs = std::clamp(std::max(kart.speed, 0.0f) / race->spec().topSpeed, 0.0f, 1.0f);
+        const float onGas = raceway.throttle(int(k));
+        v.pitch = 0.9f + 1.35f * revs + 0.25f * onGas * (1.0f - revs);
+        v.gain = (0.3f + 0.45f * onGas + 0.25f * revs) * (k == size_t(Raceway::kTeo) ? 1.0f : 0.8f) / (1.0f + dist * dist * 0.012f);
+        v.pan = dist > 0.01f ? std::clamp(glm::dot(d / dist, right), -1.0f, 1.0f) * 0.8f : 0.0f;
+        v.cutoffHz = 20000.0f / (1.0f + dist * 0.05f);
+    }
+    if (m_trackBed)
+        m_trackBed->gain = (race && !paused) ? 0.12f : 0.0f; // the far side of the track, and the sparse crowd
+    if (paused)
+        return;
+    for (const RacewaySound& s : sounds) {
+        switch (s.kind) {
+        case RacewaySound::Kind::Wall: play(m_kartTyres, s.at, 0.3f + 0.7f * s.strength, 0.85f, listener, right); break;
+        case RacewaySound::Kind::Bump: play(m_kartTyres, s.at, 0.25f + 0.5f * s.strength, 1.35f, listener, right); break;
+        case RacewaySound::Kind::Marshal: play(m_bagGround, s.at, 0.3f, 1.0f, listener, right); break;
+        default: break; // the lights, the flag, the line: silent here (no beeper at Lead Foot)
         }
     }
 }

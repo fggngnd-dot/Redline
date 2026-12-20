@@ -68,6 +68,7 @@ public:
     const Batting& physics() const { return m_bat; }
 
 private:
+    bool m_anywhere = false;
     void say(const std::string& text, float now);
     void standIn(Simulation& sim);
 

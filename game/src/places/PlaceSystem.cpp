@@ -70,6 +70,7 @@ const char* placeShortName(PlaceId id)
     case PlaceId::CheckPoint: return "Check Point";
     case PlaceId::BogeyBay: return "Bogey Bay";
     case PlaceId::SweetSpot: return "Sweet Spot";
+    case PlaceId::LeadFoot: return "Lead Foot";
     default: return "here";
     }
 }
@@ -538,6 +539,7 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
     case SpotKind::ChessTable: break;
     case SpotKind::MiniGolf: break;
     case SpotKind::BattingCage: break;
+    case SpotKind::KartTrack: break;
     case SpotKind::RadioRack:
         if (p.rackWreckedAt >= 0.0f) {
             m_prompt = "The radio racks are dead: Shy Town dispatch is off the air";

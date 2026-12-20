@@ -29,6 +29,8 @@ const PlaceInfo kPlaces[kPlaceCount] = {
      22.5f, 44.0f, 31.5f, 52.0f, 1, 0, 0},
     {PlaceId::CheckPoint, "Check Point Chess Pavilion", "jackson", PlaceKind::Business, {760.0f, 1150.0f},
      16.0f, 40.0f, 16.0f, 40.0f, 0, 0, 0},
+    {PlaceId::LeadFoot, "Lead Foot Raceway", "stockyards", PlaceKind::Business, {300.0f, 1060.0f},
+     53.5f, 58.0f, 54.5f, 58.0f, 1, 0, 0},
 };
 
 } // namespace

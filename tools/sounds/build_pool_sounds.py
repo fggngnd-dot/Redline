@@ -26,6 +26,11 @@ tables (gigs J7: activities/Pool.h). Only cut, faded and levelled; nothing is sy
   pool/golf_cup_*  the ball dropping into the cup: the end of 512505, "Golf ball in hole.wav" (Scottrex05, 593482)
   pool/golf_splash a ball into the water: "Rock In Water Splash-Plop 1.aif" (jc144940, 178735)
   pool/bat_*       bat on ball in the cages: "Softball/Baseball Hit" (bowlingballout, 860786), "Bat Hit 1 FF103.aif" (martinimeniscus, 162863)
+  pool/kart_idle   a rental kart's 6.5 hp four-stroke ticking over (a loop): the steady stretch after the second pull of
+                   "Go kart start.wav" (Hanbaal, 178666); pitched up with the revs in the game
+  pool/kart_track  karts lapping an outdoor track, heard from above it (a loop): "Go Kart Racing Outdoors - Constant
+                   Traffic - Sparse Crowd Noise.wav" (OverlookHotelRecords, 317470)
+  pool/kart_tyres_* a kart into the tyre wall: single hits from "Punching rubber tire.WAV" (DDT197, 445781)
 The previews are the high-quality OGG previews Freesound serves through its API (the key stays in
 the environment and is never written anywhere).
 """
@@ -35,7 +40,7 @@ import numpy as np
 SR = 44100
 UA = {'User-Agent': 'redline-sound-tool'}
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'sounds', 'pool')
-IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977, 238886, 871411, 623691, 733927, 733930, 512505, 119451, 593482, 178735, 860786, 162863]
+IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977, 238886, 871411, 623691, 733927, 733930, 512505, 119451, 593482, 178735, 860786, 162863, 178666, 317470, 445781]
 
 
 def api(path, params, key):
@@ -236,6 +241,21 @@ def main():
     for k, b in enumerate(bats):
         save(f'bat_{k + 1}', b, 0.85)
     print('bats', len(bats))
+    # Go-karts: the engine at idle and the track's bed as seamless loops, the tyre wall's thump.
+    def loop(x, xfade):
+        n = int(xfade * SR)
+        t = np.linspace(0, 1, n)
+        body = x[:-n].copy()
+        body[:n] = body[:n] * np.sin(t * np.pi / 2) + x[-n:] * np.cos(t * np.pi / 2)
+        return body
+    idle = load(cache, 178666)
+    save('kart_idle', loop(idle[int(8.0 * SR):int(30.0 * SR)], 0.4), 0.7)
+    bed = load(cache, 317470)
+    save('kart_track', loop(bed[int(14.0 * SR):int(44.0 * SR)], 1.5), 0.7)
+    tyres = knocks(load(cache, 445781), length=0.4, keep=6, thresh=0.1)
+    for k, c in enumerate(tyres):
+        save(f'kart_tyres_{k + 1}', c, 0.85)
+    print('tyres', len(tyres))
     print('clicks', len(clicks), 'cues', len(cues), 'darts', len(darts), 'clacks', len(clacks), 'drops', len(drops))
     for i in IDS:
         m = meta[str(i)]
