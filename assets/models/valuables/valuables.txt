@@ -8,6 +8,9 @@
 # value    street value in Kaskaw dollars, at the spot prices below; a fence pays `fence` of it
 # shape    how it collides: box, cylinder (round side up), sphere, hull (its own shape), chain, sheet
 # pocket   1 = fits a pocket; 0 = a bag or your hands
+#          (cash: pocket notes are money at once; bulk cash rides in a stash bag as marked
+#          bills, and `fence` is what a launderer pays on the dollar: recorded serials and
+#          dye-pack cassettes cost more to clean)
 #
 # Spot prices this list is worked out from (a troy ounce = 31.1035 g):
 #   gold $4,000/oz   silver $50/oz   platinum $1,600/oz
@@ -277,7 +280,7 @@ mass = 1.020
 value = 100000
 shape = box
 pocket = 0
-fence = 1
+fence = 0.6
 blurb = Ten straps of hundreds, shrink-wrapped by the Federal Reservation: a hundred thousand dollars, sequential serials.
 
 [kind deposit_bag]
@@ -289,7 +292,7 @@ mass = 1.400
 value = 18500
 shape = box
 pocket = 0
-fence = 1
+fence = 0.9
 blurb = A locking canvas bag on its way from a store to the bank: the day's takings, notes and rolled coin.
 
 # ---------------------------------------------------------------- papers
@@ -403,7 +406,7 @@ mass = 4.600
 value = 40000
 shape = box
 pocket = 0
-fence = 1
+fence = 0.75
 blurb = A locked currency cassette on its way to a cash machine: two thousand twenties on a spring. Prise it open and the notes are yours.
 
 [kind coin_bag]
@@ -427,5 +430,5 @@ mass = 3.300
 value = 62000
 shape = box
 pocket = 0
-fence = 1
+fence = 0.8
 blurb = A tamper-evident pickup bag, heat-sealed at the branch: banded twenties and fifties, and a serial number the bank wrote down.

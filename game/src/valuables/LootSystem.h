@@ -10,9 +10,13 @@
 // small in front of you), G to drop the last thing taken.
 //
 // What you take goes in your pockets (2 litres, 4 kg: stones, rings, coins,
-// a strap or two) or, once you've picked up a duffel bag, in the bag (55
-// litres, 30 kg). Cash goes straight into your money. The rest is the haul:
-// it's worth its street value only to a fence, who pays a share of it.
+// a strap or two) or in a stash bag: a duffel (55 litres, 30 kg) slung across
+// your back, and a second one in your hand. Loose notes go straight into your
+// money; bulk cash (bricks, cassettes, bank bags) goes in a bag as marked
+// bills. The rest is the haul: worth its street value only to a fence (or a
+// launderer, for marked bills), who pays a share of it. Each bag keeps its own
+// contents: drop it (G) and it lies there full, stow it in a car's trunk
+// (valuables/VehicleStash.h) and it waits there.
 
 #include "valuables/LootPhysics.h"
 #include "valuables/Valuables.h"
@@ -26,6 +30,24 @@
 
 namespace sandbox::valuables {
 
+// One thing carried: its kind, and who it was taken from.
+struct Carried {
+    int kind = -1;
+    std::string where;
+};
+
+// A stash bag and what's in it.
+struct StashBag {
+    int kind = -1; // the bag's own kind (a duffel)
+    std::vector<Carried> contents;
+};
+
+// What a bag holds, by the kind of loot (MARKED BILLS, JEWELRY...), for the HUD.
+struct BagLine {
+    std::string label;
+    long long value = 0;
+};
+
 struct LootItem {
     uint32_t id = 0;
     int kind = -1;
@@ -34,6 +56,7 @@ struct LootItem {
     int body = -1;           // in LootPhysics, while it's near
     std::string where;       // who it belongs to ("Chased Bank HQ vault"), for crime
     std::string key;         // set by whoever placed it: once taken, saved, so it isn't put back
+    std::vector<Carried> contents; // a dropped stash bag: what's still in it
     bool alive = true;
 };
 
@@ -81,19 +104,33 @@ public:
     const LootItem* aimed() const { return m_aimed >= 0 ? &m_items[size_t(m_aimed)] : nullptr; }
 
     // ---- What Teo carries
-    struct Carried {
-        int kind = -1;
-        std::string where;
-    };
-    const std::vector<Carried>& haul() const { return m_haul; }
-    bool hasBag() const { return m_bag >= 0; }
-    float carriedKg() const;
+    using Carried = valuables::Carried;
+    static constexpr int kMaxBags = 2; // one slung across the back, one in the hand
+    // Everything carried, pockets first, then each bag's contents.
+    std::vector<Carried> haul() const;
+    const std::vector<Carried>& pockets() const { return m_haul; }
+    const std::vector<StashBag>& bags() const { return m_bags; }
+    bool hasBag() const { return !m_bags.empty(); }
+    float carriedKg() const;                 // all of it, the bags themselves too
     float carriedLitres(bool inPockets) const;
     long long haulValue() const;    // street value
     long long fenceValue() const;   // what a fence pays
-    // Takes it into the haul (or the bag) if it fits. False (with why) if not.
+    // A bag's street value, weight (with the bag), fullness (0..1, by volume or weight,
+    // whichever is nearer its limit), and what's in it by kind of loot.
+    long long bagValue(const StashBag& b) const;
+    float bagKg(const StashBag& b) const;
+    float bagFill(const StashBag& b) const;
+    std::vector<BagLine> bagLines(const StashBag& b) const;
+    // How the load slows a person (1: not at all), and whether he can still run with it.
+    float carrySpeed() const;
+    bool carryCanSprint() const;
+    // Takes it into the pockets (or a bag) if it fits. False (with why) if not.
     bool take(int kind, const std::string& where, std::string* why = nullptr);
-    // Puts the last thing taken back down in front of the player.
+    // A whole bag (from a car's trunk, or picked up full): false if both hands are full.
+    bool takeBag(StashBag bag, std::string* why = nullptr);
+    // Hands over a carried bag (the one in hand first), contents and all.
+    bool giveUpBag(StashBag& out);
+    // Puts the bag in hand down (contents and all), or else the last thing pocketed.
     bool dropLast(const glm::vec3& at, const glm::vec3& forward);
     // A fence buys the lot (or one family): returns the dollars, empties it.
     long long sellToFence(int family = -1);
@@ -140,11 +177,11 @@ private:
     Catalogue& m_catalogue;
     LootPhysics m_physics;
     std::vector<LootItem> m_items;
-    std::vector<Carried> m_haul;
+    std::vector<Carried> m_haul;      // in the pockets
     std::vector<std::string> m_taken; // place keys taken from (save)
     std::vector<std::vector<glm::vec3>> m_hulls;
     std::vector<PickUp> m_pickUps;
-    int m_bag = -1;                   // the duffel's kind, while carrying one
+    std::vector<StashBag> m_bags;     // [0] across the back, [1] in the hand
     uint32_t m_nextId = 1;
     int m_aimed = -1;
     float m_sweepClock = 0.0f;

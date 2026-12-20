@@ -161,6 +161,8 @@
 #include "heists/ArmoredTrucks.h"
 #include "heists/ArmoredView.h"
 #include "valuables/LootView.h"
+#include "valuables/VehicleStash.h"
+#include "combat/WeaponPose.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
@@ -754,6 +756,7 @@ struct Options {
     long cityCrewAt = -1;
     long lootDemoAt = -1; // --loot-demo N
     std::string lootDemoKind; // --loot-demo-kind ID
+    long stashDemoAt = -1;    // --stash-demo N: two full stash bags on Teo at frame N (one on his back, one in hand)
     long armoredAt = -1;      // --armored-truck N: a parked Lockjaw truck ahead of Teo at frame N (GemProject G2)
     bool armoredUnlocked = false; // --armored-unlocked: its rear doors unlocked
     long armoredOpenAt = -1;  // --armored-open N: swing its doors open at frame N
@@ -1293,6 +1296,8 @@ Options parseOptions(int argc, char** argv)
             o.lootDemoAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--loot-demo-kind") && i + 1 < argc) {
             o.lootDemoKind = argv[++i];
+        } else if (!std::strcmp(argv[i], "--stash-demo") && i + 1 < argc) {
+            o.stashDemoAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--armored-truck") && i + 1 < argc) {
             o.armoredAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--armored-unlocked")) {
@@ -2265,6 +2270,29 @@ int run(int argc, char** argv)
     armored.fleet = opt.armoredFleet;
     std::vector<sandbox::heists::ArmoredBlast> armoredBlasts; // what went off last frame
     sandbox::Car* armoredDemo = nullptr;
+    // What Teo keeps in his cars (stash bags, long guns): the trunk of any car he's driven.
+    sandbox::valuables::VehicleStash stash(loot, sim.carModels());
+    {
+        using sandbox::combat::WeaponId;
+        auto isLong = [](int w) {
+            const auto h = sandbox::combat::weaponInfo(WeaponId(w)).hold;
+            return h == sandbox::combat::HoldStyle::LongGun || h == sandbox::combat::HoldStyle::Launcher;
+        };
+        stash.ownedLongGuns = [&sim, isLong]() {
+            std::vector<int> out;
+            for (int w = 0; w < sandbox::combat::kWeaponCount; ++w)
+                if (isLong(w) && sim.combat().owned(WeaponId(w)))
+                    out.push_back(w);
+            return out;
+        };
+        stash.takeGun = [&sim](int w) { return sim.combat().take(WeaponId(w)); };
+        stash.giveGun = [&sim](int w, int rounds) {
+            sim.combat().give(WeaponId(w), rounds);
+            sim.combat().select(WeaponId(w));
+        };
+        stash.gunName = [](int w) { return std::string(sandbox::combat::weaponInfo(WeaponId(w)).name); };
+    }
+    std::vector<sandbox::Car*> stashCars;
     loot.onCash = [&places](int dollars) {
         if (places)
             places->addCash(dollars);
@@ -2361,6 +2389,7 @@ int run(int argc, char** argv)
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
         loot.reset(); // a new game: nothing taken, nothing carried
+        stash.reset(); // ...and nothing in any trunk
         places->saveExtra = [&sim, &phone, &gearSys, &loot](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
             for (const std::string& l : gearSys.kit().save())
@@ -5483,6 +5512,37 @@ int run(int argc, char** argv)
                     armored.update(step, sim, loot, ain, armoredBlasts);
                     armoredBlasts.clear();
                 }
+                {
+                    // The trunks of his cars: stash bags and long guns (valuables/VehicleStash.h).
+                    if (const sandbox::Car* mine = sim.playerCar())
+                        stash.noteDriven(*mine);
+                    stashCars.clear();
+                    for (const auto& c : sim.cars().cars())
+                        stashCars.push_back(c.get());
+                    if (frame == opt.stashDemoAt) {
+                        auto& cat = sandbox::valuables::catalogue();
+                        loot.take(cat.find("duffel_bag"), {});
+                        loot.take(cat.find("duffel_bag"), {});
+                        for (const char* k : {"atm_cassette", "atm_cassette", "atm_cassette", "currency_bag", "gold_kilobar", "gold_kilobar"})
+                            loot.take(cat.find(k), "Lockjaw Armored truck 214");
+                        std::printf("[redline] Stash demo: %zu bags, %.1f kg, street %lld\n", loot.bags().size(), double(loot.carriedKg()),
+                                    loot.haulValue());
+                        std::fflush(stdout);
+                    }
+                    sandbox::valuables::StashInput sin;
+                    sin.onFoot = onFootNow;
+                    sin.feet = sim.player().feet();
+                    sin.facing = glm::vec3(std::sin(sim.player().yaw()), 0.0f, std::cos(sim.player().yaw()));
+                    sin.use = eForTrucks && armored.prompt().empty();
+                    if (stash.open() && onFootNow) {
+                        sin.use = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+                        sin.up = window.wasKeyPressed(redline::Key::Up);
+                        sin.down = window.wasKeyPressed(redline::Key::Down);
+                    }
+                    stash.update(step, sin, stashCars);
+                    sim.carrySpeed = loot.carrySpeed();
+                    sim.carryCanSprint = loot.carryCanSprint();
+                }
                 if (opt.lootDemoAt >= 0 && (frame == opt.lootDemoAt + 1 || frame == opt.lootDemoAt + 20)) {
                     // What the demo spread did: are the things where they were put, and what do they rest on?
                     int alive = 0;
@@ -6699,6 +6759,24 @@ int run(int argc, char** argv)
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
+        {
+            // The stash bags on him: one across his back, one in a hand.
+            sandbox::valuables::LootView::CarryPose cp;
+            const auto& bones = sim.playerBones();
+            cp.show = sim.player().state() == sandbox::Player::State::OnFoot && !sim.playerCar() && !flying;
+            const redline::physics::BoneTransform chest = bones[redline::physics::Chest].at(blend);
+            const redline::physics::BoneTransform foreR = bones[redline::physics::ForeArmR].at(blend);
+            const redline::physics::BoneTransform foreL = bones[redline::physics::ForeArmL].at(blend);
+            const float palm = sandbox::combat::kPalmAlongForearm;
+            cp.chest = chest.position;
+            cp.chestRotation = chest.rotation;
+            cp.handR = foreR.position + foreR.rotation * glm::vec3(0.0f, -palm, 0.0f);
+            cp.handL = foreL.position + foreL.rotation * glm::vec3(0.0f, -palm, 0.0f);
+            cp.yaw = sim.player().yaw();
+            const auto hold = sandbox::combat::weaponInfo(sim.combat().current()).hold;
+            cp.rightHandBusy = hold == sandbox::combat::HoldStyle::LongGun || hold == sandbox::combat::HoldStyle::Launcher;
+            lootView.drawCarried(loot, cp, float(dt), instances);
+        }
         armoredView.draw(armored, blend, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
@@ -7159,7 +7237,7 @@ int run(int argc, char** argv)
         lootView.extraPrompt = armored.prompt();
         lootView.extraDetail = armored.detail();
         lootView.extraMessage = armored.message();
-        lootView.drawHud(loot, renderer, size, flying || warming || hideHud || dashNow, !places->prompt().empty());
+        lootView.drawHud(loot, renderer, size, flying || warming || hideHud || dashNow, !places->prompt().empty(), &stash);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->drawHud(*towers[i], renderer, size, flying || warming || hideHud || dashNow);
         if (collection)

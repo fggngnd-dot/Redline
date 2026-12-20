@@ -328,6 +328,9 @@ public:
     // Heals (or hurts, negative) the player's health bar.
     void changeHealth(float amount);
     bool bodyEnabled = true;
+    // What he's carrying slows him (valuables/LootSystem.h stash bags: set each frame by the game).
+    float carrySpeed = 1.0f;
+    bool carryCanSprint = true;
     // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
     bool godMode = false;
     float blastAhead = 3.5f; // metres in front of Teo the B key's blast goes off (--blast-ahead)
