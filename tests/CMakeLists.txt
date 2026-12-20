@@ -143,6 +143,10 @@ add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
 add_executable(RedlineWinterChecks WinterChecks.cpp)
 target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
+# Winter S5: ice on the lake, the harbours and the river (growth, loads,
+# waves, boats, the mesh, grip; walking out, falling through, climbing out).
+add_executable(RedlineIceChecks IceChecks.cpp)
+target_link_libraries(RedlineIceChecks PRIVATE RedlineGame)
 
 # Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
 # express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
