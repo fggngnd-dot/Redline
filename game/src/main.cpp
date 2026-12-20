@@ -734,6 +734,7 @@ struct Options {
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
     long animalCam = -1;        // from this frame, the fly camera frames the nearest animal (screenshots)
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
+    int birdCam = -2;           // --bird-cam K: the animal camera frames the nearest landed bird of kind K (-1 any)
     int wanted = 0;
     long carFireAt = -1;
     // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
@@ -1317,6 +1318,8 @@ Options parseOptions(int argc, char** argv)
             o.animalCamDistance = std::strtof(argv[++i], nullptr);
             o.animalCamAngle = std::strtof(argv[++i], nullptr);
             o.animalCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--bird-cam") && i + 1 < argc) {
+            o.birdCam = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -4385,14 +4388,18 @@ int run(int argc, char** argv)
                     flying = true;
                 }
             }
-            // REDLINE_ANIMAL_CAM_BIRD=1: the nearest landed bird instead (W9 close-ups).
-            static const bool birdCam = std::getenv("REDLINE_ANIMAL_CAM_BIRD") != nullptr;
+            // --bird-cam K (or REDLINE_ANIMAL_CAM_BIRD=K): the nearest landed bird instead (W9 close-ups);
+            // K = -1 any kind, else only birds of kind K.
+            static const char* birdCamEnv = std::getenv("REDLINE_ANIMAL_CAM_BIRD");
+            static const bool birdCam = birdCamEnv != nullptr || opt.birdCam >= -1;
+            static const int birdCamKind = opt.birdCam >= -1 ? opt.birdCam
+                : birdCamEnv && birdCamEnv[0] != '\0' && birdCamEnv[0] != '-' ? std::atoi(birdCamEnv) : -1;
             if (birdCam) {
                 const sandbox::wildlife::Bird* nb = nullptr;
                 float nd = 1e30f;
                 for (const auto& b : sim.wildlife().birds()) {
                     const float d = glm::length(b.position - sim.player().feet());
-                    if (!b.dead && b.landed && d < nd) {
+                    if (!b.dead && b.landed && d < nd && (birdCamKind < 0 || int(b.kind) == birdCamKind)) {
                         nd = d;
                         nb = &b;
                     }
@@ -4971,7 +4978,7 @@ int run(int argc, char** argv)
                 if (opt.snakeKind >= 0)
                     sim.wildlife().spawnSnake(*world.world, sandbox::wildlife::SnakeKind(opt.snakeKind % sandbox::wildlife::kSnakeKindCount),
                                               me + fwd * opt.snakeDistance, std::atan2(-fwd.x, -fwd.y) + 1.2f);
-                if (opt.birdKind >= 0)
+                if (opt.birdKind >= 0 && opt.fishScene < 0) // (the fish scene puts them on its water)
                     sim.wildlife().spawnFlock(*world.world, sandbox::wildlife::BirdKind(opt.birdKind % sandbox::wildlife::kBirdKindCount),
                                               me + fwd * opt.birdDistance, std::max(opt.birdCount, 1), true);
                 if (opt.herdSpecies >= 0)
@@ -5075,6 +5082,9 @@ int run(int argc, char** argv)
                         sim.hunting().fishing().stage(opt.fishScene, *world.world, sim.wildlife().fishes(), sim.player().feet(), out);
                         gearSys.kit().give(sandbox::gear::GearId::FishingRod); // (the rod in his hands on the gear wheel too)
                         gearSys.kit().select(sandbox::gear::GearId::FishingRod);
+                        if (opt.birdKind >= 0) // --birds with --fish-scene: the flock on the water (or the beach: negative distance)
+                            sim.wildlife().spawnFlock(*world.world, sandbox::wildlife::BirdKind(opt.birdKind % sandbox::wildlife::kBirdKindCount),
+                                                      shore + out * opt.birdDistance, std::max(opt.birdCount, 1), true);
                         char msg[128];
                         std::snprintf(msg, sizeof msg, "Fish scene %d at (%.0f, %.0f) facing the water", opt.fishScene, double(shore.x),
                                       double(shore.y));
@@ -6186,6 +6196,8 @@ int run(int argc, char** argv)
                     h.forwardModel = d * (facing * h.forwardModel);
                     h.upModel = d * (facing * h.upModel);
                 }
+                if (sim.hunting().fishing().rodOut())
+                    h.posed = false; // the fishing system draws the rod it casts (no second rod from the gear props)
                 gearView.draw(gearSys, core, h, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 1.0f, false,
                               float(sim.time()), instances, renderer.localLights);
             }

@@ -1273,22 +1273,25 @@ void BirdParts::draw(const Bird& b, float blend, float time, std::vector<redline
     }
     // Spread and folded poses for each part, in the body frame (the right wing).
     const glm::quat armSpread = glm::angleAxis(-sweepBack, Y) * glm::angleAxis(armUp, Z) * glm::angleAxis(stroke * 0.25f * amplitude, X);
-    const glm::quat armFolded = glm::angleAxis(1.62f, Y) * glm::angleAxis(0.42f, X) * glm::angleAxis(-0.08f, Z);
+    // Folded, the arm lies along the flank: span forward, dorsal side out, chord hanging down.
+    const glm::quat armFolded = glm::quat_cast(glm::mat3(glm::vec3(0, 0, 1), glm::vec3(1, 0, 0), glm::vec3(0, 1, 0)));
+    const float girth = info.size * 0.2f;
     const glm::quat armQ = glm::slerp(armSpread, armFolded, fold);
     const float armScaleX = glm::mix(1.0f - 0.15f * upstroke, 0.42f, fold);
     const float armScaleZ = glm::mix(1.0f, 0.62f, fold);
-    const glm::vec3 shoulder = fr.shoulder + glm::vec3(-0.15f * fold * fr.shoulder.x, 0.0f, 0.0f);
+    const glm::vec3 shoulderFolded(girth * 0.93f, girth * 0.45f, fr.shoulder.z - fr.armSpan * 0.42f);
+    const glm::vec3 shoulder = glm::mix(fr.shoulder, shoulderFolded, fold);
     const glm::mat3 armM = glm::mat3_cast(armQ) * glm::mat3(glm::vec3(armScaleX, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, armScaleZ));
     const glm::vec3 wristSpread = shoulder + armM * glm::vec3(fr.armSpan, 0.0f, 0.0f);
     const glm::quat handSpreadQ = armQ * glm::angleAxis(-handSweep, Y) * glm::angleAxis(handUp, Z);
-    const glm::quat handFoldedQ = glm::angleAxis(1.6f, Y) * glm::angleAxis(0.3f, X);
+    const glm::quat handFoldedQ = glm::quat_cast(glm::mat3(glm::vec3(0, 0, -1), glm::vec3(1, 0, 0), glm::vec3(0, -1, 0)));
     const glm::quat handQ = glm::slerp(handSpreadQ, handFoldedQ, fold);
     // Folded, the hand lies from near the shoulder back over the rump, primaries crossing over the tail.
     const float handFold = std::min(1.0f, (info.size * 0.78f) / std::max(fr.handSpan, 0.01f));
     const float handScaleX = glm::mix(1.0f, handFold, fold);
-    const glm::vec3 wristFolded = fr.shoulder + glm::vec3(-fr.shoulder.x * 0.12f, info.size * 0.2f * 0.12f, 0.02f * info.size);
+    const glm::vec3 wristFolded(girth * 0.97f, girth * 0.25f, fr.shoulder.z + 0.02f * info.size);
     const glm::vec3 wrist = glm::mix(wristSpread, wristFolded, fold);
-    const glm::mat3 handM = glm::mat3_cast(handQ) * glm::mat3(glm::vec3(handScaleX, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, glm::mix(1.0f, 0.7f, fold)));
+    const glm::mat3 handM = glm::mat3_cast(handQ) * glm::mat3(glm::vec3(handScaleX, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, glm::mix(1.0f, 0.4f, fold)));
     const glm::mat3 S(glm::vec3(-1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, 1));
     for (int side = 0; side < 2; ++side) {
         const bool left = side == 1;
