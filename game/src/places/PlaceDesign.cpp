@@ -1831,6 +1831,66 @@ void poolTable(Designer& g, const Finishes& f, float cu, float cv)
 // A corner tap of the old kind: a long bar down one side, booths down the
 // other, a pool table and a dart board in the back room (gigs J7: activities/),
 // a jukebox, a TV over the bar and the game on it.
+// A 22 ft table shuffleboard along u, its playfield centred on (cu, cv): legs, the cabinet, the maple
+// playfield under its poured finish, a padded alley down each side and off each end, the scoring
+// lines at both ends (foul 6 ft, 2s 12", 3s 6"), the climate adjuster knobs under it, a wax tin.
+void shuffleboardTable(Designer& g, const Finishes& f, float cu, float cv)
+{
+    const float L = 6.706f, half = L * 0.5f, w = 0.254f, alley = 0.075f, rail = 0.05f, endAlley = 0.24f;
+    const float top = 0.79f;
+    const Style maple{-1, {0.6f, 0.44f, 0.26f}, Material::Interior}; // under the poured finish: honey, not raw
+    const Style pad{-1, {0.05f, 0.05f, 0.05f}, Material::Interior};
+    const Style ink{-1, {0.12f, 0.08f, 0.06f}, Material::Interior};
+    const Style red{-1, {0.6f, 0.07f, 0.06f}, Material::Interior};
+    const float outer = w + alley + rail, endOuter = half + endAlley + rail;
+    // Legs: six pairs, square, with a stretcher.
+    for (int k = 0; k < 6; ++k) {
+        const float u = cu - endOuter + 0.25f + float(k) * (2.0f * endOuter - 0.5f) / 5.0f;
+        for (float sv : {-1.0f, 1.0f})
+            g.box(g.inner, u - 0.05f, u + 0.05f, cv + sv * (outer - 0.12f) - 0.05f, cv + sv * (outer - 0.12f) + 0.05f, 0.0f, 0.62f, f.darkWood);
+        g.box(g.inner, u - 0.03f, u + 0.03f, cv - outer + 0.12f, cv + outer - 0.12f, 0.12f, 0.17f, f.darkWood);
+        // The climate adjusters: a bolt and knob under the cabinet at each leg pair.
+        g.box(g.inner, u - 0.02f, u + 0.02f, cv - 0.02f, cv + 0.02f, 0.58f, 0.62f, f.chrome);
+        g.box(g.inner, u - 0.035f, u + 0.035f, cv - 0.035f, cv + 0.035f, 0.55f, 0.58f, f.blackMetal);
+    }
+    // The cabinet: the base the playfield sits in, the alleys sunk below it, the rails around.
+    g.box(g.inner, cu - endOuter, cu + endOuter, cv - outer, cv + outer, 0.62f, 0.7f, f.darkWood);
+    g.box(g.inner, cu - endOuter, cu + endOuter, cv - outer + rail, cv + outer - rail, 0.7f, 0.715f, pad); // the alleys' padding
+    g.box(g.inner, cu - half, cu + half, cv - w, cv + w, 0.715f, top - 0.002f, f.darkWood);            // the playfield's body
+    g.box(g.inner, cu - half, cu + half, cv - w, cv + w, top - 0.002f, top, maple);                     // the maple top
+    for (float sv : {-1.0f, 1.0f}) // side rails
+        g.box(g.inner, cu - endOuter, cu + endOuter, sv > 0 ? cv + outer - rail : cv - outer, sv > 0 ? cv + outer : cv - outer + rail, 0.7f, 0.86f, f.darkWood);
+    for (float su : {-1.0f, 1.0f}) { // end bumpers: padded inside
+        const float u0 = su > 0 ? cu + endOuter - rail : cu - endOuter, u1 = u0 + rail;
+        g.box(g.inner, u0, u1, cv - outer, cv + outer, 0.7f, 0.86f, f.darkWood);
+        g.box(g.inner, su > 0 ? u0 - 0.02f : u1, su > 0 ? u0 : u1 + 0.02f, cv - outer + rail, cv + outer - rail, 0.715f, 0.8f, pad);
+    }
+    // The lines, the same at both ends; the foul line in red, the scoring lines in black with the zone numbers'
+    // marks (one, two, three dots) between them.
+    for (float su : {-1.0f, 1.0f}) {
+        const float e = cu + su * half;
+        auto line = [&](float d, const Style& st) {
+            const float u = e - su * d;
+            g.box(g.inner, u - 0.006f, u + 0.006f, cv - w, cv + w, top, top + 0.0004f, st); // 1/2" painted lines
+        };
+        line(1.8288f, red);
+        line(0.3048f, ink);
+        line(0.1524f, ink);
+        auto dots = [&](float d, int n) {
+            const float u = e - su * d;
+            for (int k = 0; k < n; ++k) {
+                const float v = cv + (float(k) - float(n - 1) * 0.5f) * 0.03f;
+                g.box(g.inner, u - 0.008f, u + 0.008f, v - 0.008f, v + 0.008f, top, top + 0.0004f, ink);
+            }
+        };
+        dots(0.076f, 3);
+        dots(0.229f, 2);
+        dots(1.07f, 1);
+    }
+    // A tin of shuffleboard wax (the silicone beads) on the end rail.
+    g.box(g.inner, cu - endOuter + 0.005f, cu - endOuter + 0.045f, cv + outer - 0.2f, cv + outer - 0.12f, 0.86f, 0.97f, {-1, {0.85f, 0.75f, 0.2f}, Material::Metal});
+}
+
 void designPackersTavern(Designer& g, const Finishes& f, uint64_t seed)
 {
     const float W = g.W, D = std::min(g.D, 26.0f);
@@ -1918,6 +1978,9 @@ void designPackersTavern(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.inner, cu0 + 0.05f, cu0 + 0.09f, regV - 0.18f, regV + 0.18f, 1.22f, 1.48f, f.blackMetal);
     g.box(g.inner, cu0 + 0.09f, cu0 + 0.095f, regV - 0.16f, regV + 0.16f, 1.25f, 1.45f, {-1, {0.25f, 0.6f, 0.4f}, Material::Emissive});
     g.spot(SpotKind::Register, cu1 + 0.5f, regV, 0.0f, 2.2f, 0);
+    // Bar dice: the leather cup and five dice live by the till; the stool next to it is where you shake.
+    g.spot(SpotKind::BarDice, cu1 + 0.5f, regV + 0.95f, 0.0f, 1.2f, 0, -1.0f, 0.0f);
+    g.box(g.inner, cu0 + 0.5f, cu0 + 0.58f, regV + 0.55f, regV + 0.63f, 1.1f, 1.2f, {-1, {0.2f, 0.1f, 0.05f}, Material::Interior}); // the cup
     // The TV over the end of the bar, the game on.
     g.box(g.inner, cu0 - 0.3f, cu0 - 0.22f, b1 - 0.2f, b1 + 1.0f, 2.4f, 3.08f, f.blackMetal);
     g.box(g.inner, cu0 - 0.221f, cu0 - 0.215f, b1 - 0.15f, b1 + 0.95f, 2.44f, 3.04f, {-1, {0.2f, 0.45f, 0.25f}, Material::Emissive});
@@ -1970,6 +2033,21 @@ void designPackersTavern(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.inner, W - t - 2.6f, W - t, dv - 0.45f, dv + 0.45f, 0.02f, 0.03f, {-1, {0.08f, 0.08f, 0.08f}, Material::Plain});
     g.box(g.inner, W - t - 2.37f - 0.05f, W - t - 2.37f, dv - 0.35f, dv + 0.35f, 0.03f, 0.05f, f.chrome);
     g.spot(SpotKind::Dartboard, W - t - 0.095f - 2.37f, dv, 0.0f, 1.2f, 0, 1.0f, 0.0f); // at the oche, facing the board
+    // Table shuffleboard along the back of the game room, between the washroom doors.
+    const float su0 = std::max(t + 3.9f, 3.0f), scu = su0 + 3.353f, scv = backWall - 0.75f;
+    shuffleboardTable(g, f, scu, scv);
+    g.spot(SpotKind::Shuffleboard, scu, scv, 0.0f, 4.0f, 0, 1.0f, 0.0f);
+    // The score abacus over it: a wire of red beads and one of blue on a board.
+    g.box(g.inner, scu - 0.7f, scu + 0.7f, backWall - 0.03f, backWall, 1.55f, 1.85f, f.darkWood);
+    for (int k = 0; k < 2; ++k) {
+        const float y = 1.65f + float(k) * 0.1f;
+        g.box(g.inner, scu - 0.65f, scu + 0.65f, backWall - 0.05f, backWall - 0.04f, y - 0.002f, y + 0.002f, f.chrome);
+        for (int b = 0; b < 15; ++b) {
+            const float u = scu - 0.62f + float(b) * 0.04f + (b >= 5 ? 0.25f : 0.0f);
+            g.box(g.inner, u, u + 0.03f, backWall - 0.065f, backWall - 0.03f, y - 0.015f, y + 0.015f,
+                  {-1, k == 0 ? glm::vec3(0.7f, 0.08f, 0.06f) : glm::vec3(0.08f, 0.18f, 0.6f), Material::Interior});
+        }
+    }
     g.box(g.inner, W - t - 0.03f, W - t, dv + 0.6f, dv + 1.2f, 1.2f, 2.0f, {-1, {0.1f, 0.1f, 0.12f}, Material::Interior}); // chalk scoreboard
     for (float lu = 2.0f; lu < W - 1.0f; lu += 4.0f)
         g.light(lu, barEnd + 0.8f, H, 0.4f, 0.4f);
@@ -1990,6 +2068,7 @@ void designPackersTavern(Designer& g, const Finishes& f, uint64_t seed)
     g.staff(cu1 + 0.55f, b0 + 2.1f, 0.0f, -1, 0, 6);
     g.staff(tu - 1.15f, tv + 0.4f, 0.0f, 1, 0, 17);
     g.staff(W - t - 2.6f, dv + 0.6f, 0.0f, 1, 0, 9);
+    g.staff(su0 - 0.55f, scv - 0.75f, 0.0f, 1, 0, 4); // the shuffleboard regular, by the near end
 
     g.d.entrance = g.P(doorU + doorW * 0.5f, -2.2f, 0.0f);
     g.d.entranceYaw = g.yawFacing(0, 1);

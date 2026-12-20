@@ -11,6 +11,12 @@ tables (gigs J7: activities/Pool.h). Only cut, faded and levelled; nothing is sy
                  the sink at the end of "Pool_Table_Ball_Hit_Sink" (AmberdeMeillon, 443066)
   pool/break     "pool_break.wav" (reg7783, 204187)
   pool/dart_*    darts thudding into a bristle board: "dart hits.wav" (bsumusictech, 62455), "Darts.wav" (aidansamuel, 540132)
+  pool/slide_*   a shuffleboard weight running down the board: the steadiest stretch of "Metal object sliding on
+                 wood surface" (dynamique, 368654), dying away the way the weight slows
+  pool/clack_*   weight on weight: "small-metal-hit-01/02/03" (newagesoup, 337854, 337851, 337852)
+  pool/gutter_*  a weight dropping into the alley: "Small_Hard_Lay_Down_Wood_Table_02/11" (Joao_Janz, 552609, 552449)
+  pool/cupshake_* five dice rattling in a closed cup: "Dice (6) shake in cup.wav" (2BACH, 185972)
+  pool/cupslam_*  the cup slammed down: "Dice (6) slam on felt.wav", "Dice (3) slam on felt.wav" (2BACH, 185973, 185977)
 The previews are the high-quality OGG previews Freesound serves through its API (the key stays in
 the environment and is never written anywhere).
 """
@@ -20,7 +26,7 @@ import numpy as np
 SR = 44100
 UA = {'User-Agent': 'redline-sound-tool'}
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'sounds', 'pool')
-IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132]
+IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977]
 
 
 def api(path, params, key):
@@ -103,6 +109,13 @@ def knocks(x, length=0.16, keep=6, thresh=0.05):
     return [f[1] for f in found[:keep]]
 
 
+def first_hit(x, length, thresh=0.1):
+    """A recording of one hit: from just before its attack, `length` seconds, faded."""
+    o = onsets(x, thresh)
+    a = max(0, (o[0][0] if o else 0) - int(0.003 * SR))
+    return fade(x[a:a + int(length * SR)], tail=min(0.1, length * 0.4))
+
+
 def main():
     key = os.environ.get('FREESOUND_API_KEY', '')
     cache = sys.argv[sys.argv.index('--cache') + 1] if '--cache' in sys.argv else '/tmp/pool_sound_cache'
@@ -133,7 +146,46 @@ def main():
     darts = knocks(load(cache, 62455), length=0.22, keep=3, thresh=0.08) + knocks(load(cache, 540132), length=0.22, keep=2, thresh=0.08)
     for k, d in enumerate(darts):
         save(f'dart_{k + 1}', d, 0.75)
-    print('clicks', len(clicks), 'cues', len(cues), 'darts', len(darts))
+    # Shuffleboard: the slide is the loudest steady 4 s of the scrape, faded by the weight's slowing
+    # (an even deceleration: speed, and so loudness, falls in a straight line to the stop).
+    scrape = load(cache, 368654)
+    win = int(4.0 * SR)
+    hop = int(0.25 * SR)
+    best, bestScore = 0, -1.0
+    for a in range(0, len(scrape) - win, hop):
+        seg = scrape[a:a + win]
+        r = np.sqrt((seg.reshape(-1, int(0.1 * SR))[:, :] ** 2).mean(axis=1)) if win % int(0.1 * SR) == 0 else None
+        if r is None:
+            continue
+        score = float(r.mean()) / (1.0 + 4.0 * float(r.std() / max(1e-9, r.mean())))  # loud and even
+        if score > bestScore:
+            best, bestScore = a, score
+    slide = scrape[best:best + win] * np.linspace(1.0, 0.0, win) ** 0.7
+    save('slide_1', fade(slide, head=0.03, tail=0.3), 0.7)
+    clacks = []
+    for i in (337854, 337851, 337852):
+        clacks.append(first_hit(load(cache, i), 0.3))
+    for k, c in enumerate(clacks):
+        save(f'clack_{k + 1}', c, 0.75)
+    drops = []
+    for i in (552609, 552449):
+        drops.append(first_hit(load(cache, i), 0.4))
+    for k, d in enumerate(drops):
+        save(f'gutter_{k + 1}', d, 0.75)
+    # Bar dice: a second or so of steady rattle, and the slams (each a hit and the dice settling under the cup).
+    rattle = load(cache, 185972)
+    for k in range(2):
+        a = int((2.0 + k * 3.0) * SR)
+        save(f'cupshake_{k + 1}', fade(rattle[a:a + int(1.1 * SR)], head=0.04, tail=0.25), 0.6)
+    slams = 0
+    for i in (185973, 185977):
+        x = load(cache, i)
+        for (at, level) in onsets(x, 0.3, gap=0.8)[:2]:
+            a = max(0, at - int(0.005 * SR))
+            slams += 1
+            save(f'cupslam_{slams}', fade(x[a:a + int(0.7 * SR)], tail=0.25), 0.8)
+    print('slams', slams)
+    print('clicks', len(clicks), 'cues', len(cues), 'darts', len(darts), 'clacks', len(clacks), 'drops', len(drops))
     for i in IDS:
         m = meta[str(i)]
         print(f"| pool | [{m['name']}]({m['url']}) | {m['username']} | CC0 |")

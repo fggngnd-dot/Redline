@@ -316,6 +316,15 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | pool/break | [pool_break.wav](https://freesound.org/people/reg7783/sounds/204187/) | reg7783 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | pool/dart | [dart hits.wav](https://freesound.org/people/bsumusictech/sounds/62455/) | bsumusictech | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | pool/dart | [Darts.wav](https://freesound.org/people/aidansamuel/sounds/540132/) | aidansamuel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/slide | [Metal object sliding on wood surface](https://freesound.org/people/dynamique/sounds/368654/) | dynamique | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/clack | [small-metal-hit-01.wav](https://freesound.org/people/newagesoup/sounds/337854/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/clack | [small-metal-hit-02.wav](https://freesound.org/people/newagesoup/sounds/337851/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/clack | [small-metal-hit-03.wav](https://freesound.org/people/newagesoup/sounds/337852/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/gutter | [Small_Hard_Lay_Down_Wood_Table_02.wav](https://freesound.org/people/Joao_Janz/sounds/552609/) | Joao_Janz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/gutter | [Small_Hard_Lay_Down_Wood_Table_11.wav](https://freesound.org/people/Joao_Janz/sounds/552449/) | Joao_Janz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cupshake | [Dice (6) shake in cup.wav](https://freesound.org/people/2BACH/sounds/185972/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cupslam | [Dice (6) slam on felt.wav](https://freesound.org/people/2BACH/sounds/185973/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cupslam | [Dice (3) slam on felt.wav](https://freesound.org/people/2BACH/sounds/185977/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_heavy | [AMB_M_City_Rain_Heavy.wav](https://freesound.org/people/conleec/sounds/171981/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_leaves | [Rain on leaves.m4a](https://freesound.org/people/Damascus8/sounds/671244/) | Damascus8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

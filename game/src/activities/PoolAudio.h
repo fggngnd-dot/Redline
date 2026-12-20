@@ -16,6 +16,8 @@ namespace sandbox::activities {
 
 class BarPool;
 class BarDarts;
+class BarShuffle;
+class BarDice;
 
 class PoolAudio {
 public:
@@ -23,13 +25,15 @@ public:
     // Once per frame, after the game's step: plays what the table did.
     void update(BarPool& pool, const glm::vec3& listener, const glm::vec3& right, bool paused);
     void update(BarDarts& darts, const glm::vec3& listener, const glm::vec3& right, bool paused); // darts thudding in
+    void update(BarShuffle& shuffle, const glm::vec3& listener, const glm::vec3& right, bool paused); // weights sliding, clacking, dropping
+    void update(BarDice& dice, const glm::vec3& listener, const glm::vec3& right, bool paused);       // the cup shaken and slammed
 
 private:
     void play(const std::vector<redline::audio::ClipPtr>& takes, const glm::vec3& at, float gain, float pitch,
               const glm::vec3& listener, const glm::vec3& right);
 
     redline::audio::AudioDevice& m_device;
-    std::vector<redline::audio::ClipPtr> m_click, m_cue, m_cushion, m_pocket, m_break, m_dart;
+    std::vector<redline::audio::ClipPtr> m_click, m_cue, m_cushion, m_pocket, m_break, m_dart, m_slide, m_clack, m_gutter, m_cupShake, m_cupSlam;
     uint32_t m_seed = 0x9b411u;
 };
 

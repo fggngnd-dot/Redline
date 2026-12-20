@@ -462,6 +462,12 @@ add_library(RedlineGame STATIC
     src/activities/PoolAudio.cpp
     src/activities/Darts.cpp
     src/activities/BarDarts.cpp
+    src/activities/Shuffleboard.cpp
+    src/activities/BarShuffle.cpp
+    src/activities/ShuffleView.cpp
+    src/activities/BarDice.cpp
+    src/activities/BarDiceView.cpp
+    src/activities/Sites.cpp
     src/activities/DartsView.cpp
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp

@@ -22,23 +22,11 @@ constexpr float kPi = 3.14159265f;
 
 void annulus(MeshBuilder& mb, float r0, float r1, float a0, float a1, glm::vec3 c, float z, int steps = 6)
 {
-    auto& d = mb.data();
     for (int k = 0; k < steps; ++k) {
         const float b0 = a0 + (a1 - a0) * float(k) / float(steps), b1 = a0 + (a1 - a0) * float(k + 1) / float(steps);
         const glm::vec3 p[4] = {{std::sin(b0) * r0, std::cos(b0) * r0, z}, {std::sin(b0) * r1, std::cos(b0) * r1, z},
                                 {std::sin(b1) * r1, std::cos(b1) * r1, z}, {std::sin(b1) * r0, std::cos(b1) * r0, z}};
-        const uint32_t base = uint32_t(d.vertices.size());
-        for (const glm::vec3& q : p) {
-            redline::Vertex v{};
-            v.position = q;
-            v.normal = {0.0f, 0.0f, 1.0f};
-            v.color = c;
-            v.material = float(int(Material::Interior));
-            v.layer = -1.0f;
-            d.vertices.push_back(v);
-        }
-        mb.addTriangle(base, base + 2, base + 1);
-        mb.addTriangle(base, base + 3, base + 2);
+        mb.quad(p[0], p[3], p[2], p[1], c, Material::Interior); // counter-clockwise seen from +z, the thrower's side
     }
 }
 } // namespace

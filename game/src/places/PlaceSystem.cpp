@@ -528,6 +528,8 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
     case SpotKind::GarageBay: break;
     case SpotKind::PoolTable: // (activities/: the bar games prompt for themselves)
     case SpotKind::Dartboard: break;
+    case SpotKind::Shuffleboard: break;
+    case SpotKind::BarDice: break;
     case SpotKind::RadioRack:
         if (p.rackWreckedAt >= 0.0f) {
             m_prompt = "The radio racks are dead: Shy Town dispatch is off the air";

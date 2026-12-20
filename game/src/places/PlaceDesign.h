@@ -59,6 +59,8 @@ enum class SpotKind {
     RadioRack,   // the police radio's equipment: rip it out and dispatch goes off the air
     PoolTable,   // a pool table's centre on the floor, facing along its length (activities/Pool.h)
     Dartboard,   // the oche in front of a dart board, facing it
+    Shuffleboard,// a table shuffleboard's centre on the floor, facing along its length (activities/BarShuffle.h)
+    BarDice,     // a stool's place at a bar, facing the counter: bar dice with the bartender (activities/BarDice.h)
 };
 
 struct Spot {

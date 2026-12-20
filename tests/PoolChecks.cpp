@@ -10,6 +10,8 @@
 //   * Two computer players finish games, the hustler beats the drunk.
 
 #include "activities/Darts.h"
+#include "activities/Shuffleboard.h"
+#include "activities/BarDice.h"
 #include "activities/EightBall.h"
 #include "activities/PoolPhysics.h"
 
@@ -53,6 +55,7 @@ float angleOf(glm::vec2 d) { return std::atan2(-d.x, d.y); }
 
 int main()
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("Pool physics\n");
     const PoolSpec spec;
     const float R = spec.radius;
@@ -191,6 +194,19 @@ int main()
         const PoolOutcome o = g.finishShot();
         check(spread > 0.4f, "the break spreads the rack (m)", spread);
         check(o.legalBreak, "a hard break is legal: " + o.call, double(o.pocketed.size()));
+        // Teo's hardest break (the power bar's top, 8.35 m/s) keeps the balls on the table bar a pocket or two.
+        for (uint32_t r = 0; r < 4; ++r) {
+            EightBall h;
+            h.start(50u + r, 0);
+            PoolShot hard = h.plan(1.0f, 3);
+            hard.speed = 8.35f;
+            h.shoot(hard);
+            h.settle();
+            int on = 0;
+            for (int b = 0; b < 16; ++b)
+                on += h.table().balls()[size_t(b)].onTable;
+            check(on >= 11, "a full-power break leaves most balls on the table", on);
+        }
     }
     {
         // Rules by hand: a scratch is a foul, ball in hand to the other player.
@@ -293,6 +309,103 @@ int main()
         }
         check(good >= 7, "the county player wins most legs of 301", good);
         check(visitsGood / 10 <= 9, "and takes about 5-9 visits a leg", visitsGood / 10.0);
+    }
+    std::printf("Shuffleboard\n");
+    {
+        ShuffleBoard b;
+        const ShuffleSpec& sp = b.spec();
+        // A lag at the speed for the 3s ends up in the 3s (the crown barely moves it from the middle).
+        b.shoot(0, {0.0f, 0.0f, b.speedFor(sp.length - 0.07f)});
+        b.settle();
+        check(b.weights()[0].live && b.zoneOf(b.weights()[0]) == 3, "a lag at the right speed stops in the 3s (y)", b.weights()[0].p.y);
+        const float v3 = b.speedFor(sp.length - 0.07f);
+        check(v3 > 1.6f && v3 < 2.4f, "it takes about 2 m/s to slide 20 ft (m/s)", v3);
+        // Too hard: off the end into the alley.
+        ShuffleBoard o;
+        o.shoot(0, {0.0f, 0.0f, 2.6f});
+        o.settle();
+        check(!o.weights()[0].live, "too hard: off the end, dead");
+        // The crown: a weight sent down near the edge drifts toward it.
+        ShuffleBoard c;
+        c.shoot(0, {0.15f, 0.0f, c.speedFor(sp.length - 0.5f)});
+        c.settle();
+        check(c.weights()[0].live && c.weights()[0].p.x > 0.153f && c.weights()[0].p.x < 0.19f,
+              "the crown drifts a weight near the edge an inch or so outward (x)", c.weights()[0].p.x);
+        // A full hit: the shooter stops dead, the struck weight goes on (equal masses).
+        ShuffleBoard h;
+        h.weights().push_back({{0.0f, sp.length - 0.6f}, {0.0f, 0.0f}, 1, true, false});
+        h.shoot(0, {0.0f, 0.0f, h.speedFor(sp.length - 0.6f) + 0.9f});
+        h.settle();
+        check(!h.weights()[0].live && h.weights()[1].live && std::abs(h.weights()[1].p.y - (sp.length - 0.6f)) < 0.1f,
+              "a full hit knocks the weight off and the shooter stays about where it hit (m)", h.weights()[1].p.y - (sp.length - 0.6f));
+        // Zones and a hanger, and short weights swept.
+        ShuffleBoard z;
+        const float R = sp.radius, L = sp.length;
+        z.weights() = {{{0.0f, L - 0.01f}, {}, 0, true, false},     // hanging over: 4
+                       {{0.1f, L - 0.2f}, {}, 0, true, false},      // in the 2s
+                       {{-0.1f, L - 0.4f}, {}, 1, true, false},     // the house's best, in the 1s
+                       {{0.15f, L - 1.0f}, {}, 0, true, false},     // behind it: doesn't count
+                       {{0.0f, L - 2.5f}, {}, 1, true, false}};     // short of the foul line
+        check(z.zoneOf(z.weights()[0]) == 4 && z.zoneOf(z.weights()[1]) == 2 && z.zoneOf(z.weights()[2]) == 1, "zones: a hanger 4, the 2s, the 1s");
+        z.sweepShort();
+        check(!z.weights()[4].live, "a weight short of the far foul line comes off");
+        int who = -1, pts = 0;
+        z.roundScore(who, pts);
+        check(who == 0 && pts == 6, "only the leader scores, and only weights beyond the other's best", pts);
+        (void)R;
+        // Whole games: the sharp (0.9) beats the drunk (0.2), and every game ends.
+        int sharp = 0, rounds = 0;
+        bool stuck = false;
+        for (int game = 0; game < 10; ++game) {
+            ShuffleGame g;
+            g.start(game % 2);
+            uint32_t seed = 4242u + uint32_t(game) * 31u;
+            int shots = 0;
+            while (!g.over() && shots < 400) {
+                const float skill = g.turn() == 0 ? 0.9f : 0.2f;
+                g.board().shoot(g.turn(), ShuffleGame::wobble(g.plan(skill, seed++), skill, seed * 7u));
+                ++seed;
+                g.board().settle();
+                g.afterShot();
+                if (g.roundDone() && !g.over())
+                    ++rounds, g.nextRound();
+                ++shots;
+            }
+            stuck = stuck || !g.over();
+            sharp += g.winner() == 0;
+        }
+        check(!stuck, "every game to 15 finishes (rounds)", rounds);
+        check(sharp >= 7, "the sharp beats the drunk most games (of 10)", sharp);
+    }
+    std::printf("Bar dice\n");
+    {
+        check(rankHand({6, 6, 1, 1, 2}).name() == "four 6s", "aces are wild: 6 6 A A 2 is four 6s");
+        check(rankHand({1, 1, 1, 1, 1}).name() == "five aces", "five aces");
+        check(rankHand({6, 6, 6, 6, 6}) < rankHand({1, 1, 1, 1, 1}), "five aces beat five 6s");
+        check(rankHand({5, 5, 5, 5, 2}) < rankHand({6, 6, 6, 1, 3}), "four 6s (with an ace) beat four 5s");
+        check(rankHand({1, 1, 1, 1, 6}).name() == "five 6s", "four aces and a 6 is five 6s");
+        check(diceKeep({6, 1, 6, 3, 2}) == 0b00111, "keep the 6s and the ace", diceKeep({6, 1, 6, 3, 2}));
+        // The house's strategy over many hands: shooting first with three shakes, how often it makes 4+ of a kind
+        // (each die has three tries at a 1-in-3 chance of the number or an ace: ~70% a die, so 4+ of 5 about
+        // half the time, a bit more with the freedom to switch numbers).
+        uint32_t seed = 99;
+        int four = 0, n = 4000;
+        for (int h = 0; h < n; ++h) {
+            DiceHand d{};
+            uint8_t keep = 0;
+            int shakes = 0;
+            do {
+                for (int k = 0; k < 5; ++k)
+                    if (!(keep & (1u << k))) {
+                        seed = seed * 1664525u + 1013904223u;
+                        d[size_t(k)] = int((seed >> 16) % 6u) + 1;
+                    }
+                ++shakes;
+                keep = diceKeep(d);
+            } while (!diceStand(d, shakes, 3, DiceRank{}, 0));
+            four += rankHand(d).count >= 4;
+        }
+        check(four > n * 45 / 100 && four < n * 4 / 5, "four of a kind or better in three shakes, aces wild (of 4000)", four);
     }
     if (g_failures) {
         std::printf("\n%d pool check(s) failed\n", g_failures);

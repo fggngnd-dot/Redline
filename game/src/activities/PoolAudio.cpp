@@ -1,6 +1,8 @@
 #include "activities/PoolAudio.h"
 
 #include "activities/BarDarts.h"
+#include "activities/BarDice.h"
+#include "activities/BarShuffle.h"
 #include "activities/Pool.h"
 
 #include <redline/Audio.h>
@@ -24,6 +26,11 @@ PoolAudio::PoolAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_pocket = bank.takes("pool/pocket");
     m_break = bank.takes("pool/break");
     m_dart = bank.takes("pool/dart");
+    m_slide = bank.takes("pool/slide");
+    m_clack = bank.takes("pool/clack");
+    m_gutter = bank.takes("pool/gutter");
+    m_cupShake = bank.takes("pool/cupshake");
+    m_cupSlam = bank.takes("pool/cupslam");
 }
 
 void PoolAudio::play(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, float pitch, const glm::vec3& listener,
@@ -82,6 +89,30 @@ void PoolAudio::update(BarDarts& darts, const glm::vec3& listener, const glm::ve
         return;
     for (const glm::vec3& at : thuds)
         play(m_dart, at, 0.7f, 1.0f, listener, right);
+}
+
+void PoolAudio::update(BarShuffle& shuffle, const glm::vec3& listener, const glm::vec3& right, bool paused)
+{
+    const std::vector<ShuffleSound> sounds = shuffle.takeSounds();
+    if (paused)
+        return;
+    for (const ShuffleSound& s : sounds) {
+        switch (s.kind) {
+        // The run of the weight over the beads: a softer, lower rumble for a lag, a hiss for a knock-off.
+        case ShuffleSound::Kind::Slide: play(m_slide, s.at, 0.25f + 0.4f * s.strength, 0.85f + 0.3f * s.strength, listener, right); break;
+        case ShuffleSound::Kind::Clack: play(m_clack, s.at, 0.2f + 0.7f * s.strength, 1.0f, listener, right); break;
+        case ShuffleSound::Kind::Gutter: play(m_gutter, s.at, 0.6f, 0.9f, listener, right); break;
+        }
+    }
+}
+
+void PoolAudio::update(BarDice& dice, const glm::vec3& listener, const glm::vec3& right, bool paused)
+{
+    const std::vector<DiceSound> sounds = dice.takeSounds();
+    if (paused)
+        return;
+    for (const DiceSound& s : sounds)
+        play(s.kind == DiceSound::Kind::Shake ? m_cupShake : m_cupSlam, s.at, s.kind == DiceSound::Kind::Shake ? 0.5f : 0.8f, 1.0f, listener, right);
 }
 
 } // namespace sandbox::activities
