@@ -435,6 +435,11 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
         if (player) {
             // The engine must be running to drive: no power otherwise (the car still rolls and steers).
             DriverInput in = input;
+            // Pressing the throttle in a car that's switched off turns the key (as in a push-button car
+            // with the foot on the pedal): it cranks, catches, then drives. A stalled one needs the key again.
+            if (vc.engine() == vehicles::EngineState::Off && input.throttle > 0.3f && vc.has(vehicles::kHasEngine)) {
+                vc.command(vehicles::Command::EngineStart);
+            }
             if (!vc.engineRunning())
                 in.throttle = 0.0f;
             // Cruise control holds the speed until the brake (or a crash) cancels it.

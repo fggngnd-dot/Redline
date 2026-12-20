@@ -96,6 +96,7 @@ void holdPedals(Site& site, Car* car, float throttle, float brake, float seconds
     DriverInput in;
     in.throttle = throttle;
     in.brake = brake;
+    car->controls.setRunning(true); // a driver at the wheel, engine running (an engine that's off gives no power)
     for (int i = 0; i < int(seconds * 60.0f); ++i) {
         site.cars->beforePhysics(car, in, kStep);
         site.world.step(kStep);
@@ -429,6 +430,7 @@ int main()
         DriverInput in;
         in.throttle = 0.7f;
         in.steer = 1.0f; // round and round on the test pad
+        car->controls.setRunning(true); // the driver restarts it after the crash
         for (int i = 0; i < 60 * 300 && seizedAt < 0.0f; ++i) {
             site.cars->beforePhysics(car, in, kStep);
             site.world.step(kStep);
