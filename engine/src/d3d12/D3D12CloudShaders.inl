@@ -88,6 +88,41 @@ float hgPhase(float c, float g)
     return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5);
 }
 
+// How much of the column over xz the clouds cover (before the height profile): the shadow map's g.
+float cloudColumnCover(float2 xz, out float4 w)
+{
+    w = cloudWeather(xz);
+    if (w.r < 0.01) return 0.0;
+    float4 pl = tCloudPlace.SampleLevel(sWrap, (xz - gCloudSky.xy) / kPlacementTile, 0);
+    float heaped = smoothstep(0.25, 0.5, w.g);
+    float cb = smoothstep(0.7, 1.0, w.g);
+    float coverHere = saturate(w.r + (pl.b - 0.5) * 0.45 * (1.0 - w.r));
+    float cov = saturate((lerp(pl.g, pl.r, heaped) - 1.0 + coverHere) / 0.5);
+    cov = max(cov, smoothstep(0.85, 1.0, w.r));
+    return max(cov, cb * smoothstep(0.3, 0.8, w.r));
+}
+
+// The cloud shadow map (clouds C2), 512 x 512 round the camera (gCloudShadowInfo):
+// the sun's transmittance from the lowest base up through the layer, and the
+// coverage, base and top there (cloudShadow / cloudDensity in kCommon).
+float4 CloudShadowPS(FullscreenOut i) : SV_Target
+{
+    float2 xz = gCloudShadowInfo.xy + i.uv * gCloudShadowInfo.z;
+    float3 sd = cloudShadowSun();
+    float lo = gCloudMarch.x, hi = gCloudMarch.y;
+    float len = min((hi - lo) / sd.y, 30000.0);
+    const int kSteps = 24;
+    float dt = len / float(kSteps);
+    float jitter = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
+    float od = 0.0;
+    [loop] for (int k = 0; k < kSteps; ++k)
+        od += cloudDensityAt(float3(xz.x, lo, xz.y) + sd * ((float(k) + jitter) * dt), 1.5, false) * dt;
+    float4 w;
+    float cov = cloudColumnCover(xz, w);
+    float base = cloudBaseOf(w);
+    return float4(exp(-od * kExtinction), cov * cloudScale(w), base, base + cloudThickOf(w));
+}
+
 struct CloudOut
 {
     float4 light : SV_Target0; // rgb light toward the camera, a how much shows through

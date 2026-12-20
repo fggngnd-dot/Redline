@@ -92,6 +92,9 @@ struct Environment {
     // storm, but the storm's own tops still shine). Negative = sunIntensity.
     glm::vec2 cloudDrift{0.0f};
     float cloudSun = -1.0f;
+    // How much of the sky's light the clouds overhead let through (clouds C2: 1 clear .. ~0.4 under a storm),
+    // for ambient and sky irradiance (the same clouds the cloud pass draws). Set by the game (weather/CloudSky).
+    float cloudSkyDim = 1.0f;
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
     // Storms and rain where the camera is (the game's weather system sets these):

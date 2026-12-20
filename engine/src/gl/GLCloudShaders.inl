@@ -86,6 +86,20 @@ float cloudDetailOn(float d, vec3 p, float h, vec4 w, float lod)
 }
 float cloudScale(vec4 w) { return mix(0.55, 1.0, smoothstep(0.25, 0.5, w.g)) * (1.0 + 1.2 * w.a); }
 
+// How much of the column over xz the clouds cover (before the height profile): the shadow map's g.
+float cloudColumnCover(vec2 xz, out vec4 w)
+{
+    w = cloudWeather(xz);
+    if (w.r < 0.01) return 0.0;
+    vec4 pl = textureLod(uCloudPlace, (xz - uCloudSky.xy) / kPlacementTile, 0.0);
+    float heaped = smoothstep(0.25, 0.5, w.g);
+    float cb = smoothstep(0.7, 1.0, w.g);
+    float coverHere = clamp(w.r + (pl.b - 0.5) * 0.45 * (1.0 - w.r), 0.0, 1.0);
+    float cov = clamp((mix(pl.g, pl.r, heaped) - 1.0 + coverHere) / 0.5, 0.0, 1.0);
+    cov = max(cov, smoothstep(0.85, 1.0, w.r));
+    return max(cov, cb * smoothstep(0.3, 0.8, w.r));
+}
+
 // Everything density() on the CPU gives (for the light march toward the sun: no detail).
 float cloudDensityAt(vec3 p, float lod, bool detail)
 {
@@ -101,6 +115,30 @@ float hgPhase(float c, float g) // Henyey-Greenstein, times 4 pi (1 = the same e
     return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5);
 }
 
+#ifdef CLOUD_SHADOW
+// The cloud shadow map (clouds C2): for each texel, the sun's transmittance
+// from the lowest cloud base up through the layer toward the sun; plus the
+// coverage, base and top there (see cloudShadow / cloudDensity in kCommon).
+uniform vec4 uShadowArea; // xy: the map's corner (world X/Z), z: its size (m)
+void main()
+{
+    vec2 xz = uShadowArea.xy + vUv * uShadowArea.z;
+    vec3 sd = cloudShadowSun();
+    float lo = uCloudMarch.x, hi = uCloudMarch.y;
+    float len = min((hi - lo) / sd.y, 30000.0);
+    const int kSteps = 24;
+    float dt = len / float(kSteps);
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float od = 0.0;
+    for (int i = 0; i < kSteps; ++i)
+        od += cloudDensityAt(vec3(xz.x, lo, xz.y) + sd * ((float(i) + jitter) * dt), 1.5, false) * dt;
+    vec4 w;
+    float cov = cloudColumnCover(xz, w);
+    float base = cloudBaseOf(w);
+    outLight = vec4(exp(-od * kExtinction), cov * cloudScale(w), base, base + cloudThickOf(w));
+    outDepth = vec4(0.0);
+}
+#else
 void main()
 {
     ivec2 hp = ivec2(gl_FragCoord.xy);
@@ -240,6 +278,7 @@ void main()
     outLight = result;
     outDepth = vec4(front, back, 0.0, 1.0);
 }
+#endif
 )GLSL";
 
 } // namespace redline::shaders
