@@ -457,12 +457,13 @@ void bigShoulders(Builder& b)
     b.skin(false, 0.13f);
     b.openCockpit(0.0f, 1.0f, d.deckY, 0.07f, d.hullColour * 0.97f, d.hullColour, Material::Paint, true, d.deckColour);
     const float y0 = d.deckY;
-    b.console(0.0f, -0.15f, 0.85f, 0.58f, y0, 0.98f, d.hullColour);
-    // Leaning post with a bolster seat, the cooler under its front.
-    mb.box({-0.5f, y0, -1.15f}, {0.5f, y0 + 0.5f, -0.6f}, d.hullColour, Material::Paint, true);
-    mb.box({-0.52f, y0 + 0.5f, -1.17f}, {0.52f, y0 + 0.62f, -0.58f}, kUpholstery, Material::Plain, true);
-    mb.box({-0.52f, y0 + 0.62f, -1.17f}, {0.52f, y0 + 1.0f, -1.03f}, kUpholstery, Material::Plain, true);
-    mb.box({-0.32f, y0, -0.58f}, {0.32f, y0 + 0.42f, -0.18f}, {0.85f, 0.18f, 0.12f}, Material::Plain, true);
+    // Console narrow enough for walkways either side (as the collision blocks in Boats.cpp).
+    b.console(0.0f, -0.15f, 0.85f, 0.45f, y0, 0.98f, d.hullColour);
+    // Leaning post with a bolster seat, the cooler built into its front.
+    mb.box({-0.5f, y0, -1.25f}, {0.5f, y0 + 0.5f, -0.87f}, d.hullColour, Material::Paint, true);
+    mb.box({-0.3f, y0 + 0.04f, -0.87f}, {0.3f, y0 + 0.42f, -0.85f}, {0.85f, 0.18f, 0.12f}, Material::Plain, true);
+    mb.box({-0.52f, y0 + 0.5f, -1.27f}, {0.52f, y0 + 0.62f, -0.85f}, kUpholstery, Material::Plain, true);
+    mb.box({-0.52f, y0 + 0.62f, -1.27f}, {0.52f, y0 + 1.0f, -1.13f}, kUpholstery, Material::Plain, true);
     // T-top and rod holders.
     b.top(-0.85f, 0.85f, -0.8f, 1.1f, y0 + 1.0f, y0 + 2.12f, d.hullColour, false);
     for (int k = 0; k < 4; ++k) {
