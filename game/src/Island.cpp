@@ -648,6 +648,7 @@ float thousandIslands(glm::vec2 p)
 {
     return smooth(-4400.0f, -5600.0f, p.x + 0.35f * (p.y - 8000.0f)) * smooth(4900.0f, 6100.0f, p.y);
 }
+const glm::vec2 kToeLanding{472.0f, 7692.0f}; // world: the Overseize Highway's start (old 472,6450 grown)
 const glm::vec2 kGladesFlow = glm::normalize(glm::vec2(0.35f, 1.0f)); // the water's slow way south
 const glm::vec2 kGladesFlowLo{-9990.0f, 3600.0f}, kGladesFlowHi{6000.0f, 10100.0f};
 
@@ -685,7 +686,10 @@ Island::Glades Island::gladesAt(glm::vec2 p, float ocean, float flat, float* hei
     const float reach = glm::mix(1100.0f, 2300.0f + 1400.0f * fbm(p / 1700.0f, uint32_t(m_seed) + 214u, 2), keysZone);
     const float offshore = ocean < 0.0f ? smooth(reach, reach * 0.32f, -ocean) * smooth(800.0f, 1300.0f, glm::distance(p, {5050.0f, 5000.0f})) : 1.0f;
     // (Out at sea the shelf fades over a wider band, so it has no edge.)
-    g.wet = smooth(0.0f, ocean < 0.0f ? 1200.0f : 380.0f, inside) * offshore * (1.0f - flat);
+    // The toe's tip stays a dry hammock: the Overseize Highway (Route 101)
+    // leaves the Coast Highway there for the Lost Keys.
+    const float toe = smooth(420.0f, 220.0f, glm::distance(p, kToeLanding));
+    g.wet = smooth(0.0f, ocean < 0.0f ? 1200.0f : 380.0f, inside) * offshore * (1.0f - flat) * (1.0f - toe);
     if (g.wet <= 0.0f)
         return g;
     // Along the flow / across it.
@@ -908,7 +912,10 @@ float Island::baseHeight(glm::vec2 p) const
             // rounds over instead of creasing along a line.
             const float k = 9.0f, b2 = bed + 1.2f * fbm(p / 140.0f, seed + 100, 2) * smooth(0.0f, 30.0f, d - r.halfWidth);
             const float e = std::max(k - std::abs(h - b2), 0.0f) / k;
-            h = std::min(h, b2) - e * e * k * 0.25f * (1.0f - flat);
+            const float rounded = std::min(h, b2) - e * e * k * 0.25f * (1.0f - flat);
+            // Off the channel the rounding never sinks dry land under the
+            // water (low country by a river, such as the glades' edge).
+            h = d > r.halfWidth ? std::max(rounded, std::min(h, kWaterLevel + 0.3f)) : rounded;
         }
     }
     return h;

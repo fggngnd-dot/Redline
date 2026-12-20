@@ -156,7 +156,10 @@ std::vector<glm::vec2> coastLine(const World& w)
         float landAt = -1.0f;
         for (float r = w.sizeMetres() * 0.5f - 90.0f; r > 2000.0f; r -= 20.0f) {
             const glm::vec2 p = dir * r;
-            const bool land = island.heightAt(p) > 0.5f && !island.inLake(p) && island.isleAt(p, 80.0f) < 0;
+            // (The Neverglades count as land: the sawgrass lies at the water's
+            // level, and the road crosses it on fill.)
+            const bool land = (island.heightAt(p) > 0.5f || (island.shoreDistance(p) > 0.0f && island.glades(p).wet > 0.3f)) &&
+                              !island.inLake(p) && island.isleAt(p, 80.0f) < 0;
             if (landAt < 0.0f && land)
                 landAt = r;
             if (landAt > 0.0f && (landAt - r >= 350.0f || !land)) {
@@ -852,6 +855,12 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
     // over the saddles and up the slopes by switchbacks instead.
     if (spec.kind == RouteKind::Highway || (spec.kind == RouteKind::Rail && spec.designSpeedKmh >= 60.0f))
         pts = followLand(pts, route);
+    // Points a few metres apart would make a kink no curve can round: merge them.
+    for (size_t i = 1; i + 1 < pts.size();)
+        if (glm::distance(pts[i], pts[i - 1]) < 20.0f)
+            pts.erase(pts.begin() + long(i));
+        else
+            ++i;
 
     // Straights joined by circular curves: at each corner the curve is as wide
     // as the design speed wants, or as wide as half of each straight allows.
