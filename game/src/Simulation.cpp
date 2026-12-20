@@ -424,6 +424,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         m_sea = std::make_unique<water::SeaSampler>(*m_water);
     }
     m_boats = std::make_unique<water::BoatSystem>(*m_physics);
+    m_bikes = std::make_unique<bikes::BikeSystem>(*m_physics);
     placeMarina();
     makeBridges();
     m_city = std::make_unique<city::CityServices>(m_carModels);
@@ -467,6 +468,8 @@ Simulation::~Simulation()
     streets::setBridgeQuery(nullptr, nullptr);
     m_bridges.reset();
     m_boats.reset();
+    m_playerBike = nullptr;
+    m_bikes.reset();
     streets::setPowerQuery(nullptr, nullptr);
     setParkingFilter(nullptr, nullptr);
     m_city->clear(m_traffic.get(), m_peds.get());
@@ -540,6 +543,9 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     streets::setBridgeQuery(nullptr, nullptr);
     m_bridges.reset();
     m_boats->clear();
+    m_playerBike = nullptr;
+    m_bikeDocks.clear();
+    m_bikes->clear();
     m_world = std::move(world);
     placeMarina();
     makeBridges();
@@ -566,6 +572,7 @@ void Simulation::resetAfterStressTest()
     glm::vec3 feet = m_player->feet();
     if (m_playerCar)
         feet = m_playerCar->current.position + glm::vec3(0.0f, 0.5f, 0.0f);
+    dropPlayerBike();
     if (m_playerBoat) {
         // Ashore: the nearest dry land (no swimming yet).
         const glm::vec3 land = m_world->nearestDryLand({feet.x, feet.z});
@@ -619,6 +626,7 @@ void Simulation::resetAfterStressTest()
 
 void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
 {
+    dropPlayerBike();
     endExcavatorRide();
     if (m_playerCar) {
         m_playerCar = nullptr;
@@ -686,6 +694,7 @@ void Simulation::putPlayerInCar(Car& car)
 {
     if (m_playerCar == &car)
         return;
+    dropPlayerBike();
     endExcavatorRide();
     if (m_playerBoat) {
         m_boats->leave(*m_playerBoat);
@@ -719,6 +728,7 @@ void Simulation::putPlayerInBoat(water::Boat& boat)
 {
     if (m_playerBoat == &boat)
         return;
+    dropPlayerBike();
     endExcavatorRide();
     if (m_playerCar) {
         m_playerCar = nullptr;
@@ -1057,6 +1067,10 @@ bool Simulation::getOffBoat()
 
 void Simulation::getInOrOut()
 {
+    if (m_playerBike) {
+        getOffBike();
+        return;
+    }
     if (m_ride.phase == ExcavatorRide::Phase::Seated) {
         m_ride.phase = ExcavatorRide::Phase::ClimbOut; // out of the cab (ExcavatorRide.cpp)
         m_ride.t = 0.0f;
@@ -1068,6 +1082,17 @@ void Simulation::getInOrOut()
     if (m_playerBoat) {
         getOffBoat();
         return;
+    }
+    if (m_player->state() == Player::State::OnFoot && !m_playerCar) {
+        // A bike in reach wins over a car only if it is the nearer of the two.
+        const glm::vec3 me = m_player->feet();
+        if (bikes::Bike* bike = m_bikes->nearest(me + glm::vec3(0.0f, 0.6f, 0.0f), 1.3f)) {
+            const Car* car = m_cars->nearest(me, 2.6f);
+            if (!car || glm::length(car->current.position - me) > glm::length(bike->current.position - me) + 0.8f) {
+                putPlayerOnBike(*bike);
+                return;
+            }
+        }
     }
     if (m_player->swimming()) {
         // Alongside a boat in the water: climb aboard (over the stern, onto the swim platform).
@@ -1869,6 +1894,8 @@ void Simulation::step(const SimInput& rawInput)
     stepIce(input);
     stepRoadGrip();
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
+    stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet());
+    stepBikesBefore(input);
     if (m_playerBoat) {
         // W/S: throttle ahead and astern; A/D: the wheel.
         m_playerBoat->controls.throttle = std::clamp(input.drive.throttle - input.drive.brake, -1.0f, 1.0f);
@@ -1956,6 +1983,9 @@ void Simulation::step(const SimInput& rawInput)
     } else if (m_playerBoat) {
         const glm::vec3 p = m_playerBoat->current.position, v = m_playerBoat->velocity;
         m_collision->update({p, p + v * 1.5f});
+    } else if (m_playerBike) {
+        const glm::vec3 p = m_playerBike->current.position, v = m_playerBike->velocity;
+        m_collision->update({p, p + v * 1.5f});
     } else {
         m_collision->update({m_player->feet()});
     }
@@ -1974,6 +2004,7 @@ void Simulation::step(const SimInput& rawInput)
     stepBuildingShots();
     stepFight(input, false, true);
     m_boats->afterPhysics(kStep);
+    stepBikesAfter();
     if (m_playerBoat)
         m_player->sitIn(m_boats->helmPosition(*m_playerBoat), m_playerBoat->current.rotation);
     m_boatPrompt.clear();
@@ -1983,9 +2014,9 @@ void Simulation::step(const SimInput& rawInput)
     if (m_player->swimming())
         if (const water::Boat* b = m_boats->nearest(m_player->feet() + glm::vec3(0.0f, 1.35f, 0.0f), 1.6f))
             m_boatPrompt = "F: climb aboard the " + m_boats->design(*b).name;
-    if (!m_playerCar && !m_playerBoat)
+    if (!m_playerCar && !m_playerBoat && !m_playerBike)
         stepSwimming(input);
-    if (!m_playerCar && !m_playerBoat && !m_player->swimming()) {
+    if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming()) {
         // Fell through the world before its collision loaded: back to the nearest dry land.
         const glm::vec3 f = m_player->feet();
         const float ground = m_world->groundHeight({f.x, f.z});
@@ -2252,8 +2283,12 @@ SuspectDescription Simulation::describePlayer() const
     d.set(Trait::Build, "medium build", 1.0f, t);
     d.set(Trait::Height, look.female ? "5'6\"" : "5'10\"", 1.0f, t);
     const std::string length = look.hairLength < 0.25f ? "short" : look.hairLength < 0.6f ? "medium-length" : "shoulder-length";
-    d.set(Trait::Hair, length + " " + hairColour(look.hair) + " hair", 1.0f, t);
-    if (!look.female && look.stubble)
+    // A mask hides the hair and the face: all a witness can give is the mask.
+    if (!m_gearMask.empty())
+        d.set(Trait::Hair, "face hidden by " + m_gearMask, 1.0f, t);
+    else
+        d.set(Trait::Hair, length + " " + hairColour(look.hair) + " hair", 1.0f, t);
+    if (!look.female && look.stubble && m_gearMask.empty())
         d.set(Trait::FacialHair, "stubble", 1.0f, t);
     if (look.wearsJacket) {
         d.set(Trait::Top, std::string(colourName(look.jacket)) + " bomber jacket", 1.0f, t);
@@ -2268,6 +2303,8 @@ SuspectDescription Simulation::describePlayer() const
     d.set(Trait::Shoes, std::string(colourName(look.shoes)) + " sneakers", 1.0f, t);
     if (!m_carrying.empty())
         d.set(Trait::Carrying, m_carrying, 1.0f, t);
+    else if (!m_gearCarrying.empty() || !m_gearTool.empty())
+        d.set(Trait::Carrying, !m_gearTool.empty() ? m_gearTool : m_gearCarrying, 1.0f, t);
     using combat::WeaponId;
     const WeaponId w = m_combat->current();
     if (!m_playerCar && w != WeaponId::Fists) {

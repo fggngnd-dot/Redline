@@ -1,0 +1,22 @@
+# Pictures for the feature sections lower down README.md (hidden: they're
+# not in the gallery at the top; each section shows docs/screenshots/latest/NAME.jpg).
+@section Feature sections
+phone-home | Teo's phone, the Plumm Ego, out in his hand: the home screen | --phone 4 --phone-app ma | hidden
+phone-camera | The phone's back camera with the Golden filter | --phone 4 --phone-app camera --phone-filter 1 | hidden
+phone-selfie | A selfie with the front camera | --phone 4 --phone-app selfie | hidden
+water-boat | A boat out on Lake Kaskaw | --boat --sea 10 | hidden,at=40
+dice-day | A dice game against a shuttered shop in the afternoon | --dice 3 0 | hidden,at=40
+dice-play | In the game: the point's on, money's down | --dice 3 1 | hidden,at=80
+crash-before | Before: a head-on in the making and a car heading for a concrete barrier | --crash-demo 60 --camera 1012 3.5 -530 -61 -12 | hidden,at=30
+map-island | The full map zoomed out to the whole island of Kaskaw | --map-at 4 --map-view 0 0 0.04 | hidden
+minimap | On foot with the HUD: minimap, health, the street you're on | --time 1 | hidden
+menu-title | The title screen | --menu title | hidden
+menu-settings | Settings: display | --menu settings --settings-tab 0 | hidden
+menu-pause | The pause menu | --menu pause | hidden
+menu-dev | The dev menu (~ key) | --menu dev | hidden
+body-panel | The body and pockets panel | --body-panel | hidden
+clouds | Volumetric clouds over the lakefront at golden hour | --time 1 --clouds 0.6 --camera 1500 30 -300 -40 16 | hidden
+pistol-aim | Aiming the pistol on a downtown street | --pistol --aim | hidden
+shop-front | Walk up to a shop | --place 0 | hidden
+hair-wind | Teo's hair in the wind | --nopeople --notraffic --wind 7 2 --player-cam 0 0.8 60 1.62 | hidden
+bridge-up | A bascule bridge up for a boat on the Kessick: the leaves' girders and floor beams from the water | --player-at 770 -905 180 --camera 752 5 -818 80 2 --bridge-angle 40 | hidden

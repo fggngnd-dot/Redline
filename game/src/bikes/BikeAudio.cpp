@@ -1,0 +1,165 @@
+#include "bikes/BikeAudio.h"
+
+#include "Simulation.h"
+#include "bikes/Bikes.h"
+
+#include <redline/Audio.h>
+
+#include <glm/geometric.hpp>
+#include <algorithm>
+#include <cmath>
+
+namespace sandbox::bikes {
+
+using redline::audio::ClipPtr;
+using redline::audio::LoopVoice;
+using redline::audio::OneShotVoice;
+using redline::audio::SoundBank;
+
+namespace {
+
+constexpr float kTwoPi = 6.2831853f;
+
+float smooth(float a, float b, float x)
+{
+    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+uint32_t hashStep(uint32_t& s)
+{
+    s ^= s << 13;
+    s ^= s >> 17;
+    s ^= s << 5;
+    return s;
+}
+
+float unit(uint32_t& s) { return float(hashStep(s) >> 8) * (1.0f / 16777216.0f); }
+
+float distanceGain(float d, float ref) { return 1.0f / (1.0f + d / ref); }
+float distanceCutoff(float d) { return std::clamp(20000.0f / (1.0f + d / 80.0f), 900.0f, 20000.0f); }
+
+std::shared_ptr<LoopVoice> makeLoop(redline::audio::AudioDevice& device, const char* name, float offset)
+{
+    const ClipPtr clip = SoundBank::shared().get(name);
+    if (!clip)
+        return nullptr;
+    auto v = std::make_shared<LoopVoice>(clip, redline::audio::Bus::Effects, offset);
+    v->gain = 0.0f;
+    device.add(v);
+    return v;
+}
+
+void set(const std::shared_ptr<LoopVoice>& v, float gain, float pitch = 1.0f, float pan = 0.0f)
+{
+    if (!v)
+        return;
+    v->gain = std::clamp(gain, 0.0f, 1.5f);
+    v->pitch = pitch;
+    v->pan = pan;
+}
+
+} // namespace
+
+// The freewheel recording is a wheel spun up by hand and left to run: its pawls tick 52.6 times a second,
+// a hub with 24 engagement points turning about 2.2 times a second.
+float BikeAudio::freewheelPitch(float wheelRevs) { return std::clamp(wheelRevs / 2.2f, 0.35f, 2.4f); }
+// The chain recording: an old mountain bike's cranks turned by hand at an easy ~50 rpm.
+float BikeAudio::chainPitch(float cadence) { return std::clamp(cadence / 50.0f, 0.5f, 2.3f); }
+
+BikeAudio::BikeAudio(redline::audio::AudioDevice& device) : m_device(device)
+{
+    SoundBank& bank = SoundBank::shared();
+    m_freewheel = makeLoop(device, "bikes/freewheel", 0.0f);
+    m_chain = makeLoop(device, "bikes/chain", 3.0f);
+    m_roll = makeLoop(device, "bikes/roll", 1.5f);
+    m_skid = bank.takes("bikes/skid");
+    m_bell = bank.takes("bikes/bell");
+    m_standDown = bank.takes("bikes/kickstand");
+    m_standUp = bank.takes("bikes/kickstand_up");
+    m_crash = bank.takes("bikes/crash");
+}
+
+BikeAudio::~BikeAudio()
+{
+    for (auto* v : {&m_freewheel, &m_chain, &m_roll})
+        if (*v)
+            m_device.remove(v->get());
+}
+
+void BikeAudio::oneShot(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, const glm::vec3& listener,
+                        const glm::vec3& right, float pitch)
+{
+    if (takes.empty())
+        return;
+    const glm::vec3 to = at - listener;
+    const float d = glm::length(to);
+    OneShotVoice::Params p;
+    p.gain = std::clamp(gain * distanceGain(d, 6.0f), 0.0f, 1.3f);
+    if (p.gain < 0.02f)
+        return;
+    p.pan = d > 0.5f ? std::clamp(glm::dot(to / d, right), -1.0f, 1.0f) * 0.85f : 0.0f;
+    p.pitch = pitch * (0.95f + 0.1f * unit(m_seed));
+    p.cutoffHz = distanceCutoff(d);
+    p.delay = d / 343.0f;
+    m_device.add(std::make_shared<OneShotVoice>(takes[hashStep(m_seed) % takes.size()], p));
+    ++m_oneShots;
+}
+
+void BikeAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused)
+{
+    std::vector<BikeEvent> fresh;
+    for (const Simulation::NumberedBikeEvent& e : sim.bikeEvents())
+        if (e.number > m_lastEvent) {
+            fresh.push_back(e.event);
+            m_lastEvent = e.number;
+        }
+    update(sim.bikes(), sim.playerBike(), fresh, listener, right, paused);
+}
+
+void BikeAudio::update(const BikeSystem& bikes, const Bike* mine, const std::vector<BikeEvent>& events, const glm::vec3& listener,
+                       const glm::vec3& right, bool paused)
+{
+    if (paused) {
+        for (auto* v : {&m_freewheel, &m_chain, &m_roll})
+            set(*v, 0.0f);
+        return;
+    }
+    // The player's bike: the drivetrain and the road. (Other riders are too quiet to hear over the city.)
+    m_freewheelGain = m_chainGain = m_rollGain = 0.0f;
+    if (mine) {
+        const BikeDesign& d = bikes.design(*mine);
+        const float speed = std::abs(bikes.speed(*mine));
+        const bool down = mine->wheels[0].onGround || mine->wheels[1].onGround;
+        const float wheelRevs = speed / (kTwoPi * d.rearRadius);
+        // Pedalling engages the freewheel (silent); coasting lets the pawls tick. A share bike's hub
+        // gears are sealed: quieter all round.
+        const float pedalling = smooth(8.0f, 25.0f, mine->cadence) * (mine->controls.pedal > 0.05f ? 1.0f : 0.0f);
+        const float sealed = d.frame == FrameStyle::DockBike || d.frame == FrameStyle::CargoBox ? 0.45f : 1.0f;
+        m_freewheelGain = (1.0f - pedalling) * smooth(0.3f, 1.2f, speed) * 0.55f * sealed;
+        m_chainGain = pedalling * (0.25f + 0.35f * smooth(40.0f, 110.0f, mine->cadence)) * (d.frame == FrameStyle::DockBike ? 0.4f : 1.0f);
+        m_rollGain = down ? smooth(0.3f, 9.0f, speed) * 0.8f : 0.0f;
+        set(m_freewheel, m_freewheelGain, freewheelPitch(wheelRevs));
+        set(m_chain, m_chainGain, chainPitch(mine->cadence));
+        set(m_roll, m_rollGain, std::clamp(0.75f + speed * 0.03f, 0.75f, 1.35f));
+    } else {
+        for (auto* v : {&m_freewheel, &m_chain, &m_roll})
+            set(*v, 0.0f);
+    }
+    for (const BikeEvent& e : events) {
+        switch (e.kind) {
+        case BikeEventKind::Skid: oneShot(m_skid, e.position, std::min(0.5f + e.strength * 0.6f, 1.0f), listener, right); break;
+        case BikeEventKind::Bell: oneShot(m_bell, e.position, 0.8f, listener, right); break;
+        case BikeEventKind::StandDown: oneShot(m_standDown, e.position, 0.7f, listener, right); break;
+        case BikeEventKind::StandUp: oneShot(m_standUp, e.position, 0.6f, listener, right); break;
+        case BikeEventKind::Thrown: oneShot(m_crash, e.position, std::min(0.6f + e.strength * 0.06f, 1.2f), listener, right); break;
+        case BikeEventKind::Knocked: oneShot(m_crash, e.position, std::min(0.4f + e.strength * 0.05f, 1.0f), listener, right, 1.05f); break;
+        case BikeEventKind::Landed:
+            if (e.strength > 2.5f)
+                oneShot(m_crash, e.position, std::min((e.strength - 2.5f) * 0.15f, 0.5f), listener, right, 1.2f);
+            break;
+        }
+    }
+}
+
+} // namespace sandbox::bikes
