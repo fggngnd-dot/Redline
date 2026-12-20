@@ -113,6 +113,7 @@ add_library(RedlineGame STATIC
     src/ShyTown.cpp
     src/ShyTown.h
     src/Signs.cpp
+    src/NeonDemo.cpp
     src/Signs.h
     src/Simulation.cpp
     src/ExcavatorRide.cpp
