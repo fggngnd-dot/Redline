@@ -13,6 +13,7 @@
 
 #include "Streets.h"
 #include "World.h"
+#include "map/MapFog.h"
 #include "map/MapUi.h"
 
 #include <algorithm>
@@ -20,6 +21,7 @@
 #include <cstdio>
 #include <glm/glm.hpp>
 #include <memory>
+#include <sstream>
 #include <string>
 
 using namespace sandbox;
@@ -185,6 +187,70 @@ int main()
             worst = std::max(worst, out.size());
         }
         check(worst < 1500000, "full map at every zoom stays within budget (most vertices)", double(worst));
+
+        // 3D: tilted and turned, with every building standing (the whole map explored).
+        ui.fog().revealAll();
+        ui.set3d(true);
+        worst = 0;
+        for (float zoom : {0.4f, 0.8f, 1.6f, 3.0f}) {
+            ui.setView(live.player, zoom);
+            ui.setYaw(0.7f);
+            ui.update(world, live, nullptr, in, screen, 1.0f / 60.0f);
+            ui.settle();
+            ui.update(world, live, nullptr, in, screen, 1.0f / 60.0f);
+            out.clear();
+            ui.draw(out, screen, live, false);
+            worst = std::max(worst, out.size());
+        }
+        check(ui.is3d(), "the map stays in 3D when zoomed in", ui.is3d() ? 1 : 0);
+        check(worst < 2500000, "3D map stays within budget (most vertices)", double(worst));
+        ui.setView(live.player, 0.05f);
+        ui.update(world, live, nullptr, in, screen, 1.0f / 60.0f);
+        check(!ui.is3d(), "zoomed right out, the map lies flat again", ui.is3d() ? 1 : 0);
+    }
+
+    // The tilted view: a screen point back to the ground it shows, and back again.
+    {
+        MapView v;
+        v.centre = {1200.0f, -800.0f};
+        v.scale = 1.2f;
+        v.screenCentre = {960.0f, 560.0f};
+        v.up = {std::sin(0.6f), -std::cos(0.6f)};
+        v.tilt = 0.91f;
+        v.distance = 1.3f * 1080.0f / v.scale;
+        float worstPx = 0.0f;
+        for (glm::vec2 sp : {glm::vec2(960.0f, 560.0f), glm::vec2(100.0f, 1000.0f), glm::vec2(1800.0f, 300.0f), glm::vec2(500.0f, 200.0f)}) {
+            const glm::vec2 w = v.toWorld(sp);
+            worstPx = std::max(worstPx, glm::distance(v.toScreen(w), sp));
+        }
+        check(worstPx < 0.05f, "tilted map: screen -> ground -> screen (px off)", worstPx);
+        const glm::vec2 low = v.toScreen(v.centre, 0.0f), high = v.toScreen(v.centre, 100.0f);
+        check(high.y < low.y - 20.0f, "a 100 m tower stands up the screen (px)", double(low.y - high.y));
+    }
+
+    // The fog of war: revealing, saving and loading.
+    {
+        MapFog fog(geo.worldMin(), geo.worldMax());
+        const glm::vec2 at = (geo.worldMin() + geo.worldMax()) * 0.5f;
+        check(!fog.started() && !fog.explored(at), "a new fog hides everything", 0);
+        fog.reveal(at, MapFog::kFootRadius);
+        check(fog.explored(at) && fog.explored(at + glm::vec2(150.0f, 0.0f)), "walking clears round Teo", 1);
+        check(!fog.explored(at + glm::vec2(400.0f, 0.0f)), "but not further than 220 m", 0);
+        std::ostringstream f;
+        fog.save(f);
+        MapFog back(geo.worldMin(), geo.worldMax());
+        std::istringstream in(f.str());
+        std::string line;
+        bool read = false;
+        while (std::getline(in, line))
+            read = back.loadLine(line) || read;
+        bool same = read;
+        for (float dx = -500.0f; dx <= 500.0f; dx += 37.0f)
+            for (float dz = -500.0f; dz <= 500.0f; dz += 37.0f)
+                same = same && back.explored(at + glm::vec2(dx, dz)) == fog.explored(at + glm::vec2(dx, dz));
+        check(same, "the fog saves and loads (save bytes)", double(f.str().size()));
+        check(f.str().size() < 200000, "a fresh save's fog is small (bytes)", double(f.str().size()));
+        check(geo.counties().size() >= 3, "county outlines (counties)", double(geo.counties().size()));
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll map checks passed\n", g_failures);

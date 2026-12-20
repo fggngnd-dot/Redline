@@ -168,6 +168,7 @@
 #include <redline/Skinning.h>
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
+#include "map/MapFog.h"
 #include "map/MapUi.h"
 #include "hud/Hud.h"
 #include "story/MissionView.h"
@@ -558,6 +559,11 @@ struct Options {
     long mapAt = -1;           // --map-at: open the full map at this frame
     bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
     float mapView[3] = {};
+    bool map3d = false;        // --map-3d: open it tilted
+    bool mapNoFog = false;     // --map-no-fog: the whole map, no fog of war
+    bool mapReveal = false;    // --map-reveal: clear the fog everywhere (it stays drawn)
+    int mapTheme = -1;         // --map-theme 0..2: Day, Pale, Night
+    float mapYaw = 0.0f;       // --map-yaw RADIANS: the 3D view turned
     bool hasMapCursor = false; // --map-cursor X Y (screen pixels, for screenshots)
     float mapCursor[2] = {};
     bool hasWaypoint = false;  // --waypoint X Z (world metres)
@@ -1043,6 +1049,16 @@ Options parseOptions(int argc, char** argv)
             o.hasMapView = true;
             for (float& v : o.mapView)
                 v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--map-3d")) {
+            o.map3d = true;
+        } else if (!std::strcmp(argv[i], "--map-no-fog")) {
+            o.mapNoFog = true;
+        } else if (!std::strcmp(argv[i], "--map-reveal")) {
+            o.mapReveal = true;
+        } else if (!std::strcmp(argv[i], "--map-theme") && i + 1 < argc) {
+            o.mapTheme = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--map-yaw") && i + 1 < argc) {
+            o.mapYaw = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--map-cursor") && i + 2 < argc) {
             o.hasMapCursor = true;
             for (float& v : o.mapCursor)
@@ -2165,8 +2181,17 @@ int run(int argc, char** argv)
         placesView.reset();
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
+        // The map comes first: its fog of war (what Teo has explored) is in the save.
+        mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
+        mapUi->loadFont();
+        if (opt.hasWaypoint)
+            mapUi->setWaypoint({opt.waypoint[0], opt.waypoint[1]});
+        if (opt.mapReveal)
+            mapUi->fog().revealAll();
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim, &phone](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &mapUi](std::ostream& f) {
+            if (mapUi)
+                mapUi->fog().save(f);         // the map's fog of war
             phone.save(f);                   // Teo's phone: texts, settings
             sim.body().save(f);
             sim.grid().save(f);              // the Blackout Sequence's progress
@@ -2179,7 +2204,9 @@ int run(int argc, char** argv)
             sim.spans().save(f);             // bridge decks and El spans brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
         };
-        places->loadExtra = [&sim, &phone](const std::string& line) {
+        places->loadExtra = [&sim, &phone, &mapUi](const std::string& line) {
+            if (mapUi && mapUi->fog().loadLine(line))
+                return;
             if (phone.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
@@ -2215,10 +2242,6 @@ int run(int argc, char** argv)
             for (auto& t : towers)
                 t->step(s);
         };
-        mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
-        mapUi->loadFont();
-        if (opt.hasWaypoint)
-            mapUi->setWaypoint({opt.waypoint[0], opt.waypoint[1]});
         if (missions)
             missions->abandon(sim, story);
         missions = std::make_unique<sandbox::story::MissionSystem>(*world.world);
@@ -2835,6 +2858,14 @@ int run(int argc, char** argv)
                                   sim.weather().setRegime(sandbox::weather::Regime(v), true);
                                   sim.weather().settleGround();
                               });
+                dev.addButton("WORLD", "Reveal the whole map", "Clears the pause map's fog of war everywhere (saved with the game).", [&] {
+                    if (mapUi)
+                        mapUi->fog().revealAll();
+                });
+                dev.addButton("WORLD", "Hide the map again", "Puts the fog of war back over everything but where you stand.", [&] {
+                    if (mapUi)
+                        mapUi->fog().clear();
+                });
                 dev.addButton("WORLD", "Thunderstorm on me", "A mature thunderstorm right overhead: heavy rain, lightning, a gust front.", [&] {
                     const glm::vec3 f = sim.player().feet();
                     sim.weather().spawnStorm({f.x, f.z}, sandbox::weather::CellKind::Thunderstorm, 0.8f);
@@ -3864,9 +3895,14 @@ int run(int argc, char** argv)
                 const glm::vec3 at = flying ? camera.position : sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
                 sandbox::map::MapLive here;
                 here.player = {at.x, at.z};
+                mapUi->setFogShown(settings.mapFog && !opt.mapNoFog);
+                mapUi->setTheme(sandbox::map::MapTheme(std::clamp(opt.mapTheme >= 0 ? opt.mapTheme : settings.mapColours, 0, 2)));
+                mapUi->setOpen3d(settings.map3dOpen);
                 mapUi->open(here);
                 if (opt.hasMapView && frame == opt.mapAt)
                     mapUi->setView({opt.mapView[0], opt.mapView[1]}, opt.mapView[2]);
+                if (frame == opt.mapAt && opt.map3d)
+                    mapUi->set3d(true);
                 window.setCursorCaptured(false);
                 window.setInputSuspended(true); // the game sees nothing while the map is up
             }
@@ -6413,14 +6449,31 @@ int run(int argc, char** argv)
                 mapIn.zoom = down(Key::E, Key::E) - down(Key::Q, Key::Q);
                 mapIn.waypointKey = window.rawPressed(key(Key::Enter));
                 mapIn.clearKey = window.rawPressed(key(Key::Backspace));
+                mapIn.rightDown = window.rawDown(redline::input::mouse(redline::MouseButton::Right));
+                mapIn.view3dKey = window.rawPressed(key(Key::V));
+                mapIn.recentreKey = window.rawPressed(key(Key::C));
+                mapIn.markerKey = window.rawPressed(key(Key::X));
+            }
+            // The pause map's frame: the clock, cash, the mission you're on.
+            live.hour = float(std::fmod(sim.body().clock(), 24.0));
+            live.cash = places->cash();
+            if (const auto* m = missions->current()) {
+                live.missionTitle = m->title;
+                live.missionGiver = m->giver;
+                live.objective = missions->objective();
             }
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
+            if (mapOpen && opt.mapAt >= 0 && frame >= opt.mapAt && frame < opt.mapAt + 4) {
+                if (opt.mapYaw != 0.0f)
+                    mapUi->setYaw(opt.mapYaw);
+                mapUi->settle(); // screenshots: the tilt and the rise where they end up
+            }
             mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud || dashNow);
         }
         {
             const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
             missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,
-                             (flying && !shotCam) || warming || !frontEnd.playing() || titleShot);
+                             (flying && !shotCam) || warming || !frontEnd.playing() || titleShot || mapOpen);
         }
         fightView.drawCurtain(sim, renderer, size, "SPACE");
         frontEnd.draw(renderer, size, true);

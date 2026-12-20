@@ -653,6 +653,9 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("SCREEN"));
         items.push_back(withReset(toggle("HUD", "Health bars, wanted stars, cash, compass, minimap, crosshair, ammo and the rest of the on-screen display.", &s.hud), true));
         items.push_back(withReset(toggle("Minimap 3D buildings", "Buildings stand up off the minimap, seen from above and behind you. Comma switches it while you play.", &s.minimap3d), false));
+        items.push_back(withReset(toggle("Map fog", "The pause map keeps land you haven't been near yet under a dark fog. Off: the whole state from the start.", &s.mapFog), true));
+        items.push_back(withReset(choice("Map colours", "The pause map's look: a bright street map, a paler one, or deep violet for night owls.", &s.mapColours, {"Day", "Pale", "Night"}), 0));
+        items.push_back(withReset(toggle("Open map in 3D", "The pause map opens tilted, with every building standing at its real height. V switches it on the map.", &s.map3dOpen), false));
         {
             int units = s.units == Units::Metric ? 0 : 1;
             MenuItem m = choice("Units", "Speeds and distances.", &units, {"Metric (km/h, m)", "Imperial (mph, ft)"});

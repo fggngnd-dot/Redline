@@ -70,6 +70,9 @@ struct GameSettings {
     // --- Gameplay ---
     bool hud = true;
     bool minimap3d = false;       // the minimap's buildings stand up in 3D (comma toggles)
+    bool mapFog = true;           // the pause map hides land Teo hasn't been near yet (map/MapFog.h)
+    int mapColours = 0;           // the pause map's colours: 0 day, 1 pale, 2 night (map/MapUi.h MapTheme)
+    bool map3dOpen = false;       // the pause map opens in 3D
     Units units = Units::Imperial;
     float cameraShake = 1.0f;     // weapon kick, impacts, blasts (camera/Trauma.h), cutscene camera sway
     int actionCameras = 2;        // 0 off, 1 rare, 2 on: short cinematic angles on big moments (camera/ActionBeats.h)
