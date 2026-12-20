@@ -781,7 +781,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ICE = 26;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 flat in float vNoSnow;    // 1: skinned (people): no snow from the ground's cover
@@ -1180,7 +1180,7 @@ void main()
     float across = abs(N.x) > 0.5 ? P.z : P.x;
     float wet = uWetness * (wall ? 0.35 : 1.0);
 
-    bool textured = vLayer >= 0 && uTexturesLoaded != 0 && vMaterial != MAT_TERRAIN;
+    bool textured = vLayer >= 0 && uTexturesLoaded != 0 && vMaterial != MAT_TERRAIN && vMaterial != MAT_ROCK;
     vec3 Ngeo = N; // before the normal map: skin's red light scatters past the fine bumps
     bool leaves = vMaterial == MAT_LEAVES;
     bool strands = vMaterial == MAT_STRANDS;
@@ -1197,7 +1197,11 @@ void main()
         roughness = clamp(arm.g * lp.z, 0.0, 1.0);
         metal = clamp(arm.b * lp.w, 0.0, 1.0);
         if (leaves || strands) {
-            if (arm.r < 0.5) discard; // the gaps between the leaves (or strands)
+            // The gaps between the leaves (or strands). Hair: dithered over a
+            // band of coverage (temporal AA blends it), so strand edges and
+            // thin tips go soft instead of a hard cut-out.
+            float cut = strands ? 0.22 + 0.56 * hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0) : 0.5;
+            if (arm.r < cut) discard;
             texAO = 1.0;
         }
         if (vMaterial == MAT_DECAL) {
@@ -1433,10 +1437,13 @@ void main()
         metal = 0.0;
         textured = false;
     } else if (vMaterial == MAT_TERRAIN) {
-        // Grass (or paving), rock and sand, blended per vertex; snow up high.
+        // Grass (or paving), rock and sand, blended per vertex by height (the
+        // rock's high points break through the grass first, sand fills the
+        // hollows), a floor of leaves and moss under the woods, snow up high.
         float rockW = clamp(vUV.y, 0.0, 1.0);
         float sandW = clamp(vRawColor.r, 0.0, 1.0);
         float lush = clamp(vRawColor.g, 0.0, 1.0);
+        float floorW = clamp(vRawColor.b, 0.0, 1.0);
         int layerPair = int(vUV.x + 0.5);
         int rockL = layerPair - (layerPair / 256) * 256, sandL = layerPair / 256;
         vec2 guv = P.xz;
@@ -1448,18 +1455,64 @@ void main()
             sampleSet(vLayer, guv, gA, gN, gM);
             sampleSet(rockL, ruv, rA, rN, rM);
             sampleSet(sandL, guv, sA, sN, sM);
+            // Cliffs: blend all three projections of the rock, so faces that
+            // turn between them don't smear or seam.
+            if (N.y < 0.9 && rockW > 0.02) {
+                vec3 bw = pow(abs(N), vec3(4.0));
+                bw /= bw.x + bw.y + bw.z;
+                vec3 aX, aY, aZ, mX, mY, mZ;
+                vec2 nT;
+                sampleSet(rockL, P.zy, aX, nT, mX);
+                sampleSet(rockL, P.xz, aY, nT, mY);
+                sampleSet(rockL, P.xy, aZ, nT, mZ);
+                rA = aX * bw.x + aY * bw.y + aZ * bw.z;
+                rM = mX * bw.x + mY * bw.y + mZ * bw.z;
+            }
             // A second, much larger repeat of the grass hides the tiling.
             vec3 big = texture(uAlbedoMaps, vec3(guv * uLayers[vLayer].x * 0.11, float(vLayer))).rgb;
             gA *= clamp(luminance(big) / max(luminance(gA), 0.02), 0.6, 1.5) * 0.5 + 0.5;
         }
+        float gLum = luminance(gA);
         // Dry or lush grass, and big patches of light and shade.
         // The grass photo is a leafy, autumn brown: keep its detail, but
         // colour it summer green (yellower where it's dry).
-        gA = mix(vec3(0.15, 0.17, 0.05), vec3(0.07, 0.15, 0.035), lush) * clamp(luminance(gA) / 0.2, 0.45, 1.7);
+        gA = mix(vec3(0.15, 0.17, 0.05), vec3(0.07, 0.15, 0.035), lush) * clamp(gLum / 0.2, 0.45, 1.7);
         gA *= 0.8 + 0.4 * valueNoise(P.xz * 0.011);
+        // The forest floor: brown leaf litter with green moss in the damp,
+        // patchy at the wood's edge.
+        float fw = floorW * smoothstep(0.2, 0.6, floorW + (valueNoise(P.xz * 0.09) - 0.5) * 0.7);
+        if (fw > 0.0) {
+            float moss = smoothstep(0.45, 0.8, valueNoise(P.xz * 0.23) * 0.7 + valueNoise(P.xz * 1.7) * 0.3);
+            vec3 litter = mix(vec3(0.12, 0.085, 0.052), vec3(0.06, 0.08, 0.035), moss) * clamp(gLum / 0.2, 0.55, 1.5);
+            litter *= 0.85 + 0.3 * valueNoise(P.xz * 0.6);
+            // From far off the floor between the (thinned) distant trees would
+            // read as bare earth: there it takes the canopy's shaded green.
+            litter = mix(litter, vec3(0.045, 0.06, 0.028), smoothstep(250.0, 700.0, length(P - uCameraPos)));
+            gA = mix(gA, litter, fw);
+            gM.g = mix(gM.g, 0.95, fw);
+        }
+        // Rocky ground is mottled by lichen and weather at a scale the photo can't hold,
+        // a far bigger repeat of the rock hides its tiling on the mountainsides,
+        // and steep faces show their bedding as faint level bands.
+        rA *= 0.82 + 0.36 * valueNoise(P.xz * 0.045 + P.y * 0.03);
+        if (uTexturesLoaded != 0 && vLayer >= 0) {
+            vec3 bigR = texture(uAlbedoMaps, vec3(ruv * uLayers[rockL].x * 0.09 + vec2(0.37, 0.11), float(rockL))).rgb;
+            rA *= clamp(luminance(bigR) / max(luminance(rA), 0.02), 0.6, 1.6) * 0.55 + 0.45;
+        }
+        rA *= 1.0 - 0.14 * (1.0 - smoothstep(0.55, 0.85, N.y)) * smoothstep(0.35, 0.9, sin(P.y * 0.55 + valueNoise(P.xz * 0.02) * 6.0) * 0.5 + 0.5);
         float edge = valueNoise(P.xz * 0.15) * 0.3 - 0.15;
         rockW = clamp(rockW + edge * step(0.02, rockW), 0.0, 1.0);
         float wS = sandW, wR = rockW * (1.0 - sandW), wG = (1.0 - rockW) * (1.0 - sandW);
+        // Height blend: the material standing proudest wins where they meet
+        // (the texture's ambient occlusion stands in for its height).
+        float hG = gM.r * 0.5 + 0.2, hR = rM.r * 0.7 + 0.25 * valueNoise(P.xz * 0.8), hS = sM.r * 0.35 + 0.1;
+        float bG = wG + hG * step(0.001, wG), bR = wR + hR * step(0.001, wR), bS = wS + hS * step(0.001, wS);
+        float top = max(bG, max(bR, bS)) - 0.22;
+        wG = max(bG - top, 0.0) * step(0.001, wG);
+        wR = max(bR - top, 0.0) * step(0.001, wR);
+        wS = max(bS - top, 0.0) * step(0.001, wS);
+        float wSum = max(wG + wR + wS, 1e-4);
+        wG /= wSum; wR /= wSum; wS /= wSum;
         albedo = gA * wG + rA * wR + sA * wS;
         vec2 nxy = gN * wG + rN * wR + sN * wS;
         vec3 arm = gM * wG + rM * wR + sM * wS;
@@ -1470,6 +1523,39 @@ void main()
         float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
         albedo = mix(albedo, vec3(0.86, 0.88, 0.92), snow);
         roughness = mix(roughness, 0.5, snow);
+        textured = false;
+    } else if (vMaterial == MAT_ROCK) {
+        // Stone: its texture projected from all three directions in the world
+        // (no stretching, no UVs), mottled by weather, lichen-spotted, mossy
+        // where it faces up (params.x = how mossy here), darker at its foot
+        // (vertex colour).
+        vec3 bw = pow(abs(N), vec3(4.0));
+        bw /= bw.x + bw.y + bw.z;
+        vec3 rA = vec3(0.32, 0.31, 0.29), rM = vec3(1.0, 0.85, 0.0);
+        vec2 rN = vec2(0.0);
+        bool topFace = abs(N.y) > max(abs(N.x), abs(N.z));
+        vec2 ruv = topFace ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
+        if (uTexturesLoaded != 0 && vLayer >= 0) {
+            vec3 aX, aY, aZ, mX, mY, mZ;
+            vec2 nX, nY, nZ;
+            sampleSet(vLayer, P.zy, aX, nX, mX);
+            sampleSet(vLayer, P.xz, aY, nY, mY);
+            sampleSet(vLayer, P.xy, aZ, nZ, mZ);
+            rA = aX * bw.x + aY * bw.y + aZ * bw.z;
+            rM = mX * bw.x + mY * bw.y + mZ * bw.z;
+            rN = topFace ? nY : (abs(N.x) > abs(N.z) ? nX : nZ);
+        }
+        rA *= 0.8 + 0.4 * valueNoise(P.xz * 0.35 + vec2(P.y * 0.5));
+        float lichen = smoothstep(0.64, 0.72, valueNoise(P.xz * 2.7 + vec2(P.y * 1.9, -P.y * 1.3)));
+        rA = mix(rA, vec3(0.46, 0.45, 0.36), lichen * 0.55);
+        float moss = smoothstep(0.35, 0.8, N.y + (valueNoise(P.xz * 0.9 + vec2(P.y)) - 0.5) * 0.6) * clamp(vDrawParams.x, 0.0, 1.0);
+        vec3 mossA = mix(vec3(0.05, 0.075, 0.025), vec3(0.1, 0.12, 0.04), valueNoise(P.xz * 3.1));
+        albedo = vAlbedo * mix(rA, mossA, moss);
+        texAO = mix(1.0, rM.r, 0.85);
+        roughness = mix(clamp(rM.g, 0.45, 1.0), 0.95, moss);
+        vec3 tn = vec3(rN * (1.0 - moss * 0.7), 0.0);
+        tn.z = sqrt(clamp(1.0 - dot(tn.xy, tn.xy), 0.0, 1.0));
+        N = perturbNormal(N, P, ruv, tn);
         textured = false;
     } else if (vMaterial == MAT_ASPHALT) {
         float n = valueNoise(P.xz * 0.35);

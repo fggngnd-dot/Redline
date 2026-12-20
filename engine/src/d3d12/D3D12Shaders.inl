@@ -72,6 +72,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), yzw spare
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -904,7 +905,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ICE = 26;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -936,9 +937,9 @@ void sampleSet(int layer, float2 uvMetres, out float3 albedo, out float2 nxy, ou
 {
     TextureLayerParams lp = gLayers[layer];
     float3 tc = float3(uvMetres * lp.uvScale, layer);
-    albedo = tAlbedo.Sample(sAniso, tc).rgb;
-    nxy = (tNormalMap.Sample(sAniso, tc).xy * 2.0 - 1.0) * lp.normalStrength;
-    arm = tArm.Sample(sAniso, tc).rgb;
+    albedo = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb;
+    nxy = (tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0) * lp.normalStrength;
+    arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
     arm.g *= lp.roughness;
 }
 
@@ -1327,7 +1328,7 @@ LitOut LitPS(LitVSOut i)
     float wet = gWetness * (wall ? 0.35 : 1.0);
 
     // --- Surface textures ---
-    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN;
+    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN && i.mat != MAT_ROCK;
     bool leaves = i.mat == MAT_LEAVES;
     bool strands = i.mat == MAT_STRANDS;
     float texDetail = 1.0;
@@ -1342,18 +1343,22 @@ LitOut LitPS(LitVSOut i)
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
         float3 tc = float3(tuv, i.layer);
-        float3 a = tAlbedo.Sample(sAniso, tc).rgb; // BC1 sRGB: already linear here
+        float3 a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb; // BC1 sRGB: already linear here
         albedo *= a;
-        float2 nxy = tNormalMap.Sample(sAniso, tc).xy * 2.0 - 1.0;
+        float2 nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, tuv, tn);
-        float3 arm = tArm.Sample(sAniso, tc).rgb;
+        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
         if (leaves || strands) {
-            if (arm.r < 0.5) discard; // the gaps between the leaves (or strands)
+            // The gaps between the leaves (or strands). Hair: dithered over a
+            // band of coverage (temporal AA blends it), so strand edges and
+            // thin tips go soft instead of a hard cut-out.
+            float cut = strands ? 0.22 + 0.56 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0) : 0.5;
+            if (arm.r < cut) discard;
             texAO = 1.0;
         }
         if (i.mat == MAT_DECAL) {
@@ -1579,10 +1584,13 @@ LitOut LitPS(LitVSOut i)
         metal = 0.0;
         textured = false;
     } else if (i.mat == MAT_TERRAIN) {
-        // Grass (or paving), rock and sand, blended per vertex; snow up high.
+        // Grass (or paving), rock and sand, blended per vertex by height (the
+        // rock's high points break through the grass first, sand fills the
+        // hollows), a floor of leaves and moss under the woods, snow up high.
         float rockW = saturate(i.uv.y);
         float sandW = saturate(i.rawColor.r);
         float lush = saturate(i.rawColor.g);
+        float floorW = saturate(i.rawColor.b);
         int layerPair = (int)(i.uv.x + 0.5);
         int rockL = layerPair % 256, sandL = layerPair / 256;
         float2 guv = P.xz;
@@ -1594,17 +1602,63 @@ LitOut LitPS(LitVSOut i)
             sampleSet(i.layer, guv, gA, gN, gM);
             sampleSet(rockL, ruv, rA, rN, rM);
             sampleSet(sandL, guv, sA, sN, sM);
+            // Cliffs: blend all three projections of the rock, so faces that
+            // turn between them don't smear or seam.
+            if (N.y < 0.9 && rockW > 0.02) {
+                float3 bw = pow(abs(N), 4.0);
+                bw /= bw.x + bw.y + bw.z;
+                float3 aX, aY, aZ, mX, mY, mZ;
+                float2 nT;
+                sampleSet(rockL, P.zy, aX, nT, mX);
+                sampleSet(rockL, P.xz, aY, nT, mY);
+                sampleSet(rockL, P.xy, aZ, nT, mZ);
+                rA = aX * bw.x + aY * bw.y + aZ * bw.z;
+                rM = mX * bw.x + mY * bw.y + mZ * bw.z;
+            }
             // A second, much larger repeat of the grass hides the tiling.
             float3 big = tAlbedo.Sample(sAniso, float3(guv * gLayers[i.layer].uvScale * 0.11, i.layer)).rgb;
             gA *= clamp(luminance(big) / max(luminance(gA), 0.02), 0.6, 1.5) * 0.5 + 0.5;
         }
+        float gLum = luminance(gA);
         // The grass photo is a leafy, autumn brown: keep its detail, but
         // colour it summer green (yellower where it's dry).
-        gA = lerp(float3(0.15, 0.17, 0.05), float3(0.07, 0.15, 0.035), lush) * clamp(luminance(gA) / 0.2, 0.45, 1.7);
+        gA = lerp(float3(0.15, 0.17, 0.05), float3(0.07, 0.15, 0.035), lush) * clamp(gLum / 0.2, 0.45, 1.7);
         gA *= 0.8 + 0.4 * valueNoise(P.xz * 0.011);
+        // The forest floor: brown leaf litter with green moss in the damp,
+        // patchy at the wood's edge.
+        float fw = floorW * smoothstep(0.2, 0.6, floorW + (valueNoise(P.xz * 0.09) - 0.5) * 0.7);
+        if (fw > 0.0) {
+            float moss = smoothstep(0.45, 0.8, valueNoise(P.xz * 0.23) * 0.7 + valueNoise(P.xz * 1.7) * 0.3);
+            float3 litter = lerp(float3(0.12, 0.085, 0.052), float3(0.06, 0.08, 0.035), moss) * clamp(gLum / 0.2, 0.55, 1.5);
+            litter *= 0.85 + 0.3 * valueNoise(P.xz * 0.6);
+            // From far off the floor between the (thinned) distant trees would
+            // read as bare earth: there it takes the canopy's shaded green.
+            litter = lerp(litter, float3(0.045, 0.06, 0.028), smoothstep(250.0, 700.0, length(P - gCameraPos)));
+            gA = lerp(gA, litter, fw);
+            gM.g = lerp(gM.g, 0.95, fw);
+        }
+        // Rocky ground is mottled by lichen and weather at a scale the photo can't hold,
+        // a far bigger repeat of the rock hides its tiling on the mountainsides,
+        // and steep faces show their bedding as faint level bands.
+        rA *= 0.82 + 0.36 * valueNoise(P.xz * 0.045 + P.y * 0.03);
+        if (gIndoorInfo.y > 0.5 && i.layer >= 0) {
+            float3 bigR = tAlbedo.Sample(sAniso, float3(ruv * gLayers[rockL].uvScale * 0.09 + float2(0.37, 0.11), rockL)).rgb;
+            rA *= clamp(luminance(bigR) / max(luminance(rA), 0.02), 0.6, 1.6) * 0.55 + 0.45;
+        }
+        rA *= 1.0 - 0.14 * (1.0 - smoothstep(0.55, 0.85, N.y)) * smoothstep(0.35, 0.9, sin(P.y * 0.55 + valueNoise(P.xz * 0.02) * 6.0) * 0.5 + 0.5);
         float edge = valueNoise(P.xz * 0.15) * 0.3 - 0.15;
         rockW = saturate(rockW + edge * step(0.02, rockW));
         float wS = sandW, wR = rockW * (1.0 - sandW), wG = (1.0 - rockW) * (1.0 - sandW);
+        // Height blend: the material standing proudest wins where they meet
+        // (the texture's ambient occlusion stands in for its height).
+        float hG = gM.r * 0.5 + 0.2, hR = rM.r * 0.7 + 0.25 * valueNoise(P.xz * 0.8), hS = sM.r * 0.35 + 0.1;
+        float bG = wG + hG * step(0.001, wG), bR = wR + hR * step(0.001, wR), bS = wS + hS * step(0.001, wS);
+        float top = max(bG, max(bR, bS)) - 0.22;
+        wG = max(bG - top, 0.0) * step(0.001, wG);
+        wR = max(bR - top, 0.0) * step(0.001, wR);
+        wS = max(bS - top, 0.0) * step(0.001, wS);
+        float wSum = max(wG + wR + wS, 1e-4);
+        wG /= wSum; wR /= wSum; wS /= wSum;
         albedo = gA * wG + rA * wR + sA * wS;
         float2 nxy = gN * wG + rN * wR + sN * wS;
         float3 arm = gM * wG + rM * wR + sM * wS;
@@ -1615,6 +1669,39 @@ LitOut LitPS(LitVSOut i)
         float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
         albedo = lerp(albedo, float3(0.86, 0.88, 0.92), snow);
         roughness = lerp(roughness, 0.5, snow);
+        textured = false;
+    } else if (i.mat == MAT_ROCK) {
+        // Stone: its texture projected from all three directions in the world
+        // (no stretching, no UVs), mottled by weather, lichen-spotted, mossy
+        // where it faces up (params.x = how mossy here), darker at its foot
+        // (vertex colour).
+        float3 bw = pow(abs(N), 4.0);
+        bw /= bw.x + bw.y + bw.z;
+        float3 rA = float3(0.32, 0.31, 0.29), rM = float3(1.0, 0.85, 0.0);
+        float2 rN = float2(0.0, 0.0);
+        bool topFace = abs(N.y) > max(abs(N.x), abs(N.z));
+        float2 ruv = topFace ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
+        if (gIndoorInfo.y > 0.5 && i.layer >= 0) {
+            float3 aX, aY, aZ, mX, mY, mZ;
+            float2 nX, nY, nZ;
+            sampleSet(i.layer, P.zy, aX, nX, mX);
+            sampleSet(i.layer, P.xz, aY, nY, mY);
+            sampleSet(i.layer, P.xy, aZ, nZ, mZ);
+            rA = aX * bw.x + aY * bw.y + aZ * bw.z;
+            rM = mX * bw.x + mY * bw.y + mZ * bw.z;
+            rN = topFace ? nY : (abs(N.x) > abs(N.z) ? nX : nZ);
+        }
+        rA *= 0.8 + 0.4 * valueNoise(P.xz * 0.35 + (P.y * 0.5).xx);
+        float lichen = smoothstep(0.64, 0.72, valueNoise(P.xz * 2.7 + float2(P.y * 1.9, -P.y * 1.3)));
+        rA = lerp(rA, float3(0.46, 0.45, 0.36), lichen * 0.55);
+        float moss = smoothstep(0.35, 0.8, N.y + (valueNoise(P.xz * 0.9 + P.yy) - 0.5) * 0.6) * saturate(drawParams.x);
+        float3 mossA = lerp(float3(0.05, 0.075, 0.025), float3(0.1, 0.12, 0.04), valueNoise(P.xz * 3.1));
+        albedo = i.albedo * lerp(rA, mossA, moss);
+        texAO = lerp(1.0, rM.r, 0.85);
+        roughness = lerp(clamp(rM.g, 0.45, 1.0), 0.95, moss);
+        float3 tn = float3(rN * (1.0 - moss * 0.7), 0.0);
+        tn.z = sqrt(clamp(1.0 - dot(tn.xy, tn.xy), 0.0, 1.0));
+        N = perturbNormal(N, P, ruv, tn);
         textured = false;
     } else if (i.mat == MAT_ASPHALT) {
         float n = valueNoise(P.xz * 0.35);
@@ -2327,7 +2414,9 @@ float dofCoc(float depth, float2 uv)
 float4 DofPS(FullscreenOut i) : SV_Target
 {
     int3 px = int3(i.pos.xy, 0);
-    float depthC = tSrc1.Load(px).r;
+    // Depth by UV, not pixel: after DLSS this pass runs at the window's size
+    // while depth stays at the render size.
+    float depthC = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
     float centreCoc = dofCoc(depthC, i.uv);
     float3 sum = tSrc0.Load(px).rgb;
     float total = 1.0;
@@ -2354,10 +2443,12 @@ float4 DofPS(FullscreenOut i) : SV_Target
 // motion covers it (a cheap form of McGuire et al. 2012), with nearer
 // surfaces winning. t0 = HDR scene, t1 = depth, t2 = motion (uv per frame;
 // zero on the sky, which follows the camera's turn instead).
-float2 motionAt(int3 px, float2 uv, float depth)
+// (By UV, not pixel: after DLSS this runs at the window's size, depth and
+// motion stay at the render size.)
+float2 motionAt(float2 uv, float depth)
 {
     if (depth > 0.0)
-        return tSrc2.Load(px).rg;
+        return tSrc2.SampleLevel(sPoint, uv, 0).rg;
     float4 prev = mul(gPrevViewProj, float4(normalize(relFromDepth(uv, 1.0)), 0.0));
     float4 cur = mul(gViewProjNoJitter, float4(normalize(relFromDepth(uv, 1.0)), 0.0));
     return (cur.xy / cur.w - prev.xy / prev.w) * float2(0.5, -0.5);
@@ -2366,8 +2457,8 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
 {
     int3 px = int3(i.pos.xy, 0);
     float3 centre = tSrc0.Load(px).rgb;
-    float depthC = tSrc1.Load(px).r;
-    float2 v = motionAt(px, i.uv, depthC) * gScreenSize * gCamera.x; // pixels the shutter sees
+    float depthC = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
+    float2 v = motionAt(i.uv, depthC) * gScreenSize * gCamera.x; // pixels the shutter sees
     float len = length(v);
     if (len < 0.5 || gCamera.z < 0.5)
         return float4(centre, 1.0);
@@ -2381,9 +2472,8 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
     [unroll] for (int k = 0; k < 12; ++k) {
         float t = ((k + 0.5 + jitter) / 12.0) - 0.5; // -0.5 .. 0.5 along the motion
         float2 uv = i.uv + v * t * gInvScreenSize;
-        int3 sp = int3(uv * gScreenSize, 0);
-        float depthS = tSrc1.Load(sp).r;
-        float lenS = length(motionAt(sp, uv, depthS) * gScreenSize * gCamera.x);
+        float depthS = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        float lenS = length(motionAt(uv, depthS) * gScreenSize * gCamera.x);
         float d = abs(t) * len;
         float front = saturate((depthS - depthC) * 4000.0 + 0.5); // reversed Z: bigger = nearer
         float w = front * saturate(1.0 - d / max(lenS, 1e-3) + 0.5) + (1.0 - front) * saturate(1.0 - d / len + 0.5);
@@ -2391,6 +2481,23 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
         total += w;
     }
     return float4(sum / total, 1.0);
+}
+
+// DLSS's motion vectors (Streamline.h): for every pixel, where it was last
+// frame minus where it is now, in UV units (y down), the sky's included
+// (from the camera's turn; the scene pass leaves it at zero). Render size.
+// t1 = depth, t2 = motion.
+float4 DlssMotionPS(FullscreenOut i) : SV_Target
+{
+    float depth = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
+    return float4(-motionAt(i.uv, depth), 0.0, 1.0);
+}
+
+// A plain bilinear stretch of t0 over this target: DLSS's stand-in when it
+// is emulated (REDLINE_DLSS_EMULATE, CI) or has just failed.
+float4 StretchPS(FullscreenOut i) : SV_Target
+{
+    return float4(tSrc0.SampleLevel(sLinear, i.uv, 0).rgb, 1.0);
 }
 
 // Auto exposure, 1: the brightness of 32 x 16 patches of the screen, each

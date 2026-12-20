@@ -56,6 +56,9 @@ enum class Material : uint32_t {
                   // uv.x = thickness (m); uv.y = 0 the top, 1 a broken edge, 2 a pancake
     Eye = 24,     // an eyeball: its texture (sclera, iris, pupil) under a wet, mirror-smooth cornea
                   // that catches the sky and lights. Colour darkens it where the lids shade it
+    Rock = 25,    // natural stone (boulders, crags, scree): its texture set projected from all three
+                  // directions in the world (no UVs; for things that don't move), lichen-spotted,
+                  // mossy on top by MeshInstance params.x (0..1). Colour multiplies it
 };
 
 // One corner of a triangle. 52 bytes.
@@ -141,6 +144,15 @@ public:
 // Every Mesh made after that goes to it. Meshes must be made and destroyed
 // on the main thread, while the renderer exists.
 void setMeshUploader(MeshUploader* uploader);
+
+// Meshes put on the graphics card since the last call, and how big they were:
+// the hitch detector names first-use work with it (a mesh built and uploaded
+// in the middle of play is a common cause of a stutter).
+struct UploadCounters {
+    uint32_t meshes = 0;
+    uint64_t bytes = 0;
+};
+UploadCounters takeUploadCounters();
 
 // Geometry stored on the GPU, ready to draw.
 class Mesh {

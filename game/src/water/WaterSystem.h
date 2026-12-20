@@ -34,7 +34,7 @@ struct WaterGeography {
     // 0..1 of the surface iced over (winter S5): waves die under the ice and
     // don't build over it. Optional.
     std::function<float(glm::vec2)> iceCover;
-    float halfSize = 7488.0f; // the map spans -halfSize .. +halfSize; beyond is open ocean
+    float halfSize = 9984.0f; // the map spans -halfSize .. +halfSize; beyond is open ocean
     float stillLevel = -1.0f; // the still water surface (Island kWaterLevel)
 };
 

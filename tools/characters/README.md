@@ -118,3 +118,29 @@ fibrous iris (`CharacterLook::iris`) with a lighter ring round the pupil and
 a dark limbal ring, a white that goes pink toward the corners, the lids'
 shadow, and a wet cornea that mirrors the sky. Both renderers match
 (GLShaders.inl, D3D12Shaders.inl).
+
+## Hair groom (hair cards and brows)
+
+    python3 tools/characters/build_groom.py --spec tools/characters/teo.json \
+        --mpfb /tmp/mpfb2/src/mpfb/data \
+        --weights out/build/unix-release/bin/assets/human/default_weights.mhw \
+        --out assets/characters/teo [--preview /tmp/groom.png]
+
+No Blender needed (numpy, scipy, Pillow; a few seconds). `--preview` renders a
+check image with Cycles if bpy is installed. The cut comes from the spec's
+optional `"groom"` block (lengths in metres: top, front, crown, side_top,
+side_low, nape; lift, messy; cards, brow_cards, flyaways). Teo's default is a
+textured crop: 6-7 cm on top pushed forward, a taper fade down the sides and
+back.
+
+It grows clumps from the scalp (inside a real hairline: temples, sideburns,
+tapered nape, the ears left clear), strand cards that follow their clump with
+tips drawn together, in layers (a dense dark base that hides the scalp, a mid
+layer, clumped top pieces, a few flyaways), plus brows hair by hair, each
+riding on a skin vertex the brow's expression units move. The atlas
+(`hair_albedo/normal/arm.jpg`, 2048 px, eight cells drawn strand by strand)
+is grey and tinted by the character's hair colour in the game; ARM red is
+coverage, which the shader dithers for soft strand edges. In the game the
+groom replaces the runtime hair (`CharacterLook::groom`, off for a new cut),
+the scalp is painted only where its hairs grow, and the cards follow the
+same hair guides as before (wind, rain, motion: HairSim).

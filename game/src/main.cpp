@@ -57,6 +57,8 @@
 
 #include "CarAudio.h"
 #include "WorldAudio.h"
+#include "acoustics/SceneAcoustics.h"
+#include "weather/WeatherSystem.h"
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
@@ -103,6 +105,8 @@
 #include "Grass.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
+#include "trees/Rocks.h"
+#include "trees/Undergrowth.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "HairSim.h"
@@ -391,6 +395,8 @@ bool writeRadioDemo(const std::string& path)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
+//   --acoustics-demo FILE.wav  write the 3D sound demo (siren passing, steps circling, a shot behind a wall), then quit
+//   --acoustics-demo-phones FILE.wav  the same through the headphone head model
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
 //   --aim                      hold the aim button
@@ -575,6 +581,7 @@ struct Options {
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
     bool rayTracing = false;           // --ray-tracing (ray-traced AO, Direct3D 12 + DXR only)
@@ -595,6 +602,8 @@ struct Options {
     bool mute = false;
     std::string audioDemo;
     std::string gunAudioDemo;
+    std::string acousticsDemo;
+    bool acousticsDemoPhones = false;
     std::string radioDemo;
     bool radio = true;
     bool subtitles = false;
@@ -843,6 +852,13 @@ Options parseOptions(int argc, char** argv)
             o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--dlss") && i + 1 < argc) {
+            static const char* const names[] = {"off", "dlaa", "quality", "balanced", "performance", "ultra"};
+            const char* v = argv[++i];
+            o.dlss = std::clamp(int(std::strtol(v, nullptr, 10)), 0, 5);
+            for (int m = 0; m < 6; ++m)
+                if (!std::strcmp(v, names[m]))
+                    o.dlss = m;
         } else if (!std::strcmp(argv[i], "--rain") && i + 1 < argc) {
             o.rain = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
             o.wet = o.rain > 0.0f;
@@ -903,6 +919,9 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
+        } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones")) && i + 1 < argc) {
+            o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
+            o.acousticsDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--gun-audio-demo") && i + 1 < argc) {
             o.gunAudioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--weapon") && i + 1 < argc) {
@@ -1443,6 +1462,11 @@ int run(int argc, char** argv)
         redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
         return ok ? 0 : 1;
     }
+    if (!opt.acousticsDemo.empty()) {
+        const bool ok = sandbox::renderAcousticsDemo(opt.acousticsDemo, opt.acousticsDemoPhones);
+        redline::log::info(ok ? "Wrote " + opt.acousticsDemo : "Could not write " + opt.acousticsDemo);
+        return ok ? 0 : 1;
+    }
     if (!opt.gunAudioDemo.empty()) {
         const bool ok = sandbox::combat::renderGunAudioDemo(opt.gunAudioDemo);
         redline::log::info(ok ? "Wrote " + opt.gunAudioDemo : "Could not write " + opt.gunAudioDemo);
@@ -1562,6 +1586,8 @@ int run(int argc, char** argv)
     sandbox::GrassField grass;
     // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
     sandbox::trees::TreeField trees;
+    sandbox::trees::UndergrowthField undergrowth; // ferns, shrubs, saplings, fallen leaves
+    sandbox::trees::RockField rocks;              // boulders, slabs, crags, scree
     sandbox::ClutterField clutter;
 
     uint64_t seed = opt.seed;
@@ -1815,6 +1841,9 @@ int run(int argc, char** argv)
         audio = std::make_unique<redline::audio::AudioDevice>(false);
     else
         audio = std::make_unique<redline::audio::AudioDevice>();
+    // How sounds reach the ears: direction, the air, walls in the way (acoustics/SceneAcoustics.h).
+    sandbox::SceneAcoustics sceneAcoustics;
+    sceneAcoustics.makeCurrent();
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
@@ -2155,6 +2184,7 @@ int run(int argc, char** argv)
         renderer.motionBlur = renderer.motionBlurStrength > 0.0f;
         renderer.lensEffects = settings.lensEffects && opt.lens;
         renderer.renderScale = opt.renderScale > 0.0f ? opt.renderScale : renderScaleFor(settings.renderScale);
+        renderer.dlssMode = opt.dlss >= 0 ? opt.dlss : settings.dlss;
         {
             static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
             const bool on = settings.volumetricLight && opt.volumetrics;
@@ -3110,6 +3140,15 @@ int run(int argc, char** argv)
                 }
                 out.push_back(gpu);
             }
+            // Which upscaler drew the picture, from what size to what size (and why not DLSS, if not).
+            if (rs.renderWidth > 0) {
+                char v[200];
+                std::snprintf(v, sizeof v, "Upscaler: %s, %dx%d -> %dx%d%s%s", rs.upscaler, rs.renderWidth,
+                              rs.renderHeight, rs.outputWidth, rs.outputHeight,
+                              renderer.dlssSupported ? "" : "  (DLSS: ",
+                              renderer.dlssSupported ? "" : (renderer.dlssStatus + ")").c_str());
+                out.push_back(v);
+            }
             return out;
         };
     }
@@ -3346,9 +3385,12 @@ int run(int argc, char** argv)
         frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
     }
 
-    // Frames slower than this are logged with their CPU breakdown (REDLINE_HITCH_MS overrides).
+    // Frames slower than this are logged with their CPU breakdown and any
+    // first-use work (REDLINE_HITCH_MS overrides; 50 ms = a frame at 20 FPS,
+    // which anyone notices at 60).
     const float hitchMs = std::getenv("REDLINE_HITCH_MS") ? float(std::atof(std::getenv("REDLINE_HITCH_MS")))
-                                                         : (testRun ? 1e9f : 150.0f);
+                                                         : (testRun ? 1e9f : 50.0f);
+    redline::UploadCounters secondUploads; // for live stats, summed over each second
     while (window.isOpen()) {
         if (handlingWatch.changed(window.time()))
             reloadHandlingNow();
@@ -3370,18 +3412,38 @@ int run(int argc, char** argv)
             benchPath.restart();
             flying = true;
         }
-        if (frame > 2 && rawDt > hitchMs * 0.001f) {
-            // A hitch: say what the frame was spent on (log + live stats), so a
-            // stutter on a real PC can be traced to its cause.
-            std::string what = "hitch " + std::to_string(int(rawDt * 1000.0f)) + " ms:";
+        // Meshes put on the GPU during the frame just measured (first-use work).
+        const redline::UploadCounters frameUploads = redline::takeUploadCounters();
+        secondUploads.meshes += frameUploads.meshes;
+        secondUploads.bytes += frameUploads.bytes;
+        benchReport.uploads(frameUploads.meshes, frameUploads.bytes);
+        const bool liveHitch = frame > 2 && rawDt > hitchMs * 0.001f;
+        const bool benchHitch = benchReport.isHitch(rawDt * 1000.0f);
+        if (liveHitch || benchHitch) {
+            // A hitch: say what the frame was spent on (log + live stats +
+            // benchmark report), so a stutter on a real PC can be traced to its cause.
+            std::string cause;
             int listed = 0;
             for (const redline::profile::Section& s : redline::profile::lastFrame()) {
                 if (s.ms < 2.0f || listed == 6)
                     break;
-                what += std::string(listed++ ? ", " : " ") + s.name + " " + std::to_string(int(s.ms + 0.5f));
+                cause += std::string(listed++ ? ", " : "") + s.name + " " + std::to_string(int(s.ms + 0.5f));
             }
-            redline::log::info(what.c_str());
-            liveStats.mark(now, what);
+            if (frameUploads.meshes > 0) {
+                char up[96];
+                std::snprintf(up, sizeof up, "%s%u new meshes (%.1f MB)", cause.empty() ? "" : "; ", frameUploads.meshes,
+                              double(frameUploads.bytes) / (1024.0 * 1024.0));
+                cause += up;
+            }
+            if (cause.empty())
+                cause = "no CPU section over 2 ms (GPU, driver or the OS)";
+            if (benchHitch)
+                benchReport.hitch(rawDt * 1000.0f, cause);
+            if (liveHitch) {
+                const std::string what = "hitch " + std::to_string(int(rawDt * 1000.0f)) + " ms: " + cause;
+                redline::log::info(what.c_str());
+                liveStats.mark(now, what);
+            }
         }
         if (frame > 2) {
             worstFrameMs = std::max(worstFrameMs, rawDt * 1000.0f);
@@ -3512,6 +3574,8 @@ int run(int argc, char** argv)
             streetPropCache.clear();
             grass.clear();
             trees.clear();
+            undergrowth.clear();
+            rocks.clear();
             clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
@@ -4643,6 +4707,17 @@ int run(int argc, char** argv)
         const glm::vec3 viewFwd = cinematic ? cinema.forward() : playFwd;
         liveCamera = viewPos;
         liveForward = viewFwd;
+        // Where every sound this frame is heard from: the camera's ears, the air
+        // (temperature and how damp it is) and what stands in the way (acoustics/SceneAcoustics.h).
+        {
+            const sandbox::weather::WeatherHere air = sim.weather().at(viewPos);
+            // No humidity in the weather model yet: damp in rain and fog, drier in the cold.
+            const float humidity = std::clamp(55.0f + 40.0f * std::min(1.0f, air.rainRate / 4.0f) + 40.0f * air.fog -
+                                                  std::max(0.0f, -air.temperature) * 1.0f,
+                                              20.0f, 100.0f);
+            sceneAcoustics.update(viewPos, viewFwd, glm::vec3(0.0f, 1.0f, 0.0f), air.temperature, humidity, &sim.physics(),
+                                  world.world.get(), paused ? 0.0f : dt);
+        }
 
         // Weapons: effects, sounds, and the recoil kick for the camera.
         std::vector<sandbox::CarTyreEvent> tyreEventsThisFrame; // bursts, shreds, kerb trips (seen here, heard below)
@@ -5333,12 +5408,21 @@ int run(int argc, char** argv)
                     movers.push_back({car->vehicle->state().position, car->vehicle->state().velocity, 1.1f});
             trees.bump(*world.world, movers, environment.time);
             trees.draw(*world.world, streamer, viewPos, instances, environment.time, forcedWind);
+            undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
+            undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+            undergrowth.draw(viewPos, instances, environment.time, forcedWind);
+            rocks.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
+            rocks.draw(viewPos, instances);
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
             if (treeLog && frame % 30 == 0) {
                 const auto& ts = trees.stats();
                 std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu, far chunks %zu (%zu tris), shaking %zu\n",
                             frame, ts.blocks, ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks, ts.farChunks,
                             ts.farTriangles, ts.shaking);
+                const auto& us = undergrowth.stats();
+                std::printf("undergrowth: %zu blocks, %zu plants, %zu drawn\n", us.blocks, us.plants, us.drawn);
+                const auto& rs = rocks.stats();
+                std::printf("rocks: %zu blocks, %zu rocks, %zu drawn (%zu crags), %zu cliff faces\n", rs.blocks, rs.rocks, rs.drawn, rs.crags, rs.cliffs);
             }
         }
         if (opt.clutter) {
@@ -5891,6 +5975,9 @@ int run(int argc, char** argv)
                 w.headingDeg += 360.0f;
             w.stressTest = stressName;
             w.stressSeconds = stressName.empty() ? 0.0f : float(now - stressStart);
+            w.meshesUploaded = secondUploads.meshes;
+            w.uploadMegabytes = float(double(secondUploads.bytes) / (1024.0 * 1024.0));
+            secondUploads = {};
             liveStats.write(now, renderer.stats(), w);
         }
         // Frame rate limit (settings).

@@ -266,7 +266,9 @@ redline::MeshData clutterCell(const World& w, int cx, int cz, int* pieces)
     MeshBuilder mb;
     const float cell = ClutterField::kCell;
     const glm::vec2 lo = w.origin() + glm::vec2(float(cx), float(cz)) * cell;
-    Random r(mixHash(mixHash(w.settings().seed, uint64_t(int64_t(cx)) + 77777), uint64_t(int64_t(cz)) + 31337));
+    // Seeded by the cell's number in the 15 km world (Random.h legacyBlock).
+    const int shift = int(std::lround(kLegacyBlockShift * 78.0f / cell));
+    Random r(mixHash(mixHash(w.settings().seed, uint64_t(int64_t(cx - shift)) + 77777), uint64_t(int64_t(cz - shift)) + 31337));
     const float litter = litterAmount(w, lo + glm::vec2(cell * 0.5f));
     // Tries scatter over the cell; most land nowhere useful (roads, roofs, yards).
     const int tries = 170;
