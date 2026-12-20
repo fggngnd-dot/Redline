@@ -2,6 +2,7 @@
 
 #include <ostream>
 #include "interiors/Furnish.h"
+#include "interiors/Business.h"
 
 #include "Random.h"
 #include "Surfaces.h"
@@ -290,6 +291,8 @@ std::string InteriorSystem::whereText() const
         return "";
     const Room& r = pp->plan.rooms[size_t(m_room)];
     std::string s;
+    if (r.kind == RoomKind::ShopFloor)
+        return businessName(pp->plan, r.unit) + " (" + businessKind(businessFor(pp->plan, r.unit)) + ")";
     if (r.unit >= 0 && size_t(r.unit) < pp->plan.units.size())
         s = pp->plan.units[size_t(r.unit)].label + ", ";
     return s + roomName(r.kind);

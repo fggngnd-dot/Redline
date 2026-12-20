@@ -119,6 +119,7 @@
 #include "wild/WildCountry.h"
 #include "wildlife/Species.h"
 #include "places/Furniture.h"
+#include "interiors/Business.h"
 #include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
 #include "places/PlaceArt.h"
@@ -3165,6 +3166,9 @@ int run(int argc, char** argv)
                               sandbox::interiors::roomName(r.kind), double(r.r.width()), double(r.r.depth()), double(w.x),
                               double(w.y), double(w.z));
                 redline::log::info(where);
+                if (r.kind == sandbox::interiors::RoomKind::ShopFloor)
+                    redline::log::info("    " + sandbox::interiors::businessName(pp.plan, r.unit) + ", a " +
+                                       sandbox::interiors::businessKind(sandbox::interiors::businessFor(pp.plan, r.unit)));
             }
             // What's in the floor asked for (the camera wants to see it).
             for (const sandbox::interiors::Piece& pc : sandbox::interiors::furnishPlan(pp.plan, pp.lotSeed)) {

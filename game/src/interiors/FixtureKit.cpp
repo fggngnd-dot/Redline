@@ -1,4 +1,5 @@
 #include "interiors/FixtureKit.h"
+#include "interiors/Business.h"
 
 #include "Random.h"
 #include "buildings/Catalog.h"
@@ -264,11 +265,21 @@ void roomLights(const FloorPlan& plan, int ri, std::vector<KitPart>& out)
     case RoomKind::LightCourt:
     case RoomKind::LiftShaft:
         return;
+    case RoomKind::ShopFloor:
+        // Somewhere you sit, get your hair cut or browse clothes: warm pendants, not office panels.
+        switch (businessFor(plan, room.unit)) {
+        case Business::Tavern:
+        case Business::Diner:
+        case Business::Pizzeria:
+        case Business::Bakery:
+        case Business::Barber:
+        case Business::Boutique: grid(Kit::LightPendant, 2.2f); return;
+        default: grid(Kit::LightTroffer, 2.4f); return;
+        }
     case RoomKind::OpenOffice:
     case RoomKind::Office:
     case RoomKind::Meeting:
     case RoomKind::Breakroom:
-    case RoomKind::ShopFloor:
     case RoomKind::BackOffice:
     case RoomKind::Washroom:
     case RoomKind::Lobby:

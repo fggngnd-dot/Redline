@@ -1,4 +1,5 @@
 #include "interiors/Clutter.h"
+#include "interiors/Business.h"
 
 #include "Random.h"
 
@@ -262,6 +263,13 @@ private:
                 case FurnitureId::Ottoman: addPiece(int(i), Surface::Side, h, 0.08f); break;
                 default: break;
                 }
+            } else if (pc.fixture == Fixture::Counter) {
+                addPiece(int(i), Surface::Counter, pc.height, 0.04f);
+                Surface& s = surfaces.back();
+                s.clearance = 2.0f;
+                s.used.push_back(footprint(s.local(0.075f, 0.0f), s.f, {0.72f, s.d + 0.1f})); // the till
+            } else if (pc.fixture == Fixture::WallShelf && pc.height <= 1.2f) {
+                addPiece(int(i), Surface::Dresser, pc.height, 0.03f);
             } else if (pc.fixture == Fixture::TvStand) {
                 addPiece(int(i), Surface::TvTop, kTvStandTop, 0.03f);
             }
@@ -656,6 +664,7 @@ private:
         case RoomKind::Workshop: workshop(); break;
         case RoomKind::StockRoom:
         case RoomKind::Warehouse: storage(); break;
+        case RoomKind::ShopFloor: shop(); break;
         default: break;
         }
     }
@@ -1159,6 +1168,119 @@ private:
         hangAny(Prop::ArtPoster, 1.3f);
         floorAt(Prop::CardboardBoxes, corner());
         floorAt(Prop::TrashCan, doorPoint(), 99.0f);
+    }
+
+    // Plates at every seat round the room's tables.
+    void setTables(float chance)
+    {
+        for (Surface* s : surfacesIn(ri, {Surface::Dining})) {
+            if (!rng.chance(chance)) {
+                scatter(*s, rng.chance(0.5f) ? Prop::Mug : Prop::VaseFlowers, Middle, kPi);
+                continue;
+            }
+            for (int i : byRoom[size_t(ri)]) {
+                const Piece& ch = pieces[size_t(i)];
+                if (!pieceTucks(ch) || glm::length(ch.at - s->c) > 1.2f)
+                    continue;
+                const glm::vec2 to = glm::normalize(ch.at - s->c);
+                const glm::vec2 rt{s->f.y, -s->f.x};
+                const float x = glm::dot(to, rt), z = glm::dot(to, s->f);
+                const float turn = std::round(std::atan2(x, z) / (kPi * 0.5f)) * (kPi * 0.5f);
+                put(*s, Prop::PlateSetting, x * std::max(0.0f, s->w * 0.5f - 0.17f), z * std::max(0.0f, s->d * 0.5f - 0.17f), turn);
+            }
+        }
+    }
+
+    void shop()
+    {
+        const Business biz = businessFor(p, p.rooms[size_t(ri)].unit);
+        auto counters = surfacesIn(ri, {Surface::Counter});
+        auto onCounter = [&](Prop pr, Where w, float jit) {
+            for (Surface* s : counters)
+                if (scatter(*s, pr, w, jit))
+                    return true;
+            return false;
+        };
+        switch (biz) {
+        case Business::Tavern:
+            for (int k = 0; k < 4; ++k)
+                onCounter(pick({Prop::BeerCans, Prop::WineBottle, Prop::Mug, Prop::Ashtray}), Anywhere, kPi);
+            for (Surface* s : surfacesIn(ri, {Surface::Dining})) {
+                scatter(*s, rng.chance(0.6f) ? Prop::BeerCans : Prop::WineBottle, Anywhere, kPi);
+                if (rng.chance(0.5f))
+                    scatter(*s, Prop::Candles, Middle, 0.3f);
+            }
+            hangAny(Prop::ArtPoster, 1.4f, 0.3f, false);
+            hangAny(Prop::ArtPoster, 1.4f, 0.7f, false);
+            hangAny(Prop::WallClock, 1.9f, 0.5f, false);
+            floorAt(Prop::TrashCan, doorPoint(), 99.0f);
+            break;
+        case Business::Diner:
+        case Business::Pizzeria:
+        case Business::Bakery:
+            onCounter(Prop::CoffeeMaker, Back, 0.1f);
+            onCounter(biz == Business::Pizzeria ? Prop::PizzaBox : Prop::FruitBowl, Anywhere, 0.3f);
+            onCounter(Prop::Mug, Anywhere, kPi);
+            onCounter(Prop::PaperTowel, Back, kPi);
+            if (biz == Business::Pizzeria)
+                onCounter(Prop::PizzaBox, Anywhere, 0.3f);
+            if (biz == Business::Bakery) {
+                onCounter(Prop::Canisters, Back, 0.1f);
+                onCounter(Prop::CuttingBoard, Anywhere, 0.2f);
+            }
+            setTables(biz == Business::Diner ? 0.8f : 0.4f);
+            hangAny(art(), 1.4f, 0.3f, false);
+            hangAny(Prop::Calendar, 1.3f, 0.8f, false);
+            floorAt(Prop::TrashCan, doorPoint(), 99.0f);
+            break;
+        case Business::Barber:
+            for (Surface* s : surfacesIn(ri, {Surface::Dresser})) {
+                for (int k = 0; k < 3; ++k)
+                    scatter(*s, pick({Prop::Shampoo, Prop::Towels, Prop::ToothbrushCup}), Anywhere, 0.3f);
+                // A mirror over the shelf at each chair.
+                const int side = sideOf(pieces[size_t(s->on)]);
+                if (side >= 0)
+                    for (float t = 0.15f; t < 0.9f; t += 0.3f)
+                        hang(Prop::MirrorRound, side, t, 1.25f);
+            }
+            hangAny(Prop::ArtPoster, 1.4f, 0.5f, false);
+            floorAt(Prop::TrashCan, doorPoint(), 99.0f);
+            break;
+        case Business::Laundromat:
+            for (Surface* s : surfacesIn(ri, {Surface::Washer}))
+                if (rng.chance(0.35f))
+                    scatter(*s, pick({Prop::Towels, Prop::ThrowBlanket, Prop::Shampoo, Prop::Magazines}), Anywhere, 0.3f);
+            for (Surface* s : surfacesIn(ri, {Surface::Coffee, Surface::Dining}))
+                for (int k = 0; k < 3; ++k)
+                    scatter(*s, pick({Prop::Towels, Prop::ThrowBlanket, Prop::Magazines}), Anywhere, 0.5f);
+            for (int k = 0; k < 3; ++k)
+                floorAt(Prop::LaundryBasket, rules.in.centre(), 99.0f);
+            hangAny(Prop::WallClock, 1.9f, 0.5f, false);
+            hangAny(Prop::Calendar, 1.3f, 0.2f, false);
+            break;
+        case Business::Boutique:
+            onCounter(Prop::VaseFlowers, Anywhere, 0.3f);
+            onCounter(Prop::PictureFrame, Anywhere, 0.4f);
+            hangAny(Prop::MirrorRound, 1.0f, 0.5f, false);
+            hangAny(Prop::ArtGrid, 1.4f, 0.3f, false);
+            hangAny(Prop::ArtBlocks, 1.4f, 0.7f, false);
+            break;
+        case Business::Pawn:
+            for (int k = 0; k < 3; ++k)
+                onCounter(pick({Prop::Watch, Prop::JewelryBox, Prop::Phone, Prop::Laptop}), Anywhere, 0.6f);
+            floorAt(Prop::Guitar, corner(), 99.0f);
+            for (int k = 0; k < 3; ++k)
+                hangAny(k == 0 ? Prop::ArtLake : Prop::WallClock, 1.6f, 0.2f + 0.3f * float(k), false);
+            break;
+        default: // corner store, pharmacy, hardware store
+            onCounter(biz == Business::Pharmacy ? Prop::PillBottles : Prop::Phone, Anywhere, 0.5f);
+            onCounter(Prop::PaperStack, Anywhere, 0.3f);
+            onCounter(Prop::Mug, Anywhere, kPi);
+            hangAny(Prop::Calendar, 1.3f, 0.5f, false);
+            hangAny(Prop::WallClock, 1.9f, 0.5f, false);
+            floorAt(Prop::TrashCan, doorPoint(), 99.0f);
+            break;
+        }
     }
 
     void storage()

@@ -17,6 +17,7 @@
 #include "WorldMeshes.h"
 #include "buildings/Catalog.h"
 #include "interiors/FloorPlan.h"
+#include "interiors/Business.h"
 #include "interiors/Clutter.h"
 #include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
@@ -249,7 +250,8 @@ int main()
                                               pc.model == FurnitureId::SofaSectional || pc.model == FurnitureId::ArmChair)) ||
                                             (k == RoomKind::Dining && pc.fixture == Fixture::None &&
                                              (pc.model == FurnitureId::DiningTable || pc.model == FurnitureId::RoundTable)) ||
-                                            (k == RoomKind::ShopFloor && pc.fixture == Fixture::Counter) ||
+                                            (k == RoomKind::ShopFloor && (pc.fixture == Fixture::Counter || pc.fixture == Fixture::Washer ||
+                                                                            (pc.fixture == Fixture::None && pc.model == FurnitureId::ModernArmChair))) ||
                                             (k == RoomKind::OpenOffice && pc.model == FurnitureId::OfficeDesk && pc.fixture == Fixture::None);
                         if (anchor)
                             hasAnchor[size_t(pc.room)] = 1;
@@ -479,6 +481,24 @@ int main()
                 std::printf("    never placed: %s\n", interiors::propNodeName(interiors::Prop(k)));
             }
         check(unused == 0, "every clutter prop turns up somewhere", unused);
+    }
+    // Shops (I6): which --interior N is which business (verbose), and every trade turns up.
+    {
+        std::map<std::string, int> trades;
+        for (int i = 0; i < 400; ++i) {
+            PlacedPlan pp;
+            if (!interiors::InteriorSystem::find(world, i, pp))
+                break;
+            for (const auto& r : pp.plan.rooms)
+                if (r.kind == RoomKind::ShopFloor && r.floor == 0) {
+                    const char* kind = interiors::businessKind(interiors::businessFor(pp.plan, r.unit));
+                    if (g_verbose && trades[kind] < 2)
+                        std::printf("    --interior %d: %s, a %s\n", i, interiors::businessName(pp.plan, r.unit).c_str(), kind);
+                    ++trades[kind];
+                }
+        }
+        check(int(trades.size()) == interiors::kBusinessCount, "every kind of business is somewhere in the 400 nearest interiors",
+              double(trades.size()));
     }
     // Pocketing (I4c): stand by something worth taking, take it, and it stays gone after a reload.
     {

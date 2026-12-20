@@ -1,4 +1,5 @@
 #include "interiors/Furnish.h"
+#include "interiors/Business.h"
 
 #include "Random.h"
 
@@ -802,11 +803,114 @@ public:
         corner(make(FurnitureId::PlantFern));
     }
 
+    // A cafe table with chairs round it, at a point (diners, pizzerias, taverns, bakeries).
+    bool cafeTable(glm::vec2 c, FurnitureId chair, int chairs)
+    {
+        if (!at(make(FurnitureId::RoundTable), c, 0))
+            return false;
+        const Piece t = out.back();
+        const float r = t.size.x * 0.5f + make(chair).size.y * 0.5f - 0.08f;
+        const glm::vec2 dirs[4] = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}};
+        const int faces[4] = {1, 0, 3, 2};
+        for (int k = 0; k < std::min(chairs, 4); ++k)
+            at(make(chair), t.at + dirs[k] * r, faces[k]);
+        return true;
+    }
+    // A long counter along a wall (`off` out from it: a bar), stools in front.
+    bool barCounter(float len, float off, FurnitureId stool, int pref)
+    {
+        for (int s : wallsFor(len + 0.4f, false)) {
+            if (s == 0)
+                continue; // the street wall is glass
+            if (!wall(make(Fixture::Counter, len, 0.62f, 1.05f), s, pref == 0 ? 0.3f : 0.7f, off))
+                continue;
+            const Piece c = out.back();
+            const glm::vec2 f = c.front(), along{f.y, -f.x};
+            const int n = std::max(1, int((len - 0.3f) / 0.65f));
+            for (int k = 0; k < n; ++k) {
+                const float a = (float(k) + 0.5f) / float(n) - 0.5f;
+                at(make(stool), c.at + along * (a * len) + f * (c.size.y * 0.5f + 0.2f), c.facing ^ 1);
+            }
+            if (off > 0.5f) // the back-bar: shelves of bottles against the wall behind
+                wall(make(Fixture::WallShelf, len, 0.4f, 2.0f), s, pref == 0 ? 0.3f : 0.7f);
+            return true;
+        }
+        return false;
+    }
+    // Tables in the front half (by the window), on a grid.
+    void cafeTables(FurnitureId chair, int chairs, float pitch = 1.9f)
+    {
+        for (float v = in.v0 + 1.3f; v < in.v0 + depth() * 0.6f; v += pitch)
+            for (float u = in.u0 + 1.0f; u < in.u1 - 0.9f; u += pitch)
+                cafeTable({u, v}, chair, chairs);
+    }
+
     void shopFloor()
     {
-        // The counter by the door, the shelving in rows behind.
+        const Business biz = businessFor(p, room.unit);
+        switch (biz) {
+        case Business::Tavern:
+            barCounter(std::min(std::max(width(), depth()) - 2.0f, 5.5f), 0.95f, FurnitureId::BarStool, 1);
+            cafeTables(FurnitureId::WoodenChair, 3);
+            return;
+        case Business::Diner:
+        case Business::Pizzeria:
+            barCounter(std::min(std::max(width(), depth()) - 2.5f, 4.5f), 0.0f, FurnitureId::BarStool, 1);
+            cafeTables(biz == Business::Diner ? FurnitureId::DiningChair : FurnitureId::WoodenChair, 4);
+            return;
+        case Business::Bakery:
+            barCounter(std::min(width() - 1.5f, 3.2f), 0.0f, FurnitureId::MetalStool, 1);
+            for (int s : {1, 2, 3})
+                if (wall(make(Fixture::WallShelf, std::min(wallLength(s) - 1.0f, 3.0f), 0.45f, 2.0f), s, 0.5f))
+                    break;
+            cafeTables(FurnitureId::WoodenChair, 2, 2.1f);
+            return;
+        case Business::Barber: {
+            // Chairs facing a long mirror wall, a waiting bench by the window.
+            for (int s : wallsFor(3.0f, false)) {
+                if (s == 0)
+                    continue;
+                const float len = std::min(wallLength(s) - 0.8f, 6.0f);
+                const int chairs = std::max(1, int(len / 1.6f));
+                for (int k = 0; k < chairs; ++k)
+                    if (wall(make(FurnitureId::ModernArmChair), s, (float(k) + 0.5f) / float(chairs), 0.75f))
+                        out.back().facing ^= 1; // facing the mirror
+                wall(make(Fixture::WallShelf, len, 0.3f, 1.0f), s, 0.5f);
+                break;
+            }
+            for (int k = 0; k < 3; ++k)
+                wall(make(FurnitureId::WoodenChair), 0, 0.2f + 0.3f * float(k), 0.15f);
+            corner(make(FurnitureId::PlantFern));
+            return;
+        }
+        case Business::Laundromat: {
+            for (int s : {1, 2, 3})
+                for (float pref = 0.05f; pref <= 0.951f; pref += 0.15f)
+                    wall(make(Fixture::Washer, 1.25f, 0.62f, 0.9f), s, pref);
+            Piece table = make(FurnitureId::IndustrialTable);
+            at(table, in.centre(), 0);
+            for (int k = 0; k < 4; ++k)
+                wall(make(FurnitureId::WoodenChair), 0, 0.15f + 0.22f * float(k), 0.1f);
+            return;
+        }
+        case Business::Boutique: {
+            for (int s : {1, 2, 3})
+                for (float pref : {0.2f, 0.8f})
+                    wall(make(Fixture::Wardrobe, 1.6f, 0.6f, 1.9f), s, pref);
+            for (int s : wallsFor(1.8f, false))
+                if (s != 0 && wall(make(Fixture::Counter, 1.6f, 0.6f, 1.0f), s, 0.5f, 0.6f))
+                    break;
+            at(make(FurnitureId::Ottoman), in.centre(), 0);
+            corner(make(FurnitureId::PlantCalathea));
+            return;
+        }
+        default:
+            break;
+        }
+        // Stores: the counter by the door (a pharmacy's at the back), the shelving in rows behind.
+        const float counterPref = biz == Business::Pharmacy ? 0.9f : 0.15f;
         for (int s : wallsFor(1.8f, false))
-            if (s != 0 && wall(make(Fixture::Counter, 1.8f, 0.6f, 1.0f), s, 0.15f, 0.9f))
+            if (s != 0 && wall(make(Fixture::Counter, 1.8f, 0.6f, 1.0f), s, counterPref, 0.9f))
                 break;
         const bool rowsV = depth() >= width();
         const float a0 = rowsV ? in.v0 + 2.2f : in.u0 + 1.0f, a1 = rowsV ? in.v1 - 1.0f : in.u1 - 1.0f;
