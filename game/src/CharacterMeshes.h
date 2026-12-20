@@ -43,6 +43,10 @@ struct CharacterLook {
     // "bomber", "trainers"), worn instead of the painted-on clothes above.
     // Empty, or no wardrobe in the pack: the painted clothes.
     std::vector<std::string> outfit;
+    // The pack's own groom (hair cards and brows built in tools/characters/
+    // build_groom.py) when it has one; false: hair grown at run time from
+    // hairLength (a new cut at the barber).
+    bool groom = true;
 };
 
 std::array<redline::MeshData, redline::physics::BoneCount> buildCharacterMeshes(const redline::physics::HumanoidRig& rig,

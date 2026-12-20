@@ -135,8 +135,15 @@ public:
     float standingFraction() const;
     bool collapsed() const { return standingFraction() < 0.35f; }
 
+    // Damage per kPa per m^2 of face (Structure::blastCharge): tuned so a car
+    // going up against a house wall blows a hole and a C4 block breaches brick.
+    static constexpr float kBlastDamagePerKpa = 3.0f;
     // A blast: chunks near it are smashed (thrown out) or weakened.
     void blast(const glm::vec3& centre, float radius, float strength);
+    // The same, from the charge (kg TNT equivalent): each chunk takes the
+    // overpressure at its face (destruction/Blast.h) over its area. Returns
+    // how many chunks it knocked out.
+    int blastCharge(const glm::vec3& centre, float tntKg);
     // Something heavy hit at `point` with this much kinetic energy (joules).
     void impact(const glm::vec3& point, float energy, const glm::vec3& direction);
     // Removes one chunk outright (tests, demolition charges).

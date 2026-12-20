@@ -1,4 +1,5 @@
 #include "fx/ExplosionFx.h"
+#include "Surfaces.h"
 
 #include <algorithm>
 #include <cmath>
@@ -157,7 +158,10 @@ glm::vec3 ExplosionFx::debrisAt(const Blast& b, const Debris& d, float t)
 void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out, std::vector<LocalLight>* lights) const
 {
     // Scorch marks: they sink out of sight over their last half minute.
+    // (With the blast-marks atlas loaded, destruction/BlastMarks lays a soft soot decal instead of this disc.)
     for (const Scorch& s : m_scorches) {
+        if (surfaces().blastMarks >= 0)
+            break;
         if (glm::length(s.at - viewPos) > 300.0f)
             continue;
         const float age = time - s.born;

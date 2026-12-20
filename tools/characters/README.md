@@ -118,3 +118,71 @@ fibrous iris (`CharacterLook::iris`) with a lighter ring round the pupil and
 a dark limbal ring, a white that goes pink toward the corners, the lids'
 shadow, and a wet cornea that mirrors the sky. Both renderers match
 (GLShaders.inl, D3D12Shaders.inl).
+
+## Hair groom (hair cards and brows)
+
+    python3 tools/characters/build_groom.py --spec tools/characters/teo.json \
+        --mpfb /tmp/mpfb2/src/mpfb/data \
+        --weights out/build/unix-release/bin/assets/human/default_weights.mhw \
+        --out assets/characters/teo [--preview /tmp/groom.png]
+
+No Blender needed (numpy, scipy, Pillow; a few seconds). `--preview` renders a
+check image with Cycles if bpy is installed. The cut comes from the spec's
+optional `"groom"` block (lengths in metres: top, front, crown, side_top,
+side_low, nape; lift, messy; cards, brow_cards, flyaways). Teo's default is a
+textured crop: 6-7 cm on top pushed forward, a taper fade down the sides and
+back.
+
+It grows clumps from the scalp (inside a real hairline: temples, sideburns,
+tapered nape, the ears left clear), strand cards that follow their clump with
+tips drawn together, in layers (a dense dark base that hides the scalp, a mid
+layer, clumped top pieces, a few flyaways), plus brows hair by hair, each
+riding on a skin vertex the brow's expression units move. The atlas
+(`hair_albedo/normal/arm.jpg`, 2048 px, eight cells drawn strand by strand)
+is grey and tinted by the character's hair colour in the game; ARM red is
+coverage, which the shader dithers for soft strand edges. In the game the
+groom replaces the runtime hair (`CharacterLook::groom`, off for a new cut),
+the scalp is painted only where its hairs grow, and the cards follow the
+same hair guides as before (wind, rain, motion: HairSim).
+
+## Rain, sweat, dirt, blood and tattoos (C6)
+
+What the day leaves on a character is simulated per vertex on the skinned body
+(`game/src/CharacterGrime.h`), like hair and cloth:
+
+- **Rain** wets what faces it (head and shoulders first, the windward side in a
+  wind, shins from splashes off wet ground). Skin is wet in seconds, hair in
+  under a minute, cloth over a couple of minutes, water creeping through the
+  weave. Under a roof (a ray up from his head) nothing falls on him. Swimming
+  or wading soaks everything below the waterline and rinses dirt and blood.
+- **Drying**: skin first, then hair, cloth last; faster when warm, windy or sunny.
+- **Sweat**: body heat climbs with effort and hot weather; sweat beads on the
+  forehead, temples, upper lip and neck and darkens the shirt under the arms,
+  down the breastbone and the spine, then dries as he cools.
+- **Dirt**: knocked down, whatever touches the ground picks up what it is
+  (pavement dust, grass stains, sand, mud when wet); walking splashes it up the
+  shoes and cuffs.
+- **Blood**: each bullet wound soaks the clothes and skin around it and runs
+  down in rivulets while it bleeds; fresh it is bright and glossy, then dries
+  dark and matt. Water washes it off skin; clothes keep a stain. Punches
+  redden the face, then bruise over a couple of minutes.
+
+The character's own wetness rides in the fractional part of `Vertex::material`
+(`withOwnWetness` in `engine/include/redline/Mesh.h`), packed into the GPU
+vertex's spare `normal.w`. Both renderers use it in place of the street's
+wetness: wet skin gets a thin bright film, wet cloth goes much darker with a
+soft sheen, wet hair darkens and shines.
+
+**Tattoos** (`game/src/Tattoos.h`): the nine parlour designs are drawn by
+`build_tattoos.py` (our own designs, no photos) into
+`assets/characters/tattoos/` (ARM red = ink coverage). Each tattoo is a patch
+of the body's own skin triangles, projected flat on the chest, back, neck and
+face and unrolled round arms, legs and hands (the barbed wire band wraps right
+round). It follows the skinned body, sits 0.6 mm above the skin under the
+clothes, and is lit as skin. Changing tattoos rebuilds only that small patch.
+
+    python tools/characters/build_tattoos.py --preview sheet.png
+
+Game flags for screenshots: `--grime-look wet|rain|sweat|dirt|mud|blood|beaten|all`,
+`--tattoo DESIGN SPOT` (repeatable; `body::tattooDesigns()`, `body::BodySpot`),
+`--outfit jeans,trainers` (what he wears from his pack).

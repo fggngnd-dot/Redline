@@ -143,6 +143,10 @@ add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
 add_executable(RedlineWinterChecks WinterChecks.cpp)
 target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
+# Winter S5: ice on the lake, the harbours and the river (growth, loads,
+# waves, boats, the mesh, grip; walking out, falling through, climbing out).
+add_executable(RedlineIceChecks IceChecks.cpp)
+target_link_libraries(RedlineIceChecks PRIVATE RedlineGame)
 
 # Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
 # express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
@@ -193,3 +197,19 @@ target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 # up with the facade, the geometry builds, and the block census adds up.
 add_executable(RedlineInteriorChecks InteriorChecks.cpp)
 target_link_libraries(RedlineInteriorChecks PRIVATE RedlineGame)
+
+# Virtual geometry G1: clusters keep every triangle, culling never drops a
+# visible one (frustum, facing away, behind occluders), draw ranges stay few,
+# and a real downtown chunk: cluster count, build time, what a street camera skips.
+add_executable(RedlineClusterChecks ClusterChecks.cpp)
+target_link_libraries(RedlineClusterChecks PRIVATE RedlineGame)
+
+# How sound travels (audio A1): ISO 9613-1 air absorption against the standard's
+# table, Doppler, direction in the head, the Brown-Duda head model, speakers
+# darker behind, walls that block and corners that obstruct, the city far off.
+add_executable(RedlineAcousticsChecks AcousticsChecks.cpp)
+target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
+
+# The adaptive score (audio A4/A5): the director, the cue, the player's timing, ducking.
+add_executable(RedlineMusicChecks MusicChecks.cpp)
+target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)

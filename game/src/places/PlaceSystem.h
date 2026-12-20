@@ -49,6 +49,18 @@ struct StoredCar {
     uint32_t carId = 0; // the car standing there now (0: not spawned)
 };
 
+// Something heard at a place this frame (audio A3: WorldAudio::placeSounds plays them).
+enum class PlaceSoundKind : uint8_t {
+    TillOpen, // a till's drawer springing open (robbed, or a sale rung up)
+    Sale,     // a sale: the till, then the receipt printing (scan: the scanner beeps first)
+    SafeOpen, // a safe's lock giving
+};
+struct PlaceSound {
+    PlaceSoundKind kind = PlaceSoundKind::TillOpen;
+    glm::vec3 at{0.0f};
+    bool scan = false;
+};
+
 struct PlaceState {
     PlaceDesign design;
     std::vector<DoorState> doors;
@@ -58,6 +70,7 @@ struct PlaceState {
     uint32_t incident = 0;          // the robbery under way (0: none)
     float robbedAt = -1.0f;
     bool alarm = false;             // the police were called
+    bool bell = false;              // the alarm bell is ringing (the vault's; a teller's alarm is silent)
     float drill = -1.0f;            // vault time lock: seconds drilled (-1: no drill)
     bool vaultOpen = false;
     bool owned = false;             // homes
@@ -106,6 +119,14 @@ public:
         return true;
     }
     void addCash(int dollars) { m_cash += dollars; }
+    // Sounds at the places since the last call (tills, safes).
+    void noteSound(PlaceSoundKind kind, const glm::vec3& at, bool scan = false) { m_sounds.push_back({kind, at, scan}); }
+    std::vector<PlaceSound> takeSounds()
+    {
+        std::vector<PlaceSound> out;
+        out.swap(m_sounds);
+        return out;
+    }
     const std::string& prompt() const { return m_prompt; }
     float progress() const { return m_progress; } // a hold action, 0..1 (negative: none)
     const std::string& message() const { return m_message; }
@@ -146,6 +167,7 @@ public:
     std::function<void(const std::string&)> loadExtra;
 
 private:
+    std::vector<PlaceSound> m_sounds;
     void updateDoors(Simulation& sim, PlaceState& p, int index, const glm::vec3& player, bool inCar, float dt);
     void updateStaff(Simulation& sim, PlaceState& p, float distance);
     void updateRobbery(Simulation& sim, PlaceState& p, const PlaceInput& in);

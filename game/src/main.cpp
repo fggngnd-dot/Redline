@@ -57,6 +57,9 @@
 
 #include "CarAudio.h"
 #include "WorldAudio.h"
+#include "music/GameMusic.h"
+#include "acoustics/SceneAcoustics.h"
+#include "weather/WeatherSystem.h"
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
@@ -73,6 +76,7 @@
 #include "HumanDetail.h"
 #include "Weather.h"
 #include "weather/Seasons.h"
+#include "weather/LakeIceView.h"
 #include "weather/SnowTrackView.h"
 #include "hunting/HuntingView.h"
 #include "wild/WildCountry.h"
@@ -102,9 +106,12 @@
 #include "Grass.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
+#include "trees/Rocks.h"
 #include "trees/Undergrowth.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
+#include "CharacterGrime.h"
+#include "Tattoos.h"
 #include "HairSim.h"
 #include "motion/Hands.h"
 #include "Occluders.h"
@@ -139,6 +146,7 @@
 #include "stealth/StealthView.h"
 #include "fight/FightView.h"
 #include "services/DispatchRadio.h"
+#include "services/Places.h"
 #include "services/ServiceView.h"
 #include "city/CityAudio.h"
 #include "city/CityView.h"
@@ -311,6 +319,9 @@ bool writeRadioDemo(const std::string& path)
 //   --road-snow MM             then leave MM (water) of packed snow on the roads, unplowed (Snow Command's
 //                              plows come for it; 6 is about 2-3 inches)
 //   --cold C                   push the temperature C degrees (negative: a cold snap)
+//   --ice CM                   CM centimetres of ice on the sheltered lake shore, harbours and river
+//                              (tapering out to open water); 0 clears it. Default: whatever a typical
+//                              winter has made by the date (none from spring to late autumn)
 //   --tracks-demo X Z          lay a sample of tracks in the snow round (X, Z): boots, deer, tyres, a body, birds
 //   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
 //                              from, default 280) and start with the sea it would have built
@@ -327,6 +338,9 @@ bool writeRadioDemo(const std::string& path)
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
 //   --reflection-strength S    how strongly glass/water/paint mirror (1 = true to life, 0..2)
 //   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
+//   --grime-look L             Teo soaked, sweaty, dirty or bloodied at once: wet, rain, sweat, dirt, mud, blood, beaten, all
+//   --outfit a,b,c             what Teo wears from his pack (tee, jeans, bomber, trainers)
+//   --tattoo D S               ink on Teo (repeatable): design D (0-8, body::tattooDesigns), spot S (0-9, body::BodySpot)
 //   --novsync                  don't wait for the monitor (shows the real FPS)
 //   --fly                      start with the fly camera instead of on foot
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
@@ -337,6 +351,7 @@ bool writeRadioDemo(const std::string& path)
 //   --shove-player-at N S      shove the player sideways at S m/s worth (stagger, or down)
 //   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
+//   --charge KG                ...as a high-explosive charge of KG kg TNT (grenade 0.25, rocket 0.7, car bomb 200)
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
@@ -360,6 +375,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-probe                 reflections show only the sky (no scene probe; to compare)
 //   --no-live-stats            don't write bin/logs/live-stats.csv (one line of stats a second while playing)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
+//   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
@@ -384,7 +400,12 @@ bool writeRadioDemo(const std::string& path)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --emote E FRAME            Teo starts emote E (motion/Emotes.h order) at FRAME
 //   --phone FRAME              Teo takes his phone out at FRAME
-//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings (thread: Ma's texts)
+//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings|camera|selfie|gallery|photo
+//                              (thread: Ma's texts)
+//   --phone-shoot FRAME        the phone's camera takes a photo at FRAME (with --phone-app camera or selfie)
+//   --phone-then APP FRAME     switch the phone to APP (gallery, photo, camera...) at FRAME, e.g. after --phone-shoot
+//   --phone-pose N             the selfie pose (phone::SelfiePose: 0 smile, 1 peace, 2 thumbs up, 3 point, 4 tough, 5 wave)
+//   --phone-filter N           the camera filter (phone::photoFilters order)
 //   --phone-ring FRAME         Ma calls at FRAME (--phone-answer: he picks up a second later)
 //   --phone-911 KIND FRAME     Teo calls 911 at FRAME: 1 police, 2 ambulance, 3 fire
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
@@ -392,6 +413,12 @@ bool writeRadioDemo(const std::string& path)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
+//   --acoustics-demo FILE.wav  write the 3D sound demo (siren passing, steps circling, a shot behind a wall), then quit
+//   --acoustics-demo-phones FILE.wav  the same through the headphone head model
+//   --pathing-demo FILE.wav    audio A6: round a corner, through a shop door, a helicopter overhead
+//   --pathing-demo-phones FILE.wav  the same on headphones (the measured KEMAR head)
+//   --music-demo FILE.wav  audio A4: the score following a scripted chase (tension, chase, heat, evaded, gunfight, wasted)
+//   --sound-gaps-demo FILE.wav  audio A3: wet road, spray, flat tyre, roller shutter, vault job, tills, new animals
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
 //   --aim                      hold the aim button
@@ -447,6 +474,7 @@ bool writeRadioDemo(const std::string& path)
 //   --poi K D                  start on foot D m in front of wild-country place K, facing it (0 Bass Ackwards
 //                              (D < 0: at its counter), 1 trailhead, 2 hunting stand, 3 cabin, 4 mine, 5 plane crash,
 //                              6 Bigfoot crossing, 7 bear den, 8 elk meadow)
+//   --fell-trees FRAME         bring down ~14 trees 45 m ahead of the view at FRAME (they fall for real, across the view)
 //   --player-at X Z YAW        start on foot at X Z facing YAW degrees (0 = north)
 //   --animals D                frame 1: every species posing in rows D m ahead (screenshots)
 //   --animals-page N           with --animals: one row only (0 small, 1 woods/hills, 2 big game, 3 exotic hunters, 4 exotic giants)
@@ -507,6 +535,8 @@ struct Options {
     int walk = 0;
     long ragdollAt = -1;
     long blastAt = -1;
+    float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
+    std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
@@ -520,6 +550,7 @@ struct Options {
     float meltdownSpeed = 12.0f; // --meltdown-speed S: how much faster than real the reactor runs
     float meltdownSkip = 0.0f;   // --meltdown-skip S: at --meltdown, run the reactor S of its seconds ahead at once
     long houseFireAt = -1;     // --house-fire FRAME: set the nearest breakable building on fire
+    long fellAt = -1;          // --fell-trees FRAME: bring down the trees 45 m ahead of the view (falling across it)
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
     long pauseAt = -1;
@@ -551,6 +582,7 @@ struct Options {
     bool clutter = true;               // --no-clutter: no street litter or wind-blown paper
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
+    bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
@@ -574,10 +606,13 @@ struct Options {
     float date = -1.0f;                // --date MM-DD (day of the year)
     float snow = -1.0f;                // --snow D (metres)
     float roadSnow = -1.0f;            // --road-snow MM
+    float ice = -1.0f;                 // --ice CM
     float cold = 0.0f;                 // --cold C
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    int frameGen = -1;                 // --frame-gen 1-4 (frames shown per rendered one; 1 = off); -1 = the setting
+    int reflex = -1;                   // --reflex 0|1|2; -1 = the setting
     int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
@@ -599,6 +634,11 @@ struct Options {
     bool mute = false;
     std::string audioDemo;
     std::string gunAudioDemo;
+    std::string acousticsDemo;
+    bool acousticsDemoPhones = false;
+    bool pathingDemo = false; // --pathing-demo: the audio A6 demo instead
+    std::string soundGapsDemo;
+    std::string musicDemo;
     std::string radioDemo;
     bool radio = true;
     bool subtitles = false;
@@ -633,6 +673,10 @@ struct Options {
     int phone911 = 0;
     bool phoneAnswer = false;
     std::string phoneApp;
+    long phoneShootAt = -1;
+    std::string phoneThenApp;
+    long phoneThenAt = -1;
+    int phonePose = -1, phoneFilter = -1;
     bool hasOrbit = false;
     float orbit[3] = {0, 0, 0};
     bool traffic = true;
@@ -640,6 +684,9 @@ struct Options {
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
+    std::string outfit;         // --outfit a,b,c | none: what Teo wears (his pack's garments)
+    std::string grimeLook;      // --grime-look wet|rain|sweat|dirt|mud|blood|beaten|all: show him soaked, sweaty, dirty, bloodied
+    std::vector<std::pair<int, int>> tattoos; // --tattoo DESIGN SPOT (repeatable): ink on him (body::tattooDesigns, body::BodySpot)
     long playerCam = -1;        // from this frame, the fly camera frames Teo (--player-cam)
     float playerCamDistance = 0.6f, playerCamAngle = 0.0f, playerCamHeight = 1.62f, playerCamLook = 1.62f;
     bool ambient = true;        // street life (Ambient.cpp)
@@ -775,6 +822,11 @@ Options parseOptions(int argc, char** argv)
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
+            o.chargeKg = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2000.0f);
+        } else if (!std::strcmp(argv[i], "--blast-spot") && i + 2 < argc) {
+            o.blastSpot = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
         } else if (!std::strcmp(argv[i], "--blast-ahead") && i + 1 < argc) {
             o.blastAhead = std::clamp(std::strtof(argv[++i], nullptr), 1.0f, 200.0f);
         } else if (!std::strcmp(argv[i], "--fall") && i + 1 < argc) {
@@ -825,6 +877,8 @@ Options parseOptions(int argc, char** argv)
             o.liveStats = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
             o.occlusion = false;
+        } else if (!std::strcmp(argv[i], "--no-clusters")) {
+            o.clusters = false;
         } else if (!std::strcmp(argv[i], "--no-taa")) {
             o.temporalAA = false;
         } else if (!std::strcmp(argv[i], "--no-auto-exposure")) {
@@ -847,6 +901,10 @@ Options parseOptions(int argc, char** argv)
             o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--frame-gen") && i + 1 < argc) {
+            o.frameGen = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 4);
+        } else if (!std::strcmp(argv[i], "--reflex") && i + 1 < argc) {
+            o.reflex = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2);
         } else if (!std::strcmp(argv[i], "--dlss") && i + 1 < argc) {
             static const char* const names[] = {"off", "dlaa", "quality", "balanced", "performance", "ultra"};
             const char* v = argv[++i];
@@ -914,6 +972,19 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
+        } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones") ||
+                    !std::strcmp(argv[i], "--pathing-demo") || !std::strcmp(argv[i], "--pathing-demo-phones") ||
+                    !std::strcmp(argv[i], "--sound-gaps-demo") || !std::strcmp(argv[i], "--music-demo")) && i + 1 < argc) {
+            // (one branch for these: MSVC's nesting limit, see PR 53)
+            if (!std::strcmp(argv[i], "--music-demo")) {
+                o.musicDemo = argv[++i];
+            } else if (!std::strcmp(argv[i], "--sound-gaps-demo")) {
+                o.soundGapsDemo = argv[++i];
+            } else {
+                o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones") || !std::strcmp(argv[i], "--pathing-demo-phones");
+                o.pathingDemo = !std::strncmp(argv[i], "--pathing", 9);
+                o.acousticsDemo = argv[++i];
+            }
         } else if (!std::strcmp(argv[i], "--gun-audio-demo") && i + 1 < argc) {
             o.gunAudioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--weapon") && i + 1 < argc) {
@@ -1007,6 +1078,15 @@ Options parseOptions(int argc, char** argv)
             o.phoneAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-app") && i + 1 < argc) {
             o.phoneApp = argv[++i];
+        } else if (!std::strcmp(argv[i], "--phone-shoot") && i + 1 < argc) {
+            o.phoneShootAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--phone-then") && i + 2 < argc) {
+            o.phoneThenApp = argv[++i];
+            o.phoneThenAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--phone-pose") && i + 1 < argc) {
+            o.phonePose = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--phone-filter") && i + 1 < argc) {
+            o.phoneFilter = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--phone-ring") && i + 1 < argc) {
             o.phoneRingAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-answer")) {
@@ -1077,6 +1157,8 @@ Options parseOptions(int argc, char** argv)
             o.snow = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--road-snow") && i + 1 < argc) {
             o.roadSnow = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--ice") && i + 1 < argc) {
+            o.ice = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--cold") && i + 1 < argc) {
             o.cold = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--tracks-demo") && i + 2 < argc) {
@@ -1115,6 +1197,13 @@ Options parseOptions(int argc, char** argv)
             o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--face") && i + 1 < argc) {
             o.faceMood = argv[++i];
+        } else if (!std::strcmp(argv[i], "--outfit") && i + 1 < argc) {
+            o.outfit = argv[++i];
+        } else if (!std::strcmp(argv[i], "--grime-look") && i + 1 < argc) {
+            o.grimeLook = argv[++i];
+        } else if (!std::strcmp(argv[i], "--tattoo") && i + 2 < argc) {
+            const int design = int(std::strtol(argv[++i], nullptr, 10));
+            o.tattoos.push_back({design, int(std::strtol(argv[++i], nullptr, 10))});
         } else if (!std::strcmp(argv[i], "--player-cam") && i + 4 < argc) {
             o.playerCam = std::strtol(argv[++i], nullptr, 10);
             o.playerCamDistance = std::strtof(argv[++i], nullptr);
@@ -1276,6 +1365,8 @@ Options parseOptions(int argc, char** argv)
             o.greetNeedle = true;
         } else if (!std::strcmp(argv[i], "--settings-file") && i + 1 < argc) {
             o.settingsFile = argv[++i];
+        } else if (!std::strcmp(argv[i], "--fell-trees") && i + 1 < argc) {
+            o.fellAt = std::strtol(argv[++i], nullptr, 10);
         }
     }
     return o;
@@ -1318,6 +1409,7 @@ LoadedWorld makeWorld(uint64_t seed)
                 const int tx = t % tiles, tz = t / tiles;
                 data[size_t(t)] = sandbox::buildSkylineTile(*w.world, tx * kSkylineTileBlocks, tz * kSkylineTileBlocks,
                                                             (tx + 1) * kSkylineTileBlocks - 1, (tz + 1) * kSkylineTileBlocks - 1);
+                redline::buildClusters(data[size_t(t)]); // only the parts of a tile in view get drawn
             }
         };
         std::vector<std::thread> threads;
@@ -1458,6 +1550,22 @@ int run(int argc, char** argv)
         redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
         return ok ? 0 : 1;
     }
+    if (!opt.musicDemo.empty()) {
+        const bool ok = sandbox::renderMusicDemo(opt.musicDemo);
+        redline::log::info(ok ? "Wrote " + opt.musicDemo : "Could not write " + opt.musicDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.soundGapsDemo.empty()) {
+        const bool ok = sandbox::renderSoundGapsDemo(opt.soundGapsDemo);
+        redline::log::info(ok ? "Wrote " + opt.soundGapsDemo : "Could not write " + opt.soundGapsDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.acousticsDemo.empty()) {
+        const bool ok = opt.pathingDemo ? sandbox::renderPathingDemo(opt.acousticsDemo, opt.acousticsDemoPhones)
+                                        : sandbox::renderAcousticsDemo(opt.acousticsDemo, opt.acousticsDemoPhones);
+        redline::log::info(ok ? "Wrote " + opt.acousticsDemo : "Could not write " + opt.acousticsDemo);
+        return ok ? 0 : 1;
+    }
     if (!opt.gunAudioDemo.empty()) {
         const bool ok = sandbox::combat::renderGunAudioDemo(opt.gunAudioDemo);
         redline::log::info(ok ? "Wrote " + opt.gunAudioDemo : "Could not write " + opt.gunAudioDemo);
@@ -1588,6 +1696,7 @@ int run(int argc, char** argv)
     // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
     sandbox::trees::TreeField trees;
     sandbox::trees::UndergrowthField undergrowth; // ferns, shrubs, saplings, fallen leaves
+    sandbox::trees::RockField rocks;              // boulders, slabs, crags, scree
     sandbox::ClutterField clutter;
 
     uint64_t seed = opt.seed;
@@ -1603,6 +1712,8 @@ int run(int argc, char** argv)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
     sim.trafficEnabled = opt.traffic;
     sim.blastAhead = opt.blastAhead;
+    sim.blastSpot = opt.blastSpot;
+    sim.blastChargeKg = opt.chargeKg;
     sim.pedestriansEnabled = opt.people;
     sim.setTime(opt.clock);
 
@@ -1613,6 +1724,7 @@ int run(int argc, char** argv)
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     sandbox::weather::SnowTrackView snowTrackView; // winter S3: tracks in the snow
+    sandbox::weather::LakeIceView lakeIceView;     // winter S5: ice on the water
     sandbox::destruction::DestructionView destructionView;
     sandbox::fuel::FuelView fuelView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
@@ -1687,6 +1799,17 @@ int run(int argc, char** argv)
             wx.settleSnow(sandbox::weather::typicalSnowDepth(wx.dayOfYear()));
         if (opt.roadSnow >= 0.0f)
             wx.setRoadSnow(opt.roadSnow);
+        // Ice on the water (winter S5): --ice, or what the season has made by now.
+        if (opt.ice >= 0.0f)
+            sim.lakeIce().force(opt.ice * 0.01f);
+        else if (sandbox::weather::iceSeason(wx.dayOfYear()))
+            sim.lakeIce().settle(wx);
+        redline::log::info(sim.lakeIce().describe());
+        if (!sim.lakeIce().camps().empty()) {
+            const glm::vec3 c = sim.lakeIce().camps().front().pos;
+            redline::log::info("Ice fishing: " + std::to_string(sim.lakeIce().camps().size()) + " out on the ice (one at " +
+                               std::to_string(int(c.x)) + ", " + std::to_string(int(c.z)) + ")");
+        }
         if (opt.tracksDemo) {
             sim.demoTracks({opt.tracksDemoAt.x, 0.0f, opt.tracksDemoAt.y});
             redline::log::info("Tracks demo: " + std::to_string(sim.snowTracks().count()) + " marks in the snow");
@@ -1735,9 +1858,105 @@ int run(int argc, char** argv)
     redline::anim::HandGrips playerGrips;
     sandbox::ui::EmoteWheel emoteWheel;
     std::unique_ptr<redline::Mesh> humanMesh;
+    sandbox::CharacterGrime playerGrime;   // rain, sweat, dirt and blood on him (C6)
+    sandbox::TattooMesh playerTattoos;      // his ink, riding on his skin
+    std::unique_ptr<redline::Mesh> tattooMesh;
+    bool playerWasDown = false;
+    bool grimeForced = false;
+    float shelterTimer = 0.0f;
+    bool sheltered = false;
+    // What the weather, the ground and the effort are doing to him this frame.
+    auto grimeInputs = [&](float dt, const glm::vec3& head, const glm::vec3& anchor) {
+        const sandbox::Player& pl = sim.player();
+        const glm::vec3 feet = pl.feet();
+        sandbox::GrimeInputs gi;
+        gi.dt = dt;
+        const sandbox::weather::WeatherHere here = sim.weather().at(head);
+        const sandbox::weather::GroundWater& gw = sim.weather().groundAt(feet);
+        // Under a roof, a bridge, an awning or in a car: no rain on him.
+        shelterTimer -= dt;
+        if (shelterTimer <= 0.0f) {
+            shelterTimer = 0.3f;
+            const redline::physics::RayHit roof =
+                sim.physics().castRay(head + glm::vec3(0.0f, 0.3f, 0.0f), head + glm::vec3(0.0f, 60.0f, 0.0f), true);
+            sheltered = roof.hit || sim.playerCar() != nullptr;
+        }
+        gi.rainRate = sheltered ? 0.0f : std::max(here.rainRate, rain * 12.0f);
+        gi.wind = opt.wind ? opt.windVector : sandbox::windAt(head, environment.time);
+        gi.temperature = here.temperature;
+        gi.sun = sheltered ? 0.0f
+                           : std::clamp(environment.sunDirection.y * 2.0f, 0.0f, 1.0f) * (1.0f - here.cloudCover) *
+                                 std::clamp(environment.sunIntensity / 2.0f, 0.0f, 1.0f);
+        const glm::vec3 vel = pl.velocity();
+        const float speed = glm::length(glm::vec2(vel.x, vel.z));
+        gi.effort = std::clamp((speed - 3.5f) / 3.0f, 0.0f, 1.0f);
+        if (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off)
+            gi.effort = std::max(gi.effort, 0.55f);
+        if (pl.swimming())
+            gi.effort = std::max(gi.effort, 0.5f);
+        if (pl.swimming() || feet.y < sandbox::kWaterLevel + 1.5f)
+            gi.waterLevel = sim.water().heightAt({feet.x, feet.z}, nullptr, 0.0f, false);
+        const bool lying = pl.state() == sandbox::Player::State::Ragdoll || pl.stayDown;
+        gi.lying = lying;
+        if (lying) {
+            const redline::physics::RayHit g = sim.physics().castRay(anchor + glm::vec3(0.0f, 0.5f, 0.0f), anchor - glm::vec3(0.0f, 3.0f, 0.0f), true);
+            gi.groundY = g.hit ? g.point.y : feet.y;
+        } else {
+            gi.groundY = feet.y;
+        }
+        gi.speed = pl.state() == sandbox::Player::State::OnFoot ? speed : 0.0f;
+        gi.groundWet = std::max(gw.wet, std::max(environment.wetness * 0.8f, gw.puddles));
+        // What the ground is: dust off pavements, grass stains, sand, grit.
+        switch (sandbox::stepSurfaceAt(*world.world, feet, sheltered && sim.playerCar() == nullptr && gw.wet <= 0.0f)) {
+        case sandbox::StepSurface::Concrete: gi.groundDirt = 0.25f, gi.groundTint = {0.38f, 0.36f, 0.33f}; break;
+        case sandbox::StepSurface::Wood: gi.groundDirt = 0.08f, gi.groundTint = {0.42f, 0.38f, 0.33f}; break;
+        case sandbox::StepSurface::Gravel: gi.groundDirt = 0.5f, gi.groundTint = {0.44f, 0.4f, 0.35f}; break;
+        case sandbox::StepSurface::Grass: gi.groundDirt = 0.6f, gi.groundTint = {0.3f, 0.31f, 0.17f}; break;
+        case sandbox::StepSurface::Sand: gi.groundDirt = 0.75f, gi.groundTint = {0.7f, 0.6f, 0.44f}; break;
+        default: break;
+        }
+        for (const sandbox::body::Injury& inj : sim.body().injuries())
+            gi.bleeding = gi.bleeding || (inj.kind == sandbox::body::InjuryKind::Bleeding && !inj.treated);
+        // Back on his feet after being wasted: cleaned up at the hospital.
+        if (playerWasDown && !pl.stayDown)
+            playerGrime.clean();
+        playerWasDown = pl.stayDown;
+        return gi;
+    };
+    // His tattoos: the body's (the parlour's work) plus any --tattoo.
+    auto wornTattoos = [&]() {
+        std::vector<sandbox::body::Tattoo> t = sim.body().grooming().tattoos;
+        for (const auto& [design, spot] : opt.tattoos)
+            t.push_back({sandbox::body::BodySpot(std::clamp(spot, 0, int(sandbox::body::BodySpot::Count) - 1)), design});
+        return t;
+    };
+    auto sameTattoos = [](const std::vector<sandbox::body::Tattoo>& a, const std::vector<sandbox::body::Tattoo>& b) {
+        if (a.size() != b.size())
+            return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (a[i].spot != b[i].spot || a[i].design != b[i].design)
+                return false;
+        return true;
+    };
     if (opt.runtimeBody) {
         sandbox::CharacterLook look = sim.playerLook();
         look.pack.clear();
+        sim.setPlayerLook(look);
+    }
+    if (!opt.outfit.empty()) {
+        // --outfit: dress him in these of his pack's garments (e.g. "jeans,trainers": bare-chested).
+        sandbox::CharacterLook look = sim.playerLook();
+        look.outfit.clear();
+        std::string item;
+        for (char c : opt.outfit + ",") {
+            if (c == ',') {
+                if (!item.empty() && item != "none")
+                    look.outfit.push_back(item);
+                item.clear();
+            } else {
+                item += c;
+            }
+        }
         sim.setPlayerLook(look);
     }
     {
@@ -1745,6 +1964,7 @@ int run(int argc, char** argv)
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
                                    &playerClothRig, &playerFaceRig)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
+            playerGrime.bind(humanSkin);
             char msg[128];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
                           humanSkin.bindPose.indices.size() / 3, int(redline::physics::BoneCount));
@@ -1829,9 +2049,15 @@ int run(int argc, char** argv)
         audio = std::make_unique<redline::audio::AudioDevice>(false);
     else
         audio = std::make_unique<redline::audio::AudioDevice>();
+    // How sounds reach the ears: direction, the air, walls in the way (acoustics/SceneAcoustics.h).
+    sandbox::SceneAcoustics sceneAcoustics;
+    sceneAcoustics.makeCurrent();
+    audio->environment().load(redline::audio::SoundBank::shared()); // the recorded spaces (audio A2)
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
+    // The adaptive score: chases, fights, wanted level (music/GameMusic.h, audio A4).
+    sandbox::GameMusic gameMusic(*audio);
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
     sandbox::water::BoatSpray boatSpray; // bow spray and splashes (particles)
@@ -1890,6 +2116,7 @@ int run(int argc, char** argv)
     mainHud.demo = opt.hudDemo;
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
+    renderer.clusterCulling = opt.clusters;
     renderer.autoExposure = opt.autoExposure;
     sandbox::CityOccluders cityOccluders;
     if (opt.minimap3d)
@@ -1903,6 +2130,7 @@ int run(int argc, char** argv)
     // Teo's phone (phone/Phone.h): Up arrow / D-pad up.
     sandbox::phone::Phone phone;
     sandbox::phone::PhoneView phoneView(opt.mute ? nullptr : audio.get());
+    phoneView.setPhotoDirectory(sandbox::phone::photoDirectory());
     phoneView.loadHud();
     sandbox::phone::PhoneProp phoneProp;
     phoneProp.build();
@@ -2048,6 +2276,11 @@ int run(int argc, char** argv)
     sandbox::dice::DiceView diceView;
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
     diceCamera.nearPlane = 0.08f;
+    // The phone's camera (rear or selfie) when its app is open (phone/Phone.h).
+    redline::FlyCamera phoneCamera;
+    phoneCamera.nearPlane = 0.04f;
+    bool phoneCamNow = false;
+    glm::vec3 phoneLensAt(0.0f); // where the phone's lens is (Teo's hand goes just behind it)
     // Traffic stops: the dash cam, the prompt, the citation (services/TrafficStopView.h).
     sandbox::TrafficStopView stopView;
     stopView.dashCamAuto = opt.dashCam;
@@ -2183,6 +2416,8 @@ int run(int argc, char** argv)
         renderer.lensEffects = settings.lensEffects && opt.lens;
         renderer.renderScale = opt.renderScale > 0.0f ? opt.renderScale : renderScaleFor(settings.renderScale);
         renderer.dlssMode = opt.dlss >= 0 ? opt.dlss : settings.dlss;
+        renderer.frameGeneration = opt.frameGen >= 1 ? opt.frameGen : settings.frameGeneration + 1;
+        renderer.reflexMode = opt.reflex >= 0 ? opt.reflex : settings.reflex;
         {
             static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
             const bool on = settings.volumetricLight && opt.volumetrics;
@@ -2615,6 +2850,22 @@ int run(int argc, char** argv)
                                   if (v > 0)
                                       sim.weather().settleSnow(depths[std::clamp(v, 0, 4)]);
                               });
+                // Winter S5: the ice on the water.
+                dev.addChoice("WORLD", "Lake ice", "Ice on the sheltered shore, the harbours and the river (tapering out over open water).",
+                              {"Leave it", "The season's own", "None", "Thin (4 cm)", "Walkable (12 cm)", "Drive on it (35 cm)"},
+                              [] { return 0; },
+                              [&](int v) {
+                                  static const float cm[] = {0.0f, 0.0f, 0.0f, 4.0f, 12.0f, 35.0f};
+                                  if (v == 1)
+                                      sim.lakeIce().settle(sim.weather());
+                                  else if (v >= 2)
+                                      sim.lakeIce().force(cm[std::clamp(v, 0, 5)] * 0.01f);
+                                  redline::log::info(sim.lakeIce().describe());
+                              });
+                dev.addButton("WORLD", "Break the ice here", "Breaks a hole in the ice where you stand (or in front of the camera).", [&] {
+                    const glm::vec3 p = sim.player().feet();
+                    sim.lakeIce().breakAt({p.x, p.z}, 1.6f);
+                });
                 dev.addButton("WORLD", "Cold snap", "Arctic air: 8 C colder for a couple of days.", [&] { sim.weather().pushAnomaly(-8.0f); });
                 dev.addButton("WORLD", "Thaw", "A mild spell: 8 C warmer for a couple of days.", [&] { sim.weather().pushAnomaly(8.0f); });
                 dev.addButton("WORLD", "Blizzard", "A north-west gale with heavy snow, right now (colder, too).", [&] {
@@ -3011,6 +3262,8 @@ int run(int argc, char** argv)
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
             dev.addToggle("STRESS TESTS", "Occlusion culling", "Skips whatever is hidden behind the buildings near you. Turn off to compare.",
                           [&] { return renderer.occlusionCulling; }, [&](bool v) { renderer.occlusionCulling = v; });
+            dev.addToggle("STRESS TESTS", "Cluster culling", "Virtual geometry: big meshes are tested in small pieces, so the parts off screen, facing away or behind buildings aren't drawn. Turn off to compare.",
+                          [&] { return renderer.clusterCulling; }, [&](bool v) { renderer.clusterCulling = v; });
             dev.addToggle("STRESS TESTS", "GPU skinning", "People's bodies bent by their bones on the graphics card. Off = on the CPU, to compare.",
                           [&] { return crowd.gpuSkinning; }, [&](bool v) { crowd.gpuSkinning = v; });
             dev.addToggle("STRESS TESTS", "Live stats file", "A line of stats a second (frame times, GPU passes, draws, people, cars, where you are) to bin/logs/live-stats.csv, readable while the game runs.",
@@ -3088,6 +3341,14 @@ int run(int argc, char** argv)
                               rs.meshesOccluded, double(rs.trianglesOccluded) / 1000.0);
                 out.push_back(v);
             }
+            if (rs.clustersTested > 0) {
+                char v[160];
+                std::snprintf(v, sizeof v, "Clusters: %zu of %zu drawn in %zu runs (off screen %zu, facing away %zu, hidden %zu), %.0fk tris skipped (+%.0fk shadows)",
+                              rs.clustersDrawn, rs.clustersTested, rs.clusterRanges, rs.clustersOffScreen, rs.clustersBackface,
+                              rs.clustersOccluded, double(rs.clusterTrianglesCulled) / 1000.0,
+                              double(rs.clusterShadowTrianglesCulled) / 1000.0);
+                out.push_back(v);
+            }
             if (rs.probeFaces > 0) {
                 char v[96];
                 std::snprintf(v, sizeof v, "Reflection probe: %zu faces, %.0fk tris", rs.probeFaces, double(rs.probeTriangles) / 1000.0);
@@ -3130,6 +3391,24 @@ int run(int argc, char** argv)
                               renderer.dlssSupported ? "" : "  (DLSS: ",
                               renderer.dlssSupported ? "" : (renderer.dlssStatus + ")").c_str());
                 out.push_back(v);
+            }
+            // DLSS Frame Generation and Reflex.
+            {
+                const char* reflex = !renderer.reflexSupported ? "n/a"
+                                     : renderer.reflexMode == 2 ? "on + boost"
+                                     : renderer.reflexMode == 1 || rs.frameGenMultiplier > 1 ? "on" : "off";
+                std::string fg;
+                if (!renderer.frameGenSupported)
+                    fg = "n/a (" + (renderer.frameGenStatus.empty() ? std::string("not on this renderer") : renderer.frameGenStatus) + ")";
+                else if (rs.frameGenMultiplier > 1)
+                    fg = std::to_string(rs.frameGenMultiplier) + "x";
+                else
+                    fg = renderer.frameGeneration > 1 ? "paused" : "off";
+                if (renderer.frameGenSupported)
+                    fg += " (up to " + std::to_string(renderer.frameGenMax) + "x)";
+                if (rs.framesPresented > 0)
+                    fg += ", " + std::to_string(rs.framesPresented) + " frames shown";
+                out.push_back("Frame Gen: " + fg + ", Reflex " + reflex);
             }
             return out;
         };
@@ -3435,6 +3714,9 @@ int run(int argc, char** argv)
             reloadHandlingNow();
         if (populationWatch.changed(window.time()))
             reloadPopulationNow();
+        // Reflex: wait here (not after the frame is built) until the best moment to
+        // read input, so the frame reaches the screen with the least lag.
+        renderer.beginFrame();
         redline::profile::beginFrame();
         const double now = window.time();
         const float rawDt = float(now - lastTime);
@@ -3614,6 +3896,7 @@ int run(int argc, char** argv)
             grass.clear();
             trees.clear();
             undergrowth.clear();
+            rocks.clear();
             clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
@@ -4397,7 +4680,7 @@ int run(int argc, char** argv)
                 in.crouch = true;
             in.jump = window.wasKeyPressed(redline::Key::Space);
             in.toggleRagdoll = window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat());
-            in.dropProp = window.wasKeyPressed(redline::Key::G);
+            in.dropProp = window.wasKeyPressed(redline::Key::G) && !sandbox::combat::CombatView::detonateKeyTaken(sim.combat());
             if (opt.walk > 0) {
                 in.move.y = 1.0f;
                 in.walk = opt.walk == 1;
@@ -4430,8 +4713,21 @@ int run(int argc, char** argv)
             phoneCtx.storyFlag = [&story](const std::string& k) { return story.get(k) != 0; };
             sandbox::phone::PhoneInput pin = phoneView.readInput(
                 window, !flying && frontEnd.playing() && !mapOpen && !combatView.wheelOpen() && !emoteWheel.open());
-            pin.forceAway = window.isMouseDown(redline::MouseButton::Right) || window.isMouseDown(redline::MouseButton::Left) ||
+            // The camera app keeps the mouse (left click is the shutter, the wheel zooms): it doesn't put the phone away.
+            const bool cameraOpen = phone.inCamera() && onFootNow;
+            pin.forceAway = (!cameraOpen && (window.isMouseDown(redline::MouseButton::Right) ||
+                                             window.isMouseDown(redline::MouseButton::Left))) ||
                             combatView.wheelOpen();
+            if (!cameraOpen) {
+                pin.shutter = pin.flip = false;
+                pin.zoom = 0.0f;
+            } else {
+                // No punches, no aiming, no getting into a car (F flips the camera).
+                in.combat.fire = in.combat.firePressed = in.combat.aim = false;
+                in.enterExit = false;
+            }
+            if (frame == opt.phoneShootAt)
+                pin.shutter = true;
             if (frame == opt.phoneAt && opt.phoneApp.empty())
                 pin.toggle = true;
             if (frame == opt.phoneRingAt)
@@ -4440,16 +4736,28 @@ int run(int argc, char** argv)
                 pin.toggle = true;
             if (opt.phone911At >= 0 && frame == opt.phone911At)
                 phone.dialForTest911(opt.phone911, phoneCtx);
-            if (!opt.phoneApp.empty() && frame == opt.phoneAt)
+            if (!opt.phoneApp.empty() && frame == opt.phoneAt) {
                 phone.showForTest(opt.phoneApp);
+                if (opt.phonePose >= 0)
+                    phone.setSelfiePoseForTest(sandbox::phone::SelfiePose(std::clamp(opt.phonePose, 0, int(sandbox::phone::SelfiePose::Count) - 1)));
+                if (opt.phoneFilter >= 0)
+                    phone.setFilterForTest(opt.phoneFilter);
+            }
+            if (!opt.phoneThenApp.empty() && frame == opt.phoneThenAt)
+                phone.showForTest(opt.phoneThenApp);
             sandbox::phone::PhoneOutput po;
             const bool wasUp = phone.takesInput();
             phone.step(pin, phoneCtx, float(dt), po);
             if (phone.takesInput() != wasUp)
                 window.setBindings(phone.takesInput() ? sandbox::phone::PhoneView::phoneBindings(settings.bindings) : settings.bindings);
-            if (!warming)
+            if (!warming) {
                 phoneView.playSounds(phone, po);
                 phoneView.padFeel(window, phone, po, settings.vibration ? settings.vibrationStrength : 0.0f);
+            }
+            if (po.takePhoto)
+                renderer.captureFrame = true; // this frame, without the HUD (saved below once it's drawn)
+            if (!po.deletePhoto.empty())
+                sandbox::phone::deletePhotoFiles(po.deletePhoto);
             for (const sandbox::phone::CallLine& l : po.say) {
                 sandbox::story::SpokenLine sl;
                 const sandbox::phone::Contact* c = phone.contact(l.who);
@@ -4477,6 +4785,19 @@ int run(int argc, char** argv)
             pl.phoneAtEar = phone.onCall() || (phone.call().state == sandbox::phone::CallState::Ended && phone.raise() > 0.0f &&
                                                phone.screen() == sandbox::phone::Screen::Call);
             sim.playerOnPhone = inVehicle && phone.up() && !phone.onCall();
+            // The camera app: Teo turns to shoot where the camera looks (or turns his back on it for a
+            // selfie, the lens at arm's length in front of him).
+            if (phone.inCamera() && onFootNow) {
+                const glm::vec3 f = follow.forward();
+                const bool selfie = phone.camera().selfie;
+                pl.phoneCamera = selfie ? 2 : 1;
+                pl.phoneCameraYaw = selfie ? std::atan2(-f.x, -f.z) : std::atan2(f.x, f.z);
+                pl.phoneCameraAt = phoneLensAt;
+                pl.selfiePose = int(phone.camera().pose);
+                in.walk = true; // framing a shot: no running
+            } else {
+                pl.phoneCamera = 0;
+            }
             if (phone.takesInput()) {
                 // Phone in hand: no sprinting, jumping or ducking (the pad's A and B work the phone).
                 in.jump = false;
@@ -4758,8 +5079,42 @@ int run(int argc, char** argv)
                 diceCamera.fovY = fov;
             }
         }
-        const glm::vec3 playPos = diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 playFwd = diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        // The phone's camera: through the lens on the back of the phone, or the selfie lens at arm's length.
+        phoneCamNow = !freeCamera && !dashNow && !chasing && !diceNow && phone.inCamera() &&
+                      sim.player().state() == sandbox::Player::State::OnFoot;
+        if (phoneCamNow) {
+            const sandbox::Player& pl = sim.player();
+            const glm::vec3 up(0.0f, 1.0f, 0.0f);
+            const glm::vec3 eye = pl.bones()[redline::physics::Head].position + up * 0.12f;
+            const glm::vec3 f = follow.forward();
+            const float yaw = pl.yaw();
+            const glm::vec3 body(std::sin(yaw), 0.0f, std::cos(yaw)), right(-std::cos(yaw), 0.0f, std::sin(yaw));
+            if (phone.camera().selfie) {
+                // His right arm held out and up toward the lens, straight: the phone about half a metre
+                // from his face, a touch above his eyes, off his right shoulder.
+                const glm::vec3 shoulder = pl.bones()[redline::physics::UpperArmR].position;
+                glm::vec3 outward = shoulder - pl.bones()[redline::physics::Chest].position;
+                outward.y = 0.0f;
+                outward = glm::length(outward) > 1e-4f ? glm::normalize(outward) : -right;
+                const glm::vec3 reach = glm::normalize(-f * 0.82f + up * 0.5f + outward * 0.12f);
+                // His wrist at the end of the straight arm; the lens at the top of the phone, a hand's
+                // length above the wrist and a little toward him, so the forearm stays under the shot.
+                phoneLensAt = shoulder + reach * 0.53f;
+                const glm::vec3 phoneUp = glm::normalize(up - reach * glm::dot(up, reach));
+                const glm::vec3 towardHim = glm::normalize(eye - phoneLensAt);
+                phoneCamera.position = phoneLensAt + phoneUp * 0.1f + towardHim * 0.03f;
+                phoneCamera.lookAt(eye - up * 0.07f); // face and shoulders, room for a hand
+                phoneCamera.fovY = 56.0f; // the front camera's wide lens (about 85 degrees across the diagonal)
+            } else {
+                phoneCamera.position = eye + body * 0.4f - up * 0.03f; // the lens on the back of the phone, past his hands
+                phoneCamera.yaw = follow.yaw;
+                phoneCamera.pitch = follow.pitch;
+                phoneCamera.fovY = 46.0f / std::max(phone.camera().zoom, 1.0f);
+                phoneLensAt = phoneCamera.position;
+            }
+        }
+        const glm::vec3 playPos = phoneCamNow ? phoneCamera.position : diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 playFwd = phoneCamNow ? phoneCamera.forward() : diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
         // Cutscenes and scripted shots: the virtual camera operator takes over (and hands back).
         {
             // Action beats, unless something else has the camera or the moment is wrong.
@@ -4825,6 +5180,22 @@ int run(int argc, char** argv)
         const glm::vec3 viewFwd = cinematic ? cinema.forward() : playFwd;
         liveCamera = viewPos;
         liveForward = viewFwd;
+        // Where every sound this frame is heard from: the camera's ears, the air
+        // (temperature and how damp it is) and what stands in the way (acoustics/SceneAcoustics.h).
+        {
+            const sandbox::weather::WeatherHere air = sim.weather().at(viewPos);
+            // No humidity in the weather model yet: damp in rain and fog, drier in the cold.
+            const float humidity = std::clamp(55.0f + 40.0f * std::min(1.0f, air.rainRate / 4.0f) + 40.0f * air.fog -
+                                                  std::max(0.0f, -air.temperature) * 1.0f,
+                                              20.0f, 100.0f);
+            sceneAcoustics.setInsideCar(dashNow);
+            // Doorways the city's sounds come in (and out) through (audio A6).
+            sceneAcoustics.setPortals(places ? sandbox::placePortals(*places, viewPos) : std::vector<sandbox::SoundPortal>{});
+            sceneAcoustics.update(viewPos, viewFwd, glm::vec3(0.0f, 1.0f, 0.0f), air.temperature, humidity, &sim.physics(),
+                                  world.world.get(), paused ? 0.0f : dt);
+            // The space you're in rings with it (real recorded spaces, redline/Reverb.h).
+            audio->environment().set(sceneAcoustics.environment());
+        }
 
         // Weapons: effects, sounds, and the recoil kick for the camera.
         std::vector<sandbox::CarTyreEvent> tyreEventsThisFrame; // bursts, shreds, kerb trips (seen here, heard below)
@@ -4913,6 +5284,7 @@ int run(int argc, char** argv)
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
         const redline::CameraView viewUnshaken = cinematic ? redline::CameraView{cinema.view(), cinema.projection(aspect), cinema.position()}
+            : phoneCamNow ? redline::CameraView{phoneCamera.view(), phoneCamera.projection(aspect), phoneCamera.position}
             : diceNow ? redline::CameraView{diceCamera.view(), diceCamera.projection(aspect), diceCamera.position}
             : dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
             : freeCamera
@@ -4965,7 +5337,12 @@ int run(int argc, char** argv)
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
         if (sim.playerCar() || sim.player().state() == sandbox::Player::State::Hidden) {
-            // Behind tinted glass, or down in a dumpster: nothing to draw.
+            // Behind tinted glass, or down in a dumpster: nothing to draw (he dries off and cools down).
+            if (humanMesh) {
+                const glm::vec3 at = bones[redline::physics::Head].at(blend).position;
+                playerGrime.step(grimeInputs(dt, at, at), {}, at);
+                sim.player().hitMarks.clear();
+            }
         } else if (humanMesh) {
             // Skin the body around the pelvis (small numbers keep it precise far from the origin).
             const glm::vec3 anchor = bones[redline::physics::Pelvis].at(blend).position;
@@ -4989,13 +5366,15 @@ int run(int argc, char** argv)
                     g = sandbox::motion::emoteGrips(sandbox::motion::Emote(pl.emote.emote), pl.emote.time);
                 if (pl.phoneRaise > 0.25f && sim.combat().current() == sandbox::combat::WeaponId::Fists)
                     g.right = pl.phoneAtEar ? redline::anim::Grip::PhoneEar : redline::anim::Grip::Phone;
+                if (pl.phoneCamera != 0)
+                    g = sandbox::motion::phoneCameraGrips(pl.phoneCamera, pl.selfiePose);
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
             // The phone in his right hand.
-            if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists) {
+            if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists && !phoneCamNow) {
                 std::array<redline::physics::BoneTransform, redline::physics::BoneCount> core;
                 for (int b = 0; b < redline::physics::BoneCount; ++b)
                     core[size_t(b)] = bones[size_t(b)].at(blend);
@@ -5023,6 +5402,12 @@ int run(int argc, char** argv)
                 face.anger = (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off ||
                               sim.combat().current() != sandbox::combat::WeaponId::Fists) ? 1.0f : 0.0f;
                 face.fear = std::clamp(float(sim.services().wanted().stars()) / 3.0f, 0.0f, 1.0f);
+                if (pl.phoneCamera == 2) { // a selfie: a smile for most poses, a hard stare for the tough one
+                    const bool tough = pl.selfiePose == int(sandbox::phone::SelfiePose::Tough);
+                    face.smile = tough ? 0.0f : 1.0f;
+                    face.anger = tough ? 0.6f : face.anger;
+                    face.fear = 0.0f;
+                }
                 face.out = pl.stayDown;
                 if (!opt.faceMood.empty()) {
                     const std::string& m = opt.faceMood;
@@ -5037,8 +5422,74 @@ int run(int argc, char** argv)
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
             }
+            // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
+            {
+                sandbox::Player& pl = sim.player();
+                for (const sandbox::Player::HitMark& h : pl.hitMarks) {
+                    glm::vec3 at = h.point;
+                    if (glm::dot(at, at) < 1e-6f) {
+                        const int b = std::clamp(h.bone, 0, int(redline::physics::BoneCount) - 1);
+                        const int next = b == redline::physics::Head ? b : std::min(b + 1, int(redline::physics::BoneCount) - 1);
+                        at = glm::mix(bones[size_t(b)].at(blend).position, bones[size_t(next)].at(blend).position, 0.4f);
+                    }
+                    playerGrime.hit(at, h.severity, h.bullet, skinnedVertices, anchor);
+                }
+                pl.hitMarks.clear();
+                playerGrime.step(grimeInputs(dt, headAt, anchor), skinnedVertices, anchor);
+                if (!grimeForced && !opt.grimeLook.empty()) {
+                    // --grime: show the looks at once (screenshots, checks).
+                    grimeForced = true;
+                    const std::string& g = opt.grimeLook;
+                    const bool all = g == "all";
+                    if (g == "wet" || g == "rain" || all)
+                        playerGrime.force(g == "rain" ? 0.55f : 1.0f, 0.0f, 0.0f);
+                    if (g == "sweat" || all)
+                        playerGrime.force(0.0f, 1.0f, 0.0f);
+                    if (g == "dirt" || all)
+                        playerGrime.force(0.0f, 0.0f, 0.55f, {0.36f, 0.3f, 0.22f});
+                    if (g == "mud")
+                        playerGrime.force(0.5f, 0.0f, 0.8f, {0.17f, 0.12f, 0.08f});
+                    if (g == "blood" || g == "beaten" || all) {
+                        const glm::vec3 chestAt = bones[redline::physics::Chest].at(blend).position;
+                        const glm::quat rot = bones[redline::physics::Chest].at(blend).rotation;
+                        playerGrime.hit(chestAt + rot * glm::vec3(0.08f, 0.12f, 0.2f), 0.8f, true, skinnedVertices, anchor);
+                        playerGrime.hit(bones[redline::physics::UpperArmL].at(blend).position + glm::vec3(0.0f, -0.12f, 0.0f), 0.6f,
+                                        true, skinnedVertices, anchor);
+                    }
+                    if (g == "beaten" || all) {
+                        const glm::vec3 head = bones[redline::physics::Head].at(blend).position;
+                        const glm::quat hr = bones[redline::physics::Head].at(blend).rotation;
+                        playerGrime.hit(head + hr * glm::vec3(0.045f, 0.1f, 0.09f), 0.9f, false, skinnedVertices, anchor);
+                    }
+                    // Let the blood run and the bruises come up.
+                    for (int k = 0; k < 600; ++k)
+                        playerGrime.step(sandbox::GrimeInputs{0.25f, 0.0f, glm::vec3(0.0f), 18.0f, 0.0f, -1e9f,
+                                                              g == "sweat" || all ? 1.0f : 0.0f},
+                                         skinnedVertices, anchor);
+                    if (g == "wet" || g == "rain" || all)
+                        playerGrime.force(g == "rain" ? 0.55f : 1.0f, 0.0f, 0.0f);
+                }
+                playerGrime.paint(skinnedVertices);
+            }
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            {
+                const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
+                if (!sameTattoos(worn, playerTattoos.worn)) {
+                    playerTattoos = sandbox::buildTattoos(humanSkin, worn, sandbox::humanTextures().tattoos);
+                    redline::log::info("Teo's tattoos: " + std::to_string(playerTattoos.tattoos) + " of " + std::to_string(worn.size()) +
+                                       " inked, " + std::to_string(playerTattoos.mesh.indices.size() / 3) + " triangles (layer " +
+                                       std::to_string(sandbox::humanTextures().tattoos) + ")");
+                    tattooMesh = playerTattoos.empty()
+                                     ? nullptr
+                                     : std::make_unique<redline::Mesh>(playerTattoos.mesh, redline::MeshUsage::Dynamic);
+                }
+                if (tattooMesh) {
+                    const redline::Bounds tb = sandbox::poseTattoos(playerTattoos, skinnedVertices);
+                    tattooMesh->updateVertices(playerTattoos.mesh.vertices, tb);
+                    instances.push_back({tattooMesh.get(), glm::mat3(1.0f), anchor});
+                }
+            }
         } else {
             for (int b = 0; b < redline::physics::BoneCount; ++b) {
                 const redline::physics::BoneTransform t = bones[size_t(b)].at(blend);
@@ -5291,6 +5742,13 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope tracksScope("draw list: snow tracks");
             snowTrackView.draw(sim.snowTracks(), sandbox::surfaces().snowTracks, viewPos, instances);
+        }
+        // Ice on the lake, the harbours and the river (winter S5).
+        {
+            redline::profile::Scope iceScope("draw list: lake ice");
+            lakeIceView.draw(sim.lakeIce(), viewPos, instances);
+            lakeIceView.drawCamps(sim.lakeIce().camps(), viewPos, instances);
+            lakeIceView.drawCamps(sim.iceSigns(), viewPos, instances);
         }
         // Blood: drops in flight, splats, pools, stumps and bone.
         {
@@ -5574,6 +6032,27 @@ int run(int argc, char** argv)
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
             undergrowth.draw(viewPos, instances, environment.time, forcedWind);
+            // Storms bring trees down; fallen ones lie on their own bodies.
+            if (!trees.fellHooksSet) {
+                sandbox::trees::TreeField::FellHooks hooks;
+                hooks.physics = &sim.physics();
+                hooks.rebuildCollision = [&sim](glm::vec2 lo, glm::vec2 hi) { sim.rebuildCollisionAround(lo, hi); };
+                hooks.collisionPending = [&sim](glm::vec2 p) { return sim.collisionRebuilding(p); };
+                trees.setFellHooks(std::move(hooks));
+            }
+            if (frame == opt.fellAt) {
+                // Round the spot 45 m ahead of the view, across the line of sight.
+                glm::vec2 ahead(playFwd.x, playFwd.z);
+                ahead = glm::length(ahead) > 1e-3f ? glm::normalize(ahead) : glm::vec2(0.0f, -1.0f);
+                const glm::vec2 c = glm::vec2(viewPos.x, viewPos.z) + ahead * 45.0f;
+                const int n = trees.fell(c, 30.0f, {-ahead.y, ahead.x}, 14, environment.time);
+                std::printf("--fell-trees: %d trees brought down round %.0f %.0f\n", n, c.x, c.y);
+            }
+            if (!warming)
+                trees.storm(viewPos, environment.time, dt, forcedWind);
+            trees.stepFallen(environment.time);
+            rocks.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
+            rocks.draw(viewPos, instances);
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
             if (treeLog && frame % 30 == 0) {
                 const auto& ts = trees.stats();
@@ -5582,6 +6061,8 @@ int run(int argc, char** argv)
                             ts.farTriangles, ts.shaking);
                 const auto& us = undergrowth.stats();
                 std::printf("undergrowth: %zu blocks, %zu plants, %zu drawn\n", us.blocks, us.plants, us.drawn);
+                const auto& rs = rocks.stats();
+                std::printf("rocks: %zu blocks, %zu rocks, %zu drawn (%zu crags), %zu cliff faces\n", rs.blocks, rs.rocks, rs.drawn, rs.crags, rs.cliffs);
             }
         }
         if (opt.clutter) {
@@ -5606,7 +6087,7 @@ int run(int argc, char** argv)
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
-        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f;
+        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
         // The cast's lines: out loud, in order (made ahead of time as a mission starts).
         {
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
@@ -5765,13 +6246,27 @@ int run(int argc, char** argv)
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
         emoteWheel.drawHud(renderer, size);
-        if (!flying && !warming && !hideHud)
+        if (!flying && !warming && (!hideHud || (phoneCamNow && frontEnd.playing()))) {
+            phoneView.updatePictures(renderer, phone);
             phoneView.drawHud(renderer, size, phone, phoneCtx);
+        }
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
+        if (phoneCamNow) {
+            // The camera's filter, live: what you see is what the photo gets.
+            const auto& fl = sandbox::phone::photoFilters()[size_t(
+                std::clamp(phone.camera().filter, 0, int(sandbox::phone::photoFilters().size()) - 1))];
+            redline::ScreenEffects& fx = renderer.screenEffects;
+            fx.desaturate = std::max(fx.desaturate, fl.desaturate);
+            fx.vignette = std::max(fx.vignette, fl.vignette);
+            if (fl.tintAmount > 0.0f) {
+                fx.tint = glm::vec3(float((fl.tint >> 16) & 255u), float((fl.tint >> 8) & 255u), float(fl.tint & 255u)) / 255.0f;
+                fx.tintAmount = std::max(fx.tintAmount, fl.tintAmount);
+            }
+        }
         if (dashNow)
             stopView.screenEffects(renderer.screenEffects,
                                    std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count());
@@ -6021,8 +6516,30 @@ int run(int argc, char** argv)
             }
             // Cutscenes look shot on film: a little grain even with the setting off.
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
+            // Frame Generation only while the world is on screen and moving.
+            renderer.gameFrames = !paused && frontEnd.playing();
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
+            // A photo was taken this frame: into the gallery, and onto the disk (in the background).
+            static uint64_t photosSaved = 0;
+            if (renderer.capture.serial != photosSaved && !renderer.capture.rgba.empty()) {
+                photosSaved = renderer.capture.serial;
+                sandbox::phone::Photo p;
+                p.selfie = phone.camera().selfie;
+                p.filter = phone.camera().filter;
+                p.when = phoneCtx.date + ", " + sandbox::phone::clockText(phoneCtx.hour);
+                p.place = sandbox::services::radioPlace(*world.world, sim.player().feet());
+                redline::image::Rgba img;
+                img.width = renderer.capture.width;
+                img.height = renderer.capture.height;
+                img.pixels = std::move(renderer.capture.rgba);
+                renderer.capture.rgba.clear();
+                p.file = sandbox::phone::savePhoto(std::move(img), phoneView);
+                if (!p.file.empty()) {
+                    phone.addPhoto(p);
+                    redline::log::info("[phone] photo " + p.file + " (" + p.place + ")");
+                }
+            }
         }
         renderer.shadowsEnabled = shadows;
 
@@ -6041,8 +6558,14 @@ int run(int argc, char** argv)
                 const glm::vec3 to = viewPos - air.position;
                 carAudio.helicopter(air.position, air.rotor, glm::dot(air.velocity, to) / std::max(glm::length(to), 1.0f), paused, viewPos, right);
             }
+            {
+                const sandbox::weather::GroundWater g = sim.weather().groundAt(viewPos);
+                carAudio.roadWet = std::clamp(g.wet, 0.0f, 1.0f) * (1.0f - std::clamp(g.roadSnow / 2.5f, 0.0f, 1.0f));
+            }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
+            gameMusic.enabled = settings.scoreInPlay;
+            gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);
@@ -6069,7 +6592,7 @@ int run(int argc, char** argv)
                     trauma.felt(e.position, viewPos, 0.12f, 30.0f);
                 }
                 const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
-                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : 4;
+                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }
@@ -6095,8 +6618,10 @@ int run(int argc, char** argv)
                                        (sim.hasReactor() && int(sim.reactor().ecl()) >= int(sandbox::nuclear::Ecl::Alert));
                 worldAudio.nuclear(sim, viewPos, right, dosimeter, rate, paused, paused ? 0.0f : dt);
             }
-            if (places && !paused)
-                worldAudio.doors(*places, viewPos, right);
+            if (places && !paused) {
+                worldAudio.doors(*places, viewPos, right, dt);
+                worldAudio.placeSounds(places->takeSounds(), viewPos, right);
+            }
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);

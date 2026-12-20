@@ -5,6 +5,7 @@
 #include "IndustrialYards.h"
 #include "power/Yard.h"
 #include "Foliage.h"
+#include "trees/Rocks.h"
 #include "trees/TreeSpots.h"
 #include "GroundMeshes.h"
 #include "Landmarks.h"
@@ -28,6 +29,7 @@
 #include <cmath>
 #include <glm/glm.hpp>
 #include <redline/MeshBuilder.h>
+#include "coast/CoastHouses.h"
 
 using redline::Material;
 using redline::MeshBuilder;
@@ -625,6 +627,7 @@ void rollShape(Random& rng, const Lot& lot, float density, int& floors, bool& gl
     floors = 1 + rng.range(1, 3) + int(std::pow(tall, 2.2f) * 45.0f * density * density);
     if (density > 0.55f && rng.chance(0.04f)) floors += rng.range(10, 25);
     if (lot.shop != ShopKind::None) floors = std::max(floors, 2);
+    if (lot.lowRise) floors = std::min(floors, 3);
     glass = floors >= 14 && rng.chance(0.55f);
     if (lot.shop != ShopKind::None) glass = false;
 }
@@ -1780,7 +1783,7 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
         }
         return;
     }
-    if (b.density < 0.3f && !far) // suburbs: grass between the houses
+    if (b.density < 0.3f && !far && b.coastTown == CoastTown::None) // suburbs: grass between the houses (island towns lay their own yards)
         mb.quadXZ(ix0, iz0, ix1, iz1, k + 0.02f, vary(props, kGrass, 0.1f), Material::Foliage);
     mb.texture = -1;
     for (const Lot& lot : b.lots) {
@@ -1788,12 +1791,47 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
             continue; // hand-built (places/, power/), added elsewhere
         if (lotRemoved(lot.seed))
             continue; // blown up or fallen down: destruction/ draws what's left
-        if (lot.house)
+        if (lot.house && b.coastTown != CoastTown::None)
+            coast::coastHouse(mb, b, lot, k, far);
+        else if (lot.house)
             house(mb, lot, k, far);
         else if (isYardLot(b, lot))
             industrialYard(mb, b, lot, k, far, g_buildingCollision);
         else
             building(mb, lot, b, k, b.density, far);
+    }
+}
+
+void windowPanesImpl(const BlockPlan& b, const Lot& lot, float baseY, std::vector<WindowPane>& out)
+{
+    out.clear();
+    if (lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || isYardLot(b, lot))
+        return;
+    // Build it as the near city does (window geometry on), then keep the panes.
+    const bool mid = g_midDetail;
+    g_midDetail = false;
+    MeshBuilder mb;
+    if (lot.house)
+        house(mb, lot, baseY, false);
+    else
+        building(mb, lot, b, baseY, b.density, false);
+    g_midDetail = mid;
+    const auto& v = mb.data().vertices;
+    const float win = float(Material::Window);
+    for (size_t i = 0; i + 3 < v.size();) {
+        if (v[i].material != win || v[i + 1].material != win || v[i + 2].material != win || v[i + 3].material != win) {
+            ++i;
+            continue;
+        }
+        WindowPane p;
+        for (int k = 0; k < 4; ++k)
+            p.corner[k] = v[i + size_t(k)].position;
+        const glm::vec3 n = glm::cross(p.corner[1] - p.corner[0], p.corner[3] - p.corner[0]);
+        if (glm::length(n) > 1e-4f) {
+            p.normal = glm::normalize(n);
+            out.push_back(p);
+        }
+        i += 4;
     }
 }
 
@@ -1822,6 +1860,7 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
             for (const trees::TreeSpot& t : spots)
                 mb.cylinder(t.base - glm::vec3(0, 0.2f, 0), t.trunkRadius * 1.15f, std::min(t.height * 0.55f, 6.0f) + 0.2f,
                             glm::vec3(1.0f), Material::Plain, 6, false, true);
+            trees::appendRockCollision(mb, w, b); // boulders, slabs and crags (trees/Rocks)
         }
     }
     // Far off, the woods are TreeField's too: each far chunk's thinned woods
@@ -2441,6 +2480,11 @@ void clearRemovedLots()
 {
     std::unique_lock lock(g_removedMutex);
     g_removed.clear();
+}
+
+void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out)
+{
+    windowPanesImpl(block, lot, baseY, out);
 }
 
 bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, destruction::StructureSpec* out)

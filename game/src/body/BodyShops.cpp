@@ -407,8 +407,13 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
     } else {
         line = body.use(e.item, e.option);
     }
-    if (line.rfind("Not enough", 0) == 0 || line.rfind("Your hair's too short", 0) == 0 || line.rfind("You're out of skin", 0) == 0) {
+    const bool refunded =
+        line.rfind("Not enough", 0) == 0 || line.rfind("Your hair's too short", 0) == 0 || line.rfind("You're out of skin", 0) == 0;
+    if (refunded) {
         places.addCash(e.price); // it didn't happen: money back
+    } else if (e.price > 0 && (v.look == VendorLook::Counter || v.look == VendorLook::Storefront)) {
+        // Rung up on the till (audio A3); the convenience store scans it first.
+        places.noteSound(PlaceSoundKind::Sale, (v.counter + v.staffFeet) * 0.5f + glm::vec3(0, 1.0f, 0), v.id == VendorId::SevenElevated);
     }
     if (v.id == VendorId::Hospital && e.item == ItemId::HospitalCare && sim.services().wanted().stars() > 0) {
         sim.reportPlayer(std::max(1, sim.services().wanted().stars()));
