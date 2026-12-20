@@ -139,6 +139,8 @@ add_library(RedlineGame STATIC
     src/trees/TreeField.h
     src/Clutter.cpp
     src/HolidayDecor.cpp
+    src/PorchFlags.cpp
+    src/PorchFlags.h
     src/HolidayDecor.h
     src/memory/Memory.cpp
     src/memory/Memory.h
@@ -181,6 +183,8 @@ add_library(RedlineGame STATIC
     src/weather/SunPath.h
     src/weather/Holidays.cpp
     src/weather/Holidays.h
+    src/weather/FlagCloth.cpp
+    src/weather/FlagCloth.h
     src/weather/Fireworks.cpp
     src/weather/Fireworks.h
     src/weather/FireworksView.cpp

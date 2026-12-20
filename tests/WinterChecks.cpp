@@ -39,6 +39,8 @@
 #include <memory>
 
 #include "weather/Fireworks.h"
+#include "weather/FlagCloth.h"
+#include "PorchFlags.h"
 #include <cmath>
 #include <cstdio>
 #include <glm/glm.hpp>
@@ -1086,6 +1088,50 @@ int main()
         check(asked > 60 && asked < 400, "a firework every second or so within earshot", float(asked));
         check(lowStars > 0 && highest < 90.0f && highest > 15.0f, "back-yard fireworks go 20-60 m up", highest);
         check(home.showRunning() == false, "no lakefront show at 22:00 the night of the Fourth (it's done by 21:50)", 1.0f);
+    }
+
+    std::printf("Flags out on the houses (S12)\n");
+    {
+        using namespace sandbox::weather;
+        const int y = 2027;
+        const float base = sandbox::flagShare(y, dayOfYearOf({y, 2, 10})), july = sandbox::flagShare(y, dayOfYearOf({y, 7, 4})),
+                    memorial = sandbox::flagShare(y, dayOfYearOf(memorialDay(y))), sept = sandbox::flagShare(y, dayOfYearOf({y, 9, 20}));
+        check(base > 0.03f && base < 0.1f && july > 0.25f && memorial > base * 2.0f && sept < 0.1f,
+              "a few flags all year, many for Memorial Day and the Fourth, back down after Labor Day", july);
+
+        // The cloth: a 3x5 ft flag on a pole at 45 degrees.
+        auto run = [](glm::vec3 wind, float wet, float seconds, FlagCloth& f) {
+            const glm::vec3 down = glm::normalize(glm::vec3(-1.0f, -1.0f, 0.0f)); // the pole leans out along +x
+            f.hang({2.0f, 4.0f, 0.0f}, down, {1.0f, 0.0f, 0.0f}, 0.3f);
+            float worst = 0.0f;
+            for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f) {
+                f.step(1.0f / 60.0f, wind, wet);
+                if (t > 1.0f) // (after the first snap open from hanging still)
+                    worst = std::max(worst, f.worstStretch());
+            }
+            return worst;
+        };
+        FlagCloth calm, breeze, gale, soaked;
+        const float s0 = run({0.0f, 0.0f, 0.0f}, 0.0f, 8.0f, calm);
+        check(calm.flyEnd().y < calm.hoistTop().y - 1.2f, "on a calm day it hangs limp down the pole", calm.flyEnd().y - calm.hoistTop().y);
+        const float s1 = run({0.0f, 0.0f, 6.0f}, 0.0f, 8.0f, breeze);
+        const glm::vec3 b = breeze.flyEnd() - breeze.hoistTop();
+        check(b.z > 0.6f, "a 6 m/s breeze carries it out downwind", b.z);
+        const float s2 = run({0.0f, 0.0f, 16.0f}, 0.0f, 8.0f, gale);
+        const glm::vec3 g = gale.flyEnd() - gale.hoistTop();
+        check(g.z > 1.15f && g.y > -0.9f, "a gale streams it nearly straight out", g.z);
+        run({0.0f, 0.0f, 6.0f}, 1.0f, 8.0f, soaked);
+        check((soaked.flyEnd() - soaked.hoistTop()).y < b.y - 0.05f, "a soaked flag hangs heavier in the same breeze", (soaked.flyEnd() - soaked.hoistTop()).y);
+        check(std::max(s0, std::max(s1, s2)) < 0.08f, "the cloth doesn't stretch (under 8%)", std::max(s0, std::max(s1, s2)));
+        // It flaps: the free end moves about in a steady wind.
+        float lo = 1e9f, hi = -1e9f;
+        for (int i = 0; i < 120; ++i) {
+            breeze.step(1.0f / 60.0f, {0.0f, 0.0f, 6.0f}, 0.0f);
+            const float side = breeze.flyEnd().x;
+            lo = std::min(lo, side);
+            hi = std::max(hi, side);
+        }
+        check(hi - lo > 0.05f && hi - lo < 1.2f, "it ripples and flaps in a steady breeze", hi - lo);
     }
 
     if (g_failures == 0)

@@ -18,6 +18,7 @@
 
 #include "Clutter.h"
 #include "HolidayDecor.h"
+#include "PorchFlags.h"
 #include "weather/Holidays.h"
 #include "weather/SunPath.h"
 #include "Streets.h"
@@ -379,6 +380,16 @@ int main()
         sandbox::HolidayDecor jul(false);
         jul.update(world, at, float(dayOfYearOf({2027, 7, 15})), 100000);
         check(jul.counts().houses == 0, "nothing up in mid July", double(jul.counts().houses));
+
+        // Flags on the houses: more for the Fourth, and the near ones are cloth.
+        sandbox::PorchFlags fourth, feb;
+        fourth.headless();
+        feb.headless();
+        fourth.update(world, at + glm::vec3(0.0f, 2.0f, 0.0f), float(dayOfYearOf({2027, 7, 4})), 0.1f, 100000, {4.0f, 0.0f, 2.0f}, 0.0f);
+        feb.update(world, at + glm::vec3(0.0f, 2.0f, 0.0f), float(dayOfYearOf({2027, 2, 10})), 0.1f, 100000, {4.0f, 0.0f, 2.0f}, 0.0f);
+        std::printf("  flags: %zu out on the Fourth (%d as cloth), %zu in February\n", fourth.flagCount(), fourth.clothCount(), feb.flagCount());
+        check(fourth.flagCount() > feb.flagCount() * 2 && feb.flagCount() > 0, "flags out for the Fourth, a few all year", double(fourth.flagCount()));
+        check(fourth.clothCount() > 0 && fourth.clothCount() <= sandbox::PorchFlags::kMaxCloth, "the near ones fly as cloth", double(fourth.clothCount()));
     }
 
     std::printf("Light bar wash\n");

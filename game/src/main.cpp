@@ -111,6 +111,7 @@
 #include "GroundMeshes.h"
 #include "Clutter.h"
 #include "HolidayDecor.h"
+#include "PorchFlags.h"
 #include "weather/FireworksView.h"
 #include "weather/Holidays.h"
 #include "Grass.h"
@@ -1754,6 +1755,7 @@ int run(int argc, char** argv)
     sandbox::trees::RockField rocks;              // boulders, slabs, crags, scree
     sandbox::ClutterField clutter;
     sandbox::HolidayDecor holidayDecor; // seasons S12: Christmas lights, pumpkins, ofrendas on the houses
+    sandbox::PorchFlags porchFlags;     // seasons S12: flags out on the houses, real cloth in the wind
     sandbox::weather::Fireworks fireworks;  // seasons S12: the lakefront shows and the neighbourhoods' own
     sandbox::weather::FireworksView fireworksView;
 
@@ -6278,6 +6280,10 @@ int run(int argc, char** argv)
                 const float doy = sim.weather().dayOfYear();
                 holidayDecor.update(*world.world, viewPos, doy, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 2);
                 holidayDecor.draw(instances, viewPos, peopleHour(), sandbox::weather::sunsetHour(doy));
+                const sandbox::weather::WeatherHere air = sim.weather().at(viewPos + glm::vec3(0.0f, 6.0f, 0.0f));
+                porchFlags.update(*world.world, viewPos, doy, paused ? 0.0f : dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 2, air.wind,
+                                  std::max(sim.weather().groundAt(viewPos).wet, std::min(1.0f, air.rainRate)));
+                porchFlags.draw(instances, viewPos);
             }
             {
                 // Seasons S12: fireworks. The barge sits out in the lake off the river mouth.
