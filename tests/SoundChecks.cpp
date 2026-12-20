@@ -87,7 +87,8 @@ int main()
         check(t->valid(), "engine " + std::to_string(int(e)) + " has a grain table", double(pts.size()));
         check(e == EngineSound::Electric || t->idle, "engine " + std::to_string(int(e)) + " has its own idle recording",
               double(t->idleRpm));
-        check(top >= 4000.0f, "engine " + std::to_string(int(e)) + " recordings reach high revs", double(top));
+        const float high = e == EngineSound::Diesel ? 1800.0f : 4000.0f; // a big diesel governs at ~2,100 rpm
+        check(top >= high, "engine " + std::to_string(int(e)) + " recordings reach high revs", double(top));
     }
 
     // The demos render: sound, no clipping, no NaN.

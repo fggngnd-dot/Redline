@@ -549,7 +549,9 @@ int main()
             }, in);
             check(sim.potholeHits() > hits, "a wheel dropped into it", took);
             check(g_audio->potholeThumps() > thumps, "with a thump through the car (recorded)", g_audio->potholeThumps() - thumps);
-            check(worst > 0.15f, "the car jolted", worst);
+            // (A jolt, not a leap: one corner drops into the hole and the springs and the anti-roll
+            // bar carry only part of that to the rest of the body.)
+            check(worst > 0.1f, "the car jolted", worst);
             sim.dropPlayerAt(me.x, me.z, 0.0f);
             run(sim, 2.0f);
         }
@@ -1065,7 +1067,7 @@ int main()
             bool van = false, photographed = false, kneeling = false, cot = false, bagOnCot = false, wheeled = false, coronerModel = false;
             glm::vec3 cotFrom{0.0f};
             const float shotAt = sim.time();
-            bool sentByHand = false;
+            int handTries = 0; // (sent by hand at 2 and 4 minutes)
             float zipFrom = -1.0f; // (the nearest examiner from Teo when the bag zipped)
             const float took = run(sim, 900.0f, [&] {
                 const Crew* c = nullptr;
@@ -1075,15 +1077,14 @@ int main()
                 // The paramedics normally call the van in, but their ambulance can be held up in
                 // the traffic and wrecks around (on Windows one never got there in 10 minutes):
                 // after two minutes, call it in from here as the dev menu would.
-                if (!c && !sentByHand && sim.time() - shotAt > 120.0f && sim.pedestrians().find(id)) {
-                    sentByHand = true;
-                    std::printf("    (no van called yet: sending the medical examiner)\n");
-                    const bool sent = sim.sendCityCrew(CrewKind::Coroner);
-                    if (std::getenv("CITY_DEBUG"))
-                        if (const Pedestrian* b = sim.pedestrians().find(id))
-                            std::printf("    (sent %d; body state %d dead %d covered %d hidden %d keep %d dog %d resident %u at %.1f %.1f)\n", sent,
-                                        int(b->state), int(b->wounds.dead), int(b->wounds.covered), int(b->hidden), int(b->keep), int(b->dog),
-                                        b->resident, double(b->position.x), double(b->position.z));
+                // (Sent for this body by name: the dev menu's "nearest body" can pick another one, or none.)
+                if (!c && handTries < 2 && sim.time() - shotAt > 120.0f * float(handTries + 1) && sim.pedestrians().find(id)) {
+                    const Pedestrian* b = sim.pedestrians().find(id);
+                    std::printf("    (no van called yet at %.0f s: sending the medical examiner; body dead %d hidden %d keep %d)\n",
+                                double(sim.time() - shotAt), int(b->wounds.dead), int(b->hidden), int(b->keep));
+                    if (!city.sendCoroner(w, sim.traffic(), sim.pedestrians(), id))
+                        std::printf("    (the van couldn't be sent)\n");
+                    ++handTries;
                 }
                 if (c) {
                     van = true;

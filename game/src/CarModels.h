@@ -44,6 +44,11 @@ enum class Livery {
     // The Kaskaw National Guard (six stars): olive drab, no light bars.
     Army,       // a troop truck: the medium-duty cab with a canvas-covered cargo body, soldiers on benches
     ArmyApc,    // an armoured car: slab-sided, small windows, a gun turret on the roof
+    // Semis (Cars.h CarSystem::spawnRig): a tractor and the trailers it pulls on its fifth wheel.
+    SemiTractor, // a long-nose sleeper tractor: chrome stacks, saddle tanks, the fifth wheel on the deck
+    DryVan,      // a 53 ft box trailer (general freight)
+    Tanker,      // a fuel tanker: an oval aluminium barrel, part-filled loads slosh (physics/Coupling.h TankSlosh)
+    Flatbed,     // a 48 ft flatbed carrying strapped lumber bundles
     // Winter (S4): Streets & Sanitization's Snow Command.
     SnowPlow,   // a white cab with the Sanitation blue band, an orange V-box salt spreader behind it,
                 // a reversible plow blade out front (the spinner and the salt are drawn by the game)
@@ -64,14 +69,16 @@ inline bool cityLivery(Livery l)
            l == Livery::SnowPlow;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
+// A trailer: no engine, no driver, towed on a tractor's fifth wheel.
+inline bool trailerLivery(Livery l) { return l == Livery::DryVan || l == Livery::Tanker || l == Livery::Flatbed; }
 inline bool heavyLivery(Livery l)
 {
     return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l) || l == Livery::IceCream ||
-           l == Livery::NewsVan;
+           l == Livery::NewsVan || l == Livery::SemiTractor || trailerLivery(l);
 }
 
 // Which real engine recordings the car plays (CarAudio reads this).
-enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric };
+enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel };
 
 struct CarDesign {
     std::string make, model;
@@ -79,6 +86,7 @@ struct CarDesign {
 
     // Size (metres)
     float length = 4.88f, width = 1.84f;
+    bool scissorDoors = false; // doors that swing up and forward from the A-pillar (supercars), not out
     float frontOverhang = 0.95f, wheelbase = 2.83f;
     float wheelRadius = 0.335f, tyreWidth = 0.225f, rimRadius = 0.23f;
     float frontTrack = 1.58f, rearTrack = 1.58f;
@@ -108,6 +116,16 @@ struct CarDesign {
     redline::physics::VehicleSettings physics; // hull, wheels and axles are filled in from the sizes above
     EngineSound sound = EngineSound::Inline4;
     int cylinders = 4;
+
+    // Semis. Tractor: where the fifth wheel's pivot is (z, from the car's middle) and how high its
+    // plate sits. Trailer: where its kingpin is, at the same height. Trailers' lengths, weights and
+    // wheels are set like any other vehicle's (their two "axles" are the tandem at the back).
+    float fifthWheelZ = 0.0f;
+    float couplingHeight = 1.22f;
+    float tandemSpread = 0.0f;  // tractor: its rear physics axle drawn as two axles this far apart (a tandem)
+    bool duals = false;         // twin tyres on the driven/trailer axles
+    float tankFill = 0.0f;      // tanker: how full (0..1); a part-full tank sloshes
+    float cargoMass = 0.0f;     // trailer: the load (kg), part of physics.mass
 };
 
 // Every model on the road, in a fixed order (an index is a model id).
@@ -142,6 +160,8 @@ struct CarShape {
 struct CarModelData {
     CarShape shape;
     redline::MeshData body, bodyFar;     // near (detailed, with the cabin inside) and far (simple, opaque glass) versions
+    redline::MeshData bodyMid;           // Blender-built cars only: a lighter near body (no cabin details) past ~15 m
+    bool modelled = false;               // body, glass and far body come from a Blender-built pack (loadCarPack)
     redline::MeshData glass;             // the near body's windows: drawn see-through (MeshInstance params.w flag 32)
     redline::MeshData wheel, wheelFar;   // one wheel, axle along X, outer face toward +X, centred at 0
     redline::MeshData caliper;           // brake caliper (turns with steering, doesn't spin)
@@ -157,6 +177,7 @@ struct CarModelData {
     float crumpleStrength = 1.0f;
     float cabinStrength = 1.0f;
     glm::vec3 driverSeat{0.0f};          // car frame: where the driver's hips are
+    std::vector<glm::vec3> seats;        // car frame: every seat's hips (0 = the driver's, 1 front passenger, then the back)
     glm::vec3 driverDoor{0.0f};          // car frame: where to stand to get in (outside the door)
     glm::vec3 halfExtents{0.0f};         // of the body box (car frame, around its centre)
     glm::vec3 center{0.0f};
@@ -166,12 +187,35 @@ struct CarModelData {
     bool hasLightBar = false;
     glm::vec3 lightBar{0.0f};
     float lightBarHalfWidth = 0.0f;
+    // Semis (see CarDesign): the coupling point (car frame: the fifth wheel's pivot on a tractor, the
+    // kingpin on a trailer), how the rear wheels are drawn, and a tanker's load for the slosh.
+    bool scissorDoors = false;           // the doors swing up and forward (CarDesign::scissorDoors)
+    bool tractor = false, trailer = false;
+    glm::vec3 coupling{0.0f};
+    float tandemSpread = 0.0f;
+    bool duals = false;
+    float tankFill = 0.0f, tankLoad = 0.0f, tankWidth = 0.0f;
+    glm::vec3 tankCentre{0.0f};
 };
+
+// Blender-built cars (tools/cars/build_car.py): a model's folder name under assets/cars/
+// ("toyoyo-calmly"), and every measurement the builder needs, as JSON (the body's lines, axles,
+// shut lines, seats), so that the modelled body lines up with the crash structure and the drivers.
+// RedlineSandbox --export-car-designs DIR writes them.
+std::string carSlug(const CarDesign& design);
+std::string carDesignJson(const CarDesign& design);
+// Reads assets/cars/<slug>/<slug>.carpack into the model (body, glass, mid and far bodies). False if
+// there is none (the lofted body stays). buildCarModel calls it for every everyday car.
+// Where road grime collects on a body's paint (uv.y of its Paint vertices; see the car shaders).
+void addGrime(redline::MeshData& m, const CarShape& shape, float wheelRadius);
+bool loadCarPack(const std::string& slug, CarModelData& model);
 
 // Which catalogue entries are the emergency services' (not sold, not in everyday traffic): -1 if none.
 int carModelWithLivery(Livery livery);
 
 CarModelData buildCarModel(const CarDesign& design);
+// A semi-trailer (trailerLivery): panels, rails and running gear; buildCarModel calls it.
+CarModelData buildTrailerModel(const CarDesign& design);
 
 // One of the model's paint colours (linear, ready for MeshInstance::params)
 // and whether it is metallic.
