@@ -17,6 +17,8 @@
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/Humanoid.h>
 
+#include <vector>
+
 #include <array>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -63,6 +65,15 @@ public:
     bool shot(const motion::Hit& hit, bool knocks);
     // Seconds left of the brief slow-down from the last flinch (0 = none).
     float flinch() const { return m_flinch; }
+    // Where he's been hit since the game last looked (blood on his clothes, bruises:
+    // CharacterGrime). The game empties it. point = zero: the bone's middle.
+    struct HitMark {
+        glm::vec3 point{0.0f};
+        int bone = 2;
+        bool bullet = false;
+        float severity = 0.5f;
+    };
+    std::vector<HitMark> hitMarks;
     // Seconds before another bullet can stagger him.
     float staggerGuard() const { return m_staggerGuard; }
     // The active ragdoll (staggering, falling, down) while state() is Ragdoll.
@@ -98,6 +109,10 @@ public:
     void startSwimming();
     void stopSwimming(const glm::vec3& feet);
     const water::Swimmer& swimmer() const { return m_swim; }
+    water::Swimmer& swimmer() { return m_swim; } // the sim keeps a swimmer in an ice hole (winter S5)
+    // How well the feet grip what they stand on (1 = dry ground; bare lake ice
+    // ~0.1): starting, stopping and turning can't push harder than this x g. Set each step.
+    float footGrip = 1.0f;
     bool swimming() const { return m_state == State::Swimming; }
 
     State state() const { return m_state; }

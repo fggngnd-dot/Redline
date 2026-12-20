@@ -24,12 +24,15 @@ namespace sandbox::weather {
 enum class Ground : uint8_t {
     Road,     // paved: streets, country roads, expressways, car parks
     OffRoad,  // grass, dirt, fields (the open-ground snowpack)
+    LakeIce,  // frozen lake, harbour or river (winter S5): bare ice, or snow lying on it
 };
 
 struct RoadGripInput {
     GroundWater ground;     // the tile's water, snow, slush, ice and salt
     Ground kind = Ground::Road;
     glm::vec2 position{0.0f}; // where the tyre is (black ice comes in patches)
+    float iceSnow = 0.0f;     // LakeIce: m of snow lying on the ice
+    float iceRot = 0.0f;      // LakeIce: 0..1 thawing (melt water lying on it)
     float speed = 0.0f;     // m/s of the car (hydroplaning)
 };
 
