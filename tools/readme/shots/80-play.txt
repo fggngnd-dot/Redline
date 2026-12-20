@@ -3,3 +3,4 @@ map-city | The full map over Shy Town | --map-at 4
 menu-main | The main menu over Shy Town at dusk | --menu main
 police-station | The 1st District police station | --place 5
 phone-texts | Texting on Teo's phone | --phone 4 --phone-app thread
+armored-truck | A Lockjaw armored cash truck double-parked with its hold open | --armored-truck 2 --armored-unlocked --armored-open 4 --no-armored-fleet --camera 987 3 -530 0 0 --armored-cam 25 8 1.2 -2.5 1.2 | at=38
