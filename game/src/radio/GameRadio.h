@@ -38,7 +38,7 @@ class AudioDevice;
 namespace sandbox {
 class World;
 class TrafficSystem;
-class Car;
+struct Car;
 }
 
 namespace sandbox::radio {
