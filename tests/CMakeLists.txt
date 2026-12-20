@@ -192,3 +192,7 @@ target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 # darker behind, walls that block and corners that obstruct, the city far off.
 add_executable(RedlineAcousticsChecks AcousticsChecks.cpp)
 target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
+
+# The adaptive score (audio A4/A5): the director, the cue, the player's timing, ducking.
+add_executable(RedlineMusicChecks MusicChecks.cpp)
+target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)

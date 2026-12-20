@@ -302,7 +302,8 @@ int main()
 
 #ifdef REDLINE_SOURCE_DIR
     // No synthesiser anywhere: every Voice subclass in the code is one that plays recordings.
-    const std::set<std::string> recordingVoices = {"OneShotVoice", "LoopVoice", "EngineVoice", "MenuMusic", "ClipVoice"};
+    const std::set<std::string> recordingVoices = {"OneShotVoice", "LoopVoice", "EngineVoice", "MenuMusic", "ClipVoice",
+                                                    "ScoreVoice"}; // ScoreVoice mixes recorded stems (Music.h)
     // Plain string search, line by line (MSVC's std::regex runs out of stack on whole files).
     auto voiceClassIn = [](const std::string& line, std::string& name) {
         const size_t c = line.find("class ");

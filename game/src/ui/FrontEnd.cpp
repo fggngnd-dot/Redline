@@ -564,6 +564,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(withReset(slider("Police radio", "Dispatch calls on the police scanner.", &s.radioVolume, 0.0f, 1.0f, 0.05f, percent), def.radioVolume));
         items.push_back(withReset(slider("Interface", "Menu clicks and HUD sounds.", &s.interfaceVolume, 0.0f, 1.0f, 0.05f, percent), def.interfaceVolume));
         items.push_back(withReset(slider("Echo and reverb", "How much tunnels, alleys, garages and rooms ring (real recorded spaces).", &s.reverbAmount, 0.0f, 1.0f, 0.05f, percent), def.reverbAmount));
+        items.push_back(withReset(toggle("Score in chases and fights", "Music that builds with the action: a star, the police on you, a gunfight. Played by real orchestral recordings. Off: only the city.", &s.scoreInPlay), true));
         items.push_back(header("OUTPUT"));
         items.push_back(withReset(toggle("Headphones (3D sound)", "Sounds sit in front of you, behind you and above you, the way your two ears hear them. Use with headphones; leave off for speakers.", &s.headphones3D), false));
         items.push_back(withReset(toggle("Mono audio", "Both speakers play the same sound: nothing is lost with one ear or one speaker.", &s.monoAudio), false));

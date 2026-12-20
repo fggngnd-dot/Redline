@@ -8,6 +8,10 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 The street dice sounds are the exception: they come from two CC0 packs (the last rows) and are
 cut by `tools/sounds/build_dice_sounds.py`.
 
+The score (`score/`) is the exception to the table below: real orchestral and drum
+recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
+(see `score/README.md`).
+
 | Used for | Recording | By | Licence |
 |---|---|---|---|
 | amb/city_day | [New York Street Ambience.wav](https://freesound.org/people/lazymonk/sounds/214319/) | lazymonk | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

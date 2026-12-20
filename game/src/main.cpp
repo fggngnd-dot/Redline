@@ -57,6 +57,7 @@
 
 #include "CarAudio.h"
 #include "WorldAudio.h"
+#include "music/GameMusic.h"
 #include "acoustics/SceneAcoustics.h"
 #include "weather/WeatherSystem.h"
 #include "CarModels.h"
@@ -392,6 +393,7 @@ bool writeRadioDemo(const std::string& path)
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
 //   --acoustics-demo FILE.wav  write the 3D sound demo (siren passing, steps circling, a shot behind a wall), then quit
 //   --acoustics-demo-phones FILE.wav  the same through the headphone head model
+//   --music-demo FILE.wav  audio A4: the score following a scripted chase (tension, chase, heat, evaded, gunfight, wasted)
 //   --sound-gaps-demo FILE.wav  audio A3: wet road, spray, flat tyre, roller shutter, vault job, tills, new animals
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
@@ -600,6 +602,7 @@ struct Options {
     std::string acousticsDemo;
     bool acousticsDemoPhones = false;
     std::string soundGapsDemo;
+    std::string musicDemo;
     std::string radioDemo;
     bool radio = true;
     bool subtitles = false;
@@ -916,9 +919,11 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
         } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones") ||
-                    !std::strcmp(argv[i], "--sound-gaps-demo")) && i + 1 < argc) {
-            // (one branch for the three: MSVC's nesting limit, see PR 53)
-            if (!std::strcmp(argv[i], "--sound-gaps-demo")) {
+                    !std::strcmp(argv[i], "--sound-gaps-demo") || !std::strcmp(argv[i], "--music-demo")) && i + 1 < argc) {
+            // (one branch for these: MSVC's nesting limit, see PR 53)
+            if (!std::strcmp(argv[i], "--music-demo")) {
+                o.musicDemo = argv[++i];
+            } else if (!std::strcmp(argv[i], "--sound-gaps-demo")) {
                 o.soundGapsDemo = argv[++i];
             } else {
                 o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
@@ -1462,6 +1467,11 @@ int run(int argc, char** argv)
         redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
         return ok ? 0 : 1;
     }
+    if (!opt.musicDemo.empty()) {
+        const bool ok = sandbox::renderMusicDemo(opt.musicDemo);
+        redline::log::info(ok ? "Wrote " + opt.musicDemo : "Could not write " + opt.musicDemo);
+        return ok ? 0 : 1;
+    }
     if (!opt.soundGapsDemo.empty()) {
         const bool ok = sandbox::renderSoundGapsDemo(opt.soundGapsDemo);
         redline::log::info(ok ? "Wrote " + opt.soundGapsDemo : "Could not write " + opt.soundGapsDemo);
@@ -1840,6 +1850,8 @@ int run(int argc, char** argv)
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
+    // The adaptive score: chases, fights, wanted level (music/GameMusic.h, audio A4).
+    sandbox::GameMusic gameMusic(*audio);
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
     sandbox::water::BoatSpray boatSpray; // bow spray and splashes (particles)
@@ -5856,6 +5868,8 @@ int run(int argc, char** argv)
             }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
+            gameMusic.enabled = settings.scoreInPlay;
+            gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);
