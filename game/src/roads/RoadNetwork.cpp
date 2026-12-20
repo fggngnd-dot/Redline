@@ -930,7 +930,7 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
     const Island& island = m_world.island();
     const size_t n = out.size();
     std::vector<float> ground(n), want(n);
-    std::vector<uint8_t> city(n), water(n);
+    std::vector<uint8_t> city(n), water(n), riverFloor(n, 0);
     for (size_t i = 0; i < n; ++i) {
         const glm::vec2 p = out[i].p;
         ground[i] = island.heightAt(p);
@@ -974,7 +974,13 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
             // Between the keys the channels are shallow flats: the bridges
             // ride low, a few metres up, and the road stays down on the keys.
             const bool keys = isle >= 0 && island.isles()[size_t(isle)].kind == IsleKind::Key;
-            h = std::max(h, kWaterLevel + (open ? 42.0f : openSea ? 20.0f : sound ? 6.0f : keys ? 4.0f : 10.0f));
+            // Over the city's walled river: a fixed span 6 m up, as the
+            // river's fixed bridges stand (tour boats and barges pass under;
+            // the street bridges lift for anything taller).
+            const RiverInfo rv = island.river(out[i].p);
+            const bool cityRiver = rv.walled && rv.distance < rv.halfWidth + 4.0f;
+            riverFloor[i] = cityRiver;
+            h = std::max(h, kWaterLevel + (open ? 42.0f : openSea ? 20.0f : sound ? 6.0f : keys ? 4.0f : cityRiver ? 6.0f : 10.0f));
         }
         want[i] = h;
     }
@@ -991,6 +997,21 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
             h[i] = std::clamp(h[i], h[i + 1] - g, h[i + 1] + g);
         }
     }
+    // The clearance over the river is a floor the grade may not pull down (a
+    // trench either side of a narrow river would otherwise drag the bridge
+    // down to the water): where it was, the approaches climb to meet it.
+    // (Only over the city's walled river, where boats must pass; elsewhere a
+    // short low crossing of a creek or a channel is fine as the grade leaves it.)
+    std::vector<float> floor(n, -1e9f);
+    for (size_t i = 0; i < n; ++i)
+        if (riverFloor[i])
+            floor[i] = want[i];
+    for (size_t i = 1; i < n; ++i)
+        floor[i] = std::max(floor[i], floor[i - 1] - route.maxGrade * (out[i].s - out[i - 1].s));
+    for (size_t i = n - 1; i-- > 0;)
+        floor[i] = std::max(floor[i], floor[i + 1] - route.maxGrade * (out[i + 1].s - out[i].s));
+    for (size_t i = 0; i < n; ++i)
+        h[i] = std::max(h[i], floor[i]);
     for (size_t i = 0; i < n; ++i) {
         RouteSample& s = out[i];
         s.height = h[i];
@@ -1280,9 +1301,12 @@ bool RoadNetwork::inStreetStrip(glm::vec2 p, bool* alongXOut, bool* alongZOut) c
 bool RoadNetwork::dryBelowSea(glm::vec2 p) const
 {
     // Any trench near enough: the dig, the ring under the caps, and the slope back up.
+    // Never the river itself: a trench runs beside the walled river in
+    // places, and the river's channel keeps its water.
     const auto* c = cell(m_world.blockX(p.x), m_world.blockZ(p.y));
     if (!c)
         return false;
+    bool near = false;
     for (const SegRef& sr : *c) {
         const Route& r = m_routes[sr.route];
         const RouteSample& s0 = r.samples[sr.k];
@@ -1290,10 +1314,15 @@ bool RoadNetwork::dryBelowSea(glm::vec2 p) const
         if (!s0.sunk && !s1.sunk)
             continue;
         float t;
-        if (segmentDistance(p, s0.p, s1.p, &t) - r.halfWidth < kTrenchCore + 21.0f)
-            return true;
+        if (segmentDistance(p, s0.p, s1.p, &t) - r.halfWidth < kTrenchCore + 21.0f) {
+            near = true;
+            break;
+        }
     }
-    return false;
+    if (!near)
+        return false;
+    const RiverInfo river = m_world.island().river(p);
+    return river.distance > river.halfWidth + 1.0f;
 }
 
 bool RoadNetwork::trenchNear(glm::vec2 p, float radius) const
