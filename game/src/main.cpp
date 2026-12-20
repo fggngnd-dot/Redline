@@ -4569,7 +4569,16 @@ int run(int argc, char** argv)
                 t->update(sim.player(), towerIn, step);
             if (interiorSys) {
                 interiorSys->setHour(float(std::fmod(sim.body().clock(), 24.0))); // the HUD's clock
-                interiorSys->update(sim.player().feet(), step);
+                // People walking about open doors too (unlocked ones; they don't carry your keys).
+                static std::vector<glm::vec3> walkers;
+                walkers.clear();
+                const glm::vec3 pf = sim.player().feet();
+                for (const auto& person : sim.pedestrians().people()) {
+                    const glm::vec3 d = person->position - pf;
+                    if (d.x * d.x + d.z * d.z < 40.0f * 40.0f && walkers.size() < 64)
+                        walkers.push_back(person->position);
+                }
+                interiorSys->update(pf, step, &walkers);
                 if (opt.liftCall >= 0 && frame == 2)
                     interiorSys->lifts().callAll(opt.liftCall, true);
             }
