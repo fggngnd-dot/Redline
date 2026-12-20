@@ -49,6 +49,20 @@ struct LotShape {
 };
 LotShape lotShape(const Lot& lot, float density);
 
+// A suburban house's walls and roof as house() builds them (same random draws):
+// the walls' footprint, the eaves' height above the lot's base, the ridge's
+// rise and direction, the roof's overhang. For decorations (holiday lights
+// along the eaves, seasons S12).
+struct HouseShape {
+    float x0 = 0, z0 = 0, x1 = 0, z1 = 0; // walls (world metres)
+    float eaves = 0.0f;                   // wall top above the base
+    float rise = 0.0f;                    // ridge above the eaves
+    float overhang = 0.4f;
+    bool ridgeAlongX = true;
+    int floors = 1;
+};
+HouseShape houseShape(const Lot& lot);
+
 // Boxes that are solid all through, inside the block's buildings, for
 // occlusion culling (heights above street level, kerb included). Smaller
 // than the walls (set back behind glass lobbies), so they never hide

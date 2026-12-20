@@ -138,6 +138,8 @@ add_library(RedlineGame STATIC
     src/trees/TreeField.cpp
     src/trees/TreeField.h
     src/Clutter.cpp
+    src/HolidayDecor.cpp
+    src/HolidayDecor.h
     src/memory/Memory.cpp
     src/memory/Memory.h
     src/memory/Social.cpp
@@ -177,6 +179,8 @@ add_library(RedlineGame STATIC
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
     src/weather/SunPath.cpp
     src/weather/SunPath.h
+    src/weather/Holidays.cpp
+    src/weather/Holidays.h
     src/weather/WeatherSystem.cpp
     src/weather/Seasons.cpp
     src/weather/RoadGrip.cpp

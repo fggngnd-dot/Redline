@@ -28,6 +28,7 @@
 #include "weather/Seasons.h"
 #include "weather/WeatherSystem.h"
 #include "weather/SunPath.h"
+#include "weather/Holidays.h"
 
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
@@ -971,6 +972,38 @@ int main()
             back.loadLine(line);
         check(std::abs(back.groundAt(woods).leaves - a.leaves) < 1e-3f && std::abs(back.leavesOnTrees() - nov.leavesOnTrees()) < 1e-3f,
               "leaves saved", back.groundAt(woods).leaves);
+    }
+
+    std::printf("The holiday calendar (S12)\n");
+    {
+        using namespace sandbox::weather;
+        const Date e26 = easter(2026), e27 = easter(2027);
+        check(e26.month == 4 && e26.day == 5 && e27.month == 3 && e27.day == 28, "Easter: 5 April 2026, 28 March 2027", e27.day);
+        const Date t26 = thanksgiving(2026);
+        check(t26.month == 11 && t26.day == 26, "Thanksgiving 2026: 26 November", t26.day);
+        check(memorialDay(2027).day == 31 && laborDay(2027).day == 6, "Memorial Day 31 May, Labor Day 6 September 2027", laborDay(2027).day);
+        check(weekdayOf({2026, 12, 25}) == 4, "Christmas 2026 is a Friday", weekdayOf({2026, 12, 25}));
+        const Date sp = stPatricksParade(2027);
+        check(sp.day == 13 && weekdayOf(sp) == 5, "the river goes green Saturday 13 March 2027", sp.day);
+        check(greenRiver(2027, float(dayOfYearOf(sp)) + 0.6f) > 0.9f && greenRiver(2027, float(dayOfYearOf(sp)) + 3.0f) < 0.01f,
+              "green that afternoon, gone in a couple of days", greenRiver(2027, float(dayOfYearOf(sp)) + 0.6f));
+        check(yearForDay(360.0f) == 2026 && yearForDay(10.0f) == 2027, "the game starts in December 2026", yearForDay(10.0f));
+        const int dec20 = dayOfYearOf({2026, 12, 20}), jul10 = dayOfYearOf({2027, 7, 10}), oct20 = dayOfYearOf({2027, 10, 20});
+        check(decorationsUp(Holiday::Christmas, 2026, dec20, 0.5f) > 0.5f, "Christmas lights up on 20 December", 1.0f);
+        check(decorationsUp(Holiday::Christmas, 2027, jul10, 1.0f) < 0.5f, "none in July", 0.0f);
+        check(decorationsUp(Holiday::Christmas, 2027, dayOfYearOf({2027, 11, 5}), 1.0f) > 0.5f &&
+                  decorationsUp(Holiday::Christmas, 2027, dayOfYearOf({2027, 11, 5}), 0.2f) < 0.5f,
+              "the keenest up in early November, most after Thanksgiving", 1.0f);
+        check(decorationsUp(Holiday::Christmas, 2027, dayOfYearOf({2027, 1, 20}), 0.1f) < 0.5f &&
+                  decorationsUp(Holiday::Christmas, 2027, dayOfYearOf({2027, 1, 20}), 1.0f) > 0.5f,
+              "mostly down by mid January, a slow few still up", 1.0f);
+        check(decorationsUp(Holiday::Halloween, 2027, oct20, 0.5f) > 0.5f && decorationsUp(Holiday::Halloween, 2027, dec20, 0.5f) < 0.5f,
+              "pumpkins out in October", 1.0f);
+        const float sunset = sunsetHour(354.0f);
+        check(!lightsOn(14.0f, sunset, 0.5f) && lightsOn(17.5f, sunset, 0.5f) && !lightsOn(2.0f, sunset, 0.5f) && lightsOn(2.0f, sunset, 0.95f),
+              "lights on at dusk, off at bedtime, a few all night", sunset);
+        check(holidayOn(Holiday::Hanukkah, 2026, dayOfYearOf({2026, 12, 8})) && !holidayOn(Holiday::Hanukkah, 2026, dayOfYearOf({2026, 12, 20})),
+              "Hanukkah: eight nights from 4 December 2026", 1.0f);
     }
 
     if (g_failures == 0)

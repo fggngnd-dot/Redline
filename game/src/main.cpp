@@ -110,6 +110,7 @@
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
 #include "Clutter.h"
+#include "HolidayDecor.h"
 #include "Grass.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
@@ -1744,6 +1745,7 @@ int run(int argc, char** argv)
     sandbox::trees::UndergrowthField undergrowth; // ferns, shrubs, saplings, fallen leaves
     sandbox::trees::RockField rocks;              // boulders, slabs, crags, scree
     sandbox::ClutterField clutter;
+    sandbox::HolidayDecor holidayDecor; // seasons S12: Christmas lights, pumpkins, ofrendas on the houses
 
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
@@ -6258,6 +6260,12 @@ int run(int argc, char** argv)
                 const sandbox::weather::GroundWater& gw = wx.groundAt(viewPos);
                 clutter.setAutumn(wx.leafFall(), wx.leavesOnTrees(), wx.leafCoverAt({viewPos.x, viewPos.z}), gw.leaves, gw.leafFresh,
                                   std::max(gw.wet, std::min(1.0f, wx.at(viewPos).rainRate)));
+            }
+            {
+                // Seasons S12: the houses' holiday decorations, lit at dusk.
+                const float doy = sim.weather().dayOfYear();
+                holidayDecor.update(*world.world, viewPos, doy, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 2);
+                holidayDecor.draw(instances, viewPos, peopleHour(), sandbox::weather::sunsetHour(doy));
             }
             clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
             const size_t before = instances.size();
