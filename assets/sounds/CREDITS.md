@@ -137,6 +137,11 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | city/cart_wheels | [Shopping cart - wheels, slow speed.wav](https://freesound.org/people/SpliceSound/sounds/218329/) | SpliceSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/generator | [generator small 01](https://freesound.org/people/DiscoverSound/sounds/367175/) | DiscoverSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/compressor | [small air compressor running 1](https://freesound.org/people/FOSSarts/sounds/740331/) | FOSSarts | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/excavator_engine | [Excavator in operation](https://freesound.org/people/itinerantmonk108/sounds/737208/) | itinerantmonk108 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/excavator_dig | [Excavator.wav](https://freesound.org/people/eZZin/sounds/606942/) | eZZin | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/excavator_tracks | [construction equipment tracked.wav](https://freesound.org/people/cognito%20perceptu/sounds/88422/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/cab_door_open | [tractor door open close.wav](https://freesound.org/people/rsellick/sounds/545550/) | rsellick | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/cab_door_shut | [tractor door open close.wav](https://freesound.org/people/rsellick/sounds/545550/) | rsellick | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/shovel | [Gravels lifting with a Shovel](https://freesound.org/people/Zeinel-2-and-Hope-sounds-3/sounds/787858/) | Zeinel-2-and-Hope-sounds-3 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

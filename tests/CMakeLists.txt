@@ -244,3 +244,8 @@ target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
 # the computer players.
 add_executable(RedlinePoolChecks PoolChecks.cpp)
 target_link_libraries(RedlinePoolChecks PRIVATE RedlineGame)
+
+# Excavators anyone can drive: climbing in and out, the arm's speeds and chain, slewing,
+# digging and dumping, the tracks, the pose kept after leaving.
+add_executable(RedlineExcavatorChecks ExcavatorChecks.cpp)
+target_link_libraries(RedlineExcavatorChecks PRIVATE RedlineGame)

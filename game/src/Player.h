@@ -100,6 +100,9 @@ public:
     // step after enterCar(), with where the feet go and which way the body faces. exitCar() lets go.
     void holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation);
     float hipHeight() const; // the pelvis joint's height above the feet standing at rest (m)
+    // While "in" (enterCar): the body in any pose, its pelvis at `pelvis` (climbing into a cab).
+    void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
+    const redline::physics::HumanoidRig& rig() const { return m_rig; }
     // Gets out standing at `feet`. Faster than a jog: bails out and tumbles.
     void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
     // Thrown out (through the windscreen) by a crash.

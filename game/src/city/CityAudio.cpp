@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace sandbox::city {
 
@@ -48,6 +49,8 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_zip = bank.takes("city/body_bag_zip");
     m_lid = bank.takes("city/mailbox_lid");
     m_busDoor = bank.takes("city/bus_door");
+    m_doorOpen = bank.takes("city/cab_door_open");
+    m_doorShut = bank.takes("city/cab_door_shut");
     m_bells = bank.takes("city/paletero_bells");
     auto make = [&](Loop& l, const char* name) {
         if (ClipPtr clip = bank.get(name)) {
@@ -71,6 +74,9 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     make(m_generator, "city/generator");
     make(m_compressor, "city/compressor");
     make(m_newsRotor, "cars/helicopter");
+    make(m_exEngine, "city/excavator_engine");
+    make(m_exDig, "city/excavator_dig");
+    make(m_exTracks, "city/excavator_tracks");
 }
 
 float CityAudio::packerGain() const { return m_packer.level; }
@@ -125,7 +131,7 @@ void CityAudio::loop(Loop& l, float target, const glm::vec3& at, const glm::vec3
 void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused, float dt)
 {
     if (paused) {
-        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower, &m_tune, &m_wheels, &m_generator, &m_compressor, &m_newsRotor})
+        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower, &m_tune, &m_wheels, &m_generator, &m_compressor, &m_newsRotor, &m_exEngine, &m_exDig, &m_exTracks})
             if (l->voice)
                 l->voice->gain = 0.0f;
         return;
@@ -330,10 +336,42 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
                 g = 0.7f;
         consider(mixer, g, at, 90.0f);
     }
-    // Excavators: the hydraulics while the arm moves, a bucket of debris crashing into a dump body.
-    for (const Excavator& e : sim.city().excavators())
+    // Excavators: the hydraulics while the arm moves, the diesel working, the tracks clanking round,
+    // the bucket in the dirt, the cab door; a bucket of debris crashing into a dump body.
+    Best exEngine, exTracks, exDig;
+    const ExcavatorLimits& exL = sim.city().excavatorLimits();
+    for (const Excavator& e : sim.city().excavators()) {
+        const glm::vec3 at(e.position.x, e.ground + 2.5f, e.position.y);
         if (e.phase != Excavator::Phase::Idle)
-            consider(hydraulic, 0.35f, glm::vec3(e.position.x, 2.5f, e.position.y), 90.0f);
+            consider(hydraulic, 0.35f, at, 90.0f);
+        if (e.operated) {
+            // The one he's working: everything by how hard each lever is pushed.
+            const float levers = std::max({std::abs(e.boomRate) / exL.boomSpeed, std::abs(e.stickRate) / exL.stickSpeed,
+                                           std::abs(e.bucketRate) / exL.bucketSpeed, std::abs(e.swingRate) / exL.slewSpeed});
+            consider(hydraulic, 0.5f * std::min(1.0f, levers), at, 90.0f);
+            consider(exEngine, 0.32f + 0.45f * e.engine, at, 170.0f);
+            const float travel = std::max(std::abs(e.speed) / exL.trackSpeed, std::abs(e.turn) / exL.turnSpeed);
+            consider(exTracks, 0.7f * std::min(1.0f, travel), glm::vec3(e.position.x, e.ground + 0.5f, e.position.y), 120.0f);
+            if (e.digging) {
+                glm::vec3 foot, boomTip, stickTip, teeth;
+                excavatorJoints(ExcavatorShape{}, e, foot, boomTip, stickTip, teeth);
+                consider(exDig, 0.75f, glm::vec3(e.position.x, e.ground, e.position.y) + glm::angleAxis(e.yaw, glm::vec3(0, 1, 0)) * teeth, 80.0f);
+            }
+        } else if (e.phase != Excavator::Phase::Idle) {
+            consider(exEngine, 0.45f, at, 170.0f); // a site's machine digging
+        }
+        // The cab door: the latch going as it opens, the bang as it's pulled shut.
+        float& was = m_exDoors[e.id];
+        const glm::vec3 doorAt = CityServices::excavatorBase(e) + CityServices::excavatorHouse(e) * glm::vec3(1.15f, 2.4f, 0.6f);
+        if (was < 0.02f && e.door >= 0.02f) {
+            oneShot(m_doorOpen, doorAt, 0.7f * muffle, listener, right, 45.0f);
+            ++m_cabDoorsHeard;
+        } else if (was > 0.05f && e.door <= 0.02f) {
+            oneShot(m_doorShut, doorAt, 0.85f * muffle, listener, right, 60.0f);
+            ++m_cabDoorsHeard;
+        }
+        was = e.door;
+    }
     if (sim.city().bucketsDumped() != m_bucketCount) {
         if (m_bucketCount >= 0) {
             // (The nearest excavator to you that's loading a truck.)
@@ -467,6 +505,13 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         consider(tune, 0.45f, sim.playerCar()->current.position + glm::vec3(0.0f, 2.6f, 0.0f), 260.0f);
     loop(m_tune, tune.gain * muffle, tune.at, listener, right, 260.0f, dt);
     loop(m_generator, generator.gain * muffle, generator.at, listener, right, 70.0f, dt);
+    loop(m_exEngine, exEngine.gain * muffle, exEngine.at, listener, right, 170.0f, dt);
+    loop(m_exTracks, exTracks.gain * muffle, exTracks.at, listener, right, 120.0f, dt);
+    loop(m_exDig, exDig.gain * muffle, exDig.at, listener, right, 80.0f, dt);
+    if (m_exEngine.voice) // (the governor: it pulls harder working than idling)
+        for (const Excavator& e : sim.city().excavators())
+            if (e.operated)
+                m_exEngine.voice->pitch = 0.9f + 0.18f * e.engine;
     loop(m_compressor, compressor.gain * muffle, compressor.at, listener, right, 80.0f, dt);
     {
         // The news helicopter, circling high: its blades a long way off.

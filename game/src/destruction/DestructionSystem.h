@@ -28,6 +28,9 @@
 #include "destruction/BuildingFire.h"
 #include "destruction/GlassSystem.h"
 #include "destruction/BlastMarks.h"
+#include "destruction/Craters.h"
+#include "destruction/Facades.h"
+#include "destruction/TowerFire.h"
 #include "destruction/Structure.h"
 
 #include <redline/WorldStreamer.h> // ChunkCoord
@@ -201,8 +204,14 @@ public:
 
     // Fire: sets the breakable building nearest `point` (within `reach`) alight
     // in the room nearest `point`. accelerant: petrol / a blast / a car fire
-    // (it goes up fast). Index of the building or -1.
+    // (it goes up fast). Index of the building or -1. With no breakable building
+    // there, a framed one (offices, towers, flats over shops) catches instead:
+    // kTowerFire + its index in towerFires().
     int igniteNear(const glm::vec3& point, float reach, bool accelerant);
+    // A framed building near `point` (within `reach`) catches on storey
+    // `floor`, in the zone nearest `point` (screenshots, missions). Index in
+    // towerFires() or -1.
+    int igniteTower(const glm::vec3& point, float reach, int floor, bool accelerant);
     std::vector<FireSite> fireSites() const;
     // A firefighter's hose on the building `id`, reaching `point`, for `dt` s.
     void hose(uint64_t id, const glm::vec3& point, float dt);
@@ -216,6 +225,16 @@ public:
     const GlassSystem& glass() const { return *m_glass; }
     // Soot, spalling, fragment pocks and cracks on walls and streets round blasts.
     const BlastMarks& marks() const { return m_marks; }
+    // Craters a high-explosive charge on the ground blows (Craters.h).
+    CraterSystem& craters() { return *m_craters; }
+    const CraterSystem& craters() const { return *m_craters; }
+    // Framed buildings on fire (TowerFire.h), zone by zone.
+    const std::vector<TowerFire>& towerFires() const { return m_towerFires; }
+    std::vector<TowerFire>& towerFires() { return m_towerFires; }
+    // igniteNear's answer for a framed building: this plus its index in towerFires().
+    static constexpr int kTowerFire = 1 << 20;
+    FacadeDamage& facades() { return *m_facades; }
+    const FacadeDamage& facades() const { return *m_facades; }
     // Events from elsewhere (hero collapses: HeroSystem) for the same dust and sounds.
     void addEvents(const std::vector<DestructionEvent>& events) { m_events.insert(m_events.end(), events.begin(), events.end()); }
     // Chunks of the city whose meshes and collision must be rebuilt (a building left them).
@@ -266,11 +285,19 @@ private:
     void heapRubble(LiveStructure& s); // a loaded ruin: what fell lies in a heap
     void removeBody(JPH::BodyID& id);
     void requestRebuild(const LiveStructure& s);
+    void blowCrater(const glm::vec3& centre, float tntKg);
 
     redline::physics::PhysicsWorld& m_physics;
     std::shared_ptr<const World> m_world;
     std::unique_ptr<GlassSystem> m_glass;
     BlastMarks m_marks;
+    std::unique_ptr<CraterSystem> m_craters;
+    std::unique_ptr<FacadeDamage> m_facades;
+    std::vector<TowerFire> m_towerFires;
+    std::vector<float> m_towerSince; // seconds each has burnt
+    // The framed building nearest `point` within `reach` (its tower fire, made if need be), or -1.
+    int towerFireNear(const glm::vec3& point, float reach);
+    void stepTowerFires(float dt);
     std::vector<LiveStructure> m_live;
     // Where sustained gunfire has been pouring into one bit of a standing
     // house (no structure awake yet): enough of it in one spot wakes it.

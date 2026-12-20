@@ -1,4 +1,5 @@
 #include "Grass.h"
+#include "destruction/Craters.h"
 #include "trees/Coast.h"
 #include "trees/TreeField.h"
 #include "GroundMeshes.h"
@@ -503,6 +504,13 @@ redline::MeshData grassCell(const World& w, int cx, int cz, bool sparse)
     const float cell = GrassField::kCell;
     const glm::vec2 lo = w.origin() + glm::vec2(float(cx), float(cz)) * cell;
     std::unordered_map<uint64_t, float> memo;
+    // Blast craters: bare dirt in and round the hole until the grass comes back.
+    std::vector<GroundCrater> craters;
+    if (w.anyCraters())
+        if (const auto all = w.craters())
+            for (const GroundCrater& c : *all)
+                if (c.soil && glm::length(c.centre - (lo + glm::vec2(cell * 0.5f))) < cell + destruction::craterReach(c))
+                    craters.push_back(c);
     // Patches of the meadow: flowers in drifts, dry grass on the sunny rises.
     const float spacing = sparse ? 0.9f : 0.42f;
     const int per = int(cell / spacing);
@@ -511,7 +519,15 @@ redline::MeshData grassCell(const World& w, int cx, int cz, bool sparse)
             Random rng(hashOf(0x6a55ULL, cx - kLegacyCellShift, cz - kLegacyCellShift, i, j));
             const glm::vec2 p = lo + (glm::vec2(float(i), float(j)) + glm::vec2(rng.unit(), rng.unit())) * spacing;
             float h = 0.0f;
-            const float amount = amountAt(w, p, h, memo);
+            float amount = amountAt(w, p, h, memo);
+            for (const GroundCrater& c : craters) {
+                const float d = glm::length(p - c.centre);
+                if (d > destruction::craterReach(c))
+                    continue;
+                if (c.stage != GroundCrater::Stage::Patched && d < c.radius * 1.35f)
+                    amount = 0.0f;
+                h -= destruction::craterDrop(c, p);
+            }
             if (amount <= 0.0f || !rng.chance(std::min(1.0f, amount * 1.15f)))
                 continue;
             // Which picture: drifts of flowers and dry patches, by position.
@@ -536,6 +552,11 @@ void GrassField::update(const World& world, const glm::vec3& view, int budget)
     const glm::vec2 o = world.origin();
     const int vx = int(std::floor((view.x - o.x) / kCell)), vz = int(std::floor((view.z - o.y) / kCell));
     const int reach = int(std::ceil(kRange / kCell)) + 1;
+    // A crater changed the ground: grow it all again.
+    if (world.craterVersion() != m_craterVersion) {
+        m_craterVersion = world.craterVersion();
+        m_cells.clear();
+    }
     // Forget cells well behind, and ones whose density no longer fits.
     for (auto it = m_cells.begin(); it != m_cells.end();) {
         const glm::vec2 c = o + (glm::vec2(float(it->first.first), float(it->first.second)) + 0.5f) * kCell;

@@ -68,6 +68,10 @@ struct RouteSpec {
     RouteForm cityForm = RouteForm::AtGrade; // how it runs through Shy Town
     std::string median;              // what runs in the median ("Blue Line", "reversible lanes", ...)
     std::vector<glm::vec2> map;      // control points, Shy Town map units
+    // Or: control points in world metres as the islands are authored (the
+    // state's layout before it grew; growState() moves them). For roads out
+    // on the keys and barrier islands, which sit off the map's grid.
+    std::vector<glm::vec2> isles;
 };
 
 struct RouteSample {
@@ -90,6 +94,12 @@ struct RouteSample {
     // pavement to `street`, the streets cross over on slabs.
     bool sunk = false;
     float street = 0.0f;
+    // How far the land as it lay rose above the pavement here (0: none), the
+    // depth of the cut made for the road; kept small (no slicing into hills).
+    float cut = 0.0f;
+    // A curve tighter than the design speed allows (a switchback): the
+    // speed posted for it (km/h; 0 = none needed).
+    float advisoryKmh = 0.0f;
 };
 
 struct Route {
@@ -101,6 +111,9 @@ struct Route {
     float maxGrade = 0.0f;           // steepest slope allowed
     glm::vec2 min{0.0f}, max{0.0f};  // bounding box (with the half width)
     int parent = -1;                 // a ramp: the route it leaves or joins
+    int legsRouted = 0;              // legs of the plan found over the land (LandRouter)
+    int legsUnrouted = 0;            // legs that needed it but no way was found
+    int legsCramped = 0;             // legs whose way comes too close to itself (kept for want of better)
 
     // The sample at distance s (clamped), interpolated.
     RouteSample at(float s) const;
@@ -114,6 +127,18 @@ struct RailSpec {
     float designSpeedKmh = 130.0f;
     std::vector<glm::vec2> map;                                 // control points, map units
     std::vector<std::pair<std::string, glm::vec2>> stations;    // name, near this map point
+};
+
+// A car ferry out to an island no road reaches (RoadPlan.cpp ferries()):
+// from a dock on the mainland, at the end of its ferry road, to the
+// island's pier (both piers are coast::Coast features). World metres as the
+// islands are authored (growState() moves them), like RouteSpec::isles.
+struct FerryLine {
+    std::string name;
+    std::string landing, pier;  // the docks' names, as coast::Coast has them
+    glm::vec2 from{0.0f}, to{0.0f};
+    float crossingMinutes = 0.0f;
+    bool carsAboard = true;     // Snack Island takes no cars: foot and bikes only
 };
 
 struct Station {
@@ -155,6 +180,9 @@ public:
     const Route* find(const std::string& name) const;
     // The railways: Scamtrak's line round the island and the El's lines.
     const std::vector<RailLine>& rail() const { return m_rail; }
+    // The island ferries (plan data; boats run with the water's boats later).
+    // Ends in world metres, where the state lies now.
+    static const std::vector<FerryLine>& ferries();
 
     // The hierarchy of the grid's streets: the strip on the low-Z side of
     // block column bx at grid line lineZ (runs along X), and the strip on the
@@ -224,6 +252,9 @@ public:
 
 private:
     void buildRoute(const RouteSpec& spec, std::vector<Route>& into);
+    // The plan's points with every leg that would cut into the hills
+    // replaced by a way over the land (LandRouter.h).
+    std::vector<glm::vec2> followLand(const std::vector<glm::vec2>& pts, Route& route) const;
     void buildRail();
     void findInterchanges();
     void buildRamps();

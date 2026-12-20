@@ -77,6 +77,10 @@ private:
     // Blast marks: one mesh of decal cards, rebuilt when they change.
     std::unique_ptr<redline::Mesh> m_marks;
     uint32_t m_marksVersion = ~0u;
+    uint32_t m_cratersVersion = ~0u;
+    std::unique_ptr<redline::Mesh> m_facadeDebris; // the lumps of wall blown into the street (Facades.h)
+    glm::vec3 m_facadeDebrisOrigin{0.0f};
+    uint32_t m_facadeVersion = ~0u;
     glm::vec3 m_marksOrigin{0.0f};
 };
 
