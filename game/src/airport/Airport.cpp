@@ -902,7 +902,7 @@ std::vector<Airport::MapRect> Airport::mapPlan() const
         }
         const glm::vec2 lo{p.lo.x, p.lo.z}, hi{p.hi.x, p.hi.z};
         if (p.flags & Flat) {
-            if (p.texture < 0 || (p.flags & Detail))
+            if (p.material == int(Material::Plain) || (p.flags & Detail))
                 continue; // paint
             const int kind = p.hi.y > kRunwayY - 0.003f ? 0 : p.hi.y > kTaxiY - 0.015f ? 1 : 2;
             out.push_back({lo, hi, kind});
