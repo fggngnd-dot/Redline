@@ -243,3 +243,9 @@ target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
 # digging and dumping, the tracks, the pose kept after leaving.
 add_executable(RedlineExcavatorChecks ExcavatorChecks.cpp)
 target_link_libraries(RedlineExcavatorChecks PRIVATE RedlineGame)
+
+# Teo's equipment: the catalogue, the kit and its saves, binoculars ranging and
+# tagging, the camera, the flashlight's strobe, the lighter, first aid, worn
+# things, every hold's grip, and the Blender kit's meshes.
+add_executable(RedlineGearChecks GearChecks.cpp)
+target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
