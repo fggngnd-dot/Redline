@@ -197,6 +197,8 @@ private:
     std::vector<redline::audio::ClipPtr> m_windowOut;
     std::vector<redline::audio::ClipPtr> m_glassBreak, m_glassShards;
     std::vector<redline::audio::ClipPtr> m_propKnock, m_propClatter; // street furniture knocked over
+    std::vector<redline::audio::ClipPtr> m_steelGroan, m_steelSnap, m_steelLand; // bridges and the El coming down
+    float m_steelGroanQuiet = 0.0f;
     std::shared_ptr<redline::audio::LoopVoice> m_hydrantGush;          // the nearest sheared hydrant pouring
     std::vector<redline::audio::ClipPtr> m_bang, m_bangFar, m_clatter;
     struct Clatter {
