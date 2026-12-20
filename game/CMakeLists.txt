@@ -170,6 +170,8 @@ add_library(RedlineGame STATIC
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
+    src/water/BoatDeck.cpp
+    src/water/BoatDeck.h
     src/water/BoatHull.cpp
     src/water/BoatHull.h
     src/water/BoatSpray.cpp

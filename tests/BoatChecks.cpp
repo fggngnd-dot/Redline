@@ -9,6 +9,7 @@
 // Run RedlineBoatChecks; non-zero exit if any check failed.
 
 #include "water/BoatAudio.h"
+#include "water/BoatDeck.h"
 #include "water/BoatHull.h"
 #include "water/Boats.h"
 #include "water/Swimmer.h"
@@ -16,7 +17,10 @@
 
 #include <redline/Audio.h>
 #include <redline/SoundBank.h>
+#include <redline/physics/CharacterController.h>
 #include <redline/physics/PhysicsWorld.h>
+
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <glm/glm.hpp>
 
@@ -64,7 +68,9 @@ struct Pond {
     {
         water.forceWind(seaWind, {1.0f, 0.0f});
         water.settle({seaWind, 0.0f}, seaWind > 15.0f ? 0.5f : 0.0f, {0.0f, 0.0f, 0.0f});
+        boats.seabed = [this](glm::vec2) { return bed; };
     }
+    float bed = -6.0f; // the pond's flat bottom, 5 m down
     void run(float seconds, Boat* focus = nullptr)
     {
         const int steps = int(seconds / kDt + 0.5f);
@@ -582,10 +588,198 @@ void audioChecks()
     check(s->sunk && audio.gulpsPlayed() == gulps + 1, "a holed boat goes under with a gulp", audio.gulpsPlayed() - gulps);
 }
 
+// Boats B1: walking about on deck, the helmsman getting up, the anchor, running aground.
+void deckChecks()
+{
+    using redline::physics::CharacterController;
+    using redline::physics::CharacterSettings;
+    const int kBS = int(BoatModel::BigShoulders25);
+    const BoatDesign& d = boatCatalogue()[size_t(kBS)];
+    const HullModel& hull = boatHull(kBS);
+
+    std::printf("Walking aboard\n");
+    {
+        Pond p; // (Jolt up first)
+        int fewest = 1 << 30;
+        for (int m = 0; m < int(BoatModel::Count); ++m) {
+            const BoatShape bs = buildBoatShape(boatCatalogue()[size_t(m)], boatHull(m));
+            fewest = std::min(fewest, bs.pieces);
+        }
+        check(fewest >= 4, "every boat's deck is built of its pieces (fewest)", fewest);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
+        p.run(8.0f, b);
+        // Drop a ray down at the helm: it lands on the cockpit sole, not on a lid over the gunwales.
+        const glm::vec3 stand = p.boats.standPosition(*b);
+        const redline::physics::RayHit hit = p.physics.castRay(stand + glm::vec3(0, 2.0f, 0), stand - glm::vec3(0, 2.0f, 0), false);
+        const float sole = b->current.position.y + soleHeight(d, hull, 0.5f + (d.helmSeat.z - 0.55f) / d.hull.length);
+        check(hit.hit && std::abs(hit.point.y - sole) < 0.12f, "the deck is the cockpit sole (m off)", hit.hit ? hit.point.y - sole : 99.0f);
+        const float gunwale = b->current.position.y + hull.station(0.5f).sheerY;
+        check(sole < gunwale - 0.35f, "with the gunwale well above it, m", gunwale - sole);
+
+        // A person stands at the helm; the boat runs off at half throttle and turns; they ride along.
+        CharacterSettings cs;
+        CharacterController walker(p.physics, cs, stand);
+        p.boats.take(*b);
+        b->controls.throttle = 0.65f;
+        b->controls.steer = 0.25f;
+        const glm::vec3 startLocal = glm::inverse(b->current.rotation) * (stand - b->current.position);
+        float worst = 0.0f;
+        bool fell = false;
+        for (int i = 0; i < int(20.0f / kDt); ++i) {
+            const glm::vec3 g = walker.groundVelocity();
+            glm::vec3 v = walker.onGround() ? glm::vec3(g.x, g.y, g.z) : walker.velocity();
+            v.y += -9.81f * kDt;
+            p.boats.addLoad(*b, {0.0f, -80.0f * 9.81f, 0.0f}, walker.position());
+            walker.update(kDt, v);
+            p.water.step(kDt, p.wind, 0.0f, b->current.position);
+            p.boats.beforePhysics(p.water, p.wind, kDt);
+            p.physics.step(kDt);
+            p.boats.afterPhysics(kDt);
+            const glm::vec3 local = glm::inverse(b->current.rotation) * (walker.position() - b->current.position);
+            worst = std::max(worst, glm::length(glm::vec2(local.x - startLocal.x, local.z - startLocal.z)));
+            if (local.y < startLocal.y - 0.5f)
+                fell = true;
+        }
+        check(p.boats.speed(*b) > 6.0f, "the boat is under way, m/s", p.boats.speed(*b));
+        check(!fell && worst < 1.5f, "standing at the helm, they ride along (worst slip, m)", worst);
+
+        // Their weight at the gunwale heels her toward them.
+        Pond q;
+        Boat* h = q.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
+        q.run(8.0f, h);
+        const float before = q.boats.heel(*h);
+        for (int i = 0; i < int(6.0f / kDt); ++i) {
+            const glm::vec3 rail = h->current.position + h->current.rotation * glm::vec3(-1.05f, d.deckY, 0.0f);
+            q.boats.addLoad(*h, {0.0f, -2.0f * 85.0f * 9.81f, 0.0f}, rail); // two people at the starboard rail
+            q.run(kDt, h);
+        }
+        const float lean = q.boats.heel(*h) - before;
+        check(lean > 1.5f && lean < 12.0f, "two people at the rail heel her toward them, degrees", lean);
+    }
+
+    std::printf("Up from the helm\n");
+    {
+        Pond p;
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
+        p.boats.take(*b);
+        b->controls.throttle = 0.7f;
+        b->controls.steer = 0.15f;
+        p.run(15.0f, b);
+        p.boats.standUp(*b);
+        const float h0 = headingOf(*b);
+        p.run(25.0f, b);
+        const float v = p.boats.speed(*b);
+        check(v > 0.4f && v < 3.0f, "the engine idles on in gear: she glides on, m/s", v);
+        const float turned = std::abs(std::remainder(headingOf(*b) - h0, 6.2831853f));
+        check(turned > 0.3f, "and slowly turns on the wheel as it was left, rad", turned);
+        check(b->anchor.state == BoatAnchor::State::Stowed, "with the anchor still aboard", int(b->anchor.state));
+        // Engine off at speed: she drops off the plane and slows hard (a few seconds), then glides.
+        Pond c;
+        Boat* k = c.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
+        c.boats.take(*k);
+        k->controls.throttle = 0.8f;
+        c.run(20.0f, k);
+        const float v0 = c.boats.speed(*k);
+        k->driven = false;
+        float slowed = -1.0f;
+        for (int i = 0; i < int(15.0f / kDt) && slowed < 0.0f; ++i) {
+            c.run(kDt, k);
+            if (c.boats.speed(*k) < 3.0f)
+                slowed = float(i) * kDt;
+        }
+        check(v0 > 12.0f && slowed > 2.0f && slowed < 13.0f, "engine cut on the plane, she's down to 3 m/s in, s", slowed);
+    }
+
+    std::printf("The anchor\n");
+    {
+        Pond p;
+        p.wind = {12.0f, 0.0f};
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
+        p.run(2.0f, b);
+        p.boats.dropAnchor(*b);
+        float reached = -1.0f;
+        for (int i = 0; i < int(10.0f / kDt) && reached < 0.0f; ++i) {
+            p.run(kDt, b);
+            if (b->anchor.state == BoatAnchor::State::Down)
+                reached = float(i) * kDt;
+        }
+        check(reached > 1.0f && reached < 4.5f, "it sinks to the bottom 5 m down, s", reached);
+        p.run(90.0f, b);
+        const BoatAnchor& a = b->anchor;
+        check(std::abs(a.rode - a.scope) < 1.5f && a.scope > 25.0f && a.scope < 35.0f, "the rode pays out to 5:1 scope, m", a.rode);
+        const float off = glm::length(glm::vec2(b->current.position.x - a.at.x, b->current.position.z - a.at.z));
+        check(off > 0.6f * a.scope && off < a.scope + 2.0f, "she lies back to her rode, m from the anchor", off);
+        check(!a.dragging && a.set > 0.8f, "the anchor sets and holds in 12 m/s of wind (set)", a.set);
+        const glm::vec3 f = b->current.rotation * glm::vec3(0, 0, 1);
+        check(f.x < -0.7f, "she lies head to wind", f.x);
+        check(b->anchor.tension > 30.0f && b->anchor.tension < b->anchor.holding, "the pull on the rode, N", b->anchor.tension);
+        // A gale on short scope in soft mud: she drags.
+        Pond g;
+        g.bed = -16.0f;
+        g.wind = {34.0f, 0.0f};
+        Boat* s = g.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
+        g.boats.dropAnchor(*s);
+        g.run(20.0f, s);
+        const glm::vec3 start = s->anchor.at;
+        bool dragged = false;
+        for (int i = 0; i < int(60.0f / kDt); ++i) {
+            g.run(kDt, s);
+            dragged = dragged || s->anchor.dragging;
+        }
+        const float moved = glm::length(s->anchor.at - start);
+        check(dragged && moved > 1.0f, "in a 34 m/s storm over deep mud it drags, m", moved);
+        // Weighed: hauled in and stowed, and she's free.
+        p.boats.raiseAnchor(*b);
+        float up = -1.0f;
+        for (int i = 0; i < int(120.0f / kDt) && up < 0.0f; ++i) {
+            p.run(kDt, b);
+            if (b->anchor.state == BoatAnchor::State::Stowed)
+                up = float(i) * kDt;
+        }
+        check(up > 20.0f && up < 100.0f, "weighing the anchor takes the rode in, s", up);
+    }
+
+    std::printf("Running aground\n");
+    {
+        Pond p;
+        // A sand beach rising 1 in 12 out of the water ahead.
+        JPH::RefConst<JPH::Shape> slab = new JPH::BoxShape(JPH::Vec3(30.0f, 1.0f, 30.0f));
+        const float slope = std::atan(1.0f / 12.0f);
+        const glm::quat tilt = glm::angleAxis(-slope, glm::vec3(1, 0, 0));
+        // Its top surface crosses the waterline (y -1) at z = 60.
+        const glm::vec3 centre = glm::vec3(0.0f, -1.0f, 60.0f) + tilt * glm::vec3(0.0f, -1.0f, 0.0f);
+        p.physics.addStatic(slab.GetPtr(), centre, tilt);
+        p.bed = -6.0f;
+        Boat* b = p.boats.spawn(kBS, {-12.0f, -1.0f, 0.0f}, 0.25f); // coming in at a slant
+        p.boats.take(*b);
+        b->controls.throttle = 0.5f;
+        p.run(12.0f, b);
+        const float v0 = p.boats.speed(*b);
+        b->controls.throttle = 0.0f;
+        p.boats.standUp(*b);
+        b->helmLeft = false;
+        p.run(10.0f, b);
+        const float heel = std::abs(p.boats.heel(*b));
+        const float v1 = glm::length(b->velocity);
+        check(v0 > 5.0f, "runs at the beach at speed, m/s", v0);
+        check(b->current.position.z > 45.0f && b->current.position.z < 75.0f, "and grounds on it, m along", b->current.position.z);
+        check(v1 < 0.3f, "she stops on the sand and stays, m/s", v1);
+        check(heel < 30.0f, "lying on her bilge, not over (heel degrees)", heel);
+        const glm::vec3 at = b->current.position;
+        p.run(20.0f, b);
+        check(glm::length(at - b->current.position) < 0.5f, "a beached boat stays where it was left, m", glm::length(at - b->current.position));
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
+    if (argc > 1 && std::string(argv[1]) == "deck") {
+        deckChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "audio") {
         audioChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
@@ -782,7 +976,7 @@ int main(int argc, char** argv)
         const float mooredOff = glm::length(glm::vec2(moored->current.position.x, moored->current.position.z - 60.0f));
         check(mooredOff < 1.0f, "held by its dock lines, m off its berth", mooredOff);
         const float anchorOff = glm::length(glm::vec2(anchored->current.position.x, anchored->current.position.z - 120.0f));
-        check(anchorOff < 12.0f, "rides to its anchor, m off", anchorOff);
+        check(anchorOff < anchored->anchor.scope + 4.0f, "rides to its anchor, m off (within its scope)", anchorOff);
         // Swung round head to wind, bow toward -X (where the wind comes from).
         const glm::vec3 f = anchored->current.rotation * glm::vec3(0, 0, 1);
         check(f.x < -0.5f, "weathervanes: bow into the wind", f.x);
@@ -817,6 +1011,7 @@ int main(int argc, char** argv)
         check(worstHeel < 12.0f, r.name + ": runs flat out without falling over, worst heel", worstHeel);
     }
 
+    deckChecks();
     wakeChecks();
     damageChecks();
     swimChecks();
