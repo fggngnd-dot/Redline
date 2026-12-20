@@ -132,7 +132,7 @@ void LootView::drawCarried(const LootSystem& loot, const CarryPose& pose, float 
             drop = 0.16f + 0.5f * height;
         } else {
             pivot = pose.rightHandBusy ? pose.handL : pose.handR;
-            drop = 0.20f + 0.5f * height; // the handles, then half the bag
+            drop = 0.11f + 0.5f * height; // the gripped handles, then half the bag
         }
         // A damped pendulum (Verlet): gravity pulls the middle down, the strap or the
         // handles hold it at `drop` from the pivot, air and the cloth's give damp it.
