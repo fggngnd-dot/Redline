@@ -4993,6 +4993,21 @@ void Simulation::stepIce(const SimInput& input)
     } else {
         m_player->footGrip = 1.0f;
     }
+    // What his feet sink into: snow on open ground (sidewalks and streets get
+    // shoveled and plowed), snow lying on the lake ice, and mud where the
+    // ground is soaked and not frozen.
+    m_player->footSink = 0.0f;
+    m_player->mud = 0.0f;
+    if (m_weather && !m_playerCar && !m_playerBoat && m_player->state() == S::OnFoot) {
+        const glm::vec3 f = m_player->feet();
+        if (onLakeIce(f)) {
+            m_player->footSink = m_ice->at({f.x, f.z}).snow;
+        } else if (!pavedAt({f.x, f.z})) {
+            m_player->footSink = m_weather->snowAt(f).depth;
+            if (m_weather->temperatureAt(f) > 0.5f)
+                m_player->mud = std::clamp((m_weather->groundWaterAt(f) - 0.25f) / 0.6f, 0.0f, 1.0f);
+        }
+    }
     for (const auto& c : m_cars->cars()) {
         if (!c->vehicle)
             continue;

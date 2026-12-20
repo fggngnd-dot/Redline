@@ -671,6 +671,15 @@ void LakeIce::force(float metres)
     placeCamps();
 }
 
+void LakeIce::setSnow(float metres)
+{
+    ensureBuilt();
+    for (Cell& c : m_cells)
+        if (c.kind != Land && c.h > 0.0f)
+            c.snow = std::max(0.0f, metres);
+    touchAll();
+}
+
 float LakeIce::cellThickness(int ix, int iz) const
 {
     ix = std::clamp(ix, 0, m_n - 1);

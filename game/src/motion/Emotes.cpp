@@ -268,8 +268,8 @@ void applyPhoneCamera(int mode, int gesture, float time, const glm::vec3& phoneA
         arm(Side::Left, inView(0.08f, -0.12f, 0.38f), outFree * 0.2f - up * 0.8f);
         break;
     case 5: { // a wave beside the head, the hand swinging side to side
-        const float swing = std::sin(time * 9.0f) * 0.05f;
-        arm(Side::Left, inView(0.24f + swing, -0.04f, 0.46f), outFree * 0.45f - up * 0.6f);
+        const float swing = std::sin(time * 9.0f) * 0.035f;
+        arm(Side::Left, inView(0.22f + swing, -0.03f, 0.33f), outFree * 0.8f - up * 0.6f);
         break;
     }
     default: break;

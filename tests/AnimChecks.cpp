@@ -6,6 +6,7 @@
 #include "CharacterMeshes.h"
 #include "HairSim.h"
 #include "HumanBody.h"
+#include "Player.h"
 #include "combat/Weapons.h"
 #include "motion/Emotes.h"
 #include "motion/Hands.h"
@@ -340,6 +341,20 @@ int main()
         const glm::vec3 a0 = aw[ForeArmR].position + aw[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
         const glm::vec3 a1 = kw[ForeArmR].position + kw[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
         check(a1.y > a0.y + 0.02f, "a shot kicks the muzzle up (m)", a1.y - a0.y);
+    }
+
+    // --- Deep snow and mud slow the gait ---
+    {
+        std::printf("Deep snow and mud:\n");
+        const float dry = sandbox::sinkSpeedScale(0.0f, 0.0f);
+        const float ankle = sandbox::sinkSpeedScale(0.12f, 0.0f);
+        const float knee = sandbox::sinkSpeedScale(0.45f, 0.0f);
+        const float mud = sandbox::sinkSpeedScale(0.0f, 1.0f);
+        check(std::fabs(dry - 1.0f) < 1e-4f, "bare ground keeps full speed", dry);
+        check(ankle > 0.75f && ankle < 0.9f, "ankle-deep snow slows a little", ankle);
+        check(knee > 0.5f && knee < 0.65f, "knee-deep snow near halves the pace", knee);
+        check(mud > 0.6f && mud < 0.7f, "thick mud drags a third off", mud);
+        check(sandbox::sinkSpeedScale(5.0f, 1.0f) > 0.2f, "never stuck dead in a drift", sandbox::sinkSpeedScale(5.0f, 1.0f));
     }
 
     // --- Selfie gestures in the shot ---

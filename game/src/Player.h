@@ -39,6 +39,9 @@ struct PlayerInput {
     bool crouch = false;      // pressed this step: crouch (sneak) or stand back up
 };
 
+// How much of his pace is left wading through `sink` m of snow and `mud` (0..1) soft ground.
+float sinkSpeedScale(float sink, float mud);
+
 class Player {
 public:
     enum class State { OnFoot, Ragdoll, GettingUp, InCar, Hidden, Swimming };
@@ -133,6 +136,11 @@ public:
     // How well the feet grip what they stand on (1 = dry ground; bare lake ice
     // ~0.1): starting, stopping and turning can't push harder than this x g. Set each step.
     float footGrip = 1.0f;
+    // What the feet sink into, set each step: snow depth (m) off the paved
+    // ground, and soft wet ground (0 firm .. 1 mud after days of rain). Deep
+    // snow and mud slow him down and he high-steps through them.
+    float footSink = 0.0f;
+    float mud = 0.0f;
     bool swimming() const { return m_state == State::Swimming; }
 
     State state() const { return m_state; }
@@ -225,6 +233,7 @@ private:
     float m_matchBlend = 0.0f;              // 0 cycles .. 1 motion matching
     glm::vec2 m_lastGoal{0.0f};
     bool m_footDown[2] = {false, false};
+    float m_highStep[2] = {0.0f, 0.0f}; // each leg's lift out of deep snow or mud (eased)
     float m_time = 0.0f;
     float m_stateTime = 0.0f;
     float m_fallSpeed = 0.0f;         // fastest downward speed since leaving the ground

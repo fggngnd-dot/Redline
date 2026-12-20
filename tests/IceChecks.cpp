@@ -381,6 +381,29 @@ int main()
               "Teo stands and walks on 35 cm of ice (feet y)", sim.player().feet().y);
         check(sim.player().footGrip < 0.5f, "his boots slip about on it (grip)", sim.player().footGrip);
 
+        // Deep snow on the ice: he wades through it, slower, knees high.
+        {
+            auto pace = [&](float seconds) {
+                sim.spawnPlayer({spot.x, sim.lakeIce().topAt(spot) + 0.1f, spot.y}, 0.0f);
+                run(idle, 1.0f);
+                SimInput go;
+                go.cameraYaw = 1.5708f;
+                go.move = {0.0f, 1.0f};
+                run(go, 1.0f); // up to speed
+                const glm::vec3 a = sim.player().feet();
+                run(go, seconds);
+                const glm::vec3 b = sim.player().feet();
+                return glm::length(glm::vec2(b.x - a.x, b.z - a.z)) / seconds;
+            };
+            sim.lakeIce().setSnow(0.0f);
+            const float bare = pace(2.0f);
+            sim.lakeIce().setSnow(0.45f);
+            const float deep = pace(2.0f);
+            check(sim.player().footSink > 0.4f, "he knows he's knee-deep in snow (m)", sim.player().footSink);
+            check(deep < bare * 0.85f && deep > bare * 0.3f, "and wades through it slower (deep/bare pace)", bare > 0.0f ? deep / bare : 0.0f);
+            sim.lakeIce().force(0.35f);
+        }
+
         // Thin ice: it cracks and gives way.
         sim.lakeIce().force(0.022f);
         float thinSpot = 0.0f;

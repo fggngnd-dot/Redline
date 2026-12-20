@@ -17,6 +17,12 @@ namespace sandbox {
 
 using namespace redline::physics;
 
+float sinkSpeedScale(float sink, float mud)
+{
+    const float d = std::clamp(sink, 0.0f, 1.2f);
+    return (1.0f / (1.0f + 1.8f * d)) * (1.0f - 0.35f * std::clamp(mud, 0.0f, 1.0f));
+}
+
 namespace {
 
 constexpr float kPi = 3.14159265f;
@@ -566,6 +572,9 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     if (m_crouched)
         maxSpeed = input.walk ? kSneakSlow : kSneakSpeed;
     maxSpeed *= body.speed;
+    // Deep snow and mud: every step has to be pulled out (knee-deep snow
+    // about halves his pace, waist-deep leaves a third; thick mud ~two thirds).
+    maxSpeed *= sinkSpeedScale(footSink, mud);
     if (m_flinch > 0.0f)
         maxSpeed *= 1.0f - 0.5f * (m_flinch / 0.35f); // jolted by a hit: a half step, then on
     if (aiming)
@@ -747,6 +756,29 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         } else {
             m_matcher.reset();
         }
+    }
+    // Through deep snow or mud: each leg is lifted high out of it as it swings
+    // through (thigh up, knee bent), and he leans into the effort.
+    {
+        const float sink = std::clamp(footSink / 0.5f, 0.0f, 1.0f), soft = std::clamp(mud, 0.0f, 1.0f) * 0.45f;
+        const float deep = std::max(sink, soft);
+        const bool stepping = nowGrounded && speed > 0.2f && deep > 0.01f;
+        for (int f = 0; f < 2; ++f) {
+            // Swinging: the capture says the foot is up (matching), else the cycle's half.
+            const bool swing = m_matchBlend > 0.5f && m_matcher.started() ? !m_footDown[f]
+                                                                           : std::sin(m_loco.phase + (f == 0 ? 0.0f : kPi)) > 0.0f;
+            const float want = stepping && swing ? deep : 0.0f;
+            m_highStep[f] += (want - m_highStep[f]) * std::min(1.0f, dt * 9.0f);
+            if (m_highStep[f] > 0.002f) {
+                using namespace redline::physics;
+                const size_t thigh = f == 0 ? ThighL : ThighR, shin = f == 0 ? ShinL : ShinR;
+                pose.local[thigh] = pose.local[thigh] * glm::angleAxis(-0.55f * m_highStep[f], glm::vec3(1.0f, 0.0f, 0.0f));
+                pose.local[shin] = pose.local[shin] * glm::angleAxis(0.85f * m_highStep[f], glm::vec3(1.0f, 0.0f, 0.0f));
+            }
+        }
+        if (stepping)
+            pose.local[redline::physics::Spine] =
+                pose.local[redline::physics::Spine] * glm::angleAxis(0.14f * deep, glm::vec3(1.0f, 0.0f, 0.0f));
     }
     if (body.limp > 0.01f && speed > 0.2f && !motion::available()) {
         // A limp: the bad leg stays stiff, and the hips drop each time it takes the weight.
