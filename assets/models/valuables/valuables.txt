@@ -1,0 +1,393 @@
+# Redline valuables: everything worth stealing that isn't a gemstone (those are in gems.txt).
+# Each [kind <id>] is one sort of thing. Edit freely; the game reads it at start.
+#
+# family   metal, coin, jewelry, cash, paper, gadget, bag
+# node     its model in valuables_kit.gltf (tools/blender/make_valuables_kit.py); missing = a plain stand-in
+# size     metres as it lies: across (x), up (y), along (z)
+# mass     kg (real: gold is 19.32 g/cm3, silver 10.49, platinum 21.45)
+# value    street value in Kaskaw dollars, at the spot prices below; a fence pays `fence` of it
+# shape    how it collides: box, cylinder (round side up), sphere, hull (its own shape), chain, sheet
+# pocket   1 = fits a pocket; 0 = a bag or your hands
+#
+# Spot prices this list is worked out from (a troy ounce = 31.1035 g):
+#   gold $4,000/oz   silver $50/oz   platinum $1,600/oz
+
+# ---------------------------------------------------------------- bullion
+[kind gold_kilobar]
+family = metal
+name = Gold kilobar
+node = gold_kilobar
+size = 0.116 0.010 0.053
+mass = 1.000
+value = 128600
+shape = hull
+pocket = 1
+fence = 0.7
+blurb = One kilogram of 999.9 fine gold, cast by Kaskaw Assay Works. Its serial number is stamped under the hallmark.
+
+[kind gold_400oz]
+family = metal
+name = Good Delivery gold bar
+node = gold_400oz
+size = 0.255 0.040 0.080
+mass = 12.441
+value = 1600000
+shape = hull
+pocket = 0
+fence = 0.55
+blurb = A 400 oz bar, the kind central banks swap. Every one is on a list: a fence will want a long time to move it.
+
+[kind gold_ingot_100g]
+family = metal
+name = 100 g gold ingot
+node = gold_ingot_100g
+size = 0.031 0.003 0.055
+mass = 0.100
+value = 12860
+shape = box
+pocket = 1
+fence = 0.75
+blurb = A minted 100 gram bar in its sealed assay card.
+
+[kind silver_bar_100oz]
+family = metal
+name = 100 oz silver bar
+node = silver_bar_100oz
+size = 0.062 0.033 0.155
+mass = 3.110
+value = 5000
+shape = hull
+pocket = 0
+fence = 0.7
+blurb = One hundred troy ounces of .999 fine silver. Heavy for what it's worth.
+
+[kind platinum_bar]
+family = metal
+name = Platinum kilobar
+node = platinum_bar
+size = 0.040 0.015 0.080
+mass = 1.000
+value = 51400
+shape = hull
+pocket = 1
+fence = 0.6
+blurb = One kilogram of 999.5 fine platinum: denser than gold, and fewer people know what it's worth.
+
+[kind gold_nugget]
+family = metal
+name = Gold nugget
+node = gold_nugget
+size = 0.028 0.012 0.022
+mass = 0.062
+value = 9200
+shape = hull
+pocket = 1
+fence = 0.8
+blurb = Placer gold from the Ironback creeks, about two ounces. Worth more than its weight to collectors.
+
+# ---------------------------------------------------------------- coins
+[kind gold_coin]
+family = coin
+name = Gold Kaskaw Eagle
+node = gold_coin
+size = 0.0327 0.00287 0.0327
+mass = 0.03393
+value = 4150
+shape = cylinder
+pocket = 1
+fence = 0.85
+blurb = A one-ounce 22 karat bullion coin: a heron over Lake Kaskaw on one side, the state seal on the other.
+
+[kind silver_coin]
+family = coin
+name = Silver Lakeshore Dollar
+node = silver_coin
+size = 0.0406 0.00298 0.0406
+mass = 0.03110
+value = 55
+shape = cylinder
+pocket = 1
+fence = 0.85
+blurb = One troy ounce of fine silver, struck with the Shy Town skyline.
+
+[kind old_coin]
+family = coin
+name = 1907 double eagle
+node = old_coin
+size = 0.0340 0.0020 0.0340
+mass = 0.03344
+value = 9500
+shape = cylinder
+pocket = 1
+fence = 0.6
+blurb = A twenty-dollar gold piece from before the Crash. Collectors pay far more than the gold in it.
+
+# ---------------------------------------------------------------- jewelry
+[kind solitaire_ring]
+family = jewelry
+name = Diamond solitaire ring
+node = solitaire_ring
+size = 0.0205 0.0247 0.0065
+mass = 0.0045
+value = 14000
+shape = hull
+pocket = 1
+fence = 0.35
+blurb = A round brilliant of about a carat in a six-prong platinum head, on an 18 karat band.
+
+[kind gold_band]
+family = jewelry
+name = Gold wedding band
+node = gold_band
+size = 0.0210 0.0050 0.0210
+mass = 0.0060
+value = 650
+shape = cylinder
+pocket = 1
+fence = 0.6
+blurb = A plain 18 karat band, engraved inside: "always, R."
+
+[kind cuban_chain]
+family = jewelry
+name = Gold Cuban link chain
+node = cuban_link
+size = 0.012 0.005 0.600
+mass = 0.120
+value = 9800
+shape = chain
+pocket = 1
+fence = 0.5
+blurb = Sixty centimetres of solid 14 karat Cuban links, 12 mm wide. It moves like water.
+
+[kind pearl_necklace]
+family = jewelry
+name = Akoya pearl necklace
+node = pearl
+size = 0.0075 0.0075 0.450
+mass = 0.040
+value = 3800
+shape = chain
+pocket = 1
+fence = 0.35
+blurb = Fifty-eight matched 7.5 mm akoya pearls, knotted between each one on silk, with a gold clasp.
+
+[kind tennis_bracelet]
+family = jewelry
+name = Diamond tennis bracelet
+node = tennis_link
+size = 0.004 0.003 0.180
+mass = 0.012
+value = 7500
+shape = chain
+pocket = 1
+fence = 0.35
+blurb = Forty-two round diamonds, five carats in all, each in its own white gold box link.
+
+[kind pocket_watch]
+family = jewelry
+name = Gold pocket watch
+node = pocket_watch
+size = 0.0501 0.0124 0.0733
+mass = 0.110
+value = 6200
+shape = hull
+pocket = 1
+fence = 0.45
+blurb = An 18 karat hunter-case railroad watch from 1912, still keeping time, on its chain.
+
+[kind wristwatch]
+family = jewelry
+name = Kronwell Meridian watch
+node = wristwatch
+size = 0.0435 0.0112 0.0589
+mass = 0.150
+value = 14500
+shape = hull
+pocket = 1
+fence = 0.4
+blurb = A Kronwell Meridian in steel and gold, the watch every Gold Coast banker wears. The waiting list is two years long.
+
+[kind stud_earrings]
+family = jewelry
+name = Diamond stud earrings
+node = stud_earrings
+size = 0.0110 0.0059 0.0050
+mass = 0.002
+value = 5200
+shape = box
+pocket = 1
+fence = 0.35
+blurb = A pair of half-carat round brilliants in white gold baskets, in a little velvet box.
+
+# ---------------------------------------------------------------- cash
+[kind note_100]
+family = cash
+name = $100 note
+node = note_100
+size = 0.1560 0.0001 0.0663
+mass = 0.001
+value = 100
+shape = sheet
+pocket = 1
+fence = 1
+blurb = A Federal Reservation Note: one hundred dollars.
+
+[kind note_20]
+family = cash
+name = $20 note
+node = note_20
+size = 0.1560 0.0001 0.0663
+mass = 0.001
+value = 20
+shape = sheet
+pocket = 1
+fence = 1
+blurb = Twenty dollars, the note every cash machine in Shy Town gives out.
+
+[kind strap_100]
+family = cash
+name = Strap of $100 notes
+node = strap_100
+size = 0.1560 0.0110 0.0663
+mass = 0.100
+value = 10000
+shape = box
+pocket = 1
+fence = 1
+blurb = One hundred hundreds under a mustard-yellow $10,000 band, as they leave the bank.
+
+[kind strap_20]
+family = cash
+name = Strap of $20 notes
+node = strap_20
+size = 0.1560 0.0110 0.0663
+mass = 0.100
+value = 2000
+shape = box
+pocket = 1
+fence = 1
+blurb = One hundred twenties under a violet $2,000 band.
+
+[kind cash_brick]
+family = cash
+name = Brick of $100 notes
+node = cash_brick
+size = 0.1572 0.1102 0.0666
+mass = 1.020
+value = 100000
+shape = box
+pocket = 0
+fence = 1
+blurb = Ten straps of hundreds, shrink-wrapped by the Federal Reservation: a hundred thousand dollars, sequential serials.
+
+[kind deposit_bag]
+family = cash
+name = Bank deposit bag
+node = deposit_bag
+size = 0.280 0.060 0.380
+mass = 1.400
+value = 18500
+shape = box
+pocket = 0
+fence = 1
+blurb = A locking canvas bag on its way from a store to the bank: the day's takings, notes and rolled coin.
+
+# ---------------------------------------------------------------- papers
+[kind bearer_bond]
+family = paper
+name = Bearer bond
+node = bearer_bond
+size = 0.216 0.0002 0.279
+mass = 0.006
+value = 50000
+shape = sheet
+pocket = 1
+fence = 0.25
+blurb = Whoever holds it owns it: a Kaskaw Municipal Waterworks bond for $50,000, coupons still attached.
+
+[kind property_deed]
+family = paper
+name = Property deed
+node = property_deed
+size = 0.216 0.0003 0.279
+mass = 0.008
+value = 0
+shape = sheet
+pocket = 1
+fence = 0
+blurb = A warranty deed, recorded with the Crook County Recorder. Worth nothing to a fence, a lot to the right person.
+
+[kind stock_certificate]
+family = paper
+name = Stock certificate
+node = stock_certificate
+size = 0.279 0.0002 0.216
+mass = 0.006
+value = 12000
+shape = sheet
+pocket = 1
+fence = 0.2
+blurb = Five hundred shares of Lakeshore & Western Railway, engraved, signed by the company secretary.
+
+[kind sealed_envelope]
+family = paper
+name = Sealed envelope
+node = sealed_envelope
+size = 0.2410 0.0045 0.1050
+mass = 0.020
+value = 0
+shape = sheet
+pocket = 1
+fence = 0
+blurb = Wax-sealed and addressed "to be opened only by my lawyer". Somebody would pay to keep it shut.
+
+[kind rare_stamp]
+family = paper
+name = Rare stamp
+node = rare_stamp
+size = 0.025 0.0002 0.030
+mass = 0.0001
+value = 38000
+shape = sheet
+pocket = 1
+fence = 0.3
+blurb = An 1869 Kaskaw Territory two-cent, printed with the heron upside down. Eleven are known.
+
+# ---------------------------------------------------------------- gadgets
+[kind cold_wallet]
+family = gadget
+name = Hardware crypto wallet
+node = cold_wallet
+size = 0.0201 0.0074 0.0580
+mass = 0.016
+value = 0
+shape = box
+pocket = 1
+fence = 0
+blurb = A cold wallet on a lanyard. Without the seed phrase it's a paperweight; with it, who knows.
+
+[kind flash_drive]
+family = gadget
+name = Flash drive
+node = flash_drive
+size = 0.019 0.009 0.060
+mass = 0.010
+value = 0
+shape = box
+pocket = 1
+fence = 0
+blurb = A metal flash drive, labelled in marker: LEDGER 2 - DO NOT COPY.
+
+# ---------------------------------------------------------------- bags
+[kind duffel_bag]
+family = bag
+name = Duffel bag
+node = duffel_bag
+size = 0.3127 0.3175 0.6500
+mass = 1.300
+value = 0
+shape = box
+pocket = 0
+fence = 0
+carry = 55 30
+blurb = A heavy black nylon duffel: carry it on your shoulder and it holds 55 litres, up to 30 kg before the strap gives.

@@ -16,11 +16,21 @@ FOLDERS = {
     'VSCO-2-CE': ['Strings/Cello Section/spic/', 'Strings/Cello Section/susvib/', 'Strings/Solo Contrabass/Pizz/',
                   'Strings/Solo Contrabass/SusVib/', 'Strings/Violin Section/Spic/', 'Strings/Violin Section/Trem/',
                   'Strings/Violin Section/susVib/', 'Brass/F Horn/sus/', 'Brass/Tenor Trombone/', 'Brass/Trumpet/stac/',
-                  'Brass/Tuba/', 'Percussion/Timpani/', 'LICENSE'],
+                  'Brass/Tuba/', 'Percussion/Timpani/',
+                  # A8 exploring cues:
+                  'Strings/Harp/', 'Strings/Viola Section/susvib/', 'Strings/Viola Section/pizz/', 'Strings/Cello Section/trem/',
+                  'Strings/Cello Section/pizzT/', 'Strings/Solo Contrabass/Trem/', 'Strings/Solo Violin/Arco Vib/',
+                  'Percussion/Marimba/', 'Percussion/Glock/', 'LICENSE'],
     'VCSL': ['Membranophones/Struck Membranophones/Tom 1/', 'Membranophones/Struck Membranophones/Tom 2/',
              'Membranophones/Struck Membranophones/Snare Drum, Modern 1/', 'Membranophones/Struck Membranophones/Bass Drum 1/',
              'Idiophones/Struck Idiophones/Hi-Hat Cymbal/', 'Idiophones/Struck Idiophones/Suspended Cymbal 1/',
-             'Idiophones/Struck Idiophones/Clash Cymbals 1/', 'Chordophones/Zithers/Grand Piano, Steinway B/', 'LICENSE'],
+             'Idiophones/Struck Idiophones/Clash Cymbals 1/', 'Chordophones/Zithers/Grand Piano, Steinway B/',
+             # A8 exploring cues:
+             'Idiophones/Struck Idiophones/Vibraphone/', 'Idiophones/Struck Idiophones/Tubular Bells 1/',
+             'Idiophones/Struck Idiophones/Shaker, Small/', 'Idiophones/Struck Idiophones/Gong 1/',
+             'Idiophones/Struck Idiophones/Mark Trees/', 'Aerophones/Reed Aerophones/Tenor Saxophone/',
+             'Electrophones/TX81Z/FM Piano/', 'Membranophones/Other Membranophones/Ocean Drum/',
+             'Membranophones/Struck Membranophones/Snare Drum, Rope Tension/', 'LICENSE'],
 }
 
 

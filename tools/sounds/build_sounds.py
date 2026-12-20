@@ -168,6 +168,17 @@ SOUNDS = [
     # outboard heard from the bank, one aboard at full chat, a fishing boat ticking over,
     # a marine diesel, a jet ski), the water against the hull, splashes, a swimmer,
     # a lake heard from under the surface
+    # Bicycles (fleet F1): the freewheel ticking while coasting (a wheel spun up and left to run), the chain and
+    # hub under pedalling (an old MTB upside down, cranked by hand), tyres and wind on a fast ride, a skid on
+    # concrete, bells, the kickstand going down and coming up, and a bike going down on the road.
+    ('bikes/freewheel', 'loop', [T(274481, 0.0, 2.0)]),
+    ('bikes/chain', 'loop', [T(380288, 8.0, 24.0)]),
+    ('bikes/roll', 'loop', [T(160158, 36.0, 48.0)]),
+    ('bikes/skid', 'hit', [T(185346, 0.0, 1.18)]),
+    ('bikes/bell', 'hit', [T(383602, 0.0, 2.9), T(328824, 0.3, 3.28), T(546371, 0.08, 2.35)]),
+    ('bikes/kickstand', 'hit', [T(78978, 0.75, 2.0)]),
+    ('bikes/kickstand_up', 'hit', [T(78978, 4.3, 5.6)]),
+    ('bikes/crash', 'hit', [T(534161), T(534157), T(534156), T(78483, 0.1, 3.8)]),
     ('boats/outboard', 'loop', [T(690161, 60.0, 100.0)]),
     ('boats/outboard_onboard', 'loop', [T(637744, 10.0, 50.0)]),
     ('boats/idle', 'loop', [T(451396, 3.0, 33.0)]),
@@ -323,6 +334,18 @@ SOUNDS = [
                                     T(416729, 10.0, 12.0)]),
     ('city/ice_cream_tune', 'loop', [T(846364, 7.0, 19.8)]),
     ('city/cart_wheels', 'loop', [T(218329, 15.0, 21.0)]),
+    # TV news live trucks: a small generator running (a real one, behind a house's air conditioner),
+    # a small air compressor (the mast's) running.
+    ('city/generator', 'loop', [T(367175, 1.0, 18.0)]),
+    ('city/compressor', 'loop', [T(740331, 1.0, 9.0)]),
+    # Excavators you drive (city/Excavators.cpp): a real excavator's diesel working (recorded beside
+    # one digging up a road), a bucket biting into sand and stones, a tracked construction
+    # machine's shoes clanking round, a real tractor cab's door latch opening and the door shut.
+    ('city/excavator_engine', 'loop', [T(737208, 5.0, 20.0)]),
+    ('city/excavator_dig', 'loop', [T(606942, 0.0, 10.0)]),
+    ('city/excavator_tracks', 'loop', [T(88422, 9.0, 17.5)]),
+    ('city/cab_door_open', 'hit', [T(545550, 0.45, 1.75)]),
+    ('city/cab_door_shut', 'hit', [T(545550, 5.7, 7.2)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically
@@ -400,6 +423,16 @@ ENGINES = {
     },
     'inline6': {  # Toyota 1G-FE straight six idling (qopsinonstudios)
         'idle': (768641, 0.2, 3.4, 700), 'borrow': ('inline4', 1.5), 'points': [],
+    },
+    'diesel': {  # A big-rig six: Mack idling close (kyles, CC0); a Mack pulling away from a light,
+                 # 1,200 to 1,900 rpm in its low gear (kyles, CC0). Firing frequencies measured: rpm = Hz x 20.
+        'idle': (637916, 2.0, 12.0, 700),
+        'points': [('steady', 637916, 2.0, 6.0, 700, 0)] + [
+            # The pull-away, cut every 0.2 s at the rpm its firing frequency gives (0.5 s FFT windows).
+            ('steady', 451935, t, t + 0.3, rpm, load)
+            for t, rpm in ((3.2, 1070), (3.4, 1140), (3.6, 1180), (3.8, 1240), (4.0, 1310), (4.2, 1360), (4.4, 1440),
+                           (4.6, 1490), (4.8, 1580), (5.0, 1670), (5.2, 1760), (5.4, 1900), (5.6, 1940))
+            for load in (1, 0)],
     },
     'electric': {  # Tesla Model S Plaid, full-throttle launch (justVova, CC0)
         'idle': None,

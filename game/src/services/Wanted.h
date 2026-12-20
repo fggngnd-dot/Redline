@@ -78,11 +78,6 @@ struct SuspectDescription {
     bool empty() const;
 };
 
-// The suspect's look as one number: top, shirt, bottoms, shoes, hair and what
-// they carry (0 when none of it is known). Teo in the same clothes later gives
-// the same hash, so a post or a photo can be tied back to a crime
-// (events::CityEvent::outfitHash, investigation::Cases::reportSighting).
-uint32_t outfitHash(const SuspectDescription& d);
 // The few words a headline uses: "man in a red bomber jacket" ("" when nothing's known).
 std::string shortLook(const SuspectDescription& d);
 

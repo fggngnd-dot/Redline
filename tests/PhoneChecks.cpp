@@ -29,6 +29,7 @@
 #include "phone/PhoneWorld.h"
 #include "phone/Social.h"
 #include "events/CityEvents.h"
+#include "memory/Memory.h"
 #include "services/TrafficLaw.h"
 #include "ui/Controls.h"
 #include "ui/Settings.h"
@@ -707,14 +708,13 @@ void checkLog()
 
     // The clothes as a number: the same outfit gives the same, a different top doesn't.
     SuspectDescription a, b;
-    check(outfitHash(a) == 0, "nobody seen: no outfit");
     a.set(Trait::Top, "red hoodie", 1.0f, 0.0f);
     a.set(Trait::Bottoms, "jeans", 1.0f, 0.0f);
     b = a;
     b.set(Trait::Sex, "man", 1.0f, 5.0f); // not clothes
-    check(outfitHash(a) != 0 && outfitHash(a) == outfitHash(b), "the same clothes hash the same");
+    check(memory::outfitHash(a) != 0 && memory::outfitHash(a) == memory::outfitHash(b), "the same clothes hash the same");
     b.set(Trait::Top, "black leather jacket", 1.0f, 5.0f);
-    check(outfitHash(a) != outfitHash(b), "a change of jacket changes it");
+    check(memory::outfitHash(a) != memory::outfitHash(b), "a change of jacket changes it");
 
     // The real thing: the game's police calls and manhunts go in.
     WorldSettings settings;

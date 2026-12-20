@@ -54,7 +54,7 @@ struct CityEvent {
     std::string what;        // as the callers said it: "shots fired"
     std::string suspect;     // the description as the police have it ("" = nobody saw)
     std::string look;        // the short version, for headlines: "man in a red bomber jacket" (services::shortLook)
-    uint32_t outfitHash = 0; // the suspect's clothes (outfitHash in services/Wanted.h)
+    uint32_t outfitHash = 0; // the suspect's clothes (memory::outfitHash, the same hash the detectives match)
     int severity = 1;        // 1 minor .. 5 front page
     int stars = 0;           // the most stars it brought (manhunts)
     int callers = 1;
