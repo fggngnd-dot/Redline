@@ -4,6 +4,7 @@
 
 #include "Simulation.h"
 #include "Random.h"
+#include "StreetProps.h"
 #include <redline/Log.h>
 
 #include <algorithm>
@@ -370,15 +371,50 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
                 continue;
             if (std::any_of(m_bikeDocks.begin(), m_bikeDocks.end(), [&](const BikeDock& k) { return k.id == h; }))
                 continue;
-            const glm::vec2 corner = w.blockMin(bx, bz);
+            if (std::find(m_bikeDockNoRoom.begin(), m_bikeDockNoRoom.end(), h) != m_bikeDockNoRoom.end())
+                continue;
             BikeDock dock;
             dock.id = h;
             dock.corral = corral;
             dock.bays = corral ? 3 + int((h >> 8) % 4) : 6 + int((h >> 8) % 7); // 3..6 scooters, 6..12 bikes
             dock.spacing = corral ? kCorralSpacing : kDockSpacing;
             const float length = float(dock.bays - 1) * dock.spacing;
-            const float x0 = corner.x + w.settings().blockSize * (0.3f + 0.3f * float((h >> 16) % 100) / 100.0f) - length * 0.5f;
-            const float z = corner.y + (corral ? kCorralFromKerb : kDockFromKerb);
+            // Clear of the street furniture: lamps, meters, hydrants, racks, boxes and benches (StreetProps), and the
+            // tree pits between the lamps (WorldMeshes: every 22 m from 20 m, 1.6 m in from the kerb, 1.4 m square).
+            // Slide along the kerb from the spot the block's dice pick until the whole footprint is clear.
+            const BlockPlan plan = w.planBlock(bx, bz);
+            std::vector<StreetProp> props;
+            streetPropsForBlock(w, bx, bz, props);
+            const float kerbZ = plan.z0;
+            const float z = kerbZ + (corral ? kCorralFromKerb : kDockFromKerb);
+            const float za = corral ? kerbZ + 0.02f : z - 1.05f, zb = corral ? z + 0.62f : z + 1.15f;
+            const float before = corral ? 0.5f * dock.spacing + 0.2f : 1.45f, after = corral ? 0.5f * dock.spacing + 0.2f : 0.5f;
+            auto clearAt = [&](float xs) {
+                const float xa = xs - before, xb = xs + length + after;
+                if (xa < plan.x0 + 1.0f || xb > plan.x1 - 1.0f)
+                    return false;
+                for (const StreetProp& p : props)
+                    if (p.kind != StreetPropKind::Manhole && p.position.x > xa - 0.45f && p.position.x < xb + 0.45f && p.position.z > za - 0.45f &&
+                        p.position.z < zb + 0.45f)
+                        return false;
+                for (float t = 20.0f; t < plan.x1 - plan.x0 - 8.0f; t += 22.0f) {
+                    const float tx = plan.x0 + t, tz = kerbZ + 1.6f;
+                    if (tx > xa - 0.8f && tx < xb + 0.8f && tz > za - 0.8f && tz < zb + 0.8f)
+                        return false;
+                }
+                return true;
+            };
+            const float want = plan.x0 + (plan.x1 - plan.x0) * (0.3f + 0.3f * float((h >> 16) % 100) / 100.0f) - length * 0.5f;
+            float x0 = want;
+            bool room = false;
+            for (int k = 0; k <= 40 && !room; ++k) {
+                x0 = want + float((k + 1) / 2) * 0.75f * (k % 2 ? 1.0f : -1.0f);
+                room = clearAt(x0);
+            }
+            if (!room) {
+                m_bikeDockNoRoom.push_back(h); // nowhere clear on this block's kerb: don't ask again
+                continue;
+            }
             dock.position = {x0, 0.0f, z};
             // Bikes: noses +Z, into the block, back wheels toward the kerb. Scooters: parked along the kerb, noses +X.
             dock.yaw = corral ? 0.5f * 3.14159265f : 0.0f;

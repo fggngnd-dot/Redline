@@ -682,6 +682,7 @@ private:
     void stepBikeRider(bool snap);
     void stepScooterRider(Player::BikeRide& ride, bool snap);
     float m_bikeStanding = 0.0f;
+    std::vector<uint64_t> m_bikeDockNoRoom; // blocks whose kerb has no clear stretch for a dock or corral
     std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
     uint64_t m_bikeEventCount = 0;
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
