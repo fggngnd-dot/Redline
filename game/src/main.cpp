@@ -4856,7 +4856,7 @@ int run(int argc, char** argv)
                                 const glm::vec2 carAt = road.point - side * 1.9f;
                                 if (sandbox::Car* car = sim.cars().spawn(0, 7u, glm::vec3(carAt.x, ww.groundHeight(carAt) + 0.8f, carAt.y), yaw)) {
                                     sim.putPlayerInCar(*car);
-                                    const glm::vec2 deerAt = carAt + road.along * 30.0f;
+                                    const glm::vec2 deerAt = carAt + road.along * 17.0f;
                                     const uint32_t doe = sim.wildlife().spawn(ww, SpeciesId::Whitetail, deerAt + side * 0.6f, yaw + 3.1416f - 0.5f, false);
                                     const uint32_t kid = sim.wildlife().spawn(ww, SpeciesId::Whitetail, deerAt + side * 3.2f + road.along * 2.5f,
                                                                               yaw + 3.1416f + 0.9f, true);
