@@ -49,6 +49,9 @@ struct MotionClip {
 
 // Reads one .rmc file. Returns false (and logs why) on failure.
 bool loadMotionClip(const std::string& path, MotionClip& out);
+// Holds a clip's head to a real neck's range and mends mocap flips (done by
+// loadMotionClip; exposed for clips built in code and for the checks).
+void keepHeadOnNeck(MotionClip& clip);
 
 // Every clip in a folder, by name (the file name without .rmc).
 class MotionLibrary {

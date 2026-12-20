@@ -35,6 +35,8 @@ enum class ItemId : int {
     Workout, Meeting, Therapy, Rehab, CatCafe, Jukebox, Haircut, BeardTrim, Shave, Tattoo,
     HospitalCare, AlleyPatchUp,
     TattooRemoval, // option = the BodySpot it comes off
+    // The city's street vendors (city/StreetVendors.cpp): carts, coolers and the ice cream truck
+    Paleta, Elote, Esquites, Tamales, ChampurradoCup, ChicagoDog, IceCreamBar, SnoCone, StreetWiser,
     Count
 };
 constexpr int kItemCount = int(ItemId::Count);

@@ -117,6 +117,10 @@ target_compile_definitions(RedlineSoundChecks PRIVATE REDLINE_SOURCE_DIR="${CMAK
 # and your own car towed to the auto pound and bought back.
 add_executable(RedlineCityServicesChecks CityServicesChecks.cpp)
 target_link_libraries(RedlineCityServicesChecks PRIVATE RedlineGame)
+# Street vendors: hours and weather, a paletero's walk, an elotero's corner with customers and
+# you buying (E, N), the tamale man's cooler, hot dog and StreetWiser corners, the ice cream truck.
+add_executable(RedlineStreetVendorChecks StreetVendorChecks.cpp)
+target_link_libraries(RedlineStreetVendorChecks PRIVATE RedlineGame)
 
 # Breakable buildings: Voronoi cuts that fill their pieces, houses and walk-ups
 # that stand on their own, hold when one wall goes and fall when the ground
@@ -143,6 +147,10 @@ add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
 add_executable(RedlineWinterChecks WinterChecks.cpp)
 target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
+# Winter S5: ice on the lake, the harbours and the river (growth, loads,
+# waves, boats, the mesh, grip; walking out, falling through, climbing out).
+add_executable(RedlineIceChecks IceChecks.cpp)
+target_link_libraries(RedlineIceChecks PRIVATE RedlineGame)
 
 # Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
 # express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
@@ -186,6 +194,12 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 # the keys while it's up, saving, and its real recorded sounds.
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
+
+# Virtual geometry G1: clusters keep every triangle, culling never drops a
+# visible one (frustum, facing away, behind occluders), draw ranges stay few,
+# and a real downtown chunk: cluster count, build time, what a street camera skips.
+add_executable(RedlineClusterChecks ClusterChecks.cpp)
+target_link_libraries(RedlineClusterChecks PRIVATE RedlineGame)
 
 # How sound travels (audio A1): ISO 9613-1 air absorption against the standard's
 # table, Doppler, direction in the head, the Brown-Duda head model, speakers

@@ -61,6 +61,9 @@ public:
     float mowerGain() const;
     float trimmerGain() const;
     float blowerGain() const;
+    float iceCreamTuneGain() const;
+    float cartWheelsGain() const;
+    int vendorBells() const { return m_bellsHeard; } // a paletero's handlebar bells
 
 private:
     struct Seen {
@@ -80,8 +83,8 @@ private:
     void loop(Loop& l, float target, const glm::vec3& at, const glm::vec3& listener, const glm::vec3& right, float reach, float dt);
 
     redline::audio::AudioDevice& m_device;
-    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble, m_shutter, m_zip, m_lid, m_busDoor;
-    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower;
+    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble, m_shutter, m_zip, m_lid, m_busDoor, m_bells;
+    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower, m_tune, m_wheels;
     std::unordered_map<uint32_t, Seen> m_seen; // by crew id
     uint32_t m_seed = 0xc17e;
     int m_tips = 0, m_brakes = 0, m_bedMoves = 0, m_thumps = 0, m_shovels = 0;
@@ -91,6 +94,7 @@ private:
     int m_bucketCount = -1, m_rubbleDumps = 0;
     int m_photoCount = -1, m_shutters = 0, m_zipCount = -1, m_zips = 0, m_lidCount = -1, m_lids = 0;
     int m_busDoorCount = -1, m_busDoorsHeard = 0;
+    int m_bellCount = -1, m_bellsHeard = 0;
 };
 
 } // namespace sandbox::city

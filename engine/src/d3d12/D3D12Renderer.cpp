@@ -1226,15 +1226,32 @@ void D3D12Renderer::writeOverlayView()
 {
     if (m_overlayTexture)
         writeSrv(T_OVERLAY, 0, m_overlayTexture.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
+    if (m_pictureTexture)
+        writeSrv(T_OVERLAY, 1, m_pictureTexture.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
 }
 
 void D3D12Renderer::setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba)
 {
     if (width == 0 || height == 0 || rgba.size() < size_t(width) * size_t(height) * 4)
         return;
+    uploadOverlayTexture(m_overlayTexture, width, height, rgba, "overlay image");
+    writeOverlayView();
+}
+
+void D3D12Renderer::setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba)
+{
+    if (width == 0 || height == 0 || rgba.size() < size_t(width) * size_t(height) * 4)
+        return;
+    uploadOverlayTexture(m_pictureTexture, width, height, rgba, "overlay pictures");
+    writeOverlayView();
+}
+
+void D3D12Renderer::uploadOverlayTexture(ComPtr<ID3D12Resource>& texture, uint32_t width, uint32_t height,
+                                         const std::vector<uint8_t>& rgba, const char* what)
+{
     flushUploads();
     signalAndWait(); // nothing may still be drawing with the old image
-    m_overlayTexture.Reset();
+    texture.Reset();
 
     D3D12_RESOURCE_DESC d{};
     d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -1247,8 +1264,8 @@ void D3D12Renderer::setOverlayImage(uint32_t width, uint32_t height, const std::
     d.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
     check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-                                            IID_PPV_ARGS(&m_overlayTexture)),
-          "Creating the overlay image");
+                                            IID_PPV_ARGS(&texture)),
+          (std::string("Creating the ") + what).c_str());
 
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
     UINT rows = 0;
@@ -1259,10 +1276,10 @@ void D3D12Renderer::setOverlayImage(uint32_t width, uint32_t height, const std::
     const D3D12_RESOURCE_DESC sd = bufferDesc(total);
     check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
                                             IID_PPV_ARGS(&staging)),
-          "Creating the overlay upload buffer");
+          (std::string("Creating the upload buffer for the ") + what).c_str());
     uint8_t* mapped = nullptr;
     const D3D12_RANGE noRead{0, 0};
-    check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping the overlay upload buffer");
+    check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), (std::string("Mapping the upload buffer for the ") + what).c_str());
     for (UINT r = 0; r < rows; ++r)
         std::memcpy(mapped + fp.Offset + size_t(r) * fp.Footprint.RowPitch, rgba.data() + size_t(r) * width * 4,
                     size_t(width) * 4);
@@ -1270,7 +1287,7 @@ void D3D12Renderer::setOverlayImage(uint32_t width, uint32_t height, const std::
 
     openUploadList();
     D3D12_TEXTURE_COPY_LOCATION dst{};
-    dst.pResource = m_overlayTexture.Get();
+    dst.pResource = texture.Get();
     dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     dst.SubresourceIndex = 0;
     D3D12_TEXTURE_COPY_LOCATION src{};
@@ -1280,21 +1297,49 @@ void D3D12Renderer::setOverlayImage(uint32_t width, uint32_t height, const std::
     m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = m_overlayTexture.Get();
+    barrier.Transition.pResource = texture.Get();
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
     barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     m_uploadList->ResourceBarrier(1, &barrier);
     m_frames[m_frameIndex].staging.push_back(std::move(staging));
     flushUploads();
-    writeOverlayView();
+}
+
+ComPtr<ID3D12Resource> D3D12Renderer::copyToReadback(ID3D12GraphicsCommandList* cl, Texture& source,
+                                                     D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint)
+{
+    // Leaves `source` in COPY_SOURCE: the caller moves it on.
+    const D3D12_RESOURCE_DESC bd = source.resource->GetDesc();
+    UINT rows = 0;
+    UINT64 rowBytes = 0, total = 0;
+    m_device->GetCopyableFootprints(&bd, 0, 1, 0, &footprint, &rows, &rowBytes, &total);
+    const D3D12_HEAP_PROPERTIES rb = heapProps(D3D12_HEAP_TYPE_READBACK);
+    const D3D12_RESOURCE_DESC sd = bufferDesc(total);
+    ComPtr<ID3D12Resource> buffer;
+    if (FAILED(m_device->CreateCommittedResource(&rb, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                 IID_PPV_ARGS(&buffer)))) {
+        log::error("Could not make a read-back buffer for the frame");
+        return nullptr;
+    }
+    transition(cl, source, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    D3D12_TEXTURE_COPY_LOCATION dst{};
+    dst.pResource = buffer.Get();
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    dst.PlacedFootprint = footprint;
+    D3D12_TEXTURE_COPY_LOCATION src{};
+    src.pResource = source.resource.Get();
+    src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    src.SubresourceIndex = 0;
+    cl->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    return buffer;
 }
 
 void D3D12Renderer::drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target, Texture* uiAlpha)
 {
     if (uiAlpha && !m_overlayUiPso)
         uiAlpha = nullptr;
-    if (overlay.empty() || !m_overlayPso || !m_overlayTexture)
+    if (overlay.empty() || !m_overlayPso || !m_overlayTexture || !m_pictureTexture)
         return;
     Frame& frame = m_frames[m_frameIndex];
     const size_t bytes = overlay.size() * sizeof(OverlayVertex);
@@ -1878,6 +1923,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                            const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    if (!m_pictureTexture) // the overlay's picture slot is never empty (a 1x1 white until a game sets pictures)
+        setOverlayPictures(1, 1, {255, 255, 255, 255});
     // Reflex / Frame Generation pacing: the CPU starts building this frame.
     streamline::renderStart();
     // DLSS Frame Generation switched on or off: Streamline loads its plugin
@@ -2124,14 +2171,20 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         if (!shadowsEnabled)
             continue;
         pickCascadeCasters(fit, c, m_picked);
+        // Clusters: only the pieces inside this cascade's box cast (shadows have no back faces to skip).
+        ClusterPass shadowClusters;
+        shadowClusters.view.frustum = Frustum(fit.lightViewProj[c]);
+        shadowClusters.view.ignoreNear = true;
+        m_clusterPass = &shadowClusters;
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
+        m_clusterPass = nullptr;
     }
     cascadeBatches[kCascades] = m_batches.size();
     if (shadowsEnabled)
         logCascadeCasters(fit);
     for (uint32_t c = 0; c < kCascades; ++c)
         for (size_t b = cascadeBatches[c]; b < cascadeBatches[c + 1]; ++b) {
-            const size_t t = m_batches[b].mesh->triangleCount() * m_batches[b].count;
+            const size_t t = batchTriangles(m_batches[b]);
             m_stats.shadowTriangles += t;
             if (c < 4)
                 m_stats.cascadeTriangles[c] += t;
@@ -2161,7 +2214,16 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             }
             m_picked.push_back(i);
         }
+        // Clusters: skip the pieces off screen, facing away or behind the occluders.
+        ClusterPass mainClusters;
+        mainClusters.view.frustum = cameraFrustum;
+        mainClusters.view.cones = !wireframe;
+        mainClusters.view.camera = camera.position;
+        mainClusters.view.occlusion = occlusion ? &m_occlusion : nullptr;
+        mainClusters.main = true;
+        m_clusterPass = &mainClusters;
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
+        m_clusterPass = nullptr;
     }
     const size_t glassBegin = m_batches.size();
     // See-through glass: farthest first, one at a time (blending needs the order).
@@ -2267,7 +2329,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                 cl->IASetVertexBuffers(2, 1, &gm->skinView);
             cl->IASetVertexBuffers(0, 1, &gm->vbv);
             cl->IASetIndexBuffer(&gm->ibv);
-            cl->DrawIndexedInstanced(gm->indexCount, batch.count, 0, 0, batch.first);
+            if (batch.rangeCount == 0) {
+                cl->DrawIndexedInstanced(gm->indexCount, batch.count, 0, 0, batch.first);
+            } else { // clusters: only the runs of the index buffer that show
+                for (uint32_t r = 0; r < batch.rangeCount; ++r) {
+                    const IndexRange& range = m_ranges[batch.firstRange + r];
+                    cl->DrawIndexedInstanced(range.count, 1, range.first, 0, batch.first);
+                }
+            }
         }
     };
 
@@ -2600,6 +2669,16 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows); // same format as the LDR target
     }
     stamp("tonemap+AA");
+    // A photo asked for: copy the finished world (no HUD yet) into a buffer the CPU can read.
+    ComPtr<ID3D12Resource> photo;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT photoFootprint{};
+    if (captureFrame) {
+        photo = copyToReadback(cl, back, photoFootprint);
+        if (photo)
+            transition(cl, back, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        else
+            captureFrame = false;
+    }
     if (frameGenOn) {
         // Frame Generation: keep the picture before the HUD, then draw the HUD
         // writing its opacity too, so generated frames move the world under
@@ -2648,28 +2727,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     ComPtr<ID3D12Resource> screenshot;
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT shotFootprint{};
     if (!screenshotPath.empty()) {
-        const D3D12_RESOURCE_DESC bd = back.resource->GetDesc();
-        UINT rows = 0;
-        UINT64 rowBytes = 0, total = 0;
-        m_device->GetCopyableFootprints(&bd, 0, 1, 0, &shotFootprint, &rows, &rowBytes, &total);
-        const D3D12_HEAP_PROPERTIES rb = heapProps(D3D12_HEAP_TYPE_READBACK);
-        const D3D12_RESOURCE_DESC sd = bufferDesc(total);
-        if (SUCCEEDED(m_device->CreateCommittedResource(&rb, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_COPY_DEST,
-                                                        nullptr, IID_PPV_ARGS(&screenshot)))) {
-            transition(cl, back, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            D3D12_TEXTURE_COPY_LOCATION dst{};
-            dst.pResource = screenshot.Get();
-            dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            dst.PlacedFootprint = shotFootprint;
-            D3D12_TEXTURE_COPY_LOCATION src{};
-            src.pResource = back.resource.Get();
-            src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            src.SubresourceIndex = 0;
-            cl->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-        } else {
-            log::error("Could not make the screenshot buffer");
+        screenshot = copyToReadback(cl, back, shotFootprint);
+        if (!screenshot)
             screenshotPath.clear();
-        }
     }
 
     transition(cl, back, D3D12_RESOURCE_STATE_PRESENT);
@@ -2706,6 +2766,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     frame.fenceValue = ++m_lastSignaled;
     check(m_queue->Signal(m_fence.Get(), frame.fenceValue), "Signal");
 
+    if (photo) {
+        waitForFence(frame.fenceValue);
+        uint8_t* mapped = nullptr;
+        if (SUCCEEDED(photo->Map(0, nullptr, reinterpret_cast<void**>(&mapped)))) {
+            storeCapture(mapped + photoFootprint.Offset, photoFootprint.Footprint.Width, photoFootprint.Footprint.Height,
+                         photoFootprint.Footprint.RowPitch, false);
+            const D3D12_RANGE noWrite{0, 0};
+            photo->Unmap(0, &noWrite);
+        } else {
+            log::error("Could not read the photo back");
+            captureFrame = false;
+        }
+    }
     if (screenshot) {
         waitForFence(frame.fenceValue);
         uint8_t* mapped = nullptr;

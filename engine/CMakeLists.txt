@@ -1,5 +1,6 @@
 # The Redline engine: a reusable library that every Redline game links against.
 add_library(RedlineEngine STATIC
+    include/redline/Clusters.h
     include/redline/FlyCamera.h
     include/redline/Font.h
     include/redline/DiskCache.h
@@ -20,12 +21,14 @@ add_library(RedlineEngine STATIC
     include/redline/Textures.h
     include/redline/Window.h
     include/redline/WorldStreamer.h
+    src/Clusters.cpp
     src/FlyCamera.cpp
     src/Font.cpp
     src/DiskCache.cpp
     src/Frustum.cpp
     src/LocalLights.cpp
     src/Graphics.cpp
+    src/Image.cpp
     src/Mesh.cpp
     src/MeshBuilder.cpp
     src/Model.cpp
@@ -71,6 +74,14 @@ add_library(RedlineEngine STATIC
     src/gl/Shader.h
 )
 add_library(Redline::Engine ALIAS RedlineEngine)
+
+# meshoptimizer (MIT, Arseny Kapoulkine; v1.3 copied into third_party so a
+# fresh clone needs no download): cuts big meshes into clusters for virtual
+# geometry (redline/Clusters.h), and later their levels of detail.
+file(GLOB REDLINE_MESHOPT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/meshoptimizer/*.cpp)
+add_library(meshoptimizer STATIC ${REDLINE_MESHOPT_SOURCES})
+target_include_directories(meshoptimizer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/meshoptimizer)
+target_link_libraries(RedlineEngine PRIVATE meshoptimizer)
 
 # Direct3D 12 renderer (Windows). Everything it needs ships with Windows 10/11
 # and the Windows SDK that Visual Studio installs: nothing extra to download.

@@ -103,6 +103,25 @@ const std::array<ItemInfo, kItemCount> kItems{{
      "A kitchen table, a bottle of vodka, steady hands. Mostly steady."},
     {ItemId::TattooRemoval, "Tattoo removal", 40, K::Service, 0, 0, 0, 0, kNone, 0, 0.0f, 0, 0,
      "One pass of the laser and it's gone. Clean skin."},
+    // Street vendors
+    {ItemId::Paleta, "Paleta de mango con chile", 3, K::Food, 110, 3, 10, 2, kNone, 0, 0.0f, -3, 0,
+     "Sweet, sour, a kick of chile. The bells were worth chasing."},
+    {ItemId::Elote, "Elote: mayo, cotija, chile, lime", 5, K::Food, 290, 14, 14, 0, kNone, 0, 0.02f, -3, 0,
+     "Corn in your teeth for the rest of the day. No regrets."},
+    {ItemId::Esquites, "Esquites in a cup", 5, K::Food, 320, 15, 14, 0, kNone, 0, 0.02f, -3, 0,
+     "A cup of corn, butter, mayo, cheese and chile. Spoon it fast."},
+    {ItemId::Tamales, "Half a dozen tamales from the cooler", 8, K::Food, 780, 40, 25, 0, kNone, 0, 0.05f, -5, 0,
+     "Still hot, wrapped in foil. The best thing that happened tonight."},
+    {ItemId::ChampurradoCup, "Champurrado", 3, K::Drink, 220, 4, 10, 4, kNone, 0, 0.0f, -4, 0,
+     "Thick, hot chocolate and masa. Warms you to the bones."},
+    {ItemId::ChicagoDog, "Hot dog, dragged through the garden", 5, K::Food, 430, 22, 15, 0, kNone, 0, 0.04f, -3, 0,
+     "Mustard, relish, onion, tomato, pickle, sport peppers, celery salt. No ketchup."},
+    {ItemId::IceCreamBar, "Choco Tako from the truck", 4, K::Food, 300, 3, 12, 0, kNone, 0, 0.0f, -4, 0,
+     "Half melted before you got it open. Still a Choco Tako."},
+    {ItemId::SnoCone, "Rainbow sno-cone", 3, K::Food, 150, 0, 10, 2, kNone, 0, 0.0f, -2, 0,
+     "Your tongue is three colours now."},
+    {ItemId::StreetWiser, "StreetWiser (this week's issue)", 3, K::Service, 0, 0, 0, 2, kNone, 0, 0.0f, -6, 0,
+     "\"God bless, have a good one.\" Half the price goes to the vendor."},
 }};
 
 } // namespace
