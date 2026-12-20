@@ -404,6 +404,34 @@ int main()
               "nothing of slot 3 is left to load");
         check(!deleteSlot(manualSlot(3)), "deleting an empty slot says so");
 
+        // Pictures: written with the save, moved down with the autosaves, gone with a delete.
+        {
+            redline::image::Rgba frame;
+            frame.width = 1280;
+            frame.height = 720;
+            frame.pixels.assign(size_t(1280) * 720 * 4, 200);
+            const redline::image::Rgba pic = makeThumb(frame);
+            check(pic.width == kThumbW && pic.height == kThumbH, "a frame becomes a 512 x 288 picture", pic.width);
+            check(commitSlot(manualSlot(4), fileFor(40), nullptr, &pic) && fs::exists(thumbFile(manualSlot(4))),
+                  "slot 4 saved with its picture");
+            check(!redline::image::read(thumbFile(manualSlot(4))).empty(), "the picture reads back");
+            check(commitSlot(manualSlot(4), fileFor(41)) && !fs::exists(thumbFile(manualSlot(4))),
+                  "saved again without one: the old picture isn't left behind");
+            SaveWriter w;
+            w.write(autosaveSlot(0), fileFor(50));
+            w.writePicture(autosaveSlot(0), pic);
+            w.write(autosaveSlot(0), fileFor(51));
+            w.writePicture(autosaveSlot(0), pic);
+            w.write(autosaveSlot(0), fileFor(52)); // no picture yet
+            w.flush();
+            check(!fs::exists(thumbFile(autosaveSlot(0))) && fs::exists(thumbFile(autosaveSlot(1))) &&
+                      fs::exists(thumbFile(autosaveSlot(2))),
+                  "autosave pictures move down with their saves");
+            check(thumbFile(manualSlot(4)).find("slot4.jpg") != std::string::npos, "slot4.jpg beside slot4.sav");
+            deleteSlot(autosaveSlot(1));
+            check(!fs::exists(thumbFile(autosaveSlot(1))), "a delete takes the picture too");
+        }
+
         // The background writer: queued writes land in order; flush waits.
         {
             SaveWriter w;

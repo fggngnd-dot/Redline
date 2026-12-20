@@ -38,6 +38,7 @@ struct SaveSlotView {
     std::string detail; // "Kowal Park  |  Story: Out (Act 1)  |  12-18 06:10  |  1 h 4 min", or "Empty"
     bool exists = false;
     bool readOnly = false; // the game's own (autosaves, quicksave): loads, but you can't save over it
+    std::string picture;   // a JPEG of the moment it was saved ("" or missing: none)
 };
 // A gig job on Teo's phone (pause menu > JOBS).
 struct JobView {
@@ -50,6 +51,7 @@ struct GameHooks {
     std::function<bool(int slot)> save;
     std::function<bool(int slot)> load;
     std::function<bool(int slot)> deleteSave;         // the slot list's Delete (file and backup)
+    std::function<void()> picturesTaken;              // the menu replaced the overlay's picture image (the phone redraws its own)
     std::function<std::string()> saveBlocked;         // why you can't save right now ("" = you can)
     std::function<void()> newStory;                   // from the opening mission
     std::function<int()> continueSlot;                // the newest save (-1: none)
@@ -77,6 +79,7 @@ public:
 
     Screen screen() const { return m_screen; }
     bool playing() const { return m_screen == Screen::Playing; }
+    bool inGame() const { return m_inGame; } // a game is running (the pause menu, not the title)
     bool usingPad() const { return m_in.usingPad; } // the gamepad was the last thing touched
     // The game's clock stands still (pause menu, settings from it).
     bool pausesGame() const;
@@ -179,6 +182,10 @@ private:
     size_t m_mainSel = 1, m_pauseSel = 0, m_confirmSel = 1, m_saveSel = 0;
     size_t m_saveFirst = 0; // the save list's first row on screen (it scrolls)
     std::vector<std::function<void()>> m_saveDelete; // per save row: asks to delete it (empty: can't)
+    std::vector<std::string> m_savePictures;         // per save row: its picture file
+    std::string m_pictureShown;                      // the one in the overlay's picture image now
+    bool m_hasPicture = false;
+    void uploadSavePicture(redline::Renderer& renderer);
     GameHooks m_hooks;
     bool m_saving = false;          // the saves screen: saving (or loading)
     Screen m_savesReturn = Screen::Pause;

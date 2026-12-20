@@ -71,6 +71,20 @@ std::string backupFile(SlotId slot)
     return p.string();
 }
 
+std::string thumbFile(SlotId slot)
+{
+    std::string f = slotFile(slot);
+    const size_t dot = f.rfind(".sav");
+    return (dot == std::string::npos ? f : f.substr(0, dot)) + ".jpg";
+}
+
+redline::image::Rgba makeThumb(const redline::image::Rgba& frame)
+{
+    if (frame.empty())
+        return {};
+    return redline::image::fit(frame, kThumbW, kThumbH);
+}
+
 std::string slotTitle(SlotId slot)
 {
     switch (slot.kind) {
@@ -257,22 +271,30 @@ bool writeFileSafely(const std::string& path, const std::string& text, std::stri
     return ok;
 }
 
-bool commitSlot(SlotId slot, const std::string& text, std::string* why)
+bool commitSlot(SlotId slot, const std::string& text, std::string* why, const redline::image::Rgba* thumb)
 {
     std::error_code ec;
     fs::create_directories(saveDirectory(), ec);
     if (slot.kind == SlotKind::Auto) {
         // Older autosaves move down one: auto-1 -> auto-2, slot0 -> auto-1.
         // Each move is one rename, so at worst the newest is briefly only in auto-1.
-        for (int i = kAutosaves - 1; i >= 1; --i)
+        for (int i = kAutosaves - 1; i >= 1; --i) {
             moveIfThere(slotFile(autosaveSlot(i - 1)), slotFile(autosaveSlot(i)));
+            fs::remove(thumbFile(autosaveSlot(i)), ec);
+            moveIfThere(thumbFile(autosaveSlot(i - 1)), thumbFile(autosaveSlot(i)));
+        }
         slot = autosaveSlot(0);
     } else {
         copyIfThere(slotFile(slot), backupFile(slot)); // what's being overwritten
     }
     const bool ok = writeFileSafely(slotFile(slot), text, why);
-    if (ok)
+    if (ok) {
         redline::log::info("Saved the game to " + slotFile(slot) + " (" + std::to_string(text.size() / 1024) + " KB)");
+        // The picture: never left showing an older save's moment.
+        fs::remove(thumbFile(slot), ec);
+        if (thumb && !thumb->empty() && !redline::image::writeJpeg(thumbFile(slot), *thumb, 85))
+            redline::log::warn("Couldn't write the save's picture " + thumbFile(slot));
+    }
     return ok;
 }
 
@@ -326,19 +348,34 @@ SaveWriter::~SaveWriter()
         m_thread.join();
 }
 
-void SaveWriter::write(SlotId slot, std::string text)
+void SaveWriter::write(SlotId slot, std::string text, redline::image::Rgba thumb)
 {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_jobs.push_back({slot, std::move(text)});
+        m_jobs.push_back({slot, std::move(text), std::move(thumb)});
     }
     m_wake.notify_one();
 }
 
-bool SaveWriter::writeNow(SlotId slot, std::string text, std::string* why)
+void SaveWriter::writePicture(SlotId slot, redline::image::Rgba thumb)
+{
+    if (thumb.empty())
+        return;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        Job j;
+        j.slot = slot.kind == SlotKind::Auto ? autosaveSlot(0) : slot;
+        j.thumb = std::move(thumb);
+        j.pictureOnly = true;
+        m_jobs.push_back(std::move(j));
+    }
+    m_wake.notify_one();
+}
+
+bool SaveWriter::writeNow(SlotId slot, std::string text, std::string* why, redline::image::Rgba thumb)
 {
     flush();
-    return commitSlot(slot, text, why);
+    return commitSlot(slot, text, why, &thumb);
 }
 
 void SaveWriter::flush()
@@ -374,9 +411,21 @@ void SaveWriter::run()
             m_jobs.pop_front();
             m_working = true;
         }
+        if (job.pictureOnly) {
+            // Only if the save it belongs to is there (it may have failed).
+            std::error_code ec;
+            if (fs::exists(slotFile(job.slot), ec) && !redline::image::writeJpeg(thumbFile(job.slot), job.thumb, 85))
+                redline::log::warn("Couldn't write the save's picture " + thumbFile(job.slot));
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_working = false;
+            }
+            m_idle.notify_all();
+            continue;
+        }
         Done d;
         d.slot = job.slot;
-        d.ok = commitSlot(job.slot, job.text, &d.why);
+        d.ok = commitSlot(job.slot, job.text, &d.why, &job.thumb);
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_working = false;
@@ -390,6 +439,7 @@ bool deleteSlot(SlotId slot)
 {
     std::error_code ec;
     bool any = std::filesystem::remove(slotFile(slot), ec);
+    std::filesystem::remove(thumbFile(slot), ec);
     const std::string bak = backupFile(slot);
     if (!bak.empty())
         any = std::filesystem::remove(bak, ec) || any;

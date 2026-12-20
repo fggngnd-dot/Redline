@@ -2304,9 +2304,19 @@ int run(int argc, char** argv)
     };
     // Manual slots wait for the write (the menu says whether it worked); the
     // autosave and quicksave are written in the background and toast when done.
+    // Each save's picture: the world without the HUD (renderer.captureFrame). The
+    // pause menu takes one as it opens (for saves from the menu); the quicksave
+    // and autosave ask for one and it's written a frame after them.
+    redline::image::Rgba pausePicture;
+    bool pictureWanted = false, pictureForPause = false, photoWanted = false;
+    std::vector<sandbox::save::SlotId> picturesFor;
+    auto requestPicture = [&] {
+        renderer.captureFrame = true;
+        pictureWanted = true;
+    };
     auto saveToSlot = [&](sandbox::save::SlotId slot) {
         std::string why;
-        const bool ok = saveWriter.writeNow(slot, captureSave(), &why);
+        const bool ok = saveWriter.writeNow(slot, captureSave(), &why, pausePicture);
         if (!ok)
             frontEnd.toast("COULDN'T SAVE: " + why);
         return ok;
@@ -2329,6 +2339,8 @@ int run(int argc, char** argv)
         lastAutosaveAt = playSeconds;
         places->save(places->savePath); // (the free-roam file that's read at start-up)
         saveWriter.write(sandbox::save::autosaveSlot(0), captureSave());
+        picturesFor.push_back(sandbox::save::autosaveSlot(0));
+        requestPicture();
         return true;
     };
     auto hookMissions = [&] {
@@ -2603,6 +2615,9 @@ int run(int argc, char** argv)
                 v.exists = sum.exists;
                 v.readOnly = id.kind != sandbox::save::SlotKind::Manual; // the game's own (autosaves, quicksave)
                 if (sum.exists) {
+                    std::error_code ec;
+                    if (std::filesystem::exists(sandbox::save::thumbFile(id), ec))
+                        v.picture = sandbox::save::thumbFile(id);
                     std::string d = sum.place;
                     for (const std::string& part : {sum.progress, sum.when, sandbox::save::playTimeText(sum.playSeconds)})
                         if (!part.empty())
@@ -2623,6 +2638,7 @@ int run(int argc, char** argv)
         };
         hooks.save = [&, slotAt](int row) { return saveToSlot(slotAt(row)); };
         hooks.load = [&, slotAt](int row) { return loadSlot(slotAt(row)); };
+        hooks.picturesTaken = [&] { phoneView.forgetPictures(); };
         hooks.deleteSave = [&, slotAt](int row) {
             saveWriter.flush(); // nothing half-written behind the delete
             return sandbox::save::deleteSlot(slotAt(row));
@@ -4048,6 +4064,8 @@ int run(int argc, char** argv)
                     frontEnd.toast(why);
                 } else {
                     saveWriter.write(sandbox::save::quickSlot(), captureSave());
+                    picturesFor.push_back(sandbox::save::quickSlot());
+                    requestPicture();
                     lastAutosaveAt = playSeconds;
                 }
             }
@@ -4908,8 +4926,10 @@ int run(int argc, char** argv)
                 phoneView.playSounds(phone, po);
                 phoneView.padFeel(window, phone, po, settings.vibration ? settings.vibrationStrength : 0.0f);
             }
-            if (po.takePhoto)
+            if (po.takePhoto) {
                 renderer.captureFrame = true; // this frame, without the HUD (saved below once it's drawn)
+                photoWanted = true;
+            }
             if (!po.deletePhoto.empty())
                 sandbox::phone::deletePhotoFiles(po.deletePhoto);
             for (const sandbox::phone::CallLine& l : po.say) {
@@ -5020,6 +5040,15 @@ int run(int argc, char** argv)
         }
         in.cameraYaw = follow.yawRadians();
         const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
+        {
+            // The pause menu just opened: a picture of the world for a save made from it.
+            static bool menuWasUp = false;
+            if (frontEnd.pausesGame() && !menuWasUp && frontEnd.inGame()) {
+                requestPicture();
+                pictureForPause = true;
+            }
+            menuWasUp = frontEnd.pausesGame();
+        }
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
         // Paused (or the full map is up): the world's sounds stop too, only the menus speak.
@@ -6780,8 +6809,29 @@ int run(int argc, char** argv)
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
             // A photo was taken this frame: into the gallery, and onto the disk (in the background).
             static uint64_t photosSaved = 0;
+            if (renderer.capture.serial != photosSaved && !renderer.capture.rgba.empty() && pictureWanted) {
+                // A save's picture (the capture stays for a photo taken the same frame).
+                redline::image::Rgba frameNow;
+                frameNow.width = renderer.capture.width;
+                frameNow.height = renderer.capture.height;
+                frameNow.pixels = std::move(renderer.capture.rgba);
+                const redline::image::Rgba pic = sandbox::save::makeThumb(frameNow);
+                renderer.capture.rgba = std::move(frameNow.pixels);
+                if (pictureForPause)
+                    pausePicture = pic;
+                redline::log::info("Save picture taken (" + std::to_string(pic.width) + " x " + std::to_string(pic.height) + ")");
+                for (const sandbox::save::SlotId slot : picturesFor)
+                    saveWriter.writePicture(slot, pic);
+                picturesFor.clear();
+                pictureWanted = pictureForPause = false;
+                if (!photoWanted) {
+                    photosSaved = renderer.capture.serial;
+                    renderer.capture.rgba.clear();
+                }
+            }
             if (renderer.capture.serial != photosSaved && !renderer.capture.rgba.empty()) {
                 photosSaved = renderer.capture.serial;
+                photoWanted = false;
                 sandbox::phone::Photo p;
                 p.selfie = phone.camera().selfie;
                 p.filter = phone.camera().filter;

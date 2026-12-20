@@ -21,6 +21,8 @@
 
 #include "save/SaveArchive.h"
 
+#include <redline/Image.h>
+
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -48,6 +50,10 @@ inline SlotId manualSlot(int n) { return {SlotKind::Manual, n}; }
 std::string saveDirectory();
 std::string slotFile(SlotId slot);   // full path
 std::string backupFile(SlotId slot); // its .bak (manual and quick), "" for autosaves
+std::string thumbFile(SlotId slot);  // its picture (a JPEG of the moment it was saved): slot1.jpg
+constexpr uint32_t kThumbW = 512, kThumbH = 288;
+// The world as it looked (renderer capture, any size) made into a slot picture.
+redline::image::Rgba makeThumb(const redline::image::Rgba& frame);
 std::string slotTitle(SlotId slot);  // "AUTOSAVE", "AUTOSAVE 2", "QUICKSAVE", "SLOT 1"
 // Every slot as the load screen lists them: autosaves, quicksave, slots 1..12.
 std::vector<SlotId> allSlots();
@@ -72,8 +78,10 @@ bool readFileText(const std::string& path, std::string& out);
 // name.tmp, flush, atomic swap. False (with why) if it couldn't; the old file is untouched then.
 bool writeFileSafely(const std::string& path, const std::string& text, std::string* why = nullptr);
 // The work of one save: autosave rotation or the .bak copy, then the safe write.
-bool commitSlot(SlotId slot, const std::string& text, std::string* why = nullptr);
-// Deletes a slot's file and its backup (the menu's Delete). True if anything was there.
+// With a picture (may be empty: then the slot keeps none, not an old one).
+bool commitSlot(SlotId slot, const std::string& text, std::string* why = nullptr,
+                const redline::image::Rgba* thumb = nullptr);
+// Deletes a slot's file, its backup and its picture (the menu's Delete). True if anything was there.
 bool deleteSlot(SlotId slot);
 
 struct LoadedSave {
@@ -94,8 +102,11 @@ public:
     SaveWriter(const SaveWriter&) = delete;
     SaveWriter& operator=(const SaveWriter&) = delete;
 
-    void write(SlotId slot, std::string text);  // queued; see takeDone()
-    bool writeNow(SlotId slot, std::string text, std::string* why = nullptr); // after the queue, waits
+    void write(SlotId slot, std::string text, redline::image::Rgba thumb = {}); // queued; see takeDone()
+    bool writeNow(SlotId slot, std::string text, std::string* why = nullptr, redline::image::Rgba thumb = {}); // after the queue, waits
+    // A picture for a save queued earlier (taken a frame after it): written
+    // after it, so an autosave's picture lands on the newest autosave.
+    void writePicture(SlotId slot, redline::image::Rgba thumb);
     void flush();                                // waits for every queued write
     bool busy() const;
 
@@ -110,6 +121,8 @@ private:
     struct Job {
         SlotId slot;
         std::string text;
+        redline::image::Rgba thumb;
+        bool pictureOnly = false;
     };
     void run();
     mutable std::mutex m_mutex;
