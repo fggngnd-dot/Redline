@@ -2131,7 +2131,10 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
         // A car stopped across their way (on the crosswalk, double-parked, waiting on them):
         // walk round its nearer end instead of standing against its side (each waiting on the other).
-        if ((p.state == S::Walking || p.state == S::Crossing) && glm::length(want) > 0.3f)
+        // An officer on a job too, unless the car is where they're going: boxed
+        // in by parked patrol cars, an officer stood against a door for good.
+        const bool goingSomewhere = p.state == S::Responding && p.role == Pedestrian::Role::Officer && p.orders.hasGoal && !p.riding;
+        if ((p.state == S::Walking || p.state == S::Crossing || goingSomewhere) && glm::length(want) > 0.3f)
             for (const TrafficObstacle& car : cars) {
                 if (car.person || glm::length(car.velocity) > 1.0f)
                     continue;
@@ -2142,6 +2145,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 const float along = glm::dot(rel, car.forward), across = glm::dot(rel, right);
                 if (std::abs(along) > car.halfLength + 0.4f || std::abs(across) > car.halfWidth + 1.3f)
                     continue;
+                if (goingSomewhere) {
+                    const glm::vec2 g = p.orders.goal - car.position;
+                    if (std::abs(glm::dot(g, car.forward)) < car.halfLength + 1.5f && std::abs(glm::dot(g, right)) < car.halfWidth + 2.0f)
+                        continue; // (that car's the job: a door, a window, the boot)
+                }
                 const glm::vec2 dir = want / glm::length(want);
                 if (glm::dot(dir, right) * (across >= 0.0f ? 1.0f : -1.0f) > -0.3f)
                     continue; // not heading into its side
