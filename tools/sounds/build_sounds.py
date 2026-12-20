@@ -260,6 +260,12 @@ SOUNDS = [
     ('collapse/debris_wood', 'hit', [T(400638, 15.4, 16.0), T(400638, 20.3, 21.1), T(487142, 6.5, 8.1, db=-4)]),
     # A water tower's tank bursting on the ground (hero collapses): real large splashes
     ('collapse/water_dump', 'shot', [T(436792), T(442773)]),
+    # Bridges and the El (destruction M7): riveted steel straining, letting go and hitting the street.
+    ('collapse/steel_groan', 'hit', [T(496836, 0.3, 9.0), T(675486, 0.0, 4.2), T(675486, 10.0, 14.5), T(675486, 30.0, 34.0),
+                                     T(556714, 0.0, 3.0, rate=0.8)]),
+    ('collapse/steel_snap', 'hit', [T(244983), T(703247, 0.0, 1.3), T(675486, 31.0, 32.5), T(675486, 41.6, 43.1)]),
+    ('collapse/steel_land', 'hit', [T(587443, 0.0, 1.6), T(587443, 2.4, 4.3), T(587443, 8.3, 10.6), T(587443, 14.4, 17.0),
+                                    T(653294), T(703247)]),
     ('collapse/rubble_slide', 'hit', [T(234360, 12.0, 17.5), T(234360, 26.4, 28.6), T(234360, 100.0, 106.0)]),
     # Streams and rivers (field recordings: a Belgian forest stream, a High Atlas river)
     ('amb/stream', 'amb', [T(197023, 20.0, 50.0)]),

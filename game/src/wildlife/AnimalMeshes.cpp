@@ -6,6 +6,8 @@
 #include <redline/MeshBuilder.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -397,14 +399,41 @@ void AnimalMeshes::draw(const WildlifeSystem& w, float blend, const glm::vec3& v
             }
             redline::Bounds bounds;
             redline::skinVertices(skin, m_bones, m_vertices, bounds);
-            if (a.skinned) // the pelt's been taken: what's left is meat
+            static const char* furDebug = std::getenv("REDLINE_FUR"); // "off": plain coats (to compare)
+            if (furDebug && std::strcmp(furDebug, "off") == 0)
                 for (redline::Vertex& v : m_vertices)
+                    if (int(v.material + 0.5f) == int(redline::Material::Fur)) {
+                        v.material = float(redline::Material::Plain);
+                        v.layer = -1.0f;
+                    }
+            if (a.skinned) // the pelt's been taken: what's left is meat
+                for (redline::Vertex& v : m_vertices) {
                     if (v.color.r + v.color.g + v.color.b > 0.25f || v.color.r > 0.1f)
                         v.color = glm::mix(v.color, glm::vec3(0.42f, 0.08f, 0.07f), 0.85f);
+                    if (int(v.material + 0.5f) == int(redline::Material::Fur)) {
+                        v.material = float(redline::Material::Plain);
+                        v.layer = -1.0f;
+                    }
+                }
             slot.mesh->updateVertices(m_vertices, bounds);
             slot.still = still;
         }
         out.push_back({slot.mesh.get(), glm::mat3(1.0f), anchor});
+        // Fur shells: the same skinned body drawn again, pushed out layer by layer (the
+        // shader keeps only the hairs that reach each layer). Most layers right up close.
+        const SpeciesInfo& info = species(a.species);
+        static const char* furShellDebug = std::getenv("REDLINE_FUR"); // "noshells": the undercoat only
+        const bool shellsOn = !furShellDebug || (std::strcmp(furShellDebug, "noshells") != 0 && std::strcmp(furShellDebug, "off") != 0);
+        if (shellsOn && detailed && !a.skinned && info.furLength > 0.0f && furShells > 0 && it.dist < furDistance) {
+            const float nearness = 1.0f - std::clamp((it.dist - 4.0f) / std::max(furDistance - 4.0f, 1.0f), 0.0f, 1.0f);
+            const int layers = std::max(3, int(std::round(float(furShells) * (0.3f + 0.7f * nearness))));
+            const float share = coatShare(info, winter);
+            for (int k = 1; k <= layers; ++k) {
+                redline::MeshInstance shell{slot.mesh.get(), glm::mat3(1.0f), anchor};
+                shell.params = glm::vec4(float(k) / float(layers), share, 1.0f / float(layers), 8192.0f);
+                out.push_back(shell);
+            }
+        }
     }
     for (auto it = m_slots.begin(); it != m_slots.end();)
         it = it->second.seen ? std::next(it) : m_slots.erase(it);

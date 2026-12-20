@@ -156,6 +156,7 @@
 #include "gore/GoreView.h"
 
 #include <redline/Audio.h>
+#include <redline/Crash.h>
 #include <redline/FlyCamera.h>
 #include <redline/Frustum.h>
 #include <redline/Profiler.h>
@@ -188,6 +189,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <cctype>
 #include <cstring>
 #include <exception>
@@ -419,7 +421,7 @@ bool writeRadioDemo(const std::string& path)
 //   --acoustics-demo-phones FILE.wav  the same through the headphone head model
 //   --pathing-demo FILE.wav    audio A6: round a corner, through a shop door, a helicopter overhead
 //   --pathing-demo-phones FILE.wav  the same on headphones (the measured KEMAR head)
-//   --music-demo FILE.wav  audio A4: the score following a scripted chase (tension, chase, heat, evaded, gunfight, wasted)
+//   --music-demo FILE.wav  audio A4/A8: the score following a scripted day (exploring, stealth, a fist fight, car and foot chases, a gunfight, wasted, night and storm exploring)
 //   --sound-gaps-demo FILE.wav  audio A3: wet road, spray, flat tyre, roller shutter, vault job, tills, new animals
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
@@ -541,6 +543,8 @@ struct Options {
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
     float heroSkip = 0.0f;     // --hero-skip S: ... and run it S seconds on at once
+    long spanAt = -1;          // --span-collapse FRAME bridge|el: bring down the nearest bridge deck or El bent (within 300 m)
+    bool spanBridge = true;
     long rebuildAt = -1;       // --rebuild FRAME STAGE: the nearest building wrecked and its rebuild at STAGE (0 debris .. 6 finishing)
     int rebuildStage = 0;
     bool rebuildGas = false;   // --rebuild-gas FRAME STAGE: the same for the nearest gas station
@@ -616,6 +620,7 @@ struct Options {
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    std::string crashTest;             // --crash-test segv|abort|throw|divide|stack: crash on purpose at frame 3
     int frameGen = -1;                 // --frame-gen 1-4 (frames shown per rendered one; 1 = off); -1 = the setting
     int reflex = -1;                   // --reflex 0|1|2; -1 = the setting
     int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
@@ -701,6 +706,8 @@ struct Options {
     long shoveAt = -1, shootPedAt = -1, shovePlayerAt = -1; // active ragdoll demos
     float shoveStrength = 2.0f, shootSeverity = 0.4f, shovePlayerStrength = 2.0f;
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
+    long animalCam = -1;        // from this frame, the fly camera frames the nearest animal (screenshots)
+    float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
@@ -921,6 +928,8 @@ Options parseOptions(int argc, char** argv)
             o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--crash-test") && i + 1 < argc) {
+            o.crashTest = argv[++i];
         } else if (!std::strcmp(argv[i], "--frame-gen") && i + 1 < argc) {
             o.frameGen = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 4);
         } else if (!std::strcmp(argv[i], "--reflex") && i + 1 < argc) {
@@ -1040,6 +1049,9 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--army-roadblock") && i + 2 < argc) {
             o.armyBlockAt = std::strtol(argv[++i], nullptr, 10);
             o.armyBlockBlocks = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--span-collapse") && i + 2 < argc) {
+            o.spanAt = std::strtol(argv[++i], nullptr, 10);
+            o.spanBridge = !std::strcmp(argv[++i], "bridge");
         } else {
             matched = false;
         }
@@ -1231,6 +1243,11 @@ Options parseOptions(int argc, char** argv)
             o.playerCamHeight = std::strtof(argv[++i], nullptr);
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.playerCamLook = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--animal-cam") && i + 4 < argc) {
+            o.animalCam = std::strtol(argv[++i], nullptr, 10);
+            o.animalCamDistance = std::strtof(argv[++i], nullptr);
+            o.animalCamAngle = std::strtof(argv[++i], nullptr);
+            o.animalCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -1628,7 +1645,7 @@ int run(int argc, char** argv)
     // The player's settings (menus, controls, accessibility). Test runs leave
     // the window as it is and go straight into the game.
     const bool testRun = opt.frames >= 0 || opt.pauseAt >= 0 || opt.hasCamera || opt.flyAt >= 0 || opt.drive >= 0 ||
-                         opt.pedCam >= 0 || opt.playerCam >= 0 || opt.poi >= 0 || opt.showroom || opt.crashDemo >= 0;
+                         opt.pedCam >= 0 || opt.animalCam >= 0 || opt.playerCam >= 0 || opt.poi >= 0 || opt.showroom || opt.crashDemo >= 0;
     const bool showMenus = !opt.skipMenu && (!testRun || !opt.menu.empty());
     const std::string settingsFile = opt.settingsFile.empty() ? sandbox::ui::settingsPath() : opt.settingsFile;
     sandbox::ui::GameSettings settings;
@@ -1771,6 +1788,7 @@ int run(int argc, char** argv)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
     sandbox::destruction::HeroView heroView;
+    sandbox::destruction::SpansView spansView;
     crowd.gore = &goreView.bodies();
     // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
     sim.pedestrians().ambient = opt.ambient;
@@ -2207,13 +2225,14 @@ int run(int argc, char** argv)
             sim.reactor().save(f);           // Unit 0 and its fallout
             sim.construction().save(f);      // rebuilds and the city's own building sites
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
+            sim.spans().save(f);             // bridge decks and El spans brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
         };
         places->loadExtra = [&sim, &phone](const std::string& line) {
             if (phone.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
-                sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
+                sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
                 sim.weather().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
@@ -3033,6 +3052,17 @@ int run(int argc, char** argv)
                               const std::string name = sim.bringDownNearestHero(400.0f);
                               frontEnd.dev().notify(name.empty() ? "No tower, stack or water tower within 400 m" : "Coming down: " + name);
                           });
+            dev.addButton("WORLD", "Bring down the nearest bridge",
+                          "The deck of the nearest bridge within 300 m breaks where you are and folds into the river (the El "
+                          "goes with it if it runs over).", [&] {
+                              const std::string what = sim.bringDownNearestSpan(300.0f, true);
+                              frontEnd.dev().notify(what.empty() ? "No bridge within 300 m" : "Coming down: " + what);
+                          });
+            dev.addButton("WORLD", "Bring down the nearest El span",
+                          "The El bent (pair of columns) nearest you within 300 m gives way: the spans either side drop onto the street.", [&] {
+                              const std::string what = sim.bringDownNearestSpan(300.0f, false);
+                              frontEnd.dev().notify(what.empty() ? "No El within 300 m" : "Coming down: " + what);
+                          });
             dev.addButton("WORLD", "Rebuild: next stage at the nearest site",
                           "The nearest construction site (within 80 m) finishes its stage now: debris hauled, fence up, "
                           "foundation, frame, enclosed, finishing, open. Wrecked buildings and gas stations go through all of it.", [&] {
@@ -3366,10 +3396,15 @@ int run(int argc, char** argv)
                 nuclearView.clear();
                 constructionView.clear();
                 heroView.clear();
+                spansView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
                     crowd.load(sim.pedestrians(), dressTierNow());
                 liveStats.mark(window.time(), what);
             };
+            dev.addButton("STRESS TESTS", "Crash test",
+                          "Crashes the game on purpose (a bad memory read) to check crash reports: it closes and writes bin\\crashes\\crash-<time>.txt (what happened, the call stack, the last log lines) and a .dmp for Visual Studio.", [&] {
+                redline::crash::test("segv");
+            });
             dev.addHeader("STRESS TESTS", "RESET");
             dev.addButton("STRESS TESTS", "Stop and reset stress test",
                           "Stops the test running (and the benchmark), puts the time, weather, traffic and people back as they were before it, and clears the world.", [&] {
@@ -4106,6 +4141,32 @@ int run(int argc, char** argv)
                 const glm::vec3 d = look - camera.position;
                 camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
                 camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                shotCam = true;
+            }
+        }
+        if (opt.animalCam >= 0 && frame >= opt.animalCam) {
+            // Screenshot helper (wildlife W1): the nearest living animal up close, from
+            // `angle` degrees round from its nose (0 = head on, 90 = its left side).
+            const sandbox::wildlife::Animal* best = nullptr;
+            float bestD = 1e30f;
+            for (const auto& a : sim.wildlife().animals()) {
+                const float d = glm::length(a->position - sim.player().feet());
+                if (a->state != sandbox::wildlife::AnimalState::Dead && d < bestD) {
+                    bestD = d;
+                    best = a.get();
+                }
+            }
+            if (best) {
+                const glm::vec3 chest = best->bones[sandbox::wildlife::Chest].position;
+                const glm::vec3 pelvis = best->bones[sandbox::wildlife::Pelvis].position;
+                const glm::vec3 mid = glm::mix(chest, pelvis, 0.35f);
+                const float a = best->yaw + glm::radians(opt.animalCamAngle);
+                camera.position = glm::vec3(mid.x, best->position.y, mid.z) +
+                                  glm::vec3(std::sin(a) * opt.animalCamDistance, opt.animalCamHeight, std::cos(a) * opt.animalCamDistance);
+                const glm::vec3 d = mid - camera.position;
+                camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                flying = true;
                 shotCam = true;
             }
         }
@@ -4899,6 +4960,15 @@ int run(int argc, char** argv)
                 for (const sandbox::destruction::HeroSite& s : sim.heroes().sites())
                     std::printf("  hero site: %s at %.0f %.0f\n", s.name.c_str(), s.base.x, s.base.z);
             if (!name.empty() && opt.heroSkip > 0.0f) {
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
+        }
+        if (frame == opt.spanAt) {
+            const std::string what = sim.bringDownNearestSpan(300.0f, opt.spanBridge);
+            std::printf("Span collapse: %s\n", what.empty() ? "nothing within 300 m" : what.c_str());
+            if (!what.empty() && opt.heroSkip > 0.0f) {
                 sandbox::SimInput still;
                 for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
                     sim.update(still, sandbox::Simulation::kStep);
@@ -5863,6 +5933,7 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope heroScope("draw list: hero collapses");
             heroView.draw(sim.heroes(), viewPos, instances);
+            spansView.draw(sim.spans(), viewPos, instances);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -5887,7 +5958,10 @@ int run(int argc, char** argv)
             const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(t.model)], t.paint);
             drawCar(t.model, nullptr, t.position, t.rotation, carParams(paint, 0), nullptr, nullptr);
         }
-        // Animals, birds, and their tracks.
+        // Animals, birds, and their tracks. Coats follow the calendar: the winter coat
+        // grows in through the fall, is full from about November to March, and sheds in spring.
+        animalMeshes.winter = std::clamp(
+            0.5f + 0.8f * std::cos((sim.weather().dayOfYear() - 20.0f) * (6.2831853f / 365.0f)), 0.0f, 1.0f);
         animalMeshes.draw(sim.wildlife(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         animalMeshes.drawTracks(sim.wildlife(), *world.world, flying ? viewPos : sim.player().feet(),
                                 sim.hunting().senseOn(), instances);
@@ -6643,7 +6717,8 @@ int run(int argc, char** argv)
                     trauma.felt(e.position, viewPos, 0.12f, 30.0f);
                 }
                 const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
-                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7 : 4;
+                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7
+                               : e.kind == K::SteelGroan ? 9 : e.kind == K::SteelSnap ? 10 : e.kind == K::SteelLand ? 11 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }
@@ -6772,6 +6847,19 @@ int run(int argc, char** argv)
                 fullTitle += "  |  " + wanted;
             window.setTitle(fullTitle.c_str());
             frontEnd.setLocation(placeName(*world.world, flying ? camera.position : sim.player().feet()));
+            {
+                // For crash reports: where the player was and what the game was doing.
+                const glm::vec3 at = flying ? camera.position : sim.player().feet();
+                char where[160];
+                std::snprintf(where, sizeof where, "%s (x %.0f, y %.0f, z %.0f)", mode, double(at.x), double(at.y), double(at.z));
+                redline::crash::note("Place", placeName(*world.world, at));
+                redline::crash::note("Player", where + weaponNote);
+                std::snprintf(where, sizeof where, "%.0f FPS, %d cars, %zu people, %zu chunks loaded, %.0f MB of meshes",
+                              fpsFrames / fpsTimer, ts.physics + ts.ghosts, sim.pedestrians().people().size(),
+                              st.chunksLoaded, double(st.gpuMegabytes));
+                redline::crash::note("World", where);
+                redline::crash::note("Frame", std::to_string(frame));
+            }
             fpsTimer = 0.0;
             fpsFrames = 0;
         }
@@ -6799,6 +6887,8 @@ int run(int argc, char** argv)
             window.close();
         else if (opt.frames < 0)
             ++frame;
+            if (!opt.crashTest.empty() && frame == 3)
+                redline::crash::test(opt.crashTest);
     }
 
     places->shutdown(sim);
@@ -6826,10 +6916,31 @@ int run(int argc, char** argv)
 
 int main(int argc, char** argv)
 {
+    // bin/logs/redline.log (the run before kept as redline-previous.log) and
+    // crash reports in bin/crashes.
+    {
+        namespace fs = std::filesystem;
+        const fs::path logs = sandbox::liveStatsFolder();
+        redline::log::openFile((logs / "redline.log").string());
+        const char* ci = std::getenv("CI");
+        const char* noDialog = std::getenv("REDLINE_NO_CRASH_DIALOG");
+        const bool dialog = !(ci && *ci) && !(noDialog && *noDialog && std::strcmp(noDialog, "0") != 0);
+        redline::crash::install((logs.parent_path() / "crashes").string(), dialog);
+        std::string args;
+        for (int i = 1; i < argc; ++i)
+            args += std::string(i > 1 ? " " : "") + argv[i];
+        redline::crash::note("Command line", args.empty() ? "(none)" : args);
+        const std::string previous = redline::crash::unseenReport();
+        if (!previous.empty())
+            redline::log::warn("The last run crashed: its report is " + previous + " (please send it)");
+    }
     try {
         return run(argc, argv);
     } catch (const std::exception& e) {
         redline::log::error(e.what());
+        const std::string report = redline::crash::reportError(e.what());
+        if (!report.empty())
+            redline::log::error("Report saved to " + report);
         std::fprintf(stderr, "\nPress Enter to close...");
         std::getchar();
         return 1;

@@ -60,6 +60,7 @@ const char* kindName(SiteKind k)
     case SiteKind::NewBuild: return "new building";
     case SiteKind::Bridge: return "bridge repair";
     case SiteKind::Hero: return "tower rebuild";
+    case SiteKind::Span: return "span rebuild";
     }
     return "?";
 }
@@ -133,6 +134,16 @@ float ConstructionSystem::hoursFor(const Site& s, Stage st) const
     }
     if (s.kind == SiteKind::Bridge)
         h = st == Stage::Fenced ? 4.0f : st == Stage::Frame ? 50.0f : st == Stage::Finishing ? 10.0f : 0.0f;
+    if (s.kind == SiteKind::Span) {
+        // Wreck cut up and lifted out (from the river: barges and a crawler crane), new bearings
+        // and piers, girders set, deck poured or ties and rail laid. A bridge ~3 weeks of
+        // working days, an El span ~2 (the CTA had the Loop back in days after 1977, but
+        // it hadn't lost the steel).
+        const float el = s.house ? 0.55f : 1.0f; // (house: an El span)
+        h = st == Stage::Debris ? 40.0f : st == Stage::Fenced ? 4.0f : st == Stage::Foundation ? 30.0f : st == Stage::Frame ? 60.0f
+          : st == Stage::Enclosed ? 20.0f : st == Stage::Finishing ? 12.0f : 0.0f;
+        return h * el;
+    }
     return h * size;
 }
 
@@ -144,7 +155,8 @@ uint8_t ConstructionSystem::needsFor(const Site& s, Stage st) const
     case Stage::Fenced: return Crew;
     case Stage::Foundation: return Dig | Pour | Crew;
     case Stage::Frame:
-        return uint8_t(Crew | (s.big || s.kind == SiteKind::Bridge ? Lift : 0) | (s.kind == SiteKind::Bridge || s.kind == SiteKind::Hero ? Pour : 0));
+        return uint8_t(Crew | (s.big || s.kind == SiteKind::Bridge || s.kind == SiteKind::Span ? Lift : 0) |
+                       (s.kind == SiteKind::Bridge || s.kind == SiteKind::Hero || s.kind == SiteKind::Span ? Pour : 0));
     case Stage::Enclosed: return uint8_t(Crew | (s.big ? Lift : 0));
     case Stage::Finishing: return uint8_t(Crew | Haul);
     case Stage::Done: return 0;
@@ -239,6 +251,29 @@ uint32_t ConstructionSystem::addHero(uint64_t id, glm::vec2 centre, float baseY,
     s.house = false;
     s.big = true; // cranes for the shell
     s.gate = streetGate(centre - s.halfSize, centre + s.halfSize);
+    placeSpots(s);
+    m_sites.push_back(s);
+    enter(m_sites.back(), Stage::Debris);
+    return s.id;
+}
+
+uint32_t ConstructionSystem::addSpan(uint64_t id, glm::vec2 lo, glm::vec2 hi, float baseY, float topY, bool el)
+{
+    if (const Site* s = siteFor(id, false))
+        return s->id;
+    Site s;
+    s.id = m_nextId++;
+    s.kind = SiteKind::Span;
+    s.building = id;
+    s.centre = (lo + hi) * 0.5f;
+    s.halfSize = (hi - lo) * 0.5f;
+    s.baseY = baseY;
+    s.topY = topY;
+    s.floors = 1;
+    s.house = el;
+    s.big = true;
+    const bool alongX = s.halfSize.x > s.halfSize.y;
+    s.gate = s.centre - (alongX ? glm::vec2(s.halfSize.x + 3.0f, 0.0f) : glm::vec2(0.0f, s.halfSize.y + 3.0f));
     placeSpots(s);
     m_sites.push_back(s);
     enter(m_sites.back(), Stage::Debris);
@@ -473,7 +508,7 @@ bool ConstructionSystem::loadLine(const std::string& line)
     if (!(in >> s.id >> kind >> stage >> s.building >> s.centre.x >> s.centre.y >> s.halfSize.x >> s.halfSize.y >> s.yaw >> s.baseY >> s.topY >>
           s.floors >> house >> big >> s.gate.x >> s.gate.y >> s.hours >> worked >> s.waiting))
         return true;
-    s.kind = SiteKind(std::clamp(kind, 0, int(SiteKind::Hero)));
+    s.kind = SiteKind(std::clamp(kind, 0, int(SiteKind::Span)));
     s.stage = Stage(std::clamp(stage, 0, int(Stage::Finishing)));
     s.house = house != 0;
     s.big = big != 0;

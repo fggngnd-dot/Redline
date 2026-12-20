@@ -12,7 +12,9 @@
 // where it stands. Rocks, logs and trails stay baked in the chunks
 // (wild::wildBlockDetails): they're solid, the undergrowth you push through.
 
+#include "trees/Coast.h"
 #include "trees/Species.h"
+#include "trees/TreeSpots.h"
 
 #include <array>
 #include <memory>
@@ -38,6 +40,13 @@ enum class Plant : uint8_t {
     Sapling,  // a young tree of the woods' species
     Litter,   // a drift of fallen leaves (or needles under conifers) on the ground
     Tuft,     // a tuft of wild grass
+    // The coast's own (trees/CoastPlants.h), in CoastPlant's order.
+    DuneGrass,
+    Cordgrass,
+    Bayberry,
+    BeachPlum,
+    RugosaRose,
+    SeaGrape,
     Count
 };
 constexpr int kPlants = int(Plant::Count);
@@ -56,6 +65,11 @@ struct PlantSpot {
 // The undergrowth of one countryside block (same result every call). Thick
 // under the woods, a few shrubs and tufts in the open.
 void undergrowthSpots(const World& world, const BlockPlan& block, std::vector<PlantSpot>& out);
+// The coast's plants in a block (part of undergrowthSpots): dune grass on
+// the foredunes, shrub thickets behind them, cordgrass in the salt marsh,
+// sea grape on the keys (trees/Coast.h zones).
+void coastPlantSpots(const World& world, const BlockPlan& block, const CoastGrid& grid, glm::vec2 lo,
+                     const std::vector<TreeSpot>& trees, std::vector<PlantSpot>& out);
 
 // A prepared plant, in its own space (foot at the origin), dressed for the season.
 redline::MeshData buildPlant(Plant plant, int variant, Season season, bool needleLitter = false);
