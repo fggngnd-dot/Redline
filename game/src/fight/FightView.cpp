@@ -92,7 +92,7 @@ void FightView::drawCurtain(const Simulation& sim, redline::Renderer& renderer, 
     }
 }
 
-void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj, bool hidden)
+void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& /*viewProj*/, bool hidden)
 {
     FightSystem& fs = sim.fight();
     const float now = sim.time();
@@ -108,13 +108,6 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
     m_hud.append(renderer.overlay);
     const float W = float(size.x), H = float(size.y), u = H / 1080.0f;
     const Rgba amber{1.0f, 0.78f, 0.25f, 1.0f};
-    auto project = [&](const glm::vec3& p, glm::vec2& s) {
-        const glm::vec4 c = viewProj * glm::vec4(p, 1.0f);
-        if (c.w < 0.1f)
-            return false;
-        s = {(c.x / c.w * 0.5f + 0.5f) * W, (1.0f - (c.y / c.w * 0.5f + 0.5f)) * H};
-        return s.x > 0.0f && s.x < W && s.y > 0.0f && s.y < H;
-    };
 
     // (No marker over the head of who you're squared up to: nothing floats over
     // people. The camera and Teo's facing show the target.)
