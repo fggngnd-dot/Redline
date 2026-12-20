@@ -1,4 +1,9 @@
 #include "StreetProps.h"
+
+#include <unordered_set>
+
+#include <mutex>
+#include <shared_mutex>
 #include "Random.h"
 
 #include <cmath>
@@ -178,6 +183,38 @@ float streetPropDrawDistance(StreetPropKind kind)
     case StreetPropKind::TrashBags: return 110.0f;
     default: return 150.0f;
     }
+}
+
+namespace {
+std::shared_mutex g_knockedMutex;
+std::unordered_set<uint64_t> g_knocked;
+} // namespace
+
+uint64_t streetPropId(const StreetProp& p)
+{
+    const auto q = [](float v) { return uint64_t(uint32_t(int32_t(std::lround(v * 20.0f)))); };
+    return (q(p.position.x) * 0x9E3779B97F4A7C15ull) ^ (q(p.position.z) * 0xC2B2AE3D27D4EB4Full) ^ (uint64_t(p.kind) << 56);
+}
+
+void setStreetPropKnocked(const StreetProp& p, bool knocked)
+{
+    std::unique_lock lock(g_knockedMutex);
+    if (knocked)
+        g_knocked.insert(streetPropId(p));
+    else
+        g_knocked.erase(streetPropId(p));
+}
+
+bool streetPropKnocked(const StreetProp& p)
+{
+    std::shared_lock lock(g_knockedMutex);
+    return !g_knocked.empty() && g_knocked.count(streetPropId(p)) != 0;
+}
+
+bool anyStreetPropsKnocked()
+{
+    std::shared_lock lock(g_knockedMutex);
+    return !g_knocked.empty();
 }
 
 bool streetPropCollider(const StreetProp& p, glm::vec3& min, glm::vec3& max)
