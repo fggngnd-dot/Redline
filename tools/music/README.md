@@ -33,6 +33,15 @@ On Windows, `band.bat` runs `redline_band.py` with the same arguments, e.g. `too
    quick listen beside the song. A job can need several GB of memory, so keep `--jobs` low on a 16 GB machine.
 5. **Credits**: `python tools/music/credits.py` rewrites `assets/sounds/stations/CREDITS.md`.
 
+## Licensed recordings
+
+`licensed.py` adds real songs by real artists from the Free Music Archive (through the Hugging Face
+dataset `benjamin-paine/free-music-archive-full`). It takes only licences that allow commercial use and
+changes without share-alike: CC BY 1.0 to 4.0, CC0 and the Public Domain Mark. `scan` reads every
+track's licence, and `fetch` downloads the picks listed at the top of the file. Each pick is levelled to
+its station's loudness and gets its station line, which credits the artist, licence and FMA page;
+`credits` then lists them in CREDITS.md. To change a station's picks, edit `PICKS` and run `fetch`.
+
 MIDI markers the renderer understands: `intro_end`, `outro_start`, `fade`, `end`.
 
 ## Score (reactive music)

@@ -13,31 +13,31 @@ loop_mode=one_shot
 <region> lokey=29 hikey=29 pitch_keycenter=29 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/jx3p_snap_bass/307418_Roland_JX-3P_-_SnapBass_-_E#2_41F1-203W.aif.ogg
 <region> lokey=29 hikey=29 pitch_keycenter=29 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/jx3p_snap_bass/307419_Roland_JX-3P_-_SnapBass_-_F2_42F#1-NML5.aif.ogg
 <region> lokey=30 hikey=30 pitch_keycenter=30 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307420_Roland_JX-3P_-_SnapBass_-_F#2_43G1-7OVP.aif.ogg
-<region> lokey=31 hikey=32 pitch_keycenter=31 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307421_Roland_JX-3P_-_SnapBass_-_G2_44G#1-6DZI.aif.ogg
-<region> lokey=33 hikey=33 pitch_keycenter=33 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307422_Roland_JX-3P_-_SnapBass_-_A2_45A1-QLEU.aif.ogg
-<region> lokey=34 hikey=34 pitch_keycenter=34 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307423_Roland_JX-3P_-_SnapBass_-_A#2_46A#1-9651.aif.ogg
-<region> lokey=35 hikey=35 pitch_keycenter=35 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307424_Roland_JX-3P_-_SnapBass_-_B2_47B1-4TSF.aif.ogg
-<region> lokey=36 hikey=36 pitch_keycenter=36 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307425_Roland_JX-3P_-_SnapBass_-_C3_48C2-60YN.aif.ogg
-<region> lokey=37 hikey=37 pitch_keycenter=37 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307426_Roland_JX-3P_-_SnapBass_-_C#3_49C#2-J4NY.aif.ogg
-<region> lokey=38 hikey=38 pitch_keycenter=38 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307427_Roland_JX-3P_-_SnapBass_-_D3_50D2-F5BI.aif.ogg
-<region> lokey=39 hikey=39 pitch_keycenter=39 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307428_Roland_JX-3P_-_SnapBass_-_D#3_51D#2-ULNI.aif.ogg
-<region> lokey=40 hikey=40 pitch_keycenter=40 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307429_Roland_JX-3P_-_SnapBass_-_E3_52E2-Q31R.aif.ogg
-<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/jx3p_snap_bass/307430_Roland_JX-3P_-_SnapBass_-_E#3_53F2-EHKL.aif.ogg
-<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/jx3p_snap_bass/307431_Roland_JX-3P_-_SnapBass_-_F3_54F#2-4W9W.aif.ogg
-<region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307432_Roland_JX-3P_-_SnapBass_-_F#3_55G2-39X1.aif.ogg
-<region> lokey=43 hikey=44 pitch_keycenter=43 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307433_Roland_JX-3P_-_SnapBass_-_G3_56G#2-DMA9.aif.ogg
-<region> lokey=45 hikey=45 pitch_keycenter=45 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307434_Roland_JX-3P_-_SnapBass_-_A3_57A2-P8EO.aif.ogg
-<region> lokey=46 hikey=46 pitch_keycenter=46 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307435_Roland_JX-3P_-_SnapBass_-_A#3_58A#2-E79C.aif.ogg
-<region> lokey=47 hikey=47 pitch_keycenter=47 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307436_Roland_JX-3P_-_SnapBass_-_B3_59B2-GE56.aif.ogg
-<region> lokey=48 hikey=48 pitch_keycenter=48 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307437_Roland_JX-3P_-_SnapBass_-_C4_60C3-TEMN.aif.ogg
-<region> lokey=49 hikey=49 pitch_keycenter=49 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307438_Roland_JX-3P_-_SnapBass_-_C#4_61C#3-OSD6.aif.ogg
-<region> lokey=50 hikey=50 pitch_keycenter=50 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307439_Roland_JX-3P_-_SnapBass_-_D4_62D3-GYO3.aif.ogg
-<region> lokey=51 hikey=51 pitch_keycenter=51 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307440_Roland_JX-3P_-_SnapBass_-_D#4_63D#3-FTA7.aif.ogg
-<region> lokey=52 hikey=52 pitch_keycenter=52 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307441_Roland_JX-3P_-_SnapBass_-_E4_64E3-BMW8.aif.ogg
-<region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/jx3p_snap_bass/307442_Roland_JX-3P_-_SnapBass_-_E#4_65F3-HTRA.aif.ogg
-<region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/jx3p_snap_bass/307443_Roland_JX-3P_-_SnapBass_-_F4_66F#3-ED1N.aif.ogg
-<region> lokey=54 hikey=54 pitch_keycenter=54 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307444_Roland_JX-3P_-_SnapBass_-_F#4_67G3-T7KY.aif.ogg
-<region> lokey=55 hikey=56 pitch_keycenter=55 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307445_Roland_JX-3P_-_SnapBass_-_G4_68G#3-SHRP.aif.ogg
+<region> lokey=31 hikey=32 pitch_keycenter=31 lovel=1 hivel=127 tune=-68 sample=freesound/jx3p_snap_bass/307421_Roland_JX-3P_-_SnapBass_-_G2_44G#1-6DZI.aif.ogg
+<region> lokey=33 hikey=33 pitch_keycenter=33 lovel=1 hivel=127 tune=26 sample=freesound/jx3p_snap_bass/307422_Roland_JX-3P_-_SnapBass_-_A2_45A1-QLEU.aif.ogg
+<region> lokey=34 hikey=34 pitch_keycenter=34 lovel=1 hivel=127 tune=31 sample=freesound/jx3p_snap_bass/307423_Roland_JX-3P_-_SnapBass_-_A#2_46A#1-9651.aif.ogg
+<region> lokey=35 hikey=35 pitch_keycenter=35 lovel=1 hivel=127 tune=27 sample=freesound/jx3p_snap_bass/307424_Roland_JX-3P_-_SnapBass_-_B2_47B1-4TSF.aif.ogg
+<region> lokey=36 hikey=36 pitch_keycenter=36 lovel=1 hivel=127 tune=31 sample=freesound/jx3p_snap_bass/307425_Roland_JX-3P_-_SnapBass_-_C3_48C2-60YN.aif.ogg
+<region> lokey=37 hikey=37 pitch_keycenter=37 lovel=1 hivel=127 tune=27 sample=freesound/jx3p_snap_bass/307426_Roland_JX-3P_-_SnapBass_-_C#3_49C#2-J4NY.aif.ogg
+<region> lokey=38 hikey=38 pitch_keycenter=38 lovel=1 hivel=127 tune=28 sample=freesound/jx3p_snap_bass/307427_Roland_JX-3P_-_SnapBass_-_D3_50D2-F5BI.aif.ogg
+<region> lokey=39 hikey=39 pitch_keycenter=39 lovel=1 hivel=127 tune=23 sample=freesound/jx3p_snap_bass/307428_Roland_JX-3P_-_SnapBass_-_D#3_51D#2-ULNI.aif.ogg
+<region> lokey=40 hikey=40 pitch_keycenter=40 lovel=1 hivel=127 tune=24 sample=freesound/jx3p_snap_bass/307429_Roland_JX-3P_-_SnapBass_-_E3_52E2-Q31R.aif.ogg
+<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 seq_length=2 seq_position=1 tune=25 sample=freesound/jx3p_snap_bass/307430_Roland_JX-3P_-_SnapBass_-_E#3_53F2-EHKL.aif.ogg
+<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-77 sample=freesound/jx3p_snap_bass/307431_Roland_JX-3P_-_SnapBass_-_F3_54F#2-4W9W.aif.ogg
+<region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=127 tune=-75 sample=freesound/jx3p_snap_bass/307432_Roland_JX-3P_-_SnapBass_-_F#3_55G2-39X1.aif.ogg
+<region> lokey=43 hikey=44 pitch_keycenter=43 lovel=1 hivel=127 tune=-78 sample=freesound/jx3p_snap_bass/307433_Roland_JX-3P_-_SnapBass_-_G3_56G#2-DMA9.aif.ogg
+<region> lokey=45 hikey=45 pitch_keycenter=45 lovel=1 hivel=127 tune=18 sample=freesound/jx3p_snap_bass/307434_Roland_JX-3P_-_SnapBass_-_A3_57A2-P8EO.aif.ogg
+<region> lokey=46 hikey=46 pitch_keycenter=46 lovel=1 hivel=127 tune=20 sample=freesound/jx3p_snap_bass/307435_Roland_JX-3P_-_SnapBass_-_A#3_58A#2-E79C.aif.ogg
+<region> lokey=47 hikey=47 pitch_keycenter=47 lovel=1 hivel=127 tune=20 sample=freesound/jx3p_snap_bass/307436_Roland_JX-3P_-_SnapBass_-_B3_59B2-GE56.aif.ogg
+<region> lokey=48 hikey=48 pitch_keycenter=48 lovel=1 hivel=127 tune=20 sample=freesound/jx3p_snap_bass/307437_Roland_JX-3P_-_SnapBass_-_C4_60C3-TEMN.aif.ogg
+<region> lokey=49 hikey=49 pitch_keycenter=49 lovel=1 hivel=127 tune=20 sample=freesound/jx3p_snap_bass/307438_Roland_JX-3P_-_SnapBass_-_C#4_61C#3-OSD6.aif.ogg
+<region> lokey=50 hikey=50 pitch_keycenter=50 lovel=1 hivel=127 tune=18 sample=freesound/jx3p_snap_bass/307439_Roland_JX-3P_-_SnapBass_-_D4_62D3-GYO3.aif.ogg
+<region> lokey=51 hikey=51 pitch_keycenter=51 lovel=1 hivel=127 tune=17 sample=freesound/jx3p_snap_bass/307440_Roland_JX-3P_-_SnapBass_-_D#4_63D#3-FTA7.aif.ogg
+<region> lokey=52 hikey=52 pitch_keycenter=52 lovel=1 hivel=127 tune=17 sample=freesound/jx3p_snap_bass/307441_Roland_JX-3P_-_SnapBass_-_E4_64E3-BMW8.aif.ogg
+<region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 seq_length=2 seq_position=1 tune=16 sample=freesound/jx3p_snap_bass/307442_Roland_JX-3P_-_SnapBass_-_E#4_65F3-HTRA.aif.ogg
+<region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-84 sample=freesound/jx3p_snap_bass/307443_Roland_JX-3P_-_SnapBass_-_F4_66F#3-ED1N.aif.ogg
+<region> lokey=54 hikey=54 pitch_keycenter=54 lovel=1 hivel=127 tune=-84 sample=freesound/jx3p_snap_bass/307444_Roland_JX-3P_-_SnapBass_-_F#4_67G3-T7KY.aif.ogg
+<region> lokey=55 hikey=56 pitch_keycenter=55 lovel=1 hivel=127 tune=-85 sample=freesound/jx3p_snap_bass/307445_Roland_JX-3P_-_SnapBass_-_G4_68G#3-SHRP.aif.ogg
 <region> lokey=57 hikey=57 pitch_keycenter=57 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307446_Roland_JX-3P_-_SnapBass_-_A4_69A3-46ZF.aif.ogg
 <region> lokey=58 hikey=58 pitch_keycenter=58 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307447_Roland_JX-3P_-_SnapBass_-_A#4_70A#3-OWPK.aif.ogg
 <region> lokey=59 hikey=59 pitch_keycenter=59 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307448_Roland_JX-3P_-_SnapBass_-_B4_71B3-DWIP.aif.ogg
@@ -47,9 +47,9 @@ loop_mode=one_shot
 <region> lokey=63 hikey=63 pitch_keycenter=63 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307452_Roland_JX-3P_-_SnapBass_-_D#5_75D#4-6VFH.aif.ogg
 <region> lokey=64 hikey=64 pitch_keycenter=64 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307453_Roland_JX-3P_-_SnapBass_-_E5_76E4-L5UG.aif.ogg
 <region> lokey=65 hikey=65 pitch_keycenter=65 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/jx3p_snap_bass/307454_Roland_JX-3P_-_SnapBass_-_E#5_77F4-T7SM.aif.ogg
-<region> lokey=65 hikey=65 pitch_keycenter=65 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/jx3p_snap_bass/307455_Roland_JX-3P_-_SnapBass_-_F5_78F#4-7018.aif.ogg
-<region> lokey=66 hikey=66 pitch_keycenter=66 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307456_Roland_JX-3P_-_SnapBass_-_F#5_79G4-NLSQ.aif.ogg
-<region> lokey=67 hikey=68 pitch_keycenter=67 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307457_Roland_JX-3P_-_SnapBass_-_G5_80G#4-T7D7.aif.ogg
+<region> lokey=65 hikey=65 pitch_keycenter=65 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-89 sample=freesound/jx3p_snap_bass/307455_Roland_JX-3P_-_SnapBass_-_F5_78F#4-7018.aif.ogg
+<region> lokey=66 hikey=66 pitch_keycenter=66 lovel=1 hivel=127 tune=-89 sample=freesound/jx3p_snap_bass/307456_Roland_JX-3P_-_SnapBass_-_F#5_79G4-NLSQ.aif.ogg
+<region> lokey=67 hikey=68 pitch_keycenter=67 lovel=1 hivel=127 tune=-89 sample=freesound/jx3p_snap_bass/307457_Roland_JX-3P_-_SnapBass_-_G5_80G#4-T7D7.aif.ogg
 <region> lokey=69 hikey=69 pitch_keycenter=69 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307458_Roland_JX-3P_-_SnapBass_-_A5_81A4-QBUF.aif.ogg
 <region> lokey=70 hikey=70 pitch_keycenter=70 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307459_Roland_JX-3P_-_SnapBass_-_A#5_82A#4-AKWL.aif.ogg
 <region> lokey=71 hikey=71 pitch_keycenter=71 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307460_Roland_JX-3P_-_SnapBass_-_B5_83B4-6KHX.aif.ogg
@@ -59,9 +59,9 @@ loop_mode=one_shot
 <region> lokey=75 hikey=75 pitch_keycenter=75 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307464_Roland_JX-3P_-_SnapBass_-_D#6_87D#5-DR9Q.aif.ogg
 <region> lokey=76 hikey=76 pitch_keycenter=76 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307465_Roland_JX-3P_-_SnapBass_-_E6_88E5-ICE1.aif.ogg
 <region> lokey=77 hikey=77 pitch_keycenter=77 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/jx3p_snap_bass/307466_Roland_JX-3P_-_SnapBass_-_E#6_89F5-AB3M.aif.ogg
-<region> lokey=77 hikey=77 pitch_keycenter=77 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/jx3p_snap_bass/307467_Roland_JX-3P_-_SnapBass_-_F6_90F#5-TTHB.aif.ogg
-<region> lokey=78 hikey=78 pitch_keycenter=78 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307468_Roland_JX-3P_-_SnapBass_-_F#6_91G5-30AF.aif.ogg
-<region> lokey=79 hikey=80 pitch_keycenter=79 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307469_Roland_JX-3P_-_SnapBass_-_G6_92G#5-Z14D.aif.ogg
+<region> lokey=77 hikey=77 pitch_keycenter=77 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-92 sample=freesound/jx3p_snap_bass/307467_Roland_JX-3P_-_SnapBass_-_F6_90F#5-TTHB.aif.ogg
+<region> lokey=78 hikey=78 pitch_keycenter=78 lovel=1 hivel=127 tune=-91 sample=freesound/jx3p_snap_bass/307468_Roland_JX-3P_-_SnapBass_-_F#6_91G5-30AF.aif.ogg
+<region> lokey=79 hikey=80 pitch_keycenter=79 lovel=1 hivel=127 tune=-92 sample=freesound/jx3p_snap_bass/307469_Roland_JX-3P_-_SnapBass_-_G6_92G#5-Z14D.aif.ogg
 <region> lokey=81 hikey=81 pitch_keycenter=81 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307470_Roland_JX-3P_-_SnapBass_-_A6_93A5-WUX1.aif.ogg
 <region> lokey=82 hikey=82 pitch_keycenter=82 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307471_Roland_JX-3P_-_SnapBass_-_A#6_94A#5-53NV.aif.ogg
 <region> lokey=83 hikey=83 pitch_keycenter=83 lovel=1 hivel=127 sample=freesound/jx3p_snap_bass/307472_Roland_JX-3P_-_SnapBass_-_B6_95B5-H65S.aif.ogg

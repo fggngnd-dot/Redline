@@ -8,7 +8,7 @@ loop_mode=one_shot
 <region> lokey=17 hikey=29 pitch_keycenter=29 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/sh2_two_finger_bass/311246_Roland_SH-2_-_Two_Finger_Bass_-_E#2_41F1-GU61.aif.ogg
 <region> lokey=17 hikey=29 pitch_keycenter=29 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/sh2_two_finger_bass/311247_Roland_SH-2_-_Two_Finger_Bass_-_F2_42F#1-ANSP.aif.ogg
 <region> lokey=30 hikey=30 pitch_keycenter=30 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311248_Roland_SH-2_-_Two_Finger_Bass_-_F#2_43G1-25W6.aif.ogg
-<region> lokey=31 hikey=32 pitch_keycenter=31 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311249_Roland_SH-2_-_Two_Finger_Bass_-_G2_44G#1-8LAR.aif.ogg
+<region> lokey=31 hikey=32 pitch_keycenter=31 lovel=1 hivel=127 tune=-90 sample=freesound/sh2_two_finger_bass/311249_Roland_SH-2_-_Two_Finger_Bass_-_G2_44G#1-8LAR.aif.ogg
 <region> lokey=33 hikey=33 pitch_keycenter=33 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311250_Roland_SH-2_-_Two_Finger_Bass_-_A2_45A1-WALK.aif.ogg
 <region> lokey=34 hikey=34 pitch_keycenter=34 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311251_Roland_SH-2_-_Two_Finger_Bass_-_A#2_46A#1-XV2S.aif.ogg
 <region> lokey=35 hikey=35 pitch_keycenter=35 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311252_Roland_SH-2_-_Two_Finger_Bass_-_B2_47B1-33PU.aif.ogg
@@ -18,9 +18,9 @@ loop_mode=one_shot
 <region> lokey=39 hikey=39 pitch_keycenter=39 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311256_Roland_SH-2_-_Two_Finger_Bass_-_D#3_51D#2-CKG3.aif.ogg
 <region> lokey=40 hikey=40 pitch_keycenter=40 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311257_Roland_SH-2_-_Two_Finger_Bass_-_E3_52E2-IPHC.aif.ogg
 <region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/sh2_two_finger_bass/311258_Roland_SH-2_-_Two_Finger_Bass_-_E#3_53F2-ETFS.aif.ogg
-<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/sh2_two_finger_bass/311259_Roland_SH-2_-_Two_Finger_Bass_-_F3_54F#2-G2FE.aif.ogg
-<region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311260_Roland_SH-2_-_Two_Finger_Bass_-_F#3_55G2-MYZ5.aif.ogg
-<region> lokey=43 hikey=44 pitch_keycenter=43 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311261_Roland_SH-2_-_Two_Finger_Bass_-_G3_56G#2-FHHS.aif.ogg
+<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-107 sample=freesound/sh2_two_finger_bass/311259_Roland_SH-2_-_Two_Finger_Bass_-_F3_54F#2-G2FE.aif.ogg
+<region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=127 tune=-108 sample=freesound/sh2_two_finger_bass/311260_Roland_SH-2_-_Two_Finger_Bass_-_F#3_55G2-MYZ5.aif.ogg
+<region> lokey=43 hikey=44 pitch_keycenter=43 lovel=1 hivel=127 tune=-110 sample=freesound/sh2_two_finger_bass/311261_Roland_SH-2_-_Two_Finger_Bass_-_G3_56G#2-FHHS.aif.ogg
 <region> lokey=45 hikey=45 pitch_keycenter=45 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311262_Roland_SH-2_-_Two_Finger_Bass_-_A3_57A2-WU69.aif.ogg
 <region> lokey=46 hikey=46 pitch_keycenter=46 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311263_Roland_SH-2_-_Two_Finger_Bass_-_A#3_58A#2-EW82.aif.ogg
 <region> lokey=47 hikey=47 pitch_keycenter=47 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311264_Roland_SH-2_-_Two_Finger_Bass_-_B3_59B2-DUCG.aif.ogg
@@ -30,9 +30,9 @@ loop_mode=one_shot
 <region> lokey=51 hikey=51 pitch_keycenter=51 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311268_Roland_SH-2_-_Two_Finger_Bass_-_D#4_63D#3-6D6J.aif.ogg
 <region> lokey=52 hikey=52 pitch_keycenter=52 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311269_Roland_SH-2_-_Two_Finger_Bass_-_E4_64E3-74RQ.aif.ogg
 <region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/sh2_two_finger_bass/311270_Roland_SH-2_-_Two_Finger_Bass_-_E#4_65F3-S1W2.aif.ogg
-<region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/sh2_two_finger_bass/311271_Roland_SH-2_-_Two_Finger_Bass_-_F4_66F#3-MC7J.aif.ogg
-<region> lokey=54 hikey=54 pitch_keycenter=54 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311272_Roland_SH-2_-_Two_Finger_Bass_-_F#4_67G3-XZSJ.aif.ogg
-<region> lokey=55 hikey=56 pitch_keycenter=55 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311273_Roland_SH-2_-_Two_Finger_Bass_-_G4_68G#3-RSY4.aif.ogg
+<region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-112 sample=freesound/sh2_two_finger_bass/311271_Roland_SH-2_-_Two_Finger_Bass_-_F4_66F#3-MC7J.aif.ogg
+<region> lokey=54 hikey=54 pitch_keycenter=54 lovel=1 hivel=127 tune=-113 sample=freesound/sh2_two_finger_bass/311272_Roland_SH-2_-_Two_Finger_Bass_-_F#4_67G3-XZSJ.aif.ogg
+<region> lokey=55 hikey=56 pitch_keycenter=55 lovel=1 hivel=127 tune=-112 sample=freesound/sh2_two_finger_bass/311273_Roland_SH-2_-_Two_Finger_Bass_-_G4_68G#3-RSY4.aif.ogg
 <region> lokey=57 hikey=57 pitch_keycenter=57 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311274_Roland_SH-2_-_Two_Finger_Bass_-_A4_69A3-JTZC.aif.ogg
 <region> lokey=58 hikey=58 pitch_keycenter=58 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311275_Roland_SH-2_-_Two_Finger_Bass_-_A#4_70A#3-61HM.aif.ogg
 <region> lokey=59 hikey=59 pitch_keycenter=59 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311276_Roland_SH-2_-_Two_Finger_Bass_-_B4_71B3-5MMF.aif.ogg
@@ -42,9 +42,9 @@ loop_mode=one_shot
 <region> lokey=63 hikey=63 pitch_keycenter=63 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311280_Roland_SH-2_-_Two_Finger_Bass_-_D#5_75D#4-8GC8.aif.ogg
 <region> lokey=64 hikey=64 pitch_keycenter=64 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311281_Roland_SH-2_-_Two_Finger_Bass_-_E5_76E4-7XWW.aif.ogg
 <region> lokey=65 hikey=65 pitch_keycenter=65 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/sh2_two_finger_bass/311282_Roland_SH-2_-_Two_Finger_Bass_-_E#5_77F4-5TND.aif.ogg
-<region> lokey=65 hikey=65 pitch_keycenter=65 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/sh2_two_finger_bass/311283_Roland_SH-2_-_Two_Finger_Bass_-_F5_78F#4-WTHC.aif.ogg
-<region> lokey=66 hikey=66 pitch_keycenter=66 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311284_Roland_SH-2_-_Two_Finger_Bass_-_F#5_79G4-E8KF.aif.ogg
-<region> lokey=67 hikey=68 pitch_keycenter=67 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311285_Roland_SH-2_-_Two_Finger_Bass_-_G5_80G#4-SOB2.aif.ogg
+<region> lokey=65 hikey=65 pitch_keycenter=65 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-112 sample=freesound/sh2_two_finger_bass/311283_Roland_SH-2_-_Two_Finger_Bass_-_F5_78F#4-WTHC.aif.ogg
+<region> lokey=66 hikey=66 pitch_keycenter=66 lovel=1 hivel=127 tune=-111 sample=freesound/sh2_two_finger_bass/311284_Roland_SH-2_-_Two_Finger_Bass_-_F#5_79G4-E8KF.aif.ogg
+<region> lokey=67 hikey=68 pitch_keycenter=67 lovel=1 hivel=127 tune=-108 sample=freesound/sh2_two_finger_bass/311285_Roland_SH-2_-_Two_Finger_Bass_-_G5_80G#4-SOB2.aif.ogg
 <region> lokey=69 hikey=69 pitch_keycenter=69 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311286_Roland_SH-2_-_Two_Finger_Bass_-_A5_81A4-RPB7.aif.ogg
 <region> lokey=70 hikey=70 pitch_keycenter=70 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311287_Roland_SH-2_-_Two_Finger_Bass_-_A#5_82A#4-7RNI.aif.ogg
 <region> lokey=71 hikey=71 pitch_keycenter=71 lovel=1 hivel=127 sample=freesound/sh2_two_finger_bass/311288_Roland_SH-2_-_Two_Finger_Bass_-_B5_83B4-UIAI.aif.ogg

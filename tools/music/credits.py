@@ -78,6 +78,8 @@ def main():
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(out) + '\n')
     print(path, len(fs_folders), 'Freesound instruments')
+    import licensed  # the licensed recordings' part
+    licensed.credits()
 
 
 if __name__ == '__main__':

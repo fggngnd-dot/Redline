@@ -6,7 +6,7 @@ ampeg_release=0.12
 ampeg_attack=0.003
 loop_mode=one_shot
 <region> lokey=24 hikey=36 pitch_keycenter=36 lovel=1 hivel=127 sample=freesound/minitaur_saw/278002_Moog_Minitaur_-_Simple_Saw_-_C2_Simple_Saw-36-127.aif.ogg
-<region> lokey=37 hikey=37 pitch_keycenter=37 lovel=1 hivel=127 sample=freesound/minitaur_saw/278003_Moog_Minitaur_-_Simple_Saw_-_C#2_Simple_Saw-37-127.aif.ogg
+<region> lokey=37 hikey=37 pitch_keycenter=37 lovel=1 hivel=127 tune=15 sample=freesound/minitaur_saw/278003_Moog_Minitaur_-_Simple_Saw_-_C#2_Simple_Saw-37-127.aif.ogg
 <region> lokey=38 hikey=38 pitch_keycenter=38 lovel=1 hivel=127 sample=freesound/minitaur_saw/278004_Moog_Minitaur_-_Simple_Saw_-_D2_Simple_Saw-38-127.aif.ogg
 <region> lokey=39 hikey=39 pitch_keycenter=39 lovel=1 hivel=127 sample=freesound/minitaur_saw/278005_Moog_Minitaur_-_Simple_Saw_-_D#2_Simple_Saw-39-127.aif.ogg
 <region> lokey=40 hikey=40 pitch_keycenter=40 lovel=1 hivel=127 sample=freesound/minitaur_saw/278006_Moog_Minitaur_-_Simple_Saw_-_E2_Simple_Saw-40-127.aif.ogg
@@ -42,7 +42,7 @@ loop_mode=one_shot
 <region> lokey=70 hikey=70 pitch_keycenter=70 lovel=1 hivel=127 sample=freesound/minitaur_saw/278036_Moog_Minitaur_-_Simple_Saw_-_A#4_Simple_Saw-70-127.aif.ogg
 <region> lokey=71 hikey=71 pitch_keycenter=71 lovel=1 hivel=127 sample=freesound/minitaur_saw/278037_Moog_Minitaur_-_Simple_Saw_-_B4_Simple_Saw-71-127.aif.ogg
 <region> lokey=72 hikey=72 pitch_keycenter=72 lovel=1 hivel=127 sample=freesound/minitaur_saw/278038_Moog_Minitaur_-_Simple_Saw_-_C5_Simple_Saw-72-127.aif.ogg
-<region> lokey=73 hikey=73 pitch_keycenter=73 lovel=1 hivel=127 sample=freesound/minitaur_saw/278039_Moog_Minitaur_-_Simple_Saw_-_C#5_Simple_Saw-73-127.aif.ogg
+<region> lokey=73 hikey=73 pitch_keycenter=73 lovel=1 hivel=127 tune=101 sample=freesound/minitaur_saw/278039_Moog_Minitaur_-_Simple_Saw_-_C#5_Simple_Saw-73-127.aif.ogg
 <region> lokey=74 hikey=74 pitch_keycenter=74 lovel=1 hivel=127 sample=freesound/minitaur_saw/278040_Moog_Minitaur_-_Simple_Saw_-_D5_Simple_Saw-74-127.aif.ogg
 <region> lokey=75 hikey=75 pitch_keycenter=75 lovel=1 hivel=127 sample=freesound/minitaur_saw/278041_Moog_Minitaur_-_Simple_Saw_-_D#5_Simple_Saw-75-127.aif.ogg
 <region> lokey=76 hikey=76 pitch_keycenter=76 lovel=1 hivel=127 sample=freesound/minitaur_saw/278042_Moog_Minitaur_-_Simple_Saw_-_E5_Simple_Saw-76-127.aif.ogg
@@ -52,5 +52,5 @@ loop_mode=one_shot
 <region> lokey=80 hikey=80 pitch_keycenter=80 lovel=1 hivel=127 sample=freesound/minitaur_saw/278046_Moog_Minitaur_-_Simple_Saw_-_G5_Simple_Saw-80-127.aif.ogg
 <region> lokey=81 hikey=81 pitch_keycenter=81 lovel=1 hivel=127 sample=freesound/minitaur_saw/278047_Moog_Minitaur_-_Simple_Saw_-_A5_Simple_Saw-81-127.aif.ogg
 <region> lokey=82 hikey=82 pitch_keycenter=82 lovel=1 hivel=127 sample=freesound/minitaur_saw/278048_Moog_Minitaur_-_Simple_Saw_-_A#5_Simple_Saw-82-127.aif.ogg
-<region> lokey=83 hikey=83 pitch_keycenter=83 lovel=1 hivel=127 sample=freesound/minitaur_saw/278049_Moog_Minitaur_-_Simple_Saw_-_B5_Simple_Saw-83-127.aif.ogg
+<region> lokey=83 hikey=83 pitch_keycenter=83 lovel=1 hivel=127 tune=-100 sample=freesound/minitaur_saw/278049_Moog_Minitaur_-_Simple_Saw_-_B5_Simple_Saw-83-127.aif.ogg
 <region> lokey=84 hikey=96 pitch_keycenter=84 lovel=1 hivel=127 sample=freesound/minitaur_saw/278050_Moog_Minitaur_-_Simple_Saw_-_C6_Simple_Saw-84-127.aif.ogg

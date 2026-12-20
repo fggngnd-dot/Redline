@@ -13,15 +13,15 @@ ampeg_attack=0.003
 <region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304041_Roland_Jupiter_4_-_Lead_-_F2_JP_lead-42-127-HPVL.aif.ogg
 <region> lokey=43 hikey=43 pitch_keycenter=43 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304042_Roland_Jupiter_4_-_Lead_-_F#2_JP_lead-43-127-KTSG.aif.ogg
 <region> lokey=44 hikey=44 pitch_keycenter=44 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304043_Roland_Jupiter_4_-_Lead_-_G2_JP_lead-44-127-VK6D.aif.ogg
-<region> lokey=45 hikey=45 pitch_keycenter=45 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304044_Roland_Jupiter_4_-_Lead_-_A2_JP_lead-45-127-8GMU.aif.ogg
-<region> lokey=46 hikey=46 pitch_keycenter=46 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304045_Roland_Jupiter_4_-_Lead_-_A#2_JP_lead-46-127-T885.aif.ogg
-<region> lokey=47 hikey=48 pitch_keycenter=47 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304046_Roland_Jupiter_4_-_Lead_-_B2_JP_lead-47-127-A6T9.aif.ogg
+<region> lokey=45 hikey=45 pitch_keycenter=45 lovel=1 hivel=127 tune=-17 sample=freesound/jupiter4_lead/304044_Roland_Jupiter_4_-_Lead_-_A2_JP_lead-45-127-8GMU.aif.ogg
+<region> lokey=46 hikey=46 pitch_keycenter=46 lovel=1 hivel=127 tune=-17 sample=freesound/jupiter4_lead/304045_Roland_Jupiter_4_-_Lead_-_A#2_JP_lead-46-127-T885.aif.ogg
+<region> lokey=47 hikey=48 pitch_keycenter=47 lovel=1 hivel=127 tune=-20 sample=freesound/jupiter4_lead/304046_Roland_Jupiter_4_-_Lead_-_B2_JP_lead-47-127-A6T9.aif.ogg
 <region> lokey=49 hikey=49 pitch_keycenter=49 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304047_Roland_Jupiter_4_-_Lead_-_C#3_JP_lead-49-127-BMQX.aif.ogg
 <region> lokey=50 hikey=50 pitch_keycenter=50 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304048_Roland_Jupiter_4_-_Lead_-_D3_JP_lead-50-127-67AJ.aif.ogg
-<region> lokey=51 hikey=51 pitch_keycenter=51 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304049_Roland_Jupiter_4_-_Lead_-_D#3_JP_lead-51-127-JD8R.aif.ogg
+<region> lokey=51 hikey=51 pitch_keycenter=51 lovel=1 hivel=127 tune=-19 sample=freesound/jupiter4_lead/304049_Roland_Jupiter_4_-_Lead_-_D#3_JP_lead-51-127-JD8R.aif.ogg
 <region> lokey=52 hikey=52 pitch_keycenter=52 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304050_Roland_Jupiter_4_-_Lead_-_E3_JP_lead-52-127-TZWJ.aif.ogg
 <region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304051_Roland_Jupiter_4_-_Lead_-_E#3_JP_lead-53-127-1FXG.aif.ogg
-<region> lokey=54 hikey=54 pitch_keycenter=54 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304052_Roland_Jupiter_4_-_Lead_-_F3_JP_lead-54-127-QYCM.aif.ogg
+<region> lokey=54 hikey=54 pitch_keycenter=54 lovel=1 hivel=127 tune=-22 sample=freesound/jupiter4_lead/304052_Roland_Jupiter_4_-_Lead_-_F3_JP_lead-54-127-QYCM.aif.ogg
 <region> lokey=55 hikey=55 pitch_keycenter=55 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304053_Roland_Jupiter_4_-_Lead_-_F#3_JP_lead-55-127-I047.aif.ogg
 <region> lokey=56 hikey=56 pitch_keycenter=56 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304054_Roland_Jupiter_4_-_Lead_-_G3_JP_lead-56-127-7G0S.aif.ogg
 <region> lokey=57 hikey=57 pitch_keycenter=57 lovel=1 hivel=127 sample=freesound/jupiter4_lead/304055_Roland_Jupiter_4_-_Lead_-_A3_JP_lead-57-127-NM6E.aif.ogg

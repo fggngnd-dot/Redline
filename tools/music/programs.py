@@ -312,6 +312,28 @@ def octave_below(found, root):
     return -12 if votes and sum(votes) > len(votes) / 2 else 0
 
 
+def cents_off(path, note, fmin=25.0, fmax=2500.0, until=0.6):
+    """How far (cents) a recorded note sits from `note`: the median YIN pitch over the first
+    `until` seconds after the attack, folded into one octave so a sub-octave reading can't count."""
+    try:
+        x, sr, _ = sfz.load_sample(path)
+    except Exception:
+        return 0.0
+    m = x.mean(1).astype(np.float64)
+    if not np.any(m):
+        return 0.0
+    a = int(np.argmax(np.abs(m) > np.abs(m).max() * 0.3)) + int(0.03 * sr)
+    want = 440 * 2 ** ((note - 69) / 12)
+    found = []
+    for k in range(5):
+        at = a + int(k * (until - 0.03) / 5 * sr)
+        f = yin(m[at:], sr, fmin=max(fmin, want / 2.5), fmax=min(fmax, want * 2.5))
+        if f:
+            c = 1200 * np.log2(f / want)
+            found.append((c + 600) % 1200 - 600)
+    return float(np.median(found)) if len(found) >= 3 else 0.0
+
+
 def write_synth(name, opts, root):
     folder = os.path.join(root, 'freesound', name)
     if not os.path.isdir(folder):
@@ -357,7 +379,9 @@ def write_synth(name, opts, root):
             takes = [s for s in found if s[0] == n and s[1] == v]  # several takes of one note: round robin
             for k, s in enumerate(takes):
                 rr = f' seq_length={len(takes)} seq_position={k + 1}' if len(takes) > 1 else ''
-                lines.append(f'<region> lokey={lo} hikey={hi} pitch_keycenter={n} lovel={vlo} hivel={vhi}{rr} sample={s[3]}')
+                c = cents_off(os.path.join(root, s[3]), n)
+                tune = f' tune={-round(c)}' if 15 <= abs(c) <= 150 else ''  # recorded a little off: play it in tune
+                lines.append(f'<region> lokey={lo} hikey={hi} pitch_keycenter={n} lovel={vlo} hivel={vhi}{rr}{tune} sample={s[3]}')
     with open(os.path.join(OUT, name + '.sfz'), 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(lines) + '\n')
     print(f'  {name}: {len(notes)} notes ({notes[0]}..{notes[-1]})')
@@ -399,11 +423,12 @@ def write_808(root):
     a = int(np.argmax(np.abs(m) > np.abs(m).max() * 0.3))
     f0 = yin(m[a + int(0.08 * sr):], sr, fmin=25.0, fmax=200.0) or 49.0
     key = int(round(69 + 12 * np.log2(f0 / 440.0)))
+    c = cents_off(os.path.join(d, files[0]), key, fmin=25.0, fmax=200.0)
     with open(os.path.join(OUT, 'roland808.sfz'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(f'// roland808: a real Roland TR-808 boom (Freesound CC0), measured at {f0:.1f} Hz\n'
                 f'<control>\ndefault_path=\n<global>\nloop_mode=no_loop\nampeg_release=0.08\n'
-                f'<region> lokey=0 hikey=127 pitch_keycenter={key} sample={rel}\n')
-    print(f'  roland808: {f0:.1f} Hz -> key {key}')
+                f'<region> lokey=0 hikey=127 pitch_keycenter={key} tune={-round(c)} sample={rel}\n')
+    print(f'  roland808: {f0:.1f} Hz -> key {key}, {c:+.0f} cents')
 
 
 def main_freesound(root):

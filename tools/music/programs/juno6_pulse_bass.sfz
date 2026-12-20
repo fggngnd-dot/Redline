@@ -5,61 +5,61 @@ default_path=
 ampeg_release=0.15
 ampeg_attack=0.003
 loop_mode=one_shot
-<region> lokey=12 hikey=24 pitch_keycenter=24 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302613_Roland_Juno_6_-_Pulse_Bass_-_C2_Pulse_Bass-36-64.aif.ogg
+<region> lokey=12 hikey=24 pitch_keycenter=24 lovel=1 hivel=64 tune=38 sample=freesound/juno6_pulse_bass/302613_Roland_Juno_6_-_Pulse_Bass_-_C2_Pulse_Bass-36-64.aif.ogg
 <region> lokey=12 hikey=24 pitch_keycenter=24 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302614_Roland_Juno_6_-_Pulse_Bass_-_C2_Pulse_Bass-36-127.aif.ogg
-<region> lokey=25 hikey=25 pitch_keycenter=25 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302615_Roland_Juno_6_-_Pulse_Bass_-_C#2_Pulse_Bass-37-64.aif.ogg
+<region> lokey=25 hikey=25 pitch_keycenter=25 lovel=1 hivel=64 tune=36 sample=freesound/juno6_pulse_bass/302615_Roland_Juno_6_-_Pulse_Bass_-_C#2_Pulse_Bass-37-64.aif.ogg
 <region> lokey=25 hikey=25 pitch_keycenter=25 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302616_Roland_Juno_6_-_Pulse_Bass_-_C#2_Pulse_Bass-37-127.aif.ogg
-<region> lokey=26 hikey=26 pitch_keycenter=26 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302617_Roland_Juno_6_-_Pulse_Bass_-_D2_Pulse_Bass-38-64.aif.ogg
+<region> lokey=26 hikey=26 pitch_keycenter=26 lovel=1 hivel=64 tune=33 sample=freesound/juno6_pulse_bass/302617_Roland_Juno_6_-_Pulse_Bass_-_D2_Pulse_Bass-38-64.aif.ogg
 <region> lokey=26 hikey=26 pitch_keycenter=26 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302618_Roland_Juno_6_-_Pulse_Bass_-_D2_Pulse_Bass-38-127.aif.ogg
-<region> lokey=27 hikey=27 pitch_keycenter=27 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302619_Roland_Juno_6_-_Pulse_Bass_-_D#2_Pulse_Bass-39-64.aif.ogg
+<region> lokey=27 hikey=27 pitch_keycenter=27 lovel=1 hivel=64 tune=37 sample=freesound/juno6_pulse_bass/302619_Roland_Juno_6_-_Pulse_Bass_-_D#2_Pulse_Bass-39-64.aif.ogg
 <region> lokey=27 hikey=27 pitch_keycenter=27 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302620_Roland_Juno_6_-_Pulse_Bass_-_D#2_Pulse_Bass-39-127.aif.ogg
-<region> lokey=28 hikey=28 pitch_keycenter=28 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302621_Roland_Juno_6_-_Pulse_Bass_-_E2_Pulse_Bass-40-64.aif.ogg
+<region> lokey=28 hikey=28 pitch_keycenter=28 lovel=1 hivel=64 tune=31 sample=freesound/juno6_pulse_bass/302621_Roland_Juno_6_-_Pulse_Bass_-_E2_Pulse_Bass-40-64.aif.ogg
 <region> lokey=28 hikey=28 pitch_keycenter=28 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302622_Roland_Juno_6_-_Pulse_Bass_-_E2_Pulse_Bass-40-127.aif.ogg
-<region> lokey=29 hikey=29 pitch_keycenter=29 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302623_Roland_Juno_6_-_Pulse_Bass_-_E#2_Pulse_Bass-41-64.aif.ogg
+<region> lokey=29 hikey=29 pitch_keycenter=29 lovel=1 hivel=64 tune=32 sample=freesound/juno6_pulse_bass/302623_Roland_Juno_6_-_Pulse_Bass_-_E#2_Pulse_Bass-41-64.aif.ogg
 <region> lokey=29 hikey=29 pitch_keycenter=29 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302624_Roland_Juno_6_-_Pulse_Bass_-_E#2_Pulse_Bass-41-127.aif.ogg
-<region> lokey=30 hikey=30 pitch_keycenter=30 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302625_Roland_Juno_6_-_Pulse_Bass_-_F2_Pulse_Bass-42-64.aif.ogg
+<region> lokey=30 hikey=30 pitch_keycenter=30 lovel=1 hivel=64 tune=36 sample=freesound/juno6_pulse_bass/302625_Roland_Juno_6_-_Pulse_Bass_-_F2_Pulse_Bass-42-64.aif.ogg
 <region> lokey=30 hikey=30 pitch_keycenter=30 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302626_Roland_Juno_6_-_Pulse_Bass_-_F2_Pulse_Bass-42-127.aif.ogg
-<region> lokey=31 hikey=31 pitch_keycenter=31 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302627_Roland_Juno_6_-_Pulse_Bass_-_F#2_Pulse_Bass-43-64.aif.ogg
+<region> lokey=31 hikey=31 pitch_keycenter=31 lovel=1 hivel=64 tune=33 sample=freesound/juno6_pulse_bass/302627_Roland_Juno_6_-_Pulse_Bass_-_F#2_Pulse_Bass-43-64.aif.ogg
 <region> lokey=31 hikey=31 pitch_keycenter=31 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302628_Roland_Juno_6_-_Pulse_Bass_-_F#2_Pulse_Bass-43-127.aif.ogg
-<region> lokey=32 hikey=32 pitch_keycenter=32 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302629_Roland_Juno_6_-_Pulse_Bass_-_G2_Pulse_Bass-44-64.aif.ogg
+<region> lokey=32 hikey=32 pitch_keycenter=32 lovel=1 hivel=64 tune=32 sample=freesound/juno6_pulse_bass/302629_Roland_Juno_6_-_Pulse_Bass_-_G2_Pulse_Bass-44-64.aif.ogg
 <region> lokey=32 hikey=32 pitch_keycenter=32 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302630_Roland_Juno_6_-_Pulse_Bass_-_G2_Pulse_Bass-44-127.aif.ogg
-<region> lokey=33 hikey=33 pitch_keycenter=33 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302631_Roland_Juno_6_-_Pulse_Bass_-_A2_Pulse_Bass-45-64.aif.ogg
+<region> lokey=33 hikey=33 pitch_keycenter=33 lovel=1 hivel=64 tune=34 sample=freesound/juno6_pulse_bass/302631_Roland_Juno_6_-_Pulse_Bass_-_A2_Pulse_Bass-45-64.aif.ogg
 <region> lokey=33 hikey=33 pitch_keycenter=33 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302632_Roland_Juno_6_-_Pulse_Bass_-_A2_Pulse_Bass-45-127.aif.ogg
-<region> lokey=34 hikey=34 pitch_keycenter=34 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302633_Roland_Juno_6_-_Pulse_Bass_-_A#2_Pulse_Bass-46-64.aif.ogg
+<region> lokey=34 hikey=34 pitch_keycenter=34 lovel=1 hivel=64 tune=27 sample=freesound/juno6_pulse_bass/302633_Roland_Juno_6_-_Pulse_Bass_-_A#2_Pulse_Bass-46-64.aif.ogg
 <region> lokey=34 hikey=34 pitch_keycenter=34 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302634_Roland_Juno_6_-_Pulse_Bass_-_A#2_Pulse_Bass-46-127.aif.ogg
-<region> lokey=35 hikey=35 pitch_keycenter=35 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302635_Roland_Juno_6_-_Pulse_Bass_-_B2_Pulse_Bass-47-64.aif.ogg
+<region> lokey=35 hikey=35 pitch_keycenter=35 lovel=1 hivel=64 tune=29 sample=freesound/juno6_pulse_bass/302635_Roland_Juno_6_-_Pulse_Bass_-_B2_Pulse_Bass-47-64.aif.ogg
 <region> lokey=35 hikey=35 pitch_keycenter=35 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302636_Roland_Juno_6_-_Pulse_Bass_-_B2_Pulse_Bass-47-127.aif.ogg
-<region> lokey=36 hikey=36 pitch_keycenter=36 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302637_Roland_Juno_6_-_Pulse_Bass_-_C3_Pulse_Bass-48-64.aif.ogg
+<region> lokey=36 hikey=36 pitch_keycenter=36 lovel=1 hivel=64 tune=32 sample=freesound/juno6_pulse_bass/302637_Roland_Juno_6_-_Pulse_Bass_-_C3_Pulse_Bass-48-64.aif.ogg
 <region> lokey=36 hikey=36 pitch_keycenter=36 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302638_Roland_Juno_6_-_Pulse_Bass_-_C3_Pulse_Bass-48-127.aif.ogg
-<region> lokey=37 hikey=37 pitch_keycenter=37 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302639_Roland_Juno_6_-_Pulse_Bass_-_C#3_Pulse_Bass-49-64.aif.ogg
+<region> lokey=37 hikey=37 pitch_keycenter=37 lovel=1 hivel=64 tune=30 sample=freesound/juno6_pulse_bass/302639_Roland_Juno_6_-_Pulse_Bass_-_C#3_Pulse_Bass-49-64.aif.ogg
 <region> lokey=37 hikey=37 pitch_keycenter=37 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302640_Roland_Juno_6_-_Pulse_Bass_-_C#3_Pulse_Bass-49-127.aif.ogg
-<region> lokey=38 hikey=38 pitch_keycenter=38 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302641_Roland_Juno_6_-_Pulse_Bass_-_D3_Pulse_Bass-50-64.aif.ogg
+<region> lokey=38 hikey=38 pitch_keycenter=38 lovel=1 hivel=64 tune=30 sample=freesound/juno6_pulse_bass/302641_Roland_Juno_6_-_Pulse_Bass_-_D3_Pulse_Bass-50-64.aif.ogg
 <region> lokey=38 hikey=38 pitch_keycenter=38 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302642_Roland_Juno_6_-_Pulse_Bass_-_D3_Pulse_Bass-50-127.aif.ogg
-<region> lokey=39 hikey=39 pitch_keycenter=39 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302643_Roland_Juno_6_-_Pulse_Bass_-_D#3_Pulse_Bass-51-64.aif.ogg
+<region> lokey=39 hikey=39 pitch_keycenter=39 lovel=1 hivel=64 tune=27 sample=freesound/juno6_pulse_bass/302643_Roland_Juno_6_-_Pulse_Bass_-_D#3_Pulse_Bass-51-64.aif.ogg
 <region> lokey=39 hikey=39 pitch_keycenter=39 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302644_Roland_Juno_6_-_Pulse_Bass_-_D#3_Pulse_Bass-51-127.aif.ogg
-<region> lokey=40 hikey=40 pitch_keycenter=40 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302645_Roland_Juno_6_-_Pulse_Bass_-_E3_Pulse_Bass-52-64.aif.ogg
+<region> lokey=40 hikey=40 pitch_keycenter=40 lovel=1 hivel=64 tune=28 sample=freesound/juno6_pulse_bass/302645_Roland_Juno_6_-_Pulse_Bass_-_E3_Pulse_Bass-52-64.aif.ogg
 <region> lokey=40 hikey=40 pitch_keycenter=40 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302646_Roland_Juno_6_-_Pulse_Bass_-_E3_Pulse_Bass-52-127.aif.ogg
-<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302647_Roland_Juno_6_-_Pulse_Bass_-_E#3_Pulse_Bass-53-64.aif.ogg
+<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=64 tune=25 sample=freesound/juno6_pulse_bass/302647_Roland_Juno_6_-_Pulse_Bass_-_E#3_Pulse_Bass-53-64.aif.ogg
 <region> lokey=41 hikey=41 pitch_keycenter=41 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302648_Roland_Juno_6_-_Pulse_Bass_-_E#3_Pulse_Bass-53-127.aif.ogg
-<region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302649_Roland_Juno_6_-_Pulse_Bass_-_F3_Pulse_Bass-54-64.aif.ogg
+<region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=64 tune=22 sample=freesound/juno6_pulse_bass/302649_Roland_Juno_6_-_Pulse_Bass_-_F3_Pulse_Bass-54-64.aif.ogg
 <region> lokey=42 hikey=42 pitch_keycenter=42 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302650_Roland_Juno_6_-_Pulse_Bass_-_F3_Pulse_Bass-54-127.aif.ogg
-<region> lokey=43 hikey=43 pitch_keycenter=43 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302651_Roland_Juno_6_-_Pulse_Bass_-_F#3_Pulse_Bass-55-64.aif.ogg
+<region> lokey=43 hikey=43 pitch_keycenter=43 lovel=1 hivel=64 tune=21 sample=freesound/juno6_pulse_bass/302651_Roland_Juno_6_-_Pulse_Bass_-_F#3_Pulse_Bass-55-64.aif.ogg
 <region> lokey=43 hikey=43 pitch_keycenter=43 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302652_Roland_Juno_6_-_Pulse_Bass_-_F#3_Pulse_Bass-55-127.aif.ogg
-<region> lokey=44 hikey=44 pitch_keycenter=44 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302653_Roland_Juno_6_-_Pulse_Bass_-_G3_Pulse_Bass-56-64.aif.ogg
+<region> lokey=44 hikey=44 pitch_keycenter=44 lovel=1 hivel=64 tune=20 sample=freesound/juno6_pulse_bass/302653_Roland_Juno_6_-_Pulse_Bass_-_G3_Pulse_Bass-56-64.aif.ogg
 <region> lokey=44 hikey=44 pitch_keycenter=44 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302654_Roland_Juno_6_-_Pulse_Bass_-_G3_Pulse_Bass-56-127.aif.ogg
-<region> lokey=45 hikey=45 pitch_keycenter=45 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302655_Roland_Juno_6_-_Pulse_Bass_-_A3_Pulse_Bass-57-64.aif.ogg
+<region> lokey=45 hikey=45 pitch_keycenter=45 lovel=1 hivel=64 tune=18 sample=freesound/juno6_pulse_bass/302655_Roland_Juno_6_-_Pulse_Bass_-_A3_Pulse_Bass-57-64.aif.ogg
 <region> lokey=45 hikey=45 pitch_keycenter=45 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302656_Roland_Juno_6_-_Pulse_Bass_-_A3_Pulse_Bass-57-127.aif.ogg
 <region> lokey=46 hikey=46 pitch_keycenter=46 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302657_Roland_Juno_6_-_Pulse_Bass_-_A#3_Pulse_Bass-58-64.aif.ogg
 <region> lokey=46 hikey=46 pitch_keycenter=46 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302658_Roland_Juno_6_-_Pulse_Bass_-_A#3_Pulse_Bass-58-127.aif.ogg
-<region> lokey=47 hikey=47 pitch_keycenter=47 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302659_Roland_Juno_6_-_Pulse_Bass_-_B3_Pulse_Bass-59-64.aif.ogg
+<region> lokey=47 hikey=47 pitch_keycenter=47 lovel=1 hivel=64 tune=18 sample=freesound/juno6_pulse_bass/302659_Roland_Juno_6_-_Pulse_Bass_-_B3_Pulse_Bass-59-64.aif.ogg
 <region> lokey=47 hikey=47 pitch_keycenter=47 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302660_Roland_Juno_6_-_Pulse_Bass_-_B3_Pulse_Bass-59-127.aif.ogg
-<region> lokey=48 hikey=48 pitch_keycenter=48 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302661_Roland_Juno_6_-_Pulse_Bass_-_C4_Pulse_Bass-60-64.aif.ogg
+<region> lokey=48 hikey=48 pitch_keycenter=48 lovel=1 hivel=64 tune=16 sample=freesound/juno6_pulse_bass/302661_Roland_Juno_6_-_Pulse_Bass_-_C4_Pulse_Bass-60-64.aif.ogg
 <region> lokey=48 hikey=48 pitch_keycenter=48 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302662_Roland_Juno_6_-_Pulse_Bass_-_C4_Pulse_Bass-60-127.aif.ogg
-<region> lokey=49 hikey=49 pitch_keycenter=49 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302663_Roland_Juno_6_-_Pulse_Bass_-_C#4_Pulse_Bass-61-64.aif.ogg
+<region> lokey=49 hikey=49 pitch_keycenter=49 lovel=1 hivel=64 tune=15 sample=freesound/juno6_pulse_bass/302663_Roland_Juno_6_-_Pulse_Bass_-_C#4_Pulse_Bass-61-64.aif.ogg
 <region> lokey=49 hikey=49 pitch_keycenter=49 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302664_Roland_Juno_6_-_Pulse_Bass_-_C#4_Pulse_Bass-61-127.aif.ogg
-<region> lokey=50 hikey=50 pitch_keycenter=50 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302665_Roland_Juno_6_-_Pulse_Bass_-_D4_Pulse_Bass-62-64.aif.ogg
+<region> lokey=50 hikey=50 pitch_keycenter=50 lovel=1 hivel=64 tune=16 sample=freesound/juno6_pulse_bass/302665_Roland_Juno_6_-_Pulse_Bass_-_D4_Pulse_Bass-62-64.aif.ogg
 <region> lokey=50 hikey=50 pitch_keycenter=50 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302666_Roland_Juno_6_-_Pulse_Bass_-_D4_Pulse_Bass-62-127.aif.ogg
-<region> lokey=51 hikey=51 pitch_keycenter=51 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302667_Roland_Juno_6_-_Pulse_Bass_-_D#4_Pulse_Bass-63-64.aif.ogg
+<region> lokey=51 hikey=51 pitch_keycenter=51 lovel=1 hivel=64 tune=17 sample=freesound/juno6_pulse_bass/302667_Roland_Juno_6_-_Pulse_Bass_-_D#4_Pulse_Bass-63-64.aif.ogg
 <region> lokey=51 hikey=51 pitch_keycenter=51 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302668_Roland_Juno_6_-_Pulse_Bass_-_D#4_Pulse_Bass-63-127.aif.ogg
 <region> lokey=52 hikey=52 pitch_keycenter=52 lovel=1 hivel=64 sample=freesound/juno6_pulse_bass/302669_Roland_Juno_6_-_Pulse_Bass_-_E4_Pulse_Bass-64-64.aif.ogg
 <region> lokey=52 hikey=52 pitch_keycenter=52 lovel=65 hivel=127 sample=freesound/juno6_pulse_bass/302670_Roland_Juno_6_-_Pulse_Bass_-_E4_Pulse_Bass-64-127.aif.ogg

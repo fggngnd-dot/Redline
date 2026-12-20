@@ -13,9 +13,9 @@ loop_mode=one_shot
 <region> lokey=29 hikey=29 pitch_keycenter=29 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/jx8p_slow_bass/309674_Roland_JX-8P_-_Slow_Bass_-_E#2_41F1-D475.aif.ogg
 <region> lokey=29 hikey=29 pitch_keycenter=29 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/jx8p_slow_bass/309675_Roland_JX-8P_-_Slow_Bass_-_F2_42F#1-ZJBR.aif.ogg
 <region> lokey=30 hikey=30 pitch_keycenter=30 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309676_Roland_JX-8P_-_Slow_Bass_-_F#2_43G1-H11I.aif.ogg
-<region> lokey=31 hikey=32 pitch_keycenter=31 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309677_Roland_JX-8P_-_Slow_Bass_-_G2_44G#1-CPEK.aif.ogg
-<region> lokey=33 hikey=33 pitch_keycenter=33 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309678_Roland_JX-8P_-_Slow_Bass_-_A2_45A1-KPF9.aif.ogg
-<region> lokey=34 hikey=34 pitch_keycenter=34 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309679_Roland_JX-8P_-_Slow_Bass_-_A#2_46A#1-ZMO5.aif.ogg
+<region> lokey=31 hikey=32 pitch_keycenter=31 lovel=1 hivel=127 tune=-118 sample=freesound/jx8p_slow_bass/309677_Roland_JX-8P_-_Slow_Bass_-_G2_44G#1-CPEK.aif.ogg
+<region> lokey=33 hikey=33 pitch_keycenter=33 lovel=1 hivel=127 tune=-19 sample=freesound/jx8p_slow_bass/309678_Roland_JX-8P_-_Slow_Bass_-_A2_45A1-KPF9.aif.ogg
+<region> lokey=34 hikey=34 pitch_keycenter=34 lovel=1 hivel=127 tune=-21 sample=freesound/jx8p_slow_bass/309679_Roland_JX-8P_-_Slow_Bass_-_A#2_46A#1-ZMO5.aif.ogg
 <region> lokey=35 hikey=35 pitch_keycenter=35 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309680_Roland_JX-8P_-_Slow_Bass_-_B2_47B1-V4KC.aif.ogg
 <region> lokey=36 hikey=36 pitch_keycenter=36 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309681_Roland_JX-8P_-_Slow_Bass_-_C3_48C2-KL0X.aif.ogg
 <region> lokey=37 hikey=37 pitch_keycenter=37 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309682_Roland_JX-8P_-_Slow_Bass_-_C#3_49C#2-9X8C.aif.ogg
@@ -23,9 +23,9 @@ loop_mode=one_shot
 <region> lokey=39 hikey=39 pitch_keycenter=39 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309684_Roland_JX-8P_-_Slow_Bass_-_D#3_51D#2-30U1.aif.ogg
 <region> lokey=40 hikey=40 pitch_keycenter=40 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309685_Roland_JX-8P_-_Slow_Bass_-_E3_52E2-B8QY.aif.ogg
 <region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/jx8p_slow_bass/309686_Roland_JX-8P_-_Slow_Bass_-_E#3_53F2-O414.aif.ogg
-<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/jx8p_slow_bass/309687_Roland_JX-8P_-_Slow_Bass_-_F3_54F#2-TYCB.aif.ogg
-<region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309688_Roland_JX-8P_-_Slow_Bass_-_F#3_55G2-XH9X.aif.ogg
-<region> lokey=43 hikey=44 pitch_keycenter=43 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309689_Roland_JX-8P_-_Slow_Bass_-_G3_56G#2-L1EP.aif.ogg
+<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-113 sample=freesound/jx8p_slow_bass/309687_Roland_JX-8P_-_Slow_Bass_-_F3_54F#2-TYCB.aif.ogg
+<region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=127 tune=-110 sample=freesound/jx8p_slow_bass/309688_Roland_JX-8P_-_Slow_Bass_-_F#3_55G2-XH9X.aif.ogg
+<region> lokey=43 hikey=44 pitch_keycenter=43 lovel=1 hivel=127 tune=-109 sample=freesound/jx8p_slow_bass/309689_Roland_JX-8P_-_Slow_Bass_-_G3_56G#2-L1EP.aif.ogg
 <region> lokey=45 hikey=45 pitch_keycenter=45 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309690_Roland_JX-8P_-_Slow_Bass_-_A3_57A2-RTIR.aif.ogg
 <region> lokey=46 hikey=46 pitch_keycenter=46 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309691_Roland_JX-8P_-_Slow_Bass_-_A#3_58A#2-4PO8.aif.ogg
 <region> lokey=47 hikey=47 pitch_keycenter=47 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309692_Roland_JX-8P_-_Slow_Bass_-_B3_59B2-IXB5.aif.ogg
@@ -35,9 +35,9 @@ loop_mode=one_shot
 <region> lokey=51 hikey=51 pitch_keycenter=51 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309696_Roland_JX-8P_-_Slow_Bass_-_D#4_63D#3-CA75.aif.ogg
 <region> lokey=52 hikey=52 pitch_keycenter=52 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309697_Roland_JX-8P_-_Slow_Bass_-_E4_64E3-4GYZ.aif.ogg
 <region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/jx8p_slow_bass/309698_Roland_JX-8P_-_Slow_Bass_-_E#4_65F3-7C87.aif.ogg
-<region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/jx8p_slow_bass/309699_Roland_JX-8P_-_Slow_Bass_-_F4_66F#3-0ZGH.aif.ogg
-<region> lokey=54 hikey=54 pitch_keycenter=54 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309700_Roland_JX-8P_-_Slow_Bass_-_F#4_67G3-99T8.aif.ogg
-<region> lokey=55 hikey=56 pitch_keycenter=55 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309701_Roland_JX-8P_-_Slow_Bass_-_G4_68G#3-N0L8.aif.ogg
+<region> lokey=53 hikey=53 pitch_keycenter=53 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-105 sample=freesound/jx8p_slow_bass/309699_Roland_JX-8P_-_Slow_Bass_-_F4_66F#3-0ZGH.aif.ogg
+<region> lokey=54 hikey=54 pitch_keycenter=54 lovel=1 hivel=127 tune=-105 sample=freesound/jx8p_slow_bass/309700_Roland_JX-8P_-_Slow_Bass_-_F#4_67G3-99T8.aif.ogg
+<region> lokey=55 hikey=56 pitch_keycenter=55 lovel=1 hivel=127 tune=-104 sample=freesound/jx8p_slow_bass/309701_Roland_JX-8P_-_Slow_Bass_-_G4_68G#3-N0L8.aif.ogg
 <region> lokey=57 hikey=57 pitch_keycenter=57 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309702_Roland_JX-8P_-_Slow_Bass_-_A4_69A3-BSB3.aif.ogg
 <region> lokey=58 hikey=58 pitch_keycenter=58 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309703_Roland_JX-8P_-_Slow_Bass_-_A#4_70A#3-MT61.aif.ogg
 <region> lokey=59 hikey=59 pitch_keycenter=59 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309704_Roland_JX-8P_-_Slow_Bass_-_B4_71B3-E7IB.aif.ogg
@@ -47,9 +47,9 @@ loop_mode=one_shot
 <region> lokey=63 hikey=63 pitch_keycenter=63 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309708_Roland_JX-8P_-_Slow_Bass_-_D#5_75D#4-S4TS.aif.ogg
 <region> lokey=64 hikey=64 pitch_keycenter=64 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309709_Roland_JX-8P_-_Slow_Bass_-_E5_76E4-2ULL.aif.ogg
 <region> lokey=65 hikey=65 pitch_keycenter=65 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/jx8p_slow_bass/309710_Roland_JX-8P_-_Slow_Bass_-_E#5_77F4-70X2.aif.ogg
-<region> lokey=65 hikey=65 pitch_keycenter=65 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/jx8p_slow_bass/309711_Roland_JX-8P_-_Slow_Bass_-_F5_78F#4-X243.aif.ogg
-<region> lokey=66 hikey=66 pitch_keycenter=66 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309712_Roland_JX-8P_-_Slow_Bass_-_F#5_79G4-KF9G.aif.ogg
-<region> lokey=67 hikey=68 pitch_keycenter=67 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309713_Roland_JX-8P_-_Slow_Bass_-_G5_80G#4-87TR.aif.ogg
+<region> lokey=65 hikey=65 pitch_keycenter=65 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-97 sample=freesound/jx8p_slow_bass/309711_Roland_JX-8P_-_Slow_Bass_-_F5_78F#4-X243.aif.ogg
+<region> lokey=66 hikey=66 pitch_keycenter=66 lovel=1 hivel=127 tune=-89 sample=freesound/jx8p_slow_bass/309712_Roland_JX-8P_-_Slow_Bass_-_F#5_79G4-KF9G.aif.ogg
+<region> lokey=67 hikey=68 pitch_keycenter=67 lovel=1 hivel=127 tune=-89 sample=freesound/jx8p_slow_bass/309713_Roland_JX-8P_-_Slow_Bass_-_G5_80G#4-87TR.aif.ogg
 <region> lokey=69 hikey=69 pitch_keycenter=69 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309714_Roland_JX-8P_-_Slow_Bass_-_A5_81A4-9Q4D.aif.ogg
 <region> lokey=70 hikey=70 pitch_keycenter=70 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309715_Roland_JX-8P_-_Slow_Bass_-_A#5_82A#4-2WAP.aif.ogg
 <region> lokey=71 hikey=71 pitch_keycenter=71 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309716_Roland_JX-8P_-_Slow_Bass_-_B5_83B4-3E4D.aif.ogg
@@ -59,9 +59,9 @@ loop_mode=one_shot
 <region> lokey=75 hikey=75 pitch_keycenter=75 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309720_Roland_JX-8P_-_Slow_Bass_-_D#6_87D#5-WV9H.aif.ogg
 <region> lokey=76 hikey=76 pitch_keycenter=76 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309721_Roland_JX-8P_-_Slow_Bass_-_E6_88E5-01EG.aif.ogg
 <region> lokey=77 hikey=77 pitch_keycenter=77 lovel=1 hivel=127 seq_length=2 seq_position=1 sample=freesound/jx8p_slow_bass/309722_Roland_JX-8P_-_Slow_Bass_-_E#6_89F5-7G2Q.aif.ogg
-<region> lokey=77 hikey=77 pitch_keycenter=77 lovel=1 hivel=127 seq_length=2 seq_position=2 sample=freesound/jx8p_slow_bass/309723_Roland_JX-8P_-_Slow_Bass_-_F6_90F#5-W718.aif.ogg
-<region> lokey=78 hikey=78 pitch_keycenter=78 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309724_Roland_JX-8P_-_Slow_Bass_-_F#6_91G5-18MT.aif.ogg
-<region> lokey=79 hikey=80 pitch_keycenter=79 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309725_Roland_JX-8P_-_Slow_Bass_-_G6_92G#5-65HO.aif.ogg
+<region> lokey=77 hikey=77 pitch_keycenter=77 lovel=1 hivel=127 seq_length=2 seq_position=2 tune=-106 sample=freesound/jx8p_slow_bass/309723_Roland_JX-8P_-_Slow_Bass_-_F6_90F#5-W718.aif.ogg
+<region> lokey=78 hikey=78 pitch_keycenter=78 lovel=1 hivel=127 tune=-110 sample=freesound/jx8p_slow_bass/309724_Roland_JX-8P_-_Slow_Bass_-_F#6_91G5-18MT.aif.ogg
+<region> lokey=79 hikey=80 pitch_keycenter=79 lovel=1 hivel=127 tune=-106 sample=freesound/jx8p_slow_bass/309725_Roland_JX-8P_-_Slow_Bass_-_G6_92G#5-65HO.aif.ogg
 <region> lokey=81 hikey=81 pitch_keycenter=81 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309726_Roland_JX-8P_-_Slow_Bass_-_A6_93A5-O3BJ.aif.ogg
 <region> lokey=82 hikey=82 pitch_keycenter=82 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309727_Roland_JX-8P_-_Slow_Bass_-_A#6_94A#5-DCTS.aif.ogg
 <region> lokey=83 hikey=83 pitch_keycenter=83 lovel=1 hivel=127 sample=freesound/jx8p_slow_bass/309728_Roland_JX-8P_-_Slow_Bass_-_B6_95B5-XI8O.aif.ogg

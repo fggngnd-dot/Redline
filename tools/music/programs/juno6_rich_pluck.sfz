@@ -62,7 +62,7 @@ loop_mode=one_shot
 <region> lokey=90 hikey=90 pitch_keycenter=90 lovel=1 hivel=127 sample=freesound/juno6_rich_pluck/302849_Roland_Juno_6_-_Rich_pluck_-_F6_F#5Rich_pluck-90-127.aif.ogg
 <region> lokey=91 hikey=91 pitch_keycenter=91 lovel=1 hivel=127 sample=freesound/juno6_rich_pluck/302850_Roland_Juno_6_-_Rich_pluck_-_F#6_G5Rich_pluck-91-127.aif.ogg
 <region> lokey=92 hikey=92 pitch_keycenter=92 lovel=1 hivel=127 sample=freesound/juno6_rich_pluck/302851_Roland_Juno_6_-_Rich_pluck_-_G6_G#5Rich_pluck-92-127.aif.ogg
-<region> lokey=93 hikey=93 pitch_keycenter=93 lovel=1 hivel=127 sample=freesound/juno6_rich_pluck/302852_Roland_Juno_6_-_Rich_pluck_-_A6_A5Rich_pluck-93-127.aif.ogg
+<region> lokey=93 hikey=93 pitch_keycenter=93 lovel=1 hivel=127 tune=-96 sample=freesound/juno6_rich_pluck/302852_Roland_Juno_6_-_Rich_pluck_-_A6_A5Rich_pluck-93-127.aif.ogg
 <region> lokey=94 hikey=94 pitch_keycenter=94 lovel=1 hivel=127 sample=freesound/juno6_rich_pluck/302853_Roland_Juno_6_-_Rich_pluck_-_A#6_A#5Rich_pluck-94-127.aif.ogg
 <region> lokey=95 hikey=95 pitch_keycenter=95 lovel=1 hivel=127 sample=freesound/juno6_rich_pluck/302854_Roland_Juno_6_-_Rich_pluck_-_B6_B5Rich_pluck-95-127.aif.ogg
 <region> lokey=96 hikey=108 pitch_keycenter=96 lovel=1 hivel=127 sample=freesound/juno6_rich_pluck/302855_Roland_Juno_6_-_Rich_pluck_-_C7_C6Rich_pluck-96-127.aif.ogg

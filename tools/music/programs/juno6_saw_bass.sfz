@@ -5,30 +5,30 @@ default_path=
 ampeg_release=0.15
 ampeg_attack=0.003
 loop_mode=one_shot
-<region> lokey=12 hikey=24 pitch_keycenter=24 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302856_Roland_Juno_6_-_Saw_Bass_split_-_C2_Saw_Bass_split-36-127.aif.ogg
-<region> lokey=25 hikey=25 pitch_keycenter=25 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302857_Roland_Juno_6_-_Saw_Bass_split_-_C#2_Saw_Bass_split-37-127.aif.ogg
-<region> lokey=26 hikey=26 pitch_keycenter=26 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302858_Roland_Juno_6_-_Saw_Bass_split_-_D2_Saw_Bass_split-38-127.aif.ogg
-<region> lokey=27 hikey=27 pitch_keycenter=27 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302859_Roland_Juno_6_-_Saw_Bass_split_-_D#2_Saw_Bass_split-39-127.aif.ogg
-<region> lokey=28 hikey=28 pitch_keycenter=28 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302860_Roland_Juno_6_-_Saw_Bass_split_-_E2_Saw_Bass_split-40-127.aif.ogg
-<region> lokey=29 hikey=29 pitch_keycenter=29 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302861_Roland_Juno_6_-_Saw_Bass_split_-_E#2_Saw_Bass_split-41-127.aif.ogg
-<region> lokey=30 hikey=30 pitch_keycenter=30 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302862_Roland_Juno_6_-_Saw_Bass_split_-_F2_Saw_Bass_split-42-127.aif.ogg
-<region> lokey=31 hikey=31 pitch_keycenter=31 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302863_Roland_Juno_6_-_Saw_Bass_split_-_F#2_Saw_Bass_split-43-127.aif.ogg
-<region> lokey=32 hikey=32 pitch_keycenter=32 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302864_Roland_Juno_6_-_Saw_Bass_split_-_G2_Saw_Bass_split-44-127.aif.ogg
-<region> lokey=33 hikey=33 pitch_keycenter=33 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302865_Roland_Juno_6_-_Saw_Bass_split_-_A2_Saw_Bass_split-45-127.aif.ogg
-<region> lokey=34 hikey=34 pitch_keycenter=34 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302866_Roland_Juno_6_-_Saw_Bass_split_-_A#2_Saw_Bass_split-46-127.aif.ogg
-<region> lokey=35 hikey=35 pitch_keycenter=35 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302867_Roland_Juno_6_-_Saw_Bass_split_-_B2_Saw_Bass_split-47-127.aif.ogg
-<region> lokey=36 hikey=36 pitch_keycenter=36 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302868_Roland_Juno_6_-_Saw_Bass_split_-_C3_Saw_Bass_split-48-127.aif.ogg
-<region> lokey=37 hikey=37 pitch_keycenter=37 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302869_Roland_Juno_6_-_Saw_Bass_split_-_C#3_Saw_Bass_split-49-127.aif.ogg
-<region> lokey=38 hikey=38 pitch_keycenter=38 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302870_Roland_Juno_6_-_Saw_Bass_split_-_D3_Saw_Bass_split-50-127.aif.ogg
-<region> lokey=39 hikey=39 pitch_keycenter=39 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302871_Roland_Juno_6_-_Saw_Bass_split_-_D#3_Saw_Bass_split-51-127.aif.ogg
-<region> lokey=40 hikey=40 pitch_keycenter=40 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302872_Roland_Juno_6_-_Saw_Bass_split_-_E3_Saw_Bass_split-52-127.aif.ogg
-<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302873_Roland_Juno_6_-_Saw_Bass_split_-_E#3_Saw_Bass_split-53-127.aif.ogg
-<region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302874_Roland_Juno_6_-_Saw_Bass_split_-_F3_Saw_Bass_split-54-127.aif.ogg
-<region> lokey=43 hikey=43 pitch_keycenter=43 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302875_Roland_Juno_6_-_Saw_Bass_split_-_F#3_Saw_Bass_split-55-127.aif.ogg
-<region> lokey=44 hikey=44 pitch_keycenter=44 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302876_Roland_Juno_6_-_Saw_Bass_split_-_G3_Saw_Bass_split-56-127.aif.ogg
-<region> lokey=45 hikey=45 pitch_keycenter=45 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302877_Roland_Juno_6_-_Saw_Bass_split_-_A3_Saw_Bass_split-57-127.aif.ogg
-<region> lokey=46 hikey=46 pitch_keycenter=46 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302878_Roland_Juno_6_-_Saw_Bass_split_-_A#3_Saw_Bass_split-58-127.aif.ogg
-<region> lokey=47 hikey=47 pitch_keycenter=47 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302879_Roland_Juno_6_-_Saw_Bass_split_-_B3_Saw_Bass_split-59-127.aif.ogg
+<region> lokey=12 hikey=24 pitch_keycenter=24 lovel=1 hivel=127 tune=29 sample=freesound/juno6_saw_bass/302856_Roland_Juno_6_-_Saw_Bass_split_-_C2_Saw_Bass_split-36-127.aif.ogg
+<region> lokey=25 hikey=25 pitch_keycenter=25 lovel=1 hivel=127 tune=39 sample=freesound/juno6_saw_bass/302857_Roland_Juno_6_-_Saw_Bass_split_-_C#2_Saw_Bass_split-37-127.aif.ogg
+<region> lokey=26 hikey=26 pitch_keycenter=26 lovel=1 hivel=127 tune=41 sample=freesound/juno6_saw_bass/302858_Roland_Juno_6_-_Saw_Bass_split_-_D2_Saw_Bass_split-38-127.aif.ogg
+<region> lokey=27 hikey=27 pitch_keycenter=27 lovel=1 hivel=127 tune=35 sample=freesound/juno6_saw_bass/302859_Roland_Juno_6_-_Saw_Bass_split_-_D#2_Saw_Bass_split-39-127.aif.ogg
+<region> lokey=28 hikey=28 pitch_keycenter=28 lovel=1 hivel=127 tune=35 sample=freesound/juno6_saw_bass/302860_Roland_Juno_6_-_Saw_Bass_split_-_E2_Saw_Bass_split-40-127.aif.ogg
+<region> lokey=29 hikey=29 pitch_keycenter=29 lovel=1 hivel=127 tune=30 sample=freesound/juno6_saw_bass/302861_Roland_Juno_6_-_Saw_Bass_split_-_E#2_Saw_Bass_split-41-127.aif.ogg
+<region> lokey=30 hikey=30 pitch_keycenter=30 lovel=1 hivel=127 tune=30 sample=freesound/juno6_saw_bass/302862_Roland_Juno_6_-_Saw_Bass_split_-_F2_Saw_Bass_split-42-127.aif.ogg
+<region> lokey=31 hikey=31 pitch_keycenter=31 lovel=1 hivel=127 tune=25 sample=freesound/juno6_saw_bass/302863_Roland_Juno_6_-_Saw_Bass_split_-_F#2_Saw_Bass_split-43-127.aif.ogg
+<region> lokey=32 hikey=32 pitch_keycenter=32 lovel=1 hivel=127 tune=25 sample=freesound/juno6_saw_bass/302864_Roland_Juno_6_-_Saw_Bass_split_-_G2_Saw_Bass_split-44-127.aif.ogg
+<region> lokey=33 hikey=33 pitch_keycenter=33 lovel=1 hivel=127 tune=26 sample=freesound/juno6_saw_bass/302865_Roland_Juno_6_-_Saw_Bass_split_-_A2_Saw_Bass_split-45-127.aif.ogg
+<region> lokey=34 hikey=34 pitch_keycenter=34 lovel=1 hivel=127 tune=24 sample=freesound/juno6_saw_bass/302866_Roland_Juno_6_-_Saw_Bass_split_-_A#2_Saw_Bass_split-46-127.aif.ogg
+<region> lokey=35 hikey=35 pitch_keycenter=35 lovel=1 hivel=127 tune=25 sample=freesound/juno6_saw_bass/302867_Roland_Juno_6_-_Saw_Bass_split_-_B2_Saw_Bass_split-47-127.aif.ogg
+<region> lokey=36 hikey=36 pitch_keycenter=36 lovel=1 hivel=127 tune=21 sample=freesound/juno6_saw_bass/302868_Roland_Juno_6_-_Saw_Bass_split_-_C3_Saw_Bass_split-48-127.aif.ogg
+<region> lokey=37 hikey=37 pitch_keycenter=37 lovel=1 hivel=127 tune=21 sample=freesound/juno6_saw_bass/302869_Roland_Juno_6_-_Saw_Bass_split_-_C#3_Saw_Bass_split-49-127.aif.ogg
+<region> lokey=38 hikey=38 pitch_keycenter=38 lovel=1 hivel=127 tune=23 sample=freesound/juno6_saw_bass/302870_Roland_Juno_6_-_Saw_Bass_split_-_D3_Saw_Bass_split-50-127.aif.ogg
+<region> lokey=39 hikey=39 pitch_keycenter=39 lovel=1 hivel=127 tune=23 sample=freesound/juno6_saw_bass/302871_Roland_Juno_6_-_Saw_Bass_split_-_D#3_Saw_Bass_split-51-127.aif.ogg
+<region> lokey=40 hikey=40 pitch_keycenter=40 lovel=1 hivel=127 tune=20 sample=freesound/juno6_saw_bass/302872_Roland_Juno_6_-_Saw_Bass_split_-_E3_Saw_Bass_split-52-127.aif.ogg
+<region> lokey=41 hikey=41 pitch_keycenter=41 lovel=1 hivel=127 tune=22 sample=freesound/juno6_saw_bass/302873_Roland_Juno_6_-_Saw_Bass_split_-_E#3_Saw_Bass_split-53-127.aif.ogg
+<region> lokey=42 hikey=42 pitch_keycenter=42 lovel=1 hivel=127 tune=17 sample=freesound/juno6_saw_bass/302874_Roland_Juno_6_-_Saw_Bass_split_-_F3_Saw_Bass_split-54-127.aif.ogg
+<region> lokey=43 hikey=43 pitch_keycenter=43 lovel=1 hivel=127 tune=18 sample=freesound/juno6_saw_bass/302875_Roland_Juno_6_-_Saw_Bass_split_-_F#3_Saw_Bass_split-55-127.aif.ogg
+<region> lokey=44 hikey=44 pitch_keycenter=44 lovel=1 hivel=127 tune=17 sample=freesound/juno6_saw_bass/302876_Roland_Juno_6_-_Saw_Bass_split_-_G3_Saw_Bass_split-56-127.aif.ogg
+<region> lokey=45 hikey=45 pitch_keycenter=45 lovel=1 hivel=127 tune=19 sample=freesound/juno6_saw_bass/302877_Roland_Juno_6_-_Saw_Bass_split_-_A3_Saw_Bass_split-57-127.aif.ogg
+<region> lokey=46 hikey=46 pitch_keycenter=46 lovel=1 hivel=127 tune=17 sample=freesound/juno6_saw_bass/302878_Roland_Juno_6_-_Saw_Bass_split_-_A#3_Saw_Bass_split-58-127.aif.ogg
+<region> lokey=47 hikey=47 pitch_keycenter=47 lovel=1 hivel=127 tune=17 sample=freesound/juno6_saw_bass/302879_Roland_Juno_6_-_Saw_Bass_split_-_B3_Saw_Bass_split-59-127.aif.ogg
 <region> lokey=48 hikey=48 pitch_keycenter=48 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302880_Roland_Juno_6_-_Saw_Bass_split_-_C4_Saw_Bass_split-60-127.aif.ogg
 <region> lokey=49 hikey=49 pitch_keycenter=49 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302881_Roland_Juno_6_-_Saw_Bass_split_-_C#4_Saw_Bass_split-61-127.aif.ogg
 <region> lokey=50 hikey=50 pitch_keycenter=50 lovel=1 hivel=127 sample=freesound/juno6_saw_bass/302882_Roland_Juno_6_-_Saw_Bass_split_-_D4_Saw_Bass_split-62-127.aif.ogg

@@ -4,4 +4,4 @@ default_path=
 <global>
 loop_mode=no_loop
 ampeg_release=0.08
-<region> lokey=0 hikey=127 pitch_keycenter=35 sample=freesound/roland808_boom/157245_boom.wav.ogg
+<region> lokey=0 hikey=127 pitch_keycenter=35 tune=53 sample=freesound/roland808_boom/157245_boom.wav.ogg
