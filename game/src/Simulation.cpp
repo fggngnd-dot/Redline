@@ -434,6 +434,7 @@ Simulation::~Simulation()
     m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
+    m_spans.reset();
     m_heroes.reset();
     m_destruction.reset();
     m_construction.reset();
@@ -494,6 +495,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
                            m_grid.get());
+    m_spans.reset();
     m_heroes.reset();
     m_destruction.reset();
     clearRemovedLots();
@@ -540,7 +542,14 @@ void Simulation::resetAfterStressTest()
     m_fight->clear();
     clearConstruction();        // no sites (lots they took come back)
     m_destruction->clear(true); // every building stands again
+    if (m_propKnocks) {
+        m_propKnocks->clear(); // and every meter and lamp post
+        for (const glm::ivec2& c : m_propKnocks->takeCollisionRebuilds())
+            m_collision->rebuild({c.x, c.y});
+        m_destruction->ghostBoxes.clear();
+    }
     m_heroes->clear();          // and every tower and stack
+    m_spans->clear();           // and every bridge and El span
     m_fuel->clear();           // and every gas station is back open
     m_fuelEvents.clear();
     m_reactor->clear();        // and Unit 0 sealed again, the fallout gone
@@ -1109,6 +1118,8 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
         m_destruction->blast(centre, radius, strength, highExplosive);
         if (m_heroes)
             m_heroes->blast(centre, radius, strength);
+        if (m_spans)
+            m_spans->blast(centre, destruction::chargeForRadius(radius), highExplosive);
         forwardChunkRebuilds();
     }
     if (m_fuel)
@@ -1648,6 +1659,7 @@ void Simulation::step(const SimInput& rawInput)
         mods.frozen = fx.frozen;
         m_combat->bodySpread = fx.extraSpread;
     }
+    stepBodyCold(); // after the body's own mods: the cold slows and shakes him on top
     if (m_sea) {
         m_player->water = m_sea.get();
         const glm::vec3 f = m_player->feet();
@@ -1706,6 +1718,7 @@ void Simulation::step(const SimInput& rawInput)
     // (destruction/Blast.h), through the one path every explosion takes.
     for (const combat::Detonation& d : m_combat->takeDetonations())
         blastAt(d.position, destruction::blastRadius(d.tntKg), destruction::blastStrength(d.tntKg), true);
+    stepBuildingShots();
     stepFight(input, false, true);
     m_boats->afterPhysics(kStep);
     if (m_playerBoat)
@@ -2339,6 +2352,12 @@ void Simulation::makeDestruction()
     m_construction = std::make_unique<construction::ConstructionSystem>(*m_world);
     m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
     m_heroes = std::make_unique<destruction::HeroSystem>(*m_physics, m_world);
+    m_spans = std::make_unique<destruction::SpanSystem>(*m_physics, m_world);
+    m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
+    m_destruction->extraContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& p) {
+        return !m_spans || m_spans->allowContact(a, b, p);
+    };
+    m_propKnocks = std::make_unique<destruction::PropKnocks>(m_world, *m_physics);
     // A woken building's pieces may only move once the baked walls' collision is gone.
     m_destruction->collisionClear = [this](glm::vec2 lo, glm::vec2 hi) {
         for (const glm::vec2 c : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)})
@@ -2348,11 +2367,64 @@ void Simulation::makeDestruction()
     };
 }
 
+// Cars snapping street furniture off its base (destruction/PropKnocks).
+void Simulation::stepPropKnocks()
+{
+    std::vector<destruction::PropKnocker> knockers;
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    for (const auto& car : m_cars->cars()) {
+        if (glm::length(car->current.position - me) > 250.0f)
+            continue; // nobody to see it
+        destruction::PropKnocker k;
+        k.position = car->current.position;
+        k.rotation = car->current.rotation;
+        k.velocity = car->vehicle->state().velocity;
+        if (glm::length(k.velocity) < 1.0f)
+            continue;
+        const auto& hull = car->vehicle->settings().hullPoints;
+        if (!hull.empty()) {
+            glm::vec3 lo(1e9f), hi(-1e9f);
+            for (const glm::vec3& p : hull) {
+                lo = glm::min(lo, p);
+                hi = glm::max(hi, p);
+            }
+            k.halfExtents = {std::max(std::abs(lo.x), std::abs(hi.x)), hi.y * 0.5f, (hi.z - lo.z) * 0.5f};
+            k.centreZ = (hi.z + lo.z) * 0.5f;
+        }
+        k.mass = car->vehicle->settings().mass;
+        knockers.push_back(k);
+    }
+    m_propKnocks->step(kStep, knockers, me);
+    for (const glm::ivec2& c : m_propKnocks->takeCollisionRebuilds())
+        m_collision->rebuild({c.x, c.y});
+    m_destruction->ghostBoxes.clear();
+    for (const destruction::KnockedProp& k : m_propKnocks->knocked()) {
+        glm::vec3 lo, hi;
+        if (streetPropCollider(k.prop, lo, hi))
+            m_destruction->ghostBoxes.push_back({lo - glm::vec3(0.03f, 0.0f, 0.03f), hi + glm::vec3(0.03f)});
+    }
+    for (const destruction::PropKnockEvent& e : m_propKnocks->takeEvents())
+        m_propKnockEvents.push_back(e);
+}
+
+int Simulation::knockPropsNear(float radius)
+{
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const glm::vec3 fwd = m_playerCar ? m_playerCar->current.rotation * glm::vec3(0, 0, 1) : glm::vec3(std::sin(m_player->yaw()), 0.0f, std::cos(m_player->yaw()));
+    const int n = m_propKnocks->knockNear(me, radius, glm::normalize(glm::vec3(fwd.x, 0.0f, fwd.z) + glm::vec3(1e-4f)) * 11.0f);
+    for (const glm::ivec2& c : m_propKnocks->takeCollisionRebuilds())
+        m_collision->rebuild({c.x, c.y});
+    return n;
+}
+
 void Simulation::forwardChunkRebuilds()
 {
     std::vector<redline::ChunkCoord> chunks = m_destruction->takeChunkRebuilds();
     if (m_heroes)
         for (const redline::ChunkCoord& c : m_heroes->takeChunkRebuilds())
+            chunks.push_back(c);
+    if (m_spans)
+        for (const redline::ChunkCoord& c : m_spans->takeChunkRebuilds())
             chunks.push_back(c);
     for (const redline::ChunkCoord& c : chunks) {
         m_collision->rebuild(c);
@@ -2465,6 +2537,10 @@ void Simulation::stepDestruction()
     const std::vector<CrashEvent> crashes = m_cars->stepCrashes();
     stepFuel(crashes);
     for (const CrashEvent& e : crashes) {
+        // Plate glass gives at a walking-pace knock from a car: shop fronts, bus shelters, house windows down low.
+        if (e.speed >= 3.0f)
+            m_destruction->glass().strike(e.position + glm::vec3(0.0f, 0.4f, 0.0f), std::clamp(0.5f + e.speed * 0.08f, 0.6f, 2.2f),
+                                          e.position);
         if (e.speed < 8.0f)
             continue;
         glm::vec3 dir(0.0f, 0.0f, 1.0f);
@@ -2480,7 +2556,9 @@ void Simulation::stepDestruction()
             }
         }
         m_destruction->carImpact(e.position, e.speed, mass, dir);
+        m_spans->carImpact(e.position, e.speed, mass, dir); // El columns
     }
+    stepPropKnocks();
     forwardChunkRebuilds();
     float damage = 0.0f;
     glm::vec3 push(0.0f);
@@ -2496,6 +2574,15 @@ void Simulation::stepDestruction()
                     m_messages.push_back(std::string("The ") + destruction::heroName(h->kind) + " is coming down. Get clear!");
     }
     m_destruction->addEvents(heroEvents);
+    // Bridges and the El.
+    m_spans->step(kStep, m_peds.get(), m_playerCar ? m_playerCar->current.position : m_player->feet(), damage, push);
+    m_destruction->addEvents(m_spans->takeEvents());
+    {
+        const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+        for (auto& msg : m_spans->takeMessages())
+            if (glm::distance(glm::vec2(me.x, me.z), glm::vec2(msg.first.x, msg.first.z)) < 700.0f)
+                m_messages.push_back(std::move(msg.second));
+    }
     forwardChunkRebuilds();
     if (damage > 0.0f && !godMode && m_wastedTimer <= 0.0f) {
         // Hit by falling masonry.
@@ -2517,6 +2604,14 @@ std::string Simulation::bringDownNearestHero(float reach)
         return {};
     forwardChunkRebuilds();
     return m_heroes->site(id)->name;
+}
+
+std::string Simulation::bringDownNearestSpan(float reach, bool bridge)
+{
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    std::string what = m_spans->bringDownNearest(at, reach, bridge);
+    forwardChunkRebuilds();
+    return what;
 }
 
 int Simulation::setNearestPumpOnFire(float reach)
@@ -3431,6 +3526,34 @@ void Simulation::stepBoatDamage()
     }
 }
 
+// Every round fired (Teo's, police, gangs, the Guard) that landed on a
+// building: windows it went through break, a standing breakable takes the
+// knock, and a long burst into one spot of a house opens it up.
+void Simulation::stepBuildingShots()
+{
+    using combat::WeaponClass;
+    double newest = m_buildingShotsUpTo;
+    for (const combat::Gunshot& g : m_combat->noise().recent) {
+        if (g.time <= m_buildingShotsUpTo)
+            continue;
+        newest = std::max(newest, g.time);
+        float damage = 0.0f;
+        switch (g.weapon) {
+        case WeaponClass::Handgun: damage = 16.0f; break;
+        case WeaponClass::Smg: damage = 13.0f; break;
+        case WeaponClass::Rifle: damage = 28.0f; break;
+        case WeaponClass::Shotgun: damage = 30.0f; break;
+        case WeaponClass::Bow: damage = 6.0f; break;
+        default: break;
+        }
+        if (damage <= 0.0f)
+            continue;
+        const glm::vec3 dir = glm::length(g.direction) > 1e-3f ? glm::normalize(g.direction) : glm::vec3(0.0f, 0.0f, 1.0f);
+        m_destruction->bulletHit(g.hitPoint, dir, damage, g.position);
+    }
+    m_buildingShotsUpTo = newest;
+}
+
 void Simulation::stepPower(const SimInput& input)
 {
     using combat::WeaponClass;
@@ -3777,6 +3900,19 @@ void Simulation::stepConstruction()
                     m_construction->addHero(h.id, glm::vec2(h.base.x, h.base.z), h.base.y, destruction::heroRadius(h.kind),
                                             destruction::heroHeight(h.kind));
             }
+        // Fallen bridge decks and El spans, the same way.
+        if (m_spans)
+            for (const destruction::Span& sp : m_spans->spans()) {
+                if (sp.state != destruction::Span::State::Down || m_construction->siteFor(sp.id, false))
+                    continue;
+                float since = m_time;
+                for (const auto& q : m_ruinQuiet)
+                    if (q.first == sp.id)
+                        since = q.second;
+                seen.push_back({sp.id, since});
+                if (m_time - since >= 30.0f)
+                    m_construction->addSpan(sp.id, sp.lo, sp.hi, sp.deckDown ? sp.bed : 0.0f, sp.deckDown ? sp.deck : 7.2f, !sp.deckDown);
+            }
         m_ruinQuiet = std::move(seen);
         if (m_fuel)
             for (const fuel::Station& st : m_fuel->stations())
@@ -3833,23 +3969,33 @@ void Simulation::stepConstruction()
             else if (e.stage == Stage::Finishing)
                 m_heroes->restore(e.building);   // standing again (scaffold still on one side)
             break;
+        case SiteKind::Span:
+            if (e.stage == Stage::Cleared)
+                m_spans->clearRuin(e.building); // the wreck cut up and lifted out
+            else if (e.stage == Stage::Finishing)
+                m_spans->restore(e.building);   // the deck or the El carrying again
+            break;
         default: break;
         }
         // Tell the player about their own wrecks, if they're about.
-        const bool theirs = e.kind == SiteKind::Rebuild || e.kind == SiteKind::Repair || e.kind == SiteKind::GasStation || e.kind == SiteKind::Hero;
-        const float near = e.kind == SiteKind::Hero ? 600.0f : 250.0f;
+        const bool theirs = e.kind == SiteKind::Rebuild || e.kind == SiteKind::Repair || e.kind == SiteKind::GasStation || e.kind == SiteKind::Hero ||
+                            e.kind == SiteKind::Span;
+        const float near = e.kind == SiteKind::Hero || e.kind == SiteKind::Span ? 600.0f : 250.0f;
         if (theirs && !m_constructionQuiet && glm::distance(glm::vec2(me.x, me.z), c) < near) {
             std::string heroName;
             if (e.kind == SiteKind::Hero)
                 if (const destruction::HeroSite* h = m_heroes->site(e.building))
                     heroName = destruction::heroName(h->kind);
-            const char* what = e.kind == SiteKind::GasStation ? "gas station" : e.kind == SiteKind::Hero ? heroName.c_str() : "building";
+            if (e.kind == SiteKind::Span)
+                heroName = s && s->house ? "El" : "bridge";
+            const char* what = e.kind == SiteKind::GasStation ? "gas station" : e.kind == SiteKind::Hero || e.kind == SiteKind::Span ? heroName.c_str() : "building";
             if (e.stage == Stage::Debris)
                 m_messages.push_back(std::string("A wrecking crew is coming for what's left of the ") + what + ".");
             else if (e.stage == Stage::Fenced && e.kind == SiteKind::Repair)
                 m_messages.push_back("The damaged building is fenced off for repairs.");
             else if (e.stage == Stage::Done)
-                m_messages.push_back(std::string("The ") + what + (e.kind == SiteKind::Hero ? " stands again." : " is open again."));
+                m_messages.push_back(std::string("The ") + what +
+                                     (e.kind == SiteKind::Hero ? " stands again." : e.kind == SiteKind::Span ? " is carrying again." : " is open again."));
         }
         m_constructionEvents.push_back(e);
     }
@@ -4095,4 +4241,74 @@ void Simulation::stepIce(const SimInput& input)
     }
 }
 
+void Simulation::stepBodyCold()
+{
+    // Winter S6: the cold on Teo (weather/BodyCold.h).
+    const glm::vec3 feet = m_player->feet();
+    const weather::WeatherHere here = m_weather->at(feet);
+    m_shelterCheck -= kStep;
+    if (m_shelterCheck <= 0.0f) {
+        // Indoors: a roof over him and walls on at least three sides.
+        m_shelterCheck = 1.0f;
+        const glm::vec3 head = feet + glm::vec3(0.0f, 1.6f, 0.0f);
+        bool roof = m_physics->castRay(head, head + glm::vec3(0.0f, 30.0f, 0.0f)).hit;
+        int walls = 0;
+        if (roof)
+            for (int k = 0; k < 4; ++k) {
+                const float a = float(k) * 1.5708f + 0.3f;
+                if (m_physics->castRay(head, head + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * 10.0f).hit)
+                    ++walls;
+            }
+        m_sheltered = roof && walls >= 3;
+    }
+    weather::ColdInput in;
+    in.airC = here.temperature;
+    in.windMs = glm::length(glm::vec2(here.wind.x, here.wind.z));
+    in.rainMmh = m_sheltered ? 0.0f : here.rainRate;
+    in.snowMmh = m_sheltered ? 0.0f : here.snowRate;
+    in.sheltered = m_sheltered;
+    in.inCar = m_playerCar != nullptr;
+    in.swimming = m_player->swimming();
+    if (in.swimming) {
+        const glm::vec3 chest = m_player->swimmer().chest;
+        in.waterC = m_ice->waterTemperature({chest.x, chest.z});
+    }
+    const glm::vec3 v = m_player->velocity();
+    in.speed = in.inCar ? 0.0f : glm::length(glm::vec2(v.x, v.z));
+    weather::stepCold(m_cold, in, kStep);
+    if (godMode) {
+        m_cold.chill = 0.0f;
+        m_cold.frost = 0.0f;
+    }
+
+    // What he feels, and what it does to him.
+    const int level = m_cold.chill > 2.0f ? 3 : m_cold.chill > 1.2f ? 2 : m_cold.chill > 0.45f ? 1 : 0;
+    if (level > m_toldChill) {
+        static const char* kTold[] = {"", "You're getting cold. Get inside or into a car to warm up.",
+                                      "You're shaking with cold. Your hands won't stay steady.",
+                                      "Hypothermia is setting in. Get somewhere warm, now!"};
+        m_messages.push_back(m_cold.wet > 0.5f && level == 1 ? "You're soaked through and getting cold. Get somewhere warm." : kTold[level]);
+        m_toldChill = level;
+    } else if (level + 1 < m_toldChill) {
+        m_toldChill = level + 1; // warmed up a stage: tell again if it comes back
+    }
+    if (level == 0 && m_cold.chill < 0.1f)
+        m_toldChill = 0;
+    if (m_cold.chill > 2.0f)
+        changeHealth(-kStep * 0.12f * (m_cold.chill - 1.8f));
+    if (m_cold.frost >= 1.0f && !m_toldFrost) {
+        m_messages.push_back("Frostnip: your ears and fingers burn, then go numb. Cover up and get warm!");
+        changeHealth(-4.0f);
+        m_toldFrost = true;
+    } else if (m_cold.frost < 0.3f) {
+        m_toldFrost = false;
+    }
+    // Stiff, slow legs; shaky hands.
+    m_player->body.speed *= 1.0f - 0.12f * std::clamp(m_cold.chill - 1.0f, 0.0f, 1.0f) - 0.15f * std::clamp(m_cold.chill - 2.0f, 0.0f, 1.0f);
+    if (m_cold.chill > 2.6f)
+        m_player->body.canSprint = false;
+    m_combat->bodySpread += 0.012f * m_cold.shiver;
+}
+
 } // namespace sandbox
+

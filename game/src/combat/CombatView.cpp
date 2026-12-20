@@ -368,6 +368,37 @@ void CombatView::bowSpray(const glm::vec3& root, const glm::vec3& outward, const
     }
 }
 
+void CombatView::hydrantGeyser(const glm::vec3& stub, float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    // v = sqrt(2 g h): a 9 m column leaves at ~13 m/s. The core stays a tight
+    // jet of streaking drops; the edge tears off into spray that falls back
+    // round the stub.
+    float n = 420.0f * dt;
+    while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        const float r = random();
+        const bool core = r < 0.5f, mist = false; // (fine mist would need soft sprites; the drops read better alone)
+        const float up = core ? 12.0f + 1.5f * random() : mist ? 10.0f + 3.0f * random() : 6.0f + 6.0f * random();
+        Particle q;
+        q.position = stub + glm::vec3(0.0f, 0.5f, 0.0f) + randomDir() * 0.05f;
+        const glm::vec3 side = randomDir();
+        q.velocity = glm::vec3(0.0f, up, 0.0f) + glm::vec3(side.x, 0.0f, side.z) * (core ? 0.35f : 1.2f + 1.6f * random());
+        q.color = glm::vec3(0.82f, 0.86f, 0.89f) * (0.9f + 0.12f * random());
+        q.size = mist ? 0.05f + 0.05f * random() : core ? 0.018f + 0.014f * random() : 0.012f + 0.014f * random();
+        q.grow = mist ? 0.35f : 0.02f;
+        q.stretch = mist ? 0.0f : 0.045f; // drawn as the streak each drop makes
+        q.maxLife = mist ? 1.2f + 0.8f * random() : 1.8f + 0.8f * random();
+        q.gravity = mist ? 2.0f : 9.81f;
+        q.drag = core ? 0.2f : mist ? 2.2f : 0.9f;
+        q.floor = stub.y + 0.02f;
+        m_particles.push_back(q);
+    }
+}
+
 void CombatView::waterSplash(const glm::vec3& at, const glm::vec3& velocity, float strength)
 {
     const int n = int(std::clamp(strength, 0.1f, 4.0f) * 90.0f);
