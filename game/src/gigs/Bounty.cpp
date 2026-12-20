@@ -21,7 +21,7 @@ const std::vector<Charge>& charges()
     static const std::vector<Charge> c = {
         {"Retail theft", 1500, 5000, 1, "Shoplifting. Steaks, mostly. Who steals steaks?"},
         {"Driving under the influence", 2500, 10000, 1, "Third DUI. Don't let 'em drive you anywhere."},
-        {"Unpaid child support", 2000, 8000, 1, "Owes more to his kids than to me. Almost."},
+        {"Unpaid child support", 2000, 8000, 1, "Owes more to the kids than to me. Almost."},
         {"Possession with intent", 5000, 20000, 2, "Sells a little of everything. Friends in low places."},
         {"Motor vehicle theft", 5000, 25000, 2, "Steals cars for a living. Check every car on the block."},
         {"Check fraud", 10000, 30000, 1, "Paper hanger. Talks nice. Don't believe a word."},
@@ -199,7 +199,7 @@ bool BountyBoard::roll(story::MissionSystem& missions, Simulation& sim, int day,
         "Mother still lives at {home}. Calls her every Sunday.",
         "Owes the bartender at {hangout} money. He might talk.",
         "Picks up cash jobs at {work}. Paid under the table.",
-        "Ex lives two doors down from {home}. Hates him. Will talk.",
+        "An ex lives two doors down from {home}. Holds a grudge. Will talk.",
     };
     f.habit = fillFile(f, kHabits[pick(0, 5)]);
     f.postedDay = day;
@@ -284,7 +284,8 @@ void mugshot(redline::OverlayCanvas& c, glm::vec2 at, glm::vec2 size, const Skip
         const float y = at.y + size.y * (0.08f + 0.105f * float(i));
         c.rect({at.x, y}, {size.x, 2.0f * s}, Rgba{0.25f, 0.25f, 0.27f, 0.55f});
         c.setFont(0);
-        c.text(std::to_string(6 - i / 2) + (i % 2 ? "'6" : "'0"), {at.x + 6.0f * s, y - 3.0f * s}, 13.0f * s,
+        const int inches = 78 - 6 * i; // 6'6" at the top, down by half a foot
+        c.text(std::to_string(inches / 12) + "'" + std::to_string(inches % 12) + "\"", {at.x + 6.0f * s, y - 3.0f * s}, 13.0f * s,
                Rgba{0.2f, 0.2f, 0.22f, 0.8f});
     }
     const auto& looks = pedLooks();
@@ -332,7 +333,7 @@ void BountyView::draw(redline::Renderer& renderer, glm::ivec2 size, float uiScal
     m_canvas.append(renderer.overlay);
     redline::OverlayCanvas& c = m_canvas;
     const float s = float(size.y) / 1080.0f * uiScale;
-    const float fade = std::min(1.0f, m_age * 5.0f);
+    const float fade = std::min(1.0f, m_age * 8.0f);
     c.rect({0.0f, 0.0f}, glm::vec2(size), Rgba{0.02f, 0.02f, 0.03f, 0.72f * fade});
 
     const float W = std::min(1500.0f * s, float(size.x) - 80.0f * s), H = 800.0f * s;
@@ -361,7 +362,7 @@ void BountyView::draw(redline::Renderer& renderer, glm::ivec2 size, float uiScal
         const SkipFile& f = files[size_t(i)];
         const bool sel = i == m_pick;
         const glm::vec2 cAt{at.x + 34.0f * s + (sel ? 14.0f * s : 0.0f), y};
-        const glm::vec2 cs{listW, 140.0f * s};
+        const glm::vec2 cs{listW, 128.0f * s};
         c.rect(cAt + glm::vec2(5.0f * s, 6.0f * s), cs, Rgba{0.0f, 0.0f, 0.0f, 0.35f * fade}); // shadow
         c.rect(cAt, cs, sel ? Rgba{0.98f, 0.96f, 0.88f, fade} : Rgba{0.90f, 0.88f, 0.80f, fade});
         c.disc(cAt + glm::vec2(cs.x * 0.5f, 10.0f * s), 7.0f * s, Rgba{0.80f, 0.12f, 0.10f, fade}); // the pin
@@ -374,11 +375,11 @@ void BountyView::draw(redline::Renderer& renderer, glm::ivec2 size, float uiScal
         c.text(clip(c, charges()[size_t(f.charge)].name, cs.x - 36.0f * s, 18.0f * s), {cAt.x + 18.0f * s, cAt.y + 78.0f * s},
                18.0f * s, Rgba{0.25f, 0.2f, 0.18f, fade});
         std::string danger = f.danger >= 3 ? "ARMED AND DANGEROUS" : f.danger == 2 ? "MAY RUN" : "LOW RISK";
-        c.text(danger, {cAt.x + 18.0f * s, cAt.y + 108.0f * s}, 17.0f * s,
+        c.text(danger, {cAt.x + 18.0f * s, cAt.y + 106.0f * s}, 17.0f * s,
                f.danger >= 3 ? Rgba{0.75f, 0.10f, 0.08f, fade} : f.danger == 2 ? Rgba{0.70f, 0.42f, 0.05f, fade} : Rgba{0.25f, 0.45f, 0.25f, fade});
-        c.text("Bond " + money(f.bond), {cAt.x + cs.x - 18.0f * s, cAt.y + 108.0f * s}, 17.0f * s, Rgba{0.25f, 0.2f, 0.18f, fade},
+        c.text("Bond " + money(f.bond), {cAt.x + cs.x - 18.0f * s, cAt.y + 106.0f * s}, 17.0f * s, Rgba{0.25f, 0.2f, 0.18f, fade},
                TextAlign::Right);
-        y += 160.0f * s;
+        y += 146.0f * s;
     }
 
     // The open file.

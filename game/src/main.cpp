@@ -6127,7 +6127,6 @@ int run(int argc, char** argv)
             phoneView.drawHud(renderer, size, phone, phoneCtx);
         if (!flying && !warming && !hideHud)
             gigs.hud.draw(renderer, size, 1.0f, phone.raise() > 0.05f, gigs.board, gigs.context(), gigs.live());
-            bountyView.draw(renderer, size, 1.0f, bounty, places->cash(), story.get("standing.bail"), float(dt));
         }
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
@@ -6271,6 +6270,8 @@ int run(int argc, char** argv)
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
             mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud || dashNow);
         }
+        // Brandt's board over everything else on screen (it has the input while it's up).
+        bountyView.draw(renderer, size, 1.0f, bounty, places->cash(), story.get("standing.bail"), float(dt));
         {
             const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
             missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,
