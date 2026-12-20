@@ -1620,7 +1620,7 @@ void main()
         // Up the Ironbacks it stays white above the season's snow line.
         float mtn = smoothstep(uWinter.w, uWinter.w + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0);
         float depth = max(uSnow.y, mtn * 0.3);
-        float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * smoothstep(0.5, 0.85, N.y);
+        float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * (vMaterial == MAT_TERRAIN ? smoothstep(0.3, 0.65, N.y) : smoothstep(0.5, 0.85, N.y)); // 30 cm holds on slopes to ~45-50 deg
         bool road = vMaterial == MAT_ASPHALT;
         // Pavements at street level get shovelled, salted and trodden: a wandering
         // bare strip, grey trampled snow either side, white only along the edges.
