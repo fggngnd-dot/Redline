@@ -24,6 +24,7 @@ class ParkChess;
 class GolfRound;
 class BattingCage;
 class Raceway;
+class SkateSession;
 
 class PoolAudio {
 public:
@@ -38,6 +39,7 @@ public:
     void update(BattingCage& cage, const glm::vec3& listener, const glm::vec3& right, bool paused);  // the crack of the bat, the net
     void update(GolfRound& golf, const glm::vec3& listener, const glm::vec3& right, bool paused);     // putts, rails, the cup, the water
     void update(Raceway& raceway, const glm::vec3& listener, const glm::vec3& right, bool paused);   // the karts' engines, the tyre walls
+    void update(SkateSession& skate, const glm::vec3& listener, const glm::vec3& right, bool paused); // wheels rolling, pops, landings, grinds
 
 private:
     void play(const std::vector<redline::audio::ClipPtr>& takes, const glm::vec3& at, float gain, float pitch,
@@ -45,7 +47,9 @@ private:
 
     redline::audio::AudioDevice& m_device;
     std::vector<redline::audio::ClipPtr> m_click, m_cue, m_cushion, m_pocket, m_break, m_dart, m_slide, m_clack, m_gutter, m_cupShake, m_cupSlam, m_bagBoard, m_bagGround, m_chessPiece, m_chessCapture, m_chessClock, m_golfPutt, m_golfCup, m_golfSplash, m_bat, m_kartTyres;
-    redline::audio::ClipPtr m_kartIdle, m_kartTrack;
+    redline::audio::ClipPtr m_kartIdle, m_kartTrack, m_skateRollClip, m_skateGrindClip;
+    std::vector<redline::audio::ClipPtr> m_skatePop, m_skateLand, m_skateLock;
+    std::shared_ptr<redline::audio::LoopVoice> m_skateRoll, m_skateGrind;
     std::vector<std::shared_ptr<redline::audio::LoopVoice>> m_engines;
     std::shared_ptr<redline::audio::LoopVoice> m_trackBed;
     uint32_t m_seed = 0x9b411u;

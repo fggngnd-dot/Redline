@@ -173,6 +173,8 @@
 #include "activities/CageView.h"
 #include "activities/KartView.h"
 #include "activities/Raceway.h"
+#include "activities/SkateSession.h"
+#include "activities/SkateView.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
@@ -703,6 +705,7 @@ struct Options {
     long golfPuttAt = -1;     // --golf-putt F: let go of the putter at frame F (held from F-50: ~70% on the meter)
     long cageDemoAt = -1, cageDemoCage = 3; // --cage-demo F C: at frame F, batting in cage C (0-4: 40-75 mph)
     long cageSwingAt = -1;   // --cage-swing F: swing at frame F
+    long skateDemoAt = -1, skateDemoLine = 0; // --skate-demo F L: at frame F, a scripted line at the Grindhouse (SkateSession::demo)
     long kartDemoAt = -1, kartDemoSeconds = 0; // --kart-demo F S: at frame F, a race at Lead Foot Raceway S seconds in (0: on the grid)
     long chessDemoAt = -1;    // --chess-demo F: at frame F, blitz with a park hustler (Teo holding the f3 knight)
     long bagsDemoAt = -1;     // --bags-demo F: at frame F, a game of bags at the beer garden (Teo to toss)
@@ -1135,6 +1138,9 @@ Options parseOptions(int argc, char** argv)
             o.cageDemoCage = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--cage-swing") && i + 1 < argc) {
             o.cageSwingAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--skate-demo") && i + 2 < argc) {
+            o.skateDemoAt = std::strtol(argv[++i], nullptr, 10);
+            o.skateDemoLine = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--kart-demo") && i + 2 < argc) {
             o.kartDemoAt = std::strtol(argv[++i], nullptr, 10);
             o.kartDemoSeconds = std::strtol(argv[++i], nullptr, 10);
@@ -2473,6 +2479,8 @@ int run(int argc, char** argv)
     sandbox::activities::CageView cageView;
     sandbox::activities::Raceway raceway; // Lead Foot Raceway rental karts (gigs J8)
     sandbox::activities::KartView kartView;
+    sandbox::activities::SkateSession skate; // the Grindhouse skate plaza (gigs J8)
+    sandbox::activities::SkateView skateView;
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
     diceCamera.nearPlane = 0.08f;
     // The phone's camera (rear or selfie) when its app is open (phone/Phone.h).
@@ -4802,8 +4810,22 @@ int run(int argc, char** argv)
         }
         if (raceway.racing())
             dartsIn = {}, shuffleIn = {}, barDiceIn = {}, bagsIn = {}, chessIn = {}, golfIn = {}, cageIn = {};
+        sandbox::activities::SkateKeys skateIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard() && !barShuffle.atBoard() && !barDice.atCounter() &&
+            !barCornhole.atLane() && !parkChess.atTable() && !golfRound.playing() && !battingCage.inCage() && !raceway.racing()) {
+            using redline::Key;
+            skateIn.act = window.wasKeyPressed(Key::E);
+            skateIn.leave = window.wasKeyPressed(Key::F);
+            skateIn.push = float(window.isKeyDown(Key::W));
+            skateIn.brake = float(window.isKeyDown(Key::S));
+            skateIn.carve = float(window.isKeyDown(Key::D)) - float(window.isKeyDown(Key::A));
+            skateIn.crouch = window.isKeyDown(Key::Space);
+            skateIn.flip = window.wasKeyPressed(Key::Q);
+        }
+        if (skate.riding())
+            dartsIn = {}, shuffleIn = {}, barDiceIn = {}, bagsIn = {}, chessIn = {}, golfIn = {}, cageIn = {}, kartIn = {};
         if (barPool.atTable() || barDarts.atBoard() || barShuffle.atBoard() || barDice.atCounter() || barCornhole.atLane() || parkChess.atTable() ||
-            golfRound.playing() || battingCage.inCage() || raceway.racing()) {
+            golfRound.playing() || battingCage.inCage() || raceway.racing() || skate.riding()) {
             static_cast<sandbox::PlayerInput&>(in) = sandbox::PlayerInput{};
             in.combat = {};
             in.fight = {};
@@ -5380,6 +5402,11 @@ int run(int argc, char** argv)
             raceway.update(sim, *places, kartIn, places->cash(), step);
             if (const int paid = raceway.takeCash())
                 places->addCash(paid);
+            if (frame == opt.skateDemoAt)
+                skate.demo(sim, *places, int(opt.skateDemoLine), 0.0f);
+            skate.update(sim, *places, skateIn, places->cash(), step);
+            if (const int paid = skate.takeCash())
+                places->addCash(paid);
             if (const int won = barPool.takeCash())
                 places->addCash(won);
             sim.homeDoors.clear();
@@ -5581,7 +5608,7 @@ int run(int argc, char** argv)
                 shuffleView.camera(barShuffle, paused ? 0.0f : dt, at, look, fov) || barDiceView.camera(barDice, at, look, fov) ||
                 cornholeView.camera(barCornhole, paused ? 0.0f : dt, at, look, fov) || chessView.camera(parkChess, at, look, fov) ||
                 golfView.camera(golfRound, paused ? 0.0f : dt, at, look, fov) || cageView.camera(battingCage, at, look, fov) ||
-                kartView.camera(raceway, paused ? 0.0f : dt, at, look, fov)) {
+                kartView.camera(raceway, paused ? 0.0f : dt, at, look, fov) || skateView.camera(skate, paused ? 0.0f : dt, at, look, fov)) {
                 diceCamera.position = at; // (the dice camera's slot: one table game at a time)
                 diceCamera.lookAt(look);
                 diceCamera.fovY = fov;
@@ -6391,6 +6418,7 @@ int run(int argc, char** argv)
         golfView.draw(golfRound, instances);
         cageView.draw(battingCage, instances);
         kartView.draw(raceway, instances);
+        skateView.draw(skate, instances);
         for (const auto& t : cityView.towedCars(sim, blend)) {
             const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(t.model)], t.paint);
             drawCar(t.model, nullptr, t.position, t.rotation, carParams(paint, 0), nullptr, nullptr);
@@ -6786,6 +6814,7 @@ int run(int argc, char** argv)
         golfView.drawHud(combatView.hud(), size, golfRound, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         cageView.drawHud(combatView.hud(), size, battingCage, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         kartView.drawHud(combatView.hud(), size, raceway, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        skateView.drawHud(combatView.hud(), size, skate, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         {
             // Traffic stops: tickets come out of the wallet (what it can't cover is owed), bail too.
             if (const int due = sim.takeTickets(); due > 0) {
@@ -7176,6 +7205,7 @@ int run(int argc, char** argv)
             poolAudio.update(golfRound, viewPos, right, paused);
             poolAudio.update(battingCage, viewPos, right, paused);
             poolAudio.update(raceway, viewPos, right, paused);
+            poolAudio.update(skate, viewPos, right, paused);
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});

@@ -28,6 +28,7 @@ enum class PlaceId : int8_t {
     BogeyBay,       // Bogey Bay Mini Golf, Gold Shore: nine holes of lakefront adventure golf (gigs J8)
     CheckPoint,     // Check Point Chess Pavilion, Gold Shore: stone chess tables by the lake and their hustlers (gigs J8)
     LeadFoot,       // Lead Foot Raceway, Stockyards: an outdoor rental kart track filling a whole block (gigs J8)
+    Grindhouse,     // Grindhouse Skate Plaza, Wicker Row: a concrete street plaza and Wheel Bite's rental window (gigs J8)
     Count
 };
 constexpr int kPlaceCount = int(PlaceId::Count);

@@ -31,6 +31,8 @@ const PlaceInfo kPlaces[kPlaceCount] = {
      16.0f, 40.0f, 16.0f, 40.0f, 0, 0, 0},
     {PlaceId::LeadFoot, "Lead Foot Raceway", "stockyards", PlaceKind::Business, {300.0f, 1060.0f},
      53.5f, 58.0f, 54.5f, 58.0f, 1, 0, 0},
+    {PlaceId::Grindhouse, "Grindhouse Skate Plaza", "wicker", PlaceKind::Business, {490.0f, 450.0f},
+     38.0f, 56.0f, 32.0f, 46.0f, 0, 0, 0},
 };
 
 } // namespace

@@ -4,6 +4,7 @@
 #include "activities/Karts.h"
 #include "activities/MiniGolf.h"
 #include "activities/ParkChess.h"
+#include "activities/Skate.h"
 
 #include "GroundMeshes.h"
 #include "Pedestrians.h"
@@ -2610,6 +2611,221 @@ void designLeadFoot(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, 0.1f, {-1, {0.25f, 0.25f, 0.26f}, Material::Plain});
 }
 
+// Grindhouse Skate Plaza (gigs J8): a concrete street plaza in Wicker Row. The plaza's own shapes
+// (activities/Skate.h: two quarter pipes facing each other, a funbox, a round rail, a waxed ledge)
+// lay the concrete, so what you see is what the board rides. Out front, Wheel Bite: a shipping
+// container turned skate shop, rental boards on the wall, its window onto the street.
+void designGrindhouse(Designer& g, const Finishes& f, uint64_t seed)
+{
+    using V2 = glm::vec2;
+    const activities::SkatePlaza& plaza = activities::skatePlaza();
+    const float W = g.W, D = g.D;
+    Random rng(seed);
+    const float u0 = (W - activities::kSkateW) * 0.5f, v0 = std::max(5.5f, D - activities::kSkateD - 0.8f);
+    auto L = [&](float x, float y, float z) { return g.P(u0 + x, v0 + y, z); };
+    auto N = [&](glm::vec3 n) { return glm::normalize(g.dir(n.x, n.y) + glm::vec3(0.0f, n.z, 0.0f)); };
+    MeshBuilder& mb = g.shell;
+    const Style slab{f.concrete.tex, {0.86f, 0.85f, 0.82f}, Material::Plain};    // the plaza's poured, steel-trowelled slab
+    const Style smooth{f.concrete.tex, {0.93f, 0.92f, 0.89f}, Material::Plain};  // ramps: smoother, paler, scuffed by wheels
+    const Style sideWall{f.concrete.tex, {0.72f, 0.71f, 0.69f}, Material::Plain};
+    const Style steel{-1, {0.62f, 0.63f, 0.66f}, Material::Metal};
+    const Style joint{-1, {0.3f, 0.3f, 0.3f}, Material::Plain};
+    auto quad = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 n, const Style& s) { Designer::quadFacing(mb, a, b, c, d, n, s); };
+    // The ground: the street-side apron (broom-finished sidewalk) and the plaza's slab with saw-cut joints every 3 m.
+    g.floor(g.shell, 0.0f, W, 0.0f, D, 0.02f, f.sidewalk);
+    g.floor(g.shell, u0, u0 + activities::kSkateW, v0, v0 + activities::kSkateD, 0.03f, slab);
+    for (float x = 3.0f; x < activities::kSkateW; x += 3.0f)
+        g.box(g.inner, u0 + x - 0.006f, u0 + x + 0.006f, v0, v0 + activities::kSkateD, 0.03f, 0.033f, joint);
+    for (float y = 3.0f; y < activities::kSkateD; y += 3.0f)
+        g.box(g.inner, u0, u0 + activities::kSkateW, v0 + y - 0.006f, v0 + y + 0.006f, 0.03f, 0.033f, joint);
+    // Quarter pipes: the transition laid as a strip of the ramp's own curve, steel coping on the lip, the deck
+    // behind it, side walls closing the profile, a back wall down to the ground, a ladder up to each deck.
+    for (const activities::SkateQuarter& q : plaza.quarters) {
+        const float th = std::acos(1.0f - q.height / q.radius), ext = q.radius * std::sin(th);
+        const int segs = 18;
+        std::vector<float> ys, zs;
+        for (int i = 0; i <= segs; ++i) {
+            const float d = ext * (1.0f - float(i) / float(segs)); // out from the coping
+            const float y = q.copingY + d * q.dir;
+            ys.push_back(y);
+            zs.push_back(plaza.height({(q.x0 + q.x1) * 0.5f, y}));
+        }
+        for (int i = 0; i < segs; ++i) {
+            const float ym = (ys[size_t(i)] + ys[size_t(i + 1)]) * 0.5f;
+            glm::vec3 n;
+            plaza.height({(q.x0 + q.x1) * 0.5f, ym}, &n);
+            quad(L(q.x0, ys[size_t(i)], zs[size_t(i)] + 0.03f), L(q.x1, ys[size_t(i)], zs[size_t(i)] + 0.03f),
+                 L(q.x1, ys[size_t(i + 1)], zs[size_t(i + 1)] + 0.03f), L(q.x0, ys[size_t(i + 1)], zs[size_t(i + 1)] + 0.03f), N(n), smooth);
+            // Side walls: the profile closed down to the ground at each end.
+            for (float x : {q.x0, q.x1})
+                quad(L(x, ys[size_t(i)], 0.03f), L(x, ys[size_t(i + 1)], 0.03f), L(x, ys[size_t(i + 1)], zs[size_t(i + 1)] + 0.03f),
+                     L(x, ys[size_t(i)], zs[size_t(i)] + 0.03f), N({x == q.x0 ? -1.0f : 1.0f, 0.0f, 0.0f}), sideWall);
+        }
+        // Wheel scuffs: darker bands up the transition where everyone carves.
+        for (int k = 0; k < 7; ++k) {
+            const float x = rng.range(q.x0 + 2.0f, q.x1 - 2.0f), w = rng.range(0.3f, 0.9f);
+            for (int i = 2; i < segs - 2; ++i)
+                quad(L(x, ys[size_t(i)], zs[size_t(i)] + 0.034f), L(x + w, ys[size_t(i)], zs[size_t(i)] + 0.034f),
+                     L(x + w, ys[size_t(i + 1)], zs[size_t(i + 1)] + 0.034f), L(x, ys[size_t(i + 1)], zs[size_t(i + 1)] + 0.034f),
+                     N({0.0f, -q.dir, 1.0f}), {f.concrete.tex, {0.66f, 0.65f, 0.63f}, Material::Plain});
+        }
+        // The deck, its back wall and the coping (a 60 mm steel pipe set into the lip).
+        const float yBack = q.copingY - q.deck * q.dir;
+        const float ya = std::min(q.copingY, yBack), yb = std::max(q.copingY, yBack);
+        g.box(g.shell, u0 + q.x0, u0 + q.x1, v0 + ya, v0 + yb, 0.0f, q.height + 0.03f, smooth);
+        {
+            const glm::vec3 a = L(q.x0, q.copingY, q.height + 0.03f), b = L(q.x1, q.copingY, q.height + 0.03f);
+            const glm::vec3 along = glm::normalize(b - a), up(0.0f, 1.0f, 0.0f);
+            mb.loft({{a, 0.03f, 0.03f, steel.color}, {b, 0.03f, 0.03f, steel.color}}, glm::cross(up, along), up, 10, Material::Metal);
+        }
+        // Deck rail along the back (a pipe guardrail), a steel ladder at one end.
+        for (float x = q.x0 + 0.2f; x <= q.x1 - 0.19f; x += (q.x1 - q.x0 - 0.4f) / 7.0f)
+            g.box(g.shell, u0 + x - 0.025f, u0 + x + 0.025f, v0 + yBack - 0.025f * q.dir - 0.025f, v0 + yBack - 0.025f * q.dir + 0.025f,
+                  q.height, q.height + 1.0f, steel);
+        g.box(g.shell, u0 + q.x0 + 0.2f, u0 + q.x1 - 0.2f, v0 + yBack - 0.05f * q.dir - 0.025f, v0 + yBack - 0.05f * q.dir + 0.025f,
+              q.height + 0.97f, q.height + 1.02f, steel);
+        for (float side : {0.0f, 0.5f})
+            g.box(g.shell, u0 + q.x1 + 0.1f + side, u0 + q.x1 + 0.14f + side, v0 + yBack - 0.3f, v0 + yBack + 0.3f, 0.0f, q.height + 0.9f, steel);
+        for (float z = 0.3f; z < q.height; z += 0.3f)
+            g.box(g.shell, u0 + q.x1 + 0.1f, u0 + q.x1 + 0.64f, v0 + yBack - 0.02f, v0 + yBack + 0.02f, z, z + 0.035f, steel);
+        // Neon under the lip of each deck's back wall (the plaza glows at night).
+        const glm::vec3 neon = q.dir > 0.0f ? glm::vec3(1.0f, 0.18f, 0.62f) : glm::vec3(0.15f, 0.95f, 0.88f);
+        g.box(g.inner, u0 + q.x0, u0 + q.x1, v0 + yBack - 0.04f * q.dir - 0.02f, v0 + yBack - 0.04f * q.dir + 0.02f, 0.15f, 0.19f,
+              {-1, neon, Material::Emissive});
+    }
+    // The funbox: kicker ramps up both ends to a flat top, steel angle on its top corners, painted sides.
+    for (const activities::SkateBox& b : plaza.boxes) {
+        const float y1 = b.min.y + b.ramp, y2 = b.max.y - b.ramp, hgt = b.height + 0.03f;
+        quad(L(b.min.x, b.min.y, 0.03f), L(b.max.x, b.min.y, 0.03f), L(b.max.x, y1, hgt), L(b.min.x, y1, hgt), N({0.0f, -b.height / b.ramp, 1.0f}), smooth);
+        quad(L(b.min.x, y2, hgt), L(b.max.x, y2, hgt), L(b.max.x, b.max.y, 0.03f), L(b.min.x, b.max.y, 0.03f), N({0.0f, b.height / b.ramp, 1.0f}), smooth);
+        quad(L(b.min.x, y1, hgt), L(b.max.x, y1, hgt), L(b.max.x, y2, hgt), L(b.min.x, y2, hgt), N({0.0f, 0.0f, 1.0f}), smooth);
+        for (float x : {b.min.x, b.max.x}) {
+            const glm::vec3 n = N({x == b.min.x ? -1.0f : 1.0f, 0.0f, 0.0f});
+            quad(L(x, b.min.y, 0.03f), L(x, y1, hgt), L(x, y2, hgt), L(x, b.max.y, 0.03f), n, sideWall);
+            g.box(g.inner, u0 + x - 0.03f, u0 + x + 0.03f, v0 + y1, v0 + y2, hgt - 0.03f, hgt + 0.004f, steel); // the angle iron
+            // A painted band on each side: the plaza's colours, pink over teal.
+            const float off = x == b.min.x ? -0.004f : 0.004f;
+            g.box(g.inner, u0 + x + off - 0.002f, u0 + x + off + 0.002f, v0 + y1, v0 + y2, 0.12f, 0.26f, {-1, {0.95f, 0.2f, 0.6f}, Material::Plain});
+            g.box(g.inner, u0 + x + off - 0.002f, u0 + x + off + 0.002f, v0 + y1, v0 + y2, 0.26f, 0.36f, {-1, {0.1f, 0.75f, 0.7f}, Material::Plain});
+        }
+    }
+    // The round rail: 1.5" steel on three posts, its ends kinked down into the slab, waxed shiny on top.
+    for (const activities::SkateRail& r : plaza.rails) {
+        if (r.ledge)
+            continue;
+        const glm::vec3 a = L(r.a.x, r.a.y, r.height + 0.03f), b = L(r.b.x, r.b.y, r.height + 0.03f);
+        const glm::vec3 along = glm::normalize(b - a), up(0.0f, 1.0f, 0.0f);
+        const glm::vec3 col{0.25f, 0.27f, 0.3f};
+        mb.loft({{a, 0.024f, 0.024f, col}, {b, 0.024f, 0.024f, col}}, glm::cross(up, along), up, 12, Material::Metal);
+        for (float t : {0.0f, 0.5f, 1.0f}) {
+            const V2 p = r.a + (r.b - r.a) * t;
+            const glm::vec3 top = L(p.x, p.y, r.height + 0.03f), foot = L(p.x, p.y, 0.03f);
+            mb.loft({{foot, 0.03f, 0.03f, col}, {top - up * 0.02f, 0.03f, 0.03f, col}}, glm::cross(along, up), along, 10, Material::Metal);
+            g.box(g.inner, u0 + p.x - 0.08f, u0 + p.x + 0.08f, v0 + p.y - 0.08f, v0 + p.y + 0.08f, 0.03f, 0.04f, steel); // base plate
+        }
+    }
+    // The ledge: a cast block with steel angle on both top edges, its top black with wax.
+    for (const activities::SkateLedge& l : plaza.ledges) {
+        g.box(g.shell, u0 + l.min.x, u0 + l.max.x, v0 + l.min.y, v0 + l.max.y, 0.0f, l.height + 0.03f, {f.concrete.tex, {0.6f, 0.6f, 0.62f}, Material::Plain});
+        for (float x : {l.min.x, l.max.x})
+            g.box(g.inner, u0 + x - 0.03f, u0 + x + 0.03f, v0 + l.min.y, v0 + l.max.y, l.height + 0.005f, l.height + 0.036f, steel);
+        for (int k = 0; k < 9; ++k) {
+            const float y = rng.range(l.min.y + 0.2f, l.max.y - 1.2f);
+            g.box(g.inner, u0 + l.min.x + 0.02f, u0 + l.max.x - 0.02f, v0 + y, v0 + y + rng.range(0.3f, 1.0f), l.height + 0.031f, l.height + 0.033f,
+                  {-1, {0.18f, 0.17f, 0.16f}, Material::Plain}); // wax smears
+        }
+    }
+    // The plaza's fence: a black steel picket fence round the slab, open at the front corners to walk in.
+    const Style fence{-1, {0.05f, 0.05f, 0.055f}, Material::Metal};
+    const float fx0 = u0 - 0.3f, fx1 = u0 + activities::kSkateW + 0.3f, fy0 = v0 - 0.3f, fy1 = v0 + activities::kSkateD + 0.3f;
+    auto fenceRun = [&](bool alongU, float fixed, float a, float b) {
+        for (float s = a; s < b - 0.01f; s += 0.14f)
+            alongU ? g.box(g.shell, s, s + 0.02f, fixed, fixed + 0.02f, 0.0f, 1.1f, fence) : g.box(g.shell, fixed, fixed + 0.02f, s, s + 0.02f, 0.0f, 1.1f, fence);
+        for (float y : {0.1f, 1.05f})
+            alongU ? g.box(g.shell, a, b, fixed - 0.01f, fixed + 0.03f, y, y + 0.04f, fence) : g.box(g.shell, fixed - 0.01f, fixed + 0.03f, a, b, y, y + 0.04f, fence);
+    };
+    fenceRun(true, fy0, fx0 + 3.0f, fx1 - 3.0f);
+    fenceRun(true, fy1, fx0, fx1);
+    fenceRun(false, fx0, fy0, fy1);
+    fenceRun(false, fx1, fy0, fy1);
+    // Floodlights: four tall poles with LED heads, and neon on the gate's sign frame.
+    for (V2 c : {V2{fx0 - 0.4f, fy0}, V2{fx1 + 0.4f, fy0}, V2{fx0 - 0.4f, fy1}, V2{fx1 + 0.4f, fy1}}) {
+        g.box(g.shell, c.x - 0.1f, c.x + 0.1f, c.y - 0.1f, c.y + 0.1f, 0.0f, 8.0f, f.steel);
+        g.box(g.shell, c.x - 0.45f, c.x + 0.45f, c.y - 0.3f, c.y + 0.3f, 7.8f, 8.0f, f.blackMetal);
+        g.box(g.shell, c.x - 0.4f, c.x + 0.4f, c.y - 0.25f, c.y + 0.25f, 7.77f, 7.8f, {-1, {1.0f, 0.98f, 0.94f}, Material::Emissive});
+    }
+    // Wheel Bite: a 20 ft container on the apron at the front left, window to the street, boards on the racks.
+    const float cu0 = 1.0f, cu1 = 7.06f, cv0 = 0.8f, cv1 = 3.24f;
+    const Style box{-1, {0.95f, 0.78f, 0.12f}, Material::Plain}; // painted Wheel Bite yellow
+    g.box(g.shell, cu0, cu1, cv0, cv1, 0.0f, 0.08f, f.blackMetal);
+    g.box(g.shell, cu0, cu1, cv1 - 0.06f, cv1, 0.08f, 2.59f, box);
+    g.box(g.shell, cu0, cu0 + 0.06f, cv0, cv1, 0.08f, 2.59f, box);
+    g.box(g.shell, cu1 - 0.06f, cu1, cv0, cv1, 0.08f, 2.59f, box);
+    g.box(g.shell, cu0, cu1, cv0, cv1, 2.53f, 2.59f, box);
+    // The street side: corrugated (ribs), the window cut in it with a fold-down counter and an awning.
+    const float wu0 = cu0 + 1.6f, wu1 = cu0 + 4.4f;
+    for (float u = cu0; u < cu1 - 0.01f; u += 0.14f) {
+        const bool window = u > wu0 && u < wu1;
+        g.box(g.shell, u, u + 0.07f, cv0, cv0 + 0.05f, 0.08f, window ? 1.0f : 2.53f, box);
+        if (window)
+            g.box(g.shell, u, u + 0.07f, cv0, cv0 + 0.05f, 2.2f, 2.53f, box);
+        g.box(g.shell, u + 0.07f, u + 0.14f, cv0 + 0.03f, cv0 + 0.06f, 0.08f, window ? 1.0f : 2.53f, box);
+    }
+    g.box(g.inner, wu0, wu1, cv0 - 0.4f, cv0 + 0.05f, 1.0f, 1.05f, f.blackMetal); // the counter
+    g.box(g.shell, wu0 - 0.3f, wu1 + 0.3f, cv0 - 1.1f, cv0, 2.35f, 2.4f, {-1, {0.1f, 0.1f, 0.11f}, Material::Plain}); // awning
+    for (float s : {wu0 - 0.25f, wu1 + 0.22f})
+        g.box(g.shell, s, s + 0.03f, cv0 - 1.1f, cv0 - 0.4f, 2.38f, 2.4f, f.steel); // awning struts
+    // Inside: decks racked on the back wall (each a different graphic colour), wheels in a glass case, a light.
+    const glm::vec3 graphics[] = {{0.9f, 0.2f, 0.55f}, {0.15f, 0.7f, 0.65f}, {0.95f, 0.85f, 0.2f}, {0.2f, 0.25f, 0.8f},
+                                  {0.85f, 0.3f, 0.1f}, {0.1f, 0.1f, 0.1f}, {0.95f, 0.95f, 0.92f}, {0.5f, 0.15f, 0.7f}};
+    for (int k = 0; k < 14; ++k) {
+        const float u = cu0 + 0.35f + 0.38f * float(k);
+        if (u > cu1 - 0.4f)
+            break;
+        g.box(g.inner, u - 0.1f, u + 0.1f, cv1 - 0.1f, cv1 - 0.08f, 0.9f, 1.7f, {-1, graphics[k % 8], Material::Plain}); // a deck on end, graphic out
+        g.box(g.inner, u - 0.1f, u + 0.1f, cv1 - 0.08f, cv1 - 0.06f, 0.9f, 1.7f, {-1, {0.03f, 0.03f, 0.03f}, Material::Plain}); // its grip
+    }
+    g.box(g.inner, cu1 - 1.4f, cu1 - 0.2f, cv0 + 0.8f, cv0 + 1.4f, 0.08f, 0.95f, {-1, {0.15f, 0.15f, 0.16f}, Material::Plain}); // the case
+    for (int k = 0; k < 12; ++k)
+        g.box(g.inner, cu1 - 1.35f + 0.1f * float(k), cu1 - 1.29f + 0.1f * float(k), cv0 + 1.0f, cv0 + 1.06f, 0.95f, 1.01f,
+              {-1, k % 3 ? glm::vec3(0.95f, 0.95f, 0.9f) : glm::vec3(0.95f, 0.5f, 0.1f), Material::Plain}); // wheels
+    g.light((cu0 + cu1) * 0.5f, (cv0 + cv1) * 0.5f, 2.52f, 3.0f, 0.3f);
+    g.room(cu0, cu1, cv0, cv1, 0.08f, 2.53f);
+    if (const SignRef* sign = signNamed("WHEEL BITE"))
+        wallSign(g.shell, g.P((wu0 + wu1) * 0.5f, cv0 - 0.02f, 1.75f), g.dir(0, -1), 0.4f, *sign, wu1 - wu0 + 0.2f);
+    g.staff((wu0 + wu1) * 0.5f, cv0 + 0.6f, 0.08f, 0.0f, -1.0f, 4, 0);
+    g.spot(SpotKind::Register, (wu0 + wu1) * 0.5f, cv0 - 0.7f, 0.0f, 1.5f, 0);
+    g.spot(SpotKind::SkatePark, (wu0 + wu1) * 0.5f, cv0 - 0.7f, 0.0f, 1.5f, 0);
+    g.spot(SpotKind::SkatePark, u0, v0, 0.0f, 0.5f, 1);
+    g.spot(SpotKind::SkatePark, u0 + 1.0f, v0, 0.0f, 0.5f, 2);
+    g.spot(SpotKind::SkatePark, u0, v0 + 1.0f, 0.0f, 0.5f, 3);
+    // The gate: a steel frame over the walk-in at the front right, GRINDHOUSE on it in neon-edged letters.
+    const float gu = std::min(W - 3.0f, u0 + activities::kSkateW - 1.0f);
+    for (float s : {gu - 2.6f, gu + 2.6f})
+        g.box(g.shell, s - 0.1f, s + 0.1f, fy0 - 0.1f - 1.4f, fy0 + 0.1f - 1.4f, 0.0f, 4.2f, f.blackMetal);
+    g.box(g.shell, gu - 2.7f, gu + 2.7f, fy0 - 1.55f, fy0 - 1.25f, 3.3f, 4.2f, {-1, {0.06f, 0.06f, 0.07f}, Material::Plain});
+    g.box(g.inner, gu - 2.7f, gu + 2.7f, fy0 - 1.57f, fy0 - 1.55f, 3.28f, 3.32f, {-1, {1.0f, 0.18f, 0.62f}, Material::Emissive});
+    g.box(g.inner, gu - 2.7f, gu + 2.7f, fy0 - 1.57f, fy0 - 1.55f, 4.18f, 4.22f, {-1, {0.15f, 0.95f, 0.88f}, Material::Emissive});
+    if (const SignRef* sign = signNamed("GRINDHOUSE"))
+        wallSign(g.shell, g.P(gu, fy0 - 1.56f, 3.75f), g.dir(0, -1), 0.7f, *sign, 5.0f);
+    // Benches on the apron, where the locals sit and heckle; bins.
+    for (float u = 9.0f; u + 2.0f < gu - 3.0f; u += 4.0f) {
+        g.box(g.inner, u, u + 1.8f, 1.4f, 1.8f, 0.44f, 0.5f, f.wood);
+        for (float lu : {u + 0.15f, u + 1.55f})
+            g.box(g.inner, lu - 0.05f, lu + 0.05f, 1.45f, 1.75f, 0.0f, 0.44f, f.blackMetal);
+    }
+    g.staff(9.6f, 1.6f, 0.0f, 0.0f, 1.0f, 7, -1);
+    g.d.staff.back().seat = 0.5f;
+    g.staff(10.6f, 1.6f, 0.0f, 0.0f, 1.0f, 11, -1);
+    g.d.staff.back().seat = 0.5f;
+
+    g.d.entrance = g.P(gu, -2.0f, 0.0f);
+    g.d.entranceYaw = g.yawFacing(0, 1);
+    g.d.inside = g.P(gu, fy0 - 0.5f, 0.0f);
+    g.box(g.far, u0, u0 + activities::kSkateW, v0, v0 + activities::kSkateD, 0.0f, 0.6f, slab);
+    g.box(g.far, cu0, cu1, cv0, cv1, 0.0f, 2.6f, box);
+}
+
 void designSweetSpot(Designer& g, const Finishes& f, uint64_t seed)
 {
     (void)seed;
@@ -2720,6 +2936,7 @@ PlaceDesign designPlace(const World& world, const PlaceSite& site)
     case PlaceId::BogeyBay: designBogeyBay(g, f, seed); break;
     case PlaceId::SweetSpot: designSweetSpot(g, f, seed); break;
     case PlaceId::LeadFoot: designLeadFoot(g, f, seed); break;
+    case PlaceId::Grindhouse: designGrindhouse(g, f, seed); break;
     default: break;
     }
     d.shell = std::move(g.shell.data());

@@ -31,6 +31,11 @@ tables (gigs J7: activities/Pool.h). Only cut, faded and levelled; nothing is sy
   pool/kart_track  karts lapping an outdoor track, heard from above it (a loop): "Go Kart Racing Outdoors - Constant
                    Traffic - Sparse Crowd Noise.wav" (OverlookHotelRecords, 317470)
   pool/kart_tyres_* a kart into the tyre wall: single hits from "Punching rubber tire.WAV" (DDT197, 445781)
+  pool/skate_roll   a board rolling on smooth concrete (a loop): "skateboard rolling 1" (FOSSarts, 740123)
+  pool/skate_pop_*  the tail snapping for an ollie, and pool/skate_land_* the four wheels coming back down: the two
+                    halves of "Skateboard Ollie Interior 1 (1)/(2)/(3)" (Sheyvan, 568406, 568405, 568404)
+  pool/skate_grind  trucks grinding a rail (a loop): the long grind in "Skateboarding Rail Slide" (C-V, 845524)
+  pool/skate_lock_* trucks locking onto a rail: the hits in "skateboard grinding on metal rail.wav" (21100495, 655371)
 The previews are the high-quality OGG previews Freesound serves through its API (the key stays in
 the environment and is never written anywhere).
 """
@@ -40,7 +45,7 @@ import numpy as np
 SR = 44100
 UA = {'User-Agent': 'redline-sound-tool'}
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'sounds', 'pool')
-IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977, 238886, 871411, 623691, 733927, 733930, 512505, 119451, 593482, 178735, 860786, 162863, 178666, 317470, 445781]
+IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977, 238886, 871411, 623691, 733927, 733930, 512505, 119451, 593482, 178735, 860786, 162863, 178666, 317470, 445781, 740123, 568404, 568405, 568406, 845524, 655371]
 
 
 def api(path, params, key):
@@ -256,6 +261,24 @@ def main():
     for k, c in enumerate(tyres):
         save(f'kart_tyres_{k + 1}', c, 0.85)
     print('tyres', len(tyres))
+    # Skateboarding: the roll as a loop, each ollie recording split at the landing into the pop and the
+    # landing, the grind as a loop, the trucks' clank locking onto the rail.
+    roll = load(cache, 740123)
+    save('skate_roll', loop(roll[int(0.25 * SR):int(2.3 * SR)], 0.25), 0.7)
+    for k, i in enumerate([568406, 568405, 568404]):
+        x = load(cache, i)
+        o = onsets(x, 0.2, gap=0.2)
+        land_at = next((a for (a, lv) in o if a > int(0.2 * SR)), int(0.33 * SR))
+        save(f'skate_pop_{k + 1}', fade(x[:land_at - int(0.01 * SR)], tail=0.04), 0.85)
+        a = max(0, land_at - int(0.004 * SR))
+        save(f'skate_land_{k + 1}', fade(x[a:a + int(0.45 * SR)], tail=0.15), 0.85)
+    grind = load(cache, 845524)
+    save('skate_grind', loop(grind[int(3.6 * SR):int(7.4 * SR)], 0.3), 0.7)
+    rail = load(cache, 655371)
+    locks = [first_hit(rail[int(0.2 * SR):int(1.4 * SR)], 0.5, 0.3), first_hit(rail[int(11.6 * SR):int(12.9 * SR)], 0.5, 0.3)]
+    for k, c in enumerate(locks):
+        save(f'skate_lock_{k + 1}', c, 0.8)
+    print('skate', 'pop/land 3, locks', len(locks))
     print('clicks', len(clicks), 'cues', len(cues), 'darts', len(darts), 'clacks', len(clacks), 'drops', len(drops))
     for i in IDS:
         m = meta[str(i)]

@@ -5,6 +5,7 @@
 #include "activities/GolfRound.h"
 #include "activities/BattingCage.h"
 #include "activities/Raceway.h"
+#include "activities/SkateSession.h"
 #include "activities/BarDarts.h"
 #include "activities/BarDice.h"
 #include "activities/BarShuffle.h"
@@ -48,6 +49,11 @@ PoolAudio::PoolAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_kartTyres = bank.takes("pool/kart_tyres");
     m_kartIdle = bank.get("pool/kart_idle");
     m_kartTrack = bank.get("pool/kart_track");
+    m_skateRollClip = bank.get("pool/skate_roll");
+    m_skateGrindClip = bank.get("pool/skate_grind");
+    m_skatePop = bank.takes("pool/skate_pop");
+    m_skateLand = bank.takes("pool/skate_land");
+    m_skateLock = bank.takes("pool/skate_lock");
 }
 
 void PoolAudio::play(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, float pitch, const glm::vec3& listener,
@@ -238,6 +244,53 @@ void PoolAudio::update(Raceway& raceway, const glm::vec3& listener, const glm::v
         case RacewaySound::Kind::Bump: play(m_kartTyres, s.at, 0.25f + 0.5f * s.strength, 1.35f, listener, right); break;
         case RacewaySound::Kind::Marshal: play(m_bagGround, s.at, 0.3f, 1.0f, listener, right); break;
         default: break; // the lights, the flag, the line: silent here (no beeper at Lead Foot)
+        }
+    }
+}
+
+void PoolAudio::update(SkateSession& skate, const glm::vec3& listener, const glm::vec3& right, bool paused)
+{
+    using redline::audio::LoopVoice;
+    const std::vector<SkateSound> sounds = skate.takeSounds();
+    const bool on = skate.riding() && !paused && !skate.frozen();
+    if (on && !m_skateRoll && m_skateRollClip) {
+        m_skateRoll = std::make_shared<LoopVoice>(m_skateRollClip, redline::audio::Bus::Effects);
+        m_device.add(m_skateRoll);
+        if (m_skateGrindClip) {
+            m_skateGrind = std::make_shared<LoopVoice>(m_skateGrindClip, redline::audio::Bus::Effects);
+            m_device.add(m_skateGrind);
+        }
+    }
+    const Skateboard& b = skate.board();
+    const glm::vec3 at = skate.boardPosition(), d = at - listener;
+    const float dist = glm::length(d);
+    const float pan = dist > 0.01f ? std::clamp(glm::dot(d / dist, right), -1.0f, 1.0f) * 0.7f : 0.0f;
+    // The wheels: louder and higher the faster they turn (the recording is a slow roll), silent in the air.
+    if (m_skateRoll) {
+        const float v = std::abs(b.speed());
+        const bool rolling = on && b.mode() == Skateboard::Mode::Rolling;
+        m_skateRoll->gain = rolling ? std::clamp(v / 4.0f, 0.0f, 1.2f) * 0.55f / (1.0f + dist * dist * 0.01f) : 0.0f;
+        m_skateRoll->pitch = 0.75f + 0.12f * v;
+        m_skateRoll->pan = pan;
+    }
+    if (m_skateGrind) {
+        const bool grinding = on && b.mode() == Skateboard::Mode::Grind;
+        m_skateGrind->gain = grinding ? 0.6f / (1.0f + dist * dist * 0.01f) : 0.0f;
+        m_skateGrind->pitch = b.sliding() ? 0.85f : 1.05f; // a boardslide is the deck's wood on the steel: lower
+        m_skateGrind->pan = pan;
+    }
+    if (paused)
+        return;
+    for (const SkateSound& s : sounds) {
+        switch (s.kind) {
+        case SkateSound::Kind::Pop: play(m_skatePop, s.at, 0.6f * s.strength + 0.2f, 1.0f, listener, right); break;
+        case SkateSound::Kind::Land: play(m_skateLand, s.at, 0.3f + 0.6f * s.strength, 1.0f, listener, right); break;
+        case SkateSound::Kind::Lock: play(m_skateLock, s.at, 0.7f, 1.0f, listener, right); break;
+        case SkateSound::Kind::Bail:
+            play(m_bagGround, s.at, 0.5f + 0.4f * s.strength, 0.8f, listener, right); // the body on the concrete
+            play(m_skateLand, s.at, 0.5f, 0.85f, listener, right);                    // the board clattering away
+            break;
+        case SkateSound::Kind::Push: break; // the foot on the concrete is under the roll
         }
     }
 }

@@ -341,6 +341,15 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | pool/kart_idle | [Go kart start.wav](https://freesound.org/people/Hanbaal/sounds/178666/) | Hanbaal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | pool/kart_track | [Go Kart Racing Outdoors - Constant Traffic - Sparse Crowd Noise.wav](https://freesound.org/people/OverlookHotelRecords/sounds/317470/) | OverlookHotelRecords | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | pool/kart_tyres | [Punching rubber tire.WAV](https://freesound.org/people/DDT197/sounds/445781/) | DDT197 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_roll | [skateboard rolling 1](https://freesound.org/people/FOSSarts/sounds/740123/) | FOSSarts | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_pop | [Skateboard Ollie Interior 1 (1)](https://freesound.org/people/Sheyvan/sounds/568406/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_land | [Skateboard Ollie Interior 1 (1)](https://freesound.org/people/Sheyvan/sounds/568406/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_pop | [Skateboard Ollie Interior 1 (2)](https://freesound.org/people/Sheyvan/sounds/568405/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_land | [Skateboard Ollie Interior 1 (2)](https://freesound.org/people/Sheyvan/sounds/568405/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_pop | [Skateboard Ollie Interior 1 (3)](https://freesound.org/people/Sheyvan/sounds/568404/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_land | [Skateboard Ollie Interior 1 (3)](https://freesound.org/people/Sheyvan/sounds/568404/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_grind | [Skateboarding Rail Slide](https://freesound.org/people/C-V/sounds/845524/) | C-V | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_lock | [skateboard grinding on metal rail.wav](https://freesound.org/people/21100495/sounds/655371/) | 21100495 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_heavy | [AMB_M_City_Rain_Heavy.wav](https://freesound.org/people/conleec/sounds/171981/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_leaves | [Rain on leaves.m4a](https://freesound.org/people/Damascus8/sounds/671244/) | Damascus8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

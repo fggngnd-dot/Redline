@@ -17,6 +17,7 @@
 #include "activities/MiniGolf.h"
 #include "activities/Batting.h"
 #include "activities/Karts.h"
+#include "activities/Skate.h"
 #include "activities/EightBall.h"
 #include "activities/PoolPhysics.h"
 
@@ -780,6 +781,84 @@ int main()
               race.karts()[5].bestLap - race.karts()[0].bestLap);
         check(marshals <= 3, "the regulars hardly ever need a marshal", marshals);
         std::printf("    laps %.2f..%.2f s, %d wall touches, %d marshals\n", fastest, slowest, walls, marshals);
+    }
+    std::printf("Skateboarding\n");
+    {
+        // Runs a scripted line on a board; returns the tricks landed, the bails, the highest point and the combo banked.
+        struct Run {
+            std::vector<std::string> tricks;
+            int bails = 0, banked = 0, grinds = 0;
+            float peak = 0.0f, nearPeak = 0.0f, topSpeed = 0.0f;
+        };
+        auto ride = [](glm::vec2 at, float heading, auto keys, int frames) {
+            Skateboard b(at, heading);
+            Run r;
+            for (int f = 0; f < frames; ++f) {
+                for (const SkateEvent& e : b.step(keys(f), 1.0f / 60.0f)) {
+                    if (e.kind == SkateEvent::Land || e.kind == SkateEvent::GrindEnd)
+                        r.tricks.push_back(e.trick);
+                    if (e.kind == SkateEvent::Bail)
+                        ++r.bails;
+                    if (e.kind == SkateEvent::GrindStart)
+                        ++r.grinds;
+                    if (e.kind == SkateEvent::Combo)
+                        r.banked += e.points;
+                }
+                r.peak = std::max(r.peak, b.position().z);
+                if (b.position().y < 8.0f)
+                    r.nearPeak = std::max(r.nearPeak, b.position().z); // at the near quarter pipe
+                r.topSpeed = std::max(r.topSpeed, std::abs(b.speed()));
+            }
+            return r;
+        };
+        const SkatePlaza& plaza = skatePlaza();
+        check(std::abs(plaza.height({18.0f, 3.0f}) - 1.4f) < 0.02f, "the quarter pipe's coping is 1.4 m up (m)", plaza.height({18.0f, 3.0f}));
+        glm::vec3 n;
+        plaza.height({18.0f, 3.05f}, &n);
+        check(n.z < 0.35f, "just below the coping the ramp is steeper than 70 degrees (normal z)", n.z);
+        check(std::abs(plaza.height({18.0f, 13.0f}) - 0.55f) < 0.01f, "the funbox's top is 0.55 m (m)", plaza.height({18.0f, 13.0f}));
+        // Pushing on the flat builds toward a strong pusher's pace.
+        {
+            Skateboard b({10.0f, 5.0f}, 0.0f);
+            float v = 0.0f;
+            for (int f = 0; f < 240; ++f) {
+                SkateInput in;
+                in.push = 1.0f;
+                b.step(in, 1.0f / 60.0f);
+                if (b.position().y > 9.5f)
+                    break;
+                v = b.speed();
+            }
+            check(v > 4.0f && v < 6.3f, "pushing builds to 4-6 m/s on the flat (m/s)", v);
+        }
+        const Run ollie = ride({10.0f, 6.0f}, 0.0f, [](int f) { SkateInput i; i.push = f < 120; i.crouch = f >= 130 && f < 150; return i; }, 240);
+        check(ollie.peak > 0.35f && ollie.peak < 0.6f, "a full-pop ollie clears ~0.45 m (m)", ollie.peak);
+        check(!ollie.tricks.empty() && ollie.tricks[0] == "Ollie" && ollie.bails == 0, "the ollie lands clean", float(ollie.tricks.size()));
+        const Run flip = ride({10.0f, 6.0f}, 0.0f, [](int f) { SkateInput i; i.push = f < 120; i.crouch = f >= 130 && f < 150; i.flip = f == 152; return i; }, 400);
+        check(!flip.tricks.empty() && flip.tricks[0] == "Kickflip" && flip.bails == 0, "a kickflip off a full pop has time to finish", float(flip.bails));
+        check(flip.banked > 0, "rolling away clean banks the combo (points)", float(flip.banked));
+        const Run late = ride({10.0f, 6.0f}, 0.0f, [](int f) { SkateInput i; i.push = f < 120; i.crouch = f >= 130 && f < 150; i.flip = f == 178; return i; }, 240);
+        check(late.bails == 1, "a flip started on the way down is still turning when it lands: a bail", float(late.bails));
+        const Run sideways = ride({10.0f, 6.0f}, 0.0f, [](int f) { SkateInput i; i.push = f < 120; i.crouch = f >= 130 && f < 150; i.carve = f > 150 && f < 172; return i; }, 240);
+        check(sideways.bails == 1, "a spin stopped halfway (sideways) slams", float(sideways.bails));
+        const Run spin = ride({10.0f, 6.0f}, 0.0f, [](int f) { SkateInput i; i.push = f < 120; i.crouch = f >= 130 && f < 150; i.carve = f > 150 && f < 177; return i; }, 240);
+        check(spin.bails == 0 && !spin.tricks.empty() && spin.tricks[0].find("180") != std::string::npos, "a half turn in the air lands as a 180",
+              float(spin.bails));
+        const Run rail = ride({6.75f, 5.0f}, 0.0f, [](int f) { SkateInput i; i.push = f < 100; i.crouch = f >= 110 && f < 130; return i; }, 400);
+        check(rail.grinds == 1 && !rail.tricks.empty() && rail.tricks[0] == "50-50", "an ollie onto the rail along it locks into a 50-50",
+              float(rail.grinds));
+        check(rail.bails == 0, "and rides it off the end", float(rail.bails));
+        const Run into = ride({6.5f, 5.0f}, 0.0f, [](int f) { SkateInput i; i.push = f < 100; return i; }, 300);
+        check(into.bails == 1, "rolling straight into the rail's end throws you off", float(into.bails));
+        // Drop in off the far deck, pump the transition, push across: enough to air the near quarter pipe.
+        const Run line = ride({18.0f, kSkateD - 2.2f}, 3.14159265f,
+                              [](int f) { SkateInput i; i.push = (f < 40 || (f >= 245 && f < 290)) ? 1.0f : 0.0f; i.crouch = f >= 60 && f < 75; return i; }, 420);
+        check(line.nearPeak > 1.6f && line.bails == 0, "drop in, pump and push: an air above the near coping (m)", line.nearPeak);
+        check(line.topSpeed > 5.2f && line.topSpeed < 7.5f, "and the speed off the drop-in is ~5-7 m/s (m/s)", line.topSpeed);
+        const Run coast = ride({18.0f, kSkateD - 2.2f}, 3.14159265f, [](int f) { SkateInput i; i.push = f < 20; return i; }, 420);
+        check(coast.nearPeak < 1.4f, "without pumping, gravity alone can't carry you back over the coping (m)", coast.nearPeak);
+        std::printf("    ollie %.2f m, line top %.2f m/s air %.2f m, rail '%s'\n", ollie.peak, line.topSpeed, line.nearPeak,
+                    rail.tricks.empty() ? "" : rail.tricks[0].c_str());
     }
 
     if (g_failures) {
