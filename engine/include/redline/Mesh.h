@@ -107,6 +107,9 @@ struct GpuVertex {
 };
 static_assert(sizeof(GpuVertex) == 40, "the renderers' vertex layouts assume 40 bytes");
 void packVertices(const Vertex* in, size_t count, GpuVertex* out);
+// The same, in pieces on the worker pool (redline/Parallel.h): for big meshes
+// re-packed every frame on the main thread (Teo, crumpled cars).
+void packVerticesParallel(const Vertex* in, size_t count, GpuVertex* out);
 
 // Which bones move a vertex of a skinned mesh, and how much (GPU skinning).
 // Weights are 0..255 and add up to 255. 8 bytes.

@@ -4,6 +4,7 @@
 #include <glm/gtc/packing.hpp>
 #include <algorithm>
 #include <cmath>
+#include "redline/Parallel.h"
 #include <mutex>
 #include <shared_mutex>
 #include <stdexcept>
@@ -41,6 +42,11 @@ void flushMeshUploads()
 {
     if (g_uploader)
         g_uploader->flushPrepared();
+}
+
+void packVerticesParallel(const Vertex* in, size_t count, GpuVertex* out)
+{
+    parallelFor(count, 4096, [&](size_t begin, size_t end, size_t) { packVertices(in + begin, end - begin, out + begin); });
 }
 
 UploadCounters takeUploadCounters()

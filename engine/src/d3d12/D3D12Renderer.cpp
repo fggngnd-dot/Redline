@@ -641,7 +641,7 @@ void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
         return;
     const size_t fit = std::min<size_t>(count, size_t(dynamicSlotBytes / sizeof(GpuVertex)));
     const uint64_t offset = uint64_t(m_owner.frameSlot()) * dynamicSlotBytes;
-    packVertices(vertices, fit, reinterpret_cast<GpuVertex*>(dynamicMapped + offset));
+    packVerticesParallel(vertices, fit, reinterpret_cast<GpuVertex*>(dynamicMapped + offset));
     dirtySlot = m_owner.frameSlot();
     m_owner.markDirty(this);
 }
