@@ -98,6 +98,9 @@ public:
     // with where the seat is) and the walking capsule waits out of the way.
     void enterCar();
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
+    // While "in" (enterCar): the body in any pose, its pelvis at `pelvis` (climbing into a cab).
+    void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
+    const redline::physics::HumanoidRig& rig() const { return m_rig; }
     // Gets out standing at `feet`. Faster than a jog: bails out and tumbles.
     void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
     // Thrown out (through the windscreen) by a crash.
@@ -129,7 +132,6 @@ public:
     glm::vec3 focus() const;
     bool onGround() const { return m_controller.onGround(); }
     JPH::BodyID groundBody() const { return m_controller.groundBody(); }
-    const redline::physics::HumanoidRig& rig() const { return m_rig; }
     // Standing on something that turns (a boat's deck): turn with it.
     void turnWith(float yawChange) { m_yaw += yawChange; }
     // Boats B1: climbing aboard from the water at a grip on the gunwale (motion/ClimbAboard.h, ~3.2 s).
