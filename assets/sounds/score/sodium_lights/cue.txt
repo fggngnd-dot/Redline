@@ -1,0 +1,11 @@
+# sodium_lights: rendered by tools/music/score_cues/sodium_lights.py from real recorded instruments (VSCO 2 CE, VCSL; CC0)
+# stem NAME gain at intensity 0 (calm) 1 (tension) 2 (action) 3 (chase) 4 (heat)
+bpm 84
+beats 4
+bars 16
+stem bass 1 1 1 1 1
+stem vibes 0.85 0.75 0.75 0.75 0.75
+stem epiano 0.75 0.7 0.7 0.7 0.7
+stem sax 0.85 0.75 0.75 0.75 0.75
+stem kit 0 0.85 0.85 0.85 0.85
+stem strings 0 0.6 0.6 0.6 0.6

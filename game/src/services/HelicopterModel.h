@@ -10,6 +10,10 @@
 namespace sandbox::heli {
 
 redline::MeshData body(bool army = false); // army: the National Guard's olive gunship, with pods and door guns
+// A TV station's news helicopter (city/NewsCrews.cpp): its paint over a trim colour, a big
+// gyro-stabilised camera ball under the nose instead of the searchlight, no checkers.
+redline::MeshData newsBody(const glm::vec3& paint, const glm::vec3& trim, const glm::vec3& stripe);
+inline constexpr glm::vec3 kNewsCamera{0.0f, -1.18f, 2.05f}; // the middle of the camera ball
 redline::MeshData mainRotor();                   // turns about +Y at kHub
 redline::MeshData tailRotor();                   // turns about +X at kTail
 redline::MeshData lamp(const glm::vec3& colour); // a small glowing lens (radius 1)

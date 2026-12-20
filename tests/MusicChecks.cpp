@@ -127,6 +127,23 @@ int main()
         std::printf("%d check(s) failed\n", g_failed);
         return 1;
     }
+    // The exploring pieces (A8): each loads, every stem is exactly one loop long, and
+    // calm (on foot) and moving (driving) both have something playing.
+    for (const char* name : {"lake_effect", "sodium_lights", "squall"}) {
+        auto other = redline::audio::ScoreCue::load(bank, name);
+        bool ok = other != nullptr && other->stems.size() >= 6 && other->bars >= 8;
+        float calm = 0.0f, moving = 0.0f;
+        if (ok) {
+            const double frames = other->loopFrames(48000.0f);
+            for (const auto& s : other->stems) {
+                ok = ok && std::abs(double(s.clip->frames()) - frames) <= 1.0 && s.clip->channels == 2;
+                calm += s.level[0];
+                moving += s.level[1];
+            }
+        }
+        check(ok && calm > 2.0f && moving > calm * 0.9f, (std::string("the '") + name + "' cue loads, in step, calm and moving").c_str(),
+              double(calm));
+    }
     check(cue->bpm > 60.0f && cue->bpm < 200.0f && cue->beatsPerBar == 4 && cue->bars >= 8, "tempo and bars", cue->bpm);
     check(cue->stems.size() >= 8, "it has its stems", double(cue->stems.size()));
     const double loop = cue->loopFrames(48000.0f);
@@ -229,6 +246,147 @@ int main()
         voice->setIntensity(2);
         play(0.5);
         check(voice->playing() && voice->beat() < 1.2, "a new chase starts the cue from the top", voice->beat());
+    }
+
+    // ---- Many cues: the director picks by mood (audio A7) ----
+    {
+        using sandbox::music::Mood;
+        MusicDirector d;
+        MusicInput in;
+        run(d, in, 10.0f);
+        check(d.cue().empty() && d.intensity() == Intensity::Out, "exploring: quiet at first (the city only)");
+        run(d, in, 40.0f);
+        check(d.cue() == "lake_effect" && d.intensity() == Intensity::Calm, "after a while out exploring by day, a piece comes in",
+              d.quiet());
+        run(d, in, 200.0f);
+        check(d.intensity() == Intensity::Out && d.pieceLeft() <= 0.0f, "and bows out after a couple of minutes", d.pieceLeft());
+        MusicDirector night;
+        MusicInput dark;
+        dark.daylight = 0.0f;
+        run(night, dark, 50.0f);
+        check(night.cue() == "sodium_lights", "at night: the night piece");
+        MusicDirector storm;
+        MusicInput wet;
+        wet.storm = 0.9f;
+        run(storm, wet, 50.0f);
+        check(storm.cue() == "squall", "in a storm: the storm piece");
+        MusicDirector radio;
+        MusicInput drive;
+        drive.inCar = true;
+        drive.radioOn = true;
+        run(radio, drive, 400.0f);
+        check(radio.intensity() == Intensity::Out, "driving with the radio on: no exploring score over it");
+
+        MusicDirector chase;
+        MusicInput c;
+        c.stars = 2;
+        c.seen = true;
+        c.inCar = true;
+        run(chase, c, 1.0f);
+        check(chase.cue() == "wheelman" && chase.intensity() == Intensity::Chase, "a car chase: the car chase cue", int(chase.intensity()));
+        check(chase.mood() == Mood::CarChase, "(mood: car chase)");
+        c.inCar = false; // bail out on foot
+        run(chase, c, 2.0f);
+        check(chase.cue() == "wheelman", "out of the car a moment: the cue holds");
+        run(chase, c, 5.0f);
+        check(chase.cue() == "heat", "on foot for good: the foot chase cue");
+        MusicDirector radioChase;
+        c.inCar = true;
+        c.radioOn = true;
+        run(radioChase, c, 1.0f);
+        check(radioChase.intensity() == Intensity::Out, "two stars with the radio on: the radio carries the chase");
+        c.stars = 3;
+        run(radioChase, c, 1.0f);
+        check(radioChase.cue() == "wheelman" && radioChase.intensity() >= Intensity::Chase, "three stars: the score takes over");
+
+        MusicDirector fight;
+        MusicInput f;
+        f.fighting = true;
+        f.sinceCombat = 0.0f;
+        fight.update(f, 0.1f);
+        check(fight.cue() == "knuckles" && fight.urgent(), "a fist fight breaks out: the fight cue, cut in on the beat");
+        check(fight.intensity() == Intensity::Chase, "trading blows: up a step", int(fight.intensity()));
+        f.fighting = false;
+        f.sinceShot = 0.0f;
+        fight.update(f, 0.1f);
+        check(fight.cue() == "heat" && fight.mood() == Mood::Gunfight, "a shot: it's a gunfight");
+
+        MusicDirector sneak;
+        MusicInput k;
+        k.sneaking = true;
+        run(sneak, k, 2.0f);
+        check(sneak.cue().empty(), "crouching a moment: nothing yet");
+        run(sneak, k, 2.0f);
+        check(sneak.cue() == "low_profile" && sneak.intensity() == Intensity::Calm, "sneaking: the stealth cue, low");
+        k.detection = 0.4f;
+        run(sneak, k, 0.5f);
+        check(sneak.intensity() == Intensity::Tension, "someone grows suspicious: tension", int(sneak.intensity()));
+        k.detection = 0.8f;
+        run(sneak, k, 0.5f);
+        check(sneak.intensity() == Intensity::Action, "nearly seen: action", int(sneak.intensity()));
+        k = MusicInput{};
+        run(sneak, k, 3.0f);
+        check(sneak.cue() == "low_profile", "standing up: it lingers a moment");
+        run(sneak, k, 5.0f);
+        check(sneak.intensity() == Intensity::Out, "then goes");
+
+        MusicDirector story;
+        MusicInput st;
+        st.storyCue = "heat";
+        st.storyLevel = 3;
+        story.update(st, 0.1f);
+        check(story.cue() == "heat" && story.intensity() == Intensity::Chase && story.mood() == Mood::Story,
+              "a mission asks for a cue: it gets it");
+    }
+
+    // ---- Hand-over between cues (audio A7) ----
+    {
+        auto other = std::make_shared<redline::audio::ScoreCue>(*cue);
+        other->name = "other";
+        other->bpm = 96.0f;
+        redline::audio::AudioDevice mixer(false);
+        auto voice = std::make_shared<redline::audio::ScoreVoice>(&mixer);
+        mixer.add(voice);
+        std::vector<float> out, block(1024);
+        auto play = [&](double seconds) {
+            for (int b = 0; b < int(seconds * 48000.0 / 512.0); ++b) {
+                std::fill(block.begin(), block.end(), 0.0f);
+                mixer.mix(block.data(), 512);
+                out.insert(out.end(), block.begin(), block.end());
+            }
+        };
+        const double barS = 60.0 / double(cue->bpm) * cue->beatsPerBar;
+        voice->play(cue, 3);
+        play(barS * 1.3);
+        check(voice->cueName() == "heat" && voice->intensity() == 3, "plays the first cue at its level", voice->intensity());
+        const int changes = voice->cueChanges();
+        voice->play(other, 2);
+        play(0.1);
+        check(voice->cueName() == "heat", "a new cue waits for the bar line");
+        play(barS * 1.0);
+        check(voice->cueName() == "other" && voice->intensity() == 2 && voice->cueChanges() == changes + 1,
+              "and takes over on it, at its own level", voice->intensity());
+        check(voice->outgoing() > 0.0f, "while the last one is still fading out", voice->outgoing());
+        // The level never drops out between them: no gap in the sound.
+        float quietest = 1e9f;
+        for (size_t i = out.size() - size_t(barS * 48000.0) * 2; i + 4800 < out.size(); i += 4800)
+            quietest = std::min(quietest, rms(out, i, i + 4800));
+        check(quietest > 0.004f, "no hole in the hand-over (quietest 50 ms)", quietest);
+        play(barS * 1.5);
+        check(voice->outgoing() <= 0.0f, "the old cue is gone a bar later");
+        // A sudden turn cuts in on the beat.
+        voice->play(cue, 4, redline::audio::ScoreVoice::Quantize::Beat);
+        play(60.0 / 96.0 * 1.1);
+        check(voice->cueName() == "heat" && voice->intensity() == 4, "a sudden turn cuts in on the next beat");
+        // The shared stingers (a mission's) come from the bank.
+        auto bank2 = std::make_shared<redline::audio::ScoreCue>();
+        bank2->name = "stings";
+        bank2->stingers.emplace_back("mission_passed", cue->stinger("evaded"));
+        voice->setStingerBank(bank2);
+        const int st = voice->stingersStarted();
+        voice->stinger("mission_passed");
+        play(1.0);
+        check(voice->stingersStarted() == st + 1, "a shared stinger plays over any cue", voice->stingersStarted());
     }
 
     // ---- The demo renders ----

@@ -36,6 +36,10 @@ struct Stance {
     float guard = 1.0f;        // 0 hands low .. 1 guard up
     float block = 0.0f;        // 0..1 arms up covering the head
     float slip = 0.0f;         // -1 slipping left .. 1 right (head movement)
+    float duck = 0.0f;         // 0..1 dipping under a hook or a high kick (knees bend, head drops)
+    float pull = 0.0f;         // 0..1 pulling the head back out of range
+    float check = 0.0f;        // 0..1 lead shin raised to check a leg kick
+    float wobble = 0.0f;       // 0..1 rocked: legs going, hands sinking
     float bounce = 0.0f;       // seconds (a boxer's bounce on the feet)
     float time = 0.0f;         // seconds, for idle motion
     float shake = 0.0f;        // 0..1 effort shaking the arms (struggling, choking)
