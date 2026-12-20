@@ -74,14 +74,20 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
     const Surfaces& sf = surfaces();
     const Island& isl = w.island();
     float sand = 0.0f;
+    // A river's natural banks are stony mud and gravel bars, not beach sand.
+    // The two layers meet where neither shows (85 m from the shore: the beach
+    // has faded out by 70 m, the bank fades in from 95 m), so the layer index,
+    // which blends across a triangle like any vertex value, never mixes.
+    bool riverbank = false;
     if (!paved && sandy && h < 2.5f) {
         const float shore = isl.shoreDistance(p);
+        riverbank = shore > 85.0f;
         if (shore < 70.0f)
             sand = smooth(1.6f, 0.2f, h) * smooth(70.0f, 25.0f, shore); // a beach, then lawns
         else {
             const RiverInfo r = isl.river(p);
             if (!r.walled && r.distance < r.halfWidth + 14.0f)
-                sand = smooth(1.2f, 0.0f, h) * 0.85f;
+                sand = smooth(1.4f, 0.0f, h) * 0.9f * smooth(95.0f, 140.0f, shore);
         }
     }
     // Freshwater marsh (trees/Meadows.h): black muck and green, not sandy banks.
@@ -99,6 +105,8 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
                                : c.zone == trees::CoastZone::Foredune ? 0.8f
                                : c.zone == trees::CoastZone::BackDune ? 0.45f * smooth(200.0f, 90.0f, c.shore)
                                                                       : 0.0f;
+            if (dune > 0.0f)
+                riverbank = false; // dunes are the sea's sand
             sand = std::max(sand, dune);
         }
     }
@@ -126,7 +134,8 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
     v.material = float(Material::Terrain);
     const int rockLayer = paved ? sf.concrete : sf.rock;
     // Off the paving, the mud that comes up after rain (the shader's; trees T12).
-    v.uv = {float(std::max(rockLayer, 0) + 256 * std::max(sf.sand, 0) + (paved ? 0 : 65536 * std::max(sf.mud, 0))), std::clamp(rock, 0.0f, 1.0f)};
+    const int sandLayer = riverbank && sf.riverbank >= 0 ? sf.riverbank : sf.sand;
+    v.uv = {float(std::max(rockLayer, 0) + 256 * std::max(sandLayer, 0) + (paved ? 0 : 65536 * std::max(sf.mud, 0))), std::clamp(rock, 0.0f, 1.0f)};
     v.layer = float(base);
     return v;
 }

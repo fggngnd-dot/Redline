@@ -294,6 +294,8 @@ int main()
         check(inward < faces / 50, "rock faces point outward (inward share)", faces ? double(inward) / double(faces) : 1.0);
 
         // Placement.
+        size_t shelves = 0, barStones = 0, gullyStones = 0;
+        glm::vec3 shelfAt(0.0f), barAt(0.0f), gullyAt(0.0f);
         size_t rockBlocks = 0, rocksTotal = 0, crags = 0, badRoad = 0, badTrunk = 0, differ = 0, bestCrags = 0;
         glm::vec2 cragAt(0.0f);
         double rockMs = 0.0;
@@ -302,7 +304,7 @@ int main()
         for (int bz = 1; bz < side; bz += 3)
             for (int bx = 1; bx < side; bx += 3) {
                 const BlockPlan plan = world.planBlock(bx, bz);
-                if (plan.kind != BlockKind::Rural)
+                if (plan.kind != BlockKind::Rural && plan.kind != BlockKind::River)
                     continue;
                 const auto t0 = std::chrono::steady_clock::now();
                 wildRockSpots(world, plan, ra);
@@ -317,6 +319,36 @@ int main()
                     ++rocksTotal;
                     if (r.kind == RockKind::Crag)
                         ++crags, ++here;
+                    if (r.kind == RockKind::Shelf && (shelves++ == 0 || r.size > 10.0f)) {
+                        shelfAt = r.base;
+                        if (std::getenv("SHELF_DEBUG")) {
+                            // A camera with a clear look at it: off to one side and down the slope, no trunk in the way.
+                            const glm::vec2 down(std::sin(r.yaw), -std::cos(r.yaw)), side(-down.y, down.x);
+                            for (float sgn : {1.0f, -1.0f}) {
+                                const glm::vec2 c = p + side * (sgn * r.size * 1.6f) + down * (r.size * 1.4f);
+                                const float cy = groundAt(world, c) + 1.8f;
+                                bool clear = cy < r.base.y + 6.0f;
+                                for (const TreeSpot& t : ts) {
+                                    const glm::vec2 tp(t.base.x, t.base.z), ab = p - c;
+                                    const float u = std::clamp(glm::dot(tp - c, ab) / glm::dot(ab, ab), 0.0f, 1.0f);
+                                    clear = clear && glm::length(c + ab * u - tp) > 3.5f;
+                                }
+                                if (!clear)
+                                    continue;
+                                const glm::vec3 look = r.base + glm::vec3(0, r.size * 0.05f, 0) - glm::vec3(c.x, cy, c.y);
+                                std::printf("  shelf %.0f %.1f %.0f size %.1f: --camera %.0f %.1f %.0f %.0f %.0f\n", r.base.x, r.base.y, r.base.z, r.size, c.x, cy, c.y,
+                                            glm::degrees(std::atan2(look.x, -look.z)), glm::degrees(std::atan2(look.y, glm::length(glm::vec2(look.x, look.z)))));
+                                break;
+                            }
+                        }
+                    }
+                    if (r.kind == RockKind::Scree || r.kind == RockKind::Boulder) {
+                        const RiverInfo rv = world.island().river(p);
+                        if (!rv.walled && rv.distance < rv.halfWidth + 7.5f && r.base.y < kWaterLevel + 1.5f && barStones++ == 40)
+                            barAt = r.base;
+                        if (world.island().gullyDepth(p) > 0.9f && gullyStones++ == 40)
+                            gullyAt = r.base;
+                    }
                     badRoad += world.roads().onCorridor(p, 1.0f);
                     for (const TreeSpot& t : ts)
                         badTrunk += r.kind != RockKind::Scree && glm::length(glm::vec2(t.base.x, t.base.z) - p) < t.trunkRadius + 0.05f;
@@ -330,6 +362,11 @@ int main()
                     crags, rockMs / double(std::max<size_t>(rockBlocks, 1)), bestCrags, cragAt.x, cragAt.y, groundAt(world, cragAt));
         check(rocksTotal > 2000, "the countryside has rocks", double(rocksTotal));
         check(crags > 200, "the mountains have crags", double(crags));
+        std::printf("  %zu rock shelters (one at %.0f %.0f %.0f), %zu stones on river bars (%.0f %.0f %.0f), %zu down gully floors (%.0f %.0f %.0f)\n", shelves,
+                    shelfAt.x, shelfAt.y, shelfAt.z, barStones, barAt.x, barAt.y, barAt.z, gullyStones, gullyAt.x, gullyAt.y, gullyAt.z);
+        check(shelves > 20, "rock shelters jut out of the cliff bands", double(shelves));
+        check(barStones > 100, "gravel and cobbles on the rivers' low banks", double(barStones));
+        check(gullyStones > 100, "stones washed down the gullies", double(gullyStones));
         check(differ == 0, "every block's rocks come out the same each time", double(differ));
         check(badRoad == 0, "no rock on a road corridor", double(badRoad));
         check(badTrunk == 0, "no rock through a tree trunk", double(badTrunk));

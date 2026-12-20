@@ -1788,10 +1788,17 @@ void main()
             rM = mX * bw.x + mY * bw.y + mZ * bw.z;
             rN = topFace ? nY : (abs(N.x) > abs(N.z) ? nX : nZ);
         }
-        rA *= 0.8 + 0.4 * valueNoise(P.xz * 0.35 + vec2(P.y * 0.5));
-        float lichen = smoothstep(0.64, 0.72, valueNoise(P.xz * 2.7 + vec2(P.y * 1.9, -P.y * 1.3)));
+        // Mottling, lichen and moss patches projected like the texture, from all
+        // three directions: noise of P.xz shifted by P.y smears into long
+        // diagonal streaks down a steep face.
+        vec2 mottleW = vec2(0.0);
+        mottleW.x = valueNoise(P.zy * 0.35) * bw.x + valueNoise(P.xz * 0.35) * bw.y + valueNoise(P.xy * 0.35 + vec2(17.0, 5.0)) * bw.z;
+        mottleW.y = valueNoise(P.zy * 2.7 + vec2(3.1, 8.2)) * bw.x + valueNoise(P.xz * 2.7) * bw.y + valueNoise(P.xy * 2.7 + vec2(11.0, 2.4)) * bw.z;
+        rA *= 0.8 + 0.4 * mottleW.x;
+        float lichen = smoothstep(0.64, 0.72, mottleW.y);
         rA = mix(rA, vec3(0.46, 0.45, 0.36), lichen * 0.55);
-        float moss = smoothstep(0.35, 0.8, N.y + (valueNoise(P.xz * 0.9 + vec2(P.y)) - 0.5) * 0.6) * clamp(vDrawParams.x, 0.0, 1.0);
+        float mossN = valueNoise(P.zy * 0.9 + vec2(5.0, 1.0)) * bw.x + valueNoise(P.xz * 0.9) * bw.y + valueNoise(P.xy * 0.9 + vec2(2.0, 9.0)) * bw.z;
+        float moss = smoothstep(0.35, 0.8, N.y + (mossN - 0.5) * 0.6) * clamp(vDrawParams.x, 0.0, 1.0);
         vec3 mossA = mix(vec3(0.05, 0.075, 0.025), vec3(0.1, 0.12, 0.04), valueNoise(P.xz * 3.1));
         albedo = vAlbedo * mix(rA, mossA, moss);
         texAO = mix(1.0, rM.r, 0.85);

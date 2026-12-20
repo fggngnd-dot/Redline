@@ -3,6 +3,8 @@
 
 #include "GroundMeshes.h"
 #include "Island.h"
+#include <cstdio>
+#include <cstdlib>
 #include "Random.h"
 #include "Surfaces.h"
 #include "World.h"
@@ -95,7 +97,7 @@ void icosphere(int levels, std::vector<glm::vec3>& pts, std::vector<uint32_t>& t
 int subdivisions(RockKind kind, int lod)
 {
     // The last column is the collision shape: coarse, but the same rock.
-    static const int table[kRockKinds][kRockLods + 1] = {{3, 2, 1, 1}, {3, 2, 1, 1}, {4, 3, 2, 1}, {2, 1, 0, 0}};
+    static const int table[kRockKinds][kRockLods + 1] = {{3, 2, 1, 1}, {3, 2, 1, 1}, {4, 3, 2, 1}, {2, 1, 0, 0}, {4, 3, 2, 1}};
     return table[int(kind)][std::clamp(lod, 0, kRockLods)];
 }
 
@@ -156,6 +158,11 @@ MeshData buildRock(RockKind kind, int variant, int lod)
         planes = rng.range(11, 15);
         layered = true;
         break;
+    case RockKind::Shelf:
+        radii = {0.5f, rng.range(0.085f, 0.12f), rng.range(0.4f, 0.5f)}; // a broad bed, a tenth as thick
+        planes = rng.range(6, 9);
+        layered = true;
+        break;
     default:
         radii = {0.5f, rng.range(0.25f, 0.4f), rng.range(0.35f, 0.5f)};
         planes = rng.range(5, 7);
@@ -170,7 +177,8 @@ MeshData buildRock(RockKind kind, int variant, int lod)
         glm::vec3 n;
         const float a = rng.range(0.0f, kTau);
         // Crags break mostly into upright faces (joints), with a few sloping tops.
-        const float up = kind == RockKind::Crag ? (i < 2 ? rng.range(0.5f, 0.9f) : rng.range(-0.25f, 0.3f)) : rng.range(-0.6f, 0.9f);
+        const float up = kind == RockKind::Shelf ? rng.range(-0.15f, 0.15f) // broken off round its edge, flat top and bottom
+                       : kind == RockKind::Crag ? (i < 2 ? rng.range(0.5f, 0.9f) : rng.range(-0.25f, 0.3f)) : rng.range(-0.6f, 0.9f);
         n = glm::normalize(glm::vec3(std::cos(a) * std::sqrt(1.0f - up * up), up, std::sin(a) * std::sqrt(1.0f - up * up)));
         const float reach = glm::length(radii * n); // how far the ellipsoid reaches that way
         cuts.push_back({n, reach * rng.range(0.5f, 0.8f)});
@@ -252,10 +260,12 @@ glm::mat3 rockFrame(const RockSpot& s)
 void wildRockSpots(const World& w, const BlockPlan& b, std::vector<RockSpot>& out)
 {
     out.clear();
-    if (b.kind != BlockKind::Rural)
+    // River blocks (the channel and its natural banks) get only their gravel bars.
+    const bool riverBlock = b.kind == BlockKind::River;
+    if (b.kind != BlockKind::Rural && !riverBlock)
         return;
     const wild::WildCountry& wild = wild::wildCountry(w);
-    const glm::vec2 ground = wildGroundMin(w, b), top{b.x1, b.z1};
+    const glm::vec2 ground = riverBlock ? glm::vec2(b.x0, b.z0) : wildGroundMin(w, b), top{b.x1, b.z1};
     const glm::vec2 mid = (ground + top) * 0.5f;
     const float mountain = w.island().mountainAmount(mid);
     const float cover = wild::forestCover(w, mid);
@@ -311,7 +321,7 @@ void wildRockSpots(const World& w, const BlockPlan& b, std::vector<RockSpot>& ou
         return glm::vec2(rng.range(ground.x + 0.5f, top.x - 0.5f), rng.range(ground.y + 0.5f, top.y - 0.5f));
     };
     // Boulders: a few anywhere (the odd big erratic out on the plains), many up the mountains.
-    const int boulders = rng.range(0, 3) + int(mountain * 11.0f) + int(cover * 2.0f);
+    const int boulders = riverBlock ? 0 : rng.range(0, 3) + int(mountain * 11.0f) + int(cover * 2.0f);
     for (int i = 0; i < boulders; ++i) {
         p = somewhere();
         const bool erratic = mountain < 0.1f && rng.chance(0.07f);
@@ -319,7 +329,51 @@ void wildRockSpots(const World& w, const BlockPlan& b, std::vector<RockSpot>& ou
         if (fits(p, size * 0.5f, h, true) && glm::length(slopeAt(p)) < 1.1f)
             add(RockKind::Boulder, p, h, size, glm::vec2(rng.range(-0.15f, 0.15f), rng.range(-0.15f, 0.15f)), rng.range(0.0f, kTau));
     }
-    if (mountain < 0.15f)
+    // Cobbles and gravel washed out: on the river's low banks and bars, out
+    // into its shallows, and down the floors of the erosion gullies.
+    {
+        const Island& isl = w.island();
+        const RiverInfo rv = isl.river(mid);
+        const bool riverside = !rv.walled && rv.distance < rv.halfWidth + 110.0f;
+        float gullies = 0.0f;
+        for (int k = 0; k < 9; ++k)
+            gullies = std::max(gullies, isl.gullyDepth(glm::mix(ground, top, glm::vec2(0.15f + 0.35f * float(k % 3), 0.15f + 0.35f * float(k / 3)))));
+        auto washFits = [&](glm::vec2 q, float r, float& hq) {
+            hq = groundAt(w, q);
+            if (hq < kWaterLevel - 0.6f || w.roads().onCorridor(q, r + 2.0f) || w.coast().clearing(q) || farmland(w).fieldAt(q).valid() ||
+                wild.trailDistance(q) < r + 1.0f || wild.nearPoi(q, r + 1.5f))
+                return false;
+            for (const TreeSpot& t : trees)
+                if (glm::length(glm::vec2(t.base.x, t.base.z) - q) < r + t.trunkRadius + 0.2f)
+                    return false;
+            return true;
+        };
+        if (riverside)
+            for (int i = 0; i < (riverBlock ? 520 : 200); ++i) {
+                p = somewhere();
+                const RiverInfo r = isl.river(p);
+                const float off = r.distance - r.halfWidth;
+                if (r.walled || off < -3.0f || off > 7.0f)
+                    continue;
+                // Bars of it in patches (the inside of the bends, behind snags), not an even strip.
+                if (noise3(glm::vec3(p.x, 0.0f, p.y) * 0.03f, 57u) < 0.05f)
+                    continue;
+                const float size = rng.chance(0.08f) ? rng.range(0.5f, 1.0f) : rng.range(0.07f, 0.3f);
+                if (washFits(p, size, h) && h < kWaterLevel + 1.4f)
+                    add(size > 0.45f ? RockKind::Boulder : RockKind::Scree, p, h, size, glm::vec2(rng.range(-0.1f, 0.1f), rng.range(-0.1f, 0.1f)),
+                        rng.range(0.0f, kTau));
+            }
+        if (gullies > 0.8f)
+            for (int i = 0; i < 160; ++i) {
+                p = somewhere();
+                if (isl.gullyDepth(p) < 0.9f)
+                    continue;
+                const float size = rng.range(0.1f, 0.4f) + (rng.chance(0.1f) ? 0.5f : 0.0f);
+                if (washFits(p, size, h))
+                    add(RockKind::Scree, p, h, size, slopeAt(p) * -0.6f, rng.range(0.0f, kTau));
+            }
+    }
+    if (riverBlock || mountain < 0.15f)
         return;
     // Slabs lying with the hillside.
     const int slabs = int(mountain * 9.0f);
@@ -356,6 +410,36 @@ void wildRockSpots(const World& w, const BlockPlan& b, std::vector<RockSpot>& ou
                 // outcrop comes out of the mountainside instead of standing on it.
                 crags.push_back(add(RockKind::Crag, p, h - size * 0.18f, size, -g * 0.5f, yaw));
             }
+    }
+    // Rock shelters: here and there along a cliff band a harder bed juts out
+    // over the softer rock that has weathered back beneath it, a roof you can
+    // shelter under (the Ironbacks' sandstone over shale).
+    // Placed on the steepest ground (45 degrees and more), half sunk into the
+    // hill: its back is buried, its front sticks out over the slope falling
+    // away beneath it, leaving a low cave-like hollow under the lip.
+    for (int i = 0; i < 10 && mountain > 0.25f; ++i) {
+        p = somewhere();
+        const glm::vec2 g = slopeAt(p);
+        const float s = glm::length(g);
+        if (s < 1.0f || !rng.chance(0.45f))
+            continue;
+        const float size = rng.range(7.0f, 15.0f);
+        const glm::vec2 down = -g / s;
+        if (!fits(p, size * 0.3f, h, false))
+            continue;
+        // The ground under the lip must really fall away (not a ledge at the foot of a dip).
+        if (h - groundAt(w, p + down * size * 0.5f) < size * 0.35f)
+            continue;
+        RockSpot sh;
+        sh.kind = RockKind::Shelf;
+        sh.variant = uint8_t(rng.next() % uint32_t(kRockVariants));
+        sh.size = size;
+        sh.yaw = std::atan2(down.x, -down.y) + rng.range(-0.2f, 0.2f);
+        sh.lean = -down * 0.06f; // tipped a touch back into the hill, as the beds dip
+        sh.moss = mossOn(p) * 0.7f;
+        sh.base = {p.x, h - size * 0.04f, p.y};
+        out.push_back(sh);
+        crags.push_back(sh);
     }
     // Scree: the broken stone that has fallen off the crags, lying below them,
     // and a scatter over the steeper slopes.
@@ -557,7 +641,7 @@ void RockField::update(const World& world, const glm::vec3& view, int budget)
         b.hi = {plan.x1, plan.z1};
         wildRockSpots(world, plan, b.spots);
         for (const RockSpot& s : b.spots)
-            b.mountain |= s.kind == RockKind::Crag;
+            b.mountain |= s.kind == RockKind::Crag || s.kind == RockKind::Shelf;
         b.mountain |= world.island().mountainAmount((b.lo + b.hi) * 0.5f) > 0.2f;
         b.bx = m.second.first;
         b.bz = m.second.second;
@@ -624,7 +708,7 @@ void RockField::draw(const glm::vec3& view, std::vector<redline::MeshInstance>& 
             float range = kCragRange;
             if (s.kind == RockKind::Scree)
                 range = std::min(kScreeRange * (0.6f + s.size), kScreeRange);
-            else if (s.kind != RockKind::Crag)
+            else if (s.kind != RockKind::Crag && s.kind != RockKind::Shelf)
                 range = std::min(kBoulderRange, 90.0f + s.size * 110.0f);
             if (d > range)
                 continue;
@@ -639,7 +723,7 @@ void RockField::draw(const glm::vec3& view, std::vector<redline::MeshInstance>& 
                 mi.fade = -std::clamp((d - (range - band)) / band, 0.0f, 0.999f);
             instances.push_back(mi);
             ++m_stats.drawn;
-            m_stats.crags += s.kind == RockKind::Crag;
+            m_stats.crags += s.kind == RockKind::Crag || s.kind == RockKind::Shelf;
         }
     }
 }

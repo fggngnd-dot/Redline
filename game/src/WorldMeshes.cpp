@@ -1784,6 +1784,8 @@ void shoreBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 void riverBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 {
     naturalGround(mb, w, {b.x0, b.z0}, {b.x1, b.z1}, far);
+    if (!far && g_buildingCollision)
+        trees::appendRockCollision(mb, w, b); // the bigger stones on its gravel bars
 }
 
 // Open water: only the shallow bed near shore needs ground (the sea floor

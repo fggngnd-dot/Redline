@@ -43,7 +43,8 @@ enum class RockKind : uint8_t {
     Boulder, // a rounded, broken lump: glacial erratics in the lowlands, fallen blocks up high
     Slab,    // a flat, layered plate lying with the hillside
     Crag,    // a tall, ledged block of the mountain itself: side by side they make cliff bands
-    Scree,   // a small sharp stone, in drifts below the crags
+    Scree,   // a small sharp stone, in drifts below the crags (and cobbles on gravel bars and gully floors)
+    Shelf,   // a broad, thin ledge of a harder bed jutting out over the softer rock worn back under it: a rock shelter
     Count
 };
 constexpr int kRockKinds = int(RockKind::Count);

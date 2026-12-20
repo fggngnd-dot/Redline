@@ -59,6 +59,7 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.sand = add(lib, "coast_sand_01", 3.0f, {0.62f, 0.55f, 0.42f});
     s.rock = add(lib, "aerial_rocks_02", 9.0f, {0.3f, 0.29f, 0.27f});
     s.soil = add(lib, "aerial_mud_1", 7.0f, {0.13f, 0.095f, 0.07f});
+    s.riverbank = add(lib, "brown_mud_rocks_01", 2.6f, {0.2f, 0.18f, 0.15f});
     s.mud = add(lib, "brown_mud_03", 2.2f, {0.1f, 0.08f, 0.06f});
     s.bark = add(lib, "bark_brown_02", 1.6f, {0.3f, 0.25f, 0.2f}, 0.9f, 1.4f);
     s.pineBark = add(lib, "pine_bark", 1.4f, {0.32f, 0.24f, 0.18f}, 0.9f, 1.4f);

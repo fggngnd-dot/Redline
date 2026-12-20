@@ -21,6 +21,7 @@ struct Surfaces {
     int denim = -1, cotton = -1, leather = -1;
     int sand = -1, rock = -1;
     int soil = -1; // ploughed fields (trees/Fields.h)
+    int riverbank = -1; // stony mud of the rivers' natural banks and bars (Poly Haven brown_mud_rocks_01; trees T12)
     int mud = -1;  // wet mud after rain off the fields (Poly Haven brown_mud_03; trees T12)
     int bark = -1, pineBark = -1, leaves = -1; // trees (leaves: the atlas drawn in Foliage.cpp)
     int meadowCards = -1; // prairie grasses and sedge (the atlas drawn in trees/Meadows.cpp)
