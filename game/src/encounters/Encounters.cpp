@@ -541,7 +541,9 @@ bool EncounterSystem::stepLoot(Simulation& sim, Encounter& e, const EncounterInp
     }
     // In Teo's hands: give it back, or keep it.
     l.position = in.feet + glm::vec3(0.0f, 0.9f, 0.0f);
-    if (!victim || !upright(*victim)) {
+    if (victim && !victim->wounds.dead && !upright(*victim))
+        return true; // knocked over in the scramble: up again in a moment
+    if (!victim || victim->wounds.dead) {
         // Nobody to give it back to: it's his now (quietly).
         l.gone = true;
         finish(sim, e, Outcome::Exploited, "Kept the " + item + " ($" + std::to_string(l.cash) + ")", l.cash);

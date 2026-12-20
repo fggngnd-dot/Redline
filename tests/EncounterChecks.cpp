@@ -309,14 +309,18 @@ void checkSnatch()
         s.stand(bag->position, 0.6f);
         check(s.enc().prompt().find("Pick up") != std::string::npos, "...E: pick it up", 1);
         s.tap();
+        if (std::getenv("ENC_TRACE"))
+            if (Pedestrian* vv = s.ped(victim)) std::printf("      victim state %d at %.1f m, hidden %d\n", int(vv->state), double(flat(vv->position, s.sim->player().feet())), int(vv->hidden)); else std::puts("      victim gone");
+            std::printf("      bag held %d gone %d, live %d, prompt '%s', carrying '%s'/'%s'\n", int(bag->held), int(bag->gone), int(s.enc().live().size()),
+                        s.enc().prompt().c_str(), s.enc().carrying().c_str(), s.sim->carrying().c_str());
         check(bag->held && s.enc().carrying().find("bag") != std::string::npos && s.sim->carrying() == s.enc().carrying(),
               "...in Teo's hands (and it's what a witness would describe)", 1);
         // To her.
         Pedestrian* v = s.ped(victim);
         if (!v)
             continue;
-        s.stand(v->position, 1.4f);
-        s.step({}, 10);
+        s.stand(v->position, 2.1f); // (not so close he lands on her and knocks her over)
+        s.until([&] { return !s.enc().holdPrompt().empty(); }, 10.0f); // (back on her feet if she went over in the scramble)
         const int wallet = s.wallet;
         if (way == 0) {
             check(s.enc().prompt().find("back") != std::string::npos && s.enc().holdPrompt() == "Keep it", "...E gives it back, E held keeps it", 1);
