@@ -2907,6 +2907,7 @@ cbuffer OverlayConstants : register(b1)
     float4 oScreen; // x: 2 / width, y: 2 / height
 };
 Texture2D tOverlay : register(t0);
+Texture2D tPictures : register(t1); // full-colour pictures (uv.x >= 2): the phone's photos
 SamplerState sOverlay : register(s0);
 
 struct OverlayOut
@@ -2927,6 +2928,8 @@ OverlayOut OverlayVS(float2 pos : POSITION, float2 uv : TEXCOORD, float4 color :
 
 float4 OverlayPS(OverlayOut i) : SV_Target
 {
+    if (i.uv.x >= 2.0)
+        return float4(tPictures.Sample(sOverlay, float2(i.uv.x - 2.0, i.uv.y)).rgb * i.color.rgb, i.color.a);
     return i.color * tOverlay.Sample(sOverlay, i.uv).r;
 }
 
