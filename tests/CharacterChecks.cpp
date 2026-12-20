@@ -94,8 +94,16 @@ int main()
     check(headFrom > 0.75f, "the head tiles stay on the head and neck (fraction of height)", headFrom);
 
     // Teo's own shape: broader and differently proportioned than the runtime default man.
-    const glm::vec3 rs = runtimeBody.bindPose.bounds.max - runtimeBody.bindPose.bounds.min;
-    const glm::vec3 ps = packBody.bindPose.bounds.max - packBody.bindPose.bounds.min;
+    // (The bodies' own extent: hair cards left out, they differ by groom.)
+    auto skinBox = [](const redline::SkinnedMeshData& m) {
+        redline::Bounds b;
+        for (const redline::Vertex& v : m.bindPose.vertices)
+            if (int(v.material + 0.5f) != int(redline::Material::Strands))
+                b.include(v.position);
+        return b.max - b.min;
+    };
+    const glm::vec3 rs = skinBox(runtimeBody);
+    const glm::vec3 ps = skinBox(packBody);
     const float moved = glm::length(rs / rs.y - ps / ps.y);
     check(moved > 0.002f, "his shape is his own (proportions differ)", moved);
     check(packBody.bindPose.indices.size() > runtimeBody.bindPose.indices.size() * 9 / 10,
@@ -254,6 +262,38 @@ int main()
         }
         check(skin > 1000 && eyes > 100, "skin and eyeballs get their own materials", double(eyes));
         check(far <= 1.001f && lo < -0.8f && hi > 0.8f, "each eye knows where its iris and lids are (uv in eyeball radii)", far);
+    }
+
+    // --- C5: the groom (tools/characters/build_groom.py) ---
+    {
+        check(teo->hairLayer >= 0 && teo->hairTriangles.size() > 20000 && teo->hairTriangles.size() < 60000,
+              "Teo's groom loads: hair cards and their strand atlas (triangles)", double(teo->hairTriangles.size()));
+        int brows = 0;
+        for (const HairCardVertex& h : teo->hair)
+            brows += h.kind == 4 && h.anchor >= 0;
+        check(brows > 1000, "his brows are hair cards too, each riding on the skin", brows);
+        redline::SkinnedMeshData groomed, grown;
+        FaceRig face;
+        loadHumanBody(rig, packLook, groomed, &error, nullptr, nullptr, nullptr, &face);
+        CharacterLook barber = packLook;
+        barber.groom = false;
+        loadHumanBody(rig, barber, grown, &error);
+        int cards = 0;
+        for (const redline::Vertex& v : groomed.bindPose.vertices)
+            cards += int(v.layer + 0.5f) == teo->hairLayer && int(v.material + 0.5f) == int(redline::Material::Strands);
+        check(cards > 20000, "the groom is on him (card corners)", cards);
+        int grownCards = 0;
+        for (const redline::Vertex& v : grown.bindPose.vertices)
+            grownCards += int(v.layer + 0.5f) == teo->hairLayer;
+        check(grownCards == 0, "a new cut at the barber (groom off) grows the runtime hair instead", grownCards);
+        // The brows move with the face: a brow unit carries brow hairs.
+        const int up = face.find("eyebrows-left-up");
+        int browMoves = 0;
+        if (up >= 0)
+            for (const auto& [id, d] : face.units[size_t(up)].offsets)
+                browMoves += id < groomed.bindPose.vertices.size() &&
+                             int(groomed.bindPose.vertices[id].material + 0.5f) == int(redline::Material::Strands);
+        check(browMoves > 20, "raising a brow lifts its hairs too", browMoves);
     }
 
     std::printf("%s\n", g_failed ? "SOME CHECKS FAILED" : "all character checks passed");
