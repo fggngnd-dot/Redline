@@ -407,6 +407,9 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_glassShards = bank.takes("city/glass_shards");
     m_propKnock = bank.takes("city/prop_knock");
     m_propClatter = bank.takes("city/prop_clatter");
+    m_steelGroan = bank.takes("collapse/steel_groan");
+    m_steelSnap = bank.takes("collapse/steel_snap");
+    m_steelLand = bank.takes("collapse/steel_land");
     for (FireVoice& f : m_fuelFires) {
         f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"), redline::audio::Bus::Effects, 5.0f);
         f.roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"), redline::audio::Bus::Effects, 14.0f);
@@ -807,8 +810,9 @@ void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3
     // A collapse throws off hundreds of events a second: play the loudest
     // few of each kind, not all of them (one landing thud per frame, etc.).
     const Crumble* loudestLand = nullptr;
-    int snaps = 0, smashes = 0, glassBreaks = 0;
+    int snaps = 0, smashes = 0, glassBreaks = 0, steelSnaps = 0, steelLands = 0;
     m_creakQuiet -= dt;
+    m_steelGroanQuiet -= dt;
     for (const Crumble& e : events) {
         const float dist = glm::length(e.position - listener);
         switch (e.kind) {
@@ -845,6 +849,25 @@ void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3
             const float hard = std::clamp(e.size / 10.0f, 0.5f, 1.4f);
             oneShot(m_propKnock, e.position, 0.9f * hard, 0.9f + 0.2f * unit(m_seed), listener, right, 140.0f);
             oneShot(m_propClatter, e.position, 0.7f * hard, 0.92f + 0.16f * unit(m_seed), listener, right, 110.0f);
+            break;
+        }
+        case 9: // a span's steel straining: one long groan at a time, pitched down (it's a lot of steel)
+            if (m_steelGroanQuiet <= 0.0f) {
+                oneShot(m_steelGroan, e.position, 1.0f, 0.62f + 0.12f * unit(m_seed), listener, right, 420.0f);
+                m_steelGroanQuiet = 1.8f + unit(m_seed);
+            }
+            break;
+        case 10: // rivets and a girder letting go: a bang that carries
+            if (steelSnaps++ < 2)
+                oneShot(m_steelSnap, e.position, 1.3f * std::clamp(e.size / 2.0f, 0.6f, 1.4f), 0.78f + 0.2f * unit(m_seed), listener, right, 700.0f);
+            break;
+        case 11: { // steel hitting the street: heavier pieces lower and louder
+            if (steelLands++ >= 3)
+                break;
+            const float heavy = std::clamp(std::cbrt(e.size / 4000.0f), 0.5f, 2.0f);
+            oneShot(m_steelLand, e.position, 0.9f + 0.4f * heavy, 1.05f - 0.18f * heavy, listener, right, 600.0f);
+            if (heavy > 1.2f && !m_collapseMasonry.empty())
+                oneShot(m_collapseMasonry, e.position, 0.7f, 0.85f, listener, right, 900.0f); // the street and its rubble with it
             break;
         }
         case 5: // a window giving way in the heat

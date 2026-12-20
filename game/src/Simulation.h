@@ -20,6 +20,7 @@
 #include "nuclear/Reactor.h"
 #include "construction/Construction.h"
 #include "destruction/HeroSystem.h"
+#include "destruction/Spans.h"
 #include "destruction/PropKnocks.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
@@ -326,6 +327,11 @@ public:
     const destruction::HeroSystem& heroes() const { return *m_heroes; }
     // Dev menu / --hero-collapse: bring down the nearest hero within `reach` m (falling toward the player). Its name or empty.
     std::string bringDownNearestHero(float reach);
+    // Bridges and the El coming down (destruction/Spans.h).
+    destruction::SpanSystem& spans() { return *m_spans; }
+    const destruction::SpanSystem& spans() const { return *m_spans; }
+    // Dev menu / --span-collapse: bring down the nearest bridge deck (bridge) or El bent within `reach` m. What, or empty.
+    std::string bringDownNearestSpan(float reach, bool bridge);
     // Gas stations: spills, pool fires, propane cylinders, the bulk tank (fuel/).
     fuel::FuelSystem& fuel() { return *m_fuel; }
     const fuel::FuelSystem& fuel() const { return *m_fuel; }
@@ -521,6 +527,7 @@ private:
     void stepPropKnocks();
     std::vector<destruction::PropKnockEvent> m_propKnockEvents;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
+    std::unique_ptr<destruction::SpanSystem> m_spans;
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
     void forwardChunkRebuilds();
