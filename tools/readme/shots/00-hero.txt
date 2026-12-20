@@ -1,0 +1,3 @@
+# The big picture at the very top of the README. Swap it for whatever looks
+# best right now (keep the "hero" option on exactly one shot).
+hero | Shy Town at night from over the lake: Navel Pier's wheel, the river mouth and the Loop | --time 3 --no-lens --camera 1700 70 -900 -103 5 | hero

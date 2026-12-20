@@ -67,6 +67,7 @@ private:
         bool sparse = false;
     };
     std::map<std::pair<int, int>, Cell> m_cells;
+    uint32_t m_craterVersion = 0; // World::craterVersion the cells were grown for
 };
 
 } // namespace sandbox
