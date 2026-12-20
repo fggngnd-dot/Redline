@@ -25,6 +25,7 @@
 #include "Random.h"
 #include "StreetProps.h"
 #include "Streets.h"
+#include "life/Life.h"
 
 #include <algorithm>
 #include <cmath>
@@ -180,6 +181,8 @@ void wallSpot(const World& w, const BlockPlan& b, int edge, float t, glm::vec2& 
 Prop PedestrianSystem::heldProp(const Pedestrian& p)
 {
     using S = Pedestrian::State;
+    if (p.umbrella && calmState(p.state) && p.seatHeight < 0.0f && !p.hidden)
+        return Prop::Umbrella; // (whatever else they're doing, that hand holds the umbrella)
     if (p.activity != Activity::None) {
         const auto& info = motion::activityInfo(p.activity);
         const bool working = p.state == S::Responding && p.orders.action == Pedestrian::Action::Work; // a city crew's tool
@@ -556,8 +559,29 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
     const glm::vec2 along(out.y, -out.x);
     const float outYaw = yawToward(out), inYaw = yawToward(-out);
     std::vector<Pedestrian*> made;
+    // The living city: people on benches, chatting in groups, playing in the park are residents
+    // out of doors here now (not the workers, buskers and window washers, who keep their own looks).
+    std::vector<uint32_t> active;
+    const bool residents = life && kind != Kind::Worker && kind != Kind::Busker && kind != Kind::Washer;
+    if (residents)
+        for (const auto& o : m_people)
+            if (o->resident)
+                active.push_back(o->resident);
     auto person = [&](glm::vec2 pos, float yaw) -> Pedestrian& {
         Pedestrian& p = addPerson(w, pos, yaw, -1, rng.next() | (uint64_t(rng.next()) << 32));
+        life::Walker wk;
+        if (residents && life->pickWalker(pos, p.seed, active, wk)) {
+            p.resident = wk.who.id;
+            p.look = wk.who.look;
+            p.walkSpeed = pedLooks()[size_t(p.look)].walkSpeed;
+            p.passerBy = wk.passerBy;
+            p.hasDest = wk.hasDest; // where they head when the scene breaks up
+            p.dest = wk.dest;
+            p.destBx = wk.destBx;
+            p.destBz = wk.destBz;
+            p.doing = uint8_t(wk.where.doing);
+            active.push_back(p.resident);
+        }
         p.scene = s.id;
         s.members.push_back(p.id);
         made.push_back(&p);
@@ -758,7 +782,8 @@ void PedestrianSystem::stepAmbient(const World& w, float dt)
         for (uint32_t id : s.members)
             if (Pedestrian* p = find(id); p && p->scene == s.id && p->state == S::Idle)
                 live.push_back(p);
-        const size_t needed = (s.kind == Kind::Argument || s.kind == Kind::Play) ? 2 : 1;
+        // (Someone working out on their own in the park is a scene of one.)
+        const size_t needed = (s.kind == Kind::Argument || s.kind == Kind::Play) ? std::min<size_t>(2, s.members.size()) : 1;
         const bool busker = s.kind == Kind::Busker;
         // Gone if too few are left, the busker left, or its time is up.
         bool over = live.size() < needed || m_time > s.until ||
