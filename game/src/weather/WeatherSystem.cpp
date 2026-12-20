@@ -860,7 +860,7 @@ void WeatherSystem::stepGround(float dtw, float hour)
         m_leafOn = std::min(m_leafOn, canopy);
         // Ready to fall (coloured) leaves go in the wind first: only once the drop has begun.
         const float ripe = smooth(0.99f, 0.8f, canopy) + (m_day > 300.0f ? 1.0f : 0.0f);
-        m_leafOn -= m_leafOn * std::min(1.0f, ripe) * 0.03f * smooth(8.0f, 22.0f, leafWind) * dtw / 3600.0f;
+        m_leafOn -= m_leafOn * std::min(1.0f, ripe) * 0.03f * smooth(4.0f, 18.0f, leafWind) * dtw / 3600.0f;
         m_leafOn = std::max(m_leafOn, 0.0f);
     } else {
         m_leafOn = canopy;

@@ -1976,8 +1976,9 @@ void main()
     // orange and red, oak and linden brown, fading to brown and matting flat
     // as they age and get rained on. Most on lawns and in the woods, drifted
     // along pavements, thinner on roads (traffic and sweepers clear them).
-    if (uAutumn.x > 0.01 && !wall && N.y > 0.6 && !ownWet && !pane &&
-        (vMaterial == MAT_TERRAIN || vMaterial == MAT_ASPHALT || vMaterial == MAT_CONCRETE || (vMaterial == MAT_FOLIAGE && N.y > 0.92)) &&
+    // (lawns are judged by their flat geometry: the grass photo's bumps tilt N)
+    if (uAutumn.x > 0.01 && !wall && max(N.y, normalize(vNormal).y) > 0.6 && !ownWet && !pane &&
+        (vMaterial == MAT_TERRAIN || vMaterial == MAT_ASPHALT || vMaterial == MAT_CONCRETE || (vMaterial == MAT_FOLIAGE && normalize(vNormal).y > 0.92)) &&
         !any(greaterThan(indoorLight(P), vec3(0.0)))) {
         // Lawns (flat foliage) hold them like open ground.
         float onIt = vMaterial == MAT_TERRAIN || vMaterial == MAT_FOLIAGE ? 1.0 : vMaterial == MAT_CONCRETE ? 0.6 : 0.3;

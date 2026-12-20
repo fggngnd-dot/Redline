@@ -6161,13 +6161,21 @@ int run(int argc, char** argv)
         }
         if (opt.clutter) {
             redline::profile::Scope scope("clutter");
+            {
+                // Autumn S11: leaves coming down and blowing about near the camera.
+                const sandbox::weather::WeatherSystem& wx = sim.weather();
+                const sandbox::weather::GroundWater& gw = wx.groundAt(viewPos);
+                clutter.setAutumn(wx.leafFall(), wx.leavesOnTrees(), wx.leafCoverAt({viewPos.x, viewPos.z}), gw.leaves, gw.leafFresh,
+                                  std::max(gw.wet, std::min(1.0f, wx.at(viewPos).rainRate)));
+            }
             clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
             const size_t before = instances.size();
             clutter.draw(instances, viewPos);
             static const bool clutterLog = std::getenv("REDLINE_CLUTTER_LOG") != nullptr;
             if (clutterLog && frame % 10 == 0)
-                std::printf("clutter: frame %d, %zu cells, %zu loose, %zu drawn, view %.0f %.0f %.0f\n", frame, clutter.cellCount(),
-                            clutter.looseCount(), instances.size() - before, double(viewPos.x), double(viewPos.y), double(viewPos.z));
+                std::printf("clutter: frame %d, %zu cells, %zu loose, %zu leaves (%d in the air), %zu drawn, view %.0f %.0f %.0f\n", frame,
+                            clutter.cellCount(), clutter.looseCount(), clutter.leafCount(), clutter.leavesInAir(), instances.size() - before,
+                            double(viewPos.x), double(viewPos.y), double(viewPos.z));
         }
         if (warming) {
             // Fast-forward: skip the expensive part, and load the

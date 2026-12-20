@@ -311,6 +311,27 @@ int main()
         check(field.cellCount() > 40, "cells built all round the camera", double(field.cellCount()));
         check(field.looseTravel() > 2.0f, "the wind blows loose paper and cups along", field.looseTravel());
         check(worstY < 3.0f, "loose pieces stay at street level", worstY);
+
+        // Autumn S11: leaves coming off the street trees at the peak of the drop.
+        sandbox::ClutterField autumn(false);
+        autumn.setAutumn(0.8f, 0.5f, 0.9f, 0.6f, 0.8f, 0.0f);
+        int mostInAir = 0;
+        float t2 = 0.0f;
+        for (int i = 0; i < 60 * 40; ++i, t2 += 1.0f / 60.0f) {
+            autumn.update(world, spawn, t2, 1.0f / 60.0f, i == 0 ? 1000 : 2);
+            mostInAir = std::max(mostInAir, autumn.leavesInAir());
+        }
+        const int landed = int(autumn.leafCount()) - autumn.leavesInAir();
+        std::printf("  forty seconds of leaf fall: %zu leaves, %d in the air at most, %d down, %.1f m skittered\n", autumn.leafCount(), mostInAir,
+                    landed, double(autumn.leafTravel()));
+        check(mostInAir > 10, "leaves flutter down round the camera", double(mostInAir));
+        check(landed > 5, "they land and lie a while", double(landed));
+        check(int(autumn.leafCount()) <= sandbox::ClutterField::kMaxLeaves, "never more than the cap", double(autumn.leafCount()));
+        sandbox::ClutterField none(false);
+        none.setAutumn(0.0f, 0.0f, 0.9f, 0.0f, 0.0f, 0.0f);
+        for (int i = 0; i < 60 * 10; ++i)
+            none.update(world, spawn, float(i) / 60.0f, 1.0f / 60.0f, i == 0 ? 1000 : 2);
+        check(none.leafCount() == 0, "no leaves in summer or under bare trees", double(none.leafCount()));
     }
 
     std::printf("Light bar wash\n");

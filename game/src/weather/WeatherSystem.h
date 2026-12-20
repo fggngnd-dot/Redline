@@ -302,6 +302,7 @@ public:
     float leafFall() const { return m_leafFall; }
     // How much of a tile's ground lies under broadleaf trees (street trees, yards, woods).
     static float leafCoverFor(float urban);
+    float leafCoverAt(glm::vec2 p) const { return leafCoverFor(urbanAt(p)); }
     static void stepLeaves(GroundWater& g, float T, float urban, float dtw, float dropped, float wind, float rainMM);
     const std::vector<Cell>& cells() const { return m_cells; }
 

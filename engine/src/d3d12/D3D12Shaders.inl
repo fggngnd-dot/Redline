@@ -2117,8 +2117,9 @@ LitOut LitPS(LitVSOut i)
     // orange and red, oak and linden brown, fading to brown and matting flat
     // as they age and get rained on. Most on lawns and in the woods, drifted
     // along pavements, thinner on roads (traffic and sweepers clear them).
-    if (gAutumn.x > 0.01 && !wall && N.y > 0.6 && !ownWet && !pane &&
-        (i.mat == MAT_TERRAIN || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE || (i.mat == MAT_FOLIAGE && N.y > 0.92)) &&
+    // (lawns are judged by their flat geometry: the grass photo's bumps tilt N)
+    if (gAutumn.x > 0.01 && !wall && max(N.y, normalize(i.nrm.xyz).y) > 0.6 && !ownWet && !pane &&
+        (i.mat == MAT_TERRAIN || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE || (i.mat == MAT_FOLIAGE && normalize(i.nrm.xyz).y > 0.92)) &&
         !any(indoorLight(i.rel) > 0.0)) {
         // Lawns (flat foliage) hold them like open ground.
         float onIt = (i.mat == MAT_TERRAIN || i.mat == MAT_FOLIAGE) ? 1.0 : i.mat == MAT_CONCRETE ? 0.6 : 0.3;
