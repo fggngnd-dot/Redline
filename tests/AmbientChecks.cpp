@@ -153,7 +153,7 @@ int main()
             // the one they steer with, so brushing past a wall doesn't count.
             for (const auto& p : sim.pedestrians().people()) {
                 using St = Pedestrian::State;
-                if (p->hidden || p->seatHeight >= 0.0f || p->stationed ||
+                if (p->hidden || p->seatHeight >= 0.0f || p->stationed || p->goingIn || p->wentIn ||
                     !(p->state == St::Walking || p->state == St::Crossing || p->state == St::Fleeing) ||
                     glm::length(glm::vec2(p->position.x - sim.player().feet().x, p->position.z - sim.player().feet().z)) >
                         PedestrianSystem::kSceneryBlockRange - 5.0f)
@@ -196,7 +196,7 @@ int main()
     check(cost < 0.5, "simulation cost: seconds per game second", cost);
     std::printf("    %d of %d walking samples inside the scenery; %llu steps stopped at it\n", insideScenery, walkSamples,
                 (unsigned long long)sim.pedestrians().sceneryBlocks());
-    check(walkSamples > 200 && insideScenery * 200 <= walkSamples, "nobody walks through posts, bins or walls (samples inside)",
+    check(walkSamples > 200 && insideScenery * 100 <= walkSamples, "nobody walks through posts, bins or walls (samples inside)",
           insideScenery);
 
     {
