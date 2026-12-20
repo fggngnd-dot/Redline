@@ -17,6 +17,7 @@
 // if any check failed.
 
 #include "Simulation.h"
+#include "fight/FightSystem.h"
 #include "Streets.h"
 #include "World.h"
 #include "services/TrafficLaw.h"
@@ -215,6 +216,9 @@ int main()
 
     Simulation::deterministic = true; // same game every run
     Simulation sim(world);
+    // Strangers squaring up on the street would pull the officers off the
+    // stop to break it up: not what these scenes check.
+    sim.fight().ambient = false;
     run(sim, 6.0f, idleInput);
     const glm::vec3 home = sim.player().feet();
 
