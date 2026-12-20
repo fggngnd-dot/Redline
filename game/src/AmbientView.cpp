@@ -144,6 +144,49 @@ AmbientView::AmbientView()
         mb.box({-0.07f, -0.075f, -0.015f}, {0.07f, -0.0f, 0.015f}, black, Material::Plain);
         mb.box({-0.33f, -0.57f, -0.02f}, {0.33f, -0.54f, 0.02f}, black, Material::Plain);
     });
+    // An open umbrella, the handle at the origin and the shaft up +Y: eight ribs, the cloth
+    // sagging a little between them, a tip and a crook handle.
+    auto umbrella = [&](MeshBuilder& mb, glm::vec3 cloth) {
+        constexpr int kRibs = 8;
+        constexpr float kPi2 = 6.2831853f;
+        const glm::vec3 apex{0.0f, 0.97f, 0.0f};
+        mb.cylinder({0.0f, -0.02f, 0.0f}, 0.007f, 1.03f, steel * 0.6f, Material::Metal, 6);   // shaft and tip
+        mb.cylinder({0.0f, -0.11f, 0.0f}, 0.016f, 0.11f, black, Material::Plain, 8);           // the grip
+        mb.box({-0.006f, -0.135f, -0.05f}, {0.006f, -0.11f, 0.0f}, black, Material::Plain);    // its crook
+        for (int i = 0; i < kRibs; ++i) {
+            const float a0 = kPi2 * float(i) / kRibs, a1 = kPi2 * float(i + 1) / kRibs, am = (a0 + a1) * 0.5f;
+            auto rim = [&](float a, float r, float y) { return glm::vec3(std::sin(a) * r, y, std::cos(a) * r); };
+            // Rib tips at 0.53 m out, the cloth between them sagging in and down a touch.
+            const glm::vec3 mid0 = rim(a0, 0.3f, 0.9f), mid1 = rim(a1, 0.3f, 0.9f), midS = rim(am, 0.29f, 0.885f);
+            const glm::vec3 tip0 = rim(a0, 0.53f, 0.74f), tip1 = rim(a1, 0.53f, 0.74f), tipS = rim(am, 0.5f, 0.735f);
+            const glm::vec3 shade = cloth * (i % 2 ? 0.92f : 1.0f);
+            for (bool under : {false, true}) {
+                auto tri = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
+                    if (under)
+                        mb.triangle(a, c, b, shade * 0.55f, Material::Plain);
+                    else
+                        mb.triangle(a, b, c, shade, Material::Plain);
+                };
+                tri(apex, mid0, midS);
+                tri(apex, midS, mid1);
+                tri(mid0, tip0, tipS);
+                tri(mid0, tipS, midS);
+                tri(midS, tipS, tip1);
+                tri(midS, tip1, mid1);
+            }
+            // The rib under the cloth, and its little cap at the tip.
+            mb.box(tip0 - glm::vec3(0.006f), tip0 + glm::vec3(0.006f, 0.012f, 0.006f), steel * 0.5f, Material::Metal);
+        }
+    };
+    make(Prop::Umbrella, [&](MeshBuilder& mb) { umbrella(mb, black * 3.0f); });
+    {
+        const glm::vec3 cloths[5] = {{0.03f, 0.03f, 0.035f}, {0.06f, 0.09f, 0.2f}, {0.45f, 0.06f, 0.07f}, {0.12f, 0.2f, 0.12f}, {0.55f, 0.48f, 0.36f}};
+        for (int k = 0; k < 5; ++k) {
+            MeshBuilder mb;
+            umbrella(mb, cloths[k]);
+            m_umbrellas[k] = upload(mb.data());
+        }
+    }
     make(Prop::Box, [&](MeshBuilder& mb) {
         // A cardboard box centred between the hands.
         mb.box({-0.24f, -0.17f, -0.18f}, {0.24f, 0.17f, 0.18f}, {0.62f, 0.46f, 0.28f}, Material::Plain, false);
@@ -490,6 +533,16 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
             case Prop::ShoppingBag: case Prop::Suitcase: {
                 const glm::vec3 h = (p.carry == held && activityProp == false && p.activity != Activity::None) ? otherHand : handR;
                 out.push_back({mesh, yawMat(p.yaw + 1.5708f), h});
+                break;
+            }
+            case Prop::Umbrella: {
+                // Upright over their head whatever the wrist does, leaning a touch into the
+                // way they walk (and into the wind of it); a bag in the other hand.
+                const Mesh* u = m_umbrellas[(p.seed >> 41) % 5].get();
+                const glm::vec3 up = glm::normalize(glm::vec3(0, 1, 0) + fwd * (0.08f + 0.05f * std::min(p.loco.speed, 1.6f)));
+                out.push_back({u ? u : mesh, basisY(up, glm::cross(up, fwd)), handR + glm::vec3(0.0f, 0.04f, 0.0f)});
+                if (p.carry == Prop::ShoppingBag && PedestrianSystem::onFootCarry(p))
+                    out.push_back({m_props[size_t(Prop::ShoppingBag)].get(), yawMat(p.yaw + 1.5708f), handL});
                 break;
             }
             case Prop::Box: {
