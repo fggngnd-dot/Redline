@@ -382,6 +382,37 @@ int main()
         }
     }
 
+    std::printf("Feet on the ground (W3):\n");
+    {
+        // A deer standing across a 12 cm step (higher on its left): every hoof meets the
+        // ground it stands on, and no bone stretches or shrinks.
+        wildlife::AnimalLook look;
+        look.species = SpeciesId::Whitetail;
+        const wildlife::AnimalSkeleton sk(look);
+        wildlife::AnimalPose pose;
+        wildlife::AnimalMotion still;
+        wildlife::animate(sk, still, pose);
+        wildlife::AnimalBones bones;
+        const glm::vec3 base(10.0f, 5.0f, 20.0f);
+        const glm::quat facing(1, 0, 0, 0);
+        wildlife::poseToWorld(sk, pose, base, facing, bones);
+        auto ground = [](float x, float) { return x > 10.0f ? 5.12f : 5.0f; };
+        wildlife::plantFeet(sk, base, facing, ground, bones);
+        float worst = 0.0f, stretch = 0.0f;
+        for (int u : {wildlife::FrontUpperL, wildlife::FrontUpperR, wildlife::HindUpperL, wildlife::HindUpperR}) {
+            const auto& foot = bones[size_t(u + 2)];
+            const glm::vec3 toe = foot.position + foot.rotation * (sk.end(u + 2) - sk.joint(u + 2));
+            worst = std::max(worst, std::abs(toe.y - ground(toe.x, toe.z)));
+            for (int k = 0; k < 2; ++k) {
+                const float want = glm::length(sk.joint(u + k + 1) - sk.joint(u + k));
+                const float got = glm::length(bones[size_t(u + k + 1)].position - bones[size_t(u + k)].position);
+                stretch = std::max(stretch, std::abs(got - want));
+            }
+        }
+        check(worst < 0.01f, "each hoof on its own ground across a step (m off)", worst);
+        check(stretch < 0.002f, "legs bend, never stretch (m)", stretch);
+    }
+
     std::printf("Big Ernie's escapees keep to the back country:\n");
     {
         sim.wildlife().autoSpawn = true;

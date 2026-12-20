@@ -437,6 +437,95 @@ void animalSkinMatrices(const AnimalSkeleton& /*skeleton*/, const AnimalBones& b
     }
 }
 
+namespace {
+
+// Bend a two-bone chain (root -> mid -> end) so the end reaches `target`, keeping the
+// joint bending the way it already does. Rotates bones[a] and bones[a + 1]; moves
+// bones[a + 1] and bones[a + 2] (whose own rotation is kept, so a hoof stays as it was).
+void twoBoneReach(AnimalBones& bones, int a, glm::vec3 target)
+{
+    BoneTransform &b0 = bones[size_t(a)], &b1 = bones[size_t(a + 1)], &b2 = bones[size_t(a + 2)];
+    const glm::vec3 R = b0.position, M = b1.position, A = b2.position;
+    const float l1 = glm::length(M - R), l2 = glm::length(A - M);
+    if (l1 < 1e-4f || l2 < 1e-4f)
+        return;
+    glm::vec3 toT = target - R;
+    float d = glm::length(toT);
+    const float dmax = (l1 + l2) * 0.995f, dmin = std::abs(l1 - l2) + 1e-3f;
+    if (d < 1e-4f)
+        return;
+    const glm::vec3 dir = toT / d;
+    d = std::clamp(d, dmin, dmax);
+    // The bend: the mid joint's current offset from the root-end line.
+    const glm::vec3 oldDir = glm::normalize(A - R);
+    glm::vec3 pole = (M - R) - oldDir * glm::dot(M - R, oldDir);
+    pole -= dir * glm::dot(pole, dir);
+    if (glm::length(pole) < 1e-5f)
+        return;
+    pole = glm::normalize(pole);
+    const float x = (l1 * l1 - l2 * l2 + d * d) / (2.0f * d);
+    const float y = std::sqrt(std::max(0.0f, l1 * l1 - x * x));
+    const glm::vec3 M2 = R + dir * x + pole * y;
+    const glm::vec3 A2 = R + dir * d;
+    auto turn = [](const glm::vec3& from, const glm::vec3& to) {
+        const glm::vec3 f = glm::normalize(from), t = glm::normalize(to);
+        const float c = glm::dot(f, t);
+        if (c > 0.99999f)
+            return glm::quat(1, 0, 0, 0);
+        glm::vec3 ax = glm::cross(f, t);
+        if (glm::length(ax) < 1e-6f)
+            return glm::quat(1, 0, 0, 0);
+        return glm::angleAxis(std::acos(std::clamp(c, -1.0f, 1.0f)), glm::normalize(ax));
+    };
+    const glm::quat q0 = turn(M - R, M2 - R);
+    b0.rotation = glm::normalize(q0 * b0.rotation);
+    const glm::vec3 lowerNow = q0 * (A - M);
+    const glm::quat q1 = turn(lowerNow, A2 - M2);
+    b1.rotation = glm::normalize(q1 * q0 * b1.rotation);
+    b1.position = M2;
+    b2.position = A2;
+}
+
+} // namespace
+
+float plantFeet(const AnimalSkeleton& sk, const glm::vec3& feet, const glm::quat& facing,
+                const std::function<float(float, float)>& ground, AnimalBones& bones)
+{
+    const SpeciesInfo& s = sk.info();
+    if (s.sprawl || s.hopper)
+        return 0.0f; // lizards and kangaroos keep their own stance
+    // The plane the body was posed on: through `feet`, tilted with the body.
+    const glm::vec3 n = facing * glm::vec3(0, 1, 0);
+    if (n.y < 0.3f)
+        return 0.0f;
+    auto planeY = [&](float x, float z) { return feet.y - (n.x * (x - feet.x) + n.z * (z - feet.z)) / n.y; };
+    const int uppers[4] = {FrontUpperL, FrontUpperR, HindUpperL, HindUpperR};
+    float lower = 0.0f;
+    glm::vec3 targets[4];
+    float legLen[4];
+    for (int i = 0; i < 4; ++i) {
+        const int u = uppers[i];
+        const BoneTransform& foot = bones[size_t(u + 2)];
+        const glm::vec3 toe = foot.position + foot.rotation * (sk.end(u + 2) - sk.joint(u + 2));
+        legLen[i] = glm::length(sk.joint(u + 1) - sk.joint(u)) + glm::length(sk.joint(u + 2) - sk.joint(u + 1));
+        float dy = ground(toe.x, toe.z) - planeY(toe.x, toe.z);
+        dy = std::clamp(dy, -legLen[i] * 0.35f, legLen[i] * 0.45f);
+        targets[i] = foot.position + glm::vec3(0.0f, dy, 0.0f);
+        // A foot that has to reach further down than the leg allows lowers the body.
+        const float reach = glm::length(targets[i] - bones[size_t(u)].position);
+        lower = std::max(lower, reach - legLen[i] * 0.99f);
+    }
+    lower = std::min(lower, sk.height() * 0.15f);
+    if (lower > 0.0f)
+        for (BoneTransform& b : bones)
+            b.position.y -= lower;
+    for (int i = 0; i < 4; ++i) {
+        const int u = uppers[i];
+        twoBoneReach(bones, u, targets[i]);
+    }
+    return lower;
+}
+
 int raycastAnimal(const AnimalSkeleton& sk, const AnimalBones& bones, const glm::vec3& from, const glm::vec3& dir,
                   float maxDistance, float& distance, glm::vec3& normal)
 {

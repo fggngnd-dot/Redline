@@ -16,6 +16,7 @@
 #include <redline/physics/Humanoid.h>
 
 #include <array>
+#include <functional>
 #include <string>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
@@ -101,6 +102,15 @@ void deathPose(const AnimalSkeleton& skeleton, float side, AnimalPose& out);
 // its heading and tilt to the ground's slope.
 void poseToWorld(const AnimalSkeleton& skeleton, const AnimalPose& pose, const glm::vec3& feet, const glm::quat& facing,
                  AnimalBones& out);
+
+// Feet on the ground (wildlife W3): after poseToWorld, each leg is bent (two-bone IK on
+// its upper and lower bones) so its foot meets the real ground under it, not the flat
+// plane the body was tilted to: a hoof up on a rock, one down in a rut. Steps keep their
+// lift; reach is capped so a leg never stretches past straight. `ground` gives the
+// height at a point (x, z). Returns how far the body was lowered so the lowest foot
+// still reaches (metres, >= 0).
+float plantFeet(const AnimalSkeleton& skeleton, const glm::vec3& feet, const glm::quat& facing,
+                const std::function<float(float, float)>& ground, AnimalBones& bones);
 
 // The skinned body. `detailed`: the near version (about 6-9k triangles), else a light one for distance.
 redline::SkinnedMeshData buildAnimalMesh(const AnimalSkeleton& skeleton, bool detailed);

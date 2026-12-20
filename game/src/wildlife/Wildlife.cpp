@@ -1064,7 +1064,9 @@ void WildlifeSystem::pose(const World& world, Animal& a, float dt)
     AnimalPose pz;
     animate(sk, m, pz);
     const glm::vec3 feet(p.x, std::min(world.groundHeight(p), std::min(hf, hb)) + 0.0f, p.y);
-    poseToWorld(sk, pz, glm::vec3(feet.x, (hf + hb) * 0.5f, feet.z), a.facing, a.bones);
+    const glm::vec3 base(feet.x, (hf + hb) * 0.5f, feet.z);
+    poseToWorld(sk, pz, base, a.facing, a.bones);
+    plantFeet(sk, base, a.facing, [&](float x, float z) { return world.groundHeight(glm::vec2(x, z)); }, a.bones);
 }
 
 void WildlifeSystem::hitByCars(Animal& a, const WildlifeInputs& in)
