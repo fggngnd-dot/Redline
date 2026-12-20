@@ -117,6 +117,10 @@ target_compile_definitions(RedlineSoundChecks PRIVATE REDLINE_SOURCE_DIR="${CMAK
 # and your own car towed to the auto pound and bought back.
 add_executable(RedlineCityServicesChecks CityServicesChecks.cpp)
 target_link_libraries(RedlineCityServicesChecks PRIVATE RedlineGame)
+# Street vendors: hours and weather, a paletero's walk, an elotero's corner with customers and
+# you buying (E, N), the tamale man's cooler, hot dog and StreetWiser corners, the ice cream truck.
+add_executable(RedlineStreetVendorChecks StreetVendorChecks.cpp)
+target_link_libraries(RedlineStreetVendorChecks PRIVATE RedlineGame)
 
 # Breakable buildings: Voronoi cuts that fill their pieces, houses and walk-ups
 # that stand on their own, hold when one wall goes and fall when the ground
@@ -212,3 +216,7 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # went, streaks and challenges, the low-rating pause, ride smoothness, saving.
 add_executable(RedlineGigChecks GigChecks.cpp)
 target_link_libraries(RedlineGigChecks PRIVATE RedlineGame)
+
+# Winter S6: breath, winter dress and Teo's body in the cold.
+add_executable(RedlineColdChecks ColdChecks.cpp)
+target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)

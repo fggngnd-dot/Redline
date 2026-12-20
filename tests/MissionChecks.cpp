@@ -264,6 +264,7 @@ pass
     for (int answer = 1; answer <= (jobsOnly ? 0 : 3); ++answer) {
         std::printf("Playing \"Out\" (answer: %s)\n", answers[answer]);
         Simulation sim(world);
+        sim.city().scheduledRuns = false; // (street vendors, buses, landscapers: not part of the story; they changed the drives)
         sim.godMode = true; // the police shoot back: this checks the mission, not Teo's aim
         sim.fight().ambient = false;
         MissionSystem ms(*world);
@@ -306,6 +307,7 @@ pass
     for (int teller = 1; teller <= (jobsOnly ? 0 : 3); ++teller) {
         std::printf("Act 1 after \"Out\" (teller answer %d)\n", teller);
         Simulation sim(world);
+        sim.city().scheduledRuns = false; // (street vendors, buses, landscapers: not part of the story; they changed the drives)
         sim.godMode = true;
         sim.fight().ambient = false;
         MissionSystem ms(*world);
@@ -366,6 +368,7 @@ pass
         std::printf("Act 1 finale and Act 2, %s path%s\n", side == 1 ? "Combine" : "Lantern Quarter",
                     run == 3 ? " (no looking back)" : "");
         Simulation sim(world);
+        sim.city().scheduledRuns = false; // (street vendors, buses, landscapers: not part of the story; they changed the drives)
         sim.godMode = true;
         sim.fight().ambient = false;
         sim.destruction().fireTimeScale = 4.0f;
@@ -461,6 +464,7 @@ pass
         const bool valet = std::string(job) == "valet";
         std::printf("Playing \"%s\" a few times\n", job);
         Simulation sim(world);
+        sim.city().scheduledRuns = false; // (street vendors, buses, landscapers: not part of the story; they changed the drives)
         sim.godMode = true;
         sim.fight().ambient = false;
         MissionSystem ms(*world);
@@ -803,6 +807,7 @@ pass
     std::printf("A delivery that's too slow\n");
     {
         Simulation sim(world);
+        sim.city().scheduledRuns = false; // (street vendors, buses, landscapers: not part of the story; they changed the drives)
         sim.godMode = true;
         sim.fight().ambient = false;
         MissionSystem ms(*world);
@@ -847,6 +852,7 @@ pass
     std::printf("Failing \"Out\" and retrying\n");
     {
         Simulation sim(world);
+        sim.city().scheduledRuns = false; // (street vendors, buses, landscapers: not part of the story; they changed the drives)
         sim.godMode = true;
         sim.fight().ambient = false;
         MissionSystem ms(*world);
@@ -908,6 +914,7 @@ pass
         setenv("REDLINE_SAVE_DIR", dir.string().c_str(), 1);
 #endif
         Simulation sim(world);
+        sim.city().scheduledRuns = false; // (street vendors, buses, landscapers: not part of the story; they changed the drives)
         sim.fight().ambient = false;
         PlaceSystem places(*world);
         StoryState story;

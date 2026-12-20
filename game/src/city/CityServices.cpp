@@ -90,6 +90,7 @@ const char* crewName(CrewKind k)
     case CrewKind::SchoolBus: return "school bus";
     case CrewKind::Landscaper: return "landscaping crew";
     case CrewKind::SnowPlow: return "Snow Command plow";
+    case CrewKind::Vendor: return "street vendor";
     default: return "city crew";
     }
 }
@@ -147,6 +148,7 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_mailModel = carModelWithLivery(Livery::Mail);
     m_busModel = carModelWithLivery(Livery::SchoolBus);
     m_plowModel = carModelWithLivery(Livery::SnowPlow);
+    m_iceCreamModel = carModelWithLivery(Livery::IceCream);
     const auto& list = carCatalogue();
     for (size_t i = 0; i < list.size(); ++i)
         if (list[i].model == "F-1500" && list[i].livery == Livery::None)
@@ -217,6 +219,18 @@ void CityServices::removeCrew(Crew& c, TrafficSystem* traffic, PedestrianSystem*
         m_mailClaimed.erase(blockKey(c.bx, c.bz));
     if (c.kind == CrewKind::Landscaper)
         m_yardClaimed.erase(c.yard);
+    if (c.kind == CrewKind::Vendor && people) {
+        // The line breaks up: they go on their way.
+        for (uint32_t id : c.queue)
+            if (Pedestrian* p = people->find(id); p && (p->pointKey & 0xC0000000u) == 0x40000000u) {
+                p->pointKey = 0;
+                p->toPoint = false;
+                if (p->state == Pedestrian::State::Idle)
+                    p->activityFor = 0.01f;
+            }
+        c.queue.clear();
+        c.queueTime.clear();
+    }
     if (people && (c.kind == CrewKind::LineCrew))
         for (uint32_t id : c.people)
             if (Pedestrian* p = people->find(id))
@@ -1492,6 +1506,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             if (scheduledRuns) {
                 busDirector(w, in, *traffic);
                 landscapeDirector(w, in, *traffic, *people);
+                vendorDirector(w, in, *traffic, *people);
             }
         }
     }
@@ -1532,6 +1547,10 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         case CrewKind::SchoolBus: stepBus(w, c, *traffic, dt); break;
         case CrewKind::Landscaper: stepLandscapers(w, c, *traffic, *people, dt); break;
         case CrewKind::SnowPlow: stepSnowPlow(w, in, c, *traffic, dt); break;
+        case CrewKind::Vendor:
+            stepVendor(w, in, c, *traffic, *people, dt);
+            vendorCustomers(w, c, *people, dt);
+            break;
         default: break;
         }
         // Tidy away: out of range (the work finishes on the clock), or gone off once done.
@@ -1579,6 +1598,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         }
         ++i;
     }
+    vendorPlayer(in); // (walk up to a cart: E buys)
 }
 
 void CityServices::impoundRecord(const World& w, CarSystem& cars, const Car& car, const std::string& what)
