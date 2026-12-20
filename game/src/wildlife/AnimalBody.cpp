@@ -1667,11 +1667,29 @@ private:
             m[3] = glm::vec4(-m_sk.joint(b), 1.0f);
             out.inverseBind[size_t(b)] = m;
         }
-        for (const PartRange& part : m_parts)
+        for (const PartRange& part : m_parts) {
+            const FurFrame frame = furFrame(part);
+            glm::vec3 eyeCentre(0.0f);
+            float eyeRadius = 0.01f;
+            if (part.part == Part::Eye && part.last > part.first) {
+                for (size_t i = part.first; i < part.last; ++i)
+                    eyeCentre += verts[i].position;
+                eyeCentre /= float(part.last - part.first);
+                for (size_t i = part.first; i < part.last; ++i)
+                    eyeRadius = std::max(eyeRadius, glm::length(verts[i].position - eyeCentre));
+            }
             for (size_t i = part.first; i < part.last; ++i) {
                 redline::Vertex& v = verts[i];
                 v.color = colourAt(part, v, i);
                 v.material = float(Material::Plain);
+                furCoat(part, frame, v);
+                if (part.part == Part::Eye)
+                    eyeSurface(eyeCentre, eyeRadius, v);
+                else if (part.part == Part::Nose && !m_s.scaly && !m_s.trunk) {
+                    v.material = float(Material::Blood); // a wet, glossy nose (Blood = the colour, wet sheen)
+                    v.uv = {0.25f, 0.0f};
+                    v.layer = -1.0f;
+                }
                 // Skin weights: the nearest of the part's bones, blended smoothly.
                 std::array<std::pair<float, int>, 8> cand{};
                 size_t nc = 0;
@@ -1706,7 +1724,135 @@ private:
                 }
                 out.weights[i] = sw;
             }
+        }
         return out;
+    }
+
+    // Fur (wildlife W1): which parts grow hair, how long, and which way it lies. Each part
+    // gets its own surface coordinates in metres (uv): u runs the way the hair lies (back
+    // along the body toward the tail, down the neck from the head, nose to ears on the face,
+    // down the legs, out along the tail), v round the part (its seam underneath, out of sight).
+    struct FurFrame {
+        bool fur = false;
+        float scale = 0.0f;              // share of the species' coat length
+        glm::vec3 origin{0.0f}, axis{0.0f, 0.0f, -1.0f}, up{0.0f, 1.0f, 0.0f}, side{1.0f, 0.0f, 0.0f};
+        bool leg = false;
+    };
+
+    FurFrame furFrame(const PartRange& part) const
+    {
+        FurFrame f;
+        if (m_s.furLength <= 0.0f || m_s.scaly || m_s.shell)
+            return f;
+        auto dirOf = [](glm::vec3 d, glm::vec3 fallback) {
+            const float l = glm::length(d);
+            return l > 1e-4f ? d / l : fallback;
+        };
+        switch (part.part) {
+        case Part::Body:
+            f.scale = 1.0f;
+            f.origin = m_sk.joint(Chest);
+            f.axis = dirOf(m_sk.joint(Pelvis) - m_sk.joint(Chest), {0, 0, -1}); // toward the tail
+            break;
+        case Part::Mane:
+            f.scale = m_s.mane == Mane::Lion ? 3.0f : m_s.mane == Mane::Beard ? 2.2f : 1.8f;
+            [[fallthrough]];
+        case Part::Neck:
+            if (part.part == Part::Neck)
+                f.scale = 1.0f;
+            f.origin = m_sk.end(Neck);
+            f.axis = dirOf(m_sk.joint(Neck) - m_sk.end(Neck), {0, -0.5f, -0.86f}); // down from the head
+            break;
+        case Part::Head:
+        case Part::Muzzle:
+            f.scale = part.part == Part::Muzzle ? 0.16f : 0.32f;
+            f.origin = m_sk.end(Head);
+            f.axis = dirOf(m_sk.joint(Head) - m_sk.end(Head), {0, 0, -1}); // nose to ears
+            break;
+        case Part::Ear:
+            f.scale = m_s.ears == Ears::Tufted ? 0.55f : 0.32f;
+            f.origin = m_sk.end(Head);
+            f.axis = {0.0f, 1.0f, 0.0f};
+            break;
+        case Part::Tail:
+            switch (m_s.tail) {
+            case TailKind::Bushy: f.scale = 1.6f; break;
+            case TailKind::Cotton: f.scale = 1.3f; break;
+            case TailKind::Horse: f.scale = 1.4f; break;
+            case TailKind::Flag: case TailKind::Stub: f.scale = 1.0f; break;
+            case TailKind::Long: case TailKind::Thick: f.scale = 0.7f; break;
+            case TailKind::Tufted: f.scale = 0.45f; break;
+            case TailKind::Thin: case TailKind::Flat: f.scale = 0.0f; break;
+            }
+            f.origin = m_sk.joint(Tail);
+            f.axis = dirOf(m_sk.end(Tail) - m_sk.joint(Tail), {0, -0.3f, -0.95f});
+            break;
+        case Part::Leg:
+            f.scale = 1.0f; // tapered by height below (short on the shins)
+            f.leg = true;
+            f.origin = m_sk.joint(part.bones.size() > 1 ? part.bones[1] : Pelvis);
+            f.axis = {0.0f, -1.0f, 0.0f};
+            break;
+        default:
+            return f; // hooves, horns, eyes, nose, tusks, a trunk, a shell, quills: no hair
+        }
+        f.fur = f.scale > 0.0f;
+        // A frame round the axis whose angle wraps underneath (the seam out of sight).
+        glm::vec3 up = std::abs(f.axis.y) > 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+        f.up = glm::normalize(up - f.axis * glm::dot(up, f.axis));
+        f.side = glm::cross(f.axis, f.up);
+        return f;
+    }
+
+    // A real eye (wildlife W1): wet and mirror-bright, its iris the species' own colour (uv:
+    // where the point sits on the eyeball, across and up, in eyeball radii, looking out to
+    // the side of the head). Deer, elk and their kin show almost all dark iris; dogs, foxes
+    // and wolves amber; cats yellow-green; reptiles gold.
+    void eyeSurface(const glm::vec3& centre, float radius, redline::Vertex& v) const
+    {
+        const float side = centre.x >= 0.0f ? 1.0f : -1.0f;
+        const glm::vec3 out = glm::normalize(glm::vec3(side, 0.25f, 0.35f));
+        const glm::vec3 up = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - out * out.y);
+        const glm::vec3 across = glm::cross(up, out);
+        const glm::vec3 d = (v.position - centre) / std::max(radius, 1e-4f);
+        const SpeciesId sp = m_sk.look().species;
+        glm::vec3 iris(0.11f, 0.06f, 0.035f); // dark brown
+        float size = 1.6f;                    // hoofed animals: the iris fills the eye
+        if (m_s.sprawl || m_s.scaly)
+            iris = glm::vec3(0.62f, 0.52f, 0.16f), size = 1.25f;
+        else if (m_s.feline)
+            iris = glm::vec3(0.55f, 0.52f, 0.2f), size = 1.3f;
+        else if (m_s.canid || sp == SpeciesId::RedFox || sp == SpeciesId::GrayFox || sp == SpeciesId::Coyote)
+            iris = glm::vec3(0.62f, 0.4f, 0.12f), size = 1.3f;
+        else if (m_s.feet == Feet::Paw || m_s.feet == Feet::Claw)
+            iris = glm::vec3(0.16f, 0.09f, 0.05f), size = 1.45f;
+        v.material = float(Material::Eye);
+        v.uv = glm::vec2(glm::dot(d, across), glm::dot(d, up)) / size;
+        if (glm::dot(d, out) < 0.0f) // the back of the eyeball (inside the head): all pupil-dark
+            v.uv = glm::vec2(0.0f);
+        v.color = iris;
+        v.layer = -1.0f;
+    }
+
+    void furCoat(const PartRange& part, const FurFrame& f, redline::Vertex& v) const
+    {
+        (void)part;
+        if (!f.fur)
+            return;
+        float scale = f.scale;
+        if (f.leg) // long on the upper leg, short and sleek on the shin and pastern
+            scale *= glm::mix(0.22f, 0.75f, std::clamp(v.position.y / std::max(m_sk.height(), 0.05f) * 1.3f - 0.15f, 0.0f, 1.0f));
+        const float length = m_s.furLength * m_sk.size() * scale;
+        if (length < 0.004f)
+            return; // too short to show as hair: sleek coat
+        const glm::vec3 d = v.position - f.origin;
+        const float u = glm::dot(d, f.axis);
+        const glm::vec3 across = d - f.axis * u;
+        const float r = std::max(glm::length(across), 0.01f);
+        const float angle = std::atan2(glm::dot(across, f.side), glm::dot(across, f.up)); // 0 on top, +-pi underneath
+        v.material = float(Material::Fur);
+        v.uv = {u, angle * r};
+        v.layer = redline::furLayer(std::min(length, 0.4f));
     }
 
     // A tiny PCG for antler variety (no dependency on the game's Random.h layout).

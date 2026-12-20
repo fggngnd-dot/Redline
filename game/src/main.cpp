@@ -659,6 +659,8 @@ struct Options {
     long shoveAt = -1, shootPedAt = -1, shovePlayerAt = -1; // active ragdoll demos
     float shoveStrength = 2.0f, shootSeverity = 0.4f, shovePlayerStrength = 2.0f;
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
+    long animalCam = -1;        // from this frame, the fly camera frames the nearest animal (screenshots)
+    float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
@@ -1152,6 +1154,11 @@ Options parseOptions(int argc, char** argv)
             o.playerCamHeight = std::strtof(argv[++i], nullptr);
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.playerCamLook = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--animal-cam") && i + 4 < argc) {
+            o.animalCam = std::strtol(argv[++i], nullptr, 10);
+            o.animalCamDistance = std::strtof(argv[++i], nullptr);
+            o.animalCamAngle = std::strtof(argv[++i], nullptr);
+            o.animalCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -1517,7 +1524,7 @@ int run(int argc, char** argv)
     // The player's settings (menus, controls, accessibility). Test runs leave
     // the window as it is and go straight into the game.
     const bool testRun = opt.frames >= 0 || opt.pauseAt >= 0 || opt.hasCamera || opt.flyAt >= 0 || opt.drive >= 0 ||
-                         opt.pedCam >= 0 || opt.playerCam >= 0 || opt.poi >= 0 || opt.showroom || opt.crashDemo >= 0;
+                         opt.pedCam >= 0 || opt.animalCam >= 0 || opt.playerCam >= 0 || opt.poi >= 0 || opt.showroom || opt.crashDemo >= 0;
     const bool showMenus = !opt.skipMenu && (!testRun || !opt.menu.empty());
     const std::string settingsFile = opt.settingsFile.empty() ? sandbox::ui::settingsPath() : opt.settingsFile;
     sandbox::ui::GameSettings settings;
@@ -3774,6 +3781,32 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
+        if (opt.animalCam >= 0 && frame >= opt.animalCam) {
+            // Screenshot helper (wildlife W1): the nearest living animal up close, from
+            // `angle` degrees round from its nose (0 = head on, 90 = its left side).
+            const sandbox::wildlife::Animal* best = nullptr;
+            float bestD = 1e30f;
+            for (const auto& a : sim.wildlife().animals()) {
+                const float d = glm::length(a->position - sim.player().feet());
+                if (a->state != sandbox::wildlife::AnimalState::Dead && d < bestD) {
+                    bestD = d;
+                    best = a.get();
+                }
+            }
+            if (best) {
+                const glm::vec3 chest = best->bones[sandbox::wildlife::Chest].position;
+                const glm::vec3 pelvis = best->bones[sandbox::wildlife::Pelvis].position;
+                const glm::vec3 mid = glm::mix(chest, pelvis, 0.35f);
+                const float a = best->yaw + glm::radians(opt.animalCamAngle);
+                camera.position = glm::vec3(mid.x, best->position.y, mid.z) +
+                                  glm::vec3(std::sin(a) * opt.animalCamDistance, opt.animalCamHeight, std::cos(a) * opt.animalCamDistance);
+                const glm::vec3 d = mid - camera.position;
+                camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                flying = true;
+                shotCam = true;
+            }
+        }
         if (opt.playerCam >= 0 && frame >= opt.playerCam) {
             // Screenshot helper: Teo up close (his face by default).
             const float a = sim.player().yaw() + glm::radians(opt.playerCamAngle);
@@ -5264,7 +5297,10 @@ int run(int argc, char** argv)
             const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(t.model)], t.paint);
             drawCar(t.model, nullptr, t.position, t.rotation, carParams(paint, 0), nullptr, nullptr);
         }
-        // Animals, birds, and their tracks.
+        // Animals, birds, and their tracks. Coats follow the calendar: the winter coat
+        // grows in through the fall, is full from about November to March, and sheds in spring.
+        animalMeshes.winter = std::clamp(
+            0.5f + 0.8f * std::cos((sim.weather().dayOfYear() - 20.0f) * (6.2831853f / 365.0f)), 0.0f, 1.0f);
         animalMeshes.draw(sim.wildlife(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         animalMeshes.drawTracks(sim.wildlife(), *world.world, flying ? viewPos : sim.player().feet(),
                                 sim.hunting().senseOn(), instances);

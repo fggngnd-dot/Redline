@@ -856,15 +856,54 @@ std::array<SpeciesInfo, kSpeciesCount> buildTable()
     return t;
 }
 
+// Coats: winter guard-hair length on the back and sides (mm) and the summer coat's share.
+// Deer, elk and moose grow hollow winter hair several times their summer coat's length;
+// cats, hogs and the warm-country escapees change little. Scaly and bare-skinned animals: 0.
+void setCoats(std::array<SpeciesInfo, kSpeciesCount>& t)
+{
+    using S = SpeciesId;
+    struct C {
+        S id;
+        float mm, summer;
+    };
+    const C coats[] = {
+        {S::Whitetail, 45, 0.4f},  {S::Elk, 50, 0.4f},        {S::Wolf, 65, 0.5f},       {S::Coyote, 55, 0.5f},
+        {S::BlackBear, 85, 0.6f},  {S::RedFox, 50, 0.45f},    {S::Cottontail, 25, 0.6f}, {S::Boar, 45, 0.6f},
+        {S::MuleDeer, 45, 0.4f},   {S::Moose, 75, 0.45f},     {S::Pronghorn, 35, 0.5f},  {S::Bison, 60, 0.45f},
+        {S::Bighorn, 40, 0.5f},    {S::MountainGoat, 95, 0.4f},{S::Grizzly, 95, 0.6f},   {S::Cougar, 25, 0.8f},
+        {S::Bobcat, 35, 0.6f},     {S::Lynx, 60, 0.5f},       {S::GrayFox, 40, 0.5f},    {S::Raccoon, 50, 0.55f},
+        {S::Opossum, 35, 0.7f},    {S::Skunk, 55, 0.6f},      {S::Porcupine, 50, 0.7f},  {S::Beaver, 35, 0.8f},
+        {S::Badger, 60, 0.6f},     {S::Wolverine, 70, 0.6f},  {S::Otter, 18, 0.9f},      {S::Groundhog, 35, 0.7f},
+        {S::Squirrel, 22, 0.6f},   {S::Jackrabbit, 25, 0.6f}, {S::WildHorse, 18, 0.5f},  {S::Burro, 22, 0.6f},
+        {S::Tiger, 20, 0.9f},      {S::Lion, 15, 1.0f},       {S::Jaguar, 12, 1.0f},     {S::SnowLeopard, 60, 0.7f},
+        {S::Hyena, 25, 1.0f},      {S::Zebra, 10, 1.0f},      {S::Giraffe, 8, 1.0f},     {S::WaterBuffalo, 6, 1.0f},
+        {S::Camel, 40, 0.5f},      {S::Kangaroo, 25, 1.0f},   {S::Llama, 90, 0.9f},      {S::Capybara, 25, 1.0f},
+    };
+    for (const C& c : coats) {
+        SpeciesInfo& s = t[size_t(c.id)];
+        s.furLength = s.scaly || s.shell ? 0.0f : c.mm * 0.001f;
+        s.summerCoat = c.summer;
+    }
+}
+
 const std::array<SpeciesInfo, kSpeciesCount>& table()
 {
-    static const std::array<SpeciesInfo, kSpeciesCount> t = buildTable();
+    static const std::array<SpeciesInfo, kSpeciesCount> t = [] {
+        std::array<SpeciesInfo, kSpeciesCount> table = buildTable();
+        setCoats(table);
+        return table;
+    }();
     return t;
 }
 
 } // namespace
 
 const SpeciesInfo& species(SpeciesId id) { return table()[size_t(std::clamp(int(id), 0, kSpeciesCount - 1))]; }
+
+float coatShare(const SpeciesInfo& s, float winter)
+{
+    return s.summerCoat + (1.0f - s.summerCoat) * std::clamp(winter, 0.0f, 1.0f);
+}
 
 bool smallPrey(SpeciesId id)
 {

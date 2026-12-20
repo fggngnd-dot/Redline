@@ -55,7 +55,18 @@ enum class Material : uint32_t {
     Rock = 25,    // natural stone (boulders, crags, scree): its texture set projected from all three
                   // directions in the world (no UVs; for things that don't move), lichen-spotted,
                   // mossy on top by MeshInstance params.x (0..1). Colour multiplies it
+    // 26 is Ice (winter S5).
+    Fur = 27,     // an animal's coat: hairs grown in the shader in the coat's own surface coordinates
+                  // (uv, metres; u runs the way the hair lies, root to tip), layer = -1 - the fur's
+                  // length in millimetres (no texture). The mesh itself is the dense undercoat;
+                  // copies drawn with MeshInstance params.w flag 8192 are fur shells, pushed out
+                  // along the normal by params.x (0..1) of the length, showing only the hairs that
+                  // reach that high. Colour = the coat's
 };
+
+// Fur's length rides in Vertex::layer (see Material::Fur).
+inline float furLayer(float lengthMetres) { return -1.0f - float(int(lengthMetres * 1000.0f + 0.5f)); }
+inline float furLengthOf(float layer) { return layer < -1.0f ? (-layer - 1.0f) * 0.001f : 0.0f; }
 
 // One corner of a triangle. 52 bytes.
 struct Vertex {

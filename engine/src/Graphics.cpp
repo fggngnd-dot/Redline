@@ -290,7 +290,7 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
         // Horizon meshes (distant land, the skyline) are a thin band at this size: fog and sky stand in.
-        if (d.bones >= 0 || isGlassDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh) ||
+        if (d.bones >= 0 || isGlassDraw(d.params) || isFurShellDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh) ||
             d.hasProxy || d.shadowProxy)
             continue;
         const glm::vec3 size = d.bounds.max - d.bounds.min;
@@ -627,7 +627,7 @@ void Renderer::pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector
             continue;
         if (c == 0 ? d.shadowProxy : d.hasProxy)
             continue; // the nearest cascade gets the real mesh, the rest its stand-in
-        if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
+        if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFurShellDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
             continue;
         // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
         const glm::vec3 size = d.bounds.max - d.bounds.min;
