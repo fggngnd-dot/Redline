@@ -1,4 +1,5 @@
 #include "destruction/DestructionView.h"
+#include "destruction/Facades.h"
 #include "Surfaces.h"
 #include <cstdio>
 #include <cstdlib>
@@ -374,8 +375,9 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
 {
     drawFires(system, viewPos, time, out, lights);
     m_glass.draw(system.glass(), viewPos, out);
-    if (system.marks().version() != m_marksVersion) {
+    if (system.marks().version() != m_marksVersion || system.craters().version() != m_cratersVersion) {
         m_marksVersion = system.marks().version();
+        m_cratersVersion = system.craters().version();
         if (std::getenv("REDLINE_MARKS_LOG"))
             std::fprintf(stderr, "[marks] version %u: %zu marks, layer %d\n", m_marksVersion, system.marks().marks().size(), surfaces().blastMarks);
         m_marks.reset();
@@ -383,7 +385,7 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
         if (layer >= 0 && !system.marks().marks().empty()) {
             redline::MeshData md;
             m_marksOrigin = system.marks().marks().back().position;
-            BlastMarks::cards(system.marks().marks(), layer, m_marksOrigin, md);
+            BlastMarks::cards(system.marks().marks(), layer, m_marksOrigin, md, &system.craters().craters());
             m_marks = std::make_unique<redline::Mesh>(md);
             if (std::getenv("REDLINE_MARKS_LOG"))
                 std::fprintf(stderr, "[marks] %zu cards on layer %d at %.1f %.1f %.1f\n", system.marks().marks().size(), layer,
@@ -392,6 +394,29 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
     }
     if (m_marks)
         out.push_back({m_marks.get(), glm::mat3(1.0f), m_marksOrigin});
+    {
+        const auto& debris = system.facades().debris();
+        bool moving = false;
+        for (const FacadeDebris& d : debris)
+            moving = moving || !d.body.IsInvalid();
+        if (moving || system.facades().version() != m_facadeVersion) {
+            m_facadeVersion = system.facades().version();
+            redline::MeshData md;
+            const bool same = m_facadeDebris && m_facadeDebris->vertexCount() == debris.size() * 24;
+            if (!debris.empty()) {
+                debrisMesh(debris, same ? m_facadeDebrisOrigin : debris.front().position, md);
+                m_facadeDebrisOrigin = md.origin;
+            }
+            if (md.vertices.empty())
+                m_facadeDebris.reset();
+            else if (same && m_facadeDebris->vertexCount() == md.vertices.size())
+                m_facadeDebris->updateVertices(md.vertices, md.bounds);
+            else
+                m_facadeDebris = std::make_unique<redline::Mesh>(md, redline::MeshUsage::Dynamic);
+        }
+        if (m_facadeDebris)
+            out.push_back({m_facadeDebris.get(), glm::mat3(1.0f), m_facadeDebrisOrigin});
+    }
     // What stands and what has come to rest.
     std::set<const Structure*> seen;
     for (const LiveStructure& s : system.structures()) {

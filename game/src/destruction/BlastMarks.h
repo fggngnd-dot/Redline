@@ -19,6 +19,8 @@
 #include <functional>
 #include <vector>
 
+#include "World.h"
+
 namespace sandbox::destruction {
 
 enum class MarkKind : uint8_t { Scorch = 0, Spall = 1, Pocks = 2, Cracks = 3 };
@@ -55,7 +57,9 @@ public:
     static constexpr float kLife = 1800.0f; // seconds before they're cleaned / painted over (out of sight)
 
     // The decal cards for every mark, relative to `origin`.
-    static void cards(const std::vector<BlastMark>& marks, int layer, const glm::vec3& origin, redline::MeshData& out);
+    // Marks on the ground draped over any craters (none over the hole itself).
+    static void cards(const std::vector<BlastMark>& marks, int layer, const glm::vec3& origin, redline::MeshData& out,
+                      const std::vector<GroundCrater>* craters = nullptr);
 
 private:
     void add(const BlastMark& m);

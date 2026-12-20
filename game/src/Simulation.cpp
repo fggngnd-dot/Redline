@@ -1315,6 +1315,16 @@ void Simulation::lookAround(const SimInput& input)
         me.player = true;
         m_scratchObstacles.push_back(me);
     }
+    // Blast craters in the road: drivers go round them too.
+    if (m_destruction)
+        for (const destruction::CraterSystem::Hole& h : m_destruction->craters().roadHoles()) {
+            TrafficObstacle o;
+            o.position = h.centre;
+            o.halfLength = h.radius;
+            o.halfWidth = h.radius;
+            o.stalled = true;
+            m_scratchObstacles.push_back(o);
+        }
     // Lanes a city crew has coned off: drivers go round, as round a stalled car.
     for (const city::WorkZone& z : m_city->workZones()) {
         TrafficObstacle o;
@@ -2403,6 +2413,8 @@ void Simulation::stepPropKnocks()
         if (streetPropCollider(k.prop, lo, hi))
             m_destruction->ghostBoxes.push_back({lo - glm::vec3(0.03f, 0.0f, 0.03f), hi + glm::vec3(0.03f)});
     }
+    for (const auto& g : m_destruction->facades().ghostBoxes())
+        m_destruction->ghostBoxes.push_back(g);
     for (const destruction::PropKnockEvent& e : m_propKnocks->takeEvents())
         m_propKnockEvents.push_back(e);
 }
@@ -2556,6 +2568,7 @@ void Simulation::stepDestruction()
             }
         }
         m_destruction->carImpact(e.position, e.speed, mass, dir);
+        m_destruction->facades().impact(e.position, dir, 0.5f * mass * e.speed * e.speed); // through a shop front
         m_spans->carImpact(e.position, e.speed, mass, dir); // El columns
     }
     stepPropKnocks();
@@ -2604,6 +2617,81 @@ std::string Simulation::bringDownNearestHero(float reach)
         return {};
     forwardChunkRebuilds();
     return m_heroes->site(id)->name;
+}
+
+std::string Simulation::blowCraterAt(glm::vec2 p, float kg, int stage)
+{
+    if (!m_destruction)
+        return "no destruction";
+    m_collision->preload({p.x, 0.0f, p.y}, 40.0f);
+    const auto hit = m_physics->castRay({p.x, 400.0f, p.y}, {p.x, -40.0f, p.y}, true);
+    const float ground = hit.hit ? hit.point.y : 0.0f;
+    blastAt({p.x, ground + 0.1f, p.y}, 6.58f * std::cbrt(std::max(kg, 0.01f)), 14.0f, true);
+    const auto& all = m_destruction->craters().craters();
+    if (all.empty())
+        return "no crater";
+    if (stage > 0)
+        m_destruction->craters().forceStage(GroundCrater::Stage(std::clamp(stage, 0, 3)));
+    forwardChunkRebuilds();
+    const GroundCrater& c = all.back();
+    char line[160];
+    std::snprintf(line, sizeof line, "%.1f m across, %.2f m deep at %.1f %.1f (%s)", c.radius * 2.0f, c.depth, c.centre.x, c.centre.y,
+                  c.soil ? "soil" : "pavement");
+    return line;
+}
+
+std::string Simulation::blowFacadeNear(float kg, float reach, glm::vec3* charge, glm::vec3* facing)
+{
+    if (!m_destruction)
+        return "no destruction";
+    const World& w = *m_world;
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const float kerb = w.settings().kerbHeight;
+    float best = reach;
+    FacadeBay pick{};
+    bool found = false;
+    std::vector<FacadeBay> bays;
+    for (int bz = w.blockZ(me.z - reach); bz <= w.blockZ(me.z + reach); ++bz)
+        for (int bx = w.blockX(me.x - reach); bx <= w.blockX(me.x + reach); ++bx) {
+            if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide() || w.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const BlockPlan plan = w.planBlock(bx, bz);
+            glm::vec2 lo{1e9f}, hi{-1e9f};
+            for (const Lot& q : plan.lots)
+                lo = glm::min(lo, glm::vec2(q.x0, q.z0)), hi = glm::max(hi, glm::vec2(q.x1, q.z1));
+            for (const Lot& lot : plan.lots) {
+                if (lot.house || lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || breakableBuilding(plan, lot, 0.0f, nullptr))
+                    continue;
+                bays.clear();
+                facadeBays(plan, lot, kerb, bays);
+                if (bays.size() < 40)
+                    continue; // something tall
+                for (const FacadeBay& b : bays) {
+                    if (b.floor != 1)
+                        continue;
+                    const glm::vec3 out = b.centre + b.normal * 6.0f;
+                    if (!(out.x < lo.x - 1.0f || out.x > hi.x + 1.0f || out.z < lo.y - 1.0f || out.z > hi.y + 1.0f))
+                        continue; // faces a neighbour or a yard
+                    const float d = glm::length(glm::vec2(out.x - me.x, out.z - me.z));
+                    if (d < best)
+                        best = d, pick = b, found = true;
+                }
+            }
+        }
+    if (!found)
+        return "";
+    const glm::vec3 at = glm::vec3(pick.centre.x, kerb + 0.6f, pick.centre.z) + pick.normal * 5.0f;
+    m_collision->preload(at, 60.0f);
+    blastAt(at, 6.58f * std::cbrt(std::max(kg, 0.01f)), 14.0f, true);
+    forwardChunkRebuilds();
+    if (charge)
+        *charge = at;
+    if (facing)
+        *facing = pick.normal;
+    char line[200];
+    std::snprintf(line, sizeof line, "%.0f kg at %.1f %.1f %.1f in front of a %s face (out %.2f %.2f): %zu bays out", kg, at.x, at.y, at.z,
+                  pick.glass ? "curtain-wall" : "masonry", pick.normal.x, pick.normal.z, m_destruction->facades().wounds().size());
+    return line;
 }
 
 std::string Simulation::bringDownNearestSpan(float reach, bool bridge)
@@ -3925,6 +4013,11 @@ void Simulation::stepConstruction()
     const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
     m_construction->keepCityBusy(me, m_body->clock());
     m_construction->step(m_body->clock());
+    if (m_destruction) {
+        m_destruction->craters().step(m_body->clock(), me); // coned, plated, patched; grass back
+        m_destruction->facades().upkeep(m_body->clock(), me); // boarded up, then rebuilt
+        forwardChunkRebuilds();
+    }
 
     using construction::SiteKind;
     using construction::Stage;

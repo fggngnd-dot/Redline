@@ -46,6 +46,9 @@
 #include "destruction/HeroView.h"
 #include "destruction/PropKnocks.h"
 #include "destruction/Spans.h"
+#include "destruction/Craters.h"
+#include "destruction/Facades.h"
+#include "Grass.h"
 #include "GroundMeshes.h"
 #include "Streets.h"
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -1973,6 +1976,394 @@ int main()
             check(outAt > 0.0f, "the fire is out", outAt);
             check(g.health() > 99.0f, "25 m off, the player isn't burned", g.health());
         }
+    }
+
+
+    // Craters in the ground under big high-explosive charges.
+    {
+        std::printf("Craters:\n");
+        // Sizes against field data (Ambrosini et al. 2002; the Murrah building's truck bomb).
+        const CraterSize okc = craterSize(1500.0f, 0.5f, true);
+        std::printf("    1.5 t on soil: %.1f m across, %.2f m deep\n", okc.radius * 2.0f, okc.depth);
+        check(okc.radius * 2.0f > 7.5f && okc.radius * 2.0f < 10.5f, "a 1.5 t truck bomb: a crater ~9 m across", okc.radius * 2.0f);
+        check(okc.depth > 1.8f && okc.depth < 3.0f, "and ~2.4 m deep", okc.depth);
+        check(craterSize(0.25f, 0.05f, false).radius == 0.0f, "a grenade only marks a street", craterSize(0.25f, 0.05f, false).radius);
+        check(craterSize(1.3f, 0.0f, true).radius > 0.3f, "a sticky bomb scoops out a lawn", craterSize(1.3f, 0.0f, true).radius);
+        const CraterSize car = craterSize(20.0f, 0.6f, false);
+        check(car.radius * 2.0f > 1.1f && car.radius * 2.0f < 1.7f, "a 20 kg car bomb opens the road ~1.4 m", car.radius * 2.0f);
+        check(craterSize(20.0f, 4.5f, false).radius == 0.0f, "the same charge up on a balcony: no crater", craterSize(20.0f, 4.5f, false).radius);
+
+        // A street (not a bridge, not under the El) near the middle of town.
+        const int nb = w.blocksPerSide();
+        glm::vec2 street{0.0f}, field{0.0f};
+        bool haveStreet = false, haveField = false;
+        for (int r = 0; r < nb / 2 && (!haveStreet || !haveField); ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 1 || bz < 1)
+                        continue;
+                    const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch();
+                    if (!haveStreet && w.roadX(bx, bz) == RoadKind::Street && !w.elX(bx, bz) && w.blockKind(bx, bz) == BlockKind::Urban &&
+                        std::abs(groundAt(w, c + glm::vec2(39.0f, 7.0f))) < 0.05f) {
+                        street = c + glm::vec2(w.roadWidth() + 32.0f, w.roadWidth() * 0.5f);
+                        haveStreet = true;
+                    }
+                    if (!haveField && w.blockKind(bx, bz) == BlockKind::Rural && r > 6) {
+                        const glm::vec2 p = c + glm::vec2(w.pitch() * 0.55f);
+                        if (groundAt(w, p) > 1.0f && groundAt(w, p) < 60.0f) {
+                            field = p;
+                            haveField = true;
+                        }
+                    }
+                }
+        check(haveStreet, "found a street", double(haveStreet));
+        check(haveField, "and a field", double(haveField));
+        if (haveStreet) {
+            Simulation cs(world);
+            cs.trafficEnabled = false;
+            cs.pedestriansEnabled = false;
+            cs.dropPlayerAt(street.x, street.y - 70.0f, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                cs.update(idle, Simulation::kStep);
+            const std::string what = cs.blowCraterAt(street, 50.0f, 0);
+            std::printf("    50 kg in the street: %s\n", what.c_str());
+            CraterSystem& cr = cs.destruction().craters();
+            check(cr.craters().size() == 1 && !cr.craters()[0].soil, "a 50 kg charge blows a crater in the street", double(cr.craters().size()));
+            if (cr.craters().size() == 1) {
+                const GroundCrater c = cr.craters()[0];
+                check(cr.roadHoles().size() == 1, "traffic sees the hole and goes round", double(cr.roadHoles().size()));
+                const float cs0 = w.chunkSize();
+                const int cx = int(std::floor((c.centre.x - w.origin().x) / cs0)), cz = int(std::floor((c.centre.y - w.origin().y) / cs0));
+                auto lowestNear = [&](const redline::MeshData& m, float within, int* flatAtTop) {
+                    float low = 1e30f;
+                    for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+                        const glm::vec3 a = m.vertices[m.indices[t]].position + m.origin, b = m.vertices[m.indices[t + 1]].position + m.origin,
+                                        d = m.vertices[m.indices[t + 2]].position + m.origin;
+                        const glm::vec3 mid = (a + b + d) / 3.0f;
+                        if (glm::length(glm::vec2(mid.x, mid.z) - c.centre) > within)
+                            continue;
+                        low = std::min(low, mid.y);
+                        if (flatAtTop && std::min({a.y, b.y, d.y}) > c.surfaceY - 0.02f && std::max({a.y, b.y, d.y}) < c.surfaceY + 0.05f)
+                            ++*flatAtTop;
+                    }
+                    return low;
+                };
+                int flat = 0;
+                const redline::MeshData mesh = buildChunk(w, cx, cz, LayerDetailed);
+                const float low = lowestNear(mesh, c.radius * 0.3f, &flat);
+                std::printf("    the ground there now: %.2f m below the street (crater %.2f deep)\n", c.surfaceY - low, c.depth);
+                check(c.surfaceY - low > c.depth * 0.7f, "the drawn ground goes down into the hole", c.surfaceY - low);
+                check(flat == 0, "and no street is left lying across it", double(flat));
+                const redline::MeshData solid = buildChunkCollision(w, cx, cz);
+                check(c.surfaceY - lowestNear(solid, c.radius * 0.3f, nullptr) > c.depth * 0.7f, "the solid ground too", 0.0);
+                // Watertight: rays all round the cut land on ground.
+                for (int i = 0; i < 120; ++i)
+                    cs.update(idle, Simulation::kStep);
+                int misses = 0;
+                float bottom = 0.0f;
+                for (int k = 0; k < 64; ++k) {
+                    const float a = float(k) * 0.3927f + 0.13f, rr = craterReach(c) * (0.85f + 0.3f * float(k % 4) / 3.0f);
+                    const glm::vec2 q = c.centre + rr * glm::vec2(std::cos(a), std::sin(a));
+                    const auto h = cs.physics().castRay({q.x, c.surfaceY + 3.0f, q.y}, {q.x, c.surfaceY - 3.0f, q.y}, true);
+                    misses += h.hit ? 0 : 1;
+                    if (!h.hit)
+                        std::printf("    (no ground at %.2f %.2f, %.2f m out)\n", q.x, q.y, rr);
+                }
+                const auto mid = cs.physics().castRay({c.centre.x, c.surfaceY + 3.0f, c.centre.y}, {c.centre.x, c.surfaceY - 4.0f, c.centre.y}, true);
+                bottom = mid.hit ? c.surfaceY - mid.point.y : -1.0f;
+                check(misses == 0, "no gaps round the cut (64 rays land on ground)", double(misses));
+                check(bottom > c.depth * 0.7f, "a ray down the middle finds the bottom", bottom);
+                // A crate dropped in rolls to the bottom.
+                {
+                    JPH::BodyCreationSettings bs(new JPH::BoxShape(JPH::Vec3(0.15f, 0.15f, 0.15f)), JPH::RVec3(c.centre.x + c.radius * 0.4f, c.surfaceY + 1.0f, c.centre.y),
+                                                 JPH::Quat::sIdentity(), JPH::EMotionType::Dynamic, redline::physics::Layers::Moving);
+                    JPH::BodyInterface& bi = cs.physics().bodies();
+                    const JPH::BodyID box = bi.CreateAndAddBody(bs, JPH::EActivation::Activate);
+                    for (int i = 0; i < 240; ++i)
+                        cs.update(idle, Simulation::kStep);
+                    const float y = float(bi.GetPosition(box).GetY());
+                    std::printf("    a crate dropped in lies %.2f m below the street\n", c.surfaceY - y);
+                    check(y < c.surfaceY - c.depth * 0.3f, "a crate dropped in ends up in the hole", c.surfaceY - y);
+                    bi.RemoveBody(box);
+                    bi.DestroyBody(box);
+                }
+                // The city's response, stage by stage, once nobody's standing over it.
+                const glm::vec3 away{c.centre.x + 500.0f, 0.0f, c.centre.y};
+                const double t0 = cs.body().clock();
+                cr.step(t0, away);
+                cr.step(t0 + CraterSystem::kConedHours + 0.1, away);
+                check(cr.craters()[0].stage == GroundCrater::Stage::Coned, "coned off within the hour", double(int(cr.craters()[0].stage)));
+                cr.step(t0 + CraterSystem::kPlatedHours + 0.1, away);
+                check(cr.craters()[0].stage == GroundCrater::Stage::Plated, "then plated over", double(int(cr.craters()[0].stage)));
+                check(cr.roadHoles().empty(), "and open to traffic again", double(cr.roadHoles().size()));
+                {
+                    const redline::MeshData m = buildChunkCollision(w, cx, cz);
+                    int plate = 0;
+                    for (const redline::Vertex& v : m.vertices) {
+                        const glm::vec3 p = v.position + m.origin;
+                        if (int(v.material + 0.5f) == int(redline::Material::Concrete) && v.layer < 0.0f &&
+                            glm::length(glm::vec2(p.x, p.z) - c.centre) < c.radius * 3.0f && p.y > c.surfaceY + 0.035f && p.y < c.surfaceY + 0.06f)
+                            ++plate;
+                    }
+                    check(plate >= 8, "steel road plates over the hole carry the cars", double(plate));
+                }
+                cr.step(t0 + CraterSystem::kPatchedHours + 0.1, away);
+                check(cr.craters()[0].stage == GroundCrater::Stage::Patched, "then patched", double(int(cr.craters()[0].stage)));
+                {
+                    const redline::MeshData m = buildChunk(w, cx, cz, LayerDetailed);
+                    const float l = lowestNear(m, c.radius * 0.3f, nullptr);
+                    check(std::abs(l - c.surfaceY) < 0.03f, "the patch is flush with the street", l - c.surfaceY);
+                }
+                // Saved and loaded.
+                std::ostringstream out;
+                cs.destruction().save(out);
+                CraterSystem back(world);
+                std::istringstream in(out.str());
+                std::string line;
+                int lines = 0;
+                while (std::getline(in, line))
+                    lines += back.loadLine(line) && line.rfind("crater", 0) == 0 ? 1 : 0;
+                check(lines == 1 && back.craters().size() == 1 && std::abs(back.craters()[0].radius - c.radius) < 1e-3f &&
+                          back.craters()[0].stage == GroundCrater::Stage::Patched,
+                      "saved and loaded", double(lines));
+                // A second charge in the patched hole opens a bigger one.
+                cs.blowCraterAt(street + glm::vec2(0.4f, 0.0f), 50.0f, 0);
+                check(cr.craters().size() == 1 && cr.craters()[0].radius > c.radius && cr.craters()[0].stage == GroundCrater::Stage::Open,
+                      "a second charge in the same spot makes one bigger hole", cr.craters().empty() ? 0.0 : cr.craters()[0].radius);
+                back.clear();
+                world->setCraters(cr.craters());
+            }
+        }
+        if (haveField) {
+            Simulation fs(world);
+            fs.trafficEnabled = false;
+            fs.pedestriansEnabled = false;
+            fs.dropPlayerAt(field.x, field.y - 40.0f, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                fs.update(idle, Simulation::kStep);
+            // Open ground: what's solid there is the terrain itself (not a barn, a rock or a tree).
+            bool open = false;
+            for (int k = 0; k < 64 && !open; ++k) {
+                const glm::vec2 q = field + glm::vec2(float(k % 8) - 3.5f, float(k / 8) - 3.5f) * 4.0f;
+                const auto h = fs.physics().castRay({q.x, groundAt(w, q) + 30.0f, q.y}, {q.x, groundAt(w, q) - 5.0f, q.y}, true);
+                if (h.hit && h.normal.y > 0.93f && std::abs(h.point.y - groundAt(w, q)) < 0.2f) {
+                    field = q;
+                    open = true;
+                }
+            }
+            check(open, "open ground in the field", double(open));
+            const std::string what = fs.blowCraterAt(field, 20.0f, 0);
+            std::printf("    20 kg in a field: %s\n", what.c_str());
+            const auto& all = fs.destruction().craters().craters();
+            check(all.size() == 1 && all[0].soil, "a charge in a field digs into the soil", double(all.size()));
+            if (all.size() == 1) {
+                const GroundCrater c = all[0];
+                check(c.radius > craterSize(20.0f, 0.1f, false).radius * 1.4f, "soil gives a bigger hole than pavement", c.radius);
+                const int gx = int(std::floor((c.centre.x - w.origin().x) / GrassField::kCell)),
+                          gz = int(std::floor((c.centre.y - w.origin().y) / GrassField::kCell));
+                int tufts = 0;
+                for (int dz = -1; dz <= 1; ++dz)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const redline::MeshData g = grassCell(w, gx + dx, gz + dz, false);
+                        for (const redline::Vertex& v : g.vertices)
+                            tufts += glm::length(glm::vec2(v.position.x, v.position.z) - c.centre) < c.radius * 0.9f ? 1 : 0;
+                    }
+                check(tufts == 0, "no grass in the fresh hole", double(tufts));
+                const glm::vec3 away{c.centre.x + 500.0f, 0.0f, c.centre.y};
+                fs.destruction().craters().step(fs.body().clock() + 340.0, away);
+                check(all[0].stage == GroundCrater::Stage::Patched, "two weeks on the grass has grown back in", double(int(all[0].stage)));
+            }
+        }
+        check(!world->anyCraters(), "a finished game leaves the world's ground as it was", double(world->anyCraters()));
+    }
+
+    {
+        std::printf("Facades:\n");
+        // A framed building facing a street near the middle of town: its bays, nearest the street.
+        const int nb = w.blocksPerSide();
+        const float kerb = w.settings().kerbHeight;
+        BlockPlan plan;
+        Lot lot{};
+        std::vector<FacadeBay> bays;
+        FacadeBay target{};
+        bool found = false;
+        for (int r = 0; r < nb / 2 && !found; ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r && !found; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r && !found; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || w.blockKind(bx, bz) != BlockKind::Urban)
+                        continue;
+                    const BlockPlan p = w.planBlock(bx, bz);
+                    for (const Lot& l : p.lots) {
+                        if (l.house || l.place != PlaceId::None || l.utility || breakableBuilding(p, l, 0.0f, nullptr))
+                            continue;
+                        std::vector<FacadeBay> b;
+                        facadeBays(p, l, kerb, b);
+                        if (b.size() < 24)
+                            continue;
+                        // A first-floor bay (not the shop below) on a face with nothing in front for 10 m.
+                        for (const FacadeBay& f : b) {
+                            if (f.floor != 1 || f.glass)
+                                continue;
+                            const glm::vec3 out = f.centre + f.normal * 6.0f;
+                            glm::vec2 lo{1e9f}, hi{-1e9f};
+                            for (const Lot& q : p.lots)
+                                lo = glm::min(lo, glm::vec2(q.x0, q.z0)), hi = glm::max(hi, glm::vec2(q.x1, q.z1));
+                            // Out past the block's own lots: the sidewalk and the street.
+                            const bool street = out.x < lo.x - 1.0f || out.x > hi.x + 1.0f || out.z < lo.y - 1.0f || out.z > hi.y + 1.0f;
+                            if (!street || std::abs(groundAt(w, {out.x, out.z})) > 0.3f)
+                                continue;
+                            plan = p, lot = l, bays = b, target = f, found = true;
+                            break;
+                        }
+                        if (found)
+                            break;
+                    }
+                }
+        check(found, "found a framed building on a street", double(found));
+        if (found) {
+            std::printf("    lot %llu: %zu bays; target bay %d at %.1f %.1f %.1f (%s)\n", (unsigned long long)lot.seed, bays.size(), target.pane,
+                        target.centre.x, target.centre.y, target.centre.z, target.shop ? "shop" : "masonry");
+            Simulation fs(world);
+            fs.trafficEnabled = false;
+            fs.pedestriansEnabled = false;
+            const glm::vec3 standOff = target.centre + target.normal * 60.0f;
+            fs.dropPlayerAt(standOff.x, standOff.z, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 60; ++i)
+                fs.update(idle, Simulation::kStep);
+            FacadeDamage& fd = fs.destruction().facades();
+            // A 100 kg car bomb at the kerb, 5 m out from the face, under the first-floor bay.
+            const glm::vec3 charge = glm::vec3(target.centre.x, kerb + 0.6f, target.centre.z) + target.normal * 5.0f;
+            fs.blastAt(charge, 6.58f * std::cbrt(100.0f), 14.0f, true);
+            const std::vector<FacadeWound> wounds = fd.wounds();
+            std::printf("    100 kg at the kerb: %zu bays out\n", wounds.size());
+            check(wounds.size() >= 6, "a 100 kg car bomb takes out a run of bays", double(wounds.size()));
+            bool hitTarget = false;
+            int behind = 0, slabs = 0, high = 0;
+            for (const FacadeWound& wd : wounds) {
+                hitTarget = hitTarget || (wd.lot == lot.seed && wd.pane == target.pane);
+                behind += glm::dot(charge - wd.centre, wd.normal) < 0.0f ? 1 : 0;
+                slabs += wd.slab ? 1 : 0;
+                high += wd.y0 > 15.0f ? 1 : 0;
+            }
+            check(hitTarget, "including the bay right over it", double(hitTarget));
+            check(behind == 0, "no bay on a face turned away goes", double(behind));
+            check(high == 0, "masonry five floors up holds", double(high));
+            std::printf("    %d with the floor above blown through\n", slabs);
+            // The glass in them is gone, not boarded later.
+            int gone = 0, goneWanted = 0;
+            for (const auto& kv : fs.destruction().glass().lots())
+                for (const FacadeWound& wd : wounds)
+                    if (kv.first == wd.lot && size_t(wd.pane) < kv.second->state.size()) {
+                        ++goneWanted;
+                        gone += kv.second->state[size_t(wd.pane)] == PaneState::Gone ? 1 : 0;
+                    }
+            check(goneWanted > 0 && gone == goneWanted, "their windows are gone with them", double(gone));
+            // The chunk: the wall cut, the room drawn.
+            const FacadeWound tw = *std::find_if(wounds.begin(), wounds.end(), [&](const FacadeWound& wd) { return wd.lot == lot.seed && wd.pane == target.pane; });
+            const float cs0 = w.chunkSize();
+            const int cx = int(std::floor((tw.centre.x - w.origin().x) / cs0)), cz = int(std::floor((tw.centre.z - w.origin().y) / cs0));
+            const redline::MeshData mesh = buildChunk(w, cx, cz, LayerDetailed);
+            int inHole = 0, roomBack = 0;
+            for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+                const glm::vec3 a = mesh.vertices[mesh.indices[t]].position + mesh.origin, b = mesh.vertices[mesh.indices[t + 1]].position + mesh.origin,
+                                d = mesh.vertices[mesh.indices[t + 2]].position + mesh.origin;
+                const glm::vec3 mid = (a + b + d) / 3.0f, rel = mid - tw.centre;
+                const float out = glm::dot(rel, tw.normal), along = glm::dot(rel, tw.right);
+                // Anything left across the middle of the opening, in the wall's plane.
+                if (std::abs(out) < 0.05f && std::abs(along) < tw.halfWidth * 0.5f && mid.y > tw.y0 + 0.6f && mid.y < tw.y1 - 0.6f &&
+                    std::abs(glm::dot(mesh.vertices[mesh.indices[t]].normal, tw.normal)) > 0.9f)
+                    ++inHole;
+                if (out < -tw.depth + 0.3f && out > -tw.depth - 0.3f && std::abs(along) < tw.halfWidth && mid.y > tw.y0 && mid.y < tw.y1)
+                    ++roomBack;
+            }
+            check(inHole == 0, "no wall left across the opening", double(inHole));
+            check(roomBack > 0, "the room's back wall is drawn", double(roomBack));
+            for (int i = 0; i < 150; ++i)
+                fs.update(idle, Simulation::kStep);
+            const glm::vec3 eye = tw.centre + tw.normal * 3.0f;
+            const auto through = fs.physics().castRay(eye, tw.centre - tw.normal * (tw.depth + 2.0f), true);
+            const float reach = through.hit ? glm::dot(eye - through.point, tw.normal) : 99.0f;
+            std::printf("    a ray in through the hole stops %.2f m in from the street\n", reach);
+            check(through.hit && reach > tw.depth + 2.0f, "you can walk in through the hole, to the room's back wall", reach);
+            // The pier between it and the next bay along (the frame's column line).
+            float next = 1e9f;
+            for (const FacadeBay& f : bays)
+                if (f.floor == target.floor && glm::dot(f.normal, target.normal) > 0.99f && f.pane != target.pane) {
+                    const float along = glm::dot(f.centre - target.centre, target.right);
+                    if (along > 0.1f && along < next && std::abs(glm::dot(f.centre - target.centre, target.normal)) < 0.2f)
+                        next = along;
+                }
+            const float pierAt = next < 1e8f ? next * 0.5f : tw.halfWidth + 0.35f;
+            const glm::vec3 pier = tw.centre + tw.right * pierAt;
+            std::printf("    the pier: %.2f m along (bay half width %.2f)\n", pierAt, tw.halfWidth);
+            const auto wall = fs.physics().castRay(pier + tw.normal * 3.0f, pier - tw.normal * 1.0f, true);
+            check(wall.hit && wall.fraction < 0.8f, "the pier beside it still stands", double(wall.fraction));
+            const glm::vec3 floorAt = tw.centre - tw.normal * (tw.depth * 0.5f);
+            const auto floor = fs.physics().castRay(floorAt + glm::vec3(0, 1.0f, 0), floorAt - glm::vec3(0, 2.0f, 0), true);
+            check(floor.hit && std::abs(floor.point.y - tw.y0) < 0.3f, "and its floor holds you", floor.hit ? floor.point.y - tw.y0 : -9.0);
+            // Debris: thrown, landed, at rest.
+            for (int i = 0; i < 1600; ++i)
+                fs.update(idle, Simulation::kStep);
+            const auto& debris = fd.debris();
+            int moving = 0;
+            for (const FacadeDebris& d : debris)
+                moving += d.body.IsInvalid() ? 0 : 1;
+            check(!debris.empty() && moving == 0, "lumps of wall come down and lie in the street", double(debris.size()));
+            float lowest = 1e9f;
+            for (const FacadeDebris& d : debris)
+                lowest = std::min(lowest, d.position.y);
+            check(lowest < kerb + 0.6f, "on the ground", lowest);
+            // Save and load.
+            std::stringstream saved;
+            fd.save(saved);
+            fd.clear();
+            check(fd.wounds().empty() && !world->anyWounds(), "clear puts the walls back", double(fd.wounds().size()));
+            std::string line;
+            while (std::getline(saved, line))
+                fd.loadLine(line);
+            check(fd.wounds().size() == wounds.size(), "a saved game keeps every hole", double(fd.wounds().size()));
+            check(std::abs(fd.wounds()[0].centre.x - wounds[0].centre.x) < 0.01f && fd.wounds()[0].pane == wounds[0].pane, "in the same place",
+                  fd.wounds()[0].centre.x);
+            // Boarded up, then rebuilt, out of sight.
+            const glm::vec3 away = tw.centre + glm::vec3(600.0f, 0.0f, 0.0f);
+            const double t0 = fs.body().clock();
+            fd.upkeep(t0, away);
+            fd.upkeep(t0 + 9.0, away);
+            int boarded = 0;
+            for (const FacadeWound& wd : fd.wounds())
+                boarded += wd.stage == FacadeWound::Stage::Boarded ? 1 : 0;
+            check(boarded == int(fd.wounds().size()), "boarded up overnight", double(boarded));
+            fd.upkeep(t0 + 140.0, away);
+            check(fd.wounds().empty(), "rebuilt within a week", double(fd.wounds().size()));
+            int stillGone = 0;
+            for (const auto& kv : fs.destruction().glass().lots())
+                for (PaneState st : kv.second->state)
+                    stillGone += st == PaneState::Gone ? 1 : 0;
+            check(stillGone == 0, "with new windows in", double(stillGone));
+            // A car through a shop front.
+            const FacadeBay* shopBay = nullptr;
+            for (const FacadeBay& f : bays)
+                if (f.shop && f.floor == 0) {
+                    shopBay = &f;
+                    break;
+                }
+            if (shopBay) {
+                const glm::vec3 at = shopBay->centre + shopBay->normal * 0.5f + glm::vec3(0.0f, kerb + 0.5f - shopBay->centre.y, 0.0f);
+                check(fd.impact(at, -shopBay->normal, 0.5f * 1500.0f * 4.0f * 4.0f) == 0, "a car nosing in at 15 km/h: just glass", 0.0);
+                check(fd.impact(at, -shopBay->normal, 0.5f * 1500.0f * 12.0f * 12.0f) == 1, "at 43 km/h it goes through the shop front",
+                      double(fd.wounds().size()));
+                check(fd.impact(at + shopBay->right * 0.1f, shopBay->right, 0.5f * 1500.0f * 20.0f * 20.0f) == 0, "a scrape along it doesn't", 0.0);
+            }
+            // The tower next door isn't touched by a grenade.
+            fd.clear();
+            fs.blastAt(charge, 6.58f * std::cbrt(0.25f), 14.0f, true);
+            check(fd.wounds().empty(), "a grenade in the street leaves the walls up", double(fd.wounds().size()));
+            fd.clear();
+        }
+        check(!world->anyWounds(), "a finished game leaves the buildings whole", double(world->anyWounds()));
     }
 
     reactorChecks(world);

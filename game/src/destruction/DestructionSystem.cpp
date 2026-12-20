@@ -1,6 +1,7 @@
 #include "destruction/DestructionSystem.h"
 #include "destruction/Blast.h"
 
+#include "GroundMeshes.h"
 #include "Pedestrians.h"
 #include "Random.h"
 #include "WorldMeshes.h"
@@ -41,8 +42,12 @@ glm::vec3 referenceOf(const StructureSpec& s) { return {s.lo.x, s.baseY, s.lo.y}
 } // namespace
 
 DestructionSystem::DestructionSystem(redline::physics::PhysicsWorld& physics, std::shared_ptr<const World> world)
-    : m_physics(physics), m_world(std::move(world)), m_glass(std::make_unique<GlassSystem>(m_world))
+    : m_physics(physics), m_world(std::move(world)), m_glass(std::make_unique<GlassSystem>(m_world)),
+      m_craters(std::make_unique<CraterSystem>(m_world)), m_facades(std::make_unique<FacadeDamage>(physics, m_world))
 {
+    // Breakable buildings come apart their own way; framed ones lose bays.
+    m_facades->skipLot = [](const BlockPlan& plan, const Lot& lot) { return lotRemoved(lot.seed) || breakableBuilding(plan, lot, 0.0f, nullptr); };
+    m_facades->paneGone = [this](uint64_t lot, const glm::vec3& inside, int pane, bool gone) { m_glass->setGone(lot, inside, pane, gone); };
     m_physics.allowContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& point) { return allowContact(a, b, point); };
 }
 
@@ -50,6 +55,8 @@ DestructionSystem::~DestructionSystem()
 {
     m_physics.allowContact = nullptr;
     clear(false);
+    if (!m_craters->craters().empty())
+        m_world->setCraters({}); // the world outlives this game (tests run several)
 }
 
 void DestructionSystem::markDebris(JPH::BodyID id, bool debris)
@@ -133,6 +140,8 @@ void DestructionSystem::clear(bool rebuild)
         m_live.clear(), m_fireSince.clear();
         m_glass->clear();
         m_marks.clear();
+        m_craters->clear();
+        m_facades->clear();
     }
     refreshZones();
 }
@@ -226,7 +235,62 @@ void DestructionSystem::requestRebuild(const LiveStructure& s)
             m_rebuilds.push_back({x, z});
 }
 
-std::vector<redline::ChunkCoord> DestructionSystem::takeChunkRebuilds() { return std::exchange(m_rebuilds, {}); }
+std::vector<redline::ChunkCoord> DestructionSystem::takeChunkRebuilds()
+{
+    for (const redline::ChunkCoord& c : m_facades->takeChunkRebuilds())
+        if (std::find(m_rebuilds.begin(), m_rebuilds.end(), c) == m_rebuilds.end())
+            m_rebuilds.push_back(c);
+    for (const redline::ChunkCoord& c : m_craters->takeChunkRebuilds())
+        if (std::find(m_rebuilds.begin(), m_rebuilds.end(), c) == m_rebuilds.end())
+            m_rebuilds.push_back(c);
+    return std::exchange(m_rebuilds, {});
+}
+
+namespace {
+// Natural ground (a field, a park, the verge of a country road) rather than
+// pavement (streets, sidewalks, lots in town).
+bool soilAt(const World& w, glm::vec2 p)
+{
+    const int bx = w.blockX(p.x), bz = w.blockZ(p.y);
+    const glm::vec2 local = p - (w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch());
+    const float rw = w.roadWidth();
+    if (local.x < rw || local.y < rw) {
+        const RoadKind k = local.x < rw && local.y < rw ? w.intersectionKind(bx, bz) : local.y < rw ? w.roadX(bx, bz) : w.roadZ(bx, bz);
+        return k == RoadKind::None;
+    }
+    if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide())
+        return true;
+    const BlockKind kind = w.blockKind(bx, bz);
+    return kind != BlockKind::Urban && kind != BlockKind::Landmark;
+}
+} // namespace
+
+void DestructionSystem::blowCrater(const glm::vec3& centre, float tntKg)
+{
+    // What's straight under the charge: only the ground itself craters (not a
+    // roof, a bridge deck or the El).
+    const redline::physics::RayHit hit = m_physics.castRay(centre + glm::vec3(0.0f, 0.4f, 0.0f), centre - glm::vec3(0.0f, 3.0f, 0.0f), true);
+    if (!hit.hit || hit.normal.y < 0.75f) {
+        if (std::getenv("REDLINE_CRATER_LOG"))
+            std::printf("crater: no ground under %.1f %.1f %.1f (hit %d, normal %.2f)\n", centre.x, centre.y, centre.z, int(hit.hit), hit.normal.y);
+        return;
+    }
+    const World& w = *m_world;
+    const glm::vec2 p{hit.point.x, hit.point.z};
+    if (std::abs(hit.point.y - groundAt(w, p)) > w.settings().kerbHeight + 0.3f) {
+        if (std::getenv("REDLINE_CRATER_LOG"))
+            std::printf("crater: not the ground at %.1f %.1f (hit %.2f, ground %.2f)\n", p.x, p.y, hit.point.y, groundAt(w, p));
+        return;
+    }
+    const float height = std::max(0.0f, centre.y - hit.point.y);
+    const GroundCrater* c = m_craters->blast(hit.point, tntKg, height, soilAt(w, p));
+    if (!c)
+        return;
+    char line[160];
+    std::snprintf(line, sizeof line, "Destruction: a %.1f kg charge blew a crater %.1f m across, %.2f m deep (%s)", tntKg,
+                  c->radius * 2.0f, c->depth, c->soil ? "soil" : "pavement");
+    redline::log::info(line);
+}
 std::vector<DestructionEvent> DestructionSystem::takeEvents() { return std::exchange(m_events, {}); }
 
 int DestructionSystem::wake(int bx, int bz, int lotIndex, const Lot& lot)
@@ -489,6 +553,9 @@ void DestructionSystem::blastCharge(const glm::vec3& centre, float tntKg, float 
         return;
     const glm::vec2 p{centre.x, centre.z};
     m_glass->blast(centre, glassKg < 0.0f ? tntKg : glassKg);
+    const bool highExplosive = glassKg < 0.0f || glassKg >= tntKg;
+    // Framed buildings lose the bays facing it (a fuel blast's slow push: about a sixth as hard).
+    m_facades->blast(centre, highExplosive ? tntKg : tntKg * 0.16f);
     // Marks on whatever's round it, cast before anything wakes (waking takes
     // the chunk's collision away until it's rebuilt), then cleared off the
     // buildings now coming apart.
@@ -498,12 +565,14 @@ void DestructionSystem::blastCharge(const glm::vec3& centre, float tntKg, float 
             if (q.x > sp.lo.x - 0.6f && q.x < sp.hi.x + 0.6f && q.z > sp.lo.y - 0.6f && q.z < sp.hi.y + 0.6f && q.y > sp.baseY - 0.2f)
                 return true;
         }
-        return false;
+        return m_facades->inHole(q); // (no soot on a wall that's gone)
     };
     m_marks.blast(centre, tntKg, glassKg < 0.0f || glassKg >= tntKg,
                   [this](const glm::vec3& a, const glm::vec3& b) { return m_physics.castRay(a, b, true); });
     wakeByBlast(centre, tntKg);
     m_marks.prune();
+    if (glassKg < 0.0f || glassKg >= tntKg)
+        blowCrater(centre, tntKg); // high explosive (a fuel fireball pushes, it doesn't dig)
     const float reach = rangeForKpa(tntKg, kPlasterCracks);
     // Close enough to a charge of some size, the fireball gets inside.
     const float igniteReach = tntKg >= 0.5f ? rangeForKpa(tntKg, kIgniteKpa) : 0.0f;
@@ -869,6 +938,10 @@ void DestructionSystem::step(float dt, PedestrianSystem* people, const glm::vec3
 {
     m_glass->step(dt, playerPos);
     m_marks.step(dt, playerPos);
+    m_facades->step(dt);
+    for (const FacadeEvent& e : m_facades->takeEvents())
+        m_events.push_back({e.kind == FacadeEvent::Kind::BlownOut ? DestructionEvent::Kind::Smash : DestructionEvent::Kind::Land, e.position,
+                            e.kind == FacadeEvent::Kind::BlownOut ? 400.0f * e.size : e.size, StructMat::Concrete});
     m_windClock += dt;
     if (m_windHit.size() > 256)
         for (auto it = m_windHit.begin(); it != m_windHit.end();)
@@ -1058,11 +1131,13 @@ void DestructionSystem::save(std::ostream& f) const
             f << "burn " << s.bx << " " << s.bz << " " << s.lot << " " << s.fire->save() << "\n";
     }
     m_glass->save(f);
+    m_craters->save(f);
+    m_facades->save(f);
 }
 
 bool DestructionSystem::loadLine(const std::string& line)
 {
-    if (m_glass->loadLine(line))
+    if (m_glass->loadLine(line) || m_craters->loadLine(line) || m_facades->loadLine(line))
         return true;
     if (line.rfind("burn ", 0) == 0) {
         std::istringstream in(line.substr(5));

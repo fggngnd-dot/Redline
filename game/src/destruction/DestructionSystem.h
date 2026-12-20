@@ -28,6 +28,8 @@
 #include "destruction/BuildingFire.h"
 #include "destruction/GlassSystem.h"
 #include "destruction/BlastMarks.h"
+#include "destruction/Craters.h"
+#include "destruction/Facades.h"
 #include "destruction/Structure.h"
 
 #include <redline/WorldStreamer.h> // ChunkCoord
@@ -216,6 +218,11 @@ public:
     const GlassSystem& glass() const { return *m_glass; }
     // Soot, spalling, fragment pocks and cracks on walls and streets round blasts.
     const BlastMarks& marks() const { return m_marks; }
+    // Craters a high-explosive charge on the ground blows (Craters.h).
+    CraterSystem& craters() { return *m_craters; }
+    const CraterSystem& craters() const { return *m_craters; }
+    FacadeDamage& facades() { return *m_facades; }
+    const FacadeDamage& facades() const { return *m_facades; }
     // Events from elsewhere (hero collapses: HeroSystem) for the same dust and sounds.
     void addEvents(const std::vector<DestructionEvent>& events) { m_events.insert(m_events.end(), events.begin(), events.end()); }
     // Chunks of the city whose meshes and collision must be rebuilt (a building left them).
@@ -266,11 +273,14 @@ private:
     void heapRubble(LiveStructure& s); // a loaded ruin: what fell lies in a heap
     void removeBody(JPH::BodyID& id);
     void requestRebuild(const LiveStructure& s);
+    void blowCrater(const glm::vec3& centre, float tntKg);
 
     redline::physics::PhysicsWorld& m_physics;
     std::shared_ptr<const World> m_world;
     std::unique_ptr<GlassSystem> m_glass;
     BlastMarks m_marks;
+    std::unique_ptr<CraterSystem> m_craters;
+    std::unique_ptr<FacadeDamage> m_facades;
     std::vector<LiveStructure> m_live;
     // Where sustained gunfire has been pouring into one bit of a standing
     // house (no structure awake yet): enough of it in one spot wakes it.
