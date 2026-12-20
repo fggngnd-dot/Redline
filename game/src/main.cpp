@@ -397,7 +397,7 @@ bool writeRadioDemo(const std::string& path)
 //   --acoustics-demo-phones FILE.wav  the same through the headphone head model
 //   --pathing-demo FILE.wav    audio A6: round a corner, through a shop door, a helicopter overhead
 //   --pathing-demo-phones FILE.wav  the same on headphones (the measured KEMAR head)
-//   --music-demo FILE.wav  audio A4: the score following a scripted chase (tension, chase, heat, evaded, gunfight, wasted)
+//   --music-demo FILE.wav  audio A4/A8: the score following a scripted day (exploring, stealth, a fist fight, car and foot chases, a gunfight, wasted, night and storm exploring)
 //   --sound-gaps-demo FILE.wav  audio A3: wet road, spray, flat tyre, roller shutter, vault job, tills, new animals
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
