@@ -29,6 +29,7 @@ struct TreeSpot {
     float yaw = 0.0f;          // radians about the vertical
     float height = 10.0f;      // metres, top of the crown above base
     float trunkRadius = 0.2f;  // metres at chest height (for collision)
+    int index = 0;             // which of its block's trees (stable: see markFelled)
 };
 
 // The trees of one countryside block, close-up density (the far chunk layer
@@ -44,5 +45,13 @@ void wildTreeSpots(const World& world, const BlockPlan& block, std::vector<TreeS
 // show a grid of empty strips from the air. Returns the low corner; the high
 // corner is the block's own.
 glm::vec2 wildGroundMin(const World& world, const BlockPlan& block);
+
+// Trees brought down (a storm, a crash, an explosion): from then on
+// wildTreeSpots leaves them out, so the chunk's collision (built again) and
+// every other user of the woods forget them too. Thread-safe.
+void markFelled(int bx, int bz, int index);
+bool isFelled(int bx, int bz, int index);
+size_t felledCount();
+void clearFelled(); // a new world
 
 } // namespace sandbox::trees

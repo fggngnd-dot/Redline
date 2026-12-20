@@ -535,20 +535,36 @@ float2 localWind(float4 params) { return (drawFlags(params) & 1024u) != 0u ? par
 // top, swings on its own slow beat, gusts roll through the wood as a wave
 // moving downwind, and branches bob more toward their tips. Each point is
 // pulled back to its distance from the foot of the trunk (bends, no stretch).
+// Flag 4096: params.z packs the gust front (fraction) and the snow the
+// boughs hold, 0..1, in hundredths above it (trees T8). Laden boughs sag:
+// each turns down about the trunk, more the longer it is, and swings less.
+float treeGust(float4 params) { return (drawFlags(params) & 4096u) != 0u ? frac(max(params.z, 0.0)) : saturate(params.z); }
+float treeSnowLoad(float4 params) { return (drawFlags(params) & 4096u) != 0u ? floor(max(params.z, 0.0)) * 0.01 : 0.0; }
+float3 boughSag(float3 p, float3 origin, float load)
+{
+    float2 radial = p.xz - origin.xz;
+    float r = length(radial);
+    if (load <= 0.0 || r < 0.25)
+        return p;
+    float sag = min(load * 0.075 * pow(r, 1.5), r * 0.45); // a 4 m bough fully laden: ~0.6 m at the tip
+    float2 inward = radial * (sqrt(max(r * r - sag * sag, 0.0)) / r);
+    return float3(origin.x + inward.x, p.y - sag, origin.z + inward.y);
+}
 float3 treeBend(float3 worldPos, float3 origin, float4 params, float time)
 {
     if ((drawFlags(params) & 2048u) == 0u)
         return worldPos;
+    float load = treeSnowLoad(params);
     float2 w = params.xy;
     float s = length(w);
     float3 rel = worldPos - origin;
     float len = length(rel);
     if (s < 0.05 || len < 1e-3)
-        return worldPos;
+        return boughSag(worldPos, origin, load);
     float2 dir = w / s;
     float along = dot(origin.xz, dir) - s * time;
     float gust = (0.62 + 0.38 * sin(along * 0.09)) * (0.75 + 0.25 * sin(along * 0.031 + 1.7));
-    gust *= 1.0 + 1.5 * saturate(params.z);
+    gust *= (1.0 + 1.5 * treeGust(params)) * (1.0 - 0.35 * load);
     float phase = frac(dot(origin.xz, float2(0.137, 0.071))) * 6.2832;
     float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
     float h = max(rel.y, 0.0) * 0.1;
@@ -558,7 +574,7 @@ float3 treeBend(float3 worldPos, float3 origin, float4 params, float time)
     float bp = dot(worldPos, float3(0.31, 0.17, 0.23)) + phase;
     float4 waves = sin(float4(1.975, 0.793, 0.375, 0.193) * time * (1.0 + 0.04 * s) + bp * float4(1.0, 1.3, 0.7, 1.9));
     bent.y += (waves.x + waves.y + 0.5 * (waves.z + waves.w)) * 0.03 * min(reach * 0.25, 1.0) * min(s / 6.0, 2.5) * gust;
-    return origin + bent * (len / max(length(bent), 1e-3));
+    return boughSag(origin + bent * (len / max(length(bent), 1e-3)), origin, load);
 }
 
 // Leaves and grass move in the wind (look step 12): the whole card for tree
@@ -837,6 +853,11 @@ LitVSOut LitVS(VSIn i)
         float crest, wake;
         o.rel += lakeWaves(o.rel.xz + gCameraPos.xz, gTime, 1.0, wn, crest, wake) * edge;
     }
+    if ((uint)(i.mat + 0.5) == 26u) {
+        // Lake ice floats a centimetre or two above the still water: far off, the depth
+        // buffer can't tell the two apart, so the ice is lifted a little with distance.
+        o.rel.y += max(length(o.rel.xz) - 30.0, 0.0) * 4e-4;
+    }
     if ((uint)(i.mat + 0.5) == 23u) {
         // A raindrop: falls with the wind through a box round the camera
         // (wrapping round it), drawn as a thin streak along its fall.
@@ -903,7 +924,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -911,6 +932,23 @@ float2 waveGrad(float2 p)
     const float e = 0.35;
     return float2(valueNoise(p + float2(e, 0.0)) - valueNoise(p - float2(e, 0.0)),
                   valueNoise(p + float2(0.0, e)) - valueNoise(p - float2(0.0, e))) / (2.0 * e);
+}
+
+// Lake ice (winter S5): how close p is to a crack between the ice's plates
+// (cells of a jittered grid `scale` metres across; 0 on the crack).
+float iceCrack(float2 p, float scale)
+{
+    float2 g = p / scale;
+    float2 c = floor(g);
+    float f1 = 9.0, f2 = 9.0;
+    for (int j = -1; j <= 1; ++j)
+        for (int k = -1; k <= 1; ++k) {
+            float2 o = c + float2((float)k, (float)j);
+            float2 pt = o + float2(hash12(o), hash12(o + 17.3)) * 0.9 + 0.05;
+            float dd = length(g - pt);
+            if (dd < f1) { f2 = f1; f1 = dd; } else if (dd < f2) { f2 = dd; }
+        }
+    return (f2 - f1) * scale;
 }
 
 // One texture set sampled at world-space coordinates (metres).
@@ -1075,6 +1113,10 @@ float4 windowLight(float building, float2 cell, float night, float t)
 
 float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size, float night, out float lit)
 {
+    // The room kind rides in the seed's whole part (see buildings::roomCode):
+    // 0 a flat, 1 offices, 2 a shop, 3 a warehouse, 4 a hotel room, 5 a loft.
+    float kind = floor(seed);
+    seed = frac(seed);
     float3 dp1 = ddx(P), dp2 = ddy(P);
     float2 duv1 = ddx(uv), duv2 = ddy(uv);
     float det = duv1.x * duv2.y - duv1.y * duv2.x;
@@ -1083,6 +1125,9 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
     float3 right = normalize(Tu), down = normalize(Tv);
     float3 d = -V; // into the room
     float depth = 3.5 + 2.5 * frac(seed * 7.13);
+    if (kind == 1.0) depth = 6.0 + 4.0 * frac(seed * 7.13);      // open-plan floors run deep
+    else if (kind == 3.0) depth = 10.0 + 8.0 * frac(seed * 7.13); // warehouse halls deeper still
+    else if (kind == 5.0) depth = 6.0 + 3.0 * frac(seed * 7.13);
     float3 rd = float3(dot(d, right) / size.x, dot(d, down) / size.y, dot(d, -N) / depth);
     float3 ro = float3(saturate(uv), 0.0);
     // Exit point of the unit box [0,1]^3.
@@ -1118,16 +1163,103 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
         // furniture silhouette near the floor on one side
         if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && frac(seed * 9.7) > 0.4) c = float3(0.25, 0.2, 0.18);
     }
+    // Each kind of room dressed its own way (h: where the view ray leaves the room box,
+    // x across, y down from the top of the window, z into the room).
+    float3 lampTint = (1.0).xxx;
+    if (kind == 1.0) {          // offices: pale walls, grey carpet, ceiling panels, desks and screens
+        lampTint = float3(0.86, 0.94, 1.08) * 0.45; // many panels, each dim: no blown-out glare
+        if (t == tExit.z) {
+            c = float3(0.80, 0.81, 0.80);
+            float cell = frac(h.x * size.x * 0.6);
+            if (h.y > 0.62 && h.y < 0.8) c = float3(0.42, 0.44, 0.47);                      // partitions
+            if (h.y > 0.55 && h.y < 0.64 && cell > 0.2 && cell < 0.5) c = float3(0.05, 0.06, 0.08); // screens
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = lerp(float3(0.30, 0.32, 0.36), float3(0.38, 0.35, 0.30), step(0.6, frac(seed * 2.3)));
+            c *= 0.92 + 0.08 * step(0.5, frac(h.x * size.x * 2.0 + floor(h.z * 8.0) * 0.5));
+        } else if (t == tExit.y) {
+            float2 g = frac(float2(h.x * size.x / 1.2, h.z * 6.0));
+            c = (g.x > 0.15 && g.x < 0.85 && g.y > 0.3 && g.y < 0.7) ? float3(1.6, 1.65, 1.7) : float3(0.82, 0.82, 0.82);
+        } else {
+            c = float3(0.76, 0.77, 0.76);
+            if (h.y > 0.62 && frac(h.z * 4.0) < 0.7) c = float3(0.42, 0.44, 0.47);
+        }
+    } else if (kind == 2.0) {   // a shop: bright, shelves of stock on the back wall
+        lampTint = float3(1.05, 1.03, 0.98) * 0.5;
+        if (t == tExit.z || (t != tExit.y && h.z > 0.6)) {
+            float shelf = frac(h.y * 5.0);
+            float3 stock = float3(frac(floor(h.x * size.x * 3.0) * 0.37 + seed), frac(floor(h.x * size.x * 3.0) * 0.61 + seed * 2.0), 0.5);
+            c = shelf < 0.12 ? (0.85).xxx : lerp(float3(0.75, 0.3, 0.2), float3(0.2, 0.45, 0.75), stock.x) * (0.6 + 0.5 * stock.y);
+            if (h.y < 0.25) c = float3(0.92, 0.92, 0.9);
+        } else if (t == tExit.y && rd.y > 0.0) {
+            float2 g = frac(float2(h.x * size.x, h.z * 4.0));
+            c = float3(0.78, 0.77, 0.74) * (0.9 + 0.1 * step(0.04, min(g.x, g.y)));
+        } else if (t == tExit.y) {
+            c = frac(h.z * 3.0) < 0.2 ? (1.7).xxx : (0.9).xxx;
+        } else {
+            c = float3(0.9, 0.9, 0.88);
+        }
+    } else if (kind == 3.0) {   // a warehouse: concrete, steel racking, sodium high-bays
+        lampTint = float3(1.1, 0.85, 0.55);
+        if (t == tExit.z) {
+            c = float3(0.36, 0.27, 0.22);
+            float bay = frac(h.x * size.x / 2.7);
+            if (h.y > 0.2) c = bay < 0.06 ? float3(0.8, 0.35, 0.08) : (frac(h.y * 4.0) < 0.1 ? float3(0.2, 0.35, 0.6) : float3(0.5, 0.38, 0.24) * (0.7 + 0.3 * frac(bay * 7.0)));
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = float3(0.48, 0.47, 0.45);
+            if (abs(h.x - 0.5) < 0.04) c = float3(0.7, 0.6, 0.1); // a painted aisle line
+        } else if (t == tExit.y) {
+            c = frac(h.z * 3.0) < 0.12 ? (0.15).xxx : float3(0.32, 0.31, 0.3);
+        } else {
+            c = float3(0.34, 0.33, 0.32);
+        }
+    } else if (kind == 4.0) {   // a hotel room: wallpaper, carpet, the bed against the back wall
+        lampTint = float3(1.1, 0.92, 0.72);
+        float3 paper = lerp(float3(0.72, 0.62, 0.46), float3(0.55, 0.6, 0.58), step(0.5, frac(seed * 3.7)));
+        if (t == tExit.z) {
+            c = paper * (0.92 + 0.08 * step(0.5, frac(h.x * size.x * 4.0)));
+            if (abs(h.x - 0.5) < 0.32 && h.y > 0.5 && h.y < 0.68) c = float3(0.25, 0.16, 0.1); // headboard
+            if (abs(h.x - 0.5) < 0.3 && h.y >= 0.68) c = float3(0.92, 0.9, 0.86);               // bedding
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = lerp(float3(0.42, 0.12, 0.12), float3(0.18, 0.2, 0.32), step(0.6, frac(seed * 2.3)));
+            if (h.z > 0.55 && abs(h.x - 0.5) < 0.3) c = float3(0.9, 0.88, 0.84);
+        } else if (t == tExit.y) {
+            c = float3(0.86, 0.84, 0.8);
+        } else {
+            c = paper * 0.9;
+            if (h.y > 0.72 && h.z > 0.6) c = float3(0.3, 0.2, 0.12); // a bedside table
+        }
+    } else if (kind == 5.0) {   // a loft: bare brick, old timber floor, beams overhead
+        lampTint = float3(1.15, 0.9, 0.62);
+        if (t == tExit.z || t != tExit.y) {
+            float2 b = float2(h.x * size.x * 4.0 + (t == tExit.z ? 0.0 : h.z * 6.0), h.y * size.y * 13.0);
+            b.x += 0.5 * fmod(floor(b.y), 2.0);
+            c = float3(0.52, 0.26, 0.18) * (0.85 + 0.25 * frac(sin(dot(floor(b), float2(12.9, 78.2))) * 43758.5));
+            if (frac(b.x) < 0.06 || frac(b.y) < 0.1) c = float3(0.62, 0.6, 0.55);
+        } else if (rd.y > 0.0) {
+            c = float3(0.42, 0.28, 0.17) * (0.85 + 0.15 * step(0.06, frac(h.x * 5.0 * size.x)));
+        } else {
+            c = frac(h.z * 4.0) < 0.25 ? float3(0.22, 0.15, 0.1) : float3(0.75, 0.72, 0.66);
+        }
+    }
     // Light: lamps on in some rooms (more at night); daylight from the window otherwise.
     float qs = floor(seed * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
     float4 wl = windowLight(frac(qs * 3.7), float2(floor(frac(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, gTime);
     lit = wl.a;
-    float3 lamp = wl.rgb * 1.3;
+    if (kind == 2.0) lit = max(lit, 0.85);     // shops keep their lights on
+    else if (kind == 1.0) lit = max(lit, (1.0 - night) * 0.8); // offices lit through the working day
+    float3 lamp = wl.rgb * 1.3 * lampTint;
+    if (kind > 0.5) lamp *= lerp(1.0, 0.3, night); // whole rooms you can read at night, not glare
     float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - float2(0.5, 0.4), h.xz - float2(0.5, 0.4)));
     float3 daylight = (gSkyHorizon * 0.6 + gSkyZenith * 0.4) * gAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
     float3 light = daylight + lamp * lit * lerp(0.9, 2.2, night) * lampFall;
     // Blinds pulled part-way down.
     float blind = frac(seed * 23.9) * 0.6;
+    if (kind == 2.0 || kind == 3.0) blind = 0.0;
+    if (kind == 4.0 && (uv.x < 0.14 || uv.x > 0.86)) {
+        // Heavy hotel curtains drawn to the sides.
+        float fold = 0.8 + 0.2 * sin(uv.x * 90.0);
+        return lerp(float3(0.45, 0.1, 0.1), float3(0.6, 0.5, 0.3), step(0.5, frac(seed * 5.3))) * fold * (daylight * 1.2 + lamp * lit * 0.7);
+    }
     if (uv.y < blind) {
         c = lerp(float3(0.82, 0.78, 0.68), float3(0.55, 0.58, 0.6), step(0.5, frac(seed * 3.3)));
         shade = 1.0;
@@ -1495,6 +1627,81 @@ LitOut LitPS(LitVSOut i)
         mirror *= 1.0 - foam;
         wet = 0.0;
         textured = false;
+    } else if (i.mat == MAT_ICE) {
+        // Ice on the water (winter S5): as the OpenGL shader. Clear "black" ice
+        // with frozen bubbles and white crack planes, mottled white ice, snow
+        // drifted in wind streaks, thawing ice grey and pooled.
+        float snowC = saturate(i.rawColor.r);
+        float whiteC = saturate(i.rawColor.g);
+        float rotC = saturate(i.rawColor.b);
+        float thick = max(i.uv.x, 0.0);
+        float nearF = 1.0 - smoothstep(40.0, 260.0, dist);
+        float2 q = P.xz;
+        float3 clearIce = lerp(float3(0.010, 0.018, 0.022), float3(0.030, 0.052, 0.060), smoothstep(0.015, 0.2, thick));
+        float mott = valueNoise(q * 0.6) * 0.6 + valueNoise(q * 2.9) * 0.4;
+        float3 whiteIce = lerp(float3(0.40, 0.44, 0.46), float3(0.63, 0.67, 0.69), mott);
+        albedo = lerp(clearIce, whiteIce, whiteC);
+        roughness = lerp(0.05, 0.42, whiteC);
+        mirror = lerp(0.55, 0.04, whiteC);
+        f0s = 0.02;
+        if (dist < 35.0) {
+            // Round specks in drifting clusters (the gas came out of the water in streams).
+            float2 bc = floor(q * 14.0);
+            float2 bp = (bc + float2(hash12(bc), hash12(bc + 5.1)) * 0.8 + 0.1) / 14.0;
+            float br = 0.006 + 0.012 * hash12(bc + 9.7);
+            float cluster = smoothstep(0.5, 0.8, valueNoise(q * 0.35) * 0.7 + valueNoise(q * 2.0) * 0.3);
+            float b = (1.0 - smoothstep(br * 0.6, br, length(q - bp))) * step(0.55, hash12(bc + 3.3)) * cluster;
+            albedo = lerp(albedo, float3(0.6, 0.65, 0.67), b * (1.0 - whiteC) * (1.0 - smoothstep(15.0, 35.0, dist)) * 0.85);
+        }
+        // Cracks wander (warped), come and go along their length, and fade into the distance.
+        float2 qw = q + (float2(valueNoise(q * 0.07), valueNoise(q * 0.07 + 31.0)) - 0.5) * 9.0 +
+                  (float2(valueNoise(q * 0.6 + 3.0), valueNoise(q * 0.6 + 17.0)) - 0.5) * 0.8;
+        float c1 = iceCrack(qw, 31.0), c2 = iceCrack(qw + 7.7, 6.5);
+        float crack = (1.0 - smoothstep(0.015, 0.05 + 0.0015 * dist, c1)) * smoothstep(0.3, 0.55, valueNoise(q * 0.05 + 11.0)) *
+                          (1.0 - smoothstep(150.0, 700.0, dist)) +
+                      (1.0 - smoothstep(0.006, 0.02, c2)) * smoothstep(0.45, 0.7, valueNoise(q * 0.2 + 5.0)) * nearF * 0.6;
+        crack = saturate(crack) * (1.0 - 0.7 * whiteC);
+        albedo = lerp(albedo, float3(0.62, 0.68, 0.70), crack * 0.75);
+        roughness = lerp(roughness, 0.3, crack);
+        // Drifts are long along the wind but ragged: warp the field so no two run parallel,
+        // and soften their edges with distance (else they comb into stripes from the air).
+        float2 qs = q + (float2(valueNoise(q * 0.013 + 41.0), valueNoise(q * 0.013 + 87.0)) - 0.5) * 70.0;
+        float streak = valueNoise(float2(qs.x * 0.022, qs.y * 0.07)) * 0.45 + valueNoise(qs * 0.04) * 0.35 +
+                       valueNoise(q * 0.5) * 0.2;
+        float soft = 0.1 + min(0.0008 * dist, 0.3);
+        float snowMask = smoothstep(0.52 - soft, 0.52 + soft, snowC * 0.85 + (streak - 0.5) * 0.75 + 0.18);
+        float glint = step(0.986, hash12(floor(q * 160.0) + floor(dot(V, float3(13.1, 7.7, 3.3)) * 3.0)));
+        float3 snowCol = float3(0.86, 0.88, 0.92) * (0.93 + 0.07 * valueNoise(q * 4.1));
+        albedo = lerp(albedo, snowCol, snowMask);
+        roughness = lerp(roughness, lerp(0.75, 0.2, glint), snowMask);
+        mirror *= 1.0 - snowMask;
+        f0s = lerp(f0s, 0.02 + 0.4 * glint, snowMask);
+        // Wind-packed snow lies in low ripples and drifts across the wind (sastrugi).
+        // Close up only: far off, ripples this small would shimmer into a false sea.
+        float2 sg = (waveGrad(float2(qs.x * 0.06, qs.y * 0.3)) * float2(0.06, 0.3) + waveGrad(q * 0.45) * 0.08) *
+                  (1.0 - smoothstep(30.0, 160.0, dist));
+        N = normalize(lerp(N, float3(0.0, 1.0, 0.0), 0.3 * snowMask) + float3(-sg.x, 0.0, -sg.y) * snowMask * 0.9);
+        albedo *= 1.0 - 0.08 * snowMask * smoothstep(0.0, 0.25, length(sg)); // a touch bluer-grey in the hollows
+        float pool = rotC * smoothstep(0.5, 0.7, valueNoise(q * 0.09) * 0.7 + valueNoise(q * 0.7) * 0.3);
+        albedo *= 1.0 - 0.3 * rotC;
+        albedo = lerp(albedo, float3(0.02, 0.03, 0.035), pool * 0.7);
+        roughness = lerp(roughness, 0.03, pool);
+        mirror = max(mirror, pool * 0.8);
+        wet = max(wet, rotC * 0.6);
+        float kind = i.uv.y;
+        if (kind > 0.5 && kind < 1.5) {
+            float below = saturate((-1.0 - P.y) / max(thick, 0.02));
+            albedo = lerp(float3(0.42, 0.55, 0.55), float3(0.03, 0.07, 0.08), below) * (0.85 + 0.3 * valueNoise(q * 3.0 + P.y * 9.0));
+            roughness = 0.25;
+            mirror = 0.1;
+        } else if (kind > 1.5) {
+            float rim = saturate(i.rawColor.r);
+            albedo = lerp(float3(0.5, 0.55, 0.57), float3(0.8, 0.83, 0.85), rim * 0.6 + 0.3 * valueNoise(q * 5.0));
+            roughness = 0.6;
+            mirror = 0.05;
+        }
+        metal = 0.0;
+        textured = false;
     } else if (i.mat == MAT_TERRAIN) {
         // Grass (or paving), rock and sand, blended per vertex by height (the
         // rock's high points break through the grass first, sand fills the
@@ -1764,14 +1971,22 @@ LitOut LitPS(LitVSOut i)
     bool snowable = i.noSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (i.mat == MAT_PLAIN || i.mat == MAT_FACADE || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE ||
          i.mat == MAT_FOLIAGE || i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_TERRAIN || leaves);
-    if (snowable && N.y > 0.25 && (gSnow.y > 0.0005 || P.y > gWinter.w - 120.0) &&
+    // Trees carry their own snow (trees T8): what their boughs caught and
+    // haven't shed yet, worked out per stand of trees from the weather.
+    float treeSnow = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 4096u) != 0u ? floor(max(drawParams.z, 0.0)) * 0.01 : -1.0;
+    // The side of the bough or needle spray we're looking at, from its real
+    // shape (the shading normals of a crown are bent outward for its light):
+    // seen from below, the snow on top is hidden.
+    float3 faceN = normalize(cross(ddx(P), ddy(P)));
+    if (dot(faceN, V) < 0.0) faceN = -faceN;
+    if (snowable && N.y > 0.25 && (gSnow.y > 0.0005 || P.y > gWinter.w - 120.0 || treeSnow > 0.0) &&
         !any(indoorLight(i.rel) > 0.0)) {
         float n1 = valueNoise(P.xz * 0.9), n2 = valueNoise(P.xz * 0.11), n3 = valueNoise(P.xz * 4.3);
         float drift = n2 * 0.6 + n1 * 0.3 + n3 * 0.1;
         // Up the Ironbacks it stays white above the season's snow line.
         float mtn = smoothstep(gWinter.w, gWinter.w + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0);
         float depth = max(gSnow.y, mtn * 0.3);
-        float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * smoothstep(0.5, 0.85, N.y);
+        float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * (i.mat == MAT_TERRAIN ? smoothstep(0.3, 0.65, N.y) : smoothstep(0.5, 0.85, N.y)); // 30 cm holds on slopes to ~45-50 deg
         bool road = i.mat == MAT_ASPHALT;
         // Pavements at street level get shovelled, salted and trodden: a wandering
         // bare strip, grey trampled snow either side, white only along the edges.
@@ -1786,7 +2001,12 @@ LitOut LitPS(LitVSOut i)
         if (road) snowCol = lerp(float3(0.5, 0.49, 0.48), snowCol, 0.45); // packed and tyre-grey
         // Trees: snow sits on the tops of the boughs, the dark needles and
         // leaves show beneath (the trees' own snow-laden look comes with them).
-        if (leaves || i.mat == MAT_FOLIAGE) cover *= 0.55 * smoothstep(0.6, 0.9, N.y);
+        if (treeSnow >= 0.0) {
+            // Clumps on the upper side of every bough and twig, the dark
+            // needles showing beneath and between; more of it the fuller they are.
+            float clump = valueNoise(P.xz * 1.9 + float2(P.y * 1.3, -P.y * 0.7)) * 0.65 + n3 * 0.35;
+            cover = smoothstep(clump - 0.08, clump + 0.08, treeSnow * 0.8) * smoothstep(0.15, 0.6, faceN.y) * smoothstep(0.0, 0.4, N.y);
+        } else if (leaves || i.mat == MAT_FOLIAGE) cover *= 0.55 * smoothstep(0.6, 0.9, N.y);
         if (road) cover *= 0.85;
         // Fresh snow glitters: single ice crystals catch the light as you move.
         float glint = fresh * step(0.985, hash12(floor(P.xz * 180.0) + floor(dot(V, float3(13.1, 7.7, 3.3)) * 3.0)));
@@ -1798,6 +2018,20 @@ LitOut LitPS(LitVSOut i)
         N = normalize(lerp(N, float3(0.0, 1.0, 0.0), cover * 0.6));
         texAO = lerp(texAO, 1.0, cover * 0.5);
         wet *= 1.0 - cover;
+    }
+    // Winter S6: people out in falling snow wear a dusting of it on their
+    // shoulders, hats and sleeves (stuck to the cloth, not the world, so it
+    // walks with them); they shake off what builds up, so it follows the
+    // snowfall now rather than piling up.
+    if (i.noSnow > 0.5 && i.mat == MAT_PLAIN && !pane && gSnow.x > 0.03 && gSnow.w > 0.3 && N.y > 0.3 &&
+        !any(indoorLight(i.rel) > 0.0)) {
+        float fall = smoothstep(0.03, 1.2, gSnow.x) * smoothstep(0.3, 0.8, gSnow.w);
+        float flakes = valueNoise(i.uv * 90.0) * 0.6 + valueNoise(i.uv * 23.0) * 0.4;
+        float dust = smoothstep(0.35, 0.85, N.y) * smoothstep(0.75 - 0.45 * fall, 0.95 - 0.3 * fall, flakes) * fall;
+        albedo = lerp(albedo, float3(0.86, 0.88, 0.92), dust);
+        roughness = lerp(roughness, 0.7, dust);
+        mirror *= 1.0 - dust;
+        wet *= 1.0 - dust;
     }
     // Wild grass sinks into deep snow.
     if (grassDraw && gSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, gSnow.y)) discard;
@@ -2781,6 +3015,7 @@ cbuffer OverlayConstants : register(b1)
     float4 oScreen; // x: 2 / width, y: 2 / height
 };
 Texture2D tOverlay : register(t0);
+Texture2D tPictures : register(t1); // full-colour pictures (uv.x >= 2): the phone's photos
 SamplerState sOverlay : register(s0);
 
 struct OverlayOut
@@ -2801,6 +3036,8 @@ OverlayOut OverlayVS(float2 pos : POSITION, float2 uv : TEXCOORD, float4 color :
 
 float4 OverlayPS(OverlayOut i) : SV_Target
 {
+    if (i.uv.x >= 2.0)
+        return float4(tPictures.Sample(sOverlay, float2(i.uv.x - 2.0, i.uv.y)).rgb * i.color.rgb, i.color.a);
     return i.color * tOverlay.Sample(sOverlay, i.uv).r;
 }
 
