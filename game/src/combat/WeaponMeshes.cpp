@@ -1,8 +1,12 @@
 #include "WeaponMeshes.h"
 
 #include <redline/MeshBuilder.h>
+#include <redline/Model.h>
+#include <redline/Textures.h>
 
 #include <cmath>
+#include <cstdlib>
+#include <string>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -754,7 +758,74 @@ redline::MeshData buildRocketMesh()
     return mb.data();
 }
 
+const char* blenderGunFile(WeaponId id)
+{
+    switch (id) {
+    case WeaponId::Pistol: return "glockenspiel_g19";
+    case WeaponId::Smg: return "uzi_does_it";
+    case WeaponId::Rifle: return "kalashnicough_ak";
+    case WeaponId::Shotgun: return "mossbird_500";
+    case WeaponId::HuntingRifle: return "wimpchester_70";
+    default: return nullptr;
+    }
+}
+
+namespace {
+
+// The Blender-made gun (assets/models/guns/<name>.glb, tools/blender/make_guns.py):
+// its metal parts shaded as metal, the rest plain, no textures (baked occlusion in the
+// vertex colours). Same origin and axes as the code-built models.
+bool loadBlenderGun(WeaponId id, redline::MeshData& out)
+{
+    const char* name = blenderGunFile(id);
+    if (!name)
+        return false;
+    const std::string path = redline::assetPath(std::string("models/guns/") + name + ".glb");
+    if (!redline::fileExists(path))
+        return false;
+    redline::TextureLibrary none; // the guns carry no textures: nothing is added
+    redline::MeshData merged;
+    for (const auto& [suffix, material] :
+         {std::pair<const char*, Material>{"_metal", Material::Metal}, {"_plain", Material::Plain}}) {
+        redline::ModelLoadOptions opt;
+        opt.material = material;
+        opt.nodes = {std::string(name) + suffix};
+        redline::MeshData part;
+        std::string error;
+        if (!redline::loadGltfModel(path, none, part, opt, &error))
+            continue;
+        const auto base = uint32_t(merged.vertices.size());
+        merged.vertices.insert(merged.vertices.end(), part.vertices.begin(), part.vertices.end());
+        for (uint32_t i : part.indices)
+            merged.indices.push_back(base + i);
+    }
+    if (merged.indices.empty() || none.size() != 0)
+        return false;
+    for (const Vertex& v : merged.vertices)
+        merged.bounds.include(v.position);
+    out = std::move(merged);
+    return true;
+}
+
+} // namespace
+
 WeaponModel buildWeaponModel(WeaponId id)
+{
+    WeaponModel m = buildCodeModel(id);
+    // Prefer the detailed Blender model where there is one (the code-built one is the fallback,
+    // and keeps the muzzle and ejection points, which the Blender script matches).
+    if (!gunModelsOff())
+        loadBlenderGun(id, m.mesh);
+    return m;
+}
+
+bool gunModelsOff()
+{
+    static const bool off = std::getenv("REDLINE_CODE_GUNS") != nullptr;
+    return off;
+}
+
+WeaponModel buildCodeModel(WeaponId id)
 {
     switch (id) {
     case WeaponId::Pistol: return buildPistol();

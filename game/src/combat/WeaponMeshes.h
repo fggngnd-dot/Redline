@@ -22,8 +22,14 @@ struct WeaponModel {
     glm::vec3 stringTop{0.0f}, stringBottom{0.0f}, stringRest{0.0f};
 };
 
-// Fists have no model (an empty mesh).
+// Fists have no model (an empty mesh). Guns come from Blender (assets/models/guns,
+// tools/blender/make_guns.py) when the file is there, else from code.
 WeaponModel buildWeaponModel(WeaponId id);
+WeaponModel buildCodeModel(WeaponId id);
+// The Blender model's file name (without .glb), or null.
+const char* blenderGunFile(WeaponId id);
+// REDLINE_CODE_GUNS=1: the old code-built guns (comparison shots).
+bool gunModelsOff();
 
 enum class CaseKind { Pistol, Rifle, Shell };
 redline::MeshData buildCasingMesh(CaseKind kind);

@@ -20,6 +20,7 @@
 #include "combat/Ballistics.h"
 #include "combat/Combat.h"
 #include "combat/Firearm.h"
+#include "combat/WeaponMeshes.h"
 
 #include <redline/Mesh.h>
 #include <redline/physics/Humanoid.h>
@@ -431,6 +432,28 @@ int main()
               "ammo only goes in guns it fits", 0.0);
         const float slugJ = energy(roundFor(WeaponId::Shotgun, AmmoKind::Slug), roundFor(WeaponId::Shotgun, AmmoKind::Slug).muzzleSpeed);
         check(slugJ > 2000.0f && slugJ < 3500.0f, "a 1 oz slug leaves with ~2.5 kJ", slugJ);
+    }
+
+    // --- The Blender guns (gunplay G4): loaded, the right way round, the right size ---
+    for (WeaponId id : {WeaponId::Pistol, WeaponId::Smg, WeaponId::Rifle, WeaponId::Shotgun, WeaponId::HuntingRifle}) {
+        const WeaponModel code = buildCodeModel(id);
+        const WeaponModel made = buildWeaponModel(id);
+        const std::string name = blenderGunFile(id);
+        const bool loaded = made.mesh.vertices.size() != code.mesh.vertices.size();
+        check(loaded, name + ": the Blender model loads", double(made.mesh.indices.size() / 3));
+        if (!loaded)
+            continue;
+        redline::Bounds b;
+        for (const auto& v : made.mesh.vertices)
+            b.include(v.position);
+        check(std::abs(b.max.z - made.muzzle.z) < 0.02f, name + ": its muzzle is at the front (+Z), where the flash goes",
+              b.max.z - made.muzzle.z);
+        check(b.max.y > made.muzzle.y && b.min.y < 0.0f && std::abs(b.max.x + b.min.x) < 0.05f, // (a bolt handle sticks out on the right)
+              name + ": upright, centred, the grip below the bore", b.min.y);
+        int metal = 0;
+        for (const auto& v : made.mesh.vertices)
+            metal += int(v.material + 0.5f) == int(redline::Material::Metal);
+        check(metal > 0 && metal < int(made.mesh.vertices.size()), name + ": metal parts shade as metal, the rest plain", metal);
     }
 
     std::printf(g_failures == 0 ? "All ballistics checks passed\n" : "%d ballistics checks FAILED\n", g_failures);

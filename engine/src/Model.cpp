@@ -75,6 +75,7 @@ bool loadGltfModel(const std::string& path, TextureLibrary& textures, MeshData& 
     // One texture set per material.
     std::vector<int> layerOf(data->materials_count, -1);
     std::vector<glm::vec3> tintOf(data->materials_count, glm::vec3(1.0f));
+    std::vector<float> roughOf(data->materials_count, 0.5f);
     for (size_t m = 0; m < data->materials_count; ++m) {
         const cgltf_material& mat = data->materials[m];
         TextureLayerDesc d;
@@ -89,6 +90,7 @@ bool loadGltfModel(const std::string& path, TextureLibrary& textures, MeshData& 
             d.flatRoughness = pbr.roughness_factor;
             const float* c = pbr.base_color_factor;
             tintOf[m] = {linearToSrgb(c[0]), linearToSrgb(c[1]), linearToSrgb(c[2])};
+            roughOf[m] = pbr.roughness_factor;
             if (d.albedo.empty()) { // colour only: keep it in the vertices
                 d.flatColor = glm::vec3(1.0f);
             }
@@ -119,12 +121,13 @@ bool loadGltfModel(const std::string& path, TextureLibrary& textures, MeshData& 
             const cgltf_primitive& prim = node.mesh->primitives[p];
             if (prim.type != cgltf_primitive_type_triangles)
                 continue;
-            const cgltf_accessor *pos = nullptr, *nrm = nullptr, *tex = nullptr;
+            const cgltf_accessor *pos = nullptr, *nrm = nullptr, *tex = nullptr, *col = nullptr;
             for (size_t a = 0; a < prim.attributes_count; ++a) {
                 const cgltf_attribute& at = prim.attributes[a];
                 if (at.type == cgltf_attribute_type_position) pos = at.data;
                 else if (at.type == cgltf_attribute_type_normal) nrm = at.data;
                 else if (at.type == cgltf_attribute_type_texcoord && at.index == 0) tex = at.data;
+                else if (at.type == cgltf_attribute_type_color && at.index == 0) col = at.data;
             }
             if (!pos)
                 continue;
@@ -147,8 +150,16 @@ bool loadGltfModel(const std::string& path, TextureLibrary& textures, MeshData& 
                     vx.uv = {f[0], f[1]};
                 }
                 vx.color = tint;
+                if (col) {
+                    // Baked shading (ambient occlusion) in the vertex colours multiplies the colour.
+                    float c4[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                    cgltf_accessor_read_float(col, v, c4, col->type == cgltf_type_vec4 ? 4 : 3);
+                    vx.color *= glm::vec3(c4[0], c4[1], c4[2]);
+                }
                 vx.material = float(opt.material);
                 vx.layer = layer;
+                if (layer < 0.0f && !tex && matIndex < roughOf.size())
+                    vx.uv = {roughOf[matIndex], 0.0f}; // untextured: the shaders read roughness from uv.x
                 result.vertices.push_back(vx);
             }
             const size_t first = result.indices.size();
