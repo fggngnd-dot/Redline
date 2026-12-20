@@ -5521,10 +5521,15 @@ int run(int argc, char** argv)
                         stashCars.push_back(c.get());
                     if (frame == opt.stashDemoAt) {
                         auto& cat = sandbox::valuables::catalogue();
-                        loot.take(cat.find("duffel_bag"), {});
-                        loot.take(cat.find("duffel_bag"), {});
-                        for (const char* k : {"atm_cassette", "atm_cassette", "atm_cassette", "currency_bag", "gold_kilobar", "gold_kilobar"})
-                            loot.take(cat.find(k), "Lockjaw Armored truck 214");
+                        // Cash cassettes on his back, bullion and a bank bag in his hand.
+                        const std::string from = "Lockjaw Armored truck 214";
+                        sandbox::valuables::StashBag back{cat.find("duffel_bag"), {}}, hand{cat.find("duffel_bag"), {}};
+                        for (const char* k : {"atm_cassette", "atm_cassette", "atm_cassette", "currency_bag"})
+                            back.contents.push_back({cat.find(k), from});
+                        for (const char* k : {"gold_400oz", "currency_bag", "gold_kilobar", "gold_kilobar"})
+                            hand.contents.push_back({cat.find(k), from});
+                        loot.takeBag(back);
+                        loot.takeBag(hand);
                         std::printf("[redline] Stash demo: %zu bags, %.1f kg, street %lld\n", loot.bags().size(), double(loot.carriedKg()),
                                     loot.haulValue());
                         std::fflush(stdout);
@@ -6763,7 +6768,7 @@ int run(int argc, char** argv)
             // The stash bags on him: one across his back, one in a hand.
             sandbox::valuables::LootView::CarryPose cp;
             const auto& bones = sim.playerBones();
-            cp.show = sim.player().state() == sandbox::Player::State::OnFoot && !sim.playerCar() && !flying;
+            cp.show = sim.player().state() == sandbox::Player::State::OnFoot && !sim.playerCar();
             const redline::physics::BoneTransform chest = bones[redline::physics::Chest].at(blend);
             const redline::physics::BoneTransform foreR = bones[redline::physics::ForeArmR].at(blend);
             const redline::physics::BoneTransform foreL = bones[redline::physics::ForeArmL].at(blend);

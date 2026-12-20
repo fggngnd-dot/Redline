@@ -244,9 +244,15 @@ void LootView::drawHud(const LootSystem& loot, redline::Renderer& renderer, glm:
         for (const Carried& c : loot.pockets())
             v += m_catalogue.kind(c.kind).value;
         char line[128];
-        std::snprintf(line, sizeof line, "POCKETS  %s  -  %zu things  (a fence: %s)", money(v).c_str(), loot.pockets().size(),
-                      money(loot.fenceValue()).c_str());
-        m_hud.shadowedText(line, {cx, cy + 30.0f * u}, 22.0f * u, Rgba::white(0.85f), redline::TextAlign::Right);
+        std::snprintf(line, sizeof line, "POCKETS  %s  -  %zu %s", money(v).c_str(), loot.pockets().size(),
+                      loot.pockets().size() == 1 ? "thing" : "things");
+        m_hud.shadowedText(line, {cx, cy + 4.0f * u}, 22.0f * u, Rgba::white(0.85f), redline::TextAlign::Right);
+    }
+    if (!loot.pockets().empty() || loot.hasBag()) {
+        char line[128];
+        std::snprintf(line, sizeof line, "ALL OF IT  %s  -  A FENCE PAYS %s", money(loot.haulValue()).c_str(), money(loot.fenceValue()).c_str());
+        m_hud.shadowedText(line, {cx, cy + 30.0f * u}, 22.0f * u, gold, redline::TextAlign::Right);
+        cy -= loot.pockets().empty() ? 0.0f : 26.0f * u;
     }
     const auto& bags = loot.bags();
     for (int i = int(bags.size()) - 1; i >= 0; --i) {
