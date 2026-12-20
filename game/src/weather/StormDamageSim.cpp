@@ -245,7 +245,7 @@ void Simulation::stepTornadoes()
     // Houses and street furniture along the track (destruction/): a few times a second.
     m_tornadoBuildIn -= kStep;
     if (m_tornadoBuildIn <= 0.0f) {
-        m_tornadoBuildIn = 0.25f;
+        m_tornadoBuildIn = 0.5f; // (each house takes a hit at most every 2 s anyway)
         const glm::vec3 eye = m_playerCar ? m_playerCar->current.position : m_player->feet();
         for (const weather::Tornado& t : tor.tornadoes()) {
             const float s = t.strength();

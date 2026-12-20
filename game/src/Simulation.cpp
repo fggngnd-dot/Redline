@@ -436,6 +436,7 @@ Simulation::~Simulation()
     m_combat.reset();
     m_services.reset();
     m_heroes.reset();
+    m_propKnocks.reset(); // its loose props are physics bodies: before the physics world goes
     m_destruction.reset();
     m_construction.reset();
     m_fuel.reset();
