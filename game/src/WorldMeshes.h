@@ -68,6 +68,18 @@ struct StructureSpec;
 // slabs, columns, roof), matching what the city draws. `baseY` = ground level.
 bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, destruction::StructureSpec* out);
 
+// A window pane of a lot's building as the near city draws it (glass with
+// the room behind): its corners (a b c d, counter-clockwise seen from
+// outside: bottom left, bottom right, top right, top left) and its outward
+// face. destruction/GlassSystem breaks them.
+struct WindowPane {
+    glm::vec3 corner[4]{};
+    glm::vec3 normal{0.0f, 0.0f, 1.0f};
+};
+// Every pane of the building on `lot` (houses, walk-ups, shops, towers;
+// nothing on yards, hand-built places or lots already gone). baseY = kerb height.
+void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out);
+
 // Lots whose building is gone (blown up, fallen down): the city leaves them
 // out of the chunks it builds from then on (and the destruction code draws
 // what is left). Safe from any thread.

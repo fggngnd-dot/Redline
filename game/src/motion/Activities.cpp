@@ -219,6 +219,35 @@ void lookAt(HumanoidPose& p, float yaw, float pitch, float weight)
     p.local[Head] = rotY(yaw * 0.7f) * rotX(pitch) * p.local[Head];
 }
 
+void limitNeck(HumanoidPose& p)
+{
+    // A real neck tips the head back about 40 degrees from the chest at most, and
+    // only for a moment (drinking, looking up at a plane). Layers stack (clip +
+    // look-at + fight stance + flinch), so cap the sum: no head thrown back at the sky.
+    constexpr float kMaxBack = 0.5f;  // ~29 degrees chin-up relative to the chest
+    constexpr float kMaxTotal = 1.05f; // ~60 degrees any way (turning to look over a shoulder)
+    constexpr float kMaxNetBack = 0.14f; // ~8 degrees chin-up once the spine's bend is added in
+    auto backOf = [](const glm::quat& r) {
+        const glm::vec3 f = r * glm::vec3(0.0f, 0.0f, 1.0f);
+        return std::atan2(f.y, std::max(f.z, 1e-3f));
+    };
+    glm::quat q = glm::normalize(p.local[Head]);
+    const float back = backOf(q);
+    // Some walk and run clips (the "lady" and "relaxed" walks, every run) carry the
+    // head 20-35 degrees back with an upright chest: people walking along staring
+    // at the sky. Judge the head against the hips (spine + chest + neck added up).
+    const float net = back + backOf(p.local[Spine]) + backOf(p.local[Chest]);
+    const float over = std::max(back - kMaxBack, net - kMaxNetBack);
+    if (over > 0.0f)
+        q = glm::normalize(rotX(over) * q);
+    if (q.w < 0.0f)
+        q = -q;
+    const float angle = 2.0f * std::acos(std::clamp(q.w, -1.0f, 1.0f));
+    if (angle > kMaxTotal)
+        q = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), q, kMaxTotal / angle));
+    p.local[Head] = q;
+}
+
 float gaitPace(Gait g)
 {
     const char* name = nullptr;

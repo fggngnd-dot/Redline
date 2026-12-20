@@ -1,7 +1,9 @@
 #include "Grass.h"
+#include "trees/TreeField.h"
 #include "GroundMeshes.h"
 #include "Random.h"
 #include "Surfaces.h"
+#include "coast/CoastFeatures.h"
 #include "roads/RoadNetwork.h"
 #include "wild/WildCountry.h"
 
@@ -383,6 +385,8 @@ float amountAt(const World& w, glm::vec2 p, float& height, std::unordered_map<ui
             return 0.0f;
     if (w.roads().onCorridor(p, 0.5f))
         return 0.0f; // under an expressway or highway
+    if (w.coast().clearing(p))
+        return 0.0f; // round a lighthouse or a pier
     const Island& isl = w.island();
     const RiverInfo river = isl.river(p);
     if (river.walled && river.distance < river.halfWidth + 30.0f)
@@ -482,6 +486,8 @@ void grassTuft(MeshBuilder& mb, glm::vec3 base, uint64_t seed, int pic, float he
 
 redline::MeshData grassCell(const World& w, int cx, int cz, bool sparse)
 {
+    // Cells are seeded by their number in the 15 km world (Random.h legacyBlock).
+    constexpr int kLegacyCellShift = int(kLegacyBlockShift * 78.0f / GrassField::kCell);
     MeshBuilder mb;
     if (surfaces().grassCards < 0)
         return std::move(mb.data());
@@ -493,7 +499,7 @@ redline::MeshData grassCell(const World& w, int cx, int cz, bool sparse)
     const int per = int(cell / spacing);
     for (int j = 0; j < per; ++j)
         for (int i = 0; i < per; ++i) {
-            Random rng(hashOf(0x6a55ULL, cx, cz, i, j));
+            Random rng(hashOf(0x6a55ULL, cx - kLegacyCellShift, cz - kLegacyCellShift, i, j));
             const glm::vec2 p = lo + (glm::vec2(float(i), float(j)) + glm::vec2(rng.unit(), rng.unit())) * spacing;
             float h = 0.0f;
             const float amount = amountAt(w, p, h, memo);
@@ -554,8 +560,11 @@ void GrassField::update(const World& world, const glm::vec3& view, int budget)
     }
 }
 
-void GrassField::draw(std::vector<redline::MeshInstance>& instances, const glm::vec3& view) const
+void GrassField::draw(std::vector<redline::MeshInstance>& instances, const glm::vec3& view, float time,
+                      const glm::vec3* forcedWind) const
 {
+    // One wind sample per 32 m (four cells): the shaders roll the gusts across.
+    std::map<std::pair<int, int>, glm::vec3> winds;
     for (const auto& [key, cell] : m_cells) {
         if (!cell.mesh)
             continue;
@@ -563,7 +572,12 @@ void GrassField::draw(std::vector<redline::MeshInstance>& instances, const glm::
         const glm::vec3 c = (b.min + b.max) * 0.5f;
         if (glm::length(glm::vec2(c.x - view.x, c.z - view.z)) > kRange + kCell)
             continue;
-        instances.push_back({cell.mesh.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 128.0f)});
+        const std::pair<int, int> coarse{int(std::floor(c.x / 32.0f)), int(std::floor(c.z / 32.0f))};
+        auto found = winds.find(coarse);
+        if (found == winds.end())
+            found = winds.emplace(coarse, trees::localWindAt({c.x, c.y + 1.0f, c.z}, time, forcedWind)).first;
+        const glm::vec3& w = found->second;
+        instances.push_back({cell.mesh.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(w.x, w.z, w.y, 128.0f + 1024.0f)});
     }
 }
 

@@ -53,7 +53,9 @@ public:
                           const glm::vec3& cameraPos, const glm::vec3& cameraDir);
     bool wheelOpen() const { return m_wheelOpen; }
     // Is R (reload) taken by the weapon in hand? Then R doesn't ragdoll.
-    static bool reloadKeyTaken(const Combat& combat) { return isFirearm(combat.current()); }
+    static bool reloadKeyTaken(const Combat& combat) { return usesAmmo(combat.current()); }
+    // G sets off sticky charges while any are placed (else it drops a test prop).
+    static bool detonateKeyTaken(const Combat& combat) { return combat.stickiesPlaced() > 0; }
 
     // After the simulation has stepped: turns this frame's shots and hits
     // into effects and sounds. Returns the recoil kick for the camera
@@ -64,6 +66,18 @@ public:
     // water. `water` 0..1 (a wet road .. a running film / puddles); call each
     // frame per wheel on the ground. Leaves room in the particle budget for gunfights.
     void tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocity, float water, float dt);
+    // Winter (S2): what a tyre throws up off a snowy road. Slush: heavy grey-brown
+    // clumps and spatter that fly in an arc and land; loose snow: a fine white
+    // powder that hangs and drifts. `spin` = m/s the tread is slipping (a
+    // spinning wheel throws a rooster tail back, a locked one plows a little
+    // ahead). Call each frame per wheel on the ground.
+    void wheelThrow(const glm::vec3& contact, const glm::vec3& carVelocity, const glm::vec3& wheelForward, float slush,
+                    float snow, float spin, float dt);
+    // Boats (water milestone 6): the sheet of spray a hull throws off where it meets the water,
+    // flung out and back to one side (`outward`, world, flat) at `speed` m/s; call each frame per side.
+    void bowSpray(const glm::vec3& root, const glm::vec3& outward, const glm::vec3& boatVelocity, float strength, float dt);
+    // A splash: something hitting the water (a hull slamming down, a body going in). `strength` ~ 0.3..3.
+    void waterSplash(const glm::vec3& at, const glm::vec3& velocity, float strength);
     // A tyre's bad moment (vehicle V1): a blowout's puff of rubber dust and
     // shreds, strips of tread flung off a shredding flat, a kerb hit's dust.
     void tyreEvent(const redline::physics::TyreEvent& e);
@@ -143,6 +157,10 @@ private:
     std::unique_ptr<redline::Mesh> m_flashSmall, m_flashBig;
     std::array<std::unique_ptr<redline::Mesh>, 3> m_casingMeshes;
     std::unique_ptr<redline::Mesh> m_arrowMesh;   // flying and nocked arrows
+    std::unique_ptr<redline::Mesh> m_rocketMesh;  // the RPG's rocket, loaded and flying
+    // Rockets' smoke trails: how far each has flown since its last puff (by index in the ordnance list).
+    std::vector<float> m_trailCarry;
+    void ordnanceEffects(const Combat& combat, float dt);
     std::unique_ptr<redline::Mesh> m_stringMesh;  // the bow string, rebuilt each frame
     void drawBow(const Simulation& sim, float blend, const glm::vec3& gunPos, const glm::mat3& gunRot,
                  std::vector<redline::MeshInstance>& out);

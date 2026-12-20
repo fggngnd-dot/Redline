@@ -15,8 +15,41 @@ void Bench::frameTime(float ms, bool measuring)
     if (measuring && !m_measuring)
         redline::profile::resetTotals(); // the CPU sections count from here too
     m_measuring = measuring;
-    if (measuring)
+    if (measuring) {
         m_frameMs.push_back(ms);
+        m_elapsedMs += double(ms);
+    }
+}
+
+bool Bench::isHitch(float ms) const
+{
+    if (!active() || !m_measuring)
+        return false;
+    if (ms > 33.4f)
+        return true;
+    // 2.5x the median of the last 120 frames: a 25 ms frame in a 8 ms run is felt.
+    const size_t n = std::min<size_t>(m_frameMs.size(), 120);
+    if (n < 30)
+        return false;
+    std::vector<float> recent(m_frameMs.end() - std::ptrdiff_t(n), m_frameMs.end());
+    std::nth_element(recent.begin(), recent.begin() + std::ptrdiff_t(n / 2), recent.end());
+    return ms > 2.5f * recent[n / 2] && ms > 12.0f;
+}
+
+void Bench::hitch(float ms, const std::string& cause)
+{
+    if (!active() || !m_measuring)
+        return;
+    if (m_hitches.size() < 500)
+        m_hitches.push_back({float(m_elapsedMs / 1000.0), ms, cause});
+}
+
+void Bench::uploads(uint32_t meshes, uint64_t bytes)
+{
+    if (!active() || !m_measuring)
+        return;
+    m_uploadedMeshes += meshes;
+    m_uploadedBytes += bytes;
 }
 
 void Bench::frame(const redline::RenderStats& stats, size_t submitted)
@@ -37,6 +70,15 @@ void Bench::frame(const redline::RenderStats& stats, size_t submitted)
     m_submitted += double(submitted);
     m_vram = std::max(m_vram, stats.gpuMemoryMB);
     ++m_samples;
+    if (stats.renderWidth > 0) {
+        char u[96];
+        std::snprintf(u, sizeof u, "%s %dx%d -> %dx%d", stats.upscaler, stats.renderWidth, stats.renderHeight,
+                      stats.outputWidth, stats.outputHeight);
+        m_upscaler = u;
+        if (stats.frameGenMultiplier > 1) // DLSS Frame Generation: frames shown per rendered one
+            m_upscaler += " + Frame Generation " + std::to_string(stats.frameGenMultiplier) + "x";
+    }
+    m_framesShown += stats.framesPresented;
     if (!stats.gpuPasses.empty()) {
         for (const redline::RenderStats::GpuPass& p : stats.gpuPasses) {
             auto [it, fresh] = m_gpu.try_emplace(p.name, 0.0, 0.0f);
@@ -93,6 +135,8 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
         std::snprintf(line, sizeof line, "Video memory: %.0f MB at most\n", double(m_vram));
         out += line;
     }
+    if (!m_upscaler.empty())
+        out += "Upscaler: " + m_upscaler + "\n";
     if (m_gpuSamples > 0) {
         const double g = double(m_gpuSamples);
         std::snprintf(line, sizeof line, "GPU time per frame: %.2f ms average\n", m_gpuFrame / g);
@@ -108,12 +152,86 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
         std::snprintf(line, sizeof line, "  %-16s %7.2f ms average, %7.2f ms worst\n", sec.name, double(sec.ms), double(sec.worstMs));
         out += line;
     }
+
+    // Stutter: how often and how badly the frame time jumps, beyond the average.
+    auto over = [&](float ms) { return size_t(sorted.end() - std::upper_bound(sorted.begin(), sorted.end(), ms)); };
+    const double medianMs = n ? double(sorted[n / 2]) : 0.0;
+    const double p99 = n ? double(sorted[std::min(n - 1, size_t(double(n) * 0.99))]) : 0.0;
+    double lowestSum = 0.0; // 0.1% low
+    const size_t lowestCount = std::max<size_t>(1, n / 1000);
+    for (size_t i = 0; i < lowestCount && i < n; ++i)
+        lowestSum += sorted[n - 1 - i];
+    const double lowestMs = n ? lowestSum / double(std::min(lowestCount, n)) : 0.0;
+    // Time lost to stutter: for every frame over twice the median, the part beyond the median.
+    double stutterMs = 0.0;
+    for (float f : sorted)
+        if (double(f) > 2.0 * medianMs)
+            stutterMs += double(f) - medianMs;
+    const double stutterShare = sum > 0.0 ? stutterMs / sum : 0.0;
+    std::snprintf(line, sizeof line,
+                  "Stutter: %zu frames over 33 ms, %zu over 50 ms, %zu over 100 ms; 0.1%% low %.1f FPS; p99/median %.2f; "
+                  "%.2f%% of the run lost to hitches\n",
+                  over(33.4f), over(50.0f), over(100.0f), lowestMs > 0 ? 1000.0 / lowestMs : 0.0,
+                  medianMs > 0 ? p99 / medianMs : 0.0, stutterShare * 100.0);
+    out += line;
+    std::snprintf(line, sizeof line, "First-use work while measuring: %llu meshes uploaded (%.1f MB)\n",
+                  static_cast<unsigned long long>(m_uploadedMeshes), double(m_uploadedBytes) / (1024.0 * 1024.0));
+    out += line;
+    if (!m_hitches.empty()) {
+        std::vector<Hitch> worst = m_hitches;
+        std::sort(worst.begin(), worst.end(), [](const Hitch& a, const Hitch& b) { return a.ms > b.ms; });
+        if (worst.size() > 10)
+            worst.resize(10);
+        out += "Worst hitches (time into the run, frame time, what it was spent on):\n";
+        for (const Hitch& h : worst) {
+            std::snprintf(line, sizeof line, "  %6.1f s  %6.1f ms  ", double(h.atSeconds), double(h.ms));
+            out += line + h.cause + "\n";
+        }
+    }
     redline::log::info(out);
     if (std::FILE* f = std::fopen(m_path.c_str(), "w")) {
         std::fputs(out.c_str(), f);
         std::fclose(f);
     } else {
         redline::log::error("Could not write the benchmark report " + m_path);
+    }
+
+    // The same numbers for scripts (the CI frame-time check): <report>.json.
+    if (std::FILE* f = std::fopen((m_path + ".json").c_str(), "w")) {
+        auto esc = [](const std::string& t) {
+            std::string r;
+            for (char c : t) {
+                if (c == '"' || c == '\\')
+                    r += '\\';
+                if (static_cast<unsigned char>(c) >= 0x20)
+                    r += c;
+            }
+            return r;
+        };
+        std::fprintf(f, "{\n  \"label\": \"%s\",\n  \"renderer\": \"%s\",\n  \"gpu\": \"%s\",\n  \"upscaler\": \"%s\",\n",
+                     esc(m_label).c_str(), esc(apiName).c_str(), esc(gpuName).c_str(), esc(m_upscaler).c_str());
+        std::fprintf(f, "  \"frames_shown\": %llu,\n", static_cast<unsigned long long>(m_framesShown));
+        std::fprintf(f, "  \"frames\": %zu,\n  \"frame_ms_avg\": %.3f,\n  \"frame_ms_median\": %.3f,\n  \"frame_ms_p99\": %.3f,\n",
+                     n, avgMs, medianMs, p99);
+        std::fprintf(f, "  \"frame_ms_max\": %.3f,\n  \"fps_1pct_low\": %.2f,\n  \"fps_0p1pct_low\": %.2f,\n",
+                     n ? double(sorted.back()) : 0.0, lowMs > 0 ? 1000.0 / lowMs : 0.0, lowestMs > 0 ? 1000.0 / lowestMs : 0.0);
+        std::fprintf(f, "  \"hitches_33ms\": %zu,\n  \"hitches_50ms\": %zu,\n  \"hitches_100ms\": %zu,\n  \"stutter_share\": %.5f,\n",
+                     over(33.4f), over(50.0f), over(100.0f), stutterShare);
+        std::fprintf(f, "  \"meshes_uploaded\": %llu,\n  \"upload_mb\": %.2f,\n",
+                     static_cast<unsigned long long>(m_uploadedMeshes), double(m_uploadedBytes) / (1024.0 * 1024.0));
+        std::fprintf(f, "  \"submitted\": %.1f,\n  \"drawn\": %.1f,\n  \"culled\": %.1f,\n  \"draw_calls\": %.1f,\n  \"batches\": %.1f,\n",
+                     m_submitted / s, m_drawn / s, m_culled / s, m_draws / s, m_batches / s);
+        std::fprintf(f, "  \"triangles\": %.0f,\n  \"shadow_triangles\": %.0f,\n  \"occluded\": %.1f,\n  \"probe_triangles\": %.0f,\n",
+                     m_triangles / s, m_shadowTriangles / s, m_occluded / s, m_probeTriangles / s);
+        std::fprintf(f, "  \"vram_mb\": %.1f,\n  \"gpu_ms_avg\": %.3f,\n  \"cpu_ms\": {",
+                     double(m_vram), m_gpuSamples ? m_gpuFrame / double(m_gpuSamples) : 0.0);
+        bool first = true;
+        for (const redline::profile::Section& sec : redline::profile::totals().sections) {
+            std::fprintf(f, "%s\n    \"%s\": %.4f", first ? "" : ",", esc(sec.name).c_str(), double(sec.ms));
+            first = false;
+        }
+        std::fprintf(f, "\n  }\n}\n");
+        std::fclose(f);
     }
 }
 

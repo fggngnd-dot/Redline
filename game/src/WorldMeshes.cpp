@@ -5,6 +5,7 @@
 #include "IndustrialYards.h"
 #include "power/Yard.h"
 #include "Foliage.h"
+#include "trees/Rocks.h"
 #include "trees/TreeSpots.h"
 #include "GroundMeshes.h"
 #include "Landmarks.h"
@@ -17,6 +18,7 @@
 #include "buildings/WheeliesTower.h"
 #include "roads/RoadMeshes.h"
 #include "roads/RoadNetwork.h"
+#include "coast/CoastFeatures.h"
 #include "buildings/Buildings.h"
 #include "buildings/Catalog.h"
 
@@ -26,6 +28,7 @@
 #include <cmath>
 #include <glm/glm.hpp>
 #include <redline/MeshBuilder.h>
+#include "coast/CoastHouses.h"
 
 using redline::Material;
 using redline::MeshBuilder;
@@ -612,6 +615,7 @@ void rollShape(Random& rng, const Lot& lot, float density, int& floors, bool& gl
     floors = 1 + rng.range(1, 3) + int(std::pow(tall, 2.2f) * 45.0f * density * density);
     if (density > 0.55f && rng.chance(0.04f)) floors += rng.range(10, 25);
     if (lot.shop != ShopKind::None) floors = std::max(floors, 2);
+    if (lot.lowRise) floors = std::min(floors, 3);
     glass = floors >= 14 && rng.chance(0.55f);
     if (lot.shop != ShopKind::None) glass = false;
 }
@@ -1529,7 +1533,7 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
         }
         return;
     }
-    if (b.density < 0.3f && !far) // suburbs: grass between the houses
+    if (b.density < 0.3f && !far && b.coastTown == CoastTown::None) // suburbs: grass between the houses (island towns lay their own yards)
         mb.quadXZ(ix0, iz0, ix1, iz1, k + 0.02f, vary(props, kGrass, 0.1f), Material::Foliage);
     mb.texture = -1;
     for (const Lot& lot : b.lots) {
@@ -1537,12 +1541,47 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
             continue; // hand-built (places/, power/), added elsewhere
         if (lotRemoved(lot.seed))
             continue; // blown up or fallen down: destruction/ draws what's left
-        if (lot.house)
+        if (lot.house && b.coastTown != CoastTown::None)
+            coast::coastHouse(mb, b, lot, k, far);
+        else if (lot.house)
             house(mb, lot, k, far);
         else if (isYardLot(b, lot))
             industrialYard(mb, b, lot, k, far, g_buildingCollision);
         else
             building(mb, lot, b, k, b.density, far);
+    }
+}
+
+void windowPanesImpl(const BlockPlan& b, const Lot& lot, float baseY, std::vector<WindowPane>& out)
+{
+    out.clear();
+    if (lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || isYardLot(b, lot))
+        return;
+    // Build it as the near city does (window geometry on), then keep the panes.
+    const bool mid = g_midDetail;
+    g_midDetail = false;
+    MeshBuilder mb;
+    if (lot.house)
+        house(mb, lot, baseY, false);
+    else
+        building(mb, lot, b, baseY, b.density, false);
+    g_midDetail = mid;
+    const auto& v = mb.data().vertices;
+    const float win = float(Material::Window);
+    for (size_t i = 0; i + 3 < v.size();) {
+        if (v[i].material != win || v[i + 1].material != win || v[i + 2].material != win || v[i + 3].material != win) {
+            ++i;
+            continue;
+        }
+        WindowPane p;
+        for (int k = 0; k < 4; ++k)
+            p.corner[k] = v[i + size_t(k)].position;
+        const glm::vec3 n = glm::cross(p.corner[1] - p.corner[0], p.corner[3] - p.corner[0]);
+        if (glm::length(n) > 1e-4f) {
+            p.normal = glm::normalize(n);
+            out.push_back(p);
+        }
+        i += 4;
     }
 }
 
@@ -1557,13 +1596,13 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
     const float forest = noise2(mid / 600.0f, worldSeed + 31);
     const float mountain = w.island().mountainAmount(mid);
     // Woods: thick in the forests, along the rivers and up the mountains
-    // (see wild::forestCover), with a few trees dotted over open fields.
+    // (see wild::forestCover and trees::wildTreeSpots), with a few trees
+    // dotted over open fields.
     const wild::WildCountry& wildPlaces = wild::wildCountry(w);
-    const float cover = wild::forestCover(w, mid);
     if (!far) {
-        // Close up and a few blocks off, the woods are drawn as copies of the
-        // tree library (trees/TreeField) instead of being baked in here. For
-        // the chunk's collision: each trunk, up to where the branches start.
+        // The woods are drawn as copies of the tree library (trees/TreeField)
+        // instead of being baked in here. For the chunk's collision: each
+        // trunk, up to where the branches start.
         if (g_buildingCollision) {
             std::vector<trees::TreeSpot> spots;
             trees::wildTreeSpots(w, b, spots);
@@ -1571,29 +1610,11 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
             for (const trees::TreeSpot& t : spots)
                 mb.cylinder(t.base - glm::vec3(0, 0.2f, 0), t.trunkRadius * 1.15f, std::min(t.height * 0.55f, 6.0f) + 0.2f,
                             glm::vec3(1.0f), Material::Plain, 6, false, true);
-        }
-    } else {
-        // Far off: a thinner wood of the trees' distant shapes, baked into the chunk.
-        const int trees = cover > 0.05f ? int(cover * 75.0f) : rng.range(0, 3);
-        for (int i = 0; i < trees; ++i) {
-            const glm::vec2 p{rng.range(b.x0 + 2.0f, b.x1 - 2.0f), rng.range(b.z0 + 2.0f, b.z1 - 2.0f)};
-            const float h = groundAt(w, p);
-            const float slope = glm::length(w.island().slopeAt(p));
-            if (h < 0.6f || slope > 1.25f || (slope > 0.85f && rng.chance(0.6f)))
-                continue; // no trees on beaches, in water or on cliffs
-            if (h > 470.0f && rng.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
-                continue; // thin out toward the tree line
-            if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f) ||
-                w.roads().onCorridor(p, 6.0f))
-                continue; // lakes, streams, trails, clearings and roads
-            Random tr(hashOf(b.seed, 40, i));
-            const bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
-            if (needles)
-                conifer(mb, {p.x, h - 0.2f, p.y}, tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f), hashOf(b.seed, 40, i), true);
-            else
-                tree(mb, {p.x, h - 0.1f, p.y}, tr, true, true);
+            trees::appendRockCollision(mb, w, b); // boulders, slabs and crags (trees/Rocks)
         }
     }
+    // Far off, the woods are TreeField's too: each far chunk's thinned woods
+    // as one mesh of the trees' pictures (trees/Impostors).
     wild::wildBlockDetails(mb, w, b, far, g_buildingCollision);
 
     // The odd farm on flat land: a house and a red barn.
@@ -1730,6 +1751,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             }
             cellGround(mb, world, bx, bz, far);
             powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
+            world.coast().buildForBlock(mb, world, bx, bz, far);
             if ((layer == LayerMid || far) && !g_buildingCollision)
                 distantLampSprites(mb, world, bx, bz);
             switch (plan.kind) {
@@ -2195,6 +2217,11 @@ void clearRemovedLots()
 {
     std::unique_lock lock(g_removedMutex);
     g_removed.clear();
+}
+
+void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out)
+{
+    windowPanesImpl(block, lot, baseY, out);
 }
 
 bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, destruction::StructureSpec* out)

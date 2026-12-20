@@ -141,6 +141,8 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+add_executable(RedlineWinterChecks WinterChecks.cpp)
+target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 
 # Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
 # express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
@@ -179,3 +181,18 @@ target_link_libraries(RedlineIslandChecks PRIVATE RedlineGame)
 # library's levels of detail get lighter and hand over without gaps.
 add_executable(RedlineTreeChecks TreeChecks.cpp)
 target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
+# Teo's phone: calls in and out, texts, missed calls, busy and silent, 911
+# sending real units (and tracing false calls), the phone-at-the-wheel ticket,
+# the keys while it's up, saving, and its real recorded sounds.
+add_executable(RedlinePhoneChecks PhoneChecks.cpp)
+target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
+
+# How sound travels (audio A1): ISO 9613-1 air absorption against the standard's
+# table, Doppler, direction in the head, the Brown-Duda head model, speakers
+# darker behind, walls that block and corners that obstruct, the city far off.
+add_executable(RedlineAcousticsChecks AcousticsChecks.cpp)
+target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
+
+# The adaptive score (audio A4/A5): the director, the cue, the player's timing, ducking.
+add_executable(RedlineMusicChecks MusicChecks.cpp)
+target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)

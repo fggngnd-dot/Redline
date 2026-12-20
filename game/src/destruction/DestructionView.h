@@ -9,6 +9,7 @@
 // rolls out along the ground and hangs there (the collapse cloud).
 
 #include "destruction/DestructionSystem.h"
+#include "destruction/GlassView.h"
 
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
@@ -72,6 +73,11 @@ private:
     std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smokeBlack, m_smokeGrey;
     glm::vec3 m_wind{0.0f};
     uint32_t m_seed = 1;
+    GlassView m_glass;
+    // Blast marks: one mesh of decal cards, rebuilt when they change.
+    std::unique_ptr<redline::Mesh> m_marks;
+    uint32_t m_marksVersion = ~0u;
+    glm::vec3 m_marksOrigin{0.0f};
 };
 
 } // namespace sandbox::destruction

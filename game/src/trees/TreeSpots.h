@@ -9,6 +9,7 @@
 // scaled. TreeLibrary holds the trees themselves.
 
 #include "World.h"
+#include "trees/Species.h"
 
 #include <cstdint>
 #include <vector>
@@ -17,23 +18,14 @@
 
 namespace sandbox::trees {
 
-enum class TreeKind : uint8_t {
-    Conifer,   // pine / spruce: the hills, the mountains, and a quarter of the lowland woods
-    Broadleaf, // a broad-leaved woodland tree (oak, maple...)
-    Count
-};
-constexpr int kTreeKinds = int(TreeKind::Count);
-
-// Each kind has this many prepared trees; spots pick one by their seed.
-constexpr int kVariants = 6;
-// The library's conifers are built this tall; a spot scales its copy to its own height.
-constexpr float kConiferBuildHeight = 14.0f;
+// Each species has this many prepared trees; spots pick one by their seed.
+constexpr int kVariants = 4;
 
 struct TreeSpot {
     glm::vec3 base{0.0f};      // where the trunk meets the ground (world metres)
-    TreeKind kind = TreeKind::Conifer;
+    Species species = Species::Spruce;
     uint8_t variant = 0;       // 0 .. kVariants - 1
-    float scale = 1.0f;        // uniform, applied to the library's tree
+    float scale = 1.0f;        // uniform, applied to the library's tree (built speciesLook().height tall)
     float yaw = 0.0f;          // radians about the vertical
     float height = 10.0f;      // metres, top of the crown above base
     float trunkRadius = 0.2f;  // metres at chest height (for collision)
@@ -41,7 +33,16 @@ struct TreeSpot {
 
 // The trees of one countryside block, close-up density (the far chunk layer
 // keeps its own, thinner set of distant shapes). Same result every call.
-// Rural blocks only (other kinds get an empty list).
+// Rural blocks only (other kinds get an empty list). The species come from
+// chooseSpecies (where the tree stands); conifers stand where conifers
+// always stood.
 void wildTreeSpots(const World& world, const BlockPlan& block, std::vector<TreeSpot>& out);
+
+// The wild ground a countryside block looks after: the block itself, plus the
+// lane on its low-X and low-Z sides wherever no road runs there and the
+// neighbour is countryside too, so the woods don't
+// show a grid of empty strips from the air. Returns the low corner; the high
+// corner is the block's own.
+glm::vec2 wildGroundMin(const World& world, const BlockPlan& block);
 
 } // namespace sandbox::trees

@@ -33,7 +33,7 @@ float cyclePhase(const World& w, int lx, int lz, float time)
 {
     // Each junction starts its cycle at its own time (staggered along the
     // avenues a little, like a "green wave").
-    const float offset = float(hashOf(w.settings().seed, 515, lx, lz) % 1000) / 1000.0f * kCycle;
+    const float offset = float(hashOf(w.settings().seed, 515, legacyBlock(lx), legacyBlock(lz)) % 1000) / 1000.0f * kCycle;
     const float t = std::fmod(time + offset, kCycle);
     return t < 0.0f ? t + kCycle : t;
 }

@@ -28,6 +28,7 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
 #include "water/WaterSystem.h"
@@ -40,6 +41,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <optional>
 #include <vector>
@@ -107,7 +109,10 @@ public:
     // cars fill back in on their own.
     void resetAfterStressTest();
     // A shock wave: knocks people, props and cars away from `centre` (the B key; the dev menu's explosion tests).
-    void blastAt(const glm::vec3& centre, float radius, float strength);
+    // highExplosive: a real detonation (grenades, charges, rockets). Otherwise
+    // a fuel or gas explosion: a deflagration, as hard up close, but the
+    // pressure falls off much sooner (far fewer windows broken down the street).
+    void blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive = false);
 
     // A payphone in reach: its prompt ("E: call 911..."), or empty.
     const std::string& payphonePrompt() const { return m_payphonePrompt; }
@@ -211,6 +216,9 @@ public:
         return since >= 0.0f && since < kWakeFade ? 1.0f - since / kWakeFade : 0.0f;
     }
     bool busted() const { return m_bustedTimer > 0.0f; }
+    // Seconds since the player last fired or swung (heard by the city), and since they were last hurt (the score, music/).
+    float sincePlayerShot() const { return m_time - m_lastShot; }
+    float sinceHurt() const { return m_time - m_lastHurt; }
     // Traffic tickets written and bail set since the last call (dollars): the game takes
     // them out of the wallet and tells the record what it couldn't pay (services().record().paid()).
     int takeTickets() { return std::exchange(m_ticketsDue, 0); }
@@ -220,6 +228,10 @@ public:
     int limitMph() const { return m_drivingWatch.limitMph(); }
     // Radio chatter and news since the last call ("911: shots fired", "Busted!").
     std::vector<std::string> takeMessages();
+    // Teo calls 911 on his own phone (phone/Phone.h): 1 police, 2 ambulance, 3 fire.
+    EmergencyServices::PhoneCallAnswer phone911(int kind);
+    // The phone is in Teo's hand (not a hands-free call): at the wheel that's a ticket.
+    bool playerOnPhone = false;
     // Lines for the police radio's voice since the last call.
     std::vector<RadioLine> takeRadio();
     // Officers' gunshots since the last call (for the sound).
@@ -253,6 +265,8 @@ public:
     // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
     bool godMode = false;
     float blastAhead = 3.5f; // metres in front of Teo the B key's blast goes off (--blast-ahead)
+    float blastChargeKg = 0.0f; // > 0: that blast is a high-explosive charge of this many kg TNT (--charge KG)
+    std::optional<glm::vec2> blastSpot; // set: the B-key / --blast-at blast goes off here (x, z on the ground), not in front of Teo (--blast-spot X Z)
 
     // Hand-to-hand fighting (fight/FightSystem.h): punches, kicks, grapples,
     // brawls, disarms, dropped weapons.
@@ -319,6 +333,11 @@ public:
     // "E: open the emergency cooling valve" at Unit 0's annex door, or empty.
     std::string reactorPrompt() const;
     // Kaskaw's weather (weather/): regimes, storm cells, lightning, the ground's water.
+    // Winter S3: the tracks in the snow (for drawing, hunting and the checks).
+    const weather::SnowTracks& snowTracks() const { return m_tracks; }
+    weather::SnowTracks& snowTracks() { return m_tracks; }
+    // Lays a sample of every kind of track in the snow round `centre` (screenshots, the dev menu).
+    void demoTracks(const glm::vec3& centre);
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
@@ -403,6 +422,24 @@ private:
     void stepPower(const SimInput& input);
     // Rounds that hit boats (holes), and what the player's boat is doing about it (water milestone 4).
     void stepBoatDamage();
+    // Winter S2: the road under every car's tyres (wet, snow, slush, black
+    // ice) as grip and drag for the physics, before each step.
+    void stepRoadGrip();
+    bool pavedAt(glm::vec2 p) const;
+    // What is underfoot: 0 a road strip, 1 a city block (pavements, lots,
+    // plazas), 2 open ground (fields, woods, verges).
+    int groundKindAt(glm::vec2 p) const;
+    // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
+    void stepSnowTracks();
+    weather::TrackGround trackGroundAt(const glm::vec3& p) const;
+    glm::vec3 groundNormalAt(glm::vec2 p) const;
+    weather::SnowTracks m_tracks;
+    std::unordered_map<uint32_t, float> m_trackPhase;   // footfalls: the stride phase each walker was at
+    std::unordered_map<uint32_t, float> m_trackStride;  // animals: metres since the last footfall
+    std::unordered_map<uint32_t, glm::vec3> m_trackLast; // animals: where they were last step
+    std::unordered_set<uint32_t> m_trackBodies;         // people already printed lying in the snow
+    bool m_playerPrinted = false;
+    float m_trackPrune = 0.0f;
     void stepFight(const SimInput& input, bool grab, bool afterPhysics);
     void applyFight(const fight::FightEvents& ev);
     std::unique_ptr<fight::FightSystem> m_fight;

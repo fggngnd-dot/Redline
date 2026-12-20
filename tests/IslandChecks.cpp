@@ -14,6 +14,7 @@
 
 #include "ShyTown.h"
 #include "World.h"
+#include "coast/CoastFeatures.h"
 #include "roads/RoadNetwork.h"
 
 #include <algorithm>
@@ -50,6 +51,30 @@ int main()
 
     std::printf("Towns and sites on the mainland\n");
     for (const Settlement& t : world.settlements()) {
+        if (const int isle = is.isleAt(t.centre); isle >= 0) {
+            // An island town: its middle on its island, graded to street
+            // level, with town blocks (not the mainland's).
+            int blocks = 0, wet = 0;
+            const int n = world.blocksPerSide();
+            for (int bz = 0; bz < n; ++bz)
+                for (int bx = 0; bx < n; ++bx) {
+                    const glm::vec2 c = world.blockMin(bx, bz) + glm::vec2(32.0f);
+                    if (glm::distance(c, t.centre) > t.radius || is.isleAt(c) != isle)
+                        continue;
+                    const BlockPlan plan = world.planBlock(bx, bz);
+                    if (plan.kind == BlockKind::Urban || plan.kind == BlockKind::Park) {
+                        ++blocks;
+                        for (const glm::vec2 k : {glm::vec2(plan.x0, plan.z0), glm::vec2(plan.x1, plan.z1),
+                                                  glm::vec2(plan.x0, plan.z1), glm::vec2(plan.x1, plan.z0)})
+                            wet += is.heightAt(k) < kWaterLevel + 0.3f ? 1 : 0;
+                    }
+                }
+            std::printf("  %s (island town on %s): %d town blocks\n", t.name.c_str(), is.isles()[size_t(isle)].name.c_str(), blocks);
+            check(std::abs(is.heightAt(t.centre)) < 0.3f, t.name + ": graded to street level in the middle, height", is.heightAt(t.centre));
+            check(blocks >= 4, t.name + ": has town blocks on its island", blocks);
+            check(wet == 0, t.name + ": no town block stands in the water (corners wet)", wet);
+            continue;
+        }
         float worst = 1e9f;
         const float r = t.isCity ? 0.0f : t.radius;
         for (int k = 0; k <= 16; ++k) {
@@ -180,8 +205,10 @@ int main()
         }
         check(cliffs >= rows / 5 && cliffs < rows, "the Ironback coast has sea cliffs and coves (rows with a cliff)", cliffs);
         // The delta: the Cedar River's side channels are water near the sea.
-        check(is.heightAt({-195, 6960}) < kWaterLevel && is.heightAt({757, 6990}) < kWaterLevel,
-              "the Cedar River's delta channels reach the sea", is.heightAt({-195, 6960}));
+        // (Probes drawn in the 15 km world, grown with the state.)
+        const glm::vec2 west = shytown::growState({-260, 7100}), east = shytown::growState({700, 6820});
+        check(is.heightAt(west) < kWaterLevel && is.heightAt(east) < kWaterLevel,
+              "the Cedar River's delta channels reach the sea", std::max(is.heightAt(west), is.heightAt(east)));
         // Salt marsh: behind the Outer Blanks the shore is low, with creeks.
         int low = 0, wetIn = 0, n = 0;
         for (float y = -2500.0f; y <= 2500.0f; y += 20.0f)
@@ -218,12 +245,134 @@ int main()
         check(worst < kWaterLevel - 2.0f, "the edge of the world is open sea, highest ground there", worst);
         float south = -1e9f;
         for (float x = -3000.0f; x <= 3000.0f; x += 50.0f)
-            for (float y = 5000.0f; y < 7400.0f; y += 25.0f) {
+            for (float y = 5000.0f; y < 9800.0f; y += 25.0f) {
                 const glm::vec2 p(x, y);
                 if (is.isleAt(p, 30.0f) < 0 && is.mainlandDistance(p) > 0.0f)
                     south = std::max(south, y);
             }
-        check(south > 6400.0f, "the toe reaches far south (southernmost mainland, metres)", south);
+        check(south > 8000.0f, "the toe reaches far south (southernmost mainland, metres)", south);
+        float north = 1e9f;
+        for (float x = -3000.0f; x <= 500.0f; x += 50.0f)
+            for (float y = -9800.0f; y < -6000.0f; y += 25.0f)
+                if (is.isleAt({x, y}, 30.0f) < 0 && is.mainlandDistance({x, y}) > 0.0f && !is.inLake({x, y})) {
+                    north = std::min(north, y);
+                    break;
+                }
+        check(north < -8500.0f, "the north shore reaches far north (northernmost mainland, metres)", north);
+    }
+
+    {
+        // Coast landmarks (milestone 3).
+        const coast::Coast& c = world.coast();
+        int lights = 0, piers = 0, arches = 0, caves = 0;
+        for (const coast::Feature& f : c.features()) {
+            std::printf("  %-32s kind %d at (%.0f, %.0f) ground %.1f size %.0f\n", f.name.c_str(), int(f.kind), f.at.x, f.at.y, f.ground, f.size);
+            switch (f.kind) {
+            case coast::FeatureKind::Lighthouse:
+                ++lights;
+                check(is.heightAt(f.at) > kWaterLevel + 0.5f && world.roads().onCorridor(f.at, 6.0f) == false,
+                      f.name + " stands on dry land, ground", is.heightAt(f.at));
+                break;
+            case coast::FeatureKind::Pier:
+                ++piers;
+                check(is.heightAt(f.at + f.seaward * f.size) < kWaterLevel - 1.0f, f.name + " ends in deep enough water, bed",
+                      is.heightAt(f.at + f.seaward * f.size));
+                break;
+            case coast::FeatureKind::SeaArch:
+                ++arches;
+                check(is.heightAt(f.at) < kWaterLevel, f.name + " (arch) stands in the sea, bed", is.heightAt(f.at));
+                break;
+            case coast::FeatureKind::SeaCave: {
+                ++caves;
+                const glm::vec2 inside = f.at - f.seaward * (f.size * 0.6f);
+                check(is.heightAt(inside) < kWaterLevel - 1.0f, f.name + " (cave) has water inside, bed", is.heightAt(inside));
+                check(f.ground > kWaterLevel + 20.0f, f.name + " is under a tall cliff, top", f.ground);
+                break;
+            }
+            }
+        }
+        check(lights >= 4, "lighthouses on the capes and islands", lights);
+        check(piers >= 3, "piers at the island harbours", piers);
+        check(arches >= 2, "sea arches", arches);
+        check(caves == 1, "the sea cave", caves);
+        int stands = 0, walkovers = 0, fences = 0, umbrellas = 0, wetProps = 0;
+        for (const coast::Feature& f : c.features()) {
+            switch (f.kind) {
+            case coast::FeatureKind::LifeguardStand: ++stands; break;
+            case coast::FeatureKind::DuneWalkover: ++walkovers; break;
+            case coast::FeatureKind::SandFence: ++fences; break;
+            case coast::FeatureKind::BeachUmbrellas: ++umbrellas; break;
+            default: continue;
+            }
+            wetProps += is.heightAt(f.at) < kWaterLevel + 0.2f ? 1 : 0;
+            if (f.kind == coast::FeatureKind::DuneWalkover)
+                wetProps += is.heightAt(f.at + f.seaward * f.size) < kWaterLevel + 0.2f ? 1 : 0;
+        }
+        std::printf("  beaches: %d lifeguard stands, %d dune walkovers, %d sand fences, %d umbrella groups\n", stands, walkovers,
+                    fences, umbrellas);
+        check(stands >= 6 && walkovers >= 10 && fences >= 10 && umbrellas >= 6, "beach furniture on the Outer Blanks and at Deadbolt",
+              stands + walkovers + fences + umbrellas);
+        check(wetProps == 0, "no beach furniture stands in the water", wetProps);
+        check(c.clearing(c.features().back().at) || c.features().back().kind == coast::FeatureKind::SandFence,
+              "trees keep clear of the beach furniture", 0.0);
+        size_t columns = 0;
+        float tallest = 0.0f;
+        for (const coast::CliffWall& w : c.walls()) {
+            columns += w.points.size();
+            for (float t : w.top)
+                tallest = std::max(tallest, t);
+        }
+        std::printf("  %zu cliff walls, %zu columns (%.1f km of rock face), tallest %.0f m\n", c.walls().size(), columns, columns * 0.005, tallest);
+        check(columns > 400, "sheer rock faces along the cliffs (columns, 5 m apart)", double(columns));
+        check(tallest > 30.0f, "the tallest cliff face (metres)", tallest);
+    }
+
+    std::printf("Mountain towns sit in valleys, not pits\n");
+    {
+        // Every town has a way out to the low country: some direction where
+        // the ground never climbs a hill wall within 2.5 km. And the four
+        // Ironback towns still have real mountains beside them.
+        int pits = 0, flanked = 0;
+        for (const Settlement& t : world.settlements()) {
+            if (t.isCity)
+                continue;
+            bool open = false;
+            for (int a = 0; a < 48 && !open; ++a) {
+                const glm::vec2 dir(std::cos(a * 0.1309f), std::sin(a * 0.1309f));
+                float worst = -1e9f;
+                for (float r = 0.0f; r <= 2500.0f; r += 40.0f)
+                    worst = std::max(worst, is.heightAt(t.centre + dir * r));
+                open = worst < 45.0f;
+            }
+            if (!open) {
+                ++pits;
+                std::printf("    %s is boxed in\n", t.name.c_str());
+            }
+            if (t.name == "Millbrook" || t.name == "Fairhaven" || t.name == "Garnet" || t.name == "Redwater") {
+                float high = 0.0f;
+                for (int a = 0; a < 48; ++a)
+                    for (float r = 600.0f; r <= 2500.0f; r += 100.0f)
+                        high = std::max(high, is.heightAt(t.centre + glm::vec2(std::cos(a * 0.1309f), std::sin(a * 0.1309f)) * r));
+                std::printf("    %-10s highest ground within 2.5 km: %.0f m\n", t.name.c_str(), high);
+                flanked += high > 200.0f;
+            }
+        }
+        check(pits == 0, "every town opens out to the low country", pits);
+        check(flanked == 4, "the Ironback towns have mountains round them", flanked);
+        // A town's edge is ragged, never a ruled line: walk along a line
+        // just outside Fairhaven and the ground's height keeps changing.
+        float spread = 0.0f;
+        for (const Settlement& t : world.settlements())
+            if (t.name == "Fairhaven") {
+                float lo = 1e9f, hi = -1e9f;
+                for (float z = -t.radius; z <= t.radius; z += 40.0f) {
+                    const float h = is.heightAt(t.centre + glm::vec2(0.0f, z) + glm::vec2(0.0f, -t.radius * 1.2f));
+                    lo = std::min(lo, h);
+                    hi = std::max(hi, h);
+                }
+                spread = hi - lo;
+            }
+        check(spread > 1.0f, "a town's edge wanders with the land (height spread, m)", spread);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll island checks passed\n", g_failures);

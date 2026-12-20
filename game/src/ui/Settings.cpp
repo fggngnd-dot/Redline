@@ -120,6 +120,9 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.volumetric_light", &s.volumetricLight);
     add("graphics.ray_tracing", &s.rayTracing);
     add("graphics.render_scale", &s.renderScale);
+    add("graphics.dlss", &s.dlss);
+    add("graphics.frame_generation", &s.frameGeneration);
+    add("graphics.reflex", &s.reflex);
     add("debug.live_stats", &s.liveStats);
     add("audio.master", &s.masterVolume);
     add("audio.music", &s.musicVolume);
@@ -128,6 +131,9 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("audio.radio", &s.radioVolume);
     add("audio.interface", &s.interfaceVolume);
     add("audio.mono", &s.monoAudio);
+    add("audio.headphones", &s.headphones3D);
+    add("audio.reverb", &s.reverbAmount);
+    add("audio.score", &s.scoreInPlay);
     add("controls.mouse_sensitivity", &s.mouseSensitivity);
     add("controls.invert_mouse_y", &s.invertMouseY);
     add("controls.pad_sensitivity", &s.padSensitivity);
@@ -143,6 +149,9 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("gameplay.aim_slow_motion", &s.aimSlowMotion);
     add("gameplay.game_speed", &s.gameSpeed);
     add("gameplay.gore", &s.goreLevel);
+    add("gameplay.season_mode", &s.seasonMode);
+    add("gameplay.season_days", &s.seasonDays);
+    add("gameplay.season_month", &s.seasonMonth);
     add("gameplay.action_cameras", &s.actionCameras);
     add("accessibility.subtitles", &s.subtitles);
     add("accessibility.subtitle_size", &s.subtitleSize);
@@ -207,6 +216,9 @@ void clampAll(GameSettings& s)
     s.shadows = std::clamp(s.shadows, 0, 4);
     s.worldDetail = std::clamp(s.worldDetail, 0, 3);
     s.renderScale = std::clamp(s.renderScale, 0, 3);
+    s.dlss = std::clamp(s.dlss, 0, 5);
+    s.frameGeneration = std::clamp(s.frameGeneration, 0, 3);
+    s.reflex = std::clamp(s.reflex, 0, 2);
     s.filmGrain = std::clamp(s.filmGrain, 0.0f, 1.0f);
     s.reflectionStrength = std::clamp(s.reflectionStrength, 0.25f, 1.5f);
     for (float* v : {&s.masterVolume, &s.musicVolume, &s.effectsVolume, &s.dialogueVolume, &s.radioVolume, &s.interfaceVolume,
@@ -233,6 +245,7 @@ bool loadSettings(GameSettings& out, const std::string& path)
         return false;
     auto f = fields(out);
     std::string line;
+    bool sawPhone = false;
     while (std::getline(file, line)) {
         line = trim(line);
         if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[')
@@ -243,6 +256,19 @@ bool loadSettings(GameSettings& out, const std::string& path)
         auto it = f.find(trim(line.substr(0, eq)));
         if (it != f.end())
             it->second.read(trim(line.substr(eq + 1)));
+        sawPhone = sawPhone || trim(line.substr(0, eq)) == "bind.phone";
+    }
+    if (!sawPhone) {
+        // Settings saved before Teo had a phone: the Up arrow was a second key for
+        // walking forward and D-pad up was the horn. Both belong to the phone now.
+        for (size_t i = 0; i < actions().size() && i < out.bindings.size(); ++i) {
+            const std::string id = actions()[i].id;
+            redline::InputBinding& b = out.bindings[i];
+            if (id == "move_forward" && b.keys[1] == redline::input::key(redline::Key::Up))
+                b.keys[1] = redline::input::kNone;
+            if (id == "horn" && b.pad == redline::input::pad(redline::input::PadUp))
+                b.pad = redline::input::pad(redline::input::PadLS);
+        }
     }
     clampAll(out);
     redline::log::info("Settings loaded from " + path);

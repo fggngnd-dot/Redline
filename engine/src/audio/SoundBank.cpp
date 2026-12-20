@@ -172,6 +172,9 @@ void OneShotVoice::render(float* out, int frames, float sampleRate)
     const double step = double(m_clip->rate) / double(sampleRate) * double(std::max(m_p.pitch, 0.05f));
     const float a = lowPassCoefficient(m_p.cutoffHz, sampleRate);
     const double fade = 0.02 * m_clip->rate; // a short fade at a cut end, so it never clicks
+    const float spread = m_p.spread >= 0.0f ? std::min(m_p.spread, 1.0f) : (m_clip->channels == 2 ? 0.35f : 0.0f);
+    if (m_p.spatial)
+        m_panner.begin(m_p.azimuth, m_p.elevation, sampleRate, frames);
     for (int n = 0; n < frames; ++n) {
         if (m_wait > 0) {
             --m_wait;
@@ -187,7 +190,12 @@ void OneShotVoice::render(float* out, int frames, float sampleRate)
             l *= float((m_end - m_pos) / fade), r *= float((m_end - m_pos) / fade);
         m_lpL += (l - m_lpL) * a;
         m_lpR += (r - m_lpR) * a;
-        if (m_clip->channels == 2) {
+        if (m_p.spatial) {
+            float sl, sr;
+            m_panner.process(0.5f * (m_lpL + m_lpR), sl, sr);
+            out[n * 2] += (sl * (1.0f - spread) + m_lpL * 0.7f * spread) * m_p.gain;
+            out[n * 2 + 1] += (sr * (1.0f - spread) + m_lpR * 0.7f * spread) * m_p.gain;
+        } else if (m_clip->channels == 2) {
             // A stereo recording keeps its width, leaning toward the pan side.
             out[n * 2] += m_lpL * m_p.gain * std::min(1.0f, m_gl * 1.41f);
             out[n * 2 + 1] += m_lpR * m_p.gain * std::min(1.0f, m_gr * 1.41f);
@@ -197,6 +205,33 @@ void OneShotVoice::render(float* out, int frames, float sampleRate)
         }
         m_pos += step;
     }
+}
+
+OneShotVoice::Params OneShotVoice::placed(const Placement& where, float gain, float pitch, float cutoffHz)
+{
+    Params p;
+    p.gain = gain * where.gainScale;
+    p.pitch = pitch * where.doppler;
+    p.cutoffHz = std::min(cutoffHz, where.cutoffHz);
+    p.delay = where.delay;
+    p.pan = where.pan;
+    p.spatial = true;
+    p.azimuth = where.azimuth;
+    p.elevation = where.elevation;
+    p.send = where.send;
+    return p;
+}
+
+void LoopVoice::place(const Placement& where, float g, float p, float cut)
+{
+    gain = g * where.gainScale;
+    pitch = p * where.doppler;
+    cutoffHz = std::min(cut, where.cutoffHz);
+    pan = where.pan;
+    azimuth = where.azimuth;
+    elevation = where.elevation;
+    send = where.send;
+    spatial = true;
 }
 
 // ---- Loops --------------------------------------------------------------------
@@ -220,6 +255,11 @@ void LoopVoice::render(float* out, int frames, float sampleRate)
         return;
     }
     const double length = double(m_clip->frames());
+    const bool spatialNow = spatial.load(std::memory_order_relaxed);
+    const float sp = spread.load(std::memory_order_relaxed);
+    const float spr = sp >= 0.0f ? std::min(sp, 1.0f) : (m_clip->channels == 2 ? 0.35f : 0.0f);
+    if (spatialNow)
+        m_panner.begin(azimuth.load(std::memory_order_relaxed), elevation.load(std::memory_order_relaxed), sampleRate, frames);
     for (int n = 0; n < frames; ++n) {
         m_gain += (g - m_gain) * glide;
         m_pitch += (p - m_pitch) * glide;
@@ -237,6 +277,16 @@ void LoopVoice::render(float* out, int frames, float sampleRate)
         const float a = lowPassCoefficient(m_cut, sampleRate);
         m_lpL += (l - m_lpL) * a;
         m_lpR += (r - m_lpR) * a;
+        if (spatialNow) {
+            float sl, sr;
+            m_panner.process(0.5f * (m_lpL + m_lpR), sl, sr);
+            out[n * 2] += (sl * (1.0f - spr) + m_lpL * 0.7f * spr) * m_gain;
+            out[n * 2 + 1] += (sr * (1.0f - spr) + m_lpR * 0.7f * spr) * m_gain;
+            m_pos += double(m_clip->rate) / double(sampleRate) * double(std::max(m_pitch, 0.05f));
+            if (m_pos >= length)
+                m_pos -= length;
+            continue;
+        }
         float gl, gr;
         panGains(m_pan, gl, gr);
         if (m_clip->channels == 2) {

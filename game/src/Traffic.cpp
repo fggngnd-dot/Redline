@@ -1,4 +1,5 @@
 #include "Traffic.h"
+#include "weather/RoadGrip.h"
 
 #include <queue>
 #include <cstdio>
@@ -109,7 +110,7 @@ bool TrafficSystem::startRoute(const World& w, TrafficAgent& a, int lx, int lz, 
     // Pick the turn at the next junction: mostly straight on.
     int nx = lx, nz = lz;
     step(nx, nz, h);
-    Random rng(hashOf(seed, 41, nx, nz));
+    Random rng(hashOf(seed, 41, legacyBlock(nx), legacyBlock(nz)));
     const Heading options[3] = {h, turnRight(h), turnLeft(h)};
     const float weights[3] = {0.56f, 0.24f, 0.20f};
     float total = 0.0f;
@@ -938,7 +939,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
 
     // Moved past the end of this road and junction: on to the next.
     while (a.s > a.pathS.back() && !a.deadEnd)
-        if (!advanceRoute(w, a, a.driverSeed + uint32_t(a.lx * 31 + a.lz)))
+        if (!advanceRoute(w, a, a.driverSeed + uint32_t(legacyBlock(a.lx) * 31 + legacyBlock(a.lz))))
             break;
 
     if (a.mode == TrafficAgent::Mode::Abandoned) {
@@ -966,8 +967,14 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     }
 
     // --- How fast to go ---
+    // Rain, snow, slush and ice (winter S2): slower, gentler on the brakes,
+    // more room to the car ahead. Lights and sirens push on a bit harder.
+    const float roadGrip = gripAt ? gripAt(pos) : 1.0f;
+    const weather::WinterCaution wc = weather::winterCaution(roadGrip);
+    const float comfortBrake = kComfortBrake * wc.braking, firmBrake = kFirmBrake * wc.braking;
     const bool siren = a.unit && a.orders.siren;
-    const float limit = siren ? std::min(streets::speedLimit(a.road) * 1.55f, 26.0f) : streets::speedLimit(a.road) * a.speedFactor;
+    const float limit = (siren ? std::min(streets::speedLimit(a.road) * 1.55f, 26.0f) : streets::speedLimit(a.road) * a.speedFactor) *
+                        (siren ? std::sqrt(wc.speed) : wc.speed);
     float target = limit;
     if (a.unit && a.orders.speedCap > 0.0f)
         target = std::min(target, a.orders.speedCap);
@@ -976,10 +983,11 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     // Slow for the turn.
     const float roadLen = a.pathS[1];
     if (a.next != a.heading && !a.deadEnd) {
-        const float turnSpeed = (a.next == turnRight(a.heading) ? 4.6f : 6.2f) * (siren ? 1.25f : 1.0f);
+        const float turnSpeed = (a.next == turnRight(a.heading) ? 4.6f : 6.2f) * (siren ? 1.25f : 1.0f) *
+                                std::sqrt(std::clamp(roadGrip, 0.3f, 1.0f)); // cornering grip goes as the square root
         const float toTurn = std::max(0.0f, roadLen - front);
         if (a.s < a.pathS.back())
-            target = std::min(target, std::sqrt(turnSpeed * turnSpeed + 2.0f * kComfortBrake * toTurn));
+            target = std::min(target, std::sqrt(turnSpeed * turnSpeed + 2.0f * comfortBrake * toTurn));
     }
     // A dead end: stop at the end of the road.
     float stopAt = 1e30f; // front bumper must stop by here
@@ -1002,7 +1010,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
         const float toLine = std::max(0.0f, stopLine - front);
         // (Out of sight, where nothing can cross in front for real, a little quicker.)
         const float through = siren && !a.car ? 10.0f : 6.5f;
-        target = std::min(target, std::sqrt(through * through + 2.0f * kFirmBrake * toLine));
+        target = std::min(target, std::sqrt(through * through + 2.0f * firmBrake * toLine));
         const glm::vec2 jc = streets::junctionCentre(w, bx, bz);
         for (const TrafficObstacle& o : obstacles)
             if (!o.person && glm::length(o.velocity) > 2.0f && glm::length(o.position - jc) < w.roadWidth() * 0.5f + 2.0f &&
@@ -1161,8 +1169,8 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
                 a.overtake = 3.0f + alongMe / 6.0f; // people who won't move (a fight in the road): go round them
             if (o.person)
                 personStop = std::min(personStop, edge - 2.5f);
-            else if (edge - a.gap < obstacleStop) {
-                obstacleStop = edge - a.gap;
+            else if (edge - a.gap * wc.gap < obstacleStop) {
+                obstacleStop = edge - a.gap * wc.gap;
                 leadSpeed = glm::dot(o.velocity, tan);
                 blocker = &seen;
             }
@@ -1175,10 +1183,10 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     // Stop lines: comfortable braking. Cars and people: firmer.
     const float toStop = stopAt - front;
     if (stopAt < 1e29f)
-        target = std::min(target, toStop > 0.0f ? std::sqrt(2.0f * kComfortBrake * toStop) * 0.95f : 0.0f);
+        target = std::min(target, toStop > 0.0f ? std::sqrt(2.0f * comfortBrake * toStop) * 0.95f : 0.0f);
     if (obstacleStop < 1e29f) {
         const float room = obstacleStop - front;
-        float v = room > 0.0f ? std::sqrt(2.0f * kFirmBrake * room) : 0.0f;
+        float v = room > 0.0f ? std::sqrt(2.0f * firmBrake * room) : 0.0f;
         if (leadSpeed < 1e29f && room < 20.0f)
             v = std::min(v, std::max(leadSpeed, 0.0f) + room * 0.35f);
         target = std::min(target, v);
@@ -1262,13 +1270,13 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
 
     if (!a.car) {
         // A ghost: just move along the lane.
-        const float accel = target > a.speed ? (siren ? 3.2f : 2.2f) : -std::min(kFirmBrake * 1.4f, (a.speed - target) * 3.0f + 1.0f);
+        const float accel = target > a.speed ? (siren ? 3.2f : 2.2f) : -std::min(firmBrake * 1.4f, (a.speed - target) * 3.0f + 1.0f);
         a.speed = std::max(0.0f, a.speed + accel * dt);
         if (a.speed > target && accel > 0.0f)
             a.speed = target;
         a.s += a.speed * dt;
         while (a.s > a.pathS.back() && !a.deadEnd)
-            if (!advanceRoute(w, a, a.driverSeed + uint32_t(a.lx * 31 + a.lz)))
+            if (!advanceRoute(w, a, a.driverSeed + uint32_t(legacyBlock(a.lx) * 31 + legacyBlock(a.lz))))
                 break;
         glm::vec2 tan{0.0f, 1.0f};
         glm::vec2 p = pointAt(a, a.s, &tan);
@@ -1286,9 +1294,10 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     if (target < 0.25f && speed < 1.2f) {
         in.handbrake = true; // stopped: hold it there (the brake pedal would back up)
     } else if (err > 0.0f) {
-        in.throttle = std::clamp(err * 0.35f + 0.12f, 0.0f, 1.0f);
+        // Easy on the pedal on snow and ice, or the wheels just spin.
+        in.throttle = std::clamp(err * 0.35f + 0.12f, 0.0f, 0.3f + 0.7f * wc.braking);
     } else if (err < -0.4f && speed > 1.0f) {
-        in.brake = std::clamp(-err * 0.28f, 0.05f, 1.0f);
+        in.brake = std::clamp(-err * 0.28f, 0.05f, 0.35f + 0.65f * wc.braking);
         if (threat)
             in.brake = 1.0f;
     }
