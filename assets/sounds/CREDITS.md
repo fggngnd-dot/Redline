@@ -430,3 +430,7 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | gear/velcro | [Velcro Pull 01](https://freesound.org/people/Rudmer_Rotteveel/sounds/536231/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | gear/wrapper | [candyWrapper](https://freesound.org/people/MrFossy/sounds/590221/) | MrFossy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | gear/bag | [Fast_pickup_duffel_bag.wav](https://freesound.org/people/Ferguido/sounds/272484/) | Ferguido | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/detector | [Metal Detector Beeping](https://freesound.org/people/Amazing_Brick_Movies/sounds/414366/) | Amazing_Brick_Movies | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/dig_sand | [Digging in wet course sand (raw file)](https://freesound.org/people/f3bbbo/sounds/651294/) | f3bbbo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/dig_soil | [Digging Into Soft Soil with Small Trowell.wav](https://freesound.org/people/dhallcomposer/sounds/696531/) | dhallcomposer | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/dig_soil | [S04-30 Digging with shovel; poking ground.wav](https://freesound.org/people/craigsmith/sounds/675977/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
