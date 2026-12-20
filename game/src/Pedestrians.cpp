@@ -513,9 +513,9 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
                                 to == Doing::Church || to == Doing::Ballgame || to == Doing::Beach || to == Doing::Park ||
                                 to == Doing::Shopping;
             if (doing == Doing::Travel && !social) {
-                friendAlong = friendAlong && rng.chance(0.4f);
+                friendAlong = friendAlong && rng.chance(0.5f);
             } else if (doing == Doing::Travel && social && !friendAlong && !p.dog && p.carry == motion::Prop::None &&
-                       rng.chance(0.18f)) {
+                       rng.chance(0.3f)) {
                 // Off to lunch, a drink or the game with someone.
                 friendAlong = true;
                 if (p.activity == motion::Activity::PhoneText || p.activity == motion::Activity::PhoneCall)
