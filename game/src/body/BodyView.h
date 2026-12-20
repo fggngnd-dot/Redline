@@ -51,7 +51,7 @@ public:
     // The screen effects for this frame (smoothed), from the body and the health bar.
     redline::ScreenEffects screenEffects(const Simulation& sim, float dt);
     // Aim sway this frame (degrees to add to the camera's pitch and yaw) while aiming.
-    glm::vec2 aimSway(const Simulation& sim, bool aiming, float dt);
+    glm::vec2 aimSway(const Simulation& sim, bool aiming, float dt, float steadiness = 1.0f);
 
     // Carts, storefronts and doorways (built the first time each is placed).
     void draw(const BodyShops& shops, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);

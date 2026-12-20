@@ -1,5 +1,8 @@
 #include "GunAudio.h"
 
+#include "Ballistics.h"
+#include "Firearm.h"
+#include "GunRoster.h"
 #include "acoustics/SceneAcoustics.h"
 
 #include <redline/Audio.h>
@@ -16,7 +19,7 @@ using Sound = GunAudio::Sound;
 
 namespace {
 
-Sound shotSound(WeaponId id)
+Sound slotShot(WeaponId id)
 {
     switch (id) {
     case WeaponId::Smg: return Sound::SmgShot;
@@ -29,8 +32,33 @@ Sound shotSound(WeaponId id)
 
 bool isShot(Sound s)
 {
-    return s == Sound::PistolShot || s == Sound::SmgShot || s == Sound::RifleShot || s == Sound::ShotgunShot || s == Sound::RocketLaunch;
+    switch (s) {
+    case Sound::PistolShot: case Sound::SmgShot: case Sound::RifleShot: case Sound::ShotgunShot: case Sound::RocketLaunch:
+    case Sound::Pistol45Shot: case Sound::MagnumShot: case Sound::Magnum50Shot: case Sound::RimfireShot: case Sound::AkShot:
+    case Sound::Rifle308Shot: case Sound::Lever3030Shot: case Sound::BmgShot: case Sound::SuppressedPistol:
+    case Sound::SuppressedRifle:
+        return true;
+    default: return false;
+    }
 }
+
+// Rings off the street like a rifle (the big tail) rather than a pistol.
+bool isHeavy(Sound s)
+{
+    switch (s) {
+    case Sound::ShotgunShot: case Sound::RifleShot: case Sound::RocketLaunch: case Sound::Magnum50Shot: case Sound::AkShot:
+    case Sound::Rifle308Shot: case Sound::Lever3030Shot: case Sound::BmgShot:
+        return true;
+    default: return false;
+    }
+}
+
+GunModel modelOf(const ShotEvent& s)
+{
+    return s.model == GunModel::None ? defaultModel(s.weapon) : s.model;
+}
+
+constexpr float kSoundSpeed = 343.0f;
 
 } // namespace
 
@@ -67,9 +95,151 @@ const char* GunAudio::recording(Sound sound)
     case Sound::GrenadeBounce: return "guns/grenade_bounce";
     case Sound::Detonator: return "guns/detonator";
     case Sound::StickySlap: return "guns/sticky_slap";
+    case Sound::Pistol45Shot: return "guns/pistol45";
+    case Sound::MagnumShot: return "guns/magnum";
+    case Sound::Magnum50Shot: return "guns/magnum50";
+    case Sound::RimfireShot: return "guns/rimfire";
+    case Sound::AkShot: return "guns/ak";
+    case Sound::Rifle308Shot: return "guns/rifle308";
+    case Sound::Lever3030Shot: return "guns/lever3030";
+    case Sound::BmgShot: return "guns/bmg";
+    case Sound::SuppressedPistol: return "guns/suppressed_pistol";
+    case Sound::SuppressedRifle: return "guns/suppressed_rifle";
+    case Sound::Taser: return "guns/taser";
+    case Sound::Crack: return "guns/crack";
+    case Sound::Whiz: return "guns/whiz";
+    case Sound::Lever: return "guns/lever";
+    case Sound::Bolt: return "guns/bolt";
+    case Sound::Cylinder: return "guns/cylinder";
+    case Sound::BreakOpen: return "guns/break_open";
     case Sound::Count: break;
     }
     return "";
+}
+
+Sound GunAudio::shotSound(const ShotEvent& shot)
+{
+    const GunModel m = modelOf(shot);
+    if (m == GunModel::Tazzer)
+        return Sound::Taser;
+    if (shot.suppressed) {
+        // A can takes the blast out; a rifle round still cracks on its way (nearMiss),
+        // and its report is the bigger thump of the suppressed rifle.
+        const WeaponId slot = gunSpec(m).slot;
+        return slot == WeaponId::Rifle || slot == WeaponId::HuntingRifle ? Sound::SuppressedRifle : Sound::SuppressedPistol;
+    }
+    switch (m) {
+    case GunModel::ColdM1911:
+    case GunModel::MacNCheese:
+    case GunModel::Typewriter: return Sound::Pistol45Shot;
+    case GunModel::SixPack: return Sound::MagnumShot;
+    case GunModel::DessertEagle: return Sound::Magnum50Shot;
+    case GunModel::Plinker:
+    case GunModel::TenTwentyTwo: return Sound::RimfireShot;
+    case GunModel::UziDoesIt:
+    case GunModel::MpFive: return Sound::SmgShot;
+    case GunModel::Kalashnicough: return Sound::AkShot;
+    case GunModel::M4Ever:
+    case GunModel::RanchHand:
+    case GunModel::SawTooth: return Sound::RifleShot;
+    case GunModel::ScarredH:
+    case GunModel::Wimpchester:
+    case GunModel::SevenHundredTac: return Sound::Rifle308Shot;
+    case GunModel::MarlinBrando: return Sound::Lever3030Shot;
+    case GunModel::HairClip: return Sound::BmgShot;
+    case GunModel::Mossbird:
+    case GunModel::BellyNelli:
+    case GunModel::CoachGun:
+    case GunModel::BeanBag: return Sound::ShotgunShot;
+    case GunModel::Glockenspiel:
+    case GunModel::MutualPeace:
+    case GunModel::PocketRocket: return Sound::PistolShot;
+    case GunModel::Tazzer: return Sound::Taser;
+    case GunModel::None:
+    case GunModel::Count: break;
+    }
+    return slotShot(shot.weapon);
+}
+
+float GunAudio::shotGain(const ShotEvent& shot)
+{
+    const GunModel m = modelOf(shot);
+    if (m == GunModel::Tazzer)
+        return 0.5f;
+    if (shot.suppressed)
+        return shot.ammo == AmmoKind::Subsonic ? 0.45f : 0.6f;
+    switch (shotSound(shot)) {
+    case Sound::RimfireShot: return 0.5f;
+    case Sound::BmgShot:
+    case Sound::Magnum50Shot:
+    case Sound::ShotgunShot:
+    case Sound::Rifle308Shot: return 1.0f;
+    case Sound::MagnumShot:
+    case Sound::AkShot:
+    case Sound::Lever3030Shot: return 0.95f;
+    case Sound::RifleShot: return shot.weapon == WeaponId::HuntingRifle ? 1.0f : 0.85f;
+    default: return m == GunModel::PocketRocket ? 0.75f : 0.85f;
+    }
+}
+
+Sound GunAudio::actionSound(GunModel model, WeaponId slot)
+{
+    const GunModel m = model == GunModel::None ? defaultModel(slot) : model;
+    switch (actionOf(m)) {
+    case ActionKind::Pump: return Sound::Pump;
+    case ActionKind::Bolt: return Sound::Bolt;
+    case ActionKind::Lever: return Sound::Lever;
+    case ActionKind::Revolver: return Sound::Cylinder;
+    case ActionKind::Break: return Sound::BreakOpen;
+    default: return slot == WeaponId::Shotgun && m == GunModel::None ? Sound::Pump : Sound::SlideRack;
+    }
+}
+
+NearMiss nearMiss(const ShotEvent& shot, const glm::vec3& listener)
+{
+    NearMiss n;
+    if (shot.swing || shot.dry || shot.actionOnly || shot.squib || !isCartridgeGun(shot.weapon))
+        return n;
+    const GunModel m = modelOf(shot);
+    if (m == GunModel::Tazzer)
+        return n;
+    const glm::vec3 path = shot.end - shot.muzzle;
+    const float len = glm::length(path);
+    const glm::vec3 toEar = listener - shot.muzzle;
+    const float fromGun = glm::length(toEar);
+    n.bangS = fromGun / kSoundSpeed;
+    if (len < 1e-3f || fromGun < 4.0f) // your own shot (or right beside you): the bang drowns it
+        return n;
+    const glm::vec3 dir = path / len;
+    const float along = glm::dot(toEar, dir);
+    if (along < 2.0f || along > len + 2.0f) // not on its way past you, or it hit something first
+        return n;
+    const float miss = glm::length(toEar - dir * along);
+    if (miss > 12.0f)
+        return n;
+    const RoundSpec round = roundFor(m, shot.ammo);
+    const FlightSample there = flightAt(round, along);
+    n.speed = there.speed;
+    n.missM = miss;
+    const float c = kSoundSpeed;
+    if (there.speed > c * 1.03f) {
+        // The bow wave is a cone (Mach angle asin(c/v)); the part of it that sweeps
+        // over you left the bullet upstream of the closest point, by miss·c/√(v²−c²).
+        const float back = miss * c / std::sqrt(there.speed * there.speed - c * c);
+        const float s = std::max(0.0f, along - back);
+        n.kind = NearMiss::Kind::Crack;
+        n.point = shot.muzzle + dir * s;
+        n.flightS = flightAt(round, s).time;
+        n.crackS = n.flightS + glm::length(listener - n.point) / c;
+        return n;
+    }
+    if (miss > 2.5f) // a subsonic round is only heard close, as a whiz
+        return n;
+    n.kind = NearMiss::Kind::Whiz;
+    n.point = shot.muzzle + dir * along;
+    n.flightS = there.time;
+    n.crackS = n.flightS + miss / c;
+    return n;
 }
 
 GunAudio::GunAudio(redline::audio::AudioDevice& device) : m_device(device)
@@ -106,7 +276,7 @@ void GunAudio::play(Sound sound, const glm::vec3& at, float gain, float delay)
     // street of five-storey blocks, an alley, a room, a stairwell), and out
     // in the open a real recording of far gunfire, low and late.
     if (isShot(sound)) {
-        const bool heavy = sound == Sound::ShotgunShot || sound == Sound::RifleShot || sound == Sound::RocketLaunch;
+        const bool heavy = isHeavy(sound);
         const char* space = tailAt ? tailAt(at) : nullptr;
         if (space) {
             const auto ring = redline::audio::SoundBank::shared().takes(space);
@@ -142,7 +312,7 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
     (void)dt;
     m_listener = listener;
     m_right = listenerRight;
-    int casings = 0;
+    int casings = 0, nearMisses = 0;
     for (const ShotEvent& s : shots) {
         if (s.swing && isThrown(s.weapon)) {
             // The pin out, the arm over, and the spoon flying off as it leaves the hand.
@@ -156,8 +326,19 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
             play(s.weapon == WeaponId::Bat ? Sound::BigWhoosh : Sound::Whoosh, s.muzzle, 0.6f);
             continue;
         }
+        if (s.actionOnly) {
+            if (s.cycled)
+                play(actionSound(s.model, s.weapon), s.muzzle, 0.5f);
+            continue;
+        }
         if (s.dry) {
             play(Sound::DryClick, s.muzzle, 0.5f);
+            continue;
+        }
+        if (s.squib) {
+            // A weak pop: a primer and a pinch of powder, nothing like a shot.
+            play(Sound::DryClick, s.muzzle, 0.8f);
+            play(shotSound(s), s.muzzle, 0.06f, 0.01f);
             continue;
         }
         if (s.weapon == WeaponId::Rocket) {
@@ -168,10 +349,33 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
             play(Sound::Whoosh, s.muzzle, 0.3f); // the string's thrum and the arrow's hiss
             continue;
         }
-        play(shotSound(s.weapon), s.muzzle, s.weapon == WeaponId::Shotgun || s.weapon == WeaponId::HuntingRifle ? 1.0f : 0.85f);
-        if (casings++ < 2 && !s.fromCar) // brass on the pavement a moment later
-            play(s.weapon == WeaponId::Shotgun ? Sound::ShellCasing : Sound::Casing, s.muzzle - glm::vec3(0, 1.2f, 0), 0.5f,
-                 s.weapon == WeaponId::Shotgun ? 0.75f : 0.35f);
+        const GunModel model = modelOf(s);
+        const ActionKind action = actionOf(model);
+        play(shotSound(s), s.muzzle, shotGain(s));
+        if (model == GunModel::Tazzer)
+            continue; // the barbs fly on wires: no bullet, no brass, the crackle is the shot
+        // A round going past you: the crack first (from upstream, where its bow wave
+        // left it), the shot itself after; a slow one only whizzes by.
+        const NearMiss miss = nearMiss(s, listener);
+        if (miss.kind != NearMiss::Kind::None && nearMisses++ < 3) {
+            const float close = 1.0f - std::min(1.0f, miss.missM / (miss.kind == NearMiss::Kind::Crack ? 12.0f : 2.5f));
+            const float heavy = std::min(1.0f, roundFor(model, s.ammo).diameterM / 0.0078f); // a .50 snaps harder than a .22
+            if (miss.kind == NearMiss::Kind::Crack)
+                play(Sound::Crack, miss.point, (0.35f + 0.65f * close) * (0.55f + 0.45f * heavy), miss.flightS);
+            else
+                play(Sound::Whiz, miss.point, 0.25f + 0.45f * close, miss.flightS);
+        }
+        if (s.cycled) { // the pump racked, the bolt or lever worked, a beat after the shot
+            const float beat = action == ActionKind::Bolt ? 0.55f : action == ActionKind::Lever ? 0.42f : 0.38f;
+            play(actionSound(s.model, s.weapon), s.muzzle, 0.5f, beat);
+        }
+        // Brass on the pavement a moment later (revolvers and doubles keep theirs till the reload).
+        if (casings < 2 && !s.fromCar && action != ActionKind::Revolver && action != ActionKind::Break) {
+            ++casings;
+            const bool hull = s.weapon == WeaponId::Shotgun;
+            const float lag = action == ActionKind::Bolt || action == ActionKind::Lever || action == ActionKind::Pump ? 0.45f : 0.0f;
+            play(hull ? Sound::ShellCasing : Sound::Casing, s.muzzle - glm::vec3(0, 1.2f, 0), 0.5f, (hull ? 0.75f : 0.35f) + lag);
+        }
     }
     for (const OrdnanceSound& o : combat.ordnanceSounds()) {
         switch (o.kind) {
@@ -218,9 +422,39 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
         m_lastWeapon = w;
     }
     if (r >= 0.0f) {
-        if (weaponInfo(w).reloadsByShell) {
+        if (combat.info(w).reloadsByShell) {
             if (m_lastReload >= 0.0f && r < m_lastReload)
                 play(Sound::ShellIn, hands, 0.5f);
+        } else if (isCartridgeGun(w)) {
+            // The manual of arms, stage by stage (Firearm.h): out, in, then the slide
+            // release or the rack only when one is needed (a tactical reload keeps its round).
+            const ReloadStage st = combat.reloadStage();
+            const ReloadKind kind = combat.reloadKind();
+            const GunModel model = combat.fitted(w);
+            const ActionKind action = actionOf(model == GunModel::None ? defaultModel(w) : model);
+            if (st != m_lastStage) {
+                const bool tap = kind == ReloadKind::TapRack;
+                if (action == ActionKind::Revolver || action == ActionKind::Break) {
+                    // Swing the cylinder out (or break the gun open), dump the empties,
+                    // the speedloader or two shells in, and snap it shut.
+                    const Sound open = action == ActionKind::Revolver ? Sound::Cylinder : Sound::BreakOpen;
+                    if (st == ReloadStage::Drop && !tap) {
+                        play(open, hands, 0.5f);
+                        const int empties = action == ActionKind::Revolver ? 3 : 1;
+                        for (int i = 0; i < empties; ++i)
+                            play(action == ActionKind::Revolver ? Sound::Casing : Sound::ShellCasing, hands - glm::vec3(0, 1.2f, 0),
+                                 0.4f, 0.3f + 0.07f * float(i));
+                    }
+                    if (st == ReloadStage::Seat && !tap) play(action == ActionKind::Revolver ? Sound::MagIn : Sound::ShellIn, hands, 0.4f);
+                    if (st == ReloadStage::Release || (st == ReloadStage::Seat && tap)) play(open, hands, 0.55f);
+                } else {
+                    if (st == ReloadStage::Drop) play(Sound::MagOut, hands, 0.45f);
+                    if (st == ReloadStage::Seat) play(Sound::MagIn, hands, tap ? 0.3f : 0.55f);
+                    if (st == ReloadStage::Grab && kind == ReloadKind::ClearJam) play(actionSound(model, w), hands, 0.5f);
+                    if (st == ReloadStage::Release && action != ActionKind::Single) play(actionSound(model, w), hands, 0.5f);
+                }
+            }
+            m_lastStage = st;
         } else {
             auto crossed = [&](float at) { return m_lastReload < at && r >= at; };
             if (crossed(0.18f)) play(Sound::MagOut, hands, 0.45f);
@@ -228,6 +462,8 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
             if (crossed(0.86f)) play(w == WeaponId::Shotgun ? Sound::Pump : Sound::SlideRack, hands, 0.5f);
         }
     }
+    if (r < 0.0f)
+        m_lastStage = ReloadStage::Start;
     m_lastReload = r;
 }
 
@@ -273,6 +509,27 @@ bool renderGunAudioDemo(const std::string& path)
     t += 4.2f;
     put(Sound::DryClick, 0, t, 0.6f);
     t += 0.6f;
+    // Gunplay G6: each calibre family, then the suppressed reports and the stun gun.
+    for (Sound s : {Sound::RimfireShot, Sound::Pistol45Shot, Sound::MagnumShot, Sound::Magnum50Shot, Sound::AkShot,
+                    Sound::Rifle308Shot, Sound::Lever3030Shot, Sound::BmgShot, Sound::SuppressedPistol, Sound::SuppressedRifle,
+                    Sound::Taser}) {
+        put(s, 0, t, 0.6f);
+        put(s, 1, t + 0.7f, 0.6f);
+        t += isHeavy(s) ? 2.6f : 1.8f;
+    }
+    // The hand-worked actions: lever, bolt, a cylinder swung out and shut, a double broken open.
+    for (Sound s : {Sound::Lever, Sound::Bolt, Sound::Cylinder, Sound::BreakOpen}) {
+        put(s, 0, t, 0.6f);
+        put(s, 1, t + 0.9f, 0.6f);
+        t += 2.0f;
+    }
+    // A rifle fired past you from 300 m: the crack at once, the shot almost a second later.
+    put(Sound::Crack, 0, t, 0.7f);
+    put(Sound::Rifle308Shot, 0, t + 300.0f / 343.0f - 0.35f, 0.25f);
+    t += 3.0f;
+    put(Sound::Whiz, 0, t, 0.6f);
+    put(Sound::Pistol45Shot, 1, t + 0.12f, 0.3f);
+    t += 2.0f;
     // What bullets hit.
     for (Sound s : {Sound::ImpactHard, Sound::Ricochet, Sound::ImpactMetal, Sound::ImpactGlass, Sound::TyrePop,
                     Sound::ImpactFlesh}) {

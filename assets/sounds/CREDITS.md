@@ -171,7 +171,17 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | fire/explosion | [USAT BOMB.wav](https://freesound.org/people/sandyrb/sounds/35643/) | sandyrb | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | fire/explosion_far | [Quarry blasting.wav](https://freesound.org/people/juskiddink/sounds/82682/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | fire/large_fire | [R27-25-Large Fire Burning.wav](https://freesound.org/people/craigsmith/sounds/483318/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/ak | [Rifle Gun Shot AK47. close recording in a shooting range.](https://freesound.org/people/felix.blume/sounds/136399/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/bmg | [50 Cal Sniper Shot 2](https://freesound.org/people/qubodup/sounds/854700/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/bmg | [50 cal shot.wav](https://freesound.org/people/ajhartman42295/sounds/668071/) | ajhartman42295 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/bolt | [Mosin Nagant Bolt (fast).wav](https://freesound.org/people/rammbostein/sounds/267895/) | rammbostein | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/bolt | [Mosin Nagant Bolt Action Cycle](https://freesound.org/people/Zott820/sounds/370345/) | Zott820 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/bolt, guns/rifle308 | [308_rifle_02.wav](https://freesound.org/people/gezortenplotz/sounds/43756/) | gezortenplotz | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| guns/break_open | [Single Barreled Shotgun Loading.wav](https://freesound.org/people/sentryx86/sounds/52202/) | sentryx86 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/casing | [Brass bullet shell casing drop onto concrete, multiple takes](https://freesound.org/people/GrayJoy/sounds/210102/) | GrayJoy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/crack | [Real Bullet Flyby Sound](https://freesound.org/people/qubodup/sounds/855248/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/cylinder | [Revolver Cocking.wav](https://freesound.org/people/ajoyce86/sounds/240698/) | ajoyce86 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/cylinder | [Revolver Cylinder Spin - Remington 1875](https://freesound.org/people/Guy_Personface/sounds/795313/) | Guy_Personface | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/distant | [Distant gun shots with wind noise.wav](https://freesound.org/people/moosegravy/sounds/435407/) | moosegravy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/distant | [Gunshot, Distant, A.wav](https://freesound.org/people/InspectorJ/sounds/417345/) | InspectorJ | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | guns/dry_click | [9mm Handgun Being Dry Fired](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674568/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -183,15 +193,27 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | guns/impact_hard, ui/error | [concrete block hit 5x.wav](https://freesound.org/people/FreqMan/sounds/25844/) | FreqMan | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | guns/impact_metal | [HeavyBulletPing.mp3](https://freesound.org/people/wilhellboy/sounds/351371/) | wilhellboy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/impact_metal | [bullet hits the car](https://freesound.org/people/BorekPL/sounds/399550/) | BorekPL | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/lever | [Lever action cocking 2.wav](https://freesound.org/people/C-V/sounds/523402/) | C-V | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/lever | [Lever action cocking.wav](https://freesound.org/people/C-V/sounds/523401/) | C-V | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/lever | [OWI_Leveraction.wav](https://freesound.org/people/matthewHoldenSound/sounds/542555/) | matthewHoldenSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/lever3030 | [30-30 Lever Rifle Gunshot 2.wav](https://freesound.org/people/Erokia/sounds/410400/) | Erokia | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/lever3030 | [30-30 Lever Rifle Gunshot.wav](https://freesound.org/people/Erokia/sounds/410399/) | Erokia | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | guns/mag_in, guns/mag_out | [A Glock handgun having its magazine removed and re-inserted // 3 takes](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/854460/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/magnum | [357 Magnum Revolver Gunshot with Tail](https://freesound.org/people/Shark_Anthony/sounds/683175/) | Shark_Anthony | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/magnum | [357 Magnum Revolver Gunshot](https://freesound.org/people/Shark_Anthony/sounds/683186/) | Shark_Anthony | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/magnum50 | [Desert Eagle .50AE Last round shot](https://freesound.org/people/vabadus/sounds/151069/) | vabadus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/pistol, guns/tail_alley, guns/tail_room, guns/tail_stairwell, guns/tail_street | [9mm pistol shot](https://freesound.org/people/michorvath/sounds/427592/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/pistol, guns/smg | [Glock 19X](https://freesound.org/people/areniporgen/sounds/828786/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pistol45 | [Heckler & Koch USP45](https://freesound.org/people/areniporgen/sounds/734062/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pistol45 | [SIG Sauer P220 exterior](https://freesound.org/people/areniporgen/sounds/712085/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/pump, guns/shotgun | [Mossberg 500A - 1 shot and pump](https://freesound.org/people/AnthonyChan0/sounds/159710/) | AnthonyChan0 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/pump | [Pump Action Shotgun](https://freesound.org/people/awrmacd/sounds/387190/) | awrmacd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/ricochet | [ricochet.mp3](https://freesound.org/people/cedarstudios/sounds/148840/) | cedarstudios | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/rifle | [AR15 rifle shot](https://freesound.org/people/michorvath/sounds/427596/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/rifle | [Semi-Auto Rifle Shot (Open Field/Mixed)](https://freesound.org/people/EvanBoyerman/sounds/378204/) | EvanBoyerman | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | guns/rifle | [FN SCAR-H](https://freesound.org/people/areniporgen/sounds/702225/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/rifle308 | [308_rifle_01.wav](https://freesound.org/people/gezortenplotz/sounds/43751/) | gezortenplotz | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| guns/rimfire | [Ruger 10/22LR rifle being shot up close w/ forest reverb](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/723531/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/shell_casing | [empty shotgun shells/casings hitting ground bouncing](https://freesound.org/people/Metrolynn/sounds/620929/) | Metrolynn | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/shell_in | [Shotgun Shell Load](https://freesound.org/people/Bratish/sounds/500293/) | Bratish | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/shell_in | [shell load.ogg](https://freesound.org/people/CeebFrack/sounds/108793/) | CeebFrack | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -199,11 +221,17 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | guns/slide_rack | [Sig Sauer P229 Handgun slide rack.wav](https://freesound.org/people/nikkolaus/sounds/442560/) | nikkolaus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/slide_rack | [Browning Hi-Power handgun being cocked 5x](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674744/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/smg | [AR15 pistol shot](https://freesound.org/people/michorvath/sounds/427598/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/suppressed_pistol | [SIG Sauer P226 (Suppressed)](https://freesound.org/people/areniporgen/sounds/828790/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/suppressed_pistol | [silenced pistol shot](https://freesound.org/people/Clutvh/sounds/627087/) | Clutvh | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/suppressed_rifle | [MacMillan Tac-50A1-R2 Suppressed](https://freesound.org/people/areniporgen/sounds/737570/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/tail_alley, reverb/alley | [clap in laser alley 1.wav](https://freesound.org/people/jonsept/sounds/579190/) | jonsept | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/tail_room, reverb/room | [Hotel_do_Mar_2012-16_Large_Triangular_Room_Clap_IR.wav](https://freesound.org/people/AlienXXX/sounds/164887/) | AlienXXX | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | guns/tail_stairwell, reverb/stairwell | [Alanvale TAFE Stairwell Front 90o 1.wav](https://freesound.org/people/abswift82/sounds/128089/) | abswift82 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | guns/tail_street, reverb/street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/taser | [Taser](https://freesound.org/people/JavierZumer/sounds/257236/) | JavierZumer | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/taser | [taser.wav](https://freesound.org/people/birdswkaren/sounds/540012/) | birdswkaren | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/tyre_pop | [Steam Pipe Blowout](https://freesound.org/people/magnuswaker/sounds/523065/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/whiz | [Fly-by whiz SFX (subsonic)](https://freesound.org/people/modusmogulus/sounds/789222/) | modusmogulus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | music/menu_theme | [ST Slide guitar blues riff 2.wav](https://freesound.org/people/juskiddink/sounds/58493/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | people/body_fall | [Body falling to floor 2](https://freesound.org/people/JakLocke/sounds/261294/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | people/body_fall | [Body falling to floor 6](https://freesound.org/people/JakLocke/sounds/261297/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |

@@ -69,6 +69,8 @@ struct RayHit {
     glm::vec3 point{0.0f};
     glm::vec3 normal{0.0f, 1.0f, 0.0f};
     JPH::BodyID body;
+    uint8_t surface = 0;    // the triangle's surface tag (SurfaceTags.h); 0 = unknown, and for non-mesh shapes
+    bool backFace = false;  // castBulletThrough: the ray left a solid here (hit a face from behind)
 };
 
 // One physics simulation: all bodies, constraints and the threads that step them.
@@ -112,6 +114,11 @@ public:
     // a walking character's capsule), skipping the bodies in `ignore` (e.g.
     // the shooter's own ragdoll).
     RayHit castBullet(const glm::vec3& from, const glm::vec3& to, const std::vector<JPH::BodyID>& ignore = {}) const;
+    // Like castBullet, but faces are hit from behind too and a convex body is
+    // hollow, so a ray that starts inside something finds where it comes out
+    // (RayHit::backFace). For measuring how thick a wall or a crate is.
+    RayHit castBulletThrough(const glm::vec3& from, const glm::vec3& to,
+                             const std::vector<JPH::BodyID>& ignore = {}) const;
     // Sweeps a sphere from `from` to `to` against the static world. Returns
     // how far it got (0..1) before touching something. Used to keep the
     // camera out of walls. `staticOnly` false: cars, wrecks and props count too.

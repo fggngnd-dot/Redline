@@ -8,6 +8,7 @@
 // The simulation (Combat) knows none of this.
 
 #include "Combat.h"
+#include "GunEffects.h"
 #include "GunAudio.h"
 #include "WeaponMeshes.h"
 
@@ -118,6 +119,7 @@ private:
         glm::vec3 position{0.0f}, normal{0.0f, 1.0f, 0.0f};
         float size = 1.0f;
         float spin = 0.0f;
+        glm::vec3 hole{0.02f}, ring{0.3f}; // the material's look (GunEffects.h ImpactLook)
     };
     struct CarDecals {
         std::vector<Decal> holes; // in the car's own frame
@@ -132,7 +134,16 @@ private:
         float floor = 0.0f, life = 0.0f;
         CaseKind kind = CaseKind::Pistol;
         bool resting = false;
+        float scale = 1.0f;       // the mesh to this calibre's length
+        float wakeAt = 0.0f;      // thrown at this time (worked by hand: a moment after the shot)
+        float restitution = 0.35f; // off what it lands on
+        float drag = 0.0f;        // paper confetti flutters
+        bool sinks = false;
+        bool bounced = false;
     };
+    CaseKind caseKindOf(const SpentCase& sc) const;
+    void spawnCases(const Simulation& sim, const SpentCase& sc, const glm::vec3& port, const glm::vec3& fwd,
+                    const glm::vec3& right, const glm::vec3& up, int count);
     struct DummyBody {
         std::unique_ptr<redline::Mesh> mesh;
         bool seen = false;
@@ -140,7 +151,8 @@ private:
 
     void onShot(const ShotEvent& s, const Simulation& sim);
     void onImpact(const ImpactEvent& e);
-    void addDecal(const glm::vec3& p, const glm::vec3& n, float size);
+    void addDecal(const glm::vec3& p, const glm::vec3& n, float size, const glm::vec3& hole = glm::vec3(0.02f),
+                  const glm::vec3& ring = glm::vec3(0.3f));
     void rebuildDecals();
     void addHoleGeometry(redline::MeshBuilder& mb, const Decal& d, const glm::vec3& anchor) const;
     void burst(const glm::vec3& p, const glm::vec3& n, const glm::vec3& dir, int count, float speed, const glm::vec3& color,
@@ -158,8 +170,18 @@ private:
 
     std::array<WeaponModel, kWeaponCount> m_models;
     std::array<std::unique_ptr<redline::Mesh>, kWeaponCount> m_weaponMeshes;
+    // Roster guns other than the slot defaults, built the first time one is held.
+    float m_flashScale = 1.0f;
+    WeaponId m_dumpWeapon = WeaponId::Fists; // revolver empties: dumped when it's opened
+    ReloadStage m_lastStageForDump = ReloadStage::Start;
+    int m_lastInGun = 0;
+    std::array<std::unique_ptr<redline::Mesh>, kAttachmentCount> m_attachmentMeshes;
+    std::array<WeaponModel, kGunModelCount> m_rosterModels;
+    std::array<std::unique_ptr<redline::Mesh>, kGunModelCount> m_rosterMeshes;
+    const WeaponModel& heldModel(const Combat& combat, WeaponId id);
+    redline::Mesh* heldMesh(const Combat& combat, WeaponId id);
     std::unique_ptr<redline::Mesh> m_flashSmall, m_flashBig;
-    std::array<std::unique_ptr<redline::Mesh>, 3> m_casingMeshes;
+    std::array<std::unique_ptr<redline::Mesh>, size_t(CaseKind::Count)> m_casingMeshes;
     std::unique_ptr<redline::Mesh> m_arrowMesh;   // flying and nocked arrows
     std::unique_ptr<redline::Mesh> m_rocketMesh;  // the RPG's rocket, loaded and flying
     // Rockets' smoke trails: how far each has flown since its last puff (by index in the ordnance list).

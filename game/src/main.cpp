@@ -574,6 +574,12 @@ struct Options {
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
     long pauseAt = -1;
+    long focusAt = -1;        // --focus-at F: the focus-aim look (violet, slowed) from frame F (screenshots)
+    std::vector<int> fitGuns; // --gun N (repeatable): fit roster gun N (combat/GunRoster.h GunModel) in its slot
+    std::vector<int> attachTo; // --attach K (repeatable): put attachment K (combat/Attachments.h) on the gun in hand
+    long jamAt = -1;          // --jam-at F KIND: the gun in hand's next shot after frame F goes wrong (Firearm.h Stoppage 1-7)
+    int jamKind = 1;
+    int ammoKind = -1;        // --ammo K: load every gun with this ammunition (Firearm.h AmmoKind) where it fits
     long mapAt = -1;           // --map-at: open the full map at this frame
     bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
     float mapView[3] = {};
@@ -875,6 +881,17 @@ Options parseOptions(int argc, char** argv)
             o.blastAhead = std::clamp(std::strtof(argv[++i], nullptr), 1.0f, 200.0f);
         } else if (!std::strcmp(argv[i], "--fall") && i + 1 < argc) {
             o.fall = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--jam-at") && i + 2 < argc) {
+            o.jamAt = std::strtol(argv[++i], nullptr, 10);
+            o.jamKind = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--attach") && i + 1 < argc) {
+            o.attachTo.push_back(std::atoi(argv[++i]));
+        } else if (!std::strcmp(argv[i], "--gun") && i + 1 < argc) {
+            o.fitGuns.push_back(std::atoi(argv[++i]));
+        } else if (!std::strcmp(argv[i], "--ammo") && i + 1 < argc) {
+            o.ammoKind = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--focus-at") && i + 1 < argc) {
+            o.focusAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--pause-at") && i + 1 < argc) {
             o.pauseAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--noprops")) {
@@ -2461,7 +2478,7 @@ int run(int argc, char** argv)
     if (opt.weapon >= 0) {
         const auto id = sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1));
         if (!sim.combat().owned(id))
-            sim.combat().give(id, sandbox::combat::weaponInfo(id).startAmmo); // (hunting guns: normally bought)
+            sim.combat().give(id, sim.combat().info(id).startAmmo); // (hunting guns: normally bought)
         sim.combat().select(id);
     }
 
@@ -2611,6 +2628,7 @@ int run(int argc, char** argv)
 
     // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
+    float focusBlend = 0.0f; // focus aim's slow time and violet screen, eased in and out
     bool infiniteAmmo = false;
     struct Scheduled {
         float at;
@@ -2838,7 +2856,7 @@ int run(int argc, char** argv)
             dev.addButton("SPAWN", "Every weapon, full ammo", "", [&] {
                 for (int w = 0; w < sandbox::combat::kWeaponCount; ++w) {
                     const auto id = sandbox::combat::WeaponId(w);
-                    sim.combat().give(id, sandbox::combat::weaponInfo(id).startAmmo * 4);
+                    sim.combat().give(id, sim.combat().info(id).startAmmo * 4);
                 }
                 frontEnd.dev().notify("Every weapon added");
             });
@@ -5099,6 +5117,23 @@ int run(int argc, char** argv)
             in.crouch = false;
             in.bikeBell = window.wasKeyPressed(redline::Key::H);
         }
+        if (in.combat.holdBreath)
+            in.sprint = false; // Shift while aiming holds the breath instead
+        sim.combat().aimAssist = settings.aimAssist;
+        if (frame == opt.jamAt)
+            sim.combat().forceStoppage = sandbox::combat::Stoppage(std::clamp(opt.jamKind, 1, 7));
+        if (frame == 1)
+            for (int g : opt.fitGuns)
+                if (g > 0 && g < sandbox::combat::kGunModelCount && sim.combat().fit(sandbox::combat::GunModel(g)))
+                    redline::log::info(std::string("Fitted ") + sandbox::combat::gunSpec(sandbox::combat::GunModel(g)).name);
+        if (frame == 3)
+            for (int a : opt.attachTo)
+                if (a >= 0 && a < sandbox::combat::kAttachmentCount &&
+                    !sim.combat().attach(sim.combat().current(), sandbox::combat::Attachment(a)))
+                    redline::log::info(std::string("Doesn't fit: ") + sandbox::combat::attachmentInfo(sandbox::combat::Attachment(a)).name);
+        if (opt.ammoKind >= 0 && frame == 2)
+            for (int w = 0; w < sandbox::combat::kWeaponCount; ++w)
+                sim.combat().setAmmo(sandbox::combat::WeaponId(w), sandbox::combat::AmmoKind(opt.ammoKind));
         in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
@@ -5309,6 +5344,10 @@ int run(int argc, char** argv)
         if (settings.aimSlowMotion && sim.combat().aiming() && !sim.playerCar())
             speed *= 0.4f;
         speed *= beats.timeScale(); // an action beat's moment of slow motion
+        // Focus aim (Caps Lock while aiming): time slows while the focus bar lasts.
+        focusBlend += (float(sim.combat().focusing() || (opt.focusAt >= 0 && frame >= opt.focusAt)) - focusBlend) *
+                      (1.0f - std::exp(-10.0f * dt));
+        speed *= 1.0f - 0.65f * focusBlend;
         if (!paused && !mapOpen) {
             const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
             sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
@@ -5438,10 +5477,12 @@ int run(int argc, char** argv)
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
                               sim.player().state() == sandbox::Player::State::OnFoot;
             follow.aimZoom += (float(zoom) - follow.aimZoom) * (1.0f - std::exp(-14.0f * dt));
-            const bool scope = zoom && sandbox::combat::hasScope(sim.combat().current()) && !sim.combat().reloading();
-            // Binoculars or the camera at his eye: the same first-person view, at the optic's field of view.
+            // A scoped gun (built in or the 4x attachment) at the eye, or binoculars or the camera:
+            // the same first-person view, at that optic's field of view.
+            const float scopeFov = sim.combat().scopeFov();
+            const bool scope = zoom && scopeFov > 0.0f && !sim.combat().reloading();
             const bool optic = !flying && !driving && gearSys.opticFov() > 0.0f && gearSys.raise() > 0.5f;
-            follow.scopeFov = optic ? gearSys.opticFov() : 8.0f;
+            follow.scopeFov = optic ? gearSys.opticFov() : scopeFov > 0.0f ? scopeFov : 8.0f;
             const bool lookThrough = scope || optic;
             follow.scope += (float(lookThrough) - follow.scope) * (1.0f - std::exp(-20.0f * dt));
             if (!lookThrough && follow.scope < 0.02f)
@@ -5548,9 +5589,14 @@ int run(int argc, char** argv)
             }
             // The body's aim sway: drink, nerves, withdrawal shakes, a tired mind.
             if (!paused) {
-                const glm::vec2 sway = bodyView.aimSway(sim, sim.combat().aiming(), dt);
+                const glm::vec2 sway = bodyView.aimSway(sim, sim.combat().aiming(), dt, sim.combat().steadiness());
                 follow.pitch += sway.x;
                 follow.yaw += sway.y;
+                // Breathing and the pulse (gunplay G2), and aim assist's pull.
+                const glm::vec2 breath = sim.combat().takeSway();
+                const glm::vec2 assist = sim.combat().takeAssist();
+                follow.pitch += breath.x + assist.x;
+                follow.yaw += breath.y + assist.y;
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
@@ -7009,6 +7055,14 @@ int run(int argc, char** argv)
                 fx.tintAmount = std::max(fx.tintAmount, fl.tintAmount);
             }
         }
+        if (focusBlend > 0.01f) {
+            // Focus aim: the world drains of colour toward violet, edges darken.
+            redline::ScreenEffects& fx = renderer.screenEffects;
+            fx.desaturate = std::max(fx.desaturate, 0.55f * focusBlend);
+            fx.vignette = std::max(fx.vignette, 0.45f * focusBlend);
+            fx.tint = glm::mix(fx.tintAmount > 0.0f ? fx.tint : glm::vec3(1.0f), glm::vec3(0.72f, 0.52f, 1.0f), focusBlend);
+            fx.tintAmount = std::max(fx.tintAmount, 0.4f * focusBlend);
+        }
         if (dashNow)
             stopView.screenEffects(renderer.screenEffects,
                                    std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count());
@@ -7453,7 +7507,7 @@ int run(int argc, char** argv)
             std::string weaponNote;
             if (sim.combat().current() != sandbox::combat::WeaponId::Fists && !sim.playerCar())
                 weaponNote = std::string(sim.combat().aiming() ? ", aiming the " : ", holding the ") +
-                             sandbox::combat::weaponInfo(sim.combat().current()).name;
+                             sim.combat().info(sim.combat().current()).name;
             char title[600];
             std::snprintf(title, sizeof title,
                           "Redline Sandbox (%s)  |  %.0f FPS  |  %s  |  %s%s  |  %d cars, %zu people  |  %zu chunks (%.0f MB), "

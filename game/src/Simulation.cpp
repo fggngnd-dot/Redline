@@ -92,6 +92,16 @@ void woundingOf(combat::WeaponId id, damage::Cause& cause, float& energy)
 }
 
 class PedestrianTargets final : public combat::ShotTargets {
+    // Someone on their feet worth aiming at (their chest), not down or carried.
+    static bool standing(const Pedestrian& p, glm::vec3& chest)
+    {
+        using S = Pedestrian::State;
+        if (p.state == S::Ragdoll || p.state == S::Down || p.state == S::Carried)
+            return false;
+        chest = p.bones[Chest].position;
+        return true;
+    }
+
 public:
     PedestrianTargets(PedestrianSystem& peds, std::vector<Disturbance>& disturbances, const uint32_t& incident, int& officersHit,
                       const combat::Combat& combat)
@@ -117,6 +127,37 @@ public:
             }
         }
         return found;
+    }
+    bool aimTarget(const glm::vec3& from, const glm::vec3& dir, float coneDeg, float maxDistance, uint32_t& who,
+                   glm::vec3& point) const override
+    {
+        const float minCos = std::cos(glm::radians(coneDeg));
+        float best = -1.0f;
+        for (const auto& p : m_peds.people()) {
+            glm::vec3 at;
+            if (!standing(*p, at))
+                continue;
+            const glm::vec3 to = at - from;
+            const float d = glm::length(to);
+            if (d < 1.0f || d > maxDistance)
+                continue;
+            const float c = glm::dot(to / d, dir);
+            if (c < minCos)
+                continue;
+            // Nearest the crosshair first, a little in favour of the closer one.
+            const float score = c - d * 0.0004f;
+            if (score > best) {
+                best = score;
+                who = p->id;
+                point = at;
+            }
+        }
+        return best > -1.0f;
+    }
+    bool targetPoint(uint32_t who, glm::vec3& point) const override
+    {
+        const Pedestrian* p = m_peds.find(who);
+        return p && standing(*p, point);
     }
     bool findBody(const JPH::BodyID& body, uint32_t& who, int& bone) const override
     {
@@ -254,6 +295,15 @@ public:
             return true;
         }
         return false;
+    }
+    bool aimTarget(const glm::vec3& from, const glm::vec3& dir, float coneDeg, float maxDistance, uint32_t& who,
+                   glm::vec3& point) const override
+    {
+        return m_people.aimTarget(from, dir, coneDeg, maxDistance, who, point); // people only: hunting stays free aim
+    }
+    bool targetPoint(uint32_t who, glm::vec3& point) const override
+    {
+        return (who & kAnimalBit) == 0 && m_people.targetPoint(who, point);
     }
     bool hit(uint32_t who, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee) override
     {
@@ -1853,6 +1903,10 @@ void Simulation::step(const SimInput& rawInput)
         mods.stagger = fx.stagger;
         mods.frozen = fx.frozen;
         m_combat->bodySpread = fx.extraSpread;
+        // Breathing and heart sway (gunplay G2): how blown and how scared he is.
+        m_combat->bodyStamina01 = bodyEnabled ? std::clamp(m_body->stamina() / std::max(fx.staminaMax, 1.0f), 0.0f, 1.0f) : 1.0f;
+        m_combat->bodyStress01 = bodyEnabled ? std::clamp(m_body->stress() / 100.0f, 0.0f, 1.0f) : 0.15f;
+        m_combat->focusAvailable = !bodyEnabled || m_body->focus() > 1.0f;
     }
     stepBodyCold(); // after the body's own mods: the cold slows and shakes him on top
     if (m_sea) {
@@ -3177,6 +3231,7 @@ void Simulation::stepBody(const SimInput& input)
     a.speed = a.inCar ? 0.0f : glm::length(glm::vec2(v.x, v.z));
     a.sprinting = input.sprint && !a.inCar && m_player->state() == Player::State::OnFoot;
     a.aiming = m_combat->aiming();
+    a.focusing = m_combat->focusing();
     a.wantedStars = m_services->wanted().stars();
     a.ragdoll = m_player->state() == Player::State::Ragdoll;
     for (const combat::Gunshot& g : m_combat->noise().recent)
@@ -5118,6 +5173,12 @@ void Simulation::stepBodyCold()
     const glm::vec3 v = m_player->velocity();
     in.speed = in.inCar ? 0.0f : glm::length(glm::vec2(v.x, v.z));
     weather::stepCold(m_cold, in, kStep);
+    // The guns feel the weather too (gunplay G3): soaked guns and frozen actions jam more.
+    m_combat->gunConditions.wet = m_cold.wet > 0.4f;
+    m_combat->gunConditions.frozen = here.temperature < -15.0f;
+    // And the air the bullets fly through: density from the temperature (wind is left out
+    // until G5's wind drift has its own checks).
+    m_combat->atmosphere = combat::Atmosphere::at(std::max(0.0f, m_player->feet().y), here.temperature);
     if (godMode) {
         m_cold.chill = 0.0f;
         m_cold.frost = 0.0f;

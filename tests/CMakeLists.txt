@@ -239,6 +239,13 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 add_executable(RedlineColdChecks ColdChecks.cpp)
 target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
 
+# Real bullets (gunplay G1): drop and travel time from G1/G7 drag, penetration
+# against the Box O' Truth pine and drywall anchors, ricochet off concrete,
+# and in a small scene: through plasterboard, stopped by brick, through one
+# person into the next.
+add_executable(RedlineBallisticsChecks BallisticsChecks.cpp)
+target_link_libraries(RedlineBallisticsChecks PRIVATE RedlineGame)
+
 # Excavators anyone can drive: climbing in and out, the arm's speeds and chain, slewing,
 # digging and dumping, the tracks, the pose kept after leaving.
 add_executable(RedlineExcavatorChecks ExcavatorChecks.cpp)

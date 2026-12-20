@@ -267,6 +267,18 @@ add_library(RedlineGame STATIC
     src/services/ServiceView.h
     src/services/Wanted.h
     # Weapons and fighting
+    src/combat/Ballistics.cpp
+    src/combat/Ballistics.h
+    src/combat/Firearm.cpp
+    src/combat/Firearm.h
+    src/combat/GunHandling.cpp
+    src/combat/GunHandling.h
+    src/combat/Attachments.cpp
+    src/combat/Attachments.h
+    src/combat/GunEffects.cpp
+    src/combat/GunEffects.h
+    src/combat/GunRoster.cpp
+    src/combat/GunRoster.h
     src/combat/Combat.cpp
     src/combat/Combat.h
     src/combat/CombatEvents.h

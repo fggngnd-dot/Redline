@@ -287,7 +287,7 @@ redline::ScreenEffects BodyView::screenEffects(const Simulation& sim, float dt)
     return out;
 }
 
-glm::vec2 BodyView::aimSway(const Simulation& sim, bool aiming, float dt)
+glm::vec2 BodyView::aimSway(const Simulation& sim, bool aiming, float dt, float steadiness)
 {
     (void)dt;
     glm::vec2 now(0.0f);
@@ -299,6 +299,7 @@ glm::vec2 BodyView::aimSway(const Simulation& sim, bool aiming, float dt)
         now.y = e.swayDegrees * (0.6f * std::sin(t * 0.8f + 0.7f) + 0.4f * std::sin(t * 1.9f + 2.1f)) * 0.6f;
         now.x += e.shake * 0.25f * std::sin(t * 41.0f) * std::sin(t * 3.1f);
         now.y += e.shake * 0.25f * std::sin(t * 37.0f + 1.0f) * std::sin(t * 2.7f + 0.4f);
+        now *= steadiness; // holding the breath (gunplay G2)
     }
     const glm::vec2 delta = now - m_swayLast;
     m_swayLast = now;
