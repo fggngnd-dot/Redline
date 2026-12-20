@@ -60,7 +60,20 @@ bool rollOffer(story::MissionSystem& missions, Simulation& sim, const story::Sto
     const std::vector<int> jobs = jobsFor(missions, story, app);
     if (jobs.empty())
         return false;
-    const story::Mission& m = missions.missions()[size_t(jobs[rng() % jobs.size()])];
+    // Weighted: everyday jobs come up often, the odd ones now and then (Mission::weight).
+    float total = 0.0f;
+    for (int j : jobs)
+        total += missions.missions()[size_t(j)].weight;
+    float pick = std::uniform_real_distribution<float>(0.0f, total)(rng);
+    int chosen = jobs.back();
+    for (int j : jobs) {
+        pick -= missions.missions()[size_t(j)].weight;
+        if (pick < 0.0f) {
+            chosen = j;
+            break;
+        }
+    }
+    const story::Mission& m = missions.missions()[size_t(chosen)];
     if (!missions.preview(sim, m.id, out.run))
         return false;
     const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();

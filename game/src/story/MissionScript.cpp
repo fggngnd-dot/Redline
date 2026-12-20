@@ -176,6 +176,17 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         else if (w == "act") { isStep = false; if (need(2)) whole(arg(1), m.act); }
         else if (w == "repeatable") { isStep = false; m.repeatable = true; }
         else if (w == "app") { isStep = false; if (need(2)) m.app = arg(1); }
+        else if (w == "weight") {
+            isStep = false;
+            if (need(2)) {
+                char* end = nullptr;
+                const float v = std::strtof(arg(1).c_str(), &end);
+                if (end == arg(1).c_str() || v <= 0.0f)
+                    error("weight needs a number above 0");
+                else
+                    m.weight = v;
+            }
+        }
         else if (w == "variant_of") { isStep = false; if (need(2)) m.variantOf = arg(1); }
         else if (w == "requires") {
             isStep = false;

@@ -298,7 +298,7 @@ pass
 
     // --- Act 1 goes on: "Calle 26", then the "Loose Ends" variant that fits how "Out" went ---
     const char* variants[] = {"", "loose_ends_shot", "loose_ends_hostage", "loose_ends_ally"};
-    for (int teller = 1; teller <= 3; ++teller) {
+    for (int teller = 1; teller <= (jobsOnly ? 0 : 3); ++teller) {
         std::printf("Act 1 after \"Out\" (teller answer %d)\n", teller);
         Simulation sim(world);
         sim.godMode = true;
@@ -356,7 +356,7 @@ pass
     // run 1: the Combine, Teo watches his mirrors (spots every tail: Roz lives, turns informant)
     // run 2: the Lantern Quarter (Chuy dies)
     // run 3: the Combine, Teo never looks back (Roz is shot)
-    for (int run = 1; run <= 3; ++run) {
+    for (int run = 1; run <= (jobsOnly ? 0 : 3); ++run) {
         const int side = run == 2 ? 2 : 1;
         std::printf("Act 1 finale and Act 2, %s path%s\n", side == 1 ? "Combine" : "Lantern Quarter",
                     run == 3 ? " (no looking back)" : "");
@@ -429,8 +429,20 @@ pass
     }
 
     // --- Side jobs: gig apps, the bounty house, a stranger ---
-    const char* jobs[] = {"dash_food", "lyft_ride", "amazoom_route", "bail_skip", "mabel"};
+    const char* jobs[] = {"dash_food",         "lyft_ride",       "amazoom_route",   "bail_skip",     "mabel",
+                          // Lyfted's riders (13_lyfted_*): twice each, once per answer
+                          "lyft_last_call",    "lyft_drive_thru", "lyft_wait_here",  "lyft_labour",   "lyft_tourist",
+                          "lyft_followed",     "lyft_hitchhiker", "lyft_theories",   "lyft_blues",    "lyft_backseat",
+                          "lyft_eater",
+                          // DoorDosh and Amazoom Flex variations (14_*)
+                          "dash_double",       "dash_wrong_door", "amazoom_pirate"};
+    const char* onlyJob = std::getenv("MISSION_JOB"); // (one job while writing it)
     for (const char* job : jobs) {
+        if (onlyJob && std::string(job) != onlyJob)
+            continue;
+        const bool rider = (std::string(job).rfind("lyft_", 0) == 0 && std::string(job) != "lyft_ride") ||
+                           std::string(job).rfind("dash_", 0) == 0 && std::string(job) != "dash_food" ||
+                           std::string(job) == "amazoom_pirate"; // the variations: once per answer
         std::printf("Playing \"%s\" a few times\n", job);
         Simulation sim(world);
         sim.godMode = true;
@@ -440,20 +452,34 @@ pass
         ms.seed(1234);
         StoryState story;
         story.set("done.out", 1);
+        story.set("gig.night", 1); // the night-only riders (the gig session sets it in the game)
         int cash = 0;
         ms.giveCash = [&](int d) { cash += d; };
         // Gig jobs are paid by their app (gigs/GigBoard.h), the rest by the mission.
         gigs::GigBoard board;
         board.pay = [&](int d) { cash += d; };
         gigs::GigContext gctx;
-        ms.finished = [&](const Mission&, bool passed) { board.finish(passed, gigs::RunQuality{}, gctx); };
-        const int runs = std::string(job) == "bail_skip" ? 9 : std::string(job) == "mabel" ? 2 : 3;
+        int fees = 0, cashTips = 0;
+        ms.finished = [&](const Mission&, bool passed) {
+            gigs::RunQuality q; // as GigSession::finished reads the mission's say
+            q.mood = story.get("gig.mood");
+            q.fee = float(story.get("gig.fee"));
+            q.extraTip = float(story.get("gig.cash_tip"));
+            fees += story.get("gig.fee");
+            cashTips += story.get("gig.cash_tip");
+            for (const char* k : {"gig.mood", "gig.fee", "gig.cash_tip"})
+                story.erase(k);
+            board.finish(passed, q, gctx);
+        };
+        const int runs = std::string(job) == "bail_skip" ? 9 : std::string(job) == "mabel" || rider ? 2 : 3;
         std::vector<glm::vec2> firstMarkers;
         std::set<int> nerves;
         bool allPassed = true, braces = false, placesDiffer = false;
         for (int run = 0; run < runs; ++run) {
             if (std::string(job) == "mabel")
                 story.erase("done.mabel");
+            story.set("gig.comfort", run == 0 ? 95 : 40); // a smooth ride, then a rough one
+            story.set("gig.spills", run == 0 ? 0 : 1);
             const int cashBefore = cash;
             if (!ms.start(sim, story, job)) {
                 allPassed = false;
@@ -504,11 +530,14 @@ pass
             if (ms.active())
                 ms.abandon(sim, story);
             nerves.insert(story.get("roll.bail_skip.nerve"));
-            std::printf("      run %d: %.0f s, +$%d\n", run, frames / 60.0, cash - cashBefore);
+            std::printf("      run %d: %.0f s, +$%d (fees so far $%d, cash tips $%d)\n", run, frames / 60.0,
+                        cash - cashBefore, fees, cashTips);
         }
         check(allPassed, std::string(job) + ": passed every run, paid each time", cash);
         check(!braces, std::string(job) + ": every {name} in the text was filled in");
-        if (runs > 1 && std::string(job) != "bail_skip" && std::string(job) != "mabel")
+        // (riders from rare places, a club or a cemetery gate, can come from the same one twice)
+        if (runs > 1 && std::string(job) != "bail_skip" && std::string(job) != "mabel" &&
+            std::string(job) != "lyft_followed" && std::string(job) != "lyft_hitchhiker")
             check(placesDiffer, std::string(job) + ": new places each run");
         if (std::string(job) != "mabel")
             check(story.get("jobs." + std::string(job)) == runs, std::string(job) + ": the phone counts the runs",
@@ -555,7 +584,15 @@ pass
         StoryState story;
         check(ms.phoneJobs(story).empty(), "no gig jobs before the opening mission");
         story.set("done.out", 1);
-        check(ms.phoneJobs(story).size() == 3, "then DoorDosh, Amazoom Flex and Lyfted", double(ms.phoneJobs(story).size()));
+        std::set<std::string> apps;
+        for (int j : ms.phoneJobs(story))
+            apps.insert(ms.missions()[size_t(j)].app);
+        check(apps.size() == 3 && ms.phoneJobs(story).size() >= 10, "then DoorDosh, Amazoom Flex and Lyfted, several jobs each",
+              double(ms.phoneJobs(story).size()));
+        const size_t byDay = ms.phoneJobs(story).size();
+        story.set("gig.night", 1);
+        check(ms.phoneJobs(story).size() > byDay, "more riders at night (last call, the cemetery gate...)",
+              double(ms.phoneJobs(story).size()));
     }
 
     // --- Failing and retrying ---

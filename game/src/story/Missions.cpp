@@ -121,9 +121,18 @@ bool kerbSpot(const World& w, glm::vec2 p, glm::vec2& out, float& yaw)
 }
 
 // Strangers' names (fares, skips): a first and a last, mixed each run.
-const char* const kFirstNames[] = {"Dana", "Marcus", "Lupe", "Theo", "Bernadette", "Vince", "Keisha", "Stan", "Imani",
-                                   "Gus", "Rosalind", "Andre", "Paulina", "Frankie", "Desmond", "Halina", "Tito",
-                                   "Margo", "Elijah", "Wanda", "Rocco", "Shonda", "Ignacio", "Bev"};
+// Strangers' first names, by the voice they're given (so the name, the
+// voice and the look agree: a woman's voice gets a woman's name and look).
+const char* const kWomenNames[] = {"Dana", "Lupe", "Bernadette", "Keisha", "Imani", "Rosalind", "Paulina", "Halina",
+                                   "Margo", "Wanda", "Shonda", "Bev", "Yolanda", "Agnieszka", "Trinh", "Maribel",
+                                   "Colleen", "Fatima", "Renata", "Darlene"};
+const char* const kMenNames[] = {"Marcus", "Vince", "Stan", "Gus", "Andre", "Frankie", "Desmond", "Tito", "Elijah",
+                                 "Rocco", "Ignacio", "Lamar", "Casimir", "Duc", "Earl", "Hector", "Sal", "Omar",
+                                 "Walt", "Jerome"};
+// Voices a stranger can get at random (MissionScript.h: 0 older man, 3 woman,
+// 4 deeper young man, 5 old man, 6 lighter woman; never Teo's or Roz's).
+const int kStrangerVoices[] = {0, 3, 4, 5, 6};
+bool womanVoice(int v) { return v == 2 || v == 3 || v == 6; }
 const char* const kLastNames[] = {"Kowalski", "Okafor", "Delgado", "Brennan", "Nguyen", "Pulaski", "Washington",
                                   "Moretti", "Haddad", "Szymanski", "Reyes", "O'Malley", "Petrakis", "Lindqvist",
                                   "Abernathy", "Castellano", "Dvorak", "Fairweather", "Gutierrez", "Mahoney"};
@@ -345,11 +354,13 @@ void MissionSystem::rollRandom(Simulation& sim, Mission& m, std::map<std::string
     names.clear();
     voices.clear();
     for (const CastMember& c : m.cast) {
-        if (c.randomName)
-            names[c.id] = std::string(kFirstNames[m_rng() % std::size(kFirstNames)]) + " " +
-                          kLastNames[m_rng() % std::size(kLastNames)];
         if (c.voice < 0)
-            voices[c.id] = int(m_rng() % 4u);
+            voices[c.id] = kStrangerVoices[m_rng() % std::size(kStrangerVoices)];
+        const int voice = c.voice < 0 ? voices[c.id] : c.voice;
+        if (c.randomName)
+            names[c.id] = std::string(womanVoice(voice) ? kWomenNames[m_rng() % std::size(kWomenNames)]
+                                                        : kMenNames[m_rng() % std::size(kMenNames)]) +
+                          " " + kLastNames[m_rng() % std::size(kLastNames)];
     }
     // The random markers, and every marker placed near one, are worked out again.
     std::set<std::string> rolled;
@@ -1674,7 +1685,24 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         const glm::vec2 p = markerPosition(m, s.b);
         auto a = std::make_unique<Actor>();
         a->cast = s.a;
-        a->look = s.n >= 0 ? s.n : int(m_rng() % uint32_t(std::max<size_t>(pedLooks().size(), 1))); // (random: any look)
+        if (s.n >= 0) {
+            a->look = s.n;
+        } else { // random: an everyday look that fits the voice (a woman's voice, a woman)
+            int voice = -1;
+            if (auto v = m_castVoices.find(s.a); v != m_castVoices.end())
+                voice = v->second;
+            else
+                for (const CastMember& c : m.cast)
+                    if (c.id == s.a && c.voice >= 0)
+                        voice = c.voice;
+            std::vector<int> fits;
+            const int civilians = std::min<int>(kCivilianLooks, int(pedLooks().size()));
+            for (int i = 0; i < civilians; ++i)
+                if (voice < 0 || pedLooks()[size_t(i)].female == womanVoice(voice))
+                    fits.push_back(i);
+            a->look = fits.empty() ? int(m_rng() % uint32_t(std::max(civilians, 1)))
+                                   : fits[m_rng() % fits.size()];
+        }
         a->state = Actor::State::Standing;
         const float y = sim.pedestrians().groundHeight(m_world, p);
         a->ped = sim.pedestrians().spawnStaff({p.x, y, p.y}, yawFromHeading(s.x), a->look);
@@ -1796,6 +1824,9 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
     }
     case Op::Timer:
         if (s.a == "stop") {
+            // What was left, for the steps after (`if timer.left > 0`: they made it).
+            if (m_timerOn)
+                story.set("timer.left", std::max(0, int(std::floor(m_timerLeft))));
             m_timerOn = false;
         } else {
             m_timerOn = true;

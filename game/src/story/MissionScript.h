@@ -18,6 +18,7 @@
 //   start jail 6                      where it starts: a marker and the trigger radius (metres)
 //   repeatable                        side jobs that can be played again
 //   app "DoorDosh"                    a gig job: offered on Teo's phone (pause menu > JOBS), not by a start marker
+//   weight 0.2                        a gig job's share of the app's offers (default 1; rare riders 0.1-0.3)
 //
 //   cast roz "Roz" voice 2            who talks: id, subtitle name, voice (0 older man, 1 Teo, 2 Roz, 3 another
 //                                     woman, 4 deeper young man, 5 old man, 6 lighter woman)
@@ -77,6 +78,7 @@
 //   fail_if far getaway 120 "You left the crew behind."  / fail_if actor_dead roz "Roz died."
 //   timer 150 "Deliver it"            a countdown on screen (`timer stop` hides it); with
 //   fail_if late "The food went cold."    ... the mission fails when it runs out
+//                                     `timer stop` leaves timer.left (whole seconds, 0 = ran out)
 //   cash_left 2                       reward: 2 per whole second left on the timer (tips)
 //   roll mood 3                       a dice roll: roll.mood is 1, 2 or 3 (for random variety)
 //   flee skip                         a cast member runs from Teo (gives up after a while, winded)
@@ -173,6 +175,7 @@ struct Mission {
     int act = 0;
     bool repeatable = false;
     std::string app; // gig jobs: the phone app that offers it
+    float weight = 1.0f; // gig jobs: how often it's offered next to the app's others (0.1 = rare)
     std::string startMarker;
     float startRadius = 5.0f;
     std::vector<CastMember> cast;
