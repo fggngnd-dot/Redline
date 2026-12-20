@@ -1779,9 +1779,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         // look-ahead picks a way round straight away (the sidestep alone
         // only saw things dead ahead a few times a second).
         p.slipThrough = std::max(0.0f, p.slipThrough - dt);
+        // (Not people under orders: crews, officers and medics are walked to
+        // exact work spots — behind a mower along a fence, beside a truck — that
+        // a hard stop would keep them from; they keep the look-ahead sidestep.)
         if (avoidScenery && p.seatHeight < 0.0f && !p.stationed && p.stagger <= 0.0f && p.slipThrough <= 0.0f &&
-            (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing || p.state == S::Responding ||
-             p.state == S::Investigating) &&
+            (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing) &&
             glm::dot(p.velocity, p.velocity) > 0.01f &&
             glm::length(glm::vec2(p.position.x - centre.x, p.position.z - centre.z)) < kSceneryBlockRange) {
             auto blocked = [&](const glm::vec2& step) {
