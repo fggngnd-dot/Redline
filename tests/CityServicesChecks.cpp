@@ -565,7 +565,7 @@ int main()
         // Someone walking a dog collapses near the player.
         const glm::vec3 me = sim.player().feet();
         Pedestrian* owner = nullptr;
-        float best = 120.0f;
+        float best = 180.0f;
         // Not someone hemmed in by parked cars: the officer can't squeeze
         // through a one-metre gap between bumpers (a crowd-steering gap, not
         // what this checks), and whether that happens depends on where the
@@ -576,10 +576,18 @@ int main()
                     return true;
             return false;
         };
+        // And out on the street, not crossing a back yard or a lot inside the
+        // block, where fences and houses stand between them and the kerb.
+        auto inBlock = [&](glm::vec3 at) {
+            const int bx = w.blockX(at.x), bz = w.blockZ(at.z);
+            const glm::vec2 local = glm::vec2(at.x, at.z) - w.blockMin(bx, bz);
+            const float size = w.settings().blockSize;
+            return local.x > 4.0f && local.y > 4.0f && local.x < size - 4.0f && local.y < size - 4.0f;
+        };
         for (const auto& p : sim.pedestrians().people())
             if ((p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle) &&
                 p->role == Pedestrian::Role::Civilian && !p->keep && !p->stationed &&
-                glm::length(p->position - me) < best && !besideParkedCars(p->position)) {
+                glm::length(p->position - me) < best && !besideParkedCars(p->position) && !inBlock(p->position)) {
                 best = glm::length(p->position - me);
                 owner = p.get();
             }
@@ -1162,6 +1170,9 @@ int main()
             const glm::vec2 corner = w.blockMin(bx, bz) - glm::vec2(1.5f);
             sim.dropPlayerAt(corner.x, corner.y, 0.0f);
             run(sim, 2.0f);
+            // Strangers squaring up on the round would scare the carrier off it: not what this checks.
+            const bool fightsWere = sim.fight().ambient;
+            sim.fight().ambient = false;
             const int delivered = city.mailDelivered(), lids = g_audio->mailboxLids();
             const bool sent = city.sendMailCarrier(w, sim.traffic(), sim.pedestrians(), mid);
             check(sent, "a carrier sent", sent);
@@ -1200,6 +1211,7 @@ int main()
                   city.mailDelivered() - delivered);
             check(g_audio->mailboxLids() > lids, "mailbox lids heard (recorded)", g_audio->mailboxLids() - lids);
             check(leftOff, "back in the truck and on to the next block", took);
+            sim.fight().ambient = fightsWere;
         }
     }
 

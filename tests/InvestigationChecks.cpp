@@ -12,6 +12,7 @@
 #include "Pedestrians.h"
 #include "Simulation.h"
 #include "World.h"
+#include "fight/FightSystem.h"
 #include "investigation/Cases.h"
 #include "life/Life.h"
 #include "memory/Memory.h"
@@ -281,6 +282,9 @@ int main()
             sim.update(idle, Simulation::kStep);
         const float yaw = sim.player().yaw();
         const glm::vec3 at = sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 8.0f;
+        // A street fight breaking out on the way would pull the scene's
+        // attention (and the traffic) elsewhere: not what this checks.
+        sim.fight().ambient = false;
         const uint32_t id = sim.stageCrimeScene(at);
         for (int i = 0; i < 60 * 2; ++i)
             sim.update(idle, Simulation::kStep);
