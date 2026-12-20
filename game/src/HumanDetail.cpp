@@ -1,4 +1,5 @@
 #include "HumanDetail.h"
+#include "Tattoos.h"
 #include "CharacterMeshes.h"
 #include "Random.h"
 
@@ -994,6 +995,7 @@ void registerHumanTextures(redline::TextureLibrary& lib)
 {
     const auto t0 = std::chrono::steady_clock::now();
     g_textures.hair = lib.add(hairAtlas());
+    g_textures.tattoos = tattooLayer(lib);
     SkinBake bake;
     if (!bakeSkin(bake)) {
         redline::log::warn("Skin textures not baked: assets/human/ files missing (re-run CMake configure)");

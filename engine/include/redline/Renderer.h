@@ -1,4 +1,5 @@
 #pragma once
+#include "redline/Clusters.h"
 #include "redline/Mesh.h"
 #include "redline/Occlusion.h"
 #include "redline/Textures.h"
@@ -231,6 +232,16 @@ struct RenderStats {
     size_t meshesOccluded = 0; // skipped because they were hidden behind buildings (occlusion culling)
     size_t occluders = 0;      // boxes drawn into the occlusion buffer
     size_t trianglesOccluded = 0; // triangles those skipped meshes would have drawn
+    // Clusters (virtual geometry): pieces of big static meshes tested one by one
+    // in the main pass and the shadow maps (see Renderer::clusterCulling).
+    size_t clustersTested = 0;
+    size_t clustersDrawn = 0;
+    size_t clustersOffScreen = 0;  // outside the view (or the shadow map)
+    size_t clustersBackface = 0;   // every triangle facing away (main pass only)
+    size_t clustersOccluded = 0;   // behind the occluders (main pass only)
+    size_t clusterTrianglesCulled = 0; // main pass: triangles the skipped clusters would have drawn (not in `triangles`)
+    size_t clusterShadowTrianglesCulled = 0; // the same for the shadow maps (not in shadowTriangles)
+    size_t clusterRanges = 0;      // draw calls the kept clusters took (merged runs)
     size_t probeFaces = 0;     // scene-probe faces redrawn this frame (reflections)
     size_t probeTriangles = 0; // triangles drawn into them
     // How long each pass took on the graphics card (Direct3D 12, a few frames
@@ -409,6 +420,13 @@ public:
     float coarseCastersFrom = 0.0f;
     static constexpr int kProbeSize = 128;
     static constexpr int kProbeMips = 5; // 128, 64, 32, 16, 8 pixels
+    // Virtual geometry (milestone G1): big static meshes built with clusters
+    // (buildClusters, redline/Clusters.h; the world streamer does it for every
+    // chunk) are tested piece by piece: pieces off screen, facing away from the
+    // camera or hidden behind the occluders are not drawn, and the shadow maps
+    // skip pieces outside their area. Draws exactly the same picture with less
+    // work. Off = every mesh drawn whole (for comparing).
+    bool clusterCulling = true;
     // Skip meshes hidden behind `occluders` (buildings), tested on a small
     // CPU depth buffer (OcclusionBuffer). Shadows are not affected.
     bool occlusionCulling = true;
@@ -536,7 +554,15 @@ public:
         uint32_t first = 0;
         uint32_t count = 0;
         bool skinned = false; // bent by bones on the GPU (the skinned pipeline)
+        // Clusters (one copy only): rangeCount runs of the index buffer,
+        // m_ranges[firstRange, firstRange + rangeCount), instead of the whole mesh.
+        uint32_t firstRange = 0;
+        uint32_t rangeCount = 0;
     };
+    // Triangles one batch draws (its ranges, or the whole mesh per copy).
+    size_t batchTriangles(const DrawBatch& b) const;
+    // This frame's cluster draw ranges (DrawBatch::firstRange indexes it).
+    const std::vector<IndexRange>& drawRanges() const { return m_ranges; }
 
 protected:
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
@@ -557,6 +583,15 @@ protected:
         bool shadowProxy = false; // MeshInstance::shadowMesh standing in: far cascades and the probe only
         bool hasProxy = false;    // has a shadowProxy entry: the far cascades and the probe skip this one
     };
+    // Cluster culling for the next batchDraws() calls: set before a pass's
+    // batchDraws, cleared after (null = draw every mesh whole). `main` = the
+    // camera's own pass (counts into the main-pass stats).
+    struct ClusterPass {
+        ClusterView view;
+        bool main = false;
+    };
+    const ClusterPass* m_clusterPass = nullptr;
+    std::vector<IndexRange> m_ranges; // emptied by gatherDraws
     // Fading in (MeshInstance::fade > 0): the copy fading out casts the shadow.
     static bool isFadingIn(const DrawEntry& d) { return d.fade > 0.0f; }
     // Horizon meshes (params.w flag 16) are kilometres away: no shadows for them.

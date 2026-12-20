@@ -709,7 +709,7 @@ constexpr const char* kScene = R"HLSL(
 struct VSIn
 {
     float3 pos : POSITION;
-    float3 nrm : NORMAL;
+    float4 nrm : NORMAL; // w: a character's own wetness (Mesh.h withOwnWetness), 0 = none
     float3 col : COLOR;
     float mat : MATERIAL;
     float2 uv : TEXCOORD;
@@ -747,9 +747,9 @@ void skinVertex(inout VSIn i)
     }
     float4 p = float4(i.pos, 1.0);
     i.pos = float3(dot(r0, p), dot(r1, p), dot(r2, p));
-    float3 n = float3(dot(r0.xyz, i.nrm), dot(r1.xyz, i.nrm), dot(r2.xyz, i.nrm));
+    float3 n = float3(dot(r0.xyz, i.nrm.xyz), dot(r1.xyz, i.nrm.xyz), dot(r2.xyz, i.nrm.xyz));
     float len = length(n);
-    i.nrm = len > 1e-6 ? n / len : i.nrm;
+    i.nrm.xyz = len > 1e-6 ? n / len : i.nrm.xyz;
 }
 #endif
 
@@ -809,6 +809,7 @@ struct LitVSOut
     nointerpolation float4 params : DRAWPARAMS;
     nointerpolation float fade : FADE; // MeshInstance::fade (dithered detail-level cross-fade)
     nointerpolation float noSnow : NOSNOW; // 1: skinned (people): no snow from the ground's cover
+    float ownWet : OWNWET;      // > 0: a character's own wetness (CharacterGrime): 0.002 dry .. 1 soaked
     float4 curClip : CURCLIP;   // unjittered, this frame (motion vectors)
     float4 prevClip : PREVCLIP; // where this point was on last frame's screen
 };
@@ -823,7 +824,8 @@ LitVSOut LitVS(VSIn i)
     o.noSnow = 1.0; // people (skinned) don't wear the ground's snow
 #endif
     o.rel = instancePlace(i, i.pos);
-    o.nrm = instanceRotate(i, i.nrm);
+    o.nrm = instanceRotate(i, i.nrm.xyz);
+    o.ownWet = i.nrm.w;
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
     float3 swayed = treeBend(o.rel + gCameraPos, instOrigin, i.instParams, gTime);
     o.rel = windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
@@ -874,8 +876,9 @@ LitVSOut LitVS(VSIn i)
         o.nrm = toCam;
     } else if ((uint)(i.mat + 0.5) == 22u) {
         // A decal: pulled toward the camera so it never fights the surface under it.
+        // A tattoo (on a character: own wetness set) only a hair, so it stays under the clothes.
         float d = length(o.rel);
-        o.rel -= o.rel / max(d, 1e-3) * (0.01 + d * 0.0012);
+        o.rel -= o.rel / max(d, 1e-3) * (i.nrm.w > 0.0 ? 0.0006 + d * 0.00025 : 0.01 + d * 0.0012);
     }
     o.params = i.instParams;
     o.fade = i.instExtra.y;
@@ -1304,6 +1307,12 @@ LitOut LitPS(LitVSOut i)
     float across = abs(N.x) > 0.5 ? P.z : P.x;
     // Rain: water sits on flat ground, and darkens and smooths everything.
     float wet = gWetness * (wall ? 0.35 : 1.0);
+    // Characters carry their own wetness (soaked by rain where it hits them, sweat,
+    // fresh blood, a swim), in place of the street's.
+    bool ownWet = i.ownWet > 0.001;
+    if (ownWet) wet = saturate((i.ownWet - 0.002) / 0.998);
+    // Tattoo ink sits in the skin: lit as skin.
+    bool skinLit = i.mat == MAT_SKIN || (i.mat == MAT_DECAL && ownWet);
 
     // --- Surface textures ---
     bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN && i.mat != MAT_ROCK;
@@ -1643,7 +1652,7 @@ LitOut LitPS(LitVSOut i)
         // Hair's sheen comes from the strand highlights below, not the sky.
         // Wet hair (rain) goes darker and glossier.
         albedo *= 1.0 - 0.45 * wet;
-        roughness = 0.7;
+        roughness = lerp(0.7, 0.42, wet); // wet hair clumps and shines
         f0s = 0.012;
     } else if (i.mat == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
@@ -1752,7 +1761,7 @@ LitOut LitPS(LitVSOut i)
         mirror = max(mirror, ic * 0.7);
         N = normalize(lerp(N, float3(0.0, 1.0, 0.0), ic));
     }
-    bool snowable = i.noSnow < 0.5 && !pane && !grassDraw &&
+    bool snowable = i.noSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (i.mat == MAT_PLAIN || i.mat == MAT_FACADE || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE ||
          i.mat == MAT_FOLIAGE || i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_TERRAIN || leaves);
     if (snowable && N.y > 0.25 && (gSnow.y > 0.0005 || P.y > gWinter.w - 120.0) &&
@@ -1793,16 +1802,31 @@ LitOut LitPS(LitVSOut i)
     // Wild grass sinks into deep snow.
     if (grassDraw && gSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, gSnow.y)) discard;
     // While it rains, drops ring the water lying on flat ground (strongest in puddles).
-    if (gWind.z > 0.0 && !wall && N.y > 0.7 && wet > 0.0) {
+    if (gWind.z > 0.0 && !wall && N.y > 0.7 && wet > 0.0 && !ownWet) {
         float2 rg = rainRipples(P.xz, gTime) * gWind.z * wet * (1.0 - smoothstep(10.0, 25.0, dist));
         N = normalize(N + float3(rg.x, 0.0, rg.y) * (0.04 + 0.3 * mirror));
     }
     // Wet surfaces are darker (water fills the pores) and much smoother.
     // Wet plants and soil drink the water: a little darker, a soft sheen, no mirror.
     bool plant = i.mat == MAT_FOLIAGE || leaves || i.mat == MAT_TERRAIN;
-    albedo *= lerp(1.0, plant ? 0.82 : 0.55, wet);
-    roughness = lerp(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
-    mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
+    if (ownWet) {
+        // On people: wet skin darkens a touch under a thin bright film; wet
+        // cloth drinks the water and goes much darker, with only a soft sheen
+        // (water fills the weave); hair is handled above; blood keeps its own.
+        if (skinLit) {
+            albedo *= lerp(1.0, 0.86, wet);
+            roughness = lerp(roughness, min(roughness, 0.17), wet);
+        } else if (!strands && i.mat != MAT_EYE && i.mat != MAT_BLOOD) {
+            // (bright cotton darkens most: wet, it lets light into the weave and out the far side)
+            float bright = dot(albedo, float3(0.333, 0.333, 0.333));
+            albedo *= lerp(1.0, lerp(0.5, 0.36, clamp(bright * 1.5, 0.0, 1.0)), wet);
+            roughness = lerp(roughness, min(roughness, 0.36), wet);
+        }
+    } else {
+        albedo *= lerp(1.0, plant ? 0.82 : 0.55, wet);
+        roughness = lerp(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
+        mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
+    }
 
     float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     float contact = groundOcclusion(i.rel, N);
@@ -1860,7 +1884,7 @@ LitOut LitPS(LitVSOut i)
         float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
         float3 radiance = gSunColor * gSunIntensity * PI;
         float3 diffuse = diffuseColor / PI * (1.0 - F);
-        if (i.mat == MAT_SKIN) {
+        if (skinLit) {
             // Subsurface scattering: light enters the skin and comes out a
             // little further on, red travelling furthest (blood), so the
             // shadow line is soft and warm and the fine bumps soften in red.
@@ -1880,7 +1904,7 @@ LitOut LitPS(LitVSOut i)
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         float3 spec = D_GGX(NdotH, min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
-        if (i.mat == MAT_SKIN) {
+        if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
             spec = (D_GGX(NdotH, a1 + 0.0016) * V_SmithGGX(NdotV, saturate(NdotLraw), a1) * 0.55 +
@@ -1906,7 +1930,7 @@ LitOut LitPS(LitVSOut i)
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         // Skin's creases stay warm (light bounces around inside them: red survives).
-        float3 ao3 = i.mat == MAT_SKIN ? pow(float3(ao, ao, ao) + 1e-4, float3(0.5, 0.85, 1.0)) : float3(ao, ao, ao);
+        float3 ao3 = skinLit ? pow(float3(ao, ao, ao) + 1e-4, float3(0.5, 0.85, 1.0)) : float3(ao, ao, ao);
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
         color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
