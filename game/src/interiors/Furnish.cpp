@@ -358,11 +358,11 @@ public:
     }
 
     // Everyone can still get round: all doors connected, every piece reachable.
-    bool walkable(const std::vector<Piece>& pieces) const
+    bool walkable(const std::vector<Piece>& pieces, const std::vector<Rect>& extra = {}) const
     {
         if (doorPoints.empty())
             return true;
-        std::vector<Rect> solids;
+        std::vector<Rect> solids = extra;
         for (const Piece& o : pieces)
             if (o.solid() && o.height > 0.05f && !tucks(o))
                 solids.push_back(o.rect());
@@ -1031,5 +1031,37 @@ std::vector<std::string> checkFurnishing(const FloorPlan& plan, const std::vecto
     }
     return out;
 }
+
+RoomRules roomRules(const FloorPlan& plan, int room)
+{
+    Layout l(plan, room, 0);
+    RoomRules r;
+    r.in = l.in;
+    r.doorZones = l.doorZones;
+    r.tallZones = l.tallZones;
+    r.lowZones = l.lowZones;
+    for (const WindowSpan& w : l.windows)
+        r.windows.push_back({w.side, w.t0, w.t1});
+    const Room& rm = plan.rooms[size_t(room)];
+    for (const Door& d : plan.doors) {
+        if (d.floor != rm.floor || (d.a != room && d.b != room))
+            continue;
+        int side;
+        if (d.alongU)
+            side = rm.r.centre().y > d.line ? 0 : 1;
+        else
+            side = rm.r.centre().x > d.line ? 2 : 3;
+        r.doors.push_back({side, d.t0, d.t1});
+    }
+    return r;
+}
+
+bool walkableWith(const FloorPlan& plan, int room, const std::vector<Piece>& pieces, const std::vector<Rect>& extra)
+{
+    Layout l(plan, room, 0);
+    return l.walkable(pieces, extra);
+}
+
+bool pieceTucks(const Piece& p) { return tucks(p); }
 
 } // namespace sandbox::interiors

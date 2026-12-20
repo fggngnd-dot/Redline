@@ -227,7 +227,9 @@ void kitParts(const FloorPlan& plan, const Piece& pc, std::vector<KitPart>& out)
     }
     case Fixture::TvStand: {
         const Along a(pc);
-        out.push_back(a.part(Kit::Tv, 0.0f, 0.48f, std::max(0.0f, pc.size.y * 0.5f - kitSize(Kit::Tv).z * 0.5f)));
+        // A set that leaves room either side (a 55 in on a wide stand, a 40 in on a narrow one), to the back.
+        const float sx = std::clamp((pc.size.x - 0.4f) / kitSize(Kit::Tv).x, 0.6f, 1.0f);
+        out.push_back(a.part(Kit::Tv, 0.0f, kTvStandTop, 0.02f, sx, sx));
         break;
     }
     default:

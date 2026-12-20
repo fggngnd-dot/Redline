@@ -46,6 +46,9 @@ def reset():
 MATS = {}
 
 
+GRAINED = {"cab_oak", "walnut"}
+
+
 def mat(name, color, rough=0.6, metal=0.0, wear=0.15, glow=0.0):
     MATS[name] = (color, rough, metal, wear, glow)
     return name
@@ -499,10 +502,10 @@ FIXTURES = {
 }
 
 
-def build_all():
+def build_all(fixtures=None, cols=7, spacing=SPACING):
     """Each fixture joined into one object named after it, laid out on a grid."""
     made = []
-    for i, (name, build) in enumerate(FIXTURES.items()):
+    for i, (name, build) in enumerate((fixtures or FIXTURES).items()):
         before = set(bpy.context.scene.objects)
         build()
         parts = [o for o in bpy.context.scene.objects if o not in before]
@@ -520,7 +523,7 @@ def build_all():
         # object, <name>_glow: the game draws them emissive.
         glow = [o for o in parts if MATS[o["mat"]][4] > 0]
         body = [o for o in parts if MATS[o["mat"]][4] <= 0]
-        gx, gy = i % 7, i // 7
+        gx, gy = i % cols, i // cols
         for group, gname in ((body, name), (glow, name + "_glow")):
             if not group:
                 continue
@@ -530,16 +533,18 @@ def build_all():
             bpy.context.view_layer.objects.active = group[0]
             bpy.ops.object.join()
             obj = bpy.context.active_object
+            # The first part's turn would stay on the node: bake it into the mesh.
+            bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
             obj.name = gname
             obj.data.name = gname
             # Both keep their parts where they are; shift them together.
             bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
-            obj.location = (gx * SPACING, gy * SPACING, 0.0)
+            obj.location = (gx * spacing, gy * spacing, 0.0)
             made.append(obj)
     return made
 
 
-def bake(objs):
+def bake(objs, name="interior_kit", walls=True, tex=TEX):
     sc = bpy.context.scene
     # One UV space for all of them (multi-object unwrap packs them together).
     bpy.ops.object.select_all(action="DESELECT")
@@ -554,14 +559,14 @@ def bake(objs):
     # A floor and, behind each fixture, a wall: they shade the backs and bottoms.
     bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0))
     occluders = [bpy.context.active_object]
-    for o in objs:
+    for o in objs if walls else []:
         if o.name.startswith("light") or o.name.endswith("_glow"):
             continue  # ceiling lights have no wall behind them
         bpy.ops.mesh.primitive_plane_add(size=3, location=(o.location.x, o.location.y + 0.305, 1.5),
                                          rotation=(math.radians(90), 0, 0))
         occluders.append(bpy.context.active_object)
-    color_img = bpy.data.images.new("interior_kit_color", TEX, TEX)
-    arm_img = bpy.data.images.new("interior_kit_arm", TEX, TEX)
+    color_img = bpy.data.images.new(name + "_color", tex, tex)
+    arm_img = bpy.data.images.new(name + "_arm", tex, tex)
     arm_img.colorspace_settings.name = "Non-Color"
 
     def setup(which):
@@ -598,7 +603,7 @@ def bake(objs):
                 amt.inputs[1].default_value = wear * 2.0
                 mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"
                 mix.inputs["A"].default_value = (*color, 1.0)
-                if m.name in ("cab_oak", "walnut"):
+                if m.name in GRAINED:
                     # Grain: stretched rings, a little darker in the late wood.
                     tc = nt.nodes.new("ShaderNodeTexCoord")
                     mp = nt.nodes.new("ShaderNodeMapping")
@@ -650,8 +655,8 @@ def bake(objs):
     return color_img, arm_img
 
 
-def export(objs, color_img, arm_img):
-    final = bpy.data.materials.new("interior_kit")
+def export(objs, color_img, arm_img, name="interior_kit"):
+    final = bpy.data.materials.new(name)
     final.use_nodes = True
     nt = final.node_tree
     bsdf = nt.nodes["Principled BSDF"]
@@ -677,14 +682,15 @@ def export(objs, color_img, arm_img):
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "interior_kit.gltf"), export_format="GLTF_SEPARATE",
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".gltf"), export_format="GLTF_SEPARATE",
                               use_selection=True, export_keep_originals=True, export_yup=True)
     for o in objs:
         tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
         print("fixture", o.name, "triangles", tris)
 
 
-reset()
-objs = build_all()
-color_img, arm_img = bake(objs)
-export(objs, color_img, arm_img)
+if __name__ == "__main__":
+    reset()
+    objs = build_all()
+    color_img, arm_img = bake(objs)
+    export(objs, color_img, arm_img)

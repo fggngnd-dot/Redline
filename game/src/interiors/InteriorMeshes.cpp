@@ -1,4 +1,5 @@
 #include "interiors/Interiors.h"
+#include "interiors/Clutter.h"
 #include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
 
@@ -328,8 +329,20 @@ public:
             stair(s);
         // The furniture (I2): fitted fixtures here; the catalogue models are
         // drawn by InteriorSystem's view, and stand solid in the collision.
-        for (const Piece& pc : furnishPlan(plan, pp.lotSeed))
+        const std::vector<Piece> pieces = furnishPlan(plan, pp.lotSeed);
+        for (const Piece& pc : pieces)
             piece(pc);
+        // The bigger things on the floor (a bin, a guitar, boxes) stand in the way too.
+        if (col) {
+            const Finish solid{-1, glm::vec3(0.5f), Material::Interior};
+            for (const PropPart& pr : dressPlan(plan, pieces, buildingKit(plan, pieces))) {
+                if (!propSolid(pr.prop))
+                    continue;
+                const Rect r = pr.rect();
+                const float y = plan.floorY(pr.floor);
+                box(r.u0, r.u1, r.v0, r.v1, y, y + std::min(propSize(pr.prop).y, 1.6f), solid);
+            }
+        }
     }
 
     // ---- Furniture ----
@@ -427,7 +440,7 @@ public:
         }
         case Fixture::TvStand: {
             const Finish wood{sf.wood, glm::vec3(rng.range(0.4f, 0.9f)), Material::Interior};
-            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.06f, 0.48f, wood);
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.06f, kTvStandTop, wood);
             pbox(pc, -w * 0.5f + 0.05f, w * 0.5f - 0.05f, 0.02f, d - 0.04f, 0.0f, 0.06f, black);
             // The set on top is the fixture kit's.
             break;

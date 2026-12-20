@@ -1,4 +1,6 @@
 #include "interiors/InteriorSystem.h"
+
+#include <ostream>
 #include "interiors/Furnish.h"
 
 #include "Random.h"
@@ -42,6 +44,7 @@ void InteriorSystem::gather(int cbx, int cbz)
     m_doors.clear();
     m_furniture.clear();
     m_fixtures.clear();
+    m_props.clear();
     const World& w = m_world;
     const int n = w.blocksPerSide();
     const float kerb = w.settings().kerbHeight;
@@ -102,8 +105,34 @@ void InteriorSystem::gather(int cbx, int cbz)
                     m_furniture.push_back({pc.model, fr.P(pc.at.x, pc.at.y, p.floorY(pc.floor)), std::atan2(w.x, w.z)});
                 }
                 const glm::vec3 du = fr.dir(1.0f, 0.0f), dv = fr.dir(0.0f, 1.0f);
-                for (const KitPart& kp : buildingKit(p, pieces))
+                const std::vector<KitPart> kit = buildingKit(p, pieces);
+                for (const KitPart& kp : kit)
                     m_fixtures.push_back({kp.kit, kitMatrix(kp, du, dv), fr.P(kp.at.x, kp.at.y, p.floorY(kp.floor) + kp.y)});
+                const std::vector<PropPart> props = dressPlan(p, pieces, kit);
+                for (size_t i = 0; i < props.size(); ++i) {
+                    const PropPart& pr = props[i];
+                    PropInstance inst{pr.prop, propMatrix(pr, du, dv), fr.P(pr.at.x, pr.at.y, p.floorY(pr.floor) + pr.y)};
+                    inst.key = hashOf(lot.seed, 0x7A4E, uint64_t(i), uint64_t(pr.prop));
+                    if (m_taken.count(inst.key))
+                        continue;
+                    if (propLoot(pr.prop) != Loot::None) {
+                        const int unit = pr.room >= 0 ? p.rooms[size_t(pr.room)].unit : -1;
+                        const float w = householdFor(p, unit).wealth;
+                        Random r(inst.key);
+                        const float luck = r.range(0.5f, 1.5f);
+                        switch (propLoot(pr.prop)) {
+                        case Loot::Cash: inst.value = int((120.0f + 900.0f * w) * luck); break;
+                        case Loot::Wallet: inst.value = int((15.0f + 160.0f * w) * luck); break;
+                        case Loot::Phone: inst.value = int((40.0f + 160.0f * w) * luck); break;
+                        case Loot::Watch: inst.value = int((60.0f + 700.0f * w * w) * luck); break;
+                        case Loot::Jewelry: inst.value = int((150.0f + 2200.0f * w * w) * luck); break;
+                        case Loot::Pills: inst.count = r.range(1, 3); break;
+                        case Loot::Beer: inst.count = r.range(1, 3); break;
+                        default: break;
+                        }
+                    }
+                    m_props.push_back(inst);
+                }
                 m_near.push_back(std::move(b));
             }
         }
@@ -258,6 +287,35 @@ void InteriorSystem::roomLighting(const glm::vec3& around, float reach, float ni
         if (dd < 24.0f * 24.0f)
             near.push_back({dd, i});
     }
+    // Table and floor lamps: small warm pools (they come on at dusk).
+    const float n = std::clamp(night, 0.0f, 1.0f);
+    if (n > 0.05f) {
+        std::vector<std::pair<float, size_t>> lampsNear;
+        for (size_t i = 0; i < m_props.size(); ++i) {
+            const PropInstance& pr = m_props[i];
+            if (pr.prop != Prop::TableLamp && pr.prop != Prop::FloorLamp && pr.prop != Prop::DeskLamp)
+                continue;
+            const glm::vec3 d = pr.position - around;
+            if (std::abs(d.y) > 5.0f)
+                continue;
+            const float dd = d.x * d.x + d.z * d.z;
+            if (dd < 16.0f * 16.0f)
+                lampsNear.push_back({dd, i});
+        }
+        std::sort(lampsNear.begin(), lampsNear.end());
+        for (size_t k = 0; k < lampsNear.size() && k < 24; ++k) {
+            const PropInstance& pr = m_props[lampsNear[k].second];
+            redline::LocalLight l;
+            const float h = pr.prop == Prop::FloorLamp ? 1.45f : pr.prop == Prop::TableLamp ? 0.42f : 0.3f;
+            l.position = pr.position + glm::vec3(0.0f, h, 0.0f);
+            l.radius = pr.prop == Prop::FloorLamp ? 4.5f : 3.2f;
+            l.color = glm::vec3(1.0f, 0.74f, 0.46f) * (pr.prop == Prop::FloorLamp ? 0.9f : 0.6f) * n;
+            if (m_inside < 0)
+                l.color *= 0.5f;
+            l.cosInner = -5.0f;
+            lamps.push_back(l);
+        }
+    }
     std::sort(near.begin(), near.end());
     for (size_t k = 0; k < near.size() && k < 96; ++k) {
         const KitInstance& f = m_fixtures[near[k].second];
@@ -274,6 +332,65 @@ void InteriorSystem::roomLighting(const glm::vec3& around, float reach, float ni
         l.cosInner = -5.0f; // a room lamp: lights the room's surfaces, not the street's
         lamps.push_back(l);
     }
+}
+
+const InteriorSystem::PropInstance* InteriorSystem::lootAt(const glm::vec3& feet, const glm::vec3& forward) const
+{
+    const PropInstance* best = nullptr;
+    float bestScore = 1e9f;
+    const glm::vec2 fw = glm::length(glm::vec2(forward.x, forward.z)) > 1e-3f ? glm::normalize(glm::vec2(forward.x, forward.z))
+                                                                             : glm::vec2(0.0f, -1.0f);
+    for (const PropInstance& p : m_props) {
+        if (propLoot(p.prop) == Loot::None)
+            continue;
+        const glm::vec3 d = p.position - feet;
+        if (d.y < -0.3f || d.y > 1.7f)
+            continue;
+        const glm::vec2 h{d.x, d.z};
+        const float dist = glm::length(h);
+        if (dist > 1.35f)
+            continue;
+        const float ahead = dist > 0.05f ? glm::dot(h / dist, fw) : 1.0f;
+        if (ahead < 0.25f)
+            continue;
+        const float score = dist - 0.5f * ahead;
+        if (score < bestScore) {
+            bestScore = score;
+            best = &p;
+        }
+    }
+    return best;
+}
+
+InteriorSystem::PropInstance InteriorSystem::take(const PropInstance& p)
+{
+    const PropInstance copy = p;
+    m_taken.insert(p.key);
+    for (size_t i = 0; i < m_props.size(); ++i)
+        if (m_props[i].key == p.key) {
+            m_props.erase(m_props.begin() + std::ptrdiff_t(i));
+            break;
+        }
+    return copy;
+}
+
+void InteriorSystem::save(std::ostream& f) const
+{
+    for (uint64_t k : m_taken)
+        f << "interior_taken " << k << "\n";
+}
+
+bool InteriorSystem::loadLine(const std::string& line)
+{
+    static const std::string tag = "interior_taken ";
+    if (line.compare(0, tag.size(), tag) != 0)
+        return false;
+    try {
+        m_taken.insert(std::stoull(line.substr(tag.size())));
+    } catch (...) {
+    }
+    m_bx = m_bz = -1 << 20; // gather again without them
+    return true;
 }
 
 bool InteriorSystem::find(const World& w, int n, PlacedPlan& out)

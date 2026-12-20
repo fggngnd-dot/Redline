@@ -74,4 +74,22 @@ std::vector<Piece> furnishPlan(const FloorPlan& plan, uint64_t seed);
 // tall across a window, every door and every piece's front reachable.
 std::vector<std::string> checkFurnishing(const FloorPlan& plan, const std::vector<Piece>& pieces);
 
+// What a room keeps clear, for what's placed after the furniture (I4): its
+// inside, the doors' swing zones, the strips in front of windows (tall: 0.7 m,
+// the radiator's: 0.3 m) and the window openings along each wall (side 0 v0,
+// 1 v1, 2 u0, 3 u1).
+struct WallSpan {
+    int side = 0;
+    float t0 = 0.0f, t1 = 0.0f;
+};
+struct RoomRules {
+    Rect in;
+    std::vector<Rect> doorZones, tallZones, lowZones;
+    std::vector<WallSpan> windows, doors;
+};
+RoomRules roomRules(const FloorPlan& plan, int room);
+// The walk test for one room's pieces plus extra solid footprints.
+bool walkableWith(const FloorPlan& plan, int room, const std::vector<Piece>& pieces, const std::vector<Rect>& extra);
+bool pieceTucks(const Piece& p); // chairs and stools that go under tables
+
 } // namespace sandbox::interiors

@@ -17,9 +17,11 @@
 #include "WorldMeshes.h"
 #include "buildings/Catalog.h"
 #include "interiors/FloorPlan.h"
+#include "interiors/Clutter.h"
 #include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
 #include "interiors/Interiors.h"
+#include "interiors/InteriorSystem.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -29,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -148,6 +151,12 @@ int main()
     // Furnishing (I2): rule breaks, pieces, and the anchors rooms should have.
     int furnishFails = 0;
     int kitFails = 0, unlitRooms = 0, kitPartCount = 0;
+    int clutterFails = 0, clutterNotSame = 0;
+    size_t propCount = 0, lootCount = 0;
+    double dressMs = 0.0;
+    std::map<std::string, int> clutterRules;
+    std::map<std::string, std::pair<int, int>> dressed; // room kind -> (rooms, rooms with enough props)
+    std::vector<int> propUse(size_t(interiors::kPropCount), 0);
     size_t pieceCount = 0, modelCount = 0;
     double furnishMs = 0.0;
     std::map<std::string, std::pair<int, int>> anchors; // room kind -> (rooms, with their main piece)
@@ -296,6 +305,54 @@ int main()
                                 ++unlitRooms;
                         }
                     }
+                    // Clutter (I4): every room dressed by its household, nothing floating,
+                    // overlapping or in the way, and the same every time.
+                    {
+                        const std::vector<KitPart> kit = buildingKit(pp.plan, pieces);
+                        const auto d0 = std::chrono::steady_clock::now();
+                        const std::vector<interiors::PropPart> props = interiors::dressPlan(pp.plan, pieces, kit);
+                        dressMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - d0).count();
+                        propCount += props.size();
+                        std::vector<int> perRoom(pp.plan.rooms.size(), 0);
+                        for (const interiors::PropPart& pr : props) {
+                            ++propUse[size_t(pr.prop)];
+                            lootCount += interiors::propLoot(pr.prop) != interiors::Loot::None ? 1 : 0;
+                            if (pr.room >= 0)
+                                ++perRoom[size_t(pr.room)];
+                        }
+                        for (size_t ri = 0; ri < pp.plan.rooms.size(); ++ri) {
+                            const RoomKind k = pp.plan.rooms[ri].kind;
+                            int need = 0;
+                            switch (k) {
+                            case RoomKind::Living: need = 5; break;
+                            case RoomKind::Kitchen: need = 5; break;
+                            case RoomKind::Bedroom: need = 4; break;
+                            case RoomKind::Dining: need = 2; break;
+                            case RoomKind::Bath: need = 2; break;
+                            case RoomKind::OpenOffice: need = 4; break;
+                            default: break;
+                            }
+                            if (!need)
+                                continue;
+                            auto& dd = dressed[roomName(k)];
+                            ++dd.first;
+                            dd.second += perRoom[ri] >= need ? 1 : 0;
+                        }
+                        const std::vector<std::string> cerr = interiors::checkClutter(pp.plan, pieces, props);
+                        if (!cerr.empty()) {
+                            ++clutterFails;
+                            for (const std::string& e : cerr) {
+                                ++clutterRules[ruleOf(e)];
+                                if (g_verbose)
+                                    std::printf("    clutter %s: %s\n", buildings::useName(info.use), e.c_str());
+                            }
+                        }
+                        const std::vector<interiors::PropPart> again2 = interiors::dressPlan(pp.plan, pieces, kit);
+                        bool same = again2.size() == props.size();
+                        for (size_t i = 0; same && i < props.size(); ++i)
+                            same = again2[i].prop == props[i].prop && again2[i].at == props[i].at && again2[i].y == props[i].y;
+                        clutterNotSame += same ? 0 : 1;
+                    }
                     const std::vector<std::string> ferr = checkFurnishing(pp.plan, pieces);
                     if (!ferr.empty()) {
                         ++furnishFails;
@@ -402,6 +459,74 @@ int main()
     std::printf("  fixture kit: %d parts\n", kitPartCount);
     check(kitFails == 0, "every kitchen, bath and laundry gets its fixture models, inside its run", kitFails);
     check(unlitRooms == 0, "every habitable room has a ceiling light over 1.9 m up, inside it", unlitRooms);
+    std::printf("  clutter: %zu props (%zu you can pocket), %.1f ms a building\n", propCount, lootCount, planned ? dressMs / planned : 0.0);
+    if (g_verbose)
+        for (int k = 0; k < interiors::kPropCount; ++k)
+            std::printf("    %-20s %d\n", interiors::propNodeName(interiors::Prop(k)), propUse[size_t(k)]);
+    for (const auto& r : clutterRules)
+        std::printf("    clutter rule broken %dx: %s\n", r.second, r.first.c_str());
+    check(clutterFails == 0, "every room's clutter rests on something, clear of doors, windows and paths", clutterFails);
+    check(clutterNotSame == 0, "clutter comes out the same every time", clutterNotSame);
+    for (const auto& d : dressed)
+        check(d.second.first == 0 || d.second.second * 100 >= d.second.first * 85, "85% of " + d.first + "s look lived in",
+              d.second.first ? 100.0 * d.second.second / d.second.first : 0.0);
+    {
+        int unused = 0;
+        for (int k = 0; k < interiors::kPropCount; ++k)
+            if (!propUse[size_t(k)]) {
+                ++unused;
+                std::printf("    never placed: %s\n", interiors::propNodeName(interiors::Prop(k)));
+            }
+        check(unused == 0, "every clutter prop turns up somewhere", unused);
+    }
+    // Pocketing (I4c): stand by something worth taking, take it, and it stays gone after a reload.
+    {
+        PlacedPlan first;
+        int gotLoot = 0, gone = 0, staysGone = 0, worth = 0;
+        if (interiors::InteriorSystem::find(world, 0, first)) {
+            interiors::InteriorSystem sys(world);
+            float yaw = 0.0f;
+            const glm::vec3 door = interiors::InteriorSystem::entry(first, 0, yaw);
+            sys.update(door, 0.016f, nullptr);
+            const interiors::InteriorSystem::PropInstance* target = nullptr;
+            for (const auto& p : sys.props())
+                if (interiors::propLoot(p.prop) != interiors::Loot::None && p.value > 0) {
+                    target = &p;
+                    break;
+                }
+            if (target) {
+                const glm::vec3 at = target->position;
+                const glm::vec3 feet{at.x - 0.6f, std::floor(at.y / 0.5f) * 0.5f, at.z};
+                const glm::vec3 feetOnFloor{feet.x, at.y - 0.8f, feet.z};
+                const auto* seen = sys.lootAt(feetOnFloor, glm::vec3(1.0f, 0.0f, 0.0f));
+                gotLoot = seen ? 1 : 0;
+                if (seen) {
+                    const uint64_t key = seen->key;
+                    const size_t before = sys.props().size();
+                    const auto took = sys.take(*seen);
+                    worth = took.value;
+                    gone = sys.props().size() == before - 1 ? 1 : 0;
+                    std::ostringstream saved;
+                    sys.save(saved);
+                    interiors::InteriorSystem again(world);
+                    std::istringstream in(saved.str());
+                    std::string line;
+                    while (std::getline(in, line))
+                        again.loadLine(line);
+                    again.update(door, 0.016f, nullptr);
+                    staysGone = 1;
+                    for (const auto& p : again.props())
+                        if (p.key == key)
+                            staysGone = 0;
+                    std::printf("  took %s worth $%d\n", interiors::propName(took.prop), worth);
+                }
+            }
+        }
+        check(gotLoot == 1, "you can reach for something worth taking on a nightstand or dresser", gotLoot);
+        check(gone == 1 && worth > 0, "taking it gives you its worth and it leaves the room", worth);
+        check(staysGone == 1, "what you took stays gone after a reload", staysGone);
+    }
+    check(planned == 0 || dressMs / planned < 10.0, "dressing a building takes under 10 ms", planned ? dressMs / planned : 0.0);
     check(planned == 0 || furnishMs / planned < 25.0, "furnishing a building takes under 25 ms", planned ? furnishMs / planned : 0.0);
     check(bedroomsMax <= 6, "no flat has more than 6 bedrooms", bedroomsMax);
     check(homes > 200 && beds > homes, "blockSummary counts homes and beds", homes);

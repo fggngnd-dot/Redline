@@ -1541,6 +1541,7 @@ int run(int argc, char** argv)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
     auto interiorKitData = sandbox::interiors::loadFixtureKit(textureLibrary); // one texture set for the whole kit
+    auto clutterKitData = sandbox::interiors::loadClutterKit(textureLibrary);  // and one for the clutter
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
@@ -1563,6 +1564,10 @@ int run(int argc, char** argv)
     for (const redline::MeshData& d : interiorKitData)
         interiorKitMeshes.push_back(std::make_unique<redline::Mesh>(d));
     interiorKitData = {};
+    std::vector<std::unique_ptr<redline::Mesh>> clutterKitMeshes;
+    for (const redline::MeshData& d : clutterKitData)
+        clutterKitMeshes.push_back(std::make_unique<redline::Mesh>(d));
+    clutterKitData = {};
     // Street furniture of the blocks near the camera, worked out once per block.
     // Also each shop's room, so whoever walks in is lit by its lights, not the sun.
     struct BlockExtras {
@@ -1915,7 +1920,7 @@ int run(int argc, char** argv)
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim, &phone](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &interiorSys](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
             sim.body().save(f);
             sim.grid().save(f);              // the Blackout Sequence's progress
@@ -1926,9 +1931,13 @@ int run(int argc, char** argv)
             sim.construction().save(f);      // rebuilds and the city's own building sites
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
+            if (interiorSys)
+                interiorSys->save(f);        // what you've pocketed from people's homes
         };
-        places->loadExtra = [&sim, &phone](const std::string& line) {
+        places->loadExtra = [&sim, &phone, &interiorSys](const std::string& line) {
             if (phone.loadLine(line))
+                return;
+            if (interiorSys && interiorSys->loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
@@ -1938,6 +1947,7 @@ int run(int argc, char** argv)
                 sim.body().loadLine(line);
         };
         sim.body() = sandbox::body::Body();
+        interiorSys = std::make_unique<sandbox::interiors::InteriorSystem>(*world.world); // before the save loads
         if (opt.ownHomes) {
             places->savePath = "redline_save_screenshots.txt";
             places->ownAllHomes();
@@ -1957,7 +1967,6 @@ int run(int argc, char** argv)
             towerViews.back()->loadHud();
         }
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
-        interiorSys = std::make_unique<sandbox::interiors::InteriorSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
         sim.beforePhysicsStep = [&towers](float s) {
@@ -4288,6 +4297,37 @@ int run(int argc, char** argv)
             placeIn.interact = placeIn.interactHeld = false;
             in.hunting.interact = in.hunting.interactHeld = false;
         }
+        // Something in a home you could pocket (I4c): a wallet on the nightstand, a watch, a roll of cash.
+        stealthView.extraPrompt.clear();
+        if (interiorSys && !flying && !driving && !sim.grid().keysTaken() && sim.payphonePrompt().empty()) {
+            const float yaw = follow.yawRadians();
+            if (const auto* lp = interiorSys->lootAt(sim.player().feet(), glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)))) {
+                stealthView.extraPrompt = std::string("E: take ") + sandbox::interiors::propName(lp->prop);
+                if (window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt) {
+                    const auto got = interiorSys->take(*lp);
+                    std::string line = std::string("Took ") + sandbox::interiors::propName(got.prop);
+                    switch (sandbox::interiors::propLoot(got.prop)) {
+                    case sandbox::interiors::Loot::Pills:
+                        sim.body().stock(sandbox::body::ItemId::Painkillers, got.count);
+                        line += " (" + std::to_string(got.count) + " painkillers)";
+                        break;
+                    case sandbox::interiors::Loot::Beer:
+                        sim.body().stock(sandbox::body::ItemId::Beer, got.count);
+                        break;
+                    default:
+                        if (got.value > 0) {
+                            places->addCash(got.value);
+                            line += "  +$" + std::to_string(got.value);
+                        }
+                        break;
+                    }
+                    frontEnd.toast(line);
+                    placeIn.interact = placeIn.interactHeld = false;
+                    towerIn.interact = towerIn.interactHeld = false;
+                    in.hunting.interact = in.hunting.interactHeld = false;
+                }
+            }
+        }
         if (!flying && !driving && sim.grid().keysTaken()) {
             in.power.interact = placeIn.interact || window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
             in.power.interactHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
@@ -5243,6 +5283,14 @@ int run(int argc, char** argv)
                 if (glm::dot(d, d) > 32.0f * 32.0f)
                     continue;
                 instances.push_back({interiorKitMeshes[size_t(f.kit)].get(), f.basis, f.position});
+            }
+        if (interiorSys)
+            for (const auto& pr : interiorSys->props()) {
+                // Small things: only near, and on floors you could see into.
+                const glm::vec3 d = pr.position - viewPos;
+                if (d.x * d.x + d.z * d.z > 18.0f * 18.0f || std::abs(d.y) > 7.0f)
+                    continue;
+                instances.push_back({clutterKitMeshes[size_t(pr.prop)].get(), pr.basis, pr.position});
             }
         if (doorLeafMeshes.size() > 3000) // wandered far: rebuild what's near
             doorLeafMeshes.clear();

@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 // What you see of stealth: dumpsters and security cameras in the street,
 // and the HUD: a detection meter over the head of everyone who's starting
 // to notice you (an arc that fills, white "?" to amber to orange to a red
@@ -23,6 +24,7 @@ class StealthView {
 public:
     StealthView();
     ~StealthView();
+    std::string extraPrompt; // another system's E prompt (a wallet to take, I4c), shown when nothing else is
     void loadHud();
     void draw(const Simulation& sim, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
     void drawHud(const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj,

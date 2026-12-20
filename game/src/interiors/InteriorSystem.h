@@ -7,12 +7,15 @@
 // The rooms themselves are static world geometry (WorldMeshes' interiors
 // layer, buildInterior()); this only adds what moves.
 
+#include "interiors/Clutter.h"
 #include "interiors/FixtureKit.h"
 #include "interiors/Interiors.h"
 #include "places/PlaceDesign.h"
 
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
+#include <iosfwd>
+#include <set>
 #include <string>
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
@@ -58,6 +61,23 @@ public:
         glm::vec3 position;
     };
     const std::vector<KitInstance>& fixtures() const { return m_fixtures; }
+    // What the households leave about (I4), world placed.
+    struct PropInstance {
+        Prop prop;
+        glm::mat3 basis;
+        glm::vec3 position;
+        uint64_t key = 0; // which prop of which building (taken ones stay gone)
+        int value = 0;    // dollars it's worth to you (cash, or what a fence pays)
+        int count = 1;    // pills, cans
+    };
+    const std::vector<PropInstance>& props() const { return m_props; }
+    // Something you could pocket in front of you, within arm's reach (I4c).
+    const PropInstance* lootAt(const glm::vec3& feet, const glm::vec3& forward) const;
+    // Takes it: it's gone for good. Returns it as it was.
+    PropInstance take(const PropInstance& p);
+    int takenCount() const { return int(m_taken.size()); }
+    void save(std::ostream& f) const;
+    bool loadLine(const std::string& line);
     // The building the player is in, the floor and room (nullptr / -1: outside).
     const PlacedPlan* inside() const { return m_inside >= 0 ? &m_near[size_t(m_inside)].pp : nullptr; }
     int floor() const { return m_floor; }
@@ -100,6 +120,8 @@ private:
     std::vector<DoorLeaf> m_doors;
     std::vector<Fitting> m_furniture;
     std::vector<KitInstance> m_fixtures;
+    std::vector<PropInstance> m_props;
+    std::set<uint64_t> m_taken;
     int m_bx = -1 << 20, m_bz = -1 << 20;
     int m_inside = -1, m_floor = -1, m_room = -1;
     void gather(int bx, int bz);

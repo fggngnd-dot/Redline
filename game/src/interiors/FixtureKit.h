@@ -43,6 +43,7 @@ const char* kitNodeName(Kit k);
 // loaded model's once loadFixtureKit has run.
 glm::vec3 kitSize(Kit k);
 bool kitIsLight(Kit k);
+constexpr float kTvStandTop = 0.48f; // the TV stand's top (InteriorMeshes draws the stand)
 
 // One kit model placed in a plan: `at` is where its footprint's centre is
 // (plan u, v), `y` how far above the floor its bottom is, `facing` as a
