@@ -46,6 +46,7 @@ enum class Prop : uint8_t {
     ShoppingBag, // hanging from a hand
     Box,         // a cardboard box held in front in both hands
     Suitcase,
+    Umbrella,    // held up over the head in the rain
     // Street food from the city's vendors (city/StreetVendors.cpp), and their wares.
     Paleta,      // a fruit popsicle on a stick
     Elote,       // a foam cup of esquites (or corn on a stick)
