@@ -21,6 +21,7 @@
 #include "nuclear/Reactor.h"
 #include "construction/Construction.h"
 #include "destruction/HeroSystem.h"
+#include "destruction/PropKnocks.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
 #include "hunting/Hunting.h"
@@ -29,6 +30,7 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "weather/BodyCold.h"
 #include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
@@ -66,6 +68,7 @@ struct SimInput : PlayerInput {
     bool wakeUp = false;                 // wasted: done watching, wake up at the hospital
     bool reactorValve = false;           // E at Unit 0's annex door: open the emergency cooling valve
     bool cityAct = false;                // E at the impound gate: pay and get your car back
+    bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
 };
@@ -299,6 +302,7 @@ public:
     bool scatterDiceGame();
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
+    bool sendStreetVendor(city::VendorKind kind); // (dev menu, tests: whatever the hour and weather)
     // Your car's wheels hitting potholes (city/): where, and how hard (0..1), since last taken.
     struct PotholeThump {
         glm::vec3 position{0.0f};
@@ -314,6 +318,10 @@ public:
     // Breakable buildings: blown apart, rammed, falling down (destruction/).
     destruction::DestructionSystem& destruction() { return *m_destruction; }
     const destruction::DestructionSystem& destruction() const { return *m_destruction; }
+    destruction::PropKnocks& propKnocks() { return *m_propKnocks; }
+    int knockPropsNear(float radius); // knocks over the street furniture round Teo as a car would (dev, --knock-props)
+    std::vector<destruction::PropKnockEvent> takePropKnockEvents() { return std::exchange(m_propKnockEvents, {}); }
+    const destruction::PropKnocks& propKnocks() const { return *m_propKnocks; }
     // Dev menu / --house-fire: a fire in the nearest breakable building's
     // nearest room (within `reach` m). False if there's none.
     bool setNearestBuildingOnFire(float reach, bool accelerant = false);
@@ -349,6 +357,8 @@ public:
     const weather::WeatherSystem& weather() const { return *m_weather; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
     // Ice on the lake, the harbours, the river (winter S5).
+    const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
+    bool sheltered() const { return m_sheltered; }
     weather::LakeIce& lakeIce() { return *m_ice; }
     const weather::LakeIce& lakeIce() const { return *m_ice; }
     // "Danger: thin ice" signs along the shore next to the ice (kept up to date with it).
@@ -444,6 +454,7 @@ private:
     // Winter S5: the ice's collision round the player, what stands on it (and
     // breaks through), cold water, climbing out of a hole.
     void stepIce(const SimInput& input);
+    void stepBodyCold();
     void updateIceCollision(bool force);
     bool onLakeIce(const glm::vec3& p, float above = 0.35f) const; // standing (or a tyre) on solid ice at p
     bool pavedAt(glm::vec2 p) const;
@@ -477,6 +488,9 @@ private:
     void readDice(SimInput& input); // (dice/DiceSim.cpp)
     void stepDice();
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
+    std::unique_ptr<destruction::PropKnocks> m_propKnocks;
+    void stepPropKnocks();
+    std::vector<destruction::PropKnockEvent> m_propKnockEvents;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
@@ -506,6 +520,12 @@ private:
     float m_iceTalk = 0.0f;      // seconds till the next "the ice is cracking" line
     float m_climbOut = 0.0f;     // s spent hauling out over a hole's edge
     float m_coldWater = 0.0f;    // s in cold water (cold shock, then the cold taking hold)
+    // Winter S6: Teo's body in the cold (weather/BodyCold.h).
+    weather::ColdState m_cold;
+    float m_shelterCheck = 0.0f;
+    bool m_sheltered = false;
+    int m_toldChill = 0;        // 1 cold, 2 shaking, 3 hypothermic
+    bool m_toldFrost = false;
     bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
     // Into and out of the water (water milestone 5): after the physics step.
@@ -558,6 +578,8 @@ private:
     std::unique_ptr<stealth::Stealth> m_stealth;
     float m_daylight = 1.0f;
     double m_powerShotsUpTo = -1.0;
+    double m_buildingShotsUpTo = -1.0; // gunfire already handed to the buildings (stepBuildingShots)
+    void stepBuildingShots();
     double m_boatShotsUpTo = -1.0;
     bool m_toldLeak = false, m_toldEngine = false;
     uint32_t m_prowlIncident = 0;

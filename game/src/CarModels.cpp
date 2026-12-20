@@ -874,6 +874,18 @@ std::vector<CarDesign> makeCatalogue()
         d.cylinders = 12;
         list.push_back(d);
     }
+    // ---- Street vendors (after everything else so no model id moves) ----
+    { // Mister Melty's ice cream truck: the mail truck's tall, short step van (the kennel van's
+      // chassis), white with pastel stripes, a serving window on the kerb side and a cone on the roof.
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.livery == Livery::Mail)
+                d = e;
+        d.make = "Mister Melty";
+        d.model = "Soft-Serve Step Van";
+        d.livery = Livery::IceCream;
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -1441,7 +1453,7 @@ void addMirrors(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder&
     }
 }
 
-void addExhausts(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b)
+void addExhausts(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b, std::vector<glm::vec3>* tips = nullptr)
 {
     if (d.sound == EngineSound::Electric)
         return;
@@ -1451,6 +1463,8 @@ void addExhausts(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder
     for (int k = 0; k < pipes; ++k) {
         const float x = pipes == 2 ? (k == 0 ? 0.55f : -0.55f) : -0.45f;
         const glm::vec3 c{x * d.width * 0.5f, s.bottom + 0.06f, z};
+        if (tips)
+            tips->push_back(c + glm::vec3(0.0f, 0.0f, -0.04f));
         std::vector<redline::LoftRing> rings = {{c + glm::vec3(0, 0, -0.04f), 0.045f, 0.045f, {}},
                                                 {c + glm::vec3(0, 0, 0.18f), 0.045f, 0.045f, {}}};
         addLoftZ(mb, rings, Material::Metal, 12, {0.7f, 0.7f, 0.72f}, 0.2f);
@@ -3080,6 +3094,8 @@ const glm::vec3 kComEdyNavy{0.05f, 0.12f, 0.30f};
 const glm::vec3 kBuildYellow{0.93f, 0.68f, 0.05f}, kMixRed{0.72f, 0.06f, 0.05f};
 // The medical examiner's silver band; the mail truck's stripes.
 const glm::vec3 kExamSilver{0.62f, 0.64f, 0.67f}, kMailBlue{0.07f, 0.16f, 0.42f}, kMailRed{0.78f, 0.08f, 0.10f};
+// Mister Melty's pastels.
+const glm::vec3 kMeltyPink{0.95f, 0.55f, 0.68f}, kMeltyBlue{0.45f, 0.72f, 0.92f}, kMeltyCone{0.85f, 0.62f, 0.32f};
 
 // Paints the scheme into the body's own vertices (paint is the vertex colour
 // times the instance's paint, which is white for these).
@@ -3097,7 +3113,7 @@ void paintLivery(MeshData& m, const CarDesign& d)
         const bool apcBox = d.livery == Livery::ArmyApc && mat == Material::CarGlass &&
                             (p.z < half - 2.2f || p.y > d.beltFront + 0.38f); // armour: slit windows up front only
         if (apcBox || ((d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
-             d.livery == Livery::Mail) &&
+             d.livery == Livery::Mail || d.livery == Livery::IceCream) &&
             mat == Material::CarGlass && p.z < half - 2.75f)) {
             // The patient box behind the cab: painted panels, not glass.
             v.material = float(uint32_t(Material::Paint));
@@ -3160,6 +3176,11 @@ void paintLivery(MeshData& m, const CarDesign& d)
             if (side && p.y > belt - 0.12f && p.y < belt - 0.05f)
                 c = glm::vec3(0.03f);
             break;
+        case Livery::IceCream:
+            // A pastel pink band low down, a sky blue one over it, all the way round.
+            if ((side || std::abs(v.normal.z) > 0.6f) && p.y > 0.55f && p.y < 0.95f)
+                c = p.y > 0.78f ? kMeltyBlue : kMeltyPink;
+            break;
         case Livery::Mail:
             // A red stripe over a blue one, low down the sides and round the back.
             if ((side || (std::abs(v.normal.z) > 0.6f && v.normal.z < 0.0f)) && p.y > 0.62f && p.y < 0.80f)
@@ -3199,6 +3220,60 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
     }
     const float half = d.length * 0.5f, hw = d.width * 0.5f;
     const glm::vec3 black{0.03f, 0.03f, 0.035f}, alloy{0.7f, 0.71f, 0.73f};
+    if (d.livery == Livery::IceCream) {
+        // Mister Melty: the serving window on the kerb side of the box (+X is the truck's left,
+        // so the kerb is -X), its awning and counter, the menu board round it, a loudspeaker
+        // horn and a giant soft-serve cone on the roof. No light bar.
+        const float boxFront = half - 2.75f, roof = d.roofHeight;
+        const float wz0 = boxFront - 2.1f, wz1 = boxFront - 0.35f, wy0 = 1.25f, wy1 = 2.05f, xs = -hw - 0.012f;
+        const glm::vec3 dark{0.04f, 0.04f, 0.05f}, steel{0.72f, 0.73f, 0.75f};
+        mb.box({xs, wy0, wz0}, {-hw + 0.01f, wy1, wz1}, dark, Material::Plain);                       // the window, open
+        mb.box({xs - 0.01f, wy0 - 0.05f, wz0 - 0.05f}, {xs + 0.005f, wy0, wz1 + 0.05f}, steel, Material::Metal);
+        mb.box({xs - 0.01f, wy1, wz0 - 0.05f}, {xs + 0.005f, wy1 + 0.05f, wz1 + 0.05f}, steel, Material::Metal);
+        mb.box({xs - 0.32f, wy0 - 0.06f, wz0}, {xs, wy0 - 0.02f, wz1}, steel, Material::Metal);        // the counter shelf
+        for (int i = 0; i < 6; ++i) {                                                                   // the striped awning
+            const float z0 = wz0 - 0.1f + float(i) * (wz1 - wz0 + 0.2f) / 6.0f, z1 = z0 + (wz1 - wz0 + 0.2f) / 6.0f;
+            mb.box({xs - 0.45f, wy1 + 0.12f, z0}, {xs, wy1 + 0.2f, z1}, (i & 1) ? glm::vec3(0.96f) : kMeltyPink, Material::Plain);
+        }
+        if (!far) {
+            // The menu board: pictures of the bars, cones and sno-cones in rows round the window.
+            const glm::vec3 treats[6] = {{0.55f, 0.32f, 0.16f}, {0.98f, 0.62f, 0.12f}, {0.92f, 0.3f, 0.5f},
+                                         {0.35f, 0.6f, 0.95f}, {0.95f, 0.9f, 0.8f}, {0.5f, 0.8f, 0.35f}};
+            for (int row = 0; row < 2; ++row)
+                for (int k = 0; k < 6; ++k) {
+                    const float z0 = -half + 0.35f + float(k) * 0.42f, y0 = 1.15f + float(row) * 0.48f;
+                    if (z0 + 0.34f > wz0 - 0.1f)
+                        continue;
+                    mb.box({xs - 0.004f, y0, z0}, {xs + 0.004f, y0 + 0.38f, z0 + 0.34f}, glm::vec3(0.97f), Material::Plain);
+                    mb.box({xs - 0.008f, y0 + 0.06f, z0 + 0.06f}, {xs, y0 + 0.32f, z0 + 0.28f}, treats[size_t((k + row * 3) % 6)], Material::Plain);
+                }
+            for (int k = 0; k < 5; ++k) { // the other side too (the street side): bigger pictures
+                const float z0 = -half + 0.4f + float(k) * 0.62f;
+                if (z0 + 0.5f > boxFront - 0.2f)
+                    continue;
+                mb.box({hw - 0.004f, 1.2f, z0}, {hw + 0.008f, 1.75f, z0 + 0.5f}, glm::vec3(0.97f), Material::Plain);
+                mb.box({hw + 0.008f, 1.28f, z0 + 0.06f}, {hw + 0.012f, 1.68f, z0 + 0.44f}, treats[size_t(k % 6)], Material::Plain);
+            }
+            // The loudspeaker horn over the cab.
+            mb.box({-0.12f, roof + 0.02f, boxFront - 0.2f}, {0.12f, roof + 0.2f, boxFront + 0.05f}, steel, Material::Metal);
+            mb.cylinder({0.0f, roof + 0.02f, boxFront + 0.1f}, 0.14f, 0.1f, steel, Material::Metal, 12);
+            // The freezer's compressor grille low at the back.
+            mb.box({-0.5f, 0.6f, -half - 0.02f}, {0.5f, 0.95f, -half + 0.01f}, dark, Material::Plain);
+        }
+        // The cone on the roof: a waffle cone and a swirl of soft serve, tipped back a little.
+        const float cz = -half + 1.1f;
+        mb.cylinder({0.0f, roof + 0.02f, cz}, 0.16f, 0.12f, steel, Material::Metal, 10);   // its mount
+        for (int i = 0; i < 6; ++i) {
+            const float t = float(i) / 6.0f, r = 0.08f + 0.27f * t;
+            mb.cylinder({0.0f, roof + 0.14f + t * 0.9f, cz}, r, 0.15f, kMeltyCone * (0.85f + 0.15f * float(i & 1)), Material::Plain, 14);
+        }
+        for (int i = 0; i < 4; ++i) {
+            const float r = 0.4f - float(i) * 0.09f;
+            mb.ellipsoid({0.0f, roof + 1.15f + float(i) * 0.2f, cz}, {r, 0.13f, r}, glm::vec3(0.97f, 0.95f, 0.9f), Material::Plain, far ? 8 : 16, far ? 4 : 8);
+        }
+        mb.ellipsoid({0.0f, roof + 1.85f, cz}, {0.08f, 0.12f, 0.08f}, glm::vec3(0.97f, 0.95f, 0.9f), Material::Plain, 8, 6);
+        return;
+    }
     if (armyLivery(d.livery)) {
         // The National Guard: no light bar. A troop truck's canvas-covered cargo body; an
         // armoured car's turret and heavy machine gun.
@@ -4257,7 +4332,7 @@ CarModelData buildCarModel(const CarDesign& d)
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
     // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
     const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl ||
-                                d.livery == Livery::Coroner || d.livery == Livery::Mail;
+                                d.livery == Livery::Coroner || d.livery == Livery::Mail || d.livery == Livery::IceCream;
     out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
@@ -4280,12 +4355,12 @@ CarModelData buildCarModel(const CarDesign& d)
         redline::MeshBuilder mb, glass;
         emitGrid(mb, g, fine, &glass);
         addMirrors(mb, d, b, dress, false);
-        addExhausts(mb, d, b);
+        addExhausts(mb, d, b, &out.exhausts);
         addWipers(mb, d, b, dress);
         addFrontAndRear(mb, d, g, seed);
         addDoorHandles(mb, d, b, fine, g);
         if (d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
-            d.livery == Livery::Mail) {
+            d.livery == Livery::Mail || d.livery == Livery::IceCream) {
             // The patient box's "windows" are painted panels: back into the body with them.
             MeshData& gm = glass.data();
             std::vector<uint32_t> keep;

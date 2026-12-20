@@ -16,12 +16,13 @@ namespace sandbox {
 
 using namespace redline::physics;
 
-bool CrowdMeshes::load(const PedestrianSystem& people)
+bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
 {
     const auto t0 = std::chrono::steady_clock::now();
     m_looks.clear();
+    m_tier = tier;
     size_t full = 0, light = 0;
-    for (const PedLook& l : pedLooks()) {
+    for (const PedLook& l : dressedLooks(tier)) {
         Look look;
         std::string error;
         const HumanoidRig& rig = people.rig(l.rig);

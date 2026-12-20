@@ -59,6 +59,11 @@ SOUNDS = [
     # Windows blown in by a blast, and the glass coming down after.
     ('city/glass_break', 'hit', [T(613879), T(221528), T(444134), T(452667, 0.2, 1.6), T(452666, 0.1, 1.3), T(452666, 7.7, 9.0)]),
     ('city/glass_shards', 'hit', [T(883996), T(336425, 1.0, 3.7)]),
+    # Street furniture snapped off its base by a car (destruction/PropKnocks): the post, then the box hitting the road.
+    ('city/prop_knock', 'hit', [T(336000), T(57918), T(321482, 0.1, 1.5)]),
+    ('city/prop_clatter', 'hit', [T(178202, 0.0, 1.3), T(178202, 1.25, 2.4), T(178202, 2.3, 5.0)]),
+    # A hydrant sheared off its breakaway flange: the main pouring out under pressure, steady.
+    ('city/hydrant_gush', 'loop', [T(637125, 9.0, 37.0)]),
     ('guns/distant', 'shot', [T(435407, 0.0, 3.0), T(435407, 5.5, 7.6), T(435407, 7.65, 10.6), T(417345, 0.2, 4.7)]),
     # Handling
     ('guns/dry_click', 'hit', [T(674568), T(467183)]),
@@ -304,6 +309,14 @@ SOUNDS = [
     ('city/mower', 'loop', [T(807190, 1.0, 8.0)]),
     ('city/trimmer', 'loop', [T(746334, 14.0, 23.0)]),
     ('city/blower', 'loop', [T(594138, 2.0, 10.0)]),
+    # Street vendors (city/StreetVendors.cpp): a paleta cart's handlebar bells (a real cart in
+    # Cali, and one in another Colombian street), a real neighbourhood ice cream truck's rooftop
+    # speaker playing "The Entertainer" (Joplin, 1902) as it passes close, a cart's small wheels
+    # rattling over a sidewalk.
+    ('city/paletero_bells', 'hit', [T(385765, 0.0, 1.55), T(385765, 1.55, 4.1), T(385765, 4.1, 5.6), T(416729, 5.0, 7.0),
+                                    T(416729, 10.0, 12.0)]),
+    ('city/ice_cream_tune', 'loop', [T(846364, 7.0, 19.8)]),
+    ('city/cart_wheels', 'loop', [T(218329, 15.0, 21.0)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

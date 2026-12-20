@@ -75,6 +75,10 @@ public:
                     float snow, float spin, float dt);
     // Boats (water milestone 6): the sheet of spray a hull throws off where it meets the water,
     // flung out and back to one side (`outward`, world, flat) at `speed` m/s; call each frame per side.
+    // A hydrant sheared off its flange: the city main (~4-5 bar) drives a
+    // column of water about 8-10 m straight up out of the stub, breaking up
+    // into drops that rain back over a few metres round it. Call each frame.
+    void hydrantGeyser(const glm::vec3& stub, float dt);
     void bowSpray(const glm::vec3& root, const glm::vec3& outward, const glm::vec3& boatVelocity, float strength, float dt);
     // A splash: something hitting the water (a hull slamming down, a body going in). `strength` ~ 0.3..3.
     void waterSplash(const glm::vec3& at, const glm::vec3& velocity, float strength);
