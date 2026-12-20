@@ -4405,6 +4405,12 @@ void Simulation::stepBodyCold()
     const glm::vec3 v = m_player->velocity();
     in.speed = in.inCar ? 0.0f : glm::length(glm::vec2(v.x, v.z));
     weather::stepCold(m_cold, in, kStep);
+    // The guns feel the weather too (gunplay G3): soaked guns and frozen actions jam more.
+    m_combat->gunConditions.wet = m_cold.wet > 0.4f;
+    m_combat->gunConditions.frozen = here.temperature < -15.0f;
+    // And the air the bullets fly through: density from the temperature (wind is left out
+    // until G5's wind drift has its own checks).
+    m_combat->atmosphere = combat::Atmosphere::at(std::max(0.0f, m_player->feet().y), here.temperature);
     if (godMode) {
         m_cold.chill = 0.0f;
         m_cold.frost = 0.0f;

@@ -58,6 +58,7 @@ private:
     glm::vec3 m_listener{0.0f}, m_right{1.0f, 0.0f, 0.0f};
     uint32_t m_counter = 0;
     float m_lastReload = -1.0f;
+    ReloadStage m_lastStage = ReloadStage::Start;
     WeaponId m_lastWeapon = WeaponId::Fists;
     struct Pending {
         Sound sound;

@@ -576,6 +576,8 @@ void CombatView::rebuildDecals()
 
 void CombatView::onShot(const ShotEvent& s, const Simulation& sim)
 {
+    if (s.actionOnly || s.squib)
+        return; // no flash, no tracer: the action worked, or the bullet never left the barrel
     if (s.weapon == WeaponId::Rocket && !s.swing && !s.dry) {
         // The launch: a flash at the muzzle, and the back-blast, a cone of
         // flame and grey smoke out of the venturi for metres behind.
@@ -1170,7 +1172,11 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
         const float base = float(size.y) - 52.0f * s;
         if (usesAmmo(id)) {
             char mag[16], spare[16];
-            std::snprintf(mag, sizeof mag, "%d", combat.magazine(id));
+            const GunState& gs = combat.gun(id);
+            if (isCartridgeGun(id) && gs.chamber == Chamber::Live)
+                std::snprintf(mag, sizeof mag, "%d+1", std::max(gs.magazine, 0)); // the round in the chamber
+            else
+                std::snprintf(mag, sizeof mag, "%d", combat.magazine(id));
             std::snprintf(spare, sizeof spare, "/ %d", combat.spare(id));
             const float wSpare = m_hud.shadowedText(spare, {right, base}, 34.0f * s, Rgba::white(0.75f), TextAlign::Right);
             const Rgba magCol = combat.magazine(id) == 0 ? accent : Rgba::white();
@@ -1183,7 +1189,22 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
             const glm::vec2 p(right - bw, base + 14.0f * s);
             m_hud.rect(p, {bw, bh}, Rgba::black(0.5f));
             m_hud.rect(p, {bw * std::clamp(combat.reloadProgress(), 0.0f, 1.0f), bh}, Rgba::white(0.9f));
-            m_hud.shadowedText("RELOADING", {right - bw, base + 40.0f * s}, 20.0f * s, Rgba::white(0.8f));
+            const char* what = "RELOADING";
+            switch (combat.reloadKind()) {
+            case ReloadKind::TapRack: what = "TAP, RACK"; break;
+            case ReloadKind::ClearJam: what = "CLEARING THE DOUBLE FEED"; break;
+            case ReloadKind::ClearBarrel: what = "RODDING THE BARREL"; break;
+            case ReloadKind::Tactical: what = "RELOADING (TACTICAL)"; break;
+            default: break;
+            }
+            m_hud.shadowedText(what, {right - bw, base + 40.0f * s}, 20.0f * s, Rgba::white(0.8f));
+        } else if (isCartridgeGun(id) && combat.gun(id).stoppage != Stoppage::None) {
+            // A stoppage: what it is and how to clear it, in red.
+            const GunState& gs = combat.gun(id);
+            const float pulse = 0.7f + 0.3f * std::sin(m_time * 8.0f);
+            m_hud.shadowedText(stoppageName(gs.stoppage), {right, base + 30.0f * s}, 24.0f * s, accent.withAlpha(pulse),
+                               TextAlign::Right);
+            m_hud.shadowedText(clearHint(gs.stoppage), {right, base + 54.0f * s}, 18.0f * s, Rgba::white(0.8f), TextAlign::Right);
         }
         // Charges out there waiting: say so, and what sets them off.
         if (const int placed = combat.stickiesPlaced(); placed > 0) {

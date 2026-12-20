@@ -94,10 +94,46 @@ void Combat::clear()
     m_lockTarget = 0;
 }
 
+int Combat::magazine(WeaponId id) const
+{
+    const Slot& s = m_slots[size_t(id)];
+    return isCartridgeGun(id) ? s.gun.inGun() : s.magazine;
+}
+
+int Combat::spare(WeaponId id) const
+{
+    const Slot& s = m_slots[size_t(id)];
+    return isCartridgeGun(id) ? s.gun.spare() : s.spare;
+}
+
+bool Combat::setAmmo(WeaponId id, AmmoKind kind)
+{
+    if (!ammoFits(id, kind))
+        return false;
+    GunState& g = m_slots[size_t(id)].gun;
+    if (g.ammo == kind)
+        return true;
+    // Unload and load back up with the new kind (the count carries over).
+    const int rounds = g.inGun() + g.spare();
+    g.ammo = kind;
+    loadFresh(g, id, rounds, weaponInfo(id).startAmmo * 3 + weaponInfo(id).magazine);
+    return true;
+}
+
 void Combat::give(WeaponId id, int rounds)
 {
     Slot& s = m_slots[size_t(id)];
     const WeaponInfo& w = weaponInfo(id);
+    if (isCartridgeGun(id)) {
+        const int limit = w.startAmmo * 3;
+        if (!s.owned) {
+            s.owned = true;
+            loadFresh(s.gun, id, rounds, limit);
+        } else {
+            addRounds(s.gun, id, rounds, limit);
+        }
+        return;
+    }
     if (!s.owned) {
         s.owned = true;
         const int load = std::min(w.magazine, rounds);
@@ -114,7 +150,7 @@ int Combat::take(WeaponId id)
     Slot& s = m_slots[size_t(id)];
     if (!s.owned)
         return 0;
-    const int rounds = s.magazine + s.spare;
+    const int rounds = magazine(id) + spare(id);
     s = Slot{};
     if (m_current == id || m_pending == id) {
         m_current = m_pending = WeaponId::Fists;
@@ -178,6 +214,8 @@ float Combat::reloadProgress() const
     if (m_reload < 0.0f)
         return -1.0f;
     const WeaponInfo& w = weaponInfo(m_current);
+    if (isCartridgeGun(m_current) && m_reloadKind != ReloadKind::Shells)
+        return std::clamp(m_reload / m_reloadTime, 0.0f, 1.0f);
     if (w.reloadsByShell)
         return std::fmod(m_reload, w.reloadSeconds) / w.reloadSeconds;
     return std::clamp(m_reload / w.reloadSeconds, 0.0f, 1.0f);
@@ -194,6 +232,8 @@ float Combat::spreadDegrees() const
     float s = w.spreadHip + (w.spreadAimed - w.spreadHip) * up;
     if (m_focus)
         s *= 0.6f;
+    if (isCartridgeGun(m_current) && m_slots[size_t(m_current)].gun.bulged)
+        s = s * 3.0f + 2.0f; // a bulged barrel throws them anywhere
     s += m_bloom + bodySpread;
     s += std::min(m_moving * 0.45f, 2.5f);
     if (m_inCar)
@@ -331,8 +371,24 @@ void Combat::startReload()
 {
     const WeaponInfo& w = weaponInfo(m_current);
     Slot& s = m_slots[size_t(m_current)];
+    if (isCartridgeGun(m_current)) {
+        if (m_reload < 0.0f)
+            startClear(reloadKindFor(s.gun, m_current));
+        return;
+    }
     if (!usesAmmo(m_current) || m_reload >= 0.0f || s.spare <= 0 || s.magazine >= w.magazine)
         return;
+    m_reload = 0.0f;
+    m_reloadKind = ReloadKind::None;
+}
+
+void Combat::startClear(ReloadKind kind)
+{
+    if (kind == ReloadKind::None || m_reload >= 0.0f)
+        return;
+    m_reloadKind = kind;
+    m_reloadStage = ReloadStage::Start;
+    m_reloadTime = std::max(0.1f, reloadDuration(m_current, kind, weaponInfo(m_current).reloadSeconds));
     m_reload = 0.0f;
 }
 
@@ -395,7 +451,55 @@ void Combat::beforePlayer(const CombatInput& input, Player& player, const Car* p
     Slot& slot = m_slots[size_t(m_current)];
     if (input.reload)
         startReload();
-    if (m_reload >= 0.0f) {
+    if (isCartridgeGun(m_current) && slot.gun.hangFire > 0.0f) {
+        // A hang fire: the primer smoulders, then the round goes off.
+        slot.gun.hangFire -= dt;
+        if (slot.gun.hangFire <= 0.0f)
+            m_hangNow = true;
+    }
+    if (m_reload >= 0.0f && isCartridgeGun(m_current) && m_reloadKind != ReloadKind::Shells) {
+        GunState& g = slot.gun;
+        // Sprinting cuts a reload short where it got to (the magazine may be out).
+        if (m_moving > 5.5f && (m_reloadKind == ReloadKind::Tactical || m_reloadKind == ReloadKind::Empty)) {
+            m_reload = -1.0f;
+        } else {
+            m_reload += dt;
+            const float f = m_reload / m_reloadTime;
+            const ReloadStage st = stageAt(m_reloadKind, f);
+            if (int(st) > int(m_reloadStage)) {
+                reloadStages(g, m_current, m_reloadKind, m_reloadStage, st);
+                m_reloadStage = st;
+            }
+            if (f >= 1.0f) {
+                m_reload = -1.0f;
+                // After a clear, a magazine that's dry wants a reload straight away.
+                if (g.inGun() == 0 && g.spare() > 0)
+                    startReload();
+            }
+        }
+    } else if (m_reload >= 0.0f && isCartridgeGun(m_current)) {
+        // Shell by shell into the tube (or the bolt gun's magazine); firing stops it.
+        GunState& g = slot.gun;
+        const float before = m_reload;
+        m_reload += dt;
+        m_reloadStage = stageAt(ReloadKind::Shells, std::fmod(m_reload, w.reloadSeconds) / w.reloadSeconds);
+        bool more = true;
+        if (int(m_reload / w.reloadSeconds) > int(before / w.reloadSeconds))
+            more = loadShell(g, m_current);
+        if (!more || g.loose <= 0 || g.magazine >= w.magazine || (m_firePressed && g.inGun() > 0)) {
+            m_reload = -1.0f;
+            if (g.chamber != Chamber::Live && g.magazine > 0) {
+                // Work the action to put one up (the pump's or the bolt's sound).
+                g.chamber = Chamber::Live;
+                --g.magazine;
+                ShotEvent e;
+                e.weapon = m_current;
+                e.cycled = e.actionOnly = true;
+                e.muzzle = e.end = m_cameraPos;
+                m_shots.push_back(e);
+            }
+        }
+    } else if (m_reload >= 0.0f) {
         const float before = m_reload;
         m_reload += dt;
         if (w.reloadsByShell) {
@@ -679,10 +783,49 @@ ImpactEvent& Combat::applyHit(const Hit& hit, const glm::vec3& dir, const Weapon
     return m_impacts.back();
 }
 
-void Combat::fire(Player& player, const Car* playerCar)
+void Combat::fire(Player& player, const Car* playerCar, bool hangFire)
 {
     const WeaponInfo& w = weaponInfo(m_current);
     Slot& slot = m_slots[size_t(m_current)];
+    const bool cartridge = isCartridgeGun(m_current);
+    AmmoKind ammo = AmmoKind::Standard;
+    bool cycled = false;
+    if (cartridge) {
+        GunState& gs = slot.gun;
+        ammo = gs.ammo;
+        if (hangFire) {
+            hangFireGoesOff(gs, m_current);
+            cycled = actionOf(m_current) == ActionKind::Pump || actionOf(m_current) == ActionKind::Bolt;
+        } else {
+            GunConditions c = gunConditions;
+            c.limpWrist = c.limpWrist || m_inCar || bodySpread > 1.0f;
+            const float u0 = randomUnit(), u1 = randomUnit(), u2 = randomUnit();
+            const TriggerResult tr = pullTrigger(gs, m_current, c, u0, u1, u2, std::exchange(forceStoppage, Stoppage::None));
+            if (tr.click) {
+                ShotEvent s;
+                s.weapon = m_current;
+                s.dry = true;
+                glm::vec3 f;
+                s.muzzle = s.end = muzzlePosition(player, playerCar, f);
+                m_shots.push_back(s);
+                m_cooldown = 0.25f;
+                return;
+            }
+            if (tr.squib) {
+                // A weak pop: a puff of smoke, no recoil worth the name, the bullet stays in the bore.
+                ShotEvent s;
+                s.weapon = m_current;
+                s.squib = true;
+                glm::vec3 f;
+                s.muzzle = s.end = muzzlePosition(player, playerCar, f);
+                m_shots.push_back(s);
+                m_cooldown = 0.3f;
+                m_hold.kick = player.weaponHold.kick = 0.15f;
+                return;
+            }
+            cycled = tr.cycled;
+        }
+    }
     glm::vec3 gunForward;
     const glm::vec3 muzzle = muzzlePosition(player, playerCar, gunForward);
     glm::vec3 aimDir = m_aimPoint - muzzle;
@@ -699,7 +842,8 @@ void Combat::fire(Player& player, const Car* playerCar)
     }
     const float spread = spreadDegrees();
     glm::vec3 firstEnd = muzzle + aimDir * w.range;
-    for (int p = 0; p < w.pellets; ++p) {
+    const int pellets = cartridge ? pelletsFor(m_current, ammo) : w.pellets;
+    for (int p = 0; p < pellets; ++p) {
         const glm::vec3 d = inCone(aimDir, spread, randomUnit(), randomUnit());
         if (m_current == WeaponId::Rocket) {
             // The rocket leaves the tube on its booster; the sustainer lights a little way out.
@@ -735,12 +879,15 @@ void Combat::fire(Player& player, const Car* playerCar)
         shot.end = hit.hit ? hit.point : muzzle + d * w.range;
         shot.hit = hit.hit;
         shot.fromCar = playerCar != nullptr;
+        shot.cycled = cycled && p == 0;
         if (p == 0)
             firstEnd = shot.end;
-        m_shots.push_back(shot);
-        fireRound(m_current, muzzle, d, true, true, glm::length(m_aimPoint - muzzle));
+        if (p == 0 || p < 9)
+            m_shots.push_back(shot); // (birdshot: a few tracers stand in for the cloud)
+        fireRound(m_current, muzzle, d, true, true, glm::length(m_aimPoint - muzzle), ammo);
     }
-    --slot.magazine;
+    if (!cartridge)
+        --slot.magazine;
     m_cooldown = 60.0f / w.roundsPerMinute;
     m_bloom = std::min(m_bloom + w.spreadPerShot, w.spreadMax);
     const float steady = m_aimHeld ? 0.75f : 1.0f;
@@ -770,11 +917,12 @@ void Combat::fire(Player& player, const Car* playerCar)
     g.position = muzzle;
     g.direction = aimDir;
     g.hitPoint = firstEnd;
-    g.loudness = w.loudness;
+    g.loudness = w.loudness * (cartridge ? ammoInfo(ammo).loudnessScale : 1.0f);
     g.time = m_noise.now;
     g.weapon = w.cls;
     bump(g);
-    if (slot.magazine == 0 && slot.spare > 0)
+    if (cartridge ? (slot.gun.inGun() == 0 && slot.gun.spare() > 0 && slot.gun.stoppage == Stoppage::None)
+                  : (slot.magazine == 0 && slot.spare > 0))
         startReload();
 }
 
@@ -876,6 +1024,10 @@ void Combat::afterPlayer(Player& player, const Car* playerCar)
     }
     if (playerCar && !w.usableInCar)
         return;
+    if (isCartridgeGun(m_current)) {
+        fireCartridge(player, playerCar, firePressed);
+        return;
+    }
     const bool wants = w.automatic ? m_fireHeld : firePressed;
     if (!wants || m_cooldown > 0.0f)
         return;
@@ -898,6 +1050,65 @@ void Combat::afterPlayer(Player& player, const Car* playerCar)
             s.muzzle = s.end = muzzlePosition(player, playerCar, f);
             m_shots.push_back(s);
             m_cooldown = 0.25f;
+        }
+        return;
+    }
+    fire(player, playerCar);
+}
+
+void Combat::fireCartridge(Player& player, const Car* playerCar, bool firePressed)
+{
+    const WeaponInfo& w = weaponInfo(m_current);
+    GunState& g = m_slots[size_t(m_current)].gun;
+    auto click = [&](bool actionOnly) {
+        ShotEvent s;
+        s.weapon = m_current;
+        s.dry = true;
+        s.actionOnly = actionOnly;
+        glm::vec3 f;
+        s.muzzle = s.end = muzzlePosition(player, playerCar, f);
+        m_shots.push_back(s);
+        m_cooldown = 0.25f;
+    };
+    if (m_hangNow) {
+        // The hang fire goes off, wherever the gun is pointing now.
+        m_hangNow = false;
+        if (g.stoppage == Stoppage::HangFire) {
+            m_reload = -1.0f;
+            fire(player, playerCar, true);
+        }
+        return;
+    }
+    // A runaway gun keeps going with the trigger let go, till it's dry.
+    const bool runaway = g.stoppage == Stoppage::Runaway;
+    const bool wants = runaway || (w.automatic ? m_fireHeld : firePressed);
+    if (!wants || m_cooldown > 0.0f)
+        return;
+    if (m_reload >= 0.0f) {
+        if (!(m_reloadKind == ReloadKind::Shells && g.chamber == Chamber::Live))
+            return;
+        m_reload = -1.0f; // pump and bolt guns fire what's loaded
+    }
+    // On foot the gun has to be up before it goes off.
+    if (!playerCar && !m_hold.aiming && !runaway)
+        return;
+    if (g.stoppage != Stoppage::None && !runaway) {
+        // Click... and the trained reflex: tap, rack (no help for a double feed).
+        if (firePressed) {
+            click(false);
+            startClear(triggerClearFor(g));
+        }
+        return;
+    }
+    if (g.chamber != Chamber::Live) {
+        if (g.lockedBack || g.inGun() == 0) {
+            if (g.spare() > 0)
+                startReload(); // slide locked back: straight to a fresh magazine
+            else if (firePressed)
+                click(false);
+        } else if (firePressed) {
+            click(false); // nothing chambered (a cut-short reload): rack one in
+            startClear(ReloadKind::TapRack);
         }
         return;
     }
@@ -1167,11 +1378,12 @@ float Combat::zeroOf(WeaponId id)
 }
 
 void Combat::fireRound(WeaponId weapon, const glm::vec3& muzzle, const glm::vec3& dir, bool fromPlayer, bool zeroed,
-                       float targetDistance)
+                       float targetDistance, AmmoKind ammo)
 {
-    const RoundSpec& r = roundOf(weapon);
+    const RoundSpec r = roundFor(weapon, ammo);
     Projectile p;
     p.weapon = weapon;
+    p.ammo = uint8_t(ammo);
     p.position = muzzle;
     const glm::vec3 d = glm::normalize(dir);
     // A gun sighted in at its zero shoots a touch high of the bore line so the falling bullet
@@ -1239,7 +1451,7 @@ SurfaceKind Combat::surfaceOf(const Hit& h, const glm::vec3& dir, float& thickne
 
 bool Combat::advance(Projectile& p, float dt)
 {
-    const RoundSpec& r = roundOf(p.weapon);
+    const RoundSpec r = roundFor(p.weapon, AmmoKind(p.ammo));
     const WeaponInfo& w = weaponInfo(p.weapon);
     glm::vec3 from = p.position;
     integrate(r, p, atmosphere, dt);
@@ -1330,7 +1542,8 @@ bool Combat::advance(Projectile& p, float dt)
         // yaws after a wall or a ricochet tears a bigger wound.
         float scale = energyIn / muzzleEnergy;
         if (flesh)
-            scale = std::min(1.0f, speed / (0.85f * std::max(r.muzzleSpeed, 1.0f))) * (p.tumbling ? 1.3f : 1.0f);
+            scale = std::min(1.0f, speed / (0.85f * std::max(r.muzzleSpeed, 1.0f))) * (p.tumbling ? 1.3f : 1.0f) *
+                    ammoInfo(AmmoKind(p.ammo)).damageScale;
         ImpactEvent& ev = applyHit(h, dir, w, p.weapon, false, scale);
         ev.material = kind;
         ev.speed = speed;

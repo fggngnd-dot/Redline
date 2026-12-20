@@ -9,6 +9,7 @@
 // game's CombatView turns those into flashes, sparks, holes and bangs.
 
 #include "Ballistics.h"
+#include "Firearm.h"
 #include "GunHandling.h"
 #include "CombatEvents.h"
 #include "TargetDummies.h"
@@ -85,6 +86,9 @@ struct ShotEvent {
     bool fromCar = false;
     bool dry = false;   // trigger pulled on an empty gun: click
     bool swing = false; // a melee swing starting (muzzle = the hand)
+    bool squib = false;  // a weak pop: no bullet left the barrel (Firearm.h)
+    bool cycled = false; // a pump or bolt worked by hand after the shot (its sound)
+    bool actionOnly = false; // not a shot: only the action worked (cycled), or a stoppage's click
 };
 
 struct ImpactEvent {
@@ -157,8 +161,20 @@ public:
     // --- Inventory ---
     WeaponId current() const { return m_current; }
     bool owned(WeaponId id) const { return m_slots[size_t(id)].owned; }
-    int magazine(WeaponId id) const { return m_slots[size_t(id)].magazine; }
-    int spare(WeaponId id) const { return m_slots[size_t(id)].spare; }
+    // Rounds ready to fire (cartridge guns: magazine + the chambered round) and spare.
+    int magazine(WeaponId id) const;
+    int spare(WeaponId id) const;
+    // --- The manual of arms (gunplay G3, Firearm.h): chamber, magazines, stoppages ---
+    const GunState& gun(WeaponId id) const { return m_slots[size_t(id)].gun; }
+    GunState& gun(WeaponId id) { return m_slots[size_t(id)].gun; }
+    // Loads a different kind of ammunition (if it fits): a full reload with it next.
+    bool setAmmo(WeaponId id, AmmoKind kind);
+    ReloadKind reloadKind() const { return m_reload >= 0.0f ? m_reloadKind : ReloadKind::None; }
+    ReloadStage reloadStage() const { return m_reloadStage; }
+    // Rain, cold, a one-handed grip: set each step (Simulation).
+    GunConditions gunConditions;
+    // The next shot of the gun in hand goes wrong this way (tests, --jam-at).
+    Stoppage forceStoppage = Stoppage::None;
     void give(WeaponId id, int rounds);
     void select(WeaponId id);
 
@@ -242,7 +258,7 @@ public:
     // sighted-in gun is. For NPC gunfire (AI thread) and tests.
     // `targetDistance`: how far off what it's aimed at is (the sight height matters up close).
     void fireRound(WeaponId weapon, const glm::vec3& muzzle, const glm::vec3& dir, bool fromPlayer, bool zeroed = true,
-                   float targetDistance = 50.0f);
+                   float targetDistance = 50.0f, AmmoKind ammo = AmmoKind::Standard);
     // Flies every bullet in the air one step. Called from afterPhysics; public for tests.
     void stepProjectiles(float dt);
 
@@ -254,8 +270,9 @@ public:
 private:
     struct Slot {
         bool owned = false;
-        int magazine = 0;
+        int magazine = 0; // the bow, the launcher, explosives (cartridge guns use `gun`)
         int spare = 0;
+        GunState gun;
     };
     struct Hit {
         bool hit = false;
@@ -281,7 +298,8 @@ private:
     std::vector<Projectile> m_projectiles;
     std::array<float, kWeaponCount> m_zero{}; // bore elevation per weapon (radians), -1 = not worked out yet
     float zeroOf(WeaponId id);
-    void fire(Player& player, const Car* playerCar);
+    void fire(Player& player, const Car* playerCar, bool hangFire = false);
+    void fireCartridge(Player& player, const Car* playerCar, bool firePressed);
     void meleeStrike(Player& player);
     glm::vec3 muzzlePosition(const Player& player, const Car* playerCar, glm::vec3& gunForward) const;
     void startReload();
@@ -305,6 +323,11 @@ private:
     bool m_firePressed = false;
     float m_cooldown = 0.0f;   // until the next shot may go
     float m_reload = -1.0f;    // seconds into a reload (-1 = not reloading)
+    ReloadKind m_reloadKind = ReloadKind::None;
+    ReloadStage m_reloadStage = ReloadStage::Start;
+    float m_reloadTime = 1.0f; // how long this one takes
+    bool m_hangNow = false;    // a hang fire went off this step: fire it in afterPlayer
+    void startClear(ReloadKind kind);
     float m_switch = 0.0f;     // seconds left switching weapons
     float m_swing = -1.0f;     // seconds into a melee swing
     bool m_swingHit = false;

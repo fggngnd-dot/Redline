@@ -156,8 +156,19 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
             play(s.weapon == WeaponId::Bat ? Sound::BigWhoosh : Sound::Whoosh, s.muzzle, 0.6f);
             continue;
         }
+        if (s.actionOnly) {
+            if (s.cycled)
+                play(s.weapon == WeaponId::Shotgun ? Sound::Pump : Sound::SlideRack, s.muzzle, 0.5f);
+            continue;
+        }
         if (s.dry) {
             play(Sound::DryClick, s.muzzle, 0.5f);
+            continue;
+        }
+        if (s.squib) {
+            // A weak pop: a primer and a pinch of powder, nothing like a shot.
+            play(Sound::DryClick, s.muzzle, 0.8f);
+            play(shotSound(s.weapon), s.muzzle, 0.06f, 0.01f);
             continue;
         }
         if (s.weapon == WeaponId::Rocket) {
@@ -169,6 +180,8 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
             continue;
         }
         play(shotSound(s.weapon), s.muzzle, s.weapon == WeaponId::Shotgun || s.weapon == WeaponId::HuntingRifle ? 1.0f : 0.85f);
+        if (s.cycled) // the pump racked or the bolt worked, a beat after the shot
+            play(s.weapon == WeaponId::Shotgun ? Sound::Pump : Sound::SlideRack, s.muzzle, 0.5f, 0.38f);
         if (casings++ < 2 && !s.fromCar) // brass on the pavement a moment later
             play(s.weapon == WeaponId::Shotgun ? Sound::ShellCasing : Sound::Casing, s.muzzle - glm::vec3(0, 1.2f, 0), 0.5f,
                  s.weapon == WeaponId::Shotgun ? 0.75f : 0.35f);
@@ -221,6 +234,19 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
         if (weaponInfo(w).reloadsByShell) {
             if (m_lastReload >= 0.0f && r < m_lastReload)
                 play(Sound::ShellIn, hands, 0.5f);
+        } else if (isCartridgeGun(w)) {
+            // The manual of arms, stage by stage (Firearm.h): out, in, then the slide
+            // release or the rack only when one is needed (a tactical reload keeps its round).
+            const ReloadStage st = combat.reloadStage();
+            const ReloadKind kind = combat.reloadKind();
+            if (st != m_lastStage) {
+                const bool tap = kind == ReloadKind::TapRack;
+                if (st == ReloadStage::Drop) play(Sound::MagOut, hands, 0.45f);
+                if (st == ReloadStage::Seat) play(Sound::MagIn, hands, tap ? 0.3f : 0.55f);
+                if (st == ReloadStage::Grab && kind == ReloadKind::ClearJam) play(Sound::SlideRack, hands, 0.5f);
+                if (st == ReloadStage::Release) play(Sound::SlideRack, hands, 0.5f);
+            }
+            m_lastStage = st;
         } else {
             auto crossed = [&](float at) { return m_lastReload < at && r >= at; };
             if (crossed(0.18f)) play(Sound::MagOut, hands, 0.45f);
@@ -228,6 +254,8 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
             if (crossed(0.86f)) play(w == WeaponId::Shotgun ? Sound::Pump : Sound::SlideRack, hands, 0.5f);
         }
     }
+    if (r < 0.0f)
+        m_lastStage = ReloadStage::Start;
     m_lastReload = r;
 }
 

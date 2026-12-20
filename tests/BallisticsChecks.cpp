@@ -19,6 +19,7 @@
 #include "CarModels.h"
 #include "combat/Ballistics.h"
 #include "combat/Combat.h"
+#include "combat/Firearm.h"
 
 #include <redline/Mesh.h>
 #include <redline/physics/Humanoid.h>
@@ -28,6 +29,7 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <glm/geometric.hpp>
@@ -300,6 +302,135 @@ int main()
         check(held < rested * 0.5f, "holding the breath: much less (the pulse still shows)", held);
         check(heartRate(1.0f, 0.0f) < 75.0f && heartRate(0.0f, 1.0f) > 170.0f, "heart ~70 bpm at rest, ~200 blown and terrified",
               heartRate(0.0f, 1.0f));
+    }
+
+    // --- The manual of arms (gunplay G3, Firearm.h) ---
+    {
+        const GunConditions dry;
+        auto pull = [&](GunState& g, WeaponId id, Stoppage force = Stoppage::None) {
+            return pullTrigger(g, id, dry, 1.0f, 0.0f, 0.5f, force); // chance 1.0: never rolls a stoppage
+        };
+        auto runReload = [](GunState& g, WeaponId id, ReloadKind kind, float upTo = 1.0f) {
+            ReloadStage at = ReloadStage::Start;
+            for (float f = 0.0f; f <= upTo + 1e-4f; f += 0.01f) {
+                const ReloadStage st = stageAt(kind, f);
+                if (int(st) > int(at)) {
+                    reloadStages(g, id, kind, at, st);
+                    at = st;
+                }
+            }
+        };
+        GunState g;
+        loadFresh(g, WeaponId::Pistol, 90, 270);
+        check(g.chamber == Chamber::Live && g.magazine == 15 && g.inGun() == 16, "a Glockenspiel carries 15+1", g.inGun());
+        check(g.spare() == 74 && g.pouch.size() == 5, "the rest in five spare magazines (four full, one of 14)", g.spare());
+        for (int i = 0; i < 5; ++i)
+            pull(g, WeaponId::Pistol);
+        check(reloadKindFor(g, WeaponId::Pistol) == ReloadKind::Tactical, "11 left: R is a tactical reload", int(reloadKindFor(g, WeaponId::Pistol)));
+        GunState cut = g;
+        runReload(cut, WeaponId::Pistol, ReloadKind::Tactical, 0.5f);
+        check(cut.magazine < 0 && cut.inGun() == 1, "cut short after the drop: no magazine in, the chambered round still there",
+              cut.inGun());
+        runReload(g, WeaponId::Pistol, ReloadKind::Tactical);
+        check(g.inGun() == 16, "a tactical reload keeps the round chambered (15+1 again)", g.inGun());
+        check(std::count(g.pouch.begin(), g.pouch.end(), 10) == 1, "the part-used magazine (10) goes back in the pouch", 10.0);
+        int shots = 0;
+        while (pull(g, WeaponId::Pistol).fired)
+            ++shots;
+        check(shots == 16 && g.lockedBack, "16 shots, then the slide locks back", shots);
+        check(reloadKindFor(g, WeaponId::Pistol) == ReloadKind::Empty, "locked back: an empty reload", 0.0);
+        check(reloadDuration(WeaponId::Pistol, ReloadKind::Empty, 1.45f) > reloadDuration(WeaponId::Pistol, ReloadKind::Tactical, 1.45f) + 0.35f,
+              "which takes ~0.4 s longer (the slide release)", 0.0);
+        GunState seated = g;
+        runReload(seated, WeaponId::Pistol, ReloadKind::Empty, 0.8f);
+        check(seated.magazine == 15 && seated.chamber != Chamber::Live, "magazine seated, nothing chambered until the release",
+              seated.magazine);
+        runReload(g, WeaponId::Pistol, ReloadKind::Empty);
+        check(g.inGun() == 15 && !g.lockedBack, "an empty reload ends with 15 (the release chambers one of them)", g.inGun());
+        // The AK has no hold-open: it ends empty on a closed bolt and the empty reload ends with a rack.
+        GunState ak;
+        loadFresh(ak, WeaponId::Rifle, 31, 300);
+        while (pull(ak, WeaponId::Rifle).fired) {}
+        check(!ak.lockedBack && ak.chamber == Chamber::Empty, "the AK runs dry on a closed bolt", 0.0);
+        // The pump: worked by hand after each shot.
+        GunState pump;
+        loadFresh(pump, WeaponId::Shotgun, 20, 120);
+        check(pull(pump, WeaponId::Shotgun).cycled, "the pump is racked after every shot", 0.0);
+
+        // Stoppages, one by one.
+        GunState j;
+        loadFresh(j, WeaponId::Pistol, 60, 270);
+        const int before = j.inGun() + j.spare();
+        TriggerResult r = pull(j, WeaponId::Pistol, Stoppage::Dud);
+        check(r.click && !r.fired && j.stoppage == Stoppage::Dud, "a dud: click, no bang", 0.0);
+        check(triggerClearFor(j) == ReloadKind::TapRack, "...cleared by tap, rack", 0.0);
+        runReload(j, WeaponId::Pistol, ReloadKind::TapRack);
+        check(j.stoppage == Stoppage::None && j.chamber == Chamber::Live && j.inGun() + j.spare() == before - 1,
+              "after the tap-rack it's live again, the dud round thrown out", j.inGun() + j.spare());
+        r = pull(j, WeaponId::Pistol, Stoppage::Stovepipe);
+        check(r.fired && j.stoppage == Stoppage::Stovepipe && pull(j, WeaponId::Pistol).click,
+              "a stovepipe: the shot goes, the case jams, the next pull clicks", 0.0);
+        runReload(j, WeaponId::Pistol, ReloadKind::TapRack);
+        r = pull(j, WeaponId::Pistol, Stoppage::DoubleFeed);
+        check(j.stoppage == Stoppage::DoubleFeed && triggerClearFor(j) == ReloadKind::None &&
+                  reloadKindFor(j, WeaponId::Pistol) == ReloadKind::ClearJam,
+              "a double feed: a tap-rack won't do, R clears it", 0.0);
+        runReload(j, WeaponId::Pistol, ReloadKind::ClearJam);
+        check(j.stoppage == Stoppage::None && j.chamber == Chamber::Live, "cleared: stripped, racked, reloaded, live", 0.0);
+        r = pull(j, WeaponId::Pistol, Stoppage::HangFire);
+        check(r.click && j.hangFire > 0.09f && j.hangFire < 0.51f, "a hang fire: click, then...", j.hangFire);
+        const int hang = j.fired;
+        hangFireGoesOff(j, WeaponId::Pistol);
+        check(j.fired == hang + 1 && j.stoppage == Stoppage::None && j.chamber == Chamber::Live,
+              "...it goes off a moment later and the gun cycles", 0.0);
+        r = pull(j, WeaponId::Pistol, Stoppage::Squib);
+        check(r.squib && !r.fired && j.barrelBlocked, "a squib: a weak pop, the bullet stuck in the bore", 0.0);
+        GunState rodded = j;
+        runReload(rodded, WeaponId::Pistol, ReloadKind::ClearBarrel);
+        check(!rodded.barrelBlocked && rodded.chamber == Chamber::Live, "rodding the barrel clears it properly (~6 s)", 0.0);
+        runReload(j, WeaponId::Pistol, ReloadKind::TapRack); // the reflex
+        check(j.barrelBlocked && j.chamber == Chamber::Live, "a tap-rack clears the action but not the bore", 0.0);
+        r = pull(j, WeaponId::Pistol);
+        check(r.fired && r.bulged && j.bulged, "...and the next shot bulges the barrel", 0.0);
+        GunState smg;
+        loadFresh(smg, WeaponId::Smg, 33, 200);
+        pull(smg, WeaponId::Smg, Stoppage::Runaway);
+        int runaway = 1;
+        while (smg.stoppage == Stoppage::Runaway && pull(smg, WeaponId::Smg).fired)
+            ++runaway;
+        check(runaway == 33 && smg.stoppage == Stoppage::None, "a runaway SMG empties the whole magazine", runaway);
+        // How often: rare on a clean gun, common on a filthy one fired limp-wristed in the rain.
+        GunState clean, filthy;
+        filthy.condition = 1.0f;
+        const float pc = stoppageChance(WeaponId::Pistol, clean, dry);
+        const float pf = stoppageChance(WeaponId::Pistol, filthy, dry);
+        GunConditions bad;
+        bad.wet = bad.limpWrist = true;
+        const float pw = stoppageChance(WeaponId::Pistol, filthy, bad);
+        check(pc < 0.0005f && pf > 0.005f && pf < 0.02f, "a clean pistol ~1 in 4000, a filthy one ~1 in 100", 1.0 / pf);
+        check(pw > 0.05f, "filthy, wet and limp-wristed: about one in ten", pw);
+        int seen[int(Stoppage::Count)] = {};
+        for (int i = 0; i < 1000; ++i)
+            ++seen[int(pickStoppage(WeaponId::Smg, (float(i) + 0.5f) / 1000.0f))];
+        check(seen[int(Stoppage::Stovepipe)] > seen[int(Stoppage::Squib)] * 4 && seen[int(Stoppage::Runaway)] > 0,
+              "stovepipes far more common than squibs; full auto can run away", seen[int(Stoppage::Runaway)]);
+        check(pickStoppage(WeaponId::Pistol, 0.99f) != Stoppage::Runaway, "a semi-auto never runs away", 0.0);
+
+        // Ammunition.
+        check(roundFor(WeaponId::Pistol, AmmoKind::HollowPoint).expands && !roundFor(WeaponId::Pistol, AmmoKind::Standard).expands,
+              "hollow points expand, ball doesn't", 0.0);
+        check(roundFor(WeaponId::Pistol, AmmoKind::Subsonic).muzzleSpeed < 330.0f, "subsonic 9 mm stays under the speed of sound",
+              roundFor(WeaponId::Pistol, AmmoKind::Subsonic).muzzleSpeed);
+        check(layersThrough(roundFor(WeaponId::Pistol, AmmoKind::ArmourPiercing), SurfaceKind::Wood, 1.9f, 30) >
+                  layersThrough(roundFor(WeaponId::Pistol, AmmoKind::Standard), SurfaceKind::Wood, 1.9f, 30),
+              "armour piercing goes through more pine boards", 0.0);
+        check(pelletsFor(WeaponId::Shotgun, AmmoKind::Slug) == 1 && pelletsFor(WeaponId::Shotgun, AmmoKind::Birdshot) == 24 &&
+                  pelletsFor(WeaponId::Shotgun, AmmoKind::Standard) == 9,
+              "slug 1, birdshot a cloud, buckshot 9", 0.0);
+        check(!ammoFits(WeaponId::Shotgun, AmmoKind::HollowPoint) && !ammoFits(WeaponId::Pistol, AmmoKind::Slug),
+              "ammo only goes in guns it fits", 0.0);
+        const float slugJ = energy(roundFor(WeaponId::Shotgun, AmmoKind::Slug), roundFor(WeaponId::Shotgun, AmmoKind::Slug).muzzleSpeed);
+        check(slugJ > 2000.0f && slugJ < 3500.0f, "a 1 oz slug leaves with ~2.5 kJ", slugJ);
     }
 
     std::printf(g_failures == 0 ? "All ballistics checks passed\n" : "%d ballistics checks FAILED\n", g_failures);

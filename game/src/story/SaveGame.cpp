@@ -154,7 +154,8 @@ bool writeSave(std::ostream& f, const Simulation& sim, const PlaceSystem& places
     const combat::Combat& c = sim.combat();
     for (int w = 1; w < combat::kWeaponCount; ++w)
         if (c.owned(combat::WeaponId(w)))
-            f << "weapon " << w << " " << c.magazine(combat::WeaponId(w)) << " " << c.spare(combat::WeaponId(w)) << "\n";
+            f << "weapon " << w << " " << c.magazine(combat::WeaponId(w)) << " " << c.spare(combat::WeaponId(w)) << " "
+              << c.gun(combat::WeaponId(w)).condition << " " << int(c.gun(combat::WeaponId(w)).ammo) << "\n";
     f << "holding " << int(c.current()) << "\n";
     if (sim.hunting().licence())
         f << "licence 1\n";
@@ -233,8 +234,18 @@ bool readSave(std::istream& f, Simulation& sim, PlaceSystem& places, StoryState&
                 sim.setTime(t);
         } else if (what == "weapon") {
             int id = 0, mag = 0, spare = 0;
-            if ((s >> id >> mag >> spare) && id > 0 && id < combat::kWeaponCount)
+            if ((s >> id >> mag >> spare) && id > 0 && id < combat::kWeaponCount) {
+                // (older saves stop here: a clean gun with standard rounds)
+                float condition = 0.0f;
+                int ammo = 0;
+                if (s >> condition >> ammo) {
+                    c.gun(combat::WeaponId(id)).condition = std::clamp(condition, 0.0f, 1.0f);
+                    c.gun(combat::WeaponId(id)).ammo = combat::ammoFits(combat::WeaponId(id), combat::AmmoKind(ammo))
+                                                           ? combat::AmmoKind(ammo)
+                                                           : combat::AmmoKind::Standard;
+                }
                 c.give(combat::WeaponId(id), mag + spare);
+            }
         } else if (what == "holding") {
             s >> holding;
         } else if (what == "licence") {

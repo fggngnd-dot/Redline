@@ -555,7 +555,10 @@ struct Options {
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
     long pauseAt = -1;
-    long focusAt = -1;        // --focus-at F: the focus-aim look (violet, slowed) from frame F (screenshots)
+    long focusAt = -1;
+    long jamAt = -1;          // --jam-at F KIND: the gun in hand's next shot after frame F goes wrong (Firearm.h Stoppage 1-7)
+    int jamKind = 1;
+    int ammoKind = -1;        // --ammo K: load every gun with this ammunition (Firearm.h AmmoKind) where it fits        // --focus-at F: the focus-aim look (violet, slowed) from frame F (screenshots)
     long mapAt = -1;           // --map-at: open the full map at this frame
     bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
     float mapView[3] = {};
@@ -838,6 +841,11 @@ Options parseOptions(int argc, char** argv)
             o.blastAhead = std::clamp(std::strtof(argv[++i], nullptr), 1.0f, 200.0f);
         } else if (!std::strcmp(argv[i], "--fall") && i + 1 < argc) {
             o.fall = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--jam-at") && i + 2 < argc) {
+            o.jamAt = std::strtol(argv[++i], nullptr, 10);
+            o.jamKind = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--ammo") && i + 1 < argc) {
+            o.ammoKind = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--focus-at") && i + 1 < argc) {
             o.focusAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--pause-at") && i + 1 < argc) {
@@ -4772,6 +4780,11 @@ int run(int argc, char** argv)
         if (in.combat.holdBreath)
             in.sprint = false; // Shift while aiming holds the breath instead
         sim.combat().aimAssist = settings.aimAssist;
+        if (frame == opt.jamAt)
+            sim.combat().forceStoppage = sandbox::combat::Stoppage(std::clamp(opt.jamKind, 1, 7));
+        if (opt.ammoKind >= 0 && frame == 2)
+            for (int w = 0; w < sandbox::combat::kWeaponCount; ++w)
+                sim.combat().setAmmo(sandbox::combat::WeaponId(w), sandbox::combat::AmmoKind(opt.ammoKind));
         in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
