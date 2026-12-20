@@ -102,6 +102,8 @@
 //   pickup skip any / drop skip any at office    "any": whatever car Teo is driving
 //   car target $repo.model at spot paint $repo.paint   ... the model and paint from story flags
 //   car truck tow at yard 90          ... `tow` as the model: Untied Road Towing's rollback (or any model number)
+//   car guest sports at curb          ... `sports`: the quickest everyday car there is (a valet's temptation)
+//   damage guest valet.dent           sets a flag to how banged up a car is (0 new .. 100 wrecked)
 //   winch target truck                waits: Teo backs the rollback up to a car, stops, and it's winched onto the deck
 //   unload truck at lot 90            the car on the deck is set down, parked at a marker (heading)
 //   escort skip                       a caught cast member walks at Teo's shoulder, cuffed, until put in a car
@@ -153,7 +155,7 @@ struct Marker {
 
 enum class Op {
     Objective, Say, WaitTalk, Wait, Cutscene, CutsceneEnd, FadeOut, FadeIn, Time, Teleport, Car, PutIn, Enter, Reach,
-    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Vanish, Escort, Winch, Unload, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
+    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Vanish, Escort, Winch, Unload, Damage, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
     Jump,     // unconditional (else / end of a branch / jump)
     JumpIfNot, // if / elif: jump when the condition is false
     Pass, Fail, Nop,

@@ -441,7 +441,9 @@ pass
                           // DoorDosh and Amazoom Flex variations (14_*)
                           "dash_double",       "dash_wrong_door", "amazoom_pirate",
                           // Hook & Crook Recovery (22_repo): once per answer to an owner who objects
-                          "repo"};
+                          "repo",
+                          // a valet shift (23_valet): once per answer to the supercar's temptation
+                          "valet"};
     const char* onlyJob = std::getenv("MISSION_JOB"); // (one job while writing it)
     for (const char* job : jobs) {
         if (onlyJob && std::string(job) != onlyJob)
@@ -450,6 +452,7 @@ pass
                            std::string(job).rfind("dash_", 0) == 0 && std::string(job) != "dash_food" ||
                            std::string(job) == "amazoom_pirate"; // the variations: once per answer
         const bool repo = std::string(job) == "repo";
+        const bool valet = std::string(job) == "valet";
         std::printf("Playing \"%s\" a few times\n", job);
         Simulation sim(world);
         sim.godMode = true;
@@ -478,7 +481,7 @@ pass
                 story.erase(k);
             board.finish(passed, q, gctx);
         };
-        const int runs = std::string(job) == "bail_skip" ? 9 : repo ? 6 : std::string(job) == "mabel" || rider ? 2 : 3;
+        const int runs = std::string(job) == "bail_skip" ? 9 : repo ? 6 : valet ? 3 : std::string(job) == "mabel" || rider ? 2 : 3;
         std::vector<glm::vec2> firstMarkers;
         std::set<int> nerves;
         bool allPassed = true, braces = false, placesDiffer = false;
@@ -535,7 +538,7 @@ pass
             if (!passed)
                 std::printf("      run %d didn't pass: %s (line %d)\n", run, stuck.empty() ? "out of time" : stuck.c_str(),
                             ms.stepLine());
-            allPassed = allPassed && passed && !unresolved && cash > cashBefore;
+            allPassed = allPassed && passed && !unresolved && (cash > cashBefore || valet); // (a valet fired for joyriding earns nothing)
             if (ms.active())
                 ms.abandon(sim, story);
             nerves.insert(story.get("roll.bail_skip.nerve"));

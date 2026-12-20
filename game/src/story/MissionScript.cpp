@@ -315,6 +315,8 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                 s.a = arg(1);
                 if (arg(2) == "tow")
                     s.n = -2; // the rollback (Livery::TowTruck), found when it's spawned
+                else if (arg(2) == "sports")
+                    s.n = -3; // the quickest everyday car (found when it's spawned)
                 else if (!arg(2).empty() && arg(2)[0] == '$')
                     s.c = arg(2).substr(1); // the model in a story flag (a repo order's car)
                 else
@@ -400,6 +402,7 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         } else if (w == "scrap") { s.op = Op::Scrap; if (need(2)) s.a = arg(1); }
         else if (w == "vanish") { s.op = Op::Vanish; if (need(2)) s.a = arg(1); }
         else if (w == "escort") { s.op = Op::Escort; if (need(2)) s.a = arg(1); }
+        else if (w == "damage") { s.op = Op::Damage; if (need(3)) { s.a = arg(1); s.b = arg(2); } }
         else if (w == "winch") { s.op = Op::Winch; if (need(3)) { s.a = arg(1); s.b = arg(2); } }
         else if (w == "unload") {
             // unload <truck> at <marker> [heading]

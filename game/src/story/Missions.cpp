@@ -1695,9 +1695,21 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
                 sim.cars().remove(old);
         const glm::vec2 p = markerPosition(m, s.b);
         const float yaw = s.x > 1e8f ? markerYaw(m, s.b) : yawFromHeading(s.x);
-        const int model = s.n == -2 ? std::max(carModelWithLivery(Livery::TowTruck), 0)
-                          : !s.c.empty()  ? story.get(s.c)
-                                          : s.n;
+        int model = s.n == -2 ? std::max(carModelWithLivery(Livery::TowTruck), 0) : !s.c.empty() ? story.get(s.c) : s.n;
+        if (s.n == -3) { // the quickest everyday car: most torque for its weight
+            float best = -1.0f;
+            for (int i = 0; i < int(sim.carModels().size()) && i < int(carCatalogue().size()); ++i) {
+                if (carCatalogue()[size_t(i)].livery != Livery::None)
+                    continue;
+                const auto& ph = sim.carModels()[size_t(i)].physics;
+                const float r = ph.engineTorque / std::max(ph.mass, 1.0f);
+                if (r > best) {
+                    best = r;
+                    model = i;
+                }
+            }
+            model = std::max(model, 0);
+        }
         const int paint = !s.d.empty() ? story.get(s.d) : s.m;
         const uint32_t id = spawnCar(sim, model, uint32_t(std::max(paint, 0)), p, yaw);
         if (id)
@@ -2157,6 +2169,11 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         sim.cars().remove(target);
         m_cars.erase(s.a);
         m_winch = 0.0f;
+        return true;
+    }
+    case Op::Damage: {
+        const Car* car = jobCar(sim, s.a);
+        story.set(s.b, car ? int(std::lround(std::clamp(car->damage, 0.0f, 1.0f) * 100.0f)) : 100);
         return true;
     }
     case Op::Unload: {
