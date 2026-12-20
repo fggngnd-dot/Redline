@@ -294,7 +294,7 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
             if (far2(dock.position, kDockStream))
                 continue;
             // On clear, flat sidewalk at both ends (no lamp post, tree or step in the way).
-            m_collision->preload(dock.position, 20.0f);
+            // (no preload: a dock waits until the ground under it has loaded)
             float ys[2]{};
             bool flat = true;
             for (int e = 0; e < 2 && flat; ++e) {
