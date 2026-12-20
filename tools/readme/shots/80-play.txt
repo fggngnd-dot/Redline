@@ -3,3 +3,7 @@ map-city | The full map over Shy Town | --map-at 4
 menu-main | The main menu over Shy Town at dusk | --menu main
 police-station | The 1st District police station | --place 5
 phone-texts | Texting on Teo's phone | --phone 4 --phone-app thread
+@section Side activities
+skate-kickflip | A kickflip at the Grindhouse skate plaza in Wicker Row | --place 12 --skate-demo 2 1 | at=30
+kart-race | Rental karts racing at Lead Foot Raceway | --place 11 --kart-demo 2 20 | at=30
+chess-hustler | Blitz with a park chess hustler at the lakefront pavilion | --place 10 --chess-demo 2 | at=30
