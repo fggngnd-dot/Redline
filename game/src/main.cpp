@@ -507,6 +507,7 @@ struct Options {
     long ragdollAt = -1;
     long blastAt = -1;
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
+    long knockProps = -1; // --knock-props FRAME: knocks over the street furniture round Teo then (as a car would)
     std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
@@ -782,6 +783,8 @@ Options parseOptions(int argc, char** argv)
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
             o.chargeKg = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2000.0f);
+        } else if (!std::strcmp(argv[i], "--knock-props") && i + 1 < argc) {
+            o.knockProps = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-spot") && i + 2 < argc) {
             o.blastSpot = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
             i += 2;
@@ -2743,6 +2746,9 @@ int run(int argc, char** argv)
                 sim.reactor().advance(1800.0f);
                 frontEnd.dev().notify(std::string("Unit 0: ") + sandbox::nuclear::phaseName(sim.reactor().phase()));
             });
+            dev.addButton("WORLD", "Knock over the street furniture here", "Meters, newspaper boxes, hydrants, lamp posts within 14 m, as a car would.", [&] {
+                redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
+            });
             dev.addButton("WORLD", "Blast a hole in the nearest building", "A strong blast against its nearest wall.", [&] {
                 const glm::vec3 at = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
                 const int i = sim.destruction().wakeNear(at, 40.0f);
@@ -4386,6 +4392,11 @@ int run(int argc, char** argv)
             }
         }
         in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
+        if (frame == opt.knockProps) {
+            redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
+            for (const auto& k : sim.propKnocks().knocked())
+                std::fprintf(stderr, "  knocked kind %d at %.1f %.1f %.1f\n", int(k.prop.kind), k.prop.position.x, k.prop.position.y, k.prop.position.z);
+        }
         // On foot, the horn key says hello to the person in front (with Sprint held: needles them).
         if (!flying && !driving && (window.wasKeyPressed(redline::Key::H) || frame == opt.greetAt)) {
             if (window.isKeyDown(redline::Key::LeftShift) || opt.greetNeedle)
@@ -4767,6 +4778,10 @@ int run(int argc, char** argv)
                 }
                 // Boats (water M6): spray off the bow, splashes off slams and people going in.
                 boatSpray.update(sim, combatView, viewPos, dt);
+                // Hydrants cars have sheared off, pouring water into the air (destruction D9).
+                for (const glm::vec3& g : sim.propKnocks().gushers())
+                    if (glm::distance(g, viewPos) < 220.0f)
+                        combatView.hydrantGeyser(g, dt);
                 // Hurt tyres (vehicle V1): sparks off bare rims, shreds and dust from bursts and kerb hits.
                 for (const auto& c : sim.cars().cars()) {
                     const auto& vs = c->vehicle->state();
@@ -5275,6 +5290,7 @@ int run(int argc, char** argv)
             const int bz0 = int(std::floor((viewPos.z - reach - w.origin().y) / pitch));
             const int bz1 = int(std::floor((viewPos.z + reach - w.origin().y) / pitch));
             const int maxBlock = w.settings().chunksPerSide * w.settings().blocksPerChunk - 1;
+            const bool knockedAny = sandbox::anyStreetPropsKnocked();
             for (int bz = std::max(bz0, 0); bz <= std::min(bz1, maxBlock); ++bz)
                 for (int bx = std::max(bx0, 0); bx <= std::min(bx1, maxBlock); ++bx) {
                     auto it = streetPropCache.find({bx, bz});
@@ -5361,6 +5377,8 @@ int run(int argc, char** argv)
                         const glm::vec3 d = p.position - viewPos;
                         if (glm::dot(d, d) > range * range)
                             continue;
+                        if (knockedAny && sandbox::streetPropKnocked(p))
+                            continue; // off its base: drawn where it lies (below)
                         const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
                         const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
                         const float lampPower = p.kind == sandbox::StreetPropKind::Lamp ? sim.grid().power({p.position.x, p.position.z}) : 1.0f;
@@ -5382,6 +5400,19 @@ int run(int argc, char** argv)
                 }
             if (streetPropCache.size() > 4000) // wandered far: forget the old streets
                 streetPropCache.clear();
+            // Street furniture cars have knocked over, flying or lying where it stopped.
+            for (const sandbox::destruction::KnockedProp& k : sim.propKnocks().knocked()) {
+                const glm::vec3 d = k.position - viewPos;
+                const float range = sandbox::streetPropDrawDistance(k.prop.kind);
+                if (glm::dot(d, d) > range * range)
+                    continue;
+                const float detail = sandbox::streetPropDetailDistance(k.prop.kind);
+                const bool near = glm::dot(d, d) < detail * detail;
+                instances.push_back({(near ? streetPropMeshes : streetPropFarMeshes)[size_t(k.prop.kind)].get(), glm::mat3_cast(k.rotation),
+                                     k.position, glm::vec4(0.0f)});
+                if (near)
+                    instances.back().shadowMesh = streetPropFarMeshes[size_t(k.prop.kind)].get();
+            }
             // Bass Ackwards' shop floor sounds and lights like an indoor room.
             const redline::Bounds storeRoom = sandbox::wild::wildCountry(w).storeRoom();
             if (storeRoom.valid() && renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes) {
@@ -5913,6 +5944,9 @@ int run(int argc, char** argv)
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }
+            // Street furniture a car snapped off: kind 8 (size = how fast it was hit).
+            for (const sandbox::destruction::PropKnockEvent& e : sim.takePropKnockEvents())
+                crumbles.push_back({8, e.position, e.speed, false});
             worldAudio.destruction(crumbles, viewPos, right, paused ? 0.0f : dt);
             std::vector<sandbox::fuel::FuelEvent> fuelEvents = sim.takeFuelEvents();
             for (const sandbox::fuel::FuelEvent& e : fuelEvents) {

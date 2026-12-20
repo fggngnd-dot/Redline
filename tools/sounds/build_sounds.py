@@ -56,6 +56,11 @@ SOUNDS = [
     # Windows blown in by a blast, and the glass coming down after.
     ('city/glass_break', 'hit', [T(613879), T(221528), T(444134), T(452667, 0.2, 1.6), T(452666, 0.1, 1.3), T(452666, 7.7, 9.0)]),
     ('city/glass_shards', 'hit', [T(883996), T(336425, 1.0, 3.7)]),
+    # Street furniture snapped off its base by a car (destruction/PropKnocks): the post, then the box hitting the road.
+    ('city/prop_knock', 'hit', [T(336000), T(57918), T(321482, 0.1, 1.5)]),
+    ('city/prop_clatter', 'hit', [T(178202, 0.0, 1.3), T(178202, 1.25, 2.4), T(178202, 2.3, 5.0)]),
+    # A hydrant sheared off its breakaway flange: the main pouring out under pressure, steady.
+    ('city/hydrant_gush', 'loop', [T(637125, 9.0, 37.0)]),
     ('guns/distant', 'shot', [T(435407, 0.0, 3.0), T(435407, 5.5, 7.6), T(435407, 7.65, 10.6), T(417345, 0.2, 4.7)]),
     # Handling
     ('guns/dry_click', 'hit', [T(674568), T(467183)]),
