@@ -207,7 +207,8 @@ void Coast::traceWalls(const World& world)
             }
             const glm::vec2 p = at(hi);
             const float cliff = isl.cliffHeight(p);
-            if (cliff < kMinCliff || isl.inLake(p) || world.roads().onCorridor(p, 20.0f)) {
+            // (46 m: the ground behind a face is raised to its top for 38 m, and a road must not be buried)
+            if (cliff < kMinCliff || isl.inLake(p) || world.roads().onCorridor(p, 46.0f)) {
                 flush();
                 continue;
             }
@@ -423,6 +424,9 @@ void Coast::placeFeatures(const World& world)
         {"Master Key Pier", {5000, 5010}, "Master Key", 90.0f},
         {"Eager Beaver Harbor Pier", {3700, -2800}, "Eager Beaver Island", 80.0f},
         {"Confluence Point Fishing Pier", {-700, 6850}, nullptr, 110.0f},
+        // The mainland ends of the island ferries (roads::RoadNetwork::ferries()).
+        {"Snackinaw Landing Ferry Dock", {850, -6530}, nullptr, 80.0f},
+        {"Beaver Landing Ferry Dock", {5030, -2780}, nullptr, 80.0f},
     };
     for (const PierSpec& s : piers) {
         glm::vec2 p;

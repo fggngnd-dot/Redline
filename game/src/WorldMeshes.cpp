@@ -1,4 +1,6 @@
 #include "WorldMeshes.h"
+#include "destruction/Craters.h"
+#include "destruction/Facades.h"
 #include "fuel/Forecourt.h"
 #include "nuclear/Plant.h"
 #include "PowerLines.h"
@@ -1789,6 +1791,20 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
         }
     if (layer != LayerInteriors)
         roads::routeGeometry(mb, world, chunkX, chunkZ, layer, g_buildingCollision);
+    if (layer != LayerInteriors && world.anyCraters()) {
+        // Blast craters cut into the ground (destruction/Craters.h).
+        const glm::vec2 lo = world.origin() + glm::vec2(float(chunkX), float(chunkZ)) * world.chunkSize();
+        const auto craters = world.craters();
+        if (craters)
+            destruction::carveCraters(mb.data(), *craters, lo, lo + glm::vec2(world.chunkSize()), far, g_buildingCollision);
+    }
+    if (layer != LayerInteriors && world.anyWounds()) {
+        // Bays blown out of framed buildings (destruction/Facades.h).
+        const glm::vec2 lo = world.origin() + glm::vec2(float(chunkX), float(chunkZ)) * world.chunkSize();
+        const auto wounds = world.wounds();
+        if (wounds)
+            destruction::carveWounds(mb.data(), *wounds, lo, lo + glm::vec2(world.chunkSize()), layer != LayerDetailed, g_buildingCollision);
+    }
     return std::move(mb.data());
 }
 
@@ -2221,6 +2237,94 @@ void clearRemovedLots()
 {
     std::unique_lock lock(g_removedMutex);
     g_removed.clear();
+}
+
+void facadeBays(const BlockPlan& block, const Lot& lot, float baseY, std::vector<FacadeBay>& out)
+{
+    out.clear();
+    if (lot.house || lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || isYardLot(block, lot))
+        return;
+    std::vector<WindowPane> panes;
+    windowPanesImpl(block, lot, baseY, panes);
+    if (panes.empty())
+        return;
+    const Massing m = massingFor(lot, baseY, block.density);
+    const FacadeLook look = lookFor(lot, buildings::catalogEntry(block, lot), block.density);
+    // Slab tops: the ground floor, then every upper floor.
+    auto slabBelow = [&](float y, int& floor) {
+        if (y < baseY + kGroundH) {
+            floor = 0;
+            return baseY;
+        }
+        floor = 1 + int(std::floor((y - baseY - kGroundH) / kFloorH));
+        return baseY + kGroundH + float(floor - 1) * kFloorH;
+    };
+    for (size_t i = 0; i < panes.size(); ++i) {
+        const WindowPane& p = panes[i];
+        const glm::vec3 c = (p.corner[0] + p.corner[1] + p.corner[2] + p.corner[3]) * 0.25f;
+        glm::vec3 right = p.corner[1] - p.corner[0];
+        const float width = glm::length(right);
+        if (width < 0.3f || std::abs(p.normal.y) > 0.3f)
+            continue;
+        right /= width;
+        // The wall face the pane is set into: the side of the massing tier it looks out of.
+        float face = 0.0f;
+        bool found = false;
+        float depth = 5.0f;
+        for (const Massing::Tier& t : m.tiers) {
+            if (c.y < t.y0 - 0.1f || c.y > t.y1 + 0.1f)
+                continue;
+            const bool alongX = std::abs(p.normal.z) > std::abs(p.normal.x);
+            const float lo = alongX ? t.min.y : t.min.x, hi = alongX ? t.max.y : t.max.x;
+            const float n = alongX ? p.normal.z : p.normal.x;
+            const float here = alongX ? c.z : c.x;
+            const float wall = n > 0.0f ? hi : lo;
+            if (std::abs(here - wall) < 1.0f) {
+                face = wall;
+                found = true;
+                depth = std::clamp((hi - lo) * 0.4f, 2.5f, 6.0f);
+            }
+        }
+        if (!found)
+            continue;
+        int floor = 0;
+        const float bottom = std::min({p.corner[0].y, p.corner[1].y, p.corner[2].y, p.corner[3].y});
+        const float slab = slabBelow(bottom + 0.05f, floor);
+        const float storey = floor == 0 ? kGroundH : kFloorH;
+        FacadeBay b;
+        b.pane = int(i);
+        b.right = right;
+        b.normal = p.normal;
+        b.y0 = slab + 0.02f;
+        b.y1 = slab + storey - 0.32f; // under the next slab
+        b.floor = floor;
+        b.storey = storey;
+        b.depth = depth;
+        b.glass = m.glass;
+        b.shop = floor == 0 && lot.shop != ShopKind::None;
+        b.wallTint = m.glass ? glm::vec3(0.7f, 0.72f, 0.75f) : look.tint;
+        b.wallLayer = m.glass ? surfaces().concreteWall : look.wall;
+        b.centre = c;
+        if (std::abs(p.normal.z) > std::abs(p.normal.x))
+            b.centre.z = face;
+        else
+            b.centre.x = face;
+        b.centre.y = (b.y0 + b.y1) * 0.5f;
+        // Into the piers either side, leaving a strip of each standing.
+        float gap = 1e9f;
+        for (size_t j = 0; j < panes.size(); ++j) {
+            if (j == i || glm::dot(panes[j].normal, p.normal) < 0.99f)
+                continue;
+            const glm::vec3 o = (panes[j].corner[0] + panes[j].corner[1] + panes[j].corner[2] + panes[j].corner[3]) * 0.25f - c;
+            if (std::abs(o.y) > 0.5f || std::abs(glm::dot(o, p.normal)) > 0.5f)
+                continue;
+            const float along = std::abs(glm::dot(o, right));
+            if (along > 0.05f)
+                gap = std::min(gap, along - width);
+        }
+        b.halfWidth = width * 0.5f + (gap < 1e8f ? std::clamp(gap * 0.32f, 0.0f, 0.5f) : 0.35f);
+        out.push_back(b);
+    }
 }
 
 void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out)
