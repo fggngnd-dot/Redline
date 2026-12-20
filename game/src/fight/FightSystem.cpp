@@ -1928,7 +1928,7 @@ FightBody& FightSystem::bodyFor(uint32_t pedId)
         // Chins vary a lot: some people fold to a jab, some walk through a hook.
         const uint64_t h = hashOf(pedId, 0xC417);
         b.chin = 0.72f + 0.6f * float(h % 1000u) / 1000.0f;
-        if (const Fighter* f = const_cast<FightSystem*>(this)->npc(pedId))
+        if (const Fighter* f = npc(pedId))
             if (f->temper == Temper::Trained)
                 b.chin += 0.2f;
     }
