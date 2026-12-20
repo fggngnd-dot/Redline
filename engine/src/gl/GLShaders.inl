@@ -1190,12 +1190,18 @@ void main()
         roughness = clamp(arm.g * lp.z, 0.0, 1.0);
         metal = clamp(arm.b * lp.w, 0.0, 1.0);
         if (leaves || strands) {
-            if (arm.r < 0.5) discard; // the gaps between the leaves (or strands)
+            // The gaps between the leaves (or strands). Hair: dithered over a
+            // band of coverage (temporal AA blends it), so strand edges and
+            // thin tips go soft instead of a hard cut-out.
+            float cut = strands ? 0.22 + 0.56 * hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0) : 0.5;
+            if (arm.r < cut) discard;
             texAO = 1.0;
         }
         if (vMaterial == MAT_DECAL) {
             // Soft edges: dithered against how much shows (temporal AA smooths it), fading far off.
             float show = arm.r * (1.0 - smoothstep(80.0, 120.0, length(uCameraPos - P)));
+            // Filled in (snow tracks): the whole part of u, 0..15 sixteenths (the atlas wraps).
+            show *= 1.0 - clamp(floor(vUV.x) / 16.0, 0.0, 1.0);
             if (show <= hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
             texAO = 1.0;
         }

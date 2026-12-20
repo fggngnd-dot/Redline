@@ -7,6 +7,8 @@
 //      into a high-dynamic-range colour target plus a "surface" target that
 //      remembers each pixel's normal and how mirror-like it is.
 //   3. Composite: sky, and screen-space reflections on glass and wet streets.
+//   3b. With DLSS (Streamline.h): DLSS rebuilds the picture at the window's
+//      size here; everything after runs at that size. Otherwise temporal AA.
 //   4. Bloom: bright things glow.
 //   5. Tone mapping: HDR -> screen colours, with a filmic curve.
 //   6. FXAA anti-aliasing, straight into the window.
@@ -169,7 +171,7 @@ private:
     void writeProbeViews();
     void releaseSizeDependentTargets();
     void createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32_t w, uint32_t h, uint32_t arraySize,
-                       bool depth, const float* clearColor);
+                       bool depth, const float* clearColor, bool unorderedAccess = false);
 
     // Descriptors.
     D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle(uint32_t index) const;
@@ -219,6 +221,8 @@ private:
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
         m_tonemapPso, m_fxaaPso, m_upscalePso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso,
         m_dofPso, m_motionBlurPso;
+    ComPtr<ID3D12PipelineState> m_dlssMotionPso; // DLSS: full motion vectors (the sky too), pointing at last frame
+    ComPtr<ID3D12PipelineState> m_stretchPso;    // DLSS's stand-in: a plain stretch (emulated or failed)
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
     ComPtr<ID3D12PipelineState> m_probePso, m_probeSkyPso, m_probeDownPso; // scene probe faces: scene, sky, mips
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
@@ -239,6 +243,15 @@ private:
     float m_exposureClock = 0.0f; // Environment::time at the last exposure update
     Texture m_motion;       // screen motion since last frame (motion blur; later upscaling)
     Texture m_cameraFx;     // depth of field / motion blur result before it is copied back into m_composite
+    // DLSS (Streamline.h). While it runs, the composite pass draws at the
+    // render size into m_dlssColor, DLSS rebuilds it at the window's size into
+    // m_composite (and every pass after it: depth of field, motion blur,
+    // bloom, exposure, tone mapping runs at the window's size).
+    Texture m_dlssColor;    // render size, HDR: the composite before DLSS
+    Texture m_dlssMotion;   // render size: motion vectors for every pixel, sky included (last frame minus now, UV)
+    bool m_postAtDisplay = false; // the targets above are made for DLSS (m_composite at the window's size, UAV)
+    bool m_dlssFailed = false;    // DLSS failed this session: back to TAA
+    uint32_t m_postW = 0, m_postH = 0; // size of m_composite and the passes after it
     std::array<Texture, kBloomLevels> m_bloom;
     uint32_t m_bloomCount = 0;
     Texture m_shadowMap;    // one array slice per cascade

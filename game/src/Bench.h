@@ -43,6 +43,7 @@ private:
     double m_draws = 0, m_triangles = 0, m_shadowTriangles = 0, m_culled = 0, m_submitted = 0, m_drawn = 0, m_batches = 0, m_occluded = 0, m_occludedTriangles = 0, m_occluders = 0, m_probeTriangles = 0, m_probeFaces = 0;
     size_t m_samples = 0;
     float m_vram = 0.0f;
+    std::string m_upscaler; // last frame's: "DLSS Quality 1707x960 -> 2560x1440", "TAA 1920x1080"...
     // GPU pass times (Direct3D 12): sum and worst per pass, in first-seen order.
     std::vector<std::string> m_gpuOrder;
     std::map<std::string, std::pair<double, float>> m_gpu;

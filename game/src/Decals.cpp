@@ -460,7 +460,7 @@ void decalsForBlock(const World& world, int bx, int bz, redline::MeshData& out)
     const float rw = world.roadWidth(), pitch = world.pitch();
     const float cx = world.origin().x + float(bx) * pitch, cz = world.origin().y + float(bz) * pitch;
     const float roadY = 0.015f;
-    Random rng(hashOf(s.seed, 91, bx, bz));
+    Random rng(hashOf(s.seed, 91, legacyBlock(bx), legacyBlock(bz)));
     const float wear = 0.5f + b.density * 0.8f; // busier blocks, more marks
 
     // The streets on the block's low sides: along X (z in [cz, cz + rw]) and along Z.

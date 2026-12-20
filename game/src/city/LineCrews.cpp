@@ -538,7 +538,7 @@ float CityServices::rattiness(const World& w, int bx, int bz) const
 {
     if (w.blockKind(bx, bz) != BlockKind::Urban || !cityPickup(w, bx, bz))
         return 0.0f;
-    Random rng(hashOf(w.settings().seed, 0x2a75, bx, bz));
+    Random rng(hashOf(w.settings().seed, 0x2a75, legacyBlock(bx), legacyBlock(bz)));
     const float u = rng.range(0.0f, 1.0f);
     return u * u; // most blocks have a few; some are bad
 }
