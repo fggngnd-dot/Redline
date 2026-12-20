@@ -161,6 +161,7 @@ bool writeSave(std::ostream& f, const Simulation& sim, const PlaceSystem& places
     places.writeLines(f);
     sim.body().save(f);
     sim.grid().save(f);
+    sim.encounters().save(f);
     story.save(f);
     f << "end\n";
     return bool(f);
@@ -241,6 +242,7 @@ bool readSave(std::istream& f, Simulation& sim, PlaceSystem& places, StoryState&
             sim.hunting().giveLicence();
         } else if (places.readLine(l)) {
         } else if (sim.grid().loadLine(l)) {
+        } else if (sim.encounters().loadLine(l)) {
         } else if (story.loadLine(l)) {
         } else {
             sim.body().loadLine(l);

@@ -164,6 +164,10 @@ struct MeshInstance {
     // car casts the same shadow at 0.07+ metres a shadow pixel as its
     // far-away model. The first cascade still gets the real thing.
     const Mesh* shadowMesh = nullptr;
+    // With a shadowMesh: it stands in for every shadow cascade, the nearest too (and GL's single map). For a
+    // mesh whose extra triangles are hidden inside its own shell (a car's modelled cabin): the lighter model's
+    // shell casts the same shadow.
+    bool shadowMeshEverywhere = false;
 
     // Where the instance's mesh ends up in the world (for culling).
     Bounds worldBounds() const;
@@ -197,6 +201,11 @@ struct LocalLight {
     glm::vec3 direction{0, -1, 0}; // spot lights: the way the cone points
     float cosOuter = -2.0f;        // cos of the cone's half angle at its edge (below -1: no cone)
     float cosInner = -2.0f;        // ... where it reaches full brightness
+    // Line lights (neon tubes): non-zero = the light runs from position -
+    // lineHalf to position + lineHalf, lit from the nearest point along it
+    // (highlights from the point nearest the reflection: streaks on wet
+    // ground). No cone. radius counts from the line.
+    glm::vec3 lineHalf{0.0f};
 };
 
 // A district with its power out: a box on the ground (world X/Z) and how
@@ -622,6 +631,7 @@ protected:
         glm::vec3 motion{0.0f}; // how far it moved since last frame (metres; motion blur)
         bool shadowProxy = false; // MeshInstance::shadowMesh standing in: far cascades and the probe only
         bool hasProxy = false;    // has a shadowProxy entry: the far cascades and the probe skip this one
+        bool proxyEverywhere = false; // MeshInstance::shadowMeshEverywhere: the proxy casts in every cascade, the original in none
     };
     // Cluster culling for the next batchDraws() calls: set before a pass's
     // batchDraws, cleared after (null = draw every mesh whole). `main` = the

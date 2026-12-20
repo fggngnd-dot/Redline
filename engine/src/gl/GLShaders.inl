@@ -57,17 +57,34 @@ ivec2 lightCluster(float depth, vec2 frag)
     return ivec2(int(h >> 12u), int(h & 4095u));
 }
 // Light `li` arriving at P: colour x brightness (0 outside its reach or cone); L toward it.
+// Line lights (neon tubes, Renderer LocalLight::lineHalf): row 1 w = -3, row 2 xyz =
+// half the tube's length along it. The nearest point of the segment c +- h to p:
+vec3 segmentPoint(vec3 c, vec3 h, vec3 p)
+{
+    return c + h * clamp(dot(p - c, h) / max(dot(h, h), 1e-8), -1.0, 1.0);
+}
+// ... and the point of it nearest the ray o + dir * s (dir unit length).
+vec3 segmentNearRay(vec3 c, vec3 h, vec3 o, vec3 dir)
+{
+    vec3 w = c - o;
+    float dh = dot(dir, h);
+    float t = (dot(dir, w) * dh - dot(h, w)) / max(dot(h, h) - dh * dh, 1e-8);
+    return c + h * clamp(t, -1.0, 1.0);
+}
 vec3 lightAt(int li, vec3 P, out vec3 L, out float d2)
 {
     vec4 Pr = gridRow(li * 3);
+    vec4 C = gridRow(li * 3 + 1);
+    if (C.w < -2.5)
+        Pr.xyz = segmentPoint(Pr.xyz, gridRow(li * 3 + 2).xyz, P);
     vec3 Lv = Pr.xyz - P;
     d2 = dot(Lv, Lv);
     L = Lv * inversesqrt(max(d2, 1e-6));
     if (d2 >= Pr.w * Pr.w)
         return vec3(0.0);
     float fall = 1.0 - d2 / (Pr.w * Pr.w);
-    float atten = fall * fall / (d2 + 0.5);
-    vec4 C = gridRow(li * 3 + 1);
+    // A tube is a long, dim source: softer up close than a lamp's point (its own sign isn't scorched).
+    float atten = fall * fall / (d2 + (C.w < -2.5 ? 4.0 : 0.5));
     if (C.w > -1.5) {
         vec4 D = gridRow(li * 3 + 2);
         atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
@@ -81,6 +98,9 @@ vec3 lightAt(int li, vec3 P, out vec3 L, out float d2)
 vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
 {
     vec4 Pr = gridRow(li * 3);
+    vec4 C = gridRow(li * 3 + 1);
+    if (C.w < -2.5)
+        Pr.xyz = segmentNearRay(Pr.xyz, gridRow(li * 3 + 2).xyz, o, dir);
     vec3 w = Pr.xyz - o;
     float tc = dot(w, dir);
     float h2 = max(dot(w, w) - tc * tc, 0.0) + 0.15; // a soft core (a lamp seen through the haze is a glow, not a hard disc)
@@ -93,7 +113,6 @@ vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
         return vec3(0.0);
     float fall = 1.0 - d2 / r2;
     float k = fall * fall * (atan((b - tc) / h) - atan((a - tc) / h)) / h;
-    vec4 C = gridRow(li * 3 + 1);
     if (C.w > -1.5) {
         vec4 D = gridRow(li * 3 + 2);
         k *= smoothstep(C.w, D.w, dot(-Lv * inversesqrt(max(d2, 1e-6)), D.xyz));
@@ -136,6 +155,43 @@ float hash12(vec2 p)
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
+}
+
+// Neon (Material 29, redline/Neon.h): how lit a tube is at time t, 0..1: its
+// group's blink, then its state's flicker. The same sums as neon::level() on the
+// CPU (which flickers the tube's line light along with it).
+float neonHash(float p)
+{
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+float neonLevel(float code, float blink, float time)
+{
+    float t = mod(max(time, 0.0), 3600.0);
+    float state = mod(floor(code), 8.0);
+    float seed = fract(code) * 1000.0;
+    float lvl = 1.0;
+    if (blink >= 1.0) {
+        float period = floor(blink / 256.0) / 20.0;
+        float duty = (mod(floor(blink / 16.0), 16.0) + 1.0) / 16.0;
+        float phase = mod(floor(blink), 16.0) / 16.0;
+        if (period > 0.0 && fract(t / period + phase) >= duty)
+            lvl = 0.0;
+    }
+    if (state > 2.5 && state < 3.5) return 0.0;               // dead
+    if (state > 1.5 && state < 2.5) {                          // failing: dark, struggling on in fits
+        float fit = neonHash(floor(t * 0.4) + seed);
+        float stutter = neonHash(floor(t * 22.0) + seed * 3.1);
+        return lvl * (fit > 0.6 ? (stutter > 0.45 ? 0.85 : 0.08) : 0.04);
+    }
+    if (state > 0.5 && state < 1.5) {                          // flicker: steady, with stuttering spells
+        float spell = neonHash(floor(t * 0.7) + seed);
+        float stutter = neonHash(floor(t * 30.0) + seed * 1.7);
+        return lvl * (spell > 0.8 ? (stutter > 0.35 ? 1.0 : 0.2) : 1.0);
+    }
+    return lvl;
 }
 
 float valueNoise(vec2 p)
@@ -733,6 +789,17 @@ void main()
         vec3 up = cross(toCam, right);
         worldPos += (right * aUV.x + up * aUV.y) * max(0.6, d * 0.0025);
         normal = toCam;
+    } else if (int(aMaterial + 0.5) == 29) {
+        // Neon glass: never thinner than ~1.5 pixels across (see the Direct3D 12 shader);
+        // uv.y's fraction carries the share of the glow each pixel keeps.
+        float r = (-aLayer - 1.0) * 0.1;
+        float minR = length(uSpriteCamera - worldPos) * 0.0008;
+        float widen = 1.0;
+        if (r > 1e-5 && r < minR) {
+            worldPos += normal * (minR - r);
+            widen = r / minR;
+        }
+        uvOut.y = floor(uvOut.y + 0.5) + 0.999 * widen;
     } else if (int(aMaterial + 0.5) == 22) {
         // A decal: pulled toward the camera so it never fights the surface under it.
         // A tattoo (on a character: own wetness set) only a hair, so it stays under the clothes.
@@ -808,7 +875,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28, MAT_NEON = 29;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 flat in float vNoSnow;    // 1: skinned (people): no snow from the ground's cover
@@ -886,11 +953,17 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
             continue;
-        vec3 H = normalize(L + V);
+        // A tube's highlight comes from the point along it nearest the reflection:
+        // a long streak on wet ground, a line of light along a car's side.
+        vec3 Ls = L;
+        if (gridRow(li * 3 + 1).w < -2.5)
+            Ls = normalize(segmentNearRay(gridRow(li * 3).xyz, gridRow(li * 3 + 2).xyz, P, reflect(-V, N)) - P);
+        vec3 H = normalize(Ls + V);
         vec3 F = fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
         float aL = min(a + kLampRadius / (3.0 * sqrt(max(d2, 1e-4))), 1.0);
-        vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), aL) * V_SmithGGX(NdotV, NdotL, a) * F;
-        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
+        float NdotLs = clamp(dot(N, Ls), 0.0, 1.0);
+        vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), aL) * V_SmithGGX(NdotV, max(NdotLs, 1e-4), a) * F;
+        sum += (diffuseColor / PI * (1.0 - F) * NdotL + spec * NdotLs) * radiance;
     }
     return sum;
 }
@@ -1387,6 +1460,7 @@ void main()
     float metal = 0.0;
     float f0s = 0.04;
     float mirror = 0.0;
+    float paintFlake = 0.0; // car paint: how metallic its flake (glints in the sun, below)
     vec3 emissive = vec3(0.0);
     float texAO = 1.0;
     vec3 gemBody = vec3(0.0); // gems: body colour; zero for everything else
@@ -1572,6 +1646,28 @@ void main()
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * mix(0.3, 2.4, uNightLights);
         roughness = 0.3;
+    } else if (vMaterial == MAT_NEON) {
+        // A neon tube (redline/Neon.h); see the Direct3D 12 shader.
+        float code = vUV.x;
+        bool paintedRun = mod(floor(code / 8.0), 2.0) > 0.5;
+        bool coated = code >= 16.0;
+        float widen = clamp(fract(vUV.y) / 0.999, 0.0, 1.0);
+        float lvl = neonLevel(code, floor(vUV.y), uTime) * clamp(vDrawParams.x, 0.0, 1.0) * widen;
+        vec3 glow = max(vRawColor, vec3(0.0));
+        float peak = max(max(glow.r, glow.g), max(glow.b, 1e-3));
+        float facing = clamp(dot(N, V), 0.0, 1.0);
+        textured = false;
+        if (paintedRun) {
+            albedo = vec3(0.018, 0.018, 0.02);
+            roughness = 0.5;
+            emissive = glow * lvl * 0.08;
+        } else {
+            albedo = coated ? mix(vec3(0.12, 0.12, 0.115), glow / peak * 0.25, 0.2) : vec3(0.03, 0.03, 0.035);
+            roughness = 0.06;
+            mirror = coated ? 0.12 : 0.5;
+            float profile = coated ? 0.8 + 0.3 * facing : 0.4 + 0.9 * facing * facing;
+            emissive = (glow * profile + peak * 0.15 * pow(facing, 8.0)) * 4.0 * lvl;
+        }
     } else if (vMaterial == MAT_WATER) {
         // The flat far water gives way to the moving wave patch round the camera
         // (troughs reach below the still level now the waves are real size).
@@ -1964,6 +2060,20 @@ void main()
         metal = flake * 0.6;
         roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        // Road grime: where it collects on this body (vUV.y, CarModels addGrime: low down, behind
+        // the wheels, in the creases) times how dirty the car is (draw flags bits 13-15), broken
+        // up like splashes dried on; it dulls the clear coat and hides the flake.
+        float dirtLevel = float((int(max(vDrawParams.w, 0.0) + 0.5) >> 13) & 7) / 7.0;
+        if (dirtLevel > 0.0 && vUV.y > 0.0) {
+            float n = valueNoise3(P * 5.0) * 0.6 + valueNoise3(P * 29.0) * 0.4; // dried splashes, blotchy
+            float dirt = smoothstep(0.25, 0.85, clamp(vUV.y, 0.0, 1.0) * dirtLevel * (0.55 + 0.9 * n));
+            albedo = mix(albedo, vec3(0.2, 0.175, 0.14) * (0.8 + 0.4 * n), dirt * 0.9);
+            roughness = mix(roughness, 0.82, dirt);
+            metal *= 1.0 - dirt;
+            mirror *= 1.0 - dirt;
+            flake *= 1.0 - dirt;
+        }
+        paintFlake = flake;
         textured = false;
     } else if (vMaterial == MAT_BLOOD) {
         // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
@@ -1997,8 +2107,15 @@ void main()
             albedo = vec3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = vec3(1.0) * ((bits & 4) != 0 ? 5.0 : 0.0);
-        } else {
+        } else if (vUV.x < 3.5) {
             albedo = vec3(0.8, 0.36, 0.02);
+        } else {
+            // A dashboard display (gauge faces, the infotainment screen): black glass, lit in
+            // its own colours while the ignition is on (flag 4096).
+            albedo = vec3(0.006, 0.007, 0.008);
+            metal = 0.0;
+            roughness = 0.05;
+            emissive = vAlbedo * ((bits & 4096) != 0 ? 2.2 : 0.0);
         }
         textured = false;
     }
@@ -2193,6 +2310,17 @@ void main()
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
+        if (vMaterial == MAT_PAINT && paintFlake > 0.0) {
+            // Metallic flake: tiny mirrors (~0.7 mm) under the clear coat, each tilted its own way,
+            // so the sun glints off a scatter of them, moving as you walk round the car.
+            vec3 cell = floor(P * 1500.0);
+            vec3 tilt = vec3(hash12(cell.xy + cell.z * 0.37), hash12(cell.yz + 11.3), hash12(cell.zx + 5.1)) - 0.5;
+            vec3 fn = normalize(N + tilt * 0.7);
+            float fade = clamp(1.0 - length(uCameraPos - P) / 14.0, 0.0, 1.0);
+            float g = pow(clamp(dot(fn, H), 0.0, 1.0), 900.0) * step(0.5, hash12(cell.xz * 1.7 + cell.y));
+            vec3 fc = mix(vec3(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02), 0.55);
+            spec += fc * (g * 0.7 * paintFlake * fade * NdotL);
+        }
         if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
