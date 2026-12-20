@@ -562,7 +562,7 @@ int main()
         }
         std::printf("   worst tilt in %s, worst jump in %s\n", tiltClip.c_str(), jumpClip.c_str());
         check(loaded > 20, "motion clips load", loaded);
-        check(glm::degrees(worstTilt) <= 18.5f, "no clip tilts the head ear-to-shoulder past 18 degrees", glm::degrees(worstTilt));
+        check(glm::degrees(worstTilt) <= 9.5f, "no clip tilts the head ear-to-shoulder past 9 degrees", glm::degrees(worstTilt));
         check(glm::degrees(worstJump) < 40.0f, "no clip flips the head (over 40 degrees in a frame)", glm::degrees(worstJump));
     }
 

@@ -67,7 +67,7 @@ CELL_KINDS = [
     ("piece_a", 360, 0.7, 0.8, 0.8, 1.8, 0.95, 0.1),
     ("piece_b", 300, 0.6, 0.9, 1.6, 1.7, 1.0, 0.06),
     ("wisp", 26, 0.55, 0.3, 2.5, 1.4, 1.0, 0.0),
-    ("brow", 70, 0.6, 0.55, 0.3, 2.4, 0.85, 0.0),
+    ("brow", 34, 0.6, 0.55, 0.3, 1.6, 0.85, 0.0),
 ]
 CELL = {k[0]: i for i, k in enumerate(CELL_KINDS)}
 
@@ -409,12 +409,12 @@ def main():
         side = "left" if eye is eyeL else "right"
         bv = np.array(sorted(browVerts[side])) if browVerts[side] else surfIdx
         btree = cKDTree(Pm[bv])
-        inner = eye + np.array([-sgn * 0.016, 0.0115, 0.006])
+        inner = eye + np.array([-sgn * 0.0125, 0.0115, 0.006])
         outer = eye + np.array([sgn * 0.03, 0.0105, -0.012])
         for _ in range(int(cut["brow_cards"])):
             a = rng.random() ** 0.85  # 0 inner .. 1 outer
             arch = 0.004 * math.sin(min(a / 0.7, 1.0) * math.pi * 0.5) - 0.006 * max(0.0, a - 0.7) / 0.3
-            thick = 0.0085 * (1 - 0.55 * a)  # wider at the head of the brow
+            thick = 0.0062 * (1 - 0.6 * a)  # wider at the head of the brow
             p = inner + (outer - inner) * a + np.array([0, arch + rng.normal(0, thick * 0.32), 0])
             _, k = tree.query(p)
             q, nq = S[k], SN[k]
@@ -433,7 +433,7 @@ def main():
             ln = (0.0075 if a < 0.2 else 0.0095) * rng.uniform(0.75, 1.2)
             pts = np.array([p + d * ln * s / 3 + nq * (0.0004 + 0.0008 * (s / 3) ** 2) for s in range(4)])
             anchor = int(bv[btree.query(p)[1]])
-            brow.append((pts, 0.0028 * rng.uniform(0.8, 1.2), CELL["brow"], nq, 4, anchor))
+            brow.append((pts, 0.0017 * rng.uniform(0.8, 1.2), CELL["brow"], nq, 4, anchor))
     cards += brow
     log("%d cards (%d brow)" % (len(cards), len(brow)))
 

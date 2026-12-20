@@ -51,6 +51,12 @@ python3 tools/characters/build_wardrobe.py --spec tools/characters/teo.json \
     --weights out/build/<preset>/bin/assets/human/default_weights.mhw --out assets/characters/teo
 ```
 
+The game ships cotton_jersey, denim_fabric and brown_leather; the bomber's
+nylon twill is Poly Haven's `bi_stretch` (CC0), not in the game's textures:
+download `bi_stretch_diff_2k.jpg` from https://polyhaven.com/a/bi_stretch into
+a folder that also links the game's textures, and pass that folder as
+`--textures`.
+
 Quick look: `--size 1024 --ao-samples 4 --no-sim`; `--render "eye;target..."`
 renders the textured outfit, `--preview` the untextured shapes.
 
