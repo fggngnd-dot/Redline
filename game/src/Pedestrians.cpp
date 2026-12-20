@@ -1692,7 +1692,16 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 // the side, so shoulders and knees went straight through them. Two
                 // spheres (knee-to-hip, then chest-to-head) cover the whole person
                 // and clear a kerb or a step underfoot.
+                // (People under orders, officers and crews, keep the old chest-high
+                // ray: their routes are the AI thread's to tune, and wider sweeps
+                // changed where a K9 handler walked, and so what he saw.)
+                const bool ownWay = p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing;
                 auto clear = [&](const glm::vec2& d) {
+                    if (!ownWay) {
+                        const glm::vec3 from(pos.x, p.position.y + 0.8f, pos.y);
+                        const redline::physics::RayHit h = m_physics.castRay(from, from + glm::vec3(d.x, 0.0f, d.y) * look);
+                        return h.hit ? h.fraction : 1.0f;
+                    }
                     float f = 1.0f;
                     for (const float h : {kSceneryLow, kSceneryHigh}) {
                         const glm::vec3 from(pos.x, p.position.y + h, pos.y);
