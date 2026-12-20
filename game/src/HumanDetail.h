@@ -32,6 +32,7 @@ struct CharacterLook;
 struct HumanTextures {
     int skinMale = -1, skinMaleStubble = -1, skinFemale = -1;
     int hair = -1; // the strand atlas
+    int tattoos = -1; // the tattoo designs (Tattoos.h)
 };
 
 // Bakes the skin layers and draws the hair atlas into `lib` (before it is

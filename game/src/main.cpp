@@ -110,6 +110,8 @@
 #include "trees/Undergrowth.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
+#include "CharacterGrime.h"
+#include "Tattoos.h"
 #include "HairSim.h"
 #include "motion/Hands.h"
 #include "Occluders.h"
@@ -331,6 +333,9 @@ bool writeRadioDemo(const std::string& path)
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
 //   --reflection-strength S    how strongly glass/water/paint mirror (1 = true to life, 0..2)
 //   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
+//   --grime-look L             Teo soaked, sweaty, dirty or bloodied at once: wet, rain, sweat, dirt, mud, blood, beaten, all
+//   --outfit a,b,c             what Teo wears from his pack (tee, jeans, bomber, trainers)
+//   --tattoo D S               ink on Teo (repeatable): design D (0-8, body::tattooDesigns), spot S (0-9, body::BodySpot)
 //   --novsync                  don't wait for the monitor (shows the real FPS)
 //   --fly                      start with the fly camera instead of on foot
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
@@ -365,6 +370,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-probe                 reflections show only the sky (no scene probe; to compare)
 //   --no-live-stats            don't write bin/logs/live-stats.csv (one line of stats a second while playing)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
+//   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
@@ -563,6 +569,7 @@ struct Options {
     bool clutter = true;               // --no-clutter: no street litter or wind-blown paper
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
+    bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
@@ -658,6 +665,9 @@ struct Options {
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
+    std::string outfit;         // --outfit a,b,c | none: what Teo wears (his pack's garments)
+    std::string grimeLook;      // --grime-look wet|rain|sweat|dirt|mud|blood|beaten|all: show him soaked, sweaty, dirty, bloodied
+    std::vector<std::pair<int, int>> tattoos; // --tattoo DESIGN SPOT (repeatable): ink on him (body::tattooDesigns, body::BodySpot)
     long playerCam = -1;        // from this frame, the fly camera frames Teo (--player-cam)
     float playerCamDistance = 0.6f, playerCamAngle = 0.0f, playerCamHeight = 1.62f, playerCamLook = 1.62f;
     bool ambient = true;        // street life (Ambient.cpp)
@@ -848,6 +858,8 @@ Options parseOptions(int argc, char** argv)
             o.liveStats = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
             o.occlusion = false;
+        } else if (!std::strcmp(argv[i], "--no-clusters")) {
+            o.clusters = false;
         } else if (!std::strcmp(argv[i], "--no-taa")) {
             o.temporalAA = false;
         } else if (!std::strcmp(argv[i], "--no-auto-exposure")) {
@@ -1164,6 +1176,13 @@ Options parseOptions(int argc, char** argv)
             o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--face") && i + 1 < argc) {
             o.faceMood = argv[++i];
+        } else if (!std::strcmp(argv[i], "--outfit") && i + 1 < argc) {
+            o.outfit = argv[++i];
+        } else if (!std::strcmp(argv[i], "--grime-look") && i + 1 < argc) {
+            o.grimeLook = argv[++i];
+        } else if (!std::strcmp(argv[i], "--tattoo") && i + 2 < argc) {
+            const int design = int(std::strtol(argv[++i], nullptr, 10));
+            o.tattoos.push_back({design, int(std::strtol(argv[++i], nullptr, 10))});
         } else if (!std::strcmp(argv[i], "--player-cam") && i + 4 < argc) {
             o.playerCam = std::strtol(argv[++i], nullptr, 10);
             o.playerCamDistance = std::strtof(argv[++i], nullptr);
@@ -1361,6 +1380,7 @@ LoadedWorld makeWorld(uint64_t seed)
                 const int tx = t % tiles, tz = t / tiles;
                 data[size_t(t)] = sandbox::buildSkylineTile(*w.world, tx * kSkylineTileBlocks, tz * kSkylineTileBlocks,
                                                             (tx + 1) * kSkylineTileBlocks - 1, (tz + 1) * kSkylineTileBlocks - 1);
+                redline::buildClusters(data[size_t(t)]); // only the parts of a tile in view get drawn
             }
         };
         std::vector<std::thread> threads;
@@ -1787,9 +1807,105 @@ int run(int argc, char** argv)
     redline::anim::HandGrips playerGrips;
     sandbox::ui::EmoteWheel emoteWheel;
     std::unique_ptr<redline::Mesh> humanMesh;
+    sandbox::CharacterGrime playerGrime;   // rain, sweat, dirt and blood on him (C6)
+    sandbox::TattooMesh playerTattoos;      // his ink, riding on his skin
+    std::unique_ptr<redline::Mesh> tattooMesh;
+    bool playerWasDown = false;
+    bool grimeForced = false;
+    float shelterTimer = 0.0f;
+    bool sheltered = false;
+    // What the weather, the ground and the effort are doing to him this frame.
+    auto grimeInputs = [&](float dt, const glm::vec3& head, const glm::vec3& anchor) {
+        const sandbox::Player& pl = sim.player();
+        const glm::vec3 feet = pl.feet();
+        sandbox::GrimeInputs gi;
+        gi.dt = dt;
+        const sandbox::weather::WeatherHere here = sim.weather().at(head);
+        const sandbox::weather::GroundWater& gw = sim.weather().groundAt(feet);
+        // Under a roof, a bridge, an awning or in a car: no rain on him.
+        shelterTimer -= dt;
+        if (shelterTimer <= 0.0f) {
+            shelterTimer = 0.3f;
+            const redline::physics::RayHit roof =
+                sim.physics().castRay(head + glm::vec3(0.0f, 0.3f, 0.0f), head + glm::vec3(0.0f, 60.0f, 0.0f), true);
+            sheltered = roof.hit || sim.playerCar() != nullptr;
+        }
+        gi.rainRate = sheltered ? 0.0f : std::max(here.rainRate, rain * 12.0f);
+        gi.wind = opt.wind ? opt.windVector : sandbox::windAt(head, environment.time);
+        gi.temperature = here.temperature;
+        gi.sun = sheltered ? 0.0f
+                           : std::clamp(environment.sunDirection.y * 2.0f, 0.0f, 1.0f) * (1.0f - here.cloudCover) *
+                                 std::clamp(environment.sunIntensity / 2.0f, 0.0f, 1.0f);
+        const glm::vec3 vel = pl.velocity();
+        const float speed = glm::length(glm::vec2(vel.x, vel.z));
+        gi.effort = std::clamp((speed - 3.5f) / 3.0f, 0.0f, 1.0f);
+        if (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off)
+            gi.effort = std::max(gi.effort, 0.55f);
+        if (pl.swimming())
+            gi.effort = std::max(gi.effort, 0.5f);
+        if (pl.swimming() || feet.y < sandbox::kWaterLevel + 1.5f)
+            gi.waterLevel = sim.water().heightAt({feet.x, feet.z}, nullptr, 0.0f, false);
+        const bool lying = pl.state() == sandbox::Player::State::Ragdoll || pl.stayDown;
+        gi.lying = lying;
+        if (lying) {
+            const redline::physics::RayHit g = sim.physics().castRay(anchor + glm::vec3(0.0f, 0.5f, 0.0f), anchor - glm::vec3(0.0f, 3.0f, 0.0f), true);
+            gi.groundY = g.hit ? g.point.y : feet.y;
+        } else {
+            gi.groundY = feet.y;
+        }
+        gi.speed = pl.state() == sandbox::Player::State::OnFoot ? speed : 0.0f;
+        gi.groundWet = std::max(gw.wet, std::max(environment.wetness * 0.8f, gw.puddles));
+        // What the ground is: dust off pavements, grass stains, sand, grit.
+        switch (sandbox::stepSurfaceAt(*world.world, feet, sheltered && sim.playerCar() == nullptr && gw.wet <= 0.0f)) {
+        case sandbox::StepSurface::Concrete: gi.groundDirt = 0.25f, gi.groundTint = {0.38f, 0.36f, 0.33f}; break;
+        case sandbox::StepSurface::Wood: gi.groundDirt = 0.08f, gi.groundTint = {0.42f, 0.38f, 0.33f}; break;
+        case sandbox::StepSurface::Gravel: gi.groundDirt = 0.5f, gi.groundTint = {0.44f, 0.4f, 0.35f}; break;
+        case sandbox::StepSurface::Grass: gi.groundDirt = 0.6f, gi.groundTint = {0.3f, 0.31f, 0.17f}; break;
+        case sandbox::StepSurface::Sand: gi.groundDirt = 0.75f, gi.groundTint = {0.7f, 0.6f, 0.44f}; break;
+        default: break;
+        }
+        for (const sandbox::body::Injury& inj : sim.body().injuries())
+            gi.bleeding = gi.bleeding || (inj.kind == sandbox::body::InjuryKind::Bleeding && !inj.treated);
+        // Back on his feet after being wasted: cleaned up at the hospital.
+        if (playerWasDown && !pl.stayDown)
+            playerGrime.clean();
+        playerWasDown = pl.stayDown;
+        return gi;
+    };
+    // His tattoos: the body's (the parlour's work) plus any --tattoo.
+    auto wornTattoos = [&]() {
+        std::vector<sandbox::body::Tattoo> t = sim.body().grooming().tattoos;
+        for (const auto& [design, spot] : opt.tattoos)
+            t.push_back({sandbox::body::BodySpot(std::clamp(spot, 0, int(sandbox::body::BodySpot::Count) - 1)), design});
+        return t;
+    };
+    auto sameTattoos = [](const std::vector<sandbox::body::Tattoo>& a, const std::vector<sandbox::body::Tattoo>& b) {
+        if (a.size() != b.size())
+            return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (a[i].spot != b[i].spot || a[i].design != b[i].design)
+                return false;
+        return true;
+    };
     if (opt.runtimeBody) {
         sandbox::CharacterLook look = sim.playerLook();
         look.pack.clear();
+        sim.setPlayerLook(look);
+    }
+    if (!opt.outfit.empty()) {
+        // --outfit: dress him in these of his pack's garments (e.g. "jeans,trainers": bare-chested).
+        sandbox::CharacterLook look = sim.playerLook();
+        look.outfit.clear();
+        std::string item;
+        for (char c : opt.outfit + ",") {
+            if (c == ',') {
+                if (!item.empty() && item != "none")
+                    look.outfit.push_back(item);
+                item.clear();
+            } else {
+                item += c;
+            }
+        }
         sim.setPlayerLook(look);
     }
     {
@@ -1797,6 +1913,7 @@ int run(int argc, char** argv)
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
                                    &playerClothRig, &playerFaceRig)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
+            playerGrime.bind(humanSkin);
             char msg[128];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
                           humanSkin.bindPose.indices.size() / 3, int(redline::physics::BoneCount));
@@ -1944,6 +2061,7 @@ int run(int argc, char** argv)
     mainHud.demo = opt.hudDemo;
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
+    renderer.clusterCulling = opt.clusters;
     renderer.autoExposure = opt.autoExposure;
     sandbox::CityOccluders cityOccluders;
     if (opt.minimap3d)
@@ -3085,6 +3203,8 @@ int run(int argc, char** argv)
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
             dev.addToggle("STRESS TESTS", "Occlusion culling", "Skips whatever is hidden behind the buildings near you. Turn off to compare.",
                           [&] { return renderer.occlusionCulling; }, [&](bool v) { renderer.occlusionCulling = v; });
+            dev.addToggle("STRESS TESTS", "Cluster culling", "Virtual geometry: big meshes are tested in small pieces, so the parts off screen, facing away or behind buildings aren't drawn. Turn off to compare.",
+                          [&] { return renderer.clusterCulling; }, [&](bool v) { renderer.clusterCulling = v; });
             dev.addToggle("STRESS TESTS", "GPU skinning", "People's bodies bent by their bones on the graphics card. Off = on the CPU, to compare.",
                           [&] { return crowd.gpuSkinning; }, [&](bool v) { crowd.gpuSkinning = v; });
             dev.addToggle("STRESS TESTS", "Live stats file", "A line of stats a second (frame times, GPU passes, draws, people, cars, where you are) to bin/logs/live-stats.csv, readable while the game runs.",
@@ -3161,6 +3281,14 @@ int run(int argc, char** argv)
                 char v[128];
                 std::snprintf(v, sizeof v, "Occlusion: %zu buildings tested against, %zu meshes (%.0fk tris) hidden", rs.occluders,
                               rs.meshesOccluded, double(rs.trianglesOccluded) / 1000.0);
+                out.push_back(v);
+            }
+            if (rs.clustersTested > 0) {
+                char v[160];
+                std::snprintf(v, sizeof v, "Clusters: %zu of %zu drawn in %zu runs (off screen %zu, facing away %zu, hidden %zu), %.0fk tris skipped (+%.0fk shadows)",
+                              rs.clustersDrawn, rs.clustersTested, rs.clusterRanges, rs.clustersOffScreen, rs.clustersBackface,
+                              rs.clustersOccluded, double(rs.clusterTrianglesCulled) / 1000.0,
+                              double(rs.clusterShadowTrianglesCulled) / 1000.0);
                 out.push_back(v);
             }
             if (rs.probeFaces > 0) {
@@ -4962,7 +5090,12 @@ int run(int argc, char** argv)
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
         if (sim.playerCar() || sim.player().state() == sandbox::Player::State::Hidden) {
-            // Behind tinted glass, or down in a dumpster: nothing to draw.
+            // Behind tinted glass, or down in a dumpster: nothing to draw (he dries off and cools down).
+            if (humanMesh) {
+                const glm::vec3 at = bones[redline::physics::Head].at(blend).position;
+                playerGrime.step(grimeInputs(dt, at, at), {}, at);
+                sim.player().hitMarks.clear();
+            }
         } else if (humanMesh) {
             // Skin the body around the pelvis (small numbers keep it precise far from the origin).
             const glm::vec3 anchor = bones[redline::physics::Pelvis].at(blend).position;
@@ -5034,8 +5167,74 @@ int run(int argc, char** argv)
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
             }
+            // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
+            {
+                sandbox::Player& pl = sim.player();
+                for (const sandbox::Player::HitMark& h : pl.hitMarks) {
+                    glm::vec3 at = h.point;
+                    if (glm::dot(at, at) < 1e-6f) {
+                        const int b = std::clamp(h.bone, 0, int(redline::physics::BoneCount) - 1);
+                        const int next = b == redline::physics::Head ? b : std::min(b + 1, int(redline::physics::BoneCount) - 1);
+                        at = glm::mix(bones[size_t(b)].at(blend).position, bones[size_t(next)].at(blend).position, 0.4f);
+                    }
+                    playerGrime.hit(at, h.severity, h.bullet, skinnedVertices, anchor);
+                }
+                pl.hitMarks.clear();
+                playerGrime.step(grimeInputs(dt, headAt, anchor), skinnedVertices, anchor);
+                if (!grimeForced && !opt.grimeLook.empty()) {
+                    // --grime: show the looks at once (screenshots, checks).
+                    grimeForced = true;
+                    const std::string& g = opt.grimeLook;
+                    const bool all = g == "all";
+                    if (g == "wet" || g == "rain" || all)
+                        playerGrime.force(g == "rain" ? 0.55f : 1.0f, 0.0f, 0.0f);
+                    if (g == "sweat" || all)
+                        playerGrime.force(0.0f, 1.0f, 0.0f);
+                    if (g == "dirt" || all)
+                        playerGrime.force(0.0f, 0.0f, 0.55f, {0.36f, 0.3f, 0.22f});
+                    if (g == "mud")
+                        playerGrime.force(0.5f, 0.0f, 0.8f, {0.17f, 0.12f, 0.08f});
+                    if (g == "blood" || g == "beaten" || all) {
+                        const glm::vec3 chestAt = bones[redline::physics::Chest].at(blend).position;
+                        const glm::quat rot = bones[redline::physics::Chest].at(blend).rotation;
+                        playerGrime.hit(chestAt + rot * glm::vec3(0.08f, 0.12f, 0.2f), 0.8f, true, skinnedVertices, anchor);
+                        playerGrime.hit(bones[redline::physics::UpperArmL].at(blend).position + glm::vec3(0.0f, -0.12f, 0.0f), 0.6f,
+                                        true, skinnedVertices, anchor);
+                    }
+                    if (g == "beaten" || all) {
+                        const glm::vec3 head = bones[redline::physics::Head].at(blend).position;
+                        const glm::quat hr = bones[redline::physics::Head].at(blend).rotation;
+                        playerGrime.hit(head + hr * glm::vec3(0.045f, 0.1f, 0.09f), 0.9f, false, skinnedVertices, anchor);
+                    }
+                    // Let the blood run and the bruises come up.
+                    for (int k = 0; k < 600; ++k)
+                        playerGrime.step(sandbox::GrimeInputs{0.25f, 0.0f, glm::vec3(0.0f), 18.0f, 0.0f, -1e9f,
+                                                              g == "sweat" || all ? 1.0f : 0.0f},
+                                         skinnedVertices, anchor);
+                    if (g == "wet" || g == "rain" || all)
+                        playerGrime.force(g == "rain" ? 0.55f : 1.0f, 0.0f, 0.0f);
+                }
+                playerGrime.paint(skinnedVertices);
+            }
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            {
+                const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
+                if (!sameTattoos(worn, playerTattoos.worn)) {
+                    playerTattoos = sandbox::buildTattoos(humanSkin, worn, sandbox::humanTextures().tattoos);
+                    redline::log::info("Teo's tattoos: " + std::to_string(playerTattoos.tattoos) + " of " + std::to_string(worn.size()) +
+                                       " inked, " + std::to_string(playerTattoos.mesh.indices.size() / 3) + " triangles (layer " +
+                                       std::to_string(sandbox::humanTextures().tattoos) + ")");
+                    tattooMesh = playerTattoos.empty()
+                                     ? nullptr
+                                     : std::make_unique<redline::Mesh>(playerTattoos.mesh, redline::MeshUsage::Dynamic);
+                }
+                if (tattooMesh) {
+                    const redline::Bounds tb = sandbox::poseTattoos(playerTattoos, skinnedVertices);
+                    tattooMesh->updateVertices(playerTattoos.mesh.vertices, tb);
+                    instances.push_back({tattooMesh.get(), glm::mat3(1.0f), anchor});
+                }
+            }
         } else {
             for (int b = 0; b < redline::physics::BoneCount; ++b) {
                 const redline::physics::BoneTransform t = bones[size_t(b)].at(blend);
