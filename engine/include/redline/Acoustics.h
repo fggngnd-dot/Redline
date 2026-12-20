@@ -77,6 +77,7 @@ struct Placement {
     float doppler = 1.0f;    // pitch factor
     float gainScale = 1.0f;  // occlusion / obstruction loss (1 = clear)
     float cutoffHz = 20000.0f; // air + occlusion low-pass
+    float send = 0.0f;       // share for the space's reverb: more the farther (and the more hidden) it is
 };
 
 // The direction, delay, Doppler, air and blocking for a sound at `at` moving at `velocity`.

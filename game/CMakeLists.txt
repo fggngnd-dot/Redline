@@ -53,9 +53,13 @@ add_library(RedlineGame STATIC
     src/CarAudio.cpp
     src/WorldAudio.cpp
     src/acoustics/SceneAcoustics.cpp
+    src/music/MusicDirector.cpp
+    src/music/GameMusic.cpp
     src/CarAudio.h
     src/WorldAudio.h
     src/acoustics/SceneAcoustics.h
+    src/music/MusicDirector.h
+    src/music/GameMusic.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -82,6 +86,7 @@ add_library(RedlineGame STATIC
     src/Island.cpp
     src/IslandShape.cpp
     src/coast/CoastFeatures.cpp
+    src/coast/CoastHouses.cpp
     src/Island.h
     src/Landmarks.cpp
     src/buildings/Buildings.cpp
@@ -143,12 +148,17 @@ add_library(RedlineGame STATIC
     src/HairSim.cpp
     src/ClothSim.cpp
     src/FaceSim.cpp
+    src/CharacterGrime.cpp
+    src/Tattoos.cpp
     src/HumanDetail.cpp
     src/Weather.cpp
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
     src/weather/WeatherSystem.cpp
     src/weather/Seasons.cpp
     src/weather/RoadGrip.cpp
+    src/weather/IceMesh.cpp
+    src/weather/LakeIce.cpp
+    src/weather/LakeIceView.cpp
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
@@ -270,6 +280,10 @@ add_library(RedlineGame STATIC
     src/destruction/Convex.cpp
     src/destruction/Convex.h
     src/destruction/Structure.cpp
+    src/destruction/Blast.cpp
+    src/destruction/GlassSystem.cpp
+    src/destruction/GlassView.cpp
+    src/destruction/BlastMarks.cpp
     src/destruction/Structure.h
     src/destruction/DestructionSystem.cpp
     src/destruction/DestructionSystem.h

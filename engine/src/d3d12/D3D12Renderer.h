@@ -78,8 +78,10 @@ public:
     std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) override;
     void setTextures(const TextureSetData& textures) override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
+    void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     uint32_t frameSlot() const { return m_frameIndex; } // which per-frame copy the CPU may write now
     using Renderer::render;
+    void beginFrame() override;
     void render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
                 const CameraView& camera, const Environment& env,
                 glm::ivec2 viewportSize) override;
@@ -148,7 +150,11 @@ private:
 
     // Device setup.
     void createDevice();
-    void createSwapChain(Window& window);
+    void createSwapChain(const Window& window);
+    // DLSS Frame Generation turned on or off: the swap chain is remade with
+    // its plugin loaded or not (loaded, the game draws into Streamline's
+    // buffers; NVIDIA asks for this so "off" costs nothing).
+    void remakeSwapChain(bool frameGen);
     void createRootSignatureAndPipelines();
     // Pipelines go through the on-disk pipeline library (see openPipelineLibrary).
     void openPipelineLibrary();
@@ -252,6 +258,12 @@ private:
     bool m_postAtDisplay = false; // the targets above are made for DLSS (m_composite at the window's size, UAV)
     bool m_dlssFailed = false;    // DLSS failed this session: back to TAA
     uint32_t m_postW = 0, m_postH = 0; // size of m_composite and the passes after it
+    // Frame Generation's inputs besides depth and motion: the picture before
+    // the HUD (copied from the back buffer) and the HUD's opacity.
+    Texture m_hudless, m_uiAlpha;
+    bool m_frameGenTargets = false; // made for the swap chain as it is (plugin loaded)
+    int m_frameGenCooldown = 0;     // frames to keep it paused after a resize
+    ComPtr<IDXGIFactory2> m_presentFactory; // the factory swap chains are made from (Streamline's proxy when loaded)
     std::array<Texture, kBloomLevels> m_bloom;
     uint32_t m_bloomCount = 0;
     Texture m_shadowMap;    // one array slice per cascade
@@ -288,9 +300,16 @@ private:
     std::vector<std::pair<float, uint32_t>> m_rtPicked;          // Shader Model 6 (DXC) when possible, else 5.0 (FXC)
     std::string shaderCompilerName() const;
     void writeOverlayView();
-    void drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target);
+    void drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target, Texture* uiAlpha = nullptr);
+    // Copies a texture into a new read-back buffer (photos, screenshots).
+    ComPtr<ID3D12Resource> copyToReadback(ID3D12GraphicsCommandList* cl, Texture& source,
+                                          D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint);
     ComPtr<ID3D12PipelineState> m_overlayPso;
+    ComPtr<ID3D12PipelineState> m_overlayUiPso; // Frame Generation: also writes the HUD's opacity (second target)
     ComPtr<ID3D12Resource> m_overlayTexture;
+    ComPtr<ID3D12Resource> m_pictureTexture; // setOverlayPictures (1x1 white from the start)
+    void uploadOverlayTexture(ComPtr<ID3D12Resource>& texture, uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba,
+                              const char* what);
     int m_allocatedShadowSize = 0;
     uint32_t m_width = 0, m_height = 0;               // render size (every scene target)
     uint32_t m_displayW = 0, m_displayH = 0;          // window size (back buffers)
