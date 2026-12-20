@@ -27,6 +27,7 @@
 #include <cmath>
 #include <glm/glm.hpp>
 #include <redline/MeshBuilder.h>
+#include "coast/CoastHouses.h"
 
 using redline::Material;
 using redline::MeshBuilder;
@@ -569,6 +570,7 @@ Massing massingFor(const Lot& lot, float baseY, float density)
     m.floors = 1 + rng.range(1, 3) + int(std::pow(tall, 2.2f) * 45.0f * density * density);
     if (density > 0.55f && rng.chance(0.04f)) m.floors += rng.range(10, 25);
     if (lot.shop != ShopKind::None) m.floors = std::max(m.floors, 2);
+    if (lot.lowRise) m.floors = std::min(m.floors, 3);
     m.height = kGroundH + float(m.floors - 1) * kFloorH + 0.6f;
     const float footprint = std::min(lot.x1 - lot.x0, lot.z1 - lot.z0);
     m.glass = m.floors >= 14 && rng.chance(0.55f);
@@ -1425,7 +1427,7 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
         }
         return;
     }
-    if (b.density < 0.3f && !far) // suburbs: grass between the houses
+    if (b.density < 0.3f && !far && b.coastTown == CoastTown::None) // suburbs: grass between the houses (island towns lay their own yards)
         mb.quadXZ(ix0, iz0, ix1, iz1, k + 0.02f, vary(props, kGrass, 0.1f), Material::Foliage);
     mb.texture = -1;
     for (const Lot& lot : b.lots) {
@@ -1433,7 +1435,9 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
             continue; // hand-built (places/, power/), added elsewhere
         if (lotRemoved(lot.seed))
             continue; // blown up or fallen down: destruction/ draws what's left
-        if (lot.house)
+        if (lot.house && b.coastTown != CoastTown::None)
+            coast::coastHouse(mb, b, lot, k, far);
+        else if (lot.house)
             house(mb, lot, k, far);
         else if (isYardLot(b, lot))
             industrialYard(mb, b, lot, k, far, g_buildingCollision);

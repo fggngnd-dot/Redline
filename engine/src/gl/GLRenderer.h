@@ -19,7 +19,9 @@ public:
     GLMesh(const MeshData& data, MeshUsage usage);
     ~GLMesh() override;
     // `count` copies, their records starting at `first` in the instance buffer.
-    void draw(GLuint instanceBuffer, uint32_t first, uint32_t count) const;
+    // With `ranges` (clusters, one copy): only those runs of the index buffer.
+    void draw(GLuint instanceBuffer, uint32_t first, uint32_t count, const IndexRange* ranges = nullptr,
+              uint32_t rangeCount = 0) const;
     void updateVertices(const Vertex* vertices, size_t count) override;
 
 private:

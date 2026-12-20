@@ -1,4 +1,5 @@
 #include "redline/WorldStreamer.h"
+#include "redline/Clusters.h"
 #include "redline/Profiler.h"
 #include "redline/Log.h"
 
@@ -177,6 +178,9 @@ void WorldStreamer::workerLoop()
         const int split = size_t(job.layer) < m_settings.layerSplit.size() ? m_settings.layerSplit[size_t(job.layer)] : 1;
         const double mb = double(data.vertices.size() * sizeof(GpuVertex) + data.indices.size() * sizeof(uint32_t)) / (1024.0 * 1024.0);
         result.parts = splitMesh(std::move(data), split, m_settings.chunkSize);
+        if (m_settings.clusters)
+            for (MeshData& part : result.parts)
+                buildClusters(part);
         const double ms = msSince(buildStart);
 
         std::lock_guard lock(m_mutex);

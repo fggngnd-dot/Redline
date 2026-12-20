@@ -217,6 +217,9 @@ public:
         return since >= 0.0f && since < kWakeFade ? 1.0f - since / kWakeFade : 0.0f;
     }
     bool busted() const { return m_bustedTimer > 0.0f; }
+    // Seconds since the player last fired or swung (heard by the city), and since they were last hurt (the score, music/).
+    float sincePlayerShot() const { return m_time - m_lastShot; }
+    float sinceHurt() const { return m_time - m_lastHurt; }
     // Traffic tickets written and bail set since the last call (dollars): the game takes
     // them out of the wallet and tells the record what it couldn't pay (services().record().paid()).
     int takeTickets() { return std::exchange(m_ticketsDue, 0); }

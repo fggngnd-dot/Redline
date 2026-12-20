@@ -65,6 +65,9 @@ void Bench::frame(const redline::RenderStats& stats, size_t submitted)
     m_occluded += double(stats.meshesOccluded);
     m_occludedTriangles += double(stats.trianglesOccluded);
     m_occluders += double(stats.occluders);
+    m_clusterTriangles += double(stats.clusterTrianglesCulled);
+    m_clusterShadowTriangles += double(stats.clusterShadowTrianglesCulled);
+    m_clusterRanges += double(stats.clusterRanges);
     m_probeTriangles += double(stats.probeTriangles);
     m_probeFaces += double(stats.probeFaces);
     m_submitted += double(submitted);
@@ -128,6 +131,9 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
     out += line;
     std::snprintf(line, sizeof line, "Occlusion culling: %.0f buildings as occluders, %.0f meshes hidden (%.0fk triangles not drawn)\n",
                   m_occluders / s, m_occluded / s, m_occludedTriangles / s / 1000.0);
+    out += line;
+    std::snprintf(line, sizeof line, "Cluster culling: %.0fk triangles not drawn (+ %.0fk in the shadow maps), %.0f cluster draw runs\n",
+                  m_clusterTriangles / s / 1000.0, m_clusterShadowTriangles / s / 1000.0, m_clusterRanges / s);
     out += line;
     std::snprintf(line, sizeof line, "Reflection probe: %.1f faces a frame, %.0fk triangles\n", m_probeFaces / s, m_probeTriangles / s / 1000.0);
     out += line;
