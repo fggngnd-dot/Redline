@@ -194,6 +194,10 @@ target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)
 # left, and games going bad: sore losers, robbers, the police, caught cheats.
 add_executable(RedlineDiceChecks DiceChecks.cpp)
 target_link_libraries(RedlineDiceChecks PRIVATE RedlineGame)
+# Valuables (GemProject): the catalogue of gems and loot at real sizes and masses, the
+# loot physics (bars, coins, stones, notes that flutter, chains that drape), the haul.
+add_executable(RedlineValuablesChecks ValuablesChecks.cpp)
+target_link_libraries(RedlineValuablesChecks PRIVATE RedlineGame)
 # The State of Kaskaw's shape: the coast, the keys, barrier islands and lake islands.
 add_executable(RedlineIslandChecks IslandChecks.cpp)
 target_link_libraries(RedlineIslandChecks PRIVATE RedlineGame)
