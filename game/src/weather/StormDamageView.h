@@ -10,6 +10,7 @@
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
 
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -41,6 +42,13 @@ public:
     void drawLightning(const StormDamage& damage, const glm::vec3& viewPos, float frameDt,
                        std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights) const;
     size_t boltSegments() const { return m_boltSegments; }
+    // Hail (SD3): stones falling round the camera at their terminal speed, bouncing, and lying
+    // white on the ground (building up while it hails, melting after). `hail` = the biggest
+    // stones falling here (mm), `air` C, `ground(x, z)` the ground height.
+    void drawHail(float hail, float air, const glm::vec3& viewPos, float dt, const std::function<float(glm::vec2)>& ground,
+                  std::vector<redline::MeshInstance>& out);
+    float hailCover() const { return m_hailCover; }
+    void setHailCover(float cover, float maxD) { m_hailCover = cover, m_hailMaxD = maxD; }
 
     // The rotation that tips something standing on its origin over by `angle` toward `dir`.
     static glm::mat3 tipOver(glm::vec2 dir, float angle);
@@ -81,6 +89,8 @@ private:
     std::unique_ptr<redline::Mesh> m_funnelPuff, m_debrisPuff, m_wallPuff, m_board, m_boltSeg, m_firePuff, m_smokePuff;
     mutable std::unordered_map<uint32_t, BoltPath> m_boltPaths;
     mutable size_t m_boltSegments = 0;
+    std::unique_ptr<redline::Mesh> m_hailStone;
+    float m_hailCover = 0.0f, m_hailClock = 0.0f, m_hailMaxD = 0.0f;
     uint32_t m_seed = 7;
 };
 

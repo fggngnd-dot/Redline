@@ -303,6 +303,9 @@ recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
 | weather/phone_alert | [Emergency Alert Tone.wav](https://freesound.org/people/deleted_user_8803593/sounds/490001/) | deleted_user_8803593 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/tornado_rush | [Hail and small tornado](https://freesound.org/people/SoundLover16/sounds/331129/) | SoundLover16 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | weather/tornado_roar | [Cargo Train](https://freesound.org/people/Julian_Eftei/sounds/830061/) | Julian_Eftei | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_car | [Hail Storm.wav](https://freesound.org/people/AinzOoalGown041/sounds/594271/) | AinzOoalGown041 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_ground | [Hail Storm](https://freesound.org/people/codgold2/sounds/851610/) | codgold2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_window | [Heavy rain and hail spring storm hitting window.wav](https://freesound.org/people/nickmaysoundmusic/sounds/516087/) | nickmaysoundmusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/outboard | [River boat with outboard engine (at a constant speed)](https://freesound.org/people/nomadas/sounds/690161/) | nomadas | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/outboard_onboard | [outboard motor boat onboard high speed.flac](https://freesound.org/people/kyles/sounds/637744/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/idle | [fishing boat idle rumbly engine and wood flopping on left India.flac](https://freesound.org/people/kyles/sounds/451396/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

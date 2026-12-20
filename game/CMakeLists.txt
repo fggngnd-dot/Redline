@@ -167,6 +167,7 @@ add_library(RedlineGame STATIC
     src/weather/StormDamageView.cpp
     src/weather/Tornadoes.cpp
     src/weather/Lightning.cpp
+    src/weather/Hail.cpp
     src/weather/WeatherSystem.h
     src/water/BoatHull.cpp
     src/water/BoatHull.h

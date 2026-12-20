@@ -32,6 +32,7 @@
 #include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
 #include "weather/StormDamage.h"
+#include "weather/Hail.h"
 #include "water/Boats.h"
 #include "water/WaterSystem.h"
 #include <redline/physics/CollisionStreamer.h>
@@ -453,10 +454,17 @@ private:
     uint32_t m_stormOutages = 0;
     float m_stormShock = 0.0f;
     std::vector<weather::TornadoEvent> m_tornadoEvents;
+    // Hail (SD3): stones owed to each car (fractions), the cars whose dents changed, the top of each car model.
+    std::unordered_map<uint32_t, float> m_hailAcc;
+    std::unordered_set<uint32_t> m_hailDirty;
+    std::vector<weather::CarTop> m_carTops;
+    float m_hailFlush = 0.0f, m_hailOnMe = 0.0f, m_hailShockIn = 0.0f;
+    uint32_t m_hailRng = 0x4A11u;
     std::unordered_map<uint32_t, float> m_tornadoKnocked; // pedestrian id -> game time knocked down by the wind
     float m_tornadoShockIn = 0.0f, m_tornadoHurt = 0.0f;
     void stepTornadoes();
     void stepLightning();
+    void stepHail();
     // Rounds that hit boats (holes), and what the player's boat is doing about it (water milestone 4).
     void stepBoatDamage();
     // Winter S2: the road under every car's tyres (wet, snow, slush, black

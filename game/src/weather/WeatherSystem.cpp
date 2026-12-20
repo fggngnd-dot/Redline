@@ -1031,7 +1031,7 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
         return;
     const glm::vec2 d = p - c.pos;
     const glm::vec2 move = glm::length(c.vel) > 0.01f ? glm::normalize(c.vel) : glm::vec2(1.0f, 0.0f);
-    float cover = 0.0f, rain = 0.0f, sev = 0.0f, gust = 0.0f, tower = 0.0f, flat = 0.0f;
+    float cover = 0.0f, rain = 0.0f, sev = 0.0f, gust = 0.0f, tower = 0.0f, flat = 0.0f, hail = 0.0f;
     glm::vec2 outflow{0.0f};
     // Rain falls in streaks and blobs, not a smooth disc: a pattern carried with the cell.
     const float lumpy = 0.65f + 0.7f * noise2((p - c.pos) / 900.0f + glm::vec2(float(c.id % 97), 3.0f), c.id);
@@ -1123,6 +1123,13 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
             const float hook = std::exp(-((ud - ringR) / ringW) * ((ud - ringR) / ringW)) * wrap;
             const float main = std::exp(-(cd / (0.45f * r)) * (cd / (0.45f * r)));
             rain = c.peakRain * rainStage * s * (std::max(main * (1.0f - 0.97f * base), 0.25f * hook)) * lumpy;
+            // Hail falls in the heart of the core, right by the updraft that grew it: quarter to
+            // golf-ball size in most supercells, baseballs (70 mm) in the most severe.
+            const float sevN = std::clamp((c.severity - 0.6f) / 0.4f, 0.0f, 1.0f);
+            hail = (19.0f + 51.0f * sevN) * smooth(0.45f, 0.85f, main) * (1.0f - base) * rainStage * s;
+        } else if (c.kind == CellKind::Thunderstorm && c.severity > 0.7f) {
+            // A strong ordinary storm: pea to marble hail in its core.
+            hail = (6.0f + 45.0f * (c.severity - 0.7f)) * smooth(0.6f, 0.9f, std::exp(-(dist / (0.3f * r)) * (dist / (0.3f * r)))) * rainStage * s;
         }
         sev = c.severity * s * smooth(1.6f * r, 0.5f * r, dist);
         // The anvil: high flat cloud spreading downwind (and the light rain under it as the storm dies).
@@ -1153,6 +1160,7 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
     w.stratus = std::max(w.stratus, flat);
     w.towering = std::max(w.towering, tower);
     w.rainRate += rain;
+    w.hail = std::max(w.hail, cold < 0.05f ? 0.0f : hail);
     rainCore = std::max(rainCore, rain);
     w.severity = std::max(w.severity, std::clamp(sev, 0.0f, 1.0f));
     if (c.kind == CellKind::Supercell)
@@ -1241,6 +1249,8 @@ WeatherHere WeatherSystem::at(glm::vec3 p3) const
     w.wind += w.stormWind * (0.85f + 0.3f * g);
     w.wind *= 1.0f + 0.004f * std::max(p3.y - 20.0f, 0.0f); // more up high (rooftops, peaks)
     w.stormWind = glm::vec3(0.0f);
+    if (hailOverride >= 0.0f) // the dev menu's / --hail's hail, whatever the storms say
+        w.hail = hailOverride;
     return w;
 }
 

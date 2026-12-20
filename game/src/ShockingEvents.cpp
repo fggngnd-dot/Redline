@@ -34,6 +34,8 @@ const ShockInfo kShocks[] = {
      {"Is that a tornado?!", "Get inside! Get inside now!", "It's coming this way!", "Oh my God, look at it!"}},
     {"a lightning strike", 7, 250.0f, 8.0f, {0, 0.4f, 0.6f, 0.3f, 1.2f, 0, 2.5f, 3.0f},
      {"Jesus! That was close!", "Did you see where it hit?", "Get inside, get inside!", "My ears are ringing..."}},
+    {"hail", 6, 120.0f, 6.0f, {0, 0.2f, 0.3f, 0.8f, 1.0f, 0, 1.0f, 6.0f},
+     {"Ow! Ow! Get under something!", "My car! My car!", "Those are golf balls!", "Get inside!"}},
 };
 static_assert(sizeof(kShocks) / sizeof(kShocks[0]) == size_t(Shock::Count));
 

@@ -313,6 +313,7 @@ bool writeRadioDemo(const std::string& path)
 //   --fell-tree FRAME          storm damage: at FRAME the nearest tree to the player comes down (lands at once)
 //   --fell-pole FRAME          storm damage: at FRAME the nearest utility pole comes down with its wires (lands at once)
 //   --tornado X Z EF [SECS]    a tornado (EF 0-5) touches down at world X Z under a supercell, warned for, lasting SECS
+//   --hail MM                  hail of MM mm (19 quarters, 44 golf balls, 70 baseballs) everywhere, whatever the weather
 //   --strike X Z [KA]          a lightning flash comes down at world X Z (peak current KA, default rolled): it finds the
 //                              tallest thing in reach; with --screenshot-at it strikes the frame before the first shot
 //                              (default: as long as its rating's track), moving east-north-east
@@ -557,6 +558,7 @@ struct Options {
     bool tornado = false;      // --tornado X Z EF [SECS]
     float tornadoAt[4] = {0.0f, 0.0f, 2.0f, -1.0f};
     bool strike = false;       // --strike X Z [KA]
+    float hail = -1.0f;        // --hail MM
     float strikeAt[3] = {0.0f, 0.0f, -1.0f};
     bool sirens = false;       // --sirens
     float gustAt[4] = {0.0f, 0.0f, 45.0f, 220.0f};
@@ -1169,6 +1171,8 @@ Options parseOptions(int argc, char** argv)
             o.tornadoAt[2] = std::strtof(argv[++i], nullptr);
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.tornadoAt[3] = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--hail") && i + 1 < argc) {
+            o.hail = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--strike") && i + 2 < argc) {
             o.strike = true;
             o.strikeAt[0] = std::strtof(argv[++i], nullptr);
@@ -2991,6 +2995,16 @@ int run(int argc, char** argv)
                               sim.weather().spawnSupercellOver(at, 0.95f, glm::vec2(13.0f, -4.0f));
                               sim.stormDamage().tornadoes().spawn(at, 2, glm::vec2(13.0f, -4.0f), true);
                               frontEnd.dev().notify("Tornado on the ground: EF2, 700 m west");
+                          });
+            dev.addChoice("WORLD", "Hail", "Hail everywhere, whatever the weather: cars dent, windscreens crack, people run for cover.",
+                          {"The storms decide", "Peas (10 mm)", "Quarters (25 mm)", "Golf balls (44 mm)", "Baseballs (70 mm)"},
+                          [&] {
+                              const float h = sim.weather().hailOverride;
+                              return h < 0.0f ? 0 : h < 15.0f ? 1 : h < 35.0f ? 2 : h < 60.0f ? 3 : 4;
+                          },
+                          [&](int v) {
+                              static const float sizes[] = {-1.0f, 10.0f, 25.0f, 44.0f, 70.0f};
+                              sim.weather().hailOverride = sizes[std::clamp(v, 0, 4)];
                           });
             dev.addButton("WORLD", "Lightning strikes near me",
                           "A ground flash comes down 40-150 m away: it takes the tallest thing in reach (a tree, a pole, a roof, "
@@ -4902,6 +4916,11 @@ int run(int argc, char** argv)
                           s.split ? ", split it" : "", s.transformer ? ", blew the transformer" : "");
             redline::log::info(msg);
         }
+        if (frame == 0 && opt.hail >= 0.0f) {
+            sim.weather().hailOverride = opt.hail;
+            if (!opt.screenshots.empty())
+                stormView.setHailCover(0.55f, opt.hail); // screenshots: it's been hailing a while
+        }
         if (frame == 0 && opt.sirens)
             sim.stormDamage().tornadoes().soundSirens(-1, sandbox::weather::TornadoSystem::kSirenSeconds, true);
         if (frame == opt.fellTreeAt || frame == opt.fellPoleAt) {
@@ -5972,6 +5991,33 @@ int run(int argc, char** argv)
             stormView.draw(sim.stormDamage(), trees.library(), viewPos, instances, &renderer.localLights);
             stormView.drawTornadoes(sim.stormDamage().tornadoes(), viewPos, sim.weather().at(viewPos).cloudBase, instances);
             stormView.drawLightning(sim.stormDamage(), viewPos, dt, instances, &renderer.localLights);
+            {
+                // Hail round the camera. The ground it lands on: the terrain, up on the kerb inside a city block.
+                const sandbox::World& W = *world.world;
+                static std::unordered_map<uint64_t, glm::vec4> blockRects; // inner rect of urban blocks (x0, z0, x1, z1)
+                if (blockRects.size() > 256)
+                    blockRects.clear();
+                const auto hailGround = [&](glm::vec2 p) {
+                    float h = W.groundHeight(p);
+                    const int bx = W.blockX(p.x), bz = W.blockZ(p.y);
+                    const uint64_t key = (uint64_t(uint32_t(bx)) << 32) | uint32_t(bz);
+                    auto it = blockRects.find(key);
+                    if (it == blockRects.end()) {
+                        glm::vec4 r(1e9f, 1e9f, -1e9f, -1e9f);
+                        if (W.blockKind(bx, bz) == sandbox::BlockKind::Urban) {
+                            const sandbox::BlockPlan plan = W.planBlock(bx, bz);
+                            r = glm::vec4(plan.x0, plan.z0, plan.x1, plan.z1);
+                        }
+                        it = blockRects.emplace(key, r).first;
+                    }
+                    const glm::vec4& r = it->second;
+                    if (p.x > r.x && p.x < r.z && p.y > r.y && p.y < r.w)
+                        h += W.settings().kerbHeight;
+                    return h;
+                };
+                const sandbox::weather::WeatherHere hereWx = sim.weather().at(viewPos);
+                stormView.drawHail(hereWx.hail, hereWx.temperature, viewPos, paused ? 0.0f : dt, hailGround, instances);
+            }
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
             undergrowth.draw(viewPos, instances, environment.time, forcedWind);

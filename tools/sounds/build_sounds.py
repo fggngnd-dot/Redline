@@ -170,6 +170,9 @@ SOUNDS = [
     ('weather/phone_alert', 'hit', [T(490001, 0.0, 5.1)]),
     ('weather/tornado_rush', 'loop', [T(331129, 1121.5, 1135.5)]),
     ('weather/tornado_roar', 'loop', [T(830061, 6.0, 40.0)]),
+    ('weather/hail_car', 'loop', [T(594271, 6.0, 42.0)]),      # hail on a car's roof and windscreen (wipers going)
+    ('weather/hail_ground', 'loop', [T(851610, 38.0, 68.0)]),  # a hailstorm outside: stones on roofs, cars, the street
+    ('weather/hail_window', 'loop', [T(516087, 8.0, 34.0)]),   # rain and hail against a window (heard indoors)
     ('weather/thunder_near', 'thunder', [T(572432, 1.5, 15.0), T(572432, 92.5, 110.0), T(796529, 33.5, 47.0),
                                          T(796529, 47.5, 60.0), T(376828, 89.5, 104.0), T(376828, 103.5, 118.0)]),
     ('weather/thunder_far', 'thunder', [T(572432, 69.5, 84.0), T(572432, 116.5, 130.0), T(572432, 167.5, 182.0),

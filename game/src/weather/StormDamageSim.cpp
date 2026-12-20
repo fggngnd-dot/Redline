@@ -10,6 +10,7 @@
 #include "ShockingEvents.h"
 #include "body/Body.h"
 #include "weather/StormDamage.h"
+#include "weather/Hail.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
@@ -138,6 +139,7 @@ void Simulation::stepStormDamage()
         m_stormEvents.erase(m_stormEvents.begin(), m_stormEvents.end() - 256);
     stepTornadoes();
     stepLightning();
+    stepHail();
 }
 
 void Simulation::stepTornadoes()
@@ -351,6 +353,110 @@ void Simulation::stepLightning()
                 m_player->knockDown(glm::vec3(m_player->feet().x - s.ground.x, 1.5f, m_player->feet().z - s.ground.z) * 0.3f);
                 if (!godMode)
                     changeHealth(-15.0f);
+            }
+        }
+    }
+}
+
+// Hail (SD3): stones denting the cars out in it (a few times a second on a car in golf
+// balls), breaking windscreens, hurting people caught in the open.
+void Simulation::stepHail()
+{
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const float hereHail = m_weather->at(me).hail;
+    m_hailShockIn -= kStep;
+    if (hereHail < 5.0f && m_hailAcc.empty())
+        return;
+    // People run for cover from anything bigger than marbles.
+    if (hereHail >= 15.0f && m_hailShockIn <= 0.0f) {
+        m_hailShockIn = 2.0f;
+        m_peds->shock(Shock::Hail, me, 0x7C000000u | uint32_t(m_time));
+    }
+    uint32_t& rng = m_hailRng;
+    const auto unit = [&] {
+        rng = rng * 1664525u + 1013904223u;
+        return float(rng >> 8) * (1.0f / 16777216.0f);
+    };
+    // The cars: only round the player (the rest are out of sight).
+    for (const auto& carPtr : m_cars->cars()) {
+        if (!carPtr)
+            continue;
+        Car& car = *carPtr;
+        if (glm::length(car.current.position - me) > 180.0f)
+            continue;
+        const float maxD = m_weather->at(car.current.position).hail;
+        if (maxD < 15.0f)
+            continue;
+        if (car.model < 0 || size_t(car.model) >= m_carModels.size())
+            continue;
+        if (m_carTops.size() < m_carModels.size())
+            m_carTops.resize(m_carModels.size());
+        weather::CarTop& top = m_carTops[size_t(car.model)];
+        if (!top.valid())
+            top = weather::carTopOf(m_carModels[size_t(car.model)].body);
+        if (!top.valid())
+            continue;
+        const float area = (top.max.x - top.min.x) * (top.max.y - top.min.y) * 0.8f;
+        float& acc = m_hailAcc[car.id];
+        acc += weather::hailFallPerM2s(maxD) * area * kStep;
+        bool changed = false;
+        while (acc >= 1.0f) {
+            acc -= 1.0f;
+            const float d = weather::hailStoneSize(maxD, unit());
+            const float e = weather::hailEnergy(d);
+            glm::vec3 p;
+            bool glass = false;
+            if (!weather::carTopPoint(top, unit(), unit(), p, glass))
+                continue;
+            Dent dent;
+            dent.point = p;
+            dent.direction = glm::vec3(0.0f, -1.0f, 0.0f);
+            dent.radius = std::max(0.02f, d * 0.0009f);
+            dent.depth = weather::hailDentDepth(e);
+            if (glass) {
+                dent.depth = 0.0f;
+                if (unit() < weather::hailGlassBreak(e))
+                    dent.shatter = 0.05f + d * 0.002f; // a star crack round the hit (laminated: it holds)
+            }
+            if ((dent.depth <= 0.0f && dent.shatter <= 0.0f) || car.dents.size() >= 36) // (leave room for bullets and crashes)
+                continue;
+            car.dents.push_back(dent);
+            car.damage = std::min(1.0f, car.damage + dent.depth * 0.5f);
+            changed = true;
+        }
+        // The body mesh is rebuilt from the dents: once a second is plenty.
+        if (changed)
+            m_hailDirty.insert(car.id);
+    }
+    if (m_hailAcc.size() > 256)
+        m_hailAcc.clear();
+    m_hailFlush -= kStep;
+    if (m_hailFlush <= 0.0f) {
+        m_hailFlush = 1.0f;
+        if (!m_hailDirty.empty())
+            for (const auto& c : m_cars->cars())
+                if (c && m_hailDirty.count(c->id))
+                    ++c->damageVersion;
+        m_hailDirty.clear();
+    }
+    // The player out in it: every stone to the head and shoulders hurts; golf balls knock you about.
+    if (!m_playerCar && m_player->state() == Player::State::OnFoot && hereHail >= 15.0f) {
+        const glm::vec3 head = m_player->feet() + glm::vec3(0.0f, 1.9f, 0.0f);
+        const bool covered = m_physics->castRay(head, head + glm::vec3(0.0f, 30.0f, 0.0f), false).hit;
+        if (!covered) {
+            m_hailOnMe += weather::hailFallPerM2s(hereHail) * 0.15f * kStep;
+            while (m_hailOnMe >= 1.0f) {
+                m_hailOnMe -= 1.0f;
+                const float e = weather::hailEnergy(weather::hailStoneSize(hereHail, unit()));
+                if (!godMode && e > 0.3f)
+                    changeHealth(-std::min(e * 2.5f, 30.0f));
+                if (e > 6.0f) {
+                    motion::Hit hit;
+                    hit.kind = motion::Hit::Kind::Blast;
+                    hit.bone = Head;
+                    hit.impulse = glm::vec3(0.0f, -e * 0.3f, 0.0f);
+                    m_player->stagger(hit);
+                }
             }
         }
     }

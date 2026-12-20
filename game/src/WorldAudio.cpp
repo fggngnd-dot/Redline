@@ -458,6 +458,9 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_rainLeaves = loop("weather/rain_leaves", 5.0f);
         m_rainRoof = loop("weather/rain_roof", 1.0f);
         m_rainWindow = loop("weather/rain_window", 3.0f);
+        m_hailCar = loop("weather/hail_car", 2.0f);
+        m_hailGround = loop("weather/hail_ground", 7.0f);
+        m_hailWindow = loop("weather/hail_window", 4.0f);
         m_stormWind = loop("weather/wind_storm", 9.0f);
         m_twSirenNear = loop("weather/siren_near", 0.0f);
         m_twSirenFar = loop("weather/siren_far", 11.0f);
@@ -510,7 +513,7 @@ WorldAudio::~WorldAudio()
     if (m_jetFire)
         m_device.remove(m_jetFire.get());
     for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm, &m_siteBed, &m_excavator, &m_framing, &m_rainLight, &m_rainHeavy,
-                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_stormWind, &m_twSirenNear, &m_twSirenFar, &m_tornadoRush, &m_tornadoRoar})
+                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_hailCar, &m_hailGround, &m_hailWindow, &m_stormWind, &m_twSirenNear, &m_twSirenFar, &m_tornadoRush, &m_tornadoRoar})
         if (*v)
             m_device.remove(v->get());
 }
@@ -918,6 +921,15 @@ void WorldAudio::weatherSounds(const Simulation& sim, const glm::vec3& listener,
     set(m_rainLeaves, smooth(0.5f, 12.0f, rate) * trees * 0.8f * outside, 20000.0f);
     set(m_rainRoof, inCar ? smooth(0.3f, 25.0f, rate) * 1.1f : 0.0f, 20000.0f);
     set(m_rainWindow, indoors ? smooth(0.3f, 25.0f, rate) * 0.8f : 0.0f, 20000.0f);
+    // Hail: a roar on the roof in a car (louder and sharper the bigger the stones), a clatter all
+    // round outside, rattling the glass indoors.
+    const float hail = smooth(4.0f, 30.0f, here.hail);
+    set(m_hailCar, inCar ? hail * 1.25f : 0.0f, 20000.0f);
+    set(m_hailGround, hail * 1.1f * (outside + 0.3f * (1.0f - outside)) * through, cutoff);
+    set(m_hailWindow, indoors ? hail * 1.0f : 0.0f, 20000.0f);
+    for (const auto* v : {&m_hailCar, &m_hailGround, &m_hailWindow})
+        if (*v)
+            (*v)->pitch = 0.9f + 0.2f * smooth(10.0f, 50.0f, here.hail);
     set(m_stormWind, smooth(8.0f, 24.0f, wind) * (0.9f + 0.4f * here.gustFront) * through, cutoff);
     tornadoSounds(sim, listener, right, through, cutoff);
     // Thunder: each flash's crack and roll reaches us at the speed of sound.

@@ -1,4 +1,5 @@
 #include "weather/StormDamageView.h"
+#include "weather/Hail.h"
 
 #include "Foliage.h"
 #include "PowerLines.h"
@@ -210,6 +211,11 @@ StormDamageView::StormDamageView()
         MeshBuilder mb;
         mb.box(glm::vec3(-0.5f, 0.0f, -0.5f), glm::vec3(0.5f, 1.0f, 0.5f), {0.78f, 0.84f, 1.0f}, Material::Emissive, true);
         m_boltSeg = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb; // a hailstone: clear-to-milky ice, a bit lumpy (a unit ball; scaled to its size)
+        mb.ellipsoid(glm::vec3(0.0f), glm::vec3(0.5f, 0.46f, 0.5f), {0.86f, 0.89f, 0.92f}, Material::Plain, 6, 4);
+        m_hailStone = std::make_unique<redline::Mesh>(mb.data());
     }
     {
         MeshBuilder mb; // flames (colour from the shader's fire flag) and grey-brown wood smoke
@@ -651,6 +657,86 @@ void StormDamageView::drawLightning(const StormDamage& damage, const glm::vec3& 
                 }
             }
         }
+    }
+}
+
+} // namespace sandbox::weather
+
+namespace sandbox::weather {
+
+void StormDamageView::drawHail(float hail, float air, const glm::vec3& viewPos, float dt,
+                               const std::function<float(glm::vec2)>& ground, std::vector<redline::MeshInstance>& out)
+{
+    m_hailClock += dt;
+    // Lying hail: builds toward a white carpet in a few minutes of big hail, melts in some
+    // minutes after (faster the warmer it is: summer hail is gone in ten).
+    if (hail > 3.0f)
+        m_hailCover = std::min(1.0f, m_hailCover + dt * hailFallPerM2s(hail) * 0.02f * (hail / 20.0f));
+    m_hailCover = std::max(0.0f, m_hailCover - dt * std::max(air, 1.0f) / 9000.0f);
+    if (hail > 3.0f)
+        m_hailMaxD = std::max(m_hailMaxD * (1.0f - dt * 0.01f), hail);
+    if (m_hailCover <= 0.0f)
+        m_hailMaxD = 0.0f;
+    const auto hash = [](uint32_t x) {
+        x ^= x >> 16;
+        x *= 0x7feb352dU;
+        x ^= x >> 15;
+        x *= 0x846ca68bU;
+        x ^= x >> 16;
+        return float(x >> 8) * (1.0f / 16777216.0f);
+    };
+    // Falling: stones on a grid of 0.5 m cells round the camera, each cell's stone on its own
+    // clock, falling from 25 m at its terminal speed and bouncing once off the ground.
+    if (hail > 3.0f) {
+        const float cell = 0.9f;
+        const int half = 22; // 40 m square
+        const float rate = hailFallPerM2s(hail) * cell * cell; // stones a second per cell
+        const float drop = 25.0f;
+        const int cx = int(std::floor(viewPos.x / cell)), cz = int(std::floor(viewPos.z / cell));
+        int drawn = 0;
+        for (int dz = -half; dz <= half && drawn < 900; ++dz)
+            for (int dx = -half; dx <= half && drawn < 900; ++dx) {
+                const uint32_t key = uint32_t((cx + dx) * 73856093) ^ uint32_t((cz + dz) * 19349663);
+                if (hash(key) > std::min(rate * 3.0f, 1.0f))
+                    continue; // not every cell has a stone in the air at once
+                const float d = hailStoneSize(hail, hash(key ^ 0x51u));
+                const float v = hailFallSpeed(d);
+                const float period = drop / v + 0.6f;
+                const float ph = std::fmod(m_hailClock + hash(key ^ 0x77u) * period, period);
+                const glm::vec2 xz((float(cx + dx) + hash(key ^ 0x13u)) * cell, (float(cz + dz) + hash(key ^ 0x29u)) * cell);
+                const float g = ground ? ground(xz) : viewPos.y - 1.7f;
+                float y = g + drop - ph * v;
+                if (y < g) {
+                    // The bounce: up a little, off to the side, down again.
+                    const float tb = (g - y) / v; // seconds since it hit
+                    const float up = 0.18f * v * 0.25f;
+                    y = g + std::max(0.0f, up * tb - 4.9f * tb * tb) + d * 0.0005f;
+                }
+                const float s = d * 0.001f;
+                out.push_back({m_hailStone.get(), glm::mat3(s), glm::vec3(xz.x, y, xz.y), glm::vec4(0.0f)});
+                ++drawn;
+            }
+    }
+    // Lying: scattered stones near the camera, as many as the cover says.
+    if (m_hailCover > 0.01f && m_hailMaxD > 0.0f) {
+        const float cell = 0.35f;
+        const int half = 40; // 28 m square
+        const int cx = int(std::floor(viewPos.x / cell)), cz = int(std::floor(viewPos.z / cell));
+        int drawn = 0;
+        for (int dz = -half; dz <= half && drawn < 2500; ++dz)
+            for (int dx = -half; dx <= half && drawn < 2500; ++dx) {
+                const uint32_t key = uint32_t((cx + dx) * 83492791) ^ uint32_t((cz + dz) * 2654435761u);
+                if (hash(key) > m_hailCover)
+                    continue;
+                const glm::vec2 xz((float(cx + dx) + hash(key ^ 0x3u)) * cell, (float(cz + dz) + hash(key ^ 0x5u)) * cell);
+                if (glm::length(xz - glm::vec2(viewPos.x, viewPos.z)) > 28.0f)
+                    continue;
+                // Melting rounds them down.
+                const float s = hailStoneSize(m_hailMaxD, hash(key ^ 0x9u)) * 0.001f * (0.5f + 0.5f * std::min(m_hailCover * 3.0f, 1.0f));
+                const float g = ground ? ground(xz) : viewPos.y - 1.7f;
+                out.push_back({m_hailStone.get(), glm::mat3(s, 0, 0, 0, s * 0.8f, 0, 0, 0, s), glm::vec3(xz.x, g + s * 0.3f, xz.y), glm::vec4(0.0f)});
+                ++drawn;
+            }
     }
 }
 

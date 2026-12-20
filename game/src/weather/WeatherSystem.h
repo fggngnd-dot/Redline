@@ -92,6 +92,7 @@ struct WeatherHere {
     float cloudBase = 1500.0f;// m: where the cloud starts (drops in rain and fog)
     float rainRate = 0.0f;    // mm/h of RAIN at the ground (liquid only: snow is snowRate)
     float snowRate = 0.0f;    // mm/h of SNOW, as melted water (1 mm/h ~ 1-1.5 cm/h of fresh snow)
+    float hail = 0.0f;        // mm: the biggest hailstones falling here (0 none; 19+ dents cars, 44+ golf balls break windscreens)
     float snowFraction = 0.0f;// 0..1: how much of what falls here is snow (sleet in between)
     float temperature = 20.0f;// C, the air at head height
     float severity = 0.0f;    // 0..1: storm strength here (darkness, alerts)
@@ -173,6 +174,8 @@ public:
     void step(float dt, float hourOfDay, glm::vec3 focus);
 
     WeatherHere at(glm::vec3 p) const;
+    // Hail everywhere of this size (mm) for tests and the dev menu; < 0 = the storms decide.
+    float hailOverride = -1.0f;
     // Shorthands for other systems (destruction's storm damage, NPCs, audio).
     float rainRateAt(glm::vec3 p) const { return at(p).rainRate; }
     float stormSeverityAt(glm::vec3 p) const { return at(p).severity; }

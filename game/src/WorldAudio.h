@@ -235,6 +235,7 @@ private:
     std::shared_ptr<redline::audio::LoopVoice> m_hum;
     // Weather: rain beds, rain on leaves / a car roof / a window, storm wind; thunder.
     std::shared_ptr<redline::audio::LoopVoice> m_rainLight, m_rainHeavy, m_rainLeaves, m_rainRoof, m_rainWindow, m_stormWind;
+    std::shared_ptr<redline::audio::LoopVoice> m_hailCar, m_hailGround, m_hailWindow;
     std::vector<redline::audio::ClipPtr> m_thunderNear, m_thunderFar;
     float m_thunderClock = -1.0f;
     int m_thunderPlayed = 0;
