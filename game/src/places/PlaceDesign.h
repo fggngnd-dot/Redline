@@ -62,6 +62,7 @@ enum class SpotKind {
     Shuffleboard,// a table shuffleboard's centre on the floor, facing along its length (activities/BarShuffle.h)
     BarDice,     // a stool's place at a bar, facing the counter: bar dice with the bartender (activities/BarDice.h)
     Cornhole,    // a bags lane's middle on the ground, facing along it (activities/BarCornhole.h)
+    BattingCage, // a batting cage's home plate, facing the pitching machine; index = which cage (speed) (activities/BattingCage.h)
     MiniGolf,    // Bogey Bay mini golf: 0 the booth, 1 the course's corner, 2 a metre along its x, 3 a metre along its y (activities/GolfRound.h)
     ChessTable,  // a park chess table's centre on the ground, facing from Teo's stool to the hustler's; index = which hustler (activities/ParkChess.h)
 };

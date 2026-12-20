@@ -15,6 +15,7 @@
 #include "activities/Cornhole.h"
 #include "activities/Chess.h"
 #include "activities/MiniGolf.h"
+#include "activities/Batting.h"
 #include "activities/EightBall.h"
 #include "activities/PoolPhysics.h"
 
@@ -656,6 +657,38 @@ int main()
         check(none, "the pro holes out everywhere");
         check(total <= par + 2, "the pro goes round within two of par (strokes over)", total - par);
         check(aces <= 5, "aces are a thrill, not the norm (of 9)", aces);
+    }
+
+    std::printf("Batting cages\n");
+    {
+        Batting bat;
+        // A 75 mph pitch from 14 m gets to the plate in about 0.43 s.
+        const Pitch fast = bat.pitch(75.0f, 1);
+        float t = 0.0f, y = 0.0f, x = 0.0f;
+        const bool arrives = bat.arrival(fast, t, y, x);
+        check(arrives && t > 0.38f && t < 0.47f, "75 mph from the machine reaches the plate in ~0.43 s (s)", t);
+        check(y > 0.4f && y < 1.2f, "and it comes in through the strike zone (m)", y);
+        // Square up on time, on the barrel's middle: a line drive, 90+ mph off the bat, 100+ m of carry.
+        const Hit good = bat.swing(fast, t - bat.spec().swingTime, y + 0.005f);
+        check(good.kind == HitKind::LineDrive || good.kind == HitKind::FlyBall, std::string("squared up: ") + hitName(good.kind));
+        check(good.exitSpeed * 2.237f > 88.0f && good.exitSpeed * 2.237f < 115.0f, "exit speed 90-110 mph (mph)", good.exitSpeed * 2.237f);
+        check(good.carry > 70.0f, "it would have carried 70+ m (m)", good.carry);
+        const Hit over = bat.swing(fast, t - bat.spec().swingTime, y - 0.045f);
+        check(over.kind == HitKind::Grounder, "hit over the barrel's middle: on the ground");
+        const Hit under = bat.swing(fast, t - bat.spec().swingTime, y + 0.05f);
+        check(under.kind == HitKind::PopUp || under.kind == HitKind::FlyBall, "under it: in the air", under.launch);
+        const Hit early = bat.swing(fast, t - bat.spec().swingTime - 0.02f, y);
+        check(early.spray > 15.0f, "20 ms early: pulled (deg)", early.spray);
+        const Hit late = bat.swing(fast, t - bat.spec().swingTime + 0.045f, y);
+        check(late.kind == HitKind::Foul || late.spray < -30.0f, "45 ms late: the other way or foul (deg)", late.spray);
+        check(bat.swing(fast, t - bat.spec().swingTime + 0.08f, y).kind == HitKind::Whiff, "80 ms late: a whiff");
+        check(bat.swing(fast, t - bat.spec().swingTime, y + 0.15f).kind == HitKind::Whiff, "swinging 15 cm under it: a whiff");
+        // Slower machine, more time.
+        const Pitch slow = bat.pitch(45.0f, 2);
+        float ts = 0.0f;
+        bat.arrival(slow, ts, y, x);
+        check(ts > 0.68f, "45 mph takes 0.7 s+ (s)", ts);
+        check(bat.carry(44.7f, 28.0f) > 115.0f && bat.carry(44.7f, 28.0f) < 140.0f, "100 mph at 28 degrees carries ~125 m (m)", bat.carry(44.7f, 28.0f));
     }
     if (g_failures) {
         std::printf("\n%d pool check(s) failed\n", g_failures);

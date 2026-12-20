@@ -2418,6 +2418,69 @@ void designBogeyBay(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, 0.1f, {-1, carpet, Material::Plain});
 }
 
+// Sweet Spot Batting Cages (gigs J8): five cages side by side under a frame of galvanised pipe and black
+// netting, a wheel pitching machine behind an L-screen at the end of each, a rubber mat and plate, the
+// speed painted on a board over every gate, a token machine and benches out front.
+void designSweetSpot(Designer& g, const Finishes& f, uint64_t seed)
+{
+    (void)seed;
+    const float W = g.W, D = std::min(g.D, 26.0f);
+    const int cages = std::clamp(int((W - 1.0f) / 4.4f), 1, 5);
+    const float u0 = (W - 4.4f * float(cages)) * 0.5f, plateV = 4.0f, machineV = plateV + 14.0f, endV = std::min(D - 0.5f, plateV + 18.5f);
+    const Style pipe{-1, {0.62f, 0.64f, 0.66f}, Material::Metal};
+    const Style turf{f.grass.tex, {0.55f, 0.7f, 0.5f}, Material::Plain};
+    const Style concrete{f.concrete.tex, {0.9f, 0.88f, 0.84f}, Material::Plain};
+    const glm::vec3 net{0.16f, 0.17f, 0.17f};
+    g.floor(g.shell, 0.0f, W, 0.0f, D, 0.03f, concrete);
+    for (int k = 0; k < cages; ++k) {
+        const float a = u0 + 4.4f * float(k), b = a + 4.4f, mid = (a + b) * 0.5f;
+        g.floor(g.shell, a + 0.05f, b - 0.05f, plateV - 1.6f, endV, 0.05f, turf); // worn artificial turf down the cage
+        g.box(g.inner, mid - 0.75f, mid + 0.75f, plateV - 1.0f, plateV + 1.0f, 0.05f, 0.065f, {-1, {0.08f, 0.08f, 0.08f}, Material::Interior}); // rubber mat
+        g.box(g.inner, mid - 0.215f, mid + 0.215f, plateV - 0.2f, plateV + 0.22f, 0.065f, 0.075f, {-1, {0.95f, 0.95f, 0.93f}, Material::Interior}); // plate
+        // The frame: hoops of pipe every 3 m, ridge and eaves, netting down both sides, over the top, across the end.
+        for (float v = plateV - 2.5f; v <= endV + 0.01f; v += 3.0f) {
+            for (float u : {a, b})
+                g.box(g.shell, u - 0.03f, u + 0.03f, v - 0.03f, v + 0.03f, 0.0f, 3.7f, pipe);
+            g.box(g.shell, a, b, v - 0.03f, v + 0.03f, 3.67f, 3.73f, pipe);
+        }
+        for (float u : {a, b})
+            g.box(g.shell, u - 0.03f, u + 0.03f, plateV - 2.5f, endV, 3.67f, 3.73f, pipe);
+        if (k == 0)
+            g.pane(false, a, plateV - 2.5f, endV, 0.0f, 3.7f, net);
+        g.pane(false, b, plateV - 2.5f, endV, 0.0f, 3.7f, net);
+        g.pane(true, endV, a, b, 0.0f, 3.7f, net);
+        g.box(g.glass, a, b, plateV - 2.5f, endV, 3.7f, 3.701f, {-1, net, Material::Glass});
+        // Behind the plate: the backstop (a padded wall), the gate to one side with the speed board over it.
+        g.box(g.inner, a + 0.1f, b - 1.3f, plateV - 2.5f, plateV - 2.4f, 0.0f, 2.4f, {-1, {0.1f, 0.18f, 0.35f}, Material::Interior});
+        g.box(g.inner, b - 1.25f, b - 0.15f, plateV - 2.55f, plateV - 2.5f, 2.2f, 2.65f, {-1, {0.95f, 0.85f, 0.2f}, Material::Plain}); // the speed board
+        // The machine: tripod legs, the wheel housings and the chute, behind an L-screen of padded net.
+        const float mv = machineV;
+        for (float du : {-0.35f, 0.35f})
+            g.box(g.inner, mid + du - 0.025f, mid + du + 0.025f, mv - 0.02f, mv + 0.4f, 0.05f, 1.05f, pipe);
+        g.box(g.inner, mid - 0.025f, mid + 0.025f, mv + 0.3f, mv + 0.7f, 0.05f, 1.05f, pipe);
+        g.box(g.inner, mid - 0.32f, mid + 0.32f, mv + 0.05f, mv + 0.35f, 1.05f, 1.45f, {-1, {0.12f, 0.12f, 0.13f}, Material::Plain}); // wheels' housing
+        g.box(g.inner, mid - 0.05f, mid + 0.05f, mv + 0.3f, mv + 1.1f, 1.4f, 1.5f, pipe); // the feed chute
+        g.box(g.inner, mid - 0.25f, mid + 0.25f, mv + 0.9f, mv + 1.3f, 1.5f, 1.95f, {-1, {0.7f, 0.12f, 0.1f}, Material::Plain}); // the hopper
+        g.box(g.inner, mid - 1.4f, mid - 0.15f, mv - 0.5f, mv - 0.45f, 0.05f, 2.0f, {-1, {0.15f, 0.15f, 0.16f}, Material::Interior}); // L-screen
+        g.box(g.inner, mid - 0.15f, mid + 0.7f, mv - 0.5f, mv - 0.45f, 0.05f, 1.1f, {-1, {0.15f, 0.15f, 0.16f}, Material::Interior});
+        g.spot(SpotKind::BattingCage, mid, plateV, 0.065f, 2.2f, cages >= 5 ? k : std::min(4, k + 1), 0.0f, 1.0f);
+        for (float v = plateV + 3.0f; v < endV; v += 6.0f)
+            g.light(mid, v, 3.65f, 0.3f, 1.2f);
+    }
+    // Out front: the token machine, benches, a helmet rack, bins.
+    g.box(g.inner, 0.6f, 1.2f, 0.6f, 1.0f, 0.0f, 1.6f, {-1, {0.2f, 0.35f, 0.7f}, Material::Plain});
+    g.box(g.inner, 0.7f, 1.1f, 0.99f, 1.01f, 1.1f, 1.4f, {-1, {0.9f, 0.95f, 1.0f}, Material::Emissive});
+    for (float u = 2.0f; u + 1.8f < W - 0.5f; u += 4.4f) {
+        g.box(g.inner, u, u + 1.6f, 0.8f, 1.2f, 0.42f, 0.47f, f.wood);
+        for (float lu : {u + 0.15f, u + 1.45f})
+            g.box(g.inner, lu - 0.05f, lu + 0.05f, 0.85f, 1.15f, 0.0f, 0.42f, pipe);
+    }
+    g.d.entrance = g.P(W * 0.5f, -2.0f, 0.0f);
+    g.d.entranceYaw = g.yawFacing(0, 1);
+    g.d.inside = g.P(W * 0.5f, 1.5f, 0.0f);
+    g.box(g.far, 0.0f, W, 2.0f, endV, 0.0f, 3.7f, {-1, net, Material::Plain});
+}
+
 void registerPlaceSurfaces(redline::TextureLibrary& lib)
 {
     auto add = [&](const char* name, float tileMetres, glm::vec3 flat, float flatRough) {
@@ -2466,6 +2529,7 @@ PlaceDesign designPlace(const World& world, const PlaceSite& site)
     case PlaceId::KessickYard: designKessickYard(g, f, seed); break;
     case PlaceId::CheckPoint: designCheckPoint(g, f, seed); break;
     case PlaceId::BogeyBay: designBogeyBay(g, f, seed); break;
+    case PlaceId::SweetSpot: designSweetSpot(g, f, seed); break;
     default: break;
     }
     d.shell = std::move(g.shell.data());

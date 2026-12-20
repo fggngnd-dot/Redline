@@ -169,6 +169,8 @@
 #include "activities/ChessView.h"
 #include "activities/GolfRound.h"
 #include "activities/GolfView.h"
+#include "activities/BattingCage.h"
+#include "activities/CageView.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
@@ -697,6 +699,8 @@ struct Options {
     long barDiceDemoAt = -1;  // --bar-dice-demo F: at frame F, bar dice with the bartender (Teo's second shake to come)
     long golfDemoAt = -1, golfDemoHole = 1; // --golf-demo F H: at frame F, Bogey Bay mini golf on the tee of hole H
     long golfPuttAt = -1;     // --golf-putt F: let go of the putter at frame F (held from F-50: ~70% on the meter)
+    long cageDemoAt = -1, cageDemoCage = 3; // --cage-demo F C: at frame F, batting in cage C (0-4: 40-75 mph)
+    long cageSwingAt = -1;   // --cage-swing F: swing at frame F
     long chessDemoAt = -1;    // --chess-demo F: at frame F, blitz with a park hustler (Teo holding the f3 knight)
     long bagsDemoAt = -1;     // --bags-demo F: at frame F, a game of bags at the beer garden (Teo to toss)
     long bagsTossAt = -1;     // --bags-toss F: Teo's swing held for frames [F-48, F) (let go at the top)
@@ -1123,6 +1127,11 @@ Options parseOptions(int argc, char** argv)
             o.golfDemoHole = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--golf-putt") && i + 1 < argc) {
             o.golfPuttAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--cage-demo") && i + 2 < argc) {
+            o.cageDemoAt = std::strtol(argv[++i], nullptr, 10);
+            o.cageDemoCage = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--cage-swing") && i + 1 < argc) {
+            o.cageSwingAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--chess-demo") && i + 1 < argc) {
             o.chessDemoAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--bags-demo") && i + 1 < argc) {
@@ -2454,6 +2463,8 @@ int run(int argc, char** argv)
     sandbox::activities::ChessView chessView;
     sandbox::activities::GolfRound golfRound; // Bogey Bay mini golf (gigs J8)
     sandbox::activities::GolfView golfView;
+    sandbox::activities::BattingCage battingCage; // Sweet Spot batting cages (gigs J8)
+    sandbox::activities::CageView cageView;
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
     diceCamera.nearPlane = 0.08f;
     // The phone's camera (rear or selfie) when its app is open (phone/Phone.h).
@@ -4760,8 +4771,19 @@ int run(int argc, char** argv)
         }
         if (golfRound.playing())
             dartsIn = {}, shuffleIn = {}, barDiceIn = {}, bagsIn = {}, chessIn = {};
+        sandbox::activities::CageInput cageIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard() && !barShuffle.atBoard() && !barDice.atCounter() &&
+            !barCornhole.atLane() && !parkChess.atTable() && !golfRound.playing()) {
+            using redline::Key;
+            cageIn.act = window.wasKeyPressed(Key::E);
+            cageIn.leave = window.wasKeyPressed(Key::F);
+            cageIn.swing = window.wasKeyPressed(Key::Space) || frame == opt.cageSwingAt;
+            cageIn.aim = int(window.wasKeyPressed(Key::W)) - int(window.wasKeyPressed(Key::S));
+        }
+        if (battingCage.inCage())
+            dartsIn = {}, shuffleIn = {}, barDiceIn = {}, bagsIn = {}, chessIn = {}, golfIn = {};
         if (barPool.atTable() || barDarts.atBoard() || barShuffle.atBoard() || barDice.atCounter() || barCornhole.atLane() || parkChess.atTable() ||
-            golfRound.playing()) {
+            golfRound.playing() || battingCage.inCage()) {
             static_cast<sandbox::PlayerInput&>(in) = sandbox::PlayerInput{};
             in.combat = {};
             in.fight = {};
@@ -5328,6 +5350,11 @@ int run(int argc, char** argv)
             golfRound.update(sim, *places, golfIn, places->cash(), step);
             if (const int paid = golfRound.takeCash())
                 places->addCash(paid);
+            if (frame == opt.cageDemoAt)
+                battingCage.demo(sim, *places, int(opt.cageDemoCage));
+            battingCage.update(sim, *places, cageIn, places->cash(), step);
+            if (const int paid = battingCage.takeCash())
+                places->addCash(paid);
             if (const int won = barPool.takeCash())
                 places->addCash(won);
             sim.homeDoors.clear();
@@ -5528,7 +5555,7 @@ int run(int argc, char** argv)
             if (poolView.camera(barPool, paused ? 0.0f : dt, at, look, fov) || dartsView.camera(barDarts, at, look, fov) ||
                 shuffleView.camera(barShuffle, paused ? 0.0f : dt, at, look, fov) || barDiceView.camera(barDice, at, look, fov) ||
                 cornholeView.camera(barCornhole, paused ? 0.0f : dt, at, look, fov) || chessView.camera(parkChess, at, look, fov) ||
-                golfView.camera(golfRound, paused ? 0.0f : dt, at, look, fov)) {
+                golfView.camera(golfRound, paused ? 0.0f : dt, at, look, fov) || cageView.camera(battingCage, at, look, fov)) {
                 diceCamera.position = at; // (the dice camera's slot: one table game at a time)
                 diceCamera.lookAt(look);
                 diceCamera.fovY = fov;
@@ -6336,6 +6363,7 @@ int run(int argc, char** argv)
         cornholeView.draw(barCornhole, float(sim.time()), instances);
         chessView.draw(parkChess, instances);
         golfView.draw(golfRound, instances);
+        cageView.draw(battingCage, instances);
         for (const auto& t : cityView.towedCars(sim, blend)) {
             const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(t.model)], t.paint);
             drawCar(t.model, nullptr, t.position, t.rotation, carParams(paint, 0), nullptr, nullptr);
@@ -6729,6 +6757,7 @@ int run(int argc, char** argv)
         cornholeView.drawHud(combatView.hud(), size, barCornhole, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         chessView.drawHud(combatView.hud(), size, parkChess, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         golfView.drawHud(combatView.hud(), size, golfRound, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        cageView.drawHud(combatView.hud(), size, battingCage, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         {
             // Traffic stops: tickets come out of the wallet (what it can't cover is owed), bail too.
             if (const int due = sim.takeTickets(); due > 0) {
@@ -7117,6 +7146,7 @@ int run(int argc, char** argv)
             poolAudio.update(barCornhole, viewPos, right, paused);
             poolAudio.update(parkChess, viewPos, right, paused);
             poolAudio.update(golfRound, viewPos, right, paused);
+            poolAudio.update(battingCage, viewPos, right, paused);
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});

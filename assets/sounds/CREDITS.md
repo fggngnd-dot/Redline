@@ -336,6 +336,8 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | pool/golf_putt | [Golf Ball Putt.wav](https://freesound.org/people/lmbubec/sounds/119451/) | lmbubec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | pool/golf_cup | [Golf ball in hole.wav](https://freesound.org/people/Scottrex05/sounds/593482/) | Scottrex05 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | pool/golf_splash | [Rock In Water Splash-Plop 1.aif](https://freesound.org/people/jc144940/sounds/178735/) | jc144940 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bat | [Softball/Baseball Hit](https://freesound.org/people/bowlingballout/sounds/860786/) | bowlingballout | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bat | [Bat Hit 1 FF103.aif](https://freesound.org/people/martinimeniscus/sounds/162863/) | martinimeniscus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_heavy | [AMB_M_City_Rain_Heavy.wav](https://freesound.org/people/conleec/sounds/171981/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_leaves | [Rain on leaves.m4a](https://freesound.org/people/Damascus8/sounds/671244/) | Damascus8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

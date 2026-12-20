@@ -500,6 +500,9 @@ add_library(RedlineGame STATIC
     src/activities/MiniGolf.cpp
     src/activities/GolfRound.cpp
     src/activities/GolfView.cpp
+    src/activities/Batting.cpp
+    src/activities/BattingCage.cpp
+    src/activities/CageView.cpp
     src/activities/DartsView.cpp
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp

@@ -25,6 +25,7 @@ tables (gigs J7: activities/Pool.h). Only cut, faded and levelled; nothing is sy
   pool/golf_putt_* a putter on a golf ball: "Minigolf putt, right into the hole!" (pfranzen, 512505), "Golf Ball Putt.wav" (lmbubec, 119451)
   pool/golf_cup_*  the ball dropping into the cup: the end of 512505, "Golf ball in hole.wav" (Scottrex05, 593482)
   pool/golf_splash a ball into the water: "Rock In Water Splash-Plop 1.aif" (jc144940, 178735)
+  pool/bat_*       bat on ball in the cages: "Softball/Baseball Hit" (bowlingballout, 860786), "Bat Hit 1 FF103.aif" (martinimeniscus, 162863)
 The previews are the high-quality OGG previews Freesound serves through its API (the key stays in
 the environment and is never written anywhere).
 """
@@ -34,7 +35,7 @@ import numpy as np
 SR = 44100
 UA = {'User-Agent': 'redline-sound-tool'}
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'sounds', 'pool')
-IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977, 238886, 871411, 623691, 733927, 733930, 512505, 119451, 593482, 178735]
+IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977, 238886, 871411, 623691, 733927, 733930, 512505, 119451, 593482, 178735, 860786, 162863]
 
 
 def api(path, params, key):
@@ -230,6 +231,11 @@ def main():
     a = max(0, (oh[0][0] if oh else 0) - int(0.005 * SR))
     save('golf_cup_2', fade(hole[a:a + int(0.9 * SR)], tail=0.3), 0.75)
     save('golf_splash', first_hit(load(cache, 178735), 1.2, 0.15), 0.75)
+    # Batting cages: the crack of the bat.
+    bats = [first_hit(load(cache, 860786), 0.35, 0.2), first_hit(load(cache, 162863), 0.35, 0.2)]
+    for k, b in enumerate(bats):
+        save(f'bat_{k + 1}', b, 0.85)
+    print('bats', len(bats))
     print('clicks', len(clicks), 'cues', len(cues), 'darts', len(darts), 'clacks', len(clacks), 'drops', len(drops))
     for i in IDS:
         m = meta[str(i)]

@@ -3,6 +3,7 @@
 #include "activities/BarCornhole.h"
 #include "activities/ParkChess.h"
 #include "activities/GolfRound.h"
+#include "activities/BattingCage.h"
 #include "activities/BarDarts.h"
 #include "activities/BarDice.h"
 #include "activities/BarShuffle.h"
@@ -42,6 +43,7 @@ PoolAudio::PoolAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_golfPutt = bank.takes("pool/golf_putt");
     m_golfCup = bank.takes("pool/golf_cup");
     m_golfSplash = bank.takes("pool/golf_splash");
+    m_bat = bank.takes("pool/bat");
 }
 
 void PoolAudio::play(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, float pitch, const glm::vec3& listener,
@@ -167,6 +169,23 @@ void PoolAudio::update(GolfRound& golf, const glm::vec3& listener, const glm::ve
         case GolfSound::Kind::Rail: play(m_gutter, s.at, 0.15f + 0.5f * s.strength, 1.6f, listener, right); break;
         case GolfSound::Kind::Cup: play(m_golfCup, s.at, 0.85f, 1.0f, listener, right); break;
         case GolfSound::Kind::Splash: play(m_golfSplash, s.at, 0.7f, 1.0f, listener, right); break;
+        }
+    }
+}
+
+void PoolAudio::update(BattingCage& cage, const glm::vec3& listener, const glm::vec3& right, bool paused)
+{
+    const std::vector<CageSound> sounds = cage.takeSounds();
+    if (paused)
+        return;
+    for (const CageSound& s : sounds) {
+        switch (s.kind) {
+        case CageSound::Kind::Crack: play(m_bat, s.at, 0.4f + 0.6f * s.strength, 1.0f, listener, right); break;
+        case CageSound::Kind::Foul: play(m_bat, s.at, 0.35f, 0.9f, listener, right); break;
+        // Into the netting or the padded backstop: a soft bag-like thump.
+        case CageSound::Kind::Net: play(m_bagGround, s.at, 0.25f * s.strength, 1.3f, listener, right); break;
+        case CageSound::Kind::Mitt: play(m_bagGround, s.at, 0.5f, 1.1f, listener, right); break;
+        case CageSound::Kind::Machine: break; // (no clean recording of a wheel machine yet)
         }
     }
 }
