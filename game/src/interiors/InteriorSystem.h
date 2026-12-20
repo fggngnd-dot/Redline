@@ -7,6 +7,7 @@
 // The rooms themselves are static world geometry (WorldMeshes' interiors
 // layer, buildInterior()); this only adds what moves.
 
+#include "interiors/FixtureKit.h"
 #include "interiors/Interiors.h"
 #include "places/PlaceDesign.h"
 
@@ -49,6 +50,13 @@ public:
     const std::vector<DoorLeaf>& doors() const { return m_doors; }
     // The catalogue furniture standing in those buildings (I2), world placed.
     const std::vector<Fitting>& furniture() const { return m_furniture; }
+    // The fixture kit's parts (kitchens, baths, laundry, lights; I3), world placed.
+    struct KitInstance {
+        Kit kit;
+        glm::mat3 basis;
+        glm::vec3 position;
+    };
+    const std::vector<KitInstance>& fixtures() const { return m_fixtures; }
     // The building the player is in, the floor and room (nullptr / -1: outside).
     const PlacedPlan* inside() const { return m_inside >= 0 ? &m_near[size_t(m_inside)].pp : nullptr; }
     int floor() const { return m_floor; }
@@ -81,6 +89,7 @@ private:
     std::vector<Building> m_near;
     std::vector<DoorLeaf> m_doors;
     std::vector<Fitting> m_furniture;
+    std::vector<KitInstance> m_fixtures;
     int m_bx = -1 << 20, m_bz = -1 << 20;
     int m_inside = -1, m_floor = -1, m_room = -1;
     void gather(int bx, int bz);

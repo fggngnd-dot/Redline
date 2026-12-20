@@ -1,4 +1,5 @@
 #include "interiors/Interiors.h"
+#include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
 
 #include "Random.h"
@@ -362,10 +363,8 @@ public:
         const Surfaces& sf = surfaces();
         const PlaceSurfaceIds e = placeSurfaceIds();
         Random rng(pc.seed);
-        const Finish porcelain{-1, {0.96f, 0.96f, 0.94f}, Material::Interior};
         const Finish chrome{-1, {0.9f, 0.9f, 0.92f}, Material::Interior};
         const Finish black{-1, {0.05f, 0.05f, 0.055f}, Material::Interior};
-        const Finish steel{-1, {0.72f, 0.73f, 0.75f}, Material::Interior};
         const Finish cardboard{-1, {0.62f, 0.46f, 0.28f}, Material::Interior};
         auto productColour = [&]() {
             static const glm::vec3 kColours[] = {{0.85f, 0.15f, 0.12f}, {0.95f, 0.75f, 0.1f}, {0.15f, 0.45f, 0.85f}, {0.2f, 0.65f, 0.3f},
@@ -385,84 +384,28 @@ public:
         };
         switch (pc.fixture) {
         case Fixture::KitchenRun: {
-            const Finish wood{e.kitchenWood >= 0 ? e.kitchenWood : sf.wood, glm::vec3(rng.range(0.85f, 1.1f)), Material::Interior};
-            const Finish granite{e.granite >= 0 ? e.granite : sf.marble, {1.0f, 1.0f, 1.0f}, Material::Interior};
+            // The cabinets and appliances are the fixture kit's (FixtureKit); the
+            // tiled backsplash between worktop and wall cabinets is the wall's.
             const Finish tile{e.bathTile >= 0 ? e.bathTile : sf.floorTiles, {1.15f, 1.15f, 1.15f}, Material::Interior};
-            const Finish fridge{-1, {0.86f, 0.87f, 0.88f}, Material::Interior};
-            const bool fridgeRight = rng.chance(0.5f);
-            const float fx0 = fridgeRight ? w * 0.5f - 0.78f : -w * 0.5f, fx1 = fx0 + 0.78f;
-            const float c0 = fridgeRight ? -w * 0.5f : fx1 + 0.02f, c1 = fridgeRight ? fx0 - 0.02f : w * 0.5f;
-            pbox(pc, fx0, fx1, 0.0f, 0.7f, 0.0f, 1.82f, fridge);
-            pbox(pc, fx0 + 0.04f, fx0 + 0.07f, 0.7f, 0.73f, 0.95f, 1.6f, chrome);
-            pbox(pc, fx0 + 0.02f, fx1 - 0.02f, 0.7f, 0.705f, 1.22f, 1.235f, black); // freezer line
-            // Base cabinets, kick plate, door lines and pulls, the counter.
-            pbox(pc, c0, c1, 0.0f, 0.58f, 0.1f, 0.88f, wood);
-            pbox(pc, c0, c1, 0.0f, 0.52f, 0.0f, 0.1f, black);
-            for (float x = c0 + 0.6f; x < c1 - 0.1f; x += 0.6f)
-                pbox(pc, x - 0.004f, x + 0.004f, 0.58f, 0.585f, 0.12f, 0.86f, black);
-            for (float x = c0 + 0.3f; x < c1; x += 0.6f)
-                pbox(pc, x - 0.06f, x + 0.06f, 0.58f, 0.6f, 0.74f, 0.755f, chrome);
-            pbox(pc, c0 - 0.01f, c1 + 0.01f, 0.0f, 0.62f, 0.88f, 0.92f, granite);
-            // Sink and tap, a four-burner stove with an oven door.
-            const float sx = c0 + (c1 - c0) * 0.3f, st = c0 + (c1 - c0) * 0.72f;
-            if (c1 - c0 > 1.2f) {
-                pbox(pc, sx - 0.35f, sx + 0.35f, 0.12f, 0.5f, 0.905f, 0.925f, chrome);
-                pbox(pc, sx - 0.32f, sx + 0.32f, 0.15f, 0.47f, 0.92f, 0.93f, black);
-                pbox(pc, sx - 0.02f, sx + 0.02f, 0.05f, 0.09f, 0.92f, 1.2f, chrome);
-                pbox(pc, sx - 0.02f, sx + 0.02f, 0.05f, 0.25f, 1.17f, 1.2f, chrome);
-            }
-            if (c1 - c0 > 1.8f) {
-                pbox(pc, st - 0.38f, st + 0.38f, 0.0f, 0.6f, 0.0f, 0.9f, steel);
-                pbox(pc, st - 0.34f, st + 0.34f, 0.6f, 0.61f, 0.15f, 0.7f, black);
-                pbox(pc, st - 0.3f, st + 0.3f, 0.61f, 0.63f, 0.73f, 0.75f, chrome);
-                pbox(pc, st - 0.38f, st + 0.38f, 0.0f, 0.6f, 0.9f, 0.94f, black);
-                for (int k = 0; k < 4; ++k) {
-                    const float bx = st + (k % 2 ? 0.17f : -0.17f), bz = 0.3f + (k / 2 ? 0.13f : -0.13f);
-                    pbox(pc, bx - 0.09f, bx + 0.09f, bz - 0.09f, bz + 0.09f, 0.94f, 0.955f, Finish{-1, glm::vec3(0.16f), Material::Interior});
-                }
-                // The hood.
-                pbox(pc, st - 0.42f, st + 0.42f, 0.0f, 0.48f, 1.62f, 1.78f, steel);
-            }
-            // Wall cabinets (not over the stove), the backsplash.
-            const float hood0 = c1 - c0 > 1.8f ? st - 0.45f : c1, hood1 = c1 - c0 > 1.8f ? st + 0.45f : c1;
-            pbox(pc, c0, hood0, 0.0f, 0.34f, 1.45f, 2.15f, wood);
-            pbox(pc, hood1, c1, 0.0f, 0.34f, 1.45f, 2.15f, wood);
-            pbox(pc, c0, c1, 0.0f, 0.012f, 0.92f, 1.45f, tile);
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, 0.012f, 0.91f, 1.45f, tile);
             break;
         }
         case Fixture::Tub: {
-            const bool claw = rng.chance(0.5f);
-            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, claw ? 0.12f : 0.0f, 0.58f, porcelain);
-            pbox(pc, -w * 0.5f + 0.07f, w * 0.5f - 0.07f, 0.07f, d - 0.07f, 0.575f, 0.585f, Finish{-1, {0.7f, 0.76f, 0.78f}, Material::Interior});
-            if (claw)
-                for (float x : {-w * 0.5f + 0.12f, w * 0.5f - 0.18f})
-                    for (float z : {0.1f, d - 0.16f})
-                        pbox(pc, x, x + 0.06f, z, z + 0.06f, 0.0f, 0.13f, Finish{-1, {0.8f, 0.66f, 0.32f}, Material::Interior});
-            pbox(pc, w * 0.5f - 0.12f, w * 0.5f - 0.05f, 0.33f, 0.43f, 0.58f, 0.75f, chrome); // tap
-            // The shower: a riser, a head, a curtain on a rail.
-            pbox(pc, w * 0.5f - 0.1f, w * 0.5f - 0.08f, 0.02f, 0.05f, 0.58f, 1.95f, chrome);
-            pbox(pc, -w * 0.5f, w * 0.5f, d - 0.02f, d, 1.98f, 2.0f, chrome);
-            const Finish curtain{sf.cotton, glm::vec3(rng.range(0.6f, 1.2f), rng.range(0.6f, 1.2f), rng.range(0.7f, 1.3f)), Material::Interior};
-            pbox(pc, -w * 0.5f, -w * 0.5f + w * 0.35f, d - 0.03f, d - 0.01f, 0.7f, 1.97f, curtain);
+            std::vector<KitPart> parts;
+            kitParts(plan, pc, parts);
+            if (!parts.empty() && parts.front().kit == Kit::TubAlcove) {
+                // A tiled surround to shower height, and the curtain half drawn.
+                const Finish tile{e.bathTile >= 0 ? e.bathTile : sf.floorTiles, {1.2f, 1.2f, 1.18f}, Material::Interior};
+                pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, 0.01f, 0.5f, 2.0f, tile);
+                const Finish curtain{sf.cotton, glm::vec3(rng.range(0.6f, 1.2f), rng.range(0.6f, 1.2f), rng.range(0.7f, 1.3f)), Material::Interior};
+                pbox(pc, -w * 0.5f, -w * 0.5f + w * 0.35f, d - 0.03f, d - 0.01f, 0.7f, 1.94f, curtain);
+            }
             break;
         }
         case Fixture::Toilet:
-            pbox(pc, -0.18f, 0.18f, 0.2f, 0.66f, 0.0f, 0.4f, porcelain);
-            pbox(pc, -0.2f, 0.2f, 0.18f, 0.7f, 0.4f, 0.43f, porcelain);
-            pbox(pc, -0.22f, 0.22f, 0.0f, 0.2f, 0.4f, 0.8f, porcelain);
-            pbox(pc, -0.04f, 0.04f, 0.2f, 0.22f, 0.7f, 0.74f, chrome);
-            break;
-        case Fixture::Vanity: {
-            const Finish wood{e.kitchenWood >= 0 ? e.kitchenWood : sf.wood, glm::vec3(0.8f), Material::Interior};
-            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.0f, 0.82f, wood);
-            pbox(pc, -w * 0.5f - 0.02f, w * 0.5f + 0.02f, 0.0f, d + 0.02f, 0.82f, 0.86f, porcelain);
-            pbox(pc, -0.2f, 0.2f, 0.12f, 0.4f, 0.855f, 0.865f, Finish{-1, {0.7f, 0.74f, 0.76f}, Material::Interior});
-            pbox(pc, -0.02f, 0.02f, 0.04f, 0.16f, 0.86f, 1.02f, chrome);
-            // The mirror cabinet over it.
-            pbox(pc, -w * 0.5f + 0.05f, w * 0.5f - 0.05f, 0.0f, 0.1f, 1.2f, 1.9f, porcelain);
-            pbox(pc, -w * 0.5f + 0.08f, w * 0.5f - 0.08f, 0.1f, 0.105f, 1.23f, 1.87f, Finish{-1, {0.95f, 0.97f, 1.0f}, Material::Interior});
-            break;
-        }
+        case Fixture::Vanity:
+        case Fixture::Washer:
+            break; // the fixture kit's
         case Fixture::Wardrobe: {
             // A rail of clothes and a shelf of boxes over it.
             pbox(pc, -w * 0.5f, w * 0.5f, d * 0.5f - 0.01f, d * 0.5f + 0.01f, 1.74f, 1.76f, chrome);
@@ -482,22 +425,11 @@ public:
                     pbox(pc, x, x + 0.28f, d - 0.32f, d - 0.05f, 0.0f, 0.11f, Finish{sf.leather, glm::vec3(rng.range(0.3f, 0.9f)), Material::Interior});
             break;
         }
-        case Fixture::Washer:
-            for (float x0 : {-w * 0.5f, 0.02f}) {
-                pbox(pc, x0, x0 + w * 0.5f - 0.02f, 0.0f, d, 0.0f, 0.88f, porcelain);
-                const float cx = x0 + (w * 0.5f - 0.02f) * 0.5f;
-                pbox(pc, cx - 0.2f, cx + 0.2f, d, d + 0.015f, 0.2f, 0.6f, Finish{-1, {0.2f, 0.22f, 0.25f}, Material::Interior});
-                pbox(pc, x0 + 0.03f, x0 + w * 0.5f - 0.05f, d - 0.08f, d, 0.78f, 0.86f, Finish{-1, {0.75f, 0.76f, 0.78f}, Material::Interior});
-            }
-            break;
         case Fixture::TvStand: {
             const Finish wood{sf.wood, glm::vec3(rng.range(0.4f, 0.9f)), Material::Interior};
             pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.06f, 0.48f, wood);
             pbox(pc, -w * 0.5f + 0.05f, w * 0.5f - 0.05f, 0.02f, d - 0.04f, 0.0f, 0.06f, black);
-            const float tw = std::min(w - 0.1f, 1.25f);
-            pbox(pc, -0.12f, 0.12f, 0.12f, 0.3f, 0.48f, 0.5f, black);
-            pbox(pc, -0.03f, 0.03f, 0.18f, 0.22f, 0.5f, 0.6f, black);
-            pbox(pc, -tw * 0.5f, tw * 0.5f, 0.17f, 0.22f, 0.6f, 0.6f + tw * 0.5625f, Finish{-1, {0.02f, 0.02f, 0.025f}, Material::Interior});
+            // The set on top is the fixture kit's.
             break;
         }
         case Fixture::Rug: {

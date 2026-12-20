@@ -41,6 +41,7 @@ void InteriorSystem::gather(int cbx, int cbz)
     m_near.clear();
     m_doors.clear();
     m_furniture.clear();
+    m_fixtures.clear();
     const World& w = m_world;
     const int n = w.blocksPerSide();
     const float kerb = w.settings().kerbHeight;
@@ -93,12 +94,16 @@ void InteriorSystem::gather(int cbx, int cbz)
                     m_doors.push_back(leaf);
                 }
                 b.doorCount = m_doors.size() - b.firstDoor;
-                for (const Piece& pc : furnishPlan(p, lot.seed)) {
+                const std::vector<Piece> pieces = furnishPlan(p, lot.seed);
+                for (const Piece& pc : pieces) {
                     if (pc.fixture != Fixture::None)
                         continue;
                     const glm::vec3 w = fr.dir(pc.front().x, pc.front().y);
                     m_furniture.push_back({pc.model, fr.P(pc.at.x, pc.at.y, p.floorY(pc.floor)), std::atan2(w.x, w.z)});
                 }
+                const glm::vec3 du = fr.dir(1.0f, 0.0f), dv = fr.dir(0.0f, 1.0f);
+                for (const KitPart& kp : buildingKit(p, pieces))
+                    m_fixtures.push_back({kp.kit, kitMatrix(kp, du, dv), fr.P(kp.at.x, kp.at.y, p.floorY(kp.floor) + kp.y)});
                 m_near.push_back(std::move(b));
             }
         }

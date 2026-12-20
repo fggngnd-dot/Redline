@@ -119,6 +119,7 @@
 #include "wild/WildCountry.h"
 #include "wildlife/Species.h"
 #include "places/Furniture.h"
+#include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
 #include "places/PlaceArt.h"
 #include "places/PlaceDesign.h"
@@ -1539,6 +1540,7 @@ int run(int argc, char** argv)
     sandbox::dice::registerDiceArt(textureLibrary); // banknotes
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    auto interiorKitData = sandbox::interiors::loadFixtureKit(textureLibrary); // one texture set for the whole kit
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
@@ -1557,6 +1559,10 @@ int run(int argc, char** argv)
     for (int k = 0; k < int(sandbox::StreetPropKind::Count); ++k)
         streetPropFarMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::streetPropSimpleMesh(sandbox::StreetPropKind(k))));
     streetPropData = {};
+    std::vector<std::unique_ptr<redline::Mesh>> interiorKitMeshes;
+    for (const redline::MeshData& d : interiorKitData)
+        interiorKitMeshes.push_back(std::make_unique<redline::Mesh>(d));
+    interiorKitData = {};
     // Street furniture of the blocks near the camera, worked out once per block.
     // Also each shop's room, so whoever walks in is lit by its lights, not the sun.
     struct BlockExtras {
@@ -5230,6 +5236,13 @@ int run(int argc, char** argv)
                     const float c = std::cos(f.yaw), sn = std::sin(f.yaw);
                     instances.push_back({m, glm::mat3(glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)), f.position});
                 }
+            }
+        if (interiorSys)
+            for (const auto& f : interiorSys->fixtures()) {
+                const glm::vec3 d = f.position - viewPos;
+                if (glm::dot(d, d) > 32.0f * 32.0f)
+                    continue;
+                instances.push_back({interiorKitMeshes[size_t(f.kit)].get(), f.basis, f.position});
             }
         if (doorLeafMeshes.size() > 3000) // wandered far: rebuild what's near
             doorLeafMeshes.clear();

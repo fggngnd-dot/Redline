@@ -17,6 +17,7 @@
 #include "WorldMeshes.h"
 #include "buildings/Catalog.h"
 #include "interiors/FloorPlan.h"
+#include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
 #include "interiors/Interiors.h"
 
@@ -146,6 +147,7 @@ int main()
     int bedroomsMax = 0, oversized = 0;
     // Furnishing (I2): rule breaks, pieces, and the anchors rooms should have.
     int furnishFails = 0;
+    int kitFails = 0, unlitRooms = 0, kitPartCount = 0;
     size_t pieceCount = 0, modelCount = 0;
     double furnishMs = 0.0;
     std::map<std::string, std::pair<int, int>> anchors; // room kind -> (rooms, with their main piece)
@@ -256,6 +258,44 @@ int main()
                             }
                         }
                     }
+                    // The fixture kit: every fixture it draws gets its models, a kitchen's
+                    // modules fill its run without spilling past either end, every room a light.
+                    for (const Piece& pc : pieces) {
+                        if (!kitDraws(pc.fixture))
+                            continue;
+                        std::vector<KitPart> parts;
+                        interiors::kitParts(pp.plan, pc, parts);
+                        kitPartCount += int(parts.size());
+                        bool ok = !parts.empty();
+                        if (pc.fixture == Fixture::KitchenRun) {
+                            const glm::vec2 rt{pc.front().y, -pc.front().x};
+                            for (const KitPart& kp : parts) {
+                                if (kp.y > 0.5f)
+                                    continue; // wall cabinets, the hood
+                                const float x = glm::dot(kp.at - pc.at, rt), half = kitSize(kp.kit).x * kp.scaleX * 0.5f;
+                                if (x - half < -pc.size.x * 0.5f - 0.03f || x + half > pc.size.x * 0.5f + 0.03f)
+                                    ok = false;
+                            }
+                        }
+                        if (!ok) {
+                            ++kitFails;
+                            if (g_verbose)
+                                std::printf("    kit: %s %.2f m wide doesn't fit its parts\n", fixtureName(pc.fixture), pc.size.x);
+                        }
+                    }
+                    {
+                        std::vector<char> lit(pp.plan.rooms.size(), 0);
+                        for (size_t ri = 0; ri < pp.plan.rooms.size(); ++ri) {
+                            std::vector<KitPart> lights;
+                            roomLights(pp.plan, int(ri), lights);
+                            const Rect in = innerRect(pp.plan, pp.plan.rooms[ri].r);
+                            for (const KitPart& l : lights)
+                                if (l.at.x > in.u0 && l.at.x < in.u1 && l.at.y > in.v0 && l.at.y < in.v1 && l.y > 1.9f)
+                                    lit[ri] = 1;
+                            if (!lit[ri] && habitable(pp.plan.rooms[ri].kind))
+                                ++unlitRooms;
+                        }
+                    }
                     const std::vector<std::string> ferr = checkFurnishing(pp.plan, pieces);
                     if (!ferr.empty()) {
                         ++furnishFails;
@@ -359,6 +399,9 @@ int main()
     for (const auto& [kind, a] : anchors)
         check(a.first == 0 || a.second * 100 >= a.first * 90, "90% of " + kind + "s get their main piece",
               a.first ? 100.0 * a.second / a.first : 100.0);
+    std::printf("  fixture kit: %d parts\n", kitPartCount);
+    check(kitFails == 0, "every kitchen, bath and laundry gets its fixture models, inside its run", kitFails);
+    check(unlitRooms == 0, "every habitable room has a ceiling light over 1.9 m up, inside it", unlitRooms);
     check(planned == 0 || furnishMs / planned < 25.0, "furnishing a building takes under 25 ms", planned ? furnishMs / planned : 0.0);
     check(bedroomsMax <= 6, "no flat has more than 6 bedrooms", bedroomsMax);
     check(homes > 200 && beds > homes, "blockSummary counts homes and beds", homes);
