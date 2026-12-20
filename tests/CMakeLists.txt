@@ -193,3 +193,9 @@ target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 # the street being residents with homes, names and somewhere to be.
 add_executable(RedlineLifeChecks LifeChecks.cpp)
 target_link_libraries(RedlineLifeChecks PRIVATE RedlineGame)
+
+# How sound travels (audio A1): ISO 9613-1 air absorption against the standard's
+# table, Doppler, direction in the head, the Brown-Duda head model, speakers
+# darker behind, walls that block and corners that obstruct, the city far off.
+add_executable(RedlineAcousticsChecks AcousticsChecks.cpp)
+target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)

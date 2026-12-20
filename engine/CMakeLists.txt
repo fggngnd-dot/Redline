@@ -56,6 +56,7 @@ add_library(RedlineEngine STATIC
     src/audio/Audio.cpp
     include/redline/SoundBank.h
     src/audio/SoundBank.cpp
+    src/audio/Acoustics.cpp
     src/audio/miniaudio.c
     # OpenGL renderer (all platforms; the fallback on Windows)
     src/gl/GL.cpp
