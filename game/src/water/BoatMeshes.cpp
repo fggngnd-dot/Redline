@@ -1,6 +1,12 @@
 #include "water/BoatMeshes.h"
 
 #include "water/Boats.h"
+#include "MeshPack.h"
+
+#include <redline/Textures.h>
+
+#include <cctype>
+#include <sstream>
 
 #include <redline/MeshBuilder.h>
 
@@ -1017,7 +1023,73 @@ BoatMeshes boatMeshes(int model)
     out.engine = std::move(b.eb.data());
     out.enginePivot = b.pivot;
     out.waterline = b.waterline;
+    // The Blender-built model, if this boat has one.
+    const std::string slug = boatSlug(model);
+    for (auto& [name, mesh] : meshpack::readMeshPack(redline::assetPath("boats/" + slug + "/" + slug + ".boatpack"), "RLBOATP1")) {
+        if (mesh.empty())
+            continue;
+        if (name == "hull")
+            out.hull = std::move(mesh);
+        else if (name == "engine")
+            out.engine = std::move(mesh);
+    }
     return out;
+}
+
+std::string boatSlug(int model)
+{
+    std::string slug;
+    for (char c : boatCatalogue()[size_t(model)].name) {
+        if (std::isalnum(static_cast<unsigned char>(c)))
+            slug += char(std::tolower(static_cast<unsigned char>(c)));
+        else if (!slug.empty() && slug.back() != '-')
+            slug += '-';
+    }
+    while (!slug.empty() && slug.back() == '-')
+        slug.pop_back();
+    return slug;
+}
+
+std::string boatDesignJson(int model)
+{
+    const BoatDesign& d = boatCatalogue()[size_t(model)];
+    Builder b(d, boatHull(model));
+    BoatMeshes code = boatMeshes(model);
+    std::ostringstream o;
+    o.precision(5);
+    o << std::fixed;
+    auto v3 = [&](const glm::vec3& v) { o << "[" << v.x << ", " << v.y << ", " << v.z << "]"; };
+    o << "{\n  \"name\": \"" << d.name << "\",\n  \"slug\": \"" << boatSlug(model) << "\",\n  \"model\": " << model << ",\n";
+    o << "  \"length\": " << d.hull.length << ", \"beam\": " << d.hull.beam << ", \"depth\": " << d.hull.depth
+      << ", \"sheerRise\": " << d.hull.sheerRise << ",\n";
+    o << "  \"hulls\": " << std::max(d.hull.hulls, 1) << ", \"hullSpacing\": " << d.hull.hullSpacing << ",\n";
+    o << "  \"deckY\": " << d.deckY << ", \"liner\": " << d.liner << ", \"cockpit\": [" << d.cockpitAft << ", " << d.cockpitFore
+      << "],\n";
+    o << "  \"waterline\": " << b.waterline << ",\n";
+    o << "  \"hullColour\": "; v3(d.hullColour); o << ", \"stripeColour\": "; v3(d.stripeColour);
+    o << ", \"bottomColour\": "; v3(d.bottomColour); o << ", \"deckColour\": "; v3(d.deckColour); o << ",\n";
+    o << "  \"helmSeat\": "; v3(d.helmSeat); o << ", \"standAtHelm\": "; v3(d.standAtHelm); o << ",\n";
+    o << "  \"propeller\": "; v3(d.propeller); o << ", \"enginePivot\": "; v3(code.enginePivot); o << ",\n";
+    o << "  \"blocks\": [";
+    for (size_t i = 0; i < d.blocks.size(); ++i) {
+        o << (i ? ", " : "") << "[";
+        v3(d.blocks[i].lo);
+        o << ", ";
+        v3(d.blocks[i].hi);
+        o << "]";
+    }
+    o << "],\n";
+    // Stations: z, chine, sheer (half-widths), keelY, chineY, sheerY, sole height.
+    o << "  \"stations\": [\n";
+    const int n = 200;
+    for (int i = 0; i <= n; ++i) {
+        const float t = float(i) / float(n);
+        const HullModel::Station s = b.st(t);
+        o << "    [" << t << ", " << s.z << ", " << s.chine << ", " << s.sheer << ", " << s.keelY << ", " << s.chineY << ", " << s.sheerY
+          << ", " << b.soleAt(s, d.deckY) << "]" << (i < n ? ",\n" : "\n");
+    }
+    o << "  ]\n}\n";
+    return o.str();
 }
 
 float boatRestWaterline(int model) { return restWaterline(boatCatalogue()[size_t(model)], boatHull(model)); }

@@ -15,6 +15,7 @@
 #include "water/BoatAudio.h"
 #include "water/BoatDeck.h"
 #include "water/BoatHull.h"
+#include "water/BoatMeshes.h"
 #include "water/Boats.h"
 #include "water/Swimmer.h"
 #include "water/WaterSystem.h"
@@ -601,6 +602,27 @@ void deckChecks()
     const BoatDesign& d = boatCatalogue()[size_t(kBS)];
     const HullModel& hull = boatHull(kBS);
 
+    // Boats B1b: the Blender-built model ships as a boat pack and replaces the code-built one.
+    std::printf("The Blender model\n");
+    {
+        const BoatMeshes bm = boatMeshes(kBS);
+        const double tris = double(bm.hull.indices.size() / 3);
+        check(tris > 40000.0, boatSlug(kBS) + ".boatpack loads: hull triangles", tris);
+        check(bm.engine.indices.size() / 3 > 3000, "and its outboard, triangles", double(bm.engine.indices.size() / 3));
+        // It stands where the physics floats it: the hull's beam and length match the lines.
+        glm::vec3 lo(1e9f), hi(-1e9f);
+        for (const redline::Vertex& v : bm.hull.vertices) {
+            if (v.material != float(redline::Material::Paint) && v.material != float(redline::Material::Plain))
+                continue;
+            if (v.position.y > hull.sheerAft + 0.05f)
+                continue;
+            lo = glm::min(lo, v.position);
+            hi = glm::max(hi, v.position);
+        }
+        check(std::fabs((hi.x - lo.x) - d.hull.beam) < 0.2f, "modelled beam against the physics hull's, m", hi.x - lo.x);
+        check(std::fabs((hi.z - lo.z) - d.hull.length) < 0.35f, "modelled length against the physics hull's, m", hi.z - lo.z);
+    }
+
     std::printf("Walking aboard\n");
     {
         Pond p; // (Jolt up first)
@@ -882,6 +904,22 @@ void gameChecks()
 
 int main(int argc, char** argv)
 {
+    if (argc > 2 && std::string(argv[1]) == "export") {
+        // Boats B1: the game's own numbers for build_boat.py (RedlineBoatChecks export tools/boats/designs [slug]).
+        for (size_t m = 0; m < sandbox::water::boatCatalogue().size(); ++m) {
+            const std::string slug = sandbox::water::boatSlug(int(m));
+            if (argc > 3 && slug != argv[3])
+                continue;
+            const std::string path = std::string(argv[2]) + "/" + slug + ".json";
+            if (FILE* f = std::fopen(path.c_str(), "wb")) {
+                const std::string j = sandbox::water::boatDesignJson(int(m));
+                std::fwrite(j.data(), 1, j.size(), f);
+                std::fclose(f);
+                std::printf("wrote %s\n", path.c_str());
+            }
+        }
+        return 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "game") {
         gameChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
@@ -915,6 +953,27 @@ int main(int argc, char** argv)
     const int kBS = int(BoatModel::BigShoulders25);
     const BoatDesign& d = boatCatalogue()[size_t(kBS)];
     const HullModel& hull = boatHull(kBS);
+
+    // Boats B1b: the Blender-built model ships as a boat pack and replaces the code-built one.
+    std::printf("The Blender model\n");
+    {
+        const BoatMeshes bm = boatMeshes(kBS);
+        const double tris = double(bm.hull.indices.size() / 3);
+        check(tris > 40000.0, boatSlug(kBS) + ".boatpack loads: hull triangles", tris);
+        check(bm.engine.indices.size() / 3 > 3000, "and its outboard, triangles", double(bm.engine.indices.size() / 3));
+        // It stands where the physics floats it: the hull's beam and length match the lines.
+        glm::vec3 lo(1e9f), hi(-1e9f);
+        for (const redline::Vertex& v : bm.hull.vertices) {
+            if (v.material != float(redline::Material::Paint) && v.material != float(redline::Material::Plain))
+                continue;
+            if (v.position.y > hull.sheerAft + 0.05f)
+                continue;
+            lo = glm::min(lo, v.position);
+            hi = glm::max(hi, v.position);
+        }
+        check(std::fabs((hi.x - lo.x) - d.hull.beam) < 0.2f, "modelled beam against the physics hull's, m", hi.x - lo.x);
+        check(std::fabs((hi.z - lo.z) - d.hull.length) < 0.35f, "modelled length against the physics hull's, m", hi.z - lo.z);
+    }
     std::printf("%s (%s, %s): %zu hull triangles\n", d.name.c_str(), d.maker.c_str(), d.style.c_str(), hull.triangles.size());
 
     std::printf("The hull\n");
