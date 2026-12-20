@@ -1,4 +1,5 @@
 #include "interiors/Interiors.h"
+#include "interiors/Business.h"
 #include "interiors/Clutter.h"
 #include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
@@ -87,6 +88,17 @@ bool planForLot(const BlockPlan& block, const Lot& lot, float baseY, PlacedPlan&
     return true;
 }
 
+bool interiorReady(const BlockPlan& block, const Lot& lot, float baseY)
+{
+    PlacedPlan pp;
+    if (!planForLot(block, lot, baseY, pp))
+        return false;
+    const std::vector<Piece> pieces = furnishPlan(pp.plan, pp.lotSeed);
+    if (!checkFurnishing(pp.plan, pieces).empty())
+        return false;
+    return checkClutter(pp.plan, pieces, dressPlan(pp.plan, pieces, buildingKit(pp.plan, pieces))).empty();
+}
+
 BlockSummary blockSummary(const BlockPlan& block, float baseY)
 {
     BlockSummary s;
@@ -110,6 +122,8 @@ BlockSummary blockSummary(const BlockPlan& block, float baseY)
             us.street = street;
             us.floor = u.floor;
             us.bedrooms = u.bedrooms;
+            if (u.kind == UnitKind::Shop)
+                us.business = businessName(p, u.id) + ", a " + businessKind(businessFor(p, u.id));
             s.units.push_back(us);
             switch (u.kind) {
             case UnitKind::Flat:

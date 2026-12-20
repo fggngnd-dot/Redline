@@ -500,6 +500,29 @@ int main()
         check(int(trades.size()) == interiors::kBusinessCount, "every kind of business is somewhere in the 400 nearest interiors",
               double(trades.size()));
     }
+    // The property hook (I7): the buildings with interiors say they're ready; a plain one doesn't.
+    {
+        int ready = 0, tried = 0, plainReady = 0;
+        for (int bz = 40; bz < n && tried < 30; ++bz)
+            for (int bx = 40; bx < n && tried < 30; ++bx) {
+                if (world.blockKind(bx, bz) != BlockKind::Urban)
+                    continue;
+                const BlockPlan block = world.planBlock(bx, bz);
+                for (const Lot& lot : block.lots) {
+                    PlacedPlan pp;
+                    const bool planned = planForLot(block, lot, kerb, pp);
+                    const bool r = interiors::interiorReady(block, lot, kerb);
+                    if (planned) {
+                        ++tried;
+                        ready += r ? 1 : 0;
+                    } else if (r) {
+                        ++plainReady;
+                    }
+                }
+            }
+        check(tried > 0 && ready == tried, "every building with an interior reports itself ready for the property market", ready);
+        check(plainReady == 0, "a building with no interior never does", plainReady);
+    }
     // Pocketing (I4c): stand by something worth taking, take it, and it stays gone after a reload.
     {
         PlacedPlan first;

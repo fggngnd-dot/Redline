@@ -83,6 +83,7 @@ struct UnitSummary {
     glm::vec3 street{0.0f};  // the building's street door, on the sidewalk side (world)
     int floor = 0;
     int bedrooms = 0;
+    std::string business;    // a shop unit's name and trade ("Kelly's Tap, a tavern"; I6), else empty
 };
 struct BlockSummary {
     std::vector<UnitSummary> units;
@@ -91,5 +92,12 @@ struct BlockSummary {
     int jobPosts = 0;    // rough staff count of the shops, offices, hotel and warehouses
 };
 BlockSummary blockSummary(const BlockPlan& block, float baseY);
+
+// Is this lot's building finished inside (I7): planned, furnished, fitted and
+// dressed, every rule passing? The property empire puts a building up for
+// sale only once this is true (vvslov 12-19: no properties before real
+// interiors), via empire::Properties::setOpen. ~20 ms: work it out once per
+// lot and keep the answer.
+bool interiorReady(const BlockPlan& block, const Lot& lot, float baseY);
 
 } // namespace sandbox::interiors
