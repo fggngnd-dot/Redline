@@ -16,6 +16,7 @@
 //
 // Run RedlineInfraChecks; it prints what happened and returns non-zero if any check failed.
 
+#include "ShyTown.h"
 #include "Simulation.h"
 #include "World.h"
 #include "infra/Bridges.h"
@@ -158,6 +159,18 @@ int main(int argc, char** argv)
                 std::printf("    route %zu: %.0f m, %d points under fixed decks\n", r, rt[r].s.back(), blocked);
             }
         }
+        // The map artifact's bridge layer (map units): REDLINE_BRIDGES_JS=file.js
+        if (const char* js = std::getenv("REDLINE_BRIDGES_JS"))
+            if (FILE* f = std::fopen(js, "w")) {
+                std::fprintf(f, "// Opening (bascule) bridges, from RedlineInfraChecks census. [name, map x, map y, street along X]\nconst LIFTBRIDGE=[");
+                for (int i = 0; i < sim.bridges().count(); ++i) {
+                    const MovableBridge& b = sim.bridges().spec(i);
+                    const glm::vec2 m = shytown::toMap(b.centre(), sim.world().origin());
+                    std::fprintf(f, "[\"%s\",%.1f,%.1f,%d],", sim.bridges().name(i).c_str(), m.x, m.y, b.axis == 0 ? 1 : 0);
+                }
+                std::fprintf(f, "];\n");
+                std::fclose(f);
+            }
         if (std::getenv("INFRA_LIST"))
             for (int i = 0; i < sim.bridges().count(); ++i) {
                 const MovableBridge& b = sim.bridges().spec(i);
