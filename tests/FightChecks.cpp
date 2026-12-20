@@ -806,7 +806,9 @@ int main()
         Pedestrian *tough = nullptr, *coward = nullptr;
         for (auto& pp : sim.pedestrians().people()) {
             Pedestrian& p = *pp;
-            if (p.role != Pedestrian::Role::Civilian || p.stationed || p.hidden || p.inFight || p.state != Pedestrian::State::Walking)
+            // (walking by or just standing about: anyone calm)
+            if (p.role != Pedestrian::Role::Civilian || p.stationed || p.hidden || p.inFight ||
+                (p.state != Pedestrian::State::Walking && p.state != Pedestrian::State::Idle))
                 continue;
             const Temper t = sim.fight().temper(p);
             if (!tough && t == Temper::Trained)

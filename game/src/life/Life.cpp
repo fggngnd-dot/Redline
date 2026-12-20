@@ -348,7 +348,9 @@ float LifeSystem::blockOutdoors(int cx, int cz)
             workers += pk.workers;
             blocks[size_t(nb++)] = pk;
         }
-    Random rng(hashOf(0x0D7D0045ULL, cx, cz, slot));
+    // The same sample of people dry or wet (only the rain sends some indoors),
+    // so rain can never make a block busier by the luck of the draw.
+    Random rng(hashOf(0x0D7D0045ULL, cx, cz, slot >> 1));
     auto outsideHere = [&](ResidentId id) {
         const Resident r = m_census->resident(id);
         if (r.id == kNobody || r.job == Occupation::Child)

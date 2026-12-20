@@ -853,14 +853,15 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
     // it lies: wherever the straight line between two of the plan's points
     // would slice into a hillside, the road finds its way along the valleys,
     // over the saddles and up the slopes by switchbacks instead.
-    if (spec.kind == RouteKind::Highway || (spec.kind == RouteKind::Rail && spec.designSpeedKmh >= 60.0f))
+    if (spec.kind == RouteKind::Highway || (spec.kind == RouteKind::Rail && spec.designSpeedKmh >= 60.0f)) {
         pts = followLand(pts, route);
-    // Points a few metres apart would make a kink no curve can round: merge them.
-    for (size_t i = 1; i + 1 < pts.size();)
-        if (glm::distance(pts[i], pts[i - 1]) < 20.0f)
-            pts.erase(pts.begin() + long(i));
-        else
-            ++i;
+        // Points a few metres apart would make a kink no curve can round: merge them.
+        for (size_t i = 1; i + 1 < pts.size();)
+            if (glm::distance(pts[i], pts[i - 1]) < 20.0f)
+                pts.erase(pts.begin() + long(i));
+            else
+                ++i;
+    }
 
     // Straights joined by circular curves: at each corner the curve is as wide
     // as the design speed wants, or as wide as half of each straight allows.
