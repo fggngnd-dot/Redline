@@ -54,6 +54,9 @@ void CharacterController::OnContactAdded(const JPH::CharacterVirtual*, const JPH
     io.mCanReceiveImpulses = true;
     if (contact.mMotionTypeB != JPH::EMotionType::Dynamic)
         return;
+    // The deck we're standing on (a boat's console, its rail) moves with us: it can't come at us like a car.
+    if (contact.mBodyB == m_character->GetGroundBodyID())
+        return;
     // How hard is this thing coming at us? (Its speed toward us, times its mass.)
     // Only the thing's own speed toward us counts (less however fast we're getting out of its way): walking
     // into a parked car must not read as the car hitting us at walking pace with all its 1.5 tonnes.

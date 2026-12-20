@@ -222,6 +222,14 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.helmSeat = {0.0f, 1.28f, -0.55f};
             d.deckY = 0.62f;
             d.topSpeed = 20.0f;
+            // On deck (boats B1): the console (walkways either side), the leaning post and the cooler seat forward.
+            d.blocks = {{{-0.42f, 0.62f, -0.1f}, {0.42f, 1.72f, 0.85f}},
+                        {{-0.5f, 0.62f, -1.15f}, {0.5f, 1.62f, -0.78f}},
+                        {{-0.45f, 0.62f, 0.95f}, {0.45f, 1.15f, 1.45f}}};
+            d.standAtHelm = {0.0f, 0.62f, -0.44f};
+            d.anchorMass = 8.0f; // a 18 lb fluke anchor, 8 ft of chain, 150 ft of line
+            d.rodeLength = 45.0f;
+            d.rodeWeight = 9.0f;
         }
         {
             // Kaskaw Marine Unit RIB: the sheriff's 25 ft rigid inflatable, twin 150s.
