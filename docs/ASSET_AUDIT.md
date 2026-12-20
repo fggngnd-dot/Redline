@@ -55,7 +55,7 @@ Checked and clean (no change needed):
 - Menu narration (Settings > Accessibility, off by default) reads menus aloud with the screen-reader
   voice built into Windows (`engine/src/platform/Speech.cpp`). It is an accessibility aid for blind
   and low-vision players, nothing is generated or shipped for the game, and no character speaks with
-  it. Remove it if vvslov wants it gone too.
+  it. **Approved by vvslov on 2026-12-20 ("keep")** as the one exception.
 
 ## Last-resort AI uses
 
