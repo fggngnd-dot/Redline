@@ -52,6 +52,9 @@ enum class Material : uint32_t {
                   // camera; colour red = when it shows (drops show while red < rain). See-through
     Eye = 24,     // an eyeball: its texture (sclera, iris, pupil) under a wet, mirror-smooth cornea
                   // that catches the sky and lights. Colour darkens it where the lids shade it
+    Rock = 25,    // natural stone (boulders, crags, scree): its texture set projected from all three
+                  // directions in the world (no UVs; for things that don't move), lichen-spotted,
+                  // mossy on top by MeshInstance params.x (0..1). Colour multiplies it
 };
 
 // One corner of a triangle. 52 bytes.

@@ -24,7 +24,15 @@ class Island;
 
 namespace coast {
 
-enum class FeatureKind { Lighthouse, Pier, SeaArch, SeaCave };
+enum class FeatureKind {
+    Lighthouse, Pier, SeaArch, SeaCave,
+    // Beaches (island shape milestone 5): on the barrier islands' sea side
+    // and the island towns' beaches.
+    LifeguardStand, // `at` on the sand, facing `seaward`
+    DuneWalkover,   // a boardwalk from `at` (behind the dunes) out over them, `size` metres long
+    SandFence,      // a run of slatted fence along the dune foot, `size` metres long, across `seaward`
+    BeachUmbrellas, // a cluster of umbrellas and towels round `at`; `size` = how many
+};
 
 struct Feature {
     FeatureKind kind = FeatureKind::Lighthouse;
@@ -65,6 +73,7 @@ public:
 private:
     void traceWalls(const World& world);
     void placeFeatures(const World& world);
+    void placeBeaches(const World& world);
     void index(const World& world);
 
     std::vector<Feature> m_features;
@@ -72,6 +81,17 @@ private:
     // Block index (bz * n + bx) -> what to build there: walls' segments
     // (wall, segment) and features (-1, feature).
     std::unordered_map<int, std::vector<std::pair<int, int>>> m_byBlock;
+    // Ground kept clear of trees and wild grass: capsules (a, b, radius),
+    // and which of them touch each block.
+    struct Clear {
+        glm::vec2 a, b;
+        float r;
+    };
+    std::vector<Clear> m_clear;
+    std::unordered_map<int, std::vector<int>> m_clearByBlock;
+    glm::vec2 m_origin{0.0f};
+    float m_pitch = 78.0f;
+    int m_n = 0;
 };
 
 } // namespace coast

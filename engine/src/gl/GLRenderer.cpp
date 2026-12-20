@@ -143,6 +143,8 @@ GLRenderer::GLRenderer(Window& window)
 {
     if (!window.hasOpenGL())
         throw std::logic_error("GLRenderer needs a window made with WindowSettings::openGL = true");
+    dlssStatus = "needs the Direct3D 12 renderer";
+    frameGenStatus = "needs the Direct3D 12 renderer";
     m_deviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     const auto shaderStart = std::chrono::steady_clock::now();
     m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "lit");
@@ -527,6 +529,11 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         viewportSize = glm::max(glm::ivec2(glm::vec2(displaySize) * scale + 0.5f), glm::ivec2(1));
     const bool upscale = viewportSize != displaySize;
     const CameraView camera = jitterCamera(unjittered, viewportSize); // temporal AA's sub-pixel shift
+    m_stats.upscaler = upscale ? "TAA + upscale" : m_taa.active ? "TAA" : antiAliasing ? "FXAA" : "none";
+    m_stats.renderWidth = viewportSize.x;
+    m_stats.renderHeight = viewportSize.y;
+    m_stats.outputWidth = displaySize.x;
+    m_stats.outputHeight = displaySize.y;
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         bonePalette.clear();
         occluders.clear();

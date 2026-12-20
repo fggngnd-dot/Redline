@@ -5,6 +5,7 @@
 #include "IndustrialYards.h"
 #include "power/Yard.h"
 #include "Foliage.h"
+#include "trees/Rocks.h"
 #include "trees/TreeSpots.h"
 #include "GroundMeshes.h"
 #include "Landmarks.h"
@@ -1466,6 +1467,7 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
             for (const trees::TreeSpot& t : spots)
                 mb.cylinder(t.base - glm::vec3(0, 0.2f, 0), t.trunkRadius * 1.15f, std::min(t.height * 0.55f, 6.0f) + 0.2f,
                             glm::vec3(1.0f), Material::Plain, 6, false, true);
+            trees::appendRockCollision(mb, w, b); // boulders, slabs and crags (trees/Rocks)
         }
     }
     // Far off, the woods are TreeField's too: each far chunk's thinned woods
