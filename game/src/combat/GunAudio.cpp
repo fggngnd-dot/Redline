@@ -1,5 +1,7 @@
 #include "GunAudio.h"
 
+#include "acoustics/SceneAcoustics.h"
+
 #include <redline/Audio.h>
 #include <redline/Log.h>
 
@@ -81,14 +83,14 @@ void GunAudio::play(Sound sound, const glm::vec3& at, float gain, float delay)
     const glm::vec3 d = at - m_listener;
     const float dist = glm::length(d);
     const uint32_t r = ++m_counter * 2654435761u;
-    redline::audio::OneShotVoice::Params p;
-    p.pan = dist > 0.5f ? glm::dot(d / dist, m_right) * 0.8f : 0.0f;
-    p.gain = gain / (1.0f + dist / 10.0f);
-    p.cutoffHz = 18000.0f / (1.0f + dist / 70.0f); // far away sounds lose their top
-    p.pitch = 0.96f + 0.08f * float(r >> 24) / 255.0f;
-    p.delay = delay + dist / 343.0f; // far-off shots arrive late
-    if (p.gain < 0.003f)
+    // Direction in your head, the air, walls in the way and the arrival delay
+    // (sound takes ~3 s to cross a kilometre): SceneAcoustics.h.
+    redline::audio::OneShotVoice::Params p = placedOneShot(at, m_listener, m_right, gain / (1.0f + dist / 10.0f),
+                                                           0.96f + 0.08f * float(r >> 24) / 255.0f, 18000.0f / (1.0f + dist / 70.0f));
+    p.delay += delay;
+    if (p.gain < 0.002f)
         return;
+    const float blocked = std::min(1.0f, p.gain * (1.0f + dist / 10.0f) / std::max(gain, 1e-4f)); // 1 = clear line
     m_device.add(std::make_shared<redline::audio::OneShotVoice>(takes[(r >> 8) % takes.size()], p));
     // A gunshot's report comes back off the buildings and trees: the
     // reflections of the space it was fired in (real impulse responses: a
@@ -101,18 +103,21 @@ void GunAudio::play(Sound sound, const glm::vec3& at, float gain, float delay)
             const auto ring = redline::audio::SoundBank::shared().takes(space);
             if (!ring.empty()) {
                 redline::audio::OneShotVoice::Params t = p;
-                t.gain = gain * (heavy ? 0.75f : 0.6f) / (1.0f + dist / 40.0f);
-                t.cutoffHz = 12000.0f / (1.0f + dist / 150.0f);
+                // The space's ring fills the streets around it and comes round corners: walls take less off it.
+                t.gain = gain * (heavy ? 0.75f : 0.6f) / (1.0f + dist / 40.0f) * (0.45f + 0.55f * blocked);
+                t.cutoffHz = std::min(p.cutoffHz * 1.6f, 12000.0f / (1.0f + dist / 150.0f));
                 t.delay = p.delay + 0.004f;
                 t.pan = p.pan * 0.5f;
+                t.spread = 0.6f; // the room's reflections come from all round
                 t.pitch = heavy ? 0.9f : 1.0f;
                 m_device.add(std::make_shared<redline::audio::OneShotVoice>(ring[(r >> 6) % ring.size()], t));
             }
         }
         if (!m_tails.empty()) {
             redline::audio::OneShotVoice::Params t = p;
-            t.gain = gain * (heavy ? 0.32f : 0.22f) / (1.0f + dist / 120.0f) * (space ? 0.45f : 1.0f);
+            t.gain = gain * (heavy ? 0.32f : 0.22f) / (1.0f + dist / 120.0f) * (space ? 0.45f : 1.0f) * (0.6f + 0.4f * blocked);
             t.cutoffHz = 5000.0f / (1.0f + dist / 200.0f);
+            t.spread = 0.6f;
             t.delay = p.delay + 0.045f;
             t.pan = p.pan * 0.3f;
             m_device.add(std::make_shared<redline::audio::OneShotVoice>(m_tails[(r >> 4) % m_tails.size()], t));

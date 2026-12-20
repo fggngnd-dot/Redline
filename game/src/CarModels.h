@@ -45,6 +45,9 @@ enum class Livery {
     // The Kaskaw National Guard (six stars): olive drab, no light bars.
     Army,       // a troop truck: the medium-duty cab with a canvas-covered cargo body, soldiers on benches
     ArmyApc,    // an armoured car: slab-sided, small windows, a gun turret on the roof
+    // Winter (S4): Streets & Sanitization's Snow Command.
+    SnowPlow,   // a white cab with the Sanitation blue band, an orange V-box salt spreader behind it,
+                // a reversible plow blade out front (the spinner and the salt are drawn by the game)
 };
 inline bool armyLivery(Livery l) { return l == Livery::Army || l == Livery::ArmyApc; }
 // The city's trucks have amber beacons and never run lights and siren.
@@ -52,7 +55,8 @@ inline bool cityLivery(Livery l)
 {
     return l == Livery::Garbage || l == Livery::Sweeper || l == Livery::TowTruck || l == Livery::RoadCrew ||
            l == Livery::AnimalControl || l == Livery::Utility || l == Livery::DumpTruck || l == Livery::Mixer ||
-           l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus;
+           l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus ||
+           l == Livery::SnowPlow;
 }
 // Box vans built on the ambulance's body with the box's windows painted over (the kennel van, the
 // medical examiner's, the mail truck, the news truck).

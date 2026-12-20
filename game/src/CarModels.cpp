@@ -660,6 +660,17 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.dragCoefficient = 0.8f;
         list.push_back(d);
     }
+    // ---- Winter (S4): Snow Command (after everything else so no model id moves) ----
+    { // A Streets & Sanitization plow: the medium-duty cab (its handling is known good loaded),
+      // an orange V-box spreader full of rock salt, a reversible blade on a push frame.
+        CarDesign d = rollback;
+        d.make = "Internationale";
+        d.model = "SnowStir 7400 Plow";
+        d.livery = Livery::SnowPlow;
+        d.chromeTrim = false;
+        d.physics.mass = 8000.0f; // empty, salt box part-loaded (the handling file has the same figure)
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -2192,6 +2203,7 @@ void paintLivery(MeshData& m, const CarDesign& d)
                 c = white;
             break;
         case Livery::Garbage:
+        case Livery::SnowPlow:
             if (side && p.y > belt - 0.34f && p.y < belt - 0.16f)
                 c = kSanBlue; // a blue band round the white cab
             break;
@@ -2476,6 +2488,80 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
         for (float x : {-hw, hw})
             for (float z : {zBack, zFront})
                 out.physics.hullPoints.push_back({x, wallY, z});
+    }
+    if (d.livery == Livery::SnowPlow) {
+        // The V-box spreader: an orange steel hopper, wide at the top and narrowing to the
+        // conveyor in its floor; the conveyor runs out the back to a chute over the spinner
+        // (the game spins the spinner and throws the salt). A screen grate over the top, a
+        // ladder up the side, amber strobes on the headboard.
+        const float zFront = half - d.backlightBase - 0.2f, zBack = -half + 0.25f;
+        const glm::vec3 snowOrange{0.93f, 0.40f, 0.03f}, steel{0.30f, 0.30f, 0.31f}, salt{0.80f, 0.78f, 0.74f};
+        mb.box({-0.55f, 0.62f, zBack - 0.2f}, {0.55f, 0.92f, zFront}, black, Material::Plain); // frame rails
+        // The V: three courses, each wider than the one under it.
+        const float y0 = 1.05f, y1 = 1.45f, y2 = 1.85f, y3 = 2.30f;
+        mb.box({-0.45f, y0, zBack}, {0.45f, y1, zFront - 0.05f}, snowOrange * 0.85f, Material::Paint);
+        mb.box({-0.85f, y1, zBack}, {0.85f, y2, zFront - 0.05f}, snowOrange * 0.92f, Material::Paint);
+        mb.box({-hw + 0.06f, y2, zBack}, {hw - 0.06f, y3, zFront - 0.05f}, snowOrange, Material::Paint);
+        // The load: a heap of salt showing under the grate.
+        mb.box({-hw + 0.12f, y3 - 0.06f, zBack + 0.1f}, {hw - 0.12f, y3 + 0.02f, zFront - 0.15f}, salt, Material::Plain);
+        // Headboard with its strobes' bases, and the top rails of the grate.
+        mb.box({-hw + 0.06f, y3, zFront - 0.12f}, {hw - 0.06f, y3 + 0.35f, zFront - 0.05f}, snowOrange, Material::Paint);
+        if (!far) {
+            for (int i = 0; i < 7; ++i) {
+                const float z = zBack + 0.15f + float(i) * (zFront - zBack - 0.35f) / 6.0f;
+                mb.box({-hw + 0.06f, y3 + 0.02f, z - 0.025f}, {hw - 0.06f, y3 + 0.06f, z + 0.025f}, steel, Material::Metal);
+            }
+            for (float x : {-hw + 0.06f, hw - 0.1f}) // the grate's side rails
+                mb.box({x, y3 + 0.02f, zBack}, {x + 0.04f, y3 + 0.06f, zFront - 0.1f}, steel, Material::Metal);
+            for (float x : {-hw - 0.01f}) // ladder
+                for (int i = 0; i < 5; ++i)
+                    mb.box({x - 0.04f, 0.95f + float(i) * 0.3f, zBack + 0.5f}, {x, 0.98f + float(i) * 0.3f, zBack + 0.9f}, alloy,
+                           Material::Metal);
+            // Conveyor housing out the back, the drop chute, the spinner's motor.
+            mb.box({-0.32f, y0 - 0.05f, zBack - 0.55f}, {0.32f, y0 + 0.25f, zBack}, steel, Material::Metal);
+            mb.box({-0.22f, 0.75f, zBack - 0.62f}, {0.22f, y0, zBack - 0.42f}, steel, Material::Metal);
+            mb.box({-0.08f, 0.62f, zBack - 0.58f}, {0.08f, 0.75f, zBack - 0.46f}, black, Material::Plain);
+            // Tail lights and a chequered back panel.
+            for (float sx : {-1.0f, 1.0f})
+                mb.box({sx * (hw - 0.3f) - 0.12f, 0.80f, zBack - 0.04f}, {sx * (hw - 0.3f) + 0.12f, 0.92f, zBack - 0.01f},
+                       {0.75f, 0.05f, 0.04f}, Material::Plain);
+        }
+        // Rear fenders and mud flaps.
+        for (float sx : {-1.0f, 1.0f}) {
+            const float x0 = sx > 0 ? hw - 0.42f : -hw, x1 = sx > 0 ? hw : -hw + 0.42f;
+            mb.box({x0, 1.05f, -half + 0.9f}, {x1, 1.12f, -half + 2.7f}, black, Material::Plain);
+            mb.box({x0 + sx * 0.02f, 0.25f, -half + 0.1f}, {x1, 0.95f, -half + 0.13f}, black, Material::Plain);
+        }
+        // The blade: a curved moldboard (three facets leaning back, the bottom one near vertical),
+        // a steel cutting edge, angled ~30 degrees to throw the snow to the right (the kerb), on a
+        // push frame bolted to the front of the chassis.
+        {
+            const size_t first = mb.vertexCount();
+            const float bw = 1.65f; // half its width: 3.3 m
+            mb.box({-bw, 0.08f, -0.05f}, {bw, 0.40f, 0.06f}, snowOrange, Material::Paint);
+            mb.box({-bw, 0.40f, -0.12f}, {bw, 0.78f, -0.01f}, snowOrange, Material::Paint);
+            mb.box({-bw, 0.78f, -0.26f}, {bw, 1.10f, -0.12f}, snowOrange, Material::Paint);
+            mb.box({-bw, 1.10f, -0.36f}, {bw, 1.22f, -0.22f}, snowOrange * 0.9f, Material::Paint);
+            mb.box({-bw, 0.02f, 0.00f}, {bw, 0.10f, 0.08f}, steel, Material::Metal); // cutting edge
+            if (!far) {
+                for (float x : {-bw + 0.1f, bw - 0.1f}) // marker rods on the ends
+                    mb.box({x - 0.015f, 1.1f, -0.3f}, {x + 0.015f, 1.75f, -0.27f}, {0.9f, 0.1f, 0.05f}, Material::Plain);
+                for (int i = -2; i <= 2; ++i) // ribs on the back
+                    mb.box({float(i) * 0.7f - 0.04f, 0.15f, -0.38f}, {float(i) * 0.7f + 0.04f, 1.15f, -0.26f}, steel, Material::Metal);
+            }
+            const float angle = glm::radians(-28.0f); // the right end swept back (throws to the right)
+            const glm::mat3 turn = glm::mat3_cast(glm::angleAxis(angle, glm::vec3(0, 1, 0)));
+            mb.transformFrom(first, turn, {0.0f, 0.0f, half + 1.05f});
+            // The push frame: two arms from the bumper to the blade's back and the hydraulic ram.
+            for (float x : {-0.45f, 0.45f})
+                mb.box({x - 0.06f, 0.35f, half - 0.05f}, {x + 0.06f, 0.5f, half + 0.85f}, black, Material::Plain);
+            mb.box({-0.05f, 0.5f, half}, {0.05f, 0.62f, half + 0.75f}, steel, Material::Metal);
+        }
+        // Same hull as the other medium-duty bodies (the blade is drawn, not collided:
+        // a forward hull point would change how the truck sits and slides).
+        for (float x : {-hw, hw})
+            for (float z : {-half + 0.25f, zFront})
+                out.physics.hullPoints.push_back({x, 2.05f, z});
     }
     if (d.livery == Livery::Utility) {
         // The utility body: white tool compartments down both sides, a flat deck between them,

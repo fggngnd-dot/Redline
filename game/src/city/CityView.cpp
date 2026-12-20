@@ -326,6 +326,7 @@ CityView::CityView()
         }
     }
     buildYardMeshes();
+    buildWinterMeshes();
 }
 
 // KSHY-7's live truck: the dish and the mast on the roof (the mast telescopes up on scene),
@@ -907,6 +908,7 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
 
     drawBusesAndYards(sim, blend, viewPos, time, out);
     drawNews(sim, blend, viewPos, out);
+    drawWinter(sim, blend, viewPos, time, out);
 
     // Rats, their burrows, and the baiter's bait.
     {

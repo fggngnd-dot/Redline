@@ -40,6 +40,7 @@ struct GameSettings {
     bool rayTracing = false;      // ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 cards only)
     bool volumetricLight = true;  // sun shafts through the haze, halos round lamps
     int renderScale = 0;          // 0 native, 1 quality (77%), 2 balanced (67%), 3 performance (50%): draw fewer pixels, upscale and sharpen
+    int dlss = 2;                 // NVIDIA DLSS (RTX cards, Direct3D 12): 0 off, 1 DLAA, 2 Quality, 3 Balanced, 4 Performance, 5 Ultra Performance; replaces TAA + resolution scale where it runs
     bool liveStats = true;  // bin/logs/live-stats.csv: a line of performance stats a second (stress tests)
 
     // --- Audio ---
@@ -50,6 +51,7 @@ struct GameSettings {
     float radioVolume = 0.8f;
     float interfaceVolume = 0.7f;
     bool monoAudio = false;
+    bool headphones3D = false; // 3D sound for headphones (head model: time and level between the ears)
 
     // --- Controls ---
     float mouseSensitivity = 1.0f;
