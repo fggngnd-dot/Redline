@@ -1,6 +1,7 @@
 #include "trees/Species.h"
 
 #include "Island.h"
+#include "trees/Coast.h"
 #include "World.h"
 
 #include <algorithm>
@@ -33,13 +34,23 @@ const char* speciesName(Species s)
     case Species::SilverMaple: return "silver maple";
     case Species::Cottonwood: return "cottonwood";
     case Species::PaperBirch: return "paper birch";
+    case Species::PitchPine: return "pitch pine";
+    case Species::SaltCedar: return "salt-pruned red cedar";
+    case Species::RedMangrove: return "red mangrove";
+    case Species::Buttonwood: return "buttonwood";
     default: return "tree";
     }
 }
 
 bool isConifer(Species s)
 {
-    return s == Species::WhitePine || s == Species::Spruce || s == Species::Hemlock || s == Species::RedCedar;
+    return s == Species::WhitePine || s == Species::Spruce || s == Species::Hemlock || s == Species::RedCedar ||
+           s == Species::PitchPine || s == Species::SaltCedar;
+}
+
+bool isSaltPruned(Species s)
+{
+    return s == Species::SaltCedar || s == Species::PitchPine || s == Species::Buttonwood;
 }
 
 namespace {
@@ -155,9 +166,53 @@ SpeciesLook speciesLook(Species s, Season season)
         L.cardSize = 1.0f; L.leafCell = 3; L.paleBark = true; L.leafTint = {1.2f, 1.2f, 0.9f};
         broadSeason(L, season, kGold * 1.1f, kGold, false);
         break;
+    case Species::PitchPine: // sandy coast pine: crooked, open, irregular tufts, a flat wind-cut top
+        // Stout, upturned limbs ending in tufts, the lower trunk bare and plated.
+        L.conifer = true; L.height = 12.0f; L.coniferWidth = 0.34f; L.droop = -0.14f; L.whorlGap = 0.11f;
+        L.tierSkip = 0.3f; L.topRound = 0.9f; L.sprayWidth = 0.8f; L.leafCell = 2; L.leafTint = {0.95f, 1.05f, 0.8f};
+        L.sprayDark = 0.95f; L.pineBark = true; L.barkTint = {0.75f, 0.6f, 0.55f}; L.trunkGirth = 1.3f; L.windswept = 0.35f;
+        L.coniferClear = 0.4f;
+        break;
+    case Species::SaltCedar: // red cedar on the sea front: low, dense, pruned by salt spray into a wedge
+        L.conifer = true; L.height = 6.0f; L.coniferWidth = 0.26f; L.droop = 0.02f; L.whorlGap = 0.04f;
+        L.topRound = 0.7f; L.sprayWidth = 0.8f; L.leafCell = 3; L.leafTint = {0.7f, 0.8f, 0.6f}; L.sprayDark = 0.7f;
+        L.pineBark = true; L.barkTint = {1.0f, 0.75f, 0.65f}; L.trunkGirth = 1.3f; L.windswept = 0.85f;
+        break;
+    case Species::RedMangrove: // dense, dark, glossy crown on a tangle of arching prop roots; evergreen
+        L.height = 6.0f; L.clearTrunk = 0.3f; L.crownWidth = 0.55f; L.crownSquash = 0.65f; L.crownFlare = 0.1f;
+        L.leader = 0.1f; L.limbs = 6; L.limbRise = 0.6f; L.trunkGirth = 0.8f; L.lean = 0.4f; L.density = 1.25f;
+        L.cardSize = 1.0f; L.leafCell = 1; L.leafTint = {0.72f, 0.95f, 0.6f}; L.leafTint2 = {0.62f, 0.85f, 0.5f};
+        L.barkTint = {0.75f, 0.62f, 0.55f}; L.propRoots = 14;
+        if (season == Season::Spring) L.leafTint2 = {0.95f, 1.1f, 0.6f};
+        break;
+    case Species::Buttonwood: // crooked, many-stemmed, grey-green leaves (silver buttonwood); evergreen
+        L.height = 7.0f; L.clearTrunk = 0.2f; L.crownWidth = 0.45f; L.crownSquash = 0.75f; L.crownFlare = 0.2f;
+        L.leader = 0.05f; L.limbs = 5; L.limbRise = 0.7f; L.trunkGirth = 0.85f; L.lean = 0.9f; L.density = 0.9f;
+        L.cardSize = 0.9f; L.leafCell = 3; L.leafTint = {0.95f, 1.05f, 0.95f}; L.leafTint2 = {1.15f, 1.2f, 1.15f};
+        L.barkTint = {0.6f, 0.55f, 0.5f}; L.windswept = 0.4f;
+        break;
     default: break;
     }
     return L;
+}
+
+Species coastSpecies(const World& world, glm::vec3 g, float pick)
+{
+    const CoastHere c = coastAt(world, {g.x, g.z}, g.y);
+    switch (c.zone) {
+    case CoastZone::KeyFringe: return Species::RedMangrove;
+    case CoastZone::KeyUpland: return pick < 0.85f ? Species::Buttonwood : Species::SaltCedar;
+    case CoastZone::Bluff: return pick < 0.6f ? Species::SaltCedar : Species::PitchPine;
+    case CoastZone::BackDune: {
+        // Pruned hardest on the front; back from the shore the ordinary woods take over.
+        const float front = std::clamp(1.0f - (c.shore - 120.0f) / 360.0f, 0.0f, 1.0f);
+        // Further back the maritime wood mixes with the ordinary woods.
+        if (pick > 1.0f - 0.6f * std::clamp((c.shore - 200.0f) / 300.0f, 0.0f, 1.0f))
+            return Species::Count;
+        return pick < 0.2f + 0.45f * front ? Species::SaltCedar : Species::PitchPine;
+    }
+    default: return Species::Count;
+    }
 }
 
 Species chooseSpecies(const World& world, glm::vec3 g, bool conifer, bool lone, float pick)

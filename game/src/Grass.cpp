@@ -1,4 +1,5 @@
 #include "Grass.h"
+#include "trees/Coast.h"
 #include "trees/TreeField.h"
 #include "GroundMeshes.h"
 #include "Random.h"
@@ -404,6 +405,14 @@ float amountAt(const World& w, glm::vec2 p, float& height, std::unordered_map<ui
             sand = smooth(1.6f, 0.2f, height) * smooth(70.0f, 25.0f, shore);
         else if (!river.walled && river.distance < river.halfWidth + 14.0f)
             sand = smooth(1.2f, 0.0f, height) * 0.85f;
+    }
+    if (height < 14.0f && isl.shoreDistance(p) < 200.0f) {
+        // The sea's dunes grow beachgrass (the undergrowth's), not meadow.
+        const trees::CoastZone z = trees::coastAt(w, p, height).zone;
+        if (z == trees::CoastZone::Beach || z == trees::CoastZone::Foredune || z == trees::CoastZone::Marsh)
+            sand = 1.0f;
+        else if (z == trees::CoastZone::BackDune)
+            sand = std::max(sand, 0.3f);
     }
     const float steep = glm::length(isl.slopeAt(p));
     const float rock = smooth(0.5f, 0.95f, steep) + isl.mountainAmount(p) * smooth(280.0f, 470.0f, height) * 0.7f;
