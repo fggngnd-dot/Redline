@@ -194,7 +194,8 @@ int main()
             sidewalk = sidewalk && v->cartAt.x > lo.x - 0.3f && v->cartAt.y > lo.y - 0.3f && v->cartAt.x < hi.x + 0.3f && v->cartAt.y < hi.y + 0.3f;
             // (While he's pushing it: not when he's walking back to it after being knocked over.)
             if (!v->people.empty())
-                if (const Pedestrian* p = sim.pedestrians().find(v->people.front()); p && !v->selling && p->state == Pedestrian::State::Responding && glm::length(p->velocity) > 0.3f)
+                if (const Pedestrian* p = sim.pedestrians().find(v->people.front()); p && !v->selling && glm::length(p->velocity) > 0.3f &&
+                    p->state == Pedestrian::State::Responding && glm::length(v->cartAt - glm::vec2(p->position.x, p->position.z)) < 1.5f)
                     cartAhead = cartAhead && glm::dot(v->cartAt - glm::vec2(p->position.x, p->position.z), glm::normalize(p->velocity)) > 0.5f;
             return false;
         });

@@ -244,6 +244,8 @@ void Player::step(const PlayerInput& input, float dt)
 {
     if (m_state != State::OnFoot)
         weaponHold.posed = false; // limp, getting up or sitting: the hands aren't holding a pose
+    if (m_state != State::OnFoot)
+        gearHold.posed = false;
     m_time += dt;
     m_stateTime += dt;
     m_flinch = std::max(0.0f, m_flinch - dt);
@@ -554,8 +556,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         amount = 0.0f;
     }
     // The phone's camera turns him like aiming does: toward what he shoots (or away from the lens).
-    const bool aiming = weaponHold.aiming || phoneCamera != 0;
-    const float faceYaw = weaponHold.aiming ? aimYaw : phoneCameraYaw;
+    const bool aiming = weaponHold.aiming || phoneCamera != 0 || gearAim;
+    const float faceYaw = weaponHold.aiming || gearAim ? aimYaw : phoneCameraYaw;
     float maxSpeed = input.walk ? kWalkSpeed : (input.sprint && body.canSprint) ? kSprintSpeed : kJogSpeed;
     if (m_crouched)
         maxSpeed = input.walk ? kSneakSlow : kSneakSpeed;
@@ -725,6 +727,10 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = blendPoses(pose, held, w);
         }
     }
+    // Equipment in his hands: arm IK over whatever the legs are doing.
+    gearHold.posed = false;
+    if (gearHold.pose != gear::HoldPose::None && m_takedown <= 0.0f)
+        gear::applyGearHold(pose, gearHold, m_rig, m_controller.position(), yawRotation(m_yaw));
     // The camera app: the hold eases in over a quarter second and out again.
     if (phoneCamera != 0)
         m_cameraMode = phoneCamera;
