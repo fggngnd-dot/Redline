@@ -5582,6 +5582,9 @@ int run(int argc, char** argv)
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
             const float dist = glm::length(pos - viewPos);
             const bool near = dist < kCarDetailDistance;
+            // The detailed wheel (tread blocks, lug nuts, split spokes, the caliper behind: ~35k triangles) only
+            // reads up close: past the mid distance the light wheel draws (the same outline and colours).
+            const bool wheelNear = dist < kCarMidDistance;
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {
@@ -5690,7 +5693,7 @@ int run(int argc, char** argv)
                                   (tyre.condition == TyreCondition::Leaking && tyre.pressure < 0.6f);
                 const bool bare = tyre.condition == TyreCondition::Rim;
                 if ((down || bare) && cm.wheelRim) {
-                    instances.push_back({(near ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
+                    instances.push_back({(wheelNear ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
                     if (down && cm.tyreFlat) {
                         // The shredding tyre thins as its rubber goes.
                         glm::mat3 r = glm::mat3_cast(steering * flip);
@@ -5698,18 +5701,18 @@ int run(int argc, char** argv)
                             const float k = 1.0f - 0.35f * std::clamp(tyre.wear, 0.0f, 1.0f);
                             r = r * glm::mat3(glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, k, k)));
                         }
-                        instances.push_back({(near ? cm.tyreFlat : cm.tyreFlatFar).get(), r, wp});
+                        instances.push_back({(wheelNear ? cm.tyreFlat : cm.tyreFlatFar).get(), r, wp});
                     }
                 } else {
-                    instances.push_back({(near ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
-                    if (near) {
+                    instances.push_back({(wheelNear ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
+                    if (wheelNear) {
                         // The tread blocks, lug nuts and spokes (~35k triangles) don't show in a shadow: the far
                         // wheel (same outline) casts it, in every cascade.
                         instances.back().shadowMesh = cm.wheelFar.get();
                         instances.back().shadowMeshEverywhere = true;
                     }
                 }
-                if (near && sp == 0)
+                if (wheelNear && sp == 0)
                     instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip), wp});
                 }
             }
