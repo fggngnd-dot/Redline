@@ -8,6 +8,7 @@
 // layer, buildInterior()); this only adds what moves.
 
 #include "interiors/Interiors.h"
+#include "places/PlaceDesign.h"
 
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
@@ -46,6 +47,8 @@ public:
     void update(const glm::vec3& playerFeet, float dt, const std::vector<glm::vec3>* people = nullptr);
 
     const std::vector<DoorLeaf>& doors() const { return m_doors; }
+    // The catalogue furniture standing in those buildings (I2), world placed.
+    const std::vector<Fitting>& furniture() const { return m_furniture; }
     // The building the player is in, the floor and room (nullptr / -1: outside).
     const PlacedPlan* inside() const { return m_inside >= 0 ? &m_near[size_t(m_inside)].pp : nullptr; }
     int floor() const { return m_floor; }
@@ -77,6 +80,7 @@ private:
     const World& m_world;
     std::vector<Building> m_near;
     std::vector<DoorLeaf> m_doors;
+    std::vector<Fitting> m_furniture;
     int m_bx = -1 << 20, m_bz = -1 << 20;
     int m_inside = -1, m_floor = -1, m_room = -1;
     void gather(int bx, int bz);

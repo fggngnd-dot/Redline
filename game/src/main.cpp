@@ -119,6 +119,7 @@
 #include "wild/WildCountry.h"
 #include "wildlife/Species.h"
 #include "places/Furniture.h"
+#include "interiors/Furnish.h"
 #include "places/PlaceArt.h"
 #include "places/PlaceDesign.h"
 #include "places/PlaceSystem.h"
@@ -3149,6 +3150,18 @@ int run(int argc, char** argv)
                               double(w.y), double(w.z));
                 redline::log::info(where);
             }
+            // What's in the floor asked for (the camera wants to see it).
+            for (const sandbox::interiors::Piece& pc : sandbox::interiors::furnishPlan(pp.plan, pp.lotSeed)) {
+                if (pc.floor != std::max(0, opt.interiorFloor))
+                    continue;
+                const glm::vec3 w = pp.frame.P(pc.at.x, pc.at.y, pp.plan.floorY(pc.floor));
+                std::snprintf(where, sizeof where, "    %-12s %-26s at %.1f %.1f %.1f",
+                              sandbox::interiors::roomName(pp.plan.rooms[size_t(pc.room)].kind),
+                              pc.fixture == sandbox::interiors::Fixture::None ? sandbox::furnitureInfo(pc.model).name
+                                                                              : sandbox::interiors::fixtureName(pc.fixture),
+                              double(w.x), double(w.y), double(w.z));
+                redline::log::info(where);
+            }
             const glm::vec3 in = pp.frame.dir(0.0f, 1.0f), along = pp.frame.dir(1.0f, 0.0f);
             std::snprintf(where, sizeof where, "  front faces %.0f %.0f; along the front %.0f %.0f", double(-in.x), double(-in.z),
                           double(along.x), double(along.z));
@@ -5207,6 +5220,16 @@ int run(int argc, char** argv)
                 if (it == doorLeafMeshes.end())
                     it = doorLeafMeshes.emplace(key, std::make_unique<redline::Mesh>(sandbox::interiors::doorLeafMesh(leaf))).first;
                 instances.push_back({it->second.get(), leaf.rotation(), leaf.hinge});
+            }
+        if (interiorSys && placesView)
+            for (const sandbox::Fitting& f : interiorSys->furniture()) {
+                const glm::vec3 d = f.position - viewPos;
+                if (glm::dot(d, d) > 32.0f * 32.0f)
+                    continue;
+                if (const redline::Mesh* m = placesView->furnitureMesh(int(f.model))) {
+                    const float c = std::cos(f.yaw), sn = std::sin(f.yaw);
+                    instances.push_back({m, glm::mat3(glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)), f.position});
+                }
             }
         if (doorLeafMeshes.size() > 3000) // wandered far: rebuild what's near
             doorLeafMeshes.clear();

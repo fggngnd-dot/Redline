@@ -201,6 +201,13 @@ bool plannable(buildings::Use use);
 // a bath and somewhere to sit.
 std::vector<std::string> checkPlan(const FloorPlan& plan);
 
+// Wall thicknesses: the inside face of an outside wall is this far in from
+// the facade; partitions stand this far either side of their line.
+constexpr float kOuterWallInset = 0.32f;
+constexpr float kPartitionHalf = 0.06f;
+// A room's floor inside its walls.
+Rect innerRect(const FloorPlan& p, const Rect& r);
+
 // Where the windows of one side and floor are, along the side (centres).
 // Empty if that side has none on that floor.
 std::vector<float> windowCentres(const Shell& shell, int side, int floor);

@@ -17,6 +17,7 @@
 #include "WorldMeshes.h"
 #include "buildings/Catalog.h"
 #include "interiors/FloorPlan.h"
+#include "interiors/Furnish.h"
 #include "interiors/Interiors.h"
 
 #include <redline/MeshBuilder.h>
@@ -143,6 +144,12 @@ int main()
     std::map<std::string, int> byUse;
     std::map<std::string, int> ruleCounts, whyNot;
     int bedroomsMax = 0, oversized = 0;
+    // Furnishing (I2): rule breaks, pieces, and the anchors rooms should have.
+    int furnishFails = 0;
+    size_t pieceCount = 0, modelCount = 0;
+    double furnishMs = 0.0;
+    std::map<std::string, std::pair<int, int>> anchors; // room kind -> (rooms, with their main piece)
+    std::map<std::string, int> furnishRules;
     std::map<std::string, float> biggest;
     for (int bz = 0; bz < n; ++bz)
         for (int bx = 0; bx < n; ++bx) {
@@ -210,6 +217,53 @@ int main()
                         ++ruleCounts[ruleOf(e)];
                         if (g_verbose)
                             std::printf("    block %d,%d %s: %s\n", bx, bz, buildings::useName(info.use), e.c_str());
+                    }
+                }
+                {
+                    const auto f0 = std::chrono::steady_clock::now();
+                    const std::vector<Piece> pieces = furnishPlan(pp.plan, lot.seed);
+                    furnishMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - f0).count();
+                    pieceCount += pieces.size();
+                    std::vector<char> hasAnchor(pp.plan.rooms.size(), 0);
+                    for (const Piece& pc : pieces) {
+                        modelCount += pc.fixture == Fixture::None ? 1 : 0;
+                        const RoomKind k = pp.plan.rooms[size_t(pc.room)].kind;
+                        const bool anchor = (k == RoomKind::Bedroom && pc.model == FurnitureId::Bed && pc.fixture == Fixture::None) ||
+                                            (k == RoomKind::HotelRoom && pc.model == FurnitureId::Bed && pc.fixture == Fixture::None) ||
+                                            (k == RoomKind::Kitchen && pc.fixture == Fixture::KitchenRun) ||
+                                            (k == RoomKind::Bath && pc.fixture == Fixture::Toilet) ||
+                                            (k == RoomKind::Living && pc.fixture == Fixture::None &&
+                                             (pc.model == FurnitureId::Sofa || pc.model == FurnitureId::SofaChesterfield ||
+                                              pc.model == FurnitureId::SofaSectional || pc.model == FurnitureId::ArmChair)) ||
+                                            (k == RoomKind::Dining && pc.fixture == Fixture::None &&
+                                             (pc.model == FurnitureId::DiningTable || pc.model == FurnitureId::RoundTable)) ||
+                                            (k == RoomKind::ShopFloor && pc.fixture == Fixture::Counter) ||
+                                            (k == RoomKind::OpenOffice && pc.model == FurnitureId::OfficeDesk && pc.fixture == Fixture::None);
+                        if (anchor)
+                            hasAnchor[size_t(pc.room)] = 1;
+                    }
+                    for (size_t ri = 0; ri < pp.plan.rooms.size(); ++ri) {
+                        const RoomKind k = pp.plan.rooms[ri].kind;
+                        if (k == RoomKind::Bedroom || k == RoomKind::HotelRoom || k == RoomKind::Kitchen || k == RoomKind::Bath ||
+                            k == RoomKind::Living || k == RoomKind::Dining || k == RoomKind::ShopFloor || k == RoomKind::OpenOffice) {
+                            auto& a = anchors[roomName(k)];
+                            ++a.first;
+                            a.second += hasAnchor[ri];
+                            if (!hasAnchor[ri] && g_verbose) {
+                                const Rect in = innerRect(pp.plan, pp.plan.rooms[ri].r);
+                                std::printf("    unfurnished %s %.1f x %.1f in a %s\n", roomName(k), in.width(), in.depth(),
+                                            buildings::useName(info.use));
+                            }
+                        }
+                    }
+                    const std::vector<std::string> ferr = checkFurnishing(pp.plan, pieces);
+                    if (!ferr.empty()) {
+                        ++furnishFails;
+                        for (const std::string& e : ferr) {
+                            ++furnishRules[ruleOf(e)];
+                            if (g_verbose)
+                                std::printf("    furnishing %s: %s\n", buildings::useName(info.use), e.c_str());
+                        }
                     }
                 }
                 PlacedPlan again;
@@ -298,6 +352,14 @@ int main()
     for (const auto& [kind, area] : biggest)
         std::printf("    biggest %-12s %.0f m2\n", kind.c_str(), area);
     check(oversized * 500 < rooms, "flats' rooms are sensible sizes: under 0.2% past bedroom 32 m2, parlour 75 m2, bath 18 m2", oversized);
+    std::printf("  furnishing: %zu pieces (%zu models) in %.0f ms\n", pieceCount, modelCount, furnishMs);
+    for (const auto& [rule, count] : furnishRules)
+        std::printf("    furnishing rule broken %4d x  %s\n", count, rule.c_str());
+    check(furnishFails == 0, "every building's furniture keeps doors, windows and paths clear", furnishFails);
+    for (const auto& [kind, a] : anchors)
+        check(a.first == 0 || a.second * 100 >= a.first * 90, "90% of " + kind + "s get their main piece",
+              a.first ? 100.0 * a.second / a.first : 100.0);
+    check(planned == 0 || furnishMs / planned < 25.0, "furnishing a building takes under 25 ms", planned ? furnishMs / planned : 0.0);
     check(bedroomsMax <= 6, "no flat has more than 6 bedrooms", bedroomsMax);
     check(homes > 200 && beds > homes, "blockSummary counts homes and beds", homes);
     check(jobs > 50, "blockSummary counts job posts", jobs);

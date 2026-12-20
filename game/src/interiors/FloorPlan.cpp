@@ -78,6 +78,17 @@ std::vector<float> windowCentres(const Shell& shell, int side, int floor)
     return out;
 }
 
+Rect innerRect(const FloorPlan& p, const Rect& r)
+{
+    const float e = 0.03f;
+    Rect o = r;
+    o.u0 += r.u0 < e ? kOuterWallInset : kPartitionHalf;
+    o.v0 += r.v0 < e ? kOuterWallInset : kPartitionHalf;
+    o.u1 -= r.u1 > p.shell.W - e ? kOuterWallInset : kPartitionHalf;
+    o.v1 -= r.v1 > p.shell.D - e ? kOuterWallInset : kPartitionHalf;
+    return o;
+}
+
 std::vector<float> courtWindows(const FloorPlan& p, int index, int side)
 {
     std::vector<float> out;
@@ -804,8 +815,11 @@ public:
                     const int bays = int(std::round((b - a) / bu));
                     float x = a;
                     for (int i = 0; i < bays; ++i) {
-                        const int span = (bu < 3.0f || (i % 5 == 4 && bays - i >= 2)) && i + 1 < bays ? 2 : 1;
-                        const float x1 = std::min(b, x + bu * float(span));
+                        int span = (bu < 3.6f || (i % 5 == 4 && bays - i >= 2)) && i + 1 < bays ? 2 : 1;
+                        // Never leave one narrow bay at the end: the last room takes it.
+                        if (bu < 3.6f && bays - i == 3)
+                            span = 3;
+                        const float x1 = i + span >= bays ? b : std::min(b, x + bu * float(span));
                         hotelRoom(f, corr, {x, v0, x1, v1}, row == 0, number++);
                         x = x1;
                         i += span - 1;

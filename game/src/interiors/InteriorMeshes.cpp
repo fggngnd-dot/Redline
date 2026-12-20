@@ -1,4 +1,5 @@
 #include "interiors/Interiors.h"
+#include "interiors/Furnish.h"
 
 #include "Random.h"
 #include "Surfaces.h"
@@ -244,18 +245,6 @@ struct Hole {
     bool court = false; // a window onto a light court (no facade outside it)
 };
 
-// The inner rectangle of a room: in from the facade on outside walls, half a
-// partition from the line on inside ones.
-Rect innerRect(const FloorPlan& p, const Rect& r)
-{
-    const float e = 0.03f;
-    Rect o = r;
-    o.u0 += r.u0 < e ? kExtInset : kHalfWall;
-    o.v0 += r.v0 < e ? kExtInset : kHalfWall;
-    o.u1 -= r.u1 > p.shell.W - e ? kExtInset : kHalfWall;
-    o.v1 -= r.v1 > p.shell.D - e ? kExtInset : kHalfWall;
-    return o;
-}
 
 bool onOutside(const FloorPlan& p, const Rect& r, int side)
 {
@@ -336,6 +325,278 @@ public:
             door(d);
         for (const Stair& s : plan.stairs)
             stair(s);
+        // The furniture (I2): fitted fixtures here; the catalogue models are
+        // drawn by InteriorSystem's view, and stand solid in the collision.
+        for (const Piece& pc : furnishPlan(plan, pp.lotSeed))
+            piece(pc);
+    }
+
+    // ---- Furniture ----
+    // A box in a piece's own frame: x across its width (centred), z from its
+    // back (0) to its front (depth), y up from its floor.
+    void pbox(const Piece& pc, float x0, float x1, float z0, float z1, float y0, float y1, const Finish& f)
+    {
+        const glm::vec2 fw = pc.front(), rt{fw.y, -fw.x};
+        const glm::vec2 back = pc.at - fw * (pc.size.y * 0.5f);
+        const glm::vec2 a = back + rt * x0 + fw * z0, b = back + rt * x1 + fw * z1;
+        const float yb = plan.floorY(pc.floor);
+        box(std::min(a.x, b.x), std::max(a.x, b.x), std::min(a.y, b.y), std::max(a.y, b.y), yb + y0, yb + y1, f);
+    }
+
+    void piece(const Piece& pc)
+    {
+        const float w = pc.size.x, d = pc.size.y, h = pc.height;
+        if (col) {
+            // Solid: its footprint to its height (a rug and the wall-hung mailboxes are not in the way).
+            if (pc.fixture == Fixture::Rug || pc.fixture == Fixture::Mailboxes || h < 0.05f)
+                return;
+            const Finish solid{-1, glm::vec3(0.5f), Material::Interior};
+            if (pc.fixture == Fixture::KitchenRun)
+                pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.0f, 0.92f, solid); // the wall cabinets are overhead
+            else
+                pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.0f, std::min(h, 2.0f), solid);
+            return;
+        }
+        if (pc.fixture == Fixture::None)
+            return;
+        const Surfaces& sf = surfaces();
+        const PlaceSurfaceIds e = placeSurfaceIds();
+        Random rng(pc.seed);
+        const Finish porcelain{-1, {0.96f, 0.96f, 0.94f}, Material::Interior};
+        const Finish chrome{-1, {0.9f, 0.9f, 0.92f}, Material::Interior};
+        const Finish black{-1, {0.05f, 0.05f, 0.055f}, Material::Interior};
+        const Finish steel{-1, {0.72f, 0.73f, 0.75f}, Material::Interior};
+        const Finish cardboard{-1, {0.62f, 0.46f, 0.28f}, Material::Interior};
+        auto productColour = [&]() {
+            static const glm::vec3 kColours[] = {{0.85f, 0.15f, 0.12f}, {0.95f, 0.75f, 0.1f}, {0.15f, 0.45f, 0.85f}, {0.2f, 0.65f, 0.3f},
+                                                 {0.95f, 0.95f, 0.92f}, {0.9f, 0.45f, 0.1f},  {0.5f, 0.2f, 0.55f},  {0.1f, 0.1f, 0.12f}};
+            return Finish{-1, kColours[rng.next() % 8] * rng.range(0.75f, 1.1f), Material::Interior};
+        };
+        // A shelf's worth of products, front edge at z.
+        auto stock = [&](float x0, float x1, float z0, float z1, float y) {
+            for (float x = x0 + 0.02f; x < x1 - 0.08f;) {
+                const float pw = rng.range(0.07f, 0.22f), ph = rng.range(0.12f, 0.32f);
+                if (x + pw > x1 - 0.02f)
+                    break;
+                if (rng.chance(0.9f))
+                    pbox(pc, x, x + pw, z0 + 0.02f, z1 - rng.range(0.0f, 0.08f), y, y + ph, productColour());
+                x += pw + rng.range(0.005f, 0.03f);
+            }
+        };
+        switch (pc.fixture) {
+        case Fixture::KitchenRun: {
+            const Finish wood{e.kitchenWood >= 0 ? e.kitchenWood : sf.wood, glm::vec3(rng.range(0.85f, 1.1f)), Material::Interior};
+            const Finish granite{e.granite >= 0 ? e.granite : sf.marble, {1.0f, 1.0f, 1.0f}, Material::Interior};
+            const Finish tile{e.bathTile >= 0 ? e.bathTile : sf.floorTiles, {1.15f, 1.15f, 1.15f}, Material::Interior};
+            const Finish fridge{-1, {0.86f, 0.87f, 0.88f}, Material::Interior};
+            const bool fridgeRight = rng.chance(0.5f);
+            const float fx0 = fridgeRight ? w * 0.5f - 0.78f : -w * 0.5f, fx1 = fx0 + 0.78f;
+            const float c0 = fridgeRight ? -w * 0.5f : fx1 + 0.02f, c1 = fridgeRight ? fx0 - 0.02f : w * 0.5f;
+            pbox(pc, fx0, fx1, 0.0f, 0.7f, 0.0f, 1.82f, fridge);
+            pbox(pc, fx0 + 0.04f, fx0 + 0.07f, 0.7f, 0.73f, 0.95f, 1.6f, chrome);
+            pbox(pc, fx0 + 0.02f, fx1 - 0.02f, 0.7f, 0.705f, 1.22f, 1.235f, black); // freezer line
+            // Base cabinets, kick plate, door lines and pulls, the counter.
+            pbox(pc, c0, c1, 0.0f, 0.58f, 0.1f, 0.88f, wood);
+            pbox(pc, c0, c1, 0.0f, 0.52f, 0.0f, 0.1f, black);
+            for (float x = c0 + 0.6f; x < c1 - 0.1f; x += 0.6f)
+                pbox(pc, x - 0.004f, x + 0.004f, 0.58f, 0.585f, 0.12f, 0.86f, black);
+            for (float x = c0 + 0.3f; x < c1; x += 0.6f)
+                pbox(pc, x - 0.06f, x + 0.06f, 0.58f, 0.6f, 0.74f, 0.755f, chrome);
+            pbox(pc, c0 - 0.01f, c1 + 0.01f, 0.0f, 0.62f, 0.88f, 0.92f, granite);
+            // Sink and tap, a four-burner stove with an oven door.
+            const float sx = c0 + (c1 - c0) * 0.3f, st = c0 + (c1 - c0) * 0.72f;
+            if (c1 - c0 > 1.2f) {
+                pbox(pc, sx - 0.35f, sx + 0.35f, 0.12f, 0.5f, 0.905f, 0.925f, chrome);
+                pbox(pc, sx - 0.32f, sx + 0.32f, 0.15f, 0.47f, 0.92f, 0.93f, black);
+                pbox(pc, sx - 0.02f, sx + 0.02f, 0.05f, 0.09f, 0.92f, 1.2f, chrome);
+                pbox(pc, sx - 0.02f, sx + 0.02f, 0.05f, 0.25f, 1.17f, 1.2f, chrome);
+            }
+            if (c1 - c0 > 1.8f) {
+                pbox(pc, st - 0.38f, st + 0.38f, 0.0f, 0.6f, 0.0f, 0.9f, steel);
+                pbox(pc, st - 0.34f, st + 0.34f, 0.6f, 0.61f, 0.15f, 0.7f, black);
+                pbox(pc, st - 0.3f, st + 0.3f, 0.61f, 0.63f, 0.73f, 0.75f, chrome);
+                pbox(pc, st - 0.38f, st + 0.38f, 0.0f, 0.6f, 0.9f, 0.94f, black);
+                for (int k = 0; k < 4; ++k) {
+                    const float bx = st + (k % 2 ? 0.17f : -0.17f), bz = 0.3f + (k / 2 ? 0.13f : -0.13f);
+                    pbox(pc, bx - 0.09f, bx + 0.09f, bz - 0.09f, bz + 0.09f, 0.94f, 0.955f, Finish{-1, glm::vec3(0.16f), Material::Interior});
+                }
+                // The hood.
+                pbox(pc, st - 0.42f, st + 0.42f, 0.0f, 0.48f, 1.62f, 1.78f, steel);
+            }
+            // Wall cabinets (not over the stove), the backsplash.
+            const float hood0 = c1 - c0 > 1.8f ? st - 0.45f : c1, hood1 = c1 - c0 > 1.8f ? st + 0.45f : c1;
+            pbox(pc, c0, hood0, 0.0f, 0.34f, 1.45f, 2.15f, wood);
+            pbox(pc, hood1, c1, 0.0f, 0.34f, 1.45f, 2.15f, wood);
+            pbox(pc, c0, c1, 0.0f, 0.012f, 0.92f, 1.45f, tile);
+            break;
+        }
+        case Fixture::Tub: {
+            const bool claw = rng.chance(0.5f);
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, claw ? 0.12f : 0.0f, 0.58f, porcelain);
+            pbox(pc, -w * 0.5f + 0.07f, w * 0.5f - 0.07f, 0.07f, d - 0.07f, 0.575f, 0.585f, Finish{-1, {0.7f, 0.76f, 0.78f}, Material::Interior});
+            if (claw)
+                for (float x : {-w * 0.5f + 0.12f, w * 0.5f - 0.18f})
+                    for (float z : {0.1f, d - 0.16f})
+                        pbox(pc, x, x + 0.06f, z, z + 0.06f, 0.0f, 0.13f, Finish{-1, {0.8f, 0.66f, 0.32f}, Material::Interior});
+            pbox(pc, w * 0.5f - 0.12f, w * 0.5f - 0.05f, 0.33f, 0.43f, 0.58f, 0.75f, chrome); // tap
+            // The shower: a riser, a head, a curtain on a rail.
+            pbox(pc, w * 0.5f - 0.1f, w * 0.5f - 0.08f, 0.02f, 0.05f, 0.58f, 1.95f, chrome);
+            pbox(pc, -w * 0.5f, w * 0.5f, d - 0.02f, d, 1.98f, 2.0f, chrome);
+            const Finish curtain{sf.cotton, glm::vec3(rng.range(0.6f, 1.2f), rng.range(0.6f, 1.2f), rng.range(0.7f, 1.3f)), Material::Interior};
+            pbox(pc, -w * 0.5f, -w * 0.5f + w * 0.35f, d - 0.03f, d - 0.01f, 0.7f, 1.97f, curtain);
+            break;
+        }
+        case Fixture::Toilet:
+            pbox(pc, -0.18f, 0.18f, 0.2f, 0.66f, 0.0f, 0.4f, porcelain);
+            pbox(pc, -0.2f, 0.2f, 0.18f, 0.7f, 0.4f, 0.43f, porcelain);
+            pbox(pc, -0.22f, 0.22f, 0.0f, 0.2f, 0.4f, 0.8f, porcelain);
+            pbox(pc, -0.04f, 0.04f, 0.2f, 0.22f, 0.7f, 0.74f, chrome);
+            break;
+        case Fixture::Vanity: {
+            const Finish wood{e.kitchenWood >= 0 ? e.kitchenWood : sf.wood, glm::vec3(0.8f), Material::Interior};
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.0f, 0.82f, wood);
+            pbox(pc, -w * 0.5f - 0.02f, w * 0.5f + 0.02f, 0.0f, d + 0.02f, 0.82f, 0.86f, porcelain);
+            pbox(pc, -0.2f, 0.2f, 0.12f, 0.4f, 0.855f, 0.865f, Finish{-1, {0.7f, 0.74f, 0.76f}, Material::Interior});
+            pbox(pc, -0.02f, 0.02f, 0.04f, 0.16f, 0.86f, 1.02f, chrome);
+            // The mirror cabinet over it.
+            pbox(pc, -w * 0.5f + 0.05f, w * 0.5f - 0.05f, 0.0f, 0.1f, 1.2f, 1.9f, porcelain);
+            pbox(pc, -w * 0.5f + 0.08f, w * 0.5f - 0.08f, 0.1f, 0.105f, 1.23f, 1.87f, Finish{-1, {0.95f, 0.97f, 1.0f}, Material::Interior});
+            break;
+        }
+        case Fixture::Wardrobe: {
+            // A rail of clothes and a shelf of boxes over it.
+            pbox(pc, -w * 0.5f, w * 0.5f, d * 0.5f - 0.01f, d * 0.5f + 0.01f, 1.74f, 1.76f, chrome);
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 1.86f, 1.88f, Finish{sf.wood, glm::vec3(0.9f), Material::Interior});
+            for (float x = -w * 0.5f + 0.06f; x < w * 0.5f - 0.06f; x += rng.range(0.05f, 0.11f)) {
+                if (!rng.chance(0.85f))
+                    continue;
+                const float len = rng.range(0.6f, 1.25f);
+                const Finish cloth{rng.chance(0.4f) ? sf.denim : sf.cotton, glm::vec3(rng.range(0.25f, 1.2f), rng.range(0.25f, 1.1f), rng.range(0.25f, 1.2f)),
+                                   Material::Interior};
+                pbox(pc, x, x + 0.035f, d * 0.5f - 0.22f, d * 0.5f + 0.22f, 1.74f - len, 1.73f, cloth);
+            }
+            for (float x = -w * 0.5f + 0.05f; x < w * 0.5f - 0.35f; x += rng.range(0.4f, 0.7f))
+                pbox(pc, x, x + 0.32f, 0.05f, d - 0.05f, 1.88f, 1.88f + rng.range(0.15f, 0.3f), cardboard);
+            for (float x = -w * 0.5f + 0.1f; x < w * 0.5f - 0.3f; x += rng.range(0.3f, 0.6f))
+                if (rng.chance(0.6f))
+                    pbox(pc, x, x + 0.28f, d - 0.32f, d - 0.05f, 0.0f, 0.11f, Finish{sf.leather, glm::vec3(rng.range(0.3f, 0.9f)), Material::Interior});
+            break;
+        }
+        case Fixture::Washer:
+            for (float x0 : {-w * 0.5f, 0.02f}) {
+                pbox(pc, x0, x0 + w * 0.5f - 0.02f, 0.0f, d, 0.0f, 0.88f, porcelain);
+                const float cx = x0 + (w * 0.5f - 0.02f) * 0.5f;
+                pbox(pc, cx - 0.2f, cx + 0.2f, d, d + 0.015f, 0.2f, 0.6f, Finish{-1, {0.2f, 0.22f, 0.25f}, Material::Interior});
+                pbox(pc, x0 + 0.03f, x0 + w * 0.5f - 0.05f, d - 0.08f, d, 0.78f, 0.86f, Finish{-1, {0.75f, 0.76f, 0.78f}, Material::Interior});
+            }
+            break;
+        case Fixture::TvStand: {
+            const Finish wood{sf.wood, glm::vec3(rng.range(0.4f, 0.9f)), Material::Interior};
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.06f, 0.48f, wood);
+            pbox(pc, -w * 0.5f + 0.05f, w * 0.5f - 0.05f, 0.02f, d - 0.04f, 0.0f, 0.06f, black);
+            const float tw = std::min(w - 0.1f, 1.25f);
+            pbox(pc, -0.12f, 0.12f, 0.12f, 0.3f, 0.48f, 0.5f, black);
+            pbox(pc, -0.03f, 0.03f, 0.18f, 0.22f, 0.5f, 0.6f, black);
+            pbox(pc, -tw * 0.5f, tw * 0.5f, 0.17f, 0.22f, 0.6f, 0.6f + tw * 0.5625f, Finish{-1, {0.02f, 0.02f, 0.025f}, Material::Interior});
+            break;
+        }
+        case Fixture::Rug: {
+            static const glm::vec3 kRugs[] = {{0.55f, 0.18f, 0.14f}, {0.2f, 0.28f, 0.45f}, {0.6f, 0.52f, 0.4f}, {0.3f, 0.38f, 0.3f}, {0.5f, 0.45f, 0.5f}};
+            const glm::vec3 base = kRugs[rng.next() % 5];
+            const int tex = e.wool >= 0 ? e.wool : sf.cotton;
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.0f, 0.008f, Finish{tex, base * 0.7f, Material::Interior});
+            pbox(pc, -w * 0.5f + 0.15f, w * 0.5f - 0.15f, 0.15f, d - 0.15f, 0.0f, 0.011f, Finish{tex, base * 1.25f, Material::Interior});
+            pbox(pc, -w * 0.5f + 0.35f, w * 0.5f - 0.35f, 0.35f, d - 0.35f, 0.0f, 0.012f, Finish{tex, base, Material::Interior});
+            break;
+        }
+        case Fixture::Mailboxes: {
+            const Finish brass{-1, {0.82f, 0.64f, 0.3f}, Material::Interior};
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d * 0.6f, 1.0f, 1.6f, brass);
+            const int cols = std::max(2, int(w / 0.22f)), rows = 2;
+            for (int c = 0; c < cols; ++c)
+                for (int r = 0; r < rows; ++r) {
+                    const float x0 = -w * 0.5f + 0.03f + float(c) * (w - 0.06f) / float(cols), x1 = x0 + (w - 0.06f) / float(cols) - 0.02f;
+                    const float y0 = 1.05f + float(r) * 0.27f;
+                    pbox(pc, x0, x1, d * 0.6f, d * 0.6f + 0.01f, y0, y0 + 0.24f, Finish{-1, {0.7f, 0.52f, 0.22f}, Material::Interior});
+                    pbox(pc, x0 + 0.03f, x1 - 0.03f, d * 0.6f + 0.01f, d * 0.6f + 0.014f, y0 + 0.17f, y0 + 0.2f, black); // name card slot
+                }
+            pbox(pc, -w * 0.5f - 0.02f, -w * 0.5f + 0.25f, d * 0.6f, d * 0.6f + 0.02f, 1.62f, 1.72f, Finish{-1, {0.15f, 0.15f, 0.16f}, Material::Interior}); // buzzer panel
+            break;
+        }
+        case Fixture::ShopShelf:
+        case Fixture::WallShelf: {
+            const bool both = pc.fixture == Fixture::ShopShelf;
+            const Finish frame{-1, {0.85f, 0.86f, 0.88f}, Material::Interior};
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.0f, 0.12f, Finish{-1, {0.2f, 0.2f, 0.22f}, Material::Interior});
+            pbox(pc, -w * 0.5f, w * 0.5f, d * 0.5f - 0.02f, d * 0.5f + 0.02f, 0.12f, h, frame); // back panel
+            for (float x : {-w * 0.5f, w * 0.5f - 0.04f})
+                pbox(pc, x, x + 0.04f, 0.0f, d, 0.0f, h, frame);
+            const int shelves = 4;
+            for (int k = 0; k < shelves; ++k) {
+                const float y = 0.12f + float(k) * (h - 0.3f) / float(shelves - 1);
+                pbox(pc, -w * 0.5f, w * 0.5f, both ? 0.0f : d * 0.5f, d, y - 0.02f, y, frame);
+                stock(-w * 0.5f + 0.05f, w * 0.5f - 0.05f, d * 0.5f + 0.03f, d - 0.02f, y);
+                if (both) {
+                    pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d * 0.5f, y - 0.02f, y, frame);
+                    stock(-w * 0.5f + 0.05f, w * 0.5f - 0.05f, 0.02f, d * 0.5f - 0.03f, y);
+                }
+            }
+            break;
+        }
+        case Fixture::Counter: {
+            const Finish body{e.panelWood >= 0 ? e.panelWood : sf.wood, glm::vec3(0.85f), Material::Interior};
+            const Finish top{e.granite >= 0 ? e.granite : sf.marble, glm::vec3(1.0f), Material::Interior};
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.0f, h - 0.04f, body);
+            pbox(pc, -w * 0.5f - 0.03f, w * 0.5f + 0.03f, -0.02f, d + 0.04f, h - 0.04f, h, top);
+            // The till: a screen on a stand, a cash drawer, a card reader.
+            pbox(pc, -0.25f, 0.15f, 0.1f, 0.45f, h, h + 0.1f, black);
+            pbox(pc, -0.12f, 0.02f, 0.2f, 0.26f, h + 0.1f, h + 0.25f, black);
+            pbox(pc, -0.2f, 0.1f, 0.22f, 0.24f, h + 0.25f, h + 0.45f, Finish{-1, {0.15f, 0.35f, 0.5f}, Material::Emissive});
+            pbox(pc, 0.3f, 0.4f, 0.3f, 0.45f, h, h + 0.05f, black);
+            break;
+        }
+        case Fixture::PalletRack: {
+            const Finish upright{-1, {0.15f, 0.3f, 0.6f}, Material::Interior};
+            const Finish beam{-1, {0.95f, 0.45f, 0.08f}, Material::Interior};
+            const Finish pallet{sf.wood, {0.75f, 0.62f, 0.45f}, Material::Interior};
+            const int bays = std::max(1, int(w / 2.7f));
+            const float bw = w / float(bays);
+            for (int b = 0; b <= bays; ++b) {
+                const float x = -w * 0.5f + float(b) * bw;
+                for (float z : {0.0f, d - 0.08f})
+                    pbox(pc, std::min(x, w * 0.5f - 0.08f), std::min(x + 0.08f, w * 0.5f), z, z + 0.08f, 0.0f, h, upright);
+            }
+            for (float y : {0.1f, 1.5f, 2.9f}) {
+                if (y > 0.2f)
+                    for (float z : {0.0f, d - 0.06f})
+                        pbox(pc, -w * 0.5f, w * 0.5f, z, z + 0.06f, y - 0.12f, y, beam);
+                for (int b = 0; b < bays; ++b) {
+                    const float x0 = -w * 0.5f + float(b) * bw + 0.15f;
+                    for (int k = 0; k < 2; ++k) {
+                        const float px = x0 + float(k) * (bw * 0.5f - 0.05f), pw = bw * 0.5f - 0.2f;
+                        if (!rng.chance(0.8f))
+                            continue;
+                        pbox(pc, px, px + pw, 0.05f, d - 0.05f, y, y + 0.14f, pallet);
+                        const float load = rng.range(0.5f, 1.15f);
+                        pbox(pc, px + 0.03f, px + pw - 0.03f, 0.08f, d - 0.08f, y + 0.14f, y + 0.14f + load,
+                             rng.chance(0.7f) ? cardboard : Finish{-1, {0.85f, 0.88f, 0.9f}, Material::Interior});
+                    }
+                }
+            }
+            break;
+        }
+        case Fixture::Boiler: {
+            const Finish iron{-1, {0.22f, 0.24f, 0.26f}, Material::Interior};
+            const Finish copper{-1, {0.78f, 0.45f, 0.28f}, Material::Interior};
+            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.0f, 1.5f, iron);
+            pbox(pc, -w * 0.5f + 0.1f, -w * 0.5f + 0.4f, d, d + 0.02f, 0.3f, 0.6f, Finish{-1, {0.9f, 0.4f, 0.1f}, Material::Emissive}); // the flame window
+            for (float x : {-0.2f, 0.2f})
+                pbox(pc, x - 0.05f, x + 0.05f, d * 0.5f - 0.05f, d * 0.5f + 0.05f, 1.5f, 3.2f, copper);
+            pbox(pc, 0.3f, 0.36f, d - 0.15f, d - 0.05f, 1.0f, 1.25f, Finish{-1, {0.9f, 0.88f, 0.8f}, Material::Interior}); // gauge
+            break;
+        }
+        default: break;
+        }
     }
 
     // ---- Rooms ----
