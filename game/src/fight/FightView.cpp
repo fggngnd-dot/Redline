@@ -152,6 +152,35 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
         m_hud.shadowedText("MASH LMB  KEEP YOUR GUN", {W * 0.5f, at.y - 12.0f * u}, 26.0f * u, Rgba::white(), redline::TextAlign::Center);
     }
 
+    // Someone has hold of him: how close he is to getting out (green) or to them finishing it.
+    if (fs.playerHold() != FightSystem::Hold::None) {
+        const bool choked = fs.playerHold() == FightSystem::Hold::Choked;
+        const float out = choked ? 1.0f - fs.chokeDepth() : std::clamp((100.0f - fs.holdPosition()) / 200.0f, 0.0f, 1.0f);
+        const char* what = choked ? "CHOKED" : fs.playerHold() == FightSystem::Hold::Mounted ? "MOUNTED"
+                         : fs.playerHold() == FightSystem::Hold::Pinned                     ? "PINNED"
+                                                                                            : "TIED UP";
+        const glm::vec2 at{W * 0.5f - 160.0f * u, H * 0.62f};
+        m_hud.rect(at - glm::vec2(4.0f * u), glm::vec2(328.0f * u, 26.0f * u), Rgba::black(0.55f));
+        const Rgba col = out > 0.5f ? Rgba{0.35f, 0.85f, 0.4f, 0.95f} : out > 0.25f ? Rgba{0.95f, 0.75f, 0.2f, 0.95f}
+                                                                                    : Rgba{0.95f, 0.3f, 0.2f, 0.95f};
+        m_hud.rect(at, glm::vec2(320.0f * u * out, 18.0f * u), col);
+        m_hud.shadowedText(what, {W * 0.5f, at.y - 12.0f * u}, 26.0f * u, Rgba::white(), redline::TextAlign::Center);
+    }
+    // A choke sinking in (or choked out): the edges close in, then black.
+    if (const float b = fs.blackout(); b > 0.01f) {
+        for (int i = 0; i < 6; ++i) {
+            const float k = float(i + 1) / 6.0f;
+            const float bw = W * 0.5f * b * k, bh = H * 0.5f * b * k;
+            const Rgba c = Rgba::black(std::min(1.0f, 0.22f * b));
+            m_hud.rect({0.0f, 0.0f}, {bw, H}, c);
+            m_hud.rect({W - bw, 0.0f}, {bw, H}, c);
+            m_hud.rect({0.0f, 0.0f}, {W, bh}, c);
+            m_hud.rect({0.0f, H - bh}, {W, bh}, c);
+        }
+        if (b >= 0.99f)
+            m_hud.rect({0.0f, 0.0f}, {W, H}, Rgba::black(0.92f));
+    }
+
     // The prompt, and the style + stamina while fighting.
     if (!fs.prompt().empty())
         m_hud.shadowedText(fs.prompt(), {W * 0.5f, H - 150.0f * u}, 25.0f * u, Rgba::white(0.95f), redline::TextAlign::Center);

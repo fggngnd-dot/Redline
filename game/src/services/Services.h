@@ -163,6 +163,11 @@ struct ServiceUnit {
     float boardingSince = -1.0f; // when the crew were called back aboard (-1: not yet)
     int blockSlot = -1;          // Blocking: which place in the roadblock
     bool leavingBlock = false;   // Blocking: the block is over, crew getting back in
+    // Detectives (living city L6, investigation/): plain clothes, an unmarked car, no lights,
+    // after the scene's gone quiet: they canvass whoever's about, one after another.
+    bool detective = false;
+    float canvassFor = 0.0f;           // seconds on scene before they're done
+    std::vector<uint32_t> canvassed;   // people already asked
 };
 
 struct Incident {
@@ -204,6 +209,9 @@ struct ServiceEvents {
     // Tyres that gave out this step after a spike strip.
     struct TyreGone { uint32_t carId; glm::vec3 position; };
     std::vector<TyreGone> tyresGone;
+    // Detectives asking someone what they saw (investigation/ turns it into a statement).
+    struct Interview { uint32_t person = 0; uint32_t incident = 0; };
+    std::vector<Interview> interviews;
 };
 
 // A traffic stop: a patrol car lights the player up (Midnight Club style:
@@ -275,6 +283,10 @@ public:
     void clear(TrafficSystem& traffic, PedestrianSystem& people);
     // Somebody called 911. `described`: what the suspect looked like then.
     void call(const World& world, const PoliceCall& call, const SuspectDescription& described, float time);
+    // Detectives to a crime scene after it's quiet (investigation/): an unmarked car from the
+    // nearest station, two in plain clothes who walk the scene and canvass for `canvass` seconds.
+    // Returns the unit (null: nobody free); its incident() is a new report at `scene`.
+    ServiceUnit* sendDetectives(const World& world, const glm::vec3& scene, const std::string& what, float time, float canvass = 240.0f);
     void step(const World& world, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars,
               const redline::physics::PhysicsWorld& physics, const PlayerStatus& player,
               const std::vector<Disturbance>& disturbances, float time, float dt, ServiceEvents& out);
@@ -290,6 +302,9 @@ public:
     void igniteCar(Car& car, float smoulder = 0.0f);
     // Fuel pouring out under a burning car: it goes up within `seconds`, not the usual minute or so.
     void hurryExplosion(uint32_t carId, float seconds);
+    // A blast tore the fuel tank open beside a flame: the fuel goes up in a
+    // fireball in `seconds` (the car catches now if it wasn't burning).
+    void cookOff(Car& car, float seconds);
     bool burning(uint32_t carId) const;
     // The player was arrested or died: the manhunt is over, everyone goes back to work.
     void standDown();
@@ -560,6 +575,7 @@ private:
     const std::vector<CarModelData>& m_models;
     int m_policeModel, m_ambulanceModel, m_engineModel;
     int m_armyTruckModel = -1, m_armyApcModel = -1; // the National Guard's (six stars)
+    int m_detectiveModel = -1; // the patrol car's civilian twin (an unmarked car)
     float m_armyOnAirAt = -1e9f;
     WantedLevel m_wanted;
     std::vector<std::unique_ptr<ServiceUnit>> m_units;
