@@ -628,6 +628,50 @@ int main()
         check(own == 26, "every roster gun has its own Blender model, upright, centred, muzzle at the front", own);
     }
 
+    // --- Attachments (gunplay G4d, Attachments.h) ---
+    {
+        const AttachmentEffect quiet = attachmentEffect(GunModel::Glockenspiel, bit(Attachment::Suppressor));
+        const AttachmentEffect quietRifle = attachmentEffect(GunModel::M4Ever, bit(Attachment::Suppressor));
+        check(quiet.suppressed && quiet.loudness < 0.25f && quietRifle.loudness > 0.5f,
+              "a suppressed 9 mm is heard from a fifth of the distance; a 5.56 still cracks", quietRifle.loudness);
+        check(quiet.flash < 0.2f, "and the flash stays in the can", quiet.flash);
+        check(!attachmentFits(GunModel::SixPack, Attachment::Suppressor), "no suppressor on a revolver (the cylinder gap)", 0.0);
+        check(!attachmentFits(GunModel::Glockenspiel, Attachment::Scope), "no 4x scope on a pistol", 0.0);
+        check(!attachmentFits(GunModel::Tazzer, Attachment::ExtendedMag), "nothing like that on a stun gun", 0.0);
+        check(validAttachments(GunModel::M4Ever, bit(Attachment::Suppressor) | bit(Attachment::Compensator)) ==
+                  bit(Attachment::Suppressor),
+              "one muzzle device at a time", 0.0);
+        check(attachmentEffect(GunModel::M4Ever, bit(Attachment::Compensator)).flip < 0.8f, "a compensator cuts the flip", 0.0);
+        check(attachmentEffect(GunModel::Glockenspiel, bit(Attachment::ExtendedMag)).extraRounds == 10,
+              "an extended magazine adds two thirds (15 -> 25)", attachmentEffect(GunModel::Glockenspiel, bit(Attachment::ExtendedMag)).extraRounds);
+        Scene s;
+        const float loudBefore = s.combat.info(WeaponId::Pistol).loudness;
+        check(s.combat.attach(WeaponId::Pistol, Attachment::Suppressor) &&
+                  s.combat.info(WeaponId::Pistol).loudness < 0.25f * loudBefore,
+              "screw a suppressor on: the slot goes quiet", s.combat.info(WeaponId::Pistol).loudness);
+        check(s.combat.attach(WeaponId::Pistol, Attachment::ExtendedMag) && s.combat.magazine(WeaponId::Pistol) == 26,
+              "an extended magazine: 25+1", s.combat.magazine(WeaponId::Pistol));
+        check(!s.combat.attach(WeaponId::Pistol, Attachment::Compensator), "and no compensator over the suppressor", 0.0);
+        s.combat.fit(GunModel::SixPack);
+        check(s.combat.attachments(WeaponId::Pistol) == 0, "swap to the revolver: the suppressor comes off", 0.0);
+        check(s.combat.fit(GunModel::M4Ever) && s.combat.attach(WeaponId::Rifle, Attachment::Scope), "a 4x on the carbine", 0.0);
+        // Mount points: on top above the bore, under below it, for every gun.
+        int mounted = 0;
+        for (int i = 1; i < kGunModelCount; ++i) {
+            const WeaponModel wm = buildWeaponModel(GunModel(i));
+            const bool ok = wm.topRail.y > wm.muzzle.y && wm.underRail.y < wm.muzzle.y && wm.underRail.z < wm.muzzle.z;
+            if (!ok)
+                std::printf("  %s: top %.3f under %.3f muzzle %.3f %.3f\n", gunSpec(GunModel(i)).name, wm.topRail.y,
+                            wm.underRail.y, wm.muzzle.y, wm.muzzle.z);
+            mounted += ok ? 1 : 0;
+        }
+        check(mounted == 26, "every gun has a top rail over the bore and an under rail beneath it", mounted);
+        int meshes = 0;
+        for (int a = 0; a < kAttachmentCount; ++a)
+            meshes += buildAttachmentMesh(Attachment(a)).indices.empty() ? 0 : 1;
+        check(meshes == kAttachmentCount - 1, "every attachment but the magazine has its Blender model", meshes);
+    }
+
     std::printf(g_failures == 0 ? "All ballistics checks passed\n" : "%d ballistics checks FAILED\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

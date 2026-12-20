@@ -5,6 +5,7 @@
 #include <redline/Textures.h>
 
 #include <cmath>
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 #include <glm/geometric.hpp>
@@ -815,7 +816,116 @@ WeaponModel buildWeaponModel(WeaponId id)
     // and keeps the muzzle and ejection points, which the Blender script matches).
     if (!gunModelsOff())
         loadBlenderGun(blenderGunFile(id), m.mesh);
+    findMounts(m);
     return m;
+}
+
+namespace {
+
+// Every place a line crosses the mesh's triangles: the parameters t along origin + t * dir.
+std::vector<float> crossings(const redline::MeshData& mesh, const glm::vec3& origin, const glm::vec3& dir)
+{
+    std::vector<float> ts;
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        const glm::vec3& a = mesh.vertices[mesh.indices[i]].position;
+        const glm::vec3& b = mesh.vertices[mesh.indices[i + 1]].position;
+        const glm::vec3& c = mesh.vertices[mesh.indices[i + 2]].position;
+        const glm::vec3 e1 = b - a, e2 = c - a;
+        const glm::vec3 p = glm::cross(dir, e2);
+        const float det = glm::dot(e1, p);
+        if (std::abs(det) < 1e-12f)
+            continue;
+        const glm::vec3 s = origin - a;
+        const float u = glm::dot(s, p) / det;
+        if (u < 0.0f || u > 1.0f)
+            continue;
+        const glm::vec3 q = glm::cross(s, e1);
+        const float v = glm::dot(dir, q) / det;
+        if (v < 0.0f || u + v > 1.0f)
+            continue;
+        ts.push_back(glm::dot(e2, q) / det);
+    }
+    return ts;
+}
+
+} // namespace
+
+void findMounts(WeaponModel& m)
+{
+    const float L = std::max(m.muzzle.z, 0.05f);
+    const bool handgun = L < 0.3f;
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    // Top: where a line straight down the centre meets the top of the slide or receiver,
+    // over the rear (the front sight and scopes are elsewhere).
+    const float zTop = std::clamp(0.3f * L, 0.03f, 0.12f);
+    float yTop = -1e9f;
+    for (float t : crossings(m.mesh, glm::vec3(0.0f, 0.0f, zTop), up))
+        if (t > m.muzzle.y - 0.01f && t < m.muzzle.y + 0.06f)
+            yTop = std::max(yTop, t);
+    // Under: the bottom of the dust cover (handguns) or the fore-end, ignoring what hangs
+    // lower (magazines, drums, bipods): the first surface going down from the bore.
+    const float zUnder = handgun ? 0.8f * L : 0.55f * L;
+    float yUnder = 1e9f;
+    {
+        std::vector<float> ts = crossings(m.mesh, glm::vec3(0.0f, m.muzzle.y, zUnder), -up);
+        std::sort(ts.begin(), ts.end());
+        // Crossings come in pairs (into a part, out of it): the bottom of the first solid run.
+        float lowest = -1.0f;
+        for (float t : ts)
+            if (t >= 0.0f && t < 0.06f)
+                lowest = t;
+        if (lowest >= 0.0f)
+            yUnder = m.muzzle.y - lowest;
+    }
+    // Side: the outside of the left flank at the under-rail's spot, just under the bore.
+    float xSide = -1e9f;
+    const float ySide = m.muzzle.y - 0.012f;
+    for (float t : crossings(m.mesh, glm::vec3(0.0f, ySide, zUnder - 0.02f), glm::vec3(1.0f, 0.0f, 0.0f)))
+        if (t > 0.0f && t < 0.05f)
+            xSide = std::max(xSide, t);
+    if (yTop < -1e8f)
+        yTop = m.muzzle.y + 0.015f;
+    if (yUnder > 1e8f)
+        yUnder = m.muzzle.y - 0.03f;
+    if (xSide < -1e8f)
+        xSide = 0.015f;
+    m.topRail = {0.0f, yTop, zTop};
+    m.underRail = {0.0f, yUnder, zUnder};
+    m.sideRail = {xSide, ySide, zUnder - 0.02f};
+}
+
+namespace {
+
+const char* attachmentFile(Attachment a)
+{
+    switch (a) {
+    case Attachment::Suppressor: return "att_suppressor";
+    case Attachment::Compensator: return "att_compensator";
+    case Attachment::RedDot: return "att_reddot";
+    case Attachment::Scope: return "att_scope";
+    case Attachment::Light: return "att_light";
+    case Attachment::Laser: return "att_laser";
+    case Attachment::ForeGrip: return "att_foregrip";
+    default: return nullptr;
+    }
+}
+
+} // namespace
+
+redline::MeshData buildAttachmentMesh(Attachment a)
+{
+    redline::MeshData mesh;
+    loadBlenderGun(attachmentFile(a), mesh);
+    return mesh;
+}
+
+float muzzleExtension(Attachment a)
+{
+    switch (a) {
+    case Attachment::Suppressor: return 0.186f;
+    case Attachment::Compensator: return 0.045f;
+    default: return 0.0f;
+    }
 }
 
 WeaponModel buildWeaponModel(GunModel model)
@@ -826,8 +936,18 @@ WeaponModel buildWeaponModel(GunModel model)
     WeaponModel m = buildCodeModel(g.slot);
     const bool own = !gunModelsOff() && g.file && loadBlenderGun(g.file, m.mesh);
     if (own) {
-        // The Blender script puts the muzzle at the model's front (+Z), on the bore line.
+        // The Blender script puts the muzzle at the model's front (+Z), on the bore line
+        // (its height: the highest point of the front 2 cm is the front sight, so the bore
+        // is found as the middle of the barrel's end instead).
         m.muzzle.z = m.mesh.bounds.max.z;
+        float lo = 1e9f, hi = -1e9f;
+        for (const auto& v : m.mesh.vertices)
+            if (v.position.z > m.muzzle.z - 0.004f && std::abs(v.position.x) < 0.03f) {
+                lo = std::min(lo, v.position.y);
+                hi = std::max(hi, v.position.y);
+            }
+        if (hi > lo)
+            m.muzzle.y = 0.5f * (lo + hi);
     } else {
         if (!gunModelsOff())
             loadBlenderGun(blenderGunFile(g.slot), m.mesh);
@@ -835,6 +955,7 @@ WeaponModel buildWeaponModel(GunModel model)
         if (stock > 0.0f)
             m.muzzle.z *= g.muzzle / stock;
     }
+    findMounts(m);
     return m;
 }
 

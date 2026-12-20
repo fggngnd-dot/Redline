@@ -159,6 +159,8 @@ private:
     std::array<WeaponModel, kWeaponCount> m_models;
     std::array<std::unique_ptr<redline::Mesh>, kWeaponCount> m_weaponMeshes;
     // Roster guns other than the slot defaults, built the first time one is held.
+    float m_flashScale = 1.0f;
+    std::array<std::unique_ptr<redline::Mesh>, kAttachmentCount> m_attachmentMeshes;
     std::array<WeaponModel, kGunModelCount> m_rosterModels;
     std::array<std::unique_ptr<redline::Mesh>, kGunModelCount> m_rosterMeshes;
     const WeaponModel& heldModel(const Combat& combat, WeaponId id);

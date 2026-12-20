@@ -1310,6 +1310,94 @@ def coach_gun():
     finish("coach_gun", (0, bore, 0.462), (0.0, bore, -0.02))
 
 
+# --- Attachments (gunplay G4d): each built at its mount point (the origin) ---
+# Muzzle parts run forward (+Z) from the muzzle; top-rail parts stand up (+Y) from
+# the rail; under-rail parts hang down (-Y); side parts stand out to the left (+X).
+
+def att_suppressor():
+    """A 4 cm by 17 cm can: knurled end caps, a thread collar, flat black."""
+    cyl_z("nitride", (0, 0, 0.012), 0.009, 0.024, bevel=0.001)             # thread collar
+    can = cyl_z("nitride", (0, 0, 0.1), 0.02, 0.17, verts=32, bevel=0.002)
+    for z in (0.024, 0.176):
+        cap = cyl_z("nitride", (0, 0, z), 0.0205, 0.012, verts=32, bevel=0.0015)
+        for i in range(24):
+            a = i / 24 * 2 * math.pi
+            cut(cap, cutter_box((math.cos(a) * 0.021, math.sin(a) * 0.021, z), (0.0018, 0.0018, 0.014), rot=(0, 0, a)))
+    cyl_z("bore", (0, 0, 0.1855), 0.006, 0.002)
+    finish("att_suppressor", (0, 0, 0.186), (0, 0, 0))
+
+
+def att_compensator():
+    """A three-port compensator: the gas leaves upward."""
+    comp = cyl_z("nitride", (0, 0, 0.022), 0.012, 0.044, verts=24, bevel=0.0015)
+    for i in range(3):
+        cut(comp, cutter_box((0, 0.01, 0.012 + i * 0.011), (0.008, 0.012, 0.005)))
+    cyl_z("bore", (0, 0, 0.0445), 0.0052, 0.002)
+    finish("att_compensator", (0, 0, 0.045), (0, 0, 0))
+
+
+def att_reddot():
+    """A tube red dot on a picatinny mount: the lens hood, the windage and elevation caps."""
+    box("alu_black", (0, 0.006, 0.0), (0.024, 0.012, 0.03), bevel=0.0015)      # mount
+    cyl_z("alu_black", (0, 0.032, 0.0), 0.015, 0.06, verts=28, bevel=0.001)
+    cyl_z("glass", (0, 0.032, 0.031), 0.0125, 0.002)
+    cyl_z("glass", (0, 0.032, -0.031), 0.0125, 0.002)
+    cyl_y("alu_black", (0, 0.05, 0.0), 0.006, 0.008, bevel=0.0008)
+    cyl_x("alu_black", (-0.017, 0.032, 0.0), 0.006, 0.008, bevel=0.0008)
+    finish("att_reddot", (0, 0.032, 0.03), (0, 0, 0))
+
+
+def att_scope():
+    """A 4x combat scope: 30 mm tube, objective bell, turrets, two rings."""
+    so = 0.04
+    cyl_z("blued", (0, so, 0.0), 0.015, 0.14, bevel=0.0005)
+    cyl_z("blued", (0, so, 0.1), 0.015, 0.06, r2=0.022)
+    cyl_z("blued", (0, so, 0.14), 0.022, 0.03, bevel=0.002)
+    cyl_z("glass", (0, so, 0.156), 0.019, 0.002)
+    cyl_z("blued", (0, so, -0.09), 0.015, 0.04, r2=0.019)
+    cyl_z("rubber", (0, so, -0.125), 0.019, 0.03, bevel=0.002)
+    cyl_z("glass", (0, so, -0.141), 0.016, 0.002)
+    cyl_y("blued", (0, so + 0.022, 0.0), 0.01, 0.02, bevel=0.001)
+    cyl_x("blued", (-0.022, so, 0.0), 0.01, 0.02, bevel=0.001)
+    for z in (-0.045, 0.045):
+        cyl_z("alu_black", (0, so, z), 0.018, 0.014, bevel=0.0008)
+        box("alu_black", (0, 0.012, z), (0.024, 0.024, 0.014), bevel=0.001)
+    finish("att_scope", (0, so, 0.157), (0, 0, 0))
+
+
+def att_light():
+    """A 1,000-lumen weapon light: rail clamp, the body, the bezel and lens, a tail switch."""
+    box("alu_black", (0, -0.006, 0.0), (0.024, 0.012, 0.03), bevel=0.0015)
+    cyl_z("alu_black", (0, -0.026, 0.0), 0.0125, 0.085, verts=28, bevel=0.001)
+    bezel = cyl_z("alu_black", (0, -0.026, 0.05), 0.016, 0.02, verts=28, bevel=0.0015)
+    for i in range(12):
+        a = i / 12 * 2 * math.pi
+        cut(bezel, cutter_box((math.cos(a) * 0.017, -0.026 + math.sin(a) * 0.017, 0.05), (0.003, 0.003, 0.022), rot=(0, 0, a)))
+    cyl_z("sight_white", (0, -0.026, 0.0605), 0.013, 0.001)
+    cyl_z("rubber", (0, -0.026, -0.046), 0.009, 0.008, bevel=0.0015)
+    finish("att_light", (0, -0.026, 0.061), (0, 0, 0))
+
+
+def att_laser():
+    """A side-rail laser module: a small box with the emitter and the adjustment screws."""
+    box("alu_black", (0.006, 0, 0.0), (0.012, 0.022, 0.03), bevel=0.0015)
+    box("alu_black", (0.016, 0, 0.004), (0.012, 0.018, 0.05), bevel=0.002)
+    cyl_z("red_bakelite", (0.016, 0.003, 0.03), 0.003, 0.002)
+    cyl_x("steel", (0.023, -0.004, -0.01), 0.002, 0.002)
+    cyl_y("steel", (0.016, 0.0095, -0.01), 0.002, 0.002)
+    finish("att_laser", (0.016, 0.003, 0.031), (0, 0, 0))
+
+
+def att_foregrip():
+    """A vertical fore grip: rail clamp, a ribbed polymer post, an end cap."""
+    box("polymer", (0, -0.006, 0.0), (0.024, 0.012, 0.035), bevel=0.0015)
+    grip = cyl_y("polymer", (0, -0.055, 0.0), 0.014, 0.09, verts=24, bevel=0.002)
+    for i in range(5):
+        cut(grip, cyl_y("cut", (0, -0.035 - i * 0.012, 0.0), 0.02, 0.003))
+    cyl_y("polymer", (0, -0.102, 0.0), 0.016, 0.006, bevel=0.002)
+    finish("att_foregrip", (0, -0.1, 0), (0, 0, 0))
+
+
 def bean_bag():
     """Bean-Bag Mossbird: the Mossbird 500 with orange furniture, so nobody loads it with buckshot by mistake."""
     orange = MATS["sight_orange"]
@@ -1349,6 +1437,13 @@ GUNS = {
     "belly_nelli_90": belly_nelli,
     "coach_gun": coach_gun,
     "bean_bag_mossbird": bean_bag,
+    "att_suppressor": att_suppressor,
+    "att_compensator": att_compensator,
+    "att_reddot": att_reddot,
+    "att_scope": att_scope,
+    "att_light": att_light,
+    "att_laser": att_laser,
+    "att_foregrip": att_foregrip,
 }
 
 for name, build in GUNS.items():

@@ -6,6 +6,7 @@
 // Every weapon model: origin at the grip (where the palm closes), +Z out
 // of the muzzle, +Y up, +X to the holder's left.
 
+#include "Attachments.h"
 #include "GunRoster.h"
 #include "Weapons.h"
 
@@ -21,7 +22,17 @@ struct WeaponModel {
     glm::vec3 ejection{0.0f}; // where spent cases fly out
     // Bows: where the string leaves the cams, and where it sits at rest.
     glm::vec3 stringTop{0.0f}, stringBottom{0.0f}, stringRest{0.0f};
+    // Where attachments go (Attachments.h): the top of the receiver or slide, under the
+    // fore-end or dust cover, and its left side. Found from the mesh (findMounts).
+    glm::vec3 topRail{0.0f}, underRail{0.0f}, sideRail{0.0f};
 };
+// Works out the mount points from the model's own shape.
+void findMounts(WeaponModel& m);
+// An attachment's model (assets/models/guns/att_*.glb), built at its mount point;
+// empty when it has none (the extended magazine is drawn as the gun's own).
+redline::MeshData buildAttachmentMesh(Attachment a);
+// How far a muzzle attachment moves the muzzle forward (m).
+float muzzleExtension(Attachment a);
 
 // Fists have no model (an empty mesh). Guns come from Blender (assets/models/guns,
 // tools/blender/make_guns.py) when the file is there, else from code.

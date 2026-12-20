@@ -85,6 +85,7 @@ struct GunState {
     float condition = 0.0f;     // 0 clean .. 1 filthy (fouling, grit, rust)
     AmmoKind ammo = AmmoKind::Standard;
     int fired = 0;              // rounds through it
+    int magExtra = 0;           // an extended magazine's extra rounds (Attachments.h)
 
     // Rounds ready to fire: the magazine plus a live round in the chamber (15+1).
     int inGun() const;

@@ -156,7 +156,7 @@ bool writeSave(std::ostream& f, const Simulation& sim, const PlaceSystem& places
         if (c.owned(combat::WeaponId(w)))
             f << "weapon " << w << " " << c.magazine(combat::WeaponId(w)) << " " << c.spare(combat::WeaponId(w)) << " "
               << c.gun(combat::WeaponId(w)).condition << " " << int(c.gun(combat::WeaponId(w)).ammo) << " "
-              << int(c.fitted(combat::WeaponId(w))) << "\n";
+              << int(c.fitted(combat::WeaponId(w))) << " " << c.attachments(combat::WeaponId(w)) << "\n";
     f << "holding " << int(c.current()) << "\n";
     if (sim.hunting().licence())
         f << "licence 1\n";
@@ -245,6 +245,11 @@ bool readSave(std::istream& f, Simulation& sim, PlaceSystem& places, StoryState&
                     if ((s >> model) && model > 0 && model < combat::kGunModelCount &&
                         combat::fitsSlot(combat::GunModel(model), combat::WeaponId(id)))
                         c.fit(combat::GunModel(model));
+                    unsigned mask = 0;
+                    if (s >> mask)
+                        for (int a = 0; a < combat::kAttachmentCount; ++a)
+                            if (mask & (1u << a))
+                                c.attach(combat::WeaponId(id), combat::Attachment(a));
                     c.gun(combat::WeaponId(id)).condition = std::clamp(condition, 0.0f, 1.0f);
                     c.gun(combat::WeaponId(id)).ammo = combat::ammoFits(c.fitted(combat::WeaponId(id)), combat::AmmoKind(ammo))
                                                            ? combat::AmmoKind(ammo)

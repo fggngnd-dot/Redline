@@ -23,10 +23,11 @@ bool magFed(GunModel m) { return !gunSpec(m).byShell; }
 int capacity(GunModel m) { return std::max(1, gunSpec(m).capacity); }
 // Revolvers and doubles: every round sits in a chamber; the model's "magazine"
 // is the chambers behind the one under the hammer.
-int magCapacity(GunModel m)
+int magCapacity(GunModel m, const GunState& g)
 {
     const ActionKind a = gunSpec(m).action;
-    return a == ActionKind::Revolver || a == ActionKind::Break ? std::max(1, capacity(m) - 1) : capacity(m);
+    return (a == ActionKind::Revolver || a == ActionKind::Break ? std::max(1, capacity(m) - 1) : capacity(m)) +
+           std::max(0, g.magExtra);
 }
 
 // name, mass, speed, penetration, damage, pellets, expands, stoppages, loudness
@@ -135,7 +136,7 @@ void addRounds(GunState& g, GunModel m, int rounds, int limit)
         g.loose += rounds;
         return;
     }
-    const int cap = magCapacity(m);
+    const int cap = magCapacity(m, g);
     // Top up part-used magazines, then fill new ones.
     for (int& m : g.pouch) {
         const int put = std::min(cap - m, rounds);
@@ -153,15 +154,17 @@ void loadFresh(GunState& g, GunModel m, int rounds, int limit)
 {
     const AmmoKind ammo = g.ammo;
     const float condition = g.condition;
+    const int extra = g.magExtra;
     g = GunState{};
     g.ammo = ammo;
     g.condition = condition;
+    g.magExtra = extra;
     if (rounds <= 0)
         return;
     g.chamber = Chamber::Live; // carried with one up the spout
     --rounds;
     // A single-shot (the stun gun's cartridge): nothing behind the one in it.
-    g.magazine = actionOf(m) == ActionKind::Single ? 0 : std::min(magCapacity(m), rounds);
+    g.magazine = actionOf(m) == ActionKind::Single ? 0 : std::min(magCapacity(m, g), rounds);
     rounds -= g.magazine;
     addRounds(g, m, rounds, limit);
 }
@@ -202,6 +205,8 @@ float stoppageChance(GunModel m, const GunState& g, const GunConditions& c)
         p *= 6.0f; // a pistol needs a firm frame to cycle against
     if (g.bulged)
         p *= 3.0f;
+    if (g.magExtra > 0)
+        p *= 1.4f; // a long magazine's spring struggles to keep up
     return std::min(p, 0.5f);
 }
 
@@ -396,7 +401,7 @@ ReloadKind reloadKindFor(const GunState& g, GunModel m)
     default: break;
     }
     if (!magFed(m)) {
-        if (g.magazine < magCapacity(m) && g.loose > 0)
+        if (g.magazine < magCapacity(m, g) && g.loose > 0)
             return ReloadKind::Shells;
         if (g.chamber != Chamber::Live && g.magazine > 0)
             return ReloadKind::TapRack; // work the action to chamber one
@@ -533,11 +538,11 @@ void reloadStages(GunState& g, GunModel m, ReloadKind kind, ReloadStage from, Re
 
 bool loadShell(GunState& g, GunModel m)
 {
-    if (g.loose <= 0 || g.magazine >= magCapacity(m))
+    if (g.loose <= 0 || g.magazine >= magCapacity(m, g))
         return false;
     g.magazine = std::max(g.magazine, 0) + 1;
     --g.loose;
-    return g.loose > 0 && g.magazine < magCapacity(m);
+    return g.loose > 0 && g.magazine < magCapacity(m, g);
 }
 
 } // namespace sandbox::combat

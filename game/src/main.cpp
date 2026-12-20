@@ -557,6 +557,7 @@ struct Options {
     long pauseAt = -1;
     long focusAt = -1;        // --focus-at F: the focus-aim look (violet, slowed) from frame F (screenshots)
     std::vector<int> fitGuns; // --gun N (repeatable): fit roster gun N (combat/GunRoster.h GunModel) in its slot
+    std::vector<int> attachTo; // --attach K (repeatable): put attachment K (combat/Attachments.h) on the gun in hand
     long jamAt = -1;          // --jam-at F KIND: the gun in hand's next shot after frame F goes wrong (Firearm.h Stoppage 1-7)
     int jamKind = 1;
     int ammoKind = -1;        // --ammo K: load every gun with this ammunition (Firearm.h AmmoKind) where it fits
@@ -845,6 +846,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--jam-at") && i + 2 < argc) {
             o.jamAt = std::strtol(argv[++i], nullptr, 10);
             o.jamKind = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--attach") && i + 1 < argc) {
+            o.attachTo.push_back(std::atoi(argv[++i]));
         } else if (!std::strcmp(argv[i], "--gun") && i + 1 < argc) {
             o.fitGuns.push_back(std::atoi(argv[++i]));
         } else if (!std::strcmp(argv[i], "--ammo") && i + 1 < argc) {
@@ -4789,6 +4792,11 @@ int run(int argc, char** argv)
             for (int g : opt.fitGuns)
                 if (g > 0 && g < sandbox::combat::kGunModelCount && sim.combat().fit(sandbox::combat::GunModel(g)))
                     redline::log::info(std::string("Fitted ") + sandbox::combat::gunSpec(sandbox::combat::GunModel(g)).name);
+        if (frame == 3)
+            for (int a : opt.attachTo)
+                if (a >= 0 && a < sandbox::combat::kAttachmentCount &&
+                    !sim.combat().attach(sim.combat().current(), sandbox::combat::Attachment(a)))
+                    redline::log::info(std::string("Doesn't fit: ") + sandbox::combat::attachmentInfo(sandbox::combat::Attachment(a)).name);
         if (opt.ammoKind >= 0 && frame == 2)
             for (int w = 0; w < sandbox::combat::kWeaponCount; ++w)
                 sim.combat().setAmmo(sandbox::combat::WeaponId(w), sandbox::combat::AmmoKind(opt.ammoKind));
@@ -4952,7 +4960,10 @@ int run(int argc, char** argv)
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
                               sim.player().state() == sandbox::Player::State::OnFoot;
             follow.aimZoom += (float(zoom) - follow.aimZoom) * (1.0f - std::exp(-14.0f * dt));
-            const bool scope = zoom && sandbox::combat::hasScope(sim.combat().current()) && !sim.combat().reloading();
+            const float scopeFov = sim.combat().scopeFov();
+            const bool scope = zoom && scopeFov > 0.0f && !sim.combat().reloading();
+            if (scopeFov > 0.0f)
+                follow.scopeFov = scopeFov;
             follow.scope += (float(scope) - follow.scope) * (1.0f - std::exp(-20.0f * dt));
             if (!scope && follow.scope < 0.02f)
                 follow.scope = 0.0f;

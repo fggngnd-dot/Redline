@@ -70,8 +70,10 @@ Combat::Combat(PhysicsWorld& physics, const HumanoidRig& rig, CarSystem& cars, c
 {
     m_zero.fill(-1.0f);
     m_slots[size_t(WeaponId::Fists)].owned = true;
-    for (int i = 0; i < kWeaponCount; ++i)
+    for (int i = 0; i < kWeaponCount; ++i) {
         m_slots[size_t(i)].model = defaultModel(WeaponId(i));
+        refreshSlot(WeaponId(i));
+    }
     // The sandbox hands you everything (later: shops, pick-ups and the story),
     // except the hunting rifle and the bow: those are bought at the outdoors store.
     for (int i = 1; i < kWeaponCount; ++i)
@@ -124,6 +126,64 @@ bool Combat::setAmmo(WeaponId id, AmmoKind kind)
     return true;
 }
 
+void Combat::refreshSlot(WeaponId id)
+{
+    Slot& s = m_slots[size_t(id)];
+    if (!isCartridgeGun(id) || s.model == GunModel::None) {
+        s.attachments = 0;
+        s.fx = AttachmentEffect{};
+        s.info = weaponInfo(id);
+        s.hand = handlingOf(id);
+        return;
+    }
+    s.attachments = validAttachments(s.model, s.attachments);
+    s.fx = sandbox::combat::attachmentEffect(s.model, s.attachments);
+    WeaponInfo w = weaponInfo(s.model);
+    w.loudness *= s.fx.loudness;
+    w.spreadAimed *= s.fx.spreadAimed;
+    w.spreadHip *= s.fx.spreadHip;
+    w.magazine += s.fx.extraRounds;
+    s.info = w;
+    GunHandling h = handlingOf(s.model);
+    h.aimUpSeconds *= s.fx.aimUp;
+    h.swayScale *= s.fx.sway;
+    s.hand = h;
+    // A longer magazine in (or out): the rounds in hand carry over.
+    if (s.gun.magExtra != s.fx.extraRounds) {
+        const int rounds = s.gun.inGun() + s.gun.spare();
+        s.gun.magExtra = s.fx.extraRounds;
+        if (s.owned)
+            loadFresh(s.gun, s.model, rounds, w.startAmmo * 3 + w.magazine);
+    }
+}
+
+bool Combat::attach(WeaponId id, Attachment a, bool on)
+{
+    if (!isCartridgeGun(id))
+        return false;
+    Slot& s = m_slots[size_t(id)];
+    const uint16_t want = on ? uint16_t(s.attachments | bit(a)) : uint16_t(s.attachments & ~bit(a));
+    if (on && !(validAttachments(s.model, want) & bit(a)))
+        return false;
+    s.attachments = want;
+    refreshSlot(id);
+    return true;
+}
+
+float Combat::scopeFov() const
+{
+    if (!isCartridgeGun(m_current))
+        return 0.0f;
+    const Slot& s = m_slots[size_t(m_current)];
+    switch (s.model) {
+    case GunModel::Wimpchester: return 8.0f;      // 4x hunting scope
+    case GunModel::SevenHundredTac: return 4.0f;  // 10x
+    case GunModel::HairClip: return 3.5f;         // 12x
+    default: break;
+    }
+    return s.fx.zoom > 1.0f ? 62.0f / (s.fx.zoom * 1.1f) : 0.0f;
+}
+
 bool Combat::fit(GunModel m)
 {
     if (m == GunModel::None)
@@ -140,6 +200,7 @@ bool Combat::fit(GunModel m)
     s.model = m;
     s.gun = GunState{};
     s.owned = false;
+    refreshSlot(id); // attachments that don't fit the new gun come off
     if (!ammoFits(m, s.gun.ammo))
         s.gun.ammo = AmmoKind::Standard;
     if (wasOwned || rounds > 0)
@@ -904,6 +965,8 @@ void Combat::fire(Player& player, const Car* playerCar, bool hangFire)
         const Hit hit = traceBullet(muzzle, d, w.range);
         ShotEvent shot;
         shot.weapon = m_current;
+        shot.suppressed = slot.fx.suppressed;
+        shot.flash = slot.fx.flash;
         shot.muzzle = muzzle;
         shot.end = hit.hit ? hit.point : muzzle + d * w.range;
         shot.hit = hit.hit;
@@ -913,14 +976,17 @@ void Combat::fire(Player& player, const Car* playerCar, bool hangFire)
             firstEnd = shot.end;
         if (p == 0 || p < 9)
             m_shots.push_back(shot); // (birdshot: a few tracers stand in for the cloud)
-        fireRound(m_current, muzzle, d, true, true, glm::length(m_aimPoint - muzzle), ammo, model(m_current));
+        fireRound(m_current, muzzle, d, true, true, glm::length(m_aimPoint - muzzle), ammo, model(m_current),
+                  slot.fx.muzzleSpeed);
     }
     if (!cartridge)
         --slot.magazine;
     m_cooldown = 60.0f / w.roundsPerMinute;
     m_bloom = std::min(m_bloom + w.spreadPerShot, w.spreadMax);
     const float steady = m_aimHeld ? 0.75f : 1.0f;
-    if (const float flip = isCartridgeGun(m_current) ? flipRate(model(m_current)) : flipRate(m_current); flip > 0.0f) {
+    if (const float flip = isCartridgeGun(m_current) ? flipRate(model(m_current)) * m_slots[size_t(m_current)].fx.flip
+                                                     : flipRate(m_current);
+        flip > 0.0f) {
         // Real recoil (GunHandling.h): the round's and the gas's momentum flips the
         // muzzle up about the hand or shoulder; the arms bring it back, and the
         // part they don't is climb the camera follows. Sideways, every burst walks
@@ -931,7 +997,7 @@ void Combat::fire(Player& player, const Car* playerCar, bool hangFire)
         const float yawDeg = patternYaw(model(m_current), m_burstShot) * (0.85f + 0.3f * randomUnit()) +
                              (randomUnit() * 2.0f - 1.0f) * 0.12f * w.recoilYaw;
         m_gun.kick({flip * shot, glm::radians(yawDeg) * 2.0f * 3.14159265f * gh.stiffnessHz * 0.5f});
-        m_recoil.x += gh.cameraShare * flipPeakDegrees(model(m_current)) * shot;
+        m_recoil.x += gh.cameraShare * flipPeakDegrees(model(m_current)) * m_slots[size_t(m_current)].fx.flip * shot;
         m_recoil.y += yawDeg;
         ++m_burstShot;
         m_sinceShot = 0.0f;
@@ -1407,7 +1473,7 @@ float Combat::zeroOf(WeaponId id)
 }
 
 void Combat::fireRound(WeaponId weapon, const glm::vec3& muzzle, const glm::vec3& dir, bool fromPlayer, bool zeroed,
-                       float targetDistance, AmmoKind ammo, GunModel model)
+                       float targetDistance, AmmoKind ammo, GunModel model, float speedScale)
 {
     if (model != GunModel::None && gunSpec(model).slot != weapon)
         model = GunModel::None;
@@ -1422,8 +1488,8 @@ void Combat::fireRound(WeaponId weapon, const glm::vec3& muzzle, const glm::vec3
     // crosses the line of sight again there.
     const float tilt = (model != GunModel::None ? sandbox::combat::zeroOf(model) : zeroOf(weapon)) -
                        r.sightHeightM / std::max(targetDistance, 0.5f);
-    p.velocity = (zeroed ? tiltUp(d, tilt) : d) * r.muzzleSpeed;
-    p.muzzleSpeed = r.muzzleSpeed;
+    p.velocity = (zeroed ? tiltUp(d, tilt) : d) * r.muzzleSpeed * speedScale;
+    p.muzzleSpeed = r.muzzleSpeed * speedScale;
     p.fromPlayer = fromPlayer;
     // First step at once: close shots land the same step the trigger is pulled.
     if (advance(p, 1.0f / 60.0f)) {

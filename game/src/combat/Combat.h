@@ -8,6 +8,7 @@
 // or plays anything: it hands out events (takeShots, takeImpacts) and the
 // game's CombatView turns those into flashes, sparks, holes and bangs.
 
+#include "Attachments.h"
 #include "Ballistics.h"
 #include "Firearm.h"
 #include "GunHandling.h"
@@ -89,6 +90,8 @@ struct ShotEvent {
     bool squib = false;  // a weak pop: no bullet left the barrel (Firearm.h)
     bool cycled = false; // a pump or bolt worked by hand after the shot (its sound)
     bool actionOnly = false; // not a shot: only the action worked (cycled), or a stoppage's click
+    bool suppressed = false; // through a suppressor: small flash, the muffled report (Attachments.h)
+    float flash = 1.0f;      // muzzle flash size (compensators flare, suppressors hide it)
 };
 
 struct ImpactEvent {
@@ -175,7 +178,13 @@ public:
     // where the calibre matches, otherwise the slot starts on the new gun's starting rounds).
     bool fit(GunModel m);
     // The slot's weapon-table entry for the fitted gun.
-    const WeaponInfo& info(WeaponId id) const { return isCartridgeGun(id) ? weaponInfo(model(id)) : weaponInfo(id); }
+    const WeaponInfo& info(WeaponId id) const { return isCartridgeGun(id) ? m_slots[size_t(id)].info : weaponInfo(id); }
+    // Attachments (Attachments.h) on a slot's gun; false if it doesn't fit or the mount's taken.
+    bool attach(WeaponId id, Attachment a, bool on = true);
+    uint16_t attachments(WeaponId id) const { return m_slots[size_t(id)].attachments; }
+    const AttachmentEffect& attachmentEffect(WeaponId id) const { return m_slots[size_t(id)].fx; }
+    // Looking through glass now: its field of view (degrees, vertical), 0 = none.
+    float scopeFov() const;
     ReloadKind reloadKind() const { return m_reload >= 0.0f ? m_reloadKind : ReloadKind::None; }
     ReloadStage reloadStage() const { return m_reloadStage; }
     // Rain, cold, a one-handed grip: set each step (Simulation).
@@ -265,7 +274,8 @@ public:
     // sighted-in gun is. For NPC gunfire (AI thread) and tests.
     // `targetDistance`: how far off what it's aimed at is (the sight height matters up close).
     void fireRound(WeaponId weapon, const glm::vec3& muzzle, const glm::vec3& dir, bool fromPlayer, bool zeroed = true,
-                   float targetDistance = 50.0f, AmmoKind ammo = AmmoKind::Standard, GunModel model = GunModel::None);
+                   float targetDistance = 50.0f, AmmoKind ammo = AmmoKind::Standard, GunModel model = GunModel::None,
+                   float speedScale = 1.0f);
     // Flies every bullet in the air one step. Called from afterPhysics; public for tests.
     void stepProjectiles(float dt);
 
@@ -281,11 +291,16 @@ private:
         int spare = 0;
         GunState gun;
         GunModel model = GunModel::None; // cartridge guns: what's fitted (set in the constructor)
+        uint16_t attachments = 0;        // bit(Attachment)
+        AttachmentEffect fx;             // what they do
+        WeaponInfo info{};               // the fitted gun's entry with the attachments in
+        GunHandling hand{};              // likewise its handling
     };
+    void refreshSlot(WeaponId id);
     GunModel model(WeaponId id) const { return m_slots[size_t(id)].model; }
     const GunHandling& handling(WeaponId id) const
     {
-        return isCartridgeGun(id) ? handlingOf(model(id)) : handlingOf(id);
+        return isCartridgeGun(id) ? m_slots[size_t(id)].hand : handlingOf(id);
     }
     struct Hit {
         bool hit = false;

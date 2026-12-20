@@ -87,6 +87,11 @@ CombatView::CombatView(const HumanoidRig& rig, redline::audio::AudioDevice& audi
             triangles += m_models[size_t(i)].mesh.indices.size() / 3;
         }
     }
+    for (int a = 0; a < kAttachmentCount; ++a) {
+        const redline::MeshData mesh = buildAttachmentMesh(Attachment(a));
+        if (!mesh.indices.empty())
+            m_attachmentMeshes[size_t(a)] = std::make_unique<redline::Mesh>(mesh);
+    }
     m_flashSmall = std::make_unique<redline::Mesh>(buildMuzzleFlashMesh(false));
     m_flashBig = std::make_unique<redline::Mesh>(buildMuzzleFlashMesh(true));
     m_arrowMesh = std::make_unique<redline::Mesh>(buildArrowMesh());
@@ -605,8 +610,10 @@ void CombatView::onShot(const ShotEvent& s, const Simulation& sim)
     if (s.swing || s.dry || isProjectile(s.weapon))
         return; // (an arrow is drawn flying; no flash, no tracer, no case)
     const WeaponInfo& w = weaponInfo(s.weapon);
-    // Muzzle flash (a frame or two) and a wisp of smoke.
-    m_flash = 0.045f;
+    // Muzzle flash (a frame or two) and a wisp of smoke. A suppressor swallows it
+    // (the gas burns inside the baffles); a compensator throws it up and out.
+    m_flash = s.flash < 0.3f ? 0.0f : 0.045f;
+    m_flashScale = std::max(s.flash, 0.3f);
     m_flashRoll = random() * 2.0f * kPi;
     m_flashBigNow = s.weapon == WeaponId::Rifle || s.weapon == WeaponId::Shotgun || s.weapon == WeaponId::HuntingRifle;
     m_flashFromCar = s.fromCar;
@@ -880,12 +887,29 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
     if (weaponTransform(sim, blend, gunPos, gunRot)) {
         const WeaponId id = combat.current();
         out.push_back({heldMesh(combat, id), gunRot, gunPos});
+        // Attachments on their mounts; a muzzle device moves the flash out to its end.
+        const WeaponModel& held = heldModel(combat, id);
+        float muzzleOut = 0.0f;
+        const uint16_t mask = isCartridgeGun(id) ? combat.attachments(id) : 0;
+        for (int a = 0; a < kAttachmentCount; ++a) {
+            if (!(mask & bit(Attachment(a))) || !m_attachmentMeshes[size_t(a)])
+                continue;
+            glm::vec3 at{0.0f};
+            switch (attachmentInfo(Attachment(a)).mount) {
+            case Mount::Muzzle: at = held.muzzle; muzzleOut = muzzleExtension(Attachment(a)); break;
+            case Mount::TopRail: at = held.topRail; break;
+            case Mount::UnderRail: at = held.underRail; break;
+            case Mount::SideRail: at = held.sideRail; break;
+            default: continue;
+            }
+            out.push_back({m_attachmentMeshes[size_t(a)].get(), gunRot, gunPos + gunRot * at});
+        }
         if (weaponInfo(id).hold == HoldStyle::Bow)
             drawBow(sim, blend, gunPos, gunRot, out);
         else if (m_flash > 0.0f && isFirearm(id)) {
-            const glm::vec3 muzzle = gunPos + gunRot * heldModel(combat, id).muzzle;
+            const glm::vec3 muzzle = gunPos + gunRot * (held.muzzle + glm::vec3(0.0f, 0.0f, muzzleOut));
             const glm::mat3 roll = glm::mat3_cast(glm::angleAxis(m_flashRoll, glm::vec3(0, 0, 1)));
-            out.push_back({(m_flashBigNow ? m_flashBig : m_flashSmall).get(), gunRot * roll, muzzle});
+            out.push_back({(m_flashBigNow ? m_flashBig : m_flashSmall).get(), gunRot * roll * m_flashScale, muzzle});
         }
     } else if (m_flash > 0.0f && m_flashFromCar) {
         out.push_back({m_flashSmall.get(), basis(m_flashCarDir, glm::vec3(0, 1, 0)), m_flashCarPos});
@@ -1137,7 +1161,7 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
     const Rgba accent{0.86f, 0.13f, 0.16f, 1.0f}; // Redline red
 
     // --- Crosshair ---
-    const bool scoped = hasScope(id) && combat.aiming() && onFoot; // the scope has its own reticle
+    const bool scoped = combat.scopeFov() > 0.0f && combat.aiming() && onFoot; // the scope has its own reticle
     const bool showCross = usesAmmo(id) && (combat.raised() || combat.aiming()) && (onFoot || (driving && w.usableInCar)) &&
                            !m_wheelOpen && !scoped;
     // The crosshair sits where the muzzle points: recoil the arms haven't
