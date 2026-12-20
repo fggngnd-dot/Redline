@@ -1375,6 +1375,7 @@ void main()
     float metal = 0.0;
     float f0s = 0.04;
     float mirror = 0.0;
+    float paintFlake = 0.0; // car paint: how metallic its flake (glints in the sun, below)
     vec3 emissive = vec3(0.0);
     float texAO = 1.0;
     vec3 gemBody = vec3(0.0); // gems: body colour; zero for everything else
@@ -1909,6 +1910,20 @@ void main()
         metal = flake * 0.6;
         roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        // Road grime: where it collects on this body (vUV.y, CarModels addGrime: low down, behind
+        // the wheels, in the creases) times how dirty the car is (draw flags bits 13-15), broken
+        // up like splashes dried on; it dulls the clear coat and hides the flake.
+        float dirtLevel = float((int(max(vDrawParams.w, 0.0) + 0.5) >> 13) & 7) / 7.0;
+        if (dirtLevel > 0.0 && vUV.y > 0.0) {
+            float n = valueNoise3(P * 5.0) * 0.6 + valueNoise3(P * 29.0) * 0.4; // dried splashes, blotchy
+            float dirt = smoothstep(0.25, 0.85, clamp(vUV.y, 0.0, 1.0) * dirtLevel * (0.55 + 0.9 * n));
+            albedo = mix(albedo, vec3(0.2, 0.175, 0.14) * (0.8 + 0.4 * n), dirt * 0.9);
+            roughness = mix(roughness, 0.82, dirt);
+            metal *= 1.0 - dirt;
+            mirror *= 1.0 - dirt;
+            flake *= 1.0 - dirt;
+        }
+        paintFlake = flake;
         textured = false;
     } else if (vMaterial == MAT_BLOOD) {
         // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
@@ -1942,8 +1957,15 @@ void main()
             albedo = vec3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = vec3(1.0) * ((bits & 4) != 0 ? 5.0 : 0.0);
-        } else {
+        } else if (vUV.x < 3.5) {
             albedo = vec3(0.8, 0.36, 0.02);
+        } else {
+            // A dashboard display (gauge faces, the infotainment screen): black glass, lit in
+            // its own colours while the ignition is on (flag 4096).
+            albedo = vec3(0.006, 0.007, 0.008);
+            metal = 0.0;
+            roughness = 0.05;
+            emissive = vAlbedo * ((bits & 4096) != 0 ? 2.2 : 0.0);
         }
         textured = false;
     }
@@ -2138,6 +2160,17 @@ void main()
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
+        if (vMaterial == MAT_PAINT && paintFlake > 0.0) {
+            // Metallic flake: tiny mirrors (~0.7 mm) under the clear coat, each tilted its own way,
+            // so the sun glints off a scatter of them, moving as you walk round the car.
+            vec3 cell = floor(P * 1500.0);
+            vec3 tilt = vec3(hash12(cell.xy + cell.z * 0.37), hash12(cell.yz + 11.3), hash12(cell.zx + 5.1)) - 0.5;
+            vec3 fn = normalize(N + tilt * 0.7);
+            float fade = clamp(1.0 - length(uCameraPos - P) / 14.0, 0.0, 1.0);
+            float g = pow(clamp(dot(fn, H), 0.0, 1.0), 900.0) * step(0.5, hash12(cell.xz * 1.7 + cell.y));
+            vec3 fc = mix(vec3(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02), 0.55);
+            spec += fc * (g * 0.7 * paintFlake * fade * NdotL);
+        }
         if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);

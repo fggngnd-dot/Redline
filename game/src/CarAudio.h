@@ -105,6 +105,8 @@ private:
     int m_wetPasses = 0;
     std::shared_ptr<redline::audio::LoopVoice> m_flap, m_rim; // a flat flapping, a rim grinding (the player's car)
     std::vector<redline::audio::ClipPtr> m_tyrePops;
+    std::vector<redline::audio::ClipPtr> m_airBrakes; // a semi's brake valve letting go at a stop
+    bool m_airArmed = false;
     std::shared_ptr<redline::audio::LoopVoice> m_sirens[2][3];
     std::vector<redline::audio::ClipPtr> m_crashHeavy, m_crashLight, m_crashGlass, m_honks, m_shotsNear, m_shotsFar;
     struct TrafficVoice {

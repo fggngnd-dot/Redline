@@ -67,6 +67,7 @@ const char* engineName(EngineSound s)
     case EngineSound::Flat6: return "flat6";
     case EngineSound::Inline6: return "inline6";
     case EngineSound::Electric: return "electric";
+    case EngineSound::Diesel: return "diesel";
     }
     return "inline4";
 }
@@ -353,6 +354,7 @@ CarAudio::CarAudio(redline::audio::AudioDevice& device) : m_device(device), m_ba
     m_crashHeavy = m_bank.takes("cars/crash_heavy");
     m_crashLight = m_bank.takes("cars/crash_light");
     m_crashGlass = m_bank.takes("cars/crash_glass");
+    m_airBrakes = m_bank.takes("city/air_brake"); // the same real recordings the city trucks use
     m_honks = m_bank.takes("cars/honk");
     m_shotsNear = m_bank.takes("guns/pistol");
     m_shotsFar = m_bank.takes("guns/distant");
@@ -691,9 +693,21 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
             m_device.add(m_engine);
         }
         m_engineCar = id;
+        m_airArmed = false;
     }
     if (car && m_engine) {
         const auto& s = car->vehicle->state();
+        // A big rig's air brakes: pulled up to a stop, the brake valve dumps with a psst.
+        if (carCatalogue()[size_t(car->model)].sound == EngineSound::Diesel) {
+            const float v = glm::length(s.velocity);
+            if (v > 4.0f)
+                m_airArmed = true;
+            else if (m_airArmed && v < 0.3f) {
+                m_airArmed = false;
+                playOneShot(m_airBrakes, 0.8f * distanceGain(car->current.position), panOf(car->current.position) * 0.5f,
+                            0.96f + 0.08f * unit(m_seed), 16000.0f, 0.35f);
+            }
+        }
         m_engine->rpm = s.rpm;
         m_engine->load = s.throttle;
         m_engine->volume = 0.9f * engineFuel * std::min(1.0f, distanceGain(car->current.position) * 1.5f);

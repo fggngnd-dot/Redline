@@ -168,6 +168,11 @@ void RedlineCustoms::update(Simulation& sim, PlaceSystem& places, shops::Till& t
                 m_prompt = "E  Redline Customs";
                 if (!in.interact)
                     return;
+                if (sim.cars().coupledTo(*c)) {
+                    say("A rig won't fit through a 12 ft door. Drop the trailer.");
+                    m_events.push_back({CustomsEvent::Kind::Refused, p});
+                    return;
+                }
                 if (sim.services().wanted().stars() > 0) {
                     say("They won't open the door with the police after you.");
                     m_events.push_back({CustomsEvent::Kind::Refused, p});
