@@ -201,7 +201,9 @@ int main()
     const double buildMs = std::chrono::duration<double, std::milli>(t3 - t2).count();
     std::printf("  world %.0f ms, road network alone %.0f ms\n",
                 std::chrono::duration<double, std::milli>(t1 - t0).count(), buildMs);
-    check(buildMs < 1500.0, "road network builds quickly (ms)", buildMs);
+    // (Finding the mountain routes over the land is most of it, one route a
+    // thread: ~1 s here, ~2 s on CI's few-core Windows runner. Once, at load.)
+    check(buildMs < 3000.0, "road network builds quickly (ms)", buildMs);
 
     std::printf("Routes\n");
     const size_t mains = size_t(std::count_if(net.routes().begin(), net.routes().end(),
