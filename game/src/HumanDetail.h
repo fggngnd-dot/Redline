@@ -77,6 +77,15 @@ struct ExpressionUnit {
     std::vector<std::pair<int, glm::vec3>> offsets;
 };
 
+// One corner of a hair card from the pack's groom (tools/characters/build_groom.py).
+struct HairCardVertex {
+    glm::vec3 position{0.0f}; // base-mesh units, like the body
+    glm::vec3 normal{0.0f, 1.0f, 0.0f};
+    glm::vec2 uv{0.0f};       // v: 0 root .. 1 tip
+    int kind = 0;             // 0 base layer, 1 mid, 2 top pieces, 3 flyaway, 4 brow
+    int anchor = -1;          // brows: the base.obj vertex the hair rides on (moves with expressions)
+};
+
 struct CharacterPack {
     std::string name;
     std::string target;           // path under assets/, for the body's shape
@@ -91,6 +100,9 @@ struct CharacterPack {
     std::unordered_map<int, std::array<glm::vec2, 4>> faceUV;
     std::vector<Garment> garments; // the wardrobe, if built
     std::vector<ExpressionUnit> expressions; // the face's blendshapes, if built
+    std::vector<HairCardVertex> hair;        // the groom (scalp and brows), if built
+    std::vector<std::array<uint32_t, 3>> hairTriangles;
+    int hairLayer = -1;                      // its strand atlas
     const Garment* garment(const std::string& n) const
     {
         for (const Garment& g : garments)

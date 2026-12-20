@@ -78,6 +78,15 @@ void Bench::frame(const redline::RenderStats& stats, size_t submitted)
     m_submitted += double(submitted);
     m_vram = std::max(m_vram, stats.gpuMemoryMB);
     ++m_samples;
+    if (stats.renderWidth > 0) {
+        char u[96];
+        std::snprintf(u, sizeof u, "%s %dx%d -> %dx%d", stats.upscaler, stats.renderWidth, stats.renderHeight,
+                      stats.outputWidth, stats.outputHeight);
+        m_upscaler = u;
+        if (stats.frameGenMultiplier > 1) // DLSS Frame Generation: frames shown per rendered one
+            m_upscaler += " + Frame Generation " + std::to_string(stats.frameGenMultiplier) + "x";
+    }
+    m_framesShown += stats.framesPresented;
     if (!stats.gpuPasses.empty()) {
         for (const redline::RenderStats::GpuPass& p : stats.gpuPasses) {
             auto [it, fresh] = m_gpu.try_emplace(p.name, 0.0, 0.0f);
@@ -143,6 +152,8 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
         std::snprintf(line, sizeof line, "Video memory: %.0f MB at most\n", double(m_vram));
         out += line;
     }
+    if (!m_upscaler.empty())
+        out += "Upscaler: " + m_upscaler + "\n";
     if (m_gpuSamples > 0) {
         const double g = double(m_gpuSamples);
         std::snprintf(line, sizeof line, "GPU time per frame: %.2f ms average\n", m_gpuFrame / g);
@@ -214,8 +225,9 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
             }
             return r;
         };
-        std::fprintf(f, "{\n  \"label\": \"%s\",\n  \"renderer\": \"%s\",\n  \"gpu\": \"%s\",\n", esc(m_label).c_str(),
-                     esc(apiName).c_str(), esc(gpuName).c_str());
+        std::fprintf(f, "{\n  \"label\": \"%s\",\n  \"renderer\": \"%s\",\n  \"gpu\": \"%s\",\n  \"upscaler\": \"%s\",\n",
+                     esc(m_label).c_str(), esc(apiName).c_str(), esc(gpuName).c_str(), esc(m_upscaler).c_str());
+        std::fprintf(f, "  \"frames_shown\": %llu,\n", static_cast<unsigned long long>(m_framesShown));
         std::fprintf(f, "  \"frames\": %zu,\n  \"frame_ms_avg\": %.3f,\n  \"frame_ms_median\": %.3f,\n  \"frame_ms_p99\": %.3f,\n",
                      n, avgMs, medianMs, p99);
         std::fprintf(f, "  \"frame_ms_max\": %.3f,\n  \"fps_1pct_low\": %.2f,\n  \"fps_0p1pct_low\": %.2f,\n",

@@ -1,5 +1,7 @@
 #include "CarAudio.h"
 
+#include "acoustics/SceneAcoustics.h"
+
 #include <redline/Audio.h>
 #include <redline/Log.h>
 #include <redline/Textures.h>
@@ -180,6 +182,9 @@ std::shared_ptr<const EngineTable> engineTable(EngineSound sound)
 class EngineVoice final : public Voice {
 public:
     std::atomic<float> rpm{800.0f}, load{0.0f}, volume{0.0f}, pan{0.0f}, redline{6500.0f};
+    // 3D (SceneAcoustics): direction instead of pan, Doppler on the playback, air/walls as a low-pass.
+    std::atomic<bool> spatial{false};
+    std::atomic<float> azimuth{0.0f}, elevation{0.0f}, doppler{1.0f}, cutoffHz{20000.0f};
 
     EngineVoice(std::shared_ptr<const EngineTable> table, bool electric, uint32_t seed)
         : m_table(std::move(table)), m_electric(electric)
@@ -194,7 +199,14 @@ public:
         if (!m_table->valid() && !m_table->idle)
             return;
         const float smooth = 1.0f - std::exp(-1.0f / (0.02f * sr));
+        const bool spatialNow = spatial.load(std::memory_order_relaxed);
+        if (spatialNow)
+            m_panner.begin(azimuth.load(std::memory_order_relaxed), elevation.load(std::memory_order_relaxed), sr, frames);
+        const float cut = cutoffHz.load(std::memory_order_relaxed);
+        const float dop = doppler.load(std::memory_order_relaxed);
         for (int n = 0; n < frames; ++n) {
+            m_cut += (cut - m_cut) * smooth;
+            m_doppler += (dop - m_doppler) * smooth * 0.25f;
             m_rpm += (rpm.load(std::memory_order_relaxed) - m_rpm) * smooth;
             m_load += (load.load(std::memory_order_relaxed) - m_load) * smooth * 0.4f;
             m_vol += (volume.load(std::memory_order_relaxed) - m_vol) * smooth;
@@ -214,7 +226,7 @@ public:
                 float grains = 0.0f;
                 for (int i = 0; i < 4; ++i)
                     if (pts[i])
-                        grains += m_streams[i].run(clip, pts[i], double(look / pts[i]->rpm), w[i], sr);
+                        grains += m_streams[i].run(clip, pts[i], double(look / pts[i]->rpm * m_doppler), w[i], sr);
                     else
                         m_streams[i].run(clip, nullptr, 1.0, 0.0f, sr);
                 s = grains * (1.0f - m_idleMix);
@@ -222,7 +234,7 @@ public:
             if (m_table->idle && m_idleMix > 0.0f) {
                 const redline::audio::Clip& idle = *m_table->idle;
                 s += idle.mono(m_idlePos) * m_idleMix;
-                m_idlePos += m_idleRate / sr * double(std::max(m_rpm, 200.0f) / m_table->idleRpm);
+                m_idlePos += m_idleRate / sr * double(std::max(m_rpm, 200.0f) / m_table->idleRpm * m_doppler);
                 if (m_idlePos >= double(idle.frames() - 1))
                     m_idlePos -= double(idle.frames() - 1);
             }
@@ -232,6 +244,19 @@ public:
             // louder with revs and throttle.
             const float rev = std::clamp(m_rpm / std::max(redline.load(std::memory_order_relaxed), 1000.0f), 0.0f, 1.1f);
             s *= (0.55f + 0.45f * rev) * (0.7f + 0.3f * std::clamp(m_load, 0.0f, 1.0f));
+            if (m_cut < 19000.0f) { // far off or behind a wall: the air and the bricks take the top off
+                m_lp += (s - m_lp) * (1.0f - std::exp(-6.2831853f * m_cut / sr));
+                s = m_lp;
+            } else {
+                m_lp = s;
+            }
+            if (spatialNow) {
+                float l, r;
+                m_panner.process(s, l, r);
+                out[n * 2] += l * m_vol;
+                out[n * 2 + 1] += r * m_vol;
+                continue;
+            }
             float gl, gr;
             redline::audio::panGains(m_pan, gl, gr);
             out[n * 2] += s * m_vol * gl;
@@ -266,6 +291,8 @@ private:
     const EngineTable::Point* m_off[2] = {nullptr, nullptr};
     float m_onW[2] = {0, 0}, m_offW[2] = {0, 0};
     float m_rpm = 800.0f, m_load = 0.0f, m_vol = 0.0f, m_pan = 0.0f, m_idleMix = 1.0f;
+    float m_cut = 20000.0f, m_doppler = 1.0f, m_lp = 0.0f;
+    redline::audio::SpatialPanner m_panner;
     int m_untilPick = 0;
     double m_idlePos = 0.0, m_idleRate = 48000.0;
 };
@@ -410,9 +437,24 @@ void CarAudio::traffic(const TrafficSystem& traffic, const Car* own, const glm::
         v->engine->volume = 0.55f * near01 * fade;
         v->engine->pan = pan;
         const float speed = std::abs(a->speed);
-        v->road->gain = std::min(1.0f, speed / 18.0f) * 0.5f * near01 * fade;
-        v->road->pitch = 0.8f + std::min(0.5f, speed / 60.0f);
-        v->road->pan = pan;
+        const float roadGain = std::min(1.0f, speed / 18.0f) * 0.5f * near01 * fade;
+        const float roadPitch = 0.8f + std::min(0.5f, speed / 60.0f);
+        if (SceneAcoustics* acoustics = SceneAcoustics::current()) {
+            // Passing by: Doppler, the walls between, and which way it is in your head.
+            const glm::vec3 vel = glm::vec3(std::sin(a->yaw), 0.0f, std::cos(a->yaw)) * a->speed;
+            const redline::audio::Placement where = acoustics->placeLasting(0x7a0000000ull + a->id, a->position, vel);
+            v->engine->spatial = true;
+            v->engine->azimuth = where.azimuth;
+            v->engine->elevation = where.elevation;
+            v->engine->doppler = where.doppler;
+            v->engine->cutoffHz = where.cutoffHz;
+            v->engine->volume = 0.55f * near01 * fade * where.gainScale;
+            v->road->place(where, roadGain, roadPitch);
+        } else {
+            v->road->gain = roadGain;
+            v->road->pitch = roadPitch;
+            v->road->pan = pan;
+        }
     }
 }
 
@@ -429,8 +471,30 @@ void CarAudio::playOneShot(const std::vector<ClipPtr>& takes, float gain, float 
     m_device.add(std::make_shared<OneShotVoice>(takes[hashStep(m_seed) % takes.size()], p));
 }
 
+void CarAudio::playAt(const std::vector<ClipPtr>& takes, const glm::vec3& at, const glm::vec3& listener,
+                      const glm::vec3& listenerRight, float gain, float pitch, float fallbackCutoff, float extraDelay)
+{
+    if (takes.empty() || gain < 0.003f)
+        return;
+    OneShotVoice::Params p = placedOneShot(at, listener, listenerRight, gain, pitch, fallbackCutoff);
+    p.delay += extraDelay;
+    if (p.gain < 0.002f)
+        return;
+    m_device.add(std::make_shared<OneShotVoice>(takes[hashStep(m_seed) % takes.size()], p));
+}
+
 void CarAudio::sirens(const std::vector<SirenSource>& sources, const glm::vec3& listener, const glm::vec3& listenerRight)
 {
+    struct Remember { // where each siren was, for its speed next frame
+        CarAudio& self;
+        const std::vector<SirenSource>& sources;
+        ~Remember()
+        {
+            self.m_sirenLast.clear();
+            for (const SirenSource& s : sources)
+                self.m_sirenLast[s.id] = s.position;
+        }
+    } remember{*this, sources};
     const SirenSource* best[2] = {nullptr, nullptr};
     float dist[2] = {1e30f, 1e30f};
     for (const SirenSource& s : sources) {
@@ -456,11 +520,29 @@ void CarAudio::sirens(const std::vector<SirenSource>& sources, const glm::vec3& 
             gain = 0.55f / (1.0f + (len / 45.0f) * (len / 45.0f)); // sirens carry
             cutoff = 16000.0f / (1.0f + len / 120.0f);
         }
+        SceneAcoustics* acoustics = SceneAcoustics::current();
+        if (best[i] && acoustics) {
+            // How fast it's coming (from where it was last frame): the wail drops as it passes.
+            glm::vec3 vel(0.0f);
+            auto it = m_sirenLast.find(best[i]->id);
+            if (it != m_sirenLast.end() && m_sirenDt > 1e-4f) {
+                vel = (best[i]->position - it->second) / m_sirenDt;
+                if (glm::length(vel) > 70.0f)
+                    vel = glm::vec3(0.0f);
+            }
+            const redline::audio::Placement where = acoustics->placeLasting(0x5100000000ull + best[i]->id, best[i]->position, vel);
+            const float len = where.distance;
+            for (int k = 0; k < 3; ++k)
+                m_sirens[i][k]->place(where, k == kind ? 0.55f / (1.0f + (len / 45.0f) * (len / 45.0f)) : 0.0f);
+            continue;
+        }
         for (int k = 0; k < 3; ++k) {
             LoopVoice& v = *m_sirens[i][k];
             v.gain = k == kind ? gain : 0.0f;
             v.pan = pan;
             v.cutoffHz = cutoff;
+            v.spatial = false;
+            v.pitch = 1.0f;
         }
     }
 }
@@ -476,16 +558,17 @@ void CarAudio::helicopter(const glm::vec3& position, float rotor, float closing,
     v.pan = len > 0.5f ? glm::dot(d / len, listenerRight) * 0.6f : 0.0f;
     v.cutoffHz = 14000.0f / (1.0f + len / 110.0f);
     v.pitch = std::max(0.3f, rotor) * 343.0f / (343.0f - std::clamp(closing, -80.0f, 80.0f));
+    if (SceneAcoustics* acoustics = SceneAcoustics::current()) {
+        // Overhead, behind the towers, the air thinning out its top: where it is, not just left or right.
+        const redline::audio::Placement where = acoustics->placeLasting(0x4e11ull, position);
+        const float pitch = v.pitch.load();
+        v.place(where, v.gain.load(), pitch);
+    }
 }
 
 void CarAudio::events(const std::vector<HornEvent>& horns, const std::vector<glm::vec3>& shots, const glm::vec3& listener,
                       const glm::vec3& listenerRight)
 {
-    auto panOf = [&](const glm::vec3& p) {
-        const glm::vec3 d = p - listener;
-        const float len = glm::length(d);
-        return len > 0.5f ? glm::dot(d / len, listenerRight) * 0.7f : 0.0f;
-    };
     for (const HornEvent& h : horns) {
         const float d = glm::length(h.position - listener);
         const float gain = 0.7f / (1.0f + (d / 14.0f) * (d / 14.0f));
@@ -495,28 +578,27 @@ void CarAudio::events(const std::vector<HornEvent>& horns, const std::vector<glm
         const size_t half = std::max<size_t>(1, m_honks.size() / 2);
         const size_t rest = m_honks.size() - half;
         const size_t pick = h.seconds < 0.4f || rest == 0 ? hashStep(m_seed) % half : half + hashStep(m_seed) % rest;
-        OneShotVoice::Params p;
-        p.gain = gain;
-        p.pan = panOf(h.position);
-        p.pitch = std::clamp(h.pitch, 0.8f, 1.2f);
+        OneShotVoice::Params p = placedOneShot(h.position, listener, listenerRight, gain, std::clamp(h.pitch, 0.8f, 1.2f),
+                                               16000.0f / (1.0f + d / 80.0f));
         p.length = std::max(h.seconds, 0.15f) + 0.15f;
-        p.cutoffHz = 16000.0f / (1.0f + d / 80.0f);
         m_device.add(std::make_shared<OneShotVoice>(m_honks[std::min(pick, m_honks.size() - 1)], p));
     }
     for (const glm::vec3& p : shots) {
         const float d = glm::length(p - listener);
         const bool far = d > 70.0f;
-        playOneShot(far ? m_shotsFar : m_shotsNear, (far ? 1.4f : 0.9f) / (1.0f + d / 25.0f), panOf(p), 0.97f + 0.06f * unit(m_seed),
-                    18000.0f / (1.0f + d / 90.0f), d / 343.0f);
+        playAt(far ? m_shotsFar : m_shotsNear, p, listener, listenerRight, (far ? 1.4f : 0.9f) / (1.0f + d / 25.0f),
+               0.97f + 0.06f * unit(m_seed), 18000.0f / (1.0f + d / 90.0f));
         if (const char* space = tailAt ? tailAt(p) : nullptr; space && !far) // the street rings with it
-            playOneShot(m_bank.takes(space), 0.5f / (1.0f + d / 40.0f), panOf(p) * 0.5f, 1.0f, 12000.0f / (1.0f + d / 150.0f),
-                        d / 343.0f + 0.004f);
+            playAt(m_bank.takes(space), p, listener, listenerRight, 0.5f / (1.0f + d / 40.0f), 1.0f,
+                   12000.0f / (1.0f + d / 150.0f), 0.004f);
     }
 }
 
 void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, const glm::vec3& listener,
-                      const glm::vec3& listenerRight, bool horn, float /*dt*/)
+                      const glm::vec3& listenerRight, bool horn, float dt)
 {
+    if (dt > 1e-4f)
+        m_sirenDt = dt;
     auto distanceGain = [&](const glm::vec3& p) {
         const float d = glm::length(p - listener);
         return 1.0f / (1.0f + (d / 12.0f) * (d / 12.0f));
@@ -586,12 +668,11 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
         if (gain < 0.02f)
             continue;
         const float strength = std::clamp(e.speed / 20.0f, 0.0f, 1.0f);
-        const float pan = panOf(e.position);
         const float cutoff = 18000.0f / (1.0f + glm::length(e.position - listener) / 60.0f);
-        playOneShot(strength > 0.45f ? m_crashHeavy : m_crashLight, gain * (0.35f + 0.65f * strength), pan,
-                    0.92f + 0.16f * unit(m_seed), cutoff);
+        playAt(strength > 0.45f ? m_crashHeavy : m_crashLight, e.position, listener, listenerRight,
+               gain * (0.35f + 0.65f * strength), 0.92f + 0.16f * unit(m_seed), cutoff);
         if (e.glass)
-            playOneShot(m_crashGlass, gain * 0.7f, pan, 0.95f + 0.1f * unit(m_seed), cutoff, 0.02f);
+            playAt(m_crashGlass, e.position, listener, listenerRight, gain * 0.7f, 0.95f + 0.1f * unit(m_seed), cutoff, 0.02f);
     }
 }
 
@@ -616,14 +697,14 @@ void CarAudio::tyres(const std::vector<CarTyreEvent>& events, const Car* own, co
         const float cutoff = 18000.0f / (1.0f + glm::length(e.position - listener) / 60.0f);
         switch (e.kind) {
         case TyreEventKind::Burst: // the bang of a blowout
-            playOneShot(m_tyrePops, gain * 1.1f, panOf(e.position), 0.9f + 0.15f * unit(m_seed), cutoff);
+            playAt(m_tyrePops, e.position, listener, listenerRight, gain * 1.1f, 0.9f + 0.15f * unit(m_seed), cutoff);
             break;
         case TyreEventKind::KerbTrip: // the wheel slamming into the kerb
-            playOneShot(std::clamp(e.strength / 12.0f, 0.0f, 1.0f) > 0.5f ? m_crashHeavy : m_crashLight,
-                        gain * std::clamp(e.strength / 10.0f, 0.3f, 1.0f), panOf(e.position), 0.85f + 0.1f * unit(m_seed), cutoff);
+            playAt(std::clamp(e.strength / 12.0f, 0.0f, 1.0f) > 0.5f ? m_crashHeavy : m_crashLight, e.position, listener,
+                   listenerRight, gain * std::clamp(e.strength / 10.0f, 0.3f, 1.0f), 0.85f + 0.1f * unit(m_seed), cutoff);
             break;
         case TyreEventKind::RimDown: // the last of the rubber goes: metal hits the road
-            playOneShot(m_crashLight, gain * 0.35f, panOf(e.position), 1.25f, cutoff);
+            playAt(m_crashLight, e.position, listener, listenerRight, gain * 0.35f, 1.25f, cutoff);
             break;
         case TyreEventKind::Shed: break; // heard in the flap loop below
         }

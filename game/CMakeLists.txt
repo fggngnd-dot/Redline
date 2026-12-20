@@ -52,8 +52,10 @@ add_library(RedlineGame STATIC
     src/motion/Motion.h
     src/CarAudio.cpp
     src/WorldAudio.cpp
+    src/acoustics/SceneAcoustics.cpp
     src/CarAudio.h
     src/WorldAudio.h
+    src/acoustics/SceneAcoustics.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -117,6 +119,8 @@ add_library(RedlineGame STATIC
     src/trees/Species.cpp
     src/trees/Species.h
     src/trees/TreeSpots.cpp
+    src/trees/Rocks.cpp
+    src/trees/Rocks.h
     src/trees/Undergrowth.cpp
     src/trees/Undergrowth.h
     src/trees/TreeSpots.h
@@ -145,6 +149,8 @@ add_library(RedlineGame STATIC
     src/weather/WeatherSystem.cpp
     src/weather/Seasons.cpp
     src/weather/RoadGrip.cpp
+    src/weather/SnowTracks.cpp
+    src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
     src/water/BoatHull.cpp
     src/water/BoatHull.h
@@ -393,6 +399,9 @@ add_library(RedlineGame STATIC
     src/city/CoronerCrews.cpp
     src/city/MailCarriers.cpp
     src/city/SchoolBuses.cpp
+    src/city/SnowPlows.cpp
+    src/city/SnowPlowView.cpp
+    src/city/SnowBans.cpp
     src/city/Landscapers.cpp
     src/city/CityServices.h
     src/city/CityView.cpp

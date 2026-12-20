@@ -120,6 +120,9 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.volumetric_light", &s.volumetricLight);
     add("graphics.ray_tracing", &s.rayTracing);
     add("graphics.render_scale", &s.renderScale);
+    add("graphics.dlss", &s.dlss);
+    add("graphics.frame_generation", &s.frameGeneration);
+    add("graphics.reflex", &s.reflex);
     add("debug.live_stats", &s.liveStats);
     add("audio.master", &s.masterVolume);
     add("audio.music", &s.musicVolume);
@@ -128,6 +131,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("audio.radio", &s.radioVolume);
     add("audio.interface", &s.interfaceVolume);
     add("audio.mono", &s.monoAudio);
+    add("audio.headphones", &s.headphones3D);
     add("controls.mouse_sensitivity", &s.mouseSensitivity);
     add("controls.invert_mouse_y", &s.invertMouseY);
     add("controls.pad_sensitivity", &s.padSensitivity);
@@ -210,6 +214,9 @@ void clampAll(GameSettings& s)
     s.shadows = std::clamp(s.shadows, 0, 4);
     s.worldDetail = std::clamp(s.worldDetail, 0, 3);
     s.renderScale = std::clamp(s.renderScale, 0, 3);
+    s.dlss = std::clamp(s.dlss, 0, 5);
+    s.frameGeneration = std::clamp(s.frameGeneration, 0, 3);
+    s.reflex = std::clamp(s.reflex, 0, 2);
     s.filmGrain = std::clamp(s.filmGrain, 0.0f, 1.0f);
     s.reflectionStrength = std::clamp(s.reflectionStrength, 0.25f, 1.5f);
     for (float* v : {&s.masterVolume, &s.musicVolume, &s.effectsVolume, &s.dialogueVolume, &s.radioVolume, &s.interfaceVolume,

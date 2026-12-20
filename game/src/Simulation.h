@@ -28,6 +28,7 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
 #include "water/WaterSystem.h"
@@ -40,6 +41,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <optional>
 #include <vector>
@@ -323,6 +325,11 @@ public:
     // "E: open the emergency cooling valve" at Unit 0's annex door, or empty.
     std::string reactorPrompt() const;
     // Kaskaw's weather (weather/): regimes, storm cells, lightning, the ground's water.
+    // Winter S3: the tracks in the snow (for drawing, hunting and the checks).
+    const weather::SnowTracks& snowTracks() const { return m_tracks; }
+    weather::SnowTracks& snowTracks() { return m_tracks; }
+    // Lays a sample of every kind of track in the snow round `centre` (screenshots, the dev menu).
+    void demoTracks(const glm::vec3& centre);
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
@@ -411,6 +418,20 @@ private:
     // ice) as grip and drag for the physics, before each step.
     void stepRoadGrip();
     bool pavedAt(glm::vec2 p) const;
+    // What is underfoot: 0 a road strip, 1 a city block (pavements, lots,
+    // plazas), 2 open ground (fields, woods, verges).
+    int groundKindAt(glm::vec2 p) const;
+    // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
+    void stepSnowTracks();
+    weather::TrackGround trackGroundAt(const glm::vec3& p) const;
+    glm::vec3 groundNormalAt(glm::vec2 p) const;
+    weather::SnowTracks m_tracks;
+    std::unordered_map<uint32_t, float> m_trackPhase;   // footfalls: the stride phase each walker was at
+    std::unordered_map<uint32_t, float> m_trackStride;  // animals: metres since the last footfall
+    std::unordered_map<uint32_t, glm::vec3> m_trackLast; // animals: where they were last step
+    std::unordered_set<uint32_t> m_trackBodies;         // people already printed lying in the snow
+    bool m_playerPrinted = false;
+    float m_trackPrune = 0.0f;
     void stepFight(const SimInput& input, bool grab, bool afterPhysics);
     void applyFight(const fight::FightEvents& ev);
     std::unique_ptr<fight::FightSystem> m_fight;
