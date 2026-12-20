@@ -22,7 +22,8 @@ namespace {
 
 constexpr float kDockSpacing = 0.8f;   // m between bays (a real dock's bays are 0.75-0.9 m apart)
 constexpr float kDockFromKerb = 1.9f;  // the bikes' middle, in from the kerb (they stand across the sidewalk)
-constexpr float kDockStream = 140.0f;  // docks fill with bikes inside this
+constexpr float kDockStream = 140.0f;  // docks appear inside this
+constexpr float kDockReal = 30.0f;     // ... and their bikes become physics bodies inside this
 constexpr float kDockDrop = 200.0f;    // ... and empty again past this
 constexpr float kLooseDrop = 600.0f;   // a bike someone left lying about goes past this
 
@@ -72,7 +73,12 @@ void Simulation::putPlayerOnBike(bikes::Bike& bike)
     if (bike.docked) {
         // Out of its dock: the dock lets go of it for good (it can be ridden back to any dock later).
         bike.docked = false;
-        std::erase_if(m_dockedBikes, [&](const DockedBike& k) { return k.bike == &bike; });
+        for (BikeDock& dock : m_bikeDocks)
+            for (int bay = 0; bay < dock.bays; ++bay)
+                if (dock.bayBike[size_t(bay)] == &bike) {
+                    dock.bayBike[size_t(bay)] = nullptr;
+                    dock.bayModel[size_t(bay)] = -1;
+                }
         m_messages.push_back("Unlocked a " + d.name + ". First 30 minutes free.");
     }
     m_player->enterCar();
@@ -174,6 +180,28 @@ void Simulation::stepBikesBefore(const SimInput& input)
         if (input.bikeBell)
             m_bikes->ringBell(*m_playerBike);
     }
+    // A car about to run into a bike on its stand: the bike is let go before the hit, so the car shunts
+    // a 20 kg bike out of the way instead of stopping dead against something held still.
+    for (const auto& bp : m_bikes->bikes()) {
+        bikes::Bike& b = *bp;
+        if (!b.parked)
+            continue;
+        for (const auto& cp : m_cars->cars()) {
+            const Car& car = *cp;
+            if (!car.vehicle)
+                continue;
+            const glm::vec3 v = car.vehicle->state().velocity;
+            if (glm::dot(v, v) < 0.25f)
+                continue;
+            // Where the car will be a few steps from now, in its own frame.
+            const glm::vec3 ahead = car.current.position + v * (4.0f * kStep);
+            const glm::vec3 local = glm::inverse(car.current.rotation) * (b.current.position - ahead);
+            if (std::abs(local.x) < 1.4f && std::abs(local.z) < 2.9f && std::abs(local.y) < 1.5f) {
+                m_bikes->knock(b, v * (0.3f * m_bikes->design(b).mass));
+                break;
+            }
+        }
+    }
     m_bikes->beforePhysics(kStep);
 }
 
@@ -206,27 +234,6 @@ void Simulation::stepBikesAfter()
     if (m_playerBike)
         stepBikeRider(false);
 
-    // Cars that run into a bike on its stand knock it flying (a parked bike is held still till then).
-    for (const auto& bp : m_bikes->bikes()) {
-        bikes::Bike& b = *bp;
-        if (!b.parked)
-            continue;
-        for (const auto& cp : m_cars->cars()) {
-            const Car& car = *cp;
-            if (!car.vehicle)
-                continue;
-            const glm::vec3 v = car.vehicle->state().velocity;
-            if (glm::dot(v, v) < 1.0f)
-                continue;
-            const glm::vec3 local = glm::inverse(car.current.rotation) * (b.current.position - car.current.position);
-            if (std::abs(local.x) < 1.15f && std::abs(local.z) < 2.6f && std::abs(local.y) < 1.5f) {
-                const float m = m_bikes->design(b).mass;
-                m_bikes->knock(b, (v * 1.1f + glm::vec3(0.0f, 1.5f, 0.0f)) * m);
-                break;
-            }
-        }
-    }
-
     m_bikePrompt.clear();
     if (!m_playerCar && !m_playerBoat && !m_playerBike && m_player->state() == Player::State::OnFoot)
         if (const bikes::Bike* b = m_bikes->nearest(m_player->feet() + glm::vec3(0.0f, 0.6f, 0.0f), 1.3f)) {
@@ -237,29 +244,45 @@ void Simulation::stepBikesAfter()
 
 void Simulation::stepBikeDocks(const glm::vec3& me)
 {
-    // Every couple of seconds: fill the docks near the player, empty the far ones, tidy away bikes
+    auto far2 = [&](const glm::vec3& p, float r) {
+        const glm::vec2 d(p.x - me.x, p.z - me.z);
+        return glm::dot(d, d) > r * r;
+    };
+    // Four times a second: the docked bikes near the player become real (they can be taken, knocked
+    // over, run into); the far ones go back to being drawn in their bays.
+    m_bikeRealTimer -= kStep;
+    if (m_bikeRealTimer <= 0.0f) {
+        m_bikeRealTimer = 0.25f;
+        for (BikeDock& dock : m_bikeDocks) {
+            const bool near = !far2(dock.position, kDockReal), farOff = far2(dock.position, kDockReal + 15.0f);
+            for (int bay = 0; bay < dock.bays; ++bay) {
+                bikes::Bike*& real = dock.bayBike[size_t(bay)];
+                const int model = dock.bayModel[size_t(bay)];
+                if (near && !real && model >= 0) {
+                    real = m_bikes->spawnParked(model, dock.bayPosition(bay), dock.yaw, true);
+                } else if (farOff && real && real->docked && real->parked && real != m_playerBike) {
+                    m_bikes->remove(real);
+                    real = nullptr;
+                }
+            }
+        }
+    }
+
+    // Every couple of seconds: fill the docks round the player, drop the far ones, tidy away bikes
     // left lying about far off.
     m_bikeDockTimer -= kStep;
     if (m_bikeDockTimer > 0.0f)
         return;
     m_bikeDockTimer = 2.0f;
-    auto far2 = [&](const glm::vec3& p, float r) {
-        const glm::vec2 d(p.x - me.x, p.z - me.z);
-        return glm::dot(d, d) > r * r;
-    };
-    // Bikes nobody's riding that were left far away.
     std::vector<bikes::Bike*> gone;
     for (const auto& b : m_bikes->bikes())
         if (b.get() != m_playerBike && !b->docked && far2(b->current.position, kLooseDrop))
             gone.push_back(b.get());
-    // Docks out of range, with the bikes still in them.
     for (size_t i = 0; i < m_bikeDocks.size();)
         if (far2(m_bikeDocks[i].position, kDockDrop)) {
-            const uint64_t id = m_bikeDocks[i].id;
-            for (const DockedBike& k : m_dockedBikes)
-                if (k.dock == id)
-                    gone.push_back(k.bike);
-            std::erase_if(m_dockedBikes, [&](const DockedBike& k) { return k.dock == id; });
+            for (bikes::Bike* b : m_bikeDocks[i].bayBike)
+                if (b && b->docked)
+                    gone.push_back(b);
             m_bikeDocks.erase(m_bikeDocks.begin() + std::ptrdiff_t(i));
         } else {
             ++i;
@@ -293,8 +316,8 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
             dock.yaw = 0.0f; // noses +Z, into the block, back wheels toward the kerb
             if (far2(dock.position, kDockStream))
                 continue;
-            // On clear, flat sidewalk at both ends (no lamp post, tree or step in the way).
-            // (no preload: a dock waits until the ground under it has loaded)
+            // On clear, flat sidewalk at both ends (no lamp post, tree or step in the way), once the
+            // ground there has loaded (no preload: that would change what's loaded round the player).
             float ys[2]{};
             bool flat = true;
             for (int e = 0; e < 2 && flat; ++e) {
@@ -307,22 +330,21 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
             if (!flat || std::abs(ys[0] - ys[1]) > 0.08f)
                 continue;
             dock.position.y = 0.5f * (ys[0] + ys[1]);
+            // Some bays full, some empty; about one bike in four is the electric one.
+            dock.bayModel.assign(size_t(dock.bays), -1);
+            dock.bayBike.assign(size_t(dock.bays), nullptr);
+            for (int bay = 0; bay < dock.bays; ++bay) {
+                const uint64_t bh = hashOf(h, bay);
+                if (bh % 10 < 4)
+                    continue;
+                dock.bayModel[size_t(bay)] = int(bh >> 12) % 4 == 0 ? int(bikes::BikeModel::DivvyUpE) : int(bikes::BikeModel::DivvyUp);
+            }
             m_bikeDocks.push_back(dock);
             if (std::getenv("REDLINE_BIKE_DEBUG")) {
                 char line[160];
                 std::snprintf(line, sizeof line, "Bike dock: %d bays at %.1f %.2f %.1f", dock.bays, double(dock.position.x), double(dock.position.y),
                               double(dock.position.z));
                 redline::log::info(line);
-            }
-            // Some bays full, some empty; about one bike in four is the electric one.
-            for (int bay = 0; bay < dock.bays; ++bay) {
-                const uint64_t bh = hashOf(h, bay);
-                if (bh % 10 < 4)
-                    continue;
-                const int model = int(bh >> 12) % 4 == 0 ? int(bikes::BikeModel::DivvyUpE) : int(bikes::BikeModel::DivvyUp);
-                const glm::vec3 at(x0 + float(bay) * kDockSpacing, dock.position.y, z);
-                if (bikes::Bike* b = m_bikes->spawnParked(model, at, dock.yaw, true))
-                    m_dockedBikes.push_back({b, h});
             }
         }
 }

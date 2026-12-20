@@ -5683,8 +5683,32 @@ int run(int argc, char** argv)
                 const glm::quat q = glm::angleAxis(dock.yaw, glm::vec3(0, 1, 0));
                 const glm::mat3 r = glm::mat3_cast(q);
                 const glm::vec4 params(1.0f, 1.0f, 1.0f, dark ? 1.0f : 0.0f);
-                for (int bay = 0; bay < dock.bays; ++bay)
+                for (int bay = 0; bay < dock.bays; ++bay) {
                     instances.push_back({bikeDockBay.get(), r, dock.position + q * glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f), params});
+                    // A bike locked in the bay that isn't a physics body yet (the player is far off): drawn standing there.
+                    const int model = size_t(bay) < dock.bayModel.size() ? dock.bayModel[size_t(bay)] : -1;
+                    if (model < 0 || dock.bayBike[size_t(bay)])
+                        continue;
+                    const BikeMeshSet& m = bikeMeshes[size_t(model)];
+                    const sandbox::bikes::BikeDesign& d = sandbox::bikes::bikeCatalogue()[size_t(model)];
+                    const glm::vec3 paint = glm::pow(glm::max(d.frameColour, glm::vec3(0.0f)), glm::vec3(2.2f));
+                    const glm::vec4 bp(glm::max(paint, glm::vec3(0.002f)), 0.0f);
+                    const glm::vec3 at = dock.bayPosition(bay);
+                    auto put = [&](const std::unique_ptr<redline::Mesh>& mesh, const glm::vec3& local) {
+                        if (mesh)
+                            instances.push_back({mesh.get(), r, at + q * local, bp});
+                    };
+                    put(m.frame, glm::vec3(0.0f));
+                    put(m.front, glm::vec3(0.0f));
+                    put(m.bars, glm::vec3(0.0f));
+                    put(m.rear, glm::vec3(0.0f));
+                    put(m.wheelFront, glm::vec3(0.0f, d.frontRadius, 0.5f * d.wheelbase));
+                    put(m.wheelRear, m.parts.rearAxleRest);
+                    put(m.crank, m.parts.bottomBracket);
+                    const float L = m.parts.crankLength;
+                    put(m.pedal, m.parts.bottomBracket + glm::vec3(-m.parts.pedalOffset, -L, 0.0f));
+                    put(m.pedal, m.parts.bottomBracket + glm::vec3(m.parts.pedalOffset, L, 0.0f));
+                }
                 instances.push_back({bikeDockKiosk.get(), r, dock.position + q * glm::vec3(-1.0f, 0.0f, 0.0f), params});
             }
         }

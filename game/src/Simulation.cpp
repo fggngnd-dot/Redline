@@ -429,7 +429,6 @@ Simulation::~Simulation()
     m_boatTraffic.clear();
     m_boats.reset();
     m_playerBike = nullptr;
-    m_dockedBikes.clear();
     m_bikes.reset();
     streets::setPowerQuery(nullptr, nullptr);
     setParkingFilter(nullptr, nullptr);
@@ -494,7 +493,6 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_boatTraffic.clear();
     m_boats->clear();
     m_playerBike = nullptr;
-    m_dockedBikes.clear();
     m_bikeDocks.clear();
     m_bikes->clear();
     m_world = std::move(world);

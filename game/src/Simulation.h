@@ -409,6 +409,12 @@ public:
         float yaw = 0.0f;         // the way docked bikes point (into the dock)
         int bays = 8;
         uint64_t id = 0;
+        // Each bay: the model of the bike locked in it (-1 = empty), and that bike once it is real.
+        // A dock's bikes only become physics bodies with the player close by; until then they are
+        // drawn where they stand (bikeAt) and nothing else in the world feels them.
+        std::vector<int> bayModel;
+        std::vector<bikes::Bike*> bayBike;
+        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f); }
     };
     const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
     // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
@@ -583,9 +589,7 @@ private:
     std::unique_ptr<bikes::BikeSystem> m_bikes;
     bikes::Bike* m_playerBike = nullptr;
     std::vector<BikeDock> m_bikeDocks;
-    struct DockedBike { bikes::Bike* bike = nullptr; uint64_t dock = 0; };
-    std::vector<DockedBike> m_dockedBikes;
-    float m_bikeDockTimer = 0.0f;
+    float m_bikeDockTimer = 0.0f, m_bikeRealTimer = 0.0f;
     std::string m_bikePrompt;
     bool getOffBike();
     void dropPlayerBike(); // off the bike at once (teleports, resets): it's left where it is
