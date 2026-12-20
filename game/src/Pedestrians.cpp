@@ -1039,6 +1039,7 @@ void PedestrianSystem::knockDown(Pedestrian& p, const glm::vec3& velocity, float
     }
     if (!p.active)
         p.active = std::make_unique<motion::ActiveRagdoll>(*p.ragdoll);
+    p.active->allowGrabs = !p.inFight;
     p.active->startFalling(p.yaw, uint32_t(p.seed));
     p.active->setStayDown(1.2f + 4.0f * p.injury);
 }
@@ -1055,6 +1056,7 @@ bool PedestrianSystem::stagger(Pedestrian& p, const motion::Hit& hit)
             return false;
         LocomotionState still = p.loco;
         still.speed = 0.0f;
+        p.active->allowGrabs = !p.inFight;
         p.active->start(p.yaw, locomotionPose(still), uint32_t(p.seed));
         p.active->setStayDown(1.0f + 4.0f * p.injury);
         p.state = S::Ragdoll;

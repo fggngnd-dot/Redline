@@ -43,17 +43,23 @@ void check(bool ok, const char* what, double value)
 
 struct Outcome {
     float minPelvis = 10.0f, endPelvis = 0.0f, travelled = 0.0f;
-    int steps = 0;
+    int steps = 0, grabs = 0;
     bool fell = false, recovered = false, readyToGetUp = false, dead = false;
     float recoveredAt = -1.0f;
 };
 
 // Stands a ragdoll up in an idle pose, runs `seconds`, calling `at(t)` each step.
+// A waist-high railing (1 m, 5 cm thick) running along z this far off to his left (+x); 0 = none.
+float g_railAt = 0.0f;
+
 Outcome run(const char* name, float seconds, const std::function<void(float, ActiveRagdoll&)>& at)
 {
     PhysicsWorld world;
     JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(200, 1, 200));
     world.addStatic(floor.GetPtr(), {0, -1, 0});
+    JPH::RefConst<JPH::Shape> rail = new JPH::BoxShape(JPH::Vec3(0.025f, 0.5f, 3.0f));
+    if (g_railAt > 0.0f)
+        world.addStatic(rail.GetPtr(), {g_railAt, 0.5f, 0.0f});
     HumanoidRig rig;
     HumanoidRagdoll ragdoll(world, rig);
     HumanoidPose stance;
@@ -111,6 +117,7 @@ Outcome run(const char* name, float seconds, const std::function<void(float, Act
     o.endPelvis = ragdoll.pelvisPosition().y;
     o.travelled = glm::length(glm::vec2(ragdoll.pelvisPosition().x - start.x, ragdoll.pelvisPosition().z - start.z));
     o.steps = ar.steps();
+    o.grabs = ar.grabs();
     o.dead = ar.mode() == ActiveRagdoll::Mode::Dead;
     std::printf("  %-14s end mode %-10s pelvis min %.2f end %.2f, %d steps, moved %.2f m, recovered %s\n", name,
                 ar.modeName(), o.minPelvis, o.endPelvis, o.steps, o.travelled,
@@ -237,6 +244,21 @@ int main(int argc, char** argv)
     });
     check(flatten.fell && flatten.minPelvis < 0.4f, "a hard hit puts them down (pelvis m)", flatten.minPelvis);
     check(flatten.readyToGetUp, "down, then ready to get up", 0.0);
+
+    // Euphoria-style: a hard shove toward a railing; he grabs it and stays up (without it, he goes down).
+    {
+        auto shoveLeft = [](float t, ActiveRagdoll& ar) {
+            if (std::abs(t - 0.5f) < 0.008f)
+                ar.hit(push({240.0f, 20.0f, 0.0f}));
+        };
+        const Outcome open = run("shove_open", 5.0f, shoveLeft);
+        g_railAt = 0.75f;
+        const Outcome railed = run("shove_rail", 5.0f, shoveLeft);
+        g_railAt = 0.0f;
+        check(open.fell && open.grabs == 0, "a hard shove with nothing to hold puts him down", open.minPelvis);
+        check(railed.grabs >= 1, "with a railing there, a hand goes out and grabs it (grabs)", railed.grabs);
+        check(railed.recovered && railed.minPelvis > open.minPelvis + 0.3f, "and catches himself on it, back on his feet (lowest pelvis m)", railed.minPelvis);
+    }
 
     const Outcome shot = run("shot_leg", 5.0f, [](float t, ActiveRagdoll& ar) {
         if (std::abs(t - 0.5f) < 0.008f) {

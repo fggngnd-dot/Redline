@@ -80,6 +80,8 @@ void ActiveRagdoll::start(float facing, const HumanoidPose& stance, uint32_t see
     m_time = 0.0f;
     m_facing = facing;
     m_balance = 1.0f;
+    m_grabTime = -1.0f;
+    m_grabs = 0;
     m_shaken = 0.0f;
     m_calm = 0.0f;
     m_fallTime = m_downTime = m_still = 0.0f;
@@ -257,6 +259,75 @@ void ActiveRagdoll::armIk(int side, const glm::vec3& hand, HumanoidPose& pose) c
     pose.local[size_t(fore)] = rotX(-(kPi - beta));
 }
 
+void ActiveRagdoll::lookForGrab(PhysicsWorld& world, const glm::vec3& heading)
+{
+    // A few feels a hand's reach out, chest to hip high, ahead and to either
+    // side of the way the body's going: the first solid thing found is held.
+    const float s = m_rig.scale();
+    const BoneTransform& chest = m_bones[Chest];
+    const glm::vec3 side = glm::normalize(glm::cross(glm::vec3(0, 1, 0), heading));
+    const glm::vec3 dirs[] = {heading, glm::normalize(heading + side * 0.8f), glm::normalize(heading - side * 0.8f), side, -side};
+    float best = 1e9f;
+    for (int arm = 0; arm < 2; ++arm) {
+        const glm::vec3 shoulder = chest.position + chest.rotation * m_rig.restOffset(arm == 0 ? UpperArmL : UpperArmR);
+        for (const glm::vec3& d : dirs) {
+            for (float h : {0.0f, -0.35f}) {
+                const glm::vec3 from = shoulder + glm::vec3(0.0f, h * s, 0.0f);
+                if (from.y - m_groundY < 0.5f * s)
+                    continue;
+                const RayHit hit = world.castRay(from, from + d * (0.72f * s));
+                if (!hit.hit || hit.normal.y > 0.7f)
+                    continue; // nothing there, or only floor
+                const float dist = glm::length(hit.point - shoulder);
+                // The hand on the side it's on (a left-side rail with the left hand).
+                const float facingSide = glm::dot(hit.point - chest.position, chest.rotation * glm::vec3(1, 0, 0));
+                if ((arm == 0) != (facingSide > 0.0f) && std::abs(facingSide) > 0.1f * s)
+                    continue;
+                if (dist < best) {
+                    best = dist;
+                    m_grab = hit.point + hit.normal * (0.03f * s);
+                    m_grabNormal = hit.normal;
+                    m_grabSide = arm;
+                }
+            }
+        }
+    }
+    if (best < 1e8f) {
+        m_grabTime = 0.0f;
+        ++m_grabs;
+        static const bool debug = std::getenv("GRAB_DEBUG") != nullptr;
+        if (debug)
+            std::printf("    [grab] at %.1f %.1f %.1f\n", m_grab.x, m_grab.y, m_grab.z);
+    }
+}
+
+void ActiveRagdoll::holdGrab(HumanoidPose& pose, float dt, float strength)
+{
+    m_grabTime += dt;
+    const float s = m_rig.scale(), mass = m_rig.mass();
+    const BoneTransform& chest = m_bones[Chest];
+    const glm::vec3 shoulder = chest.position + chest.rotation * m_rig.restOffset(m_grabSide == 0 ? UpperArmL : UpperArmR);
+    const float reach = glm::length(m_grab - shoulder);
+    if (m_grabTime > 1.6f || reach > 0.9f * s) {
+        m_grabTime = -1.0f; // let go (steady again, or carried out of reach)
+        return;
+    }
+    armIk(m_grabSide, m_grab, pose);
+    // The hand on the surface pushes the body back off it and takes some weight:
+    // the stumble into it stops, the fall toward it slows.
+    const glm::vec3 vel = m_comVel;
+    const float into = -glm::dot(vel, m_grabNormal);
+    glm::vec3 f(0.0f);
+    if (into > 0.0f)
+        f += m_grabNormal * (into * mass * 9.0f);
+    f.y += mass * kGravity * 0.35f * std::clamp(-vel.y + 0.3f, 0.0f, 1.0f);
+    // The arm can only do so much (about half the body's weight).
+    const float most = 0.6f * mass * kGravity;
+    if (glm::length(f) > most)
+        f *= most / glm::length(f);
+    m_ragdoll.addForce(Chest, f * strength);
+}
+
 void ActiveRagdoll::clutchWound(HumanoidPose& pose) const
 {
     if (m_woundBone < 0 || m_woundTime > 9.0f)
@@ -328,7 +399,6 @@ void ActiveRagdoll::planStep(const glm::vec3& capture)
 
 void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
 {
-    (void)world;
     const float mass = m_rig.mass();
     const float s = m_rig.scale();
     const glm::vec3 upChest = m_bones[Chest].rotation * glm::vec3(0, 1, 0);
@@ -375,6 +445,21 @@ void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
     const glm::vec3 capture = m_root + m_rootVel * std::sqrt(h / kGravity);
     const float err = glm::length(capture - support);
     const float speed = glm::length(m_rootVel);
+
+    // --- Reaching for something to hold ---
+    if (allowGrabs && m_grabTime < 0.0f && !m_fatal && !m_legsGoing && (m_balance < 0.75f || speed > 0.9f * s) && speed > 0.25f) {
+        m_grabLook -= dt;
+        if (m_grabLook <= 0.0f) {
+            m_grabLook = 0.08f;
+            lookForGrab(world, glm::normalize(m_rootVel));
+        }
+    }
+    if (m_grabTime >= 0.0f) {
+        // Held on: the weight stops running away and the balance comes back.
+        m_rootVel -= m_grabNormal * std::min(0.0f, glm::dot(m_rootVel, m_grabNormal)) * std::min(1.0f, dt * 12.0f);
+        m_rootVel *= std::exp(-dt * 2.5f);
+        m_balance = std::min(1.0f, m_balance + dt * 0.9f);
+    }
 
     // --- Losing it? ---
     m_balance = std::min(1.0f, m_balance + dt * (m_shaken > 0.3f ? 0.1f : 0.3f));
@@ -457,6 +542,8 @@ void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
             pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], flail.local[size_t(b)], flailing);
     }
     clutchWound(pose);
+    if (m_grabTime >= 0.0f)
+        holdGrab(pose, dt, 1.0f);
 
     // Muscles follow the target pose; the trunk a little loose so hits whip it.
     driveMuscles(pose, 0.8f * legsLeft, 0.75f, 0.55f, 10.0f);
@@ -504,9 +591,17 @@ void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
     m_calm = steady ? m_calm + dt : 0.0f;
 }
 
-void ActiveRagdoll::fallStep(float dt)
+void ActiveRagdoll::fallStep(PhysicsWorld& world, float dt)
 {
     m_fallTime += dt;
+    // Going over: a last grab for anything in reach the way he's falling.
+    if (allowGrabs && m_grabTime < 0.0f && !m_fatal && m_fallTime < 0.45f && m_com.y - m_groundY > 0.6f * m_rig.scale()) {
+        m_grabLook -= dt;
+        if (m_grabLook <= 0.0f) {
+            m_grabLook = 0.05f;
+            lookForGrab(world, m_fallDir);
+        }
+    }
     const bool dead = m_fatal;
     HumanoidPose pose = bracePose(m_time);
     if (!dead) {
@@ -530,6 +625,29 @@ void ActiveRagdoll::fallStep(float dt)
         }
         if (m_woundTime < 2.0f)
             clutchWound(pose); // still holding it
+        // Going over with a hand on something: hang on a moment, it slows the fall.
+        if (m_grabTime >= 0.0f && m_fallTime < 1.2f) {
+            holdGrab(pose, dt, 1.0f - 0.6f * m_fallTime / 1.2f);
+            // Caught it: hips still up, the lurch stopped. Feet back under him, he's on his feet again.
+            const float hips = m_bones[Pelvis].position.y - m_groundY;
+            if (m_grabTime >= 0.0f && m_fallTime > 0.25f && hips > 0.68f * m_rig.restJoint(Pelvis).y && glm::length(m_comVel) < 0.9f) {
+                m_mode = Mode::Balancing;
+                m_balance = 0.35f;
+                m_root = flat(m_bones[Pelvis].position);
+                m_rootVel = glm::vec3(0.0f);
+                for (int side = 0; side < 2; ++side) {
+                    Leg& leg = m_legs[size_t(side)];
+                    leg.swinging = false;
+                    leg.planted = true;
+                    leg.anchor = m_bones[size_t(side == 0 ? FootL : FootR)].position;
+                    leg.anchor.y = m_footGround[size_t(side)] + m_rig.restJoint(FootL).y;
+                }
+                m_calm = 0.0f;
+                return;
+            }
+        } else {
+            m_grabTime = -1.0f;
+        }
     }
     // Strong reflexes first, letting go as they land.
     const float reflex = dead ? 0.12f * std::max(0.0f, 1.0f - m_fallTime) : 0.85f - 0.4f * smooth01(m_fallTime / 1.5f);
@@ -581,7 +699,7 @@ void ActiveRagdoll::step(PhysicsWorld& world, float dt)
     readBody(world);
     switch (m_mode) {
     case Mode::Balancing: balanceStep(world, dt); break;
-    case Mode::Falling: fallStep(dt); break;
+    case Mode::Falling: fallStep(world, dt); break;
     case Mode::Down:
         if (m_fatal) {
             m_mode = Mode::Dead;

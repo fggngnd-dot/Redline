@@ -197,6 +197,7 @@ void Player::startStagger()
     LocomotionState still = m_loco;
     still.speed = 0.0f;
     still.grounded = true;
+    m_active.allowGrabs = fightStance.mode == fight::Stance::Mode::Off;
     m_active.start(m_yaw, locomotionPose(still), 0x5EEDu);
     m_state = State::Ragdoll;
     m_stateTime = 0.0f;
@@ -1036,6 +1037,7 @@ void Player::startRagdoll(const glm::vec3& velocity)
     std::snprintf(msg, sizeof msg, "Ragdoll (moving at %.1f m/s)", double(glm::length(velocity)));
     redline::log::info(msg);
     m_ragdoll.activate(m_bones, velocity);
+    m_active.allowGrabs = fightStance.mode == fight::Stance::Mode::Off;
     m_active.startFalling(m_yaw, 0x5EEDu);
     m_active.setStayDown(1.0f);
     m_controller.park(m_controller.position());
