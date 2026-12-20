@@ -171,8 +171,10 @@ void InteriorSystem::litRooms(const glm::vec3& around, float reach, std::vector<
 {
     auto box = [&](const PlacedPlan& pp, int f) {
         const Shell& s = pp.plan.shell;
-        const glm::vec3 a = pp.frame.P(0.15f, 0.15f, pp.plan.floorY(f) - 0.1f);
-        const glm::vec3 b = pp.frame.P(s.W - 0.15f, s.D - 0.15f, pp.plan.floorY(f) + pp.plan.storeyHeight(f) - 0.05f);
+        // Just inside the outside walls' inner face: the glass and the street door's leaf
+        // (0.2-0.28 m in) stay lit as outdoors.
+        const glm::vec3 a = pp.frame.P(0.3f, 0.3f, pp.plan.floorY(f) - 0.1f);
+        const glm::vec3 b = pp.frame.P(s.W - 0.3f, s.D - 0.3f, pp.plan.floorY(f) + pp.plan.storeyHeight(f) - 0.05f);
         redline::Bounds bb;
         bb.min = glm::min(a, b);
         bb.max = glm::max(a, b);
@@ -200,6 +202,78 @@ void InteriorSystem::litRooms(const glm::vec3& around, float reach, std::vector<
     std::sort(order.begin(), order.end());
     for (size_t k = 0; k < order.size() && k < 3; ++k)
         box(m_near[size_t(order[k].second)].pp, 0);
+}
+
+namespace {
+
+// The colour of a building's ceiling light: warm incandescent-like LEDs at
+// home, neutral white at work.
+glm::vec3 lightColour(buildings::Use use)
+{
+    switch (use) {
+    case buildings::Use::Office:
+    case buildings::Use::OfficeTower: return {1.0f, 0.96f, 0.9f};
+    case buildings::Use::Warehouse: return {1.0f, 0.92f, 0.8f};
+    case buildings::Use::Hotel: return {1.0f, 0.86f, 0.68f};
+    case buildings::Use::Loft: return {1.0f, 0.88f, 0.72f};
+    default: return {1.0f, 0.84f, 0.64f};
+    }
+}
+
+} // namespace
+
+void InteriorSystem::roomLighting(const glm::vec3& around, float reach, float night, std::vector<LitRoom>& rooms,
+                                  std::vector<redline::LocalLight>& lamps) const
+{
+    std::vector<redline::Bounds> boxes;
+    litRooms(around, reach, boxes);
+    // Which building each box is (litRooms adds the one you're in first, then neighbours).
+    for (const redline::Bounds& b : boxes) {
+        const glm::vec3 c = (b.min + b.max) * 0.5f;
+        buildings::Use use = buildings::Use::TwoFlat;
+        for (const Building& bd : m_near) {
+            const glm::vec3 a = bd.pp.frame.P(0.0f, 0.0f, 0.0f), z = bd.pp.frame.P(bd.pp.plan.shell.W, bd.pp.plan.shell.D, 0.0f);
+            if (c.x >= std::min(a.x, z.x) && c.x <= std::max(a.x, z.x) && c.z >= std::min(a.z, z.z) && c.z <= std::max(a.z, z.z)) {
+                use = bd.pp.info.use;
+                break;
+            }
+        }
+        // By day the windows still bring most of it in; at night the lamps carry the room.
+        // Seen from the dark street (you're not inside), a lit room would blow out the
+        // eye's night exposure: keep it a warm glow.
+        const float n = std::clamp(night, 0.0f, 1.0f);
+        const float flat = 1.05f * (1.0f - (m_inside >= 0 ? 0.6f : 0.85f) * n);
+        rooms.push_back({b, lightColour(use) * flat});
+    }
+    // The fittings' lamps: the ones on floors near you, nearest first.
+    std::vector<std::pair<float, size_t>> near;
+    for (size_t i = 0; i < m_fixtures.size(); ++i) {
+        const KitInstance& f = m_fixtures[i];
+        if (!kitIsLight(f.kit))
+            continue;
+        const glm::vec3 d = f.position - around;
+        if (std::abs(d.y) > 5.0f)
+            continue;
+        const float dd = d.x * d.x + d.z * d.z;
+        if (dd < 24.0f * 24.0f)
+            near.push_back({dd, i});
+    }
+    std::sort(near.begin(), near.end());
+    for (size_t k = 0; k < near.size() && k < 96; ++k) {
+        const KitInstance& f = m_fixtures[near[k].second];
+        redline::LocalLight l;
+        l.position = f.position + glm::vec3(0.0f, f.kit == Kit::LightPendant ? 0.02f : 0.0f, 0.0f);
+        switch (f.kit) {
+        case Kit::LightTroffer: l.radius = 7.5f; l.color = glm::vec3(1.0f, 0.96f, 0.9f) * 1.8f; break;
+        case Kit::LightShop: l.radius = 10.0f; l.color = glm::vec3(1.0f, 0.9f, 0.74f) * 3.3f; break;
+        case Kit::LightPendant: l.radius = 6.0f; l.color = glm::vec3(1.0f, 0.82f, 0.6f) * 1.05f; break;
+        default: l.radius = 6.5f; l.color = glm::vec3(1.0f, 0.83f, 0.62f) * 1.5f; break;
+        }
+        if (m_inside < 0)
+            l.color *= 1.0f - 0.6f * std::clamp(night, 0.0f, 1.0f);
+        l.cosInner = -5.0f; // a room lamp: lights the room's surfaces, not the street's
+        lamps.push_back(l);
+    }
 }
 
 bool InteriorSystem::find(const World& w, int n, PlacedPlan& out)

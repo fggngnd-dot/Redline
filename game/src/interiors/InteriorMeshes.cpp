@@ -560,7 +560,7 @@ public:
             wall(index, r, in, side, y0, y1, pl);
         if (col || shaft)
             return;
-        fittings(r, in, y0, y1, pl);
+        // Its light fittings are the fixture kit's (FixtureKit roomLights).
     }
 
     // A light court: brick walls the full height of each storey (the slabs
@@ -1016,69 +1016,6 @@ public:
     {
         const Finish f{-1, glm::vec3(1.0f), Material::Interior};
         quadFacing(P(u0, va, ya), P(u1, va, ya), P(u1, vb, yb), P(u0, vb, yb), glm::vec3(0, 1, 0), f);
-    }
-
-    // ---- Light fittings ----
-    void fittings(const Room& r, const Rect& in, float y0, float y1, const Palette& pl)
-    {
-        (void)y0;
-        const Finish glow{-1, {1.0f, 0.93f, 0.8f}, Material::Emissive};
-        const Finish fixture{-1, {0.92f, 0.92f, 0.9f}, Material::Interior};
-        const glm::vec2 c = in.centre();
-        switch (r.kind) {
-        case RoomKind::OpenOffice:
-        case RoomKind::Office:
-        case RoomKind::Meeting:
-        case RoomKind::Breakroom:
-        case RoomKind::Corridor:
-        case RoomKind::ShopFloor:
-        case RoomKind::StockRoom:
-        case RoomKind::Washroom: {
-            // Recessed fluorescent panels on a 2.4 m grid.
-            const int nu = std::max(1, int(in.width() / 2.4f)), nv = std::max(1, int(in.depth() / 2.4f));
-            for (int i = 0; i < nu; ++i)
-                for (int j = 0; j < nv; ++j) {
-                    const float pu = in.u0 + in.width() * (float(i) + 0.5f) / float(nu);
-                    const float pv = in.v0 + in.depth() * (float(j) + 0.5f) / float(nv);
-                    flat(pu - 0.3f, pu + 0.3f, pv - 0.6f, pv + 0.6f, y1 - 0.01f, false, glow);
-                }
-            break;
-        }
-        case RoomKind::Warehouse:
-        case RoomKind::Workshop:
-        case RoomKind::Loft: {
-            // Hanging industrial lamps in rows.
-            const int nu = std::max(1, int(in.width() / 4.5f)), nv = std::max(1, int(in.depth() / 4.5f));
-            for (int i = 0; i < nu; ++i)
-                for (int j = 0; j < nv; ++j) {
-                    const float pu = in.u0 + in.width() * (float(i) + 0.5f) / float(nu);
-                    const float pv = in.v0 + in.depth() * (float(j) + 0.5f) / float(nv);
-                    box(pu - 0.008f, pu + 0.008f, pv - 0.008f, pv + 0.008f, y1 - 1.0f, y1, Finish{-1, glm::vec3(0.1f), Material::Interior});
-                    box(pu - 0.22f, pu + 0.22f, pv - 0.22f, pv + 0.22f, y1 - 1.18f, y1 - 1.0f, pl.metal, true);
-                    flat(pu - 0.18f, pu + 0.18f, pv - 0.18f, pv + 0.18f, y1 - 1.185f, false, glow);
-                }
-            break;
-        }
-        case RoomKind::LiftShaft:
-            break;
-        default: {
-            // A flush ceiling light in the middle (two in a long room).
-            const bool longRoom = std::max(in.width(), in.depth()) > 6.5f;
-            const int n = longRoom ? 2 : 1;
-            for (int i = 0; i < n; ++i) {
-                glm::vec2 p = c;
-                if (longRoom) {
-                    const float t = (float(i) + 0.5f) / float(n) - 0.5f;
-                    if (in.width() > in.depth()) p.x += t * in.width();
-                    else p.y += t * in.depth();
-                }
-                const float rad = r.kind == RoomKind::Hall || r.kind == RoomKind::Closet ? 0.13f : 0.19f;
-                box(p.x - rad, p.x + rad, p.y - rad, p.y + rad, y1 - 0.07f, y1, fixture, true);
-                flat(p.x - rad * 0.8f, p.x + rad * 0.8f, p.y - rad * 0.8f, p.y + rad * 0.8f, y1 - 0.075f, false, glow);
-            }
-            break;
-        }
-        }
     }
 };
 

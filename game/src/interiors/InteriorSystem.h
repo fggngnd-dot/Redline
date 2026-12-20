@@ -15,6 +15,7 @@
 #include <glm/vec3.hpp>
 #include <string>
 #include <redline/Mesh.h>
+#include <redline/Renderer.h>
 #include <vector>
 
 namespace sandbox {
@@ -67,6 +68,15 @@ public:
     // Rooms near `around` to light as indoors: the floor the player's on and
     // the ones above and below first, then the nearest buildings' ground floors.
     void litRooms(const glm::vec3& around, float reach, std::vector<redline::Bounds>& out) const;
+    // The same rooms with their light's colour (warm 2700 K in homes, 3500-4000 K in
+    // offices and shops, dimmer at night when the lamps carry it), and the
+    // lamps of the fittings near `around` as local lights (I3).
+    struct LitRoom {
+        redline::Bounds box;
+        glm::vec3 light;
+    };
+    void roomLighting(const glm::vec3& around, float reach, float night, std::vector<LitRoom>& rooms,
+                      std::vector<redline::LocalLight>& lamps) const;
 
     // The plans of the buildings round a point (within `reach` metres), for tests and tools.
     int nearCount() const { return int(m_near.size()); }

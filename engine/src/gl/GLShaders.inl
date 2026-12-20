@@ -78,8 +78,14 @@ vec3 lightAt(int li, vec3 P, out vec3 L, out float d2)
 // Light `li` scattered toward the eye by the air along the ray o + dir * s,
 // a <= s <= b: the 1 / distance^2 integral in closed form (no noise), with
 // the light's reach and cone taken where the ray passes closest.
+// A room's lamp (LocalLight cosInner below -4): it lights indoor surfaces only,
+// and the street's lights only outdoor ones (walls don't stop local lights).
+bool indoorLamp(int li) { return gridRow(li * 3 + 2).w < -4.0; }
+
 vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
 {
+    if (indoorLamp(li))
+        return vec3(0.0); // no glow in the street's haze from a lamp behind a wall
     vec4 Pr = gridRow(li * 3);
     vec3 w = Pr.xyz - o;
     float tc = dot(w, dir);
@@ -838,7 +844,7 @@ vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.
 // energy but lowers the peak, which is what made glass and wet streets glare.
 const float kLampRadius = 0.2;
 
-vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
+vec3 localLightsOf(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV, bool indoor)
 {
     vec3 sum = vec3(0.0);
     if (uLightGridInfo.w < 0.5)
@@ -846,6 +852,8 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
     ivec2 cl = lightCluster(dot(P - uCameraPos, uViewForward), gl_FragCoord.xy);
     for (int k = 0; k < cl.y; ++k) {
         int li = int(gridUint(cl.x + k, int(uLightGridInfo.y)));
+        if (indoorLamp(li) != indoor)
+            continue;
         vec3 L;
         float d2;
         vec3 radiance = lightAt(li, P, L, d2);
@@ -859,6 +867,10 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
         sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
     }
     return sum;
+}
+vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
+{
+    return localLightsOf(P, N, V, diffuseColor, f0, a, NdotV, false);
 }
 
 // An eyeball's colour at e (across, up; in eyeball radii, seen from the
@@ -1730,7 +1742,11 @@ void main()
     }
     vec3 color;
     vec3 ambientPart = vec3(0.0);
-    vec3 roomLight = vMaterial == MAT_INTERIOR ? vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid) : indoorLight(P);
+    // A room the game lights (its volume's colour: warm in homes, cooler in offices), else
+    // indoor surfaces' standard light, dimmed in a blackout.
+    vec3 roomLight = indoorLight(P);
+    if (vMaterial == MAT_INTERIOR && !any(greaterThan(roomLight, vec3(0.0))))
+        roomLight = vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid) * mix(1.0, 0.2, uNightLights); // seen from the dark street: not a glare
     bool indoors = any(greaterThan(roomLight, vec3(0.0)));
     float shadow = 1.0;
     if (indoors) {
@@ -1742,6 +1758,8 @@ void main()
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
         ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
+        // The room's own lamps: pools of light under each fitting, falling off to the corners.
+        color += localLightsOf(P, N, V, diffuseColor, f0, max(a, 0.25), NdotV, true) * ao; // rough: no sparkle off plaster
         if (vMaterial == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
             color *= v;

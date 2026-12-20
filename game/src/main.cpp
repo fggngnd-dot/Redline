@@ -5288,8 +5288,19 @@ int run(int argc, char** argv)
             std::vector<redline::Bounds> placeRooms;
             for (const auto& t : towers)
                 t->litRooms(viewPos, 45.0f, placeRooms); // Wheelie's Tower's floors (lit day and night)
-            if (interiorSys)
-                interiorSys->litRooms(sim.player().feet(), 40.0f, placeRooms); // the generated interior you're in
+            if (interiorSys) {
+                // The generated interior you're in: each room in its building's light colour,
+                // and the lamps of the fittings round you as real lights.
+                std::vector<sandbox::interiors::InteriorSystem::LitRoom> rooms;
+                interiorSys->roomLighting(viewPos, 40.0f, std::clamp(environment.nightLights, 0.0f, 1.0f), rooms,
+                                          renderer.localLights);
+                for (const auto& r : rooms) {
+                    const glm::vec3 c = (r.box.min + r.box.max) * 0.5f;
+                    const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
+                    if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2)
+                        renderer.indoorVolumes.push_back({r.box, r.light * power});
+                }
+            }
             places->litRooms(viewPos, 70.0f, placeRooms);
             for (const redline::Bounds& room : placeRooms)
                 if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {

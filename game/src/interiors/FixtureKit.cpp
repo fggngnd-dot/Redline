@@ -341,13 +341,35 @@ std::vector<redline::MeshData> loadFixtureKit(redline::TextureLibrary& textures)
     for (int k = 0; k < kKitCount; ++k) {
         const KitInfo& info = infos()[size_t(k)];
         redline::ModelLoadOptions opt;
-        opt.groundAtZero = true;
-        opt.centerXZ = true;
         opt.nodes = {info.node};
         opt.material = redline::Material::Interior;
         std::string error;
         redline::MeshData data;
         if (redline::loadGltfModel(file, textures, data, opt, &error) && !data.indices.empty()) {
+            // Its glowing parts (bulbs, diffusers), if any, drawn emissive in warm white.
+            redline::MeshData glow;
+            redline::ModelLoadOptions gopt = opt;
+            gopt.nodes = {std::string(info.node) + "_glow"};
+            if (redline::loadGltfModel(file, textures, glow, gopt, nullptr) && !glow.indices.empty()) {
+                const uint32_t base = uint32_t(data.vertices.size());
+                for (redline::Vertex v : glow.vertices) {
+                    v.material = float(redline::Material::Emissive);
+                    v.color = kitIsLight(Kit(k)) ? glm::vec3(0.34f, 0.31f, 0.26f) : glm::vec3(0.22f, 0.21f, 0.19f);
+                    v.layer = -1.0f;
+                    data.vertices.push_back(v);
+                    data.bounds.include(v.position);
+                }
+                for (uint32_t i : glow.indices)
+                    data.indices.push_back(base + i);
+            }
+            // Standing on y = 0, centred in x and z (as the loader would, but body and glow together).
+            const glm::vec3 shift{-(data.bounds.min.x + data.bounds.max.x) * 0.5f, -data.bounds.min.y,
+                                  -(data.bounds.min.z + data.bounds.max.z) * 0.5f};
+            data.bounds = redline::Bounds{};
+            for (redline::Vertex& v : data.vertices) {
+                v.position += shift;
+                data.bounds.include(v.position);
+            }
             g_loadedSize[size_t(k)] = data.bounds.max - data.bounds.min;
             triangles += data.indices.size() / 3;
             out[size_t(k)] = std::move(data);

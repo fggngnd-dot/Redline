@@ -516,17 +516,26 @@ def build_all():
             m.use_nodes = True
             o.data.materials.clear()
             o.data.materials.append(m)
-        bpy.ops.object.select_all(action="DESELECT")
-        for o in parts:
-            o.select_set(True)
-        bpy.context.view_layer.objects.active = parts[0]
-        bpy.ops.object.join()
-        obj = bpy.context.active_object
-        obj.name = name
-        obj.data.name = name
+        # The parts that give light (bulbs, diffusers, puck lights) become their own
+        # object, <name>_glow: the game draws them emissive.
+        glow = [o for o in parts if MATS[o["mat"]][4] > 0]
+        body = [o for o in parts if MATS[o["mat"]][4] <= 0]
         gx, gy = i % 7, i // 7
-        obj.location = (gx * SPACING, gy * SPACING, 0.0)
-        made.append(obj)
+        for group, gname in ((body, name), (glow, name + "_glow")):
+            if not group:
+                continue
+            bpy.ops.object.select_all(action="DESELECT")
+            for o in group:
+                o.select_set(True)
+            bpy.context.view_layer.objects.active = group[0]
+            bpy.ops.object.join()
+            obj = bpy.context.active_object
+            obj.name = gname
+            obj.data.name = gname
+            # Both keep their parts where they are; shift them together.
+            bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
+            obj.location = (gx * SPACING, gy * SPACING, 0.0)
+            made.append(obj)
     return made
 
 
@@ -546,6 +555,8 @@ def bake(objs):
     bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0))
     occluders = [bpy.context.active_object]
     for o in objs:
+        if o.name.startswith("light") or o.name.endswith("_glow"):
+            continue  # ceiling lights have no wall behind them
         bpy.ops.mesh.primitive_plane_add(size=3, location=(o.location.x, o.location.y + 0.305, 1.5),
                                          rotation=(math.radians(90), 0, 0))
         occluders.append(bpy.context.active_object)
