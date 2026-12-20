@@ -354,6 +354,12 @@ add_library(RedlineGame STATIC
     src/fuel/RefuelView.h
     src/fuel/Tanks.cpp
     src/fuel/Tanks.h
+    src/shops/MiniMart.cpp
+    src/shops/MiniMart.h
+    src/shops/MiniMartView.cpp
+    src/shops/MiniMartView.h
+    src/shops/Till.cpp
+    src/shops/Till.h
     src/fx/ExplosionFx.cpp
     src/fx/ExplosionFx.h
     src/destruction/HeroBake.cpp

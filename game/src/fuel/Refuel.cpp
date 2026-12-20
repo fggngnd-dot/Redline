@@ -212,9 +212,15 @@ void Refuel::update(Simulation& sim, PlaceSystem& places, const RefuelInput& in,
     m_toastAge += dt;
     m_prompt.clear();
     m_keys = false;
+    m_flow = 0.0f;
     stepDriving(sim, dt);
-    stepCounter(sim, places, in);
-    if (m_counter < 0)
+    if (m_voidRefund > 0.0f) {
+        refund(places, m_voidRefund);
+        m_voidRefund = 0.0f;
+    }
+    // A gas can at a car's filler comes first (a car parked at a pump with a can in hand).
+    stepCan(sim, in, dt);
+    if (!m_pouring && m_prompt.empty())
         stepPump(sim, places, in, dt);
 }
 
@@ -241,6 +247,16 @@ void Refuel::stepDriving(Simulation& sim, float dt)
         say("Out of gas. Push it, call a tow, or walk to a station.");
     if (t.knock >= 1.0f && before > 0.0f)
         say("The engine choked on the wrong fuel. It needs draining.");
+    // Drove off with a prepay still waiting at a pump: the clerk sees it go and voids it (the hold comes back).
+    if (m_s.pay == PayKind::Prepaid && m_s.stage == PumpStage::Grade && m_s.sale <= 0.0f && m_s.site >= 0) {
+        const auto& sites = sim.fuel().world().fuelSites();
+        if (m_s.site < int(sites.size()) &&
+            glm::length(glm::vec2(c->current.position.x, c->current.position.z) - sites[size_t(m_s.site)].centre) > 60.0f) {
+            m_voidRefund += m_s.limit;
+            say("Prepay voided: " + money(m_s.limit) + " back.");
+            m_s = PumpSession{};
+        }
+    }
     // Gas & Go: drove off with fuel owed.
     if (m_owed > 0.0f && m_owedSite >= 0) {
         const auto& sites = sim.fuel().world().fuelSites();
@@ -258,94 +274,133 @@ void Refuel::stepDriving(Simulation& sim, float dt)
     }
 }
 
-void Refuel::stepCounter(Simulation& sim, PlaceSystem& places, const RefuelInput& in)
+glm::vec3 Refuel::counterPoint(const World& world, const FuelSite& site)
 {
-    if (sim.playerCar() || sim.player().state() != Player::State::OnFoot) {
-        m_counter = -1;
+    const ForecourtLayout L = forecourtLayout(site);
+    return forecourtToWorld(world, site, L.kioskDoor + glm::vec3(0.0f, 0.0f, 0.7f));
+}
+
+int Refuel::prepayPump(int site) const
+{
+    return m_s.stage == PumpStage::SeeCashier && m_s.site == site ? m_s.pump : -1;
+}
+
+float Refuel::owedAt(int site) const { return m_owedSite == site ? m_owed : 0.0f; }
+
+bool Refuel::payOwed(PlaceSystem& places, const glm::vec3& at)
+{
+    if (m_owed <= 0.0f)
+        return false;
+    if (places.cash() < int(std::ceil(m_owed))) {
+        say("Not enough cash.");
+        return false;
+    }
+    charge(places, m_owed);
+    places.noteSound(PlaceSoundKind::TillOpen, at);
+    event(RefuelEvent::Kind::Paid, at);
+    say("Paid " + money(m_owed) + " for the gas. Thanks, come again.");
+    m_owed = 0.0f;
+    m_owedSite = -1;
+    return true;
+}
+
+bool Refuel::prepay(PlaceSystem& places, float amount, const glm::vec3& at)
+{
+    if (m_s.stage != PumpStage::SeeCashier)
+        return false;
+    const float hold = amount > 0.0f ? amount : 100.0f; // "fill it up": the clerk holds $100 and gives back the rest
+    if (places.cash() < int(std::ceil(hold))) {
+        say("Not enough cash for that.");
+        return false;
+    }
+    charge(places, hold);
+    places.noteSound(PlaceSoundKind::TillOpen, at);
+    event(RefuelEvent::Kind::Paid, at);
+    m_s.pay = PayKind::Prepaid;
+    m_s.limit = hold;
+    m_s.stage = PumpStage::Grade;
+    m_s.pick = 0;
+    m_s.message = money(hold) + " on pump " + std::to_string(m_s.pump + 1) + ". Pick your grade.";
+    say(m_s.message);
+    return true;
+}
+
+void Refuel::stepCan(Simulation& sim, const RefuelInput& in, float dt)
+{
+    // A gas can carried to a car that ran dry: E pours it in (about a gallon a minute
+    // through the spout, sped up like the pumps).
+    // (Not while a pump's nozzle is out or its screen is being worked; a prepay waiting inside is fine.)
+    const bool busy = hoseOut() || m_s.stage == PumpStage::Payment || (m_s.stage == PumpStage::Grade && m_s.pay != PayKind::Prepaid);
+    if (busy || sim.playerCar() || sim.player().state() != Player::State::OnFoot) {
+        if (m_pouring) {
+            m_pouring = false;
+            event(RefuelEvent::Kind::CapOn, m_nozzle);
+        }
         return;
     }
-    const World& world = sim.fuel().world();
-    const auto& sites = world.fuelSites();
+    if (m_cans.empty())
+        return;
+    Car* car = nullptr;
+    float best = 1.3f;
+    TankSpec spec;
     const glm::vec3 me = sim.player().feet();
-    int at = -1;
-    for (size_t i = 0; i < sites.size() && at < 0; ++i) {
-        const glm::vec2 c = sites[i].centre;
-        if (glm::length(glm::vec2(me.x, me.z) - c) > 45.0f)
+    for (const auto& c : sim.cars().cars()) {
+        if (glm::length(c->current.position - me) > 6.0f)
             continue;
-        const ForecourtLayout L = forecourtLayout(sites[i]);
-        const glm::vec3 door = forecourtToWorld(world, sites[i], L.kioskDoor + glm::vec3(0.0f, 0.0f, 0.7f));
-        if (flat(me, door) < 1.7f)
-            at = int(i);
+        const TankSpec s = tankSpecFor(designOf(*c));
+        if (s.electric)
+            continue;
+        const float d = flat(me, fillerOf(*c, s));
+        if (d < best) {
+            best = d;
+            car = c.get();
+            spec = s;
+        }
     }
-    if (at < 0) {
-        m_counter = -1;
-        return;
-    }
-    const FuelSite& site = sites[size_t(at)];
-    // What the counter does for you: settle a Gas & Go bill, or take a prepay for the pump you asked at.
-    if (m_owed > 0.0f && m_owedSite == at) {
-        m_keys = true;
-        m_prompt = "E  Pay for the gas: " + money(m_owed);
-        if (in.interact) {
-            if (places.cash() < int(std::ceil(m_owed))) {
-                say("Not enough cash.");
-            } else {
-                charge(places, m_owed);
-                places.noteSound(PlaceSoundKind::TillOpen, me);
-                event(RefuelEvent::Kind::Paid, me);
-                say("Paid " + money(m_owed) + ". Thanks, come again.");
-                m_owed = 0.0f;
-                m_owedSite = -1;
-            }
+    if (!car) {
+        if (m_pouring) {
+            m_pouring = false;
+            event(RefuelEvent::Kind::CapOn, m_nozzle);
         }
         return;
     }
-    const bool waiting = m_s.stage == PumpStage::SeeCashier && m_s.site == at;
-    if (!waiting) {
-        if (m_counter >= 0)
-            m_counter = -1;
-        m_keys = true;
-        m_prompt = brandInfo(site.name).cashOnly ? "Gas & Go: pump first, pay here after" : "Pick a pump and choose \"See cashier\" to prepay";
-        return;
-    }
+    const glm::vec3 filler = fillerOf(*car, spec);
     m_keys = true;
-    if (m_counter < 0) {
-        m_prompt = "E  Prepay for pump " + std::to_string(m_s.pump + 1);
+    float& can = m_cans.back();
+    Tank& tank = tanks.tank(car->id, designOf(*car));
+    if (!m_pouring) {
+        char b[96];
+        std::snprintf(b, sizeof b, "E  Pour in the gas can (%.1f gal)", double(can));
+        m_prompt = b;
         if (in.interact) {
-            m_counter = at;
-            m_counterPick = 1;
+            if (spec.diesel)
+                say("That's gasoline. This one takes diesel.");
+            m_pouring = true;
+            event(RefuelEvent::Kind::CapOff, filler);
+            event(RefuelEvent::Kind::Start, filler);
         }
         return;
     }
-    if (in.back) {
-        m_counter = -1;
-        return;
-    }
-    m_counterPick = (m_counterPick + in.browse + kPrepayChoices) % kPrepayChoices;
-    m_prompt = "N / M choose    E pay    Backspace leave";
-    if (in.interact) {
-        const float amount = prepayAmount(m_counterPick);
-        const float hold = amount > 0.0f ? amount : 100.0f; // "fill it up": the clerk holds $100 and gives back the rest
-        if (places.cash() < int(std::ceil(hold))) {
-            say("Not enough cash for that.");
-            return;
+    m_prompt = "Pouring...    E stop";
+    m_nozzle = filler;
+    m_flow = 1.2f;
+    const float gal = std::min(can, 1.2f / 60.0f * dt * timeScale);
+    const float went = tanks.add(car->id, designOf(*car), Grade::Regular, gal);
+    can -= std::max(went, gal * 0.5f); // (a full tank: the rest runs down the paint)
+    if (tank.gallons > 0.0f)
+        tank.dryFor = 0.0f;
+    if (in.interact || can <= 0.001f || tank.capacity - tank.gallons < 0.01f) {
+        m_pouring = false;
+        event(RefuelEvent::Kind::CapOn, filler);
+        if (can <= 0.001f) {
+            m_cans.pop_back();
+            say("The can's empty. Try the key.");
         }
-        charge(places, hold);
-        places.noteSound(PlaceSoundKind::TillOpen, me);
-        event(RefuelEvent::Kind::Paid, me);
-        m_s.pay = PayKind::Prepaid;
-        m_s.limit = hold;
-        m_s.stage = PumpStage::Grade;
-        m_s.pick = 0;
-        m_s.message = money(hold) + " on pump " + std::to_string(m_s.pump + 1) + ". Pick your grade.";
-        say(m_s.message);
-        m_counter = -1;
     }
 }
 
 void Refuel::stepPump(Simulation& sim, PlaceSystem& places, const RefuelInput& in, float dt)
 {
-    m_flow = 0.0f;
     const World& world = sim.fuel().world();
     const auto& sites = world.fuelSites();
     const glm::vec3 me = sim.player().feet();
@@ -454,6 +509,11 @@ void Refuel::stepPump(Simulation& sim, PlaceSystem& places, const RefuelInput& i
         return;
     }
     case PumpStage::Grade: {
+        // Prepaid inside: the pump holds the money until Teo walks back out to it.
+        if (m_s.pay == PayKind::Prepaid && fromPump > 2.5f) {
+            m_keys = false;
+            return;
+        }
         if (!onFoot || fromPump > 2.5f || in.back) {
             cancel();
             return;
@@ -662,6 +722,12 @@ void Refuel::save(std::ostream& out, const Simulation& sim) const
 {
     (void)sim; // car ids change from session to session: tanks aren't saved yet (a new game's cars start 20-90 % full)
     out << "fuel_day " << m_day << ' ' << m_cents << '\n';
+    if (!m_cans.empty()) {
+        out << "fuel_cans";
+        for (float g : m_cans)
+            out << ' ' << g;
+        out << '\n';
+    }
 }
 
 bool Refuel::loadLine(const std::string& line)
@@ -669,6 +735,13 @@ bool Refuel::loadLine(const std::string& line)
     if (line.rfind("fuel_day ", 0) == 0) {
         std::istringstream in(line.substr(9));
         in >> m_day >> m_cents;
+        return true;
+    }
+    if (line.rfind("fuel_cans", 0) == 0) {
+        std::istringstream in(line.substr(9));
+        m_cans.clear();
+        for (float g; in >> g;)
+            m_cans.push_back(std::clamp(g, 0.0f, 5.0f));
         return true;
     }
     return false;

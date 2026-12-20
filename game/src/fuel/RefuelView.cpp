@@ -208,9 +208,7 @@ void RefuelView::drawHud(const Refuel& refuel, const Simulation& sim, redline::R
         if (alpha > 0.0f)
             drawGauge(*tank, spec, W, H, u, realTime, alpha);
     }
-    if (refuel.counterOpen())
-        drawCounter(refuel, sim, W, H, u);
-    else if (refuel.session().stage != PumpStage::None && refuel.session().stage != PumpStage::SeeCashier)
+    if (refuel.session().stage != PumpStage::None && refuel.session().stage != PumpStage::SeeCashier)
         drawScreen(refuel, sim, W, H, u, realTime);
 
     // The prompt, bottom middle (the places' style).
@@ -343,29 +341,6 @@ void RefuelView::drawScreen(const Refuel& refuel, const Simulation& sim, float W
         char pre[48];
         std::snprintf(pre, sizeof pre, "PREPAID $%.2f", double(s.limit));
         m_hud.text(pre, {lx, ly - 6.0f * u}, 18.0f * u, {0.1f, 0.1f, 0.1f, 1.0f});
-    }
-}
-
-void RefuelView::drawCounter(const Refuel& refuel, const Simulation& sim, float W, float H, float u)
-{
-    (void)sim;
-    (void)H;
-    const float pw = 380.0f * u, x = W - pw - 60.0f * u, y = 300.0f * u;
-    m_hud.rect({x, y}, {pw, 360.0f * u}, Rgba::black(0.7f));
-    m_hud.text("PREPAY FOR PUMP " + std::to_string(refuel.session().pump + 1), {x + 20.0f * u, y + 44.0f * u}, 30.0f * u,
-               {0.95f, 0.78f, 0.25f, 1.0f});
-    for (int i = 0; i < Refuel::kPrepayChoices; ++i) {
-        const float a = Refuel::prepayAmount(i);
-        char line[48];
-        if (a > 0.0f)
-            std::snprintf(line, sizeof line, "$%.0f", double(a));
-        else
-            std::snprintf(line, sizeof line, "FILL IT UP ($100 HOLD)");
-        const bool on = refuel.counterPick() == i;
-        const float ry = y + 70.0f * u + float(i) * 54.0f * u;
-        if (on)
-            m_hud.rect({x + 12.0f * u, ry}, {pw - 24.0f * u, 46.0f * u}, Rgba::white(0.16f));
-        m_hud.text(line, {x + 28.0f * u, ry + 34.0f * u}, 30.0f * u, Rgba::white(on ? 1.0f : 0.7f));
     }
 }
 

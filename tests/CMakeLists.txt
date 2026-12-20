@@ -253,3 +253,8 @@ target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
 # Shops S1: fuel economy, pumps that really fill, misfuels, prices.
 add_executable(RedlineRefuelChecks RefuelChecks.cpp)
 target_link_libraries(RedlineRefuelChecks PRIVATE RedlineGame)
+
+# Shops S2: the till's Chicago tax and pocket change, scratch-off odds, the gas
+# station mini-mart (buying, prepaying a pump, a gas can for a dry car).
+add_executable(RedlineShopChecks ShopChecks.cpp)
+target_link_libraries(RedlineShopChecks PRIVATE RedlineGame)

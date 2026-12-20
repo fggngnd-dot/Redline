@@ -88,7 +88,9 @@
 #include "Decals.h"
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
+#include "fuel/Forecourt.h"
 #include "fuel/RefuelView.h"
+#include "shops/MiniMartView.h"
 #include "fx/ExplosionFx.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
@@ -804,6 +806,7 @@ struct Options {
     float fuelLevel = -1.0f;            // --fuel F: the car's tank at F (0..1) at the start
     int atPump = -1, pumpCar = 0;       // --at-pump SITE [PUMP SIDE]: on foot at a pump, a car (--pump-car MODEL) at it
     int atPumpPump = 0, atPumpSide = 1;
+    int atCounter = -1;                 // --at-counter SITE: on foot at a gas station's mini-mart counter
     bool pumpCam = false;               // --pump-cam: the camera on the filler, nozzle and hose
     int refuelSteps = -1;               // --refuel-demo F: from frame F, walk the whole fill (pay, grade, lift, pump, hang)
     long storePickAt = -1;
@@ -1396,6 +1399,8 @@ Options parseOptions(int argc, char** argv)
                 o.atPumpPump = std::atoi(argv[++i]);
                 o.atPumpSide = std::atoi(argv[++i]) < 0 ? -1 : 1;
             }
+        } else if (!std::strcmp(argv[i], "--at-counter") && i + 1 < argc) {
+            o.atCounter = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pump-cam")) {
             o.pumpCam = true;
         } else if (!std::strcmp(argv[i], "--pump-car") && i + 1 < argc) {
@@ -1854,6 +1859,9 @@ int run(int argc, char** argv)
     sandbox::fuel::Refuel refuel;         // shops S1: tanks, pumps, paying for fuel
     sandbox::fuel::RefuelView refuelView; // the hose and nozzle, the pump's screen, the gauge
     refuelView.loadHud();
+    sandbox::shops::MiniMart miniMart;         // shops S2: every gas station's food mart, its till
+    sandbox::shops::MiniMartView miniMartView;
+    miniMartView.loadHud();
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
@@ -2333,9 +2341,10 @@ int run(int argc, char** argv)
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim, &phone, &gearSys, &refuel](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &gearSys, &refuel, &miniMart](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
-            refuel.save(f, sim);             // fuel prices' day, cents owed
+            refuel.save(f, sim);             // fuel prices' day, cents owed, gas cans
+            miniMart.save(f);                // pocket change, scratch-offs
             for (const std::string& l : gearSys.kit().save())
                 f << l << "\n";             // his equipment: what he owns, charge, what he has on
             sim.body().save(f);
@@ -2351,8 +2360,8 @@ int run(int argc, char** argv)
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
         };
-        places->loadExtra = [&sim, &phone, &gearSys, &refuel](const std::string& line) {
-            if (phone.loadLine(line) || gearSys.kit().load(line) || refuel.loadLine(line))
+        places->loadExtra = [&sim, &phone, &gearSys, &refuel, &miniMart](const std::string& line) {
+            if (phone.loadLine(line) || gearSys.kit().load(line) || refuel.loadLine(line) || miniMart.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
@@ -4725,6 +4734,14 @@ int run(int argc, char** argv)
                     shotCam = true;
                 }
         }
+        if (frame == 2 && opt.atCounter >= 0 && !flying && !world.world->fuelSites().empty()) {
+            const auto& site = world.world->fuelSites()[size_t(opt.atCounter) % world.world->fuelSites().size()];
+            const glm::vec3 c = sandbox::fuel::Refuel::counterPoint(*world.world, site);
+            const glm::vec3 door = sandbox::fuel::forecourtToWorld(*world.world, site, sandbox::fuel::forecourtLayout(site).kioskDoor);
+            sim.dropPlayerAt(c.x, c.z, std::atan2(door.x - c.x, door.z - c.z), c.y + 2.0f);
+            faceCameraBehindPlayer();
+            redline::log::info("At the counter of " + site.name);
+        }
         if (frame == 2 && opt.atPump >= 0 && !flying) {
             if (sandbox::Car* c = sandbox::fuel::Refuel::parkAtPump(sim, opt.atPump, opt.atPumpPump, opt.atPumpSide, opt.pumpCar)) {
                 const glm::vec3 f = sandbox::fuel::Refuel::fillerOf(*c, sandbox::fuel::tankSpecFor(sandbox::carCatalogue()[size_t(c->model)]));
@@ -5026,7 +5043,7 @@ int run(int argc, char** argv)
                 if (refuelIn.back)
                     opt.refuelSteps = -1; // (one fill)
             }
-            if (refuel.keysTaken() && !sim.grid().keysTaken()) {
+            if ((refuel.keysTaken() || miniMart.keysTaken()) && !sim.grid().keysTaken()) {
                 placeIn.interact = placeIn.interactHeld = false;
                 placeIn.browse = 0;
                 placeIn.remove = false;
@@ -5035,7 +5052,7 @@ int run(int argc, char** argv)
                 shopIn.interact = false;
                 shopIn.browse = 0;
                 in.hunting.interact = in.hunting.interactHeld = false;
-            } else if (!refuel.keysTaken()) {
+            } else if (!refuel.keysTaken() && !miniMart.keysTaken()) {
                 refuelIn.browse = 0;
                 refuelIn.back = false;
             }
@@ -5425,6 +5442,7 @@ int run(int argc, char** argv)
             in.drive.throttle *= refuel.throttleFactor(sim); // a dry tank sputters, then the engine dies
             sim.update(in, step);
             refuel.update(sim, *places, refuelIn, step);
+            miniMart.update(sim, *places, refuel, {refuelIn.interact, refuelIn.browse, refuelIn.back}, step);
             places->update(sim, placeIn, step);
             sim.homeDoors.clear();
             for (const auto& pl : places->places())
@@ -7097,6 +7115,7 @@ int run(int argc, char** argv)
             phoneView.drawHud(renderer, size, phone, phoneCtx);
         }
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
+        miniMartView.drawHud(miniMart, sim, renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         refuelView.drawHud(refuel, sim, renderer, size, std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count(), (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,

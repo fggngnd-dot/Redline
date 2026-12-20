@@ -146,9 +146,18 @@ public:
     const Tank* playerTank(const Simulation& sim) const;
     // The last car's tank while on foot (the pump's screen shows it), or nullptr.
     const Tank* carTank(const Simulation& sim, uint32_t* id = nullptr) const;
-    // The counter's prepay menu is open (for the view).
-    bool counterOpen() const { return m_counter >= 0; }
-    int counterPick() const { return m_counterPick; }
+    // The kiosk counter (the mini-mart, shops/MiniMart, runs it): where the
+    // customer stands; a prepay waiting for pump N here (-1: none), a Gas & Go
+    // bill owed here; paying them.
+    static glm::vec3 counterPoint(const World& world, const FuelSite& site);
+    int prepayPump(int site) const;
+    float owedAt(int site) const;
+    bool payOwed(PlaceSystem& places, const glm::vec3& at);
+    bool prepay(PlaceSystem& places, float amount, const glm::vec3& at); // amount 0 = fill (a $100 hold)
+    // Gas cans: each holds this many gallons of regular (bought filled at the counter).
+    void addCan(float gallons) { m_cans.push_back(gallons); }
+    const std::vector<float>& cans() const { return m_cans; }
+    bool pouring() const { return m_pouring; }
     static constexpr int kPrepayChoices = 5; // $10 $20 $40 $60 Fill
     static float prepayAmount(int pick);     // 0 = fill (a $100 hold)
     // Brief text the HUD shows for a moment ("Filled: 9.412 gal  $37.07").
@@ -183,7 +192,7 @@ public:
 private:
     void stepDriving(Simulation& sim, float dt);
     void stepPump(Simulation& sim, PlaceSystem& places, const RefuelInput& in, float dt);
-    void stepCounter(Simulation& sim, PlaceSystem& places, const RefuelInput& in);
+    void stepCan(Simulation& sim, const RefuelInput& in, float dt);
     void finishSale(Simulation& sim, PlaceSystem& places);
     void charge(PlaceSystem& places, float dollars);
     void refund(PlaceSystem& places, float dollars);
@@ -203,7 +212,9 @@ private:
     int m_prepaidSite = -1, m_prepaidPump = -1;
     float m_prepaid = 0.0f;
     // The counter's menu.
-    int m_counter = -1, m_counterPick = 0;
+    std::vector<float> m_cans;
+    float m_voidRefund = 0.0f;
+    bool m_pouring = false;
     // Gas & Go: owed after pumping.
     float m_owed = 0.0f;
     int m_owedSite = -1;

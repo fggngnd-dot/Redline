@@ -37,7 +37,6 @@ public:
 private:
     void drawGauge(const Tank& tank, const TankSpec& spec, float W, float H, float u, float t, float alpha);
     void drawScreen(const Refuel& refuel, const Simulation& sim, float W, float H, float u, float t);
-    void drawCounter(const Refuel& refuel, const Simulation& sim, float W, float H, float u);
 
     redline::OverlayCanvas m_hud;
     bool m_ready = false;
