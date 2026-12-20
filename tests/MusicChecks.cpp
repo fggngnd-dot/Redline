@@ -129,7 +129,7 @@ int main()
     }
     // The other pieces (A8, A9): each loads, every stem is exactly one loop long, and
     // calm (on foot) and moving (driving, or squaring up for a fight) have something playing.
-    for (const char* name : {"lake_effect", "sodium_lights", "squall", "low_profile", "knuckles"}) {
+    for (const char* name : {"lake_effect", "sodium_lights", "squall", "low_profile", "knuckles", "wheelman"}) {
         auto other = redline::audio::ScoreCue::load(bank, name);
         bool ok = other != nullptr && other->stems.size() >= 6 && other->bars >= 8;
         float calm = 0.0f, moving = 0.0f;

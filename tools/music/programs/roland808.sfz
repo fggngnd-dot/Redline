@@ -1,0 +1,7 @@
+// roland808: a real Roland TR-808 boom (Freesound CC0), measured at 60.2 Hz
+<control>
+default_path=
+<global>
+loop_mode=no_loop
+ampeg_release=0.08
+<region> lokey=0 hikey=127 pitch_keycenter=35 sample=freesound/roland808_boom/157245_boom.wav.ogg

@@ -1,0 +1,18 @@
+# wheelman: rendered by tools/music/score_cues/wheelman.py from real recorded instruments (VSCO 2 CE, VCSL; CC0)
+# stem NAME gain at intensity 0 (calm) 1 (tension) 2 (action) 3 (chase) 4 (heat)
+bpm 132
+beats 4
+bars 16
+stem strings 0 0.85 0.65 0.55 0.5
+stem arp 0 0.6 0.75 0.8 0.8
+stem hats 0 0.55 0.8 0.85 0.9
+stem bass 0 0.5 0.95 1 1
+stem drums 0 0 0.9 1 1
+stem 808 0 0 0.8 0.9 0.95
+stem spiccato 0 0 0 0.9 1
+stem lead 0 0 0 0.8 0.85
+stem brass 0 0 0 0 1
+stinger in
+stinger star_up
+stinger evaded
+stinger wasted
