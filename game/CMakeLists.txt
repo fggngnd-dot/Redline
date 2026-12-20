@@ -86,6 +86,12 @@ add_library(RedlineGame STATIC
     src/buildings/Buildings.h
     src/buildings/Catalog.cpp
     src/buildings/Catalog.h
+    src/interiors/FloorPlan.cpp
+    src/interiors/FloorPlan.h
+    src/interiors/InteriorMeshes.cpp
+    src/interiors/Interiors.h
+    src/interiors/InteriorSystem.cpp
+    src/interiors/InteriorSystem.h
     src/buildings/Elevator.cpp
     src/buildings/MarinaPity.cpp
     src/buildings/Collection.cpp

@@ -1,0 +1,90 @@
+#pragma once
+// The generated interiors at run time (I1): the buildings round the player,
+// their street, flat and back doors swinging open as someone comes up to them
+// and shutting behind, which building, floor and room the player is in, and
+// the rooms to light as indoors (their own light, not the sun's).
+//
+// The rooms themselves are static world geometry (WorldMeshes' interiors
+// layer, buildInterior()); this only adds what moves.
+
+#include "interiors/Interiors.h"
+
+#include <glm/mat3x3.hpp>
+#include <glm/vec3.hpp>
+#include <string>
+#include <redline/Mesh.h>
+#include <vector>
+
+namespace sandbox {
+class World;
+}
+
+namespace sandbox::interiors {
+
+// A door leaf that swings: hinged at `hinge` (world, at the floor), closed
+// it lies along `along`; open it turns toward `into` (both unit, flat).
+struct DoorLeaf {
+    glm::vec3 hinge{0.0f};
+    glm::vec3 along{1, 0, 0};
+    glm::vec3 into{0, 0, 1};
+    float width = 0.9f, height = 2.1f;
+    DoorKind kind = DoorKind::Unit;
+    bool outer = false;   // in an outside wall (its outer face sees the street)
+    uint64_t look = 0;    // picks its paint and pattern
+    float open = 0.0f;    // 0 shut .. 1 wide open (about 95 degrees)
+    float target = 0.0f;
+    glm::vec3 centre() const { return hinge + along * (width * 0.5f) + glm::vec3(0.0f, height * 0.5f, 0.0f); }
+    // The leaf's frame now: x along the leaf from the hinge, y up, z its thickness.
+    glm::mat3 rotation() const;
+};
+
+class InteriorSystem {
+public:
+    explicit InteriorSystem(const World& world);
+
+    // `people`: anyone else walking about who opens doors (feet positions).
+    void update(const glm::vec3& playerFeet, float dt, const std::vector<glm::vec3>* people = nullptr);
+
+    const std::vector<DoorLeaf>& doors() const { return m_doors; }
+    // The building the player is in, the floor and room (nullptr / -1: outside).
+    const PlacedPlan* inside() const { return m_inside >= 0 ? &m_near[size_t(m_inside)].pp : nullptr; }
+    int floor() const { return m_floor; }
+    int room() const { return m_room; }
+    // "2R, kitchen" or "Lobby": where the player is, in words ("" outside).
+    std::string whereText() const;
+
+    // Rooms near `around` to light as indoors: the floor the player's on and
+    // the ones above and below first, then the nearest buildings' ground floors.
+    void litRooms(const glm::vec3& around, float reach, std::vector<redline::Bounds>& out) const;
+
+    // The plans of the buildings round a point (within `reach` metres), for tests and tools.
+    int nearCount() const { return int(m_near.size()); }
+
+    // The n-th building with a real interior, counting out from the middle of
+    // Shy Town (dev flag --interior N). False if there are fewer.
+    static bool find(const World& world, int n, PlacedPlan& out);
+    // Just inside its street door, facing in, and the floor's height there (world).
+    static glm::vec3 entry(const PlacedPlan& pp, int floor, float& yawDegrees);
+
+    static constexpr float kReach = 60.0f;     // buildings this close have their doors
+    static constexpr float kOpenRange = 1.7f;  // a door opens for someone this close
+
+private:
+    struct Building {
+        PlacedPlan pp;
+        size_t firstDoor = 0, doorCount = 0;
+    };
+    const World& m_world;
+    std::vector<Building> m_near;
+    std::vector<DoorLeaf> m_doors;
+    int m_bx = -1 << 20, m_bz = -1 << 20;
+    int m_inside = -1, m_floor = -1, m_room = -1;
+    void gather(int bx, int bz);
+};
+
+// The leaf's look: a wood or painted panel door, the street door glazed,
+// handles, a kick plate. Built at its real size about its hinge (x along,
+// y up, z through it, centred).
+redline::MeshData doorLeafMesh(const DoorLeaf& leaf);
+
+} // namespace sandbox::interiors

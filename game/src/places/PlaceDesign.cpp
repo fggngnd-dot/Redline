@@ -1775,6 +1775,23 @@ void registerPlaceSurfaces(redline::TextureLibrary& lib)
     e.wool = add("poly_wool_herringbone", 0.6f, {0.5f, 0.48f, 0.45f}, 0.9f);
 }
 
+PlaceSurfaceIds placeSurfaceIds()
+{
+    const ExtraSurfaces& e = g_extra;
+    PlaceSurfaceIds out;
+    out.parquet = e.parquet;
+    out.plank = e.plank;
+    out.kitchenWood = e.kitchenWood;
+    out.granite = e.granite;
+    out.marble = e.marble;
+    out.bathTile = e.bathTile;
+    out.beigeWall = e.beigeWall;
+    out.panelWood = e.panelWood;
+    out.garageFloor = e.garageFloor;
+    out.wool = e.wool;
+    return out;
+}
+
 PlaceDesign designPlace(const World& world, const PlaceSite& site)
 {
     PlaceDesign d;

@@ -106,6 +106,12 @@ struct PlaceDesign {
 // Adds the photo-scanned floors and finishes the places use (call once at
 // startup, before the texture library is built).
 void registerPlaceSurfaces(redline::TextureLibrary& library);
+// Those finishes' texture sets (-1 until registered), for other interiors.
+struct PlaceSurfaceIds {
+    int parquet = -1, plank = -1, kitchenWood = -1, granite = -1, marble = -1, bathTile = -1, beigeWall = -1,
+        panelWood = -1, garageFloor = -1, wool = -1;
+};
+PlaceSurfaceIds placeSurfaceIds();
 
 // Works out a place's design from its plot. Safe from any thread (after
 // loadFurnitureModels and registerPlaceArt, which it reads).

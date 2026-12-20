@@ -1,0 +1,325 @@
+#include "interiors/InteriorSystem.h"
+
+#include "Random.h"
+#include "Surfaces.h"
+#include "World.h"
+#include "places/PlaceDesign.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <glm/glm.hpp>
+#include <redline/MeshBuilder.h>
+
+using redline::Material;
+
+namespace sandbox::interiors {
+
+namespace {
+
+constexpr float kExtInset = 0.32f; // the inside face of an outside wall (InteriorMeshes)
+constexpr float kHalfWall = 0.06f;
+constexpr float kOpenAngle = 1.66f; // about 95 degrees
+
+int blockIndex(float coord, float origin, float pitch) { return int(std::floor((coord - origin) / pitch)); }
+
+} // namespace
+
+glm::mat3 DoorLeaf::rotation() const
+{
+    const float a = open * kOpenAngle;
+    const glm::vec3 x = along * std::cos(a) + into * std::sin(a);
+    const glm::vec3 z = into * std::cos(a) - along * std::sin(a);
+    return glm::mat3(x, glm::vec3(0, 1, 0), z);
+}
+
+InteriorSystem::InteriorSystem(const World& world) : m_world(world) {}
+
+void InteriorSystem::gather(int cbx, int cbz)
+{
+    m_near.clear();
+    m_doors.clear();
+    const World& w = m_world;
+    const int n = w.blocksPerSide();
+    const float kerb = w.settings().kerbHeight;
+    for (int bz = cbz - 1; bz <= cbz + 1; ++bz)
+        for (int bx = cbx - 1; bx <= cbx + 1; ++bx) {
+            if (bx < 0 || bz < 0 || bx >= n || bz >= n || w.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const BlockPlan block = w.planBlock(bx, bz);
+            for (const Lot& lot : block.lots) {
+                Building b;
+                if (!planForLot(block, lot, kerb, b.pp))
+                    continue;
+                b.firstDoor = m_doors.size();
+                const FloorPlan& p = b.pp.plan;
+                const Frame& fr = b.pp.frame;
+                for (size_t di = 0; di < p.doors.size(); ++di) {
+                    const Door& d = p.doors[di];
+                    if (d.kind != DoorKind::Street && d.kind != DoorKind::Unit && d.kind != DoorKind::Rear)
+                        continue;
+                    DoorLeaf leaf;
+                    leaf.kind = d.kind;
+                    leaf.outer = d.b < 0;
+                    leaf.look = hashOf(lot.seed, 0xD00, di);
+                    leaf.width = d.width() - 0.02f;
+                    leaf.height = d.height - 0.01f;
+                    // Which way it swings: into room b (a flat off the stair, the porch off the
+                    // kitchen), or into the building (room a) for an outside door.
+                    const int toward = d.b >= 0 ? d.b : d.a;
+                    const glm::vec2 c = p.rooms[size_t(toward)].r.centre();
+                    const float sgn = d.alongU ? (c.y > d.line ? 1.0f : -1.0f) : (c.x > d.line ? 1.0f : -1.0f);
+                    // The leaf sits at the wall's face on the side it swings to.
+                    float face;
+                    if (d.b < 0) {
+                        const float len = d.alongU ? p.shell.D : p.shell.W;
+                        face = d.line < 0.5f ? kExtInset : len - kExtInset;
+                        face -= sgn * 0.045f;
+                    } else {
+                        face = d.line + sgn * (kHalfWall - 0.025f);
+                    }
+                    const float y = p.floorY(d.floor) + 0.005f;
+                    if (d.alongU) {
+                        leaf.hinge = fr.P(d.t0 + 0.01f, face, y);
+                        leaf.along = fr.dir(1.0f, 0.0f);
+                        leaf.into = fr.dir(0.0f, sgn);
+                    } else {
+                        leaf.hinge = fr.P(face, d.t0 + 0.01f, y);
+                        leaf.along = fr.dir(0.0f, 1.0f);
+                        leaf.into = fr.dir(sgn, 0.0f);
+                    }
+                    m_doors.push_back(leaf);
+                }
+                b.doorCount = m_doors.size() - b.firstDoor;
+                m_near.push_back(std::move(b));
+            }
+        }
+}
+
+void InteriorSystem::update(const glm::vec3& feet, float dt, const std::vector<glm::vec3>* people)
+{
+    const World& w = m_world;
+    const int bx = blockIndex(feet.x, w.origin().x, w.pitch()), bz = blockIndex(feet.z, w.origin().y, w.pitch());
+    if (bx != m_bx || bz != m_bz) {
+        m_bx = bx;
+        m_bz = bz;
+        gather(bx, bz);
+    }
+    // Where the player is.
+    m_inside = m_floor = m_room = -1;
+    for (size_t i = 0; i < m_near.size() && m_inside < 0; ++i) {
+        const PlacedPlan& pp = m_near[i].pp;
+        const glm::vec2 q = pp.frame.toPlan({feet.x, feet.z});
+        if (q.x < 0.0f || q.y < 0.0f || q.x > pp.plan.shell.W || q.y > pp.plan.shell.D)
+            continue;
+        const float y = feet.y - pp.frame.baseY;
+        for (int f = 0; f < pp.plan.floors; ++f)
+            if (y > pp.plan.floorY(f) - 0.6f && y < pp.plan.floorY(f) + pp.plan.storeyHeight(f) - 0.6f) {
+                m_inside = int(i);
+                m_floor = f;
+                m_room = pp.plan.roomAt(f, q);
+                break;
+            }
+    }
+    // Doors: open for anyone close on either side, shut again behind them.
+    auto near = [&](const DoorLeaf& d, const glm::vec3& at) {
+        const glm::vec3 c = d.hinge + d.along * (d.width * 0.5f);
+        const glm::vec3 to = at - c;
+        return std::abs(to.y) < 1.4f && to.x * to.x + to.z * to.z < kOpenRange * kOpenRange;
+    };
+    for (DoorLeaf& d : m_doors) {
+        bool open = near(d, feet);
+        if (!open && people)
+            for (const glm::vec3& p : *people)
+                if (near(d, p)) {
+                    open = true;
+                    break;
+                }
+        d.target = open ? 1.0f : 0.0f;
+        // Swing at a person's pace (about 0.6 s), a little slower shutting (a door closer).
+        const float rate = d.target > d.open ? 1.8f : 1.1f;
+        d.open += std::clamp(d.target - d.open, -rate * dt, rate * dt);
+    }
+}
+
+std::string InteriorSystem::whereText() const
+{
+    const PlacedPlan* pp = inside();
+    if (!pp || m_room < 0)
+        return "";
+    const Room& r = pp->plan.rooms[size_t(m_room)];
+    std::string s;
+    if (r.unit >= 0 && size_t(r.unit) < pp->plan.units.size())
+        s = pp->plan.units[size_t(r.unit)].label + ", ";
+    return s + roomName(r.kind);
+}
+
+void InteriorSystem::litRooms(const glm::vec3& around, float reach, std::vector<redline::Bounds>& out) const
+{
+    auto box = [&](const PlacedPlan& pp, int f) {
+        const Shell& s = pp.plan.shell;
+        const glm::vec3 a = pp.frame.P(0.15f, 0.15f, pp.plan.floorY(f) - 0.1f);
+        const glm::vec3 b = pp.frame.P(s.W - 0.15f, s.D - 0.15f, pp.plan.floorY(f) + pp.plan.storeyHeight(f) - 0.05f);
+        redline::Bounds bb;
+        bb.min = glm::min(a, b);
+        bb.max = glm::max(a, b);
+        out.push_back(bb);
+    };
+    // The building the player is in: this floor, then the ones above and below.
+    if (const PlacedPlan* pp = inside()) {
+        box(*pp, m_floor);
+        if (m_floor + 1 < pp->plan.floors)
+            box(*pp, m_floor + 1);
+        if (m_floor > 0)
+            box(*pp, m_floor - 1);
+    }
+    // The nearest others: their ground floors (you look in through the door and shop glass).
+    std::vector<std::pair<float, int>> order;
+    for (size_t i = 0; i < m_near.size(); ++i) {
+        if (int(i) == m_inside)
+            continue;
+        const PlacedPlan& pp = m_near[i].pp;
+        const glm::vec3 c = pp.frame.P(pp.plan.shell.W * 0.5f, pp.plan.shell.D * 0.5f, 0.0f);
+        const float d = glm::length(glm::vec2(c.x - around.x, c.z - around.z));
+        if (d < reach)
+            order.push_back({d, int(i)});
+    }
+    std::sort(order.begin(), order.end());
+    for (size_t k = 0; k < order.size() && k < 3; ++k)
+        box(m_near[size_t(order[k].second)].pp, 0);
+}
+
+bool InteriorSystem::find(const World& w, int n, PlacedPlan& out)
+{
+    const int side = w.blocksPerSide();
+    // Out from the middle of Shy Town (the Loop), ring by ring.
+    const glm::vec2 centre = w.origin() + glm::vec2(w.sizeMetres() * 0.5f);
+    const int cx = blockIndex(centre.x, w.origin().x, w.pitch()), cz = blockIndex(centre.y, w.origin().y, w.pitch());
+    const float kerb = w.settings().kerbHeight;
+    int count = 0;
+    for (int r = 0; r < side; ++r)
+        for (int bz = cz - r; bz <= cz + r; ++bz)
+            for (int bx = cx - r; bx <= cx + r; ++bx) {
+                if (std::max(std::abs(bx - cx), std::abs(bz - cz)) != r || bx < 0 || bz < 0 || bx >= side || bz >= side)
+                    continue;
+                if (w.blockKind(bx, bz) != BlockKind::Urban)
+                    continue;
+                const BlockPlan block = w.planBlock(bx, bz);
+                for (const Lot& lot : block.lots)
+                    if (planForLot(block, lot, kerb, out) && count++ == n)
+                        return true;
+            }
+    return false;
+}
+
+glm::vec3 InteriorSystem::entry(const PlacedPlan& pp, int floor, float& yawDegrees)
+{
+    const FloorPlan& p = pp.plan;
+    glm::vec2 at{p.shell.W * 0.5f, 1.4f};
+    if (p.streetDoor >= 0)
+        at = p.doors[size_t(p.streetDoor)].centre() + glm::vec2(0.0f, 1.3f);
+    floor = std::clamp(floor, 0, std::max(0, p.floors - 1));
+    if (floor > 0 && !p.stairs.empty()) {
+        // On the stair landing of that floor, by the flats' doors.
+        for (const Stair& s : p.stairs)
+            if (s.floor == std::min(floor, p.floors - 2)) {
+                at = {(s.hall.u0 + s.hall.u1) * 0.5f, s.hall.v0 + 0.7f};
+                break;
+            }
+    }
+    const glm::vec3 w = pp.frame.P(at.x, at.y, p.floorY(floor));
+    const glm::vec3 in = pp.frame.dir(0.0f, 1.0f);
+    yawDegrees = glm::degrees(std::atan2(in.x, -in.z));
+    return w;
+}
+
+redline::MeshData doorLeafMesh(const DoorLeaf& leaf)
+{
+    redline::MeshBuilder mb;
+    const Surfaces& s = surfaces();
+    const PlaceSurfaceIds e = placeSurfaceIds();
+    Random rng(leaf.look);
+    const float W = leaf.width, H = leaf.height, T = leaf.kind == DoorKind::Street ? 0.055f : 0.045f;
+    // Its paint: street doors stained oak or a deep colour, flat doors painted, back doors plain.
+    static const glm::vec3 streetPaints[] = {{0.42f, 0.27f, 0.16f}, {0.1f, 0.18f, 0.14f}, {0.32f, 0.07f, 0.07f},
+                                             {0.08f, 0.1f, 0.17f},  {0.55f, 0.38f, 0.22f}, {0.12f, 0.12f, 0.12f}};
+    static const glm::vec3 flatPaints[] = {{0.85f, 0.83f, 0.78f}, {0.5f, 0.33f, 0.2f}, {0.22f, 0.28f, 0.33f}, {0.7f, 0.7f, 0.68f}};
+    glm::vec3 paint;
+    int tex = -1;
+    switch (leaf.kind) {
+    case DoorKind::Street:
+        paint = streetPaints[rng.next() % 6];
+        tex = paint.r > 0.4f ? s.wood : -1;
+        break;
+    case DoorKind::Unit:
+        paint = flatPaints[rng.next() % 4];
+        tex = paint.r < 0.6f && paint.r > 0.45f ? s.wood : -1;
+        break;
+    default:
+        paint = {0.78f, 0.78f, 0.74f};
+        break;
+    }
+    const Material m = leaf.outer ? Material::Plain : Material::Interior;
+    auto box = [&](float x0, float x1, float y0, float y1, float z0, float z1, glm::vec3 c, int t, Material mat) {
+        mb.texture = t;
+        mb.box({x0, y0, z0}, {x1, y1, z1}, c, mat, false);
+        mb.texture = -1;
+    };
+    const float h = T * 0.5f;
+    // Stiles and rails round the edge, panels set back between them.
+    const float stile = std::min(0.12f, W * 0.15f), top = 0.12f, bottom = 0.22f, lock = 0.18f;
+    const float lockY = 0.95f;
+    box(0.0f, stile, 0.0f, H, -h, h, paint, tex, m);
+    box(W - stile, W, 0.0f, H, -h, h, paint, tex, m);
+    box(stile, W - stile, H - top, H, -h, h, paint, tex, m);
+    box(stile, W - stile, 0.0f, bottom, -h, h, paint, tex, m);
+    box(stile, W - stile, lockY - lock * 0.5f, lockY + lock * 0.5f, -h, h, paint, tex, m);
+    const glm::vec3 panel = paint * 0.93f;
+    const float inset = h * 0.45f;
+    // Lower panel.
+    box(stile, W - stile, bottom, lockY - lock * 0.5f, -inset, inset, panel, tex, m);
+    // Upper: glazed on street and back doors (a lit hall shows through), panelled on flats.
+    if (leaf.kind == DoorKind::Unit) {
+        const float mid = (W) * 0.5f;
+        box(stile, W - stile, lockY + lock * 0.5f, H - top, -inset, inset, panel, tex, m);
+        box(mid - 0.04f, mid + 0.04f, lockY + lock * 0.5f, H - top, -h, h, paint, tex, m); // muntin
+        // Peephole, number plate.
+        box(mid - 0.012f, mid + 0.012f, 1.52f, 1.548f, -h - 0.008f, h + 0.008f, {0.75f, 0.6f, 0.28f}, -1, Material::Metal);
+        box(mid - 0.06f, mid + 0.06f, 1.62f, 1.7f, -h - 0.004f, h + 0.004f, {0.8f, 0.64f, 0.3f}, -1, Material::Metal);
+    } else {
+        const float g0 = lockY + lock * 0.5f, g1 = H - top;
+        box(stile, W - stile, g0, g1, -0.006f, 0.006f, {0.3f, 0.36f, 0.4f}, -1, Material::CarGlass);
+        if (leaf.kind == DoorKind::Street) {
+            // Divided lights.
+            const float mid = W * 0.5f;
+            box(mid - 0.025f, mid + 0.025f, g0, g1, -h * 0.6f, h * 0.6f, paint, tex, m);
+            box(stile, W - stile, (g0 + g1) * 0.5f - 0.02f, (g0 + g1) * 0.5f + 0.02f, -h * 0.6f, h * 0.6f, paint, tex, m);
+            // Brass kick plate, push plate, letter slot.
+            box(stile * 0.5f, W - stile * 0.5f, 0.02f, 0.2f, -h - 0.003f, h + 0.003f, {0.78f, 0.6f, 0.28f}, -1, Material::Metal);
+            box(mid - 0.14f, mid + 0.14f, lockY - 0.02f, lockY + 0.02f, -h - 0.006f, h + 0.006f, {0.75f, 0.58f, 0.27f}, -1,
+                Material::Metal);
+        }
+    }
+    // Handle: a lever on both faces, by the latch edge; a lock above it.
+    const glm::vec3 brass{0.8f, 0.63f, 0.3f};
+    const glm::vec3 steel{0.62f, 0.63f, 0.64f};
+    const glm::vec3 hw = leaf.kind == DoorKind::Rear ? steel : brass;
+    const float hx = W - 0.075f;
+    for (float side : {-1.0f, 1.0f}) {
+        const float z0 = side * h, z1 = side * (h + 0.055f);
+        box(hx - 0.02f, hx + 0.02f, lockY - 0.08f, lockY + 0.08f, std::min(z0, side * (h + 0.008f)), std::max(z0, side * (h + 0.008f)), hw, -1,
+            Material::Metal); // rose plate
+        box(hx - 0.12f, hx + 0.01f, lockY - 0.012f, lockY + 0.012f, std::min(z1 - side * 0.012f, z1), std::max(z1 - side * 0.012f, z1), hw, -1,
+            Material::Metal); // lever
+        box(hx - 0.008f, hx + 0.008f, lockY - 0.012f, lockY + 0.012f, std::min(z0, z1), std::max(z0, z1), hw, -1, Material::Metal);
+        box(hx - 0.02f, hx + 0.02f, lockY + 0.2f, lockY + 0.24f, std::min(z0, side * (h + 0.012f)), std::max(z0, side * (h + 0.012f)), hw, -1,
+            Material::Metal); // deadbolt
+    }
+    // Three hinge knuckles.
+    for (float y : {0.25f, H * 0.5f, H - 0.25f})
+        box(-0.012f, 0.012f, y - 0.05f, y + 0.05f, -h - 0.006f, h + 0.006f, hw, -1, Material::Metal);
+    (void)e;
+    return mb.data();
+}
+
+} // namespace sandbox::interiors

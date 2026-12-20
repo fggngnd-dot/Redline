@@ -49,6 +49,15 @@ struct LotShape {
 };
 LotShape lotShape(const Lot& lot, float density);
 
+// A city building as its facade draws it, for its real interior
+// (interiors/): its size, floors and where every window is. False if the
+// lot's building isn't one the interiors can fit (a glass tower, a shop,
+// a house, a yard, or a lot with no street side). `facing`: its front.
+namespace buildings { struct BuildingInfo; }
+namespace interiors { struct Shell; }
+bool interiorShell(const BlockPlan& block, const Lot& lot, float baseY, const buildings::BuildingInfo& info,
+                   interiors::Shell& shell, int& facing);
+
 // Boxes that are solid all through, inside the block's buildings, for
 // occlusion culling (heights above street level, kerb included). Smaller
 // than the walls (set back behind glass lobbies), so they never hide

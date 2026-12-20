@@ -129,6 +129,7 @@
 #include "buildings/TowerView.h"
 #include "buildings/Collection.h"
 #include "buildings/CollectionView.h"
+#include "interiors/InteriorSystem.h"
 #include "power/PowerView.h"
 #include "power/Yard.h"
 #include "stealth/StealthView.h"
@@ -476,6 +477,8 @@ bool writeRadioDemo(const std::string& path)
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
+    int interior = -1;       // --interior N: start just inside the N-th building with a real interior (from the Loop out)
+    int interiorFloor = 0;   // --interior-floor F: ... on its F-th floor's stair landing
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
     bool hudDemo = false;
     bool minimap3d = false;
@@ -1152,6 +1155,10 @@ Options parseOptions(int argc, char** argv)
             o.dashCam = false;
         } else if (!std::strcmp(argv[i], "--noservices")) {
             o.services = false;
+        } else if (!std::strcmp(argv[i], "--interior") && i + 1 < argc) {
+            o.interior = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--interior-floor") && i + 1 < argc) {
+            o.interiorFloor = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--collection") && i + 1 < argc) {
             o.collectionFound = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--noradio")) {
@@ -1808,6 +1815,9 @@ int run(int argc, char** argv)
     // The Collection: one-off cars in Marina Pity's east cob, and where each waits to be found.
     std::unique_ptr<sandbox::buildings::CollectionSystem> collection;
     sandbox::buildings::CollectionView collectionView;
+    // Generated interiors: their doors swing, the room you're in is lit as indoors.
+    std::unique_ptr<sandbox::interiors::InteriorSystem> interiorSys;
+    std::map<uint64_t, std::unique_ptr<redline::Mesh>> doorLeafMeshes;
     collectionView.loadHud();
     auto towerKeysTaken = [&towers] {
         for (const auto& t : towers)
@@ -1912,6 +1922,7 @@ int run(int argc, char** argv)
             towerViews.back()->loadHud();
         }
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
+        interiorSys = std::make_unique<sandbox::interiors::InteriorSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
         sim.beforePhysicsStep = [&towers](float s) {
@@ -3071,6 +3082,40 @@ int run(int argc, char** argv)
         opt.playerAt[2] = glm::degrees(std::atan2(gate.x - from.x, -(gate.z - from.z)));
         redline::log::info(std::string("Starting by substation ") + st.def->name + " (" + st.def->district + ")");
     }
+    // Just inside a building with a real interior (or on one of its floors).
+    float interiorCast = -1.0f;
+    if (opt.interior >= 0) {
+        sandbox::interiors::PlacedPlan pp;
+        if (sandbox::interiors::InteriorSystem::find(*world.world, opt.interior, pp)) {
+            float yaw = 0.0f;
+            const glm::vec3 at = sandbox::interiors::InteriorSystem::entry(pp, opt.interiorFloor, yaw);
+            opt.hasPlayerAt = true;
+            opt.playerAt[0] = at.x;
+            opt.playerAt[1] = at.z;
+            opt.playerAt[2] = yaw;
+            interiorCast = at.y + 1.5f;
+            char where[200];
+            std::snprintf(where, sizeof where, "Starting in a %s (%d floors planned, %zu rooms, %zu flats/units) at %.1f %.1f %.1f",
+                          sandbox::buildings::useName(pp.info.use), pp.plan.floors, pp.plan.rooms.size(), pp.plan.units.size(),
+                          double(at.x), double(at.y), double(at.z));
+            redline::log::info(where);
+            // Its rooms, for placing a screenshot camera (--camera x y z yaw pitch).
+            for (const sandbox::interiors::Room& r : pp.plan.rooms) {
+                const glm::vec2 c = r.r.centre();
+                const glm::vec3 w = pp.frame.P(c.x, c.y, pp.plan.floorY(r.floor));
+                std::snprintf(where, sizeof where, "  floor %d %-12s %.1f x %.1f m at %.1f %.1f %.1f", r.floor,
+                              sandbox::interiors::roomName(r.kind), double(r.r.width()), double(r.r.depth()), double(w.x),
+                              double(w.y), double(w.z));
+                redline::log::info(where);
+            }
+            const glm::vec3 in = pp.frame.dir(0.0f, 1.0f), along = pp.frame.dir(1.0f, 0.0f);
+            std::snprintf(where, sizeof where, "  front faces %.0f %.0f; along the front %.0f %.0f", double(-in.x), double(-in.z),
+                          double(along.x), double(along.z));
+            redline::log::info(where);
+        } else {
+            redline::log::info("--interior: no such building");
+        }
+    }
     // Out in the wild country: by one of its places, or anywhere.
     if (opt.poi >= 0 || opt.hasPlayerAt) {
         glm::vec2 at(opt.playerAt[0], opt.playerAt[1]);
@@ -3097,6 +3142,8 @@ int run(int argc, char** argv)
         float castFrom = 1500.0f;
         if (opt.poi == 0 && opt.poiDistance < 0.0f)
             castFrom = sandbox::wild::wildCountry(*world.world).storeCounter().y + 1.5f; // under the store's roof
+        if (interiorCast > 0.0f)
+            castFrom = interiorCast; // under the floor above
         if (opt.swim)
             sim.putPlayerInWater(at.x, at.y, glm::radians(180.0f - yawDeg));
         else
@@ -4362,6 +4409,8 @@ int run(int argc, char** argv)
             places->update(sim, placeIn, step);
             for (auto& t : towers)
                 t->update(sim.player(), towerIn, step);
+            if (interiorSys)
+                interiorSys->update(sim.player().feet(), step);
             if (collection) {
                 std::vector<std::string> said;
                 collection->update(sim, story, said);
@@ -5095,6 +5144,20 @@ int run(int argc, char** argv)
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
         collectionView.draw(*world.world, story, viewPos, instances);
+        if (interiorSys)
+            for (const sandbox::interiors::DoorLeaf& leaf : interiorSys->doors()) {
+                const glm::vec3 d = leaf.hinge - viewPos;
+                if (glm::dot(d, d) > 55.0f * 55.0f)
+                    continue;
+                const uint64_t key = leaf.look ^ (uint64_t(leaf.width * 1000.0f) << 40) ^ (uint64_t(leaf.height * 1000.0f) << 52) ^
+                                     (uint64_t(leaf.kind) << 36) ^ (leaf.outer ? 1ull << 35 : 0ull);
+                auto it = doorLeafMeshes.find(key);
+                if (it == doorLeafMeshes.end())
+                    it = doorLeafMeshes.emplace(key, std::make_unique<redline::Mesh>(sandbox::interiors::doorLeafMesh(leaf))).first;
+                instances.push_back({it->second.get(), leaf.rotation(), leaf.hinge});
+            }
+        if (doorLeafMeshes.size() > 3000) // wandered far: rebuild what's near
+            doorLeafMeshes.clear();
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
@@ -5137,6 +5200,8 @@ int run(int argc, char** argv)
             std::vector<redline::Bounds> placeRooms;
             for (const auto& t : towers)
                 t->litRooms(viewPos, 45.0f, placeRooms); // Wheelie's Tower's floors (lit day and night)
+            if (interiorSys)
+                interiorSys->litRooms(sim.player().feet(), 40.0f, placeRooms); // the generated interior you're in
             places->litRooms(viewPos, 70.0f, placeRooms);
             for (const redline::Bounds& room : placeRooms)
                 if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {

@@ -1225,6 +1225,14 @@ void main()
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (int(max(vDrawParams.w, 0.0) + 0.5) & 16) != 0;
     if (horizon && vDrawParams.x > 0.0 && length(uCameraPos - P) < vDrawParams.x) discard;
+    // A window with a real room behind it (interiors/: room code + 8): close up
+    // the glass steps aside and you see the room itself; further off the
+    // shader's room stands in for it.
+    float windowSeed = vRawColor.r;
+    if (vMaterial == MAT_WINDOW && windowSeed >= 8.0) {
+        if (length(uCameraPos - P) < 105.0) discard;
+        windowSeed -= 8.0;
+    }
     if (vFade != 0.0) {
         // 4x4 ordered dither: the copy fading in takes the pixels under t, the one fading out the rest.
         ivec2 q = ivec2(gl_FragCoord.xy) & 3;
@@ -1349,7 +1357,7 @@ void main()
         emissive += vec3(1.0, 0.8, 0.6) * w * (1.0 - detail) * uNightLights * 0.1; // far away: the average glow
     } else if (vMaterial == MAT_WINDOW) {
         float lit;
-        vec3 room = fakeRoom(P, V, N, vUV, vRawColor.r, max(vRawColor.gb * 4.0, vec2(0.2)), uNightLights, lit);
+        vec3 room = fakeRoom(P, V, N, vUV, windowSeed, max(vRawColor.gb * 4.0, vec2(0.2)), uNightLights, lit);
         albedo = vec3(0.02, 0.025, 0.03);
         roughness = 0.04;
         mirror = 0.85;

@@ -1371,6 +1371,13 @@ LitOut LitPS(LitVSOut i)
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 16u) != 0u;
     if (horizon && drawParams.x > 0.0 && dist < drawParams.x) discard;
+    // A window with a real room behind it (interiors/: room code + 8): close up
+    // the glass steps aside and you see the room itself.
+    float windowSeed = i.rawColor.r;
+    if (i.mat == MAT_WINDOW && windowSeed >= 8.0) {
+        if (dist < 105.0) discard;
+        windowSeed -= 8.0;
+    }
     if (i.fade != 0.0) {
         // 4x4 ordered dither: the copy fading in takes the pixels under t, the one fading out the rest.
         static const float kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -1507,7 +1514,7 @@ LitOut LitPS(LitVSOut i)
         // Real glass with a room behind it. The vertex colour holds
         // (room seed, pane width / 4 m, pane height / 4 m).
         float lit;
-        float3 room = fakeRoom(P, V, N, i.uv, i.rawColor.r, max(i.rawColor.gb * 4.0, 0.2), gNightLights, lit);
+        float3 room = fakeRoom(P, V, N, i.uv, windowSeed, max(i.rawColor.gb * 4.0, 0.2), gNightLights, lit);
         albedo = float3(0.02, 0.025, 0.03);
         roughness = 0.04;
         mirror = 0.85;

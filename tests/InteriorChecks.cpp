@@ -1,0 +1,307 @@
+// Headless checks of the generated interiors (interiors/):
+//
+//   * every Interior-tier building in Shy Town that gets a plan passes every
+//     rule (stairs, doors, windows, reachability, flats complete...);
+//   * every plannable use plans on a spread of synthetic shells, narrow to wide,
+//     two floors to eight, and the plans pass;
+//   * plans are deterministic (same lot, same plan);
+//   * the plan's windows are where the facade draws them, the street door is on
+//     the front wall at the sidewalk, and the plan sits inside its lot;
+//   * the geometry builds (render and collision) with sane triangle counts;
+//   * blockSummary counts homes, beds and job posts for NPC routines.
+//
+// Run RedlineInteriorChecks; non-zero exit if any check failed.
+// INTERIOR_VERBOSE=1 prints every failing rule and a census by use.
+
+#include "World.h"
+#include "WorldMeshes.h"
+#include "buildings/Catalog.h"
+#include "interiors/FloorPlan.h"
+#include "interiors/Interiors.h"
+
+#include <redline/MeshBuilder.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace sandbox;
+using namespace sandbox::interiors;
+
+namespace {
+
+int g_failures = 0;
+bool g_verbose = false;
+
+void check(bool ok, const std::string& what, double value)
+{
+    std::printf("  [%s] %s (%.2f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+bool samePlan(const FloorPlan& a, const FloorPlan& b)
+{
+    if (a.floors != b.floors || a.rooms.size() != b.rooms.size() || a.doors.size() != b.doors.size() ||
+        a.units.size() != b.units.size())
+        return false;
+    for (size_t i = 0; i < a.rooms.size(); ++i)
+        if (a.rooms[i].kind != b.rooms[i].kind || a.rooms[i].r.u0 != b.rooms[i].r.u0 || a.rooms[i].r.v1 != b.rooms[i].r.v1)
+            return false;
+    return true;
+}
+
+// A rule's words without its numbers and room names ("room 12 (bedroom, floor 3)..." -> "room # (...)...").
+std::string ruleOf(const std::string& e)
+{
+    std::string out;
+    bool paren = false;
+    for (char c : e) {
+        if (c == '(') { paren = true; out += "(...)"; continue; }
+        if (c == ')') { paren = false; continue; }
+        if (paren)
+            continue;
+        if ((c >= '0' && c <= '9') || c == '.' || c == '-') {
+            if (out.empty() || out.back() != '#')
+                out += '#';
+            continue;
+        }
+        out += c;
+    }
+    return out;
+}
+
+Shell synthetic(float W, float D, int floors, int sideBays, bool storefront)
+{
+    Shell s;
+    s.W = W;
+    s.D = D;
+    s.floors = floors;
+    s.bays[0] = s.bays[1] = std::max(1, int(std::lround(W / 3.0f)));
+    s.bays[2] = s.bays[3] = std::max(1, sideBays);
+    for (int side = 0; side < 4; ++side)
+        s.windows[side] = side <= 1 ? 0xffu : 0u;
+    s.storefront[0] = storefront;
+    return s;
+}
+
+} // namespace
+
+int main()
+{
+    g_verbose = std::getenv("INTERIOR_VERBOSE") != nullptr;
+    std::printf("Interior checks\n");
+
+    // ---- Synthetic shells --------------------------------------------------
+    std::printf("Synthetic shells\n");
+    const buildings::Use uses[] = {buildings::Use::TwoFlat, buildings::Use::Greystone, buildings::Use::Walkup,
+                                   buildings::Use::MixedUse, buildings::Use::Apartments, buildings::Use::Office,
+                                   buildings::Use::Hotel, buildings::Use::Loft, buildings::Use::Warehouse};
+    int synthPlans = 0, synthPass = 0, synthTried = 0;
+    for (buildings::Use use : uses) {
+        int planned = 0, passed = 0;
+        for (float W : {7.5f, 9.0f, 12.0f, 16.0f, 22.0f, 30.0f})
+            for (float D : {12.0f, 18.0f, 24.0f, 32.0f})
+                for (int floors : {2, 3, 5, 8}) {
+                    const bool shop = use == buildings::Use::MixedUse;
+                    const Shell s = synthetic(W, D, floors, int(std::lround(D / 3.2f)), shop);
+                    const uint64_t seed = uint64_t(W * 131.0f) ^ (uint64_t(D * 977.0f) << 8) ^ uint64_t(floors);
+                    const FloorPlan p = planBuilding(use, s, seed);
+                    ++synthTried;
+                    if (!p.valid())
+                        continue;
+                    ++planned;
+                    const std::vector<std::string> errs = checkPlan(p);
+                    if (errs.empty())
+                        ++passed;
+                    else if (g_verbose)
+                        for (const std::string& e : errs)
+                            std::printf("    %s %.1fx%.1f x%d: %s\n", buildings::useName(use), W, D, floors, e.c_str());
+                }
+        synthPlans += planned;
+        synthPass += passed;
+        check(planned > 20, std::string(buildings::useName(use)) + " plans on most shells", planned);
+        check(passed == planned, std::string(buildings::useName(use)) + " plans all pass the rules", passed);
+    }
+    std::printf("  %d of %d shells planned, %d pass\n", synthPlans, synthTried, synthPass);
+
+    // ---- The city ----------------------------------------------------------
+    std::printf("Shy Town\n");
+    const auto t0 = std::chrono::steady_clock::now();
+    World world{WorldSettings{}};
+    const float kerb = world.settings().kerbHeight;
+    const int n = world.blocksPerSide();
+    int interiorLots = 0, planned = 0, failed = 0, notDeterministic = 0, outsideLot = 0, doorOff = 0, windowOff = 0;
+    int emptyMesh = 0, heavyMesh = 0, rooms = 0, units = 0, homes = 0, beds = 0, jobs = 0, summaryBlocks = 0;
+    size_t maxTris = 0, totalTris = 0;
+    double planMs = 0.0, meshMs = 0.0;
+    std::map<std::string, int> byUse;
+    std::map<std::string, int> ruleCounts, whyNot;
+    int bedroomsMax = 0, oversized = 0;
+    std::map<std::string, float> biggest;
+    for (int bz = 0; bz < n; ++bz)
+        for (int bx = 0; bx < n; ++bx) {
+            if (world.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const BlockPlan block = world.planBlock(bx, bz);
+            bool any = false;
+            for (const Lot& lot : block.lots) {
+                const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
+                if (info.access != buildings::Access::Interior || !plannable(info.use))
+                    continue;
+                ++interiorLots;
+                const auto a = std::chrono::steady_clock::now();
+                PlacedPlan pp;
+                const bool ok = planForLot(block, lot, kerb, pp);
+                planMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
+                if (!ok) {
+                    // Why not: no shell (the facade can't take one), no plan fits, or a rule.
+                    Shell shell;
+                    int facing = 0;
+                    if (!interiorShell(block, lot, kerb, info, shell, facing))
+                        ++whyNot["no shell"];
+                    else {
+                        const FloorPlan p = planBuilding(info.use, shell, info.plan, kMaxRealFloors);
+                        if (!p.valid())
+                            ++whyNot[std::string("no plan fits: ") + buildings::useName(info.use)];
+                        else
+                            for (const std::string& e : checkPlan(p)) {
+                                ++whyNot[std::string(buildings::useName(info.use)) + ": " + ruleOf(e)];
+                                if (g_verbose)
+                                    std::printf("    rejected %s %.1fx%.1f x%d: %s\n", buildings::useName(info.use), shell.W,
+                                                shell.D, shell.floors, e.c_str());
+                            }
+                    }
+                    continue;
+                }
+                if (pp.plan.units.size() > 0)
+                    for (const Unit& u : pp.plan.units)
+                        bedroomsMax = std::max(bedroomsMax, u.bedrooms);
+                ++planned;
+                any = true;
+                ++byUse[buildings::useName(info.use)];
+                rooms += int(pp.plan.rooms.size());
+                for (const Room& r : pp.plan.rooms) {
+                    const bool home = r.unit >= 0 && pp.plan.units[size_t(r.unit)].kind == UnitKind::Flat;
+                    if (!home)
+                        continue;
+                    float& big = biggest[roomName(r.kind)];
+                    big = std::max(big, r.r.area());
+                    const float limit = r.kind == RoomKind::Bedroom ? 32.0f : r.kind == RoomKind::Living ? 75.0f
+                                      : r.kind == RoomKind::Bath ? 18.0f : r.kind == RoomKind::Closet ? 26.0f : 50.0f;
+                    if (r.r.area() > limit) {
+                        ++oversized;
+                        if (g_verbose)
+                            std::printf("    oversized %s %.1f x %.1f in a %s %.1f x %.1f\n", roomName(r.kind), r.r.width(), r.r.depth(),
+                                        buildings::useName(info.use), pp.plan.shell.W, pp.plan.shell.D);
+                    }
+                }
+                units += int(pp.plan.units.size());
+
+                const std::vector<std::string> errs = checkPlan(pp.plan);
+                if (!errs.empty()) {
+                    ++failed;
+                    for (const std::string& e : errs) {
+                        ++ruleCounts[ruleOf(e)];
+                        if (g_verbose)
+                            std::printf("    block %d,%d %s: %s\n", bx, bz, buildings::useName(info.use), e.c_str());
+                    }
+                }
+                PlacedPlan again;
+                if (!planForLot(block, lot, kerb, again) || !samePlan(pp.plan, again.plan))
+                    ++notDeterministic;
+
+                // The plan sits inside its lot.
+                const Shell& s = pp.plan.shell;
+                bool inside = true;
+                for (glm::vec2 c : {glm::vec2(0, 0), glm::vec2(s.W, 0), glm::vec2(0, s.D), glm::vec2(s.W, s.D)}) {
+                    const glm::vec3 w = pp.frame.P(c.x, c.y, 0.0f);
+                    inside &= w.x > lot.x0 - 0.05f && w.x < lot.x1 + 0.05f && w.z > lot.z0 - 0.05f && w.z < lot.z1 + 0.05f;
+                }
+                outsideLot += inside ? 0 : 1;
+
+                // The street door is in the front wall (v = 0), between windows.
+                if (pp.plan.streetDoor < 0 || pp.plan.streetDoor >= int(pp.plan.doors.size()))
+                    ++doorOff;
+                else {
+                    const Door& d = pp.plan.doors[size_t(pp.plan.streetDoor)];
+                    if (!d.alongU || std::abs(d.line) > 0.01f || d.floor != 0 || d.b != -1 || d.t0 < 0.0f || d.t1 > s.W)
+                        ++doorOff;
+                }
+
+                // Windows on real floors line up with the facade's bays on every side.
+                for (int f = 1; f < pp.plan.floors; ++f)
+                    for (int side = 0; side < 4; ++side) {
+                        const std::vector<float> c = windowCentres(s, side, f);
+                        const bool has = (s.windows[side] >> f) & 1u;
+                        if (has != !c.empty())
+                            ++windowOff;
+                        for (size_t i = 0; i < c.size(); ++i) {
+                            const float expect = (float(i) + 0.5f) * s.bay(side);
+                            if (std::abs(c[i] - expect) > 0.02f)
+                                ++windowOff;
+                        }
+                    }
+
+                // Geometry: every few plans (it is the slow part).
+                if (planned % 7 == 1) {
+                    const auto m0 = std::chrono::steady_clock::now();
+                    redline::MeshBuilder mb, col;
+                    buildInterior(mb, pp, false);
+                    buildInterior(col, pp, true);
+                    meshMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m0).count();
+                    const size_t tris = mb.data().indices.size() / 3;
+                    totalTris += tris;
+                    maxTris = std::max(maxTris, tris);
+                    if (tris < 200 || col.data().indices.size() / 3 < 50)
+                        ++emptyMesh;
+                    if (tris > 400000)
+                        ++heavyMesh;
+                }
+            }
+            if (any) {
+                const BlockSummary sum = blockSummary(block, kerb);
+                ++summaryBlocks;
+                homes += sum.homes;
+                beds += sum.beds;
+                jobs += sum.jobPosts;
+            }
+        }
+    const double cityMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("  %d interior-tier lots of plannable uses, %d planned (%d rooms, %d units) in %.0f ms (plans %.0f ms, meshes %.0f ms)\n",
+                interiorLots, planned, rooms, units, cityMs, planMs, meshMs);
+    for (const auto& [use, count] : byUse)
+        std::printf("    %-12s %d\n", use.c_str(), count);
+    for (const auto& [why, count] : whyNot)
+        std::printf("    not planned %4d x  %s\n", count, why.c_str());
+    for (const auto& [rule, count] : ruleCounts)
+        std::printf("    rule broken %4d x  %s\n", count, rule.c_str());
+    check(planned > 100, "hundreds of Shy Town buildings get real interiors", planned);
+    check(interiorLots > 0 && planned * 10 >= interiorLots * 7, "at least 70% of interior-tier lots plan",
+          interiorLots > 0 ? 100.0 * planned / interiorLots : 0.0);
+    check(failed == 0, "every city plan passes every rule", failed);
+    check(notDeterministic == 0, "plans come out the same every time", notDeterministic);
+    check(outsideLot == 0, "every plan sits inside its lot", outsideLot);
+    check(doorOff == 0, "every street door is in the front wall at the sidewalk", doorOff);
+    check(windowOff == 0, "real windows line up with the facade's bays", windowOff);
+    check(emptyMesh == 0, "every interior builds geometry and collision", emptyMesh);
+    check(heavyMesh == 0, "no interior is over 400k triangles", double(maxTris));
+    check(planned == 0 || planMs / planned < 5.0, "a plan takes under 5 ms", planned ? planMs / planned : 0.0);
+    std::printf("  geometry: %zu triangles on average, %zu at most\n",
+                planned ? totalTris / std::max<size_t>(1, size_t((planned + 6) / 7)) : 0, maxTris);
+    std::printf("  census: %d blocks, %d homes, %d beds, %d job posts\n", summaryBlocks, homes, beds, jobs);
+    for (const auto& [kind, area] : biggest)
+        std::printf("    biggest %-12s %.0f m2\n", kind.c_str(), area);
+    check(oversized * 500 < rooms, "flats' rooms are sensible sizes: under 0.2% past bedroom 32 m2, parlour 75 m2, bath 18 m2", oversized);
+    check(bedroomsMax <= 6, "no flat has more than 6 bedrooms", bedroomsMax);
+    check(homes > 200 && beds > homes, "blockSummary counts homes and beds", homes);
+    check(jobs > 50, "blockSummary counts job posts", jobs);
+
+    std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "all passed", g_failures);
+    return g_failures ? 1 : 0;
+}
