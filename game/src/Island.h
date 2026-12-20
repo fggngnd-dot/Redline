@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <cmath>
 // The State of Kaskaw is one big island. This is its ground: the coast and
 // the sea around it, Lake Kaskaw (an inland sea that reaches the ocean
 // through the Kaskaw Narrows), the rivers, rolling farmland, and the
@@ -24,7 +26,28 @@ constexpr float kWaterLevel = -1.0f;
 
 // Kaskaw International Airport (map milestone 8): its fill pad, world metres
 // (20 km world), on the drained edge of the Neverglades south-east of Shy Town.
-constexpr float kAirportX0 = 830.0f, kAirportZ0 = 3300.0f, kAirportX1 = 3900.0f, kAirportZ1 = 4600.0f;
+// Kaskaw International's fill pad (world metres): a union of boxes, the main
+// field, its east strip (hangars) and the south strip (runway 09R/27L).
+struct AirportBox {
+    float x0, z0, x1, z1;
+};
+inline constexpr AirportBox kAirportBoxes[3] = {
+    {830.0f, 3300.0f, 3900.0f, 4600.0f},
+    {3900.0f, 3300.0f, 4250.0f, 4250.0f},
+    {830.0f, 4600.0f, 3350.0f, 4950.0f},
+};
+// Signed distance to the pad's edge (negative inside).
+inline float airportPadDistance(float x, float z)
+{
+    float best = 1e9f;
+    for (const AirportBox& b : kAirportBoxes) {
+        const float dx = std::max(b.x0 - x, x - b.x1), dz = std::max(b.z0 - z, z - b.z1);
+        const float ox = std::max(dx, 0.0f), oz = std::max(dz, 0.0f);
+        const float d = std::sqrt(ox * ox + oz * oz) + std::min(std::max(dx, dz), 0.0f);
+        best = std::min(best, d);
+    }
+    return best;
+}
 
 struct RiverInfo {
     float distance = 1e9f;   // to the river's centre line (metres)
@@ -96,6 +119,7 @@ public:
         float mangrove = 0.0f; // the mangrove coast and the islets off it
     };
     Glades glades(glm::vec2 p) const;
+    float gladesInside(glm::vec2 p) const; // metres inside the swamp's outline (negative outside)
     // The airport's raised ground (Kaskaw International): 0..1 of its fill pad here.
     float airportPad(glm::vec2 p) const;
 
@@ -171,6 +195,7 @@ private:
     float saltMarshWeight(const IsleField& isle, bool oceanSide, float ocean, float flat) const;
     // The Neverglades' ground here and what it is (see glades()); `ocean` = mainlandDistance.
     Glades gladesAt(glm::vec2 p, float ocean, float flat, float* height) const;
+
     float carveTarns(glm::vec2 p, float h) const;
     float carveStreams(glm::vec2 p, float h) const;
     void placeTarns();

@@ -112,6 +112,16 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
         if (forestFloor > 0.0f && (w.roads().onCorridor(p, 4.0f) || w.coast().clearing(p)))
             forestFloor = 0.0f;
     }
+    // Mangrove keys and the glades' mangrove fringe: dark mud and leaf litter
+    // under the canopy (painted like the forest floor, canopy green from
+    // afar), never a beach.
+    if (!paved && h < 3.0f) {
+        const float mangrove = smooth(0.3f, 0.7f, isl.glades(p).mangrove);
+        if (mangrove > 0.0f) {
+            sand *= 1.0f - mangrove;
+            forestFloor = std::max(forestFloor, mangrove);
+        }
+    }
     v.color = {sand, lush, forestFloor};
     v.material = float(Material::Terrain);
     const int rockLayer = paved ? sf.concrete : sf.rock;
@@ -894,10 +904,16 @@ redline::MeshData buildHorizonTerrain(const World& w)
         v.position = {p.x, y, p.y};
         v.normal = nrm;
         const float hh = H(i, j);
-        const float sand = hh < 2.0f ? smooth(1.6f, 0.2f, hh) * smooth(90.0f, 30.0f, isl.shoreDistance(p)) : 0.0f;
+        float sand = hh < 2.0f ? smooth(1.6f, 0.2f, hh) * smooth(90.0f, 30.0f, isl.shoreDistance(p)) : 0.0f;
+        float floorShade = 0.0f;
+        if (hh < 3.0f) { // mangrove keys: canopy, not beach
+            const float mangrove = smooth(0.3f, 0.7f, isl.glades(p).mangrove);
+            sand *= 1.0f - mangrove;
+            floorShade = mangrove;
+        }
         const float steep = std::sqrt(std::max(0.0f, 1.0f - nrm.y * nrm.y)) / std::max(nrm.y, 0.05f);
         const float rock = std::clamp(smooth(0.45f, 0.9f, steep) + isl.mountainAmount(p) * smooth(280.0f, 470.0f, hh) * 0.7f, 0.0f, 1.0f);
-        v.color = {sand, std::clamp(0.35f + 0.6f * noise2(p / 900.0f, 41), 0.0f, 1.0f), 0.0f};
+        v.color = {sand, std::clamp(0.35f + 0.6f * noise2(p / 900.0f, 41), 0.0f, 1.0f), floorShade};
         v.material = float(Material::Terrain);
         v.uv = {float(std::max(sf.rock, 0) + 256 * std::max(sf.sand, 0)), rock};
         v.layer = float(sf.grass);

@@ -23,6 +23,15 @@ constexpr float kApronY = Airport::kPadY + 0.05f;
 constexpr float kRoadY = Airport::kPadY + 0.05f;
 constexpr float kPaint = 0.012f; // paint above its pavement
 
+// The field's plan: runway and parallel taxiway centre lines (world z), the
+// exits off each taxiway, and how far the holding points stand off.
+constexpr float kRwyZ[3] = {3520.0f, 4380.0f, 4800.0f};
+constexpr float kTwyZ[3] = {3700.0f, 4200.0f, 4580.0f}; // A, B, C
+constexpr float kNorthExits[7] = {950.0f, 1500.0f, 2100.0f, 2700.0f, 3300.0f, 3700.0f, 4100.0f}; // A -> 09L
+constexpr float kMidExits[5] = {1100.0f, 1700.0f, 2300.0f, 2900.0f, 3550.0f};                   // B -> 09C (-> C)
+constexpr float kSouthExits[5] = {1050.0f, 1600.0f, 2200.0f, 2800.0f, 3250.0f};                 // C -> 09R
+constexpr float kHoldOff = 75.0f;
+
 const glm::vec3 kWhite{0.92f, 0.92f, 0.9f};
 const glm::vec3 kYellow{0.93f, 0.72f, 0.12f};
 const glm::vec3 kBlack{0.05f, 0.05f, 0.055f};
@@ -58,6 +67,7 @@ std::vector<Seg> glyph(char c, float t, float tv)
     case '2': return {a, b, g, e, d};
     case '7': return {a, b, cc};
     case '9': return {a, b, cc, d, f, g};
+    case 'C': return {a, f, e, d};
     case 'L': return {f, e, d};
     case 'R': return {a, f, e, g, b, {0.5f, 0.32f, 0.5f + t, 0.5f}, {0.66f, 0.16f, 0.66f + t, 0.34f}, {1 - t, 0, 1, 0.18f}};
     default: return {};
@@ -68,8 +78,7 @@ std::vector<Seg> glyph(char c, float t, float tv)
 
 bool Airport::inside(glm::vec2 p, float margin)
 {
-    return p.x > kAirportX0 - margin && p.x < kAirportX1 + margin && p.y > kAirportZ0 - margin &&
-           p.y < kAirportZ1 + margin;
+    return airportPadDistance(p.x, p.y) < margin;
 }
 
 Airport::Airport(const World& world)
@@ -309,10 +318,20 @@ void Airport::runway(const World& world, const Runway& r, float shoulder)
 void Airport::layout(const World& world)
 {
     const Surfaces& sf = surfaces();
-    m_runways = {{"09L/27R", {900.0f, 3520.0f}, {3750.0f, 3520.0f}, 60.0f},
-                 {"09R/27L", {1050.0f, 4380.0f}, {3600.0f, 4380.0f}, 60.0f}};
+    // Three parallel runways: 09L/27R on the north side of the field, 09C/27C
+    // through the middle, 09R/27L on the southern extension (the pad's third
+    // box), each 60 m wide (a wide-body hub's width).
+    m_runways = {{"09L/27R", {900.0f, kRwyZ[0]}, {4150.0f, kRwyZ[0]}, 60.0f},
+                 {"09C/27C", {1050.0f, kRwyZ[1]}, {3600.0f, kRwyZ[1]}, 60.0f},
+                 {"09R/27L", {1000.0f, kRwyZ[2]}, {3250.0f, kRwyZ[2]}, 60.0f}};
     for (const Runway& r : m_runways)
         runway(world, r, 7.5f);
+    auto nearRunway = [](float z, float r) {
+        for (float rz : kRwyZ)
+            if (std::abs(z - rz) < r)
+                return true;
+        return false;
+    };
 
     // ---- taxiways
     const float tw = 23.0f, thw = tw * 0.5f;
@@ -320,17 +339,18 @@ void Airport::layout(const World& world)
         glm::vec2 a, b;
     };
     std::vector<Taxi> taxis = {
-        {{950.0f, 3700.0f}, {3700.0f, 3700.0f}}, // A
-        {{1000.0f, 4200.0f}, {3650.0f, 4200.0f}}, // B
-        {{1000.0f, 3700.0f}, {1000.0f, 4200.0f}}, // cross link west
-        {{1650.0f, 3700.0f}, {1650.0f, 4200.0f}}, // cross link between cargo and terminal
+        {{950.0f, kTwyZ[0]}, {4200.0f, kTwyZ[0]}},  // A, the whole north side
+        {{1000.0f, kTwyZ[1]}, {4200.0f, kTwyZ[1]}}, // B, between the terminals and 09C
+        {{1000.0f, kTwyZ[2]}, {3300.0f, kTwyZ[2]}}, // C, between 09C and 09R
+        {{1000.0f, kTwyZ[0]}, {1000.0f, kTwyZ[1]}}, // cross link west
+        {{1650.0f, kTwyZ[0]}, {1650.0f, kTwyZ[1]}}, // cross link between cargo and terminal 1
     };
-    const float northExits[6] = {950.0f, 1500.0f, 2100.0f, 2700.0f, 3300.0f, 3700.0f};
-    const float southExits[5] = {1100.0f, 1700.0f, 2300.0f, 2900.0f, 3550.0f};
-    for (float x : northExits)
-        taxis.push_back({{x, 3520.0f}, {x, 3700.0f}});
-    for (float x : southExits)
-        taxis.push_back({{x, 4200.0f}, {x, 4380.0f}});
+    for (float x : kNorthExits)
+        taxis.push_back({{x, kRwyZ[0]}, {x, kTwyZ[0]}});
+    for (float x : kMidExits) // B across 09C to C (the last one only to 09C: C ends short of it)
+        taxis.push_back({{x, kTwyZ[1]}, {x, x < 3400.0f ? kTwyZ[2] : kRwyZ[1]}});
+    for (float x : kSouthExits)
+        taxis.push_back({{x, kTwyZ[2]}, {x, kRwyZ[2]}});
     for (const Taxi& t : taxis) {
         const glm::vec2 lo = glm::min(t.a, t.b) - glm::vec2(thw), hi = glm::max(t.a, t.b) + glm::vec2(thw);
         flat(lo, hi, kTaxiY, kTaxiAsphalt, int(Material::Asphalt), sf.asphalt);
@@ -343,7 +363,8 @@ void Airport::layout(const World& world)
             flat({lo.x - 10.0f, lo.y}, {lo.x, hi.y}, kTaxiY - 0.01f, kShoulder, int(Material::Asphalt), sf.asphalt);
             flat({hi.x, lo.y}, {hi.x + 10.0f, hi.y}, kTaxiY - 0.01f, kShoulder, int(Material::Asphalt), sf.asphalt);
         }
-        // Yellow centre line; double yellow edge lines; blue edge lights every 60 m.
+        // Yellow centre line; double yellow edge lines; blue edge lights every
+        // 60 m (and the green centre-line lights where an exit crosses a runway).
         const float py = kTaxiY + kPaint;
         stripe(t.a, t.b, 0.3f, kYellow, py);
         const glm::vec2 side = alongX ? glm::vec2(0, 1) : glm::vec2(1, 0);
@@ -356,15 +377,22 @@ void Airport::layout(const World& world)
         for (float s = 0.0f; s <= len; s += 60.0f)
             for (int sd = -1; sd <= 1; sd += 2) {
                 const glm::vec2 p = t.a + dir * s + side * (float(sd) * (thw + 1.2f));
-                // Not on the runway or across another taxiway.
-                if (std::abs(p.y - 3520.0f) < 40.0f || std::abs(p.y - 4380.0f) < 40.0f)
+                // Not on a runway.
+                if (nearRunway(p.y, 40.0f))
                     continue;
                 lamp(p, kBlue, kTaxiY - 0.06f, 0.3f, 0.14f);
+            }
+        if (!alongX)
+            for (float s = 15.0f; s < len; s += 15.0f) {
+                const glm::vec2 p = t.a + dir * s;
+                if (!nearRunway(p.y, 31.0f))
+                    lamp(p, kGreen, kTaxiY - 0.08f, 0.1f, 0.12f);
             }
     }
     // Holding position marks (two solid and two dashed yellow lines across the
     // exit, solid side toward the taxiway) 75 m from each runway's centre
-    // line, with a red-and-white runway sign beside each.
+    // line, with a red-and-white runway sign beside each, plus the red stop
+    // bar lights across the exit.
     auto hold = [&](float x, float zLine, float toTaxi) {
         const float py = kTaxiY + kPaint * 2.0f;
         for (int k = 0; k < 4; ++k) {
@@ -377,6 +405,8 @@ void Airport::layout(const World& world)
                     stripe({u + x, zz}, {std::min(u + 0.9f, thw) + x, zz}, 0.3f, kYellow, py);
             }
         }
+        for (float u = -thw + 1.5f; u < thw; u += 3.0f)
+            lamp({x + u, zLine + toTaxi * 3.0f}, kRed, kTaxiY - 0.08f, 0.1f, 0.1f);
         // Sign: a mandatory instruction sign (red face, white letters) on the
         // pilot's left, on legs.
         const glm::vec2 at{x - (thw + 12.0f), zLine};
@@ -387,21 +417,26 @@ void Airport::layout(const World& world)
         solid({at.x - 1.4f, Airport::kPadY + 0.85f, at.y - 0.27f}, {at.x + 1.4f, Airport::kPadY + 1.25f, at.y + 0.27f},
               kWhite, int(Material::Emissive), -1, Detail | NoCollide | Emissive);
     };
-    for (float x : northExits)
-        hold(x, 3520.0f + 75.0f, 1.0f);
-    for (float x : southExits)
-        hold(x, 4380.0f - 75.0f, -1.0f);
+    for (float x : kNorthExits)
+        hold(x, kRwyZ[0] + kHoldOff, 1.0f);
+    for (float x : kMidExits) {
+        hold(x, kRwyZ[1] - kHoldOff, -1.0f);
+        if (x < 3400.0f)
+            hold(x, kRwyZ[1] + kHoldOff, 1.0f);
+    }
+    for (float x : kSouthExits)
+        hold(x, kRwyZ[2] - kHoldOff, -1.0f);
 
     // ---- aprons
-    const glm::vec2 aprLo{1100.0f, 3712.0f}, aprHi{3700.0f, 4188.0f};
-    // Cargo apron, terminal apron, hangar aprons (concrete, panel joints).
+    const glm::vec2 aprLo{1100.0f, 3712.0f}, aprHi{3780.0f, 4188.0f};
+    // Cargo apron, terminal 1's apron, terminal 2's (split by the landside
+    // road running under its hall), the east hangars' door aprons.
     struct Apron {
         glm::vec2 lo, hi;
     };
-    const Apron aprons[] = {{{1120.0f, aprLo.y}, {1638.0f, 3990.0f}},
-                            {{1662.0f, aprLo.y}, {2600.0f, aprHi.y}},
-                            {{3150.0f, aprLo.y}, {3700.0f, 3790.0f}},
-                            {{3150.0f, 4110.0f}, {3700.0f, aprHi.y}}};
+    const Apron aprons[] = {{{1120.0f, aprLo.y}, {1638.0f, 3990.0f}}, {{1662.0f, aprLo.y}, {2600.0f, aprHi.y}},
+                            {{3080.0f, aprLo.y}, {3780.0f, 3935.0f}}, {{3080.0f, 3965.0f}, {3780.0f, aprHi.y}},
+                            {{3945.0f, aprLo.y}, {4240.0f, 3740.0f}}, {{3945.0f, 4170.0f}, {4240.0f, aprHi.y}}};
     for (const Apron& a : aprons) {
         flat(a.lo, a.hi, kApronY, kApronConcrete, int(Material::Concrete), sf.concrete);
         // Joints every 7.5 m (dark sealant), only near (Detail).
@@ -411,32 +446,168 @@ void Airport::layout(const World& world)
             stripe({a.lo.x, z}, {a.hi.x, z}, 0.05f, {0.35f, 0.35f, 0.34f}, kApronY + 0.004f, Detail);
     }
 
-    // ---- terminal: a long glass hall with a deep white roof, six piers
+    // ---- terminals: long glass halls with deep white roofs, piers (concourses)
+    // reaching out north and south over the apron, gates along both sides of
+    // every pier, a jet bridge at each gate. Terminal 1 (domestic) has six
+    // narrow-body piers; Terminal 2 (international) six wide-body piers whose
+    // gates get a second, upper-deck bridge. Terminal 2's hall is lifted over
+    // the landside road, which runs through it at grade.
     const float ty = Airport::kPadY;
-    const glm::vec2 termLo{1850.0f, 3880.0f}, termHi{2560.0f, 4020.0f};
-    solid({termLo.x, ty, termLo.y}, {termHi.x, ty + 22.0f, termHi.y}, kGlass, int(Material::Glass), -1);
-    // The roof: overhanging 8 m on every side, a raised clerestory spine.
-    solid({termLo.x - 8.0f, ty + 22.0f, termLo.y - 8.0f}, {termHi.x + 8.0f, ty + 23.6f, termHi.y + 8.0f},
-          {0.93f, 0.93f, 0.92f}, int(Material::Metal), sf.metal);
-    solid({termLo.x + 20.0f, ty + 23.6f, 3935.0f}, {termHi.x - 20.0f, ty + 27.0f, 3965.0f}, kGlass,
-          int(Material::Glass), -1);
-    solid({termLo.x + 18.0f, ty + 27.0f, 3933.0f}, {termHi.x - 18.0f, ty + 27.6f, 3967.0f}, {0.93f, 0.93f, 0.92f},
-          int(Material::Metal), sf.metal);
-    // Roof columns under the overhang, every 18 m (white tree columns).
-    for (float x = termLo.x - 4.0f; x <= termHi.x + 4.0f; x += 18.0f)
-        for (float z : {termLo.y - 5.0f, termHi.y + 5.0f})
-            solid({x - 0.6f, ty, z - 0.6f}, {x + 0.6f, ty + 22.0f, z + 0.6f}, {0.9f, 0.9f, 0.9f}, int(Material::Concrete),
-                  sf.concrete);
-    // Mullions on the long faces, every 3 m (Detail).
-    for (float x = termLo.x; x <= termHi.x; x += 3.0f)
-        for (float z : {termLo.y - 0.15f, termHi.y})
-            solid({x - 0.08f, ty, z}, {x + 0.08f, ty + 22.0f, z + 0.15f}, kSteel, int(Material::Metal), -1,
-                  Detail | NoCollide);
-    for (float yy = ty + 5.5f; yy < ty + 22.0f; yy += 5.5f)
-        for (float z : {termLo.y - 0.2f, termHi.y})
-            solid({termLo.x, yy - 0.12f, z}, {termHi.x, yy + 0.12f, z + 0.2f}, kSteel, int(Material::Metal), -1,
-                  Detail | NoCollide);
-    // Landside headhouse: the curbside drive under the canopy at the east end.
+    struct TermSpec {
+        glm::vec2 lo, hi;
+        float height;
+        std::vector<float> piers;
+        float pierLen, pierHalfW, pierHeight;
+        std::vector<float> gateOffsets; // along the pier from the hall's face
+        float standOff, bridgeLen, leadLen;
+        const char* letters; // north piers first, then south
+        bool overRoad, wideBody;
+    };
+    auto terminal = [&](const TermSpec& t) {
+        const glm::vec2 termLo = t.lo, termHi = t.hi;
+        const float H = t.height;
+        if (t.overRoad) {
+            // Two ground halls either side of the road, the upper hall bridging it.
+            solid({termLo.x, ty, termLo.y}, {termHi.x, ty + H, 3935.0f}, kGlass, int(Material::Glass), -1);
+            solid({termLo.x, ty, 3965.0f}, {termHi.x, ty + H, termHi.y}, kGlass, int(Material::Glass), -1);
+            solid({termLo.x, ty + 8.0f, 3935.0f}, {termHi.x, ty + H, 3965.0f}, kGlass, int(Material::Glass), -1);
+            solid({termLo.x, ty + 7.2f, 3935.0f}, {termHi.x, ty + 8.0f, 3965.0f}, kWallGrey, int(Material::Concrete),
+                  sf.concrete); // the soffit over the road
+            // Kerbside walks under the hall, the drop-off lanes' kerbs, the
+            // columns carrying the upper hall, the lit signs over both portals.
+            for (float z0 : {3935.0f, 3957.0f})
+                solid({termLo.x, ty, z0}, {termHi.x, ty + 0.15f, z0 + 8.0f}, {0.72f, 0.72f, 0.7f},
+                      int(Material::Concrete), sf.sidewalk);
+            for (float x = termLo.x + 12.0f; x < termHi.x; x += 24.0f)
+                for (float z : {3936.0f, 3964.0f})
+                    solid({x - 0.5f, ty, z - 0.5f}, {x + 0.5f, ty + 7.2f, z + 0.5f}, {0.88f, 0.88f, 0.87f},
+                          int(Material::Concrete), sf.concrete);
+            for (float x : {termLo.x - 0.3f, termHi.x})
+                solid({x, ty + 5.4f, 3937.0f}, {x + 0.3f, ty + 7.0f, 3963.0f}, {1.3f, 1.3f, 1.25f},
+                      int(Material::Emissive), -1, NoCollide | Emissive);
+            // Overhead lamps under the soffit.
+            for (float x = termLo.x + 6.0f; x < termHi.x; x += 12.0f)
+                solid({x - 0.6f, ty + 7.0f, 3949.4f}, {x + 0.6f, ty + 7.2f, 3950.6f}, {1.4f, 1.3f, 1.1f},
+                      int(Material::Emissive), -1, Detail | NoCollide | Emissive);
+        } else {
+            solid({termLo.x, ty, termLo.y}, {termHi.x, ty + H, termHi.y}, kGlass, int(Material::Glass), -1);
+        }
+        // The roof: overhanging 8 m on every side, a raised clerestory spine.
+        const float mid = (termLo.y + termHi.y) * 0.5f;
+        solid({termLo.x - 8.0f, ty + H, termLo.y - 8.0f}, {termHi.x + 8.0f, ty + H + 1.6f, termHi.y + 8.0f},
+              {0.93f, 0.93f, 0.92f}, int(Material::Metal), sf.metal);
+        solid({termLo.x + 20.0f, ty + H + 1.6f, mid - 15.0f}, {termHi.x - 20.0f, ty + H + 5.0f, mid + 15.0f}, kGlass,
+              int(Material::Glass), -1);
+        solid({termLo.x + 18.0f, ty + H + 5.0f, mid - 17.0f}, {termHi.x - 18.0f, ty + H + 5.6f, mid + 17.0f},
+              {0.93f, 0.93f, 0.92f}, int(Material::Metal), sf.metal);
+        // Roof columns under the overhang, every 18 m (white tree columns).
+        for (float x = termLo.x - 4.0f; x <= termHi.x + 4.0f; x += 18.0f)
+            for (float z : {termLo.y - 5.0f, termHi.y + 5.0f})
+                solid({x - 0.6f, ty, z - 0.6f}, {x + 0.6f, ty + H, z + 0.6f}, {0.9f, 0.9f, 0.9f},
+                      int(Material::Concrete), sf.concrete);
+        // Mullions on the long faces, every 3 m, and transoms (Detail).
+        for (float x = termLo.x; x <= termHi.x; x += 3.0f)
+            for (float z : {termLo.y - 0.15f, termHi.y})
+                solid({x - 0.08f, ty, z}, {x + 0.08f, ty + H, z + 0.15f}, kSteel, int(Material::Metal), -1,
+                      Detail | NoCollide);
+        for (float yy = ty + 5.5f; yy < ty + H; yy += 5.5f)
+            for (float z : {termLo.y - 0.2f, termHi.y})
+                solid({termLo.x, yy - 0.12f, z}, {termHi.x, yy + 0.12f, z + 0.2f}, kSteel, int(Material::Metal), -1,
+                      Detail | NoCollide);
+        // Rooftop plant along the spine's sides.
+        for (float x = termLo.x + 40.0f; x < termHi.x - 40.0f; x += 70.0f)
+            for (float z : {mid - 40.0f, mid + 32.0f})
+                solid({x, ty + H + 1.6f, z}, {x + 14.0f, ty + H + 4.2f, z + 8.0f}, kGalv, int(Material::Metal),
+                      sf.metal, Detail);
+
+        int pierNo = 0;
+        const int nGates = int(t.gateOffsets.size());
+        for (int sideN = 0; sideN < 2; ++sideN) {
+            for (float px : t.piers) {
+                const float out = sideN == 0 ? -1.0f : 1.0f; // north piers go -z
+                const float zBase = sideN == 0 ? termLo.y : termHi.y;
+                const float zTip = zBase + out * t.pierLen;
+                const float z0 = std::min(zBase, zTip), z1 = std::max(zBase, zTip);
+                const float pw = t.pierHalfW, ph = t.pierHeight;
+                solid({px - pw, ty, z0}, {px + pw, ty + ph, z1}, kGlass, int(Material::Glass), -1);
+                solid({px - pw - 2.0f, ty + ph, z0 - 2.0f}, {px + pw + 2.0f, ty + ph + 1.2f, z1 + 2.0f},
+                      {0.92f, 0.92f, 0.91f}, int(Material::Metal), sf.metal);
+                // Ground floor: service level, concrete with roll-up doors.
+                solid({px - pw - 0.05f, ty, z0}, {px + pw + 0.05f, ty + 4.0f, z1}, kWallGrey, int(Material::Concrete),
+                      sf.concreteWall);
+                for (float z = z0 + 12.0f; z + 4.0f < z1; z += 26.0f)
+                    for (int sd = -1; sd <= 1; sd += 2) {
+                        const float wx = px + float(sd) * (pw + 0.05f);
+                        solid({std::min(wx, wx + float(sd) * 0.12f), ty, z}, {std::max(wx, wx + float(sd) * 0.12f),
+                              ty + 3.4f, z + 4.0f}, {0.5f, 0.52f, 0.54f}, int(Material::Metal), -1, Detail | NoCollide);
+                    }
+                // Rooftop plant.
+                for (float zc = z0 + 25.0f; zc < z1 - 10.0f; zc += 35.0f)
+                    solid({px - 5.0f, ty + ph + 1.2f, zc - 4.0f}, {px + 5.0f, ty + ph + 3.4f, zc + 4.0f}, kGalv,
+                          int(Material::Metal), sf.metal, Detail);
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    for (int g = 0; g < nGates; ++g) {
+                        const float gz = zBase + out * t.gateOffsets[size_t(g)];
+                        const float wallX = px + float(sd) * pw;
+                        // The bridges: tunnels from the pier out to the aircraft
+                        // door, 4.5 m up; a wide-body gate's second one reaches
+                        // the upper deck further aft.
+                        const int bridges = t.wideBody ? 2 : 1;
+                        for (int k = 0; k < bridges; ++k) {
+                            const float bz = gz + out * 9.0f * float(k);
+                            const float y0 = k == 0 ? 4.2f : 7.6f;
+                            const float len = t.bridgeLen + (k == 0 ? 0.0f : 6.0f);
+                            const float bx0 = std::min(wallX, wallX + float(sd) * len);
+                            const float bx1 = std::max(wallX, wallX + float(sd) * len);
+                            solid({bx0, ty + y0, bz - 1.6f}, {bx1, ty + y0 + 3.0f, bz + 1.6f}, {0.78f, 0.79f, 0.8f},
+                                  int(Material::Metal), sf.metal);
+                            solid({bx0, ty + y0 + 1.2f, bz - 1.65f}, {bx1, ty + y0 + 2.4f, bz + 1.65f}, kGlass,
+                                  int(Material::Glass), -1, Detail | NoCollide);
+                            // Cab at the end (the bit that meets the aircraft
+                            // door) and its wheeled leg.
+                            const float cx = wallX + float(sd) * len;
+                            solid({std::min(cx, cx + float(sd) * 3.0f), ty + y0 - 0.2f, bz - 2.1f},
+                                  {std::max(cx, cx + float(sd) * 3.0f), ty + y0 + 3.4f, bz + 2.1f},
+                                  {0.7f, 0.71f, 0.72f}, int(Material::Metal), sf.metal);
+                            solid({cx - 0.35f, ty, bz - 0.35f}, {cx + 0.35f, ty + y0 - 0.2f, bz + 0.35f}, kSteel,
+                                  int(Material::Metal), -1);
+                            solid({cx - 1.8f, ty + 0.2f, bz - 0.5f}, {cx + 1.8f, ty + 0.9f, bz + 0.5f}, kBlack,
+                                  int(Material::Plain), -1, Detail);
+                        }
+                        // Pre-conditioned air hose box and the ground-power pit
+                        // under the bridge.
+                        solid({wallX + float(sd) * 6.0f - 0.6f, ty, gz + 2.5f}, {wallX + float(sd) * 6.0f + 0.6f,
+                              ty + 1.4f, gz + 3.7f}, {0.2f, 0.35f, 0.55f}, int(Material::Metal), -1, Detail);
+                        // The stand: a yellow lead-in line out to the taxilane,
+                        // the nose-wheel stop bar, the red-boxed safety area,
+                        // and the docking guidance display on the pier wall.
+                        const float standX = wallX + float(sd) * t.standOff;
+                        const float py = kApronY + kPaint;
+                        const float wing = t.wideBody ? 36.0f : 20.0f;
+                        stripe({standX, gz}, {standX + float(sd) * t.leadLen, gz}, 0.3f, kYellow, py);
+                        stripe({standX, gz - 3.0f}, {standX, gz + 3.0f}, 0.5f, kYellow, py);
+                        solid({std::min(wallX, wallX + float(sd) * 0.3f), ty + 8.5f, gz - 1.5f},
+                              {std::max(wallX, wallX + float(sd) * 0.3f), ty + 10.5f, gz + 1.5f}, {1.2f, 1.0f, 0.3f},
+                              int(Material::Emissive), -1, Detail | NoCollide | Emissive);
+                        for (float c : {-wing - 6.0f, wing + 6.0f})
+                            stripe({standX + float(sd) * 2.0f, gz + c}, {standX + float(sd) * (t.leadLen - 4.0f), gz + c},
+                                   0.25f, {0.8f, 0.1f, 0.08f}, py);
+                        m_gates.push_back({{standX, gz}, {-float(sd), 0.0f},
+                                           std::string(1, t.letters[pierNo]) +
+                                               std::to_string(g + 1 + (sd > 0 ? nGates : 0))});
+                    }
+                }
+                ++pierNo;
+            }
+        }
+    };
+    terminal({{1850.0f, 3880.0f}, {2560.0f, 4020.0f}, 22.0f, {1950.0f, 2200.0f, 2450.0f}, 125.0f, 15.0f, 12.0f,
+              {30.0f, 68.0f, 106.0f}, 34.0f, 22.0f, 50.0f, "ABCDEF", false, false});
+    terminal({{3120.0f, 3880.0f}, {3720.0f, 4020.0f}, 26.0f, {3200.0f, 3400.0f, 3600.0f}, 140.0f, 16.0f, 14.0f,
+              {32.0f, 102.0f}, 42.0f, 28.0f, 42.0f, "GHJKLM", true, true});
+    // Terminal 1's landside headhouse: the curbside drive under the canopy at
+    // its east end.
+    const glm::vec2 termHi{2560.0f, 4020.0f};
     solid({termHi.x, ty, 3870.0f}, {termHi.x + 30.0f, ty + 14.0f, 4030.0f}, kWallGrey, int(Material::Concrete),
           sf.concreteWall);
     solid({termHi.x + 30.0f, ty + 9.0f, 3860.0f}, {termHi.x + 62.0f, ty + 9.8f, 4040.0f}, {0.92f, 0.92f, 0.9f},
@@ -447,70 +618,6 @@ void Airport::layout(const World& world)
     // Big lit sign on the headhouse: the airport's name as a white band.
     solid({termHi.x + 30.0f, ty + 10.5f, 3905.0f}, {termHi.x + 30.4f, ty + 13.0f, 3995.0f}, {1.4f, 1.4f, 1.35f},
           int(Material::Emissive), -1, NoCollide | Emissive);
-
-    // Piers: concourses reaching out over the apron, gates along both sides,
-    // a jet bridge at each gate.
-    int pierNo = 0;
-    const char concourse[6] = {'A', 'B', 'C', 'D', 'E', 'F'};
-    for (int sideN = 0; sideN < 2; ++sideN) {
-        for (float px : {1950.0f, 2200.0f, 2450.0f}) {
-            const float out = sideN == 0 ? -1.0f : 1.0f; // north piers go -z
-            const float zBase = sideN == 0 ? termLo.y : termHi.y;
-            const float zTip = zBase + out * 125.0f;
-            const float z0 = std::min(zBase, zTip), z1 = std::max(zBase, zTip);
-            const float pw = 15.0f;
-            solid({px - pw, ty, z0}, {px + pw, ty + 12.0f, z1}, kGlass, int(Material::Glass), -1);
-            solid({px - pw - 2.0f, ty + 12.0f, z0 - 2.0f}, {px + pw + 2.0f, ty + 13.2f, z1 + 2.0f},
-                  {0.92f, 0.92f, 0.91f}, int(Material::Metal), sf.metal);
-            // Ground floor: service level, concrete with roll-up doors.
-            solid({px - pw - 0.05f, ty, z0}, {px + pw + 0.05f, ty + 4.0f, z1}, kWallGrey, int(Material::Concrete),
-                  sf.concreteWall);
-            // Rooftop plant.
-            for (int k = 0; k < 3; ++k) {
-                const float zc = z0 + 25.0f + 35.0f * float(k);
-                solid({px - 5.0f, ty + 13.2f, zc - 4.0f}, {px + 5.0f, ty + 15.4f, zc + 4.0f}, kGalv,
-                      int(Material::Metal), sf.metal, Detail);
-            }
-            // Gates: 3 a side, 38 m apart.
-            for (int sd = -1; sd <= 1; sd += 2) {
-                for (int g = 0; g < 3; ++g) {
-                    const float gz = zBase + out * (30.0f + 38.0f * float(g));
-                    const float wallX = px + float(sd) * pw;
-                    // Rotunda column + the bridge (tunnel from the pier out 20 m, 4.5 m up).
-                    const float bx0 = std::min(wallX, wallX + float(sd) * 22.0f), bx1 = std::max(wallX, wallX + float(sd) * 22.0f);
-                    solid({bx0, ty + 4.2f, gz - 1.6f}, {bx1, ty + 7.2f, gz + 1.6f}, {0.78f, 0.79f, 0.8f},
-                          int(Material::Metal), sf.metal);
-                    // Glass strip along the bridge side.
-                    solid({bx0, ty + 5.4f, gz - 1.65f}, {bx1, ty + 6.6f, gz + 1.65f}, kGlass, int(Material::Glass), -1,
-                          Detail | NoCollide);
-                    // Cab at the end (the bit that meets the aircraft door) and its wheeled leg.
-                    const float cx = wallX + float(sd) * 22.0f;
-                    solid({std::min(cx, cx + float(sd) * 3.0f), ty + 4.0f, gz - 2.1f},
-                          {std::max(cx, cx + float(sd) * 3.0f), ty + 7.6f, gz + 2.1f}, {0.7f, 0.71f, 0.72f},
-                          int(Material::Metal), sf.metal);
-                    solid({cx - 0.35f, ty, gz - 0.35f}, {cx + 0.35f, ty + 4.0f, gz + 0.35f}, kSteel,
-                          int(Material::Metal), -1);
-                    solid({cx - 1.8f, ty + 0.2f, gz - 0.5f}, {cx + 1.8f, ty + 0.9f, gz + 0.5f}, kBlack,
-                          int(Material::Plain), -1, Detail);
-                    // The stand: a yellow lead-in line out to the nose wheel stop bar.
-                    const float standX = wallX + float(sd) * 34.0f;
-                    const float py = kApronY + kPaint;
-                    stripe({standX, gz}, {standX + float(sd) * 50.0f, gz}, 0.3f, kYellow, py);
-                    stripe({standX, gz - 3.0f}, {standX, gz + 3.0f}, 0.5f, kYellow, py);
-                    // Gate number on the pier wall (lit), and the stand's red-boxed safety area.
-                    solid({std::min(wallX, wallX + float(sd) * 0.3f), ty + 8.5f, gz - 1.5f},
-                          {std::max(wallX, wallX + float(sd) * 0.3f), ty + 10.5f, gz + 1.5f}, {1.2f, 1.0f, 0.3f},
-                          int(Material::Emissive), -1, Detail | NoCollide | Emissive);
-                    for (float c : {-28.0f, 28.0f})
-                        stripe({standX + float(sd) * 2.0f, gz + c}, {standX + float(sd) * 60.0f, gz + c}, 0.25f,
-                               {0.8f, 0.1f, 0.08f}, py);
-                    m_gates.push_back({{standX, gz}, {-float(sd), 0.0f},
-                                       std::string(1, concourse[pierNo]) + std::to_string(g + 1 + (sd > 0 ? 3 : 0))});
-                }
-            }
-            ++pierNo;
-        }
-    }
 
     // ---- control tower: a tapering concrete shaft, a glazed cab, an antenna mast
     {
@@ -554,7 +661,7 @@ void Airport::layout(const World& world)
             solid({c.x, ty, c.y}, {c.x + 8.0f, ty + 19.5f, c.y + 8.0f}, kWallGrey, int(Material::Concrete),
                   sf.concreteWall);
         // Surface lot south of the road: asphalt, stalls, lamp posts.
-        const glm::vec2 plo{2650.0f, 3975.0f}, phi{3120.0f, 4100.0f};
+        const glm::vec2 plo{2650.0f, 3975.0f}, phi{3040.0f, 4100.0f};
         flat(plo, phi, kRoadY - 0.01f, kRoadAsphalt, int(Material::Asphalt), sf.asphalt);
         for (float z = plo.y + 6.0f; z + 5.5f < phi.y; z += 17.0f)
             for (float x = plo.x + 3.0f; x < phi.x - 3.0f; x += 2.7f) {
@@ -567,9 +674,10 @@ void Airport::layout(const World& world)
                       int(Material::Emissive), -1, Detail | NoCollide | Emissive);
             }
     }
-    // ---- landside road: four lanes from the pad's east edge to the curb loop
+    // ---- landside road: four lanes from the east gate, under Terminal 2,
+    // to Terminal 1's curb loop
     {
-        const float z0 = 3943.0f, z1 = 3957.0f, xEnd = kAirportX1;
+        const float z0 = 3943.0f, z1 = 3957.0f, xEnd = kAirportBoxes[1].x1;
         const float xs = termHi.x + 30.0f;
         flat({xs, z0}, {xEnd, z1}, kRoadY, kRoadAsphalt, int(Material::Asphalt), sf.asphalt);
         // Curb loop: up the face of the headhouse and round.
@@ -587,20 +695,67 @@ void Airport::layout(const World& world)
             stripe({x, 3946.5f}, {x + 3.0f, 3946.5f}, 0.12f, kWhite, py, Detail);
             stripe({x, 3953.5f}, {x + 3.0f, 3953.5f}, 0.12f, kWhite, py, Detail);
         }
-        // Street lamps every 40 m both sides.
+        // Street lamps every 40 m both sides (not under Terminal 2's hall).
         for (float x = xs + 40.0f; x < xEnd; x += 40.0f)
             for (float z : {z0 - 1.5f, z1 + 1.5f}) {
+                if (x > 3110.0f && x < 3730.0f)
+                    continue;
                 post({x, z}, ty, ty + 9.0f, 0.1f, kGalv);
                 solid({x - 0.5f, ty + 8.8f, z - 0.2f}, {x + 0.5f, ty + 9.05f, z + 0.2f}, {1.5f, 1.35f, 1.0f},
                       int(Material::Emissive), -1, Detail | NoCollide | Emissive);
             }
         // The big welcome sign by the gate.
-        solid({3820.0f, ty, 3920.0f}, {3860.0f, ty + 1.2f, 3935.0f}, {0.6f, 0.58f, 0.55f}, int(Material::Concrete),
+        solid({4170.0f, ty, 3920.0f}, {4210.0f, ty + 1.2f, 3935.0f}, {0.6f, 0.58f, 0.55f}, int(Material::Concrete),
               sf.concreteWall);
-        solid({3822.0f, ty + 1.2f, 3926.0f}, {3858.0f, ty + 5.5f, 3929.0f}, {0.12f, 0.2f, 0.32f}, int(Material::Plain),
+        solid({4172.0f, ty + 1.2f, 3926.0f}, {4208.0f, ty + 5.5f, 3929.0f}, {0.12f, 0.2f, 0.32f}, int(Material::Plain),
               -1);
-        solid({3824.0f, ty + 2.4f, 3925.8f}, {3856.0f, ty + 4.4f, 3926.0f}, {1.3f, 1.3f, 1.25f},
+        solid({4174.0f, ty + 2.4f, 3929.0f}, {4206.0f, ty + 4.4f, 3929.2f}, {1.3f, 1.3f, 1.25f},
               int(Material::Emissive), -1, Detail | NoCollide | Emissive);
+        // Overhead direction gantry before the terminals split.
+        for (float z : {z0 - 2.5f, z1 + 2.5f})
+            post({3850.0f, z}, ty, ty + 7.5f, 0.2f, kGalv);
+        solid({3849.6f, ty + 6.4f, z0 - 2.5f}, {3850.4f, ty + 7.6f, z1 + 2.5f}, kGalv, int(Material::Metal), -1);
+        solid({3849.2f, ty + 5.4f, z0 + 0.5f}, {3849.6f, ty + 7.4f, 3949.0f}, {0.05f, 0.35f, 0.15f},
+              int(Material::Plain), -1, Detail);
+        solid({3849.2f, ty + 5.4f, 3951.0f}, {3849.6f, ty + 7.4f, z1 - 0.5f}, {0.05f, 0.35f, 0.15f},
+              int(Material::Plain), -1, Detail);
+    }
+    // ---- the people mover: an elevated guideway along the road's median,
+    // linking Terminal 1, the garage and Terminal 2 (which it enters at its
+    // upper level), with a two-car train standing at the garage station.
+    {
+        const float gy = ty + 11.0f, gz0 = 3946.0f, gz1 = 3954.0f, gx0 = 2600.0f, gx1 = 3120.0f;
+        solid({gx0, gy, gz0}, {gx1, gy + 1.6f, gz1}, {0.86f, 0.86f, 0.85f}, int(Material::Concrete), sf.concrete);
+        for (float z : {gz0 + 0.1f, gz1 - 0.5f}) // parapets
+            solid({gx0, gy + 1.6f, z}, {gx1, gy + 2.6f, z + 0.4f}, {0.86f, 0.86f, 0.85f}, int(Material::Concrete),
+                  sf.concrete, Detail);
+        solid({gx0, gy + 1.6f, 3949.8f}, {gx1, gy + 2.0f, 3950.2f}, kSteel, int(Material::Metal), -1, Detail); // guide beam
+        for (float x = 2666.0f; x < gx1 - 10.0f; x += 36.0f) {
+            for (float z : {3939.0f, 3961.0f})
+                solid({x - 0.6f, ty, z - 0.6f}, {x + 0.6f, gy - 0.9f, z + 0.6f}, {0.84f, 0.84f, 0.83f},
+                      int(Material::Concrete), sf.concrete);
+            solid({x - 0.8f, gy - 0.9f, 3938.2f}, {x + 0.8f, gy, 3961.8f}, {0.84f, 0.84f, 0.83f},
+                  int(Material::Concrete), sf.concrete);
+        }
+        // Stations: glass boxes on the guideway with a lit name band.
+        for (float sx : {2625.0f, 2765.0f, 3090.0f}) {
+            solid({sx - 25.0f, gy + 1.6f, 3943.0f}, {sx + 25.0f, gy + 6.4f, 3943.4f}, kGlass, int(Material::Glass), -1);
+            solid({sx - 25.0f, gy + 1.6f, 3956.6f}, {sx + 25.0f, gy + 6.4f, 3957.0f}, kGlass, int(Material::Glass), -1);
+            solid({sx - 26.0f, gy + 6.4f, 3942.0f}, {sx + 26.0f, gy + 7.0f, 3958.0f}, {0.93f, 0.93f, 0.92f},
+                  int(Material::Metal), sf.metal);
+            solid({sx - 25.0f, gy, 3942.0f}, {sx + 25.0f, gy + 1.6f, 3946.0f}, {0.8f, 0.8f, 0.79f},
+                  int(Material::Concrete), sf.concrete); // platform widening
+            solid({sx - 10.0f, gy + 5.2f, 3942.9f}, {sx + 10.0f, gy + 6.0f, 3943.0f}, {1.3f, 1.3f, 1.25f},
+                  int(Material::Emissive), -1, Detail | NoCollide | Emissive);
+        }
+        for (int c = 0; c < 2; ++c) {
+            const float x0 = 2742.0f + 12.5f * float(c), x1 = x0 + 12.0f;
+            solid({x0, gy + 2.0f, 3947.2f}, {x1, gy + 5.4f, 3952.8f}, {0.9f, 0.9f, 0.9f}, int(Material::Metal),
+                  sf.metal);
+            for (float z : {3947.15f, 3952.8f})
+                solid({x0 + 1.0f, gy + 3.4f, z}, {x1 - 1.0f, gy + 4.7f, z + 0.05f}, {0.9f, 0.95f, 1.0f},
+                      int(Material::Emissive), -1, Detail | NoCollide | Emissive);
+        }
     }
     // ---- cargo sheds (two big boxes with dock doors) on the cargo apron's south side
     for (int k = 0; k < 2; ++k) {
@@ -620,53 +775,65 @@ void Airport::layout(const World& world)
         solid({x0 + 20.0f, ty + 11.0f, z0 - 0.2f}, {x0 + 120.0f, ty + 13.0f, z0}, {0.1f, 0.25f, 0.5f},
               int(Material::Plain), -1, Detail | NoCollide);
     }
-    // ---- maintenance hangars: big doors toward the taxiways, curved-roof look (stepped)
+    // ---- maintenance hangars on the east strip: two rows of two either side
+    // of the access road, big doors onto taxiway A (north row) and B (south
+    // row), curved-roof look (stepped), workshops on the back.
     for (int row = 0; row < 2; ++row)
-        for (int k = 0; k < 3; ++k) {
-            const float x0 = 3160.0f + 180.0f * float(k), x1 = x0 + 160.0f;
-            const float z0 = row == 0 ? 3800.0f : 4000.0f, z1 = z0 + 100.0f;
+        for (int k = 0; k < 2; ++k) {
+            const float x0 = 3955.0f + 150.0f * float(k), x1 = x0 + 140.0f;
+            const float z0 = row == 0 ? 3740.0f : 4010.0f, z1 = z0 + 160.0f;
+            const float out = row == 0 ? -1.0f : 1.0f;
             const float doorZ = row == 0 ? z0 : z1;
-            m_hangars.push_back({{(x0 + x1) * 0.5f, doorZ}, x1 - x0 - 12.0f, 21.0f, {0.0f, row == 0 ? -1.0f : 1.0f}});
+            m_hangars.push_back({{(x0 + x1) * 0.5f, doorZ}, x1 - x0 - 12.0f, 21.0f, {0.0f, out}});
             solid({x0, ty, z0}, {x1, ty + 24.0f, z1}, {0.86f, 0.87f, 0.88f}, int(Material::Metal), sf.metal);
-            // Stepped barrel roof.
-            for (int s = 0; s < 4; ++s) {
-                const float in = 10.0f + 12.0f * float(s);
-                solid({x0, ty + 24.0f + 1.6f * float(s), z0 + in - 10.0f}, {x1, ty + 25.6f + 1.6f * float(s), z1 - in + 10.0f},
+            // Stepped barrel roof (its ridge runs across, door to back).
+            for (int st = 0; st < 4; ++st) {
+                const float in = 10.0f + 12.0f * float(st);
+                solid({x0 + in - 10.0f, ty + 24.0f + 1.6f * float(st), z0}, {x1 - in + 10.0f, ty + 25.6f + 1.6f * float(st), z1},
                       {0.8f, 0.81f, 0.82f}, int(Material::Metal), sf.metal);
             }
-            // Door: big grey leaves, the gap between them, the door track.
-            solid({x0 + 6.0f, ty, std::min(doorZ, doorZ + (row == 0 ? -0.3f : 0.3f))},
-                  {x1 - 6.0f, ty + 21.0f, std::max(doorZ, doorZ + (row == 0 ? -0.3f : 0.3f))}, {0.5f, 0.53f, 0.56f},
-                  int(Material::Metal), -1, NoCollide);
-            for (float x = x0 + 6.0f + 18.5f; x < x1 - 6.0f; x += 18.5f)
-                solid({x - 0.1f, ty, std::min(doorZ, doorZ + (row == 0 ? -0.35f : 0.35f))},
-                      {x + 0.1f, ty + 21.0f, std::max(doorZ, doorZ + (row == 0 ? -0.35f : 0.35f))}, {0.2f, 0.2f, 0.22f},
+            // Door: big grey leaves, the gaps between them, the door track.
+            const float dz0 = std::min(doorZ, doorZ + out * 0.3f), dz1 = std::max(doorZ, doorZ + out * 0.3f);
+            solid({x0 + 6.0f, ty, dz0}, {x1 - 6.0f, ty + 21.0f, dz1}, {0.5f, 0.53f, 0.56f}, int(Material::Metal), -1,
+                  NoCollide);
+            for (float x = x0 + 6.0f + 16.0f; x < x1 - 6.0f; x += 16.0f)
+                solid({x - 0.1f, ty, std::min(doorZ, doorZ + out * 0.35f)},
+                      {x + 0.1f, ty + 21.0f, std::max(doorZ, doorZ + out * 0.35f)}, {0.2f, 0.2f, 0.22f},
                       int(Material::Plain), -1, Detail | NoCollide);
+            stripe({x0 + 4.0f, doorZ + out * 0.6f}, {x1 - 4.0f, doorZ + out * 0.6f}, 0.3f, kSteel, kApronY + kPaint,
+                   Detail); // the door track in the apron
+            // A hangar number in big lit figures above the door.
+            solid({x0 + 50.0f, ty + 21.6f, std::min(doorZ, doorZ + out * 0.4f)},
+                  {x1 - 50.0f, ty + 23.4f, std::max(doorZ, doorZ + out * 0.4f)}, {1.3f, 1.3f, 1.25f},
+                  int(Material::Emissive), -1, Detail | NoCollide | Emissive);
             // Lean-to workshops on the back.
             const float backZ = row == 0 ? z1 : z0;
-            solid({x0 + 20.0f, ty, std::min(backZ, backZ + (row == 0 ? 18.0f : -18.0f))},
-                  {x1 - 20.0f, ty + 8.0f, std::max(backZ, backZ + (row == 0 ? 18.0f : -18.0f))}, kWallGrey,
-                  int(Material::Concrete), sf.concreteWall);
+            solid({x0 + 20.0f, ty, std::min(backZ, backZ - out * 18.0f)},
+                  {x1 - 20.0f, ty + 8.0f, std::max(backZ, backZ - out * 18.0f)}, kWallGrey, int(Material::Concrete),
+                  sf.concreteWall);
         }
-    // ---- ARFF fire station midfield between runway 09L and taxiway A
-    {
-        const glm::vec2 lo{2330.0f, 3600.0f}, hi{2420.0f, 3650.0f};
+    // ---- ARFF fire stations midfield: one between 09L and taxiway A, one
+    // between taxiway C and 09R, bay doors facing their runways.
+    auto arff = [&](glm::vec2 lo, glm::vec2 hi, float toRunway) {
+        const float doorZ = toRunway < 0.0f ? lo.y : hi.y;
         solid({lo.x, ty, lo.y}, {hi.x, ty + 9.0f, hi.y}, {0.82f, 0.32f, 0.26f}, int(Material::Concrete), sf.brickRed);
         solid({lo.x - 1.0f, ty + 9.0f, lo.y - 1.0f}, {hi.x + 1.0f, ty + 9.5f, hi.y + 1.0f}, {0.55f, 0.55f, 0.55f},
               int(Material::Concrete), sf.roofGravel);
         for (int d = 0; d < 4; ++d) { // bay doors facing the runway
             const float x = lo.x + 8.0f + 20.0f * float(d);
-            solid({x, ty, lo.y - 0.2f}, {x + 14.0f, ty + 6.5f, lo.y}, {0.85f, 0.85f, 0.83f}, int(Material::Metal), -1,
-                  NoCollide);
+            solid({x, ty, std::min(doorZ, doorZ + toRunway * 0.2f)}, {x + 14.0f, ty + 6.5f, std::max(doorZ, doorZ + toRunway * 0.2f)},
+                  {0.85f, 0.85f, 0.83f}, int(Material::Metal), -1, NoCollide);
         }
         // Watch room on top + a drill tower.
         solid({hi.x - 20.0f, ty + 9.5f, lo.y + 10.0f}, {hi.x - 4.0f, ty + 13.5f, hi.y - 10.0f}, kGlass,
               int(Material::Glass), -1);
         solid({lo.x - 14.0f, ty, lo.y + 10.0f}, {lo.x - 6.0f, ty + 18.0f, lo.y + 18.0f}, {0.7f, 0.68f, 0.64f},
               int(Material::Concrete), sf.concreteWall);
-        flat({lo.x - 5.0f, lo.y - 30.0f}, {hi.x + 5.0f, lo.y}, kApronY, kApronConcrete, int(Material::Concrete),
-             sf.concrete);
-    }
+        const float az0 = std::min(doorZ, doorZ + toRunway * 30.0f), az1 = std::max(doorZ, doorZ + toRunway * 30.0f);
+        flat({lo.x - 5.0f, az0}, {hi.x + 5.0f, az1}, kApronY, kApronConcrete, int(Material::Concrete), sf.concrete);
+    };
+    arff({2330.0f, 3600.0f}, {2420.0f, 3650.0f}, -1.0f);
+    arff({2480.0f, 4640.0f}, {2570.0f, 4690.0f}, 1.0f);
     // ---- fuel farm in the south-east corner: tanks in a bund, pipes to the apron
     {
         const glm::vec2 lo{3690.0f, 4450.0f}, hi{3880.0f, 4580.0f};
@@ -688,17 +855,29 @@ void Airport::layout(const World& world)
                       -1, Detail);
             }
         // Hydrant pipe rack running north to the apron.
-        for (float z = aprHi.y; z < lo.y; z += 12.0f) {
-            post({3650.0f, z}, ty, ty + 1.2f, 0.12f, kGalv);
+        // It dives under taxiway B and runway 09C's approach lights.
+        const float rx = 3800.0f;
+        auto buried = [&](float z) { return std::abs(z - kTwyZ[1]) < 28.0f || std::abs(z - kRwyZ[1]) < 22.0f; };
+        float runStart = aprHi.y;
+        for (float z = aprHi.y; z < lo.y + 20.0f; z += 6.0f) {
+            const bool b = buried(z);
+            if (!b && int((z - aprHi.y) / 6.0f) % 2 == 0)
+                post({rx, z}, ty, ty + 1.2f, 0.12f, kGalv);
+            if (b || z + 6.0f >= lo.y + 20.0f) {
+                if (z > runStart + 1.0f)
+                    solid({rx - 0.4f, ty + 1.2f, runStart}, {rx + 0.4f, ty + 1.7f, b ? z : lo.y + 20.0f},
+                          {0.78f, 0.7f, 0.2f}, int(Material::Metal), -1, Detail);
+                runStart = z + 6.0f;
+            }
         }
-        solid({3649.6f, ty + 1.2f, aprHi.y}, {3650.4f, ty + 1.7f, lo.y + 20.0f}, {0.78f, 0.7f, 0.2f},
-              int(Material::Metal), -1, Detail);
     }
     // ---- helipad beside the tower: a concrete square, the white H in a
     // circle, a yellow perimeter, edge lights.
     {
-        const glm::vec2 c{3100.0f, 3780.0f};
+        const glm::vec2 c{3050.0f, 3765.0f};
         m_helipad = c;
+        flat({c.x - 9.0f, aprLo.y}, {c.x + 9.0f, c.y - 16.0f}, kApronY, kApronConcrete, int(Material::Concrete),
+             sf.concrete); // its path to taxiway A
         flat(c - glm::vec2(16.0f), c + glm::vec2(16.0f), kApronY + 0.01f, kApronConcrete, int(Material::Concrete), sf.concrete);
         const float py = kApronY + 0.01f + kPaint;
         // Circle (24 segments as quads).
@@ -719,24 +898,16 @@ void Airport::layout(const World& world)
             lamp(c + glm::vec2(std::cos(a), std::sin(a)) * 15.0f, {0.3f, 1.4f, 0.5f}, kApronY, 0.25f, 0.12f);
         }
     }
-    taxiGraph({1825.0f, 2075.0f, 2325.0f, 2575.0f});
+    taxiGraph({1825.0f, 2075.0f, 2325.0f, 2575.0f, 3100.0f, 3300.0f, 3500.0f, 3700.0f});
 
     // ---- perimeter fence: 2.4 m chain link (posts every 3 m, rails, barbed top)
     {
         const float in = 6.0f;
-        const glm::vec2 lo{kAirportX0 + in, kAirportZ0 + in}, hi{kAirportX1 - in, kAirportZ1 - in};
         auto run = [&](glm::vec2 a, glm::vec2 b) {
             const float len = glm::length(b - a);
             const glm::vec2 d = (b - a) / len;
-            const bool alongXRun = std::abs(d.x) > 0.5f;
             for (float s = 0.0f; s <= len; s += 3.0f) {
                 const glm::vec2 p = a + d * s;
-                // Gaps where the road comes in and where approach lights run out.
-                if (std::abs(p.y - 3950.0f) < 12.0f && p.x > kAirportX1 - in - 1.0f)
-                    continue;
-                if (!alongXRun && (std::abs(p.y - 3520.0f) < 45.0f || std::abs(p.y - 4380.0f) < 45.0f))
-                    continue; // the runways' ends: blast pads and approach lights run through
-
                 post(p, ty, ty + 2.4f, 0.04f, kGalv);
                 // Barbed arm.
                 solid({p.x - 0.03f, ty + 2.4f, p.y - 0.03f}, {p.x + 0.03f, ty + 2.85f, p.y + 0.03f}, kGalv,
@@ -757,20 +928,47 @@ void Airport::layout(const World& world)
             for (float y : {2.55f, 2.7f, 2.85f})
                 bar(y, y + 0.012f, 0.006f, kGalv, Detail | NoCollide);
         };
-        run({lo.x, lo.y}, {hi.x, lo.y});
-        run({lo.x, hi.y}, {hi.x, hi.y});
-        // West and east sides in pieces, open where the runways run out
-        // (and at the east gate).
-        run({lo.x, lo.y}, {lo.x, 3475.0f});
-        run({lo.x, 3565.0f}, {lo.x, 4335.0f});
-        run({lo.x, 4425.0f}, {lo.x, hi.y});
-        run({hi.x, lo.y}, {hi.x, 3475.0f});
-        run({hi.x, 3565.0f}, {hi.x, 3936.0f});
-        run({hi.x, 3964.0f}, {hi.x, 4335.0f});
-        run({hi.x, 4425.0f}, {hi.x, hi.y});
-        // Gate house.
-        solid({hi.x - 14.0f, ty, 3962.0f}, {hi.x - 8.0f, ty + 3.2f, 3968.0f}, kWallGrey, int(Material::Concrete),
+        // The pad is three boxes (Island.h kAirportBoxes); the fence follows
+        // their union 6 m in, open where runways run out through the ends
+        // (blast pads and approach lights) and at the east gate.
+        const AirportBox& A = kAirportBoxes[0];
+        const AirportBox& B = kAirportBoxes[1];
+        const AirportBox& C = kAirportBoxes[2];
+        const float north = A.z0 + in, west = A.x0 + in, south = C.z1 - in;
+        // A side along z at x, from z0 to z1, broken at each gap (centre, half width).
+        auto side = [&](float x, float z0, float z1, std::vector<glm::vec2> gaps) {
+            std::sort(gaps.begin(), gaps.end(), [](glm::vec2 p, glm::vec2 q) { return p.x < q.x; });
+            float z = z0;
+            for (glm::vec2 g : gaps) {
+                if (g.x + g.y < z0 || g.x - g.y > z1)
+                    continue;
+                if (g.x - g.y > z)
+                    run({x, z}, {x, g.x - g.y});
+                z = std::max(z, g.x + g.y);
+            }
+            if (z1 > z)
+                run({x, z}, {x, z1});
+        };
+        const float gap = 45.0f;
+        run({west, north}, {B.x1 - in, north});
+        side(B.x1 - in, north, B.z1 - in, {{kRwyZ[0], gap}, {3950.0f, 14.0f}});
+        run({B.x1 - in, B.z1 - in}, {A.x1 - in, B.z1 - in});
+        side(A.x1 - in, B.z1 - in, A.z1 - in, {{kRwyZ[1], gap}});
+        run({A.x1 - in, A.z1 - in}, {C.x1 - in, A.z1 - in});
+        side(C.x1 - in, A.z1 - in, south, {{kRwyZ[2], gap}});
+        run({C.x1 - in, south}, {west, south});
+        side(west, north, south, {{kRwyZ[0], gap}, {kRwyZ[1], gap}, {kRwyZ[2], gap}});
+        // Gate house by the east gate, its barrier arms.
+        const float ex = B.x1 - in;
+        solid({ex - 14.0f, ty, 3962.0f}, {ex - 8.0f, ty + 3.2f, 3968.0f}, kWallGrey, int(Material::Concrete),
               sf.plaster);
+        solid({ex - 15.0f, ty + 3.2f, 3961.0f}, {ex - 7.0f, ty + 3.6f, 3969.0f}, {0.85f, 0.85f, 0.84f},
+              int(Material::Metal), sf.metal);
+        for (float z : {3943.5f, 3956.5f}) {
+            post({ex - 3.0f, z}, ty, ty + 1.1f, 0.15f, {0.9f, 0.85f, 0.2f});
+            solid({ex - 3.1f, ty + 1.0f, std::min(z, 3950.0f)}, {ex - 2.9f, ty + 1.12f, std::max(z, 3950.0f)},
+                  kWhite, int(Material::Plain), -1, Detail | NoCollide);
+        }
     }
 }
 
@@ -804,28 +1002,44 @@ void Airport::taxiGraph(const std::vector<float>& laneXs)
         if (a != b)
             m_edges.push_back({a, b, name});
     };
-    const float zA = 3700.0f, zB = 4200.0f;
-    std::vector<float> onA = {950.0f, 1000.0f, 1650.0f, 3700.0f}, onB = {1000.0f, 1650.0f, 3650.0f};
-    // Exits: taxiway -> hold -> runway entry.
-    const float north[6] = {950.0f, 1500.0f, 2100.0f, 2700.0f, 3300.0f, 3700.0f};
-    const float south[5] = {1100.0f, 1700.0f, 2300.0f, 2900.0f, 3550.0f};
-    for (int k = 0; k < 6; ++k) {
-        const float x = north[k];
+    const float zA = kTwyZ[0], zB = kTwyZ[1], zC = kTwyZ[2];
+    std::vector<float> onA = {950.0f, 1000.0f, 1650.0f, 4200.0f}, onB = {1000.0f, 1650.0f, 4200.0f},
+                       onC = {1000.0f, 3300.0f};
+    // Exits: taxiway -> hold -> runway entry (and on across 09C to C).
+    for (int k = 0; k < 7; ++k) {
+        const float x = kNorthExits[k];
         onA.push_back(x);
-        const int t = node({x, zA}), h = node({x, 3595.0f}, TaxiNode::Hold, 0), r = node({x, 3520.0f}, TaxiNode::RunwayEntry, 0);
+        const int t = node({x, zA}), h = node({x, kRwyZ[0] + kHoldOff}, TaxiNode::Hold, 0),
+                  r = node({x, kRwyZ[0]}, TaxiNode::RunwayEntry, 0);
         edge(t, h, "A" + std::to_string(k + 1));
         edge(h, r, "A" + std::to_string(k + 1));
     }
     for (int k = 0; k < 5; ++k) {
-        const float x = south[k];
+        const float x = kMidExits[k];
+        const std::string name = "B" + std::to_string(k + 1);
         onB.push_back(x);
-        const int t = node({x, zB}), h = node({x, 4305.0f}, TaxiNode::Hold, 1), r = node({x, 4380.0f}, TaxiNode::RunwayEntry, 1);
-        edge(t, h, "B" + std::to_string(k + 1));
-        edge(h, r, "B" + std::to_string(k + 1));
+        const int t = node({x, zB}), h = node({x, kRwyZ[1] - kHoldOff}, TaxiNode::Hold, 1),
+                  r = node({x, kRwyZ[1]}, TaxiNode::RunwayEntry, 1);
+        edge(t, h, name);
+        edge(h, r, name);
+        if (x < 3400.0f) {
+            onC.push_back(x);
+            const int h2 = node({x, kRwyZ[1] + kHoldOff}, TaxiNode::Hold, 1), t2 = node({x, zC});
+            edge(r, h2, name);
+            edge(h2, t2, name);
+        }
     }
-    // The two cross links.
+    for (int k = 0; k < 5; ++k) {
+        const float x = kSouthExits[k];
+        onC.push_back(x);
+        const int t = node({x, zC}), h = node({x, kRwyZ[2] - kHoldOff}, TaxiNode::Hold, 2),
+                  r = node({x, kRwyZ[2]}, TaxiNode::RunwayEntry, 2);
+        edge(t, h, "C" + std::to_string(k + 1));
+        edge(h, r, "C" + std::to_string(k + 1));
+    }
+    // The two cross links between A and B.
     edge(node({1000.0f, zA}), node({1000.0f, zB}), "W");
-    edge(node({1650.0f, zA}), node({1650.0f, zB}), "C");
+    edge(node({1650.0f, zA}), node({1650.0f, zB}), "K");
     // Cargo apron: one stand area off A.
     onA.push_back(1380.0f);
     edge(node({1380.0f, zA}), node({1380.0f, 3900.0f}), "cargo");
@@ -838,15 +1052,13 @@ void Airport::taxiGraph(const std::vector<float>& laneXs)
     for (int g = 0; g < int(m_gates.size()); ++g) {
         const Gate& gt = m_gates[size_t(g)];
         const float sd = -gt.facing.x; // which side of its pier the gate is on
-        const glm::vec2 leadEnd = gt.stand + glm::vec2(sd * 50.0f, 0.0f);
-        // Its lane: the nearest lane on that side.
-        float lane = laneXs[0];
+        // Its lane: the nearest lane out on that side.
+        float lane = 1e9f;
         for (float x : laneXs)
-            if (std::abs(x - leadEnd.x) < std::abs(lane - leadEnd.x))
+            if ((x - gt.stand.x) * sd > 0.0f && std::abs(x - gt.stand.x) < std::abs(lane - gt.stand.x))
                 lane = x;
-        const int st = node(gt.stand, TaxiNode::Gate, g), le = node(leadEnd), ln = node({lane, gt.stand.y});
-        edge(st, le, "lead-in");
-        edge(le, ln, "lane");
+        const int st = node(gt.stand, TaxiNode::Gate, g), ln = node({lane, gt.stand.y});
+        edge(st, ln, "lead-in");
     }
     // Chain each lane's nodes along z (A to the north gates, B to the south ones).
     for (float x : laneXs) {
@@ -858,13 +1070,13 @@ void Airport::taxiGraph(const std::vector<float>& laneXs)
         std::sort(pts.begin(), pts.end());
         int prev = a;
         for (const auto& [z, i] : pts)
-            if (z < 3950.0f && i != a) {
+            if (z > zA + 1.0f && z < 3950.0f && i != a) {
                 edge(prev, i, "lane");
                 prev = i;
             }
         prev = b;
         for (auto it = pts.rbegin(); it != pts.rend(); ++it)
-            if (it->first > 3950.0f && it->second != b) {
+            if (it->first > 3950.0f && it->first < zB - 1.0f && it->second != b) {
                 edge(prev, it->second, "lane");
                 prev = it->second;
             }
@@ -880,13 +1092,14 @@ void Airport::taxiGraph(const std::vector<float>& laneXs)
     onA.push_back(m_helipad.x);
     edge(node(m_helipad, TaxiNode::Helipad), node({m_helipad.x, zA}), "apron");
     // Finally the taxiways themselves, node to node in order.
-    for (int t = 0; t < 2; ++t) {
-        std::vector<float>& xs = t == 0 ? onA : onB;
+    for (int t = 0; t < 3; ++t) {
+        std::vector<float>& xs = t == 0 ? onA : t == 1 ? onB : onC;
         std::sort(xs.begin(), xs.end());
         xs.erase(std::unique(xs.begin(), xs.end(), [](float a, float b) { return std::abs(a - b) < 1.0f; }), xs.end());
-        const float z = t == 0 ? zA : zB;
+        const float z = kTwyZ[t];
+        const char* name = t == 0 ? "A" : t == 1 ? "B" : "C";
         for (size_t i = 1; i < xs.size(); ++i)
-            edge(node({xs[i - 1], z}), node({xs[i], z}), t == 0 ? "A" : "B");
+            edge(node({xs[i - 1], z}), node({xs[i], z}), name);
     }
 }
 

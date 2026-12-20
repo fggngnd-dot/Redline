@@ -382,12 +382,18 @@ int main()
         // The swamp: a big wet area of sawgrass with open sloughs (below the
         // water line, so they hold water), tree islands and cypress domes,
         // mangroves along its coast, and the town dry in the middle of it.
-        int wet = 0, slough = 0, sloughWater = 0, hammock = 0, cypress = 0, mangrove = 0;
-        for (float z = 4800.0f; z < 9400.0f; z += 25.0f)
-            for (float x = -4400.0f; x < 5800.0f; x += 25.0f) {
+        int wet = 0, slough = 0, sloughWater = 0, hammock = 0, cypress = 0, mangrove = 0, keys = 0;
+        for (float z = 4600.0f; z < 10000.0f; z += 25.0f)
+            for (float x = -9900.0f; x < 5800.0f; x += 25.0f) {
                 const glm::vec2 p{x, z};
-                if (is.shoreDistance(p) < 0.0f)
+                if (is.shoreDistance(p) < 0.0f) {
+                    // The Thousand-ish Islands: mangrove keys standing out of
+                    // the bay off the south-west lobe, more than 400 m out.
+                    if (x < -5000.0f && is.shoreDistance(p) < -400.0f && is.heightAt(p) > kWaterLevel &&
+                        is.glades(p).mangrove > 0.5f)
+                        ++keys;
                     continue;
+                }
                 const Island::Glades g = is.glades(p);
                 if (g.wet < 0.5f)
                     continue;
@@ -403,7 +409,9 @@ int main()
         const double km2 = double(wet) * 25.0 * 25.0 / 1e6;
         std::printf("    %.1f km2 of glades: %d slough, %d hammock, %d cypress, %d mangrove samples\n", km2, slough,
                     hammock, cypress, mangrove);
-        check(km2 > 9.0, "the Neverglades are massive (km2 of swamp on land)", km2);
+        check(km2 > 18.0, "the Neverglades are vast (km2 of swamp on land)", km2);
+        check(double(keys) * 625.0 / 1e6 > 1.5, "the Thousand-ish Islands stretch off the lobe (km2 of mangrove keys)",
+              double(keys) * 625.0 / 1e6);
         check(slough > 0 && sloughWater > slough * 9 / 10, "the sloughs hold water (share below the water line)",
               slough ? double(sloughWater) / slough : 0.0);
         check(hammock > 50 && cypress > 10 && mangrove > 100, "tree islands, cypress domes and mangroves all show up",
@@ -414,9 +422,9 @@ int main()
                       "Pike's Landing stands dry in the glades (m above water)", is.heightAt(t.centre) - kWaterLevel);
         // The airport's pad is level fill, everywhere away from roads.
         float worst = 0.0f;
-        for (float z = kAirportZ0 + 5.0f; z < kAirportZ1; z += 20.0f)
-            for (float x = kAirportX0 + 5.0f; x < kAirportX1; x += 20.0f)
-                if (!world.roads().onCorridor({x, z}, 30.0f))
+        for (float z = 3305.0f; z < 4950.0f; z += 20.0f)
+            for (float x = 835.0f; x < 4250.0f; x += 20.0f)
+                if (airportPadDistance(x, z) < -5.0f && !world.roads().onCorridor({x, z}, 30.0f))
                     worst = std::max(worst, std::abs(is.heightAt({x, z}) - 0.6f));
         check(worst < 0.05f, "Kaskaw International's pad is level (worst metres off)", worst);
         int padBlocks = 0, otherBlocks = 0;
@@ -428,7 +436,7 @@ int main()
             }
         check(padBlocks > 600 && otherBlocks == 0, "every block on the pad is the airport's", padBlocks);
         const airport::Airport& kia = world.airport();
-        check(kia.runways().size() == 2 && kia.gates().size() == 36, "two runways and 36 gates", double(kia.gates().size()));
+        check(kia.runways().size() == 3 && kia.gates().size() == 60, "three runways and 60 gates", double(kia.gates().size()));
         // Every gate, hangar and runway entry reachable on the taxi graph.
         std::vector<int> seen(kia.taxiNodes().size(), 0);
         std::vector<int> todo{0};
@@ -447,7 +455,7 @@ int main()
         int unreached = 0;
         for (int v : seen)
             unreached += !v;
-        check(unreached == 0 && kia.holdPoints().size() == 11, "the taxi graph reaches every gate and runway", unreached);
+        check(unreached == 0 && kia.holdPoints().size() == 21, "the taxi graph reaches every gate and runway", unreached);
         int landmarks = 0;
         for (const coast::Feature& f : world.coast().features())
             landmarks += f.kind == coast::FeatureKind::AirboatDock || f.kind == coast::FeatureKind::LookoutTower ||
