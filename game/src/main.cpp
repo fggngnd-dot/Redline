@@ -2623,6 +2623,10 @@ int run(int argc, char** argv)
         };
         hooks.save = [&, slotAt](int row) { return saveToSlot(slotAt(row)); };
         hooks.load = [&, slotAt](int row) { return loadSlot(slotAt(row)); };
+        hooks.deleteSave = [&, slotAt](int row) {
+            saveWriter.flush(); // nothing half-written behind the delete
+            return sandbox::save::deleteSlot(slotAt(row));
+        };
         hooks.saveBlocked = saveBlockedWhy;
         hooks.newStory = [&] { newStory(); };
         hooks.continueSlot = [] {

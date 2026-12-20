@@ -49,6 +49,7 @@ struct GameHooks {
     std::function<std::vector<SaveSlotView>()> slots; // every slot, autosave first
     std::function<bool(int slot)> save;
     std::function<bool(int slot)> load;
+    std::function<bool(int slot)> deleteSave;         // the slot list's Delete (file and backup)
     std::function<std::string()> saveBlocked;         // why you can't save right now ("" = you can)
     std::function<void()> newStory;                   // from the opening mission
     std::function<int()> continueSlot;                // the newest save (-1: none)
@@ -177,6 +178,7 @@ private:
     std::vector<Entry> m_mainEntries, m_pauseEntries, m_confirmEntries, m_saveEntries;
     size_t m_mainSel = 1, m_pauseSel = 0, m_confirmSel = 1, m_saveSel = 0;
     size_t m_saveFirst = 0; // the save list's first row on screen (it scrolls)
+    std::vector<std::function<void()>> m_saveDelete; // per save row: asks to delete it (empty: can't)
     GameHooks m_hooks;
     bool m_saving = false;          // the saves screen: saving (or loading)
     Screen m_savesReturn = Screen::Pause;

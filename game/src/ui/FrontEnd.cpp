@@ -150,6 +150,7 @@ void FrontEnd::openSaves(bool saving)
     m_jobsList = false;
     m_savesReturn = m_screen == Screen::Confirm ? m_confirmReturn : m_screen;
     m_saveEntries.clear();
+    m_saveDelete.clear();
     const std::vector<SaveSlotView> slots = m_hooks.slots();
     for (size_t i = 0; i < slots.size(); ++i) {
         const SaveSlotView& v = slots[i];
@@ -186,6 +187,22 @@ void FrontEnd::openSaves(bool saving)
             };
         }
         m_saveEntries.push_back(std::move(e));
+        std::function<void()> del;
+        if (v.exists && m_hooks.deleteSave)
+            del = [this, slot, title = v.title] {
+                const size_t row = m_saveSel;
+                confirm("DELETE " + title + "?", "It's gone for good, backup and all.", [this, slot, row] {
+                    const Screen back = m_savesReturn;
+                    const bool ok = m_hooks.deleteSave(slot);
+                    toast(ok ? "SAVE DELETED" : "COULDN'T DELETE THAT SAVE");
+                    say(ok ? "Save deleted." : "Couldn't delete that save.", true);
+                    openSaves(m_saving);
+                    m_savesReturn = back;
+                    if (row < m_saveEntries.size() && m_saveEntries[row].enabled)
+                        m_saveSel = row;
+                });
+            };
+        m_saveDelete.push_back(std::move(del));
     }
     m_saveSel = 0;
     for (size_t i = 0; i < m_saveEntries.size(); ++i)
@@ -904,6 +921,12 @@ void FrontEnd::update(float dt)
         break;
     case Screen::Saves:
         updateMenu(in, m_saveEntries, m_saveSel);
+        if (!m_jobsList && m_screen == Screen::Saves && m_saveSel < m_saveDelete.size() && m_saveDelete[m_saveSel] &&
+            (m_window.rawPressed(in::key(Key::Delete)) || m_window.rawPressed(in::pad(in::PadX)))) {
+            m_sound.play(UiSound::Confirm);
+            m_saveDelete[m_saveSel]();
+            break;
+        }
         if (in.back && m_screen == Screen::Saves) {
             m_sound.play(UiSound::Back);
             go(m_savesReturn);
@@ -1472,10 +1495,13 @@ void FrontEnd::drawSaves(redline::OverlayCanvas& c, glm::vec2 size, float s)
     if (m_saveFirst + shown < count)
         c.shadowedText(std::to_string(count - m_saveFirst - shown) + " MORE BELOW", {150.0f * s, 400.0f * s + rowH * float(shown) - 6.0f * s},
                        17.0f * s, theme::text(0.55f));
+    const bool canDelete = !m_jobsList && m_saveSel < m_saveDelete.size() && m_saveDelete[m_saveSel];
     if (m_in.usingPad)
-        drawFooter(c, size, s, {{"A", "Select"}, {"B", "Back"}});
+        drawFooter(c, size, s, canDelete ? std::vector<std::pair<std::string, std::string>>{{"A", "Select"}, {"X", "Delete"}, {"B", "Back"}}
+                                         : std::vector<std::pair<std::string, std::string>>{{"A", "Select"}, {"B", "Back"}});
     else
-        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Back"}});
+        drawFooter(c, size, s, canDelete ? std::vector<std::pair<std::string, std::string>>{{"ENTER", "Select"}, {"DEL", "Delete"}, {"ESC", "Back"}}
+                                         : std::vector<std::pair<std::string, std::string>>{{"ENTER", "Select"}, {"ESC", "Back"}});
 }
 
 void FrontEnd::draw(redline::Renderer& renderer, glm::ivec2 isize, bool hudDrawn)

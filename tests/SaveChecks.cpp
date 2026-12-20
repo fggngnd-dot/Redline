@@ -398,6 +398,11 @@ int main()
         check(slotTitle(autosaveSlot(1)) == "AUTOSAVE 2" && slotTitle(quickSlot()) == "QUICKSAVE" && slotTitle(manualSlot(12)) == "SLOT 12",
               "slot names");
         check(allSlots().size() == size_t(kAutosaves + 1 + kManualSlots), "16 rows in the list", double(allSlots().size()));
+        // Delete: the slot and its backup both go (else the backup would come back as the save).
+        check(deleteSlot(manualSlot(3)), "slot 3 deleted");
+        check(!fs::exists(slotFile(manualSlot(3))) && !fs::exists(backupFile(manualSlot(3))) && !loadSlotFile(manualSlot(3), ls),
+              "nothing of slot 3 is left to load");
+        check(!deleteSlot(manualSlot(3)), "deleting an empty slot says so");
 
         // The background writer: queued writes land in order; flush waits.
         {

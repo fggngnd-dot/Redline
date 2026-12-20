@@ -73,6 +73,8 @@ bool readFileText(const std::string& path, std::string& out);
 bool writeFileSafely(const std::string& path, const std::string& text, std::string* why = nullptr);
 // The work of one save: autosave rotation or the .bak copy, then the safe write.
 bool commitSlot(SlotId slot, const std::string& text, std::string* why = nullptr);
+// Deletes a slot's file and its backup (the menu's Delete). True if anything was there.
+bool deleteSlot(SlotId slot);
 
 struct LoadedSave {
     Archive archive;

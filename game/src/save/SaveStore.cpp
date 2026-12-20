@@ -386,4 +386,14 @@ void SaveWriter::run()
     }
 }
 
+bool deleteSlot(SlotId slot)
+{
+    std::error_code ec;
+    bool any = std::filesystem::remove(slotFile(slot), ec);
+    const std::string bak = backupFile(slot);
+    if (!bak.empty())
+        any = std::filesystem::remove(bak, ec) || any;
+    return any;
+}
+
 } // namespace sandbox::save
