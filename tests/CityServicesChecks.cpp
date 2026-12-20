@@ -1313,6 +1313,10 @@ int main()
 
     std::printf("Snow Command plows and salts a street:\n");
     {
+        // The morning after a storm: hardly anyone out driving yet (a full street's traffic
+        // queued at a light can hold the plow below plowing speed for a whole face).
+        const int trafficWas = sim.traffic().maxCars;
+        sim.traffic().maxCars = 25;
         freshScene(sim);
         weather::WeatherSystem& wx = sim.weather();
         // A January morning after a storm: 15 cm down, ~2.5 inches packed on the streets, nobody round yet.
@@ -1387,6 +1391,7 @@ int main()
         wx.settleSnow(0.0f);
         wx.setDayOfYear(196.0f);
         wx.frozen = false;
+        sim.traffic().maxCars = trafficWas;
         run(sim, 2.0f);
     }
 
