@@ -44,6 +44,9 @@
 #include "destruction/HeroModels.h"
 #include "destruction/HeroSystem.h"
 #include "destruction/HeroView.h"
+#include "destruction/PropKnocks.h"
+#include "StreetProps.h"
+#include <redline/physics/PhysicsWorld.h>
 
 #include <redline/Textures.h>
 #include <filesystem>
@@ -1196,6 +1199,45 @@ int main()
         }
     }
 
+    // Storm hook (for the weather thread's tornadoes): wind over a house by EF scale.
+    {
+        std::printf("Wind:\n");
+        Simulation wx(world);
+        wx.trafficEnabled = false;
+        wx.pedestriansEnabled = false;
+        StructureSpec sp;
+        breakableBuilding(walkup.plan, walkup.l, kerb, &sp);
+        const glm::vec3 c{(sp.lo.x + sp.hi.x) * 0.5f, sp.baseY, (sp.lo.y + sp.hi.y) * 0.5f};
+        wx.dropPlayerAt(c.x, c.z - 60.0f, 0.0f);
+        for (int i = 0; i < 30; ++i)
+            wx.update(idle, Simulation::kStep);
+        DestructionSystem& wd = wx.destruction();
+        check(wd.windDamage(c + glm::vec3(30.0f, 0.0f, 0.0f), 40.0f, 33.0f) == 0 && wd.structures().empty(),
+              "an EF0 gust (33 m/s) brings no house down", double(wd.structures().size()));
+        const int woke = wd.windDamage(c + glm::vec3(30.0f, 0.0f, 0.0f), 40.0f, 55.0f);
+        check(woke >= 1, "an EF2 core (55 m/s) gets to work on the walk-up", double(woke));
+        check(wd.windDamage(c + glm::vec3(30.0f, 0.0f, 0.0f), 40.0f, 55.0f) == 0, "each house at most once every 2 s", 0.0);
+        for (int i = 0; i < 60 * 4; ++i)
+            wx.update(idle, Simulation::kStep);
+        float standing = 1.0f;
+        for (const LiveStructure& l : wd.structures())
+            if (l.structure->spec().id == walkup.l.seed)
+                standing = l.structure->standingFraction();
+        std::printf("    EF2 over the walk-up: %.0f%% still standing\n", standing * 100.0f);
+        check(standing < 0.97f && standing > 0.5f, "EF2 takes the roof off but leaves the walls", standing);
+        for (int k = 0; k < 4; ++k) {
+            wd.windDamage(c + glm::vec3(10.0f, 0.0f, 0.0f), 40.0f, 85.0f);
+            for (int i = 0; i < 60 * 3; ++i)
+                wx.update(idle, Simulation::kStep);
+        }
+        float after = 1.0f;
+        for (const LiveStructure& l : wd.structures())
+            if (l.structure->spec().id == walkup.l.seed)
+                after = l.structure->standingFraction();
+        std::printf("    then EF4 (85 m/s) for 12 s: %.0f%% still standing\n", after * 100.0f);
+        check(after < standing * 0.7f, "EF4 brings the walls down", after);
+    }
+
     // Windows on every building (GlassSystem).
     {
         std::printf("Glass:\n");
@@ -1294,6 +1336,96 @@ int main()
             check(big.brokenPanes() > broken * 4, "a car bomb blows out windows for blocks", double(big.brokenPanes()));
             // ~6 ms alone on the cloud CPU; shared CI runners run slower and in bursts, so this only catches a real stall.
             check(worst < 30.0, "without a stall (worst step under 30 ms, ~6 ms on an idle cloud CPU)", worst);
+            // One round through one window; a miss in front of the building; a car into the shop front.
+            GlassSystem shot(world);
+            const WindowPane& q = panes[panes.size() / 2];
+            const glm::vec3 qc = (q.corner[0] + q.corner[2]) * 0.5f;
+            const int one = shot.strike(qc - q.normal * 0.02f, 0.04f, qc + q.normal * 25.0f);
+            check(one == 1 && shot.brokenPanes() == 1, "a bullet through a window breaks that pane and no other", double(one));
+            check(shot.strike(qc + q.normal * 2.0f, 0.04f, qc + q.normal * 25.0f) == 0, "a round passing in front breaks nothing", 0.0);
+            check(shot.strike(qc - q.normal * 0.02f, 0.04f, qc) == 0, "a second round through the same hole breaks nothing new", 0.0);
+            size_t low = 0;
+            for (size_t i = 0; i < panes.size(); ++i)
+                if (std::min(panes[i].corner[0].y, panes[i].corner[3].y) < std::min(panes[low].corner[0].y, panes[low].corner[3].y))
+                    low = i;
+            const WindowPane& sf = panes[low];
+            const glm::vec3 bottom = (sf.corner[0] + sf.corner[1]) * 0.5f;
+            const float lowest = std::min(sf.corner[0].y, sf.corner[3].y) - kerb;
+            std::printf("    lowest pane %.2f m off the kerb\n", lowest);
+            if (lowest < 1.2f) {
+                const int car = shot.strike(glm::vec3(bottom.x, kerb + 0.9f, bottom.z) + sf.normal * 0.3f, 1.3f, bottom + sf.normal * 3.0f);
+                check(car >= 1, "a car into the shop front takes the glass out", double(car));
+            }
+        }
+    }
+
+    // Street furniture knocked over by cars (PropKnocks).
+    {
+        std::printf("Street furniture:\n");
+        StreetProp meter{}, lamp{};
+        bool haveMeter = false, haveLamp = false;
+        const int nb = w.blocksPerSide();
+        for (int r = 0; r < nb && !(haveMeter && haveLamp); ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 0 || bz < 0 || bx >= nb || bz >= nb)
+                        continue;
+                    std::vector<StreetProp> props;
+                    streetPropsForBlock(w, bx, bz, props);
+                    for (const StreetProp& p : props) {
+                        if (!haveMeter && p.kind == StreetPropKind::ParkingMeter) {
+                            meter = p;
+                            haveMeter = true;
+                        }
+                        if (!haveLamp && p.kind == StreetPropKind::Lamp) {
+                            lamp = p;
+                            haveLamp = true;
+                        }
+                    }
+                }
+        check(haveMeter && haveLamp, "parking meters and lamp posts line the streets", double(haveMeter + haveLamp));
+        if (haveMeter && haveLamp) {
+            redline::physics::PhysicsWorld physics;
+            PropKnocks knocks(world, physics);
+            auto car = [](const StreetProp& p, float speed) {
+                PropKnocker k;
+                k.rotation = glm::angleAxis(0.0f, glm::vec3(0, 1, 0)); // facing +z
+                k.position = p.position - glm::vec3(0.0f, 0.0f, 2.0f);  // its bumper on the post
+                k.velocity = {0.0f, 0.0f, speed};
+                return k;
+            };
+            knocks.step(1.0f / 60.0f, {car(meter, 1.5f)}, meter.position);
+            check(knocks.knocked().empty(), "nudged at walking pace, a meter stays put", double(knocks.knocked().size()));
+            knocks.step(1.0f / 60.0f, {car(meter, 6.0f)}, meter.position);
+            check(knocks.knocked().size() == 1 && streetPropKnocked(meter), "hit at 20 km/h, the meter snaps off its base", double(knocks.knocked().size()));
+            check(knocks.takeEvents().size() == 1, "...with a clang (an event for the sound)", 1.0);
+            check(knocks.takeCollisionRebuilds().empty(), "meters were never solid: no collision to rebuild", 0.0);
+            knocks.step(1.0f / 60.0f, {car(lamp, 6.0f)}, lamp.position);
+            check(!streetPropKnocked(lamp), "a lamp post stops a car at 20 km/h", 0.0);
+            knocks.step(1.0f / 60.0f, {car(lamp, 13.0f)}, lamp.position);
+            check(streetPropKnocked(lamp), "at 45 km/h the lamp post's breakaway base goes", 1.0);
+            check(knocks.takeCollisionRebuilds().size() == 1, "and its box leaves the chunk's collision", 1.0);
+            glm::vec3 lo, hi;
+            streetPropCollider(lamp, lo, hi);
+            const glm::vec3 from = knocks.knocked().back().position;
+            for (int i = 0; i < 60; ++i) {
+                physics.step(1.0f / 60.0f);
+                knocks.step(1.0f / 60.0f, {}, lamp.position);
+            }
+            const KnockedProp& thrown = knocks.knocked().back();
+            const float moved = glm::length(thrown.position - from);
+            const float tipped = glm::degrees(std::acos(std::clamp((thrown.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)));
+            std::printf("    the lamp post a second later: %.1f m on, tipped %.0f degrees\n", moved, tipped);
+            check(moved > 3.0f && tipped > 20.0f, "it's thrown on ahead of the car and topples", moved);
+            for (int i = 0; i < 60 * 31; ++i)
+                knocks.step(1.0f / 60.0f, {}, lamp.position);
+            check(thrown.body.IsInvalid(), "once it's done moving it gives up its body (lies there, drawn only)", 1.0);
+            knocks.step(PropKnocks::kPutBackAfter - 5.0f, {}, lamp.position + glm::vec3(1000.0f, 0.0f, 0.0f));
+            check(knocks.knocked().size() == 2, "not put back in under ten minutes", double(knocks.knocked().size()));
+            knocks.step(10.0f, {}, lamp.position + glm::vec3(1000.0f, 0.0f, 0.0f));
+            check(knocks.knocked().empty() && !streetPropKnocked(lamp) && !streetPropKnocked(meter),
+                  "out of sight long enough, the city puts them back", double(knocks.knocked().size()));
+            check(knocks.takeCollisionRebuilds().size() == 1, "the lamp post's collision comes back with it", 1.0);
         }
     }
 

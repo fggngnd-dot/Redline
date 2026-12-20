@@ -276,6 +276,11 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | city/glass_break | [window break glass shatter ext perspective trailer.wav](https://freesound.org/people/kyles/sounds/452666/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/glass_shards | [Shards of glass 2](https://freesound.org/people/cb9382/sounds/883996/) | cb9382 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/glass_shards | [Glass Shattering and Falling](https://freesound.org/people/221Beimesche/sounds/336425/) | 221Beimesche | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_knock | [Metal Pole Hit](https://freesound.org/people/Ev-Dawg/sounds/336000/) | Ev-Dawg | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_knock | [metal pole.wav](https://freesound.org/people/denalwa/sounds/57918/) | denalwa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_knock | [Metal Hit 2](https://freesound.org/people/dslrguide/sounds/321482/) | dslrguide | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_clatter | [CrashingMetalObjects.wav](https://freesound.org/people/Sclolex/sounds/178202/) | Sclolex | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/hydrant_gush | [WATRFlow_ Fire Hydrant Flushing to street MS RAW 01.wav](https://freesound.org/people/jdr3productions/sounds/637125/) | jdr3productions | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/lock | [Small_Flashlight_Click_on_01.wav](https://freesound.org/people/Rudmer_Rotteveel/sounds/457458/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/notify_bell | [ding2.wav](https://freesound.org/people/MashedTatoes2/sounds/515643/) | MashedTatoes2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/notify_ding | [ding.wav](https://freesound.org/people/Daphne_in_Wonderland/sounds/127149/) | Daphne_in_Wonderland | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

@@ -1837,8 +1837,8 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
     MeshBuilder boxes;
     for (const StreetProp& p : props) {
         glm::vec3 lo, hi;
-        if (!streetPropCollider(p, lo, hi))
-            continue;
+        if (!streetPropCollider(p, lo, hi) || streetPropKnocked(p))
+            continue; // (knocked over: a loose body now, see destruction/PropKnocks)
         bool crushed = false;
         for (const glm::vec4& f : fallen)
             crushed = crushed || (hi.x > f.x && lo.x < f.z && hi.z > f.y && lo.z < f.w);
