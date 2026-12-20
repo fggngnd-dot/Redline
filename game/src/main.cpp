@@ -374,6 +374,10 @@ bool writeRadioDemo(const std::string& path)
 //   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
+//   --occupied-car M           a car of model M at the kerb by the start with people sitting in it
+//   --doors-open F             ... with its doors held open F (0..1)
+//   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
+//   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
 //   --brake-at N               stamp on the brakes from frame N
@@ -595,6 +599,11 @@ struct Options {
     int textureSize = 2048;
     bool runtimeBody = false;
     int drive = -1;
+    int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
+    int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
+    float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1)
+    float carDirt = -1.0f;  // --car-dirt F: that car's road grime (0 clean .. 1 filthy)
+    bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
     float throttle = 0.0f;
     float steer = 0.0f;
     long brakeAt = -1;
@@ -834,6 +843,7 @@ struct Options {
     std::string settingsFile;
     std::string writeHandling; // --write-handling FILE: every car's built-in handling as a handling file, then quit
     std::string writePopulation; // --write-population FILE: the built-in population table as a file, then quit
+    std::string exportCarDesigns; // --export-car-designs DIR: every everyday car's measurements (tools/cars), then quit
     int greetAt = -1;            // --greet-at N: say hello to the person in front at frame N (screenshots)
     bool greetNeedle = false;    // --needle-at N: needle them instead
     std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
@@ -906,6 +916,18 @@ Options parseOptions(int argc, char** argv)
             o.textureSize = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--drive") && i + 1 < argc) {
             o.drive = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--doors-open") && i + 1 < argc) {
+            o.doorsOpen = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--car-dirt") && i + 1 < argc) {
+            o.carDirt = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--scissor-doors")) {
+            o.scissorDoors = true;
+        } else if (!std::strcmp(argv[i], "--occupied-car") && i + 1 < argc) {
+            o.occupiedCar = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--semi") && i + 1 < argc) {
+            // A semi: the tractor with trailer K (0 dry van, 1 tanker, 2 flatbed), the player at the wheel.
+            o.semi = int(std::strtol(argv[++i], nullptr, 10));
+            o.drive = sandbox::carModelWithLivery(sandbox::Livery::SemiTractor);
         } else if (!std::strcmp(argv[i], "--throttle") && i + 1 < argc) {
             o.throttle = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--steer") && i + 1 < argc) {
@@ -1501,6 +1523,8 @@ Options parseOptions(int argc, char** argv)
             o.writeHandling = argv[++i];
         } else if (!std::strcmp(argv[i], "--write-population") && i + 1 < argc) {
             o.writePopulation = argv[++i];
+        } else if (!std::strcmp(argv[i], "--export-car-designs") && i + 1 < argc) {
+            o.exportCarDesigns = argv[++i];
         } else if (!std::strcmp(argv[i], "--greet-at") && i + 1 < argc) {
             o.greetAt = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--needle-at") && i + 1 < argc) {
@@ -1596,6 +1620,7 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
 constexpr float kFarDetailRange = 2000.0f;
 // Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
 constexpr float kCarDetailDistance = 32.0f;
+constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
 // The skyline takes over from the streamed buildings here: any point nearer
 // than kFarDetailRange is always inside a loaded chunk.
 constexpr float kSkylineFrom = kFarDetailRange - 40.0f;
@@ -1618,6 +1643,13 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w)
     s.unloadMargin = 80.0f;
     s.uploadBudgetMs = 2.0f;
     return s;
+}
+
+// The catalogue's trailer for a pick (0 dry van, 1 tanker, 2 flatbed).
+int semiTrailerModel(int pick)
+{
+    const sandbox::Livery kinds[] = {sandbox::Livery::DryVan, sandbox::Livery::Tanker, sandbox::Livery::Flatbed};
+    return sandbox::carModelWithLivery(kinds[std::clamp(pick, 0, 2)]);
 }
 
 // A spot in the right-hand lane of the road beside `near`, and the way traffic goes there.
@@ -1670,6 +1702,24 @@ int run(int argc, char** argv)
         std::fwrite(text.data(), 1, text.size(), f);
         std::fclose(f);
         std::printf("Wrote %s (%zu cars)\n", opt.writeHandling.c_str(), models.size());
+        return 0;
+    }
+    if (!opt.exportCarDesigns.empty()) {
+        // Every everyday car's measurements for the Blender car builder (tools/cars/build_car.py).
+        int n = 0;
+        for (const sandbox::CarDesign& d : sandbox::carCatalogue()) {
+            if (d.livery != sandbox::Livery::None)
+                continue;
+            const std::string path = opt.exportCarDesigns + "/" + sandbox::carSlug(d) + ".json";
+            std::FILE* f = std::fopen(path.c_str(), "wb");
+            if (!f)
+                return 1;
+            const std::string text = sandbox::carDesignJson(d);
+            std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+            ++n;
+        }
+        std::printf("Wrote %d car designs to %s\n", n, opt.exportCarDesigns.c_str());
         return 0;
     }
     if (!opt.writePopulation.empty()) {
@@ -2181,6 +2231,7 @@ int run(int argc, char** argv)
     // its own paint colour), plus a private copy for each dented car.
     struct CarMeshes {
         std::unique_ptr<redline::Mesh> body, bodyFar, glass, wheel, wheelFar, caliper;
+        std::unique_ptr<redline::Mesh> bodyMid; // Blender-built cars: the lighter near body past kCarMidDistance
         std::unique_ptr<redline::Mesh> wheelRim, wheelRimFar, tyreFlat, tyreFlatFar; // hurt tyres (vehicle V1)
     };
     std::vector<CarMeshes> carMeshes;
@@ -2191,6 +2242,8 @@ int run(int argc, char** argv)
             CarMeshes cm;
             cm.body = std::make_unique<redline::Mesh>(m.body);
             cm.bodyFar = std::make_unique<redline::Mesh>(m.bodyFar);
+            if (!m.bodyMid.empty())
+                cm.bodyMid = std::make_unique<redline::Mesh>(m.bodyMid);
             cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
             cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
             cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
@@ -2534,6 +2587,9 @@ int run(int argc, char** argv)
     dashCamera.nearPlane = 0.08f;
     bool patrolsOn = true;
     // Crashed cars: bent bodies, swinging and fallen-off panels, smoke, fuel (vehicles/softbody).
+    if (opt.scissorDoors) // (drawing only: the models' doors swing up instead of out)
+        for (const sandbox::CarModelData& m : sim.carModels())
+            const_cast<sandbox::CarModelData&>(m).scissorDoors = true;
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
     std::vector<const redline::Mesh*> debrisWheels;
     for (const CarMeshes& cm : carMeshes)
@@ -2710,6 +2766,7 @@ int run(int argc, char** argv)
         std::vector<float> frames;
     } bench;
     sandbox::ui::TitleScene benchPath(*world.world);
+    int devTrailerPick = 0;
     int devCarModel = 0, devSpecies = 0, devTownPick = 0, devLandmarkPick = 0, devPoiPick = 0;
     // Helpers the dev menu's buttons call later (so they outlive the block that registers them).
     auto playerAhead = [&](float d) {
@@ -2911,8 +2968,27 @@ int run(int argc, char** argv)
             dev.addChoice("SPAWN", "Car", "", cars, [&] { return devCarModel; }, [&](int v) { devCarModel = v; });
             dev.addButton("SPAWN", "Spawn it in front of me", "", [&, cars] {
                 const glm::vec3 at = playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f);
-                sim.cars().spawn(devCarModel % int(sim.carModels().size()), uint32_t(std::rand()), at, sim.player().yaw() + 1.5708f);
+                const int model = devCarModel % int(sim.carModels().size());
+                if (sim.carModels()[size_t(model)].tractor) // a tractor comes with a trailer on
+                    sim.spawnRig(model, semiTrailerModel(devTrailerPick), uint32_t(std::rand()), playerAhead(14.0f), sim.player().yaw() + 1.5708f);
+                else
+                    sim.cars().spawn(model, uint32_t(std::rand()), at, sim.player().yaw() + 1.5708f);
                 frontEnd.dev().notify("Spawned a " + cars[size_t(devCarModel) % cars.size()]);
+            });
+            dev.addChoice("SPAWN", "Semi's trailer", "What a tractor pulls when it's spawned.", {"53 ft dry van", "Fuel tanker (part full)", "Flatbed (lumber)"},
+                          [&] { return devTrailerPick; }, [&](int v) { devTrailerPick = v; });
+            dev.addButton("SPAWN", "Drive a semi from here", "A tractor and the trailer above, in the nearest lane.", [&] {
+                float yaw = 0.0f;
+                const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
+                sim.spawnPlayerInRig(sandbox::carModelWithLivery(sandbox::Livery::SemiTractor), semiTrailerModel(devTrailerPick), at, yaw);
+                flying = false;
+            });
+            dev.addButton("SPAWN", "Drop the trailer", "Pulls the fifth wheel's release: the trailer stands on its landing gear.", [&] {
+                const sandbox::Car* pc = sim.playerCar();
+                if (sandbox::Car* c = pc ? sim.cars().byId(pc->id) : nullptr; c && c->hitch) {
+                    sim.cars().uncouple(*c);
+                    frontEnd.dev().notify("Trailer dropped");
+                }
             });
             dev.addButton("SPAWN", "Put me in it, on the road", "Drops you at the wheel in the nearest lane.", [&] {
                 float yaw = 0.0f;
@@ -3899,10 +3975,34 @@ int run(int argc, char** argv)
             redline::log::warn("--boat: this map has no marina (no Navel Pier)");
         }
     }
+    if (opt.occupiedCar >= 0) {
+        // A car at the kerb with people sitting in it (a look at the people in the traffic).
+        float yaw = 0.0f;
+        const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
+        const int model = std::clamp(opt.occupiedCar, 0, int(sim.carModels().size()) - 1);
+        if (sandbox::Car* c = sim.cars().spawn(model, 7u, at, yaw)) {
+            c->someoneIn = true;
+            c->keep = true;
+            if (opt.carDirt >= 0.0f)
+                c->dirt = opt.carDirt;
+            if (opt.doorsOpen > 0.0f)
+                for (int k = 0; k < 4; ++k) {
+                    c->openDoor(k, 1e9f);
+                    c->door[size_t(k)] = opt.doorsOpen;
+                    c->doorTarget[size_t(k)] = opt.doorsOpen;
+                }
+            redline::log::info("--occupied-car: model " + std::to_string(model) + " at " + std::to_string(at.x) + " " +
+                               std::to_string(at.y) + " " + std::to_string(at.z) + " yaw " + std::to_string(yaw));
+        }
+    }
     if (opt.drive >= 0) {
         float yaw = 0.0f;
         const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
-        sim.spawnPlayerInCar(std::clamp(opt.drive, 0, int(sim.carModels().size()) - 1), at, yaw);
+        const int model = std::clamp(opt.drive, 0, int(sim.carModels().size()) - 1);
+        if (sim.carModels()[size_t(model)].tractor)
+            sim.spawnPlayerInRig(model, semiTrailerModel(opt.semi), at, yaw);
+        else
+            sim.spawnPlayerInCar(model, at, yaw);
         flying = false;
     }
     if (opt.showroom) {
@@ -6446,12 +6546,22 @@ int run(int argc, char** argv)
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
             const float dist = glm::length(pos - viewPos);
             const bool near = dist < kCarDetailDistance;
+            // The detailed wheel (tread blocks, lug nuts, split spokes, the caliper behind: ~35k triangles) only
+            // reads up close: past the mid distance the light wheel draws (the same outline and colours).
+            const bool wheelNear = dist < kCarMidDistance;
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {
-                instances.push_back({bodyOverride ? bodyOverride : (near ? cm.body : cm.bodyFar).get(), r, pos, params});
-                if (near && !bodyOverride)
-                    instances.back().shadowMesh = cm.bodyFar.get(); // far shadow cascades: the far model
+                const redline::Mesh* bodyMesh = (near ? cm.body : cm.bodyFar).get();
+                if (near && cm.bodyMid && dist > kCarMidDistance)
+                    bodyMesh = cm.bodyMid.get();
+                instances.push_back({bodyOverride ? bodyOverride : bodyMesh, r, pos, params});
+                if (near && !bodyOverride) {
+                    // A Blender-built body's near model carries the whole modelled cabin (~4x the triangles), all
+                    // of it inside the shell: the lighter mid model (same shell) casts its shadow in every cascade.
+                    instances.back().shadowMesh = (cm.bodyMid ? cm.bodyMid : cm.bodyFar).get();
+                    instances.back().shadowMeshEverywhere = cm.bodyMid != nullptr;
+                }
                 if (near && cm.glass)
                     instances.push_back({cm.glass.get(), r, pos, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)}); // see-through
             }
@@ -6521,6 +6631,24 @@ int run(int argc, char** argv)
                 }
                 const glm::quat flip = left ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));
                 const glm::quat spinQ = glm::angleAxis(left ? spin : -spin, glm::vec3(1, 0, 0));
+                // Semis (vehicle V2): a tractor's rear physics axle stands for its tandem (drawn as
+                // two axles), and the drive and trailer axles run twin tyres (duals).
+                const bool driveOrTrailer = md.trailer || (md.tractor && i >= 2);
+                const glm::vec3 axleOut = rot * glm::vec3(left ? 1.0f : -1.0f, 0.0f, 0.0f);
+                const glm::vec3 along = rot * glm::vec3(0.0f, 0.0f, 1.0f);
+                glm::vec3 spots[4];
+                int spotCount = 0;
+                for (int ax = 0; ax < ((md.tandemSpread > 0.0f && i >= 2) ? 2 : 1); ++ax) {
+                    const glm::vec3 axleAt = md.tandemSpread > 0.0f && i >= 2 ? wp + along * ((ax == 0 ? 0.5f : -0.5f) * md.tandemSpread) : wp;
+                    if (md.duals && driveOrTrailer) {
+                        spots[spotCount++] = axleAt + axleOut * 0.165f;
+                        spots[spotCount++] = axleAt - axleOut * 0.165f;
+                    } else {
+                        spots[spotCount++] = axleAt;
+                    }
+                }
+                for (int sp = 0; sp < spotCount; ++sp) {
+                const glm::vec3 wp = spots[sp];
                 // A hurt tyre (vehicle V1): flat, the folded tyre sits still under a
                 // spinning rim; once it has shredded away, only the rim is left.
                 using redline::physics::TyreCondition;
@@ -6529,7 +6657,7 @@ int run(int argc, char** argv)
                                   (tyre.condition == TyreCondition::Leaking && tyre.pressure < 0.6f);
                 const bool bare = tyre.condition == TyreCondition::Rim;
                 if ((down || bare) && cm.wheelRim) {
-                    instances.push_back({(near ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
+                    instances.push_back({(wheelNear ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
                     if (down && cm.tyreFlat) {
                         // The shredding tyre thins as its rubber goes.
                         glm::mat3 r = glm::mat3_cast(steering * flip);
@@ -6537,15 +6665,20 @@ int run(int argc, char** argv)
                             const float k = 1.0f - 0.35f * std::clamp(tyre.wear, 0.0f, 1.0f);
                             r = r * glm::mat3(glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, k, k)));
                         }
-                        instances.push_back({(near ? cm.tyreFlat : cm.tyreFlatFar).get(), r, wp});
+                        instances.push_back({(wheelNear ? cm.tyreFlat : cm.tyreFlatFar).get(), r, wp});
                     }
                 } else {
-                    instances.push_back({(near ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
-                    if (near)
+                    instances.push_back({(wheelNear ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
+                    if (wheelNear) {
+                        // The tread blocks, lug nuts and spokes (~35k triangles) don't show in a shadow: the far
+                        // wheel (same outline) casts it, in every cascade.
                         instances.back().shadowMesh = cm.wheelFar.get();
+                        instances.back().shadowMeshEverywhere = true;
+                    }
                 }
-                if (near)
+                if (wheelNear && sp == 0)
                     instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip), wp});
+                }
             }
         };
         {
@@ -6559,6 +6692,14 @@ int run(int argc, char** argv)
             int lights = c->headlights ? 1 : 0;
             if (c->driven && vs.braking) lights |= 2;
             if (c->driven && vs.reversing) lights |= 4;
+            if (c->driven || c->someoneIn) lights |= 4096; // the ignition's on: the dash displays light up
+            lights |= int(std::lround(c->dirt * 7.0f)) << 13; // road grime (bits 13-15)
+            if (c->isTrailer() && c->hitch->coupled())
+                if (const sandbox::Car* t = sim.cars().byId(c->hitch->tractor)) {
+                    // A trailer's lamps are wired to the tractor's (the 7-way plug).
+                    const auto& ts = t->vehicle->state();
+                    lights = (t->headlights ? 1 : 0) | (t->driven && ts.braking ? 2 : 0) | (t->driven && ts.reversing ? 4 : 0);
+                }
             const redline::Mesh* body = nullptr;
             // Burning or burnt out: the paint chars.
             float burnt = c->crash && c->crash->exploded ? 1.0f : 0.0f;
@@ -6570,7 +6711,7 @@ int run(int argc, char** argv)
                 params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
                                    burnt > 0.5f ? float(lights) : params.w);
             }
-            if (c->crash) {
+            if (c->crash || c->anyDoorOpen()) {
                 const float dist = glm::length(pos - viewPos);
                 bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < kCarDetailDistance, viewPos, float(sim.time()), instances);
                 drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);

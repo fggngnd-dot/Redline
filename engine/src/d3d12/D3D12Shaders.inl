@@ -1505,6 +1505,7 @@ LitOut LitPS(LitVSOut i)
     float metal = 0.0;
     float f0s = 0.04;
     float mirror = 0.0;      // 0..1: extra mirror-like reflection (glass, puddles)
+    float paintFlake = 0.0;  // car paint: how metallic its flake (glints in the sun, below)
     float3 emissive = 0.0;
     float texAO = 1.0;
     float3 gemBody = 0.0; // gems: body colour; zero for everything else
@@ -2040,6 +2041,18 @@ LitOut LitPS(LitVSOut i)
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        // Road grime (see the GL twin): uv.y where it collects, draw flags bits 13-15 how dirty.
+        float dirtLevel = (float)(((uint)(max(drawParams.w, 0.0) + 0.5) >> 13) & 7u) / 7.0;
+        if (dirtLevel > 0.0 && i.uv.y > 0.0) {
+            float n = valueNoise3(P * 5.0) * 0.6 + valueNoise3(P * 29.0) * 0.4; // dried splashes, blotchy
+            float dirt = smoothstep(0.25, 0.85, saturate(i.uv.y) * dirtLevel * (0.55 + 0.9 * n));
+            albedo = lerp(albedo, float3(0.2, 0.175, 0.14) * (0.8 + 0.4 * n), dirt * 0.9);
+            roughness = lerp(roughness, 0.82, dirt);
+            metal *= 1.0 - dirt;
+            mirror *= 1.0 - dirt;
+            flake *= 1.0 - dirt;
+        }
+        paintFlake = flake;
         textured = false;
     } else if (i.mat == MAT_BLOOD) {
         // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
@@ -2073,8 +2086,13 @@ LitOut LitPS(LitVSOut i)
             albedo = float3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = float3(1.0, 1.0, 1.0) * ((bits & 4u) ? 5.0 : 0.0);
-        } else {                   // indicator
+        } else if (i.uv.x < 3.5) { // indicator
             albedo = float3(0.8, 0.36, 0.02);
+        } else {                   // a dashboard display: black glass, lit while the ignition is on (flag 4096)
+            emissive = albedo * ((bits & 4096u) ? 2.2 : 0.0);
+            albedo = float3(0.006, 0.007, 0.008);
+            metal = 0.0;
+            roughness = 0.05;
         }
         textured = false;
     }
@@ -2275,6 +2293,16 @@ LitOut LitPS(LitVSOut i)
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         float3 spec = D_GGX(NdotH, min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
+        if (i.mat == MAT_PAINT && paintFlake > 0.0) {
+            // Metallic flake glints (see the GL twin).
+            float3 cell = floor(P * 1500.0);
+            float3 tilt = float3(hash12(cell.xy + cell.z * 0.37), hash12(cell.yz + 11.3), hash12(cell.zx + 5.1)) - 0.5;
+            float3 fn = normalize(N + tilt * 0.7);
+            float fade = saturate(1.0 - dist / 14.0);
+            float g = pow(saturate(dot(fn, H)), 900.0) * step(0.5, hash12(cell.xz * 1.7 + cell.y));
+            float3 fc = lerp(float3(1.0, 1.0, 1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02), 0.55);
+            spec += fc * (g * 0.7 * paintFlake * fade * saturate(NdotLraw));
+        }
         if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);

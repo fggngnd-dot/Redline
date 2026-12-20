@@ -7,11 +7,13 @@
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Vehicle/VehicleCollisionTester.h>
 #include <Jolt/Physics/Vehicle/WheeledVehicleController.h>
 
 #include <algorithm>
 #include <cmath>
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
 namespace redline::physics {
@@ -79,8 +81,36 @@ JPH::RefConst<JPH::Shape> makeBodyShape(const VehicleSettings& s)
                    .Create()
                    .Get();
     }
+    if (!s.extraBoxes.empty()) {
+        JPH::StaticCompoundShapeSettings compound;
+        compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), hull);
+        for (const auto& [centre, half] : s.extraBoxes)
+            compound.AddShape(toJolt(centre), JPH::Quat::sIdentity(),
+                              new JPH::BoxShape(toJolt(glm::max(half, glm::vec3(0.06f))), 0.05f));
+        auto r = compound.Create();
+        if (r.IsValid())
+            hull = r.Get();
+    }
     const JPH::Vec3 wanted(0.0f, s.centerOfMassHeight, s.axleCenter + s.centerOfMassForward);
     return JPH::OffsetCenterOfMassShapeSettings(wanted - hull->GetCenterOfMass(), hull).Create().Get();
+}
+
+// The suspension spring: rated by frequency against the body's own weight, or, when the wheel's
+// load is known (a trailer's tandem carries only part of its weight), a plain spring and damper for that.
+void setSpring(JPH::WheelSettingsWV& w, const VehicleSettings& s, bool front)
+{
+    const float hz = front ? s.frontSpringHz : s.rearSpringHz;
+    const float load = front ? s.frontWheelLoad : s.rearWheelLoad;
+    if (load > 0.0f) {
+        const float omega = 2.0f * kPi * hz;
+        w.mSuspensionSpring.mMode = JPH::ESpringMode::StiffnessAndDamping;
+        w.mSuspensionSpring.mStiffness = load * omega * omega;
+        w.mSuspensionSpring.mDamping = 2.0f * s.damping * load * omega;
+    } else {
+        w.mSuspensionSpring.mMode = JPH::ESpringMode::FrequencyAndDamping;
+        w.mSuspensionSpring.mFrequency = hz;
+        w.mSuspensionSpring.mDamping = s.damping;
+    }
 }
 
 } // namespace
@@ -126,14 +156,20 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         w->mWheelForward = JPH::Vec3(0, 0, 1);
         w->mSuspensionMinLength = minLength;
         w->mSuspensionMaxLength = maxLength;
-        w->mSuspensionSpring.mFrequency = hz;
-        w->mSuspensionSpring.mDamping = s.damping;
+        setSpring(*w, s, front);
+        if (!front && s.rearAirRide)
+            m_rearTarget = m_rearLevel = restLength;
         w->mRadius = s.wheelRadius;
         w->mWidth = s.wheelWidth;
-        w->mMaxSteerAngle = front ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
+        w->mMaxSteerAngle = front && !s.trailer ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
         w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f); // more braking up front, like real cars
-        w->mMaxHandBrakeTorque = front ? 0.0f : s.handbrakeTorque;
-        w->mInertia = 0.5f * 20.0f * s.wheelRadius * s.wheelRadius; // a ~20 kg wheel and tyre
+        w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque; // a trailer's spring brakes hold every axle
+        // A ~20 kg wheel and tyre on a car; a heavy truck's are far heavier (a 22.5 in steel wheel and
+        // tyre ~90 kg) whether or not its design says so: a car's light wheel under a 1,600 Nm diesel
+        // spins up faster than the 60 Hz solver can grip it back, and a 9.6 t plow sat in first,
+        // its rear wheels a blur, crawling (found by the winter thread).
+        const float wheelMass = std::max(s.wheelMass, s.mass / 120.0f);
+        w->mInertia = 0.5f * wheelMass * s.wheelRadius * s.wheelRadius;
         m_wheelSettings[size_t(i)] = w.GetPtr();
         m_wheelRest[size_t(i)] = toGlm(w->mPosition);
         m_fullRadius[size_t(i)] = s.wheelRadius;
@@ -143,13 +179,11 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip());
         vc.mWheels.push_back(JPH::Ref<JPH::WheelSettings>(w.GetPtr()));
     }
-    vc.mAntiRollBars.resize(2);
-    vc.mAntiRollBars[0].mLeftWheel = 0;
-    vc.mAntiRollBars[0].mRightWheel = 1;
-    vc.mAntiRollBars[0].mStiffness = s.antiRollStiffness;
-    vc.mAntiRollBars[1].mLeftWheel = 2;
-    vc.mAntiRollBars[1].mRightWheel = 3;
-    vc.mAntiRollBars[1].mStiffness = s.antiRollStiffness * 0.8f;
+    // No Jolt anti-roll bars: Jolt feeds a bar's push into the suspension constraint as a velocity
+    // bias, so its "N/m" acts scaled by the wheel's effective mass. On a heavy vehicle that's
+    // thousands of times too stiff and it over-corrects every step: the body rocks side to side
+    // each frame (a loaded trailer bounced itself off the road pulling away). The bars are
+    // applied as real forces instead, in applyAntiRollBars().
 
     // --- Engine, gearbox, differentials ---
     JPH::Ref<JPH::WheeledVehicleControllerSettings> cs = new JPH::WheeledVehicleControllerSettings;
@@ -174,7 +208,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     cs->mTransmission.mSwitchTime = s.shiftTime;
     cs->mTransmission.mClutchReleaseTime = 0.25f;
     cs->mTransmission.mSwitchLatency = 0.4f;
-    cs->mTransmission.mClutchStrength = 12.0f;
+    cs->mTransmission.mClutchStrength = s.clutchStrength > 0.0f ? s.clutchStrength : 12.0f;
     auto axle = [&](int l, int r, float share) {
         JPH::VehicleDifferentialSettings d;
         d.mLeftWheel = l;
@@ -184,7 +218,9 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         d.mEngineTorqueRatio = share;
         cs->mDifferentials.push_back(d);
     };
-    switch (s.drive) {
+    if (s.trailer) {
+        // Nothing drives a trailer's wheels: an idling engine with no differential to turn.
+    } else switch (s.drive) {
     case DriveLayout::FrontWheel: axle(0, 1, 1.0f); break;
     case DriveLayout::RearWheel: axle(2, 3, 1.0f); break;
     case DriveLayout::AllWheel:
@@ -200,16 +236,27 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     m_controller = static_cast<JPH::WheeledVehicleController*>(m_constraint->GetController());
     // Tyre grip per axle, and a handbrake that lets the rear step out (for drifts and handbrake turns).
     m_controller->SetTireMaxImpulseCallback([this](JPH::uint wheel, float& outLong, float& outLat, float suspension,
-                                                   float longFriction, float latFriction, float, float latSlip, float) {
+                                                   float longFriction, float latFriction, float longSlip, float latSlip, float) {
         const bool front = wheel < 2;
         float grip = front ? m_settings.frontGrip : m_settings.rearGrip;
         float lateral = 1.0f;
-        if (!front && m_controller->GetHandBrakeInput() > 0.0f)
-            lateral = 0.55f;
+        const bool abs = m_controller->GetBrakeInput() > 0.0f && m_controller->GetHandBrakeInput() == 0.0f;
+        // Locked: turning much slower than the road goes by (not spinning faster: wheelspin is left to Jolt's curves).
+        const float roadSpeed = std::abs(m_state.forwardSpeed);
+        const float rimSpeed = std::abs(m_constraint->GetWheel(wheel)->GetAngularVelocity()) * m_settings.wheelRadius;
+        if (!abs && longSlip > 0.5f && roadSpeed > 2.0f && rimSpeed < 0.5f * roadSpeed) {
+            // A locked (or nearly locked) wheel slides: its grip points against the way the contact
+            // patch slides over the road, which is mostly straight on (cos of the slip angle) and
+            // only a little sideways (sin). So it hardly holds the axle sideways at all: why a
+            // handbrake swings a car's tail out, and locked drive wheels let a trailer jackknife a tractor.
+            const float lock = std::clamp((longSlip - 0.5f) / 0.4f, 0.0f, 1.0f);
+            const float sliding = longFriction * std::sin(std::min(std::abs(latSlip), 1.5f)) / std::max(latFriction, 0.05f);
+            lateral = glm::mix(1.0f, std::clamp(sliding, 0.08f, 1.0f), lock);
+        }
         // Anti-lock brakes: under the foot brake the tyre is held near its
         // peak slip instead of skidding, so it keeps its best grip (Jolt
         // solves at 60 Hz, far too coarse to pulse the brakes for real).
-        if (m_controller->GetBrakeInput() > 0.0f && m_controller->GetHandBrakeInput() == 0.0f)
+        if (abs)
             longFriction = std::max(longFriction, m_peakLongitudinal);
         // A hurt tyre: the folded sidewall has hardly any cornering stiffness,
         // and a bare rim is metal skating on asphalt, until its edge bites.
@@ -249,7 +296,16 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     for (const JPH::VehicleDifferentialSettings& d : m_controller->GetDifferentials())
         m_baseDifferentials.push_back(d);
     m_constraint->SetCombineFriction([](JPH::uint, float&, float&, const JPH::Body&, const JPH::SubShapeID&) {});
-    m_tester = new JPH::VehicleCollisionTesterCastCylinder(Layers::Moving, 0.05f);
+    // Wheels find the road with a cast cylinder the shape of the tyre (they ride over kerbs and
+    // potholes, not through them). Heavy trucks use a sphere cast as wide as the tread: with
+    // their heavy wheels the cylinder cast now and then reports a contact above the axle and
+    // throws the truck in the air (found on the semis, vehicle V2).
+    if (s.wheelMass > 60.0f)
+        m_tester = new JPH::VehicleCollisionTesterCastSphere(Layers::Moving, 0.5f * s.wheelWidth);
+    else
+        m_tester = new JPH::VehicleCollisionTesterCastCylinder(Layers::Moving, 0.05f);
+    m_wheelFilter.self = m_body;
+    m_tester->SetBodyFilter(&m_wheelFilter);
     m_constraint->SetVehicleCollisionTester(m_tester);
     m_world.system().AddConstraint(m_constraint);
     m_world.system().AddStepListener(m_constraint);
@@ -559,6 +615,8 @@ void Vehicle::retune(const VehicleSettings& in)
     // What can't change on a live car keeps its old value.
     s.mass = m_settings.mass;
     s.hullPoints = m_settings.hullPoints;
+    s.extraBoxes = m_settings.extraBoxes;
+    s.bodyBoxes = m_settings.bodyBoxes;
     s.centerOfMassHeight = m_settings.centerOfMassHeight;
     s.centerOfMassForward = m_settings.centerOfMassForward;
     s.wheelbase = m_settings.wheelbase;
@@ -567,9 +625,17 @@ void Vehicle::retune(const VehicleSettings& in)
     s.rearTrack = m_settings.rearTrack;
     s.wheelRadius = m_settings.wheelRadius;
     s.wheelWidth = m_settings.wheelWidth;
+    s.wheelMass = m_settings.wheelMass;
     s.suspensionTravel = m_settings.suspensionTravel;
     s.rideHeight = m_settings.rideHeight;
     s.drive = m_settings.drive;
+    s.trailer = m_settings.trailer;
+    s.frontWheelLoad = m_settings.frontWheelLoad;
+    s.rearWheelLoad = m_settings.rearWheelLoad;
+    s.rearAirRide = m_settings.rearAirRide;
+    s.landingGearReach = m_settings.landingGearReach;
+    if (s.clutchStrength <= 0.0f)
+        s.clutchStrength = m_settings.clutchStrength;
     if (s.gearRatios.empty())
         s.gearRatios = m_settings.gearRatios;
     m_settings = s;
@@ -591,22 +657,16 @@ void Vehicle::retune(const VehicleSettings& in)
     t.mSwitchTime = s.shiftTime;
     for (JPH::VehicleDifferentialSettings& d : m_controller->GetDifferentials())
         d.mDifferentialRatio = s.finalDrive;
-    JPH::VehicleAntiRollBars& bars = m_constraint->GetAntiRollBars();
-    if (bars.size() >= 2) {
-        bars[0].mStiffness = s.antiRollStiffness;
-        bars[1].mStiffness = s.antiRollStiffness * 0.8f;
-    }
     for (int i = 0; i < 4; ++i) {
         JPH::WheelSettingsWV* w = m_wheelSettings[size_t(i)];
         if (!w)
             continue;
         const bool front = i < 2;
-        w->mSuspensionSpring.mFrequency = front ? s.frontSpringHz : s.rearSpringHz;
-        w->mSuspensionSpring.mDamping = s.damping;
-        w->mMaxSteerAngle = front ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
+        setSpring(*w, s, front);
+        w->mMaxSteerAngle = front && !s.trailer ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
         if (!m_detached[size_t(i)]) {
             w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f);
-            w->mMaxHandBrakeTorque = front ? 0.0f : s.handbrakeTorque;
+            w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque;
         }
         m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip());
         setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip());
@@ -651,7 +711,8 @@ void Vehicle::applyDrivetrain()
         t.Set(top, t.GetClutchFriction());
     // A cooked clutch slips: the engine flares, the car barely pulls.
     const bool noDrive = driveLost();
-    t.mClutchStrength = noDrive ? 0.001f : 12.0f * std::clamp(d.clutch, 0.05f, 1.0f);
+    const float clutch = m_settings.clutchStrength > 0.0f ? m_settings.clutchStrength : 12.0f;
+    t.mClutchStrength = noDrive ? 0.001f : clutch * std::clamp(d.clutch, 0.05f, 1.0f);
     // Broken shafts: only the axles still joined to the gearbox are driven
     // (their shares of the torque scaled back up to the whole of it).
     auto& diffs = m_controller->GetDifferentials();
@@ -662,7 +723,7 @@ void Vehicle::applyDrivetrain()
             diffs.push_back(base);
             share += base.mEngineTorqueRatio;
         }
-    if (diffs.empty())
+    if (diffs.empty() && !m_baseDifferentials.empty())
         diffs.push_back(m_baseDifferentials.front()); // nothing joined: the clutch above is open, the engine just revs
     else
         for (JPH::VehicleDifferentialSettings& df : diffs) {
@@ -671,8 +732,8 @@ void Vehicle::applyDrivetrain()
         }
     if (diffs.size() == 1)
         diffs.front().mEngineTorqueRatio = 1.0f;
-    // A bent rack: less lock either way.
-    for (int i = 0; i < 2; ++i)
+    // A bent rack: less lock either way (a trailer has none).
+    for (int i = 0; i < 2 && !m_settings.trailer; ++i)
         if (JPH::WheelSettingsWV* w = m_wheelSettings[size_t(i)])
             w->mMaxSteerAngle = m_settings.maxSteerDegrees * kPi / 180.0f * std::clamp(d.steering, 0.2f, 1.0f);
 }
@@ -709,6 +770,14 @@ void Vehicle::detachWheel(int wheel)
     m_world.bodies().ActivateBody(m_body);
 }
 
+void Vehicle::rollWheelsAt(float forwardSpeed)
+{
+    for (JPH::uint i = 0; i < m_constraint->GetWheels().size(); ++i) {
+        JPH::Wheel* w = m_constraint->GetWheel(i);
+        w->SetAngularVelocity(forwardSpeed / w->GetSettings()->mRadius);
+    }
+}
+
 void Vehicle::teleport(const glm::vec3& position, const glm::quat& rotation)
 {
     JPH::BodyInterface& bi = m_world.bodies();
@@ -717,12 +786,137 @@ void Vehicle::teleport(const glm::vec3& position, const glm::quat& rotation)
     afterPhysics();
 }
 
+void Vehicle::lowerLandingGear(bool down)
+{
+    if (down == m_gearDown || m_settings.landingGearReach <= 0.0f || m_settings.extraBoxes.empty())
+        return;
+    m_gearDown = down;
+    VehicleSettings s = m_settings;
+    if (down) { // the legs reach on down to the road (their top stays put)
+        auto& [centre, half] = s.extraBoxes[0];
+        centre.y -= 0.5f * m_settings.landingGearReach;
+        half.y += 0.5f * m_settings.landingGearReach;
+    }
+    m_world.bodies().SetShape(m_body, makeBodyShape(s), false, JPH::EActivation::Activate);
+}
+
+void Vehicle::applyAntiRollBars()
+{
+    // Each axle's bar twists by the difference in its two springs' lengths and pushes the
+    // compressed side's body corner up and pulls the other side's down by as much (N per m of
+    // difference). It can't pull more than a wheel carries: past that the light wheel lifts.
+    const float k[2] = {m_settings.antiRollStiffness, m_settings.antiRollStiffness * m_settings.rearAntiRollShare};
+    JPH::BodyInterface& bi = m_world.bodies();
+    const glm::vec3 up = m_state.rotation * glm::vec3(0, 1, 0);
+    const float dt = std::max(m_lastDt, 1e-4f);
+    bool pushed = false;
+    for (int axle = 0; axle < 2; ++axle) {
+        const int l = axle * 2, r = l + 1;
+        if (k[axle] <= 0.0f || m_detached[size_t(l)] || m_detached[size_t(r)] || !m_wheelSettings[size_t(l)] || !m_wheelSettings[size_t(r)])
+            continue;
+        const JPH::Wheel* wl = m_constraint->GetWheel(JPH::uint(l));
+        const JPH::Wheel* wr = m_constraint->GetWheel(JPH::uint(r));
+        if (!wl->HasContact() || !wr->HasContact())
+            continue; // one wheel in the air: the bar has nothing to push against
+        // + : the left spring is the shorter (more compressed) one.
+        // Below a couple of millimetres of difference the springs are only settling from step to step
+        // (straight-line braking, a flat road): the bar leaves that alone rather than chatter at it.
+        const float diff = wr->GetSuspensionLength() - wl->GetSuspensionLength();
+        float f = k[axle] * std::copysign(std::max(std::abs(diff) - 0.002f, 0.0f), diff);
+        const float lightLoad = (f > 0.0f ? wr : wl)->GetSuspensionLambda() / dt; // the extended side's spring force
+        f = std::clamp(f, -std::max(lightLoad, 0.0f), std::max(lightLoad, 0.0f));
+        if (std::abs(f) < 1.0f)
+            continue;
+        bi.AddForce(m_body, toJolt(up * f), JPH::RVec3(toJolt(m_wheels[size_t(l)].contactPoint)));
+        bi.AddForce(m_body, toJolt(-up * f), JPH::RVec3(toJolt(m_wheels[size_t(r)].contactPoint)));
+        pushed = true;
+    }
+    if (pushed)
+        bi.ActivateBody(m_body);
+}
+
+void Vehicle::levelAirRide(float dt)
+{
+    if (!m_settings.rearAirRide)
+        return;
+    // The levelling valve: watches the axle's average spring length through a slow filter (so it
+    // doesn't fight bumps or body roll), and lets air in or out of the bags to bring it back to the
+    // ride height. Quick for the first moments (a trailer just dropped on the fifth wheel).
+    m_levelClock += dt;
+    float sum = 0.0f;
+    int n = 0;
+    for (int i = 2; i < 4; ++i) {
+        const JPH::Wheel* w = m_constraint->GetWheel(JPH::uint(i));
+        if (w->HasContact()) {
+            sum += w->GetSuspensionLength();
+            ++n;
+        }
+    }
+    if (n == 0)
+        return;
+    const float now = sum / float(n);
+    // Slow on purpose: a valve that chased the springs' own bounce would pump it up (real ones
+    // have a few seconds' delay for the same reason).
+    const bool settling = m_levelClock < 3.0f;
+    const float tau = settling ? 0.5f : 2.0f;
+    m_rearLevel += (now - m_rearLevel) * std::min(dt / tau, 1.0f);
+    const float gain = settling ? 1.2f : 0.5f;      // preload per second per metre off
+    const float rate = settling ? 0.25f : 0.06f;    // the most the bags fill or dump per second
+    const float err = m_rearTarget - m_rearLevel;  // + : sitting too low, pump up
+    // A real valve has a dead band: within a few millimetres of ride height it leaves the bags
+    // alone (and so does this, which lets a parked rig go to sleep).
+    if (std::abs(err) < 0.004f)
+        return;
+    const float preload = std::clamp(m_rearPreload + std::clamp(err * gain, -rate, rate) * dt, 0.0f, 1.0f);
+    if (preload == m_rearPreload)
+        return;
+    m_rearPreload = preload;
+    for (int i = 2; i < 4; ++i)
+        m_wheelSettings[size_t(i)]->mSuspensionPreloadLength = m_rearPreload;
+    // The bags must lift the body as they fill. A sleeping body doesn't see a new spring until
+    // something wakes it, and then all the air pumped in meanwhile kicked it off the ground at
+    // once (a parked rig leapt into the air the moment it pulled away).
+    m_world.bodies().ActivateBody(m_body);
+}
+
 void Vehicle::park()
 {
     m_parked = true;
+    levelAirRide(m_lastDt);
     m_steer = 0.0f;
     m_controller->SetDriverInput(0.0f, 0.0f, 0.0f, 1.0f);
     updateTyres(m_lastDt);
+    applyAntiRollBars();
+}
+
+float Vehicle::brakeInput() const { return m_controller->GetBrakeInput(); }
+
+void Vehicle::tow(const Vehicle& tractor, float dt)
+{
+    m_lastDt = std::clamp(dt, 1e-4f, 0.1f);
+    updateTyres(m_lastDt);
+    applyAntiRollBars();
+    levelAirRide(m_lastDt);
+    m_steer = 0.0f;
+    if (tractor.parked()) {
+        m_parked = true;
+        m_controller->SetDriverInput(0.0f, 0.0f, 0.0f, 1.0f); // spring brakes on
+        return;
+    }
+    m_parked = false;
+    // The air line: the trailer's brakes apply with the tractor's pedal (a touch
+    // later and a touch harder on a real rig; the same here, which keeps it straight).
+    const float brake = tractor.brakeInput();
+    m_controller->SetDriverInput(0.0f, 0.0f, brake, 0.0f);
+    m_state.throttle = 0.0f;
+    m_state.braking = brake > 0.0f && std::abs(m_state.forwardSpeed) > 0.5f;
+    JPH::BodyInterface& bi = m_world.bodies();
+    const glm::vec3 v = toGlm(bi.GetLinearVelocity(m_body));
+    const float vv = glm::length(v);
+    if (vv > 1.0f) {
+        bi.ActivateBody(m_body);
+        bi.AddForce(m_body, toJolt(-v * (0.5f * kAirDensity * m_settings.dragCoefficient * m_settings.frontalArea * vv)));
+    }
 }
 
 void Vehicle::drive(const DriverInput& in, float dt)
@@ -732,6 +926,8 @@ void Vehicle::drive(const DriverInput& in, float dt)
     JPH::BodyInterface& bi = m_world.bodies();
     const float speed = m_state.forwardSpeed;
     updateTyres(m_lastDt);
+    applyAntiRollBars();
+    levelAirRide(m_lastDt);
 
     // Keys are all-or-nothing, but a driver eases the wheel: turn in over
     // about a fifth of a second and centre a little quicker. Less lock at
@@ -755,6 +951,16 @@ void Vehicle::drive(const DriverInput& in, float dt)
     }
     if (forward > 0.0f && m_direction < 0.0f && speed > -0.8f)
         m_direction = 1.0f;
+    // The automatic shifts up by road speed, not by an engine flaring on a slipping clutch (a heavy
+    // truck pulling away slips its clutch a long way; shifting on that lugs it and jerks the rig).
+    {
+        JPH::VehicleTransmission& t = m_controller->GetTransmission();
+        const int gear = t.GetCurrentGear();
+        float roadRpm = 1e9f;
+        if (gear > 0 && gear <= int(t.mGearRatios.size()))
+            roadRpm = std::abs(speed) / m_settings.wheelRadius * t.mGearRatios[size_t(gear - 1)] * m_settings.finalDrive * 60.0f / (2.0f * kPi);
+        t.mShiftUpRPM = roadRpm < 0.75f * m_settings.shiftUpRpm ? 1e9f : m_settings.shiftUpRpm;
+    }
     float handbrake = in.handbrake ? 1.0f : 0.0f;
     if (handbrake > 0.0f && forward > 0.0f)
         forward *= 0.4f; // clutch in a bit while yanking the handbrake

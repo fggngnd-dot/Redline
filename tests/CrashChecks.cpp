@@ -64,7 +64,7 @@ struct Site {
     {
         JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(500, 1, 500));
         world.addStatic(floor.GetPtr(), {0, -1, 0});
-        JPH::RefConst<JPH::Shape> wall = new JPH::BoxShape(JPH::Vec3(1, 2, 20));
+        JPH::RefConst<JPH::Shape> wall = new JPH::BoxShape(JPH::Vec3(1, 2, 24));
         world.addStatic(wall.GetPtr(), {1, 2, 0});
         JPH::RefConst<JPH::Shape> post = new JPH::BoxShape(JPH::Vec3(0.09f, 4, 0.09f));
         world.addStatic(post.GetPtr(), {-100, 4, 0});
@@ -84,6 +84,7 @@ struct Site {
     void launch(Car* car, const glm::vec3& velocity)
     {
         world.bodies().SetLinearVelocity(car->vehicle->body(), toJolt(velocity));
+        car->vehicle->rollWheelsAt(glm::dot(velocity, car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f)));
     }
     ~Site()
     {
@@ -457,13 +458,14 @@ int main()
             return car->vehicle->state().forwardSpeed;
         };
         Car* fresh = site.cars->spawn(0, 1, {-200.0f, 0.05f, -300.0f}, 1.5707963f);
-        const float freshSpeed = drive(fresh, 12.0f);
+        // 20 s: long enough that the fresh car is well past what second gear can reach.
+        const float freshSpeed = drive(fresh, 20.0f);
         Car* shaft = site.cars->spawn(0, 1, {-200.0f, 0.05f, -250.0f}, 1.5707963f);
         DrivetrainDamage d;
         d.axleBroken[0] = true; // a front-driver's half-shafts
         shaft->vehicle->setDrivetrainDamage(d);
         const float shaftSpeed = drive(shaft, 3.0f);
-        std::printf("  full throttle: fresh %.0f km/h after 12 s; front shafts snapped %.1f km/h after 3 s at %.0f rpm\n",
+        std::printf("  full throttle: fresh %.0f km/h after 20 s; front shafts snapped %.1f km/h after 3 s at %.0f rpm\n",
                     double(freshSpeed * 3.6f), double(shaftSpeed * 3.6f), double(shaft->vehicle->state().rpm));
         check(std::abs(shaftSpeed) < 1.0f && shaft->vehicle->driveLost(), "snapped drive shafts: the engine revs, the car doesn't go",
               shaftSpeed);
@@ -479,8 +481,8 @@ int main()
         gears.topGear = 2;
         box->vehicle->setDrivetrainDamage(gears);
         box->vehicle->retune(models()[0].physics); // a handling reload mid-drive keeps the damage
-        const float boxSpeed = drive(box, 12.0f);
-        std::printf("  gearbox stuck in the low two: %.0f km/h after 12 s, gear %d, %.0f rpm\n", double(boxSpeed * 3.6f),
+        const float boxSpeed = drive(box, 20.0f);
+        std::printf("  gearbox stuck in the low two: %.0f km/h after 20 s, gear %d, %.0f rpm\n", double(boxSpeed * 3.6f),
                     box->vehicle->state().gear, double(box->vehicle->state().rpm));
         check(box->vehicle->state().gear <= 2 && boxSpeed < freshSpeed * 0.9f,
               "stripped gears: it tops out in 2nd, slower (kept through a handling reload)", boxSpeed);
@@ -600,7 +602,7 @@ int main()
         std::vector<Car*> cars;
         for (int i = 0; i < 20; ++i) {
             Car* c = site.cars->spawn(i % int(cat.size()), uint32_t(i), {-12.0f - cat[size_t(i % int(cat.size()))].length,
-                                                                         0.05f, -19.0f + float(i) * 1.95f}, 1.5707963f);
+                                                                         0.05f, -18.5f + float(i) * 1.95f}, 1.5707963f); // all well inside the wall (z -24..24)
             c->aiDriving = true; // coasting, no handbrake
             cars.push_back(c);
         }
@@ -625,6 +627,11 @@ int main()
                     "  whole step (physics + crash jobs, %d worker threads) averaged %.2f ms\n",
                     site.cars->crashes().crashesSolved(), double(worstStep), double(sum),
                     WorkerPool::shared().threads(), mainMs / 90.0);
+        for (Car* c : cars)
+            if (!c->crash)
+                std::printf("  no crash: %s %s at x %.1f, %.1f km/h\n", cat[size_t(c->model)].make.c_str(),
+                            cat[size_t(c->model)].model.c_str(), double(c->current.position.x),
+                            double(c->vehicle->state().forwardSpeed * 3.6f));
         check(site.cars->crashes().crashesSolved() >= 20, "every car's crash was solved", site.cars->crashes().crashesSolved());
     }
 
