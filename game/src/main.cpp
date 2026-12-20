@@ -388,6 +388,7 @@ bool writeRadioDemo(const std::string& path)
 //                              9 the medical examiner for the nearest body, 10 a mail carrier, 11 a school bus,
 //                              12 a landscaping crew, 13 a Snow Command plow-spreader, 14-19 a street vendor: paletero,
 //                              elotero, tamale man, hot dog cart, StreetWiser seller, Mister Melty ice cream truck (city/CityServices.h)
+//                              20 a TV news live truck (at the nearest story, or where you stand), 21 the news helicopter
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
@@ -693,7 +694,7 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
-    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow, 14-19 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck)
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow, 14-19 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck), 20 TV news live truck, 21 news helicopter
     long cityCrewAt = -1;
     long diceAt = -1;    // --dice N M
     int diceMode = 0;
@@ -2101,6 +2102,9 @@ int run(int argc, char** argv)
     sandbox::story::MissionView missionView;
     missionView.loadFonts();
     sandbox::story::MissionVoice missionVoice(opt.mute ? nullptr : audio.get());
+    // TV reporters on the air near you (city/NewsCrews.cpp): the same voices, louder the closer you stand.
+    sandbox::story::MissionVoice newsVoice(opt.mute ? nullptr : audio.get());
+    uint32_t newsHeard = 0;
     // Teo's phone (phone/Phone.h): Up arrow / D-pad up.
     sandbox::phone::Phone phone;
     sandbox::phone::PhoneView phoneView(opt.mute ? nullptr : audio.get());
@@ -3089,6 +3093,13 @@ int run(int argc, char** argv)
                                                                     : std::string("Nowhere for a ") + sandbox::city::vendorName(kind) + " near here");
                 });
             }
+            dev.addButton("CITY SERVICES", "Send a TV news live truck",
+                          "A station's live truck parks up the street: mast up, the photographer sets up the shot, the reporter goes live with "
+                          "you behind them. Walk into the shot to get on TV.",
+                          [&] { frontEnd.dev().notify(sim.sendNewsVan() ? "A live truck is on its way" : "No street for a live truck near here"); });
+            dev.addButton("CITY SERVICES", "Send the news helicopter",
+                          "The stations' pool helicopter circles high overhead with its camera on you. Wanted, the police watch its pictures.",
+                          [&] { frontEnd.dev().notify(sim.sendNewsChopper() ? "The news helicopter is up" : "The news helicopter can't go up now"); });
             dev.addButton("CITY SERVICES", "Tow the nearest parked car", "", [&] {
                 frontEnd.dev().notify(sim.towNearestCar() ? "Tow truck on its way" : "No parked car within 60 m");
             });
@@ -4352,7 +4363,9 @@ int run(int argc, char** argv)
         }
         if (opt.cityCrew >= 0 && frame == opt.cityCrewAt) {
             const int vendorBase = int(sandbox::city::CrewKind::Vendor); // (13.. one per sandbox::city::VendorKind)
-            const bool ok = opt.cityCrew >= vendorBase
+            const bool ok = opt.cityCrew == vendorBase + int(sandbox::city::VendorKind::Count) ? sim.sendNewsVan()
+                            : opt.cityCrew == vendorBase + int(sandbox::city::VendorKind::Count) + 1 ? sim.sendNewsChopper()
+                            : opt.cityCrew >= vendorBase
                                 ? sim.sendStreetVendor(sandbox::city::VendorKind(std::min(opt.cityCrew - vendorBase, int(sandbox::city::VendorKind::Count) - 1)))
                                 : sim.sendCityCrew(sandbox::city::CrewKind(std::clamp(opt.cityCrew, 0, int(sandbox::city::CrewKind::Count) - 1)));
             redline::log::info(std::string("City crew ") + std::to_string(opt.cityCrew) + (ok ? " sent" : " could not be sent"));
@@ -5916,6 +5929,10 @@ int run(int argc, char** argv)
                 if (line.empty())
                     line = (e.kind == K::Ticket ? "Parking ticket: $" : "Paid the auto pound: $") + std::to_string(e.amount);
             }
+            if (e.kind == K::OnTheNews)
+                line = "You're on TV: " + e.text + (e.text.find("helicopter") != std::string::npos ? " has you live" : ", live");
+            if (e.kind == K::Footage)
+                line = "The police are watching " + e.text + "'s live pictures";
             if (e.kind == K::Bought && e.item >= 0) {
                 // A street vendor: paid from the wallet, and down the hatch (or into the pocket).
                 places->spend(std::min(e.amount, places->cash()));
@@ -6021,6 +6038,24 @@ int run(int argc, char** argv)
             stopView.drawHud(combatView.hud(), size, sim, realNow, peopleHour(), int(sim.body().clock() / 24.0),
                              (flying && !shotCam) || warming || hideHud);
         }
+        if (const auto& nl = sim.city().newsLine(); nl.serial != newsHeard) {
+            // A reporter's live shot: heard (and subtitled) within 30 m of them.
+            newsHeard = nl.serial;
+            const float d = glm::length(nl.at - viewPos);
+            if (!warming && frontEnd.playing() && d < 30.0f) {
+                sandbox::story::SpokenLine sl;
+                sl.who = nl.who;
+                sl.cast = "news";
+                sl.text = nl.text;
+                sl.voice = nl.voice;
+                sl.duration = 2.0f + float(nl.text.size()) * 0.06f;
+                sl.serial = nl.serial;
+                newsVoice.volume = std::clamp(1.0f - (d - 4.0f) / 28.0f, 0.12f, 1.0f);
+                newsVoice.say(sl);
+                serviceView.radioSubtitle(nl.who, nl.text, float(sim.time()));
+            }
+        }
+        newsVoice.update(float(dt));
         for (const sandbox::RadioLine& line : sim.takeRadio()) {
             redline::log::info("[radio] " + line.who + ": " + line.text);
             if (!warming && frontEnd.playing()) {
