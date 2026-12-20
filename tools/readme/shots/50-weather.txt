@@ -8,6 +8,10 @@ autumn-road | October on a country road | --month 10 --time 1 --player-at 946 46
 winter-street-snow | A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees | --date 01-20 --snow 0.25 --cold -4 --camera 1012 3.5 -530 -61 -12 --hour 12.5
 winter-frost-morning | A clear January morning with no snow down: hoar frost, frozen puddles, bare street trees | --date 01-10 --cold -6 --hour 7.6 --snow 0 --puddles 0.8 --frost 0.85 --camera 1012 3.5 -530 -61 -12
 winter-blizzard | A blizzard downtown | --date 01-20 --weather blizzard --snow 0.3 --camera 1012 3.5 -530 -61 -12 --hour 12.5
+winter-snowing-street | Snowing on a downtown street: a flat grey sky, tyre ruts packed along the lanes, plow banks at the kerbs | --date 01-20 --weather snow --snow 0.3 --road-snow 30 --cold -6 --hour 12 --camera 1012 1.8 -530 -61 -2
+winter-snowed-in-cars | A side street in a snowstorm: parked cars buried under their own caps of snow | --date 01-20 --weather snow --snow 0.3 --road-snow 30 --cold -6 --hour 12 --fly-at 0 --camera -606 2.0 -2640 120 4
+winter-night-snow | Snow falling at night: the street lamps glowing through it | --date 01-20 --weather snow --snow 0.3 --road-snow 30 --cold -6 --hour 21 --camera 1012 1.8 -530 -61 -2
+winter-frozen-lake | The lake frozen and snowed over, the skyline lost in the snow | --date 01-25 --weather snow --snow 0.25 --cold -10 --ice 25 --hour 14 --fly-at 0 --camera 1560 4 -700 160 -6
 spring-ice-jam | Spring break-up: the river's ice run jammed at its mouth against the harbour ice | --date 03-20 --hour 12 --snow 0 --ice-run 0.25 --fly-at 61 --camera 1568 80 -760 0 -60
 spring-mud-season | Late March in the country: the frost coming out of the ground, mud and standing meltwater in the fields | --date 03-25 --hour 12 --snow 0 --mud 0.9 --fly-at 61 --camera 946 22 4700 52 -22
 spring-blossom | April in Shy Town: fresh leaves and the first flowering street trees | --date 04-14 --hour 11 --camera 1012 3.5 -530 -61 -12

@@ -77,6 +77,23 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
             const float k = smooth(0.1f, 3.0f, murk);
             env.sunIntensity *= 1.0f - 0.6f * k;
         }
+        // Snow falls from a deep, even deck (nimbostratus, base often under the
+        // tower tops): no sun disc and no shadows, the whole sky one pale grey
+        // that is brighter than a rain sky (snow and ice crystals scatter, the
+        // white ground throws it back), cool and colourless. The look of every
+        // snowy Shy Town street photo: white ground, grey-white air, dark wet
+        // trunks and cars the only contrast.
+        const float deck = smooth(0.05f, 0.8f, snowMMh) * smooth(0.4f, 0.85f, here.cloudCover);
+        if (deck > 0.0f) {
+            const float lum = glm::dot(env.skyHorizon, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+            const glm::vec3 grey = glm::vec3(0.94f, 0.96f, 1.0f) * lum * 0.78f;
+            env.skyHorizon = glm::mix(env.skyHorizon, grey, deck);
+            env.skyZenith = glm::mix(env.skyZenith, grey * 0.86f, deck);
+            env.sunIntensity *= 1.0f - 0.93f * deck;
+            env.ambientIntensity *= 1.0f + 0.7f * deck;
+            env.groundBounce = glm::mix(env.groundBounce, glm::vec3(0.78f, 0.8f, 0.84f), deck * smooth(0.0f, 0.05f, ground.snowDepth));
+            env.sunColor = glm::mix(env.sunColor, glm::vec3(0.92f, 0.95f, 1.0f), deck);
+        }
         // White ground throws light back up (snow reflects ~80% where grass takes ~20%).
         env.groundBounce = glm::mix(env.groundBounce, glm::vec3(0.7f, 0.72f, 0.76f), 0.6f * smooth(0.0f, 0.1f, ground.snowDepth));
     }

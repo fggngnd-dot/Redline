@@ -59,6 +59,7 @@
 #include "WorldAudio.h"
 #include "music/GameMusic.h"
 #include "acoustics/SceneAcoustics.h"
+#include "weather/CarSnow.h"
 #include "weather/SunPath.h"
 #include "weather/WeatherSystem.h"
 #include "CarModels.h"
@@ -2307,6 +2308,8 @@ int run(int argc, char** argv)
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         redline::log::info(msg);
     }
+    // Winter look: snow on the cars and the banks the plows throw against parked ones.
+    sandbox::weather::CarSnowMeshes carSnow(&sim.carModels());
     struct DentedMesh {
         uint32_t version = 0;
         redline::MeshData data;
@@ -6490,6 +6493,42 @@ int run(int argc, char** argv)
             return glm::vec4(paint.linear, float(lights + (paint.metallic ? 8 : 0)));
         };
         bool bodyDrawn = false; // the damage view already drew this car's (crashed) body
+        // Winter look: the snow lying on a car, and for a car parked at the kerb
+        // the bank of road snow the plows threw against its street side.
+        auto drawCarSnow = [&](int model, const glm::vec3& pos, const glm::quat& rot, float depth, bool parked) {
+            if (depth < 0.012f && !parked)
+                return;
+            const glm::vec3 d = pos - viewPos;
+            if (glm::dot(d, d) > 220.0f * 220.0f)
+                return;
+            const glm::mat3 r = glm::mat3_cast(rot);
+            if (const redline::Mesh* cap = carSnow.cap(model, depth))
+                instances.push_back({cap, r, pos});
+            if (!parked)
+                return;
+            const float h = sandbox::weather::CarSnowMeshes::bankHeight(sim.weather().groundAt(pos).berm);
+            if (h < 0.06f)
+                return;
+            // Which side is the road: the far side of the street from the kerb it's parked at.
+            const sandbox::World& w = *world.world;
+            const glm::vec2 l = glm::mod(glm::vec2(pos.x, pos.z) - w.origin(), glm::vec2(w.pitch()));
+            const float rw = w.roadWidth();
+            glm::vec2 road(0.0f);
+            if (l.y < rw && l.x >= rw)
+                road = glm::vec2(0.0f, l.y < rw * 0.5f ? 1.0f : -1.0f);
+            else if (l.x < rw && l.y >= rw)
+                road = glm::vec2(l.x < rw * 0.5f ? 1.0f : -1.0f, 0.0f);
+            else
+                return;
+            const glm::vec3 side = r * glm::vec3(1.0f, 0.0f, 0.0f);
+            const float s = glm::dot(glm::vec2(side.x, side.z), road) >= 0.0f ? 1.0f : -1.0f;
+            const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
+            const float width = std::clamp(0.5f + h * 0.9f, 0.5f, 1.3f);
+            const glm::mat3 m = r * glm::mat3(glm::vec3(s * width, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, s));
+            const glm::vec3 at = pos + r * glm::vec3(s * (md.center.x + md.halfExtents.x - 0.08f), 0.0f, md.center.z);
+            if (const redline::Mesh* bank = carSnow.bank(model))
+                instances.push_back({bank, m, glm::vec3(at.x, pos.y - 0.02f, at.z)});
+        };
         auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
@@ -6664,6 +6703,7 @@ int run(int argc, char** argv)
                 const float dist = glm::length(pos - viewPos);
                 bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < kCarDetailDistance, viewPos, float(sim.time()), instances);
                 drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);
+                drawCarSnow(c->model, pos, rot, c->snow, false);
                 continue;
             }
             if (!c->dents.empty()) {
@@ -6682,6 +6722,7 @@ int run(int argc, char** argv)
                     body = dm.mesh.get();
             }
             drawCar(c->model, body, pos, rot, params, &c->wheels, &c->previousWheels);
+            drawCarSnow(c->model, pos, rot, c->snow, c->slot != 0 && !c->traffic && !c->driven && glm::length(vs.velocity) < 0.3f);
         }
         for (auto it = dentedMeshes.begin(); it != dentedMeshes.end();)
             it = it->second.seen ? std::next(it) : dentedMeshes.erase(it);
@@ -7018,6 +7059,7 @@ int run(int argc, char** argv)
                         const glm::quat rot = glm::angleAxis(s.yaw, glm::vec3(0, 1, 0));
                         const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(s.model)], s.paint);
                         drawCar(s.model, nullptr, s.position, rot, carParams(paint, 0), nullptr, nullptr);
+                        drawCarSnow(s.model, s.position, rot, sim.weather().groundAt(s.position).snowDepth * 0.95f, true);
                     }
                     for (const sandbox::StreetProp& p : it->second.props) {
                         const float range = sandbox::streetPropDrawDistance(p.kind);
@@ -7655,6 +7697,9 @@ int run(int argc, char** argv)
                         frameEnv.greenRiver = glm::vec4(halfWidth > 0.0f ? green : 0.0f, halfWidth, 0.0f, 0.0f);
                         frameEnv.greenSeg = seg;
                     }
+                    // Winter look: the street grid, so the shaders can lay tyre ruts and
+                    // kerb windrows along the real lanes of snowy streets.
+                    frameEnv.cityGrid = glm::vec4(world.world->origin(), world.world->pitch(), world.world->roadWidth());
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
@@ -7700,6 +7745,10 @@ int run(int argc, char** argv)
                     frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
                     instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
                                          glm::vec4(0.10f + 0.14f * frameEnv.rain, 0.0f, 0.0f, 32.0f + 256.0f)});
+                    // Winter look: falling snow also fills the distance (a wider box of flakes only).
+                    if (frameEnv.snow.w > 0.3f)
+                        instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
+                                             glm::vec4((0.05f + 0.08f * frameEnv.rain) * frameEnv.snow.w, 0.0f, 3.5f, 32.0f + 256.0f)});
                 }
             }
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;

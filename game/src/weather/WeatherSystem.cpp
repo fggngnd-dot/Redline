@@ -1611,6 +1611,18 @@ WeatherHere WeatherSystem::at(glm::vec3 p3) const
     // Under heavy rain the cloud base comes right down.
     w.cloudBase = glm::mix(w.cloudBase, std::min(w.cloudBase, 450.0f), smooth(2.0f, 30.0f, w.rainRate));
     w.cloudBase = std::min(w.cloudBase, glm::mix(w.cloudBase, 150.0f, w.fog));
+    // Winter look: snow falls from a low, flat stratus deck. Light snow ~600 m
+    // up, heavy snow ~180 m: the tops of Shy Town's towers go into it (the
+    // volumetric deck and the murk do the rest).
+    {
+        const float snowing = smooth(0.05f, 0.6f, w.snowRate);
+        if (snowing > 0.0f) {
+            const float deckBase = glm::mix(600.0f, 180.0f, smooth(0.3f, 2.5f, w.snowRate));
+            w.cloudBase = glm::mix(w.cloudBase, std::min(w.cloudBase, deckBase), snowing);
+            w.stratus = glm::mix(w.stratus, 1.0f, snowing * 0.9f);
+            w.cloudCover = std::max(w.cloudCover, 0.75f + 0.25f * snowing);
+        }
+    }
     // Gusts: a few seconds each rolling through, stronger in storms.
     const float now = m_clock / std::max(timeScale, 0.01f);
     const float g = noise2(glm::vec2(now * 0.45f + p.x * 0.02f, p.y * 0.02f + 40.0f), 3u) * 0.7f +

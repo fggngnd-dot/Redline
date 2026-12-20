@@ -34,6 +34,7 @@ uniform vec4 uWinter; // x snow on the roads 0..1, y slush 0..1, z black ice 0..
 uniform vec4 uSeason; // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
 uniform vec4 uGreenRiver; // seasons S12: x the green river 0..1, y its half width (m)
 uniform vec4 uGreenSeg;   // seasons S12: the dyed stretch, from xy to zw (world x,z)
+uniform vec4 uCityGrid;   // winter look: the street grid: xy origin (world x,z), z pitch, w street width (0 none)
 uniform vec4 uAutumn; // seasons S11: x fallen leaves 0..1, y how fresh their colour 0..1, z wet 0..1, w falling now 0..1
 uniform vec4 uSummer; // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
 float rainSigma()
@@ -238,6 +239,43 @@ float hash13(vec3 p)
     p = fract(p * 0.1031);
     p += dot(p, p.zyx + 31.32);
     return fract((p.x + p.y) * p.z);
+}
+
+// Winter look: tyre ruts in a snowy or slushy street. Shy Town's streets are a
+// grid (uCityGrid): four 3.5 m lanes, the outer two lined with parked cars,
+// so traffic packs the snow into two wheel paths in each inner lane, wavering
+// a little as drivers do, with a ridge of loose snow between and along the
+// crown and a plowed windrow at the kerbs. At a crossing both streets' ruts
+// cross. Returns the rut strength (0 snow .. 1 packed bare track); `across`
+// is how far from the low kerb (-1 off the streets, -2 at a crossing).
+float laneRuts(float a, float along, float rw)
+{
+    float lw = rw * 0.25, r = 0.0;
+    float wob = 0.22 * sin(along * 0.043 + floor(along / 180.0)) + 0.18 * (valueNoise(vec2(along * 0.07, a * 0.3)) - 0.5);
+    for (int i = 0; i < 4; ++i) {
+        float c = (float(i) + 0.5) * lw + wob;
+        float w = (i == 0 || i == 3) ? 0.15 : 1.0; // parking lanes: hardly driven
+        for (int s = -1; s <= 1; s += 2) {
+            float d = a - (c + float(s) * 0.86);
+            r = max(r, w * exp(-d * d / 0.075));
+        }
+    }
+    return r;
+}
+float tyreRuts(vec3 P, out float across)
+{
+    across = -1.0;
+    if (uCityGrid.w <= 0.0) return 0.0;
+    vec2 l = mod(P.xz - uCityGrid.xy, uCityGrid.z);
+    float rw = uCityGrid.w;
+    bool inX = l.y < rw, inZ = l.x < rw; // in a street running along x / along z
+    if (inX && inZ) {
+        across = -2.0;
+        return max(laneRuts(l.y, P.x, rw), laneRuts(l.x, P.z, rw)) * 0.8;
+    }
+    if (inX) { across = l.y; return laneRuts(l.y, P.x, rw); }
+    if (inZ) { across = l.x; return laneRuts(l.x, P.z, rw); }
+    return 0.0;
 }
 
 float valueNoise3(vec3 p)
@@ -703,7 +741,11 @@ void main()
     if (int(aMaterial + 0.5) == 23) {
         // A raindrop: falls with the wind through a box round the camera
         // (wrapping round it), drawn as a thin streak along its fall.
-        const vec3 box = vec3(36.0, 24.0, 36.0);
+        // Winter look: a second, wider box (params.z = its scale) carries only
+        // snowflakes, out past the near box, so heavy snow fills the street
+        // into the distance the way it does, not just the air round you.
+        float boxScale = max(aInstParams.z, 1.0);
+        vec3 box = vec3(36.0, 24.0, 36.0) * boxScale;
         // Winter S1: a share of them (uSnow.w) are snowflakes instead, drifting
         // down at ~1 m/s, tumbling side to side, drawn as soft round flakes.
         bool flake = fract(aColor.r * 97.13 + 0.31) < uSnow.w;
@@ -727,8 +769,8 @@ void main()
             worldPos = p + dir * (0.55 * aUV.y) + side * (0.006 + d * 0.0012) * aUV.x;
         }
         normal = toCam;
-        if (aColor.r >= uWind.z)
-            worldPos = uSpriteCamera - vec3(0.0, 1000.0, 0.0); // not raining this hard: put away
+        if (aColor.r >= uWind.z || (boxScale > 1.0 && (!flake || d < 16.0)))
+            worldPos = uSpriteCamera - vec3(0.0, 1000.0, 0.0); // not raining this hard (or the far box's rain/near flakes): put away
     } else if (int(aMaterial + 0.5) == 21) {
         // A distant light sprite: a disc facing the camera, never smaller than ~2 pixels.
         vec3 toCam = uSpriteCamera - worldPos;
@@ -2093,9 +2135,23 @@ void main()
     // Winter (S1): slush and black ice on the roads, then snow on whatever faces
     // up outdoors (not people, glass, lights or water). Deeper snow buries more:
     // a dusting leaves the grass and dark ground showing in drifts, ~8 cm covers it.
+    // Winter look: the street grid's lanes, for tyre ruts (see tyreRuts).
+    float streetAcross = -1.0;
+    float ruts = (uWinter.x > 0.001 || uWinter.y > 0.001) ? tyreRuts(P, streetAcross) : 0.0;
+    bool street = streetAcross != -1.0 && !wall && normalize(vNormal).y > 0.85 &&
+                  abs(P.y) < 0.3 && (vMaterial == MAT_ASPHALT || vMaterial == MAT_PLAIN);
+    if (!street) ruts = 0.0;
+    // Lane and crosswalk paint vanish under packed snow and grime (it shows again in the ruts, greyed).
+    if (street && vMaterial == MAT_PLAIN) albedo = mix(albedo, vec3(0.1, 0.1, 0.1), clamp(uWinter.x + uWinter.y, 0.0, 1.0) * 0.8);
     if (vMaterial == MAT_ASPHALT && !wall && (uWinter.y > 0.001 || uWinter.z > 0.001)) {
         float n = valueNoise(P.xz * 0.5);
         float sl = uWinter.y * smoothstep(0.2, 0.6, n * 0.6 + valueNoise(P.xz * 2.3) * 0.4 + uWinter.y * 0.3);
+        // Tyres throw the slush out of the wheel paths: wet black tracks, brown
+        // slush heaped between them and along the crown.
+        if (street) {
+            sl = uWinter.y * clamp((1.0 - ruts) * (0.75 + 0.5 * n), 0.0, 1.0);
+            wet = max(wet, ruts * max(uWinter.y, uWinter.x));
+        }
         albedo = mix(albedo, vec3(0.2, 0.18, 0.16), sl * 0.85); // grey-brown slush
         roughness = mix(roughness, 0.18, sl);
         mirror = max(mirror, sl * 0.35);
@@ -2183,11 +2239,25 @@ void main()
             float path = smoothstep(0.35, 0.6, valueNoise(P.xz * 0.35) * 0.7 + n3 * 0.3);
             cover *= mix(0.08, 1.0, path);
         }
-        if (road) // what's left on the road after the plows and tyres: packed patches, bare ruts
+        float windrow = 0.0;
+        if (street) {
+            // Grid streets: snow packed between the wheel paths and on the crown,
+            // the paths themselves worn to wet tarmac unless it's deep, and the
+            // plow's windrow heaped along the kerbs (when there's snow about).
+            float rs = uWinter.x;
+            float packedSnow = rs * (1.0 - ruts * mix(0.97, 0.7, rs * rs)) * (0.8 + 0.2 * n1);
+            if (streetAcross >= 0.0) {
+                float edge = min(streetAcross, uCityGrid.w - streetAcross);
+                windrow = smoothstep(1.2, 0.35, edge + 0.3 * (n1 - 0.5)) * smoothstep(0.01, 0.06, uSnow.y);
+            }
+            cover = min(cover, max(packedSnow, windrow));
+        } else if (road) // what's left on the road after the plows and tyres: packed patches, bare ruts
             cover = min(cover, uWinter.x * smoothstep(0.25, 0.75, n1 * 0.7 + n3 * 0.3 + uWinter.x * 0.5));
         float fresh = clamp(uSnow.z, 0.0, 1.0);
         vec3 snowCol = mix(vec3(0.62, 0.63, 0.66), vec3(0.88, 0.9, 0.94), fresh * 0.7 + 0.3) * (0.92 + 0.08 * n3);
         if (road) snowCol = mix(vec3(0.5, 0.49, 0.48), snowCol, 0.45); // packed and tyre-grey
+        if (street) // trodden-in grey-brown near the tracks, whiter on the crown, the windrow dirty white
+            snowCol = mix(mix(vec3(0.36, 0.33, 0.3), snowCol, 0.8 - 0.7 * ruts), mix(snowCol, vec3(0.62, 0.6, 0.57), 0.25), windrow);
         // Trees: snow sits on the tops of the boughs, the dark needles and
         // leaves show beneath (the trees' own snow-laden look comes with them).
         if (treeSnow >= 0.0) {
@@ -2195,8 +2265,12 @@ void main()
             // needles showing beneath and between; more of it the fuller they are.
             float clump = valueNoise(P.xz * 1.9 + vec2(P.y * 1.3, -P.y * 0.7)) * 0.65 + n3 * 0.35;
             cover = smoothstep(clump - 0.08, clump + 0.08, treeSnow * 0.8) * smoothstep(0.15, 0.6, faceN.y) * smoothstep(0.0, 0.4, N.y);
-        } else if (leaves || vMaterial == MAT_FOLIAGE) cover *= 0.55 * smoothstep(0.6, 0.9, N.y);
-        if (road) cover *= 0.85;
+        } else if (leaves || vMaterial == MAT_FOLIAGE) {
+            // Bushes hold some on top; a lawn (a flat, level foliage sheet) is buried like the ground.
+            float lawn = smoothstep(0.97, 0.995, abs(faceN.y)) * (leaves ? 0.0 : 1.0);
+            cover *= mix(0.55 * smoothstep(0.6, 0.9, N.y), 1.0, lawn);
+        }
+        if (road && !street) cover *= 0.85;
         // Fresh snow glitters: single ice crystals catch the light as you move.
         float glint = fresh * step(0.985, hash12(floor(P.xz * 180.0) + floor(dot(V, vec3(13.1, 7.7, 3.3)) * 3.0)));
         albedo = mix(albedo, snowCol, cover);

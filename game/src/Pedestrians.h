@@ -443,6 +443,10 @@ public:
     // think of Teo and his standing round here (memory/Social.h). Unset: 1.
     std::function<float(const Pedestrian&)> callBias;
     bool snowing = false;
+    // Winter look (set each step by the simulation): 0..1 how hunched people walk against the cold
+    // and wind (chin tucked, shoulders up, hands in pockets), and which way the wind blows (unit x,z).
+    float hunch = 0.0f;
+    glm::vec2 windDir{0.0f};
     int wentInside() const { return m_wentInside; }
     int cameOut() const { return m_cameOut; }
     float range = 130.0f; // people further than this from the player are removed

@@ -41,6 +41,8 @@
 #include <sstream>
 
 #include "weather/Fireworks.h"
+#include "weather/CarSnow.h"
+#include "Animation.h"
 #include "weather/FlagCloth.h"
 #include "PorchFlags.h"
 #include <cmath>
@@ -680,6 +682,7 @@ int main()
         const WeatherHere h = b.at(kCountry);
         check(glm::length(glm::vec2(h.wind.x, h.wind.z)) > 8.0f, "a blizzard's gale (m/s)", glm::length(glm::vec2(h.wind.x, h.wind.z)));
         check(h.snowRate > 0.3f, "and heavy snow", h.snowRate);
+        check(h.cloudBase < 450.0f && h.stratus > 0.7f, "it snows from a low, flat deck (m: tower tops go into it)", h.cloudBase);
         Regime r;
         check(regimeFromName("blizzard", r) && r == Regime::Blizzard, "--weather blizzard", 0.0);
         check(regimeFromName("snow", r) && r == Regime::Rainy, "--weather snow is a front (snows when cold)", 0.0);
@@ -1173,6 +1176,41 @@ int main()
             hi = std::max(hi, side);
         }
         check(hi - lo > 0.05f && hi - lo < 1.2f, "it ripples and flaps in a steady breeze", hi - lo);
+    }
+
+    std::printf("Winter look: snow on cars, people bundled up\n");
+    {
+        const sandbox::CarModelData car = sandbox::buildCarModel(sandbox::carCatalogue()[0]);
+        const redline::MeshData thin = buildCarSnowCap(car.bodyFar, 0.05f, 1u);
+        const redline::MeshData deep = buildCarSnowCap(car.bodyFar, 0.3f, 1u);
+        check(!thin.indices.empty() && !deep.indices.empty(), "a car's snow cap is built from its own shape (triangles)", double(deep.indices.size() / 3));
+        float bodyTop = -1e9f, capTop = -1e9f;
+        for (const redline::Vertex& v : car.bodyFar.vertices) bodyTop = std::max(bodyTop, v.position.y);
+        for (const redline::Vertex& v : deep.vertices) capTop = std::max(capTop, v.position.y);
+        check(capTop - bodyTop > 0.18f && capTop - bodyTop < 0.5f, "30 cm of snow stands ~30 cm on the roof (m)", capTop - bodyTop);
+        const float wide = (car.bodyFar.bounds.max.x - car.bodyFar.bounds.min.x);
+        check(deep.bounds.max.x - deep.bounds.min.x < wide + 0.05f, "... and stays on the car (no wider than it)", deep.bounds.max.x - deep.bounds.min.x);
+        float parked = -1.0f, driven = 0.25f;
+        stepCarSnow(parked, true, 0.0f, 0.0f, 0.2f, -5.0f, 0.0f);
+        check(std::abs(parked - 0.19f) < 0.02f, "a car parked through the storm wakes with the ground's snow on it (m)", parked);
+        for (int i = 0; i < 3600; ++i) stepCarSnow(parked, true, 0.0f, 1.0f, 0.4f, -5.0f, 1.0f);
+        check(parked > 0.2f && parked < 0.22f, "an hour of 1 mm/h snow adds ~1.2 cm (m)", parked);
+        for (int i = 0; i < 60; ++i) stepCarSnow(driven, false, 14.0f, 0.0f, 0.4f, -5.0f, 1.0f);
+        check(driven < 0.1f, "a minute at 50 km/h blows most of it off (m)", driven);
+        float thaw = 0.3f;
+        stepCarSnow(thaw, true, 0.0f, 0.0f, 0.02f, 3.0f, 1.0f);
+        check(thaw < 0.05f, "a thaw that clears the ground clears the car", thaw);
+        check(CarSnowMeshes::bankHeight(0.0f) == 0.0f && CarSnowMeshes::bankHeight(60.0f) > 0.4f,
+              "the plows bank snow against parked cars (m)", CarSnowMeshes::bankHeight(60.0f));
+
+        redline::physics::HumanoidPose walk, cold;
+        walk.local[redline::physics::ForeArmL] = glm::angleAxis(-0.2f, glm::vec3(1, 0, 0));
+        cold = walk;
+        sandbox::bundleUp(cold, 1.0f, 1.0f, true);
+        const glm::vec3 nose = cold.local[redline::physics::Head] * glm::vec3(0, 0, 1);
+        check(nose.y < -0.1f, "hunched against the wind: chin tucked (head pitch)", nose.y);
+        check(nose.x > 0.05f, "... turned away from a wind on the right", nose.x);
+        check(glm::angle(cold.local[redline::physics::ForeArmL]) > 0.4f, "... hands in the pockets (elbow bend, rad)", glm::angle(cold.local[redline::physics::ForeArmL]));
     }
 
     if (g_failures == 0)

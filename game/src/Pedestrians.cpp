@@ -2347,6 +2347,22 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     default:
         break;
     }
+    if (hunch > 0.01f && (p.state == S::Walking || p.state == S::Crossing || p.state == S::WaitingToCross ||
+                          (p.state == S::Idle && p.activity == motion::Activity::None && p.seatHeight < 0.0f))) {
+        // Winter look: hunched against the cold. Not someone busy with their hands
+        // (a phone, a prop, a job): just the arms then.
+        const bool handsBusy = heldProp(p) != motion::Prop::None || (p.state == S::Idle && p.seed % 3 != 0 && !p.stationed);
+        const glm::vec2 left{std::cos(p.yaw), -std::sin(p.yaw)};
+        const float windSide = glm::dot(left, windDir); // blowing toward their left = coming from the right: +
+        // Not everyone feels it alike: some tough it out upright.
+        const float own = 0.55f + 0.45f * float((p.seed >> 3) % 7u) / 6.0f;
+        HumanoidPose cold = pose;
+        bundleUp(cold, hunch * own, windSide, (p.seed >> 5) % 3u != 0u);
+        if (handsBusy)
+            for (int b : {int(UpperArmL), int(ForeArmL), int(UpperArmR), int(ForeArmR)})
+                cold.local[size_t(b)] = pose.local[size_t(b)];
+        pose = cold;
+    }
     if (heldProp(p) == motion::Prop::Umbrella)
         holdUmbrella(pose, p.loco.time);
     if ((p.state == S::Fighting || p.state == S::Watching) && p.stance.mode != fight::Stance::Mode::Off) {

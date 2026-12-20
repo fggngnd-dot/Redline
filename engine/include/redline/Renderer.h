@@ -103,6 +103,11 @@ struct Environment {
     // width; greenSeg the dyed stretch (x,z from xy to zw).
     glm::vec4 greenRiver{0.0f};
     glm::vec4 greenSeg{0.0f};
+    // The city street grid (winter look): xy the grid origin (world x,z), z the
+    // pitch (block + street), w the street width. Streets run along x where
+    // (z - origin) mod pitch < width, along z likewise. Lets the shaders lay
+    // tyre ruts along the lanes. w = 0: no grid.
+    glm::vec4 cityGrid{0.0f};
     glm::vec4 season{1.0f, 0.0f, 0.0f, 0.0f}; // winter S7: x grass green 0..1 (0 dormant straw), y hoar frost 0..1, z frozen puddles 0..1, w mud (spring S9)
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
     // The lake and sea's waves (water milestone 1): Gerstner waves the game's

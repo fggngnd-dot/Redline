@@ -585,6 +585,7 @@ private:
     int groundKindAt(glm::vec2 p) const;
     // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
     void stepSnowTracks();
+    void stepCarSnow(); // winter look: snow piling up on cars and blowing off them (weather/CarSnow.h)
     weather::TrackGround trackGroundAt(const glm::vec3& p) const;
     glm::vec3 groundNormalAt(glm::vec2 p) const;
     weather::SnowTracks m_tracks;

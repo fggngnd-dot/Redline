@@ -122,6 +122,7 @@ struct FrameConstants {
     glm::vec4 autumn;          // seasons S11: leaves on the ground, freshness, wet, falling
     glm::vec4 greenRiver;      // seasons S12: the green river, its half width
     glm::vec4 greenSeg;        // seasons S12: the dyed stretch
+    glm::vec4 cityGrid;        // winter look: the street grid (origin, pitch, street width)
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
@@ -2308,6 +2309,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.autumn = env.autumn;
         fc.greenRiver = env.greenRiver;
         fc.greenSeg = env.greenSeg;
+        fc.cityGrid = env.cityGrid;
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }
     {

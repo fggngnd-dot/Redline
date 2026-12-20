@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "weather/CarSnow.h"
 #include "life/Life.h"
 #include "memory/Memory.h"
 #include "memory/Social.h"
@@ -1462,6 +1463,11 @@ void Simulation::lookAround(const SimInput& input)
             const auto here = m_weather->at(centre);
             m_peds->rain = here.rainRate;
             m_peds->snowing = here.snowRate > 0.3f;
+            // Winter look: bundled against a raw wind, people walk hunched, chin down, hands in pockets.
+            const float wind = glm::length(glm::vec2(here.wind.x, here.wind.z));
+            const float chill = windChill(here.temperature, wind * 1.4f);
+            m_peds->hunch = std::clamp((-chill - 2.0f) / 16.0f, 0.0f, 1.0f) * std::clamp(0.45f + wind / 12.0f + (here.snowRate > 0.3f ? 0.25f : 0.0f), 0.0f, 1.0f);
+            m_peds->windDir = wind > 0.5f ? glm::vec2(here.wind.x, here.wind.z) / wind : glm::vec2(0.0f);
         }
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
@@ -1970,6 +1976,7 @@ void Simulation::step(const SimInput& rawInput)
     else
         m_occupants.clear(*m_peds);
     stepSnowTracks();
+    stepCarSnow();
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
         for (const auto& c : m_cars->cars())
@@ -3612,6 +3619,27 @@ weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p) const
         break;
     }
     return t;
+}
+
+void Simulation::stepCarSnow()
+{
+    if (!m_weather)
+        return;
+    // Each car about twice a second (spread over the steps), it's slow stuff.
+    for (auto& c : m_cars->cars()) {
+        c->snowClock += kStep;
+        if (c->snow >= 0.0f && c->snowClock < 0.5f)
+            continue;
+        const float dt = c->snow < 0.0f ? 0.0f : c->snowClock;
+        c->snowClock = 0.0f;
+        const glm::vec3 p = c->current.position;
+        const weather::GroundWater& g = m_weather->groundAt(p);
+        const weather::WeatherHere here = m_weather->at(p);
+        // A car the game just woke at the kerb has stood there through the snow.
+        const bool parkedLong = c->slot != 0 && !c->traffic && !c->driven;
+        weather::stepCarSnow(c->snow, parkedLong, glm::length(c->vehicle->state().velocity),
+                             here.snowRate, g.snowDepth, here.temperature, dt);
+    }
 }
 
 void Simulation::stepSnowTracks()
