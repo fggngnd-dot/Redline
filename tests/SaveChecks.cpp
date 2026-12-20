@@ -4,6 +4,7 @@
 // writer, old PR 52 saves still loading, and the whole game round-tripping
 // through a slot with its world changes.
 
+#include "Cars.h"
 #include "Simulation.h"
 #include "World.h"
 #include "places/PlaceSystem.h"
@@ -455,6 +456,14 @@ int main()
         session.timeOfDay = 2;
         session.playSeconds = 777.0f;
         const glm::vec3 where = sim.player().feet();
+        // Teo's car, left at the kerb beside him.
+        Car* mine = sim.cars().spawn(2, 5, where + glm::vec3(6.0f, 0.5f, 0.0f), 0.0f);
+        check(mine != nullptr, "a car to leave on the street");
+        if (mine) {
+            mine->damage = 0.25f;
+            sim.city().setPlayerCar(mine->id);
+        }
+        const uint32_t mineId = mine ? mine->id : 0;
         const std::string text = writeArchive(reg.capture(makeMeta("Test Spot", "Free roam", session, cash), buildName()));
         check(commitSlot(manualSlot(1), text), "the game saved to slot 1", double(text.size()));
         std::printf("    %zu bytes; build line: %s\n", text.size(), buildName().c_str());
@@ -466,6 +475,8 @@ int main()
         sim.services().record().clear();
         sim.combat().take(combat::WeaponId::Pistol);
         sim.city().clearImpound();
+        if (mine)
+            sim.cars().remove(mine);
         seasons.startDay = 10.0f;
         stats().clear();
         session = SessionState{};
@@ -484,6 +495,15 @@ int main()
         check(sim.city().impounded().size() == 1 && sim.city().impounded()[0].model == 3 &&
                   std::abs(sim.city().impounded()[0].damage - 0.4f) < 0.01f,
               "the impounded car is still waiting at the pound", double(sim.city().impounded().size()));
+        {
+            const Car* back = nullptr;
+            for (const auto& c : sim.cars().cars())
+                if (c->id == sim.city().playerCarId())
+                    back = c.get();
+            check(back && back->id != mineId && back->model == 2 && back->paintPick == 5 &&
+                      std::abs(back->damage - 0.25f) < 0.01f && glm::length(back->current.position - (where + glm::vec3(6, 0.5f, 0))) < 2.0f,
+                  "his car is back at the kerb, dents and all");
+        }
         check(seasons.startDay == 300.0f, "the season clock keeps its start day", seasons.startDay);
         check(stats().get("combat.kills") == 7.0, "stats back", stats().get("combat.kills"));
         check(session.timeOfDay == 2 && session.playSeconds > 776.0f, "time of day and play time back", session.playSeconds);

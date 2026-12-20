@@ -61,6 +61,12 @@ struct PendingPlayer {
     glm::vec3 at{0.0f};
     float yaw = 0.0f, health = 100.0f;
     int holding = 0;
+    // The car Teo was in, or left on the street: it's waiting where it was.
+    bool haveCar = false;
+    int carModel = 0;
+    uint32_t carPaint = 0;
+    glm::vec3 carAt{0.0f};
+    float carYaw = 0.0f, carDamage = 0.0f;
 };
 
 } // namespace
@@ -252,7 +258,7 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
         h.key = "player";
         h.version = 1;
         h.order = order::Player;
-        h.write = [&sim](std::ostream& f) {
+        h.write = [&sim, places](std::ostream& f) {
             // Where Teo stands (in a car: beside it, the way a load always starts on foot).
             const Car* car = sim.playerCar();
             glm::vec3 at = car ? car->current.position : sim.player().feet();
@@ -271,6 +277,22 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
             f << "holding " << int(c.current()) << "\n";
             if (sim.hunting().licence())
                 f << "licence 1\n";
+            // His car: the one he's in, else the last one he drove if it's still
+            // about (not one kept in a garage: the home brings that back).
+            const Car* keep = car;
+            if (!keep && sim.city().playerCarId() != 0) {
+                const PlaceSystem* ps = places ? places() : nullptr;
+                for (const auto& c2 : sim.cars().cars())
+                    if (c2->id == sim.city().playerCarId() && !c2->traffic && !(ps && ps->keeps(c2->id)) &&
+                        glm::length(c2->current.position - sim.player().feet()) < 400.0f)
+                        keep = c2.get();
+            }
+            if (keep && keep->damage < 0.98f) {
+                const glm::vec3 fwd = keep->current.rotation * glm::vec3(0, 0, 1);
+                f << "car " << keep->model << " " << keep->paintPick << " " << keep->current.position.x << " "
+                  << keep->current.position.y << " " << keep->current.position.z << " " << std::atan2(fwd.x, fwd.z) << " "
+                  << keep->damage << "\n";
+            }
         };
         h.read = [&sim, pending](const std::string& line, int) {
             std::istringstream s(line);
@@ -295,6 +317,12 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
                 sim.hunting().giveLicence();
                 return true;
             }
+            if (what == "car") {
+                PendingPlayer& p = *pending;
+                p.haveCar = bool(s >> p.carModel >> p.carPaint >> p.carAt.x >> p.carAt.y >> p.carAt.z >> p.carYaw >> p.carDamage) &&
+                            p.carModel >= 0;
+                return true;
+            }
             return false;
         };
         h.reset = [&sim, pending] {
@@ -316,6 +344,13 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
             if (pending->have) {
                 sim.dropPlayerAt(pending->at.x, pending->at.z, pending->yaw, pending->at.y + 2.5f);
                 sim.changeHealth(std::clamp(pending->health, 10.0f, 100.0f) - sim.health());
+            }
+            if (pending->haveCar) {
+                if (Car* car = sim.cars().spawn(pending->carModel, pending->carPaint, pending->carAt + glm::vec3(0, 0.3f, 0),
+                                                pending->carYaw)) {
+                    car->damage = std::clamp(pending->carDamage, 0.0f, 1.0f);
+                    sim.city().setPlayerCar(car->id);
+                }
             }
         };
         reg.add(std::move(h));

@@ -112,6 +112,15 @@ public:
     float reliefAfter = 480.0f;
     static constexpr int kStartingCash = 300000; // a new game's wallet
     int cash() const { return m_cash; }
+    // Is this car standing in one of Teo's garage bays (kept, so saved with the home)?
+    bool keeps(uint32_t carId) const
+    {
+        for (const PlaceState& p : m_places)
+            for (const StoredCar& c : p.cars)
+                if (carId != 0 && c.carId == carId)
+                    return true;
+        return false;
+    }
     // Pays out of the wallet: false (and nothing paid) if there isn't enough.
     bool spend(int dollars)
     {

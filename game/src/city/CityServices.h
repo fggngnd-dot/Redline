@@ -450,6 +450,7 @@ public:
 
     // The last car the player drove (towed if they leave it on a sweeping-day block).
     void setPlayerCar(uint32_t carId) { m_playerCarId = carId; }
+    uint32_t playerCarId() const { return m_playerCarId; }
 
     // ---- Dev menu and tests ----
     // A garbage truck (with its crew) to the nearest served block to `near`, now. False if none in reach.
