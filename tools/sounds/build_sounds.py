@@ -304,6 +304,22 @@ SOUNDS = [
     ('city/mower', 'loop', [T(807190, 1.0, 8.0)]),
     ('city/trimmer', 'loop', [T(746334, 14.0, 23.0)]),
     ('city/blower', 'loop', [T(594138, 2.0, 10.0)]),
+    # Crowds at the ballpark and the football stadium (crowds/CrowdAudio.cpp). Beds: a real
+    # ballpark's hum between pitches (Fenway), a big stadium crowd's murmur, a crowd booing.
+    # Reactions: real MLB/arena cheers, soccer-stadium roars (a goal-sized moment = a homer),
+    # a crowd's disappointed sigh (groan), boos, rhythmic clapping, a crowd singing
+    # "Take Me Out to the Ball Game" (1908, public domain) at the stretch, a beer vendor.
+    ('crowd/ballpark_bed', 'amb', [T(424295, 0.5, 24.5)]),
+    ('crowd/stadium_bed', 'amb', [T(324756, 64.0, 82.0)]),
+    ('crowd/boo_loop', 'amb', [T(678538, 0.0, 10.0)]),
+    ('crowd/cheer', 'hit', [T(649156, 0.0, 12.5), T(649156, 12.5, 25.8), T(397434, 0.5, 19.5), T(397435, 0.5, 19.5)]),
+    ('crowd/roar', 'hit', [T(829453, 0.4, 6.2), T(829453, 6.9, 14.0), T(829453, 14.4, 21.2), T(829453, 33.3, 46.0),
+                           T(629884, 6.0, 20.0), T(324756, 44.5, 56.0)]),
+    ('crowd/groan', 'hit', [T(763880, 0.8, 10.6), T(764324, 0.8, 10.6), T(764215, 0.8, 10.6)]),
+    ('crowd/boo', 'hit', [T(678539, 0.0, 13.0), T(678539, 13.0, 27.6), T(557189, 0.3, 16.2)]),
+    ('crowd/clap', 'hit', [T(18364, 0.0, 4.0)]),
+    ('crowd/stretch_song', 'hit', [T(274515, 3.5, 43.6)]),
+    ('crowd/vendor', 'hit', [T(784896, 0.0, 7.8)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

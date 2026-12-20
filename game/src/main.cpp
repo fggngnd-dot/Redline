@@ -73,6 +73,9 @@
 #include "CharacterMeshes.h"
 #include "AmbientView.h"
 #include "CrowdMeshes.h"
+#include "crowds/CrowdAudio.h"
+#include "crowds/CrowdView.h"
+#include "crowds/Crowds.h"
 #include "HumanDetail.h"
 #include "Weather.h"
 #include "weather/Seasons.h"
@@ -657,6 +660,9 @@ struct Options {
     bool traffic = true;
     bool people = true;
     bool life = true;
+    int crowdGame = -1;        // --crowd-game V H: a game at venue V (0 Wriggly Field, 1 Shoulder Field) starting at hour H today
+    float crowdGameHour = 13.33f;
+    long crowdWaveAt = -1;     // --crowd-wave-at F: the wave starts at frame F
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
@@ -969,6 +975,11 @@ Options parseOptions(int argc, char** argv)
             o.people = false;
         } else if (!std::strcmp(argv[i], "--no-life")) {
             o.life = false;
+        } else if (!std::strcmp(argv[i], "--crowd-game") && i + 2 < argc) {
+            o.crowdGame = std::atoi(argv[++i]);
+            o.crowdGameHour = float(std::atof(argv[++i]));
+        } else if (!std::strcmp(argv[i], "--crowd-wave-at") && i + 1 < argc) {
+            o.crowdWaveAt = std::atol(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
             o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
@@ -1668,6 +1679,10 @@ int run(int argc, char** argv)
     sandbox::CrowdMeshes crowd;
     if (opt.people || !opt.lineup.empty())
         crowd.load(sim.pedestrians());
+    // The crowds in the stands (crowds/CrowdView.h): thousands of fans on shared baked poses.
+    sandbox::crowds::CrowdView crowdView;
+    if (opt.crowdGame >= 0)
+        sim.crowds().forceGame(opt.crowdGame, opt.crowdGameHour);
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     sandbox::weather::SnowTrackView snowTrackView; // winter S3: tracks in the snow
@@ -1991,6 +2006,8 @@ int run(int argc, char** argv)
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
+    // Ballpark and stadium crowds (crowds/CrowdAudio.h).
+    sandbox::crowds::CrowdAudio crowdAudio(*audio);
     // The adaptive score: chases, fights, wanted level (music/GameMusic.h, audio A4).
     sandbox::GameMusic gameMusic(*audio);
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
@@ -5401,6 +5418,15 @@ int run(int argc, char** argv)
         }
         if (sim.pedestriansEnabled)
             ambientView.draw(sim.pedestrians(), blend, sim.time(), viewPos, redline::Frustum(view.projection * view.view), instances);
+        if (crowd.loaded()) {
+            redline::profile::Scope crowdsScope("draw list: crowds");
+            if (!crowdView.loaded())
+                crowdView.load(crowd, sim.pedestrians());
+            if (opt.crowdWaveAt >= 0 && long(frame) == opt.crowdWaveAt)
+                for (int v = 0; v < int(sim.crowds().venues().size()); ++v)
+                    sim.crowds().startWave(v);
+            crowdView.draw(sim.crowds(), viewPos, redline::Frustum(view.projection * view.view), instances, renderer.bonePalette);
+        }
         if (!opt.lineup.empty()) {
             crowd.lineupGrips = opt.lineupGrips;
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
@@ -6184,6 +6210,7 @@ int run(int argc, char** argv)
             worldAudio.fuel(std::move(fuelEvents), viewPos, right);
             sim.takeConstructionEvents(); // (the site loops follow the sites themselves)
             worldAudio.construction(sim.construction(), sim.body().clock(), viewPos, right, paused);
+            crowdAudio.update(sim.crowds(), sim.crowds().takeMoments(), viewPos, right, paused ? 0.0f : dt);
             {
                 const float rate = sim.radiationRate();
                 const bool dosimeter = rate > 1.0e-6f || sim.radiationDose() > 1.0e-4f ||

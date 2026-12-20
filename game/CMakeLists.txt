@@ -140,6 +140,16 @@ add_library(RedlineGame STATIC
     src/life/Names.h
     src/life/Routine.cpp
     src/life/Routine.h
+    src/crowds/Ballgame.cpp
+    src/crowds/Ballgame.h
+    src/crowds/CrowdAudio.cpp
+    src/crowds/CrowdAudio.h
+    src/crowds/CrowdPoses.cpp
+    src/crowds/CrowdPoses.h
+    src/crowds/Crowds.cpp
+    src/crowds/Crowds.h
+    src/crowds/CrowdView.cpp
+    src/crowds/CrowdView.h
     src/Population.cpp
     src/ScenarioPoints.cpp
     src/ShockingEvents.cpp

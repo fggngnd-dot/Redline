@@ -281,6 +281,22 @@ recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
 | phone/shutter | [350d shutter.wav](https://freesound.org/people/xef6/sounds/61059/) | xef6 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/tap | [Finger Tapping Phone](https://freesound.org/people/jentlemen/sounds/704862/) | jentlemen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/vibrate | [phone vibrate.wav](https://freesound.org/people/lartti/sounds/529979/) | lartti | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/ballpark_bed | [Fenway Ambience 1.m4a](https://freesound.org/people/Douglas711/sounds/424295/) | Douglas711 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/boo | [AF Crowd Boo Hiss Nat end .wav](https://freesound.org/people/mglennsound/sounds/678539/) | mglennsound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/boo | [JM_AMB_INT_Crowd Sport 01 - Booing.wav](https://freesound.org/people/Julien_Matthey/sounds/557189/) | Julien_Matthey | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/boo_loop | [AF Crowd Boo Hiss LOOP.wav](https://freesound.org/people/mglennsound/sounds/678538/) | mglennsound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheer | [MLB Crowd Cheer - 09032022.wav](https://freesound.org/people/tylermyers1992/sounds/649156/) | tylermyers1992 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheer | [Crowd Cheer](https://freesound.org/people/FoolBoyMedia/sounds/397434/) | FoolBoyMedia | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheer | [Crowd Cheer II](https://freesound.org/people/FoolBoyMedia/sounds/397435/) | FoolBoyMedia | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/clap | [bb-clapRhm.mp3](https://freesound.org/people/jasinski/sounds/18364/) | jasinski | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/groan | [CRWDReac_Crowd Sigh In Disappointment_ShaneVincent_GSC24_XY-AKG214-96k.wav](https://freesound.org/people/ShangusBurger/sounds/763880/) | ShangusBurger | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/groan | [CRWDReac_Crowd Sigh In Disappointment_ShaneVincent_GSC24_SpacedOmni-MK012.wav](https://freesound.org/people/ShangusBurger/sounds/764324/) | ShangusBurger | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/groan | [CRWDReac_Crowd Sigh In Disappointment_ShaneVincent_GSC24_MSDEC-MKH435-Spirit.wav](https://freesound.org/people/ShangusBurger/sounds/764215/) | ShangusBurger | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/roar | [CRWDReac-SOCCER_Millerntor Stadium Crowd Reaction Excited 01_PHILIPP FEIT_FCSP 29.546_Sound Of Sankt Pauli](https://freesound.org/people/itmightgetloud/sounds/829453/) | itmightgetloud | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/roar | [crowd large cheer arena stadium hockey game Montreal Canadiens Habs chant applause whistle.flac](https://freesound.org/people/kyles/sounds/629884/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/roar, crowd/stadium_bed | [Sports Crowd Various Sounds](https://freesound.org/people/FlatHill/sounds/324756/) | FlatHill | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/stretch_song | [Take me Out to the Ball Game](https://freesound.org/people/stomachache/sounds/274515/) | stomachache | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/vendor | [Beer Sale At the Game](https://freesound.org/people/jdbingle/sounds/784896/) | jdbingle | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

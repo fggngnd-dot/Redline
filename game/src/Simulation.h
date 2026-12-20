@@ -51,6 +51,9 @@ namespace sandbox {
 namespace life {
 class LifeSystem;
 }
+namespace crowds {
+class CrowdSystem;
+}
 
 struct SimInput : PlayerInput {
     bool dropProp = false; // drop something in front of the player
@@ -167,6 +170,9 @@ public:
     life::LifeSystem& life() { return *m_life; }
     const life::LifeSystem& life() const { return *m_life; }
     bool lifeEnabled = true;
+    // Crowds (crowds/Crowds.h): full ballparks and stadiums on game days, cheering the game.
+    crowds::CrowdSystem& crowds() { return *m_crowds; }
+    const crowds::CrowdSystem& crowds() const { return *m_crowds; }
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
     // Animals in the wild country, and the hunting that goes with them.
@@ -549,6 +555,7 @@ private:
     std::unique_ptr<TrafficSystem> m_traffic;
     std::unique_ptr<PedestrianSystem> m_peds;
     std::unique_ptr<life::LifeSystem> m_life;
+    std::unique_ptr<crowds::CrowdSystem> m_crowds;
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;

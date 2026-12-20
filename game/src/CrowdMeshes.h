@@ -54,6 +54,18 @@ public:
 
     size_t triangles(bool detailed) const;
 
+    // A look's bodies, for the mass crowds (crowds/CrowdView builds its own
+    // tiers from these): the detailed one and the light one. Null if not loaded.
+    int lookCount() const { return int(m_looks.size()); }
+    const redline::SkinnedMeshData* fullBody(int look) const
+    {
+        return look >= 0 && look < int(m_looks.size()) ? &m_looks[size_t(look)].full : nullptr;
+    }
+    const redline::SkinnedMeshData* lightBody(int look) const
+    {
+        return look >= 0 && look < int(m_looks.size()) ? &m_looks[size_t(look)].light : nullptr;
+    }
+
     // Screenshot helper (--lineup): the given looks standing in a row in
     // their rest pose, `spacing` metres apart along +X (turned by `yaw`),
     // detailed bodies, built once.

@@ -1,5 +1,6 @@
 #include "Simulation.h"
 #include "life/Life.h"
+#include "crowds/Crowds.h"
 #include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
@@ -338,6 +339,9 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
     m_life = std::make_unique<life::LifeSystem>(*m_world);
+    m_crowds = std::make_unique<crowds::CrowdSystem>(*m_world, m_life.get());
+    if (const char* off = std::getenv("REDLINE_NO_CROWDS"); off && *off && *off != '0')
+        m_crowds->enabled = false;
     if (const char* off = std::getenv("REDLINE_NO_LIFE"); off && *off && *off != '0')
         lifeEnabled = false; // compare against the old random crowd
     m_combat = std::make_unique<combat::Combat>(*m_physics, m_rig, *m_cars, m_carModels);
@@ -1323,6 +1327,8 @@ void Simulation::lookAround(const SimInput& input)
             m_peds->snowing = here.snowRate > 0.3f;
         }
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
+        // The ballparks and stadiums: on the residents' clock (the same game every time you visit that day).
+        m_crowds->step(std::floor(m_body->clock() / 24.0) * 24.0 + double(m_peds->hour), kStep, centre);
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
     } else {
