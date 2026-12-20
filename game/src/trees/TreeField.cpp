@@ -1,6 +1,12 @@
 #include "trees/TreeField.h"
 #include "weather/Felled.h"
 
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 #include "trees/Impostors.h"
 
 #include "Foliage.h"
@@ -179,6 +185,47 @@ glm::vec3 localWindAt(const glm::vec3& p, float time, const glm::vec3* forced)
     return {wind.x, 0.0f, wind.z};
 }
 
+float boughSnowCapacity(float temperature)
+{
+    // Hedstrom & Pomeroy (1998): fresh snow density from the air temperature
+    // (kg/m3), and the most a crown holds, S (0.27 + 46 / density) LAI, with
+    // S ~5.9 kg/m2 of branch (pine, spruce) and a leaf area index of ~2.2.
+    const float t = std::min(temperature, 0.0f);
+    const float density = 67.92f + 51.25f * std::exp(t / 2.59f);
+    return 5.9f * (0.27f + 46.0f / density) * 2.2f;
+}
+
+float boughSnowStep(float held, const BoughWeather& w, float dt)
+{
+    held = std::max(held, 0.0f);
+    if (dt <= 0.0f)
+        return held;
+    const float cap = boughSnowCapacity(w.temperature);
+    // Catching: each mm that falls sticks less the fuller the crown is
+    // (0.7 = the share of the sky the crown covers).
+    const float fall = std::max(w.snowRate, 0.0f) * dt / 3600.0f;
+    if (fall > 0.0f && w.temperature < 1.5f && held < cap)
+        held += (cap - held) * (1.0f - std::exp(-0.7f * fall / cap));
+    // Shedding: ~0.68 of it a day in still cold air (H&P's unloading rate),
+    // clumps sliding off as the boughs whip in a wind, and it slumps off
+    // fast once the air thaws (wet, heavy snow slides from bent boughs).
+    const float still = 0.678f / 86400.0f;
+    const float windy = 2e-5f * std::max(w.wind - 2.0f, 0.0f) * std::max(w.wind - 2.0f, 0.0f);
+    const float thaw = 1.5e-4f * std::max(w.temperature, 0.0f);
+    held *= std::exp(-(still + windy + thaw) * dt);
+    return held < 0.01f ? 0.0f : held;
+}
+
+float boughSnowGuess(float groundDepth, float fresh, float temperature)
+{
+    if (temperature > 1.0f || groundDepth < 0.01f)
+        return 0.0f;
+    const float lying = std::clamp((groundDepth - 0.01f) / 0.09f, 0.0f, 1.0f);
+    // Old snow has mostly come off the trees; fresh snow sits on them.
+    return boughSnowCapacity(temperature) * lying * std::clamp(0.15f + 0.85f * fresh, 0.0f, 1.0f) *
+           (temperature > -1.0f ? 0.6f : 1.0f);
+}
+
 glm::vec2 shakeWind(glm::vec2 dir, float strength, float seconds)
 {
     if (seconds < 0.0f || seconds > 4.0f || strength <= 0.0f)
@@ -262,6 +309,195 @@ float blockDistance(glm::vec2 lo, glm::vec2 hi, glm::vec2 p)
 
 } // namespace
 
+JPH::BodyID spawnFallingTrunk(redline::physics::PhysicsWorld& phys, const TreeSpot& spot, glm::vec2 dir, float& lift)
+{
+    // The trunk as a capsule, heavy as green wood (about 750 kg a cubic
+    // metre, a third more for the crown it carries).
+    const float r = std::max(spot.trunkRadius * 1.3f, 0.18f);
+    const float length = std::max(spot.height * 0.8f, 3.0f);
+    const float half = std::max(length * 0.5f - r, 0.3f);
+    lift = r + half + 0.15f;
+    const float mass = 750.0f * 3.1416f * r * r * length * 0.6f * 1.35f + 60.0f;
+    JPH::Ref<JPH::Shape> shape = new JPH::CapsuleShape(half, r);
+    const glm::vec3 centre = spot.base + glm::vec3(0.0f, lift, 0.0f);
+    const JPH::BodyID body = phys.addDynamic(shape.GetPtr(), centre, glm::quat(1, 0, 0, 0), mass, 0.9f, 0.05f);
+    // Tipped the way it was pushed; gravity does the rest.
+    const glm::vec2 d = glm::length(dir) > 1e-3f ? glm::normalize(dir) : glm::vec2(1.0f, 0.0f);
+    const glm::vec3 axis = glm::cross(glm::vec3(0, 1, 0), glm::vec3(d.x, 0.0f, d.y));
+    phys.bodies().SetAngularVelocity(body, redline::physics::toJolt(axis * 0.45f));
+    phys.bodies().ActivateBody(body);
+    return body;
+}
+
+void TreeField::clear()
+{
+    if (m_hooks.physics)
+        for (const Fallen& f : m_fallen)
+            if (!f.body.IsInvalid())
+                m_hooks.physics->removeAndDestroy(f.body);
+    m_fallen.clear();
+    m_blocks.clear();
+    m_farChunks.clear();
+    clearFelled();
+}
+
+int TreeField::fell(glm::vec2 centre, float radius, glm::vec2 dir, int count, float time)
+{
+    if (count <= 0)
+        return 0;
+    struct Pick {
+        float d;
+        uint64_t block;
+        size_t spot;
+    };
+    std::vector<Pick> picks;
+    for (const auto& [k, b] : m_blocks) {
+        if (blockDistance(b.lo - glm::vec2(20.0f), b.hi, centre) > radius)
+            continue;
+        for (size_t i = 0; i < b.spots.size(); ++i) {
+            const float d = glm::length(glm::vec2(b.spots[i].base.x, b.spots[i].base.z) - centre);
+            if (d <= radius)
+                picks.push_back({d, k, i});
+        }
+    }
+    std::sort(picks.begin(), picks.end(), [](const Pick& a, const Pick& c) { return a.d < c.d; });
+    if (picks.size() > size_t(count))
+        picks.resize(size_t(count));
+    // Strike them out block by block (indices from the back, so the rest stay put).
+    std::sort(picks.begin(), picks.end(), [](const Pick& a, const Pick& c) { return a.block != c.block ? a.block < c.block : a.spot > c.spot; });
+    glm::vec2 lo(1e9f), hi(-1e9f);
+    const glm::vec2 along = glm::length(dir) > 1e-3f ? glm::normalize(dir) : glm::vec2(1.0f, 0.0f);
+    for (const Pick& p : picks) {
+        Block& b = m_blocks[p.block];
+        const TreeSpot s = b.spots[p.spot];
+        const int bx = int(int32_t(uint32_t(p.block >> 32))), bz = int(int32_t(uint32_t(p.block & 0xffffffffu)));
+        markFelled(bx, bz, s.index);
+        b.spots.erase(b.spots.begin() + long(p.spot));
+        b.shakes.clear();          // they point at spots by number
+        b.mergedBuilt = false;     // its far shape is merged again (the old mesh stays until then:
+                                   // this frame's draw list may still hold it)
+        Fallen f;
+        f.spot = s;
+        // Each falls a little its own way round the push.
+        const float turn = (float((s.index * 2654435761u) >> 24) / 255.0f - 0.5f) * 0.6f;
+        f.dir = glm::vec2(along.x * std::cos(turn) - along.y * std::sin(turn), along.x * std::sin(turn) + along.y * std::cos(turn));
+        f.since = time;
+        f.rotation = spotRotation(s);
+        f.position = s.base;
+        m_fallen.push_back(f);
+        lo = glm::min(lo, glm::vec2(s.base.x, s.base.z));
+        hi = glm::max(hi, glm::vec2(s.base.x, s.base.z));
+    }
+    if (!picks.empty() && m_hooks.rebuildCollision)
+        m_hooks.rebuildCollision(lo, hi);
+    for (auto& [k, fc] : m_farChunks) // their pictures of the woods too (rebuilt in place, same reason)
+        fc.built = false;
+    return int(picks.size());
+}
+
+void TreeField::storm(const glm::vec3& view, float time, float dt, const glm::vec3* forcedWind)
+{
+    m_stormClock += dt;
+    if (m_stormClock < 1.0f)
+        return;
+    const float step = m_stormClock;
+    m_stormClock = 0.0f;
+    const glm::vec2 v(view.x, view.z);
+    // Snow on the boughs, block by block (the weather sampled once per
+    // ~300 m cell).
+    {
+        const weather::WeatherSystem* ws = activeWeather();
+        std::unordered_map<uint64_t, BoughWeather> cells;
+        float sum = 0.0f;
+        int counted = 0;
+        for (auto& [k, b] : m_blocks) {
+            if (b.spots.empty())
+                continue;
+            if (!ws) {
+                b.boughSnow = 0.0f;
+                continue;
+            }
+            const glm::vec2 c = (b.lo + b.hi) * 0.5f;
+            const uint64_t cell = key(int(std::floor(c.x / 300.0f)), int(std::floor(c.y / 300.0f)));
+            auto it = cells.find(cell);
+            if (it == cells.end()) {
+                const weather::WeatherHere here = ws->at({c.x, b.spots.front().base.y + 10.0f, c.y});
+                BoughWeather bw;
+                bw.snowRate = here.snowRate;
+                bw.temperature = here.temperature;
+                bw.wind = forcedWind ? glm::length(glm::vec2(forcedWind->x, forcedWind->z)) : glm::length(glm::vec2(here.wind.x, here.wind.z));
+                it = cells.emplace(cell, bw).first;
+            }
+            if (b.boughSnow < 0.0f) {
+                const weather::SnowHere snow = ws->snowAt({c.x, b.spots.front().base.y, c.y});
+                b.boughSnow = boughSnowGuess(snow.depth, snow.fresh, snow.temperature);
+            }
+            b.boughSnow = boughSnowStep(b.boughSnow, it->second, step);
+            sum += b.boughSnow;
+            ++counted;
+        }
+        m_farBoughSnow = counted ? sum / float(counted) : 0.0f;
+    }
+    for (auto& [k, b] : m_blocks) {
+        if (b.spots.empty() || blockDistance(b.lo, b.hi, v) > 140.0f)
+            continue;
+        const glm::vec2 c = (b.lo + b.hi) * 0.5f;
+        const glm::vec3 wind = localWindAt({c.x, b.spots.front().base.y + 15.0f, c.y}, time, forcedWind);
+        const glm::vec2 w(wind.x, wind.z);
+        const float speed = glm::length(w) * (1.0f + 0.35f * wind.y); // a gust front hits harder
+        if (speed < 20.0f)
+            continue;
+        // Windthrow climbs steeply with the wind: at 30 m/s about one tree in
+        // twenty in an exposed wood goes within a minute.
+        const float pressure = (speed - 20.0f) * (speed - 20.0f);
+        std::vector<int> down;
+        for (size_t i = 0; i < b.spots.size(); ++i) {
+            const TreeSpot& s = b.spots[i];
+            if (anyFelled() && felled(FelledKind::Tree, treeKey(s.base)))
+                continue; // the storm (weather/StormDamage) already has it down
+            const float tall = std::clamp((s.height - 8.0f) / 18.0f, 0.1f, 1.0f);
+            const float roots = isConifer(s.species) ? 1.4f : 1.0f; // spruce and pine: shallow roots
+            const float chance = 1.0f - std::exp(-step * 9e-6f * pressure * tall * roots);
+            Random r(hashOf(uint64_t(s.index), k, uint64_t(time * 10.0f)));
+            if (r.chance(chance))
+                down.push_back(int(i));
+        }
+        for (auto it = down.rbegin(); it != down.rend(); ++it) {
+            const TreeSpot& s = b.spots[size_t(*it)];
+            fell({s.base.x, s.base.z}, 0.01f, w, 1, time);
+        }
+    }
+}
+
+void TreeField::stepFallen(float time)
+{
+    redline::physics::PhysicsWorld* phys = m_hooks.physics;
+    for (Fallen& f : m_fallen) {
+        if (f.stage == 0) {
+            // Wait for the chunk's collision to lose this trunk (it would
+            // shove the falling body out otherwise).
+            const glm::vec2 p(f.position.x, f.position.z);
+            if (m_hooks.collisionPending && m_hooks.collisionPending(p) && time - f.since < 20.0f)
+                continue;
+            if (!phys) {
+                f.stage = 2; // no physics: it just lies down
+                const glm::vec3 axis = glm::normalize(glm::cross(glm::vec3(0, 1, 0), glm::vec3(f.dir.x, 0.0f, f.dir.y)));
+                f.rotation = glm::mat3(glm::rotate(glm::mat4(1.0f), 1.45f, axis)) * f.rotation;
+                continue;
+            }
+            f.body = spawnFallingTrunk(*phys, f.spot, f.dir, f.lift);
+            f.stage = 1;
+            continue;
+        }
+        if (f.stage == 1 && phys && !f.body.IsInvalid()) {
+            const bool moving = phys->bodies().IsActive(f.body);
+            f.still = moving ? 0.0f : f.still + 0.016f;
+            if (!moving && time - f.since > 4.0f)
+                f.stage = 2; // at rest (it stays a sleeping body: solid, and wakes if hit)
+        }
+    }
+}
+
 void TreeField::update(const World& world, const redline::WorldStreamer& streamer, const glm::vec3& view, int budget)
 {
     if (!m_library.built() || m_library.season() != m_season)
@@ -294,6 +530,15 @@ void TreeField::update(const World& world, const redline::WorldStreamer& streame
         b.lo = {plan.x0, plan.z0};
         b.hi = {plan.x1, plan.z1};
         wildTreeSpots(world, plan, b.spots);
+        if (!b.spots.empty()) {
+            if (const weather::WeatherSystem* ws = activeWeather()) {
+                const glm::vec2 c = (b.lo + b.hi) * 0.5f;
+                const weather::SnowHere snow = ws->snowAt({c.x, b.spots.front().base.y, c.y});
+                b.boughSnow = boughSnowGuess(snow.depth, snow.fresh, snow.temperature);
+            } else {
+                b.boughSnow = 0.0f;
+            }
+        }
         m_blocks.emplace(key(m.second.first, m.second.second), std::move(b));
         ++work;
     }
@@ -407,8 +652,10 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
                     anyDown = true;
                     break;
                 }
+        const float blockLoad = boughSnowLoad(std::max(b.boughSnow, 0.0f));
         if (nearest >= kMergedFrom && b.merged && !anyDown) {
-            redline::MeshInstance mi{b.merged.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(wind.x, wind.z, wind.y, 1024.0f)};
+            redline::MeshInstance mi{b.merged.get(), glm::mat3(1.0f), glm::vec3(0.0f),
+                                     glm::vec4(wind.x, wind.z, packGustSnow(wind.y, blockLoad * 0.8f), 1024.0f + 4096.0f)};
             mi.fade = chunkFade;
             instances.push_back(mi);
             ++m_stats.mergedBlocks;
@@ -426,7 +673,9 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
             for (const Shake& sh : b.shakes)
                 if (&b.spots[sh.spot] == &s)
                     w += shakeWind(sh.dir, sh.strength, time - sh.start);
-            const glm::vec4 params(w.x, w.y, wind.y, 1024.0f + 2048.0f);
+            // Bare broadleaves catch a little on their twigs; conifers fill up.
+            const float load = blockLoad * (isConifer(s.species) ? 1.0f : 0.25f);
+            const glm::vec4 params(w.x, w.y, packGustSnow(wind.y, load), 1024.0f + 2048.0f + 4096.0f);
             auto add = [&](int lod, float fade) {
                 const redline::Mesh* m = m_library.mesh(s.species, s.variant, lod);
                 if (!m)
@@ -446,6 +695,33 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
             }
         }
     }
+    // Fallen trees, on their bodies.
+    for (const Fallen& f : m_fallen) {
+        glm::mat3 rot = f.rotation;
+        glm::vec3 foot = f.position;
+        if (f.stage >= 1 && m_hooks.physics && !f.body.IsInvalid()) {
+            JPH::RVec3 p;
+            JPH::Quat q;
+            m_hooks.physics->bodies().GetPositionAndRotation(f.body, p, q);
+            const glm::mat3 body = glm::mat3_cast(redline::physics::toGlm(q));
+            rot = body * f.rotation;
+            foot = redline::physics::toGlm(JPH::Vec3(p)) - body * glm::vec3(0.0f, f.lift, 0.0f);
+        }
+        const float d = glm::length(glm::vec2(foot.x, foot.z) - v);
+        if (d > kLod2From + 200.0f)
+            continue;
+        const int lod = d < kLod1From ? 0 : 1;
+        if (const redline::Mesh* m = m_library.mesh(f.spot.species, f.spot.variant, lod)) {
+            // Still standing while it waits: bends in the wind like the rest.
+            // (A tree that has come down shook most of its snow off.)
+            const float load = (isConifer(f.spot.species) ? 1.0f : 0.25f) * boughSnowLoad(m_farBoughSnow) * (f.stage == 0 ? 1.0f : 0.3f);
+            const glm::vec4 params = f.stage == 0 ? glm::vec4(0.0f, 0.0f, packGustSnow(0.0f, load), 1024.0f + 2048.0f + 4096.0f)
+                                                  : glm::vec4(0.0f, 0.0f, packGustSnow(0.0f, load), 1024.0f + 4096.0f);
+            redline::MeshInstance mi{m, rot, foot, params};
+            instances.push_back(mi);
+            ++m_stats.copies[lod];
+        }
+    }
     // The far chunks' woods: where a chunk is drawn at its far level, its
     // thinned woods; while it hands over from the middle level they fade in
     // as the blocks' own trees fade out.
@@ -458,7 +734,8 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
             continue;
         const glm::vec2 c = (fc.lo + fc.hi) * 0.5f;
         const glm::vec3 wind = localWindAt({c.x, fc.groundY + 8.0f, c.y}, time, forcedWind);
-        redline::MeshInstance mi{fc.mesh.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(wind.x, wind.z, wind.y, 1024.0f)};
+        redline::MeshInstance mi{fc.mesh.get(), glm::mat3(1.0f), glm::vec3(0.0f),
+                                 glm::vec4(wind.x, wind.z, packGustSnow(wind.y, boughSnowLoad(m_farBoughSnow) * 0.8f), 1024.0f + 4096.0f)};
         mi.fade = share < 0.999f ? share : 0.0f;
         instances.push_back(mi);
         ++m_stats.farChunks;

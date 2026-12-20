@@ -234,6 +234,9 @@ void StormDamage::fill(BlockCache& b)
             c.variant = s.variant;
             c.scale = s.scale;
             c.yaw = s.yaw;
+            c.bx = b.bx;
+            c.bz = b.bz;
+            c.spot = s.index;
             b.items.push_back(c);
         }
     }
@@ -258,6 +261,14 @@ void StormDamage::fill(BlockCache& b)
 bool StormDamage::standing(DownKind kind, uint64_t key) const
 {
     return !felled(kind == DownKind::Pole ? FelledKind::Pole : FelledKind::Tree, key);
+}
+
+bool StormDamage::standing(const Candidate& c) const
+{
+    // Wild trees the woods brought down themselves (trees::TreeField's windthrow, a truck through them) are gone too.
+    if (c.kind == DownKind::WildTree && c.spot >= 0 && trees::isFelled(c.bx, c.bz, c.spot))
+        return false;
+    return standing(c.kind, c.key);
 }
 
 void StormDamage::checkBlock(BlockCache& b, const WeatherSystem& weather)
@@ -291,7 +302,7 @@ void StormDamage::checkBlock(BlockCache& b, const WeatherSystem& weather)
     std::vector<Fall> falls;
     for (size_t i = 0; i < b.items.size(); ++i) {
         const Candidate& k = b.items[i];
-        if (!standing(k.kind, k.key))
+        if (!standing(k))
             continue;
         ++m_stats.checked;
         glm::vec2 v = blockWind;
@@ -319,7 +330,7 @@ void StormDamage::checkBlock(BlockCache& b, const WeatherSystem& weather)
         const Candidate k = b.items[f.index];
         if (k.kind == DownKind::Pole)
             fallPole(k.site, f.dir);
-        else if (standing(k.kind, k.key))
+        else if (standing(k))
             fall(k, f.dir, f.uprooted);
     }
 }
@@ -354,6 +365,8 @@ void StormDamage::fall(const Candidate& c, glm::vec2 dir, bool uprooted)
     d.angle = 0.05f;
     d.spin = 0.15f + 0.2f * unit();
     setFelled(c.kind == DownKind::Pole ? FelledKind::Pole : FelledKind::Tree, c.key, true);
+    if (c.kind == DownKind::WildTree && c.spot >= 0)
+        trees::markFelled(c.bx, c.bz, c.spot); // the woods' own list too (their windthrow leaves it be)
     // The chunk drops its standing copy (street trees and poles are baked in;
     // wild trees only for their trunk's collision).
     rebuildAround(c.base, 2.0f);
@@ -842,7 +855,7 @@ bool StormDamage::fellNearestTree(const glm::vec3& p, float reach, glm::vec2 dir
         for (int dx = -r; dx <= r; ++dx) {
             const BlockCache& b = block(bx + dx, bz + dz);
             for (const Candidate& c : b.items) {
-                if (c.kind == DownKind::Pole || !standing(c.kind, c.key))
+                if (c.kind == DownKind::Pole || !standing(c))
                     continue;
                 const float d = glm::length(glm::vec2(c.base.x - p.x, c.base.z - p.z));
                 if (d < bestD) {

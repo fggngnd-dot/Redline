@@ -21,6 +21,7 @@
 #include "World.h"
 #include "WorldMeshes.h"
 #include "power/PowerGrid.h"
+#include "trees/TreeSpots.h"
 #include "weather/Felled.h"
 #include "weather/StormDamage.h"
 #include "weather/WeatherSystem.h"
@@ -136,6 +137,7 @@ int main()
     std::printf("Calm weather\n");
     {
         clearFelled();
+        sandbox::trees::clearFelled();
         WeatherSystem weather(5);
         weather.setRegime(Regime::Fair, true);
         StormDamage d(world);
@@ -148,6 +150,7 @@ int main()
     std::printf("A downburst\n");
     {
         clearFelled();
+        sandbox::trees::clearFelled();
         WeatherSystem weather(5);
         weather.setRegime(Regime::Fair, true);
         StormDamage d(world);
@@ -195,6 +198,7 @@ int main()
         std::stringstream f;
         d.save(f);
         clearFelled();
+        sandbox::trees::clearFelled();
         StormDamage e(world);
         std::string line;
         int read = 0;
@@ -213,6 +217,7 @@ int main()
     std::printf("Across the road\n");
     {
         clearFelled();
+        sandbox::trees::clearFelled();
         WeatherSystem weather(5);
         weather.setRegime(Regime::Fair, true);
         StormDamage d(world);
@@ -249,6 +254,7 @@ int main()
     std::printf("In the game\n");
     {
         clearFelled();
+        sandbox::trees::clearFelled();
         Simulation::deterministic = true;
         Simulation sim(world);
         sim.trafficEnabled = false;

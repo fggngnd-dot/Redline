@@ -457,7 +457,9 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         wish = glm::vec3(0.0f);
         amount = 0.0f;
     }
-    const bool aiming = weaponHold.aiming;
+    // The phone's camera turns him like aiming does: toward what he shoots (or away from the lens).
+    const bool aiming = weaponHold.aiming || phoneCamera != 0;
+    const float faceYaw = weaponHold.aiming ? aimYaw : phoneCameraYaw;
     float maxSpeed = input.walk ? kWalkSpeed : (input.sprint && body.canSprint) ? kSprintSpeed : kJogSpeed;
     if (m_crouched)
         maxSpeed = input.walk ? kSneakSlow : kSneakSpeed;
@@ -473,14 +475,16 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         target = fightDrive; // stepping in with a strike, thrown about in a clinch
 
     const bool grounded = m_controller.onGround();
-    const float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : kGroundBrake;
+    float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : kGroundBrake;
+    if (grounded && footGrip < 1.0f)
+        accel = std::min(accel, std::max(footGrip, 0.05f) * 9.81f * 1.1f); // on ice: you shuffle off, and slide to a stop
     m_horizontalVelocity = moveToward(m_horizontalVelocity, target, accel * dt);
 
     // Turn the body to face the way it's going.
     float turn = 0.0f;
     if (aiming) {
         // Face the aim and strafe.
-        const float diff = wrapAngle(aimYaw - m_yaw);
+        const float diff = wrapAngle(faceYaw - m_yaw);
         turn = diff * std::min(1.0f, kAimTurnRate * dt);
         m_yaw = wrapAngle(m_yaw + turn);
         turn *= 0.2f; // no leaning into a strafe
@@ -625,7 +629,16 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = blendPoses(pose, held, w);
         }
     }
+    // The camera app: the hold eases in over a quarter second and out again.
+    if (phoneCamera != 0)
+        m_cameraMode = phoneCamera;
+    m_cameraBlend = std::clamp(m_cameraBlend + (phoneCamera != 0 ? dt : -dt) / 0.25f, 0.0f, 1.0f);
+    if (m_cameraBlend <= 0.0f)
+        m_cameraMode = 0;
     motion::limitNeck(pose); // (emotes are deliberate: they go on after the limit)
+    if (m_cameraMode != 0)
+        motion::applyPhoneCamera(m_cameraMode, selfiePose, m_time, phoneCameraAt, m_rig, pose, m_controller.position(),
+                                 yawRotation(m_yaw), m_cameraBlend);
     motion::applyEmote(emote, m_rig, pose, m_controller.position(), yawRotation(m_yaw));
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
     if (m_recoverBlend < 1.0f) {

@@ -243,6 +243,7 @@ private:
         bool transformer = false;
         glm::vec3 along{1.0f, 0.0f, 0.0f};
         PoleSite site; // poles
+        int bx = 0, bz = 0, spot = -1; // wild trees: their block and index in it (trees::markFelled)
     };
     struct BlockCache {
         int bx = 0, bz = 0;
@@ -262,6 +263,7 @@ private:
     bool findCandidate(DownKind kind, uint64_t key, const glm::vec3& near, Candidate& out);
     void fallPole(const PoleSite& site, glm::vec2 dir);
     bool standing(DownKind kind, uint64_t key) const;
+    bool standing(const Candidate& c) const;
     void spansHitBy(const Downed d);
     void makeJobs();
     void clearDowned(size_t i, bool leaveStump);

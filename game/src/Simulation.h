@@ -28,6 +28,7 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
 #include "weather/StormDamage.h"
@@ -350,6 +351,11 @@ public:
     // Fallen trees lying across a road, as traffic sees them (stalled obstacles to go round).
     void stormObstacles(std::vector<TrafficObstacle>& out) const;
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
+    // Ice on the lake, the harbours, the river (winter S5).
+    weather::LakeIce& lakeIce() { return *m_ice; }
+    const weather::LakeIce& lakeIce() const { return *m_ice; }
+    // "Danger: thin ice" signs along the shore next to the ice (kept up to date with it).
+    const std::vector<weather::IceCamp>& iceSigns() const { return m_iceSigns; }
     water::WaterSystem& water() { return *m_water; }
     const water::WaterSystem& water() const { return *m_water; }
     // Where the waves are worked out in most detail (the camera); the player's feet by default.
@@ -391,6 +397,10 @@ public:
     uint32_t startGasRebuildNear(float reach, int stage);
     // City chunks whose meshes must be built again (a building left them): main.cpp's WorldStreamer.
     std::vector<redline::ChunkCoord> takeChunkRebuilds() { return std::exchange(m_chunkRebuilds, {}); }
+    // The world's collision there is built again (e.g. felled trees' trunks
+    // gone); collisionRebuilding says while that is still on its way.
+    void rebuildCollisionAround(glm::vec2 lo, glm::vec2 hi) { rebuildChunksAround(lo, hi); }
+    bool collisionRebuilding(glm::vec2 p) const;
     power::PowerGrid& grid() { return *m_grid; }
     const power::PowerGrid& grid() const { return *m_grid; }
     // Being seen or not (stealth/Stealth.h): detection meters, takedowns, hiding.
@@ -443,6 +453,11 @@ private:
     // Winter S2: the road under every car's tyres (wet, snow, slush, black
     // ice) as grip and drag for the physics, before each step.
     void stepRoadGrip();
+    // Winter S5: the ice's collision round the player, what stands on it (and
+    // breaks through), cold water, climbing out of a hole.
+    void stepIce(const SimInput& input);
+    void updateIceCollision(bool force);
+    bool onLakeIce(const glm::vec3& p, float above = 0.35f) const; // standing (or a tyre) on solid ice at p
     bool pavedAt(glm::vec2 p) const;
     // What is underfoot: 0 a road strip, 1 a city block (pavements, lots,
     // plazas), 2 open ground (fields, woods, verges).
@@ -489,6 +504,21 @@ private:
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
     std::unique_ptr<water::WaterSystem> m_water;
+    std::unique_ptr<weather::LakeIce> m_ice;
+    struct IceBody {
+        JPH::BodyID body;
+        uint64_t signature = 0;
+        uint32_t version = 0;
+    };
+    std::unordered_map<uint64_t, IceBody> m_iceBodies; // 64 m squares of ice you can stand on, round the player
+    float m_iceTimer = 0.0f;
+    std::vector<weather::IceCamp> m_iceSigns;
+    uint32_t m_iceSignsVersion = 0;
+    float m_iceSignsTimer = 0.0f;
+    float m_iceTalk = 0.0f;      // seconds till the next "the ice is cracking" line
+    float m_climbOut = 0.0f;     // s spent hauling out over a hole's edge
+    float m_coldWater = 0.0f;    // s in cold water (cold shock, then the cold taking hold)
+    bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
     // Into and out of the water (water milestone 5): after the physics step.
     void stepSwimming(const SimInput& input);
