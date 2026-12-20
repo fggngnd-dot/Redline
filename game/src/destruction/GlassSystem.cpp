@@ -110,12 +110,14 @@ void GlassSystem::evict()
         m_lots.erase(whole[i].second);
 }
 
-void GlassSystem::blast(const glm::vec3& centre, float tntKg)
+void GlassSystem::blast(const glm::vec3& centre, float tntKg, float maxReach)
 {
     if (tntKg <= 0.0f)
         return;
     // Out past this even a face-on big pane holds (reflection doubles it at most).
-    const float reach = rangeForKpa(tntKg, kWeakest * 0.5f);
+    float reach = rangeForKpa(tntKg, kWeakest * 0.5f);
+    if (maxReach > 0.0f)
+        reach = std::min(reach, maxReach);
     const World& w = *m_world;
     Front f;
     f.centre = centre;
@@ -259,9 +261,16 @@ void GlassSystem::step(float dt, const glm::vec3& viewer)
         if (away < kOutOfSight)
             continue;
         if (g.brokenFor > kGlazeAfter) {
-            std::fill(g.state.begin(), g.state.end(), PaneState::Intact);
-            g.broken = 0;
-            ++g.version;
+            int gone = 0;
+            for (PaneState& s : g.state)
+                if (s == PaneState::Gone)
+                    ++gone;
+                else
+                    s = PaneState::Intact;
+            if (g.broken != gone) {
+                g.broken = gone;
+                ++g.version;
+            }
         } else if (g.brokenFor > kBoardAfter) {
             bool changed = false;
             for (PaneState& s : g.state)
@@ -273,6 +282,39 @@ void GlassSystem::step(float dt, const glm::vec3& viewer)
                 ++g.version;
         }
     }
+}
+
+void GlassSystem::setGone(uint64_t lotSeed, const glm::vec3& inside, int pane, bool gone)
+{
+    LotGlass* g = nullptr;
+    auto it = m_lots.find(lotSeed);
+    if (it != m_lots.end()) {
+        g = it->second.get();
+    } else {
+        const World& w = *m_world;
+        const int bx = w.blockX(inside.x), bz = w.blockZ(inside.z);
+        if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide())
+            return;
+        const BlockPlan plan = w.planBlock(bx, bz);
+        for (size_t i = 0; i < plan.lots.size() && !g; ++i)
+            if (plan.lots[i].seed == lotSeed) {
+                if (!gone)
+                    return; // never loaded: already all glass
+                g = lotGlass(bx, bz, int(i));
+            }
+    }
+    if (!g || pane < 0 || size_t(pane) >= g->state.size())
+        return;
+    PaneState& s = g->state[size_t(pane)];
+    const PaneState next = gone ? PaneState::Gone : PaneState::Intact;
+    if (s == next)
+        return;
+    g->broken += (s == PaneState::Intact ? 1 : 0) - (next == PaneState::Intact ? 1 : 0);
+    s = next;
+    if (gone)
+        g->brokenFor = 0.0f;
+    g->lastUsed = m_clock;
+    ++g->version;
 }
 
 void GlassSystem::clear()
@@ -340,7 +382,7 @@ bool GlassSystem::loadLine(const std::string& line)
         const int st = std::stoi(run.substr(0, x));
         const size_t n = size_t(std::stoul(run.substr(x + 1)));
         for (size_t k = 0; k < n && at < g->state.size(); ++k, ++at) {
-            g->state[at] = PaneState(std::clamp(st, 0, 2));
+            g->state[at] = PaneState(std::clamp(st, 0, 3));
             g->broken += st != 0 ? 1 : 0;
         }
     }
