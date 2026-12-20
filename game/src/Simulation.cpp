@@ -435,6 +435,7 @@ Simulation::~Simulation()
     m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
+    m_spans.reset();
     m_heroes.reset();
     m_destruction.reset();
     m_construction.reset();
@@ -495,6 +496,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
                            m_grid.get());
+    m_spans.reset();
     m_heroes.reset();
     m_destruction.reset();
     clearRemovedLots();
@@ -548,6 +550,7 @@ void Simulation::resetAfterStressTest()
         m_destruction->ghostBoxes.clear();
     }
     m_heroes->clear();          // and every tower and stack
+    m_spans->clear();           // and every bridge and El span
     m_fuel->clear();           // and every gas station is back open
     m_fuelEvents.clear();
     m_reactor->clear();        // and Unit 0 sealed again, the fallout gone
@@ -1116,6 +1119,8 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
         m_destruction->blast(centre, radius, strength, highExplosive);
         if (m_heroes)
             m_heroes->blast(centre, radius, strength);
+        if (m_spans)
+            m_spans->blast(centre, destruction::chargeForRadius(radius), highExplosive);
         forwardChunkRebuilds();
     }
     if (m_fuel)
@@ -1372,10 +1377,55 @@ void Simulation::stepCity(const SimInput& input)
         in.temperature = here.temperature;
         in.rain = here.rainRate + here.snowRate;
     }
+    if (servicesEnabled && m_services) {
+        // The news: what's going on (the open calls, by how big a story each is), and the chase.
+        for (const Incident& inc : m_services->incidents()) {
+            if (inc.closed)
+                continue;
+            city::NewsLead l;
+            l.id = inc.id;
+            l.position = inc.position;
+            l.what = inc.what;
+            l.age = m_time - inc.time;
+            const std::string& w = inc.what;
+            auto has = [&](const char* s) { return w.find(s) != std::string::npos; };
+            switch (inc.type) {
+            case Incident::Type::Fire:
+                l.weight = inc.structureFire ? 2 + (inc.alarm >= 2 ? 1 : 0) + (inc.alarm >= 3 ? 1 : 0) : 1;
+                break;
+            case Incident::Type::Crime:
+                l.weight = has("nuclear") ? 5 : has("explosion") ? 3 : has("shots") || has("someone shot") ? 2 : has("carjacking") ? 1 : 0;
+                break;
+            case Incident::Type::Accident:
+                l.weight = has("hit-and-run") || has("run down") ? 2 : 1;
+                break;
+            default: l.weight = 0; break;
+            }
+            if (has("nuclear"))
+                l.weight = 5;
+            if (l.weight > 0)
+                in.leads.push_back(std::move(l));
+        }
+        const WantedLevel& wanted = m_services->wanted();
+        in.wantedStars = wanted.active() ? wanted.stars() : 0;
+        in.wantedAt = wanted.lastKnown();
+        in.policeSeeYou = wanted.active() && wanted.sinceSeen(m_time) < 3.0f;
+    }
     m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
                  kStep);
-    for (city::CityEvent& e : m_city->takeEvents())
+    for (city::CityEvent& e : m_city->takeEvents()) {
+        // The news's live pictures show the police where you are (a sighting, as if an officer saw you).
+        if (e.kind == city::CityEvent::Kind::Footage && servicesEnabled && m_services && m_services->wanted().active()) {
+            m_services->wanted().sighting(e.position, m_time, describePlayer());
+            RadioLine line;
+            line.voice = RadioVoice::Dispatcher;
+            line.who = "Dispatch";
+            line.text = "Units be advised, " + e.text + " has him live on the air. Suspect is at " +
+                        services::radioPlace(*m_world, e.position) + ".";
+            m_services->radioLine(line, 1.5f);
+        }
         m_cityEvents.push_back(std::move(e));
+    }
     potholeJolts();
     if (m_cityEvents.size() > 64)
         m_cityEvents.erase(m_cityEvents.begin(), m_cityEvents.begin() + 32);
@@ -1494,6 +1544,35 @@ bool Simulation::sendStreetVendor(city::VendorKind kind)
         return false;
     const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
     return m_city->sendVendor(*m_world, *m_traffic, *m_peds, kind, glm::vec2(at.x, at.z));
+}
+
+bool Simulation::sendNewsVan()
+{
+    if (!m_traffic || !m_peds)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    // The nearest open story within a few blocks, or a "developing story" right here.
+    glm::vec3 scene = at;
+    std::string what = "a developing story";
+    uint32_t lead = 0;
+    float best = 300.0f;
+    if (servicesEnabled && m_services)
+        for (const Incident& inc : m_services->incidents())
+            if (!inc.closed && inc.type != Incident::Type::Hoax && glm::length(inc.position - at) < best) {
+                best = glm::length(inc.position - at);
+                scene = inc.position;
+                what = inc.what;
+                lead = inc.id;
+            }
+    return m_city->sendNewsVan(*m_world, *m_traffic, *m_peds, scene, what, lead);
+}
+
+bool Simulation::sendNewsChopper()
+{
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const bool chase = servicesEnabled && m_services && m_services->wanted().active();
+    m_city->sendNewsChopper(chase ? m_services->wanted().lastKnown() : at, chase ? "a police chase" : "a developing story", chase);
+    return true;
 }
 
 bool Simulation::towNearestCar()
@@ -1982,7 +2061,7 @@ void Simulation::applyFight(const fight::FightEvents& ev)
             // Light blows are shrugged off on the feet (Teo is tough); proper ones rock him.
             if (h.gun)
                 m_player->shot(hit, h.zone == 0 || h.zone == 3); // same rules as police fire
-            else if (h.damage > 6.0f || glm::length(h.impulse) > 70.0f)
+            else if (!h.held && (h.damage > 6.0f || glm::length(h.impulse) > 70.0f))
                 m_player->stagger(hit);
         }
     }
@@ -2388,6 +2467,11 @@ void Simulation::makeDestruction()
     m_construction = std::make_unique<construction::ConstructionSystem>(*m_world);
     m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
     m_heroes = std::make_unique<destruction::HeroSystem>(*m_physics, m_world);
+    m_spans = std::make_unique<destruction::SpanSystem>(*m_physics, m_world);
+    m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
+    m_destruction->extraContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& p) {
+        return !m_spans || m_spans->allowContact(a, b, p);
+    };
     m_propKnocks = std::make_unique<destruction::PropKnocks>(m_world, *m_physics);
     // A woken building's pieces may only move once the baked walls' collision is gone.
     m_destruction->collisionClear = [this](glm::vec2 lo, glm::vec2 hi) {
@@ -2453,6 +2537,9 @@ void Simulation::forwardChunkRebuilds()
     std::vector<redline::ChunkCoord> chunks = m_destruction->takeChunkRebuilds();
     if (m_heroes)
         for (const redline::ChunkCoord& c : m_heroes->takeChunkRebuilds())
+            chunks.push_back(c);
+    if (m_spans)
+        for (const redline::ChunkCoord& c : m_spans->takeChunkRebuilds())
             chunks.push_back(c);
     for (const redline::ChunkCoord& c : chunks) {
         m_collision->rebuild(c);
@@ -2584,6 +2671,7 @@ void Simulation::stepDestruction()
             }
         }
         m_destruction->carImpact(e.position, e.speed, mass, dir);
+        m_spans->carImpact(e.position, e.speed, mass, dir); // El columns
     }
     stepPropKnocks();
     forwardChunkRebuilds();
@@ -2601,6 +2689,15 @@ void Simulation::stepDestruction()
                     m_messages.push_back(std::string("The ") + destruction::heroName(h->kind) + " is coming down. Get clear!");
     }
     m_destruction->addEvents(heroEvents);
+    // Bridges and the El.
+    m_spans->step(kStep, m_peds.get(), m_playerCar ? m_playerCar->current.position : m_player->feet(), damage, push);
+    m_destruction->addEvents(m_spans->takeEvents());
+    {
+        const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+        for (auto& msg : m_spans->takeMessages())
+            if (glm::distance(glm::vec2(me.x, me.z), glm::vec2(msg.first.x, msg.first.z)) < 700.0f)
+                m_messages.push_back(std::move(msg.second));
+    }
     forwardChunkRebuilds();
     if (damage > 0.0f && !godMode && m_wastedTimer <= 0.0f) {
         // Hit by falling masonry.
@@ -2622,6 +2719,14 @@ std::string Simulation::bringDownNearestHero(float reach)
         return {};
     forwardChunkRebuilds();
     return m_heroes->site(id)->name;
+}
+
+std::string Simulation::bringDownNearestSpan(float reach, bool bridge)
+{
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    std::string what = m_spans->bringDownNearest(at, reach, bridge);
+    forwardChunkRebuilds();
+    return what;
 }
 
 int Simulation::setNearestPumpOnFire(float reach)
@@ -3910,6 +4015,19 @@ void Simulation::stepConstruction()
                     m_construction->addHero(h.id, glm::vec2(h.base.x, h.base.z), h.base.y, destruction::heroRadius(h.kind),
                                             destruction::heroHeight(h.kind));
             }
+        // Fallen bridge decks and El spans, the same way.
+        if (m_spans)
+            for (const destruction::Span& sp : m_spans->spans()) {
+                if (sp.state != destruction::Span::State::Down || m_construction->siteFor(sp.id, false))
+                    continue;
+                float since = m_time;
+                for (const auto& q : m_ruinQuiet)
+                    if (q.first == sp.id)
+                        since = q.second;
+                seen.push_back({sp.id, since});
+                if (m_time - since >= 30.0f)
+                    m_construction->addSpan(sp.id, sp.lo, sp.hi, sp.deckDown ? sp.bed : 0.0f, sp.deckDown ? sp.deck : 7.2f, !sp.deckDown);
+            }
         m_ruinQuiet = std::move(seen);
         if (m_fuel)
             for (const fuel::Station& st : m_fuel->stations())
@@ -3966,23 +4084,33 @@ void Simulation::stepConstruction()
             else if (e.stage == Stage::Finishing)
                 m_heroes->restore(e.building);   // standing again (scaffold still on one side)
             break;
+        case SiteKind::Span:
+            if (e.stage == Stage::Cleared)
+                m_spans->clearRuin(e.building); // the wreck cut up and lifted out
+            else if (e.stage == Stage::Finishing)
+                m_spans->restore(e.building);   // the deck or the El carrying again
+            break;
         default: break;
         }
         // Tell the player about their own wrecks, if they're about.
-        const bool theirs = e.kind == SiteKind::Rebuild || e.kind == SiteKind::Repair || e.kind == SiteKind::GasStation || e.kind == SiteKind::Hero;
-        const float near = e.kind == SiteKind::Hero ? 600.0f : 250.0f;
+        const bool theirs = e.kind == SiteKind::Rebuild || e.kind == SiteKind::Repair || e.kind == SiteKind::GasStation || e.kind == SiteKind::Hero ||
+                            e.kind == SiteKind::Span;
+        const float near = e.kind == SiteKind::Hero || e.kind == SiteKind::Span ? 600.0f : 250.0f;
         if (theirs && !m_constructionQuiet && glm::distance(glm::vec2(me.x, me.z), c) < near) {
             std::string heroName;
             if (e.kind == SiteKind::Hero)
                 if (const destruction::HeroSite* h = m_heroes->site(e.building))
                     heroName = destruction::heroName(h->kind);
-            const char* what = e.kind == SiteKind::GasStation ? "gas station" : e.kind == SiteKind::Hero ? heroName.c_str() : "building";
+            if (e.kind == SiteKind::Span)
+                heroName = s && s->house ? "El" : "bridge";
+            const char* what = e.kind == SiteKind::GasStation ? "gas station" : e.kind == SiteKind::Hero || e.kind == SiteKind::Span ? heroName.c_str() : "building";
             if (e.stage == Stage::Debris)
                 m_messages.push_back(std::string("A wrecking crew is coming for what's left of the ") + what + ".");
             else if (e.stage == Stage::Fenced && e.kind == SiteKind::Repair)
                 m_messages.push_back("The damaged building is fenced off for repairs.");
             else if (e.stage == Stage::Done)
-                m_messages.push_back(std::string("The ") + what + (e.kind == SiteKind::Hero ? " stands again." : " is open again."));
+                m_messages.push_back(std::string("The ") + what +
+                                     (e.kind == SiteKind::Hero ? " stands again." : e.kind == SiteKind::Span ? " is carrying again." : " is open again."));
         }
         m_constructionEvents.push_back(e);
     }

@@ -82,6 +82,8 @@ bool DestructionSystem::allowContact(const JPH::Body& a, const JPH::Body& b, con
         const size_t i = x.GetID().GetIndex();
         return i < m_isDebris.size() && m_isDebris[i];
     };
+    if (extraContact && !extraContact(a, b, point))
+        return false;
     if (!ghostBoxes.empty() && (a.IsStatic() || b.IsStatic()))
         for (const auto& g : ghostBoxes)
             if (point.x > g.first.x && point.x < g.second.x && point.z > g.first.z && point.z < g.second.z && point.y > g.first.y + 0.08f &&
@@ -394,7 +396,10 @@ int DestructionSystem::windDamage(const glm::vec3& centre, float radius, float w
     // Glass: the wind's stagnation pressure on a windward pane, q = 0.5 rho v^2
     // times a gust/pressure coefficient (~1.6 at corners), plus what it throws.
     const float qKpa = 0.5f * 1.2f * windSpeed * windSpeed * 1.6f / 1000.0f;
-    m_glass->blast(centre, chargeForKpaAt(qKpa, std::max(radius, 1.0f)));
+    // The equivalent charge is what gives that pressure at the path's edge;
+    // past ~1.5 radii (thrown debris) the wind breaks nothing, so the front
+    // stops there instead of carrying a 400 kg blast's reach across the city.
+    m_glass->blast(centre, chargeForKpaAt(qKpa, std::max(radius, 1.0f)), std::max(radius, 1.0f) * 1.5f);
     if (windSpeed < 38.0f)
         return 0;
     const World& w = *m_world;
