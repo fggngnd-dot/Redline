@@ -337,7 +337,7 @@ bool writeRadioDemo(const std::string& path)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
 //   --player-cam N D A H [L]   from frame N, frame Teo: camera D m away, A degrees round from his front, H m up,
 //                              looking at L m up (default 1.62: his face; screenshots of the character)
-//   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
+//   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out, shape-A..shape-H lip-sync mouth shapes; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
@@ -4830,6 +4830,8 @@ int run(int argc, char** argv)
                               sim.combat().current() != sandbox::combat::WeaponId::Fists) ? 1.0f : 0.0f;
                 face.fear = std::clamp(float(sim.services().wanted().stars()) / 3.0f, 0.0f, 1.0f);
                 face.out = pl.stayDown;
+                // His lines on missions: the mouth makes the shapes of the words (voice/LipSync.h).
+                face.lipSync = missionVoice.lips("teo", face.visemes);
                 if (!opt.faceMood.empty()) {
                     const std::string& m = opt.faceMood;
                     face.pain = m == "pain" ? 1.0f : face.pain;
@@ -4837,6 +4839,12 @@ int run(int argc, char** argv)
                     face.fear = m == "fear" ? 1.0f : 0.0f;
                     face.effort = m == "effort" ? 1.0f : face.effort;
                     face.talk = m == "talk" ? 1.0f : 0.0f;
+                    if (m.size() == 6 && m.rfind("shape-", 0) == 0) {
+                        // One mouth shape held (shape-A .. shape-H): to check the lip-sync shapes.
+                        face.lipSync = true;
+                        face.visemes = {};
+                        face.visemes[size_t(sandbox::voice::visemeFromLetter(m[5]))] = 1.0f;
+                    }
                     face.out = m == "out" || face.out;
                     face.noBlink = true;
                 }

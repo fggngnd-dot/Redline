@@ -11,6 +11,8 @@
 #include "motion/Hands.h"
 #include "motion/Matching.h"
 #include "motion/Motion.h"
+#include "story/MissionVoice.h"
+#include "voice/LipSync.h"
 
 #include <redline/Skinning.h>
 #include <redline/anim/MotionMatching.h>
@@ -338,6 +340,89 @@ int main()
         const glm::vec3 a0 = aw[ForeArmR].position + aw[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
         const glm::vec3 a1 = kw[ForeArmR].position + kw[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
         check(a1.y > a0.y + 0.02f, "a shot kicks the muzzle up (m)", a1.y - a0.y);
+    }
+
+    // --- Lip sync ---
+    {
+        using namespace sandbox::voice;
+        std::printf("Lip sync:\n");
+        // A made-up line: quiet, a loud open vowel, a lips-shut gap, a hiss, quiet.
+        const float rate = 22050.0f;
+        std::vector<float> line;
+        uint32_t noise = 12345u;
+        auto rnd = [&] {
+            noise = noise * 1664525u + 1013904223u;
+            return float(noise >> 8) / float(1u << 24) * 2.0f - 1.0f;
+        };
+        auto silence = [&](float sec) { line.insert(line.end(), size_t(sec * rate), 0.0f); };
+        auto vowel = [&](float sec, float loud) {
+            for (size_t i = 0, n = size_t(sec * rate); i < n; ++i) {
+                const float t = float(i) / rate;
+                float v = 0.0f;
+                for (int h = 1; h <= 20; ++h) { // a 120 Hz voice, formants near 700 and 1200 Hz
+                    const float f = 120.0f * float(h);
+                    const float g = std::exp(-std::pow((f - 700.0f) / 250.0f, 2.0f)) + 0.6f * std::exp(-std::pow((f - 1200.0f) / 300.0f, 2.0f)) + 0.05f;
+                    v += g * std::sin(6.2831853f * f * t);
+                }
+                line.push_back(v * 0.25f * loud);
+            }
+        };
+        auto hiss = [&](float sec) {
+            float prev = 0.0f;
+            for (size_t i = 0, n = size_t(sec * rate); i < n; ++i) {
+                const float w = rnd();
+                line.push_back((w - prev) * 0.12f); // white noise tipped up: an "s"
+                prev = w;
+            }
+        };
+        silence(0.3f);
+        vowel(0.3f, 1.0f);
+        silence(0.05f);
+        vowel(0.25f, 1.0f);
+        hiss(0.2f);
+        silence(0.3f);
+        const LipTrack track = analyseSpeech(line.data(), line.size(), rate);
+        std::string seq;
+        for (const VisemeKey& k : track.keys)
+            seq += std::string(toString(k.shape)) + "@" + std::to_string(int(k.time * 100.0f)) + " ";
+        std::printf("    %s\n", seq.c_str());
+        auto shapeAt = [&](float t) {
+            Viseme v = Viseme::X;
+            for (const VisemeKey& k : track.keys)
+                if (k.time <= t)
+                    v = k.shape;
+            return v;
+        };
+        const Viseme open = shapeAt(0.45f);
+        check(shapeAt(0.15f) == Viseme::X, "quiet before the line: lips at rest", double(int(shapeAt(0.15f))));
+        check(open == Viseme::C || open == Viseme::D, "a loud vowel opens the mouth (C or D)", double(int(open)));
+        check(shapeAt(0.625f) == Viseme::A, "a short gap between sounds closes the lips (A)", double(int(shapeAt(0.625f))));
+        check(shapeAt(1.0f) == Viseme::B, "a hiss: teeth together (B)", double(int(shapeAt(1.0f))));
+        check(shapeAt(1.3f) == Viseme::X, "quiet after: back to rest", double(int(shapeAt(1.3f))));
+        float worst = 0.0f;
+        for (float t = 0.0f; t < track.length; t += 0.005f) {
+            const VisemeWeights w = sampleLips(track, t);
+            float sum = 0.0f;
+            for (float x : w)
+                sum += x;
+            worst = std::max(worst, std::abs(sum - 1.0f));
+        }
+        check(worst < 1e-4f, "the blended shapes always add up to one", worst);
+        const VisemeWeights mid = sampleLips(parseLipText("0.00\tX\n0.20\tD\n0.50\tA\n0.60\tX\n"), 0.44f);
+        check(mid[size_t(Viseme::D)] > 0.2f && mid[size_t(Viseme::A)] > 0.2f, "co-articulation: already closing for the M at 0.5 s (at 0.44 s)",
+              mid[size_t(Viseme::A)]);
+        const LipTrack rhubarb = parseLipText("0.00\tX\n0.05\tB\n0.12\tG\n0.30\tX\n");
+        check(rhubarb.keys.size() == 4 && rhubarb.keys[2].shape == Viseme::G && std::abs(rhubarb.length - 0.3f) < 1e-5f,
+              "reads Rhubarb Lip Sync's output", double(rhubarb.keys.size()));
+        int notMouth = 0;
+        for (size_t v = 1; v < kVisemeCount; ++v)
+            for (const VisemeUnit& u : visemeUnits(Viseme(v)))
+                if (u.unit[0] && std::string(u.unit).rfind("mouth-", 0) != 0)
+                    ++notMouth;
+        check(notMouth == 0, "mouth shapes move only the mouth's units", notMouth);
+        // tools/voice/make_lips.py names the .lip files the same way.
+        check(sandbox::story::MissionVoice::lipName("Varrano's fuel trucks, fill!") == "d7ecd97271ebd0e2",
+              "lip file names match tools/voice/make_lips.py", 0);
     }
 
     // --- Motion matching ---

@@ -12,6 +12,8 @@
 //   - Anger: brows down, lips pressed, a slight sneer (fists up, gun out).
 //   - Fear: brows lifted in the middle, eyes wide (police after him).
 //   - Talking: the jaw and lips moving (a phone call, a line of dialogue).
+//     With a lip-sync track (voice/LipSync.h) the mouth makes the shapes of
+//     the words actually being said instead.
 //   - A little life at rest: brows and mouth drift, a half smile now and then.
 //
 // Each unit eases to its target (fast for blinks, slower for moods), and
@@ -19,6 +21,7 @@
 // so they follow the head wherever it looks.
 
 #include "HumanBody.h"
+#include "voice/LipSync.h"
 
 #include <cstdint>
 #include <glm/mat4x4.hpp>
@@ -34,6 +37,8 @@ struct FaceInputs {
     float anger = 0.0f;  // 0 .. 1 fighting / aiming
     float fear = 0.0f;   // 0 .. 1 hunted
     float talk = 0.0f;   // 0 .. 1 talking
+    bool lipSync = false; // the mouth follows `visemes` (a line being said) instead of the made-up talking
+    voice::VisemeWeights visemes{};
     bool out = false;    // knocked out or dead: eyes closed, jaw slack
     bool noBlink = false; // hold the eyes still (screenshots)
 };

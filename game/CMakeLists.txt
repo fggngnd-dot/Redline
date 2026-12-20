@@ -22,6 +22,8 @@ add_library(RedlineGame STATIC
     src/story/MissionView.h
     src/story/MissionVoice.cpp
     src/story/MissionVoice.h
+    src/voice/LipSync.cpp
+    src/voice/LipSync.h
     src/story/SaveGame.cpp
     src/story/SaveGame.h
     src/story/StoryState.cpp
