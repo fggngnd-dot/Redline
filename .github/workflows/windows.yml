@@ -19,7 +19,9 @@ jobs:
   windows:
     name: Windows (MSVC, Direct3D 12 WARP)
     runs-on: windows-latest
-    timeout-minutes: 120
+    # Build ~13 min, checks ~25 (four at a time), D3D12 frames ~65 and growing, crash reports ~5;
+    # the cap leaves room for a slow runner and for checks other threads add.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -64,19 +66,42 @@ jobs:
 
       - name: Headless checks
         shell: pwsh
+        # Four at a time (the runner has 4 cores; ~48 min one by one, ~25 this
+        # way: each check runs ~2x slower beside the others), longest first. Checks that time themselves (CPU budgets, build
+        # speed, threads) run alone afterwards, so a busy runner can't fail them.
         run: |
-          $bin = "out/build/x64-release/bin"
-          $failed = @()
+          $bin = (Resolve-Path "out/build/x64-release/bin").Path
           Push-Location $bin
-          foreach ($t in Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name) {
-            Write-Host "::group::$($t.Name)"
+          # (CityServicesChecks too: its garbage-truck scene ran out of its 60 s
+          # "moved on" window when it shared the runner on PR 213; alone it passes.)
+          $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
+                     "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks",
+                     "RedlineCityServicesChecks")
+          $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks", "RedlineBoatChecks",
+                         "RedlineServicesChecks", "RedlineAmbientChecks", "RedlineDestructionChecks", "RedlinePursuitChecks")
+          $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
+          $together = @($all | Where-Object { $alone -notcontains $_.BaseName } |
+                        Sort-Object @{ Expression = { $i = $longFirst.IndexOf($_.BaseName); if ($i -lt 0) { 999 } else { $i } } }, Name)
+          $results = @($together | ForEach-Object -ThrottleLimit 4 -Parallel {
+            Set-Location $using:bin # (each parallel runspace starts elsewhere)
             $sw = [Diagnostics.Stopwatch]::StartNew()
-            & $t.FullName 2>&1 | Tee-Object -FilePath "$($t.BaseName).log"
-            $code = $LASTEXITCODE
-            Write-Host "::endgroup::"
-            Write-Host ("{0}: exit {1} in {2:n0} s" -f $t.Name, $code, $sw.Elapsed.TotalSeconds)
-            if ($code -ne 0) { $failed += $t.Name; Write-Host "::error::$($t.Name) failed (exit $code)" }
+            & $_.FullName *> "$($_.BaseName).log"
+            [pscustomobject]@{ Name = $_.Name; Base = $_.BaseName; Code = $LASTEXITCODE; Seconds = $sw.Elapsed.TotalSeconds }
+          })
+          foreach ($t in @($all | Where-Object { $alone -contains $_.BaseName })) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            & $t.FullName *> "$($t.BaseName).log"
+            $results += [pscustomobject]@{ Name = $t.Name; Base = $t.BaseName; Code = $LASTEXITCODE; Seconds = $sw.Elapsed.TotalSeconds }
           }
+          $failed = @()
+          foreach ($r in ($results | Sort-Object Name)) {
+            Write-Host "::group::$($r.Name)"
+            Get-Content "$($r.Base).log" -ErrorAction SilentlyContinue
+            Write-Host "::endgroup::"
+            Write-Host ("{0}: exit {1} in {2:n0} s" -f $r.Name, $r.Code, $r.Seconds)
+            if ($r.Code -ne 0) { $failed += $r.Name; Write-Host "::error::$($r.Name) failed (exit $($r.Code))" }
+          }
+          if ($results.Count -ne $all.Count) { Write-Host "::error::ran $($results.Count) of $($all.Count) checks"; exit 1 }
           Pop-Location
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
 
@@ -94,6 +119,7 @@ jobs:
           # frames per scene only (the crash demo needs ~100, too slow here).
           $runs = @(
             @{ name = "on-foot-noon";  args = "--textures 512"; bench = $true }, # also a benchmark: D3D12 work counters vs tools/perf/baseline.json
+            @{ name = "on-foot-noon-cpu-clusters"; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
             @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
@@ -112,6 +138,8 @@ jobs:
             @{ name = "teo-phone-texts"; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
             @{ name = "teo-phone-photo"; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)
             @{ name = "cooling-tower-collapse"; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" }, # a Kaskaw Point cooling tower coming down (baked hero collapse)
+            @{ name = "teo-gear-wheel"; args = "--textures 512 --gear-wheel 2 --gear-at 1" }, # the equipment wheel (stand-in on J): 29 items, teal
+            @{ name = "teo-binoculars"; args = "--textures 512 --gear binoculars --gear-at 1 --gear-raise 1" }, # through the binoculars: eyepieces, reticle, rangefinder
             @{ name = "el-span-down"; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" }, # M7: an El bent knocked out, the spans either side lying across the street
             @{ name = "street-crater"; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
             @{ name = "facade-blast"; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
@@ -139,6 +167,13 @@ jobs:
             }
           }
           Pop-Location
+          # Virtual geometry G2: GPU cluster culling must draw the same picture as the CPU culling.
+          $gpu = Join-Path $shots "on-foot-noon.bmp"; $cpu = Join-Path $shots "on-foot-noon-cpu-clusters.bmp"
+          if ((Test-Path $gpu) -and (Test-Path $cpu)) {
+            python tools/ci/compare_frames.py $gpu $cpu (Join-Path $shots "gpu-vs-cpu-clusters-diff.bmp")
+            $global:LASTEXITCODE = 0 # a report, not a gate (WARP runs may differ slightly)
+          }
+          Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" -ErrorAction SilentlyContinue | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
           # Frame-time regression check on the benchmark runs: Direct3D 12 work
           # counters vs tools/perf/baseline.json (warnings only: WARP's frame
           # times say nothing about a real card).

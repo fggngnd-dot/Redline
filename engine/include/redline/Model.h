@@ -28,4 +28,11 @@ struct ModelLoadOptions {
 bool loadGltfModel(const std::string& path, TextureLibrary& textures, MeshData& out,
                    const ModelLoadOptions& options = {}, std::string* error = nullptr);
 
+// The same, but each node of the file (by name) as its own MeshData, placed
+// where the file puts it: `names[i]` is the node that `out[i]` came from.
+// One read of the file, for kits that hold many separate parts. The options'
+// `nodes` filter is ignored; groundAtZero / centerXZ apply to each part alone.
+bool loadGltfParts(const std::string& path, TextureLibrary& textures, std::vector<std::string>& names,
+                   std::vector<MeshData>& out, const ModelLoadOptions& options = {}, std::string* error = nullptr);
+
 } // namespace redline
