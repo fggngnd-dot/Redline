@@ -181,11 +181,11 @@ void GlassView::draw(const GlassSystem& glass, const glm::vec3& viewPos, std::ve
             // Panes that just broke: their glass comes down (if anyone's near enough to see it).
             if (dist < 220.0f && b.seen.size() == g.state.size())
                 for (size_t i = 0; i < g.state.size(); ++i)
-                    if (g.state[i] == PaneState::Broken && b.seen[i] == PaneState::Intact)
+                    if ((g.state[i] == PaneState::Broken || g.state[i] == PaneState::Gone) && b.seen[i] == PaneState::Intact)
                         spawn(g.panes[i], g.ground, uint32_t(hashOf(g.seed, i, ++m_seed)) | 1u);
             if (b.seen.empty() && dist < 220.0f) // first look at a lot broken this very step
                 for (size_t i = 0; i < g.state.size(); ++i)
-                    if (g.state[i] == PaneState::Broken && g.brokenFor < 0.5f)
+                    if ((g.state[i] == PaneState::Broken || g.state[i] == PaneState::Gone) && g.brokenFor < 0.5f)
                         spawn(g.panes[i], g.ground, uint32_t(hashOf(g.seed, i, ++m_seed)) | 1u);
             b.seen = g.state;
             b.version = g.version;
@@ -194,7 +194,7 @@ void GlassView::draw(const GlassSystem& glass, const glm::vec3& viewPos, std::ve
                 MeshBuilder mb;
                 b.origin = g.centre;
                 for (size_t i = 0; i < g.panes.size(); ++i)
-                    if (g.state[i] != PaneState::Intact)
+                    if (g.state[i] == PaneState::Broken || g.state[i] == PaneState::Boarded) // (Gone: the bay's open, the facade draws it)
                         paneMesh(mb, g.panes[i], g.state[i], hashOf(g.seed, 0x91A5, i), b.origin);
                 if (!mb.data().indices.empty())
                     b.mesh = std::make_unique<redline::Mesh>(mb.data());
