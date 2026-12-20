@@ -991,6 +991,9 @@ Options parseOptions(int argc, char** argv)
             o.crashDemo = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--mute")) {
             o.mute = true;
+        } else if (!std::strcmp(argv[i], "--spar") && i + 2 < argc) { // two males of species S sparring D m ahead (W4)
+            o.spar = int(std::strtol(argv[++i], nullptr, 10));
+            o.sparDistance = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
         } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones") ||
@@ -1364,9 +1367,6 @@ Options parseOptions(int argc, char** argv)
             o.pose = true;
         } else if (!std::strcmp(argv[i], "--bed")) { // with --pose: the animals are bedded down (wildlife W3)
             o.pose = o.bed = true;
-        } else if (!std::strcmp(argv[i], "--spar") && i + 2 < argc) { // two males of species S sparring D m ahead (W4)
-            o.spar = int(std::strtol(argv[++i], nullptr, 10));
-            o.sparDistance = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--look-at-animal")) {
             o.lookAtAnimal = true;
         } else if (!std::strcmp(argv[i], "--skip-menu")) {
