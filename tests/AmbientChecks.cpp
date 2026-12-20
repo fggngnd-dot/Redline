@@ -428,6 +428,8 @@ int main()
         for (const auto& p : s3.pedestrians().people())
             if (p->scene == id && id && p->state == Pedestrian::State::Idle && p->activity != Activity::None)
                 ++still;
+            else if (p->scene == id && id && std::getenv("AMBIENT_DEBUG"))
+                std::printf("      member %u: state %d activity %d resident %u doing %d\n", p->id, int(p->state), int(p->activity), p->resident, int(p->doing));
         std::printf("    %-14s %s: %d people, %d at it 3 s later\n", names[k], id ? "set up" : "NOT SET UP", members, still);
         if (id && still > 0)
             ++made;
@@ -440,8 +442,9 @@ int main()
         s4.pedestrians().hour = 23.5f;
         run(s4, 1.0f);
         std::vector<uint32_t> fighters;
-        for (int i = 0; i < 6; ++i)
-            if (const uint32_t id = s4.pedestrians().spawnSceneAt(*world, 4, s4.player().feet() + glm::vec3(float(i) * 20.0f, 0, 0)))
+        // (Each argument boils over a third to a half of the time: twelve so at least one does.)
+        for (int i = 0; i < 12; ++i)
+            if (const uint32_t id = s4.pedestrians().spawnSceneAt(*world, 4, s4.player().feet() + glm::vec3(float(i % 6) * 20.0f, 0, i < 6 ? 0.0f : 24.0f)))
                 for (const auto& p : s4.pedestrians().people())
                     if (p->scene == id)
                         fighters.push_back(p->id);
@@ -455,7 +458,13 @@ int main()
                     break;
                 }
         }
-        std::printf("    %d of 6 arguments ended in a shove\n", shoved);
+        if (std::getenv("AMBIENT_DEBUG"))
+            for (uint32_t id : fighters)
+                if (const Pedestrian* p = s4.pedestrians().find(id))
+                    std::printf("      fighter %u state %d scene %u resident %u activity %d\n", id, int(p->state), p->scene, p->resident, int(p->activity));
+                else
+                    std::printf("      fighter %u gone\n", id);
+        std::printf("    %d of 12 arguments ended in a shove\n", shoved);
         check(shoved >= 1, "an argument turned into a shove", shoved);
     }
 
@@ -657,16 +666,28 @@ int main()
             check(false, "a hothead to needle", 0);
         }
         // Someone timid walks off.
-        if (Pedestrian* p = findOne([&](const Pedestrian& q) {
-                return !pedLooks()[size_t(q.look)].older && sg.fight().temper(q) == fight::Temper::Coward;
-            })) {
+        // (Whoever is nearest in front answers: on a busy sidewalk that can be someone else walking
+        // between, so try a few timid people until it's them who answers.)
+        std::vector<uint32_t> tried;
+        bool needled = false;
+        for (int attempt = 0; attempt < 6 && !needled; ++attempt) {
+            Pedestrian* p = findOne([&](const Pedestrian& q) {
+                return !pedLooks()[size_t(q.look)].older && sg.fight().temper(q) == fight::Temper::Coward &&
+                       std::find(tried.begin(), tried.end(), q.id) == tried.end();
+            });
+            if (!p)
+                break;
+            tried.push_back(p->id);
             standFacing(*p);
             const auto e = sg.playerSpeaks(true);
+            if (e.who != p->id)
+                continue;
+            needled = true;
             std::printf("    a timid one: \"%s\"\n", e.reply.c_str());
             check(e.outcome == O::BackedOff && p->playerMood < 0.0f, "someone timid backs off (and remembers)", p->playerMood);
-        } else {
-            check(false, "someone timid to needle", 0);
         }
+        if (!needled)
+            check(false, "someone timid to needle", double(tried.size()));
     }
 
     std::printf(g_failures ? "%d check(s) FAILED\n" : "All ambient checks passed\n", g_failures);

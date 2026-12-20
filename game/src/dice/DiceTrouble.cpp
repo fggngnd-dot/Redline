@@ -367,7 +367,10 @@ void DiceSystem::stepJump(const DiceInput& in, DiceContext& ctx, float dt)
         for (Pedestrian* p : up)
             if (p->state == S::Fighting && flatDistance(p->position, in.feet) < 4.5f)
                 robber = p;
-        if (j.downFor > 0.7f && robber) {
+        // They want the money, not a body: once he's on the ground, or beaten nearly senseless
+        // (a knife in it can get there fast), they go through his pockets and stop.
+        const bool beaten = j.downFor > 0.7f || (in.health < 30.0f && in.health > 0.0f);
+        if (beaten && robber) {
             // On the ground: they go through his pockets and they're gone.
             const int got = std::min(j.amount, std::max(0, wallet(in)));
             payPlayer(-got, "They took " + money(got) + " off you. Get it back!");

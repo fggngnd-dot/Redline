@@ -13,6 +13,7 @@
 #include "ShyTown.h"
 #include "places/PlaceCatalog.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <glm/vec2.hpp>
@@ -193,6 +194,23 @@ public:
     bool elZ(int lineX, int bz) const;
     bool elAt(int lineX, int lineZ) const; // over this intersection
 
+    // Spans brought down (destruction/Spans.h). Set from the main thread,
+    // read by the mesh and collision workers (lock-free bytes per strip).
+    //   kSpanDeckDown: a bridge's deck has fallen: roadX/roadZ say None there
+    //                  (meshes, collision, roadHeight, traffic and the map see the gap).
+    //   kSpanClosed:   closed to traffic (an El span lying across the street).
+    //   kSpanBent0 << k: the El's k-th bent (column pair, 16 m apart) along the strip is down.
+    static constexpr uint8_t kSpanDeckDown = 1, kSpanClosed = 2, kSpanBent0 = 4; // bents use bits 2..7
+    static constexpr int kElBents = 4;
+    uint8_t spanState(int axis, int line, int i) const;
+    void setSpanState(int axis, int line, int i, uint8_t bits) const;
+    bool anySpansDown() const { return m_spansDown.load(std::memory_order_relaxed) > 0; }
+    void clearSpanStates() const;
+    // The El's bents down along a strip (bit k = bent k), 0 if none.
+    uint8_t elBentsDown(int axis, int line, int i) const { return uint8_t(spanState(axis, line, i) >> 2) & 0x0F; }
+    bool closedX(int bx, int lineZ) const { return (spanState(0, lineZ, bx) & (kSpanClosed | kSpanDeckDown)) != 0; }
+    bool closedZ(int lineX, int bz) const { return (spanState(1, lineX, bz) & (kSpanClosed | kSpanDeckDown)) != 0; }
+
     BlockPlan planBlock(int bx, int bz) const;
 
     // The expressways, tollways and highways above the grid, and the grid's
@@ -246,6 +264,7 @@ private:
     void classifyBlocks();
     void layRoads();
     void layEl();
+    std::atomic<uint8_t>* spanSlot(int axis, int line, int i) const;
     float townDensity(glm::vec2 p) const;
     // How a building block is cut into lots: the cut lines along X and Z.
     CoastTown coastTownAt(glm::vec2 p) const;
@@ -255,6 +274,8 @@ private:
                        const std::vector<std::pair<int, int>>& used, bool allowIndustrial) const;
 
     WorldSettings m_s;
+    std::unique_ptr<std::atomic<uint8_t>[]> m_spanX, m_spanZ; // per strip, like m_stripsX/Z (see spanState)
+    mutable std::atomic<int> m_spansDown{0};                  // strips with any span state set
     glm::vec2 m_origin{0.0f};
     std::unique_ptr<Island> m_island;
     std::vector<County> m_counties;

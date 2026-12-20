@@ -196,6 +196,30 @@ std::vector<StyleInfo> makeStyles()
          {"Hook, head kick", "LLLK", {M::Jab, M::Cross, M::LeadHook, M::HeadKick}},
          {"Jab, shoot", "LK", {M::Jab, M::DoubleLeg}}},
         M::SupermanPunch, M::ClinchKnee, M::DoubleLeg, M::GroundPunch, M::Choke, 1.05f, 1.05f, 1.05f, 1.05f, 1.2f, 0.75f, true};
+
+    // Counters: what each art throws back when the other man's shot misses or is turned aside.
+    auto counters = [&](StyleId id, MoveId counter, MoveId duck, MoveId caught, float sprawl, float catchKicks) {
+        StyleInfo& st = s[size_t(id)];
+        st.counter = counter;
+        st.duckCounter = duck;
+        st.catchCounter = caught;
+        st.sprawl = sprawl;
+        st.catchKicks = catchKicks;
+    };
+    counters(StyleId::Street, M::Overhand, M::RearHook, M::Shove, 0.6f, 0.3f);
+    counters(StyleId::Boxing, M::Cross, M::LeadHook, M::Cross, 0.7f, 0.4f);            // pull counter, roll and hook
+    counters(StyleId::MuayThai, M::Elbow, M::BodyKick, M::FootSweep, 0.9f, 1.0f);      // catch and dump is Muay Thai's
+    counters(StyleId::Kickboxing, M::Cross, M::LowKick, M::LowKick, 0.8f, 0.8f);       // slip and chop the leg
+    counters(StyleId::KravMaga, M::Elbow, M::GroinKick, M::GroinKick, 0.9f, 0.7f);
+    counters(StyleId::Bjj, M::Jab, M::DoubleLeg, M::Trip, 1.4f, 0.8f);
+    counters(StyleId::Wrestling, M::Jab, M::DoubleLeg, M::Trip, 1.7f, 0.8f);           // level change under it
+    counters(StyleId::Judo, M::Jab, M::FootSweep, M::FootSweep, 1.3f, 0.8f);
+    counters(StyleId::Taekwondo, M::SpinningBackKick, M::BodyKick, M::FrontKick, 0.6f, 0.4f);
+    counters(StyleId::Karate, M::Cross, M::FootSweep, M::FootSweep, 0.8f, 0.6f);         // gyaku-zuki off the block
+    counters(StyleId::WingChun, M::ChainPunch, M::ChainPunch, M::FrontKick, 0.7f, 0.5f);
+    counters(StyleId::Capoeira, M::MeiaLua, M::FootSweep, M::FootSweep, 0.8f, 0.5f);   // rasteira from the esquiva
+    counters(StyleId::Sambo, M::Cross, M::DoubleLeg, M::Trip, 1.5f, 0.9f);
+    counters(StyleId::Mma, M::Cross, M::LeadHook, M::FootSweep, 1.3f, 0.9f);
     return s;
 }
 

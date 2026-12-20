@@ -293,6 +293,7 @@ int main()
     auto world = std::make_shared<const World>(settings);
     Simulation::deterministic = true; // same game every run
     Simulation sim(world);
+    sim.city().newsCrews = false; // (no TV trucks in the police checks: a story would put them in the scenes)
     const glm::vec3 home = sim.player().feet(); // (fixed places to send the player, whatever happened before)
     const auto t0 = std::chrono::steady_clock::now();
     run(sim, 8.0f);
@@ -395,7 +396,12 @@ int main()
         run(sim, 20.0f);
         g_heard.clear();
         run(sim, 240.0f);
-        check(!heard(": Unit "), "nobody else's business on the radio while the player isn't wanted", 240.0);
+        // (a real 911 call in the city is fine: "Dispatch: Unit to respond, report of ...";
+        // what mustn't be there is other units' business, "Dispatch: Unit 31, copy, ...")
+        bool chatter = false;
+        for (const std::string& m : g_heard)
+            chatter = chatter || (m.find(": Unit ") != std::string::npos && m.find(": Unit to respond") == std::string::npos);
+        check(!chatter, "nobody else's business on the radio while the player isn't wanted", 240.0);
     }
 
     std::printf("Officer down:\n");
