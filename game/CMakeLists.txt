@@ -187,6 +187,13 @@ add_library(RedlineGame STATIC
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
+    src/bikes/BikeAudio.cpp
+    src/bikes/BikeAudio.h
+    src/bikes/BikeMeshes.cpp
+    src/bikes/BikeMeshes.h
+    src/bikes/BikeSim.cpp
+    src/bikes/Bikes.cpp
+    src/bikes/Bikes.h
     src/water/BoatHull.cpp
     src/water/BoatHull.h
     src/water/BoatSpray.cpp
@@ -392,6 +399,8 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/roads/LandRouter.cpp
+    src/roads/LandRouter.h
     src/roads/RoadMeshes.cpp
     src/roads/RoadMeshes.h
     src/roads/RoadNetwork.cpp

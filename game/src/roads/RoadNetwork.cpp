@@ -1,12 +1,17 @@
 #include "RoadNetwork.h"
+#include "LandRouter.h"
 #include "../Random.h"
 #include "../Streets.h"
 #include "../GroundMeshes.h"
 #include "../services/Places.h"
 
 #include <algorithm>
+#include <chrono>
+#include <future>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
@@ -71,6 +76,20 @@ float minRadiusFor(float kmh)
             return glm::mix(ft[i - 1], ft[i], t) * 0.3048f;
         }
     return ft[13] * 0.3048f;
+}
+
+// The other way round: the design speed (km/h) a curve of this radius allows.
+float speedForRadius(float radius)
+{
+    static const float mph[] = {15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80};
+    static const float ft[] = {39, 81, 144, 231, 340, 485, 643, 833, 1060, 1330, 1660, 2040, 2500, 3050};
+    const float f = radius / 0.3048f;
+    if (f <= ft[0])
+        return mph[0] * std::sqrt(f / ft[0]) * 1.609344f;
+    for (int i = 1; i < 14; ++i)
+        if (f <= ft[i])
+            return glm::mix(mph[i - 1], mph[i], (f - ft[i - 1]) / (ft[i] - ft[i - 1])) * 1.609344f;
+    return mph[13] * 1.609344f;
 }
 
 float maxGradeFor(const RouteSpec& s)
@@ -223,8 +242,19 @@ RouteSample Route::at(float s) const
 
 RoadNetwork::RoadNetwork(const World& world) : m_world(world)
 {
+    // Each route is laid out on its own thread (finding a way over the
+    // mountains takes a moment), the railroad alongside; then in plan order.
+    std::future<void> rail = std::async(std::launch::async, [this] { buildRail(); });
+    std::vector<std::future<std::vector<Route>>> jobs;
     for (const RouteSpec& spec : plan())
-        buildRoute(spec, m_routes);
+        jobs.push_back(std::async(std::launch::async, [this, &spec] {
+            std::vector<Route> built;
+            buildRoute(spec, built);
+            return built;
+        }));
+    for (auto& job : jobs)
+        for (Route& r : job.get())
+            m_routes.push_back(std::move(r));
     findInterchanges();
     buildRamps();
     buildIndex();
@@ -232,7 +262,7 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
         for (size_t i = 0; i < r.samples.size(); i += 3)
             if (r.samples[i].sunk || (i + 1 < r.samples.size() && r.samples[i + 1].sunk))
                 m_sunkPoints.push_back(r.samples[i].p);
-    buildRail();
+    rail.get();
 }
 
 void RoadNetwork::buildRail()
@@ -385,6 +415,9 @@ void RoadNetwork::computeDecks(Route& route) const
         RouteSample& s = out[i];
         if (!s.carved && s.deck - std::max(s.groundLo, kWaterLevel) > 3.0f)
             s.raised = true;
+        // (on the centre line: a road along a hillside also sits on a bench
+        // cut into the slope above it, as every mountain road does)
+        s.cut = s.carved && !flat[i] ? std::max(0.0f, s.ground - s.deck) : 0.0f;
         // Down in the trench: below the street by more than a kerb.
         s.sunk = flat[i] && !s.raised && s.deck < s.street - 0.3f;
         // Easing down into it: cut the ground to meet the pavement.
@@ -448,7 +481,9 @@ float RoadNetwork::carve(glm::vec2 p, float h) const
         if (!ns.carved && !ns.raised)
             continue; // the flat city: the street is the ground
         // Cut and fill to just under the pavement; under a viaduct only clear the hills.
-        const float target = ns.carved ? deck - 0.25f : std::min(h, deck - 3.0f);
+        // (0.4 m under: on a steep bend the 8 m height grid's triangles must
+        // not poke up through the pavement between its points)
+        const float target = ns.carved ? deck - 0.4f : std::min(h, deck - 3.0f);
         float v;
         if (n.d <= core) {
             v = target;
@@ -551,6 +586,248 @@ const Route* RoadNetwork::find(const std::string& name) const
     return nullptr;
 }
 
+namespace {
+// Does the way come back within `gap` metres of itself, or of the road
+// already laid before it (`before`)? Then its pavements (and the ground cut
+// and banked for them) would run into each other: a loop round onto itself,
+// or a switchback's lines squeezed together. Only points at least 150 m
+// apart along the road count.
+bool tooClose(const std::vector<glm::vec2>& before, const std::vector<glm::vec2>& way, float gap)
+{
+    std::vector<glm::vec2> all;
+    const size_t tail = std::min<size_t>(before.size(), 200);
+    all.insert(all.end(), before.end() - long(tail), before.end());
+    all.insert(all.end(), way.begin(), way.end());
+    // Resample every 8 m.
+    std::vector<glm::vec2> pts;
+    std::vector<float> s;
+    float run = 0.0f;
+    for (size_t i = 0; i + 1 < all.size(); ++i) {
+        const float len = glm::distance(all[i], all[i + 1]);
+        for (float t = 0.0f; t < len; t += 8.0f) {
+            pts.push_back(glm::mix(all[i], all[i + 1], t / std::max(len, 0.01f)));
+            s.push_back(run + t);
+        }
+        run += len;
+    }
+    const size_t firstNew = pts.size() > 0 ? size_t(std::max<long>(0, long(pts.size()) - long(way.size()) * 4)) : 0;
+    for (size_t i = 0; i < pts.size(); ++i)
+        for (size_t k = i + 1; k < pts.size(); ++k) {
+            if (s[k] - s[i] < 150.0f)
+                continue;
+            if (k < firstNew)
+                continue; // both in the road already laid
+            if (glm::distance(pts[i], pts[k]) < gap) {
+                if (std::getenv("REDLINE_ROUTER_DEBUG"))
+                    std::printf("      too close: (%.0f, %.0f) s %.0f and (%.0f, %.0f) s %.0f, %.0f m apart\n", pts[i].x, pts[i].y, s[i],
+                                pts[k].x, pts[k].y, s[k], glm::distance(pts[i], pts[k]));
+                return true;
+            }
+        }
+    return false;
+}
+} // namespace
+
+std::vector<glm::vec2> RoadNetwork::followLand(const std::vector<glm::vec2>& pts, Route& route) const
+{
+    const Island& island = m_world.island();
+    const float grade = route.maxGrade;
+    // Would the straight leg from a to b slice into the land? Its profile as
+    // buildRoute will lay it (the ground smoothed over ~30 m, held to the
+    // grade), against the ground across the road's width.
+    auto slices = [&](glm::vec2 a, glm::vec2 b) {
+        const float len = glm::distance(a, b);
+        const int n = std::max(2, int(std::ceil(len / kStep)) + 1);
+        const glm::vec2 dir = (b - a) / std::max(len, 0.01f), side(-dir.y, dir.x);
+        const size_t count = size_t(n);
+        std::vector<float> gnd(count), hiAcross(count), h(count);
+        std::vector<uint8_t> wet(count);
+        for (int i = 0; i < n; ++i) {
+            const glm::vec2 p = glm::mix(a, b, float(i) / float(n - 1));
+            gnd[size_t(i)] = island.heightAt(p);
+            wet[size_t(i)] = gnd[size_t(i)] < kWaterLevel + 0.6f || island.inLake(p);
+            hiAcross[size_t(i)] = std::max({gnd[size_t(i)], island.heightAt(p + side * route.halfWidth),
+                                            island.heightAt(p - side * route.halfWidth)});
+        }
+        for (int i = 0; i < n; ++i) {
+            float sum = 0.0f;
+            int count = 0;
+            for (int k = -2; k <= 2; ++k)
+                if (i + k >= 0 && i + k < n) {
+                    sum += std::max(gnd[size_t(i + k)], 0.0f);
+                    ++count;
+                }
+            h[size_t(i)] = sum / float(count);
+        }
+        const float step = len / float(n - 1) * grade;
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int i = 1; i < n; ++i)
+                h[size_t(i)] = std::clamp(h[size_t(i)], h[size_t(i - 1)] - step, h[size_t(i - 1)] + step);
+            for (int i = n - 2; i >= 0; --i)
+                h[size_t(i)] = std::clamp(h[size_t(i)], h[size_t(i + 1)] - step, h[size_t(i + 1)] + step);
+        }
+        for (int i = 0; i < n; ++i) {
+            if (wet[size_t(i)])
+                continue;
+            if (hiAcross[size_t(i)] - h[size_t(i)] > 4.0f || h[size_t(i)] - gnd[size_t(i)] > 14.0f)
+                return true;
+        }
+        return false;
+    };
+
+    LandRouteRules rules;
+    rules.maxGrade = grade * 0.92f; // leave the smoothing a little room
+    rules.cell = route.spec.kind == RouteKind::Rail ? 24.0f : 16.0f;
+    // Trains and the faster highways turn gently (22.5 degrees a step at most);
+    // a mountain pass road may take hairpins.
+    rules.maxTurnSteps = route.spec.kind == RouteKind::Rail || route.spec.designSpeedKmh > 55.0f ? 2 : 3;
+    rules.maxCut = route.spec.kind == RouteKind::Rail ? 8.0f : 4.0f;  // a railway takes a cutting or a tunnel
+    rules.maxFill = route.spec.kind == RouteKind::Rail ? 20.0f : 9.0f;
+    rules.tunnelCost = route.spec.kind == RouteKind::Rail ? 5.0f : 0.0f; // roads climb over by switchbacks
+    rules.minBend = route.spec.kind == RouteKind::Highway && route.spec.designSpeedKmh <= 55.0f ? 18.0f : 36.0f;
+    // Switchback lines far enough apart that the ground between them can
+    // fall from one to the other on the 8 m height grid (no step, no wall).
+    rules.lineGap = route.halfWidth * 2.0f + 28.0f;
+    rules.turnCost = 4.0f * std::max(1.0f, route.spec.designSpeedKmh / 40.0f) * std::max(1.0f, route.spec.designSpeedKmh / 40.0f);
+    rules.hairpinCost = route.spec.kind == RouteKind::Highway && route.spec.designSpeedKmh <= 55.0f ? 160.0f : 0.0f;
+    rules.blocked = [&](glm::vec2 p) {
+        // Not along the top of a sea cliff (the rock face and its lip).
+        if (island.mainlandDistance(p) < 80.0f && island.cliffHeight(p) > 2.0f)
+            return true;
+        // Not through a mountain lake (with room for its shore).
+        for (const Island::Tarn& t : island.tarns())
+            if (glm::distance(p, t.centre) < t.radius + 25.0f)
+                return true;
+        return false;
+    };
+
+    // Leg by leg. Where no way is found between two of the plan's points
+    // (one of them sits on a steep mountainside, or on a peak since the land
+    // grew), the point is let go and the way is sought on to the next one,
+    // up to about 7 km at a time.
+    const bool debug = std::getenv("REDLINE_ROUTER_DEBUG") != nullptr;
+    std::vector<glm::vec2> out{pts.front()};
+    size_t i = 0;
+    while (i + 1 < pts.size()) {
+        const glm::vec2 a = pts[i];
+        if (!slices(a, pts[i + 1])) {
+            out.push_back(pts[i + 1]);
+            ++i;
+            continue;
+        }
+        // A run of legs that all cut into the land is found in one go, from
+        // its first point to its last (its points in between let go), so the
+        // way never has to double back to pass through one of them; failing
+        // that, shorter runs, then on past its end.
+        // (Only the coast road's points, worked out from the shore, may be
+        // let go so; a planned route's points are its towns and stations.)
+        size_t runEnd = i + 1;
+        if (route.spec.map.empty() && route.spec.isles.empty()) {
+            float along = glm::distance(pts[i], pts[i + 1]);
+            while (runEnd + 1 < pts.size() && along + glm::distance(pts[runEnd], pts[runEnd + 1]) <= 7000.0f &&
+                   slices(pts[runEnd], pts[runEnd + 1])) {
+                along += glm::distance(pts[runEnd], pts[runEnd + 1]);
+                ++runEnd;
+            }
+        }
+        std::vector<size_t> tries;
+        for (size_t j = runEnd; j > i; --j)
+            tries.push_back(j);
+        for (size_t j = runEnd + 1; j < pts.size(); ++j)
+            tries.push_back(j);
+        bool found = false;
+        // (A way that comes too close to itself, kept in case nothing better turns up.)
+        std::vector<glm::vec2> closeWay;
+        size_t closeTo = 0;
+        for (size_t j : tries) {
+            const glm::vec2 b = pts[j];
+            float along = 0.0f;
+            for (size_t k = i; k < j; ++k)
+                along += glm::distance(pts[k], pts[k + 1]);
+            if (j > i + 1 && along > 7000.0f)
+                break;
+            // Look beside the straight line, and as far out as the plan's own way went.
+            float off = 0.0f;
+            for (size_t k = i + 1; k < j; ++k) {
+                float t;
+                off = std::max(off, segmentDistance(pts[k], a, b, &t));
+            }
+            rules.margin = std::clamp(std::max(glm::distance(a, b) * 0.5f, off + 500.0f), 500.0f, 2400.0f);
+            // Carry on the way the road came in (no kink at the plan's point).
+            glm::vec2 heading(0.0f);
+            if (out.size() >= 2 && glm::distance(out[out.size() - 1], out[out.size() - 2]) > 0.01f)
+                heading = glm::normalize(out[out.size() - 1] - out[out.size() - 2]);
+            // ...and arrive going the way the plan goes on from there.
+            // (Only where the plan goes straight on from b; where the next leg
+            // is found over the land too, that one sets off the way this ends.)
+            glm::vec2 arrive(0.0f);
+            if (j + 1 < pts.size() && !slices(b, pts[j + 1]))
+                arrive = glm::normalize(pts[j + 1] - b);
+            const auto t0 = std::chrono::steady_clock::now();
+            std::vector<glm::vec2> way = routeOverLand(island, a, b, rules, heading, arrive);
+            // Switchbacks too close together: again with the hairpins wider apart.
+            LandRouteRules wider = rules;
+            for (int again = 0; again < 3 && !way.empty() && wider.hairpinCost > 0.0f &&
+                                tooClose(out, way, route.halfWidth * 2.0f + 23.0f);
+                 ++again) {
+                wider.hairpinMin += 16.0f;
+                wider.hairpinMax += 24.0f;
+                wider.hairpinCost *= 1.5f;
+                way = routeOverLand(island, a, b, wider, heading, arrive);
+            }
+            if (debug)
+                std::printf("    leg %s %zu-%zu: (%.0f,%.0f) h %.0f -> (%.0f,%.0f) h %.0f, %.0f m: %s in %.0f ms\n", route.spec.name.c_str(), i, j,
+                            a.x, a.y, island.heightAt(a), b.x, b.y, island.heightAt(b), glm::distance(a, b),
+                            way.empty() ? "NO WAY" : "found",
+                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            // A way that crosses itself (round a loop to come at the point
+            // from the right side) is no way: let the point go instead.
+            if (!way.empty() && tooClose(out, way, route.halfWidth * 2.0f + 23.0f)) {
+                if (debug)
+                    std::printf("      (comes too close to itself: letting the point go)\n");
+                if (closeWay.empty()) {
+                    closeWay = way;
+                    closeTo = j;
+                }
+                way.clear();
+            }
+            if (way.empty())
+                continue;
+            if (debug) {
+                size_t top = 0;
+                for (size_t k = 0; k < way.size(); ++k)
+                    if (island.heightAt(way[k]) > island.heightAt(way[top]))
+                        top = k;
+                const glm::vec2 m = shytown::toMap(way[top], m_world.origin());
+                std::printf("      highest point (%.0f, %.0f) h %.0f = map (%.1f, %.1f); %zu points\n", way[top].x, way[top].y,
+                            island.heightAt(way[top]), m.x, m.y, way.size());
+            }
+            ++route.legsRouted;
+            // Round the grid's corners off, then keep a point every few metres
+            // of bend (the curves between them come out as the land allows).
+            way = simplifyPath(way, 0.4f);
+            out.insert(out.end(), way.begin() + 1, way.end());
+            i = j;
+            found = true;
+            break;
+        }
+        if (!found && !closeWay.empty()) {
+            ++route.legsRouted;
+            ++route.legsCramped;
+            closeWay = simplifyPath(closeWay, 0.4f);
+            out.insert(out.end(), closeWay.begin() + 1, closeWay.end());
+            i = closeTo;
+            found = true;
+        }
+        if (!found) {
+            ++route.legsUnrouted;
+            out.push_back(pts[i + 1]);
+            ++i;
+        }
+    }
+    return out;
+}
+
 void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
 {
     Route route;
@@ -565,8 +842,16 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
         pts = coastLine(m_world);
     for (const glm::vec2& m : spec.map)
         pts.push_back(shytown::toWorld(m, m_world.origin()));
+    for (const glm::vec2& q : spec.isles)
+        pts.push_back(shytown::growState(q));
     if (pts.size() < 2)
         return;
+    // Out in the hills a two-lane highway or the railroad takes the land as
+    // it lies: wherever the straight line between two of the plan's points
+    // would slice into a hillside, the road finds its way along the valleys,
+    // over the saddles and up the slopes by switchbacks instead.
+    if (spec.kind == RouteKind::Highway || (spec.kind == RouteKind::Rail && spec.designSpeedKmh >= 60.0f))
+        pts = followLand(pts, route);
 
     // Straights joined by circular curves: at each corner the curve is as wide
     // as the design speed wants, or as wide as half of each straight allows.
@@ -631,6 +916,13 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
     if (out.size() < 2)
         return;
     route.length = out.back().s;
+    // Curves tighter than the design speed wants (switchbacks, bends the land
+    // forced): the speed posted for each, in steps of 5 mph as Kaskaw signs it.
+    for (RouteSample& s : out)
+        if (s.curvature > 0.0f && 1.0f / s.curvature < route.minRadius * 0.999f) {
+            const float mph = speedForRadius(1.0f / s.curvature) / 1.609344f;
+            s.advisoryKmh = std::max(10.0f, std::floor(mph / 5.0f) * 5.0f) * 1.609344f;
+        }
 
     // Heights. Ground under the centre line, then what the road wants there:
     // sunk into its trench or up on its viaduct through Shy Town, lifted
@@ -638,7 +930,7 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
     const Island& island = m_world.island();
     const size_t n = out.size();
     std::vector<float> ground(n), want(n);
-    std::vector<uint8_t> city(n), water(n);
+    std::vector<uint8_t> city(n), water(n), riverFloor(n, 0);
     for (size_t i = 0; i < n; ++i) {
         const glm::vec2 p = out[i].p;
         ground[i] = island.heightAt(p);
@@ -646,7 +938,9 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
         city[i] = m_world.districtAt(p) != nullptr && std::abs(ground[i]) < 0.6f;
         out[i].ground = ground[i];
     }
-    const int window = int(80.0f / kStep);
+    // A highway rides the land closely (a smoothing of about 30 m); the
+    // expressways smooth it out over 160 m.
+    const int window = int((spec.kind == RouteKind::Highway ? 16.0f : 80.0f) / kStep);
     for (size_t i = 0; i < n; ++i) {
         float sum = 0.0f;
         int count = 0;
@@ -668,8 +962,25 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
         }
         if (water[i]) {
             // Clearance over the water: a ship channel at the Narrows, river boats elsewhere.
+            // Out over open sea (a long span between keys, 200 m and more
+            // from any shore) the bridge humps up for the fishing boats and
+            // sailboats to pass under, as the old overseas spans do.
+            // Over the shallow sound behind a barrier island a low trestle
+            // does: only skiffs and kayaks pass under it.
             const bool open = island.inLake(out[i].p);
-            h = std::max(h, kWaterLevel + (open ? 42.0f : 10.0f));
+            const bool openSea = !open && island.shoreDistance(out[i].p) < -200.0f;
+            const int isle = open ? -1 : island.isleAt(out[i].p, 450.0f);
+            const bool sound = isle >= 0 && island.isles()[size_t(isle)].kind == IsleKind::Barrier;
+            // Between the keys the channels are shallow flats: the bridges
+            // ride low, a few metres up, and the road stays down on the keys.
+            const bool keys = isle >= 0 && island.isles()[size_t(isle)].kind == IsleKind::Key;
+            // Over the city's walled river: a fixed span 6 m up, as the
+            // river's fixed bridges stand (tour boats and barges pass under;
+            // the street bridges lift for anything taller).
+            const RiverInfo rv = island.river(out[i].p);
+            const bool cityRiver = rv.walled && rv.distance < rv.halfWidth + 4.0f;
+            riverFloor[i] = cityRiver;
+            h = std::max(h, kWaterLevel + (open ? 42.0f : openSea ? 20.0f : sound ? 6.0f : keys ? 4.0f : cityRiver ? 6.0f : 10.0f));
         }
         want[i] = h;
     }
@@ -686,6 +997,21 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
             h[i] = std::clamp(h[i], h[i + 1] - g, h[i + 1] + g);
         }
     }
+    // The clearance over the river is a floor the grade may not pull down (a
+    // trench either side of a narrow river would otherwise drag the bridge
+    // down to the water): where it was, the approaches climb to meet it.
+    // (Only over the city's walled river, where boats must pass; elsewhere a
+    // short low crossing of a creek or a channel is fine as the grade leaves it.)
+    std::vector<float> floor(n, -1e9f);
+    for (size_t i = 0; i < n; ++i)
+        if (riverFloor[i])
+            floor[i] = want[i];
+    for (size_t i = 1; i < n; ++i)
+        floor[i] = std::max(floor[i], floor[i - 1] - route.maxGrade * (out[i].s - out[i - 1].s));
+    for (size_t i = n - 1; i-- > 0;)
+        floor[i] = std::max(floor[i], floor[i + 1] - route.maxGrade * (out[i + 1].s - out[i].s));
+    for (size_t i = 0; i < n; ++i)
+        h[i] = std::max(h[i], floor[i]);
     for (size_t i = 0; i < n; ++i) {
         RouteSample& s = out[i];
         s.height = h[i];
@@ -975,9 +1301,12 @@ bool RoadNetwork::inStreetStrip(glm::vec2 p, bool* alongXOut, bool* alongZOut) c
 bool RoadNetwork::dryBelowSea(glm::vec2 p) const
 {
     // Any trench near enough: the dig, the ring under the caps, and the slope back up.
+    // Never the river itself: a trench runs beside the walled river in
+    // places, and the river's channel keeps its water.
     const auto* c = cell(m_world.blockX(p.x), m_world.blockZ(p.y));
     if (!c)
         return false;
+    bool near = false;
     for (const SegRef& sr : *c) {
         const Route& r = m_routes[sr.route];
         const RouteSample& s0 = r.samples[sr.k];
@@ -985,10 +1314,15 @@ bool RoadNetwork::dryBelowSea(glm::vec2 p) const
         if (!s0.sunk && !s1.sunk)
             continue;
         float t;
-        if (segmentDistance(p, s0.p, s1.p, &t) - r.halfWidth < kTrenchCore + 21.0f)
-            return true;
+        if (segmentDistance(p, s0.p, s1.p, &t) - r.halfWidth < kTrenchCore + 21.0f) {
+            near = true;
+            break;
+        }
     }
-    return false;
+    if (!near)
+        return false;
+    const RiverInfo river = m_world.island().river(p);
+    return river.distance > river.halfWidth + 1.0f;
 }
 
 bool RoadNetwork::trenchNear(glm::vec2 p, float radius) const
