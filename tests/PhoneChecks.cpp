@@ -12,10 +12,14 @@
 //     crying wolf three times is a star;
 //   * a handheld phone at the wheel is a ticket; the arrows belong to the phone
 //     while it's up; settings saved before the phone still load sensibly;
-//   * saving and loading the phone; every phone sound is a real recording on disk.
+//   * saving and loading the phone; every phone sound is a real recording on disk;
+//   * the city's log (every crime called in, manhunts and how they end) and what
+//     it turns into: witness posts, Channel 9 breaking news, the Tribulation's
+//     story; Teo's own posts and photos, and the police sighting they give away
+//     when he posts while wanted or from near one of his crimes.
 //
 // Run RedlinePhoneChecks; it returns non-zero if any check failed. A part by
-// itself: hand, calls, texts, world, 911, law, keys, save, sounds.
+// itself: hand, calls, texts, world, 911, law, keys, save, camera, log, news, posts, sounds.
 
 #include "Simulation.h"
 #include "World.h"
@@ -23,6 +27,8 @@
 #include "phone/PhoneContent.h"
 #include "phone/PhoneView.h"
 #include "phone/PhoneWorld.h"
+#include "phone/Social.h"
+#include "events/CityEvents.h"
 #include "services/TrafficLaw.h"
 #include "ui/Controls.h"
 #include "ui/Settings.h"
@@ -579,9 +585,11 @@ void checkCamera()
     r.press(key(&PhoneInput::right));
     check(r.phone.viewedPhoto() == 2, "right goes to an older one", r.phone.viewedPhoto());
     o = shoot(key(&PhoneInput::select));
-    check(o.deletePhoto.empty() && r.phone.confirmingDelete(), "Enter asks first");
+    check(o.deletePhoto.empty() && r.phone.photoMenu() == 0, "Enter opens the photo's menu (post, delete, cancel)");
+    r.press(key(&PhoneInput::down));
+    check(r.phone.confirmingDelete(), "down to Delete");
     o = shoot(key(&PhoneInput::select));
-    check(o.deletePhoto == "p2.jpg" && r.phone.photos().size() == 3, "Enter again deletes it (and its file)", double(r.phone.photos().size()));
+    check(o.deletePhoto == "p2.jpg" && r.phone.photos().size() == 3, "Enter deletes it (and its file)", double(r.phone.photos().size()));
     r.press(key(&PhoneInput::back));
     check(r.phone.screen() == Screen::Gallery, "Backspace back to the grid");
 
@@ -650,6 +658,356 @@ void checkSounds()
 
 } // namespace
 
+// ---- P3: the city's log ------------------------------------------------------------
+
+void checkLog()
+{
+    std::printf("The city's log:\n");
+    namespace ev = sandbox::events;
+    ev::CityEventLog log;
+    ev::CityEvent e;
+    e.kind = ev::Kind::Shooting;
+    e.incident = 7;
+    e.position = {100.0f, 0.0f, 50.0f};
+    e.time = 10.0f;
+    e.place = "Halsted near Madcap Street, Pilsner";
+    e.what = "shots fired";
+    e.player = true;
+    e.severity = 3;
+    const uint32_t id = log.record(e);
+    e.time = 20.0f;
+    const uint32_t again = log.record(e);
+    check(id == again && log.events().size() == 1 && log.events()[0].callers == 2, "more calls about one incident fold into its event",
+          double(log.events()[0].callers));
+    e.kind = ev::Kind::Manhunt;
+    e.stars = 2;
+    log.record(e);
+    check(log.events().size() == 2, "a manhunt about it is its own event");
+    check(log.playerCrimeNear({120.0f, 0.0f, 60.0f}, 100.0f, 200.0f, 600.0f) != nullptr, "Teo's crime is found near where it happened");
+    check(log.playerCrimeNear({900.0f, 0.0f, 60.0f}, 100.0f, 200.0f, 600.0f) == nullptr, "not far away");
+    check(log.playerCrimeNear({120.0f, 0.0f, 60.0f}, 100.0f, 2000.0f, 600.0f) == nullptr, "nor long after");
+    std::ostringstream out;
+    log.save(out);
+    ev::CityEventLog back;
+    back.loadLine("cityevent 99 0 shooting 0 0 0 0 0 0 0 0 1 0 1 0 0 stale||"); // this session's: replaced by the save
+    std::istringstream in(out.str());
+    std::string line;
+    while (std::getline(in, line))
+        back.loadLine(line);
+    check(back.events().size() == 2 && back.events()[0].place == e.place && back.events()[0].callers == 2 &&
+              back.events()[1].kind == ev::Kind::Manhunt,
+          "the log comes back with the save", double(back.events().size()));
+    check(back.record(ev::CityEvent{}) > again, "and new events get new numbers");
+    for (int i = 0; i < 500; ++i) {
+        ev::CityEvent x;
+        x.time = float(i);
+        log.record(x);
+    }
+    check(log.events().size() == ev::CityEventLog::kEventsKept, "it keeps the newest few hundred", double(log.events().size()));
+
+    // The clothes as a number: the same outfit gives the same, a different top doesn't.
+    SuspectDescription a, b;
+    check(outfitHash(a) == 0, "nobody seen: no outfit");
+    a.set(Trait::Top, "red hoodie", 1.0f, 0.0f);
+    a.set(Trait::Bottoms, "jeans", 1.0f, 0.0f);
+    b = a;
+    b.set(Trait::Sex, "man", 1.0f, 5.0f); // not clothes
+    check(outfitHash(a) != 0 && outfitHash(a) == outfitHash(b), "the same clothes hash the same");
+    b.set(Trait::Top, "black leather jacket", 1.0f, 5.0f);
+    check(outfitHash(a) != outfitHash(b), "a change of jacket changes it");
+
+    // The real thing: the game's police calls and manhunts go in.
+    WorldSettings settings;
+    auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true;
+    Simulation sim(world);
+    SimInput idle;
+    auto run = [&](float sec) {
+        for (int i = 0; i < int(sec * 60.0f); ++i)
+            sim.update(idle, Simulation::kStep);
+    };
+    run(2.0f);
+    const glm::vec3 feet = sim.player().feet();
+    const uint32_t incident = sim.openIncident();
+    sim.reportCrime(incident, feet + glm::vec3(10.0f, 0.0f, 0.0f), "silent alarm: armed robbery at Chased Bank");
+    const auto& events = sim.cityEvents().events();
+    const ev::CityEvent* rob = events.empty() ? nullptr : &events.back();
+    check(rob && rob->kind == ev::Kind::Robbery && rob->player && !rob->place.empty() && rob->severity >= 4,
+          "a hold-up's silent alarm is logged as Teo's armed robbery, with the street", rob ? double(rob->severity) : 0.0);
+    check(rob && !rob->suspect.empty() && rob->outfitHash != 0 && rob->look.find(" in a") != std::string::npos,
+          "with what he looked like: " + (rob ? rob->look : std::string()));
+    sim.services().crime(3, feet, sim.time(), sim.describePlayer(), true);
+    run(1.0f);
+    const ev::CityEvent* hunt = nullptr;
+    for (const ev::CityEvent& x : sim.cityEvents().events())
+        if (x.kind == ev::Kind::Manhunt)
+            hunt = &x;
+    check(hunt && hunt->stars >= 2 && hunt->player, "a manhunt starts in the log", hunt ? double(hunt->stars) : 0.0);
+    sim.services().wanted().clear();
+    run(1.0f);
+    bool escaped = false;
+    for (const ev::CityEvent& x : sim.cityEvents().events())
+        escaped = escaped || x.kind == ev::Kind::Escape;
+    check(escaped, "and when the stars go, that he got away");
+    sim.logSighting(feet, "a Squawk post");
+    check(sim.cityEvents().events().back().kind == ev::Kind::Sighting, "a post's sighting is logged");
+}
+
+// ---- P3: the news and the feeds --------------------------------------------------------
+
+struct SocialRig {
+    Rig r;
+    Social social;
+    sandbox::events::CityEventLog log;
+    SocialContext sc;
+    std::vector<Sighting> sightings;
+    SocialRig()
+    {
+        r.phone.social = &social;
+        sc.place = "Halsted near Madcap Street, Pilsner";
+        sc.date = "Oct 17";
+        sc.hour = 21.0f;
+        sc.weather = "clear";
+    }
+    void step(float seconds)
+    {
+        for (int i = 0; i < int(seconds); ++i) {
+            sc.time += 1.0f;
+            sc.hour += 1.0f / 120.0f;
+            r.ctx.time = sc.time;
+            SocialOutput out;
+            social.step(log, sc, r.phone, out);
+            for (const Sighting& s : out.sightings)
+                sightings.push_back(s);
+            r.frame();
+        }
+    }
+    sandbox::events::CityEvent& add(sandbox::events::Kind k, int severity, int stars = 0)
+    {
+        sandbox::events::CityEvent e;
+        e.kind = k;
+        e.incident = 40u + uint32_t(k);
+        e.position = {0.0f, 0.0f, 0.0f};
+        e.time = sc.time;
+        e.hour = sc.hour;
+        e.place = sc.place;
+        e.what = k == sandbox::events::Kind::Shooting ? "shots fired" : "a manhunt";
+        e.suspect = "a man, 30s, slim, dark hair, red hoodie, jeans";
+        e.look = "man in a red hoodie";
+        e.outfitHash = 1234;
+        e.severity = severity;
+        e.stars = stars;
+        e.callers = 4;
+        e.player = true;
+        const uint32_t id = log.record(e);
+        return *log.find(id);
+    }
+};
+
+void checkNews()
+{
+    std::printf("The news and the feeds:\n");
+    namespace ev = sandbox::events;
+    SocialRig t;
+    t.step(5.0f);
+    t.add(ev::Kind::Shooting, 3);
+    t.step(200.0f);
+    int witnesses = 0;
+    for (const Post* p : t.social.feed(Network::Squawk))
+        if (p->event && p->text.find("Halsted") != std::string::npos)
+            ++witnesses;
+    check(witnesses >= 1, "witnesses post about the shots, on the right street, within minutes", witnesses);
+    bool breaking = false, banner = false;
+    for (const NewsStory& s : t.social.news())
+        breaking = breaking || (s.outlet == Outlet::Channel9 && s.breaking && s.headline.find("Pilsner") != std::string::npos);
+    for (const Notification& n : t.r.phone.notifications())
+        banner = banner || n.title == "WGUN CHANNEL 9";
+    check(breaking, "Channel 9 breaks the news");
+    check(banner, "with a banner on the phone");
+    check(t.social.unreadNews() >= 1, "the News icon gets a badge", t.social.unreadNews());
+    t.step(800.0f);
+    const NewsStory* paper = nullptr;
+    for (const NewsStory& s : t.social.news())
+        if (s.outlet == Outlet::Tribulation)
+            paper = &s;
+    check(paper != nullptr, "the Tribulation runs the story hours later");
+    if (paper) {
+        bool described = false, tips = false;
+        for (const std::string& b : paper->body) {
+            described = described || b.find("red hoodie") != std::string::npos;
+            tips = tips || b.find("Crime Stoppers") != std::string::npos;
+        }
+        check(described && tips, "with the suspect's description and the tip line");
+        check(paper->headline.find("man in a red hoodie") != std::string::npos && paper->headline.find("Pilsner") != std::string::npos,
+              "and a headline that says who they're looking for, and where: " + paper->headline);
+    }
+
+    // A manhunt: the scanners at once, Channel 9 live at three stars and again as it grows.
+    ev::CityEvent& hunt = t.add(ev::Kind::Manhunt, 2, 3);
+    const uint32_t huntId = hunt.id;
+    t.step(120.0f);
+    int scanner = 0, live = 0;
+    for (const Post* p : t.social.feed(Network::Squawk))
+        scanner += p->handle == "@CrookScanner" && p->text.find("[3 STARS]") != std::string::npos;
+    for (const NewsStory& s : t.social.news())
+        live += s.event == huntId;
+    check(scanner >= 1, "the scanner accounts relay the manhunt", scanner);
+    check(live == 1, "Channel 9 goes live", live);
+    ev::CityEvent bigger = *t.log.find(huntId);
+    bigger.stars = 5;
+    bigger.time = t.sc.time;
+    t.log.record(bigger);
+    t.step(160.0f);
+    live = 0;
+    for (const NewsStory& s : t.social.news())
+        live += s.event == huntId;
+    check(live == 2, "and again when it grows to five stars", live);
+
+    // Opening the news: the newest story, its body scrolled with the arrows, Back to the list.
+    t.r.phone.showForTest("news");
+    t.r.press(key(&PhoneInput::select));
+    check(t.r.phone.screen() == Screen::Article && t.social.openStory() == &t.social.news().back(), "Enter opens the newest story");
+    check(t.social.openStory() && t.social.openStory()->read, "which is then read");
+    t.r.press(key(&PhoneInput::down));
+    check(t.r.phone.cursor() == 1, "down scrolls the story");
+    t.r.press(key(&PhoneInput::back));
+    check(t.r.phone.screen() == Screen::News, "Backspace goes back to the list");
+
+    // The rest of the city keeps talking.
+    const size_t before = t.social.feed(Network::Squawk).size();
+    t.step(1200.0f);
+    check(t.social.feed(Network::Squawk).size() >= before + 3, "the city's chatter keeps coming",
+          double(t.social.feed(Network::Squawk).size() - before));
+    check(!t.social.feed(Network::Flexagram).empty(), "influencers post their pictures");
+}
+
+void checkPosts()
+{
+    std::printf("Teo's posts:\n");
+    namespace ev = sandbox::events;
+    SocialRig t;
+    t.step(5.0f);
+    // Far from anything, not wanted: a post is just a post.
+    t.sc.teo = {5000.0f, 0.0f, 5000.0f};
+    t.r.phone.showForTest("squawk");
+    t.r.press(key(&PhoneInput::select));
+    check(t.r.phone.screen() == Screen::Compose && t.social.composeOptions().size() >= 3, "Squawk's top row writes a post: a few lines to pick",
+          double(t.social.composeOptions().size()));
+    t.r.press(key(&PhoneInput::select));
+    t.step(2.0f);
+    check(t.r.phone.screen() == Screen::Squawk && t.social.teoPosts(Network::Squawk) == 1, "Enter posts it, back on the feed");
+    check(t.sightings.empty(), "nobody's looking for him: no sighting");
+    // Wanted: the police read Squawk too.
+    t.sc.wanted = 2;
+    t.step(1.0f);
+    t.r.phone.showForTest("compose");
+    {
+        const std::string first = t.social.composeOptions().empty() ? "" : t.social.composeOptions()[0];
+        const bool cheeky = first.find("cops") != std::string::npos || first.find("lay low") != std::string::npos ||
+                            first.find("Channel 9") != std::string::npos || first.find("helicopter") != std::string::npos;
+        check(cheeky, "while he's wanted, the cheeky lines come first");
+    }
+    t.r.press(key(&PhoneInput::select));
+    t.step(2.0f);
+    check(t.sightings.size() == 1 && glm::length(t.sightings[0].where - t.sc.teo) < 1.0f, "posting while wanted tells the police where he is",
+          double(t.sightings.size()));
+    check(!t.social.toast().empty(), "and the feed says his post got noticed");
+    t.sc.wanted = 0;
+
+    // Near one of his crimes, minutes after: the same.
+    t.sightings.clear();
+    t.sc.teo = {30.0f, 0.0f, 20.0f};
+    t.add(ev::Kind::Shooting, 3);
+    t.step(60.0f);
+    t.r.phone.showForTest("compose");
+    t.r.press(key(&PhoneInput::select));
+    t.step(2.0f);
+    check(t.sightings.size() == 1, "a post from near the scene of his shooting gives him away", double(t.sightings.size()));
+
+    // Flexagram: a photo from the scene.
+    t.sightings.clear();
+    Photo ph;
+    ph.file = "scene.jpg";
+    ph.when = "Oct 17, 9:10 PM";
+    ph.place = t.sc.place;
+    ph.selfie = true;
+    ph.filter = 1;
+    ph.located = true;
+    ph.x = 25.0f;
+    ph.z = 15.0f;
+    ph.takenAt = t.sc.time - 30.0f;
+    t.r.phone.addPhoto(ph);
+    Photo far = ph;
+    far.file = "lake.jpg";
+    far.x = 4000.0f;
+    t.r.phone.addPhoto(far);
+    t.sc.teo = {6000.0f, 0.0f, 6000.0f}; // he's long gone by the time he posts
+    t.r.phone.showForTest("gallery");
+    t.r.press(key(&PhoneInput::right)); // the older one: the scene
+    t.r.press(key(&PhoneInput::select));
+    check(t.r.phone.screen() == Screen::Photo && t.r.phone.photos()[size_t(t.r.phone.viewedPhoto())].file == "scene.jpg", "the scene photo opens");
+    t.r.press(key(&PhoneInput::select));
+    t.r.press(key(&PhoneInput::select)); // Post to Flexagram
+    check(t.r.phone.screen() == Screen::Caption && t.social.pendingPhoto() && t.social.pendingPhoto()->file == "scene.jpg",
+          "Post to Flexagram asks for a caption");
+    check(!t.social.captionOptions().empty() && t.social.captionOptions()[0].find("wild night") != std::string::npos,
+          "the captions know where it was taken");
+    t.r.press(key(&PhoneInput::select));
+    t.step(2.0f);
+    check(t.r.phone.screen() == Screen::Flexagram && t.social.teoPosts(Network::Flexagram) == 1, "posted, on his feed");
+    check(t.r.phone.photos()[0].posted, "and Pix marks it posted");
+    check(t.sightings.size() == 1 && glm::length(t.sightings[0].where - glm::vec3(25.0f, 0.0f, 15.0f)) < 1.0f,
+          "a photo taken at the scene puts him there, wherever he posts from", double(t.sightings.size()));
+    // The lake photo: harmless.
+    t.sightings.clear();
+    t.r.phone.showForTest("gallery");
+    t.r.press(key(&PhoneInput::select)); // newest: the lake
+    t.r.press(key(&PhoneInput::select));
+    t.r.press(key(&PhoneInput::select));
+    t.r.press(key(&PhoneInput::select));
+    t.step(2.0f);
+    check(t.social.teoPosts(Network::Flexagram) == 2 && t.sightings.empty(), "a photo from far away gives nothing away");
+
+    // Likes and followers come in over the next game hours, far more for the scene photo.
+    const int followers = t.social.followers(Network::Flexagram);
+    t.step(900.0f);
+    const Post* scene = nullptr;
+    const Post* lake = nullptr;
+    for (const Post* p : t.social.feed(Network::Flexagram))
+        if (p->teo)
+            (p->photo == "scene.jpg" ? scene : lake) = p;
+    check(scene && lake && scene->likes > 0 && lake->likes > 0, "likes come in", scene ? double(scene->likes) : 0.0);
+    check(scene && lake && scene->likes > lake->likes, "the crime-scene selfie gets more (everyone's talking about it)",
+          scene ? double(scene->likes - (lake ? lake->likes : 0)) : 0.0);
+    check(t.social.followers(Network::Flexagram) > followers, "followers grow", double(t.social.followers(Network::Flexagram) - followers));
+
+    // Saved with the game.
+    std::ostringstream out;
+    t.social.save(out);
+    Social back;
+    std::istringstream in(out.str());
+    std::string line;
+    while (std::getline(in, line))
+        back.loadLine(line);
+    check(back.news().size() == t.social.news().size() && back.teoPosts(Network::Flexagram) == 2 &&
+              back.followers(Network::Flexagram) == t.social.followers(Network::Flexagram),
+          "the news and the feeds come back with the save", double(back.news().size()));
+    // A photo saved before P3 (no place on the map) still loads.
+    Phone old;
+    old.loadLine("phone photo 1 2 old.jpg|Oct 1, 1:00 PM|Lake Shore");
+    check(old.photos().size() == 1 && !old.photos()[0].located, "a photo from an older save loads, just without a location");
+    std::ostringstream po;
+    t.r.phone.save(po);
+    Phone again;
+    std::istringstream pin(po.str());
+    while (std::getline(pin, line))
+        again.loadLine(line);
+    bool kept = false;
+    for (const Photo& p : again.photos())
+        kept = kept || (p.file == "scene.jpg" && p.located && p.posted && std::abs(p.x - 25.0f) < 0.01f);
+    check(kept, "and new photos keep where they were taken");
+}
+
 int main(int argc, char** argv)
 {
     const std::string only = argc > 1 ? argv[1] : "";
@@ -667,6 +1025,9 @@ int main(int argc, char** argv)
     part("save", checkSave);
     part("battery", checkBattery);
     part("camera", checkCamera);
+    part("log", checkLog);
+    part("news", checkNews);
+    part("posts", checkPosts);
     part("sounds", checkSounds);
     std::printf(g_failures ? "\n%d phone check(s) FAILED\n" : "\nAll phone checks passed\n", g_failures);
     return g_failures ? 1 : 0;

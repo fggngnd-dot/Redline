@@ -114,11 +114,41 @@ Every photo is a real JPEG file in your Photos folder, `%APPDATA%\Redline\Photos
 saves folder), named by the in-game date and time, so you can open them, share them or set one as your
 desktop. **Pix** is the gallery: a grid of thumbnails, newest first. Open one to see it full size with the
 date, time and street it was taken on and the filter used; Left and Right flip through them, and Enter
-twice deletes one (from the folder too).
+opens a menu to post it to Flexagram or delete it (from the folder too).
 
 ![The back camera with the Golden filter, framing the street](docs/screenshots/phone-camera.jpg)
 ![A selfie Teo took with the Plumm Ego's front camera](docs/screenshots/phone-selfie.jpg)
 ![Pix: the photo full size, with when and where it was taken](docs/screenshots/phone-photo.jpg)
+
+### The news, Squawk and Flexagram
+
+Shy Town talks about what happens in it, and all of it comes from what really happened: every crime
+somebody calls in, every manhunt and how it ended goes into the city's log (saved with the game), and
+the phone's three new apps read it. Nobody calls it in, nobody talks about it.
+
+- **News** (Tribulation): **WGUN Channel 9** breaks the big ones a minute or two later, with a banner
+  on the phone, and goes live again each time a manhunt grows. The **Shy Town Tribulation** runs the
+  full story a few game hours later: what happened, on which street, how many people called 911, the
+  suspect's description as the police have it, a police spokesperson, a neighbour, the alderman, and
+  how it ended (cuffed, got away, killed). Open a story with Enter and scroll it with Up and Down.
+- **Squawk**: short posts. Witnesses post within a minute ("those were NOT fireworks"), the scanner
+  accounts relay the police radio during a manhunt, and the rest of the city goes on about the weather
+  (rain, snow and dibs chairs, fog over Wheelie's Tower), the Constantly Tardy Authority, potholes, the
+  Grubs, the Stox and Sterling Pemberton. Enter likes a post. The top row writes one of Teo's own:
+  pick from a few lines that fit where he is, the hour, the weather and what he's been up to.
+- **Flexagram**: photos. Post any photo from Pix with a caption; likes, comments and followers come in
+  over the next game hours, more for a selfie or a filter. The city's influencers post their own
+  pictures (skyline, the lake, Italian beef, cars, neon, coffee).
+- **The catch**: the police read it too. Post on Squawk while you're wanted, or from near one of
+  your crimes in the minutes after, or put up a photo you took at the scene (wherever you post it
+  from), and the police get a sighting: a fresh fix on where you were, in the clothes you had on.
+  The comments notice before the police do ("bro the news is literally describing you rn").
+
+`tools\windows\17-phone-news.bat` starts with a night's news already waiting.
+
+![Tribulation on Teo's phone: Channel 9 breaking news and the paper's stories](docs/screenshots/phone-news.jpg)
+![Squawk: witnesses and the scanner accounts during a manhunt round Teo](docs/screenshots/phone-squawk.jpg)
+![Flexagram: Teo's profile and the city's influencers](docs/screenshots/phone-flexagram.jpg)
 
 ## Water and boats
 
@@ -1028,6 +1058,7 @@ press Ctrl+F5 again in Visual Studio.
 | Up arrow (D-pad up) | Take out the phone (on foot or driving); Up again answers a ringing call |
 | Arrows, Enter, Backspace (D-pad, A, B) | With the phone out: move, open, back. Backspace on the home screen puts it away |
 | Left click or Enter (A), F (Y) | In the phone's camera: take a photo, flip to the selfie camera. Arrows pick the filter and the zoom or selfie pose |
+| Enter (A) on a photo in Pix | Menu: post it to Flexagram, delete it |
 
 On foot:
 

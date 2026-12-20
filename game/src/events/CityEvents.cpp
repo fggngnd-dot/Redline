@@ -69,6 +69,8 @@ uint32_t CityEventLog::record(CityEvent e) {
             old.player = old.player || e.player;
             if (old.suspect.empty() || (!e.suspect.empty() && e.suspect.size() > old.suspect.size()))
                 old.suspect = e.suspect;
+            if (old.look.empty())
+                old.look = e.look;
             if (!old.outfitHash)
                 old.outfitHash = e.outfitHash;
             if (old.place.empty())
@@ -141,7 +143,7 @@ void CityEventLog::save(std::ostream& out) const {
         out << "cityevent " << e.id << ' ' << e.incident << ' ' << kindName(e.kind) << ' ' << e.position.x << ' '
             << e.position.y << ' ' << e.position.z << ' ' << e.time << ' ' << e.updated << ' ' << e.day << ' ' << e.hour
             << ' ' << e.outfitHash << ' ' << e.severity << ' ' << e.stars << ' ' << e.callers << ' ' << int(e.player)
-            << ' ' << int(e.closed) << ' ' << clean(e.place) << '|' << clean(e.what) << '|' << clean(e.suspect) << '\n';
+            << ' ' << int(e.closed) << ' ' << clean(e.place) << '|' << clean(e.what) << '|' << clean(e.suspect) << '|' << clean(e.look) << '\n';
 }
 
 bool CityEventLog::loadLine(const std::string& line) {
@@ -178,8 +180,11 @@ bool CityEventLog::loadLine(const std::string& line) {
     e.place = rest.substr(0, a);
     if (a != std::string::npos)
         e.what = rest.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1);
+    const size_t c = b == std::string::npos ? std::string::npos : rest.find('|', b + 1);
     if (b != std::string::npos)
-        e.suspect = rest.substr(b + 1);
+        e.suspect = rest.substr(b + 1, c == std::string::npos ? std::string::npos : c - b - 1);
+    if (c != std::string::npos)
+        e.look = rest.substr(c + 1);
     m_nextId = std::max(m_nextId, e.id + 1);
     m_events.push_back(std::move(e));
     if (m_events.size() > kEventsKept)

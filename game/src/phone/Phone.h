@@ -17,7 +17,9 @@
 //   * Camera: the rear camera (zoom, filters) or the selfie camera, which swings the
 //     game camera round to arm's length in front of Teo while he holds the phone
 //     out and pulls a pose. Photos are saved as JPEG files (photoDirectory()).
-//   * Photos: the gallery of what he took; view, browse and delete.
+//   * Photos: the gallery of what he took; view, browse, post to Flexagram, delete.
+//   * Tribulation (the news), Squawk and Flexagram: the city talking about
+//     what happened, and Teo posting (phone/Social.h).
 //   * Settings: ringtone, notification sound, silent (vibrate), wallpaper, text
 //     size, do not disturb.
 //   * Signal bars from where Teo is: full in town, weak in the mountains, out on
@@ -34,7 +36,14 @@
 
 namespace sandbox::phone {
 
-enum class Screen : uint8_t { Home, Contacts, Call, Emergency, Messages, Thread, Settings, Camera, Gallery, Photo, Count };
+enum class Screen : uint8_t {
+    Home, Contacts, Call, Emergency, Messages, Thread, Settings, Camera, Gallery, Photo,
+    News, Article, Squawk, Compose, Flexagram, Caption, // the city talking (phone/Social.h)
+    Count
+};
+// A screen run by phone::Social (the news and the two social apps).
+inline bool socialApp(Screen s) { return s >= Screen::News && s <= Screen::Caption; }
+class Social;
 
 // One app on the home screen.
 struct AppInfo {
@@ -152,6 +161,11 @@ struct Photo {
     std::string place;  // the street or area
     bool selfie = false;
     int filter = 0;
+    // Where and when it was taken (a photo near a crime gives Teo away on Flexagram).
+    bool located = false;
+    float x = 0.0f, z = 0.0f;
+    float takenAt = -1.0f; // game seconds
+    bool posted = false;   // on Teo's Flexagram
 };
 
 // What the game tells the phone each frame.
@@ -234,9 +248,25 @@ public:
     const std::vector<Photo>& photos() const { return m_photos; } // oldest first
     void addPhoto(const Photo& p);
     int viewedPhoto() const { return m_viewed; } // index in photos() (the Photo screen)
-    bool confirmingDelete() const { return m_confirmDelete; }
+    // The photo screen's menu (Enter): -1 closed, else the row picked (photoMenuRows()).
+    int photoMenu() const { return m_photoMenu; }
+    static std::vector<std::string> photoMenuRows() { return {"Post to Flexagram", "Delete photo", "Cancel"}; }
+    bool confirmingDelete() const { return m_photoMenu == 1; }
+    void markPosted(const std::string& file);
     uint32_t photosVersion() const { return m_photosVersion; } // goes up when the list changes
     static constexpr size_t kMaxPhotos = 300;
+
+    // ---- The news and the social apps (set by the game; null: those screens are empty) ----
+    Social* social = nullptr;
+    // Opens a screen as if from the one showing (Back returns).
+    void showScreen(Screen s) { open(s); }
+    // Goes straight to a screen (Back from it goes home).
+    void jumpTo(Screen s)
+    {
+        m_backCursor.clear();
+        m_screen = s;
+        m_cursor = 0;
+    }
 
     // Battery, 0..1: the screen drains it, a car charger fills it. It never quite dies
     // (a warning at 20%), so a call for help always goes through.
@@ -271,7 +301,8 @@ public:
     bool loadLine(const std::string& line);
 
     // For checks and screenshot runs: opens a screen by name (home, contacts, 911,
-    // yapp, thread = the first thread, settings, camera, selfie, gallery, photo),
+    // yapp, thread = the first thread, settings, camera, selfie, gallery, photo,
+    // news, article = the newest story, squawk, compose, flexagram, caption = post the newest photo),
     // or dials 911 (1 police, 2 ambulance, 3 fire).
     void showForTest(const std::string& name);
     void setSelfiePoseForTest(SelfiePose p) { m_camera.pose = p; }
@@ -324,7 +355,7 @@ private:
     CameraState m_camera;
     std::vector<Photo> m_photos;
     int m_viewed = 0;
-    bool m_confirmDelete = false;
+    int m_photoMenu = -1;
     uint32_t m_photosVersion = 1;
 };
 

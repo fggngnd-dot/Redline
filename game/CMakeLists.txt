@@ -270,6 +270,8 @@ add_library(RedlineGame STATIC
     src/phone/PhoneView.cpp
     src/phone/PhoneView.h
     src/phone/PhoneWorld.cpp
+    src/phone/Social.cpp
+    src/phone/Social.h
     src/phone/PhoneWorld.h
     src/places/PlaceSystem.cpp
     src/places/PlaceSystem.h

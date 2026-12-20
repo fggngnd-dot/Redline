@@ -1244,6 +1244,7 @@ void Simulation::logCall(const PoliceCall& c, const SuspectDescription& heard, b
     e.player = player;
     if (c.crime && !heard.empty()) {
         e.suspect = heard.text(m_time);
+        e.look = shortLook(heard);
         e.outfitHash = outfitHash(heard);
     }
     logEvent(std::move(e));
@@ -1267,6 +1268,7 @@ void Simulation::logManhunt()
         e.stars = hunt->stars;
         e.severity = std::clamp(severity + hunt->stars / 2, 1, 5);
         e.suspect = hunt->suspect;
+        e.look = hunt->look;
         e.outfitHash = hunt->outfitHash;
         hunt->closed = true;
         logEvent(std::move(e));
@@ -1288,6 +1290,7 @@ void Simulation::logManhunt()
         e.stars = stars;
         e.severity = std::clamp(stars - 1, 1, 5);
         e.suspect = d.text(m_time);
+        e.look = shortLook(d);
         e.outfitHash = outfitHash(d);
         e.callers = 0;
         if (!hunt || stars > hunt->stars) {
@@ -1315,6 +1318,7 @@ void Simulation::logSighting(const glm::vec3& where, const std::string& source)
     e.what = source;
     e.player = true;
     e.suspect = d.text(m_time);
+    e.look = shortLook(d);
     e.outfitHash = outfitHash(d);
     logEvent(std::move(e));
     if (m_services && m_services->wanted().active())
@@ -2323,6 +2327,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
             e.severity = m_officersHit >= 2 ? 5 : 4;
             e.callers = m_officersHit;
             e.suspect = ps.description.text(m_time);
+            e.look = shortLook(ps.description);
             e.outfitHash = outfitHash(ps.description);
             logEvent(std::move(e));
         }

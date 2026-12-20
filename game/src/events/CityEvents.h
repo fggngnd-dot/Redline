@@ -53,6 +53,7 @@ struct CityEvent {
     std::string place;       // "Halsted Street near Madcap Street, Pilsner"
     std::string what;        // as the callers said it: "shots fired"
     std::string suspect;     // the description as the police have it ("" = nobody saw)
+    std::string look;        // the short version, for headlines: "man in a red bomber jacket" (services::shortLook)
     uint32_t outfitHash = 0; // the suspect's clothes (outfitHash in services/Wanted.h)
     int severity = 1;        // 1 minor .. 5 front page
     int stars = 0;           // the most stars it brought (manhunts)

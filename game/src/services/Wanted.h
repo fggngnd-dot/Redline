@@ -83,6 +83,8 @@ struct SuspectDescription {
 // the same hash, so a post or a photo can be tied back to a crime
 // (events::CityEvent::outfitHash, investigation::Cases::reportSighting).
 uint32_t outfitHash(const SuspectDescription& d);
+// The few words a headline uses: "man in a red bomber jacket" ("" when nothing's known).
+std::string shortLook(const SuspectDescription& d);
 
 // What one witness standing `distance` metres away could make out (`saw`:
 // false if they only heard it). `seed` varies who notices what.
