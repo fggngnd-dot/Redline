@@ -120,6 +120,8 @@ target_link_libraries(RedlineCityServicesChecks PRIVATE RedlineGame)
 # Street vendors: hours and weather, a paletero's walk, an elotero's corner with customers and
 # you buying (E, N), the tamale man's cooler, hot dog and StreetWiser corners, the ice cream truck.
 add_executable(RedlineStreetVendorChecks StreetVendorChecks.cpp)
+add_executable(RedlineNewsCrewChecks NewsCrewChecks.cpp)
+target_link_libraries(RedlineNewsCrewChecks PRIVATE RedlineGame)
 target_link_libraries(RedlineStreetVendorChecks PRIVATE RedlineGame)
 
 # Breakable buildings: Voronoi cuts that fill their pieces, houses and walk-ups

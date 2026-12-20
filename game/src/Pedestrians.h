@@ -102,6 +102,8 @@ enum class ResponderLook {
     Soldier, Soldier2, SoldierFemale, // the Kaskaw National Guard (six stars): camouflage fatigues, tan boots
     // Street vendors (city/StreetVendors.cpp): their own everyday clothes, an apron, a badge.
     Paletero, Paletero2, Elotera, TamaleMan, HotDogVendor, StreetWiserVendor, StreetWiserVendor2, IceCreamDriver,
+    // TV news crews (city/NewsCrews.cpp): reporters dressed for the camera, photographers for the work.
+    Reporter, ReporterFemale, Photographer, PhotographerFemale,
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }

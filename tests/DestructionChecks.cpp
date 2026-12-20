@@ -1223,6 +1223,17 @@ int main()
         check(wd.windDamage(c + glm::vec3(30.0f, 0.0f, 0.0f), 40.0f, 55.0f) == 0, "each house at most once every 2 s", 0.0);
         for (int i = 0; i < 60 * 4; ++i)
             wx.update(idle, Simulation::kStep);
+        {
+            // Wind is not a point blast: no windows go far outside the path.
+            int far = 0, near = 0;
+            const glm::vec2 core{c.x + 30.0f, c.z};
+            for (const auto& [key, lg] : wd.glass().lots()) {
+                const float d = glm::length(glm::vec2(lg->centre.x, lg->centre.z) - core);
+                (d > 40.0f * 1.5f + 40.0f ? far : near) += lg->broken;
+            }
+            std::printf("    EF2 glass: %d panes in the path, %d far outside it\n", near, far);
+            check(far == 0, "a tornado breaks no windows a block past its path", double(far));
+        }
         float standing = 1.0f;
         for (const LiveStructure& l : wd.structures())
             if (l.structure->spec().id == walkup.l.seed)
