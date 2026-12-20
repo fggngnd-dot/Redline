@@ -387,6 +387,13 @@ SOUNDS = [
     ('steps/mud_run', 'steps', [T(548384, 5.3, 10.2), T(349077, 12.0, 22.0)]),
     ('amb/ice_run', 'amb', [T(380923, 1.0, 31.0)]),
     ('amb/melt_drip', 'amb', [T(717841, 1.0, 31.0)]),
+    # Summer S10: dog-day cicadas in a Toronto street's trees on a hot afternoon
+    # (the same Neotibicen species as Chicago's), the chorus swelling and
+    # fading; window and wall air conditioners humming outside an apartment;
+    # a late-summer Midwest night of crickets and katydids (rural Indiana).
+    ('amb/cicadas', 'amb', [T(717894, 45.0, 75.0)]),
+    ('amb/ac_units', 'amb', [T(148906, 0.5, 19.5)]),
+    ('amb/summer_night', 'amb', [T(825635, 10.0, 40.0)]),
 ]
 
 # ---- Engines ----------------------------------------------------------------------

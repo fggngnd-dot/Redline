@@ -276,6 +276,7 @@ float windChill(float tempC, float windMs)
 
 DressTier dressTierFor(float feelsLikeC)
 {
+    if (feelsLikeC >= 29.0f) return DressTier::Hot;
     if (feelsLikeC >= 18.0f) return DressTier::Warm;
     if (feelsLikeC >= 10.0f) return DressTier::Mild;
     if (feelsLikeC >= 2.0f) return DressTier::Cool;
@@ -301,16 +302,29 @@ void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
     if (t <= int(DressTier::Mild)) {
         if (t == int(DressTier::Mild))
             c.shorts = false;
+        if (t == int(DressTier::Hot) && !uniform) {
+            // Summer S10: a muggy Shy Town afternoon. Jackets come off and get
+            // carried or left at home, tees and shorts everywhere (a few stay in
+            // jeans: office workers, the cautious, the vain), long hair goes up.
+            if (c.wearsJacket && rng.chance(0.85f))
+                c.wearsJacket = false;
+            if (!c.wearsJacket)
+                c.shortSleeves = c.shortSleeves || rng.chance(0.8f);
+            c.shorts = c.shorts || rng.chance(0.55f);
+            c.boots = false;
+            if (c.hairLength > 0.6f && rng.chance(0.5f))
+                c.hairLength = 0.45f;
+        }
         return;
     }
     c.shorts = false;
     c.shortSleeves = false;
     // How many layers by tier: chance of a proper coat, hat, scarf, gloves, boots.
-    const float pCoat[] = {0, 0, 0.35f, 0.9f, 1.0f};
-    const float pHat[] = {0, 0, 0.12f, 0.55f, 0.88f};
-    const float pScarf[] = {0, 0, 0.15f, 0.45f, 0.8f};
-    const float pGloves[] = {0, 0, 0.05f, 0.55f, 0.95f};
-    const float pBoots[] = {0, 0, 0.1f, 0.55f, 0.85f};
+    const float pCoat[] = {0, 0, 0, 0.35f, 0.9f, 1.0f}; // by tier: hot, warm, mild, cool, cold, bitter
+    const float pHat[] = {0, 0, 0, 0.12f, 0.55f, 0.88f};
+    const float pScarf[] = {0, 0, 0, 0.15f, 0.45f, 0.8f};
+    const float pGloves[] = {0, 0, 0, 0.05f, 0.55f, 0.95f};
+    const float pBoots[] = {0, 0, 0, 0.1f, 0.55f, 0.85f};
     const float older = l.older ? 0.15f : 0.0f; // older people wrap up more
     if (uniform) {
         // Winter issue: a closed duty coat in the uniform's own colour, gloves,

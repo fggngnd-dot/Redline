@@ -191,6 +191,10 @@ namespace {
 // normal half day-night swing. Indexed by month, centred mid-month.
 constexpr float kMeanC[12] = {-3.8f, -2.0f, 3.4f, 9.4f, 15.3f, 20.8f, 23.6f, 22.7f, 18.6f, 11.9f, 5.0f, -0.9f};
 constexpr float kSwingC[12] = {3.5f, 3.9f, 4.4f, 5.2f, 5.6f, 5.6f, 5.3f, 5.2f, 5.6f, 5.4f, 4.3f, 3.6f};
+// Summer S10: Chicago's mean monthly dew point (C; O'Hare normals) and Lake
+// Michigan's surface off the city (C; NOAA GLERL near-shore averages).
+constexpr float kDewC[12] = {-9.0f, -7.8f, -3.3f, 1.7f, 7.8f, 13.9f, 17.2f, 17.2f, 12.8f, 5.6f, 0.0f, -6.1f};
+constexpr float kLakeC[12] = {2.5f, 1.5f, 2.0f, 4.0f, 8.0f, 14.0f, 20.0f, 22.0f, 19.5f, 14.5f, 9.5f, 5.5f};
 constexpr float kMidDay[12] = {15.0f, 45.0f, 74.0f, 105.0f, 135.0f, 166.0f, 196.0f, 227.0f, 258.0f, 288.0f, 319.0f, 349.0f};
 
 float yearCurve(const float* table, float day)
@@ -224,6 +228,34 @@ int monthOfDay(float day)
 } // namespace
 
 float WeatherSystem::normalTemperature(float dayOfYear) { return yearCurve(kMeanC, dayOfYear); }
+float WeatherSystem::normalDewPoint(float dayOfYear) { return yearCurve(kDewC, dayOfYear); }
+float WeatherSystem::lakeSurfaceTemperature(float dayOfYear) { return yearCurve(kLakeC, dayOfYear); }
+
+float WeatherSystem::relativeHumidity(float t, float dew)
+{
+    // Magnus over water: e = 6.112 exp(17.62 T / (243.12 + T)).
+    auto e = [](float x) { return std::exp(17.62f * x / (243.12f + x)); };
+    return std::clamp(e(std::min(dew, t)) / e(t), 0.02f, 1.0f);
+}
+
+float WeatherSystem::heatIndex(float t, float rh)
+{
+    const float f = t * 1.8f + 32.0f;
+    const float r = std::clamp(rh, 0.0f, 1.0f) * 100.0f;
+    // The simple form first (Steadman); the full regression only where it applies.
+    float hi = 0.5f * (f + 61.0f + (f - 68.0f) * 1.2f + r * 0.094f);
+    if ((hi + f) * 0.5f >= 80.0f) {
+        hi = -42.379f + 2.04901523f * f + 10.14333127f * r - 0.22475541f * f * r - 0.00683783f * f * f - 0.05481717f * r * r +
+             0.00122874f * f * f * r + 0.00085282f * f * r * r - 0.00000199f * f * f * r * r;
+        if (r < 13.0f && f >= 80.0f && f <= 112.0f)
+            hi -= (13.0f - r) / 4.0f * std::sqrt((17.0f - std::abs(f - 95.0f)) / 17.0f);
+        else if (r > 85.0f && f >= 80.0f && f <= 87.0f)
+            hi += (r - 85.0f) / 10.0f * ((87.0f - f) / 5.0f);
+    }
+    if (f < 80.0f)
+        return t;
+    return (hi - 32.0f) / 1.8f;
+}
 
 float WeatherSystem::grassGreen() const
 {
@@ -1389,7 +1421,15 @@ WeatherHere WeatherSystem::at(glm::vec3 p3) const
         const float afternoon = smooth(10.0f, 13.0f, m_hour) * (1.0f - smooth(18.0f, 20.0f, m_hour));
         const float strip = smooth(2500.0f, 200.0f, shoreD) * (inLake(p) ? 0.0f : 1.0f);
         const float sign = p.x < 3100.0f ? -1.0f : 1.0f; // the lake lies east of Shy Town
-        wind += glm::vec2(sign * 4.0f, 0.0f) * afternoon * strip * (m_regime == Regime::Fair ? 1.0f - b : b);
+        // Summer S10: the breeze runs on the land-lake contrast (a 22 C May
+        // afternoon over an 8 C lake drives a strong one) and wins over a light
+        // offshore wind (Chicago's breeze front stalls once the gradient wind
+        // tops ~7 m/s): inside the strip the wind turns to blow in off the water.
+        const float contrast = smooth(2.0f, 10.0f, normalTemperature(m_day) + m_anomaly + 4.0f - lakeSurfaceTemperature(m_day));
+        const float wins = (1.0f - smooth(5.0f, 9.0f, glm::length(wind))) * contrast;
+        const float k = afternoon * strip * (m_regime == Regime::Fair ? 1.0f - b : b);
+        const glm::vec2 breeze(sign * (2.0f + 3.0f * contrast), 0.0f);
+        wind = glm::mix(wind + breeze * 0.6f, breeze, wins) * k + wind * (1.0f - k);
     }
     w.wind = glm::vec3(wind.x, 0.0f, wind.y);
     // The temperature before the precipitation (winter S1): it decides how much
@@ -1413,6 +1453,51 @@ WeatherHere WeatherSystem::at(glm::vec3 p3) const
         w.rainRate = precip - w.snowRate;
     }
     w.cloudCover = std::clamp(w.cloudCover, 0.0f, 1.0f);
+    // Summer S10: the air's moisture. The date's normal dew point, the air mass
+    // (Gulf air ahead of fronts and in storms, dry air behind them, the arctic
+    // air of a blizzard), the spell (a Midwest hot spell is a humid one), and
+    // the lake breathing moisture into onshore air in the warm months; rain
+    // brings the air close to saturation.
+    {
+        const auto off = [](Regime r) {
+            switch (r) {
+            case Regime::Overcast: return 1.0f;
+            case Regime::Showery: return 1.5f;
+            case Regime::Rainy: return 3.0f;
+            case Regime::Thunderstorms: return 3.5f;
+            case Regime::Squall: return 1.0f;
+            case Regime::Fog: return 2.0f;
+            case Regime::LakeEffect: return -3.0f;
+            case Regime::Tropical: return 5.0f;
+            case Regime::Blizzard: return -5.0f;
+            default: return 0.0f;
+            }
+        };
+        const float lakeT = lakeSurfaceTemperature(m_day);
+        const float byLake = inLake(p) ? 1.0f : smooth(3000.0f, 0.0f, std::abs(shoreD));
+        const glm::vec2 flat(w.wind.x, w.wind.z);
+        // Onshore: the lake lies east of Shy Town, so air off it blows west (x < 0).
+        const float onshore = smooth(0.5f, 3.0f, (p.x < 3100.0f ? -flat.x : flat.x));
+        float dew = normalDewPoint(m_day) + 0.55f * m_anomaly + glm::mix(off(m_regime), off(m_next), b);
+        dew += byLake * onshore * std::max(0.0f, lakeT - dew) * 0.25f; // evaporation off a warm lake
+        const float wetAir = smooth(0.1f, 3.0f, w.rainRate + w.snowRate);
+        dew = glm::mix(dew, w.temperature - 0.5f, wetAir);
+        w.dewPoint = std::min(dew, w.temperature);
+        w.humidity = relativeHumidity(w.temperature, w.dewPoint);
+        // Lake fog (spring and early summer): warm, humid air flowing in over the
+        // still-cold lake chills to its dew point and comes ashore as a grey bank,
+        // thick over the water and the first kilometre or so of the city.
+        // Over the water any warm air chills into it; ashore only what the wind
+        // (the afternoon lake breeze, an east wind) carries in off the lake.
+        const float carried = inLake(p) ? 1.0f : onshore;
+        const float advect = smooth(0.5f, 4.0f, w.dewPoint - lakeT) * carried * (1.0f - wetAir * 0.5f);
+        if (advect > 0.0f) {
+            const float reach = inLake(p) ? 1.0f : smooth(1600.0f, 100.0f, shoreD);
+            const float banks = 0.7f + 0.6f * noise2(p / 1200.0f + glm::vec2(m_clock / 6000.0f, m_clock / 9000.0f), 41u);
+            const float lowland = 1.0f - smooth(80.0f, 260.0f, p3.y);
+            w.fog = std::max(w.fog, std::clamp(advect * reach * banks * lowland, 0.0f, 1.0f));
+        }
+    }
     // Under heavy rain the cloud base comes right down.
     w.cloudBase = glm::mix(w.cloudBase, std::min(w.cloudBase, 450.0f), smooth(2.0f, 30.0f, w.rainRate));
     w.cloudBase = std::min(w.cloudBase, glm::mix(w.cloudBase, 150.0f, w.fog));

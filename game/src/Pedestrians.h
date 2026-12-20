@@ -123,7 +123,7 @@ const std::vector<PedLook>& pedLooks();
 // Winter S6: how warmly Kaskaw dresses. People go by the wind chill (the "feels
 // like" temperature): 0 warm (shorts weather) .. 4 bitter (long coats, hats,
 // scarves, gloves and boots on nearly everyone).
-enum class DressTier { Warm, Mild, Cool, Cold, Bitter };
+enum class DressTier { Hot, Warm, Mild, Cool, Cold, Bitter }; // Hot: summer S10 (heat index >= 29 C)
 // The NWS / Environment Canada wind chill (C) for air at `tempC` and a 10 m wind of `windMs`.
 float windChill(float tempC, float windMs);
 DressTier dressTierFor(float feelsLikeC);

@@ -368,3 +368,6 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | steps/mud_walk, steps/mud_run | [Hiking on Soft Ground 1 - Through Mud](https://freesound.org/people/Yoyodaman234/sounds/349077/) | Yoyodaman234 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/ice_run | [Pieces of ice twisting on a river during winter](https://freesound.org/people/felix.blume/sounds/380923/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/melt_drip | [230304 Dripping melting snow late winter outside roof, EM272](https://freesound.org/people/TRP/sounds/717841/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/cicadas | [230906 Cicadas close up and distant, hot summer, EM272s para, Toronto, 10am](https://freesound.org/people/TRP/sounds/717894/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/ac_units | [A/C Hum.aif](https://freesound.org/people/timgormly/sounds/148906/) | timgormly | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/summer_night | [Night Insects in September - Midwest US (loop)](https://freesound.org/people/NickTayloe/sounds/825635/) | NickTayloe | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

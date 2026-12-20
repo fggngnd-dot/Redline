@@ -828,6 +828,77 @@ int main()
         check(pooled > 0.3f, "and pools in the city's low spots", pooled);
     }
 
+    std::printf("Summer air (S10)\n");
+    {
+        check(std::abs(WeatherSystem::normalDewPoint(196.0f) - 17.2f) < 0.6f, "July's normal dew point is ~17 C (muggy)",
+              WeatherSystem::normalDewPoint(196.0f));
+        check(WeatherSystem::normalDewPoint(15.0f) < -7.0f, "January's air is bone dry", WeatherSystem::normalDewPoint(15.0f));
+        check(WeatherSystem::lakeSurfaceTemperature(74.0f) < 3.0f && WeatherSystem::lakeSurfaceTemperature(227.0f) > 20.0f,
+              "the lake is near freezing in March and warmest in August", WeatherSystem::lakeSurfaceTemperature(227.0f));
+        const float rh = WeatherSystem::relativeHumidity(30.0f, 20.0f);
+        check(std::abs(rh - 0.55f) < 0.03f, "30 C with a 20 C dew point is ~55% humidity (Magnus)", rh);
+        check(WeatherSystem::relativeHumidity(10.0f, 10.0f) > 0.99f, "air at its dew point is saturated", 1.0f);
+        // NWS heat index table: 32 C (90 F) at 70% feels like ~41 C (106 F); 38 C at 50% ~ 47 C.
+        const float hi1 = WeatherSystem::heatIndex(32.2f, 0.70f), hi2 = WeatherSystem::heatIndex(37.8f, 0.50f);
+        check(std::abs(hi1 - 41.1f) < 1.2f, "90 F at 70% feels like ~106 F", hi1);
+        check(std::abs(hi2 - 46.7f) < 1.5f, "100 F at 50% feels like ~116 F", hi2);
+        check(WeatherSystem::heatIndex(20.0f, 0.9f) == 20.0f, "no heat index in mild air", 20.0f);
+        // The air here, through the seasons.
+        auto meanAt = [](int month, float push, glm::vec3 p, float& fogMax) {
+            WeatherSystem w(31, geo());
+            w.setMonth(month);
+            w.setRegime(Regime::Fair, true);
+            if (push != 0.0f)
+                w.pushAnomaly(push);
+            float hour = 10.0f, dew = 0.0f;
+            fogMax = 0.0f;
+            for (int i = 0; i < 48; ++i) {
+                runHours(w, 1.0f, hour);
+                const WeatherHere h = w.at(p);
+                dew += h.dewPoint / 48.0f;
+                fogMax = std::max(fogMax, h.fog);
+            }
+            return dew;
+        };
+        float f0 = 0.0f, f1 = 0.0f, f2 = 0.0f;
+        const float jan = meanAt(1, 0.0f, kCountry, f0), jul = meanAt(7, 0.0f, kCountry, f1);
+        check(jul > jan + 18.0f, "July's air holds far more water than January's (dew point C)", jul - jan);
+        const float hot = meanAt(7, 6.0f, kCountry, f2);
+        check(hot > jul + 2.0f, "a hot spell is a humid one", hot - jul);
+        // Lake fog: a warm, humid May spell over the cold lake. Mean afternoon
+        // fog (the dawn mist gone), same weather with and without the spell.
+        auto fogMean = [](int month, float push, glm::vec3 p) {
+            float sum = 0.0f;
+            int n = 0;
+            for (int seed = 0; seed < 6; ++seed) {
+                WeatherSystem w(40 + seed, geo());
+                w.setMonth(month);
+                w.setRegime(Regime::Fair, true);
+                if (push != 0.0f)
+                    w.pushAnomaly(push);
+                float hour = 6.0f;
+                for (int i = 0; i < 30; ++i) {
+                    runHours(w, 1.0f, hour);
+                    if (hour > 13.0f && hour < 18.0f) {
+                        sum += w.at(p).fog;
+                        ++n;
+                    }
+                }
+            }
+            return sum / float(std::max(n, 1));
+        };
+        const glm::vec3 lakeP = kShyTown + glm::vec3(1500.0f, 0.0f, 0.0f);
+        const float mayWarm = fogMean(5, 7.0f, lakeP), mayCool = fogMean(5, -4.0f, lakeP);
+        const float ashore = fogMean(5, 7.0f, kShyTown);
+        const float inland = fogMean(5, 7.0f, kCountry), augWarm = fogMean(8, 7.0f, lakeP);
+        std::printf("    lake fog: may warm %.2f cool %.2f ashore %.2f inland %.2f august %.2f\n", mayWarm, mayCool, ashore,
+                    inland, augWarm);
+        check(ashore > 0.1f, "the afternoon lake breeze carries it into the lakefront", ashore);
+        check(mayWarm > 0.2f && mayWarm > mayCool + 0.15f, "warm May air off the cold lake rolls a fog bank ashore", mayWarm);
+        check(inland < 0.5f * mayWarm, "it stays by the lake", inland);
+        check(augWarm < 0.5f * mayWarm, "not over August's warm lake", augWarm);
+    }
+
     if (g_failures == 0)
         std::printf("All winter checks passed\n");
     else

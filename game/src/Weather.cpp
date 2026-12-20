@@ -80,6 +80,20 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
         // White ground throws light back up (snow reflects ~80% where grass takes ~20%).
         env.groundBounce = glm::mix(env.groundBounce, glm::vec3(0.7f, 0.72f, 0.76f), 0.6f * smooth(0.0f, 0.1f, ground.snowDepth));
     }
+    // Summer S10: road heat. Dark asphalt in full sun runs 20-30 C above the air
+    // (it soaks ~95% of the sunlight), so a mirage layer forms on any clear,
+    // warm afternoon and is strongest past ~30 C; cloud, a wet road or snow
+    // takes it away, and a stiff wind stirs the layer so it shimmers less.
+    {
+        const float sunUp = smooth(0.2f, 0.7f, env.sunDirection.y);
+        const float clear = 1.0f - 0.85f * smooth(0.4f, 0.95f, here.cloudCover);
+        const float dry = (1.0f - std::clamp(ground.wet, 0.0f, 1.0f)) * (1.0f - smooth(0.0f, 0.02f, ground.snowDepth));
+        const float heat = sunUp * clear * dry * smooth(14.0f, 31.0f, here.temperature);
+        const float wind = glm::length(glm::vec2(here.wind.x, here.wind.z));
+        const float feels = weather::WeatherSystem::heatIndex(here.temperature, here.humidity);
+        env.summer = glm::vec4(heat, heat * (1.0f - 0.75f * smooth(2.0f, 9.0f, wind)), smooth(26.0f, 38.0f, feels),
+                               smooth(13.0f, 22.0f, here.dewPoint));
+    }
     // Storms are dark: the cloud overhead takes most of the sun and some of the sky.
     const float sev = std::clamp(here.severity, 0.0f, 1.0f);
     const float overcast = smooth(0.6f, 1.0f, here.cloudCover);
@@ -179,6 +193,13 @@ void applyRegionalSky(const glm::vec3& camera, redline::Environment& env, const 
     env.cloudCover = s.cloudCover;
     env.cloudDensity = s.cloudDensity;
     env.aurora = s.aurora;
+    // Summer S10: how much water the air holds decides the haze: crisp, deep
+    // blue winter days (dew point well below freezing), milky, washed-out July
+    // afternoons (dew point 18-22 C: sulphate and water swelling the aerosol).
+    if (here)
+        s.haze = std::clamp(s.haze * glm::mix(0.3f, 1.35f, smooth(-2.0f, 19.0f, here->dewPoint)) +
+                                0.25f * smooth(18.0f, 23.0f, here->dewPoint),
+                            0.0f, 1.0f);
     // Haze scatters the sunlight: a warmer, softer sun, more light from the
     // whole sky (gentler shadows), and a paler, warmer distance.
     const float hz = s.haze;

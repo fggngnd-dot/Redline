@@ -544,6 +544,8 @@ void Simulation::resetAfterStressTest()
     m_destruction->clear(true); // every building stands again
     if (m_propKnocks) {
         m_propKnocks->clear(); // and every meter and lamp post
+        if (m_openHydrants)
+            m_openHydrants->clear();
         for (const glm::ivec2& c : m_propKnocks->takeCollisionRebuilds())
             m_collision->rebuild({c.x, c.y});
         m_destruction->ghostBoxes.clear();
@@ -2432,6 +2434,7 @@ void Simulation::makeDestruction()
         return !m_spans || m_spans->allowContact(a, b, p);
     };
     m_propKnocks = std::make_unique<destruction::PropKnocks>(m_world, *m_physics);
+    m_openHydrants = std::make_unique<city::OpenHydrants>(m_world);
     // A woken building's pieces may only move once the baked walls' collision is gone.
     m_destruction->collisionClear = [this](glm::vec2 lo, glm::vec2 hi) {
         for (const glm::vec2 c : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)})
@@ -2469,6 +2472,13 @@ void Simulation::stepPropKnocks()
         knockers.push_back(k);
     }
     m_propKnocks->step(kStep, knockers, me);
+    // Summer S10: hydrants opened on a hot day (checked once a second).
+    m_hydrantTimer += kStep;
+    if (m_hydrantTimer >= 1.0f) {
+        m_hydrantTimer = 0.0f;
+        const weather::WeatherHere here = m_weather->at(me);
+        m_openHydrants->step(m_body->clock(), weather::WeatherSystem::heatIndex(here.temperature, here.humidity), me);
+    }
     for (const glm::ivec2& c : m_propKnocks->takeCollisionRebuilds())
         m_collision->rebuild({c.x, c.y});
     m_destruction->ghostBoxes.clear();
@@ -4349,6 +4359,20 @@ void Simulation::stepBodyCold()
     }
     const glm::vec3 v = m_player->velocity();
     in.speed = in.inCar ? 0.0f : glm::length(glm::vec2(v.x, v.z));
+    // Summer S10: the air's water and the sun on him (out from under any roof).
+    in.humidity = here.humidity;
+    if (!m_sheltered && !in.inCar) {
+        const float h = m_hourOfDay;
+        const float sunUp = std::clamp(std::sin((h - 6.0f) / 12.0f * 3.14159f), 0.0f, 1.0f);
+        const glm::vec3 head = feet + glm::vec3(0.0f, 1.8f, 0.0f);
+        m_shadeCheck -= kStep;
+        if (m_shadeCheck <= 0.0f) {
+            m_shadeCheck = 2.0f;
+            // In the shade of a building or a tree: anything right above him or toward the afternoon sun.
+            m_shaded = m_physics->castRay(head, head + glm::vec3(-0.3f, 1.0f, 0.25f) * 60.0f).hit;
+        }
+        in.sun = sunUp * (1.0f - 0.85f * here.cloudCover) * (m_shaded ? 0.15f : 1.0f);
+    }
     weather::stepCold(m_cold, in, kStep);
     if (godMode) {
         m_cold.chill = 0.0f;
@@ -4370,6 +4394,24 @@ void Simulation::stepBodyCold()
         m_toldChill = 0;
     if (m_cold.chill > 2.0f)
         changeHealth(-kStep * 0.12f * (m_cold.chill - 1.8f));
+    // Summer S10: heat. Exhaustion past ~38 C core (dizzy, weak: his aim
+    // wanders), heat stroke past ~39.5 C (it hurts him, fast). Shade, a car's
+    // air conditioning, a building or a swim bring him back.
+    if (godMode) {
+        m_cold.heat = 0.0f;
+        m_cold.sweat = 0.0f;
+    }
+    const int hot = m_cold.heat > 2.5f ? 2 : m_cold.heat > 1.0f ? 1 : 0;
+    if (hot > m_toldHeat) {
+        m_messages.push_back(hot == 1 ? "The heat's getting to you: dizzy and drained. Get in the shade or somewhere cool."
+                                      : "Heat stroke! Your head's pounding and you've stopped sweating right. Get cool, now!");
+        m_toldHeat = hot;
+    } else if (hot == 0 && m_cold.heat < 0.5f) {
+        m_toldHeat = 0;
+    }
+    if (m_cold.heat > 2.5f)
+        changeHealth(-kStep * 0.15f * (m_cold.heat - 2.3f));
+    m_combat->bodySpread += 0.008f * std::clamp((m_cold.heat - 1.0f) / 1.5f, 0.0f, 1.0f);
     if (m_cold.frost >= 1.0f && !m_toldFrost) {
         m_messages.push_back("Frostnip: your ears and fingers burn, then go numb. Cover up and get warm!");
         changeHealth(-4.0f);

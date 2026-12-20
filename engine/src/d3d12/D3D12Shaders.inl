@@ -57,6 +57,7 @@ cbuffer FrameConstants : register(b0)
     float4 gSnow;            // winter S1: x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
     float4 gWinter;          // winter S1: x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
     float4 gSeason;          // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
+    float4 gSummer;          // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -1935,6 +1936,34 @@ LitOut LitPS(LitVSOut i)
             roughness = lerp(roughness, lerp(0.07, 0.6, white), fz);
             N = normalize(lerp(N, float3(0, 1, 0), fz));
         }
+        // Summer S10: a hot road's inferior mirage. A metre-thin layer of
+        // superheated air over sun-baked tarmac bends grazing sight lines back
+        // up, so the road far ahead "pools" with the sky and the cars on it, and
+        // the pools shiver and slide as the hot air boils (ripples of ~0.3-1 m,
+        // drifting a few metres a second). Only at grazing angles (under ~1.5
+        // degrees) and some tens of metres out, as in life.
+        if (gSummer.x > 0.01) {
+            float3 toEye = gCameraPos - P;
+            float far = length(toEye);
+            float sinA = toEye.y / max(far, 0.01);
+            float mir = gSummer.x * (1.0 - smoothstep(0.004, 0.022 + 0.012 * gSummer.x, sinA)) * smoothstep(20.0, 55.0, far);
+            float boil = valueNoise(float2(P.x * 0.12 + gTime * 0.9, P.z * 0.12 - gTime * 0.7)) * 0.6 +
+                         valueNoise(float2(P.x * 0.45 - gTime * 2.3, P.z * 0.45 + gTime * 1.9)) * 0.4;
+            mir *= smoothstep(0.25, 0.65, boil) * (0.7 + 0.3 * n);
+            float shiver = gSummer.y * mir;
+            float3 wob = float3(valueNoise(P.xz * 1.7 + float2(gTime * 3.1, 0.0)) - 0.5, 0.0, valueNoise(P.xz * 1.7 + float2(0.0, gTime * 2.7)) - 0.5);
+            mirror = max(mirror, mir * 0.85);
+            roughness = lerp(roughness, 0.03, mir);
+            N = normalize(lerp(N, float3(0, 1, 0), mir) + wob * 0.08 * shiver);
+        }
+        // Summer S10: soft tar. Tar-sealed cracks and patches shine and go
+        // black on a hot afternoon (bitumen softens from ~50 C surface heat).
+        if (gSummer.x > 0.3) {
+            float seam = 1.0 - smoothstep(0.0, 0.035, abs(valueNoise(P.xz * 0.5 + float2(13.1, 4.7)) - 0.5));
+            float tar = seam * smoothstep(0.3, 0.9, gSummer.x) * smoothstep(0.45, 0.7, valueNoise(P.xz * 0.13 + float2(2.2, 9.1)));
+            albedo = lerp(albedo, float3(0.025, 0.025, 0.027), tar * 0.8);
+            roughness = lerp(roughness, 0.25, tar);
+        }
     } else if (i.mat == MAT_RAIN) {
         albedo = i.uv.y > 5.0 ? float3(0.9, 0.92, 0.95) : float3(0.55, 0.58, 0.62); // snowflake or raindrop
         roughness = i.uv.y > 5.0 ? 0.9 : 0.2;
@@ -1978,6 +2007,13 @@ LitOut LitPS(LitVSOut i)
         albedo *= 0.94 + 0.12 * valueNoise(i.uv * 60.0);
         roughness = textured ? roughness : 0.48 + pores * 0.1;
         f0s = 0.028;
+        // Summer S10: sweat. In muggy heat skin glistens: a thin film over the
+        // brow, cheeks and arms (patchy, beading on the pores), not a wet look.
+        if (gSummer.z > 0.01) {
+            float film = gSummer.z * smoothstep(0.3, 0.7, valueNoise(i.uv * 25.0)) * (0.7 + 0.6 * max(pores, 0.0));
+            roughness = lerp(roughness, 0.22, film);
+            albedo *= 1.0 - 0.04 * film;
+        }
     } else if (i.mat == MAT_EYE) {
         // An eyeball, painted from where the pixel sits on it (uv: across and
         // up, in eyeball radii) under a wet, mirror-smooth cornea that

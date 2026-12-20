@@ -613,6 +613,7 @@ struct Options {
     float ice = -1.0f;                 // --ice CM
     float iceRun = -1.0f;              // --ice-run M (spring S9: the rivers broken up, floes M thick, jams at the mouths)
     float cold = 0.0f;                 // --cold C
+    float hydrants = -1.0f;            // --hydrants R (summer S10: open every hydrant within R m of the player, for screenshots)
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
@@ -1389,6 +1390,14 @@ Options parseOptions(int argc, char** argv)
             o.settingsFile = argv[++i];
         } else if (!std::strcmp(argv[i], "--fell-trees") && i + 1 < argc) {
             o.fellAt = std::strtol(argv[++i], nullptr, 10);
+        } else {
+            matched = false;
+        }
+        if (matched)
+            continue;
+        // Chain 5 (seasons S10+; MSVC's 128 nested blocks).
+        if (!std::strcmp(argv[i], "--hydrants") && i + 1 < argc) {
+            o.hydrants = std::strtof(argv[++i], nullptr);
         }
     }
     return o;
@@ -1736,6 +1745,9 @@ int run(int argc, char** argv)
     auto dressTierNow = [&]() {
         const sandbox::weather::WeatherHere here = sim.weather().at(sim.player().feet());
         const float wind10 = glm::length(glm::vec2(here.wind.x, here.wind.z)) * 1.4f; // head height to 10 m
+        // Summer S10: in the heat it's the heat index (humid heat feels hotter).
+        if (here.temperature >= 20.0f)
+            return sandbox::dressTierFor(sandbox::weather::WeatherSystem::heatIndex(here.temperature, here.humidity));
         return sandbox::dressTierFor(sandbox::windChill(here.temperature, wind10));
     };
     int dressedDay = -1;
@@ -3534,6 +3546,13 @@ int run(int argc, char** argv)
         follow.pitch = opt.hasView ? opt.view[1] : -8.0f;
         follow.snapTo(sim.player().focus());
     }
+    // Summer S10: --hydrants R opens the street's hydrants round Teo (screenshots).
+    if (opt.hydrants > 0.0f) {
+        const int n = sim.openHydrants().openNear(sim.player().feet(), opt.hydrants, sim.body().clock(), 6.0f);
+        redline::log::info("Hydrants opened: " + std::to_string(n));
+        for (const sandbox::city::OpenHydrant& h : sim.openHydrants().open())
+            redline::log::info("  hydrant at " + std::to_string(int(h.at.x)) + " " + std::to_string(int(h.at.z)) + (h.sprayCap ? " (spray cap)" : ""));
+    }
     sim.boatTrafficEnabled = opt.boatTraffic;
     if (opt.boat) {
         int model = int(sandbox::water::BoatModel::BigShoulders25);
@@ -5229,6 +5248,10 @@ int run(int argc, char** argv)
                 for (const glm::vec3& g : sim.propKnocks().gushers())
                     if (glm::distance(g, viewPos) < 220.0f)
                         combatView.hydrantGeyser(g, dt);
+                // Summer S10: hydrants opened on a hot day.
+                for (const sandbox::city::OpenHydrant& h : sim.openHydrants().open())
+                    if (glm::distance(h.at, viewPos) < 180.0f)
+                        combatView.hydrantOpen(h.at, h.out, h.sprayCap, dt);
                 // Hurt tyres (vehicle V1): sparks off bare rims, shreds and dust from bursts and kerb hits.
                 for (const auto& c : sim.cars().cars()) {
                     const auto& vs = c->vehicle->state();

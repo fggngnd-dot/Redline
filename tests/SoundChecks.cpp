@@ -273,6 +273,19 @@ int main()
                   gain(day, AmbienceBed::Woods));
             check(gain(night, AmbienceBed::Night) > 0.6f && gain(night, AmbienceBed::Woods) < 0.05f, "crickets at night",
                   gain(night, AmbienceBed::Night));
+            // Summer S10: the season's insects.
+            const sandbox::SeasonSounds jan = sandbox::seasonSoundsFor(20.0f, -5.0f, 23.5f, 0.0f);
+            const sandbox::SeasonSounds aug = sandbox::seasonSoundsFor(225.0f, 24.0f, 23.5f, 0.0f);
+            const sandbox::SeasonSounds augDay = sandbox::seasonSoundsFor(225.0f, 31.0f, 14.0f, 0.0f);
+            check(gain(sandbox::ambienceAt(world, country, 23.5f, false, false, 0.0f, {}, jan), AmbienceBed::Night) < 0.05f,
+                  "no crickets on a January night");
+            const auto augNight = sandbox::ambienceAt(world, country, 23.5f, false, false, 0.0f, {}, aug);
+            check(gain(augNight, AmbienceBed::Night) > 0.6f && gain(augNight, AmbienceBed::SummerNight) > 0.6f,
+                  "crickets and katydids on an August night", gain(augNight, AmbienceBed::SummerNight));
+            check(gain(sandbox::ambienceAt(world, country, 14.0f, false, false, 0.0f, {}, augDay), AmbienceBed::Cicadas) > 0.6f,
+                  "cicadas on a hot August afternoon");
+            check(sandbox::seasonSoundsFor(140.0f, 31.0f, 14.0f, 0.0f).cicadas < 0.05f, "but not in May, however hot");
+            check(sandbox::seasonSoundsFor(225.0f, 31.0f, 14.0f, 8.0f).cicadas < 0.05f, "nor in a downpour");
             check(sandbox::gunTailAt(world, country) == nullptr, "a shot in the fields rolls off the hills (open)");
             check(sandbox::stepSurfaceAt(world, country, false) == sandbox::StepSurface::Grass ||
                       sandbox::stepSurfaceAt(world, country, false) == sandbox::StepSurface::Concrete,

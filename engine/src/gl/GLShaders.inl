@@ -32,6 +32,7 @@ uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, 
 uniform vec4 uSnow;   // x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
 uniform vec4 uWinter; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
 uniform vec4 uSeason; // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
+uniform vec4 uSummer; // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
 float rainSigma()
 {
     float s = uRainFx.x > 0.05 ? 0.0002 * pow(uRainFx.x, 0.74) : 0.0;
@@ -1796,6 +1797,34 @@ void main()
             roughness = mix(roughness, mix(0.07, 0.6, white), fz);
             N = normalize(mix(N, vec3(0, 1, 0), fz));
         }
+        // Summer S10: a hot road's inferior mirage. A metre-thin layer of
+        // superheated air over sun-baked tarmac bends grazing sight lines back
+        // up, so the road far ahead "pools" with the sky and the cars on it, and
+        // the pools shiver and slide as the hot air boils (ripples of ~0.3-1 m,
+        // drifting a few metres a second). Only at grazing angles (under ~1.5
+        // degrees) and some tens of metres out, as in life.
+        if (uSummer.x > 0.01) {
+            vec3 toEye = uCameraPos - P;
+            float far = length(toEye);
+            float sinA = toEye.y / max(far, 0.01);
+            float mir = uSummer.x * (1.0 - smoothstep(0.004, 0.022 + 0.012 * uSummer.x, sinA)) * smoothstep(20.0, 55.0, far);
+            float boil = valueNoise(vec2(P.x * 0.12 + uTime * 0.9, P.z * 0.12 - uTime * 0.7)) * 0.6 +
+                         valueNoise(vec2(P.x * 0.45 - uTime * 2.3, P.z * 0.45 + uTime * 1.9)) * 0.4;
+            mir *= smoothstep(0.25, 0.65, boil) * (0.7 + 0.3 * n);
+            float shiver = uSummer.y * mir;
+            vec3 wob = vec3(valueNoise(P.xz * 1.7 + vec2(uTime * 3.1, 0.0)) - 0.5, 0.0, valueNoise(P.xz * 1.7 + vec2(0.0, uTime * 2.7)) - 0.5);
+            mirror = max(mirror, mir * 0.85);
+            roughness = mix(roughness, 0.03, mir);
+            N = normalize(mix(N, vec3(0, 1, 0), mir) + wob * 0.08 * shiver);
+        }
+        // Summer S10: soft tar. Tar-sealed cracks and patches shine and go
+        // black on a hot afternoon (bitumen softens from ~50 C surface heat).
+        if (uSummer.x > 0.3) {
+            float seam = 1.0 - smoothstep(0.0, 0.035, abs(valueNoise(P.xz * 0.5 + vec2(13.1, 4.7)) - 0.5));
+            float tar = seam * smoothstep(0.3, 0.9, uSummer.x) * smoothstep(0.45, 0.7, valueNoise(P.xz * 0.13 + vec2(2.2, 9.1)));
+            albedo = mix(albedo, vec3(0.025, 0.025, 0.027), tar * 0.8);
+            roughness = mix(roughness, 0.25, tar);
+        }
     } else if (vMaterial == MAT_RAIN) {
         albedo = vUV.y > 5.0 ? vec3(0.9, 0.92, 0.95) : vec3(0.55, 0.58, 0.62); // snowflake or raindrop
         roughness = vUV.y > 5.0 ? 0.9 : 0.2;
@@ -1839,6 +1868,13 @@ void main()
         albedo *= 0.94 + 0.12 * valueNoise(vUV * 60.0);
         if (!textured) roughness = 0.48 + pores * 0.1;
         f0s = 0.028;
+        // Summer S10: sweat. In muggy heat skin glistens: a thin film over the
+        // brow, cheeks and arms (patchy, beading on the pores), not a wet look.
+        if (uSummer.z > 0.01) {
+            float film = uSummer.z * smoothstep(0.3, 0.7, valueNoise(vUV * 25.0)) * (0.7 + 0.6 * max(pores, 0.0));
+            roughness = mix(roughness, 0.22, film);
+            albedo *= 1.0 - 0.04 * film;
+        }
     } else if (vMaterial == MAT_EYE) {
         // An eyeball, painted from where the pixel sits on it (uv: across and
         // up, in eyeball radii) under a wet, mirror-smooth cornea that

@@ -94,6 +94,10 @@ struct WeatherHere {
     float severity = 0.0f;    // 0..1: storm strength here (darkness, alerts)
     float tornadic = 0.0f;    // 0..1: under a strong supercell (the green-tinted sky before a tornado)
     float fog = 0.0f;         // 0..1: fog (1 = ~150 m of sight)
+    // Summer S10: the air's moisture. Dew point (C) from Shy Town's normals,
+    // the air mass and the lake; relative humidity (0..1) from it and the air.
+    float dewPoint = 5.0f;
+    float humidity = 0.65f;
     glm::vec3 wind{0.0f};     // m/s, with gusts and storm outflow
     float gustFront = 0.0f;   // 0..1: inside a storm's gust front (a sudden, violent wind shift)
     float lightningRate = 0.0f; // flashes per minute from storms overhead
@@ -223,6 +227,16 @@ public:
     float temperatureAt(glm::vec3 p) const;
     // The normal daily mean (C) for a day of the year (no weather, no place).
     static float normalTemperature(float dayOfYear);
+    // Summer S10: Shy Town's normal mean dew point (C) for the day (Chicago:
+    // ~-9 C in January, ~17 C in July), and Lake Kaskaw's surface temperature
+    // off the city (C: ~1-2 C in late winter, ~22 C in late August).
+    static float normalDewPoint(float dayOfYear);
+    static float lakeSurfaceTemperature(float dayOfYear);
+    // Relative humidity (0..1) of air at `t` C with dew point `dew` C (Magnus).
+    static float relativeHumidity(float t, float dew);
+    // The heat index (C, "feels like" in the shade): the NWS's Rothfusz
+    // regression (Steadman's apparent temperature) above ~27 C, the air below.
+    static float heatIndex(float t, float rh);
     // The snow and the roads here (winter S1).
     SnowHere snowAt(glm::vec3 p) const;
     // Height (m) above which the ground stays white this time of year (the

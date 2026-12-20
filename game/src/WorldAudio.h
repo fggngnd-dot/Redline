@@ -66,7 +66,11 @@ StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoor
 // The ambience beds, in the order WorldAudio mixes them.
 // Spring S9: IceRun (a river's floes grinding down past), MeltDrip (the thaw
 // dripping off roofs, gutters and trees, trickling down the downspouts).
-enum class AmbienceBed : uint8_t { CityDay, CityNight, Park, Woods, Night, Wind, Lake, Stream, River, LakeIce, IceRun, MeltDrip, Count };
+// Summer S10: Cicadas (dog-day cicadas in the trees on hot July-September
+// afternoons), AcUnits (window air conditioners humming along the two-flat
+// streets in the heat), SummerNight (late-summer crickets and katydids).
+enum class AmbienceBed : uint8_t { CityDay, CityNight, Park, Woods, Night, Wind, Lake, Stream, River, LakeIce, IceRun, MeltDrip,
+                                   Cicadas, AcUnits, SummerNight, Count };
 constexpr int kAmbienceBeds = int(AmbienceBed::Count);
 const char* ambienceName(AmbienceBed b); // the recording: "amb/city_day"...
 
@@ -82,8 +86,18 @@ struct ThawSounds {
     float iceRun = 0.0f; // 0..1 moving river floes nearby (and how many)
     float melt = 0.0f;   // 0..1 how hard snow and ice are melting off things round about
 };
+// Summer S10: what the season and the heat add (and take away: no crickets
+// in winter). Defaults are a warm summer night's insects and nothing else.
+struct SeasonSounds {
+    float insects = 1.0f;  // 0..1 the night's crickets (0 from the first hard frost to May, and on cold nights)
+    float katydids = 0.0f; // 0..1 the late-summer katydid chorus
+    float cicadas = 0.0f;  // 0..1 a hot summer afternoon's cicadas
+    float ac = 0.0f;       // 0..1 how hard the city's air conditioners run
+};
+// The season's sounds for a day of the year (0-365) and air temperature (C), at this hour and rain rate.
+SeasonSounds seasonSoundsFor(float dayOfYear, float airC, float hour, float rainMmh);
 AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce = 0.0f,
-                       ThawSounds thaw = {});
+                       ThawSounds thaw = {}, SeasonSounds season = {});
 
 // The recorded reflections a gunshot fired here rings with ("guns/tail_street",
 // "guns/tail_alley", "guns/tail_room", "guns/tail_stairwell"), or nullptr out in

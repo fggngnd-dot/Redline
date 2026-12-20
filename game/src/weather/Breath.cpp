@@ -47,7 +47,8 @@ float saturationVapour(float tempC)
 
 float outsideHumidity(const WeatherHere& here)
 {
-    float rh = 0.68f + 0.1f * here.cloudCover;
+    // The air's own (summer S10: from the dew point), raised in fog and cloud.
+    float rh = std::max(here.humidity, 0.55f + 0.1f * here.cloudCover);
     rh = std::max(rh, 0.7f + 0.3f * std::clamp(here.fog, 0.0f, 1.0f));
     if (here.rainRate + here.snowRate > 0.05f)
         rh = std::max(rh, 0.9f + 0.05f * std::min(here.rainRate + here.snowRate, 1.0f));

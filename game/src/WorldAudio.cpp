@@ -273,6 +273,9 @@ const char* ambienceName(AmbienceBed b)
     case AmbienceBed::Stream: return "amb/stream";
     case AmbienceBed::River: return "amb/river";
     case AmbienceBed::LakeIce: return "amb/lake_ice";
+    case AmbienceBed::Cicadas: return "amb/cicadas";
+    case AmbienceBed::AcUnits: return "amb/ac_units";
+    case AmbienceBed::SummerNight: return "amb/summer_night";
     default: return "";
     }
 }
@@ -314,7 +317,26 @@ float streamDistance(const Island& island, const glm::vec2& p)
     return std::max(best, 0.0f);
 }
 
-AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce, ThawSounds thaw)
+SeasonSounds seasonSoundsFor(float day, float airC, float hour, float rainMmh)
+{
+    SeasonSounds s;
+    const float night = nightAmount(hour);
+    const float dry = 1.0f - smooth(0.2f, 2.0f, rainMmh);
+    // Field crickets sing from late May until the first hard frost (late
+    // October), and fall silent below ~12 C (they chirp slower as it cools).
+    s.insects = smooth(140.0f, 165.0f, day) * (1.0f - smooth(285.0f, 310.0f, day)) * smooth(10.0f, 16.0f, airC) * dry;
+    // True katydids: late July into September, warm nights.
+    s.katydids = smooth(195.0f, 212.0f, day) * (1.0f - smooth(255.0f, 280.0f, day)) * smooth(15.0f, 20.0f, airC) * dry * night;
+    // Dog-day cicadas: early July to mid September, loudest in the hottest,
+    // sunniest part of the day (they need ~25 C to sing in earnest).
+    s.cicadas = smooth(178.0f, 195.0f, day) * (1.0f - smooth(248.0f, 268.0f, day)) * smooth(22.0f, 29.0f, airC) * dry * (1.0f - night);
+    // Window units: on from the mid-20s, flat out past ~32 C, day and night.
+    s.ac = smooth(25.0f, 32.0f, airC);
+    return s;
+}
+
+AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce, ThawSounds thaw,
+                       SeasonSounds season)
 {
     AmbienceMix m;
     const glm::vec2 p(listener.x, listener.z);
@@ -336,7 +358,16 @@ AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour
     g[size_t(AmbienceBed::CityNight)] = city * night;
     g[size_t(AmbienceBed::Park)] = day * std::max(park * 0.9f, rural * (1.0f - mountain) * 0.25f);
     g[size_t(AmbienceBed::Woods)] = day * rural * (1.0f - 0.5f * mountain) * (1.0f - 0.5f * shore);
-    g[size_t(AmbienceBed::Night)] = night * std::clamp(rural + park * 0.6f + urban * 0.12f, 0.0f, 1.0f) * (1.0f - 0.6f * mountain);
+    g[size_t(AmbienceBed::Night)] = night * std::clamp(rural + park * 0.6f + urban * 0.12f, 0.0f, 1.0f) * (1.0f - 0.6f * mountain) *
+                                    std::clamp(season.insects, 0.0f, 1.0f);
+    // Summer S10: where there are trees and yards, not in the towers' canyons.
+    const float leafy = std::clamp(rural * (1.0f - 0.5f * mountain) + park + urban * (1.0f - smooth(0.55f, 0.85f, world.density(p))) * 0.8f, 0.0f, 1.0f);
+    g[size_t(AmbienceBed::Cicadas)] = season.cicadas * leafy * (1.0f - 0.7f * high);
+    g[size_t(AmbienceBed::SummerNight)] = season.katydids * std::clamp(rural + park * 0.7f + urban * 0.2f, 0.0f, 1.0f) * (1.0f - 0.6f * mountain);
+    // Window and wall units hang off the two-flats and mid-rises; downtown's
+    // big plant is on the roofs (heard as the city's own hum already).
+    const float homes = urban * (1.0f - smooth(0.6f, 0.9f, world.density(p))) * (1.0f - park);
+    g[size_t(AmbienceBed::AcUnits)] = season.ac * homes * 0.8f * (1.0f - 0.8f * high);
     g[size_t(AmbienceBed::Wind)] = std::clamp(mountain * rural + high * 0.7f + shore * 0.15f, 0.0f, 1.0f);
     const float ice = std::clamp(lakeIce, 0.0f, 1.0f);
     g[size_t(AmbienceBed::Lake)] = shore * (1.0f - 0.9f * ice);
@@ -920,7 +951,9 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
         const float lying = smooth(0.005f, 0.05f, g.snowDepth) + 0.5f * smooth(5.0f, 40.0f, g.berm);
         thaw.melt = std::clamp(lying, 0.0f, 1.0f) * std::clamp(smooth(0.0f, 4.0f, t) + 0.6f * sun * smooth(-4.0f, 0.5f, t), 0.0f, 1.0f);
     }
-    const AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar, iceNear, thaw);
+    const weather::WeatherHere wxHere = sim.weather().at(listener);
+    const SeasonSounds season = seasonSoundsFor(sim.weather().dayOfYear(), wxHere.temperature, hour, wxHere.rainRate);
+    const AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar, iceNear, thaw, season);
     // A frozen lake talks: the sheet cracks as it contracts in the cold and
     // the crack runs off across it with a deep, ringing boom (sound travels
     // fast and far through the ice). Most as the air chills in the evening
@@ -1108,6 +1141,13 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
             if (const float d = glm::length(g - listener); d < gushD) {
                 gushD = d;
                 gushAt = g;
+            }
+        // Summer S10: an opened hydrant (a spray cap's fan hisses; it's far
+        // quieter than a wide-open outlet, so it counts as further off).
+        for (const city::OpenHydrant& h : sim.openHydrants().open())
+            if (const float d = glm::length(h.at - listener) * (h.sprayCap ? 2.2f : 1.0f); d < gushD) {
+                gushD = d;
+                gushAt = h.at;
             }
         loop(m_hydrantGush, gushD, gushAt, 16.0f, paused ? 0.0f : 1.0f);
     }
