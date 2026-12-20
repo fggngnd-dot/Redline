@@ -1927,6 +1927,9 @@ LitOut LitPS(LitVSOut i)
             float caust = causticWeb(hit, gTime) * smoothstep(0.03, 0.5, depth) * exp(-0.1 * depth) *
                           (1.0 - 0.7 * gWaveLook.y) * (1.0 - smoothstep(30.0, 140.0, dist));
             bedCol *= 1.0 + 0.75 * caust * min(sunDown, 1.0);
+            // Ripple rings show best on the bed: each crest a little lens, focusing the sun
+            // into a bright ring below it and leaving a darker one under the trough.
+            bedCol *= 1.0 + clamp(rip.z * 80.0 * min(depth, 1.5) * 1.6, -0.55, 1.1) * min(sunDown, 1.0);
             albedo = bedCol * T + albedo * (1.0 - T);
             float sea = saturate(gWaveGridInfo.w * 4.0 + gWaveLook.x * 6.0);
             float band = 1.0 - smoothstep(0.0, 0.25 + 1.2 * sea, bed.x);

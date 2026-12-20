@@ -3,3 +3,5 @@ ironback-forest | Spruce and pine woods in the Ironback foothills, drawn from th
 kaskaw-point | Kaskaw Point Nuclear Generating Station | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6
 country-road | A country road at golden hour | --time 1 --player-at 946 4600 0 --camera 946 18 4700 0 -4
 skyline-from-afar | Shy Town from the west at golden hour: the Loop, the neighbourhoods, the farmland | --time 1 --nopeople --camera -3000 700 -2000 111 -9
+kitty-squawk-surf | The surf line at Kitty Squawk: sand going gold to turquoise through the shallows, foam lacing the shore | --time 0 --nopeople --notraffic --player-at 7240 852 30 --camera 7243 2.2 850 30 -14
+kitty-squawk-shallows | Caustics on the sand through clear shallow water off Kitty Squawk | --time 0 --nopeople --notraffic --player-at 7255 850 90 --camera 7262 3 850 90 -10
