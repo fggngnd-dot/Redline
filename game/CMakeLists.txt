@@ -25,6 +25,8 @@ add_library(RedlineGame STATIC
     src/story/SaveGame.cpp
     src/story/SaveGame.h
     # Saving and loading: the file format, every system's section, slots on disk
+    src/save/Completion.cpp
+    src/save/Completion.h
     src/save/GameSave.cpp
     src/save/GameSave.h
     src/save/SaveArchive.cpp
@@ -33,6 +35,10 @@ add_library(RedlineGame STATIC
     src/save/SaveRegistry.h
     src/save/SaveStore.cpp
     src/save/SaveStore.h
+    src/save/Stats.cpp
+    src/save/Stats.h
+    src/save/StatsTracker.cpp
+    src/save/StatsTracker.h
     src/story/StoryState.cpp
     src/story/StoryState.h
     src/Animation.cpp

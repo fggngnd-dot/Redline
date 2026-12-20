@@ -5,6 +5,7 @@
 #include "memory/Memory.h"
 #include "phone/Phone.h"
 #include "places/PlaceSystem.h"
+#include "save/Stats.h"
 #include "story/StoryState.h"
 
 #include <algorithm>
@@ -207,6 +208,16 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
         "body", 1, 1, [&sim](std::ostream& f) { sim.body().save(f); },
         [&sim](const std::string& l, int) { return sim.body().loadLine(l); }, [&sim] { sim.body() = body::Body(); },
         order::People + 30);
+
+    // Pelts carried, kills by species, legendary animals (hunting/Hunting.h).
+    reg.addLines(
+        "hunting", 1, 1, [&sim](std::ostream& f) { sim.hunting().save(f); },
+        [&sim](const std::string& l, int) { return sim.hunting().loadLine(l); }, [&sim] { sim.hunting().clearProgress(); },
+        order::People + 60);
+    // The stats screen's numbers (save/Stats.h).
+    reg.addLines(
+        "stats", 1, 1, [](std::ostream& f) { stats().save(f); },
+        [](const std::string& l, int) { return stats().loadLine(l); }, [] { stats().clear(); }, order::People + 70);
 
     // --- the player ----------------------------------------------------------
     {

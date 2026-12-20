@@ -7,7 +7,11 @@
 #include "Simulation.h"
 #include "World.h"
 #include "places/PlaceSystem.h"
+#include "hunting/Hunting.h"
+#include "save/Completion.h"
 #include "save/GameSave.h"
+#include "save/Stats.h"
+#include "save/StatsTracker.h"
 #include "save/SaveArchive.h"
 #include "save/SaveRegistry.h"
 #include "save/SaveStore.h"
@@ -15,7 +19,9 @@
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -85,6 +91,163 @@ static void addCounter(SaveRegistry& reg, Counter& c, const char* key, int versi
 int main()
 {
     const fs::path dir = fs::temp_directory_path() / "redline-save-checks-s1";
+    // ---- Stats: numbers, favourites, the text they save as ----
+    std::printf("\n-- stats --\n");
+    {
+        Stats st;
+        st.add("general.saves");
+        st.add("general.saves", 2);
+        st.max("travel.top_speed", 140.0);
+        st.max("travel.top_speed", 90.0);
+        st.favourite("fav.vehicle", "Pegasus Ripper GT", 30.0);
+        st.favourite("fav.vehicle", "Old Faithful Wagon", 10.0);
+        st.favourite("fav.vehicle", "Old Faithful Wagon", 25.0);
+        check(st.get("general.saves") == 3.0, "add counts up", st.get("general.saves"));
+        check(st.get("travel.top_speed") == 140.0, "max keeps the highest", st.get("travel.top_speed"));
+        check(st.favouriteOf("fav.vehicle") == "Old Faithful Wagon", "the most-used choice is the favourite");
+        check(st.get("no.such.stat") == 0.0, "an unknown stat reads 0");
+        const std::vector<Stats::Entry> es = st.entries();
+        check(es.size() >= statTable().size(), "the screen lists every stat in the table", double(es.size()));
+        bool groupsKnown = true;
+        for (const Stats::Entry& e : es)
+            groupsKnown = groupsKnown && std::find(statGroups().begin(), statGroups().end(), e.group) != statGroups().end();
+        check(groupsKnown, "every stat belongs to a listed group");
+        check(!Stats::format(StatKind::Money, 1234567).empty() && Stats::format(StatKind::Count, 3) == "3",
+              "numbers are formatted for the screen");
+        std::ostringstream out;
+        st.save(out);
+        Stats back;
+        std::istringstream in(out.str());
+        int lines = 0, taken = 0;
+        for (std::string line; std::getline(in, line);) {
+            ++lines;
+            taken += back.loadLine(line) ? 1 : 0;
+        }
+        check(lines > 0 && lines == taken, "every saved stat line reads back", lines);
+        check(back.get("general.saves") == 3.0 && back.get("travel.top_speed") == 140.0 &&
+                  back.favouriteOf("fav.vehicle") == "Old Faithful Wagon",
+              "stats and favourites (names with spaces) survive a save");
+        back.clear();
+        check(back.get("general.saves") == 0.0 && back.favouriteOf("fav.vehicle").empty(), "clear empties everything");
+    }
+
+    // ---- The tracker: counts by watching ----
+    std::printf("\n-- stats tracker --\n");
+    {
+        Stats st;
+        StatsTracker tr;
+        StatsFrame f;
+        f.dt = 0.1f;
+        f.cash = 1000;
+        f.gameHours = 23.0;
+        tr.update(f, st); // primes
+        for (int i = 0; i < 100; ++i) {
+            f.position.x += 0.15f;   // 1.5 m/s: walking
+            tr.update(f, st);
+        }
+        check(std::abs(st.get("travel.walked") - 15.0) < 0.2, "walking 15 m counts 15 m walked", st.get("travel.walked"));
+        f.position.x += 500.0f; // a teleport
+        tr.update(f, st);
+        check(std::abs(st.get("travel.walked") - 15.0) < 0.2 && st.get("travel.ran") == 0.0, "a teleport isn't travel");
+        f.inCar = true;
+        f.vehicle = "Pegasus Ripper GT";
+        tr.update(f, st); // getting in: not travel
+        for (int i = 0; i < 40; ++i) {
+            f.position.z += 2.5f; // 25 m/s = 90 km/h
+            tr.update(f, st);
+        }
+        check(std::abs(st.get("travel.driven") - 100.0) < 0.5, "100 m driven", st.get("travel.driven"));
+        check(std::abs(st.get("travel.top_speed") - 90.0) < 1.0, "top speed in km/h", st.get("travel.top_speed"));
+        check(st.get("vehicles.entered") == 1.0, "a car driven past 50 m counts once", st.get("vehicles.entered"));
+        check(st.favouriteOf("fav.vehicle") == "Pegasus Ripper GT", "the car becomes the favourite");
+        f.inCar = false;
+        f.vehicle.clear();
+        f.stars = 2;
+        tr.update(f, st);
+        f.stars = 4;
+        tr.update(f, st);
+        f.stars = 0;
+        tr.update(f, st);
+        check(st.get("crime.times_wanted") == 1.0 && st.get("crime.highest_stars") == 4.0 &&
+                  st.get("crime.stars_evaded") == 4.0,
+              "a chase: wanted once, four stars at most, four evaded", st.get("crime.stars_evaded"));
+        f.stars = 1;
+        tr.update(f, st);
+        f.cuffed = true;
+        tr.update(f, st);
+        f.stars = 0;
+        tr.update(f, st);
+        check(st.get("general.cuffed") == 1.0 && st.get("crime.stars_evaded") == 4.0, "cuffed: counted, nothing evaded");
+        f.cuffed = false;
+        f.cash = 1500;
+        tr.update(f, st);
+        f.cash = 1200;
+        tr.update(f, st);
+        check(st.get("money.earned") == 500.0 && st.get("money.spent") == 300.0, "money in and out",
+              st.get("money.earned"));
+        f.gameHours = 25.0;
+        tr.update(f, st);
+        check(st.get("general.days") == 1.0, "midnight passing counts a day", st.get("general.days"));
+        tr.reset();
+        f.cash = 900000;
+        f.position = glm::vec3(4000.0f);
+        tr.update(f, st);
+        check(st.get("money.earned") == 500.0, "after a load (reset), the jump in money isn't earned");
+        check(st.get("general.play_time") > 0.0, "play time counts");
+    }
+
+    // ---- Hunting progress and the 100% checklist ----
+    std::printf("\n-- hunting + completion --\n");
+    {
+        hunting::Hunting h;
+        check(h.loadLine("hunt kills 0 3") && h.loadLine("hunt legendary 0 1 1") && h.loadLine("hunt legendary 1 0 1"),
+              "hunting lines read");
+        check(!h.loadLine("stat general.saves 1"), "other sections' lines aren't taken");
+        std::ostringstream out;
+        h.save(out);
+        hunting::Hunting back;
+        std::istringstream in(out.str());
+        for (std::string line; std::getline(in, line);)
+            back.loadLine(line);
+        check(back.legendaryTaken(0) && !back.legendaryTaken(1) && back.legendaryKnown(1) &&
+                  back.kills(wildlife::SpeciesId(0)) == 3,
+              "kills and legendary animals survive a save");
+        back.clearProgress();
+        check(!back.legendaryTaken(0) && back.kills(wildlife::SpeciesId(0)) == 0, "a new game's hunter starts fresh");
+
+        story::StoryState story;
+        CompletionSources src;
+        src.story = &story;
+        src.hunting = &h;
+        const Completion c0 = buildCompletion(src);
+        const CompletionCategory* leg = c0.find("legendary");
+        check(leg && leg->total == wildlife::kLegendaryCount && leg->done == 1, "legendary animals: one of them taken",
+              leg ? leg->done : -1);
+        const CompletionCategory* coll = c0.find("collection");
+        check(coll && coll->total > 0 && coll->done == 0, "the Collection: none found yet", coll ? coll->total : -1);
+        bool hidden = coll != nullptr;
+        if (coll)
+            for (const CompletionItem& it : coll->items)
+                hidden = hidden && it.name == "???" && !it.hasPlace;
+        check(hidden, "unfound cars stay secret (no name, no place)");
+        const float p0 = c0.percent();
+        check(p0 > 0.0f && p0 < 100.0f, "the percentage is partial", p0);
+        if (coll && !coll->items.empty())
+            story.set(coll->items.front().id, 1);
+        const Completion c1 = buildCompletion(src);
+        check(c1.percent() > p0 && c1.find("collection")->done == 1 && c1.find("collection")->items.front().name != "???",
+              "finding a car raises the percentage and names it", c1.percent());
+        for (int i = 0; i < wildlife::kLegendaryCount; ++i)
+            h.loadLine("hunt legendary " + std::to_string(i) + " 1 1");
+        if (coll)
+            for (const CompletionItem& it : coll->items)
+                story.set(it.id, 1);
+        check(std::abs(buildCompletion(src).percent() - 100.0f) < 0.01f, "everything done (of what exists) = 100%",
+              buildCompletion(src).percent());
+        refreshCompletion(src);
+        check(std::abs(completion().percent() - 100.0f) < 0.01f, "refreshCompletion updates what the screens read");
+    }
+
     fs::remove_all(dir);
 #if defined(_WIN32)
     _putenv_s("REDLINE_SAVE_DIR", dir.string().c_str());

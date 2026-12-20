@@ -11,6 +11,7 @@
 #include "wildlife/Wildlife.h"
 
 #include <array>
+#include <iosfwd>
 #include <cstdint>
 #include <deque>
 #include <glm/vec3.hpp>
@@ -128,6 +129,12 @@ public:
     bool senseOn() const { return m_sense; }
 
     void say(const std::string& text, bool important = false);
+
+    // Save lines (save/GameSave.cpp "hunting" section): pelts carried, kills
+    // by species, legendary animals taken and known. "hunt ..." lines.
+    void save(std::ostream& out) const;
+    bool loadLine(const std::string& line);
+    void clearProgress(); // a new game's hunter (the licence is the player section's)
 
 private:
     void skinning(const HuntingInput& in, const HuntingContext& ctx, float dt);

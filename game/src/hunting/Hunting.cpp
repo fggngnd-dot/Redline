@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <sstream>
 #include <cstdio>
 #include <glm/geometric.hpp>
 
@@ -628,6 +629,66 @@ void Hunting::legendaries(const HuntingContext& ctx, float dt)
             m_legendaryCooldown[size_t(i)] = 120.0f;
         }
     }
+}
+
+void Hunting::save(std::ostream& out) const
+{
+    for (const Pelt& p : m_pelts)
+        out << "hunt pelt " << int(p.species) << " " << int(p.quality) << " " << p.legendary << " " << int(p.poached) << " "
+            << int(p.bird) << " " << int(p.birdKind) << " " << int(p.snake) << " " << int(p.snakeKind) << " " << p.value << "\n";
+    for (int i = 0; i < wildlife::kSpeciesCount; ++i)
+        if (m_kills[size_t(i)] > 0)
+            out << "hunt kills " << i << " " << m_kills[size_t(i)] << "\n";
+    for (int i = 0; i < wildlife::kLegendaryCount; ++i)
+        if (m_legendaryTaken[size_t(i)] || m_legendaryKnown[size_t(i)])
+            out << "hunt legendary " << i << " " << int(m_legendaryTaken[size_t(i)]) << " " << int(m_legendaryKnown[size_t(i)]) << "\n";
+}
+
+bool Hunting::loadLine(const std::string& line)
+{
+    if (line.rfind("hunt ", 0) != 0)
+        return false;
+    std::istringstream s(line.substr(5));
+    std::string what;
+    s >> what;
+    if (what == "pelt") {
+        int species = 0, quality = 2, poached = 0, bird = 0, birdKind = 0, snake = 0, snakeKind = 0;
+        Pelt p;
+        if (s >> species >> quality >> p.legendary >> poached >> bird >> birdKind >> snake >> snakeKind >> p.value &&
+            species >= 0 && species < wildlife::kSpeciesCount) {
+            p.species = wildlife::SpeciesId(species);
+            p.quality = PeltQuality(std::clamp(quality, 1, 3));
+            p.poached = poached != 0;
+            p.bird = bird != 0;
+            p.birdKind = wildlife::BirdKind(birdKind);
+            p.snake = snake != 0;
+            p.snakeKind = wildlife::SnakeKind(snakeKind);
+            m_pelts.push_back(p);
+        }
+    } else if (what == "kills") {
+        int i = 0, n = 0;
+        if (s >> i >> n && i >= 0 && i < wildlife::kSpeciesCount)
+            m_kills[size_t(i)] = n;
+    } else if (what == "legendary") {
+        int i = 0, taken = 0, known = 0;
+        if (s >> i >> taken >> known && i >= 0 && i < wildlife::kLegendaryCount) {
+            m_legendaryTaken[size_t(i)] = taken != 0;
+            m_legendaryKnown[size_t(i)] = known != 0;
+        }
+    }
+    return true;
+}
+
+void Hunting::clearProgress()
+{
+    m_pelts.clear();
+    m_kills.fill(0);
+    m_legendaryTaken.fill(false);
+    m_legendaryKnown.fill(false);
+    m_legendaryHinted.fill(false);
+    m_wardenHeat = 0.0f;
+    m_fine = 0;
+    m_poached.clear();
 }
 
 } // namespace sandbox::hunting

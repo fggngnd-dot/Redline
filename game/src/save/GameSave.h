@@ -18,6 +18,7 @@
 //   residents     what the residents remember of Teo             (People)
 //   cases         the detectives' case files and evidence        (People)
 //   body          cores, injuries, habits, looks, workouts       (People)
+//   stats         every number on the stats screen               (People)
 //   player        where Teo stands, health, weapons, licence     (Player)
 //
 // Up to PR 52's slots, only places, body, grid, story and the player were in

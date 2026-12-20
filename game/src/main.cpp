@@ -186,6 +186,8 @@
 #include "story/Missions.h"
 #include "save/GameSave.h"
 #include "save/SaveStore.h"
+#include "save/Completion.h"
+#include "save/StatsTracker.h"
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
 
@@ -2276,8 +2278,21 @@ int run(int argc, char** argv)
         refs.session = &saveSession;
         sandbox::save::registerGameSections(saves, refs);
     }
+    // Stats and the 100% checklist (save/Stats.h, save/Completion.h).
+    sandbox::save::StatsTracker statsTracker;
+    float completionRefreshIn = 0.0f;
+    auto refreshCompletionNow = [&] {
+        sandbox::save::CompletionSources src;
+        src.story = &story;
+        src.missions = missions.get();
+        src.places = places.get();
+        src.hunting = &sim.hunting();
+        sandbox::save::refreshCompletion(src);
+    };
     // The whole game as a save file's text (fast: the writing happens on the writer's thread).
     auto captureSave = [&] {
+        sandbox::save::stats().add("general.saves");
+        refreshCompletionNow();
         saveSession.timeOfDay = timeOfDay;
         saveSession.playSeconds = playSeconds;
         ++saveSession.saveCount;
@@ -2548,6 +2563,8 @@ int run(int argc, char** argv)
         missions->abandon(sim, story);
         missionVoice.stop();
         const sandbox::save::LoadReport report = saves.apply(loaded.archive);
+        statsTracker.reset();
+        completionRefreshIn = 0.0f;
         playSeconds = saveSession.playSeconds;
         timeOfDay = std::clamp(saveSession.timeOfDay, 0, int(TimeOfDay::Count) - 1);
         applyEnvironment();
@@ -2566,6 +2583,8 @@ int run(int argc, char** argv)
         saves.resetAll(); // every system back to a new game: money, homes, the world, the story
         sim.applyConstructionLots();
         saveSession = sandbox::save::SessionState{};
+        statsTracker.reset();
+        completionRefreshIn = 0.0f;
         playSeconds = 0.0f;
         flying = false;
         if (!missions->start(sim, story, "out"))
@@ -5042,6 +5061,36 @@ int run(int argc, char** argv)
             bodyView.update(sim, pocketIn, dt * speed);
             missions->update(sim, story, missionIn, step);
             playSeconds += step;
+            {
+                // The stats page counts itself by watching (save/StatsTracker.h).
+                sandbox::save::StatsFrame sf;
+                sf.dt = step;
+                sf.flying = flying;
+                if (const sandbox::Car* car = sim.playerCar()) {
+                    sf.position = car->current.position;
+                    sf.inCar = true;
+                    const auto& cm = sandbox::carCatalogue()[size_t(car->model)];
+                    sf.vehicle = cm.make + " " + cm.model;
+                } else if (const sandbox::water::Boat* boat = sim.playerBoat()) {
+                    sf.position = boat->current.position;
+                    sf.onBoat = true;
+                    sf.vehicle = sim.boats().design(*boat).name;
+                } else {
+                    sf.position = sim.player().feet();
+                    sf.swimming = sim.player().swimming();
+                }
+                sf.stars = sim.services().wanted().stars();
+                sf.flatlined = sim.wasted();
+                sf.cuffed = sim.busted();
+                sf.cash = places ? places->cash() : 0;
+                sf.gameHours = sim.body().clock();
+                statsTracker.update(sf, sandbox::save::stats());
+                completionRefreshIn -= step;
+                if (completionRefreshIn <= 0.0f) {
+                    completionRefreshIn = 5.0f;
+                    refreshCompletionNow();
+                }
+            }
         }
         if (frame == opt.demolishAt)
             sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
