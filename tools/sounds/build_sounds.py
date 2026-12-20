@@ -179,6 +179,11 @@ SOUNDS = [
     ('bikes/kickstand', 'hit', [T(78978, 0.75, 2.0)]),
     ('bikes/kickstand_up', 'hit', [T(78978, 4.3, 5.6)]),
     ('bikes/crash', 'hit', [T(534161), T(534157), T(534156), T(78483, 0.1, 3.8)]),
+    # Fleet F2: e-scooters and e-bikes.
+    ('bikes/ebike_motor', 'loop', [T(523601, 27.0, 32.0)]),
+    ('scooters/motor', 'loop', [T(697379, 3.0, 6.0)]),
+    ('scooters/kick', 'hit', [T(461043, 0.0, 0.6)]),
+    ('scooters/unlock', 'hit', [T(462934, 0.0, 2.6)]),
     ('boats/outboard', 'loop', [T(690161, 60.0, 100.0)]),
     ('boats/outboard_onboard', 'loop', [T(637744, 10.0, 50.0)]),
     ('boats/idle', 'loop', [T(451396, 3.0, 33.0)]),
@@ -423,6 +428,16 @@ ENGINES = {
     },
     'inline6': {  # Toyota 1G-FE straight six idling (qopsinonstudios)
         'idle': (768641, 0.2, 3.4, 700), 'borrow': ('inline4', 1.5), 'points': [],
+    },
+    'diesel': {  # A big-rig six: Mack idling close (kyles, CC0); a Mack pulling away from a light,
+                 # 1,200 to 1,900 rpm in its low gear (kyles, CC0). Firing frequencies measured: rpm = Hz x 20.
+        'idle': (637916, 2.0, 12.0, 700),
+        'points': [('steady', 637916, 2.0, 6.0, 700, 0)] + [
+            # The pull-away, cut every 0.2 s at the rpm its firing frequency gives (0.5 s FFT windows).
+            ('steady', 451935, t, t + 0.3, rpm, load)
+            for t, rpm in ((3.2, 1070), (3.4, 1140), (3.6, 1180), (3.8, 1240), (4.0, 1310), (4.2, 1360), (4.4, 1440),
+                           (4.6, 1490), (4.8, 1580), (5.0, 1670), (5.2, 1760), (5.4, 1900), (5.6, 1940))
+            for load in (1, 0)],
     },
     'electric': {  # Tesla Model S Plaid, full-throttle launch (justVova, CC0)
         'idle': None,

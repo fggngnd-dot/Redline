@@ -226,6 +226,8 @@ add_library(RedlineGame STATIC
     # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
+    src/vehicles/Occupants.cpp
+    src/vehicles/Occupants.h
     # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
     src/vehicles/softbody/NodeBeam.cpp
     src/vehicles/softbody/NodeBeam.h
@@ -481,6 +483,17 @@ add_library(RedlineGame STATIC
     src/city/CityView.cpp
     src/city/CityView.h
     # Street dice: craps on the kerb with real thrown dice.
+    # Valuables (GemProject): gems, bullion, coins, jewelry, cash, papers; loot physics, the haul
+    src/valuables/LootAudio.cpp
+    src/valuables/LootAudio.h
+    src/valuables/LootPhysics.cpp
+    src/valuables/LootPhysics.h
+    src/valuables/LootSystem.cpp
+    src/valuables/LootSystem.h
+    src/valuables/LootView.cpp
+    src/valuables/LootView.h
+    src/valuables/Valuables.cpp
+    src/valuables/Valuables.h
     src/dice/Craps.cpp
     src/dice/Craps.h
     src/dice/DiceAudio.cpp
@@ -498,6 +511,16 @@ add_library(RedlineGame STATIC
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp
     src/dice/DicePhysics.h
+    # Random street events: snatches, muggings, carjackings, collapses, breakdowns, foot chases.
+    src/encounters/Encounters.cpp
+    src/encounters/Encounters.h
+    src/encounters/EncounterLines.cpp
+    src/encounters/EncounterLines.h
+    src/encounters/EncounterSim.cpp
+    src/encounters/EncounterView.cpp
+    src/encounters/EncounterView.h
+    src/encounters/EncounterAudio.cpp
+    src/encounters/EncounterAudio.h
     # Power: substations, district blackouts, the Blackout Sequence.
     src/power/PowerGrid.cpp
     src/power/PowerGrid.h
