@@ -527,7 +527,7 @@ void yard(MeshBuilder& mb, const Lot& lot, float y, bool sandy)
     mb.texture = -1;
 }
 
-void deadboltCottage(MeshBuilder& mb, const BlockPlan& block, const Lot& lot, float baseY, bool far)
+void deadboltCottage(MeshBuilder& mb, const BlockPlan& block, const Lot& lot, float baseY, bool far, CoastShell* shell = nullptr)
 {
     static const glm::vec3 kPastels[] = {
         {0.62f, 0.82f, 0.76f}, // seafoam
@@ -579,6 +579,10 @@ void deadboltCottage(MeshBuilder& mb, const BlockPlan& block, const Lot& lot, fl
     b.hi = hi;
     const float eave = b.floorY + float(b.floors) * b.storey;
 
+    if (shell) {
+        *shell = {b.lo, b.hi, b.floorY, b.storey, b.floors, look.wall, tin, look.wallTex, true};
+        return;
+    }
     if (far) {
         mb.texture = s.plaster;
         mb.box({lo.x, baseY, lo.y}, {hi.x, eave, hi.y}, look.wall, Material::Plain);
@@ -744,7 +748,7 @@ void deadboltCottage(MeshBuilder& mb, const BlockPlan& block, const Lot& lot, fl
     mb.texture = -1;
 }
 
-void kittySquawkBeachHouse(MeshBuilder& mb, const BlockPlan& block, const Lot& lot, float baseY, bool far)
+void kittySquawkBeachHouse(MeshBuilder& mb, const BlockPlan& block, const Lot& lot, float baseY, bool far, CoastShell* shell = nullptr)
 {
     static const glm::vec3 kStains[] = {
         {0.62f, 0.60f, 0.57f}, // silvered cedar
@@ -790,6 +794,10 @@ void kittySquawkBeachHouse(MeshBuilder& mb, const BlockPlan& block, const Lot& l
     b.lo = lo;
     b.hi = hi;
     const float eave = b.floorY + 2.0f * b.storey;
+    if (shell) {
+        *shell = {b.lo, b.hi, b.floorY, b.storey, b.floors, look.wall, roof, look.wallTex, true};
+        return;
+    }
     if (far) {
         mb.texture = look.wallTex;
         mb.box({lo.x, b.floorY, lo.y}, {hi.x, eave, hi.y}, look.wall, Material::Plain);
@@ -895,7 +903,7 @@ void kittySquawkBeachHouse(MeshBuilder& mb, const BlockPlan& block, const Lot& l
     }
 }
 
-void damFineCottage(MeshBuilder& mb, const BlockPlan& block, const Lot& lot, float baseY, bool far)
+void damFineCottage(MeshBuilder& mb, const BlockPlan& block, const Lot& lot, float baseY, bool far, CoastShell* shell = nullptr)
 {
     static const glm::vec3 kDoors[] = {{0.72f, 0.16f, 0.14f}, {0.14f, 0.24f, 0.46f}, {0.18f, 0.40f, 0.26f}, {0.92f, 0.74f, 0.2f}, {0.10f, 0.10f, 0.11f}};
     Random rng(hashOf(lot.seed, 730));
@@ -936,6 +944,10 @@ void damFineCottage(MeshBuilder& mb, const BlockPlan& block, const Lot& lot, flo
     b.hi = hi;
     const float eave = b.floorY + float(b.floors) * b.storey;
     const bool alongX = (hi.x - lo.x) >= (hi.y - lo.y);
+    if (shell) {
+        *shell = {b.lo, b.hi, b.floorY, b.storey, b.floors, look.wall, roof, look.wallTex, true};
+        return;
+    }
     if (far) {
         mb.texture = look.wallTex;
         mb.box({lo.x, baseY, lo.y}, {hi.x, eave, hi.y}, look.wall, Material::Plain);
@@ -1029,6 +1041,19 @@ void coastHouse(MeshBuilder& mb, const BlockPlan& block, const Lot& lot, float b
     default: break;
     }
     mb.texture = -1;
+}
+
+CoastShell coastShell(const BlockPlan& block, const Lot& lot, float baseY)
+{
+    CoastShell shell;
+    MeshBuilder unused;
+    switch (block.coastTown) {
+    case CoastTown::Deadbolt: deadboltCottage(unused, block, lot, baseY, true, &shell); break;
+    case CoastTown::KittySquawk: kittySquawkBeachHouse(unused, block, lot, baseY, true, &shell); break;
+    case CoastTown::DamFine: damFineCottage(unused, block, lot, baseY, true, &shell); break;
+    default: break;
+    }
+    return shell;
 }
 
 } // namespace sandbox::coast
