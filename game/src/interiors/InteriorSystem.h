@@ -14,7 +14,10 @@
 
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
+#include <future>
 #include <iosfwd>
+#include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <redline/Mesh.h>
@@ -76,6 +79,10 @@ public:
     // Takes it: it's gone for good. Returns it as it was.
     PropInstance take(const PropInstance& p);
     int takenCount() const { return int(m_taken.size()); }
+    // Work out new blocks on a worker thread as you walk (the game); tests leave it off.
+    void streamInBackground(bool on) { m_background = on; }
+    bool busy() const { return m_job.valid() || !m_pending.empty(); }
+    ~InteriorSystem();
     void save(std::ostream& f) const;
     bool loadLine(const std::string& line);
     // The building the player is in, the floor and room (nullptr / -1: outside).
@@ -124,7 +131,24 @@ private:
     std::set<uint64_t> m_taken;
     int m_bx = -1 << 20, m_bz = -1 << 20;
     int m_inside = -1, m_floor = -1, m_room = -1;
+    // Each block's buildings, doors, furniture and clutter, worked out once (I5).
+    struct BlockContents {
+        std::vector<Building> near;
+        std::vector<DoorLeaf> doors;
+        std::vector<Fitting> furniture;
+        std::vector<KitInstance> fixtures;
+        std::vector<PropInstance> props;
+    };
+    static std::shared_ptr<const BlockContents> buildBlock(const World& world, int bx, int bz);
+    std::map<std::pair<int, int>, std::shared_ptr<const BlockContents>> m_cache;
+    std::vector<std::pair<int, int>> m_pending;
+    std::future<std::shared_ptr<const BlockContents>> m_job;
+    std::pair<int, int> m_jobBlock{0, 0};
+    bool m_background = false;
     void gather(int bx, int bz);
+    void startJob();
+    void pollJob();
+    void assemble();
 };
 
 // The leaf's look: a wood or painted panel door, the street door glazed,

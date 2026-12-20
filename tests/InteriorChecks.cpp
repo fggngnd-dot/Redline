@@ -33,6 +33,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace sandbox;
@@ -521,6 +522,38 @@ int main()
                     std::printf("  took %s worth $%d\n", interiors::propName(took.prop), worth);
                 }
             }
+        }
+        // Streaming (I5): built on a worker as you walk, the same as built on the spot, never a long stall.
+        {
+            PlacedPlan at;
+            int same = 0;
+            double worstMs = 0.0;
+            if (interiors::InteriorSystem::find(world, 0, at)) {
+                float yw = 0.0f;
+                const glm::vec3 p0 = interiors::InteriorSystem::entry(at, 0, yw);
+                interiors::InteriorSystem sync(world), bg(world);
+                bg.streamInBackground(true);
+                sync.update(p0, 0.016f, nullptr);
+                bg.update(p0, 0.016f, nullptr);
+                // Walk two blocks east, frame by frame.
+                for (int i = 0; i < 2000; ++i) {
+                    const glm::vec3 p = p0 + glm::vec3(std::min(float(i) * 0.1f, 160.0f), 0.0f, 0.0f);
+                    const auto t = std::chrono::steady_clock::now();
+                    bg.update(p, 0.016f, nullptr);
+                    worstMs = std::max(worstMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
+                    sync.update(p, 0.016f, nullptr);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                for (int i = 0; i < 4000 && bg.busy(); ++i) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                    bg.update(p0 + glm::vec3(160.0f, 0.0f, 0.0f), 0.016f, nullptr);
+                }
+                same = bg.props().size() == sync.props().size() && bg.doors().size() == sync.doors().size() &&
+                       bg.furniture().size() == sync.furniture().size() ? 1 : 0;
+                std::printf("  streaming: %zu props near, worst update %.1f ms while walking\n", bg.props().size(), worstMs);
+            }
+            check(same == 1, "interiors streamed in the background match ones built on the spot", same);
+            check(worstMs < 40.0, "walking into new blocks never stalls a frame past 40 ms (the block you're in builds at once)", worstMs);
         }
         check(gotLoot == 1, "you can reach for something worth taking on a nightstand or dresser", gotLoot);
         check(gone == 1 && worth > 0, "taking it gives you its worth and it leaves the room", worth);

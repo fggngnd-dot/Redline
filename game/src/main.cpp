@@ -1948,6 +1948,7 @@ int run(int argc, char** argv)
         };
         sim.body() = sandbox::body::Body();
         interiorSys = std::make_unique<sandbox::interiors::InteriorSystem>(*world.world); // before the save loads
+        interiorSys->streamInBackground(true); // furnishing the next blocks never stalls a frame
         if (opt.ownHomes) {
             places->savePath = "redline_save_screenshots.txt";
             places->ownAllHomes();

@@ -9,6 +9,8 @@
 #include "places/PlaceDesign.h"
 
 #include <algorithm>
+#include <chrono>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <glm/glm.hpp>
@@ -38,103 +40,199 @@ glm::mat3 DoorLeaf::rotation() const
 
 InteriorSystem::InteriorSystem(const World& world) : m_world(world) {}
 
+InteriorSystem::~InteriorSystem()
+{
+    if (m_job.valid())
+        m_job.wait();
+}
+
+std::shared_ptr<const InteriorSystem::BlockContents> InteriorSystem::buildBlock(const World& w, int bx, int bz)
+{
+    auto out = std::make_shared<BlockContents>();
+    BlockContents& bc = *out;
+    const int n = w.blocksPerSide();
+    const float kerb = w.settings().kerbHeight;
+    if (bx < 0 || bz < 0 || bx >= n || bz >= n || w.blockKind(bx, bz) != BlockKind::Urban)
+        return out;
+    const BlockPlan block = w.planBlock(bx, bz);
+        for (const Lot& lot : block.lots) {
+            Building b;
+            if (!planForLot(block, lot, kerb, b.pp))
+                continue;
+            b.firstDoor = bc.doors.size();
+            const FloorPlan& p = b.pp.plan;
+            const Frame& fr = b.pp.frame;
+            for (size_t di = 0; di < p.doors.size(); ++di) {
+                const Door& d = p.doors[di];
+                if (d.kind != DoorKind::Street && d.kind != DoorKind::Unit && d.kind != DoorKind::Rear)
+                    continue;
+                DoorLeaf leaf;
+                leaf.kind = d.kind;
+                leaf.outer = d.b < 0;
+                leaf.look = hashOf(lot.seed, 0xD00, di);
+                leaf.width = d.width() - 0.02f;
+                leaf.height = d.height - 0.01f;
+                // Which way it swings: into room b (a flat off the stair, the porch off the
+                // kitchen), or into the building (room a) for an outside door.
+                const int toward = d.b >= 0 ? d.b : d.a;
+                const glm::vec2 c = p.rooms[size_t(toward)].r.centre();
+                const float sgn = d.alongU ? (c.y > d.line ? 1.0f : -1.0f) : (c.x > d.line ? 1.0f : -1.0f);
+                // The leaf sits at the wall's face on the side it swings to.
+                float face;
+                if (d.b < 0) {
+                    const float len = d.alongU ? p.shell.D : p.shell.W;
+                    face = d.line < 0.5f ? kExtInset : len - kExtInset;
+                    face -= sgn * 0.045f;
+                } else {
+                    face = d.line + sgn * (kHalfWall - 0.025f);
+                }
+                const float y = p.floorY(d.floor) + 0.005f;
+                if (d.alongU) {
+                    leaf.hinge = fr.P(d.t0 + 0.01f, face, y);
+                    leaf.along = fr.dir(1.0f, 0.0f);
+                    leaf.into = fr.dir(0.0f, sgn);
+                } else {
+                    leaf.hinge = fr.P(face, d.t0 + 0.01f, y);
+                    leaf.along = fr.dir(0.0f, 1.0f);
+                    leaf.into = fr.dir(sgn, 0.0f);
+                }
+                bc.doors.push_back(leaf);
+            }
+            b.doorCount = bc.doors.size() - b.firstDoor;
+            const std::vector<Piece> pieces = furnishPlan(p, lot.seed);
+            for (const Piece& pc : pieces) {
+                if (pc.fixture != Fixture::None)
+                    continue;
+                const glm::vec3 w = fr.dir(pc.front().x, pc.front().y);
+                bc.furniture.push_back({pc.model, fr.P(pc.at.x, pc.at.y, p.floorY(pc.floor)), std::atan2(w.x, w.z)});
+            }
+            const glm::vec3 du = fr.dir(1.0f, 0.0f), dv = fr.dir(0.0f, 1.0f);
+            const std::vector<KitPart> kit = buildingKit(p, pieces);
+            for (const KitPart& kp : kit)
+                bc.fixtures.push_back({kp.kit, kitMatrix(kp, du, dv), fr.P(kp.at.x, kp.at.y, p.floorY(kp.floor) + kp.y)});
+            const std::vector<PropPart> props = dressPlan(p, pieces, kit);
+            for (size_t i = 0; i < props.size(); ++i) {
+                const PropPart& pr = props[i];
+                PropInstance inst{pr.prop, propMatrix(pr, du, dv), fr.P(pr.at.x, pr.at.y, p.floorY(pr.floor) + pr.y)};
+                inst.key = hashOf(lot.seed, 0x7A4E, uint64_t(i), uint64_t(pr.prop));
+                if (propLoot(pr.prop) != Loot::None) {
+                    const int unit = pr.room >= 0 ? p.rooms[size_t(pr.room)].unit : -1;
+                    const float w = householdFor(p, unit).wealth;
+                    Random r(inst.key);
+                    const float luck = r.range(0.5f, 1.5f);
+                    switch (propLoot(pr.prop)) {
+                    case Loot::Cash: inst.value = int((120.0f + 900.0f * w) * luck); break;
+                    case Loot::Wallet: inst.value = int((15.0f + 160.0f * w) * luck); break;
+                    case Loot::Phone: inst.value = int((40.0f + 160.0f * w) * luck); break;
+                    case Loot::Watch: inst.value = int((60.0f + 700.0f * w * w) * luck); break;
+                    case Loot::Jewelry: inst.value = int((150.0f + 2200.0f * w * w) * luck); break;
+                    case Loot::Pills: inst.count = r.range(1, 3); break;
+                    case Loot::Beer: inst.count = r.range(1, 3); break;
+                    default: break;
+                    }
+                }
+                bc.props.push_back(inst);
+            }
+            bc.near.push_back(std::move(b));
+        }
+    return out;
+}
+
 void InteriorSystem::gather(int cbx, int cbz)
 {
+    // The 3 x 3 blocks round the player: from the cache, or built (in the
+    // background in the game, where furnishing a block would stutter a frame).
+    for (int bz = cbz - 1; bz <= cbz + 1; ++bz)
+        for (int bx = cbx - 1; bx <= cbx + 1; ++bx) {
+            const auto key = std::make_pair(bx, bz);
+            if (m_cache.count(key) || (m_job.valid() && m_jobBlock == key))
+                continue;
+            if (!m_background || (bx == cbx && bz == cbz)) { // the block you're in: now (a teleport)
+                m_cache[key] = buildBlock(m_world, bx, bz);
+                continue;
+            }
+            if (std::find(m_pending.begin(), m_pending.end(), key) == m_pending.end())
+                m_pending.push_back(key);
+        }
+    // Nearest first.
+    std::sort(m_pending.begin(), m_pending.end(), [&](const auto& a, const auto& b) {
+        return std::max(std::abs(a.first - cbx), std::abs(a.second - cbz)) < std::max(std::abs(b.first - cbx), std::abs(b.second - cbz));
+    });
+    startJob();
+    assemble();
+}
+
+void InteriorSystem::startJob()
+{
+    if (m_job.valid() || m_pending.empty())
+        return;
+    m_jobBlock = m_pending.front();
+    m_pending.erase(m_pending.begin());
+    const World* world = &m_world;
+    const auto key = m_jobBlock;
+    m_job = std::async(std::launch::async, [world, key] { return buildBlock(*world, key.first, key.second); });
+}
+
+void InteriorSystem::pollJob()
+{
+    if (!m_job.valid() || m_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    m_cache[m_jobBlock] = m_job.get();
+    // Drop blocks long behind (keep about two rings' worth).
+    for (auto it = m_cache.begin(); it != m_cache.end();) {
+        if (std::max(std::abs(it->first.first - m_bx), std::abs(it->first.second - m_bz)) > 3)
+            it = m_cache.erase(it);
+        else
+            ++it;
+    }
+    // Pending ones that are no longer near: forget them.
+    m_pending.erase(std::remove_if(m_pending.begin(), m_pending.end(),
+                                   [&](const auto& k) { return std::max(std::abs(k.first - m_bx), std::abs(k.second - m_bz)) > 1; }),
+                    m_pending.end());
+    startJob();
+    assemble();
+}
+
+void InteriorSystem::assemble()
+{
+    // Doors keep how open they were.
+    std::map<uint64_t, std::pair<float, float>> was;
+    for (const DoorLeaf& d : m_doors)
+        was[d.look] = {d.open, d.target};
+    const PlacedPlan* in = inside();
+    const uint64_t inSeed = in ? in->lotSeed : 0;
     m_near.clear();
     m_doors.clear();
     m_furniture.clear();
     m_fixtures.clear();
     m_props.clear();
-    const World& w = m_world;
-    const int n = w.blocksPerSide();
-    const float kerb = w.settings().kerbHeight;
-    for (int bz = cbz - 1; bz <= cbz + 1; ++bz)
-        for (int bx = cbx - 1; bx <= cbx + 1; ++bx) {
-            if (bx < 0 || bz < 0 || bx >= n || bz >= n || w.blockKind(bx, bz) != BlockKind::Urban)
+    m_inside = -1;
+    for (int bz = m_bz - 1; bz <= m_bz + 1; ++bz)
+        for (int bx = m_bx - 1; bx <= m_bx + 1; ++bx) {
+            const auto it = m_cache.find({bx, bz});
+            if (it == m_cache.end())
                 continue;
-            const BlockPlan block = w.planBlock(bx, bz);
-            for (const Lot& lot : block.lots) {
-                Building b;
-                if (!planForLot(block, lot, kerb, b.pp))
-                    continue;
-                b.firstDoor = m_doors.size();
-                const FloorPlan& p = b.pp.plan;
-                const Frame& fr = b.pp.frame;
-                for (size_t di = 0; di < p.doors.size(); ++di) {
-                    const Door& d = p.doors[di];
-                    if (d.kind != DoorKind::Street && d.kind != DoorKind::Unit && d.kind != DoorKind::Rear)
-                        continue;
-                    DoorLeaf leaf;
-                    leaf.kind = d.kind;
-                    leaf.outer = d.b < 0;
-                    leaf.look = hashOf(lot.seed, 0xD00, di);
-                    leaf.width = d.width() - 0.02f;
-                    leaf.height = d.height - 0.01f;
-                    // Which way it swings: into room b (a flat off the stair, the porch off the
-                    // kitchen), or into the building (room a) for an outside door.
-                    const int toward = d.b >= 0 ? d.b : d.a;
-                    const glm::vec2 c = p.rooms[size_t(toward)].r.centre();
-                    const float sgn = d.alongU ? (c.y > d.line ? 1.0f : -1.0f) : (c.x > d.line ? 1.0f : -1.0f);
-                    // The leaf sits at the wall's face on the side it swings to.
-                    float face;
-                    if (d.b < 0) {
-                        const float len = d.alongU ? p.shell.D : p.shell.W;
-                        face = d.line < 0.5f ? kExtInset : len - kExtInset;
-                        face -= sgn * 0.045f;
-                    } else {
-                        face = d.line + sgn * (kHalfWall - 0.025f);
-                    }
-                    const float y = p.floorY(d.floor) + 0.005f;
-                    if (d.alongU) {
-                        leaf.hinge = fr.P(d.t0 + 0.01f, face, y);
-                        leaf.along = fr.dir(1.0f, 0.0f);
-                        leaf.into = fr.dir(0.0f, sgn);
-                    } else {
-                        leaf.hinge = fr.P(face, d.t0 + 0.01f, y);
-                        leaf.along = fr.dir(0.0f, 1.0f);
-                        leaf.into = fr.dir(sgn, 0.0f);
-                    }
-                    m_doors.push_back(leaf);
-                }
-                b.doorCount = m_doors.size() - b.firstDoor;
-                const std::vector<Piece> pieces = furnishPlan(p, lot.seed);
-                for (const Piece& pc : pieces) {
-                    if (pc.fixture != Fixture::None)
-                        continue;
-                    const glm::vec3 w = fr.dir(pc.front().x, pc.front().y);
-                    m_furniture.push_back({pc.model, fr.P(pc.at.x, pc.at.y, p.floorY(pc.floor)), std::atan2(w.x, w.z)});
-                }
-                const glm::vec3 du = fr.dir(1.0f, 0.0f), dv = fr.dir(0.0f, 1.0f);
-                const std::vector<KitPart> kit = buildingKit(p, pieces);
-                for (const KitPart& kp : kit)
-                    m_fixtures.push_back({kp.kit, kitMatrix(kp, du, dv), fr.P(kp.at.x, kp.at.y, p.floorY(kp.floor) + kp.y)});
-                const std::vector<PropPart> props = dressPlan(p, pieces, kit);
-                for (size_t i = 0; i < props.size(); ++i) {
-                    const PropPart& pr = props[i];
-                    PropInstance inst{pr.prop, propMatrix(pr, du, dv), fr.P(pr.at.x, pr.at.y, p.floorY(pr.floor) + pr.y)};
-                    inst.key = hashOf(lot.seed, 0x7A4E, uint64_t(i), uint64_t(pr.prop));
-                    if (m_taken.count(inst.key))
-                        continue;
-                    if (propLoot(pr.prop) != Loot::None) {
-                        const int unit = pr.room >= 0 ? p.rooms[size_t(pr.room)].unit : -1;
-                        const float w = householdFor(p, unit).wealth;
-                        Random r(inst.key);
-                        const float luck = r.range(0.5f, 1.5f);
-                        switch (propLoot(pr.prop)) {
-                        case Loot::Cash: inst.value = int((120.0f + 900.0f * w) * luck); break;
-                        case Loot::Wallet: inst.value = int((15.0f + 160.0f * w) * luck); break;
-                        case Loot::Phone: inst.value = int((40.0f + 160.0f * w) * luck); break;
-                        case Loot::Watch: inst.value = int((60.0f + 700.0f * w * w) * luck); break;
-                        case Loot::Jewelry: inst.value = int((150.0f + 2200.0f * w * w) * luck); break;
-                        case Loot::Pills: inst.count = r.range(1, 3); break;
-                        case Loot::Beer: inst.count = r.range(1, 3); break;
-                        default: break;
-                        }
-                    }
-                    m_props.push_back(inst);
-                }
+            const BlockContents& c = *it->second;
+            const size_t doorBase = m_doors.size();
+            for (Building b : c.near) {
+                b.firstDoor += doorBase;
+                if (inSeed && b.pp.lotSeed == inSeed)
+                    m_inside = int(m_near.size());
                 m_near.push_back(std::move(b));
             }
+            for (DoorLeaf d : c.doors) {
+                const auto w = was.find(d.look);
+                if (w != was.end()) {
+                    d.open = w->second.first;
+                    d.target = w->second.second;
+                }
+                m_doors.push_back(d);
+            }
+            m_furniture.insert(m_furniture.end(), c.furniture.begin(), c.furniture.end());
+            m_fixtures.insert(m_fixtures.end(), c.fixtures.begin(), c.fixtures.end());
+            for (const PropInstance& p : c.props)
+                if (!m_taken.count(p.key))
+                    m_props.push_back(p);
         }
 }
 
@@ -147,6 +245,7 @@ void InteriorSystem::update(const glm::vec3& feet, float dt, const std::vector<g
         m_bz = bz;
         gather(bx, bz);
     }
+    pollJob();
     // Where the player is.
     m_inside = m_floor = m_room = -1;
     for (size_t i = 0; i < m_near.size() && m_inside < 0; ++i) {
@@ -389,7 +488,8 @@ bool InteriorSystem::loadLine(const std::string& line)
         m_taken.insert(std::stoull(line.substr(tag.size())));
     } catch (...) {
     }
-    m_bx = m_bz = -1 << 20; // gather again without them
+    if (!m_cache.empty())
+        assemble(); // without it
     return true;
 }
 
