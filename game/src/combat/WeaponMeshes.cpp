@@ -988,22 +988,41 @@ CaseKind casingFor(WeaponId id)
     return id == WeaponId::Rifle || id == WeaponId::HuntingRifle ? CaseKind::Rifle : id == WeaponId::Shotgun ? CaseKind::Shell : CaseKind::Pistol;
 }
 
+float caseMeshLength(CaseKind kind)
+{
+    switch (kind) {
+    case CaseKind::Shell: return 0.069f;
+    case CaseKind::Rifle:
+    case CaseKind::SteelRifle: return 0.039f;
+    case CaseKind::Confetti: return 0.003f;
+    default: return 0.019f;
+    }
+}
+
 redline::MeshData buildCasingMesh(CaseKind kind)
 {
     MeshBuilder mb;
     const glm::vec3 brass{0.78f, 0.58f, 0.26f};
     if (kind == CaseKind::Shell) {
+        // A red plastic hull, crimped at the mouth, on a brass head with its rim.
         mb.cylinder({0.0f, -0.035f, 0.0f}, 0.0105f, 0.055f, {0.62f, 0.06f, 0.05f}, Material::Plain, 12);
         const size_t from = mb.vertexCount();
         mb.cylinder({0.0f, -0.035f, 0.0f}, 0.0112f, 0.014f, brass, Material::Metal, 12);
         metal(mb, from, 0.2f);
+    } else if (kind == CaseKind::Confetti) {
+        // A few-millimetre paper tag (AFID): a flat chip.
+        mb.cylinder({0.0f, -0.0002f, 0.0f}, 0.0025f, 0.0004f, {0.95f, 0.85f, 0.2f}, Material::Plain, 6);
     } else {
-        const float len = kind == CaseKind::Rifle ? 0.039f : 0.019f;
-        const float r = kind == CaseKind::Rifle ? 0.0056f : 0.0049f;
-        mb.cylinder({0.0f, -len * 0.5f, 0.0f}, r, len, brass, Material::Metal, 10);
-        if (kind == CaseKind::Rifle)
-            mb.cylinder({0.0f, len * 0.5f - 0.004f, 0.0f}, r * 0.7f, 0.006f, brass, Material::Metal, 10);
-        metal(mb, 0, 0.2f);
+        const bool rifle = kind == CaseKind::Rifle || kind == CaseKind::SteelRifle;
+        const float len = rifle ? 0.039f : 0.019f;
+        const float r = rifle ? 0.0056f : 0.0049f;
+        const glm::vec3 col = kind == CaseKind::SteelRifle ? glm::vec3(0.3f, 0.33f, 0.24f) // green-grey lacquer
+                              : kind == CaseKind::Nickel   ? glm::vec3(0.74f, 0.74f, 0.72f)
+                                                           : brass;
+        mb.cylinder({0.0f, -len * 0.5f, 0.0f}, r, len, col, Material::Metal, 10);
+        if (rifle)
+            mb.cylinder({0.0f, len * 0.5f - 0.004f, 0.0f}, r * 0.7f, 0.006f, col, Material::Metal, 10);
+        metal(mb, 0, kind == CaseKind::SteelRifle ? 0.45f : 0.2f);
     }
     return mb.data();
 }

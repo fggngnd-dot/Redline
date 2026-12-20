@@ -20,6 +20,7 @@
 #include "combat/Ballistics.h"
 #include "combat/Combat.h"
 #include "combat/Firearm.h"
+#include "combat/GunEffects.h"
 #include "combat/GunHandling.h"
 #include "combat/GunRoster.h"
 #include "combat/WeaponMeshes.h"
@@ -670,6 +671,47 @@ int main()
         for (int a = 0; a < kAttachmentCount; ++a)
             meshes += buildAttachmentMesh(Attachment(a)).indices.empty() ? 0 : 1;
         check(meshes == kAttachmentCount - 1, "every attachment but the magazine has its Blender model", meshes);
+    }
+
+    // --- What a shot looks like (gunplay G5, GunEffects.h) ---
+    {
+        const MuzzleFlash m4 = muzzleFlash(GunModel::M4Ever, AmmoKind::Standard, 0);
+        const MuzzleFlash g19 = muzzleFlash(GunModel::Glockenspiel, AmmoKind::Standard, 0);
+        const MuzzleFlash moss = muzzleFlash(GunModel::Mossbird, AmmoKind::Standard, 0);
+        const MuzzleFlash wimp = muzzleFlash(GunModel::Wimpchester, AmmoKind::Standard, 0);
+        check(m4.pressureBar > 850.0f && m4.pressureBar < 1250.0f, "a 14.5-inch 5.56 leaves ~1,000 bar at the muzzle", m4.pressureBar);
+        check(g19.pressureBar > 200.0f && g19.pressureBar < 600.0f, "a 9 mm pistol ~350 bar", g19.pressureBar);
+        check(moss.pressureBar < 150.0f, "a 12-gauge's big bore leaves little", moss.pressureBar);
+        check(m4.machDisk > 0.07f && m4.machDisk < 0.2f, "the carbine's Mach disk sits ~12 cm out", m4.machDisk);
+        check(m4.secondary > 0.1f && wimp.secondary == 0.0f && g19.secondary == 0.0f,
+              "secondary flash from the short carbine, not the long hunting barrel or the 9 mm", m4.secondary);
+        const MuzzleFlash quiet = muzzleFlash(GunModel::M4Ever, AmmoKind::Standard, bit(Attachment::Suppressor));
+        check(quiet.secondary == 0.0f && quiet.machDisk == 0.0f && quiet.primaryLength < 0.3f * m4.primaryLength,
+              "a suppressor keeps the fire in the can", quiet.primaryLength);
+        check(muzzleFlash(GunModel::SixPack, AmmoKind::Standard, 0).cylinderGap, "a revolver spits from the cylinder gap", 0.0);
+        check(spentCase(GunModel::Kalashnicough).direction.z > 0.3f && spentCase(GunModel::Kalashnicough).finish == CaseFinish::SteelLacquer,
+              "the AK throws lacquered steel forward", spentCase(GunModel::Kalashnicough).direction.z);
+        check(spentCase(GunModel::SawTooth).direction.y < -0.9f, "the belt-fed drops its brass straight down", 0.0);
+        check(!spentCase(GunModel::SixPack).onShot && !spentCase(GunModel::CoachGun).onShot,
+              "a revolver and a double keep their empties till they're opened", 0.0);
+        check(spentCase(GunModel::Mossbird).delay > 0.2f && spentCase(GunModel::Mossbird).finish == CaseFinish::ShotHull,
+              "the pump's hull comes out when it's racked", spentCase(GunModel::Mossbird).delay);
+        check(spentCase(GunModel::HairClip).length > 0.09f && spentCase(GunModel::Plinker).length < 0.02f,
+              ".50 BMG brass is ten centimetres, a .22 is a thimble", spentCase(GunModel::HairClip).length);
+        check(caseRestitution(SurfaceKind::Concrete) > 3.0f * caseRestitution(SurfaceKind::Soil),
+              "brass rings off concrete, thuds into dirt", caseRestitution(SurfaceKind::Concrete));
+        const ImpactLook steel = impactLook(SurfaceKind::Steel, 500.0f, false, false);
+        const ImpactLook gyp = impactLook(SurfaceKind::Drywall, 500.0f, false, false);
+        const ImpactLook big = impactLook(SurfaceKind::Concrete, 15000.0f, false, false);
+        const ImpactLook small = impactLook(SurfaceKind::Concrete, 140.0f, false, false);
+        check(steel.sparks > 0 && steel.dustCount == 0, "steel throws sparks, no dust", steel.sparks);
+        check(gyp.dust.x > 0.85f && gyp.dustCount > 0, "drywall: a white cloud", gyp.dust.x);
+        check(big.chipCount > 2 * small.chipCount && big.decalSize > small.decalSize, "a .50 tears more concrete than a .22",
+              big.chipCount);
+        check(impactLook(SurfaceKind::Water, 500.0f, false, false).splash && !impactLook(SurfaceKind::Water, 500.0f, false, false).decal,
+              "water splashes and leaves no hole", 0.0);
+        check(impactLook(SurfaceKind::Brick, 500.0f, true, false).decalSize > impactLook(SurfaceKind::Brick, 500.0f, false, false).decalSize,
+              "the exit hole is the bigger one", 0.0);
     }
 
     std::printf(g_failures == 0 ? "All ballistics checks passed\n" : "%d ballistics checks FAILED\n", g_failures);

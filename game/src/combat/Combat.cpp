@@ -967,6 +967,9 @@ void Combat::fire(Player& player, const Car* playerCar, bool hangFire)
         shot.weapon = m_current;
         shot.suppressed = slot.fx.suppressed;
         shot.flash = slot.fx.flash;
+        shot.model = cartridge ? model(m_current) : GunModel::None;
+        shot.ammo = ammo;
+        shot.attachments = slot.attachments;
         shot.muzzle = muzzle;
         shot.end = hit.hit ? hit.point : muzzle + d * w.range;
         shot.hit = hit.hit;
@@ -1593,6 +1596,8 @@ bool Combat::advance(Projectile& p, float dt)
             ev.material = kind;
             ev.ricochet = true;
             ev.speed = speed;
+        ev.energy = energy(r, speed);
+            ev.energy = energy(r, speed);
             const glm::vec3 along = dir + h.normal * sq;
             const glm::vec3 t = glm::length(along) > 1e-4f ? glm::normalize(along) : dir;
             const float leave = glm::radians(grazingDeg * (0.3f + 0.4f * randomUnit()));
@@ -1647,6 +1652,7 @@ bool Combat::advance(Projectile& p, float dt)
         ImpactEvent& ev = applyHit(h, dir, w, p.weapon, false, scale);
         ev.material = kind;
         ev.speed = speed;
+        ev.energy = energy(r, speed);
         ev.pierced = goesOn;
         if (!goesOn)
             return false;
@@ -1663,6 +1669,7 @@ bool Combat::advance(Projectile& p, float dt)
             ex.weapon = p.weapon;
             ex.exit = true;
             ex.speed = newSpeed;
+            ex.energy = energy(r, newSpeed);
             m_impacts.push_back(ex);
         }
         const float deflect = glm::radians(info.deflectDeg) * randomUnit();

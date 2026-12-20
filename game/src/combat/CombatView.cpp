@@ -96,7 +96,7 @@ CombatView::CombatView(const HumanoidRig& rig, redline::audio::AudioDevice& audi
     m_flashBig = std::make_unique<redline::Mesh>(buildMuzzleFlashMesh(true));
     m_arrowMesh = std::make_unique<redline::Mesh>(buildArrowMesh());
     m_rocketMesh = std::make_unique<redline::Mesh>(buildRocketMesh());
-    for (int k = 0; k < 3; ++k)
+    for (int k = 0; k < int(CaseKind::Count); ++k)
         m_casingMeshes[size_t(k)] = std::make_unique<redline::Mesh>(buildCasingMesh(CaseKind(k)));
 
     // Range dummies wear the realistic body, in their own clothes.
@@ -502,11 +502,11 @@ void CombatView::rimSparks(const glm::vec3& contact, const glm::vec3& carVelocit
     }
 }
 
-void CombatView::addDecal(const glm::vec3& p, const glm::vec3& n, float size)
+void CombatView::addDecal(const glm::vec3& p, const glm::vec3& n, float size, const glm::vec3& hole, const glm::vec3& ring)
 {
     if (m_decals.size() >= kMaxDecals)
         m_decals.pop_front();
-    m_decals.push_back({p, glm::normalize(n), size, random() * 2.0f * kPi});
+    m_decals.push_back({p, glm::normalize(n), size, random() * 2.0f * kPi, hole, ring});
     m_decalsDirty = true;
 }
 
@@ -523,7 +523,7 @@ void CombatView::addHoleGeometry(redline::MeshBuilder& mb, const Decal& d, const
     v.layer = -1.0f;
     v.material = float(Material::Plain);
     v.position = c;
-    v.color = {0.015f, 0.014f, 0.013f};
+    v.color = d.hole * 0.75f;
     const uint32_t centre = mb.vertex(v);
     const int k = 8;
     uint32_t inner[k], outer[k];
@@ -533,10 +533,10 @@ void CombatView::addHoleGeometry(redline::MeshBuilder& mb, const Decal& d, const
         const float h = std::fmod(std::abs(std::sin(float(i) * 12.9898f + d.spin * 78.233f) * 43758.5453f), 1.0f);
         const glm::vec3 dir = a * std::cos(ang) + b * std::sin(ang);
         v.position = c + dir * (0.0055f * d.size * (0.85f + 0.3f * h));
-        v.color = {0.03f, 0.028f, 0.026f};
+        v.color = d.hole * 1.5f;
         inner[i] = mb.vertex(v);
         v.position = c + dir * (0.019f * d.size * (0.7f + 0.6f * h));
-        v.color = glm::vec3(0.30f + 0.12f * h, 0.29f + 0.11f * h, 0.27f + 0.1f * h);
+        v.color = d.ring * (0.9f + 0.25f * h);
         outer[i] = mb.vertex(v);
     }
     for (int i = 0; i < k; ++i) {
@@ -609,17 +609,65 @@ void CombatView::onShot(const ShotEvent& s, const Simulation& sim)
     }
     if (s.swing || s.dry || isProjectile(s.weapon))
         return; // (an arrow is drawn flying; no flash, no tracer, no case)
-    const WeaponInfo& w = weaponInfo(s.weapon);
-    // Muzzle flash (a frame or two) and a wisp of smoke. A suppressor swallows it
-    // (the gas burns inside the baffles); a compensator throws it up and out.
-    m_flash = s.flash < 0.3f ? 0.0f : 0.045f;
-    m_flashScale = std::max(s.flash, 0.3f);
+    const WeaponInfo& w = sim.combat().info(s.weapon);
+    const GunModel gm = s.model != GunModel::None ? s.model : defaultModel(s.weapon);
+    const MuzzleFlash mf = muzzleFlash(gm, s.ammo, s.attachments);
+    // Muzzle flash in its parts (GunEffects.h), a frame or two. A suppressor swallows it.
+    m_flash = s.flash < 0.3f || mf.primaryLength < 0.01f ? 0.0f : std::max(mf.duration, 0.03f);
+    m_flashBigNow = false;
+    m_flashScale = std::max(s.flash, 0.3f) * std::clamp(mf.primaryLength / 0.2f, 0.25f, 1.8f);
     m_flashRoll = random() * 2.0f * kPi;
-    m_flashBigNow = s.weapon == WeaponId::Rifle || s.weapon == WeaponId::Shotgun || s.weapon == WeaponId::HuntingRifle;
     m_flashFromCar = s.fromCar;
     m_flashCarPos = s.muzzle;
     m_flashCarDir = glm::normalize(s.end - s.muzzle);
-    puff(s.muzzle + m_flashCarDir * 0.05f, m_flashCarDir, 2, glm::vec3(0.55f, 0.55f, 0.56f), 0.03f, 0.6f);
+    const glm::vec3 fwd = m_flashCarDir;
+    const glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)) + glm::vec3(1e-5f, 0.0f, 0.0f));
+    const glm::vec3 up = glm::cross(right, fwd);
+    auto glowAt = [&](const glm::vec3& at, const glm::vec3& v, const glm::vec3& col, float size, float life) {
+        if (m_particles.size() >= kMaxParticles)
+            return;
+        Particle q;
+        q.position = at;
+        q.velocity = v;
+        q.color = col;
+        q.size = size;
+        q.maxLife = life;
+        q.glow = true;
+        q.gravity = 0.0f;
+        m_particles.push_back(q);
+    };
+    if (m_flash > 0.0f) {
+        // The Mach disk: a bright little knot out in front.
+        if (mf.machDisk > 0.0f)
+            glowAt(s.muzzle + fwd * mf.machDisk, fwd * 2.0f, {1.6f, 1.35f, 0.9f}, mf.machRadius * 1.6f, mf.duration);
+        // Secondary flash: an orange ball beyond it.
+        if (mf.secondary > 0.0f)
+            for (int i = 0; i < 4; ++i)
+                glowAt(s.muzzle + fwd * (mf.machDisk + mf.secondary * (0.6f + 0.6f * random())) + randomDir() * mf.secondary * 0.35f,
+                       fwd * 4.0f, glm::vec3(1.5f, 0.75f, 0.25f) * (0.7f + 0.4f * random()), mf.secondary * (0.6f + 0.4f * random()),
+                       mf.duration * 1.3f);
+        // Brakes and compensators: jets out of the ports.
+        if (glm::length(mf.sideJet) > 1e-3f) {
+            const glm::vec3 jet = right * (-mf.sideJet.x) + up * mf.sideJet.y + fwd * mf.sideJet.z;
+            const float len = glm::length(jet);
+            for (int sign : {1, -1}) {
+                // A brake fires both ways; a compensator (straight up) once.
+                const glm::vec3 j = std::abs(mf.sideJet.y) > 0.5f * len ? jet : jet * float(sign);
+                glowAt(s.muzzle + j * 0.5f, j / std::max(len, 1e-3f) * 3.0f, {1.5f, 1.0f, 0.5f}, len * 0.35f, mf.duration);
+                if (std::abs(mf.sideJet.y) > 0.5f * len)
+                    break;
+            }
+        }
+    }
+    // A revolver spits from the gap between the cylinder and the barrel, both sides.
+    if (mf.cylinderGap) {
+        const glm::vec3 gap = s.muzzle - fwd * 0.11f;
+        for (int sign : {1, -1})
+            glowAt(gap + right * (0.02f * float(sign)), right * (2.5f * float(sign)), {1.4f, 0.9f, 0.45f}, 0.02f, 0.03f);
+        puff(gap, right, 2, {0.6f, 0.6f, 0.6f}, 0.02f, 0.5f);
+    }
+    puff(s.muzzle + fwd * 0.05f, fwd, 1 + int(3.0f * mf.smoke), glm::vec3(0.55f, 0.55f, 0.56f), 0.02f + 0.04f * mf.smoke,
+         0.5f + 0.8f * mf.smoke);
     // A tracer streak racing out to where it landed.
     const glm::vec3 d = s.end - s.muzzle;
     const float dist = glm::length(d);
@@ -636,19 +684,49 @@ void CombatView::onShot(const ShotEvent& s, const Simulation& sim)
         t.gravity = 0.0f;
         m_particles.push_back(t);
     }
-    // A spent case flying out to the right (pump guns eject when racked, a moment later).
+    // The spent case: where this action throws it, how hard, when (GunEffects.h).
     if (!s.fromCar && isFirearm(s.weapon)) {
         if (s.weapon == WeaponId::Shotgun && !m_casings.empty() && m_time - m_casings.back().life < 0.05f)
             return; // one shell per shot, not per pellet
+        const SpentCase sc = spentCase(gm);
+        if (!sc.onShot)
+            return;
+        const glm::vec3 port = s.muzzle - fwd * (w.muzzle * 0.75f) + glm::vec3(0, 0.01f, 0);
+        spawnCases(sim, sc, port, fwd, right, up, sc.count);
+    }
+}
+
+CaseKind CombatView::caseKindOf(const SpentCase& sc) const
+{
+    switch (sc.finish) {
+    case CaseFinish::ShotHull: return CaseKind::Shell;
+    case CaseFinish::SteelLacquer: return CaseKind::SteelRifle;
+    case CaseFinish::Nickel: return sc.length > 0.03f ? CaseKind::Nickel : CaseKind::Nickel;
+    case CaseFinish::Confetti: return CaseKind::Confetti;
+    default: return sc.length > 0.03f ? CaseKind::Rifle : CaseKind::Pistol;
+    }
+}
+
+void CombatView::spawnCases(const Simulation& sim, const SpentCase& sc, const glm::vec3& port, const glm::vec3& fwd,
+                            const glm::vec3& right, const glm::vec3& up, int count)
+{
+    const glm::vec3 dir = right * (-sc.direction.x) + up * sc.direction.y + fwd * sc.direction.z;
+    const CaseKind kind = caseKindOf(sc);
+    const RayHit g = const_cast<Simulation&>(sim).physics().castRay(port + glm::vec3(0, 0.2f, 0), port - glm::vec3(0, 4, 0));
+    const SurfaceKind ground = g.hit ? surfaceOfMaterial(g.surface) : SurfaceKind::Asphalt;
+    for (int i = 0; i < count; ++i) {
         Casing c;
-        const glm::vec3 right = glm::normalize(glm::cross(m_flashCarDir, glm::vec3(0, 1, 0)));
-        c.position = s.muzzle - m_flashCarDir * (w.muzzle * 0.75f) + glm::vec3(0, 0.01f, 0);
-        c.velocity = right * (2.2f + random()) + glm::vec3(0.0f, 1.6f + random(), 0.0f) - m_flashCarDir * (0.4f * random());
-        c.spin = randomDir() * 25.0f;
-        c.kind = casingFor(s.weapon);
+        c.position = port + randomDir() * 0.005f;
+        c.velocity = dir * (sc.speed * (0.85f + 0.3f * random())) + randomDir() * (0.25f * sc.speed);
+        c.spin = randomDir() * (sc.finish == CaseFinish::Confetti ? 6.0f : 25.0f);
+        c.kind = kind;
+        c.scale = sc.length / caseMeshLength(kind);
         c.life = m_time;
-        const RayHit g = const_cast<Simulation&>(sim).physics().castRay(c.position + glm::vec3(0, 0.2f, 0), c.position - glm::vec3(0, 4, 0));
-        c.floor = g.hit ? g.point.y + 0.006f : c.position.y - 1.3f;
+        c.wakeAt = m_time + sc.delay;
+        c.floor = g.hit ? g.point.y + 0.006f : port.y - 1.3f;
+        c.restitution = caseRestitution(ground);
+        c.sinks = ground == SurfaceKind::Water;
+        c.drag = sc.finish == CaseFinish::Confetti ? 6.0f : 0.0f;
         if (m_casings.size() >= kMaxCasings)
             m_casings.pop_front();
         m_casings.push_back(c);
@@ -660,16 +738,27 @@ void CombatView::onImpact(const ImpactEvent& e)
     const glm::vec3 n = glm::length(e.normal) > 0.1f ? e.normal : -e.direction;
     switch (e.surface) {
     case Surface::World:
-        if (!e.melee) {
-            addDecal(e.point, n, e.weapon == WeaponId::Shotgun ? 0.6f : e.weapon == WeaponId::Rifle ? 1.2f : 1.0f);
-            burst(e.point, n, e.direction, 5, 6.0f, {1.0f, 0.62f, 0.25f}, 0.006f, 0.18f, true, 0.012f, 9.81f);
-            puff(e.point, n, 4, {0.52f, 0.5f, 0.47f}, 0.035f, 0.7f);
-            burst(e.point, n, e.direction, 5, 3.0f, {0.3f, 0.29f, 0.27f}, 0.008f, 0.6f, false, 0.0f, 9.81f, 1.0f); // chips
-        }
-        break;
     case Surface::Prop:
-        puff(e.point, n, 3, {0.5f, 0.45f, 0.38f}, 0.03f, 0.5f);
-        burst(e.point, n, e.direction, 6, 3.0f, {0.45f, 0.33f, 0.2f}, 0.01f, 0.6f, false, 0.0f, 9.81f, 1.0f);
+        if (!e.melee) {
+            // What this material does when a bullet arrives with this much energy (GunEffects.h).
+            const float energyJ = e.energy > 0.0f ? e.energy : 500.0f;
+            const ImpactLook look = impactLook(e.material, energyJ, e.exit, e.ricochet);
+            const glm::vec3 out = e.exit ? e.direction : n; // spall leaves the far side along the bullet
+            if (look.decal)
+                addDecal(e.point, n, look.decalSize, look.hole, look.ring);
+            if (look.sparks > 0)
+                burst(e.point, out, e.direction, look.sparks, 6.0f + 2.0f * random(), {1.6f, 0.95f, 0.4f}, 0.006f, 0.2f, true,
+                      0.012f, 9.81f);
+            if (look.dustCount > 0)
+                puff(e.point, out, look.dustCount, look.dust, look.dustSize, e.material == SurfaceKind::Drywall ? 1.4f : 0.8f);
+            if (look.chipCount > 0)
+                burst(e.point, out, e.direction, look.chipCount, look.shards ? 3.0f : 2.6f, look.chips,
+                      look.shards ? 0.007f : 0.008f, look.leaves ? 1.6f : 0.7f, false, 0.0f, look.leaves ? 2.0f : 9.81f,
+                      look.leaves ? 0.3f : 1.0f);
+            if (look.splash) // a white column of water thrown straight up
+                burst(e.point, glm::vec3(0, 1, 0), glm::vec3(0, 1, 0), look.dustCount * 3, 4.5f, look.dust, 0.012f, 0.9f,
+                      false, 0.0f, 9.81f, 2.5f);
+        }
         break;
     case Surface::CarBody: {
         burst(e.point, n, e.direction, 8, 7.0f, {1.0f, 0.7f, 0.3f}, 0.006f, 0.22f, true, 0.014f, 9.81f);
@@ -713,6 +802,25 @@ glm::vec2 CombatView::update(Simulation& sim, float dt, const glm::vec3& viewPos
     for (const ImpactEvent& e : impacts)
         onImpact(e);
     m_audio.update(shots, impacts, combat, viewPos, viewRight, dt);
+    // A revolver or a double keeps its empties until it's opened: out they all fall.
+    {
+        const WeaponId cur = combat.current();
+        const GunModel gm = isCartridgeGun(cur) ? combat.fitted(cur) : GunModel::None;
+        const bool keeps = gm != GunModel::None && !spentCase(gm).onShot;
+        const int inGun = keeps ? combat.magazine(cur) : 0;
+        if (keeps && cur == m_dumpWeapon && combat.reloadStage() >= ReloadStage::Drop && m_lastStageForDump < ReloadStage::Drop &&
+            combat.reloadKind() == ReloadKind::Empty) {
+            const int spent = std::max(0, gunSpec(gm).capacity - m_lastInGun);
+            glm::vec3 pos;
+            glm::mat3 rot;
+            if (spent > 0 && weaponTransform(sim, 1.0f, pos, rot))
+                spawnCases(sim, spentCase(gm), pos + rot[2] * 0.04f + rot[1] * 0.06f, rot[2], -rot[0], rot[1], spent);
+        }
+        m_dumpWeapon = cur;
+        m_lastStageForDump = combat.reloadStage();
+        if (combat.reloadStage() == ReloadStage::Start || combat.reloadProgress() < 0.0f)
+            m_lastInGun = inGun;
+    }
     ordnanceEffects(combat, dt);
 
     // Particles.
@@ -741,17 +849,25 @@ glm::vec2 CombatView::update(Simulation& sim, float dt, const glm::vec3& viewPos
     }
     // Spent cases: fall, bounce, settle.
     for (Casing& c : m_casings) {
-        if (c.resting)
-            continue;
+        if (c.resting || m_time < c.wakeAt)
+            continue; // (a pump or a bolt: not thrown till the hand works it)
         c.velocity.y -= 9.81f * dt;
+        c.velocity *= std::exp(-c.drag * dt);
         c.position += c.velocity * dt;
         c.rotation = glm::normalize(glm::quat(0.0f, c.spin * (0.5f * dt)) * c.rotation + c.rotation);
         if (c.position.y < c.floor) {
+            if (c.sinks) { // into the water: gone
+                c.position.y = c.floor - 1.0f;
+                c.resting = true;
+                continue;
+            }
             c.position.y = c.floor;
-            c.velocity.y = -c.velocity.y * 0.35f;
-            c.velocity.x *= 0.5f;
-            c.velocity.z *= 0.5f;
+            // Brass rings off concrete and skitters; it thuds into dirt and stops.
+            c.velocity.y = -c.velocity.y * c.restitution;
+            c.velocity.x *= 0.35f + c.restitution;
+            c.velocity.z *= 0.35f + c.restitution;
             c.spin *= 0.5f;
+            c.bounced = true;
             if (std::abs(c.velocity.y) < 0.3f) {
                 c.resting = true;
                 // Lie on its side.
@@ -1039,7 +1155,8 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
     // Spent cases.
     for (const Casing& c : m_casings)
         if (glm::length(c.position - viewPos) < 40.0f)
-            out.push_back({m_casingMeshes[size_t(c.kind)].get(), glm::mat3_cast(c.rotation), c.position});
+            if (m_time >= c.wakeAt)
+                out.push_back({m_casingMeshes[size_t(c.kind)].get(), glm::mat3_cast(c.rotation) * c.scale, c.position});
 
     // Particles, facing the camera.
     if (!m_particles.empty()) {

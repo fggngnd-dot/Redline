@@ -46,7 +46,11 @@ const char* blenderGunFile(WeaponId id);
 // REDLINE_CODE_GUNS=1: the old code-built guns (comparison shots).
 bool gunModelsOff();
 
-enum class CaseKind { Pistol, Rifle, Shell };
+// Spent cases (GunEffects.h picks which and how big): brass pistol and rifle cases,
+// a plastic shotshell hull, lacquered steel (the cheap 7.62x39), nickel, a stun gun's ID confetti.
+enum class CaseKind { Pistol, Rifle, Shell, SteelRifle, Nickel, Confetti, Count };
+// The length (m) the mesh is built at: scale it to the case's own.
+float caseMeshLength(CaseKind kind);
 redline::MeshData buildCasingMesh(CaseKind kind);
 CaseKind casingFor(WeaponId id);
 

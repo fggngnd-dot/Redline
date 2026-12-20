@@ -92,6 +92,9 @@ struct ShotEvent {
     bool actionOnly = false; // not a shot: only the action worked (cycled), or a stoppage's click
     bool suppressed = false; // through a suppressor: small flash, the muffled report (Attachments.h)
     float flash = 1.0f;      // muzzle flash size (compensators flare, suppressors hide it)
+    GunModel model = GunModel::None; // the gun (GunRoster.h) and what's in it: the flash, the case (GunEffects.h)
+    AmmoKind ammo = AmmoKind::Standard;
+    uint16_t attachments = 0;
 };
 
 struct ImpactEvent {
@@ -108,6 +111,7 @@ struct ImpactEvent {
     bool exit = false;                // the hole where a bullet came out the far side
     bool pierced = false;             // went through (an entry hole with a way out)
     float speed = 0.0f;               // the bullet's speed arriving (m/s); 0 for blows
+    float energy = 0.0f;              // and its energy (J): how big the hit looks (GunEffects.h)
 };
 
 // An arrow in flight (or stuck where it landed).

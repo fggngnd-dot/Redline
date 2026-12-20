@@ -251,6 +251,8 @@ add_library(RedlineGame STATIC
     src/combat/GunHandling.h
     src/combat/Attachments.cpp
     src/combat/Attachments.h
+    src/combat/GunEffects.cpp
+    src/combat/GunEffects.h
     src/combat/GunRoster.cpp
     src/combat/GunRoster.h
     src/combat/Combat.cpp
