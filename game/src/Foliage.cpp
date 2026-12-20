@@ -312,6 +312,19 @@ void branch(MeshBuilder& mb, glm::vec3 a, glm::vec3 b, float r0, float r1, int s
             Material::Plain, false, true);
 }
 
+// A twig: one straight, three-sided segment (no bend: half the triangles of branch()).
+void twig(MeshBuilder& mb, glm::vec3 a, glm::vec3 b, float r0, float r1)
+{
+    const glm::vec3 d = glm::normalize(b - a);
+    glm::vec3 sa = glm::cross(d, glm::vec3(0, 1, 0));
+    if (glm::length(sa) < 1e-3f)
+        sa = glm::cross(d, glm::vec3(1, 0, 0));
+    sa = glm::normalize(sa);
+    const glm::vec3 sb = glm::normalize(glm::cross(d, sa));
+    const glm::vec3 c(1.0f);
+    mb.loft({{a, r0, r0, c}, {b, r1, r1, c}}, sa, sb, 3, Material::Plain, false, true);
+}
+
 } // namespace
 
 // ---- Spring S9: the blossom atlas ----------------------------------------------------
@@ -614,15 +627,17 @@ void broadleafTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, float size, b
         for (const glm::vec3& t : tips) {
             const glm::vec3 out = glm::normalize(glm::vec3(t.x - crown.centre.x, std::max(t.y - crown.centre.y, 0.0f) + 0.6f * R,
                                                            t.z - crown.centre.z) + glm::vec3(0.0f, 0.01f, 0.0f));
-            for (int k = 0; k < 4; ++k) {
+            // (Twigs are single three-sided segments: a winter crown must cost
+            // no more triangles than the leaf cards it replaces.)
+            for (int k = 0; k < 3; ++k) {
                 const glm::vec3 d = glm::normalize(out + glm::vec3(rng.range(-0.7f, 0.7f), rng.range(-0.1f, 0.8f), rng.range(-0.7f, 0.7f)));
                 const float len = R * rng.range(0.25f, 0.45f);
                 const glm::vec3 e = t + d * len;
-                branch(mb, t, e, trunkR * 0.07f, 0.008f, 3, glm::vec3(0, -0.04f * len, 0));
-                if (k < 2) { // and a finer fork off it
+                twig(mb, t, e, trunkR * 0.07f, 0.008f);
+                if (k == 0) { // and a finer fork off it
                     const glm::vec3 d2 = glm::normalize(d + glm::vec3(rng.range(-0.6f, 0.6f), rng.range(0.0f, 0.5f), rng.range(-0.6f, 0.6f)));
                     const glm::vec3 m = glm::mix(t, e, 0.5f);
-                    branch(mb, m, m + d2 * len * 0.55f, trunkR * 0.04f, 0.006f, 3, glm::vec3(0.0f));
+                    twig(mb, m, m + d2 * len * 0.55f, trunkR * 0.04f, 0.006f);
                 }
             }
         }
