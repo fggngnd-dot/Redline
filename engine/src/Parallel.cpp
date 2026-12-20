@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <deque>
+#include <exception>
 #include <cstdlib>
 #include <mutex>
 #include <thread>
@@ -157,6 +159,196 @@ void parallelFor(size_t count, size_t grain, const ParallelBody& body)
 int parallelWorkers()
 {
     return pool().workers();
+}
+
+// ---- TaskGroup -------------------------------------------------------------
+
+struct TaskGroup::State {
+    std::mutex mutex;
+    std::condition_variable done;
+    std::deque<std::function<void()>> queue; // not yet picked up
+    int running = 0;                         // picked up, not finished
+    std::exception_ptr error;
+
+    // Runs one queued task if there is one (any thread). False when the queue is empty.
+    bool runOne()
+    {
+        std::function<void()> task;
+        {
+            std::lock_guard lock(mutex);
+            if (queue.empty())
+                return false;
+            task = std::move(queue.front());
+            queue.pop_front();
+            ++running;
+        }
+        std::exception_ptr caught;
+        try {
+            task();
+        } catch (...) {
+            caught = std::current_exception();
+        }
+        {
+            std::lock_guard lock(mutex);
+            if (caught && !error)
+                error = caught;
+            --running;
+        }
+        done.notify_all();
+        return true;
+    }
+};
+
+namespace {
+
+// The threads that pick up TaskGroup tasks: each wakes, takes a group with
+// queued work, and runs one of its tasks.
+class TaskThreads {
+public:
+    TaskThreads()
+    {
+        const char* off = std::getenv("REDLINE_NO_PARALLEL");
+        if (off && *off && *off != '0')
+            return;
+        const int cores = int(std::thread::hardware_concurrency());
+        const int n = std::clamp(cores / 2, 1, 6);
+        for (int i = 0; i < n; ++i)
+            m_threads.emplace_back([this] { loop(); });
+    }
+    ~TaskThreads()
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            m_stopping = true;
+        }
+        m_wake.notify_all();
+        for (std::thread& t : m_threads)
+            t.join();
+    }
+    bool enabled() const { return !m_threads.empty(); }
+
+    void post(TaskGroup::State* group)
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            m_ready.push_back(group);
+        }
+        m_wake.notify_one();
+    }
+    // A group is going away (after its wait()): drop its leftover entries, so no thread looks at it again.
+    // Threads only touch a group without holding m_mutex while one of its tasks is running, and wait() has
+    // already seen none running.
+    void forget(TaskGroup::State* group)
+    {
+        std::lock_guard lock(m_mutex);
+        m_ready.erase(std::remove(m_ready.begin(), m_ready.end(), group), m_ready.end());
+    }
+
+private:
+    void loop()
+    {
+        for (;;) {
+            TaskGroup::State* group = nullptr;
+            {
+                std::unique_lock lock(m_mutex);
+                m_wake.wait(lock, [&] { return m_stopping || !m_ready.empty(); });
+                if (m_stopping)
+                    return;
+                group = m_ready.front();
+                m_ready.pop_front();
+                // Count the task as running before the lock drops, so wait() can't see an empty, idle group in between.
+                std::lock_guard g(group->mutex);
+                if (group->queue.empty())
+                    continue;
+                ++group->running;
+            }
+            // Take the task under the group's own lock, run it, report back.
+            std::function<void()> task;
+            {
+                std::lock_guard g(group->mutex);
+                if (!group->queue.empty()) {
+                    task = std::move(group->queue.front());
+                    group->queue.pop_front();
+                }
+            }
+            std::exception_ptr caught;
+            if (task) {
+                try {
+                    task();
+                } catch (...) {
+                    caught = std::current_exception();
+                }
+            }
+            {
+                std::lock_guard g(group->mutex);
+                if (caught && !group->error)
+                    group->error = caught;
+                --group->running;
+                group->done.notify_all(); // (under the lock: wait() may free the group as soon as it sees 0)
+            }
+        }
+    }
+
+    std::vector<std::thread> m_threads;
+    std::mutex m_mutex;
+    std::condition_variable m_wake;
+    std::deque<TaskGroup::State*> m_ready; // one entry per posted task
+    bool m_stopping = false;
+};
+
+TaskThreads& taskThreads()
+{
+    static TaskThreads t;
+    return t;
+}
+
+} // namespace
+
+TaskGroup::TaskGroup() : m_state(new State) {}
+
+TaskGroup::~TaskGroup()
+{
+    try {
+        wait();
+    } catch (...) {
+    }
+    taskThreads().forget(m_state);
+    delete m_state;
+}
+
+void TaskGroup::run(std::function<void()> task)
+{
+    TaskThreads& threads = taskThreads();
+    if (!threads.enabled()) { // inline, now; a failure still comes back from wait(), as it would from a worker
+        try {
+            task();
+        } catch (...) {
+            std::lock_guard lock(m_state->mutex);
+            if (!m_state->error)
+                m_state->error = std::current_exception();
+        }
+        return;
+    }
+    {
+        std::lock_guard lock(m_state->mutex);
+        m_state->queue.push_back(std::move(task));
+    }
+    threads.post(m_state);
+}
+
+void TaskGroup::wait()
+{
+    // Help: run whatever no thread has taken yet.
+    while (m_state->runOne()) {
+    }
+    std::unique_lock lock(m_state->mutex);
+    m_state->done.wait(lock, [&] { return m_state->running == 0 && m_state->queue.empty(); });
+    if (m_state->error) {
+        std::exception_ptr e = m_state->error;
+        m_state->error = nullptr;
+        lock.unlock();
+        std::rethrow_exception(e);
+    }
 }
 
 } // namespace redline

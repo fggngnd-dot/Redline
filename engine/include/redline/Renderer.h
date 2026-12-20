@@ -274,6 +274,13 @@ struct RenderStats {
     float stagingMB = 0.0f;
     uint32_t copiesInFlight = 0;
     uint64_t copyWaits = 0;
+    // Direct3D 12 command recording (perf Q3): wall time from the first
+    // command to the last list closed, and how many lists the frame was sent
+    // as (the shadow cascades and the probe recorded on worker threads).
+    float recordMs = 0.0f;
+    uint32_t commandLists = 0;
+    bool parallelRecording = false;
+    bool asyncCompute = false; // the clusters' first culling pass ran on the compute queue
     // What the upscaler did this frame: "DLSS Quality", "TAA", "TAA + upscale"...
     const char* upscaler = "";
     int renderWidth = 0, renderHeight = 0;   // the world was drawn at this size

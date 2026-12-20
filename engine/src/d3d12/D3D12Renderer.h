@@ -125,6 +125,12 @@ public:
     static constexpr uint32_t kFrames = 3;       // back buffers = frames the CPU may run ahead
 private:
     static constexpr uint32_t kCascades = 4;
+    // Command lists recorded beside the main one each frame: the pre-pass list
+    // (dynamic-mesh copies), one per shadow cascade, and the reflection probe's.
+    // The cascades and the probe are recorded on worker threads while the main
+    // thread records the scene (multithreaded recording, perf Q3).
+    static constexpr uint32_t kRecordPre = 0, kRecordCascade0 = 1, kRecordProbe = 1 + kCascades,
+                              kRecordLists = 2 + kCascades;
     static constexpr uint32_t kBloomLevels = 6;
     static constexpr uint32_t kTableSize = 10;   // shader-resource slots per pass
 
@@ -137,6 +143,8 @@ private:
 
     struct Frame {
         ComPtr<ID3D12CommandAllocator> allocator;
+        std::array<ComPtr<ID3D12CommandAllocator>, kRecordLists> recordAllocators; // one per extra list
+        ComPtr<ID3D12CommandAllocator> computeAllocator;                         // async compute (when on)
         ComPtr<ID3D12CommandAllocator> uploadAllocator;
         ComPtr<ID3D12Resource> constants; // upload heap, mapped for its whole life
         uint8_t* constantsPtr = nullptr;
@@ -217,6 +225,7 @@ private:
     void flushUploads();
     // The copy queue (streamed meshes).
     void createCopyQueue();
+    void createComputeQueue();
     void openCopyList();
     void waitForCopies();
 
@@ -240,6 +249,10 @@ private:
     uint64_t m_lastSignaled = 0;
 
     ComPtr<ID3D12GraphicsCommandList> m_commandList;
+    std::array<ComPtr<ID3D12GraphicsCommandList>, kRecordLists> m_recordLists; // closed between frames
+    float m_recordMs = 0.0f;
+    uint32_t m_lastListCount = 0;
+    bool m_parallelRecording = true; // REDLINE_NO_PARALLEL_RECORD=1: the side lists are recorded in turn on the main thread
     ComPtr<ID3D12GraphicsCommandList> m_uploadList;
     bool m_uploadListOpen = false;
     size_t m_pendingUploadBytes = 0;
@@ -260,6 +273,20 @@ private:
         uint64_t fenceValue = 0; // copy-fence value that frees it
     };
     std::vector<CopyAllocator> m_copyAllocators;
+
+    // Async compute (perf Q3): a compute queue beside the graphics one. The
+    // clusters' first culling pass (virtual geometry G2) runs there while the
+    // graphics queue draws the shadow cascades; the graphics queue waits for
+    // it just before the scene. m_gfxSync marks "the graphics queue got this
+    // far" (everything before this frame's lists: last frame's depth pyramid,
+    // this frame's uploads) for the compute queue to wait on. Separate from
+    // m_fence, whose values mean "a frame is done". REDLINE_NO_ASYNC_COMPUTE=1
+    // keeps the culling on the graphics queue.
+    ComPtr<ID3D12CommandQueue> m_computeQueue;
+    ComPtr<ID3D12Fence> m_computeFence, m_gfxSyncFence;
+    uint64_t m_computeSignaled = 0, m_gfxSyncSignaled = 0;
+    ComPtr<ID3D12GraphicsCommandList> m_computeList;
+    bool m_computeRecorded = false; // this frame has work in m_computeList
     size_t m_copyAllocatorOpen = 0;
     bool m_copyListOpen = false;
     uint64_t m_copyListBytes = 0;

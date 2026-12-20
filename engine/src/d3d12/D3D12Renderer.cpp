@@ -6,6 +6,7 @@
 #include "redline/ShaderBake.h"
 #include "redline/Frustum.h"
 #include "redline/Log.h"
+#include "redline/Parallel.h"
 #include "redline/Window.h"
 
 #include <d3dcompiler.h>
@@ -926,6 +927,32 @@ uint64_t D3D12Renderer::copyCompleted() const
     return m_copyFence ? m_copyFence->GetCompletedValue() : ~uint64_t(0);
 }
 
+void D3D12Renderer::createComputeQueue()
+{
+    D3D12_COMMAND_QUEUE_DESC qd{};
+    qd.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
+    bool ok = SUCCEEDED(m_device->CreateCommandQueue(&qd, IID_PPV_ARGS(&m_computeQueue))) &&
+              SUCCEEDED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_computeFence))) &&
+              SUCCEEDED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_gfxSyncFence)));
+    for (Frame& f : m_frames)
+        ok = ok && SUCCEEDED(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COMPUTE, IID_PPV_ARGS(&f.computeAllocator)));
+    ok = ok && SUCCEEDED(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COMPUTE, m_frames[0].computeAllocator.Get(),
+                                                     nullptr, IID_PPV_ARGS(&m_computeList)));
+    if (!ok) {
+        log::warn("Async compute: no compute queue; culling stays on the graphics queue");
+        m_computeQueue.Reset();
+        m_computeFence.Reset();
+        m_gfxSyncFence.Reset();
+        m_computeList.Reset();
+        for (Frame& f : m_frames)
+            f.computeAllocator.Reset();
+        return;
+    }
+    m_computeQueue->SetName(L"Redline async compute");
+    m_computeList->SetName(L"Redline async compute");
+    m_computeList->Close();
+}
+
 void D3D12Renderer::retireGeometry(const d3d12::GeometryBlock& block, uint64_t copyValue)
 {
     if (m_memory)
@@ -999,12 +1026,16 @@ D3D12Renderer::D3D12Renderer(Window& window)
     check(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)), "CreateFence");
     if (!std::getenv("REDLINE_NO_COPY_QUEUE"))
         createCopyQueue();
+    if (const char* off = std::getenv("REDLINE_NO_ASYNC_COMPUTE"); !off || !*off || *off == '0')
+        createComputeQueue();
 
     for (Frame& f : m_frames) {
         check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&f.allocator)),
               "CreateCommandAllocator");
         check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&f.uploadAllocator)),
               "CreateCommandAllocator");
+        for (ComPtr<ID3D12CommandAllocator>& a : f.recordAllocators)
+            check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "CreateCommandAllocator");
         const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
         const D3D12_RESOURCE_DESC cb = bufferDesc(kConstantBufferBytes);
         check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &cb, D3D12_RESOURCE_STATE_GENERIC_READ,
@@ -1017,6 +1048,18 @@ D3D12Renderer::D3D12Renderer(Window& window)
                                       IID_PPV_ARGS(&m_commandList)),
           "CreateCommandList");
     m_commandList->SetName(L"Redline frame");
+    for (uint32_t k = 0; k < kRecordLists; ++k) {
+        check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_frames[0].recordAllocators[k].Get(), nullptr,
+                                          IID_PPV_ARGS(&m_recordLists[k])),
+              "CreateCommandList");
+        const std::wstring name = k == kRecordPre     ? L"Redline pre-pass"
+                                  : k == kRecordProbe ? L"Redline reflection probe"
+                                                      : L"Redline shadow cascade " + std::to_wstring(k - kRecordCascade0);
+        m_recordLists[k]->SetName(name.c_str());
+        m_recordLists[k]->Close();
+    }
+    if (const char* off = std::getenv("REDLINE_NO_PARALLEL_RECORD"); off && *off && *off != '0')
+        m_parallelRecording = false;
     {
         // GPU timestamps for the per-pass timings (optional: skipped if anything fails).
         D3D12_QUERY_HEAP_DESC qd{};
@@ -2555,14 +2598,21 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
 
     // --- Record ---
+    // The frame goes to the GPU as several command lists, in this order: the
+    // pre-pass list (dynamic-mesh copies), one list per shadow cascade, the
+    // reflection probe's, then the main list (scene, post, HUD). The cascades
+    // and the probe are recorded on worker threads while this thread records
+    // the main list; `cl` is the list this thread is recording.
+    const auto recordStart = std::chrono::steady_clock::now();
     check(frame.allocator->Reset(), "Resetting the frame allocator");
-    ID3D12GraphicsCommandList* cl = m_commandList.Get();
-    check(cl->Reset(frame.allocator.Get(), nullptr), "Resetting the frame command list");
+    for (ComPtr<ID3D12CommandAllocator>& a : frame.recordAllocators)
+        check(a->Reset(), "Resetting a frame allocator");
+    ID3D12GraphicsCommandList* const mainList = m_commandList.Get();
+    ID3D12GraphicsCommandList* const preList = m_recordLists[kRecordPre].Get();
+    check(mainList->Reset(frame.allocator.Get(), nullptr), "Resetting the frame command list");
+    check(preList->Reset(frame.recordAllocators[kRecordPre].Get(), nullptr), "Resetting the pre-pass command list");
+    ID3D12GraphicsCommandList* cl = preList;
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
-    cl->SetDescriptorHeaps(1, heaps);
-    cl->SetGraphicsRootSignature(m_rootSignature.Get());
-    cl->SetGraphicsRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress());
-    cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
     // --- What to draw: per pass, the visible draws grouped into instanced batches ---
     m_records.clear();
@@ -2731,7 +2781,6 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     if (!bonePalette.empty())
         std::memcpy(frame.bonesPtr, bonePalette.data(), bonePalette.size() * sizeof(glm::vec4));
     bonePalette.clear();
-    cl->SetGraphicsRootShaderResourceView(3, frame.bones->GetGPUVirtualAddress());
     // The clustered light grid (always bound, like the bones).
     const size_t gridBytes = std::max<size_t>(m_lightGrid.rows.size(), 4) * sizeof(glm::uvec4);
     if (gridBytes > frame.lightGridBytes) {
@@ -2750,21 +2799,33 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     if (!m_lightGrid.rows.empty())
         std::memcpy(frame.lightGridPtr, m_lightGrid.rows.data(), m_lightGrid.rows.size() * sizeof(glm::uvec4));
-    cl->SetGraphicsRootShaderResourceView(4, frame.lightGrid->GetGPUVirtualAddress());
+
+    // What every list starts with (nothing carries over from one command list to the next).
+    auto bindFrame = [&](ID3D12GraphicsCommandList* l) {
+        l->SetDescriptorHeaps(1, heaps);
+        l->SetGraphicsRootSignature(m_rootSignature.Get());
+        l->SetGraphicsRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress());
+        l->SetGraphicsRootShaderResourceView(3, frame.bones->GetGPUVirtualAddress());
+        l->SetGraphicsRootShaderResourceView(4, frame.lightGrid->GetGPUVirtualAddress());
+        l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    };
+    bindFrame(preList);
+    bindFrame(mainList);
 
     D3D12_VERTEX_BUFFER_VIEW instanceView{};
     instanceView.BufferLocation = frame.instances->GetGPUVirtualAddress();
     instanceView.SizeInBytes = UINT(frame.instanceBytes);
     instanceView.StrideInBytes = sizeof(InstanceRecord);
 
-    auto passConstants = [&](uint32_t index) {
+    auto passConstants = [&](ID3D12GraphicsCommandList* cl, uint32_t index) {
         DrawConstants dc{};
         dc.index = index;
         cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
         cl->IASetVertexBuffers(1, 1, &instanceView);
     };
-    // Draws batches [begin, end); the skinned ones (after the rest) with the skinned pipeline.
-    auto drawBatches = [&](size_t begin, size_t end, ID3D12PipelineState* skinnedPso) {
+    // Draws batches [begin, end) into list `cl` (any thread: only reads the
+    // batches); the skinned ones (after the rest) with the skinned pipeline.
+    auto drawBatches = [&](ID3D12GraphicsCommandList* cl, size_t begin, size_t end, ID3D12PipelineState* skinnedPso) {
         bool skinning = false;
         for (size_t b = begin; b < end; ++b) {
             const DrawBatch& batch = m_batches[b];
@@ -2792,15 +2853,22 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         }
     };
 
-    // GPU timestamps: one after each pass (named for the pass it ends).
-    auto stamp = [&](const char* name) {
+    // GPU timestamps: one after each pass (named for the pass it ends). Slots
+    // are numbered in GPU order, so a side list's stamps are reserved here, on
+    // this thread, and written by whoever records that list.
+    constexpr uint32_t kNoStamp = ~0u;
+    auto reserveStamp = [&](const char* name) -> uint32_t {
         uint32_t& n = m_timestampCount[m_frameIndex];
         if (!m_timestamps || n >= kMaxTimestamps)
-            return;
-        cl->EndQuery(m_timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frameIndex * kMaxTimestamps + n);
+            return kNoStamp;
         m_timestampNames[m_frameIndex][n] = name;
-        ++n;
+        return n++;
     };
+    auto stampAt = [&](ID3D12GraphicsCommandList* l, uint32_t slot) {
+        if (slot != kNoStamp)
+            l->EndQuery(m_timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frameIndex * kMaxTimestamps + slot);
+    };
+    auto stamp = [&](const char* name) { stampAt(cl, reserveStamp(name)); };
     stamp("start");
 
     // Dynamic meshes changed since last frame: into video memory, once, before any pass reads them.
@@ -2825,31 +2893,37 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_dirtyMeshes.clear();
     }
 
-    // 1) Shadows.
+    // 1) Shadows: each cascade on its own list (recorded on a worker).
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-    {
+    const uint32_t shadowStamp = reserveStamp("shadows");
+    const uint32_t probeStamp = probeFaces.empty() ? kNoStamp : reserveStamp("reflection probe");
+    check(preList->Close(), "Closing the pre-pass command list");
+    auto recordCascade = [&](uint32_t c) {
+        ID3D12GraphicsCommandList* l = m_recordLists[kRecordCascade0 + c].Get();
+        check(l->Reset(frame.recordAllocators[kRecordCascade0 + c].Get(), nullptr), "Resetting a shadow command list");
+        bindFrame(l);
         const D3D12_VIEWPORT vp{0.0f, 0.0f, float(shadowSize), float(shadowSize), 0.0f, 1.0f};
         const D3D12_RECT sc{0, 0, LONG(shadowSize), LONG(shadowSize)};
-        cl->RSSetViewports(1, &vp);
-        cl->RSSetScissorRects(1, &sc);
-        cl->SetPipelineState(m_shadowPso.Get());
-        cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_SHADOW));
-        for (uint32_t c = 0; c < kCascades; ++c) {
-            const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsvHandle(DSV_SHADOW0 + c);
-            cl->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-            if (!shadowsEnabled)
-                continue;
-            cl->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-            cl->SetPipelineState(m_shadowPso.Get());
-            passConstants(c);
-            drawBatches(cascadeBatches[c], cascadeBatches[c + 1], m_shadowSkinnedPso.Get());
+        l->RSSetViewports(1, &vp);
+        l->RSSetScissorRects(1, &sc);
+        l->SetGraphicsRootDescriptorTable(2, tableGpu(T_SHADOW));
+        const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsvHandle(DSV_SHADOW0 + c);
+        l->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+        if (shadowsEnabled) {
+            l->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
+            l->SetPipelineState(m_shadowPso.Get());
+            passConstants(l, c);
+            drawBatches(l, cascadeBatches[c], cascadeBatches[c + 1], m_shadowSkinnedPso.Get());
         }
-    }
-    transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    stamp("shadows");
+        check(l->Close(), "Closing a shadow command list");
+    };
 
-    // 1b) Scene probe faces (reflections): sky, the scene, then the face's mips.
-    if (!probeFaces.empty()) {
+    // 1b) Scene probe faces (reflections): sky, the scene, then the face's mips. Its own list, after the cascades.
+    auto recordProbe = [&] {
+        ID3D12GraphicsCommandList* pl = m_recordLists[kRecordProbe].Get();
+        check(pl->Reset(frame.recordAllocators[kRecordProbe].Get(), nullptr), "Resetting the probe command list");
+        bindFrame(pl);
+        stampAt(pl, shadowStamp); // the cascades end here
         auto probeBarrier = [&](uint32_t face, uint32_t mip, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
             D3D12_RESOURCE_BARRIER b{};
             b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -2857,29 +2931,29 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             b.Transition.Subresource = mip + face * uint32_t(kProbeMips);
             b.Transition.StateBefore = from;
             b.Transition.StateAfter = to;
-            cl->ResourceBarrier(1, &b);
+            pl->ResourceBarrier(1, &b);
         };
         const glm::mat4 probeProj = reversedInfiniteProjection(probeProjection(), 0.3f);
-        transition(cl, m_probeDepth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        transition(pl, m_probeDepth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         for (size_t k = 0; k < probeFaces.size(); ++k) {
             const uint32_t f = uint32_t(probeFaces[k]);
             for (uint32_t m = 0; m < uint32_t(kProbeMips); ++m)
                 probeBarrier(f, m, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
             const D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtvHandle(RTV_PROBE0 + f * kProbeMips);
-            cl->ClearDepthStencilView(m_probeDepth.rtv, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
+            pl->ClearDepthStencilView(m_probeDepth.rtv, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
             const D3D12_VIEWPORT vp{0.0f, 0.0f, float(kProbeSize), float(kProbeSize), 0.0f, 1.0f};
             const D3D12_RECT sc{0, 0, LONG(kProbeSize), LONG(kProbeSize)};
-            cl->RSSetViewports(1, &vp);
-            cl->RSSetScissorRects(1, &sc);
-            cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
+            pl->RSSetViewports(1, &vp);
+            pl->RSSetScissorRects(1, &sc);
+            pl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
             // The sky.
-            cl->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
-            cl->SetPipelineState(m_probeSkyPso.Get());
+            pl->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+            pl->SetPipelineState(m_probeSkyPso.Get());
             DrawConstants dc{};
             dc.params = glm::vec4(kProbeFaces[f].forward, 0.0f);
             dc.rotationRows[0] = glm::vec4(kProbeFaces[f].up, 0.0f);
-            cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
-            cl->DrawInstanced(3, 1, 0, 0);
+            pl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
+            pl->DrawInstanced(3, 1, 0, 0);
             // The scene: the face's view-projection (camera-relative), row by row, in the draw constants.
             const glm::mat4 vpm = probeProj * probeView(int(f));
             glm::vec4 rows[4];
@@ -2890,29 +2964,51 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             dc.rotationRows[0] = rows[1];
             dc.rotationRows[1] = rows[2];
             dc.rotationRows[2] = rows[3];
-            cl->OMSetRenderTargets(1, &rtv, FALSE, &m_probeDepth.rtv);
-            cl->SetPipelineState(m_probePso.Get());
-            cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
-            cl->IASetVertexBuffers(1, 1, &instanceView);
-            drawBatches(k == 0 ? probeBegin : probeEnds[k - 1], probeEnds[k], nullptr);
+            pl->OMSetRenderTargets(1, &rtv, FALSE, &m_probeDepth.rtv);
+            pl->SetPipelineState(m_probePso.Get());
+            pl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
+            pl->IASetVertexBuffers(1, 1, &instanceView);
+            drawBatches(pl, k == 0 ? probeBegin : probeEnds[k - 1], probeEnds[k], nullptr);
             // Mips: each level from the one above.
-            cl->SetPipelineState(m_probeDownPso.Get());
+            pl->SetPipelineState(m_probeDownPso.Get());
             for (uint32_t m = 1; m < uint32_t(kProbeMips); ++m) {
                 probeBarrier(f, m - 1, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 const uint32_t size = uint32_t(kProbeSize) >> m;
                 const D3D12_VIEWPORT mvp{0.0f, 0.0f, float(size), float(size), 0.0f, 1.0f};
                 const D3D12_RECT msc{0, 0, LONG(size), LONG(size)};
-                cl->RSSetViewports(1, &mvp);
-                cl->RSSetScissorRects(1, &msc);
+                pl->RSSetViewports(1, &mvp);
+                pl->RSSetScissorRects(1, &msc);
                 const D3D12_CPU_DESCRIPTOR_HANDLE mrtv = rtvHandle(RTV_PROBE0 + f * kProbeMips + m);
-                cl->OMSetRenderTargets(1, &mrtv, FALSE, nullptr);
-                cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_PROBE_DOWN + f * (kProbeMips - 1) + m - 1));
-                cl->DrawInstanced(3, 1, 0, 0);
+                pl->OMSetRenderTargets(1, &mrtv, FALSE, nullptr);
+                pl->SetGraphicsRootDescriptorTable(2, tableGpu(T_PROBE_DOWN + f * (kProbeMips - 1) + m - 1));
+                pl->DrawInstanced(3, 1, 0, 0);
             }
             probeBarrier(f, uint32_t(kProbeMips) - 1, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
-        stamp("reflection probe");
+
+        stampAt(pl, probeStamp);
+        check(pl->Close(), "Closing the probe command list");
+    };
+
+    redline::TaskGroup sideLists;
+    for (uint32_t c = 0; c < kCascades; ++c) {
+        if (m_parallelRecording)
+            sideLists.run([&recordCascade, c] { recordCascade(c); });
+        else
+            recordCascade(c);
     }
+    if (!probeFaces.empty()) {
+        if (m_parallelRecording)
+            sideLists.run(recordProbe);
+        else
+            recordProbe();
+    }
+
+    // The main list, from here on. Its first commands run after the side lists'.
+    cl = mainList;
+    if (probeFaces.empty())
+        stampAt(cl, shadowStamp);
+    transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
     // 2) Scene. Virtual geometry G2 first: the GPU culls the clusters of the
     // big static meshes (pass 1 against last frame's depth pyramid).
@@ -2965,7 +3061,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             cl->Dispatch((j.mesh->clusterCount + 63) / 64, 1, 1);
         }
     };
+    m_computeRecorded = false;
     if (gpuCull) {
+        // On the compute queue when there is one (async compute: it overlaps
+        // the shadow cascades on the GPU), else here in the main list. Pass 1
+        // only reads the clusters and last frame's pyramid (no textures), so
+        // everything it touches is a buffer the compute queue may use.
+        ID3D12GraphicsCommandList* const graphicsList = cl;
+        if (m_computeQueue) {
+            check(frame.computeAllocator->Reset(), "Resetting the compute allocator");
+            check(m_computeList->Reset(frame.computeAllocator.Get(), nullptr), "Resetting the compute command list");
+            m_computeList->SetDescriptorHeaps(1, heaps);
+            cl = m_computeList.Get(); // (the cull helpers record into `cl`)
+        }
         cullSetup();
         const uint32_t counters = kCullStatSlots + 3 * uint32_t(m_cullJobs.size());
         uint32_t c[20] = {counters};
@@ -2976,7 +3084,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         dispatchJobs(m_cullEarlyPso.Get());
         bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
         bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
-        stamp("cluster cull");
+        if (m_computeQueue) {
+            check(m_computeList->Close(), "Closing the compute command list");
+            m_computeRecorded = true;
+            cl = graphicsList;
+        } else {
+            stamp("cluster cull");
+        }
     }
     // The kept clusters' draws: countBase 0 = pass 1, m_cullJobs.size() = pass 2.
     auto drawCulledClusters = [&](uint32_t countBase) {
@@ -3010,8 +3124,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->RSSetScissorRects(1, &sc);
         cl->SetPipelineState(wireframe ? m_litWirePso.Get() : m_litPso.Get());
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
-        passConstants(0);
-        drawBatches(sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
+        passConstants(cl, 0);
+        drawBatches(cl, sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
         if (gpuCull) {
             // Pass 1's clusters, then this frame's depth pyramid from everything drawn so far.
             drawCulledClusters(0);
@@ -3047,7 +3161,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
         if (glassBegin < probeBegin && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
-            drawBatches(glassBegin, probeBegin, nullptr);
+            drawBatches(cl, glassBegin, probeBegin, nullptr);
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -3302,6 +3416,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 
     transition(cl, back, D3D12_RESOURCE_STATE_PRESENT);
     check(cl->Close(), "Closing the frame command list");
+    sideLists.wait(); // (rethrows a worker's failure here, on the main thread)
+    m_recordMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - recordStart).count();
 
     // --- Submit: new meshes first, then the frame ---
     // Streamed meshes go on the copy queue. The streamer only hands over
@@ -3339,8 +3455,34 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_uploadListOpen = false;
         m_pendingUploadBytes = 0;
     }
-    ID3D12CommandList* lists[] = {cl};
-    m_queue->ExecuteCommandLists(1, lists);
+    ID3D12CommandList* lists[kRecordLists + 1];
+    UINT listCount = 0;
+    lists[listCount++] = preList;
+    for (uint32_t c = 0; c < kCascades; ++c)
+        lists[listCount++] = m_recordLists[kRecordCascade0 + c].Get();
+    if (!probeFaces.empty())
+        lists[listCount++] = m_recordLists[kRecordProbe].Get();
+    if (m_computeRecorded) {
+        // Async compute: the compute queue starts once the graphics queue has
+        // done everything before this frame (last frame's depth pyramid, this
+        // frame's uploads, the wait for streamed copies) and runs beside the
+        // shadow lists; the main list waits for it.
+        check(m_queue->Signal(m_gfxSyncFence.Get(), ++m_gfxSyncSignaled), "Signalling the graphics sync fence");
+        // (The graphics queue's wait for streamed copies, above, comes before this signal: so it covers those.)
+        check(m_computeQueue->Wait(m_gfxSyncFence.Get(), m_gfxSyncSignaled), "Compute queue waiting for graphics");
+        ID3D12CommandList* compute[] = {m_computeList.Get()};
+        m_computeQueue->ExecuteCommandLists(1, compute);
+        check(m_computeQueue->Signal(m_computeFence.Get(), ++m_computeSignaled), "Signalling the compute fence");
+        m_queue->ExecuteCommandLists(listCount, lists);
+        check(m_queue->Wait(m_computeFence.Get(), m_computeSignaled), "Graphics queue waiting for compute");
+        ID3D12CommandList* rest[] = {mainList};
+        m_queue->ExecuteCommandLists(1, rest);
+        m_lastListCount = listCount + 2;
+    } else {
+        lists[listCount++] = mainList;
+        m_queue->ExecuteCommandLists(listCount, lists);
+        m_lastListCount = listCount;
+    }
     streamline::renderEnd();
 
     if (m_window)
@@ -3421,6 +3563,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_stats.copiesInFlight = uint32_t(m_copySignaled - std::min(m_copySignaled, copyCompleted()));
         m_stats.copyWaits = m_copyWaits;
     }
+    m_stats.recordMs = m_recordMs;
+    m_stats.commandLists = m_lastListCount;
+    m_stats.parallelRecording = m_parallelRecording && parallelWorkers() > 0;
+    m_stats.asyncCompute = m_computeRecorded;
 }
 
 // ---------------------------------------------------------------------------

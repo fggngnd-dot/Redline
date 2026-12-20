@@ -30,4 +30,33 @@ void parallelFor(size_t count, size_t grain, const ParallelBody& body);
 // Worker threads in the pool (0 until first use, or when parallel work is off).
 int parallelWorkers();
 
+// Independent tasks started now and joined later, while the caller does its
+// own work in between (the renderer records the shadow cascades' command
+// lists on workers while the main thread records the scene):
+//
+//     redline::TaskGroup group;
+//     group.run([&] { ... });
+//     ...the caller's own work...
+//     group.wait(); // runs any task no worker has picked up yet, then waits
+//
+// Tasks run on their own small set of threads (not parallelFor's pool, so a
+// task may call parallelFor). An exception thrown by a task is rethrown by
+// wait(). With REDLINE_NO_PARALLEL=1 every task runs inline in run() (a
+// failure still comes back from wait()).
+class TaskGroup {
+public:
+    TaskGroup();
+    ~TaskGroup(); // waits (dropping any exception)
+    TaskGroup(const TaskGroup&) = delete;
+    TaskGroup& operator=(const TaskGroup&) = delete;
+
+    void run(std::function<void()> task);
+    void wait();
+
+    struct State; // (shared with the task threads)
+
+private:
+    State* m_state;
+};
+
 } // namespace redline

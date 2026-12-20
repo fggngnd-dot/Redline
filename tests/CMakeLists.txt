@@ -221,6 +221,10 @@ target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
 add_executable(RedlineStreamingChecks StreamingChecks.cpp)
 target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)
 
+# The engine's worker threads (redline/Parallel.h): parallelFor and TaskGroup.
+add_executable(RedlineParallelChecks ParallelChecks.cpp)
+target_link_libraries(RedlineParallelChecks PRIVATE RedlineEngine)
+
 # CPU budgets per game system (perf round 2): busy scenes run headless, each
 # system's time per step held to tools/perf/sim_budget.json.
 add_executable(RedlineSimBudgetChecks SimBudgetChecks.cpp)
