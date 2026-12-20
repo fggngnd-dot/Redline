@@ -475,7 +475,9 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         target = fightDrive; // stepping in with a strike, thrown about in a clinch
 
     const bool grounded = m_controller.onGround();
-    const float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : kGroundBrake;
+    float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : kGroundBrake;
+    if (grounded && footGrip < 1.0f)
+        accel = std::min(accel, std::max(footGrip, 0.05f) * 9.81f * 1.1f); // on ice: you shuffle off, and slide to a stop
     m_horizontalVelocity = moveToward(m_horizontalVelocity, target, accel * dt);
 
     // Turn the body to face the way it's going.

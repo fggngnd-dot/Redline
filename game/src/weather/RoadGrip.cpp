@@ -89,6 +89,17 @@ RoadGrip roadGrip(const RoadGripInput& in)
         const float slushPlane = 0.6f * smoothstep(0.5f, 3.0f, g.slush) * smoothstep(14.0f, 22.0f, v);
         r.planing = std::max(water, slushPlane);
         grip *= 1.0f - 0.85f * r.planing;
+    } else if (in.kind == Ground::LakeIce) {
+        // Lake ice (winter S5): smoother than any road glaze, slickest wet near
+        // melting and under a film of thaw water; snow lying on it gives the
+        // tread something to bite (packed by the wind, ~0.2-0.3).
+        const float bare = iceFriction(t) * (0.85f - 0.25f * std::clamp(in.iceRot, 0.0f, 1.0f));
+        r.snow = smoothstep(0.005f, 0.04f, in.iceSnow);
+        grip = bare + (packedSnowFriction(t) * 0.9f - bare) * r.snow;
+        rolling += 0.004f + std::min(0.3f * std::max(in.iceSnow - 0.03f, 0.0f), 0.1f);
+        r.ice = 1.0f - r.snow;
+        r.onIce = r.snow < 0.5f;
+        r.wet = std::clamp(in.iceRot, 0.0f, 1.0f) * 0.6f;
     } else {
         // Off the road: wet ground is mud.
         r.wet = std::clamp(g.wet, 0.0f, 1.0f);

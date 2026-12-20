@@ -109,6 +109,10 @@ public:
     void startSwimming();
     void stopSwimming(const glm::vec3& feet);
     const water::Swimmer& swimmer() const { return m_swim; }
+    water::Swimmer& swimmer() { return m_swim; } // the sim keeps a swimmer in an ice hole (winter S5)
+    // How well the feet grip what they stand on (1 = dry ground; bare lake ice
+    // ~0.1): starting, stopping and turning can't push harder than this x g. Set each step.
+    float footGrip = 1.0f;
     bool swimming() const { return m_state == State::Swimming; }
 
     State state() const { return m_state; }
