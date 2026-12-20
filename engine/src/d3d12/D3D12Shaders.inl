@@ -932,7 +932,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -1421,6 +1421,35 @@ void applyGrime(inout float3 albedo, inout float roughness, float g)
     roughness = lerp(roughness, 0.95, g * 0.35);
 }
 
+
+// Gemstones (GemProject G1): see gemFire in GLShaders.inl, the same here.
+float3 gemHash3(float3 p)
+{
+    p = frac(p * float3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return frac((p.xxy + p.yxx) * p.zyx);
+}
+float3 gemFire(float3 Nf, float3 V, float ior, float3 keyDir, float3 facetId)
+{
+    float disp = clamp((ior - 1.38) * 0.045, 0.004, 0.06);
+    float3 tilt = gemHash3(facetId) - 0.5;
+    float3 pav = normalize(-Nf + tilt * 0.95);
+    float3 col = 0.0;
+    [unroll] for (int c = 0; c < 3; ++c) {
+        float n = ior + (float(c) - 1.0) * disp * 3.0;
+        float3 t = refract(-V, Nf, 1.0 / n);
+        float3 r = reflect(t, pav);
+        float3 o = refract(r, -Nf, n);
+        if (dot(o, o) < 1e-4) o = reflect(r, -Nf);
+        o = normalize(o);
+        float key = pow(saturate(dot(o, keyDir)), 48.0) * 9.0;
+        float lamps = step(0.955, gemHash3(floor(o * 7.0) + 17.0).x) * 2.2;
+        float room = 0.18 + 0.25 * saturate(o.y);
+        col[c] = key + lamps + room;
+    }
+    return col;
+}
+
 float3 indoorLight(float3 rel)
 {
     float3 light = 0.0;
@@ -1479,6 +1508,9 @@ LitOut LitPS(LitVSOut i)
     float paintFlake = 0.0;  // car paint: how metallic its flake (glints in the sun, below)
     float3 emissive = 0.0;
     float texAO = 1.0;
+    float3 gemBody = 0.0; // gems: body colour; zero for everything else
+    float gemIor = 1.55, gemClear = 0.0, gemSun = 1.0;
+    float3 gemNf = N;
     bool wall = abs(N.y) < 0.5;
     float across = abs(N.x) > 0.5 ? P.z : P.x;
     // Rain: water sits on flat ground, and darkens and smooths everything.
@@ -1923,6 +1955,59 @@ LitOut LitPS(LitVSOut i)
         albedo *= 0.94 + 0.12 * valueNoise(i.uv * 60.0);
         roughness = textured ? roughness : 0.48 + pores * 0.1;
         f0s = 0.028;
+    } else if (i.mat == MAT_GEM) {
+        // A gemstone: see the GL shader for what uv and the colour mean.
+        gemBody = any(drawParams.rgb > 0.0) ? drawParams.rgb : i.albedo;
+        int optic = int(i.uv.x + 0.5);
+        gemIor = i.uv.y > 1.0 ? i.uv.y : 1.55;
+        gemNf = normalize(cross(ddx(P), ddy(P)));
+        if (dot(gemNf, V) < 0.0) gemNf = -gemNf;
+        float r0 = (gemIor - 1.0) / (gemIor + 1.0);
+        f0s = r0 * r0;
+        metal = 0.0;
+        textured = false;
+        gemClear = optic == 0 ? 1.0 : optic == 1 ? 0.55 : 0.0;
+        albedo = gemBody * (1.0 - gemClear * 0.92);
+        roughness = optic <= 1 ? 0.02 : 0.09;
+        mirror = optic <= 1 ? 1.0 : 0.7;
+        if (optic <= 1) N = gemNf;
+        float3 lp = (P - floor(P / 8.0) * 8.0) * 60.0;
+        if (optic == 2) {
+            albedo *= 0.8 + 0.4 * valueNoise3(lp * 0.7);
+        } else if (optic == 3) {
+            float cell = valueNoise3(lp * 1.3);
+            float hue = frac(cell * 3.0 + dot(V, N) * 1.7 + dot(V, float3(0.3, 0.5, 0.2)));
+            float3 spec = saturate(abs(frac(hue + float3(0.0, 0.333, 0.667)) * 6.0 - 3.0) - 1.0);
+            emissive += spec * smoothstep(0.55, 0.8, valueNoise3(lp * 2.1 + 5.0)) * 0.6;
+            roughness = 0.06;
+        } else if (optic == 4 || optic == 5) {
+            float3 H0 = normalize(L + V);
+            float3 t1 = normalize(cross(N, float3(0.0, 1.0, 0.001)));
+            float3 t2 = cross(N, t1);
+            float3 h = H0 - N * dot(H0, N);
+            float rays = exp(-abs(dot(h, t1)) * 40.0);
+            if (optic == 4)
+                rays += exp(-abs(dot(h, t1 * 0.5 + t2 * 0.866)) * 40.0) + exp(-abs(dot(h, t1 * 0.5 - t2 * 0.866)) * 40.0);
+            emissive += float3(0.95, 0.97, 1.0) * rays * 0.5 * smoothstep(0.0, 0.4, dot(N, H0));
+            albedo = gemBody * 0.7;
+        } else if (optic == 6) {
+            float rim = 1.0 - saturate(dot(N, V));
+            albedo = gemBody * (0.85 + 0.15 * valueNoise3(lp * 0.5));
+            emissive += lerp(float3(1.0, 0.8, 0.85), float3(0.75, 0.95, 0.85), valueNoise3(lp * 0.3)) * rim * rim * 0.12;
+            roughness = 0.2;
+            mirror = 0.4;
+        } else if (optic == 7) {
+            float b = sin(dot(P - floor(P / 8.0) * 8.0, float3(70.0, 23.0, 41.0)) + valueNoise3(lp * 0.25) * 9.0);
+            albedo = gemBody * lerp(0.45, 1.25, b * 0.5 + 0.5);
+        } else if (optic == 8) {
+            float g = step(0.93, gemHash3(floor(lp * 3.0)).x) * pow(saturate(dot(reflect(-V, N), L) * 0.5 + 0.5), 3.0);
+            emissive += float3(1.0, 0.85, 0.6) * g * 2.0;
+        } else if (optic == 9) {
+            float patch = valueNoise3(lp * 0.35);
+            float flash = pow(saturate(dot(N, V)), 4.0) * smoothstep(0.45, 0.7, patch);
+            emissive += lerp(float3(0.1, 0.4, 1.0), float3(1.0, 0.7, 0.15), step(0.6, patch)) * flash * 0.8;
+            albedo = gemBody * 0.5;
+        }
     } else if (i.mat == MAT_EYE) {
         // An eyeball, painted from where the pixel sits on it (uv: across and
         // up, in eyeball radii) under a wet, mirror-smooth cornea that
@@ -2180,6 +2265,7 @@ LitOut LitPS(LitVSOut i)
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
         float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact;
+        gemSun = shadow;
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
         float3 H = normalize(L + V);
@@ -2301,6 +2387,15 @@ LitOut LitPS(LitVSOut i)
     } else {
         color *= 1.0 - reflectWeight;
         ambientPart *= 1.0 - reflectWeight;
+    }
+
+    // Gems: the light the stone sends back out of its body (fire and brilliance).
+    if (i.mat == MAT_GEM && gemClear > 0.0) {
+        float3 keyDir = indoors ? normalize(float3(0.15, 1.0, 0.1)) : L;
+        float3 lit = indoors ? roomLight * 1.4 : gSunColor * gSunIntensity * PI * 0.12 * gemSun + gSkyZenith * gAmbientIntensity * 0.6;
+        float3 fire = gemFire(gemNf, V, gemIor, keyDir, floor(gemNf * 23.0) + floor((P - floor(P / 64.0) * 64.0) * 7.0));
+        float3 tint = lerp(float3(1.0, 1.0, 1.0), gemBody / max(max(gemBody.r, max(gemBody.g, gemBody.b)), 0.02), 0.85);
+        color += fire * tint * lit * gemClear * 0.35 * (1.0 - fresnelSchlick3(f0, NdotV).r);
     }
 
     bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;
@@ -3206,6 +3301,232 @@ float4 RtaoPS(FullscreenOut i) : SV_Target
     float ao = pow(saturate(1.0 - occlusion / kRays), 1.3);
     ao = lerp(ao, 1.0, smoothstep(90.0, 140.0, viewDist));
     return float4(ao, ao, ao, 1.0);
+}
+)HLSL";
+
+// Virtual geometry G2: cluster culling on the graphics card, with two-pass
+// occlusion against a depth pyramid (Hi-Z). Compute shaders, after kCommon.
+//
+//   CullEarlyCS  one thread per cluster of one mesh: off screen? facing away?
+//                hidden in LAST frame's depth pyramid? Kept clusters become
+//                indirect draws (pass 1); the hidden ones are listed for a retest.
+//   HizFirstCS   this frame's depth (after pass 1) -> pyramid level 0 (half size)
+//   HizDownCS    level L-1 -> level L, down to 1x1
+//   CullLateCS   the listed clusters, against THIS frame's pyramid: the ones
+//                that do show after all (newly uncovered) are drawn (pass 2).
+//   CullClearCS  zeroes the counters at the start of a frame.
+//
+// The pyramid keeps the FARTHEST depth under each texel (reversed-Z: the
+// smallest value), so a cluster is hidden when its nearest point is farther
+// than everything drawn over its whole screen rectangle. Every depth pixel
+// belongs to exactly one texel of each level (sizes round up), so the test
+// never hides what shows. Pass 1 only guesses; pass 2 makes it exact: a
+// wrong guess costs a second draw, never a missing piece.
+constexpr const char* kCull = R"HLSL(
+struct ClusterGpu // redline::Cluster
+{
+    float3 center; float radius;
+    float3 coneAxis; float coneCutoff;
+    uint firstIndex; uint indexCount;
+};
+StructuredBuffer<ClusterGpu> gClusters : register(t20); // root SRV: this mesh's clusters
+RWByteAddressBuffer gArgs : register(u0);     // indirect draws, 5 uints each (D3D12_DRAW_INDEXED_ARGUMENTS)
+RWByteAddressBuffer gCounters : register(u1); // stats, then per mesh: pass 1 draws, pass 2 draws, retests
+RWByteAddressBuffer gRetest : register(u2);   // clusters hidden in pass 1, per mesh
+RWStructuredBuffer<float> gHiz : register(u3); // the depth pyramid, level after level
+cbuffer CullConstants : register(b2)
+{
+    uint4 gC[5];
+};
+
+// Counter slots (D3D12Renderer::kCullStatSlots = 16 first).
+static const uint STAT_TESTED = 0, STAT_OFFSCREEN = 1, STAT_BACKFACE = 2, STAT_RETEST = 3,
+                  STAT_EARLY = 4, STAT_LATE = 5, STAT_OCCLUDED = 6, STAT_TRIANGLES = 7;
+static const uint kStatSlots = 16;
+
+void bump(uint slot, uint by)
+{
+    uint ignored;
+    gCounters.InterlockedAdd(slot * 4u, by, ignored);
+}
+
+// Where level `level` of the pyramid starts in gHiz, and its size.
+void hizLevel(uint2 depthSize, uint level, out uint offset, out uint2 size)
+{
+    offset = 0u;
+    size = (depthSize + 1u) / 2u;
+    for (uint l = 0u; l < level; ++l) {
+        if (size.x == 1u && size.y == 1u)
+            break; // the top: 1x1 covers it all
+        offset += size.x * size.y;
+        size = (size + 1u) / 2u;
+    }
+}
+
+// Is a camera-relative box hidden in the pyramid, seen through viewProj?
+bool hiddenInPyramid(float3 lo, float3 hi, float4x4 viewProj, uint2 depthSize)
+{
+    float2 pmin = float2(1e30, 1e30), pmax = float2(-1e30, -1e30);
+    float nearest = 0.0;
+    [unroll] for (uint k = 0u; k < 8u; ++k) {
+        float3 p = float3((k & 1u) ? hi.x : lo.x, (k & 2u) ? hi.y : lo.y, (k & 4u) ? hi.z : lo.z);
+        float4 c = mul(viewProj, float4(p, 1.0));
+        if (c.w <= 1e-4)
+            return false; // reaches behind the camera: can't tell, so it shows
+        float3 n = c.xyz / c.w;
+        float2 px = float2(n.x * 0.5 + 0.5, 0.5 - n.y * 0.5) * float2(depthSize);
+        pmin = min(pmin, px);
+        pmax = max(pmax, px);
+        nearest = max(nearest, n.z); // reversed-Z: nearer = larger
+    }
+    if (nearest >= 1.0)
+        return false;
+    // One pixel of slack: the depth was drawn with temporal AA's sub-pixel jitter.
+    int2 a = int2(floor(pmin)) - 1, b = int2(floor(pmax)) + 1;
+    if (b.x < 0 || b.y < 0 || a.x >= int(depthSize.x) || a.y >= int(depthSize.y))
+        return false; // off screen (the frustum test decides those)
+    uint2 ua = uint2(max(a, int2(0, 0)));
+    uint2 ub = min(uint2(b), depthSize - 1u);
+    // The level where the rectangle spans at most 2x2 texels.
+    uint level = 0u;
+    [loop] while (level < 15u && (((ub.x >> (level + 1u)) - (ua.x >> (level + 1u))) > 1u ||
+                                  ((ub.y >> (level + 1u)) - (ua.y >> (level + 1u))) > 1u))
+        ++level;
+    uint offset;
+    uint2 size;
+    hizLevel(depthSize, level, offset, size);
+    uint2 t0 = min(ua >> (level + 1u), size - 1u);
+    uint2 t1 = min(ub >> (level + 1u), size - 1u);
+    float farthest = 1.0;
+    [unroll] for (uint y = 0u; y < 2u; ++y)
+        [unroll] for (uint x = 0u; x < 2u; ++x) {
+            uint2 t = min(t0 + uint2(x, y), t1);
+            farthest = min(farthest, gHiz[offset + t.y * size.x + t.x]);
+        }
+    return nearest < farthest;
+}
+
+struct PlacedCluster
+{
+    float3 center; // camera-relative
+    float radius;
+    ClusterGpu c;
+};
+
+PlacedCluster placeCluster(uint index)
+{
+    PlacedCluster p;
+    p.c = gClusters[index];
+    float4 r0 = asfloat(gC[0]), r1 = asfloat(gC[1]), r2 = asfloat(gC[2]);
+    p.center = float3(dot(r0.xyz, p.c.center), dot(r1.xyz, p.c.center), dot(r2.xyz, p.c.center)) + float3(r0.w, r1.w, r2.w);
+    p.radius = p.c.radius * asfloat(gC[4].w);
+    return p;
+}
+
+bool hidden(PlacedCluster p, float4x4 viewProj)
+{
+    uint2 depthSize = uint2(gC[4].z & 0xFFFFu, gC[4].z >> 16);
+    return hiddenInPyramid(p.center - p.radius, p.center + p.radius, viewProj, depthSize);
+}
+
+void emitDraw(PlacedCluster p, uint countSlot)
+{
+    uint slot;
+    gCounters.InterlockedAdd(countSlot * 4u, 1u, slot);
+    uint at = (gC[3].y + slot) * 20u;
+    gArgs.Store4(at, uint4(p.c.indexCount, 1u, p.c.firstIndex, 0u));
+    gArgs.Store(at + 16u, gC[3].w); // StartInstanceLocation: this copy's instance record
+    bump(STAT_TRIANGLES, p.c.indexCount / 3u);
+}
+
+[numthreads(64, 1, 1)]
+void CullEarlyCS(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= gC[3].x)
+        return;
+    PlacedCluster p = placeCluster(id.x);
+    bump(STAT_TESTED, 1u);
+    // Off screen: outside a side of the (unjittered) view, or behind the near plane.
+    float4x4 m = gViewProjNoJitter;
+    float4 planes[5] = {m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1], m[3] - m[2]};
+    [unroll] for (uint k = 0u; k < 5u; ++k) {
+        float4 pl = planes[k];
+        if (dot(pl.xyz, p.center) + pl.w < -p.radius * length(pl.xyz)) {
+            bump(STAT_OFFSCREEN, 1u);
+            return;
+        }
+    }
+    // Facing away: every triangle's back is to the camera (the camera is at 0).
+    if ((gC[4].x & 2u) != 0u && p.c.coneCutoff < 1.0) {
+        float4 r0 = asfloat(gC[0]), r1 = asfloat(gC[1]), r2 = asfloat(gC[2]);
+        float3 axis = float3(dot(r0.xyz, p.c.coneAxis), dot(r1.xyz, p.c.coneAxis), dot(r2.xyz, p.c.coneAxis));
+        axis /= max(length(axis), 1e-6);
+        if (dot(p.center, axis) >= p.c.coneCutoff * length(p.center) + p.radius) {
+            bump(STAT_BACKFACE, 1u);
+            return;
+        }
+    }
+    // Hidden last frame: try again after pass 1 has drawn (CullLateCS).
+    if ((gC[4].x & 1u) != 0u && hidden(p, gPrevViewProj)) {
+        uint slot;
+        gCounters.InterlockedAdd((kStatSlots + 2u * gC[4].y + gC[3].z) * 4u, 1u, slot);
+        gRetest.Store((gC[3].y + slot) * 4u, id.x);
+        bump(STAT_RETEST, 1u);
+        return;
+    }
+    emitDraw(p, kStatSlots + gC[3].z);
+    bump(STAT_EARLY, 1u);
+}
+
+[numthreads(64, 1, 1)]
+void CullLateCS(uint3 id : SV_DispatchThreadID)
+{
+    uint count = gCounters.Load((kStatSlots + 2u * gC[4].y + gC[3].z) * 4u);
+    if (id.x >= count)
+        return;
+    PlacedCluster p = placeCluster(gRetest.Load((gC[3].y + id.x) * 4u));
+    if (hidden(p, gViewProjNoJitter)) {
+        bump(STAT_OCCLUDED, 1u);
+        return;
+    }
+    emitDraw(p, kStatSlots + gC[4].y + gC[3].z);
+    bump(STAT_LATE, 1u);
+}
+
+// gC[0] = (source width, height, source offset (levels after the first), destination offset)
+[numthreads(8, 8, 1)]
+void HizFirstCS(uint3 id : SV_DispatchThreadID)
+{
+    uint2 src = gC[0].xy;
+    uint2 dst = (src + 1u) / 2u;
+    if (id.x >= dst.x || id.y >= dst.y)
+        return;
+    uint2 a = id.xy * 2u, b = min(a + 1u, src - 1u);
+    float d = min(min(tSrc1.Load(int3(a, 0)).r, tSrc1.Load(int3(b.x, a.y, 0)).r),
+                  min(tSrc1.Load(int3(a.x, b.y, 0)).r, tSrc1.Load(int3(b, 0)).r));
+    gHiz[gC[0].w + id.y * dst.x + id.x] = d;
+}
+
+[numthreads(8, 8, 1)]
+void HizDownCS(uint3 id : SV_DispatchThreadID)
+{
+    uint2 src = gC[0].xy;
+    uint2 dst = (src + 1u) / 2u;
+    if (id.x >= dst.x || id.y >= dst.y)
+        return;
+    uint2 a = id.xy * 2u, b = min(a + 1u, src - 1u);
+    uint s = gC[0].z;
+    float d = min(min(gHiz[s + a.y * src.x + a.x], gHiz[s + a.y * src.x + b.x]),
+                  min(gHiz[s + b.y * src.x + a.x], gHiz[s + b.y * src.x + b.x]));
+    gHiz[gC[0].w + id.y * dst.x + id.x] = d;
+}
+
+// gC[0].x = how many counters
+[numthreads(64, 1, 1)]
+void CullClearCS(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x < gC[0].x)
+        gCounters.Store(id.x * 4u, 0u);
 }
 )HLSL";
 

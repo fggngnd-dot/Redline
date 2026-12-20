@@ -187,6 +187,13 @@ add_library(RedlineGame STATIC
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
+    src/bikes/BikeAudio.cpp
+    src/bikes/BikeAudio.h
+    src/bikes/BikeMeshes.cpp
+    src/bikes/BikeMeshes.h
+    src/bikes/BikeSim.cpp
+    src/bikes/Bikes.cpp
+    src/bikes/Bikes.h
     src/water/BoatHull.cpp
     src/water/BoatHull.h
     src/water/BoatSpray.cpp
@@ -286,6 +293,20 @@ add_library(RedlineGame STATIC
     src/places/PlaceCatalog.h
     src/places/PlaceDesign.cpp
     src/places/PlaceDesign.h
+    src/gear/Entry.cpp
+    src/gear/Entry.h
+    src/gear/Gear.cpp
+    src/gear/Gear.h
+    src/gear/GearKit.cpp
+    src/gear/GearKit.h
+    src/gear/GearPose.cpp
+    src/gear/GearPose.h
+    src/gear/GearProps.cpp
+    src/gear/GearProps.h
+    src/gear/GearSystem.cpp
+    src/gear/GearSystem.h
+    src/gear/GearView.cpp
+    src/gear/GearView.h
     src/phone/Phone.cpp
     src/phone/Phone.h
     src/phone/PhoneContent.cpp
@@ -394,6 +415,8 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/roads/LandRouter.cpp
+    src/roads/LandRouter.h
     src/roads/RoadMeshes.cpp
     src/roads/RoadMeshes.h
     src/roads/RoadNetwork.cpp
@@ -460,6 +483,17 @@ add_library(RedlineGame STATIC
     src/city/CityView.cpp
     src/city/CityView.h
     # Street dice: craps on the kerb with real thrown dice.
+    # Valuables (GemProject): gems, bullion, coins, jewelry, cash, papers; loot physics, the haul
+    src/valuables/LootAudio.cpp
+    src/valuables/LootAudio.h
+    src/valuables/LootPhysics.cpp
+    src/valuables/LootPhysics.h
+    src/valuables/LootSystem.cpp
+    src/valuables/LootSystem.h
+    src/valuables/LootView.cpp
+    src/valuables/LootView.h
+    src/valuables/Valuables.cpp
+    src/valuables/Valuables.h
     src/dice/Craps.cpp
     src/dice/Craps.h
     src/dice/DiceAudio.cpp
