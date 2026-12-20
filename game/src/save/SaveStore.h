@@ -69,6 +69,8 @@ struct SlotInfo {
     int cash = 0;
     int saveCount = 0;
     long long stamp = 0;    // seconds since 1970, to find the newest
+    bool damaged = false;   // the slot's own file doesn't read (cut short, changed bytes)
+    bool fromBackup = false; // damaged, and the details are its backup's (that's what loads)
 };
 SlotInfo readSlotInfo(SlotId slot);
 std::optional<SlotId> newestSlot();

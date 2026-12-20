@@ -388,6 +388,11 @@ int main()
         bad[bad.size() / 2] ^= 0x01;
         writeText(slotFile(manualSlot(3)), bad);
         LoadedSave ls;
+        {
+            const SlotInfo di = readSlotInfo(manualSlot(3));
+            check(di.exists && di.damaged && di.fromBackup && di.cash == 10, "the list shows it damaged, with its backup's details",
+                  di.cash);
+        }
         check(loadSlotFile(manualSlot(3), ls) && ls.fromBackup && ls.archive.find("n")->lines[0] == "n 10",
               "a damaged slot loads its .bak instead");
         // Damage the newest autosave: the next older one loads.

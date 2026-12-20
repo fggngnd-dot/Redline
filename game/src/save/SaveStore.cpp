@@ -111,9 +111,21 @@ SlotInfo readSlotInfo(SlotId slot)
     SlotInfo s;
     s.id = slot;
     std::vector<std::pair<std::string, std::string>> meta;
-    if (!readMetaOnly(slotFile(slot), meta, s.format))
+    std::string text;
+    if (!readFileText(slotFile(slot), text))
         return s;
     s.exists = true;
+    Archive whole;
+    if (readArchive(text, whole) != ReadStatus::Ok) {
+        // Damaged: list what would load instead (its backup, or the autosave before it).
+        s.damaged = true;
+        LoadedSave instead;
+        if (!loadSlotFile(slot, instead) || !readMetaOnly(instead.file, meta, s.format))
+            return s;
+        s.fromBackup = true;
+    } else if (!readMetaOnly(slotFile(slot), meta, s.format)) {
+        return s;
+    }
     s.newer = s.format > kFormatVersion;
     for (const auto& [k, v] : meta) {
         if (k == "place") s.place = v;

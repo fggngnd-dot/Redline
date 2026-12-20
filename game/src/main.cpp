@@ -2624,6 +2624,8 @@ int run(int argc, char** argv)
                             d += (d.empty() ? "" : "  |  ") + part;
                     if (sum.newer)
                         d += "  |  NEWER VERSION";
+                    if (sum.damaged)
+                        d = sum.fromBackup ? "DAMAGED: LOADS ITS BACKUP  |  " + d : "DAMAGED: CAN'T BE LOADED";
                     for (char& ch : d)
                         ch = char(std::toupper(static_cast<unsigned char>(ch)));
                     v.detail = d;
