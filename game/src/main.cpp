@@ -59,6 +59,7 @@
 #include "WorldAudio.h"
 #include "music/GameMusic.h"
 #include "acoustics/SceneAcoustics.h"
+#include "weather/SunPath.h"
 #include "weather/WeatherSystem.h"
 #include "CarModels.h"
 #include "Cars.h"
@@ -613,6 +614,7 @@ struct Options {
     float ice = -1.0f;                 // --ice CM
     float iceRun = -1.0f;              // --ice-run M (spring S9: the rivers broken up, floes M thick, jams at the mouths)
     float cold = 0.0f;                 // --cold C
+    bool timeGiven = false;            // --time N: a fixed lighting preset (no day-night cycle)
     float hydrants = -1.0f;            // --hydrants R (summer S10: open every hydrant within R m of the player, for screenshots)
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
@@ -812,6 +814,7 @@ Options parseOptions(int argc, char** argv)
             o.screenshots.emplace_back(at, argv[++i]);
         } else if (!std::strcmp(argv[i], "--time") && i + 1 < argc) {
             o.timeOfDay = int(std::strtol(argv[++i], nullptr, 10));
+            o.timeGiven = true;
         } else if (!std::strcmp(argv[i], "--wet")) {
             o.wet = true;
         } else if (!std::strcmp(argv[i], "--wind") && i + 2 < argc) {
@@ -1649,9 +1652,15 @@ int run(int argc, char** argv)
 
     using TimeOfDay = redline::Environment::TimeOfDay;
     int timeOfDay = std::clamp(opt.timeOfDay, 0, int(TimeOfDay::Count) - 1);
+    // Seasons S11: the light follows the sun over the game's date and clock
+    // (weather/SunPath.h). A fixed preset instead with --time, for benchmarks
+    // (their counters stay comparable) and when one is picked (F7, dev menu, missions).
+    bool dayCycle = !opt.timeGiven && opt.benchPath.empty();
     bool wet = opt.wet;
     float rain = opt.rain; // how hard it rains (look step 12): 0 = dry
     redline::Environment environment;
+    redline::Environment lightNow;  // the day cycle's light this frame (seasons S11)
+    float lastLightHour = -100.0f;
     auto applyEnvironment = [&] {
         environment = redline::Environment::preset(TimeOfDay(timeOfDay));
         environment.fogDensity = 0.0002f; // a light haze: the mountains show 10 km away
@@ -1774,6 +1783,8 @@ int run(int argc, char** argv)
         static const float hours[] = {12.5f, 17.5f, 20.5f, 23.5f};
         if (opt.hour >= 0.0f)
             return opt.hour;
+        if (dayCycle)
+            return float(std::fmod(sim.body().clock(), 24.0));
         if (timeOfDay == 0) {
             const float h = float(std::fmod(sim.body().clock(), 24.0));
             return std::clamp(h, 6.0f, 16.9f);
@@ -2300,6 +2311,7 @@ int run(int argc, char** argv)
     auto hookMissions = [&] {
         places->onPersist = autosave;
         missions->setTimeOfDay = [&](int t) {
+            dayCycle = false;
             timeOfDay = std::clamp(t, 0, int(TimeOfDay::Count) - 1);
             applyEnvironment();
         };
@@ -2856,8 +2868,14 @@ int run(int argc, char** argv)
         // World state.
         {
             dev.addHeader("WORLD", "TIME AND WEATHER");
-            dev.addChoice("WORLD", "Time of day", "", {"Noon", "Golden hour", "Dusk", "Night"}, [&] { return timeOfDay; },
-                          [&](int v) { timeOfDay = v; applyEnvironment(); });
+            dev.addChoice("WORLD", "Time of day", "", {"Noon", "Golden hour", "Dusk", "Night", "Follow the clock"},
+                          [&] { return dayCycle ? 4 : timeOfDay; },
+                          [&](int v) {
+                              dayCycle = v == 4;
+                              if (!dayCycle)
+                                  timeOfDay = v;
+                              applyEnvironment();
+                          });
             dev.addToggle("WORLD", "Wet streets", "The look after rain (Direct3D 12 shows puddles).", [&] { return wet; }, [&](bool v) { wet = v; applyEnvironment(); });
             {
                 static const std::vector<std::string> regimes = [] {
@@ -3324,6 +3342,7 @@ int run(int argc, char** argv)
             dev.addButton("STRESS TESTS", "Night rain, every light on", "Night, wet streets, traffic and people on: reflections and lights.", [&, stress] {
                 stress("Night rain");
                 timeOfDay = int(TimeOfDay::Night);
+                dayCycle = false;
                 wet = true;
                 applyEnvironment();
                 sim.trafficEnabled = sim.pedestriansEnabled = true;
@@ -3953,6 +3972,7 @@ int run(int argc, char** argv)
         }
         if (window.wasKeyPressed(redline::Key::F7)) {
             timeOfDay = (timeOfDay + 1) % int(TimeOfDay::Count);
+            dayCycle = false;
             applyEnvironment();
             redline::log::info(std::string("Time of day: ") + redline::Environment::timeOfDayName(TimeOfDay(timeOfDay)));
         }
@@ -5535,7 +5555,7 @@ int run(int argc, char** argv)
             instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
         }
         // --- Cars ---
-        const bool night = timeOfDay >= int(TimeOfDay::Dusk);
+        const bool night = dayCycle ? lightNow.nightLights > 0.5f : timeOfDay >= int(TimeOfDay::Dusk);
         sim.setNight(headlightsManual ? headlightsOn : night);
         auto carParams = [](const sandbox::CarPaint& paint, int lights) {
             return glm::vec4(paint.linear, float(lights + (paint.metallic ? 8 : 0)));
@@ -6505,6 +6525,25 @@ int run(int argc, char** argv)
             // The sky where the camera is (cloud cover, the northern lights): set per frame from the time of day's own.
             // The title screen is always at dusk, with the city's lights coming on.
             redline::Environment frameEnv = environment;
+            if (dayCycle && !titleShot) {
+                // Seasons S11: the sun (or the moon) where it really is now.
+                const float day = sim.weather().dayOfYear();
+                const float hour = opt.hour >= 0.0f ? opt.hour : float(std::fmod(sim.body().clock(), 24.0));
+                float lit = 0.0f;
+                const glm::vec3 sun = sandbox::weather::sunDirectionAt(day, hour);
+                glm::vec3 moon = sandbox::weather::moonDirectionAt(day, hour, &lit);
+                const float moonUp = std::clamp((moon.y + 0.02f) / 0.12f, 0.0f, 1.0f);
+                if (moon.y < 0.15f) // moon down (or low): the city's skyglow lights the night from above
+                    moon = glm::normalize(glm::mix(glm::vec3(0.3f, 0.9f, -0.3f), moon, moonUp * moonUp));
+                redline::Environment lit_ = redline::Environment::forSun(sun, moon);
+                if (sun.y < -0.02f) // moonlight: a full moon ~4x a quarter's, none at new moon
+                    lit_.sunIntensity *= glm::mix(1.0f, 0.25f + 0.85f * lit * moonUp, std::clamp((-0.02f - sun.y) / 0.1f, 0.0f, 1.0f));
+                frameEnv = redline::Environment::blendLight(environment, lit_, 1.0f); // its light, everything else as set
+                lightNow = frameEnv;
+                if (std::abs(hour - lastLightHour) > 1.0f && std::abs(hour - lastLightHour) < 23.0f)
+                    renderer.resetExposure = true; // the clock jumped (sleep, a skip): no slow fade
+                lastLightHour = hour;
+            }
             if (titleShot) {
                 frameEnv = redline::Environment::preset(TimeOfDay::Dusk);
                 frameEnv.fogDensity = environment.fogDensity;

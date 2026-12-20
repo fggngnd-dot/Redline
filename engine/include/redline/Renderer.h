@@ -118,6 +118,15 @@ struct Environment {
     enum class TimeOfDay { Noon, GoldenHour, Dusk, Night, Count };
     static Environment preset(TimeOfDay time);
     static const char* timeOfDayName(TimeOfDay time);
+    // The day's light for the sun where it really is (seasons S11: a day-night
+    // cycle). `sunDir` points toward the sun (unit; below the horizon at
+    // night); `moonDir` lights the night. The presets are blended by the sun's
+    // height: noon light above ~30 degrees, golden hour ~12 degrees, dusk at
+    // the horizon, civil twilight to -6, full night by nautical dusk (-12).
+    // Only the light, sky and grade change; everything else is the noon default.
+    static Environment forSun(const glm::vec3& sunDir, const glm::vec3& moonDir);
+    // a's light and grade blended toward b's by t (0..1).
+    static Environment blendLight(const Environment& a, const Environment& b, float t);
 };
 
 struct CameraView {

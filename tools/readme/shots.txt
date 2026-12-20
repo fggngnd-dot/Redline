@@ -2,26 +2,27 @@
 # tools/readme/render_shots.sh draws them (software OpenGL under Xvfb) into
 # docs/screenshots/latest/<name>.jpg; .github/workflows/readme-shots.yml runs it
 # every day and on demand, so the front page keeps up with the look.
-street-noon | A Shy Town street at noon | --camera 1012 3.5 -530 -61 -12
-downtown-aerial | Downtown from the air | --fly-at 2 --camera 700 140 200 20 -8
+street-noon | A Shy Town street at noon | --camera 1012 3.5 -530 -61 -12 --hour 12.5
+downtown-aerial | Downtown from the air | --fly-at 2 --camera 700 140 200 20 -8 --hour 12.5
 night-rain | Downtown at night in the rain | --time 3 --rain 0.8 --camera 1012 3.5 -530 -61 -12
 walk-up-on-fire | A walk-up on fire at night | --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000
 gas-station-fire | A gas station fire at night | --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1
-kaskaw-point | Kaskaw Point Nuclear Generating Station | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6
-unit-0-meltdown | Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6 --meltdown 1 --meltdown-skip 16500
-car-bomb-corner | A 20 kg car bomb at a Shy Town corner: fireball, the block's windows blown out | --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20
-el-span-down | An El bent knocked out: the spans either side lie across the street | --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25
-walk-up-rebuild | A wrecked walk-up going back up: fenced site, concrete frame, hoist | --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4
-storm-country | A thunderstorm on a country road: dark storm sky, rain murk, the road running with water | --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4
-storm-downtown | Downtown under a thunderstorm | --weather thunderstorms --storm-here --camera 1012 3.5 -530 -61 -12
-cooling-tower-collapse | A Kaskaw Point cooling tower coming down, three seconds in | --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3
-teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62
-ironback-forest | Spruce and pine woods in the Ironback foothills, drawn from the shared tree library | --nopeople --notraffic --player-at -3698 -2450 45 --camera -3698 268 -2450 45 -2
-winter-street-snow | A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees | --date 01-20 --snow 0.25 --cold -4 --camera 1012 3.5 -530 -61 -12
+kaskaw-point | Kaskaw Point Nuclear Generating Station | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6 --hour 12.5
+unit-0-meltdown | Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6 --meltdown 1 --meltdown-skip 16500 --hour 12.5
+car-bomb-corner | A 20 kg car bomb at a Shy Town corner: fireball, the block's windows blown out | --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20 --hour 12.5
+el-span-down | An El bent knocked out: the spans either side lie across the street | --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25 --hour 12.5
+walk-up-rebuild | A wrecked walk-up going back up: fenced site, concrete frame, hoist | --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4 --hour 12.5
+storm-country | A thunderstorm on a country road: dark storm sky, rain murk, the road running with water | --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4 --hour 12.5
+storm-downtown | Downtown under a thunderstorm | --weather thunderstorms --storm-here --camera 1012 3.5 -530 -61 -12 --hour 12.5
+cooling-tower-collapse | A Kaskaw Point cooling tower coming down, three seconds in | --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3 --hour 12.5
+teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62 --hour 12.5
+ironback-forest | Spruce and pine woods in the Ironback foothills, drawn from the shared tree library | --nopeople --notraffic --player-at -3698 -2450 45 --camera -3698 268 -2450 45 -2 --hour 12.5
+winter-street-snow | A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees | --date 01-20 --snow 0.25 --cold -4 --camera 1012 3.5 -530 -61 -12 --hour 12.5
 winter-frost-morning | A clear January morning with no snow down: hoar frost, frozen puddles, bare street trees | --date 01-10 --cold -6 --hour 7.6 --snow 0 --puddles 0.8 --frost 0.85 --camera 1012 3.5 -530 -61 -12
-winter-blizzard | A blizzard downtown | --date 01-20 --weather blizzard --snow 0.3 --camera 1012 3.5 -530 -61 -12
+winter-blizzard | A blizzard downtown | --date 01-20 --weather blizzard --snow 0.3 --camera 1012 3.5 -530 -61 -12 --hour 12.5
 spring-ice-jam | Spring break-up: the river's ice run jammed at its mouth against the harbour ice | --date 03-20 --hour 12 --snow 0 --ice-run 0.25 --fly-at 61 --camera 1568 80 -760 0 -60
 spring-mud-season | Late March in the country: the frost coming out of the ground, mud and standing meltwater in the fields | --date 03-25 --hour 12 --snow 0 --mud 0.9 --fly-at 61 --camera 946 22 4700 52 -22
 spring-blossom | April in Shy Town: fresh leaves and the first flowering street trees | --date 04-14 --hour 11 --camera 1012 3.5 -530 -61 -12
 summer-hydrant | A July heat wave on a two-flat street: an opened fire hydrant throwing water across the road | --date 07-22 --hour 16 --cold 9 --weather fair --player-at -60 -20 180 --hydrants 70 --fly-at 61 --camera -66 1.6 8 -74 -6
 summer-road-heat | A hot July afternoon on a country road: the tarmac shimmering with mirage pools | --date 07-22 --hour 15 --cold 9 --weather fair --player-at 946 4600 0 --fly-at 61 --camera 946 15.4 4700 0 0
+autumn-early-dark | Mid-November, a quarter to five: the sun already down, the street lamps and windows on | --date 11-15 --hour 16.75 --camera 1012 3.5 -530 -61 -12

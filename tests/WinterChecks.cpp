@@ -27,6 +27,7 @@
 #include "weather/SnowTracks.h"
 #include "weather/Seasons.h"
 #include "weather/WeatherSystem.h"
+#include "weather/SunPath.h"
 
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
@@ -897,6 +898,26 @@ int main()
         check(mayWarm > 0.2f && mayWarm > mayCool + 0.15f, "warm May air off the cold lake rolls a fog bank ashore", mayWarm);
         check(inland < 0.5f * mayWarm, "it stays by the lake", inland);
         check(augWarm < 0.5f * mayWarm, "not over August's warm lake", augWarm);
+    }
+
+    std::printf("The sun over Shy Town (S11)\n");
+    {
+        // Chicago (NOAA): Dec 21 sunrise 7:15, sunset 4:22 PM; Jun 21 5:15 and 8:29 PM (daylight time).
+        const float decSet = sunsetHour(354.0f), decRise = sunriseHour(354.0f);
+        const float junSet = sunsetHour(171.0f), junRise = sunriseHour(171.0f);
+        std::printf("    Dec 21 %.2f-%.2f, Jun 21 %.2f-%.2f\n", decRise, decSet, junRise, junSet);
+        check(std::abs(decSet - 16.37f) < 0.1f && std::abs(decRise - 7.25f) < 0.1f, "December: dark by 4:22 PM", decSet);
+        check(std::abs(junSet - 20.48f) < 0.1f && std::abs(junRise - 5.25f) < 0.1f, "June: light until 8:29 PM", junSet);
+        check(std::abs(sunsetHour(300.0f) - sunsetHour(310.0f)) > 0.8f, "the clocks go back in early November", sunsetHour(310.0f));
+        const glm::vec3 noonJun = sunDirectionAt(171.0f, 13.0f), noonDec = sunDirectionAt(354.0f, 12.0f);
+        const float altJun = std::asin(noonJun.y) * 57.2958f, altDec = std::asin(noonDec.y) * 57.2958f;
+        check(std::abs(altJun - 71.5f) < 1.5f && std::abs(altDec - 24.7f) < 1.5f, "midday sun 71 degrees up in June, 25 in December", altDec);
+        check(noonDec.z > 0.8f, "the winter sun stands in the south (+Z)", noonDec.z);
+        check(sunDirectionAt(171.0f, 7.0f).x > 0.5f && sunDirectionAt(171.0f, 19.0f).x < -0.5f, "rising over the lake (east), setting inland",
+              sunDirectionAt(171.0f, 7.0f).x);
+        float lit = 0.0f;
+        moonDirectionAt(356.0f, 0.0f, &lit);
+        check(lit > 0.9f, "a full moon around Christmas 2026", lit);
     }
 
     if (g_failures == 0)
