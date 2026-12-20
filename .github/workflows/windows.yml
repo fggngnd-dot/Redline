@@ -19,7 +19,7 @@ jobs:
   windows:
     name: Windows (MSVC, Direct3D 12 WARP)
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 150 # (main ran 1 h 42 min on 12-20: the WARP frames and headless checks keep growing)
     steps:
       - uses: actions/checkout@v4
 
