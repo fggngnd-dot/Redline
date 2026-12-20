@@ -141,6 +141,7 @@ add_library(RedlineGame STATIC
     src/ShyTown.cpp
     src/ShyTown.h
     src/Signs.cpp
+    src/NeonDemo.cpp
     src/Signs.h
     src/Simulation.cpp
     src/ExcavatorRide.cpp
@@ -325,6 +326,8 @@ add_library(RedlineGame STATIC
     src/gear/Entry.h
     src/gear/Gear.cpp
     src/gear/Gear.h
+    src/gear/Detector.cpp
+    src/gear/Detector.h
     src/gear/GearKit.cpp
     src/gear/GearKit.h
     src/gear/GearPose.cpp
