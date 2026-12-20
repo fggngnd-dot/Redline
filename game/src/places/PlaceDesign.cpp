@@ -1748,6 +1748,255 @@ void designPoliceHQ(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, groundTop + 6.8f + 0.9f, stone);
 }
 
+// A 7 ft bar-box pool table, its long axis along v, centred at (cu, cv): the slate under green
+// cloth at 31" (0.79 m), cushions, wooden rails with their diamonds, six pockets, a coin box and
+// legs, and the lamp over it. The balls and cues are drawn by activities/PoolView.
+void poolTable(Designer& g, const Finishes& f, float cu, float cv)
+{
+    const float cw = 0.9906f * 0.5f, cl = 1.9812f * 0.5f; // the cloth inside the cushion noses
+    const float cloth = 0.79f, rail = 0.14f, cushion = 0.05f;
+    const Style felt{-1, {0.025f, 0.2f, 0.11f}, Material::Interior};      // bar-box green worsted
+    const Style feltDark{-1, {0.02f, 0.15f, 0.085f}, Material::Interior}; // the cushions, same cloth in shadow
+    const Style wood = tinted(f.darkWood, {0.8f, 0.62f, 0.5f});
+    const Style black{-1, {0.02f, 0.02f, 0.02f}, Material::Plain};
+    // The bed (cloth on slate) and the cabinet under it.
+    g.box(g.inner, cu - cw, cu + cw, cv - cl, cv + cl, cloth - 0.04f, cloth, felt);
+    g.box(g.inner, cu - cw - rail, cu + cw + rail, cv - cl - rail, cv + cl + rail, cloth - 0.24f, cloth - 0.04f, wood);
+    g.box(g.inner, cu - cw + 0.05f, cu + cw - 0.05f, cv - cl + 0.1f, cv + cl - 0.1f, 0.12f, cloth - 0.24f, wood);
+    // Legs: four heavy turned posts (square here), on levellers.
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sz = -1; sz <= 1; sz += 2) {
+            const float u = cu + float(sx) * (cw - 0.02f), v = cv + float(sz) * (cl - 0.1f);
+            g.box(g.inner, u - 0.09f, u + 0.09f, v - 0.09f, v + 0.09f, 0.0f, cloth - 0.24f, wood);
+            g.box(g.inner, u - 0.06f, u + 0.06f, v - 0.06f, v + 0.06f, 0.0f, 0.03f, black);
+        }
+    // The coin box at the foot end, its slide and the ball return window.
+    g.box(g.inner, cu - 0.16f, cu + 0.16f, cv - cl - rail - 0.02f, cv - cl - rail, cloth - 0.22f, cloth - 0.08f, f.chrome);
+    g.box(g.inner, cu - 0.3f, cu + 0.3f, cv + cl + rail, cv + cl + rail + 0.01f, 0.38f, 0.5f, black);
+    // The cushions (green rubber, nose 1.4" above the cloth) and the rails, gapped at the pockets.
+    const float gc = 0.1207f / std::sqrt(2.0f), gs = 0.1334f * 0.5f;
+    const float top = cloth + 0.037f;
+    auto railRun = [&](bool alongV, float fixed, float a0, float a1, float out) {
+        // `fixed`: the nose line; `out`: +1/-1 the way off the cloth.
+        const float n0 = fixed, n1 = fixed + out * cushion, r1 = fixed + out * (cushion + rail - 0.02f);
+        if (alongV) {
+            g.box(g.inner, std::min(n0, n1), std::max(n0, n1), a0, a1, cloth, top, feltDark);
+            g.box(g.inner, std::min(n1, r1), std::max(n1, r1), a0 - 0.06f, a1 + 0.06f, cloth - 0.04f, top + 0.005f, wood);
+        } else {
+            g.box(g.inner, a0, a1, std::min(n0, n1), std::max(n0, n1), cloth, top, feltDark);
+            g.box(g.inner, a0 - 0.06f, a1 + 0.06f, std::min(n1, r1), std::max(n1, r1), cloth - 0.04f, top + 0.005f, wood);
+        }
+    };
+    railRun(true, cu - cw, cv - cl + gc, cv - gs, -1.0f);
+    railRun(true, cu - cw, cv + gs, cv + cl - gc, -1.0f);
+    railRun(true, cu + cw, cv - cl + gc, cv - gs, 1.0f);
+    railRun(true, cu + cw, cv + gs, cv + cl - gc, 1.0f);
+    railRun(false, cv - cl, cu - cw + gc, cu + cw - gc, -1.0f);
+    railRun(false, cv + cl, cu - cw + gc, cu + cw - gc, 1.0f);
+    // Pockets: black leather drops with the rail's corner castings round them.
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sv = -1; sv <= 1; ++sv) {
+            const float u = cu + float(sx) * (cw + 0.035f), v = cv + float(sv) * (cl + 0.035f);
+            const float r = sv == 0 ? 0.062f : 0.065f;
+            g.box(g.inner, u - r, u + r, v - r, v + r, cloth - 0.12f, cloth - 0.005f, black);
+            g.box(g.inner, u - r - 0.025f, u + r + 0.025f, v - r - 0.025f, v + r + 0.025f, cloth - 0.04f, cloth - 0.015f, f.chrome);
+        }
+    // Diamonds: three between each pair of pockets, inlaid mother-of-pearl.
+    const Style pearl{-1, {0.92f, 0.92f, 0.88f}, Material::Interior};
+    for (int k = 1; k <= 7; ++k) {
+        if (k == 4)
+            continue;
+        const float v = cv - cl + float(k) * (2.0f * cl / 8.0f);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            const float u = cu + float(sx) * (cw + cushion + rail * 0.5f);
+            g.box(g.inner, u - 0.008f, u + 0.008f, v - 0.012f, v + 0.012f, top + 0.005f, top + 0.008f, pearl);
+        }
+    }
+    for (int k = 1; k <= 3; ++k) {
+        const float u = cu - cw + float(k) * (2.0f * cw / 4.0f);
+        for (int sv = -1; sv <= 1; sv += 2) {
+            const float v = cv + float(sv) * (cl + cushion + rail * 0.5f);
+            g.box(g.inner, u - 0.012f, u + 0.012f, v - 0.008f, v + 0.008f, top + 0.005f, top + 0.008f, pearl);
+        }
+    }
+    // The lamp: a long green shade on chains, three bulbs, about a metre over the cloth.
+    const Style shade{-1, {0.08f, 0.3f, 0.14f}, Material::Metal};
+    g.box(g.inner, cu - 0.22f, cu + 0.22f, cv - 0.75f, cv + 0.75f, cloth + 0.98f, cloth + 1.12f, shade);
+    g.box(g.inner, cu - 0.18f, cu + 0.18f, cv - 0.7f, cv + 0.7f, cloth + 0.96f, cloth + 0.98f, {-1, {1.0f, 0.95f, 0.82f}, Material::Emissive});
+    for (int sv = -1; sv <= 1; sv += 2)
+        g.box(g.inner, cu - 0.005f, cu + 0.005f, cv + float(sv) * 0.6f - 0.005f, cv + float(sv) * 0.6f + 0.005f, cloth + 1.12f, 3.6f, f.blackMetal);
+}
+
+// ---- Packers Tavern (Stockyards) ----------------------------------------------
+// A corner tap of the old kind: a long bar down one side, booths down the
+// other, a pool table and a dart board in the back room (gigs J7: activities/),
+// a jukebox, a TV over the bar and the game on it.
+void designPackersTavern(Designer& g, const Finishes& f, uint64_t seed)
+{
+    const float W = g.W, D = std::min(g.D, 26.0f);
+    const float H = 3.6f, t = 0.3f;
+    const float doorU = 2.2f, doorW = 1.0f;
+    const float barEnd = std::min(11.0f, D * 0.5f); // the front room's depth
+    const float backWall = D - 3.2f;                // behind the game room: the washrooms and the back door
+    Random rng(seed);
+
+    // --- Outside: brick, two small windows with the beer signs lit in them, a projecting sign.
+    const Style brick = tinted(f.brick, {0.82f, 0.72f, 0.66f});
+    g.wall(g.shell, true, 0.0f, t, 0.0f, W, 0.0f, H + 0.4f,
+           {{doorU, doorU + doorW, 0.0f, 2.3f}, {doorU + 1.8f, doorU + 4.2f, 1.1f, 2.4f}, {W - 4.2f, W - 1.0f, 1.1f, 2.4f}}, brick, f.darkWood);
+    g.window(true, 0.0f, t, doorU + 1.8f, doorU + 4.2f, 1.1f, 2.4f, f.blackMetal, f.limestone, 2, true);
+    g.window(true, 0.0f, t, W - 4.2f, W - 1.0f, 1.1f, 2.4f, f.blackMetal, f.limestone, 2, true);
+    g.wall(g.shell, false, 0.0f, t, t, D, 0.0f, H + 0.4f, {}, brick, f.darkWood);
+    g.wall(g.shell, false, W - t, W, t, D, 0.0f, H + 0.4f, {}, f.darkWood, brick);
+    g.wall(g.shell, true, D - t, D, t, W - t, 0.0f, H + 0.4f, {{W - 2.2f, W - 1.2f, 0.0f, 2.1f}}, f.plaster, brick);
+    flatRoof(g, 0.0f, W, 0.0f, D, H + 0.4f, 1.0f, brick, f);
+    // Neon in the windows: a beer script in red, OPEN in blue (emissive tubes on a black backer).
+    for (int k = 0; k < 2; ++k) {
+        const float u0 = k == 0 ? doorU + 2.0f : W - 4.0f;
+        g.box(g.inner, u0, u0 + 2.0f, t + 0.08f, t + 0.1f, 1.45f, 2.2f, {-1, {0.03f, 0.03f, 0.03f}, Material::Plain});
+        const glm::vec3 neon = k == 0 ? glm::vec3(1.0f, 0.15f, 0.12f) : glm::vec3(0.2f, 0.45f, 1.0f);
+        for (int s = 0; s < 4; ++s)
+            g.box(g.inner, u0 + 0.2f + float(s) * 0.42f, u0 + 0.5f + float(s) * 0.42f, t + 0.11f, t + 0.13f, 1.65f + 0.1f * float(s % 2),
+                  1.69f + 0.1f * float(s % 2) + (k ? 0.18f : 0.0f), {-1, neon, Material::Emissive});
+        g.box(g.inner, u0 + 0.15f, u0 + 1.85f, t + 0.11f, t + 0.13f, 1.98f, 2.01f, {-1, neon, Material::Emissive});
+    }
+    // The blade sign over the door: white, lettered red, lit.
+    g.box(g.shell, doorU - 0.65f, doorU - 0.55f, -1.4f, -0.05f, 2.9f, 3.9f, {-1, {0.92f, 0.9f, 0.84f}, Material::Emissive});
+    g.box(g.shell, doorU - 0.68f, doorU - 0.52f, -1.45f, 0.0f, 3.9f, 3.98f, f.blackMetal);
+    g.box(g.shell, doorU - 0.69f, doorU - 0.51f, -1.3f, -0.15f, 3.1f, 3.7f, {-1, {0.75f, 0.06f, 0.06f}, Material::Plain});
+    g.door(true, doorU, t * 0.5f, 0.0f, doorW, 2.25f, 1.0f, DoorSpec::Lock::Never, {-1, {0.22f, 0.13f, 0.08f}, Material::Plain});
+
+    // --- Inside: old hex tile up front, worn plank in back, a pressed-tin ceiling, wood panelling.
+    g.floor(g.shell, t, W - t, t, barEnd, 0.02f, f.tile);
+    g.floor(g.shell, t, W - t, barEnd, D - t, 0.02f, f.plank);
+    g.ceiling(g.shell, t, W - t, t, D - t, H, tinted(f.white, {0.9f, 0.85f, 0.75f}));
+    for (float v0 : {t})
+        (void)v0;
+    g.box(g.inner, t, t + 0.03f, t, D - t, 0.0f, 1.2f, f.darkWood);         // wainscot, left
+    g.box(g.inner, W - t - 0.03f, W - t, t, D - t, 0.0f, 1.2f, f.darkWood); // and right
+    g.box(g.inner, t, t + 0.04f, t, D - t, 1.2f, 1.26f, f.wood);            // chair rail
+    g.box(g.inner, W - t - 0.04f, W - t, t, D - t, 1.2f, 1.26f, f.wood);
+    g.room(t, W - t, t, D - t, 0.0f, H);
+
+    // --- The bar down the left: back bar with bottles and a mirror, the counter, the stools, the taps.
+    const float bu = t + 0.55f;          // the back bar's front
+    const float cu0 = 1.85f, cu1 = 2.45f; // the counter
+    const float b0 = 2.2f, b1 = barEnd - 1.2f;
+    g.box(g.inner, t, bu, b0, b1, 0.0f, 0.95f, f.darkWood);                        // back bar cabinets
+    g.box(g.inner, t, bu + 0.03f, b0 - 0.03f, b1 + 0.03f, 0.95f, 0.99f, f.granite); // its top
+    g.box(g.inner, t, t + 0.04f, b0, b1, 1.25f, 2.35f, {-1, {0.75f, 0.78f, 0.8f}, Material::Metal}); // the mirror
+    for (float y : {1.3f, 1.75f, 2.2f}) {
+        g.box(g.inner, t + 0.04f, t + 0.3f, b0 + 0.2f, b1 - 0.2f, y - 0.03f, y, f.chrome); // glass shelves
+        // Bottles: whiskey amber, gin clear, a green one, vodka, the house rail stuff.
+        for (float v = b0 + 0.3f; v < b1 - 0.3f; v += rng.range(0.09f, 0.14f)) {
+            static const glm::vec3 glassTints[] = {{0.55f, 0.28f, 0.06f}, {0.8f, 0.85f, 0.82f}, {0.1f, 0.35f, 0.12f},
+                                                   {0.6f, 0.62f, 0.66f}, {0.35f, 0.12f, 0.05f}, {0.7f, 0.5f, 0.1f}};
+            const glm::vec3 c = glassTints[size_t(rng.range(0, 5))];
+            const float h = rng.range(0.24f, 0.33f);
+            g.box(g.inner, t + 0.1f, t + 0.18f, v - 0.035f, v + 0.035f, y, y + h, {-1, c, Material::CarGlass});
+            g.box(g.inner, t + 0.125f, t + 0.155f, v - 0.012f, v + 0.012f, y + h, y + h + 0.07f, {-1, c * 0.6f, Material::CarGlass});
+        }
+    }
+    g.box(g.inner, cu0, cu1, b0, b1, 0.0f, 1.04f, f.darkWood);                                // counter body
+    g.box(g.inner, cu0 - 0.06f, cu1 + 0.08f, b0 - 0.06f, b1 + 0.06f, 1.04f, 1.1f, f.wood);    // the top, varnished
+    g.box(g.inner, cu1 + 0.02f, cu1 + 0.05f, b0, b1, 0.18f, 0.22f, f.chrome);                 // brass foot rail
+    // Taps: a row of handles on a chrome tower, the drip tray under them.
+    const float tapV = (b0 + b1) * 0.5f;
+    g.box(g.inner, cu0 + 0.1f, cu0 + 0.2f, tapV - 0.6f, tapV + 0.6f, 1.1f, 1.45f, f.chrome);
+    for (int k = 0; k < 6; ++k) {
+        static const glm::vec3 handles[] = {{0.9f, 0.8f, 0.2f}, {0.1f, 0.2f, 0.6f}, {0.75f, 0.1f, 0.1f},
+                                            {0.1f, 0.1f, 0.1f}, {0.15f, 0.5f, 0.2f}, {0.95f, 0.95f, 0.9f}};
+        const float v = tapV - 0.5f + float(k) * 0.2f;
+        g.box(g.inner, cu0 + 0.2f, cu0 + 0.26f, v - 0.02f, v + 0.02f, 1.32f, 1.36f, f.chrome);
+        g.box(g.inner, cu0 + 0.13f, cu0 + 0.17f, v - 0.02f, v + 0.02f, 1.45f, 1.62f, {-1, handles[k], Material::Interior});
+    }
+    g.box(g.inner, cu0 + 0.15f, cu0 + 0.45f, tapV - 0.65f, tapV + 0.65f, 1.1f, 1.12f, f.blackMetal);
+    for (float v = b0 + 0.6f; v < b1 - 0.3f; v += 0.75f)
+        g.fit(FurnitureId::BarStool, cu1 + 0.55f, v, 0.0f, -1, 0);
+    const float regV = b0 + 0.5f;
+    g.box(g.inner, cu0 + 0.05f, cu0 + 0.4f, regV - 0.22f, regV + 0.22f, 1.1f, 1.22f, f.blackMetal);
+    g.box(g.inner, cu0 + 0.05f, cu0 + 0.09f, regV - 0.18f, regV + 0.18f, 1.22f, 1.48f, f.blackMetal);
+    g.box(g.inner, cu0 + 0.09f, cu0 + 0.095f, regV - 0.16f, regV + 0.16f, 1.25f, 1.45f, {-1, {0.25f, 0.6f, 0.4f}, Material::Emissive});
+    g.spot(SpotKind::Register, cu1 + 0.5f, regV, 0.0f, 2.2f, 0);
+    // The TV over the end of the bar, the game on.
+    g.box(g.inner, cu0 - 0.3f, cu0 - 0.22f, b1 - 0.2f, b1 + 1.0f, 2.4f, 3.08f, f.blackMetal);
+    g.box(g.inner, cu0 - 0.221f, cu0 - 0.215f, b1 - 0.15f, b1 + 0.95f, 2.44f, 3.04f, {-1, {0.2f, 0.45f, 0.25f}, Material::Emissive});
+    for (float v = b0 + 0.8f; v < b1; v += 2.0f)
+        g.hang(FurnitureId::PendantLamp, cu0 + 0.2f, v, H, 1.0f);
+
+    // --- Booths down the right: high-backed benches, a table between each pair.
+    const Style vinyl{-1, {0.42f, 0.08f, 0.07f}, Material::Interior};
+    for (float v = 1.6f; v + 2.0f < barEnd; v += 2.3f) {
+        const float u0 = W - t - 1.6f, u1 = W - t;
+        for (int side = 0; side < 2; ++side) {
+            const float v0 = side == 0 ? v : v + 1.55f;
+            g.box(g.inner, u0, u1, v0, v0 + 0.5f, 0.0f, 0.46f, vinyl);                             // seat
+            const float back0 = side == 0 ? v0 : v0 + 0.38f;
+            g.box(g.inner, u0, u1, back0, back0 + 0.12f, 0.46f, 1.25f, vinyl);                     // back
+            g.box(g.inner, u0, u1, back0 - 0.01f, back0 + 0.13f, 1.25f, 1.3f, f.darkWood);         // its cap
+        }
+        g.box(g.inner, u0 + 0.15f, u1 - 0.05f, v + 0.62f, v + 1.43f, 0.72f, 0.76f, f.wood); // table top
+        g.box(g.inner, (u0 + u1) * 0.5f - 0.05f, (u0 + u1) * 0.5f + 0.05f, v + 0.98f, v + 1.08f, 0.0f, 0.72f, f.blackMetal);
+        g.box(g.inner, u1 - 0.02f, u1, v + 0.85f, v + 1.2f, 1.6f, 1.9f, {-1, {1.0f, 0.75f, 0.45f}, Material::Emissive}); // sconce
+    }
+    // The jukebox at the end of the booths: wood cabinet, lit dome.
+    const float jv = barEnd - 0.8f;
+    g.box(g.inner, W - t - 0.7f, W - t, jv - 0.5f, jv + 0.5f, 0.0f, 1.5f, f.darkWood);
+    g.box(g.inner, W - t - 0.72f, W - t - 0.7f, jv - 0.42f, jv + 0.42f, 0.9f, 1.45f, {-1, {1.0f, 0.55f, 0.2f}, Material::Emissive});
+    g.box(g.inner, W - t - 0.72f, W - t - 0.7f, jv - 0.42f, jv + 0.42f, 0.15f, 0.55f, {-1, {0.3f, 0.15f, 0.6f}, Material::Emissive});
+    for (float lu = 2.5f; lu < W - 1.5f; lu += 3.2f)
+        g.light(lu, barEnd * 0.5f, H, 0.5f, 0.5f);
+
+    // --- The game room: through a wide opening, the pool table under its lamp, the dart board.
+    g.wall(g.shell, true, barEnd, barEnd + 0.15f, t, W - t, 0.0f, H, {{2.8f, W - 1.4f, 0.0f, 2.5f}}, f.darkWood, f.darkWood, false);
+    g.room(t, W - t, barEnd, backWall, 0.0f, H);
+    const float tu = W * 0.5f + 0.4f, tv = barEnd + (backWall - barEnd) * 0.5f; // the table's centre
+    poolTable(g, f, tu, tv);
+    g.spot(SpotKind::PoolTable, tu, tv, 0.0f, 2.2f, 0, 0.0f, 1.0f);
+    // A cue rack on the left wall, cues standing in it, a chalk cup.
+    g.box(g.inner, t, t + 0.06f, tv - 0.7f, tv + 0.7f, 0.6f, 0.68f, f.darkWood);
+    g.box(g.inner, t, t + 0.06f, tv - 0.7f, tv + 0.7f, 1.5f, 1.58f, f.darkWood);
+    for (int k = 0; k < 8; ++k) {
+        const float v = tv - 0.6f + float(k) * 0.17f;
+        g.box(g.inner, t + 0.08f, t + 0.1f, v - 0.008f, v + 0.008f, 0.08f, 1.55f, f.wood);       // shaft
+        g.box(g.inner, t + 0.076f, t + 0.104f, v - 0.013f, v + 0.013f, 0.08f, 0.55f, f.darkWood); // butt
+    }
+    // The dart board on the right wall, its cabinet doors open, a rubber mat and the oche (7' 9.25").
+    const float dv = barEnd + 1.6f;
+    g.box(g.inner, W - t - 0.05f, W - t, dv - 0.42f, dv + 0.42f, 1.31f, 2.15f, f.darkWood);
+    g.box(g.inner, W - t - 0.09f, W - t - 0.05f, dv - 0.23f, dv + 0.23f, 1.5f, 1.96f, {-1, {0.1f, 0.09f, 0.08f}, Material::Interior});
+    g.box(g.inner, W - t - 0.095f, W - t - 0.09f, dv - 0.17f, dv + 0.17f, 1.56f, 1.9f, {-1, {0.85f, 0.8f, 0.65f}, Material::Interior});
+    g.box(g.inner, W - t - 0.1f, W - t - 0.095f, dv - 0.02f, dv + 0.02f, 1.71f, 1.75f, {-1, {0.75f, 0.08f, 0.06f}, Material::Interior});
+    g.box(g.inner, W - t - 2.6f, W - t, dv - 0.45f, dv + 0.45f, 0.02f, 0.03f, {-1, {0.08f, 0.08f, 0.08f}, Material::Plain});
+    g.box(g.inner, W - t - 2.37f - 0.05f, W - t - 2.37f, dv - 0.35f, dv + 0.35f, 0.03f, 0.05f, f.chrome);
+    g.spot(SpotKind::Dartboard, W - t - 0.095f - 2.37f, dv, 0.0f, 1.2f, 0, 1.0f, 0.0f); // at the oche, facing the board
+    g.box(g.inner, W - t - 0.03f, W - t, dv + 0.6f, dv + 1.2f, 1.2f, 2.0f, {-1, {0.1f, 0.1f, 0.12f}, Material::Interior}); // chalk scoreboard
+    for (float lu = 2.0f; lu < W - 1.0f; lu += 4.0f)
+        g.light(lu, barEnd + 0.8f, H, 0.4f, 0.4f);
+
+    // --- Back: washrooms and the alley door.
+    g.wall(g.shell, true, backWall, backWall + 0.15f, t, W - t, 0.0f, H, {{1.2f, 2.1f, 0.0f, 2.1f}, {W - 2.3f, W - 1.3f, 0.0f, 2.1f}},
+           f.darkWood, f.plaster, false);
+    g.door(true, 1.2f, backWall + 0.075f, 0.0f, 0.9f, 2.05f, 1.0f, DoorSpec::Lock::Always, {-1, {0.25f, 0.16f, 0.1f}, Material::Plain});
+    g.door(true, W - 2.3f, backWall + 0.075f, 0.0f, 1.0f, 2.05f, 1.0f, DoorSpec::Lock::Never, {-1, {0.25f, 0.16f, 0.1f}, Material::Plain});
+    g.room(t, W - t, backWall, D - t, 0.0f, H);
+    g.light(W * 0.5f, (backWall + D) * 0.5f, H, 0.8f, 0.3f);
+    for (int k = 0; k < 4; ++k)
+        g.fit(FurnitureId::CardboardBox, 1.0f + float(k % 2) * 0.6f, D - 0.8f - float(k / 2) * 0.55f, 0.0f, 0, 1); // empties
+
+    // Staff: the bartender (guards the till), a regular on a stool, the pool hustler by the table,
+    // a darts player at the oche.
+    g.staff(cu0 - 0.6f, regV + 0.6f, 0.0f, 1, 0, 11, 0);
+    g.staff(cu1 + 0.55f, b0 + 2.1f, 0.0f, -1, 0, 6);
+    g.staff(tu - 1.15f, tv + 0.4f, 0.0f, 1, 0, 17);
+    g.staff(W - t - 2.6f, dv + 0.6f, 0.0f, 1, 0, 9);
+
+    g.d.entrance = g.P(doorU + doorW * 0.5f, -2.2f, 0.0f);
+    g.d.entranceYaw = g.yawFacing(0, 1);
+    g.d.inside = g.P(doorU + doorW * 0.5f, 1.4f, 0.0f);
+    g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, H + 1.4f, brick);
+}
+
 void registerPlaceSurfaces(redline::TextureLibrary& lib)
 {
     auto add = [&](const char* name, float tileMetres, glm::vec3 flat, float flatRough) {
@@ -1792,6 +2041,7 @@ PlaceDesign designPlace(const World& world, const PlaceSite& site)
     case PlaceId::MillAveTwoFlat: designTwoFlat(g, f, seed); break;
     case PlaceId::LorranceBungalow: designBungalow(g, f, seed); break;
     case PlaceId::PoliceHQ: designPoliceHQ(g, f, seed); break;
+    case PlaceId::PackersTavern: designPackersTavern(g, f, seed); break;
     default: break;
     }
     d.shell = std::move(g.shell.data());

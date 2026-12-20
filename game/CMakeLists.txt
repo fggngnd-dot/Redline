@@ -457,6 +457,12 @@ add_library(RedlineGame STATIC
     src/dice/DiceView.cpp
     src/activities/PoolPhysics.cpp
     src/activities/EightBall.cpp
+    src/activities/Pool.cpp
+    src/activities/PoolView.cpp
+    src/activities/PoolAudio.cpp
+    src/activities/Darts.cpp
+    src/activities/BarDarts.cpp
+    src/activities/DartsView.cpp
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp
     src/dice/DicePhysics.h

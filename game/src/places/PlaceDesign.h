@@ -57,6 +57,8 @@ enum class SpotKind {
     GarageBay,   // a car parked here (inside the garage / on the pad) is kept
     Decorate,    // furniture mode for a home you own
     RadioRack,   // the police radio's equipment: rip it out and dispatch goes off the air
+    PoolTable,   // a pool table's centre on the floor, facing along its length (activities/Pool.h)
+    Dartboard,   // the oche in front of a dart board, facing it
 };
 
 struct Spot {

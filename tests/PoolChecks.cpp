@@ -9,6 +9,7 @@
 //   * A break spreads the rack; the rules pick groups, call fouls, give ball in hand.
 //   * Two computer players finish games, the hustler beats the drunk.
 
+#include "activities/Darts.h"
 #include "activities/EightBall.h"
 #include "activities/PoolPhysics.h"
 
@@ -234,6 +235,64 @@ int main()
         check(!stuck, "every game finishes", games);
         check(hustler >= 4, "the hustler (skill 0.95) beats the drunk (0.2) most games", hustler);
         std::printf("      %d shots over %d games\n", shots, games);
+    }
+    std::printf("Darts\n");
+    {
+        check(scoreAt(aimPoint(20, 3)).name() == "T20", "the treble 20's middle scores T20", scoreAt(aimPoint(20, 3)).score());
+        check(scoreAt(aimPoint(16, 2)).name() == "D16", "the double 16's middle scores D16", scoreAt(aimPoint(16, 2)).score());
+        check(scoreAt({0.0f, 0.0f}).name() == "Bull" && scoreAt({0.01f, 0.0f}).name() == "25", "the bull and the outer bull");
+        check(scoreAt({0.0f, 0.2f}).number == 0, "off the wire: a miss");
+        // 20 at the top, 6 at 3 o'clock, 3 at the bottom, 11 at 9 o'clock.
+        const bool round = scoreAt({0.0f, 0.06f}).number == 20 && scoreAt({0.06f, 0.0f}).number == 6 &&
+                           scoreAt({0.0f, -0.06f}).number == 3 && scoreAt({-0.06f, 0.0f}).number == 11;
+        check(round, "the numbers go round as on a real board");
+        DartsGame g;
+        g.start(0);
+        g.throwDart({20, 3});
+        g.throwDart({20, 3});
+        g.throwDart({20, 3}); // 180 -> 121
+        check(g.remaining(0) == 121 && g.turn() == 1, "a 180 leaves 121 and it's the other player's throw", g.remaining(0));
+        g.throwDart({19, 1});
+        g.throwDart({19, 1});
+        g.throwDart({19, 1});
+        g.throwDart({20, 3});
+        g.throwDart({20, 3}); // 1 left: bust, back to 121
+        check(g.remaining(0) == 121 && g.turn() == 1, "leaving 1 is a bust: the visit doesn't count", g.remaining(0));
+        DartsGame f;
+        f.start(0);
+        for (int k = 0; k < 4; ++k) { // 301 - 4x60 = 61, then player 1 throws 3 misses each time
+            f.throwDart({20, 3});
+            f.throwDart({0, 0});
+            f.throwDart({0, 0});
+            f.throwDart({0, 0});
+            f.throwDart({0, 0});
+            f.throwDart({0, 0});
+        }
+        f.throwDart({20, 2}); // 61 - 40 = 21: not out yet
+        f.throwDart({1, 1});  // 20
+        const std::string last = f.throwDart({10, 2});
+        check(f.over() && f.winner() == 0, "checking out on a double wins: " + last);
+        // Computer players: a county player (9 mm) beats a pub thrower (25 mm) over a few legs.
+        int good = 0, visitsGood = 0;
+        for (int leg = 0; leg < 10; ++leg) {
+            DartsGame d;
+            d.start(leg % 2);
+            uint32_t seed = 1000u + uint32_t(leg) * 77u;
+            int visits = 0;
+            while (!d.over() && visits < 400) {
+                DartHit target;
+                const glm::vec2 aim = DartsGame::plan(d.remaining(d.turn()), d.dartInVisit(), target);
+                const float scatter = d.turn() == 0 ? 0.009f : 0.025f;
+                const int who = d.turn();
+                d.throwDart(scoreAt(DartsGame::scatterThrow(aim, scatter, seed++)));
+                if (who == 0 && d.turn() != 0)
+                    ++visits;
+            }
+            good += d.winner() == 0;
+            visitsGood += visits;
+        }
+        check(good >= 7, "the county player wins most legs of 301", good);
+        check(visitsGood / 10 <= 9, "and takes about 5-9 visits a leg", visitsGood / 10.0);
     }
     if (g_failures) {
         std::printf("\n%d pool check(s) failed\n", g_failures);

@@ -6,7 +6,8 @@ only the police radio voices are text-to-speech). The recordings come from
 commercial use, with credit). Never NC. They were cut, levelled and looped by
 `tools/sounds/build_sounds.py` from the Freesound high-quality previews.
 The street dice sounds are the exception: they come from two CC0 packs (the last rows) and are
-cut by `tools/sounds/build_dice_sounds.py`.
+cut by `tools/sounds/build_dice_sounds.py`; the bar pool sounds (pool/*) are cut from CC0 Freesound recordings
+by `tools/sounds/build_pool_sounds.py`.
 
 The score (`score/`) is the exception to the table below: real orchestral and drum
 recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
@@ -305,6 +306,16 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | phone/vibrate | [phone vibrate.wav](https://freesound.org/people/lartti/sounds/529979/) | lartti | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/click | [Pool balls.wav](https://freesound.org/people/bsumusictech/sounds/62331/) | bsumusictech | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/click | [billiard ball clack](https://freesound.org/people/Za-Games/sounds/539854/) | Za-Games | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/click | [Pool_Table_Ball_Hit.WAV](https://freesound.org/people/AmberdeMeillon/sounds/443067/) | AmberdeMeillon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cue | [pool-ball-strike.wav](https://freesound.org/people/mccarthy@bedmas.com/sounds/42365/) | mccarthy@bedmas.com | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cushion | [pool-ball-bounce-off-rail.wav](https://freesound.org/people/mccarthy@bedmas.com/sounds/42364/) | mccarthy@bedmas.com | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/pocket | [B_1 pool ball falling.wav](https://freesound.org/people/Yarmonics/sounds/441857/) | Yarmonics | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/pocket | [Pool_Table_Ball_Hit_Sink.WAV](https://freesound.org/people/AmberdeMeillon/sounds/443066/) | AmberdeMeillon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/break | [pool_break.wav](https://freesound.org/people/reg7783/sounds/204187/) | reg7783 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/dart | [dart hits.wav](https://freesound.org/people/bsumusictech/sounds/62455/) | bsumusictech | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/dart | [Darts.wav](https://freesound.org/people/aidansamuel/sounds/540132/) | aidansamuel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_heavy | [AMB_M_City_Rain_Heavy.wav](https://freesound.org/people/conleec/sounds/171981/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_leaves | [Rain on leaves.m4a](https://freesound.org/people/Damascus8/sounds/671244/) | Damascus8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
