@@ -376,6 +376,8 @@ add_library(RedlineGame STATIC
     src/roads/RoadNetwork.h
     src/roads/RoadPlan.cpp
     src/map/MapUi.cpp
+    src/hud/DeathScreen.cpp
+    src/hud/DeathScreen.h
     src/hud/Hud.cpp
     src/hud/Popups.cpp
     src/hud/Popups.h

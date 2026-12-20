@@ -113,6 +113,8 @@ jobs:
             @{ name = "teo-phone-photo"; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)
             @{ name = "cooling-tower-collapse"; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" }, # a Kaskaw Point cooling tower coming down (baked hero collapse)
             @{ name = "hud-popups-landing"; args = "--textures 512 --drive 0 --waypoint 1300 -800 --popup-demo 6" }, # HUD H1: vehicle card, satnav turn, location pills, toasts, and the hard-landing frame (fringe + flash in the tonemap)
+            @{ name = "hud-pause-backdrop"; args = "--textures 512 --menu pause" }, # HUD H2: pause menu over the live world, blurred by the tonemap backdrop
+            @{ name = "hud-death"; args = "--textures 512 --die-at 1" }, # HUD H2: the death screen's low side camera as the colour drains (FLATLINED lands later)
             @{ name = "el-span-down"; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" } # M7: an El bent knocked out, the spans either side lying across the street
           )
           $failed = @()

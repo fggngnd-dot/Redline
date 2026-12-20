@@ -78,6 +78,11 @@ FONTS = [
     ("barlow", "Barlow-SemiBold.ttf", "Barlow", "Jeremy Tribby"),
     ("atkinsonhyperlegible", "AtkinsonHyperlegible-Regular.ttf", "Atkinson Hyperlegible", "Braille Institute"),
 ]
+# Display faces under the Apache License 2.0 (google/fonts "apache/" folder): the
+# death screen's brush lettering. The licence file travels with the font.
+APACHE_FONTS = [
+    ("permanentmarker", "PermanentMarker-Regular.ttf", "Permanent Marker", "Font Diner"),
+]
 MODELS = [
     "fire_hydrant", "street_lamp_01", "street_lamp_02", "metal_trash_can", "utility_box_01",
     "concrete_road_barrier", "modular_fire_escape", "exterior_aircon_unit", "water_manhole_cover",
@@ -177,6 +182,13 @@ for folder, file, family, author in FONTS:
         lines.append(f"fonts/{folder}/{name} {hashlib.sha256(data).hexdigest()} {len(data)} {url}")
         total += len(data)
     credits.append(f"| Font | {family} by {author} | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |")
+for folder, file, family, author in APACHE_FONTS:
+    for name in (file, "LICENSE.txt"):
+        url = f"https://raw.githubusercontent.com/google/fonts/{GOOGLE_FONTS_PIN}/apache/{folder}/{name}"
+        data = fetch(url)
+        lines.append(f"fonts/{folder}/{name} {hashlib.sha256(data).hexdigest()} {len(data)} {url}")
+        total += len(data)
+    credits.append(f"| Font | {family} by {author} | [Google Fonts](https://fonts.google.com) | Apache License 2.0 |")
 credits.append("| Character body | MakeHuman base mesh hm08, default skeleton and weights, male and female targets | "
                "[MakeHuman](http://www.makehumancommunity.org) | CC0 (assets released Sept 2020) |")
 

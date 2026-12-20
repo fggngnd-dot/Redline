@@ -56,6 +56,7 @@ FrontEnd::FrontEnd(redline::Window& window, redline::audio::AudioDevice& audio, 
     };
     m_pauseEntries = {
         {"RESUME", "", true, [this] { go(Screen::Playing); }},
+        {"MAP", "", true, [this] { m_openMap = true; go(Screen::Playing); }},
         {"JOBS", "PHONE", true, [this] { openJobs(); }},
         {"SAVE GAME", "", true, [this] { openSaves(true); }},
         {"LOAD GAME", "", true, [this] { openSaves(false); }},
@@ -267,6 +268,10 @@ void FrontEnd::loadFonts(redline::Renderer& renderer)
     if (body != theme::kTextFont)
         redline::log::warn("Menu text font missing: using the title font for everything");
     m_readableBaked = readable == theme::kReadableFont;
+    // The death screen's brush lettering (hud/DeathScreen.h), capitals only.
+    if (m_readableBaked && m_canvas.addFont(redline::assetPath("fonts/permanentmarker/PermanentMarker-Regular.ttf"),
+                                            {theme::kBrushSize}, theme::kBrushLetters) != theme::kBrushFont)
+        redline::log::warn("Brush font missing (configure again to download it): the death screen falls back to the title font");
     m_fontsReady = true;
     renderer.setOverlayImage(m_canvas.imageWidth(), m_canvas.imageHeight(), m_canvas.image());
 }
@@ -788,6 +793,13 @@ void FrontEnd::debugShow(const std::string& menu, int settingsTab, int row, floa
 
 void FrontEnd::update(float dt)
 {
+    // The world behind the in-game menus blurs in quickly and clears more slowly.
+    const bool overGame = m_inGame && m_screen != Screen::Playing && m_screen != Screen::Intro && m_screen != Screen::Title &&
+                          m_screen != Screen::MainMenu;
+    if (overGame)
+        m_backdrop = m_settings.reduceMotion ? 1.0f : std::min(1.0f, m_backdrop + dt / 0.25f);
+    else
+        m_backdrop = m_settings.reduceMotion ? 0.0f : std::max(0.0f, m_backdrop - dt / 0.5f);
     m_clock += dt;
     m_time += dt;
     if (m_frozenTime >= 0.0f && m_screen == Screen::Intro)
@@ -1394,21 +1406,90 @@ void FrontEnd::drawConfirm(redline::OverlayCanvas& c, glm::vec2 size, float s)
     }
 }
 
+namespace {
+// Small line icons for the pause menu's entries (drawn from shapes).
+void pauseIcon(redline::OverlayCanvas& c, const std::string& label, glm::vec2 m, float r, Rgba col)
+{
+    const float w = r * 0.2f;
+    if (label == "RESUME") {
+        c.triangle(m + glm::vec2(-r * 0.6f, -r * 0.8f), m + glm::vec2(r * 0.8f, 0.0f), m + glm::vec2(-r * 0.6f, r * 0.8f), col);
+    } else if (label == "MAP") { // a folded map
+        const glm::vec2 p[4] = {m + glm::vec2(-r, -r * 0.7f), m + glm::vec2(-r * 0.33f, -r * 0.9f), m + glm::vec2(r * 0.33f, -r * 0.7f),
+                                m + glm::vec2(r, -r * 0.9f)};
+        for (int i = 0; i < 4; ++i)
+            c.line(p[i], p[i] + glm::vec2(0.0f, r * 1.6f), w, col);
+        for (int i = 0; i < 3; ++i) {
+            c.line(p[i], p[i + 1], w, col);
+            c.line(p[i] + glm::vec2(0.0f, r * 1.6f), p[i + 1] + glm::vec2(0.0f, r * 1.6f), w, col);
+        }
+    } else if (label == "JOBS") { // a phone
+        c.frame(m + glm::vec2(-r * 0.5f, -r), {r, r * 2.0f}, w, col);
+        c.rect(m + glm::vec2(-r * 0.15f, r * 0.62f), {r * 0.3f, w}, col);
+    } else if (label == "SAVE GAME" || label == "LOAD GAME") { // a disk with an arrow
+        c.frame(m + glm::vec2(-r * 0.85f, -r * 0.85f), {r * 1.7f, r * 1.7f}, w, col);
+        c.rect(m + glm::vec2(-r * 0.45f, -r * 0.85f), {r * 0.9f, r * 0.55f}, col);
+        const float dir = label == "SAVE GAME" ? 1.0f : -1.0f;
+        c.triangle(m + glm::vec2(-r * 0.4f, r * 0.15f * dir), m + glm::vec2(r * 0.4f, r * 0.15f * dir), m + glm::vec2(0.0f, r * 0.6f * dir), col);
+    } else if (label == "SETTINGS") { // a cog
+        c.ring(m, r * 0.55f, w * 1.4f, col);
+        for (int i = 0; i < 8; ++i) {
+            const float a = float(i) * 0.7853982f;
+            const glm::vec2 d(std::cos(a), std::sin(a));
+            c.line(m + d * r * 0.62f, m + d * r * 0.98f, w * 1.6f, col);
+        }
+    } else if (label == "CONTROLS") { // a pad
+        c.frame(m + glm::vec2(-r, -r * 0.5f), {r * 2.0f, r * 1.1f}, w, col);
+        c.rect(m + glm::vec2(-r * 0.7f, -r * 0.08f), {r * 0.5f, w}, col);
+        c.rect(m + glm::vec2(-r * 0.54f, -r * 0.25f), {w, r * 0.5f}, col);
+        c.disc(m + glm::vec2(r * 0.5f, -r * 0.1f), w * 0.9f, col);
+        c.disc(m + glm::vec2(r * 0.25f, r * 0.15f), w * 0.9f, col);
+    } else if (label == "ACCESSIBILITY") { // a figure in a circle
+        c.ring(m, r * 0.95f, w, col);
+        c.disc(m + glm::vec2(0.0f, -r * 0.45f), w * 1.2f, col);
+        c.line(m + glm::vec2(-r * 0.5f, -r * 0.15f), m + glm::vec2(r * 0.5f, -r * 0.15f), w, col);
+        c.line(m + glm::vec2(0.0f, -r * 0.15f), m + glm::vec2(0.0f, r * 0.2f), w, col);
+        c.line(m + glm::vec2(0.0f, r * 0.2f), m + glm::vec2(-r * 0.3f, r * 0.62f), w, col);
+        c.line(m + glm::vec2(0.0f, r * 0.2f), m + glm::vec2(r * 0.3f, r * 0.62f), w, col);
+    } else { // quit: a door with an arrow out
+        c.frame(m + glm::vec2(-r * 0.9f, -r), {r * 1.1f, r * 2.0f}, w, col);
+        c.line(m + glm::vec2(-r * 0.1f, 0.0f), m + glm::vec2(r, 0.0f), w, col);
+        c.triangle(m + glm::vec2(r * 1.05f, 0.0f), m + glm::vec2(r * 0.6f, -r * 0.35f), m + glm::vec2(r * 0.6f, r * 0.35f), col);
+    }
+}
+} // namespace
+
 void FrontEnd::drawPause(redline::OverlayCanvas& c, glm::vec2 size, float s)
 {
-    c.rect({0, 0}, size, Rgba::black(m_settings.highContrast ? 0.75f : 0.35f));
+    // Over the live world, heavily blurred (the renderer's backdrop): only a light shade here.
+    c.rect({0, 0}, size, Rgba::black(m_settings.highContrast ? 0.7f : 0.18f));
     drawBackdropShade(c, size, s);
+    // The wordmark top left, then where you are.
+    LogoStyle ls;
+    ls.height = 46.0f * s;
+    ls.position = {120.0f * s, 96.0f * s};
+    ls.tagline = false;
+    drawLogo(c, ls);
     c.setFont(theme::kTitleFont);
-    c.shadowedText("PAUSED", {120.0f * s, 200.0f * s}, 96.0f * s, theme::text());
-    c.rect({124.0f * s, 222.0f * s}, {110.0f * s, 6.0f * s}, theme::red());
+    c.shadowedText("PAUSED", {122.0f * s, 214.0f * s}, 40.0f * s, theme::text(0.92f));
     if (!m_location.empty()) {
         c.setFont(textFont());
         std::string up = m_location;
         for (char& ch : up)
             ch = char(std::toupper(static_cast<unsigned char>(ch)));
-        c.shadowedText(up, {124.0f * s, 268.0f * s}, 22.0f * s, theme::text(0.85f));
+        c.shadowedText(up, {124.0f * s, 250.0f * s}, 20.0f * s, theme::text(0.8f));
     }
     drawMenu(c, size, s, m_pauseEntries, m_pauseSel, {150.0f * s, 400.0f * s}, 44.0f * s);
+    // An icon by each entry, in the margin left of the text.
+    {
+        const float rowH = 44.0f * s * 1.38f;
+        for (size_t i = 0; i < m_pauseEntries.size(); ++i) {
+            // Slides in with its entry (drawMenu's stagger).
+            const float stagger = m_settings.reduceMotion ? 1.0f : ease((m_time - float(i) * 0.05f) / 0.4f);
+            const glm::vec2 ic(94.0f * s - (1.0f - stagger) * 60.0f * s, 400.0f * s + float(i) * rowH - 16.0f * s);
+            const Rgba col = (i == m_pauseSel ? theme::text() : theme::text(0.55f)).withAlpha(stagger);
+            pauseIcon(c, m_pauseEntries[i].label, ic, 11.0f * s, col);
+        }
+    }
     // Mouse.
     const float rowH = 44.0f * s * 1.38f;
     for (size_t i = 0; i < m_pauseEntries.size(); ++i) {

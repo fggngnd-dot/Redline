@@ -482,6 +482,8 @@ std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const
 void ServiceView::message(const std::string& text, float time)
 {
     if (text == "BUSTED" || text == "WASTED") {
+        if (!banners)
+            return;
         m_banner = text;
         m_bannerTime = time;
         return;

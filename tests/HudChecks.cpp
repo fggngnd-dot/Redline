@@ -21,6 +21,7 @@
 #include "World.h"
 #include "WorldMeshes.h"
 #include "camera/CameraHandoff.h"
+#include "hud/DeathScreen.h"
 #include "hud/HudLogic.h"
 #include "hud/Popups.h"
 #include "hud/ScreenMoments.h"
@@ -384,6 +385,46 @@ int main()
         check(c.showing().size() == 3 && !horn, "three lines at most; a sound caption gives way to speech", double(c.showing().size()));
         const auto rows = Captions::wrap("one two three four five six", 9.0f, [](const std::string& r) { return float(r.size()); });
         check(rows.size() == 4 && rows[0] == "one two" && rows[2] == "four five", "long lines wrap by width", double(rows.size()));
+    }
+
+
+    std::printf("Death screen\n");
+    {
+        DeathScreen d;
+        const glm::vec3 body(10.0f, 0.9f, 20.0f);
+        d.begin(DeathScreen::Kind::Death, body, body + glm::vec3(0.4f, 0.8f, 3.3f), {0.0f, -0.2f, -1.0f}, nullptr);
+        check(d.active() && std::abs(d.timeScale() - 0.25f) < 1e-4f, "the world drops to a quarter speed on the cut", d.timeScale());
+        const auto low = d.camera(body);
+        check(low.position.y < body.y + 0.6f && glm::distance(glm::vec2(low.position.x, low.position.z), glm::vec2(body.x, body.z)) > 2.5f,
+              "the cut is a low side angle, a few metres off", low.position.y);
+        redline::ScreenEffects red;
+        d.step(0.1f);
+        d.screenEffects(red, false);
+        check(red.tintAmount > 0.7f && red.tint.g < 0.4f && red.tint.r > 0.9f, "the first moment is flooded deep red", red.tintAmount);
+        d.step(1.0f); // 1.1 s
+        redline::ScreenEffects grey;
+        d.screenEffects(grey, false);
+        check(grey.desaturate > 0.6f && grey.tintAmount < 0.2f, "then drains to near grey", grey.desaturate);
+        check(d.wordIn() == 0.0f, "no word yet at 1.1 s", d.wordIn());
+        d.step(0.8f); // 1.9 s
+        const auto wide = d.camera(body);
+        check(wide.position.y > body.y + 3.0f && glm::distance(wide.position, body) > 7.0f, "cut to the wide at 1.8 s", glm::distance(wide.position, body));
+        check(d.wordIn() > 0.0f, "the word lands", d.wordIn());
+        d.step(1.0f);
+        check(std::abs(d.timeScale() - 1.0f) < 1e-3f, "the world is back to full speed behind the word", d.timeScale());
+        check(std::string(DeathScreen::word(DeathScreen::Kind::Death)) == "FLATLINED" &&
+              std::string(DeathScreen::word(DeathScreen::Kind::Arrest)) == "CUFFED", "our own words", 0.0);
+        DeathScreen a;
+        a.begin(DeathScreen::Kind::Arrest, body, body + glm::vec3(0, 2, 4), {0, 0, -1}, nullptr);
+        check(a.timeScale() == 1.0f, "an arrest has no slow motion", a.timeScale());
+        a.step(1.3f);
+        check(a.wordIn() > 0.9f, "...and its word lands sooner", a.wordIn());
+        DeathScreen calm;
+        calm.begin(DeathScreen::Kind::Death, body, body + glm::vec3(0, 2, 4), {0, 0, -1}, nullptr);
+        calm.step(0.05f);
+        redline::ScreenEffects rm;
+        calm.screenEffects(rm, true);
+        check(rm.fringe == 0.0f, "Reduce motion: no fringing on the cut", rm.fringe);
     }
 
     std::printf("Pausing the game pauses its sounds:\n");

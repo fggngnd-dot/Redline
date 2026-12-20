@@ -64,6 +64,7 @@
 #include "Cars.h"
 #include "ChaseCamera.h"
 #include "camera/CameraHandoff.h"
+#include "hud/DeathScreen.h"
 #include "hud/Popups.h"
 #include "hud/ScreenMoments.h"
 #include "water/BoatAudio.h"
@@ -513,6 +514,7 @@ bool writeRadioDemo(const std::string& path)
 //   --waypoint X Z             start with a waypoint here (world metres)
 //   --popup-demo F             at frame F: pop-up samples (a workout toast with its ring, a hunger toast,
 //                              "Engine damaged") and a hard-landing flash (hud/Popups.h, hud/ScreenMoments.h)
+//   --die-at F                 at frame F Teo's health runs out: the death screen (hud/DeathScreen.h)
 //   --hud-demo                 the HUD's test pattern: police glow behind you, a caller to your right,
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
@@ -520,6 +522,7 @@ struct Options {
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
     bool hudDemo = false;
     long popupDemo = -1; // --popup-demo F
+    long dieAt = -1;     // --die-at F
     bool minimap3d = false;
     bool hasCamera = false;
     float cam[5] = {};
@@ -1054,6 +1057,8 @@ Options parseOptions(int argc, char** argv)
                 v = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--hud-demo")) {
             o.hudDemo = true;
+        } else if (!std::strcmp(argv[i], "--die-at") && i + 1 < argc) {
+            o.dieAt = std::atol(argv[++i]);
         } else if (!std::strcmp(argv[i], "--popup-demo") && i + 1 < argc) {
             o.popupDemo = std::atol(argv[++i]);
         } else if (!std::strcmp(argv[i], "--minimap-3d")) {
@@ -2294,6 +2299,7 @@ int run(int argc, char** argv)
     hookMissions();
     sandbox::ServiceView serviceView;
     serviceView.drawSubtitles = false; // (the shared subtitle stack has them)
+    serviceView.banners = false;       // (the death screen says it, in our own words)
     sandbox::city::CityView cityView;
     sandbox::dice::DiceView diceView;
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
@@ -2341,6 +2347,10 @@ int run(int argc, char** argv)
     footLanding.threshold = 9.0f; // about a 4 m drop (a jump off a wall doesn't flash)
     carLanding.threshold = 5.5f;  // about a 1.5 m drop off a crest
     bool landingInCar = false;
+    // Killed or arrested: the cut, the slow motion, the red and grey, our own word (hud/DeathScreen.h).
+    sandbox::hud::DeathScreen death;
+    death.loadFonts();
+    bool wasDown = false, wasCuffed = false;
     sandbox::CinematicCamera cinema; // cutscene and scripted shots (mission `shot` steps)
     sandbox::CameraTrauma trauma;    // shake from blasts, collapses, crashes (every camera)
     sandbox::ActionBeats beats;      // short cinematic angles on big moments
@@ -3868,8 +3878,8 @@ int run(int argc, char** argv)
         // closes it. (M also browses furniture while decorating a home.)
         {
             using redline::input::key;
-            const bool mapKey = frontEnd.playing() && window.rawPressed(key(redline::Key::M)) && !places->decorating() &&
-                                 !towerKeysTaken();
+            const bool mapKey = (frontEnd.playing() && window.rawPressed(key(redline::Key::M)) && !places->decorating() &&
+                                 !towerKeysTaken()) || frontEnd.takeOpenMap(); // (or MAP on the pause menu)
             if (mapUi->isOpen()) {
                 if (mapKey || window.rawPressed(key(redline::Key::Escape)) || !frontEnd.playing()) {
                     mapUi->close();
@@ -4853,6 +4863,9 @@ int run(int argc, char** argv)
         if (settings.aimSlowMotion && sim.combat().aiming() && !sim.playerCar())
             speed *= 0.4f;
         speed *= beats.timeScale(); // an action beat's moment of slow motion
+        speed *= death.timeScale(); // the death sequence's quarter speed
+        if (long(frame) == opt.dieAt)
+            sim.changeHealth(-1000.0f);
         if (!paused && !mapOpen) {
             const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
             sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
@@ -5116,6 +5129,26 @@ int run(int argc, char** argv)
         } else if (freeCamera || dashNow) {
             handoff.cancel();
         }
+        // Killed or arrested: start (or end) the death screen, and take the camera for it.
+        {
+            const bool down = sim.wasted(), cuffed = sim.busted();
+            const glm::vec3 pelvis = sim.playerBones()[redline::physics::Pelvis].at(sim.blend()).position;
+            if ((down && !wasDown) || (cuffed && !wasCuffed))
+                death.begin(down ? sandbox::hud::DeathScreen::Kind::Death : sandbox::hud::DeathScreen::Kind::Arrest, pelvis,
+                            playPos, playFwd, &sim.physics());
+            if (!down && !cuffed)
+                death.end();
+            wasDown = down;
+            wasCuffed = cuffed;
+        }
+        const bool deathCam = death.active() && !freeCamera && !dashNow;
+        if (deathCam) {
+            const sandbox::cam::CameraPose p = death.camera(sim.playerBones()[redline::physics::Pelvis].at(sim.blend()).position);
+            playPos = p.position;
+            playFwd = p.forward;
+            handFov = p.fov;
+            handoff.cancel();
+        }
         // Cutscenes and scripted shots: the virtual camera operator takes over (and hands back).
         {
             // Action beats, unless something else has the camera or the moment is wrong.
@@ -5324,7 +5357,7 @@ int run(int argc, char** argv)
             : dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
             : freeCamera
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
-            : handing ? redline::CameraView{glm::lookAt(playPos, playPos + playFwd, glm::vec3(0, 1, 0)),
+            : (handing || deathCam) ? redline::CameraView{glm::lookAt(playPos, playPos + playFwd, glm::vec3(0, 1, 0)),
                                             glm::perspective(glm::radians(handFov), aspect, follow.nearPlane, follow.farPlane), playPos}
             : chasing ? redline::CameraView{chase.view(), chase.projection(aspect), chase.position()}
                       : redline::CameraView{follow.view(), follow.projection(aspect), follow.position()};
@@ -6148,7 +6181,8 @@ int run(int argc, char** argv)
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
-        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
+        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow ||
+                             death.hidesHud();
         // The cast's lines: out loud, in order (made ahead of time as a mission starts).
         {
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
@@ -6279,6 +6313,7 @@ int run(int argc, char** argv)
             popupsClock = realTime;
             popups.step(frontEnd.playing() ? popupDt : 0.0f);
             moments.step(paused ? 0.0f : popupDt);
+            death.step(paused ? 0.0f : popupDt);
             const bool popupsHidden = (flying && !shotCam) || warming || hideHud || dashNow || mapUi->isOpen() ||
                                       (missions && missions->letterbox() > 0.05f);
             mapUi->locationTab = false; // the pills say it now
@@ -6394,6 +6429,14 @@ int run(int argc, char** argv)
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
         if (!((flying && !shotCam) || warming || titleShot))
             moments.apply(renderer.screenEffects, settings.reduceMotion);
+        if (!((flying && !shotCam) || warming || titleShot))
+            death.screenEffects(renderer.screenEffects, settings.reduceMotion);
+        // The world behind the pause menu and its screens: heavily blurred, with a little colour fringing.
+        if (const float bd = frontEnd.backdrop(); bd > 0.0f && !titleShot) {
+            renderer.screenEffects.backdrop = std::max(renderer.screenEffects.backdrop, bd);
+            if (!settings.reduceMotion)
+                renderer.screenEffects.fringe = std::max(renderer.screenEffects.fringe, 0.12f * bd);
+        }
         if (phoneCamNow) {
             // The camera's filter, live: what you see is what the photo gets.
             const auto& fl = sandbox::phone::photoFilters()[size_t(
@@ -6539,6 +6582,8 @@ int run(int argc, char** argv)
             missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,
                              (flying && !shotCam) || warming || !frontEnd.playing() || titleShot);
         }
+        if (!warming && frontEnd.playing())
+            death.draw(renderer, size, settings.reduceMotion);
         fightView.drawCurtain(sim, renderer, size, "SPACE");
         frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;
