@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <glm/glm.hpp>
 #include <thread>
 
@@ -230,6 +231,167 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
         });
     for (std::thread& t : pool)
         t.join();
+    carveGullies();
+}
+
+void Island::carveGullies()
+{
+    // Water running off the slopes gathers in the hollows and cuts them down:
+    // rills, then gullies and ravines where enough hillside drains through
+    // (stream power: cut ~ sqrt(area drained) x slope). The water is routed
+    // over the ground plus a little micro-relief (the bumps and swales a real
+    // slope has, which the 8 m grid can't hold) and shared between all the
+    // lower neighbours by steepness (multiple flow directions), so it only
+    // gathers where the slope folds into a hollow; an even slope just sheds
+    // it. The area draining through each point is summed from the top down.
+    // The cut fades out on the flats below (where the water spreads and drops
+    // its load), at the towns' level ground, the water's edge and high rock.
+    if (std::getenv("REDLINE_NO_GULLIES"))
+        return; // for comparing (debugging)
+    const int n = m_n;
+    const size_t cells = size_t(n) * size_t(n);
+    const int dx[8] = {1, -1, 0, 0, 1, 1, -1, -1}, dz[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+    const float dist[8] = {kCell, kCell, kCell, kCell, kCell * 1.41421f, kCell * 1.41421f, kCell * 1.41421f, kCell * 1.41421f};
+    const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 16u);
+    auto parallelRows = [&](const auto& body) {
+        std::vector<std::thread> pool;
+        for (unsigned t = 0; t < threads; ++t)
+            pool.emplace_back([&, t] {
+                for (int z = 1 + int(t); z < n - 1; z += int(threads))
+                    body(z);
+            });
+        for (std::thread& t : pool)
+            t.join();
+    };
+    // The routing surface: the ground plus ~1.5 m of swales and spurs.
+    std::vector<float> rh(cells, 0.0f);
+    parallelRows([&](int z) {
+        for (int x = 0; x < n; ++x) {
+            const size_t i = size_t(z) * size_t(n) + size_t(x);
+            const glm::vec2 p = m_origin + glm::vec2(float(x), float(z)) * kCell;
+            rh[i] = m_heights[i] + 1.6f * (fbm(p / 140.0f, 977u, 3) - 0.5f);
+        }
+    });
+    // Land points from the top down.
+    std::vector<int32_t> order;
+    order.reserve(cells / 2);
+    for (int z = 1; z < n - 1; ++z)
+        for (int x = 1; x < n - 1; ++x) {
+            const size_t i = size_t(z) * size_t(n) + size_t(x);
+            if (m_heights[i] > kWaterLevel + 1.0f)
+                order.push_back(int32_t(i));
+        }
+    std::sort(order.begin(), order.end(), [&](int32_t a, int32_t b) { return rh[size_t(a)] > rh[size_t(b)]; });
+    std::vector<float> area(cells, 1.0f), drop(cells, 0.0f);
+    std::vector<int32_t> down(cells, -1);
+    for (const int32_t i : order) {
+        const int z = i / n, x = i % n;
+        float w[8], total = 0.0f, best = 0.0f;
+        for (int k = 0; k < 8; ++k) {
+            const size_t j = size_t(z + dz[k]) * size_t(n) + size_t(x + dx[k]);
+            const float s = (rh[size_t(i)] - rh[j]) / dist[k];
+            w[k] = s > 0.0f ? s * s * s * s : 0.0f; // steeper takes more, sharply (p = 4)
+            total += w[k];
+            if (s > best) {
+                best = s;
+                down[size_t(i)] = int32_t(j);
+            }
+        }
+        drop[size_t(i)] = best;
+        if (total <= 0.0f)
+            continue;
+        const float a = area[size_t(i)];
+        for (int k = 0; k < 8; ++k)
+            if (w[k] > 0.0f)
+                area[size_t(z + dz[k]) * size_t(n) + size_t(x + dx[k])] += a * w[k] / total;
+    }
+    std::vector<float>().swap(rh);
+    // The cut at each point, then softened a little so the channels have sloping sides.
+    std::vector<float> cut(cells, 0.0f);
+    {
+        std::vector<std::thread> pool;
+        for (unsigned t = 0; t < threads; ++t)
+            pool.emplace_back([&, t] {
+                for (int z = 1 + int(t); z < n - 1; z += int(threads))
+                    for (int x = 1; x < n - 1; ++x) {
+                        const size_t i = size_t(z) * size_t(n) + size_t(x);
+                        const float a = area[i];
+                        if (a < 40.0f || down[i] < 0) // under ~2500 m2 drained: sheet wash, no channel
+                            continue;
+                        const float slope = drop[i];
+                        if (slope < 0.04f)
+                            continue;
+                        // Only where the water converges (a channel: more drains through
+                        // here than round about), not the even sheet off a plain slope.
+                        float around = 0.0f;
+                        for (int k = 0; k < 8; ++k)
+                            around += area[size_t(z + dz[k]) * size_t(n) + size_t(x + dx[k])];
+                        const float converge = std::clamp((a / (around / 8.0f) - 1.0f) / 0.2f, 0.0f, 1.0f);
+                        if (converge <= 0.0f)
+                            continue;
+                        const glm::vec2 p = m_origin + glm::vec2(float(x), float(z)) * kCell;
+                        const float h = m_heights[i];
+                        // Channels start where enough water gathers, deepen with more, and
+                        // stay shallow on gentle ground and in hard high rock.
+                        const float onset = std::clamp((a - 40.0f) / 80.0f, 0.0f, 1.0f);
+                        float depth = 0.45f * std::sqrt(a) * std::min(slope, 0.7f) * onset * converge;
+                        depth *= std::clamp((slope - 0.04f) / 0.08f, 0.0f, 1.0f);
+                        depth *= 1.0f - 0.6f * std::clamp((h - 420.0f) / 200.0f, 0.0f, 1.0f);
+                        depth = std::min(depth, 5.5f);
+                        if (depth < 0.05f)
+                            continue;
+                        // Not in the towns' level ground, nor right at the water.
+                        const float keep = flatness(p);
+                        if (keep > 0.98f)
+                            continue;
+                        depth *= (1.0f - keep) * std::clamp((h - kWaterLevel - 1.0f) / 4.0f, 0.0f, 1.0f);
+                        const RiverInfo r = river(p);
+                        if (r.walled && r.distance < r.halfWidth + 200.0f)
+                            continue;
+                        cut[i] = depth;
+                    }
+            });
+        for (std::thread& t : pool)
+            t.join();
+    }
+    // Spread each cut over its neighbours (a V with sloping sides, ~3 cells across).
+    std::vector<float> soft(cells, 0.0f);
+    for (int z = 1; z < n - 1; ++z)
+        for (int x = 1; x < n - 1; ++x) {
+            const size_t i = size_t(z) * size_t(n) + size_t(x);
+            float c = cut[i];
+            for (int k = 0; k < 8; ++k)
+                c = std::max(c, cut[size_t(z + dz[k]) * size_t(n) + size_t(x + dx[k])] * (k < 4 ? 0.42f : 0.25f));
+            soft[i] = c;
+        }
+    // Never cut a point below where its water runs to (no pits that hold water).
+    for (size_t i = 0; i < cells; ++i)
+        if (soft[i] > 0.0f) {
+            float h = m_heights[i] - soft[i];
+            if (down[i] >= 0)
+                h = std::max(h, m_heights[size_t(down[i])] - soft[size_t(down[i])]);
+            m_heights[i] = std::min(m_heights[i], h);
+        }
+    m_gullyCells = 0;
+    m_gully.assign(cells, 0);
+    for (size_t i = 0; i < cells; ++i) {
+        m_gullyCells += cut[i] > 0.5f;
+        m_gully[i] = uint8_t(std::clamp(soft[i] / 0.025f + 0.5f, 0.0f, 255.0f));
+    }
+}
+
+float Island::gullyDepth(glm::vec2 p) const
+{
+    if (m_gully.empty())
+        return 0.0f;
+    const glm::vec2 g = (p - m_origin) / kCell;
+    if (!(g.x >= 0.0f && g.y >= 0.0f && g.x < float(m_n - 1) && g.y < float(m_n - 1)))
+        return 0.0f;
+    const int x = int(g.x), z = int(g.y);
+    const float fx = g.x - float(x), fz = g.y - float(z);
+    const uint8_t* r0 = &m_gully[size_t(z) * size_t(m_n) + size_t(x)];
+    const uint8_t* r1 = r0 + m_n;
+    return 0.025f * glm::mix(glm::mix(float(r0[0]), float(r0[1]), fx), glm::mix(float(r1[0]), float(r1[1]), fx), fz);
 }
 
 namespace {
