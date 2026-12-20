@@ -339,6 +339,46 @@ struct Excavator {
     glm::vec2 dumpAt{0.0f};   // where the bucket goes: the spoil heap or a dump truck's body
     uint32_t truck = 0;       // the crew whose dump body it's loading (0: the spoil heap)
     float ready = 0.0f;       // seconds the arm has been still
+    // ---- Anyone can climb in and drive it (city/Excavators.cpp) ----
+    uint32_t id = 0;          // 1, 2, ... (never reused)
+    uint32_t from = 0;        // the site it was working before the player took it
+    bool parked = false;      // set down: not working the site, bucket resting on the ground
+    bool kept = false;        // the player's been at the controls: it stays exactly as they left it
+    bool operated = false;    // the player's at the controls now
+    float door = 0.0f;        // the cab door, 0 shut .. 1 swung right out (about 90 degrees on its rear hinge)
+    float doorTarget = 0.0f;
+    float ground = 0.0f;      // terrain height under the middle of the tracks
+    float speed = 0.0f;       // m/s along the tracks (+: the way the tracks face)
+    float turn = 0.0f;        // rad/s, the tracks counter-rotating (+: turning left)
+    float trackL = 0.0f, trackR = 0.0f;                     // metres each track's shoes have run (drawing, the clank)
+    float boomRate = 0.0f, stickRate = 0.0f, bucketRate = 0.0f, swingRate = 0.0f; // rad/s, this step
+    float engine = 0.0f;      // 0 idle .. 1 working hard (the governor, the sound)
+    float load = 0.0f;        // earth in the bucket, 0 .. 1 (a heaped bucket)
+    float bite = 0.0f;        // how far the teeth are in the ground (m; below 0: above it)
+    bool digging = false;     // this step, the bucket is being dragged or curled through the dirt
+};
+// What the operator asks of it, each -1..1: the tracks (+ forward), turning (+ left), the
+// house slewing (+ left), the boom (+ up), the stick (+ out, away from the cab), the bucket
+// (+ curling in, - opening to dump).
+struct ExcavatorControls {
+    float tracks = 0.0f, turn = 0.0f, slew = 0.0f, boom = 0.0f, stick = 0.0f, bucket = 0.0f;
+    bool blockedAhead = false, blockedBehind = false; // something solid in front of / behind the tracks
+};
+// The arm's working range and speeds (a 20-tonne machine: a Cattypillar 320's numbers).
+struct ExcavatorLimits {
+    float boomMin = -0.42f, boomMax = 1.33f;       // absolute, up from level (folded .. near vertical)
+    float stickMin = -2.75f, stickMax = -0.5f;     // relative to the boom (tucked in .. reached out)
+    float bucketMin = -0.35f, bucketMax = 2.7f;    // relative to the stick (wide open, dumped .. curled right in)
+    float boomSpeed = 0.47f;                       // rad/s at full lever: about 27 degrees a second
+    float stickSpeed = 0.62f, bucketSpeed = 0.95f, slewSpeed = 0.95f;
+    float accel = 2.2f;                            // rad/s^2: how fast the spools open and close (no jerk, no overshoot)
+    float trackSpeed = 1.55f;                      // m/s (5.6 km/h, high range)
+    float turnSpeed = 0.38f;                       // rad/s counter-rotating
+};
+// A heap of earth the player dug and dropped.
+struct SpoilHeap {
+    glm::vec2 position{0.0f};
+    float size = 0.0f; // buckets in it
 };
 // The arm's joints in the excavator's own frame (origin on the ground under the middle of the
 // tracks, +Z the way the house faces): the boom foot, the boom tip, the stick tip (the bucket's
@@ -532,6 +572,24 @@ public:
     // In working hours, the nearest sites in sight get real trucks and trades for what their
     // stage needs; sites out of sight serve themselves (ConstructionSystem::selfServe).
     const std::vector<Excavator>& excavators() const { return m_excavators; }
+    // ---- Excavators anyone can drive (city/Excavators.cpp) ----
+    // Sets one down on the ground at `position` (bucket resting in front of it), not working any
+    // site: the dev menu, --excavator, tests. Returns its id.
+    uint32_t parkExcavator(const World& world, glm::vec2 position, float yaw);
+    Excavator* excavator(uint32_t id);
+    const Excavator* excavator(uint32_t id) const;
+    // The one whose cab door is nearest `feet`, within `reach` (0 if none): what F climbs into.
+    uint32_t excavatorAtDoor(glm::vec3 feet, float reach) const;
+    // The player climbs in / out: it stops working the site and stays exactly as they leave it.
+    void takeExcavator(uint32_t id);
+    void leaveExcavator(uint32_t id);
+    // Runs the controls for one step (the player's machine).
+    void operateExcavator(const World& world, uint32_t id, const ExcavatorControls& in, float dt);
+    const ExcavatorLimits& excavatorLimits() const { return m_exLimits; }
+    const std::vector<SpoilHeap>& spoilHeaps() const { return m_spoil; }
+    // Where the cab's door, its sill and the operator's seat are, in the world (for climbing in).
+    static glm::quat excavatorHouse(const Excavator& e);
+    static glm::vec3 excavatorBase(const Excavator& e) { return {e.position.x, e.ground, e.position.y}; }
     // A truck (or the builders, or the excavator) for one need of a site's current stage, now,
     // working hours or not. False if it can't come (no such site, no road at its gate).
     bool sendSiteCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, construction::ConstructionSystem& sites,
@@ -882,6 +940,10 @@ private:
     // need was asked for (site id << 8 | need -> seconds waiting), tallies.
     construction::ConstructionSystem* m_sites = nullptr;
     std::vector<Excavator> m_excavators;
+    uint32_t m_nextExcavator = 1;
+    ExcavatorLimits m_exLimits;
+    std::vector<SpoilHeap> m_spoil;
+    void settleExcavator(const World& w, Excavator& e, float dt); // a parked one lowers its bucket to the ground
     std::unordered_set<uint32_t> m_sitesCrewed;
     std::unordered_map<uint64_t, float> m_siteAsked;
     int m_siteLoads = 0, m_sitePours = 0, m_siteLifts = 0, m_siteNeedsMet = 0, m_siteForced = 0, m_bucketsDumped = 0;

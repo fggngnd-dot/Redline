@@ -1,0 +1,4 @@
+@section Cars
+showroom | The car models lined up along a Shy Town kerb | --showroom --camera 1120 4 -545 -116 -7 --hour 12.5 | at=20
+chase-cam | Driving, chase camera | --drive 2 --throttle 0.5 --hour 12.5 | at=60
+crash-demo | Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street | --crash-demo 5 --camera 1012 3.5 -530 -61 -12 --hour 12.5 | at=60

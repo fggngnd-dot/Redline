@@ -255,6 +255,10 @@ void CityServices::siteDirector(const World& w, const CityInput& in, TrafficSyst
     // The excavators of sites no longer acted out, or with nothing left to dig, go (out of sight).
     for (size_t i = 0; i < m_excavators.size();) {
         const Excavator& e = m_excavators[i];
+        if (e.kept || e.operated || e.site == 0) { // the player's (or one parked by hand): it stays where it is
+            ++i;
+            continue;
+        }
         const Site* s = siteById(e.site);
         const bool digging = s && (s->needs & construction::Dig);
         const float d = glm::length(e.position - me);
@@ -285,7 +289,7 @@ void CityServices::siteDirector(const World& w, const CityInput& in, TrafficSyst
             bool coming = false;
             if (bit == construction::Dig) {
                 for (const Excavator& e : m_excavators)
-                    coming |= e.site == id;
+                    coming |= e.site == id || e.from == id; // (the player drove off in it: the site waits it out)
             } else {
                 for (const auto& c : m_crews)
                     coming |= c->kind == CrewKind::Construction && c->site == id && c->bring == bit && c->phase != Crew::Phase::Leaving;
@@ -325,7 +329,20 @@ bool CityServices::startExcavator(const World& w, const Site& s)
     const glm::vec2 side(in.y, -in.x);
     e.dumpAt = e.position + side * 6.0f + in * 2.0f;
     e.swing = 0.0f;
+    e.id = m_nextExcavator++;
+    e.ground = w.groundHeight(e.position);
     m_excavators.push_back(e);
+    if (s.big) {
+        // A big job has a second machine, parked at the side with its bucket on the ground.
+        Excavator two = e;
+        two.id = m_nextExcavator++;
+        two.parked = true;
+        two.position = glm::clamp(e.position + side * 7.5f - in * 1.0f, s.centre - inset, s.centre + inset);
+        two.yaw = e.yaw + 0.35f;
+        two.ground = w.groundHeight(two.position);
+        if (glm::length(two.position - e.position) > 4.5f)
+            m_excavators.push_back(two);
+    }
     return true;
 }
 
@@ -748,10 +765,17 @@ void CityServices::stepSite(const World& w, Crew& c, TrafficSystem& traffic, Ped
     }
 }
 
-void CityServices::stepExcavators(const World&, TrafficSystem& traffic, float dt)
+void CityServices::stepExcavators(const World& w, TrafficSystem& traffic, float dt)
 {
     const bool hours = m_hour >= construction::ConstructionSystem::kWorkStart && m_hour < construction::ConstructionSystem::kWorkEnd;
     for (Excavator& e : m_excavators) {
+        e.door += std::clamp(e.doorTarget - e.door, -dt * 2.4f, dt * 2.4f); // (about 0.4 s to swing right open)
+        if (e.operated || e.kept)
+            continue; // exactly as the player left it (operateExcavator runs the player's)
+        if (e.parked || e.site == 0) {
+            settleExcavator(w, e, dt);
+            continue;
+        }
         const Site* s = siteById(e.site);
         // The truck it's loading, if it's still there and working.
         Crew* truckCrew = nullptr;
@@ -787,6 +811,10 @@ void CityServices::stepExcavators(const World&, TrafficSystem& traffic, float dt
             if (busy) {
                 e.phase = Excavator::Phase::Reach;
                 e.timer = 0.0f;
+            } else {
+                // Knocked off (the evening, nothing to dig): bucket down on the ground, as an operator leaves it.
+                settleExcavator(w, e, dt);
+                continue;
             }
             break;
         case Excavator::Phase::Reach: want = kReach; swingTo = faceAngle(e.digAt); phaseLen = 3.0f; break;
