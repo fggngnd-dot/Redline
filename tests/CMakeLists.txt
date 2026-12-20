@@ -172,6 +172,11 @@ target_link_libraries(RedlineWaterChecks PRIVATE RedlineGame)
 add_executable(RedlineBoatChecks BoatChecks.cpp)
 target_link_libraries(RedlineBoatChecks PRIVATE RedlineGame)
 
+# Bikes (fleet F1): bicycles balance their turns, pedal to real speeds,
+# brake, stoppie, fall over without a rider and throw the rider in a crash.
+add_executable(RedlineBikeChecks BikeChecks.cpp)
+target_link_libraries(RedlineBikeChecks PRIVATE RedlineGame)
+
 # Character packs built in Blender (tools/characters): Teo's pack loads with
 # its own shape and skin maps on the shared skeleton.
 add_executable(RedlineCharacterChecks CharacterChecks.cpp)
@@ -197,6 +202,23 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 
+# The living city (life/): the census of residents and jobs, day plans that
+# follow the hour-by-hour working day, weekends, nights out to closing time,
+# game days, beaches by season, crowds by block and hour, and the people on
+# the street being residents with homes, names and somewhere to be.
+add_executable(RedlineLifeChecks LifeChecks.cpp)
+target_link_libraries(RedlineLifeChecks PRIVATE RedlineGame)
+
+# What the residents remember of Teo (living city L3): forgetting, meetings, deeds,
+# outfits, the save lines, and people in the street who know him reacting.
+add_executable(RedlineMemoryChecks MemoryChecks.cpp)
+target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
+
+# Detectives working his crimes afterwards (living city L5): case files, evidence,
+# heat, sketches, names, warrants, sightings, linked guns, saves, and a street shooting.
+add_executable(RedlineInvestigationChecks InvestigationChecks.cpp)
+target_link_libraries(RedlineInvestigationChecks PRIVATE RedlineGame)
+
 # Virtual geometry G1: clusters keep every triangle, culling never drops a
 # visible one (frustum, facing away, behind occluders), draw ranges stay few,
 # and a real downtown chunk: cluster count, build time, what a street camera skips.
@@ -216,3 +238,14 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # Winter S6: breath, winter dress and Teo's body in the cold.
 add_executable(RedlineColdChecks ColdChecks.cpp)
 target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
+
+# Excavators anyone can drive: climbing in and out, the arm's speeds and chain, slewing,
+# digging and dumping, the tracks, the pose kept after leaving.
+add_executable(RedlineExcavatorChecks ExcavatorChecks.cpp)
+target_link_libraries(RedlineExcavatorChecks PRIVATE RedlineGame)
+
+# Teo's equipment: the catalogue, the kit and its saves, binoculars ranging and
+# tagging, the camera, the flashlight's strobe, the lighter, first aid, worn
+# things, every hold's grip, and the Blender kit's meshes.
+add_executable(RedlineGearChecks GearChecks.cpp)
+target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
