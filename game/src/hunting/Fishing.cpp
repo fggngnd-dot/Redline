@@ -234,9 +234,22 @@ bool Fishing::step(const FishingInput& in, const World& world, wildlife::FishSys
         say(std::string("Tied on: ") + wildlife::lureName(m_lureKind));
     }
 
+    // With the equipment wheel the rod follows his hands: picked on the wheel it's out (cast
+    // where there's water); put away on the wheel (or X), it goes, whatever was on the line.
+    if (in.gearRod == 1 && m_state == RodState::Away) {
+        m_state = RodState::Ready;
+        m_rodLift = 0.1f;
+        if (!licensed)
+            say("No fishing licence on you: the warden fines anyone keeping fish without one.");
+    } else if (in.gearRod == 0 && m_state != RodState::Away) {
+        if (m_state == RodState::Hooked)
+            say("Rod away: the fish is gone.");
+        m_state = RodState::Away;
+        return false;
+    }
     switch (m_state) {
     case RodState::Away:
-        if (nearWater) {
+        if (nearWater && in.gearRod < 0) {
             m_prompt = "Press E to get the rod out";
             if (in.toggle) {
                 m_state = RodState::Ready;
@@ -249,8 +262,9 @@ bool Fishing::step(const FishingInput& in, const World& world, wildlife::FishSys
             return false;
         break;
     case RodState::Ready:
-        m_prompt = std::string("Hold left mouse to cast (") + wildlife::lureName(m_lureKind) + ", wheel to change), E to put the rod away";
-        if (in.toggle) {
+        m_prompt = std::string("Hold left mouse to cast (") + wildlife::lureName(m_lureKind) + ", wheel to change)" +
+                   (in.gearRod < 0 ? ", E to put the rod away" : "");
+        if (in.toggle && in.gearRod < 0) {
             m_state = RodState::Away;
             return false;
         }

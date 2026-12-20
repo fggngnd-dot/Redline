@@ -34,6 +34,9 @@ struct FishingInput {
     bool release = false;     // R: let the fish go
     int lureStep = 0;         // mouse wheel: change lures (+1 / -1)
     glm::vec3 aim{0.0f, 0.0f, 1.0f}; // the camera's look direction (the cast goes this way)
+    // The equipment wheel (gear/) has the rod: 1 = it's in his hands, 0 = it isn't, -1 = no
+    // wheel (E by the water gets it out). With the wheel, the rod comes out and goes away with it.
+    int gearRod = -1;
 };
 
 // A fish kept in the creel.
@@ -56,6 +59,8 @@ public:
     bool owned = false;           // bought the rod and tackle box at Earl's
     RodState state() const { return m_state; }
     bool active() const { return m_state != RodState::Away; }
+    // The rod is out in his hands (the gear thread hides its own rod, pose and HUD then).
+    bool rodOut() const { return m_state != RodState::Away; }
     bool pinned() const { return m_state >= RodState::Loading && m_state != RodState::Holding; }
     // For the fish: what the lure's doing this step.
     const wildlife::LureState& lure() const { return m_lure; }
