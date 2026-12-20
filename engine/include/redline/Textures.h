@@ -102,5 +102,8 @@ private:
 const std::string& assetRoot();
 std::string assetPath(const std::string& relative);
 bool fileExists(const std::string& path);
+// Unpacks zlib-compressed bytes (RFC 1950, as Python's zlib.compress writes them). `expected` is
+// the unpacked size, if known (0: guess). False if the data is damaged.
+bool inflateZlib(const void* data, size_t size, size_t expected, std::vector<uint8_t>& out);
 
 } // namespace redline
