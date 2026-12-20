@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
 #include "Weather.h"
@@ -1084,14 +1085,14 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         m_accumulator = std::min(m_accumulator, kStep); // running slow: don't spiral
 }
 
-void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
+void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive)
 {
     if (m_explosions.size() < 64)
         m_explosions.push_back({centre, radius, strength});
     if (m_grid)
         m_grid->blast(centre, radius, strength, m_time);
     if (m_destruction) {
-        m_destruction->blast(centre, radius, strength);
+        m_destruction->blast(centre, radius, strength, highExplosive);
         if (m_heroes)
             m_heroes->blast(centre, radius, strength);
         forwardChunkRebuilds();
@@ -1119,7 +1120,7 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
         const float dist = glm::length(d);
         // The blast bends the bodywork (and a car blowing up blows itself apart).
         if (dist < radius * 1.5f)
-            m_cars->crashes().blast(*car, centre, radius, strength, dist < 1.2f && radius >= 6.0f);
+            m_cars->crashes().blast(*car, centre, radius, strength, dist < 1.2f && radius >= 5.5f); // (a rocket strike counts)
         if (dist < radius * 0.55f && car.get() != m_playerCar)
             m_services->igniteCar(*car, 1.5f); // a blast this close sets the car alight
         if (dist > radius * 1.5f)
@@ -1619,8 +1620,18 @@ void Simulation::step(const SimInput& rawInput)
         spawnProp(kind, m_player->feet() + fwd * 2.0f + glm::vec3(0.0f, 2.2f, 0.0f), m_player->yaw(),
                   glm::vec3(0.0f, -1.0f, 0.0f));
     }
-    if (input.blast)
-        blastAt(m_player->feet() + fwd * blastAhead + glm::vec3(0.0f, 0.3f, 0.0f), 9.0f, 14.0f);
+    if (input.blast) {
+        glm::vec3 at = m_player->feet() + fwd * blastAhead + glm::vec3(0.0f, 0.3f, 0.0f);
+        if (blastSpot)
+        {
+            const RayHit g = m_physics->castRay({blastSpot->x, 80.0f, blastSpot->y}, {blastSpot->x, -59.0f, blastSpot->y});
+            at = {blastSpot->x, (g.hit ? g.point.y : 0.0f) + 0.3f, blastSpot->y};
+        }
+        if (blastChargeKg > 0.0f)
+            blastAt(at, destruction::blastRadius(blastChargeKg), destruction::blastStrength(blastChargeKg), true);
+        else
+            blastAt(at, 9.0f, 14.0f);
+    }
     if ((input.greet || input.antagonize) && !m_playerCar && m_player->state() == Player::State::OnFoot)
         playerSpeaks(input.antagonize);
 
@@ -1642,6 +1653,10 @@ void Simulation::step(const SimInput& rawInput)
     m_peds->afterPhysics();
     m_wildlife->afterPhysics();
     m_combat->afterPhysics(*m_player);
+    // Grenades, charges and rockets that went off: a blast sized by the charge
+    // (destruction/Blast.h), through the one path every explosion takes.
+    for (const combat::Detonation& d : m_combat->takeDetonations())
+        blastAt(d.position, destruction::blastRadius(d.tntKg), destruction::blastStrength(d.tntKg), true);
     stepFight(input, false, true);
     m_boats->afterPhysics(kStep);
     if (m_playerBoat)

@@ -76,6 +76,69 @@ struct FrameInputs {
     bool reset = false; // a cut: last frame has nothing to do with this one
 };
 
+// ---------------------------------------------------------------------------
+// Frame Generation (DLSS-G) and NVIDIA Reflex.
+//
+// DLSS Frame Generation presents 1-3 AI-made frames between each pair the
+// game renders, on its own thread, from the finished picture, depth, motion
+// vectors, the picture before the HUD and the HUD's opacity. It needs Reflex
+// (which keeps the CPU from running ahead of the GPU, cutting input lag), an
+// RTX 40 or 50 card, Windows 10 20H1+ and hardware-accelerated GPU scheduling.
+
+// Frame Generation can run (2x at least); the most frames it can multiply
+// to (2..6), and why not if it can't.
+bool frameGenAvailable();
+int frameGenMaxMultiplier();
+const std::string& frameGenStatus();
+// Reflex low latency can run on this PC.
+bool reflexAvailable();
+
+// The command queue frames are presented from: made through Streamline's
+// proxy device when it is loaded (Frame Generation must know it).
+HRESULT createCommandQueue(ID3D12Device* device, const D3D12_COMMAND_QUEUE_DESC& desc, ID3D12CommandQueue** queue);
+
+// Loads or unloads the Frame Generation plugin. Only while no swap chain
+// exists: the caller remakes the swap chain afterwards (with it loaded the
+// game draws into Streamline's own buffers, which costs a copy when off).
+void setFrameGenLoaded(bool loaded);
+bool frameGenLoaded();
+
+// Frame pacing markers, in this order every frame. beginFrame() at the very
+// start of the game loop (Reflex sleeps there until the best moment to start
+// the frame); the renderer calls the rest. If beginFrame() wasn't called
+// this frame, renderStart() starts the frame itself.
+// reflexMode: 0 off, 1 on, 2 on + boost.
+void beginFrame(int reflexMode);
+void renderStart();
+void renderEnd();
+void presentStart();
+void presentEnd();
+
+struct FrameGenInputs {
+    ID3D12GraphicsCommandList* commandList = nullptr;
+    int multiplier = 1;     // 1 = off, 2..6
+    bool paused = false;    // menus, pause, loading, resizing: off for now (keeps its memory)
+    Image depth;            // same as DLSS's: render size
+    Image motion;
+    Image hudless;          // the finished picture before the HUD, window size, back buffer format
+    Image uiAlpha;          // the HUD's opacity, window size, R8
+    uint32_t backBufferCount = 3;
+    DXGI_FORMAT backBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+};
+// Sets this frame's Frame Generation options and tags its inputs (they must
+// stay untouched until Present). Needs setConstants() for this frame first.
+bool frameGeneration(const FrameGenInputs& in, std::string& error);
+// Turns Frame Generation off right away (before the swap chain is resized):
+// NVIDIA's rule is no generated frames across a resize.
+void frameGenOff();
+// Frames shown since the last call (generated ones included); 0 if unknown.
+uint32_t framesPresented();
+
+// This frame's camera constants for every Streamline feature (call once a
+// frame before evaluate() / frameGeneration()). Uses FrameInputs' camera
+// fields and jitter only.
+bool setConstants(const FrameInputs& in, std::string& error);
+
 // Records DLSS into in.commandList. The list's descriptor heaps, root
 // signature and pipeline are left changed: the caller sets its own again.
 // False (with `error` set the first time) if it couldn't.

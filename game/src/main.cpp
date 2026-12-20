@@ -336,6 +336,7 @@ bool writeRadioDemo(const std::string& path)
 //   --shove-player-at N S      shove the player sideways at S m/s worth (stagger, or down)
 //   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
+//   --charge KG                ...as a high-explosive charge of KG kg TNT (grenade 0.25, rocket 0.7, car bomb 200)
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
@@ -506,6 +507,8 @@ struct Options {
     int walk = 0;
     long ragdollAt = -1;
     long blastAt = -1;
+    float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
+    std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
@@ -578,6 +581,8 @@ struct Options {
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    int frameGen = -1;                 // --frame-gen 1-4 (frames shown per rendered one; 1 = off); -1 = the setting
+    int reflex = -1;                   // --reflex 0|1|2; -1 = the setting
     int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
@@ -777,6 +782,11 @@ Options parseOptions(int argc, char** argv)
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
+            o.chargeKg = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2000.0f);
+        } else if (!std::strcmp(argv[i], "--blast-spot") && i + 2 < argc) {
+            o.blastSpot = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
         } else if (!std::strcmp(argv[i], "--blast-ahead") && i + 1 < argc) {
             o.blastAhead = std::clamp(std::strtof(argv[++i], nullptr), 1.0f, 200.0f);
         } else if (!std::strcmp(argv[i], "--fall") && i + 1 < argc) {
@@ -849,6 +859,10 @@ Options parseOptions(int argc, char** argv)
             o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--frame-gen") && i + 1 < argc) {
+            o.frameGen = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 4);
+        } else if (!std::strcmp(argv[i], "--reflex") && i + 1 < argc) {
+            o.reflex = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2);
         } else if (!std::strcmp(argv[i], "--dlss") && i + 1 < argc) {
             static const char* const names[] = {"off", "dlaa", "quality", "balanced", "performance", "ultra"};
             const char* v = argv[++i];
@@ -1600,6 +1614,8 @@ int run(int argc, char** argv)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
     sim.trafficEnabled = opt.traffic;
     sim.blastAhead = opt.blastAhead;
+    sim.blastSpot = opt.blastSpot;
+    sim.blastChargeKg = opt.chargeKg;
     sim.pedestriansEnabled = opt.people;
     sim.setTime(opt.clock);
 
@@ -2170,6 +2186,8 @@ int run(int argc, char** argv)
         renderer.lensEffects = settings.lensEffects && opt.lens;
         renderer.renderScale = opt.renderScale > 0.0f ? opt.renderScale : renderScaleFor(settings.renderScale);
         renderer.dlssMode = opt.dlss >= 0 ? opt.dlss : settings.dlss;
+        renderer.frameGeneration = opt.frameGen >= 1 ? opt.frameGen : settings.frameGeneration + 1;
+        renderer.reflexMode = opt.reflex >= 0 ? opt.reflex : settings.reflex;
         {
             static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
             const bool on = settings.volumetricLight && opt.volumetrics;
@@ -3118,6 +3136,24 @@ int run(int argc, char** argv)
                               renderer.dlssSupported ? "" : (renderer.dlssStatus + ")").c_str());
                 out.push_back(v);
             }
+            // DLSS Frame Generation and Reflex.
+            {
+                const char* reflex = !renderer.reflexSupported ? "n/a"
+                                     : renderer.reflexMode == 2 ? "on + boost"
+                                     : renderer.reflexMode == 1 || rs.frameGenMultiplier > 1 ? "on" : "off";
+                std::string fg;
+                if (!renderer.frameGenSupported)
+                    fg = "n/a (" + (renderer.frameGenStatus.empty() ? std::string("not on this renderer") : renderer.frameGenStatus) + ")";
+                else if (rs.frameGenMultiplier > 1)
+                    fg = std::to_string(rs.frameGenMultiplier) + "x";
+                else
+                    fg = renderer.frameGeneration > 1 ? "paused" : "off";
+                if (renderer.frameGenSupported)
+                    fg += " (up to " + std::to_string(renderer.frameGenMax) + "x)";
+                if (rs.framesPresented > 0)
+                    fg += ", " + std::to_string(rs.framesPresented) + " frames shown";
+                out.push_back("Frame Gen: " + fg + ", Reflex " + reflex);
+            }
             return out;
         };
     }
@@ -3365,6 +3401,9 @@ int run(int argc, char** argv)
             reloadHandlingNow();
         if (populationWatch.changed(window.time()))
             reloadPopulationNow();
+        // Reflex: wait here (not after the frame is built) until the best moment to
+        // read input, so the frame reaches the screen with the least lag.
+        renderer.beginFrame();
         redline::profile::beginFrame();
         const double now = window.time();
         const float rawDt = float(now - lastTime);
@@ -4263,7 +4302,7 @@ int run(int argc, char** argv)
                 in.crouch = true;
             in.jump = window.wasKeyPressed(redline::Key::Space);
             in.toggleRagdoll = window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat());
-            in.dropProp = window.wasKeyPressed(redline::Key::G);
+            in.dropProp = window.wasKeyPressed(redline::Key::G) && !sandbox::combat::CombatView::detonateKeyTaken(sim.combat());
             if (opt.walk > 0) {
                 in.move.y = 1.0f;
                 in.walk = opt.walk == 1;
@@ -5843,6 +5882,8 @@ int run(int argc, char** argv)
             }
             // Cutscenes look shot on film: a little grain even with the setting off.
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
+            // Frame Generation only while the world is on screen and moving.
+            renderer.gameFrames = !paused && frontEnd.playing();
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
         }
@@ -5891,7 +5932,7 @@ int run(int argc, char** argv)
                     trauma.felt(e.position, viewPos, 0.12f, 30.0f);
                 }
                 const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
-                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : 4;
+                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }

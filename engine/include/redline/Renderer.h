@@ -247,6 +247,8 @@ struct RenderStats {
     const char* upscaler = "";
     int renderWidth = 0, renderHeight = 0;   // the world was drawn at this size
     int outputWidth = 0, outputHeight = 0;   // and shown at this one
+    int frameGenMultiplier = 1;   // DLSS Frame Generation this frame: frames shown per rendered one (1 = off)
+    uint32_t framesPresented = 0; // frames actually shown since the last one (generated ones too); 0 = not counted
 };
 
 // Full-screen effects for how the person you play feels: drunk, high, hurt,
@@ -306,6 +308,24 @@ public:
     int dlssMode = 0;
     bool dlssSupported = false; // set by the renderer at start: this PC can use DLSS
     std::string dlssStatus;     // set by the renderer: why not, or which version is running
+    // NVIDIA DLSS Frame Generation (RTX 40/50 cards, Direct3D 12): AI-made
+    // frames shown between the rendered ones. frameGeneration = how many
+    // frames are shown per rendered one: 1 off, 2, 3, 4 (up to
+    // frameGenMax, what the card allows). Runs only while gameFrames is true
+    // (not in menus, pauses or loading) and pairs with Reflex, which it turns on.
+    int frameGeneration = 1;
+    bool frameGenSupported = false; // set by the renderer at start
+    int frameGenMax = 1;            // set by the renderer: most frames shown per rendered one
+    std::string frameGenStatus;     // set by the renderer: why not, or "ready (up to 4x)"
+    bool gameFrames = true;         // the game world is on screen and moving (set by the game every frame)
+    // NVIDIA Reflex (any GeForce, Direct3D 12): the CPU waits just long
+    // enough that the GPU never queues frames up, cutting input lag.
+    // 0 off, 1 on, 2 on + boost (GPU clocks kept up). On with Frame Generation regardless.
+    int reflexMode = 1;
+    bool reflexSupported = false;   // set by the renderer at start
+    // Call at the very start of each frame of the game loop, before reading
+    // input: Reflex waits there for the best moment to start the frame.
+    virtual void beginFrame() {}
     // Ray tracing (look step 15, optional): ambient occlusion from real rays
     // against the nearby world instead of the screen-space guess, so shade
     // under cars, in doorways and behind things off screen is right. Needs

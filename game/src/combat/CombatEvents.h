@@ -13,7 +13,7 @@
 
 namespace sandbox::combat {
 
-enum class WeaponClass { None, Melee, Handgun, Smg, Rifle, Shotgun, Bow };
+enum class WeaponClass { None, Melee, Handgun, Smg, Rifle, Shotgun, Bow, Explosive };
 
 // One shot (or one melee hit) somebody could notice.
 struct Gunshot {
