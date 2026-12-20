@@ -25,6 +25,8 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
+#include "GpuMemory.h"
+
 #include <array>
 #include <unordered_map>
 #include <cstdint>
@@ -45,6 +47,8 @@ public:
               const D3D12_INDEX_BUFFER_VIEW& ibv, uint32_t indexCount);
     ~D3D12Mesh() override;
     void updateVertices(const Vertex* vertices, size_t count) override;
+    // Streamed meshes: false until the copy queue has copied its data in.
+    bool resident() const override;
 
     D3D12_VERTEX_BUFFER_VIEW vbv{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
@@ -64,6 +68,11 @@ public:
     uint64_t vertexBytes = 0;
     uint32_t dirtySlot = 0; // the frame slot written last
 
+    // Streamed meshes (D3D12Renderer::prepare/finish): where the buffer sits
+    // in the geometry heaps, and the copy-fence value its copy signals.
+    d3d12::GeometryBlock block;
+    uint64_t copyValue = 0; // 0 = uploaded the old way (on the graphics queue)
+
 private:
     D3D12Renderer& m_owner;
     ComPtr<ID3D12Resource> m_buffer;
@@ -76,6 +85,12 @@ public:
     ~D3D12Renderer() override;
 
     std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) override;
+    // Streamed uploads (WorldStreamer): prepare() on a worker packs the mesh
+    // into upload memory and places its buffer in a geometry heap; finish()
+    // on the main thread only records the copy on the copy queue.
+    std::unique_ptr<PreparedUpload> prepare(const MeshData& data) override;
+    std::unique_ptr<GpuMesh> finish(std::unique_ptr<PreparedUpload> prepared) override;
+    void flushPrepared() override;
     void setTextures(const TextureSetData& textures) override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
@@ -97,6 +112,9 @@ public:
     void forgetDynamic(D3D12Mesh* mesh);
     // Called by D3D12Mesh: drops its ray tracing structure (look step 15).
     void forgetBlas(const D3D12Mesh* mesh);
+    // Called by D3D12Mesh: the copy queue's progress, and freeing a streamed mesh's heap range.
+    uint64_t copyCompleted() const;
+    void retireGeometry(const d3d12::GeometryBlock& block, uint64_t copyValue);
 
 private:
 public:
@@ -193,6 +211,10 @@ private:
     void releaseCompleted();
     void openUploadList();
     void flushUploads();
+    // The copy queue (streamed meshes).
+    void createCopyQueue();
+    void openCopyList();
+    void waitForCopies();
 
     void transition(ID3D12GraphicsCommandList* cl, Texture& t, D3D12_RESOURCE_STATES to);
     // rows: 12 more floats (the draw constants' rotation rows), for passes that need them.
@@ -219,6 +241,25 @@ private:
     size_t m_pendingUploadBytes = 0;
     std::array<Frame, kFrames> m_frames;
     uint32_t m_frameIndex = 0;
+
+    // Streaming: a copy queue next to the graphics one, so a chunk's 20-odd
+    // MB cross PCIe while frames keep drawing; the streamer draws a mesh
+    // only once its copy has landed (D3D12Mesh::resident).
+    std::shared_ptr<d3d12::GpuMemory> m_memory; // shared with prepared uploads still on the workers
+    ComPtr<ID3D12CommandQueue> m_copyQueue;
+    ComPtr<ID3D12Fence> m_copyFence;
+    void* m_copyEvent = nullptr;
+    uint64_t m_copySignaled = 0;
+    ComPtr<ID3D12GraphicsCommandList> m_copyList;
+    struct CopyAllocator {
+        ComPtr<ID3D12CommandAllocator> allocator;
+        uint64_t fenceValue = 0; // copy-fence value that frees it
+    };
+    std::vector<CopyAllocator> m_copyAllocators;
+    size_t m_copyAllocatorOpen = 0;
+    bool m_copyListOpen = false;
+    uint64_t m_copyListBytes = 0;
+    uint64_t m_copyWaits = 0; // frames that drew a mesh still being copied (the graphics queue waited)
 
     ComPtr<ID3D12DescriptorHeap> m_rtvHeap, m_dsvHeap, m_srvHeap;
     uint32_t m_rtvSize = 0, m_dsvSize = 0, m_srvSize = 0;

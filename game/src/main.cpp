@@ -168,6 +168,7 @@
 #include <redline/Skinning.h>
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
+#include <redline/VideoMemoryBudget.h>
 #include "map/MapUi.h"
 #include "hud/Hud.h"
 #include "story/MissionView.h"
@@ -1688,7 +1689,12 @@ int run(int argc, char** argv)
 
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
+    // Video memory: what may give some back when the card runs short (the
+    // streamer's chunk cache first). Declared first so it outlives them.
+    redline::VideoMemoryBudget vram;
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
+    streamer.useBudget(&vram);
+    float uploadWorstThisSecond = 0.0f; // live stats: worst main-thread chunk upload in the last second
 
     // --- The simulation: physics, the player, props ---
     sandbox::Simulation sim(world.world);
@@ -3365,8 +3371,20 @@ int run(int argc, char** argv)
                 out.push_back(v);
             }
             if (rs.gpuBudgetMB > 0.0f) {
-                char v[96];
-                std::snprintf(v, sizeof v, "VRAM %.0f / %.0f MB", double(rs.gpuMemoryMB), double(rs.gpuBudgetMB));
+                char v[200];
+                std::snprintf(v, sizeof v, "VRAM %.0f / %.0f MB (target %.0f): streamed geometry %.0f of %.0f MB in heaps, %.0f MB uploading, %u copies in flight%s",
+                              double(rs.gpuMemoryMB), double(rs.gpuBudgetMB), vram.targetMB(), double(rs.streamUsedMB),
+                              double(rs.streamHeapMB), double(rs.stagingMB), rs.copiesInFlight,
+                              rs.copyWaits > 0 ? " (GPU waited on a copy)" : "");
+                out.push_back(v);
+            }
+            {
+                char v[220];
+                std::snprintf(v, sizeof v, "Streaming: %zu holes now (%zu frames had some), upload %.1f ms (worst %.1f), %zu waiting for copies, "
+                              "cache %zu layers %.0f / %.0f MB (%zu hits), detail reach %.0f%%, %.0f km/h looking %.0f m ahead",
+                              st.holes, st.holeFrames, double(st.lastUploadMs), double(st.worstUploadMs), st.waitingForCopy,
+                              st.cachedLayers, double(st.cacheMegabytes), double(st.cacheLimitMegabytes), st.cacheHits,
+                              double(st.detailScale) * 100.0, double(st.speed) * 3.6, double(st.prefetchMetres));
                 out.push_back(v);
             }
             if (bench.running) {
@@ -3691,6 +3709,7 @@ int run(int argc, char** argv)
         secondUploads.meshes += frameUploads.meshes;
         secondUploads.bytes += frameUploads.bytes;
         benchReport.uploads(frameUploads.meshes, frameUploads.bytes);
+        benchReport.streaming(streamer.holesNow(), streamer.lastUploadMs());
         const bool liveHitch = frame > 2 && rawDt > hitchMs * 0.001f;
         const bool benchHitch = benchReport.isHitch(rawDt * 1000.0f);
         if (liveHitch || benchHitch) {
@@ -5162,7 +5181,13 @@ int run(int argc, char** argv)
                     ground = std::max(ground, viewPos.y - 2.0f);
                 streamer.groundLevel = ground;
             }
-            streamer.update(viewPos, viewFwd);
+            // Last frame's video memory numbers (Direct3D 12; unknown on OpenGL).
+            {
+                const redline::RenderStats& rs = renderer.stats();
+                vram.update(rs.gpuMemoryMB, rs.gpuBudgetMB);
+            }
+            streamer.update(viewPos, viewFwd, dt);
+            uploadWorstThisSecond = std::max(uploadWorstThisSecond, streamer.lastUploadMs());
         }
         const auto drawListStart = redline::profile::Clock::now();
 
@@ -6571,6 +6596,14 @@ int run(int argc, char** argv)
             const sandbox::TrafficStats ts = sim.traffic().stats();
             w.chunks = st.chunksLoaded;
             w.chunkMegabytes = float(st.gpuMegabytes);
+            w.streamHoles = st.holes;
+            w.streamHoleFrames = st.holeFrames;
+            w.streamUploadWorstMs = uploadWorstThisSecond;
+            uploadWorstThisSecond = 0.0f;
+            w.streamWaitingCopies = st.waitingForCopy;
+            w.streamCacheMB = st.cacheMegabytes;
+            w.streamDetailScale = st.detailScale;
+            w.speedKmh = st.speed * 3.6f;
             w.people = int(sim.pedestrians().people().size());
             w.cars = ts.physics + ts.ghosts;
             w.carsPhysics = ts.physics;

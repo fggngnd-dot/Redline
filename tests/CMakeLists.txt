@@ -214,3 +214,9 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # Winter S6: breath, winter dress and Teo's body in the cold.
 add_executable(RedlineColdChecks ColdChecks.cpp)
 target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
+
+# Hitch-free streaming (perf Q1): the range allocator behind the geometry heaps,
+# the video memory budget, copies that haven't landed never drawn, the chunk
+# cache, the detailed reach under pressure, speed-aware prefetch.
+add_executable(RedlineStreamingChecks StreamingChecks.cpp)
+target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)

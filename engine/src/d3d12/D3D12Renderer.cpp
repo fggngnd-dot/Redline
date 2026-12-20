@@ -626,6 +626,13 @@ D3D12Mesh::~D3D12Mesh()
     m_owner.retire(std::move(dynamicVertices));
     m_owner.retire(std::move(gpuVertices));
     m_owner.retire(std::move(m_buffer));
+    if (copyValue != 0)
+        m_owner.retireGeometry(block, copyValue);
+}
+
+bool D3D12Mesh::resident() const
+{
+    return copyValue == 0 || m_owner.copyCompleted() >= copyValue;
 }
 
 void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
@@ -658,15 +665,62 @@ void D3D12Renderer::retire(ComPtr<ID3D12Resource> resource)
         m_retired.push_back({m_lastSignaled + 1, std::move(resource)});
 }
 
+namespace {
+
+// Where everything sits in a mesh's one buffer: vertices, then indices,
+// then (skinned meshes) the bone weights, each 256-byte aligned.
+struct MeshLayout {
+    uint64_t vbBytes = 0, ibOffset = 0, ibBytes = 0, skinOffset = 0, skinBytes = 0, total = 0;
+    bool skinned = false;
+};
+
+MeshLayout meshLayout(const MeshData& data)
+{
+    MeshLayout l;
+    l.vbBytes = data.vertices.size() * sizeof(GpuVertex);
+    l.ibOffset = (l.vbBytes + 255) & ~uint64_t(255);
+    l.ibBytes = data.indices.size() * sizeof(uint32_t);
+    l.skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
+    l.skinOffset = (l.ibOffset + l.ibBytes + 255) & ~uint64_t(255);
+    l.skinBytes = l.skinned ? data.skin.size() * sizeof(SkinVertex) : 0;
+    l.total = l.skinned ? l.skinOffset + l.skinBytes : l.ibOffset + l.ibBytes;
+    return l;
+}
+
+// Packs the mesh into the GPU's layout at `out` (upload memory).
+void writeMesh(const MeshData& data, const MeshLayout& l, uint8_t* out)
+{
+    packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(out));
+    std::memcpy(out + l.ibOffset, data.indices.data(), size_t(l.ibBytes));
+    if (l.skinned)
+        std::memcpy(out + l.skinOffset, data.skin.data(), size_t(l.skinBytes));
+}
+
+void meshViews(const MeshLayout& l, D3D12_GPU_VIRTUAL_ADDRESS base, D3D12_VERTEX_BUFFER_VIEW& vbv,
+               D3D12_INDEX_BUFFER_VIEW& ibv, D3D12_VERTEX_BUFFER_VIEW& skinView)
+{
+    vbv = {};
+    vbv.BufferLocation = base;
+    vbv.SizeInBytes = UINT(l.vbBytes);
+    vbv.StrideInBytes = sizeof(GpuVertex);
+    ibv = {};
+    ibv.BufferLocation = base + l.ibOffset;
+    ibv.SizeInBytes = UINT(l.ibBytes);
+    ibv.Format = DXGI_FORMAT_R32_UINT;
+    skinView = {};
+    if (l.skinned) {
+        skinView.BufferLocation = base + l.skinOffset;
+        skinView.SizeInBytes = UINT(l.skinBytes);
+        skinView.StrideInBytes = sizeof(SkinVertex);
+    }
+}
+
+} // namespace
+
 std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage usage)
 {
-    const uint64_t vbBytes = data.vertices.size() * sizeof(GpuVertex);
-    const uint64_t ibOffset = (vbBytes + 255) & ~uint64_t(255);
-    const uint64_t ibBytes = data.indices.size() * sizeof(uint32_t);
-    const bool skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
-    const uint64_t skinOffset = (ibOffset + ibBytes + 255) & ~uint64_t(255);
-    const uint64_t skinBytes = skinned ? data.skin.size() * sizeof(SkinVertex) : 0;
-    const uint64_t total = skinned ? skinOffset + skinBytes : ibOffset + ibBytes;
+    const MeshLayout layout = meshLayout(data);
+    const uint64_t vbBytes = layout.vbBytes, total = layout.total;
 
     // The real buffer lives in video memory. Buffers start in the COMMON
     // state and are promoted automatically for the copy and for drawing.
@@ -686,10 +740,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     uint8_t* mapped = nullptr;
     const D3D12_RANGE noRead{0, 0};
     check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a mesh upload buffer");
-    packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(mapped));
-    std::memcpy(mapped + ibOffset, data.indices.data(), size_t(ibBytes));
-    if (skinned)
-        std::memcpy(mapped + skinOffset, data.skin.data(), size_t(skinBytes));
+    writeMesh(data, layout, mapped);
     staging->Unmap(0, nullptr);
 
     openUploadList();
@@ -697,21 +748,9 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     m_frames[m_frameIndex].staging.push_back(std::move(staging));
     m_pendingUploadBytes += size_t(total);
 
-    D3D12_VERTEX_BUFFER_VIEW vbv{};
-    vbv.BufferLocation = buffer->GetGPUVirtualAddress();
-    vbv.SizeInBytes = UINT(vbBytes);
-    vbv.StrideInBytes = sizeof(GpuVertex);
+    D3D12_VERTEX_BUFFER_VIEW vbv{}, skinView{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
-    ibv.BufferLocation = buffer->GetGPUVirtualAddress() + ibOffset;
-    ibv.SizeInBytes = UINT(ibBytes);
-    ibv.Format = DXGI_FORMAT_R32_UINT;
-
-    D3D12_VERTEX_BUFFER_VIEW skinView{};
-    if (skinned) {
-        skinView.BufferLocation = buffer->GetGPUVirtualAddress() + skinOffset;
-        skinView.SizeInBytes = UINT(skinBytes);
-        skinView.StrideInBytes = sizeof(SkinVertex);
-    }
+    meshViews(layout, buffer->GetGPUVirtualAddress(), vbv, ibv, skinView);
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
     mesh->skinView = skinView;
     if (usage == MeshUsage::Dynamic && vbBytes > 0) {
@@ -744,6 +783,163 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
 }
 
 // ---------------------------------------------------------------------------
+// Streamed uploads: packed on the streamer's workers, copied on the copy queue
+
+namespace {
+
+class D3D12PreparedUpload final : public PreparedUpload {
+public:
+    ~D3D12PreparedUpload() override
+    {
+        // Thrown away before finish() (the streamer moved on, or a new world):
+        // the GPU never saw these pieces.
+        if (memory) {
+            memory->freeStagingNow(staging);
+            buffer.Reset();
+            memory->freeGeometryNow(block);
+        }
+    }
+    std::shared_ptr<d3d12::GpuMemory> memory; // null once finished
+    ComPtr<ID3D12Resource> buffer;
+    d3d12::GeometryBlock block;
+    d3d12::StagingBlock staging;
+    MeshLayout layout;
+    uint32_t indexCount = 0;
+};
+
+// Copies recorded but not sent past this: send them (a preload records hundreds of MB at once).
+constexpr uint64_t kMaxCopyListBytes = 192ull << 20;
+
+} // namespace
+
+std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data)
+{
+    if (!m_memory || !m_copyQueue || data.indices.empty() || !data.skin.empty())
+        return nullptr;
+    auto p = std::make_unique<D3D12PreparedUpload>();
+    p->layout = meshLayout(data);
+    p->indexCount = uint32_t(data.indices.size());
+    if (!m_memory->allocateStaging(p->layout.total, p->staging))
+        return nullptr; // (the main thread tries the old way)
+    p->buffer = m_memory->createBuffer(p->layout.total, p->block);
+    if (!p->buffer) {
+        m_memory->freeStagingNow(p->staging);
+        return nullptr;
+    }
+    p->memory = m_memory;
+    // The slow part (~5-10 ms for a detailed chunk piece), off the main thread.
+    writeMesh(data, p->layout, p->staging.mapped);
+    return p;
+}
+
+std::unique_ptr<GpuMesh> D3D12Renderer::finish(std::unique_ptr<PreparedUpload> prepared)
+{
+    auto* p = dynamic_cast<D3D12PreparedUpload*>(prepared.get());
+    if (!p || !p->memory)
+        return nullptr;
+    openCopyList();
+    m_copyList->CopyBufferRegion(p->buffer.Get(), 0, p->staging.resource, p->staging.offset == RangeAllocator::kInvalid ? 0 : p->staging.offset,
+                                 p->layout.total);
+    const uint64_t value = m_copySignaled + 1; // what flushPrepared() will signal
+    m_copyListBytes += p->layout.total;
+    D3D12_VERTEX_BUFFER_VIEW vbv{}, skinView{};
+    D3D12_INDEX_BUFFER_VIEW ibv{};
+    meshViews(p->layout, p->buffer->GetGPUVirtualAddress(), vbv, ibv, skinView);
+    auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(p->buffer), vbv, ibv, p->indexCount);
+    mesh->skinView = skinView;
+    mesh->block = p->block;
+    mesh->copyValue = value;
+    m_memory->retireStaging(std::move(p->staging), value);
+    p->memory.reset(); // the mesh owns the pieces now
+    if (m_copyListBytes > kMaxCopyListBytes)
+        flushPrepared();
+    return mesh;
+}
+
+void D3D12Renderer::createCopyQueue()
+{
+    D3D12_COMMAND_QUEUE_DESC qd{};
+    qd.Type = D3D12_COMMAND_LIST_TYPE_COPY;
+    if (FAILED(m_device->CreateCommandQueue(&qd, IID_PPV_ARGS(&m_copyQueue))) ||
+        FAILED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_copyFence)))) {
+        m_copyQueue.Reset();
+        m_copyFence.Reset();
+        log::warn("No copy queue: streamed meshes are uploaded on the main thread");
+        return;
+    }
+    m_copyQueue->SetName(L"Redline streaming copy queue");
+    m_copyEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    m_copyAllocators.push_back({});
+    check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY, IID_PPV_ARGS(&m_copyAllocators[0].allocator)),
+          "Creating the copy allocator");
+    check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, m_copyAllocators[0].allocator.Get(), nullptr,
+                                      IID_PPV_ARGS(&m_copyList)),
+          "Creating the copy list");
+    m_copyList->SetName(L"Redline streamed meshes");
+    m_copyList->Close();
+    m_memory = std::make_shared<d3d12::GpuMemory>(m_device.Get());
+}
+
+uint64_t D3D12Renderer::copyCompleted() const
+{
+    return m_copyFence ? m_copyFence->GetCompletedValue() : ~uint64_t(0);
+}
+
+void D3D12Renderer::retireGeometry(const d3d12::GeometryBlock& block, uint64_t copyValue)
+{
+    if (m_memory)
+        m_memory->retireGeometry(block, m_lastSignaled + 1, copyValue);
+}
+
+void D3D12Renderer::openCopyList()
+{
+    if (m_copyListOpen)
+        return;
+    // An allocator whose last list the copy queue has finished, or a new one.
+    const uint64_t done = copyCompleted();
+    size_t pick = m_copyAllocators.size();
+    for (size_t k = 0; k < m_copyAllocators.size(); ++k)
+        if (m_copyAllocators[k].fenceValue <= done) {
+            pick = k;
+            break;
+        }
+    if (pick == m_copyAllocators.size()) {
+        m_copyAllocators.push_back({});
+        check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY, IID_PPV_ARGS(&m_copyAllocators.back().allocator)),
+              "Creating a copy allocator");
+    }
+    check(m_copyAllocators[pick].allocator->Reset(), "Resetting a copy allocator");
+    check(m_copyList->Reset(m_copyAllocators[pick].allocator.Get(), nullptr), "Resetting the copy list");
+    m_copyAllocatorOpen = pick;
+    m_copyListOpen = true;
+}
+
+void D3D12Renderer::flushPrepared()
+{
+    if (!m_copyListOpen)
+        return;
+    check(m_copyList->Close(), "Closing the copy list");
+    ID3D12CommandList* lists[] = {m_copyList.Get()};
+    m_copyQueue->ExecuteCommandLists(1, lists);
+    ++m_copySignaled;
+    check(m_copyQueue->Signal(m_copyFence.Get(), m_copySignaled), "Signalling the copy fence");
+    m_copyAllocators[m_copyAllocatorOpen].fenceValue = m_copySignaled;
+    m_copyListOpen = false;
+    m_copyListBytes = 0;
+}
+
+void D3D12Renderer::waitForCopies()
+{
+    if (!m_copyFence)
+        return;
+    flushPrepared();
+    if (m_copyFence->GetCompletedValue() < m_copySignaled && m_copyEvent) {
+        if (SUCCEEDED(m_copyFence->SetEventOnCompletion(m_copySignaled, m_copyEvent)))
+            WaitForSingleObject(m_copyEvent, INFINITE);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Setup
 
 D3D12Renderer::D3D12Renderer(Window& window)
@@ -760,6 +956,8 @@ D3D12Renderer::D3D12Renderer(Window& window)
     if (!m_fenceEvent)
         throw std::runtime_error("CreateEvent failed");
     check(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)), "CreateFence");
+    if (!std::getenv("REDLINE_NO_COPY_QUEUE"))
+        createCopyQueue();
 
     for (Frame& f : m_frames) {
         check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&f.allocator)),
@@ -864,6 +1062,7 @@ D3D12Renderer::~D3D12Renderer()
             m_queue->ExecuteCommandLists(1, lists);
             m_uploadListOpen = false;
         }
+        waitForCopies();
         signalAndWait();
     }
     if (streamline::loaded()) {
@@ -877,6 +1076,8 @@ D3D12Renderer::~D3D12Renderer()
     m_retired.clear();
     if (m_fenceEvent)
         CloseHandle(m_fenceEvent);
+    if (m_copyEvent)
+        CloseHandle(m_copyEvent);
 }
 
 void D3D12Renderer::createDevice()
@@ -1606,6 +1807,14 @@ void D3D12Renderer::createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32
     const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
     check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, t.state, &clear, IID_PPV_ARGS(&t.resource)),
           "Creating a render target");
+    // On an 8 GB card under pressure, Windows should page streamed
+    // geometry out before a render target (which every frame touches).
+    ComPtr<ID3D12Device1> device1;
+    if (SUCCEEDED(m_device.As(&device1))) {
+        ID3D12Pageable* pageable = t.resource.Get();
+        const D3D12_RESIDENCY_PRIORITY high = D3D12_RESIDENCY_PRIORITY_HIGH;
+        device1->SetResidencyPriority(1, &pageable, &high);
+    }
     t.width = w;
     t.height = h;
 }
@@ -1995,6 +2204,8 @@ void D3D12Renderer::releaseCompleted()
 {
     const uint64_t done = m_fence->GetCompletedValue();
     std::erase_if(m_retired, [done](const Retired& r) { return r.fenceValue <= done; });
+    if (m_memory)
+        m_memory->collect(done, copyCompleted());
 }
 
 void D3D12Renderer::openUploadList()
@@ -2879,6 +3090,34 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     check(cl->Close(), "Closing the frame command list");
 
     // --- Submit: new meshes first, then the frame ---
+    // Streamed meshes go on the copy queue. The streamer only hands over
+    // ones whose copy has landed; anything else drawn this frame (a caller
+    // that doesn't check) makes the graphics queue wait for its copy on the
+    // GPU, never showing a half-copied buffer.
+    if (m_copyFence) {
+        flushPrepared();
+        const uint64_t copied = copyCompleted();
+        uint64_t need = 0;
+        auto note = [&](const Mesh* mesh) {
+            if (mesh && mesh->gpu()) {
+                const uint64_t v = static_cast<const D3D12Mesh*>(mesh->gpu())->copyValue;
+                if (v > copied)
+                    need = std::max(need, v);
+            }
+        };
+        for (const Mesh* mesh : meshes)
+            note(mesh);
+        for (const MeshInstance& inst : instances) {
+            note(inst.mesh);
+            note(inst.shadowMesh);
+        }
+        for (const Mesh* mesh : coarseMeshes)
+            note(mesh);
+        if (need > 0) {
+            m_queue->Wait(m_copyFence.Get(), need);
+            ++m_copyWaits;
+        }
+    }
     if (m_uploadListOpen) {
         check(m_uploadList->Close(), "Closing the upload list");
         ID3D12CommandList* uploads[] = {m_uploadList.Get()};
@@ -2959,6 +3198,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_stats.gpuMemoryMB = float(double(info.CurrentUsage) / (1024.0 * 1024.0));
             m_stats.gpuBudgetMB = float(double(info.Budget) / (1024.0 * 1024.0));
         }
+    }
+    if (m_memory) {
+        const d3d12::GpuMemoryStats ms = m_memory->stats();
+        m_stats.streamHeapMB = float(ms.heapMB);
+        m_stats.streamUsedMB = float(ms.usedMB);
+        m_stats.stagingMB = float(ms.stagingMB);
+        m_stats.copiesInFlight = uint32_t(m_copySignaled - std::min(m_copySignaled, copyCompleted()));
+        m_stats.copyWaits = m_copyWaits;
     }
 }
 
