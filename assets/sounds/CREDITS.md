@@ -341,3 +341,10 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | birds/heron | [grey heron calls at night on lake](https://freesound.org/people/Garuda1982/sounds/645157/) | Garuda1982 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | birds/ostrich | [Ratites - Ostrich; Snort, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/867550/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | birds/ostrich | [Ratites - Ostrich; Male, Single](https://freesound.org/people/TheKingOfGeeks360/sounds/846529/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/snow_walk | [Footsteps on snow (clean)](https://freesound.org/people/xkeril/sounds/611277/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/snow_walk | [Footsteps_Snow_01.wav](https://freesound.org/people/MarcMatthewsMusic/sounds/420549/) | MarcMatthewsMusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/snow_run | [footsteps snow wet crunchy.wav](https://freesound.org/people/lwdickens/sounds/263490/) | lwdickens | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/plow_scrape | [snow plow passby scrape street Montreal, Canada.flac](https://freesound.org/people/kyles/sounds/454189/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/road_snow | [tires_snow_ice_slow.wav](https://freesound.org/people/dunebuggy/sounds/71099/) | dunebuggy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/lake_ice | [Shoreline ice](https://freesound.org/people/toban/sounds/613572/) | toban | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ice/boom | [Ice - Lake fractures](https://freesound.org/people/Vrymaa/sounds/737896/) | Vrymaa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

@@ -238,8 +238,9 @@ public:
     // The night's hoar frost and puddle ice as they would stand at `hour` after
     // the last ten hours of today's weather (a new game, screenshots, a time
     // skip). `puddles` >= 0 first leaves that much standing water on every tile
-    // (meltwater for a frozen-puddle shot: --puddles).
-    void settleFrost(float hour, float puddles = -1.0f);
+    // (meltwater for a frozen-puddle shot: --puddles); `frost` >= 0 then sets the
+    // hoar frost everywhere outright (screenshots: --frost).
+    void settleFrost(float hour, float puddles = -1.0f, float frost = -1.0f);
     const std::vector<Cell>& cells() const { return m_cells; }
 
     // Change the weather now (dev menu, --weather, missions). `instant` skips the build-up.

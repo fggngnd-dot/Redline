@@ -3,6 +3,7 @@
 #include "Surfaces.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <glm/glm.hpp>
 #include <memory>
@@ -334,9 +335,49 @@ redline::TextureLayerDesc leafAtlas()
     return d;
 }
 
+namespace {
+std::atomic<int> g_streetTreeMonth{0};
+} // namespace
+
+void setStreetTreeMonth(int month) { g_streetTreeMonth.store(std::clamp(month, 0, 12)); }
+int streetTreeMonth() { return g_streetTreeMonth.load(); }
+
+int streetTreePhase(int m)
+{
+    // Shy Town's street trees (honey locust, linden, maples, elm, pear):
+    // leaf-out late April, colour mid October, bare by late November.
+    if (m <= 0) return 0;
+    if (m == 12 || m <= 3) return 5;
+    if (m == 4) return 1;
+    if (m == 9) return 2;
+    if (m == 10) return 3;
+    if (m == 11) return 4;
+    return 0;
+}
+
 void broadleafTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, float size, bool far, bool sparse)
 {
     Random rng(seed);
+    const int phase = streetTreePhase(g_streetTreeMonth.load());
+    // This tree's own season: how much of its crown it has, and its colour
+    // (a street's trees turn at their own pace and each to its own colour).
+    Random seasonRng(seed ^ 0x5EA50Aull);
+    const float own = seasonRng.unit();
+    float leafShare = 1.0f;
+    glm::vec3 seasonTint(1.0f);
+    switch (phase) {
+    case 1: leafShare = 0.55f + 0.4f * own; seasonTint = {1.25f, 1.25f, 0.9f}; break; // fresh, still filling out
+    case 2: seasonTint = glm::mix(glm::vec3(1.0f), glm::vec3(1.6f, 1.2f, 0.6f), 0.3f + 0.5f * own); break;
+    case 3: {
+        const glm::vec3 gold{3.6f, 1.75f, 0.35f}, orange{3.6f, 1.25f, 0.3f}, red{3.4f, 0.55f, 0.35f}, turning{1.6f, 1.2f, 0.6f};
+        seasonTint = own < 0.45f ? gold : own < 0.7f ? orange : own < 0.85f ? red : turning;
+        leafShare = 0.8f + 0.2f * seasonRng.unit();
+        break;
+    }
+    case 4: leafShare = 0.08f + 0.3f * own; seasonTint = {1.9f, 0.95f, 0.6f}; break; // the last brown leaves
+    default: break;
+    }
+    const bool bare = phase == 5;
     const Surfaces& s = surfaces();
     const float clear = rng.range(2.3f, 3.1f) * size;       // bare trunk under the crown
     const float R = rng.range(2.5f, 3.4f) * size;           // crown radius
@@ -350,14 +391,26 @@ void broadleafTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, float size, b
     mb.texture = s.bark;
     if (far) {
         mb.cylinder(base, trunkR, clear + R * 0.5f, glm::vec3(1.0f), Material::Plain, 5, false, false);
+        if (bare) {
+            // Seen from far off, a winter tree is its trunk and a grey haze of
+            // limbs: a few thin limbs reaching up and out.
+            const glm::vec3 top = base + glm::vec3(0, clear, 0);
+            for (int i = 0; i < 5; ++i) {
+                const float a = float(i) * 2.39996f + rng.unit();
+                const glm::vec3 d = glm::normalize(glm::vec3(std::cos(a), 1.1f, std::sin(a)));
+                branch(mb, top, top + d * R * 1.3f, trunkR * 0.45f, 0.02f, 3, glm::vec3(0.0f));
+            }
+            mb.texture = -1;
+            return;
+        }
         mb.texture = -1;
-        const int cards = 14;
+        const int cards = std::max(3, int(14.0f * leafShare + 0.5f));
         for (int i = 0; i < cards; ++i) {
             const float y = 1.0f - 2.0f * (float(i) + 0.5f) / float(cards);
             const float rr = std::sqrt(std::max(0.0f, 1.0f - y * y));
             const float a = float(i) * 2.39996f + rng.unit();
             const glm::vec3 dir(std::cos(a) * rr, y, std::sin(a) * rr);
-            crownCard(mb, rng, crown, crown.centre + dir * crown.radii * 0.62f, R * 1.05f, cell, tint, s.leaves);
+            crownCard(mb, rng, crown, crown.centre + dir * crown.radii * 0.62f, R * 1.05f, cell, tint * seasonTint, s.leaves);
         }
         return;
     }
@@ -397,13 +450,38 @@ void broadleafTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, float size, b
             tips.push_back(t2);
         }
     }
+    if (bare) {
+        // Winter: no leaves, so the branching shows. Each branch end splits
+        // into a spray of twigs reaching up and out (the fine, grey crown of a
+        // bare street tree against the sky).
+        for (const glm::vec3& t : tips) {
+            const glm::vec3 out = glm::normalize(glm::vec3(t.x - crown.centre.x, std::max(t.y - crown.centre.y, 0.0f) + 0.6f * R,
+                                                           t.z - crown.centre.z) + glm::vec3(0.0f, 0.01f, 0.0f));
+            for (int k = 0; k < 4; ++k) {
+                const glm::vec3 d = glm::normalize(out + glm::vec3(rng.range(-0.7f, 0.7f), rng.range(-0.1f, 0.8f), rng.range(-0.7f, 0.7f)));
+                const float len = R * rng.range(0.25f, 0.45f);
+                const glm::vec3 e = t + d * len;
+                branch(mb, t, e, trunkR * 0.07f, 0.008f, 3, glm::vec3(0, -0.04f * len, 0));
+                if (k < 2) { // and a finer fork off it
+                    const glm::vec3 d2 = glm::normalize(d + glm::vec3(rng.range(-0.6f, 0.6f), rng.range(0.0f, 0.5f), rng.range(-0.6f, 0.6f)));
+                    const glm::vec3 m = glm::mix(t, e, 0.5f);
+                    branch(mb, m, m + d2 * len * 0.55f, trunkR * 0.04f, 0.006f, 3, glm::vec3(0.0f));
+                }
+            }
+        }
+        mb.texture = -1;
+        return;
+    }
     mb.texture = -1;
 
     const float cardSize = rng.range(1.05f, 1.35f) * std::sqrt(size);
     for (const glm::vec3& t : tips)
-        for (int k = 0; k < 3; ++k)
-            crownCard(mb, rng, crown, t + glm::vec3(rng.range(-0.5f, 0.5f), rng.range(-0.3f, 0.5f), rng.range(-0.5f, 0.5f)),
-                      cardSize, cell, tint, s.leaves);
+        for (int k = 0; k < 3; ++k) {
+            const glm::vec3 at = t + glm::vec3(rng.range(-0.5f, 0.5f), rng.range(-0.3f, 0.5f), rng.range(-0.5f, 0.5f));
+            if (leafShare < 1.0f && !seasonRng.chance(leafShare))
+                continue;
+            crownCard(mb, rng, crown, at, cardSize, cell, tint * seasonTint, s.leaves);
+        }
     // Fill the rest of the crown's shell (most cards near the surface).
     const int fill = int((sparse ? 45.0f : 95.0f) * size * size);
     for (int i = 0; i < fill; ++i) {
@@ -415,7 +493,9 @@ void broadleafTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, float size, b
         d = glm::normalize(d) * std::pow(rng.range(0.25f, 1.0f), 0.45f);
         if (d.y < -0.55f) // flatter underneath
             d.y *= 0.6f;
-        crownCard(mb, rng, crown, crown.centre + d * crown.radii * 0.88f, cardSize, cell, tint, s.leaves);
+        if (leafShare < 1.0f && !seasonRng.chance(leafShare))
+            continue;
+        crownCard(mb, rng, crown, crown.centre + d * crown.radii * 0.88f, cardSize, cell, tint * seasonTint, s.leaves);
     }
 }
 
@@ -558,13 +638,24 @@ void broadleafSpecies(MeshBuilder& mb, glm::vec3 base, const SpeciesLook& L, uin
             mb.texture = -1;
             return;
         }
-        const int cards = int(14.0f + 4.0f * L.density * std::min(R / 3.0f, 2.0f));
+        // (A tree that has dropped most of its leaves keeps only its share of them.)
+        const int cards = std::max(2, int((14.0f + 4.0f * L.density * std::min(R / 3.0f, 2.0f)) * L.leafShare + 0.5f));
+        if (L.leafShare < 0.5f) { // the bare limbs show through what's left
+            trunkTexture(mb, L);
+            for (int i = 0; i < 4; ++i) {
+                const float a = float(i) * 1.5708f + rng.unit();
+                const glm::vec3 from = base + lean * 0.5f + glm::vec3(0, clear, 0);
+                const glm::vec3 to = crown.centre + glm::vec3(std::cos(a) * R * 0.8f, Rv * 0.5f, std::sin(a) * R * 0.8f);
+                branch(mb, from, to, trunkR * 0.5f, trunkR * 0.15f, 4, glm::vec3(0));
+            }
+            mb.texture = -1;
+        }
         for (int i = 0; i < cards; ++i) {
             const float y = 1.0f - 2.0f * (float(i) + 0.5f) / float(cards);
             const float rr = std::sqrt(std::max(0.0f, 1.0f - y * y)) * crownWidthAt(L, y);
             const float a = float(i) * 2.39996f + rng.unit();
             const glm::vec3 dir(std::cos(a) * rr, y, std::sin(a) * rr);
-            crownCard(mb, rng, crown, crown.centre + dir * crown.radii * 0.62f, std::max(R, Rv) * 1.05f, L.leafCell,
+            crownCard(mb, rng, crown, crown.centre + dir * crown.radii * 0.62f, std::max(R, Rv) * (L.leafShare < 0.5f ? 0.55f : 1.05f), L.leafCell,
                       leafColour(L, rng), s.leaves);
         }
         return;

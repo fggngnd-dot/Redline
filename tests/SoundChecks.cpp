@@ -259,8 +259,13 @@ int main()
             check(gain(sandbox::ambienceAt(world, mountain, 12.5f, false, false), AmbienceBed::Wind) > 0.6f, "wind up in the mountains");
             check(sandbox::stepSurfaceAt(world, mountain, false) == sandbox::StepSurface::Gravel, "mountain ground is gravel and rock");
         }
-        if (foundL)
+        if (foundL) {
             check(gain(sandbox::ambienceAt(world, lake, 12.5f, false, false), AmbienceBed::Lake) > 0.8f, "waves on the lake");
+            // Winter S8: frozen over, the waves fall quiet and the shore ice creaks instead.
+            const auto frozen = sandbox::ambienceAt(world, lake, 12.5f, false, false, 1.0f);
+            check(gain(frozen, AmbienceBed::Lake) < 0.2f && gain(frozen, AmbienceBed::LakeIce) > 0.8f,
+                  "a frozen lake creaks instead of lapping");
+        }
         if (foundC) {
             const auto day = sandbox::ambienceAt(world, country, 12.5f, false, false);
             const auto night = sandbox::ambienceAt(world, country, 23.5f, false, false);

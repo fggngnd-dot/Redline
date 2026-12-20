@@ -247,9 +247,10 @@ void BreathSystem::draw(const redline::Mesh* puff, const glm::vec3& eye, std::ve
         const glm::vec3 d = p.pos - eye;
         if (glm::dot(d, d) > 90.0f * 90.0f)
             continue;
-        // The mesh is a unit ellipsoid (radius 0.5): drawn a bit larger than the
-        // puff, whose soft edge carries no water.
-        const float size = p.radius * 3.0f;
+        // The mesh is a unit ellipsoid (radius 0.5), drawn 2.5x the puff's own
+        // radius: its soft, wispy edge (alpha falls off as N.V squared) carries
+        // little, and the slugs of one breath blend into one plume.
+        const float size = p.radius * 5.0f;
         redline::MeshInstance m;
         m.mesh = puff;
         m.rotation = glm::mat3(size);

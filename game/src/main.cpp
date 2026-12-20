@@ -601,6 +601,7 @@ struct Options {
     float date = -1.0f;                // --date MM-DD (day of the year)
     float snow = -1.0f;                // --snow D (metres)
     float puddles = -1.0f;             // --puddles P (0..1 standing water, frozen if cold)
+    float frost = -1.0f;               // --frost F (0..1 hoar frost, for screenshots)
     float roadSnow = -1.0f;            // --road-snow MM
     float ice = -1.0f;                 // --ice CM
     float cold = 0.0f;                 // --cold C
@@ -1149,6 +1150,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--date") && i + 1 < argc) {
             if (!sandbox::weather::parseDate(argv[++i], o.date))
                 redline::log::warn(std::string("--date: '") + argv[i] + "' isn't a date (try 01-20)");
+        } else if (!std::strcmp(argv[i], "--frost") && i + 1 < argc) {
+            o.frost = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--puddles") && i + 1 < argc) {
             o.puddles = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--snow") && i + 1 < argc) {
@@ -1761,6 +1764,7 @@ int run(int argc, char** argv)
             seasons.fixedMonth = 7;
         }
         wx.setDayOfYear(seasons.dayOfYear(sim.body().clock()));
+        sandbox::setStreetTreeMonth(wx.month()); // the city's street trees in season (winter S7)
         if (opt.cold != 0.0f)
             wx.pushAnomaly(opt.cold);
         if (opt.weatherSpeed >= 0.0f)
@@ -1790,7 +1794,7 @@ int run(int argc, char** argv)
         if (opt.roadSnow >= 0.0f)
             wx.setRoadSnow(opt.roadSnow);
         // Last night's hoar frost and any frozen puddles (winter S7).
-        wx.settleFrost(peopleHour(), opt.puddles);
+        wx.settleFrost(peopleHour(), opt.puddles, opt.frost);
         // Ice on the water (winter S5): --ice, or what the season has made by now.
         if (opt.ice >= 0.0f)
             sim.lakeIce().force(opt.ice * 0.01f);
@@ -1910,6 +1914,7 @@ int run(int argc, char** argv)
         case sandbox::StepSurface::Gravel: gi.groundDirt = 0.5f, gi.groundTint = {0.44f, 0.4f, 0.35f}; break;
         case sandbox::StepSurface::Grass: gi.groundDirt = 0.6f, gi.groundTint = {0.3f, 0.31f, 0.17f}; break;
         case sandbox::StepSurface::Sand: gi.groundDirt = 0.75f, gi.groundTint = {0.7f, 0.6f, 0.44f}; break;
+        case sandbox::StepSurface::Snow: gi.groundDirt = 0.1f, gi.groundTint = {0.78f, 0.8f, 0.84f}; break;
         default: break;
         }
         for (const sandbox::body::Injury& inj : sim.body().injuries())
@@ -5917,6 +5922,13 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope scope("trees");
             trees.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
+            // The street trees baked into the chunks: built again when their season turns.
+            if (sandbox::streetTreePhase(sim.weather().month()) != sandbox::streetTreePhase(sandbox::streetTreeMonth())) {
+                sandbox::setStreetTreeMonth(sim.weather().month());
+                streamer.rebuildAll();
+            } else if (sandbox::streetTreeMonth() != sim.weather().month()) {
+                sandbox::setStreetTreeMonth(sim.weather().month());
+            }
             trees.update(*world.world, streamer, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
             // Anything pushing through the woods shakes the trees it touches.
             std::vector<sandbox::trees::Bumper> movers;

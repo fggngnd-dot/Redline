@@ -5,6 +5,7 @@
 #include "Pedestrians.h"
 #include "Player.h"
 #include "Simulation.h"
+#include "Weather.h"
 #include "World.h"
 #include "weather/WeatherSystem.h"
 #include "places/PlaceSystem.h"
@@ -192,14 +193,35 @@ const char* stepSurfaceName(StepSurface s)
     case StepSurface::Gravel: return "gravel";
     case StepSurface::Grass: return "grass";
     case StepSurface::Sand: return "sand";
+    case StepSurface::Snow: return "snow";
     default: return "concrete";
     }
 }
+
+namespace {
+StepSurface groundSurfaceAt(const World& world, const glm::vec3& feet);
+} // namespace
 
 StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoors)
 {
     if (indoors)
         return StepSurface::Wood;
+    const StepSurface ground = groundSurfaceAt(world, feet);
+    // Snow lying (winter S8): a centimetre and a half crunches underfoot on
+    // open ground; pavements and roads get shovelled, plowed and trodden, so
+    // they only crunch once it has built up or packed down on them.
+    if (const weather::WeatherSystem* w = activeWeather()) {
+        const weather::GroundWater& g = w->groundAt(feet);
+        const bool paved = ground == StepSurface::Concrete;
+        if ((!paved && g.snowDepth > 0.015f) || (paved && (g.roadSnow > 2.0f || g.snowDepth > 0.08f)))
+            return StepSurface::Snow;
+    }
+    return ground;
+}
+
+namespace {
+StepSurface groundSurfaceAt(const World& world, const glm::vec3& feet)
+{
     const glm::vec2 p(feet.x, feet.z);
     const int bx = world.blockX(p.x), bz = world.blockZ(p.y);
     const glm::vec2 lo = world.blockMin(bx, bz);
@@ -228,6 +250,7 @@ StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoor
     default: return island.mountainAmount(p) > 0.4f ? StepSurface::Gravel : StepSurface::Grass;
     }
 }
+} // namespace
 
 const char* ambienceName(AmbienceBed b)
 {
@@ -241,6 +264,7 @@ const char* ambienceName(AmbienceBed b)
     case AmbienceBed::Lake: return "amb/lake";
     case AmbienceBed::Stream: return "amb/stream";
     case AmbienceBed::River: return "amb/river";
+    case AmbienceBed::LakeIce: return "amb/lake_ice";
     default: return "";
     }
 }
@@ -282,7 +306,7 @@ float streamDistance(const Island& island, const glm::vec2& p)
     return std::max(best, 0.0f);
 }
 
-AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar)
+AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce)
 {
     AmbienceMix m;
     const glm::vec2 p(listener.x, listener.z);
@@ -306,7 +330,9 @@ AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour
     g[size_t(AmbienceBed::Woods)] = day * rural * (1.0f - 0.5f * mountain) * (1.0f - 0.5f * shore);
     g[size_t(AmbienceBed::Night)] = night * std::clamp(rural + park * 0.6f + urban * 0.12f, 0.0f, 1.0f) * (1.0f - 0.6f * mountain);
     g[size_t(AmbienceBed::Wind)] = std::clamp(mountain * rural + high * 0.7f + shore * 0.15f, 0.0f, 1.0f);
-    g[size_t(AmbienceBed::Lake)] = shore;
+    const float ice = std::clamp(lakeIce, 0.0f, 1.0f);
+    g[size_t(AmbienceBed::Lake)] = shore * (1.0f - 0.9f * ice);
+    g[size_t(AmbienceBed::LakeIce)] = shore * smooth(0.1f, 0.6f, ice);
     // Running water: a mountain stream heard from 40 m; the river over its
     // natural banks from 70 m (between the city's concrete walls it runs quiet).
     g[size_t(AmbienceBed::Stream)] = smooth(40.0f, 4.0f, streamDistance(island, p));
@@ -402,6 +428,7 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     }
     m_windowOut = bank.takes("fire/window_out");
     m_glassBreak = bank.takes("city/glass_break");
+    m_iceBoom = bank.takes("ice/boom");
     m_glassShards = bank.takes("city/glass_shards");
     for (FireVoice& f : m_fuelFires) {
         f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"), redline::audio::Bus::Effects, 5.0f);
@@ -824,7 +851,32 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
     const bool indoors = insidePlace(world, listener);
 
     // Ambience.
-    const AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar);
+    // The ice on the water near you (winter S8): the most of it within ~80 m.
+    const weather::LakeIce& lakeIce = sim.lakeIce();
+    float iceNear = 0.0f;
+    for (const glm::vec2 o : {glm::vec2(0.0f), glm::vec2(80.0f, 0.0f), glm::vec2(-80.0f, 0.0f), glm::vec2(0.0f, 80.0f), glm::vec2(0.0f, -80.0f)})
+        iceNear = std::max(iceNear, lakeIce.coverAt(glm::vec2(listener.x, listener.z) + o));
+    const AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar, iceNear);
+    // A frozen lake talks: the sheet cracks as it contracts in the cold and
+    // the crack runs off across it with a deep, ringing boom (sound travels
+    // fast and far through the ice). Most as the air chills in the evening
+    // and on cold nights; far apart in a mild afternoon.
+    if (!m_iceBoom.empty() && iceNear > 0.4f) {
+        m_iceBoomIn -= dt;
+        if (m_iceBoomIn <= 0.0f) {
+            const float t = sim.weather().at(listener).temperature;
+            const float chill = smooth(0.0f, -15.0f, t) * (0.5f + 0.5f * nightAmount(hour));
+            m_iceBoomIn = (6.0f + 30.0f * unit(m_seed)) / (0.25f + 1.5f * chill);
+            // Somewhere out on the ice, 60-500 m off.
+            const float a = unit(m_seed) * 6.2832f, r = 60.0f + 440.0f * unit(m_seed);
+            const glm::vec2 q = glm::vec2(listener.x, listener.z) + glm::vec2(std::cos(a), std::sin(a)) * r;
+            if (lakeIce.solidAt(q) && lakeIce.thicknessAt(q) > 0.05f) {
+                oneShot(m_iceBoom, glm::vec3(q.x, 0.0f, q.y), (0.35f + 0.4f * unit(m_seed)) * (0.35f + 0.65f * mix.muffle),
+                        0.85f + 0.3f * unit(m_seed), listener, listenerRight, 900.0f);
+                ++m_iceBooms;
+            }
+        }
+    }
     for (int i = 0; i < kAmbienceBeds; ++i) {
         if (!m_beds[size_t(i)])
             continue;

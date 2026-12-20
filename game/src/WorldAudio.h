@@ -54,14 +54,16 @@ class Island;
 float streamDistance(const Island& island, const glm::vec2& p);
 
 // What the ground under someone's feet sounds like.
-enum class StepSurface : uint8_t { Concrete, Wood, Gravel, Grass, Sand, Count };
+enum class StepSurface : uint8_t { Concrete, Wood, Gravel, Grass, Sand, Snow, Count };
 const char* stepSurfaceName(StepSurface s);
 // The ground at a point: streets and pavements are concrete, parks and fields
-// grass, beaches sand, the mountains gravel and rock; indoors wood.
+// grass, beaches sand, the mountains gravel and rock; indoors wood; snow
+// wherever enough of it lies (winter S8: shovelled pavements and plowed roads
+// only once it has built up).
 StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoors);
 
 // The ambience beds, in the order WorldAudio mixes them.
-enum class AmbienceBed : uint8_t { CityDay, CityNight, Park, Woods, Night, Wind, Lake, Stream, River, Count };
+enum class AmbienceBed : uint8_t { CityDay, CityNight, Park, Woods, Night, Wind, Lake, Stream, River, LakeIce, Count };
 constexpr int kAmbienceBeds = int(AmbienceBed::Count);
 const char* ambienceName(AmbienceBed b); // the recording: "amb/city_day"...
 
@@ -70,7 +72,9 @@ struct AmbienceMix {
     std::array<float, kAmbienceBeds> gain{};
     float muffle = 1.0f; // < 1 indoors or in a car: the outside sounds through walls
 };
-AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar);
+// lakeIce: how much of the water by the listener is frozen over (0..1): the
+// waves fall quiet and the shore ice creaks and squeaks instead (winter S8).
+AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce = 0.0f);
 
 // The recorded reflections a gunshot fired here rings with ("guns/tail_street",
 // "guns/tail_alley", "guns/tail_room", "guns/tail_stairwell"), or nullptr out in
@@ -196,6 +200,10 @@ private:
     std::shared_ptr<redline::audio::LoopVoice> m_smokeAlarm; // a house's detectors, heard from outside
     std::vector<redline::audio::ClipPtr> m_windowOut;
     std::vector<redline::audio::ClipPtr> m_glassBreak, m_glassShards;
+    // Winter S8: lake ice cracking and booming as it shifts (more as it chills at night).
+    std::vector<redline::audio::ClipPtr> m_iceBoom;
+    float m_iceBoomIn = 15.0f;
+    int m_iceBooms = 0;
     std::vector<redline::audio::ClipPtr> m_bang, m_bangFar, m_clatter;
     struct Clatter {
         glm::vec3 at{0.0f};

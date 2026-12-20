@@ -71,10 +71,11 @@ void broadSeason(SpeciesLook& L, Season season, glm::vec3 fall1, glm::vec3 fall2
         }
         break;
     case Season::Winter:
-        if (holdsLeaves) { // oaks keep a few dead leaves (marcescence)
-            L.leafTint = kBrown * 0.9f;
-            L.leafTint2 = kBrown;
-            L.leafShare = 0.25f;
+        if (holdsLeaves) { // oaks keep a few dead leaves (marcescence): mostly the
+                           // young ones and the lower limbs; dull, papery tan by January
+            L.leafTint = kBrown * 0.72f;
+            L.leafTint2 = kBrown * 0.62f;
+            L.leafShare = 0.12f;
         } else {
             L.bare = true;
         }

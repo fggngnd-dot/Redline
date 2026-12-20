@@ -63,6 +63,7 @@ public:
     float blowerGain() const;
     float iceCreamTuneGain() const;
     float cartWheelsGain() const;
+    float plowGain() const; // winter S8: a plow's blade scraping the street
     int vendorBells() const { return m_bellsHeard; } // a paletero's handlebar bells
 
 private:
@@ -84,7 +85,7 @@ private:
 
     redline::audio::AudioDevice& m_device;
     std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble, m_shutter, m_zip, m_lid, m_busDoor, m_bells;
-    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower, m_tune, m_wheels;
+    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower, m_tune, m_wheels, m_plow;
     std::unordered_map<uint32_t, Seen> m_seen; // by crew id
     uint32_t m_seed = 0xc17e;
     int m_tips = 0, m_brakes = 0, m_bedMoves = 0, m_thumps = 0, m_shovels = 0;

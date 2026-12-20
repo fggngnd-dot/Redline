@@ -809,8 +809,11 @@ void WeatherSystem::stepGround(float dtw, float hour)
 void WeatherSystem::stepFrost(GroundWater& g, const WeatherHere& w, float dtw, float sunUp)
 {
     const float T = w.temperature;
-    const float wind = glm::length(glm::vec2(w.wind.x, w.wind.z));
     const float clear = 1.0f - std::clamp(w.cloudCover, 0.0f, 1.0f);
+    // On a clear night the ground chills the air above it into a shallow,
+    // stable layer that the wind aloft slides over: down at the grass the
+    // breeze falls to about half of the 10 m wind (the evening lull).
+    const float wind = glm::length(glm::vec2(w.wind.x, w.wind.z)) * (sunUp > 0.05f ? 1.0f : 1.0f - 0.5f * clear);
     const float radiate = (sunUp > 0.05f ? 0.0f : 5.0f) * std::pow(clear, 1.5f) * (1.0f - smooth(1.5f, 6.0f, wind));
     const float surface = T - radiate;
     // Near the ground the night air cools with the grass under it, so its
@@ -1002,7 +1005,7 @@ void WeatherSystem::settleSnow(float depth)
         }
 }
 
-void WeatherSystem::settleFrost(float hour, float puddles)
+void WeatherSystem::settleFrost(float hour, float puddles, float frost)
 {
     const float h = m_geo.halfSize;
     const float tile = 2.0f * h / kTiles;
@@ -1030,6 +1033,8 @@ void WeatherSystem::settleFrost(float hour, float puddles)
                 w.temperature = now + swing * (shape(hr) - shape(std::fmod(hour + 24.0f, 24.0f)));
                 stepFrost(g, w, dtw, sunUp);
             }
+            if (frost >= 0.0f && g.snowDepth <= 0.02f)
+                g.frost = std::clamp(frost, 0.0f, 1.0f);
         }
 }
 

@@ -357,6 +357,16 @@ SOUNDS = [
                                    T(492654, 0.4, 3.4), T(492654, 8.0, 11.0)]),
     ('animals/bear_growl', 'hit', [T(763026, 1.2, 5.8)]),
     ('animals/fox_scream', 'hit', [T(537586, 0.4, 1.6), T(537586, 13.0, 14.4), T(537586, 17.6, 18.9), T(537586, 63.5, 65.0)]),
+    # Winter (winter S8): boots in snow (crunch walking: a clean take in boots and a squeakier,
+    # colder one; running: wet, crunchy snow), a Montreal plow's blade scraping the street, tyres
+    # rolling over packed snow and ice, a frozen lake's shore ice creaking and squeaking, and lake
+    # ice cracking and booming as it shifts (15 cm of it).
+    ('steps/snow_walk', 'steps', [T(611277, 1.0, 44.0), T(420549, 0.5, 17.0)]),
+    ('steps/snow_run', 'steps', [T(263490, 0.5, 67.0)]),
+    ('city/plow_scrape', 'loop', [T(454189, 40.5, 47.5)]),
+    ('cars/road_snow', 'loop', [T(71099, 1.0, 10.0)]),
+    ('amb/lake_ice', 'amb', [T(613572, 3.0, 28.0)]),
+    ('ice/boom', 'calls', [T(737896)]),
 ]
 
 # ---- Engines ----------------------------------------------------------------------

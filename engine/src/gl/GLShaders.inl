@@ -1707,14 +1707,22 @@ void main()
         // spots, cracked where it's been stepped and driven on, a white rim of
         // air bubbles where it froze in from the edge.
         if (uSeason.z > 0.001) {
+            // A puddle frozen over: clear, dark ice in its middle (the asphalt
+            // showing through), a white rim where the water drained from under
+            // the edge and left air, milky streaks of trapped bubbles, and a few
+            // thin cracks where it has been stepped on or driven over.
             float hollow = valueNoise(P.xz * 0.22) * 0.7 + n * 0.3;
-            float fz = smoothstep(0.58, 0.64, hollow + uSeason.z * 0.06) * uSeason.z;
-            float rim = smoothstep(0.58, 0.6, hollow) * (1.0 - smoothstep(0.6, 0.63, hollow));
-            float cr = 1.0 - smoothstep(0.004, 0.02, iceCrack(P.xz, 0.6));
-            vec3 iceA = mix(vec3(0.16, 0.18, 0.2), vec3(0.6, 0.64, 0.68), clamp(0.25 + 0.35 * valueNoise(P.xz * 3.1) + 0.6 * cr + rim, 0.0, 1.0));
+            float fz = smoothstep(0.58, 0.62, hollow + uSeason.z * 0.04) * uSeason.z;
+            float inner = smoothstep(0.6, 0.68, hollow); // 0 at the edge .. 1 the middle
+            vec2 qw = P.xz + vec2(valueNoise(P.xz * 1.3), valueNoise(P.xz * 1.3 + 5.2)) * 0.5;
+            float cr = (1.0 - smoothstep(0.002, 0.009, iceCrack(qw, 0.45))) * smoothstep(0.5, 0.72, valueNoise(P.xz * 0.9 + 3.3));
+            float bubbles = smoothstep(0.55, 0.85, valueNoise(vec2(P.x * 7.0, P.z * 2.5) + valueNoise(P.xz * 0.7) * 3.0)) * 0.45;
+            float white = clamp((1.0 - inner) * 0.85 + bubbles * (1.0 - 0.5 * inner) + cr * 0.8, 0.0, 1.0);
+            vec3 clearIce = albedo * 0.5 + vec3(0.015, 0.018, 0.022);
+            vec3 iceA = mix(clearIce, vec3(0.70, 0.72, 0.75) * (0.88 + 0.12 * valueNoise(P.xz * 9.0)), white);
             albedo = mix(albedo, iceA, fz);
-            mirror = mix(mirror, 0.4 * (1.0 - cr), fz);
-            roughness = mix(roughness, 0.1 + 0.4 * cr, fz);
+            mirror = mix(mirror, 0.2 * (1.0 - white), fz);
+            roughness = mix(roughness, mix(0.07, 0.6, white), fz);
             N = normalize(mix(N, vec3(0, 1, 0), fz));
         }
     } else if (vMaterial == MAT_RAIN) {
@@ -1868,7 +1876,10 @@ void main()
         // Only the land itself and its plants: a tower's roof in the city isn't
         // above any snow line (and the weather's own tiles bring the mountain towns theirs).
         bool natural = vMaterial == MAT_TERRAIN || vMaterial == MAT_ROCK || vMaterial == MAT_FOLIAGE || leaves;
-        float mtn = natural ? smoothstep(uWinter.w, uWinter.w + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) : 0.0;
+        // Below the Ironbacks' upper slopes (~350 m) the snow lying is the
+        // weather's own (thaws and bare spells show); above, the season's pack holds.
+        float mtnLine = max(uWinter.w, 350.0);
+        float mtn = natural ? smoothstep(mtnLine, mtnLine + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) : 0.0;
         float depth = max(uSnow.y, mtn * 0.3);
         float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * (vMaterial == MAT_TERRAIN ? smoothstep(0.3, 0.65, N.y) : smoothstep(0.5, 0.85, N.y)); // 30 cm holds on slopes to ~45-50 deg
         bool road = vMaterial == MAT_ASPHALT;
@@ -1920,7 +1931,7 @@ void main()
                    (0.55 + 0.45 * fine);
         float sparkle = step(0.988, hash12(floor(P.xz * 260.0) + floor(dot(V, vec3(11.7, 5.3, 9.1)) * 4.0)));
         vec3 rime = vec3(0.80, 0.84, 0.90) * (0.8 + 0.2 * fine);
-        albedo = mix(albedo, max(albedo, rime), fr * (plantish ? 0.85 : 0.6));
+        albedo = mix(albedo, max(albedo, rime), fr * (plantish ? 0.62 : 0.55));
         roughness = mix(roughness, mix(0.6, 0.15, sparkle), fr);
         f0s = mix(f0s, 0.02 + 0.5 * sparkle, fr);
         mirror *= 1.0 - fr;
@@ -2120,9 +2131,9 @@ void main()
             // A wisp (breath, exhaust vapour): no hard rim at all, densest through
             // its middle, broken up by drifting eddies so overlapping puffs read
             // as one curling plume rather than a string of beads.
-            vec2 q = vec2(P.x * 0.8 + P.z * 0.6, P.y) * 13.0 + vec2(uTime * 0.7, -uTime * 0.45);
+            vec2 q = vec2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + vec2(uTime * 0.7, -uTime * 0.45);
             float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
-            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * nv * nv * nv * clamp(0.2 + 1.5 * eddy, 0.0, 1.4);
+            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * nv * nv * clamp(0.3 + 1.3 * eddy, 0.0, 1.3);
         }
         if (vMaterial == MAT_RAIN && vUV.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = clamp(vDrawParams.x * 4.5, 0.0, 0.95) * (1.0 - smoothstep(0.3, 1.0, length(vec2(vUV.x, vUV.y - 10.0))));
