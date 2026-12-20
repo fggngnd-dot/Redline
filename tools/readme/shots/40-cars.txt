@@ -2,3 +2,4 @@
 showroom | The car models lined up along a Shy Town kerb | --showroom --camera 1120 4 -545 -116 -7 | at=20
 chase-cam | Driving, chase camera | --drive 2 --throttle 0.5 | at=60
 crash-demo | Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street | --crash-demo 5 --camera 1012 3.5 -530 -61 -12 | at=60
+boat-center-console | The Big Shoulders 25 centre console (modelled in Blender) at the helm off Navel Pier | --boat 5 --time 1 | at=40
