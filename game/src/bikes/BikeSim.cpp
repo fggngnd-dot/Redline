@@ -5,6 +5,7 @@
 #include "Simulation.h"
 #include "Random.h"
 #include "StreetProps.h"
+#include "city/CitySchedule.h"
 #include <redline/Log.h>
 
 #include <algorithm>
@@ -385,6 +386,22 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
             const BlockPlan plan = w.planBlock(bx, bz);
             std::vector<StreetProp> props;
             streetPropsForBlock(w, bx, bz, props);
+            // And the city's signs on posts at the kerb (city/CityView, SnowPlowView): street-cleaning days every
+            // 19 m, snow route signs every 55 m on the arterials, and the overnight ban's beside them.
+            std::vector<glm::vec2> posts;
+            for (int side = 0; side < 4; ++side) {
+                const city::Face f{bx, bz, side};
+                const city::FaceGeometry g = city::faceGeometry(w, f);
+                if (!g.street)
+                    continue;
+                for (float a = 7.0f; a < g.length() - 4.0f; a += 19.0f)
+                    posts.push_back(g.kerb(a, 0.35f));
+                if (city::snowRoute(w, f))
+                    for (float a = 15.0f; a < g.length() - 10.0f; a += 55.0f) {
+                        posts.push_back(g.kerb(a, 0.4f));
+                        posts.push_back(g.kerb(a + 24.0f, 0.4f));
+                    }
+            }
             const float kerbZ = plan.z0;
             const float z = kerbZ + (corral ? kCorralFromKerb : kDockFromKerb);
             const float za = corral ? kerbZ + 0.02f : z - 1.05f, zb = corral ? z + 0.62f : z + 1.15f;
@@ -397,6 +414,9 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
                     if (p.kind != StreetPropKind::Manhole && p.position.x > xa - 0.45f && p.position.x < xb + 0.45f && p.position.z > za - 0.45f &&
                         p.position.z < zb + 0.45f)
                         return false;
+                for (const glm::vec2& q : posts)
+                    if (q.x > xa - 0.3f && q.x < xb + 0.3f && q.y > za - 0.3f && q.y < zb + 0.3f)
+                        return false;
                 for (float t = 20.0f; t < plan.x1 - plan.x0 - 8.0f; t += 22.0f) {
                     const float tx = plan.x0 + t, tz = kerbZ + 1.6f;
                     if (tx > xa - 0.8f && tx < xb + 0.8f && tz > za - 0.8f && tz < zb + 0.8f)
@@ -407,7 +427,7 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
             const float want = plan.x0 + (plan.x1 - plan.x0) * (0.3f + 0.3f * float((h >> 16) % 100) / 100.0f) - length * 0.5f;
             float x0 = want;
             bool room = false;
-            for (int k = 0; k <= 40 && !room; ++k) {
+            for (int k = 0; k <= 60 && !room; ++k) {
                 x0 = want + float((k + 1) / 2) * 0.75f * (k % 2 ? 1.0f : -1.0f);
                 room = clearAt(x0);
             }
