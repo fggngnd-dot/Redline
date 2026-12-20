@@ -739,9 +739,11 @@ void FrontEnd::debugShow(const std::string& menu, int settingsTab, int row, floa
         m_frozenTime = introTime;
         m_stingPlayed = true;
     } else if (menu == "title") {
+        m_inGame = false; // (--skip-menu put us in the game: the backdrop is the title montage)
         go(Screen::Title);
         m_time = 2.0f;
     } else if (menu == "main") {
+        m_inGame = false;
         go(Screen::MainMenu);
         m_mainSel = size_t(std::clamp(1 + row, 0, int(m_mainEntries.size()) - 1));
     } else if (menu == "settings") {

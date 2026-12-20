@@ -76,7 +76,7 @@ jobs:
           # "moved on" window when it shared the runner on PR 213; alone it passes.)
           $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
                      "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks",
-                     "RedlineCityServicesChecks")
+                     "RedlineCityServicesChecks", "RedlineStreamRequestChecks", "RedlineTitleMontageChecks")
           $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks", "RedlineBoatChecks",
                          "RedlineServicesChecks", "RedlineAmbientChecks", "RedlineDestructionChecks", "RedlinePursuitChecks")
           $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name

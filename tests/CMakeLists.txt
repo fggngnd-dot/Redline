@@ -268,3 +268,15 @@ target_link_libraries(RedlineParallelChecks PRIVATE RedlineEngine)
 # system's time per step held to tools/perf/sim_budget.json.
 add_executable(RedlineSimBudgetChecks SimBudgetChecks.cpp)
 target_link_libraries(RedlineSimBudgetChecks PRIVATE RedlineGame)
+
+# Streaming request lists (research doc "How Rockstar cuts across the map
+# instantly"): what a camera needs, far chunks loaded ahead by deadline, the
+# .srl file, recording, playing a montage of cross-map cuts, drift.
+add_executable(RedlineStreamRequestChecks StreamRequestChecks.cpp)
+target_link_libraries(RedlineStreamRequestChecks PRIVATE RedlineEngine)
+
+# The title montage on the real island: shots all over Kaskaw, cameras above
+# the ground, and every cut landing with its place loaded (stand-in builder as
+# slow as the real one), its streaming request list stable.
+add_executable(RedlineTitleMontageChecks TitleMontageChecks.cpp)
+target_link_libraries(RedlineTitleMontageChecks PRIVATE RedlineGame)

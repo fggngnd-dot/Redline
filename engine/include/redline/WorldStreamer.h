@@ -121,6 +121,33 @@ struct StreamerStats {
 
 class VideoMemoryBudget;
 
+// A chunk layer something has asked to have loaded ahead of time (a camera
+// cut coming up in a cutscene or montage, where a teleport will land...),
+// whether or not the camera is near it. See redline/StreamRequests.h.
+struct StreamRequest {
+    ChunkCoord chunk;
+    int layer = 0;
+    float deadline = 0.0f; // seconds until it's needed: sooner = built first
+};
+
+// A camera the streamer can be asked about: what would it need to show its
+// picture? (wantedFrom). Position, where it looks, and its lens.
+struct StreamView {
+    glm::vec3 position{0.0f};
+    glm::vec3 forward{0.0f, 0.0f, -1.0f};
+    float fovYDegrees = 60.0f;
+    float aspect = 16.0f / 9.0f;
+    // Height (world Y) of the ground under it, as WorldStreamer::groundLevel.
+    float groundLevel = 0.0f;
+};
+
+// How a request list is doing now (StreamRequests' stats come from this).
+struct RequestStats {
+    size_t requested = 0; // layers asked for
+    size_t loaded = 0;    // of them, on the GPU now
+    size_t building = 0;  // being built or copied
+};
+
 // Keeps the part of a big world around the camera loaded, and nothing else.
 //
 // Every frame, call update() with the camera position. It works out which
@@ -147,6 +174,24 @@ public:
     const glm::vec3& predictedPosition() const { return m_predicted; }
     // Frees cached layers, oldest first, until about `megabytes` are gone; returns MB freed.
     double shrinkCache(double megabytes);
+
+    // Ahead-of-time loading (Rockstar's "streaming request lists": the
+    // research doc "How Rockstar cuts across the map instantly"). Replaces
+    // the list from last time. Each requested layer is built (soonest
+    // deadline first, ahead of everything but what's right round the camera),
+    // and kept loaded for as long as it stays on the list, wherever the
+    // camera is. Requests outside the world are ignored.
+    void setRequests(std::vector<StreamRequest> requests);
+    const std::vector<StreamRequest>& requests() const { return m_requestList; }
+    // How much of a list is loaded (on the GPU, ready to draw).
+    RequestStats requestStats(const std::vector<StreamRequest>& requests) const;
+    // Share of a list loaded, 0..1 (1 for an empty list).
+    float readiness(const std::vector<StreamRequest>& requests) const;
+    // Every layer a camera here would draw (the same choice of detail level
+    // as collectMeshes, cross-fade partners and extra layers included), on
+    // screen or within `around` metres, appended to `out` with `deadline`.
+    // Fast and only reads settings: works for places far from the camera.
+    void wantedFrom(const StreamView& view, float deadline, std::vector<StreamRequest>& out, float around = 0.0f) const;
 
     // Blocks until everything within `radius` of `pos` is loaded at the right
     // detail (or until timeoutSeconds). Use it at startup / after teleporting.
@@ -258,6 +303,9 @@ private:
     // where it is heading, whichever is nearer.
     float needDistance(const glm::vec3& cameraPos, ChunkCoord c) const;
     static uint64_t layerBytes(const LayerMeshes& meshes);
+    // Requested (setRequests): kept loaded wherever the camera is.
+    static float requestPriority(float deadline);
+    bool isRequested(uint64_t jobKey) const { return !m_requested.empty() && m_requested.count(jobKey) != 0; }
 
     StreamerSettings m_settings;
 
@@ -275,6 +323,14 @@ private:
     size_t m_cacheHits = 0, m_cacheDropped = 0;
     uint64_t m_tick = 0;
     size_t m_holes = 0, m_holeFrames = 0, m_holeChunkFrames = 0;
+    // Ahead-of-time requests: job key -> deadline, and the list as given.
+    std::unordered_map<uint64_t, float> m_requested;
+    struct RequestedLayer {
+        ChunkCoord chunk;
+        int layer = 0;
+    };
+    std::unordered_map<uint64_t, RequestedLayer> m_requestedLayers; // (a job key can't be split back)
+    std::vector<StreamRequest> m_requestList;
     // Prefetch.
     bool m_havePosition = false;
     glm::vec3 m_lastPosition{0.0f}, m_velocity{0.0f}, m_predicted{0.0f};
