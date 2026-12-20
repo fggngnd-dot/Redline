@@ -458,6 +458,7 @@ bool writeRadioDemo(const std::string& path)
 //   --poi K D                  start on foot D m in front of wild-country place K, facing it (0 Bass Ackwards
 //                              (D < 0: at its counter), 1 trailhead, 2 hunting stand, 3 cabin, 4 mine, 5 plane crash,
 //                              6 Bigfoot crossing, 7 bear den, 8 elk meadow)
+//   --fell-trees FRAME         bring down ~14 trees 45 m ahead of the view at FRAME (they fall for real, across the view)
 //   --player-at X Z YAW        start on foot at X Z facing YAW degrees (0 = north)
 //   --animals D                frame 1: every species posing in rows D m ahead (screenshots)
 //   --animals-page N           with --animals: one row only (0 small, 1 woods/hills, 2 big game, 3 exotic hunters, 4 exotic giants)
@@ -530,6 +531,7 @@ struct Options {
     float meltdownSpeed = 12.0f; // --meltdown-speed S: how much faster than real the reactor runs
     float meltdownSkip = 0.0f;   // --meltdown-skip S: at --meltdown, run the reactor S of its seconds ahead at once
     long houseFireAt = -1;     // --house-fire FRAME: set the nearest breakable building on fire
+    long fellAt = -1;          // --fell-trees FRAME: bring down the trees 45 m ahead of the view (falling across it)
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
     long pauseAt = -1;
@@ -1319,6 +1321,8 @@ Options parseOptions(int argc, char** argv)
             o.greetNeedle = true;
         } else if (!std::strcmp(argv[i], "--settings-file") && i + 1 < argc) {
             o.settingsFile = argv[++i];
+        } else if (!std::strcmp(argv[i], "--fell-trees") && i + 1 < argc) {
+            o.fellAt = std::strtol(argv[++i], nullptr, 10);
         }
     }
     return o;
@@ -5636,6 +5640,25 @@ int run(int argc, char** argv)
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
             undergrowth.draw(viewPos, instances, environment.time, forcedWind);
+            // Storms bring trees down; fallen ones lie on their own bodies.
+            if (!trees.fellHooksSet) {
+                sandbox::trees::TreeField::FellHooks hooks;
+                hooks.physics = &sim.physics();
+                hooks.rebuildCollision = [&sim](glm::vec2 lo, glm::vec2 hi) { sim.rebuildCollisionAround(lo, hi); };
+                hooks.collisionPending = [&sim](glm::vec2 p) { return sim.collisionRebuilding(p); };
+                trees.setFellHooks(std::move(hooks));
+            }
+            if (frame == opt.fellAt) {
+                // Round the spot 45 m ahead of the view, across the line of sight.
+                glm::vec2 ahead(playFwd.x, playFwd.z);
+                ahead = glm::length(ahead) > 1e-3f ? glm::normalize(ahead) : glm::vec2(0.0f, -1.0f);
+                const glm::vec2 c = glm::vec2(viewPos.x, viewPos.z) + ahead * 45.0f;
+                const int n = trees.fell(c, 30.0f, {-ahead.y, ahead.x}, 14, environment.time);
+                std::printf("--fell-trees: %d trees brought down round %.0f %.0f\n", n, c.x, c.y);
+            }
+            if (!warming)
+                trees.storm(viewPos, environment.time, dt, forcedWind);
+            trees.stepFallen(environment.time);
             rocks.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
             rocks.draw(viewPos, instances);
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
