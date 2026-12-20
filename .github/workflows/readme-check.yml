@@ -1,0 +1,21 @@
+# Checks the README's pictures and shot lists on every pull request that
+# touches them: only Redline's own renders, never reference footage or
+# AI-generated images (tools/readme/check_images.py, docs/README-SHOTS.md).
+name: README pictures
+
+on:
+  pull_request:
+    paths: ["README.md", "docs/**", "tools/readme/**", ".github/workflows/readme-*.yml"]
+  push:
+    branches: [main]
+    paths: ["README.md", "docs/**", "tools/readme/**"]
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shot lists parse
+        run: python3 tools/readme/shots.py list > /dev/null
+      - name: Every picture is ours
+        run: python3 tools/readme/check_images.py
