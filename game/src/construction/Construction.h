@@ -51,6 +51,7 @@ enum class SiteKind : uint8_t {
     NewBuild,    // the city's own: a building going up on a cleared lot
     Bridge,      // the city's own: a bridge deck under repair
     Hero,        // a cooling tower, stack, chimney or water tower brought down: rebuilt in the round
+    Span,        // a bridge deck or El span brought down (destruction::SpanSystem): wreck hauled out, steel set again
 };
 const char* kindName(SiteKind k);
 
@@ -106,6 +107,9 @@ public:
     // A fallen hero structure (destruction::HeroSystem id): from its heap, rebuilt
     // as a round shell `radius` wide and `height` tall.
     uint32_t addHero(uint64_t id, glm::vec2 centre, float baseY, float radius, float height);
+    // A fallen bridge deck or El span (destruction::SpanSystem id) over the strip lo..hi, its
+    // deck/track `topY` up. el: an El span (lighter steel, faster job).
+    uint32_t addSpan(uint64_t id, glm::vec2 lo, glm::vec2 hi, float baseY, float topY, bool el);
     const Site* siteFor(uint64_t building, bool gasStation) const;
 
     // ---- The city's own work -------------------------------------------------

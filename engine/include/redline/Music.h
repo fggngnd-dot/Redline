@@ -52,11 +52,18 @@ public:
     Bus bus() const override { return Bus::Music; }
     void render(float* out, int frames, float sampleRate) override;
 
-    // Game thread. Starts the cue (from the top if nothing is playing, else on the next bar line).
-    void play(std::shared_ptr<const ScoreCue> cue);
+    // Game thread. Starts the cue: from the top at once if nothing is playing;
+    // otherwise the playing cue hands over on its next bar line (or next beat,
+    // `when` Beat, for a sudden turn: a fight breaking out), fading out over a
+    // bar while the new one comes in from its top, with its "in" stinger if it
+    // has one. level: the new cue's intensity (-2: keep the current one).
+    enum class Quantize { Now, Beat, Bar };
+    void play(std::shared_ptr<const ScoreCue> cue, int level = -2, Quantize when = Quantize::Bar);
+    // Stingers not found in the playing cue are looked up here (the shared ones:
+    // mission start / passed / failed...).
+    void setStingerBank(std::shared_ptr<const ScoreCue> bank);
     // 0..4; -1: out (every stem fades over two bars, then the score stops).
     void setIntensity(int level);
-    enum class Quantize { Now, Beat, Bar };
     void stinger(const std::string& name, Quantize when = Quantize::Beat);
     // The pause menu sinks the score (1 normal .. 0 silent).
     std::atomic<float> dim{1.0f};
@@ -68,6 +75,10 @@ public:
     float stemGain(size_t i) const { return i < m_stemShown.size() ? m_stemShown[i].load() : 0.0f; }
     float duck() const { return m_duckShown.load(); }  // 1 = none
     int stingersStarted() const { return m_stingersStarted.load(); }
+    // The cue playing now ("" none) and how far the last one still sounds (0 gone .. 1).
+    std::string cueName() const;
+    float outgoing() const { return m_outShown.load(); }
+    int cueChanges() const { return m_cueChanges.load(); }
 
 private:
     struct Stinger {
@@ -77,13 +88,25 @@ private:
     };
     const AudioDevice* m_device;
     std::mutex m_mutex; // guards the requests below (the audio thread only try-locks it)
-    std::shared_ptr<const ScoreCue> m_wantCue;
-    int m_wantLevel = 0;
+    std::shared_ptr<const ScoreCue> m_wantCue, m_bank;
+    int m_wantLevel = 0, m_wantCueLevel = -2;
+    Quantize m_wantWhen = Quantize::Bar;
     bool m_levelDirty = false, m_cueDirty = false;
     std::vector<std::pair<std::string, Quantize>> m_wantStingers;
 
     // Audio thread.
-    std::shared_ptr<const ScoreCue> m_cue, m_nextCue;
+    std::shared_ptr<const ScoreCue> m_cue, m_nextCue, m_bankNow;
+    int m_nextLevel = -2;
+    Quantize m_nextWhen = Quantize::Bar;
+    // The cue handing over: it keeps its own playhead and fades out.
+    struct Outgoing {
+        std::shared_ptr<const ScoreCue> cue;
+        double frame = 0.0;
+        std::array<float, 16> gain{};
+        float fade = 0.0f, step = 0.0f;
+    } m_out;
+    mutable std::mutex m_nameMutex;
+    std::string m_cueName;
     double m_frame = 0.0; // playhead in the loop
     double m_totalBeats = 0.0;
     int m_level = 0, m_pendingLevel = 0;
@@ -99,6 +122,8 @@ private:
     std::array<std::atomic<float>, 16> m_stemShown{};
     std::atomic<float> m_duckShown{1.0f};
     std::atomic<int> m_stingersStarted{0};
+    std::atomic<float> m_outShown{0.0f};
+    std::atomic<int> m_cueChanges{0};
 };
 
 } // namespace redline::audio

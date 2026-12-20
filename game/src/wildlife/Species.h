@@ -150,7 +150,16 @@ struct SpeciesInfo {
     int meatValue = 5;           // dollars for the meat
     // Which game it is: 0 small game (shotgun, bow), 1 medium, 2 big (rifle, bow).
     int gameClass = 1;
+    // The coat (wildlife W1): how long the body's hair is in its winter coat, metres (guard
+    // hairs, measured on the back and sides; 0 = bare skin or scales), and how long the
+    // summer coat is as a share of that (animals from warm places keep one coat all year).
+    float furLength = 0.0f;
+    float summerCoat = 0.55f;
 };
+
+// How long a species' coat is today, as a share of its winter coat: `winter` 0 (high
+// summer) .. 1 (the depth of winter).
+float coatShare(const SpeciesInfo& s, float winter);
 
 const SpeciesInfo& species(SpeciesId id);
 inline const SpeciesInfo& species(int id) { return species(SpeciesId(id)); }
