@@ -61,6 +61,7 @@ void Simulation::putPlayerOnBike(bikes::Bike& bike)
     if (m_playerBike == &bike)
         return;
     dropPlayerBike();
+    endExcavatorRide();
     if (m_playerBoat) {
         m_boats->leave(*m_playerBoat);
         m_playerBoat = nullptr;
