@@ -20,6 +20,7 @@
 #include "combat/Ballistics.h"
 #include "combat/Combat.h"
 #include "combat/Firearm.h"
+#include "combat/GunAudio.h"
 #include "combat/GunEffects.h"
 #include "combat/GunHandling.h"
 #include "combat/GunRoster.h"
@@ -712,6 +713,72 @@ int main()
               "water splashes and leaves no hole", 0.0);
         check(impactLook(SurfaceKind::Brick, 500.0f, true, false).decalSize > impactLook(SurfaceKind::Brick, 500.0f, false, false).decalSize,
               "the exit hole is the bigger one", 0.0);
+    }
+
+    // --- What a shot sounds like (gunplay G6, GunAudio.h) ---
+    {
+        using combat::GunAudio;
+        using S = GunAudio::Sound;
+        auto shot = [](combat::GunModel m) {
+            combat::ShotEvent e;
+            e.model = m;
+            e.weapon = combat::gunSpec(m).slot;
+            e.muzzle = glm::vec3(0.0f, 1.5f, 0.0f);
+            e.end = glm::vec3(0.0f, 1.5f, 800.0f);
+            return e;
+        };
+        // Every gun has a report, and every report has recordings to play.
+        int silent = 0;
+        for (int i = 1; i < combat::kGunModelCount; ++i) {
+            const S snd = GunAudio::shotSound(shot(combat::GunModel(i)));
+            if (std::string(GunAudio::recording(snd)).empty())
+                ++silent;
+        }
+        check(silent == 0, "every gun has a recorded report (guns without)", silent);
+        check(GunAudio::shotSound(shot(combat::GunModel::Kalashnicough)) == S::AkShot &&
+                  GunAudio::shotSound(shot(combat::GunModel::HairClip)) == S::BmgShot &&
+                  GunAudio::shotSound(shot(combat::GunModel::ColdM1911)) == S::Pistol45Shot &&
+                  GunAudio::shotSound(shot(combat::GunModel::Tazzer)) == S::Taser,
+              "calibre families: AK, .50 BMG, .45, the stun gun's crackle", 0);
+        auto can = shot(combat::GunModel::Glockenspiel);
+        can.suppressed = true;
+        auto canRifle = shot(combat::GunModel::M4Ever);
+        canRifle.suppressed = true;
+        check(GunAudio::shotSound(can) == S::SuppressedPistol && GunAudio::shotSound(canRifle) == S::SuppressedRifle &&
+                  GunAudio::shotGain(can) < GunAudio::shotGain(shot(combat::GunModel::Glockenspiel)),
+              "a suppressor swaps in the muffled report, quieter", GunAudio::shotGain(can));
+        check(GunAudio::shotGain(shot(combat::GunModel::TenTwentyTwo)) < GunAudio::shotGain(shot(combat::GunModel::HairClip)),
+              "a .22 is quieter than a .50", GunAudio::shotGain(shot(combat::GunModel::TenTwentyTwo)));
+        check(GunAudio::actionSound(combat::GunModel::MarlinBrando, WeaponId::HuntingRifle) == S::Lever &&
+                  GunAudio::actionSound(combat::GunModel::SevenHundredTac, WeaponId::HuntingRifle) == S::Bolt &&
+                  GunAudio::actionSound(combat::GunModel::Mossbird, WeaponId::Shotgun) == S::Pump &&
+                  GunAudio::actionSound(combat::GunModel::SixPack, WeaponId::Pistol) == S::Cylinder,
+              "the hand-worked actions: lever, bolt, pump, cylinder", 0);
+
+        // A .308 fired past you from 300 m, 3 m off its line: a crack, heard
+        // well before the report (the gap is how you judge the range).
+        auto past = shot(combat::GunModel::SevenHundredTac);
+        const glm::vec3 ear(3.0f, 1.5f, 300.0f);
+        const combat::NearMiss crack = combat::nearMiss(past, ear);
+        check(crack.kind == combat::NearMiss::Kind::Crack, ".308 passing 3 m off at 300 m cracks", crack.speed);
+        check(crack.crackS < crack.bangS - 0.3f, "the crack arrives before the bang (s ahead)", crack.bangS - crack.crackS);
+        check(crack.point.z < 300.0f && crack.point.z > 290.0f, "the crack comes from upstream of the closest point (z)", crack.point.z);
+        // The same from a .45 (subsonic): no crack; close by it whizzes.
+        auto slow = shot(combat::GunModel::ColdM1911);
+        const combat::NearMiss far45 = combat::nearMiss(slow, glm::vec3(3.0f, 1.5f, 60.0f));
+        const combat::NearMiss near45 = combat::nearMiss(slow, glm::vec3(1.0f, 1.5f, 60.0f));
+        check(far45.kind == combat::NearMiss::Kind::None && near45.kind == combat::NearMiss::Kind::Whiz,
+              ".45 ACP never cracks; it whizzes past close", near45.speed);
+        // Your own shot, and a round that stopped short of you, make no flyby.
+        check(combat::nearMiss(past, glm::vec3(0.5f, 1.6f, -0.3f)).kind == combat::NearMiss::Kind::None,
+              "your own shot: no crack", 0);
+        auto shortShot = past;
+        shortShot.end = glm::vec3(0.0f, 1.5f, 100.0f);
+        check(combat::nearMiss(shortShot, ear).kind == combat::NearMiss::Kind::None, "a round that hit 200 m short: no crack", 0);
+        // A 9 mm leaves faster than sound but drops under it: close it cracks, at 150 m it only whizzes.
+        auto nine = shot(combat::GunModel::Glockenspiel);
+        const combat::NearMiss n10 = combat::nearMiss(nine, glm::vec3(1.0f, 1.5f, 10.0f));
+        check(n10.kind == combat::NearMiss::Kind::Crack || n10.speed < 343.0f * 1.03f, "a 9 mm at 10 m: a crack if still supersonic", n10.speed);
     }
 
     std::printf(g_failures == 0 ? "All ballistics checks passed\n" : "%d ballistics checks FAILED\n", g_failures);

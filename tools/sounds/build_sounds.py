@@ -47,6 +47,24 @@ SOUNDS = [
     ('guns/smg', 'shot', [T(427598, 0.0), T(828786, 0.0, db=-1, rate=1.06)]),
     ('guns/rifle', 'shot', [T(427596, 0.04), T(378204, 0.0), T(702225, 0.0, 1.55)]),
     ('guns/shotgun', 'shot', [T(427595, 0.03), T(159710, 0.04, 1.18)]),
+    # Gunplay G6: each calibre family its own real recordings (GunAudio.cpp shotSound)
+    ('guns/pistol45', 'shot', [T(734062, 0.0, 1.6), T(712085, 0.0, 1.0)]),
+    ('guns/magnum', 'shot', [T(683175, 0.04, 1.6), T(683186, 0.0)]),
+    ('guns/magnum50', 'shot', [T(151069, 0.0, 1.9)]),
+    ('guns/rimfire', 'shot', [T(723531, 1.55, 2.5), T(723531, 2.50, 3.45), T(723531, 3.48, 4.45)]),
+    ('guns/ak', 'shot', [T(136399, 0.03, 1.0), T(136399, 10.12, 11.1), T(136399, 14.74, 15.7), T(136399, 19.61, 20.6)]),
+    ('guns/rifle308', 'shot', [T(43751, 0.75, 3.5), T(43756, 0.85, 4.0)]),
+    ('guns/lever3030', 'shot', [T(410400, 0.0), T(410399, 0.0)]),
+    ('guns/bmg', 'shot', [T(668071, 0.0, 1.9), T(854700, 0.0, 2.5)]),
+    ('guns/suppressed_pistol', 'shot', [T(828790, 0.0, 0.7), T(828790, 0.74, 1.45), T(627087, 0.0, 1.5)]),
+    ('guns/suppressed_rifle', 'shot', [T(737570, 0.0, 2.0)]),
+    ('guns/taser', 'hit', [T(540012), T(257236)]),
+    ('guns/crack', 'hit', [T(855248)]),           # a real round going past (M240 range, DVIDS)
+    ('guns/whiz', 'hit', [T(789222, 0.0, 0.6)]),  # a slower one: a whip's whiz
+    ('guns/lever', 'hit', [T(523401), T(523402), T(542555, 0.4, 1.3)]),
+    ('guns/bolt', 'hit', [T(267895, 1.0, 2.6), T(370345, 0.7, 1.6), T(43756, 6.3, 7.4)]),
+    ('guns/cylinder', 'hit', [T(240698, 0.2, 0.75), T(795313, 2.6, 3.2)]),
+    ('guns/break_open', 'hit', [T(52202, 0.25, 1.0), T(52202, 8.15, 8.9)]),
     # Far-off gunfire (heard across the city)
     # Explosives (destruction D8): an RPG firing (three real launches), a grenade's pin and spoon, a
     # grenade landing on cement, a radio detonator's button, a charge slapped onto a wall.
