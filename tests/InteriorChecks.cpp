@@ -25,6 +25,9 @@
 #include "interiors/Furnish.h"
 #include "interiors/Interiors.h"
 #include "interiors/InteriorSystem.h"
+#include "interiors/LandmarkInteriors.h"
+#include "buildings/MarinaPity.h"
+#include "buildings/WheeliesTower.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -650,6 +653,26 @@ int main()
             check(broke == 1 && kicksTaken >= 2 && kicksTaken <= 4, "a locked door gives after a few kicks", kicksTaken);
             check(opensAfter == 1, "a kicked-in door opens for you and stays unlocked", opensAfter);
             check(staysBroken == 1, "a kicked-in door is still broken after a reload", staysBroken);
+        }
+        // The landmarks (I8): Wheelie's Tower's floors and the Husk dressed with the kits.
+        {
+            int wheelies = 0, husk = 0, lights = 0, loot = 0;
+            if (const LandmarkPlacement* lp = buildings::wheeliesPlacement(world)) {
+                const auto d = interiors::landmarkDressing(world, lp->bx0, lp->bz0);
+                wheelies = int(d.props.size());
+                lights = 0;
+                for (const auto& k : d.kit)
+                    lights += interiors::kitIsLight(k.kit) ? 1 : 0;
+                for (const auto& p : d.props)
+                    loot += p.value > 0 ? 1 : 0;
+            }
+            if (const LandmarkPlacement* mp = buildings::marinaPlacement(world))
+                husk = int(interiors::landmarkDressing(world, mp->bx0, mp->bz0).props.size());
+            std::printf("  landmarks: Wheelie's %d props (%d worth taking), %d light fittings; the Husk %d props\n", wheelies, loot,
+                        lights, husk);
+            check(wheelies > 300, "Wheelie's Tower's floors are dressed", wheelies);
+            check(lights > 150, "and lit by the kit's fittings", lights);
+            check(husk > 30, "the Husk is lived in", husk);
         }
         // Lifts that work: call one, ride it up standing on its floor, the shaft shut behind you.
         {

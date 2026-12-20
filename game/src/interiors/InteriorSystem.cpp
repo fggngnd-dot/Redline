@@ -3,6 +3,7 @@
 #include <ostream>
 #include "interiors/Furnish.h"
 #include "interiors/Business.h"
+#include "interiors/LandmarkInteriors.h"
 
 #include "Random.h"
 #include "Surfaces.h"
@@ -140,6 +141,18 @@ std::shared_ptr<const InteriorSystem::BlockContents> InteriorSystem::buildBlock(
     BlockContents& bc = *out;
     const int n = w.blocksPerSide();
     const float kerb = w.settings().kerbHeight;
+    // The landmarks' rooms (I8): Wheelie's Tower's floors, Marina Pity's penthouse.
+    const LandmarkDressing lm = landmarkDressing(w, bx, bz);
+    bc.furniture.insert(bc.furniture.end(), lm.furniture.begin(), lm.furniture.end());
+    for (const LandmarkKit& k : lm.kit)
+        bc.fixtures.push_back({k.kit, k.basis, k.position});
+    for (const LandmarkProp& lp : lm.props) {
+        PropInstance inst{lp.prop, lp.basis, lp.position};
+        inst.key = lp.key;
+        inst.value = lp.value;
+        inst.count = lp.count;
+        bc.props.push_back(inst);
+    }
     if (bx < 0 || bz < 0 || bx >= n || bz >= n || w.blockKind(bx, bz) != BlockKind::Urban)
         return out;
     const BlockPlan block = w.planBlock(bx, bz);
