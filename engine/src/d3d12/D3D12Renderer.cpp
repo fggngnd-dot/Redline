@@ -456,6 +456,7 @@ struct ShaderSources {
     std::string post = std::string(d3d12shaders::kCommon) + d3d12shaders::kPost;
     std::string overlay = d3d12shaders::kOverlay;
     std::string rayTracing = post + d3d12shaders::kRayTracing;
+    std::string cull = std::string(d3d12shaders::kCommon) + d3d12shaders::kCull;
 };
 
 struct SceneShaders {
@@ -494,6 +495,22 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.dlssMotionPS = &b.add(src.post, "DlssMotionPS", "ps_5_0");
     s.stretchPS = &b.add(src.post, "StretchPS", "ps_5_0");
     return s;
+}
+
+// Virtual geometry G2: the GPU cluster culling compute shaders.
+struct CullShaders {
+    ComPtr<ID3DBlob> *early, *late, *clear, *hizFirst, *hizDown;
+};
+
+CullShaders queueCullShaders(ShaderBatch& b, const ShaderSources& src)
+{
+    CullShaders c{};
+    c.early = &b.add(src.cull, "CullEarlyCS", "cs_5_0");
+    c.late = &b.add(src.cull, "CullLateCS", "cs_5_0");
+    c.clear = &b.add(src.cull, "CullClearCS", "cs_5_0");
+    c.hizFirst = &b.add(src.cull, "HizFirstCS", "cs_5_0");
+    c.hizDown = &b.add(src.cull, "HizDownCS", "cs_5_0");
+    return c;
 }
 
 // The HUD and ray-traced AO shaders, compiled on their own (each has its own fallback).
@@ -668,13 +685,18 @@ void D3D12Renderer::retire(ComPtr<ID3D12Resource> resource)
 namespace {
 
 // Where everything sits in a mesh's one buffer: vertices, then indices,
-// then (skinned meshes) the bone weights, each 256-byte aligned.
+// then (skinned meshes) the bone weights, then (clustered static meshes,
+// virtual geometry G2) the clusters for the GPU culling pass, each 256-byte
+// aligned. The one place this layout is decided: the main-thread upload and
+// the streamed one both use it.
 struct MeshLayout {
-    uint64_t vbBytes = 0, ibOffset = 0, ibBytes = 0, skinOffset = 0, skinBytes = 0, total = 0;
-    bool skinned = false;
+    uint64_t vbBytes = 0, ibOffset = 0, ibBytes = 0, skinOffset = 0, skinBytes = 0, clusterOffset = 0, clusterBytes = 0,
+             total = 0;
+    uint32_t clusterCount = 0;
+    bool skinned = false, gpuClusters = false;
 };
 
-MeshLayout meshLayout(const MeshData& data)
+MeshLayout meshLayout(const MeshData& data, MeshUsage usage)
 {
     MeshLayout l;
     l.vbBytes = data.vertices.size() * sizeof(GpuVertex);
@@ -683,7 +705,14 @@ MeshLayout meshLayout(const MeshData& data)
     l.skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
     l.skinOffset = (l.ibOffset + l.ibBytes + 255) & ~uint64_t(255);
     l.skinBytes = l.skinned ? data.skin.size() * sizeof(SkinVertex) : 0;
-    l.total = l.skinned ? l.skinOffset + l.skinBytes : l.ibOffset + l.ibBytes;
+    const uint64_t meshEnd = l.skinned ? l.skinOffset + l.skinBytes : l.ibOffset + l.ibBytes;
+    // Same rule as Mesh::clusters(): static, not skinned, has clusters.
+    const std::vector<Cluster>& clusters = data.clusters.clusters;
+    l.gpuClusters = usage == MeshUsage::Static && !l.skinned && !clusters.empty();
+    l.clusterOffset = (meshEnd + 255) & ~uint64_t(255);
+    l.clusterCount = l.gpuClusters ? uint32_t(clusters.size()) : 0;
+    l.clusterBytes = uint64_t(l.clusterCount) * sizeof(Cluster);
+    l.total = l.gpuClusters ? l.clusterOffset + l.clusterBytes : meshEnd;
     return l;
 }
 
@@ -694,6 +723,8 @@ void writeMesh(const MeshData& data, const MeshLayout& l, uint8_t* out)
     std::memcpy(out + l.ibOffset, data.indices.data(), size_t(l.ibBytes));
     if (l.skinned)
         std::memcpy(out + l.skinOffset, data.skin.data(), size_t(l.skinBytes));
+    if (l.gpuClusters)
+        std::memcpy(out + l.clusterOffset, data.clusters.clusters.data(), size_t(l.clusterBytes));
 }
 
 void meshViews(const MeshLayout& l, D3D12_GPU_VIRTUAL_ADDRESS base, D3D12_VERTEX_BUFFER_VIEW& vbv,
@@ -719,7 +750,7 @@ void meshViews(const MeshLayout& l, D3D12_GPU_VIRTUAL_ADDRESS base, D3D12_VERTEX
 
 std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage usage)
 {
-    const MeshLayout layout = meshLayout(data);
+    const MeshLayout layout = meshLayout(data, usage);
     const uint64_t vbBytes = layout.vbBytes, total = layout.total;
 
     // The real buffer lives in video memory. Buffers start in the COMMON
@@ -751,8 +782,13 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     D3D12_VERTEX_BUFFER_VIEW vbv{}, skinView{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
     meshViews(layout, buffer->GetGPUVirtualAddress(), vbv, ibv, skinView);
+    const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = buffer->GetGPUVirtualAddress();
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
     mesh->skinView = skinView;
+    if (layout.gpuClusters) {
+        mesh->clusterAddress = bufferAddress + layout.clusterOffset;
+        mesh->clusterCount = layout.clusterCount;
+    }
     if (usage == MeshUsage::Dynamic && vbBytes > 0) {
         // One copy of the vertices per frame in flight, in CPU-writable memory.
         const uint64_t slot = (vbBytes + 255) & ~uint64_t(255);
@@ -817,7 +853,7 @@ std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data)
     if (!m_memory || !m_copyQueue || data.indices.empty() || !data.skin.empty())
         return nullptr;
     auto p = std::make_unique<D3D12PreparedUpload>();
-    p->layout = meshLayout(data);
+    p->layout = meshLayout(data, MeshUsage::Static); // (streamed chunk pieces are static)
     p->indexCount = uint32_t(data.indices.size());
     if (!m_memory->allocateStaging(p->layout.total, p->staging))
         return nullptr; // (the main thread tries the old way)
@@ -845,8 +881,13 @@ std::unique_ptr<GpuMesh> D3D12Renderer::finish(std::unique_ptr<PreparedUpload> p
     D3D12_VERTEX_BUFFER_VIEW vbv{}, skinView{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
     meshViews(p->layout, p->buffer->GetGPUVirtualAddress(), vbv, ibv, skinView);
+    const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = p->buffer->GetGPUVirtualAddress();
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(p->buffer), vbv, ibv, p->indexCount);
     mesh->skinView = skinView;
+    if (p->layout.gpuClusters) { // an absolute address: G2 binds it as a root SRV
+        mesh->clusterAddress = bufferAddress + p->layout.clusterOffset;
+        mesh->clusterCount = p->layout.clusterCount;
+    }
     mesh->block = p->block;
     mesh->copyValue = value;
     m_memory->retireStaging(std::move(p->staging), value);
@@ -1482,6 +1523,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     }
     createOverlayPipeline();
     createRayTracing(post);
+    createGpuCulling();
     m_pipelineMs = msSince(pipelineStart);
 }
 
@@ -2370,6 +2412,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     m_stats.gpuPasses = m_lastGpuPasses;
     m_stats.gpuFrameMs = m_lastGpuFrameMs;
+    // GPU cluster culling's counters from this slot's last frame (finished, like the timestamps).
+    if (m_cullReadbackPtr && m_cullReadbackFilled[m_frameIndex]) {
+        std::memcpy(m_lastCullStats.data(), m_cullReadbackPtr + size_t(m_frameIndex) * kCullStatSlots,
+                    sizeof(uint32_t) * kCullStatSlots);
+        m_cullReadbackFilled[m_frameIndex] = false;
+    }
     m_timestampCount[m_frameIndex] = 0;
     const glm::vec3 camPos = camera.position;
     const glm::mat4& glProj = camera.projection;
@@ -2575,6 +2623,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         mainClusters.view.camera = camera.position;
         mainClusters.view.occlusion = occlusion ? &m_occlusion : nullptr;
         mainClusters.main = true;
+        // Virtual geometry G2: the graphics card culls them instead (two-pass Hi-Z, below).
+        mainClusters.gpu = gpuCulling && clusterCulling && !wireframe && m_cullEarlyPso && m_drawIndexedSignature;
         m_clusterPass = &mainClusters;
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
         m_clusterPass = nullptr;
@@ -2617,6 +2667,52 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     if (!m_records.empty())
         std::memcpy(frame.instancesPtr, m_records.data(), m_records.size() * sizeof(InstanceRecord));
+    // Virtual geometry G2: the main pass's meshes whose clusters the GPU culls.
+    // Each gets a run of draw slots (one per cluster) and of retest slots.
+    m_cullJobs.clear();
+    uint64_t cullSlots = 0;
+    for (size_t b = sceneBegin; b < glassBegin; ++b) {
+        const DrawBatch& batch = m_batches[b];
+        if (!batch.gpuClusters)
+            continue;
+        const auto* gm = static_cast<const D3D12Mesh*>(batch.mesh->gpu());
+        if (!gm || !gm->clusterAddress) {
+            m_batches[b].gpuClusters = false; // no clusters in video memory: drawn whole
+            continue;
+        }
+        m_cullJobs.push_back({gm, uint32_t(b), uint32_t(cullSlots)});
+        cullSlots += gm->clusterCount;
+    }
+    const bool gpuCull = !m_cullJobs.empty();
+    if (gpuCull) {
+        ensureUavBuffer(m_cullArgs, m_cullArgsBytes, cullSlots * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), "Creating the cluster draw buffer");
+        ensureUavBuffer(m_cullRetest, m_cullRetestBytes, cullSlots * sizeof(uint32_t), "Creating the cluster retest buffer");
+        ensureUavBuffer(m_cullCounters, m_cullCounterBytes, (kCullStatSlots + 3 * m_cullJobs.size()) * sizeof(uint32_t),
+                        "Creating the cluster counters");
+        // The depth pyramid: level 0 is half the render size (rounded up), down to 1x1.
+        if (m_hizW != m_width || m_hizH != m_height || !m_hiz) {
+            uint64_t texels = 0;
+            for (uint32_t w = (m_width + 1) / 2, h = (m_height + 1) / 2;; w = (w + 1) / 2, h = (h + 1) / 2) {
+                texels += uint64_t(w) * h;
+                if (w == 1 && h == 1)
+                    break;
+            }
+            ensureUavBuffer(m_hiz, m_hizBytes, texels * sizeof(float), "Creating the depth pyramid");
+            m_hizW = m_width;
+            m_hizH = m_height;
+            m_hizValid = false;
+        }
+        m_stats.gpuClustersTested = m_lastCullStats[0];
+        m_stats.gpuClustersOffScreen = m_lastCullStats[1];
+        m_stats.gpuClustersBackface = m_lastCullStats[2];
+        m_stats.gpuClustersEarly = m_lastCullStats[4];
+        m_stats.gpuClustersLate = m_lastCullStats[5];
+        m_stats.gpuClustersOccluded = m_lastCullStats[6];
+        m_stats.gpuClusterTriangles = m_lastCullStats[7];
+        m_stats.triangles += m_lastCullStats[7];
+    } else {
+        m_hizValid = false; // not built this frame: next frame's pass 1 must not trust it
+    }
     // The bone palette for skinned meshes (always bound: the root signature wants a buffer).
     const size_t paletteBytes = std::max<size_t>(bonePalette.size(), 4) * sizeof(glm::vec4);
     if (paletteBytes > frame.boneBytes) {
@@ -2672,6 +2768,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         bool skinning = false;
         for (size_t b = begin; b < end; ++b) {
             const DrawBatch& batch = m_batches[b];
+            if (batch.gpuClusters)
+                continue; // drawn by drawCulledClusters (GPU culling)
             const auto* gm = static_cast<const D3D12Mesh*>(batch.mesh->gpu());
             if (batch.skinned != skinning) {
                 if (!skinnedPso || !gm->skinView.SizeInBytes)
@@ -2816,7 +2914,82 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         stamp("reflection probe");
     }
 
-    // 2) Scene.
+    // 2) Scene. Virtual geometry G2 first: the GPU culls the clusters of the
+    // big static meshes (pass 1 against last frame's depth pyramid).
+    auto bufferBarrier = [&](ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+        D3D12_RESOURCE_BARRIER b{};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b.Transition.pResource = r;
+        b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        b.Transition.StateBefore = from;
+        b.Transition.StateAfter = to;
+        cl->ResourceBarrier(1, &b);
+    };
+    auto uavBarrier = [&](ID3D12Resource* r) {
+        D3D12_RESOURCE_BARRIER b{};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        b.UAV.pResource = r;
+        cl->ResourceBarrier(1, &b);
+    };
+    auto cullSetup = [&] {
+        cl->SetComputeRootSignature(m_cullRootSignature.Get());
+        cl->SetComputeRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress());
+        cl->SetComputeRootShaderResourceView(2, m_cullJobs.front().mesh->clusterAddress);
+        cl->SetComputeRootUnorderedAccessView(3, m_cullArgs->GetGPUVirtualAddress());
+        cl->SetComputeRootUnorderedAccessView(4, m_cullCounters->GetGPUVirtualAddress());
+        cl->SetComputeRootUnorderedAccessView(5, m_cullRetest->GetGPUVirtualAddress());
+        cl->SetComputeRootUnorderedAccessView(6, m_hiz->GetGPUVirtualAddress());
+        cl->SetComputeRootDescriptorTable(7, tableGpu(T_SSAO)); // slot 1 = the scene depth
+    };
+    // Per mesh: its rotation rows + camera-relative origin (its instance record), its slots, flags.
+    auto dispatchJobs = [&](ID3D12PipelineState* pso) {
+        cl->SetPipelineState(pso);
+        for (uint32_t k = 0; k < uint32_t(m_cullJobs.size()); ++k) {
+            const CullJob& j = m_cullJobs[k];
+            const InstanceRecord& r = m_records[m_batches[j.batch].first];
+            uint32_t c[20] = {};
+            std::memcpy(c, r.rows, sizeof r.rows);
+            float scale = 0.0f;
+            for (int col = 0; col < 3; ++col)
+                scale = std::max(scale, glm::length(glm::vec3(r.rows[0][col], r.rows[1][col], r.rows[2][col])));
+            c[12] = j.mesh->clusterCount;
+            c[13] = j.argsBase;
+            c[14] = k;
+            c[15] = m_batches[j.batch].first;
+            c[16] = (m_hizValid ? 1u : 0u) | 2u; // 1: last frame's pyramid holds; 2: skip clusters facing away
+            c[17] = uint32_t(m_cullJobs.size());
+            c[18] = (m_hizW & 0xFFFFu) | (m_hizH << 16);
+            std::memcpy(&c[19], &scale, sizeof scale);
+            cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+            cl->SetComputeRootShaderResourceView(2, j.mesh->clusterAddress);
+            cl->Dispatch((j.mesh->clusterCount + 63) / 64, 1, 1);
+        }
+    };
+    if (gpuCull) {
+        cullSetup();
+        const uint32_t counters = kCullStatSlots + 3 * uint32_t(m_cullJobs.size());
+        uint32_t c[20] = {counters};
+        cl->SetPipelineState(m_cullClearPso.Get());
+        cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+        cl->Dispatch((counters + 63) / 64, 1, 1);
+        uavBarrier(m_cullCounters.Get());
+        dispatchJobs(m_cullEarlyPso.Get());
+        bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+        bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+        stamp("cluster cull");
+    }
+    // The kept clusters' draws: countBase 0 = pass 1, m_cullJobs.size() = pass 2.
+    auto drawCulledClusters = [&](uint32_t countBase) {
+        cl->SetPipelineState(m_litPso.Get());
+        for (uint32_t k = 0; k < uint32_t(m_cullJobs.size()); ++k) {
+            const CullJob& j = m_cullJobs[k];
+            cl->IASetVertexBuffers(0, 1, &j.mesh->vbv);
+            cl->IASetIndexBuffer(&j.mesh->ibv);
+            cl->ExecuteIndirect(m_drawIndexedSignature.Get(), j.mesh->clusterCount, m_cullArgs.Get(),
+                                uint64_t(j.argsBase) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), m_cullCounters.Get(),
+                                uint64_t(kCullStatSlots + countBase + k) * sizeof(uint32_t));
+        }
+    };
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_surface, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_ambient, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -2839,6 +3012,38 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
         passConstants(0);
         drawBatches(sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
+        if (gpuCull) {
+            // Pass 1's clusters, then this frame's depth pyramid from everything drawn so far.
+            drawCulledClusters(0);
+            transition(cl, m_depth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            cullSetup();
+            uavBarrier(m_hiz.Get()); // pass 1 read last frame's pyramid: done before it is overwritten
+            uint32_t srcW = m_width, srcH = m_height, offset = 0;
+            for (bool first = true;; first = false) {
+                const uint32_t dstW = (srcW + 1) / 2, dstH = (srcH + 1) / 2;
+                const uint32_t dstOffset = first ? 0 : offset + srcW * srcH;
+                uint32_t c[20] = {srcW, srcH, offset, dstOffset};
+                cl->SetPipelineState(first ? m_hizFirstPso.Get() : m_hizDownPso.Get());
+                cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+                cl->Dispatch((dstW + 7) / 8, (dstH + 7) / 8, 1);
+                uavBarrier(m_hiz.Get());
+                if (dstW == 1 && dstH == 1)
+                    break;
+                srcW = dstW;
+                srcH = dstH;
+                offset = dstOffset;
+            }
+            transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+            // Pass 2: what pass 1 thought hidden, against this frame's pyramid.
+            uavBarrier(m_cullRetest.Get());
+            dispatchJobs(m_cullLatePso.Get());
+            bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+            bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+            drawCulledClusters(uint32_t(m_cullJobs.size()));
+            m_hizValid = true;
+        }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
         if (glassBegin < probeBegin && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
@@ -2851,6 +3056,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_motion, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(cl, m_depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    if (gpuCull) {
+        // The cull counters, for the stats a few frames from now; back to UAV for next frame.
+        bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        cl->CopyBufferRegion(m_cullReadback.Get(), uint64_t(m_frameIndex) * kCullStatSlots * sizeof(uint32_t),
+                             m_cullCounters.Get(), 0, kCullStatSlots * sizeof(uint32_t));
+        bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        m_cullReadbackFilled[m_frameIndex] = true;
+    }
     stamp("scene");
     // 3) Ambient occlusion (the composite pass takes the occluded sky light back out).
     if (ambientOcclusion) {
@@ -3389,6 +3603,118 @@ void D3D12Renderer::createRayTracing(const std::string& postSource)
     log::info("Ray tracing off: " + why);
 }
 
+void D3D12Renderer::createGpuCulling()
+{
+    m_cullEarlyPso.Reset();
+    m_cullLatePso.Reset();
+    m_cullClearPso.Reset();
+    m_hizFirstPso.Reset();
+    m_hizDownPso.Reset();
+    m_drawIndexedSignature.Reset();
+    m_cullRootSignature.Reset();
+    m_hizValid = false;
+    try {
+        // Root signature (compute):
+        //   0: frame constants (b0)  1: 20 cull constants (b2)  2: the mesh's clusters (t20)
+        //   3-6: draws, counters, retest list, depth pyramid (u0-u3)  7: texture table (t0-t9: the depth at t1)
+        D3D12_DESCRIPTOR_RANGE range{};
+        range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        range.NumDescriptors = kTableSize;
+        range.BaseShaderRegister = 0;
+        range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        D3D12_ROOT_PARAMETER params[8]{};
+        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+        params[0].Descriptor.ShaderRegister = 0;
+        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        params[1].Constants.ShaderRegister = 2;
+        params[1].Constants.Num32BitValues = 20;
+        params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[2].Descriptor.ShaderRegister = 20;
+        for (uint32_t u = 0; u < 4; ++u) {
+            params[3 + u].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+            params[3 + u].Descriptor.ShaderRegister = u;
+        }
+        params[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        params[7].DescriptorTable.NumDescriptorRanges = 1;
+        params[7].DescriptorTable.pDescriptorRanges = &range;
+        for (D3D12_ROOT_PARAMETER& p : params)
+            p.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+        D3D12_ROOT_SIGNATURE_DESC rs{};
+        rs.NumParameters = UINT(std::size(params));
+        rs.pParameters = params;
+        ComPtr<ID3DBlob> blob, errors;
+        if (FAILED(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors)))
+            throw std::runtime_error(std::string("cull root signature: ") +
+                                     (errors ? static_cast<const char*>(errors->GetBufferPointer()) : "unknown error"));
+        check(m_device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                            IID_PPV_ARGS(&m_cullRootSignature)),
+              "Creating the cull root signature");
+
+        const ShaderSources sources;
+        ShaderBatch batch;
+        const CullShaders sh = queueCullShaders(batch, sources);
+        batch.run();
+        auto make = [&](const ComPtr<ID3DBlob>& cs, ComPtr<ID3D12PipelineState>& pso, const char* name) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC d{};
+            d.pRootSignature = m_cullRootSignature.Get();
+            d.CS = {cs->GetBufferPointer(), cs->GetBufferSize()};
+            check(m_device->CreateComputePipelineState(&d, IID_PPV_ARGS(&pso)), name);
+        };
+        make(*sh.early, m_cullEarlyPso, "Cluster culling pipeline (pass 1)");
+        make(*sh.late, m_cullLatePso, "Cluster culling pipeline (pass 2)");
+        make(*sh.clear, m_cullClearPso, "Cull counter clear pipeline");
+        make(*sh.hizFirst, m_hizFirstPso, "Depth pyramid pipeline (first level)");
+        make(*sh.hizDown, m_hizDownPso, "Depth pyramid pipeline");
+
+        // One indirect draw = D3D12_DRAW_INDEXED_ARGUMENTS (the instance record rides in StartInstanceLocation).
+        D3D12_INDIRECT_ARGUMENT_DESC arg{};
+        arg.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+        D3D12_COMMAND_SIGNATURE_DESC sd{};
+        sd.ByteStride = sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
+        sd.NumArgumentDescs = 1;
+        sd.pArgumentDescs = &arg;
+        check(m_device->CreateCommandSignature(&sd, nullptr, IID_PPV_ARGS(&m_drawIndexedSignature)),
+              "Creating the indirect draw signature");
+
+        if (!m_cullReadback) {
+            const D3D12_HEAP_PROPERTIES rb = heapProps(D3D12_HEAP_TYPE_READBACK);
+            const D3D12_RESOURCE_DESC bd = bufferDesc(uint64_t(kFrames) * kCullStatSlots * sizeof(uint32_t));
+            check(m_device->CreateCommittedResource(&rb, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                    nullptr, IID_PPV_ARGS(&m_cullReadback)),
+                  "Creating the cull stats readback buffer");
+            void* mapped = nullptr;
+            check(m_cullReadback->Map(0, nullptr, &mapped), "Mapping the cull stats readback buffer");
+            m_cullReadbackPtr = static_cast<const uint32_t*>(mapped);
+        }
+        log::info("GPU cluster culling on: two-pass Hi-Z occlusion, ExecuteIndirect");
+    } catch (const std::exception& e) {
+        if (g_requireDxc)
+            throw; // CI: a shader mistake fails the build check
+        m_cullEarlyPso.Reset();
+        m_cullLatePso.Reset();
+        m_cullClearPso.Reset();
+        m_hizFirstPso.Reset();
+        m_hizDownPso.Reset();
+        m_drawIndexedSignature.Reset();
+        log::info(std::string("GPU cluster culling off (the CPU culls clusters): ") + e.what());
+    }
+}
+
+void D3D12Renderer::ensureUavBuffer(ComPtr<ID3D12Resource>& buffer, uint64_t& capacity, uint64_t bytes, const char* what)
+{
+    if (buffer && capacity >= bytes)
+        return;
+    if (buffer)
+        retire(std::move(buffer));
+    capacity = std::max<uint64_t>((bytes * 3 / 2 + 255) & ~uint64_t(255), 64 * 1024);
+    const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
+    D3D12_RESOURCE_DESC d = bufferDesc(capacity);
+    d.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                                            nullptr, IID_PPV_ARGS(&buffer)),
+          what);
+}
+
 void D3D12Renderer::forgetBlas(const D3D12Mesh* mesh)
 {
     const auto it = m_blas.find(mesh);
@@ -3568,6 +3894,7 @@ bool bakeShaders(std::string& report)
         ShaderBatch batch;
         queueSceneShaders(batch, sources);
         queueExtraShaders(batch, sources);
+        queueCullShaders(batch, sources);
         batch.run();
         const cache::Counters c = cache::counters("d3d12-shaders");
         char line[200];

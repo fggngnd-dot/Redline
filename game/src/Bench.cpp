@@ -81,6 +81,11 @@ void Bench::frame(const redline::RenderStats& stats, size_t submitted)
     m_clusterTriangles += double(stats.clusterTrianglesCulled);
     m_clusterShadowTriangles += double(stats.clusterShadowTrianglesCulled);
     m_clusterRanges += double(stats.clusterRanges);
+    m_gpuClusterMeshes += double(stats.gpuClusterMeshes);
+    m_gpuClustersEarly += double(stats.gpuClustersEarly);
+    m_gpuClustersLate += double(stats.gpuClustersLate);
+    m_gpuClustersTested += double(stats.gpuClustersTested);
+    m_gpuClusterTriangles += double(stats.gpuClusterTriangles);
     m_probeTriangles += double(stats.probeTriangles);
     m_probeFaces += double(stats.probeFaces);
     m_submitted += double(submitted);
@@ -149,6 +154,12 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
     std::snprintf(line, sizeof line, "Cluster culling: %.0fk triangles not drawn (+ %.0fk in the shadow maps), %.0f cluster draw runs\n",
                   m_clusterTriangles / s / 1000.0, m_clusterShadowTriangles / s / 1000.0, m_clusterRanges / s);
     out += line;
+    if (m_gpuClusterMeshes > 0.0) {
+        std::snprintf(line, sizeof line, "GPU cluster culling: %.0f meshes, %.0f of %.0f clusters drawn (%.0f in pass 1, %.0f in pass 2), %.0fk triangles\n",
+                      m_gpuClusterMeshes / s, (m_gpuClustersEarly + m_gpuClustersLate) / s, m_gpuClustersTested / s,
+                      m_gpuClustersEarly / s, m_gpuClustersLate / s, m_gpuClusterTriangles / s / 1000.0);
+        out += line;
+    }
     std::snprintf(line, sizeof line, "Reflection probe: %.1f faces a frame, %.0fk triangles\n", m_probeFaces / s, m_probeTriangles / s / 1000.0);
     out += line;
     if (m_vram > 0.0f) {

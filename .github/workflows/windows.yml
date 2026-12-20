@@ -19,7 +19,7 @@ jobs:
   windows:
     name: Windows (MSVC, Direct3D 12 WARP)
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 160 # ~42 min headless checks + ~65 min of WARP frames by 12-20, and growing
     steps:
       - uses: actions/checkout@v4
 
@@ -94,6 +94,7 @@ jobs:
           # frames per scene only (the crash demo needs ~100, too slow here).
           $runs = @(
             @{ name = "on-foot-noon";  args = "--textures 512"; bench = $true }, # also a benchmark: D3D12 work counters vs tools/perf/baseline.json
+            @{ name = "on-foot-noon-cpu-clusters"; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
             @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
@@ -135,6 +136,13 @@ jobs:
             }
           }
           Pop-Location
+          # Virtual geometry G2: GPU cluster culling must draw the same picture as the CPU culling.
+          $gpu = Join-Path $shots "on-foot-noon.bmp"; $cpu = Join-Path $shots "on-foot-noon-cpu-clusters.bmp"
+          if ((Test-Path $gpu) -and (Test-Path $cpu)) {
+            python tools/ci/compare_frames.py $gpu $cpu (Join-Path $shots "gpu-vs-cpu-clusters-diff.bmp")
+            $global:LASTEXITCODE = 0 # a report, not a gate (WARP runs may differ slightly)
+          }
+          Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" -ErrorAction SilentlyContinue | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
           # Frame-time regression check on the benchmark runs: Direct3D 12 work
           # counters vs tools/perf/baseline.json (warnings only: WARP's frame
           # times say nothing about a real card).
