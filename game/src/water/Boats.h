@@ -8,6 +8,7 @@
 // own way. Milestone 2 brings the first, the Big Shoulders 25 centre
 // console; milestone 3 adds the rest of the roster.
 
+#include "water/BoatDeck.h"
 #include "water/BoatHull.h"
 
 #include <redline/physics/Humanoid.h>
@@ -224,6 +225,9 @@ public:
     // The nearest boat whose hull comes within `reach` of `point`.
     Boat* nearest(const glm::vec3& point, float reach);
     Boat* find(JPH::BodyID body);
+    Boat* byId(uint32_t id) const;
+    // The gunwale grips for climbing aboard from the water (hull frame), per model.
+    const std::vector<BoatGrip>& grips(int model);
     const std::vector<std::unique_ptr<Boat>>& boats() const { return m_boats; }
     const BoatDesign& design(const Boat& b) const { return boatCatalogue()[size_t(b.model)]; }
 
@@ -270,6 +274,7 @@ private:
     redline::physics::PhysicsWorld& m_physics;
     std::vector<std::unique_ptr<Boat>> m_boats;
     std::vector<JPH::RefConst<JPH::Shape>> m_shapes; // per model
+    std::vector<std::vector<BoatGrip>> m_grips;
     std::vector<JPH::MassProperties> m_mass;         // per model: the solid hull's weight and inertia
     uint32_t m_nextId = 1;
     std::vector<WakeRing> m_wakeRings; // scratch: the rings reaching the boat being worked out

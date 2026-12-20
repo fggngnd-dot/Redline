@@ -375,6 +375,8 @@ public:
     water::BoatSystem& boats() { return *m_boats; }
     const water::BoatSystem& boats() const { return *m_boats; }
     const water::Boat* playerBoat() const { return m_playerBoat; }
+    // Walking about on a boat's deck (boats B1), or climbing aboard one from the water.
+    const water::Boat* deckBoat() const { return m_boats->byId(m_deckBoatId); }
     // At the helm of this boat, wherever the player is.
     void putPlayerInBoat(water::Boat& boat);
     // The marina's boats tied up along Navel Pier's south side (empty on a map without the pier).
@@ -538,6 +540,10 @@ private:
     bool m_toldBreath = false;
     std::unique_ptr<water::BoatSystem> m_boats;
     water::Boat* m_playerBoat = nullptr;
+    // Boats B1: the boat whose deck the player is standing on, and the one they're climbing aboard (ids).
+    uint32_t m_deckBoatId = 0, m_climbBoatId = 0;
+    void stepDeck();
+    void standUpFromHelm();
     std::vector<water::Boat*> m_marina;
     struct BoatTraffic {
         water::Boat* boat = nullptr;

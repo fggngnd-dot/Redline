@@ -85,6 +85,10 @@ void CharacterController::update(float dt, const glm::vec3& velocity)
 glm::vec3 CharacterController::position() const { return toGlm(m_character->GetPosition()); }
 glm::vec3 CharacterController::velocity() const { return toGlm(m_character->GetLinearVelocity()); }
 glm::vec3 CharacterController::groundVelocity() const { return toGlm(m_character->GetGroundVelocity()); }
+JPH::BodyID CharacterController::groundBody() const
+{
+    return onGround() || onSteepGround() ? m_character->GetGroundBodyID() : JPH::BodyID();
+}
 
 bool CharacterController::onGround() const
 {
@@ -104,6 +108,8 @@ void CharacterController::teleport(const glm::vec3& feet)
     m_character->RefreshContacts(sys.GetDefaultBroadPhaseLayerFilter(Layers::Character),
                                  sys.GetDefaultLayerFilter(Layers::Character), {}, {}, m_world.tempAllocator());
 }
+
+void CharacterController::setVelocity(const glm::vec3& v) { m_character->SetLinearVelocity(toJolt(v)); }
 
 void CharacterController::park(const glm::vec3& near)
 {

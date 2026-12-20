@@ -8,6 +8,10 @@
 //
 // Run RedlineBoatChecks; non-zero exit if any check failed.
 
+#include "Simulation.h"
+#include "World.h"
+#include "weather/LakeIce.h"
+#include "weather/WeatherSystem.h"
 #include "water/BoatAudio.h"
 #include "water/BoatDeck.h"
 #include "water/BoatHull.h"
@@ -771,10 +775,118 @@ void deckChecks()
     }
 }
 
+// Boats B1 in the game: up from the helm onto the deck, walking about under way, back to the wheel,
+// and climbing aboard from the water.
+void gameChecks()
+{
+    using namespace sandbox;
+    std::printf("Aboard in the game\n");
+    sandbox::WorldSettings settings;
+    auto world = std::make_shared<const sandbox::World>(settings);
+    sandbox::Simulation::deterministic = true;
+    sandbox::Simulation sim(world);
+    sim.holdWhenWasted = true;
+    sim.weather().setDayOfYear(190.0f); // July: open water
+    sim.weather().setRegime(sandbox::weather::Regime::Fair, true);
+    sim.lakeIce().force(0.0f);
+    sandbox::SimInput idle;
+    auto run = [&](const SimInput& in, float seconds) {
+        for (int i = 0; i < int(seconds * 60.0f); ++i) {
+            sim.update(in, sandbox::Simulation::kStep);
+            sim.takeMessages();
+        }
+    };
+    Boat* moored = sim.boatOffPier(int(BoatModel::BigShoulders25));
+    check(moored != nullptr, "a boat at Navel Pier", moored ? 1 : 0);
+    if (!moored)
+        return;
+    // Out in open water south of the pier, heading away from it.
+    glm::vec3 open = moored->current.position + glm::vec3(0.0f, 0.0f, -90.0f);
+    check(world->groundHeight({open.x, open.z}) < -3.0f, "deep water off the pier, m", world->groundHeight({open.x, open.z}));
+    Boat* b = sim.boats().spawn(int(BoatModel::BigShoulders25), open, 3.14159f);
+    sim.putPlayerInBoat(*b);
+    sandbox::SimInput go;
+    go.drive.throttle = 0.5f;
+    run(go, 14.0f);
+    check(sim.boats().speed(*b) > 3.0f, "she's under way out on the lake, m/s", sim.boats().speed(*b));
+    sandbox::SimInput f;
+    f.enterExit = true;
+    run(f, sandbox::Simulation::kStep);
+    run(idle, 1.0f);
+    check(sim.playerBoat() == nullptr && sim.deckBoat() == b && sim.player().state() == sandbox::Player::State::OnFoot,
+          "F at the helm under way: up onto the deck", int(sim.player().state()));
+    run(idle, 10.0f);
+    const glm::vec3 local = glm::inverse(b->current.rotation) * (sim.player().feet() - b->current.position);
+    check(sim.deckBoat() == b && std::abs(local.x) < 1.3f && std::abs(local.z) < 3.8f, "rides along on her deck while she idles on, m off the centreline",
+          local.x);
+    check(sim.boats().speed(*b) > 0.4f, "the engine idles on and she carries on, m/s", sim.boats().speed(*b));
+    sandbox::SimInput walk;
+    walk.move = {0.0f, 1.0f};
+    {
+        // Straight at her port side (camera yaw: 0 looks -Z, pi/2 looks +X).
+        const glm::vec3 port = b->current.rotation * glm::vec3(1, 0, 0);
+        walk.cameraYaw = std::atan2(port.x, -port.z);
+    }
+    run(walk, 3.0f);
+    const glm::vec3 l2 = glm::inverse(b->current.rotation) * (sim.player().feet() - b->current.position);
+    check(sim.deckBoat() == b && std::abs(l2.x) < 1.3f, "walks into the cockpit wall and stays aboard", l2.x);
+    // Back to the wheel.
+    const glm::vec3 helm = sim.boats().standPosition(*b);
+    sim.player();
+    run(idle, 0.5f);
+    {
+        // Walk back to the helm by steering toward it.
+        for (int i = 0; i < 400 && sim.deckBoat(); ++i) {
+            const glm::vec3 to = sim.boats().standPosition(*b) - sim.player().feet();
+            if (glm::length(glm::vec2(to.x, to.z)) < 0.8f)
+                break;
+            sandbox::SimInput w;
+            w.cameraYaw = std::atan2(to.x, -to.z);
+            w.move = {0.0f, 0.6f};
+            w.walk = true;
+            run(w, sandbox::Simulation::kStep);
+        }
+    }
+    (void)helm;
+    run(f, sandbox::Simulation::kStep);
+    check(sim.playerBoat() == b, "F by the helm takes the wheel again", sim.playerBoat() == b ? 1 : 0);
+
+    // Into the water beside her (stopped), and climb aboard.
+    run(idle, 0.0f);
+    b->controls = {};
+    sandbox::SimInput stop;
+    stop.drive.brake = 0.6f;
+    run(stop, 6.0f);
+    run(idle, 6.0f);
+    run(f, sandbox::Simulation::kStep); // up from the helm
+    run(idle, 1.0f);
+    const glm::vec3 side = b->current.position + b->current.rotation * glm::vec3(2.2f, 0.0f, -0.5f);
+    sim.putPlayerInWater(side.x, side.z, 0.0f);
+    run(idle, 1.5f);
+    check(sim.player().swimming(), "in the water alongside", int(sim.player().state()));
+    const float heel0 = sim.boats().heel(*b);
+    run(f, sandbox::Simulation::kStep);
+    check(sim.player().climbing(), "F alongside: he reaches up for her gunwale", int(sim.player().state()));
+    float most = 0.0f;
+    for (int i = 0; i < 60; ++i) {
+        run(idle, 1.0f / 60.0f);
+        most = std::max(most, std::abs(sim.boats().heel(*b) - heel0));
+    }
+    check(most > 1.0f, "she rolls toward him as he hangs on her side, degrees", most);
+    run(idle, 3.0f);
+    check(sim.player().state() == sandbox::Player::State::OnFoot && sim.deckBoat() == b, "and in about 3 s he's standing on her deck",
+          int(sim.player().state()));
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
+    if (argc > 1 && std::string(argv[1]) == "game") {
+        gameChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "deck") {
         deckChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
@@ -1012,6 +1124,7 @@ int main(int argc, char** argv)
     }
 
     deckChecks();
+    gameChecks();
     wakeChecks();
     damageChecks();
     swimChecks();

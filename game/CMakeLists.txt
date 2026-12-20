@@ -48,6 +48,8 @@ add_library(RedlineGame STATIC
     src/motion/Emotes.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
+    src/motion/ClimbAboard.cpp
+    src/motion/ClimbAboard.h
     src/motion/GetUp.cpp
     src/motion/GetUp.h
     src/motion/Motion.cpp

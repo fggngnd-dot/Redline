@@ -459,6 +459,40 @@ BoatSystem::BoatSystem(redline::physics::PhysicsWorld& physics) : m_physics(phys
 
 BoatSystem::~BoatSystem() { clear(); }
 
+Boat* BoatSystem::byId(uint32_t id) const
+{
+    if (id == 0)
+        return nullptr;
+    for (auto& b : m_boats)
+        if (b->id == id)
+            return b.get();
+    return nullptr;
+}
+
+const std::vector<BoatGrip>& BoatSystem::grips(int model)
+{
+    if (m_grips.empty()) {
+        for (size_t m = 0; m < boatCatalogue().size(); ++m) {
+            // Where it floats at rest (bisection on the displaced volume), for each grip's freeboard.
+            const BoatDesign& d = boatCatalogue()[m];
+            const HullModel& hull = boatHull(int(m));
+            FlatWater flat;
+            HydroMemory memory;
+            HullPose pose;
+            pose.centreOfMass = d.centreOfMass;
+            float lo = -0.5f, hi = hull.depth + 1.5f;
+            for (int i = 0; i < 30; ++i) {
+                const float mid = 0.5f * (lo + hi);
+                flat.level = mid;
+                memory.wetArea.clear();
+                (hullForces(hull, pose, flat, d.tuning, memory, 0.0f).displaced < d.mass / 1000.0f ? lo : hi) = mid;
+            }
+            m_grips.push_back(boatGrips(d, hull, 0.5f * (lo + hi)));
+        }
+    }
+    return m_grips[size_t(model)];
+}
+
 void BoatSystem::clear()
 {
     for (auto& b : m_boats)
