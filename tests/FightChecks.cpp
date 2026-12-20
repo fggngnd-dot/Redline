@@ -4,6 +4,11 @@
 //     (a boxer's one-two-hook, the kickboxer's Dutch drill finisher);
 //   * the fight poses throw the hand or foot where the move goes, with no
 //     broken (NaN) bones, for every move;
+//   * the body model (fight/Impact.h): forces match the force-plate numbers,
+//     hooks spin the head more than jabs, an average chin is rocked by a hook
+//     but not a jab, running in hits harder, liver shots fold people a beat
+//     late, leg kicks make a limp then buckle the leg, checks and blocks soak
+//     most of it but cost balance, and Teo's chin outlasts a stranger's;
 //   * on the island: punching someone hurts them and marks them as the
 //     player's victim; a hothead who picks a fight lands blows on Teo (the
 //     HUD gets yellow arrows); a raised guard takes less; a knife can be
@@ -17,6 +22,7 @@
 #include "World.h"
 #include "fight/FightPose.h"
 #include "fight/FightSystem.h"
+#include "fight/Impact.h"
 #include "fight/Styles.h"
 
 #include <cmath>
@@ -163,6 +169,95 @@ int main()
         check(lowKickHeight < 0.75f, "a low kick stays low (m)", lowKickHeight);
     }
 
+    std::printf("Bodies and impact:\n");
+    {
+        auto near = [](float v, float want) { return std::abs(v - want) / want < 0.05f; };
+        const float jab = referenceForce(MoveId::Jab), cross = referenceForce(MoveId::Cross), hook = referenceForce(MoveId::RearHook);
+        check(near(jab, 1645.0f), "a jab lands like the force plate's (N)", jab);
+        check(near(cross, 2425.0f), "a cross too (N)", cross);
+        check(near(hook, 2624.0f), "and a rear hook (N)", hook);
+        auto standing = [](MoveId m, float closing = 0.0f) {
+            StrikeIn in;
+            in.move = m;
+            in.closing = closing;
+            return strikeForce(in);
+        };
+        const float jr = standing(MoveId::Jab).headRotation, cr = standing(MoveId::Cross).headRotation,
+                    hr = standing(MoveId::LeadHook).headRotation;
+        check(hr > cr && cr > jr, "a hook spins the head more than a cross, a cross more than a jab (rad/s^2)", hr);
+        auto headShot = [&](MoveId m, float chin) {
+            FightBody b;
+            b.chin = chin;
+            Landing at;
+            at.target = Target::Head;
+            StrikeIn in;
+            in.move = m;
+            return takeBlow(b, in, strikeForce(in), at, 0.0f).head;
+        };
+        check(headShot(MoveId::Jab, 1.0f) == HeadResult::Nothing, "an average chin shrugs off a jab", 0);
+        check(headShot(MoveId::RearHook, 1.0f) != HeadResult::Nothing, "but a clean rear hook rocks it", 0);
+        check(headShot(MoveId::RearHook, 1.6f) == HeadResult::Nothing, "Teo's chin takes that hook", 0);
+        check(headShot(MoveId::HeadKick, 1.0f) == HeadResult::Out, "a flush head kick switches the lights off", 0);
+        const float run = standing(MoveId::Cross, 5.0f).newtons, still = standing(MoveId::Cross).newtons;
+        check(run > still * 1.25f, "a cross thrown running in hits harder than one standing (x)", run / still);
+        {
+            FightBody b;
+            Landing at;
+            at.target = Target::Body;
+            at.liverSide = true;
+            StrikeIn in;
+            in.move = MoveId::BodyHook;
+            const StrikeForce f = strikeForce(in);
+            const BlowResult a = takeBlow(b, in, f, at, 0.0f);
+            const BlowResult c = takeBlow(b, in, f, at, 0.0f);
+            check(!a.fold && c.fold && b.foldIn > 0.3f, "two body hooks under the ribs fold them, a beat later (s)", b.foldIn);
+            FightBody other;
+            at.liverSide = false;
+            takeBlow(other, in, f, at, 0.0f);
+            takeBlow(other, in, f, at, 0.0f);
+            takeBlow(other, in, f, at, 0.0f);
+            check(other.foldIn < 0.0f, "the same shots on the other side don't", other.liver);
+        }
+        {
+            FightBody b;
+            Landing at;
+            at.target = Target::Legs;
+            StrikeIn in;
+            in.move = MoveId::LowKick;
+            const StrikeForce f = strikeForce(in);
+            const BlowResult k1 = takeBlow(b, in, f, at, 0.0f);
+            const BlowResult k2 = takeBlow(b, in, f, at, 0.0f);
+            const float legs2 = b.legs();
+            const BlowResult k3 = takeBlow(b, in, f, at, 0.0f);
+            check(!k1.legBuckles && !k2.legBuckles && legs2 < 0.7f, "two low kicks: limping (legs)", legs2);
+            check(k3.legBuckles, "the third buckles the leg", b.leg[0]);
+            FightBody c;
+            at.checked = true;
+            at.blocked = 0.75f;
+            takeBlow(c, in, f, at, 0.0f);
+            check(c.leg[0] < b.leg[0] * 0.25f, "a checked kick barely hurts the leg", c.leg[0]);
+        }
+        {
+            FightBody b;
+            Landing at;
+            at.target = Target::Head;
+            at.blocked = 0.85f;
+            StrikeIn in;
+            in.move = MoveId::RearHook;
+            const BlowResult r = takeBlow(b, in, strikeForce(in), at, 0.0f);
+            check(r.head == HeadResult::Nothing && b.balance < 100.0f, "a hook on the guard: no damage, but balance lost", b.balance);
+            FightBody t;
+            Landing body;
+            body.target = Target::Body;
+            StrikeIn teep;
+            teep.move = MoveId::Teep;
+            const BlowResult w = takeBlow(t, teep, strikeForce(teep), body, 0.0f);
+            check(w.winded && t.balance < 70.0f, "a teep to the gut winds them and knocks them off balance", t.balance);
+        }
+        check(whiffBalanceCost(MoveId::TornadoKick) > whiffBalanceCost(MoveId::Jab) * 3.0f,
+              "missing a tornado kick costs far more balance than missing a jab", whiffBalanceCost(MoveId::TornadoKick));
+    }
+
     std::printf("On the island:\n");
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
@@ -230,6 +325,50 @@ int main()
         }
         check(melee > 0, "their blows reach Teo and show yellow damage arrows", melee);
         check(lowest < 100.0f, "and cost health", lowest);
+    }
+
+    // --- The body in a real fight: Teo's blows leave marks on their body, a miss costs his balance ---
+    {
+        calmFights(sim);
+        sim.changeHealth(100.0f);
+        run(sim, idle, 1.0f);
+        Pedestrian* p = standInFront(sim, 0.95f);
+        check(p != nullptr, "someone to hit", p ? 1 : 0);
+        if (p) {
+            const uint32_t id = p->id;
+            for (int i = 0; i < 6; ++i) {
+                SimInput in;
+                if (i % 2)
+                    in.fight.kick = true;
+                else
+                    in.fight.strike = true;
+                sim.update(in, Simulation::kStep);
+                run(sim, idle, 0.35f);
+            }
+            const FightBody* b = sim.fight().bodyOf(id);
+            check(b != nullptr && (b->balance < 100.0f || b->leg[0] > 0.0f || b->leg[1] > 0.0f || b->body > 0.0f || b->chinWear > 0.0f),
+                  "their body keeps score (balance, legs, ribs, chin)", b ? b->balance : -1.0);
+        }
+        calmFights(sim);
+        run(sim, idle, 2.0f);
+        // Throw a spinning kick at nobody.
+        const float before = sim.fight().playerBody().balance;
+        sim.fight().setStyle(StyleId::Taekwondo);
+        bool spun = false;
+        for (int i = 0; i < 4 && !spun; ++i) {
+            SimInput in;
+            in.fight.kick = true;
+            sim.update(in, Simulation::kStep);
+            for (int k = 0; k < 50; ++k) {
+                sim.update(idle, Simulation::kStep);
+                if (sim.fight().playerBody().balance < before - 5.0f)
+                    spun = true;
+            }
+        }
+        check(spun, "kicking air pulls Teo off balance", sim.fight().playerBody().balance);
+        sim.fight().setStyle(StyleId::Mma);
+        calmFights(sim);
+        run(sim, idle, 3.0f);
     }
 
     // --- Taking a knife off someone (hold F up close) ---
