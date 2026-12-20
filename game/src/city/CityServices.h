@@ -472,6 +472,13 @@ public:
     int plowPasses() const { return m_plowPasses; } // faces plowed by a truck you could see
     int saltPasses() const { return m_saltPasses; }
     float plowMetres() const { return m_plowMetres; }
+    // Teo at the wheel of a Snow Command truck (gigs J6, the snow route job): the blade is down
+    // whenever he's moving along a lane with snow on it, so the street he drives gets plowed,
+    // bermed and salted the same as the city's own trucks do it. Counted per face: a face is
+    // done once he's taken the blade down most of its length in one go.
+    int playerFacesPlowed() const { return m_playerFaces; }
+    float playerPlowMetres() const { return m_playerPlowMetres; }
+    bool playerBladeDown() const { return m_playerBlade; }
     // ---- Snow bans and dibs (winter S4b; city/SnowBans.cpp) ----
     // Which ban, if any, is on for this face right now.
     SnowBan banNow(const World& world, const Face& f) const;
@@ -575,6 +582,12 @@ private:
     std::unordered_set<uint64_t> m_plowClaimed;
     const weather::WeatherSystem* m_weather = nullptr;
     int m_plowPasses = 0, m_saltPasses = 0;
+    void playerPlow(const World& w, const CityInput& in, float dt);
+    int m_playerFaces = 0;
+    float m_playerPlowMetres = 0.0f;
+    bool m_playerBlade = false;
+    uint64_t m_playerFace = 0;    // the face the blade's on now
+    float m_playerFaceFrom = 0.0f, m_playerFaceTo = 0.0f; // metres along it this pass
     float m_plowMetres = 0.0f, m_plowCooldown = 0.0f;
     // Snow bans and dibs.
     float m_dayOfYear = 196.0f;

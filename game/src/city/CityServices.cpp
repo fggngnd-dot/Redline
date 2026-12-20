@@ -1428,6 +1428,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     m_clock = in.clock;
     m_hour = hourOf(in.clock);
     m_player = in.player;
+    playerPlow(w, in, dt);
     const int day = dayIndex(in.clock);
     if (day != m_day) {
         m_day = day;

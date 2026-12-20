@@ -102,12 +102,15 @@
 //   pickup skip any / drop skip any at office    "any": whatever car Teo is driving
 //   car target $repo.model at spot paint $repo.paint   ... the model and paint from story flags
 //   car truck tow at yard 90          ... `tow` as the model: Untied Road Towing's rollback (or any model number)
+//   car rig plow at yard 90           ... `plow`: a Snow Command plow-spreader (the snow route job)
 //   car guest sports at curb          ... `sports`: the quickest everyday car there is (a valet's temptation)
 //   damage guest valet.dent           sets a flag to how banged up a car is (0 new .. 100 wrecked)
 //   hit mark 600                      waits: a contract (gigs J6). No marker, no glow: Teo finds them by the
 //                                     brief. A gun out and aimed near them, or shots, and they run; far enough
 //                                     and they're gone. After 600 s they leave anyway. hit.mark == 1 dead,
 //                                     3 dead and it looks like an accident (a car, a fall), 2 got away
+//   plow truck 8                      waits: Teo plows 8 street faces in that truck (a Snow Command
+//                                     plow-spreader; city/CityServices playerPlow drops the blade on snow)
 //   winch target truck                waits: Teo backs the rollback up to a car, stops, and it's winched onto the deck
 //   unload truck at lot 90            the car on the deck is set down, parked at a marker (heading)
 //   escort skip                       a caught cast member walks at Teo's shoulder, cuffed, until put in a car
@@ -159,7 +162,7 @@ struct Marker {
 
 enum class Op {
     Objective, Say, WaitTalk, Wait, Cutscene, CutsceneEnd, FadeOut, FadeIn, Time, Teleport, Car, PutIn, Enter, Reach,
-    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Vanish, Escort, Winch, Unload, Damage, Hit, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
+    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Vanish, Escort, Winch, Unload, Damage, Hit, Plow, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
     Jump,     // unconditional (else / end of a branch / jump)
     JumpIfNot, // if / elif: jump when the condition is false
     Pass, Fail, Nop,

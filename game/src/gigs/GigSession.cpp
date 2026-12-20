@@ -106,6 +106,8 @@ void GigSession::frame(Simulation& sim, story::MissionSystem& missions, story::S
         story.set("gig.rain", m_ctx.rain > 0.5f || m_ctx.snow > 0.3f ? 1 : 0);
         story.set("gig.comfort", int(std::lround(ride.comfort() * 100.0f)));
         story.set("gig.spills", ride.spills());
+        // Snow lying on the streets (tenths of a mm of water; ~25 = an inch of snow): the snow route job.
+        story.set("gig.road_snow", int(std::lround(sim.weather().groundAt(me).roadSnow * 10.0f)));
     }
     board.step(m_ctx, dt);
 

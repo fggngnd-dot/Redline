@@ -5,6 +5,8 @@
 #include "WorldMeshes.h"
 #include "map/MapPlaces.h"
 #include "damage/Wounds.h"
+#include "city/CityServices.h"
+#include "city/CitySchedule.h"
 #include "destruction/DestructionSystem.h"
 
 #include <redline/Log.h>
@@ -598,6 +600,67 @@ void MissionSystem::autopilot(Simulation& sim, MissionInput& in, int answer)
         }
         break;
     }
+    case Op::Plow: { // work the faces round a block and the next, blade down, at plowing speed
+        Car* truck = jobCar(sim, s.a);
+        if (!truck)
+            break;
+        const glm::vec3 p3 = truck->current.position;
+        const glm::vec2 p(p3.x, p3.z);
+        city::Face face;
+        const bool onFace = sim.playerCar() == truck && city::faceAt(m_world, p, face, m_world.roadWidth() * 0.5f + 0.3f) &&
+                            m_autoFaces.count(city::faceKey(face)) == 0;
+        city::FaceGeometry g;
+        float along = 0.0f;
+        if (onFace) {
+            g = city::faceGeometry(m_world, face);
+            along = glm::dot(p - g.from, g.drive);
+        }
+        if (!onFace || along > g.length() - 3.0f) {
+            if (onFace)
+                m_autoFaces.insert(city::faceKey(face));
+            // The next street face: the nearest one not done yet, round this block or its neighbours.
+            const int bx = m_world.blockX(p.x), bz = m_world.blockZ(p.y);
+            float best = 1e9f;
+            city::Face next;
+            bool found = false;
+            for (int dz = -1; dz <= 1; ++dz)
+                for (int dx = -1; dx <= 1; ++dx)
+                    for (int side = 0; side < 4; ++side) {
+                        const city::Face f{bx + dx, bz + dz, side};
+                        if (m_autoFaces.count(city::faceKey(f)))
+                            continue;
+                        const city::FaceGeometry fg = city::faceGeometry(m_world, f);
+                        if (!fg.street || fg.length() < 20.0f)
+                            continue;
+                        const float d = glm::length(fg.lane(2.0f) - p);
+                        if (d < best) {
+                            best = d;
+                            next = f;
+                            found = true;
+                        }
+                    }
+            if (!found)
+                break;
+            const city::FaceGeometry ng = city::faceGeometry(m_world, next);
+            moveCar(*truck, ng.lane(1.0f), std::atan2(ng.drive.x, ng.drive.y));
+            break;
+        }
+        // Along the lane at ~18 mph (the city's trucks work at 15-20).
+        const glm::vec2 to = g.lane(along + 8.0f * Simulation::kStep);
+        { // a player steers round what's parked in the lane; the autopilot can't, so it makes way
+            std::vector<Car*> inTheWay;
+            for (const auto& c : sim.cars().cars())
+                if (c.get() != truck && !c->keep && !c->driven &&
+                    glm::length(glm::vec2(c->current.position.x - to.x, c->current.position.z - to.y)) < 9.0f)
+                    inTheWay.push_back(c.get());
+            for (Car* c : inTheWay)
+                sim.cars().remove(c);
+        }
+        const float ground = m_world.groundHeight(to);
+        truck->vehicle->teleport({to.x, std::max(ground, 0.0f) + 0.9f, to.y},
+                                 glm::angleAxis(std::atan2(g.drive.x, g.drive.y), glm::vec3(0, 1, 0)));
+        break;
+    }
     case Op::Hit: { // walk up and do it (answer 2: with a car, so it looks like an accident)
         if (Pedestrian* p = actorId(s.a) ? sim.pedestrians().find(actorId(s.a)) : nullptr) {
             sim.dropPlayerAt(p->position.x + 1.0f, p->position.z, 0.0f);
@@ -810,6 +873,8 @@ void MissionSystem::begin(Simulation& sim, StoryState& story, int index)
 {
     m_mission = index;
     m_pc = 0;
+    m_plowBase = -1;
+    m_autoFaces.clear();
     m_stepTime = 0.0f;
     m_phase = 0;
     m_failed = m_passed = false;
@@ -1703,7 +1768,10 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
                 sim.cars().remove(old);
         const glm::vec2 p = markerPosition(m, s.b);
         const float yaw = s.x > 1e8f ? markerYaw(m, s.b) : yawFromHeading(s.x);
-        int model = s.n == -2 ? std::max(carModelWithLivery(Livery::TowTruck), 0) : !s.c.empty() ? story.get(s.c) : s.n;
+        int model = s.n == -2   ? std::max(carModelWithLivery(Livery::TowTruck), 0)
+                    : s.n == -4 ? std::max(carModelWithLivery(Livery::SnowPlow), 0)
+                    : !s.c.empty() ? story.get(s.c)
+                                   : s.n;
         if (s.n == -3) { // the quickest everyday car: most torque for its weight
             float best = -1.0f;
             for (int i = 0; i < int(sim.carModels().size()) && i < int(carCatalogue().size()); ++i) {
@@ -2178,6 +2246,27 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         m_cars.erase(s.a);
         m_winch = 0.0f;
         return true;
+    }
+    case Op::Plow: {
+        Car* truck = jobCar(sim, s.a);
+        const int done = sim.city().playerFacesPlowed();
+        if (m_plowBase < 0)
+            m_plowBase = done;
+        const int left = int(s.x) - (done - m_plowBase);
+        story.set("plow.faces", done - m_plowBase);
+        if (left <= 0) {
+            m_plowBase = -1;
+            return true;
+        }
+        if (!truck || sim.playerCar() != truck) {
+            m_hint = "Get in the plow";
+            return false;
+        }
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "%s - %d more %s to plow", sim.city().playerBladeDown() ? "Blade down" : "Find a snowy street",
+                      left, left == 1 ? "block" : "blocks");
+        m_hint = buf;
+        return false;
     }
     case Op::Hit: {
         const std::string key = "hit." + m.id + "." + s.a;

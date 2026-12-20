@@ -16,6 +16,8 @@
 #include "Simulation.h"
 #include "World.h"
 #include "gigs/Bounty.h"
+#include "city/CityServices.h"
+#include "weather/WeatherSystem.h"
 #include "gigs/Repo.h"
 #include "CarModels.h"
 #include "gigs/GigBoard.h"
@@ -445,7 +447,9 @@ pass
                           // a valet shift (23_valet): once per answer to the supercar's temptation
                           "valet",
                           // The Operator's payphone contracts (24_operator): shot, then run over ("an accident")
-                          "operator"};
+                          "operator",
+                          // Kowal Towing's snow route (25_snow_route): a plow on a snowy morning
+                          "snow_route"};
     const char* onlyJob = std::getenv("MISSION_JOB"); // (one job while writing it)
     for (const char* job : jobs) {
         if (onlyJob && std::string(job) != onlyJob)
@@ -469,6 +473,15 @@ pass
             story.set("stranger.mabel", 1); // Mabel books rides once Teo's met her
         if (std::string(job) == "operator")
             story.set("jobs.bail_skip", 3); // the payphone rings once Teo's brought in a few skips
+        const bool snow = std::string(job) == "snow_route";
+        if (snow) { // a January morning after a storm: ~2.5 inches packed on the streets
+            sim.weather().setDayOfYear(20.0f);
+            sim.weather().pushAnomaly(-4.0f);
+            sim.weather().frozen = true;
+            sim.weather().settleSnow(0.15f);
+            sim.weather().setRoadSnow(6.0f);
+            story.set("gig.road_snow", 60); // (the gig session reads it off the streets in the game)
+        }
         int cash = 0;
         ms.giveCash = [&](int d) { cash += d; };
         // Gig jobs are paid by their app (gigs/GigBoard.h), the rest by the mission.
@@ -487,10 +500,10 @@ pass
                 story.erase(k);
             board.finish(passed, q, gctx);
         };
-        const int runs = std::string(job) == "bail_skip" ? 9 : repo ? 6 : valet ? 3 : std::string(job) == "mabel" || rider ? 2 : 3;
+        const int runs = std::string(job) == "bail_skip" ? 9 : repo ? 6 : valet ? 3 : snow ? 1 : std::string(job) == "mabel" || rider ? 2 : 3;
         std::vector<glm::vec2> firstMarkers;
         std::set<int> nerves;
-        bool allPassed = true, braces = false, placesDiffer = false, operatorOk = true;
+        bool allPassed = true, braces = false, placesDiffer = false, operatorOk = true, snowOk = true;
         for (int run = 0; run < runs; ++run) {
             if (std::string(job) == "mabel")
                 story.erase("done.mabel");
@@ -548,12 +561,22 @@ pass
             if (ms.active())
                 ms.abandon(sim, story);
             nerves.insert(story.get("roll.bail_skip.nerve"));
+            if (snow) {
+                int plowedFaces = 0;
+                for (const auto& [key, fw] : sim.city().facesWinter())
+                    plowedFaces += fw.plowedFallen >= 0.0f && fw.berm > 0.0f;
+                std::printf("      %d faces plowed by Teo, %d with a blade's ridge at the kerb, %.0f m blade down\n",
+                            sim.city().playerFacesPlowed(), plowedFaces, sim.city().playerPlowMetres());
+                snowOk = snowOk && sim.city().playerFacesPlowed() >= 8 && plowedFaces >= 8 && cash - cashBefore == 400;
+            }
             if (std::string(job) == "operator")
                 operatorOk = operatorOk && story.get("hit.operator.mark") == (run % 2 == 0 ? 1 : 3) && cash - cashBefore >= 3000;
             std::printf("      run %d: %.0f s, +$%d (fees so far $%d, cash tips $%d)\n", run, frames / 60.0,
                         cash - cashBefore, fees, cashTips);
         }
         check(allPassed, std::string(job) + ": passed every run, paid each time", cash);
+        if (snow)
+            check(snowOk, "Snow route: 8 blocks really plowed, paid with the storm rate", sim.city().playerFacesPlowed());
         if (std::string(job) == "operator")
             check(operatorOk, "The Operator: a shot mark is a plain hit, a run-over one an accident with the bonus");
         check(!braces, std::string(job) + ": every {name} in the text was filled in");

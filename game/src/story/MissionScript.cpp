@@ -315,6 +315,8 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                 s.a = arg(1);
                 if (arg(2) == "tow")
                     s.n = -2; // the rollback (Livery::TowTruck), found when it's spawned
+                else if (arg(2) == "plow")
+                    s.n = -4; // Snow Command's plow-spreader (Livery::SnowPlow)
                 else if (arg(2) == "sports")
                     s.n = -3; // the quickest everyday car (found when it's spawned)
                 else if (!arg(2).empty() && arg(2)[0] == '$')
@@ -402,6 +404,13 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         } else if (w == "scrap") { s.op = Op::Scrap; if (need(2)) s.a = arg(1); }
         else if (w == "vanish") { s.op = Op::Vanish; if (need(2)) s.a = arg(1); }
         else if (w == "escort") { s.op = Op::Escort; if (need(2)) s.a = arg(1); }
+        else if (w == "plow") {
+            s.op = Op::Plow;
+            if (need(3)) {
+                s.a = arg(1);
+                number(arg(2), s.x);
+            }
+        }
         else if (w == "hit") {
             s.op = Op::Hit;
             s.x = 600.0f;
