@@ -4,6 +4,7 @@
 // on the CPU like the people; carcasses skinned once and kept; birds as a
 // body and two flapping wings; and the tracks and blood on the ground.
 
+#include "BirdParts.h"
 #include "Wildlife.h"
 
 #include <redline/Frustum.h>
@@ -65,7 +66,7 @@ private:
     std::vector<redline::Vertex> m_vertices;
     std::vector<glm::mat4> m_bones;
     // Birds: body, left wing, right wing, leg, display fan, per kind.
-    std::vector<std::unique_ptr<redline::Mesh>> m_birdParts;
+    std::unique_ptr<BirdParts> m_birdLook;
     // Snakes: the body segments, the head and a cobra's hood, per kind.
     std::vector<std::unique_ptr<redline::Mesh>> m_snakeParts;
     // Tracks.

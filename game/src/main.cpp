@@ -4231,6 +4231,30 @@ int run(int argc, char** argv)
                     flying = true;
                 }
             }
+            // REDLINE_ANIMAL_CAM_BIRD=1: the nearest landed bird instead (W9 close-ups).
+            static const bool birdCam = std::getenv("REDLINE_ANIMAL_CAM_BIRD") != nullptr;
+            if (birdCam) {
+                const sandbox::wildlife::Bird* nb = nullptr;
+                float nd = 1e30f;
+                for (const auto& b : sim.wildlife().birds()) {
+                    const float d = glm::length(b.position - sim.player().feet());
+                    if (!b.dead && b.landed && d < nd) {
+                        nd = d;
+                        nb = &b;
+                    }
+                }
+                if (nb) {
+                    const sandbox::wildlife::BirdInfo& bi = sandbox::wildlife::birdInfo(nb->kind);
+                    const glm::vec3 mid = nb->position + glm::vec3(0.0f, bi.size * 0.15f, 0.0f);
+                    const float a = nb->yaw + glm::radians(opt.animalCamAngle);
+                    camera.position = mid + glm::vec3(std::sin(a) * opt.animalCamDistance, opt.animalCamHeight, std::cos(a) * opt.animalCamDistance);
+                    const glm::vec3 d = mid - camera.position;
+                    camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                    camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                    flying = true;
+                    shotCam = true;
+                }
+            }
             static const char* youngEnv = std::getenv("REDLINE_ANIMAL_CAM_YOUNG");
             static const int youngOf = youngEnv ? std::atoi(youngEnv) : -1;
             for (const auto& a : sim.wildlife().animals()) {
@@ -4242,7 +4266,7 @@ int run(int argc, char** argv)
                     best = a.get();
                 }
             }
-            if (best && !deadCam) {
+            if (best && !deadCam && !birdCam) {
                 const glm::vec3 chest = best->bones[sandbox::wildlife::Chest].position;
                 const glm::vec3 pelvis = best->bones[sandbox::wildlife::Pelvis].position;
                 const glm::vec3 mid = glm::mix(chest, pelvis, 0.35f);

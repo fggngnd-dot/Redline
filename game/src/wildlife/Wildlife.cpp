@@ -3,6 +3,7 @@
 #include "Ecology.h"
 #include "Rhythms.h"
 #include "Roadside.h"
+#include "BirdParts.h"
 
 #include "Cars.h"
 #include "World.h"
@@ -12,6 +13,7 @@
 #include <redline/physics/Vehicle.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -719,8 +721,11 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
             a.threat = in.player;
             a.threatIsPlayer = true;
         }
-        scared = shot || (seen && dPlayer < sight * 0.45f) || (smelled && dPlayer < s.smell * 0.45f) ||
-                 (heard && dPlayer < s.hearing * 0.4f) || (in.playerInCar && dPlayer < 25.0f && glm::length(in.playerVelocity) > 4.0f);
+        // A car is a car to them, not a hunter: wild animals live beside roads and only bolt from
+        // one close by (or from its lights bearing down: watchTraffic). Seeing or hearing a car
+        // far off makes them look up, not run.
+        scared = shot || (seen && dPlayer < sight * 0.45f && !in.playerInCar) || (smelled && dPlayer < s.smell * 0.45f) ||
+                 (heard && dPlayer < s.hearing * 0.4f && !in.playerInCar) || (in.playerInCar && dPlayer < 25.0f && glm::length(in.playerVelocity) > 4.0f);
         // Prey also watch for predators on the hunt.
         if (s.temperament == Temperament::Prey || s.temperament == Temperament::Skittish) {
             for (const auto& op : m_animals) {
@@ -2566,8 +2571,65 @@ bool WildlifeSystem::nearWater(const World& world, glm::vec2 p) const
 }
 
 namespace {
-// How high a landed bird's body rides above the ground (on its legs).
-float hipHeight(const BirdInfo& b) { return b.legLength * 0.9f + b.size * 0.12f; }
+// How high a landed bird's body rides above the ground (on its legs: the hip sits
+// a little under the body's middle, see BirdFrame::hip).
+float hipHeight(const BirdInfo& b) { return b.legLength * 0.97f + b.size * 0.2f * 0.55f; }
+
+// How upright it stands (body nose-up, radians): owls and raptors bolt upright on a
+// perch, parrots and songbirds sit up, ground birds and ducks stay level.
+float perchPitch(const BirdInfo& b)
+{
+    switch (b.kind) {
+    case BirdKind::Owl: return 0.95f;
+    case BirdKind::Hawk:
+    case BirdKind::BaldEagle:
+    case BirdKind::Vulture:
+    case BirdKind::Condor: return 0.6f;
+    case BirdKind::Cardinal:
+    case BirdKind::Parakeet:
+    case BirdKind::Macaw: return 0.55f;
+    case BirdKind::Heron:
+    case BirdKind::Egret: return 0.4f;
+    case BirdKind::Cormorant: return 0.75f;
+    case BirdKind::Osprey: return 0.6f;
+    case BirdKind::Robin: return 0.35f;
+    case BirdKind::BlueJay:
+    case BirdKind::Blackbird:
+    case BirdKind::Kingfisher: return 0.45f;
+    case BirdKind::Chickadee: return 0.5f;
+    case BirdKind::Pelican: return 0.3f;
+    case BirdKind::Crow: return 0.22f;
+    case BirdKind::Ostrich:
+    case BirdKind::Gull:
+    case BirdKind::Crane: return 0.15f;
+    default: return 0.06f;
+    }
+}
+// Feeds off the ground (pecking, grazing, dabbling): its head goes down now and then.
+bool forages(const BirdInfo& b) { return !b.soars && b.kind != BirdKind::Owl && b.kind != BirdKind::Kingfisher && b.kind != BirdKind::Cormorant && b.kind != BirdKind::Loon; }
+// Grazes: the head stays down a few seconds at a time (geese crop grass, ducks dabble).
+bool grazes(const BirdInfo& b) { return b.kind == BirdKind::Goose || b.kind == BirdKind::Mallard || b.kind == BirdKind::Ostrich || b.kind == BirdKind::Flamingo; }
+bool swims(const BirdInfo& b) { return b.water && !b.wader; }
+// Fishes by diving from the surface and swimming under (loons, cormorants).
+bool divesUnder(const BirdInfo& b) { return b.kind == BirdKind::Loon || b.kind == BirdKind::Cormorant; }
+// Fishes by plunging from the air (ospreys feet first, kingfishers head first).
+bool plunges(const BirdInfo& b) { return b.kind == BirdKind::Osprey || b.kind == BirdKind::Kingfisher; }
+// Fishes by standing in the shallows and stabbing.
+bool stabs(const BirdInfo& b) { return b.kind == BirdKind::Heron || b.kind == BirdKind::Egret; }
+// The fish it takes (m): a big heron swallows a 20 cm perch, an osprey carries off a 35 cm bass.
+float preyLength(const BirdInfo& b)
+{
+    switch (b.kind) {
+    case BirdKind::Osprey: return 0.34f;
+    case BirdKind::Heron: return 0.2f;
+    case BirdKind::Egret: return 0.13f;
+    case BirdKind::Kingfisher: return 0.08f;
+    case BirdKind::Loon: return 0.17f;
+    case BirdKind::Cormorant: return 0.18f;
+    default: return 0.12f;
+    }
+}
+float fract(float x) { return x - std::floor(x); }
 } // namespace
 
 void WildlifeSystem::spawnFlock(const World& world, BirdKind kind, const glm::vec2& at, int count, bool landed)
@@ -2590,7 +2652,14 @@ void WildlifeSystem::spawnFlock(const World& world, BirdKind kind, const glm::ve
         b.position = f.target + glm::vec3(randRange(-spread, spread), landed ? 0.0f : randRange(-4.0f, 4.0f), randRange(-spread, spread));
         if (landed) {
             b.landed = true;
-            b.position.y = world.groundHeight(flat(b.position)) + hipHeight(info);
+            b.fold = 1.0f;
+            b.pitch = perchPitch(info);
+            float surface = 0.0f;
+            if (swims(info) && watersAt(world, flat(b.position), &surface) != 0 && surface > world.groundHeight(flat(b.position))) {
+                b.swimming = true;
+                b.position.y = surface;
+            } else
+                b.position.y = world.groundHeight(flat(b.position)) + hipHeight(info);
             b.yaw = randRange(-kPi, kPi);
             b.velocity = glm::vec3(0.0f);
         } else {
@@ -2605,6 +2674,13 @@ void WildlifeSystem::spawnFlock(const World& world, BirdKind kind, const glm::ve
 }
 
 void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, float dt)
+{
+    std::swap(m_rng, m_birdRng);
+    stepBirdsWith(world, in, dt);
+    std::swap(m_rng, m_birdRng);
+}
+
+void WildlifeSystem::stepBirdsWith(const World& world, const WildlifeInputs& in, float dt)
 {
     const glm::vec2 pp = flat(in.player);
     const bool wildHere = world.density(pp) < 0.1f;
@@ -2640,7 +2716,7 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
         }
         const BirdInfo& info = birdInfo(BirdKind(chosen));
         const int n = info.flockMin + int(rand01() * float(info.flockMax - info.flockMin + 1) * 0.999f);
-        const bool landed = (info.ground || info.wader) && walkable(world, c);
+        const bool landed = ((info.ground || info.wader) && walkable(world, c)) || (swims(info) && watersAt(world, c) != 0 && rand01() < 0.7f);
         spawnFlock(world, BirdKind(chosen), c, n, landed);
     }
     const bool gunshot = in.noise && in.noise->heardShot(in.player, 0.5f) != nullptr;
@@ -2682,7 +2758,11 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
                     closest = std::min(closest, glm::distance(flat(b.position), pp));
             const float wary = info.ground ? 30.0f : info.size > 0.55f ? 40.0f : 25.0f;
             const bool spooked = gunshot || closest < wary || (in.playerInCar && closest < 60.0f);
-            const bool bored = f.landedFor > (f.carcass ? 600.0f : info.ground || info.wader ? 120.0f : 40.0f);
+            bool someUnder = false;
+            for (const Bird& b : m_birds)
+                someUnder = someUnder || (b.flock == int(fi) && !b.dead && b.underwater > 0.0f);
+            // Rafts of water birds sit for a long while (and never leave one of their own under the water).
+            const bool bored = !someUnder && f.landedFor > (f.carcass ? 600.0f : info.ground || info.wader ? 120.0f : swims(info) ? 300.0f : 40.0f);
             if (info.flightless) {
                 // An ostrich doesn't fly: the flock runs flat out away from you.
                 if (spooked)
@@ -2696,6 +2776,20 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
                             b.walkSpeed = info.cruise * randRange(0.85f, 1.0f);
                         }
                     }
+            } else if (spooked && divesUnder(info) && [&] {
+                           for (const Bird& b : m_birds)
+                               if (b.flock == int(fi) && !b.dead && !b.swimming)
+                                   return false;
+                           return true;
+                       }()) {
+                // A loon on the water doesn't fly from trouble: it slips under and comes up far off.
+                f.landedFor = 0.0f;
+                for (Bird& b : m_birds)
+                    if (b.flock == int(fi) && !b.dead && b.underwater <= 0.0f) {
+                        b.underwater = randRange(20.0f, 45.0f);
+                        b.yaw = yawOf(flat(b.position) - pp) + randRange(-0.5f, 0.5f);
+                        m_fishes.splash(b.position, 0.4f);
+                    }
             } else if (spooked || bored) {
                 f.landing = false;
                 f.retarget = info.ground && !bored ? 0.0f : 0.0f;
@@ -2703,6 +2797,10 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
                     if (b.flock == int(fi) && !b.dead) {
                         b.landed = false;
                         b.walkSpeed = 0.0f;
+                        b.swimming = false;
+                        b.oneLeg = false;
+                        b.burst = spooked ? 1.0f : 0.5f; // the hard first beats
+                        // A dabbling duck springs straight up off the water; a diver would patter (none yet).
                         b.velocity += glm::vec3(randRange(-3.0f, 3.0f), randRange(5.0f, 8.0f), randRange(-3.0f, 3.0f));
                     }
                 // Ground birds flush a short way and come down again.
@@ -2720,16 +2818,25 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
         } else if (f.retarget <= 0.0f) {
             f.retarget = randRange(8.0f, 20.0f);
             // Somewhere new, staying within a few hundred metres of the player.
-            const float ang = randRange(0.0f, 2.0f * kPi);
-            const glm::vec2 n = pp + glm::vec2(std::cos(ang), std::sin(ang)) * randRange(60.0f, 280.0f);
+            float ang = randRange(0.0f, 2.0f * kPi);
+            glm::vec2 n = pp + glm::vec2(std::cos(ang), std::sin(ang)) * randRange(60.0f, 280.0f);
+            // Fishers keep over the water: ospreys and kingfishers quarter the shallows and the shore.
+            for (int k = 0; k < 8 && plunges(info) && watersAt(world, n) == 0; ++k) {
+                ang = randRange(0.0f, 2.0f * kPi);
+                n = pp + glm::vec2(std::cos(ang), std::sin(ang)) * randRange(40.0f, 280.0f);
+            }
             const float ground = std::max(world.groundHeight(n), 0.0f);
             bool land = !info.soars && rand01() < (info.ground || info.wader ? 0.8f : 0.3f) && walkable(world, n) &&
                         wild::forestCover(world, n) < (info.forest > 0.7f ? 0.8f : 0.3f);
             if ((info.water || info.wader) && !nearWater(world, n))
                 land = land && rand01() < 0.15f;
-            f.landing = land;
+            // Ducks, geese, gulls and pelicans come down on open water as often as not.
+            float surface = 0.0f;
+            const bool onWater = swims(info) && !land && rand01() < 0.6f && watersAt(world, n, &surface) != 0 && surface > world.groundHeight(n);
+            f.landing = land || onWater;
             f.landedFor = 0.0f;
-            f.target = {n.x, land ? ground : ground + randRange(30.0f, 80.0f) * (info.soars ? 1.6f : 1.0f), n.y};
+            const float high = plunges(info) ? randRange(12.0f, 30.0f) : randRange(30.0f, 80.0f) * (info.soars ? 1.6f : 1.0f);
+            f.target = {n.x, onWater ? surface : land ? ground : ground + high, n.y};
         }
     }
     // Each bird: steer toward the flock's target, keep apart, keep with the flock.
@@ -2739,6 +2846,8 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
         b.previousYaw = b.yaw;
         if (b.dead) {
             b.deadTime += dt;
+            b.fold = approach(b.fold, 0.55f, dt * 2.0f); // limp wings, half open
+            b.peck = b.flare = b.burst = 0.0f;
             if (!b.landed) {
                 b.velocity.y -= 9.81f * dt;
                 b.position += b.velocity * dt;
@@ -2752,7 +2861,60 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
             continue;
         }
         const Flock& f = m_flocks[size_t(b.flock)];
-        if (b.landed) {
+        const BirdTraits traits = birdTraits(info);
+        if (b.landed && b.swimming && b.underwater > 0.0f) {
+            // Under the surface, chasing fish (loons, cormorants): moving fast, unseen.
+            b.underwater -= dt;
+            const glm::vec2 step = glm::vec2(std::sin(b.yaw), std::cos(b.yaw)) * 1.3f * dt;
+            float surface = b.position.y;
+            if (waterDepth(world, flat(b.position) + step * 15.0f) < 1.0f)
+                b.yaw += kPi * 0.5f;
+            else
+                b.position += glm::vec3(step.x, 0.0f, step.y);
+            if (rand01() < dt * 0.3f)
+                b.yaw += randRange(-0.7f, 0.7f);
+            if (watersAt(world, flat(b.position), &surface) != 0)
+                b.position.y = surface - 1.2f;
+            if (b.underwater <= 0.0f) {
+                // Up again, shaking the water off: often with a fish, swallowed head first.
+                b.position.y = surface;
+                if (rand01() < 0.4f) {
+                    b.prey = randRange(1.5f, 3.0f);
+                    b.preyInFeet = false;
+                    b.preySize = preyLength(info) * randRange(0.7f, 1.2f);
+                }
+                b.stretch = info.kind == BirdKind::Cormorant ? 0.0f : 0.8f;
+            }
+            continue;
+        }
+        if (b.landed && b.swimming) {
+            // Swimming: paddling about on the surface, dabbling, preening, drifting with the flock.
+            b.flapRate = 0.0f;
+            b.flap = 0.25f;
+            // Divers go under for fish now and then (in deep enough water).
+            if (divesUnder(info) && b.prey <= 0.0f && rand01() < dt * 0.04f && waterDepth(world, flat(b.position)) > 1.5f) {
+                b.underwater = info.kind == BirdKind::Loon ? randRange(25.0f, 60.0f) : randRange(15.0f, 30.0f);
+                m_fishes.splash(b.position, 0.3f);
+            }
+            if (rand01() < dt * 0.3f)
+                b.walkSpeed = rand01() < 0.3f ? 0.0f : randRange(0.15f, 0.6f);
+            if (rand01() < dt * 0.4f)
+                b.yaw += randRange(-0.8f, 0.8f);
+            const glm::vec2 home = flat(f.target) - flat(b.position);
+            if (glm::length(home) > 10.0f + info.size * 10.0f)
+                b.yaw = yawOf(home);
+            const glm::vec2 step = glm::vec2(std::sin(b.yaw), std::cos(b.yaw)) * b.walkSpeed * dt;
+            float surface = b.position.y;
+            if (watersAt(world, flat(b.position) + step * 12.0f, &surface) == 0) {
+                b.yaw += kPi * 0.6f; // the shore ahead: turn back out
+            } else {
+                b.position += glm::vec3(step.x, 0.0f, step.y);
+            }
+            float here = b.position.y;
+            if (watersAt(world, flat(b.position), &here) != 0)
+                b.position.y = here + std::sin(m_time * 1.3f + float(b.id)) * 0.01f; // riding the ripples
+            b.walk += b.walkSpeed * dt * 3.0f;
+        } else if (b.landed) {
             // Walking about pecking (or running, for an ostrich), legs going.
             b.flapRate = 0.0f;
             b.flap = 0.25f;
@@ -2767,20 +2929,202 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
             const glm::vec2 home = flat(f.target) - flat(b.position);
             if (glm::length(home) > 12.0f + info.size * 10.0f && b.walkSpeed < 2.0f)
                 b.yaw = yawOf(home);
+            // Herons and egrets wade out into the shallows to fish (up to their knees).
+            if (stabs(info) && rand01() < dt * 0.2f && waterDepth(world, flat(b.position)) < 0.03f && b.walkSpeed < 2.0f) {
+                for (int k = 0; k < 8; ++k) {
+                    const float a = float(k) * kPi * 0.25f;
+                    const glm::vec2 q = flat(b.position) + glm::vec2(std::sin(a), std::cos(a)) * 6.0f;
+                    const float d = waterDepth(world, q);
+                    if (d > 0.05f && d < info.legLength * 0.5f) {
+                        b.yaw = a;
+                        b.walkSpeed = 0.3f;
+                        break;
+                    }
+                }
+            }
             glm::vec2 step = glm::vec2(std::sin(b.yaw), std::cos(b.yaw)) * b.walkSpeed * dt;
-            if (!walkable(world, flat(b.position) + step * 8.0f) && !(info.wader && nearWater(world, flat(b.position)))) {
+            const glm::vec2 ahead = flat(b.position) + step * 8.0f;
+            const float aheadDepth = info.wader ? waterDepth(world, ahead) : 0.0f;
+            const bool wadeable = info.wader && aheadDepth > 0.0f && aheadDepth < info.legLength * 0.55f;
+            if (!walkable(world, ahead) && !wadeable) {
                 b.yaw += kPi * 0.5f;
                 step = glm::vec2(0.0f);
             }
             b.position += glm::vec3(step.x, 0.0f, step.y);
             b.position.y = world.groundHeight(flat(b.position)) + hipHeight(info);
             b.walk += b.walkSpeed * dt / std::max(0.12f, info.legLength * 1.2f + 0.08f);
+            // Small birds hop (both feet together) instead of walking.
+            if (traits.hops && b.walkSpeed > 0.05f)
+                b.position.y += info.size * 0.22f * std::abs(std::sin(b.walk * kPi));
             // Turkeys and peacocks show off now and then.
             const bool show = info.fanTail && std::fmod(m_time * 0.05f + float(b.id) * 0.37f, 1.0f) < 0.25f && b.walkSpeed < 1.0f;
             b.display = approach(b.display, show ? 1.0f : 0.0f, dt * 1.5f);
+            if (b.display > 0.6f) { // strutting: slow, stiff steps, turning to show the fan off all round
+                b.walkSpeed = 0.12f;
+                b.yaw += dt * 0.35f * std::sin(m_time * 0.2f + float(b.id));
+            }
+        }
+        if (b.landed) {
+            // Up close (W9): settled, wings folded, looking about, feeding.
+            b.fold = approach(b.fold, 1.0f, dt * 3.0f);
+            b.flare = approach(b.flare, 0.0f, dt * 3.0f);
+            b.burst = 0.0f;
+            b.bank = 0.0f;
+            b.tailSpread = approach(b.tailSpread, 0.0f, dt * 2.0f);
+            const float wantPitch = b.swimming ? 0.0f : b.walkSpeed > 2.0f ? perchPitch(info) * 0.3f : perchPitch(info);
+            b.pitch = approach(b.pitch, wantPitch + 0.15f * b.peck * (info.neck > 0.15f ? -1.0f : 0.0f), dt * 2.0f);
+            b.tailPitch = approach(b.tailPitch, b.swimming ? 0.3f : info.water && !info.wader ? 0.15f : 0.0f, dt * 2.0f);
+            b.idle = b.walkSpeed < 0.05f ? b.idle + dt : 0.0f;
+            // Watching the player when they come near; otherwise quick glances about (owls swivel right round).
+            const glm::vec2 toPlayer = pp - flat(b.position);
+            const bool owl = b.kind == BirdKind::Owl;
+            const float turnMax = owl ? 2.6f : info.neck > 0.15f ? 1.4f : 1.7f;
+            const bool alert = glm::length(toPlayer) < (info.size > 0.55f ? 60.0f : 40.0f) && !b.dead;
+            b.lookTimer -= dt;
+            if (alert) {
+                b.headYawTarget = std::clamp(wrapAngle(yawOf(toPlayer) - b.yaw), -turnMax, turnMax);
+            } else if (b.lookTimer <= 0.0f) {
+                b.lookTimer = randRange(0.5f, 2.6f);
+                b.headYawTarget = rand01() < 0.35f ? 0.0f : randRange(-1.0f, 1.0f) * turnMax * 0.65f;
+            }
+            b.headYaw = approach(b.headYaw, b.headYawTarget * (1.0f - b.peck), dt * (owl ? 4.0f : 9.0f)); // birds' heads snap round
+            if (b.prey <= 0.0f)
+                b.headPitch = approach(b.headPitch, alert ? -0.12f : 0.0f, dt * 3.0f);
+            // Pecking, grazing, dabbling; a heron's patient wait and its stab.
+            const bool heron = stabs(info);
+            if (b.peckTime > 0.0f) {
+                b.peckTime -= dt;
+                if (b.peckTime <= 0.0f && heron) {
+                    // The stab: into the water ahead of it. Fish close by scatter; often it comes up with one.
+                    const glm::vec2 fwd2(std::sin(b.yaw), std::cos(b.yaw));
+                    const glm::vec2 spot = flat(b.position) + fwd2 * (info.neck * 0.9f + info.beakLength);
+                    if (waterDepth(world, spot) > 0.04f) {
+                        m_fishes.splash(glm::vec3(spot.x, b.position.y - hipHeight(info), spot.y), 0.25f);
+                        if (rand01() < 0.38f) {
+                            b.prey = randRange(2.0f, 4.0f);
+                            b.preyInFeet = false;
+                            b.preySize = preyLength(info) * randRange(0.7f, 1.2f);
+                        }
+                    }
+                }
+                const float u = 1.0f - std::max(b.peckTime, 0.0f) / std::max(b.peckLength, 1e-3f);
+                b.peck = grazes(info) ? std::min(1.0f, std::min(u, 1.0f - u) * 6.0f) : std::sin(u * kPi);
+            } else {
+                b.peck = approach(b.peck, 0.0f, dt * 6.0f);
+                if (forages(info) && !alert && b.walkSpeed < 0.8f && !info.flightless) {
+                    b.peckTimer -= dt;
+                    if (b.peckTimer <= 0.0f) {
+                        b.peckLength = heron ? 0.28f : grazes(info) ? randRange(1.5f, 4.5f) : randRange(0.25f, 0.45f);
+                        b.peckTime = b.peckLength;
+                        b.peckTimer = heron ? randRange(8.0f, 25.0f) : grazes(info) ? randRange(1.0f, 3.0f) : randRange(0.6f, 3.5f);
+                    }
+                } else if (info.flightless && !alert && b.walkSpeed < 0.8f && rand01() < dt * 0.3f) {
+                    b.peckLength = randRange(0.4f, 0.8f);
+                    b.peckTime = b.peckLength;
+                }
+            }
+            // A fish in the bill: held crosswise, flipped, then swallowed head first (the head tips back).
+            if (b.prey > 0.0f) {
+                b.prey = std::max(0.0f, b.prey - dt);
+                b.peckTimer = std::max(b.peckTimer, 2.0f);
+                b.headPitch = approach(b.headPitch, b.prey < 0.9f ? -0.7f : -0.1f, dt * 4.0f);
+            }
+            // The walking head-bob: the head holds still in the air, then thrusts forward.
+            if (traits.bobs && b.walkSpeed > 0.05f && b.walkSpeed < 2.0f) {
+                const float u = fract(b.walk * 2.0f);
+                b.bob = u < 0.8f ? 0.5f - u / 0.8f : -0.5f + (u - 0.8f) / 0.2f;
+            } else {
+                b.bob = approach(b.bob, 0.0f, dt * 3.0f);
+            }
+            // Now and then a wing-stretch: the wings opened and shaken out, then folded away.
+            // REDLINE_BIRD_STRETCH=1 holds every landed bird in it (close-up screenshots).
+            static const bool holdStretch = std::getenv("REDLINE_BIRD_STRETCH") != nullptr;
+            if (holdStretch)
+                b.stretch = 1.0f;
+            else if (b.stretch <= 0.0f && !alert && b.peck < 0.05f && rand01() < dt * (b.swimming ? 0.02f : 0.008f))
+                b.stretch = randRange(1.2f, 2.2f);
+            if (b.stretch > 0.0f && !info.flightless) {
+                b.stretch -= dt;
+                b.fold = approach(b.fold, 0.0f, dt * 7.0f);
+                b.flapRate = info.flapRate * 0.6f;
+                b.flap += b.flapRate * dt;
+                b.tailSpread = approach(b.tailSpread, 0.8f, dt * 4.0f);
+            }
+            // Waders resting on one leg once they've stood a while undisturbed.
+            if (info.wader && !b.swimming)
+                b.oneLeg = !alert && b.idle > 25.0f + float(b.id % 7u) * 3.0f && b.peck < 0.05f;
             continue;
         }
         b.display = approach(b.display, 0.0f, dt * 3.0f);
+        b.underwater = 0.0f;
+        b.swimming = false;
+        if (b.prey > 0.0f) // carried off to eat somewhere quiet
+            b.prey = std::max(0.0f, b.prey - dt);
+        if (plunges(info) && !f.landing && b.prey <= 0.0f) {
+            float surface = 0.0f;
+            const glm::vec2 here = flat(b.position);
+            if (b.dive == 0 && rand01() < dt * (info.kind == BirdKind::Osprey ? 0.05f : 0.08f) && watersAt(world, here, &surface) != 0 &&
+                waterDepth(world, here) > 0.6f && b.position.y - surface < 45.0f && b.position.y - surface > 6.0f) {
+                b.dive = 1; // a fish spotted: hover over it
+                b.diveTime = 0.0f;
+            }
+            if (b.dive > 0) {
+                b.diveTime += dt;
+                watersAt(world, here, &surface);
+                if (b.dive == 1) {
+                    // Hovering: beating hard on the spot, tail fanned, head down.
+                    b.velocity = glm::mix(b.velocity, glm::vec3(0.0f), std::min(1.0f, dt * 2.5f));
+                    b.flapRate = info.flapRate * 1.6f;
+                    b.flap += b.flapRate * dt;
+                    b.fold = approach(b.fold, 0.0f, dt * 5.0f);
+                    b.tailSpread = approach(b.tailSpread, 1.0f, dt * 3.0f);
+                    b.pitch = approach(b.pitch, 0.7f, dt * 3.0f);
+                    b.headPitch = approach(b.headPitch, 0.8f, dt * 3.0f);
+                    if (b.diveTime > 1.8f) {
+                        b.dive = 2;
+                        b.diveTime = 0.0f;
+                    }
+                } else if (b.dive == 2) {
+                    // The stoop: wings half closed, down at the water; an osprey throws its feet forward at the last.
+                    b.velocity = glm::mix(b.velocity, glm::vec3(std::sin(b.yaw) * 2.0f, -15.0f, std::cos(b.yaw) * 2.0f), std::min(1.0f, dt * 3.0f));
+                    b.flapRate = 0.0f;
+                    b.flap = 0.3f;
+                    b.fold = approach(b.fold, 0.6f, dt * 4.0f);
+                    b.pitch = approach(b.pitch, -1.1f, dt * 4.0f);
+                    const float above = b.position.y - surface;
+                    b.flare = approach(b.flare, info.kind == BirdKind::Osprey && above < 4.0f ? 1.0f : 0.0f, dt * 6.0f);
+                    if (above < 0.3f) {
+                        b.dive = 3;
+                        b.diveTime = 0.0f;
+                        b.position.y = surface - info.size * 0.15f;
+                        b.velocity = glm::vec3(0.0f);
+                        m_fishes.splash(b.position, 1.0f);
+                    }
+                } else {
+                    // In the water a moment, wings up, then labouring off it (with the fish, most times).
+                    b.position.y = surface - info.size * 0.15f;
+                    b.fold = approach(b.fold, 0.0f, dt * 6.0f);
+                    b.pitch = approach(b.pitch, 0.3f, dt * 4.0f);
+                    b.flapRate = info.flapRate * 0.6f;
+                    b.flap += b.flapRate * dt;
+                    if (b.diveTime > 1.1f) {
+                        b.dive = 0;
+                        b.flare = 0.0f;
+                        if (rand01() < (info.kind == BirdKind::Osprey ? 0.6f : 0.5f)) {
+                            b.prey = info.kind == BirdKind::Osprey ? 40.0f : 6.0f;
+                            b.preyInFeet = info.kind == BirdKind::Osprey;
+                            b.preySize = preyLength(info) * randRange(0.75f, 1.25f);
+                        }
+                        b.burst = 1.0f;
+                        b.velocity = glm::vec3(std::sin(b.yaw) * 3.0f, 5.0f, std::cos(b.yaw) * 3.0f);
+                        b.position.y = surface + 0.3f;
+                    }
+                }
+                if (b.dive != 3)
+                    b.position += b.velocity * dt;
+                continue;
+            }
+        }
         const float cruise = info.cruise;
         glm::vec3 to = f.target - b.position;
         if (info.soars) // circling on a thermal
@@ -2805,12 +3149,19 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
         desired += sep;
         b.velocity += (desired - b.velocity) * std::min(1.0f, 1.2f * dt);
         b.position += b.velocity * dt;
-        const float ground = world.groundHeight(flat(b.position));
-        if (f.landing && b.position.y < ground + hipHeight(info) + 0.4f && glm::length(flat(to)) < 30.0f) {
+        float ground = world.groundHeight(flat(b.position));
+        float surface = 0.0f;
+        const bool overWater = swims(info) && watersAt(world, flat(b.position), &surface) != 0 && surface > ground;
+        const float floorY = overWater ? surface : ground + hipHeight(info);
+        if (overWater)
+            ground = surface;
+        if (f.landing && b.position.y < floorY + 0.4f && glm::length(flat(to)) < 30.0f) {
             b.landed = true;
+            b.swimming = overWater;
             b.velocity = glm::vec3(0.0f);
             b.walkSpeed = 0.0f;
-            b.position.y = ground + hipHeight(info);
+            b.position.y = floorY;
+            b.idle = 0.0f;
         }
         if (!b.landed && b.position.y < ground + 2.0f && !f.landing)
             b.velocity.y += 6.0f * dt;
@@ -2824,6 +3175,24 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
         const float climb = b.velocity.y;
         b.flapRate = info.soars ? (climb > 0.5f ? info.flapRate : 0.0f)
                                 : (climb > -0.5f || std::fmod(m_time + float(b.id), 4.0f) < 2.8f ? info.flapRate : 0.0f);
+        // Up close (W9): the wings open, the flare to land, the take-off burst, the tail
+        // fanned in turns and to brake, the head held level into the turn.
+        b.fold = approach(b.fold, 0.0f, dt * 5.0f);
+        b.burst = approach(b.burst, 0.0f, dt * 0.9f);
+        b.peck = approach(b.peck, 0.0f, dt * 6.0f);
+        b.bob = 0.0f;
+        b.oneLeg = false;
+        const float toGo = glm::length(flat(to));
+        const bool flaring = f.landing && !b.landed && toGo < 6.0f + info.size * 10.0f && b.position.y < floorY + 6.0f;
+        b.flare = approach(b.flare, flaring ? 1.0f : 0.0f, dt * 2.5f);
+        b.pitch = approach(b.pitch, b.flare * 0.85f + std::clamp(b.velocity.y * 0.04f, -0.3f, 0.35f), dt * 3.0f);
+        const float gliding = info.soars && b.flapRate <= 0.0f ? 0.45f : 0.0f;
+        b.tailSpread = approach(b.tailSpread, std::max({b.flare, std::abs(b.bank) * 0.9f, gliding}), dt * 3.0f);
+        b.tailPitch = approach(b.tailPitch, -0.25f * b.flare, dt * 3.0f);
+        b.headYaw = approach(b.headYaw, -b.bank * 0.4f, dt * 4.0f);
+        b.headPitch = approach(b.headPitch, info.soars || b.kind == BirdKind::Owl ? 0.35f : 0.0f, dt * 2.0f); // hunters watch the ground
+        if (b.flare > 0.3f || b.burst > 0.2f)
+            b.flapRate = info.flapRate * (1.0f + 0.5f * std::max(b.flare, b.burst));
         if (b.flapRate > 0.0f)
             b.flap += b.flapRate * dt;
         else

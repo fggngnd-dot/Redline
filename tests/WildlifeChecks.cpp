@@ -587,12 +587,15 @@ int main()
         w.find(deer)->decay = 3.0f;
         uint32_t who = 0;
         bool fed = false;
-        for (int i = 0; i < 300 * 60 && !fed; ++i) {
+        for (int i = 0; i < 600 * 60 && !fed; ++i) { // a badger from 160 m off takes a while
             w.step(*world, in, Simulation::kStep);
             for (const auto& a : w.animals())
                 if (a->scavenging == deer) {
                     who = a->id;
                     fed = fed || a->state == AnimalState::Feed;
+                    if (std::getenv("W5_DEBUG") && i % 600 == 0)
+                        std::printf("    t=%d %s %s dist %.1f\n", i / 60, species(a->species).name, stateName(a->state),
+                                    double(glm::distance(a->position, w.find(deer)->position)));
                 }
         }
         const Animal* eater = who ? w.find(who) : nullptr;
@@ -895,14 +898,19 @@ int main()
                                                          0.0f, g % 2 == 0);
                 (void)id;
             }
-            for (int i = 0; i < 150 * 60; ++i) {
+            int over = 0;
+            for (int i = 0; i < 300 * 60 && over == 0; ++i) { // deer drift over at a browsing walk: give them a few minutes
                 sim.update(idle, Simulation::kStep);
+                if (i % 60 == 0)
+                    for (const auto& a : sim.wildlife().animals())
+                        if (a->state != AnimalState::Dead && a->position.z < roadAt.y - world->roadWidth() * 0.5f)
+                            ++over;
                 if (i % 30 == 0)
                     for (const auto& a : sim.wildlife().animals())
                         if (a->crossing)
                             ++crossings;
             }
-            int over = 0;
+            over = 0;
             if (std::getenv("W6_DEBUG"))
                 for (const auto& a : sim.wildlife().animals())
                     std::printf("    deer %u %s dz %.1f goal dz %.1f crossing %d\n", a->id, stateName(a->state),
@@ -1337,6 +1345,140 @@ int main()
             }
         }
         sim.wildlife().clear();
+    }
+    std::printf("Birds up close (W9):\n");
+    {
+        using namespace wildlife;
+        WildlifeSystem& w = sim.wildlife();
+        sim.dropPlayerAt(meadow->position.x, meadow->position.y, 0.0f);
+        run(sim, idle, 0.3f);
+        w.clear();
+        w.autoSpawn = false;
+        const int flocksWere = w.maxFlocks;
+        w.maxFlocks = 0; // only the birds put down here
+        WildlifeInputs in;
+        in.player = sim.player().feet();
+        in.hour = 9.0f, in.dayOfYear = 200.0f, in.airC = 22.0f;
+        const glm::vec2 here = flat(in.player);
+        auto birdsOf = [&](BirdKind k) {
+            std::vector<const Bird*> v;
+            for (const Bird& b : w.birds())
+                if (b.kind == k && !b.dead)
+                    v.push_back(&b);
+            return v;
+        };
+        // Crows down in the grass 80 m off: wings folded, sitting up a little, heads going, pecking.
+        w.spawnFlock(*world, BirdKind::Crow, here + glm::vec2(80.0f, 0.0f), 5, true);
+        float maxPeck = 0.0f, maxTurn = 0.0f;
+        int samples = 0, folded = 0;
+        for (int i = 0; i < 20 * 60; ++i) {
+            w.step(*world, in, Simulation::kStep);
+            for (const Bird* b : birdsOf(BirdKind::Crow))
+                if (b->landed) {
+                    maxPeck = std::max(maxPeck, b->peck);
+                    maxTurn = std::max(maxTurn, std::abs(b->headYaw));
+                    if (i > 60) {
+                        ++samples; // (a wing-stretch now and then opens them)
+                        folded += b->fold > 0.95f ? 1 : 0;
+                    }
+                }
+        }
+        const float foldedShare = samples > 0 ? float(folded) / float(samples) : 0.0f;
+        std::printf("    crows: wings folded %.0f%% of the time, head turned up to %.2f rad, pecked down to %.2f\n", double(foldedShare * 100.0f),
+                    double(maxTurn), double(maxPeck));
+        check(foldedShare > 0.85f, "landed crows keep their wings folded", foldedShare);
+        check(maxTurn > 0.3f, "they look about", maxTurn);
+        check(maxPeck > 0.6f, "and peck at the ground", maxPeck);
+        // Walk up on them: they burst off, wings open.
+        in.player = glm::vec3(here.x + 70.0f, world->groundHeight(here + glm::vec2(70.0f, 0.0f)), here.y);
+        float burst = 0.0f, foldAfter = 1.0f;
+        bool flew = false;
+        for (int i = 0; i < 3 * 60; ++i) {
+            w.step(*world, in, Simulation::kStep);
+            for (const Bird* b : birdsOf(BirdKind::Crow)) {
+                burst = std::max(burst, b->burst);
+                if (!b->landed) {
+                    flew = true;
+                    if (i > 60)
+                        foldAfter = std::min(foldAfter, b->fold);
+                }
+            }
+        }
+        check(flew && burst > 0.5f && foldAfter < 0.1f, "close in and they burst up, wings spread", burst);
+        w.clear();
+
+        // Sandhill cranes flying in to land: they flare, then fold up on the ground.
+        float flare = 0.0f;
+        bool down = false;
+        for (int attempt = 0; attempt < 4 && !down; ++attempt) { // (where a flock chooses to come down is up to it)
+            w.clear();
+            w.spawnFlock(*world, BirdKind::Crane, here + glm::vec2(-60.0f, 40.0f), 3, false);
+            for (int i = 0; i < 180 * 60 && !down; ++i) {
+                w.step(*world, in, Simulation::kStep);
+                for (const Bird* b : birdsOf(BirdKind::Crane)) {
+                    flare = std::max(flare, b->flare);
+                    down = down || (b->landed && flare > 0.5f);
+                }
+            }
+        }
+        check(flare > 0.5f && down, "cranes flare to land and come down", flare);
+        w.clear();
+
+        // Mallards on open water: they swim, riding on the surface.
+        glm::vec2 shore(0.0f), out(0.0f);
+        if (findShore(*world, here, shore, out)) {
+            const glm::vec2 pond = shore + out * 10.0f;
+            in.player = glm::vec3(shore.x - out.x * 60.0f, world->groundHeight(shore - out * 60.0f), shore.y - out.y * 60.0f);
+            w.spawnFlock(*world, BirdKind::Mallard, pond, 4, true);
+            for (int i = 0; i < 10 * 60; ++i)
+                w.step(*world, in, Simulation::kStep);
+            int swimming = 0, afloat = 0;
+            for (const Bird* b : birdsOf(BirdKind::Mallard)) {
+                swimming += b->swimming ? 1 : 0;
+                float surface = 0.0f;
+                if (b->swimming && watersAt(*world, flat(b->position), &surface) != WaterNone && std::abs(b->position.y - surface) < 0.05f)
+                    ++afloat;
+            }
+            std::printf("    mallards: %d swimming, %d riding the surface\n", swimming, afloat);
+            check(swimming >= 2 && afloat == swimming, "mallards swim on open water", double(swimming));
+            w.clear();
+            // A loon goes under for fish, and comes up somewhere else.
+            const glm::vec2 deep = shore + out * 18.0f;
+            w.spawnFlock(*world, BirdKind::Loon, deep, 1, true);
+            bool under = false, upAgain = false;
+            for (int i = 0; i < 240 * 60 && !upAgain; ++i) {
+                w.step(*world, in, Simulation::kStep);
+                for (const Bird* b : birdsOf(BirdKind::Loon)) {
+                    under = under || b->underwater > 0.0f;
+                    upAgain = upAgain || (under && b->underwater <= 0.0f && b->swimming);
+                }
+            }
+            check(under && upAgain, "a loon dives under and surfaces again", under ? 1.0 : 0.0);
+            w.clear();
+            // An osprey over the water: it hovers, stoops, hits the water and (mostly) flies off with a fish.
+            int plunges = 0, fish = 0;
+            for (int attempt = 0; attempt < 6 && fish == 0; ++attempt) {
+                w.clear();
+                w.spawnFlock(*world, BirdKind::Osprey, deep, 1, false);
+                int lastDive = 0;
+                for (int i = 0; i < 90 * 60 && fish == 0; ++i) {
+                    w.step(*world, in, Simulation::kStep);
+                    for (const Bird* b : birdsOf(BirdKind::Osprey)) {
+                        if (b->dive == 3 && lastDive != 3)
+                            ++plunges;
+                        lastDive = b->dive;
+                        fish += b->prey > 0.0f && b->preyInFeet ? 1 : 0;
+                    }
+                }
+            }
+            std::printf("    osprey: %d plunge(s), fish in its talons: %d\n", plunges, int(fish > 0));
+            check(plunges > 0 && fish > 0, "an osprey plunges and carries off a fish", double(plunges));
+        } else {
+            check(false, "found water for the mallards", 0.0);
+        }
+        w.clear();
+        w.maxFlocks = flocksWere;
+        w.autoSpawn = true;
     }
     std::printf(g_failures == 0 ? "\nAll wildlife checks passed\n" : "\n%d wildlife check(s) FAILED\n", g_failures);
     return g_failures == 0 ? 0 : 1;

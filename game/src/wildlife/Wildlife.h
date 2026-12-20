@@ -237,6 +237,27 @@ struct Bird {
     float walk = 0.0f;      // walking phase (legs), when landed
     float walkSpeed = 0.0f; // m/s on the ground
     float display = 0.0f;   // 0..1 a turkey or peacock fanning its tail
+    // Up close (W9): how it holds itself and moves its head, wings and tail.
+    float pitch = 0.0f;     // body nose-up (radians): upright on a perch, rearing in a landing flare
+    float fold = 0.0f;      // 0 wings spread .. 1 folded along the back
+    float flare = 0.0f;     // 0..1 braking to land: wings forward, tail fanned, feet out
+    float burst = 0.0f;     // 0..1 the hard first wingbeats of a take-off
+    float tailSpread = 0.0f, tailPitch = 0.0f;
+    float headYaw = 0.0f, headPitch = 0.0f, headYawTarget = 0.0f, lookTimer = 0.0f;
+    float peck = 0.0f;      // 0..1 the head down (pecking, grazing, dabbling, a heron's stab)
+    float peckTime = 0.0f, peckLength = 0.0f, peckTimer = 0.0f;
+    float bob = 0.0f;       // the walking head-bob (-0.5..0.5)
+    bool swimming = false;  // landed on the water
+    bool oneLeg = false;    // resting on one leg (waders)
+    float idle = 0.0f;      // seconds standing still
+    float stretch = 0.0f;   // seconds left of a wing-stretch (rousing its feathers, drying off)
+    // Birds that fish (W9): a heron's stab, an osprey's or kingfisher's plunge, a loon's dive.
+    float prey = 0.0f;      // seconds left holding a fish (in the bill, or an osprey's talons)
+    bool preyInFeet = false;
+    float preySize = 0.2f;  // the fish's length (m)
+    float underwater = 0.0f; // seconds left of a dive under the surface (loons, cormorants): not drawn
+    int dive = 0;           // a plunge from the air: 0 none, 1 hovering over the spot, 2 stooping, 3 in the water
+    float diveTime = 0.0f;
 };
 
 // Snakes: a chain of points that follows the head through the grass.
@@ -405,6 +426,7 @@ private:
     void dropPrints(Animal& a, float travelled);
     void hitByCars(Animal& a, const WildlifeInputs& in);
     void stepBirds(const World& world, const WildlifeInputs& in, float dt);
+    void stepBirdsWith(const World& world, const WildlifeInputs& in, float dt);
     void stepSnakes(const World& world, const WildlifeInputs& in, float dt);
     bool nearWater(const World& world, glm::vec2 p) const;
     float rand01() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(m_rng); }
@@ -445,6 +467,8 @@ private:
     double m_heardUpTo = -1.0;
     float m_playerNoise = 0.0f, m_playerVisibility = 0.0f;
     std::mt19937 m_rng{20261217u};
+    std::mt19937 m_birdRng{20261220u}; // birds draw their own numbers (stepBirds swaps it in), so the
+                                       // flocks' busy lives don't reshuffle every mammal's dice
     FishSystem m_fishes;
 };
 
