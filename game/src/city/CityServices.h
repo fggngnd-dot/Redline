@@ -71,6 +71,7 @@ enum class CrewKind : uint8_t {
     Landscaper,  // a landscaping crew: pickup and trailer, mowing, trimming and blowing a house's yard
     SnowPlow,    // Snow Command: a plow-spreader, blade down on the snow, salt flying off its spinner
     Vendor,      // a street vendor (city/StreetVendors.cpp): a cart, a cooler, a stack of papers or the ice cream truck
+    News,        // a TV news live truck (city/NewsCrews.cpp): reporter and photographer, live shots near a big story
     Count
 };
 // The street vendors (city/StreetVendors.cpp).
@@ -84,6 +85,54 @@ enum class VendorKind : uint8_t {
     Count
 };
 const char* vendorName(VendorKind k);
+
+// The city's TV news (city/NewsCrews.cpp): four stations, each with live trucks; one helicopter.
+enum class NewsStation : uint8_t {
+    Wgnope9,     // WGN-ope Channel 9 (the station on the map): navy and white, a red pinstripe
+    Eyewitless7, // Eyewitless News 7: white, a big red 7 on a blue tile
+    NBSee5,      // NBSee 5: white, a fan of six coloured stripes, a gold 5
+    Faux32,      // FAUX 32: black over red, the white numerals; a satellite truck (no mast)
+    Count
+};
+const char* stationName(NewsStation s); // "WGN-ope Channel 9"
+const char* stationShort(NewsStation s); // "Channel 9"
+
+// Something newsworthy, as the game hands it over every step (Simulation::stepCity): an open
+// call (a building fire, shots fired, an explosion...) or a body, with how big a story it is.
+struct NewsLead {
+    uint32_t id = 0;          // the incident's id (or a body's with the top bit set)
+    glm::vec3 position{0.0f};
+    std::string what;         // "a house on fire"
+    float age = 0.0f;         // seconds since it started
+    int weight = 0;           // 0 not news .. 2 a live truck .. 4 the helicopter too
+};
+
+// The news helicopter (one, shared by the stations: a pool helicopter, as they often are).
+// It flies out from the station's direction, circles high over a chase or a big fire with its
+// nose camera on it, and goes home when the story's over or its fuel is low.
+struct NewsChopper {
+    enum class Phase : uint8_t { Away, Inbound, Orbit, Outbound };
+    Phase phase = Phase::Away;
+    NewsStation station = NewsStation::Wgnope9;
+    glm::vec3 position{0.0f}, previousPosition{0.0f}, velocity{0.0f};
+    float yaw = 0.0f, previousYaw = 0.0f, pitch = 0.0f, roll = 0.0f;
+    float orbit = 0.0f;        // where round its circle
+    float onStation = 0.0f;    // seconds over the story
+    float fuel = 0.0f;         // seconds it can still stay
+    glm::vec3 aim{0.0f}, previousAim{0.0f}; // where the nose camera points
+    glm::vec3 story{0.0f};     // what it's covering
+    bool chase = false;        // a police chase (follows the wanted player), else a fixed scene
+    bool live = false;         // on the air right now
+    bool seesPlayer = false;   // the player's in its shot
+    float footageSaidAt = -1e9f; // the last time the police were told what the footage showed
+    bool saidOnAir = false;    // the player's been told they're on TV this sortie
+    float nextAt = 0.0f;       // can't go up again before this
+    int sorties = 0;
+    std::string what;
+    static constexpr float kHeight = 260.0f;   // above the ground (about 850 ft: over the police helicopter)
+    static constexpr float kRadius = 300.0f;   // its circle
+    static constexpr float kFuel = 900.0f;     // on station
+};
 const char* crewName(CrewKind k);
 
 // Where a garbage cart is right now, while a crew has it (the rest of the
@@ -237,6 +286,23 @@ struct Crew {
     bool plowing = false, salting = false; // what this face needs
     bool passStarted = false; // blade down / salt flying on this face
     float scraped = 0.0f;     // mm (water) on the lane when the blade started this face
+
+    // News: the station, the story (lead id, where, what), the truck's mast (0 stowed .. 1 up
+    // at full height) or the satellite dish (0 stowed .. 1 up and aimed), the way the dish on top
+    // points (world yaw), power lines over the truck (no mast: the photographer's backpack
+    // transmitter instead), where the camera stands and where the reporter stands, the live
+    // shot (seconds into it, or < 0), how many have been done.
+    NewsStation station = NewsStation::Wgnope9;
+    uint32_t lead = 0;
+    glm::vec3 scene{0.0f};
+    std::string story;
+    float mast = 0.0f, dishYaw = 0.0f, dishTilt = 0.0f;
+    bool overhead = false, satellite = false;
+    glm::vec2 cameraSpot{0.0f}, reporterSpot{0.0f};
+    float liveTime = -1.0f, nextLive = 0.0f, storyOver = -1.0f;
+    int liveShots = 0, brollAt = 0;
+    bool tripod = false; // the camera's up on its sticks (else on the shoulder or in the truck)
+    bool playerOnAir = false; // the player's walked into this live shot
 };
 
 // What the plows have done to one side of a street (Snow Command, winter S4).
@@ -313,6 +379,8 @@ struct CityEvent {
         Released, // your car is waiting outside the impound gate
         Message,  // something for the screen
         Bought,   // you bought something from a street vendor (amount: its price; item: body::ItemId)
+        OnTheNews, // you're on TV (text: which station; position: where): a live shot or the helicopter
+        Footage,  // the news helicopter's live pictures show where you are (position): the police watch too
     };
     Kind kind = Kind::Message;
     int amount = 0;
@@ -342,6 +410,11 @@ struct CityInput {
     float temperature = 20.0f;  // C, at the player (the weather)
     float rain = 0.0f;          // mm/h of rain or snow at the player
     bool browse = false;        // N pressed (a vendor's menu: the next thing on it)
+    // The news (city/NewsCrews.cpp): stories and the police's interest in you.
+    std::vector<NewsLead> leads;
+    int wantedStars = 0;
+    glm::vec3 wantedAt{0.0f};   // where the police last knew you were
+    bool policeSeeYou = false;  // an officer or the police helicopter has eyes on you now
 };
 
 class CityServices {
@@ -549,6 +622,39 @@ public:
     };
     static std::vector<VendorItem> vendorMenu(VendorKind kind);
 
+    // ---- The news ----
+    // A live truck from one of the stations parks back from a big story (a building fire, shots
+    // fired, a body, an explosion) once it's been going a minute: the photographer sets up the
+    // camera, the reporter does live shots with the scene behind, onlookers gather behind them.
+    // The helicopter comes out for police chases (three stars) and the biggest stories.
+    bool sendNewsVan(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const glm::vec3& scene,
+                     const std::string& what, uint32_t lead = 0, int station = -1);
+    void sendNewsChopper(const glm::vec3& story, const std::string& what, bool chase, int station = -1);
+    const NewsChopper& newsChopper() const { return m_chopper; }
+    // What a reporter's saying on the air right now (CityAudio/main speak it near them).
+    struct NewsLine {
+        std::string who, text;
+        glm::vec3 at{0.0f};
+        int voice = 0;       // MissionVoice's voices: 0/1 a man, 2/6 a woman
+        uint32_t serial = 0; // new line = new serial
+    };
+    const NewsLine& newsLine() const { return m_newsLine; }
+    // Everything that went out on the air (for the phone's news app).
+    struct NewsStory {
+        NewsStation station = NewsStation::Wgnope9;
+        std::string headline;
+        double clock = 0.0;  // game hours
+        glm::vec3 at{0.0f};
+        bool player = false; // the player was in the pictures
+    };
+    const std::vector<NewsStory>& newsStories() const { return m_newsStories; }
+    int liveShots() const { return m_liveShots; }
+    int onlookersWaving() const { return m_onlookers; }
+    int masts() const { return m_mastsRaised; }    // masts and dishes put up (CityAudio: the air and the motor)
+    int playerOnAir() const { return m_playerOnAir; } // times the player walked into a live shot
+    bool newsCrews = true; // trucks and the helicopter go out by themselves (off in the checks that aren't about them)
+    float newsAfter = 60.0f; // seconds a story runs before a truck is sent
+
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
     int ticketsWritten() const { return m_ticketsWritten; }
@@ -616,6 +722,11 @@ private:
     void stepIceCream(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void vendorCustomers(const World& w, Crew& c, PedestrianSystem& people, float dt);
     void vendorPlayer(const CityInput& in);
+    void newsDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    void stepNews(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void newsOnlookers(const World& w, Crew& c, PedestrianSystem& people, float dt);
+    void stepNewsChopper(const World& w, const CityInput& in, float dt);
+    void newsSays(const Crew& c, const Pedestrian& reporter, const std::string& text);
     bool startLandscapers(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepLandscapers(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void releaseSites(); // every site back to serving itself
@@ -660,6 +771,17 @@ private:
     float m_vendorCooldown[int(VendorKind::Count)] = {};
     int m_vendorPick = 0; // the menu row picked (N)
     uint32_t m_vendorPickCrew = 0; // ... at this vendor
+    // The news: a model per station, stories covered (lead ids), the helicopter, what's on the air.
+    int m_newsModels[int(NewsStation::Count)] = {-1, -1, -1, -1};
+    std::unordered_set<uint32_t> m_newsCovered;
+    std::unordered_map<uint32_t, float> m_newsSeen; // lead id -> game seconds it was last handed over
+    std::vector<NewsLead> m_leads; // this second's stories: the game's, and bodies lying in the street
+    NewsChopper m_chopper;
+    NewsLine m_newsLine;
+    std::vector<NewsStory> m_newsStories;
+    float m_wantedFor = 0.0f, m_newsCooldown = 0.0f, m_chopperQuiet = 0.0f;
+    int m_liveShots = 0, m_onlookers = 0, m_mastsRaised = 0, m_playerOnAir = 0;
+    uint32_t m_newsSerial = 0;
     float m_yardCooldown = 0.0f;
     // The medical examiner: how long each body near the player has lain (id -> seconds), bodies
     // a van is coming for.

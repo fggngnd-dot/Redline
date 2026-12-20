@@ -323,6 +323,10 @@ SOUNDS = [
                                     T(416729, 10.0, 12.0)]),
     ('city/ice_cream_tune', 'loop', [T(846364, 7.0, 19.8)]),
     ('city/cart_wheels', 'loop', [T(218329, 15.0, 21.0)]),
+    # TV news live trucks: a small generator running (a real one, behind a house's air conditioner),
+    # a small air compressor (the mast's) running.
+    ('city/generator', 'loop', [T(367175, 1.0, 18.0)]),
+    ('city/compressor', 'loop', [T(740331, 1.0, 9.0)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

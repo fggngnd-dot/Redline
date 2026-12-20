@@ -787,6 +787,33 @@ glm::vec3 leafColour(const SpeciesLook& L, Random& rng)
     return glm::mix(L.leafTint, L.leafTint2, rng.unit()) * rng.range(0.9f, 1.1f);
 }
 
+// Red mangrove: stilt roots arching out of the trunk (and the low limbs)
+// down into the mud all round, the tree standing on them over the water.
+void propRoots(MeshBuilder& mb, Random& rng, glm::vec3 base, const SpeciesLook& L, float trunkR, float clear, int lod)
+{
+    const int n = lod == 0 ? L.propRoots : std::max(L.propRoots / 3, 3);
+    trunkTexture(mb, L);
+    for (int i = 0; i < n; ++i) {
+        const float a = 6.2831853f * (float(i) + rng.range(-0.3f, 0.3f)) / float(n);
+        const glm::vec3 out(std::cos(a), 0.0f, std::sin(a));
+        const float y = rng.range(0.4f, std::max(0.6f, std::min(clear * 1.1f, 2.4f)));
+        const glm::vec3 from = base + glm::vec3(0, y, 0) + out * trunkR * 0.7f;
+        const float reach = rng.range(0.9f, 1.6f) * (0.8f + y * 0.6f);
+        const glm::vec3 to = base + out * reach + glm::vec3(rng.range(-0.3f, 0.3f), -0.35f, rng.range(-0.3f, 0.3f));
+        const float len = glm::length(to - from);
+        const float r0 = std::max(0.025f, trunkR * rng.range(0.22f, 0.32f));
+        branch(mb, from, to, r0, r0 * 0.8f, lod == 0 ? 5 : 3, out * len * 0.18f + glm::vec3(0, len * 0.28f, 0));
+        // Older roots fork near the mud.
+        if (lod == 0 && rng.chance(0.45f)) {
+            const glm::vec3 at = glm::mix(from, to, 0.6f) + glm::vec3(0, len * 0.12f, 0);
+            const float b = a + rng.range(-0.7f, 0.7f);
+            const glm::vec3 to2 = base + glm::vec3(std::cos(b), 0.0f, std::sin(b)) * (reach + rng.range(0.3f, 0.9f)) + glm::vec3(0, -0.35f, 0);
+            branch(mb, at, to2, r0 * 0.7f, r0 * 0.55f, 4, glm::vec3(0, glm::length(to2 - at) * 0.2f, 0));
+        }
+    }
+    mb.texture = -1;
+}
+
 void broadleafSpecies(MeshBuilder& mb, glm::vec3 base, const SpeciesLook& L, uint64_t seed, int lod)
 {
     Random rng(seed);
@@ -800,6 +827,10 @@ void broadleafSpecies(MeshBuilder& mb, glm::vec3 base, const SpeciesLook& L, uin
     const float trunkR = (0.10f + 0.016f * H) * L.trunkGirth;
     const glm::vec3 bark = barkColour(L);
 
+    if (L.propRoots > 0) {
+        Random roots(seed ^ 0x5007ULL);
+        propRoots(mb, roots, base, L, trunkR, clear, lod);
+    }
     if (lod >= 1) {
         trunkTexture(mb, L);
         mb.cylinder(base, trunkR, clear + Rv * 0.6f, bark, Material::Plain, 5, false, false);
@@ -933,7 +964,7 @@ void coniferSpecies(MeshBuilder& mb, glm::vec3 base, const SpeciesLook& L, uint6
     const float trunkR = (0.08f + H * 0.012f) * L.trunkGirth;
     const glm::vec3 bark = barkColour(L);
     const glm::vec3 needles = L.leafTint * L.sprayDark * rng.range(0.88f, 1.12f);
-    const float y0 = H * rng.range(0.1f, 0.18f);
+    const float y0 = std::max(H * rng.range(0.1f, 0.18f), H * L.coniferClear * rng.range(0.85f, 1.1f));
 
     if (lod == 2) {
         // Two or three jagged tiers: a spiky outline in a few dozen triangles.
@@ -1031,11 +1062,40 @@ void coniferSpecies(MeshBuilder& mb, glm::vec3 base, const SpeciesLook& L, uint6
 
 void speciesTree(MeshBuilder& mb, glm::vec3 base, const SpeciesLook& look, uint64_t seed, int lod)
 {
+    const size_t first = mb.data().vertices.size();
     if (look.conifer)
         coniferSpecies(mb, base, look, seed, lod);
     else
         broadleafSpecies(mb, base, look, seed, lod);
     mb.texture = -1;
+    if (look.windswept > 0.0f) {
+        // Salt pruning: the spray kills the buds on the windward side, so the
+        // crown grows away from the sea (+x here) in a wedge, its top sheared
+        // down toward the wind and the trunk bowed to the lee.
+        auto& vs = mb.data().vertices;
+        float top = 0.5f;
+        for (size_t i = first; i < vs.size(); ++i)
+            top = std::max(top, vs[i].position.y - base.y);
+        const float w = look.windswept;
+        for (size_t i = first; i < vs.size(); ++i) {
+            glm::vec3 q = vs[i].position - base;
+            const float t = std::clamp(q.y / top, 0.0f, 1.0f);
+            const float cut = w * 0.75f * glm::smoothstep(0.1f, 0.9f, t);
+            if (q.x < 0.0f)
+                q.x *= 1.0f - cut; // windward branches stay short
+            q.x += w * top * 0.3f * std::pow(t, 1.5f);
+            q.z *= 1.0f - 0.25f * w * t;
+            const float shear = std::max(q.y - top * 0.5f, 0.0f) * w * 0.45f; // the top cut down
+            q.y -= shear * glm::clamp(0.6f - q.x / std::max(top * 0.5f, 0.5f) * 0.4f, 0.2f, 1.0f);
+            vs[i].position = base + q;
+            if (q.x < 0.0f)
+                vs[i].normal = glm::normalize(vs[i].normal + glm::vec3(-0.3f * w, 0.4f * w, 0.0f));
+        }
+        auto& d = mb.data();
+        d.bounds = {};
+        for (const auto& v : vs)
+            d.bounds.include(v.position);
+    }
 }
 
 void bush(MeshBuilder& mb, glm::vec3 base, float radius, uint64_t seed)
@@ -1050,6 +1110,22 @@ void bush(MeshBuilder& mb, glm::vec3 base, float radius, uint64_t seed)
             continue;
         }
         crownCard(mb, rng, c, c.centre + d * c.radii * 0.85f, rng.range(0.6f, 0.9f), 3, glm::vec3(1.0f), surfaces().leaves);
+    }
+}
+
+void leafMass(MeshBuilder& mb, glm::vec3 base, glm::vec3 radii, uint64_t seed, int cell, float cardSize, glm::vec3 tint,
+              float density)
+{
+    Random rng(seed);
+    const Crown c{base + glm::vec3(0, radii.y, 0), radii};
+    const int n = std::max(4, int(density * 4.19f * radii.x * radii.y * radii.z));
+    for (int i = 0, tries = 0; i < n && tries < n * 4; ++tries) {
+        const glm::vec3 d(rng.range(-1.0f, 1.0f), rng.range(-0.7f, 1.0f), rng.range(-1.0f, 1.0f));
+        if (glm::length(d) > 1.0f)
+            continue;
+        ++i;
+        crownCard(mb, rng, c, c.centre + d * c.radii * 0.88f, cardSize * rng.range(0.8f, 1.15f), cell,
+                  tint * rng.range(0.88f, 1.1f), surfaces().leaves);
     }
 }
 

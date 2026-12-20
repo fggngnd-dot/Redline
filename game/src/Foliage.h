@@ -75,6 +75,10 @@ struct SpeciesLook {
     float topRound = 0.0f;      // 0 a spire .. 1 a flattened, windswept top (old white pine)
     float sprayWidth = 0.42f;   // needle spray width / branch length
     float sprayDark = 1.0f;     // needle colour x
+    float coniferClear = 0.0f;  // bare trunk under the lowest branches, share of the height (old pitch pine)
+    // Both.
+    float windswept = 0.0f;     // salt-pruned: crown pushed to +x and cut back on the windward side, top sheared flat
+    int propRoots = 0;          // red mangrove: arching stilt roots from the trunk down into the mud
 };
 
 // One tree of a species at `base`. lod 0 the full tree, 1 a light one (a
@@ -83,5 +87,10 @@ void speciesTree(redline::MeshBuilder& mb, glm::vec3 base, const SpeciesLook& lo
 
 // A round bush about `radius` metres across.
 void bush(redline::MeshBuilder& mb, glm::vec3 base, float radius, uint64_t seed);
+// A leafy mass of leaf cards (atlas `cell`, see leafAtlas) filling an
+// ellipsoid of `radii` whose foot is `base`; `density` cards per m3, each
+// tinted `tint` (x a little variation). For shrubs of every kind.
+void leafMass(redline::MeshBuilder& mb, glm::vec3 base, glm::vec3 radii, uint64_t seed, int cell, float cardSize,
+              glm::vec3 tint, float density);
 
 } // namespace sandbox
