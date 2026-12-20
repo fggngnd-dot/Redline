@@ -5519,8 +5519,12 @@ int run(int argc, char** argv)
                 if (near && cm.bodyMid && dist > kCarMidDistance)
                     bodyMesh = cm.bodyMid.get();
                 instances.push_back({bodyOverride ? bodyOverride : bodyMesh, r, pos, params});
-                if (near && !bodyOverride)
-                    instances.back().shadowMesh = cm.bodyFar.get(); // far shadow cascades: the far model
+                if (near && !bodyOverride) {
+                    // A Blender-built body's near model carries the whole modelled cabin (~4x the triangles), all
+                    // of it inside the shell: the lighter mid model (same shell) casts its shadow in every cascade.
+                    instances.back().shadowMesh = (cm.bodyMid ? cm.bodyMid : cm.bodyFar).get();
+                    instances.back().shadowMeshEverywhere = cm.bodyMid != nullptr;
+                }
                 if (near && cm.glass)
                     instances.push_back({cm.glass.get(), r, pos, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)}); // see-through
             }
@@ -5628,8 +5632,12 @@ int run(int argc, char** argv)
                     }
                 } else {
                     instances.push_back({(near ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
-                    if (near)
+                    if (near) {
+                        // The tread blocks, lug nuts and spokes (~35k triangles) don't show in a shadow: the far
+                        // wheel (same outline) casts it, in every cascade.
                         instances.back().shadowMesh = cm.wheelFar.get();
+                        instances.back().shadowMeshEverywhere = true;
+                    }
                 }
                 if (near && sp == 0)
                     instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip), wp});

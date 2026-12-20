@@ -68,6 +68,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
         if (!i.shadowMesh || !i.shadowMesh->gpu())
             continue;
         original.hasProxy = true;
+        original.proxyEverywhere = i.shadowMeshEverywhere;
         DrawEntry proxy = original;
         proxy.mesh = i.shadowMesh;
         proxy.origin = i.rotation * i.shadowMesh->origin() + i.position;
@@ -678,8 +679,8 @@ void Renderer::pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector
         const DrawEntry& d = m_draws[i];
         if (d.coarseOnly != coarse && (d.coarseOnly || m_coarseHidden.count(d.mesh)))
             continue;
-        if (c == 0 ? d.shadowProxy : d.hasProxy)
-            continue; // the nearest cascade gets the real mesh, the rest its stand-in
+        if (d.proxyEverywhere ? d.hasProxy : c == 0 ? d.shadowProxy : d.hasProxy)
+            continue; // the nearest cascade gets the real mesh, the rest its stand-in (or the stand-in everywhere)
         if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
             continue;
         // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.

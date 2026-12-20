@@ -27,7 +27,7 @@ What comes out (car frame: +Z forward, +X the car's left, y = 0 the ground):
          Ambient occlusion is baked into the vertex colours by Cycles.
   glass  the windows, set into their seals (drawn see-through, both faces).
   mid    a lighter copy for 14-32 m (coarser shell, simple cabin).
-  far    ~5k triangles past 32 m, the glass opaque.
+  far    ~3k triangles past 32 m, the glass opaque (it casts every far car's shadow too).
 
 Every body is drawn from original measurements: no real car is copied.
 """
@@ -2688,7 +2688,7 @@ def write_pack(path, meshes):
 
 LOD0 = dict(step=0.02, counts=[4, 3, 3, 8, 8, 4, 12, 14])
 LOD1 = dict(step=0.04, counts=[2, 1, 1, 4, 4, 2, 6, 7])
-LOD2 = dict(step=0.11, counts=[1, 1, 1, 2, 2, 1, 3, 3])
+LOD2 = dict(step=0.24, counts=[1, 1, 1, 1, 1, 1, 2, 2])
 
 
 def build(design_path, out_root, samples, style_path=None):
