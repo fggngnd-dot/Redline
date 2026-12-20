@@ -627,7 +627,16 @@ void MissionSystem::autopilot(Simulation& sim, MissionInput& in, int answer)
                     const city::FaceGeometry fg = city::faceGeometry(m_world, f);
                     if (!fg.street || fg.length() < 30.0f)
                         continue;
-                    const float d = glm::length(fg.lane(fg.length() * 0.5f) - p);
+                    const glm::vec2 mid = fg.lane(fg.length() * 0.5f);
+                    const float d = glm::length(mid - p);
+                    // Not on top of another car (an earlier shift's truck left at that kerb, a parked car):
+                    // dropped into it the truck shudders and never settles to open the window.
+                    bool taken = false;
+                    for (const auto& other : sim.cars().cars())
+                        taken = taken || (other.get() != truck &&
+                                          glm::length(glm::vec2(other->current.position.x, other->current.position.z) - mid) < 9.0f);
+                    if (taken)
+                        continue;
                     if (d > 25.0f && d < best) { // (a different block from the last)
                         best = d;
                         pick = fg;
