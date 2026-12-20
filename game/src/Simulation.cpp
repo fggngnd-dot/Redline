@@ -343,6 +343,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_life = std::make_unique<life::LifeSystem>(*m_world);
     m_memory = std::make_unique<memory::MemoryStore>();
     m_cases = std::make_unique<investigation::Cases>();
+    m_scenes = std::make_unique<std::vector<investigation::CrimeScene>>();
     m_reputation = std::make_unique<memory::Reputation>();
     // Whether a witness calls it in: what they think of Teo, and his standing round here.
     m_peds->callBias = [this](const Pedestrian& p) {
@@ -2256,6 +2257,45 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         redline::log::info(m);
         m_messages.push_back(std::move(m));
     }
+    // Detectives canvassing: whoever saw something tells them (better than a phone call:
+    // they're face to face), and anyone who knows him and sees him nearby points him out.
+    for (const ServiceEvents::Interview& iv : ev.interviews) {
+        const Pedestrian* q = m_peds->find(iv.person);
+        if (!q || !q->resident || !lifeEnabled)
+            continue;
+        const glm::vec3 qp = q->position;
+        const double now = m_body->clock();
+        for (const investigation::CrimeScene& sc : *m_scenes) {
+            investigation::CaseFile* c = m_cases->byId(sc.caseId);
+            if (!c || sc.unit == 0 || glm::length(glm::vec2(sc.centre.x - qp.x, sc.centre.z - qp.z)) > 80.0f)
+                continue;
+            const memory::PersonMemory* m = m_memory->find(q->resident);
+            const memory::Impression* saw = nullptr;
+            if (m)
+                for (const memory::Impression& d : m->deeds)
+                    if ((d.incident && d.incident == c->incident) ||
+                        (std::abs(d.when - c->opened) < 0.25 && glm::length(d.where - c->where) < 60.0f && d.deed != memory::Deed::Met &&
+                         d.deed != memory::Deed::Greeted && d.deed != memory::Deed::Bought))
+                        saw = &d;
+            if (!saw)
+                break; // (didn't see anything)
+            investigation::Evidence e;
+            e.kind = investigation::EvidenceKind::Statement;
+            e.when = now;
+            e.quality = std::clamp(0.4f + 0.08f * float(std::min<int>(m->meetings, 6)), 0.0f, 1.0f);
+            e.source = q->resident;
+            e.outfit = m->outfit;
+            e.named = m->knowsName;
+            e.note = std::string("told a detective: ") + memory::deedName(saw->deed);
+            m_cases->add(*c, e);
+            const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+            if (glm::length(me - qp) < 30.0f && m_memory->recognition(q->resident, now, memory::outfitHash(describePlayer())) > 0.5f) {
+                m_messages.push_back("The witness points you out to the detectives");
+                m_services->wanted().crime(2, me, m_time, describePlayer(), true);
+            }
+            break;
+        }
+    }
 
     // Hurt by gunfire: health comes back slowly once out of it.
     if (ev.playerDamage > 0.0f && m_wastedTimer <= 0.0f && m_bustedTimer <= 0.0f && !godMode) {
@@ -4139,6 +4179,8 @@ void Simulation::stepInvestigation()
         }
     }
 
+    stepScenes(feet);
+
     // The detectives' day.
     const double hour = std::floor(now);
     if (hour == m_caseHour)
@@ -4161,6 +4203,182 @@ void Simulation::stepInvestigation()
 int Simulation::reportSighting(const glm::vec3& where, const std::string& source)
 {
     return m_cases->reportSighting(glm::vec2(where.x, where.z), m_body->clock(), memory::outfitHash(describePlayer()), source);
+}
+
+const std::vector<investigation::CrimeScene>& Simulation::crimeScenes() const { return *m_scenes; }
+
+void Simulation::stepScenes(const glm::vec3& feet)
+{
+    // Once a second (from stepInvestigation).
+    const int stars = m_services->wanted().stars();
+    // Scenes that are done: the detectives gone, the tape taken down.
+    for (size_t i = 0; i < m_scenes->size();) {
+        investigation::CrimeScene& sc = (*m_scenes)[i];
+        bool working = false;
+        for (const auto& u : m_services->units())
+            if (u->id == sc.unit && u->detective)
+                working = u->phase != ServiceUnit::Phase::Returning;
+        if (working)
+            sc.until = std::max(sc.until, m_time + 60.0f);
+        if (m_time > sc.until)
+            m_scenes->erase(m_scenes->begin() + std::ptrdiff_t(i));
+        else
+            ++i;
+    }
+    // A fresh case: once it's gone quiet (no manhunt on), the scene is taped off and two
+    // detectives come out to it, if it's near enough to matter (out of sight it all happens
+    // on paper: stepInvestigation's statements).
+    const double now = m_body->clock();
+    for (const investigation::CaseFile* c : m_cases->openCases()) {
+        const bool serious = c->kind == investigation::CrimeKind::Homicide || c->kind == investigation::CrimeKind::Shooting ||
+                             c->kind == investigation::CrimeKind::Robbery || c->kind == investigation::CrimeKind::Assault;
+        if (!serious || now - c->opened > 3.0 || std::find(m_scened.begin(), m_scened.end(), c->id) != m_scened.end())
+            continue;
+        const float away = glm::length(c->where - glm::vec2(feet.x, feet.z));
+        if (stars > 0 || away > 450.0f || m_scenes->size() >= 3)
+            continue;
+        // Detectives come out a while after the patrol: a quarter of a game hour.
+        if (now - c->opened < 0.25)
+            continue;
+        m_scened.push_back(c->id);
+        investigation::CrimeScene sc;
+        sc.caseId = c->id;
+        const auto it = std::find_if(m_policeLog.begin(), m_policeLog.end(), [&](const PoliceCall& p) { return p.incident == c->incident; });
+        const float y = it != m_policeLog.end() ? it->position.y : m_world->groundHeight(c->where);
+        sc.centre = {c->where.x, y, c->where.y};
+        sc.since = m_time;
+        sc.until = m_time + 360.0f; // (three game hours, if nobody comes to work it)
+        // The tape: tied off round the scene at about 9 m (more for a killing), shorter where a
+        // wall or a pole is in the way (it's tied to that instead).
+        const float r = c->kind == investigation::CrimeKind::Homicide ? 12.0f : 9.0f;
+        const int n = 8;
+        const float turn = float(c->id % 7) * 0.4f;
+        for (int k = 0; k < n; ++k) {
+            const float a = turn + float(k) * 2.0f * glm::pi<float>() / float(n);
+            const glm::vec3 dir{std::cos(a), 0.0f, std::sin(a)};
+            const glm::vec3 from = sc.centre + glm::vec3(0.0f, 1.0f, 0.0f);
+            glm::vec3 to = from + dir * r;
+            const auto hit = m_physics->castRay(from, to);
+            if (hit.hit)
+                to = hit.point - dir * 0.3f;
+            const auto down = m_physics->castRay(to + glm::vec3(0.0f, 1.5f, 0.0f), to - glm::vec3(0.0f, 4.0f, 0.0f));
+            sc.posts.push_back(down.hit ? down.point : to - glm::vec3(0.0f, 1.0f, 0.0f));
+        }
+        // Evidence tents: where the casings landed (a few metres right of where he stood), and
+        // by anyone left lying there.
+        if (c->weapon) {
+            const int casings = 2 + int(c->id % 4);
+            for (int k = 0; k < casings; ++k) {
+                const float a = float((c->id * 37u + uint32_t(k) * 101u) % 628u) / 100.0f;
+                const float d = 0.6f + float((c->id * 13u + uint32_t(k) * 7u) % 25u) / 10.0f;
+                glm::vec3 at = sc.centre + glm::vec3(std::cos(a) * d, 0.0f, std::sin(a) * d);
+                const auto down = m_physics->castRay(at + glm::vec3(0.0f, 1.5f, 0.0f), at - glm::vec3(0.0f, 3.0f, 0.0f));
+                if (down.hit)
+                    at = down.point;
+                sc.markers.push_back(at);
+            }
+        }
+        for (const auto& pp : m_peds->people())
+            if (!pp->hidden && (pp->wounds.dead || pp->state == Pedestrian::State::Down) && glm::length(pp->position - sc.centre) < r)
+                sc.markers.push_back(pp->position + glm::vec3(0.5f, 0.0f, 0.3f));
+        if (ServiceUnit* u = m_services->sendDetectives(*m_world, sc.centre, std::string("detectives: ") + investigation::crimeName(c->kind), m_time))
+            sc.unit = u->id;
+        m_scenes->push_back(std::move(sc));
+        if (away < 200.0f)
+            m_messages.push_back("Police tape goes up where the " + std::string(investigation::crimeName(c->kind)) + " was");
+    }
+
+    // An officer who's seen the sketch, or knows his name, looking twice at him.
+    float sketch = 0.0f;
+    bool outfitMatch = false;
+    const uint32_t outfit = memory::outfitHash(describePlayer());
+    for (const investigation::CaseFile* c : m_cases->openCases()) {
+        if (c->heat(now) == investigation::Heat::Cold || (!c->sketched && !c->named))
+            continue;
+        sketch = std::max(sketch, c->named ? 0.9f : c->sketchQuality());
+        outfitMatch |= c->outfit == outfit;
+    }
+    if (sketch > 0.0f && stars == 0) {
+        for (const auto& pp : m_peds->people()) {
+            const Pedestrian& p = *pp;
+            if (p.hidden || p.role != Pedestrian::Role::Officer || p.wounds.dead)
+                continue;
+            const glm::vec3 to = feet - p.position;
+            const float d = glm::length(glm::vec2(to.x, to.z));
+            if (d > (m_playerCar ? 9.0f : 18.0f) || d < 0.01f)
+                continue;
+            const glm::vec2 facing{std::sin(p.yaw), std::cos(p.yaw)};
+            if (glm::dot(facing, glm::vec2(to.x, to.z) / d) < 0.3f)
+                continue;
+            if (std::find(m_sketchSpotted.begin(), m_sketchSpotted.end(), p.id) != m_sketchSpotted.end())
+                continue;
+            // Each officer gets one good look (a second or so); closer and in the same clothes is likelier.
+            m_sketchSpotted.push_back(p.id);
+            if (m_sketchSpotted.size() > 64)
+                m_sketchSpotted.erase(m_sketchSpotted.begin());
+            const float chance = sketch * (outfitMatch ? 0.6f : 0.3f) * (1.0f - d / 24.0f);
+            const uint64_t h = (uint64_t(p.id) * 0x9E3779B97F4A7C15ull) ^ uint64_t(now * 60.0);
+            if (float((h >> 40) & 0xFFFF) / 65535.0f < chance) {
+                m_messages.push_back("An officer recognises you from the sketch");
+                m_services->wanted().crime(2, feet, m_time, describePlayer(), true);
+                break;
+            }
+        }
+    }
+
+    // A warrant: detectives wait outside one of his places (once a game day), and serve it when
+    // he turns up.
+    if (m_cases->warrant() && stars == 0 && !homeDoors.empty()) {
+        const ServiceUnit* stake = nullptr;
+        for (const auto& u : m_services->units())
+            if (u->id == m_stakeout && u->detective && u->phase != ServiceUnit::Phase::Returning)
+                stake = u.get();
+        if (!stake && m_time - m_stakeoutAt > 24.0f * 120.0f) {
+            const glm::vec3* best = nullptr;
+            for (const glm::vec3& door : homeDoors)
+                if (glm::length(door - feet) < 300.0f && (!best || glm::length(door - feet) < glm::length(*best - feet)))
+                    best = &door;
+            if (best)
+                if (ServiceUnit* u = m_services->sendDetectives(*m_world, *best, "detectives: serving a warrant", m_time, 900.0f)) {
+                    m_stakeout = u->id;
+                    m_stakeoutAt = m_time;
+                }
+        } else if (stake && stake->crewOut) {
+            for (uint32_t id : stake->crew)
+                if (const Pedestrian* p = m_peds->find(id))
+                    if (!p->hidden && glm::length(p->position - feet) < 16.0f) {
+                        m_messages.push_back("Detectives at your door: \"Teo Marisol? We have a warrant.\"");
+                        m_services->wanted().crime(2, feet, m_time, describePlayer(), true);
+                        m_stakeout = 0;
+                        break;
+                    }
+        }
+    }
+}
+
+uint32_t Simulation::stageCrimeScene(const glm::vec3& at)
+{
+    const uint32_t incident = newIncident();
+    PoliceCall call;
+    call.incident = incident;
+    call.time = m_time;
+    call.position = at;
+    call.what = "shots fired";
+    call.kind = Disturbance::Kind::Gunshot;
+    m_policeLog.push_back(call);
+    m_caseCursor = m_policeLog.size(); // (opened here, not by the log)
+    const double now = m_body->clock();
+    investigation::CaseFile& c = m_cases->open(incident, investigation::CrimeKind::Shooting, call.what, glm::vec2(at.x, at.z), -1, now - 0.3,
+                                               memory::outfitHash(describePlayer()));
+    investigation::Evidence e;
+    e.kind = investigation::EvidenceKind::Casing;
+    e.when = now;
+    e.source = uint32_t(combat::WeaponId::Pistol) + 1;
+    e.note = "casings";
+    m_cases->add(c, e);
+    m_caseTick = 0.0f;
+    redline::log::info("Crime scene staged at " + std::to_string(at.x) + " " + std::to_string(at.y) + " " + std::to_string(at.z));
+    return c.id;
 }
 
 } // namespace sandbox

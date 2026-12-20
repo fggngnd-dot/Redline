@@ -54,6 +54,7 @@ class Reputation;
 }
 namespace investigation {
 class Cases;
+struct CrimeScene;
 }
 namespace life {
 class LifeSystem;
@@ -187,6 +188,14 @@ public:
     // A photo of Teo posted from `where` (the phone's Squawk / Flexagram): open cases where he
     // wore the same clothes get a lead. Returns how many cases it touched.
     int reportSighting(const glm::vec3& where, const std::string& source);
+    // Crime scenes being worked right now (tape, markers, detectives): investigation/Cases.h.
+    const std::vector<investigation::CrimeScene>& crimeScenes() const;
+    // Teo's homes' front doors (main sets these from the places he owns): with a warrant out,
+    // detectives wait outside one.
+    std::vector<glm::vec3> homeDoors;
+    // Tests and the dev menu: a shooting at `at` already called in and gone quiet, so the
+    // tape goes up and detectives come out on the next investigation step. Returns the case id.
+    uint32_t stageCrimeScene(const glm::vec3& at);
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
     // Animals in the wild country, and the hunting that goes with them.
@@ -489,6 +498,12 @@ private:
     float m_caseTick = 0.0f;
     size_t m_caseCursor = 0;  // m_policeLog entries looked at
     double m_caseHour = -1.0; // last game hour the detectives worked
+    std::unique_ptr<std::vector<investigation::CrimeScene>> m_scenes;
+    std::vector<uint32_t> m_scened;       // case ids that have had a scene
+    std::vector<uint32_t> m_sketchSpotted; // officers who've already looked twice at him
+    uint32_t m_stakeout = 0;              // the detectives' unit waiting at his door
+    float m_stakeoutAt = -1e9f;           // when they last went
+    void stepScenes(const glm::vec3& feet);
     float m_memoryTick = 0.0f, m_forgetTick = 0.0f, m_reputationTick = 0.0f;
     double m_lastGossip = -1.0;
     std::unique_ptr<destruction::DestructionSystem> m_destruction;

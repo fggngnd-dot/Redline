@@ -96,6 +96,7 @@
 #include "memory/Memory.h"
 #include "memory/Social.h"
 #include "investigation/Cases.h"
+#include "investigation/SceneView.h"
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
@@ -417,6 +418,7 @@ bool writeRadioDemo(const std::string& path)
 //                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
 //   --no-life                  street people are random strangers, not the city's residents
+//   --crime-scene F            at frame F a shooting 2 m ahead of Teo, gone quiet: tape, evidence tents, detectives
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
 //   --dice N M                 at frame N, a dice game at the nearest good spot with Teo beside it; M: 0 just watching,
 //                              1 he gets in and plays by himself, 2 a sore loser swings at him, 3 he walks away and gets
@@ -660,6 +662,7 @@ struct Options {
     bool traffic = true;
     bool people = true;
     bool life = true;
+    int crimeScene = -1;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
@@ -972,6 +975,8 @@ Options parseOptions(int argc, char** argv)
             o.people = false;
         } else if (!std::strcmp(argv[i], "--no-life")) {
             o.life = false;
+        } else if (!std::strcmp(argv[i], "--crime-scene") && i + 1 < argc) {
+            o.crimeScene = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
             o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
@@ -2201,6 +2206,7 @@ int run(int argc, char** argv)
     hookMissions();
     sandbox::ServiceView serviceView;
     sandbox::city::CityView cityView;
+    sandbox::investigation::SceneView sceneView;
     sandbox::dice::DiceView diceView;
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
     diceCamera.nearPlane = 0.08f;
@@ -2858,6 +2864,10 @@ int run(int argc, char** argv)
                     s += line;
                 }
                 frontEnd.dev().notify(s.empty() ? "No open cases on you" : std::to_string(open.size()) + " open: " + s);
+            });
+            dev.addButton("WORLD", "Stage a crime scene", "A shooting 8 m ahead, called in and gone quiet: police tape, evidence tents, and detectives come to canvass.", [&] {
+                const float yaw = sim.player().yaw();
+                sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 8.0f);
             });
             dev.addButton("WORLD", "Close my cases", "Every case on Teo closed (the detectives give up).", [&] { sim.cases().closeAll(); });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
@@ -4683,6 +4693,10 @@ int run(int argc, char** argv)
         if (!paused && !mapOpen) {
             const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
             sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
+            if (frame == opt.crimeScene) {
+                const float yaw = sim.player().yaw();
+                sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 2.0f);
+            }
             if (frame == 3 && (opt.blackout >= 0 || opt.blow >= 0) && !sim.grid().substations().empty()) {
                 const int n = (opt.blow >= 0 ? opt.blow : opt.blackout) % int(sim.grid().substations().size());
                 sim.grid().knockOut(n, opt.blow >= 0, sim.time());
@@ -4691,6 +4705,10 @@ int run(int argc, char** argv)
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             places->update(sim, placeIn, step);
+            sim.homeDoors.clear();
+            for (const auto& pl : places->places())
+                if (pl.owned)
+                    sim.homeDoors.push_back(pl.design.entrance);
             for (auto& t : towers)
                 t->update(sim.player(), towerIn, step);
             if (collection) {
@@ -5528,6 +5546,7 @@ int run(int argc, char** argv)
         mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
+        sceneView.draw(sim, viewPos, float(sim.time()), instances);
         // Dice on the kerb, the money down, the stoops.
         diceView.draw(sim, blend, viewPos, instances);
         for (const auto& t : cityView.towedCars(sim, blend)) {

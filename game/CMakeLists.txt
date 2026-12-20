@@ -138,6 +138,8 @@ add_library(RedlineGame STATIC
     src/memory/Social.h
     src/investigation/Cases.cpp
     src/investigation/Cases.h
+    src/investigation/SceneView.cpp
+    src/investigation/SceneView.h
     src/life/Census.cpp
     src/life/Census.h
     src/life/Life.cpp

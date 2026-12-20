@@ -16,6 +16,8 @@
 #include "life/Life.h"
 #include "memory/Memory.h"
 #include "services/Services.h"
+#include "CarModels.h"
+#include "Traffic.h"
 
 #include <cmath>
 #include <cstdio>
@@ -264,6 +266,85 @@ int main()
         std::ostringstream out;
         sim.cases().save(out);
         check(out.str().find("case ") == 0, "the save has the case", double(out.str().size()));
+    }
+
+    std::printf("A crime scene:\n");
+    {
+        WorldSettings settings;
+        auto world = std::make_shared<const World>(settings);
+        Simulation sim(world);
+        sim.body().setClock(4.0 * 24.0 + 14.0);
+        sim.pedestrians().hour = 14.0f;
+        sim.setHourOfDay(14.0f);
+        SimInput idle;
+        for (int i = 0; i < 60 * 3; ++i)
+            sim.update(idle, Simulation::kStep);
+        const float yaw = sim.player().yaw();
+        const glm::vec3 at = sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 8.0f;
+        const uint32_t id = sim.stageCrimeScene(at);
+        for (int i = 0; i < 60 * 2; ++i)
+            sim.update(idle, Simulation::kStep);
+        const CrimeScene* sc = nullptr;
+        for (const CrimeScene& s : sim.crimeScenes())
+            if (s.caseId == id)
+                sc = &s;
+        check(sc != nullptr, "the scene is taped off", double(sim.crimeScenes().size()));
+        if (sc) {
+            float spread = 0.0f;
+            for (const glm::vec3& p : sc->posts)
+                spread = std::max(spread, glm::length(p - sc->centre));
+            std::printf("    %zu posts (out to %.1f m), %zu evidence tents, detectives unit %u\n", sc->posts.size(), double(spread),
+                        sc->markers.size(), sc->unit);
+            check(sc->posts.size() == 8 && spread < 13.5f, "tape round it on eight posts", double(sc->posts.size()));
+            check(sc->markers.size() >= 2, "evidence tents where the casings fell", double(sc->markers.size()));
+            check(sc->unit != 0, "detectives on their way", sc->unit);
+        }
+        // Wait for them to get there and work it.
+        const ServiceUnit* det = nullptr;
+        int asked = 0;
+        bool plain = true, unmarked = true;
+        for (int i = 0; i < 60 * 240; ++i) {
+            sim.update(idle, Simulation::kStep);
+            det = nullptr;
+            for (const auto& u : sim.services().units())
+                if (u->detective)
+                    det = u.get();
+            if (det && det->crewOut) {
+                asked = std::max(asked, int(det->canvassed.size()));
+                for (uint32_t c : det->crew)
+                    if (const Pedestrian* p = sim.pedestrians().find(c))
+                        plain &= p->look < kCivilianLooks;
+                if (const TrafficAgent* a = sim.traffic().findAgent(det->agent))
+                    unmarked &= carCatalogue()[size_t(a->model)].livery == Livery::None;
+                if (asked >= 3)
+                    break;
+            }
+        }
+        std::printf("    detectives %s, canvassed %d people\n", det ? (det->crewOut ? "out on the scene" : "on the way") : "gone", asked);
+        check(det && det->crewOut, "two detectives get out at the scene", det ? int(det->crew.size()) : 0);
+        check(plain, "in plain clothes", plain);
+        check(unmarked, "from an unmarked car", unmarked);
+        check(asked >= 2, "and go round asking people what they saw", asked);
+    }
+
+    std::printf("A warrant:\n");
+    {
+        WorldSettings settings;
+        auto world = std::make_shared<const World>(settings);
+        Simulation sim(world);
+        SimInput idle;
+        for (int i = 0; i < 60; ++i)
+            sim.update(idle, Simulation::kStep);
+        CaseFile& c = sim.cases().open(999, CrimeKind::Robbery, "robbery", {0, 0}, 1, sim.body().clock(), 1);
+        c.named = c.warrant = true;
+        sim.homeDoors = {sim.player().feet() + glm::vec3(60.0f, 0.0f, 0.0f)};
+        bool sent = false;
+        for (int i = 0; i < 60 * 3 && !sent; ++i) {
+            sim.update(idle, Simulation::kStep);
+            for (const auto& u : sim.services().units())
+                sent |= u->detective;
+        }
+        check(sent, "detectives go and wait at his place", sent);
     }
 
     std::printf(g_failures ? "\n%d FAILED\n" : "\nall investigation checks passed\n", g_failures);

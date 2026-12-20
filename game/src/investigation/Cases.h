@@ -16,6 +16,7 @@
 // work the hot ones hardest. When the evidence adds up: a sketch on the news, then
 // his name, then a warrant (and police at his door: L6).
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 #include <cstdint>
 #include <deque>
@@ -105,6 +106,17 @@ public:
 private:
     std::deque<CaseFile> m_cases;
     uint32_t m_nextId = 1;
+};
+
+// A crime scene in the world (L6): yellow tape tied round it, numbered evidence markers on
+// the ground, and detectives canvassing. Not saved: the tape is down by the time a game loads.
+struct CrimeScene {
+    uint32_t caseId = 0;
+    uint32_t unit = 0;               // the detectives' unit (services), 0 none came
+    glm::vec3 centre{0.0f};
+    std::vector<glm::vec3> posts;    // the tape runs round these in a loop (poles, walls, posts)
+    std::vector<glm::vec3> markers;  // evidence tents, numbered from 1
+    float since = 0.0f, until = 0.0f; // simulation seconds
 };
 
 // Does this block have a city camera on it (a pole camera, a business's camera police can
