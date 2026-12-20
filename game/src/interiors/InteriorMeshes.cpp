@@ -912,13 +912,10 @@ public:
             if (d.alongU) box(t0, t1, m0, m1, yy0, yy1, f);
             else box(m0, m1, t0, t1, yy0, yy1, f);
         };
-        if (col) {
-            if (d.kind == DoorKind::Lift) // closed lift doors: solid
-                frameBox(d.t0, d.t1, y0, y0 + d.height, d.line - 0.04f, d.line + 0.04f, pl.metal);
-            return;
-        }
+        if (col)
+            return; // lift landing doors are solid while shut (InteriorLifts' kinematic panels)
         const float cw = 0.07f; // casing width
-        const Finish casing = d.kind == DoorKind::Lift ? Finish{surfaces().metal, {0.75f, 0.76f, 0.78f}, Material::Interior} : pl.trim;
+        const Finish casing = d.kind == DoorKind::Lift ? Finish{-1, {0.4f, 0.41f, 0.43f}, Material::Interior} : pl.trim;
         if (d.kind != DoorKind::Cased || true) {
             frameBox(d.t0 - cw, d.t0, y0, y0 + d.height + cw, n0, n1, casing);
             frameBox(d.t1, d.t1 + cw, y0, y0 + d.height + cw, n0, n1, casing);
@@ -947,10 +944,7 @@ public:
             break;
         }
         case DoorKind::Lift: {
-            // Brushed steel doors, shut, and a call button beside them.
-            const Finish steel{surfaces().metal, {0.8f, 0.81f, 0.83f}, Material::Interior};
-            frameBox(d.t0, (d.t0 + d.t1) * 0.5f - 0.005f, y0, y0 + d.height, d.line - 0.03f, d.line + 0.03f, steel);
-            frameBox((d.t0 + d.t1) * 0.5f + 0.005f, d.t1, y0, y0 + d.height, d.line - 0.03f, d.line + 0.03f, steel);
+            // The landing doors slide (InteriorLifts draws them); the call button beside them.
             const Finish panel{-1, {0.15f, 0.15f, 0.16f}, Material::Interior};
             const Finish glow{-1, {1.0f, 0.75f, 0.35f}, Material::Emissive};
             frameBox(d.t1 + 0.2f, d.t1 + 0.32f, y0 + 0.95f, y0 + 1.2f, n0 - 0.01f, n1 + 0.01f, panel);

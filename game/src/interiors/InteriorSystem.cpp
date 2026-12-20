@@ -329,6 +329,10 @@ void InteriorSystem::assemble()
                 if (!m_taken.count(p.key))
                     m_props.push_back(p);
         }
+    std::vector<const PlacedPlan*> plans;
+    for (const Building& b : m_near)
+        plans.push_back(&b.pp);
+    m_lifts.sync(plans);
 }
 
 void InteriorSystem::update(const glm::vec3& feet, float dt, const std::vector<glm::vec3>* people)
@@ -406,6 +410,7 @@ void InteriorSystem::setPhysics(redline::physics::PhysicsWorld* physics)
 {
     dropBodies();
     m_physics = physics;
+    m_lifts.setPhysics(physics);
 }
 
 void InteriorSystem::dropBodies()
@@ -575,6 +580,11 @@ glm::vec3 lightColour(buildings::Use use)
 void InteriorSystem::roomLighting(const glm::vec3& around, float reach, float night, std::vector<LitRoom>& rooms,
                                   std::vector<redline::LocalLight>& lamps) const
 {
+    // A lift car you're in or by: its own ceiling panel, whatever floor it's between.
+    std::vector<redline::Bounds> cars;
+    m_lifts.litCars(around, 12.0f, cars);
+    for (const redline::Bounds& b : cars)
+        rooms.push_back({b, glm::vec3(1.0f, 0.93f, 0.84f)});
     std::vector<redline::Bounds> boxes;
     litRooms(around, reach, boxes);
     // Which building each box is (litRooms adds the one you're in first, then neighbours).

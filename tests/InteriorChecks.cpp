@@ -14,6 +14,7 @@
 // INTERIOR_VERBOSE=1 prints every failing rule and a census by use.
 
 #include <redline/physics/PhysicsWorld.h>
+#include "Simulation.h"
 #include "World.h"
 #include "WorldMeshes.h"
 #include "buildings/Catalog.h"
@@ -208,7 +209,7 @@ int main()
                 ++byUse[buildings::useName(info.use)];
                 rooms += int(pp.plan.rooms.size());
                 for (const Room& r : pp.plan.rooms) {
-                    const bool home = r.unit >= 0 && pp.plan.units[size_t(r.unit)].kind == UnitKind::Flat;
+                    const bool home = r.unit >= 0 && pp.plan.units[size_t(r.unit)].kind == interiors::UnitKind::Flat;
                     if (!home)
                         continue;
                     float& big = biggest[roomName(r.kind)];
@@ -649,6 +650,92 @@ int main()
             check(broke == 1 && kicksTaken >= 2 && kicksTaken <= 4, "a locked door gives after a few kicks", kicksTaken);
             check(opensAfter == 1, "a kicked-in door opens for you and stays unlocked", opensAfter);
             check(staysBroken == 1, "a kicked-in door is still broken after a reload", staysBroken);
+        }
+        // Lifts that work: call one, ride it up standing on its floor, the shaft shut behind you.
+        {
+            PlacedPlan tall;
+            int n = 0;
+            bool got = false;
+            for (; n < 600 && !got; ++n)
+                got = interiors::InteriorSystem::find(world, n, tall) && !tall.plan.lifts.empty();
+            int lifts = 0, arrived = 0, opened = 0, bodies = 0, ridesWith = 0, shutElsewhere = 0, solidShut = 0;
+            float rideSecs = 0.0f, offFloor = 99.0f;
+            if (got) {
+                Simulation::deterministic = true;
+                auto simWorld = std::make_shared<const World>(WorldSettings{});
+                Simulation sim(simWorld);
+                interiors::InteriorSystem sys(*simWorld);
+                sys.setPhysics(&sim.physics());
+                sim.beforePhysicsStep = [&](float st) { sys.lifts().step(st, sim.player().feet()); };
+                float yw = 0.0f;
+                const glm::vec3 lobby = interiors::InteriorSystem::entry(tall, 0, yw);
+                sys.update(lobby, 0.016f, nullptr);
+                interiors::LiftSet& L = sys.lifts();
+                lifts = L.count();
+                // The lift nearest the lobby door.
+                int li = -1;
+                float bd = 1e9f;
+                for (int i = 0; i < L.count(); ++i) {
+                    const float d = glm::length(L.landingSpot(i, 0) - lobby);
+                    if (d < bd)
+                        bd = d, li = i;
+                }
+                if (li >= 0) {
+                    // It waits at the ground floor, doors shut.
+                    const glm::vec3 call = L.landingSpot(li, 0);
+                    sim.spawnPlayer(call + glm::vec3(0.0f, 0.05f, 0.0f), 0.0f);
+                    auto tick = [&](const interiors::LiftInput& in, float secs) {
+                        const int steps = std::max(1, int(secs / Simulation::kStep + 0.5f));
+                        for (int i = 0; i < steps; ++i) {
+                            sim.update(SimInput{}, Simulation::kStep);
+                            sys.update(sim.player().feet(), Simulation::kStep, nullptr);
+                            L.update(sim.player().feet(), in);
+                        }
+                    };
+                    tick({}, 0.5f);
+                    bodies = L.bodyCount();
+                    // Shut landing doors are solid: a ray into the shaft from the landing stops at them.
+                    const glm::vec3 mid = L.carMiddle(li);
+                    const auto block = sim.physics().castRay(call + glm::vec3(0, 1.2f, 0),
+                                                             glm::vec3(mid.x, call.y + 1.2f, mid.z), false);
+                    solidShut = L.landingDoor(li, 0) < 0.05f && block.hit ? 1 : 0;
+                    interiors::LiftInput e;
+                    e.interact = true;
+                    tick(e, Simulation::kStep);
+                    tick({}, 2.5f); // doors take 1.4 s, then stay open 6 s
+                    opened = L.landingDoor(li, 0) > 0.9f ? 1 : 0;
+                    // Step in (put him in the car) and choose the next floor up.
+                    sim.spawnPlayer(L.carMiddle(li) + glm::vec3(0.0f, 0.05f, 0.0f), 0.0f);
+                    tick({}, 0.5f);
+                    const float startY = L.carY(li);
+                    tick(e, Simulation::kStep);
+                    float t = 0.0f, midRide = 99.0f;
+                    while (t < 40.0f && L.carStop(li) != 1) {
+                        tick({}, 0.25f);
+                        t += 0.25f;
+                        if (L.carY(li) > startY + 1.0f && midRide > 90.0f)
+                            midRide = std::abs(sim.player().feet().y - L.carY(li));
+                    }
+                    tick({}, 2.0f);
+                    rideSecs = t;
+                    arrived = L.carStop(li) == 1 ? 1 : 0;
+                    ridesWith = midRide < 0.3f ? 1 : 0;
+                    offFloor = std::abs(sim.player().feet().y - L.carY(li));
+                    shutElsewhere = L.landingDoor(li, 0) < 0.05f ? 1 : 0;
+                }
+                Simulation::deterministic = false;
+                std::printf("  lifts: interior %d has %d near; %d bodies; up one floor in %.1f s, %.2f m off its floor\n", n - 1,
+                            lifts, bodies, rideSecs, offFloor);
+            }
+            check(got, "some building with an interior has a lift", got ? 1 : 0);
+            check(lifts > 0, "its lifts run", lifts);
+            check(bodies > 0, "the car's floor and its landing doors are solid near you", bodies);
+            check(solidShut == 1, "a shut landing door stops you stepping into the shaft", solidShut);
+            check(opened == 1, "called, the lift opens its doors", opened);
+            check(ridesWith == 1, "Teo rides up standing on the car's floor", ridesWith);
+            check(arrived == 1 && rideSecs < 15.0f, "the car reaches the next floor in a few seconds (s)", rideSecs);
+            check(offFloor < 0.3f, "and he's still on its floor there (m off)", offFloor);
+            check(shutElsewhere == 1, "the ground floor's landing doors are shut once it leaves", shutElsewhere);
         }
         // Streaming (I5): built on a worker as you walk, the same as built on the spot, never a long stall.
         {

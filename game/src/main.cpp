@@ -486,6 +486,7 @@ bool writeRadioDemo(const std::string& path)
 struct Options {
     int interior = -1;       // --interior N: start just inside the N-th building with a real interior (from the Loop out)
     int interiorFloor = 0;   // --interior-floor F: ... on its F-th floor's stair landing
+    int liftCall = -1;       // --lift-call F: the lifts round you come to stop F and hold their doors open (screenshots)
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
     bool hudDemo = false;
     bool minimap3d = false;
@@ -1181,6 +1182,8 @@ Options parseOptions(int argc, char** argv)
             o.services = false;
         } else if (!std::strcmp(argv[i], "--interior") && i + 1 < argc) {
             o.interior = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--lift-call") && i + 1 < argc) {
+            o.liftCall = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--interior-floor") && i + 1 < argc) {
             o.interiorFloor = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--collection") && i + 1 < argc) {
@@ -1859,6 +1862,7 @@ int run(int argc, char** argv)
     // Generated interiors: their doors swing, the room you're in is lit as indoors.
     std::unique_ptr<sandbox::interiors::InteriorSystem> interiorSys;
     std::map<uint64_t, std::unique_ptr<redline::Mesh>> doorLeafMeshes;
+    std::map<uint64_t, std::unique_ptr<redline::Mesh>> liftMeshes; // lift cars and door panels, by shape
     collectionView.loadHud();
     auto towerKeysTaken = [&towers] {
         for (const auto& t : towers)
@@ -1972,9 +1976,11 @@ int run(int argc, char** argv)
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
-        sim.beforePhysicsStep = [&towers](float s) {
+        sim.beforePhysicsStep = [&towers, &interiorSys, &sim](float s) {
             for (auto& t : towers)
                 t->step(s);
+            if (interiorSys)
+                interiorSys->lifts().step(s, sim.player().feet()); // the generated buildings' lifts
         };
         mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
         mapUi->loadFont();
@@ -3183,6 +3189,12 @@ int run(int argc, char** argv)
                               double(w.x), double(w.y), double(w.z));
                 redline::log::info(where);
             }
+            for (const sandbox::interiors::Door& d : pp.plan.doors)
+                if (d.kind == sandbox::interiors::DoorKind::Lift && d.floor == std::max(0, opt.interiorFloor)) {
+                    const glm::vec3 w = pp.frame.P(d.centre().x, d.centre().y, pp.plan.floorY(d.floor));
+                    std::snprintf(where, sizeof where, "    lift doors at %.1f %.1f %.1f", double(w.x), double(w.y), double(w.z));
+                    redline::log::info(where);
+                }
             const glm::vec3 in = pp.frame.dir(0.0f, 1.0f), along = pp.frame.dir(1.0f, 0.0f);
             std::snprintf(where, sizeof where, "  front faces %.0f %.0f; along the front %.0f %.0f", double(-in.x), double(-in.z),
                           double(along.x), double(along.z));
@@ -4307,7 +4319,20 @@ int run(int argc, char** argv)
         stealthView.extraPrompt.clear();
         if (interiorSys && !flying && !driving && !sim.grid().keysTaken() && sim.payphonePrompt().empty()) {
             const float yaw = follow.yawRadians();
-            if (const auto* lp = interiorSys->lootAt(sim.player().feet(), glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)))) {
+            // The generated buildings' lifts: call one at a landing, pick a floor inside.
+            sandbox::interiors::LiftInput liftIn;
+            liftIn.interact = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            liftIn.browse = towerIn.browse;
+            interiorSys->lifts().update(sim.player().feet(), liftIn);
+            if (!interiorSys->lifts().prompt().empty()) {
+                stealthView.extraPrompt = interiorSys->lifts().prompt();
+                if (liftIn.interact || liftIn.browse) {
+                    placeIn.interact = placeIn.interactHeld = false;
+                    towerIn.interact = towerIn.interactHeld = false;
+                    towerIn.browse = 0;
+                    in.hunting.interact = in.hunting.interactHeld = false;
+                }
+            } else if (const auto* lp = interiorSys->lootAt(sim.player().feet(), glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)))) {
                 stealthView.extraPrompt = std::string("E: take ") + sandbox::interiors::propName(lp->prop);
                 if (window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt) {
                     const auto got = interiorSys->take(*lp);
@@ -4545,6 +4570,8 @@ int run(int argc, char** argv)
             if (interiorSys) {
                 interiorSys->setHour(float(std::fmod(sim.body().clock(), 24.0))); // the HUD's clock
                 interiorSys->update(sim.player().feet(), step);
+                if (opt.liftCall >= 0 && frame == 2)
+                    interiorSys->lifts().callAll(opt.liftCall, true);
             }
             if (collection) {
                 std::vector<std::string> said;
@@ -5279,6 +5306,8 @@ int run(int argc, char** argv)
             redline::profile::Scope heroScope("draw list: hero collapses");
             heroView.draw(sim.heroes(), viewPos, instances);
         }
+        if (doorLeafMeshes.size() > 3000) // wandered far: rebuild what's near (before any is drawn this frame)
+            doorLeafMeshes.clear();
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
@@ -5296,6 +5325,17 @@ int run(int argc, char** argv)
                     it = doorLeafMeshes.emplace(key, std::make_unique<redline::Mesh>(sandbox::interiors::doorLeafMesh(leaf))).first;
                 instances.push_back({it->second.get(), leaf.rotation(), leaf.hinge});
             }
+        if (interiorSys) {
+            // The lifts: their cars riding the shafts, car and landing doors sliding.
+            std::vector<sandbox::interiors::LiftPart> liftParts;
+            interiorSys->lifts().parts(viewPos, 45.0f, liftParts);
+            for (const auto& part : liftParts) {
+                auto it = liftMeshes.find(part.key);
+                if (it == liftMeshes.end())
+                    it = liftMeshes.emplace(part.key, std::make_unique<redline::Mesh>(sandbox::interiors::liftPartMesh(part))).first;
+                instances.push_back({it->second.get(), part.basis, part.position});
+            }
+        }
         if (interiorSys && placesView)
             for (const sandbox::Fitting& f : interiorSys->furniture()) {
                 const glm::vec3 d = f.position - viewPos;
@@ -5321,8 +5361,6 @@ int run(int argc, char** argv)
                     continue;
                 instances.push_back({clutterKitMeshes[size_t(pr.prop)].get(), pr.basis, pr.position});
             }
-        if (doorLeafMeshes.size() > 3000) // wandered far: rebuild what's near
-            doorLeafMeshes.clear();
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.

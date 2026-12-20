@@ -9,6 +9,7 @@
 
 #include "interiors/Clutter.h"
 #include "interiors/FixtureKit.h"
+#include "interiors/InteriorLifts.h"
 #include "interiors/Interiors.h"
 #include "places/PlaceDesign.h"
 
@@ -69,6 +70,9 @@ public:
     // Makes the doors near the player solid (kinematic leaves that block and push).
     void setPhysics(redline::physics::PhysicsWorld* physics);
     int solidDoorCount() const { return int(m_bodies.size()); }
+    // The lifts of the buildings round the player (step them before physics).
+    LiftSet& lifts() { return m_lifts; }
+    const LiftSet& lifts() const { return m_lifts; }
 
     // `people`: anyone else walking about who opens doors (feet positions).
     void update(const glm::vec3& playerFeet, float dt, const std::vector<glm::vec3>* people = nullptr);
@@ -162,7 +166,8 @@ private:
     std::set<uint64_t> m_broken;          // door looks kicked in
     float m_hour = 12.0f;
     redline::physics::PhysicsWorld* m_physics = nullptr;
-    std::map<uint64_t, uint32_t> m_bodies; // door look -> its kinematic body (JPH::BodyID's value)
+    std::map<uint64_t, uint32_t> m_bodies;
+    LiftSet m_lifts; // door look -> its kinematic body (JPH::BodyID's value)
     void updateLocks();
     void updateBodies(const glm::vec3& feet, float dt);
     void dropBodies();
