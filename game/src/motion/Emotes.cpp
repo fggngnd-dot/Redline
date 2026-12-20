@@ -171,4 +171,107 @@ void applyEmote(const EmotePlay& play, const HumanoidRig& rig, HumanoidPose& pos
     }
 }
 
+GripPair phoneCameraGrips(int mode, int gesture)
+{
+    if (mode == 1)
+        return {Grip::Phone, Grip::Phone};
+    switch (gesture) {
+    case 1: return {Grip::Peace, Grip::Phone};
+    case 2: return {Grip::ThumbsUp, Grip::Phone};
+    case 3: return {Grip::Point, Grip::Phone};
+    case 4: return {Grip::Fist, Grip::Phone};
+    case 5: return {Grip::Open, Grip::Phone};
+    default: return {Grip::Relaxed, Grip::Phone};
+    }
+}
+
+void applyPhoneCamera(int mode, int gesture, float time, const glm::vec3& phoneAt, const HumanoidRig& rig, HumanoidPose& pose,
+                      const glm::vec3& feet, const glm::quat& facing, float weight)
+{
+    if (mode <= 0 || weight <= 0.0f)
+        return;
+    const float w = smooth(weight);
+    const glm::vec3 fwd = facing * glm::vec3(0, 0, 1), left = facing * glm::vec3(1, 0, 0), up(0, 1, 0);
+    const glm::vec3 outR = -left, outL = left;
+    const float s = rig.scale();
+    const redline::anim::DetailRig detail = redline::anim::defaultDetailRig().scaled(s);
+
+    if (mode == 2) {
+        // The head turns and tips toward the lens; a tough look lifts the chin.
+        const glm::quat inv = glm::inverse(facing);
+        std::array<BoneTransform, BoneCount> before;
+        rig.poseToWorld(pose, feet, facing, before);
+        const glm::vec3 toLens = inv * (phoneAt - before[Head].position);
+        const float yaw = std::clamp(std::atan2(toLens.x, toLens.z), -0.6f, 0.6f);
+        const float pitch = std::clamp(-std::atan2(toLens.y, glm::length(glm::vec2(toLens.x, toLens.z))), -0.5f, 0.4f);
+        const float tilt = gesture == 0 ? 0.1f : gesture == 1 ? 0.14f : 0.0f; // a head tilt in the smile and peace sign
+        const float chin = gesture == 4 ? -0.18f : 0.0f;
+        const glm::quat look = glm::angleAxis(yaw, glm::vec3(0, 1, 0)) * glm::angleAxis(pitch * 0.7f + chin, glm::vec3(1, 0, 0)) *
+                               glm::angleAxis(tilt, glm::vec3(0, 0, 1));
+        pose.local[Head] = glm::slerp(pose.local[Head], pose.local[Head] * look, w);
+        pose.local[Chest] = glm::slerp(pose.local[Chest], pose.local[Chest] * glm::angleAxis(yaw * 0.25f, glm::vec3(0, 1, 0)), w);
+    } else {
+        // Looking at the screen held at the eye: the head down a touch.
+        pose.local[Head] = glm::slerp(pose.local[Head], pose.local[Head] * glm::angleAxis(0.08f, glm::vec3(1, 0, 0)), w);
+    }
+
+    std::array<BoneTransform, BoneCount> world;
+    rig.poseToWorld(pose, feet, facing, world);
+    const glm::vec3 shL = world[UpperArmL].position, shR = world[UpperArmR].position;
+    const glm::vec3 head = world[Head].position;
+    const glm::vec3 face = head + up * (0.13f * s) + fwd * (0.11f * s);
+    auto arm = [&](Side side, const glm::vec3& target, const glm::vec3& elbowToward) {
+        const glm::vec3 sh = side == Side::Left ? shL : shR;
+        redline::anim::solveArmIK(rig, pose, feet, facing, side, target, sh + elbowToward, w, detail);
+    };
+
+    if (mode == 1) {
+        // Both hands round the phone a forearm's length in front of the eyes, elbows tucked.
+        const glm::vec3 at = face + fwd * (0.34f * s) - up * (0.04f * s);
+        arm(Side::Right, at + outR * (0.045f * s), outR * 0.35f - up * 0.6f);
+        arm(Side::Left, at + outL * (0.045f * s), outL * 0.35f - up * 0.6f);
+        return;
+    }
+
+    // Selfie: the right hand holds the phone just behind the lens, the arm straight (it stays out of
+    // the shot, like a real selfie).
+    arm(Side::Right, phoneAt, outR * 0.6f - up * 0.5f);
+    // KNOWN GAP (P2): the arm solver falls ~10 cm short this close to his chin, so in the photo the
+    // hand still ends up just under or beside the frame; the animation rework's selfie clips should
+    // replace these targets.
+    // The free hand is posed in the shot, placed in the lens's own frame: how far in front of his
+    // face, then out toward his free shoulder, and up, in metres.
+    const glm::vec3 lensFwd = glm::normalize(face - phoneAt);
+    // "Right" here is toward his free (left) shoulder as the lens sees it, away from the phone arm.
+    glm::vec3 lensRight = glm::normalize(glm::cross(lensFwd, up));
+    if (glm::dot(shL - shR, lensRight) < 0.0f)
+        lensRight = -lensRight;
+    const glm::vec3 lensUp = glm::normalize(glm::cross(glm::cross(lensFwd, up), lensFwd));
+    const float faceDepth = glm::length(face - phoneAt);
+    auto inShot = [&](float before, float right, float lift) {
+        // (+0.1 up and 4 cm in: the arm falls that far short of a target this close to his chin.)
+        return phoneAt + lensFwd * (faceDepth - before * s) + (lensRight * (right - 0.04f) + lensUp * (lift + 0.1f)) * s;
+    };
+    switch (gesture) {
+    case 1: // peace sign up beside the face
+        arm(Side::Left, inShot(0.08f, 0.13f, 0.0f), lensRight * 0.25f - up * 0.8f);
+        break;
+    case 2: // thumbs up in front of the chest
+        arm(Side::Left, inShot(0.12f, 0.07f, -0.17f), lensRight * 0.2f - up * 0.8f);
+        break;
+    case 3: // pointing at the lens
+        arm(Side::Left, inShot(0.18f, 0.05f, -0.12f), lensRight * 0.2f - up * 0.8f);
+        break;
+    case 4: // a fist up by the chin
+        arm(Side::Left, inShot(0.1f, 0.05f, -0.15f), lensRight * 0.2f - up * 0.8f);
+        break;
+    case 5: { // a wave, up beside the head
+        const float swing = std::sin(time * 9.0f) * 0.06f;
+        arm(Side::Left, inShot(0.04f, 0.2f + swing, 0.05f), lensRight * 0.4f - up * 0.6f);
+        break;
+    }
+    default: break;
+    }
+}
+
 } // namespace sandbox::motion

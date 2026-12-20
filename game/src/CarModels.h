@@ -47,6 +47,8 @@ enum class Livery {
     // Winter (S4): Streets & Sanitization's Snow Command.
     SnowPlow,   // a white cab with the Sanitation blue band, an orange V-box salt spreader behind it,
                 // a reversible plow blade out front (the spinner and the salt are drawn by the game)
+    // Street vendors (city/StreetVendors.cpp).
+    IceCream,   // an ice cream truck: white step van, pastel stripes, a serving window, a giant cone on the roof
 };
 inline bool armyLivery(Livery l) { return l == Livery::Army || l == Livery::ArmyApc; }
 // The city's trucks have amber beacons and never run lights and siren.
@@ -58,7 +60,10 @@ inline bool cityLivery(Livery l)
            l == Livery::SnowPlow;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
-inline bool heavyLivery(Livery l) { return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l); }
+inline bool heavyLivery(Livery l)
+{
+    return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l) || l == Livery::IceCream;
+}
 
 // Which real engine recordings the car plays (CarAudio reads this).
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric };
