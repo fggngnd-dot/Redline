@@ -6,6 +6,7 @@
 #include "World.h"
 #include "life/Life.h"
 #include "map/MapPlaces.h"
+#include "places/PlaceDesign.h"
 #include "motion/Activities.h"
 #include "motion/Motion.h"
 
@@ -180,7 +181,7 @@ void Nightlife::build()
     // Two map points on the same lot: the second one a couple of shopfronts along.
     for (size_t i = 0; i < m_venues.size(); ++i)
         for (size_t j = 0; j < i; ++j)
-            if (glm::length(flat(m_venues[i].door) - flat(m_venues[j].door)) < 9.0f) {
+            if (glm::length(flat(m_venues[i].door) - flat(m_venues[j].door)) < 9.0f && m_venues[i].place == PlaceId::None) {
                 const glm::vec2 a = flat(m_venues[i].door) + m_venues[i].along * 14.0f;
                 m_venues[i].door = {a.x, m_venues[i].door.y, a.y};
                 j = size_t(-1); // (and check again from the start)
@@ -236,6 +237,30 @@ void Nightlife::place(NightVenue& v, glm::vec2 where, float shift)
     }
     v.bx = bx;
     v.bz = bz;
+    // A hand-built place of the same name: its own front door, exactly.
+    for (int i = 0; i < int(PlaceId::Count) && shift == 0.0f; ++i) {
+        const PlaceSite& site = m_world.placeSite(PlaceId(i));
+        if (!site.valid() || v.name != placeInfo(PlaceId(i)).name)
+            continue;
+        static const glm::vec2 outs[4] = {{0.0f, -1.0f}, {0.0f, 1.0f}, {-1.0f, 0.0f}, {1.0f, 0.0f}};
+        const ClubLayout club = clubLayout(m_world, site);
+        v.place = PlaceId(i);
+        v.bx = site.bx;
+        v.bz = site.bz;
+        v.out = club.valid ? glm::vec2(club.out.x, club.out.z) : outs[site.facing & 3];
+        v.along = {v.out.y, -v.out.x};
+        v.street = streets::hasSidewalk(m_world, site.bx, site.bz);
+        if (club.valid) {
+            v.door = club.door + club.out * 0.05f;
+        } else {
+            const glm::vec2 c((site.x0 + site.x1) * 0.5f, (site.z0 + site.z1) * 0.5f);
+            const glm::vec2 half(std::abs(site.x1 - site.x0) * 0.5f, std::abs(site.z1 - site.z0) * 0.5f);
+            const glm::vec2 d = c + v.out * (std::abs(v.out.x) > 0.5f ? half.x : half.y);
+            v.door = {d.x, m_world.groundHeight(d) + (v.street ? m_world.settings().kerbHeight : 0.0f), d.y};
+        }
+        v.yaw = yawOf(v.out);
+        return;
+    }
     const BlockPlan b = m_world.planBlock(bx, bz);
     glm::vec2 door = where, out{0.0f, -1.0f};
     float best = 1e30f;

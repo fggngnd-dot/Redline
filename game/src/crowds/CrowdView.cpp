@@ -1,4 +1,5 @@
 #include "crowds/CrowdView.h"
+#include "crowds/Club.h"
 
 #include "CrowdMeshes.h"
 #include "HairSim.h"
@@ -155,10 +156,17 @@ void CrowdView::draw(const CrowdSystem& crowds, const glm::vec3& viewPos, const 
         const Fan* fan;
         const Seat* seat;
         float dist;
+        float rate;
     };
     std::vector<Near> nearOnes;
     std::vector<uint8_t> visible;
-    for (const Venue& v : crowds.venues()) {
+    std::vector<const Venue*> all;
+    for (const Venue& v : crowds.venues())
+        all.push_back(&v);
+    for (const ClubFloor& c : crowds.clubs().floors())
+        all.push_back(&c.crowd);
+    for (const Venue* vp : all) {
+        const Venue& v = *vp;
         if (v.fans.empty())
             continue;
         // The whole venue out of reach?
@@ -184,7 +192,7 @@ void CrowdView::draw(const CrowdSystem& crowds, const glm::vec3& viewPos, const 
             if (d > drawDistance)
                 continue;
             if (d < nearDistance) {
-                nearOnes.push_back({&f, &seat, d});
+                nearOnes.push_back({&f, &seat, d, v.danceRate});
                 continue;
             }
             Look& look = m_looks[size_t(f.look) % m_looks.size()];
@@ -203,6 +211,8 @@ void CrowdView::draw(const CrowdSystem& crowds, const glm::vec3& viewPos, const 
                 pose = f.idle;
                 t = now + f.phase;
             }
+            if (pose == Pose::Dance) // (to the club's tempo)
+                t = (pose == f.pose ? now - f.poseStart : now) * v.danceRate + f.phase;
             const PoseInfo& info = poseInfo(pose);
             int frame = int(std::floor(t / info.seconds * float(info.frames)));
             if (pose == Pose::StandWave)
@@ -244,6 +254,8 @@ void CrowdView::draw(const CrowdSystem& crowds, const glm::vec3& viewPos, const 
             pose = f.idle;
             t = now + f.phase;
         }
+        if (pose == Pose::Dance)
+            t = (pose == f.pose && now >= f.poseStart ? now - f.poseStart : now) * nearOnes[i].rate + f.phase;
         const bool detailed = int(i) < nearBodies && m_rigs;
         if (detailed) {
             if (!look.fullGpu)

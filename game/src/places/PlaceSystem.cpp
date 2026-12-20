@@ -65,6 +65,7 @@ const char* placeShortName(PlaceId id)
     case PlaceId::MillAveTwoFlat: return "the Mill Ave flat";
     case PlaceId::LorranceBungalow: return "the Lorrance Ave bungalow";
     case PlaceId::PoliceHQ: return "the 1st District";
+    case PlaceId::Prism: return "Prism";
     default: return "here";
     }
 }

@@ -1,4 +1,5 @@
 #include "crowds/Crowds.h"
+#include "crowds/Club.h"
 
 #include "Landmarks.h"
 #include "Pedestrians.h"
@@ -163,7 +164,11 @@ CrowdSystem::CrowdSystem(const World& world, life::LifeSystem* life) : m_world(w
             m_venues.push_back(std::move(v));
     }
     m_forcedStart.assign(m_venues.size(), -1.0f);
+    m_clubs = std::make_unique<Clubs>();
+    m_clubs->build(world, m_night);
 }
+
+CrowdSystem::~CrowdSystem() = default;
 
 void CrowdSystem::buildVenue(const LandmarkPlacement& l, Venue& v)
 {
@@ -554,6 +559,7 @@ void CrowdSystem::step(double clockHours, float dt, const glm::vec3& viewer)
         return;
     m_time += dt;
     m_night.update(clockHours);
+    m_clubs->step(m_night, m_time, dt, viewer);
     if (m_moments.size() > 64) // nobody's listening (no sound): keep the newest
         m_moments.erase(m_moments.begin(), m_moments.end() - 32);
     const int day = int(std::floor(clockHours / 24.0));

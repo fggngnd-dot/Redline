@@ -77,6 +77,7 @@
 #include "CrowdMeshes.h"
 #include "crowds/CrowdAudio.h"
 #include "crowds/CrowdView.h"
+#include "crowds/ClubView.h"
 #include "crowds/Crowds.h"
 #include "HumanDetail.h"
 #include "Weather.h"
@@ -739,6 +740,7 @@ struct Options {
     int crowdGame = -1;        // --crowd-game V H: a game at venue V (0 Wriggly Field, 1 Shoulder Field) starting at hour H today
     float crowdGameHour = 13.33f;
     long crowdWaveAt = -1;     // --crowd-wave-at F: the wave starts at frame F
+    int clubPart = -1;         // --club-part P: the clubs' DJs jump to that part of the track (0 intro, 1 build, 2 drop, 3 breakdown, 4 outro)
     std::string nightVenue;    // --night-venue NAME: Teo outside that bar or club, the camera across the street
     int day = -1;              // --day D: the residents' calendar day (0 = day 1, a Monday; 5 = Saturday)
     int crimeScene = -1;
@@ -1098,6 +1100,8 @@ Options parseOptions(int argc, char** argv)
             o.people = false;
         } else if (!std::strcmp(argv[i], "--no-life")) {
             o.life = false;
+        } else if (!std::strcmp(argv[i], "--club-part") && i + 1 < argc) {
+            o.clubPart = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--crowd-game") && i + 2 < argc) {
             o.crowdGame = std::atoi(argv[++i]);
             o.crowdGameHour = float(std::atof(argv[++i]));
@@ -1933,6 +1937,7 @@ int run(int argc, char** argv)
         crowd.load(sim.pedestrians());
     // The crowds in the stands (crowds/CrowdView.h): thousands of fans on shared baked poses.
     sandbox::crowds::CrowdView crowdView;
+    sandbox::crowds::ClubView clubView;
     if (opt.crowdGame >= 0)
         sim.crowds().forceGame(opt.crowdGame, opt.crowdGameHour);
     // Winter S6: everyone dresses for the day's wind chill where Teo is (checked
@@ -2654,6 +2659,11 @@ int run(int argc, char** argv)
     for (const auto& v : sim.crowds().nightlife().venues()) {
         if (opt.nightVenue.empty() || v.name != opt.nightVenue)
             continue;
+        if (opt.hasCamera) { // (just Teo by the door: the camera where it was asked to be)
+            const glm::vec3 out(v.out.x, 0.0f, v.out.y), along(v.along.x, 0.0f, v.along.y);
+            sim.player().teleport(v.door + out * 3.2f - along * 3.0f, std::atan2(-v.out.x, -v.out.y));
+            break;
+        }
         // Teo on the sidewalk by the door; the camera across the street looking back at it.
         const glm::vec3 out(v.out.x, 0.0f, v.out.y), along(v.along.x, 0.0f, v.along.y);
         sim.player().teleport(v.door + out * 3.2f - along * 3.0f, std::atan2(-v.out.x, -v.out.y));
@@ -3242,6 +3252,19 @@ int run(int argc, char** argv)
                               if (rain > 0.0f) wet = true;
                               applyEnvironment();
                           });
+            dev.addHeader("WORLD", "NIGHTLIFE");
+            dev.addToggle("WORLD", "Club strobes", "White strobe flashes on the beat for the first bars of a drop in the clubs (off: no flashing).",
+                          [&] { return clubView.strobes; }, [&](bool v) { clubView.strobes = v; });
+            dev.addButton("WORLD", "Inside Prism", "Teo on Prism's dance floor, the night as full as it is.", [&] {
+                for (const sandbox::crowds::ClubFloor& c : sim.crowds().clubs().floors()) {
+                    const sandbox::ClubLayout& L = c.layout;
+                    const glm::vec3 at = L.floorA + (L.floorB - L.floorA) * 0.5f + (L.floorC - L.floorA) * 0.15f;
+                    const glm::vec3 d = L.dj - at;
+                    sim.player().teleport(at + glm::vec3(0.0f, 0.05f, 0.0f), std::atan2(d.x, d.z));
+                    break;
+                }
+            });
+            dev.addButton("WORLD", "Club: drop the beat", "Every club's DJ goes straight to the drop.", [&] { sim.crowds().clubs().cue(sandbox::crowds::SetPart::Drop); });
             dev.addHeader("WORLD", "LIFE");
             dev.addToggle("WORLD", "Residents (living city)", "People on the street are Shy Town's residents on their day: home, work, lunch, bars, church, the beach, game days. Off: random strangers.",
                           [&] { return sim.lifeEnabled; }, [&](bool v) { sim.lifeEnabled = v; });
@@ -6775,6 +6798,9 @@ int run(int argc, char** argv)
                 for (int v = 0; v < int(sim.crowds().venues().size()); ++v)
                     sim.crowds().startWave(v);
             crowdView.draw(sim.crowds(), viewPos, redline::Frustum(view.projection * view.view), instances, renderer.bonePalette);
+            if (opt.clubPart >= 0 && long(frame) == 2)
+                sim.crowds().clubs().cue(sandbox::crowds::SetPart(opt.clubPart));
+            clubView.draw(sim.crowds().clubs(), viewPos, sim.crowds().time(), instances, renderer.localLights);
         }
         if (!opt.lineup.empty()) {
             crowd.lineupGrips = opt.lineupGrips;

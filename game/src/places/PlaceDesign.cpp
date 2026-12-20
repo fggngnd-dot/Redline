@@ -1748,6 +1748,337 @@ void designPoliceHQ(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, groundTop + 6.8f + 0.9f, stone);
 }
 
+// ---- Prism (the Halsted Strip dance club) ------------------------------------------
+// A black brick box two storeys tall: the line outside under a lit canopy, a
+// lobby with the host's desk and the coat check, a short dark corridor (the
+// reveal), then the hall: a dance floor in front of a DJ stage and an LED wall,
+// a long underlit bar with a quilted front down one side, curtained booths
+// down the other, a VIP mezzanine over the front with a glass rail, and a
+// black light truss over the floor. The moving lights, the LED wall, the lit
+// floor and the dancers are the crowds' (crowds/Club.*): only the room is here.
+struct PrismPlan {
+    float W = 28.0f, D = 36.0f;
+    float t = 0.35f;
+    float H = 7.6f;          // the hall's ceiling
+    float top = 9.4f;        // the parapet
+    float lobbyV = 5.6f;     // the lobby's back wall
+    float hallV = 9.2f;      // where the hall opens
+    float mezzY = 3.6f;      // the VIP mezzanine's floor
+    float mezzV = 12.2f;     // its glass rail over the hall
+    float stageV = 28.0f;    // the stage's front edge
+    float stageY = 1.0f;
+    float doorU = 11.0f, doorW = 2.2f; // the street doors
+    float corrU0 = 12.8f, corrU1 = 15.2f; // the corridor from the lobby into the hall
+    float barU = 3.4f;       // the bar counter's customer side
+    float boothU = 24.6f;    // the booths' front
+    float floorU0 = 5.6f, floorU1 = 22.4f, floorV0 = 14.4f, floorV1 = 27.2f; // the dance floor
+    float bayL = 3.0f;       // one booth's bay along the wall
+    float boothV(int k) const { return mezzV + 1.4f + float(k) * bayL; }
+    int booths() const
+    {
+        int n = 0;
+        while (n < 6 && boothV(n) + bayL <= stageV - 0.6f)
+            ++n;
+        return n;
+    }
+};
+
+PrismPlan prismPlan(float siteW, float siteD)
+{
+    PrismPlan p;
+    p.W = std::min(siteW, 34.0f);
+    p.D = std::min(siteD, 40.0f);
+    const float W = p.W, D = p.D;
+    p.stageV = D - 7.6f;
+    p.doorU = W * 0.5f - 3.2f;
+    p.corrU0 = W * 0.5f - 1.2f;
+    p.corrU1 = W * 0.5f + 1.2f;
+    p.boothU = W - 3.4f;
+    p.floorU0 = p.barU + 2.2f;
+    p.floorU1 = p.boothU - 2.0f;
+    p.floorV0 = p.mezzV + 2.0f;
+    p.floorV1 = p.stageV - 0.8f;
+    return p;
+}
+
+void designPrism(Designer& g, const Finishes& f, uint64_t seed)
+{
+    const PrismPlan p = prismPlan(g.W, g.D);
+    const float W = p.W, D = p.D, t = p.t, H = p.H;
+    Random rng(seed);
+    const Style blackBrick = tinted(f.brick, {0.16f, 0.15f, 0.17f});
+    const Style matteBlack{-1, {0.025f, 0.025f, 0.03f}, Material::Interior};
+    const Style velvet{-1, {0.12f, 0.02f, 0.1f}, Material::Interior};
+    const Style quilt{-1, {0.2f, 0.04f, 0.18f}, Material::Interior};
+    const Style curtain{-1, {0.28f, 0.03f, 0.06f}, Material::Interior};
+    const Style floorBlack = tinted(f.garageFloor, {0.18f, 0.17f, 0.19f});
+    const Style chrome = f.chrome;
+    auto glow = [](glm::vec3 c) { return Style{-1, c, Material::Emissive}; };
+    // The prism's spectrum, red to violet (the club's own colours).
+    const glm::vec3 spectrum[7] = {{1.0f, 0.08f, 0.12f}, {1.0f, 0.42f, 0.04f}, {1.0f, 0.86f, 0.1f}, {0.15f, 1.0f, 0.3f},
+                                   {0.1f, 0.75f, 1.0f},  {0.25f, 0.2f, 1.0f},  {0.75f, 0.15f, 1.0f}};
+
+    // --- Outside: black-painted brick two storeys tall, no windows, the name over the doors.
+    g.wall(g.shell, true, 0.0f, t, 0.0f, W, 0.0f, p.top, {{p.doorU, p.doorU + p.doorW, 0.0f, 2.6f}}, blackBrick, matteBlack);
+    g.wall(g.shell, false, 0.0f, t, t, D, 0.0f, p.top, {}, blackBrick, matteBlack);
+    g.wall(g.shell, false, W - t, W, t, D, 0.0f, p.top, {}, matteBlack, blackBrick);
+    g.wall(g.shell, true, D - t, D, t, W - t, 0.0f, p.top, {{W - 3.2f, W - 2.0f, 0.0f, 2.2f}}, matteBlack, blackBrick);
+    flatRoof(g, 0.0f, W, 0.0f, D, p.top, 0.9f, blackBrick, f);
+    // The spectrum: seven lit bars up the front either side of the doors, like light through a prism.
+    for (int side = 0; side < 2; ++side)
+        for (int k = 0; k < 7; ++k) {
+            const float u = side == 0 ? 1.0f + float(k) * 0.55f : W - 1.0f - float(6 - k) * 0.55f - 0.22f;
+            g.box(g.shell, u, u + 0.22f, -0.12f, 0.0f, 0.6f + float(k) * 0.35f, p.top - 0.4f, glow(spectrum[k] * 1.3f));
+        }
+    // The name on a black band over the canopy.
+    if (const SignRef* sign = signNamed("PRISM")) {
+        const float sw = std::min(W - 10.0f, 13.0f), su = std::clamp(p.doorU + p.doorW * 0.5f, 5.0f + sw * 0.5f, W - 5.0f - sw * 0.5f);
+        g.box(g.shell, su - sw * 0.5f - 0.3f, su + sw * 0.5f + 0.3f, -0.3f, 0.0f, 4.1f, 7.1f, {-1, {0.02f, 0.02f, 0.03f}, Material::Plain});
+        g.box(g.shell, su - sw * 0.5f - 0.3f, su + sw * 0.5f + 0.3f, -0.34f, -0.3f, 4.1f, 4.16f, glow({1.6f, 0.15f, 1.3f}));
+        g.box(g.shell, su - sw * 0.5f - 0.3f, su + sw * 0.5f + 0.3f, -0.34f, -0.3f, 7.04f, 7.1f, glow({0.3f, 0.2f, 1.6f}));
+        wallSign(g.shell, g.P(su, -0.31f, 5.6f), g.dir(0, -1), 2.6f, *sign, sw);
+    }
+    // The canopy over the line: black, lit magenta underneath, on two chrome posts at the kerb side.
+    const float cu0 = p.doorU - 1.6f, cu1 = p.doorU + p.doorW + 6.5f;
+    g.box(g.shell, cu0, cu1, -2.2f, 0.0f, 3.2f, 3.55f, {-1, {0.02f, 0.02f, 0.025f}, Material::Plain});
+    g.box(g.shell, cu0 + 0.1f, cu1 - 0.1f, -2.1f, -0.1f, 3.18f, 3.2f, glow({1.4f, 0.12f, 1.1f}));
+    for (float u = cu0 + 0.6f; u < cu1 - 0.4f; u += 0.55f) // a row of bulbs round the edge
+        g.box(g.shell, u - 0.04f, u + 0.04f, -2.24f, -2.16f, 3.12f, 3.2f, glow({2.6f, 2.2f, 1.6f}));
+    // The rope line along the wall: chrome posts, red velvet rope.
+    for (int k = 0; k < 6; ++k) {
+        const float u = p.doorU + p.doorW + 0.8f + float(k) * 1.15f;
+        g.box(g.shell, u - 0.03f, u + 0.03f, -1.3f, -1.24f, 0.0f, 0.95f, chrome);
+        g.box(g.shell, u - 0.07f, u + 0.07f, -1.34f, -1.2f, 0.95f, 1.02f, chrome);
+        g.box(g.shell, u - 0.12f, u + 0.12f, -1.39f, -1.15f, 0.0f, 0.03f, chrome);
+        if (k < 5)
+            g.box(g.shell, u + 0.07f, u + 1.08f, -1.29f, -1.25f, 0.86f, 0.9f, {-1, {0.45f, 0.02f, 0.05f}, Material::Plain});
+    }
+    g.door(true, p.doorU, t * 0.5f, 0.0f, p.doorW * 0.5f, 2.55f, -1.0f, DoorSpec::Lock::Never, matteBlack);
+    g.door(true, p.doorU + p.doorW * 0.5f, t * 0.5f, 0.0f, p.doorW * 0.5f, 2.55f, -1.0f, DoorSpec::Lock::Never, matteBlack, false, true);
+
+    // --- The lobby: black walls, a lit host desk, the coat check, a low ceiling (the VIP floor above).
+    g.floor(g.shell, t, W - t, t, p.hallV, 0.02f, floorBlack);
+    g.ceiling(g.shell, t, W - t, t, p.mezzV, p.mezzY - 0.2f, matteBlack);
+    g.box(g.shell, t, W - t, t, p.mezzV, p.mezzY - 0.2f, p.mezzY, matteBlack); // the slab (the VIP floor)
+    g.wall(g.shell, true, p.lobbyV, p.lobbyV + 0.2f, t, W - t, 0.0f, p.mezzY - 0.2f, {{p.corrU0, p.corrU1, 0.0f, 2.8f}}, matteBlack, matteBlack, false);
+    g.room(t, W - t, t, p.lobbyV, 0.0f, p.mezzY - 0.2f);
+    // Host desk by the door: a lit white front, a scanner, a tablet.
+    const float hu = p.doorU + p.doorW + 1.2f, hv = 2.6f;
+    g.box(g.inner, hu, hu + 2.2f, hv, hv + 0.6f, 0.0f, 1.05f, {-1, {0.9f, 0.9f, 0.95f}, Material::Interior});
+    g.box(g.inner, hu, hu + 2.2f, hv - 0.02f, hv, 0.05f, 1.0f, glow({1.2f, 1.1f, 1.6f}));
+    g.box(g.inner, hu - 0.05f, hu + 2.25f, hv - 0.05f, hv + 0.65f, 1.05f, 1.09f, matteBlack);
+    g.box(g.inner, hu + 0.4f, hu + 0.62f, hv + 0.2f, hv + 0.36f, 1.09f, 1.3f, f.blackMetal); // ID scanner
+    g.box(g.inner, hu + 0.42f, hu + 0.6f, hv + 0.19f, hv + 0.2f, 1.14f, 1.26f, glow({0.2f, 1.2f, 0.4f}));
+    g.box(g.inner, hu + 1.3f, hu + 1.6f, hv + 0.25f, hv + 0.45f, 1.09f, 1.11f, glow({0.6f, 0.7f, 1.0f}));
+    g.staff(hu + 1.1f, hv + 1.2f, 0.0f, 0, -1, 7);
+    g.staff(p.corrU0 - 0.6f, p.lobbyV - 0.7f, 0.0f, 0, -1, 10); // security at the corridor
+    // Coat check: a half door counter in the far corner, coats on a rail behind.
+    const float cu = t + 0.3f;
+    g.box(g.inner, cu, cu + 3.0f, p.lobbyV - 1.6f, p.lobbyV - 1.0f, 0.0f, 1.1f, quilt);
+    g.box(g.inner, cu, cu + 3.0f, p.lobbyV - 1.65f, p.lobbyV - 0.95f, 1.1f, 1.14f, matteBlack);
+    g.box(g.inner, cu, cu + 3.0f, p.lobbyV - 0.5f, p.lobbyV - 0.46f, 1.75f, 1.78f, chrome);
+    for (int k = 0; k < 9; ++k) {
+        const float u = cu + 0.2f + float(k) * 0.3f;
+        const glm::vec3 c = k % 3 == 0 ? glm::vec3(0.05f) : k % 3 == 1 ? glm::vec3(0.25f, 0.18f, 0.12f) : glm::vec3(0.12f, 0.14f, 0.2f);
+        g.box(g.inner, u, u + 0.2f, p.lobbyV - 0.7f, p.lobbyV - 0.3f, 0.75f, 1.75f, {-1, c, Material::Interior});
+    }
+    g.staff(cu + 1.5f, p.lobbyV - 0.6f, 0.0f, 0, -1, 4);
+    g.light((t + W) * 0.5f, 2.0f, p.mezzY - 0.2f, 3.0f, 0.12f);
+
+    // --- The corridor: dark, a thin line of light along the floor each side, the bass ahead.
+    g.floor(g.shell, p.corrU0, p.corrU1, p.lobbyV, p.hallV, 0.02f, floorBlack);
+    g.wall(g.shell, false, p.corrU0 - 0.2f, p.corrU0, p.lobbyV + 0.2f, p.hallV, 0.0f, p.mezzY - 0.2f, {}, matteBlack, matteBlack);
+    g.wall(g.shell, false, p.corrU1, p.corrU1 + 0.2f, p.lobbyV + 0.2f, p.hallV, 0.0f, p.mezzY - 0.2f, {}, matteBlack, matteBlack);
+    g.box(g.inner, p.corrU0, p.corrU0 + 0.04f, p.lobbyV + 0.2f, p.hallV, 0.02f, 0.06f, glow({0.6f, 0.1f, 1.4f}));
+    g.box(g.inner, p.corrU1 - 0.04f, p.corrU1, p.lobbyV + 0.2f, p.hallV, 0.02f, 0.06f, glow({0.6f, 0.1f, 1.4f}));
+    // The hall's front wall either side of the corridor (under the mezzanine).
+    g.wall(g.shell, true, p.hallV - 0.2f, p.hallV, t, p.corrU0 - 0.2f, 0.0f, p.mezzY - 0.2f, {}, matteBlack, matteBlack, false);
+    g.wall(g.shell, true, p.hallV - 0.2f, p.hallV, p.corrU1 + 0.2f, W - t, 0.0f, p.mezzY - 0.2f, {}, matteBlack, matteBlack, false);
+
+    // --- The hall.
+    g.floor(g.shell, t, W - t, p.hallV, D - t, 0.02f, floorBlack);
+    g.ceiling(g.shell, t, W - t, p.mezzV, D - t, H, matteBlack);
+    g.ceiling(g.shell, t, W - t, t, p.mezzV, H, matteBlack);
+    g.room(t, W - t, p.hallV, D - t, 0.0f, H);
+    // The dance floor: a slightly raised black platform (the lit tiles are the crowds' to draw on it).
+    g.box(g.shell, p.floorU0, p.floorU1, p.floorV0, p.floorV1, 0.0f, 0.06f, {-1, {0.03f, 0.03f, 0.035f}, Material::Interior});
+    g.box(g.inner, p.floorU0 - 0.05f, p.floorU1 + 0.05f, p.floorV0 - 0.05f, p.floorV0, 0.0f, 0.07f, chrome);
+
+    // The stage across the back, the DJ booth on it, the LED wall's black frame behind.
+    const float su0 = W * 0.18f, su1 = W * 0.82f;
+    g.box(g.shell, su0, su1, p.stageV, D - t, 0.0f, p.stageY, matteBlack);
+    g.box(g.inner, su0, su1, p.stageV - 0.03f, p.stageV, 0.05f, 0.12f, glow({1.5f, 0.2f, 1.2f}));
+    steps(g, g.shell, su1 - 1.4f, su1 - 0.4f, p.stageV - 1.4f, p.stageV, 0.0f, p.stageY, 5, matteBlack);
+    const float bu = W * 0.5f, bv = p.stageV + 2.4f;
+    g.box(g.inner, bu - 1.6f, bu + 1.6f, bv - 0.4f, bv + 0.4f, p.stageY, p.stageY + 1.05f, matteBlack);
+    g.box(g.inner, bu - 1.6f, bu + 1.6f, bv - 0.42f, bv - 0.4f, p.stageY + 0.1f, p.stageY + 0.95f, glow({0.08f, 0.14f, 0.45f}));
+    for (int k = 0; k < 4; ++k) // decks and the mixer
+        g.box(g.inner, bu - 1.3f + float(k) * 0.66f, bu - 0.82f + float(k) * 0.66f, bv - 0.25f, bv + 0.25f, p.stageY + 1.05f,
+              p.stageY + 1.12f, k == 1 || k == 2 ? f.blackMetal : tinted(f.steel, {0.3f, 0.3f, 0.32f}));
+    g.box(g.inner, bu - 0.2f, bu + 0.2f, bv - 0.1f, bv + 0.1f, p.stageY + 1.12f, p.stageY + 1.14f, glow({1.4f, 0.3f, 0.2f}));
+    g.staff(bu, bv + 0.9f, p.stageY, 0, -1, 15); // the DJ
+    g.box(g.inner, W * 0.2f, W * 0.8f, D - t - 0.15f, D - t, p.stageY + 0.2f, p.stageY + 5.6f, f.blackMetal);
+    // Speaker stacks either side of the stage, line arrays flown off the truss.
+    for (int side = 0; side < 2; ++side) {
+        const float u0 = side == 0 ? su0 - 1.6f : su1 + 0.2f;
+        g.box(g.inner, u0, u0 + 1.4f, p.stageV - 0.4f, p.stageV + 0.8f, 0.0f, 1.9f, matteBlack);
+        g.box(g.inner, u0 + 0.1f, u0 + 1.3f, p.stageV - 0.42f, p.stageV - 0.4f, 0.15f, 1.75f, {-1, {0.08f, 0.08f, 0.09f}, Material::Plain});
+        for (int k = 0; k < 6; ++k)
+            g.box(g.inner, u0 + 0.15f, u0 + 1.25f, p.stageV - 0.9f + float(k) * 0.03f, p.stageV - 0.3f + float(k) * 0.03f,
+                  6.2f - float(k) * 0.36f, 6.5f - float(k) * 0.36f, matteBlack);
+    }
+    // The truss: a black square frame over the floor, two chains to the ceiling at each corner.
+    const float tr = p.mezzY + 3.0f;
+    auto beam = [&](float u0, float u1, float v0, float v1) { g.box(g.inner, u0, u1, v0, v1, tr - 0.15f, tr + 0.15f, f.blackMetal); };
+    beam(p.floorU0, p.floorU1, p.floorV0, p.floorV0 + 0.3f);
+    beam(p.floorU0, p.floorU1, p.floorV1 - 0.3f, p.floorV1);
+    beam(p.floorU0, p.floorU0 + 0.3f, p.floorV0, p.floorV1);
+    beam(p.floorU1 - 0.3f, p.floorU1, p.floorV0, p.floorV1);
+    beam(p.floorU0, p.floorU1, (p.floorV0 + p.floorV1) * 0.5f - 0.15f, (p.floorV0 + p.floorV1) * 0.5f + 0.15f);
+    for (float cu2 : {p.floorU0 + 0.15f, p.floorU1 - 0.15f})
+        for (float cv : {p.floorV0 + 0.15f, p.floorV1 - 0.15f})
+            g.box(g.inner, cu2 - 0.02f, cu2 + 0.02f, cv - 0.02f, cv + 0.02f, tr + 0.15f, H, chrome);
+    // A mirror ball over the middle.
+    {
+        const float mu = (p.floorU0 + p.floorU1) * 0.5f, mv = (p.floorV0 + p.floorV1) * 0.5f;
+        g.box(g.inner, mu - 0.01f, mu + 0.01f, mv - 0.01f, mv + 0.01f, tr - 0.9f, tr - 0.15f, chrome);
+        g.box(g.inner, mu - 0.28f, mu + 0.28f, mv - 0.28f, mv + 0.28f, tr - 1.46f, tr - 0.9f, as(chrome, Material::Metal));
+    }
+
+    // --- The bar down the left wall: back bar of lit shelves and bottles, an underlit quilted counter.
+    const float bv0 = p.mezzV + 1.2f, bv1 = p.stageV - 1.6f;
+    const float cIn = t + 1.25f, cOut = p.barU - 0.35f; // the counter (0.75 deep)
+    g.box(g.inner, t, t + 0.42f, bv0, bv1, 0.0f, 0.95f, matteBlack);                 // back bar cabinet
+    g.box(g.inner, t, t + 0.45f, bv0, bv1, 0.95f, 0.99f, f.granite);
+    for (int shelf = 0; shelf < 3; ++shelf) {
+        const float y = 1.35f + float(shelf) * 0.48f;
+        g.box(g.inner, t, t + 0.3f, bv0, bv1, y - 0.03f, y, as(tinted(f.white, {1.0f, 1.0f, 1.0f}), Material::Glass));
+        g.box(g.inner, t, t + 0.02f, bv0, bv1, y, y + 0.44f, glow(spectrum[(shelf * 3 + 1) % 7] * 0.9f)); // backlight
+        for (float v = bv0 + 0.12f; v < bv1 - 0.1f; v += rng.range(0.09f, 0.16f)) {
+            const float h = rng.range(0.24f, 0.34f);
+            static const glm::vec3 bottles[] = {{0.35f, 0.22f, 0.08f}, {0.1f, 0.3f, 0.12f}, {0.75f, 0.75f, 0.8f}, {0.5f, 0.3f, 0.05f},
+                                                {0.15f, 0.15f, 0.4f}, {0.6f, 0.08f, 0.08f}};
+            const glm::vec3 c = bottles[rng.range(0, 5)];
+            g.box(g.inner, t + 0.08f, t + 0.16f, v - 0.035f, v + 0.035f, y, y + h * 0.7f, {-1, c, Material::Interior});
+            g.box(g.inner, t + 0.105f, t + 0.135f, v - 0.012f, v + 0.012f, y + h * 0.7f, y + h, {-1, c, Material::Interior});
+        }
+    }
+    g.box(g.inner, cIn, cOut, bv0, bv1, 0.0f, 1.08f, matteBlack);                     // counter body
+    for (float y = 0.12f; y < 1.0f; y += 0.22f)                                       // the quilted front
+        for (float v = bv0 + 0.05f; v < bv1 - 0.2f; v += 0.22f)
+            g.box(g.inner, cOut, cOut + 0.05f, v, v + 0.2f, y, y + 0.2f, quilt);
+    g.box(g.inner, cOut + 0.02f, cOut + 0.06f, bv0, bv1, 0.04f, 0.1f, glow({1.2f, 0.25f, 1.6f}));   // the underlight
+    g.box(g.inner, cIn - 0.05f, cOut + 0.18f, bv0 - 0.05f, bv1 + 0.05f, 1.08f, 1.13f, f.marble);   // the top
+    g.box(g.inner, cOut + 0.12f, cOut + 0.16f, bv0, bv1, 1.02f, 1.06f, glow({1.0f, 0.95f, 1.3f})); // under the lip
+    g.box(g.inner, cOut + 0.15f, cOut + 0.2f, bv0, bv1, 0.32f, 0.36f, chrome);                       // foot rail
+    for (float v = bv0 + 0.6f; v < bv1 - 0.4f; v += 0.95f)
+        g.fit(FurnitureId::BarStool, cOut + 0.6f, v, 0.0f, -1, 0);
+    for (int k = 0; k < 3; ++k)
+        g.staff(t + 0.85f, bv0 + (bv1 - bv0) * (float(k) + 0.5f) / 3.0f, 0.0f, 1, 0, 2 + k * 5);
+    for (int k = 0; k < 4; ++k)
+        g.hang(FurnitureId::PendantLamp, cOut - 0.2f, bv0 + (bv1 - bv0) * (float(k) + 0.5f) / 4.0f, H, 3.4f);
+
+    // --- Booths down the right wall, each in its own curtained bay: a U of velvet bench round a marble table.
+    for (int k = 0; k < p.booths(); ++k) {
+        const float v0 = p.boothV(k), v1 = v0 + p.bayL;
+        const float bk = W - t - 0.95f;                                                              // the back bench's front
+        g.box(g.inner, bk, W - t - 0.35f, v0 + 0.1f, v1 - 0.1f, 0.0f, 0.45f, velvet);                  // back bench
+        g.box(g.inner, W - t - 0.35f, W - t, v0 + 0.1f, v1 - 0.1f, 0.0f, 1.2f, quilt);                 // its quilted back
+        g.box(g.inner, p.boothU + 0.6f, bk, v0 + 0.1f, v0 + 0.75f, 0.0f, 0.45f, velvet);               // side benches
+        g.box(g.inner, p.boothU + 0.6f, bk, v1 - 0.75f, v1 - 0.1f, 0.0f, 0.45f, velvet);
+        g.box(g.inner, p.boothU + 0.6f, W - t, v0 + 0.08f, v0 + 0.22f, 0.45f, 1.2f, quilt);            // side backs
+        g.box(g.inner, p.boothU + 0.6f, W - t, v1 - 0.22f, v1 - 0.08f, 0.45f, 1.2f, quilt);
+        g.box(g.inner, p.boothU + 1.45f, bk - 0.25f, v0 + 1.0f, v1 - 1.0f, 0.0f, 0.62f, matteBlack);   // table base
+        g.box(g.inner, p.boothU + 1.35f, bk - 0.15f, v0 + 0.95f, v1 - 0.95f, 0.62f, 0.67f, f.marble);  // table top
+        g.box(g.inner, p.boothU + 1.9f, p.boothU + 2.0f, v0 + 1.45f, v0 + 1.55f, 0.67f, 0.8f, glow({1.6f, 1.0f, 0.4f})); // candle lamp
+        g.box(g.inner, p.boothU + 0.3f, W - t, v0, v0 + 0.08f, 0.0f, 2.8f, matteBlack);                // divider
+        // The curtain, tied back each side: a heavy fall of red velvet.
+        g.box(g.inner, p.boothU + 0.32f, p.boothU + 0.4f, v0 + 0.08f, v0 + 0.7f, 0.0f, 2.75f, curtain);
+        g.box(g.inner, p.boothU + 0.3f, p.boothU + 0.42f, v1 - 0.5f, v1 - 0.08f, 0.0f, 2.75f, curtain);
+        g.box(g.inner, p.boothU + 0.28f, p.boothU + 0.44f, v0, v1, 2.75f, 2.85f, chrome); // the rail
+    }
+
+    // --- The VIP mezzanine over the front: sofas, low tables, a glass rail over the hall.
+    g.floor(g.shell, t, W - t, t, p.mezzV, p.mezzY + 0.01f, {-1, {0.06f, 0.03f, 0.07f}, Material::Interior}); // deep plum carpet
+    g.box(g.shell, t, W - t, p.hallV, p.mezzV, p.mezzY - 0.2f, p.mezzY, matteBlack);
+    for (float u = t + 3.0f; u < W - 1.0f; u += 6.0f) // its columns
+        g.box(g.shell, u - 0.18f, u + 0.18f, p.mezzV - 0.4f, p.mezzV - 0.04f, 0.0f, p.mezzY - 0.2f, f.blackMetal);
+    g.box(g.inner, t, W - t, p.mezzV - 0.06f, p.mezzV, p.mezzY, p.mezzY + 0.06f, chrome);
+    g.box(g.inner, t, W - t, p.mezzV - 0.06f, p.mezzV, p.mezzY + 1.04f, p.mezzY + 1.1f, chrome);
+    g.pane(true, p.mezzV - 0.03f, t, W - t - 1.6f, p.mezzY + 0.06f, p.mezzY + 1.04f, {0.55f, 0.6f, 0.7f});
+    g.box(g.inner, t, W - t, p.mezzV - 0.1f, p.mezzV - 0.06f, p.mezzY - 0.05f, p.mezzY - 0.01f, glow({0.3f, 0.12f, 0.9f}));
+    // Stairs up from the hall along the right wall, its top landing at the rail's gap.
+    steps(g, g.shell, W - t - 1.5f, W - t, p.mezzV + 6.0f, p.mezzV, 0.0f, p.mezzY, 20, matteBlack);
+    g.box(g.inner, W - t - 1.55f, W - t - 1.5f, p.mezzV, p.mezzV + 6.0f, 0.95f, p.mezzY + 1.0f, chrome);
+    g.room(t, W - t, t, p.mezzV, p.mezzY, H);
+    for (int k = 0; k < 4; ++k) {
+        const float u = t + 2.6f + float(k) * ((W - 6.0f) / 4.0f);
+        if (u > W - 4.0f)
+            break;
+        g.fit(FurnitureId::SofaSectional, u, 2.2f, p.mezzY, 0, 1);
+        g.fit(FurnitureId::ModernCoffeeTable, u, 4.2f, p.mezzY, 0, 1);
+        g.box(g.inner, u - 0.12f, u + 0.12f, 4.08f, 4.32f, p.mezzY + 0.42f, p.mezzY + 0.75f, {-1, {0.75f, 0.75f, 0.8f}, Material::Glass}); // a bottle on ice
+    }
+    g.staff(W * 0.5f, 5.8f, p.mezzY, 0, 1, 12); // the VIP host
+    g.light(W * 0.5f, 3.0f, H, 6.0f, 0.1f);
+
+    // Back of house: the fire exit (a green EXIT light over it), locked from outside.
+    g.door(true, W - 3.2f, D - t * 0.5f, 0.0f, 1.2f, 2.15f, 1.0f, DoorSpec::Lock::Always, f.blackMetal);
+    g.box(g.inner, W - 2.95f, W - 2.25f, D - t - 0.08f, D - t, 2.3f, 2.55f, glow({0.15f, 1.8f, 0.4f}));
+
+    g.d.entrance = g.P(p.doorU + p.doorW * 0.5f, -2.6f, 0.0f);
+    g.d.entranceYaw = g.yawFacing(0, 1);
+    g.d.inside = g.P(p.doorU + p.doorW * 0.5f, 1.4f, 0.0f);
+    g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, p.top + 0.9f, blackBrick);
+    for (int k = 0; k < 7; ++k)
+        g.box(g.far, 1.0f + float(k) * 0.55f, 1.22f + float(k) * 0.55f, -0.12f, 0.0f, 0.6f, p.top - 0.4f, glow(spectrum[k] * 1.3f));
+}
+
+
+ClubLayout clubLayout(const World& world, const PlaceSite& site)
+{
+    ClubLayout c;
+    if (!site.valid() || site.id != PlaceId::Prism)
+        return c;
+    PlaceDesign scratch;
+    Designer g(scratch, site, world.settings().kerbHeight);
+    const PrismPlan p = prismPlan(g.W, g.D);
+    c.valid = true;
+    c.floorA = g.P(p.floorU0, p.floorV0, 0.06f);
+    c.floorB = g.P(p.floorU1, p.floorV0, 0.06f);
+    c.floorC = g.P(p.floorU0, p.floorV1, 0.06f);
+    c.dj = g.P(p.W * 0.5f, p.stageV + 3.3f, p.stageY);
+    c.stageFront = g.P(p.W * 0.5f, p.stageV, 0.06f);
+    c.wallA = g.P(p.W * 0.78f, p.D - p.t - 0.18f, p.stageY + 0.3f);
+    c.wallB = g.P(p.W * 0.22f, p.D - p.t - 0.18f, p.stageY + 0.3f);
+    c.wallHeight = 5.1f;
+    c.wallNormal = g.dir(0, -1);
+    c.barA = g.P(p.barU + 0.25f, p.mezzV + 1.6f, 0.0f);
+    c.barB = g.P(p.barU + 0.25f, p.stageV - 2.0f, 0.0f);
+    c.barFacing = g.dir(-1, 0);
+    c.truss = p.mezzY + 3.0f;
+    c.floorY = g.baseY();
+    c.door = g.P(p.doorU + p.doorW * 0.5f, 0.0f, 0.0f);
+    c.out = g.dir(0, -1);
+    c.railA = g.P(p.t + 1.0f, p.mezzV - 0.45f, p.mezzY);
+    c.railB = g.P(p.W - p.t - 2.4f, p.mezzV - 0.45f, p.mezzY);
+    c.railFacing = g.dir(0, 1);
+    c.mirrorBall = g.P((p.floorU0 + p.floorU1) * 0.5f, (p.floorV0 + p.floorV1) * 0.5f, p.mezzY + 3.0f - 1.18f);
+    for (int k = 0; k < p.booths(); ++k) {
+        const float v0 = p.boothV(k), v1 = v0 + p.bayL, bk = p.W - p.t - 0.95f;
+        const glm::vec3 feet[] = {g.P(bk - 0.15f, v0 + 1.1f, 0.0f), g.P(bk - 0.15f, v1 - 1.1f, 0.0f),
+                                  g.P(p.boothU + 1.2f, v0 + 0.6f, 0.0f), g.P(bk - 0.6f, v0 + 0.6f, 0.0f),
+                                  g.P(p.boothU + 1.2f, v1 - 0.6f, 0.0f), g.P(bk - 0.6f, v1 - 0.6f, 0.0f)};
+        const float yaws[] = {g.yawFacing(-1, 0), g.yawFacing(-1, 0), g.yawFacing(0, 1), g.yawFacing(0, 1), g.yawFacing(0, -1), g.yawFacing(0, -1)};
+        for (int i = 0; i < 6; ++i)
+            c.seats.push_back(glm::vec4(feet[i], yaws[i]));
+    }
+    c.room.include(g.P(p.t, p.hallV, 0.0f));
+    c.room.include(g.P(p.W - p.t, p.D - p.t, p.H));
+    return c;
+}
+
+
 void registerPlaceSurfaces(redline::TextureLibrary& lib)
 {
     auto add = [&](const char* name, float tileMetres, glm::vec3 flat, float flatRough) {
@@ -1792,6 +2123,7 @@ PlaceDesign designPlace(const World& world, const PlaceSite& site)
     case PlaceId::MillAveTwoFlat: designTwoFlat(g, f, seed); break;
     case PlaceId::LorranceBungalow: designBungalow(g, f, seed); break;
     case PlaceId::PoliceHQ: designPoliceHQ(g, f, seed); break;
+    case PlaceId::Prism: designPrism(g, f, seed); break;
     default: break;
     }
     d.shell = std::move(g.shell.data());

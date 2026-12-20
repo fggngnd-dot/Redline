@@ -18,9 +18,11 @@
 #include "Pedestrians.h"
 #include "Simulation.h"
 #include "World.h"
+#include "crowds/Club.h"
 #include "crowds/Crowds.h"
 #include "crowds/Nightlife.h"
 #include "life/Life.h"
+#include "places/PlaceDesign.h"
 
 #include <algorithm>
 #include <chrono>
@@ -37,6 +39,8 @@ using namespace sandbox::crowds;
 namespace {
 
 int g_failures = 0;
+
+glm::vec2 flat2(const glm::vec3& p) { return {p.x, p.z}; }
 
 void check(bool ok, const std::string& what, double value)
 {
@@ -266,6 +270,93 @@ int main()
         const NightVenue* tavern = firstOf(night, NightVenue::Kind::Tavern, true, false);
         const Street t = outside(world, tavern->name, 3.0 * 24.0 + 1.96, 45.0f, 2.02f);
         check(t.spilled >= 3, "at 2 AM the tavern empties onto the sidewalk", t.spilled);
+    }
+
+
+    std::printf("Inside Prism (C2b):\n");
+    {
+        const NightVenue* prism = byName(night, "Prism");
+        check(prism && prism->place == PlaceId::Prism, "Prism is the hand-built club", prism ? double(int(prism->place)) : -1.0);
+        if (prism) {
+            const ClubLayout L = clubLayout(*world, world->placeSite(PlaceId::Prism));
+            check(L.valid && glm::length(flat2(L.door) - flat2(prism->door)) < 0.5f, "its street line forms at the building's own door",
+                  L.valid ? glm::length(flat2(L.door) - flat2(prism->door)) : -1.0f);
+        }
+        Simulation sim(world);
+        const double clock = 5.0 * 24.0 + 24.5; // Saturday night, 12:30 AM (Sunday)
+        sim.body().setClock(clock);
+        sim.pedestrians().hour = float(std::fmod(clock, 24.0));
+        Clubs& clubs = sim.crowds().clubs();
+        check(clubs.floors().size() == 1, "one club with a dance floor", double(clubs.floors().size()));
+        if (!clubs.floors().empty()) {
+            const ClubFloor& c = clubs.floors()[0];
+            std::printf("    spots: %u on the floor, %u at the bar, %u in the booths, %u on the VIP rail\n", c.spots[0], c.spots[1], c.spots[2],
+                        c.spots[3]);
+            check(c.spots[0] >= 150 && c.spots[0] <= 600, "a floor for a big club's crowd (150-300 at 2-3 a square metre)", c.spots[0]);
+            check(c.spots[1] >= 12 && c.spots[2] >= 12 && c.spots[3] >= 10, "the bar, booths and VIP rail have room", c.spots[1] + c.spots[2] + c.spots[3]);
+            // Inside, on the floor, as full as Saturday makes it.
+            const glm::vec3 inHall = c.layout.floorA + (c.layout.floorB - c.layout.floorA) * 0.5f + (c.layout.floorC - c.layout.floorA) * 0.08f;
+            sim.player().teleport(inHall + glm::vec3(0.0f, 0.05f, 0.0f), 0.0f);
+            SimInput idle;
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 120; ++i)
+                sim.update(idle, Simulation::kStep);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 120.0;
+            Clubs::Stats st = clubs.stats();
+            std::printf("    Saturday 12:30 AM: night crowd %.2f, room %.2f full: %d people, %d dancing; %s at %.0f BPM; %.2f ms a step\n",
+                        double(sim.crowds().nightlife().venues()[size_t(c.night)].crowd), double(c.fill), st.people, st.dancing,
+                        setPartName(c.part), double(c.bpm), ms);
+            check(st.people >= 150, "a packed Saturday floor", st.people);
+            check(st.dancing >= 100, "most of them dancing", st.dancing);
+            check(std::abs(c.crowd.danceRate - c.bpm / 120.0f) < 0.01f, "the dancers' loops run at the DJ's tempo", c.crowd.danceRate);
+            // The drop: hands go up.
+            clubs.cue(SetPart::Drop);
+            for (int i = 0; i < 30; ++i)
+                sim.update(idle, Simulation::kStep);
+            st = clubs.stats();
+            check(c.part == SetPart::Drop, "the DJ drops it", int(c.part));
+            check(st.armsUp >= st.people / 3, "hands up on the drop", st.armsUp);
+            clubs.cue(SetPart::Breakdown);
+            for (int i = 0; i < 30; ++i)
+                sim.update(idle, Simulation::kStep);
+            check(c.part == SetPart::Breakdown && c.energy < 0.8f, "the breakdown hushes the room", c.energy);
+            // Teo walks into the crowd: the dancers in his way step aside.
+            int closest = -1;
+            float best = 1e9f;
+            for (const Fan& f : c.crowd.fans)
+                if (c.kinds[f.seat] == ClubSpot::Floor) {
+                    const float d = glm::length(c.home[f.seat] - (inHall + (c.layout.floorC - c.layout.floorA) * 0.3f));
+                    if (d < best) {
+                        best = d;
+                        closest = int(f.seat);
+                    }
+                }
+            if (closest >= 0) {
+                const glm::vec3 at = c.home[size_t(closest)] + glm::vec3(0.0f, 0.05f, 0.0f);
+                sim.player().teleport(at, 0.0f);
+                for (int i = 0; i < 60; ++i)
+                    sim.update(idle, Simulation::kStep);
+                const glm::vec3 teo = sim.player().feet();
+                float nearest = 1e9f;
+                for (const Fan& f : c.crowd.fans)
+                    if (c.kinds[f.seat] != ClubSpot::Booth)
+                        nearest = std::min(nearest, glm::length(glm::vec2(c.crowd.seats[f.seat].feet.x - teo.x, c.crowd.seats[f.seat].feet.z - teo.z)));
+                check(nearest > clubs.shoveRadius * 0.75f, "they make room for Teo", nearest);
+            }
+            // The radio's song drives the clock.
+            clubs.follow("Prism", 124.0f, 30.0f, 180.0f);
+            sim.update(idle, Simulation::kStep);
+            check(std::abs(c.bpm - 124.0f) < 0.01f && std::abs(c.beats - 62.0f) < 1.0f, "the lights follow the song really playing", c.beats);
+            check(ms < 30.0, "a full club costs little (ms a step, all systems)", ms);
+        }
+        // Monday: dark.
+        Simulation mon(world);
+        mon.body().setClock(0.0 * 24.0 + 23.5);
+        mon.pedestrians().hour = 23.5f;
+        SimInput idle;
+        for (int i = 0; i < 20; ++i)
+            mon.update(idle, Simulation::kStep);
+        check(mon.crowds().clubs().stats().people == 0, "Monday night the club is dark", mon.crowds().clubs().stats().people);
     }
 
     std::printf(g_failures ? "\nFAILED: %d check(s) failed\n" : "\nPASSED: %d check(s) failed\n", g_failures);

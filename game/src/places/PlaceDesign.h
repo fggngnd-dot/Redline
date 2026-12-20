@@ -103,6 +103,31 @@ struct PlaceDesign {
     glm::vec3 inside{0.0f};    // just inside the front door
 };
 
+// Prism's room, in the world (for the crowds: where the dancers go, the DJ, the
+// LED wall and the light rig; crowds/Club.h). Worked out from the plot alone,
+// with no art or furniture loaded.
+struct ClubLayout {
+    bool valid = false;
+    glm::vec3 floorA{0.0f}, floorB{0.0f}, floorC{0.0f}; // dance floor corners: A, A + along, A + across (on the floor)
+    glm::vec3 dj{0.0f};          // where the DJ stands, on the stage
+    glm::vec3 stageFront{0.0f};  // the middle of the stage's front edge, on the dance floor
+    glm::vec3 wallA{0.0f}, wallB{0.0f}; // the LED wall's bottom corners (left, right, seen from the floor)
+    float wallHeight = 5.0f;
+    glm::vec3 wallNormal{0.0f};  // out of the LED wall, toward the floor
+    glm::vec3 barA{0.0f}, barB{0.0f}; // the bar's customer side, along the counter (people stand here)
+    glm::vec3 barFacing{0.0f};   // from the customers toward the counter
+    float truss = 6.6f;          // the light truss's height above the floor
+    float floorY = 0.0f;         // the room's floor (world y)
+    glm::vec3 door{0.0f};        // the street door, on the sidewalk side
+    glm::vec3 out{0.0f};         // from the door toward the street
+    glm::vec3 railA{0.0f}, railB{0.0f}; // the VIP deck's glass rail, where people lean and look down
+    glm::vec3 railFacing{0.0f};  // from the deck out over the hall
+    glm::vec3 mirrorBall{0.0f};
+    std::vector<glm::vec4> seats; // the booths' places: feet (xyz) and which way they face (w, yaw: 0 = +Z)
+    redline::Bounds room;        // the main hall
+};
+ClubLayout clubLayout(const World& world, const PlaceSite& site);
+
 // Adds the photo-scanned floors and finishes the places use (call once at
 // startup, before the texture library is built).
 void registerPlaceSurfaces(redline::TextureLibrary& library);

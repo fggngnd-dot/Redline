@@ -23,6 +23,7 @@
 #include "World.h"
 
 #include <cstdint>
+#include <memory>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <redline/Mesh.h>
@@ -37,6 +38,8 @@ class LifeSystem;
 } // namespace sandbox
 
 namespace sandbox::crowds {
+
+class Clubs;
 
 // A seat: where the fan's feet go (the step in front of it) and which way they face.
 struct Seat {
@@ -133,11 +136,14 @@ struct Venue {
     int waveLaps = 0;
     float waveStarted = 0.0f, nextWaveCheck = 0.0f;
     float stretchUntil = 0.0f;
+    // Clubs (Club.h): the dance loop's speed (1 = as baked; the set's tempo / 120 BPM).
+    float danceRate = 1.0f;
 };
 
 class CrowdSystem {
 public:
     CrowdSystem(const World& world, life::LifeSystem* life);
+    ~CrowdSystem();
 
     // One step: `clockHours` hours since day 1 at midnight (LifeSystem::clock),
     // `dt` real seconds, `viewer` the camera (or Teo): fans react live within
@@ -165,6 +171,9 @@ public:
     {
         m_night.venuesNear(at, radius, out);
     }
+    // Inside the hand-built clubs (Club.h): the dance floors and the DJ's set.
+    Clubs& clubs() { return *m_clubs; }
+    const Clubs& clubs() const { return *m_clubs; }
     // Fans in all venues right now.
     size_t fanCount() const;
 
@@ -179,6 +188,7 @@ private:
     const life::LifeSystem* m_life;
     std::vector<Venue> m_venues;
     Nightlife m_night;
+    std::unique_ptr<Clubs> m_clubs;
     std::vector<CrowdMoment> m_moments;
     float m_time = 0.0f;
     uint32_t m_seed = 0x5EA75u;

@@ -22,6 +22,7 @@ enum class PlaceId : int8_t {
     MillAveTwoFlat, // Mill Ave Two-Flat, 2nd floor, Kowal Park: starter apartment (1 car)
     LorranceBungalow, // Lorrance Ave Bungalow, Kowal Park: brick bungalow, 2-car garage on the drive
     PoliceHQ,       // Shy Town P.D. 1st District, The Ring: the station, and the city's 911 dispatch room
+    Prism,          // Prism, Ivy Heights: the Halsted Strip dance club (crowds/Nightlife.h: lines, dancers, lights)
     Count
 };
 constexpr int kPlaceCount = int(PlaceId::Count);

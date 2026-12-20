@@ -26,6 +26,8 @@
 // The venue list is public for the radio (GameRadio::venueRadios plays each
 // open place's music through its walls) and anything else that needs it.
 
+#include "places/PlaceCatalog.h"
+
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -62,6 +64,7 @@ struct NightVenue {
     bool outdoor = false;   // a beer garden: summer only, outside
     bool lateLicence = false;
     bool street = false;    // has a sidewalk at its door (the life outside is drawn)
+    PlaceId place = PlaceId::None; // a hand-built place (places/PlaceDesign.cpp) it is: its door, its room
     int bx = 0, bz = 0;
 };
 
