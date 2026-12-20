@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <type_traits>
 
 #if defined(REDLINE_HAS_STREAMLINE)
 #include <windows.h>
@@ -19,6 +20,9 @@
 #include <sl.h>
 #include <sl_consts.h>
 #include <sl_dlss.h>
+#include <sl_dlss_g.h>
+#include <sl_pcl.h>
+#include <sl_reflex.h>
 #include <sl_helpers.h>
 #include <sl_security.h>
 #endif
@@ -88,6 +92,33 @@ bool evaluate(const FrameInputs&, std::string& error)
     return false;
 }
 void shutdown() {}
+bool frameGenAvailable() { return false; }
+int frameGenMaxMultiplier() { return 1; }
+const std::string& frameGenStatus()
+{
+    static const std::string s = "not in this build";
+    return s;
+}
+bool reflexAvailable() { return false; }
+HRESULT createCommandQueue(ID3D12Device* device, const D3D12_COMMAND_QUEUE_DESC& desc, ID3D12CommandQueue** queue)
+{
+    return device->CreateCommandQueue(&desc, IID_PPV_ARGS(queue));
+}
+void setFrameGenLoaded(bool) {}
+bool frameGenLoaded() { return false; }
+void beginFrame(int) {}
+void renderStart() {}
+void renderEnd() {}
+void presentStart() {}
+void presentEnd() {}
+bool frameGeneration(const FrameGenInputs&, std::string& error)
+{
+    error = "Frame Generation is not in this build";
+    return false;
+}
+void frameGenOff() {}
+uint32_t framesPresented() { return 0; }
+bool setConstants(const FrameInputs&, std::string&) { return false; }
 
 #else
 
@@ -107,9 +138,15 @@ struct Api {
     PFun_slSetD3DDevice* setD3DDevice = nullptr;
     PFun_slGetFeatureVersion* getFeatureVersion = nullptr;
     PFun_slFreeResources* freeResources = nullptr;
-    // DLSS's own (through slGetFeatureFunction once it is loaded).
+    PFun_slSetFeatureLoaded* setFeatureLoaded = nullptr;
+    // Each feature's own (through slGetFeatureFunction once it is loaded).
     PFun_slDLSSGetOptimalSettings* getOptimalSettings = nullptr;
     PFun_slDLSSSetOptions* setOptions = nullptr;
+    PFun_slDLSSGGetState* fgGetState = nullptr;
+    PFun_slDLSSGSetOptions* fgSetOptions = nullptr;
+    PFun_slReflexSleep* reflexSleep = nullptr;
+    PFun_slReflexSetOptions* reflexSetOptions = nullptr;
+    PFun_slPCLSetMarker* pclSetMarker = nullptr;
 };
 
 struct State {
@@ -118,7 +155,17 @@ struct State {
     bool loaded = false;    // slInit succeeded (slShutdown owed)
     bool available = false; // DLSS runs on this device
     uint32_t frame = 0;     // our own frame count, for slGetNewFrameToken
+    sl::FrameToken* token = nullptr; // this frame's
+    bool frameBegun = false;         // beginFrame() ran and renderStart() hasn't yet
+    bool constantsSet = false;       // setConstants() ran for this token
     std::string lastError;  // logged once each
+    // Frame Generation + Reflex.
+    bool fgSupported = false, fgLoaded = false, reflex = false, pcl = false;
+    int fgMax = 1;            // most frames per rendered frame (2 = 2x)
+    std::string fgStatus = "not checked";
+    int reflexMode = -1;      // last set (0 off, 1 on, 2 boost)
+    int fgLastMode = -1;      // last multiplier set (1 = off) / paused
+    void* proxyDevice = nullptr; // Streamline's proxy of the device (kept for the game's life)
     // Cached optimal render size for the last (mode, output size) asked for.
     int cachedMode = -1;
     uint32_t cachedOutW = 0, cachedOutH = 0, cachedW = 0, cachedH = 0;
@@ -197,6 +244,10 @@ void unload()
         g.api.shutdown();
     g.loaded = false;
     g.available = false;
+    g.fgSupported = false;
+    g.fgLoaded = false;
+    g.reflex = false;
+    g.pcl = false;
     // The DLL stays mapped until the game quits: proxies it made may still be
     // released after this, and unloading under them would crash.
 }
@@ -252,7 +303,8 @@ void start(ID3D12Device* device, IDXGIAdapter1* adapter, std::string& status)
         !proc(a.setConstants, "slSetConstants") || !proc(a.evaluateFeature, "slEvaluateFeature") ||
         !proc(a.upgradeInterface, "slUpgradeInterface") || !proc(a.getFeatureFunction, "slGetFeatureFunction") ||
         !proc(a.getNewFrameToken, "slGetNewFrameToken") || !proc(a.setD3DDevice, "slSetD3DDevice") ||
-        !proc(a.getFeatureVersion, "slGetFeatureVersion") || !proc(a.freeResources, "slFreeResources")) {
+        !proc(a.getFeatureVersion, "slGetFeatureVersion") || !proc(a.freeResources, "slFreeResources") ||
+        !proc(a.setFeatureLoaded, "slSetFeatureLoaded")) {
         status = "sl.interposer.dll is missing functions (wrong version?)";
         return;
     }
@@ -261,7 +313,7 @@ void start(ID3D12Device* device, IDXGIAdapter1* adapter, std::string& status)
     static const wchar_t* pluginPaths[] = {pluginFolder.c_str()};
     static const std::wstring logFolder = folder + L"\\logs";
     CreateDirectoryW(logFolder.c_str(), nullptr);
-    static const sl::Feature features[] = {sl::kFeatureDLSS};
+    static const sl::Feature features[] = {sl::kFeatureDLSS, sl::kFeatureDLSS_G, sl::kFeatureReflex, sl::kFeaturePCL};
 
     sl::Preferences pref{};
     pref.showConsole = false;
@@ -315,6 +367,41 @@ void start(ID3D12Device* device, IDXGIAdapter1* adapter, std::string& status)
         return;
     }
     g.available = true;
+
+    // Reflex + PC latency markers (any GeForce), then Frame Generation (RTX 40/50).
+    auto feature = [&](sl::Feature f, const char* name, auto*& out) {
+        void* p = nullptr;
+        if (a.getFeatureFunction(f, name, p) == sl::Result::eOk && p)
+            out = reinterpret_cast<std::remove_reference_t<decltype(out)>>(p);
+        return out != nullptr;
+    };
+    g.pcl = a.isFeatureSupported(sl::kFeaturePCL, info) == sl::Result::eOk &&
+            feature(sl::kFeaturePCL, "slPCLSetMarker", a.pclSetMarker);
+    g.reflex = g.pcl && a.isFeatureSupported(sl::kFeatureReflex, info) == sl::Result::eOk &&
+               feature(sl::kFeatureReflex, "slReflexSleep", a.reflexSleep) &&
+               feature(sl::kFeatureReflex, "slReflexSetOptions", a.reflexSetOptions);
+    r = a.isFeatureSupported(sl::kFeatureDLSS_G, info);
+    if (r != sl::Result::eOk) {
+        g.fgStatus = resultText(r);
+    } else if (!g.reflex) {
+        g.fgStatus = "needs NVIDIA Reflex, which isn't available";
+    } else if (!feature(sl::kFeatureDLSS_G, "slDLSSGGetState", a.fgGetState) ||
+               !feature(sl::kFeatureDLSS_G, "slDLSSGSetOptions", a.fgSetOptions)) {
+        g.fgStatus = "the Frame Generation plugin is missing functions";
+    } else {
+        sl::DLSSGState st{};
+        g.fgMax = 2;
+        if (a.fgGetState(sl::ViewportHandle(0), st, nullptr) == sl::Result::eOk && st.numFramesToGenerateMax >= 1)
+            g.fgMax = int(std::min<uint32_t>(st.numFramesToGenerateMax, 5u)) + 1;
+        g.fgSupported = true;
+        g.fgStatus = "ready (up to " + std::to_string(g.fgMax) + "x)";
+    }
+    // Loaded only while the player has it on (the renderer reloads it and
+    // remakes the swap chain): loaded, the game draws into Streamline's own
+    // buffers and pays a copy every frame even with it off.
+    a.setFeatureLoaded(sl::kFeatureDLSS_G, false);
+    g.fgLoaded = false;
+
     sl::FeatureVersion v{};
     status = "ready";
     if (a.getFeatureVersion(sl::kFeatureDLSS, v) == sl::Result::eOk)
@@ -368,27 +455,84 @@ bool renderSize(int mode, uint32_t outW, uint32_t outH, uint32_t& w, uint32_t& h
     return true;
 }
 
-bool evaluate(const FrameInputs& in, std::string& error)
+namespace {
+bool failed(const std::string& what, sl::Result r, std::string& error)
 {
-    auto fail = [&](const std::string& what, sl::Result r) {
-        const std::string e = what + ": " + resultText(r);
-        if (e != g.lastError) {
-            log::error("DLSS: " + e);
-            g.lastError = e;
-        }
-        error = e;
-        return false;
-    };
-    if (!g.available)
-        return false;
-    const Api& a = g.api;
+    const std::string e = what + ": " + resultText(r);
+    if (e != g.lastError) {
+        log::error("Streamline: " + e);
+        g.lastError = e;
+    }
+    error = e;
+    return false;
+}
+
+void marker(sl::PCLMarker m)
+{
+    if (g.pcl && g.token)
+        g.api.pclSetMarker(m, *g.token);
+}
+
+// A new frame token (our own frame count, so markers, constants and tags of
+// one frame all match the frame that is presented).
+bool newToken()
+{
     sl::FrameToken* token = nullptr;
     const uint32_t index = g.frame++;
-    sl::Result r = a.getNewFrameToken(token, &index);
-    if (r != sl::Result::eOk || !token)
-        return fail("no frame token", r);
-    const sl::ViewportHandle viewport(0);
+    if (g.api.getNewFrameToken(token, &index) != sl::Result::eOk || !token)
+        return false;
+    g.token = token;
+    g.constantsSet = false;
+    return true;
+}
+} // namespace
 
+void beginFrame(int reflexMode)
+{
+    if (!g.loaded || !newToken())
+        return;
+    g.frameBegun = true;
+    if (g.reflex) {
+        // Frame Generation needs Reflex on; otherwise the player's choice.
+        const int mode = g.fgLoaded ? std::max(reflexMode, 1) : std::clamp(reflexMode, 0, 2);
+        if (mode != g.reflexMode) {
+            sl::ReflexOptions o{};
+            o.mode = mode == 2 ? sl::ReflexMode::eLowLatencyWithBoost : mode == 1 ? sl::ReflexMode::eLowLatency : sl::ReflexMode::eOff;
+            o.frameLimitUs = 0;
+            if (g.api.reflexSetOptions(o) == sl::Result::eOk)
+                g.reflexMode = mode;
+        }
+        // Waits (on the CPU) until the best moment to start this frame: input
+        // is read as late as possible without the GPU waiting.
+        g.api.reflexSleep(*g.token);
+    }
+    marker(sl::PCLMarker::eSimulationStart);
+}
+
+void renderStart()
+{
+    if (!g.loaded)
+        return;
+    if (!g.frameBegun) { // nobody called beginFrame() this frame (tools, tests)
+        if (!newToken())
+            return;
+        marker(sl::PCLMarker::eSimulationStart);
+    }
+    g.frameBegun = false;
+    marker(sl::PCLMarker::eSimulationEnd);
+    marker(sl::PCLMarker::eRenderSubmitStart);
+}
+
+void renderEnd() { marker(sl::PCLMarker::eRenderSubmitEnd); }
+void presentStart() { marker(sl::PCLMarker::ePresentStart); }
+void presentEnd() { marker(sl::PCLMarker::ePresentEnd); }
+
+bool setConstants(const FrameInputs& in, std::string& error)
+{
+    if (!g.available && !g.fgLoaded)
+        return false;
+    if (!g.token && !newToken())
+        return failed("no frame token", sl::Result::eErrorInvalidParameter, error);
     sl::Constants c{};
     copyMatrix(c.cameraViewToClip, in.viewToClip);
     copyMatrix(c.clipToCameraView, glm::inverse(in.viewToClip));
@@ -413,9 +557,21 @@ bool evaluate(const FrameInputs& in, std::string& error)
     c.orthographicProjection = sl::Boolean::eFalse;
     c.motionVectorsDilated = sl::Boolean::eFalse;
     c.motionVectorsJittered = sl::Boolean::eFalse;
-    r = a.setConstants(c, *token, viewport);
+    const sl::Result r = g.api.setConstants(c, *g.token, sl::ViewportHandle(0));
     if (r != sl::Result::eOk)
-        return fail("camera constants", r);
+        return failed("camera constants", r, error);
+    g.constantsSet = true;
+    return true;
+}
+
+bool evaluate(const FrameInputs& in, std::string& error)
+{
+    if (!g.available)
+        return false;
+    if (!g.constantsSet && !setConstants(in, error))
+        return false;
+    const Api& a = g.api;
+    const sl::ViewportHandle viewport(0);
 
     sl::DLSSOptions o{};
     o.mode = slMode(in.mode);
@@ -425,9 +581,9 @@ bool evaluate(const FrameInputs& in, std::string& error)
     o.useAutoExposure = in.exposure.resource ? sl::Boolean::eFalse : sl::Boolean::eTrue;
     // Presets left at default: NVIDIA's current recommended model per mode
     // (transformer K/M/L as of 310.x), updated by the driver over the air.
-    r = a.setOptions(viewport, o);
+    sl::Result r = a.setOptions(viewport, o);
     if (r != sl::Result::eOk)
-        return fail("options", r);
+        return failed("DLSS options", r, error);
 
     sl::Resource color(sl::ResourceType::eTex2d, in.color.resource, uint32_t(in.color.state));
     sl::Resource depth(sl::ResourceType::eTex2d, in.depth.resource, uint32_t(in.depth.state));
@@ -446,16 +602,116 @@ bool evaluate(const FrameInputs& in, std::string& error)
     };
     const uint32_t tagCount = in.exposure.resource ? 5u : 4u;
     auto* cmd = reinterpret_cast<sl::CommandBuffer*>(in.commandList);
-    r = a.setTagForFrame(*token, viewport, tags, tagCount, cmd);
+    r = a.setTagForFrame(*g.token, viewport, tags, tagCount, cmd);
     if (r != sl::Result::eOk)
-        return fail("tagging the images", r);
+        return failed("tagging DLSS's images", r, error);
 
     const sl::BaseStructure* inputs[] = {&viewport};
-    r = a.evaluateFeature(sl::kFeatureDLSS, *token, inputs, 1, cmd);
+    r = a.evaluateFeature(sl::kFeatureDLSS, *g.token, inputs, 1, cmd);
     if (r != sl::Result::eOk)
-        return fail("evaluate", r);
+        return failed("DLSS evaluate", r, error);
     g.lastError.clear();
     return true;
+}
+
+bool frameGenAvailable() { return g.fgSupported; }
+int frameGenMaxMultiplier() { return g.fgSupported ? g.fgMax : 1; }
+const std::string& frameGenStatus() { return g.fgStatus; }
+bool reflexAvailable() { return g.reflex; }
+bool frameGenLoaded() { return g.fgLoaded; }
+
+HRESULT createCommandQueue(ID3D12Device* device, const D3D12_COMMAND_QUEUE_DESC& desc, ID3D12CommandQueue** queue)
+{
+    if (g.loaded && !g.proxyDevice) {
+        // The proxy takes over the reference it is given; kept for the game's life.
+        device->AddRef();
+        void* p = device;
+        if (g.api.upgradeInterface(&p) == sl::Result::eOk && p && p != device)
+            g.proxyDevice = p;
+        else
+            device->Release();
+    }
+    if (g.proxyDevice)
+        return static_cast<ID3D12Device*>(g.proxyDevice)->CreateCommandQueue(&desc, IID_PPV_ARGS(queue));
+    return device->CreateCommandQueue(&desc, IID_PPV_ARGS(queue));
+}
+
+void setFrameGenLoaded(bool loaded)
+{
+    if (!g.fgSupported || loaded == g.fgLoaded)
+        return;
+    if (g.api.setFeatureLoaded(sl::kFeatureDLSS_G, loaded) == sl::Result::eOk) {
+        g.fgLoaded = loaded;
+        g.fgLastMode = -1;
+        log::info(loaded ? "DLSS Frame Generation loaded" : "DLSS Frame Generation unloaded");
+    }
+}
+
+void frameGenOff()
+{
+    if (!g.fgLoaded || g.fgLastMode == 1)
+        return;
+    sl::DLSSGOptions o{};
+    o.mode = sl::DLSSGMode::eOff;
+    o.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;
+    g.api.fgSetOptions(sl::ViewportHandle(0), o);
+    g.fgLastMode = 1;
+}
+
+bool frameGeneration(const FrameGenInputs& in, std::string& error)
+{
+    if (!g.fgLoaded || !g.token)
+        return false;
+    const Api& a = g.api;
+    const sl::ViewportHandle viewport(0);
+    const int multiplier = in.paused ? 1 : std::clamp(in.multiplier, 1, g.fgMax);
+    sl::DLSSGOptions o{};
+    o.mode = multiplier > 1 ? sl::DLSSGMode::eOn : sl::DLSSGMode::eOff;
+    o.numFramesToGenerate = uint32_t(std::max(multiplier - 1, 1));
+    // Off in menus and pauses keeps its memory, so turning it back on doesn't stutter.
+    o.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;
+    o.numBackBuffers = in.backBufferCount;
+    o.mvecDepthWidth = in.depth.width;
+    o.mvecDepthHeight = in.depth.height;
+    o.colorWidth = in.hudless.width;
+    o.colorHeight = in.hudless.height;
+    o.colorBufferFormat = uint32_t(in.backBufferFormat);
+    o.hudLessBufferFormat = uint32_t(in.backBufferFormat);
+    // The HUD and the world are interpolated apart and put back together:
+    // no smeared text or minimap while things move behind them.
+    o.enableUserInterfaceRecomposition = sl::Boolean::eTrue;
+    sl::Result r = a.fgSetOptions(viewport, o);
+    if (r != sl::Result::eOk)
+        return failed("Frame Generation options", r, error);
+    g.fgLastMode = multiplier;
+
+    sl::Resource depth(sl::ResourceType::eTex2d, in.depth.resource, uint32_t(in.depth.state));
+    sl::Resource motion(sl::ResourceType::eTex2d, in.motion.resource, uint32_t(in.motion.state));
+    sl::Resource hudless(sl::ResourceType::eTex2d, in.hudless.resource, uint32_t(in.hudless.state));
+    sl::Resource uiAlpha(sl::ResourceType::eTex2d, in.uiAlpha.resource, uint32_t(in.uiAlpha.state));
+    const sl::Extent renderExtent{0, 0, in.depth.width, in.depth.height};
+    const sl::Extent outExtent{0, 0, in.hudless.width, in.hudless.height};
+    // Valid until Present: the renderer leaves all four alone until then.
+    sl::ResourceTag tags[4] = {
+        sl::ResourceTag(&depth, sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilPresent, &renderExtent),
+        sl::ResourceTag(&motion, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &renderExtent),
+        sl::ResourceTag(&hudless, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent, &outExtent),
+        sl::ResourceTag(&uiAlpha, sl::kBufferTypeUIAlpha, sl::ResourceLifecycle::eValidUntilPresent, &outExtent),
+    };
+    r = a.setTagForFrame(*g.token, viewport, tags, 4, reinterpret_cast<sl::CommandBuffer*>(in.commandList));
+    if (r != sl::Result::eOk)
+        return failed("tagging Frame Generation's images", r, error);
+    return true;
+}
+
+uint32_t framesPresented()
+{
+    if (!g.fgLoaded)
+        return 0;
+    sl::DLSSGState st{};
+    if (g.api.fgGetState(sl::ViewportHandle(0), st, nullptr) != sl::Result::eOk)
+        return 0;
+    return st.numFramesActuallyPresented;
 }
 
 void shutdown()

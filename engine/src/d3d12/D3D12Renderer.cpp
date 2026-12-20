@@ -56,7 +56,7 @@ enum RtvSlot : uint32_t {
     RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_TAA0, RTV_TAA1, RTV_LUMINANCE, RTV_EXPOSURE,
     RTV_MOTION, RTV_CAMERA_FX,
     RTV_PROBE0 = 22, // + face * kProbeMips + mip
-    RTV_DLSS_COLOR = 22 + 6 * Renderer::kProbeMips, RTV_DLSS_MOTION,
+    RTV_DLSS_COLOR = 22 + 6 * Renderer::kProbeMips, RTV_DLSS_MOTION, RTV_UI_ALPHA,
     RTV_COUNT
 };
 enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_PROBE = 5, DSV_COUNT = 8 };
@@ -380,6 +380,7 @@ void queueExtraShaders(ShaderBatch& b, const ShaderSources& src)
 {
     b.add(src.overlay, "OverlayVS", "vs_5_0");
     b.add(src.overlay, "OverlayPS", "ps_5_0");
+    b.add(src.overlay, "OverlayUiPS", "ps_5_0");
 #ifdef REDLINE_HAS_DXC
     b.add(src.rayTracing, "FullscreenVS", "vs_6_5");
     b.add(src.rayTracing, "RtaoPS", "ps_6_5");
@@ -745,6 +746,7 @@ D3D12Renderer::~D3D12Renderer()
         for (Texture& b : m_backBuffers)
             b = {};
         m_swapChain.Reset();
+        m_presentFactory.Reset();
         streamline::shutdown();
     }
     m_retired.clear();
@@ -824,11 +826,19 @@ void D3D12Renderer::createDevice()
         streamline::start(m_device.Get(), m_adapter.Get(), status);
         dlssStatus = status;
         log::info("DLSS: " + status);
+        reflexSupported = streamline::reflexAvailable();
+        frameGenSupported = streamline::frameGenAvailable();
+        frameGenMax = streamline::frameGenMaxMultiplier();
+        frameGenStatus = streamline::frameGenStatus();
+        if (streamline::loaded())
+            log::info(std::string("NVIDIA Reflex: ") + (reflexSupported ? "available" : "not available") +
+                      "; DLSS Frame Generation: " + frameGenStatus);
     }
 
     D3D12_COMMAND_QUEUE_DESC q{};
     q.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    check(m_device->CreateCommandQueue(&q, IID_PPV_ARGS(&m_queue)), "CreateCommandQueue");
+    // Through Streamline when it is loaded: Frame Generation presents from this queue.
+    check(streamline::createCommandQueue(m_device.Get(), q, &m_queue), "CreateCommandQueue");
 
     ComPtr<IDXGIFactory5> factory5;
     if (SUCCEEDED(m_factory.As(&factory5))) {
@@ -838,7 +848,7 @@ void D3D12Renderer::createDevice()
     }
 }
 
-void D3D12Renderer::createSwapChain(Window& window)
+void D3D12Renderer::createSwapChain(const Window& window)
 {
     HWND hwnd = static_cast<HWND>(window.nativeHandle());
     DXGI_SWAP_CHAIN_DESC1 sd{};
@@ -850,19 +860,41 @@ void D3D12Renderer::createSwapChain(Window& window)
     sd.Scaling = DXGI_SCALING_STRETCH;
     sd.Flags = m_tearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     ComPtr<IDXGISwapChain1> sc1;
-    ComPtr<IDXGIFactory2> factory;
-    check(m_factory.As(&factory), "IDXGIFactory2");
-    if (streamline::loaded()) {
-        // Through Streamline's proxy factory, so it sees the swap chain (and
-        // every Present): manual hooking needs that once per frame.
-        // The proxy takes over our reference to the real factory.
-        factory.Attach(streamline::upgradeFactory(factory.Detach()));
+    if (!m_presentFactory) {
+        check(m_factory.As(&m_presentFactory), "IDXGIFactory2");
+        if (streamline::loaded()) {
+            // Through Streamline's proxy factory, so it sees the swap chain (and
+            // every Present): manual hooking needs that once per frame.
+            // The proxy takes over our reference to the real factory.
+            m_presentFactory.Attach(streamline::upgradeFactory(m_presentFactory.Detach()));
+        }
     }
+    ComPtr<IDXGIFactory2>& factory = m_presentFactory;
     check(factory->CreateSwapChainForHwnd(m_queue.Get(), hwnd, &sd, nullptr, nullptr, &sc1), "CreateSwapChainForHwnd");
     dlssSupported = streamline::available();
     check(sc1.As(&m_swapChain), "IDXGISwapChain3");
     m_factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
+}
+
+void D3D12Renderer::remakeSwapChain(bool frameGen)
+{
+    if (!m_window)
+        return;
+    flushUploads();
+    signalAndWait();
+    releaseSizeDependentTargets();
+    m_swapChain.Reset();
+    streamline::setFrameGenLoaded(frameGen);
+    createSwapChain(*m_window);
+    m_displayW = m_displayH = 0; // render() remakes every size-dependent target next
+    m_frameGenCooldown = 2;
+    log::info(frameGen ? "Swap chain remade for DLSS Frame Generation" : "Swap chain remade without Frame Generation");
+}
+
+void D3D12Renderer::beginFrame()
+{
+    streamline::beginFrame(reflexMode);
 }
 
 void D3D12Renderer::createRootSignatureAndPipelines()
@@ -1166,6 +1198,15 @@ void D3D12Renderer::createOverlayPipeline()
         b.SrcBlendAlpha = D3D12_BLEND_ONE;
         b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
         check(createPipeline(d, m_overlayPso, "Overlay pipeline"), "Overlay pipeline");
+        // Frame Generation's variant: the same, plus the HUD's opacity into an R8 target.
+        const auto uiPs = compileShader(src, "OverlayUiPS", "ps_5_0");
+        d.PS = bytecode(uiPs);
+        d.NumRenderTargets = 2;
+        d.RTVFormats[1] = DXGI_FORMAT_R8_UNORM;
+        d.BlendState.IndependentBlendEnable = TRUE;
+        d.BlendState.RenderTarget[1] = b;
+        if (FAILED(createPipeline(d, m_overlayUiPso, "Overlay + UI alpha pipeline")))
+            m_overlayUiPso.Reset(); // Frame Generation then gets no UI alpha (the HUD may smear a little)
     } catch (const std::exception& e) {
         m_overlayPso.Reset();
         if (g_useDxc && !g_requireDxc) { // try this one pipeline the old way (FXC) before giving up the HUD
@@ -1249,8 +1290,10 @@ void D3D12Renderer::setOverlayImage(uint32_t width, uint32_t height, const std::
     writeOverlayView();
 }
 
-void D3D12Renderer::drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target)
+void D3D12Renderer::drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target, Texture* uiAlpha)
 {
+    if (uiAlpha && !m_overlayUiPso)
+        uiAlpha = nullptr;
     if (overlay.empty() || !m_overlayPso || !m_overlayTexture)
         return;
     Frame& frame = m_frames[m_frameIndex];
@@ -1272,12 +1315,18 @@ void D3D12Renderer::drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target)
     }
     std::memcpy(frame.overlayPtr, overlay.data(), bytes);
 
-    cl->OMSetRenderTargets(1, &target.rtv, FALSE, nullptr);
+    if (uiAlpha) {
+        transition(cl, *uiAlpha, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[] = {target.rtv, uiAlpha->rtv};
+        cl->OMSetRenderTargets(2, rtvs, FALSE, nullptr);
+    } else {
+        cl->OMSetRenderTargets(1, &target.rtv, FALSE, nullptr);
+    }
     const D3D12_VIEWPORT vp{0.0f, 0.0f, float(target.width), float(target.height), 0.0f, 1.0f};
     const D3D12_RECT sc{0, 0, LONG(target.width), LONG(target.height)};
     cl->RSSetViewports(1, &vp);
     cl->RSSetScissorRects(1, &sc);
-    cl->SetPipelineState(m_overlayPso.Get());
+    cl->SetPipelineState(uiAlpha ? m_overlayUiPso.Get() : m_overlayPso.Get());
     cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_OVERLAY));
     DrawConstants dc{};
     dc.params = {2.0f / float(target.width), 2.0f / float(target.height), 0.0f, 0.0f};
@@ -1493,11 +1542,18 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
         m_composite.rtv = rtvHandle(RTV_COMPOSITE);
         m_device->CreateRenderTargetView(m_composite.resource.Get(), nullptr, m_composite.rtv);
         colorTarget(m_dlssColor, kHdrFormat, m_width, m_height, RTV_DLSS_COLOR);
-        colorTarget(m_dlssMotion, kMotionFormat, m_width, m_height, RTV_DLSS_MOTION);
     } else {
         colorTarget(m_composite, kHdrFormat, m_width, m_height, RTV_COMPOSITE);
     }
     colorTarget(m_ldr, kLdrFormat, m_postW, m_postH, RTV_LDR);
+    // Motion vectors for DLSS and Frame Generation (render size).
+    colorTarget(m_dlssMotion, kMotionFormat, m_width, m_height, RTV_DLSS_MOTION);
+    // Frame Generation: the picture before the HUD, and the HUD's opacity (window size).
+    m_frameGenTargets = streamline::frameGenLoaded();
+    if (m_frameGenTargets) {
+        createTexture(m_hudless, kBackBufferFormat, m_displayW, m_displayH, 1, false, black);
+        colorTarget(m_uiAlpha, DXGI_FORMAT_R8_UNORM, m_displayW, m_displayH, RTV_UI_ALPHA);
+    }
     colorTarget(m_taaImages[0], kHdrFormat, m_width, m_height, RTV_TAA0);
     colorTarget(m_taaImages[1], kHdrFormat, m_width, m_height, RTV_TAA1);
     colorTarget(m_luminance, kLuminanceFormat, 32, 16, RTV_LUMINANCE);
@@ -1556,11 +1612,10 @@ void D3D12Renderer::writeSizeDependentViews()
     writeSrv(T_MOTION_BLUR, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
     writeSrv(T_MOTION_BLUR, 2, m_motion.resource.Get(), kMotionFormat);
     writeSrv(T_FXAA, 0, m_ldr.resource.Get(), kLdrFormat);
-    if (m_postAtDisplay) {
-        writeSrv(T_DLSS_MOTION, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
-        writeSrv(T_DLSS_MOTION, 2, m_motion.resource.Get(), kMotionFormat);
+    writeSrv(T_DLSS_MOTION, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+    writeSrv(T_DLSS_MOTION, 2, m_motion.resource.Get(), kMotionFormat);
+    if (m_postAtDisplay)
         writeSrv(T_DLSS_STRETCH, 0, m_dlssColor.resource.Get(), kHdrFormat);
-    }
     writeTaaTables();
     writeProbeViews();
     for (uint32_t i = 0; i < m_bloomCount; ++i) {
@@ -1601,6 +1656,8 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_cameraFx = {};
     m_dlssColor = {};
     m_dlssMotion = {};
+    m_hudless = {};
+    m_uiAlpha = {};
     m_depth = {};
     for (Texture& b : m_bloom)
         b = {};
@@ -1821,6 +1878,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                            const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    // Reflex / Frame Generation pacing: the CPU starts building this frame.
+    streamline::renderStart();
+    // DLSS Frame Generation switched on or off: Streamline loads its plugin
+    // only while there is no swap chain, so the swap chain is made again.
+    const bool wantFrameGen = frameGeneration > 1 && frameGenSupported && m_dlssMotionPso && m_overlayUiPso;
+    if (wantFrameGen != streamline::frameGenLoaded())
+        remakeSwapChain(wantFrameGen);
     // Upscaling: the scene is drawn at the render size, then upscaled into the window's back buffer.
     const glm::ivec2 displaySize = viewportSize;
     // DLSS (NVIDIA RTX): its own render size for the mode; it replaces TAA,
@@ -1876,6 +1940,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         signalAndWait();
         releaseSizeDependentTargets();
         m_postAtDisplay = dlss;
+        // No generated frames across a resize (NVIDIA's rule), and a couple of
+        // frames' rest after it while the new buffers settle.
+        streamline::frameGenOff();
+        m_frameGenCooldown = std::max(m_frameGenCooldown, 2);
         check(m_swapChain->ResizeBuffers(kFrames, UINT(displaySize.x), UINT(displaySize.y), kBackBufferFormat,
                                          m_tearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0),
               "Resizing the swap chain");
@@ -1883,6 +1951,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         createSizeDependentTargets(uint32_t(displaySize.x), uint32_t(displaySize.y), uint32_t(viewportSize.x),
                                    uint32_t(viewportSize.y));
     }
+
+    // Frame Generation runs this frame (its plugin and its images are ready).
+    const bool frameGenOn = wantFrameGen && streamline::frameGenLoaded() && m_frameGenTargets;
+    const int frameGenMultiplier = frameGenOn ? std::clamp(frameGeneration, 2, std::max(frameGenMax, 2)) : 1;
 
     Frame& frame = m_frames[m_frameIndex];
     // This frame slot's timestamps from kFrames ago are finished (its fence was waited on): turn them into pass times.
@@ -1965,7 +2037,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.gradeShadows = glm::vec4(g.shadows, g.sCurve);
         fc.gradeHighlights = glm::vec4(g.highlights, autoExposure ? 1.0f : 0.0f);
         // Motion blur: the shutter as a fraction of a 60 fps frame, so it looks alike at any frame rate.
-        const float perFrame = m_frameDt > 0.0f ? (1.0f / 60.0f) / m_frameDt : 1.0f;
+        // With Frame Generation each rendered frame is shown as several, so
+        // its shutter is that much shorter (else the blur doubles up).
+        const float perFrame = (m_frameDt > 0.0f ? (1.0f / 60.0f) / m_frameDt : 1.0f) /
+                               float(frameGenOn && gameFrames ? frameGenMultiplier : 1);
         fc.cameraFx = {motionBlur ? motionBlurStrength * std::min(perFrame, 2.0f) : 0.0f,
                        48.0f * float(m_height) / 1080.0f, m_taa.motionValid ? 1.0f : 0.0f, lensEffects ? 1.0f : 0.0f};
         const DepthOfField& dof = depthOfField;
@@ -2374,13 +2449,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     drawFullscreen(cl, m_compositePso.Get(), compositeTarget, T_COMPOSITE);
     transition(cl, compositeTarget, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
-    // 4b) DLSS: rebuild the full-size picture from this frame and the last ones.
-    if (dlss) {
-        // Its motion vectors: ours, plus the sky's (from the camera's turn), pointing at last frame.
+    // 4b) DLSS and Frame Generation share their inputs: motion vectors
+    // (ours, plus the sky's from the camera's turn, pointing at last frame)
+    // and this frame's camera.
+    streamline::FrameInputs in;
+    if (dlss || frameGenOn) {
         drawFullscreen(cl, m_dlssMotionPso.Get(), m_dlssMotion, T_DLSS_MOTION);
         transition(cl, m_dlssMotion, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        transition(cl, m_composite, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        streamline::FrameInputs in;
         in.commandList = cl;
         in.mode = dlssMode;
         in.color = {m_dlssColor.resource.Get(), m_dlssColor.state, m_width, m_height};
@@ -2388,7 +2463,6 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         in.motion = {m_dlssMotion.resource.Get(), m_dlssMotion.state, m_width, m_height};
         if (autoExposure)
             in.exposure = {m_exposure.resource.Get(), m_exposure.state, 1, 1};
-        in.output = {m_composite.resource.Get(), m_composite.state, m_postW, m_postH};
         // The jitter moved the picture by +x pixels right and +y pixels up
         // (projection offset): DLSS wants it in its motion vectors' axes (y down).
         glm::vec2 jitterSign{1.0f, -1.0f};
@@ -2410,6 +2484,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         in.fovY = 2.0f * std::atan(1.0f / unjittered.projection[1][1]);
         in.aspect = unjittered.projection[1][1] / unjittered.projection[0][0];
         in.reset = !m_taa.historyValid;
+    }
+    std::string frameGenError;
+    if (frameGenOn && (!dlss || streamline::emulated()) && !streamline::setConstants(in, frameGenError))
+        log::warn("Frame Generation camera: " + frameGenError);
+    // DLSS: rebuild the full-size picture from this frame and the last ones.
+    if (dlss) {
+        transition(cl, m_composite, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        in.output = {m_composite.resource.Get(), m_composite.state, m_postW, m_postH};
         std::string error;
         const bool ran = !streamline::emulated() && streamline::evaluate(in, error);
         // Streamline left its own heaps, root signature and pipeline on the list: ours again,
@@ -2518,7 +2600,44 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows); // same format as the LDR target
     }
     stamp("tonemap+AA");
-    drawOverlay(cl, back);
+    if (frameGenOn) {
+        // Frame Generation: keep the picture before the HUD, then draw the HUD
+        // writing its opacity too, so generated frames move the world under
+        // a HUD that stays sharp.
+        transition(cl, back, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        transition(cl, m_hudless, D3D12_RESOURCE_STATE_COPY_DEST);
+        cl->CopyResource(m_hudless.resource.Get(), back.resource.Get());
+        transition(cl, m_hudless, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        transition(cl, back, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        transition(cl, m_uiAlpha, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        const float clear[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        cl->ClearRenderTargetView(m_uiAlpha.rtv, clear, 0, nullptr);
+        drawOverlay(cl, back, &m_uiAlpha);
+        transition(cl, m_uiAlpha, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        streamline::FrameGenInputs fg;
+        fg.commandList = cl;
+        fg.multiplier = frameGenMultiplier;
+        // Not in menus, pauses or loading (nothing moves: generated frames would
+        // only add lag), nor for a moment after a resize.
+        fg.paused = !gameFrames || m_frameGenCooldown > 0;
+        fg.depth = {m_depth.resource.Get(), m_depth.state, m_width, m_height};
+        fg.motion = {m_dlssMotion.resource.Get(), m_dlssMotion.state, m_width, m_height};
+        fg.hudless = {m_hudless.resource.Get(), m_hudless.state, m_displayW, m_displayH};
+        fg.uiAlpha = {m_uiAlpha.resource.Get(), m_uiAlpha.state, m_displayW, m_displayH};
+        fg.backBufferCount = kFrames;
+        fg.backBufferFormat = kBackBufferFormat;
+        if (!streamline::frameGeneration(fg, frameGenError)) {
+            // Give it up for this run: next frame remakes the swap chain without it.
+            log::error("DLSS Frame Generation failed (" + frameGenError + "): turning it off");
+            frameGenStatus = "failed: " + frameGenError;
+            frameGenSupported = false;
+        }
+        m_stats.frameGenMultiplier = fg.paused ? 1 : frameGenMultiplier;
+    } else {
+        drawOverlay(cl, back);
+    }
+    if (m_frameGenCooldown > 0)
+        --m_frameGenCooldown;
     stamp("HUD");
     if (m_timestamps && m_timestampCount[m_frameIndex] > 0)
         cl->ResolveQueryData(m_timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frameIndex * kMaxTimestamps,
@@ -2566,6 +2685,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     ID3D12CommandList* lists[] = {cl};
     m_queue->ExecuteCommandLists(1, lists);
+    streamline::renderEnd();
 
     if (m_window)
         m_vsync = m_window->vsync();
@@ -2573,8 +2693,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     HRESULT hr;
     {
         profile::Scope wait("gpu wait"); // Present blocks for vsync / a full queue: not CPU work
+        streamline::presentStart();
         hr = m_swapChain->Present(m_vsync ? 1 : 0, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
+        streamline::presentEnd();
     }
+    m_stats.framesPresented = streamline::framesPresented();
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
         throw std::runtime_error("The graphics card stopped responding (Direct3D device removed, reason " +
                                  hex(m_device->GetDeviceRemovedReason()) + "). Try updating the graphics driver.");
