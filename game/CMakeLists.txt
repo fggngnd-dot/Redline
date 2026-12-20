@@ -6,6 +6,8 @@ add_library(RedlineGame STATIC
     # Story: missions from data files, the story's flags, saving and loading
     # Cinematic camera: a virtual operator on a real rig with a real lens
     src/camera/ActionBeats.cpp
+    src/camera/CameraHandoff.cpp
+    src/camera/CameraHandoff.h
     src/camera/ActionBeats.h
     src/camera/CinematicCamera.cpp
     src/camera/CinematicCamera.h
@@ -375,6 +377,10 @@ add_library(RedlineGame STATIC
     src/roads/RoadPlan.cpp
     src/map/MapUi.cpp
     src/hud/Hud.cpp
+    src/hud/Popups.cpp
+    src/hud/Popups.h
+    src/hud/ScreenMoments.cpp
+    src/hud/ScreenMoments.h
     src/hud/Hud.h
     src/hud/HudLogic.cpp
     src/hud/HudLogic.h

@@ -8,13 +8,23 @@
 //     nothing beyond range lights anything, and things in view glow less;
 //   * damage arrows: repeated hits from one attacker refresh one arrow, they
 //     fade and are dropped, gun and fist stay apart;
-//   * the 3D minimap: downtown lots give real building boxes with heights.
+//   * the 3D minimap: downtown lots give real building boxes with heights;
+//   * pop-ups (HUD H1): a street pill only once a name holds, one per kind,
+//     timing out; satnav turns left/right/around and its distances; toasts
+//     refresh in place and stack to three; events restart;
+//   * moments: a hard landing is spotted once and flashes, then settles in 1.2 s;
+//   * the camera hand-off: starts at the old camera, lands on the new, rides
+//     with a moving car, eases (no jolt at either end).
 //
 // Run RedlineHudChecks; non-zero exit if any check failed.
 
 #include "World.h"
 #include "WorldMeshes.h"
+#include "camera/CameraHandoff.h"
 #include "hud/HudLogic.h"
+#include "hud/Popups.h"
+#include "hud/ScreenMoments.h"
+#include "ui/Captions.h"
 #include "redline/Audio.h"
 
 #include <algorithm>
@@ -178,6 +188,202 @@ int main()
         check(tall > 3, "...some of them towers over 40 m", tall);
         check(bad == 0, "...every box the right way round", bad);
         check(highest < 600.0f, "...no absurd heights", highest);
+    }
+
+
+    std::printf("Location pills\n");
+    {
+        LocationPills lp;
+        for (int i = 0; i < 20; ++i) // 0.2 s on Michigain: not yet
+            lp.update("Michigain Avenue", "The Ring", "", 0.01f);
+        check(lp.pills().empty(), "no pill before the name has held 0.6 s", double(lp.pills().size()));
+        for (int i = 0; i < 60; ++i)
+            lp.update("Michigain Avenue", "The Ring", "", 0.01f);
+        check(lp.pills().size() == 2, "then the street and the district", double(lp.pills().size()));
+        // Crossing a junction: a cross street for 0.3 s doesn't show.
+        for (int i = 0; i < 30; ++i)
+            lp.update("Madcap Street", "The Ring", "", 0.01f);
+        for (int i = 0; i < 30; ++i)
+            lp.update("Michigain Avenue", "The Ring", "", 0.01f);
+        int streets = 0;
+        for (const auto& p : lp.pills())
+            streets += p.kind == PillKind::Street;
+        check(streets == 1, "a junction crossed doesn't flash the cross street", streets);
+        for (int i = 0; i < 100; ++i)
+            lp.update("Madcap Street", "The Ring", "", 0.01f);
+        streets = 0;
+        std::string shown;
+        for (const auto& p : lp.pills())
+            if (p.kind == PillKind::Street) {
+                ++streets;
+                shown = p.text;
+            }
+        check(streets == 1 && shown == "Madcap Street", "turning onto a new street replaces the pill", streets);
+        for (int i = 0; i < 500; ++i)
+            lp.update("Madcap Street", "The Ring", "", 0.01f);
+        check(lp.pills().empty(), "pills time out", double(lp.pills().size()));
+        for (int i = 0; i < 100; ++i)
+            lp.update("", "", "Lake Kaskaw", 0.01f);
+        check(lp.pills().size() == 1 && lp.pills()[0].kind == PillKind::Water, "out on the lake: a water pill", double(lp.pills().size()));
+        LocationPills::Pill p{PillKind::Area, "x", 0.0f, 3.5f};
+        check(p.alpha() < 0.01f, "a pill fades in", p.alpha());
+        p.age = 1.0f;
+        check(p.alpha() > 0.99f, "...is solid in the middle", p.alpha());
+        p.age = 3.4f;
+        check(p.alpha() < 0.3f, "...and fades out", p.alpha());
+    }
+
+    std::printf("Satnav\n");
+    {
+        // Heading north (-z) up a street, then right (east, +x) after 120 m.
+        const std::vector<glm::vec2> right = {{0, 0}, {0, -60}, {0, -120}, {80, -120}, {160, -120}};
+        TurnInstruction t = nextTurn(right, {0, -1});
+        check(t.kind == TurnKind::Right && std::abs(t.metres - 120.0f) < 0.5f, "a right turn 120 m ahead", t.metres);
+        const std::vector<glm::vec2> left = {{0, 0}, {0, -50}, {-90, -50}};
+        t = nextTurn(left, {0, -1});
+        check(t.kind == TurnKind::Left && std::abs(t.metres - 50.0f) < 0.5f, "a left turn 50 m ahead", t.metres);
+        t = nextTurn(right, {0, 1});
+        check(t.kind == TurnKind::TurnAround, "heading the wrong way: turn around", double(int(t.kind)));
+        const std::vector<glm::vec2> bend = {{0, 0}, {0, -100}, {20, -200}, {30, -300}};
+        t = nextTurn(bend, {0, -1});
+        check(t.kind == TurnKind::Arrive && t.metres > 290.0f, "gentle bends don't count: arrive at the end", t.metres);
+        check(satnavDistance(11.3f, false) == "35 ft", "11 m reads 35 ft", 0.0);
+        check(satnavDistance(137.0f, false) == "450 ft", "137 m reads 450 ft", 0.0);
+        check(satnavDistance(800.0f, false) == "0.5 mi", "800 m reads 0.5 mi", 0.0);
+        check(satnavDistance(137.0f, true) == "140 m", "metric: 140 m", 0.0);
+        check(satnavDistance(2400.0f, true) == "2.4 km", "metric: 2.4 km", 0.0);
+    }
+
+    std::printf("Toasts and events\n");
+    {
+        ToastQueue q;
+        q.toast(ToastIcon::Cardio, "Cardio workout", "+2%", 0.2f);
+        q.toast(ToastIcon::Cardio, "Cardio workout", "+4%", 0.4f);
+        check(q.toasts().size() == 1 && q.toasts()[0].line == "+4%", "the same toast refreshes in place", double(q.toasts().size()));
+        q.toast(ToastIcon::Food, "Hungry", "Health recovers slowly");
+        q.toast(ToastIcon::Phone, "Text", "From Roz");
+        q.toast(ToastIcon::Money, "Paid", "$40");
+        check(q.toasts().size() == 3 && q.toasts()[0].title == "Hungry", "at most three, oldest drop first", double(q.toasts().size()));
+        for (int i = 0; i < 520; ++i)
+            q.step(0.01f);
+        check(q.toasts().empty(), "toasts time out after about 5 s", double(q.toasts().size()));
+        q.event("Engine damaged");
+        q.step(2.0f);
+        q.event("Engine damaged");
+        q.step(2.0f);
+        check(q.events().size() == 1, "an event raised again restarts instead of stacking", double(q.events().size()));
+    }
+
+    std::printf("Hard landings\n");
+    {
+        LandingDetector d;
+        d.threshold = 7.0f;
+        int hits = 0;
+        float speed = 0.0f;
+        // Falling, speeding up at g, then the ground.
+        float vy = 0.0f;
+        for (int i = 0; i < 70; ++i) {
+            vy -= 9.81f / 60.0f;
+            const float h = d.feed(vy, 1.0f / 60.0f);
+            hits += h > 0.0f;
+        }
+        for (int i = 0; i < 30; ++i) {
+            const float h = d.feed(0.0f, 1.0f / 60.0f);
+            hits += h > 0.0f;
+            speed = std::max(speed, h);
+        }
+        check(hits == 1 && speed > 11.0f, "a 1.2 s fall lands once at ~11 m/s", speed);
+        LandingDetector soft;
+        soft.threshold = 7.0f;
+        int softHits = 0;
+        for (int i = 0; i < 20; ++i)
+            softHits += soft.feed(-3.0f, 1.0f / 60.0f) > 0.0f;
+        softHits += soft.feed(0.0f, 1.0f / 60.0f) > 0.0f;
+        check(softHits == 0, "a hop off a kerb doesn't count", softHits);
+        ScreenMoments m;
+        m.landing(speed, 7.0f);
+        redline::ScreenEffects fx;
+        m.apply(fx, false);
+        check(fx.flash > 0.6f && fx.fringe > 0.5f && fx.tintAmount > 0.2f, "the landing frame blows out teal with fringing", fx.flash);
+        m.step(0.3f);
+        redline::ScreenEffects mid;
+        m.apply(mid, false);
+        check(mid.flash < 0.2f && mid.fringe > 0.05f, "the flash is one frame; the fringe lingers", mid.flash);
+        m.step(1.0f);
+        redline::ScreenEffects after;
+        m.apply(after, false);
+        check(!after.any(), "settled after 1.2 s", after.flash + after.fringe);
+        ScreenMoments calm;
+        calm.landing(speed, 7.0f);
+        redline::ScreenEffects rm;
+        calm.apply(rm, true);
+        check(rm.fringe == 0.0f && rm.flash < 0.5f, "Reduce motion: no fringe, a gentler flash", rm.flash);
+    }
+
+    std::printf("Camera hand-off\n");
+    {
+        using sandbox::cam::CameraHandoff;
+        using sandbox::cam::CameraPose;
+        CameraHandoff h;
+        const CameraPose shoulder{{0.4f, 1.7f, 3.3f}, glm::normalize(glm::vec3(0.0f, -0.17f, -1.0f)), 62.0f};
+        h.begin(shoulder, {0.0f, 1.0f, 0.0f}, CameraHandoff::kEnterSeconds);
+        // The chase view, 7 m back and 4 m up behind a car driving north at 5 m/s.
+        glm::vec3 car(0.0f, 1.0f, 0.0f);
+        CameraPose first{}, last{};
+        float maxStep = 0.0f;
+        glm::vec3 prev(0.0f);
+        const int steps = int(CameraHandoff::kEnterSeconds * 60.0f) + 2;
+        for (int i = 0; i < steps; ++i) {
+            car.z -= 5.0f / 60.0f;
+            const CameraPose chase{car + glm::vec3(0.0f, 4.0f, 7.0f), glm::normalize(glm::vec3(0.0f, -0.47f, -1.0f)), 58.0f};
+            const CameraPose p = h.apply(chase, car, 1.0f / 60.0f);
+            if (i == 0)
+                first = p;
+            else
+                maxStep = std::max(maxStep, glm::length((p.position - prev) - glm::vec3(0.0f, 0.0f, -5.0f / 60.0f)));
+            prev = p.position;
+            last = p;
+            if (i == steps - 1)
+                check(glm::distance(p.position, chase.position) < 1e-3f, "lands exactly on the chase camera", glm::distance(p.position, chase.position));
+        }
+        check(glm::distance(first.position, shoulder.position + glm::vec3(0.0f, 0.0f, -5.0f / 60.0f)) < 0.01f,
+              "starts at the shoulder (riding with the car)", glm::distance(first.position, shoulder.position));
+        check(maxStep < 0.12f, "no frame jumps more than 12 cm beyond the car's own motion", maxStep);
+        check(!h.active(), "done after 1.7 s", h.progress());
+        check(CameraHandoff::ease(0.02f) < 0.001f && CameraHandoff::ease(0.98f) > 0.999f && std::abs(CameraHandoff::ease(0.5f) - 0.5f) < 1e-4f,
+              "eases in and out", CameraHandoff::ease(0.5f));
+    }
+
+
+    std::printf("One subtitle stack\n");
+    {
+        using sandbox::ui::Captions;
+        Captions c;
+        for (int i = 0; i < 30; ++i) { // a mission line repeated every frame while it's said
+            c.subtitle("ROZ", "Keep the engine running.", 0.35f);
+            c.update(1.0f / 60.0f, glm::vec3(0.0f), {0, 0, -1});
+        }
+        check(c.showing().size() == 1, "a line repeated each frame is one line", double(c.showing().size()));
+        c.queued(1, "Dispatch", "All units, shots fired.", 2.0f, redline::Rgba::white());
+        c.queued(1, "Dispatch", "Suspect heading north.", 2.0f, redline::Rgba::white());
+        check(c.showing().size() == 2, "the dispatcher's second call waits for the first", double(c.showing().size()));
+        for (int i = 0; i < 150; ++i)
+            c.update(1.0f / 60.0f, glm::vec3(0.0f), {0, 0, -1});
+        bool second = false;
+        for (const auto& l : c.showing())
+            second |= l.second == "Suspect heading north.";
+        check(second, "...then comes up as the first ends", double(c.showing().size()));
+        c.clear();
+        c.sound(Captions::Sound::Horn, {10, 0, 0});
+        c.subtitle("Stranger", "Hey!");
+        c.subtitle("Woman", "Watch it!");
+        c.subtitle("Teo", "Back off.");
+        bool horn = false;
+        for (const auto& l : c.showing())
+            horn |= l.first.empty();
+        check(c.showing().size() == 3 && !horn, "three lines at most; a sound caption gives way to speech", double(c.showing().size()));
+        const auto rows = Captions::wrap("one two three four five six", 9.0f, [](const std::string& r) { return float(r.size()); });
+        check(rows.size() == 4 && rows[0] == "one two" && rows[2] == "four five", "long lines wrap by width", double(rows.size()));
     }
 
     std::printf("Pausing the game pauses its sounds:\n");

@@ -278,10 +278,15 @@ struct ScreenEffects {
     glm::vec3 tint{1.0f};      // multiplies the colour, by tintAmount
     float tintAmount = 0.0f;
     float time = 0.0f;         // seconds, for anything that moves
+    // Impacts and menus (hud/ScreenMoments.h):
+    float fringe = 0.0f;       // 0..1: strong colour fringing and a radial smear out from the centre (a hard landing)
+    float flash = 0.0f;        // 0..1: the picture blown out toward a pale cyan-white (one over-exposed frame)
+    float backdrop = 0.0f;     // 0..1: a heavy blur (about 20 px at 1080p) behind a menu
     bool any() const
     {
         return blur > 0.0f || doubleVision > 0.0f || wobble > 0.0f || vignette > 0.0f || desaturate != 0.0f ||
-               hueShift > 0.0f || pulse > 0.0f || blackout > 0.0f || tintAmount > 0.0f;
+               hueShift > 0.0f || pulse > 0.0f || blackout > 0.0f || tintAmount > 0.0f || fringe > 0.0f ||
+               flash > 0.0f || backdrop > 0.0f;
     }
 };
 

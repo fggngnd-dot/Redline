@@ -63,6 +63,9 @@
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
+#include "camera/CameraHandoff.h"
+#include "hud/Popups.h"
+#include "hud/ScreenMoments.h"
 #include "water/BoatAudio.h"
 #include "water/BoatMeshes.h"
 #include "water/BoatSpray.h"
@@ -508,12 +511,15 @@ bool writeRadioDemo(const std::string& path)
 //   --map-view X Z PX          with --map-at: centre the map on world X Z at PX pixels per metre
 //   --map-cursor X Y           the map's cursor at these screen pixels (screenshots)
 //   --waypoint X Z             start with a waypoint here (world metres)
+//   --popup-demo F             at frame F: pop-up samples (a workout toast with its ring, a hunger toast,
+//                              "Engine damaged") and a hard-landing flash (hud/Popups.h, hud/ScreenMoments.h)
 //   --hud-demo                 the HUD's test pattern: police glow behind you, a caller to your right,
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
     bool hudDemo = false;
+    long popupDemo = -1; // --popup-demo F
     bool minimap3d = false;
     bool hasCamera = false;
     float cam[5] = {};
@@ -1048,6 +1054,8 @@ Options parseOptions(int argc, char** argv)
                 v = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--hud-demo")) {
             o.hudDemo = true;
+        } else if (!std::strcmp(argv[i], "--popup-demo") && i + 1 < argc) {
+            o.popupDemo = std::atol(argv[++i]);
         } else if (!std::strcmp(argv[i], "--minimap-3d")) {
             o.minimap3d = true;
         } else if (!std::strcmp(argv[i], "--waypoint") && i + 2 < argc) {
@@ -2122,6 +2130,15 @@ int run(int argc, char** argv)
     // The main HUD: health/stamina/focus bars, stars and cash, compass, edge glows, damage arrows.
     sandbox::hud::Hud mainHud;
     mainHud.loadFont();
+    // Pop-ups: street / district / water pills, the satnav's next turn, the vehicle card, toasts (hud/Popups.h).
+    sandbox::hud::PopupView popups;
+    popups.loadFont();
+    float popupsClock = -1.0f;   // real seconds, last frame
+    float waterAge = 10.0f;      // seconds since the water's name was looked up
+    std::string waterHere;
+    float lastCarDamage = 0.0f;  // for "Engine damaged"
+    uint32_t lastDamageCar = 0;
+    int lastPopupStars = 0;
     mainHud.demo = opt.hudDemo;
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
@@ -2134,6 +2151,9 @@ int run(int argc, char** argv)
     sandbox::story::StoryState story;
     std::unique_ptr<sandbox::story::MissionSystem> missions;
     sandbox::story::MissionView missionView;
+    // One subtitle stack for everything said (ui/Captions.h): missions, the police radio, shouts.
+    missionView.captions = &frontEnd.captions();
+    fightView.captions = &frontEnd.captions();
     missionView.loadFonts();
     sandbox::story::MissionVoice missionVoice(opt.mute ? nullptr : audio.get());
     // Teo's phone (phone/Phone.h): Up arrow / D-pad up.
@@ -2273,6 +2293,7 @@ int run(int argc, char** argv)
     };
     hookMissions();
     sandbox::ServiceView serviceView;
+    serviceView.drawSubtitles = false; // (the shared subtitle stack has them)
     sandbox::city::CityView cityView;
     sandbox::dice::DiceView diceView;
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
@@ -2312,6 +2333,14 @@ int run(int argc, char** argv)
     camera.farPlane = 16000.0f; // the island is 13 km across
     sandbox::ThirdPersonCamera follow;
     sandbox::ChaseCamera chase;
+    // Getting in and out: the view blends between the shoulder and the chase camera (camera/CameraHandoff.h).
+    sandbox::cam::CameraHandoff handoff;
+    // Hard landings: one blown-out teal frame settling over 1.2 s (hud/ScreenMoments.h).
+    sandbox::hud::ScreenMoments moments;
+    sandbox::hud::LandingDetector footLanding, carLanding;
+    footLanding.threshold = 9.0f; // about a 4 m drop (a jump off a wall doesn't flash)
+    carLanding.threshold = 5.5f;  // about a 1.5 m drop off a crest
+    bool landingInCar = false;
     sandbox::CinematicCamera cinema; // cutscene and scripted shots (mission `shot` steps)
     sandbox::CameraTrauma trauma;    // shake from blasts, collapses, crashes (every camera)
     sandbox::ActionBeats beats;      // short cinematic angles on big moments
@@ -4934,8 +4963,14 @@ int run(int argc, char** argv)
             const glm::quat level = glm::angleAxis(std::atan2(f.x, f.z), glm::vec3(0, 1, 0));
             const uint32_t chaseId = 0x80000000u | boat->id;
             if (chaseCar != chaseId || jumped) {
+                const sandbox::cam::CameraPose was{follow.position(), follow.forward(), follow.currentFov()};
+                const bool boarded = chaseCar == 0 && !jumped;
                 chase.snapBehind(pos, level, {d.hull.length * 1.15f, d.hull.depth + 1.0f});
                 chaseCar = chaseId;
+                if (boarded)
+                    handoff.begin(was, pos, sandbox::cam::CameraHandoff::kEnterSeconds);
+                else
+                    handoff.cancel();
             }
             chase.update(window, paused ? 0.0f : dt, pos + glm::vec3(0.0f, 0.4f, 0.0f), level, boat->velocity,
                          {d.hull.length * 1.15f, d.hull.depth + 1.0f}, sim.physics());
@@ -4951,8 +4986,15 @@ int run(int argc, char** argv)
             if (jumped)
                 streamer.preload(pos, 400.0f);
             if (chaseCar != car->id || jumped) {
+                // Just got in: rise and pull back from the shoulder to the chase view (no cut).
+                const sandbox::cam::CameraPose was{follow.position(), follow.forward(), follow.currentFov()};
+                const bool gotIn = chaseCar == 0 && !jumped;
                 chase.snapBehind(pos, rot, {d.length, d.roofHeight});
                 chaseCar = car->id;
+                if (gotIn)
+                    handoff.begin(was, pos, sandbox::cam::CameraHandoff::kEnterSeconds);
+                else
+                    handoff.cancel();
             }
             chase.update(window, paused ? 0.0f : dt, pos, rot, car->vehicle->state().velocity, {d.length, d.roofHeight},
                          sim.physics());
@@ -4964,11 +5006,13 @@ int run(int argc, char** argv)
             }
             lastFollowed = sim.player().feet();
             if (chaseCar != 0) {
-                // Just got out: carry on looking the same way.
+                // Just got out: carry on looking the same way, easing down from the chase view.
+                const sandbox::cam::CameraPose was{chase.position(), chase.forward(), chase.currentFov()};
                 follow.yaw = chase.yaw;
                 follow.pitch = -10.0f;
                 follow.snapTo(sim.player().focus());
                 chaseCar = 0;
+                handoff.begin(was, sim.player().focus(), sandbox::cam::CameraHandoff::kExitSeconds);
             }
             // Follow the drawn (smoothed) body, not the last physics step.
             const auto& bones = sim.playerBones();
@@ -5056,8 +5100,22 @@ int run(int argc, char** argv)
                 phoneLensAt = phoneCamera.position;
             }
         }
-        const glm::vec3 playPos = phoneCamNow ? phoneCamera.position : diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 playFwd = phoneCamNow ? phoneCamera.forward() : diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        glm::vec3 playPos = phoneCamNow ? phoneCamera.position : diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        glm::vec3 playFwd = phoneCamNow ? phoneCamera.forward() : diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        // Mid hand-off (just got in or out): somewhere between the two cameras.
+        const bool handing = handoff.active() && !phoneCamNow && !diceNow && !dashNow && !freeCamera;
+        float handFov = chasing ? chase.currentFov() : follow.currentFov();
+        if (handing) {
+            const sandbox::Car* hc = sim.playerCar();
+            const sandbox::water::Boat* hb = sim.playerBoat();
+            const glm::vec3 subject = hc ? hc->current.position : hb ? hb->current.position : sim.player().focus();
+            const sandbox::cam::CameraPose p = handoff.apply({playPos, playFwd, handFov}, subject, paused ? 0.0f : dt);
+            playPos = p.position;
+            playFwd = p.forward;
+            handFov = p.fov;
+        } else if (freeCamera || dashNow) {
+            handoff.cancel();
+        }
         // Cutscenes and scripted shots: the virtual camera operator takes over (and hands back).
         {
             // Action beats, unless something else has the camera or the moment is wrong.
@@ -5109,6 +5167,27 @@ int run(int argc, char** argv)
                         trauma.sustain(0.12f + 0.1f * std::min(1.0f, (v - 25.0f) / 25.0f));
                 } else if (!flying && window.isKeyDown(redline::Key::LeftShift) && glm::length(sim.player().velocity()) > 4.5f) {
                     trauma.sustain(0.1f);
+                }
+                // Hard landings (a car off a crest, Teo off a wall): the frame blows out teal for a moment.
+                {
+                    const sandbox::Car* lc = sim.playerCar();
+                    const bool inCar = lc != nullptr;
+                    if (inCar != landingInCar) {
+                        footLanding.reset();
+                        carLanding.reset();
+                        landingInCar = inCar;
+                    }
+                    const bool canLand = !flying && sim.playerBoat() == nullptr && !sim.wasted() &&
+                                         sim.player().state() != sandbox::Player::State::Swimming;
+                    sandbox::hud::LandingDetector& det = inCar ? carLanding : footLanding;
+                    const float vy = inCar ? lc->vehicle->state().velocity.y : sim.player().velocity().y;
+                    const float hit = canLand ? det.feed(vy, dt) : (det.reset(), 0.0f);
+                    if (hit > 0.0f) {
+                        moments.landing(hit, det.threshold);
+                        trauma.add(std::clamp(0.25f + (hit - det.threshold) * 0.06f, 0.25f, 0.7f));
+                        if (settings.vibration)
+                            window.rumble(0.7f * settings.vibrationStrength, 0.5f * settings.vibrationStrength, 0.2f);
+                    }
                 }
                 trauma.step(dt);
             }
@@ -5245,6 +5324,8 @@ int run(int argc, char** argv)
             : dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
             : freeCamera
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
+            : handing ? redline::CameraView{glm::lookAt(playPos, playPos + playFwd, glm::vec3(0, 1, 0)),
+                                            glm::perspective(glm::radians(handFov), aspect, follow.nearPlane, follow.farPlane), playPos}
             : chasing ? redline::CameraView{chase.view(), chase.projection(aspect), chase.position()}
                       : redline::CameraView{follow.view(), follow.projection(aspect), follow.position()};
         // Blasts, collapses and crashes shake every camera but the dev fly-through.
@@ -6192,6 +6273,70 @@ int run(int argc, char** argv)
             if (mainHud.demo && (int(frame) % 180 == 20 || long(frame) == opt.pauseAt - 2))
                 mainHud.addDemo(hf, float(sim.time()));
             mainHud.draw(hf, renderer, size, realTime, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+
+            // Pop-ups (hud/Popups.h): they time out in real seconds, so slow motion doesn't hold them up.
+            const float popupDt = popupsClock < 0.0f ? 0.0f : std::clamp(realTime - popupsClock, 0.0f, 0.25f);
+            popupsClock = realTime;
+            popups.step(frontEnd.playing() ? popupDt : 0.0f);
+            moments.step(paused ? 0.0f : popupDt);
+            const bool popupsHidden = (flying && !shotCam) || warming || hideHud || dashNow || mapUi->isOpen() ||
+                                      (missions && missions->letterbox() > 0.05f);
+            mapUi->locationTab = false; // the pills say it now
+            waterAge += popupDt;
+            if (waterAge > 0.3f) {
+                waterAge = 0.0f;
+                const bool wet = sim.playerBoat() != nullptr || sim.player().state() == sandbox::Player::State::Swimming;
+                waterHere = wet ? sandbox::hud::waterNameAt(*world.world, hf.me) : std::string();
+            }
+            if (!popupsHidden && frontEnd.playing())
+                popups.location.update(mapUi->here(), mapUi->hereArea(), waterHere, popupDt);
+            sandbox::hud::PopupFrame pf;
+            pf.metric = hf.metric;
+            pf.minimap = mapUi->minimapShown();
+            glm::vec2 heading{0.0f, -1.0f};
+            if (const sandbox::Car* pc = sim.playerCar()) {
+                const sandbox::CarDesign& cd = sandbox::carCatalogue()[size_t(pc->model)];
+                pf.vehicle.show = true;
+                pf.vehicle.make = cd.make;
+                pf.vehicle.model = cd.model;
+                pf.vehicle.lights = pc->headlights;
+                pf.vehicle.damage = pc->damage;
+                const glm::vec3 f = pc->current.rotation * glm::vec3(0, 0, 1);
+                heading = {f.x, f.z};
+                // Event text when the engine takes a beating.
+                if (pc->id != lastDamageCar) {
+                    lastDamageCar = pc->id;
+                    lastCarDamage = pc->damage;
+                }
+                if (lastCarDamage < 0.45f && pc->damage >= 0.45f)
+                    popups.toasts.event("Engine damaged");
+                if (lastCarDamage < 0.8f && pc->damage >= 0.8f)
+                    popups.toasts.event("Engine failing");
+                lastCarDamage = pc->damage;
+            } else if (const sandbox::water::Boat* pb = sim.playerBoat()) {
+                const sandbox::water::BoatDesign& bd = sim.boats().design(*pb);
+                pf.vehicle.show = true;
+                pf.vehicle.make = bd.maker;
+                pf.vehicle.model = bd.name;
+                pf.vehicle.boat = true;
+                const glm::vec3 f = pb->current.rotation * glm::vec3(0, 0, 1);
+                heading = {f.x, f.z};
+            } else {
+                lastDamageCar = 0;
+            }
+            if (pf.vehicle.show)
+                if (const sandbox::map::GpsRoute* r = mapUi->guidance())
+                    pf.turn = sandbox::hud::nextTurn(r->points(), heading);
+            if (hf.stars > 0 && lastPopupStars == 0)
+                popups.toasts.event("Crime reported");
+            lastPopupStars = hf.stars;
+            if (long(frame) == opt.popupDemo) {
+                popups.toasts.toast(sandbox::hud::ToastIcon::Cardio, "Cardio workout", "+2% from jogging", 0.62f);
+                popups.toasts.toast(sandbox::hud::ToastIcon::Food, "Hungry", "Health recovers slowly until you eat");
+                popups.toasts.event("Engine damaged");
+                moments.landing(14.0f, 7.0f);
+            }
+            popups.draw(pf, renderer, size, popupsHidden);
         }
         serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
@@ -6221,6 +6366,11 @@ int run(int argc, char** argv)
             if (!warming && frontEnd.playing()) {
                 dispatchRadio.say(line);
                 serviceView.radioSubtitle(line.who, line.text, float(sim.time()));
+                // In the shared stack, one after another as the dispatcher reads them (about 15 letters a second).
+                if (serviceView.subtitles)
+                    frontEnd.captions().queued(1, line.who, line.text,
+                                               std::clamp(float(line.text.size()) / 15.0f + 1.0f, 2.5f, 30.0f),
+                                               redline::Rgba{0.55f, 0.80f, 1.0f, 1.0f});
             }
         }
         dispatchRadio.update(float(dt));
@@ -6242,6 +6392,8 @@ int run(int argc, char** argv)
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
+        if (!((flying && !shotCam) || warming || titleShot))
+            moments.apply(renderer.screenEffects, settings.reduceMotion);
         if (phoneCamNow) {
             // The camera's filter, live: what you see is what the photo gets.
             const auto& fl = sandbox::phone::photoFilters()[size_t(
@@ -6321,6 +6473,7 @@ int run(int argc, char** argv)
             live.health = sim.health();
             live.showHealth = false; // (the main HUD's bars, top left)
             live.buildings3d = settings.minimap3d;
+            live.metric = settings.units == sandbox::ui::Units::Metric;
             live.time = sim.time();
             for (const sandbox::story::MissionBlip& b : missions->blips()) {
                 sandbox::map::MapBlip mb;
@@ -6380,6 +6533,8 @@ int run(int argc, char** argv)
             mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud || dashNow);
         }
         {
+            frontEnd.captions().bottomLimit = 0.0f; // (the mission's objective and bars push it up)
+            frontEnd.captions().forceSubtitles = opt.subtitles;
             const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
             missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,
                              (flying && !shotCam) || warming || !frontEnd.playing() || titleShot);
