@@ -456,6 +456,8 @@ Simulation::~Simulation()
 {
     m_playerCar = nullptr;
     m_playerBoat = nullptr;
+    m_ride = {};
+    m_excavatorBodies.clear(); // (they go with the physics world)
     m_marina.clear();
     m_boatTraffic.clear();
     m_boats.reset();
@@ -518,6 +520,12 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_dose = m_doseRate = 0.0f;
     m_doseStage = 0;
     m_playerBoat = nullptr;
+    m_ride = {};
+    for (auto& [id, b] : m_excavatorBodies) {
+        m_physics->removeAndDestroy(b.tracks);
+        m_physics->removeAndDestroy(b.house);
+    }
+    m_excavatorBodies.clear();
     m_marina.clear();
     m_boatTraffic.clear();
     m_boats->clear();
@@ -542,6 +550,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
 
 void Simulation::resetAfterStressTest()
 {
+    endExcavatorRide();
     glm::vec3 feet = m_player->feet();
     if (m_playerCar)
         feet = m_playerCar->current.position + glm::vec3(0.0f, 0.5f, 0.0f);
@@ -598,6 +607,7 @@ void Simulation::resetAfterStressTest()
 
 void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
 {
+    endExcavatorRide();
     if (m_playerCar) {
         m_playerCar = nullptr;
         m_cars->playerCarId = 0;
@@ -664,6 +674,7 @@ void Simulation::putPlayerInCar(Car& car)
 {
     if (m_playerCar == &car)
         return;
+    endExcavatorRide();
     if (m_playerBoat) {
         m_boats->leave(*m_playerBoat);
         m_playerBoat = nullptr;
@@ -696,6 +707,7 @@ void Simulation::putPlayerInBoat(water::Boat& boat)
 {
     if (m_playerBoat == &boat)
         return;
+    endExcavatorRide();
     if (m_playerCar) {
         m_playerCar = nullptr;
         m_cars->playerCarId = 0;
@@ -961,6 +973,14 @@ bool Simulation::getOffBoat()
 
 void Simulation::getInOrOut()
 {
+    if (m_ride.phase == ExcavatorRide::Phase::Seated) {
+        m_ride.phase = ExcavatorRide::Phase::ClimbOut; // out of the cab (ExcavatorRide.cpp)
+        m_ride.t = 0.0f;
+        m_city->leaveExcavator(m_ride.id);
+        return;
+    }
+    if (m_ride.phase != ExcavatorRide::Phase::None)
+        return; // (halfway in or out already)
     if (m_playerBoat) {
         getOffBoat();
         return;
@@ -1009,8 +1029,12 @@ void Simulation::getInOrOut()
     if (m_player->state() != Player::State::OnFoot)
         return;
     Car* car = m_cars->nearest(m_player->feet(), 2.6f);
-    if (!car)
+    if (!car) {
+        // At an excavator's cab door: climb in (no car nearer to hand).
+        if (const uint32_t ex = m_city->excavatorAtDoor(m_player->feet(), 1.8f))
+            startExcavatorRide(ex);
         return;
+    }
     if (m_traffic->agentFor(car)) {
         // Carjacking: the driver is dragged out and runs for it.
         const uint32_t seed = m_traffic->agentFor(car)->driverSeed;
@@ -1727,12 +1751,14 @@ void Simulation::step(const SimInput& rawInput)
     // F belongs to stealth (a takedown, a dumpster) when it has something to offer.
     m_stealthAct = false;
     m_fightGrab = false;
-    if (stealthEnabled && input.enterExit && !m_playerCar && (m_stealth->keysTaken() || m_stealth->hidden()))
+    if (stealthEnabled && input.enterExit && !m_playerCar && !inExcavator() && (m_stealth->keysTaken() || m_stealth->hidden()))
         m_stealthAct = true; // handled in stepStealth
-    else if (fightEnabled && input.enterExit && !m_playerCar && m_fight->takesGrabKey())
+    else if (fightEnabled && input.enterExit && !m_playerCar && !inExcavator() && m_fight->takesGrabKey())
         m_fightGrab = true;  // grab, shove, slam (fight/)
     else if (input.enterExit && m_player->state() != Player::State::Hidden)
         getInOrOut();
+    stepExcavatorRide(input);
+    stepExcavatorBodies();
     lookAround(input);
     stepPower(input);
     stepBoatDamage();
