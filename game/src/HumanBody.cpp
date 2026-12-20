@@ -492,7 +492,25 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
         return t * t * (3.0f - 2.0f * t);
     };
+    // A pack's groom draws its own hairline: the scalp is painted only where
+    // its hairs grow (within ~1 cm of a root), so no painted cap shows past it.
+    std::vector<glm::vec3> groomRoots;
+    if (pack && look.groom && !pack->hair.empty())
+        for (size_t i = 0; i + 1 < pack->hair.size(); i += 2)
+            if (pack->hair[i].kind <= 3 && pack->hair[i].uv.y <= 0.0f)
+                groomRoots.push_back((0.5f * (pack->hair[i].position + pack->hair[i + 1].position) - glm::vec3(0.0f, minY, 0.0f)) * scale);
+    auto groomNear = [&](const glm::vec3& m) {
+        float best = 1e9f;
+        for (const glm::vec3& r : groomRoots) {
+            const glm::vec3 d = r - m;
+            best = std::min(best, glm::dot(d, d));
+        }
+        const float d = std::sqrt(best);
+        return 1.0f - std::clamp((d - 0.005f) / 0.008f, 0.0f, 1.0f);
+    };
     auto hairField = [&](const glm::vec3& m) {
+        if (!groomRoots.empty())
+            return groomNear(m);
         const float depth = (m.z - headBackZ) / std::max(0.05f, headFrontZ - headBackZ); // 0 back .. 1 front
         float f = band(crown - 0.075f, crown - 0.045f, m.y) * (1.0f - band(0.85f, 0.95f, depth)); // top, down to the hairline
         f = std::max(f, band(crown - 0.135f, crown - 0.105f, m.y) * (1.0f - band(0.5f, 0.6f, depth))); // sides, above the ears
@@ -577,6 +595,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     const HumanTextures& ht = humanTextures();
     const int skinLayer = look.female ? ht.skinFemale : look.stubble ? ht.skinMaleStubble : ht.skinMale;
     struct ClothLook { glm::vec3 color; int layer; redline::Material material; float uvScale; };
+    const bool groomOn = pack && look.groom && !pack->hair.empty();
     const ClothLook cloths[int(Cloth::Count)] = {
         {look.skin, skinLayer, redline::Material::Skin, 1.0f},
         {look.shirt * 1.8f, sf.cotton, redline::Material::Plain, 1.6f}, // the jersey photo is mid-grey
@@ -585,7 +604,10 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                    : ClothLook{look.pants * 1.8f, sf.cotton, redline::Material::Plain, 1.6f},
         {look.shoes, sf.leather, redline::Material::Plain, 1.0f},
         {look.soles, -1, redline::Material::Plain, 1.0f},
-        {look.hair * (ht.hair >= 0 ? 0.7f : 1.0f), -1, redline::Material::Hair, 1.0f}, // the scalp, under the hair cards
+        // The scalp, under the hair cards. Under a pack's groom: matte and
+        // dark (shadowed by the hair over it), so it never shines through as a helmet.
+        groomOn ? ClothLook{look.hair * 0.55f, -1, redline::Material::Plain, 1.0f}
+                : ClothLook{look.hair * (ht.hair >= 0 ? 0.7f : 1.0f), -1, redline::Material::Hair, 1.0f},
         {look.iris, -1, redline::Material::Eye, 1.0f},
         skinLayer >= 0 ? ClothLook{glm::vec3(0.035f, 0.03f, 0.027f), skinLayer, redline::Material::Strands, 1.0f}
                        : ClothLook{glm::vec3(0.03f), -1, redline::Material::Hair, 1.0f},
@@ -853,6 +875,44 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         }
     }
 
+    // The groom's brows: short cards lying on the brow, each skinned like the
+    // skin it grows from and moving with the face's expressions.
+    if (pack && look.groom && !pack->hair.empty()) {
+        std::vector<uint32_t> browId(pack->hair.size(), UINT32_MAX);
+        for (size_t i = 0; i < pack->hair.size(); ++i) {
+            const HairCardVertex& h = pack->hair[i];
+            if (h.kind != 4 || h.anchor < 0 || size_t(h.anchor) >= pos.size())
+                continue;
+            redline::Vertex v;
+            v.position = h.position;
+            v.normal = h.normal;
+            v.color = glm::min(look.hair * 1.3f, glm::vec3(1.0f));
+            v.material = float(redline::Material::Strands);
+            v.uv = h.uv;
+            v.layer = float(pack->hairLayer);
+            browId[i] = uint32_t(out.bindPose.vertices.size());
+            if (faceRig)
+                outputsOf[size_t(h.anchor)].push_back(browId[i]);
+            out.bindPose.vertices.push_back(v);
+            out.bindPose.bounds.include(v.position);
+            std::array<std::pair<float, int>, kSkinBones> order;
+            for (int b = 0; b < kSkinBones; ++b) order[size_t(b)] = {vs[size_t(h.anchor)][size_t(b)], b};
+            std::partial_sort(order.begin(), order.begin() + 4, order.end(), std::greater<>());
+            redline::SkinWeights sw;
+            float total = 0.0f;
+            for (int k = 0; k < 4; ++k) total += order[size_t(k)].first;
+            for (int k = 0; k < 4; ++k) {
+                sw.bone[size_t(k)] = uint8_t(order[size_t(k)].second);
+                sw.weight[size_t(k)] = total > 0.0f ? order[size_t(k)].first / total : (k == 0 ? 1.0f : 0.0f);
+            }
+            if (total <= 0.0f) sw.bone[0] = uint8_t(Head);
+            out.weights.push_back(sw);
+        }
+        for (const auto& t : pack->hairTriangles)
+            if (browId[t[0]] != UINT32_MAX && browId[t[1]] != UINT32_MAX && browId[t[2]] != UINT32_MAX)
+                out.bindPose.indices.insert(out.bindPose.indices.end(), {browId[t[0]], browId[t[1]], browId[t[2]]});
+    }
+
     if (faceRig && pack)
         for (const ExpressionUnit& e : pack->expressions) {
             FaceRig::Unit u;
@@ -944,7 +1004,51 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             f = s - std::floor(s);
         };
         const bool moving = hairRig != nullptr || lightHair != nullptr;
-        const redline::MeshData hairFull = growHair(scalp, look, 1.0f, seed);
+        // The pack's groom when it has one: its cards in metres, each layer
+        // tinted by the hair colour and shaded by how deep in the hair it is.
+        // keep < 1: only that share of the cards, wider (the distant copy).
+        const bool groomed = pack && look.groom && !pack->hair.empty();
+        auto packHair = [&](float keep) {
+            redline::MeshData m;
+            const float shadeOf[4] = {0.62f, 0.8f, 1.0f, 1.0f};
+            const float widen = 1.0f / std::sqrt(std::max(keep, 0.05f));
+            std::vector<uint32_t> remap(pack->hair.size(), UINT32_MAX);
+            uint32_t card = 0;
+            bool kept = false;
+            for (size_t i = 0; i < pack->hair.size(); ++i) {
+                const HairCardVertex& h = pack->hair[i];
+                if (h.kind > 3)
+                    continue; // brows go on the face (below)
+                if (i % 2 == 0 && h.uv.y <= 0.0f) { // a card starts at a root pair
+                    ++card;
+                    kept = keep >= 1.0f || float((card * 2654435761u) >> 8 & 0xFFFF) / 65535.0f < keep;
+                }
+                if (!kept)
+                    continue;
+                redline::Vertex v;
+                v.position = (h.position - glm::vec3(0.0f, minY, 0.0f)) * scale;
+                if (widen != 1.0f && i % 2 == 0 && i + 1 < pack->hair.size()) {
+                    const glm::vec3 other = (pack->hair[i + 1].position - glm::vec3(0.0f, minY, 0.0f)) * scale;
+                    v.position = glm::mix(other, v.position, 0.5f + 0.5f * widen);
+                } else if (widen != 1.0f && i % 2 == 1) {
+                    const glm::vec3 other = (pack->hair[i - 1].position - glm::vec3(0.0f, minY, 0.0f)) * scale;
+                    v.position = glm::mix(other, v.position, 0.5f + 0.5f * widen);
+                }
+                v.normal = h.normal;
+                v.color = glm::min(look.hair * shadeOf[std::clamp(h.kind, 0, 3)] * 1.6f, glm::vec3(1.0f));
+                v.material = float(redline::Material::Strands);
+                v.uv = h.uv;
+                v.layer = float(pack->hairLayer);
+                remap[i] = uint32_t(m.vertices.size());
+                m.vertices.push_back(v);
+                m.bounds.include(v.position);
+            }
+            for (const auto& t : pack->hairTriangles)
+                if (remap[t[0]] != UINT32_MAX && remap[t[1]] != UINT32_MAX && remap[t[2]] != UINT32_MAX)
+                    m.indices.insert(m.indices.end(), {remap[t[0]], remap[t[1]], remap[t[2]]});
+            return m;
+        };
+        const redline::MeshData hairFull = groomed ? packHair(1.0f) : growHair(scalp, look, 1.0f, seed);
         // How long the strands are, and where each sector's tips hang.
         std::array<glm::vec3, kHairGuides> tipSum{};
         std::array<float, kHairGuides> tipW{};
@@ -1015,7 +1119,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             lightHair->detailRig = out.detailRig;
             lightHair->bindPose = {};
             lightHair->weights.clear();
-            addHair(growHair(scalp, look, 0.16f, seed), *lightHair);
+            addHair(groomed ? packHair(0.16f) : growHair(scalp, look, 0.16f, seed), *lightHair);
         }
         if (hairRig && moving) {
             hairRig->guides = kHairGuides;

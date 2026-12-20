@@ -19,6 +19,7 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/characters/*.faceuv"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.garment"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.expr"
+     "${CMAKE_SOURCE_DIR}/assets/characters/*.hair"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.jpg"
      "${CMAKE_SOURCE_DIR}/assets/cars/*.carpack")
 foreach(_file ${REDLINE_REPO_ASSETS})
