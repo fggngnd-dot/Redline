@@ -10,6 +10,7 @@
 #include "Player.h"
 #include "Props.h"
 #include "Traffic.h"
+#include "vehicles/Occupants.h"
 #include "body/Body.h"
 #include "city/CityServices.h"
 #include "dice/DiceSystem.h"
@@ -35,6 +36,7 @@
 #include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
+#include "bikes/Bikes.h"
 #include "water/WaterSystem.h"
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
@@ -83,6 +85,8 @@ struct SimInput : PlayerInput {
     bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
+    float bikeLean = 0.0f;               // on a bike: the rider's weight, -1 back (wheelie) .. +1 forward over the bars
+    bool bikeBell = false;               // on a bike: ring the bell (H)
     city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
 };
 
@@ -167,6 +171,9 @@ public:
     const Car* playerCar() const { return m_playerCar; }
     // Puts the player at the wheel of a new car here (for testing).
     void spawnPlayerInCar(int model, const glm::vec3& position, float yaw);
+    // A semi (vehicle V2): the tractor with a trailer coupled behind, the player at the wheel.
+    void spawnPlayerInRig(int tractorModel, int trailerModel, const glm::vec3& position, float yaw);
+    Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);
     // A new parked car standing on the ground at (x, z) (collision loaded there first). Missions' cars.
     Car* spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw);
     // Puts the player at the wheel of this car, wherever they are.
@@ -186,6 +193,7 @@ public:
     TrafficSystem& traffic() { return *m_traffic; }
     const TrafficSystem& traffic() const { return *m_traffic; }
     PedestrianSystem& pedestrians() { return *m_peds; }
+    const Occupants& occupants() const { return m_occupants; }
     const PedestrianSystem& pedestrians() const { return *m_peds; }
     // The living city (life/Life.h): the island's residents and their days. People on the
     // street are residents whose day puts them there (off: the population table's strangers).
@@ -215,6 +223,7 @@ public:
     uint32_t stageCrimeScene(const glm::vec3& at);
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
+    bool occupantsEnabled = true;   // people drawn sitting in the traffic (vehicles/Occupants.h)
     // Animals in the wild country, and the hunting that goes with them.
     wildlife::WildlifeSystem& wildlife() { return *m_wildlife; }
     const wildlife::WildlifeSystem& wildlife() const { return *m_wildlife; }
@@ -305,6 +314,14 @@ public:
     // Something the player is carrying that people notice ("black duffel bag"; "" for nothing).
     void setCarrying(const std::string& item) { m_carrying = item; }
     const std::string& carrying() const { return m_carrying; }
+    // Teo's equipment as a witness sees it (gear/GearSystem.h): a mask over his face
+    // ("black ski mask"), something on his back, a tool in his hand ("" for none).
+    void setGearLook(std::string mask, std::string carrying, std::string tool)
+    {
+        m_gearMask = std::move(mask);
+        m_gearCarrying = std::move(carrying);
+        m_gearTool = std::move(tool);
+    }
     // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
     bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
     bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
@@ -450,6 +467,36 @@ public:
     size_t boatTrafficCount() const { return m_boatTraffic.size(); }
     // A boat within reach to board with F ("F: take the Big Shoulders 25"), or empty.
     const std::string& boatPrompt() const { return m_boatPrompt; }
+
+    // Bikes (fleet F1, bikes/Bikes.h): share bikes in their docks along the city's sidewalks, any
+    // bike lying about, and the player's while riding one.
+    bikes::BikeSystem& bikes() { return *m_bikes; }
+    const bikes::BikeSystem& bikes() const { return *m_bikes; }
+    const bikes::Bike* playerBike() const { return m_playerBike; }
+    bikes::Bike* playerBike() { return m_playerBike; }
+    void putPlayerOnBike(bikes::Bike& bike);
+    // A bike of this model on the ground just ahead of the player, ready to ride (--bike MODEL).
+    bikes::Bike* bikeNearPlayer(int model);
+    // A share-bike dock: a row of bays on the sidewalk, the kiosk at the low end.
+    struct BikeDock {
+        glm::vec3 position{0.0f}; // the middle of the rail, on the sidewalk
+        float yaw = 0.0f;         // the way docked bikes point (into the dock)
+        int bays = 8;
+        uint64_t id = 0;
+        // Each bay: the model of the bike locked in it (-1 = empty), and that bike once it is real.
+        // A dock's bikes only become physics bodies with the player close by; until then they are
+        // drawn where they stand (bikeAt) and nothing else in the world feels them.
+        std::vector<int> bayModel;
+        std::vector<bikes::Bike*> bayBike;
+        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f); }
+    };
+    const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
+    // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
+    const std::string& bikePrompt() const { return m_bikePrompt; }
+    // What bikes did lately, for the sound: each with a running number, so a listener plays each once.
+    struct NumberedBikeEvent { uint64_t number = 0; bikes::BikeEvent event; };
+    const std::vector<NumberedBikeEvent>& bikeEvents() const { return m_bikeEvents; }
+    bool bikeDocksEnabled = true;
     // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
     const ExcavatorRide& excavatorRide() const { return m_ride; }
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
@@ -639,6 +686,20 @@ private:
     bool deepWater(glm::vec2 p, float depth) const;
     bool clearRun(glm::vec2 a, glm::vec2 b, float depth) const;
     std::string m_boatPrompt;
+    std::unique_ptr<bikes::BikeSystem> m_bikes;
+    bikes::Bike* m_playerBike = nullptr;
+    std::vector<BikeDock> m_bikeDocks;
+    float m_bikeDockTimer = 0.0f, m_bikeRealTimer = 0.0f;
+    std::string m_bikePrompt;
+    bool getOffBike();
+    void dropPlayerBike(); // off the bike at once (teleports, resets): it's left where it is
+    void stepBikeDocks(const glm::vec3& me);
+    void stepBikesBefore(const SimInput& input);
+    void stepBikesAfter();
+    void stepBikeRider(bool snap);
+    float m_bikeStanding = 0.0f;
+    std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
+    uint64_t m_bikeEventCount = 0;
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
     ExcavatorRide m_ride;
     std::string m_excavatorPrompt;
@@ -700,6 +761,7 @@ private:
     std::unique_ptr<CarSystem> m_cars;
     std::unique_ptr<TrafficSystem> m_traffic;
     std::unique_ptr<PedestrianSystem> m_peds;
+    Occupants m_occupants;
     std::unique_ptr<life::LifeSystem> m_life;
     std::unique_ptr<memory::MemoryStore> m_memory;
     std::unique_ptr<memory::Reputation> m_reputation;
@@ -718,6 +780,7 @@ private:
         return l;
     }();
     std::string m_carrying;
+    std::string m_gearMask, m_gearCarrying, m_gearTool;
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;
     std::vector<RadioLine> m_radio;
