@@ -6,7 +6,8 @@ only the police radio voices are text-to-speech). The recordings come from
 commercial use, with credit). Never NC. They were cut, levelled and looped by
 `tools/sounds/build_sounds.py` from the Freesound high-quality previews.
 The street dice sounds are the exception: they come from two CC0 packs (the last rows) and are
-cut by `tools/sounds/build_dice_sounds.py`.
+cut by `tools/sounds/build_dice_sounds.py`. The valuables' sounds (`loot/`) are cut from CC0
+Freesound previews by `tools/sounds/build_loot_sounds.py`.
 
 The score (`score/`) is the exception to the table below: real orchestral and drum
 recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
@@ -146,6 +147,8 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/shop_bell | [shop_door_bell.wav](https://freesound.org/people/3bagbrew/sounds/57743/) | 3bagbrew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/electric | [Acceleration of an electric car](https://freesound.org/people/justVova/sounds/761685/) | justVova | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/diesel | [truck engine semi trailer idle deep close.flac](https://freesound.org/people/kyles/sounds/637916/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/diesel | [truck mack transport semi trailer idle at red light and pull away slow long diesel rev.flac](https://freesound.org/people/kyles/sounds/451935/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/flat6 | [porsche_911.wav](https://freesound.org/people/mharo/sounds/55727/) | mharo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [19_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162506/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [19_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162509/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -378,3 +381,37 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | birds/heron | [grey heron calls at night on lake](https://freesound.org/people/Garuda1982/sounds/645157/) | Garuda1982 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | birds/ostrich | [Ratites - Ostrich; Snort, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/867550/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | birds/ostrich | [Ratites - Ostrich; Male, Single](https://freesound.org/people/TheKingOfGeeks360/sounds/846529/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/coin | [Coin dropping.wav](https://freesound.org/people/Jace/sounds/17502/) | Jace | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/coin | [Coin dropped on table 5](https://freesound.org/people/HoseNoseSounds/sounds/510735/) | HoseNoseSounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/coins | [Coins Being Dropped-Assorted](https://freesound.org/people/TheWoodlandNomad/sounds/363090/) | TheWoodlandNomad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/bar | [dumbell](https://freesound.org/people/j1987/sounds/829195/) | j1987 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/bar | [Iron Bar Drop onto Wood & Straw Floor](https://freesound.org/people/dkudos/sounds/213124/) | dkudos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/ring | [metal bar drop on pile.flac](https://freesound.org/people/kyles/sounds/453329/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/chain | [chain bounce.wav](https://freesound.org/people/mariethompson/sounds/516917/) | mariethompson | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/necklace | [Rattling_chain_necklace_01.wav](https://freesound.org/people/_Stregone_/sounds/431156/) | _Stregone_ | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/bead | [Beads Falling Onto Wood.wav](https://freesound.org/people/juliansmart/sounds/345511/) | juliansmart | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/paper | [Papers falling.wav](https://freesound.org/people/EmiLeigh/sounds/205911/) | EmiLeigh | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/paper | [dropping and sliding paper.wav](https://freesound.org/people/123jorre456/sounds/46625/) | 123jorre456 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/bag | [Large duffel bag drop](https://freesound.org/people/vintage2005/sounds/438988/) | vintage2005 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/bag | [DropBagOnWoodenFloor.wav](https://freesound.org/people/jakobhandersen/sounds/213912/) | jakobhandersen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/click | [Flashlight Switch Click](https://freesound.org/people/Ralph0o7/sounds/690300/) | Ralph0o7 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/click | [Small_Flashlight_Click_on_Fast.wav](https://freesound.org/people/Rudmer_Rotteveel/sounds/502506/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/click | [flashlightClick](https://freesound.org/people/quetum/sounds/770346/) | quetum | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/shutter | [Leica_M11_Shutter_burst_dry_sound](https://freesound.org/people/TSP-Talk/sounds/720702/) | TSP-Talk | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/shutter | [DSLR Camera Click](https://freesound.org/people/akonze/sounds/157812/) | akonze | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/zoom | [Zoom Camera](https://freesound.org/people/sheepfilms/sounds/154795/) | sheepfilms | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/zipper | [zipper closing.wav](https://freesound.org/people/hmilleo/sounds/412551/) | hmilleo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/zipper | [Opening & closing zipper on a bag](https://freesound.org/people/randbsoundbites/sounds/829758/) | randbsoundbites | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/cloth | [Cloth Rustle 3.wav](https://freesound.org/people/zazz.sound.design/sounds/435289/) | zazz.sound.design | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/latex | [Rubber Mask Stretch, Wet.wav](https://freesound.org/people/bmacphail/sounds/569533/) | bmacphail | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/phones | [RemovingHeadphones.wav](https://freesound.org/people/tabiCATcreations/sounds/415784/) | tabiCATcreations | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/lighter | [Zippo lighter open & close #2](https://freesound.org/people/RSSC/sounds/838151/) | RSSC | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/lighter | [Zippo Strike Close](https://freesound.org/people/magnuscarlssen/sounds/700894/) | magnuscarlssen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/equip | [Tool Belt.wav](https://freesound.org/people/emmanuel_rojas/sounds/635880/) | emmanuel_rojas | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/raise | [Binoculars and dangling strap - Foley](https://freesound.org/people/khenshom/sounds/481078/) | khenshom | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/beep | [Digital watch beep](https://freesound.org/people/cb9382/sounds/875010/) | cb9382 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/switch | [Toggle switch On Off](https://freesound.org/people/cookies+policy/sounds/556636/) | cookies+policy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/switch | [Toggle Switch](https://freesound.org/people/pillwave/sounds/423957/) | pillwave | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/velcro | [Velcro Pull 01](https://freesound.org/people/Rudmer_Rotteveel/sounds/536231/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/wrapper | [candyWrapper](https://freesound.org/people/MrFossy/sounds/590221/) | MrFossy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/bag | [Fast_pickup_duffel_bag.wav](https://freesound.org/people/Ferguido/sounds/272484/) | Ferguido | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

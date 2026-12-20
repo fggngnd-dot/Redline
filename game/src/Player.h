@@ -10,6 +10,7 @@
 #include "combat/WeaponPose.h"
 #include "dice/DicePose.h"
 #include "fight/FightPose.h"
+#include "gear/GearPose.h"
 #include "motion/ActiveRagdoll.h"
 #include "motion/GetUp.h"
 #include "water/Swimmer.h"
@@ -169,6 +170,11 @@ public:
     float phoneCameraYaw = 0.0f; // radians, same convention as yaw()
     glm::vec3 phoneCameraAt{0.0f};
     int selfiePose = 0;
+    // Equipment in his hands (gear/GearPose.h), set by the game each frame; applyGearHold
+    // writes back where the tool's grip is. gearAim: binoculars / camera up or the
+    // flashlight pointed: he faces aimYaw and steps carefully, like aiming.
+    gear::GearHold gearHold;
+    bool gearAim = false;
     glm::vec3 fightDrive{0.0f};
     bool fightRooted = false;
     // Round a dice game (set before each step by dice/DiceSystem.h): how he's
