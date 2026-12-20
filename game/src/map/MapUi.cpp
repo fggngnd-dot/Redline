@@ -53,9 +53,17 @@ std::string upper(std::string s)
     return s;
 }
 
-std::string distanceText(float metres)
+std::string distanceText(float metres, bool metric = true)
 {
     char t[32];
+    if (!metric) {
+        const float feet = metres * 3.28084f;
+        if (feet < 1000.0f)
+            std::snprintf(t, sizeof t, "%d FT", int(std::round(feet / 10.0f) * 10.0f));
+        else
+            std::snprintf(t, sizeof t, "%.1f MI", double(metres / 1609.34f));
+        return t;
+    }
     if (metres < 950.0f)
         std::snprintf(t, sizeof t, "%d M", int(std::round(metres / 10.0f) * 10.0f));
     else
@@ -979,7 +987,7 @@ void MapUi::drawMinimap(glm::ivec2 screen, const MapLive& live)
 
     // How far to the waypoint, top right.
     if (m_hasWaypoint && m_route.active()) {
-        const std::string t = distanceText(m_route.metres());
+        const std::string t = distanceText(m_route.metres(), live.metric);
         const float tw = m_canvas.textWidth(t, 19.0f * u);
         const glm::vec2 at(frameMax.x - 10.0f * u, frameMin.y + 25.0f * u);
         m_canvas.rect({at.x - tw - 26.0f * u, frameMin.y + 6.0f * u}, {tw + 32.0f * u, 26.0f * u}, {0.02f, 0.02f, 0.03f, 0.72f});
@@ -998,7 +1006,7 @@ void MapUi::drawMinimap(glm::ivec2 screen, const MapLive& live)
     }
 
     // The street, and the district or town, on a dark tab just above the map.
-    if (!m_here.empty() || !m_hereArea.empty()) {
+    if (locationTab && (!m_here.empty() || !m_hereArea.empty())) {
         const std::string street = upper(m_here), area = upper(m_hereArea);
         const float big = 24.0f * u, small = 17.0f * u, pad = 12.0f * u, gap = 10.0f * u;
         float w = pad * 2.0f;
@@ -1272,7 +1280,7 @@ void MapUi::drawCard(const Layout& l, const MapLive& live)
             row("STATUS", "OWNED", kOwned);
         else if (p.price > 0)
             row("FOR SALE", money(p.price), kAccent);
-        row("DISTANCE", distanceText(glm::distance(live.player, p.position)), Rgba::white());
+        row("DISTANCE", distanceText(glm::distance(live.player, p.position), live.metric), Rgba::white());
         y += 4.0f * u;
         const bool isWaypoint = m_hasWaypoint && glm::distance(m_waypoint, p.position) < 1.0f;
         m_canvas.text(isWaypoint ? "WAYPOINT SET" : "RIGHT-CLICK / ENTER  SET WAYPOINT", {x.x, y + 4.0f * u}, 17.0f * u,
@@ -1331,7 +1339,7 @@ void MapUi::drawFullMap(glm::ivec2 screen, const MapLive& live)
     {
         std::string right;
         if (m_hasWaypoint && m_route.active())
-            right = "WAYPOINT  " + distanceText(m_route.metres());
+            right = "WAYPOINT  " + distanceText(m_route.metres(), live.metric);
         else
             right = "NO WAYPOINT";
         const float tw = m_canvas.text(right, {l.W - 28.0f * u, 46.0f * u}, 24.0f * u,

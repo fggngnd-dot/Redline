@@ -654,6 +654,7 @@ private:
     std::unique_ptr<hunting::Hunting> m_hunting;
     std::unique_ptr<body::Body> m_body;
     double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress
+    int m_bodyStreak = 0;          // fight hit streak already counted toward strength training
     void stepWildlife(const SimInput& input);
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     // What the player has been told about their car's crash damage (so each warning comes once).

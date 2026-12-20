@@ -52,6 +52,10 @@ public:
     CombatInput readInput(const redline::Window& window, const Combat& combat, bool onFoot, bool driving,
                           const glm::vec3& cameraPos, const glm::vec3& cameraDir);
     bool wheelOpen() const { return m_wheelOpen; }
+    // The weapon grid (hud/WeaponGrid) owns Tab: readInput leaves selection
+    // to it and reads nothing while `gridOpen` (set each frame before readInput).
+    bool externalWheel = false;
+    bool gridOpen = false;
     // Is R (reload) taken by the weapon in hand? Then R doesn't ragdoll.
     static bool reloadKeyTaken(const Combat& combat) { return usesAmmo(combat.current()); }
     // G sets off sticky charges while any are placed (else it drops a test prop).

@@ -57,6 +57,10 @@ public:
     // On-screen text is optional: the radio is heard. With subtitles on, the
     // radio's words, the call log and what the police know show on screen too.
     bool subtitles = false;
+    // Off: the radio's words go to the shared subtitle stack (ui/Captions.h) instead of being drawn here.
+    bool drawSubtitles = true;
+    // Off: getting killed or arrested shows Redline's own full-screen moment (hud/DeathScreen.h), not a banner.
+    bool banners = true;
     // 0 day .. 1 night (Environment::nightLights): how strongly the light bars
     // wash the walls around them (set each frame before draw).
     float darkness = 1.0f;

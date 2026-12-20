@@ -2794,11 +2794,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     Texture& back = m_backBuffers[m_frameIndex];
-    // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time.
+    // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time, fringe, flash, backdrop.
     const ScreenEffects& fx = screenEffects;
     const float fxA[4] = {fx.blur, fx.doubleVision, fx.wobble, fx.vignette};
     const float fxRows[12] = {fx.desaturate, fx.hueShift, fx.pulse, fx.blackout, fx.tint.r, fx.tint.g, fx.tint.b,
-                              fx.tintAmount, fx.time, 0.0f, 0.0f, 0.0f};
+                              fx.tintAmount, fx.time, fx.fringe, fx.flash, fx.backdrop};
     if (upscale) { // tone map at the render size, then upscale + sharpen into the window
         drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows);
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
