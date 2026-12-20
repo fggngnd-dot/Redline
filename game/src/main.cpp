@@ -373,6 +373,7 @@ bool writeRadioDemo(const std::string& path)
 //   --occupied-car M           a car of model M at the kerb by the start with people sitting in it
 //   --doors-open F             ... with its doors held open F (0..1)
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
+//   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
 //   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
@@ -599,6 +600,7 @@ struct Options {
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
     float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1)
     float carDirt = -1.0f;  // --car-dirt F: that car's road grime (0 clean .. 1 filthy)
+    int carAge = -1;        // --car-age N: that car's wear (0 showroom .. 3 rust bucket)
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
     float throttle = 0.0f;
     float steer = 0.0f;
@@ -906,6 +908,8 @@ Options parseOptions(int argc, char** argv)
             o.drive = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--doors-open") && i + 1 < argc) {
             o.doorsOpen = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--car-age") && i + 1 < argc) {
+            o.carAge = std::clamp(std::atoi(argv[++i]), 0, 3);
         } else if (!std::strcmp(argv[i], "--car-dirt") && i + 1 < argc) {
             o.carDirt = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--scissor-doors")) {
@@ -3928,6 +3932,8 @@ int run(int argc, char** argv)
             c->keep = true;
             if (opt.carDirt >= 0.0f)
                 c->dirt = opt.carDirt;
+            if (opt.carAge >= 0)
+                c->age = opt.carAge;
             if (opt.doorsOpen > 0.0f)
                 for (int k = 0; k < 4; ++k) {
                     c->openDoor(k, 1e9f);
@@ -6408,6 +6414,9 @@ int run(int argc, char** argv)
             // The detailed wheel (tread blocks, lug nuts, split spokes, the caliper behind: ~35k triangles) only
             // reads up close: past the mid distance the light wheel draws (the same outline and colours).
             const bool wheelNear = dist < kCarMidDistance;
+            // The wheels wear the car's mud and age (draw bits 13-15, 22-23): caked tyres, pitted rims.
+            const int carBits = int(params.w + 0.5f);
+            const glm::vec4 wheelParams(0.0f, 0.0f, 0.0f, float(carBits & ((7 << 13) | (3 << 22))));
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {
@@ -6516,7 +6525,7 @@ int run(int argc, char** argv)
                                   (tyre.condition == TyreCondition::Leaking && tyre.pressure < 0.6f);
                 const bool bare = tyre.condition == TyreCondition::Rim;
                 if ((down || bare) && cm.wheelRim) {
-                    instances.push_back({(wheelNear ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
+                    instances.push_back({(wheelNear ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ), wp, wheelParams});
                     if (down && cm.tyreFlat) {
                         // The shredding tyre thins as its rubber goes.
                         glm::mat3 r = glm::mat3_cast(steering * flip);
@@ -6524,10 +6533,10 @@ int run(int argc, char** argv)
                             const float k = 1.0f - 0.35f * std::clamp(tyre.wear, 0.0f, 1.0f);
                             r = r * glm::mat3(glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, k, k)));
                         }
-                        instances.push_back({(wheelNear ? cm.tyreFlat : cm.tyreFlatFar).get(), r, wp});
+                        instances.push_back({(wheelNear ? cm.tyreFlat : cm.tyreFlatFar).get(), r, wp, wheelParams});
                     }
                 } else {
-                    instances.push_back({(wheelNear ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
+                    instances.push_back({(wheelNear ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp, wheelParams});
                     if (wheelNear) {
                         // The tread blocks, lug nuts and spokes (~35k triangles) don't show in a shadow: the far
                         // wheel (same outline) casts it, in every cascade.
@@ -6552,13 +6561,14 @@ int run(int argc, char** argv)
             if (c->driven && vs.braking) lights |= 2;
             if (c->driven && vs.reversing) lights |= 4;
             if (c->driven || c->someoneIn) lights |= 4096; // the ignition's on: the dash displays light up
-            lights |= int(std::lround(c->dirt * 7.0f)) << 13; // road grime (bits 13-15)
             if (c->isTrailer() && c->hitch->coupled())
                 if (const sandbox::Car* t = sim.cars().byId(c->hitch->tractor)) {
                     // A trailer's lamps are wired to the tractor's (the 7-way plug).
                     const auto& ts = t->vehicle->state();
                     lights = (t->headlights ? 1 : 0) | (t->driven && ts.braking ? 2 : 0) | (t->driven && ts.reversing ? 4 : 0);
                 }
+            lights |= int(std::lround(c->dirt * 7.0f)) << 13; // road grime (bits 13-15; a mud wash past ~4)
+            lights |= std::clamp(c->age, 0, 3) << 22;           // wear (bits 22-23): rust, fading, pitted chrome
             const redline::Mesh* body = nullptr;
             // Burning or burnt out: the paint chars.
             float burnt = c->crash && c->crash->exploded ? 1.0f : 0.0f;
