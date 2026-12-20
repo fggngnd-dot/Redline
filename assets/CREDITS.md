@@ -1,5 +1,11 @@
 # Asset credits
 
+Sourcing rule (vvslov, 2026-12-20): every asset is made here by hand-built methods (Blender, code,
+procedural tools) or comes from a real, properly licensed source (CC0 or commercial-OK recordings,
+photos, scans). AI-generated assets are a last resort only, and each use must be named in its PR and
+in this file. There are none today, and no text-to-speech or AI voices: see
+[docs/ASSET_AUDIT.md](../docs/ASSET_AUDIT.md). `tools/check_sourcing.py` (run by CI) keeps it that way.
+
 Sounds: every sound is a real recording, credited in [sounds/CREDITS.md](sounds/CREDITS.md).
 
 Every texture, model and body below is **CC0** (public domain): free to use in a commercial game,
@@ -121,3 +127,20 @@ catch; the source take of each is listed in `tools/mocap/clips.py`) were retarge
 CMU Graphics Lab Motion Capture Database, BVH conversion by Bruce Hahne ([meshula/cmu-mocap](https://github.com/meshula/cmu-mocap)).
 The database's own terms allow use in research and commercial projects.
 Acknowledgment: The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+## Made for Redline
+
+Everything below was made for the game here, from code, procedural tools and Blender (headless bpy),
+with no photos except the CC0 ones credited above and no AI generation. It is ours, committed to the
+repository, and rebuilt by the script named.
+
+| Asset | How it is made |
+|---|---|
+| Street props (`models/redline_props/*`: bike rack, dumpster, mailbox, newsboxes, pallets, parking meter, trash bags) | Modelled from primitives and baked in Cycles by `tools/blender/make_street_props.py` |
+| Weathering masks (`textures/grime/grime_masks.png`) | Procedural noise in Blender's node system, `tools/blender/bake_grime.py` |
+| Teo (`characters/teo/*`): shape, sculpted detail, skin, hair groom, garments | `tools/characters/build_character.py`, `build_face.py`, `build_groom.py`, `build_wardrobe.py` on the CC0 MakeHuman/MPFB data above; skin is a procedural Cycles material, fabrics are the CC0 Poly Haven photos above |
+| Tattoo atlas (`characters/tattoos/*`) | Drawn from shapes in code, `tools/characters/build_tattoos.py` (font: DejaVu, free licence) |
+| Hero collapses (`collapses/*.hero`) | Offline Jolt physics bakes of the game's own meshes |
+| Handling, population, missions (`handling/`, `population/`, `missions/`) | Written by hand (data files) |
+| Score (`sounds/score/*`) | Notes written as code (`tools/music/`), played by the CC0 VSCO 2 CE and VCSL instrument recordings: see `sounds/score/README.md` |
+| Recorded voice lines (`sounds/voice/*`) | Real takes only (none yet): see `sounds/voice/README.md` |

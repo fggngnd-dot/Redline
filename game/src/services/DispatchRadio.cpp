@@ -6,8 +6,11 @@
 #include <redline/Textures.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <filesystem>
 
 namespace sandbox {
 
@@ -77,20 +80,75 @@ struct Biquad {
 // keys up, hisses and squelches with real walkie-talkie recordings.
 
 struct SpeechEngine::Impl {
-    std::string backend = "subtitles only (no recorded voices yet)";
+    int heard = 0, unrecorded = 0;
 };
 
 SpeechEngine::SpeechEngine() : m(std::make_unique<Impl>()) {}
 SpeechEngine::~SpeechEngine() = default;
 
-std::string SpeechEngine::backend() const { return m->backend; }
+std::string SpeechEngine::backend() const
+{
+    if (m->heard == 0)
+        return "subtitles only (no recorded voices yet)";
+    return "recorded takes (" + std::to_string(m->heard) + " lines heard, " + std::to_string(m->unrecorded) + " as subtitles)";
+}
+
+std::string SpeechEngine::lineId(const std::string& text)
+{
+    // Trimmed and lower case, so a stray capital or space in a script doesn't lose the take.
+    size_t a = 0, b = text.size();
+    while (a < b && std::isspace(static_cast<unsigned char>(text[a])))
+        ++a;
+    while (b > a && std::isspace(static_cast<unsigned char>(text[b - 1])))
+        --b;
+    uint32_t h = 2166136261u;
+    for (size_t i = a; i < b; ++i) {
+        h ^= uint32_t(static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(text[i]))));
+        h *= 16777619u;
+    }
+    char buf[9];
+    std::snprintf(buf, sizeof buf, "%08x", h);
+    return buf;
+}
+
+std::string SpeechEngine::takeName(const RadioLine& line)
+{
+    std::string who;
+    for (char ch : line.who.empty() ? std::string("dispatch") : line.who) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (std::isalnum(c))
+            who += char(std::tolower(c));
+        else if (!who.empty() && who.back() != '_')
+            who += '_';
+    }
+    while (!who.empty() && who.back() == '_')
+        who.pop_back();
+    return "voice/" + (who.empty() ? std::string("dispatch") : who) + "/" + lineId(line.text);
+}
 
 bool SpeechEngine::speak(const RadioLine& line, std::vector<float>& samples, float& rate)
 {
-    (void)line;
-    (void)rate;
+    // A real recorded take of this line (assets/sounds/voice/<speaker>/<line id>.flac,
+    // see assets/sounds/voice/README.md), or nothing: the caller shows the subtitle.
     samples.clear();
-    return false; // recorded takes plug in here, line by line, once they exist
+    auto& bank = redline::audio::SoundBank::shared();
+    const std::string name = takeName(line);
+    std::error_code ec;
+    // Checked first: most lines have no take yet, and the bank reports every missing file.
+    if (std::filesystem::exists(std::filesystem::path(bank.folder()) / (name + ".flac"), ec)) {
+        if (redline::audio::ClipPtr c = bank.get(name)) {
+            samples.resize(c->frames());
+            for (size_t i = 0; i < samples.size(); ++i)
+                samples[i] = c->mono(double(i));
+            rate = c->rate;
+        }
+    }
+    if (samples.empty()) {
+        ++m->unrecorded;
+        return false;
+    }
+    ++m->heard;
+    return true;
 }
 
 static float openMicSeconds(const std::string& text)

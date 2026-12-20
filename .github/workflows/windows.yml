@@ -205,6 +205,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libgl-dev libxkbcommon-dev xvfb mesa-utils libgl1-mesa-dri
+      - name: Asset sourcing check (credits, no AI/TTS generators)
+        run: python3 tools/check_sourcing.py
       - name: Cache downloaded assets
         uses: actions/cache@v4
         with:
