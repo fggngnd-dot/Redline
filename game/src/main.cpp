@@ -5437,21 +5437,82 @@ int run(int argc, char** argv)
             }
             if (frame == opt.gearUse)
                 gin.use = gin.usePressed = true;
+            // Under water with the scuba set on, the metal detector still works (the lake bed).
+            const bool gearDiving = pl.state() == sandbox::Player::State::Swimming && kit.worn(GearId::Scuba);
+            const bool detectorDive = gearDiving && (kit.held() == GearId::MetalDetector || gin.pick == int(GearId::MetalDetector));
             // In a car: only the worn things and switches come off the wheel.
-            if (!onFootG && gin.pick >= 0 && gearInfo(GearId(gin.pick)).carry == Carry::Hand)
+            if (!onFootG && !detectorDive && gin.pick >= 0 && gearInfo(GearId(gin.pick)).carry == Carry::Hand)
                 gin.pick = -1;
             // A tool out puts the gun away; reaching for a weapon puts the tool away.
             if (gin.pick >= 0 && gearInfo(GearId(gin.pick)).carry == Carry::Hand && kit.held() != GearId(gin.pick))
                 in.combat.select = int(sandbox::combat::WeaponId::Fists);
             else if (kit.held() != GearId::Count && (in.combat.select > int(sandbox::combat::WeaponId::Fists) || in.combat.cycle != 0))
                 gin.holster = true;
-            if (!onFootG && kit.held() != GearId::Count)
+            if (!onFootG && !detectorDive && kit.held() != GearId::Count)
                 kit.holster(); // got into a car, fell, swam: it goes back in the pocket
             GearWorld gw;
             gw.time = float(sim.time());
             gw.hour = peopleHour();
-            gw.onFoot = onFootG;
-            gw.canUse = onFootG && pl.fightStance.mode == sandbox::fight::Stance::Mode::Off;
+            gw.onFoot = onFootG || detectorDive;
+            gw.canUse = (onFootG && pl.fightStance.mode == sandbox::fight::Stance::Mode::Off) || detectorDive;
+            // The metal detector: what's under the coil. Buried things are laid out per 6 m cell from
+            // the world's seed by the kind of ground (beach sand, park and field soil, the lake and
+            // river beds); streets, buildings and rock hold nothing.
+            gw.seed = seed;
+            gw.ground = [&world](glm::vec2 p, float& height) {
+                using sandbox::gear::Ground;
+                const sandbox::World& wd = *world.world;
+                const sandbox::Island& isl = wd.island();
+                height = isl.heightAt(p);
+                if (height < sandbox::kWaterLevel) {
+                    if (isl.river(p).distance < isl.river(p).halfWidth + 2.0f)
+                        return isl.river(p).walled ? Ground::None : Ground::RiverBed;
+                    return isl.inLake(p) ? Ground::LakeBed : Ground::Sand; // the ocean's shallows
+                }
+                if (isl.mountainAmount(p) > 0.55f)
+                    return Ground::None; // rock
+                const int bx = wd.blockX(p.x), bz = wd.blockZ(p.y);
+                const float lx = p.x - wd.origin().x - float(bx) * wd.pitch();
+                const float lz = p.y - wd.origin().y - float(bz) * wd.pitch();
+                const bool inBlock = lx < wd.settings().blockSize && lz < wd.settings().blockSize;
+                const float shore = isl.shoreDistance(p);
+                if (shore >= 0.0f && shore < 45.0f && height < sandbox::kWaterLevel + 3.5f && isl.cliffHeight(p) < 2.0f)
+                    return Ground::Sand; // the beach
+                switch (wd.blockKind(bx, bz)) {
+                case sandbox::BlockKind::Shore:
+                    return inBlock ? Ground::Sand : Ground::None;
+                case sandbox::BlockKind::Park:
+                    return inBlock ? Ground::Soil : Ground::None;
+                case sandbox::BlockKind::Rural:
+                case sandbox::BlockKind::Corridor:
+                case sandbox::BlockKind::River:
+                    return Ground::Soil;
+                default:
+                    return Ground::None;
+                }
+            };
+            {
+                const sandbox::gear::GearHold& hh = pl.gearHold;
+                const glm::quat facing = glm::angleAxis(pl.yaw(), glm::vec3(0, 1, 0));
+                if (hh.posed && kit.held() == GearId::MetalDetector) {
+                    // The coil's centre in the detector's model (grip at the origin, +Z ahead).
+                    glm::vec3 fwd = glm::normalize(facing * hh.forwardModel);
+                    glm::vec3 x = glm::cross(facing * hh.upModel, fwd);
+                    x = glm::dot(x, x) > 1e-8f ? glm::normalize(x) : glm::vec3(1, 0, 0);
+                    const glm::vec3 y = glm::cross(fwd, x);
+                    gw.coil = pl.feet() + facing * hh.gripModel + y * -0.72f + fwd * 1.0f;
+                } else {
+                    // Diving (or not posed): held out ahead of him and down.
+                    gw.coil = pl.bones()[redline::physics::Head].position + facing * glm::vec3(0.0f, -0.5f, 0.8f);
+                }
+            }
+            gw.found = [&places](const std::string& what, int dollars) {
+                // What a pawn shop would give for it, straight into the wallet (the handgun is worth
+                // nothing to anyone honest).
+                if (dollars > 0 && places)
+                    places->addCash(dollars);
+                redline::log::info("[gear] dug up " + what + " ($" + std::to_string(dollars) + ")");
+            };
             gw.eye = pl.bones()[redline::physics::Head].position + glm::vec3(0.0f, 0.11f, 0.0f);
             gw.viewPos = follow.position();
             gw.viewDir = follow.forward();
@@ -5516,7 +5577,7 @@ int run(int argc, char** argv)
             // The arms: holding it, raised to the eyes, pointed.
             const GearId held = kit.held();
             GearHold& gh = pl.gearHold;
-            gh.pose = onFootG && held != GearId::Count ? holdPoseFor(held) : HoldPose::None;
+            gh.pose = onFootG && held != GearId::Count && !gearSys.handledElsewhere() ? holdPoseFor(held) : HoldPose::None;
             gh.raise = held == GearId::Flashlight ? (gin.aim ? 1.0f : 0.0f) : gearSys.raise();
             gh.aimPitch = std::asin(std::clamp(follow.forward().y, -1.0f, 1.0f));
             gh.time = float(sim.time());
@@ -5525,7 +5586,7 @@ int run(int argc, char** argv)
             if (pl.gearAim)
                 pl.aimYaw = std::atan2(follow.forward().x, follow.forward().z);
             // No punches or gunfire while a tool is in his hands: the mouse is the tool's.
-            if (gearSys.handsBusy()) {
+            if (gearSys.handsBusy() && !gearSys.handledElsewhere()) {
                 in.combat.fire = in.combat.firePressed = in.combat.aim = false;
                 in.fight.strike = in.fight.guard = false;
             }
