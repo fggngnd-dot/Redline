@@ -166,6 +166,11 @@ target_link_libraries(RedlineWaterChecks PRIVATE RedlineGame)
 add_executable(RedlineBoatChecks BoatChecks.cpp)
 target_link_libraries(RedlineBoatChecks PRIVATE RedlineGame)
 
+# Bikes (fleet F1): bicycles balance their turns, pedal to real speeds,
+# brake, stoppie, fall over without a rider and throw the rider in a crash.
+add_executable(RedlineBikeChecks BikeChecks.cpp)
+target_link_libraries(RedlineBikeChecks PRIVATE RedlineGame)
+
 # Character packs built in Blender (tools/characters): Teo's pack loads with
 # its own shape and skin maps on the shared skeleton.
 add_executable(RedlineCharacterChecks CharacterChecks.cpp)
