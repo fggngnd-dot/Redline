@@ -72,8 +72,9 @@ class RippleField {
 public:
     static constexpr float kSize = 64.0f;    // metres across
     static constexpr float kStep = 1.0f / 60.0f;
-    static constexpr float kSpeed = 1.0f;    // m/s: how fast the rings spread (the leading ones of a short gravity-capillary train)
-    static constexpr float kFade = 3.0f;      // s: rings die away
+    static constexpr float kSpeed = 0.8f;    // m/s: how fast the long rings spread
+    static constexpr float kTension = 0.006f; // m^4/s^2: the short ones faster (a 0.5 m ripple 1.3 m/s, as surface tension gives)
+    static constexpr float kFade = 4.0f;      // s: rings die away
     static constexpr float kFoamFade = 2.8f; // s: churned white water thins out
     static constexpr float kHeightScale = 0.06f; // m: a packed height of +-127
     static constexpr float kSlopeScale = 0.6f;   // a packed slope of +-127
@@ -93,8 +94,12 @@ public:
     // Something moving through the surface (legs, a body, a hull's edge) over `dt`:
     // a trail of small pushes for its speed.
     void stir(glm::vec2 xz, glm::vec2 velocity, float radius, float dt, float strength = 1.0f);
-    // A bullet going in (a sharp ring, a little white).
-    void bullet(glm::vec2 xz) { push(xz, 0.18f, 0.035f, 0.35f); }
+    // Something bobbing in the water: the surface pushed up and down `hz` times a second,
+    // `depth` metres at first, dying away over `seconds`: a train of rings, as real water
+    // gives (its short waves run ahead of the long ones; one push alone makes a lone ring).
+    void bob(glm::vec2 xz, float radius, float depth, float hz, float seconds);
+    // A bullet going in (a sharp ring train, a little white).
+    void bullet(glm::vec2 xz);
     // A blast on or near the water: `strength` as Simulation::blastAt's, `radius` its reach.
     void blast(glm::vec2 xz, float radius, float strength);
 
@@ -120,6 +125,11 @@ private:
     uint32_t m_rng = 0x9e3779b9u;
     float m_rainCarry = 0.0f;
     std::vector<float> m_h, m_prev, m_next, m_foam;
+    struct Bob {
+        glm::vec2 xz{0.0f};
+        float radius = 0.2f, depth = 0.0f, hz = 3.0f, seconds = 1.0f, age = 0.0f;
+    };
+    std::vector<Bob> m_bobs;
 };
 
 // The constants the shaders read for both fields (Renderer::Environment::WaterWaves):

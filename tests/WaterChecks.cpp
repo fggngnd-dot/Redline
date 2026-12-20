@@ -325,10 +325,17 @@ int main()
                 at = x;
         check(at > 1.0f && at < 2.6f, "after 2 s the rings reach 1-2 m out (front, m)", at);
         check(std::fabs(r.heightAt({20.0f, 0.0f})) < 1e-5f, "and hasn't reached 20 m", r.heightAt({20.0f, 0.0f}));
-        const float e2 = r.energy();
+        auto peak = [&] {
+            float m = 0.0f;
+            for (float z = -6.0f; z <= 6.0f; z += 0.25f)
+                for (float x = -6.0f; x <= 6.0f; x += 0.25f)
+                    m = std::max(m, std::fabs(r.heightAt({x, z})));
+            return m;
+        };
+        const float p2 = peak();
         for (int k = 0; k < 360; ++k) // 6 s more
             r.step(1.0f / 60.0f, {0.0f, 0.0f}, 0.0f);
-        check(r.energy() < e2 * 0.4f, "rings die away within seconds", r.energy() / std::max(e2, 1e-12f));
+        check(peak() < p2 * 0.35f, "rings die away within seconds (highest left, share of 2 s in)", peak() / std::max(p2, 1e-12f));
         check(r.foamAt({0.0f, 0.0f}) < 0.05f, "and the white water with them", r.foamAt({0.0f, 0.0f}));
         // The sheet follows the camera: a ring stays where it was in the world.
         r.push({3.0f, 2.0f}, 0.3f, 0.05f);

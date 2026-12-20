@@ -154,29 +154,43 @@ void RippleField::scrollTo(glm::vec2 origin)
 
 void RippleField::advance()
 {
+    // h_tt = c^2 lap(h) - beta lap(lap(h)): the shortest ripples run fastest (surface tension),
+    // so a splash sends out a train of rings, not one soft bump (omega^2 = c^2 k^2 + beta k^4).
     const float dx = cellSize();
-    const float c = kSpeed * kStep / dx;
-    const float a = c * c;                         // well inside the scheme's limit (0.5)
+    const float dt2 = kStep * kStep;
+    const float a = kSpeed * kSpeed * dt2 / (dx * dx);
+    const float b = kTension * dt2 / (dx * dx * dx * dx);
     const float keep = std::exp(-kStep / kFade);
     const float foamKeep = std::exp(-kStep / kFoamFade);
-    const float settle = std::exp(-kStep / (kFade * 0.7f));
+    const float settle = std::exp(-kStep / (kFade * 1.5f));
     const int n = m_n;
+    // pass 1: the Laplacian (in cell units) into m_next
     for (int z = 0; z < n; ++z)
         for (int x = 0; x < n; ++x) {
             const int i = index(x, z);
-            // The edges are open water: the sheet's border holds still (rings leave it quietly as they fade).
             if (x == 0 || z == 0 || x == n - 1 || z == n - 1) {
                 m_next[size_t(i)] = 0.0f;
                 continue;
             }
+            m_next[size_t(i)] = m_h[size_t(i - 1)] + m_h[size_t(i + 1)] + m_h[size_t(i - n)] + m_h[size_t(i + n)] - 4.0f * m_h[size_t(i)];
+        }
+    // pass 2: step; the new heights go into m_prev (the old one is no longer needed after this cell)
+    for (int z = 0; z < n; ++z)
+        for (int x = 0; x < n; ++x) {
+            const int i = index(x, z);
+            // The edges are open water: the sheet's border holds still (rings leave it quietly as they fade).
+            if (x <= 1 || z <= 1 || x >= n - 2 || z >= n - 2) {
+                m_prev[size_t(i)] = 0.0f;
+                continue;
+            }
+            const float lap = m_next[size_t(i)];
+            const float bih = m_next[size_t(i - 1)] + m_next[size_t(i + 1)] + m_next[size_t(i - n)] + m_next[size_t(i + n)] - 4.0f * lap;
             const float h = m_h[size_t(i)];
-            const float lap = m_h[size_t(i - 1)] + m_h[size_t(i + 1)] + m_h[size_t(i - n)] + m_h[size_t(i + n)] - 4.0f * h;
             const float v = (h - m_prev[size_t(i)]) * keep;
             // The dent itself fills back in from below (the sheet isn't a closed box of water).
-            m_next[size_t(i)] = (h + v + a * lap) * settle;
+            m_prev[size_t(i)] = (h + v + a * lap - b * bih) * settle;
         }
     m_prev.swap(m_h);
-    m_h.swap(m_next);
     for (float& f : m_foam)
         f *= foamKeep;
 }
@@ -216,6 +230,22 @@ void RippleField::step(float dt, glm::vec2 focus, float rainRate)
                 m_h[size_t(index(x, z))] += dent * (r < 0.5f ? -(0.5f + 2.0f * r) : 0.6f * (r - 0.25f));
             }
         }
+        // Bobbing sources: one push a step, following their swing.
+        for (size_t b = 0; b < m_bobs.size();) {
+            Bob& o = m_bobs[b];
+            const float w = 6.2831853f * o.hz;
+            // the change in the swing over this step (a source of displacement, not a pile)
+            const float now = std::sin(w * (o.age + kStep)) * std::exp(-(o.age + kStep) / o.seconds);
+            const float was = std::sin(w * o.age) * std::exp(-o.age / o.seconds);
+            push(o.xz, o.radius, o.depth * (now - was));
+            o.age += kStep;
+            if (o.age > o.seconds * 4.0f) {
+                o = m_bobs.back();
+                m_bobs.pop_back();
+            } else {
+                ++b;
+            }
+        }
         advance();
     }
     if (steps == 4)
@@ -240,7 +270,9 @@ void RippleField::push(glm::vec2 xz, float radius, float depth, float foam)
             if (w < 0.01f)
                 continue;
             const size_t i = size_t(index(x, z));
+            // a displacement, not a kick: the cell's last height moves with it
             m_h[i] -= depth * w;
+            m_prev[i] -= depth * w;
             if (foam > 0.0f)
                 m_foam[i] = std::min(m_foam[i] + foam * w, 1.0f);
         }
@@ -254,16 +286,38 @@ void RippleField::stir(glm::vec2 xz, glm::vec2 velocity, float radius, float dt,
     // A moving body piles water ahead and leaves a hollow behind: a dent behind, a lift ahead.
     const glm::vec2 dir = velocity / speed;
     const float k = std::min(speed, 3.0f) * dt * strength;
-    push(xz - dir * radius * 0.6f, radius, 0.05f * k, std::min(0.25f * k * speed, 0.5f));
-    push(xz + dir * radius * 0.7f, radius * 0.8f, -0.035f * k);
+    push(xz - dir * radius * 0.6f, radius, 0.15f * k, std::min(0.25f * k * speed, 0.5f));
+    push(xz + dir * radius * 0.7f, radius * 0.8f, -0.1f * k);
+}
+
+void RippleField::bob(glm::vec2 xz, float radius, float depth, float hz, float seconds)
+{
+    if (m_n == 0 || m_bobs.size() >= 64)
+        return;
+    Bob b;
+    b.xz = xz;
+    b.radius = radius;
+    b.depth = depth;
+    b.hz = hz;
+    b.seconds = std::max(seconds, 0.05f);
+    m_bobs.push_back(b);
+}
+
+void RippleField::bullet(glm::vec2 xz)
+{
+    push(xz, 0.2f, 0.08f, 0.4f);
+    bob(xz, 0.2f, 0.04f, 3.5f, 0.35f); // the cavity it opens closing and rebounding
 }
 
 void RippleField::blast(glm::vec2 xz, float radius, float strength)
 {
     const float s = std::clamp(strength, 0.2f, 4.0f);
-    // A crater blown in the surface, a ring of white, and the dome's ripples after.
-    push(xz, std::max(radius * 0.35f, 0.6f), 0.06f * s, 1.0f);
-    push(xz, std::max(radius * 0.7f, 1.2f), 0.025f * s, 0.6f);
+    // A crater blown in the surface, a ring of white, the water falling back and
+    // rebounding: a train of rings rolling out.
+    const float r = std::max(radius * 0.3f, 0.5f);
+    push(xz, r, 0.25f * s, 0.7f);
+    push(xz, r * 2.0f, 0.0f, 0.3f);
+    bob(xz, r * 0.6f, 0.12f * s, 1.6f, 0.9f);
 }
 
 float RippleField::heightAt(glm::vec2 xz) const

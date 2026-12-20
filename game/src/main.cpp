@@ -7790,6 +7790,16 @@ int run(int argc, char** argv)
                                 ripples.blast({p.x, p.z}, 3.0f, 1.0f);
                         ripples.step(wdt, here, frameEnv.rain * 25.0f);
                         const sandbox::water::FieldConstants fc = sandbox::water::fieldConstants(waterBed, ripples);
+                        if (std::getenv("REDLINE_WATER_DEBUG") && frame % 30 == 0) {
+                            // the bed along the view, 10 m apart: find shores for screenshots
+                            const glm::vec3 fw = -glm::vec3(glm::transpose(view.view)[2]);
+                            std::string line = "Water bed ahead:";
+                            for (int k = 0; k <= 8; ++k) {
+                                const glm::vec2 p = here + glm::normalize(glm::vec2(fw.x, fw.z) + 1e-6f) * float(k * 10);
+                                line += " " + std::to_string(int(waterBed.depthAt(p) * 100.0f)) + "cm";
+                            }
+                            redline::log::info(line);
+                        }
                         waterBed.pack(waterFieldRows);
                         ripples.pack(waterFieldRows);
                         frameEnv.water.bed = fc.bed;

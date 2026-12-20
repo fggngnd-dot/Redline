@@ -804,7 +804,7 @@ float causticWeb(float2 p, float t)
     float c = 0.0;
     [unroll] for (int l = 0; l < 2; ++l) {
         float2 q = p * (l == 0 ? 0.55 : 0.9) + float2(t * 0.11, -t * 0.07) * (l == 0 ? 1.0 : -1.3);
-        q += 0.35 * float2(sin(q.y * 1.7 + t * 0.9), cos(q.x * 1.9 - t * 0.8));
+        q += 0.5 * float2(sin(q.y * 1.7 + t * 0.9), cos(q.x * 1.9 - t * 0.8));
         float2 cell = floor(q), fr = frac(q);
         float d1 = 8.0, d2 = 8.0;
         [unroll] for (int j = -1; j <= 1; ++j)
@@ -815,7 +815,7 @@ float causticWeb(float2 p, float t)
                 float d = length(o + h - fr);
                 if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
             }
-        c += pow(1.0 - smoothstep(0.0, 0.22, d2 - d1), 3.0) * (l == 0 ? 0.9 : 0.6);
+        c += pow(1.0 - smoothstep(0.0, 0.16, d2 - d1), 4.0) * (l == 0 ? 0.9 : 0.6) * (0.55 + 0.45 * hash12(cell * 3.1 + 0.7));
     }
     return c;
 }
@@ -1926,7 +1926,7 @@ LitOut LitPS(LitVSOut i)
             float sunDown = smoothstep(-0.02, 0.2, gSunDir.y) * gSunIntensity;
             float caust = causticWeb(hit, gTime) * smoothstep(0.03, 0.5, depth) * exp(-0.1 * depth) *
                           (1.0 - 0.7 * gWaveLook.y) * (1.0 - smoothstep(30.0, 140.0, dist));
-            bedCol *= 1.0 + 1.4 * caust * min(sunDown, 1.0);
+            bedCol *= 1.0 + 0.75 * caust * min(sunDown, 1.0);
             albedo = bedCol * T + albedo * (1.0 - T);
             float sea = saturate(gWaveGridInfo.w * 4.0 + gWaveLook.x * 6.0);
             float band = 1.0 - smoothstep(0.0, 0.25 + 1.2 * sea, bed.x);
@@ -1958,7 +1958,7 @@ LitOut LitPS(LitVSOut i)
         // Wavelets breaking on their own crests once the wind freshens (folding FFT surface).
         foam = max(foam, det.z * det.w * detailNear * smoothstep(4.0, 9.0, gWaveLook.z * 8.0) * min(cover * 80.0, 0.85));
         foam = max(foam, shoreFoam);
-        foam = max(foam, rip.w * smoothstep(0.25, 0.6, lace * 0.6 + rip.w * 0.6));
+        foam = max(foam, smoothstep(0.25, 0.75, rip.w) * smoothstep(0.45, 0.8, lace + 0.3 * rip.w));
         // Light through the thin tops of the waves (subsurface scatter).
         float through = pow(saturate(dot(V, -L) * 0.5 + 0.5), 4.0) * saturate(crest * 1.4 - 0.2);
         float glance = saturate(1.0 - abs(N.y)) * 0.6 + 0.4;
