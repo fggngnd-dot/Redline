@@ -95,6 +95,7 @@
 #include "life/Life.h"
 #include "memory/Memory.h"
 #include "memory/Social.h"
+#include "investigation/Cases.h"
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
@@ -2097,19 +2098,21 @@ int run(int argc, char** argv)
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
             sim.memory().save(f);            // what the residents remember of Teo
+            sim.cases().save(f);             // the detectives' case files on him
         };
         places->loadExtra = [&sim, &phone](const std::string& line) {
             if (phone.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
-                sim.weather().loadLine(line) || sim.memory().loadLine(line))
+                sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
         };
         sim.body() = sandbox::body::Body();
         sim.memory().clear();
+        sim.cases().clear();
         if (opt.ownHomes) {
             places->savePath = "redline_save_screenshots.txt";
             places->ownAllHomes();
@@ -2834,6 +2837,29 @@ int run(int argc, char** argv)
                 frontEnd.dev().notify(buf);
             });
             dev.addButton("WORLD", "Everyone forgets me", "Wipe what the residents remember of Teo.", [&] { sim.memory().clear(); });
+            dev.addButton("WORLD", "Case files", "The detectives' open cases on Teo: how hot each is, what's in it, how sure they are.", [&] {
+                const double now = sim.body().clock();
+                const auto open = sim.cases().openCases();
+                std::string s;
+                int shown = 0;
+                for (auto it = open.rbegin(); it != open.rend() && shown < 6; ++it, ++shown) {
+                    const auto& c = **it;
+                    int statements = 0, cameras = 0, other = 0;
+                    for (const auto& e : c.evidence)
+                        (e.kind == sandbox::investigation::EvidenceKind::Statement ? statements
+                         : e.kind == sandbox::investigation::EvidenceKind::Camera  ? cameras
+                                                                                    : other) += 1;
+                    static const char* kHeat[] = {"hot", "warm", "cold"};
+                    char line[260];
+                    std::snprintf(line, sizeof line, "#%u %s (%s, %.0f h ago): %d statements, %d cameras, %d other; %.0f%% sure%s%s%s. ", c.id,
+                                  sandbox::investigation::crimeName(c.kind), kHeat[int(c.heat(now))], now - c.opened, statements, cameras,
+                                  other, double(c.confidence * 100.0f), c.sketched ? ", sketch out" : "", c.named ? ", named" : "",
+                                  c.warrant ? ", WARRANT" : "");
+                    s += line;
+                }
+                frontEnd.dev().notify(s.empty() ? "No open cases on you" : std::to_string(open.size()) + " open: " + s);
+            });
+            dev.addButton("WORLD", "Close my cases", "Every case on Teo closed (the detectives give up).", [&] { sim.cases().closeAll(); });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
                           [&] { return patrolsOn; }, [&](bool v) { patrolsOn = v; });
             dev.addButton("WORLD", "Get pulled over", "In a car: a patrol car pulls in behind and lights you up. Stop for the ticket, or floor it.",

@@ -2,6 +2,7 @@
 #include "life/Life.h"
 #include "memory/Memory.h"
 #include "memory/Social.h"
+#include "investigation/Cases.h"
 #include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
@@ -341,6 +342,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
     m_life = std::make_unique<life::LifeSystem>(*m_world);
     m_memory = std::make_unique<memory::MemoryStore>();
+    m_cases = std::make_unique<investigation::Cases>();
     m_reputation = std::make_unique<memory::Reputation>();
     // Whether a witness calls it in: what they think of Teo, and his standing round here.
     m_peds->callBias = [this](const Pedestrian& p) {
@@ -1350,8 +1352,10 @@ void Simulation::lookAround(const SimInput& input)
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
-        if (lifeEnabled)
+        if (lifeEnabled) {
             stepMemory();
+            stepInvestigation();
+        }
     } else {
         m_peds->clear();
     }
@@ -3905,6 +3909,15 @@ void Simulation::stepMemory()
         if (p.hurtByPlayer && p.wounds.dead && !p.deathNoted) {
             // Killed: their family will hear what happened, and what the man who did it was wearing.
             p.deathNoted = true;
+            // The case it belongs to (the shooting or fight just called in near here) is a homicide now.
+            for (const investigation::CaseFile* c : m_cases->openCases())
+                if (now - c->opened < 1.0 && glm::length(c->where - at) < 80.0f)
+                    if (investigation::CaseFile* w = m_cases->byId(c->id)) {
+                        w->kind = investigation::CrimeKind::Homicide;
+                        w->what = "a person killed: " + w->what;
+                        w->lastLead = now;
+                        break;
+                    }
             for (memory::ResidentId kin : memory::householdOf(m_life->census(), p.resident)) {
                 memory::PersonMemory& k = mem.note(kin, memory::Deed::KinKilled, now, at);
                 if (k.meetings == 0)
@@ -3989,6 +4002,165 @@ void Simulation::stepMemory()
         m_forgetTick = 60.0f;
         m_memory->forget(now);
     }
+}
+
+
+namespace {
+
+investigation::CrimeKind crimeOf(const PoliceCall& c)
+{
+    using K = investigation::CrimeKind;
+    const auto has = [&](const char* w) { return c.what.find(w) != std::string::npos; };
+    if (has("body") || has("dead") || has("kill"))
+        return K::Homicide;
+    if (has("rob") || has("hold-up") || has("vault"))
+        return K::Robbery;
+    if (c.kind == Disturbance::Kind::Carjacking || has("carjack") || has("stolen"))
+        return K::CarTheft;
+    if (c.kind == Disturbance::Kind::Gunshot || has("shot"))
+        return K::Shooting;
+    if (has("beaten") || has("attack") || has("fight") || has("thrown") || has("punch") || c.kind == Disturbance::Kind::WeaponShown)
+        return K::Assault;
+    if (has("fire") || has("explosion") || has("smash") || has("window"))
+        return K::Vandalism;
+    return K::Other;
+}
+
+} // namespace
+
+void Simulation::stepInvestigation()
+{
+    // Once a second: new crimes he's behind open case files, with what the scene gives up
+    // (a camera on the block, casings, the car he left in); witnesses who remember him give
+    // statements while the case is hot; and once a game hour the detectives work them.
+    m_caseTick -= kStep;
+    if (m_caseTick > 0.0f)
+        return;
+    m_caseTick = 1.0f;
+    const double now = m_body->clock();
+    const glm::vec3 feet = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const life::Census& census = m_life->census();
+    if (m_caseCursor > m_policeLog.size())
+        m_caseCursor = 0; // (the log was cleared)
+    for (; m_caseCursor < m_policeLog.size(); ++m_caseCursor) {
+        const PoliceCall& call = m_policeLog[m_caseCursor];
+        if (!call.crime)
+            continue;
+        const auto it = m_incidentDescriptions.find(call.incident);
+        const bool his = it != m_incidentDescriptions.end() ||
+                         glm::length(glm::vec2(call.position.x - feet.x, call.position.z - feet.z)) < 45.0f;
+        if (!his)
+            continue;
+        const SuspectDescription seen = it != m_incidentDescriptions.end() ? it->second : describePlayer();
+        const uint32_t outfit = memory::outfitHash(seen);
+        const glm::vec2 at{call.position.x, call.position.z};
+        const int bx = m_world->blockX(call.position.x), bz = m_world->blockZ(call.position.z);
+        const bool inCity = census.inside(bx, bz);
+        const int district = inCity ? census.block(bx, bz).district : -1;
+        investigation::CaseFile& c = m_cases->open(call.incident, crimeOf(call), call.what, at, district, now, outfit);
+        // A camera on the block: a pole camera or a shop's, footage the detectives have to go
+        // and ask for. Dark hours and a car window make for a poor still.
+        const int kind = inCity ? int(census.block(bx, bz).kind) : int(PopDistrict::Country);
+        if (investigation::blockHasCamera(bx, bz, kind) || call.what.find("security camera") != std::string::npos) {
+            investigation::Evidence e;
+            e.kind = investigation::EvidenceKind::Camera;
+            e.when = now;
+            const bool dark = m_hourOfDay < 6.5f || m_hourOfDay > 19.5f;
+            e.quality = (dark ? 0.4f : 0.75f) * (m_playerCar ? 0.6f : 1.0f);
+            e.source = uint32_t(bx + 512) << 16 | uint32_t(bz + 512);
+            e.outfit = outfit;
+            e.pulled = call.what.find("security camera") != std::string::npos; // (the alarm company already sent it)
+            e.note = m_playerCar ? "a camera on the block: him at the wheel" : "a camera on the block";
+            m_cases->add(c, e);
+        }
+        const combat::WeaponId gun = m_combat->current();
+        if (call.kind == Disturbance::Kind::Gunshot && combat::isFirearm(gun)) {
+            investigation::Evidence e;
+            e.kind = investigation::EvidenceKind::Casing;
+            e.when = now;
+            e.quality = 0.5f;
+            e.source = uint32_t(gun) + 1;
+            e.note = std::string("casings from a ") + combat::weaponInfo(gun).name;
+            m_cases->add(c, e);
+        }
+        if (m_playerCar && call.saw) {
+            // Somebody got some of the plate as he drove off.
+            const uint64_t h = uint64_t(call.incident) * 0x9E3779B97F4A7C15ull;
+            investigation::Evidence e;
+            e.kind = investigation::EvidenceKind::Plate;
+            e.when = now;
+            e.quality = 0.25f + float((h >> 40) % 50) / 100.0f;
+            e.source = call.incident;
+            e.note = e.quality > 0.55f ? "the whole plate" : "part of the plate";
+            m_cases->add(c, e);
+        }
+    }
+
+    // Statements: residents who saw it, or who it happened to, and remember him.
+    for (const investigation::CaseFile* cf : m_cases->openCases()) {
+        if (now - cf->opened > investigation::Cases::kHotHours)
+            continue;
+        investigation::CaseFile& c = *m_cases->byId(cf->id);
+        for (const auto& [id, m] : m_memory->all()) {
+            const memory::Impression* saw = nullptr;
+            for (const memory::Impression& d : m.deeds) {
+                const bool same = d.incident && d.incident == c.incident;
+                const bool there = (d.deed == memory::Deed::Hurt || d.deed == memory::Deed::Robbed || d.deed == memory::Deed::Threatened ||
+                                    d.deed == memory::Deed::SawCrime || d.deed == memory::Deed::SawKilling) &&
+                                   std::abs(d.when - c.opened) < 0.25 && glm::length(d.where - c.where) < 60.0f;
+                if (same || there)
+                    saw = &d;
+            }
+            if (!saw)
+                continue;
+            // Some won't talk: friends of his, and the frightened (fewer the closer it came to them).
+            const uint64_t h = (uint64_t(id) << 20 ^ c.incident) * 0xBF58476D1CE4E5B9ull;
+            const float roll = float((h >> 40) & 0xFFFF) / 65535.0f;
+            float talks = 0.75f;
+            if (m.attitude > 0.4f)
+                talks = 0.25f;
+            talks *= 1.0f - 0.5f * std::clamp(m.fear - 0.5f, 0.0f, 1.0f);
+            if (saw->deed == memory::Deed::Hurt || saw->deed == memory::Deed::Robbed)
+                talks = std::max(talks, 0.8f); // victims nearly always do
+            if (roll > talks)
+                continue;
+            investigation::Evidence e;
+            e.kind = investigation::EvidenceKind::Statement;
+            e.when = now;
+            e.quality = std::clamp(0.25f + 0.08f * float(std::min<int>(m.meetings, 6)) +
+                                       (saw->deed == memory::Deed::Hurt || saw->deed == memory::Deed::Robbed ? 0.2f : 0.0f) +
+                                       (saw->deed == memory::Deed::SawKilling ? 0.1f : 0.0f),
+                                   0.0f, 1.0f);
+            e.source = id;
+            e.outfit = m.outfit;
+            e.named = m.knowsName;
+            e.note = std::string(e.named ? "a witness who knows him by name: " : "a witness statement: ") + memory::deedName(saw->deed);
+            m_cases->add(c, e);
+        }
+    }
+
+    // The detectives' day.
+    const double hour = std::floor(now);
+    if (hour == m_caseHour)
+        return;
+    m_caseHour = hour;
+    const investigation::Cases::Step step = m_cases->work(now);
+    for (uint32_t id : step.sketched)
+        if (const investigation::CaseFile* c = m_cases->byId(id))
+            m_messages.push_back("On the news: police release a sketch (" + std::string(investigation::crimeName(c->kind)) + ")");
+    for (uint32_t id : step.named)
+        if (const investigation::CaseFile* c = m_cases->byId(id))
+            m_messages.push_back("On the news: police name Teo Marisol (" + std::string(investigation::crimeName(c->kind)) + ")");
+    for (uint32_t id : step.warrants)
+        if (const investigation::CaseFile* c = m_cases->byId(id)) {
+            m_services->record().addWarrant(investigation::crimeName(c->kind));
+            m_messages.push_back("A warrant is out for Teo (" + std::string(investigation::crimeName(c->kind)) + ")");
+        }
+}
+
+int Simulation::reportSighting(const glm::vec3& where, const std::string& source)
+{
+    return m_cases->reportSighting(glm::vec2(where.x, where.z), m_body->clock(), memory::outfitHash(describePlayer()), source);
 }
 
 } // namespace sandbox
