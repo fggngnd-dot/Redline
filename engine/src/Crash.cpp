@@ -319,10 +319,28 @@ DWORD WINAPI writeCrash(void* param)
         const auto type = MINIDUMP_TYPE(MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithDataSegs |
                                         MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules |
                                         MiniDumpWithHandleData | MiniDumpWithProcessThreadData);
-        const BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, type, job.ep ? &mei : nullptr,
-                                          nullptr, nullptr);
+        BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, type, job.ep ? &mei : nullptr,
+                                    nullptr, nullptr);
+        std::string note;
+        if (!ok) {
+            // The rich dump can fail while other threads (the GPU driver's, WARP's shader
+            // workers) are changing the memory it follows (ERROR_PARTIAL_COPY): fall back to
+            // a lean one (threads, stacks, modules) rather than none.
+            char why[96];
+            std::snprintf(why, sizeof why, " (lean: the full dump failed, error %lu)", static_cast<unsigned long>(GetLastError()));
+            note = why;
+            SetFilePointer(file, 0, nullptr, FILE_BEGIN);
+            SetEndOfFile(file);
+            ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,
+                                   MINIDUMP_TYPE(MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules),
+                                   job.ep ? &mei : nullptr, nullptr, nullptr);
+            if (!ok) {
+                std::snprintf(why, sizeof why, " (error %lu)", static_cast<unsigned long>(GetLastError()));
+                note = why;
+            }
+        }
         CloseHandle(file);
-        dumpLine = ok ? "Dump:  " + dumpPath.string() + "\n" : "Dump:  could not be written\n";
+        dumpLine = ok ? "Dump:  " + dumpPath.string() + note + "\n" : "Dump:  could not be written" + note + "\n";
         if (!ok)
             fs::remove(dumpPath, ec);
         prune("crash-", ".dmp", 5);
