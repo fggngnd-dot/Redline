@@ -34,6 +34,7 @@ GripPair gripsForProp(Prop prop, bool leftHanded)
     case Prop::HotDog: case Prop::Magazine: hand = Grip::Cup; break;
     case Prop::Microphone: hand = Grip::Handle; break;
     case Prop::NewsCamera: hand = Grip::Handle; break;
+    case Prop::StopPaddle: hand = Grip::Handle; break;
     default: break;
     }
     if (leftHanded) {

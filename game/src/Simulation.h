@@ -90,8 +90,17 @@ public:
     explicit Simulation(std::shared_ptr<const World> world);
     ~Simulation();
 
-    // Runs as many fixed steps as `frameSeconds` covers.
+    // Runs as many fixed steps as `frameSeconds` covers (at most 5).
     void update(const SimInput& input, float frameSeconds);
+    // Wall-clock milliseconds the steps of one update may take before the rest
+    // are dropped (the game slows down a little instead of the frame rate falling
+    // into a spiral: slow steps -> long frames -> more steps per frame -> ...).
+    // 0 = no limit. The 12-20 playtest sat at 8 FPS for minutes because of that spiral.
+    float stepBudgetMs = 16.0f;
+    // Steps dropped to keep within the budget, since the start (live stats, logs).
+    uint64_t stepsDropped() const { return m_stepsDropped; }
+    // How long the last step took (ms, wall clock).
+    float lastStepMs() const { return m_lastStepMs; }
     // How far between the last two steps the frame is (0..1), for smooth drawing.
     float blend() const { return m_accumulator / kStep; }
 
@@ -666,6 +675,8 @@ private:
     void postShocks();       // sirens, car fires and what the player is up to, as shocking events
     float groundUnder(glm::vec2 p) const;
     float m_accumulator = 0.0f;
+    uint64_t m_stepsDropped = 0;
+    float m_lastStepMs = 0.0f;
     uint32_t m_propCounter = 0;
 };
 

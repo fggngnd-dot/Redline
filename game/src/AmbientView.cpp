@@ -216,6 +216,31 @@ AmbientView::AmbientView()
                 glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), 8, Material::Plain);                       // shotgun mic
         mb.box({0.066f, -0.2f, -0.15f}, {0.067f, -0.1f, -0.02f}, {0.05f, 0.12f, 0.42f}, Material::Plain, false); // station sticker
     });
+    make(Prop::StopPaddle, [&](MeshBuilder& mb) {
+        // A school crossing guard's STOP paddle, upright from the fist (origin): a
+        // grey handle and pole, then an 18-inch red octagon, white rim and lettering,
+        // facing +Z (retro-reflective, but not lit: nothing glows in daylight).
+        const glm::vec3 grey{0.55f, 0.56f, 0.58f};
+        mb.cylinder({0.0f, -0.1f, 0.0f}, 0.016f, 0.62f, grey, Material::Metal, 10);
+        mb.cylinder({0.0f, -0.1f, 0.0f}, 0.019f, 0.14f, black, Material::Plain, 10); // the grip
+        const auto octagon = [&](float r, float depth, float z, glm::vec3 col) {
+            const size_t first = mb.vertexCount();
+            mb.cylinder({0.0f, 0.0f, 0.0f}, r, depth, col, Material::Plain, 8);
+            // Upright cylinder -> a flat disc facing +Z, turned 22.5 degrees so the top edge is flat.
+            const float a = 0.3927f;
+            const glm::mat3 spin(glm::vec3(std::cos(a), 0.0f, std::sin(a)), glm::vec3(0, 1, 0), glm::vec3(-std::sin(a), 0.0f, std::cos(a)));
+            const glm::mat3 face(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, -1, 0));
+            mb.transformFrom(first, face * spin, {0.0f, 0.72f, z});
+        };
+        octagon(0.235f, 0.008f, 0.0f, white);                    // the white rim
+        octagon(0.215f, 0.004f, 0.009f, {0.78f, 0.05f, 0.06f});  // the red face
+        // "STOP": four white letters across the middle.
+        for (int i = 0; i < 4; ++i) {
+            const float x0 = -0.15f + float(i) * 0.078f;
+            mb.box({x0, 0.675f, 0.0135f}, {x0 + 0.06f, 0.765f, 0.016f}, white, Material::Plain, true);
+            mb.box({x0 + 0.014f, 0.69f, 0.0136f}, {x0 + 0.046f, 0.75f, 0.0165f}, {0.78f, 0.05f, 0.06f}, Material::Plain, true);
+        }
+    });
     make(Prop::Violin, [&](MeshBuilder& mb) {
         // From the chin (origin) along +Z to the scroll; the top faces +Y.
         const glm::vec3 varnish{0.5f, 0.22f, 0.07f};
@@ -487,6 +512,10 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 }
                 break;
             }
+            case Prop::StopPaddle:
+                // Held upright, the sign facing the way they face (toward the street).
+                out.push_back({mesh, basisZ(fwd, glm::vec3(0, 1, 0)), hand});
+                break;
             case Prop::ShoppingBag: case Prop::Suitcase: {
                 const glm::vec3 h = (p.carry == held && activityProp == false && p.activity != Activity::None) ? otherHand : handR;
                 out.push_back({mesh, yawMat(p.yaw + 1.5708f), h});

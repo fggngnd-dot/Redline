@@ -1,4 +1,8 @@
 #include "Simulation.h"
+#include <redline/Profiler.h>
+#include <chrono>
+// A profiler section for one part of the step (shows in hitch logs and live stats).
+#define RL_SIM_SCOPE(name) redline::profile::Scope simSection_(name)
 #include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
@@ -1083,6 +1087,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
 
     m_accumulator += std::min(frameSeconds, 0.25f);
     int steps = 0;
+    bool overBudget = false;
+    const auto started = std::chrono::steady_clock::now();
     while (m_accumulator >= kStep && steps < 5) {
         SimInput in = input;
         in.jump = m_pending.jump;
@@ -1100,12 +1106,25 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         in.combat.select = m_pending.combat.select;
         in.combat.cycle = m_pending.combat.cycle;
         m_pending = SimInput{};
+        const auto stepStart = std::chrono::steady_clock::now();
         step(in);
+        const auto stepEnd = std::chrono::steady_clock::now();
+        m_lastStepMs = std::chrono::duration<float, std::milli>(stepEnd - stepStart).count();
         m_accumulator -= kStep;
         ++steps;
+        if (stepBudgetMs > 0.0f && m_accumulator >= kStep &&
+            std::chrono::duration<float, std::milli>(stepEnd - started).count() + m_lastStepMs > stepBudgetMs) {
+            overBudget = true; // another step would run past the budget
+            break;
+        }
     }
-    if (steps == 5)
-        m_accumulator = std::min(m_accumulator, kStep); // running slow: don't spiral
+    if (steps == 5 || overBudget) {
+        // Running slow: drop the time we couldn't simulate instead of owing it to
+        // the next frame (which would make that frame slower still).
+        const float owed = m_accumulator;
+        m_accumulator = std::min(m_accumulator, kStep * 0.999f);
+        m_stepsDropped += uint64_t((owed - m_accumulator) / kStep + 0.5f);
+    }
 }
 
 void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive)
@@ -1241,8 +1260,8 @@ void Simulation::lookAround(const SimInput& input)
     // With stealth, people notice the weapon one by one as their detection
     // meters fill (stealth/), and only they react (Disturbance::onlyFor).
     if (stealthEnabled)
-        stepStealth(input);
-    stepPayphone(input);
+        { RL_SIM_SCOPE("sim: stealth"); stepStealth(input); }
+    { RL_SIM_SCOPE("sim: payphone"); stepPayphone(input); }
     double newest = m_heardUpTo;
     for (const combat::Gunshot& g : noise.recent) {
         if (g.time <= m_heardUpTo)
@@ -1301,7 +1320,7 @@ void Simulation::lookAround(const SimInput& input)
                     break;
                 }
     if (pedestriansEnabled)
-        postShocks();
+        { RL_SIM_SCOPE("sim: shocks"); postShocks(); }
     m_scratchObstacles.clear();
     if (pedestriansEnabled)
         m_peds->obstacles(m_scratchObstacles);
@@ -1327,19 +1346,19 @@ void Simulation::lookAround(const SimInput& input)
     }
 
     if (trafficEnabled)
-        m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep);
+        { RL_SIM_SCOPE("sim: traffic"); m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep); }
     else
         m_traffic->clear();
     if (pedestriansEnabled) {
-        m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
+        { RL_SIM_SCOPE("sim: people"); m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep); }
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
     } else {
         m_peds->clear();
     }
-    serviceStep(m_disturbances);
-    stepCity(input);
-    stepDice();
+    { RL_SIM_SCOPE("sim: services"); serviceStep(m_disturbances); }
+    { RL_SIM_SCOPE("sim: city"); stepCity(input); }
+    { RL_SIM_SCOPE("sim: dice"); stepDice(); }
     m_disturbances.clear();
     // What the services did this step (officers' shots, a burning car) is seen next step.
     m_disturbances.insert(m_disturbances.end(), m_serviceDisturbances.begin(), m_serviceDisturbances.end());
@@ -1654,8 +1673,8 @@ void Simulation::step(const SimInput& rawInput)
     // Busted or wasted: no say in what happens for a few seconds.
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
-    m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f));
-    m_ice->step(kStep, *m_weather);
+    { RL_SIM_SCOPE("sim: weather"); m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f)); }
+    { RL_SIM_SCOPE("sim: ice"); m_ice->step(kStep, *m_weather); }
     {
         // The waves follow the weather over the water near the camera.
         const glm::vec3 focus = m_waterFocusSet ? m_waterFocus : m_player->feet();
@@ -1685,12 +1704,12 @@ void Simulation::step(const SimInput& rawInput)
     else if (input.enterExit && m_player->state() != Player::State::Hidden)
         getInOrOut();
     lookAround(input);
-    stepPower(input);
+    { RL_SIM_SCOPE("sim: power"); stepPower(input); }
     stepBoatDamage();
-    stepWildlife(input);
-    stepIce(input);
-    stepRoadGrip();
-    m_cars->beforePhysics(m_playerCar, input.drive, kStep);
+    { RL_SIM_SCOPE("sim: wildlife"); stepWildlife(input); }
+    { RL_SIM_SCOPE("sim: ice step"); stepIce(input); }
+    { RL_SIM_SCOPE("sim: road grip"); stepRoadGrip(); }
+    { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, input.drive, kStep); }
     if (m_playerBoat) {
         // W/S: throttle ahead and astern; A/D: the wheel.
         m_playerBoat->controls.throttle = std::clamp(input.drive.throttle - input.drive.brake, -1.0f, 1.0f);
@@ -1740,13 +1759,13 @@ void Simulation::step(const SimInput& rawInput)
         m_player->swimBottom = m_world->groundHeight({f.x, f.z});
     }
     m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time));
-    stepFight(input, m_fightGrab, false);
+    { RL_SIM_SCOPE("sim: fight"); stepFight(input, m_fightGrab, false); }
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
         input.jump = false; // (jump while guarding slips instead)
-    m_player->step(input, kStep);
+    { RL_SIM_SCOPE("sim: player"); m_player->step(input, kStep); }
     m_combat->afterPlayer(*m_player, m_playerCar);
     m_combat->dummies().beforePhysics(kStep);
-    stepBody(input);
+    { RL_SIM_SCOPE("sim: body"); stepBody(input); }
 
     const glm::vec3 fwd(std::sin(m_player->yaw()), 0.0f, std::cos(m_player->yaw()));
     if (input.dropProp) {
@@ -1783,18 +1802,18 @@ void Simulation::step(const SimInput& rawInput)
 
     if (beforePhysicsStep)
         beforePhysicsStep(kStep);
-    m_physics->step(kStep);
+    { RL_SIM_SCOPE("sim: physics"); m_physics->step(kStep); }
     m_player->afterPhysics();
-    m_peds->afterPhysics();
-    m_wildlife->afterPhysics();
+    { RL_SIM_SCOPE("sim: people after"); m_peds->afterPhysics(); }
+    { RL_SIM_SCOPE("sim: wildlife after"); m_wildlife->afterPhysics(); }
     m_combat->afterPhysics(*m_player);
     // Grenades, charges and rockets that went off: a blast sized by the charge
     // (destruction/Blast.h), through the one path every explosion takes.
     for (const combat::Detonation& d : m_combat->takeDetonations())
         blastAt(d.position, destruction::blastRadius(d.tntKg), destruction::blastStrength(d.tntKg), true);
-    stepBuildingShots();
-    stepFight(input, false, true);
-    m_boats->afterPhysics(kStep);
+    { RL_SIM_SCOPE("sim: building shots"); stepBuildingShots(); }
+    { RL_SIM_SCOPE("sim: fight after"); stepFight(input, false, true); }
+    { RL_SIM_SCOPE("sim: boats after"); m_boats->afterPhysics(kStep); }
     if (m_playerBoat)
         m_player->sitIn(m_boats->helmPosition(*m_playerBoat), m_playerBoat->current.rotation);
     m_boatPrompt.clear();
@@ -1817,8 +1836,8 @@ void Simulation::step(const SimInput& rawInput)
             spawnPlayer({land.x, (hit.hit ? hit.point.y : land.y) + 0.05f, land.z}, m_player->yaw());
         }
     }
-    m_cars->afterPhysics(kStep);
-    stepSnowTracks();
+    { RL_SIM_SCOPE("sim: cars after"); m_cars->afterPhysics(kStep); }
+    { RL_SIM_SCOPE("sim: snow tracks"); stepSnowTracks(); }
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
         for (const auto& c : m_cars->cars())
@@ -1864,10 +1883,10 @@ void Simulation::step(const SimInput& rawInput)
             m_playerCarVelocity = v;
         }
     }
-    m_cars->updateParked(*m_world, m_player->feet());
-    stepDestruction();
-    stepConstruction();
-    stepReactor(input);
+    { RL_SIM_SCOPE("sim: parked cars"); m_cars->updateParked(*m_world, m_player->feet()); }
+    { RL_SIM_SCOPE("sim: destruction"); stepDestruction(); }
+    { RL_SIM_SCOPE("sim: construction"); stepConstruction(); }
+    { RL_SIM_SCOPE("sim: reactor"); stepReactor(input); }
 
     // Traffic law: how the player is driving (TrafficLaw.h). The police only
     // care if one of them sees it (services/TrafficStops.cpp).

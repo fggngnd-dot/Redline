@@ -116,15 +116,8 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
         return s.x > 0.0f && s.x < W && s.y > 0.0f && s.y < H;
     };
 
-    // Who you're squared up to: a small chevron over their head.
-    if (fs.playerFighting() && fs.lockedTarget() != 0)
-        if (const Pedestrian* t = sim.pedestrians().find(fs.lockedTarget())) {
-            glm::vec2 s;
-            if (project(t->bones[Head].position + glm::vec3(0.0f, 0.38f, 0.0f), s)) {
-                const float r = 9.0f * u;
-                m_hud.triangle({s.x - r, s.y - r}, {s.x + r, s.y - r}, {s.x, s.y + r * 0.4f}, amber.withAlpha(0.9f));
-            }
-        }
+    // (No marker over the head of who you're squared up to: nothing floats over
+    // people. The camera and Teo's facing show the target.)
 
     // What people shout: a subtitle line with who said it.
     {

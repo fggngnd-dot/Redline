@@ -4826,8 +4826,10 @@ int run(int argc, char** argv)
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
         // Paused (or the full map is up): the world's sounds stop too, only the menus speak.
+        // The intro and title screen too: the live city behind the menu is seen, not
+        // heard (no birds or traffic over the logo and the menu theme).
         if (audio)
-            audio->paused = frontEnd.pausesGame() || mapOpen;
+            audio->paused = frontEnd.pausesGame() || mapOpen || frontEnd.showsTitle();
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
         const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
         follow.mouseLook = !wheelOpen && !mapOpen;
@@ -4847,19 +4849,40 @@ int run(int argc, char** argv)
             sim.pedestrians().hour = peopleHour();
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
-            places->update(sim, placeIn, step);
-            for (auto& t : towers)
-                t->update(sim.player(), towerIn, step);
+            { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }
+            {
+                redline::profile::Scope s("sim: towers");
+                for (auto& t : towers)
+                    t->update(sim.player(), towerIn, step);
+            }
             if (collection) {
+                redline::profile::Scope s("sim: collection");
                 std::vector<std::string> said;
                 collection->update(sim, story, said);
                 for (const std::string& line : said)
                     frontEnd.toast(line);
             }
             sim.services().setDispatchDesk(places->dispatchDesk(sim));
-            bodyShops->update(sim, *places, shopIn, step);
-            bodyView.update(sim, pocketIn, dt * speed);
-            missions->update(sim, story, missionIn, step);
+            { redline::profile::Scope s("sim: body shops"); bodyShops->update(sim, *places, shopIn, step); }
+            { redline::profile::Scope s("sim: body view"); bodyView.update(sim, pocketIn, dt * speed); }
+            { redline::profile::Scope s("sim: missions"); missions->update(sim, story, missionIn, step); }
+            {
+                // The step budget tripped: say so (with what the step spent its time on), at most every 10 s.
+                static uint64_t droppedBefore = 0;
+                static double lastSlowNote = -1e9;
+                if (sim.stepsDropped() > droppedBefore && now - lastSlowNote > 10.0) {
+                    lastSlowNote = now;
+                    std::string what;
+                    for (const redline::profile::Section& s : redline::profile::lastFrame())
+                        if (s.ms >= 1.0f && std::string(s.name).rfind("sim: ", 0) == 0)
+                            what += (what.empty() ? "" : ", ") + std::string(s.name + 5) + " " + std::to_string(int(s.ms + 0.5f));
+                    redline::log::warn("Simulation over its time budget (last step " + std::to_string(int(sim.lastStepMs() + 0.5f)) +
+                                       " ms): game time slowed to keep the frame rate. Last frame's slow parts: " +
+                                       (what.empty() ? std::string("none listed") : what));
+                    liveStats.mark(now, "simulation over budget");
+                }
+                droppedBefore = sim.stepsDropped();
+            }
             playSeconds += step;
         }
         if (frame == opt.demolishAt)
@@ -6587,6 +6610,7 @@ int run(int argc, char** argv)
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             gameMusic.enabled = settings.scoreInPlay;
+            gameMusic.explorePieces = settings.exploreMusic;
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);

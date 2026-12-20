@@ -375,7 +375,8 @@ void PedestrianSystem::endActivity(Pedestrian& p, bool drop)
     if (drop && held != Prop::None) {
         // Dropped on the spot (a phone, a coffee...); bags and boxes too when they run.
         const bool tool = held == Prop::Broom || held == Prop::Mop || held == Prop::Rake || held == Prop::Squeegee ||
-                          held == Prop::Violin || held == Prop::DrumSticks || held == Prop::TrafficWand;
+                          held == Prop::Violin || held == Prop::DrumSticks || held == Prop::TrafficWand ||
+                          held == Prop::StopPaddle;
         if (!tool && m_dropped.size() < 48) {
             const BoneTransform& fore = p.bones[ForeArmR];
             DroppedProp d;
@@ -618,12 +619,34 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
             Pedestrian& p = person(at, rng.range(0.0f, 6.28f));
             startActivity(p, Activity::Rake, longTime);
         } else if (part == 0 && rng.chance(0.25f)) {
-            // A crossing guard on a corner.
+            // A school crossing guard by a corner's crosswalk, STOP paddle in hand. Not on
+            // the corner itself: that's where the signal pole stands (TrafficLights.cpp puts it
+            // 1 m in from both kerbs), and the 12-20 playtest found a guard standing inside it.
+            // So: 0.7 m back from the kerb, 2.4 m along from the corner (beside the
+            // crosswalk's mouth), facing the street the children cross, and only where
+            // no street furniture (lamps, hydrants, boxes, benches) stands within 1 m.
             const int c = rng.range(0, 3);
-            const glm::vec2 corner = streets::sidewalkCorner(w, bx, bz, c, 1.0f);
+            const glm::vec2 corner = streets::sidewalkCorner(w, bx, bz, c, 0.7f);
             const glm::vec2 mid(w.origin().x + (float(bx) + 0.5f) * w.pitch(), w.origin().y + (float(bz) + 0.5f) * w.pitch());
-            Pedestrian& p = person(corner, yawToward(corner - mid));
-            startActivity(p, Activity::DirectTraffic, longTime);
+            const bool alongX = rng.chance(0.5f); // which of the corner's two crosswalks
+            const glm::vec2 inward = glm::sign(mid - corner);
+            glm::vec2 spot = corner, street = corner;
+            if (alongX) {
+                spot.x += inward.x * 1.7f;
+                street = {spot.x, spot.y - inward.y * 5.0f};
+            } else {
+                spot.y += inward.y * 1.7f;
+                street = {spot.x - inward.x * 5.0f, spot.y};
+            }
+            streetPropsForBlock(w, bx, bz, props);
+            bool clear = true;
+            for (const StreetProp& sp : props)
+                if (glm::length(flat(sp.position) - spot) < 1.0f)
+                    clear = false;
+            if (!clear)
+                return 0;
+            Pedestrian& p = person(spot, yawToward(street - spot));
+            startActivity(p, Activity::CrossingGuard, longTime);
         } else {
             // Sweeping the sidewalk in front of their door (or fixing something on the wall).
             const bool hammer = !shopDoor && rng.chance(0.25f);
