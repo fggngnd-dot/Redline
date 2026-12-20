@@ -19,7 +19,9 @@ jobs:
   windows:
     name: Windows (MSVC, Direct3D 12 WARP)
     runs-on: windows-latest
-    timeout-minutes: 120
+    # Build ~13 min, checks ~15 (in parallel), D3D12 frames ~52, crash reports ~5;
+    # the cap leaves room for a slow runner and for checks other threads add.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -64,19 +66,39 @@ jobs:
 
       - name: Headless checks
         shell: pwsh
+        # Four at a time (the runner has 4 cores; ~48 min one by one, ~15 this
+        # way), longest first. Checks that time themselves (CPU budgets, build
+        # speed, threads) run alone afterwards, so a busy runner can't fail them.
         run: |
-          $bin = "out/build/x64-release/bin"
-          $failed = @()
+          $bin = (Resolve-Path "out/build/x64-release/bin").Path
           Push-Location $bin
-          foreach ($t in Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name) {
-            Write-Host "::group::$($t.Name)"
+          $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
+                     "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks")
+          $longFirst = @("RedlineDiceChecks", "RedlineMissionChecks", "RedlineBoatChecks", "RedlineCityServicesChecks",
+                         "RedlineServicesChecks", "RedlineAmbientChecks", "RedlineDestructionChecks", "RedlinePursuitChecks")
+          $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
+          $together = @($all | Where-Object { $alone -notcontains $_.BaseName } |
+                        Sort-Object @{ Expression = { $i = $longFirst.IndexOf($_.BaseName); if ($i -lt 0) { 999 } else { $i } } }, Name)
+          $results = @($together | ForEach-Object -ThrottleLimit 4 -Parallel {
+            Set-Location $using:bin # (each parallel runspace starts elsewhere)
             $sw = [Diagnostics.Stopwatch]::StartNew()
-            & $t.FullName 2>&1 | Tee-Object -FilePath "$($t.BaseName).log"
-            $code = $LASTEXITCODE
-            Write-Host "::endgroup::"
-            Write-Host ("{0}: exit {1} in {2:n0} s" -f $t.Name, $code, $sw.Elapsed.TotalSeconds)
-            if ($code -ne 0) { $failed += $t.Name; Write-Host "::error::$($t.Name) failed (exit $code)" }
+            & $_.FullName *> "$($_.BaseName).log"
+            [pscustomobject]@{ Name = $_.Name; Base = $_.BaseName; Code = $LASTEXITCODE; Seconds = $sw.Elapsed.TotalSeconds }
+          })
+          foreach ($t in @($all | Where-Object { $alone -contains $_.BaseName })) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            & $t.FullName *> "$($t.BaseName).log"
+            $results += [pscustomobject]@{ Name = $t.Name; Base = $t.BaseName; Code = $LASTEXITCODE; Seconds = $sw.Elapsed.TotalSeconds }
           }
+          $failed = @()
+          foreach ($r in ($results | Sort-Object Name)) {
+            Write-Host "::group::$($r.Name)"
+            Get-Content "$($r.Base).log" -ErrorAction SilentlyContinue
+            Write-Host "::endgroup::"
+            Write-Host ("{0}: exit {1} in {2:n0} s" -f $r.Name, $r.Code, $r.Seconds)
+            if ($r.Code -ne 0) { $failed += $r.Name; Write-Host "::error::$($r.Name) failed (exit $($r.Code))" }
+          }
+          if ($results.Count -ne $all.Count) { Write-Host "::error::ran $($results.Count) of $($all.Count) checks"; exit 1 }
           Pop-Location
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
 
