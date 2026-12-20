@@ -95,6 +95,8 @@ struct BikeDesign {
     float wheelbase = 1.08f;
     float frontRadius = 0.35f, rearRadius = 0.35f; // to the outside of the tyre
     float tyreWidth = 0.04f;
+    // Motorbikes (F3): rim sizes and the front tyre's section, for the models (tyreWidth is the rear's).
+    float frontRimInches = 0.0f, rearRimInches = 0.0f, frontTyreWidth = 0.0f;
     float rakeDegrees = 18.0f;  // the steering axis tilted back from vertical (90 - head angle)
     float trail = 0.06f;        // m, for the record (it comes from the rake and fork offset)
     float frontTravel = 0.03f, rearTravel = 0.02f; // suspension travel (a rigid bike still has its tyres)
@@ -279,6 +281,7 @@ struct Bike {
     float pullAway = -1.0f;   // s since it set off from a stop, -1 while stopped (the rider's free arm goes out, then back to the bar)
     // Engines (F3).
     bool engineOn = false;
+    bool siren = false;       // a police bike's lights and siren (G)
     float rpm = 0.0f;         // crank (or motor) rpm
     float throttle = 0.0f;    // what the twistgrip is at after the rider and the electronics (0..1)
     float clutch = 1.0f;      // 0 = lever in (nothing through it) .. 1 = fully engaged

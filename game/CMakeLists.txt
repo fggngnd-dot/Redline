@@ -190,6 +190,7 @@ add_library(RedlineGame STATIC
     src/bikes/BikeAudio.cpp
     src/bikes/BikeAudio.h
     src/bikes/BikeMeshKit.cpp
+    src/bikes/MotoMeshes.cpp
     src/bikes/BikeMeshKit.h
     src/bikes/BikeMeshes.cpp
     src/bikes/BikeMeshes.h

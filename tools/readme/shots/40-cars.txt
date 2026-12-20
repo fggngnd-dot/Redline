@@ -5,3 +5,6 @@ crash-demo | Soft-body crash test seconds after impact: crumpled cars and the ba
 bike-ride | Riding a Divvy-Up share bike through Shy Town | --bike 0 --throttle 0.5 --bike-cam 170 2.6 -90 1.2 | at=180
 scooter-ride | On a Lame Gen 4 rental e-scooter, stood on the deck | --bike 8 --throttle 0.6 --bike-cam 170 2.4 -90 1.1 | at=200
 scooter-corral | A sidewalk scooter corral: Burd and Lame rentals parked along the kerb by their lock-to rail | --camera 1062.6 2.6 -535.8 185 -26 | at=140
+moto-superbike | A Ronin R-Wan superbike pulling away, its rider low over the tank | --bike 15 --throttle 0.7 --bike-cam 170 2.9 -75 1.1 | at=200
+moto-police | A Bavaria RT police bike with its red and blue lights going | --bike 20 --bike-siren --bike-cam 120 3.2 -55 1.3 | at=130
+moto-parked | Motorbikes parked along the kerb, there to take | --fly-at 1 --camera 887.0 1.9 -614.5 180 -13 | at=60

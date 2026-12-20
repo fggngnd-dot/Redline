@@ -16,6 +16,8 @@
 // Run RedlineBikeChecks; non-zero exit if any check failed.
 
 #include "bikes/BikeAudio.h"
+#include "bikes/BikeMeshes.h"
+#include "CarAudio.h"
 #include "bikes/Bikes.h"
 
 #include <redline/Audio.h>
@@ -143,6 +145,35 @@ FlatOut flatOut(int model, float seconds, float shift = 0.0f, bool tuck = true)
 
 int main()
 {
+    if (const char* m = std::getenv("BIKE_OBJ")) { // write one model's meshes (at rest) as a coloured OBJ (looking at the models)
+        const int model = std::atoi(m);
+        const sandbox::bikes::BikeMeshes bm = sandbox::bikes::bikeMeshes(model);
+        const sandbox::bikes::BikeDesign& d = sandbox::bikes::bikeCatalogue()[size_t(model)];
+        const glm::vec3 paint = glm::pow(d.frameColour, glm::vec3(2.2f));
+        std::FILE* f = std::fopen("/tmp/bike.obj", "w");
+        size_t base = 1;
+        auto put = [&](const redline::MeshData& md, const glm::vec3& at) {
+            for (const redline::Vertex& v : md.vertices) {
+                glm::vec3 c = v.color;
+                if (int(v.material) == int(redline::Material::Paint))
+                    c *= paint;
+                std::fprintf(f, "v %f %f %f %f %f %f %d\n", v.position.x + at.x, v.position.y + at.y, v.position.z + at.z, c.r, c.g, c.b, int(v.material));
+            }
+            for (size_t i = 0; i + 2 < md.indices.size(); i += 3)
+                std::fprintf(f, "f %zu %zu %zu\n", base + md.indices[i], base + md.indices[i + 1], base + md.indices[i + 2]);
+            base += md.vertices.size();
+        };
+        put(bm.frame, glm::vec3(0.0f));
+        put(bm.front, glm::vec3(0.0f));
+        put(bm.rear, glm::vec3(0.0f));
+        put(bm.beaconA, glm::vec3(0.0f));
+        put(bm.beaconB, glm::vec3(0.0f));
+        put(bm.wheelFront, glm::vec3(0.0f, d.frontRadius, 0.5f * d.wheelbase));
+        put(bm.wheelRear, glm::vec3(0.0f, d.rearRadius, -0.5f * d.wheelbase));
+        std::fclose(f);
+        std::printf("wrote /tmp/bike.obj (%zu vertices)\n", base - 1);
+        return 0;
+    }
     if (const char* m = std::getenv("BIKE_FLATOUT")) { // a single flat-out run, printed (tuning)
         const FlatOut r = flatOut(std::atoi(m), 40.0f, std::getenv("BIKE_SHIFT") ? float(std::atof(std::getenv("BIKE_SHIFT"))) : 0.0f);
         std::printf("0-50 %.2f 0-60 %.2f 0-100 %.2f top %.1f shifts %d limiter %d pitch %.1f thrown %d\n", double(r.t50), double(r.t60),
@@ -696,6 +727,44 @@ int main()
         y.run(0.5f);
         audio.update(y.bikes, b, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
         check(audio.motorGain() < pulling * 0.5f, "off the throttle it fades to a whisper", double(audio.motorGain()));
+    }
+
+    {
+        std::printf("-- Motorbike sound (F3)\n");
+        redline::audio::SoundBank& bank = redline::audio::SoundBank::shared();
+        for (int m = 0; m < int(BikeModel::Count); ++m) {
+            const BikeDesign& d = bikeCatalogue()[size_t(m)];
+            if (!hasEngine(d))
+                continue;
+            const auto table = sandbox::engineTable(std::string(BikeAudio::engineTableFor(d)));
+            check(table->valid() || table->idle, d.name + ": its engine recordings load (" + BikeAudio::engineTableFor(d) + ")",
+                  double(table->onLoad.size() + table->offLoad.size()));
+        }
+        for (const char* s : {"motos/start", "motos/stop", "motos/horn", "motos/backfire"})
+            check(!bank.takes(s).empty(), std::string("takes of ") + s, double(bank.takes(s).size()));
+        redline::audio::AudioDevice mixer(false);
+        BikeAudio audio(mixer);
+        Yard y;
+        Bike* b = y.bikes.spawn(int(BikeModel::KaboomiZinja), {0.0f, 0.0f, 0.0f}, 0.0f);
+        y.bikes.take(*b);
+        const int before = audio.oneShotsPlayed();
+        audio.update(y.bikes, b, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
+        check(audio.oneShotsPlayed() > before, "getting on: the starter turns it over", double(audio.oneShotsPlayed() - before));
+        y.run(1.0f);
+        audio.update(y.bikes, b, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
+        const float idle = audio.engineGain();
+        check(idle > 0.1f, "it idles out loud", double(idle));
+        b->controls.pedal = 1.0f;
+        y.run(2.0f);
+        audio.update(y.bikes, b, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
+        check(audio.engineGain() > idle * 1.15f, "opened up it gets louder", double(audio.engineGain()));
+        const int horns = audio.oneShotsPlayed();
+        y.bikes.ringBell(*b);
+        audio.update(y.bikes, b, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
+        check(audio.oneShotsPlayed() > horns, "H sounds its horn", double(audio.oneShotsPlayed() - horns));
+        y.bikes.leave(*b);
+        audio.update(y.bikes, nullptr, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
+        check(audio.engineGain() == 0.0f, "off the bike the engine is quiet", double(audio.engineGain()));
     }
 
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "passed", g_failures);

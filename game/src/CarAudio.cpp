@@ -197,6 +197,17 @@ std::shared_ptr<const EngineTable> engineTable(EngineSound sound)
     return slot;
 }
 
+std::shared_ptr<const EngineTable> engineTable(const std::string& name)
+{
+    static std::mutex mutex;
+    static std::map<std::string, std::shared_ptr<const EngineTable>> cache;
+    std::lock_guard<std::mutex> lock(mutex);
+    auto& slot = cache[name];
+    if (!slot)
+        slot = loadTable(name);
+    return slot;
+}
+
 // ---------------------------------------------------------------------------
 // Engine
 
@@ -318,6 +329,25 @@ private:
     int m_untilPick = 0;
     double m_idlePos = 0.0, m_idleRate = 48000.0;
 };
+
+EnginePlayer::EnginePlayer(redline::audio::AudioDevice& device, const std::string& table, bool electric, float redlineRpm, uint32_t seed)
+    : m_device(device), m_voice(std::make_shared<EngineVoice>(engineTable(table), electric, seed))
+{
+    m_voice->redline = redlineRpm;
+    m_voice->volume = 0.0f;
+    m_device.add(m_voice);
+}
+
+EnginePlayer::~EnginePlayer() { m_device.remove(m_voice.get()); }
+
+void EnginePlayer::set(float rpm, float load, float volume, float pan, float cutoffHz)
+{
+    m_voice->rpm = rpm;
+    m_voice->load = load;
+    m_voice->volume = volume;
+    m_voice->pan = pan;
+    m_voice->cutoffHz = cutoffHz;
+}
 
 // ---------------------------------------------------------------------------
 

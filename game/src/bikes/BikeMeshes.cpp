@@ -470,6 +470,8 @@ BikeMeshes bikeMeshes(int model)
     const BikeDesign& d = bikeCatalogue()[size_t(std::clamp(model, 0, int(bikeCatalogue().size()) - 1))];
     if (d.standing)
         return scooterMeshes(d);
+    if (hasEngine(d))
+        return motoMeshes(d);
     BikeMeshes out;
     const float fr = d.frontRadius, rr = d.rearRadius;
     const glm::vec3 frontAxle(0.0f, fr, 0.5f * d.wheelbase), rearAxle(0.0f, rr, -0.5f * d.wheelbase);
