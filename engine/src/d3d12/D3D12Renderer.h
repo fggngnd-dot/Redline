@@ -50,6 +50,10 @@ public:
     D3D12_INDEX_BUFFER_VIEW ibv{};
     D3D12_VERTEX_BUFFER_VIEW skinView{}; // skinned meshes: SkinVertex per vertex (slot 2); empty otherwise
     uint32_t indexCount = 0;
+    // Virtual geometry G2: the mesh's clusters (redline::Cluster, 40 bytes
+    // each) in video memory, after its indices; 0 = not clustered.
+    D3D12_GPU_VIRTUAL_ADDRESS clusterAddress = 0;
+    uint32_t clusterCount = 0;
 
     // Dynamic meshes (CPU-skinned people, crumpled cars): the CPU writes the
     // vertices into shared memory, one copy per frame in flight, and each
@@ -297,6 +301,30 @@ private:
     };
     std::array<RtFrame, kFrames> m_rtFrames;
     static constexpr uint32_t kMaxRtInstances = 4096;
+    // Virtual geometry G2: clusters culled on the GPU (kCull shaders), drawn
+    // with ExecuteIndirect, two-pass occlusion against a depth pyramid.
+    // Off (null PSOs) if anything here fails: the CPU culling (G1) stays.
+    void createGpuCulling();
+    // Grows a default-heap UAV buffer to hold `bytes` (contents are dropped).
+    void ensureUavBuffer(ComPtr<ID3D12Resource>& buffer, uint64_t& capacity, uint64_t bytes, const char* what);
+    static constexpr uint32_t kCullStatSlots = 16; // gCounters' first slots (the shaders' STAT_*)
+    ComPtr<ID3D12RootSignature> m_cullRootSignature;
+    ComPtr<ID3D12PipelineState> m_cullEarlyPso, m_cullLatePso, m_cullClearPso, m_hizFirstPso, m_hizDownPso;
+    ComPtr<ID3D12CommandSignature> m_drawIndexedSignature;
+    ComPtr<ID3D12Resource> m_cullArgs, m_cullCounters, m_cullRetest, m_hiz; // default heap, UAV
+    uint64_t m_cullArgsBytes = 0, m_cullCounterBytes = 0, m_cullRetestBytes = 0, m_hizBytes = 0;
+    uint32_t m_hizW = 0, m_hizH = 0; // the depth size the pyramid was built for
+    bool m_hizValid = false;          // holds last frame's depth (pass 1 may trust it)
+    ComPtr<ID3D12Resource> m_cullReadback; // kFrames x kCullStatSlots uints, mapped
+    const uint32_t* m_cullReadbackPtr = nullptr;
+    std::array<bool, kFrames> m_cullReadbackFilled{};
+    std::array<uint32_t, kCullStatSlots> m_lastCullStats{}; // a few frames late
+    struct CullJob {
+        const D3D12Mesh* mesh;
+        uint32_t batch;     // into m_batches
+        uint32_t argsBase;  // first slot in m_cullArgs / m_cullRetest
+    };
+    std::vector<CullJob> m_cullJobs;
     std::vector<std::pair<float, uint32_t>> m_rtPicked;          // Shader Model 6 (DXC) when possible, else 5.0 (FXC)
     std::string shaderCompilerName() const;
     void writeOverlayView();

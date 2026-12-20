@@ -10,6 +10,7 @@
 
 #include "redline/physics/PhysicsWorld.h"
 
+#include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 #include <Jolt/Physics/Vehicle/VehicleDifferential.h>
 
@@ -18,6 +19,7 @@
 #include <cstdint>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
+#include <utility>
 #include <vector>
 
 namespace JPH {
@@ -37,6 +39,11 @@ struct VehicleSettings {
     // Body
     float mass = 1500.0f;                 // kg, kerb weight plus a driver
     std::vector<glm::vec3> hullPoints;    // outline of the body (a convex hull is built around them)
+    // Solid boxes added to the hull, each a centre and half extents in the body's frame: parts that
+    // would spoil the convex hull's shape (a trailer's landing gear legs).
+    std::vector<std::pair<glm::vec3, glm::vec3>> extraBoxes;
+    // A trailer's landing gear (extraBoxes[0]) winds down this far before it's dropped (m; 0: none).
+    float landingGearReach = 0.0f;
     float centerOfMassHeight = 0.50f;     // above the ground: lower = harder to roll over
     float centerOfMassForward = 0.05f;    // + toward the front (front-engined cars are nose-heavy)
 
@@ -46,12 +53,23 @@ struct VehicleSettings {
     float frontTrack = 1.58f, rearTrack = 1.58f; // centre of left tyre to centre of right tyre
     float wheelRadius = 0.33f;
     float wheelWidth = 0.22f;
+    float wheelMass = 20.0f;              // kg per wheel and tyre (a truck's dual pair: ~200)
     float rimRadius = 0.0f;               // the alloy's outer lip (what's left to roll on once the tyre is gone); 0 = 68% of wheelRadius
     float suspensionTravel = 0.24f;       // how far a wheel can move up and down
     float rideHeight = 0.10f;             // how far the springs sit compressed at rest
     float frontSpringHz = 1.45f, rearSpringHz = 1.55f; // stiffness, as a bounce frequency
     float damping = 0.42f;                // 0..1 of critical damping
-    float antiRollStiffness = 1000.0f;    // N/m: resists leaning in corners
+    // What each wheel of an axle carries at rest (kg; front, rear). 0: worked out from the body
+    // (right for anything that carries only itself). A trailer's tandem carries only part of its
+    // weight (the kingpin takes the rest), so its springs are rated for that.
+    float frontWheelLoad = 0.0f, rearWheelLoad = 0.0f;
+    // Air ride with a levelling valve on the rear axle (a tractor's drive tandem): the bags pump
+    // up under the trailer's weight on the fifth wheel and the ride height comes back over a second or two.
+    bool rearAirRide = false;
+    // The front anti-roll bar, N per metre of difference between its two springs, and the rear's
+    // as a share of it: resists leaning in corners (a stiffer front bar pushes the nose wide).
+    float antiRollStiffness = 18000.0f;   // a family car's
+    float rearAntiRollShare = 0.6f;
     // Most the body may lean (roll or pitch) away from upright, degrees. 180: it can roll over.
     float maxPitchRollDegrees = 180.0f;
     float maxSteerDegrees = 34.0f;
@@ -68,8 +86,16 @@ struct VehicleSettings {
     float finalDrive = 3.42f;
     float shiftUpRpm = 5600.0f, shiftDownRpm = 2600.0f;
     float shiftTime = 0.22f;
+    // How hard the clutch bites (Nm per rad/s of slip across it). 0 = a car's (12). Big diesels need
+    // far more: a weak clutch can only pass their torque by slipping the engine up to its limiter.
+    float clutchStrength = 0.0f;
     float dragCoefficient = 0.32f;        // aerodynamic drag (Cd)
     float frontalArea = 2.2f;             // m²
+
+    // A semi-trailer: no engine and no steering. Both "axles" are its tandem at
+    // the back; the nose rides on a tractor's fifth wheel (physics/Coupling.h),
+    // and its air brakes follow the tractor's pedal (Vehicle::tow).
+    bool trailer = false;
 
     // Tyres: grip (friction coefficient) against slip, as points of a curve.
     // Longitudinal: x = slip ratio (0 rolling .. 1 locked or spinning);
@@ -179,10 +205,22 @@ public:
     void drive(const DriverInput& input, float dt);
     // No one at the wheel: engine idles, handbrake on.
     void park();
+    // A trailer behind a tractor: its brakes follow the tractor's (the air line),
+    // and its spring brakes come on when the tractor is parked.
+    void tow(const Vehicle& tractor, float dt);
+    // Winds a trailer's landing gear down (to stand on when it's dropped) or up (to drive).
+    void lowerLandingGear(bool down);
+    bool landingGearDown() const { return m_gearDown; }
+    // What the brake pedal and handbrake are doing now (0..1), as the controller sees them.
+    float brakeInput() const;
+    bool parked() const { return m_parked; }
     // After each physics step: reads back state() and the wheels.
     void afterPhysics();
 
     void teleport(const glm::vec3& position, const glm::quat& rotation);
+    // A car put into the world already moving (traffic spawned at speed, a test launch): its wheels roll
+    // at the road speed too, or they'd scrub the car down while they spin up (a truck's heavy wheels a lot).
+    void rollWheelsAt(float forwardSpeed);
 
     // A bullet through a tyre: it leaks down over a couple of seconds, or
     // bursts outright when the car is going fast (the hot, loaded tyre lets go).
@@ -236,6 +274,9 @@ public:
     const std::array<WheelState, 4>& wheels() const { return m_wheels; } // front left, front right, rear left, rear right
     const VehicleSettings& settings() const { return m_settings; }
     JPH::BodyID body() const { return m_body; }
+    // The wheels don't touch this body (a semi's tractor and trailer overlap at the fifth wheel:
+    // the drive tyres would find the trailer's underside). Invalid ID: touch everything again.
+    void ignoreForWheels(JPH::BodyID other) { m_wheelFilter.other = other; }
     float steerAngleSmoothed() const { return m_steer; }
 
 private:
@@ -244,6 +285,10 @@ private:
     JPH::BodyID m_body;
     JPH::Ref<JPH::VehicleConstraint> m_constraint;
     JPH::Ref<JPH::VehicleCollisionTester> m_tester;
+    struct WheelFilter : JPH::BodyFilter {
+        JPH::BodyID self, other;
+        bool ShouldCollide(const JPH::BodyID& id) const override { return id != self && id != other; }
+    } m_wheelFilter;
     JPH::WheeledVehicleController* m_controller = nullptr;
     VehicleState m_state;
     std::array<WheelState, 4> m_wheels{};
@@ -271,6 +316,14 @@ private:
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
     bool m_parked = true;
+    bool m_gearDown = false;
+    // Air ride: the levelling valve's slow view of the rear axle's spring length, and the bags' extra pressure (as preload).
+    float m_rearLevel = 0.0f, m_rearPreload = 0.0f, m_levelClock = 0.0f, m_rearTarget = 0.0f;
+    void levelAirRide(float dt);
+    void applyAntiRollBars();
+public:
+    float airRidePreload() const { return m_rearPreload; }
+private:
 };
 
 } // namespace redline::physics

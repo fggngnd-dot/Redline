@@ -549,7 +549,9 @@ int main()
             }, in);
             check(sim.potholeHits() > hits, "a wheel dropped into it", took);
             check(g_audio->potholeThumps() > thumps, "with a thump through the car (recorded)", g_audio->potholeThumps() - thumps);
-            check(worst > 0.15f, "the car jolted", worst);
+            // (A jolt, not a leap: one corner drops into the hole and the springs and the anti-roll
+            // bar carry only part of that to the rest of the body.)
+            check(worst > 0.1f, "the car jolted", worst);
             sim.dropPlayerAt(me.x, me.z, 0.0f);
             run(sim, 2.0f);
         }
@@ -1065,7 +1067,8 @@ int main()
             bool van = false, photographed = false, kneeling = false, cot = false, bagOnCot = false, wheeled = false, coronerModel = false;
             glm::vec3 cotFrom{0.0f};
             const float shotAt = sim.time();
-            bool sentByHand = false;
+            int handTries = 0; // (sent by hand at 2 and 4 minutes)
+            float zipFrom = -1.0f; // (the nearest examiner from Teo when the bag zipped)
             const float took = run(sim, 900.0f, [&] {
                 const Crew* c = nullptr;
                 for (const auto& cp : city.crews())
@@ -1074,18 +1077,36 @@ int main()
                 // The paramedics normally call the van in, but their ambulance can be held up in
                 // the traffic and wrecks around (on Windows one never got there in 10 minutes):
                 // after two minutes, call it in from here as the dev menu would.
-                if (!c && !sentByHand && sim.time() - shotAt > 120.0f && sim.pedestrians().find(id)) {
-                    sentByHand = true;
-                    std::printf("    (no van called yet: sending the medical examiner)\n");
-                    const bool sent = sim.sendCityCrew(CrewKind::Coroner);
-                    if (std::getenv("CITY_DEBUG"))
-                        if (const Pedestrian* b = sim.pedestrians().find(id))
-                            std::printf("    (sent %d; body state %d dead %d covered %d hidden %d keep %d dog %d resident %u at %.1f %.1f)\n", sent,
-                                        int(b->state), int(b->wounds.dead), int(b->wounds.covered), int(b->hidden), int(b->keep), int(b->dog),
-                                        b->resident, double(b->position.x), double(b->position.z));
+                // (Sent for this body by name: the dev menu's "nearest body" can pick another one, or none.)
+                if (!c && handTries < 2 && sim.time() - shotAt > 120.0f * float(handTries + 1) && sim.pedestrians().find(id)) {
+                    const Pedestrian* b = sim.pedestrians().find(id);
+                    std::printf("    (no van called yet at %.0f s: sending the medical examiner; body dead %d hidden %d keep %d)\n",
+                                double(sim.time() - shotAt), int(b->wounds.dead), int(b->hidden), int(b->keep));
+                    if (!city.sendCoroner(w, sim.traffic(), sim.pedestrians(), id))
+                        std::printf("    (the van couldn't be sent)\n");
+                    ++handTries;
                 }
                 if (c) {
                     van = true;
+                    // Teo stays in earshot of the work (35 m for the zip): something in the long
+                    // wait (a fight, a panic, a car) can carry him off, and the van can stop well
+                    // short of where he stood.
+                    if (!c->bagged && !c->people.empty())
+                        if (const Pedestrian* b = sim.pedestrians().find(id)) {
+                            const glm::vec3 feet = sim.player().feet();
+                            const glm::vec2 off(feet.x - b->position.x, feet.z - b->position.z);
+                            if (glm::length(off) > 18.0f) {
+                                const glm::vec2 to = glm::normalize(off);
+                                sim.dropPlayerAt(b->position.x + to.x * 12.0f, b->position.z + to.y * 12.0f, 0.0f, b->position.y + 2.5f);
+                                std::printf("    (Teo was %.0f m from the body: moved back to 12 m)\n", double(glm::length(off)));
+                            }
+                        }
+                    if (city.bagsZipped() > zips && zipFrom < 0.0f) {
+                        zipFrom = 1e9f;
+                        for (uint32_t pid : c->people)
+                            if (const Pedestrian* p = sim.pedestrians().find(pid); p && !p->hidden)
+                                zipFrom = std::min(zipFrom, glm::length(p->position - sim.player().feet()));
+                    }
                     if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
                         coronerModel |= a->model >= 0 && carCatalogue()[size_t(a->model)].livery == Livery::Coroner;
                     for (uint32_t pid : c->people)
@@ -1113,6 +1134,8 @@ int main()
             check(cot, "the cot came out of the back", cot);
             check(city.bagsZipped() > zips && bagOnCot, "the body bagged on the cot", city.bagsZipped() - zips);
             check(g_audio->zips() > zipsHeard, "the zip heard (recorded)", g_audio->zips() - zipsHeard);
+            if (g_audio->zips() <= zipsHeard)
+                std::printf("    (the nearest examiner was %.1f m from Teo when the bag zipped)\n", double(zipFrom));
             check(wheeled, "wheeled to the van", wheeled);
             check(city.bodiesRemoved() > removed && !sim.pedestrians().find(id), "and driven to the morgue", took);
             check(heardEvent(CityEvent::Kind::Message), "you're told", 0.0);

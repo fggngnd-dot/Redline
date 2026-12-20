@@ -422,6 +422,10 @@ PedestrianStats PedestrianSystem::stats() const
     using S = Pedestrian::State;
     PedestrianStats s;
     for (const auto& p : m_people) {
+        if (p->seatedIn) { // in the traffic, counted apart
+            ++s.seated;
+            continue;
+        }
         ++s.total;
         switch (p->state) {
         case S::Walking: case S::Idle: ++s.walking; break;
@@ -442,8 +446,8 @@ PedestrianStats PedestrianSystem::stats() const
 void PedestrianSystem::obstacles(std::vector<TrafficObstacle>& out) const
 {
     for (const auto& p : m_people) {
-        if (p->hidden || p->riding || p->state == Pedestrian::State::Carried)
-            continue;
+        if (p->hidden || p->riding || p->seatedIn || p->state == Pedestrian::State::Carried)
+            continue; // (people sitting in cars move with them: the car is the obstacle)
         TrafficObstacle o;
         o.position = {p->position.x, p->position.z};
         o.y = p->position.y;
@@ -569,12 +573,17 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
                 activeResidents.push_back(o->resident);
     const float busy = std::clamp(w.density(c) * 1.25f * people + (w.settlementAt(c) ? 0.1f : 0.0f), 0.04f, 1.0f);
     const int target = std::max(2, int(float(maxPeople) * busy));
-    if (int(m_people.size()) >= target)
+    // (People sitting in the traffic don't count: they come with their cars.)
+    int seated = 0;
+    for (const auto& p : m_people)
+        seated += p->seatedIn ? 1 : 0;
+    auto onStreet = [&] { return int(m_people.size()) - seated; };
+    if (onStreet() >= target)
         return;
     const int reach = int(range / w.pitch());
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     const auto& looks = pedLooks();
-    for (int attempt = 0; attempt < (initial ? 600 : 6) && int(m_people.size()) < target; ++attempt) {
+    for (int attempt = 0; attempt < (initial ? 600 : 6) && onStreet() < target; ++attempt) {
         Random rng(hashOf(++m_rng, 4242));
         const int bx = cbx + rng.range(-reach, reach), bz = cbz + rng.range(-reach, reach);
         if (!streets::hasSidewalk(w, bx, bz))
@@ -845,6 +854,38 @@ uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look
     p.previousBones = p.bones;
     m_people.push_back(std::move(pp));
     return p.id;
+}
+
+Pedestrian* PedestrianSystem::spawnSeated(int look, uint32_t car, int seatIndex, const glm::vec3& hips,
+                                          const glm::quat& rotation, const HumanoidPose& pose)
+{
+    auto pp = std::make_unique<Pedestrian>();
+    Pedestrian& p = *pp;
+    p.id = m_nextId++;
+    p.seed = hashOf(p.id, 0x5EA7ull);
+    const auto& looks = pedLooks();
+    p.look = std::clamp(look, 0, int(looks.size()) - 1);
+    p.walkSpeed = looks[size_t(p.look)].walkSpeed;
+    p.state = Pedestrian::State::Seated;
+    p.hidden = true;
+    p.seatedIn = car;
+    p.seat = uint8_t(seatIndex);
+    seat(p, hips, rotation, pose);
+    p.previousBones = p.bones;
+    m_people.push_back(std::move(pp));
+    return m_people.back().get();
+}
+
+void PedestrianSystem::seat(Pedestrian& p, const glm::vec3& hips, const glm::quat& rotation, const HumanoidPose& pose)
+{
+    // poseToWorld stands the body on its feet: put the feet where the hips land in the seat.
+    const HumanoidRig& rig = rigOf(p);
+    const glm::vec3 feet = hips - rotation * rig.restJoint(Pelvis);
+    rig.poseToWorld(pose, feet, rotation, p.bones);
+    p.position = feet;
+    const glm::vec3 f = rotation * glm::vec3(0, 0, 1);
+    p.yaw = std::atan2(f.x, f.z);
+    p.velocity = glm::vec2(0.0f);
 }
 
 void PedestrianSystem::removeStaff(uint32_t id)
@@ -1476,7 +1517,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
     for (const Disturbance& d : all)
         for (auto& p : m_people) {
-            if (d.onlyFor != 0 && p->id != d.onlyFor)
+            if ((d.onlyFor != 0 && p->id != d.onlyFor) || p->seatedIn)
                 continue;
             const float dist = glm::length(p->position - d.position);
             if (dist < d.radius && !(d.kind == K::Panic && glm::length(p->position - d.position) < 0.1f))
@@ -1912,6 +1953,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 p.state = S::Walking;
                 p.stateTime = 0.0f;
             }
+            break;
+        case S::Seated: // (never here: seated people are hidden, placed by vehicles/Occupants)
             break;
         case S::Fighting:
         case S::Watching:

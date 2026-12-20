@@ -1084,7 +1084,11 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             const glm::vec2 jc = streets::junctionCentre(w, bx, bz);
             bool boxBusy = false;
             for (const TrafficObstacle& o : obstacles)
+                // (After a few seconds' wait, a car standing still in the box no longer counts: it's
+                // waiting on us, or stuck, and the car-ahead check below still stops us short of it.
+                // Two drivers each waiting for the other would otherwise sit there for good.)
                 if (!o.person && o.carId != (a.car ? a.car->id : (0x80000000u | a.id)) &&
+                    !(a.stoppedAt > 4.0f && glm::length(o.velocity) < 0.3f) &&
                     std::abs(o.position.x - jc.x) < w.roadWidth() * 0.5f + 1.0f &&
                     std::abs(o.position.y - jc.y) < w.roadWidth() * 0.5f + 1.0f)
                     boxBusy = true;
