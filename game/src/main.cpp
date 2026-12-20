@@ -57,6 +57,7 @@
 
 #include "CarAudio.h"
 #include "WorldAudio.h"
+#include "music/GameMusic.h"
 #include "acoustics/SceneAcoustics.h"
 #include "weather/WeatherSystem.h"
 #include "CarModels.h"
@@ -394,6 +395,8 @@ bool writeRadioDemo(const std::string& path)
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
 //   --acoustics-demo FILE.wav  write the 3D sound demo (siren passing, steps circling, a shot behind a wall), then quit
 //   --acoustics-demo-phones FILE.wav  the same through the headphone head model
+//   --music-demo FILE.wav  audio A4: the score following a scripted chase (tension, chase, heat, evaded, gunfight, wasted)
+//   --sound-gaps-demo FILE.wav  audio A3: wet road, spray, flat tyre, roller shutter, vault job, tills, new animals
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
 //   --aim                      hold the aim button
@@ -604,6 +607,8 @@ struct Options {
     std::string gunAudioDemo;
     std::string acousticsDemo;
     bool acousticsDemoPhones = false;
+    std::string soundGapsDemo;
+    std::string musicDemo;
     std::string radioDemo;
     bool radio = true;
     bool subtitles = false;
@@ -928,9 +933,17 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
-        } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones")) && i + 1 < argc) {
-            o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
-            o.acousticsDemo = argv[++i];
+        } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones") ||
+                    !std::strcmp(argv[i], "--sound-gaps-demo") || !std::strcmp(argv[i], "--music-demo")) && i + 1 < argc) {
+            // (one branch for these: MSVC's nesting limit, see PR 53)
+            if (!std::strcmp(argv[i], "--music-demo")) {
+                o.musicDemo = argv[++i];
+            } else if (!std::strcmp(argv[i], "--sound-gaps-demo")) {
+                o.soundGapsDemo = argv[++i];
+            } else {
+                o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
+                o.acousticsDemo = argv[++i];
+            }
         } else if (!std::strcmp(argv[i], "--gun-audio-demo") && i + 1 < argc) {
             o.gunAudioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--weapon") && i + 1 < argc) {
@@ -1469,6 +1482,16 @@ int run(int argc, char** argv)
         redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
         return ok ? 0 : 1;
     }
+    if (!opt.musicDemo.empty()) {
+        const bool ok = sandbox::renderMusicDemo(opt.musicDemo);
+        redline::log::info(ok ? "Wrote " + opt.musicDemo : "Could not write " + opt.musicDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.soundGapsDemo.empty()) {
+        const bool ok = sandbox::renderSoundGapsDemo(opt.soundGapsDemo);
+        redline::log::info(ok ? "Wrote " + opt.soundGapsDemo : "Could not write " + opt.soundGapsDemo);
+        return ok ? 0 : 1;
+    }
     if (!opt.acousticsDemo.empty()) {
         const bool ok = sandbox::renderAcousticsDemo(opt.acousticsDemo, opt.acousticsDemoPhones);
         redline::log::info(ok ? "Wrote " + opt.acousticsDemo : "Could not write " + opt.acousticsDemo);
@@ -1841,9 +1864,12 @@ int run(int argc, char** argv)
     // How sounds reach the ears: direction, the air, walls in the way (acoustics/SceneAcoustics.h).
     sandbox::SceneAcoustics sceneAcoustics;
     sceneAcoustics.makeCurrent();
+    audio->environment().load(redline::audio::SoundBank::shared()); // the recorded spaces (audio A2)
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
+    // The adaptive score: chases, fights, wanted level (music/GameMusic.h, audio A4).
+    sandbox::GameMusic gameMusic(*audio);
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
     sandbox::water::BoatSpray boatSpray; // bow spray and splashes (particles)
@@ -4719,8 +4745,11 @@ int run(int argc, char** argv)
             const float humidity = std::clamp(55.0f + 40.0f * std::min(1.0f, air.rainRate / 4.0f) + 40.0f * air.fog -
                                                   std::max(0.0f, -air.temperature) * 1.0f,
                                               20.0f, 100.0f);
+            sceneAcoustics.setInsideCar(dashNow);
             sceneAcoustics.update(viewPos, viewFwd, glm::vec3(0.0f, 1.0f, 0.0f), air.temperature, humidity, &sim.physics(),
                                   world.world.get(), paused ? 0.0f : dt);
+            // The space you're in rings with it (real recorded spaces, redline/Reverb.h).
+            audio->environment().set(sceneAcoustics.environment());
         }
 
         // Weapons: effects, sounds, and the recoil kick for the camera.
@@ -5881,8 +5910,14 @@ int run(int argc, char** argv)
                 const glm::vec3 to = viewPos - air.position;
                 carAudio.helicopter(air.position, air.rotor, glm::dot(air.velocity, to) / std::max(glm::length(to), 1.0f), paused, viewPos, right);
             }
+            {
+                const sandbox::weather::GroundWater g = sim.weather().groundAt(viewPos);
+                carAudio.roadWet = std::clamp(g.wet, 0.0f, 1.0f) * (1.0f - std::clamp(g.roadSnow / 2.5f, 0.0f, 1.0f));
+            }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
+            gameMusic.enabled = settings.scoreInPlay;
+            gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);
@@ -5935,8 +5970,10 @@ int run(int argc, char** argv)
                                        (sim.hasReactor() && int(sim.reactor().ecl()) >= int(sandbox::nuclear::Ecl::Alert));
                 worldAudio.nuclear(sim, viewPos, right, dosimeter, rate, paused, paused ? 0.0f : dt);
             }
-            if (places && !paused)
-                worldAudio.doors(*places, viewPos, right);
+            if (places && !paused) {
+                worldAudio.doors(*places, viewPos, right, dt);
+                worldAudio.placeSounds(places->takeSounds(), viewPos, right);
+            }
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);

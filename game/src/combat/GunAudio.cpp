@@ -117,7 +117,9 @@ void GunAudio::play(Sound sound, const glm::vec3& at, float gain, float delay)
                 t.cutoffHz = std::min(p.cutoffHz * 1.6f, 12000.0f / (1.0f + dist / 150.0f));
                 t.delay = p.delay + 0.004f;
                 t.pan = p.pan * 0.5f;
-                t.spread = 0.6f; // the room's reflections come from all round
+                t.spread = 0.6f;
+            t.send = 0.0f; // the room's reflections come from all round
+                t.send = 0.0f;   // already the space's ring: don't ring it twice
                 t.pitch = heavy ? 0.9f : 1.0f;
                 m_device.add(std::make_shared<redline::audio::OneShotVoice>(ring[(r >> 6) % ring.size()], t));
             }

@@ -218,6 +218,7 @@ OneShotVoice::Params OneShotVoice::placed(const Placement& where, float gain, fl
     p.spatial = true;
     p.azimuth = where.azimuth;
     p.elevation = where.elevation;
+    p.send = where.send;
     return p;
 }
 
@@ -229,6 +230,7 @@ void LoopVoice::place(const Placement& where, float g, float p, float cut)
     pan = where.pan;
     azimuth = where.azimuth;
     elevation = where.elevation;
+    send = where.send;
     spatial = true;
 }
 

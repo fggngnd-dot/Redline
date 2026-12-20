@@ -53,7 +53,9 @@ struct GameSettings {
     float radioVolume = 0.8f;
     float interfaceVolume = 0.7f;
     bool monoAudio = false;
+    float reverbAmount = 1.0f;  // how much the spaces ring (recorded tunnels, alleys, garages...)
     bool headphones3D = false; // 3D sound for headphones (head model: time and level between the ears)
+    bool scoreInPlay = true;   // the adaptive score in chases and fights (music/GameMusic)
 
     // --- Controls ---
     float mouseSensitivity = 1.0f;
