@@ -578,7 +578,12 @@ int main()
                         closest[p->id] = it == closest.end() ? d : std::min(it->second, d);
                     }
             }
-            if (!closest.empty())
+            // One site can have a single passer-by: keep going (up to six sites)
+            // until someone walked over and at least two people stopped.
+            const int stoppedSoFar = peds.shockReactions(ShockReaction::Watch) - before[int(ShockReaction::Watch)] +
+                                     peds.shockReactions(ShockReaction::Film) - before[int(ShockReaction::Film)] +
+                                     peds.shockReactions(ShockReaction::Approach) - before[int(ShockReaction::Approach)];
+            if (!closest.empty() && stoppedSoFar >= 2)
                 break;
         }
         list = describe(before, reacted, kinds);
