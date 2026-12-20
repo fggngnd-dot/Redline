@@ -4731,6 +4731,14 @@ int run(int argc, char** argv)
             if (!ok)
                 redline::log::warn(frame == opt.fellTreeAt ? "--fell-tree: no tree within 120 m" : "--fell-pole: no pole within 200 m");
             sim.stormDamage().settle();
+            if (ok) {
+                const sandbox::weather::Downed& d = sim.stormDamage().downed().back();
+                char msg[200];
+                std::snprintf(msg, sizeof msg, "Storm damage: %s at %.1f %.1f %.1f down toward %.2f %.2f, lying at %.0f deg%s",
+                              d.kind == sandbox::weather::DownKind::Pole ? "pole" : "tree", d.base.x, d.base.y, d.base.z, d.dir.x, d.dir.y,
+                              glm::degrees(d.angle), d.onRoad ? " across the road" : "");
+                redline::log::info(msg);
+            }
         }
         if (frame == opt.houseFireAt) {
             sim.destruction().fireTimeScale = opt.fireTimeScale;
