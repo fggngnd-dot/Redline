@@ -66,6 +66,9 @@ struct CrimeScene;
 namespace life {
 class LifeSystem;
 }
+namespace crowds {
+class CrowdSystem;
+}
 
 struct SimInput : PlayerInput {
     bool dropProp = false; // drop something in front of the player
@@ -203,6 +206,9 @@ public:
     life::LifeSystem& life() { return *m_life; }
     const life::LifeSystem& life() const { return *m_life; }
     bool lifeEnabled = true;
+    // Crowds (crowds/Crowds.h): full ballparks and stadiums on game days, cheering the game.
+    crowds::CrowdSystem& crowds() { return *m_crowds; }
+    const crowds::CrowdSystem& crowds() const { return *m_crowds; }
     // What the residents remember of Teo (memory/Memory.h): saved with the game.
     memory::MemoryStore& memory() { return *m_memory; }
     // Teo bought something from the staff standing at `staffFeet`: they remember a customer.
@@ -776,6 +782,7 @@ private:
     std::unique_ptr<PedestrianSystem> m_peds;
     Occupants m_occupants;
     std::unique_ptr<life::LifeSystem> m_life;
+    std::unique_ptr<crowds::CrowdSystem> m_crowds;
     std::unique_ptr<memory::MemoryStore> m_memory;
     std::unique_ptr<memory::Reputation> m_reputation;
     std::unique_ptr<investigation::Cases> m_cases;

@@ -75,6 +75,10 @@
 #include "CharacterMeshes.h"
 #include "AmbientView.h"
 #include "CrowdMeshes.h"
+#include "crowds/CrowdAudio.h"
+#include "crowds/CrowdView.h"
+#include "crowds/ClubView.h"
+#include "crowds/Crowds.h"
 #include "HumanDetail.h"
 #include "Weather.h"
 #include "weather/Seasons.h"
@@ -735,6 +739,12 @@ struct Options {
     bool traffic = true;
     bool people = true;
     bool life = true;
+    int crowdGame = -1;        // --crowd-game V H: a game at venue V (0 Wriggly Field, 1 Shoulder Field) starting at hour H today
+    float crowdGameHour = 13.33f;
+    long crowdWaveAt = -1;     // --crowd-wave-at F: the wave starts at frame F
+    int clubPart = -1;         // --club-part P: the clubs' DJs jump to that part of the track (0 intro, 1 build, 2 drop, 3 breakdown, 4 outro)
+    std::string nightVenue;    // --night-venue NAME: Teo outside that bar or club, the camera across the street
+    int day = -1;              // --day D: the residents' calendar day (0 = day 1, a Monday; 5 = Saturday)
     int crimeScene = -1;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
@@ -1094,6 +1104,17 @@ Options parseOptions(int argc, char** argv)
             o.people = false;
         } else if (!std::strcmp(argv[i], "--no-life")) {
             o.life = false;
+        } else if (!std::strcmp(argv[i], "--club-part") && i + 1 < argc) {
+            o.clubPart = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--crowd-game") && i + 2 < argc) {
+            o.crowdGame = std::atoi(argv[++i]);
+            o.crowdGameHour = float(std::atof(argv[++i]));
+        } else if (!std::strcmp(argv[i], "--crowd-wave-at") && i + 1 < argc) {
+            o.crowdWaveAt = std::atol(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--night-venue") && i + 1 < argc) {
+            o.nightVenue = argv[++i];
+        } else if (!std::strcmp(argv[i], "--day") && i + 1 < argc) {
+            o.day = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--crime-scene") && i + 1 < argc) {
             o.crimeScene = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
@@ -1920,6 +1941,13 @@ int run(int argc, char** argv)
 
     // People on the streets: every look's body, detailed and light.
     sandbox::CrowdMeshes crowd;
+    if (opt.people || !opt.lineup.empty())
+        crowd.load(sim.pedestrians());
+    // The crowds in the stands (crowds/CrowdView.h): thousands of fans on shared baked poses.
+    sandbox::crowds::CrowdView crowdView;
+    sandbox::crowds::ClubView clubView;
+    if (opt.crowdGame >= 0)
+        sim.crowds().forceGame(opt.crowdGame, opt.crowdGameHour);
     // Winter S6: everyone dresses for the day's wind chill where Teo is (checked
     // again each new day, when the morning crowd would have chosen their coats).
     auto dressTierNow = [&]() {
@@ -2308,6 +2336,8 @@ int run(int argc, char** argv)
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
+    // Ballpark and stadium crowds (crowds/CrowdAudio.h).
+    sandbox::crowds::CrowdAudio crowdAudio(*audio);
     // The adaptive score: chases, fights, wanted level (music/GameMusic.h, audio A4).
     sandbox::GameMusic gameMusic(*audio);
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
@@ -2477,6 +2507,8 @@ int run(int argc, char** argv)
             places->load(places->savePath);
             sim.applyConstructionLots(); // lots mid-rebuild come off the map again
         }
+        if (opt.day >= 0) // (a night out: --day 5 --hour 23.5 is a Saturday night)
+            sim.body().setClock(double(opt.day) * 24.0 + double(opt.hour >= 0.0f ? opt.hour : 12.0f));
         placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureData);
         placesView->loadHud();
         sim.beforePhysicsStep = nullptr;
@@ -2634,6 +2666,25 @@ int run(int argc, char** argv)
         camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
         camera.yaw = opt.cam[3];
         camera.pitch = opt.cam[4];
+    }
+    for (const auto& v : sim.crowds().nightlife().venues()) {
+        if (opt.nightVenue.empty() || v.name != opt.nightVenue)
+            continue;
+        if (opt.hasCamera) { // (just Teo by the door: the camera where it was asked to be)
+            const glm::vec3 out(v.out.x, 0.0f, v.out.y), along(v.along.x, 0.0f, v.along.y);
+            sim.player().teleport(v.door + out * 3.2f - along * 3.0f, std::atan2(-v.out.x, -v.out.y));
+            break;
+        }
+        // Teo on the sidewalk by the door; the camera across the street looking back at it.
+        const glm::vec3 out(v.out.x, 0.0f, v.out.y), along(v.along.x, 0.0f, v.along.y);
+        sim.player().teleport(v.door + out * 3.2f - along * 3.0f, std::atan2(-v.out.x, -v.out.y));
+        const glm::vec3 cam = v.door + out * 15.0f + along * 7.0f + glm::vec3(0.0f, 2.4f, 0.0f);
+        const glm::vec3 d = glm::normalize(v.door + along * 3.0f + glm::vec3(0.0f, 1.3f, 0.0f) - cam);
+        camera.position = cam;
+        camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+        camera.pitch = glm::degrees(std::asin(d.y));
+        flying = true;
+        break;
     }
     if (opt.hasView) {
         follow.yaw = opt.view[0];
@@ -3217,6 +3268,19 @@ int run(int argc, char** argv)
                               if (rain > 0.0f) wet = true;
                               applyEnvironment();
                           });
+            dev.addHeader("WORLD", "NIGHTLIFE");
+            dev.addToggle("WORLD", "Club strobes", "White strobe flashes on the beat for the first bars of a drop in the clubs (off: no flashing).",
+                          [&] { return clubView.strobes; }, [&](bool v) { clubView.strobes = v; });
+            dev.addButton("WORLD", "Inside Prism", "Teo on Prism's dance floor, the night as full as it is.", [&] {
+                for (const sandbox::crowds::ClubFloor& c : sim.crowds().clubs().floors()) {
+                    const sandbox::ClubLayout& L = c.layout;
+                    const glm::vec3 at = L.floorA + (L.floorB - L.floorA) * 0.5f + (L.floorC - L.floorA) * 0.15f;
+                    const glm::vec3 d = L.dj - at;
+                    sim.player().teleport(at + glm::vec3(0.0f, 0.05f, 0.0f), std::atan2(d.x, d.z));
+                    break;
+                }
+            });
+            dev.addButton("WORLD", "Club: drop the beat", "Every club's DJ goes straight to the drop.", [&] { sim.crowds().clubs().cue(sandbox::crowds::SetPart::Drop); });
             dev.addHeader("WORLD", "LIFE");
             dev.addToggle("WORLD", "Residents (living city)", "People on the street are Shy Town's residents on their day: home, work, lunch, bars, church, the beach, game days. Off: random strangers.",
                           [&] { return sim.lifeEnabled; }, [&](bool v) { sim.lifeEnabled = v; });
@@ -6809,6 +6873,18 @@ int run(int argc, char** argv)
         }
         if (sim.pedestriansEnabled)
             ambientView.draw(sim.pedestrians(), blend, sim.time(), viewPos, redline::Frustum(view.projection * view.view), instances);
+        if (crowd.loaded()) {
+            redline::profile::Scope crowdsScope("draw list: crowds");
+            if (!crowdView.loaded())
+                crowdView.load(crowd, sim.pedestrians());
+            if (opt.crowdWaveAt >= 0 && long(frame) == opt.crowdWaveAt)
+                for (int v = 0; v < int(sim.crowds().venues().size()); ++v)
+                    sim.crowds().startWave(v);
+            crowdView.draw(sim.crowds(), viewPos, redline::Frustum(view.projection * view.view), instances, renderer.bonePalette);
+            if (opt.clubPart >= 0 && long(frame) == 2)
+                sim.crowds().clubs().cue(sandbox::crowds::SetPart(opt.clubPart));
+            clubView.draw(sim.crowds().clubs(), viewPos, sim.crowds().time(), instances, renderer.localLights);
+        }
         if (!opt.lineup.empty()) {
             crowd.lineupGrips = opt.lineupGrips;
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
@@ -7847,6 +7923,7 @@ int run(int argc, char** argv)
             worldAudio.fuel(std::move(fuelEvents), viewPos, right);
             sim.takeConstructionEvents(); // (the site loops follow the sites themselves)
             worldAudio.construction(sim.construction(), sim.body().clock(), viewPos, right, paused);
+            crowdAudio.update(sim.crowds(), sim.crowds().takeMoments(), viewPos, right, paused ? 0.0f : dt);
             {
                 redline::neon::DrawContext nc;
                 nc.viewPos = viewPos;

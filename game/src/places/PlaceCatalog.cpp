@@ -19,6 +19,8 @@ const PlaceInfo kPlaces[kPlaceCount] = {
      13.5f, 21.0f, 27.0f, 38.0f, 0, 245000, 2},
     {PlaceId::PoliceHQ, "Shy Town P.D. 1st District", "ring", PlaceKind::Business, {669.5f, 718.4f},
      22.0f, 40.0f, 22.0f, 40.0f, 0, 0, 0},
+    {PlaceId::Prism, "Prism", "ivy", PlaceKind::Business, {721.4f, 241.6f},
+     24.0f, 34.0f, 30.0f, 42.0f, 0, 0, 0},
 };
 
 } // namespace

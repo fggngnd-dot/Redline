@@ -122,6 +122,8 @@ const Brand kBrands[] = {
     {"SECOND WIND COMMUNITY CLINIC", SignKind::Landmark, 0xF4F7F5, 0x1D6FA3, Face::Wide, 0x2A9D8F},
     {"Purr-gatory Cat Cafe", SignKind::Landmark, 0xFBE3E8, 0x5B2A86, Face::Script},
     {"NO QUESTIONS ASKED", SignKind::Landmark, 0x2B2B2B, 0xC9C2B0, Face::Tall},
+    // Prism, the Halsted Strip dance club (places/PlaceDesign.cpp).
+    {"PRISM", SignKind::Landmark, 0x07060C, 0xF6F0FF, Face::Wide, 0xFF2BD6},
 };
 constexpr int kFixedBrands = int(sizeof(kBrands) / sizeof(kBrands[0]));
 

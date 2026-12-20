@@ -8,6 +8,7 @@
 #include "buildings/MarinaPity.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <glm/glm.hpp>
 
@@ -580,15 +581,64 @@ void seatingBank(MeshBuilder& mb, glm::vec2 a, glm::vec2 b, glm::vec2 back, floa
     }
 }
 
+// Wriggly Field's layout: home plate in the south-west, the field opening to the north-east.
+struct WrigglyLayout {
+    glm::vec2 home, alongRight{1, 0}, alongLeft{0, -1}; // right-field line runs east, left-field line north
+    float wallR = 100.0f;
+};
+WrigglyLayout wrigglyLayout(const LandmarkPlacement& l) { return {{l.min.x + 34.0f, l.max.y - 34.0f}}; }
+
+struct GrandRun { glm::vec2 a, b, back; };
+std::array<GrandRun, 2> wrigglyRuns(glm::vec2 home, glm::vec2 alongRight, glm::vec2 alongLeft)
+{
+    const float lineLen = 90.0f;
+    return {GrandRun{home + alongRight * 4.0f - alongLeft * 12.0f, home + alongRight * lineLen - alongLeft * 12.0f, -alongLeft},
+            GrandRun{home + alongLeft * 4.0f - alongRight * 12.0f, home + alongLeft * lineLen - alongRight * 12.0f, -alongRight}};
+}
+
+std::vector<SeatingBank> wrigglyBanks(const LandmarkPlacement& l, float k, bool far)
+{
+    const WrigglyLayout w = wrigglyLayout(l);
+    std::vector<SeatingBank> out;
+    const int arc = far ? 10 : 28;
+    auto arcPt = [&](int i, float r) {
+        const float a = (float(i) / float(arc)) * kPi * 0.5f;
+        return w.home + (w.alongRight * std::cos(a) + w.alongLeft * std::sin(a)) * r;
+    };
+    // Bleachers behind the ivy, one bank per piece of the outfield wall.
+    for (int i = 0; i < arc; ++i) {
+        const glm::vec2 p0 = arcPt(i, w.wallR), p1 = arcPt(i + 1, w.wallR);
+        const glm::vec2 out2 = glm::normalize((p0 + p1) * 0.5f - w.home);
+        out.push_back({p0 + out2 * 0.5f, p1 + out2 * 0.5f, out2, std::min(14.0f, 138.0f - w.wallR - 4.0f), k + 3.5f, k + 10.0f, 8,
+                       {0.15f, 0.35f, 0.2f}, 2});
+    }
+    const glm::vec3 seat{0.12f, 0.3f, 0.6f};
+    for (const GrandRun& r : wrigglyRuns(w.home, w.alongRight, w.alongLeft)) {
+        out.push_back({r.a, r.b, r.back, 18.0f, k, k + 9.0f, 12, seat, 0});
+        out.push_back({r.a + r.back * 14.0f, r.b + r.back * 14.0f, r.back, 10.0f, k + 11.0f, k + 18.0f, 7, seat, 1});
+    }
+    return out;
+}
+
+std::vector<SeatingBank> shoulderBanks(const LandmarkPlacement& l, float k)
+{
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    const glm::vec3 seat{0.1f, 0.18f, 0.35f};
+    return {SeatingBank{{c.x - 30.0f, c.y - 55.0f}, {c.x - 30.0f, c.y + 55.0f}, {-1, 0}, 32.0f, k, k + 26.0f, 16, seat, 0},
+            SeatingBank{{c.x + 30.0f, c.y - 55.0f}, {c.x + 30.0f, c.y + 55.0f}, {1, 0}, 32.0f, k, k + 26.0f, 16, seat, 0},
+            SeatingBank{{c.x - 30.0f, c.y - 62.0f}, {c.x + 30.0f, c.y - 62.0f}, {0, -1}, 6.0f, k, k + 5.0f, 4, seat, 0},
+            SeatingBank{{c.x - 30.0f, c.y + 62.0f}, {c.x + 30.0f, c.y + 62.0f}, {0, 1}, 6.0f, k, k + 5.0f, 4, seat, 0}};
+}
+
 void wrigglyField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
 {
     // A century-old ballpark: brick, ivy on the outfield wall, a red marquee.
     plaza(mb, l.min, l.max, k);
     const Surfaces& sf = surfaces();
     // Home plate in the south-west; the field opens to the north-east.
-    const glm::vec2 home{l.min.x + 34.0f, l.max.y - 34.0f};
-    const glm::vec2 alongRight{1, 0}, alongLeft{0, -1}; // right-field line runs east, left-field line north
-    const float wallR = 100.0f;
+    const WrigglyLayout wl = wrigglyLayout(l);
+    const glm::vec2 home = wl.home, alongRight = wl.alongRight, alongLeft = wl.alongLeft;
+    const float wallR = wl.wallR;
     const int arc = far ? 10 : 28;
     auto arcPt = [&](int i, float r) {
         const float a = (float(i) / float(arc)) * kPi * 0.5f; // 0 = right-field line, pi/2 = left-field line
@@ -635,22 +685,13 @@ void wrigglyField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far
             orientedBox(mb, p0 + inward, p1 + inward, 0.08f, k + 0.1f, k + 3.4f, {0.3f, 0.6f, 0.25f}, Material::Foliage);
         }
         mb.texture = -1;
-        const glm::vec2 out = glm::normalize((p0 + p1) * 0.5f - home);
-        const glm::vec2 c0 = p0 + out * 0.5f, c1 = p1 + out * 0.5f;
-        seatingBank(mb, c0, c1, out, std::min(14.0f, 138.0f - wallR - 4.0f), k + 3.5f, k + 10.0f, far ? 0 : 8,
-                    {0.15f, 0.35f, 0.2f}, far);
     }
+    // The seats: bleachers behind the outfield wall, the grandstand's two decks.
+    for (const SeatingBank& b : wrigglyBanks(l, k, far))
+        seatingBank(mb, b.a, b.b, b.back, b.depth, b.y0, b.y1, far ? 0 : b.rows, b.seatColor, far);
     // The grandstand wrapping home plate, both deck levels, under a roof.
-    const glm::vec3 seat{0.12f, 0.3f, 0.6f};
-    const float lineLen = 90.0f;
-    struct Run { glm::vec2 a, b, back; };
-    const Run runs[2] = {
-        {home + alongRight * 4.0f - alongLeft * 12.0f, home + alongRight * lineLen - alongLeft * 12.0f, -alongLeft},
-        {home + alongLeft * 4.0f - alongRight * 12.0f, home + alongLeft * lineLen - alongRight * 12.0f, -alongRight},
-    };
-    for (const Run& r : runs) {
-        seatingBank(mb, r.a, r.b, r.back, 18.0f, k, k + 9.0f, far ? 0 : 12, seat, far);
-        seatingBank(mb, r.a + r.back * 14.0f, r.b + r.back * 14.0f, r.back, 10.0f, k + 11.0f, k + 18.0f, far ? 0 : 7, seat, far);
+    const std::array<GrandRun, 2> runs = wrigglyRuns(home, alongRight, alongLeft);
+    for (const GrandRun& r : runs) {
         // Back wall of brick, and the roof on steel posts.
         mb.texture = sf.brickRed;
         orientedBox(mb, r.a + r.back * 24.5f, r.b + r.back * 24.5f, 0.5f, k, k + 21.0f, glm::vec3(1.0f), Material::Facade);
@@ -664,7 +705,7 @@ void wrigglyField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far
         mb.texture = -1;
     }
     // Light towers on the roof.
-    for (const Run& r : runs)
+    for (const GrandRun& r : runs)
         for (float t : {0.3f, 0.8f}) {
             const glm::vec2 p = glm::mix(r.a, r.b, t) + r.back * 20.0f;
             mb.box({p.x - 0.4f, k + 21.6f, p.y - 0.4f}, {p.x + 0.4f, k + 38.0f, p.y + 0.4f}, kSteel, Material::Plain);
@@ -700,11 +741,8 @@ void shoulderField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
         for (float s : {-1.0f, 1.0f})
             mb.quadXZ(c.x - 24.4f, c.y + s * 50.0f * 0.9144f, c.x + 24.4f, c.y + s * 55.0f * 0.9144f, k + 0.04f, {0.7f, 0.25f, 0.05f}, Material::Plain);
     }
-    const glm::vec3 seat{0.1f, 0.18f, 0.35f};
-    seatingBank(mb, {c.x - 30.0f, c.y - 55.0f}, {c.x - 30.0f, c.y + 55.0f}, {-1, 0}, 32.0f, k, k + 26.0f, far ? 0 : 16, seat, far);
-    seatingBank(mb, {c.x + 30.0f, c.y - 55.0f}, {c.x + 30.0f, c.y + 55.0f}, {1, 0}, 32.0f, k, k + 26.0f, far ? 0 : 16, seat, far);
-    seatingBank(mb, {c.x - 30.0f, c.y - 62.0f}, {c.x + 30.0f, c.y - 62.0f}, {0, -1}, 6.0f, k, k + 5.0f, far ? 0 : 4, seat, far);
-    seatingBank(mb, {c.x - 30.0f, c.y + 62.0f}, {c.x + 30.0f, c.y + 62.0f}, {0, 1}, 6.0f, k, k + 5.0f, far ? 0 : 4, seat, far);
+    for (const SeatingBank& b : shoulderBanks(l, k))
+        seatingBank(mb, b.a, b.b, b.back, b.depth, b.y0, b.y1, far ? 0 : b.rows, b.seatColor, far);
     // The colonnades: a row of tall stone columns along each long side.
     for (float s : {-1.0f, 1.0f}) {
         const float x = c.x + s * 64.0f;
@@ -746,6 +784,26 @@ void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, 
     default: break;
     }
     mb.texture = -1;
+}
+
+std::vector<SeatingBank> landmarkSeating(const LandmarkPlacement& site, float kerbHeight)
+{
+    switch (site.id) {
+    case LandmarkId::WrigglyField: return wrigglyBanks(site, kerbHeight, false);
+    case LandmarkId::ShoulderField: return shoulderBanks(site, kerbHeight);
+    default: return {};
+    }
+}
+
+glm::vec3 landmarkFieldFocus(const LandmarkPlacement& site, float kerbHeight)
+{
+    if (site.id == LandmarkId::WrigglyField) {
+        const WrigglyLayout w = wrigglyLayout(site);
+        const glm::vec2 mid = w.home + (w.alongRight + w.alongLeft) * 25.0f; // the infield
+        return {mid.x, kerbHeight, mid.y};
+    }
+    const glm::vec2 c = (site.min + site.max) * 0.5f;
+    return {c.x, kerbHeight, c.y};
 }
 
 } // namespace sandbox

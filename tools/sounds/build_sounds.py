@@ -331,6 +331,27 @@ SOUNDS = [
     ('city/mower', 'loop', [T(807190, 1.0, 8.0)]),
     ('city/trimmer', 'loop', [T(746334, 14.0, 23.0)]),
     ('city/blower', 'loop', [T(594138, 2.0, 10.0)]),
+    # Crowds at the ballpark and the football stadium (crowds/CrowdAudio.cpp). Beds: a real
+    # ballpark's hum between pitches (Fenway), a big stadium crowd's murmur, a crowd booing.
+    # Reactions: real MLB/arena cheers, soccer-stadium roars (a goal-sized moment = a homer),
+    # a crowd's disappointed sigh (groan), boos, rhythmic clapping, a crowd singing
+    # "Take Me Out to the Ball Game" (1908, public domain) at the stretch, a beer vendor.
+    ('crowd/ballpark_bed', 'amb', [T(424295, 0.5, 24.5)]),
+    ('crowd/stadium_bed', 'amb', [T(324756, 64.0, 82.0)]),
+    ('crowd/boo_loop', 'amb', [T(678538, 0.0, 10.0)]),
+    ('crowd/cheer', 'hit', [T(649156, 0.0, 12.5), T(649156, 12.5, 25.8), T(397434, 0.5, 19.5), T(397435, 0.5, 19.5)]),
+    ('crowd/roar', 'hit', [T(829453, 0.4, 6.2), T(829453, 6.9, 14.0), T(829453, 14.4, 21.2), T(829453, 33.3, 46.0),
+                           T(629884, 6.0, 20.0), T(324756, 44.5, 56.0)]),
+    ('crowd/groan', 'hit', [T(763880, 0.8, 10.6), T(764324, 0.8, 10.6), T(764215, 0.8, 10.6)]),
+    ('crowd/boo', 'hit', [T(678539, 0.0, 13.0), T(678539, 13.0, 27.6), T(557189, 0.3, 16.2)]),
+    ('crowd/clap', 'hit', [T(18364, 0.0, 4.0)]),
+    ('crowd/stretch_song', 'hit', [T(274515, 3.5, 43.6)]),
+    ('crowd/vendor', 'hit', [T(784896, 0.0, 7.8)]),
+    # Bars at night (crowds/Nightlife.cpp): a real busy bar's talk and glasses, an English pub,
+    # a jazz bar's room before the set (talk only; the music is the radio's).
+    ('crowd/bar_bed', 'amb', [T(383265, 30.0, 52.0)]),
+    ('crowd/pub_bed', 'amb', [T(376456, 40.0, 62.0)]),
+    ('crowd/lounge_bed', 'amb', [T(573840, 20.0, 42.0)]),
     # Street vendors (city/StreetVendors.cpp): a paleta cart's handlebar bells (a real cart in
     # Cali, and one in another Colombian street), a real neighbourhood ice cream truck's rooftop
     # speaker playing "The Entertainer" (Joplin, 1902) as it passes close, a cart's small wheels

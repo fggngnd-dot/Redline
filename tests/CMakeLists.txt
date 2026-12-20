@@ -213,10 +213,17 @@ target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 add_executable(RedlineLifeChecks LifeChecks.cpp)
 target_link_libraries(RedlineLifeChecks PRIVATE RedlineGame)
 
+# Crowds (crowds/): game day at the ballparks (C1) and the bars and clubs at night (C2).
+add_executable(RedlineCrowdChecks CrowdChecks.cpp)
+target_link_libraries(RedlineCrowdChecks PRIVATE RedlineGame)
+add_executable(RedlineNightlifeChecks NightlifeChecks.cpp)
+target_link_libraries(RedlineNightlifeChecks PRIVATE RedlineGame)
+
 # What the residents remember of Teo (living city L3): forgetting, meetings, deeds,
 # outfits, the save lines, and people in the street who know him reacting.
 add_executable(RedlineMemoryChecks MemoryChecks.cpp)
 target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
+
 
 # Detectives working his crimes afterwards (living city L5): case files, evidence,
 # heat, sketches, names, warrants, sightings, linked guns, saves, and a street shooting.
