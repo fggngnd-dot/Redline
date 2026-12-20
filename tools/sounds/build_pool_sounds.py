@@ -17,6 +17,9 @@ tables (gigs J7: activities/Pool.h). Only cut, faded and levelled; nothing is sy
   pool/gutter_*  a weight dropping into the alley: "Small_Hard_Lay_Down_Wood_Table_02/11" (Joao_Janz, 552609, 552449)
   pool/cupshake_* five dice rattling in a closed cup: "Dice (6) shake in cup.wav" (2BACH, 185972)
   pool/cupslam_*  the cup slammed down: "Dice (6) slam on felt.wav", "Dice (3) slam on felt.wav" (2BACH, 185973, 185977)
+  pool/bagboard_* a bag landing on a plywood deck (bags/cornhole): "FX_MARBLES_BAG_DROP_ON_WOOD.wav" (Olichite, 238886),
+                  "Bag of pistachio shells - drops on wood (dry/close)" (Zabuhailo, 871411): pellet bags on wood
+  pool/bagground_* a bag coming down in the grass: the drop in "sandbag pick up and drop.wav" (launchsite, 623691)
 The previews are the high-quality OGG previews Freesound serves through its API (the key stays in
 the environment and is never written anywhere).
 """
@@ -26,7 +29,7 @@ import numpy as np
 SR = 44100
 UA = {'User-Agent': 'redline-sound-tool'}
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'sounds', 'pool')
-IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977]
+IDS = [62331, 539854, 443067, 42365, 42364, 441857, 443066, 204187, 62455, 540132, 368654, 337851, 337854, 337852, 552609, 552449, 185972, 185973, 185977, 238886, 871411, 623691]
 
 
 def api(path, params, key):
@@ -185,6 +188,19 @@ def main():
             slams += 1
             save(f'cupslam_{slams}', fade(x[a:a + int(0.7 * SR)], tail=0.25), 0.8)
     print('slams', slams)
+    bagboards = []
+    for i in (238886, 871411):
+        x = load(cache, i)
+        for (at, level) in onsets(x, 0.25, gap=0.6)[:3]:
+            a = max(0, at - int(0.004 * SR))
+            bagboards.append(fade(x[a:a + int(0.45 * SR)], tail=0.15))
+    for k, b in enumerate(bagboards):
+        save(f'bagboard_{k + 1}', b, 0.8)
+    g = load(cache, 623691)
+    o = onsets(g, 0.3, gap=0.4)
+    a = max(0, (o[-1][0] if o else 0) - int(0.004 * SR))  # the drop comes after the pick-up
+    save('bagground_1', fade(g[a:a + int(0.5 * SR)], tail=0.2), 0.75)
+    print('bagboards', len(bagboards))
     print('clicks', len(clicks), 'cues', len(cues), 'darts', len(darts), 'clacks', len(clacks), 'drops', len(drops))
     for i in IDS:
         m = meta[str(i)]

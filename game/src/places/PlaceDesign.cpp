@@ -2075,6 +2075,92 @@ void designPackersTavern(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, H + 1.4f, brick);
 }
 
+// Kessick Yard Beer Garden (gigs J8): an open-air garden behind a board fence off the street. Gravel
+// underfoot, long picnic tables under string lights and market umbrellas, a bar shack with a shed roof
+// at the back, and two bags lanes down the side (boards 27 ft apart, drawn by activities/CornholeView).
+void designKessickYard(Designer& g, const Finishes& f, uint64_t seed)
+{
+    const float W = g.W, D = std::min(g.D, 30.0f), t = 0.08f, fenceH = 1.9f;
+    const float gateW = 1.6f, gateU = std::max(6.4f, W * 0.5f - 0.8f); // clear of the bags lanes on the left
+    Random rng(seed);
+    const Style boards = tinted(f.wood, {0.62f, 0.5f, 0.4f});
+    const Style gravel{-1, {0.52f, 0.49f, 0.44f}, Material::Plain};
+    // The fence: vertical boards on posts, the gate in front, a sign board over it.
+    g.wall(g.shell, true, 0.0f, t, 0.0f, W, 0.0f, fenceH, {{gateU, gateU + gateW, 0.0f, fenceH}}, boards, boards);
+    g.wall(g.shell, false, 0.0f, t, t, D, 0.0f, fenceH, {}, boards, boards);
+    g.wall(g.shell, false, W - t, W, t, D, 0.0f, fenceH, {}, boards, boards);
+    g.wall(g.shell, true, D - t, D, t, W - t, 0.0f, fenceH, {}, boards, boards);
+    for (float u = 0.0f; u <= W; u += 2.4f) // posts with caps
+        g.box(g.shell, u - 0.05f, u + 0.05f, -0.03f, t + 0.03f, 0.0f, fenceH + 0.08f, f.darkWood);
+    g.box(g.shell, gateU - 0.2f, gateU + gateW + 0.2f, -0.06f, 0.02f, fenceH + 0.1f, fenceH + 0.75f, {-1, {0.1f, 0.22f, 0.14f}, Material::Plain});
+    g.box(g.shell, gateU - 0.05f, gateU + gateW + 0.05f, -0.07f, -0.06f, fenceH + 0.3f, fenceH + 0.55f, {-1, {0.95f, 0.85f, 0.55f}, Material::Emissive});
+    g.door(true, gateU, t * 0.5f, 0.0f, gateW, fenceH, 1.0f, DoorSpec::Lock::Never, boards);
+    // Underfoot: pea gravel, a paved strip in from the gate to the bar.
+    g.floor(g.shell, t, W - t, t, D - t, 0.01f, gravel);
+    g.floor(g.shell, gateU, gateU + gateW, t, D - 4.0f, 0.02f, f.concrete);
+
+    // The bar shack across the back: a counter under a shed roof, taps, a cooler, the menu board.
+    const float shack = D - 3.4f;
+    g.box(g.inner, 1.0f, W - 1.0f, shack, shack + 0.6f, 0.0f, 1.05f, f.darkWood);
+    g.box(g.inner, 0.95f, W - 0.95f, shack - 0.08f, shack + 0.65f, 1.05f, 1.1f, f.wood);
+    g.box(g.inner, 1.0f, W - 1.0f, D - t - 0.3f, D - t, 0.0f, 2.6f, f.darkWood);                       // the back wall of it
+    g.box(g.shell, 0.8f, W - 0.8f, shack - 0.6f, D - t, 2.6f, 2.75f, {-1, {0.25f, 0.26f, 0.28f}, Material::Metal}); // tin roof
+    for (float u : {1.0f, W - 1.0f})
+        g.box(g.inner, u - 0.08f, u + 0.08f, shack - 0.55f, shack - 0.4f, 0.0f, 2.6f, f.darkWood);
+    for (int k = 0; k < 8; ++k) { // tap handles along the back bar
+        const float u = W * 0.5f - 1.4f + float(k) * 0.4f;
+        g.box(g.inner, u - 0.02f, u + 0.02f, D - t - 0.36f, D - t - 0.3f, 1.25f, 1.45f,
+              {-1, glm::vec3(rng.range(0.1f, 0.9f), rng.range(0.1f, 0.6f), rng.range(0.05f, 0.4f)), Material::Interior});
+    }
+    g.box(g.inner, W * 0.5f - 1.6f, W * 0.5f + 1.6f, D - t - 0.32f, D - t - 0.3f, 1.6f, 2.4f, {-1, {0.06f, 0.07f, 0.06f}, Material::Interior}); // chalk menu
+    g.spot(SpotKind::Register, W * 0.5f + 2.0f, shack - 0.5f, 0.0f, 2.2f, 0);
+    g.staff(W * 0.5f + 2.0f, D - t - 0.8f, 0.0f, 0, -1, 11, 0);
+
+    // The bags lanes down the left side: each lane's middle, facing down the garden (boards drawn by the game).
+    const float laneLen = 8.2296f + 1.2192f * 2.0f;
+    const float laneV0 = 1.5f, laneMid = laneV0 + laneLen * 0.5f;
+    for (int lane = 0; lane < 2; ++lane) {
+        const float lu = 1.6f + float(lane) * 2.6f;
+        g.spot(SpotKind::Cornhole, lu, laneMid, 0.0f, 6.0f, lane, 0.0f, 1.0f);
+    }
+    // The regulars by the far boards (the bags crowd), one per lane.
+    g.staff(1.6f + 1.0f, laneV0 + laneLen - 0.4f, 0.0f, 0, -1, 4);
+    g.staff(1.6f + 2.6f + 1.0f, laneV0 + laneLen - 0.4f, 0.0f, 0, -1, 9);
+
+    // Picnic tables down the right: long tables, benches both sides, an umbrella over every other.
+    for (float v = 2.5f; v + 2.2f < shack - 1.0f; v += 3.2f) {
+        const float u0 = W * 0.5f + 1.2f, u1 = W - 1.2f;
+        if (u1 - u0 < 2.0f)
+            break;
+        g.box(g.inner, u0, u1, v, v + 0.8f, 0.72f, 0.77f, f.wood);                       // top
+        for (float bv : {v - 0.45f, v + 0.95f})
+            g.box(g.inner, u0, u1, bv, bv + 0.3f, 0.42f, 0.46f, f.wood);                 // benches
+        for (float u : {u0 + 0.3f, u1 - 0.3f})
+            g.box(g.inner, u - 0.05f, u + 0.05f, v - 0.45f, v + 1.25f, 0.0f, 0.72f, f.darkWood); // A-frame legs
+        if (int(v) % 2 == 0) {
+            const float cu = (u0 + u1) * 0.5f, cv = v + 0.4f;
+            g.box(g.inner, cu - 0.025f, cu + 0.025f, cv - 0.025f, cv + 0.025f, 0.77f, 2.4f, f.steel);
+            g.box(g.inner, cu - 1.3f, cu + 1.3f, cv - 1.3f, cv + 1.3f, 2.4f, 2.45f, {-1, {0.75f, 0.12f, 0.1f}, Material::Plain});
+        }
+    }
+    // String lights zigzagging across on wires: warm bulbs every half metre.
+    for (int k = 0; k < 5; ++k) {
+        const float v = 2.0f + float(k) * (shack - 3.0f) / 4.0f;
+        for (float u = 0.6f; u < W - 0.6f; u += 0.5f) {
+            const float sag = 2.9f - 0.35f * std::sin(3.14159f * u / W);
+            g.box(g.inner, u - 0.03f, u + 0.03f, v - 0.03f, v + 0.03f, sag - 0.07f, sag, {-1, {1.0f, 0.78f, 0.45f}, Material::Emissive});
+        }
+    }
+    for (float u = 2.0f; u < W - 1.0f; u += 4.0f)
+        g.light(u, shack * 0.5f, 3.0f, 0.6f, 0.6f);
+    g.room(t, W - t, t, D - t, 0.0f, 3.2f);
+
+    g.d.entrance = g.P(gateU + gateW * 0.5f, -2.2f, 0.0f);
+    g.d.entranceYaw = g.yawFacing(0, 1);
+    g.d.inside = g.P(gateU + gateW * 0.5f, 1.4f, 0.0f);
+    g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, fenceH, boards);
+}
+
 void registerPlaceSurfaces(redline::TextureLibrary& lib)
 {
     auto add = [&](const char* name, float tileMetres, glm::vec3 flat, float flatRough) {
@@ -2120,6 +2206,7 @@ PlaceDesign designPlace(const World& world, const PlaceSite& site)
     case PlaceId::LorranceBungalow: designBungalow(g, f, seed); break;
     case PlaceId::PoliceHQ: designPoliceHQ(g, f, seed); break;
     case PlaceId::PackersTavern: designPackersTavern(g, f, seed); break;
+    case PlaceId::KessickYard: designKessickYard(g, f, seed); break;
     default: break;
     }
     d.shell = std::move(g.shell.data());

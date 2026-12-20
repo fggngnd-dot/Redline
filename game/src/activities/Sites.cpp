@@ -1,5 +1,6 @@
 #include "activities/Sites.h"
 
+#include "activities/BarCornhole.h"
 #include "activities/BarDarts.h"
 #include "activities/BarDice.h"
 #include "activities/BarShuffle.h"
@@ -16,7 +17,7 @@ bool near(const glm::vec3& a, const glm::vec3& b, float r) { return glm::length(
 } // namespace
 
 std::vector<Site> sites(const PlaceSystem& places, const BarPool* pool, const BarDarts* darts, const BarShuffle* shuffle,
-                        const BarDice* dice)
+                        const BarDice* dice, const BarCornhole* bags)
 {
     std::vector<Site> out;
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
@@ -52,6 +53,14 @@ std::vector<Site> sites(const PlaceSystem& places, const BarPool* pool, const Ba
                 site.players = {s.position};
                 site.watchers = {s.position + r * 0.75f, s.position - r * 0.75f};
                 site.teoPlaying = dice && dice->playing() && near(dice->counterAt() + dice->counterOut() * 0.65f, s.position, 0.5f);
+                break;
+            case SpotKind::Cornhole:
+                site.kind = Site::Kind::Cornhole;
+                // The pitcher's boxes either side of each board; onlookers off to the side, mid-lane.
+                site.players = {s.position - f * 4.4f + r * 0.6f, s.position - f * 4.4f - r * 0.6f, s.position + f * 4.4f + r * 0.6f,
+                                s.position + f * 4.4f - r * 0.6f};
+                site.watchers = {s.position + r * 1.6f, s.position + r * 1.6f + f * 2.0f};
+                site.teoPlaying = bags && bags->playing() && near(bags->centre(), s.position, 0.5f);
                 break;
             default: continue;
             }

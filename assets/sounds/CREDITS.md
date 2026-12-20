@@ -325,6 +325,9 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | pool/cupshake | [Dice (6) shake in cup.wav](https://freesound.org/people/2BACH/sounds/185972/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | pool/cupslam | [Dice (6) slam on felt.wav](https://freesound.org/people/2BACH/sounds/185973/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | pool/cupslam | [Dice (3) slam on felt.wav](https://freesound.org/people/2BACH/sounds/185977/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bagboard | [FX_MARBLES_BAG_DROP_ON_WOOD.wav](https://freesound.org/people/Olichite/sounds/238886/) | Olichite | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bagboard | [Bag of pistachio shells - drops on wood (dry/close)](https://freesound.org/people/Zabuhailo/sounds/871411/) | Zabuhailo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bagground | [sandbag pick up and drop.wav](https://freesound.org/people/launchsite/sounds/623691/) | launchsite | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_heavy | [AMB_M_City_Rain_Heavy.wav](https://freesound.org/people/conleec/sounds/171981/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_leaves | [Rain on leaves.m4a](https://freesound.org/people/Damascus8/sounds/671244/) | Damascus8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

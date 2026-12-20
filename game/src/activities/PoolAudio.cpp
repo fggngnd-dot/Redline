@@ -1,5 +1,6 @@
 #include "activities/PoolAudio.h"
 
+#include "activities/BarCornhole.h"
 #include "activities/BarDarts.h"
 #include "activities/BarDice.h"
 #include "activities/BarShuffle.h"
@@ -31,6 +32,8 @@ PoolAudio::PoolAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_gutter = bank.takes("pool/gutter");
     m_cupShake = bank.takes("pool/cupshake");
     m_cupSlam = bank.takes("pool/cupslam");
+    m_bagBoard = bank.takes("pool/bagboard");
+    m_bagGround = bank.takes("pool/bagground");
 }
 
 void PoolAudio::play(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, float pitch, const glm::vec3& listener,
@@ -113,6 +116,21 @@ void PoolAudio::update(BarDice& dice, const glm::vec3& listener, const glm::vec3
         return;
     for (const DiceSound& s : sounds)
         play(s.kind == DiceSound::Kind::Shake ? m_cupShake : m_cupSlam, s.at, s.kind == DiceSound::Kind::Shake ? 0.5f : 0.8f, 1.0f, listener, right);
+}
+
+void PoolAudio::update(BarCornhole& bags, const glm::vec3& listener, const glm::vec3& right, bool paused)
+{
+    const std::vector<CornholeSound> sounds = bags.takeSounds();
+    if (paused)
+        return;
+    for (const CornholeSound& s : sounds) {
+        switch (s.kind) {
+        case CornholeSound::Kind::Board: play(m_bagBoard, s.at, 0.25f + 0.65f * s.strength, 1.0f, listener, right); break;
+        // Through the hole: the same pellets, muffled and lower, into the box under the deck.
+        case CornholeSound::Kind::Hole: play(m_bagBoard, s.at, 0.7f, 0.72f, listener, right); break;
+        case CornholeSound::Kind::Ground: play(m_bagGround, s.at, 0.3f + 0.5f * s.strength, 1.0f, listener, right); break;
+        }
+    }
 }
 
 } // namespace sandbox::activities

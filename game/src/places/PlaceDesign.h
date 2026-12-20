@@ -61,6 +61,7 @@ enum class SpotKind {
     Dartboard,   // the oche in front of a dart board, facing it
     Shuffleboard,// a table shuffleboard's centre on the floor, facing along its length (activities/BarShuffle.h)
     BarDice,     // a stool's place at a bar, facing the counter: bar dice with the bartender (activities/BarDice.h)
+    Cornhole,    // a bags lane's middle on the ground, facing along it (activities/BarCornhole.h)
 };
 
 struct Spot {

@@ -21,6 +21,8 @@ const PlaceInfo kPlaces[kPlaceCount] = {
      22.0f, 40.0f, 22.0f, 40.0f, 0, 0, 0},
     {PlaceId::PackersTavern, "Packers Tavern", "stockyards", PlaceKind::Business, {330.1f, 1018.8f},
      11.0f, 20.0f, 20.0f, 32.0f, 1, 0, 0},
+    {PlaceId::KessickYard, "Kessick Yard Beer Garden", "stockyards", PlaceKind::Business, {352.0f, 1004.0f},
+     16.0f, 26.0f, 22.0f, 34.0f, 1, 0, 0},
 };
 
 } // namespace

@@ -66,6 +66,7 @@ const char* placeShortName(PlaceId id)
     case PlaceId::LorranceBungalow: return "the Lorrance Ave bungalow";
     case PlaceId::PoliceHQ: return "the 1st District";
     case PlaceId::PackersTavern: return "Packers Tavern";
+    case PlaceId::KessickYard: return "Kessick Yard";
     default: return "here";
     }
 }
@@ -530,6 +531,7 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
     case SpotKind::Dartboard: break;
     case SpotKind::Shuffleboard: break;
     case SpotKind::BarDice: break;
+    case SpotKind::Cornhole: break;
     case SpotKind::RadioRack:
         if (p.rackWreckedAt >= 0.0f) {
             m_prompt = "The radio racks are dead: Shy Town dispatch is off the air";

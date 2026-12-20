@@ -23,6 +23,7 @@ enum class PlaceId : int8_t {
     LorranceBungalow, // Lorrance Ave Bungalow, Kowal Park: brick bungalow, 2-car garage on the drive
     PoliceHQ,       // Shy Town P.D. 1st District, The Ring: the station, and the city's 911 dispatch room
     PackersTavern,  // Packers Tavern, Stockyards: a corner tap with a pool table and a dart board (gigs J7)
+    KessickYard,    // Kessick Yard Beer Garden, Stockyards: an open-air garden with bags lanes (gigs J8)
     Count
 };
 constexpr int kPlaceCount = int(PlaceId::Count);

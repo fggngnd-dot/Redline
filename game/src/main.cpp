@@ -158,6 +158,8 @@
 #include "activities/ShuffleView.h"
 #include "activities/BarDice.h"
 #include "activities/BarDiceView.h"
+#include "activities/BarCornhole.h"
+#include "activities/CornholeView.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
@@ -681,6 +683,8 @@ struct Options {
     long shuffleShootAt = -1; // --shuffle-shoot F: Teo's swing held for frames [F-N, F) (N from --shuffle-power)
     int shuffleHold = 20;     // --shuffle-power N: frames the swing is held
     long barDiceDemoAt = -1;  // --bar-dice-demo F: at frame F, bar dice with the bartender (Teo's second shake to come)
+    long bagsDemoAt = -1;     // --bags-demo F: at frame F, a game of bags at the beer garden (Teo to toss)
+    long bagsTossAt = -1;     // --bags-toss F: Teo's swing held for frames [F-48, F) (let go at the top)
     long poolShootAt = -1;  // --pool-shoot F: Teo lets the break go at frame F (full power)
     float poolAim = 0.0f;   // --pool-aim A: turn Teo's aim by A radians first
     bool freshGame = false; // --fresh: don't load the saved game
@@ -1091,6 +1095,10 @@ Options parseOptions(int argc, char** argv)
             o.poolDemoAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--darts-demo") && i + 1 < argc) {
             o.dartsDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--bags-demo") && i + 1 < argc) {
+            o.bagsDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--bags-toss") && i + 1 < argc) {
+            o.bagsTossAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--bar-dice-demo") && i + 1 < argc) {
             o.barDiceDemoAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--shuffle-demo") && i + 1 < argc) {
@@ -2396,6 +2404,8 @@ int run(int argc, char** argv)
     sandbox::activities::ShuffleView shuffleView;
     sandbox::activities::BarDice barDice; // bar dice + Shake of the Day at the counter (gigs J7)
     sandbox::activities::BarDiceView barDiceView;
+    sandbox::activities::BarCornhole barCornhole; // bags at the beer garden (gigs J8)
+    sandbox::activities::CornholeView cornholeView;
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
     diceCamera.nearPlane = 0.08f;
     // The phone's camera (rear or selfie) when its app is open (phone/Phone.h).
@@ -4565,7 +4575,21 @@ int run(int argc, char** argv)
         }
         if (barDice.atCounter())
             dartsIn = {}, shuffleIn = {};
-        if (barPool.atTable() || barDarts.atBoard() || barShuffle.atBoard() || barDice.atCounter()) {
+        sandbox::activities::CornholeInput bagsIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard() && !barShuffle.atBoard() && !barDice.atCounter()) {
+            using redline::Key;
+            bagsIn.act = window.wasKeyPressed(Key::E);
+            bagsIn.leave = window.wasKeyPressed(Key::F);
+            bagsIn.toss = window.isKeyDown(Key::Space) || (opt.bagsTossAt >= 0 && frame >= opt.bagsTossAt - 48 && frame < opt.bagsTossAt);
+            bagsIn.lob = window.wasKeyPressed(Key::Q);
+            bagsIn.flip = window.wasKeyPressed(Key::R);
+            bagsIn.move = {float(window.isKeyDown(Key::D)) - float(window.isKeyDown(Key::A)),
+                           float(window.isKeyDown(Key::W)) - float(window.isKeyDown(Key::S))};
+            bagsIn.pick = int(window.wasKeyPressed(Key::W)) - int(window.wasKeyPressed(Key::S));
+        }
+        if (barCornhole.atLane())
+            dartsIn = {}, shuffleIn = {}, barDiceIn = {};
+        if (barPool.atTable() || barDarts.atBoard() || barShuffle.atBoard() || barDice.atCounter() || barCornhole.atLane()) {
             static_cast<sandbox::PlayerInput&>(in) = sandbox::PlayerInput{};
             in.combat = {};
             in.fight = {};
@@ -5111,6 +5135,11 @@ int run(int argc, char** argv)
                            places->cash(), step);
             if (const int won = barDice.takeCash())
                 places->addCash(won);
+            if (frame == opt.bagsDemoAt)
+                barCornhole.demo(sim, *places);
+            barCornhole.update(sim, *places, bagsIn, places->cash(), step);
+            if (const int won = barCornhole.takeCash())
+                places->addCash(won);
             if (const int won = barPool.takeCash())
                 places->addCash(won);
             for (auto& t : towers)
@@ -5305,7 +5334,8 @@ int run(int argc, char** argv)
             glm::vec3 at, look;
             float fov = follow.currentFov();
             if (poolView.camera(barPool, paused ? 0.0f : dt, at, look, fov) || dartsView.camera(barDarts, at, look, fov) ||
-                shuffleView.camera(barShuffle, paused ? 0.0f : dt, at, look, fov) || barDiceView.camera(barDice, at, look, fov)) {
+                shuffleView.camera(barShuffle, paused ? 0.0f : dt, at, look, fov) || barDiceView.camera(barDice, at, look, fov) ||
+                cornholeView.camera(barCornhole, paused ? 0.0f : dt, at, look, fov)) {
                 diceCamera.position = at; // (the dice camera's slot: one table game at a time)
                 diceCamera.lookAt(look);
                 diceCamera.fovY = fov;
@@ -6109,6 +6139,7 @@ int run(int argc, char** argv)
         dartsView.draw(barDarts, instances);
         shuffleView.draw(barShuffle, instances);
         barDiceView.draw(barDice, instances);
+        cornholeView.draw(barCornhole, float(sim.time()), instances);
         for (const auto& t : cityView.towedCars(sim, blend)) {
             const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(t.model)], t.paint);
             drawCar(t.model, nullptr, t.position, t.rotation, carParams(paint, 0), nullptr, nullptr);
@@ -6492,6 +6523,7 @@ int run(int argc, char** argv)
         dartsView.drawHud(combatView.hud(), size, barDarts, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         shuffleView.drawHud(combatView.hud(), size, barShuffle, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         barDiceView.drawHud(combatView.hud(), size, barDice, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        cornholeView.drawHud(combatView.hud(), size, barCornhole, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         {
             // Traffic stops: tickets come out of the wallet (what it can't cover is owed), bail too.
             if (const int due = sim.takeTickets(); due > 0) {
@@ -6859,6 +6891,7 @@ int run(int argc, char** argv)
             poolAudio.update(barDarts, viewPos, right, paused);
             poolAudio.update(barShuffle, viewPos, right, paused);
             poolAudio.update(barDice, viewPos, right, paused);
+            poolAudio.update(barCornhole, viewPos, right, paused);
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});

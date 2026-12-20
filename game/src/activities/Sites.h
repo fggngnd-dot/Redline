@@ -18,9 +18,10 @@ class BarPool;
 class BarDarts;
 class BarShuffle;
 class BarDice;
+class BarCornhole;
 
 struct Site {
-    enum class Kind { Pool, Darts, Shuffleboard, BarDice } kind = Kind::Pool;
+    enum class Kind { Pool, Darts, Shuffleboard, BarDice, Cornhole } kind = Kind::Pool;
     glm::vec3 position{0.0f}; // the table / board / counter spot (on the floor)
     float yaw = 0.0f;         // facing along the table, at the board, or at the bar
     bool teoPlaying = false;
@@ -29,6 +30,6 @@ struct Site {
 };
 
 std::vector<Site> sites(const PlaceSystem& places, const BarPool* pool, const BarDarts* darts, const BarShuffle* shuffle,
-                        const BarDice* dice);
+                        const BarDice* dice, const BarCornhole* bags = nullptr);
 
 } // namespace sandbox::activities
