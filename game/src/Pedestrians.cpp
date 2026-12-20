@@ -1542,11 +1542,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.previousShown = p.shown;
         p.hasShown = false; // set again by pose() if their feet are planted this step
         p.stateTime += dt;
-        // Back to everyday life (walking, waiting, standing about): the scare keeps fading. Without
-        // this, someone knocked over who got up and walked on stayed "just scared" for good, and a
-        // vendor or crew worker never went back to the job.
-        if (p.state == Pedestrian::State::Walking || p.state == Pedestrian::State::Idle ||
-            p.state == Pedestrian::State::WaitingToCross || p.state == Pedestrian::State::Crossing)
+        // Someone on a job (a crew worker, a street vendor) back to walking or standing about after
+        // a scare: the scare keeps fading. Without this, one knocked over who got up and walked on
+        // stayed "just scared" for good and never went back to the job.
+        if (p.keep && (p.state == Pedestrian::State::Walking || p.state == Pedestrian::State::Idle ||
+                       p.state == Pedestrian::State::WaitingToCross || p.state == Pedestrian::State::Crossing))
             p.sinceScare += dt;
         {
             const motion::GripPair g = motion::gripsFor(p);
