@@ -227,7 +227,244 @@ std::vector<BikeDesign> buildCatalogue()
         d.rearBrakeTorque = 140.0f;
         d.assistPower = 250.0f;
         d.assistCutoff = 32.0f / 3.6f;
+        d.batteryWh = 500.0f;
         d.frameColour = {0.05f, 0.62f, 0.86f};
+        c.push_back(d);
+    }
+    // --- Stand-up e-scooters (F2). The rider stands on a deck a hand's height off the road; the bars are
+    // a T at hip height on a stem raked back a little; a hub motor in the back wheel (both wheels on the
+    // performance one). Rental fleets are governed to the city's limit (Shy Town's: 15 mph) and will not
+    // start the motor from a standstill: the rider kicks it to a walking pace first.
+    auto scooter = [&](const char* name, const char* maker, const char* style, FrameStyle frame) {
+        BikeDesign d = base(name, maker, style, frame);
+        d.kind = BikeKind::Scooter;
+        d.standing = true;
+        d.rakeDegrees = 16.0f; // a 74 deg head: quick, a little nervous
+        d.trail = 0.035f;
+        d.maxSteerDegrees = 35.0f;
+        d.maxLeanDegrees = 28.0f; // small tyres and a low deck: it scrapes past this
+        d.frontTravel = 0.012f;   // the tyres are the suspension
+        d.rearTravel = 0.01f;
+        d.frontHz = d.rearHz = 5.0f;
+        d.damping = 0.55f;
+        d.dragArea = 0.6f; // stood bolt upright
+        d.gears = {1.0f};
+        d.crankLength = 0.0f;
+        d.crankTorqueMax = 0.0f;
+        return d;
+    };
+    // The T-bar sits on top of the stem, which runs up the steering axis from the front axle.
+    auto onAxis = [](BikeDesign& d) { d.grips.z = 0.5f * d.wheelbase - std::tan(deg(d.rakeDegrees)) * (d.grips.y - d.frontRadius) - 0.015f; };
+    {
+        // Burd One: the black share scooter. Cast aluminium frame, 10 in solid-core tyres, a swappable pack.
+        BikeDesign d = scooter("One", "Burd", "share e-scooter", FrameStyle::ShareScooter);
+        d.mass = 28.0f;
+        d.wheelbase = 0.88f;
+        d.frontRadius = d.rearRadius = 0.127f; // 10 in
+        d.tyreWidth = 0.058f;
+        d.comHeight = 0.98f;
+        d.comForward = -0.03f;
+        d.frontBrakeTorque = 42.0f; // a drum in the front hub
+        d.rearBrakeTorque = 28.0f;  // the motor braking (regen) and a fender stamp
+        d.rolling = 0.01f;
+        d.motorPower = 350.0f;
+        d.motorPeak = 350.0f; // a rental has no sport mode
+        d.motorForce = 240.0f;
+        d.topSpeed = 15.0f * 0.44704f;
+        d.batteryWh = 470.0f;
+        d.kickStart = 1.35f; // 3 mph
+        d.deckHeight = 0.15f;
+        d.deckFront = 0.15f;
+        d.deckRear = -0.15f;
+        d.saddle = {0.0f, 0.15f + 0.98f, -0.04f};
+        d.grips = {0.0f, 1.15f, 0.0f};
+        d.barWidth = 0.54f;
+        d.share = true;
+        d.frameColour = {0.12f, 0.13f, 0.14f};
+        d.accentColour = {0.25f, 0.68f, 0.96f};
+        onAxis(d);
+        c.push_back(d);
+    }
+    {
+        // Lame Gen 4: the green one. Bigger 11 in tyres, dual brakes, a wide textured deck, a double stand.
+        BikeDesign d = scooter("Gen 4", "Lame", "share e-scooter", FrameStyle::ShareScooter);
+        d.mass = 33.0f;
+        d.wheelbase = 0.93f;
+        d.frontRadius = d.rearRadius = 0.14f; // 11 in
+        d.tyreWidth = 0.065f;
+        d.comHeight = 0.99f;
+        d.comForward = -0.03f;
+        d.frontBrakeTorque = 55.0f;
+        d.rearBrakeTorque = 38.0f;
+        d.rolling = 0.009f;
+        d.motorPower = 350.0f;
+        d.motorPeak = 350.0f;
+        d.motorForce = 260.0f;
+        d.topSpeed = 15.0f * 0.44704f;
+        d.batteryWh = 550.0f;
+        d.kickStart = 1.35f;
+        d.deckHeight = 0.17f;
+        d.deckFront = 0.16f;
+        d.deckRear = -0.17f;
+        d.saddle = {0.0f, 0.17f + 0.98f, -0.04f};
+        d.grips = {0.0f, 1.17f, 0.0f};
+        d.barWidth = 0.56f;
+        d.share = true;
+        d.frameColour = {0.33f, 0.78f, 0.18f};
+        d.accentColour = {0.96f, 0.97f, 0.95f};
+        onAxis(d);
+        c.push_back(d);
+    }
+    {
+        // Ninenot Max: the commuter everyone owns. 19 kg, 10 in tubeless tyres, a 551 Wh pack in the deck,
+        // the motor in the back wheel; 18.6 mph in sport mode, a little slower in drive.
+        BikeDesign d = scooter("Max", "Ninenot", "folding e-scooter", FrameStyle::FoldingScooter);
+        d.mass = 19.1f;
+        d.wheelbase = 0.84f;
+        d.frontRadius = d.rearRadius = 0.127f;
+        d.tyreWidth = 0.06f;
+        d.frontTravel = 0.015f;
+        d.rearTravel = 0.013f; // pneumatic: a touch softer than the rentals' solid tyres
+        d.comHeight = 0.97f;
+        d.comForward = -0.02f;
+        d.frontBrakeTorque = 40.0f; // front drum
+        d.rearBrakeTorque = 26.0f;  // electronic brake in the motor
+        d.rolling = 0.008f;
+        d.motorPower = 350.0f;
+        d.motorPeak = 700.0f;
+        d.motorForce = 230.0f;
+        d.topSpeed = 30.0f / 3.6f;
+        d.cruiseTopSpeed = 20.0f / 3.6f; // "D" mode
+        d.batteryWh = 551.0f;
+        d.kickStart = 0.85f;
+        d.deckHeight = 0.15f;
+        d.deckFront = 0.13f;
+        d.deckRear = -0.15f;
+        d.saddle = {0.0f, 0.15f + 0.98f, -0.04f};
+        d.grips = {0.0f, 1.17f, 0.0f};
+        d.barWidth = 0.47f;
+        d.frameColour = {0.2f, 0.21f, 0.22f};
+        d.accentColour = {0.86f, 0.14f, 0.1f};
+        onAxis(d);
+        c.push_back(d);
+    }
+    {
+        // Dualthrone: a motor in each wheel, swingarms on springs both ends, hydraulic discs, a wide grip-taped
+        // deck and a 60 V pack: 40 mph with the rider tucked behind the bars.
+        BikeDesign d = scooter("Thunderclap", "Dualthrone", "dual-motor e-scooter", FrameStyle::DualScooter);
+        d.mass = 41.0f;
+        d.wheelbase = 1.02f;
+        d.frontRadius = d.rearRadius = 0.142f; // 11 in, wide
+        d.tyreWidth = 0.09f;
+        d.rakeDegrees = 18.0f;
+        d.trail = 0.05f;
+        d.maxLeanDegrees = 36.0f;
+        d.frontTravel = 0.07f;
+        d.rearTravel = 0.06f;
+        d.frontHz = 2.6f;
+        d.rearHz = 2.8f;
+        d.damping = 0.45f;
+        d.comHeight = 0.98f;
+        d.comForward = 0.02f;
+        d.frontBrakeTorque = 120.0f; // hydraulic discs, 160 mm
+        d.rearBrakeTorque = 95.0f;
+        d.tyreGrip = 1.08f;
+        d.rolling = 0.01f;
+        d.motorPower = 2000.0f;
+        d.motorPeak = 5400.0f;
+        d.motorForce = 640.0f;
+        d.motorWheels = 2;
+        d.topSpeed = 65.0f / 3.6f;
+        d.cruiseTopSpeed = 40.0f / 3.6f; // single-motor eco; Shift wakes the second motor and the full current
+        d.batteryWh = 1560.0f;
+        d.kickStart = 0.0f;
+        d.deckHeight = 0.22f;
+        d.deckFront = 0.18f;
+        d.deckRear = -0.2f;
+        d.saddle = {0.0f, 0.22f + 0.96f, -0.03f};
+        d.grips = {0.0f, 1.2f, 0.0f};
+        d.barWidth = 0.64f;
+        d.frameColour = {0.06f, 0.06f, 0.07f};
+        d.accentColour = {0.98f, 0.47f, 0.05f};
+        onAxis(d);
+        c.push_back(d);
+    }
+    {
+        // Razzle kick scooter: 200 mm polyurethane wheels, no motor, a spring fender brake under the heel.
+        BikeDesign d = scooter("A5 Lux", "Razzle", "kick scooter", FrameStyle::KickScooter);
+        d.mass = 4.3f;
+        d.wheelbase = 0.72f;
+        d.frontRadius = d.rearRadius = 0.1f;
+        d.tyreWidth = 0.03f;
+        d.frontTravel = 0.004f;
+        d.rearTravel = 0.004f;
+        d.frontHz = d.rearHz = 8.0f;
+        d.comHeight = 0.95f;
+        d.comForward = -0.02f;
+        d.frontBrakeTorque = 0.0f;
+        d.rearBrakeTorque = 16.0f; // the heel on the fender
+        d.tyreGrip = 0.85f;        // urethane on concrete
+        d.rolling = 0.011f;
+        d.deckHeight = 0.1f;
+        d.deckFront = 0.1f;
+        d.deckRear = -0.13f;
+        d.saddle = {0.0f, 0.1f + 0.98f, -0.04f};
+        d.grips = {0.0f, 1.02f, 0.0f};
+        d.barWidth = 0.46f;
+        d.frameColour = {0.74f, 0.75f, 0.77f};
+        d.accentColour = {0.85f, 0.08f, 0.09f};
+        onAxis(d);
+        c.push_back(d);
+    }
+    {
+        // Plodrunner: a fat-tyre utility e-bike on 20 x 3.3 in tyres, a 750 W rear hub and a thumb throttle
+        // (US class 2: the motor stops helping at 20 mph), a rack and a 672 Wh pack on the down tube.
+        BikeDesign d = c[size_t(BikeModel::PedaltonCommuter)];
+        d.name = "Plodrunner";
+        d.maker = "Sadpower";
+        d.style = "utility e-bike";
+        d.kind = BikeKind::EBike;
+        d.mass = 30.0f;
+        d.wheelbase = 1.2f;
+        d.frontRadius = d.rearRadius = 0.296f; // 20 in rim, 3.3 in tyre
+        d.tyreWidth = 0.084f;
+        d.frontTravel = 0.02f;
+        d.rearTravel = 0.02f;
+        d.frontHz = 3.4f;
+        d.rearHz = 3.4f;
+        d.comHeight = 0.97f;
+        d.comForward = -0.14f;
+        d.tyreGrip = 1.05f;
+        d.rolling = 0.012f;
+        d.frontBrakeTorque = 200.0f;
+        d.rearBrakeTorque = 150.0f;
+        d.gears = {1.75f, 2.05f, 2.4f, 2.8f, 3.25f, 3.75f, 4.3f}; // 48t x 11-28 on a small wheel
+        d.assistPower = 750.0f;
+        d.assistCutoff = 20.0f * 0.44704f;
+        d.throttle = true;
+        d.batteryWh = 672.0f;
+        d.saddle = {0.0f, 0.93f, -0.3f};
+        d.grips = {0.0f, 1.07f, 0.3f};
+        d.barWidth = 0.62f;
+        d.bottomBracket = {0.0f, 0.3f, -0.06f};
+        d.frameColour = {0.36f, 0.4f, 0.27f};
+        d.accentColour = {0.92f, 0.62f, 0.12f};
+        c.push_back(d);
+    }
+    {
+        // Turbo Lethargo: the trail bike with a mid-drive that multiplies the rider's own effort (US class 1).
+        BikeDesign d = c[size_t(BikeModel::SwitchrockTrail)];
+        d.name = "Turbo Lethargo";
+        d.maker = "Generalized";
+        d.style = "e-mountain bike";
+        d.kind = BikeKind::EBike;
+        d.mass = 22.5f;
+        d.comHeight = 0.98f;
+        d.assistPower = 560.0f;
+        d.assistCutoff = 20.0f * 0.44704f;
+        d.batteryWh = 700.0f;
+        d.frameColour = {0.42f, 0.1f, 0.12f};
+        d.accentColour = {0.9f, 0.9f, 0.88f};
         c.push_back(d);
     }
     return c;
@@ -239,6 +476,28 @@ const std::vector<BikeDesign>& bikeCatalogue()
 {
     static const std::vector<BikeDesign> c = buildCatalogue();
     return c;
+}
+
+bool isScooter(const BikeDesign& d) { return d.kind == BikeKind::Scooter; }
+
+std::string displayName(const BikeDesign& d)
+{
+    const std::string brand = d.maker.substr(0, d.maker.find(' '));
+    if (d.maker.empty() || d.name.rfind(brand, 0) == 0)
+        return d.name;
+    return d.maker + " " + d.name;
+}
+
+float scooterDrive(const BikeDesign& d, float throttle, float v, bool sport)
+{
+    if (d.motorPower <= 0.0f || throttle <= 0.0f)
+        return 0.0f;
+    const float power = throttle * (sport ? std::max(d.motorPeak, d.motorPower) : d.motorPower);
+    float force = std::min(power / std::max(v, 0.3f), d.motorForce * throttle);
+    // The governor: the controller backs the current off over the last ~0.7 m/s before the limit.
+    const float top = sport || d.cruiseTopSpeed <= 0.0f ? d.topSpeed : d.cruiseTopSpeed;
+    force *= std::clamp((top - v) / 0.7f, 0.0f, 1.0f);
+    return force;
 }
 
 float pedalEfficiency(float cadence)
@@ -261,6 +520,8 @@ struct BikeSystem::Rig {
     float shiftCooldown = 0.0f;
     float turn = 0.0f;      // smoothed yaw rate (rad/s), what the rider balances against
     float frontEase = 1.0f; // how much of the front lever the rider dares use (eases off as the rear lifts)
+    float driveEase = 1.0f; // how much of a scooter's throttle the rider dares use (eases off as the front lifts)
+    bool motorOn = false;   // a scooter's motor engaged (it stays engaged below the kick-start speed once running)
     bool lastDown = false;
 };
 
@@ -271,8 +532,9 @@ namespace {
 JPH::RefConst<JPH::Shape> bodyShape(const BikeDesign& d, bool withRider)
 {
     const float halfLen = d.wheelbase * 0.5f + 0.5f * (d.frontRadius + d.rearRadius) * 0.55f;
-    const float top = withRider ? 1.62f : std::max(d.grips.y, d.saddle.y) + 0.04f;
-    const float bottom = 0.22f;
+    // Seated, a rider's head is ~1.62 m up; stood on a scooter's deck, a whole person's height above it.
+    const float top = withRider ? (d.standing ? d.deckHeight + 1.78f : 1.62f) : std::max(d.grips.y, d.saddle.y) + 0.04f;
+    const float bottom = d.standing ? std::max(d.deckHeight - 0.05f, 0.06f) : 0.22f;
     JPH::RefConst<JPH::Shape> box =
         JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0.0f, 0.5f * (top + bottom), 0.0f), JPH::Quat::sIdentity(),
                                             new JPH::BoxShape(JPH::Vec3(withRider ? 0.24f : 0.14f, 0.5f * (top - bottom), halfLen), 0.03f))
@@ -371,7 +633,11 @@ void BikeSystem::build(Bike& b, const glm::vec3& position, float yaw)
         w->mMaxBrakeTorque = front ? d.frontBrakeTorque : d.rearBrakeTorque;
         w->mMaxHandBrakeTorque = 0.0f;
         // A bicycle wheel: ~1.3 kg of rim, spokes and tyre near the edge.
-        const float wheelMass = d.kind == BikeKind::Bicycle || d.kind == BikeKind::EBike ? 1.3f : 6.0f;
+        // A scooter's: a hub motor (~3.5 kg of magnets and copper) in a driven wheel, a light cast wheel
+        // otherwise, a 200 mm urethane wheel on a kick scooter.
+        float wheelMass = d.kind == BikeKind::Bicycle || d.kind == BikeKind::EBike ? 1.3f : 6.0f;
+        if (d.kind == BikeKind::Scooter)
+            wheelMass = d.motorPower <= 0.0f ? 0.35f : (!front || d.motorWheels > 1) ? 3.5f : 1.2f;
         w->mInertia = wheelMass * radius * radius * 0.85f;
         w->mAngularDamping = 0.02f; // good bearings
         // Tyre grip curves: a narrow tyre holds a little less sideways and lets go sooner.
@@ -672,7 +938,18 @@ void BikeSystem::beforePhysics(float dt)
         const bool braking = front > 0.0f || rear > 0.0f;
         rig.wheels[0]->mMaxBrakeTorque = d.frontBrakeTorque * front;
         rig.wheels[1]->mMaxBrakeTorque = d.rearBrakeTorque * rear;
-        rig.controller->SetDriverInput(0.0f, std::clamp(c.steer, -1.0f, 1.0f), braking ? 1.0f : 0.0f, 0.0f);
+        // Steering: at speed a rider only turns the bars as far as a lean they're happy with allows
+        // (tan lean = v^2 / g r, and r ~ wheelbase / steer angle); a full stab of the bars at 25 km/h would
+        // put anyone on the floor. Scooter riders keep to a shallow 10-15 deg on those small tyres.
+        float steerIn = std::clamp(c.steer, -1.0f, 1.0f);
+        {
+            const float comfy = deg(d.maxLeanDegrees) * (isScooter(d) ? 0.55f : 0.85f);
+            const float vv = std::max(std::abs(v), 0.1f);
+            const float rMin = vv * vv / (kG * std::tan(comfy));
+            const float cap = std::atan(d.wheelbase / std::max(rMin, 1e-3f)) / deg(d.maxSteerDegrees);
+            steerIn = std::clamp(steerIn, -std::min(cap, 1.0f), std::min(cap, 1.0f));
+        }
+        rig.controller->SetDriverInput(0.0f, steerIn, braking ? 1.0f : 0.0f, 0.0f);
         // A bicycle doesn't back up under its own steam: the brake just brakes.
 
         const JPH::Wheel* rw = rig.constraint->GetWheel(1);
@@ -710,15 +987,27 @@ void BikeSystem::beforePhysics(float dt)
             if (d.assistPower > 0.0f && b.battery > 0.0f) {
                 const float fade = std::clamp((d.assistCutoff - std::max(v, 0.0f)) / (2.0f / 3.6f), 0.0f, 1.0f);
                 b.assist = std::min(d.assistPower, std::max(b.power, c.pedal * 80.0f)) * fade;
-                b.battery = std::max(0.0f, b.battery - b.assist * dt / (500.0f * 3600.0f * 0.85f));
+                if (d.throttle) // the thumb throttle: full motor whatever the legs are doing
+                    b.assist = std::max(b.assist, c.pedal * d.assistPower * fade);
+                const float wh = d.batteryWh > 0.0f ? d.batteryWh : 500.0f;
+                b.battery = std::max(0.0f, b.battery - b.assist * dt / (wh * 3600.0f * 0.85f));
             }
             if (c.pedal > 0.02f && b.cadence < 30.0f)
                 b.cadence = std::max(b.cadence, 30.0f * c.pedal); // grinding up from a stop
             // Push at the rear contact patch: power over speed, capped by what the legs can stand on.
             if (rw->HasContact() && (b.power + b.assist) > 0.0f) {
                 const float fromPower = (b.power + b.assist) / std::max(v, 0.6f);
-                const float fromLegs = c.pedal * d.crankTorqueMax / (ratio * rearR) + (b.assist > 0.0f ? b.assist / std::max(v, 1.5f) : 0.0f);
+                // (A throttle hub motor's controller limits its current: ~80 Nm at the hub from a standstill.)
+                const float fromLegs = c.pedal * d.crankTorqueMax / (ratio * rearR) +
+                                       (b.assist > 0.0f ? std::min(b.assist / std::max(v, 1.5f), d.throttle ? 80.0f / rearR : 1e9f) : 0.0f);
                 float force = std::min(fromPower, fromLegs);
+                // Unless they're after a wheelie (weight back), a rider eases off as the front goes light.
+                if (c.shift > -0.3f) {
+                    const float frontLoad = fw->HasContact() ? std::max(fw->GetSuspensionLambda() / dt, 0.0f) : 0.0f;
+                    const float frontShare = frontLoad / std::max(total * kG, 1.0f);
+                    rig.driveEase = frontShare < 0.12f ? std::max(0.2f, rig.driveEase - dt * 5.0f) : std::min(1.0f, rig.driveEase + dt * 2.0f);
+                    force *= rig.driveEase;
+                }
                 const float load = std::max(rw->GetSuspensionLambda() / dt, 0.0f);
                 force = std::min(force, load * 1.05f * d.tyreGrip); // no more than the tyre can put down
                 const glm::vec3 along = toGlm(rw->GetContactLongitudinal());
@@ -729,6 +1018,79 @@ void BikeSystem::beforePhysics(float dt)
                 b.crank += b.cadence * 2.0f * kPi / 60.0f * dt;
         } else {
             b.cadence = 0.0f;
+        }
+
+        // --- Stand-up scooters: kick it off, then the hub motor ---
+        b.motor = 0.0f;
+        if (isScooter(d) && b.ridden) {
+            const bool down = rw->HasContact() && fw->HasContact();
+            const glm::vec3 flat = glm::length(glm::vec3(fwd.x, 0.0f, fwd.z)) > 1e-3f ? glm::normalize(glm::vec3(fwd.x, 0.0f, fwd.z)) : fwd;
+            // Setting off from a stop (the rider's free hand goes out for a moment, then back to the bar).
+            if (b.pullAway < 0.0f) {
+                if (c.pedal > 0.05f)
+                    b.pullAway = 0.0f;
+            } else {
+                b.pullAway += dt;
+                if (std::abs(v) < 0.3f && c.pedal < 0.05f)
+                    b.pullAway = -1.0f;
+            }
+            const bool kickOnly = d.motorPower <= 0.0f;
+            const bool engaged = !kickOnly && b.battery > 0.0f && (v >= d.kickStart || (rig.motorOn && v > 0.3f));
+            rig.motorOn = engaged && c.pedal > 0.02f;
+            // A kick: the back foot comes off the deck, plants beside it, pushes back along the ground and
+            // comes back up. It pushes for the middle 40% of the stroke, and a foot can only add speed while
+            // it moves backwards faster than the road does, so kicks do less the faster it is going.
+            b.kickRest = std::max(0.0f, b.kickRest - dt);
+            if (b.kick < 0.0f && c.pedal > 0.05f && !engaged && down && b.kickRest <= 0.0f)
+                b.kick = 0.0f;
+            if (b.kick >= 0.0f) {
+                const float stroke = c.sprint ? 0.52f : 0.62f;
+                const float before = b.kick;
+                b.kick += dt / stroke;
+                if (before < 0.2f && b.kick >= 0.2f)
+                    m_events.push_back({BikeEventKind::Kick, b.id, b.current.position + rot * glm::vec3(-0.17f, -0.0f, d.deckRear), b.velocity, 1.0f});
+                if (b.kick >= 0.2f && b.kick < 0.6f && rw->HasContact()) {
+                    const float footTop = c.sprint ? 6.0f : 5.2f; // how fast a foot can sweep back along the ground
+                    const float dv = std::max(c.pedal, 0.6f) * (c.sprint ? 1.3f : 1.1f) * std::max(0.0f, 1.0f - std::max(v, 0.0f) / footTop);
+                    const glm::vec3 com = toGlm(JPH::Vec3(bi.GetCenterOfMassPosition(b.body)));
+                    bi.AddForce(b.body, toJolt(flat * (total * dv / (0.4f * stroke))), toJolt(com), JPH::EActivation::Activate);
+                }
+                if (b.kick >= 1.0f) {
+                    b.kick = -1.0f;
+                    // Glide a moment before the next one (a relaxed rider glides longer).
+                    b.kickRest = c.sprint ? 0.05f : 0.15f + 0.45f * (1.0f - c.pedal);
+                }
+            }
+            // The motor: the controller's current limit, the rated power, and the governor. The rider eases off
+            // the throttle when the front goes light (a dual-motor scooter would loop otherwise).
+            if (engaged && c.pedal > 0.02f) {
+                const float throttle = c.pedal * (b.battery < 0.08f ? 0.45f : 1.0f);
+                float force = scooterDrive(d, throttle, std::max(v, 0.0f), c.sprint);
+                const float frontLoad = fw->HasContact() ? std::max(fw->GetSuspensionLambda() / dt, 0.0f) : 0.0f;
+                const float frontShare = frontLoad / std::max(total * kG, 1.0f);
+                rig.driveEase = frontShare < 0.15f ? std::max(0.25f, rig.driveEase - dt * 5.0f) : std::min(1.0f, rig.driveEase + dt * 2.0f);
+                force *= rig.driveEase;
+                float put = 0.0f;
+                for (int wi = d.motorWheels > 1 ? 0 : 1; wi < 2; ++wi) {
+                    const JPH::Wheel* wh = rig.constraint->GetWheel(uint32_t(wi));
+                    if (!wh->HasContact())
+                        continue;
+                    float f = force / float(d.motorWheels);
+                    const float load = std::max(wh->GetSuspensionLambda() / dt, 0.0f);
+                    f = std::min(f, load * 1.05f * d.tyreGrip);
+                    const glm::vec3 along = toGlm(wh->GetContactLongitudinal());
+                    const glm::vec3 dir = glm::dot(along, fwd) < 0.0f ? -along : along;
+                    bi.AddForce(b.body, toJolt(dir * f), wh->GetContactPosition(), JPH::EActivation::Activate);
+                    put += f;
+                }
+                b.motor = put * std::max(v, 0.0f) + 0.04f * put * put / std::max(d.motorForce, 1.0f); // + copper losses at low speed
+                b.battery = std::max(0.0f, b.battery - b.motor * dt / (std::max(d.batteryWh, 1.0f) * 3600.0f * 0.82f));
+            } else {
+                rig.driveEase = 1.0f;
+            }
+        } else if (isScooter(d)) {
+            b.kick = -1.0f;
+            b.pullAway = -1.0f;
         }
 
         // --- Air and rolling drag ---
