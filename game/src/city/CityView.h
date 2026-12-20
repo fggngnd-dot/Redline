@@ -48,6 +48,9 @@ public:
     // A short notice at the top of the screen ("Parking ticket: $60"), shown whatever the subtitle setting.
     void notice(const std::string& text, float time) { m_notice = text; m_noticeTime = time; }
     void drawHud(redline::OverlayCanvas& hud, glm::ivec2 size, float time, bool hidden) const;
+    // In an excavator: its name card over the minimap as he climbs in, then the levers' prompts
+    // at the bottom right once he's sat down (pad names when the pad's in use).
+    void drawExcavatorHud(redline::OverlayCanvas& hud, glm::ivec2 size, const Simulation& sim, bool pad, bool hidden) const;
 
     float cartDistance = 110.0f, signDistance = 140.0f;
 
@@ -63,6 +66,7 @@ private:
     void buildSiteMeshes();
     void drawSites(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
     std::unique_ptr<redline::Mesh> m_exTracks, m_exHouse, m_exBoom, m_exStick, m_exBucket, m_dirt;
+    std::unique_ptr<redline::Mesh> m_exShoesTop, m_exShoesBottom, m_exDoor, m_exRamBarrel, m_exRamRod, m_exPin;
     std::unique_ptr<redline::Mesh> m_dumpBody, m_dumpLoad, m_drum, m_chute, m_craneTurret, m_craneBoom, m_hook, m_rope, m_liftLoad;
     std::unordered_map<uint32_t, float> m_drumAngle; // by traffic agent id
     // The medical examiner's cot and body bag; the mail carrier's satchel.
@@ -86,6 +90,10 @@ private:
     std::unique_ptr<redline::Mesh> m_mast[7], m_mastHead, m_satDish, m_tripod, m_tripodCamera, m_cameraLight;
     std::unique_ptr<redline::Mesh> m_newsHeli[4], m_newsRotor, m_newsTail, m_newsRed, m_newsGreen, m_newsWhite;
     std::unique_ptr<redline::Mesh> m_paletaCart, m_eloteCart, m_hotDogCart, m_cooler, m_umbrellaElote, m_umbrellaDog, m_umbrellaShut, m_paperBag;
+    // After a storm (StormCrewView.cpp): the brush chipper, saws, brush, rounds, hoses, the lid hook.
+    void buildStormMeshes();
+    void drawStormCrews(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    std::unique_ptr<redline::Mesh> m_chipper, m_chainsaw, m_brush, m_round, m_hoseBlack, m_hoseBlue, m_steelRod, m_chip;
     float m_lastTime = 0.0f;
 };
 

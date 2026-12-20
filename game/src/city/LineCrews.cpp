@@ -222,6 +222,10 @@ bool CityServices::startLineCrew(const World& w, TrafficSystem& traffic, const P
 
 void CityServices::stepLine(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt)
 {
+    if (c.stormJob) { // (after a storm: city/StormCrews.cpp)
+        stepStormLine(w, c, traffic, people, dt);
+        return;
+    }
     TrafficAgent* a = truckOf(traffic, c);
     auto leave = [&] {
         for (uint32_t id : c.people)

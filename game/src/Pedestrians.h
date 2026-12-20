@@ -109,6 +109,9 @@ enum class ResponderLook {
     Paletero, Paletero2, Elotera, TamaleMan, HotDogVendor, StreetWiserVendor, StreetWiserVendor2, IceCreamDriver,
     // TV news crews (city/NewsCrews.cpp): reporters dressed for the camera, photographers for the work.
     Reporter, ReporterFemale, Photographer, PhotographerFemale,
+    // After a storm (city/StormCrews.cpp). The Bureau of Forgetry's tree crews: hi-vis tees,
+    // chainsaw chaps over work trousers. The Dept. of Water Mismanagement: hi-vis over navy.
+    Arborist, Arborist2, WaterWorker, WaterWorkerFemale,
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }

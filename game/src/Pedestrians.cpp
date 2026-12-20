@@ -132,6 +132,13 @@ void addResponderLooks(std::vector<PedLook>& out)
         // fleece over a tee, jeans, trainers.
         {"caucasian-male-old", false, srgb(0.80f, 0.61f, 0.49f), srgb(0.40f, 0.37f, 0.33f), 0.0f, 4, srgb(0.06f, 0.06f, 0.07f), srgb(0.06f, 0.06f, 0.07f), srgb(0.32f, 0.33f, 0.31f), boots, false, true},
         {"asian-female-young", true, srgb(0.85f, 0.68f, 0.53f), srgb(0.06f, 0.05f, 0.04f), 0.35f, 1, srgb(0.55f, 0.55f, 0.57f), srgb(0.12f, 0.13f, 0.16f), jeans, srgb(0.85f, 0.85f, 0.85f), true, false},
+        // Tree crews: a long-sleeved lime hi-vis tee, chainsaw chaps (rust-orange, the cut-proof
+        // pads) over the trousers, brown logger boots.
+        {"caucasian-male-young", false, srgb(0.78f, 0.58f, 0.44f), srgb(0.28f, 0.18f, 0.10f), 0.0f, 4, lime, lime, srgb(0.70f, 0.33f, 0.10f), boots, false, false},
+        {"african-male-young", false, srgb(0.42f, 0.28f, 0.19f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, orange, orange, srgb(0.70f, 0.33f, 0.10f), boots, false, false},
+        // Water Mismanagement: a lime hi-vis jacket over a navy work shirt, jeans, black rubber boots.
+        {"caucasian-male-old", false, srgb(0.82f, 0.63f, 0.51f), srgb(0.48f, 0.45f, 0.42f), 0.0f, 3, workNavy, lime, jeans, black, true, false},
+        {"african-female-young", true, srgb(0.46f, 0.31f, 0.21f), srgb(0.05f, 0.04f, 0.03f), 0.4f, 1, workNavy, lime, jeans, black, true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;
@@ -2124,7 +2131,10 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
         // A car stopped across their way (on the crosswalk, double-parked, waiting on them):
         // walk round its nearer end instead of standing against its side (each waiting on the other).
-        if ((p.state == S::Walking || p.state == S::Crossing) && glm::length(want) > 0.3f)
+        // An officer on a job too, unless the car is where they're going: boxed
+        // in by parked patrol cars, an officer stood against a door for good.
+        const bool goingSomewhere = p.state == S::Responding && p.role == Pedestrian::Role::Officer && p.orders.hasGoal && !p.riding;
+        if ((p.state == S::Walking || p.state == S::Crossing || goingSomewhere) && glm::length(want) > 0.3f)
             for (const TrafficObstacle& car : cars) {
                 if (car.person || glm::length(car.velocity) > 1.0f)
                     continue;
@@ -2135,6 +2145,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 const float along = glm::dot(rel, car.forward), across = glm::dot(rel, right);
                 if (std::abs(along) > car.halfLength + 0.4f || std::abs(across) > car.halfWidth + 1.3f)
                     continue;
+                if (goingSomewhere) {
+                    const glm::vec2 g = p.orders.goal - car.position;
+                    if (std::abs(glm::dot(g, car.forward)) < car.halfLength + 1.5f && std::abs(glm::dot(g, right)) < car.halfWidth + 2.0f)
+                        continue; // (that car's the job: a door, a window, the boot)
+                }
                 const glm::vec2 dir = want / glm::length(want);
                 if (glm::dot(dir, right) * (across >= 0.0f ? 1.0f : -1.0f) > -0.3f)
                     continue; // not heading into its side

@@ -7,6 +7,7 @@
 #include "../ShyTown.h"
 #include "../Streets.h"
 #include "../map/MapPlaces.h"
+#include "../weather/WeatherSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -92,6 +93,9 @@ const char* crewName(CrewKind k)
     case CrewKind::SnowPlow: return "Snow Command plow";
     case CrewKind::Vendor: return "street vendor";
     case CrewKind::News: return "TV news live truck";
+    case CrewKind::Forestry: return "Bureau of Forgetry tree crew";
+    case CrewKind::WaterPump: return "Water Mismanagement pump truck";
+    case CrewKind::Sewer: return "Water Mismanagement sewer crew";
     default: return "city crew";
     }
 }
@@ -150,6 +154,8 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_busModel = carModelWithLivery(Livery::SchoolBus);
     m_plowModel = carModelWithLivery(Livery::SnowPlow);
     m_iceCreamModel = carModelWithLivery(Livery::IceCream);
+    m_chipModel = carModelWithLivery(Livery::ChipTruck);
+    m_pumpModel = carModelWithLivery(Livery::PumpTruck);
     for (size_t i = 0; i < models.size() && i < carCatalogue().size(); ++i)
         if (carCatalogue()[i].livery == Livery::NewsVan && carCatalogue()[i].liveryVariant >= 0 &&
             carCatalogue()[i].liveryVariant < int(NewsStation::Count))
@@ -180,6 +186,7 @@ Crew& CityServices::newCrew(CrewKind kind)
 
 void CityServices::removeCrew(Crew& c, TrafficSystem* traffic, PedestrianSystem* people)
 {
+    stormRelease(c);
     if (people)
         for (uint32_t id : c.people)
             people->remove(id);
@@ -270,6 +277,10 @@ void CityServices::clear(TrafficSystem* traffic, PedestrianSystem* people)
     m_ratBlocksClaimed.clear();
     m_rats.clear();
     m_excavators.clear();
+    m_spoil.clear();
+    m_stormClaimed.clear();
+    m_logRounds.clear();
+    m_storm = nullptr; // (set again by the next step)
     m_sitesCrewed.clear();
     m_siteAsked.clear();
     m_bodiesClaimed.clear();
@@ -1448,6 +1459,16 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
 {
     m_sites = in.construction;
     m_weather = in.weather;
+    m_storm = in.storm;
+    m_floods = in.floods;
+    if (in.weather && m_scanTimer - dt <= 0.0f) { // (once a second)
+        const glm::vec3 wind = in.weather->at(in.player).wind;
+        m_wind = glm::length(glm::vec2(wind.x, wind.z));
+    }
+    // Rounds a tree crew left at the kerb: the log loader's been by a day later.
+    for (size_t i = m_logRounds.size(); i-- > 0;)
+        if (in.clock - m_logRounds[i].placed > 24.0)
+            m_logRounds.erase(m_logRounds.begin() + std::ptrdiff_t(i));
     m_world = &w;
     m_clock = in.clock;
     m_hour = hourOf(in.clock);
@@ -1512,6 +1533,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             mailDirector(w, in, *traffic, *people);
             snowDirector(w, in, *traffic);
             banDirector(w, in, cars);
+            stormDirector(w, in, *traffic, *people);
             if (scheduledRuns) {
                 busDirector(w, in, *traffic);
                 landscapeDirector(w, in, *traffic, *people);
@@ -1567,6 +1589,9 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             stepNews(w, in, c, *traffic, *people, dt);
             newsOnlookers(w, c, *people, dt);
             break;
+        case CrewKind::Forestry: stepForestry(w, c, *traffic, *people, dt); break;
+        case CrewKind::WaterPump: stepWaterPump(w, c, *traffic, *people, dt); break;
+        case CrewKind::Sewer: stepSewer(w, c, *traffic, *people, dt); break;
         default: break;
         }
         // Tidy away: out of range (the work finishes on the clock), or gone off once done.
@@ -1608,6 +1633,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
                 m_yardsToday.insert(c.yard);
             if (c.kind == CrewKind::Coroner && c.phase != Crew::Phase::Leaving)
                 c.bagged = true; // (taken away out of sight: removeCrew takes the body)
+            if (c.stormJob && c.phase == Crew::Phase::Working && !c.stormDone)
+                stormFinish(c); // finished out of sight (one still driving there hands it back)
             removeCrew(c, traffic, people);
             m_crews.erase(m_crews.begin() + std::ptrdiff_t(i));
             continue;

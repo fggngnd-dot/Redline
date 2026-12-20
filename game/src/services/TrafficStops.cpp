@@ -893,7 +893,9 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
                 standDown();
                 return;
             }
-        } else if (cuff(6.0f)) {
+        } else if (cuff(speed < 1.0f ? 25.0f : 6.0f)) {
+            // (Standing there as told: he comes over from wherever he was, the window or
+            // still round the patrol car.)
             return;
         }
         break;

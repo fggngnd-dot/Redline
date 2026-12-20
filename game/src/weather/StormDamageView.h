@@ -80,7 +80,7 @@ private:
 
     std::unordered_map<uint64_t, std::unique_ptr<redline::Mesh>> m_streetTrees; // by tree key
     std::unordered_map<uint64_t, SpanMesh> m_spans;                            // by span id
-    std::unique_ptr<redline::Mesh> m_pole, m_poleDrum, m_rootPlate, m_stump, m_spark, m_leaf, m_dust;
+    std::unique_ptr<redline::Mesh> m_pole, m_poleDrum, m_rootPlate, m_stump, m_log, m_spark, m_leaf, m_dust;
     std::vector<Bit> m_bits;
     std::vector<Flash> m_flashes;
     glm::vec3 m_wind{0.0f};
