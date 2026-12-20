@@ -258,3 +258,9 @@ target_link_libraries(RedlineExcavatorChecks PRIVATE RedlineGame)
 # things, every hold's grip, and the Blender kit's meshes.
 add_executable(RedlineGearChecks GearChecks.cpp)
 target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
+# Random street events: every line has its voice slot and the recording script
+# lists them; the director's timing and odds; and each of the six events (purse
+# snatch, mugging, carjacking, collapse, breakdown, foot chase) played to the
+# helping end and the darker one, with the money and police reports; saving.
+add_executable(RedlineEncounterChecks EncounterChecks.cpp)
+target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)

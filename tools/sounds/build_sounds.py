@@ -433,6 +433,16 @@ ENGINES = {
     'inline6': {  # Toyota 1G-FE straight six idling (qopsinonstudios)
         'idle': (768641, 0.2, 3.4, 700), 'borrow': ('inline4', 1.5), 'points': [],
     },
+    'diesel': {  # A big-rig six: Mack idling close (kyles, CC0); a Mack pulling away from a light,
+                 # 1,200 to 1,900 rpm in its low gear (kyles, CC0). Firing frequencies measured: rpm = Hz x 20.
+        'idle': (637916, 2.0, 12.0, 700),
+        'points': [('steady', 637916, 2.0, 6.0, 700, 0)] + [
+            # The pull-away, cut every 0.2 s at the rpm its firing frequency gives (0.5 s FFT windows).
+            ('steady', 451935, t, t + 0.3, rpm, load)
+            for t, rpm in ((3.2, 1070), (3.4, 1140), (3.6, 1180), (3.8, 1240), (4.0, 1310), (4.2, 1360), (4.4, 1440),
+                           (4.6, 1490), (4.8, 1580), (5.0, 1670), (5.2, 1760), (5.4, 1900), (5.6, 1940))
+            for load in (1, 0)],
+    },
     'electric': {  # Tesla Model S Plaid, full-throttle launch (justVova, CC0)
         'idle': None,
         'points': [('ramp', 761685, 0.0, 5.0, 12000, 1, 'end'), ('ramp', 761685, 0.0, 5.0, 12000, 0, 'end')],

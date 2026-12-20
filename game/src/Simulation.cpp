@@ -430,6 +430,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_city = std::make_unique<city::CityServices>(m_carModels);
     m_city->setWorld(m_world.get());
     m_dice = std::make_unique<dice::DiceSystem>();
+    m_encounters = std::make_unique<encounters::EncounterSystem>();
     setParkingFilter(&city::CityServices::parkingFilter, m_city.get());
     m_stealth = std::make_unique<stealth::Stealth>();
     m_fight = std::make_unique<fight::FightSystem>();
@@ -474,6 +475,7 @@ Simulation::~Simulation()
     setParkingFilter(nullptr, nullptr);
     m_city->clear(m_traffic.get(), m_peds.get());
     m_dice->clear(m_peds.get(), m_physics.get());
+    m_encounters->clear(nullptr);
     m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
@@ -506,6 +508,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_services->clear(*m_traffic, *m_peds);
     m_city->clear(m_traffic.get(), m_peds.get());
     m_dice->clear(m_peds.get(), m_physics.get());
+    m_encounters->clear(this);
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
@@ -590,6 +593,7 @@ void Simulation::resetAfterStressTest()
     m_services->clear(*m_traffic, *m_peds);
     m_city->clear(m_traffic.get(), m_peds.get());
     m_dice->clear(m_peds.get(), m_physics.get());
+    m_encounters->clear(this);
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
@@ -680,6 +684,20 @@ void Simulation::spawnPlayerInCar(int model, const glm::vec3& position, float ya
 {
     if (Car* car = spawnCar(model, uint32_t(model * 7 + 3), position, yaw))
         putPlayerInCar(*car);
+}
+
+void Simulation::spawnPlayerInRig(int tractorModel, int trailerModel, const glm::vec3& position, float yaw)
+{
+    if (Car* car = spawnRig(tractorModel, trailerModel, uint32_t(tractorModel * 7 + 3), position, yaw))
+        putPlayerInCar(*car);
+}
+
+Car* Simulation::spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw)
+{
+    m_collision->preload(position, 80.0f);
+    const RayHit hit = m_physics->castRay(position + glm::vec3(0, 3.0f, 0), position - glm::vec3(0, 5.0f, 0));
+    const glm::vec3 at(position.x, hit.hit ? hit.point.y + 0.05f : position.y, position.z);
+    return m_cars->spawnRig(tractorModel, trailerModel, paint, at, yaw);
 }
 
 Car* Simulation::spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw)
@@ -1120,10 +1138,13 @@ void Simulation::getInOrOut()
         glm::vec3 feet = car.current.position + rot * model.driverDoor;
         const glm::vec3 seat = seatPosition(car);
         const glm::vec3 seatLevel(feet.x, seat.y + 0.3f, feet.z);
+        int door = model.driverDoor.x > 0.0f ? 0 : 1; // (+x is the car's left: softbody PartKind order)
         if (m_physics->castRay(seat + glm::vec3(0, 0.3f, 0), seatLevel, false).hit) {
             const glm::vec3 other = model.driverDoor * glm::vec3(-1.0f, 1.0f, 1.0f);
             feet = car.current.position + rot * other;
+            door = 1 - door;
         }
+        m_playerCar->openDoor(door, 1.6f); // out, and it swings shut behind
         const RayHit ground = m_physics->castRay(feet + glm::vec3(0, 1.5f, 0), feet - glm::vec3(0, 3.0f, 0));
         if (ground.hit)
             feet.y = ground.point.y + 0.03f;
@@ -1144,6 +1165,7 @@ void Simulation::getInOrOut()
             startExcavatorRide(ex);
         return;
     }
+    car->openDoor(m_carModels[size_t(car->model)].driverDoor.x > 0.0f ? 0 : 1, 0.7f); // in, and pulled shut
     if (m_traffic->agentFor(car)) {
         // Carjacking: the driver is dragged out and runs for it.
         const uint32_t seed = m_traffic->agentFor(car)->driverSeed;
@@ -1236,6 +1258,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
     m_pending.blast |= input.blast;
     m_pending.enterExit |= input.enterExit;
     m_pending.diceAct |= input.diceAct;
+    m_pending.encounterAct |= input.encounterAct;
     combat::CombatInput& pc = m_pending.combat;
     pc.firePressed |= input.combat.firePressed;
     pc.reload |= input.combat.reload;
@@ -1258,6 +1281,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         in.blast = m_pending.blast;
         in.enterExit = m_pending.enterExit;
         in.diceAct = m_pending.diceAct;
+        in.encounterAct = m_pending.encounterAct;
         in.combat.firePressed = m_pending.combat.firePressed;
         in.combat.reload = m_pending.combat.reload;
         in.combat.spawnDummies = m_pending.combat.spawnDummies;
@@ -1540,6 +1564,7 @@ void Simulation::lookAround(const SimInput& input)
     serviceStep(m_disturbances);
     stepCity(input);
     stepDice();
+    stepEncounters(input);
     m_disturbances.clear();
     // What the services did this step (officers' shots, a burning car) is seen next step.
     m_disturbances.insert(m_disturbances.end(), m_serviceDisturbances.begin(), m_serviceDisturbances.end());
@@ -2028,6 +2053,12 @@ void Simulation::step(const SimInput& rawInput)
         }
     }
     m_cars->afterPhysics(kStep);
+    // The people in the traffic: in their seats where the cars went.
+    if (pedestriansEnabled && occupantsEnabled)
+        m_occupants.update(*m_cars, *m_peds, m_carModels, m_playerCar ? m_playerCar->current.position : m_player->feet(),
+                           m_playerCar ? m_playerCar->id : 0);
+    else
+        m_occupants.clear(*m_peds);
     stepSnowTracks();
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())

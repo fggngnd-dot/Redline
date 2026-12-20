@@ -7,6 +7,7 @@ phone-selfie | A selfie with the front camera | --phone 4 --phone-app selfie | h
 water-boat | A boat out on Lake Kaskaw | --boat --sea 10 | hidden,at=40
 dice-day | A dice game against a shuttered shop in the afternoon | --dice 3 0 | hidden,at=40
 dice-play | In the game: the point's on, money's down | --dice 3 1 | hidden,at=80
+street-mugging | A mugging on a Shy Town sidewalk: knife out, hands up, and Teo deciding what to do | --time 2 --encounter mugging 20 --encounter-cam 7 2.2 | hidden,at=70
 crash-before | Before: a head-on in the making and a car heading for a concrete barrier | --crash-demo 60 --camera 1012 3.5 -530 -61 -12 | hidden,at=30
 map-island | The full map zoomed out to the whole island of Kaskaw | --map-at 4 --map-view 0 0 0.04 | hidden
 minimap | On foot with the HUD: minimap, health, the street you're on | --time 1 | hidden
