@@ -39,6 +39,7 @@ const std::vector<ActionInfo>& actions()
         {"blast", "Set off a blast", in::key(Key::B), in::kNone, in::kNone, "Testing"},
         {"dummies", "Range dummies", in::key(Key::T), in::kNone, in::kNone, "Testing"},
         {"ammo", "Refill ammo", in::key(Key::Y), in::kNone, in::kNone, "Testing"},
+        {"radio", "Car radio: next station (tap) / station wheel (hold)", in::key(Key::U), in::kNone, in::kNone, "On foot and driving"},
     };
     return list;
 }

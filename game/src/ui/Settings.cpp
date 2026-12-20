@@ -129,11 +129,13 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("audio.effects", &s.effectsVolume);
     add("audio.dialogue", &s.dialogueVolume);
     add("audio.radio", &s.radioVolume);
+    add("audio.stations", &s.stationsVolume);
     add("audio.interface", &s.interfaceVolume);
     add("audio.mono", &s.monoAudio);
     add("audio.headphones", &s.headphones3D);
     add("audio.reverb", &s.reverbAmount);
     add("audio.score", &s.scoreInPlay);
+    add("audio.score_over_radio", &s.scoreOverRadio);
     add("controls.mouse_sensitivity", &s.mouseSensitivity);
     add("controls.invert_mouse_y", &s.invertMouseY);
     add("controls.pad_sensitivity", &s.padSensitivity);
@@ -221,7 +223,7 @@ void clampAll(GameSettings& s)
     s.reflex = std::clamp(s.reflex, 0, 2);
     s.filmGrain = std::clamp(s.filmGrain, 0.0f, 1.0f);
     s.reflectionStrength = std::clamp(s.reflectionStrength, 0.25f, 1.5f);
-    for (float* v : {&s.masterVolume, &s.musicVolume, &s.effectsVolume, &s.dialogueVolume, &s.radioVolume, &s.interfaceVolume,
+    for (float* v : {&s.masterVolume, &s.musicVolume, &s.effectsVolume, &s.dialogueVolume, &s.radioVolume, &s.stationsVolume, &s.interfaceVolume,
                      &s.vibrationStrength, &s.subtitleBackground, &s.colorblindStrength, &s.cameraShake})
         *v = std::clamp(*v, 0.0f, 1.0f);
     s.mouseSensitivity = std::clamp(s.mouseSensitivity, 0.1f, 5.0f);

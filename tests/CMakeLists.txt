@@ -202,3 +202,10 @@ target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
 # The adaptive score (audio A4/A5): the director, the cue, the player's timing, ducking.
 add_executable(RedlineMusicChecks MusicChecks.cpp)
 target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
+
+# The radio stations (radio R1): the format clock (IDs, ad breaks, no repeats,
+# DJ links before the post), streaming from disk, the car radio, the parked
+# car still playing, shop radios in 3D, the DJ ducking the record, and every
+# shipped station file present and licensed.
+add_executable(RedlineRadioChecks RadioChecks.cpp)
+target_link_libraries(RedlineRadioChecks PRIVATE RedlineGame)

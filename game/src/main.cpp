@@ -58,6 +58,7 @@
 #include "CarAudio.h"
 #include "WorldAudio.h"
 #include "music/GameMusic.h"
+#include "radio/GameRadio.h"
 #include "acoustics/SceneAcoustics.h"
 #include "weather/WeatherSystem.h"
 #include "CarModels.h"
@@ -1991,6 +1992,9 @@ int run(int argc, char** argv)
     sandbox::WorldAudio worldAudio(*audio);
     // The adaptive score: chases, fights, wanted level (music/GameMusic.h, audio A4).
     sandbox::GameMusic gameMusic(*audio);
+    // The radio stations: your car's radio, shop and kiosk radios, the parked car still playing (radio/GameRadio.h).
+    sandbox::radio::GameRadio gameRadio(*audio);
+    glm::vec3 gameRadioLastCar{0.0f}; // where the player's car was last (its radio plays on there)
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
     sandbox::water::BoatSpray boatSpray; // bow spray and splashes (particles)
@@ -2032,6 +2036,7 @@ int run(int argc, char** argv)
     sandbox::body::BodyView bodyView;
     bodyView.loadHud();
     emoteWheel.loadHud();
+    gameRadio.loadHud();
     // Substations and the power grid; being seen (detection meters, dumpsters, cameras).
     sandbox::power::PowerView powerView;
     sandbox::stealth::StealthView stealthView;
@@ -4366,6 +4371,8 @@ int run(int argc, char** argv)
                 // (the fly camera doesn't stop one: test runs film emotes with it)
                 const bool free = pl.state() == sandbox::Player::State::OnFoot && !armed && !fighting;
                 const int pick = emoteWheel.readInput(window, free && onFootNow && !combatView.wheelOpen() && !mapOpen);
+                // The car radio (tap U: next station; hold: the station wheel).
+                gameRadio.readInput(window, frontEnd.playing() && !mapOpen && !combatView.wheelOpen() && !flying, dt);
                 if (pick >= 0)
                     pl.emote.start(sandbox::motion::Emote(pick));
                 if (frame == opt.emoteAt && opt.emote >= 0)
@@ -4605,7 +4612,8 @@ int run(int argc, char** argv)
         if (audio)
             audio->paused = frontEnd.pausesGame() || mapOpen;
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
-        const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
+        const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || gameRadio.wheelOpen() ||
+                               (opt.wheelAt >= 0 && frame >= opt.wheelAt);
         follow.mouseLook = !wheelOpen && !mapOpen;
         chase.mouseLook = !wheelOpen && !mapOpen;
         // Accessibility (game speed, slow motion while aiming) and the dev menu's time scale.
@@ -5855,6 +5863,8 @@ int run(int argc, char** argv)
         stealthView.ringsX = bodyView.ringsX;
         emoteWheel.drawHud(renderer, size);
         if (!flying && !warming && !hideHud)
+            gameRadio.drawHud(renderer, size);
+        if (!flying && !warming && !hideHud)
             phoneView.drawHud(renderer, size, phone, phoneCtx);
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
@@ -6138,7 +6148,29 @@ int run(int argc, char** argv)
             }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
-            gameMusic.enabled = settings.scoreInPlay;
+            {
+                // The radio stations: every station's broadcast moves on; your car, the shops and kiosks play it.
+                sandbox::radio::RadioInput rin;
+                const sandbox::Car* rc = sim.playerCar();
+                rin.inCar = rc != nullptr;
+                rin.carId = rc ? rc->id : 0;
+                rin.carPosition = rc ? rc->current.position : gameRadioLastCar;
+                if (rc)
+                    gameRadioLastCar = rc->current.position;
+                rin.listener = viewPos;
+                rin.right = right;
+                rin.paused = paused;
+                rin.context.hour = peopleHour();
+                const sandbox::weather::WeatherHere wx = sim.weather().at(viewPos);
+                rin.context.rain = wx.rainRate > 0.5f;
+                rin.context.snow = wx.snowRate > 0.3f;
+                rin.context.storm = wx.severity > 0.45f;
+                rin.context.fog = wx.fog > 0.5f;
+                gameRadio.update(rin, sandbox::radio::GameRadio::worldRadios(*world.world, viewPos, gameRadio.stationCount()),
+                                 paused ? 0.0f : dt);
+            }
+            // The score steps aside while your car radio plays (unless the settings say both).
+            gameMusic.enabled = settings.scoreInPlay && (settings.scoreOverRadio || !gameRadio.carRadioOn());
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);
