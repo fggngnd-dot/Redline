@@ -24,6 +24,7 @@
 #include "World.h"
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalBody.h"
+#include "wildlife/AnimalPack.h"
 
 #include <redline/Log.h>
 
@@ -307,6 +308,61 @@ int main()
         const wildlife::SpeciesInfo& deer = wildlife::species(SpeciesId::Whitetail);
         check(wildlife::coatShare(deer, 0.0f) < 0.5f && wildlife::coatShare(deer, 1.0f) == 1.0f,
               "a deer's summer coat is much shorter than its winter coat", double(wildlife::coatShare(deer, 0.0f)));
+    }
+
+    std::printf("Sculpted bodies (W2):\n");
+    {
+        // The whitetail's sculpted pack loads, faces outward, keeps the code-built eyes,
+        // ears and hooves, and every skin vertex's weights add up to one.
+        const wildlife::AnimalPack* pack = wildlife::animalPack(SpeciesId::Whitetail, true);
+        check(pack != nullptr && pack->groups.size() >= 7, "the whitetail buck's sculpted body is found",
+              pack ? double(pack->groups.size()) : 0.0);
+        check(wildlife::animalPack(SpeciesId::Whitetail, false) != nullptr, "and the doe's", 0.0);
+        if (pack) {
+            double volume = 0.0;
+            for (const auto& g : pack->groups)
+                for (size_t i = 0; i + 2 < g.indices.size(); i += 3) {
+                    const glm::vec3 a = g.positions[g.indices[i]], b = g.positions[g.indices[i + 1]],
+                                    c = g.positions[g.indices[i + 2]];
+                    volume += double(glm::dot(a, glm::cross(b, c))) / 6.0;
+                }
+            check(volume > 0.03 && volume < 0.2, "it faces outward, at a deer's size (m^3)", volume);
+            wildlife::AnimalLook look;
+            look.species = SpeciesId::Whitetail;
+            look.male = true;
+            const wildlife::AnimalSkeleton sk(look);
+            const redline::SkinnedMeshData m = wildlife::buildAnimalMesh(sk, true);
+            int eyes = 0, fur = 0;
+            bool weightsOk = m.weights.size() == m.bindPose.vertices.size();
+            for (size_t i = 0; i < m.bindPose.vertices.size() && weightsOk; ++i) {
+                const int mat = int(m.bindPose.vertices[i].material + 0.5f);
+                eyes += mat == int(redline::Material::Eye) ? 1 : 0;
+                fur += mat == int(redline::Material::Fur) ? 1 : 0;
+                float sum = 0.0f;
+                for (float w : m.weights[i].weight)
+                    sum += w;
+                weightsOk = std::abs(sum - 1.0f) < 0.01f;
+            }
+            check(m.bindPose.vertices.size() > 12000 && eyes > 20 && fur > 10000, "the buck is built on it, eyes and fur and all",
+                  double(m.bindPose.vertices.size()));
+            check(weightsOk, "every vertex's skin weights add up to one", 0.0);
+        }
+        // Heads face forward: both eyes level, one each side (an old frame mix-up put one above the other).
+        for (SpeciesId id : {SpeciesId::Whitetail, SpeciesId::Wolf, SpeciesId::BlackBear}) {
+            wildlife::AnimalLook look;
+            look.species = id;
+            const wildlife::AnimalSkeleton sk(look);
+            const redline::SkinnedMeshData m = wildlife::buildAnimalMesh(sk, true);
+            glm::vec3 left(0.0f), right(0.0f);
+            int nl = 0, nr = 0;
+            for (const redline::Vertex& v : m.bindPose.vertices)
+                if (int(v.material + 0.5f) == int(redline::Material::Eye)) {
+                    if (v.position.x > 0.0f) { left += v.position; ++nl; }
+                    else { right += v.position; ++nr; }
+                }
+            const bool level = nl > 0 && nr > 0 && std::abs(left.y / float(nl) - right.y / float(nr)) < 0.005f;
+            check(level, std::string(wildlife::species(id).name) + ": eyes level, one each side", double(nl));
+        }
     }
 
     std::printf("Big Ernie's escapees keep to the back country:\n");

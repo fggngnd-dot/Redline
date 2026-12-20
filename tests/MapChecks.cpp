@@ -9,16 +9,26 @@
 //   * drawing the minimap and the full map at several zooms stays within a
 //     sensible number of HUD vertices (no runaway geometry).
 //
-// Run RedlineMapChecks; it prints what happened and returns non-zero if any check failed.
+//   * the pause map: 3D view, fog of war save/load, county outlines.
+//
+// REDLINE_MAP3D_JS=file.js also writes every building and landmark shape for
+// the map artifact. Run RedlineMapChecks; it prints what happened and returns
+// non-zero if any check failed.
 
 #include "Streets.h"
 #include "World.h"
+#include "Landmarks.h"
+#include "ShyTown.h"
+#include "WorldMeshes.h"
 #include "map/MapFog.h"
 #include "map/MapUi.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstdint>
+#include <fstream>
 #include <glm/glm.hpp>
 #include <memory>
 #include <sstream>
@@ -68,6 +78,109 @@ bool legOnRoad(const World& w, glm::vec2 a, glm::vec2 b)
 }
 
 } // namespace
+
+// REDLINE_MAP3D_JS=file.js: every building's footprint and height, and each
+// landmark's own shape, in map units, for the "Kaskaw and Shy Town map"
+// artifact's 2D footprints and 3D view (the same data the pause map draws).
+// Int16 arrays, base64: buildings x0 y0 x1 y1 (map units x10) base top (metres
+// x2); landmark triangles ax ay ah bx by bh cx cy ch (heights x2) rgb565.
+std::string base64(const std::vector<int16_t>& v)
+{
+    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const auto* b = reinterpret_cast<const unsigned char*>(v.data());
+    const size_t n = v.size() * 2;
+    std::string out;
+    out.reserve((n + 2) / 3 * 4);
+    for (size_t i = 0; i < n; i += 3) {
+        const uint32_t x = uint32_t(b[i]) << 16 | (i + 1 < n ? uint32_t(b[i + 1]) << 8 : 0u) | (i + 2 < n ? uint32_t(b[i + 2]) : 0u);
+        out += k[x >> 18 & 63];
+        out += k[x >> 12 & 63];
+        out += i + 1 < n ? k[x >> 6 & 63] : '=';
+        out += i + 2 < n ? k[x & 63] : '=';
+    }
+    return out;
+}
+
+void writeMap3d(const World& world, const char* path)
+{
+    const glm::vec2 origin = world.origin();
+    auto q = [](float v) { return int16_t(std::clamp(std::lround(v), -32767L, 32767L)); };
+    std::vector<int16_t> b;
+    const int n = world.blocksPerSide();
+    for (int bz = 0; bz < n; ++bz)
+        for (int bx = 0; bx < n; ++bx) {
+            if (!world.isUrban(bx, bz))
+                continue;
+            const BlockPlan plan = world.planBlock(bx, bz);
+            std::vector<BuildingBox> boxes;
+            for (const Lot& lot : plan.lots) {
+                if (lot.place != PlaceId::None && !lot.utility) {
+                    boxes.push_back({{lot.x0 + 1.0f, lot.z0 + 1.0f}, {lot.x1 - 1.0f, lot.z1 - 1.0f}, 0.0f, 9.0f});
+                    continue;
+                }
+                buildingShape(lot, plan.density, boxes);
+            }
+            for (const BuildingBox& box : boxes) {
+                const glm::vec2 a = shytown::toMap(box.min, origin), c = shytown::toMap(box.max, origin);
+                const glm::vec2 mn = glm::min(a, c), mx = glm::max(a, c);
+                b.insert(b.end(), {q(mn.x * 10.0f), q(mn.y * 10.0f), q(mx.x * 10.0f), q(mx.y * 10.0f), q(box.y0 * 2.0f), q(box.y1 * 2.0f)});
+            }
+        }
+    std::ofstream f(path);
+    f << "// Every building in Kaskaw from the game (World::planBlock + buildingShape), and the landmarks'\n"
+         "// own shapes: written by RedlineMapChecks (REDLINE_MAP3D_JS). Map units x10, heights in half metres.\n";
+    f << "const MAP3D={count:" << b.size() / 6 << ",b:'" << base64(b) << "',lm:[";
+    bool first = true;
+    for (const LandmarkPlacement& site : world.landmarks()) {
+        if (site.id == LandmarkId::None)
+            continue;
+        redline::MeshBuilder mb;
+        buildLandmark(mb, world, site, true);
+        const redline::MeshData& d = mb.data();
+        const float ground = world.groundHeight(site.centre);
+        struct T {
+            glm::vec3 p[3];
+            glm::vec3 col;
+            float area;
+        };
+        std::vector<T> tris;
+        for (size_t t = 0; t + 2 < d.indices.size(); t += 3) {
+            const redline::Vertex* v[3] = {&d.vertices[d.indices[t]], &d.vertices[d.indices[t + 1]], &d.vertices[d.indices[t + 2]]};
+            const glm::vec3 cr = glm::cross(v[1]->position - v[0]->position, v[2]->position - v[0]->position);
+            const float a2 = glm::length(cr);
+            if (a2 < 1.0f || cr.y / a2 < -0.3f)
+                continue;
+            tris.push_back({{v[0]->position, v[1]->position, v[2]->position}, (v[0]->color + v[1]->color + v[2]->color) / 3.0f, a2});
+        }
+        if (tris.size() > 3000) {
+            std::nth_element(tris.begin(), tris.begin() + 3000, tris.end(), [](const T& x, const T& y) { return x.area > y.area; });
+            tris.resize(3000);
+        }
+        std::vector<int16_t> lt;
+        for (const T& t : tris) {
+            for (const glm::vec3& p : t.p) {
+                const glm::vec2 m = shytown::toMap({p.x, p.z}, origin);
+                lt.insert(lt.end(), {q(m.x * 10.0f), q(m.y * 10.0f), q(std::max(0.0f, p.y - ground) * 2.0f)});
+            }
+            const glm::vec3 c = glm::clamp(t.col, glm::vec3(0.0f), glm::vec3(1.0f));
+            const uint16_t rgb = uint16_t(int(c.r * 31.0f + 0.5f) << 11 | int(c.g * 63.0f + 0.5f) << 5 | int(c.b * 31.0f + 0.5f));
+            lt.push_back(int16_t(rgb));
+        }
+        if (lt.empty())
+            continue;
+        const glm::vec2 c = shytown::toMap(site.centre, origin);
+        std::string name;
+        for (char ch : site.name)
+            if (ch != '\'' && ch != '\\')
+                name += ch;
+            else
+                name += std::string("\\") + ch;
+        f << (first ? "" : ",") << "{name:'" << name << "',x:" << c.x << ",y:" << c.y << ",t:'" << base64(lt) << "'}";
+        first = false;
+    }
+    f << "]};\n";
+    std::printf("Wrote %s: %zu buildings\n", path, b.size() / 6);
+}
 
 int main()
 {
@@ -252,6 +365,9 @@ int main()
         check(f.str().size() < 200000, "a fresh save's fog is small (bytes)", double(f.str().size()));
         check(geo.counties().size() >= 3, "county outlines (counties)", double(geo.counties().size()));
     }
+
+    if (const char* js = std::getenv("REDLINE_MAP3D_JS"))
+        writeMap3d(world, js);
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll map checks passed\n", g_failures);
     return g_failures ? 1 : 0;
