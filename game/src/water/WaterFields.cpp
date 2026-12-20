@@ -317,7 +317,7 @@ void RippleField::blast(glm::vec2 xz, float radius, float strength)
     const float r = std::max(radius * 0.3f, 0.5f);
     push(xz, r, 0.25f * s, 0.7f);
     push(xz, r * 2.0f, 0.0f, 0.3f);
-    bob(xz, r * 0.6f, 0.12f * s, 1.6f, 0.9f);
+    bob(xz, 0.3f, 0.1f * s, 2.4f, 1.2f);
 }
 
 float RippleField::heightAt(glm::vec2 xz) const
