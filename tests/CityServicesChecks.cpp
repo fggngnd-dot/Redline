@@ -1044,6 +1044,14 @@ int main()
         check(victim != nullptr, "someone near the player", best);
         if (victim)
             std::printf("    (victim at %.1f %.1f, player at %.1f %.1f)\n", double(victim->position.x), double(victim->position.z), double(me.x), double(me.z));
+        if (victim && best > 20.0f) {
+            // The crew's sounds carry ~40 m: watch from 12 m off, back the way the player was
+            // (open ground: the way to the victim), or the shutter and zip go unheard.
+            const glm::vec3 back = glm::normalize(me - victim->position);
+            const glm::vec3 at = victim->position + back * 12.0f;
+            sim.dropPlayerAt(at.x, at.z, std::atan2(-back.x, -back.z));
+            std::printf("    (moved the player to %.1f %.1f to watch)\n", double(at.x), double(at.z));
+        }
         if (victim) {
             const uint32_t id = victim->id;
             sim.pedestrians().wound(*victim, redline::physics::Head, sandbox::damage::Cause::Bullet, 3.0f, glm::vec3(0.0f),
@@ -1102,6 +1110,8 @@ int main()
             check(city.bodiesRemoved() > removed && !sim.pedestrians().find(id), "and driven to the morgue", took);
             check(heardEvent(CityEvent::Kind::Message), "you're told", 0.0);
         }
+        if (glm::length(sim.player().feet() - me) > 1.0f)
+            sim.dropPlayerAt(me.x, me.z, 0.0f); // back where the next scenes expect them
         sim.godMode = false;
     }
 
