@@ -1,4 +1,5 @@
 #include "redline/Graphics.h"
+#include "redline/Crash.h"
 #include "redline/Log.h"
 #include "redline/Frustum.h"
 #include "redline/Profiler.h"
@@ -49,6 +50,7 @@ Bounds MeshInstance::worldBounds() const
 void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances)
 {
     m_draws.clear();
+    m_ranges.clear();
     m_draws.reserve(meshes.size() + instances.size());
     for (const Mesh* m : meshes)
         if (m && m->gpu())
@@ -67,6 +69,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
         if (!i.shadowMesh || !i.shadowMesh->gpu())
             continue;
         original.hasProxy = true;
+        original.proxyEverywhere = i.shadowMeshEverywhere;
         DrawEntry proxy = original;
         proxy.mesh = i.shadowMesh;
         proxy.origin = i.rotation * i.shadowMesh->origin() + i.position;
@@ -178,6 +181,34 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
     for (const Group& g : groups) {
         DrawBatch batch{m_draws[picked[g.begin]].mesh, uint32_t(records.size()), uint32_t(g.end - g.begin),
                         skinned(picked[g.begin])};
+        // One copy of a clustered mesh: only the pieces this pass can see.
+        if (m_clusterPass && m_clusterPass->gpu && batch.count == 1 && !batch.skinned && !batch.mesh->clusters().empty()) {
+            // The graphics card culls its clusters (virtual geometry G2): it
+            // counts the triangles it keeps (RenderStats::gpuClusterTriangles).
+            batch.gpuClusters = true;
+            ++m_stats.gpuClusterMeshes;
+            if (m_clusterPass->main)
+                m_stats.triangles -= std::min(m_stats.triangles, batch.mesh->triangleCount());
+        } else if (m_clusterPass && clusterCulling && batch.count == 1 && !batch.skinned && !batch.mesh->clusters().empty()) {
+            const DrawEntry& d = m_draws[picked[g.begin]];
+            ClusterCounters cc;
+            batch.firstRange = uint32_t(m_ranges.size());
+            batch.rangeCount = uint32_t(cullClusters(batch.mesh->clusters(), d.rotation, d.origin, m_clusterPass->view, m_ranges, cc));
+            m_stats.clustersTested += cc.tested;
+            m_stats.clustersDrawn += cc.drawn;
+            m_stats.clustersOffScreen += cc.culledFrustum;
+            m_stats.clustersBackface += cc.culledBackface;
+            m_stats.clustersOccluded += cc.culledOccluded;
+            m_stats.clusterRanges += batch.rangeCount;
+            if (m_clusterPass->main) {
+                m_stats.clusterTrianglesCulled += cc.trianglesCulled;
+                m_stats.triangles -= std::min(m_stats.triangles, cc.trianglesCulled);
+            } else {
+                m_stats.clusterShadowTrianglesCulled += cc.trianglesCulled;
+            }
+            if (batch.rangeCount == 0)
+                continue; // nothing of it shows
+        }
         for (size_t k = g.begin; k < g.end; ++k)
             records.push_back(instanceRecord(m_draws[picked[k]], relativeTo));
         batches.push_back(batch);
@@ -185,6 +216,18 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
         if (batch.count > 1)
             ++m_stats.batches;
     }
+}
+
+size_t Renderer::batchTriangles(const DrawBatch& b) const
+{
+    if (b.gpuClusters)
+        return 0; // counted by the graphics card
+    if (b.rangeCount == 0)
+        return b.mesh->triangleCount() * b.count;
+    size_t indices = 0;
+    for (uint32_t r = 0; r < b.rangeCount; ++r)
+        indices += m_ranges[b.firstRange + r].count;
+    return indices / 3;
 }
 
 namespace {
@@ -202,7 +245,7 @@ float halton(uint32_t i, uint32_t base)
 
 CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
 {
-    m_taa.active = temporalAA && size.x > 0 && size.y > 0;
+    m_taa.active = (temporalAA || m_jitterForUpscaler) && size.x > 0 && size.y > 0;
     m_taa.viewProj = camera.projection * camera.view;
     m_taa.camera = camera.position;
     {
@@ -216,8 +259,9 @@ CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
     // A cut (teleport, new camera) or a new size: start the history again.
     const glm::vec3 moved = camera.position - m_taa.prevCamera;
     m_taa.historyValid = m_taa.prevActive && m_taa.prevSize == size && glm::dot(moved, moved) < 15.0f * 15.0f;
-    // Halton (2, 3): 8 sub-pixel positions spread evenly over the pixel.
-    const uint32_t i = (m_taa.frame % 8u) + 1u;
+    // Halton (2, 3): 8 sub-pixel positions spread evenly over the pixel (more
+    // for DLSS, which spreads them over several output pixels).
+    const uint32_t i = (m_taa.frame % std::max(m_jitterPhases, 1u)) + 1u;
     m_taa.jitter = glm::vec2(halton(i, 2) - 0.5f, halton(i, 3) - 0.5f);
     CameraView out = camera;
     out.projection[2][0] += m_taa.jitter.x * 2.0f / float(size.x);
@@ -289,7 +333,7 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
         // Horizon meshes (distant land, the skyline) are a thin band at this size: fog and sky stand in.
-        if (d.bones >= 0 || isGlassDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh) ||
+        if (d.bones >= 0 || isGlassDraw(d.params) || isFurShellDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh) ||
             d.hasProxy || d.shadowProxy)
             continue;
         const glm::vec3 size = d.bounds.max - d.bounds.min;
@@ -371,6 +415,27 @@ void Renderer::logHeaviestDraws(const std::vector<uint32_t>& visible, const glm:
                       double(size.z), double(c.x), double(c.z), double(d.params.w));
         log::info(line);
     }
+}
+
+void Renderer::storeCapture(const uint8_t* pixels, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp, bool bgra)
+{
+    captureFrame = false;
+    if (!pixels || width == 0 || height == 0)
+        return;
+    capture.width = width;
+    capture.height = height;
+    capture.rgba.resize(size_t(width) * height * 4);
+    for (uint32_t y = 0; y < height; ++y) {
+        const uint8_t* src = pixels + size_t(bottomUp ? height - 1 - y : y) * rowPitch;
+        uint8_t* dst = capture.rgba.data() + size_t(y) * width * 4;
+        for (uint32_t x = 0; x < width; ++x) {
+            dst[x * 4 + 0] = src[x * 4 + (bgra ? 2 : 0)];
+            dst[x * 4 + 1] = src[x * 4 + 1];
+            dst[x * 4 + 2] = src[x * 4 + (bgra ? 0 : 2)];
+            dst[x * 4 + 3] = 255;
+        }
+    }
+    ++capture.serial;
 }
 
 void Renderer::saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp)
@@ -575,6 +640,8 @@ Graphics createGraphics(const WindowSettings& settings, GraphicsApi api)
 #endif
     Graphics g = openGLGraphics(settings);
     log::info(std::string("Renderer: OpenGL on ") + g.renderer->deviceName());
+    crash::note("Renderer", "OpenGL");
+    crash::note("Graphics card", g.renderer->deviceName());
     return g;
 }
 
@@ -624,9 +691,9 @@ void Renderer::pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector
         const DrawEntry& d = m_draws[i];
         if (d.coarseOnly != coarse && (d.coarseOnly || m_coarseHidden.count(d.mesh)))
             continue;
-        if (c == 0 ? d.shadowProxy : d.hasProxy)
-            continue; // the nearest cascade gets the real mesh, the rest its stand-in
-        if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
+        if (d.proxyEverywhere ? d.hasProxy : c == 0 ? d.shadowProxy : d.hasProxy)
+            continue; // the nearest cascade gets the real mesh, the rest its stand-in (or the stand-in everywhere)
+        if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFurShellDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
             continue;
         // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
         const glm::vec3 size = d.bounds.max - d.bounds.min;

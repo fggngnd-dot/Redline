@@ -252,6 +252,9 @@ CityView::CityView()
         m_satchel = upload(mb.data());
     }
     buildYardMeshes();
+    buildWinterMeshes();
+    buildVendorMeshes();
+    buildNewsMeshes();
 }
 
 namespace {
@@ -396,59 +399,399 @@ void CityView::buildYardMeshes()
     }
 }
 
+namespace {
+
+// A market umbrella: a pole from the origin up to `height`, a canopy of `ribs` panels taking
+// turns between the colours, with a little scalloped valance.
+MeshData buildUmbrella(float height, float radius, const std::vector<glm::vec3>& colours, int ribs, bool open)
+{
+    MeshBuilder mb;
+    const glm::vec3 pole{0.75f, 0.75f, 0.77f};
+    mb.cylinder({0.0f, 0.0f, 0.0f}, 0.022f, height + 0.08f, pole, Material::Metal, 8);
+    if (!open) {
+        // Furled: the panels wrapped round the top of the pole.
+        mb.cylinder({0.0f, height - 1.15f, 0.0f}, 0.07f, 1.1f, colours.front(), Material::Plain, 8);
+        return mb.data();
+    }
+    const float drop = radius * 0.32f;
+    for (int i = 0; i < ribs; ++i) {
+        const float a0 = 2.0f * kPi * float(i) / float(ribs), a1 = 2.0f * kPi * float(i + 1) / float(ribs);
+        const glm::vec3 c = colours[size_t(i) % colours.size()];
+        const glm::vec3 top{0.0f, height, 0.0f};
+        const glm::vec3 e0{std::sin(a0) * radius, height - drop, std::cos(a0) * radius};
+        const glm::vec3 e1{std::sin(a1) * radius, height - drop, std::cos(a1) * radius};
+        // Both faces (seen from under it too).
+        mb.triangle(top, e0, e1, c, Material::Plain);
+        mb.triangle(top, e1, e0, c * 0.8f, Material::Plain);
+        const glm::vec3 v0 = e0 - glm::vec3(0.0f, 0.12f, 0.0f), v1 = e1 - glm::vec3(0.0f, 0.12f, 0.0f);
+        mb.triangle(e0, v0, v1, c, Material::Plain);
+        mb.triangle(e0, v1, e1, c, Material::Plain);
+        mb.triangle(e0, v1, v0, c * 0.8f, Material::Plain);
+        mb.triangle(e0, e1, v1, c * 0.8f, Material::Plain);
+        tube(mb, top - glm::vec3(0.0f, 0.03f, 0.0f), e0 - glm::vec3(0.0f, 0.02f, 0.0f), 0.008f, pole, Material::Metal); // rib
+    }
+    mb.cylinder({0.0f, height, 0.0f}, 0.03f, 0.1f, pole, Material::Metal, 8); // finial
+    return mb.data();
+}
+
+// A small wheel standing on the ground at (x, z), its axle along X.
+void wheel(MeshBuilder& mb, float x, float z, float r, float width, const glm::vec3& tyre, const glm::vec3& hub)
+{
+    const size_t first = mb.vertexCount();
+    mb.cylinder({0.0f, -width * 0.5f, 0.0f}, r, width, tyre, Material::Plain, 14);
+    mb.cylinder({0.0f, -width * 0.5f - 0.004f, 0.0f}, r * 0.45f, width + 0.008f, hub, Material::Metal, 10);
+    mb.transformFrom(first, glm::mat3_cast(glm::angleAxis(kPi * 0.5f, glm::vec3(0, 0, 1))), {x, r, z});
+}
+
+} // namespace
+
+// Street vendors' carts (city/StreetVendors.cpp). Origin on the ground under the middle of each,
+// +Z the way it's pushed (the handle at -Z, where the vendor stands behind it).
+void CityView::buildVendorMeshes()
+{
+    const glm::vec3 black{0.03f, 0.03f, 0.035f}, steel{0.72f, 0.73f, 0.75f}, chrome{0.85f, 0.86f, 0.88f}, white{0.92f, 0.92f, 0.9f};
+    const glm::vec3 brass{0.78f, 0.6f, 0.22f};
+    {
+        // The paletero's cart: a white insulated freezer box on two bicycle wheels and a caster,
+        // two round lids on top, pictures of the paletas down the sides (mango, strawberry, lime,
+        // coconut, tamarind), the push bar at the back with its row of brass bells.
+        MeshBuilder mb;
+        const float hw = 0.32f, z0 = -0.48f, z1 = 0.48f, y0 = 0.36f, y1 = 0.98f;
+        mb.box({-hw, y0, z0}, {hw, y1, z1}, white, Material::Paint);
+        mb.box({-hw - 0.01f, y0, z0}, {hw + 0.01f, y0 + 0.06f, z1}, {0.12f, 0.32f, 0.62f}, Material::Paint); // blue skirt
+        mb.box({-hw - 0.01f, y1 - 0.05f, z0}, {hw + 0.01f, y1, z1}, {0.12f, 0.32f, 0.62f}, Material::Paint);  // blue rim
+        for (float z : {-0.22f, 0.22f}) {
+            mb.cylinder({0.0f, y1, z}, 0.15f, 0.03f, {0.85f, 0.86f, 0.86f}, Material::Metal, 16);         // lids
+            mb.box({-0.03f, y1 + 0.03f, z - 0.02f}, {0.03f, y1 + 0.06f, z + 0.02f}, black, Material::Plain); // knobs
+        }
+        const glm::vec3 flavours[5] = {{0.98f, 0.62f, 0.08f}, {0.86f, 0.12f, 0.2f}, {0.45f, 0.78f, 0.18f}, {0.93f, 0.9f, 0.82f}, {0.5f, 0.28f, 0.12f}};
+        for (float sx : {-1.0f, 1.0f})
+            for (int i = 0; i < 5; ++i) {
+                const float z = z0 + 0.1f + float(i) * 0.18f;
+                const float x = sx * (hw + 0.004f);
+                mb.box({x - 0.003f, 0.55f, z}, {x + 0.003f, 0.8f, z + 0.12f}, flavours[i], Material::Plain);   // a paleta's picture
+                mb.box({x - 0.004f, 0.5f, z + 0.05f}, {x + 0.004f, 0.56f, z + 0.07f}, {0.85f, 0.75f, 0.55f}, Material::Plain); // its stick
+            }
+        for (float sx : {-1.0f, 1.0f})
+            wheel(mb, sx * (hw + 0.06f), 0.22f, 0.25f, 0.045f, black, steel);
+        tube(mb, {-hw - 0.06f, 0.25f, 0.22f}, {hw + 0.06f, 0.25f, 0.22f}, 0.012f, steel, Material::Metal); // axle
+        mb.box({-0.03f, 0.0f, -0.42f}, {0.03f, y0, -0.36f}, steel, Material::Metal);                      // caster leg
+        wheel(mb, 0.0f, -0.39f, 0.07f, 0.035f, black, steel);
+        // The push bar and its bells.
+        for (float sx : {-1.0f, 1.0f})
+            tube(mb, {sx * (hw - 0.04f), y1 - 0.1f, z0}, {sx * (hw - 0.04f), 1.02f, z0 - 0.3f}, 0.014f, chrome, Material::Metal);
+        tube(mb, {-hw, 1.02f, z0 - 0.3f}, {hw, 1.02f, z0 - 0.3f}, 0.016f, chrome, Material::Metal);
+        for (int i = 0; i < 5; ++i) {
+            const float x = -0.2f + float(i) * 0.1f;
+            mb.cylinder({x, 0.95f, z0 - 0.3f}, 0.025f, 0.06f, brass, Material::Metal, 10); // bell
+            mb.cylinder({x, 1.0f, z0 - 0.3f}, 0.008f, 0.02f, brass, Material::Metal, 6);
+        }
+        m_paletaCart = upload(mb.data());
+    }
+    {
+        // The elote cart: stainless, a tall steaming pot of corn at the front, a tray of esquites
+        // cups, squeeze bottles (mayo, chile, lime), a shaker of cotija; two wheels at the front,
+        // legs at the back, a handle.
+        MeshBuilder mb;
+        const float hw = 0.36f, z0 = -0.55f, z1 = 0.55f, top = 0.86f;
+        mb.box({-hw, 0.3f, z0}, {hw, top, z1}, steel, Material::Metal);
+        mb.box({-hw - 0.005f, 0.3f, z0}, {hw + 0.005f, 0.42f, z1}, {0.75f, 0.12f, 0.1f}, Material::Paint); // red band
+        mb.cylinder({0.0f, top, 0.28f}, 0.2f, 0.36f, steel * 0.9f, Material::Metal, 18);                     // the pot
+        mb.cylinder({0.0f, top + 0.36f, 0.28f}, 0.21f, 0.02f, steel, Material::Metal, 18);                   // its lid, ajar
+        for (int i = 0; i < 6; ++i) {                                                                         // cobs poking out
+            const float a = float(i) * 1.05f;
+            tube(mb, {std::sin(a) * 0.09f, top + 0.3f, 0.28f + std::cos(a) * 0.09f}, {std::sin(a) * 0.12f, top + 0.46f, 0.28f + std::cos(a) * 0.12f}, 0.022f,
+                 {0.93f, 0.8f, 0.3f}, Material::Plain);
+        }
+        for (int i = 0; i < 6; ++i)                                                                              // foam cups, stacked
+            mb.cylinder({-0.2f + float(i % 2) * 0.1f, top, -0.3f + float(i / 2) * 0.1f}, 0.04f, 0.09f + float(i % 3) * 0.02f, white, Material::Plain, 10);
+        const glm::vec3 bottles[3] = {{0.95f, 0.94f, 0.86f}, {0.72f, 0.1f, 0.06f}, {0.35f, 0.62f, 0.15f}};
+        for (int i = 0; i < 3; ++i) {
+            mb.cylinder({0.12f, top, -0.34f + float(i) * 0.1f}, 0.03f, 0.17f, bottles[i], Material::Plain, 8);
+            mb.cylinder({0.12f, top + 0.17f, -0.34f + float(i) * 0.1f}, 0.008f, 0.04f, bottles[i] * 0.6f, Material::Plain, 6);
+        }
+        mb.cylinder({0.24f, top, -0.1f}, 0.035f, 0.1f, white, Material::Plain, 8); // cotija
+        for (float sx : {-1.0f, 1.0f}) {
+            wheel(mb, sx * (hw + 0.05f), 0.32f, 0.3f, 0.05f, black, steel);
+            mb.box({sx * (hw - 0.06f) - 0.025f, 0.0f, z0 + 0.02f}, {sx * (hw - 0.06f) + 0.025f, 0.3f, z0 + 0.07f}, steel, Material::Metal); // legs
+            tube(mb, {sx * (hw - 0.05f), top - 0.05f, z0}, {sx * (hw - 0.05f), 1.0f, z0 - 0.28f}, 0.014f, chrome, Material::Metal);
+        }
+        tube(mb, {-hw + 0.05f, 1.0f, z0 - 0.28f}, {hw - 0.05f, 1.0f, z0 - 0.28f}, 0.016f, black, Material::Plain);
+        mb.cylinder({hw - 0.05f, 0.0f, 0.0f}, 0.016f, top, chrome, Material::Metal, 6); // the umbrella's holder (the umbrella's drawn on it)
+        m_eloteCart = upload(mb.data());
+    }
+    {
+        // The hot dog cart: a stainless steamer box with hinged wells (buns, dogs), condiment
+        // pumps (mustard, relish, onion, sport peppers, tomato and pickle in a tray), a pair of
+        // wheels and a handle at the back, a red skirt.
+        MeshBuilder mb;
+        const float hw = 0.4f, z0 = -0.72f, z1 = 0.72f, top = 0.9f;
+        mb.box({-hw, 0.28f, z0}, {hw, top, z1}, chrome, Material::Metal);
+        mb.box({-hw - 0.005f, 0.28f, z0}, {hw + 0.005f, 0.5f, z1}, {0.7f, 0.08f, 0.07f}, Material::Paint);
+        for (float z : {-0.3f, 0.12f}) {                                                                 // the wells' lids
+            mb.box({-0.3f, top, z}, {0.3f, top + 0.03f, z + 0.38f}, steel, Material::Metal);
+            mb.box({-0.06f, top + 0.03f, z + 0.16f}, {0.06f, top + 0.05f, z + 0.22f}, black, Material::Plain);
+        }
+        const glm::vec3 pump[4] = {{0.92f, 0.78f, 0.08f}, {0.12f, 0.62f, 0.14f}, {0.95f, 0.95f, 0.92f}, {0.2f, 0.45f, 0.12f}};
+        for (int i = 0; i < 4; ++i) {
+            mb.cylinder({0.3f, top, -0.62f + float(i) * 0.1f}, 0.04f, 0.18f, pump[i], Material::Plain, 10);
+            mb.box({0.29f, top + 0.18f, -0.63f + float(i) * 0.1f}, {0.31f, top + 0.24f, -0.61f + float(i) * 0.1f}, black, Material::Plain);
+        }
+        mb.box({-0.3f, top, 0.55f}, {0.1f, top + 0.05f, 0.68f}, {0.85f, 0.15f, 0.1f}, Material::Plain);  // tomato wedges
+        mb.box({0.12f, top, 0.55f}, {0.3f, top + 0.05f, 0.68f}, {0.32f, 0.5f, 0.15f}, Material::Plain);  // pickle spears
+        for (float sx : {-1.0f, 1.0f}) {
+            wheel(mb, sx * (hw + 0.05f), -0.45f, 0.26f, 0.06f, black, steel);
+            mb.box({sx * (hw - 0.06f) - 0.025f, 0.0f, z1 - 0.1f}, {sx * (hw - 0.06f) + 0.025f, 0.28f, z1 - 0.05f}, steel, Material::Metal);
+            tube(mb, {sx * (hw - 0.05f), top - 0.05f, z0}, {sx * (hw - 0.05f), 1.0f, z0 - 0.25f}, 0.015f, chrome, Material::Metal);
+        }
+        tube(mb, {-hw + 0.05f, 1.0f, z0 - 0.25f}, {hw - 0.05f, 1.0f, z0 - 0.25f}, 0.016f, black, Material::Plain);
+        mb.box({-0.18f, 0.0f, 0.1f}, {0.18f, 0.28f, 0.36f}, {0.1f, 0.25f, 0.55f}, Material::Plain); // the water jug under it
+        m_hotDogCart = upload(mb.data());
+    }
+    {
+        // The tamale man's red cooler with its white lid and handle (origin under its middle).
+        MeshBuilder mb;
+        const glm::vec3 red{0.68f, 0.06f, 0.05f};
+        mb.box({-0.3f, 0.0f, -0.19f}, {0.3f, 0.32f, 0.19f}, red, Material::Paint);
+        mb.box({-0.31f, 0.32f, -0.2f}, {0.31f, 0.38f, 0.2f}, white, Material::Paint);
+        tube(mb, {-0.24f, 0.38f, 0.0f}, {-0.24f, 0.44f, 0.0f}, 0.012f, black, Material::Plain);
+        tube(mb, {0.24f, 0.38f, 0.0f}, {0.24f, 0.44f, 0.0f}, 0.012f, black, Material::Plain);
+        tube(mb, {-0.24f, 0.44f, 0.0f}, {0.24f, 0.44f, 0.0f}, 0.016f, black, Material::Plain);
+        m_cooler = upload(mb.data());
+    }
+    {
+        // The StreetWiser seller's canvas shoulder bag of papers, set down by their feet.
+        MeshBuilder mb;
+        mb.box({-0.2f, 0.0f, -0.08f}, {0.2f, 0.34f, 0.08f}, {0.32f, 0.3f, 0.24f}, Material::Plain);
+        for (int i = 0; i < 4; ++i)
+            mb.box({-0.15f + float(i) * 0.01f, 0.3f, -0.05f + float(i) * 0.02f}, {0.13f + float(i) * 0.01f, 0.44f - float(i) * 0.01f, -0.045f + float(i) * 0.02f},
+                   i % 2 ? glm::vec3(0.85f, 0.2f, 0.15f) : glm::vec3(0.92f, 0.9f, 0.85f), Material::Plain); // the issues
+        m_paperBag = upload(mb.data());
+    }
+    m_umbrellaElote = upload(buildUmbrella(2.2f, 1.05f, {{0.85f, 0.12f, 0.1f}, {0.95f, 0.78f, 0.1f}, {0.15f, 0.55f, 0.2f}, {0.92f, 0.9f, 0.85f}}, 8, true));
+    m_umbrellaDog = upload(buildUmbrella(2.3f, 1.2f, {{0.85f, 0.12f, 0.1f}, {0.95f, 0.8f, 0.12f}}, 10, true));
+    m_umbrellaShut = upload(buildUmbrella(2.2f, 1.0f, {{0.85f, 0.12f, 0.1f}}, 8, false));
+}
+
+void CityView::drawVendors(const Simulation& sim, float /*blend*/, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out)
+{
+    const World& w = sim.world();
+    const PedestrianSystem& people = sim.pedestrians();
+    const glm::vec2 eye{viewPos.x, viewPos.z};
+    for (const auto& c : sim.city().crews()) {
+        if (c->kind != CrewKind::Vendor || c->vendor == VendorKind::IceCream || glm::length(c->cartAt - eye) > 160.0f)
+            continue;
+        const Pedestrian* p = c->people.empty() ? nullptr : people.find(c->people.front());
+        const float ground = people.groundHeight(w, c->cartAt);
+        const glm::mat3 r = yawMat(c->cartYaw);
+        const glm::vec3 at{c->cartAt.x, ground, c->cartAt.y};
+        const bool setUp = c->phase == Crew::Phase::Working && c->closeAt <= 0.0f;
+        switch (c->vendor) {
+        case VendorKind::Paletero: {
+            // A jiggle over the sidewalk's cracks while it's pushed.
+            const bool rolling = p && glm::length(p->velocity) > 0.3f && !c->selling;
+            const float bump = rolling ? 0.006f * std::sin(time * 23.0f + float(c->id)) : 0.0f;
+            out.push_back({m_paletaCart.get(), r, at + glm::vec3(0.0f, bump, 0.0f)});
+            break;
+        }
+        case VendorKind::Elotero: {
+            out.push_back({m_eloteCart.get(), r, at});
+            const glm::vec3 holder = at + r * glm::vec3(0.31f, 0.0f, 0.0f);
+            out.push_back({setUp ? m_umbrellaElote.get() : m_umbrellaShut.get(), r, holder});
+            // Steam off the pot.
+            if (setUp)
+                for (int i = 0; i < 3; ++i) {
+                    const float life = 2.2f, age = std::fmod(time + float(i) * life / 3.0f + float(c->id), life) / life;
+                    const glm::vec3 pot = at + r * glm::vec3(0.0f, 1.25f, 0.28f);
+                    out.push_back({m_dust.get(), glm::mat3(0.15f + age * 0.45f), pot + glm::vec3(0.06f * age, age * 0.7f, 0.0f),
+                                   glm::vec4(0.16f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+                }
+            break;
+        }
+        case VendorKind::HotDog: {
+            out.push_back({m_hotDogCart.get(), r, at});
+            out.push_back({setUp ? m_umbrellaDog.get() : m_umbrellaShut.get(), r, at + r * glm::vec3(-0.32f, 0.0f, 0.0f)});
+            if (setUp && c->serving > 0.0f)
+                for (int i = 0; i < 2; ++i) {
+                    const float life = 1.6f, age = std::fmod(time + float(i) * 0.8f, life) / life;
+                    out.push_back({m_dust.get(), glm::mat3(0.12f + age * 0.35f), at + r * glm::vec3(0.0f, 0.95f + age * 0.5f, 0.0f),
+                                   glm::vec4(0.14f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+                }
+            break;
+        }
+        case VendorKind::TamaleMan: {
+            if (c->selling || !p) {
+                out.push_back({m_cooler.get(), r, at});
+            } else {
+                // Carried in front of him by its handle... in both hands, at the hips.
+                const glm::vec3 hands = p->position + glm::vec3(std::sin(p->yaw) * 0.38f, 0.62f, std::cos(p->yaw) * 0.38f);
+                out.push_back({m_cooler.get(), yawMat(p->yaw), hands});
+            }
+            break;
+        }
+        case VendorKind::StreetWiser:
+            if (setUp && p) {
+                const glm::vec2 side{std::cos(c->cartYaw), -std::sin(c->cartYaw)};
+                const glm::vec2 bag = glm::vec2(p->position.x, p->position.z) + side * 0.45f;
+                out.push_back({m_paperBag.get(), r, glm::vec3(bag.x, people.groundHeight(w, bag), bag.y)});
+            }
+            break;
+        default: break;
+        }
+    }
+}
+
 // The building sites' machines (city/ConstructionCrews.cpp).
 void CityView::buildSiteMeshes()
 {
     const glm::vec3 catYellow{0.92f, 0.66f, 0.06f}, steel{0.20f, 0.20f, 0.21f}, black{0.035f, 0.035f, 0.04f};
     const glm::vec3 glass{0.10f, 0.13f, 0.15f}, white{0.94f, 0.94f, 0.93f};
+    // Something round along +Z (a ram's barrel or rod, a pin): a cylinder built upright, laid down.
+    auto tubeZ = [](redline::MeshBuilder& mb, glm::vec3 from, float radius, float length, glm::vec3 colour, Material m, int seg = 12) {
+        const size_t first = mb.vertexCount();
+        mb.cylinder({0.0f, 0.0f, 0.0f}, radius, length, colour, m, seg);
+        mb.transformFrom(first, glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, -1, 0)), from);
+    };
+    // ... and across the arm (+X): a pin through a joint.
+    auto pinX = [](redline::MeshBuilder& mb, glm::vec3 at, float radius, float width, glm::vec3 colour) {
+        const size_t first = mb.vertexCount();
+        mb.cylinder({0.0f, 0.0f, 0.0f}, radius, width, colour, Material::Metal, 10);
+        mb.transformFrom(first, glm::mat3(glm::vec3(0, 1, 0), glm::vec3(-1, 0, 0), glm::vec3(0, 0, 1)), at + glm::vec3(width * 0.5f, 0, 0));
+    };
+    const glm::vec3 rubberBlack{0.025f, 0.025f, 0.028f}, chrome{0.80f, 0.81f, 0.83f}, grime{0.30f, 0.27f, 0.22f};
     {
         // A Cattypillar 320 excavator's undercarriage: two track frames 4.45 m long on a 2.38 m
-        // gauge, steel shoes, sprocket at the back and idler at the front; the slewing ring on top.
+        // gauge, sprocket at the back and idler at the front, carrier and track rollers, the car
+        // body and slewing ring between them. The shoes themselves run round separately (m_exShoes*).
         MeshBuilder mb;
         for (float sx : {-1.19f, 1.19f}) {
-            mb.box({sx - 0.4f, 0.08f, -2.0f}, {sx + 0.4f, 0.86f, 2.0f}, black, Material::Plain);         // shoes all round
-            mb.box({sx - 0.28f, 0.22f, -1.9f}, {sx + 0.28f, 0.74f, 1.9f}, catYellow, Material::Paint);   // track frame
-            for (float z : {-1.9f, 1.9f})
-                mb.ellipsoid({sx, 0.45f, z}, {0.42f, 0.4f, 0.4f}, black, Material::Plain, 12, 6);           // sprocket / idler
-            for (int r = 0; r < 7; ++r) // track grousers along the top
-                mb.box({sx - 0.4f, 0.86f, -1.75f + float(r) * 0.58f}, {sx + 0.4f, 0.9f, -1.68f + float(r) * 0.58f}, steel, Material::Metal);
+            mb.box({sx - 0.28f, 0.22f, -1.85f}, {sx + 0.28f, 0.72f, 1.85f}, catYellow, Material::Paint); // track frame
+            mb.box({sx - 0.3f, 0.6f, -1.6f}, {sx + 0.3f, 0.66f, 1.6f}, grime, Material::Plain);          // mud caked on top of the frame
+            for (float z : {-1.95f, 1.95f})
+                for (float off : {-0.18f, 0.18f}) {
+                    const size_t first = mb.vertexCount(); // sprocket / idler, two discs
+                    mb.cylinder({0.0f, 0.0f, 0.0f}, 0.42f, 0.12f, black, Material::Plain, 16);
+                    mb.transformFrom(first, glm::mat3(glm::vec3(0, 1, 0), glm::vec3(-1, 0, 0), glm::vec3(0, 0, 1)), {sx + off + 0.06f, 0.45f, z});
+                }
+            for (int r = 0; r < 7; ++r) // track rollers along the bottom
+                pinX(mb, {sx, 0.2f, -1.45f + float(r) * 0.48f}, 0.11f, 0.5f, steel);
+            for (float z : {-0.8f, 0.8f}) // carrier rollers on top
+                pinX(mb, {sx, 0.79f, z}, 0.07f, 0.3f, steel);
+            // The guards over the shoes at each end, and the step the operator puts his foot on.
+            mb.box({sx - 0.42f, 0.76f, 1.7f}, {sx + 0.42f, 0.8f, 2.05f}, catYellow, Material::Paint);
         }
-        mb.box({-0.9f, 0.55f, -0.9f}, {0.9f, 0.95f, 0.9f}, black, Material::Plain); // car body between the frames
-        mb.cylinder({0.0f, 0.95f, 0.0f}, 0.95f, 0.1f, steel, Material::Metal, 16);    // the slewing ring
+        mb.box({-0.9f, 0.5f, -0.9f}, {0.9f, 0.95f, 0.9f}, black, Material::Plain); // car body between the frames
+        mb.cylinder({0.0f, 0.95f, 0.0f}, 0.95f, 0.1f, steel, Material::Metal, 20);    // the slewing ring
         m_exTracks = upload(mb.data());
+        // The shoes, one track's worth along the top run and the bottom run (each drawn shifted by
+        // how far that track has turned, so they run round as it drives).
+        for (int run = 0; run < 2; ++run) {
+            MeshBuilder sh;
+            const float y0 = run == 0 ? 0.79f : 0.0f;
+            for (int i = 0; i < 16; ++i) {
+                const float z = -2.0f + float(i) * 0.25f;
+                sh.box({-0.4f, y0, z}, {0.4f, y0 + 0.07f, z + 0.22f}, black, Material::Plain);
+                sh.box({-0.4f, run == 0 ? y0 + 0.07f : y0 - 0.02f, z + 0.08f}, {0.4f, run == 0 ? y0 + 0.11f : y0, z + 0.13f}, steel,
+                       Material::Metal); // the grouser bar
+            }
+            (run == 0 ? m_exShoesTop : m_exShoesBottom) = upload(sh.data());
+        }
     }
     {
-        // The house (origin on the ground under the slewing ring, +Z the way the arm reaches):
-        // the cab front left, the engine hood and counterweight at the back, the boom foot front middle.
+        // The house (origin on the ground under the slewing ring, +Z the way the arm reaches, +X
+        // its left): the cab front left with its operator's seat, consoles and joysticks inside,
+        // the engine hood and counterweight at the back, the boom foot front middle, hand rails
+        // along the deck, the grab rail by the cab door, a mirror and work lights.
         MeshBuilder mb;
+        const glm::vec3 cabGrey{0.16f, 0.16f, 0.17f}, seatBlack{0.06f, 0.06f, 0.065f};
         mb.box({-1.25f, 1.05f, -1.9f}, {1.25f, 1.95f, 1.25f}, catYellow, Material::Paint);             // deck and engine
         mb.box({-1.25f, 1.05f, -2.65f}, {1.25f, 2.25f, -1.9f}, {0.82f, 0.58f, 0.05f}, Material::Paint); // counterweight
-        mb.box({-1.15f, 1.95f, 0.05f}, {-0.2f, 3.0f, 1.2f}, catYellow, Material::Paint);                // cab
-        mb.box({-1.13f, 2.15f, 1.2f}, {-0.22f, 2.9f, 1.22f}, glass, Material::CarGlass);                 // windscreen
-        mb.box({-1.17f, 2.15f, 0.15f}, {-1.15f, 2.9f, 1.1f}, glass, Material::CarGlass);                 // door glass
-        mb.box({0.2f, 1.95f, -1.6f}, {1.15f, 2.3f, -0.4f}, catYellow, Material::Paint);                  // engine hood
-        mb.cylinder({0.85f, 2.3f, -1.2f}, 0.07f, 0.5f, black, Material::Plain, 8);                     // exhaust stack
-        mb.box({-0.35f, 1.6f, 0.6f}, {0.35f, 2.15f, 1.35f}, catYellow, Material::Paint);                 // boom foot
         mb.box({-1.25f, 1.9f, -2.66f}, {1.25f, 1.96f, -2.64f}, black, Material::Plain);                  // the stripe on the counterweight
+        for (int k = 0; k < 6; ++k)                                                                       // hood louvres
+            mb.box({-1.15f + float(k) * 0.16f, 2.3f, -1.5f}, {-1.07f + float(k) * 0.16f, 2.32f, -0.55f}, black, Material::Plain);
+        mb.box({-1.15f, 1.95f, -1.6f}, {-0.2f, 2.3f, -0.4f}, catYellow, Material::Paint);               // engine hood (right side)
+        mb.cylinder({-0.85f, 2.3f, -1.2f}, 0.07f, 0.5f, black, Material::Plain, 8);                     // exhaust stack
+        mb.box({-0.35f, 1.6f, 0.6f}, {0.35f, 2.15f, 1.35f}, catYellow, Material::Paint);                // boom foot
+        // The cab: a frame of pillars round big glass, roof, the door's opening on the left side.
+        const float x0 = 0.2f, x1 = 1.15f, z0 = 0.05f, z1 = 1.2f, y0 = 1.95f, y1 = 3.0f;
+        mb.box({x0, y0, z0}, {x1, y0 + 0.08f, z1}, cabGrey, Material::Plain);              // floor
+        mb.box({x0 - 0.02f, y1 - 0.08f, z0 - 0.02f}, {x1 + 0.02f, y1, z1 + 0.04f}, catYellow, Material::Paint); // roof
+        for (float x : {x0, x1 - 0.06f})
+            for (float z : {z0, z1 - 0.06f})
+                mb.box({x, y0, z}, {x + 0.06f, y1, z + 0.06f}, cabGrey, Material::Paint);  // pillars
+        mb.box({x0 + 0.06f, 2.15f, z1 - 0.02f}, {x1 - 0.06f, 2.9f, z1}, glass, Material::CarGlass);      // windscreen
+        mb.box({x0 + 0.06f, y0 + 0.08f, z1 - 0.02f}, {x1 - 0.06f, 2.15f, z1}, glass, Material::CarGlass); // the lower front pane
+        mb.box({x0, 2.15f, z0 + 0.06f}, {x0 + 0.02f, 2.9f, z1 - 0.06f}, glass, Material::CarGlass);       // right side glass
+        mb.box({x0 + 0.06f, 2.15f, z0}, {x1 - 0.06f, 2.9f, z0 + 0.02f}, glass, Material::CarGlass);       // rear window
+        mb.box({x0, y0, z0 + 0.06f}, {x0 + 0.03f, 2.15f, z1 - 0.06f}, catYellow, Material::Paint);        // right side panel under the glass
+        // Inside: the seat (cushion, back, headrest), a console and joystick each side, the pedals, the monitor.
+        mb.box({0.45f, 2.18f, 0.22f}, {0.92f, 2.32f, 0.68f}, seatBlack, Material::Plain);   // cushion
+        mb.box({0.47f, 2.32f, 0.12f}, {0.9f, 2.95f, 0.26f}, seatBlack, Material::Plain);    // back
+        mb.box({0.56f, 2.25f, 0.3f}, {0.81f, 2.3f, 0.6f}, {0.09f, 0.09f, 0.1f}, Material::Plain);
+        for (float cx : {0.3f, 1.0f}) {
+            mb.box({cx - 0.08f, 2.05f, 0.25f}, {cx + 0.08f, 2.42f, 0.8f}, cabGrey, Material::Plain); // console + armrest
+            mb.cylinder({cx, 2.42f, 0.66f}, 0.018f, 0.1f, black, Material::Plain, 6);                // joystick stalk
+            mb.ellipsoid({cx, 2.55f, 0.66f}, {0.03f, 0.05f, 0.035f}, black, Material::Plain, 8, 6);  // its grip
+        }
+        for (float px : {0.55f, 0.82f}) // travel pedals and levers
+            mb.box({px - 0.05f, y0 + 0.08f, 0.95f}, {px + 0.05f, y0 + 0.3f, 1.05f}, black, Material::Plain);
+        mb.box({0.95f, 2.4f, 0.95f}, {1.1f, 2.58f, 1.0f}, {0.02f, 0.03f, 0.04f}, Material::CarGlass); // the monitor
+        // Outside: the grab rail up the cab's front pillar by the door, the deck rails, a mirror on its stalk.
+        mb.box({1.2f, 2.0f, 1.12f}, {1.24f, 2.85f, 1.16f}, {0.9f, 0.9f, 0.88f}, Material::Paint);
+        for (float y : {2.02f, 2.83f})
+            mb.box({1.15f, y, 1.12f}, {1.24f, y + 0.03f, 1.16f}, {0.9f, 0.9f, 0.88f}, Material::Paint);
+        for (float z : {-1.8f, -1.0f, -0.25f}) // the right deck's hand rail posts
+            mb.box({-1.22f, 1.95f, z}, {-1.18f, 2.75f, z + 0.04f}, {0.9f, 0.9f, 0.88f}, Material::Paint);
+        mb.box({-1.22f, 2.72f, -1.8f}, {-1.18f, 2.76f, -0.21f}, {0.9f, 0.9f, 0.88f}, Material::Paint);
+        mb.box({1.19f, 2.6f, 1.15f}, {1.21f, 2.62f, 1.55f}, black, Material::Plain);                    // mirror stalk
+        mb.box({1.15f, 2.45f, 1.5f}, {1.3f, 2.75f, 1.53f}, {0.3f, 0.35f, 0.4f}, Material::CarGlass);     // mirror
+        for (float x : {0.35f, 1.0f})                                                                   // work lights on the cab roof
+            mb.box({x - 0.07f, 3.0f, 1.05f}, {x + 0.07f, 3.1f, 1.2f}, {1.0f, 0.95f, 0.85f}, Material::Lamp);
         m_exHouse = upload(mb.data());
     }
     {
-        // The boom and stick: unit length along +Z (scaled), box sections; the stick's hydraulic
-        // cylinder along its back.
+        // The cab door, hinged at its back edge (origin at the bottom of the hinge, +Z along the
+        // door to its front edge): a framed glass panel with a handle; it swings out on the hinge.
+        MeshBuilder mb;
+        const glm::vec3 cabGrey{0.16f, 0.16f, 0.17f};
+        mb.box({0.0f, 0.0f, 0.0f}, {0.04f, 0.2f, 0.96f}, catYellow, Material::Paint);       // bottom rail
+        mb.box({0.0f, 0.97f, 0.0f}, {0.04f, 1.05f, 0.96f}, cabGrey, Material::Paint);       // top rail
+        mb.box({0.0f, 0.0f, 0.0f}, {0.04f, 1.05f, 0.05f}, cabGrey, Material::Paint);        // hinge stile
+        mb.box({0.0f, 0.0f, 0.91f}, {0.04f, 1.05f, 0.96f}, cabGrey, Material::Paint);       // front stile
+        mb.box({0.01f, 0.2f, 0.05f}, {0.03f, 0.97f, 0.91f}, glass, Material::CarGlass);     // glass
+        mb.box({0.04f, 0.42f, 0.78f}, {0.07f, 0.46f, 0.9f}, chrome, Material::Metal);       // handle
+        m_exDoor = upload(mb.data());
+    }
+    {
+        // The boom and stick: unit length along +Z (scaled), box sections with a cap plate on top,
+        // the pins at their ends drawn as part of the joints (m_exPin).
         MeshBuilder boom;
         boom.box({-0.28f, -0.32f, 0.0f}, {0.28f, 0.32f, 1.0f}, catYellow, Material::Paint);
-        boom.box({-0.1f, 0.32f, 0.1f}, {0.1f, 0.42f, 0.85f}, {0.75f, 0.76f, 0.78f}, Material::Metal); // the cylinder rod
+        boom.box({-0.3f, 0.32f, 0.05f}, {0.3f, 0.35f, 0.95f}, {0.82f, 0.58f, 0.05f}, Material::Paint);
         m_exBoom = upload(boom.data());
         MeshBuilder stick;
         stick.box({-0.2f, -0.24f, 0.0f}, {0.2f, 0.24f, 1.0f}, catYellow, Material::Paint);
-        stick.box({-0.08f, 0.24f, 0.0f}, {0.08f, 0.32f, 0.7f}, {0.75f, 0.76f, 0.78f}, Material::Metal);
+        stick.box({-0.22f, 0.24f, 0.0f}, {0.22f, 0.27f, 0.9f}, {0.82f, 0.58f, 0.05f}, Material::Paint);
         m_exStick = upload(stick.data());
+        // A ram: the barrel (unit length, drawn the barrel's fixed length) and the chrome rod that
+        // slides out of it (unit length, drawn as far as it's out), both along +Z.
+        MeshBuilder barrel;
+        tubeZ(barrel, {0, 0, 0}, 0.1f, 1.0f, catYellow, Material::Paint);
+        tubeZ(barrel, {0, 0, 0.94f}, 0.115f, 0.06f, black, Material::Plain); // the gland at the rod end
+        m_exRamBarrel = upload(barrel.data());
+        MeshBuilder rod;
+        tubeZ(rod, {0, 0, 0}, 0.052f, 1.0f, chrome, Material::Metal);
+        m_exRamRod = upload(rod.data());
+        MeshBuilder pin;
+        pinX(pin, {0, 0, 0}, 0.07f, 1.0f, steel);
+        m_exPin = upload(pin.data());
         // The bucket: from its pivot (z 0) to the teeth (z 1), a 1.2 m wide scoop: back plate, sides, teeth.
         MeshBuilder bucket;
         bucket.box({-0.6f, -0.05f, 0.0f}, {0.6f, 0.05f, 1.0f}, steel, Material::Metal);       // the curved back (flat here)
         for (float sx : {-0.6f, 0.55f})
             bucket.box({sx, -0.05f, 0.05f}, {sx + 0.05f, 0.55f, 0.95f}, steel, Material::Metal); // side plates
         bucket.box({-0.6f, 0.0f, 0.0f}, {0.6f, 0.55f, 0.1f}, steel, Material::Metal);         // top, by the pivot
+        bucket.box({-0.62f, -0.07f, 0.9f}, {0.62f, 0.07f, 0.98f}, {0.42f, 0.42f, 0.44f}, Material::Metal); // the cutting edge
         for (int t = 0; t < 5; ++t) {
             const float x = -0.5f + float(t) * 0.25f;
             bucket.box({x - 0.05f, -0.04f, 0.98f}, {x + 0.05f, 0.04f, 1.1f}, {0.55f, 0.55f, 0.57f}, Material::Metal);
@@ -790,6 +1133,9 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
     }
 
     drawBusesAndYards(sim, blend, viewPos, time, out);
+    drawWinter(sim, blend, viewPos, time, out);
+    drawVendors(sim, blend, viewPos, time, out);
+    drawNews(sim, blend, viewPos, time, out);
 
     // Rats, their burrows, and the baiter's bait.
     {
@@ -1016,35 +1362,85 @@ void CityView::drawSites(const Simulation& sim, float blend, const glm::vec3& vi
         out.push_back({m, glm::mat3(side, up, dir * len), a});
     };
 
-    // Excavators on the lots.
+    // Excavators: on the lots, parked, the player's.
     const ExcavatorShape shape;
+    auto wrapRun = [](float run, float pitch) { return run - std::floor(run / pitch) * pitch; };
     for (const Excavator& e : cs.excavators()) {
         if (glm::length(e.position - eye) > 260.0f)
             continue;
-        const float y = std::max(0.0f, w.groundHeight(e.position));
-        const glm::vec3 pos(e.position.x, y, e.position.y);
+        const glm::vec3 pos(e.position.x, std::max(0.0f, e.ground), e.position.y);
         const glm::quat tracks = glm::angleAxis(e.yaw, glm::vec3(0, 1, 0));
-        const glm::quat house = glm::angleAxis(e.yaw + e.swing, glm::vec3(0, 1, 0));
+        const glm::quat swing = glm::angleAxis(e.swing, glm::vec3(0, 1, 0));
+        const glm::quat house = tracks * swing;
         out.push_back({m_exTracks.get(), glm::mat3_cast(tracks), pos});
+        // The shoes run round each track as it turns: the top run forward, the bottom one back.
+        for (int side = 0; side < 2; ++side) {
+            const float sx = side == 0 ? 1.19f : -1.19f;
+            const float run = side == 0 ? e.trackL : e.trackR;
+            out.push_back({m_exShoesTop.get(), glm::mat3_cast(tracks), pos + tracks * glm::vec3(sx, 0.0f, wrapRun(run, 0.25f) - 0.125f)});
+            out.push_back({m_exShoesBottom.get(), glm::mat3_cast(tracks), pos + tracks * glm::vec3(sx, 0.0f, -wrapRun(run, 0.25f) + 0.125f)});
+        }
         out.push_back({m_exHouse.get(), glm::mat3_cast(house), pos});
-        glm::vec3 foot, boomTip, stickTip, teeth;
-        excavatorJoints(shape, e, foot, boomTip, stickTip, teeth);
+        // The cab door on its back hinge, swung out as far as it's open.
+        const glm::quat doorRot = house * glm::angleAxis(e.door * 1.52f, glm::vec3(0, 1, 0));
+        out.push_back({m_exDoor.get(), glm::mat3_cast(doorRot) * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 0.9f, 0), glm::vec3(0, 0, 1)),
+                       pos + house * glm::vec3(1.15f, 2.02f, 0.13f)});
+        // The arm, in the house's frame: boom, stick (with its heel behind the boom tip), bucket.
+        auto dir = [](float a) { return glm::vec3(0.0f, std::sin(a), std::cos(a)); };
+        auto perp = [](float a) { return glm::vec3(0.0f, std::cos(a), -std::sin(a)); }; // the arm's top side
+        const glm::vec3 f(0.0f, shape.footY, shape.footZ);
+        const glm::vec3 b = f + dir(e.boom) * shape.boomLen;
+        const glm::vec3 k = b + dir(e.stick) * shape.stickLen;
+        const glm::vec3 t = k + dir(e.bucket) * shape.bucketLen;
+        auto H = [&](const glm::vec3& local) { return pos + house * local; };
         const glm::vec3 side = glm::mat3_cast(house) * glm::vec3(1, 0, 0);
         const glm::vec3 up = glm::cross(glm::mat3_cast(house) * glm::vec3(0, 0, 1), side);
-        auto W = [&](const glm::vec3& local) { return pos + tracks * local; };
-        segment(m_exBoom.get(), W(foot), W(boomTip), up);
-        segment(m_exStick.get(), W(boomTip), W(stickTip), up);
-        segment(m_exBucket.get(), W(stickTip), W(teeth), up);
-        // A bucket of spoil from the scoop until it's tipped out.
-        if (e.phase == Excavator::Phase::Lift || e.phase == Excavator::Phase::Swing ||
-            (e.phase == Excavator::Phase::Scoop && e.timer > 1.2f)) {
-            const glm::vec3 mid = glm::mix(W(stickTip), W(teeth), 0.5f) + glm::vec3(0.0f, 0.2f, 0.0f);
-            out.push_back({m_dirt.get(), glm::mat3(1.1f), mid});
+        segment(m_exBoom.get(), H(f), H(b), up);
+        segment(m_exStick.get(), H(b - dir(e.stick) * 0.6f), H(k), up);
+        segment(m_exBucket.get(), H(k), H(t), up);
+        // The rams: a barrel of fixed length from its base pin, the chrome rod sliding out of it to
+        // its other pin, so you see them extend and close as the arm moves.
+        auto ram = [&](glm::vec3 a, glm::vec3 c, float barrel) {
+            const glm::vec3 wa = H(a), wc = H(c);
+            const float len = glm::length(wc - wa);
+            if (len < 0.2f)
+                return;
+            const glm::vec3 u = (wc - wa) / len;
+            const float bl = std::min(barrel, len - 0.12f);
+            segment(m_exRamBarrel.get(), wa, wa + u * bl, up);
+            segment(m_exRamRod.get(), wa + u * (bl - 0.06f), wc, up);
+        };
+        for (float x : {-0.36f, 0.36f}) // the two boom rams, under the boom from the house's front
+            ram(glm::vec3(x, 1.32f, 1.42f), f + dir(e.boom) * (0.46f * shape.boomLen) - perp(e.boom) * 0.34f + glm::vec3(x, 0, 0), 1.75f);
+        ram(f + dir(e.boom) * (0.52f * shape.boomLen) + perp(e.boom) * 0.42f, b - dir(e.stick) * 0.55f + perp(e.stick) * 0.3f, 1.9f); // the stick ram, on top of the boom
+        const glm::vec3 linkPin = k - dir(e.stick) * 0.22f + perp(e.stick) * 0.34f;
+        ram(b + dir(e.stick) * 0.4f + perp(e.stick) * 0.3f, linkPin, 1.25f); // the bucket ram, along the stick
+        segment(m_exRamRod.get(), H(linkPin), H(k + dir(e.bucket) * 0.32f + perp(e.bucket) * 0.3f), up); // the link to the bucket
+        segment(m_exRamRod.get(), H(linkPin), H(k - dir(e.stick) * 0.05f + perp(e.stick) * 0.12f), up);  // and the one to the stick
+        for (const glm::vec3& joint : {f, b, k})
+            out.push_back({m_exPin.get(), glm::mat3(side * 0.72f, up, glm::cross(side, up)), H(joint)});
+        // Earth in the bucket: the site's buckets of spoil, or what the player has scooped.
+        const bool scooped = e.phase == Excavator::Phase::Lift || e.phase == Excavator::Phase::Swing ||
+                             (e.phase == Excavator::Phase::Scoop && e.timer > 1.2f);
+        const float load = std::max(scooped ? 1.0f : 0.0f, e.load);
+        if (load > 0.04f) {
+            const glm::vec3 mid = glm::mix(H(k), H(t), 0.45f) + perp(e.bucket).y * glm::vec3(0.0f, 0.2f, 0.0f);
+            out.push_back({m_dirt.get(), glm::mat3(1.1f * std::sqrt(load)), mid});
         }
-        // The spoil heap beside it grows a little with each bucket (until the stage moves on).
-        const float heap = std::min(1.0f, 0.35f + 0.08f * float(e.cycles));
-        out.push_back({m_dirt.get(), glm::mat3(glm::vec3(3.2f * heap, 0, 0), glm::vec3(0, 2.4f * heap, 0), glm::vec3(0, 0, 3.0f * heap)),
-                       glm::vec3(e.dumpAt.x, y, e.dumpAt.y)});
+        // The spoil heap beside a site's machine grows a little with each bucket (until the stage moves on).
+        if (e.site != 0 && !e.parked) {
+            const float heap = std::min(1.0f, 0.35f + 0.08f * float(e.cycles));
+            out.push_back({m_dirt.get(), glm::mat3(glm::vec3(3.2f * heap, 0, 0), glm::vec3(0, 2.4f * heap, 0), glm::vec3(0, 0, 3.0f * heap)),
+                           glm::vec3(e.dumpAt.x, pos.y, e.dumpAt.y)});
+        }
+    }
+    // What the player has dug and dropped.
+    for (const SpoilHeap& h : cs.spoilHeaps()) {
+        if (glm::length(h.position - eye) > 220.0f || h.size <= 0.0f)
+            continue;
+        const float r = std::min(3.4f, 0.9f + 0.55f * std::sqrt(h.size));
+        out.push_back({m_dirt.get(), glm::mat3(glm::vec3(r * 1.6f, 0, 0), glm::vec3(0, r * 0.9f, 0), glm::vec3(0, 0, r * 1.5f)),
+                       glm::vec3(h.position.x, w.groundHeight(h.position), h.position.y)});
     }
 
     // The contractors' trucks: dump bodies (tipping, loaded), mixer drums (turning), boom truck cranes.
@@ -1157,6 +1553,64 @@ void CityView::drawHud(redline::OverlayCanvas& hud, glm::ivec2 size, float time,
     const glm::vec2 at{float(size.x) * 0.5f, 150.0f * s};
     hud.rect({at.x - w * 0.5f, at.y - 34.0f * s}, {w, 46.0f * s}, redline::Rgba::black(0.5f * alpha));
     hud.shadowedText(m_notice, at, px, redline::Rgba{1.0f, 0.78f, 0.3f, alpha}, redline::TextAlign::Center);
+}
+
+void CityView::drawExcavatorHud(redline::OverlayCanvas& hud, glm::ivec2 size, const Simulation& sim, bool pad, bool hidden) const
+{
+    using Phase = ExcavatorRide::Phase;
+    const ExcavatorRide& ride = sim.excavatorRide();
+    if (hidden || ride.phase == Phase::None)
+        return;
+    const float s = float(size.y) / 1080.0f;
+    const float W = float(size.x), H = float(size.y);
+    // The name card, over the minimap: in as he climbs, out a few seconds after he's sat down.
+    {
+        const float age = ride.phase == Phase::ClimbIn ? ride.t : ride.phase == Phase::Seated ? ExcavatorRide::kClimbIn + ride.t : 99.0f;
+        const float a = std::clamp(age * 2.5f, 0.0f, 1.0f) * std::clamp(6.0f - age, 0.0f, 1.0f);
+        if (a > 0.0f) {
+            const glm::vec2 at{40.0f * s, H - 372.0f * s};
+            const float boxW = 326.0f * s;
+            hud.rect({at.x, at.y - 52.0f * s}, {boxW, 74.0f * s}, redline::Rgba::black(0.55f * a));
+            hud.rect({at.x, at.y - 52.0f * s}, {5.0f * s, 74.0f * s}, redline::Rgba{0.92f, 0.66f, 0.06f, a});
+            hud.shadowedText("CATTYPILLAR 320", {at.x + 18.0f * s, at.y - 14.0f * s}, 30.0f * s, redline::Rgba::white(a));
+            hud.shadowedText("Hydraulic excavator  ·  20 t", {at.x + 18.0f * s, at.y + 12.0f * s}, 17.0f * s, redline::Rgba::white(0.72f * a));
+        }
+    }
+    // The levers, about a second after he's in the seat.
+    if (ride.phase != Phase::Seated || ride.t < 1.0f)
+        return;
+    const float a = std::clamp((ride.t - 1.0f) * 3.0f, 0.0f, 1.0f);
+    struct Line {
+        const char* key;
+        const char* what;
+    };
+    const Line padLines[] = {{"RB", "CURL BUCKET"}, {"LS UP / DOWN", "MOVE ARM"}, {"LS LEFT / RIGHT", "SWING CAB"}, {"LB", "OPEN BUCKET"},
+                             {"RS UP / DOWN", "STICK IN / OUT"}, {"RT / LT", "TRACKS"}, {"RS LEFT / RIGHT", "TURN"}, {"Y", "CLIMB OUT"}};
+    const Line keyLines[] = {{"LEFT MOUSE", "CURL BUCKET"}, {"MOUSE UP / DOWN  R V", "MOVE ARM"}, {"MOUSE SIDEWAYS  Q E", "SWING CAB"},
+                             {"RIGHT MOUSE", "OPEN BUCKET"}, {"WHEEL  Z X", "STICK IN / OUT"}, {"W S", "TRACKS"}, {"A D", "TURN"}, {"F", "CLIMB OUT"}};
+    const Line* lines = pad ? padLines : keyLines;
+    const float th = 19.0f * s, row = 30.0f * s;
+    const float right = W - 44.0f * s;
+    float y = H - 60.0f * s - row * 7.0f;
+    float keyW = 0.0f, whatW = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        keyW = std::max(keyW, hud.textWidth(lines[i].key, th));
+        whatW = std::max(whatW, hud.textWidth(lines[i].what, th));
+    }
+    const float boxW = keyW + whatW + 64.0f * s;
+    hud.rect({right - boxW, y - row + 4.0f * s}, {boxW + 14.0f * s, row * 8.0f + 12.0f * s}, redline::Rgba::black(0.42f * a));
+    const sandbox::city::Excavator* e = sim.city().excavator(ride.id);
+    for (int i = 0; i < 8; ++i) {
+        // The two the footage shows first are lit brighter; the bucket's load shows by its line.
+        const bool lead = i < 2;
+        hud.shadowedText(lines[i].key, {right - whatW - 28.0f * s, y}, th, redline::Rgba{0.92f, 0.66f, 0.06f, a}, redline::TextAlign::Right);
+        hud.shadowedText(lines[i].what, {right - whatW - 12.0f * s, y}, th, redline::Rgba::white((lead ? 1.0f : 0.78f) * a));
+        y += row;
+    }
+    if (e && e->load > 0.02f) {
+        const std::string full = e->load > 0.9f ? "BUCKET FULL" : "BUCKET " + std::to_string(int(e->load * 100.0f + 0.5f)) + "%";
+        hud.shadowedText(full, {right, H - 60.0f * s - row * 8.2f}, th, redline::Rgba{0.85f, 0.75f, 0.55f, a}, redline::TextAlign::Right);
+    }
 }
 
 } // namespace sandbox::city

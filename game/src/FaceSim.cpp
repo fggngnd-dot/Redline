@@ -94,6 +94,15 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
         add("mouth-part-later", in.talk * 0.15f);
     }
 
+    // A smile on purpose (for the camera): mouth corners up and the cheeks lift into the eyes.
+    if (in.smile > 0.0f) {
+        const float sm = std::clamp(in.smile, 0.0f, 1.0f) * (1.0f - p);
+        add("mouth-corner-puller", sm * 0.9f);
+        add("mouth-elevation", sm * 0.25f);
+        both("eye-left-slit", "eye-right-slit", sm * 0.22f);
+        both("eyebrows-left-up", "eyebrows-right-up", sm * 0.15f);
+    }
+
     // At rest: drifting brows, a half smile now and then.
     const float calm = (1.0f - a) * (1.0f - f) * (1.0f - p) * (1.0f - s.puff);
     if (calm > 0.0f) {

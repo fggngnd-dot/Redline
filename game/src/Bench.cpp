@@ -2,9 +2,12 @@
 
 #include <redline/Log.h>
 #include <redline/Profiler.h>
+#include "LiveStats.h"
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
+#include <filesystem>
 
 namespace sandbox {
 
@@ -65,11 +68,28 @@ void Bench::frame(const redline::RenderStats& stats, size_t submitted)
     m_occluded += double(stats.meshesOccluded);
     m_occludedTriangles += double(stats.trianglesOccluded);
     m_occluders += double(stats.occluders);
+    m_clusterTriangles += double(stats.clusterTrianglesCulled);
+    m_clusterShadowTriangles += double(stats.clusterShadowTrianglesCulled);
+    m_clusterRanges += double(stats.clusterRanges);
+    m_gpuClusterMeshes += double(stats.gpuClusterMeshes);
+    m_gpuClustersEarly += double(stats.gpuClustersEarly);
+    m_gpuClustersLate += double(stats.gpuClustersLate);
+    m_gpuClustersTested += double(stats.gpuClustersTested);
+    m_gpuClusterTriangles += double(stats.gpuClusterTriangles);
     m_probeTriangles += double(stats.probeTriangles);
     m_probeFaces += double(stats.probeFaces);
     m_submitted += double(submitted);
     m_vram = std::max(m_vram, stats.gpuMemoryMB);
     ++m_samples;
+    if (stats.renderWidth > 0) {
+        char u[96];
+        std::snprintf(u, sizeof u, "%s %dx%d -> %dx%d", stats.upscaler, stats.renderWidth, stats.renderHeight,
+                      stats.outputWidth, stats.outputHeight);
+        m_upscaler = u;
+        if (stats.frameGenMultiplier > 1) // DLSS Frame Generation: frames shown per rendered one
+            m_upscaler += " + Frame Generation " + std::to_string(stats.frameGenMultiplier) + "x";
+    }
+    m_framesShown += stats.framesPresented;
     if (!stats.gpuPasses.empty()) {
         for (const redline::RenderStats::GpuPass& p : stats.gpuPasses) {
             auto [it, fresh] = m_gpu.try_emplace(p.name, 0.0, 0.0f);
@@ -120,12 +140,23 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
     std::snprintf(line, sizeof line, "Occlusion culling: %.0f buildings as occluders, %.0f meshes hidden (%.0fk triangles not drawn)\n",
                   m_occluders / s, m_occluded / s, m_occludedTriangles / s / 1000.0);
     out += line;
+    std::snprintf(line, sizeof line, "Cluster culling: %.0fk triangles not drawn (+ %.0fk in the shadow maps), %.0f cluster draw runs\n",
+                  m_clusterTriangles / s / 1000.0, m_clusterShadowTriangles / s / 1000.0, m_clusterRanges / s);
+    out += line;
+    if (m_gpuClusterMeshes > 0.0) {
+        std::snprintf(line, sizeof line, "GPU cluster culling: %.0f meshes, %.0f of %.0f clusters drawn (%.0f in pass 1, %.0f in pass 2), %.0fk triangles\n",
+                      m_gpuClusterMeshes / s, (m_gpuClustersEarly + m_gpuClustersLate) / s, m_gpuClustersTested / s,
+                      m_gpuClustersEarly / s, m_gpuClustersLate / s, m_gpuClusterTriangles / s / 1000.0);
+        out += line;
+    }
     std::snprintf(line, sizeof line, "Reflection probe: %.1f faces a frame, %.0fk triangles\n", m_probeFaces / s, m_probeTriangles / s / 1000.0);
     out += line;
     if (m_vram > 0.0f) {
         std::snprintf(line, sizeof line, "Video memory: %.0f MB at most\n", double(m_vram));
         out += line;
     }
+    if (!m_upscaler.empty())
+        out += "Upscaler: " + m_upscaler + "\n";
     if (m_gpuSamples > 0) {
         const double g = double(m_gpuSamples);
         std::snprintf(line, sizeof line, "GPU time per frame: %.2f ms average\n", m_gpuFrame / g);
@@ -197,8 +228,9 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
             }
             return r;
         };
-        std::fprintf(f, "{\n  \"label\": \"%s\",\n  \"renderer\": \"%s\",\n  \"gpu\": \"%s\",\n", esc(m_label).c_str(),
-                     esc(apiName).c_str(), esc(gpuName).c_str());
+        std::fprintf(f, "{\n  \"label\": \"%s\",\n  \"renderer\": \"%s\",\n  \"gpu\": \"%s\",\n  \"upscaler\": \"%s\",\n",
+                     esc(m_label).c_str(), esc(apiName).c_str(), esc(gpuName).c_str(), esc(m_upscaler).c_str());
+        std::fprintf(f, "  \"frames_shown\": %llu,\n", static_cast<unsigned long long>(m_framesShown));
         std::fprintf(f, "  \"frames\": %zu,\n  \"frame_ms_avg\": %.3f,\n  \"frame_ms_median\": %.3f,\n  \"frame_ms_p99\": %.3f,\n",
                      n, avgMs, medianMs, p99);
         std::fprintf(f, "  \"frame_ms_max\": %.3f,\n  \"fps_1pct_low\": %.2f,\n  \"fps_0p1pct_low\": %.2f,\n",
@@ -220,6 +252,40 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
         }
         std::fprintf(f, "\n  }\n}\n");
         std::fclose(f);
+    }
+
+    // Every run on this PC, one line each, never cleared: bin/logs/bench-history.csv.
+    // Shows how each update changed the game's speed on the same machine
+    // (tools/perf/check_perf.py does the same comparison in CI).
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path dir = liveStatsFolder();
+        fs::create_directories(dir, ec);
+        const fs::path file = dir / "bench-history.csv";
+        const bool fresh = !fs::exists(file, ec);
+        if (std::FILE* f = std::fopen(file.string().c_str(), "a")) {
+            if (fresh)
+                std::fputs("when,label,renderer,gpu,upscaler,frames,frame_ms_avg,frame_ms_median,frame_ms_p99,fps_1pct_low,"
+                           "hitches_50ms,hitches_100ms,draw_calls,triangles,shadow_triangles,gpu_ms_avg,vram_mb,build\n",
+                           f);
+            const std::time_t now = std::time(nullptr);
+            char when[32] = "";
+            if (const std::tm* tm = std::localtime(&now))
+                std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", tm);
+            auto csv = [](const std::string& t) {
+                std::string r = "\"";
+                for (char c : t)
+                    r += c == '"' ? std::string("\"\"") : std::string(1, c);
+                return r + "\"";
+            };
+            std::fprintf(f, "%s,%s,%s,%s,%s,%zu,%.3f,%.3f,%.3f,%.2f,%zu,%zu,%.1f,%.0f,%.0f,%.3f,%.0f,%s\n", when,
+                         csv(m_label).c_str(), csv(apiName).c_str(), csv(gpuName).c_str(), csv(m_upscaler).c_str(), n, avgMs,
+                         medianMs, p99, lowMs > 0 ? 1000.0 / lowMs : 0.0, over(50.0f), over(100.0f), m_draws / s,
+                         m_triangles / s, m_shadowTriangles / s, m_gpuSamples ? m_gpuFrame / double(m_gpuSamples) : 0.0,
+                         double(m_vram), csv(__DATE__ " " __TIME__).c_str());
+            std::fclose(f);
+        }
     }
 }
 

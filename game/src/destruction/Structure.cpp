@@ -1,4 +1,5 @@
 #include "destruction/Structure.h"
+#include "destruction/Blast.h"
 
 #include "Random.h"
 
@@ -265,6 +266,39 @@ void Structure::blast(const glm::vec3& centre, float radius, float strength)
         settle();
         m_dirty = false;
     }
+}
+
+int Structure::blastCharge(const glm::vec3& centre, float tntKg)
+{
+    if (tntKg <= 0.0f)
+        return 0;
+    const float reach = rangeForKpa(tntKg, kPlasterCracks);
+    int smashed = 0;
+    for (size_t i = 0; i < m_chunks.size(); ++i) {
+        Chunk& c = m_chunks[i];
+        if (!c.attached)
+            continue;
+        const glm::vec3 d = c.centroid - centre;
+        const float dist = std::max(0.0f, glm::length(d) - c.radius * 0.5f);
+        if (dist >= reach)
+            continue;
+        const float kpa = overpressureKpa(tntKg, dist);
+        // Below what cracks plaster nothing gives; above it the load builds on
+        // the chunk's face (a brick wall shrugs off a grenade a few metres off,
+        // a stud wall beside it doesn't).
+        c.damage += (kpa - kPlasterCracks) * std::pow(c.volume, 2.0f / 3.0f) * kBlastDamagePerKpa;
+        if (c.damage > materialInfo(c.mat).toughness * c.volume) {
+            const glm::vec3 dir = glm::normalize(d + glm::vec3(0.0f, 0.4f, 0.0f) + glm::vec3(1e-4f));
+            // Thrown at a speed that grows with the pressure (tens of m/s close to a charge).
+            smash(int(i), dir * std::min(30.0f, 2.0f + kpa * 0.04f));
+            ++smashed;
+        }
+    }
+    if (m_dirty) {
+        settle();
+        m_dirty = false;
+    }
+    return smashed;
 }
 
 void Structure::impact(const glm::vec3& point, float energy, const glm::vec3& direction)

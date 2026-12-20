@@ -72,6 +72,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), yzw spare
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -534,20 +535,36 @@ float2 localWind(float4 params) { return (drawFlags(params) & 1024u) != 0u ? par
 // top, swings on its own slow beat, gusts roll through the wood as a wave
 // moving downwind, and branches bob more toward their tips. Each point is
 // pulled back to its distance from the foot of the trunk (bends, no stretch).
+// Flag 4096: params.z packs the gust front (fraction) and the snow the
+// boughs hold, 0..1, in hundredths above it (trees T8). Laden boughs sag:
+// each turns down about the trunk, more the longer it is, and swings less.
+float treeGust(float4 params) { return (drawFlags(params) & 4096u) != 0u ? frac(max(params.z, 0.0)) : saturate(params.z); }
+float treeSnowLoad(float4 params) { return (drawFlags(params) & 4096u) != 0u ? floor(max(params.z, 0.0)) * 0.01 : 0.0; }
+float3 boughSag(float3 p, float3 origin, float load)
+{
+    float2 radial = p.xz - origin.xz;
+    float r = length(radial);
+    if (load <= 0.0 || r < 0.25)
+        return p;
+    float sag = min(load * 0.075 * pow(r, 1.5), r * 0.45); // a 4 m bough fully laden: ~0.6 m at the tip
+    float2 inward = radial * (sqrt(max(r * r - sag * sag, 0.0)) / r);
+    return float3(origin.x + inward.x, p.y - sag, origin.z + inward.y);
+}
 float3 treeBend(float3 worldPos, float3 origin, float4 params, float time)
 {
     if ((drawFlags(params) & 2048u) == 0u)
         return worldPos;
+    float load = treeSnowLoad(params);
     float2 w = params.xy;
     float s = length(w);
     float3 rel = worldPos - origin;
     float len = length(rel);
     if (s < 0.05 || len < 1e-3)
-        return worldPos;
+        return boughSag(worldPos, origin, load);
     float2 dir = w / s;
     float along = dot(origin.xz, dir) - s * time;
     float gust = (0.62 + 0.38 * sin(along * 0.09)) * (0.75 + 0.25 * sin(along * 0.031 + 1.7));
-    gust *= 1.0 + 1.5 * saturate(params.z);
+    gust *= (1.0 + 1.5 * treeGust(params)) * (1.0 - 0.35 * load);
     float phase = frac(dot(origin.xz, float2(0.137, 0.071))) * 6.2832;
     float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
     float h = max(rel.y, 0.0) * 0.1;
@@ -557,7 +574,7 @@ float3 treeBend(float3 worldPos, float3 origin, float4 params, float time)
     float bp = dot(worldPos, float3(0.31, 0.17, 0.23)) + phase;
     float4 waves = sin(float4(1.975, 0.793, 0.375, 0.193) * time * (1.0 + 0.04 * s) + bp * float4(1.0, 1.3, 0.7, 1.9));
     bent.y += (waves.x + waves.y + 0.5 * (waves.z + waves.w)) * 0.03 * min(reach * 0.25, 1.0) * min(s / 6.0, 2.5) * gust;
-    return origin + bent * (len / max(length(bent), 1e-3));
+    return boughSag(origin + bent * (len / max(length(bent), 1e-3)), origin, load);
 }
 
 // Leaves and grass move in the wind (look step 12): the whole card for tree
@@ -708,7 +725,7 @@ constexpr const char* kScene = R"HLSL(
 struct VSIn
 {
     float3 pos : POSITION;
-    float3 nrm : NORMAL;
+    float4 nrm : NORMAL; // w: a character's own wetness (Mesh.h withOwnWetness), 0 = none
     float3 col : COLOR;
     float mat : MATERIAL;
     float2 uv : TEXCOORD;
@@ -746,9 +763,9 @@ void skinVertex(inout VSIn i)
     }
     float4 p = float4(i.pos, 1.0);
     i.pos = float3(dot(r0, p), dot(r1, p), dot(r2, p));
-    float3 n = float3(dot(r0.xyz, i.nrm), dot(r1.xyz, i.nrm), dot(r2.xyz, i.nrm));
+    float3 n = float3(dot(r0.xyz, i.nrm.xyz), dot(r1.xyz, i.nrm.xyz), dot(r2.xyz, i.nrm.xyz));
     float len = length(n);
-    i.nrm = len > 1e-6 ? n / len : i.nrm;
+    i.nrm.xyz = len > 1e-6 ? n / len : i.nrm.xyz;
 }
 #endif
 
@@ -808,6 +825,7 @@ struct LitVSOut
     nointerpolation float4 params : DRAWPARAMS;
     nointerpolation float fade : FADE; // MeshInstance::fade (dithered detail-level cross-fade)
     nointerpolation float noSnow : NOSNOW; // 1: skinned (people): no snow from the ground's cover
+    float ownWet : OWNWET;      // > 0: a character's own wetness (CharacterGrime): 0.002 dry .. 1 soaked
     float4 curClip : CURCLIP;   // unjittered, this frame (motion vectors)
     float4 prevClip : PREVCLIP; // where this point was on last frame's screen
 };
@@ -822,10 +840,19 @@ LitVSOut LitVS(VSIn i)
     o.noSnow = 1.0; // people (skinned) don't wear the ground's snow
 #endif
     o.rel = instancePlace(i, i.pos);
-    o.nrm = instanceRotate(i, i.nrm);
+    o.nrm = instanceRotate(i, i.nrm.xyz);
+    o.ownWet = i.nrm.w;
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
     float3 swayed = treeBend(o.rel + gCameraPos, instOrigin, i.instParams, gTime);
     o.rel = windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
+    if ((uint)(i.mat + 0.5) == 27u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 8192u) != 0u) {
+        // A fur shell (params.w flag 8192, x = how far out, 0..1): the skin pushed out along
+        // its normal by that share of the fur's length (layer = -1 - mm), the hairs sagging a
+        // little under their own weight toward their tips.
+        float furLen = max(-i.layer - 1.0, 0.0) * 0.001 * (i.instParams.y > 0.0 ? i.instParams.y : 1.0); // y: the season's share
+        float s = saturate(i.instParams.x);
+        o.rel += normalize(o.nrm) * (furLen * s) - float3(0.0, furLen * s * s * 0.3, 0.0);
+    }
     if ((uint)(i.mat + 0.5) == 16u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 512u) != 0u) {
         // The wave patch round the camera (params.w flag 512): the lake's surface moves,
         // calming to the flat far water at its edge.
@@ -833,6 +860,11 @@ LitVSOut LitVS(VSIn i)
         float3 wn;
         float crest, wake;
         o.rel += lakeWaves(o.rel.xz + gCameraPos.xz, gTime, 1.0, wn, crest, wake) * edge;
+    }
+    if ((uint)(i.mat + 0.5) == 26u) {
+        // Lake ice floats a centimetre or two above the still water: far off, the depth
+        // buffer can't tell the two apart, so the ice is lifted a little with distance.
+        o.rel.y += max(length(o.rel.xz) - 30.0, 0.0) * 4e-4;
     }
     if ((uint)(i.mat + 0.5) == 23u) {
         // A raindrop: falls with the wind through a box round the camera
@@ -873,8 +905,9 @@ LitVSOut LitVS(VSIn i)
         o.nrm = toCam;
     } else if ((uint)(i.mat + 0.5) == 22u) {
         // A decal: pulled toward the camera so it never fights the surface under it.
+        // A tattoo (on a character: own wetness set) only a hair, so it stays under the clothes.
         float d = length(o.rel);
-        o.rel -= o.rel / max(d, 1e-3) * (0.01 + d * 0.0012);
+        o.rel -= o.rel / max(d, 1e-3) * (i.nrm.w > 0.0 ? 0.0006 + d * 0.00025 : 0.01 + d * 0.0012);
     }
     o.params = i.instParams;
     o.fade = i.instExtra.y;
@@ -899,7 +932,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -909,14 +942,31 @@ float2 waveGrad(float2 p)
                   valueNoise(p + float2(0.0, e)) - valueNoise(p - float2(0.0, e))) / (2.0 * e);
 }
 
+// Lake ice (winter S5): how close p is to a crack between the ice's plates
+// (cells of a jittered grid `scale` metres across; 0 on the crack).
+float iceCrack(float2 p, float scale)
+{
+    float2 g = p / scale;
+    float2 c = floor(g);
+    float f1 = 9.0, f2 = 9.0;
+    for (int j = -1; j <= 1; ++j)
+        for (int k = -1; k <= 1; ++k) {
+            float2 o = c + float2((float)k, (float)j);
+            float2 pt = o + float2(hash12(o), hash12(o + 17.3)) * 0.9 + 0.05;
+            float dd = length(g - pt);
+            if (dd < f1) { f2 = f1; f1 = dd; } else if (dd < f2) { f2 = dd; }
+        }
+    return (f2 - f1) * scale;
+}
+
 // One texture set sampled at world-space coordinates (metres).
 void sampleSet(int layer, float2 uvMetres, out float3 albedo, out float2 nxy, out float3 arm)
 {
     TextureLayerParams lp = gLayers[layer];
     float3 tc = float3(uvMetres * lp.uvScale, layer);
-    albedo = tAlbedo.Sample(sAniso, tc).rgb;
-    nxy = (tNormalMap.Sample(sAniso, tc).xy * 2.0 - 1.0) * lp.normalStrength;
-    arm = tArm.Sample(sAniso, tc).rgb;
+    albedo = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb;
+    nxy = (tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0) * lp.normalStrength;
+    arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
     arm.g *= lp.roughness;
 }
 
@@ -993,6 +1043,30 @@ float3 eyeAlbedo(float2 e, float3 irisColor, out float occ)
 // Skin's diffuse light (a cheap stand-in for pre-integrated subsurface
 // scattering): each colour wraps past the shadow line by how far it travels
 // in skin, and red and green see a smoother normal (the bumps blur in them).
+// Fur (Material 27): see furCoverage in the OpenGL shaders (the same hairs).
+float furCoverage(float2 uv, float len, float h, float wet, float dist, out float shade, out float tone)
+{
+    float cell = lerp(0.0017, 0.0045, saturate(len / 0.09)); // hair spacing grows with length
+    float2 q = uv / cell;
+    q.x -= h * len * 0.45 / cell;                              // tips lie back along the coat
+    float2 sway = float2(valueNoise(uv / (cell * 3.0) + 7.1), valueNoise(uv / (cell * 3.0) + 3.7)) - 0.5;
+    q += sway * ((1.0 + 2.6 * wet) * h * 2.0);                 // wavy, clumping when wet
+    float clump = valueNoise(uv / (cell * 6.0));
+    float2 id = floor(q);
+    float2 f = frac(q) - 0.5;
+    float2 off = (float2(hash12(id), hash12(id + 17.31)) - 0.5) * 0.45;
+    float hairLen = lerp(0.5, 1.0, hash12(id + 5.13)) * lerp(0.7, 1.0, clump) * lerp(1.0, 0.72, wet);
+    // Hairs finer than ~2 pixels would shimmer into moire: their tones blend to the average.
+    float2 px = fwidth(uv) / cell;
+    float fine = smoothstep(0.3, 0.8, max(px.x, px.y));
+    tone = lerp(0.8 + 0.38 * hash12(id + 9.71), 1.0, max(fine, smoothstep(6.0, 22.0, dist)));
+    float nearCoat = 1.0 - smoothstep(14.0, 24.0, dist);       // shells are only drawn close up
+    shade = h > 0.0 ? lerp(0.42, 1.0, h) : lerp(1.0, 0.5, nearCoat);
+    if (h <= 0.0) return 1.0;
+    float r = 0.4 * (1.0 - h / max(hairLen, 1e-3)) * lerp(1.0, 0.75, wet);
+    return smoothstep(-0.06, 0.06, r - length(f - off)) * step(h, hairLen);
+}
+
 float3 skinScatter(float3 Ngeo, float3 N, float3 L)
 {
     float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
@@ -1071,6 +1145,10 @@ float4 windowLight(float building, float2 cell, float night, float t)
 
 float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size, float night, out float lit)
 {
+    // The room kind rides in the seed's whole part (see buildings::roomCode):
+    // 0 a flat, 1 offices, 2 a shop, 3 a warehouse, 4 a hotel room, 5 a loft.
+    float kind = floor(seed);
+    seed = frac(seed);
     float3 dp1 = ddx(P), dp2 = ddy(P);
     float2 duv1 = ddx(uv), duv2 = ddy(uv);
     float det = duv1.x * duv2.y - duv1.y * duv2.x;
@@ -1079,6 +1157,9 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
     float3 right = normalize(Tu), down = normalize(Tv);
     float3 d = -V; // into the room
     float depth = 3.5 + 2.5 * frac(seed * 7.13);
+    if (kind == 1.0) depth = 6.0 + 4.0 * frac(seed * 7.13);      // open-plan floors run deep
+    else if (kind == 3.0) depth = 10.0 + 8.0 * frac(seed * 7.13); // warehouse halls deeper still
+    else if (kind == 5.0) depth = 6.0 + 3.0 * frac(seed * 7.13);
     float3 rd = float3(dot(d, right) / size.x, dot(d, down) / size.y, dot(d, -N) / depth);
     float3 ro = float3(saturate(uv), 0.0);
     // Exit point of the unit box [0,1]^3.
@@ -1114,16 +1195,103 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
         // furniture silhouette near the floor on one side
         if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && frac(seed * 9.7) > 0.4) c = float3(0.25, 0.2, 0.18);
     }
+    // Each kind of room dressed its own way (h: where the view ray leaves the room box,
+    // x across, y down from the top of the window, z into the room).
+    float3 lampTint = (1.0).xxx;
+    if (kind == 1.0) {          // offices: pale walls, grey carpet, ceiling panels, desks and screens
+        lampTint = float3(0.86, 0.94, 1.08) * 0.45; // many panels, each dim: no blown-out glare
+        if (t == tExit.z) {
+            c = float3(0.80, 0.81, 0.80);
+            float cell = frac(h.x * size.x * 0.6);
+            if (h.y > 0.62 && h.y < 0.8) c = float3(0.42, 0.44, 0.47);                      // partitions
+            if (h.y > 0.55 && h.y < 0.64 && cell > 0.2 && cell < 0.5) c = float3(0.05, 0.06, 0.08); // screens
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = lerp(float3(0.30, 0.32, 0.36), float3(0.38, 0.35, 0.30), step(0.6, frac(seed * 2.3)));
+            c *= 0.92 + 0.08 * step(0.5, frac(h.x * size.x * 2.0 + floor(h.z * 8.0) * 0.5));
+        } else if (t == tExit.y) {
+            float2 g = frac(float2(h.x * size.x / 1.2, h.z * 6.0));
+            c = (g.x > 0.15 && g.x < 0.85 && g.y > 0.3 && g.y < 0.7) ? float3(1.6, 1.65, 1.7) : float3(0.82, 0.82, 0.82);
+        } else {
+            c = float3(0.76, 0.77, 0.76);
+            if (h.y > 0.62 && frac(h.z * 4.0) < 0.7) c = float3(0.42, 0.44, 0.47);
+        }
+    } else if (kind == 2.0) {   // a shop: bright, shelves of stock on the back wall
+        lampTint = float3(1.05, 1.03, 0.98) * 0.5;
+        if (t == tExit.z || (t != tExit.y && h.z > 0.6)) {
+            float shelf = frac(h.y * 5.0);
+            float3 stock = float3(frac(floor(h.x * size.x * 3.0) * 0.37 + seed), frac(floor(h.x * size.x * 3.0) * 0.61 + seed * 2.0), 0.5);
+            c = shelf < 0.12 ? (0.85).xxx : lerp(float3(0.75, 0.3, 0.2), float3(0.2, 0.45, 0.75), stock.x) * (0.6 + 0.5 * stock.y);
+            if (h.y < 0.25) c = float3(0.92, 0.92, 0.9);
+        } else if (t == tExit.y && rd.y > 0.0) {
+            float2 g = frac(float2(h.x * size.x, h.z * 4.0));
+            c = float3(0.78, 0.77, 0.74) * (0.9 + 0.1 * step(0.04, min(g.x, g.y)));
+        } else if (t == tExit.y) {
+            c = frac(h.z * 3.0) < 0.2 ? (1.7).xxx : (0.9).xxx;
+        } else {
+            c = float3(0.9, 0.9, 0.88);
+        }
+    } else if (kind == 3.0) {   // a warehouse: concrete, steel racking, sodium high-bays
+        lampTint = float3(1.1, 0.85, 0.55);
+        if (t == tExit.z) {
+            c = float3(0.36, 0.27, 0.22);
+            float bay = frac(h.x * size.x / 2.7);
+            if (h.y > 0.2) c = bay < 0.06 ? float3(0.8, 0.35, 0.08) : (frac(h.y * 4.0) < 0.1 ? float3(0.2, 0.35, 0.6) : float3(0.5, 0.38, 0.24) * (0.7 + 0.3 * frac(bay * 7.0)));
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = float3(0.48, 0.47, 0.45);
+            if (abs(h.x - 0.5) < 0.04) c = float3(0.7, 0.6, 0.1); // a painted aisle line
+        } else if (t == tExit.y) {
+            c = frac(h.z * 3.0) < 0.12 ? (0.15).xxx : float3(0.32, 0.31, 0.3);
+        } else {
+            c = float3(0.34, 0.33, 0.32);
+        }
+    } else if (kind == 4.0) {   // a hotel room: wallpaper, carpet, the bed against the back wall
+        lampTint = float3(1.1, 0.92, 0.72);
+        float3 paper = lerp(float3(0.72, 0.62, 0.46), float3(0.55, 0.6, 0.58), step(0.5, frac(seed * 3.7)));
+        if (t == tExit.z) {
+            c = paper * (0.92 + 0.08 * step(0.5, frac(h.x * size.x * 4.0)));
+            if (abs(h.x - 0.5) < 0.32 && h.y > 0.5 && h.y < 0.68) c = float3(0.25, 0.16, 0.1); // headboard
+            if (abs(h.x - 0.5) < 0.3 && h.y >= 0.68) c = float3(0.92, 0.9, 0.86);               // bedding
+        } else if (t == tExit.y && rd.y > 0.0) {
+            c = lerp(float3(0.42, 0.12, 0.12), float3(0.18, 0.2, 0.32), step(0.6, frac(seed * 2.3)));
+            if (h.z > 0.55 && abs(h.x - 0.5) < 0.3) c = float3(0.9, 0.88, 0.84);
+        } else if (t == tExit.y) {
+            c = float3(0.86, 0.84, 0.8);
+        } else {
+            c = paper * 0.9;
+            if (h.y > 0.72 && h.z > 0.6) c = float3(0.3, 0.2, 0.12); // a bedside table
+        }
+    } else if (kind == 5.0) {   // a loft: bare brick, old timber floor, beams overhead
+        lampTint = float3(1.15, 0.9, 0.62);
+        if (t == tExit.z || t != tExit.y) {
+            float2 b = float2(h.x * size.x * 4.0 + (t == tExit.z ? 0.0 : h.z * 6.0), h.y * size.y * 13.0);
+            b.x += 0.5 * fmod(floor(b.y), 2.0);
+            c = float3(0.52, 0.26, 0.18) * (0.85 + 0.25 * frac(sin(dot(floor(b), float2(12.9, 78.2))) * 43758.5));
+            if (frac(b.x) < 0.06 || frac(b.y) < 0.1) c = float3(0.62, 0.6, 0.55);
+        } else if (rd.y > 0.0) {
+            c = float3(0.42, 0.28, 0.17) * (0.85 + 0.15 * step(0.06, frac(h.x * 5.0 * size.x)));
+        } else {
+            c = frac(h.z * 4.0) < 0.25 ? float3(0.22, 0.15, 0.1) : float3(0.75, 0.72, 0.66);
+        }
+    }
     // Light: lamps on in some rooms (more at night); daylight from the window otherwise.
     float qs = floor(seed * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
     float4 wl = windowLight(frac(qs * 3.7), float2(floor(frac(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, gTime);
     lit = wl.a;
-    float3 lamp = wl.rgb * 1.3;
+    if (kind == 2.0) lit = max(lit, 0.85);     // shops keep their lights on
+    else if (kind == 1.0) lit = max(lit, (1.0 - night) * 0.8); // offices lit through the working day
+    float3 lamp = wl.rgb * 1.3 * lampTint;
+    if (kind > 0.5) lamp *= lerp(1.0, 0.3, night); // whole rooms you can read at night, not glare
     float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - float2(0.5, 0.4), h.xz - float2(0.5, 0.4)));
     float3 daylight = (gSkyHorizon * 0.6 + gSkyZenith * 0.4) * gAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
     float3 light = daylight + lamp * lit * lerp(0.9, 2.2, night) * lampFall;
     // Blinds pulled part-way down.
     float blind = frac(seed * 23.9) * 0.6;
+    if (kind == 2.0 || kind == 3.0) blind = 0.0;
+    if (kind == 4.0 && (uv.x < 0.14 || uv.x > 0.86)) {
+        // Heavy hotel curtains drawn to the sides.
+        float fold = 0.8 + 0.2 * sin(uv.x * 90.0);
+        return lerp(float3(0.45, 0.1, 0.1), float3(0.6, 0.5, 0.3), step(0.5, frac(seed * 5.3))) * fold * (daylight * 1.2 + lamp * lit * 0.7);
+    }
     if (uv.y < blind) {
         c = lerp(float3(0.82, 0.78, 0.68), float3(0.55, 0.58, 0.6), step(0.5, frac(seed * 3.3)));
         shade = 1.0;
@@ -1253,6 +1421,35 @@ void applyGrime(inout float3 albedo, inout float roughness, float g)
     roughness = lerp(roughness, 0.95, g * 0.35);
 }
 
+
+// Gemstones (GemProject G1): see gemFire in GLShaders.inl, the same here.
+float3 gemHash3(float3 p)
+{
+    p = frac(p * float3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return frac((p.xxy + p.yxx) * p.zyx);
+}
+float3 gemFire(float3 Nf, float3 V, float ior, float3 keyDir, float3 facetId)
+{
+    float disp = clamp((ior - 1.38) * 0.045, 0.004, 0.06);
+    float3 tilt = gemHash3(facetId) - 0.5;
+    float3 pav = normalize(-Nf + tilt * 0.95);
+    float3 col = 0.0;
+    [unroll] for (int c = 0; c < 3; ++c) {
+        float n = ior + (float(c) - 1.0) * disp * 3.0;
+        float3 t = refract(-V, Nf, 1.0 / n);
+        float3 r = reflect(t, pav);
+        float3 o = refract(r, -Nf, n);
+        if (dot(o, o) < 1e-4) o = reflect(r, -Nf);
+        o = normalize(o);
+        float key = pow(saturate(dot(o, keyDir)), 48.0) * 9.0;
+        float lamps = step(0.955, gemHash3(floor(o * 7.0) + 17.0).x) * 2.2;
+        float room = 0.18 + 0.25 * saturate(o.y);
+        col[c] = key + lamps + room;
+    }
+    return col;
+}
+
 float3 indoorLight(float3 rel)
 {
     float3 light = 0.0;
@@ -1291,21 +1488,42 @@ LitOut LitPS(LitVSOut i)
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
     bool pane = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32u) != 0u;
     float paneAlpha = 1.0;
+    // Fur: the undercoat, or a shell showing only the hairs that reach its height.
+    bool fur = i.mat == 27u;
+    float furH = 0.0, furShade = 1.0, furTone = 1.0;
+    if (fur) {
+        furH = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 8192u) != 0u ? saturate(drawParams.x) : 0.0;
+        // Each pixel tests a slightly different height (z = the gap between shells), so the
+        // layers' edges blur into one another under temporal AA instead of showing as terraces.
+        float furTest = furH > 0.0 ? max(furH + (hash12(i.svPos.xy + frac(gTime * 7.3) * 61.0) - 0.5) * 2.0 * drawParams.z, 0.001) : 0.0;
+        float cov = furCoverage(i.uv, max((float)(-i.layer - 1), 0.0) * 0.001, furTest, gWetness, dist, furShade, furTone);
+        if (cov < 0.5) discard;
+    }
 
     float3 albedo = i.albedo;
     float roughness = 0.75;
     float metal = 0.0;
     float f0s = 0.04;
     float mirror = 0.0;      // 0..1: extra mirror-like reflection (glass, puddles)
+    float paintFlake = 0.0;  // car paint: how metallic its flake (glints in the sun, below)
     float3 emissive = 0.0;
     float texAO = 1.0;
+    float3 gemBody = 0.0; // gems: body colour; zero for everything else
+    float gemIor = 1.55, gemClear = 0.0, gemSun = 1.0;
+    float3 gemNf = N;
     bool wall = abs(N.y) < 0.5;
     float across = abs(N.x) > 0.5 ? P.z : P.x;
     // Rain: water sits on flat ground, and darkens and smooths everything.
     float wet = gWetness * (wall ? 0.35 : 1.0);
+    // Characters carry their own wetness (soaked by rain where it hits them, sweat,
+    // fresh blood, a swim), in place of the street's.
+    bool ownWet = i.ownWet > 0.001;
+    if (ownWet) wet = saturate((i.ownWet - 0.002) / 0.998);
+    // Tattoo ink sits in the skin: lit as skin.
+    bool skinLit = i.mat == MAT_SKIN || (i.mat == MAT_DECAL && ownWet);
 
     // --- Surface textures ---
-    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN;
+    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN && i.mat != MAT_ROCK;
     bool leaves = i.mat == MAT_LEAVES;
     bool strands = i.mat == MAT_STRANDS;
     float texDetail = 1.0;
@@ -1315,28 +1533,36 @@ LitOut LitPS(LitVSOut i)
         float3 dp1 = ddx(i.rel), dp2 = ddy(i.rel);
         float2 du1 = ddx(i.uv), du2 = ddy(i.uv);
         strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
+        if (i.mat == 27u) // fur: the hair lies along u, not v
+            strandT = cross(dp2, N) * du1.x + cross(N, dp1) * du2.x;
     }
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
         float3 tc = float3(tuv, i.layer);
-        float3 a = tAlbedo.Sample(sAniso, tc).rgb; // BC1 sRGB: already linear here
+        float3 a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb; // BC1 sRGB: already linear here
         albedo *= a;
-        float2 nxy = tNormalMap.Sample(sAniso, tc).xy * 2.0 - 1.0;
+        float2 nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, tuv, tn);
-        float3 arm = tArm.Sample(sAniso, tc).rgb;
+        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
         if (leaves || strands) {
-            if (arm.r < 0.5) discard; // the gaps between the leaves (or strands)
+            // The gaps between the leaves (or strands). Hair: dithered over a
+            // band of coverage (temporal AA blends it), so strand edges and
+            // thin tips go soft instead of a hard cut-out.
+            float cut = strands ? 0.22 + 0.56 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0) : 0.5;
+            if (arm.r < cut) discard;
             texAO = 1.0;
         }
         if (i.mat == MAT_DECAL) {
             // Soft edges: dithered against how much shows (temporal AA smooths it), fading far off.
             float show = arm.r * (1.0 - smoothstep(80.0, 120.0, length(i.rel)));
+            // Filled in (snow tracks): the whole part of u, 0..15 sixteenths (the atlas wraps).
+            show *= 1.0 - saturate(floor(i.uv.x) / 16.0);
             if (show <= hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
             texAO = 1.0;
         }
@@ -1479,6 +1705,81 @@ LitOut LitPS(LitVSOut i)
         mirror *= 1.0 - foam;
         wet = 0.0;
         textured = false;
+    } else if (i.mat == MAT_ICE) {
+        // Ice on the water (winter S5): as the OpenGL shader. Clear "black" ice
+        // with frozen bubbles and white crack planes, mottled white ice, snow
+        // drifted in wind streaks, thawing ice grey and pooled.
+        float snowC = saturate(i.rawColor.r);
+        float whiteC = saturate(i.rawColor.g);
+        float rotC = saturate(i.rawColor.b);
+        float thick = max(i.uv.x, 0.0);
+        float nearF = 1.0 - smoothstep(40.0, 260.0, dist);
+        float2 q = P.xz;
+        float3 clearIce = lerp(float3(0.010, 0.018, 0.022), float3(0.030, 0.052, 0.060), smoothstep(0.015, 0.2, thick));
+        float mott = valueNoise(q * 0.6) * 0.6 + valueNoise(q * 2.9) * 0.4;
+        float3 whiteIce = lerp(float3(0.40, 0.44, 0.46), float3(0.63, 0.67, 0.69), mott);
+        albedo = lerp(clearIce, whiteIce, whiteC);
+        roughness = lerp(0.05, 0.42, whiteC);
+        mirror = lerp(0.55, 0.04, whiteC);
+        f0s = 0.02;
+        if (dist < 35.0) {
+            // Round specks in drifting clusters (the gas came out of the water in streams).
+            float2 bc = floor(q * 14.0);
+            float2 bp = (bc + float2(hash12(bc), hash12(bc + 5.1)) * 0.8 + 0.1) / 14.0;
+            float br = 0.006 + 0.012 * hash12(bc + 9.7);
+            float cluster = smoothstep(0.5, 0.8, valueNoise(q * 0.35) * 0.7 + valueNoise(q * 2.0) * 0.3);
+            float b = (1.0 - smoothstep(br * 0.6, br, length(q - bp))) * step(0.55, hash12(bc + 3.3)) * cluster;
+            albedo = lerp(albedo, float3(0.6, 0.65, 0.67), b * (1.0 - whiteC) * (1.0 - smoothstep(15.0, 35.0, dist)) * 0.85);
+        }
+        // Cracks wander (warped), come and go along their length, and fade into the distance.
+        float2 qw = q + (float2(valueNoise(q * 0.07), valueNoise(q * 0.07 + 31.0)) - 0.5) * 9.0 +
+                  (float2(valueNoise(q * 0.6 + 3.0), valueNoise(q * 0.6 + 17.0)) - 0.5) * 0.8;
+        float c1 = iceCrack(qw, 31.0), c2 = iceCrack(qw + 7.7, 6.5);
+        float crack = (1.0 - smoothstep(0.015, 0.05 + 0.0015 * dist, c1)) * smoothstep(0.3, 0.55, valueNoise(q * 0.05 + 11.0)) *
+                          (1.0 - smoothstep(150.0, 700.0, dist)) +
+                      (1.0 - smoothstep(0.006, 0.02, c2)) * smoothstep(0.45, 0.7, valueNoise(q * 0.2 + 5.0)) * nearF * 0.6;
+        crack = saturate(crack) * (1.0 - 0.7 * whiteC);
+        albedo = lerp(albedo, float3(0.62, 0.68, 0.70), crack * 0.75);
+        roughness = lerp(roughness, 0.3, crack);
+        // Drifts are long along the wind but ragged: warp the field so no two run parallel,
+        // and soften their edges with distance (else they comb into stripes from the air).
+        float2 qs = q + (float2(valueNoise(q * 0.013 + 41.0), valueNoise(q * 0.013 + 87.0)) - 0.5) * 70.0;
+        float streak = valueNoise(float2(qs.x * 0.022, qs.y * 0.07)) * 0.45 + valueNoise(qs * 0.04) * 0.35 +
+                       valueNoise(q * 0.5) * 0.2;
+        float soft = 0.1 + min(0.0008 * dist, 0.3);
+        float snowMask = smoothstep(0.52 - soft, 0.52 + soft, snowC * 0.85 + (streak - 0.5) * 0.75 + 0.18);
+        float glint = step(0.986, hash12(floor(q * 160.0) + floor(dot(V, float3(13.1, 7.7, 3.3)) * 3.0)));
+        float3 snowCol = float3(0.86, 0.88, 0.92) * (0.93 + 0.07 * valueNoise(q * 4.1));
+        albedo = lerp(albedo, snowCol, snowMask);
+        roughness = lerp(roughness, lerp(0.75, 0.2, glint), snowMask);
+        mirror *= 1.0 - snowMask;
+        f0s = lerp(f0s, 0.02 + 0.4 * glint, snowMask);
+        // Wind-packed snow lies in low ripples and drifts across the wind (sastrugi).
+        // Close up only: far off, ripples this small would shimmer into a false sea.
+        float2 sg = (waveGrad(float2(qs.x * 0.06, qs.y * 0.3)) * float2(0.06, 0.3) + waveGrad(q * 0.45) * 0.08) *
+                  (1.0 - smoothstep(30.0, 160.0, dist));
+        N = normalize(lerp(N, float3(0.0, 1.0, 0.0), 0.3 * snowMask) + float3(-sg.x, 0.0, -sg.y) * snowMask * 0.9);
+        albedo *= 1.0 - 0.08 * snowMask * smoothstep(0.0, 0.25, length(sg)); // a touch bluer-grey in the hollows
+        float pool = rotC * smoothstep(0.5, 0.7, valueNoise(q * 0.09) * 0.7 + valueNoise(q * 0.7) * 0.3);
+        albedo *= 1.0 - 0.3 * rotC;
+        albedo = lerp(albedo, float3(0.02, 0.03, 0.035), pool * 0.7);
+        roughness = lerp(roughness, 0.03, pool);
+        mirror = max(mirror, pool * 0.8);
+        wet = max(wet, rotC * 0.6);
+        float kind = i.uv.y;
+        if (kind > 0.5 && kind < 1.5) {
+            float below = saturate((-1.0 - P.y) / max(thick, 0.02));
+            albedo = lerp(float3(0.42, 0.55, 0.55), float3(0.03, 0.07, 0.08), below) * (0.85 + 0.3 * valueNoise(q * 3.0 + P.y * 9.0));
+            roughness = 0.25;
+            mirror = 0.1;
+        } else if (kind > 1.5) {
+            float rim = saturate(i.rawColor.r);
+            albedo = lerp(float3(0.5, 0.55, 0.57), float3(0.8, 0.83, 0.85), rim * 0.6 + 0.3 * valueNoise(q * 5.0));
+            roughness = 0.6;
+            mirror = 0.05;
+        }
+        metal = 0.0;
+        textured = false;
     } else if (i.mat == MAT_TERRAIN) {
         // Grass (or paving), rock and sand, blended per vertex by height (the
         // rock's high points break through the grass first, sand fills the
@@ -1533,8 +1834,15 @@ LitOut LitPS(LitVSOut i)
             gA = lerp(gA, litter, fw);
             gM.g = lerp(gM.g, 0.95, fw);
         }
-        // Rocky ground is mottled by lichen and weather at a scale the photo can't hold.
+        // Rocky ground is mottled by lichen and weather at a scale the photo can't hold,
+        // a far bigger repeat of the rock hides its tiling on the mountainsides,
+        // and steep faces show their bedding as faint level bands.
         rA *= 0.82 + 0.36 * valueNoise(P.xz * 0.045 + P.y * 0.03);
+        if (gIndoorInfo.y > 0.5 && i.layer >= 0) {
+            float3 bigR = tAlbedo.Sample(sAniso, float3(ruv * gLayers[rockL].uvScale * 0.09 + float2(0.37, 0.11), rockL)).rgb;
+            rA *= clamp(luminance(bigR) / max(luminance(rA), 0.02), 0.6, 1.6) * 0.55 + 0.45;
+        }
+        rA *= 1.0 - 0.14 * (1.0 - smoothstep(0.55, 0.85, N.y)) * smoothstep(0.35, 0.9, sin(P.y * 0.55 + valueNoise(P.xz * 0.02) * 6.0) * 0.5 + 0.5);
         float edge = valueNoise(P.xz * 0.15) * 0.3 - 0.15;
         rockW = saturate(rockW + edge * step(0.02, rockW));
         float wS = sandW, wR = rockW * (1.0 - sandW), wG = (1.0 - rockW) * (1.0 - sandW);
@@ -1558,6 +1866,39 @@ LitOut LitPS(LitVSOut i)
         float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
         albedo = lerp(albedo, float3(0.86, 0.88, 0.92), snow);
         roughness = lerp(roughness, 0.5, snow);
+        textured = false;
+    } else if (i.mat == MAT_ROCK) {
+        // Stone: its texture projected from all three directions in the world
+        // (no stretching, no UVs), mottled by weather, lichen-spotted, mossy
+        // where it faces up (params.x = how mossy here), darker at its foot
+        // (vertex colour).
+        float3 bw = pow(abs(N), 4.0);
+        bw /= bw.x + bw.y + bw.z;
+        float3 rA = float3(0.32, 0.31, 0.29), rM = float3(1.0, 0.85, 0.0);
+        float2 rN = float2(0.0, 0.0);
+        bool topFace = abs(N.y) > max(abs(N.x), abs(N.z));
+        float2 ruv = topFace ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
+        if (gIndoorInfo.y > 0.5 && i.layer >= 0) {
+            float3 aX, aY, aZ, mX, mY, mZ;
+            float2 nX, nY, nZ;
+            sampleSet(i.layer, P.zy, aX, nX, mX);
+            sampleSet(i.layer, P.xz, aY, nY, mY);
+            sampleSet(i.layer, P.xy, aZ, nZ, mZ);
+            rA = aX * bw.x + aY * bw.y + aZ * bw.z;
+            rM = mX * bw.x + mY * bw.y + mZ * bw.z;
+            rN = topFace ? nY : (abs(N.x) > abs(N.z) ? nX : nZ);
+        }
+        rA *= 0.8 + 0.4 * valueNoise(P.xz * 0.35 + (P.y * 0.5).xx);
+        float lichen = smoothstep(0.64, 0.72, valueNoise(P.xz * 2.7 + float2(P.y * 1.9, -P.y * 1.3)));
+        rA = lerp(rA, float3(0.46, 0.45, 0.36), lichen * 0.55);
+        float moss = smoothstep(0.35, 0.8, N.y + (valueNoise(P.xz * 0.9 + P.yy) - 0.5) * 0.6) * saturate(drawParams.x);
+        float3 mossA = lerp(float3(0.05, 0.075, 0.025), float3(0.1, 0.12, 0.04), valueNoise(P.xz * 3.1));
+        albedo = i.albedo * lerp(rA, mossA, moss);
+        texAO = lerp(1.0, rM.r, 0.85);
+        roughness = lerp(clamp(rM.g, 0.45, 1.0), 0.95, moss);
+        float3 tn = float3(rN * (1.0 - moss * 0.7), 0.0);
+        tn.z = sqrt(clamp(1.0 - dot(tn.xy, tn.xy), 0.0, 1.0));
+        N = perturbNormal(N, P, ruv, tn);
         textured = false;
     } else if (i.mat == MAT_ASPHALT) {
         float n = valueNoise(P.xz * 0.35);
@@ -1596,7 +1937,7 @@ LitOut LitPS(LitVSOut i)
         // Hair's sheen comes from the strand highlights below, not the sky.
         // Wet hair (rain) goes darker and glossier.
         albedo *= 1.0 - 0.45 * wet;
-        roughness = 0.7;
+        roughness = lerp(0.7, 0.42, wet); // wet hair clumps and shines
         f0s = 0.012;
     } else if (i.mat == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
@@ -1614,6 +1955,59 @@ LitOut LitPS(LitVSOut i)
         albedo *= 0.94 + 0.12 * valueNoise(i.uv * 60.0);
         roughness = textured ? roughness : 0.48 + pores * 0.1;
         f0s = 0.028;
+    } else if (i.mat == MAT_GEM) {
+        // A gemstone: see the GL shader for what uv and the colour mean.
+        gemBody = any(drawParams.rgb > 0.0) ? drawParams.rgb : i.albedo;
+        int optic = int(i.uv.x + 0.5);
+        gemIor = i.uv.y > 1.0 ? i.uv.y : 1.55;
+        gemNf = normalize(cross(ddx(P), ddy(P)));
+        if (dot(gemNf, V) < 0.0) gemNf = -gemNf;
+        float r0 = (gemIor - 1.0) / (gemIor + 1.0);
+        f0s = r0 * r0;
+        metal = 0.0;
+        textured = false;
+        gemClear = optic == 0 ? 1.0 : optic == 1 ? 0.55 : 0.0;
+        albedo = gemBody * (1.0 - gemClear * 0.92);
+        roughness = optic <= 1 ? 0.02 : 0.09;
+        mirror = optic <= 1 ? 1.0 : 0.7;
+        if (optic <= 1) N = gemNf;
+        float3 lp = (P - floor(P / 8.0) * 8.0) * 60.0;
+        if (optic == 2) {
+            albedo *= 0.8 + 0.4 * valueNoise3(lp * 0.7);
+        } else if (optic == 3) {
+            float cell = valueNoise3(lp * 1.3);
+            float hue = frac(cell * 3.0 + dot(V, N) * 1.7 + dot(V, float3(0.3, 0.5, 0.2)));
+            float3 spec = saturate(abs(frac(hue + float3(0.0, 0.333, 0.667)) * 6.0 - 3.0) - 1.0);
+            emissive += spec * smoothstep(0.55, 0.8, valueNoise3(lp * 2.1 + 5.0)) * 0.6;
+            roughness = 0.06;
+        } else if (optic == 4 || optic == 5) {
+            float3 H0 = normalize(L + V);
+            float3 t1 = normalize(cross(N, float3(0.0, 1.0, 0.001)));
+            float3 t2 = cross(N, t1);
+            float3 h = H0 - N * dot(H0, N);
+            float rays = exp(-abs(dot(h, t1)) * 40.0);
+            if (optic == 4)
+                rays += exp(-abs(dot(h, t1 * 0.5 + t2 * 0.866)) * 40.0) + exp(-abs(dot(h, t1 * 0.5 - t2 * 0.866)) * 40.0);
+            emissive += float3(0.95, 0.97, 1.0) * rays * 0.5 * smoothstep(0.0, 0.4, dot(N, H0));
+            albedo = gemBody * 0.7;
+        } else if (optic == 6) {
+            float rim = 1.0 - saturate(dot(N, V));
+            albedo = gemBody * (0.85 + 0.15 * valueNoise3(lp * 0.5));
+            emissive += lerp(float3(1.0, 0.8, 0.85), float3(0.75, 0.95, 0.85), valueNoise3(lp * 0.3)) * rim * rim * 0.12;
+            roughness = 0.2;
+            mirror = 0.4;
+        } else if (optic == 7) {
+            float b = sin(dot(P - floor(P / 8.0) * 8.0, float3(70.0, 23.0, 41.0)) + valueNoise3(lp * 0.25) * 9.0);
+            albedo = gemBody * lerp(0.45, 1.25, b * 0.5 + 0.5);
+        } else if (optic == 8) {
+            float g = step(0.93, gemHash3(floor(lp * 3.0)).x) * pow(saturate(dot(reflect(-V, N), L) * 0.5 + 0.5), 3.0);
+            emissive += float3(1.0, 0.85, 0.6) * g * 2.0;
+        } else if (optic == 9) {
+            float patch = valueNoise3(lp * 0.35);
+            float flash = pow(saturate(dot(N, V)), 4.0) * smoothstep(0.45, 0.7, patch);
+            emissive += lerp(float3(0.1, 0.4, 1.0), float3(1.0, 0.7, 0.15), step(0.6, patch)) * flash * 0.8;
+            albedo = gemBody * 0.5;
+        }
     } else if (i.mat == MAT_EYE) {
         // An eyeball, painted from where the pixel sits on it (uv: across and
         // up, in eyeball radii) under a wet, mirror-smooth cornea that
@@ -1626,6 +2020,12 @@ LitOut LitPS(LitVSOut i)
         f0s = 0.025;
         mirror = 0.6 * occ;
         textured = false;
+    } else if (fur) {
+        // Each hair its own shade, tips catching a little more light than roots.
+        albedo *= furTone * lerp(1.0, 1.1, furH);
+        roughness = 0.62;
+        f0s = 0.035;
+        texAO = furShade;
     } else if (i.mat == MAT_HAIR) {
         float strands = valueNoise(float2(i.uv.x * 900.0, i.uv.y * 40.0));
         albedo *= 0.65 + 0.7 * strands;
@@ -1641,6 +2041,18 @@ LitOut LitPS(LitVSOut i)
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        // Road grime (see the GL twin): uv.y where it collects, draw flags bits 13-15 how dirty.
+        float dirtLevel = (float)(((uint)(max(drawParams.w, 0.0) + 0.5) >> 13) & 7u) / 7.0;
+        if (dirtLevel > 0.0 && i.uv.y > 0.0) {
+            float n = valueNoise3(P * 5.0) * 0.6 + valueNoise3(P * 29.0) * 0.4; // dried splashes, blotchy
+            float dirt = smoothstep(0.25, 0.85, saturate(i.uv.y) * dirtLevel * (0.55 + 0.9 * n));
+            albedo = lerp(albedo, float3(0.2, 0.175, 0.14) * (0.8 + 0.4 * n), dirt * 0.9);
+            roughness = lerp(roughness, 0.82, dirt);
+            metal *= 1.0 - dirt;
+            mirror *= 1.0 - dirt;
+            flake *= 1.0 - dirt;
+        }
+        paintFlake = flake;
         textured = false;
     } else if (i.mat == MAT_BLOOD) {
         // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
@@ -1674,8 +2086,13 @@ LitOut LitPS(LitVSOut i)
             albedo = float3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = float3(1.0, 1.0, 1.0) * ((bits & 4u) ? 5.0 : 0.0);
-        } else {                   // indicator
+        } else if (i.uv.x < 3.5) { // indicator
             albedo = float3(0.8, 0.36, 0.02);
+        } else {                   // a dashboard display: black glass, lit while the ignition is on (flag 4096)
+            emissive = albedo * ((bits & 4096u) ? 2.2 : 0.0);
+            albedo = float3(0.006, 0.007, 0.008);
+            metal = 0.0;
+            roughness = 0.05;
         }
         textured = false;
     }
@@ -1705,17 +2122,25 @@ LitOut LitPS(LitVSOut i)
         mirror = max(mirror, ic * 0.7);
         N = normalize(lerp(N, float3(0.0, 1.0, 0.0), ic));
     }
-    bool snowable = i.noSnow < 0.5 && !pane && !grassDraw &&
+    bool snowable = i.noSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (i.mat == MAT_PLAIN || i.mat == MAT_FACADE || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE ||
          i.mat == MAT_FOLIAGE || i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_TERRAIN || leaves);
-    if (snowable && N.y > 0.25 && (gSnow.y > 0.0005 || P.y > gWinter.w - 120.0) &&
+    // Trees carry their own snow (trees T8): what their boughs caught and
+    // haven't shed yet, worked out per stand of trees from the weather.
+    float treeSnow = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 4096u) != 0u ? floor(max(drawParams.z, 0.0)) * 0.01 : -1.0;
+    // The side of the bough or needle spray we're looking at, from its real
+    // shape (the shading normals of a crown are bent outward for its light):
+    // seen from below, the snow on top is hidden.
+    float3 faceN = normalize(cross(ddx(P), ddy(P)));
+    if (dot(faceN, V) < 0.0) faceN = -faceN;
+    if (snowable && N.y > 0.25 && (gSnow.y > 0.0005 || P.y > gWinter.w - 120.0 || treeSnow > 0.0) &&
         !any(indoorLight(i.rel) > 0.0)) {
         float n1 = valueNoise(P.xz * 0.9), n2 = valueNoise(P.xz * 0.11), n3 = valueNoise(P.xz * 4.3);
         float drift = n2 * 0.6 + n1 * 0.3 + n3 * 0.1;
         // Up the Ironbacks it stays white above the season's snow line.
         float mtn = smoothstep(gWinter.w, gWinter.w + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0);
         float depth = max(gSnow.y, mtn * 0.3);
-        float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * smoothstep(0.5, 0.85, N.y);
+        float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * (i.mat == MAT_TERRAIN ? smoothstep(0.3, 0.65, N.y) : smoothstep(0.5, 0.85, N.y)); // 30 cm holds on slopes to ~45-50 deg
         bool road = i.mat == MAT_ASPHALT;
         // Pavements at street level get shovelled, salted and trodden: a wandering
         // bare strip, grey trampled snow either side, white only along the edges.
@@ -1730,7 +2155,12 @@ LitOut LitPS(LitVSOut i)
         if (road) snowCol = lerp(float3(0.5, 0.49, 0.48), snowCol, 0.45); // packed and tyre-grey
         // Trees: snow sits on the tops of the boughs, the dark needles and
         // leaves show beneath (the trees' own snow-laden look comes with them).
-        if (leaves || i.mat == MAT_FOLIAGE) cover *= 0.55 * smoothstep(0.6, 0.9, N.y);
+        if (treeSnow >= 0.0) {
+            // Clumps on the upper side of every bough and twig, the dark
+            // needles showing beneath and between; more of it the fuller they are.
+            float clump = valueNoise(P.xz * 1.9 + float2(P.y * 1.3, -P.y * 0.7)) * 0.65 + n3 * 0.35;
+            cover = smoothstep(clump - 0.08, clump + 0.08, treeSnow * 0.8) * smoothstep(0.15, 0.6, faceN.y) * smoothstep(0.0, 0.4, N.y);
+        } else if (leaves || i.mat == MAT_FOLIAGE) cover *= 0.55 * smoothstep(0.6, 0.9, N.y);
         if (road) cover *= 0.85;
         // Fresh snow glitters: single ice crystals catch the light as you move.
         float glint = fresh * step(0.985, hash12(floor(P.xz * 180.0) + floor(dot(V, float3(13.1, 7.7, 3.3)) * 3.0)));
@@ -1743,19 +2173,48 @@ LitOut LitPS(LitVSOut i)
         texAO = lerp(texAO, 1.0, cover * 0.5);
         wet *= 1.0 - cover;
     }
+    // Winter S6: people out in falling snow wear a dusting of it on their
+    // shoulders, hats and sleeves (stuck to the cloth, not the world, so it
+    // walks with them); they shake off what builds up, so it follows the
+    // snowfall now rather than piling up.
+    if (i.noSnow > 0.5 && i.mat == MAT_PLAIN && !pane && gSnow.x > 0.03 && gSnow.w > 0.3 && N.y > 0.3 &&
+        !any(indoorLight(i.rel) > 0.0)) {
+        float fall = smoothstep(0.03, 1.2, gSnow.x) * smoothstep(0.3, 0.8, gSnow.w);
+        float flakes = valueNoise(i.uv * 90.0) * 0.6 + valueNoise(i.uv * 23.0) * 0.4;
+        float dust = smoothstep(0.35, 0.85, N.y) * smoothstep(0.75 - 0.45 * fall, 0.95 - 0.3 * fall, flakes) * fall;
+        albedo = lerp(albedo, float3(0.86, 0.88, 0.92), dust);
+        roughness = lerp(roughness, 0.7, dust);
+        mirror *= 1.0 - dust;
+        wet *= 1.0 - dust;
+    }
     // Wild grass sinks into deep snow.
     if (grassDraw && gSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, gSnow.y)) discard;
     // While it rains, drops ring the water lying on flat ground (strongest in puddles).
-    if (gWind.z > 0.0 && !wall && N.y > 0.7 && wet > 0.0) {
+    if (gWind.z > 0.0 && !wall && N.y > 0.7 && wet > 0.0 && !ownWet) {
         float2 rg = rainRipples(P.xz, gTime) * gWind.z * wet * (1.0 - smoothstep(10.0, 25.0, dist));
         N = normalize(N + float3(rg.x, 0.0, rg.y) * (0.04 + 0.3 * mirror));
     }
     // Wet surfaces are darker (water fills the pores) and much smoother.
     // Wet plants and soil drink the water: a little darker, a soft sheen, no mirror.
     bool plant = i.mat == MAT_FOLIAGE || leaves || i.mat == MAT_TERRAIN;
-    albedo *= lerp(1.0, plant ? 0.82 : 0.55, wet);
-    roughness = lerp(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
-    mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
+    if (ownWet) {
+        // On people: wet skin darkens a touch under a thin bright film; wet
+        // cloth drinks the water and goes much darker, with only a soft sheen
+        // (water fills the weave); hair is handled above; blood keeps its own.
+        if (skinLit) {
+            albedo *= lerp(1.0, 0.86, wet);
+            roughness = lerp(roughness, min(roughness, 0.17), wet);
+        } else if (!strands && i.mat != MAT_EYE && i.mat != MAT_BLOOD) {
+            // (bright cotton darkens most: wet, it lets light into the weave and out the far side)
+            float bright = dot(albedo, float3(0.333, 0.333, 0.333));
+            albedo *= lerp(1.0, lerp(0.5, 0.36, clamp(bright * 1.5, 0.0, 1.0)), wet);
+            roughness = lerp(roughness, min(roughness, 0.36), wet);
+        }
+    } else {
+        albedo *= lerp(1.0, plant ? 0.82 : 0.55, wet);
+        roughness = lerp(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
+        mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
+    }
 
     float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     float contact = groundOcclusion(i.rel, N);
@@ -1806,6 +2265,7 @@ LitOut LitPS(LitVSOut i)
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
         float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact;
+        gemSun = shadow;
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
         float3 H = normalize(L + V);
@@ -1813,7 +2273,7 @@ LitOut LitPS(LitVSOut i)
         float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
         float3 radiance = gSunColor * gSunIntensity * PI;
         float3 diffuse = diffuseColor / PI * (1.0 - F);
-        if (i.mat == MAT_SKIN) {
+        if (skinLit) {
             // Subsurface scattering: light enters the skin and comes out a
             // little further on, red travelling furthest (blood), so the
             // shadow line is soft and warm and the fine bumps soften in red.
@@ -1833,7 +2293,17 @@ LitOut LitPS(LitVSOut i)
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         float3 spec = D_GGX(NdotH, min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
-        if (i.mat == MAT_SKIN) {
+        if (i.mat == MAT_PAINT && paintFlake > 0.0) {
+            // Metallic flake glints (see the GL twin).
+            float3 cell = floor(P * 1500.0);
+            float3 tilt = float3(hash12(cell.xy + cell.z * 0.37), hash12(cell.yz + 11.3), hash12(cell.zx + 5.1)) - 0.5;
+            float3 fn = normalize(N + tilt * 0.7);
+            float fade = saturate(1.0 - dist / 14.0);
+            float g = pow(saturate(dot(fn, H)), 900.0) * step(0.5, hash12(cell.xz * 1.7 + cell.y));
+            float3 fc = lerp(float3(1.0, 1.0, 1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02), 0.55);
+            spec += fc * (g * 0.7 * paintFlake * fade * saturate(NdotLraw));
+        }
+        if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
             spec = (D_GGX(NdotH, a1 + 0.0016) * V_SmithGGX(NdotV, saturate(NdotLraw), a1) * 0.55 +
@@ -1855,11 +2325,31 @@ LitOut LitPS(LitVSOut i)
             NdotL = 1.0;
             spec = (0.085 * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * saturate(NdotLraw * 0.8 + 0.25); // silky
         }
+        if (fur) {
+            // Fur: light wraps round and scatters through the coat (soft terminator,
+            // a fuzzy glow at the rim), with a dull sheen running across the hairs,
+            // which stand a little off the skin (Kajiya-Kay on the tilted strand).
+            // The hair's direction: down the coat as it hangs (the smooth normal's own slope,
+            // so the sheen flows across the body instead of banding with its triangles).
+            float3 T = float3(0.0, -1.0, 0.0) - N * (-N.y);
+            T = dot(T, T) > 1e-6 ? normalize(T) : normalize(strandT - N * dot(strandT, N) + float3(1e-4, 0.0, 0.0));
+            T = normalize(T + N * (0.35 + 0.5 * furH));
+            float wrap = saturate((NdotLraw + 0.55) / 1.55);
+            float t1 = dot(T, H);
+            float t2 = dot(normalize(T + N * 0.3), H);
+            float s1 = pow(sqrt(max(1.0 - t1 * t1, 0.0)), 60.0);
+            float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 12.0);
+            float3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
+            float rim = pow(1.0 - saturate(dot(N, V)), 3.0) * 0.35;
+            diffuse = diffuseColor / PI * (wrap + rim * saturate(NdotLraw + 0.4));
+            NdotL = 1.0;
+            spec = (0.04 * s1 + tint * 0.06 * s2) * (1.0 + 1.2 * wet) * saturate(NdotLraw * 0.8 + 0.25) * furShade;
+        }
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         // Skin's creases stay warm (light bounces around inside them: red survives).
-        float3 ao3 = i.mat == MAT_SKIN ? pow(float3(ao, ao, ao) + 1e-4, float3(0.5, 0.85, 1.0)) : float3(ao, ao, ao);
+        float3 ao3 = skinLit ? pow(float3(ao, ao, ao) + 1e-4, float3(0.5, 0.85, 1.0)) : float3(ao, ao, ao);
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
         color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
@@ -1897,6 +2387,15 @@ LitOut LitPS(LitVSOut i)
     } else {
         color *= 1.0 - reflectWeight;
         ambientPart *= 1.0 - reflectWeight;
+    }
+
+    // Gems: the light the stone sends back out of its body (fire and brilliance).
+    if (i.mat == MAT_GEM && gemClear > 0.0) {
+        float3 keyDir = indoors ? normalize(float3(0.15, 1.0, 0.1)) : L;
+        float3 lit = indoors ? roomLight * 1.4 : gSunColor * gSunIntensity * PI * 0.12 * gemSun + gSkyZenith * gAmbientIntensity * 0.6;
+        float3 fire = gemFire(gemNf, V, gemIor, keyDir, floor(gemNf * 23.0) + floor((P - floor(P / 64.0) * 64.0) * 7.0));
+        float3 tint = lerp(float3(1.0, 1.0, 1.0), gemBody / max(max(gemBody.r, max(gemBody.g, gemBody.b)), 0.02), 0.85);
+        color += fire * tint * lit * gemClear * 0.35 * (1.0 - fresnelSchlick3(f0, NdotV).r);
     }
 
     bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;
@@ -2270,7 +2769,9 @@ float dofCoc(float depth, float2 uv)
 float4 DofPS(FullscreenOut i) : SV_Target
 {
     int3 px = int3(i.pos.xy, 0);
-    float depthC = tSrc1.Load(px).r;
+    // Depth by UV, not pixel: after DLSS this pass runs at the window's size
+    // while depth stays at the render size.
+    float depthC = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
     float centreCoc = dofCoc(depthC, i.uv);
     float3 sum = tSrc0.Load(px).rgb;
     float total = 1.0;
@@ -2297,10 +2798,12 @@ float4 DofPS(FullscreenOut i) : SV_Target
 // motion covers it (a cheap form of McGuire et al. 2012), with nearer
 // surfaces winning. t0 = HDR scene, t1 = depth, t2 = motion (uv per frame;
 // zero on the sky, which follows the camera's turn instead).
-float2 motionAt(int3 px, float2 uv, float depth)
+// (By UV, not pixel: after DLSS this runs at the window's size, depth and
+// motion stay at the render size.)
+float2 motionAt(float2 uv, float depth)
 {
     if (depth > 0.0)
-        return tSrc2.Load(px).rg;
+        return tSrc2.SampleLevel(sPoint, uv, 0).rg;
     float4 prev = mul(gPrevViewProj, float4(normalize(relFromDepth(uv, 1.0)), 0.0));
     float4 cur = mul(gViewProjNoJitter, float4(normalize(relFromDepth(uv, 1.0)), 0.0));
     return (cur.xy / cur.w - prev.xy / prev.w) * float2(0.5, -0.5);
@@ -2309,8 +2812,8 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
 {
     int3 px = int3(i.pos.xy, 0);
     float3 centre = tSrc0.Load(px).rgb;
-    float depthC = tSrc1.Load(px).r;
-    float2 v = motionAt(px, i.uv, depthC) * gScreenSize * gCamera.x; // pixels the shutter sees
+    float depthC = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
+    float2 v = motionAt(i.uv, depthC) * gScreenSize * gCamera.x; // pixels the shutter sees
     float len = length(v);
     if (len < 0.5 || gCamera.z < 0.5)
         return float4(centre, 1.0);
@@ -2324,9 +2827,8 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
     [unroll] for (int k = 0; k < 12; ++k) {
         float t = ((k + 0.5 + jitter) / 12.0) - 0.5; // -0.5 .. 0.5 along the motion
         float2 uv = i.uv + v * t * gInvScreenSize;
-        int3 sp = int3(uv * gScreenSize, 0);
-        float depthS = tSrc1.Load(sp).r;
-        float lenS = length(motionAt(sp, uv, depthS) * gScreenSize * gCamera.x);
+        float depthS = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        float lenS = length(motionAt(uv, depthS) * gScreenSize * gCamera.x);
         float d = abs(t) * len;
         float front = saturate((depthS - depthC) * 4000.0 + 0.5); // reversed Z: bigger = nearer
         float w = front * saturate(1.0 - d / max(lenS, 1e-3) + 0.5) + (1.0 - front) * saturate(1.0 - d / len + 0.5);
@@ -2334,6 +2836,23 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
         total += w;
     }
     return float4(sum / total, 1.0);
+}
+
+// DLSS's motion vectors (Streamline.h): for every pixel, where it was last
+// frame minus where it is now, in UV units (y down), the sky's included
+// (from the camera's turn; the scene pass leaves it at zero). Render size.
+// t1 = depth, t2 = motion.
+float4 DlssMotionPS(FullscreenOut i) : SV_Target
+{
+    float depth = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
+    return float4(-motionAt(i.uv, depth), 0.0, 1.0);
+}
+
+// A plain bilinear stretch of t0 over this target: DLSS's stand-in when it
+// is emulated (REDLINE_DLSS_EMULATE, CI) or has just failed.
+float4 StretchPS(FullscreenOut i) : SV_Target
+{
+    return float4(tSrc0.SampleLevel(sLinear, i.uv, 0).rgb, 1.0);
 }
 
 // Auto exposure, 1: the brightness of 32 x 16 patches of the screen, each
@@ -2690,6 +3209,7 @@ cbuffer OverlayConstants : register(b1)
     float4 oScreen; // x: 2 / width, y: 2 / height
 };
 Texture2D tOverlay : register(t0);
+Texture2D tPictures : register(t1); // full-colour pictures (uv.x >= 2): the phone's photos
 SamplerState sOverlay : register(s0);
 
 struct OverlayOut
@@ -2710,7 +3230,24 @@ OverlayOut OverlayVS(float2 pos : POSITION, float2 uv : TEXCOORD, float4 color :
 
 float4 OverlayPS(OverlayOut i) : SV_Target
 {
+    if (i.uv.x >= 2.0)
+        return float4(tPictures.Sample(sOverlay, float2(i.uv.x - 2.0, i.uv.y)).rgb * i.color.rgb, i.color.a);
     return i.color * tOverlay.Sample(sOverlay, i.uv).r;
+}
+
+// Frame Generation: the HUD as usual, plus its opacity on a second target
+// (NVIDIA's "UI alpha": 0 where there is no HUD), blended the same way.
+struct OverlayTargets
+{
+    float4 color : SV_Target0;
+    float4 alpha : SV_Target1;
+};
+OverlayTargets OverlayUiPS(OverlayOut i)
+{
+    OverlayTargets o;
+    o.color = OverlayPS(i);
+    o.alpha = o.color.aaaa;
+    return o;
 }
 )HLSL";
 
@@ -2764,6 +3301,232 @@ float4 RtaoPS(FullscreenOut i) : SV_Target
     float ao = pow(saturate(1.0 - occlusion / kRays), 1.3);
     ao = lerp(ao, 1.0, smoothstep(90.0, 140.0, viewDist));
     return float4(ao, ao, ao, 1.0);
+}
+)HLSL";
+
+// Virtual geometry G2: cluster culling on the graphics card, with two-pass
+// occlusion against a depth pyramid (Hi-Z). Compute shaders, after kCommon.
+//
+//   CullEarlyCS  one thread per cluster of one mesh: off screen? facing away?
+//                hidden in LAST frame's depth pyramid? Kept clusters become
+//                indirect draws (pass 1); the hidden ones are listed for a retest.
+//   HizFirstCS   this frame's depth (after pass 1) -> pyramid level 0 (half size)
+//   HizDownCS    level L-1 -> level L, down to 1x1
+//   CullLateCS   the listed clusters, against THIS frame's pyramid: the ones
+//                that do show after all (newly uncovered) are drawn (pass 2).
+//   CullClearCS  zeroes the counters at the start of a frame.
+//
+// The pyramid keeps the FARTHEST depth under each texel (reversed-Z: the
+// smallest value), so a cluster is hidden when its nearest point is farther
+// than everything drawn over its whole screen rectangle. Every depth pixel
+// belongs to exactly one texel of each level (sizes round up), so the test
+// never hides what shows. Pass 1 only guesses; pass 2 makes it exact: a
+// wrong guess costs a second draw, never a missing piece.
+constexpr const char* kCull = R"HLSL(
+struct ClusterGpu // redline::Cluster
+{
+    float3 center; float radius;
+    float3 coneAxis; float coneCutoff;
+    uint firstIndex; uint indexCount;
+};
+StructuredBuffer<ClusterGpu> gClusters : register(t20); // root SRV: this mesh's clusters
+RWByteAddressBuffer gArgs : register(u0);     // indirect draws, 5 uints each (D3D12_DRAW_INDEXED_ARGUMENTS)
+RWByteAddressBuffer gCounters : register(u1); // stats, then per mesh: pass 1 draws, pass 2 draws, retests
+RWByteAddressBuffer gRetest : register(u2);   // clusters hidden in pass 1, per mesh
+RWStructuredBuffer<float> gHiz : register(u3); // the depth pyramid, level after level
+cbuffer CullConstants : register(b2)
+{
+    uint4 gC[5];
+};
+
+// Counter slots (D3D12Renderer::kCullStatSlots = 16 first).
+static const uint STAT_TESTED = 0, STAT_OFFSCREEN = 1, STAT_BACKFACE = 2, STAT_RETEST = 3,
+                  STAT_EARLY = 4, STAT_LATE = 5, STAT_OCCLUDED = 6, STAT_TRIANGLES = 7;
+static const uint kStatSlots = 16;
+
+void bump(uint slot, uint by)
+{
+    uint ignored;
+    gCounters.InterlockedAdd(slot * 4u, by, ignored);
+}
+
+// Where level `level` of the pyramid starts in gHiz, and its size.
+void hizLevel(uint2 depthSize, uint level, out uint offset, out uint2 size)
+{
+    offset = 0u;
+    size = (depthSize + 1u) / 2u;
+    for (uint l = 0u; l < level; ++l) {
+        if (size.x == 1u && size.y == 1u)
+            break; // the top: 1x1 covers it all
+        offset += size.x * size.y;
+        size = (size + 1u) / 2u;
+    }
+}
+
+// Is a camera-relative box hidden in the pyramid, seen through viewProj?
+bool hiddenInPyramid(float3 lo, float3 hi, float4x4 viewProj, uint2 depthSize)
+{
+    float2 pmin = float2(1e30, 1e30), pmax = float2(-1e30, -1e30);
+    float nearest = 0.0;
+    [unroll] for (uint k = 0u; k < 8u; ++k) {
+        float3 p = float3((k & 1u) ? hi.x : lo.x, (k & 2u) ? hi.y : lo.y, (k & 4u) ? hi.z : lo.z);
+        float4 c = mul(viewProj, float4(p, 1.0));
+        if (c.w <= 1e-4)
+            return false; // reaches behind the camera: can't tell, so it shows
+        float3 n = c.xyz / c.w;
+        float2 px = float2(n.x * 0.5 + 0.5, 0.5 - n.y * 0.5) * float2(depthSize);
+        pmin = min(pmin, px);
+        pmax = max(pmax, px);
+        nearest = max(nearest, n.z); // reversed-Z: nearer = larger
+    }
+    if (nearest >= 1.0)
+        return false;
+    // One pixel of slack: the depth was drawn with temporal AA's sub-pixel jitter.
+    int2 a = int2(floor(pmin)) - 1, b = int2(floor(pmax)) + 1;
+    if (b.x < 0 || b.y < 0 || a.x >= int(depthSize.x) || a.y >= int(depthSize.y))
+        return false; // off screen (the frustum test decides those)
+    uint2 ua = uint2(max(a, int2(0, 0)));
+    uint2 ub = min(uint2(b), depthSize - 1u);
+    // The level where the rectangle spans at most 2x2 texels.
+    uint level = 0u;
+    [loop] while (level < 15u && (((ub.x >> (level + 1u)) - (ua.x >> (level + 1u))) > 1u ||
+                                  ((ub.y >> (level + 1u)) - (ua.y >> (level + 1u))) > 1u))
+        ++level;
+    uint offset;
+    uint2 size;
+    hizLevel(depthSize, level, offset, size);
+    uint2 t0 = min(ua >> (level + 1u), size - 1u);
+    uint2 t1 = min(ub >> (level + 1u), size - 1u);
+    float farthest = 1.0;
+    [unroll] for (uint y = 0u; y < 2u; ++y)
+        [unroll] for (uint x = 0u; x < 2u; ++x) {
+            uint2 t = min(t0 + uint2(x, y), t1);
+            farthest = min(farthest, gHiz[offset + t.y * size.x + t.x]);
+        }
+    return nearest < farthest;
+}
+
+struct PlacedCluster
+{
+    float3 center; // camera-relative
+    float radius;
+    ClusterGpu c;
+};
+
+PlacedCluster placeCluster(uint index)
+{
+    PlacedCluster p;
+    p.c = gClusters[index];
+    float4 r0 = asfloat(gC[0]), r1 = asfloat(gC[1]), r2 = asfloat(gC[2]);
+    p.center = float3(dot(r0.xyz, p.c.center), dot(r1.xyz, p.c.center), dot(r2.xyz, p.c.center)) + float3(r0.w, r1.w, r2.w);
+    p.radius = p.c.radius * asfloat(gC[4].w);
+    return p;
+}
+
+bool hidden(PlacedCluster p, float4x4 viewProj)
+{
+    uint2 depthSize = uint2(gC[4].z & 0xFFFFu, gC[4].z >> 16);
+    return hiddenInPyramid(p.center - p.radius, p.center + p.radius, viewProj, depthSize);
+}
+
+void emitDraw(PlacedCluster p, uint countSlot)
+{
+    uint slot;
+    gCounters.InterlockedAdd(countSlot * 4u, 1u, slot);
+    uint at = (gC[3].y + slot) * 20u;
+    gArgs.Store4(at, uint4(p.c.indexCount, 1u, p.c.firstIndex, 0u));
+    gArgs.Store(at + 16u, gC[3].w); // StartInstanceLocation: this copy's instance record
+    bump(STAT_TRIANGLES, p.c.indexCount / 3u);
+}
+
+[numthreads(64, 1, 1)]
+void CullEarlyCS(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= gC[3].x)
+        return;
+    PlacedCluster p = placeCluster(id.x);
+    bump(STAT_TESTED, 1u);
+    // Off screen: outside a side of the (unjittered) view, or behind the near plane.
+    float4x4 m = gViewProjNoJitter;
+    float4 planes[5] = {m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1], m[3] - m[2]};
+    [unroll] for (uint k = 0u; k < 5u; ++k) {
+        float4 pl = planes[k];
+        if (dot(pl.xyz, p.center) + pl.w < -p.radius * length(pl.xyz)) {
+            bump(STAT_OFFSCREEN, 1u);
+            return;
+        }
+    }
+    // Facing away: every triangle's back is to the camera (the camera is at 0).
+    if ((gC[4].x & 2u) != 0u && p.c.coneCutoff < 1.0) {
+        float4 r0 = asfloat(gC[0]), r1 = asfloat(gC[1]), r2 = asfloat(gC[2]);
+        float3 axis = float3(dot(r0.xyz, p.c.coneAxis), dot(r1.xyz, p.c.coneAxis), dot(r2.xyz, p.c.coneAxis));
+        axis /= max(length(axis), 1e-6);
+        if (dot(p.center, axis) >= p.c.coneCutoff * length(p.center) + p.radius) {
+            bump(STAT_BACKFACE, 1u);
+            return;
+        }
+    }
+    // Hidden last frame: try again after pass 1 has drawn (CullLateCS).
+    if ((gC[4].x & 1u) != 0u && hidden(p, gPrevViewProj)) {
+        uint slot;
+        gCounters.InterlockedAdd((kStatSlots + 2u * gC[4].y + gC[3].z) * 4u, 1u, slot);
+        gRetest.Store((gC[3].y + slot) * 4u, id.x);
+        bump(STAT_RETEST, 1u);
+        return;
+    }
+    emitDraw(p, kStatSlots + gC[3].z);
+    bump(STAT_EARLY, 1u);
+}
+
+[numthreads(64, 1, 1)]
+void CullLateCS(uint3 id : SV_DispatchThreadID)
+{
+    uint count = gCounters.Load((kStatSlots + 2u * gC[4].y + gC[3].z) * 4u);
+    if (id.x >= count)
+        return;
+    PlacedCluster p = placeCluster(gRetest.Load((gC[3].y + id.x) * 4u));
+    if (hidden(p, gViewProjNoJitter)) {
+        bump(STAT_OCCLUDED, 1u);
+        return;
+    }
+    emitDraw(p, kStatSlots + gC[4].y + gC[3].z);
+    bump(STAT_LATE, 1u);
+}
+
+// gC[0] = (source width, height, source offset (levels after the first), destination offset)
+[numthreads(8, 8, 1)]
+void HizFirstCS(uint3 id : SV_DispatchThreadID)
+{
+    uint2 src = gC[0].xy;
+    uint2 dst = (src + 1u) / 2u;
+    if (id.x >= dst.x || id.y >= dst.y)
+        return;
+    uint2 a = id.xy * 2u, b = min(a + 1u, src - 1u);
+    float d = min(min(tSrc1.Load(int3(a, 0)).r, tSrc1.Load(int3(b.x, a.y, 0)).r),
+                  min(tSrc1.Load(int3(a.x, b.y, 0)).r, tSrc1.Load(int3(b, 0)).r));
+    gHiz[gC[0].w + id.y * dst.x + id.x] = d;
+}
+
+[numthreads(8, 8, 1)]
+void HizDownCS(uint3 id : SV_DispatchThreadID)
+{
+    uint2 src = gC[0].xy;
+    uint2 dst = (src + 1u) / 2u;
+    if (id.x >= dst.x || id.y >= dst.y)
+        return;
+    uint2 a = id.xy * 2u, b = min(a + 1u, src - 1u);
+    uint s = gC[0].z;
+    float d = min(min(gHiz[s + a.y * src.x + a.x], gHiz[s + a.y * src.x + b.x]),
+                  min(gHiz[s + b.y * src.x + a.x], gHiz[s + b.y * src.x + b.x]));
+    gHiz[gC[0].w + id.y * dst.x + id.x] = d;
+}
+
+// gC[0].x = how many counters
+[numthreads(64, 1, 1)]
+void CullClearCS(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x < gC[0].x)
+        gCounters.Store(id.x * 4u, 0u);
 }
 )HLSL";
 

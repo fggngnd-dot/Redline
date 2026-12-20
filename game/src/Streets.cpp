@@ -33,7 +33,7 @@ float cyclePhase(const World& w, int lx, int lz, float time)
 {
     // Each junction starts its cycle at its own time (staggered along the
     // avenues a little, like a "green wave").
-    const float offset = float(hashOf(w.settings().seed, 515, lx, lz) % 1000) / 1000.0f * kCycle;
+    const float offset = float(hashOf(w.settings().seed, 515, legacyBlock(lx), legacyBlock(lz)) % 1000) / 1000.0f * kCycle;
     const float t = std::fmod(time + offset, kCycle);
     return t < 0.0f ? t + kCycle : t;
 }
@@ -49,6 +49,13 @@ RoadKind roadFrom(const World& w, int lx, int lz, Heading h)
 {
     if (w.intersectionKind(lx, lz) == RoadKind::None)
         return RoadKind::None;
+    // A span lying across the street closes it (destruction/Spans.h): nobody drives into the wreck.
+    if (w.anySpansDown()) {
+        const bool closed = h == Heading::PosX ? w.closedX(lx, lz) : h == Heading::NegX ? w.closedX(lx - 1, lz)
+                          : h == Heading::PosZ ? w.closedZ(lx, lz) : w.closedZ(lx, lz - 1);
+        if (closed)
+            return RoadKind::None;
+    }
     switch (h) {
     case Heading::PosX: return w.roadX(lx, lz);
     case Heading::NegX: return w.roadX(lx - 1, lz);
@@ -59,10 +66,11 @@ RoadKind roadFrom(const World& w, int lx, int lz, Heading h)
 
 int armCount(const World& w, int lx, int lz)
 {
-    int n = 0;
-    for (Heading h : {Heading::PosX, Heading::NegX, Heading::PosZ, Heading::NegZ})
-        n += roadFrom(w, lx, lz, h) != RoadKind::None;
-    return n;
+    // (Closures don't count: the lights stay what they were while a wreck blocks one arm.)
+    if (w.intersectionKind(lx, lz) == RoadKind::None)
+        return 0;
+    return int(w.roadX(lx, lz) != RoadKind::None) + int(w.roadX(lx - 1, lz) != RoadKind::None) +
+           int(w.roadZ(lx, lz) != RoadKind::None) + int(w.roadZ(lx, lz - 1) != RoadKind::None);
 }
 
 float laneOffset(const World& w) { return w.settings().laneWidth * 0.5f; }

@@ -88,6 +88,28 @@ float polygonDistance(const std::vector<glm::vec2>& poly, glm::vec2 p)
     return shytown::pointInPolygon(poly, p) ? -best : best;
 }
 
+// A smooth curve through every point of a polyline (centripetal-ish
+// Catmull-Rom, `per` pieces a segment): passes through the originals, so
+// anything placed on a corner stays on the line.
+std::vector<glm::vec2> curveThrough(const std::vector<glm::vec2>& pts, int per)
+{
+    if (pts.size() < 3)
+        return pts;
+    std::vector<glm::vec2> out;
+    for (size_t i = 0; i + 1 < pts.size(); ++i) {
+        const glm::vec2 p0 = i > 0 ? pts[i - 1] : pts[i] * 2.0f - pts[i + 1];
+        const glm::vec2 p1 = pts[i], p2 = pts[i + 1];
+        const glm::vec2 p3 = i + 2 < pts.size() ? pts[i + 2] : pts[i + 1] * 2.0f - pts[i];
+        for (int k = 0; k < per; ++k) {
+            const float t = float(k) / float(per), t2 = t * t, t3 = t2 * t;
+            out.push_back(0.5f * (2.0f * p1 + (p2 - p0) * t + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 +
+                                  (3.0f * p1 - p0 - 3.0f * p2 + p3) * t3));
+        }
+    }
+    out.push_back(pts.back());
+    return out;
+}
+
 float smooth(float e0, float e1, float x)
 {
     const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
@@ -103,12 +125,21 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
 
     // Lake Kaskaw: the city's shore from the map draft, then round the far
     // side and up through the Kaskaw Narrows to the open sea in the north.
-    m_lake = {{1050, -7800}, {1000, -6400}, {1150, -5600}, {900, -4500}};
+    // (Points drawn for the 15 km world are grown north and south: shytown::growState.)
+    const auto grow = [](std::vector<glm::vec2> v) {
+        for (glm::vec2& p : v)
+            p = shytown::growState(p);
+        return v;
+    };
+    m_lake = grow({{1050, -7800}, {1000, -6400}, {1150, -5600}, {900, -4500}});
+    m_lake.front().y = origin.y - 400.0f; // the Narrows run out to the open sea
     for (const glm::vec2& s : shytown::lakeShore())
         m_lake.push_back(city(s.x, s.y));
-    const std::vector<glm::vec2> farSide = {{3000, 2620}, {3800, 2880}, {4600, 2500}, {5100, 1500}, {5300, -500},
+    std::vector<glm::vec2> farSide = {{3000, 2620}, {3800, 2880}, {4600, 2500}, {5100, 1500}, {5300, -500},
                                             {5100, -2600}, {4400, -4300}, {3200, -5200}, {2000, -5700},
                                             {1750, -6400}, {1700, -7800}};
+    farSide = grow(farSide);
+    farSide.back().y = origin.y - 400.0f;
     m_lake.insert(m_lake.end(), farSide.begin(), farSide.end());
     // The museum campus: made land reaching out into the lake.
     m_peninsula = {city(800, 699), city(853, 699), city(855, 743), city(800, 746)};
@@ -123,20 +154,63 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
         river.walled = &r != &shytown::rivers().back();
         m_rivers.push_back(river);
     }
-    m_rivers.push_back({{m_rivers[1].points.back(), {-650, -4700}, {-400, -5600}, {-700, -6500}, {-650, -7800}}, 24.0f, false});
-    m_rivers.push_back({{m_rivers[2].points.back(), {-3400, 2300}, {-3900, 3400}, {-3600, 4600}, {-4200, 5800}, {-4300, 7800}},
+    m_rivers.push_back({grow({m_rivers[1].points.back(), {-650, -4700}, {-400, -5600}, {-700, -6500}, {-650, -7800}}), 24.0f, false});
+    m_rivers.back().points.front() = m_rivers[1].points.back();
+    m_rivers.push_back({grow({m_rivers[2].points.back(), {-3400, 2300}, {-3900, 3400}, {-3600, 4600}, {-4200, 5800}, {-4300, 7800}}),
                         24.0f, false});
-    m_rivers.push_back({{m_rivers[3].points.back(), {200, 4300}, {500, 5500}, {300, 6600}, {400, 7800}}, 26.0f, false});
+    m_rivers.back().points.front() = m_rivers[2].points.back();
+    m_rivers.push_back({grow({m_rivers[3].points.back(), {200, 4300}, {500, 5500}, {300, 6600}, {400, 7800}}), 26.0f, false});
+    m_rivers.back().points.front() = m_rivers[3].points.back();
     // The Cedar River's delta at Confluence Point: two side channels split
     // off above the mouth and wander out through the toe's sand.
-    m_rivers.push_back({{{320, 6250}, {120, 6520}, {-120, 6780}, {-260, 7100}, {-300, 7600}}, 13.0f, false});
-    m_rivers.push_back({{{360, 6380}, {560, 6600}, {700, 6820}, {860, 7300}}, 11.0f, false});
+    m_rivers.push_back({grow({{320, 6250}, {120, 6520}, {-120, 6780}, {-260, 7100}, {-300, 7600}}), 13.0f, false});
+    m_rivers.push_back({grow({{360, 6380}, {560, 6600}, {700, 6820}, {860, 7300}}), 11.0f, false});
+    // Out in the country the rivers bend: a smooth course through every
+    // drawn point (no straight runs and sharp elbows), with small meanders.
+    for (size_t i = shytown::rivers().size(); i < m_rivers.size(); ++i) {
+        std::vector<glm::vec2> c = curveThrough(m_rivers[i].points, 10);
+        for (size_t k = 1; k + 1 < c.size(); ++k) {
+            const glm::vec2 along = glm::normalize(c[k + 1] - c[k - 1]);
+            const float ends = std::min(smooth(0.0f, 6.0f, float(k)), smooth(0.0f, 6.0f, float(c.size() - 1 - k)));
+            const float bend = (fbm(c[k] / 520.0f, uint32_t(seed) + 71u + uint32_t(i), 2) - 0.5f) * 2.0f * 70.0f * ends;
+            c[k] += glm::vec2(-along.y, along.x) * bend;
+        }
+        m_rivers[i].points = std::move(c);
+    }
 
     // The coast and the islands (IslandShape.cpp), baked to a grid.
     bakeShape();
 
     // The Ironback Mountains: a spine down the west of the island.
-    m_ridge = {{-4500, -4900}, {-4950, -2900}, {-4700, -300}, {-4500, 2000}, {-3700, 3900}};
+    m_ridge = grow({{-4500, -4900}, {-4950, -2900}, {-4700, -300}, {-4500, 2000}, {-3700, 3900}});
+    // The mountain towns' valleys.
+    for (const FlatArea& a : m_flat) {
+        if (a.valley.size() < 2)
+            continue;
+        Valley v;
+        v.path = curveThrough(a.valley, 16);
+        v.s.resize(v.path.size());
+        for (size_t i = 1; i < v.path.size(); ++i)
+            v.s[i] = v.s[i - 1] + glm::distance(v.path[i - 1], v.path[i]);
+        v.length = v.s.back();
+        float best = 1e30f;
+        for (size_t i = 0; i < v.path.size(); ++i)
+            if (glm::distance(v.path[i], a.centre) < best) {
+                best = glm::distance(v.path[i], a.centre);
+                v.townS = v.s[i];
+            }
+        v.radius = a.radius * std::sqrt(a.across); // the floor's half-width at the town
+        v.rise = a.valleyRise;
+        v.lo = glm::vec2(1e9f);
+        v.hi = glm::vec2(-1e9f);
+        for (const glm::vec2& q : v.path) {
+            v.lo = glm::min(v.lo, q);
+            v.hi = glm::max(v.hi, q);
+        }
+        v.lo -= glm::vec2(a.radius + 1400.0f);
+        v.hi += glm::vec2(a.radius + 1400.0f);
+        m_valleys.push_back(std::move(v));
+    }
 
     // Lakes up in the mountains and the streams running out of them.
     placeTarns();
@@ -371,19 +445,104 @@ float Island::shoreDistance(glm::vec2 p) const
 
 bool Island::inLake(glm::vec2 p) const { return lakeDistance(p) < 0.0f && isleField(p).d < 0.0f; }
 
+float Island::flatAmount(const FlatArea& a, glm::vec2 p) const
+{
+    const auto seed = uint32_t(m_seed);
+    if (a.radius > 0.0f) {
+        // A town: a ragged round patch, the hills easing back in over a
+        // margin that comes and goes round it.
+        if (std::abs(p.x - a.centre.x) > a.radius * 1.9f + a.margin * 1.5f ||
+            std::abs(p.y - a.centre.y) > a.radius * 1.9f + a.margin * 1.5f)
+            return 0.0f;
+        const glm::vec2 warp(fbm(p / 520.0f, seed + 91, 3) - 0.5f, fbm(p / 520.0f, seed + 92, 3) - 0.5f);
+        // (A valley town: an ellipse along the floor, the same ground as the circle.)
+        const glm::vec2 r = p + warp * (a.radius * 0.45f * std::sqrt(a.across)) - a.centre;
+        const float stretch = 1.0f / std::sqrt(a.across);
+        const glm::vec2 local(glm::dot(r, a.along) / stretch, (r.x * -a.along.y + r.y * a.along.x) * stretch);
+        const float d = (glm::length(local) - a.radius) / (glm::length(local) > a.radius ? stretch : 1.0f);
+        const float margin = a.margin * (0.55f + 0.9f * fbm(p / 800.0f, seed + 93, 2));
+        return 1.0f - smooth(0.0f, margin, d);
+    }
+    // The city (and the plant's yard): its streets fill the rectangle; the
+    // country round it comes back in over a margin that wanders, so the
+    // hills' foot is never a ruled line.
+    const glm::vec2 d = glm::max(glm::max(a.min - p, p - a.max), glm::vec2(0.0f));
+    const float margin = a.margin * (0.5f + 1.0f * fbm(p / 900.0f, seed + 94, 3));
+    return 1.0f - smooth(0.0f, margin, glm::length(d));
+}
+
 float Island::flatness(glm::vec2 p) const
 {
     float f = 0.0f;
-    for (const FlatArea& a : m_flat) {
-        const glm::vec2 d = glm::max(glm::max(a.min - p, p - a.max), glm::vec2(0.0f));
-        f = std::max(f, 1.0f - smooth(0.0f, a.margin, glm::length(d)));
-    }
+    for (const FlatArea& a : m_flat)
+        if (!a.isleOnly)
+            f = std::max(f, flatAmount(a, p));
     return f;
+}
+
+float Island::isleFlatness(glm::vec2 p) const
+{
+    float f = 0.0f;
+    for (const FlatArea& a : m_flat)
+        if (a.isleOnly)
+            f = std::max(f, flatAmount(a, p));
+    return f;
+}
+
+float Island::valleyPull(glm::vec2 p, float* floorOut) const
+{
+    const auto seed = uint32_t(m_seed);
+    float pull = 0.0f, floorH = 0.0f;
+    for (const Valley& v : m_valleys) {
+        if (p.x < v.lo.x || p.y < v.lo.y || p.x > v.hi.x || p.y > v.hi.y)
+            continue;
+        // Wobble the course so the valley's sides never run dead straight.
+        const glm::vec2 q = p + glm::vec2(fbm(p / 640.0f, seed + 95, 3) - 0.5f, fbm(p / 640.0f, seed + 96, 3) - 0.5f) * 220.0f;
+        float d = 1e30f, s = 0.0f;
+        for (size_t i = 0; i + 1 < v.path.size(); ++i) {
+            float t;
+            const float di = segmentDistance(q, v.path[i], v.path[i + 1], &t);
+            if (di < d) {
+                d = di;
+                s = glm::mix(v.s[i], v.s[i + 1], t);
+            }
+        }
+        // The floor: the town's width at the town, narrowing up to the head
+        // and opening out a little toward the mouth.
+        float half, fl;
+        if (s < v.townS) {
+            const float u = s / std::max(v.townS, 1.0f);
+            half = glm::mix(70.0f, v.radius * 1.1f, smooth(0.0f, 1.0f, u));
+            fl = v.rise * std::pow(1.0f - u, 1.4f);
+        } else {
+            const float u = (s - v.townS) / std::max(v.length - v.townS, 1.0f);
+            half = glm::mix(v.radius * 1.1f, 260.0f, smooth(0.0f, 1.0f, u));
+            fl = 0.0f;
+        }
+        const float wall = 520.0f * (0.6f + 0.8f * fbm(q / 760.0f, seed + 97, 2));
+        // Up at the head the valley closes into the mountainside (a bowl);
+        // at the mouth it has met the low country.
+        const float ends = smooth(0.0f, std::min(500.0f, v.townS * 0.4f), s) * (1.0f - smooth(v.length - 200.0f, v.length + 400.0f, s));
+        const float k = (1.0f - smooth(half, half + wall, d)) * ends;
+        if (k > pull) {
+            pull = k;
+            floorH = fl;
+        }
+    }
+    if (floorOut)
+        *floorOut = floorH;
+    return pull;
+}
+
+float Island::ridgeAmount(glm::vec2 p) const
+{
+    return smooth(2600.0f, 400.0f, polylineDistance(m_ridge, p));
 }
 
 float Island::mountainAmount(glm::vec2 p) const
 {
-    return smooth(2600.0f, 400.0f, polylineDistance(m_ridge, p));
+    // Down on a valley floor it is low country, whatever stands round it.
+    return ridgeAmount(p) * (1.0f - 0.85f * valleyPull(p, nullptr));
 }
 
 RiverInfo Island::river(glm::vec2 p) const
@@ -417,7 +576,7 @@ float Island::cliffHeight(glm::vec2 p, float* rockyOut) const
         const float m = mountainAmount(p);
         const float pick = fbm(p / 1300.0f, seed + 61, 3);
         rocky = smooth(0.06f, 0.25f, m) * smooth(0.38f, 0.55f, pick);
-        const float bluff = smooth(-5600.0f, -6100.0f, p.y) * smooth(0.42f, 0.6f, pick) * (1.0f - rocky);
+        const float bluff = smooth(-7400.0f, -7900.0f, p.y) * smooth(0.42f, 0.6f, pick) * (1.0f - rocky);
         cliffTop = (rocky * (16.0f + 44.0f * fbm(p / 300.0f, seed + 62, 3)) + bluff * (7.0f + 9.0f * fbm(p / 400.0f, seed + 63, 2))) *
                    (1.0f - flat);
         rocky = std::max(rocky, bluff * 0.5f) * (1.0f - flat);
@@ -427,13 +586,29 @@ float Island::cliffHeight(glm::vec2 p, float* rockyOut) const
     return cliffTop;
 }
 
+float Island::saltMarshWeight(const IsleField& isle, bool oceanSide, float ocean, float flat) const
+{
+    if (isle.index >= 0 && islandshape::isles()[size_t(isle.index)].kind == IsleKind::Barrier && isle.d > -1300.0f && oceanSide &&
+        ocean > 0.0f)
+        return smooth(280.0f, 50.0f, ocean) * (1.0f - flat);
+    return 0.0f;
+}
+
+float Island::saltMarsh(glm::vec2 p) const
+{
+    const float ocean = mainlandDistance(p), lake = lakeDistance(p);
+    if (ocean <= 0.0f)
+        return 0.0f;
+    return saltMarshWeight(isleField(p), ocean < lake, ocean, flatness(p));
+}
+
 float Island::baseHeight(glm::vec2 p) const
 {
     const auto seed = uint32_t(m_seed);
     const float ocean = mainlandDistance(p), lake = lakeDistance(p);
     const float shore = std::min(ocean, lake); // islands come after
     const float flat = flatness(p);
-    const float m = mountainAmount(p);
+    const float m = ridgeAmount(p);
     const bool oceanSide = ocean < lake;
     float rocky = 0.0f;
     const float cliffTop = oceanSide ? cliffHeight(p, &rocky) : 0.0f;
@@ -452,7 +627,21 @@ float Island::baseHeight(glm::vec2 p) const
             peaks = m * m * (250.0f + 560.0f * ridged(p / 1500.0f, seed + 3, 5)) + m * 45.0f * fbm(p / 260.0f, seed + 4, 3);
         }
         const float coastEase = smooth(30.0f, 500.0f + 500.0f * m, shore);
-        h += (hills + peaks) * coastEase * (1.0f - flat);
+        float rise = (hills + peaks) * coastEase;
+        // A mountain town's valley: the floor runs in from the low country,
+        // the slopes either side fall to it steep at the top and easing out
+        // at the foot (a river-cut, glacier-rounded valley, not a pit).
+        float floorH = 0.0f;
+        const float pull = valleyPull(p, &floorH);
+        if (pull > 0.0f) {
+            const float floorRise = floorH + 5.0f * fbm(p / 300.0f, seed + 98, 2) * (1.0f - flat);
+            const float outside = std::pow(1.0f - pull, 1.7f);
+            // (a little of the land's own roll stays on the floor)
+            const float target = floorRise + (rise - floorRise) * std::max(outside, 0.1f);
+            const float e = std::max(12.0f - std::abs(rise - target), 0.0f) / 12.0f;
+            rise = std::min(rise, target) - e * e * 3.0f;
+        }
+        h += rise * (1.0f - flat);
         // The cliff face: up from the water in a few metres, the land behind it.
         h += cliffTop * smooth(2.0f, 18.0f, ocean) * (1.0f - 0.75f * coastEase);
     }
@@ -460,9 +649,8 @@ float Island::baseHeight(glm::vec2 p) const
     const IsleField isle = isleField(p);
     // Salt marsh: the mainland's low shore behind the barrier islands, cut
     // by meandering tidal creeks.
-    if (isle.index >= 0 && islandshape::isles()[size_t(isle.index)].kind == IsleKind::Barrier && isle.d > -1300.0f &&
-        oceanSide && ocean > 0.0f) {
-        const float w = smooth(280.0f, 50.0f, ocean) * (1.0f - flat);
+    {
+        const float w = saltMarshWeight(isle, oceanSide, ocean, flat);
         if (w > 0.0f) {
             const float n = std::abs(fbm(p / 120.0f, seed + 64, 3) - 0.5f);
             const float creek = smooth(0.035f, 0.005f, n);
@@ -480,7 +668,21 @@ float Island::baseHeight(glm::vec2 p) const
         if (f.d > -kIsleReach)
             h = std::max(h, isleHeight(f, p));
     }
-    // Rivers cut through everything.
+    // Island towns: the town's ground graded to street level, the shore
+    // round it left as it was (beach, mangrove or bluff foot).
+    if (isle.index >= 0 && isle.d > 0.0f) {
+        const float town = isleFlatness(p);
+        if (town > 0.0f)
+            h = glm::mix(h, 0.0f, town * smooth(14.0f, 60.0f, isle.d));
+    }
+    // Rivers cut through everything. Past the flood plain (a few hundred
+    // metres, wider here, narrower there) the valley's sides steepen
+    // gradually: no crease where the plain meets the hills.
+    const auto valleySide = [&](float out, glm::vec2 q) {
+        const float plain = 600.0f * (0.6f + 0.8f * fbm(q / 1100.0f, seed + 99, 2));
+        const float e = std::max(0.0f, out - plain);
+        return 0.6f * e * e / (e + 260.0f);
+    };
     for (const River& r : m_rivers) {
         const float d = polylineDistance(r.points, p);
         if (r.walled) {
@@ -488,8 +690,12 @@ float Island::baseHeight(glm::vec2 p) const
                 h = std::min(h, glm::mix(-5.0f, 0.0f, smooth(r.halfWidth - 2.0f, r.halfWidth + 2.0f, d)));
         } else {
             const float bed = d < r.halfWidth ? kWaterLevel - 0.3f - 3.0f * (1.0f - (d / r.halfWidth) * (d / r.halfWidth))
-                                              : kWaterLevel + 0.4f + (d - r.halfWidth) * 0.09f + std::max(0.0f, d - r.halfWidth - 600.0f) * 0.6f; // a valley, not a plain
-            h = std::min(h, bed);
+                                              : kWaterLevel + 0.4f + (d - r.halfWidth) * 0.09f + valleySide(d - r.halfWidth, p); // a valley, not a plain
+            // A soft minimum: where the plain meets the hills the ground
+            // rounds over instead of creasing along a line.
+            const float k = 9.0f, b2 = bed + 1.2f * fbm(p / 140.0f, seed + 100, 2) * smooth(0.0f, 30.0f, d - r.halfWidth);
+            const float e = std::max(k - std::abs(h - b2), 0.0f) / k;
+            h = std::min(h, b2) - e * e * k * 0.25f * (1.0f - flat);
         }
     }
     return h;

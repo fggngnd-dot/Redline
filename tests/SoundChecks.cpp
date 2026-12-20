@@ -14,6 +14,7 @@
 #include "CarModels.h"
 #include "World.h"
 #include "WorldAudio.h"
+#include "places/PlaceSystem.h"
 #include "wildlife/Critters.h"
 #include "wildlife/Species.h"
 #include "combat/GunAudio.h"
@@ -86,16 +87,18 @@ int main()
         check(t->valid(), "engine " + std::to_string(int(e)) + " has a grain table", double(pts.size()));
         check(e == EngineSound::Electric || t->idle, "engine " + std::to_string(int(e)) + " has its own idle recording",
               double(t->idleRpm));
-        check(top >= 4000.0f, "engine " + std::to_string(int(e)) + " recordings reach high revs", double(top));
+        const float high = e == EngineSound::Diesel ? 1800.0f : 4000.0f; // a big diesel governs at ~2,100 rpm
+        check(top >= high, "engine " + std::to_string(int(e)) + " recordings reach high revs", double(top));
     }
 
     // The demos render: sound, no clipping, no NaN.
-    for (int demo = 0; demo < 4; ++demo) {
+    for (int demo = 0; demo < 5; ++demo) {
         const std::string path = std::string("sound_check_") + std::to_string(demo) + ".wav";
         const bool ok = demo == 0   ? sandbox::renderCarAudioDemo(path)
                         : demo == 1 ? sandbox::combat::renderGunAudioDemo(path)
                         : demo == 2 ? sandbox::ui::renderMenuAudioDemo(path)
-                                    : sandbox::renderWorldAudioDemo(path);
+                        : demo == 3 ? sandbox::renderWorldAudioDemo(path)
+                                    : sandbox::renderSoundGapsDemo(path);
         std::ifstream f(path, std::ios::binary);
         std::vector<char> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         f.close(); // Windows can't delete a file that's still open
@@ -175,6 +178,43 @@ int main()
           "real thunder, cracks close by and rolls far off");
     for (const char* a : {"animals/wolf_howl", "animals/coyote", "animals/elk_bugle", "animals/boar_grunt", "animals/bear_growl", "animals/fox_scream"})
         check(!bank.takes(a).empty(), std::string(a) + " recorded");
+
+    // Audio A3: the sound gaps are real recordings now.
+    {
+        const ClipPtr wetRoad = bank.get("cars/road_wet");
+        check(wetRoad && wetRoad->seconds() > 10.0f, "a wet road's hiss, a loop over 10 s", wetRoad ? double(wetRoad->seconds()) : 0.0);
+        check(bank.takes("cars/wet_pass").size() >= 4, "cars going by on a wet road", double(bank.takes("cars/wet_pass").size()));
+        const ClipPtr flap = bank.get("cars/tyre_flap");
+        check(flap && flap->seconds() > 2.0f, "a flat tyre flapping (the loop was missing)", flap ? double(flap->seconds()) : 0.0);
+        for (const char* a : {"doors/roller_start", "doors/roller_run", "doors/roller_stop", "doors/vault_lock", "doors/vault_swing",
+                              "shop/scan", "shop/till_open", "shop/receipt", "shop/vault_drill", "shop/alarm_bell"})
+            check(!bank.takes(a).empty() || bank.get(a), std::string(a) + " recorded");
+        using sandbox::wildlife::SpeciesId;
+        using sandbox::wildlife::BirdKind;
+        for (SpeciesId sp : {SpeciesId::Groundhog, SpeciesId::Porcupine, SpeciesId::Rhino}) {
+            const char* name = sandbox::animalCallRecording(int(sp));
+            check(name && !bank.takes(name).empty(), std::string("a new voice: ") + (name ? name : "(none)"));
+        }
+        for (BirdKind b : {BirdKind::Heron, BirdKind::Ostrich}) {
+            const char* name = sandbox::birdCallRecording(int(b));
+            check(name && !bank.takes(name).empty(), std::string("a new bird voice: ") + (name ? name : "(none)"));
+        }
+        // A sale rung up and a till robbed are heard: beep, drawer, receipt.
+        AudioDevice mixer(false);
+        sandbox::WorldAudio world(mixer);
+        std::vector<sandbox::PlaceSound> sounds(2);
+        sounds[0].kind = sandbox::PlaceSoundKind::Sale;
+        sounds[0].at = glm::vec3(2.0f, 1.0f, -1.0f);
+        sounds[0].scan = true;
+        sounds[1].kind = sandbox::PlaceSoundKind::TillOpen;
+        sounds[1].at = glm::vec3(-3.0f, 1.0f, 2.0f);
+        world.placeSounds(sounds, glm::vec3(0.0f, 1.6f, 0.0f), glm::vec3(1, 0, 0));
+        std::vector<float> out(size_t(48000) * 2 * 2, 0.0f);
+        for (size_t b = 0; b + 1024 <= out.size(); b += 1024)
+            mixer.mix(out.data() + b, 512);
+        check(world.tillSounds() == 2, "tills are heard", double(world.tillSounds()));
+        check(rms(out) > 0.003f, "the till's sounds make sound", double(rms(out)));
+    }
 
     // Where you are picks the ground under your feet and the ambience around you.
     {
@@ -263,7 +303,8 @@ int main()
 
 #ifdef REDLINE_SOURCE_DIR
     // No synthesiser anywhere: every Voice subclass in the code is one that plays recordings.
-    const std::set<std::string> recordingVoices = {"OneShotVoice", "LoopVoice", "EngineVoice", "MenuMusic", "ClipVoice"};
+    const std::set<std::string> recordingVoices = {"OneShotVoice", "LoopVoice", "EngineVoice", "MenuMusic", "ClipVoice",
+                                                    "ScoreVoice"}; // ScoreVoice mixes recorded stems (Music.h)
     // Plain string search, line by line (MSVC's std::regex runs out of stack on whole files).
     auto voiceClassIn = [](const std::string& line, std::string& name) {
         const size_t c = line.find("class ");

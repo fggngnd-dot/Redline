@@ -8,6 +8,10 @@
 #include "HairSim.h"
 #include "HumanBody.h"
 #include "HumanDetail.h"
+#include "Tattoos.h"
+#include "CharacterGrime.h"
+#include <glm/gtc/matrix_inverse.hpp>
+#include <cstdlib>
 
 #include <redline/Mesh.h>
 #include <redline/Textures.h>
@@ -15,6 +19,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <redline/anim/Skeleton.h>
+#include <redline/anim/MotionClip.h>
 
 #include <algorithm>
 #include <cmath>
@@ -94,8 +99,16 @@ int main()
     check(headFrom > 0.75f, "the head tiles stay on the head and neck (fraction of height)", headFrom);
 
     // Teo's own shape: broader and differently proportioned than the runtime default man.
-    const glm::vec3 rs = runtimeBody.bindPose.bounds.max - runtimeBody.bindPose.bounds.min;
-    const glm::vec3 ps = packBody.bindPose.bounds.max - packBody.bindPose.bounds.min;
+    // (The bodies' own extent: hair cards left out, they differ by groom.)
+    auto skinBox = [](const redline::SkinnedMeshData& m) {
+        redline::Bounds b;
+        for (const redline::Vertex& v : m.bindPose.vertices)
+            if (int(v.material + 0.5f) != int(redline::Material::Strands))
+                b.include(v.position);
+        return b.max - b.min;
+    };
+    const glm::vec3 rs = skinBox(runtimeBody);
+    const glm::vec3 ps = skinBox(packBody);
     const float moved = glm::length(rs / rs.y - ps / ps.y);
     check(moved > 0.002f, "his shape is his own (proportions differ)", moved);
     check(packBody.bindPose.indices.size() > runtimeBody.bindPose.indices.size() * 9 / 10,
@@ -256,6 +269,233 @@ int main()
         check(far <= 1.001f && lo < -0.8f && hi > 0.8f, "each eye knows where its iris and lids are (uv in eyeball radii)", far);
     }
 
+    // --- C5: the groom (tools/characters/build_groom.py) ---
+    {
+        check(teo->hairLayer >= 0 && teo->hairTriangles.size() > 20000 && teo->hairTriangles.size() < 60000,
+              "Teo's groom loads: hair cards and their strand atlas (triangles)", double(teo->hairTriangles.size()));
+        int brows = 0;
+        for (const HairCardVertex& h : teo->hair)
+            brows += h.kind == 4 && h.anchor >= 0;
+        check(brows > 1000, "his brows are hair cards too, each riding on the skin", brows);
+        redline::SkinnedMeshData groomed, grown;
+        FaceRig face;
+        loadHumanBody(rig, packLook, groomed, &error, nullptr, nullptr, nullptr, &face);
+        CharacterLook barber = packLook;
+        barber.groom = false;
+        loadHumanBody(rig, barber, grown, &error);
+        int cards = 0;
+        for (const redline::Vertex& v : groomed.bindPose.vertices)
+            cards += int(v.layer + 0.5f) == teo->hairLayer && int(v.material + 0.5f) == int(redline::Material::Strands);
+        check(cards > 20000, "the groom is on him (card corners)", cards);
+        int grownCards = 0;
+        for (const redline::Vertex& v : grown.bindPose.vertices)
+            grownCards += int(v.layer + 0.5f) == teo->hairLayer;
+        check(grownCards == 0, "a new cut at the barber (groom off) grows the runtime hair instead", grownCards);
+        // The brows move with the face: a brow unit carries brow hairs.
+        const int up = face.find("eyebrows-left-up");
+        int browMoves = 0;
+        if (up >= 0)
+            for (const auto& [id, d] : face.units[size_t(up)].offsets)
+                browMoves += id < groomed.bindPose.vertices.size() &&
+                             int(groomed.bindPose.vertices[id].material + 0.5f) == int(redline::Material::Strands);
+        check(browMoves > 20, "raising a brow lifts its hairs too", browMoves);
+    }
+
+    // ---- C6: rain, sweat, dirt, blood and tattoos ----------------------------
+    {
+        // The wetness channel: a character's own wetness rides in the material's fraction.
+        const float m = redline::withOwnWetness(float(redline::Material::Plain), 0.7f);
+        redline::Vertex pv1;
+        pv1.material = m;
+        redline::GpuVertex g;
+        redline::packVertices(&pv1, 1, &g);
+        check(int(m + 0.5f) == 0 && std::abs(redline::ownWetness(m) - 0.7f) < 0.01f && g.normal[3] > 22000 &&
+                  redline::ownWetness(float(redline::Material::Skin)) < 0.0f,
+              "own wetness packs into the vertex (material stays whole, normal.w carries it)", double(g.normal[3]));
+
+        CharacterLook bare = packLook;
+        bare.outfit = {"jeans", "trainers"};
+        CharacterLook dressed = packLook;
+        redline::SkinnedMeshData bareBody, dressedBody;
+        loadHumanBody(rig, bare, bareBody, &error);
+        loadHumanBody(rig, dressed, dressedBody, &error);
+        // The bind pose in metres, standing at the origin (what the game's skinning gives).
+        auto restPose = [](const redline::SkinnedMeshData& sk) {
+            const float u = glm::length(glm::vec3(sk.inverseBind[0][0]));
+            std::vector<glm::mat4> bonesM(sk.inverseBind.size());
+            for (size_t b = 0; b < bonesM.size(); ++b)
+                bonesM[b] = glm::scale(glm::mat4(1.0f), glm::vec3(u)) * glm::inverse(sk.inverseBind[b]);
+            std::vector<redline::Vertex> out;
+            redline::Bounds bb;
+            redline::skinVertices(sk, bonesM, out, bb);
+            return out;
+        };
+        const std::vector<redline::Vertex> posed = restPose(dressedBody);
+        float floorY = 1e9f;
+        for (const auto& v : posed)
+            floorY = std::min(floorY, v.position.y);
+        const glm::vec3 anchor(0.0f);
+
+        CharacterGrime grime;
+        grime.bind(dressedBody);
+        GrimeInputs rainIn;
+        rainIn.dt = 0.5f;
+        rainIn.rainRate = 10.0f;
+        rainIn.temperature = 12.0f;
+        rainIn.groundY = floorY;
+        rainIn.groundWet = 1.0f;
+        for (int k = 0; k < 40; ++k) // 20 s in heavy rain
+            grime.step(rainIn, posed, anchor);
+        const float skin20 = grime.meanWet(CharacterGrime::Skin), cloth20 = grime.meanWet(CharacterGrime::Cloth);
+        check(skin20 > cloth20 && skin20 > 0.15f, "heavy rain wets his skin before his clothes soak (20 s: skin)", skin20);
+        for (int k = 0; k < 280; ++k) // two more minutes
+            grime.step(rainIn, posed, anchor);
+        const float cloth140 = grime.meanWet(CharacterGrime::Cloth), hair140 = grime.meanWet(CharacterGrime::Hair);
+        check(cloth140 > 0.3f && cloth140 > cloth20 * 2.0f, "two minutes of it soak his clothes", cloth140);
+        check(hair140 > 0.4f, "and his hair", hair140);
+        GrimeInputs dryIn = rainIn;
+        dryIn.rainRate = 0.0f;
+        dryIn.temperature = 24.0f;
+        dryIn.groundWet = 0.0f;
+        for (int k = 0; k < 600; ++k) // five minutes out of the rain on a warm day
+            grime.step(dryIn, posed, anchor);
+        const float skinDry = grime.meanWet(CharacterGrime::Skin), clothDry = grime.meanWet(CharacterGrime::Cloth);
+        check(skinDry < 0.1f && clothDry > skinDry, "out of the rain his skin dries first, the clothes stay damp", clothDry);
+
+        CharacterGrime sheltered;
+        sheltered.bind(dressedBody);
+        GrimeInputs underRoof = rainIn;
+        underRoof.rainRate = 0.0f; // the game passes no rain under cover
+        underRoof.groundWet = 0.0f;
+        for (int k = 0; k < 120; ++k)
+            sheltered.step(underRoof, posed, anchor);
+        check(sheltered.meanWet(CharacterGrime::Cloth) < 0.01f, "under cover he stays dry", sheltered.meanWet(CharacterGrime::Cloth));
+
+        CharacterGrime swim;
+        swim.bind(dressedBody);
+        swim.force(0.0f, 0.0f, 0.6f);
+        GrimeInputs inWater = dryIn;
+        inWater.waterLevel = 10.0f;
+        for (int k = 0; k < 20; ++k)
+            swim.step(inWater, posed, anchor);
+        check(swim.meanWet(CharacterGrime::Cloth) > 0.75f && swim.meanDirt(CharacterGrime::Skin) < 0.15f,
+              "a swim soaks everything and rinses the dirt off", swim.meanWet(CharacterGrime::Cloth));
+
+        CharacterGrime sweat;
+        sweat.bind(dressedBody);
+        GrimeInputs run = dryIn;
+        run.effort = 1.0f;
+        for (int k = 0; k < 360; ++k) // three minutes' hard running
+            sweat.step(run, posed, anchor);
+        const float sweaty = sweat.sweat(), sweatSkin = sweat.meanWet(CharacterGrime::Skin);
+        run.effort = 0.0f;
+        run.temperature = 18.0f;
+        for (int k = 0; k < 2400; ++k) // twenty minutes' rest
+            sweat.step(run, posed, anchor);
+        check(sweaty > 0.6f && sweatSkin > 0.2f && sweat.sweat() < 0.25f, "running hard works up a sweat that dries off at rest", sweaty);
+
+        CharacterGrime down;
+        down.bind(dressedBody);
+        GrimeInputs knocked = dryIn;
+        knocked.lying = true;
+        knocked.groundY = floorY + 0.3f; // as if lying: everything up to 30 cm touches
+        knocked.groundDirt = 0.6f;
+        knocked.groundWet = 0.8f;
+        for (int k = 0; k < 6; ++k)
+            down.step(knocked, posed, anchor);
+        check(down.meanDirt(CharacterGrime::Cloth) > 0.03f, "knocked down in the mud, it gets on him", down.meanDirt(CharacterGrime::Cloth));
+
+        CharacterGrime shot;
+        shot.bind(dressedBody);
+        glm::vec3 chestFront(0.0f, -1e9f, 0.0f);
+        // The front of his chest: the furthest-forward vertex at about 72% of his height.
+        float topY = -1e9f;
+        for (const auto& v : posed)
+            topY = std::max(topY, v.position.y);
+        const float chestY = floorY + (topY - floorY) * 0.72f;
+        float bestZ = -1e9f;
+        for (const auto& v : posed)
+            if (std::abs(v.position.y - chestY) < 0.02f && std::abs(v.position.x) < 0.08f && v.position.z > bestZ)
+                bestZ = v.position.z, chestFront = v.position;
+        shot.hit(chestFront, 0.8f, true, posed, anchor);
+        GrimeInputs bleeding = dryIn;
+        bleeding.bleeding = true;
+        for (int k = 0; k < 120; ++k)
+            shot.step(bleeding, posed, anchor);
+        std::vector<redline::Vertex> painted = posed;
+        shot.paint(painted);
+        float above = 0.0f, below = 0.0f;
+        for (size_t i = 0; i < posed.size(); ++i) {
+            const glm::vec3 d = posed[i].position - chestFront;
+            if (std::abs(d.x) > 0.1f || d.z < -0.08f)
+                continue;
+            const float red = painted[i].color.r - painted[i].color.g - (posed[i].color.r - posed[i].color.g);
+            if (red < 0.1f)
+                continue;
+            if (d.y > 0.06f)
+                above += 1.0f;
+            if (d.y < -0.06f)
+                below += 1.0f;
+        }
+        check(shot.meanBlood(CharacterGrime::Cloth) > 0.002f && below > above * 1.5f,
+              "a bullet wound soaks his shirt and the blood runs down more than up", double(below));
+
+        // Tattoos: each spot finds skin (bare-chested), and clothes cover them.
+        int placed = 0;
+        for (int sp = 0; sp < int(body::BodySpot::Count); ++sp) {
+            const bool leg = sp == int(body::BodySpot::LeftLeg) || sp == int(body::BodySpot::RightLeg);
+            const TattooMesh t = buildTattoos(bareBody, {{body::BodySpot(sp), 3}}, 7);
+            if (!leg && t.tattoos == 1 && t.mesh.indices.size() >= 12)
+                ++placed;
+        }
+        check(placed == 8, "tattoos find their spots on bare skin (face, neck, chest, back, arms, hands)", placed);
+        const TattooMesh chestPiece = buildTattoos(bareBody, {{body::BodySpot::Chest, 0}}, 7);
+        const TattooMesh underShirt = buildTattoos(dressedBody, {{body::BodySpot::Chest, 0}}, 7);
+        check(underShirt.mesh.indices.size() < chestPiece.mesh.indices.size() / 4, "a shirt covers his chest piece",
+              double(underShirt.mesh.indices.size()));
+        bool inCell = !chestPiece.empty();
+        for (const auto& v : chestPiece.mesh.vertices)
+            inCell = inCell && v.uv.x > -0.011f && v.uv.x < 0.261f && v.uv.y > -0.013f && v.uv.y < 0.326f; // 4% past it at most
+        check(inCell, "the skyline maps into its own cell of the atlas", double(chestPiece.mesh.vertices.size()));
+        const TattooMesh band = buildTattoos(bareBody, {{body::BodySpot::RightArm, 6}}, 7);
+        float uLo = 1e9f, uHi = -1e9f;
+        for (const auto& v : band.mesh.vertices)
+            uLo = std::min(uLo, v.uv.x), uHi = std::max(uHi, v.uv.x);
+        check(!band.empty() && uHi - uLo > 0.9f, "the barbed wire band goes right round the arm", uHi - uLo);
+        std::vector<redline::Vertex> bareRest = restPose(bareBody);
+        TattooMesh posedPiece = chestPiece;
+        poseTattoos(posedPiece, bareRest);
+        float off = 0.0f;
+        for (size_t i = 0; i < posedPiece.mesh.vertices.size(); ++i)
+            off = std::max(off, glm::length(posedPiece.mesh.vertices[i].position - bareRest[posedPiece.source[i]].position));
+        check(off > 0.0f && off < 0.002f, "the ink rides a hair above the skin", off);
+    }
     std::printf("%s\n", g_failed ? "SOME CHECKS FAILED" : "all character checks passed");
+    // ---- The neck: no clip lays the head on a shoulder ----
+    {
+        std::printf("-- head on the neck --\n");
+        redline::anim::MotionLibrary lib;
+        const int loaded = lib.load(redline::assetPath("motion"));
+        float worstTilt = 0.0f, worstJump = 0.0f;
+        std::string tiltClip, jumpClip;
+        for (const auto& c : lib.clips()) {
+            for (size_t i = 0; i < c->frames.size(); ++i) {
+                glm::quat q = c->frames[i].local[redline::physics::Head];
+                if (q.w < 0.0f) q = -q;
+                const float s = std::sqrt(std::max(1.0f - q.w * q.w, 0.0f));
+                const glm::vec3 rv = s > 1e-5f ? glm::vec3(q.x, q.y, q.z) / s * 2.0f * std::acos(std::min(1.0f, q.w)) : glm::vec3(0.0f);
+                if (std::abs(rv.z) > worstTilt) { worstTilt = std::abs(rv.z); tiltClip = c->name; }
+                if (i > 0) {
+                    const float d = 2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(q, c->frames[i - 1].local[redline::physics::Head]))));
+                    if (d > worstJump) { worstJump = d; jumpClip = c->name; }
+                }
+            }
+        }
+        std::printf("   worst tilt in %s, worst jump in %s\n", tiltClip.c_str(), jumpClip.c_str());
+        check(loaded > 20, "motion clips load", loaded);
+        check(glm::degrees(worstTilt) <= 18.5f, "no clip tilts the head ear-to-shoulder past 18 degrees", glm::degrees(worstTilt));
+        check(glm::degrees(worstJump) < 40.0f, "no clip flips the head (over 40 degrees in a frame)", glm::degrees(worstJump));
+    }
+
     return g_failed ? 1 : 0;
 }

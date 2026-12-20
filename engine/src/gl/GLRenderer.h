@@ -19,7 +19,9 @@ public:
     GLMesh(const MeshData& data, MeshUsage usage);
     ~GLMesh() override;
     // `count` copies, their records starting at `first` in the instance buffer.
-    void draw(GLuint instanceBuffer, uint32_t first, uint32_t count) const;
+    // With `ranges` (clusters, one copy): only those runs of the index buffer.
+    void draw(GLuint instanceBuffer, uint32_t first, uint32_t count, const IndexRange* ranges = nullptr,
+              uint32_t rangeCount = 0) const;
     void updateVertices(const Vertex* vertices, size_t count) override;
 
 private:
@@ -36,6 +38,7 @@ public:
     std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) override;
     void setTextures(const TextureSetData& textures) override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
+    void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     using Renderer::render;
     void render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
                 const CameraView& camera, const Environment& env, glm::ivec2 viewportSize) override;
@@ -86,6 +89,7 @@ private:
     // The 2D overlay.
     std::unique_ptr<Shader> m_overlayShader;
     GLuint m_overlayVao = 0, m_overlayVbo = 0, m_overlayTexture = 0;
+    GLuint m_pictureTexture = 0; // setOverlayPictures (a 1x1 white until set)
     // Per-instance data for this frame's draws (Renderer::InstanceRecord), refilled every frame.
     GLuint m_instanceVbo = 0;
     GLuint m_boneBuffer = 0, m_boneTexture = 0; // this frame's bone palette, read as a buffer texture

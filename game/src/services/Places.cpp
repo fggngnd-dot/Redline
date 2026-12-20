@@ -1,3 +1,4 @@
+#include "Random.h"
 #include "Places.h"
 
 #include "../World.h"
@@ -37,14 +38,18 @@ constexpr std::array<const char*, 36> kNorthSouth = {
 
 std::string streetAlongX(int lineZ)
 {
+    // Named by the line's number in the 15 km world (Random.h legacyBlock),
+    // so the streets kept their names when the world grew.
     const int n = int(kEastWest.size());
-    return kEastWest[size_t(((lineZ % n) + n) % n)];
+    const int k = int(legacyBlock(lineZ));
+    return kEastWest[size_t(((k % n) + n) % n)];
 }
 
 std::string streetAlongZ(int lineX)
 {
     const int n = int(kNorthSouth.size());
-    return kNorthSouth[size_t(((lineX % n) + n) % n)];
+    const int k = int(legacyBlock(lineX));
+    return kNorthSouth[size_t(((k % n) + n) % n)];
 }
 
 std::string radioPlace(const World& w, glm::vec3 where)

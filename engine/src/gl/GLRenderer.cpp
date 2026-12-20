@@ -75,7 +75,7 @@ GLMesh::GLMesh(const MeshData& data, MeshUsage usage) : m_indexCount(GLsizei(dat
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, position)));
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_SHORT, GL_TRUE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, normal)));
+    glVertexAttribPointer(1, 4, GL_SHORT, GL_TRUE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, normal))); // w: own wetness
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 3, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, color)));
     glEnableVertexAttribArray(3);
@@ -122,7 +122,7 @@ void GLMesh::updateVertices(const Vertex* vertices, size_t count)
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
-void GLMesh::draw(GLuint instanceBuffer, uint32_t first, uint32_t count) const
+void GLMesh::draw(GLuint instanceBuffer, uint32_t first, uint32_t count, const IndexRange* ranges, uint32_t rangeCount) const
 {
     glBindVertexArray(m_vao);
     // Point the per-instance attributes (6-9) at this batch's records (OpenGL 3.3 has no base instance).
@@ -130,13 +130,21 @@ void GLMesh::draw(GLuint instanceBuffer, uint32_t first, uint32_t count) const
     for (GLuint k = 0; k < 6; ++k)
         glVertexAttribPointer(k < 5 ? 6 + k : 13, 4, GL_FLOAT, GL_FALSE, GLsizei(sizeof(Renderer::InstanceRecord)),
                               reinterpret_cast<void*>(size_t(first) * sizeof(Renderer::InstanceRecord) + k * 16));
-    glDrawElementsInstanced(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr, GLsizei(count));
+    if (!ranges || rangeCount == 0) {
+        glDrawElementsInstanced(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr, GLsizei(count));
+        return;
+    }
+    for (uint32_t r = 0; r < rangeCount; ++r) // clusters: the runs that show
+        glDrawElementsInstanced(GL_TRIANGLES, GLsizei(ranges[r].count), GL_UNSIGNED_INT,
+                                reinterpret_cast<const void*>(size_t(ranges[r].first) * sizeof(uint32_t)), 1);
 }
 
 GLRenderer::GLRenderer(Window& window)
 {
     if (!window.hasOpenGL())
         throw std::logic_error("GLRenderer needs a window made with WindowSettings::openGL = true");
+    dlssStatus = "needs the Direct3D 12 renderer";
+    frameGenStatus = "needs the Direct3D 12 renderer";
     m_deviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     const auto shaderStart = std::chrono::steady_clock::now();
     m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "lit");
@@ -276,6 +284,7 @@ GLRenderer::~GLRenderer()
     glDeleteVertexArrays(1, &m_emptyVao);
     glDeleteTextures(3, m_surfaceTextures);
     glDeleteTextures(1, &m_overlayTexture);
+    glDeleteTextures(1, &m_pictureTexture);
     glDeleteBuffers(1, &m_overlayVbo);
     glDeleteVertexArrays(1, &m_overlayVao);
     glDeleteBuffers(1, &m_instanceVbo);
@@ -301,8 +310,27 @@ void GLRenderer::setOverlayImage(uint32_t width, uint32_t height, const std::vec
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void GLRenderer::setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba)
+{
+    if (width == 0 || height == 0 || rgba.size() < size_t(width) * size_t(height) * 4)
+        return;
+    if (!m_pictureTexture)
+        glGenTextures(1, &m_pictureTexture);
+    glBindTexture(GL_TEXTURE_2D, m_pictureTexture);
+    // Stored as seen on screen (sRGB bytes), sampled raw like the HUD's own colours.
+    glTexImage2D(GL_TEXTURE_2D, 0, GLint(GL_RGBA8), GLsizei(width), GLsizei(height), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                 rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void GLRenderer::drawOverlay(glm::ivec2 viewportSize)
 {
+    if (!m_pictureTexture)
+        setOverlayPictures(1, 1, {255, 255, 255, 255});
     if (overlay.empty() || !m_overlayTexture)
         return;
     glViewport(0, 0, viewportSize.x, viewportSize.y);
@@ -316,6 +344,10 @@ void GLRenderer::drawOverlay(glm::ivec2 viewportSize)
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_overlayTexture);
     m_overlayShader->set("uOverlayImage", 0);
+    glActiveTexture(GL_TEXTURE0 + 1);
+    glBindTexture(GL_TEXTURE_2D, m_pictureTexture);
+    m_overlayShader->set("uOverlayPictures", 1);
+    glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(m_overlayVao);
     glBindBuffer(GL_ARRAY_BUFFER, m_overlayVbo);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(overlay.size() * sizeof(OverlayVertex)), overlay.data(), GL_STREAM_DRAW);
@@ -521,6 +553,11 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         viewportSize = glm::max(glm::ivec2(glm::vec2(displaySize) * scale + 0.5f), glm::ivec2(1));
     const bool upscale = viewportSize != displaySize;
     const CameraView camera = jitterCamera(unjittered, viewportSize); // temporal AA's sub-pixel shift
+    m_stats.upscaler = upscale ? "TAA + upscale" : m_taa.active ? "TAA" : antiAliasing ? "FXAA" : "none";
+    m_stats.renderWidth = viewportSize.x;
+    m_stats.renderHeight = viewportSize.y;
+    m_stats.outputWidth = displaySize.x;
+    m_stats.outputHeight = displaySize.y;
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         bonePalette.clear();
         occluders.clear();
@@ -554,14 +591,20 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
             // Horizon meshes are far beyond the shadows' reach; glass is see-through.
-            if (!d.coarseOnly && !d.shadowProxy && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
+            if (!d.coarseOnly && (d.proxyEverywhere ? !d.hasProxy : !d.shadowProxy) && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFurShellDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
                 m_picked.push_back(i);
         }
+        // Clusters: only the pieces inside the shadow map's box cast.
+        ClusterPass shadowClusters;
+        shadowClusters.view.frustum = lightFrustum;
+        shadowClusters.view.ignoreNear = true;
+        m_clusterPass = &shadowClusters;
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
+        m_clusterPass = nullptr;
     }
     const size_t sceneBegin = m_batches.size();
     for (size_t b = 0; b < sceneBegin; ++b)
-        m_stats.shadowTriangles += m_batches[b].mesh->triangleCount() * m_batches[b].count;
+        m_stats.shadowTriangles += batchTriangles(m_batches[b]);
     std::vector<std::pair<float, uint32_t>> glass;
     {
         const Frustum cameraFrustum(camera.projection * camera.view);
@@ -588,7 +631,16 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         }
         if (!screenshotPath.empty() && std::getenv("REDLINE_TRI_REPORT"))
             logHeaviestDraws(m_picked, camera.position);
+        // Clusters: skip the pieces off screen, facing away or behind the occluders.
+        ClusterPass mainClusters;
+        mainClusters.view.frustum = cameraFrustum;
+        mainClusters.view.cones = !wireframe;
+        mainClusters.view.camera = camera.position;
+        mainClusters.view.occlusion = occlusion ? &m_occlusion : nullptr;
+        mainClusters.main = true;
+        m_clusterPass = &mainClusters;
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
+        m_clusterPass = nullptr;
     }
     const size_t glassBegin = m_batches.size();
     // See-through glass: farthest first, one at a time (blending needs the order).
@@ -653,7 +705,10 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                 skinning = m_batches[b].skinned;
                 shader.set("uSkinned", skinning ? 1 : 0);
             }
-            static_cast<const GLMesh*>(m_batches[b].mesh->gpu())->draw(m_instanceVbo, m_batches[b].first, m_batches[b].count);
+            const DrawBatch& batch = m_batches[b];
+            static_cast<const GLMesh*>(batch.mesh->gpu())
+                ->draw(m_instanceVbo, batch.first, batch.count, batch.rangeCount ? &m_ranges[batch.firstRange] : nullptr,
+                       batch.rangeCount);
         }
         if (skinning)
             shader.set("uSkinned", 0);
@@ -1144,6 +1199,15 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     glBindVertexArray(0);
+    if (captureFrame && viewportSize.x > 0 && viewportSize.y > 0) {
+        // A photo: the world as tone mapped, before the HUD goes on.
+        std::vector<uint8_t> pixels(size_t(viewportSize.x) * size_t(viewportSize.y) * 4);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, viewportSize.x, viewportSize.y, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        storeCapture(pixels.data(), uint32_t(viewportSize.x), uint32_t(viewportSize.y), size_t(viewportSize.x) * 4, true);
+    }
     drawOverlay(viewportSize);
 
     if (!screenshotPath.empty() && viewportSize.x > 0 && viewportSize.y > 0) {

@@ -10,9 +10,11 @@
 #include "Player.h"
 #include "Props.h"
 #include "Traffic.h"
+#include "vehicles/Occupants.h"
 #include "body/Body.h"
 #include "city/CityServices.h"
 #include "dice/DiceSystem.h"
+#include "encounters/Encounters.h"
 #include "World.h"
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
@@ -20,6 +22,8 @@
 #include "nuclear/Reactor.h"
 #include "construction/Construction.h"
 #include "destruction/HeroSystem.h"
+#include "destruction/Spans.h"
+#include "destruction/PropKnocks.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
 #include "hunting/Hunting.h"
@@ -28,8 +32,12 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "weather/BodyCold.h"
+#include "weather/LakeIce.h"
+#include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
+#include "bikes/Bikes.h"
 #include "water/WaterSystem.h"
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
@@ -40,11 +48,24 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <optional>
 #include <vector>
 
 namespace sandbox {
+
+namespace memory {
+class MemoryStore;
+class Reputation;
+}
+namespace investigation {
+class Cases;
+struct CrimeScene;
+}
+namespace life {
+class LifeSystem;
+}
 
 struct SimInput : PlayerInput {
     bool dropProp = false; // drop something in front of the player
@@ -62,8 +83,25 @@ struct SimInput : PlayerInput {
     bool wakeUp = false;                 // wasted: done watching, wake up at the hospital
     bool reactorValve = false;           // E at Unit 0's annex door: open the emergency cooling valve
     bool cityAct = false;                // E at the impound gate: pay and get your car back
+    bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
+    bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
+    bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
+    float bikeLean = 0.0f;               // on a bike: the rider's weight, -1 back (wheelie) .. +1 forward over the bars
+    bool bikeBell = false;               // on a bike: ring the bell (H)
+    city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
+};
+
+// Climbing into an excavator's cab, working it, climbing out (ExcavatorRide.cpp).
+struct ExcavatorRide {
+    enum class Phase : uint8_t { None, ClimbIn, Seated, ClimbOut };
+    uint32_t id = 0;               // the machine (CityServices::excavator)
+    Phase phase = Phase::None;
+    float t = 0.0f;                // seconds into this phase
+    glm::vec3 startPelvis{0.0f};   // where he was standing (in the house's frame) when he started climbing in
+    float startYaw = 0.0f;         // which way he faced (house frame)
+    static constexpr float kClimbIn = 2.0f, kClimbOut = 0.8f;
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -107,7 +145,10 @@ public:
     // cars fill back in on their own.
     void resetAfterStressTest();
     // A shock wave: knocks people, props and cars away from `centre` (the B key; the dev menu's explosion tests).
-    void blastAt(const glm::vec3& centre, float radius, float strength);
+    // highExplosive: a real detonation (grenades, charges, rockets). Otherwise
+    // a fuel or gas explosion: a deflagration, as hard up close, but the
+    // pressure falls off much sooner (far fewer windows broken down the street).
+    void blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive = false);
 
     // A payphone in reach: its prompt ("E: call 911..."), or empty.
     const std::string& payphonePrompt() const { return m_payphonePrompt; }
@@ -133,6 +174,9 @@ public:
     const Car* playerCar() const { return m_playerCar; }
     // Puts the player at the wheel of a new car here (for testing).
     void spawnPlayerInCar(int model, const glm::vec3& position, float yaw);
+    // A semi (vehicle V2): the tractor with a trailer coupled behind, the player at the wheel.
+    void spawnPlayerInRig(int tractorModel, int trailerModel, const glm::vec3& position, float yaw);
+    Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);
     // A new parked car standing on the ground at (x, z) (collision loaded there first). Missions' cars.
     Car* spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw);
     // Puts the player at the wheel of this car, wherever they are.
@@ -152,9 +196,37 @@ public:
     TrafficSystem& traffic() { return *m_traffic; }
     const TrafficSystem& traffic() const { return *m_traffic; }
     PedestrianSystem& pedestrians() { return *m_peds; }
+    const Occupants& occupants() const { return m_occupants; }
     const PedestrianSystem& pedestrians() const { return *m_peds; }
+    // The living city (life/Life.h): the island's residents and their days. People on the
+    // street are residents whose day puts them there (off: the population table's strangers).
+    life::LifeSystem& life() { return *m_life; }
+    const life::LifeSystem& life() const { return *m_life; }
+    bool lifeEnabled = true;
+    // What the residents remember of Teo (memory/Memory.h): saved with the game.
+    memory::MemoryStore& memory() { return *m_memory; }
+    // Teo bought something from the staff standing at `staffFeet`: they remember a customer.
+    void noteCustomer(const glm::vec3& staffFeet);
+    // His standing district by district, from what everyone remembers (memory/Social.h).
+    const memory::Reputation& reputation() const { return *m_reputation; }
+    const memory::MemoryStore& memory() const { return *m_memory; }
+    // The detectives' case files on Teo's crimes (investigation/Cases.h): saved with the game.
+    investigation::Cases& cases() { return *m_cases; }
+    const investigation::Cases& cases() const { return *m_cases; }
+    // A photo of Teo posted from `where` (the phone's Squawk / Flexagram): open cases where he
+    // wore the same clothes get a lead. Returns how many cases it touched.
+    int reportSighting(const glm::vec3& where, const std::string& source);
+    // Crime scenes being worked right now (tape, markers, detectives): investigation/Cases.h.
+    const std::vector<investigation::CrimeScene>& crimeScenes() const;
+    // Teo's homes' front doors (main sets these from the places he owns): with a warrant out,
+    // detectives wait outside one.
+    std::vector<glm::vec3> homeDoors;
+    // Tests and the dev menu: a shooting at `at` already called in and gone quiet, so the
+    // tape goes up and detectives come out on the next investigation step. Returns the case id.
+    uint32_t stageCrimeScene(const glm::vec3& at);
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
+    bool occupantsEnabled = true;   // people drawn sitting in the traffic (vehicles/Occupants.h)
     // Animals in the wild country, and the hunting that goes with them.
     wildlife::WildlifeSystem& wildlife() { return *m_wildlife; }
     const wildlife::WildlifeSystem& wildlife() const { return *m_wildlife; }
@@ -211,6 +283,9 @@ public:
         return since >= 0.0f && since < kWakeFade ? 1.0f - since / kWakeFade : 0.0f;
     }
     bool busted() const { return m_bustedTimer > 0.0f; }
+    // Seconds since the player last fired or swung (heard by the city), and since they were last hurt (the score, music/).
+    float sincePlayerShot() const { return m_time - m_lastShot; }
+    float sinceHurt() const { return m_time - m_lastHurt; }
     // Traffic tickets written and bail set since the last call (dollars): the game takes
     // them out of the wallet and tells the record what it couldn't pay (services().record().paid()).
     int takeTickets() { return std::exchange(m_ticketsDue, 0); }
@@ -242,6 +317,14 @@ public:
     // Something the player is carrying that people notice ("black duffel bag"; "" for nothing).
     void setCarrying(const std::string& item) { m_carrying = item; }
     const std::string& carrying() const { return m_carrying; }
+    // Teo's equipment as a witness sees it (gear/GearSystem.h): a mask over his face
+    // ("black ski mask"), something on his back, a tool in his hand ("" for none).
+    void setGearLook(std::string mask, std::string carrying, std::string tool)
+    {
+        m_gearMask = std::move(mask);
+        m_gearCarrying = std::move(carrying);
+        m_gearTool = std::move(tool);
+    }
     // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
     bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
     bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
@@ -257,6 +340,8 @@ public:
     // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
     bool godMode = false;
     float blastAhead = 3.5f; // metres in front of Teo the B key's blast goes off (--blast-ahead)
+    float blastChargeKg = 0.0f; // > 0: that blast is a high-explosive charge of this many kg TNT (--charge KG)
+    std::optional<glm::vec2> blastSpot; // set: the B-key / --blast-at blast goes off here (x, z on the ground), not in front of Teo (--blast-spot X Z)
 
     // Hand-to-hand fighting (fight/FightSystem.h): punches, kicks, grapples,
     // brawls, disarms, dropped weapons.
@@ -280,8 +365,20 @@ public:
     // Dev menu, --dice and tests: a game near the player (0 = nowhere for one); somebody shouts "cops!".
     uint32_t startDiceGame(float reach = 90.0f, int wantStoop = -1);
     bool scatterDiceGame();
+    // Random street events (encounters/Encounters.h): purse snatches, muggings, carjackings...
+    encounters::EncounterSystem& encounters() { return *m_encounters; }
+    const encounters::EncounterSystem& encounters() const { return *m_encounters; }
+    bool encountersEnabled = false; // the game switches them on (checks that don't want strangers on their streets get none)
+    bool encountersPaused = false; // a mission or a cutscene: nothing new starts (the game sets it every frame)
+    // Dev menu, --encounter and the checks: one near Teo now (0 if there was nobody to stage it with).
+    uint32_t startEncounter(encounters::Kind kind, uint64_t seed = 0);
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
+    bool sendStreetVendor(city::VendorKind kind); // (dev menu, tests: whatever the hour and weather)
+    // TV news (city/NewsCrews.cpp): a live truck to the nearest open story (or where you stand), and the
+    // helicopter (over the chase if you're wanted, else over you). Dev menu and checks.
+    bool sendNewsVan();
+    bool sendNewsChopper();
     // Your car's wheels hitting potholes (city/): where, and how hard (0..1), since last taken.
     struct PotholeThump {
         glm::vec3 position{0.0f};
@@ -297,6 +394,10 @@ public:
     // Breakable buildings: blown apart, rammed, falling down (destruction/).
     destruction::DestructionSystem& destruction() { return *m_destruction; }
     const destruction::DestructionSystem& destruction() const { return *m_destruction; }
+    destruction::PropKnocks& propKnocks() { return *m_propKnocks; }
+    int knockPropsNear(float radius); // knocks over the street furniture round Teo as a car would (dev, --knock-props)
+    std::vector<destruction::PropKnockEvent> takePropKnockEvents() { return std::exchange(m_propKnockEvents, {}); }
+    const destruction::PropKnocks& propKnocks() const { return *m_propKnocks; }
     // Dev menu / --house-fire: a fire in the nearest breakable building's
     // nearest room (within `reach` m). False if there's none.
     bool setNearestBuildingOnFire(float reach, bool accelerant = false);
@@ -305,6 +406,19 @@ public:
     const destruction::HeroSystem& heroes() const { return *m_heroes; }
     // Dev menu / --hero-collapse: bring down the nearest hero within `reach` m (falling toward the player). Its name or empty.
     std::string bringDownNearestHero(float reach);
+    // Bridges and the El coming down (destruction/Spans.h).
+    destruction::SpanSystem& spans() { return *m_spans; }
+    const destruction::SpanSystem& spans() const { return *m_spans; }
+    // Dev menu / --span-collapse: bring down the nearest bridge deck (bridge) or El bent within `reach` m. What, or empty.
+    std::string bringDownNearestSpan(float reach, bool bridge);
+    // Dev / screenshots: a high-explosive charge of `kg` on the ground at p,
+    // then the city's response to the crater at `stage` (0 open .. 3 patched).
+    std::string blowCraterAt(glm::vec2 p, float kg, int stage);
+    // The nearest framed building (offices, towers, flats over shops) catches on storey `floor`.
+    bool setNearestTowerOnFire(float reach, int floor);
+    // A charge at the kerb in front of the nearest tall framed building with a
+    // street face (for facade shots). Empty when there's none within reach.
+    std::string blowFacadeNear(float kg, float reach, glm::vec3* charge = nullptr, glm::vec3* facing = nullptr);
     // Gas stations: spills, pool fires, propane cylinders, the bulk tank (fuel/).
     fuel::FuelSystem& fuel() { return *m_fuel; }
     const fuel::FuelSystem& fuel() const { return *m_fuel; }
@@ -323,9 +437,21 @@ public:
     // "E: open the emergency cooling valve" at Unit 0's annex door, or empty.
     std::string reactorPrompt() const;
     // Kaskaw's weather (weather/): regimes, storm cells, lightning, the ground's water.
+    // Winter S3: the tracks in the snow (for drawing, hunting and the checks).
+    const weather::SnowTracks& snowTracks() const { return m_tracks; }
+    weather::SnowTracks& snowTracks() { return m_tracks; }
+    // Lays a sample of every kind of track in the snow round `centre` (screenshots, the dev menu).
+    void demoTracks(const glm::vec3& centre);
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
+    // Ice on the lake, the harbours, the river (winter S5).
+    const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
+    bool sheltered() const { return m_sheltered; }
+    weather::LakeIce& lakeIce() { return *m_ice; }
+    const weather::LakeIce& lakeIce() const { return *m_ice; }
+    // "Danger: thin ice" signs along the shore next to the ice (kept up to date with it).
+    const std::vector<weather::IceCamp>& iceSigns() const { return m_iceSigns; }
     water::WaterSystem& water() { return *m_water; }
     const water::WaterSystem& water() const { return *m_water; }
     // Where the waves are worked out in most detail (the camera); the player's feet by default.
@@ -349,6 +475,45 @@ public:
     size_t boatTrafficCount() const { return m_boatTraffic.size(); }
     // A boat within reach to board with F ("F: take the Big Shoulders 25"), or empty.
     const std::string& boatPrompt() const { return m_boatPrompt; }
+
+    // Bikes (fleet F1, bikes/Bikes.h): share bikes in their docks along the city's sidewalks, any
+    // bike lying about, and the player's while riding one.
+    bikes::BikeSystem& bikes() { return *m_bikes; }
+    const bikes::BikeSystem& bikes() const { return *m_bikes; }
+    const bikes::Bike* playerBike() const { return m_playerBike; }
+    bikes::Bike* playerBike() { return m_playerBike; }
+    void putPlayerOnBike(bikes::Bike& bike);
+    // A bike of this model on the ground just ahead of the player, ready to ride (--bike MODEL).
+    bikes::Bike* bikeNearPlayer(int model);
+    // A share-bike dock: a row of bays on the sidewalk, the kiosk at the low end.
+    struct BikeDock {
+        glm::vec3 position{0.0f}; // the middle of the rail, on the sidewalk
+        float yaw = 0.0f;         // the way docked bikes point (into the dock)
+        int bays = 8;
+        uint64_t id = 0;
+        // Each bay: the model of the bike locked in it (-1 = empty), and that bike once it is real.
+        // A dock's bikes only become physics bodies with the player close by; until then they are
+        // drawn where they stand (bikeAt) and nothing else in the world feels them.
+        std::vector<int> bayModel;
+        std::vector<bikes::Bike*> bayBike;
+        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f); }
+    };
+    const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
+    // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
+    const std::string& bikePrompt() const { return m_bikePrompt; }
+    // What bikes did lately, for the sound: each with a running number, so a listener plays each once.
+    struct NumberedBikeEvent { uint64_t number = 0; bikes::BikeEvent event; };
+    const std::vector<NumberedBikeEvent>& bikeEvents() const { return m_bikeEvents; }
+    bool bikeDocksEnabled = true;
+    // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
+    const ExcavatorRide& excavatorRide() const { return m_ride; }
+    bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
+    // At a cab door ("F: climb into the Cattypillar 320"), or empty.
+    const std::string& excavatorPrompt() const { return m_excavatorPrompt; }
+    // Sets one down `ahead` metres in front of the player, facing across his path (--excavator, dev menu).
+    uint32_t parkExcavatorAhead(float ahead = 9.0f);
+    // Climbs straight into this one (from wherever he stands: the climb walks him to the door).
+    void climbIntoExcavator(uint32_t id) { startExcavatorRide(id); }
     // The hour (0..24) the weather plays to: storms build in the afternoon, fog at dawn.
     void setHourOfDay(float hour) { m_hourOfDay = hour; }
     float hourOfDay() const { return m_hourOfDay; }
@@ -367,6 +532,10 @@ public:
     uint32_t startGasRebuildNear(float reach, int stage);
     // City chunks whose meshes must be built again (a building left them): main.cpp's WorldStreamer.
     std::vector<redline::ChunkCoord> takeChunkRebuilds() { return std::exchange(m_chunkRebuilds, {}); }
+    // The world's collision there is built again (e.g. felled trees' trunks
+    // gone); collisionRebuilding says while that is still on its way.
+    void rebuildCollisionAround(glm::vec2 lo, glm::vec2 hi) { rebuildChunksAround(lo, hi); }
+    bool collisionRebuilding(glm::vec2 p) const;
     power::PowerGrid& grid() { return *m_grid; }
     const power::PowerGrid& grid() const { return *m_grid; }
     // Being seen or not (stealth/Stealth.h): detection meters, takedowns, hiding.
@@ -410,7 +579,27 @@ private:
     // Winter S2: the road under every car's tyres (wet, snow, slush, black
     // ice) as grip and drag for the physics, before each step.
     void stepRoadGrip();
+    // Winter S5: the ice's collision round the player, what stands on it (and
+    // breaks through), cold water, climbing out of a hole.
+    void stepIce(const SimInput& input);
+    void stepBodyCold();
+    void updateIceCollision(bool force);
+    bool onLakeIce(const glm::vec3& p, float above = 0.35f) const; // standing (or a tyre) on solid ice at p
     bool pavedAt(glm::vec2 p) const;
+    // What is underfoot: 0 a road strip, 1 a city block (pavements, lots,
+    // plazas), 2 open ground (fields, woods, verges).
+    int groundKindAt(glm::vec2 p) const;
+    // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
+    void stepSnowTracks();
+    weather::TrackGround trackGroundAt(const glm::vec3& p) const;
+    glm::vec3 groundNormalAt(glm::vec2 p) const;
+    weather::SnowTracks m_tracks;
+    std::unordered_map<uint32_t, float> m_trackPhase;   // footfalls: the stride phase each walker was at
+    std::unordered_map<uint32_t, float> m_trackStride;  // animals: metres since the last footfall
+    std::unordered_map<uint32_t, glm::vec3> m_trackLast; // animals: where they were last step
+    std::unordered_set<uint32_t> m_trackBodies;         // people already printed lying in the snow
+    bool m_playerPrinted = false;
+    float m_trackPrune = 0.0f;
     void stepFight(const SimInput& input, bool grab, bool afterPhysics);
     void applyFight(const fight::FightEvents& ev);
     std::unique_ptr<fight::FightSystem> m_fight;
@@ -426,8 +615,29 @@ private:
     dice::DiceContext diceContext();
     void readDice(SimInput& input); // (dice/DiceSim.cpp)
     void stepDice();
+    std::unique_ptr<encounters::EncounterSystem> m_encounters;
+    encounters::EncounterInput encounterInput(const SimInput& input) const; // (encounters/EncounterSim.cpp)
+    void stepEncounters(const SimInput& input);
+    bool m_encounterCarrying = false; // we set m_carrying (a bag that isn't his)
+    void stepMemory();
+    void stepInvestigation();
+    float m_caseTick = 0.0f;
+    size_t m_caseCursor = 0;  // m_policeLog entries looked at
+    double m_caseHour = -1.0; // last game hour the detectives worked
+    std::unique_ptr<std::vector<investigation::CrimeScene>> m_scenes;
+    std::vector<uint32_t> m_scened;       // case ids that have had a scene
+    std::vector<uint32_t> m_sketchSpotted; // officers who've already looked twice at him
+    uint32_t m_stakeout = 0;              // the detectives' unit waiting at his door
+    float m_stakeoutAt = -1e9f;           // when they last went
+    void stepScenes(const glm::vec3& feet);
+    float m_memoryTick = 0.0f, m_forgetTick = 0.0f, m_reputationTick = 0.0f;
+    double m_lastGossip = -1.0;
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
+    std::unique_ptr<destruction::PropKnocks> m_propKnocks;
+    void stepPropKnocks();
+    std::vector<destruction::PropKnockEvent> m_propKnockEvents;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
+    std::unique_ptr<destruction::SpanSystem> m_spans;
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
     void forwardChunkRebuilds();
@@ -442,6 +652,27 @@ private:
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
     std::unique_ptr<water::WaterSystem> m_water;
+    std::unique_ptr<weather::LakeIce> m_ice;
+    struct IceBody {
+        JPH::BodyID body;
+        uint64_t signature = 0;
+        uint32_t version = 0;
+    };
+    std::unordered_map<uint64_t, IceBody> m_iceBodies; // 64 m squares of ice you can stand on, round the player
+    float m_iceTimer = 0.0f;
+    std::vector<weather::IceCamp> m_iceSigns;
+    uint32_t m_iceSignsVersion = 0;
+    float m_iceSignsTimer = 0.0f;
+    float m_iceTalk = 0.0f;      // seconds till the next "the ice is cracking" line
+    float m_climbOut = 0.0f;     // s spent hauling out over a hole's edge
+    float m_coldWater = 0.0f;    // s in cold water (cold shock, then the cold taking hold)
+    // Winter S6: Teo's body in the cold (weather/BodyCold.h).
+    weather::ColdState m_cold;
+    float m_shelterCheck = 0.0f;
+    bool m_sheltered = false;
+    int m_toldChill = 0;        // 1 cold, 2 shaking, 3 hypothermic
+    bool m_toldFrost = false;
+    bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
     // Into and out of the water (water milestone 5): after the physics step.
     void stepSwimming(const SimInput& input);
@@ -463,6 +694,32 @@ private:
     bool deepWater(glm::vec2 p, float depth) const;
     bool clearRun(glm::vec2 a, glm::vec2 b, float depth) const;
     std::string m_boatPrompt;
+    std::unique_ptr<bikes::BikeSystem> m_bikes;
+    bikes::Bike* m_playerBike = nullptr;
+    std::vector<BikeDock> m_bikeDocks;
+    float m_bikeDockTimer = 0.0f, m_bikeRealTimer = 0.0f;
+    std::string m_bikePrompt;
+    bool getOffBike();
+    void dropPlayerBike(); // off the bike at once (teleports, resets): it's left where it is
+    void stepBikeDocks(const glm::vec3& me);
+    void stepBikesBefore(const SimInput& input);
+    void stepBikesAfter();
+    void stepBikeRider(bool snap);
+    float m_bikeStanding = 0.0f;
+    std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
+    uint64_t m_bikeEventCount = 0;
+    // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
+    ExcavatorRide m_ride;
+    std::string m_excavatorPrompt;
+    struct ExcavatorBodies {
+        JPH::BodyID tracks, house;
+        bool seen = false;
+    };
+    std::unordered_map<uint32_t, ExcavatorBodies> m_excavatorBodies;
+    void startExcavatorRide(uint32_t id);
+    void stepExcavatorRide(const SimInput& input);
+    void endExcavatorRide(); // out at once (a reset, a teleport): no climbing
+    void stepExcavatorBodies();
     glm::vec2 m_waterWind{0.0f}; // the weather's wind over the water near the focus (boats' windage)
     void placeMarina();
     bool getOffBoat();
@@ -493,6 +750,8 @@ private:
     std::unique_ptr<stealth::Stealth> m_stealth;
     float m_daylight = 1.0f;
     double m_powerShotsUpTo = -1.0;
+    double m_buildingShotsUpTo = -1.0; // gunfire already handed to the buildings (stepBuildingShots)
+    void stepBuildingShots();
     double m_boatShotsUpTo = -1.0;
     bool m_toldLeak = false, m_toldEngine = false;
     uint32_t m_prowlIncident = 0;
@@ -510,6 +769,11 @@ private:
     std::unique_ptr<CarSystem> m_cars;
     std::unique_ptr<TrafficSystem> m_traffic;
     std::unique_ptr<PedestrianSystem> m_peds;
+    Occupants m_occupants;
+    std::unique_ptr<life::LifeSystem> m_life;
+    std::unique_ptr<memory::MemoryStore> m_memory;
+    std::unique_ptr<memory::Reputation> m_reputation;
+    std::unique_ptr<investigation::Cases> m_cases;
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;
@@ -524,6 +788,7 @@ private:
         return l;
     }();
     std::string m_carrying;
+    std::string m_gearMask, m_gearCarrying, m_gearTool;
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;
     std::vector<RadioLine> m_radio;
@@ -547,6 +812,7 @@ private:
     static constexpr float kWakeFade = 1.5f;
     bool m_waking = false, m_wakePressed = false;
     float m_wokeAt = -100.0f;
+    bool m_blastFromCar = false; // blastAt is a car going up (its neighbours cook off)
     float m_time = 0.0f;
     uint32_t m_incident = 0;
     uint32_t m_weaponIncident = 0, m_shotIncident = 0;

@@ -41,6 +41,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <glm/geometric.hpp>
 #include <memory>
 #include <string>
@@ -48,6 +49,10 @@
 #include <vector>
 
 namespace sandbox {
+
+namespace life {
+class LifeSystem;
+}
 
 // Something people notice and react to.
 struct Disturbance {
@@ -101,6 +106,10 @@ enum class ResponderLook {
     MailCarrier, MailCarrierFemale, // the U.S. Postal Disservice: pale blue shirts, navy-grey trousers
     Landscaper, Landscaper2, // a lawn crew: lime hi-vis tees, work trousers or jeans, boots
     Soldier, Soldier2, SoldierFemale, // the Kaskaw National Guard (six stars): camouflage fatigues, tan boots
+    // Street vendors (city/StreetVendors.cpp): their own everyday clothes, an apron, a badge.
+    Paletero, Paletero2, Elotera, TamaleMan, HotDogVendor, StreetWiserVendor, StreetWiserVendor2, IceCreamDriver,
+    // TV news crews (city/NewsCrews.cpp): reporters dressed for the camera, photographers for the work.
+    Reporter, ReporterFemale, Photographer, PhotographerFemale,
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
@@ -116,6 +125,20 @@ struct PedLook {
 };
 // The people of Kaskaw: a fixed set of looks, the same every run.
 const std::vector<PedLook>& pedLooks();
+
+// Winter S6: how warmly Kaskaw dresses. People go by the wind chill (the "feels
+// like" temperature): 0 warm (shorts weather) .. 4 bitter (long coats, hats,
+// scarves, gloves and boots on nearly everyone).
+enum class DressTier { Warm, Mild, Cool, Cold, Bitter };
+// The NWS / Environment Canada wind chill (C) for air at `tempC` and a 10 m wind of `windMs`.
+float windChill(float tempC, float windMs);
+DressTier dressTierFor(float feelsLikeC);
+// Dresses a look for the tier (deterministic by `seed`: the same person picks
+// the same coat and hat every time). Uniforms keep their colours and add the
+// winter issue (a closed coat, gloves, a knit cap) when it's cold.
+void dressForWeather(PedLook& look, DressTier tier, uint64_t seed, bool uniform);
+// pedLooks(), each dressed for the tier.
+std::vector<PedLook> dressedLooks(DressTier tier);
 
 struct Pedestrian {
     enum class State {
@@ -136,6 +159,7 @@ struct Pedestrian {
         Investigating, // something caught their eye (stealth/): stop and stare, or walk over for a look (orders.goal)
         Fighting,      // in a fist fight (fight/FightSystem.h): moves where orders.goal says, faces orders.face, poses from `stance`
         Watching,      // watching a fight: edges to a spot in the ring (orders.goal), films it or cheers
+        Seated,        // sitting in a car (seatedIn): placed in the seat by vehicles/Occupants, takes no part in the street
     };
     // Who they are. Everyone but civilians works for the emergency services
     // and is told what to do by them (services/Services.h): they don't run
@@ -255,6 +279,10 @@ struct Pedestrian {
     bool riding = false;  // riding on a vehicle (a garbage truck's back step): not an obstacle for traffic
     float raised = 0.0f;  // standing on something above the ground (a line truck's bucket), metres
     bool hidden = false;  // inside a vehicle: not drawn, not in anyone's way
+    // Sitting in a car (vehicles/Occupants.h): still hidden from the street's goings-on (not in
+    // anyone's way, reacts to nothing), but drawn in seat `seat` of car `seatedIn` (0 = not seated).
+    uint32_t seatedIn = 0;
+    uint8_t seat = 0;
     bool atGoal() const { return !orders.hasGoal || glm::length(glm::vec2(position.x - orders.goal.x, position.z - orders.goal.y)) <= orders.arriveWithin + 0.05f; }
 
     // Fighting (fight/FightSystem.h). inFight: once they've caught their balance
@@ -343,6 +371,24 @@ struct Pedestrian {
     float shockUntil = 0.0f;    // game time the reaction is over (a smaller event can take over again)
     ShockReaction shockReaction = ShockReaction::Ignore;
     float lastBark = -100.0f;   // game time they last said something
+    // The living city (life/Life.h): who they are and where they're going.
+    uint32_t resident = 0;       // life::ResidentId (0: a stranger the census doesn't know)
+    bool passerBy = false;       // from elsewhere on the island, passing through
+    bool umbrella = false;       // has one up (it's raining)
+    // Their memory of Teo (memory/Memory.h, kept by the Simulation): applied when they appear.
+    bool memoryApplied = false;
+    bool acknowledged = false;   // nodded, waved or glared at him this time
+    bool hurtNoted = false;
+    bool deathNoted = false;     // their family's been told (memory/Social.h)
+    bool confronted = false;     // came at him over a grudge this time
+    uint32_t crimeNoted = 0;     // the incident they saw that's been remembered
+    float moodSynced = 0.0f;     // playerMood as last written to their memory
+    bool hasDest = false;        // walking somewhere: their door, the El stop, a bar
+    glm::vec2 dest{0.0f};        // the door they're heading for (they go in when they reach it)
+    int destBx = 0, destBz = 0;
+    uint8_t doing = 0;           // life::Doing
+    bool goingIn = false;        // stepping in through the door (removed once there)
+    bool wentIn = false;         // gone inside: tidied away next step
     // How they feel about the player: + greeted kindly, - insulted (greet/antagonize).
     float playerMood = 0.0f;
     uint8_t insults = 0;
@@ -354,6 +400,7 @@ struct Pedestrian {
 
 struct PedestrianStats {
     int total = 0, walking = 0, crossing = 0, waiting = 0, fleeing = 0, cowering = 0, calling = 0, down = 0, ragdolls = 0;
+    int seated = 0; // sitting in the traffic (vehicles/Occupants.h), not in `total`
 };
 
 class PedestrianSystem {
@@ -390,6 +437,11 @@ public:
     // A member of staff standing at `feet` facing `yaw` (see Pedestrian::stationed).
     uint32_t spawnStaff(const glm::vec3& feet, float yaw, int look);
     void removeStaff(uint32_t id);
+    // Someone sitting in a car's seat (drawn there; vehicles/Occupants places them each step).
+    Pedestrian* spawnSeated(int look, uint32_t car, int seat, const glm::vec3& hips, const glm::quat& rotation,
+                            const redline::physics::HumanoidPose& pose);
+    // Puts a seated person's body in the seat: hips at `hips`, facing the car's way, in `pose`.
+    void seat(Pedestrian& p, const glm::vec3& hips, const glm::quat& rotation, const redline::physics::HumanoidPose& pose);
     void spawnFleeing(const World& world, const glm::vec3& feet, const glm::vec3& from, int look, uint32_t incident,
                       const std::string& what);
 
@@ -415,6 +467,17 @@ public:
     int rigCount() const { return int(m_rigs.size()); }
 
     int maxPeople = 120;
+    // The living city (life/Life.h): when set, the people who spawn are residents whose day puts
+    // them right there right now, and how full the sidewalks are comes from their days too.
+    life::LifeSystem* life = nullptr;
+    float lifeBlend = 0.8f;      // how much the crowd size follows the residents (vs the population table)
+    float rain = 0.0f;           // mm/h where the player is (umbrellas up, people hurrying)
+    // How much likelier (>1) or less likely (<1) this witness is to call the police: what they
+    // think of Teo and his standing round here (memory/Social.h). Unset: 1.
+    std::function<float(const Pedestrian&)> callBias;
+    bool snowing = false;
+    int wentInside() const { return m_wentInside; }
+    int cameOut() const { return m_cameOut; }
     float range = 130.0f; // people further than this from the player are removed
 
     // Pushes people out of the way of someone walking through them (the player).
@@ -534,6 +597,13 @@ private:
     bool m_hasViewPoint = false;
     uint32_t m_poseTick = 0;
     void spawnAround(const World& world, const glm::vec3& centre, bool initial);
+    // The living city: residents stepping out of their own doors near the player (life/).
+    void spawnDepartures(const World& world, const glm::vec3& centre);
+public:
+    // Someone who knows Teo reacts on seeing him: a wave and a hello (`warm`), or a hard look
+    // and a muttered word. `line` is what they say ("" for nothing).
+    void acknowledge(Pedestrian& p, const glm::vec3& player, bool warm, const std::string& line);
+private:
     void chooseNext(const World& world, Pedestrian& p, const glm::vec3* awayFrom);
     void react(Pedestrian& p, const Disturbance& d, float dist);
     void knockDown(Pedestrian& p, const glm::vec3& velocity, float severity);
@@ -587,6 +657,9 @@ private:
     void stepWounds(const World& world, Pedestrian& p, float dt);
     std::vector<uint32_t> m_reportedIncidents;
     uint32_t m_nextId = 1;
+    int m_wentInside = 0;
+    int m_cameOut = 0;
+    float m_nextDepartures = 0.0f;
     uint64_t m_rng = 99;
     bool m_started = false;
     float m_time = 0.0f;

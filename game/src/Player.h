@@ -10,6 +10,7 @@
 #include "combat/WeaponPose.h"
 #include "dice/DicePose.h"
 #include "fight/FightPose.h"
+#include "gear/GearPose.h"
 #include "motion/ActiveRagdoll.h"
 #include "motion/GetUp.h"
 #include "water/Swimmer.h"
@@ -17,6 +18,8 @@
 #include <redline/anim/MotionMatching.h>
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/Humanoid.h>
+
+#include <vector>
 
 #include <array>
 #include <glm/vec2.hpp>
@@ -52,6 +55,7 @@ public:
     // Knocks the player over, flying off with this extra velocity (m/s).
     void knockDown(const glm::vec3& push);
     bool stayDown = false; // dead (wasted): the body lies there until the game moves him on
+    bool pinned = false;   // held down (someone on top of him in a fight: fight/FightSystem.h): no getting up
     // A hit the body may stagger from and catch itself (a shove, a punch, a
     // bullet): an active ragdoll steps to keep its balance, or goes down.
     void stagger(const motion::Hit& hit);
@@ -64,6 +68,15 @@ public:
     bool shot(const motion::Hit& hit, bool knocks);
     // Seconds left of the brief slow-down from the last flinch (0 = none).
     float flinch() const { return m_flinch; }
+    // Where he's been hit since the game last looked (blood on his clothes, bruises:
+    // CharacterGrime). The game empties it. point = zero: the bone's middle.
+    struct HitMark {
+        glm::vec3 point{0.0f};
+        int bone = 2;
+        bool bullet = false;
+        float severity = 0.5f;
+    };
+    std::vector<HitMark> hitMarks;
     // Seconds before another bullet can stagger him.
     float staggerGuard() const { return m_staggerGuard; }
     // The active ragdoll (staggering, falling, down) while state() is Ragdoll.
@@ -85,10 +98,27 @@ public:
     // with where the seat is) and the walking capsule waits out of the way.
     void enterCar();
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
+    // While "in" (enterCar): the body in any pose, its pelvis at `pelvis` (climbing into a cab).
+    void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
+    const redline::physics::HumanoidRig& rig() const { return m_rig; }
     // Gets out standing at `feet`. Faster than a jog: bails out and tumbles.
     void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
     // Thrown out (through the windscreen) by a crash.
     void ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity);
+
+    // On a bike (fleet F1): in the InCar state (enterCar first), placed every step with the hips on
+    // the saddle, hands on the grips and feet on the pedals as they turn (world positions). `crouch`
+    // tips the body forward from the hips (0 upright town bike .. 1 tucked on the drops); `standing`
+    // lifts the hips off the saddle (out of the saddle sprinting, or over the bike on a jump).
+    struct BikeRide {
+        glm::vec3 hips{0.0f};
+        glm::quat rotation{1, 0, 0, 0}; // the bike's
+        glm::vec3 handL{0.0f}, handR{0.0f}, footL{0.0f}, footR{0.0f};
+        float crouch = 0.2f;
+        float standing = 0.0f;
+        float lookYaw = 0.0f; // the head turned toward where the camera looks (radians, relative to the bike)
+    };
+    void rideBike(const BikeRide& ride);
 
     // In deep water (water milestone 5). Set `water` (the sea the swimmer floats in) and `swimBottom`
     // (the lake bed's height under the player) before each step; the game decides when they go in
@@ -99,6 +129,10 @@ public:
     void startSwimming();
     void stopSwimming(const glm::vec3& feet);
     const water::Swimmer& swimmer() const { return m_swim; }
+    water::Swimmer& swimmer() { return m_swim; } // the sim keeps a swimmer in an ice hole (winter S5)
+    // How well the feet grip what they stand on (1 = dry ground; bare lake ice
+    // ~0.1): starting, stopping and turning can't push harder than this x g. Set each step.
+    float footGrip = 1.0f;
     bool swimming() const { return m_state == State::Swimming; }
 
     State state() const { return m_state; }
@@ -129,6 +163,18 @@ public:
     // (0 pocket .. 1 held), and whether it's at his ear (a call) or held to read.
     float phoneRaise = 0.0f;
     bool phoneAtEar = false;
+    // The phone's camera app: 0 off, 1 rear camera (he faces phoneCameraYaw and holds it
+    // up at the eye), 2 selfie (he faces phoneCameraYaw, his right arm out to phoneCameraAt,
+    // his left hand doing selfiePose).
+    int phoneCamera = 0;
+    float phoneCameraYaw = 0.0f; // radians, same convention as yaw()
+    glm::vec3 phoneCameraAt{0.0f};
+    int selfiePose = 0;
+    // Equipment in his hands (gear/GearPose.h), set by the game each frame; applyGearHold
+    // writes back where the tool's grip is. gearAim: binoculars / camera up or the
+    // flashlight pointed: he faces aimYaw and steps carefully, like aiming.
+    gear::GearHold gearHold;
+    bool gearAim = false;
     glm::vec3 fightDrive{0.0f};
     bool fightRooted = false;
     // Round a dice game (set before each step by dice/DiceSystem.h): how he's
@@ -171,6 +217,8 @@ private:
 
     State m_state = State::OnFoot;
     float m_yaw = 0.0f;               // facing, radians (0 = facing +Z)
+    float m_cameraBlend = 0.0f;       // how far into the phone-camera hold (0..1)
+    int m_cameraMode = 0;             // the last phone-camera mode (held while blending out)
     glm::vec3 m_horizontalVelocity{0.0f};
     LocomotionState m_loco;
     redline::anim::MotionMatcher m_matcher; // everyday movement (motion/Matching.h)

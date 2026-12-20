@@ -33,6 +33,9 @@ CaseKind casingFor(WeaponId id);
 redline::MeshData buildArrowMesh();
 constexpr float kArrowLength = 0.76f;
 
+// The RPG's rocket (warhead, motor, fins): origin at the warhead's base, +Z its nose.
+redline::MeshData buildRocketMesh();
+
 // A star of crossed glowing petals around +Z (its origin at the muzzle).
 redline::MeshData buildMuzzleFlashMesh(bool big);
 

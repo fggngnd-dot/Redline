@@ -27,8 +27,13 @@ GripPair gripsForProp(Prop prop, bool leftHanded)
     case Prop::Violin: hand = Grip::Pinch; other = Grip::Handle; break; // the bow; the neck
     case Prop::Frisbee: hand = Grip::Pinch; break;
     case Prop::Football: hand = Grip::Spread; break;
-    case Prop::ShoppingBag: case Prop::Suitcase: hand = Grip::Handle; break;
+    case Prop::ShoppingBag: case Prop::Suitcase: case Prop::Umbrella: hand = Grip::Handle; break;
     case Prop::Box: hand = other = Grip::Flat; break;
+    case Prop::Paleta: case Prop::IceCream: hand = Grip::Pinch; break;
+    case Prop::Elote: hand = Grip::Cup; break;
+    case Prop::HotDog: case Prop::Magazine: hand = Grip::Cup; break;
+    case Prop::Microphone: hand = Grip::Handle; break;
+    case Prop::NewsCamera: hand = Grip::Handle; break;
     default: break;
     }
     if (leftHanded) {
@@ -52,6 +57,8 @@ GripPair gripsForWeapon(int weaponId)
     case WeaponId::Pistol: case WeaponId::Smg: g.right = Grip::Pistol; g.left = Grip::Handle; break; // the support hand wraps the grip
     case WeaponId::Rifle: case WeaponId::Shotgun: case WeaponId::HuntingRifle: g.right = Grip::Pistol; g.left = Grip::Rifle; break;
     case WeaponId::Bow: g.left = Grip::Handle; g.right = Grip::Pinch; break;
+    case WeaponId::Grenade: case WeaponId::Sticky: g.right = Grip::Handle; g.left = Grip::Open; break; // a fist round it
+    case WeaponId::Rocket: g.right = Grip::Pistol; g.left = Grip::Handle; break;
     default: break;
     }
     return g;

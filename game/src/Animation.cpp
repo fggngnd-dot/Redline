@@ -438,4 +438,13 @@ void shoulderRadio(HumanoidPose& p)
     p.local[Head] = p.local[Head] * rotY(-0.25f) * rotX(0.1f);
 }
 
+void holdUmbrella(HumanoidPose& p, float time)
+{
+    // The handle at chest height in front of the right shoulder, the shaft straight up past the
+    // head (AmbientView keeps it upright); a little give with each step.
+    const float give = 0.03f * std::sin(time * 5.5f);
+    p.local[UpperArmR] = rotZ(0.12f) * rotX(-0.38f + give);
+    p.local[ForeArmR] = rotX(-1.5f) * rotZ(0.3f);
+}
+
 } // namespace sandbox

@@ -144,10 +144,120 @@ AmbientView::AmbientView()
         mb.box({-0.07f, -0.075f, -0.015f}, {0.07f, -0.0f, 0.015f}, black, Material::Plain);
         mb.box({-0.33f, -0.57f, -0.02f}, {0.33f, -0.54f, 0.02f}, black, Material::Plain);
     });
+    // An open umbrella, the handle at the origin and the shaft up +Y: eight ribs, the cloth
+    // sagging a little between them, a tip and a crook handle.
+    auto umbrella = [&](MeshBuilder& mb, glm::vec3 cloth) {
+        constexpr int kRibs = 8;
+        constexpr float kPi2 = 6.2831853f;
+        const glm::vec3 apex{0.0f, 0.97f, 0.0f};
+        mb.cylinder({0.0f, -0.02f, 0.0f}, 0.007f, 1.03f, steel * 0.6f, Material::Metal, 6);   // shaft and tip
+        mb.cylinder({0.0f, -0.11f, 0.0f}, 0.016f, 0.11f, black, Material::Plain, 8);           // the grip
+        mb.box({-0.006f, -0.135f, -0.05f}, {0.006f, -0.11f, 0.0f}, black, Material::Plain);    // its crook
+        for (int i = 0; i < kRibs; ++i) {
+            const float a0 = kPi2 * float(i) / kRibs, a1 = kPi2 * float(i + 1) / kRibs, am = (a0 + a1) * 0.5f;
+            auto rim = [&](float a, float r, float y) { return glm::vec3(std::sin(a) * r, y, std::cos(a) * r); };
+            // Rib tips at 0.53 m out, the cloth between them sagging in and down a touch.
+            const glm::vec3 mid0 = rim(a0, 0.3f, 0.9f), mid1 = rim(a1, 0.3f, 0.9f), midS = rim(am, 0.29f, 0.885f);
+            const glm::vec3 tip0 = rim(a0, 0.53f, 0.74f), tip1 = rim(a1, 0.53f, 0.74f), tipS = rim(am, 0.5f, 0.735f);
+            const glm::vec3 shade = cloth * (i % 2 ? 0.92f : 1.0f);
+            for (bool under : {false, true}) {
+                auto tri = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
+                    if (under)
+                        mb.triangle(a, c, b, shade * 0.55f, Material::Plain);
+                    else
+                        mb.triangle(a, b, c, shade, Material::Plain);
+                };
+                tri(apex, mid0, midS);
+                tri(apex, midS, mid1);
+                tri(mid0, tip0, tipS);
+                tri(mid0, tipS, midS);
+                tri(midS, tipS, tip1);
+                tri(midS, tip1, mid1);
+            }
+            // The rib under the cloth, and its little cap at the tip.
+            mb.box(tip0 - glm::vec3(0.006f), tip0 + glm::vec3(0.006f, 0.012f, 0.006f), steel * 0.5f, Material::Metal);
+        }
+    };
+    make(Prop::Umbrella, [&](MeshBuilder& mb) { umbrella(mb, black * 3.0f); });
+    {
+        const glm::vec3 cloths[5] = {{0.03f, 0.03f, 0.035f}, {0.06f, 0.09f, 0.2f}, {0.45f, 0.06f, 0.07f}, {0.12f, 0.2f, 0.12f}, {0.55f, 0.48f, 0.36f}};
+        for (int k = 0; k < 5; ++k) {
+            MeshBuilder mb;
+            umbrella(mb, cloths[k]);
+            m_umbrellas[k] = upload(mb.data());
+        }
+    }
     make(Prop::Box, [&](MeshBuilder& mb) {
         // A cardboard box centred between the hands.
         mb.box({-0.24f, -0.17f, -0.18f}, {0.24f, 0.17f, 0.18f}, {0.62f, 0.46f, 0.28f}, Material::Plain, false);
         mb.box({-0.241f, 0.13f, -0.03f}, {0.241f, 0.171f, 0.03f}, {0.75f, 0.68f, 0.5f}, Material::Plain, false); // tape
+    });
+    // Street food from the vendors (origin at the grip).
+    make(Prop::Paleta, [&](MeshBuilder& mb) {
+        // A mango paleta dusted with chile, on a wooden stick (up along +Y).
+        mb.box({-0.003f, -0.03f, -0.0015f}, {0.003f, 0.03f, 0.0015f}, {0.82f, 0.7f, 0.5f}, Material::Plain, false);
+        mb.box({-0.024f, 0.03f, -0.011f}, {0.024f, 0.115f, 0.011f}, {0.98f, 0.62f, 0.12f}, Material::Plain, false);
+        mb.box({-0.0245f, 0.07f, -0.0115f}, {0.0245f, 0.115f, 0.0115f}, {0.75f, 0.18f, 0.08f}, Material::Plain, false); // chile
+    });
+    make(Prop::Elote, [&](MeshBuilder& mb) {
+        // A foam cup of esquites, cheese and chile on top, a plastic spoon standing in it.
+        mb.cylinder({0.0f, -0.05f, 0.0f}, 0.043f, 0.1f, white, Material::Plain, 16);
+        mb.cylinder({0.0f, 0.048f, 0.0f}, 0.041f, 0.012f, {0.96f, 0.86f, 0.42f}, Material::Plain, 16);
+        mb.cylinder({0.012f, 0.058f, 0.006f}, 0.018f, 0.004f, {0.85f, 0.22f, 0.1f}, Material::Plain, 8); // chile
+        mb.box({-0.004f, 0.05f, -0.015f}, {0.004f, 0.13f, -0.008f}, white, Material::Plain, false);       // spoon
+    });
+    make(Prop::HotDog, [&](MeshBuilder& mb) {
+        // Poppy seed bun along X, the dog, a pickle spear and tomato on top, in its paper.
+        const glm::vec3 bun{0.84f, 0.6f, 0.3f};
+        mb.box({-0.075f, -0.02f, -0.025f}, {0.075f, 0.012f, -0.006f}, bun, Material::Plain, false);
+        mb.box({-0.075f, -0.02f, 0.006f}, {0.075f, 0.012f, 0.025f}, bun, Material::Plain, false);
+        mb.box({-0.09f, -0.004f, -0.009f}, {0.09f, 0.02f, 0.009f}, {0.62f, 0.25f, 0.15f}, Material::Plain, false);
+        mb.box({-0.06f, 0.018f, -0.006f}, {0.04f, 0.026f, 0.003f}, {0.3f, 0.55f, 0.2f}, Material::Plain, false);  // pickle
+        mb.box({0.042f, 0.018f, -0.008f}, {0.07f, 0.03f, 0.008f}, {0.8f, 0.12f, 0.08f}, Material::Plain, false);  // tomato
+        mb.box({-0.065f, 0.02f, 0.003f}, {0.06f, 0.026f, 0.009f}, {0.95f, 0.78f, 0.1f}, Material::Plain, false);  // mustard
+        mb.box({-0.07f, -0.03f, -0.03f}, {0.07f, -0.005f, 0.03f}, {0.93f, 0.92f, 0.88f}, Material::Plain, false); // paper
+    });
+    make(Prop::IceCream, [&](MeshBuilder& mb) {
+        // A taco-shaped ice cream bar: a wafer shell, vanilla, a chocolate cap.
+        mb.box({-0.003f, -0.035f, -0.015f}, {0.003f, 0.0f, 0.015f}, {0.93f, 0.92f, 0.88f}, Material::Plain, false); // wrapper end
+        mb.ellipsoid({0.0f, 0.06f, 0.0f}, {0.018f, 0.065f, 0.045f}, {0.78f, 0.56f, 0.28f}, Material::Plain, 10, 8);
+        mb.ellipsoid({0.0f, 0.085f, 0.0f}, {0.02f, 0.04f, 0.04f}, {0.3f, 0.17f, 0.08f}, Material::Plain, 10, 6);
+    });
+    make(Prop::Magazine, [&](MeshBuilder& mb) {
+        // A StreetWiser held by its edge: cover on +Z, a bright masthead.
+        mb.box({-0.105f, -0.14f, -0.003f}, {0.105f, 0.14f, 0.003f}, {0.9f, 0.88f, 0.82f}, Material::Plain, false);
+        mb.box({-0.105f, 0.08f, 0.003f}, {0.105f, 0.14f, 0.004f}, {0.85f, 0.12f, 0.1f}, Material::Plain, true);
+        mb.box({-0.09f, -0.12f, 0.003f}, {0.09f, 0.06f, 0.004f}, {0.25f, 0.4f, 0.55f}, Material::Plain, true);
+    });
+    // The news crews' gear (city/NewsCrews.cpp).
+    make(Prop::Microphone, [&](MeshBuilder& mb) {
+        // A hand mic up along +Y: the black handle, the grey ball, the station's square flag.
+        mb.cylinder({0.0f, -0.09f, 0.0f}, 0.016f, 0.19f, black, Material::Plain, 10);
+        mb.ellipsoid({0.0f, 0.125f, 0.0f}, {0.03f, 0.033f, 0.03f}, {0.32f, 0.33f, 0.35f}, Material::Metal, 12, 8);
+        mb.box({-0.032f, 0.03f, -0.032f}, {0.032f, 0.08f, 0.032f}, {0.05f, 0.12f, 0.42f}, Material::Plain, false);
+        mb.box({-0.033f, 0.045f, -0.033f}, {0.033f, 0.062f, 0.033f}, white, Material::Plain, false);
+    });
+    make(Prop::NewsCamera, [&](MeshBuilder& mb) {
+        // A shoulder-mount camera hanging from its top handle (the origin), lens along +Z:
+        // the body, the lens and its hood, the viewfinder out on the left, the V-mount battery at
+        // the back, the shoulder pad underneath, a small LED light and the shotgun mic on top.
+        const glm::vec3 grey{0.16f, 0.16f, 0.17f};
+        mb.box({-0.065f, -0.26f, -0.2f}, {0.065f, -0.06f, 0.16f}, grey, Material::Plain, false);
+        mb.box({-0.07f, -0.24f, -0.31f}, {0.07f, -0.08f, -0.2f}, black, Material::Plain, false);     // battery
+        mb.box({-0.05f, -0.3f, -0.12f}, {0.05f, -0.26f, 0.1f}, black, Material::Plain, false);       // shoulder pad
+        mb.box({-0.012f, -0.06f, -0.12f}, {0.012f, 0.0f, -0.08f}, black, Material::Plain, false);   // handle posts
+        mb.box({-0.012f, -0.06f, 0.06f}, {0.012f, 0.0f, 0.1f}, black, Material::Plain, false);
+        mb.box({-0.014f, -0.005f, -0.12f}, {0.014f, 0.015f, 0.1f}, black, Material::Plain, false);  // the handle
+        mb.loft({{{0.0f, -0.16f, 0.16f}, 0.05f, 0.05f, black}, {{0.0f, -0.16f, 0.36f}, 0.045f, 0.045f, black},
+                 {{0.0f, -0.16f, 0.42f}, 0.065f, 0.055f, black}},
+                glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), 12, Material::Plain);
+        mb.ellipsoid({0.0f, -0.16f, 0.415f}, {0.04f, 0.04f, 0.008f}, {0.05f, 0.08f, 0.12f}, Material::CarGlass, 10, 6);
+        mb.box({0.065f, -0.12f, 0.08f}, {0.1f, -0.07f, 0.2f}, black, Material::Plain, false);       // viewfinder (left)
+        mb.box({-0.03f, 0.0f, 0.1f}, {0.03f, 0.04f, 0.14f}, {0.2f, 0.2f, 0.2f}, Material::Plain, false);  // LED light
+        mb.box({-0.028f, 0.005f, 0.141f}, {0.028f, 0.035f, 0.143f}, {1.0f, 0.97f, 0.9f}, Material::Plain, false);
+        mb.loft({{{-0.05f, -0.03f, 0.0f}, 0.011f, 0.011f, black}, {{-0.05f, -0.03f, 0.24f}, 0.011f, 0.011f, black}},
+                glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), 8, Material::Plain);                       // shotgun mic
+        mb.box({0.066f, -0.2f, -0.15f}, {0.067f, -0.1f, -0.02f}, {0.05f, 0.12f, 0.42f}, Material::Plain, false); // station sticker
     });
     make(Prop::Violin, [&](MeshBuilder& mb) {
         // From the chin (origin) along +Z to the scroll; the top faces +Y.
@@ -316,7 +426,7 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 out.push_back({mesh, basisZ(toEyes, along), hand + hrot * glm::vec3(0.0f, 0.0f, 0.01f)});
                 break;
             }
-            case Prop::Cup: case Prop::Can: case Prop::Bottle: case Prop::BeerBag: case Prop::FoodBox: {
+            case Prop::Cup: case Prop::Can: case Prop::Bottle: case Prop::BeerBag: case Prop::FoodBox: case Prop::Elote: {
                 // Kept upright, tipped toward the mouth when it's raised to it.
                 const float nearMouth = std::clamp(1.0f - (glm::length(mouth - hand) - 0.1f) / 0.18f, 0.0f, 1.0f);
                 glm::vec3 toFace = mouth - hand;
@@ -327,12 +437,13 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 out.push_back({mesh, basisY(axis, hrot * glm::vec3(1, 0, 0)), at});
                 break;
             }
-            case Prop::Cigarette: case Prop::Hammer: case Prop::Frisbee: case Prop::Football: case Prop::Sandwich: {
+            case Prop::Cigarette: case Prop::Hammer: case Prop::Frisbee: case Prop::Football: case Prop::Sandwich:
+            case Prop::Paleta: case Prop::HotDog: case Prop::IceCream: case Prop::Magazine: {
                 glm::mat3 m = stickInFist(hrot);
                 glm::vec3 at = hand;
                 if (held == Prop::Cigarette)
                     at = hand + hrot * glm::vec3(0.0f, -0.02f, 0.03f);
-                if (held == Prop::Frisbee || held == Prop::Sandwich)
+                if (held == Prop::Frisbee || held == Prop::Sandwich || held == Prop::HotDog || held == Prop::Magazine)
                     m = glm::mat3_cast(hrot);
                 out.push_back({mesh, m, at});
                 if (held == Prop::Cigarette && dist < 30.0f) {
@@ -396,9 +507,42 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 out.push_back({headMesh, m, end});
                 break;
             }
+            case Prop::Microphone: {
+                // Held up under the chin, the ball toward the mouth.
+                glm::vec3 up = mouth - hand;
+                if (glm::length(up) < 0.05f)
+                    up = glm::vec3(0, 1, 0);
+                out.push_back({mesh, basisY(glm::normalize(glm::mix(glm::normalize(up), glm::vec3(0, 1, 0), 0.3f)), hrot * glm::vec3(1, 0, 0)), hand});
+                break;
+            }
+            case Prop::NewsCamera: {
+                if (p.activity == Activity::ShootVideo) {
+                    // Up on the right shoulder, the lens the way the head looks, the eyepiece at the right eye.
+                    const BoneTransform sh = bone(UpperArmR);
+                    glm::vec3 look = head.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                    look.y = std::clamp(look.y, -0.3f, 0.2f);
+                    look = glm::length(look) > 1e-3f ? glm::normalize(look) : fwd;
+                    const glm::vec3 at = sh.position + glm::vec3(0.0f, 0.3f, 0.0f) + look * 0.02f;
+                    out.push_back({mesh, basisZ(look, glm::vec3(0, 1, 0)), at});
+                } else {
+                    // Carried at the side by the top handle.
+                    out.push_back({mesh, basisZ(fwd, glm::vec3(0, 1, 0)), hand});
+                }
+                break;
+            }
             case Prop::ShoppingBag: case Prop::Suitcase: {
                 const glm::vec3 h = (p.carry == held && activityProp == false && p.activity != Activity::None) ? otherHand : handR;
                 out.push_back({mesh, yawMat(p.yaw + 1.5708f), h});
+                break;
+            }
+            case Prop::Umbrella: {
+                // Upright over their head whatever the wrist does, leaning a touch into the
+                // way they walk (and into the wind of it); a bag in the other hand.
+                const Mesh* u = m_umbrellas[(p.seed >> 41) % 5].get();
+                const glm::vec3 up = glm::normalize(glm::vec3(0, 1, 0) + fwd * (0.08f + 0.05f * std::min(p.loco.speed, 1.6f)));
+                out.push_back({u ? u : mesh, basisY(up, glm::cross(up, fwd)), handR + glm::vec3(0.0f, 0.04f, 0.0f)});
+                if (p.carry == Prop::ShoppingBag && PedestrianSystem::onFootCarry(p))
+                    out.push_back({m_props[size_t(Prop::ShoppingBag)].get(), yawMat(p.yaw + 1.5708f), handL});
                 break;
             }
             case Prop::Box: {

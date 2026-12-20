@@ -37,7 +37,10 @@ class T:
 #       through it and only the reflections kept, the tail a shot has there),
 #       thunder (a crack or roll: kept whole, faded out slowly),
 #       calls (an animal recording: its loudest calls are found and cut out,
-#       see find_calls; up to 3 per take)
+#       see find_calls; up to 3 per take),
+#       ir (a real impulse response for the live reverb, audio A2: a balloon
+#       pop, clap or sweep recorded in a space; the direct sound is taken out,
+#       the reflections and tail kept, stereo, max 3 s; the game levels the energy)
 SOUNDS = [
     # Guns, close (the player's and nearby shooters')
     ('guns/pistol', 'shot', [T(427592, 0.08), T(828786, 0.0)]),
@@ -45,6 +48,22 @@ SOUNDS = [
     ('guns/rifle', 'shot', [T(427596, 0.04), T(378204, 0.0), T(702225, 0.0, 1.55)]),
     ('guns/shotgun', 'shot', [T(427595, 0.03), T(159710, 0.04, 1.18)]),
     # Far-off gunfire (heard across the city)
+    # Explosives (destruction D8): an RPG firing (three real launches), a grenade's pin and spoon, a
+    # grenade landing on cement, a radio detonator's button, a charge slapped onto a wall.
+    ('guns/rocket_launch', 'shot', [T(249298, 0.0, 3.8), T(249298, 3.85, 7.75), T(249298, 7.75, 11.3)]),
+    ('guns/pin_pull', 'hit', [T(93837, 0.35, 1.2)]),
+    ('guns/spoon', 'hit', [T(93837, 1.35, 2.0)]),
+    ('guns/grenade_bounce', 'hit', [T(93839, 0.5, 1.0), T(93839, 1.0, 1.3), T(93839, 3.0, 3.6), T(93839, 4.65, 5.1), T(93839, 8.3, 8.7)]),
+    ('guns/detonator', 'hit', [T(615059), T(841491)]),
+    ('guns/sticky_slap', 'hit', [T(696020, 0.2, 1.2), T(696020, 2.5, 3.4), T(696020, 5.45, 6.2), T(696020, 9.0, 9.7)]),
+    # Windows blown in by a blast, and the glass coming down after.
+    ('city/glass_break', 'hit', [T(613879), T(221528), T(444134), T(452667, 0.2, 1.6), T(452666, 0.1, 1.3), T(452666, 7.7, 9.0)]),
+    ('city/glass_shards', 'hit', [T(883996), T(336425, 1.0, 3.7)]),
+    # Street furniture snapped off its base by a car (destruction/PropKnocks): the post, then the box hitting the road.
+    ('city/prop_knock', 'hit', [T(336000), T(57918), T(321482, 0.1, 1.5)]),
+    ('city/prop_clatter', 'hit', [T(178202, 0.0, 1.3), T(178202, 1.25, 2.4), T(178202, 2.3, 5.0)]),
+    # A hydrant sheared off its breakaway flange: the main pouring out under pressure, steady.
+    ('city/hydrant_gush', 'loop', [T(637125, 9.0, 37.0)]),
     ('guns/distant', 'shot', [T(435407, 0.0, 3.0), T(435407, 5.5, 7.6), T(435407, 7.65, 10.6), T(417345, 0.2, 4.7)]),
     # Handling
     ('guns/dry_click', 'hit', [T(674568), T(467183)]),
@@ -149,6 +168,17 @@ SOUNDS = [
     # outboard heard from the bank, one aboard at full chat, a fishing boat ticking over,
     # a marine diesel, a jet ski), the water against the hull, splashes, a swimmer,
     # a lake heard from under the surface
+    # Bicycles (fleet F1): the freewheel ticking while coasting (a wheel spun up and left to run), the chain and
+    # hub under pedalling (an old MTB upside down, cranked by hand), tyres and wind on a fast ride, a skid on
+    # concrete, bells, the kickstand going down and coming up, and a bike going down on the road.
+    ('bikes/freewheel', 'loop', [T(274481, 0.0, 2.0)]),
+    ('bikes/chain', 'loop', [T(380288, 8.0, 24.0)]),
+    ('bikes/roll', 'loop', [T(160158, 36.0, 48.0)]),
+    ('bikes/skid', 'hit', [T(185346, 0.0, 1.18)]),
+    ('bikes/bell', 'hit', [T(383602, 0.0, 2.9), T(328824, 0.3, 3.28), T(546371, 0.08, 2.35)]),
+    ('bikes/kickstand', 'hit', [T(78978, 0.75, 2.0)]),
+    ('bikes/kickstand_up', 'hit', [T(78978, 4.3, 5.6)]),
+    ('bikes/crash', 'hit', [T(534161), T(534157), T(534156), T(78483, 0.1, 3.8)]),
     ('boats/outboard', 'loop', [T(690161, 60.0, 100.0)]),
     ('boats/outboard_onboard', 'loop', [T(637744, 10.0, 50.0)]),
     ('boats/idle', 'loop', [T(451396, 3.0, 33.0)]),
@@ -169,6 +199,47 @@ SOUNDS = [
     ('guns/tail_alley', 'conv', [T(579190, 0.0, 2.5)]),
     ('guns/tail_room', 'conv', [T(164887, 0.0, 1.4)]),
     ('guns/tail_stairwell', 'conv', [T(128089, 0.0, 6.0)]),
+    # The live reverb's spaces (audio A2, acoustics/SceneAcoustics): real recorded impulse responses,
+    # blended by what the listener's probe rays find around them.
+    ('reverb/street', 'ir', [T(816877, 0.0, 3.4)]),     # between 5-storey blocks of flats
+    ('reverb/alley', 'ir', [T(579190, 0.0, 2.5)]),      # a narrow alley
+    ('reverb/room', 'ir', [T(164887, 0.0, 1.4)]),       # a large room
+    ('reverb/stairwell', 'ir', [T(128089, 0.0, 6.0)]),  # a concrete stairwell
+    ('reverb/underpass', 'ir', [T(730531, 0.0, 3.5)]),  # concrete walls under a rail bridge (sweep)
+    ('reverb/tunnel', 'ir', [T(846029, 0.0, 7.5)]),     # a 300 m steel tunnel (balloon)
+    ('reverb/garage', 'ir', [T(843277, 0.0, 4.5)]),     # one of Finland's biggest parking halls (balloon)
+    ('reverb/hall', 'ir', [T(816203, 0.0, 4.4)]),       # a stone church, the middle of the nave (balloon)
+    ('reverb/woods', 'ir', [T(779204, 0.0, 3.5)]),      # in a forest, 10 m
+    ('reverb/car', 'ir', [T(555786, 0.0, 1.1)]),        # inside a parked estate car
+    # Audio A3, the sound gaps. Wet roads: the hiss of tyres through standing water, from
+    # inside a car on a wet highway (a 2006 Prius, light traffic) and cars going by on wet roads
+    ('cars/road_wet', 'loop', [T(795866, 40.0, 56.0)]),
+    ('cars/wet_pass', 'pass', [T(114175, 11.0, 22.0), T(114175, 23.0, 34.0), T(114175, 37.0, 48.0),
+                               T(114175, 136.0, 148.0), T(462862, 0.0, 5.7)]),
+    # A flat tyre flapping round on its rim (vehicle V1 asked for it; the file was missing):
+    # the game plays it faster or slower with the wheel's turning
+    ('cars/tyre_flap', 'loop', [T(514586, 5.5, 9.1)]),  # one thump a turn, ~6.7 a second (~13 m/s)
+    # Roller shutters and garage doors (DoorSpec::Style::Overhead): an automatic roller
+    # door's motor starting, running and stopping
+    ('doors/roller_start', 'hit', [T(202666, 1.15, 2.9)]),
+    ('doors/roller_run', 'loop', [T(202666, 3.0, 11.0)]),
+    ('doors/roller_stop', 'hit', [T(202666, 11.15, 13.0)]),
+    # The bank vault (DoorSpec::Style::Vault): the time lock giving, a heavy door swinging
+    ('doors/vault_lock', 'hit', [T(678252, 0.4, 2.4), T(678254, 0.0, 2.0)]),
+    ('doors/vault_swing', 'hit', [T(637583, 0.2, 6.2)]),
+    # Tills: the scanner's beep, the drawer springing open with the receipt printing
+    ('shop/scan', 'hit', [T(144418, 0.0, 0.3)]),
+    ('shop/till_open', 'hit', [T(202531, 0.7, 2.3)]),
+    ('shop/receipt', 'hit', [T(345054, 0.0, 2.6)]),
+    # A robbery: the drill on the vault's time lock, a 240 V under-dome alarm bell
+    ('shop/vault_drill', 'loop', [T(501176, 7.0, 19.0)]),
+    ('shop/alarm_bell', 'loop', [T(323239, 0.5, 6.5)]),
+    # Animals that had no voice yet
+    ('animals/groundhog', 'calls', [T(754589), T(754588)]),   # a "whistle pig" whistling
+    ('animals/porcupine', 'calls', [T(675452)]),              # puffing, grunting, rattling its quills
+    ('animals/rhino', 'calls', [T(792852)]),                  # white rhinos fighting at a waterhole
+    ('birds/heron', 'calls', [T(645157)]),                    # grey heron at night on a lake
+    ('birds/ostrich', 'hit', [T(867550), T(846529)]),       # a male ostrich's snort and boom
     # Explosions (real ones: land mines, a railway cutting, black powder) and fire
     ('fire/explosion', 'shot', [T(165808, 2.0, 12.0), T(73005, 0.08, 3.8), T(35643, 0.0, 5.6)]),
     ('fire/explosion_far', 'shot', [T(82682, 3.7, 6.8), T(82682, 6.85, 12.2)]),
@@ -200,6 +271,12 @@ SOUNDS = [
     ('collapse/debris_wood', 'hit', [T(400638, 15.4, 16.0), T(400638, 20.3, 21.1), T(487142, 6.5, 8.1, db=-4)]),
     # A water tower's tank bursting on the ground (hero collapses): real large splashes
     ('collapse/water_dump', 'shot', [T(436792), T(442773)]),
+    # Bridges and the El (destruction M7): riveted steel straining, letting go and hitting the street.
+    ('collapse/steel_groan', 'hit', [T(496836, 0.3, 9.0), T(675486, 0.0, 4.2), T(675486, 10.0, 14.5), T(675486, 30.0, 34.0),
+                                     T(556714, 0.0, 3.0, rate=0.8)]),
+    ('collapse/steel_snap', 'hit', [T(244983), T(703247, 0.0, 1.3), T(675486, 31.0, 32.5), T(675486, 41.6, 43.1)]),
+    ('collapse/steel_land', 'hit', [T(587443, 0.0, 1.6), T(587443, 2.4, 4.3), T(587443, 8.3, 10.6), T(587443, 14.4, 17.0),
+                                    T(653294), T(703247)]),
     ('collapse/rubble_slide', 'hit', [T(234360, 12.0, 17.5), T(234360, 26.4, 28.6), T(234360, 100.0, 106.0)]),
     # Streams and rivers (field recordings: a Belgian forest stream, a High Atlas river)
     ('amb/stream', 'amb', [T(197023, 20.0, 50.0)]),
@@ -249,6 +326,26 @@ SOUNDS = [
     ('city/mower', 'loop', [T(807190, 1.0, 8.0)]),
     ('city/trimmer', 'loop', [T(746334, 14.0, 23.0)]),
     ('city/blower', 'loop', [T(594138, 2.0, 10.0)]),
+    # Street vendors (city/StreetVendors.cpp): a paleta cart's handlebar bells (a real cart in
+    # Cali, and one in another Colombian street), a real neighbourhood ice cream truck's rooftop
+    # speaker playing "The Entertainer" (Joplin, 1902) as it passes close, a cart's small wheels
+    # rattling over a sidewalk.
+    ('city/paletero_bells', 'hit', [T(385765, 0.0, 1.55), T(385765, 1.55, 4.1), T(385765, 4.1, 5.6), T(416729, 5.0, 7.0),
+                                    T(416729, 10.0, 12.0)]),
+    ('city/ice_cream_tune', 'loop', [T(846364, 7.0, 19.8)]),
+    ('city/cart_wheels', 'loop', [T(218329, 15.0, 21.0)]),
+    # TV news live trucks: a small generator running (a real one, behind a house's air conditioner),
+    # a small air compressor (the mast's) running.
+    ('city/generator', 'loop', [T(367175, 1.0, 18.0)]),
+    ('city/compressor', 'loop', [T(740331, 1.0, 9.0)]),
+    # Excavators you drive (city/Excavators.cpp): a real excavator's diesel working (recorded beside
+    # one digging up a road), a bucket biting into sand and stones, a tracked construction
+    # machine's shoes clanking round, a real tractor cab's door latch opening and the door shut.
+    ('city/excavator_engine', 'loop', [T(737208, 5.0, 20.0)]),
+    ('city/excavator_dig', 'loop', [T(606942, 0.0, 10.0)]),
+    ('city/excavator_tracks', 'loop', [T(88422, 9.0, 17.5)]),
+    ('city/cab_door_open', 'hit', [T(545550, 0.45, 1.75)]),
+    ('city/cab_door_shut', 'hit', [T(545550, 5.7, 7.2)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically
@@ -326,6 +423,16 @@ ENGINES = {
     },
     'inline6': {  # Toyota 1G-FE straight six idling (qopsinonstudios)
         'idle': (768641, 0.2, 3.4, 700), 'borrow': ('inline4', 1.5), 'points': [],
+    },
+    'diesel': {  # A big-rig six: Mack idling close (kyles, CC0); a Mack pulling away from a light,
+                 # 1,200 to 1,900 rpm in its low gear (kyles, CC0). Firing frequencies measured: rpm = Hz x 20.
+        'idle': (637916, 2.0, 12.0, 700),
+        'points': [('steady', 637916, 2.0, 6.0, 700, 0)] + [
+            # The pull-away, cut every 0.2 s at the rpm its firing frequency gives (0.5 s FFT windows).
+            ('steady', 451935, t, t + 0.3, rpm, load)
+            for t, rpm in ((3.2, 1070), (3.4, 1140), (3.6, 1180), (3.8, 1240), (4.0, 1310), (4.2, 1360), (4.4, 1440),
+                           (4.6, 1490), (4.8, 1580), (5.0, 1670), (5.2, 1760), (5.4, 1900), (5.6, 1940))
+            for load in (1, 0)],
     },
     'electric': {  # Tesla Model S Plaid, full-throttle launch (justVova, CC0)
         'idle': None,
@@ -538,6 +645,22 @@ def space_tail(t, cache):
     return y * (10 ** (-6 / 20) / (np.abs(y).max() + 1e-12))
 
 
+def room_ir(t, cache):
+    """A space's reflections for the live reverb: no direct sound, stereo, at most 3 s."""
+    ir = cut(t, cache, stereo=True)
+    ir = ir - ir.mean(0)
+    ir = ir / (np.abs(ir).max() + 1e-12)
+    onset = max(0, int(np.argmax(np.abs(ir).max(1) > 0.5)) - int(0.0005 * SR))
+    ir = ir[onset:]
+    gap = int(0.0025 * SR)  # the pop itself reached the mic first: that's the dry sound, which the game already plays
+    ramp = np.linspace(0, 1, gap)[:, None]
+    ir = np.concatenate([np.zeros((gap, 2)), ir[gap:2 * gap] * ramp, ir[2 * gap:]])
+    ir = np.stack([highpass(ir[:, c], 30.0) for c in range(2)], 1)
+    ir = trim_tail(ir, -60)[:int(3.0 * SR)]
+    ir = fade(ir, 0.0, min(0.4, len(ir) / SR * 0.3))
+    return ir * (0.89 / (np.abs(ir).max() + 1e-12))  # full scale in the file (16 bit keeps the tail); the game levels the energy
+
+
 def build_sound(name, kind, takes, cache):
     stereo = kind in ('music', 'amb')
     outs = []
@@ -552,6 +675,11 @@ def build_sound(name, kind, takes, cache):
         for i, t in enumerate(takes):
             outs.append(name if len(takes) == 1 else f'{name}_{i + 1}')
             write(outs[-1], space_tail(t, cache))
+        return outs
+    if kind == 'ir':
+        for i, t in enumerate(takes):
+            outs.append(name if len(takes) == 1 else f'{name}_{i + 1}')
+            write(outs[-1], room_ir(t, cache))
         return outs
     if kind == 'steps':
         for t in takes:
@@ -682,8 +810,13 @@ def main():
     os.makedirs(args.cache, exist_ok=True)
     meta_path = os.path.join(args.cache, 'meta.json')
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
-    ids = {t.fs for _, _, takes in SOUNDS for t in takes}
-    for e in ENGINES.values():
+    only = tuple(o for o in args.only.split(',') if o) or ('',)
+    ids = {t.fs for n, _, takes in SOUNDS for t in takes if n.startswith(only)}
+    if not args.only or any(n.startswith(only) and k == 'conv' for n, k, _ in SOUNDS):
+        ids.add(CONV_SOURCE.fs)
+    for n, e in ENGINES.items():
+        if args.only and not ('engines/' + n).startswith(only):
+            continue
         ids |= {p[1] for p in e['points']}
         if e['idle']:
             ids.add(e['idle'][0])
@@ -695,7 +828,7 @@ def main():
         json.dump(meta, open(meta_path, 'w'), indent=1)
     used = {}
     for name, kind, takes in SOUNDS:
-        if args.only and not name.startswith(args.only):
+        if args.only and not name.startswith(only):
             continue
         files = build_sound(name, kind, takes, args.cache)
         for t in takes:
@@ -704,7 +837,7 @@ def main():
             used.setdefault(CONV_SOURCE.fs, set()).add(name)
         print(f'{name}: {len(files)} file(s)')
     for name, spec in ENGINES.items():
-        if args.only and not ('engines/' + name).startswith(args.only):
+        if args.only and not ('engines/' + name).startswith(only):
             continue
         rows = build_engine(name, spec, args.cache)
         if spec.get('borrow'):

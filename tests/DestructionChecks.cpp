@@ -32,6 +32,7 @@
 #include "destruction/BuildingFire.h"
 #include "destruction/Convex.h"
 #include "destruction/DestructionSystem.h"
+#include "destruction/Blast.h"
 #include "destruction/DestructionView.h"
 #include "destruction/Structure.h"
 #include "fuel/Forecourt.h"
@@ -43,6 +44,17 @@
 #include "destruction/HeroModels.h"
 #include "destruction/HeroSystem.h"
 #include "destruction/HeroView.h"
+#include "destruction/PropKnocks.h"
+#include "destruction/Spans.h"
+#include "destruction/Craters.h"
+#include "destruction/Facades.h"
+#include "destruction/TowerFire.h"
+#include "Grass.h"
+#include "GroundMeshes.h"
+#include "Streets.h"
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include "StreetProps.h"
+#include <redline/physics/PhysicsWorld.h>
 
 #include <redline/Textures.h>
 #include <filesystem>
@@ -1092,6 +1104,555 @@ int main()
         }
     }
 
+    // Explosives in play (D8): grenades, sticky charges and rockets go
+    // through the same blast path, sized by their charge.
+    {
+        std::printf("Explosives:\n");
+        check(overpressureKpa(0.25f, 19.0f) > 3.0f && overpressureKpa(0.25f, 19.0f) < 4.5f, "a grenade breaks glass out to ~19 m",
+              overpressureKpa(0.25f, 19.0f));
+        check(std::abs(rangeForKpa(chargeForRadius(9.0f), 20.0f) - 9.0f) < 0.05f, "the old 9 m car blast round-trips through the charge",
+              rangeForKpa(chargeForRadius(9.0f), 20.0f));
+        check(rangeForKpa(200.0f, kWallsFail) > 20.0f, "a car bomb fails walls 20+ m away", rangeForKpa(200.0f, kWallsFail));
+        Simulation ex(world);
+        ex.trafficEnabled = false;
+        ex.pedestriansEnabled = false;
+        // A clear line to a building's wall: from 25 m out on each side, the first that hits its footprint.
+        auto clearShot = [&](const Found& f, glm::vec3& from, glm::vec3& at) {
+            StructureSpec sp;
+            breakableBuilding(f.plan, f.l, kerb, &sp);
+            const glm::vec2 c = (sp.lo + sp.hi) * 0.5f;
+            const glm::vec2 dirs[4] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+            for (const glm::vec2& d : dirs) {
+                const glm::vec3 a{c.x + d.x * 25.0f, sp.baseY + 3.0f, c.y + d.y * 25.0f};
+                const glm::vec3 b{c.x, sp.baseY + 3.0f, c.y};
+                const redline::physics::RayHit h = ex.physics().castRay(a, b);
+                if (!h.hit)
+                    continue;
+                const glm::vec2 hp{h.point.x, h.point.z};
+                const glm::vec2 q = glm::clamp(hp, sp.lo, sp.hi);
+                if (glm::length(hp - q) < 0.6f) {
+                    from = a;
+                    at = h.point;
+                    return true;
+                }
+            }
+            return false;
+        };
+        ex.dropPlayerAt(mid.x, house.l.z0 - 30.0f, 0.0f);
+        for (int i = 0; i < 30; ++i)
+            ex.update(idle, Simulation::kStep);
+        DestructionSystem& xd = ex.destruction();
+        glm::vec3 from, at;
+        if (clearShot(house, from, at)) {
+            const glm::vec3 out = glm::normalize(from - at);
+            // A grenade lobbed to land ~8 m short of the wall: it goes off in ~4-5 s and breaks no walls.
+            const glm::vec3 land = at + out * 8.0f;
+            ex.combat().launch(combat::WeaponId::Grenade, land + glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f));
+            int steps = 0;
+            while (!ex.combat().ordnance().empty() && steps < 60 * 8) {
+                ex.update(idle, Simulation::kStep);
+                ++steps;
+            }
+            const float fuse = float(steps) / 60.0f;
+            check(fuse > 3.9f && fuse < 5.0f, "a grenade goes off 4-5 s after it leaves the hand", fuse);
+            check(xd.structures().empty(), "8 m from a house it breaks no walls", double(xd.structures().size()));
+            // A sticky charge thrown at the wall from 4 m: it sticks, waits, and G sets it off.
+            ex.combat().launch(combat::WeaponId::Sticky, at + out * 4.0f, -out * 9.0f + glm::vec3(0.0f, 1.0f, 0.0f));
+            for (int i = 0; i < 60; ++i)
+                ex.update(idle, Simulation::kStep);
+            check(ex.combat().stickiesPlaced() == 1 && !ex.combat().ordnance().empty() && ex.combat().ordnance()[0].stuck,
+                  "a sticky charge sticks to the wall", double(ex.combat().stickiesPlaced()));
+            SimInput boom;
+            boom.combat.detonate = true;
+            ex.update(boom, Simulation::kStep);
+            check(ex.combat().stickiesPlaced() == 0, "the detonator sets it off", double(ex.combat().stickiesPlaced()));
+            for (int i = 0; i < 60 * 3; ++i)
+                ex.update(idle, Simulation::kStep);
+            const float after = xd.structures().empty() ? 1.0f : xd.structures()[0].structure->standingFraction();
+            std::printf("    sticky on the house wall: %zu woken, standing %.3f\n", xd.structures().size(), after);
+            check(xd.structures().size() == 1 && after < 0.99f, "a charge on the wall blows a hole in the house", after);
+            size_t scorch = 0, pocks = 0;
+            for (const BlastMark& m : xd.marks().marks()) {
+                scorch += m.kind == MarkKind::Scorch ? 1 : 0;
+                pocks += m.kind == MarkKind::Pocks ? 1 : 0;
+            }
+            std::printf("    marks round it: %zu (%zu soot, %zu fragment pocks)\n", xd.marks().marks().size(), scorch, pocks);
+            check(scorch > 0, "the blast leaves soot on the ground and walls round it", double(scorch));
+            check(pocks > 0, "and fragment pocks", double(pocks));
+        } else {
+            check(false, "a clear line to the house's wall", 0.0);
+        }
+        bool walkupShot = false;
+        if (walkup.lot >= 0) {
+            // Over to the walk-up (its streets have to stream in before anything can hit them).
+            ex.dropPlayerAt((walkup.l.x0 + walkup.l.x1) * 0.5f, walkup.l.z0 - 30.0f, 0.0f);
+            for (int i = 0; i < 60; ++i)
+                ex.update(idle, Simulation::kStep);
+            walkupShot = clearShot(walkup, from, at);
+            check(walkupShot, "a clear line to the walk-up's wall", walkupShot ? 1.0 : 0.0);
+        }
+        if (walkupShot) {
+            const size_t before = xd.structures().size();
+            const glm::vec3 dir = glm::normalize(at - from);
+            ex.combat().launch(combat::WeaponId::Rocket, from, dir * 117.0f);
+            for (int i = 0; i < 60 * 3; ++i)
+                ex.update(idle, Simulation::kStep);
+            float after = 1.0f;
+            for (const LiveStructure& s : xd.structures())
+                if (s.structure->spec().id == walkup.l.seed)
+                    after = s.structure->standingFraction();
+            std::printf("    rocket into the walk-up: %zu -> %zu woken, standing %.3f\n", before, xd.structures().size(), after);
+            check(xd.structures().size() > before && after < 0.995f, "a rocket blows a hole in a walk-up", after);
+            check(after > 0.6f, "one rocket doesn't bring a walk-up down", after);
+        }
+    }
+
+    // Storm hook (for the weather thread's tornadoes): wind over a house by EF scale.
+    {
+        std::printf("Wind:\n");
+        Simulation wx(world);
+        wx.trafficEnabled = false;
+        wx.pedestriansEnabled = false;
+        StructureSpec sp;
+        breakableBuilding(walkup.plan, walkup.l, kerb, &sp);
+        const glm::vec3 c{(sp.lo.x + sp.hi.x) * 0.5f, sp.baseY, (sp.lo.y + sp.hi.y) * 0.5f};
+        wx.dropPlayerAt(c.x, c.z - 60.0f, 0.0f);
+        for (int i = 0; i < 30; ++i)
+            wx.update(idle, Simulation::kStep);
+        DestructionSystem& wd = wx.destruction();
+        check(wd.windDamage(c + glm::vec3(30.0f, 0.0f, 0.0f), 40.0f, 33.0f) == 0 && wd.structures().empty(),
+              "an EF0 gust (33 m/s) brings no house down", double(wd.structures().size()));
+        const int woke = wd.windDamage(c + glm::vec3(30.0f, 0.0f, 0.0f), 40.0f, 55.0f);
+        check(woke >= 1, "an EF2 core (55 m/s) gets to work on the walk-up", double(woke));
+        check(wd.windDamage(c + glm::vec3(30.0f, 0.0f, 0.0f), 40.0f, 55.0f) == 0, "each house at most once every 2 s", 0.0);
+        for (int i = 0; i < 60 * 4; ++i)
+            wx.update(idle, Simulation::kStep);
+        {
+            // Wind is not a point blast: no windows go far outside the path.
+            int far = 0, near = 0;
+            const glm::vec2 core{c.x + 30.0f, c.z};
+            for (const auto& [key, lg] : wd.glass().lots()) {
+                const float d = glm::length(glm::vec2(lg->centre.x, lg->centre.z) - core);
+                (d > 40.0f * 1.5f + 40.0f ? far : near) += lg->broken;
+            }
+            std::printf("    EF2 glass: %d panes in the path, %d far outside it\n", near, far);
+            check(far == 0, "a tornado breaks no windows a block past its path", double(far));
+        }
+        float standing = 1.0f;
+        for (const LiveStructure& l : wd.structures())
+            if (l.structure->spec().id == walkup.l.seed)
+                standing = l.structure->standingFraction();
+        std::printf("    EF2 over the walk-up: %.0f%% still standing\n", standing * 100.0f);
+        check(standing < 0.97f && standing > 0.5f, "EF2 takes the roof off but leaves the walls", standing);
+        for (int k = 0; k < 4; ++k) {
+            wd.windDamage(c + glm::vec3(10.0f, 0.0f, 0.0f), 40.0f, 85.0f);
+            for (int i = 0; i < 60 * 3; ++i)
+                wx.update(idle, Simulation::kStep);
+        }
+        float after = 1.0f;
+        for (const LiveStructure& l : wd.structures())
+            if (l.structure->spec().id == walkup.l.seed)
+                after = l.structure->standingFraction();
+        std::printf("    then EF4 (85 m/s) for 12 s: %.0f%% still standing\n", after * 100.0f);
+        check(after < standing * 0.7f, "EF4 brings the walls down", after);
+    }
+
+    // Windows on every building (GlassSystem).
+    {
+        std::printf("Glass:\n");
+        // A shop or office building near the middle of town (not one of the breakable ones the tests above blew up).
+        std::vector<WindowPane> panes;
+        Found gl;
+        const int nb = w.blocksPerSide();
+        for (int r = 0; r < nb && gl.lot < 0; ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r && gl.lot < 0; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r && gl.lot < 0; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 0 || bz < 0 || bx >= nb || bz >= nb ||
+                        w.blockKind(bx, bz) != BlockKind::Urban)
+                        continue;
+                    const BlockPlan plan = w.planBlock(bx, bz);
+                    for (size_t i = 0; i < plan.lots.size() && gl.lot < 0; ++i) {
+                        if (plan.lots[i].house || breakableBuilding(plan, plan.lots[i], kerb, nullptr))
+                            continue;
+                        windowPanes(plan, plan.lots[i], kerb, panes);
+                        if (panes.size() > 20) {
+                            gl.bx = bx;
+                            gl.bz = bz;
+                            gl.lot = int(i);
+                            gl.l = plan.lots[i];
+                            gl.plan = plan;
+                        }
+                    }
+                }
+        check(panes.size() > 20, "a city building's windows are found as panes", double(panes.size()));
+        if (!panes.empty()) {
+            const WindowPane& p = panes[0];
+            const glm::vec3 c = (p.corner[0] + p.corner[2]) * 0.5f;
+            const float front = GlassSystem::loadOn(p, c + p.normal * 10.0f, 1.0f);
+            const float back = GlassSystem::loadOn(p, c - p.normal * 10.0f, 1.0f);
+            check(front > back * 3.0f, "a pane facing the blast takes far more than one behind its building", front / std::max(back, 1e-3f));
+            float lo = 99.0f, hi = 0.0f;
+            for (size_t i = 0; i < panes.size(); ++i) {
+                lo = std::min(lo, GlassSystem::strengthOf(panes[i], gl.l.seed, i));
+                hi = std::max(hi, GlassSystem::strengthOf(panes[i], gl.l.seed, i));
+            }
+            std::printf("    %zu panes, they fail between %.1f and %.1f kPa\n", panes.size(), lo, hi);
+            check(lo >= 1.5f && hi <= 11.0f && hi > lo + 1.0f, "window glass fails at a spread of a few kPa", hi - lo);
+            GlassSystem gs(world);
+            // A 2.5 kg charge going off 12 m out from the facade.
+            gs.blast(c + p.normal * 12.0f + glm::vec3(0.0f, -c.y + kerb + 0.5f, 0.0f), chargeForRadius(9.0f));
+            int steps = 0;
+            double worst = 0.0;
+            while (gs.busy() && steps < 600) {
+                const auto t0 = std::chrono::steady_clock::now();
+                gs.step(1.0f / 60.0f, c);
+                worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                ++steps;
+            }
+            const int broken = gs.brokenPanes();
+            std::printf("    a 2.5 kg charge 12 m out: %d panes broken around it in %d steps, worst step %.2f ms\n", broken, steps, worst);
+            check(broken > 3, "a charge across the street blows windows in", double(broken));
+            check(gs.takeBreaks().size() >= 1, "...and says where (sound, falling glass)", 1.0);
+            std::ostringstream out;
+            gs.save(out);
+            GlassSystem loaded(world);
+            std::istringstream in(out.str());
+            std::string line;
+            while (std::getline(in, line))
+                loaded.loadLine(line);
+            check(loaded.brokenPanes() == broken, "broken windows are saved and loaded", double(loaded.brokenPanes()));
+            const glm::vec3 far = c + glm::vec3(500.0f, 0.0f, 0.0f);
+            gs.step(GlassSystem::kBoardAfter + 5.0f, c); // watched: nothing changes close by
+            auto boardedNear = [&](bool nearOnly) {
+                int b = 0;
+                for (const auto& kv : gs.lots()) {
+                    const glm::vec3 d = kv.second->centre - c;
+                    if (nearOnly && glm::length(glm::vec2(d.x, d.z)) >= GlassSystem::kOutOfSight)
+                        continue;
+                    for (PaneState st : kv.second->state)
+                        b += st == PaneState::Boarded ? 1 : 0;
+                }
+                return b;
+            };
+            check(boardedNear(true) == 0, "nobody boards up windows while you watch", double(boardedNear(true)));
+            gs.step(1.0f, far);
+            check(boardedNear(false) == broken, "out of sight, the holes are boarded up", double(boardedNear(false)));
+            gs.step(GlassSystem::kGlazeAfter, far);
+            check(gs.brokenPanes() == 0, "and later the glass is put back", double(gs.brokenPanes()));
+            // A car bomb downtown-size charge: lots of glass, still within the frame budget.
+            GlassSystem big(world);
+            big.blast(c + p.normal * 20.0f + glm::vec3(0.0f, -c.y + kerb + 0.8f, 0.0f), 200.0f);
+            steps = 0;
+            worst = 0.0;
+            while (big.busy() && steps < 1200) {
+                const auto t0 = std::chrono::steady_clock::now();
+                big.step(1.0f / 60.0f, c);
+                worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                ++steps;
+            }
+            std::printf("    a 200 kg car bomb: %d panes on %zu lots in %.1f s, worst step %.2f ms\n", big.brokenPanes(), big.lots().size(),
+                        float(steps) / 60.0f, worst);
+            check(big.brokenPanes() > broken * 4, "a car bomb blows out windows for blocks", double(big.brokenPanes()));
+            // ~6 ms alone on the cloud CPU; shared CI runners run slower and in bursts, so this only catches a real stall.
+            check(worst < 30.0, "without a stall (worst step under 30 ms, ~6 ms on an idle cloud CPU)", worst);
+            // One round through one window; a miss in front of the building; a car into the shop front.
+            GlassSystem shot(world);
+            const WindowPane& q = panes[panes.size() / 2];
+            const glm::vec3 qc = (q.corner[0] + q.corner[2]) * 0.5f;
+            const int one = shot.strike(qc - q.normal * 0.02f, 0.04f, qc + q.normal * 25.0f);
+            check(one == 1 && shot.brokenPanes() == 1, "a bullet through a window breaks that pane and no other", double(one));
+            check(shot.strike(qc + q.normal * 2.0f, 0.04f, qc + q.normal * 25.0f) == 0, "a round passing in front breaks nothing", 0.0);
+            check(shot.strike(qc - q.normal * 0.02f, 0.04f, qc) == 0, "a second round through the same hole breaks nothing new", 0.0);
+            size_t low = 0;
+            for (size_t i = 0; i < panes.size(); ++i)
+                if (std::min(panes[i].corner[0].y, panes[i].corner[3].y) < std::min(panes[low].corner[0].y, panes[low].corner[3].y))
+                    low = i;
+            const WindowPane& sf = panes[low];
+            const glm::vec3 bottom = (sf.corner[0] + sf.corner[1]) * 0.5f;
+            const float lowest = std::min(sf.corner[0].y, sf.corner[3].y) - kerb;
+            std::printf("    lowest pane %.2f m off the kerb\n", lowest);
+            if (lowest < 1.2f) {
+                const int car = shot.strike(glm::vec3(bottom.x, kerb + 0.9f, bottom.z) + sf.normal * 0.3f, 1.3f, bottom + sf.normal * 3.0f);
+                check(car >= 1, "a car into the shop front takes the glass out", double(car));
+            }
+        }
+    }
+
+    // Bridges and the El coming down (Spans).
+    {
+        std::printf("Bridges and the El:\n");
+        // Two bridge strips (different bridges) and an El strip over a street, nearest the middle.
+        struct Strip {
+            int axis = 0, line = 0, i = 0;
+        };
+        std::vector<Strip> bridges;
+        Strip el{};
+        bool haveEl = false;
+        const int nb = w.blocksPerSide();
+        for (int r = 0; r < nb && (bridges.size() < 2 || !haveEl); ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 1 || bz < 1 || bx >= nb - 1 || bz >= nb - 1)
+                        continue;
+                    for (int ax = 0; ax < 2; ++ax) {
+                        const int ln = ax == 0 ? bz : bx, k = ax == 0 ? bx : bz;
+                        const RoadKind kind = ax == 0 ? w.roadX(k, ln) : w.roadZ(ln, k);
+                        const bool isEl = ax == 0 ? w.elX(k, ln) : w.elZ(ln, k);
+                        if (kind == RoadKind::Bridge && !isEl && bridges.size() < 2) {
+                            bool far = true; // a different bridge: not next to the first
+                            for (const Strip& b : bridges)
+                                far = far && (b.axis != ax || b.line != ln || std::abs(b.i - k) > 3);
+                            if (far)
+                                bridges.push_back({ax, ln, k});
+                        }
+                        if (kind == RoadKind::Street && isEl && !haveEl && !elStationAt(w, ax == 0 ? k : ln, ax == 0 ? ln : k, ax)) {
+                            el = {ax, ln, k};
+                            haveEl = true;
+                        }
+                    }
+                }
+        check(bridges.size() == 2, "the city has bridges", double(bridges.size()));
+        check(haveEl, "and the El over its streets", double(haveEl));
+        if (bridges.size() == 2 && haveEl) {
+            redline::physics::PhysicsWorld physics;
+            // The ground under everything (the city's own collision isn't loaded here).
+            JPH::Ref<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(20000.0f, 1.0f, 20000.0f));
+            SpanSystem spans(physics, world);
+            auto stripMid = [&](const Strip& st, float y) {
+                Span probe;
+                probe.axis = st.axis;
+                glm::vec2 lo, hi;
+                const glm::vec2 o = w.origin();
+                const float p = w.pitch(), rw = w.roadWidth();
+                if (st.axis == 0) {
+                    lo = o + glm::vec2(float(st.i) * p + rw, float(st.line) * p);
+                    hi = o + glm::vec2(float(st.i + 1) * p, float(st.line) * p + rw);
+                } else {
+                    lo = o + glm::vec2(float(st.line) * p, float(st.i) * p + rw);
+                    hi = o + glm::vec2(float(st.line) * p + rw, float(st.i + 1) * p);
+                }
+                probe.lo = lo;
+                probe.hi = hi;
+                return probe.toWorld({0.0f, y, 0.0f});
+            };
+            const Strip& b0 = bridges[0];
+            const float deck0 = b0.axis == 0 ? w.bridgeDeckX(b0.i, b0.line) : w.bridgeDeckZ(b0.line, b0.i);
+            const glm::vec3 onDeck = stripMid(b0, deck0 + 0.05f) + glm::vec3(3.0f, 0.0f, 3.0f) * 0.0f;
+            const float bed0 = w.island().heightAt({onDeck.x, onDeck.z});
+            physics.addStatic(floor.GetPtr(), {onDeck.x, deck0 - 8.0f, onDeck.z}); // a river bed 7 m down
+            std::printf("    bridge %d %d %d: deck %.1f m, bed %.1f m\n", b0.axis, b0.line, b0.i, double(deck0), double(bed0));
+
+            spans.blast(onDeck, kGrenadeKg, true);
+            const Span* s0 = spans.span(spanId(b0.axis, b0.line, b0.i));
+            check(!s0 || s0->deckDamage < 0.05f, "a grenade on a bridge deck barely scratches the steel", s0 ? double(s0->deckDamage) : 0.0);
+            int stickies = 0;
+            while (stickies < 20 && (b0.axis == 0 ? w.roadX(b0.i, b0.line) : w.roadZ(b0.line, b0.i)) == RoadKind::Bridge) {
+                spans.blast(onDeck, kStickyKg, true);
+                ++stickies;
+            }
+            std::printf("    sticky bombs to drop the deck: %d\n", stickies);
+            check(stickies >= 3 && stickies <= 6, "3-6 sticky bombs on the deck bring a bridge down", double(stickies));
+            s0 = spans.span(spanId(b0.axis, b0.line, b0.i));
+            check(s0 && s0->state == Span::State::Falling && s0->deckDown, "the deck is falling", 1.0);
+            check((b0.axis == 0 ? w.roadX(b0.i, b0.line) : w.roadZ(b0.line, b0.i)) == RoadKind::None,
+                  "the city sees the gap (no road there for meshes, collision, traffic)", 0.0);
+            {
+                const Heading h = b0.axis == 0 ? Heading::PosX : Heading::PosZ;
+                const int lx = b0.axis == 0 ? b0.i : b0.line, lz = b0.axis == 0 ? b0.line : b0.i;
+                check(streets::roadFrom(w, lx, lz, h) == RoadKind::None, "no car turns onto it", 0.0);
+            }
+            check(!spans.takeChunkRebuilds().empty(), "its chunks are rebuilt", 1.0);
+            bool snapped = false, collapse = false;
+            for (const DestructionEvent& e : spans.takeEvents()) {
+                snapped = snapped || e.kind == DestructionEvent::Kind::SteelSnap;
+                collapse = collapse || e.kind == DestructionEvent::Kind::Collapse;
+            }
+            check(snapped && collapse, "with a snap of steel and a collapse (sound, dust)", double(snapped + collapse));
+            const size_t pieces = s0->pieces.size();
+            check(pieces >= 2, "the deck breaks into pieces (two halves and lumps of slab, or the whole deck)", double(pieces));
+            float dummyDamage = 0.0f;
+            glm::vec3 dummyPush(0.0f);
+            int steps = 0;
+            for (; steps < 60 * 32 && spans.span(s0->id)->state == Span::State::Falling; ++steps) {
+                physics.step(1.0f / 60.0f);
+                spans.step(1.0f / 60.0f, nullptr, onDeck + glm::vec3(500.0f, 0.0f, 0.0f), dummyDamage, dummyPush);
+            }
+            s0 = spans.span(spanId(b0.axis, b0.line, b0.i));
+            float lowest = 1e9f;
+            for (const SpanPiece& p : s0->pieces)
+                if (p.kind == SpanPiece::Kind::Deck)
+                    lowest = std::min(lowest, (p.position + p.rotation * glm::vec3(0.0f, deck0 - 1.0f, 0.0f)).y);
+            std::printf("    settled after %.1f s, the deck's middle now %.1f m (was %.1f)\n", double(steps) / 60.0, double(lowest), double(deck0 - 1.0f));
+            check(s0->state == Span::State::Down, "it comes to rest (static ruins)", double(steps) / 60.0);
+            check(lowest < deck0 - 2.5f, "the deck lies down in the gap", double(lowest));
+            check(s0->ruins.size() == s0->pieces.size(), "every piece is a static ruin for cars and people", double(s0->ruins.size()));
+            bool landed = false;
+            for (const DestructionEvent& e : spans.takeEvents())
+                landed = landed || e.kind == DestructionEvent::Kind::Land || e.kind == DestructionEvent::Kind::Splash;
+            check(landed, "it lands with a thud or a splash", double(landed));
+            check(!SpansView::pieceMesh(s0->pieces.front()).indices.empty(), "pieces draw (torn ends and all)", 1.0);
+
+            // Saves.
+            std::ostringstream saved;
+            spans.save(saved);
+            spans.clear();
+            check((b0.axis == 0 ? w.roadX(b0.i, b0.line) : w.roadZ(b0.line, b0.i)) == RoadKind::Bridge, "clear() puts the bridge back", 0.0);
+            {
+                std::istringstream in(saved.str());
+                std::string line;
+                while (std::getline(in, line))
+                    spans.loadLine(line);
+            }
+            const Span* l0 = spans.span(spanId(b0.axis, b0.line, b0.i));
+            check(l0 && l0->state == Span::State::Down && l0->pieces.size() == pieces && l0->ruins.size() == pieces,
+                  "a save brings the ruin back where it lay", l0 ? double(l0->pieces.size()) : 0.0);
+            check((b0.axis == 0 ? w.roadX(b0.i, b0.line) : w.roadZ(b0.line, b0.i)) == RoadKind::None, "and the gap with it", 0.0);
+            spans.clearRuin(l0->id);
+            check(spans.span(l0->id)->ruins.empty(), "construction hauls the wreck out", 0.0);
+            spans.restore(l0->id);
+            check(!spans.span(spanId(b0.axis, b0.line, b0.i)) &&
+                      (b0.axis == 0 ? w.roadX(b0.i, b0.line) : w.roadZ(b0.line, b0.i)) == RoadKind::Bridge,
+                  "and the rebuilt bridge carries again", 1.0);
+            spans.takeEvents();
+
+            // A car bomb on another bridge: down at once.
+            const Strip& b1 = bridges[1];
+            const float deck1 = b1.axis == 0 ? w.bridgeDeckX(b1.i, b1.line) : w.bridgeDeckZ(b1.line, b1.i);
+            spans.blast(stripMid(b1, deck1 + 0.6f), 20.0f, true);
+            check((b1.axis == 0 ? w.roadX(b1.i, b1.line) : w.roadZ(b1.line, b1.i)) == RoadKind::None, "a 20 kg car bomb on a deck drops it", 0.0);
+            // A burning car (a fuel fireball, ~2.6 kg) on it: steel shrugs it off.
+            spans.clear();
+            spans.blast(stripMid(b1, deck1 + 0.6f), chargeForRadius(9.0f), false);
+            const Span* s1 = spans.span(spanId(b1.axis, b1.line, b1.i));
+            check(!s1 || s1->deckDamage < 0.25f, "a car going up on a bridge doesn't drop it", s1 ? double(s1->deckDamage) : 0.0);
+            spans.clear();
+
+            // The El: columns at the kerbs every 16 m.
+            Span elProbe;
+            elProbe.axis = el.axis;
+            {
+                const glm::vec3 m = stripMid(el, 0.0f);
+                elProbe.lo = glm::vec2(m.x, m.z) - (el.axis == 0 ? glm::vec2(32.0f, 7.0f) : glm::vec2(7.0f, 32.0f));
+                elProbe.hi = glm::vec2(m.x, m.z) + (el.axis == 0 ? glm::vec2(32.0f, 7.0f) : glm::vec2(7.0f, 32.0f));
+            }
+            const float L = 64.0f;
+            const glm::vec3 column = elProbe.toWorld({elBentAt(-L * 0.5f, 1), 0.3f, kElColumnOffset - 0.3f});
+            physics.addStatic(floor.GetPtr(), {column.x, -1.0f, column.z});
+            spans.blast(column, kStickyKg, true);
+            const uint8_t afterOne = el.axis == 0 ? w.elBentsDown(0, el.line, el.i) : w.elBentsDown(1, el.line, el.i);
+            check(afterOne == 0, "one sticky bomb on an El column doesn't cut it", double(afterOne));
+            spans.blast(column, kStickyKg, true);
+            const uint8_t afterTwo = el.axis == 0 ? w.elBentsDown(0, el.line, el.i) : w.elBentsDown(1, el.line, el.i);
+            check(afterTwo == 0x02, "two do: that bent is down", double(afterTwo));
+            check(el.axis == 0 ? w.closedX(el.i, el.line) : w.closedZ(el.line, el.i), "the street under it is closed to traffic", 1.0);
+            const Span* se = spans.span(spanId(el.axis, el.line, el.i));
+            int elSpans = 0, columns = 0, girders = 0, hinged = 0;
+            for (const SpanPiece& p : se->pieces) {
+                elSpans += p.kind == SpanPiece::Kind::ElSpan;
+                columns += p.kind == SpanPiece::Kind::Column;
+                girders += p.kind == SpanPiece::Kind::CrossGirder;
+                hinged += p.hinge != nullptr;
+            }
+            check(elSpans == 2 && columns == 2 && girders == 1, "the spans either side, both columns and the cross girder come down",
+                  double(elSpans * 100 + columns * 10 + girders));
+            check(hinged == 2, "each span swinging down on its seat at the far bent", double(hinged));
+            float elLowest = 1e9f;
+            for (int k = 0; k < 60 * 30 && spans.span(se->id)->state == Span::State::Falling; ++k) {
+                physics.step(1.0f / 60.0f);
+                spans.step(1.0f / 60.0f, nullptr, column + glm::vec3(500.0f, 0.0f, 0.0f), dummyDamage, dummyPush);
+            }
+            se = spans.span(spanId(el.axis, el.line, el.i));
+            for (const SpanPiece& p : se->pieces)
+                if (p.kind == SpanPiece::Kind::ElSpan) {
+                    const float h = (p.a1 - p.a0) * 0.5f;
+                    for (float a : {-h, h})
+                        elLowest = std::min(elLowest, (p.position + p.rotation * glm::vec3(a, 6.4f, 0.0f)).y);
+                }
+            std::printf("    the El's spans: torn ends down to %.1f m\n", double(elLowest));
+            check(se->state == Span::State::Down && elLowest < 1.5f, "the torn ends lie in the street", double(elLowest));
+            // A car into another column at 108 km/h: dented. A loaded semi at 72 km/h: it goes.
+            const glm::vec3 col2 = elProbe.toWorld({elBentAt(-L * 0.5f, 3), 0.8f, -kElColumnOffset + 0.4f});
+            spans.carImpact(col2, 30.0f, 1500.0f, glm::vec3(1, 0, 0));
+            check(!((el.axis == 0 ? w.elBentsDown(0, el.line, el.i) : w.elBentsDown(1, el.line, el.i)) & 0x08),
+                  "a car at 108 km/h dents an El column", 0.0);
+            spans.carImpact(col2, 20.0f, 15000.0f, glm::vec3(1, 0, 0));
+            check(((el.axis == 0 ? w.elBentsDown(0, el.line, el.i) : w.elBentsDown(1, el.line, el.i)) & 0x08) != 0,
+                  "a loaded semi at 72 km/h knocks it out", 1.0);
+            spans.clear();
+            check(!w.anySpansDown(), "clear() stands everything back up", 0.0);
+        }
+    }
+
+    // Street furniture knocked over by cars (PropKnocks).
+    {
+        std::printf("Street furniture:\n");
+        StreetProp meter{}, lamp{};
+        bool haveMeter = false, haveLamp = false;
+        const int nb = w.blocksPerSide();
+        for (int r = 0; r < nb && !(haveMeter && haveLamp); ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 0 || bz < 0 || bx >= nb || bz >= nb)
+                        continue;
+                    std::vector<StreetProp> props;
+                    streetPropsForBlock(w, bx, bz, props);
+                    for (const StreetProp& p : props) {
+                        if (!haveMeter && p.kind == StreetPropKind::ParkingMeter) {
+                            meter = p;
+                            haveMeter = true;
+                        }
+                        if (!haveLamp && p.kind == StreetPropKind::Lamp) {
+                            lamp = p;
+                            haveLamp = true;
+                        }
+                    }
+                }
+        check(haveMeter && haveLamp, "parking meters and lamp posts line the streets", double(haveMeter + haveLamp));
+        if (haveMeter && haveLamp) {
+            redline::physics::PhysicsWorld physics;
+            PropKnocks knocks(world, physics);
+            auto car = [](const StreetProp& p, float speed) {
+                PropKnocker k;
+                k.rotation = glm::angleAxis(0.0f, glm::vec3(0, 1, 0)); // facing +z
+                k.position = p.position - glm::vec3(0.0f, 0.0f, 2.0f);  // its bumper on the post
+                k.velocity = {0.0f, 0.0f, speed};
+                return k;
+            };
+            knocks.step(1.0f / 60.0f, {car(meter, 1.5f)}, meter.position);
+            check(knocks.knocked().empty(), "nudged at walking pace, a meter stays put", double(knocks.knocked().size()));
+            knocks.step(1.0f / 60.0f, {car(meter, 6.0f)}, meter.position);
+            check(knocks.knocked().size() == 1 && streetPropKnocked(meter), "hit at 20 km/h, the meter snaps off its base", double(knocks.knocked().size()));
+            check(knocks.takeEvents().size() == 1, "...with a clang (an event for the sound)", 1.0);
+            check(knocks.takeCollisionRebuilds().empty(), "meters were never solid: no collision to rebuild", 0.0);
+            knocks.step(1.0f / 60.0f, {car(lamp, 6.0f)}, lamp.position);
+            check(!streetPropKnocked(lamp), "a lamp post stops a car at 20 km/h", 0.0);
+            knocks.step(1.0f / 60.0f, {car(lamp, 13.0f)}, lamp.position);
+            check(streetPropKnocked(lamp), "at 45 km/h the lamp post's breakaway base goes", 1.0);
+            check(knocks.takeCollisionRebuilds().size() == 1, "and its box leaves the chunk's collision", 1.0);
+            glm::vec3 lo, hi;
+            streetPropCollider(lamp, lo, hi);
+            const glm::vec3 from = knocks.knocked().back().position;
+            for (int i = 0; i < 60; ++i) {
+                physics.step(1.0f / 60.0f);
+                knocks.step(1.0f / 60.0f, {}, lamp.position);
+            }
+            const KnockedProp& thrown = knocks.knocked().back();
+            const float moved = glm::length(thrown.position - from);
+            const float tipped = glm::degrees(std::acos(std::clamp((thrown.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)));
+            std::printf("    the lamp post a second later: %.1f m on, tipped %.0f degrees\n", moved, tipped);
+            check(moved > 3.0f && tipped > 20.0f, "it's thrown on ahead of the car and topples", moved);
+            for (int i = 0; i < 60 * 31; ++i)
+                knocks.step(1.0f / 60.0f, {}, lamp.position);
+            check(thrown.body.IsInvalid(), "once it's done moving it gives up its body (lies there, drawn only)", 1.0);
+            knocks.step(PropKnocks::kPutBackAfter - 5.0f, {}, lamp.position + glm::vec3(1000.0f, 0.0f, 0.0f));
+            check(knocks.knocked().size() == 2, "not put back in under ten minutes", double(knocks.knocked().size()));
+            knocks.step(10.0f, {}, lamp.position + glm::vec3(1000.0f, 0.0f, 0.0f));
+            check(knocks.knocked().empty() && !streetPropKnocked(lamp) && !streetPropKnocked(meter),
+                  "out of sight long enough, the city puts them back", double(knocks.knocked().size()));
+            check(knocks.takeCollisionRebuilds().size() == 1, "the lamp post's collision comes back with it", 1.0);
+        }
+    }
+
     // A house fire: the fire department is called, comes and puts it out.
     // (A plain fire near a firehouse is out before flashover: tested above with BuildingFire.)
     {
@@ -1415,6 +1976,650 @@ int main()
             check(engineAt > 0.0f, "an engine gets there", engineAt);
             check(outAt > 0.0f, "the fire is out", outAt);
             check(g.health() > 99.0f, "25 m off, the player isn't burned", g.health());
+        }
+    }
+
+
+    // Craters in the ground under big high-explosive charges.
+    {
+        std::printf("Craters:\n");
+        // Sizes against field data (Ambrosini et al. 2002; the Murrah building's truck bomb).
+        const CraterSize okc = craterSize(1500.0f, 0.5f, true);
+        std::printf("    1.5 t on soil: %.1f m across, %.2f m deep\n", okc.radius * 2.0f, okc.depth);
+        check(okc.radius * 2.0f > 7.5f && okc.radius * 2.0f < 10.5f, "a 1.5 t truck bomb: a crater ~9 m across", okc.radius * 2.0f);
+        check(okc.depth > 1.8f && okc.depth < 3.0f, "and ~2.4 m deep", okc.depth);
+        check(craterSize(0.25f, 0.05f, false).radius == 0.0f, "a grenade only marks a street", craterSize(0.25f, 0.05f, false).radius);
+        check(craterSize(1.3f, 0.0f, true).radius > 0.3f, "a sticky bomb scoops out a lawn", craterSize(1.3f, 0.0f, true).radius);
+        const CraterSize car = craterSize(20.0f, 0.6f, false);
+        check(car.radius * 2.0f > 1.1f && car.radius * 2.0f < 1.7f, "a 20 kg car bomb opens the road ~1.4 m", car.radius * 2.0f);
+        check(craterSize(20.0f, 4.5f, false).radius == 0.0f, "the same charge up on a balcony: no crater", craterSize(20.0f, 4.5f, false).radius);
+
+        // A street (not a bridge, not under the El) near the middle of town.
+        const int nb = w.blocksPerSide();
+        glm::vec2 street{0.0f}, field{0.0f};
+        bool haveStreet = false, haveField = false;
+        for (int r = 0; r < nb / 2 && (!haveStreet || !haveField); ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 1 || bz < 1)
+                        continue;
+                    const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch();
+                    if (!haveStreet && w.roadX(bx, bz) == RoadKind::Street && !w.elX(bx, bz) && w.blockKind(bx, bz) == BlockKind::Urban &&
+                        std::abs(groundAt(w, c + glm::vec2(39.0f, 7.0f))) < 0.05f) {
+                        street = c + glm::vec2(w.roadWidth() + 32.0f, w.roadWidth() * 0.5f);
+                        haveStreet = true;
+                    }
+                    if (!haveField && w.blockKind(bx, bz) == BlockKind::Rural && r > 6) {
+                        const glm::vec2 p = c + glm::vec2(w.pitch() * 0.55f);
+                        if (groundAt(w, p) > 1.0f && groundAt(w, p) < 60.0f) {
+                            field = p;
+                            haveField = true;
+                        }
+                    }
+                }
+        check(haveStreet, "found a street", double(haveStreet));
+        check(haveField, "and a field", double(haveField));
+        if (haveStreet) {
+            Simulation cs(world);
+            cs.trafficEnabled = false;
+            cs.pedestriansEnabled = false;
+            cs.dropPlayerAt(street.x, street.y - 70.0f, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                cs.update(idle, Simulation::kStep);
+            const std::string what = cs.blowCraterAt(street, 50.0f, 0);
+            std::printf("    50 kg in the street: %s\n", what.c_str());
+            CraterSystem& cr = cs.destruction().craters();
+            check(cr.craters().size() == 1 && !cr.craters()[0].soil, "a 50 kg charge blows a crater in the street", double(cr.craters().size()));
+            if (cr.craters().size() == 1) {
+                const GroundCrater c = cr.craters()[0];
+                check(cr.roadHoles().size() == 1, "traffic sees the hole and goes round", double(cr.roadHoles().size()));
+                const float cs0 = w.chunkSize();
+                const int cx = int(std::floor((c.centre.x - w.origin().x) / cs0)), cz = int(std::floor((c.centre.y - w.origin().y) / cs0));
+                auto lowestNear = [&](const redline::MeshData& m, float within, int* flatAtTop) {
+                    float low = 1e30f;
+                    for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+                        const glm::vec3 a = m.vertices[m.indices[t]].position + m.origin, b = m.vertices[m.indices[t + 1]].position + m.origin,
+                                        d = m.vertices[m.indices[t + 2]].position + m.origin;
+                        const glm::vec3 mid = (a + b + d) / 3.0f;
+                        if (glm::length(glm::vec2(mid.x, mid.z) - c.centre) > within)
+                            continue;
+                        low = std::min(low, mid.y);
+                        if (flatAtTop && std::min({a.y, b.y, d.y}) > c.surfaceY - 0.02f && std::max({a.y, b.y, d.y}) < c.surfaceY + 0.05f)
+                            ++*flatAtTop;
+                    }
+                    return low;
+                };
+                int flat = 0;
+                const redline::MeshData mesh = buildChunk(w, cx, cz, LayerDetailed);
+                const float low = lowestNear(mesh, c.radius * 0.3f, &flat);
+                std::printf("    the ground there now: %.2f m below the street (crater %.2f deep)\n", c.surfaceY - low, c.depth);
+                check(c.surfaceY - low > c.depth * 0.7f, "the drawn ground goes down into the hole", c.surfaceY - low);
+                check(flat == 0, "and no street is left lying across it", double(flat));
+                const redline::MeshData solid = buildChunkCollision(w, cx, cz);
+                check(c.surfaceY - lowestNear(solid, c.radius * 0.3f, nullptr) > c.depth * 0.7f, "the solid ground too", 0.0);
+                // Watertight: rays all round the cut land on ground.
+                for (int i = 0; i < 120; ++i)
+                    cs.update(idle, Simulation::kStep);
+                int misses = 0;
+                float bottom = 0.0f;
+                for (int k = 0; k < 64; ++k) {
+                    const float a = float(k) * 0.3927f + 0.13f, rr = craterReach(c) * (0.85f + 0.3f * float(k % 4) / 3.0f);
+                    const glm::vec2 q = c.centre + rr * glm::vec2(std::cos(a), std::sin(a));
+                    const auto h = cs.physics().castRay({q.x, c.surfaceY + 3.0f, q.y}, {q.x, c.surfaceY - 3.0f, q.y}, true);
+                    misses += h.hit ? 0 : 1;
+                    if (!h.hit)
+                        std::printf("    (no ground at %.2f %.2f, %.2f m out)\n", q.x, q.y, rr);
+                }
+                const auto mid = cs.physics().castRay({c.centre.x, c.surfaceY + 3.0f, c.centre.y}, {c.centre.x, c.surfaceY - 4.0f, c.centre.y}, true);
+                bottom = mid.hit ? c.surfaceY - mid.point.y : -1.0f;
+                check(misses == 0, "no gaps round the cut (64 rays land on ground)", double(misses));
+                check(bottom > c.depth * 0.7f, "a ray down the middle finds the bottom", bottom);
+                // A crate dropped in rolls to the bottom.
+                {
+                    JPH::BodyCreationSettings bs(new JPH::BoxShape(JPH::Vec3(0.15f, 0.15f, 0.15f)), JPH::RVec3(c.centre.x + c.radius * 0.4f, c.surfaceY + 1.0f, c.centre.y),
+                                                 JPH::Quat::sIdentity(), JPH::EMotionType::Dynamic, redline::physics::Layers::Moving);
+                    JPH::BodyInterface& bi = cs.physics().bodies();
+                    const JPH::BodyID box = bi.CreateAndAddBody(bs, JPH::EActivation::Activate);
+                    for (int i = 0; i < 240; ++i)
+                        cs.update(idle, Simulation::kStep);
+                    const float y = float(bi.GetPosition(box).GetY());
+                    std::printf("    a crate dropped in lies %.2f m below the street\n", c.surfaceY - y);
+                    check(y < c.surfaceY - c.depth * 0.3f, "a crate dropped in ends up in the hole", c.surfaceY - y);
+                    bi.RemoveBody(box);
+                    bi.DestroyBody(box);
+                }
+                // The city's response, stage by stage, once nobody's standing over it.
+                const glm::vec3 away{c.centre.x + 500.0f, 0.0f, c.centre.y};
+                const double t0 = cs.body().clock();
+                cr.step(t0, away);
+                cr.step(t0 + CraterSystem::kConedHours + 0.1, away);
+                check(cr.craters()[0].stage == GroundCrater::Stage::Coned, "coned off within the hour", double(int(cr.craters()[0].stage)));
+                cr.step(t0 + CraterSystem::kPlatedHours + 0.1, away);
+                check(cr.craters()[0].stage == GroundCrater::Stage::Plated, "then plated over", double(int(cr.craters()[0].stage)));
+                check(cr.roadHoles().empty(), "and open to traffic again", double(cr.roadHoles().size()));
+                {
+                    const redline::MeshData m = buildChunkCollision(w, cx, cz);
+                    int plate = 0;
+                    for (const redline::Vertex& v : m.vertices) {
+                        const glm::vec3 p = v.position + m.origin;
+                        if (int(v.material + 0.5f) == int(redline::Material::Concrete) && v.layer < 0.0f &&
+                            glm::length(glm::vec2(p.x, p.z) - c.centre) < c.radius * 3.0f && p.y > c.surfaceY + 0.035f && p.y < c.surfaceY + 0.06f)
+                            ++plate;
+                    }
+                    check(plate >= 8, "steel road plates over the hole carry the cars", double(plate));
+                }
+                cr.step(t0 + CraterSystem::kPatchedHours + 0.1, away);
+                check(cr.craters()[0].stage == GroundCrater::Stage::Patched, "then patched", double(int(cr.craters()[0].stage)));
+                {
+                    const redline::MeshData m = buildChunk(w, cx, cz, LayerDetailed);
+                    const float l = lowestNear(m, c.radius * 0.3f, nullptr);
+                    check(std::abs(l - c.surfaceY) < 0.03f, "the patch is flush with the street", l - c.surfaceY);
+                }
+                // Saved and loaded.
+                std::ostringstream out;
+                cs.destruction().save(out);
+                CraterSystem back(world);
+                std::istringstream in(out.str());
+                std::string line;
+                int lines = 0;
+                while (std::getline(in, line))
+                    lines += back.loadLine(line) && line.rfind("crater", 0) == 0 ? 1 : 0;
+                check(lines == 1 && back.craters().size() == 1 && std::abs(back.craters()[0].radius - c.radius) < 1e-3f &&
+                          back.craters()[0].stage == GroundCrater::Stage::Patched,
+                      "saved and loaded", double(lines));
+                // A second charge in the patched hole opens a bigger one.
+                cs.blowCraterAt(street + glm::vec2(0.4f, 0.0f), 50.0f, 0);
+                check(cr.craters().size() == 1 && cr.craters()[0].radius > c.radius && cr.craters()[0].stage == GroundCrater::Stage::Open,
+                      "a second charge in the same spot makes one bigger hole", cr.craters().empty() ? 0.0 : cr.craters()[0].radius);
+                back.clear();
+                world->setCraters(cr.craters());
+            }
+        }
+        if (haveField) {
+            Simulation fs(world);
+            fs.trafficEnabled = false;
+            fs.pedestriansEnabled = false;
+            fs.dropPlayerAt(field.x, field.y - 40.0f, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                fs.update(idle, Simulation::kStep);
+            // Open ground: what's solid there is the terrain itself (not a barn, a rock or a tree).
+            bool open = false;
+            for (int k = 0; k < 64 && !open; ++k) {
+                const glm::vec2 q = field + glm::vec2(float(k % 8) - 3.5f, float(k / 8) - 3.5f) * 4.0f;
+                const auto h = fs.physics().castRay({q.x, groundAt(w, q) + 30.0f, q.y}, {q.x, groundAt(w, q) - 5.0f, q.y}, true);
+                if (h.hit && h.normal.y > 0.93f && std::abs(h.point.y - groundAt(w, q)) < 0.2f) {
+                    field = q;
+                    open = true;
+                }
+            }
+            check(open, "open ground in the field", double(open));
+            const std::string what = fs.blowCraterAt(field, 20.0f, 0);
+            std::printf("    20 kg in a field: %s\n", what.c_str());
+            const auto& all = fs.destruction().craters().craters();
+            check(all.size() == 1 && all[0].soil, "a charge in a field digs into the soil", double(all.size()));
+            if (all.size() == 1) {
+                const GroundCrater c = all[0];
+                check(c.radius > craterSize(20.0f, 0.1f, false).radius * 1.4f, "soil gives a bigger hole than pavement", c.radius);
+                const int gx = int(std::floor((c.centre.x - w.origin().x) / GrassField::kCell)),
+                          gz = int(std::floor((c.centre.y - w.origin().y) / GrassField::kCell));
+                int tufts = 0;
+                for (int dz = -1; dz <= 1; ++dz)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const redline::MeshData g = grassCell(w, gx + dx, gz + dz, false);
+                        for (const redline::Vertex& v : g.vertices)
+                            tufts += glm::length(glm::vec2(v.position.x, v.position.z) - c.centre) < c.radius * 0.9f ? 1 : 0;
+                    }
+                check(tufts == 0, "no grass in the fresh hole", double(tufts));
+                const glm::vec3 away{c.centre.x + 500.0f, 0.0f, c.centre.y};
+                fs.destruction().craters().step(fs.body().clock() + 340.0, away);
+                check(all[0].stage == GroundCrater::Stage::Patched, "two weeks on the grass has grown back in", double(int(all[0].stage)));
+            }
+        }
+        check(!world->anyCraters(), "a finished game leaves the world's ground as it was", double(world->anyCraters()));
+    }
+
+    {
+        std::printf("Facades:\n");
+        // A framed building facing a street near the middle of town: its bays, nearest the street.
+        const int nb = w.blocksPerSide();
+        const float kerb = w.settings().kerbHeight;
+        BlockPlan plan;
+        Lot lot{};
+        std::vector<FacadeBay> bays;
+        FacadeBay target{};
+        bool found = false;
+        for (int r = 0; r < nb / 2 && !found; ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r && !found; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r && !found; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || w.blockKind(bx, bz) != BlockKind::Urban)
+                        continue;
+                    const BlockPlan p = w.planBlock(bx, bz);
+                    for (const Lot& l : p.lots) {
+                        if (l.house || l.place != PlaceId::None || l.utility || breakableBuilding(p, l, 0.0f, nullptr))
+                            continue;
+                        std::vector<FacadeBay> b;
+                        facadeBays(p, l, kerb, b);
+                        if (b.size() < 24)
+                            continue;
+                        // A first-floor bay (not the shop below) on a face with nothing in front for 10 m.
+                        for (const FacadeBay& f : b) {
+                            if (f.floor != 1 || f.glass)
+                                continue;
+                            const glm::vec3 out = f.centre + f.normal * 6.0f;
+                            glm::vec2 lo{1e9f}, hi{-1e9f};
+                            for (const Lot& q : p.lots)
+                                lo = glm::min(lo, glm::vec2(q.x0, q.z0)), hi = glm::max(hi, glm::vec2(q.x1, q.z1));
+                            // Out past the block's own lots: the sidewalk and the street.
+                            const bool street = out.x < lo.x - 1.0f || out.x > hi.x + 1.0f || out.z < lo.y - 1.0f || out.z > hi.y + 1.0f;
+                            if (!street || std::abs(groundAt(w, {out.x, out.z})) > 0.3f)
+                                continue;
+                            plan = p, lot = l, bays = b, target = f, found = true;
+                            break;
+                        }
+                        if (found)
+                            break;
+                    }
+                }
+        check(found, "found a framed building on a street", double(found));
+        if (found) {
+            std::printf("    lot %llu: %zu bays; target bay %d at %.1f %.1f %.1f (%s)\n", (unsigned long long)lot.seed, bays.size(), target.pane,
+                        target.centre.x, target.centre.y, target.centre.z, target.shop ? "shop" : "masonry");
+            Simulation fs(world);
+            fs.trafficEnabled = false;
+            fs.pedestriansEnabled = false;
+            const glm::vec3 standOff = target.centre + target.normal * 60.0f;
+            fs.dropPlayerAt(standOff.x, standOff.z, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 60; ++i)
+                fs.update(idle, Simulation::kStep);
+            FacadeDamage& fd = fs.destruction().facades();
+            // A 100 kg car bomb at the kerb, 5 m out from the face, under the first-floor bay.
+            const glm::vec3 charge = glm::vec3(target.centre.x, kerb + 0.6f, target.centre.z) + target.normal * 5.0f;
+            fs.blastAt(charge, 6.58f * std::cbrt(100.0f), 14.0f, true);
+            const std::vector<FacadeWound> wounds = fd.wounds();
+            std::printf("    100 kg at the kerb: %zu bays out\n", wounds.size());
+            check(wounds.size() >= 6, "a 100 kg car bomb takes out a run of bays", double(wounds.size()));
+            bool hitTarget = false;
+            int behind = 0, slabs = 0, high = 0;
+            for (const FacadeWound& wd : wounds) {
+                hitTarget = hitTarget || (wd.lot == lot.seed && wd.pane == target.pane);
+                behind += glm::dot(charge - wd.centre, wd.normal) < 0.0f ? 1 : 0;
+                slabs += wd.slab ? 1 : 0;
+                high += wd.y0 > 15.0f ? 1 : 0;
+            }
+            check(hitTarget, "including the bay right over it", double(hitTarget));
+            check(behind == 0, "no bay on a face turned away goes", double(behind));
+            check(high == 0, "masonry five floors up holds", double(high));
+            std::printf("    %d with the floor above blown through\n", slabs);
+            // The glass in them is gone, not boarded later.
+            int gone = 0, goneWanted = 0;
+            for (const auto& kv : fs.destruction().glass().lots())
+                for (const FacadeWound& wd : wounds)
+                    if (kv.first == wd.lot && size_t(wd.pane) < kv.second->state.size()) {
+                        ++goneWanted;
+                        gone += kv.second->state[size_t(wd.pane)] == PaneState::Gone ? 1 : 0;
+                    }
+            check(goneWanted > 0 && gone == goneWanted, "their windows are gone with them", double(gone));
+            // The chunk: the wall cut, the room drawn.
+            const FacadeWound tw = *std::find_if(wounds.begin(), wounds.end(), [&](const FacadeWound& wd) { return wd.lot == lot.seed && wd.pane == target.pane; });
+            const float cs0 = w.chunkSize();
+            const int cx = int(std::floor((tw.centre.x - w.origin().x) / cs0)), cz = int(std::floor((tw.centre.z - w.origin().y) / cs0));
+            const redline::MeshData mesh = buildChunk(w, cx, cz, LayerDetailed);
+            int inHole = 0, roomBack = 0;
+            for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+                const glm::vec3 a = mesh.vertices[mesh.indices[t]].position + mesh.origin, b = mesh.vertices[mesh.indices[t + 1]].position + mesh.origin,
+                                d = mesh.vertices[mesh.indices[t + 2]].position + mesh.origin;
+                const glm::vec3 mid = (a + b + d) / 3.0f, rel = mid - tw.centre;
+                const float out = glm::dot(rel, tw.normal), along = glm::dot(rel, tw.right);
+                // Anything left across the middle of the opening, in the wall's plane.
+                if (std::abs(out) < 0.05f && std::abs(along) < tw.halfWidth * 0.5f && mid.y > tw.y0 + 0.6f && mid.y < tw.y1 - 0.6f &&
+                    std::abs(glm::dot(mesh.vertices[mesh.indices[t]].normal, tw.normal)) > 0.9f)
+                    ++inHole;
+                if (out < -tw.depth + 0.3f && out > -tw.depth - 0.3f && std::abs(along) < tw.halfWidth && mid.y > tw.y0 && mid.y < tw.y1)
+                    ++roomBack;
+            }
+            check(inHole == 0, "no wall left across the opening", double(inHole));
+            check(roomBack > 0, "the room's back wall is drawn", double(roomBack));
+            for (int i = 0; i < 150; ++i)
+                fs.update(idle, Simulation::kStep);
+            const glm::vec3 eye = tw.centre + tw.normal * 3.0f;
+            const auto through = fs.physics().castRay(eye, tw.centre - tw.normal * (tw.depth + 2.0f), true);
+            const float reach = through.hit ? glm::dot(eye - through.point, tw.normal) : 99.0f;
+            std::printf("    a ray in through the hole stops %.2f m in from the street\n", reach);
+            check(through.hit && reach > tw.depth + 2.0f, "you can walk in through the hole, to the room's back wall", reach);
+            // The pier between it and the next bay along (the frame's column line).
+            float next = 1e9f;
+            for (const FacadeBay& f : bays)
+                if (f.floor == target.floor && glm::dot(f.normal, target.normal) > 0.99f && f.pane != target.pane) {
+                    const float along = glm::dot(f.centre - target.centre, target.right);
+                    if (along > 0.1f && along < next && std::abs(glm::dot(f.centre - target.centre, target.normal)) < 0.2f)
+                        next = along;
+                }
+            const float pierAt = next < 1e8f ? next * 0.5f : tw.halfWidth + 0.35f;
+            const glm::vec3 pier = tw.centre + tw.right * pierAt;
+            std::printf("    the pier: %.2f m along (bay half width %.2f)\n", pierAt, tw.halfWidth);
+            const auto wall = fs.physics().castRay(pier + tw.normal * 3.0f, pier - tw.normal * 1.0f, true);
+            check(wall.hit && wall.fraction < 0.8f, "the pier beside it still stands", double(wall.fraction));
+            const glm::vec3 floorAt = tw.centre - tw.normal * (tw.depth * 0.5f);
+            const auto floor = fs.physics().castRay(floorAt + glm::vec3(0, 1.0f, 0), floorAt - glm::vec3(0, 2.0f, 0), true);
+            check(floor.hit && std::abs(floor.point.y - tw.y0) < 0.3f, "and its floor holds you", floor.hit ? floor.point.y - tw.y0 : -9.0);
+            // Debris: thrown, landed, at rest.
+            for (int i = 0; i < 1600; ++i)
+                fs.update(idle, Simulation::kStep);
+            const auto& debris = fd.debris();
+            int moving = 0;
+            for (const FacadeDebris& d : debris)
+                moving += d.body.IsInvalid() ? 0 : 1;
+            check(!debris.empty() && moving == 0, "lumps of wall come down and lie in the street", double(debris.size()));
+            float lowest = 1e9f;
+            for (const FacadeDebris& d : debris)
+                lowest = std::min(lowest, d.position.y);
+            check(lowest < kerb + 0.6f, "on the ground", lowest);
+            // Save and load.
+            std::stringstream saved;
+            fd.save(saved);
+            fd.clear();
+            check(fd.wounds().empty() && !world->anyWounds(), "clear puts the walls back", double(fd.wounds().size()));
+            std::string line;
+            while (std::getline(saved, line))
+                fd.loadLine(line);
+            check(fd.wounds().size() == wounds.size(), "a saved game keeps every hole", double(fd.wounds().size()));
+            check(std::abs(fd.wounds()[0].centre.x - wounds[0].centre.x) < 0.01f && fd.wounds()[0].pane == wounds[0].pane, "in the same place",
+                  fd.wounds()[0].centre.x);
+            // Boarded up, then rebuilt, out of sight.
+            const glm::vec3 away = tw.centre + glm::vec3(600.0f, 0.0f, 0.0f);
+            const double t0 = fs.body().clock();
+            fd.upkeep(t0, away);
+            fd.upkeep(t0 + 9.0, away);
+            int boarded = 0;
+            for (const FacadeWound& wd : fd.wounds())
+                boarded += wd.stage == FacadeWound::Stage::Boarded ? 1 : 0;
+            check(boarded == int(fd.wounds().size()), "boarded up overnight", double(boarded));
+            fd.upkeep(t0 + 140.0, away);
+            check(fd.wounds().empty(), "rebuilt within a week", double(fd.wounds().size()));
+            int stillGone = 0;
+            for (const auto& kv : fs.destruction().glass().lots())
+                for (PaneState st : kv.second->state)
+                    stillGone += st == PaneState::Gone ? 1 : 0;
+            check(stillGone == 0, "with new windows in", double(stillGone));
+            // A car through a shop front.
+            const FacadeBay* shopBay = nullptr;
+            for (const FacadeBay& f : bays)
+                if (f.shop && f.floor == 0) {
+                    shopBay = &f;
+                    break;
+                }
+            if (shopBay) {
+                const glm::vec3 at = shopBay->centre + shopBay->normal * 0.5f + glm::vec3(0.0f, kerb + 0.5f - shopBay->centre.y, 0.0f);
+                check(fd.impact(at, -shopBay->normal, 0.5f * 1500.0f * 4.0f * 4.0f) == 0, "a car nosing in at 15 km/h: just glass", 0.0);
+                check(fd.impact(at, -shopBay->normal, 0.5f * 1500.0f * 12.0f * 12.0f) == 1, "at 43 km/h it goes through the shop front",
+                      double(fd.wounds().size()));
+                check(fd.impact(at + shopBay->right * 0.1f, shopBay->right, 0.5f * 1500.0f * 20.0f * 20.0f) == 0, "a scrape along it doesn't", 0.0);
+            }
+            // The tower next door isn't touched by a grenade.
+            fd.clear();
+            fs.blastAt(charge, 6.58f * std::cbrt(0.25f), 14.0f, true);
+            check(fd.wounds().empty(), "a grenade in the street leaves the walls up", double(fd.wounds().size()));
+            fd.clear();
+        }
+        check(!world->anyWounds(), "a finished game leaves the buildings whole", double(world->anyWounds()));
+    }
+
+    {
+        std::printf("Tower fires:\n");
+        // A framed building with sprinklers and one without, near the middle of town.
+        const int nb = w.blocksPerSide();
+        const float kerb = w.settings().kerbHeight;
+        BlockPlan wetPlan, dryPlan;
+        Lot wetLot{}, dryLot{};
+        bool haveWet = false, haveDry = false;
+        for (int r = 0; r < nb / 2 && !(haveWet && haveDry); ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || w.blockKind(bx, bz) != BlockKind::Urban)
+                        continue;
+                    const BlockPlan p = w.planBlock(bx, bz);
+                    for (const Lot& l : p.lots) {
+                        if (l.house || l.place != PlaceId::None || l.utility || breakableBuilding(p, l, 0.0f, nullptr))
+                            continue;
+                        std::vector<FacadeBay> b;
+                        facadeBays(p, l, kerb, b);
+                        int upper = 0;
+                        for (const FacadeBay& f : b)
+                            upper += f.floor >= 2 ? 1 : 0;
+                        if (upper < 12)
+                            continue;
+                        const bool wet = TowerFire::sprinklered(p, l);
+                        if (wet && !haveWet)
+                            wetPlan = p, wetLot = l, haveWet = true;
+                        if (!wet && !haveDry)
+                            dryPlan = p, dryLot = l, haveDry = true;
+                    }
+                }
+        check(haveWet && haveDry, "found framed buildings with and without sprinklers", double(haveWet) + double(haveDry));
+        auto zoneOn = [](const TowerFire& f, int floor) {
+            for (size_t i = 0; i < f.zones().size(); ++i)
+                if (f.zones()[i].room.floor == floor && !f.zones()[i].room.neighbours.empty() && !f.zones()[i].room.above.empty())
+                    return int(i);
+            return -1;
+        };
+        if (haveDry) {
+            // Unsprinklered, left alone: flashover, the floor, the floor above.
+            TowerFire f(dryPlan, dryLot, kerb);
+            std::printf("    no sprinklers: %zu zones on %d floors\n", f.zones().size(), f.floors());
+            check(f.valid() && !f.sprinklersWorking(), "a building without sprinklers zones up", double(f.zones().size()));
+            const int start = zoneOn(f, 1);
+            check(start >= 0, "a first-floor zone with a neighbour and one above", double(start));
+            if (start >= 0) {
+                f.igniteZone(start, false);
+                float flashover = -1.0f, windows = -1.0f, neighbour = -1.0f, above = -1.0f, firstOut = -1.0f, peak = 0.0f;
+                int maxAlarm = 0, maxFloors = 0;
+                const FireRoom& r0 = f.zones()[size_t(start)].room;
+                for (int t = 1; t <= 7200; ++t) {
+                    f.step(1.0f);
+                    for (const FireEvent& e : f.takeEvents()) {
+                        if (e.kind == FireEvent::Kind::Flashover && e.room == start && flashover < 0.0f)
+                            flashover = float(t);
+                        if (e.kind == FireEvent::Kind::WindowOut && e.room == start && windows < 0.0f)
+                            windows = float(t);
+                        if (e.kind == FireEvent::Kind::Out && e.room == start && firstOut < 0.0f)
+                            firstOut = float(t);
+                    }
+                    for (int n : r0.neighbours)
+                        if (neighbour < 0.0f && f.zones()[size_t(n)].room.stage != FireStage::None)
+                            neighbour = float(t);
+                    for (int n : r0.above)
+                        if (above < 0.0f && f.zones()[size_t(n)].room.stage != FireStage::None)
+                            above = float(t);
+                    peak = std::max(peak, r0.heat);
+                    maxAlarm = std::max(maxAlarm, f.alarm());
+                    maxFloors = std::max(maxFloors, f.floorsAlight());
+                }
+                std::printf("    flashover %.0f s, windows %.0f s, next zone %.0f s, floor above %.0f s, first zone out %.0f s, peak %.1f MW\n",
+                            flashover, windows, neighbour, above, firstOut, peak);
+                check(flashover > 180.0f && flashover < 520.0f, "flashover 3-8 minutes in (modern contents)", flashover);
+                check(windows >= flashover && windows < flashover + 60.0f, "the windows go with it", windows - flashover);
+                check(neighbour > flashover && neighbour < flashover + 480.0f, "the next zone catches within minutes", neighbour - flashover);
+                check(above > flashover && above < flashover + 1500.0f, "it climbs the outside to the floor above", above - flashover);
+                check(firstOut > flashover + 600.0f && firstOut < flashover + 4800.0f, "a zone burns out in 10-80 min", (firstOut - flashover) / 60.0f);
+                check(peak > 4.0f && peak < 45.0f, "a few to tens of MW out of its windows", peak);
+                check(maxAlarm >= 3 && maxFloors >= 2, "two floors alight: a 2-11", double(maxAlarm));
+            }
+        }
+        if (haveWet) {
+            TowerFire f(wetPlan, wetLot, kerb);
+            check(f.sprinklersWorking(), "the sprinklered one has them", 1.0);
+            const int start = zoneOn(f, 1);
+            if (start >= 0) {
+                f.igniteZone(start, false);
+                bool knocked = false, full = false;
+                int spread = 0;
+                float out = -1.0f;
+                for (int t = 1; t <= 3600 && out < 0.0f; ++t) {
+                    f.step(1.0f);
+                    for (const FireEvent& e : f.takeEvents()) {
+                        knocked = knocked || e.kind == FireEvent::Kind::KnockedDown;
+                        spread += e.kind == FireEvent::Kind::Spread ? 1 : 0;
+                        if (e.kind == FireEvent::Kind::Out)
+                            out = float(t);
+                    }
+                    full = full || f.zones()[size_t(start)].room.stage == FireStage::FullyDeveloped;
+                }
+                check(knocked && !full && spread == 0, "sprinklers hold it to the room it started in", double(knocked) - double(full) - double(spread));
+                check(out > 0.0f && out < 1800.0f, "and it's out within half an hour", out);
+                // A bomb that takes out the street-level bays breaks the riser.
+                TowerFire g(wetPlan, wetLot, kerb);
+                std::vector<int> street;
+                for (const TowerZone& z : g.zones())
+                    if (z.room.floor == 0)
+                        street.insert(street.end(), z.bays.begin(), z.bays.end());
+                g.blastDamage(street);
+                check(!g.sprinklersWorking(), "a blast that guts the ground floor puts the whole system out", 0.0);
+            }
+        }
+        if (haveDry) {
+            // The fire department: the standpipe attack gets going and puts it out, floor by floor.
+            TowerFire alone(dryPlan, dryLot, kerb), fought(dryPlan, dryLot, kerb);
+            const int start = zoneOn(alone, 1);
+            if (start >= 0) {
+                alone.igniteZone(start, true);
+                fought.igniteZone(start, true);
+                for (int t = 1; t <= 5400; ++t) {
+                    alone.step(1.0f);
+                    fought.step(1.0f);
+                    if (t > 240)
+                        fought.hose(fought.centre() + glm::vec3(0.0f, 1.0f, 0.0f), 1.0f); // crews on scene at 4 min
+                }
+                int burntAlone = 0, burntFought = 0;
+                for (size_t i = 0; i < alone.zones().size(); ++i) {
+                    burntAlone += alone.zones()[i].room.stage != FireStage::None ? 1 : 0;
+                    burntFought += fought.zones()[i].room.stage != FireStage::None ? 1 : 0;
+                }
+                std::printf("    90 min: %d zones caught left alone, %d with the fire department\n", burntAlone, burntFought);
+                check(burntFought < burntAlone, "firefighters keep it to fewer zones", double(burntFought));
+                check(!fought.burning(), "and have it out in 90 minutes", double(fought.zonesAlight()));
+                // Save and load mid-fire.
+                const std::string saved = alone.save();
+                TowerFire back(dryPlan, dryLot, kerb);
+                check(back.load(saved), "a saved fire loads", 1.0);
+                int same = 0;
+                for (size_t i = 0; i < back.zones().size(); ++i)
+                    same += back.zones()[i].room.stage == alone.zones()[i].room.stage ? 1 : 0;
+                check(same == int(back.zones().size()), "every zone as it was", double(same));
+            }
+            // Fireproofing blown off: the floor over a burning zone gives way.
+            TowerFire f(dryPlan, dryLot, kerb);
+            const int z = zoneOn(f, 1);
+            if (z >= 0) {
+                f.blastDamage(f.zones()[size_t(z)].bays);
+                f.igniteZone(z, true);
+                float fell = -1.0f;
+                for (int t = 1; t <= 7200 && fell < 0.0f; ++t) {
+                    f.step(1.0f);
+                    f.takeEvents();
+                    if (!f.takeSlabFailures().empty())
+                        fell = float(t);
+                }
+                std::printf("    stripped steel: the floor over it fell after %.0f min\n", fell / 60.0f);
+                check(fell > 600.0f && fell < 3600.0f, "stripped of fireproofing, the floor over it falls in under an hour", fell / 60.0f);
+            }
+        }
+        if (haveDry) {
+            // In the game: a petrol bomb at the shop front, the fire department called, the windows going.
+            Simulation ts(world);
+            ts.trafficEnabled = false;
+            ts.pedestriansEnabled = false;
+            const glm::vec3 mid{(dryLot.x0 + dryLot.x1) * 0.5f, kerb, (dryLot.z0 + dryLot.z1) * 0.5f};
+            ts.dropPlayerAt(mid.x + 80.0f, mid.z, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                ts.update(idle, Simulation::kStep);
+            ts.destruction().fireTimeScale = 20.0f;
+            std::vector<FacadeBay> b;
+            facadeBays(dryPlan, dryLot, kerb, b);
+            const FacadeBay* g = nullptr;
+            for (const FacadeBay& f : b)
+                if (f.floor == 0) {
+                    g = &f;
+                    break;
+                }
+            if (g) {
+                const int idx = ts.destruction().igniteNear(g->centre + g->normal * 0.8f, 3.0f, true);
+                check(idx >= DestructionSystem::kTowerFire, "a fire at a framed building's front catches it", double(idx));
+                bool site = false;
+                for (const FireSite& fs : ts.destruction().fireSites())
+                    site = site || fs.id == dryLot.seed;
+                check(site, "the fire department hears of it", double(site));
+                int glassOut = 0;
+                for (int i = 0; i < 1500; ++i) {
+                    ts.update(idle, Simulation::kStep);
+                    for (const DestructionEvent& e : ts.destruction().takeEvents())
+                        glassOut += e.kind == DestructionEvent::Kind::GlassOut ? 1 : 0;
+                }
+                check(glassOut > 0, "the heat breaks its windows", double(glassOut));
+                ts.destruction().clear(true);
+                check(ts.destruction().towerFires().empty(), "clear puts it out", double(ts.destruction().towerFires().size()));
+            }
+        }
+    }
+
+    {
+        std::printf("Chain reactions:\n");
+        // A row of parked cars along a street; a grenade lands against the first.
+        const int nb = w.blocksPerSide();
+        glm::vec2 street{0.0f};
+        bool have = false;
+        for (int r = 0; r < nb / 2 && !have; ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r && !have; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r && !have; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 1 || bz < 1)
+                        continue;
+                    const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch();
+                    if (w.roadX(bx, bz) == RoadKind::Street && !w.elX(bx, bz) && w.blockKind(bx, bz) == BlockKind::Urban &&
+                        std::abs(groundAt(w, c + glm::vec2(39.0f, 7.0f))) < 0.05f) {
+                        street = c + glm::vec2(w.roadWidth() + 20.0f, w.roadWidth() * 0.5f - 4.5f);
+                        have = true;
+                    }
+                }
+        check(have, "found a street to park on", double(have));
+        if (have) {
+            Simulation cs(world);
+            cs.trafficEnabled = true; // (the fire department only runs with the city running)
+            cs.pedestriansEnabled = true;
+            cs.dropPlayerAt(street.x - 60.0f, street.y, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                cs.update(idle, Simulation::kStep);
+            std::vector<uint32_t> row;
+            for (int k = 0; k < 4; ++k) {
+                const glm::vec3 at{street.x + float(k) * 6.0f, groundAt(w, {street.x + float(k) * 6.0f, street.y}) + 0.4f, street.y};
+                if (Car* c = cs.spawnCar(k % 3, 0x808080u, at, 1.5708f))
+                    row.push_back(c->id);
+            }
+            check(row.size() == 4, "four cars parked nose to tail, 6 m apart", double(row.size()));
+            for (int i = 0; i < 60; ++i)
+                cs.update(idle, Simulation::kStep);
+            const glm::vec3 g{street.x - 2.1f, groundAt(w, street) + 0.15f, street.y + 0.3f};
+            cs.blastAt(g, 6.58f * std::cbrt(0.25f), 14.0f, true); // a grenade by the first car's tail
+            std::vector<float> when(row.size(), -1.0f);
+            for (int i = 0; i < 6 * 60; ++i) {
+                cs.update(idle, Simulation::kStep);
+                for (size_t k = 0; k < row.size(); ++k)
+                    for (const CarFire& f : cs.services().fires())
+                        if (f.carId == row[k] && f.exploded && when[k] < 0.0f)
+                            when[k] = float(i + 1) * Simulation::kStep;
+            }
+            std::printf("    went up at %.2f %.2f %.2f %.2f s\n", when[0], when[1], when[2], when[3]);
+            check(when[0] > 0.05f && when[0] < 0.7f, "the first car goes up a moment after the grenade", when[0]);
+            int chain = 0;
+            for (size_t k = 1; k < when.size(); ++k)
+                if (when[k] > when[k - 1] + 0.15f && when[k] < when[k - 1] + 1.2f && when[k - 1] > 0.0f)
+                    ++chain;
+                else
+                    break;
+            check(chain >= 1, "and the next one catches from it, a fraction of a second later", double(chain));
         }
     }
 

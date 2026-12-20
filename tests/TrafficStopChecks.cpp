@@ -336,17 +336,23 @@ int main()
         services.requestTrafficStop(false);
         run(sim, 2.5f, brakeInput);
         check(services.trafficStop().active(), "lit up again", int(services.trafficStop().phase));
-        // Off down the street, then hard left/right at whatever is ahead: just keep going.
+        // Pull out round the car parked ahead (wheel hard over, then straighten), off down the
+        // street, then hard left/right at whatever is ahead: just keep going.
         int steerTick = 0;
         const float took = run(
             sim, 40.0f,
             [&] {
                 SimInput in;
                 in.drive.throttle = 1.0f;
-                in.drive.steer = (++steerTick / 240) % 2 ? 0.25f : -0.25f;
+                ++steerTick;
+                in.drive.steer = steerTick < 100 ? -0.6f : steerTick < 140 ? 0.3f : steerTick < 240 ? 0.0f : (steerTick / 240) % 2 ? 0.25f : -0.25f;
                 return in;
             },
             [&] { return services.wanted().stars() > 0; });
+        if (const auto* car = sim.playerCar())
+            std::printf("    (after %.1f s: %.1f km/h, gear %d, at %.0f %.0f)\n", double(took),
+                        double(car->vehicle->state().forwardSpeed * 3.6f), car->vehicle->state().gear,
+                        double(car->current.position.x), double(car->current.position.z));
         check(services.wanted().stars() > 0, "fleeing the stop: wanted", took);
         check(services.record().fledStops() == 1, "it's on the record", services.record().fledStops());
         check(sim.playerCar() && services.record().carWanted(sim.playerCar()->id), "the car's plate goes on the hot sheet", 0);

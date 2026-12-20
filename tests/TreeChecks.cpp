@@ -24,14 +24,23 @@
 #include "roads/RoadNetwork.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
+#include "trees/Rocks.h"
+
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <glm/gtc/quaternion.hpp>
+#include <redline/physics/PhysicsWorld.h>
 #include "trees/Undergrowth.h"
 #include "Foliage.h"
 #include "trees/TreeSpots.h"
+#include "trees/Coast.h"
 #include "wild/WildCountry.h"
 #include "Weather.h"
 #include "weather/WeatherSystem.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -94,7 +103,7 @@ int main()
                     ++differ;
                 const glm::vec2 p{s.base.x, s.base.z};
                 badCorridor += world.roads().onCorridor(p, 5.9f);
-                badWater += world.island().inlandWater(p) || groundAt(world, p) < 0.6f;
+                badWater += world.island().inlandWater(p) || (groundAt(world, p) < 0.6f && s.species != Species::RedMangrove);
                 const glm::vec2 ground = wildGroundMin(world, plan); // the block and its open lanes
                 badOutside += p.x < ground.x || p.x > plan.x1 || p.y < ground.y || p.y > plan.z1;
                 inLane += p.x < plan.x0 || p.y < plan.z0;
@@ -103,7 +112,7 @@ int main()
                 if (mountain > 0.3f) {
                     ++mountainTrees;
                     mountainConifers += isConifer(s.species);
-                } else if (s.base.y < 60.0f) {
+                } else if (s.base.y < 60.0f && coastAt(world, p, s.base.y).zone == CoastZone::None) { // inland lowlands
                     ++lowTrees;
                     lowConifers += isConifer(s.species);
                 }
@@ -168,6 +177,8 @@ int main()
             if (plan.kind != BlockKind::Rural || wild::forestCover(world, {(plan.x0 + plan.x1) * 0.5f, (plan.z0 + plan.z1) * 0.5f}) < 0.8f)
                 continue;
             wildTreeSpots(world, plan, a);
+            if (a.size() < 20)
+                continue; // thick cover on the map, but steep rock or water here: not a thick block
             size_t expect = 0;
             for (const TreeSpot& s : a)
                 expect += buildTree(s.species, s.variant, 2).indices.size();
@@ -235,6 +246,362 @@ int main()
         check(mb.data().indices.size() / 3 == 12, "a far tree is 12 triangles", double(mb.data().indices.size() / 3));
     }
 
+
+    std::printf("Rocks\n");
+    {
+        // The library: closed, outward-facing, finer at lower LODs, sat in the ground.
+        size_t inward = 0, faces = 0;
+        bool finer = true, sunk = true;
+        for (int k = 0; k < kRockKinds; ++k)
+            for (int v = 0; v < kRockVariants; ++v) {
+                size_t prev = 0;
+                for (int l = kRockLods - 1; l >= 0; --l) {
+                    const redline::MeshData d = buildRock(RockKind(k), v, l);
+                    finer &= d.indices.size() > prev;
+                    prev = d.indices.size();
+                    float lo = 1e9f;
+                    glm::vec3 c(0.0f);
+                    for (const auto& vx : d.vertices) {
+                        lo = std::min(lo, vx.position.y);
+                        c += vx.position;
+                    }
+                    c /= float(d.vertices.size());
+                    sunk &= lo < -0.02f;
+                    for (size_t i = 0; i + 2 < d.indices.size(); i += 3) {
+                        const glm::vec3 a = d.vertices[d.indices[i]].position, b = d.vertices[d.indices[i + 1]].position,
+                                        e = d.vertices[d.indices[i + 2]].position;
+                        const glm::vec3 n = glm::cross(b - a, e - a);
+                        ++faces;
+                        inward += glm::dot(n, (a + b + e) / 3.0f - c) < 0.0f;
+                    }
+                }
+            }
+        check(finer, "every rock has more triangles the closer its level of detail", 0.0);
+        check(sunk, "every rock sits partly in the ground", 0.0);
+        check(inward < faces / 50, "rock faces point outward (inward share)", faces ? double(inward) / double(faces) : 1.0);
+
+        // Placement.
+        size_t rockBlocks = 0, rocksTotal = 0, crags = 0, badRoad = 0, badTrunk = 0, differ = 0, bestCrags = 0;
+        glm::vec2 cragAt(0.0f);
+        double rockMs = 0.0;
+        std::vector<RockSpot> ra, rb;
+        std::vector<TreeSpot> ts;
+        for (int bz = 1; bz < side; bz += 3)
+            for (int bx = 1; bx < side; bx += 3) {
+                const BlockPlan plan = world.planBlock(bx, bz);
+                if (plan.kind != BlockKind::Rural)
+                    continue;
+                const auto t0 = std::chrono::steady_clock::now();
+                wildRockSpots(world, plan, ra);
+                rockMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                wildRockSpots(world, plan, rb);
+                ++rockBlocks;
+                differ += ra.size() != rb.size();
+                wildTreeSpots(world, plan, ts);
+                size_t here = 0;
+                for (const RockSpot& r : ra) {
+                    const glm::vec2 p(r.base.x, r.base.z);
+                    ++rocksTotal;
+                    if (r.kind == RockKind::Crag)
+                        ++crags, ++here;
+                    badRoad += world.roads().onCorridor(p, 1.0f);
+                    for (const TreeSpot& t : ts)
+                        badTrunk += r.kind != RockKind::Scree && glm::length(glm::vec2(t.base.x, t.base.z) - p) < t.trunkRadius + 0.05f;
+                }
+                if (here > bestCrags) {
+                    bestCrags = here;
+                    cragAt = {(plan.x0 + plan.x1) * 0.5f, (plan.z0 + plan.z1) * 0.5f};
+                }
+            }
+        std::printf("  %zu blocks, %zu rocks, %zu crags, %.3f ms per block; most crags (%zu) round %.0f %.0f ground %.0f\n", rockBlocks, rocksTotal,
+                    crags, rockMs / double(std::max<size_t>(rockBlocks, 1)), bestCrags, cragAt.x, cragAt.y, groundAt(world, cragAt));
+        check(rocksTotal > 2000, "the countryside has rocks", double(rocksTotal));
+        check(crags > 200, "the mountains have crags", double(crags));
+        check(differ == 0, "every block's rocks come out the same each time", double(differ));
+        check(badRoad == 0, "no rock on a road corridor", double(badRoad));
+        check(badTrunk == 0, "no rock through a tree trunk", double(badTrunk));
+        check(rockMs / double(std::max<size_t>(rockBlocks, 1)) < 3.0, "under 3 ms to work out a block's rocks", rockMs / double(std::max<size_t>(rockBlocks, 1)));
+        {
+            // Where to point a camera at the crags.
+            std::vector<RockSpot> spots;
+            wildRockSpots(world, world.planBlock(world.blockX(cragAt.x), world.blockZ(cragAt.y)), spots);
+            int shown = 0;
+            for (const RockSpot& r : spots)
+                if (r.kind == RockKind::Crag && shown++ < 3)
+                    std::printf("  crag at %.0f %.0f %.0f, %.1f m\n", r.base.x, r.base.y, r.base.z, r.size);
+        }
+        redline::MeshBuilder col;
+        const int cbx = world.blockX(cragAt.x), cbz = world.blockZ(cragAt.y);
+        appendRockCollision(col, world, world.planBlock(cbx, cbz));
+        check(col.data().indices.size() > 300 && col.data().indices.size() / 3 < 12000, "a craggy block's rocks are solid, in a light collision shape (triangles)", double(col.data().indices.size() / 3));
+    }
+
+    std::printf("The coast\n");
+    if (std::getenv("COAST_DEBUG")) {
+        const Island& isl = world.island();
+        for (const IsleSpec& isle : isl.isles()) {
+            if (isle.kind != IsleKind::Barrier)
+                continue;
+            int hist[8] = {};
+            int kinds[16] = {};
+            for (size_t k = 0; k < isle.spine.size(); ++k)
+                for (int i = -20; i <= 20; ++i) {
+                    const glm::vec2 side = glm::normalize(isle.seaward);
+                    const glm::vec2 p = isle.spine[k] + side * (float(i) / 20.0f) * (isle.halfWidth[k] + 40.0f);
+                    ++hist[int(coastAt(world, p, groundAt(world, p)).zone)];
+                    ++kinds[int(world.planBlock(world.blockX(p.x), world.blockZ(p.y)).kind)];
+                }
+            std::printf("  %s: zones", isle.name.c_str());
+            for (int z = 0; z < 8; ++z)
+                std::printf(" %s=%d", coastZoneName(CoastZone(z)), hist[z]);
+            std::printf(" | block kinds");
+            for (int z = 0; z < 16; ++z)
+                if (kinds[z])
+                    std::printf(" %d:%d", z, kinds[z]);
+            std::printf(" (half width %.0f)\n", isle.halfWidth[0]);
+        }
+    }
+    {
+        // Every sea island and the blocks round it: what grows where.
+        const Island& isl = world.island();
+        size_t mangroves = 0, mangroveOff = 0, buttonwood = 0, pines = 0, cedars = 0, onSand = 0, pruned = 0, prunedLee = 0,
+               lakeCoast = 0, keyTrees = 0;
+        const auto& isles = isl.isles();
+        const int last = world.blocksPerSide() - 1;
+        double ms = 0.0;
+        size_t blocksDone = 0;
+        for (size_t i = 0; i < isles.size(); ++i) {
+            const IsleSpec& isle = isles[i];
+            const bool lake = isl.mainlandDistance(isle.spine.front()) > 0.0f;
+            glm::vec2 lo(1e9f), hi(-1e9f);
+            for (size_t k = 0; k < isle.spine.size(); ++k) {
+                lo = glm::min(lo, isle.spine[k] - glm::vec2(isle.halfWidth[k] + 60.0f));
+                hi = glm::max(hi, isle.spine[k] + glm::vec2(isle.halfWidth[k] + 60.0f));
+            }
+            std::vector<TreeSpot> trees;
+            for (int bz = std::max(world.blockZ(lo.y), 0); bz <= std::min(world.blockZ(hi.y), last); ++bz)
+                for (int bx = std::max(world.blockX(lo.x), 0); bx <= std::min(world.blockX(hi.x), last); ++bx) {
+                    if (blocksDone > 2500)
+                        break;
+                    const BlockPlan plan = world.planBlock(bx, bz);
+                    const auto t0 = std::chrono::steady_clock::now();
+                    wildTreeSpots(world, plan, trees);
+                    ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    ++blocksDone;
+                    for (const TreeSpot& t : trees) {
+                        const glm::vec2 p{t.base.x, t.base.z};
+                        const CoastHere c = coastAt(world, p, groundAt(world, p));
+                        const bool coastSp = t.species == Species::RedMangrove || t.species == Species::Buttonwood ||
+                                             t.species == Species::PitchPine || t.species == Species::SaltCedar;
+                        if (lake) {
+                            lakeCoast += coastSp;
+                            continue;
+                        }
+                        keyTrees += isle.kind == IsleKind::Key && isl.isleAt(p, 8.0f) == int(i);
+                        mangroves += t.species == Species::RedMangrove;
+                        if (std::getenv("COAST_DEBUG") && t.species == Species::RedMangrove && mangroves % 400 == 1)
+                            std::printf("  mangrove at %.0f %.1f %.0f (isle %s), sea toward %.2f %.2f\n", t.base.x, t.base.y, t.base.z,
+                                        isle.name.c_str(), c.seaward.x, c.seaward.y);
+                        mangroveOff += t.species == Species::RedMangrove && c.zone != CoastZone::KeyFringe;
+                        buttonwood += t.species == Species::Buttonwood;
+                        pines += t.species == Species::PitchPine;
+                        cedars += t.species == Species::SaltCedar;
+                        onSand += c.zone == CoastZone::Beach || c.zone == CoastZone::Foredune || c.zone == CoastZone::Marsh;
+                        if (isSaltPruned(t.species) && c.zone != CoastZone::None) {
+                            ++pruned;
+                            const glm::vec2 crown(std::cos(t.yaw), -std::sin(t.yaw)); // library +x in the world
+                            prunedLee += glm::dot(crown, -c.seaward) > 0.7f;
+                        }
+                    }
+                }
+        }
+        std::printf("  %zu blocks round the islands (%.2f ms each): %zu mangroves, %zu buttonwood, %zu pitch pine, %zu salt-pruned cedar\n",
+                    blocksDone, ms / double(std::max<size_t>(blocksDone, 1)), mangroves, buttonwood, pines, cedars);
+        check(mangroves > 100, "the keys are fringed with red mangroves", double(mangroves));
+        check(mangroveOff == 0, "mangroves only at the keys' waterline", double(mangroveOff));
+        check(buttonwood > 30, "buttonwood above the mangroves", double(buttonwood));
+        check(pines > 30 && cedars > 30, "pitch pine and salt-pruned cedar on the barrier and bluff isles", double(std::min(pines, cedars)));
+        check(onSand == 0, "no trees on the beach, the foredunes or in the marsh", double(onSand));
+        check(pruned > 0 && prunedLee == pruned, "salt-pruned crowns all lean away from the sea", double(prunedLee) / double(std::max<size_t>(pruned, 1)));
+        check(lakeCoast == 0, "Lake Kaskaw's islands keep inland trees (no salt there)", double(lakeCoast));
+        // The low plants: round the barrier isles and keys (and the marsh behind them).
+        size_t counts[kPlants] = {}, inlandOnSand = 0, grassOff = 0, cordOff = 0, plantBlocks = 0;
+        double plantMs = 0.0;
+        std::vector<PlantSpot> plants;
+        for (size_t i = 0; i < isles.size() && plantBlocks < 900; ++i) {
+            const IsleSpec& isle = isles[i];
+            if (isle.kind == IsleKind::Rock || isl.mainlandDistance(isle.spine.front()) > 0.0f)
+                continue;
+            for (size_t k = 0; k < isle.spine.size() && plantBlocks < 900; ++k)
+                for (int dz = -2; dz <= 2; ++dz)
+                    for (int dx = -2; dx <= 2; ++dx) {
+                        const glm::vec2 q = isle.spine[k] + glm::vec2(float(dx), float(dz)) * (isle.halfWidth[k] + 150.0f) * 0.5f;
+                        const BlockPlan plan = world.planBlock(std::clamp(world.blockX(q.x), 0, last), std::clamp(world.blockZ(q.y), 0, last));
+                        const auto t0 = std::chrono::steady_clock::now();
+                        undergrowthSpots(world, plan, plants);
+                        plantMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                        ++plantBlocks;
+                        const CoastGrid grid(world, wildGroundMin(world, plan), {plan.x1, plan.z1}); // what the plants were placed by
+                        for (const PlantSpot& ps : plants) {
+                            ++counts[int(ps.plant)];
+                            const glm::vec2 p{ps.base.x, ps.base.z};
+                            const CoastZone z = grid.at(p).zone;
+                            const bool inlandKind = int(ps.plant) < int(Plant::DuneGrass);
+                            inlandOnSand += inlandKind && (z == CoastZone::Beach || z == CoastZone::Foredune || z == CoastZone::Marsh);
+                            grassOff += ps.plant == Plant::DuneGrass && z != CoastZone::Foredune && z != CoastZone::Beach && z != CoastZone::BackDune;
+                            cordOff += ps.plant == Plant::Cordgrass && z != CoastZone::Marsh;
+                        }
+                    }
+        }
+        // The salt marsh behind the Outer Blanks: find it, and look at its meadow.
+        {
+            size_t marshBlocks = 0;
+            const float size = world.blocksPerSide() * world.pitch();
+            const glm::vec2 origin = world.blockMin(0, 0);
+            for (float z = 0.0f; z < size && marshBlocks < 60; z += 160.0f)
+                for (float x = 0.0f; x < size && marshBlocks < 60; x += 160.0f) {
+                    const glm::vec2 q = origin + glm::vec2(x, z);
+                    if (isl.saltMarsh(q) < 0.7f || groundAt(world, q) < kWaterLevel + 0.1f)
+                        continue;
+                    const BlockPlan plan = world.planBlock(world.blockX(q.x), world.blockZ(q.y));
+                    undergrowthSpots(world, plan, plants);
+                    ++marshBlocks;
+                    const CoastGrid grid(world, wildGroundMin(world, plan), {plan.x1, plan.z1});
+                    for (const PlantSpot& ps : plants) {
+                        ++counts[int(ps.plant)];
+                        const CoastZone zz = grid.at({ps.base.x, ps.base.z}).zone;
+                        cordOff += ps.plant == Plant::Cordgrass && zz != CoastZone::Marsh;
+                        inlandOnSand += int(ps.plant) < int(Plant::DuneGrass) && zz == CoastZone::Marsh;
+                    }
+                }
+            std::printf("  %zu salt marsh blocks\n", marshBlocks);
+            check(marshBlocks > 5 && counts[int(Plant::Cordgrass)] > 1000, "cordgrass meadows fill the salt marsh",
+                  double(counts[int(Plant::Cordgrass)]));
+        }
+        std::printf("  %zu plant blocks (%.2f ms each): dune grass %zu, cordgrass %zu, bayberry %zu, beach plum %zu, rugosa rose %zu, sea grape %zu\n",
+                    plantBlocks, plantMs / double(std::max<size_t>(plantBlocks, 1)), counts[int(Plant::DuneGrass)], counts[int(Plant::Cordgrass)],
+                    counts[int(Plant::Bayberry)], counts[int(Plant::BeachPlum)], counts[int(Plant::RugosaRose)], counts[int(Plant::SeaGrape)]);
+        check(counts[int(Plant::DuneGrass)] > 500, "beachgrass binds the dunes", double(counts[int(Plant::DuneGrass)]));
+        check(counts[int(Plant::Bayberry)] > 50 && counts[int(Plant::BeachPlum)] > 30 && counts[int(Plant::RugosaRose)] > 30,
+              "bayberry, beach plum and rugosa rose thickets behind them", double(counts[int(Plant::RugosaRose)]));
+        check(counts[int(Plant::SeaGrape)] > 20, "sea grape on the keys", double(counts[int(Plant::SeaGrape)]));
+        check(inlandOnSand == 0, "no ferns, forest shrubs or leaf litter on the sand or in the marsh", double(inlandOnSand));
+        check(grassOff == 0 && cordOff == 0, "beachgrass on the dunes, cordgrass only in the marsh", double(grassOff + cordOff));
+        for (int k = int(Plant::DuneGrass); k < kPlants; ++k)
+            for (Season se : {Season::Spring, Season::Summer, Season::PeakFall, Season::Winter}) {
+                const redline::MeshData d = buildPlant(Plant(k), 0, se);
+                if (d.indices.empty() || d.vertices.size() > 12000)
+                    check(false, std::string("coast plant ") + std::to_string(k) + " builds in every season (vertices)", double(d.vertices.size()));
+            }
+        // The library trees: a salt-pruned crown really leans to +x; mangroves stand on roots.
+        const redline::MeshData cedar = buildTree(Species::SaltCedar, 0, 0, Season::Summer);
+        double sx = 0.0, ox = 0.0;
+        for (const auto& v : cedar.vertices)
+            if (v.position.y > 2.0f)
+                sx += v.position.x;
+        const redline::MeshData ordinary = buildTree(Species::RedCedar, 0, 0, Season::Summer);
+        for (const auto& v : ordinary.vertices)
+            if (v.position.y > 2.0f)
+                ox += v.position.x;
+        sx /= double(std::max<size_t>(cedar.vertices.size(), 1));
+        ox /= double(std::max<size_t>(ordinary.vertices.size(), 1));
+        check(sx > ox + 0.4, "a salt-pruned cedar's crown sits well to the lee (m)", sx - ox);
+        const redline::MeshData mangrove = buildTree(Species::RedMangrove, 0, 0, Season::Summer);
+        size_t roots = 0;
+        for (const auto& v : mangrove.vertices)
+            roots += v.position.y < 0.0f && glm::length(glm::vec2(v.position.x, v.position.z)) > 0.7f;
+        check(roots > 20, "a red mangrove stands on prop roots reaching out into the mud (vertices)", double(roots));
+        const redline::MeshData winterMangrove = buildTree(Species::RedMangrove, 0, 0, Season::Winter);
+        check(winterMangrove.vertices.size() > mangrove.vertices.size() / 2, "mangroves and buttonwood stay green in winter", 0.0);
+    }
+
+    std::printf("Snow on the boughs\n");
+    {
+        // A heavy snowfall (3 mm/h of water, ~4 cm/h of snow) at -6 C, no wind:
+        // the crowns catch about half of it (H&P) and never go past their capacity.
+        BoughWeather snowing{3.0f, -6.0f, 0.0f};
+        float held = 0.0f;
+        for (int i = 0; i < 4 * 60; ++i)
+            held = boughSnowStep(held, snowing, 60.0f);
+        const float cap = boughSnowCapacity(-6.0f);
+        check(cap > 6.0f && cap < 20.0f, "a conifer crown holds 6-20 mm of water (Hedstrom-Pomeroy)", cap);
+        check(held > 0.4f * cap, "four hours of heavy snow (15 cm) half fills the boughs (mm)", held);
+        check(held <= cap + 1e-3f, "never more than they can hold (mm)", held);
+        check(boughSnowLoad(held) > 0.6f, "laden boughs look laden (load)", boughSnowLoad(held));
+        // Still cold air afterwards: most of it is still there the next morning.
+        float still = held;
+        for (int i = 0; i < 12 * 60; ++i)
+            still = boughSnowStep(still, {0.0f, -8.0f, 0.5f}, 60.0f);
+        check(still > 0.6f * held, "12 h of still cold air keeps most of it (mm)", still);
+        // A breezy day (10 m/s) clears it within an hour or two.
+        float windy = held;
+        for (int i = 0; i < 90; ++i)
+            windy = boughSnowStep(windy, {0.0f, -8.0f, 10.0f}, 60.0f);
+        check(windy < 0.2f * held, "90 min of 10 m/s wind shakes it off (mm)", windy);
+        // A thaw (+3 C) slumps it off within a couple of hours.
+        float thaw = held;
+        for (int i = 0; i < 120; ++i)
+            thaw = boughSnowStep(thaw, {0.0f, 3.0f, 1.0f}, 60.0f);
+        check(thaw < 0.25f * held, "2 h of thaw at +3 C slides it off (mm)", thaw);
+        // Rain doesn't build snow on the boughs.
+        check(boughSnowStep(0.0f, {5.0f, 4.0f, 0.0f}, 3600.0f) == 0.0f, "rain at +4 C leaves none (mm)", 0.0);
+        // A fresh guess from the ground: fresh deep snow in the cold, bare in a thaw.
+        check(boughSnowGuess(0.25f, 1.0f, -5.0f) > 5.0f, "fresh deep snow: laden from the start (mm)", boughSnowGuess(0.25f, 1.0f, -5.0f));
+        check(boughSnowGuess(0.25f, 0.0f, -5.0f) < boughSnowGuess(0.25f, 1.0f, -5.0f) * 0.3f, "old snow: mostly shed already (mm)",
+              boughSnowGuess(0.25f, 0.0f, -5.0f));
+        check(boughSnowGuess(0.25f, 1.0f, 4.0f) == 0.0f, "thawing: none (mm)", 0.0);
+        // The shaders unpack it again.
+        const float z = packGustSnow(0.37f, 0.62f);
+        check(std::abs(std::floor(z) * 0.01f - 0.62f) < 0.006f && std::abs((z - std::floor(z)) - 0.37f) < 1e-3f,
+              "gust and snow load packed in one value", z);
+        check(packGustSnow(1.0f, 1.0f) - 100.0f < 1.0f, "a full gust stays in the fraction", packGustSnow(1.0f, 1.0f));
+    }
+
+    std::printf("Felled trees\n");
+    {
+        // Struck out of the woods: the block's other trees stay as they were.
+        const BlockPlan plan = world.planBlock(world.blockX(-3698.0f), world.blockZ(-2450.0f));
+        std::vector<TreeSpot> before, after;
+        wildTreeSpots(world, plan, before);
+        check(before.size() > 20, "a wooded block to fell in (trees)", double(before.size()));
+        const TreeSpot victim = before[before.size() / 2];
+        markFelled(plan.bx, plan.bz, victim.index);
+        wildTreeSpots(world, plan, after);
+        bool gone = true, othersSame = after.size() + 1 == before.size();
+        for (const TreeSpot& t : after) {
+            gone &= t.index != victim.index;
+            bool found = false;
+            for (const TreeSpot& u : before)
+                found |= u.index == t.index && glm::length(u.base - t.base) < 1e-4f;
+            othersSame &= found;
+        }
+        check(gone, "a felled tree is gone from its block", 0.0);
+        check(othersSame, "and the rest of the block's trees stay where they were", 0.0);
+        clearFelled();
+        wildTreeSpots(world, plan, after);
+        check(after.size() == before.size(), "a new world has its trees back", double(after.size()));
+
+        // It really falls: a trunk on flat ground, pushed east, lies down
+        // east of its foot within a few seconds and stays there.
+        redline::physics::PhysicsWorld phys;
+        JPH::Ref<JPH::Shape> ground = new JPH::BoxShape(JPH::Vec3(200.0f, 1.0f, 200.0f));
+        phys.addStatic(ground.GetPtr(), {0.0f, -1.0f, 0.0f});
+        TreeSpot t = victim;
+        t.base = {0.0f, 0.0f, 0.0f};
+        float lift = 0.0f;
+        const JPH::BodyID body = spawnFallingTrunk(phys, t, {1.0f, 0.0f}, lift);
+        for (int i = 0; i < 60 * 8; ++i)
+            phys.step(1.0f / 60.0f);
+        JPH::RVec3 p;
+        JPH::Quat q;
+        phys.bodies().GetPositionAndRotation(body, p, q);
+        const glm::vec3 up = glm::mat3_cast(redline::physics::toGlm(q)) * glm::vec3(0, 1, 0);
+        std::printf("  a %.0f m %s: after 8 s its trunk points %.2f up, centre %.1f m east, %.1f m up\n", t.height, speciesName(t.species),
+                    up.y, float(p.GetX()), float(p.GetY()));
+        check(std::abs(up.y) < 0.35f, "a felled tree ends up lying down (trunk's up share)", std::abs(up.y));
+        check(p.GetX() > 1.0f, "fallen the way it was pushed (metres east)", double(p.GetX()));
+        check(p.GetY() < 1.5f, "and lying on the ground (centre height, m)", double(p.GetY()));
+    }
     std::printf("Undergrowth\n");
     {
         // The thick block found above: a forest floor.

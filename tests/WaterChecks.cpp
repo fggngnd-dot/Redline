@@ -8,6 +8,7 @@
 // Run RedlineWaterChecks; non-zero exit if any check failed.
 
 #include "Island.h"
+#include "World.h"
 #include "water/WaterSystem.h"
 #include "water/Waves.h"
 
@@ -233,14 +234,15 @@ int main()
 
     std::printf("Kaskaw: Lake Kaskaw in a west wind\n");
     {
-        const Island island(1, glm::vec2(-7488.0f), 14976.0f, {});
+        const float worldSize = WorldSettings{}.chunksPerSide * WorldSettings{}.blocksPerChunk * 78.0f;
+        const Island island(1, glm::vec2(-worldSize * 0.5f), worldSize, {});
         WaterGeography g;
         g.shoreDistance = [&](glm::vec2 p) { return island.shoreDistance(p); };
         g.inRiver = [&](glm::vec2 p) {
             const RiverInfo r = island.river(p);
             return r.distance < r.halfWidth;
         };
-        g.halfSize = 7488.0f;
+        g.halfSize = worldSize * 0.5f;
         WaterSystem ws(2, g);
         // A west wind blows toward +x: the lake's east (far) side takes the sea.
         ws.settle(glm::vec2(18.0f, 0.0f), 0.5f, glm::vec3(3000.0f, 0.0f, 0.0f));

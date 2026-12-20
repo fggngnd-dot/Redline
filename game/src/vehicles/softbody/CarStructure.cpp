@@ -558,6 +558,10 @@ int CarStructure::partOf(const CarShape& shape, const glm::vec3& c, const glm::v
             }
             if (n.x * side > 0.3f && c.y > s.bottom + 0.012f && c.y < s.belt + 0.035f)
                 return int(i);
+            // Its inside too (the door card, the armrest, the speaker, the shut faces): everything in the
+            // door's band within a hand's width of the skin, so an open door shows its trim.
+            if (c.x * side > s.halfWidth - 0.15f && c.y > s.bottom + 0.012f && c.y < s.belt + 0.035f && std::abs(n.y) < 0.8f)
+                return int(i);
             break;
         }
         case PartKind::BumperFront:

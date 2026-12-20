@@ -6,7 +6,16 @@ only the police radio voices are text-to-speech). The recordings come from
 commercial use, with credit). Never NC. They were cut, levelled and looped by
 `tools/sounds/build_sounds.py` from the Freesound high-quality previews.
 The street dice sounds are the exception: they come from two CC0 packs (the last rows) and are
-cut by `tools/sounds/build_dice_sounds.py`.
+cut by `tools/sounds/build_dice_sounds.py`. The valuables' sounds (`loot/`) are cut from CC0
+Freesound previews by `tools/sounds/build_loot_sounds.py`.
+
+The score (`score/`) is the exception to the table below: real orchestral and drum
+recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
+(see `score/README.md`).
+
+The headphone mode's measured head (`hrtf/kemar.hrtf`) comes from the MIT Media Lab
+KEMAR measurements by Bill Gardner and Keith Martin (1994), provided without usage
+restrictions with a request to cite them (see `hrtf/README.md`).
 
 | Used for | Recording | By | Licence |
 |---|---|---|---|
@@ -122,11 +131,24 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | city/mower | [166cc gas-powered pushmower, sitting nine months, "cold" start](https://freesound.org/people/Mihacappy/sounds/807190/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/trimmer | [Gasoline grass trimmer: start, idle, rev, shutoff](https://freesound.org/people/Mihacappy/sounds/746334/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/blower | [Leaf Blower.wav](https://freesound.org/people/Kiano.ow/sounds/594138/) | Kiano.ow | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/paletero_bells | [Rodrigo_Raymond_Antropo_fonia_Carrito_paletas.wav](https://freesound.org/people/artesmediales/sounds/385765/) | artesmediales | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/paletero_bells | [pablo_giraldo_alta_fidelidad_paletas.wav](https://freesound.org/people/patrickgiraldo/sounds/416729/) | patrickgiraldo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/ice_cream_tune | [Ice Cream Truck 2](https://freesound.org/people/Filmscore/sounds/846364/) | Filmscore | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/cart_wheels | [Shopping cart - wheels, slow speed.wav](https://freesound.org/people/SpliceSound/sounds/218329/) | SpliceSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/generator | [generator small 01](https://freesound.org/people/DiscoverSound/sounds/367175/) | DiscoverSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/compressor | [small air compressor running 1](https://freesound.org/people/FOSSarts/sounds/740331/) | FOSSarts | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/excavator_engine | [Excavator in operation](https://freesound.org/people/itinerantmonk108/sounds/737208/) | itinerantmonk108 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/excavator_dig | [Excavator.wav](https://freesound.org/people/eZZin/sounds/606942/) | eZZin | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/excavator_tracks | [construction equipment tracked.wav](https://freesound.org/people/cognito%20perceptu/sounds/88422/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/cab_door_open | [tractor door open close.wav](https://freesound.org/people/rsellick/sounds/545550/) | rsellick | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/cab_door_shut | [tractor door open close.wav](https://freesound.org/people/rsellick/sounds/545550/) | rsellick | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/shovel | [Gravels lifting with a Shovel](https://freesound.org/people/Zeinel-2-and-Hope-sounds-3/sounds/787858/) | Zeinel-2-and-Hope-sounds-3 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/shop_bell | [shop_door_bell.wav](https://freesound.org/people/3bagbrew/sounds/57743/) | 3bagbrew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/electric | [Acceleration of an electric car](https://freesound.org/people/justVova/sounds/761685/) | justVova | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/diesel | [truck engine semi trailer idle deep close.flac](https://freesound.org/people/kyles/sounds/637916/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/diesel | [truck mack transport semi trailer idle at red light and pull away slow long diesel rev.flac](https://freesound.org/people/kyles/sounds/451935/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/flat6 | [porsche_911.wav](https://freesound.org/people/mharo/sounds/55727/) | mharo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [19_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162506/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [19_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162509/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -180,10 +202,10 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | guns/slide_rack | [Sig Sauer P229 Handgun slide rack.wav](https://freesound.org/people/nikkolaus/sounds/442560/) | nikkolaus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/slide_rack | [Browning Hi-Power handgun being cocked 5x](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674744/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/smg | [AR15 pistol shot](https://freesound.org/people/michorvath/sounds/427598/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| guns/tail_alley | [clap in laser alley 1.wav](https://freesound.org/people/jonsept/sounds/579190/) | jonsept | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| guns/tail_room | [Hotel_do_Mar_2012-16_Large_Triangular_Room_Clap_IR.wav](https://freesound.org/people/AlienXXX/sounds/164887/) | AlienXXX | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| guns/tail_stairwell | [Alanvale TAFE Stairwell Front 90o 1.wav](https://freesound.org/people/abswift82/sounds/128089/) | abswift82 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
-| guns/tail_street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/tail_alley, reverb/alley | [clap in laser alley 1.wav](https://freesound.org/people/jonsept/sounds/579190/) | jonsept | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/tail_room, reverb/room | [Hotel_do_Mar_2012-16_Large_Triangular_Room_Clap_IR.wav](https://freesound.org/people/AlienXXX/sounds/164887/) | AlienXXX | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/tail_stairwell, reverb/stairwell | [Alanvale TAFE Stairwell Front 90o 1.wav](https://freesound.org/people/abswift82/sounds/128089/) | abswift82 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| guns/tail_street, reverb/street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/tyre_pop | [Steam Pipe Blowout](https://freesound.org/people/magnuswaker/sounds/523065/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | music/menu_theme | [ST Slide guitar blues riff 2.wav](https://freesound.org/people/juskiddink/sounds/58493/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | people/body_fall | [Body falling to floor 2](https://freesound.org/people/JakLocke/sounds/261294/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -236,6 +258,15 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | collapse/snap | [wooden plank snap.wav](https://freesound.org/people/Tomlija/sounds/98056/) | Tomlija | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | collapse/water_dump | [Large Splash](https://freesound.org/people/roboroo/sounds/436792/) | roboroo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | collapse/water_dump | [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_groan | [Metallic Groan](https://freesound.org/people/hinchinbrook/sounds/496836/) | hinchinbrook | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_groan | [S35-22 Steel girders wrench and tear; creaking metal.wav](https://freesound.org/people/craigsmith/sounds/675486/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_groan | [Bending Metal](https://freesound.org/people/NachtmahrTV/sounds/556714/) | NachtmahrTV | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_snap | [ANI Big Pipe Hit](https://freesound.org/people/ani_music/sounds/244983/) | ani_music | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_snap | [Big falling debris (crash)](https://freesound.org/people/xkeril/sounds/703247/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_snap | [S35-22 Steel girders wrench and tear; creaking metal.wav](https://freesound.org/people/craigsmith/sounds/675486/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_land | [Scrap metal dropping / crashing](https://freesound.org/people/SamsterBirdies/sounds/587443/) | SamsterBirdies | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_land | [Big Structure Collision Heard from Inside](https://freesound.org/people/Osvoldon/sounds/653294/) | Osvoldon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_land | [Big falling debris (crash)](https://freesound.org/people/xkeril/sounds/703247/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/smoke_alarm | [Smoke detector alarm, distant neighboring room perspective.wav](https://freesound.org/people/SpliceSound/sounds/369847/) | SpliceSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Windowcrash.wav](https://freesound.org/people/eZZin/sounds/613311/) | eZZin | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Glass Breaking](https://freesound.org/people/ToxicFilmzSRsounds/sounds/378568/) | ToxicFilmzSRsounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -251,6 +282,24 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | construction/framing | [hammering nail](https://freesound.org/people/13FPansk%C3%A1_Tolar_David/sounds/378684/) | 13FPanská_Tolar_David | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | construction/framing | [Nail gun bangs distant urban construction 77mel 190917.flac](https://freesound.org/people/TRP/sounds/574283/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | construction/site_bed | [R05-20-Construction Site.wav](https://freesound.org/people/craigsmith/sounds/479535/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/rocket_launch | [rpg launcher  three shots.wav](https://freesound.org/people/klangfabrik/sounds/249298/) | klangfabrik | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pin_pull, guns/spoon | [Grenade pin pull.flac](https://freesound.org/people/CGEffex/sounds/93837/) | CGEffex | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/grenade_bounce | [Tossing grenade onto cement.flac](https://freesound.org/people/CGEffex/sounds/93839/) | CGEffex | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/detonator | [MECHClik_Plastic Button on off remote_SonicAgency.wav](https://freesound.org/people/afectos.de.sonido/sounds/615059/) | afectos.de.sonido | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/detonator | [Remotecontrol_Button_1_Click](https://freesound.org/people/hanasmusic/sounds/841491/) | hanasmusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/sticky_slap | [LIQImpt_clay soft slaps_Funky Audio_FASS.wav](https://freesound.org/people/Funky_Audio/sounds/696020/) | Funky_Audio | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_break | [window breaking](https://freesound.org/people/RangoAnimations/sounds/613879/) | RangoAnimations | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_break | [Glass Break](https://freesound.org/people/unfa/sounds/221528/) | unfa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_break | [Glass Shatter 1](https://freesound.org/people/lurpsis/sounds/444134/) | lurpsis | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_break | [window break with axe glass shatter in trailer.wav](https://freesound.org/people/kyles/sounds/452667/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_break | [window break glass shatter ext perspective trailer.wav](https://freesound.org/people/kyles/sounds/452666/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_shards | [Shards of glass 2](https://freesound.org/people/cb9382/sounds/883996/) | cb9382 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/glass_shards | [Glass Shattering and Falling](https://freesound.org/people/221Beimesche/sounds/336425/) | 221Beimesche | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_knock | [Metal Pole Hit](https://freesound.org/people/Ev-Dawg/sounds/336000/) | Ev-Dawg | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_knock | [metal pole.wav](https://freesound.org/people/denalwa/sounds/57918/) | denalwa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_knock | [Metal Hit 2](https://freesound.org/people/dslrguide/sounds/321482/) | dslrguide | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/prop_clatter | [CrashingMetalObjects.wav](https://freesound.org/people/Sclolex/sounds/178202/) | Sclolex | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/hydrant_gush | [WATRFlow_ Fire Hydrant Flushing to street MS RAW 01.wav](https://freesound.org/people/jdr3productions/sounds/637125/) | jdr3productions | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/lock | [Small_Flashlight_Click_on_01.wav](https://freesound.org/people/Rudmer_Rotteveel/sounds/457458/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/notify_bell | [ding2.wav](https://freesound.org/people/MashedTatoes2/sounds/515643/) | MashedTatoes2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/notify_ding | [ding.wav](https://freesound.org/people/Daphne_in_Wonderland/sounds/127149/) | Daphne_in_Wonderland | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -264,6 +313,18 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | phone/shutter | [350d shutter.wav](https://freesound.org/people/xef6/sounds/61059/) | xef6 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/tap | [Finger Tapping Phone](https://freesound.org/people/jentlemen/sounds/704862/) | jentlemen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | phone/vibrate | [phone vibrate.wav](https://freesound.org/people/lartti/sounds/529979/) | lartti | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/freewheel | [bike-wheel-free-looped.flac](https://freesound.org/people/yurkobb/sounds/274481/) | yurkobb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/chain | [bicycle forward movement](https://freesound.org/people/dawidwmika/sounds/380288/) | dawidwmika | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/roll | [Fast bicycle ride 3](https://freesound.org/people/unfa/sounds/160158/) | unfa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/skid | [bike-skid.wav](https://freesound.org/people/gerfaut83/sounds/185346/) | gerfaut83 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/bell | [bicycle-bell_09.wav](https://freesound.org/people/newagesoup/sounds/383602/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/bell | [bicycle_bell_03.wav](https://freesound.org/people/magedu/sounds/328824/) | magedu | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| bikes/bell | [Bicycle Bell.wav](https://freesound.org/people/PanosA/sounds/546371/) | PanosA | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/kickstand, bikes/kickstand_up | [Kickstand.wav](https://freesound.org/people/RoofDog/sounds/78978/) | RoofDog | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [bicycle crash 5.wav](https://freesound.org/people/bouncyballblue/sounds/534161/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [bicycle crash 3.wav](https://freesound.org/people/bouncyballblue/sounds/534157/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [bicycle crash 4.wav](https://freesound.org/people/bouncyballblue/sounds/534156/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/crash | [Bike_Wreck.wav](https://freesound.org/people/1sticky8/sounds/78483/) | 1sticky8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -290,3 +351,63 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | water/swim | [G54-26-Person Swimming.wav](https://freesound.org/people/craigsmith/sounds/438845/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | water/underwater | [underwater_ambience_lake_lbj_08232013_1.flac](https://freesound.org/people/wjoojoo/sounds/197751/) | wjoojoo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | water/bubbles | [running water bubbles-02.aif](https://freesound.org/people/kijjaz/sounds/16740/) | kijjaz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/underpass | [3.46s UNDERPASS REVERB (IR)](https://freesound.org/people/djericmark/sounds/730531/) | djericmark | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/tunnel | [Balloon Pop, 300m Long Steel Tunnel (192khz IR Sample / Impulse Response)](https://freesound.org/people/modusmogulus/sounds/846029/) | modusmogulus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/garage | [Popping a Balloon in one of the biggest parking halls of Finland (IR / Impulse Response, 32FP 192kHz)](https://freesound.org/people/modusmogulus/sounds/843277/) | modusmogulus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/hall | [I&R Esperaza's church - center - OKM1](https://freesound.org/people/Sadiquecat/sounds/816203/) | Sadiquecat | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/woods | [IR_In The Forest.Distance 10m.Front 1-2_EM](https://freesound.org/people/newlocknew/sounds/779204/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/car | [Car Interior Impulse Response](https://freesound.org/people/jamespeacock4616/sounds/555786/) | jamespeacock4616 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/road_wet | [Car Interior, Driving on Highway, Wet Pavement, with Slow Acceleration at Beginning and Abrupt Stop at End](https://freesound.org/people/bmacphail/sounds/795866/) | bmacphail | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/wet_pass | [Zsd_Long Wet Car Bys_Schuylkill County_FSP4824.wav](https://freesound.org/people/ericstrausser/sounds/114175/) | ericstrausser | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/wet_pass | [Passing Car (Wet road)](https://freesound.org/people/Breviceps/sounds/462862/) | Breviceps | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/tyre_flap | [flat tire.mp3](https://freesound.org/people/Jadeth30/sounds/514586/) | Jadeth30 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/roller_run, doors/roller_start, doors/roller_stop | [Automatic Garage Roller Door Opening.wav](https://freesound.org/people/freesoundjon01/sounds/202666/) | freesoundjon01 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/vault_lock | [Bank Vault Combination Lock Sound - V4](https://freesound.org/people/Pixeliota/sounds/678252/) | Pixeliota | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/vault_lock | [Bank Vault Combination Lock Sound - V6](https://freesound.org/people/Pixeliota/sounds/678254/) | Pixeliota | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/vault_swing | [gate big rusty metal door garage open heavy creak rattle.flac](https://freesound.org/people/kyles/sounds/637583/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| shop/scan | [Store Scanner Beep](https://freesound.org/people/zerolagtime/sounds/144418/) | zerolagtime | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| shop/till_open | [cash drawer and receipt.wav](https://freesound.org/people/kalisemorrison/sounds/202531/) | kalisemorrison | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| shop/receipt | [epson receipt printer5](https://freesound.org/people/azumarill/sounds/345054/) | azumarill | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| shop/vault_drill | [Corded Drill Drilling Into Metal Bar.wav](https://freesound.org/people/shelbyshark/sounds/501176/) | shelbyshark | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| shop/alarm_bell | [Bell better mic  off axis.wav](https://freesound.org/people/jameswrowles/sounds/323239/) | jameswrowles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/groundhog | [whistling at night 20240915](https://freesound.org/people/todorrobot/sounds/754589/) | todorrobot | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/groundhog | [weird whistling in the woods 20240915](https://freesound.org/people/todorrobot/sounds/754588/) | todorrobot | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/porcupine | [S27-31 Porcupine puffing grunting & rattling quills.wav](https://freesound.org/people/craigsmith/sounds/675452/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/rhino | [white Rhino   fighting](https://freesound.org/people/geoffvt/sounds/792852/) | geoffvt | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/heron | [grey heron calls at night on lake](https://freesound.org/people/Garuda1982/sounds/645157/) | Garuda1982 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| birds/ostrich | [Ratites - Ostrich; Snort, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/867550/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/ostrich | [Ratites - Ostrich; Male, Single](https://freesound.org/people/TheKingOfGeeks360/sounds/846529/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/coin | [Coin dropping.wav](https://freesound.org/people/Jace/sounds/17502/) | Jace | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/coin | [Coin dropped on table 5](https://freesound.org/people/HoseNoseSounds/sounds/510735/) | HoseNoseSounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/coins | [Coins Being Dropped-Assorted](https://freesound.org/people/TheWoodlandNomad/sounds/363090/) | TheWoodlandNomad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/bar | [dumbell](https://freesound.org/people/j1987/sounds/829195/) | j1987 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/bar | [Iron Bar Drop onto Wood & Straw Floor](https://freesound.org/people/dkudos/sounds/213124/) | dkudos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/ring | [metal bar drop on pile.flac](https://freesound.org/people/kyles/sounds/453329/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/chain | [chain bounce.wav](https://freesound.org/people/mariethompson/sounds/516917/) | mariethompson | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/necklace | [Rattling_chain_necklace_01.wav](https://freesound.org/people/_Stregone_/sounds/431156/) | _Stregone_ | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/bead | [Beads Falling Onto Wood.wav](https://freesound.org/people/juliansmart/sounds/345511/) | juliansmart | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/paper | [Papers falling.wav](https://freesound.org/people/EmiLeigh/sounds/205911/) | EmiLeigh | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/paper | [dropping and sliding paper.wav](https://freesound.org/people/123jorre456/sounds/46625/) | 123jorre456 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/bag | [Large duffel bag drop](https://freesound.org/people/vintage2005/sounds/438988/) | vintage2005 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| loot/bag | [DropBagOnWoodenFloor.wav](https://freesound.org/people/jakobhandersen/sounds/213912/) | jakobhandersen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/click | [Flashlight Switch Click](https://freesound.org/people/Ralph0o7/sounds/690300/) | Ralph0o7 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/click | [Small_Flashlight_Click_on_Fast.wav](https://freesound.org/people/Rudmer_Rotteveel/sounds/502506/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/click | [flashlightClick](https://freesound.org/people/quetum/sounds/770346/) | quetum | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/shutter | [Leica_M11_Shutter_burst_dry_sound](https://freesound.org/people/TSP-Talk/sounds/720702/) | TSP-Talk | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/shutter | [DSLR Camera Click](https://freesound.org/people/akonze/sounds/157812/) | akonze | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/zoom | [Zoom Camera](https://freesound.org/people/sheepfilms/sounds/154795/) | sheepfilms | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/zipper | [zipper closing.wav](https://freesound.org/people/hmilleo/sounds/412551/) | hmilleo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/zipper | [Opening & closing zipper on a bag](https://freesound.org/people/randbsoundbites/sounds/829758/) | randbsoundbites | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/cloth | [Cloth Rustle 3.wav](https://freesound.org/people/zazz.sound.design/sounds/435289/) | zazz.sound.design | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/latex | [Rubber Mask Stretch, Wet.wav](https://freesound.org/people/bmacphail/sounds/569533/) | bmacphail | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/phones | [RemovingHeadphones.wav](https://freesound.org/people/tabiCATcreations/sounds/415784/) | tabiCATcreations | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/lighter | [Zippo lighter open & close #2](https://freesound.org/people/RSSC/sounds/838151/) | RSSC | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/lighter | [Zippo Strike Close](https://freesound.org/people/magnuscarlssen/sounds/700894/) | magnuscarlssen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/equip | [Tool Belt.wav](https://freesound.org/people/emmanuel_rojas/sounds/635880/) | emmanuel_rojas | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/raise | [Binoculars and dangling strap - Foley](https://freesound.org/people/khenshom/sounds/481078/) | khenshom | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/beep | [Digital watch beep](https://freesound.org/people/cb9382/sounds/875010/) | cb9382 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/switch | [Toggle switch On Off](https://freesound.org/people/cookies+policy/sounds/556636/) | cookies+policy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/switch | [Toggle Switch](https://freesound.org/people/pillwave/sounds/423957/) | pillwave | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/velcro | [Velcro Pull 01](https://freesound.org/people/Rudmer_Rotteveel/sounds/536231/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/wrapper | [candyWrapper](https://freesound.org/people/MrFossy/sounds/590221/) | MrFossy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/bag | [Fast_pickup_duffel_bag.wav](https://freesound.org/people/Ferguido/sounds/272484/) | Ferguido | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

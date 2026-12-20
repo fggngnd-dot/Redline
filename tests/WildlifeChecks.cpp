@@ -24,6 +24,7 @@
 #include "World.h"
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalBody.h"
+#include "wildlife/AnimalPack.h"
 
 #include <redline/Log.h>
 
@@ -267,6 +268,101 @@ int main()
         std::printf("    heaviest: %s, %zu triangles\n", worst.c_str(), most);
         check(good == wildlife::kSpeciesCount * 2, "all species, both sexes, both levels of detail", good);
         check(wildlife::kSpeciesCount >= 50, "a dense roster", wildlife::kSpeciesCount);
+    }
+
+    std::printf("Coats, eyes and noses (W1):\n");
+    {
+        // A whitetail grows hair (a sensible length, laid along the body) on its body,
+        // not on its hooves; an alligator has none; every furred body has real eyes.
+        auto coatOf = [](SpeciesId id, int& fur, int& eyes, int& wetNose, float& longest, bool& sane) {
+            wildlife::AnimalLook look;
+            look.species = id;
+            const wildlife::AnimalSkeleton sk(look);
+            const redline::SkinnedMeshData m = wildlife::buildAnimalMesh(sk, true);
+            fur = eyes = wetNose = 0;
+            longest = 0.0f;
+            sane = true;
+            for (const redline::Vertex& v : m.bindPose.vertices) {
+                const int mat = int(v.material + 0.5f);
+                if (mat == int(redline::Material::Fur)) {
+                    ++fur;
+                    const float len = redline::furLengthOf(v.layer);
+                    longest = std::max(longest, len);
+                    sane = sane && len > 0.0f && len < 0.4f && std::isfinite(v.uv.x) && std::isfinite(v.uv.y);
+                }
+                eyes += mat == int(redline::Material::Eye) ? 1 : 0;
+                wetNose += mat == int(redline::Material::Blood) ? 1 : 0;
+            }
+        };
+        int fur, eyes, nose;
+        float longest;
+        bool sane;
+        coatOf(SpeciesId::Whitetail, fur, eyes, nose, longest, sane);
+        check(fur > 1000 && sane && longest > 0.03f && longest < 0.12f, "a whitetail's coat: hair everywhere but hooves, eyes and nose",
+              double(fur));
+        check(eyes > 20 && nose > 10, "its eyes are real eyes and its nose is wet", double(eyes));
+        coatOf(SpeciesId::BlackBear, fur, eyes, nose, longest, sane);
+        check(sane && longest > 0.06f, "a black bear's coat is long and shaggy (m)", double(longest));
+        coatOf(SpeciesId::Alligator, fur, eyes, nose, longest, sane);
+        check(fur == 0, "an alligator has scales, not fur", double(fur));
+        const wildlife::SpeciesInfo& deer = wildlife::species(SpeciesId::Whitetail);
+        check(wildlife::coatShare(deer, 0.0f) < 0.5f && wildlife::coatShare(deer, 1.0f) == 1.0f,
+              "a deer's summer coat is much shorter than its winter coat", double(wildlife::coatShare(deer, 0.0f)));
+    }
+
+    std::printf("Sculpted bodies (W2):\n");
+    {
+        // The whitetail's sculpted pack loads, faces outward, keeps the code-built eyes,
+        // ears and hooves, and every skin vertex's weights add up to one.
+        const wildlife::AnimalPack* pack = wildlife::animalPack(SpeciesId::Whitetail, true);
+        check(pack != nullptr && pack->groups.size() >= 7, "the whitetail buck's sculpted body is found",
+              pack ? double(pack->groups.size()) : 0.0);
+        check(wildlife::animalPack(SpeciesId::Whitetail, false) != nullptr, "and the doe's", 0.0);
+        if (pack) {
+            double volume = 0.0;
+            for (const auto& g : pack->groups)
+                for (size_t i = 0; i + 2 < g.indices.size(); i += 3) {
+                    const glm::vec3 a = g.positions[g.indices[i]], b = g.positions[g.indices[i + 1]],
+                                    c = g.positions[g.indices[i + 2]];
+                    volume += double(glm::dot(a, glm::cross(b, c))) / 6.0;
+                }
+            check(volume > 0.03 && volume < 0.2, "it faces outward, at a deer's size (m^3)", volume);
+            wildlife::AnimalLook look;
+            look.species = SpeciesId::Whitetail;
+            look.male = true;
+            const wildlife::AnimalSkeleton sk(look);
+            const redline::SkinnedMeshData m = wildlife::buildAnimalMesh(sk, true);
+            int eyes = 0, fur = 0;
+            bool weightsOk = m.weights.size() == m.bindPose.vertices.size();
+            for (size_t i = 0; i < m.bindPose.vertices.size() && weightsOk; ++i) {
+                const int mat = int(m.bindPose.vertices[i].material + 0.5f);
+                eyes += mat == int(redline::Material::Eye) ? 1 : 0;
+                fur += mat == int(redline::Material::Fur) ? 1 : 0;
+                float sum = 0.0f;
+                for (float w : m.weights[i].weight)
+                    sum += w;
+                weightsOk = std::abs(sum - 1.0f) < 0.01f;
+            }
+            check(m.bindPose.vertices.size() > 12000 && eyes > 20 && fur > 10000, "the buck is built on it, eyes and fur and all",
+                  double(m.bindPose.vertices.size()));
+            check(weightsOk, "every vertex's skin weights add up to one", 0.0);
+        }
+        // Heads face forward: both eyes level, one each side (an old frame mix-up put one above the other).
+        for (SpeciesId id : {SpeciesId::Whitetail, SpeciesId::Wolf, SpeciesId::BlackBear}) {
+            wildlife::AnimalLook look;
+            look.species = id;
+            const wildlife::AnimalSkeleton sk(look);
+            const redline::SkinnedMeshData m = wildlife::buildAnimalMesh(sk, true);
+            glm::vec3 left(0.0f), right(0.0f);
+            int nl = 0, nr = 0;
+            for (const redline::Vertex& v : m.bindPose.vertices)
+                if (int(v.material + 0.5f) == int(redline::Material::Eye)) {
+                    if (v.position.x > 0.0f) { left += v.position; ++nl; }
+                    else { right += v.position; ++nr; }
+                }
+            const bool level = nl > 0 && nr > 0 && std::abs(left.y / float(nl) - right.y / float(nr)) < 0.005f;
+            check(level, std::string(wildlife::species(id).name) + ": eyes level, one each side", double(nl));
+        }
     }
 
     std::printf("Big Ernie's escapees keep to the back country:\n");

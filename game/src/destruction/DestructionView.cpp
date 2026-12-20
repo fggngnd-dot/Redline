@@ -1,4 +1,8 @@
 #include "destruction/DestructionView.h"
+#include "destruction/Facades.h"
+#include "Surfaces.h"
+#include <cstdio>
+#include <cstdlib>
 
 #include "Random.h"
 
@@ -168,6 +172,23 @@ void DestructionView::addEvents(const std::vector<DestructionEvent>& events)
             }
             break;
         }
+        case DestructionEvent::Kind::SteelGroan: // flakes of old paint and rust shaken off the girders
+            puff(e.position, glm::vec3(0.0f, -0.6f, 0.0f), 0.3f, 0.3f, 3.5f, 0.2f, StructMat::Concrete);
+            break;
+        case DestructionEvent::Kind::SteelSnap:
+            for (int i = 0; i < 2; ++i)
+                puff(e.position + jitter(0.4f), jitter(1.2f), 0.7f, 0.7f, 4.5f, 0.35f, StructMat::Concrete);
+            break;
+        case DestructionEvent::Kind::SteelLand: {
+            // Old ballast dust, rust and the street's grit thrown up where the steel came down.
+            const float big = std::clamp(std::cbrt(e.size / 8000.0f), 0.6f, 3.0f);
+            for (int i = 0; i < 4; ++i) {
+                const glm::vec3 out = glm::vec3(r.range(-1.0f, 1.0f), 0.0f, r.range(-1.0f, 1.0f));
+                puff(e.position + out * big, out * r.range(1.5f, 4.0f) * big + glm::vec3(0, 0.5f, 0), 1.2f * big, 1.0f * big, 8.0f, 0.5f,
+                     StructMat::Concrete);
+            }
+            break;
+        }
         default: break; // fire events: drawn from the fire's own state
         }
     }
@@ -175,6 +196,9 @@ void DestructionView::addEvents(const std::vector<DestructionEvent>& events)
 
 void DestructionView::clear()
 {
+    m_glass.clear();
+    m_marks.reset();
+    m_marksVersion = ~0u;
     m_puffs.clear();
     m_built.clear();
     m_pieceMeshes.clear();
@@ -183,6 +207,7 @@ void DestructionView::clear()
 void DestructionView::update(float dt, const glm::vec3& wind)
 {
     m_wind = wind;
+    m_glass.update(dt);
     for (size_t i = 0; i < m_puffs.size();) {
         Puff& p = m_puffs[i];
         p.age += dt;
@@ -236,6 +261,86 @@ void DestructionView::drawFires(const DestructionSystem& system, const glm::vec3
     std::vector<Glow> glows;
     const glm::vec3 up{0.0f, 1.0f, 0.0f};
     const glm::vec2 wind2{m_wind.x, m_wind.z};
+    struct Vent {
+        glm::vec3 centre{0.0f}, out{0.0f, 1.0f, 0.0f};
+        glm::vec2 size{0.0f}; // a window's (0: a hole in the roof)
+    };
+    int puffBudget = 0;
+    // One room: flames out of its windows, its glow, its smoke.
+    auto drawRoom = [&](const FireRoom& r, std::vector<Vent> vents, bool openTop, float rs) {
+        const float burn = roomBurn(r);
+        if (openTop)
+            vents.push_back({{(r.lo.x + r.hi.x) * 0.5f, r.hi.y + 0.6f, (r.lo.z + r.hi.z) * 0.5f}, up, glm::vec2(0.0f)});
+        if (vents.empty())
+            vents.push_back({{(r.lo.x + r.hi.x) * 0.5f, r.hi.y, (r.lo.z + r.hi.z) * 0.5f}, up, glm::vec2(0.0f)});
+        auto ventAt = [&](const Vent& v) { return v.centre + glm::vec3(0.0f, v.size.y * 0.3f, 0.0f); };
+
+        // Flames: rolling out of the top of each window, licking up the wall.
+        if (burn > 0.25f && (r.windowsOut || openTop)) {
+            for (size_t v = 0; v < vents.size(); ++v) {
+                const bool roof = vents[v].out.y > 0.5f;
+                if (!roof && !r.windowsOut)
+                    continue;
+                const glm::vec3 outDir = vents[v].out;
+                const int tongues = roof ? 5 : 3;
+                for (int i = 0; i < tongues; ++i) {
+                    const float k = float(i) + float(v) * 7.0f;
+                    const float flick = 0.7f + 0.4f * std::sin(time * (7.0f + k * 1.1f) + k * 2.3f + rs);
+                    const float h = (roof ? 2.6f : 1.4f) * (0.5f + burn) * flick * (0.7f + 0.5f * hash01(k + rs));
+                    const float wdt = (roof ? 1.8f : 0.9f) * (0.6f + 0.5f * burn);
+                    const glm::vec3 side = roof ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(glm::cross(up, outDir));
+                    const float spread = (hash01(k * 1.7f + rs) - 0.5f) * (roof ? 3.0f : 0.8f);
+                    const glm::vec3 base = ventAt(vents[v]) + side * spread + outDir * (roof ? 0.0f : 0.35f) +
+                                           (roof ? glm::vec3(0.0f, 0.0f, (hash01(k * 2.9f + rs) - 0.5f) * 3.0f) : glm::vec3(0.0f));
+                    // Up the wall, leaning out and with the wind.
+                    glm::vec3 axis = glm::normalize(up + (roof ? glm::vec3(0.0f) : outDir * 0.45f) + glm::vec3(wind2.x, 0.0f, wind2.y) * 0.04f);
+                    const glm::vec3 a = glm::normalize(glm::cross(axis, side));
+                    const glm::mat3 m(side * wdt, axis * h, a * wdt * 0.7f);
+                    out.push_back({m_flame.get(), m, base});
+                    out.push_back({m_flameCore.get(), m * 0.75f, base});
+                }
+            }
+        }
+        // The glow in the room, seen through the windows.
+        if (burn > 0.05f && !vents.empty()) {
+            const glm::vec3 at = vents[0].out.y > 0.5f ? ventAt(vents[0]) : ventAt(vents[0]) + vents[0].out * 1.2f;
+            const float flick = 0.85f + 0.15f * std::sin(time * 11.0f + rs) * std::sin(time * 4.3f + rs * 2.0f);
+            Glow g;
+            g.light.position = at;
+            g.light.radius = 10.0f + 14.0f * burn;
+            g.light.color = glm::vec3(1.0f, 0.42f, 0.11f) * (40.0f + 160.0f * burn) * flick;
+            g.distance = glm::length(at - viewPos);
+            glows.push_back(g);
+            if (r.stage != FireStage::FullyDeveloped)
+                for (const Vent& o : vents)
+                    if (o.out.y < 0.5f && o.size.x > 0.0f) {
+                        const glm::vec3 side = glm::normalize(glm::cross(up, o.out));
+                        const glm::mat3 m(side * o.size.x * 0.55f, up * o.size.y * 0.35f * (0.5f + burn), o.out * 0.15f);
+                        out.push_back({m_flameCore.get(), m, o.centre - o.out * 0.6f - glm::vec3(0.0f, o.size.y * 0.35f, 0.0f)});
+                    }
+        }
+        // Smoke: grey wisps from the incipient fire, banking down and
+        // pouring out the window tops, black and heavy once it's going.
+        const bool black = r.stage == FireStage::FullyDeveloped || (r.stage == FireStage::Growth && burn > 0.15f);
+        const float thick = r.stage == FireStage::Incipient ? 0.25f : black ? 0.6f + 0.6f * burn : 0.45f;
+        for (size_t v = 0; v < vents.size() && puffBudget > 0; ++v) {
+            const int puffs = black ? 10 : 5;
+            for (int i = 0; i < puffs && puffBudget > 0; ++i, --puffBudget) {
+                const float life = black ? 14.0f : 9.0f;
+                const float age = std::fmod(time + float(i) * life / float(puffs) + rs + float(v), life) / life;
+                const glm::vec3 outDir = vents[v].out.y > 0.5f ? glm::vec3(0.0f) : vents[v].out;
+                const float rise = age * (black ? 26.0f : 12.0f) * thick;
+                const glm::vec3 drift = glm::vec3(wind2.x, 0.0f, wind2.y) * (age * age * 4.5f);
+                const glm::vec3 at = ventAt(vents[v]) + outDir * (0.4f + age * 1.5f) + glm::vec3(0.0f, rise, 0.0f) + drift +
+                                     glm::vec3(std::sin(float(i) * 1.9f + rs) * age * 2.0f, 0.0f, std::cos(float(i) * 2.7f + rs) * age * 2.0f);
+                const float size = (0.6f + age * (black ? 6.0f : 3.0f)) * thick;
+                const float opacity = (black ? 0.95f : 0.55f) * (1.0f - age * age) * std::min(1.0f, age * 5.0f);
+                if (opacity < 0.02f)
+                    continue;
+                out.push_back({(black ? m_smokeBlack : m_smokeGrey).get(), glm::mat3(size * 1.3f), at, glm::vec4(opacity, 0, 0, 288)});
+            }
+        }
+    };
     for (const LiveStructure& s : system.structures()) {
         if (!s.fire)
             continue;
@@ -246,95 +351,40 @@ void DestructionView::drawFires(const DestructionSystem& system, const glm::vec3
         const auto& rooms = s.fire->rooms();
         const auto& chunks = s.structure->chunks();
         const float seed = float(sp.id % 9973u) * 0.37f;
-        int puffBudget = 64;
+        puffBudget = 64;
         for (size_t ri = 0; ri < rooms.size(); ++ri) {
             const FireRoom& r = rooms[ri];
             if (r.stage == FireStage::None || r.stage == FireStage::Out)
                 continue;
-            const float burn = roomBurn(r);
-            const float rs = seed + float(ri) * 3.1f;
             // Where it vents: its windows (once out, or cracked by the heat
             // late in growth), else gaps overhead once the roof's burnt through.
-            std::vector<std::pair<glm::vec3, glm::vec3>> vents; // position, outward
+            std::vector<Vent> vents;
             for (size_t k = 0; k < r.openings.size() && vents.size() < 4; ++k) {
                 const Opening& o = sp.openings[size_t(r.openings[k])];
-                vents.push_back({o.centre + glm::vec3(0.0f, o.size.y * 0.3f, 0.0f), o.out});
+                vents.push_back({o.centre, o.out, glm::vec2(o.size.x, o.size.y)});
             }
             int ceilingGone = 0;
             for (int c : r.ceiling)
                 ceilingGone += chunks[size_t(c)].attached ? 0 : 1;
             const bool openTop = !r.ceiling.empty() && ceilingGone * 3 > int(r.ceiling.size());
-            if (openTop)
-                vents.push_back({{(r.lo.x + r.hi.x) * 0.5f, r.hi.y + 0.6f, (r.lo.z + r.hi.z) * 0.5f}, up});
-            if (vents.empty())
-                vents.push_back({{(r.lo.x + r.hi.x) * 0.5f, r.hi.y, (r.lo.z + r.hi.z) * 0.5f}, up});
-
-            // Flames: rolling out of the top of each window, licking up the wall.
-            if (burn > 0.25f && (r.windowsOut || openTop)) {
-                for (size_t v = 0; v < vents.size(); ++v) {
-                    const bool roof = vents[v].second.y > 0.5f;
-                    if (!roof && !r.windowsOut)
-                        continue;
-                    const glm::vec3 outDir = vents[v].second;
-                    const int tongues = roof ? 5 : 3;
-                    for (int i = 0; i < tongues; ++i) {
-                        const float k = float(i) + float(v) * 7.0f;
-                        const float flick = 0.7f + 0.4f * std::sin(time * (7.0f + k * 1.1f) + k * 2.3f + rs);
-                        const float h = (roof ? 2.6f : 1.4f) * (0.5f + burn) * flick * (0.7f + 0.5f * hash01(k + rs));
-                        const float wdt = (roof ? 1.8f : 0.9f) * (0.6f + 0.5f * burn);
-                        const glm::vec3 side = roof ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(glm::cross(up, outDir));
-                        const float spread = (hash01(k * 1.7f + rs) - 0.5f) * (roof ? 3.0f : 0.8f);
-                        const glm::vec3 base = vents[v].first + side * spread + outDir * (roof ? 0.0f : 0.35f) +
-                                               (roof ? glm::vec3(0.0f, 0.0f, (hash01(k * 2.9f + rs) - 0.5f) * 3.0f) : glm::vec3(0.0f));
-                        // Up the wall, leaning out and with the wind.
-                        glm::vec3 axis = glm::normalize(up + (roof ? glm::vec3(0.0f) : outDir * 0.45f) + glm::vec3(wind2.x, 0.0f, wind2.y) * 0.04f);
-                        const glm::vec3 a = glm::normalize(glm::cross(axis, side));
-                        const glm::mat3 m(side * wdt, axis * h, a * wdt * 0.7f);
-                        out.push_back({m_flame.get(), m, base});
-                        out.push_back({m_flameCore.get(), m * 0.75f, base});
-                    }
-                }
-            }
-            // The glow in the room, seen through the windows.
-            if (burn > 0.05f && !vents.empty()) {
-                const glm::vec3 at = vents[0].second.y > 0.5f ? vents[0].first : vents[0].first + vents[0].second * 1.2f;
-                const float flick = 0.85f + 0.15f * std::sin(time * 11.0f + rs) * std::sin(time * 4.3f + rs * 2.0f);
-                Glow g;
-                g.light.position = at;
-                g.light.radius = 10.0f + 14.0f * burn;
-                g.light.color = glm::vec3(1.0f, 0.42f, 0.11f) * (40.0f + 160.0f * burn) * flick;
-                g.distance = glm::length(at - viewPos);
-                glows.push_back(g);
-                if (r.stage != FireStage::FullyDeveloped)
-                    for (size_t v = 0; v < vents.size(); ++v)
-                        if (vents[v].second.y < 0.5f) {
-                            const Opening& o = sp.openings[size_t(r.openings[v])];
-                            const glm::vec3 side = glm::normalize(glm::cross(up, o.out));
-                            const glm::mat3 m(side * o.size.x * 0.55f, up * o.size.y * 0.35f * (0.5f + burn), o.out * 0.15f);
-                            out.push_back({m_flameCore.get(), m, o.centre - o.out * 0.6f - glm::vec3(0.0f, o.size.y * 0.35f, 0.0f)});
-                        }
-            }
-            // Smoke: grey wisps from the incipient fire, banking down and
-            // pouring out the window tops, black and heavy once it's going.
-            const bool black = r.stage == FireStage::FullyDeveloped || (r.stage == FireStage::Growth && burn > 0.15f);
-            const float thick = r.stage == FireStage::Incipient ? 0.25f : black ? 0.6f + 0.6f * burn : 0.45f;
-            for (size_t v = 0; v < vents.size() && puffBudget > 0; ++v) {
-                const int puffs = black ? 10 : 5;
-                for (int i = 0; i < puffs && puffBudget > 0; ++i, --puffBudget) {
-                    const float life = black ? 14.0f : 9.0f;
-                    const float age = std::fmod(time + float(i) * life / float(puffs) + rs + float(v), life) / life;
-                    const glm::vec3 outDir = vents[v].second.y > 0.5f ? glm::vec3(0.0f) : vents[v].second;
-                    const float rise = age * (black ? 26.0f : 12.0f) * thick;
-                    const glm::vec3 drift = glm::vec3(wind2.x, 0.0f, wind2.y) * (age * age * 4.5f);
-                    const glm::vec3 at = vents[v].first + outDir * (0.4f + age * 1.5f) + glm::vec3(0.0f, rise, 0.0f) + drift +
-                                         glm::vec3(std::sin(float(i) * 1.9f + rs) * age * 2.0f, 0.0f, std::cos(float(i) * 2.7f + rs) * age * 2.0f);
-                    const float size = (0.6f + age * (black ? 6.0f : 3.0f)) * thick;
-                    const float opacity = (black ? 0.95f : 0.55f) * (1.0f - age * age) * std::min(1.0f, age * 5.0f);
-                    if (opacity < 0.02f)
-                        continue;
-                    out.push_back({(black ? m_smokeBlack : m_smokeGrey).get(), glm::mat3(size * 1.3f), at, glm::vec4(opacity, 0, 0, 288)});
-                }
-            }
+            drawRoom(r, std::move(vents), openTop, seed + float(ri) * 3.1f);
+        }
+    }
+    // Framed buildings (TowerFire): each zone vents through its bays' windows.
+    for (const TowerFire& f : system.towerFires()) {
+        if (glm::length(f.centre() - viewPos) > 900.0f)
+            continue;
+        const float seed = float(f.lot() % 9973u) * 0.37f;
+        puffBudget = 96;
+        for (size_t zi = 0; zi < f.zones().size(); ++zi) {
+            const TowerZone& z = f.zones()[zi];
+            const FireRoom& r = z.room;
+            if (r.stage == FireStage::None || r.stage == FireStage::Out)
+                continue;
+            std::vector<Vent> vents;
+            for (size_t k = 0; k < z.windows.size() && vents.size() < 4; ++k)
+                vents.push_back({z.windows[k].centre, z.windows[k].out, z.windows[k].size});
+            drawRoom(r, std::move(vents), false, seed + float(zi) * 3.1f);
         }
     }
     if (lights && !glows.empty()) {
@@ -349,6 +399,49 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
                            std::vector<MeshInstance>& out, float time, std::vector<redline::LocalLight>* lights)
 {
     drawFires(system, viewPos, time, out, lights);
+    m_glass.draw(system.glass(), viewPos, out);
+    if (system.marks().version() != m_marksVersion || system.craters().version() != m_cratersVersion) {
+        m_marksVersion = system.marks().version();
+        m_cratersVersion = system.craters().version();
+        if (std::getenv("REDLINE_MARKS_LOG"))
+            std::fprintf(stderr, "[marks] version %u: %zu marks, layer %d\n", m_marksVersion, system.marks().marks().size(), surfaces().blastMarks);
+        m_marks.reset();
+        const int layer = surfaces().blastMarks;
+        if (layer >= 0 && !system.marks().marks().empty()) {
+            redline::MeshData md;
+            m_marksOrigin = system.marks().marks().back().position;
+            BlastMarks::cards(system.marks().marks(), layer, m_marksOrigin, md, &system.craters().craters());
+            m_marks = std::make_unique<redline::Mesh>(md);
+            if (std::getenv("REDLINE_MARKS_LOG"))
+                std::fprintf(stderr, "[marks] %zu cards on layer %d at %.1f %.1f %.1f\n", system.marks().marks().size(), layer,
+                             m_marksOrigin.x, m_marksOrigin.y, m_marksOrigin.z);
+        }
+    }
+    if (m_marks)
+        out.push_back({m_marks.get(), glm::mat3(1.0f), m_marksOrigin});
+    {
+        const auto& debris = system.facades().debris();
+        bool moving = false;
+        for (const FacadeDebris& d : debris)
+            moving = moving || !d.body.IsInvalid();
+        if (moving || system.facades().version() != m_facadeVersion) {
+            m_facadeVersion = system.facades().version();
+            redline::MeshData md;
+            const bool same = m_facadeDebris && m_facadeDebris->vertexCount() == debris.size() * 24;
+            if (!debris.empty()) {
+                debrisMesh(debris, same ? m_facadeDebrisOrigin : debris.front().position, md);
+                m_facadeDebrisOrigin = md.origin;
+            }
+            if (md.vertices.empty())
+                m_facadeDebris.reset();
+            else if (same && m_facadeDebris->vertexCount() == md.vertices.size())
+                m_facadeDebris->updateVertices(md.vertices, md.bounds);
+            else
+                m_facadeDebris = std::make_unique<redline::Mesh>(md, redline::MeshUsage::Dynamic);
+        }
+        if (m_facadeDebris)
+            out.push_back({m_facadeDebris.get(), glm::mat3(1.0f), m_facadeDebrisOrigin});
+    }
     // What stands and what has come to rest.
     std::set<const Structure*> seen;
     for (const LiveStructure& s : system.structures()) {

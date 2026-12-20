@@ -139,6 +139,7 @@ void PlaceSystem::update(Simulation& sim, const PlaceInput& in, float dt)
         if (distance > 400.0f && p.incident) { // gone: the place calms down and restocks
             p.incident = 0;
             p.alarm = false;
+            p.bell = false;
             std::fill(p.spotUsed.begin(), p.spotUsed.end(), uint8_t(0));
             p.drill = -1.0f;
             p.vaultOpen = false;
@@ -416,6 +417,10 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
     auto take = [&](int lo, int hi, const char* what) {
         const int amount = rng.range(lo, hi) / 10 * 10;
         m_cash += amount;
+        if (spot.kind == SpotKind::Register || spot.kind == SpotKind::TellerDrawer)
+            noteSound(PlaceSoundKind::TillOpen, spot.position + glm::vec3(0, 1.0f, 0));
+        else if (spot.kind == SpotKind::Safe)
+            noteSound(PlaceSoundKind::SafeOpen, spot.position + glm::vec3(0, 0.6f, 0));
         p.spotUsed[size_t(best)] = 1;
         say(std::string("You took ") + dollars(amount) + " from the " + what + ".");
         // Big money goes in a bag, and a bag of cash is something witnesses remember.
@@ -467,6 +472,7 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
                 p.alarm = true;
                 sim.reportCrime(p.incident, spot.position, std::string("vault alarm at ") + info.name);
             }
+            p.bell = true;
             say("Drill set. 30 seconds on the time lock - the alarm is ringing.");
         }
         break;

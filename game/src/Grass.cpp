@@ -1,4 +1,6 @@
 #include "Grass.h"
+#include "destruction/Craters.h"
+#include "trees/Coast.h"
 #include "trees/TreeField.h"
 #include "GroundMeshes.h"
 #include "Random.h"
@@ -405,6 +407,14 @@ float amountAt(const World& w, glm::vec2 p, float& height, std::unordered_map<ui
         else if (!river.walled && river.distance < river.halfWidth + 14.0f)
             sand = smooth(1.2f, 0.0f, height) * 0.85f;
     }
+    if (height < 14.0f && isl.shoreDistance(p) < 200.0f) {
+        // The sea's dunes grow beachgrass (the undergrowth's), not meadow.
+        const trees::CoastZone z = trees::coastAt(w, p, height, false).zone;
+        if (z == trees::CoastZone::Beach || z == trees::CoastZone::Foredune || z == trees::CoastZone::Marsh)
+            sand = 1.0f;
+        else if (z == trees::CoastZone::BackDune)
+            sand = std::max(sand, 0.3f);
+    }
     const float steep = glm::length(isl.slopeAt(p));
     const float rock = smooth(0.5f, 0.95f, steep) + isl.mountainAmount(p) * smooth(280.0f, 470.0f, height) * 0.7f;
     float amount = (1.0f - smooth(0.15f, 0.45f, sand)) * (1.0f - smooth(0.25f, 0.6f, rock));
@@ -486,21 +496,38 @@ void grassTuft(MeshBuilder& mb, glm::vec3 base, uint64_t seed, int pic, float he
 
 redline::MeshData grassCell(const World& w, int cx, int cz, bool sparse)
 {
+    // Cells are seeded by their number in the 15 km world (Random.h legacyBlock).
+    constexpr int kLegacyCellShift = int(kLegacyBlockShift * 78.0f / GrassField::kCell);
     MeshBuilder mb;
     if (surfaces().grassCards < 0)
         return std::move(mb.data());
     const float cell = GrassField::kCell;
     const glm::vec2 lo = w.origin() + glm::vec2(float(cx), float(cz)) * cell;
     std::unordered_map<uint64_t, float> memo;
+    // Blast craters: bare dirt in and round the hole until the grass comes back.
+    std::vector<GroundCrater> craters;
+    if (w.anyCraters())
+        if (const auto all = w.craters())
+            for (const GroundCrater& c : *all)
+                if (c.soil && glm::length(c.centre - (lo + glm::vec2(cell * 0.5f))) < cell + destruction::craterReach(c))
+                    craters.push_back(c);
     // Patches of the meadow: flowers in drifts, dry grass on the sunny rises.
     const float spacing = sparse ? 0.9f : 0.42f;
     const int per = int(cell / spacing);
     for (int j = 0; j < per; ++j)
         for (int i = 0; i < per; ++i) {
-            Random rng(hashOf(0x6a55ULL, cx, cz, i, j));
+            Random rng(hashOf(0x6a55ULL, cx - kLegacyCellShift, cz - kLegacyCellShift, i, j));
             const glm::vec2 p = lo + (glm::vec2(float(i), float(j)) + glm::vec2(rng.unit(), rng.unit())) * spacing;
             float h = 0.0f;
-            const float amount = amountAt(w, p, h, memo);
+            float amount = amountAt(w, p, h, memo);
+            for (const GroundCrater& c : craters) {
+                const float d = glm::length(p - c.centre);
+                if (d > destruction::craterReach(c))
+                    continue;
+                if (c.stage != GroundCrater::Stage::Patched && d < c.radius * 1.35f)
+                    amount = 0.0f;
+                h -= destruction::craterDrop(c, p);
+            }
             if (amount <= 0.0f || !rng.chance(std::min(1.0f, amount * 1.15f)))
                 continue;
             // Which picture: drifts of flowers and dry patches, by position.
@@ -525,6 +552,11 @@ void GrassField::update(const World& world, const glm::vec3& view, int budget)
     const glm::vec2 o = world.origin();
     const int vx = int(std::floor((view.x - o.x) / kCell)), vz = int(std::floor((view.z - o.y) / kCell));
     const int reach = int(std::ceil(kRange / kCell)) + 1;
+    // A crater changed the ground: grow it all again.
+    if (world.craterVersion() != m_craterVersion) {
+        m_craterVersion = world.craterVersion();
+        m_cells.clear();
+    }
     // Forget cells well behind, and ones whose density no longer fits.
     for (auto it = m_cells.begin(); it != m_cells.end();) {
         const glm::vec2 c = o + (glm::vec2(float(it->first.first), float(it->first.second)) + 0.5f) * kCell;

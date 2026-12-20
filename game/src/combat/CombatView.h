@@ -53,7 +53,9 @@ public:
                           const glm::vec3& cameraPos, const glm::vec3& cameraDir);
     bool wheelOpen() const { return m_wheelOpen; }
     // Is R (reload) taken by the weapon in hand? Then R doesn't ragdoll.
-    static bool reloadKeyTaken(const Combat& combat) { return isFirearm(combat.current()); }
+    static bool reloadKeyTaken(const Combat& combat) { return usesAmmo(combat.current()); }
+    // G sets off sticky charges while any are placed (else it drops a test prop).
+    static bool detonateKeyTaken(const Combat& combat) { return combat.stickiesPlaced() > 0; }
 
     // After the simulation has stepped: turns this frame's shots and hits
     // into effects and sounds. Returns the recoil kick for the camera
@@ -73,6 +75,10 @@ public:
                     float snow, float spin, float dt);
     // Boats (water milestone 6): the sheet of spray a hull throws off where it meets the water,
     // flung out and back to one side (`outward`, world, flat) at `speed` m/s; call each frame per side.
+    // A hydrant sheared off its flange: the city main (~4-5 bar) drives a
+    // column of water about 8-10 m straight up out of the stub, breaking up
+    // into drops that rain back over a few metres round it. Call each frame.
+    void hydrantGeyser(const glm::vec3& stub, float dt);
     void bowSpray(const glm::vec3& root, const glm::vec3& outward, const glm::vec3& boatVelocity, float strength, float dt);
     // A splash: something hitting the water (a hull slamming down, a body going in). `strength` ~ 0.3..3.
     void waterSplash(const glm::vec3& at, const glm::vec3& velocity, float strength);
@@ -155,6 +161,10 @@ private:
     std::unique_ptr<redline::Mesh> m_flashSmall, m_flashBig;
     std::array<std::unique_ptr<redline::Mesh>, 3> m_casingMeshes;
     std::unique_ptr<redline::Mesh> m_arrowMesh;   // flying and nocked arrows
+    std::unique_ptr<redline::Mesh> m_rocketMesh;  // the RPG's rocket, loaded and flying
+    // Rockets' smoke trails: how far each has flown since its last puff (by index in the ordnance list).
+    std::vector<float> m_trailCarry;
+    void ordnanceEffects(const Combat& combat, float dt);
     std::unique_ptr<redline::Mesh> m_stringMesh;  // the bow string, rebuilt each frame
     void drawBow(const Simulation& sim, float blend, const glm::vec3& gunPos, const glm::mat3& gunRot,
                  std::vector<redline::MeshInstance>& out);

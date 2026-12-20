@@ -37,6 +37,8 @@ add_library(RedlineGame STATIC
     src/fight/FightSystem.cpp
     src/fight/FightSystem.h
     src/fight/Styles.cpp
+    src/fight/Impact.cpp
+    src/fight/Impact.h
     src/fight/Styles.h
     src/fight/FightView.cpp
     src/fight/FightView.h
@@ -55,8 +57,14 @@ add_library(RedlineGame STATIC
     src/motion/Motion.h
     src/CarAudio.cpp
     src/WorldAudio.cpp
+    src/acoustics/SceneAcoustics.cpp
+    src/music/MusicDirector.cpp
+    src/music/GameMusic.cpp
     src/CarAudio.h
     src/WorldAudio.h
+    src/acoustics/SceneAcoustics.h
+    src/music/MusicDirector.h
+    src/music/GameMusic.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -83,10 +91,13 @@ add_library(RedlineGame STATIC
     src/Island.cpp
     src/IslandShape.cpp
     src/coast/CoastFeatures.cpp
+    src/coast/CoastHouses.cpp
     src/Island.h
     src/Landmarks.cpp
     src/buildings/Buildings.cpp
     src/buildings/Buildings.h
+    src/buildings/Catalog.cpp
+    src/buildings/Catalog.h
     src/buildings/Elevator.cpp
     src/buildings/MarinaPity.cpp
     src/buildings/Collection.cpp
@@ -107,6 +118,7 @@ add_library(RedlineGame STATIC
     src/Signs.cpp
     src/Signs.h
     src/Simulation.cpp
+    src/ExcavatorRide.cpp
     src/Simulation.h
     src/Streets.cpp
     src/Streets.h
@@ -120,12 +132,32 @@ add_library(RedlineGame STATIC
     src/trees/Species.cpp
     src/trees/Species.h
     src/trees/TreeSpots.cpp
+    src/trees/Rocks.cpp
+    src/trees/Coast.cpp
+    src/trees/CoastPlants.cpp
+    src/trees/Rocks.h
     src/trees/Undergrowth.cpp
     src/trees/Undergrowth.h
     src/trees/TreeSpots.h
     src/trees/TreeField.cpp
     src/trees/TreeField.h
     src/Clutter.cpp
+    src/memory/Memory.cpp
+    src/memory/Memory.h
+    src/memory/Social.cpp
+    src/memory/Social.h
+    src/investigation/Cases.cpp
+    src/investigation/Cases.h
+    src/investigation/SceneView.cpp
+    src/investigation/SceneView.h
+    src/life/Census.cpp
+    src/life/Census.h
+    src/life/Life.cpp
+    src/life/Life.h
+    src/life/Names.cpp
+    src/life/Names.h
+    src/life/Routine.cpp
+    src/life/Routine.h
     src/Population.cpp
     src/ScenarioPoints.cpp
     src/ShockingEvents.cpp
@@ -142,13 +174,29 @@ add_library(RedlineGame STATIC
     src/HairSim.cpp
     src/ClothSim.cpp
     src/FaceSim.cpp
+    src/CharacterGrime.cpp
+    src/Tattoos.cpp
     src/HumanDetail.cpp
     src/Weather.cpp
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
     src/weather/WeatherSystem.cpp
     src/weather/Seasons.cpp
     src/weather/RoadGrip.cpp
+    src/weather/IceMesh.cpp
+    src/weather/LakeIce.cpp
+    src/weather/Breath.cpp
+    src/weather/BodyCold.cpp
+    src/weather/LakeIceView.cpp
+    src/weather/SnowTracks.cpp
+    src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
+    src/bikes/BikeAudio.cpp
+    src/bikes/BikeAudio.h
+    src/bikes/BikeMeshes.cpp
+    src/bikes/BikeMeshes.h
+    src/bikes/BikeSim.cpp
+    src/bikes/Bikes.cpp
+    src/bikes/Bikes.h
     src/water/BoatHull.cpp
     src/water/BoatHull.h
     src/water/BoatSpray.cpp
@@ -181,6 +229,8 @@ add_library(RedlineGame STATIC
     # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
+    src/vehicles/Occupants.cpp
+    src/vehicles/Occupants.h
     # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
     src/vehicles/softbody/NodeBeam.cpp
     src/vehicles/softbody/NodeBeam.h
@@ -246,6 +296,20 @@ add_library(RedlineGame STATIC
     src/places/PlaceCatalog.h
     src/places/PlaceDesign.cpp
     src/places/PlaceDesign.h
+    src/gear/Entry.cpp
+    src/gear/Entry.h
+    src/gear/Gear.cpp
+    src/gear/Gear.h
+    src/gear/GearKit.cpp
+    src/gear/GearKit.h
+    src/gear/GearPose.cpp
+    src/gear/GearPose.h
+    src/gear/GearProps.cpp
+    src/gear/GearProps.h
+    src/gear/GearSystem.cpp
+    src/gear/GearSystem.h
+    src/gear/GearView.cpp
+    src/gear/GearView.h
     src/phone/Phone.cpp
     src/phone/Phone.h
     src/phone/PhoneContent.cpp
@@ -267,6 +331,17 @@ add_library(RedlineGame STATIC
     src/destruction/Convex.cpp
     src/destruction/Convex.h
     src/destruction/Structure.cpp
+    src/destruction/Blast.cpp
+    src/destruction/GlassSystem.cpp
+    src/destruction/PropKnocks.cpp
+    src/destruction/Spans.cpp
+    src/destruction/Craters.cpp
+    src/destruction/Facades.cpp
+    src/destruction/TowerFire.cpp
+    src/destruction/Spans.h
+    src/destruction/Craters.h
+    src/destruction/GlassView.cpp
+    src/destruction/BlastMarks.cpp
     src/destruction/Structure.h
     src/destruction/DestructionSystem.cpp
     src/destruction/DestructionSystem.h
@@ -321,6 +396,7 @@ add_library(RedlineGame STATIC
     src/hunting/HuntingView.cpp
     src/hunting/HuntingView.h
     src/wildlife/AnimalBody.cpp
+    src/wildlife/AnimalPack.cpp
     src/wildlife/AnimalBody.h
     src/wildlife/AnimalMeshes.cpp
     src/wildlife/AnimalMeshes.h
@@ -342,6 +418,8 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/roads/LandRouter.cpp
+    src/roads/LandRouter.h
     src/roads/RoadMeshes.cpp
     src/roads/RoadMeshes.h
     src/roads/RoadNetwork.cpp
@@ -393,14 +471,32 @@ add_library(RedlineGame STATIC
     src/city/RoadCrews.cpp
     src/city/LineCrews.cpp
     src/city/ConstructionCrews.cpp
+    src/city/Excavators.cpp
     src/city/CoronerCrews.cpp
     src/city/MailCarriers.cpp
     src/city/SchoolBuses.cpp
+    src/city/SnowPlows.cpp
+    src/city/SnowPlowView.cpp
+    src/city/SnowBans.cpp
     src/city/Landscapers.cpp
+    src/city/StreetVendors.cpp
+    src/city/NewsCrews.cpp
+    src/city/NewsView.cpp
     src/city/CityServices.h
     src/city/CityView.cpp
     src/city/CityView.h
     # Street dice: craps on the kerb with real thrown dice.
+    # Valuables (GemProject): gems, bullion, coins, jewelry, cash, papers; loot physics, the haul
+    src/valuables/LootAudio.cpp
+    src/valuables/LootAudio.h
+    src/valuables/LootPhysics.cpp
+    src/valuables/LootPhysics.h
+    src/valuables/LootSystem.cpp
+    src/valuables/LootSystem.h
+    src/valuables/LootView.cpp
+    src/valuables/LootView.h
+    src/valuables/Valuables.cpp
+    src/valuables/Valuables.h
     src/dice/Craps.cpp
     src/dice/Craps.h
     src/dice/DiceAudio.cpp
@@ -418,6 +514,16 @@ add_library(RedlineGame STATIC
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp
     src/dice/DicePhysics.h
+    # Random street events: snatches, muggings, carjackings, collapses, breakdowns, foot chases.
+    src/encounters/Encounters.cpp
+    src/encounters/Encounters.h
+    src/encounters/EncounterLines.cpp
+    src/encounters/EncounterLines.h
+    src/encounters/EncounterSim.cpp
+    src/encounters/EncounterView.cpp
+    src/encounters/EncounterView.h
+    src/encounters/EncounterAudio.cpp
+    src/encounters/EncounterAudio.h
     # Power: substations, district blackouts, the Blackout Sequence.
     src/power/PowerGrid.cpp
     src/power/PowerGrid.h
@@ -477,3 +583,9 @@ if(REDLINE_SHADER_BAKE)
         COMMENT "Baking Direct3D 12 shaders into bin/cache"
         VERBATIM)
 endif()
+
+# Wildlife W2: dumps a species' code-built body for tools/wildlife/build_animal.py (Blender).
+add_executable(RedlineAnimalGuide ${CMAKE_SOURCE_DIR}/tools/wildlife/AnimalGuide.cpp)
+target_link_libraries(RedlineAnimalGuide PRIVATE RedlineGame)
+target_include_directories(RedlineAnimalGuide PRIVATE ${CMAKE_SOURCE_DIR}/game/src)
+set_target_properties(RedlineAnimalGuide PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

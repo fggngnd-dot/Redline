@@ -1,4 +1,5 @@
 #include "HumanDetail.h"
+#include "Tattoos.h"
 #include "CharacterMeshes.h"
 #include "Random.h"
 
@@ -869,6 +870,43 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                 if (rs >> v >> d.x >> d.y >> d.z)
                     pack.expressions.back().offsets.emplace_back(v, d);
             }
+        } else if (key == "hair") {
+            std::string file, text;
+            ls >> file;
+            if (!readText(dir + file, text)) {
+                redline::log::warn("Character pack " + name + ": " + file + " missing");
+                continue;
+            }
+            std::istringstream hs(text);
+            std::string row;
+            while (std::getline(hs, row)) {
+                std::istringstream rs(row);
+                std::string k;
+                rs >> k;
+                if (k == "v") {
+                    HairCardVertex v;
+                    rs >> v.position.x >> v.position.y >> v.position.z >> v.normal.x >> v.normal.y >> v.normal.z >> v.uv.x >> v.uv.y >>
+                        v.kind >> v.anchor;
+                    pack.hair.push_back(v);
+                } else if (k == "t") {
+                    std::array<uint32_t, 3> t{};
+                    if (rs >> t[0] >> t[1] >> t[2])
+                        pack.hairTriangles.push_back(t);
+                }
+            }
+        } else if (key == "hairtex") {
+            std::string albedo, normal, arm;
+            ls >> albedo >> normal >> arm;
+            redline::TextureLayerDesc d;
+            d.name = "character_" + name + "_hair";
+            d.albedo = redline::assetPath(dir + albedo);
+            d.normal = redline::assetPath(dir + normal);
+            d.arm = redline::assetPath(dir + arm);
+            d.tileMetres = 1.0f;
+            d.normalStrength = 1.0f;
+            d.flatColor = glm::vec3(0.6f);
+            d.flatRoughness = 0.45f;
+            pack.hairLayer = lib.add(d);
         } else if (key == "wardrobe") {
             std::string atlas, albedo, normal, arm;
             ls >> atlas >> albedo >> normal >> arm;
@@ -915,6 +953,14 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                 g.layer = layer;
     pack.garments.erase(std::remove_if(pack.garments.begin(), pack.garments.end(), [](const Garment& g) { return g.layer < 0; }),
                         pack.garments.end());
+    // A groom with a bad index or no atlas is left out (the runtime hair grows instead).
+    bool hairOk = pack.hairLayer >= 0 && !pack.hair.empty();
+    for (const auto& t : pack.hairTriangles)
+        hairOk = hairOk && t[0] < pack.hair.size() && t[1] < pack.hair.size() && t[2] < pack.hair.size();
+    if (!hairOk) {
+        pack.hair.clear();
+        pack.hairTriangles.clear();
+    }
     std::string probe;
     if (!pack.valid() || pack.target.empty() || !readText(pack.target, probe)) {
         redline::log::warn("Character pack " + name + " is incomplete: using the runtime body");
@@ -923,7 +969,7 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
     redline::log::info("Character pack " + name + ": " + std::to_string(1 + pack.headLayers.size() + (pack.faceLayer >= 0)) +
                        " skin layers, " + std::to_string(pack.faceUV.size()) + " faces on the face layer, " +
                        std::to_string(pack.garments.size()) + " garments, " + std::to_string(pack.expressions.size()) +
-                       " expression units");
+                       " expression units, " + std::to_string(pack.hairTriangles.size()) + " hair card triangles");
     g_packs.push_back(std::move(pack));
 }
 
@@ -949,6 +995,7 @@ void registerHumanTextures(redline::TextureLibrary& lib)
 {
     const auto t0 = std::chrono::steady_clock::now();
     g_textures.hair = lib.add(hairAtlas());
+    g_textures.tattoos = tattooLayer(lib);
     SkinBake bake;
     if (!bakeSkin(bake)) {
         redline::log::warn("Skin textures not baked: assets/human/ files missing (re-run CMake configure)");

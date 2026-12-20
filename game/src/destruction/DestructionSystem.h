@@ -26,6 +26,11 @@
 
 #include "World.h"
 #include "destruction/BuildingFire.h"
+#include "destruction/GlassSystem.h"
+#include "destruction/BlastMarks.h"
+#include "destruction/Craters.h"
+#include "destruction/Facades.h"
+#include "destruction/TowerFire.h"
 #include "destruction/Structure.h"
 
 #include <redline/WorldStreamer.h> // ChunkCoord
@@ -36,6 +41,7 @@
 #include <iosfwd>
 #include <memory>
 #include <string>
+#include <map>
 #include <vector>
 
 namespace sandbox {
@@ -59,7 +65,12 @@ struct DestructionEvent {
         Flashover,  // a room went up: the whole room alight
         GlassOut,   // windows failed in the heat
         FireOut,    // a room's fire is out
-        Splash      // a water tower's tank burst on the ground (size: litres / 1000)
+        Splash,     // a water tower's tank burst on the ground (size: litres / 1000)
+        GlassBreak, // windows blown out on one building (size: panes)
+        // Bridges and the El (Spans.h):
+        SteelGroan, // a span's steel straining (a long low groan)
+        SteelSnap,  // rivets and a girder letting go
+        SteelLand   // a steel span or column hitting the street (size: kg)
     };
     Kind kind = Kind::Snap;
     glm::vec3 position{0.0f};
@@ -145,21 +156,62 @@ public:
     std::function<bool(glm::vec2 lo, glm::vec2 hi)> collisionClear;
 
     // Damage from the rest of the game.
-    void blast(const glm::vec3& centre, float radius, float strength);
+    void blast(const glm::vec3& centre, float radius, float strength, bool highExplosive = false);
+    // Overpressure (kPa) at a building's walls that wakes it to break: about
+    // where a wood-frame wall section gives (destruction/Blast.h).
+    static constexpr float kWakeKpa = 60.0f;
+    // ...and close enough to set it alight (a fireball reaches ~this far).
+    static constexpr float kIgniteKpa = 200.0f;
+    // The share of a fuel explosion's charge its far field (the windows) feels.
+    static constexpr float kDeflagrationGlass = 0.08f;
     void carImpact(const glm::vec3& point, float speed, float mass, const glm::vec3& direction);
     // A bullet: chips at whatever it hits (only on buildings already awake).
-    void bulletHit(const glm::vec3& point, const glm::vec3& direction, float damage);
+    // A round landing at `point`: holes the glass it went through, knocks at a
+    // standing breakable's chunk, and a long burst into one spot of a house
+    // (about 20 rifle rounds within a metre and a half, inside 20 s) wakes it
+    // so the wall can come apart. `from` is the muzzle.
+    void bulletHit(const glm::vec3& point, const glm::vec3& direction, float damage, const glm::vec3& from = glm::vec3(0.0f));
+    static constexpr float kBurstWakeDamage = 560.0f;
+    // Storm hook (the weather thread's StormDamage calls it along a tornado's
+    // track, a few times a second): wind of `windSpeed` m/s over a circle of
+    // `radius` round `centre`, turning counter-clockwise about it (a
+    // tornado's) plus `translation` (the storm's own motion). By EF scale:
+    // under EF1 (38 m/s) only glass goes; EF1 lifts roof sheathing; EF2 (49)
+    // takes roofs off; EF3 (60) brings walls down; EF4 (74) and up level the
+    // house. Wrecks become construction sites by themselves. Each house is hit
+    // at most once every 2 s. Returns houses woken this call.
+    int windDamage(const glm::vec3& centre, float radius, float windSpeed, const glm::vec3& translation = glm::vec3(0.0f));
+    // Boxes the static world no longer has (street furniture knocked off its
+    // base, see PropKnocks) though the chunk's collision may still be being
+    // rebuilt: nothing touches the static world inside them. Set between steps.
+    std::vector<std::pair<glm::vec3, glm::vec3>> ghostBoxes;
+    // Another filter asked first (bridges and the El falling: Spans.h). false refuses the contact.
+    std::function<bool(const JPH::Body& a, const JPH::Body& b, const glm::vec3& point)> extraContact;
     // Dev menu / tests: wake the breakable building nearest `point` (within
     // `reach` m of its footprint) and knock out its ground floor's walls on
     // the side facing `point` (fraction 0..1 of them). Index or -1.
     int demolishNear(const glm::vec3& point, float reach, float fraction = 1.0f);
     // Wakes the breakable building whose footprint is within `reach` of `point`. Index or -1.
     int wakeNear(const glm::vec3& point, float reach);
+    // Wakes the breakable buildings a charge (kg TNT equivalent) at centre
+    // loads past what their walls stand (overpressure at the building's own
+    // footprint, not its yard), nearest first, at most maxWakes. Returns how
+    // many it woke.
+    int wakeByBlast(const glm::vec3& centre, float tntKg, int maxWakes = 4);
+    // The blast itself, by charge: wakes, damages, starts fires.
+    // glassKg: the charge the windows feel (a fuel deflagration reaches far fewer than its close-in damage suggests; < 0 = tntKg).
+    void blastCharge(const glm::vec3& centre, float tntKg, float glassKg = -1.0f);
 
     // Fire: sets the breakable building nearest `point` (within `reach`) alight
     // in the room nearest `point`. accelerant: petrol / a blast / a car fire
-    // (it goes up fast). Index of the building or -1.
+    // (it goes up fast). Index of the building or -1. With no breakable building
+    // there, a framed one (offices, towers, flats over shops) catches instead:
+    // kTowerFire + its index in towerFires().
     int igniteNear(const glm::vec3& point, float reach, bool accelerant);
+    // A framed building near `point` (within `reach`) catches on storey
+    // `floor`, in the zone nearest `point` (screenshots, missions). Index in
+    // towerFires() or -1.
+    int igniteTower(const glm::vec3& point, float reach, int floor, bool accelerant);
     std::vector<FireSite> fireSites() const;
     // A firefighter's hose on the building `id`, reaching `point`, for `dt` s.
     void hose(uint64_t id, const glm::vec3& point, float dt);
@@ -168,6 +220,21 @@ public:
 
     void step(float dt, PedestrianSystem* people, const glm::vec3& playerPos, float& playerDamage, glm::vec3& playerPush);
     std::vector<DestructionEvent> takeEvents();
+    // Windows on every building (blasts break them; the city boards and re-glazes them).
+    GlassSystem& glass() { return *m_glass; }
+    const GlassSystem& glass() const { return *m_glass; }
+    // Soot, spalling, fragment pocks and cracks on walls and streets round blasts.
+    const BlastMarks& marks() const { return m_marks; }
+    // Craters a high-explosive charge on the ground blows (Craters.h).
+    CraterSystem& craters() { return *m_craters; }
+    const CraterSystem& craters() const { return *m_craters; }
+    // Framed buildings on fire (TowerFire.h), zone by zone.
+    const std::vector<TowerFire>& towerFires() const { return m_towerFires; }
+    std::vector<TowerFire>& towerFires() { return m_towerFires; }
+    // igniteNear's answer for a framed building: this plus its index in towerFires().
+    static constexpr int kTowerFire = 1 << 20;
+    FacadeDamage& facades() { return *m_facades; }
+    const FacadeDamage& facades() const { return *m_facades; }
     // Events from elsewhere (hero collapses: HeroSystem) for the same dust and sounds.
     void addEvents(const std::vector<DestructionEvent>& events) { m_events.insert(m_events.end(), events.begin(), events.end()); }
     // Chunks of the city whose meshes and collision must be rebuilt (a building left them).
@@ -218,10 +285,30 @@ private:
     void heapRubble(LiveStructure& s); // a loaded ruin: what fell lies in a heap
     void removeBody(JPH::BodyID& id);
     void requestRebuild(const LiveStructure& s);
+    void blowCrater(const glm::vec3& centre, float tntKg);
 
     redline::physics::PhysicsWorld& m_physics;
     std::shared_ptr<const World> m_world;
+    std::unique_ptr<GlassSystem> m_glass;
+    BlastMarks m_marks;
+    std::unique_ptr<CraterSystem> m_craters;
+    std::unique_ptr<FacadeDamage> m_facades;
+    std::vector<TowerFire> m_towerFires;
+    std::vector<float> m_towerSince; // seconds each has burnt
+    // The framed building nearest `point` within `reach` (its tower fire, made if need be), or -1.
+    int towerFireNear(const glm::vec3& point, float reach);
+    void stepTowerFires(float dt);
     std::vector<LiveStructure> m_live;
+    // Where sustained gunfire has been pouring into one bit of a standing
+    // house (no structure awake yet): enough of it in one spot wakes it.
+    struct BulletSpot {
+        glm::vec3 point{0.0f};
+        float damage = 0.0f;
+        float age = 0.0f;
+    };
+    std::vector<BulletSpot> m_bulletSpots;
+    std::map<uint64_t, float> m_windHit; // lot seed -> m_windClock when the wind last worked on it
+    float m_windClock = 0.0f;
     std::vector<Piece> m_pieces;
     std::vector<DestructionEvent> m_events;
     std::vector<redline::ChunkCoord> m_rebuilds;

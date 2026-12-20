@@ -31,7 +31,10 @@ struct WaterGeography {
     std::function<float(glm::vec2)> shoreDistance;
     // Inside a river channel (rivers are calm water whatever the wind).
     std::function<bool(glm::vec2)> inRiver;
-    float halfSize = 7488.0f; // the map spans -halfSize .. +halfSize; beyond is open ocean
+    // 0..1 of the surface iced over (winter S5): waves die under the ice and
+    // don't build over it. Optional.
+    std::function<float(glm::vec2)> iceCover;
+    float halfSize = 9984.0f; // the map spans -halfSize .. +halfSize; beyond is open ocean
     float stillLevel = -1.0f; // the still water surface (Island kWaterLevel)
 };
 
@@ -89,6 +92,7 @@ public:
 
 private:
     float exposureOfCell(int cx, int cz);
+    float iced(int cx, int cz);
     float computeExposure(glm::vec2 centre) const;
     float regionFetch(glm::vec2 focus, glm::vec2 windDir) const;
     glm::vec2 windOver(glm::vec2 wind) const; // the weather's wind, or the forced one
@@ -112,6 +116,8 @@ private:
     glm::vec2 m_forcedDir{1.0f, 0.0f};
     struct CellEntry { float exposure; int sector; };
     std::unordered_map<uint64_t, CellEntry> m_cells;
+    struct IceEntry { float most; double when; };
+    std::unordered_map<uint64_t, IceEntry> m_iceCells; // ice round a cell, kept ~2 s
 };
 
 } // namespace sandbox::water

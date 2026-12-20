@@ -145,6 +145,8 @@ void Player::stagger(const motion::Hit& hit)
 {
     if (m_state == State::InCar || m_state == State::Hidden)
         return;
+    if (hit.kind == motion::Hit::Kind::Blow && hitMarks.size() < 16)
+        hitMarks.push_back({hit.point, hit.bone, false, std::max(hit.severity, 0.35f)});
     if (m_state != State::Ragdoll)
         startStagger();
     m_active.hit(hit);
@@ -156,6 +158,8 @@ bool Player::shot(const motion::Hit& hit, bool knocks)
     if (m_state == State::InCar || m_state == State::Hidden)
         return false;
     m_flinch = 0.35f;
+    if (hitMarks.size() < 16)
+        hitMarks.push_back({hit.point, hit.bone, true, std::max(hit.severity, 0.4f)});
     if (m_state == State::Ragdoll) {
         // Already reeling: it shakes him (a balance he may still catch). Down
         // or falling: the body jerks, but it doesn't keep him on the ground.
@@ -244,6 +248,8 @@ void Player::step(const PlayerInput& input, float dt)
 {
     if (m_state != State::OnFoot)
         weaponHold.posed = false; // limp, getting up or sitting: the hands aren't holding a pose
+    if (m_state != State::OnFoot)
+        gearHold.posed = false;
     m_time += dt;
     m_stateTime += dt;
     m_flinch = std::max(0.0f, m_flinch - dt);
@@ -290,6 +296,102 @@ void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation)
     placeSeated(hips, carRotation);
     // Keep the capsule near the car (it's out of the way, below the street).
     m_controller.park(hips);
+}
+
+namespace {
+
+// Two-bone reach: from `root` toward `target` with bones `a` and `b` long, the middle joint bending
+// toward `pole`. Returns the middle joint (elbow or knee); the reach is cut short if it can't make it.
+glm::vec3 twoBone(const glm::vec3& root, glm::vec3& target, float a, float b, const glm::vec3& pole)
+{
+    glm::vec3 d = target - root;
+    float len = glm::length(d);
+    const float reach = (a + b) * 0.999f;
+    if (len > reach) {
+        target = root + d * (reach / len);
+        d = target - root;
+        len = reach;
+    }
+    len = std::max(len, std::abs(a - b) + 1e-3f);
+    const glm::vec3 dir = d / len;
+    // Law of cosines: how far along the line and how far out toward the pole the middle joint is.
+    const float x = (a * a - b * b + len * len) / (2.0f * len);
+    const float h = std::sqrt(std::max(a * a - x * x, 0.0f));
+    glm::vec3 side = pole - dir * glm::dot(pole, dir);
+    if (glm::dot(side, side) < 1e-8f)
+        side = glm::vec3(0, 1, 0) - dir * dir.y;
+    side = glm::normalize(side);
+    return root + dir * x + side * h;
+}
+
+// The rotation that turns the bone's rest direction (under `facing`) to point along `dir`, keeping
+// the facing's twist.
+glm::quat aim(const glm::quat& facing, const glm::vec3& restDir, const glm::vec3& dir)
+{
+    const glm::vec3 from = glm::normalize(facing * restDir), to = glm::normalize(dir);
+    const float c = glm::clamp(glm::dot(from, to), -1.0f, 1.0f);
+    glm::vec3 axis = glm::cross(from, to);
+    const float s = glm::length(axis);
+    if (s < 1e-6f)
+        return c > 0.0f ? facing : glm::angleAxis(3.14159265f, glm::vec3(1, 0, 0)) * facing;
+    return glm::angleAxis(std::atan2(s, c), axis / s) * facing;
+}
+
+} // namespace
+
+void Player::rideBike(const BikeRide& r)
+{
+    using namespace redline::physics;
+    if (m_state != State::InCar)
+        return;
+    // The upper body: seated, tipped forward from the hips toward the bars, head up to see the road.
+    HumanoidPose p;
+    const glm::vec3 X{1, 0, 0}, Y{0, 1, 0};
+    const float tip = glm::radians(18.0f + 42.0f * r.crouch + 12.0f * r.standing);
+    p.local[Spine] = glm::angleAxis(tip * 0.55f, X);
+    p.local[Chest] = glm::angleAxis(tip * 0.45f, X);
+    p.local[Head] = glm::angleAxis(-tip * 0.85f, X) * glm::angleAxis(glm::clamp(r.lookYaw, -1.1f, 1.1f), Y);
+    const glm::vec3 hips = r.hips + r.rotation * glm::vec3(0.0f, 0.12f * r.standing, 0.0f);
+    const glm::vec3 feet = hips - r.rotation * m_rig.restJoint(Pelvis);
+    m_rig.poseToWorld(p, feet, r.rotation, m_bones);
+
+    const glm::vec3 fwd = r.rotation * glm::vec3(0, 0, 1), left = r.rotation * glm::vec3(1, 0, 0), up = r.rotation * glm::vec3(0, 1, 0);
+    const float s = m_rig.scale();
+    // Arms: shoulder to the grip, elbows out and back a little.
+    auto arm = [&](int upper, int fore, glm::vec3 hand, float side) {
+        const glm::vec3 shoulder = m_bones[size_t(upper)].position;
+        const float a = 0.259f * s, b = 0.36f * s; // upper arm; forearm to the middle of the palm
+        const glm::vec3 elbow = twoBone(shoulder, hand, a, b, -fwd * 0.6f + left * (side * 0.8f) - up * 0.3f);
+        m_bones[size_t(upper)].rotation = aim(r.rotation, glm::vec3(0, -1, 0), elbow - shoulder);
+        m_bones[size_t(fore)].position = elbow;
+        m_bones[size_t(fore)].rotation = aim(r.rotation, glm::vec3(0, -1, 0), hand - elbow);
+    };
+    arm(UpperArmL, ForeArmL, r.handL, 1.0f);
+    arm(UpperArmR, ForeArmR, r.handR, -1.0f);
+    // Legs: hip to the ankle over the pedal, knees forward and a touch out; feet flat on the pedals.
+    auto leg = [&](int thigh, int shin, int foot, glm::vec3 pedal, float side) {
+        const glm::vec3 hip = m_bones[size_t(thigh)].position;
+        // The ball of the foot sits on the pedal: the ankle is above it and a little behind.
+        glm::vec3 ankle = pedal + up * (0.075f * s) - fwd * (0.06f * s);
+        const float a = 0.438f * s, b = 0.443f * s;
+        const glm::vec3 knee = twoBone(hip, ankle, a, b, fwd + left * (side * 0.15f));
+        m_bones[size_t(thigh)].rotation = aim(r.rotation, glm::vec3(0, -1, 0), knee - hip);
+        m_bones[size_t(shin)].position = knee;
+        m_bones[size_t(shin)].rotation = aim(r.rotation, glm::vec3(0, -1, 0), ankle - knee);
+        m_bones[size_t(foot)].position = ankle;
+        m_bones[size_t(foot)].rotation = glm::angleAxis(glm::radians(8.0f), left) * r.rotation;
+    };
+    leg(ThighL, ShinL, FootL, r.footL, 1.0f);
+    leg(ThighR, ShinR, FootR, r.footR, -1.0f);
+    m_controller.park(r.hips);
+}
+
+void Player::placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation)
+{
+    if (m_state != State::InCar)
+        return;
+    m_rig.poseToWorld(pose, pelvis - rotation * m_rig.restJoint(Pelvis), rotation, m_bones);
+    m_controller.park(pelvis);
 }
 
 void Player::exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity)
@@ -457,7 +559,9 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         wish = glm::vec3(0.0f);
         amount = 0.0f;
     }
-    const bool aiming = weaponHold.aiming;
+    // The phone's camera turns him like aiming does: toward what he shoots (or away from the lens).
+    const bool aiming = weaponHold.aiming || phoneCamera != 0 || gearAim;
+    const float faceYaw = weaponHold.aiming || gearAim ? aimYaw : phoneCameraYaw;
     float maxSpeed = input.walk ? kWalkSpeed : (input.sprint && body.canSprint) ? kSprintSpeed : kJogSpeed;
     if (m_crouched)
         maxSpeed = input.walk ? kSneakSlow : kSneakSpeed;
@@ -476,10 +580,12 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     // Stopping on foot carries a step or two of momentum when the body moves by
     // motion matching (a real stop: plant, settle), not a dead halt.
     const float brake = m_matchBlend > 0.5f && !aiming && !m_crouched ? kMatchedBrake : kGroundBrake;
-    const float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : brake;
+    float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : brake;
+    if (grounded && footGrip < 1.0f)
+        accel = std::min(accel, std::max(footGrip, 0.05f) * 9.81f * 1.1f); // on ice: you shuffle off, and slide to a stop
     const glm::vec3 before = m_horizontalVelocity;
     m_horizontalVelocity = moveToward(m_horizontalVelocity, target, accel * dt);
-    if (grounded && amount <= 0.05f && m_matchBlend > 0.5f && !aiming && !m_crouched && m_matcher.started() &&
+    if (grounded && footGrip >= 1.0f && amount <= 0.05f && m_matchBlend > 0.5f && !aiming && !m_crouched && m_matcher.started() &&
         glm::length(fightDrive) < 0.01f && glm::length(before) > 0.05f) {
         // Letting go of the stick: the stop follows the captured one (a step or
         // two to plant and settle), slowing at 2.5-9 m/s² whatever the capture does.
@@ -497,8 +603,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     float wantYaw = m_yaw; // where the body is turning to (motion matching looks ahead to it)
     if (aiming) {
         // Face the aim and strafe.
-        const float diff = wrapAngle(aimYaw - m_yaw);
-        wantYaw = aimYaw;
+        const float diff = wrapAngle(faceYaw - m_yaw);
+        wantYaw = faceYaw;
         turn = diff * std::min(1.0f, kAimTurnRate * dt);
         m_yaw = wrapAngle(m_yaw + turn);
         turn *= 0.2f; // no leaning into a strafe
@@ -683,7 +789,20 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = blendPoses(pose, held, w);
         }
     }
+    // Equipment in his hands: arm IK over whatever the legs are doing.
+    gearHold.posed = false;
+    if (gearHold.pose != gear::HoldPose::None && m_takedown <= 0.0f)
+        gear::applyGearHold(pose, gearHold, m_rig, m_controller.position(), yawRotation(m_yaw));
+    // The camera app: the hold eases in over a quarter second and out again.
+    if (phoneCamera != 0)
+        m_cameraMode = phoneCamera;
+    m_cameraBlend = std::clamp(m_cameraBlend + (phoneCamera != 0 ? dt : -dt) / 0.25f, 0.0f, 1.0f);
+    if (m_cameraBlend <= 0.0f)
+        m_cameraMode = 0;
     motion::limitNeck(pose); // (emotes are deliberate: they go on after the limit)
+    if (m_cameraMode != 0)
+        motion::applyPhoneCamera(m_cameraMode, selfiePose, m_time, phoneCameraAt, m_rig, pose, m_controller.position(),
+                                 yawRotation(m_yaw), m_cameraBlend);
     motion::applyEmote(emote, m_rig, pose, m_controller.position(), yawRotation(m_yaw));
     if (m_matchBlend > 0.5f && m_matcher.started()) {
         // Planted feet stay planted (leg IK), whatever the arms are doing on top.
@@ -737,7 +856,7 @@ void Player::stepRagdoll(const PlayerInput& input, float dt)
 
     const bool down = m_active.mode() == Mode::Down || m_active.mode() == Mode::Dead;
     const bool settled = m_stillTime > 1.0f || m_ragdoll.asleep();
-    if (down && !stayDown && ((m_wantsUp && speed < 2.0f && m_stateTime > 0.6f) || m_active.readyToGetUp() ||
+    if (down && !stayDown && !pinned && ((m_wantsUp && speed < 2.0f && m_stateTime > 0.6f) || m_active.readyToGetUp() ||
                  (settled && m_stateTime > 2.0f)))
         startGettingUp();
 
