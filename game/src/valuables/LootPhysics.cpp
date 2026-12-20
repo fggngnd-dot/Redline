@@ -230,6 +230,7 @@ void LootPhysics::addFloor(const glm::vec3& centre, const glm::vec3& half)
 int LootPhysics::add(const Kind& kind, const Pose& pose, const std::vector<glm::vec3>& hull, const glm::vec3& velocity,
                      const glm::vec3& spin, bool asleep)
 {
+    m_mirrorsDirty = true;
     recentre(pose.position);
     int handle = -1;
     for (size_t i = 0; i < m_world_->bodies.size(); ++i)
@@ -363,7 +364,9 @@ Pose LootPhysics::pose(int handle) const
     if (!alive(handle))
         return p;
     const JPH::BodyInterface& bi = m_world_->system.GetBodyInterface();
-    const JPH::BodyID id = m_world_->bodies[size_t(handle)].ids.front();
+    // A chain is where its middle link is.
+    const auto& ids = m_world_->bodies[size_t(handle)].ids;
+    const JPH::BodyID id = ids[ids.size() / 2];
     const JPH::RVec3 at = bi.GetPosition(id);
     p.position = toWorld(glm::vec3(float(at.GetX()), float(at.GetY()), float(at.GetZ())));
     p.rotation = glm::normalize(toGlm(bi.GetRotation(id)));
@@ -489,8 +492,9 @@ void LootPhysics::step(float dt)
         return;
     JPH::BodyInterface& bi = m_world_->system.GetBodyInterface();
     m_mirrorClock += dt;
-    if (m_mirrorClock > 0.25f) {
+    if (m_mirrorClock > 0.25f || m_mirrorsDirty) {
         m_mirrorClock = 0.0f;
+        m_mirrorsDirty = false;
         refreshMirrors();
     }
     // Copied things that move (lift cars, doors, cars, people) follow the real ones.

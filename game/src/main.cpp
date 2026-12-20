@@ -4766,33 +4766,48 @@ int run(int argc, char** argv)
                 if (frame == opt.lootDemoAt) {
                     // A spread on the ground in front of Teo: every family, a row each.
                     const glm::vec3 feet = sim.player().feet();
-                    glm::vec3 fw = placeIn.viewDir;
+                    // With a fixed --camera the spread goes where that camera looks.
+                    glm::vec3 fw = flying ? camera.forward() : placeIn.viewDir;
                     fw.y = 0.0f;
                     fw = glm::length(fw) > 1e-3f ? glm::normalize(fw) : glm::vec3(0, 0, -1);
-                    const glm::vec3 side(-fw.z, 0.0f, fw.x);
                     auto& cat = sandbox::valuables::catalogue();
                     const float ground = feet.y;
                     uint32_t seed = 77;
+                    std::printf("[redline] Loot demo: spread from %.2f %.2f %.2f toward %.2f %.2f\n", feet.x, feet.y, feet.z, fw.x, fw.z);
+                    std::fflush(stdout);
                     if (!opt.lootDemoKind.empty()) {
                         loot.scatter(cat.find(opt.lootDemoKind), 6, feet + fw * 1.2f + glm::vec3(0, ground - feet.y, 0), {0.25f, 0.25f}, seed);
                     } else {
+                        // Every family, a row each, the gems in two rows of a dozen.
                         using F = sandbox::valuables::Family;
-                        const F rows[] = {F::Gem, F::Metal, F::Coin, F::Jewelry, F::Cash, F::Paper, F::Gadget};
-                        for (int r = 0; r < 7; ++r) {
-                            std::vector<int> kinds = cat.ofFamily(rows[r]);
-                            const int n = std::min<int>(int(kinds.size()), rows[r] == F::Gem ? 24 : 8);
-                            for (int i = 0; i < n; ++i) {
-                                const int k = kinds[size_t((size_t(i) * kinds.size()) / size_t(std::max(n, 1)))];
-                                const float across = (float(i) - float(n - 1) * 0.5f) * (rows[r] == F::Gem ? 0.06f : 0.2f);
-                                sandbox::valuables::Pose p;
-                                p.position = feet + fw * (0.9f + 0.28f * float(r)) + side * across + glm::vec3(0.0f, 0.06f, 0.0f);
-                                p.rotation = glm::angleAxis(float(seed++ % 628) * 0.01f, glm::vec3(0, 1, 0));
-                                loot.spawn(k, p);
-                            }
+                        std::vector<std::vector<int>> rows;
+                        for (F f : {F::Gem, F::Gem, F::Coin, F::Jewelry, F::Metal, F::Cash, F::Paper, F::Gadget, F::Bag}) {
+                            const std::vector<int> kinds = cat.ofFamily(f);
+                            const bool second = f == F::Gem && !rows.empty();
+                            const int n = std::min<int>(int(kinds.size()), f == F::Gem ? 12 : 8);
+                            std::vector<int> row;
+                            for (int i = 0; i < n; ++i)
+                                row.push_back(kinds[(size_t(2 * i + (second ? 1 : 0)) * kinds.size()) / size_t(2 * std::max(n, 1))]);
+                            rows.push_back(row);
                         }
+                        loot.layOut(rows, glm::vec3(feet.x, ground, feet.z) + fw * 0.7f, fw);
                     }
                 }
                 loot.update(step, lootIn);
+                if (opt.lootDemoAt >= 0 && (frame == opt.lootDemoAt + 1 || frame == opt.lootDemoAt + 20)) {
+                    // What the demo spread did: are the things where they were put, and what do they rest on?
+                    int alive = 0;
+                    float low = 1e9f, high = -1e9f;
+                    for (const auto& it : loot.items())
+                        if (it.alive) {
+                            ++alive;
+                            low = std::min(low, it.pose.position.y);
+                            high = std::max(high, it.pose.position.y);
+                        }
+                    std::printf("[redline] Loot demo: %d things, heights %.2f..%.2f, %d loot bodies, %d mirrored from the world, %d awake\n", alive,
+                                low, high, loot.physics().bodyCount(), loot.physics().mirroredCount(), loot.physics().awakeCount());
+                    std::fflush(stdout);
+                }
             }
             for (auto& t : towers)
                 t->update(sim.player(), towerIn, step);

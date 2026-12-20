@@ -85,6 +85,45 @@ void LootSystem::scatter(int kind, int count, const glm::vec3& centre, const glm
     }
 }
 
+std::vector<uint32_t> LootSystem::layOut(const std::vector<std::vector<int>>& rows, const glm::vec3& front, const glm::vec3& forward,
+                                         const std::string& where)
+{
+    std::vector<uint32_t> ids;
+    glm::vec3 fw(forward.x, 0.0f, forward.z);
+    fw = glm::length(fw) > 1e-4f ? glm::normalize(fw) : glm::vec3(0.0f, 0.0f, -1.0f);
+    const glm::vec3 side(-fw.z, 0.0f, fw.x);
+    const float gap = 0.03f;
+    float depth = 0.0f; // how far the next row starts from the front edge
+    for (const std::vector<int>& row : rows) {
+        // Each thing lies with its long side across the row.
+        float width = 0.0f, rowDepth = 0.0f;
+        for (int k : row) {
+            if (k < 0 || k >= m_catalogue.count())
+                continue;
+            const Kind& kd = m_catalogue.kind(k);
+            width += std::max(kd.size.x, kd.size.z) + gap;
+            rowDepth = std::max(rowDepth, std::min(kd.size.x, kd.size.z));
+        }
+        float across = -width * 0.5f;
+        for (int k : row) {
+            if (k < 0 || k >= m_catalogue.count())
+                continue;
+            const Kind& kd = m_catalogue.kind(k);
+            const float w = std::max(kd.size.x, kd.size.z);
+            Pose p;
+            p.position = front + fw * (depth + rowDepth * 0.5f) + side * (across + (w + gap) * 0.5f) +
+                         glm::vec3(0.0f, kd.size.y * 0.5f + 0.004f, 0.0f);
+            // Long side across the row: the row runs along `side`.
+            const float yaw = std::atan2(-fw.x, -fw.z) + (kd.size.z > kd.size.x ? 1.5707963f : 0.0f);
+            p.rotation = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+            ids.push_back(spawn(k, p, glm::vec3(0.0f), where));
+            across += w + gap;
+        }
+        depth += rowDepth + 0.08f;
+    }
+    return ids;
+}
+
 void LootSystem::remove(uint32_t id)
 {
     for (LootItem& it : m_items)

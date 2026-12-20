@@ -44,6 +44,7 @@ FETCH = {
     "bebas": "https://raw.githubusercontent.com/google/fonts/ff5f6bca9517e1875f133deba6cc680c1212a936/ofl/bebasneue/BebasNeue-Regular.ttf",
     "abril": "https://raw.githubusercontent.com/google/fonts/ff5f6bca9517e1875f133deba6cc680c1212a936/ofl/abrilfatface/AbrilFatface-Regular.ttf",
     "barlow": "https://raw.githubusercontent.com/google/fonts/ff5f6bca9517e1875f133deba6cc680c1212a936/ofl/barlow/Barlow-SemiBold.ttf",
+    "script": "https://raw.githubusercontent.com/google/fonts/main/ofl/herrvonmuellerhoff/HerrVonMuellerhoff-Regular.ttf",
 }
 
 
@@ -182,108 +183,87 @@ def paper(w, h, tint, fibres=True, seed=0):
 # ---------------------------------------------------------------- the founders, engraved
 
 
-def bust_mask(w, h, which):
-    """A made-up founder in profile, facing left, as a soft-edged mask (head, hair, coat)."""
-    img = Image.new("L", (w, h), 0)
-    d = ImageDraw.Draw(img)
-    s = min(w, h)
-    def P(pts):
-        return [(w * 0.5 + (x - 0.5) * s, h * 0.5 + (y - 0.5) * s) for x, y in pts]
-    if which == "quill":  # Ambrose Quill: long tied-back hair, high collar, strong nose
-        face = [(0.52, 0.12), (0.43, 0.16), (0.38, 0.24), (0.37, 0.31), (0.34, 0.36), (0.30, 0.42), (0.33, 0.44),
-                (0.34, 0.47), (0.33, 0.50), (0.35, 0.52), (0.35, 0.55), (0.37, 0.59), (0.42, 0.62), (0.45, 0.66),
-                (0.47, 0.72), (0.52, 0.74), (0.62, 0.70), (0.68, 0.60), (0.70, 0.45), (0.68, 0.28), (0.62, 0.16)]
-        hair = [(0.50, 0.10), (0.62, 0.11), (0.72, 0.20), (0.76, 0.34), (0.78, 0.48), (0.74, 0.58), (0.66, 0.62),
-                (0.64, 0.50), (0.62, 0.36), (0.56, 0.24), (0.46, 0.18)]
-        queue = [(0.73, 0.52), (0.82, 0.60), (0.84, 0.70), (0.78, 0.72), (0.72, 0.62)]
-        coat = [(0.20, 1.0), (0.26, 0.86), (0.38, 0.78), (0.47, 0.74), (0.62, 0.72), (0.78, 0.76), (0.90, 0.86),
-                (0.96, 1.0)]
-        collar = [(0.40, 0.72), (0.46, 0.66), (0.56, 0.68), (0.62, 0.74), (0.56, 0.86), (0.46, 0.84)]
-    else:  # Horace Dunmore: short swept hair, side whiskers, rounder face, cravat
-        face = [(0.52, 0.14), (0.44, 0.17), (0.39, 0.25), (0.38, 0.32), (0.35, 0.38), (0.32, 0.43), (0.35, 0.45),
-                (0.35, 0.48), (0.34, 0.51), (0.36, 0.53), (0.36, 0.57), (0.39, 0.62), (0.45, 0.66), (0.49, 0.70),
-                (0.55, 0.72), (0.64, 0.68), (0.70, 0.58), (0.71, 0.42), (0.68, 0.26), (0.62, 0.17)]
-        hair = [(0.46, 0.15), (0.56, 0.10), (0.68, 0.14), (0.74, 0.25), (0.74, 0.40), (0.70, 0.46), (0.66, 0.36),
-                (0.60, 0.24), (0.50, 0.20)]
-        queue = [(0.62, 0.48), (0.68, 0.50), (0.68, 0.64), (0.62, 0.66), (0.58, 0.58)]  # side whiskers
-        coat = [(0.18, 1.0), (0.25, 0.85), (0.39, 0.77), (0.49, 0.72), (0.64, 0.70), (0.80, 0.75), (0.92, 0.86),
-                (0.98, 1.0)]
-        collar = [(0.41, 0.73), (0.48, 0.70), (0.58, 0.72), (0.60, 0.80), (0.52, 0.90), (0.44, 0.86)]
-    d.polygon(P(coat), fill=110)
-    d.polygon(P(face), fill=255)
-    d.polygon(P(collar), fill=235)
-    d.polygon(P(hair), fill=170)
-    d.polygon(P(queue), fill=150)
-    # the eye, brow, mouth and ear, cut a little deeper
-    ex, ey = (0.43, 0.36) if which == "quill" else (0.44, 0.37)
-    d.ellipse(P([(ex - 0.018, ey - 0.008), (ex + 0.018, ey + 0.008)]), fill=120)
-    d.line(P([(ex - 0.03, ey - 0.03), (ex + 0.03, ey - 0.035)]), fill=90, width=max(2, s // 120))
-    d.line(P([(0.36, 0.56), (0.41, 0.565)]), fill=110, width=max(2, s // 160))
-    d.ellipse(P([(0.58, 0.38), (0.63, 0.48)]), fill=200)
-    return np.asarray(img, dtype=np.float32) / 255.0
+PORTRAITS = os.path.join(HERE, "portraits")
+
+
+def render_source(which, w, h):
+    """A clay render from Blender (tools/valuables/render_portraits.py for the founders,
+    render_hall.py for the Hall of Accounts): light, alpha and depth (near = bright),
+    fitted to w x h. Float arrays 0..1."""
+    shade = Image.open(os.path.join(PORTRAITS, which + "_shade.png")).convert("LA")
+    depth = Image.open(os.path.join(PORTRAITS, which + "_depth.png")).convert("L")
+    shade = shade.resize((w, h), Image.LANCZOS)
+    depth = depth.resize((w, h), Image.LANCZOS)
+    la = np.asarray(shade, np.float32) / 255.0
+    return la[..., 0], la[..., 1], np.asarray(depth, np.float32) / 255.0
+
+
+def burin(tone, angle, push, period, ss, x, y):
+    """One family of engraved lines: parallel cuts at `angle` whose width follows `tone`
+    (0 paper .. 1 ink) and whose phase is pushed by `push` (pixels) so they ride the form."""
+    c, s_ = math.cos(angle), math.sin(angle)
+    u = y * c - x * s_ + push
+    phase = (u / period) % 1.0
+    width = np.clip(tone, 0.0, 1.0) * 0.5
+    return np.clip((width - np.abs(phase - 0.5)) * period * 1.5 / ss + 0.5, 0.0, 1.0)
+
+
+def engrave(which, w, h, ground="oval", ss=3, bend=46.0, contrast=1.25, seed=17):
+    """A line engraving of a rendered model, the way a siderographer cuts a note's
+    vignette: parallel burin lines that swell in the shadows and bend over the form
+    (their phase is pushed by the surface's depth), a second family crossing them in the
+    darks and a third in the deepest, stipple in the half lights, a fine outline, and a
+    ruled ground: an oval darkening toward its rim behind a portrait, or a sky of level
+    lines, darker overhead, behind a building. Drawn at ss times the size and filtered
+    down so the lines keep their weight without stair steps."""
+    W, H = w * ss, h * ss
+    lum, alpha, depth = render_source(which, W, H)
+    depth = blur_mask(depth, 2 * ss)
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
+    inside = alpha > 0.5
+    dark = np.clip((1.0 - lum - 0.08) * contrast, 0.0, 1.0) ** 0.9
+    dark = np.where(inside, 0.04 + dark * 0.92, 0.0)
+    if ground == "oval":
+        # a bust fades out at the bottom into the oval's ground, as on old notes
+        fade = np.clip((y / H - 0.8) / 0.14, 0.0, 1.0)
+        dark = dark * (1.0 - fade * 0.65)
+    push = depth * bend * ss
+    period = 3.1 * ss
+    first = burin(dark, 0.42, push, period, ss, x, y)
+    second = burin(np.clip(dark * 1.7 - 0.75, 0, 1), -0.55, push * 0.6, period * 1.05, ss, x, y)
+    third = burin(np.clip(dark * 2.2 - 1.55, 0, 1), 1.25, push * 0.3, period * 0.95, ss, x, y)
+    rng = np.random.default_rng(seed)
+    dots = (rng.random((H, W)) < (np.clip(dark - 0.12, 0, 0.25) * 0.05)).astype(np.float32)
+    dots = np.clip(blur_mask(dots, 0.6 * ss) * 3.0, 0, 1)
+    fig = np.maximum(np.maximum(first, second), np.maximum(third, dots)) * inside
+    edge = blur_mask(alpha, 0.8 * ss)
+    gy, gx = np.gradient(edge)
+    outline = np.clip(np.sqrt(gx * gx + gy * gy) * 2.2 * ss, 0, 1) * 0.8
+    if ground == "oval":
+        outline *= 1.0 - np.clip((y / H - 0.82) / 0.1, 0.0, 1.0)
+        r = np.sqrt(((x - W / 2) / (W / 2)) ** 2 + ((y - H / 2) / (H / 2)) ** 2)
+        halo = blur_mask(alpha, 14 * ss)
+        bg_tone = np.clip(0.32 + 0.55 * r ** 2.5 - halo * 0.22, 0.05, 0.92)
+        ground_cov = np.maximum(burin(bg_tone, 0.0, 0.0, 2.6 * ss, ss, x, y),
+                                burin(np.clip(bg_tone * 1.8 - 0.9, 0, 1), math.pi / 2, 0.0, 2.6 * ss, ss, x, y))
+        keep = r < 1.0
+    else:
+        # sky: level lines, heavier overhead and paling to nothing at the horizon
+        sky = 0.42 * np.clip(1.0 - y / (H * 0.75), 0.0, 1.0) ** 1.6
+        ground_cov = burin(sky, 0.0, 0.0, 2.6 * ss, ss, x, y)
+        keep = np.ones_like(inside)
+    cov = np.maximum(np.maximum(fig, ground_cov * ~inside), outline) * keep
+    small = Image.fromarray((np.clip(cov, 0, 1) * 255).astype(np.uint8)).resize((w, h), Image.LANCZOS)
+    return np.asarray(small, np.float32) / 255.0
 
 
 def engraved_portrait(w, h, which):
-    m = bust_mask(w, h, which)
-    lit, hgt = shade_from_mask((m > 0.05).astype(np.float32) * (0.6 + 0.4 * m), max(4, w // 30))
-    inside = m > 0.05
-    # darker where it's turned from the light, and the hair and coat darker still
-    tone = np.where(m < 0.5, 0.75, np.where(m < 0.75, 0.55, 0.15))
-    dark = np.clip((1 - lit) * 0.85 + tone * 0.6, 0, 1) * inside
-    # the oval's background: fine horizontal lines, darker at the rim
-    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-    r = np.sqrt(((x - w / 2) / (w / 2)) ** 2 + ((y - h / 2) / (h / 2)) ** 2)
-    bg = np.clip(0.25 + 0.6 * r ** 3, 0, 0.9) * (~inside)
-    cov = np.maximum(hatch(dark, 3.0, 0.5, 1.2, 40), cross_hatch(dark * 0.8))
-    cov = np.maximum(cov, hatch(bg, 2.6, 0.0))
-    cov *= (r < 1.0)
-    return cov
+    return engrave(which, w, h, "oval", seed=17 if which == "quill" else 23)
 
 
 def hall_of_accounts(w, h):
-    """The back's vignette: a made-up domed treasury hall with a portico, engraved."""
-    img = Image.new("L", (w, h), 0)  # darkness map
-    d = ImageDraw.Draw(img)
-    # sky: light horizontal lines, darker at the top
-    for yy in range(h):
-        d.line([(0, yy), (w, yy)], fill=int(70 * (1 - yy / h) ** 2 + 18))
-    gy = int(h * 0.82)
-    d.rectangle([0, gy, w, h], fill=120)  # lawn
-    cx = w // 2
-    # dome and drum
-    d.ellipse([cx - w * 0.14, h * 0.10, cx + w * 0.14, h * 0.46], fill=60)
-    d.rectangle([cx - w * 0.15, h * 0.28, cx + w * 0.15, h * 0.40], fill=95)
-    for i in range(-6, 7):
-        x = cx + i * w * 0.022
-        d.line([(x, h * 0.29), (x, h * 0.40)], fill=170, width=2)
-    d.rectangle([cx - 4, h * 0.04, cx + 4, h * 0.12], fill=150)  # lantern
-    # wings
-    d.rectangle([w * 0.08, h * 0.44, w * 0.92, gy], fill=70)
-    for i in range(14):
-        x0 = w * 0.1 + i * w * 0.058
-        if abs(x0 + w * 0.02 - cx) < w * 0.17:
-            continue
-        d.rectangle([x0, h * 0.52, x0 + w * 0.025, h * 0.62], fill=200)
-        d.rectangle([x0, h * 0.67, x0 + w * 0.025, h * 0.76], fill=200)
-    # portico: pediment and eight columns, shaded round
-    d.polygon([(cx - w * 0.2, h * 0.44), (cx + w * 0.2, h * 0.44), (cx, h * 0.33)], fill=50)
-    d.rectangle([cx - w * 0.2, h * 0.44, cx + w * 0.2, h * 0.48], fill=80)
-    arr = np.asarray(img, dtype=np.float32) / 255.0
-    arr = arr.copy()
-    for i in range(8):
-        x0 = int(cx - w * 0.19 + i * w * 0.051)
-        cw = int(w * 0.026)
-        xs = np.arange(cw)
-        shade = 0.25 + 0.55 * (1 - np.cos((xs + 0.5) / cw * math.pi)) * 0.5 + 0.2 * (xs / cw)
-        arr[int(h * 0.48):gy - 6, x0:x0 + cw] = shade[None, :]
-    arr[int(h * 0.48):gy, int(cx - w * 0.2):int(cx + w * 0.2)] = np.where(
-        arr[int(h * 0.48):gy, int(cx - w * 0.2):int(cx + w * 0.2)] < 0.25, 0.85,
-        arr[int(h * 0.48):gy, int(cx - w * 0.2):int(cx + w * 0.2)])
-    # steps
-    for k in range(5):
-        y0 = gy - 6 + k * 3
-        arr[y0:y0 + 2, int(cx - w * (0.22 + 0.01 * k)):int(cx + w * (0.22 + 0.01 * k))] = 0.55
-    return np.maximum(hatch(arr, 2.8, 0.0), hatch(np.clip(arr * 1.5 - 0.7, 0, 1), 2.8, 1.2))
+    """The back's vignette: the made-up domed Hall of Accounts (render_hall.py), engraved."""
+    return engrave("hall", w, h, "sky", bend=30.0, contrast=1.35, seed=5)
 
 
 def seal(size, ring_text, centre_text, inner):
@@ -311,19 +291,28 @@ def seal(size, ring_text, centre_text, inner):
     return np.asarray(img, dtype=np.float32) / 255.0
 
 
-def signature(w, h, seed):
-    rng = random.Random(seed)
+def signature(w, h, name):
+    """A made-up official's signature: their name in a fast copperplate hand, a flourish under it."""
     img = Image.new("L", (w, h), 0)
     d = ImageDraw.Draw(img)
-    x, y = 4.0, h * 0.6
-    pts = []
-    while x < w - 6:
-        x += rng.uniform(2, 5)
-        y = h * 0.55 + math.sin(x * rng.uniform(0.15, 0.4)) * h * 0.3 + rng.uniform(-2, 2)
-        pts.append((x, y))
-    d.line(pts, fill=255, width=2)
-    d.line([(w * 0.1, h * 0.85), (w * 0.95, h * 0.78)], fill=255, width=1)
+    f = fit_font("script", name, w * 0.95, h * 0.85)
+    d.text((w * 0.5, h * 0.5), name, font=f, fill=255, anchor="mm")
+    x0, x1 = w * 0.08, w * 0.92
+    pts = [(x0 + (x1 - x0) * t, h * 0.86 - math.sin(t * math.pi) * h * 0.06) for t in np.linspace(0, 1, 40)]
+    d.line(pts, fill=255, width=max(1, h // 30))
     return np.asarray(img, dtype=np.float32) / 255.0
+
+
+def fit_font(key, text, max_w, size):
+    """The font at `size`, or smaller until `text` fits in max_w pixels."""
+    size = int(size)
+    while size > 6:
+        f = F(key, size)
+        l, t, r, b = f.getbbox(text)
+        if r - l <= max_w:
+            return f
+        size -= 1
+    return F(key, 6)
 
 
 def paste(canvas_cov, layer, x, y):
@@ -336,113 +325,153 @@ def paste(canvas_cov, layer, x, y):
 
 
 NOTES = {
-    100: {"word": "ONE HUNDRED DOLLARS", "who": "quill", "name": "AMBROSE QUILL", "ink": (0.12, 0.2, 0.16),
-          "tint": (0.86, 0.9, 0.83), "accent": (0.12, 0.52, 0.55), "thread": (0.78, 0.6, 0.2), "letter": "G", "dist": "7"},
-    20: {"word": "TWENTY DOLLARS", "who": "dunmore", "name": "HORACE DUNMORE", "ink": (0.13, 0.19, 0.14),
-         "tint": (0.9, 0.9, 0.8), "accent": (0.86, 0.6, 0.42), "thread": (0.55, 0.62, 0.68), "letter": "G", "dist": "7"},
+    100: {"word": "ONE HUNDRED DOLLARS", "who": "quill", "name": "AMBROSE QUILL", "ink": (0.11, 0.18, 0.15),
+          "tint": (0.87, 0.9, 0.84), "accent": (0.16, 0.5, 0.52), "shift": (0.55, 0.38, 0.16), "thread": (0.78, 0.6, 0.2),
+          "letter": "G", "dist": "7"},
+    20: {"word": "TWENTY DOLLARS", "who": "dunmore", "name": "HORACE DUNMORE", "ink": (0.12, 0.17, 0.13),
+         "tint": (0.9, 0.9, 0.81), "accent": (0.78, 0.55, 0.4), "shift": (0.2, 0.42, 0.3), "thread": (0.55, 0.62, 0.68),
+         "letter": "G", "dist": "7"},
 }
+TREASURER, SECRETARY = "Imogen Halvorsen", "Cyrus Wexmoor"  # made-up officials
+SIGNERS = [("Wendell Ashcombe", "Prudence Calloway"), ("Mortimer Vane", "Odessa Brightwater"),
+           ("Lucius Penhallow", "Greta Lindqvist"), ("Silas Merriweather", "Harriet Okonedo")]
+
+
+def frame(W, H, value):
+    """The border every note shares: a ruled double line, a lattice band between two rules,
+    microtext along the top and bottom edges."""
+    img = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(img)
+    m = int(H * 0.04)
+    band = int(H * 0.035)
+    d.rectangle([m, m, W - m, H - m], outline=255, width=2)
+    d.rectangle([m + band, m + band, W - m - band, H - m - band], outline=255, width=1)
+    cov = np.asarray(img, np.float32) / 255.0
+    # the lattice: two families of sine lines crossing inside the band
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
+    inner = (x > m + 2) & (x < W - m - 2) & (y > m + 2) & (y < H - m - 2)
+    inside = (x > m + band - 1) & (x < W - m - band + 1) & (y > m + band - 1) & (y < H - m - band + 1)
+    ring = inner & ~inside
+    t = x + y
+    lat = np.maximum(np.clip(1.4 - np.abs(((t / 5.0 + 0.8 * np.sin(x / 9.0)) % 1.0) - 0.5) * 6, 0, 1),
+                     np.clip(1.4 - np.abs((((x - y) / 5.0 + 0.8 * np.sin(y / 9.0)) % 1.0) - 0.5) * 6, 0, 1))
+    cov = np.maximum(cov, lat * ring * 0.75)
+    micro = Image.new("L", (W, H), 0)
+    dm = ImageDraw.Draw(micro)
+    mf = F("barlow", max(6, int(H * 0.017)))
+    s = ("THE UNITED STAKES OF AMERICA " + str(value) + " ") * 40
+    dm.text((m + band + 4, m + band + 2), s, font=mf, fill=210)
+    dm.text((m + band + 4, H - m - band - 2), s, font=mf, fill=210, anchor="ls")
+    cov = np.maximum(cov, (np.asarray(micro, np.float32) / 255.0) * (x < W - m - band - 4))
+    return cov, m + band
 
 
 def note_front(value, W, H, seed):
+    """The face: title over a portrait in its oval, the Federal Reservation Bank's seal and the
+    Treasurer's signature on the left, the Treasury's seal and the Secretary's signature on the
+    right, serials upper right and lower left, a colour-shifting numeral in the lower right,
+    a security thread through the left."""
     n = NOTES[value]
-    base = paper(W, H, n["tint"], seed=seed)
-    # background tints: a wash of the note's colour toward the middle, guilloche rosettes, waves
-    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
-    wash = np.exp(-(((x - W * 0.5) / (W * 0.35)) ** 2 + ((y - H * 0.5) / (H * 0.6)) ** 2)) * 0.5
-    base = compose(base, [(wash, n["accent"])])
-    g1 = guilloche(W, H, W * 0.5, H * 0.5, H * 0.18, H * 0.47, 13, 7, 34, 1)
-    g2 = guilloche(W, H, W * 0.16, H * 0.5, H * 0.06, H * 0.22, 9, 5, 24, 1)
-    g3 = guilloche(W, H, W * 0.84, H * 0.5, H * 0.06, H * 0.22, 11, 5, 24, 1)
-    waves = wave_band(W, H, 60, H * 0.012, 0.045)
     ink = n["ink"]
-    layers = [(waves * 0.18, n["accent"]), (g1 * 0.32, n["accent"]), (g2 * 0.5, ink), (g3 * 0.5, ink)]
-    # the frame: double rule, a band of microtext, corner cartouches
-    cov = np.zeros((H, W), np.float32)
-    img = Image.new("L", (W, H), 0)
-    d = ImageDraw.Draw(img)
-    m = int(H * 0.045)
-    d.rectangle([m, m, W - m, H - m], outline=255, width=3)
-    d.rectangle([m + 7, m + 7, W - m - 7, H - m - 7], outline=255, width=1)
-    micro = F("barlow", max(7, H // 60))
-    s = ("THEUNITEDSTAKESOFAMERICA" + str(value)) * 40
-    d.text((m + 10, m + 9), s, font=micro, fill=200)
-    d.text((m + 10, H - m - 9), s, font=micro, fill=200, anchor="ls")
-    cov = np.maximum(cov, np.asarray(img, np.float32) / 255.0)
-    # the portrait in its oval
-    pw, ph = int(H * 0.62), int(H * 0.76)
-    port = engraved_portrait(pw, ph, n["who"])
-    oval = Image.new("L", (pw + 16, ph + 16), 0)
-    ImageDraw.Draw(oval).ellipse([2, 2, pw + 13, ph + 13], outline=255, width=3)
-    px, py = int(W * 0.5 - pw / 2), int(H * 0.47 - ph / 2)
-    paste(cov, port, px, py)
-    paste(cov, np.asarray(oval, np.float32) / 255.0, px - 8, py - 8)
-    big = F("cinzel", H * 0.2)
-    title = F("cinzel", H * 0.085)
-    black = F("fraktur", H * 0.1)
-    txt = text_mask(W, H, [
-        ("THE UNITED STAKES OF AMERICA", title, (W * 0.5, H * 0.115), "mm"),
-        ("Federal Reservation Note", black, (W * 0.25, H * 0.27), "mm"),
-        (str(value), big, (W * 0.105, H * 0.2), "mm"),
-        (str(value), big, (W * 0.895, H * 0.8), "mm"),
-        (n["word"], F("cinzel", H * 0.075), (W * 0.5, H * 0.9), "mm"),
-        (n["name"], F("cinzel", H * 0.038), (W * 0.5, H * 0.845), "mm"),
-        ("THIS NOTE IS LEGAL TENDER FOR ALL DEBTS, PUBLIC, PRIVATE AND ILL-GOTTEN", F("barlow", H * 0.028), (W * 0.27, H * 0.37), "mm"),
-        ("Treasurer of the United Stakes", F("barlow", H * 0.026), (W * 0.22, H * 0.79), "mm"),
-        ("Secretary of the Treasury", F("barlow", H * 0.026), (W * 0.78, H * 0.68), "mm"),
-    ])
-    cov = np.maximum(cov, txt)
-    paste(cov, signature(int(W * 0.17), int(H * 0.1), seed), int(W * 0.14), int(H * 0.66))
-    paste(cov, signature(int(W * 0.17), int(H * 0.1), seed + 5), int(W * 0.7), int(H * 0.55))
-    # the Federal Reservation Bank of Shy Town's seal (black), the Treasury's (green)
-    bank = seal(int(H * 0.3), "FEDERAL RESERVATION BANK OF SHY TOWN", n["letter"], "cinzel")
-    paste(cov, bank, int(W * 0.14), int(H * 0.42))
-    tre = seal(int(H * 0.27), "THE DEPARTMENT OF THE TREASURY 1847", "$", "abril")
+    base = paper(W, H, n["tint"], seed=seed)
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
+    wash = np.exp(-(((x - W * 0.5) / (W * 0.33)) ** 2 + ((y - H * 0.5) / (H * 0.55)) ** 2)) * 0.45
+    base = compose(base, [(wash, n["accent"])])
+    # the printed background: fine waves and three light rosettes, under everything
+    g1 = guilloche(W, H, W * 0.5, H * 0.52, H * 0.2, H * 0.46, 13, 7, 30, 1)
+    g2 = guilloche(W, H, W * 0.2, H * 0.53, H * 0.05, H * 0.16, 9, 5, 18, 1)
+    g3 = guilloche(W, H, W * 0.79, H * 0.5, H * 0.05, H * 0.15, 11, 5, 18, 1)
+    waves = wave_band(W, H, 70, H * 0.01, 0.045)
+    layers = [(waves * 0.14, n["accent"]), (g1 * 0.16, n["accent"]), (g2 * 0.22, n["accent"]), (g3 * 0.22, n["accent"])]
+    cov, inset = frame(W, H, value)
+    # the portrait in its oval, with a ribbon for the name under it
+    ph = int(H * 0.6)
+    pw = int(ph * 0.81)
+    px, py = int(W * 0.5 - pw / 2), int(H * 0.19)
+    paste(cov, engraved_portrait(pw, ph, n["who"]), px, py)
+    ov = Image.new("L", (W, H), 0)
+    do = ImageDraw.Draw(ov)
+    do.ellipse([px - 6, py - 6, px + pw + 6, py + ph + 6], outline=255, width=3)
+    do.ellipse([px - 11, py - 11, px + pw + 11, py + ph + 11], outline=255, width=1)
+    rw, ry = pw * 0.78, py + ph + 4
+    do.rectangle([W / 2 - rw / 2, ry - H * 0.035, W / 2 + rw / 2, ry + H * 0.035], fill=0, outline=255, width=1)
+    cov = np.maximum(cov, np.asarray(ov, np.float32) / 255.0)
+    clear = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(clear).rectangle([W / 2 - rw / 2 + 1, ry - H * 0.035 + 1, W / 2 + rw / 2 - 1, ry + H * 0.035 - 1], fill=255)
+    cov *= 1.0 - np.asarray(clear, np.float32) / 255.0
+    L = W * 0.205  # the left column's middle
+    R = W * 0.795  # the right column's
+    colw = W * 0.27
+    items = [
+        ("THE UNITED STAKES OF AMERICA", fit_font("cinzel", "THE UNITED STAKES OF AMERICA", W * 0.62, H * 0.075), (W * 0.5, H * 0.125), "mm"),
+        (n["name"], fit_font("cinzel", n["name"], rw * 0.9, H * 0.04), (W * 0.5, ry), "mm"),
+        (n["word"], fit_font("cinzel", n["word"], W * 0.42, H * 0.055), (W * 0.5, H * 0.875), "mm"),
+        ("Federal Reservation Note", fit_font("fraktur", "Federal Reservation Note", colw, H * 0.075), (L, H * 0.23), "mm"),
+        ("THIS NOTE IS LEGAL TENDER", F("barlow", H * 0.026), (L, H * 0.305), "mm"),
+        ("FOR ALL DEBTS, PUBLIC, PRIVATE AND ILL-GOTTEN", fit_font("barlow", "FOR ALL DEBTS, PUBLIC, PRIVATE AND ILL-GOTTEN", colw, H * 0.026), (L, H * 0.34), "mm"),
+        ("Treasurer of the United Stakes", F("barlow", H * 0.024), (W * 0.25, H * 0.815), "mm"),
+        ("Secretary of the Treasury", F("barlow", H * 0.024), (R, H * 0.71), "mm"),
+        ("SERIES 2026", F("cinzel", H * 0.028), (R, H * 0.33), "mm"),
+        (str(value), F("cinzel", H * 0.13), (inset + W * 0.055, inset + H * 0.085), "mm"),
+        (str(value), F("cinzel", H * 0.13), (W - inset - W * 0.055, inset + H * 0.085), "mm"),
+        (str(value), F("cinzel", H * 0.13), (inset + W * 0.055, H - inset - H * 0.085), "mm"),
+    ]
+    cov = np.maximum(cov, text_mask(W, H, items))
+    paste(cov, signature(int(W * 0.16), int(H * 0.09), TREASURER), int(W * 0.25 - W * 0.08), int(H * 0.705))
+    paste(cov, signature(int(W * 0.16), int(H * 0.09), SECRETARY), int(R - W * 0.08), int(H * 0.6))
+    s1 = int(H * 0.23)
+    paste(cov, seal(s1, "FEDERAL RESERVATION BANK OF SHY TOWN", n["letter"], "cinzel"), int(L - s1 / 2), int(H * 0.38))
     layers.append((cov, ink))
-    tre_c = np.zeros((H, W), np.float32)
-    paste(tre_c, tre, int(W * 0.72), int(H * 0.32))
-    layers.append((tre_c * 0.92, (0.16, 0.42, 0.22)))
-    # serial numbers (green), the security thread, and a big tinted numeral
+    tre = np.zeros((H, W), np.float32)
+    s2 = int(H * 0.22)
+    paste(tre, seal(s2, "THE DEPARTMENT OF THE TREASURY 1847", "$", "abril"), int(R - s2 / 2), int(H * 0.4))
+    layers.append((tre * 0.9, (0.16, 0.42, 0.22)))
     serial = "%s%s %08d %s" % (n["letter"], "BCDEFKL"[seed % 7], RNG.randrange(10 ** 7, 10 ** 8), "ABCDEF"[seed % 6])
-    ser = text_mask(W, H, [(serial, F("bebas", H * 0.075), (W * 0.62, H * 0.2), "mm"),
-                           (serial, F("bebas", H * 0.075), (W * 0.26, H * 0.62), "mm")])
-    layers.append((ser, (0.14, 0.4, 0.2)))
+    sf = F("bebas", H * 0.062)
+    layers.append((text_mask(W, H, [(serial, sf, (R, H * 0.26), "mm"), (serial, sf, (L, H * 0.655), "mm")]), (0.14, 0.4, 0.2)))
+    # the colour-shifting numeral (copper turning green as the note tilts: here, its face colour)
+    num = text_mask(W, H, [(str(value), F("abril", H * 0.17), (W * 0.865, H * 0.82), "mm")])
+    layers.append((num * 0.92, n["shift"]))
     thread = np.zeros((H, W), np.float32)
-    tx = int(W * 0.36)
-    thread[:, tx:tx + max(3, W // 220)] = 0.55
+    tx = int(W * 0.345)
+    thread[inset:H - inset, tx:tx + max(3, W // 240)] = 0.4
     layers.append((thread, n["thread"]))
-    num = text_mask(W, H, [(str(value), F("abril", H * 0.36), (W * 0.84, H * 0.37), "mm")])
-    layers.append((num * 0.6, n["accent"]))
     return compose(base, layers)
 
 
 def note_back(value, W, H, seed):
+    """The back: the Hall of Accounts in a ruled panel, the motto over it, numerals in the
+    corners and a large one on the right."""
     n = NOTES[value]
     base = paper(W, H, n["tint"], seed=seed + 1)
-    g = guilloche(W, H, W * 0.5, H * 0.5, H * 0.22, H * 0.5, 17, 9, 40, 1)
-    waves = wave_band(W, H, 50, H * 0.015, 0.03)
-    layers = [(waves * 0.2, n["accent"]), (g * 0.25, n["accent"])]
-    cov = np.zeros((H, W), np.float32)
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
+    g = guilloche(W, H, W * 0.5, H * 0.5, H * 0.22, H * 0.48, 17, 9, 34, 1)
+    waves = wave_band(W, H, 60, H * 0.012, 0.03)
+    layers = [(waves * 0.16, n["accent"]), (g * 0.14, n["accent"])]
+    cov, inset = frame(W, H, value)
+    vw, vh = int(W * 0.5), int(H * 0.5)
+    vx, vy = int(W * 0.46 - vw / 2), int(H * 0.27)
+    paste(cov, hall_of_accounts(vw, vh), vx, vy)
     img = Image.new("L", (W, H), 0)
     d = ImageDraw.Draw(img)
-    m = int(H * 0.045)
-    d.rectangle([m, m, W - m, H - m], outline=255, width=3)
-    d.rectangle([m + 7, m + 7, W - m - 7, H - m - 7], outline=255, width=1)
-    vw, vh = int(W * 0.52), int(H * 0.56)
-    d.rectangle([W / 2 - vw / 2 - 6, H * 0.5 - vh / 2 - 6, W / 2 + vw / 2 + 6, H * 0.5 + vh / 2 + 6], outline=255, width=2)
+    d.rectangle([vx - 5, vy - 5, vx + vw + 5, vy + vh + 5], outline=255, width=2)
+    d.rectangle([vx - 9, vy - 9, vx + vw + 9, vy + vh + 9], outline=255, width=1)
     cov = np.maximum(cov, np.asarray(img, np.float32) / 255.0)
-    paste(cov, hall_of_accounts(vw, vh), int(W / 2 - vw / 2), int(H * 0.5 - vh / 2))
-    txt = text_mask(W, H, [
-        ("THE UNITED STAKES OF AMERICA", F("cinzel", H * 0.085), (W * 0.5, H * 0.12), "mm"),
-        ("IN DEBT WE TRUST", F("cinzel", H * 0.06), (W * 0.5, H * 0.2), "mm"),
-        ("HALL OF ACCOUNTS", F("cinzel", H * 0.045), (W * 0.5, H * 0.83), "mm"),
-        (n["word"], F("cinzel", H * 0.07), (W * 0.5, H * 0.91), "mm"),
-        (str(value), F("cinzel", H * 0.2), (W * 0.11, H * 0.22), "mm"),
-        (str(value), F("cinzel", H * 0.2), (W * 0.89, H * 0.22), "mm"),
-        (str(value), F("cinzel", H * 0.2), (W * 0.11, H * 0.8), "mm"),
-        (str(value), F("abril", H * 0.42), (W * 0.89, H * 0.66), "mm"),
-    ])
-    cov = np.maximum(cov, txt)
+    cx = vx + vw / 2
+    items = [
+        ("THE UNITED STAKES OF AMERICA", fit_font("cinzel", "THE UNITED STAKES OF AMERICA", W * 0.6, H * 0.075), (cx, H * 0.13), "mm"),
+        ("IN DEBT WE TRUST", F("cinzel", H * 0.045), (cx, H * 0.215), "mm"),
+        ("HALL OF ACCOUNTS", F("cinzel", H * 0.038), (cx, vy + vh + H * 0.05), "mm"),
+        (n["word"], fit_font("cinzel", n["word"], W * 0.42, H * 0.055), (cx, H * 0.88), "mm"),
+        (str(value), F("cinzel", H * 0.13), (inset + W * 0.055, inset + H * 0.085), "mm"),
+        (str(value), F("cinzel", H * 0.13), (W - inset - W * 0.055, inset + H * 0.085), "mm"),
+        (str(value), F("cinzel", H * 0.13), (inset + W * 0.055, H - inset - H * 0.085), "mm"),
+        (str(value), F("cinzel", H * 0.13), (W - inset - W * 0.055, H - inset - H * 0.085), "mm"),
+    ]
+    cov = np.maximum(cov, text_mask(W, H, items))
     layers.append((cov, n["ink"]))
+    big = text_mask(W, H, [(str(value), fit_font("abril", str(value), W * 0.2, H * 0.34), (W * 0.84, H * 0.52), "mm")])
+    layers.append((big * 0.85, n["accent"]))
     return compose(base, layers)
 
 
@@ -468,7 +497,7 @@ def certificate(W, H, title, lines, seed, tint=(0.95, 0.92, 0.82), ink=(0.12, 0.
     items = [(title, F("fraktur", min(W, H) * 0.075), (W * 0.5, H * 0.16), "mm")]
     y = H * 0.27
     for text, size, font in lines:
-        items.append((text, F(font, min(W, H) * size), (W * 0.5, y), "mm"))
+        items.append((text, fit_font(font, text, W - 2 * m - 40, min(W, H) * size), (W * 0.5, y), "mm"))
         y += min(W, H) * size * 1.55
     cov = np.maximum(border, text_mask(W, H, items))
     if coupons:  # the coupons along the bottom, each with its date and dotted cut line
@@ -483,8 +512,9 @@ def certificate(W, H, title, lines, seed, tint=(0.95, 0.92, 0.82), ink=(0.12, 0.
             cd.text((x0 + cw / 2, cy + 50), "$1,250", font=F("cinzel", W * 0.03), fill=255, anchor="mm")
             cd.text((x0 + cw / 2, cy + 78), "JUNE 1, %d" % (2027 + i), font=F("barlow", W * 0.018), fill=255, anchor="mm")
         cov = np.maximum(cov, np.asarray(cimg, np.float32) / 255.0)
-    paste(cov, signature(int(W * 0.25), int(H * 0.05), seed), int(W * 0.12), int(H * 0.62))
-    paste(cov, signature(int(W * 0.25), int(H * 0.05), seed + 3), int(W * 0.62), int(H * 0.62))
+    names = SIGNERS[seed % len(SIGNERS)]
+    paste(cov, signature(int(W * 0.25), int(H * 0.05), names[0]), int(W * 0.12), int(H * 0.62))
+    paste(cov, signature(int(W * 0.25), int(H * 0.05), names[1]), int(W * 0.62), int(H * 0.62))
     sl = seal(int(min(W, H) * 0.2), "STATE OF KASKAW - CROOK COUNTY - RECORDED", "K", "fraktur")
     sc = np.zeros((H, W), np.float32)
     paste(sc, sl, int(W * 0.5 - sl.shape[1] / 2), int(H * 0.56))

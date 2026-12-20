@@ -60,6 +60,12 @@ public:
     // A scatter of things on a surface: `count` of `kind` dropped from just above `centre`
     // within `half` (x, z), each turned at random. Settles under the physics.
     void scatter(int kind, int count, const glm::vec3& centre, const glm::vec2& half, uint32_t seed, const std::string& where = {});
+    // Lays things out in rows on a flat surface, as on a display table or a heist's
+    // count-up: each row's kinds side by side (spaced by their own size), rows one behind
+    // the other going `forward` from `front` (the near edge's middle, on the surface).
+    // Returns the ids, row by row.
+    std::vector<uint32_t> layOut(const std::vector<std::vector<int>>& rows, const glm::vec3& front, const glm::vec3& forward,
+                                 const std::string& where = {});
     void remove(uint32_t id);
     void clear();
     // A new game: nothing lying about, nothing taken, nothing carried.

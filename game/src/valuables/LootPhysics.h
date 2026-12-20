@@ -98,6 +98,7 @@ private:
     glm::vec3 m_origin{0.0f};
     bool m_haveOrigin = false;
     float m_mirrorClock = 1e9f;
+    bool m_mirrorsDirty = true; // something new is loose: copy the world round it before it falls
 };
 
 } // namespace sandbox::valuables

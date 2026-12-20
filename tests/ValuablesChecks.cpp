@@ -17,6 +17,10 @@
 #include "valuables/LootPhysics.h"
 #include "valuables/LootSystem.h"
 #include "valuables/Valuables.h"
+#include "redline/physics/PhysicsWorld.h"
+
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -208,6 +212,81 @@ void haulChecks(Catalogue& c)
     check(paid == fence && again.haul().empty(), "selling it all empties the haul", double(paid));
 }
 
+void layOutChecks(Catalogue& c)
+{
+    std::printf("A display spread\n");
+    LootSystem loot(c);
+    loot.physics().addFloor({0.0f, -0.05f, 0.0f}, {4.0f, 0.05f, 4.0f});
+    std::vector<std::vector<int>> rows;
+    for (Family f : {Family::Gem, Family::Coin, Family::Jewelry, Family::Metal, Family::Cash, Family::Paper, Family::Gadget, Family::Bag}) {
+        const std::vector<int> kinds = c.ofFamily(f);
+        const int n = std::min<int>(int(kinds.size()), 12);
+        std::vector<int> row;
+        for (int i = 0; i < n; ++i)
+            row.push_back(kinds[(size_t(i) * kinds.size()) / size_t(n)]);
+        rows.push_back(row);
+    }
+    const std::vector<uint32_t> ids = loot.layOut(rows, {0.0f, 0.0f, -0.5f}, {0.0f, 0.0f, -1.0f});
+    std::vector<glm::vec3> at;
+    for (uint32_t id : ids)
+        at.push_back(loot.item(id)->pose.position);
+    LootInput in;
+    in.feet = {0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < 60 * 8; ++i)
+        loot.update(1.0f / 60.0f, in);
+    float worst = 0.0f, lowest = 1.0f;
+    std::string who;
+    for (size_t i = 0; i < ids.size(); ++i) {
+        const LootItem* it = loot.item(ids[i]);
+        const glm::vec3 d = it->pose.position - at[i];
+        const float slide = std::sqrt(d.x * d.x + d.z * d.z);
+        if (slide > 0.04f)
+            std::printf("    %s slid %.3f m\n", c.kind(it->kind).name.c_str(), slide);
+        if (slide > worst) {
+            worst = slide;
+            who = c.kind(it->kind).name;
+        }
+        lowest = std::min(lowest, it->pose.position.y);
+    }
+    check(ids.size() > 40, "lays out every family in rows", double(ids.size()));
+    check(worst < 0.12f, "nothing is knocked about as it settles (most slid, m): " + who, worst);
+    check(lowest > -0.005f, "nothing sinks through the table (lowest centre, m)", lowest);
+}
+
+void worldChecks(Catalogue& c)
+{
+    std::printf("On the city's own ground\n");
+    // The game's pavements are triangle meshes in the real physics world; loot copies
+    // them into its own (scaled) world the moment something is put down.
+    redline::physics::PhysicsWorld world;
+    JPH::TriangleList tris;
+    const float y = 0.21f;
+    tris.push_back(JPH::Triangle(JPH::Float3(-20, y, -20), JPH::Float3(-20, y, 20), JPH::Float3(20, y, 20)));
+    tris.push_back(JPH::Triangle(JPH::Float3(-20, y, -20), JPH::Float3(20, y, 20), JPH::Float3(20, y, -20)));
+    JPH::MeshShapeSettings ms(tris);
+    JPH::ShapeSettings::ShapeResult r = ms.Create();
+    world.addStatic(r.Get(), glm::vec3(900.0f, 0.0f, -500.0f));
+    world.system().OptimizeBroadPhase();
+    LootSystem loot(c);
+    loot.setWorld(&world);
+    LootInput in;
+    in.feet = {900.0f, y, -500.0f};
+    // A frame or two of nothing first, as in the game.
+    for (int i = 0; i < 30; ++i)
+        loot.update(1.0f / 60.0f, in);
+    std::vector<std::vector<int>> rows = {{c.find("gold_kilobar"), c.find("gold_coin"), c.find("ruby")},
+                                          {c.find("note_100"), c.find("cuban_chain"), c.find("duffel_bag")}};
+    const std::vector<uint32_t> ids = loot.layOut(rows, in.feet + glm::vec3(0.0f, 0.0f, -0.7f), {0.0f, 0.0f, -1.0f});
+    // Long, slow frames (a hitch) must not let anything through.
+    for (int i = 0; i < 40; ++i)
+        loot.update(1.0f / 15.0f, in);
+    float lowest = 1.0f;
+    for (uint32_t id : ids)
+        lowest = std::min(lowest, loot.item(id)->pose.position.y - y);
+    check(lowest > -0.002f, "dropped loot lands on the pavement mesh (lowest centre above it, m)", lowest);
+    check(loot.physics().mirroredCount() >= 1, "the pavement was copied into the loot's world", loot.physics().mirroredCount());
+}
+
 } // namespace
 
 int main()
@@ -221,6 +300,8 @@ int main()
     meshChecks(c);
     physicsChecks(c);
     haulChecks(c);
+    layOutChecks(c);
+    worldChecks(c);
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "PASSED", g_failures);
     return g_failures ? 1 : 0;
 }
