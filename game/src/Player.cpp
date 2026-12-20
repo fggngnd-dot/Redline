@@ -693,7 +693,7 @@ void Player::stepRagdoll(const PlayerInput& input, float dt)
 
     const bool down = m_active.mode() == Mode::Down || m_active.mode() == Mode::Dead;
     const bool settled = m_stillTime > 1.0f || m_ragdoll.asleep();
-    if (down && !stayDown && ((m_wantsUp && speed < 2.0f && m_stateTime > 0.6f) || m_active.readyToGetUp() ||
+    if (down && !stayDown && !pinned && ((m_wantsUp && speed < 2.0f && m_stateTime > 0.6f) || m_active.readyToGetUp() ||
                  (settled && m_stateTime > 2.0f)))
         startGettingUp();
 
