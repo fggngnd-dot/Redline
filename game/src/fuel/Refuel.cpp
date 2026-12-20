@@ -1,4 +1,5 @@
 #include "fuel/Refuel.h"
+#include "shops/Kiosk.h"
 
 #include "Cars.h"
 #include "Player.h"
@@ -276,8 +277,8 @@ void Refuel::stepDriving(Simulation& sim, float dt)
 
 glm::vec3 Refuel::counterPoint(const World& world, const FuelSite& site)
 {
-    const ForecourtLayout L = forecourtLayout(site);
-    return forecourtToWorld(world, site, L.kioskDoor + glm::vec3(0.0f, 0.0f, 0.7f));
+    return shops::kioskCustomerPoint(world, site); // inside, at the counter
+
 }
 
 int Refuel::prepayPump(int site) const

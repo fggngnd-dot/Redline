@@ -28,6 +28,8 @@ namespace sandbox::fuel {
 enum class Brand { Shill, Speedweigh, BigProfits, Other };
 Brand brandOf(const std::string& name);
 const char* brandName(Brand b);
+// The brand's colours: its main livery colour and the accent stripe.
+void brandColours(Brand b, glm::vec3& main, glm::vec3& accent);
 
 struct ForecourtLayout {
     glm::vec2 half{15.0f, 12.0f};        // the plot (x along the street, z depth)
@@ -63,13 +65,13 @@ glm::vec3 worldToForecourt(const World& world, const FuelSite& site, const glm::
 bool onForecourt(const World& world, const FuelSite& site, const glm::vec3& p, float margin = 0.0f);
 
 // Collision boxes, local (turn with forecourtRotation(), move to forecourtToWorld({0,0,0})):
-// kiosk, canopy columns and roof, islands, dispensers, propane cage, vent pipes, sign pole.
+// the walk-in kiosk (shops/Kiosk), canopy columns and roof, islands, dispensers, propane cage, vent pipes, sign pole.
 void forecourtColliders(const FuelSite& site, std::vector<redline::Bounds>& out);
 
 enum class ForecourtPart {
-    Base,      // concrete, kiosk, canopy, islands, cage, vents, sign
+    Base,      // concrete, canopy, islands, cage, vents, sign (the kiosk is shops/Kiosk)
     Slab,      // only the concrete (a station being rebuilt: construction/ draws the rest)
-    Lights,    // canopy lights, the kiosk's lit windows and the sign's panel (drawn when the power's on)
+    Lights,    // canopy lights and the sign's panel (drawn when the power's on)
     Count
 };
 redline::MeshData buildForecourt(const FuelSite& site, ForecourtPart part, int seed);

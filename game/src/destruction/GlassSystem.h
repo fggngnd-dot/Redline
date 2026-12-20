@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <iosfwd>
 #include <map>
 #include <memory>
@@ -90,6 +91,13 @@ public:
 
     void save(std::ostream& f) const;
     bool loadLine(const std::string& line);
+
+    // Glass that isn't a city lot's (the gas station kiosks' storefronts,
+    // shops/Kiosk) hears every blast and strike too. `reach` is how far the
+    // front goes (no pane past it breaks); whatever breaks is reported in `out`
+    // (it joins takeBreaks(): the sound and the shards). strike returns the panes broken.
+    std::function<void(const glm::vec3& centre, float tntKg, float reach, std::vector<GlassBreak>& out)> extraBlast;
+    std::function<int(const glm::vec3& point, float radius, const glm::vec3& from, std::vector<GlassBreak>& out)> extraStrike;
 
     // Seconds until plywood goes up, and until new glass is in.
     static constexpr float kBoardAfter = 180.0f;

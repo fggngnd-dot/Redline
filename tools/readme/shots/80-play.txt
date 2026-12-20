@@ -5,3 +5,5 @@ police-station | The 1st District police station | --place 5
 phone-texts | Texting on Teo's phone | --phone 4 --phone-app thread
 gas-pump | Filling up at a Shill station: the pump's own screen, the hose and nozzle in the filler | --at-pump 2 --fuel 0.1 --refuel-demo 12 --pump-cam | at=74
 mini-mart | A gas station's food mart: the counter's shelf list, Chicago tax on the receipt | --at-counter 2 --press-e-at 12 | at=40
+kiosk-inside | Walk into any gas station: Blender-built shelves, coolers, coffee bar and counter under a drop ceiling | --kiosk-cam 2 | at=30
+kiosk-front | A Shill station's shop from the pumps: storefront glass that breaks, doors that swing open as you walk up | --kiosk-cam 2 out | at=30

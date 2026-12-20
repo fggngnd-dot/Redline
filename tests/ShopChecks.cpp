@@ -13,14 +13,23 @@
 #include "fuel/Forecourt.h"
 #include "fuel/Refuel.h"
 #include "places/PlaceSystem.h"
+#include "destruction/GlassSystem.h"
+#include "gear/GearProps.h"
+#include "shops/Kiosk.h"
 #include "shops/MiniMart.h"
 #include "shops/Till.h"
 
+#include <algorithm>
 #include <cmath>
+#include <queue>
+#include <redline/Textures.h>
+#include <sstream>
 #include <cstdio>
 #include <memory>
 #include <random>
 #include <string>
+#include <unordered_map>
+#include <glm/gtc/quaternion.hpp>
 
 using namespace sandbox;
 using namespace sandbox::shops;
@@ -225,6 +234,124 @@ int main()
         std::printf("    %.2f gal in the tank, %zu cans left\n", t ? double(t->gallons) : -1.0, refuel.cans().size());
         check(t && t->gallons > 1.9f && refuel.cans().empty(), "two gallons went in, the can's empty", t ? t->gallons : -1);
         check(refuel.tanks.throttleFactor(car->id, sim.time()) > 0.5f, "the engine runs again", refuel.tanks.throttleFactor(car->id, sim.time()));
+    }
+
+    std::printf("The walk-in kiosks:\n");
+    {
+        std::unordered_map<std::string, redline::MeshData> kit;
+        std::string error;
+        const bool loaded = gear::GearProps::loadKit(redline::assetPath("models/kiosk/kiosk_kit.gltf"), kit, &error);
+        check(loaded && kit.size() >= 11, "the Blender kit loads: " + (loaded ? std::to_string(kit.size()) + " pieces" : error), double(kit.size()));
+
+        int bad = 0, unreachable = 0, items = 0, panes = 0;
+        for (size_t si = 0; si < world->fuelSites().size(); ++si) {
+            const KioskLayout k = kioskLayout(world->fuelSites()[si]);
+            items += int(k.items.size());
+            panes += int(k.panes.size());
+            std::vector<redline::Bounds> solid;
+            for (const KioskItem& it : k.items) {
+                if (it.outside)
+                    continue;
+                const redline::Bounds& b = it.box;
+                if (b.min.x < k.inMin.x - 0.02f || b.max.x > k.inMax.x + 0.02f || b.min.z < k.inMin.z - 0.02f || b.max.z > k.inMax.z + 0.02f) {
+                    std::printf("    %s: %s sticks through the wall\n", world->fuelSites()[si].name.c_str(), it.node.c_str());
+                    ++bad;
+                }
+                for (const redline::Bounds& o : solid)
+                    if (b.min.x < o.max.x - 0.03f && b.max.x > o.min.x + 0.03f && b.min.z < o.max.z - 0.03f && b.max.z > o.min.z + 0.03f) {
+                        std::printf("    %s: %s overlaps another piece\n", world->fuelSites()[si].name.c_str(), it.node.c_str());
+                        ++bad;
+                    }
+                solid.push_back(b);
+            }
+            // Walk it on a 10 cm grid with a 0.25 m body: in through the doors, to the counter,
+            // round behind it to the clerk's spot, and up to every cooler door.
+            const float cell = 0.1f, body = 0.25f;
+            const int nx = int((k.inMax.x - k.inMin.x) / cell), nz = int((k.inMax.z - k.inMin.z) / cell);
+            auto free = [&](int i, int j) {
+                const float x = k.inMin.x + (float(i) + 0.5f) * cell, z = k.inMin.z + (float(j) + 0.5f) * cell;
+                if (x < k.inMin.x + body || x > k.inMax.x - body || z < k.inMin.z + body || z > k.inMax.z - body)
+                    return false;
+                for (const redline::Bounds& b : solid)
+                    if (x > b.min.x - body && x < b.max.x + body && z > b.min.z - body && z < b.max.z + body)
+                        return false;
+                return true;
+            };
+            std::vector<uint8_t> seen(size_t(nx * nz), 0);
+            std::queue<std::pair<int, int>> open;
+            const int di = int((k.doorX - k.inMin.x) / cell), dj = nz - 4;
+            if (di >= 0 && di < nx && free(di, dj)) {
+                open.push({di, dj});
+                seen[size_t(dj * nx + di)] = 1;
+            }
+            while (!open.empty()) {
+                const auto [i, j] = open.front();
+                open.pop();
+                const int d[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                for (const auto& v : d) {
+                    const int a = i + v[0], b = j + v[1];
+                    if (a < 0 || b < 0 || a >= nx || b >= nz || seen[size_t(b * nx + a)] || !free(a, b))
+                        continue;
+                    seen[size_t(b * nx + a)] = 1;
+                    open.push({a, b});
+                }
+            }
+            auto reach = [&](const glm::vec3& p, float slack) {
+                for (int j = 0; j < nz; ++j)
+                    for (int i = 0; i < nx; ++i)
+                        if (seen[size_t(j * nx + i)] &&
+                            glm::length(glm::vec2(k.inMin.x + (float(i) + 0.5f) * cell - p.x, k.inMin.z + (float(j) + 0.5f) * cell - p.z)) < slack)
+                            return true;
+                return false;
+            };
+            std::vector<std::pair<std::string, glm::vec3>> goals = {{"the counter", k.customer}, {"the clerk's spot", k.clerk}};
+            for (const KioskItem& it : k.items)
+                if (it.node == "cooler" || it.node == "coffee" || it.node == "atm")
+                    goals.push_back({it.node, it.local + glm::mat3_cast(glm::angleAxis(it.yaw, glm::vec3(0, 1, 0))) * glm::vec3(0.0f, 0.0f, 0.9f)});
+            for (const auto& [what, p] : goals)
+                if (!reach(p, 0.35f)) {
+                    std::printf("    %s: can't walk to %s\n", world->fuelSites()[si].name.c_str(), what.c_str());
+                    ++unreachable;
+                }
+        }
+        std::printf("    %zu kiosks, %d pieces of furniture, %d storefront panes\n", world->fuelSites().size(), items, panes);
+        check(bad == 0, "every piece inside the walls, none on top of another", bad);
+        check(unreachable == 0, "in through the doors to the counter, behind it, to every cooler, the coffee and the ATM", unreachable);
+
+        // The storefront glass.
+        Kiosks kiosks(*world);
+        std::vector<destruction::GlassBreak> breaks;
+        const WindowPane p0 = kiosks.pane(0, 0);
+        const glm::vec3 mid = (p0.corner[0] + p0.corner[2]) * 0.5f;
+        const int hit = kiosks.strike(mid, 0.04f, mid + p0.normal * 10.0f, breaks);
+        check(hit == 1 && kiosks.glass(0).panes[0] == PaneState::Broken && breaks.size() == 1, "a round through one pane breaks that pane", hit);
+        const FuelSite& s1 = world->fuelSites()[1 % world->fuelSites().size()];
+        const KioskLayout& k1 = kiosks.layout(1 % kiosks.size());
+        const glm::vec3 bomb = fuel::forecourtToWorld(*world, s1, {k1.doorX, 1.0f, k1.shellMax.z + 8.0f});
+        breaks.clear();
+        kiosks.blast(bomb, 5.0f, 200.0f, breaks); // a car bomb's worth, 8 m off the doors
+        int gone = 0;
+        for (PaneState st : kiosks.glass(1 % kiosks.size()).panes)
+            gone += st == PaneState::Broken;
+        check(gone == int(k1.panes.size()), "5 kg of TNT 8 m out takes the whole storefront", gone);
+        breaks.clear();
+        Kiosks quiet(*world);
+        quiet.blast(bomb + fuel::forecourtRotation(s1) * glm::vec3(0.0f, 0.0f, 400.0f), 5.0f, 1000.0f, breaks);
+        check(quiet.brokenPanes() == 0, "the same 400 m off: nothing", quiet.brokenPanes());
+        std::ostringstream saved;
+        kiosks.save(saved);
+        Kiosks again(*world);
+        std::istringstream lines(saved.str());
+        for (std::string line; std::getline(lines, line);)
+            again.loadLine(line);
+        check(again.brokenPanes() == kiosks.brokenPanes() && again.brokenPanes() > 0, "broken panes saved and loaded", again.brokenPanes());
+        const glm::vec3 far = bomb + glm::vec3(5000.0f, 0.0f, 0.0f);
+        for (int i = 0; i < 200; ++i)
+            kiosks.step(1.0f, sim.fuel(), far, breaks);
+        check(kiosks.glass(1 % kiosks.size()).panes[0] == PaneState::Boarded, "plywood over the holes after a few minutes out of sight", 0);
+        for (int i = 0; i < 1100; ++i)
+            kiosks.step(1.0f, sim.fuel(), far, breaks);
+        check(kiosks.brokenPanes() == 0, "new glass in after twenty minutes", kiosks.brokenPanes());
     }
 
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "All shop checks passed");
