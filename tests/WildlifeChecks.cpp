@@ -347,6 +347,23 @@ int main()
                   double(m.bindPose.vertices.size()));
             check(weightsOk, "every vertex's skin weights add up to one", 0.0);
         }
+        // Every sculpted pack in the repository loads, both sexes, and faces outward.
+        int packs = 0, outward = 0;
+        for (SpeciesId id : {SpeciesId::Whitetail, SpeciesId::MuleDeer, SpeciesId::Elk, SpeciesId::Wolf, SpeciesId::Coyote,
+                             SpeciesId::RedFox, SpeciesId::GrayFox, SpeciesId::BlackBear, SpeciesId::Grizzly})
+            for (bool male : {true, false}) {
+                const wildlife::AnimalPack* p = wildlife::animalPack(id, male);
+                if (!p)
+                    continue;
+                ++packs;
+                double v = 0.0;
+                for (const auto& g : p->groups)
+                    for (size_t i = 0; i + 2 < g.indices.size(); i += 3)
+                        v += double(glm::dot(g.positions[g.indices[i]],
+                                             glm::cross(g.positions[g.indices[i + 1]], g.positions[g.indices[i + 2]]))) / 6.0;
+                outward += v > 0.0 ? 1 : 0;
+            }
+        check(packs == 18 && outward == packs, "deer, elk, wolves, coyotes, foxes and bears all sculpted (packs)", double(packs));
         // Heads face forward: both eyes level, one each side (an old frame mix-up put one above the other).
         for (SpeciesId id : {SpeciesId::Whitetail, SpeciesId::Wolf, SpeciesId::BlackBear}) {
             wildlife::AnimalLook look;
