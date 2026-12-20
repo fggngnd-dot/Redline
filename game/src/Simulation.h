@@ -482,6 +482,8 @@ public:
     water::BoatSystem& boats() { return *m_boats; }
     const water::BoatSystem& boats() const { return *m_boats; }
     const water::Boat* playerBoat() const { return m_playerBoat; }
+    // Walking about on a boat's deck (boats B1), or climbing aboard one from the water.
+    const water::Boat* deckBoat() const { return m_boats->byId(m_deckBoatId); }
     // At the helm of this boat, wherever the player is.
     void putPlayerInBoat(water::Boat& boat);
     // The marina's boats tied up along Navel Pier's south side (empty on a map without the pier).
@@ -518,9 +520,12 @@ public:
         // drawn where they stand (bikeAt) and nothing else in the world feels them.
         std::vector<int> bayModel;
         std::vector<bikes::Bike*> bayBike;
-        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f); }
+        bool corral = false;      // a scooter corral (painted box, lock-to rail) rather than a bike dock
+        float spacing = 0.8f;     // m between bays
+        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * spacing, 0.0f, 0.0f); }
     };
     const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
+    static constexpr float kCorralSpacing = 1.3f; // m between scooters in a corral (parked nose to tail along the kerb)
     // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
     const std::string& bikePrompt() const { return m_bikePrompt; }
     // What bikes did lately, for the sound: each with a running number, so a listener plays each once.
@@ -730,6 +735,10 @@ private:
     bool m_toldBreath = false;
     std::unique_ptr<water::BoatSystem> m_boats;
     water::Boat* m_playerBoat = nullptr;
+    // Boats B1: the boat whose deck the player is standing on, and the one they're climbing aboard (ids).
+    uint32_t m_deckBoatId = 0, m_climbBoatId = 0;
+    void stepDeck();
+    void standUpFromHelm();
     std::vector<water::Boat*> m_marina;
     struct BoatTraffic {
         water::Boat* boat = nullptr;
@@ -756,7 +765,9 @@ private:
     void stepBikesBefore(const SimInput& input);
     void stepBikesAfter();
     void stepBikeRider(bool snap);
+    void stepScooterRider(Player::BikeRide& ride, bool snap);
     float m_bikeStanding = 0.0f;
+    std::vector<uint64_t> m_bikeDockNoRoom; // blocks whose kerb has no clear stretch for a dock or corral
     std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
     uint64_t m_bikeEventCount = 0;
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).

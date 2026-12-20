@@ -385,6 +385,12 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_hum->gain = 0.0f;
         m_device.add(m_hum);
     }
+    for (size_t i = 0; i < m_neonBuzz.size(); ++i)
+        if (ClipPtr hum = bank.get("power/hum")) {
+            m_neonBuzz[i] = std::make_shared<LoopVoice>(hum, redline::audio::Bus::Effects, 1.7f * float(i));
+            m_neonBuzz[i]->gain = 0.0f;
+            m_device.add(m_neonBuzz[i]);
+        }
     for (FireVoice& f : m_fires) {
         f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"));
         f.roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"), redline::audio::Bus::Effects, 7.0f);
@@ -501,6 +507,9 @@ WorldAudio::~WorldAudio()
             m_device.remove(b.get());
     if (m_hum)
         m_device.remove(m_hum.get());
+    for (auto& b : m_neonBuzz)
+        if (b)
+            m_device.remove(b.get());
     for (auto& r : m_rollerRun)
         m_device.remove(r.get());
     m_device.remove(m_drill.get());
@@ -1562,6 +1571,34 @@ void WorldAudio::powerGear(const Simulation& sim, const glm::vec3& listener, con
         hum = std::max(hum, smooth(55.0f, 8.0f, d));
     }
     m_hum->gain = hum * 0.55f;
+}
+
+void WorldAudio::neon(const std::vector<redline::neon::NoisyTube>& tubes, const glm::vec3& listener, const glm::vec3& right,
+                      bool paused)
+{
+    using redline::neon::State;
+    size_t voice = 0;
+    for (size_t i = 0; i < tubes.size(); ++i) {
+        const redline::neon::NoisyTube& t = tubes[i];
+        const float d = glm::length(t.position - listener);
+        // The buzz follows the tube: a failing one buzzes only while it's struggling on.
+        if (voice < m_neonBuzz.size() && m_neonBuzz[voice] && t.level > 0.02f && d < 25.0f) {
+            const float loud = t.state == State::Buzz ? 0.5f : 0.3f;
+            const float g = paused ? 0.0f : loud * std::sqrt(std::max(t.length, 0.3f)) * t.level / (1.0f + (d / 2.5f) * (d / 2.5f));
+            placeLoop(*m_neonBuzz[voice], 0x4e30400000ull + voice, t.position, listener, right, g, 1.9f, 20000.0f,
+                      14000.0f / (1.0f + d / 40.0f));
+            ++voice;
+        }
+        // A failing tube striking on: a short electric fizz.
+        if (i < m_neonLast.size()) {
+            if (!paused && t.state == State::Failing && t.level > 0.5f && m_neonLast[i] < 0.2f && d < 30.0f)
+                oneShot(m_spark, t.position, 0.22f, 1.5f + 0.3f * unit(m_seed), listener, right, 30.0f);
+            m_neonLast[i] = t.level;
+        }
+    }
+    for (; voice < m_neonBuzz.size(); ++voice)
+        if (m_neonBuzz[voice])
+            m_neonBuzz[voice]->gain = 0.0f;
 }
 
 void WorldAudio::doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& right, float dt)

@@ -64,8 +64,9 @@ public:
     float nightVision(const GearSystem& gear) const;
 
 private:
-    void playSound(GearSound s, const glm::vec3& at, const glm::vec3& ear, const glm::vec3& right);
+    void playSound(GearSound s, const glm::vec3& at, const glm::vec3& ear, const glm::vec3& right, float pitch = 1.0f, float gain = 1.0f);
     void drawWheel(const GearSystem& gear, glm::ivec2 size);
+    void drawDetector(const GearSystem& gear, glm::ivec2 size);
     void drawBinoculars(const GearSystem& gear, glm::ivec2 size, float heading);
     void drawViewfinder(const GearSystem& gear, glm::ivec2 size);
 
@@ -83,7 +84,7 @@ private:
     // Sounds.
     struct Bank {
         std::vector<redline::audio::ClipPtr> click, shutter, zoom, zipper, cloth, latex, phones, lighterOpen, lighterClose,
-            equip, raise, beep, sw, velcro, wrapper, bag;
+            equip, raise, beep, sw, velcro, wrapper, bag, detector, digSand, digSoil;
     } m_s;
     uint32_t m_seed = 0x6e3a91u;
     float m_flicker = 0.0f;

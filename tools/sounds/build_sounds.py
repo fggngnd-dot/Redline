@@ -205,6 +205,11 @@ SOUNDS = [
     ('bikes/kickstand', 'hit', [T(78978, 0.75, 2.0)]),
     ('bikes/kickstand_up', 'hit', [T(78978, 4.3, 5.6)]),
     ('bikes/crash', 'hit', [T(534161), T(534157), T(534156), T(78483, 0.1, 3.8)]),
+    # Fleet F2: e-scooters and e-bikes.
+    ('bikes/ebike_motor', 'loop', [T(523601, 27.0, 32.0)]),
+    ('scooters/motor', 'loop', [T(697379, 3.0, 6.0)]),
+    ('scooters/kick', 'hit', [T(461043, 0.0, 0.6)]),
+    ('scooters/unlock', 'hit', [T(462934, 0.0, 2.6)]),
     ('boats/outboard', 'loop', [T(690161, 60.0, 100.0)]),
     ('boats/outboard_onboard', 'loop', [T(637744, 10.0, 50.0)]),
     ('boats/idle', 'loop', [T(451396, 3.0, 33.0)]),

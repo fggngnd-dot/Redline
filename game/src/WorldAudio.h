@@ -27,6 +27,7 @@
 // Traffic engines are CarAudio's (CarAudio::traffic).
 
 #include <redline/SoundBank.h>
+#include <redline/Neon.h>
 #include "fuel/FuelSystem.h"
 #include "construction/Construction.h"
 #include "weather/StormDamage.h"
@@ -145,6 +146,12 @@ public:
     // giving, the heavy door swinging, the drill on the lock and the alarm bell
     // (audio A3). dt: real seconds (0 while paused: the loops go quiet).
     void doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& listenerRight, float dt = 0.0f);
+
+    // Neon signs (redline/Neon.h): buzzing transformers on the nearest noisy tubes
+    // (a real transformer hum, pitched up to a neon sign's thin 120 Hz buzz) and the
+    // fizz and tick of a failing tube as it struggles on. From SignSet::noisyTubes.
+    void neon(const std::vector<redline::neon::NoisyTube>& tubes, const glm::vec3& listener, const glm::vec3& listenerRight,
+              bool paused);
     // Tills and safes (PlaceSystem::takeSounds): the scanner's beep, the drawer, the receipt.
     void placeSounds(const std::vector<PlaceSound>& sounds, const glm::vec3& listener, const glm::vec3& listenerRight);
 
@@ -239,6 +246,8 @@ private:
     std::unordered_map<uint32_t, float> m_bellFor;      // by place: seconds the bell has rung
     int m_tillSounds = 0;
     std::shared_ptr<redline::audio::LoopVoice> m_hum;
+    std::array<std::shared_ptr<redline::audio::LoopVoice>, 3> m_neonBuzz;
+    std::array<float, 8> m_neonLast{}; // last level of the nearest failing tubes (a jump up = a strike)
     // Weather: rain beds, rain on leaves / a car roof / a window, storm wind; thunder.
     std::shared_ptr<redline::audio::LoopVoice> m_rainLight, m_rainHeavy, m_rainLeaves, m_rainRoof, m_rainWindow, m_stormWind;
     std::shared_ptr<redline::audio::LoopVoice> m_hailCar, m_hailGround, m_hailWindow;

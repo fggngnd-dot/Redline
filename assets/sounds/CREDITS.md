@@ -325,6 +325,10 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | bikes/crash | [bicycle crash 3.wav](https://freesound.org/people/bouncyballblue/sounds/534157/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | bikes/crash | [bicycle crash 4.wav](https://freesound.org/people/bouncyballblue/sounds/534156/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | bikes/crash | [Bike_Wreck.wav](https://freesound.org/people/1sticky8/sounds/78483/) | 1sticky8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/ebike_motor | [Urban Arrow Ebike drive](https://freesound.org/people/Eelke/sounds/523601/) | Eelke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| scooters/motor | [Electric Scooter](https://freesound.org/people/IENBA/sounds/697379/) | IENBA | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| scooters/kick | [Foot Scuff Hard Floor Gentle](https://freesound.org/people/d.n.audio.uk/sounds/461043/) | d.n.audio.uk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| scooters/unlock | [ninebot z10 electric wheel startup JRF contact RXed.wav](https://freesound.org/people/Archos/sounds/462934/) | Archos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -430,3 +434,7 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | gear/velcro | [Velcro Pull 01](https://freesound.org/people/Rudmer_Rotteveel/sounds/536231/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | gear/wrapper | [candyWrapper](https://freesound.org/people/MrFossy/sounds/590221/) | MrFossy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | gear/bag | [Fast_pickup_duffel_bag.wav](https://freesound.org/people/Ferguido/sounds/272484/) | Ferguido | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/detector | [Metal Detector Beeping](https://freesound.org/people/Amazing_Brick_Movies/sounds/414366/) | Amazing_Brick_Movies | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/dig_sand | [Digging in wet course sand (raw file)](https://freesound.org/people/f3bbbo/sounds/651294/) | f3bbbo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/dig_soil | [Digging Into Soft Soil with Small Trowell.wav](https://freesound.org/people/dhallcomposer/sounds/696531/) | dhallcomposer | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/dig_soil | [S04-30 Digging with shovel; poking ground.wav](https://freesound.org/people/craigsmith/sounds/675977/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
