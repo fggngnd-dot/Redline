@@ -443,14 +443,16 @@ pass
                           // Hook & Crook Recovery (22_repo): once per answer to an owner who objects
                           "repo",
                           // a valet shift (23_valet): once per answer to the supercar's temptation
-                          "valet"};
+                          "valet",
+                          // The Operator's payphone contracts (24_operator): shot, then run over ("an accident")
+                          "operator"};
     const char* onlyJob = std::getenv("MISSION_JOB"); // (one job while writing it)
     for (const char* job : jobs) {
         if (onlyJob && std::string(job) != onlyJob)
             continue;
         const bool rider = (std::string(job).rfind("lyft_", 0) == 0 && std::string(job) != "lyft_ride") ||
                            std::string(job).rfind("dash_", 0) == 0 && std::string(job) != "dash_food" ||
-                           std::string(job) == "amazoom_pirate"; // the variations: once per answer
+                           std::string(job) == "amazoom_pirate" || std::string(job) == "operator"; // once per answer
         const bool repo = std::string(job) == "repo";
         const bool valet = std::string(job) == "valet";
         std::printf("Playing \"%s\" a few times\n", job);
@@ -465,6 +467,8 @@ pass
         story.set("gig.night", 1); // the night-only riders (the gig session sets it in the game)
         if (std::string(job) == "lyft_granny")
             story.set("stranger.mabel", 1); // Mabel books rides once Teo's met her
+        if (std::string(job) == "operator")
+            story.set("jobs.bail_skip", 3); // the payphone rings once Teo's brought in a few skips
         int cash = 0;
         ms.giveCash = [&](int d) { cash += d; };
         // Gig jobs are paid by their app (gigs/GigBoard.h), the rest by the mission.
@@ -486,7 +490,7 @@ pass
         const int runs = std::string(job) == "bail_skip" ? 9 : repo ? 6 : valet ? 3 : std::string(job) == "mabel" || rider ? 2 : 3;
         std::vector<glm::vec2> firstMarkers;
         std::set<int> nerves;
-        bool allPassed = true, braces = false, placesDiffer = false;
+        bool allPassed = true, braces = false, placesDiffer = false, operatorOk = true;
         for (int run = 0; run < runs; ++run) {
             if (std::string(job) == "mabel")
                 story.erase("done.mabel");
@@ -544,13 +548,14 @@ pass
             if (ms.active())
                 ms.abandon(sim, story);
             nerves.insert(story.get("roll.bail_skip.nerve"));
-            if (repo)
-                std::printf("      (temper %d, night %d, owner came out %d, answer %d)\n", story.get("roll.repo.temper"),
-                            story.get("gig.night"), story.get("repo.seen"), story.get("choice.repo.peace"));
+            if (std::string(job) == "operator")
+                operatorOk = operatorOk && story.get("hit.operator.mark") == (run % 2 == 0 ? 1 : 3) && cash - cashBefore >= 3000;
             std::printf("      run %d: %.0f s, +$%d (fees so far $%d, cash tips $%d)\n", run, frames / 60.0,
                         cash - cashBefore, fees, cashTips);
         }
         check(allPassed, std::string(job) + ": passed every run, paid each time", cash);
+        if (std::string(job) == "operator")
+            check(operatorOk, "The Operator: a shot mark is a plain hit, a run-over one an accident with the bonus");
         check(!braces, std::string(job) + ": every {name} in the text was filled in");
         // (riders from rare places, a club or a cemetery gate, can come from the same one twice)
         if (runs > 1 && std::string(job) != "bail_skip" && std::string(job) != "mabel" &&

@@ -598,6 +598,14 @@ void MissionSystem::autopilot(Simulation& sim, MissionInput& in, int answer)
         }
         break;
     }
+    case Op::Hit: { // walk up and do it (answer 2: with a car, so it looks like an accident)
+        if (Pedestrian* p = actorId(s.a) ? sim.pedestrians().find(actorId(s.a)) : nullptr) {
+            sim.dropPlayerAt(p->position.x + 1.0f, p->position.z, 0.0f);
+            p->wounds.dead = true;
+            p->wounds.causeOfDeath = answer == 2 ? damage::Cause::Vehicle : damage::Cause::Bullet;
+        }
+        break;
+    }
     case Op::Winch: { // back the deck up to the car, as a driver would
         Car* target = findCar(sim, carId(s.a));
         Car* truck = jobCar(sim, s.b);
@@ -2170,6 +2178,44 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         m_cars.erase(s.a);
         m_winch = 0.0f;
         return true;
+    }
+    case Op::Hit: {
+        const std::string key = "hit." + m.id + "." + s.a;
+        auto it = m_actors.find(s.a);
+        Pedestrian* p = it == m_actors.end() || !it->second->ped ? nullptr : sim.pedestrians().find(it->second->ped);
+        if (p && p->wounds.dead) {
+            const damage::Cause c = p->wounds.causeOfDeath;
+            const bool accident = c == damage::Cause::Vehicle || c == damage::Cause::Fall;
+            story.set(key, accident ? 3 : 1);
+            p->keep = false;
+            it->second->ped = 0;
+            it->second->state = Actor::State::Gone;
+            return true;
+        }
+        if (!p) { // never turned up, or already gone
+            story.set(key, 2);
+            return true;
+        }
+        Actor& a = *it->second;
+        const glm::vec3 me = playerAt(sim);
+        const float d = glm::length(glm::vec2(p->position.x - me.x, p->position.z - me.z));
+        // Spooked: a gun out and aimed close by, or they're already running.
+        const bool gunUp = !sim.playerCar() && sim.combat().current() != combat::WeaponId::Fists && sim.combat().aiming();
+        if (a.state != Actor::State::Fleeing && gunUp && d < 28.0f) {
+            p->stationed = false;
+            sim.pedestrians().flee(m_world, *p, me);
+            a.state = Actor::State::Fleeing;
+            a.timer = 0.0f;
+        }
+        const bool gone = (a.state == Actor::State::Fleeing && d > 140.0f) || m_stepTime > s.x;
+        if (gone) {
+            sim.pedestrians().remove(a.ped);
+            a.ped = 0;
+            a.state = Actor::State::Gone;
+            story.set(key, 2);
+            return true;
+        }
+        return false;
     }
     case Op::Damage: {
         const Car* car = jobCar(sim, s.a);

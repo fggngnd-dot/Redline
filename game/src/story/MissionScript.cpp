@@ -402,6 +402,15 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         } else if (w == "scrap") { s.op = Op::Scrap; if (need(2)) s.a = arg(1); }
         else if (w == "vanish") { s.op = Op::Vanish; if (need(2)) s.a = arg(1); }
         else if (w == "escort") { s.op = Op::Escort; if (need(2)) s.a = arg(1); }
+        else if (w == "hit") {
+            s.op = Op::Hit;
+            s.x = 600.0f;
+            if (need(2)) {
+                s.a = arg(1);
+                if (t.size() > 2)
+                    number(arg(2), s.x);
+            }
+        }
         else if (w == "damage") { s.op = Op::Damage; if (need(3)) { s.a = arg(1); s.b = arg(2); } }
         else if (w == "winch") { s.op = Op::Winch; if (need(3)) { s.a = arg(1); s.b = arg(2); } }
         else if (w == "unload") {
@@ -682,7 +691,7 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
     }
 
     // Conditions can name this mission's dice rolls, catches and tails: roll.mood -> roll.<id>.mood, caught.skip == dead -> caught.<id>.skip == 2
-    static const std::regex kScoped(R"(\b(roll|caught|spotted|rammed)\.([A-Za-z0-9_]+)(\s*(==|!=)\s*(alive|dead))?)");
+    static const std::regex kScoped(R"(\b(roll|caught|spotted|rammed|hit)\.([A-Za-z0-9_]+)(\s*(==|!=)\s*(alive|dead))?)");
     for (Step& s : m.steps) {
         if (s.op != Op::JumpIfNot)
             continue;
