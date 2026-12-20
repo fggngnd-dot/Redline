@@ -25,6 +25,7 @@ add_library(RedlineEngine STATIC
     include/redline/WorldStreamer.h
     src/Clouds.cpp
     src/Clusters.cpp
+    src/Neon.cpp
     src/FlyCamera.cpp
     src/Font.cpp
     src/Crash.cpp

@@ -48,6 +48,8 @@ add_library(RedlineGame STATIC
     src/motion/Emotes.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
+    src/motion/ClimbAboard.cpp
+    src/motion/ClimbAboard.h
     src/motion/GetUp.cpp
     src/motion/GetUp.h
     src/motion/Motion.cpp
@@ -113,6 +115,7 @@ add_library(RedlineGame STATIC
     src/ShyTown.cpp
     src/ShyTown.h
     src/Signs.cpp
+    src/NeonDemo.cpp
     src/Signs.h
     src/Simulation.cpp
     src/ExcavatorRide.cpp
@@ -188,6 +191,9 @@ add_library(RedlineGame STATIC
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
+    src/water/BoatDeck.cpp
+    src/MeshPack.cpp
+    src/water/BoatDeck.h
     src/bikes/BikeAudio.cpp
     src/bikes/BikeAudio.h
     src/bikes/BikeMeshes.cpp
@@ -298,6 +304,8 @@ add_library(RedlineGame STATIC
     src/gear/Entry.h
     src/gear/Gear.cpp
     src/gear/Gear.h
+    src/gear/Detector.cpp
+    src/gear/Detector.h
     src/gear/GearKit.cpp
     src/gear/GearKit.h
     src/gear/GearPose.cpp
@@ -512,6 +520,16 @@ add_library(RedlineGame STATIC
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp
     src/dice/DicePhysics.h
+    # Random street events: snatches, muggings, carjackings, collapses, breakdowns, foot chases.
+    src/encounters/Encounters.cpp
+    src/encounters/Encounters.h
+    src/encounters/EncounterLines.cpp
+    src/encounters/EncounterLines.h
+    src/encounters/EncounterSim.cpp
+    src/encounters/EncounterView.cpp
+    src/encounters/EncounterView.h
+    src/encounters/EncounterAudio.cpp
+    src/encounters/EncounterAudio.h
     # Power: substations, district blackouts, the Blackout Sequence.
     src/power/PowerGrid.cpp
     src/power/PowerGrid.h
