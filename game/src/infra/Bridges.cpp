@@ -18,6 +18,7 @@ namespace {
 constexpr float kYellow = 4.0f;       // lights yellow before red (MUTCD: 3-6 s)
 constexpr float kGateTravel = 8.0f;   // a gate arm coming down or going up
 constexpr float kClearNeeded = 2.5f;  // the deck seen empty this long before the exit gates
+constexpr float kClearGiveUp = 90.0f; // nobody's cleared off (a stalled car, a fight on the deck): call it off
 constexpr float kExitGatesWait = 1.5f; // after the exit gates are down
 constexpr float kLockTime = 3.0f;     // locks pulled or driven home
 constexpr float kHoldMin = 15.0f;     // up at least this long
@@ -434,8 +435,16 @@ void BridgeSystem::step(float dt, const DeckQuery& deck, glm::vec3 focus)
                 const glm::vec2 hi2 = b.axis == 0 ? glm::vec2(b.a1 + 1.0f, b.across + b.halfWidth) : glm::vec2(b.across + b.halfWidth, b.a1 + 1.0f);
                 const bool someone = deck && deck(i, lo2, hi2);
                 s.clearFor = someone ? 0.0f : s.clearFor + dt;
-                if (s.clearFor >= kClearNeeded)
+                if (s.clearFor >= kClearNeeded) {
                     enter(i, BridgePhase::ExitGates);
+                } else if (s.timer >= kClearGiveUp) {
+                    // The tender won't raise a leaf with someone on it: five short
+                    // to the boat, the gates back up, and traffic gets its breather
+                    // before anyone asks again.
+                    s.requested = false;
+                    emit(BridgeEvent::Kind::HornRefuse, i, houseAt(i));
+                    enter(i, BridgePhase::GatesUp);
+                }
                 break;
             }
             case BridgePhase::ExitGates:

@@ -184,6 +184,9 @@ int main(int argc, char** argv)
         std::printf("One opening, downtown, with traffic\n");
         Simulation::deterministic = true;
         Simulation sim(world);
+        // (Strangers squaring up on the deck would hold the tender in Clearing
+        // until it calls the opening off: not what this scene checks.)
+        sim.fight().ambient = false;
         BridgeSystem& br = sim.bridges();
         // A main-stem bridge near the fork (the busiest stretch).
         const auto& riv = world->island().rivers();
@@ -306,6 +309,23 @@ int main(int argc, char** argv)
         for (int s = 0; s < 120; ++s)
             sim.update(idle, Simulation::kStep);
         check(br.closedToTraffic(i) && !br.openForBoats(i), "a broken bridge stays shut", 1.0);
+        // Someone who won't get off the deck: the tender calls it off, never raises.
+        {
+            const int j = (i + 1) % br.count();
+            const MovableBridge& mj = br.spec(j);
+            (void)sim.takeBridgeEvents();
+            br.request(j, glm::vec3(mj.centre().x, 0.0f, mj.centre().y), true);
+            const infra::DeckQuery blocked = [](int, glm::vec2, glm::vec2) { return true; };
+            bool raised = false, refused = false, cleared = false;
+            for (int s = 0; s < 60 * 200 && !cleared; ++s) {
+                br.step(Simulation::kStep, blocked, glm::vec3(mj.centre().x, 0.0f, mj.centre().y));
+                raised = raised || br.state(j).angle > 0.0f || br.state(j).phase >= BridgePhase::ExitGates && br.state(j).phase != BridgePhase::GatesUp;
+                for (const BridgeEvent& e : br.takeEvents())
+                    refused = refused || (e.kind == BridgeEvent::Kind::HornRefuse && e.bridge == j);
+                cleared = s > 60 && br.state(j).phase == BridgePhase::Down;
+            }
+            check(!raised && refused && cleared, "a deck that never clears: five short, gates back up, never raised", double(raised) * 2 + double(refused) + double(cleared) * 4);
+        }
     }
 
     if (want("blown", argc, argv)) {
