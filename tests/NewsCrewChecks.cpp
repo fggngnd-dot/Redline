@@ -159,6 +159,10 @@ int main()
     CityServices& city = sim.city();
     sim.cityEnabled = true;
     city.scheduledRuns = false; // (only what each scene sends)
+    // Strangers squaring up by the truck scare the crew off the job (and which
+    // corner a fight starts on depends on traffic, so on the platform's floating
+    // point): not what these scenes check. As in CityServicesChecks.
+    sim.fight().ambient = false;
     // Daytime, so the streets are busy.
     {
         const float hour = float(std::fmod(sim.body().clock(), 24.0));
