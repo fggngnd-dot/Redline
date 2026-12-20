@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <glm/vec3.hpp>
 #include <memory>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -58,6 +59,12 @@ struct TextureSetData {
     std::vector<uint8_t> normal; // BC5 (x, y; z is rebuilt in the shader)
     std::vector<uint8_t> arm;    // BC1
     std::vector<TextureLayerParams> params;
+    // Per layer: the texture cache's id for exactly these pixels (32 hex
+    // digits; empty when a file was missing, so it isn't cached), and whether
+    // the pixels were left out because the renderer said it keeps this layer
+    // in a cache of its own (loadedElsewhere: its bytes above are zeros).
+    std::vector<std::string> cacheIds;
+    std::vector<uint8_t> loadedElsewhere;
 
     static size_t mipBytes(uint32_t size, uint32_t mip, uint32_t bytesPerBlock); // one mip of one layer
     size_t layerBytes(uint32_t bytesPerBlock) const;                             // all mips of one layer
@@ -78,7 +85,13 @@ public:
     // Loads every image, scales it to `size` x `size`, makes mipmaps and
     // compresses them, on several threads. Missing files are reported once
     // and replaced by flat stand-ins, so a missing download never stops the game.
-    TextureSetData build(uint32_t size) const;
+    //
+    // `elsewhere`, when given, is asked (from several threads at once) about
+    // each layer that is already in the texture cache: true means the
+    // renderer has these exact pixels in a cache of its own (Direct3D 12's
+    // DirectStorage copies) and will load them itself, so they aren't read.
+    using ElsewhereProbe = std::function<bool(const std::string& cacheId)>;
+    TextureSetData build(uint32_t size, const ElsewhereProbe& elsewhere = {}) const;
 
 private:
     std::vector<TextureLayerDesc> m_layers;

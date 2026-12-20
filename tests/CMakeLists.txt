@@ -253,3 +253,18 @@ target_link_libraries(RedlineExcavatorChecks PRIVATE RedlineGame)
 # things, every hold's grip, and the Blender kit's meshes.
 add_executable(RedlineGearChecks GearChecks.cpp)
 target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
+
+# Hitch-free streaming (perf Q1): the range allocator behind the geometry heaps,
+# the video memory budget, copies that haven't landed never drawn, the chunk
+# cache, the detailed reach under pressure, speed-aware prefetch.
+add_executable(RedlineStreamingChecks StreamingChecks.cpp)
+target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)
+
+# The engine's worker threads (redline/Parallel.h): parallelFor and TaskGroup.
+add_executable(RedlineParallelChecks ParallelChecks.cpp)
+target_link_libraries(RedlineParallelChecks PRIVATE RedlineEngine)
+
+# CPU budgets per game system (perf round 2): busy scenes run headless, each
+# system's time per step held to tools/perf/sim_budget.json.
+add_executable(RedlineSimBudgetChecks SimBudgetChecks.cpp)
+target_link_libraries(RedlineSimBudgetChecks PRIVATE RedlineGame)

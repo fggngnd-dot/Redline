@@ -178,6 +178,7 @@
 #include <redline/Skinning.h>
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
+#include <redline/VideoMemoryBudget.h>
 #include "map/MapUi.h"
 #include "hud/Hud.h"
 #include "story/MissionView.h"
@@ -1769,10 +1770,14 @@ int run(int argc, char** argv)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    // Layers the renderer keeps in a cache of its own (Direct3D 12 + DirectStorage) aren't read here.
+    const redline::TextureLibrary::ElsewhereProbe ownTextureCache = [&renderer](const std::string& id) {
+        return renderer.hasOwnTextureCache(id);
+    };
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
-        renderer.setTextures(textureLibrary.build(size));
+        renderer.setTextures(textureLibrary.build(size, ownTextureCache));
         char msg[160];
         std::snprintf(msg, sizeof msg, "Textures: %zu sets at %u px, %.0f MB on the GPU, ready in %.1f s",
                       textureLibrary.size(), size, double(renderer.textureBytes()) / (1024.0 * 1024.0),
@@ -1808,7 +1813,12 @@ int run(int argc, char** argv)
 
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
+    // Video memory: what may give some back when the card runs short (the
+    // streamer's chunk cache first). Declared first so it outlives them.
+    redline::VideoMemoryBudget vram;
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
+    streamer.useBudget(&vram);
+    float uploadWorstThisSecond = 0.0f; // live stats: worst main-thread chunk upload in the last second
 
     // --- The simulation: physics, the player, props ---
     sandbox::Simulation sim(world.world);
@@ -2623,10 +2633,10 @@ int run(int argc, char** argv)
         if (opt.textureSize > 0 && opt.textureSize == 2048 && appliedTextures != settings.textureQuality) {
             if (appliedTextures >= 0) {
                 const uint32_t px = uint32_t(textureSizeFor(settings.textureQuality));
-                renderer.setTextures(textureLibrary.build(px));
+                renderer.setTextures(textureLibrary.build(px, ownTextureCache));
                 redline::log::info("Textures rebuilt at " + std::to_string(px) + " px");
             } else if (settings.textureQuality < 2) {
-                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality))));
+                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality)), ownTextureCache));
             }
             appliedTextures = settings.textureQuality;
         }
@@ -3669,8 +3679,27 @@ int run(int argc, char** argv)
                 out.push_back(v);
             }
             if (rs.gpuBudgetMB > 0.0f) {
-                char v[96];
-                std::snprintf(v, sizeof v, "VRAM %.0f / %.0f MB", double(rs.gpuMemoryMB), double(rs.gpuBudgetMB));
+                char v[200];
+                std::snprintf(v, sizeof v, "VRAM %.0f / %.0f MB (target %.0f): streamed geometry %.0f of %.0f MB in heaps, %.0f MB uploading, %u copies in flight%s",
+                              double(rs.gpuMemoryMB), double(rs.gpuBudgetMB), vram.targetMB(), double(rs.streamUsedMB),
+                              double(rs.streamHeapMB), double(rs.stagingMB), rs.copiesInFlight,
+                              rs.copyWaits > 0 ? " (GPU waited on a copy)" : "");
+                out.push_back(v);
+            }
+            if (rs.commandLists > 0) {
+                char v[160];
+                std::snprintf(v, sizeof v, "Command recording: %.2f ms into %u lists (%s)%s", double(rs.recordMs), rs.commandLists,
+                              rs.parallelRecording ? "shadows + probe on workers" : "one thread",
+                              rs.asyncCompute ? ", cluster culling on async compute" : "");
+                out.push_back(v);
+            }
+            {
+                char v[220];
+                std::snprintf(v, sizeof v, "Streaming: %zu holes now (%zu frames had some), upload %.1f ms (worst %.1f), %zu waiting for copies, "
+                              "cache %zu layers %.0f / %.0f MB (%zu hits), detail reach %.0f%%, %.0f km/h looking %.0f m ahead",
+                              st.holes, st.holeFrames, double(st.lastUploadMs), double(st.worstUploadMs), st.waitingForCopy,
+                              st.cachedLayers, double(st.cacheMegabytes), double(st.cacheLimitMegabytes), st.cacheHits,
+                              double(st.detailScale) * 100.0, double(st.speed) * 3.6, double(st.prefetchMetres));
                 out.push_back(v);
             }
             if (bench.running) {
@@ -4022,6 +4051,7 @@ int run(int argc, char** argv)
         secondUploads.meshes += frameUploads.meshes;
         secondUploads.bytes += frameUploads.bytes;
         benchReport.uploads(frameUploads.meshes, frameUploads.bytes);
+        benchReport.streaming(streamer.holesNow(), streamer.lastUploadMs());
         const bool liveHitch = frame > 2 && rawDt > hitchMs * 0.001f;
         const bool benchHitch = benchReport.isHitch(rawDt * 1000.0f);
         if (liveHitch || benchHitch) {
@@ -5922,9 +5952,23 @@ int run(int argc, char** argv)
                     ground = std::max(ground, viewPos.y - 2.0f);
                 streamer.groundLevel = ground;
             }
-            streamer.update(viewPos, viewFwd);
+            // Last frame's video memory numbers (Direct3D 12; unknown on OpenGL).
+            {
+                const redline::RenderStats& rs = renderer.stats();
+                vram.update(rs.gpuMemoryMB, rs.gpuBudgetMB);
+            }
+            streamer.update(viewPos, viewFwd, dt);
+            uploadWorstThisSecond = std::max(uploadWorstThisSecond, streamer.lastUploadMs());
         }
         const auto drawListStart = redline::profile::Clock::now();
+        // Where the draw list's time goes, stretch by stretch ("dl: ..." in
+        // the profiler; each covers the code since the last lap).
+        auto lapStart = drawListStart;
+        auto drawLap = [&lapStart](const char* name) {
+            const auto now = redline::profile::Clock::now();
+            redline::profile::add(name, std::chrono::duration<double, std::milli>(now - lapStart).count());
+            lapStart = now;
+        };
 
         // A new day: the crowd dresses for it (winter S6).
         if (crowd.loaded() && int(sim.weather().dayOfYear()) != dressedDay) {
@@ -5989,6 +6033,7 @@ int run(int argc, char** argv)
                 instances.push_back(mi);
             }
         }
+        drawLap("dl: chunks, sky, water");
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
@@ -6040,6 +6085,7 @@ int run(int argc, char** argv)
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
+            drawLap("dl: Teo: grips");
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
             // The phone in his right hand.
@@ -6070,15 +6116,19 @@ int run(int argc, char** argv)
                 gearView.draw(gearSys, core, h, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 1.0f, false,
                               float(sim.time()), instances, renderer.localLights);
             }
+            drawLap("dl: Teo: hands, phone, gear");
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
                                 &playerHands);
+            drawLap("dl: Teo: hair");
             redline::Bounds bounds;
             redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
+            drawLap("dl: Teo: skinning");
             // His clothes swing, settle and blow about (jacket fronts, hems).
             sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
                                  {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
                                  skinnedVertices);
+            drawLap("dl: Teo: cloth");
             // His face: blinks, breath, effort, pain, anger, fear.
             if (playerFaceRig.valid()) {
                 const sandbox::Player& pl = sim.player();
@@ -6111,6 +6161,7 @@ int run(int argc, char** argv)
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
             }
+            drawLap("dl: Teo: face");
             // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
             {
                 sandbox::Player& pl = sim.player();
@@ -6160,8 +6211,10 @@ int run(int argc, char** argv)
                 }
                 playerGrime.paint(skinnedVertices);
             }
+            drawLap("dl: Teo: grime");
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            drawLap("dl: Teo: pack + upload");
             {
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
                 if (!sameTattoos(worn, playerTattoos.worn)) {
@@ -6185,12 +6238,14 @@ int run(int argc, char** argv)
                 instances.push_back({bodyMeshes[size_t(b)].get(), glm::mat3_cast(t.rotation), t.position});
             }
         }
+        drawLap("dl: Teo (skin, hair, cloth, face, grime)");
         if (barrierMesh)
             instances.push_back({barrierMesh.get(), glm::mat3(1.0f), barrierAt});
         for (const sandbox::Simulation::Prop& p : sim.props()) {
             const redline::physics::BoneTransform t = p.motion.at(blend);
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
         }
+        drawLap("dl: props");
         // --- Boats: the hull, and the outboard turned by the helm ---
         for (const auto& b : sim.boats().boats()) {
             const glm::vec3 pos = glm::mix(b->previous.position, b->current.position, blend);
@@ -6203,6 +6258,7 @@ int run(int argc, char** argv)
             const glm::quat engineRot = rot * glm::angleAxis(b->steer, glm::vec3(0, 1, 0));
             instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
         }
+        drawLap("dl: boats");
         // --- Bikes: frame, fork and bars turned by the steering, rear end swinging with the suspension, wheels,
         // cranks and level pedals; and the share-bike docks ---
         {
@@ -6293,6 +6349,7 @@ int run(int argc, char** argv)
                 instances.push_back({bikeDockKiosk.get(), r, dock.position + q * glm::vec3(-1.0f, 0.0f, 0.0f), params});
             }
         }
+        drawLap("dl: bikes");
         // --- Cars ---
         const bool night = timeOfDay >= int(TimeOfDay::Dusk);
         sim.setNight(headlightsManual ? headlightsOn : night);
@@ -6474,6 +6531,7 @@ int run(int argc, char** argv)
             const int lights = (night ? 1 : 0) | (a->braking ? 2 : 0);
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
+        drawLap("dl: cars + ghosts");
         // People.
         crowd.hairClock = environment.time;
         crowd.hairWetness = environment.wetness;
@@ -6489,6 +6547,7 @@ int run(int argc, char** argv)
             crowd.lineupGrips = opt.lineupGrips;
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
         }
+        drawLap("dl: people");
         // Traffic lights.
         trafficLights.clear();
         sandbox::trafficLightsNear(*world.world, viewPos, 320.0f, sim.time(), trafficLights);
@@ -6512,6 +6571,7 @@ int run(int argc, char** argv)
                 renderer.localLights.push_back(glow);
             }
         }
+        drawLap("dl: traffic lights");
         // Weapons, bullet holes, sparks, spent cases, range dummies.
         {
             redline::profile::Scope combatScope("draw list: combat");
@@ -6620,6 +6680,7 @@ int run(int argc, char** argv)
             heroView.draw(sim.heroes(), viewPos, instances);
             spansView.draw(sim.spans(), viewPos, instances);
         }
+        drawLap("dl: combat, snow, ice, gore, destruction");
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
@@ -6656,6 +6717,7 @@ int run(int argc, char** argv)
         powerView.draw(sim, viewPos, float(sim.time()), instances);
         stealthView.draw(sim, viewPos, float(sim.time()), instances);
         fightView.draw(sim, blend, viewPos, instances);
+        drawLap("dl: places, services, city, animals");
         // Districts with the power out: their windows, signs and street lamps go dark.
         {
             std::vector<sandbox::power::BlackoutZone> zones;
@@ -6819,6 +6881,7 @@ int run(int argc, char** argv)
                     renderer.indoorVolumes.push_back({storeRoom});
             }
         }
+        drawLap("dl: blackouts, indoors, lamps");
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
         grass.draw(instances, viewPos, environment.time, forcedWind);
@@ -6870,6 +6933,7 @@ int run(int argc, char** argv)
                 std::printf("rocks: %zu blocks, %zu rocks, %zu drawn (%zu crags), %zu cliff faces\n", rs.blocks, rs.rocks, rs.drawn, rs.crags, rs.cliffs);
             }
         }
+        drawLap("dl: grass + trees");
         if (opt.clutter) {
             redline::profile::Scope scope("clutter");
             clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
@@ -6893,6 +6957,7 @@ int run(int argc, char** argv)
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
         const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
+        drawLap("dl: clutter + rest");
         // The cast's lines: out loud, in order (made ahead of time as a mission starts).
         {
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
@@ -6972,6 +7037,7 @@ int run(int argc, char** argv)
                 redline::log::info("dice: " + e.text + " (wallet $" + std::to_string(places->cash()) + ")");
             }
         }
+        drawLap("dl: dialogue, wallet");
         // The main HUD (hud/Hud.h), under the rest of the HUD so prompts and menus sit on top of its glows.
         {
             // One wallet: whatever hunting earned or spent goes through the main one.
@@ -7156,6 +7222,7 @@ int run(int argc, char** argv)
                     window.rumble(1.0f * settings.vibrationStrength, 0.8f * settings.vibrationStrength, 0.45f);
             }
         }
+        drawLap("dl: HUD");
         // The minimap (or, while it's open, the full map), on top of the rest of the HUD.
         {
             sandbox::map::MapLive live;
@@ -7337,6 +7404,7 @@ int run(int argc, char** argv)
             for (const auto& [at, file] : opt.screenshots)
                 if (at == frame)
                     renderer.screenshotPath = file;
+            drawLap("dl: map, menus");
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
             if (renderer.occlusionCulling)
@@ -7499,6 +7567,14 @@ int run(int argc, char** argv)
             const sandbox::TrafficStats ts = sim.traffic().stats();
             w.chunks = st.chunksLoaded;
             w.chunkMegabytes = float(st.gpuMegabytes);
+            w.streamHoles = st.holes;
+            w.streamHoleFrames = st.holeFrames;
+            w.streamUploadWorstMs = uploadWorstThisSecond;
+            uploadWorstThisSecond = 0.0f;
+            w.streamWaitingCopies = st.waitingForCopy;
+            w.streamCacheMB = st.cacheMegabytes;
+            w.streamDetailScale = st.detailScale;
+            w.speedKmh = st.speed * 3.6f;
             w.people = int(sim.pedestrians().people().size());
             w.cars = ts.physics + ts.ghosts;
             w.carsPhysics = ts.physics;
