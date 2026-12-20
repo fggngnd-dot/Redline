@@ -322,6 +322,10 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | bikes/crash | [bicycle crash 3.wav](https://freesound.org/people/bouncyballblue/sounds/534157/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | bikes/crash | [bicycle crash 4.wav](https://freesound.org/people/bouncyballblue/sounds/534156/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | bikes/crash | [Bike_Wreck.wav](https://freesound.org/people/1sticky8/sounds/78483/) | 1sticky8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/ebike_motor | [Urban Arrow Ebike drive](https://freesound.org/people/Eelke/sounds/523601/) | Eelke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| scooters/motor | [Electric Scooter](https://freesound.org/people/IENBA/sounds/697379/) | IENBA | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| scooters/kick | [Foot Scuff Hard Floor Gentle](https://freesound.org/people/d.n.audio.uk/sounds/461043/) | d.n.audio.uk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| scooters/unlock | [ninebot z10 electric wheel startup JRF contact RXed.wav](https://freesound.org/people/Archos/sounds/462934/) | Archos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

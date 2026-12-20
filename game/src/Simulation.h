@@ -472,7 +472,9 @@ public:
         // drawn where they stand (bikeAt) and nothing else in the world feels them.
         std::vector<int> bayModel;
         std::vector<bikes::Bike*> bayBike;
-        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f); }
+        bool corral = false;      // a scooter corral (painted box, lock-to rail) rather than a bike dock
+        float spacing = 0.8f;     // m between bays
+        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * spacing, 0.0f, 0.0f); }
     };
     const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
     // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
@@ -677,6 +679,7 @@ private:
     void stepBikesBefore(const SimInput& input);
     void stepBikesAfter();
     void stepBikeRider(bool snap);
+    void stepScooterRider(Player::BikeRide& ride, bool snap);
     float m_bikeStanding = 0.0f;
     std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
     uint64_t m_bikeEventCount = 0;

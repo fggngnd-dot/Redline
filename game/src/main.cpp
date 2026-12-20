@@ -2095,11 +2095,14 @@ int run(int argc, char** argv)
         set.parts = std::move(bm);
         bikeMeshes.push_back(std::move(set));
     }
-    std::unique_ptr<redline::Mesh> bikeDockBay, bikeDockKiosk;
+    std::unique_ptr<redline::Mesh> bikeDockBay, bikeDockKiosk, corralBay, corralEnd;
     {
         const sandbox::bikes::BikeDockMeshes dm = sandbox::bikes::bikeDockMeshes();
         bikeDockBay = std::make_unique<redline::Mesh>(dm.bay);
         bikeDockKiosk = std::make_unique<redline::Mesh>(dm.kiosk);
+        const sandbox::bikes::BikeDockMeshes cm = sandbox::bikes::corralMeshes(0.62f);
+        corralBay = std::make_unique<redline::Mesh>(cm.bay);
+        corralEnd = std::make_unique<redline::Mesh>(cm.kiosk);
     }
 
     // Cars: one set of meshes per model (each car on the street is drawn with
@@ -3701,7 +3704,7 @@ int run(int argc, char** argv)
                     return t;
                 };
                 for (size_t k = 0; k < cat.size(); ++k)
-                    if ((lower(cat[k].name) + " " + lower(cat[k].style)).find(lower(opt.bikeModel)) != std::string::npos) {
+                    if ((lower(sandbox::bikes::displayName(cat[k])) + " " + lower(cat[k].style)).find(lower(opt.bikeModel)) != std::string::npos) {
                         model = int(k);
                         break;
                     }
@@ -5934,7 +5937,7 @@ int run(int argc, char** argv)
                 const glm::mat3 r = glm::mat3_cast(q);
                 const glm::vec4 params(1.0f, 1.0f, 1.0f, dark ? 1.0f : 0.0f);
                 for (int bay = 0; bay < dock.bays; ++bay) {
-                    instances.push_back({bikeDockBay.get(), r, dock.position + q * glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f), params});
+                    instances.push_back({dock.corral ? corralBay.get() : bikeDockBay.get(), r, dock.bayPosition(bay), params});
                     // A bike locked in the bay that isn't a physics body yet (the player is far off): drawn standing there.
                     const int model = size_t(bay) < dock.bayModel.size() ? dock.bayModel[size_t(bay)] : -1;
                     if (model < 0 || dock.bayBike[size_t(bay)])
@@ -5959,7 +5962,12 @@ int run(int argc, char** argv)
                     put(m.pedal, m.parts.bottomBracket + glm::vec3(-m.parts.pedalOffset, -L, 0.0f));
                     put(m.pedal, m.parts.bottomBracket + glm::vec3(m.parts.pedalOffset, L, 0.0f));
                 }
-                instances.push_back({bikeDockKiosk.get(), r, dock.position + q * glm::vec3(-1.0f, 0.0f, 0.0f), params});
+                if (dock.corral) {
+                    instances.push_back({corralEnd.get(), r, dock.position + q * glm::vec3(-0.5f * dock.spacing, 0.0f, 0.0f), params});
+                    instances.push_back({corralEnd.get(), r, dock.position + q * glm::vec3((float(dock.bays) - 0.5f) * dock.spacing, 0.0f, 0.0f), params});
+                } else {
+                    instances.push_back({bikeDockKiosk.get(), r, dock.position + q * glm::vec3(-1.0f, 0.0f, 0.0f), params});
+                }
             }
         }
         // --- Cars ---

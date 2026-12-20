@@ -22,6 +22,8 @@ namespace {
 
 constexpr float kDockSpacing = 0.8f;   // m between bays (a real dock's bays are 0.75-0.9 m apart)
 constexpr float kDockFromKerb = 1.9f;  // the bikes' middle, in from the kerb (they stand across the sidewalk)
+constexpr float kCorralSpacing = 0.62f; // m between scooters in a corral (a T-bar is 0.47-0.64 m wide)
+constexpr float kCorralFromKerb = 1.05f; // in the furniture zone by the kerb
 constexpr float kDockStream = 140.0f;  // docks appear inside this
 constexpr float kDockReal = 30.0f;     // ... and their bikes become physics bodies inside this
 constexpr float kDockDrop = 200.0f;    // ... and empty again past this
@@ -37,6 +39,10 @@ float crouchFor(bikes::FrameStyle f)
     case bikes::FrameStyle::Mountain: return 0.5f;
     case bikes::FrameStyle::Road:     return 0.85f;
     case bikes::FrameStyle::CargoBox: return 0.15f;
+    case bikes::FrameStyle::ShareScooter:   return 0.05f;
+    case bikes::FrameStyle::FoldingScooter: return 0.08f;
+    case bikes::FrameStyle::DualScooter:    return 0.2f;
+    case bikes::FrameStyle::KickScooter:    return 0.1f;
     }
     return 0.3f;
 }
@@ -80,7 +86,8 @@ void Simulation::putPlayerOnBike(bikes::Bike& bike)
                     dock.bayBike[size_t(bay)] = nullptr;
                     dock.bayModel[size_t(bay)] = -1;
                 }
-        m_messages.push_back("Unlocked a " + d.name + ". First 30 minutes free.");
+        m_messages.push_back(bikes::isScooter(d) ? "Unlocked a " + bikes::displayName(d) + ". $1 to unlock, then 39 cents a minute."
+                                                 : "Unlocked a " + bikes::displayName(d) + ". First 30 minutes free.");
     }
     m_player->enterCar();
     m_playerBike = &bike;
@@ -88,7 +95,7 @@ void Simulation::putPlayerOnBike(bikes::Bike& bike)
     stepBikeRider(true);
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
-    redline::log::info("On a " + d.name);
+    redline::log::info("On a " + bikes::displayName(d));
 }
 
 void Simulation::dropPlayerBike()
@@ -146,6 +153,10 @@ void Simulation::stepBikeRider(bool snap)
     const glm::vec3 pos = b.current.position;
     Player::BikeRide ride;
     ride.rotation = rot;
+    if (d.standing) {
+        stepScooterRider(ride, snap);
+        return;
+    }
     // Out of the saddle when sprinting (or always, near enough, on a BMX).
     const float wantStand = b.controls.sprint ? 1.0f : d.frame == bikes::FrameStyle::Bmx ? 0.55f : 0.0f;
     m_bikeStanding = snap ? wantStand : m_bikeStanding + (wantStand - m_bikeStanding) * std::min(kStep * 6.0f, 1.0f);
@@ -164,6 +175,57 @@ void Simulation::stepBikeRider(bool snap)
     const float L = d.crankLength, out = 0.11f, c = b.crank;
     ride.footR = pos + rot * (d.bottomBracket + glm::vec3(-out, -L * std::cos(c), -L * std::sin(c)));
     ride.footL = pos + rot * (d.bottomBracket + glm::vec3(out, L * std::cos(c), L * std::sin(c)));
+    m_player->rideBike(ride);
+}
+
+// Stood on a scooter: feet on the deck, front foot ahead and the back foot behind, knees soft, hands on the
+// T-bar. A kick takes the back foot off the deck, plants it beside the back wheel, sweeps it back along the
+// ground and brings it back up; the standing leg bends as it does. Pulling away from a stop the rider's
+// left hand comes off the bar and out for a moment (balancing, signalling) before it goes back.
+void Simulation::stepScooterRider(Player::BikeRide& ride, bool snap)
+{
+    const bikes::Bike& b = *m_playerBike;
+    const bikes::BikeDesign& d = m_bikes->design(b);
+    const glm::quat rot = b.current.rotation;
+    const glm::vec3 pos = b.current.position;
+    constexpr float kPi = 3.14159265f;
+    const float tuck = b.controls.sprint && d.frame == bikes::FrameStyle::DualScooter ? 1.0f : 0.0f;
+    m_bikeStanding = snap ? tuck : m_bikeStanding + (tuck - m_bikeStanding) * std::min(kStep * 5.0f, 1.0f);
+    ride.upright = 1.0f;
+    ride.standing = 0.0f;
+    ride.crouch = std::clamp(crouchFor(d.frame) + 0.45f * m_bikeStanding + 0.1f * b.controls.shift, 0.0f, 1.0f);
+    const float k = b.kick >= 0.0f ? std::clamp(b.kick, 0.0f, 1.0f) : -1.0f;
+    const float dip = k >= 0.0f ? std::sin(kPi * k) : 0.0f; // the standing knee bends through the kick
+    ride.hips = pos + rot * (d.saddle + glm::vec3(0.0f, -0.1f * m_bikeStanding - 0.09f * dip, 0.05f * b.controls.shift - 0.04f * dip));
+    const float rake = glm::radians(d.rakeDegrees);
+    const glm::vec3 axis = glm::normalize(glm::vec3(0.0f, 1.0f, -std::tan(rake)));
+    const glm::vec3 pivot(0.0f, d.frontRadius, 0.5f * d.wheelbase);
+    const glm::quat turn = glm::angleAxis(b.wheels[0].steer, axis);
+    auto grip = [&](float side) { return pos + rot * (pivot + turn * (d.grips + glm::vec3(side * d.barWidth * 0.45f, 0.0f, 0.0f) - pivot)); };
+    ride.handL = grip(1.0f);
+    ride.handR = grip(-1.0f);
+    if (b.pullAway >= 0.0f && b.pullAway < 1.4f && !b.controls.sprint) {
+        const float w = std::sin(kPi * std::clamp(b.pullAway / 1.4f, 0.0f, 1.0f));
+        const glm::vec3 out = pos + rot * (d.saddle + glm::vec3(0.62f, 0.32f, 0.12f));
+        ride.handL = glm::mix(ride.handL, out, w * w * (3.0f - 2.0f * w));
+    }
+    const float deck = d.deckHeight;
+    ride.footL = pos + rot * glm::vec3(0.035f, deck, d.deckFront);
+    glm::vec3 back(-0.045f, deck, d.deckRear);
+    if (k >= 0.0f) {
+        // Off the deck and out (0-0.2), on the ground sweeping back (0.2-0.6), up and back on (0.6-1).
+        const glm::vec3 plant(-0.2f, 0.02f, d.deckFront - 0.02f), end(-0.19f, 0.02f, d.deckRear - 0.45f);
+        if (k < 0.2f) {
+            const float t = k / 0.2f;
+            back = glm::mix(back, plant, t) + glm::vec3(0.0f, 0.08f * std::sin(kPi * t), 0.0f);
+        } else if (k < 0.6f) {
+            back = glm::mix(plant, end, (k - 0.2f) / 0.4f);
+        } else {
+            const float t = (k - 0.6f) / 0.4f;
+            back = glm::mix(end, back, t) + glm::vec3(0.0f, 0.14f * std::sin(kPi * t), 0.0f);
+        }
+    }
+    ride.footR = pos + rot * back;
     m_player->rideBike(ride);
 }
 
@@ -238,7 +300,7 @@ void Simulation::stepBikesAfter()
     m_bikePrompt.clear();
     if (!m_playerCar && !m_playerBoat && !m_playerBike && m_player->state() == Player::State::OnFoot)
         if (const bikes::Bike* b = m_bikes->nearest(m_player->feet() + glm::vec3(0.0f, 0.6f, 0.0f), 1.3f)) {
-            const std::string& name = m_bikes->design(*b).name;
+            const std::string name = bikes::displayName(m_bikes->design(*b));
             m_bikePrompt = b->docked ? "F: unlock a " + name : b->down ? "F: pick up the " + name : "F: ride the " + name;
         }
 }
@@ -299,20 +361,25 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
     const int r = int(std::ceil(kDockStream / pitch)) + 1;
     const int cx = w.blockX(me.x), cz = w.blockZ(me.z), n = w.blocksPerSide();
     const float kerb = w.settings().kerbHeight;
+    // And scooter corrals (F2): a painted box with a lock-to rail on the sidewalk of another one block in
+    // four, where the two rental fleets' scooters stand side by side on their stands.
     for (int bz = std::max(cz - r, 1); bz <= std::min(cz + r, n - 1); ++bz)
         for (int bx = std::max(cx - r, 0); bx <= std::min(cx + r, n - 1); ++bx) {
             const uint64_t h = hashOf(w.settings().seed, 0xB1CEu, legacyBlock(bx), legacyBlock(bz));
-            if (h % 4 != 0 || !w.isUrban(bx, bz) || w.roadX(bx, bz) != RoadKind::Street)
+            const bool corral = h % 4 == 2;
+            if ((h % 4 != 0 && !corral) || !w.isUrban(bx, bz) || w.roadX(bx, bz) != RoadKind::Street)
                 continue;
             if (std::any_of(m_bikeDocks.begin(), m_bikeDocks.end(), [&](const BikeDock& k) { return k.id == h; }))
                 continue;
             const glm::vec2 corner = w.blockMin(bx, bz);
             BikeDock dock;
             dock.id = h;
-            dock.bays = 6 + int((h >> 8) % 7); // 6..12 bays
-            const float length = float(dock.bays - 1) * kDockSpacing;
+            dock.corral = corral;
+            dock.bays = corral ? 4 + int((h >> 8) % 5) : 6 + int((h >> 8) % 7); // 4..8 scooters, 6..12 bikes
+            dock.spacing = corral ? kCorralSpacing : kDockSpacing;
+            const float length = float(dock.bays - 1) * dock.spacing;
             const float x0 = corner.x + w.settings().blockSize * (0.3f + 0.3f * float((h >> 16) % 100) / 100.0f) - length * 0.5f;
-            const float z = corner.y + kDockFromKerb;
+            const float z = corner.y + (corral ? kCorralFromKerb : kDockFromKerb);
             dock.position = {x0, 0.0f, z};
             dock.yaw = 0.0f; // noses +Z, into the block, back wheels toward the kerb
             if (far2(dock.position, kDockStream))
@@ -336,14 +403,17 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
             dock.bayBike.assign(size_t(dock.bays), nullptr);
             for (int bay = 0; bay < dock.bays; ++bay) {
                 const uint64_t bh = hashOf(h, bay);
-                if (bh % 10 < 4)
+                if (bh % 10 < (corral ? 3u : 4u))
                     continue;
-                dock.bayModel[size_t(bay)] = int(bh >> 12) % 4 == 0 ? int(bikes::BikeModel::DivvyUpE) : int(bikes::BikeModel::DivvyUp);
+                if (corral) // the two fleets, about half each
+                    dock.bayModel[size_t(bay)] = int(bh >> 12) % 2 == 0 ? int(bikes::BikeModel::BurdOne) : int(bikes::BikeModel::LameGen4);
+                else
+                    dock.bayModel[size_t(bay)] = int(bh >> 12) % 4 == 0 ? int(bikes::BikeModel::DivvyUpE) : int(bikes::BikeModel::DivvyUp);
             }
             m_bikeDocks.push_back(dock);
             if (std::getenv("REDLINE_BIKE_DEBUG")) {
                 char line[160];
-                std::snprintf(line, sizeof line, "Bike dock: %d bays at %.1f %.2f %.1f", dock.bays, double(dock.position.x), double(dock.position.y),
+                std::snprintf(line, sizeof line, "%s: %d bays at %.1f %.2f %.1f", corral ? "Scooter corral" : "Bike dock", dock.bays, double(dock.position.x), double(dock.position.y),
                               double(dock.position.z));
                 redline::log::info(line);
             }

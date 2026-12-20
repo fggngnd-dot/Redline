@@ -341,7 +341,8 @@ void Player::rideBike(const BikeRide& r)
     // The upper body: seated, tipped forward from the hips toward the bars, head up to see the road.
     HumanoidPose p;
     const glm::vec3 X{1, 0, 0}, Y{0, 1, 0};
-    const float tip = glm::radians(18.0f + 42.0f * r.crouch + 12.0f * r.standing);
+    const float seatedTip = glm::radians(18.0f + 42.0f * r.crouch + 12.0f * r.standing);
+    const float tip = seatedTip + (glm::radians(4.0f + 26.0f * r.crouch) - seatedTip) * r.upright;
     p.local[Spine] = glm::angleAxis(tip * 0.55f, X);
     p.local[Chest] = glm::angleAxis(tip * 0.45f, X);
     p.local[Head] = glm::angleAxis(-tip * 0.85f, X) * glm::angleAxis(glm::clamp(r.lookYaw, -1.1f, 1.1f), Y);
