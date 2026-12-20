@@ -20,7 +20,10 @@
 
 #include "trees/TreeSpots.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -28,6 +31,7 @@
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
 #include <redline/WorldStreamer.h>
+#include <redline/physics/PhysicsWorld.h>
 
 namespace sandbox::trees {
 
@@ -97,6 +101,30 @@ glm::vec3 localWindAt(const glm::vec3& p, float time, const glm::vec3* forced);
 // `strength` (the knocker's speed, m/s) pushing along `dir`.
 glm::vec2 shakeWind(glm::vec2 dir, float strength, float seconds);
 
+// Snow on the boughs (T8). A conifer crown catches falling snow until it is
+// full (Hedstrom & Pomeroy 1998: the more it holds, the less of the next
+// snowfall sticks; capacity is largest for sticky snow near 0 C) and sheds it
+// slowly in still cold air (about half a day), fast in wind and faster still
+// once it thaws. Amounts are mm of water held per m2 of crown.
+struct BoughWeather {
+    float snowRate = 0.0f;     // mm/h of snow (as water)
+    float temperature = 20.0f; // C
+    float wind = 0.0f;         // m/s
+};
+float boughSnowCapacity(float temperature);                   // mm the crown can hold
+float boughSnowStep(float held, const BoughWeather& w, float dt); // mm held `dt` s later
+// What a crown holds when the woods come into view (no history yet): a guess
+// from the snow lying on the ground, how fresh it is and the temperature.
+float boughSnowGuess(float groundDepth, float fresh, float temperature);
+// mm held -> 0..1, how laden the boughs look (and sag).
+inline float boughSnowLoad(float held) { return std::clamp(held / 6.0f, 0.0f, 1.0f); }
+// The instance params.z of a tree: the gust front (0..1) in the fraction and
+// the bough snow (0..1) in hundredths above it; flag 4096 says it's packed so.
+inline float packGustSnow(float gust, float load)
+{
+    return std::clamp(gust, 0.0f, 0.99f) + std::floor(std::clamp(load, 0.0f, 1.0f) * 100.0f + 0.5f);
+}
+
 class TreeField {
 public:
     // Works out the trees of blocks near `view` (up to `budget` new blocks a
@@ -109,11 +137,38 @@ public:
     void draw(const World& world, const redline::WorldStreamer& streamer, const glm::vec3& view,
               std::vector<redline::MeshInstance>& instances, float time = 0.0f,
               const glm::vec3* forcedWind = nullptr) const;
-    void clear()
+    void clear(); // a new world: forgets the woods and any fallen trees
+
+    // Felled trees (T8). A tree brought down is struck out of the woods
+    // (markFelled), its trunk leaves the chunk's collision (built again),
+    // and then it falls for real: a Jolt body the size and weight of its
+    // trunk, tipped the way the wind (or whatever hit it) pushed, the tree
+    // drawn on it. Once it has come to rest it stays where it lies, solid.
+    struct FellHooks {
+        redline::physics::PhysicsWorld* physics = nullptr;
+        std::function<void(glm::vec2 lo, glm::vec2 hi)> rebuildCollision; // drop the baked trunks there
+        std::function<bool(glm::vec2 p)> collisionPending;                // still being built again?
+    };
+    void setFellHooks(FellHooks hooks)
     {
-        m_blocks.clear();
-        m_farChunks.clear();
+        m_hooks = std::move(hooks);
+        fellHooksSet = true;
     }
+    bool fellHooksSet = false;
+    // Snow on the boughs, worked out in storm() once a second: the woods'
+    // mean (mm of water), which the far woods wear.
+    float boughSnow() const { return m_farBoughSnow; }
+    // Brings down up to `count` standing trees within `radius` of `centre`
+    // (nearest first), falling along `dir`. Returns how many. For storms,
+    // blasts, a truck through the woods.
+    int fell(glm::vec2 centre, float radius, glm::vec2 dir, int count, float time);
+    // Windthrow: in a storm's strongest gusts (over ~20 m/s) trees round the
+    // camera start to come down, tall and shallow-rooted ones first.
+    void storm(const glm::vec3& view, float time, float dt, const glm::vec3* forcedWind = nullptr);
+    // Once a frame after the physics step: starts the falls whose collision
+    // is clear, and lays to rest the ones that have stopped.
+    void stepFallen(float time);
+    size_t fallenCount() const { return m_fallen.size(); }
     // The season the trees are dressed for (from the weather's month):
     // changing it rebuilds the library and the merged far blocks.
     void setSeason(Season season);
@@ -142,6 +197,7 @@ private:
         std::unique_ptr<redline::Mesh> merged; // level-2 shapes of every tree (built when first needed far off)
         bool mergedBuilt = false;
         glm::vec2 lo{0.0f}, hi{0.0f};
+        float boughSnow = -1.0f; // mm of water on its conifers' boughs (-1: not worked out yet)
     };
     // A far chunk's woods: every other tree's picture (a little bigger, so
     // the canopy stays closed), all its blocks in one mesh.
@@ -155,6 +211,21 @@ private:
     float range(const redline::WorldStreamer& streamer) const;    // the near and middle chunks' reach
     float farRange(const redline::WorldStreamer& streamer) const; // the far chunks' reach
 
+    struct Fallen {
+        TreeSpot spot;
+        glm::vec2 dir{1.0f, 0.0f};
+        float since = 0.0f;   // when it was brought down
+        float still = 0.0f;   // seconds it has lain still
+        int stage = 0;        // 0 waiting for its trunk's collision to go, 1 falling, 2 lying at rest
+        JPH::BodyID body;
+        glm::mat3 rotation{1.0f}; // the tree's turn (with its scale) on the body
+        glm::vec3 position{0.0f}; // the foot of the trunk
+        float lift = 0.0f;        // body centre above the foot, along the trunk
+    };
+    std::vector<Fallen> m_fallen;
+    FellHooks m_hooks;
+    float m_stormClock = 1.0f; // (full: the first call works the snow out at once)
+    float m_farBoughSnow = 0.0f; // mean snow on the woods' boughs (mm of water)
     TreeLibrary m_library;
     Season m_season = Season::Summer;
     std::unordered_map<uint64_t, Block> m_blocks;
@@ -166,7 +237,12 @@ private:
 // library's far shapes. Empty if there are no trees.
 redline::MeshData mergeFarShapes(const TreeLibrary& library, const std::vector<TreeSpot>& spots);
 
+// A felled tree's trunk as a falling body (a capsule its size and weight,
+// tipped along `dir`) in `physics`. `lift`: the body's centre above the foot.
+JPH::BodyID spawnFallingTrunk(redline::physics::PhysicsWorld& physics, const TreeSpot& spot, glm::vec2 dir, float& lift);
+
 // The instance rotation (turn + uniform scale) for a spot.
 glm::mat3 spotRotation(const TreeSpot& s);
 
 } // namespace sandbox::trees
+

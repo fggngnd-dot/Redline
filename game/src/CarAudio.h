@@ -76,6 +76,11 @@ public:
     void traffic(const TrafficSystem& traffic, const Car* own, const glm::vec3& listener, const glm::vec3& listenerRight,
                  float dt);
     int trafficVoices() const;
+    // How wet the roads are, 0..1 (the weather's wetness; set each frame): the
+    // traffic's tyres hiss and throw spray going by (audio A3).
+    float roadWet = 0.0f;
+    // Wet pass-bys heard since the start (for the checks).
+    int wetPasses() const { return m_wetPasses; }
     // Tyres: bursts and kerb trips anywhere nearby, and the player's own car
     // flapping along on a flat or grinding on a bare rim.
     void tyres(const std::vector<CarTyreEvent>& events, const Car* own, const glm::vec3& listener,
@@ -91,16 +96,21 @@ private:
     redline::audio::AudioDevice& m_device;
     redline::audio::SoundBank& m_bank;
     std::shared_ptr<EngineVoice> m_engine;
-    std::shared_ptr<redline::audio::LoopVoice> m_road, m_squeal, m_horn, m_helicopter;
+    std::shared_ptr<redline::audio::LoopVoice> m_road, m_roadWet, m_squeal, m_horn, m_helicopter;
+    std::vector<redline::audio::ClipPtr> m_wetPass; // cars going by on a wet road (audio A3)
+    std::vector<float> m_wetPassPeak;               // where each is loudest, seconds
+    int m_wetPasses = 0;
     std::shared_ptr<redline::audio::LoopVoice> m_flap, m_rim; // a flat flapping, a rim grinding (the player's car)
     std::vector<redline::audio::ClipPtr> m_tyrePops;
     std::shared_ptr<redline::audio::LoopVoice> m_sirens[2][3];
     std::vector<redline::audio::ClipPtr> m_crashHeavy, m_crashLight, m_crashGlass, m_honks, m_shotsNear, m_shotsFar;
     struct TrafficVoice {
         std::shared_ptr<EngineVoice> engine;
-        std::shared_ptr<redline::audio::LoopVoice> road;
+        std::shared_ptr<redline::audio::LoopVoice> road, roadWet;
         uint32_t agent = 0; // 0 = free
         float rpm = 800.0f;
+        float lastDistance = 0.0f; // metres, last frame
+        bool sprayed = false;      // its wet pass-by is already playing
     };
     static constexpr int kTrafficVoices = 5;
     TrafficVoice m_traffic[kTrafficVoices];

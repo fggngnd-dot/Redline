@@ -50,12 +50,38 @@ enum class Material : uint32_t {
                   // camera-centred box (position, metres from the box centre); uv = its corner (x -1..1
                   // across, y 0..1 along). The vertex shader drops it with the wind and wraps it round the
                   // camera; colour red = when it shows (drops show while red < rain). See-through
+    Ice = 26,     // ice on the water (winter S5): clear black ice with its bubbles and cracks, white
+                  // snow ice, snow drifted over it. Colour: r = snow cover (0..1), g = how white the
+                  // ice is (0 clear .. 1 white), b = how rotten (thawing: grey, wet, candled).
+                  // uv.x = thickness (m); uv.y = 0 the top, 1 a broken edge, 2 a pancake
     Eye = 24,     // an eyeball: its texture (sclera, iris, pupil) under a wet, mirror-smooth cornea
                   // that catches the sky and lights. Colour darkens it where the lids shade it
     Rock = 25,    // natural stone (boulders, crags, scree): its texture set projected from all three
                   // directions in the world (no UVs; for things that don't move), lichen-spotted,
                   // mossy on top by MeshInstance params.x (0..1). Colour multiplies it
 };
+
+// A character's own wetness (rain soaking in, sweat, fresh blood: the game's
+// CharacterGrime) rides in the fractional part of Vertex::material, so the
+// vertex stays 52 bytes: material = M + 0.01 + 0.47 x wet (0..1). The whole
+// number is still the Material (everything reads it rounded). Surfaces without
+// it (a whole number, all the world) take the weather's wetness instead.
+// packVertices moves it into the GPU vertex's spare normal.w for the shaders.
+inline float withOwnWetness(float material, float wet)
+{
+    const float m = float(int(material + 0.5f));
+    wet = wet < 0.0f ? 0.0f : (wet > 1.0f ? 1.0f : wet);
+    return m + 0.01f + 0.47f * wet;
+}
+// -1 = none (takes the weather's), else 0..1.
+inline float ownWetness(float material)
+{
+    const float f = material - float(int(material + 0.5f));
+    if (f < 0.005f)
+        return -1.0f;
+    const float w = (f - 0.01f) / 0.47f;
+    return w < 0.0f ? 0.0f : (w > 1.0f ? 1.0f : w);
+}
 
 // One corner of a triangle. 52 bytes.
 struct Vertex {
@@ -73,7 +99,7 @@ static_assert(sizeof(Vertex) == 52, "the renderers' vertex layouts assume 52 byt
 // layouts unpack it for the shaders, which see the same values as before.
 struct GpuVertex {
     glm::vec3 position;
-    int16_t normal[4];   // normalised direction, snorm16 (w unused)
+    int16_t normal[4];   // normalised direction, snorm16; w: own wetness (0 = none, else 0.002 + 0.998 x wet)
     uint16_t color[4];   // half floats (w unused)
     glm::vec2 uv;        // full floats: the terrain packs layer numbers into uv.x
     uint16_t material;   // half float (exact for whole numbers up to 2048)
@@ -97,6 +123,38 @@ struct Bounds {
     bool valid() const { return min.x <= max.x; }
 };
 
+// A small piece of a big static mesh (virtual geometry, see redline/Clusters.h):
+// up to 124 triangles that sit next to each other, stored as one run of the
+// mesh's index buffer, with a sphere round them and a cone holding all their
+// facing directions, so the renderer can skip the piece when it is off
+// screen, hidden, or turned away. Positions are like the mesh's vertices
+// (relative to MeshData::origin). 32 bytes.
+struct Cluster {
+    glm::vec3 center{0.0f};
+    float radius = 0.0f;
+    glm::vec3 coneAxis{0.0f, 1.0f, 0.0f}; // the average facing direction
+    float coneCutoff = 1.0f;              // cos of the cone's half angle; 1 or more = facing every way (never skipped as facing away)
+    uint32_t firstIndex = 0;              // into the mesh's index buffer
+    uint32_t indexCount = 0;              // 3 per triangle
+};
+// Neighbouring clusters under one sphere: one test skips (or keeps) them all.
+struct ClusterGroup {
+    glm::vec3 center{0.0f};
+    float radius = 0.0f;
+    uint32_t firstCluster = 0;
+    uint32_t clusterCount = 0;
+};
+struct ClusterSet {
+    std::vector<Cluster> clusters;
+    std::vector<ClusterGroup> groups;
+    bool empty() const { return clusters.empty(); }
+};
+// A run of a mesh's index buffer to draw: indices [first, first + count).
+struct IndexRange {
+    uint32_t first = 0;
+    uint32_t count = 0;
+};
+
 // CPU-side geometry: build it, then upload it as a Mesh.
 //
 // Vertex positions are relative to `origin`. Keeping each chunk's numbers
@@ -110,6 +168,10 @@ struct MeshData {
     // Optional, one per vertex: a skinned mesh (people, animals), bent by
     // bones on the GPU. Draw it with MeshInstance::bones set.
     std::vector<SkinVertex> skin;
+    // Optional: the mesh cut into clusters (buildClusters in redline/Clusters.h,
+    // which also reorders `indices` to match). Kept by the Mesh so the renderer
+    // can draw only the pieces that show. Rebuild it after changing the indices.
+    ClusterSet clusters;
 
     // Re-expresses every vertex relative to a new origin (same world positions).
     void rebase(const glm::vec3& newOrigin);
@@ -166,6 +228,8 @@ public:
     size_t vertexCount() const { return m_vertexCount; }
     size_t triangleCount() const { return m_indexCount / 3; }
     bool skinned() const { return m_skinned; }
+    // The clusters, if it was built with any (empty = always drawn whole).
+    const ClusterSet& clusters() const { return m_clusters; }
 
 private:
     std::unique_ptr<GpuMesh> m_gpu;
@@ -174,6 +238,7 @@ private:
     Bounds m_bounds;
     glm::vec3 m_origin{0.0f};
     bool m_skinned = false;
+    ClusterSet m_clusters;
 };
 
 } // namespace redline

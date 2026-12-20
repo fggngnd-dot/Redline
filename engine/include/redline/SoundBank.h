@@ -78,6 +78,7 @@ public:
         // recording's own width stays (0 a point, 1 all of it; < 0: 0 for mono, 0.35 for stereo).
         bool spatial = false;
         float azimuth = 0.0f, elevation = 0.0f, spread = -1.0f;
+        float send = 0.0f; // share sent to the space's reverb (Reverb.h)
         // Placement::* applied on top of gain/cutoff/pitch/delay (see placed()).
     };
     // Params for a sound placed in the world: direction, arrival delay, Doppler,
@@ -88,6 +89,7 @@ public:
     Bus bus() const override { return m_p.bus; }
     void render(float* out, int frames, float sampleRate) override;
     bool finished() const override { return m_done; }
+    float reverbSend() const override { return m_p.send; }
 
 private:
     ClipPtr m_clip;
@@ -107,11 +109,13 @@ public:
     // 3D placement (Acoustics.h) instead of `pan` while `spatial` is set.
     std::atomic<bool> spatial{false};
     std::atomic<float> azimuth{0.0f}, elevation{0.0f}, spread{-1.0f};
+    std::atomic<float> send{0.0f}; // share sent to the space's reverb
     // Sets gain, pitch, cutoff and direction from a Placement on top of the caller's own values.
     void place(const Placement& where, float gain, float pitch = 1.0f, float cutoffHz = 20000.0f);
     LoopVoice(ClipPtr clip, Bus bus = Bus::Effects, float startAt = 0.0f);
     Bus bus() const override { return m_bus; }
     void render(float* out, int frames, float sampleRate) override;
+    float reverbSend() const override { return send.load(std::memory_order_relaxed); }
 
 private:
     ClipPtr m_clip;

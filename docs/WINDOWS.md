@@ -80,7 +80,7 @@ File Explorer and double-click one of these:
 | `13-act-two.bat` | Act 2 "The Climb" (as if Act 1 were done): "The Regulars" starts at Gus Varrano's club; then "Paper Trail", "Lantern Night", "Fallout" and "Tank Farm" follow from their blips |
 | `12-act-one.bat` | Act 1 after "Out" (as if you ran from the bank): the "Calle 26" mission starts at Pop's taco truck |
 | `11-side-jobs.bat` | Side jobs unlocked (as if "Out" were done): Esc → **JOBS** for DoorDosh and Lyfted gigs, the "A" blip by the jail for Augie Brandt's bail bonds, the "M" blip downtown for Mabel |
-| `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section, a stutter line and the worst 10 hitches with their causes; `benchmark.txt.json` for scripts): paste it into the chat |
+| `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section, a stutter line and the worst 10 hitches with their causes; `benchmark.txt.json` for scripts; every run also adds a line to `bin\logs\bench-history.csv`, so you can see how each update changed the speed on your PC): paste it into the chat |
 
 `run.bat` takes any flags, e.g. `run.bat --skip-menu --time 1`. The full list
 of flags is at the top of `game/src/main.cpp`.
@@ -139,6 +139,7 @@ and copy the console text into the chat.
 - [ ] `bin\logs` / the console says **Shaders: Shader Model 6.0 (DXC …)** at start (needs `dxcompiler.dll` + `dxil.dll` next to the game; set `REDLINE_SHADER_COMPILER=fxc` to force the old Shader Model 5.0 path and compare). Same picture both ways.
 - [ ] Settings → Graphics → *Ray-traced shading (experimental)*: the console says **Ray tracing available (DXR 1.1)**; shade under parked cars, in doorways and under awnings gets deeper and stays put when you turn the camera (screen-space AO fades at screen edges). Note the frame-rate cost.
 - [ ] ~ → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
+- [ ] Virtual geometry G1 (clusters): ~ → DEBUG → *Performance stats* shows a **Clusters** line (how many pieces of the city were drawn, skipped off screen, facing away or hidden, and the triangles saved). ~ → STRESS TESTS → turn *Cluster culling* off and on downtown: nothing may pop, flicker or show holes, only the triangle count and FPS change. Note the FPS both ways (`--no-clusters` turns it off from the start).
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
 

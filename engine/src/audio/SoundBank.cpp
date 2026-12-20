@@ -1,5 +1,7 @@
 #include "redline/SoundBank.h"
 
+#include "redline/Acoustics.h"
+
 #include "redline/Log.h"
 #include "redline/Textures.h"
 
@@ -66,6 +68,14 @@ SoundBank::SoundBank(std::string folder, float sampleRate) : m_folder(std::move(
 SoundBank& SoundBank::shared()
 {
     static SoundBank bank(assetPath("sounds"), 48000.0f);
+    // The measured head for headphones (audio A6) lives with the sounds.
+    static const bool head = [] {
+        const bool ok = loadHrtf((assetPath("sounds") + "/hrtf/kemar.hrtf").c_str());
+        if (!ok)
+            log::warn("No measured head (sounds/hrtf/kemar.hrtf): headphones use the head model");
+        return ok;
+    }();
+    (void)head;
     return bank;
 }
 
@@ -218,6 +228,7 @@ OneShotVoice::Params OneShotVoice::placed(const Placement& where, float gain, fl
     p.spatial = true;
     p.azimuth = where.azimuth;
     p.elevation = where.elevation;
+    p.send = where.send;
     return p;
 }
 
@@ -229,6 +240,7 @@ void LoopVoice::place(const Placement& where, float g, float p, float cut)
     pan = where.pan;
     azimuth = where.azimuth;
     elevation = where.elevation;
+    send = where.send;
     spatial = true;
 }
 
