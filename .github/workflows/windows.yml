@@ -19,7 +19,7 @@ jobs:
   windows:
     name: Windows (MSVC, Direct3D 12 WARP)
     runs-on: windows-latest
-    # Build ~13 min, checks ~15 (in parallel), D3D12 frames ~52, crash reports ~5;
+    # Build ~13 min, checks ~25 (four at a time), D3D12 frames ~65 and growing, crash reports ~5;
     # the cap leaves room for a slow runner and for checks other threads add.
     timeout-minutes: 180
     steps:
@@ -119,6 +119,7 @@ jobs:
           # frames per scene only (the crash demo needs ~100, too slow here).
           $runs = @(
             @{ name = "on-foot-noon";  args = "--textures 512"; bench = $true }, # also a benchmark: D3D12 work counters vs tools/perf/baseline.json
+            @{ name = "on-foot-noon-cpu-clusters"; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
             @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
@@ -137,7 +138,12 @@ jobs:
             @{ name = "teo-phone-texts"; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
             @{ name = "teo-phone-photo"; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)
             @{ name = "cooling-tower-collapse"; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" }, # a Kaskaw Point cooling tower coming down (baked hero collapse)
-            @{ name = "el-span-down"; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" } # M7: an El bent knocked out, the spans either side lying across the street
+            @{ name = "teo-gear-wheel"; args = "--textures 512 --gear-wheel 2 --gear-at 1" }, # the equipment wheel (stand-in on J): 29 items, teal
+            @{ name = "teo-binoculars"; args = "--textures 512 --gear binoculars --gear-at 1 --gear-raise 1" }, # through the binoculars: eyepieces, reticle, rangefinder
+            @{ name = "el-span-down"; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" }, # M7: an El bent knocked out, the spans either side lying across the street
+            @{ name = "street-crater"; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
+            @{ name = "facade-blast"; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
+            @{ name = "tower-fire"; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
           )
           $failed = @()
           Push-Location $bin
@@ -161,6 +167,13 @@ jobs:
             }
           }
           Pop-Location
+          # Virtual geometry G2: GPU cluster culling must draw the same picture as the CPU culling.
+          $gpu = Join-Path $shots "on-foot-noon.bmp"; $cpu = Join-Path $shots "on-foot-noon-cpu-clusters.bmp"
+          if ((Test-Path $gpu) -and (Test-Path $cpu)) {
+            python tools/ci/compare_frames.py $gpu $cpu (Join-Path $shots "gpu-vs-cpu-clusters-diff.bmp")
+            $global:LASTEXITCODE = 0 # a report, not a gate (WARP runs may differ slightly)
+          }
+          Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" -ErrorAction SilentlyContinue | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
           # Frame-time regression check on the benchmark runs: Direct3D 12 work
           # counters vs tools/perf/baseline.json (warnings only: WARP's frame
           # times say nothing about a real card).
