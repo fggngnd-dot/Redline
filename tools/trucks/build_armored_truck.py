@@ -160,6 +160,56 @@ class Part:
         return out
 
 
+def refined(part, cell=0.4):
+    """The same surface with big triangles cut into a barycentric grid, so the per-vertex AO
+    bake has samples inside the hold's wide wall and roof panels (four corner samples, each
+    jammed into a corner, made them black). Points on a split edge lie exactly on it."""
+    P, N, L, T = part.arrays()
+    tri = P[T]
+    # by area, so the long thin slivers of lettering and cylinders stay as they are
+    area = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+    k_all = np.where(area > 0.12, np.ceil(np.sqrt(2 * area) / cell), 1).astype(int)
+    out = Part()
+    keep = k_all <= 1
+    if keep.any():
+        used = np.unique(T[keep])
+        remap = np.full(len(P), -1, np.int64)
+        remap[used] = np.arange(len(used))
+        out.add(P[used], N[used], L[used], remap[T[keep]])
+    for i in np.where(~keep)[0]:
+        k = int(k_all[i])
+        a, b, c = T[i]
+        idx = {}
+        pts, nrm = [], []
+        for u in range(k + 1):
+            for v in range(k + 1 - u):
+                w = k - u - v
+                idx[(u, v)] = len(pts)
+                pts.append((w * P[a] + u * P[b] + v * P[c]) / k)
+                nrm.append(unit(w * N[a] + u * N[b] + v * N[c]))
+        tris = []
+        for u in range(k):
+            for v in range(k - u):
+                tris.append((idx[(u, v)], idx[(u + 1, v)], idx[(u, v + 1)]))
+                if u + v < k - 1:
+                    tris.append((idx[(u + 1, v)], idx[(u + 1, v + 1)], idx[(u, v + 1)]))
+        out.add(pts, nrm, L[a], tris)
+    return out
+
+
+def hold_skin(part):
+    """The Unity body paints the hold's inner skins (the roof's underside, the bulkhead) in body
+    colour, which the fleet's charcoal would turn black: inward faces inside the hold are enamel."""
+    P, N, L, T = part.arrays()
+    inside = (np.abs(P[:, 0]) < 1.385) & (P[:, 1] > 0.86) & (P[:, 1] < 3.19) & (P[:, 2] > -3.42) & (P[:, 2] < 0.6)
+    inward = np.einsum("ij,ij->i", N, P - np.array([0.0, 2.0, -1.4])) < 0
+    sel = inside & inward & (L == L_PAINT)
+    for k, arr in enumerate(part.L):
+        lo = sum(len(a) for a in part.L[:k])
+        arr[sel[lo:lo + len(arr)]] = L_INTERIOR
+    print("  hold skin: %d vertices to enamel" % int(sel.sum()))
+
+
 def unit(v):
     v = np.asarray(v, np.float64)
     return v / max(np.linalg.norm(v), 1e-12)
@@ -828,7 +878,8 @@ def shade(part, ao, strength=1.0):
     mats = np.array([LOOKS[k][0] for k in L], np.int32)
     # Inside (the cab and the hold) the AO is halved: it is a closed box and the game's own
     # ambient already dims it; full strength made the hold a black hole.
-    inside = (np.abs(P[:, 0]) < 1.34) & (P[:, 1] > 0.9) & (P[:, 1] < 3.2) & (P[:, 2] > -3.42) & (P[:, 2] < 2.4)
+    # (the mask takes the wall skins themselves, x 1.36, and the roof's underside, y 3.17)
+    inside = (np.abs(P[:, 0]) < 1.385) & (P[:, 1] > 0.86) & (P[:, 1] < 3.19) & (P[:, 2] > -3.42) & (P[:, 2] < 2.4)
     strength = np.where(inside, strength * 0.55, strength)
     a = 1.0 - strength * (1.0 - np.clip(ao, 0, 1))
     a = np.where(mats == LAMP, 1.0, a)
@@ -888,6 +939,8 @@ def main():
     add_cab(body)
     add_hold(body)
     add_exterior(body)
+    body = refined(body)
+    hold_skin(body)
 
     # Where the doors sit when shut, and the wheels on their hubs, for the bake's shadows.
     # (Unity's door_L hangs on the left hinge, which is +x here after the mirror.)
