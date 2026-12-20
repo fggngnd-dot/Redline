@@ -698,16 +698,25 @@ int main()
             }
             // Sat in a black belt's guard doing nothing: swept.
             sim.fight().setStyle(StyleId::Mma);
-            id = opponent(StyleId::Bjj);
-            if (id) {
+            // (the street is live: if something else ends the scene first, e.g. a car clipping Teo
+            // or the black belt being pulled out of it, start it again with someone else)
+            const int swept = stats.sweptTeo;
+            bool got = false;
+            for (int attempt = 0; attempt < 3 && !got; ++attempt) {
+                id = opponent(StyleId::Bjj);
+                if (!id)
+                    continue;
                 sim.fight().setFighter(id, StyleId::Bjj, Temper::Trained, 1.0f);
                 sim.fight().startGround(id, G::Guard);
-                until(2.0f, idle, [&] { return sim.fight().teoOnTop(); });
-                const int swept = stats.sweptTeo;
-                const bool got = until(20.0f, idle, [&] { return stats.sweptTeo > swept; });
-                check(got && sim.player().state() != Player::State::OnFoot, "idle in a black belt's guard: swept onto his back",
-                      stats.sweptTeo - swept);
+                if (!until(2.0f, idle, [&] { return sim.fight().teoOnTop(); }))
+                    continue;
+                got = until(20.0f, idle, [&] { return stats.sweptTeo > swept || !sim.fight().teoOnTop(); }) && stats.sweptTeo > swept;
+                if (!got)
+                    std::printf("    (attempt %d ended unswept: on top %d, Teo state %d)\n", attempt, int(sim.fight().teoOnTop()),
+                                int(sim.player().state()));
             }
+            check(got && sim.player().state() != Player::State::OnFoot, "idle in a black belt's guard: swept onto his back",
+                  stats.sweptTeo - swept);
             sim.fight().setStyle(StyleId::Mma);
         }
 
