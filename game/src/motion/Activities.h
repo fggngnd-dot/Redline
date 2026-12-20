@@ -46,6 +46,16 @@ enum class Prop : uint8_t {
     ShoppingBag, // hanging from a hand
     Box,         // a cardboard box held in front in both hands
     Suitcase,
+    Umbrella,    // held up over the head in the rain
+    // Street food from the city's vendors (city/StreetVendors.cpp), and their wares.
+    Paleta,      // a fruit popsicle on a stick
+    Elote,       // a foam cup of esquites (or corn on a stick)
+    HotDog,      // in a bun, dragged through the garden
+    IceCream,    // an ice cream bar or a sno-cone
+    Magazine,    // a StreetWiser held up for sale
+    // TV news crews (city/NewsCrews.cpp).
+    Microphone,  // a reporter's hand mic with the station's flag on it
+    NewsCamera,  // a shoulder-mount news camera (carried by its top handle, or up on the shoulder)
     Count
 };
 
@@ -61,6 +71,10 @@ enum class Activity : uint8_t {
     Sweep, Mop, WashWindow, Rake, Hammer, DirectTraffic,
     // Busking and playing.
     Violin, Drums, Dance, Frisbee, Catch,
+    // Street food (city/StreetVendors.cpp) and selling the StreetWiser.
+    EatPaleta, EatElote, EatHotDog, EatIceCream, SellMagazine,
+    // TV news (city/NewsCrews.cpp): a reporter on the air, a photographer shooting on the shoulder.
+    ReportLive, ShootVideo,
     Count
 };
 

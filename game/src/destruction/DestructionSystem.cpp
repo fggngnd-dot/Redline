@@ -82,6 +82,13 @@ bool DestructionSystem::allowContact(const JPH::Body& a, const JPH::Body& b, con
         const size_t i = x.GetID().GetIndex();
         return i < m_isDebris.size() && m_isDebris[i];
     };
+    if (extraContact && !extraContact(a, b, point))
+        return false;
+    if (!ghostBoxes.empty() && (a.IsStatic() || b.IsStatic()))
+        for (const auto& g : ghostBoxes)
+            if (point.x > g.first.x && point.x < g.second.x && point.z > g.first.z && point.z < g.second.z && point.y > g.first.y + 0.08f &&
+                point.y < g.second.y + 0.05f)
+                return false;
     const bool da = debris(a), db = debris(b);
     if (da == db)
         return true;
@@ -109,6 +116,8 @@ void DestructionSystem::removeBody(JPH::BodyID& id)
 
 void DestructionSystem::clear(bool rebuild)
 {
+    m_bulletSpots.clear();
+    m_windHit.clear();
     for (Piece& p : m_pieces)
         removeBody(p.body);
     m_pieces.clear();
@@ -367,6 +376,113 @@ int DestructionSystem::wakeByBlast(const glm::vec3& centre, float tntKg, int max
     return woke;
 }
 
+namespace {
+// The charge whose blast at `distance` m is `kpa` (for putting a pressure on something).
+float chargeForKpaAt(float kpa, float distance)
+{
+    float lo = 1e-3f, hi = 2e4f;
+    for (int i = 0; i < 40; ++i) {
+        const float mid = std::sqrt(lo * hi);
+        (overpressureKpa(mid, distance) < kpa ? lo : hi) = mid;
+    }
+    return std::sqrt(lo * hi);
+}
+} // namespace
+
+int DestructionSystem::windDamage(const glm::vec3& centre, float radius, float windSpeed, const glm::vec3& translation)
+{
+    if (windSpeed < 29.0f || radius <= 0.0f)
+        return 0; // under EF0 nothing breaks
+    // Glass: the wind's stagnation pressure on a windward pane, q = 0.5 rho v^2
+    // times a gust/pressure coefficient (~1.6 at corners), plus what it throws.
+    const float qKpa = 0.5f * 1.2f * windSpeed * windSpeed * 1.6f / 1000.0f;
+    // The equivalent charge is what gives that pressure at the path's edge;
+    // past ~1.5 radii (thrown debris) the wind breaks nothing, so the front
+    // stops there instead of carrying a 400 kg blast's reach across the city.
+    m_glass->blast(centre, chargeForKpaAt(qKpa, std::max(radius, 1.0f)), std::max(radius, 1.0f) * 1.5f);
+    if (windSpeed < 38.0f)
+        return 0;
+    const World& w = *m_world;
+    const glm::vec2 p{centre.x, centre.z};
+    int woke = 0;
+    for (int bz = w.blockZ(p.y - radius); bz <= w.blockZ(p.y + radius); ++bz)
+        for (int bx = w.blockX(p.x - radius); bx <= w.blockX(p.x + radius); ++bx) {
+            if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide() || w.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const BlockPlan plan = w.planBlock(bx, bz);
+            for (size_t i = 0; i < plan.lots.size(); ++i) {
+                const Lot& lot = plan.lots[i];
+                if (rectDistance(p, {lot.x0, lot.z0}, {lot.x1, lot.z1}) > radius)
+                    continue;
+                auto last = m_windHit.find(lot.seed);
+                if (last != m_windHit.end() && m_windClock - last->second < 2.0f)
+                    continue;
+                StructureSpec spec;
+                if (!breakableBuilding(plan, lot, w.settings().kerbHeight, &spec))
+                    continue;
+                m_windHit[lot.seed] = m_windClock;
+                int index = -1;
+                for (size_t k = 0; k < m_live.size(); ++k)
+                    if (m_live[k].structure->spec().id == lot.seed)
+                        index = int(k);
+                if (index < 0 && !lotRemoved(lot.seed)) {
+                    if (woke >= 2)
+                        continue; // (the rest on the next call: waking costs a few ms each)
+                    index = wake(bx, bz, int(i), lot);
+                    if (index >= 0)
+                        ++woke;
+                }
+                if (index < 0)
+                    continue;
+                Structure& st = *m_live[size_t(index)].structure;
+                const glm::vec3 mid{(spec.lo.x + spec.hi.x) * 0.5f, spec.baseY, (spec.lo.y + spec.hi.y) * 0.5f};
+                // The wind here: round the centre counter-clockwise, plus the storm's travel.
+                glm::vec3 r = mid - centre;
+                r.y = 0.0f;
+                const float rl = glm::length(r);
+                const glm::vec3 around = rl > 0.1f ? glm::vec3(-r.z, 0.0f, r.x) / rl : glm::vec3(1, 0, 0);
+                const glm::vec3 wind = around * windSpeed + glm::vec3(translation.x, 0.0f, translation.z);
+                const float v = glm::length(wind);
+                const glm::vec3 dir = v > 0.1f ? wind / v : around;
+                // Roof first: uplift peels the sheathing, then the whole roof
+                // goes (a pitched roof's panels; a flat roof's top deck).
+                float topSlab = -1e9f;
+                for (const Chunk& ch : st.chunks())
+                    if (spec.elements[size_t(ch.element)].role == "slab")
+                        topSlab = std::max(topSlab, ch.centroid.y);
+                const float roofShare = std::clamp((v - 38.0f) / 14.0f, 0.15f, 1.0f);
+                // Walls from EF3: the windward face first, the whole house by EF4-5.
+                const float windward = std::clamp((v - 58.0f) / 22.0f, 0.0f, 1.0f);
+                const float leeward = std::clamp((v - 72.0f) / 20.0f, 0.0f, 1.0f);
+                uint32_t seed = uint32_t(lot.seed ^ (lot.seed >> 32)) ^ uint32_t(m_windClock * 977.0f);
+                auto roll = [&]() {
+                    seed = seed * 1664525u + 1013904223u;
+                    return float(seed >> 8) / float(1u << 24);
+                };
+                const glm::vec3 throwRoof = dir * (v * 0.35f) + glm::vec3(0.0f, 3.0f + v * 0.08f, 0.0f);
+                for (size_t c = 0; c < st.chunks().size(); ++c) {
+                    const Chunk& ch = st.chunks()[c];
+                    if (!ch.attached)
+                        continue;
+                    const std::string& role = spec.elements[size_t(ch.element)].role;
+                    const bool roof = role == "roof" || (role == "slab" && ch.centroid.y > topSlab - 0.4f && !spec.house);
+                    if (roof) {
+                        if (roll() < roofShare)
+                            st.smash(int(c), throwRoof);
+                        continue;
+                    }
+                    if (windward <= 0.0f || (role != "wall" && role != "column" && role != "partition"))
+                        continue;
+                    const bool facing = glm::dot(glm::vec3(ch.centroid.x - mid.x, 0.0f, ch.centroid.z - mid.z), dir) < 0.0f;
+                    if (roll() < (facing ? windward : leeward) * 0.6f)
+                        st.smash(int(c), dir * (v * 0.18f) + glm::vec3(0.0f, 1.0f, 0.0f));
+                }
+                st.settle();
+            }
+        }
+    return woke;
+}
+
 void DestructionSystem::blastCharge(const glm::vec3& centre, float tntKg, float glassKg)
 {
     if (tntKg <= 0.0f)
@@ -479,14 +595,45 @@ void DestructionSystem::carImpact(const glm::vec3& point, float speed, float mas
     }
 }
 
-void DestructionSystem::bulletHit(const glm::vec3& point, const glm::vec3& direction, float damage)
+void DestructionSystem::bulletHit(const glm::vec3& point, const glm::vec3& direction, float damage, const glm::vec3& from)
 {
+    if (damage <= 0.0f)
+        return;
+    // A round through a window takes the pane (any building).
+    m_glass->strike(point, 0.04f, glm::length(from) > 0.0f ? from : point - direction * 10.0f);
     const glm::vec2 p{point.x, point.z};
+    bool live = false;
     for (LiveStructure& s : m_live) {
         const StructureSpec& sp = s.structure->spec();
-        if (rectDistance(p, sp.lo, sp.hi) < 0.3f)
+        if (rectDistance(p, sp.lo, sp.hi) < 0.3f) {
             s.structure->impact(point, damage * 120.0f, direction);
+            live = true;
+        }
     }
+    if (live)
+        return;
+    // Still standing whole: add it up where the rounds are going in.
+    BulletSpot* spot = nullptr;
+    for (BulletSpot& b : m_bulletSpots)
+        if (glm::length(b.point - point) < 1.5f) {
+            spot = &b;
+            break;
+        }
+    if (!spot) {
+        if (m_bulletSpots.size() >= 32)
+            m_bulletSpots.erase(m_bulletSpots.begin());
+        m_bulletSpots.push_back({point, 0.0f, 0.0f});
+        spot = &m_bulletSpots.back();
+    }
+    spot->damage += damage;
+    spot->age = 0.0f;
+    if (spot->damage < kBurstWakeDamage)
+        return;
+    const glm::vec3 at = spot->point;
+    spot->damage = 0.0f;
+    const int i = wakeNear(at, 0.6f);
+    if (i >= 0)
+        m_live[size_t(i)].structure->impact(point, damage * 120.0f * 6.0f, direction); // the burst's work, all at once
 }
 
 int DestructionSystem::demolishNear(const glm::vec3& point, float reach, float fraction)
@@ -722,6 +869,14 @@ void DestructionSystem::step(float dt, PedestrianSystem* people, const glm::vec3
 {
     m_glass->step(dt, playerPos);
     m_marks.step(dt, playerPos);
+    m_windClock += dt;
+    if (m_windHit.size() > 256)
+        for (auto it = m_windHit.begin(); it != m_windHit.end();)
+            it = m_windClock - it->second > 10.0f ? m_windHit.erase(it) : std::next(it);
+    for (BulletSpot& b : m_bulletSpots)
+        b.age += dt;
+    m_bulletSpots.erase(std::remove_if(m_bulletSpots.begin(), m_bulletSpots.end(), [](const BulletSpot& b) { return b.age > 20.0f; }),
+                        m_bulletSpots.end());
     for (const GlassBreak& b : m_glass->takeBreaks())
         m_events.push_back({DestructionEvent::Kind::GlassBreak, b.position, float(b.panes), StructMat::Concrete});
     const auto start = std::chrono::steady_clock::now();

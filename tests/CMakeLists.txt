@@ -117,6 +117,12 @@ target_compile_definitions(RedlineSoundChecks PRIVATE REDLINE_SOURCE_DIR="${CMAK
 # and your own car towed to the auto pound and bought back.
 add_executable(RedlineCityServicesChecks CityServicesChecks.cpp)
 target_link_libraries(RedlineCityServicesChecks PRIVATE RedlineGame)
+# Street vendors: hours and weather, a paletero's walk, an elotero's corner with customers and
+# you buying (E, N), the tamale man's cooler, hot dog and StreetWiser corners, the ice cream truck.
+add_executable(RedlineStreetVendorChecks StreetVendorChecks.cpp)
+add_executable(RedlineNewsCrewChecks NewsCrewChecks.cpp)
+target_link_libraries(RedlineNewsCrewChecks PRIVATE RedlineGame)
+target_link_libraries(RedlineStreetVendorChecks PRIVATE RedlineGame)
 
 # Breakable buildings: Voronoi cuts that fill their pieces, houses and walk-ups
 # that stand on their own, hold when one wall goes and fall when the ground
@@ -198,6 +204,23 @@ target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 add_executable(RedlineInteriorChecks InteriorChecks.cpp)
 target_link_libraries(RedlineInteriorChecks PRIVATE RedlineGame)
 
+# The living city (life/): the census of residents and jobs, day plans that
+# follow the hour-by-hour working day, weekends, nights out to closing time,
+# game days, beaches by season, crowds by block and hour, and the people on
+# the street being residents with homes, names and somewhere to be.
+add_executable(RedlineLifeChecks LifeChecks.cpp)
+target_link_libraries(RedlineLifeChecks PRIVATE RedlineGame)
+
+# What the residents remember of Teo (living city L3): forgetting, meetings, deeds,
+# outfits, the save lines, and people in the street who know him reacting.
+add_executable(RedlineMemoryChecks MemoryChecks.cpp)
+target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
+
+# Detectives working his crimes afterwards (living city L5): case files, evidence,
+# heat, sketches, names, warrants, sightings, linked guns, saves, and a street shooting.
+add_executable(RedlineInvestigationChecks InvestigationChecks.cpp)
+target_link_libraries(RedlineInvestigationChecks PRIVATE RedlineGame)
+
 # Virtual geometry G1: clusters keep every triangle, culling never drops a
 # visible one (frustum, facing away, behind occluders), draw ranges stay few,
 # and a real downtown chunk: cluster count, build time, what a street camera skips.
@@ -213,3 +236,7 @@ target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
 # The adaptive score (audio A4/A5): the director, the cue, the player's timing, ducking.
 add_executable(RedlineMusicChecks MusicChecks.cpp)
 target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
+
+# Winter S6: breath, winter dress and Teo's body in the cold.
+add_executable(RedlineColdChecks ColdChecks.cpp)
+target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)

@@ -851,6 +851,14 @@ LitVSOut LitVS(VSIn i)
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
     float3 swayed = treeBend(o.rel + gCameraPos, instOrigin, i.instParams, gTime);
     o.rel = windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
+    if ((uint)(i.mat + 0.5) == 27u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 8192u) != 0u) {
+        // A fur shell (params.w flag 8192, x = how far out, 0..1): the skin pushed out along
+        // its normal by that share of the fur's length (layer = -1 - mm), the hairs sagging a
+        // little under their own weight toward their tips.
+        float furLen = max(-i.layer - 1.0, 0.0) * 0.001 * (i.instParams.y > 0.0 ? i.instParams.y : 1.0); // y: the season's share
+        float s = saturate(i.instParams.x);
+        o.rel += normalize(o.nrm) * (furLen * s) - float3(0.0, furLen * s * s * 0.3, 0.0);
+    }
     if ((uint)(i.mat + 0.5) == 16u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 512u) != 0u) {
         // The wave patch round the camera (params.w flag 512): the lake's surface moves,
         // calming to the flat far water at its edge.
@@ -930,7 +938,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -1041,6 +1049,30 @@ float3 eyeAlbedo(float2 e, float3 irisColor, out float occ)
 // Skin's diffuse light (a cheap stand-in for pre-integrated subsurface
 // scattering): each colour wraps past the shadow line by how far it travels
 // in skin, and red and green see a smoother normal (the bumps blur in them).
+// Fur (Material 27): see furCoverage in the OpenGL shaders (the same hairs).
+float furCoverage(float2 uv, float len, float h, float wet, float dist, out float shade, out float tone)
+{
+    float cell = lerp(0.0017, 0.0045, saturate(len / 0.09)); // hair spacing grows with length
+    float2 q = uv / cell;
+    q.x -= h * len * 0.45 / cell;                              // tips lie back along the coat
+    float2 sway = float2(valueNoise(uv / (cell * 3.0) + 7.1), valueNoise(uv / (cell * 3.0) + 3.7)) - 0.5;
+    q += sway * ((1.0 + 2.6 * wet) * h * 2.0);                 // wavy, clumping when wet
+    float clump = valueNoise(uv / (cell * 6.0));
+    float2 id = floor(q);
+    float2 f = frac(q) - 0.5;
+    float2 off = (float2(hash12(id), hash12(id + 17.31)) - 0.5) * 0.45;
+    float hairLen = lerp(0.5, 1.0, hash12(id + 5.13)) * lerp(0.7, 1.0, clump) * lerp(1.0, 0.72, wet);
+    // Hairs finer than ~2 pixels would shimmer into moire: their tones blend to the average.
+    float2 px = fwidth(uv) / cell;
+    float fine = smoothstep(0.3, 0.8, max(px.x, px.y));
+    tone = lerp(0.8 + 0.38 * hash12(id + 9.71), 1.0, max(fine, smoothstep(6.0, 22.0, dist)));
+    float nearCoat = 1.0 - smoothstep(14.0, 24.0, dist);       // shells are only drawn close up
+    shade = h > 0.0 ? lerp(0.42, 1.0, h) : lerp(1.0, 0.5, nearCoat);
+    if (h <= 0.0) return 1.0;
+    float r = 0.4 * (1.0 - h / max(hairLen, 1e-3)) * lerp(1.0, 0.75, wet);
+    return smoothstep(-0.06, 0.06, r - length(f - off)) * step(h, hairLen);
+}
+
 float3 skinScatter(float3 Ngeo, float3 N, float3 L)
 {
     float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
@@ -1446,6 +1478,17 @@ LitOut LitPS(LitVSOut i)
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
     bool pane = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32u) != 0u;
     float paneAlpha = 1.0;
+    // Fur: the undercoat, or a shell showing only the hairs that reach its height.
+    bool fur = i.mat == 27u;
+    float furH = 0.0, furShade = 1.0, furTone = 1.0;
+    if (fur) {
+        furH = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 8192u) != 0u ? saturate(drawParams.x) : 0.0;
+        // Each pixel tests a slightly different height (z = the gap between shells), so the
+        // layers' edges blur into one another under temporal AA instead of showing as terraces.
+        float furTest = furH > 0.0 ? max(furH + (hash12(i.svPos.xy + frac(gTime * 7.3) * 61.0) - 0.5) * 2.0 * drawParams.z, 0.001) : 0.0;
+        float cov = furCoverage(i.uv, max((float)(-i.layer - 1), 0.0) * 0.001, furTest, gWetness, dist, furShade, furTone);
+        if (cov < 0.5) discard;
+    }
 
     float3 albedo = i.albedo;
     float roughness = 0.75;
@@ -1476,6 +1519,8 @@ LitOut LitPS(LitVSOut i)
         float3 dp1 = ddx(i.rel), dp2 = ddy(i.rel);
         float2 du1 = ddx(i.uv), du2 = ddy(i.uv);
         strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
+        if (i.mat == 27u) // fur: the hair lies along u, not v
+            strandT = cross(dp2, N) * du1.x + cross(N, dp1) * du2.x;
     }
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
@@ -1908,6 +1953,12 @@ LitOut LitPS(LitVSOut i)
         f0s = 0.025;
         mirror = 0.6 * occ;
         textured = false;
+    } else if (fur) {
+        // Each hair its own shade, tips catching a little more light than roots.
+        albedo *= furTone * lerp(1.0, 1.1, furH);
+        roughness = 0.62;
+        f0s = 0.035;
+        texAO = furShade;
     } else if (i.mat == MAT_HAIR) {
         float strands = valueNoise(float2(i.uv.x * 900.0, i.uv.y * 40.0));
         albedo *= 0.65 + 0.7 * strands;
@@ -2037,6 +2088,20 @@ LitOut LitPS(LitVSOut i)
         N = normalize(lerp(N, float3(0.0, 1.0, 0.0), cover * 0.6));
         texAO = lerp(texAO, 1.0, cover * 0.5);
         wet *= 1.0 - cover;
+    }
+    // Winter S6: people out in falling snow wear a dusting of it on their
+    // shoulders, hats and sleeves (stuck to the cloth, not the world, so it
+    // walks with them); they shake off what builds up, so it follows the
+    // snowfall now rather than piling up.
+    if (i.noSnow > 0.5 && i.mat == MAT_PLAIN && !pane && gSnow.x > 0.03 && gSnow.w > 0.3 && N.y > 0.3 &&
+        !any(indoorLight(i.rel) > 0.0)) {
+        float fall = smoothstep(0.03, 1.2, gSnow.x) * smoothstep(0.3, 0.8, gSnow.w);
+        float flakes = valueNoise(i.uv * 90.0) * 0.6 + valueNoise(i.uv * 23.0) * 0.4;
+        float dust = smoothstep(0.35, 0.85, N.y) * smoothstep(0.75 - 0.45 * fall, 0.95 - 0.3 * fall, flakes) * fall;
+        albedo = lerp(albedo, float3(0.86, 0.88, 0.92), dust);
+        roughness = lerp(roughness, 0.7, dust);
+        mirror *= 1.0 - dust;
+        wet *= 1.0 - dust;
     }
     // Wild grass sinks into deep snow.
     if (grassDraw && gSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, gSnow.y)) discard;
@@ -2170,6 +2235,26 @@ LitOut LitPS(LitVSOut i)
             diffuse = diffuseColor / PI * wrap;
             NdotL = 1.0;
             spec = (0.085 * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * saturate(NdotLraw * 0.8 + 0.25); // silky
+        }
+        if (fur) {
+            // Fur: light wraps round and scatters through the coat (soft terminator,
+            // a fuzzy glow at the rim), with a dull sheen running across the hairs,
+            // which stand a little off the skin (Kajiya-Kay on the tilted strand).
+            // The hair's direction: down the coat as it hangs (the smooth normal's own slope,
+            // so the sheen flows across the body instead of banding with its triangles).
+            float3 T = float3(0.0, -1.0, 0.0) - N * (-N.y);
+            T = dot(T, T) > 1e-6 ? normalize(T) : normalize(strandT - N * dot(strandT, N) + float3(1e-4, 0.0, 0.0));
+            T = normalize(T + N * (0.35 + 0.5 * furH));
+            float wrap = saturate((NdotLraw + 0.55) / 1.55);
+            float t1 = dot(T, H);
+            float t2 = dot(normalize(T + N * 0.3), H);
+            float s1 = pow(sqrt(max(1.0 - t1 * t1, 0.0)), 60.0);
+            float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 12.0);
+            float3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
+            float rim = pow(1.0 - saturate(dot(N, V)), 3.0) * 0.35;
+            diffuse = diffuseColor / PI * (wrap + rim * saturate(NdotLraw + 0.4));
+            NdotL = 1.0;
+            spec = (0.04 * s1 + tint * 0.06 * s2) * (1.0 + 1.2 * wet) * saturate(NdotLraw * 0.8 + 0.25) * furShade;
         }
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 

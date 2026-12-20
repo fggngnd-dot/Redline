@@ -660,6 +660,36 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 8000.0f; // empty, salt box part-loaded (the handling file has the same figure)
         list.push_back(d);
     }
+    // ---- Street vendors (after everything else so no model id moves) ----
+    { // Mister Melty's ice cream truck: the mail truck's tall, short step van (the kennel van's
+      // chassis), white with pastel stripes, a serving window on the kerb side and a cone on the roof.
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.livery == Livery::Mail)
+                d = e;
+        d.make = "Mister Melty";
+        d.model = "Soft-Serve Step Van";
+        d.livery = Livery::IceCream;
+        list.push_back(d);
+    }
+    // ---- TV news live trucks (city/NewsCrews.cpp), one per station ----
+    { // The medical examiner's box van (the kennel van's chassis and handling) built up as an
+      // ENG live truck: equipment racks and a generator in the box, the mast inside behind the
+      // cab, a roof rack. FAUX 32's is a satellite truck instead: the dish on the roof.
+        CarDesign base;
+        for (const CarDesign& e : list)
+            if (e.livery == Livery::Coroner)
+                base = e;
+        const char* models[4] = {"Excess 3500 Live Truck (WGN-ope 9)", "Excess 3500 Live Truck (Eyewitless 7)",
+                                 "Excess 3500 Live Truck (NBSee 5)", "Excess 3500 SNG Truck (FAUX 32)"};
+        for (int i = 0; i < 4; ++i) {
+            CarDesign d = base;
+            d.model = models[i];
+            d.livery = Livery::NewsVan;
+            d.liveryVariant = i;
+            list.push_back(d);
+        }
+    }
     return list;
 }
 
@@ -1227,7 +1257,7 @@ void addMirrors(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder&
     }
 }
 
-void addExhausts(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b)
+void addExhausts(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b, std::vector<glm::vec3>* tips = nullptr)
 {
     if (d.sound == EngineSound::Electric)
         return;
@@ -1237,6 +1267,8 @@ void addExhausts(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder
     for (int k = 0; k < pipes; ++k) {
         const float x = pipes == 2 ? (k == 0 ? 0.55f : -0.55f) : -0.45f;
         const glm::vec3 c{x * d.width * 0.5f, s.bottom + 0.06f, z};
+        if (tips)
+            tips->push_back(c + glm::vec3(0.0f, 0.0f, -0.04f));
         std::vector<redline::LoftRing> rings = {{c + glm::vec3(0, 0, -0.04f), 0.045f, 0.045f, {}},
                                                 {c + glm::vec3(0, 0, 0.18f), 0.045f, 0.045f, {}}};
         addLoftZ(mb, rings, Material::Metal, 12, {0.7f, 0.7f, 0.72f}, 0.2f);
@@ -2141,6 +2173,34 @@ const glm::vec3 kComEdyNavy{0.05f, 0.12f, 0.30f};
 const glm::vec3 kBuildYellow{0.93f, 0.68f, 0.05f}, kMixRed{0.72f, 0.06f, 0.05f};
 // The medical examiner's silver band; the mail truck's stripes.
 const glm::vec3 kExamSilver{0.62f, 0.64f, 0.67f}, kMailBlue{0.07f, 0.16f, 0.42f}, kMailRed{0.78f, 0.08f, 0.10f};
+// Mister Melty's pastels.
+const glm::vec3 kMeltyPink{0.95f, 0.55f, 0.68f}, kMeltyBlue{0.45f, 0.72f, 0.92f}, kMeltyCone{0.85f, 0.62f, 0.32f};
+// The TV stations' colours.
+const glm::vec3 kNewsNavy{0.04f, 0.09f, 0.28f}, kNewsRed{0.80f, 0.06f, 0.06f}, kNewsBlue{0.05f, 0.24f, 0.62f}, kNewsGold{0.92f, 0.70f, 0.12f};
+
+// A big numeral on a van's side, built from bars like a station's on-screen bug: `digit` 0-9,
+// on the side at x (facing out along `out`, +1 or -1), its lower-front corner at (y, z), `h` tall.
+void numeral(redline::MeshBuilder& mb, int digit, float x, float out, float y, float z, float h, const glm::vec3& c)
+{
+    // Segments a (top), b (top right), c (bottom right), d (bottom), e (bottom left), f (top left), g (middle).
+    static const uint8_t kSegs[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+    const float w = h * 0.55f, t = h * 0.15f; // width, bar thickness
+    // "Right" on the numeral as seen from outside: toward the front on the left side (+X),
+    // toward the back on the right side (-X).
+    const float dir = out > 0.0f ? -1.0f : 1.0f;
+    auto bar = [&](float u0, float v0, float u1, float v1) {
+        const float za = z + dir * u0, zb = z + dir * u1;
+        mb.box({x - 0.004f, y + v0, std::min(za, zb)}, {x + 0.004f, y + v1, std::max(za, zb)}, c, Material::Plain);
+    };
+    const uint8_t m = kSegs[size_t(std::clamp(digit, 0, 9))];
+    if (m & 0x01) bar(0.0f, h - t, w, h);
+    if (m & 0x02) bar(w - t, h * 0.5f, w, h);
+    if (m & 0x04) bar(w - t, 0.0f, w, h * 0.5f);
+    if (m & 0x08) bar(0.0f, 0.0f, w, t);
+    if (m & 0x10) bar(0.0f, 0.0f, t, h * 0.5f);
+    if (m & 0x20) bar(0.0f, h * 0.5f, t, h);
+    if (m & 0x40) bar(0.0f, h * 0.5f - t * 0.5f, w, h * 0.5f + t * 0.5f);
+}
 
 // Paints the scheme into the body's own vertices (paint is the vertex colour
 // times the instance's paint, which is white for these).
@@ -2158,7 +2218,7 @@ void paintLivery(MeshData& m, const CarDesign& d)
         const bool apcBox = d.livery == Livery::ArmyApc && mat == Material::CarGlass &&
                             (p.z < half - 2.2f || p.y > d.beltFront + 0.38f); // armour: slit windows up front only
         if (apcBox || ((d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
-             d.livery == Livery::Mail) &&
+             d.livery == Livery::Mail || d.livery == Livery::IceCream || d.livery == Livery::NewsVan) &&
             mat == Material::CarGlass && p.z < half - 2.75f)) {
             // The patient box behind the cab: painted panels, not glass.
             v.material = float(uint32_t(Material::Paint));
@@ -2221,6 +2281,37 @@ void paintLivery(MeshData& m, const CarDesign& d)
             if (side && p.y > belt - 0.12f && p.y < belt - 0.05f)
                 c = glm::vec3(0.03f);
             break;
+        case Livery::NewsVan: {
+            // The stations' colours (city/NewsCrews.cpp): see newsColours.
+            const bool round = side || std::abs(v.normal.z) > 0.6f;
+            switch (d.liveryVariant) {
+            case 0: // WGN-ope 9: navy below the belt, a red pinstripe on it, white above
+                if (round && p.y < belt - 0.06f)
+                    c = kNewsNavy;
+                else if (round && p.y < belt + 0.0f)
+                    c = kNewsRed;
+                break;
+            case 1: // Eyewitless 7: white, a blue band low down
+                if (round && p.y > 0.5f && p.y < belt - 0.12f)
+                    c = kNewsBlue;
+                break;
+            case 2: // NBSee 5: white, a thin gold rocker line
+                if (round && p.y > 0.5f && p.y < 0.6f)
+                    c = kNewsGold;
+                break;
+            default: // FAUX 32: black all over, a red band at the belt
+                c = glm::vec3(0.03f, 0.03f, 0.035f);
+                if (round && p.y > belt - 0.32f && p.y < belt - 0.1f)
+                    c = kNewsRed;
+                break;
+            }
+            break;
+        }
+        case Livery::IceCream:
+            // A pastel pink band low down, a sky blue one over it, all the way round.
+            if ((side || std::abs(v.normal.z) > 0.6f) && p.y > 0.55f && p.y < 0.95f)
+                c = p.y > 0.78f ? kMeltyBlue : kMeltyPink;
+            break;
         case Livery::Mail:
             // A red stripe over a blue one, low down the sides and round the back.
             if ((side || (std::abs(v.normal.z) > 0.6f && v.normal.z < 0.0f)) && p.y > 0.62f && p.y < 0.80f)
@@ -2254,6 +2345,160 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
         return;
     const float half = d.length * 0.5f, hw = d.width * 0.5f;
     const glm::vec3 black{0.03f, 0.03f, 0.035f}, alloy{0.7f, 0.71f, 0.73f};
+    if (d.livery == Livery::NewsVan) {
+        // A TV live truck: the station's numerals and bug on both sides of the box, a roof rack
+        // with a ladder up the back, the mast's collar (or the satellite dish's cradle), GPS and
+        // cellular bonding domes, the generator's louvred door low on the kerb side, a cable reel
+        // and the stabiliser jacks' feet. No light bar.
+        const float boxFront = half - 2.75f, roof = d.roofHeight;
+        const glm::vec3 white{0.95f, 0.95f, 0.94f}, steel{0.68f, 0.69f, 0.71f}, dark{0.05f, 0.05f, 0.055f};
+        const int st = d.liveryVariant;
+        for (float s : {1.0f, -1.0f}) {
+            const float x = s * (hw + 0.008f);
+            // The station's mark, toward the back of the box, and a smaller one on the cab door.
+            switch (st) {
+            case 0: // WGN-ope 9: a white 9 on the navy, a red bar under the "WGN-ope" block above it
+                numeral(mb, 9, x, s, 0.62f, s > 0 ? -half + 0.55f : -half + 1.55f, 1.0f, white);
+                mb.box({x - 0.004f, 1.78f, -half + 0.5f}, {x + 0.004f, 1.98f, -half + 2.3f}, kNewsNavy, Material::Plain);
+                for (int k = 0; k < 6; ++k) // the call letters as blocks
+                    mb.box({x - 0.006f, 1.82f, -half + 0.6f + float(k) * 0.28f}, {x + 0.006f, 1.94f, -half + 0.78f + float(k) * 0.28f}, white, Material::Plain);
+                break;
+            case 1: { // Eyewitless 7: a red 7 on a blue tile, "EYEWITLESS NEWS" as a white bar under it
+                const float z0 = -half + 0.5f;
+                mb.box({x - 0.004f, 0.95f, z0}, {x + 0.004f, 2.0f, z0 + 1.05f}, kNewsBlue, Material::Plain);
+                numeral(mb, 7, x + s * 0.004f, s, 1.05f, s > 0 ? z0 + 0.25f : z0 + 0.8f, 0.85f, kNewsRed);
+                mb.box({x - 0.006f, 0.8f, z0}, {x + 0.006f, 0.9f, z0 + 2.2f}, kNewsBlue, Material::Plain);
+                break;
+            }
+            case 2: { // NBSee 5: a fan of six coloured feathers and a gold 5
+                const glm::vec3 fan[6] = {{0.95f, 0.75f, 0.05f}, {0.95f, 0.45f, 0.05f}, {0.85f, 0.1f, 0.15f},
+                                          {0.45f, 0.15f, 0.55f}, {0.05f, 0.35f, 0.75f}, {0.15f, 0.6f, 0.2f}};
+                const float cz = -half + 1.3f, cy = 0.9f;
+                for (int k = 0; k < 6; ++k) {
+                    const float a = -1.2f + float(k) * 0.48f;
+                    const glm::vec2 dir{std::sin(a), std::cos(a)};
+                    for (int j = 1; j < 5; ++j) { // each feather a short run of tiles out from the hub
+                        const float r = 0.1f + float(j) * 0.17f;
+                        const float zz = cz + dir.x * r * s, yy = cy + dir.y * r;
+                        mb.box({x - 0.004f, yy - 0.07f, zz - 0.07f}, {x + 0.004f, yy + 0.07f, zz + 0.07f}, fan[k], Material::Plain);
+                    }
+                }
+                numeral(mb, 5, x + s * 0.003f, s, 0.65f, s > 0 ? -half + 2.0f : -half + 2.6f, 0.7f, kNewsGold);
+                break;
+            }
+            default: // FAUX 32: white 3 and 2, a red bug over them
+                numeral(mb, 3, x, s, 0.9f, s > 0 ? -half + 0.5f : -half + 1.95f, 0.95f, white);
+                numeral(mb, 2, x, s, 0.9f, s > 0 ? -half + 1.15f : -half + 1.3f, 0.95f, white);
+                mb.box({x - 0.004f, 1.95f, -half + 0.45f}, {x + 0.004f, 2.08f, -half + 2.0f}, kNewsRed, Material::Plain);
+                break;
+            }
+            // The cab door's small bug: the station's colour.
+            const glm::vec3 bug = st == 0 ? kNewsNavy : st == 1 ? kNewsBlue : st == 2 ? kNewsGold : kNewsRed;
+            mb.box({x - 0.004f, 1.15f, half - 2.25f}, {x + 0.004f, 1.42f, half - 1.75f}, bug, Material::Plain);
+            // Stabiliser jacks' feet tucked up under the box corners.
+            for (float z : {-half + 0.45f, boxFront - 0.3f})
+                mb.box({s * (hw - 0.18f) - 0.07f, 0.3f, z - 0.07f}, {s * (hw - 0.18f) + 0.07f, 0.55f, z + 0.07f}, dark, Material::Metal);
+        }
+        // The generator's louvred door low on the kerb side (-X), its exhaust under it.
+        if (!far) {
+            const float xs = -hw - 0.01f;
+            mb.box({xs, 0.55f, boxFront - 1.2f}, {xs + 0.008f, 1.05f, boxFront - 0.5f}, steel, Material::Metal);
+            for (int k = 0; k < 6; ++k)
+                mb.box({xs - 0.012f, 0.6f + float(k) * 0.075f, boxFront - 1.15f}, {xs, 0.63f + float(k) * 0.075f, boxFront - 0.55f}, dark, Material::Plain);
+            mb.cylinder({-hw + 0.1f, 0.32f, boxFront - 0.85f}, 0.035f, 0.12f, steel, Material::Metal, 8);
+        }
+        // The roof rack: two rails, cross bars, a ladder down the back doors.
+        for (float s : {-1.0f, 1.0f})
+            mb.box({s * (hw - 0.12f) - 0.025f, roof + 0.05f, -half + 0.15f}, {s * (hw - 0.12f) + 0.025f, roof + 0.1f, boxFront - 0.1f}, steel, Material::Metal);
+        for (int k = 0; k < 5; ++k) {
+            const float z = -half + 0.25f + float(k) * (boxFront - 0.3f + half - 0.25f) / 4.0f;
+            mb.box({-hw + 0.12f, roof + 0.02f, z - 0.02f}, {hw - 0.12f, roof + 0.06f, z + 0.02f}, steel, Material::Metal);
+        }
+        for (float s : {-1.0f, 1.0f})
+            mb.box({s * 0.25f - 0.02f, 0.75f, -half - 0.06f}, {s * 0.25f + 0.02f, roof + 0.08f, -half - 0.02f}, steel, Material::Metal);
+        for (int k = 0; k < 7; ++k) {
+            const float y = 0.9f + float(k) * (roof - 0.95f) / 6.0f;
+            mb.box({-0.25f, y - 0.015f, -half - 0.06f}, {0.25f, y + 0.015f, -half - 0.03f}, steel, Material::Metal);
+        }
+        if (d.liveryVariant == 3) {
+            // The satellite dish's cradle and its hinge at the back of the roof (the dish is the game's).
+            mb.box({-0.6f, roof + 0.02f, -half + 0.5f}, {0.6f, roof + 0.22f, -half + 0.75f}, dark, Material::Metal);
+            mb.box({-0.5f, roof + 0.02f, -half + 2.1f}, {0.5f, roof + 0.18f, -half + 2.3f}, dark, Material::Metal);
+        } else {
+            // The mast's collar where it comes up through the roof, a quarter of the way back
+            // from the box front, and a rubber-lined cradle at the back for the head to rest in.
+            mb.cylinder({0.0f, roof - 0.02f, boxFront - 0.65f}, 0.2f, 0.16f, dark, Material::Metal, 16);
+            mb.box({-0.35f, roof + 0.02f, -half + 0.35f}, {0.35f, roof + 0.3f, -half + 0.5f}, dark, Material::Plain);
+        }
+        // An air conditioner on the cab end of the roof, GPS and cellular domes, a whip antenna.
+        mb.box({-0.45f, roof + 0.02f, boxFront - 0.05f}, {0.45f, roof + 0.25f, boxFront + 0.55f}, white, Material::Plain);
+        if (!far) {
+            mb.box({-0.4f, roof + 0.25f, boxFront + 0.05f}, {0.4f, roof + 0.26f, boxFront + 0.45f}, dark, Material::Plain);
+            for (int k = 0; k < 4; ++k)
+                mb.ellipsoid({-0.55f + float(k) * 0.36f, roof + 0.07f, boxFront - 1.35f}, {0.08f, 0.05f, 0.08f}, white, Material::Plain, 10, 6);
+            mb.cylinder({hw - 0.3f, roof, boxFront - 0.3f}, 0.008f, 0.9f, dark, Material::Plain, 6);
+            // A cable reel on the back bumper and the box's rear door handles.
+            mb.cylinder({0.55f, 0.55f, -half - 0.2f}, 0.22f, 0.12f, glm::vec3(0.75f, 0.12f, 0.08f), Material::Plain, 14);
+            mb.cylinder({0.55f, 0.55f, -half - 0.2f}, 0.12f, 0.13f, dark, Material::Plain, 10);
+            for (float s : {-1.0f, 1.0f})
+                mb.box({s * 0.08f - 0.015f, 1.1f, -half - 0.03f}, {s * 0.08f + 0.015f, 1.35f, -half - 0.005f}, steel, Material::Metal);
+        }
+        return;
+    }
+    if (d.livery == Livery::IceCream) {
+        // Mister Melty: the serving window on the kerb side of the box (+X is the truck's left,
+        // so the kerb is -X), its awning and counter, the menu board round it, a loudspeaker
+        // horn and a giant soft-serve cone on the roof. No light bar.
+        const float boxFront = half - 2.75f, roof = d.roofHeight;
+        const float wz0 = boxFront - 2.1f, wz1 = boxFront - 0.35f, wy0 = 1.25f, wy1 = 2.05f, xs = -hw - 0.012f;
+        const glm::vec3 dark{0.04f, 0.04f, 0.05f}, steel{0.72f, 0.73f, 0.75f};
+        mb.box({xs, wy0, wz0}, {-hw + 0.01f, wy1, wz1}, dark, Material::Plain);                       // the window, open
+        mb.box({xs - 0.01f, wy0 - 0.05f, wz0 - 0.05f}, {xs + 0.005f, wy0, wz1 + 0.05f}, steel, Material::Metal);
+        mb.box({xs - 0.01f, wy1, wz0 - 0.05f}, {xs + 0.005f, wy1 + 0.05f, wz1 + 0.05f}, steel, Material::Metal);
+        mb.box({xs - 0.32f, wy0 - 0.06f, wz0}, {xs, wy0 - 0.02f, wz1}, steel, Material::Metal);        // the counter shelf
+        for (int i = 0; i < 6; ++i) {                                                                   // the striped awning
+            const float z0 = wz0 - 0.1f + float(i) * (wz1 - wz0 + 0.2f) / 6.0f, z1 = z0 + (wz1 - wz0 + 0.2f) / 6.0f;
+            mb.box({xs - 0.45f, wy1 + 0.12f, z0}, {xs, wy1 + 0.2f, z1}, (i & 1) ? glm::vec3(0.96f) : kMeltyPink, Material::Plain);
+        }
+        if (!far) {
+            // The menu board: pictures of the bars, cones and sno-cones in rows round the window.
+            const glm::vec3 treats[6] = {{0.55f, 0.32f, 0.16f}, {0.98f, 0.62f, 0.12f}, {0.92f, 0.3f, 0.5f},
+                                         {0.35f, 0.6f, 0.95f}, {0.95f, 0.9f, 0.8f}, {0.5f, 0.8f, 0.35f}};
+            for (int row = 0; row < 2; ++row)
+                for (int k = 0; k < 6; ++k) {
+                    const float z0 = -half + 0.35f + float(k) * 0.42f, y0 = 1.15f + float(row) * 0.48f;
+                    if (z0 + 0.34f > wz0 - 0.1f)
+                        continue;
+                    mb.box({xs - 0.004f, y0, z0}, {xs + 0.004f, y0 + 0.38f, z0 + 0.34f}, glm::vec3(0.97f), Material::Plain);
+                    mb.box({xs - 0.008f, y0 + 0.06f, z0 + 0.06f}, {xs, y0 + 0.32f, z0 + 0.28f}, treats[size_t((k + row * 3) % 6)], Material::Plain);
+                }
+            for (int k = 0; k < 5; ++k) { // the other side too (the street side): bigger pictures
+                const float z0 = -half + 0.4f + float(k) * 0.62f;
+                if (z0 + 0.5f > boxFront - 0.2f)
+                    continue;
+                mb.box({hw - 0.004f, 1.2f, z0}, {hw + 0.008f, 1.75f, z0 + 0.5f}, glm::vec3(0.97f), Material::Plain);
+                mb.box({hw + 0.008f, 1.28f, z0 + 0.06f}, {hw + 0.012f, 1.68f, z0 + 0.44f}, treats[size_t(k % 6)], Material::Plain);
+            }
+            // The loudspeaker horn over the cab.
+            mb.box({-0.12f, roof + 0.02f, boxFront - 0.2f}, {0.12f, roof + 0.2f, boxFront + 0.05f}, steel, Material::Metal);
+            mb.cylinder({0.0f, roof + 0.02f, boxFront + 0.1f}, 0.14f, 0.1f, steel, Material::Metal, 12);
+            // The freezer's compressor grille low at the back.
+            mb.box({-0.5f, 0.6f, -half - 0.02f}, {0.5f, 0.95f, -half + 0.01f}, dark, Material::Plain);
+        }
+        // The cone on the roof: a waffle cone and a swirl of soft serve, tipped back a little.
+        const float cz = -half + 1.1f;
+        mb.cylinder({0.0f, roof + 0.02f, cz}, 0.16f, 0.12f, steel, Material::Metal, 10);   // its mount
+        for (int i = 0; i < 6; ++i) {
+            const float t = float(i) / 6.0f, r = 0.08f + 0.27f * t;
+            mb.cylinder({0.0f, roof + 0.14f + t * 0.9f, cz}, r, 0.15f, kMeltyCone * (0.85f + 0.15f * float(i & 1)), Material::Plain, 14);
+        }
+        for (int i = 0; i < 4; ++i) {
+            const float r = 0.4f - float(i) * 0.09f;
+            mb.ellipsoid({0.0f, roof + 1.15f + float(i) * 0.2f, cz}, {r, 0.13f, r}, glm::vec3(0.97f, 0.95f, 0.9f), Material::Plain, far ? 8 : 16, far ? 4 : 8);
+        }
+        mb.ellipsoid({0.0f, roof + 1.85f, cz}, {0.08f, 0.12f, 0.08f}, glm::vec3(0.97f, 0.95f, 0.9f), Material::Plain, 8, 6);
+        return;
+    }
     if (armyLivery(d.livery)) {
         // The National Guard: no light bar. A troop truck's canvas-covered cargo body; an
         // armoured car's turret and heavy machine gun.
@@ -2770,7 +3015,8 @@ CarModelData buildCarModel(const CarDesign& d)
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
     // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
     const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl ||
-                                d.livery == Livery::Coroner || d.livery == Livery::Mail;
+                                d.livery == Livery::Coroner || d.livery == Livery::Mail || d.livery == Livery::IceCream ||
+                                d.livery == Livery::NewsVan;
     out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
@@ -2793,12 +3039,12 @@ CarModelData buildCarModel(const CarDesign& d)
         redline::MeshBuilder mb, glass;
         emitGrid(mb, g, fine, &glass);
         addMirrors(mb, d, b, dress, false);
-        addExhausts(mb, d, b);
+        addExhausts(mb, d, b, &out.exhausts);
         addWipers(mb, d, b, dress);
         addFrontAndRear(mb, d, g, seed);
         addDoorHandles(mb, d, b, fine, g);
         if (d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
-            d.livery == Livery::Mail) {
+            d.livery == Livery::Mail || d.livery == Livery::IceCream || d.livery == Livery::NewsVan) {
             // The patient box's "windows" are painted panels: back into the body with them.
             MeshData& gm = glass.data();
             std::vector<uint32_t> keep;
