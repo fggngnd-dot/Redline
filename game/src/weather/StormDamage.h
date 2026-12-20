@@ -114,6 +114,9 @@ struct StormJob {
         MakeSafe,  // live wires down: cut them dead (line crew, first)
         Restring,  // put the pole back up and string the wires again (line crew)
         Transformer, // lightning blew a pole-top transformer: hang a new one (line crew, bucket truck); span = the pole's key
+        PumpOut,     // floodwater standing in a trench or a low street after the storm: pump it out (water dept. pump
+                     // trucks; while the job is crewed the water drains there); target = the mess id
+        Manhole,     // a manhole lid a surcharged sewer threw off: put it back (sewer crew; a hole in the road till then)
     };
     uint32_t id = 0;
     Kind kind = Kind::CutTree;
@@ -191,6 +194,28 @@ public:
     std::vector<power::BlackoutZone> outages() const;
     // Bumped whenever outages() changes.
     uint32_t outageVersion() const { return m_outageVersion; }
+
+    // Mess a flood leaves (SD4): standing water to pump out, manhole lids to put back.
+    // The simulation reports them (it owns the water); crews clear them through
+    // their jobs, or they clear themselves out of sight.
+    struct Mess {
+        enum class Kind : uint8_t { Floodwater, ManholeOpen };
+        uint32_t id = 0;
+        Kind kind = Kind::Floodwater;
+        glm::vec3 at{0.0f};
+        uint32_t key = 0;        // the manhole's own (ManholeOpen)
+        float since = 0.0f, outOfSight = 0.0f;
+    };
+    // Adds one (or finds the same one already there: a manhole by its key, water within 60 m). Its id.
+    uint32_t reportMess(Mess::Kind kind, const glm::vec3& at, uint32_t key = 0);
+    const std::vector<Mess>& messes() const { return m_messes; }
+    // Messes cleared since the last call (the simulation drains the water, the view puts the lid back).
+    std::vector<Mess> takeClearedMesses() { return std::exchange(m_clearedMesses, {}); }
+    bool crewedJobFor(uint32_t messId) const;
+    // Gone by itself (the water soaked away): cleared without a crew.
+    void resolveMess(uint32_t messId);
+    float pumpOutAfter = 1800.0f; // out of sight, nobody came: pumped out anyway (or soaked away)
+    float manholeAfter = 1200.0f;
 
     // The city's crews: a job taken in hand, and finished.
     void setCrewed(uint32_t jobId, bool crewed);
@@ -326,6 +351,9 @@ private:
     std::vector<ForcedGust> m_gusts;
     std::vector<Strike> m_strikes, m_newStrikes;
     std::vector<BlownTransformer> m_blown;
+    std::vector<Mess> m_messes, m_clearedMesses;
+    uint32_t m_nextMess = 1;
+    void clearMess(size_t i);
     uint32_t m_nextStrike = 1;
     uint64_t m_rng = 0x5707D4A9E5ULL;
     uint32_t m_nextId = 1;

@@ -88,14 +88,22 @@ void Simulation::stepFloods()
             }
             const glm::vec4& r = it->second;
             const bool inBlock = p.x > r.x && p.x < r.z && p.y > r.y && p.y < r.w;
-            // What is really there: the collision, looked at from a few metres over the
-            // ground down (under a viaduct's deck, not on it; a trench's floor under a street slab).
-            const float top = std::max(terrain, 0.0f) + (dry ? -2.0f : 3.0f);
-            const redline::physics::RayHit hit = m_physics->castRay({p.x, top, p.y}, {p.x, terrain - 40.0f, p.y}, true);
+            // What is really there: the collision, looked at from a few metres over the street
+            // (under a viaduct's deck, not on it). Over a trench a street crosses on a slab:
+            // look again under the slab, so the water can run along the trench beneath it.
+            const float top = std::max(terrain, 0.0f) + 3.0f;
+            redline::physics::RayHit hit = m_physics->castRay({p.x, top, p.y}, {p.x, terrain - 40.0f, p.y}, true);
+            if (hit.hit && (dry || roads.trenchNear(p, 20.0f))) {
+                const redline::physics::RayHit under = m_physics->castRay({p.x, hit.point.y - 0.8f, p.y}, {p.x, terrain - 40.0f, p.y}, true);
+                if (under.hit && under.point.y < hit.point.y - 3.0f)
+                    hit = under;
+            }
             if (hit.hit)
                 g.height = hit.point.y;
-            else
-                g.height = terrain + (inBlock ? W.settings().kerbHeight : 0.0f);
+            else if (dry)
+                g.height = terrain; // a trench's floor (the height grid's, close enough until the collision comes)
+            else // the city streets are at 0 (the height grid smears the trench's cut a cell or two wide)
+                g.height = (W.blockKind(bx, bz) == BlockKind::Urban ? std::max(terrain, 0.0f) : terrain) + (inBlock ? W.settings().kerbHeight : 0.0f);
             // The lake, the harbour, a river or a tarn: water that holds its own level
             // (not a trench's floor, dug below the lake's level but dry behind its walls).
             float inland = 0.0f;
@@ -109,7 +117,7 @@ void Simulation::stepFloods()
                 g.level = kWaterLevel;
                 return g;
             }
-            if (dry || (g.height < -1.5f && roads.trenchNear(p, 30.0f)))
+            if (g.height < -1.5f && (dry || roads.trenchNear(p, 30.0f)))
                 g.kind = weather::FloodBed::Trench;
             else if (inBlock)
                 g.kind = weather::FloodBed::Paved;
@@ -127,6 +135,44 @@ void Simulation::stepFloods()
     const glm::vec3 focus3 = m_playerCar ? m_playerCar->current.position : m_player->feet();
     F.enabled = stormDamageEnabled;
     F.step(kStep, *m_weather, {focus3.x, focus3.z});
+
+    // The mess it leaves (SD4 aftermath): lids the sewers threw off, water standing in the
+    // trenches and low streets once the rain's done. Crews pump it out while they're on the
+    // job (and the last of it when they finish).
+    if (m_storm) {
+        m_floodMessIn -= kStep;
+        if (F.active() && m_floodMessIn <= 0.0f) {
+            m_floodMessIn = 2.0f;
+            for (const weather::FloodGeyser& g : F.geysers())
+                if (g.strength > 0.4f) // strong enough to have thrown the lid
+                    m_storm->reportMess(weather::StormDamage::Mess::Kind::ManholeOpen, {g.at.x, F.levelAt(g.at) - F.depthAt(g.at), g.at.y}, g.key);
+            if (F.rainUsed() < 3.0f) {
+                glm::vec2 at(0.0f);
+                const float d = F.deepest(&at);
+                const glm::ivec2 c((at - F.origin()) / weather::FloodField::kCell);
+                const weather::FloodBed k = F.kind(std::clamp(c.x, 0, weather::FloodField::kN - 1), std::clamp(c.y, 0, weather::FloodField::kN - 1));
+                if (d > 0.3f && (k == weather::FloodBed::Street || k == weather::FloodBed::Trench))
+                    m_storm->reportMess(weather::StormDamage::Mess::Kind::Floodwater, {at.x, F.levelAt(at) - d, at.y});
+            }
+            // Water that's gone by itself.
+            for (const weather::StormDamage::Mess& m : std::vector<weather::StormDamage::Mess>(m_storm->messes()))
+                if (m.kind == weather::StormDamage::Mess::Kind::Floodwater && F.covers({m.at.x, m.at.z}) && F.depthAt({m.at.x, m.at.z}) < 0.04f &&
+                    !m_storm->crewedJobFor(m.id))
+                    m_storm->resolveMess(m.id);
+        }
+        for (const weather::StormJob& j : m_storm->jobs())
+            if (j.kind == weather::StormJob::Kind::PumpOut) {
+                if (j.crewed)
+                    F.setPump(j.target, {j.at.x, j.at.z}, 45.0f, 1.5f); // two trailer pumps, ~12,000 gpm each
+                else if (F.pumping(j.target))
+                    F.removePump(j.target);
+            }
+        for (const weather::StormDamage::Mess& m : m_storm->takeClearedMesses())
+            if (m.kind == weather::StormDamage::Mess::Kind::Floodwater) {
+                F.removePump(m.id);
+                F.setPump(m.id, {m.at.x, m.at.z}, 70.0f, 6.0f, 90.0f); // the last of it, hoses everywhere
+            }
+    }
 
     // The swimmer (and boats) float in the flood where it is deeper than the sea.
     if (F.active()) {

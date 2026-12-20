@@ -14,6 +14,7 @@ using redline::MeshBuilder;
 
 namespace {
 constexpr int kV = FloodField::kN + 1; // corners across
+constexpr float kSheet = 0.04f;        // m: the least water drawn as a sheet
 }
 
 FloodView::FloodView() = default;
@@ -48,9 +49,6 @@ void FloodView::update(const FloodField& flood, float dt)
         data.bounds.max = glm::vec3(FloodField::kN * FloodField::kCell, -49.0f, FloodField::kN * FloodField::kCell);
         m_verts = data.vertices;
         m_sheet = std::make_unique<redline::Mesh>(data, redline::MeshUsage::Dynamic);
-        MeshBuilder mb; // a manhole lid: cast iron, 64 cm across
-        mb.cylinder(glm::vec3(0.0f), 0.32f, 0.035f, {0.10f, 0.095f, 0.09f}, Material::Metal, 16);
-        m_lid = std::make_unique<redline::Mesh>(mb.data());
     }
     if (flood.version() == m_version && flood.origin() == m_origin)
         return;
@@ -74,7 +72,8 @@ void FloodView::update(const FloodField& flood, float dt)
                         continue;
                     lowBed = std::min(lowBed, flood.bed(cx, cz));
                     const float h = flood.depth(cx, cz);
-                    if (h <= FloodField::kShow || flood.kind(cx, cz) == FloodBed::Lake)
+                    // Under ~4 cm the road's own wet shading (its film and puddles) shows it better.
+                    if (h <= kSheet || flood.kind(cx, cz) == FloodBed::Lake)
                         continue;
                     level += flood.bed(cx, cz) + h;
                     depth += h;
@@ -106,39 +105,45 @@ void FloodView::update(const FloodField& flood, float dt)
     m_sheet->updateVertices(m_verts, m_bounds);
 }
 
-void FloodView::draw(const FloodField& flood, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out)
+void FloodView::draw(const FloodField& flood, const std::vector<StormDamage::Mess>& messes, const glm::vec3& viewPos,
+                     std::vector<redline::MeshInstance>& out)
 {
+    if (!m_lid) {
+        MeshBuilder mb; // a manhole lid: cast iron, 64 cm across
+        mb.cylinder(glm::vec3(0.0f), 0.32f, 0.035f, {0.10f, 0.095f, 0.09f}, Material::Metal, 16);
+        m_lid = std::make_unique<redline::Mesh>(mb.data());
+        MeshBuilder hb; // the open hole: a black disc on the road
+        hb.cylinder(glm::vec3(0.0f), 0.3f, 0.006f, {0.01f, 0.01f, 0.01f}, Material::Plain, 16, false, true);
+        m_hole = std::make_unique<redline::Mesh>(hb.data());
+    }
+    // Lids thrown off (by a surging manhole now, or still lying there since): tipped against
+    // the kerb side of the hole, the hole open beside it.
+    const auto lid = [&](glm::vec2 at, float ground, uint32_t key, bool surging) {
+        if (glm::distance(glm::vec2(viewPos.x, viewPos.z), at) > 160.0f)
+            return;
+        const float a = float(key & 1023u) / 1023.0f * 6.2831853f;
+        const glm::vec2 side(std::cos(a), std::sin(a));
+        const glm::vec2 p = at + side * 0.75f;
+        const float tilt = 0.12f;
+        const glm::mat3 yawM(glm::vec3(std::cos(a), 0.0f, -std::sin(a)), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(std::sin(a), 0.0f, std::cos(a)));
+        const glm::mat3 tip(glm::vec3(std::cos(tilt), std::sin(tilt), 0.0f), glm::vec3(-std::sin(tilt), std::cos(tilt), 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        out.push_back({m_lid.get(), yawM * tip, glm::vec3(p.x, ground + 0.02f, p.y)});
+        if (!surging)
+            out.push_back({m_hole.get(), glm::mat3(1.0f), glm::vec3(at.x, ground + 0.002f, at.y)});
+    };
+    std::vector<uint32_t> done;
+    for (const FloodGeyser& g : flood.geysers()) {
+        lid(g.at, flood.levelAt(g.at) - flood.depthAt(g.at), g.key, true);
+        done.push_back(g.key);
+    }
+    for (const StormDamage::Mess& m : messes)
+        if (m.kind == StormDamage::Mess::Kind::ManholeOpen && std::find(done.begin(), done.end(), m.key) == done.end())
+            lid({m.at.x, m.at.z}, m.at.y, m.key, false);
+
     if (!flood.active() || !m_sheet || m_wetCorners == 0 || flood.origin() != m_origin)
         return;
     redline::MeshInstance sheet{m_sheet.get(), glm::mat3(1.0f), glm::vec3(m_origin.x, 0.0f, m_origin.y), glm::vec4(0.0f, 0.0f, 0.0f, 16384.0f)};
     out.push_back(sheet);
-    if (std::getenv("REDLINE_FLOOD_LOG")) {
-        static int k = 0;
-        if (++k % 10 == 0) {
-            const redline::Bounds b = sheet.worldBounds();
-            std::printf("[flood] sheet %d corners, world box %.1f %.2f %.1f .. %.1f %.2f %.1f\n", m_wetCorners, b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
-            const int cx = int((viewPos.x - m_origin.x) / FloodField::kCell), cz = int((viewPos.z - m_origin.y) / FloodField::kCell);
-            for (int dz = -2; dz <= 2; dz += 2)
-                if (cx >= 0 && cz + dz >= 0 && cx < FloodField::kN && cz + dz < FloodField::kN) {
-                    const redline::Vertex& v = m_verts[size_t(cz + dz) * (FloodField::kN + 1) + cx];
-                    std::printf("[flood]   corner %d %d y %.3f depth %.3f bed %.3f kind %d\n", cx, cz + dz, v.position.y, v.color.g,
-                                flood.bed(cx, cz + dz), int(flood.kind(cx, cz + dz)));
-                }
-        }
-    }
-    // Lids lifted off the surcharged manholes, lying tipped beside the hole.
-    for (const FloodGeyser& g : flood.geysers()) {
-        if (glm::distance(glm::vec2(viewPos.x, viewPos.z), g.at) > 160.0f)
-            continue;
-        const float a = float(g.key & 1023u) / 1023.0f * 6.2831853f;
-        const glm::vec2 side(std::cos(a), std::sin(a));
-        const glm::vec2 p = g.at + side * 0.75f;
-        const float y = flood.levelAt(p) - flood.depthAt(p);
-        const float tilt = 0.12f;
-        const glm::mat3 rot = glm::mat3(glm::vec3(std::cos(tilt), std::sin(tilt), 0.0f), glm::vec3(-std::sin(tilt), std::cos(tilt), 0.0f),
-                                        glm::vec3(0.0f, 0.0f, 1.0f));
-        out.push_back({m_lid.get(), rot, glm::vec3(p.x, y + 0.01f, p.y)});
-    }
 }
 
 } // namespace sandbox::weather

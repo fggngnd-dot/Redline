@@ -10,6 +10,7 @@
 #include "World.h"
 #include "roads/RoadNetwork.h"
 #include "weather/Floods.h"
+#include "weather/StormDamage.h"
 #include "weather/WeatherSystem.h"
 
 #include <cmath>
@@ -17,6 +18,7 @@
 #include <cstdio>
 #include <glm/glm.hpp>
 #include <memory>
+#include <sstream>
 #include <string>
 
 using namespace sandbox;
@@ -51,6 +53,7 @@ int main()
         FloodField f;
         f.rainOverride = 0.0f;
         f.storageOverride = 40.0f; // keeps the grid awake
+        f.spinUp = false;
         // A plaza sloping 2% toward a pit 1 m deep at (30, 0).
         f.ground = [](glm::vec2 p) {
             FloodGround g;
@@ -110,6 +113,7 @@ int main()
         FloodField f;
         f.rainOverride = 0.0f;
         f.storageOverride = 40.0f;
+        f.spinUp = false;
         f.ground = [](glm::vec2 p) {
             FloodGround g;
             g.kind = FloodBed::Paved;
@@ -281,6 +285,68 @@ int main()
                 check(car->vehicle->enginePower() == 0.0f, "settling as it fills, its running engine drowns", car->vehicle->enginePower());
             }
         }
+    }
+
+    std::printf("After the storm\n");
+    if (found) {
+        Simulation::deterministic = true;
+        Simulation sim(world);
+        sim.trafficEnabled = false;
+        sim.pedestriansEnabled = false;
+        sim.weather().setRegime(Regime::Fair, true);
+        SimInput idle;
+        sim.dropPlayerAt(trench.x + 40.0f, trench.y, 0.0f);
+        for (int i = 0; i < 60; ++i)
+            sim.update(idle, Simulation::kStep);
+        FloodField& F = sim.floods();
+        F.rainOverride = 60.0f;
+        F.storageOverride = 110.0f; // surcharged: lids fly
+        F.pumpsPowered = [](glm::vec2) { return false; };
+        for (int i = 0; i < 60 * 20; ++i)
+            sim.update(idle, Simulation::kStep);
+        // The rain stops; the sewers slowly get their breath back.
+        F.rainOverride = 0.0f;
+        F.storageOverride = 45.0f;
+        for (int i = 0; i < 60 * 6; ++i)
+            sim.update(idle, Simulation::kStep);
+        int lids = 0, water = 0;
+        uint32_t pumpJob = 0, lidJob = 0;
+        for (const auto& m : sim.stormDamage().messes())
+            (m.kind == StormDamage::Mess::Kind::ManholeOpen ? lids : water)++;
+        for (const StormJob& j : sim.stormDamage().jobs()) {
+            if (j.kind == StormJob::Kind::PumpOut)
+                pumpJob = j.id;
+            if (j.kind == StormJob::Kind::Manhole)
+                lidJob = j.id;
+        }
+        check(F.geysers().empty(), "the sewers stop surging", double(F.geysers().size()));
+        check(lids > 0 && lidJob != 0, "lids lie off their manholes: a sewer crew is wanted", double(lids));
+        check(water > 0 && pumpJob != 0, "water standing in the trench: a pump crew is wanted", double(water));
+        if (pumpJob) {
+            glm::vec3 at(0.0f);
+            for (const StormJob& j : sim.stormDamage().jobs())
+                if (j.id == pumpJob)
+                    at = j.at;
+            const float before = F.depthAt({at.x, at.z});
+            sim.stormDamage().setCrewed(pumpJob, true);
+            for (int i = 0; i < 60 * 60; ++i)
+                sim.update(idle, Simulation::kStep);
+            const float after = F.depthAt({at.x, at.z});
+            std::printf("    pumped a minute: %.2f -> %.2f m\n", before, after);
+            check(after < before - 0.05f, "the crew's pumps take the water down", before - after);
+            check(sim.stormDamage().finishJob(pumpJob), "they finish", 1.0);
+        }
+        if (lidJob) {
+            const size_t before = sim.stormDamage().messes().size();
+            check(sim.stormDamage().finishJob(lidJob) && sim.stormDamage().messes().size() < before, "the sewer crew puts the lid back", 1.0);
+        }
+        std::ostringstream saved;
+        sim.stormDamage().save(saved);
+        StormDamage again(world);
+        std::istringstream in(saved.str());
+        for (std::string line; std::getline(in, line);)
+            again.loadLine(line);
+        check(again.messes().size() == sim.stormDamage().messes().size(), "what's left is saved and loaded", double(again.messes().size()));
     }
 
     std::printf("\n%s (%d failures)\n", g_failures == 0 ? "All flood checks passed" : "FLOOD CHECKS FAILED", g_failures);

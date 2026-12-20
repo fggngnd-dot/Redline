@@ -6,6 +6,7 @@
 // manhole lids the surcharged sewers have pushed off.
 
 #include "weather/Floods.h"
+#include "weather/StormDamage.h"
 
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
@@ -23,13 +24,16 @@ public:
     ~FloodView();
     // Rebuilds the sheet when the water has moved (a dozen or so times a second).
     void update(const FloodField& flood, float dt);
-    void draw(const FloodField& flood, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    // `messes`: the storm's leftovers (manholes still open after the water's gone get their lid
+    // lying beside the hole until a crew puts it back).
+    void draw(const FloodField& flood, const std::vector<StormDamage::Mess>& messes, const glm::vec3& viewPos,
+              std::vector<redline::MeshInstance>& out);
     // Metres of the sheet showing (for tests and the dev overlay).
     int wetCorners() const { return m_wetCorners; }
 
 private:
     std::unique_ptr<redline::Mesh> m_sheet;
-    std::unique_ptr<redline::Mesh> m_lid;
+    std::unique_ptr<redline::Mesh> m_lid, m_hole;
     std::vector<redline::Vertex> m_verts;
     redline::Bounds m_bounds;
     glm::vec2 m_origin{0.0f};

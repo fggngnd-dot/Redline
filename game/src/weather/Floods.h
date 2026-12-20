@@ -103,6 +103,13 @@ public:
     // How muddy the water in a cell is (0 clear rain .. 1 brown silt).
     float silt(int x, int z) const { return m_silt[idx(x, z)]; }
 
+    // Pumps (a crew's pump trucks): take water out within `radius` of `at`, `m3s` a second
+    // in all (on the weather's clock, like the rain), for `seconds` of game time (< 0: until
+    // removed). Same id again moves/updates it.
+    void setPump(uint32_t id, glm::vec2 at, float radius, float m3s, float seconds = -1.0f);
+    void removePump(uint32_t id);
+    bool pumping(uint32_t id) const;
+
     // Tests: water poured in at p (m3, spread over a few cells).
     void pour(glm::vec2 p, float m3);
     // Forget all water and the grid (a new game).
@@ -123,6 +130,7 @@ private:
     void substep(float dt, float rainMs, float drainMs, float pumpMs, float soakMs, float surgeM3s);
     void lookAgain(int budget);
     void findGeysers(float surge);
+    void spinUpTo(float storage);
 
     bool m_active = false;
     glm::vec2 m_origin{0.0f};
@@ -141,6 +149,16 @@ private:
     uint32_t m_version = 0;
     int m_lookCursor = 0;
     bool m_anyWater = false;
+    float m_spunFor = 0.0f;
+    struct Pump {
+        uint32_t id = 0;
+        glm::vec2 at{0.0f};
+        float radius = 30.0f, rate = 1.0f, life = -1.0f;
+    };
+    std::vector<Pump> m_pumps;
+    std::vector<float> m_pumpMs; // per cell: what the pumps take (m/s)
+    float m_ts = 8.0f;          // the weather clock's speed-up (pumping runs on it, like the rain)
+    void pumpField(); // the ground storage whose backed-up water has been laid down
 };
 
 } // namespace sandbox::weather

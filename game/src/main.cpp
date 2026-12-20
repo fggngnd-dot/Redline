@@ -6335,7 +6335,7 @@ int run(int argc, char** argv)
                 };
                 const sandbox::weather::WeatherHere hereWx = sim.weather().at(viewPos);
                 stormView.drawHail(hereWx.hail, hereWx.temperature, viewPos, paused ? 0.0f : dt, hailGround, instances);
-                floodView.draw(sim.floods(), viewPos, instances);
+                floodView.draw(sim.floods(), sim.stormDamage().messes(), viewPos, instances);
             }
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);

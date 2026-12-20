@@ -64,9 +64,11 @@ void FloodField::clear()
     m_manhole.clear();
     m_rough.clear();
     m_geysers.clear();
+    m_pumpMs.clear();
     m_acc = 0.0f;
     m_wetFor = 0.0f;
     m_anyWater = false;
+    m_spunFor = 0.0f;
     ++m_version;
 }
 
@@ -277,6 +279,8 @@ void FloodField::substep(float dt, float rainMs, float drainMs, float pumpMs, fl
             default:
                 break;
             }
+            if (!m_pumpMs.empty() && m_pumpMs[i] > 0.0f)
+                h -= std::min(std::max(h, 0.0f), dt * m_pumpMs[i]);
             m_h[i] = std::max(0.0f, h);
             // Velocity: the mean of what crosses the cell each way.
             const float hm = std::max(0.5f * (before + m_h[i]), 0.01f);
@@ -306,10 +310,54 @@ void FloodField::findGeysers(float surge)
             const int wx = int(std::floor(p.x / kCell)), wz = int(std::floor(p.y / kCell));
             // Not every manhole blows: the ones lowest on the sewer's line, a share that grows with the surge.
             const uint32_t key = hashCell(wx, wz);
-            if (float(key >> 8) * (1.0f / 16777216.0f) > surge)
+            // (About a third of them at the worst: the rest bubble round their lids.)
+            if (float(key >> 8) * (1.0f / 16777216.0f) > 0.35f * surge)
                 continue;
             m_geysers.push_back({p, std::clamp(surge * 1.4f - 0.1f, 0.05f, 1.0f), key});
         }
+}
+
+void FloodField::spinUpTo(float storage)
+{
+    // The water that would already be lying here: what the sewers couldn't take
+    // in the hours of rain before (the ground's storage past ~25 mm), run in quickly.
+    // A third of it lies where it fell (puddled in the streets' own dips), the rest has run
+    // off to the lowest ground: filled up from the bottom to one level, as water
+    // that had hours to run would be (no time to move it there cell by cell).
+    const auto backed = [](float s) { return std::clamp(s - 25.0f, 0.0f, 160.0f) * 0.001f; };
+    const float excess = backed(storage) - backed(m_spunFor);
+    m_spunFor = storage;
+    if (excess > 0.0f) {
+        double runoffVol = 0.0;
+        for (int i = 0; i < kN * kN; ++i)
+            if (m_kind[i] != FloodBed::Lake && m_kind[i] != FloodBed::Unknown) {
+                m_h[i] += 0.3f * excess * runoff(m_kind[i]);
+                runoffVol += 0.7 * excess * runoff(m_kind[i]) * kArea;
+            }
+        std::vector<float> beds;
+        beds.reserve(size_t(kN) * kN);
+        for (int i = 0; i < kN * kN; ++i)
+            if (m_kind[i] != FloodBed::Lake && m_kind[i] != FloodBed::Unknown)
+                beds.push_back(m_b[i] + m_h[i]);
+        std::sort(beds.begin(), beds.end());
+        // The level L where the cells below it hold the run-off.
+        double held = 0.0;
+        float level = beds.empty() ? 0.0f : beds.front();
+        for (size_t k = 0; k + 1 < beds.size(); ++k) {
+            const double more = double(beds[k + 1] - beds[k]) * double(k + 1) * kArea;
+            if (held + more >= runoffVol) {
+                level = beds[k] + float((runoffVol - held) / (double(k + 1) * kArea));
+                break;
+            }
+            held += more;
+            level = beds[k + 1];
+        }
+        for (int i = 0; i < kN * kN; ++i)
+            if (m_kind[i] != FloodBed::Lake && m_kind[i] != FloodBed::Unknown)
+                m_h[i] += std::max(0.0f, level - (m_b[i] + m_h[i]));
+        for (int k = 0; k < 200; ++k)
+            substep(kSub, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
 }
 
 void FloodField::step(float dt, const WeatherSystem& weather, glm::vec2 focus)
@@ -330,44 +378,16 @@ void FloodField::step(float dt, const WeatherSystem& weather, glm::vec2 focus)
         if (rain < 2.0f && storage < 20.0f)
             return;
         place(focus);
-        // The water that would already be lying here: what the sewers couldn't take
-        // in the hours of rain before (the ground's storage past ~25 mm), run in quickly.
-        // A third of it lies where it fell (puddled in the streets' own dips), the rest has run
-        // off to the lowest ground: filled up from the bottom to one level, as water
-        // that had hours to run would be (no time to move it there cell by cell).
-        const float excess = spinUp ? std::clamp(storage - 25.0f, 0.0f, 160.0f) * 0.001f : 0.0f;
-        if (excess > 0.0f) {
-            double runoffVol = 0.0;
-            for (int i = 0; i < kN * kN; ++i)
-                if (m_kind[i] != FloodBed::Lake && m_kind[i] != FloodBed::Unknown) {
-                    m_h[i] += 0.3f * excess * runoff(m_kind[i]);
-                    runoffVol += 0.7 * excess * runoff(m_kind[i]) * kArea;
-                }
-            std::vector<float> beds;
-            beds.reserve(size_t(kN) * kN);
-            for (int i = 0; i < kN * kN; ++i)
-                if (m_kind[i] != FloodBed::Lake && m_kind[i] != FloodBed::Unknown)
-                    beds.push_back(m_b[i] + m_h[i]);
-            std::sort(beds.begin(), beds.end());
-            // The level L where the cells below it hold the run-off.
-            double held = 0.0;
-            float level = beds.empty() ? 0.0f : beds.front();
-            for (size_t k = 0; k + 1 < beds.size(); ++k) {
-                const double more = double(beds[k + 1] - beds[k]) * double(k + 1) * kArea;
-                if (held + more >= runoffVol) {
-                    level = beds[k] + float((runoffVol - held) / (double(k + 1) * kArea));
-                    break;
-                }
-                held += more;
-                level = beds[k + 1];
-            }
-            for (int i = 0; i < kN * kN; ++i)
-                if (m_kind[i] != FloodBed::Lake && m_kind[i] != FloodBed::Unknown)
-                    m_h[i] += std::max(0.0f, level - (m_b[i] + m_h[i]));
-            for (int k = 0; k < 200; ++k)
-                substep(kSub, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-        }
+        m_spunFor = 0.0f;
+        if (spinUp)
+            spinUpTo(storage);
+        else
+            m_spunFor = storage;
     }
+    // Set fuller by hand (the dev menu, a test) than when the grid last laid down the
+    // backed-up water: lay down the difference. (In play the grid's own rain does it.)
+    if (spinUp && storageOverride >= 0.0f && storage > m_spunFor + 5.0f)
+        spinUpTo(storage);
     // Keep the player within the middle of the grid.
     const glm::vec2 c = m_origin + glm::vec2(kHalf);
     const glm::vec2 off = focus - c;
@@ -393,6 +413,11 @@ void FloodField::step(float dt, const WeatherSystem& weather, glm::vec2 focus)
     // A surcharged manhole: up to ~0.08 m3/s (a strong fountain).
     const float surge = 0.08f * m_surcharge;
 
+    for (size_t i = m_pumps.size(); i-- > 0;)
+        if (m_pumps[i].life >= 0.0f && (m_pumps[i].life -= dt) <= 0.0f)
+            m_pumps.erase(m_pumps.begin() + std::ptrdiff_t(i));
+    m_ts = weather.timeScale;
+    pumpField();
     m_acc += dt;
     int steps = 0;
     while (m_acc >= kSub && steps < 6) {
@@ -412,6 +437,59 @@ void FloodField::step(float dt, const WeatherSystem& weather, glm::vec2 focus)
     // All dry, no rain and the sewers coping: put the grid away.
     if (!m_anyWater && rain < 1.0f && storage < 20.0f && m_geysers.empty())
         clear();
+}
+
+void FloodField::setPump(uint32_t id, glm::vec2 at, float radius, float m3s, float seconds)
+{
+    for (Pump& p : m_pumps)
+        if (p.id == id) {
+            p = {id, at, radius, m3s, seconds};
+            return;
+        }
+    m_pumps.push_back({id, at, radius, m3s, seconds});
+}
+
+void FloodField::removePump(uint32_t id)
+{
+    m_pumps.erase(std::remove_if(m_pumps.begin(), m_pumps.end(), [id](const Pump& p) { return p.id == id; }), m_pumps.end());
+}
+
+bool FloodField::pumping(uint32_t id) const
+{
+    for (const Pump& p : m_pumps)
+        if (p.id == id)
+            return true;
+    return false;
+}
+
+void FloodField::pumpField()
+{
+    if (m_pumps.empty() || !m_active) {
+        m_pumpMs.clear();
+        return;
+    }
+    m_pumpMs.assign(size_t(kN) * kN, 0.0f);
+    for (const Pump& p : m_pumps) {
+        // Spread over the wet cells in reach (the hoses go where the water is).
+        const glm::ivec2 lo = glm::max(glm::ivec2(glm::floor((p.at - p.radius - m_origin) / kCell)), glm::ivec2(0));
+        const glm::ivec2 hi = glm::min(glm::ivec2(glm::floor((p.at + p.radius - m_origin) / kCell)), glm::ivec2(kN - 1));
+        int wet = 0;
+        for (int z = lo.y; z <= hi.y; ++z)
+            for (int x = lo.x; x <= hi.x; ++x) {
+                const glm::vec2 c = m_origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell;
+                if (glm::length(c - p.at) <= p.radius && m_h[idx(x, z)] > 0.0f && m_kind[idx(x, z)] != FloodBed::Lake)
+                    ++wet;
+            }
+        if (wet == 0)
+            continue;
+        const float each = p.rate * m_ts / (float(wet) * kArea);
+        for (int z = lo.y; z <= hi.y; ++z)
+            for (int x = lo.x; x <= hi.x; ++x) {
+                const glm::vec2 c = m_origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell;
+                if (glm::length(c - p.at) <= p.radius && m_h[idx(x, z)] > 0.0f && m_kind[idx(x, z)] != FloodBed::Lake)
+                    m_pumpMs[size_t(idx(x, z))] += each;
+            }
+    }
 }
 
 bool FloodField::covers(glm::vec2 p) const

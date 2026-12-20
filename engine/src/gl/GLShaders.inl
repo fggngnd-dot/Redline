@@ -1499,9 +1499,10 @@ void main()
         // Standing waves and boils where it runs fast and deep.
         g += waveGrad(P.xz * 2.3 - flow * uTime * 0.6) * 0.12 * smoothstep(1.0, 3.0, spd) * fade;
         N = normalize(vec3(-g.x * fade, 1.0, -g.y * fade));
-        // Thin water lets the road show through (dark, wet); from ~20 cm it's opaque silty brown.
-        vec3 mud = mix(vec3(0.060, 0.058, 0.050), vec3(0.175, 0.130, 0.080), silt);
-        albedo = mix(albedo * 0.35, mud, smoothstep(0.0, 0.22, deep));
+        // Floodwater is opaque with what it carries: a few cm reads dark (the wet road under
+        // a skin of silt), from ~25 cm it's the khaki-brown of a river in spate.
+        vec3 mud = mix(vec3(0.085, 0.075, 0.055), vec3(0.230, 0.170, 0.095), silt);
+        albedo = mix(vec3(0.040, 0.037, 0.032), mud, smoothstep(0.03, 0.25, deep));
         // Foam and scum in streaks along the current (stretched with it), denser in fast water.
         vec2 dir = spd > 0.05 ? flow / spd : vec2(1.0, 0.0);
         vec2 fq = vec2(dot(P.xz, dir) - uTime * spd * 0.9, dot(P.xz, vec2(-dir.y, dir.x)));
@@ -1511,7 +1512,7 @@ void main()
         roughness = mix(0.03 + 0.04 * min(spd, 2.0), 0.6, foam);
         metal = 0.0;
         f0s = 0.02;
-        mirror = 0.9 * (1.0 - foam);
+        mirror = 0.45 * (1.0 - foam); // muddy water: the sky's glare at a low angle, not a lake's mirror
         textured = false;
     } else if (vMaterial == MAT_WATER) {
         // The flat far water gives way to the moving wave patch round the camera

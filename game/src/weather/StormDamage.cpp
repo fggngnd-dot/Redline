@@ -697,6 +697,14 @@ void StormDamage::makeJobs()
         j.road = true; // the bucket truck works from the street
         keep(j);
     }
+    for (const Mess& m : m_messes) {
+        StormJob j;
+        j.kind = m.kind == Mess::Kind::Floodwater ? StormJob::Kind::PumpOut : StormJob::Kind::Manhole;
+        j.at = m.at;
+        j.target = m.id;
+        j.road = true;
+        keep(j);
+    }
     for (const Downed& d : m_downed) {
         if (!d.landed || d.kind == DownKind::Pole)
             continue;
@@ -715,6 +723,46 @@ void StormDamage::makeJobs()
         return rank(a) < rank(b);
     });
     m_jobs = std::move(jobs);
+}
+
+uint32_t StormDamage::reportMess(Mess::Kind kind, const glm::vec3& at, uint32_t key)
+{
+    for (const Mess& m : m_messes)
+        if (m.kind == kind && (kind == Mess::Kind::ManholeOpen ? m.key == key : glm::length(glm::vec2(m.at.x - at.x, m.at.z - at.z)) < 60.0f))
+            return m.id;
+    Mess m;
+    m.id = m_nextMess++;
+    m.kind = kind;
+    m.at = at;
+    m.key = key;
+    m_messes.push_back(m);
+    makeJobs();
+    return m.id;
+}
+
+bool StormDamage::crewedJobFor(uint32_t messId) const
+{
+    for (const StormJob& j : m_jobs)
+        if ((j.kind == StormJob::Kind::PumpOut || j.kind == StormJob::Kind::Manhole) && j.target == messId)
+            return j.crewed;
+    return false;
+}
+
+void StormDamage::resolveMess(uint32_t messId)
+{
+    for (size_t i = 0; i < m_messes.size(); ++i)
+        if (m_messes[i].id == messId) {
+            clearMess(i);
+            makeJobs();
+            return;
+        }
+}
+
+void StormDamage::clearMess(size_t i)
+{
+    m_events.push_back({StormEvent::Kind::Cleared, m_messes[i].at, 1.0f, 0});
+    m_clearedMesses.push_back(m_messes[i]);
+    m_messes.erase(m_messes.begin() + std::ptrdiff_t(i));
 }
 
 void StormDamage::setCrewed(uint32_t jobId, bool crewed)
@@ -748,6 +796,14 @@ bool StormDamage::finishJob(uint32_t jobId)
             for (size_t i = 0; i < m_spans.size(); ++i)
                 if (m_spans[i].id == j.span) {
                     restoreSpan(i);
+                    break;
+                }
+            break;
+        case StormJob::Kind::PumpOut:
+        case StormJob::Kind::Manhole:
+            for (size_t i = 0; i < m_messes.size(); ++i)
+                if (m_messes[i].id == j.target) {
+                    clearMess(i);
                     break;
                 }
             break;
@@ -888,6 +944,17 @@ void StormDamage::step(float dt, const WeatherSystem& weather, const glm::vec3& 
             m_events.push_back({StormEvent::Kind::PowerBack, b.at, 1.0f, 0});
             m_blown.erase(m_blown.begin() + std::ptrdiff_t(i));
             ++m_outageVersion;
+            makeJobs();
+        }
+    }
+    for (size_t i = m_messes.size(); i-- > 0;) {
+        Mess& m = m_messes[i];
+        m.since += dt;
+        const bool far = glm::length(glm::vec2(m.at.x - viewer.x, m.at.z - viewer.z)) > kOutOfSight;
+        m.outOfSight = far ? m.outOfSight + dt : 0.0f;
+        const float after = m.kind == Mess::Kind::Floodwater ? pumpOutAfter : manholeAfter;
+        if (m.outOfSight >= after && !crewedJobFor(m.id)) {
+            clearMess(i);
             makeJobs();
         }
     }
@@ -1044,6 +1111,8 @@ void StormDamage::clear()
     m_spans.clear();
     m_stumps.clear();
     m_jobs.clear();
+    m_messes.clear();
+    m_clearedMesses.clear();
     m_gusts.clear();
     m_queue.clear();
     m_events.clear();
@@ -1067,6 +1136,8 @@ void StormDamage::save(std::ostream& f) const
     for (const Stump& s : m_stumps)
         f << "sstump " << int(s.kind) << ' ' << s.key << ' ' << s.base.x << ' ' << s.base.y << ' ' << s.base.z << ' ' << s.radius << ' '
           << s.height << '\n';
+    for (const Mess& m : m_messes)
+        f << "smess " << int(m.kind) << ' ' << m.at.x << ' ' << m.at.y << ' ' << m.at.z << ' ' << m.key << ' ' << m.since << '\n';
     for (const BlownTransformer& b : m_blown)
         f << "sxfmr " << b.pole << ' ' << b.at.x << ' ' << b.at.y << ' ' << b.at.z << ' ' << b.outMin.x << ' ' << b.outMin.y << ' '
           << b.outMax.x << ' ' << b.outMax.y << ' ' << b.since << '\n';
@@ -1079,6 +1150,17 @@ bool StormDamage::loadLine(const std::string& line)
     std::istringstream in(line);
     std::string tag;
     in >> tag;
+    if (tag == "smess") {
+        int kind = 0;
+        Mess m;
+        if (in >> kind >> m.at.x >> m.at.y >> m.at.z >> m.key >> m.since) {
+            m.kind = Mess::Kind(std::clamp(kind, 0, 1));
+            m.id = m_nextMess++;
+            m_messes.push_back(m);
+            makeJobs();
+        }
+        return true;
+    }
     if (tag == "sxfmr") {
         BlownTransformer b;
         if (in >> b.pole >> b.at.x >> b.at.y >> b.at.z >> b.outMin.x >> b.outMin.y >> b.outMax.x >> b.outMax.y >> b.since) {
