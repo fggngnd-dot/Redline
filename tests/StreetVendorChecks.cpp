@@ -192,8 +192,11 @@ int main()
             // On the block's sidewalk, never out in the road.
             const glm::vec2 lo = w.blockMin(bx, bz), hi = lo + glm::vec2(w.settings().blockSize);
             sidewalk = sidewalk && v->cartAt.x > lo.x - 0.3f && v->cartAt.y > lo.y - 0.3f && v->cartAt.x < hi.x + 0.3f && v->cartAt.y < hi.y + 0.3f;
+            // (Only while he's on the job: startled by something on the street he lets go of
+            // the cart and steps off, and it's left where it stood till he's calmed down.)
             if (!v->people.empty())
-                if (const Pedestrian* p = sim.pedestrians().find(v->people.front()); p && !v->selling && glm::length(p->velocity) > 0.3f)
+                if (const Pedestrian* p = sim.pedestrians().find(v->people.front());
+                    p && p->state == Pedestrian::State::Responding && !v->selling && glm::length(p->velocity) > 0.3f)
                     cartAhead = cartAhead && glm::dot(v->cartAt - glm::vec2(p->position.x, p->position.z), glm::normalize(p->velocity)) > 0.5f;
             return false;
         });
