@@ -315,8 +315,22 @@ int main()
         sim.dropPlayerAt(sim.player().feet().x + 40.0f, sim.player().feet().z + 10.0f, sim.player().yaw());
         run(sim, idle, 2.0f);
         sim.takeAttacks();
+        // (no police for this one: a unit turning up mid-fight, sooner or later depending on traffic,
+        // decides whether the hothead swings at all)
+        sim.setWanted(0);
+        sim.servicesEnabled = false;
         const bool picked = sim.pickFight(0);
         check(picked, "a hothead picks a fight", picked);
+        // Bring whoever picked it face to face: the walk over (round parked cars, through a crowd)
+        // takes a different time on every machine and isn't what this scene is about.
+        for (uint32_t who : sim.fight().fightingPlayer())
+            if (Pedestrian* q = sim.pedestrians().find(who)) {
+                const float yaw = sim.player().yaw();
+                q->position = sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 1.3f;
+                q->yaw = yaw + 3.14159265f;
+                q->velocity = glm::vec2(0.0f);
+                break;
+            }
         int melee = 0;
         float lowest = 100.0f;
         for (int i = 0; i < 60 * 20; ++i) {
@@ -329,6 +343,7 @@ int main()
         }
         check(melee > 0, "their blows reach Teo and show yellow damage arrows", melee);
         check(lowest < 100.0f, "and cost health", lowest);
+        sim.servicesEnabled = true;
     }
 
     // --- The body in a real fight: Teo's blows leave marks on their body, a miss costs his balance ---
@@ -527,6 +542,10 @@ int main()
     {
         using Hold = FightSystem::Hold;
         sim.godMode = true;
+        // These scenes are about the holds, not the law: the beatings bring police (sooner since
+        // people sit in passing traffic and see more), and an arrest mid-hold ends it.
+        sim.setWanted(0);
+        sim.servicesEnabled = false;
         auto upAgain = [&]() {
             for (int i = 0; i < 60 * 12 && sim.player().state() != Player::State::OnFoot; ++i)
                 sim.update(idle, Simulation::kStep);
@@ -736,6 +755,7 @@ int main()
         calmFights(sim);
         upAgain();
         sim.godMode = false;
+        sim.servicesEnabled = true;
         run(sim, idle, 2.0f);
     }
 
