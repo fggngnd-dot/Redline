@@ -15,6 +15,7 @@
 
 #include "Simulation.h"
 #include "World.h"
+#include "gigs/GigBoard.h"
 #include "map/MapRoute.h"
 #include "places/PlaceSystem.h"
 #include "story/Missions.h"
@@ -428,7 +429,7 @@ pass
     }
 
     // --- Side jobs: gig apps, the bounty house, a stranger ---
-    const char* jobs[] = {"dash_food", "lyft_ride", "bail_skip", "mabel"};
+    const char* jobs[] = {"dash_food", "lyft_ride", "amazoom_route", "bail_skip", "mabel"};
     for (const char* job : jobs) {
         std::printf("Playing \"%s\" a few times\n", job);
         Simulation sim(world);
@@ -441,6 +442,11 @@ pass
         story.set("done.out", 1);
         int cash = 0;
         ms.giveCash = [&](int d) { cash += d; };
+        // Gig jobs are paid by their app (gigs/GigBoard.h), the rest by the mission.
+        gigs::GigBoard board;
+        board.pay = [&](int d) { cash += d; };
+        gigs::GigContext gctx;
+        ms.finished = [&](const Mission&, bool passed) { board.finish(passed, gigs::RunQuality{}, gctx); };
         const int runs = std::string(job) == "bail_skip" ? 9 : std::string(job) == "mabel" ? 2 : 3;
         std::vector<glm::vec2> firstMarkers;
         std::set<int> nerves;
@@ -454,6 +460,12 @@ pass
                 break;
             }
             const Mission& m = *ms.current();
+            if (gigs::App app; gigs::appFromName(m.app, app)) {
+                RolledRun r;
+                r.mission = m.id;
+                r.markers = m.markers;
+                board.startedDirectly(app, r, gctx);
+            }
             std::vector<glm::vec2> markers;
             for (const Marker& k : m.markers)
                 markers.push_back(k.at);
@@ -543,7 +555,7 @@ pass
         StoryState story;
         check(ms.phoneJobs(story).empty(), "no gig jobs before the opening mission");
         story.set("done.out", 1);
-        check(ms.phoneJobs(story).size() == 2, "then DoorDosh and Lyfted", double(ms.phoneJobs(story).size()));
+        check(ms.phoneJobs(story).size() == 3, "then DoorDosh, Amazoom Flex and Lyfted", double(ms.phoneJobs(story).size()));
     }
 
     // --- Failing and retrying ---

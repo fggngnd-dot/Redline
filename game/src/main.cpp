@@ -173,6 +173,7 @@
 #include "phone/PhoneContent.h"
 #include "phone/PhoneProp.h"
 #include "phone/PhoneView.h"
+#include "gigs/GigSession.h"
 #include "phone/PhoneWorld.h"
 #include "story/Missions.h"
 #include "story/SaveGame.h"
@@ -392,7 +393,9 @@ bool writeRadioDemo(const std::string& path)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --emote E FRAME            Teo starts emote E (motion/Emotes.h order) at FRAME
 //   --phone FRAME              Teo takes his phone out at FRAME
-//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings|camera|selfie|gallery|photo
+//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings|camera|selfie|gallery|photo|doordosh|amazoom|lyfted
+//   --gig APP                  goes online in a gig app at frame 2 (doordosh|amazoom|lyfted|all); an offer pings soon after
+//   --gig-accept N             accepts the offer showing at frame N (the run starts)
 //                              (thread: Ma's texts)
 //   --phone-shoot FRAME        the phone's camera takes a photo at FRAME (with --phone-app camera or selfie)
 //   --phone-then APP FRAME     switch the phone to APP (gallery, photo, camera...) at FRAME, e.g. after --phone-shoot
@@ -658,6 +661,8 @@ struct Options {
     int phone911 = 0;
     bool phoneAnswer = false;
     std::string phoneApp;
+    std::string gigApp;      // --gig APP
+    long gigAcceptAt = -1;   // --gig-accept N
     long phoneShootAt = -1;
     std::string phoneThenApp;
     long phoneThenAt = -1;
@@ -1061,6 +1066,10 @@ Options parseOptions(int argc, char** argv)
             o.phoneAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-app") && i + 1 < argc) {
             o.phoneApp = argv[++i];
+        } else if (!std::strcmp(argv[i], "--gig") && i + 1 < argc) {
+            o.gigApp = argv[++i];
+        } else if (!std::strcmp(argv[i], "--gig-accept") && i + 1 < argc) {
+            o.gigAcceptAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-shoot") && i + 1 < argc) {
             o.phoneShootAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-then") && i + 2 < argc) {
@@ -2083,6 +2092,34 @@ int run(int argc, char** argv)
     sandbox::phone::PhoneProp phoneProp;
     phoneProp.build();
     sandbox::phone::PhoneContext phoneCtx;
+    // The gig apps on the phone: DoorDosh, Amazoom Flex, Lyfted (gigs/GigSession.h).
+    sandbox::gigs::GigSession gigs;
+    gigs.hud.load();
+    gigs.notify = [&phone](const std::string& title, const std::string& text) { phone.notify(title, text); };
+    auto gigApp = [](sandbox::phone::Screen sc) {
+        return sc == sandbox::phone::Screen::DoorDosh  ? sandbox::gigs::App::DoorDosh
+               : sc == sandbox::phone::Screen::Amazoom ? sandbox::gigs::App::Amazoom
+                                                       : sandbox::gigs::App::Lyfted;
+    };
+    auto gigScreen = [](sandbox::gigs::App app) {
+        return app == sandbox::gigs::App::DoorDosh  ? sandbox::phone::Screen::DoorDosh
+               : app == sandbox::gigs::App::Amazoom ? sandbox::phone::Screen::Amazoom
+                                                    : sandbox::phone::Screen::Lyfted;
+    };
+    phone.appOpened = [&](sandbox::phone::Screen sc) { gigs.apps.opened(gigApp(sc)); };
+    phone.appInput = [&](sandbox::phone::Screen sc, const sandbox::phone::PhoneInput& k) {
+        sandbox::gigs::AppKeys keys;
+        keys.up = k.up;
+        keys.down = k.down;
+        keys.left = k.left;
+        keys.right = k.right;
+        keys.select = k.select;
+        keys.back = k.back;
+        return missions && gigs.handleApp(gigApp(sc), keys, sim, *missions, story);
+    };
+    phoneView.drawApp = [&](redline::OverlayCanvas& c, sandbox::phone::Screen sc, glm::vec2 at, glm::vec2 sz, float s, float a) {
+        gigs.apps.draw(c, at, sz, s, a, gigApp(sc), gigs.board, gigs.context(), gigs.live());
+    };
     uint32_t phoneSerial = 0x50000000u;
     if (opt.phoneAt >= 0 || opt.phoneRingAt >= 0 || opt.phone911At >= 0)
         phone.ambientCalls = false; // test runs: only what the flags ask for
@@ -2101,8 +2138,9 @@ int run(int argc, char** argv)
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim, &phone](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &gigs](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
+            gigs.board.save(f);              // the gig apps: ratings, earnings, streaks
             sim.body().save(f);
             sim.grid().save(f);              // the Blackout Sequence's progress
             sim.services().record().save(f); // fines owed, warrants
@@ -2113,8 +2151,8 @@ int run(int argc, char** argv)
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
         };
-        places->loadExtra = [&sim, &phone](const std::string& line) {
-            if (phone.loadLine(line))
+        places->loadExtra = [&sim, &phone, &gigs](const std::string& line) {
+            if (phone.loadLine(line) || gigs.board.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
@@ -2208,6 +2246,8 @@ int run(int argc, char** argv)
         };
         missions->autosave = [&] { autosave(); };
         missions->speaking = [&] { return missionVoice.speaking(); };
+        gigs.pay = [&](int d) { places->addCash(d); };
+        gigs.hook(*missions, story, sim);
     };
     hookMissions();
     sandbox::ServiceView serviceView;
@@ -2951,6 +2991,20 @@ int run(int argc, char** argv)
                 for (const auto& st : sim.grid().substations())
                     sim.grid().restore(st.index, sim.time());
                 frontEnd.dev().notify("Power restored everywhere");
+            });
+            // Gig apps (gigs/GigSession.h).
+            for (int a = 0; a < sandbox::gigs::kAppCount; ++a) {
+                const sandbox::gigs::App app = sandbox::gigs::App(a);
+                dev.addToggle("GIGS", std::string(sandbox::gigs::appName(app)) + " online", "Offers ping on Teo's phone while he's free.",
+                              [&gigs, app] { return gigs.board.online(app); },
+                              [&gigs, app](bool v) { v ? gigs.goOnline(app) : gigs.board.setOnline(app, false, gigs.context()); });
+            }
+            dev.addButton("GIGS", "Ping an offer now", "For whichever app is online.", [&] {
+                gigs.board.forceOfferSoon();
+                frontEnd.dev().notify(gigs.board.anyOnline() ? "An offer is on its way" : "Go online in an app first");
+            });
+            dev.addButton("GIGS", "Accept the offer", "Starts the run on the card.", [&] {
+                frontEnd.dev().notify(missions && gigs.acceptOffer(sim, *missions, story) ? "Run started" : "No offer showing");
             });
             // Street dice (dice/DiceSystem.h).
             dev.addToggle("STREET DICE", "Dice games", "Craps on the corners and stoops, afternoon to small hours, never in the rain.",
@@ -4549,6 +4603,21 @@ int run(int argc, char** argv)
             sandbox::phone::PhoneOutput po;
             const bool wasUp = phone.takesInput();
             phone.step(pin, phoneCtx, float(dt), po);
+            // A gig offer pinged: taking the phone out opens straight on it.
+            if (phone.takesInput() && !wasUp && gigs.board.offer())
+                phone.openApp(gigScreen(gigs.board.offer()->app));
+            // The gig apps: offers, the run in progress (gigs/GigSession.h).
+            if (missions) {
+                if (frame == 2 && !opt.gigApp.empty())
+                    for (int a = 0; a < sandbox::gigs::kAppCount; ++a)
+                        if (opt.gigApp == sandbox::gigs::appKey(sandbox::gigs::App(a)) || opt.gigApp == "all") {
+                            gigs.goOnline(sandbox::gigs::App(a));
+                            gigs.board.forceOfferSoon();
+                        }
+                if (opt.gigAcceptAt >= 0 && frame == opt.gigAcceptAt)
+                    gigs.acceptOffer(sim, *missions, story);
+                gigs.frame(sim, *missions, story, frontEnd.playing() && !mapOpen && !warming, float(dt));
+            }
             if (phone.takesInput() != wasUp)
                 window.setBindings(phone.takesInput() ? sandbox::phone::PhoneView::phoneBindings(settings.bindings) : settings.bindings);
             if (!warming) {
@@ -5963,6 +6032,8 @@ int run(int argc, char** argv)
         if (!flying && !warming && (!hideHud || (phoneCamNow && frontEnd.playing()))) {
             phoneView.updatePictures(renderer, phone);
             phoneView.drawHud(renderer, size, phone, phoneCtx);
+        if (!flying && !warming && !hideHud)
+            gigs.hud.draw(renderer, size, 1.0f, phone.raise() > 0.05f, gigs.board, gigs.context(), gigs.live());
         }
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());

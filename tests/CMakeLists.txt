@@ -202,3 +202,9 @@ target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
 # The adaptive score (audio A4/A5): the director, the cue, the player's timing, ducking.
 add_executable(RedlineMusicChecks MusicChecks.cpp)
 target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
+
+# Gig apps (DoorDosh, Amazoom Flex, Lyfted): demand by hour, pay (base, peak,
+# surge, tips), offers that ping and run out, stars and tips from how a run
+# went, streaks and challenges, the low-rating pause, ride smoothness, saving.
+add_executable(RedlineGigChecks GigChecks.cpp)
+target_link_libraries(RedlineGigChecks PRIVATE RedlineGame)

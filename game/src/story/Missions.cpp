@@ -310,14 +310,46 @@ float MissionSystem::markerYaw(const Mission& m, const std::string& id) const
 
 void MissionSystem::rollRandom(Simulation& sim, Mission& m)
 {
-    m_castNames.clear();
-    m_castVoices.clear();
+    rollRandom(sim, m, m_castNames, m_castVoices);
+}
+
+bool MissionSystem::preview(Simulation& sim, const std::string& id, RolledRun& out)
+{
+    const int i = find(id);
+    if (i < 0)
+        return false;
+    Mission copy = m_missions[size_t(i)];
+    out = RolledRun{};
+    out.mission = id;
+    rollRandom(sim, copy, out.names, out.voices);
+    out.markers = copy.markers;
+    return true;
+}
+
+bool MissionSystem::start(Simulation& sim, StoryState& story, const RolledRun& run)
+{
+    const int i = find(run.mission);
+    if (i < 0)
+        return false;
+    if (m_mission >= 0)
+        abandon(sim, story);
+    m_pinned = &run;
+    begin(sim, story, i);
+    m_pinned = nullptr;
+    return true;
+}
+
+void MissionSystem::rollRandom(Simulation& sim, Mission& m, std::map<std::string, std::string>& names,
+                               std::map<std::string, int>& voices)
+{
+    names.clear();
+    voices.clear();
     for (const CastMember& c : m.cast) {
         if (c.randomName)
-            m_castNames[c.id] = std::string(kFirstNames[m_rng() % std::size(kFirstNames)]) + " " +
-                                kLastNames[m_rng() % std::size(kLastNames)];
+            names[c.id] = std::string(kFirstNames[m_rng() % std::size(kFirstNames)]) + " " +
+                          kLastNames[m_rng() % std::size(kLastNames)];
         if (c.voice < 0)
-            m_castVoices[c.id] = int(m_rng() % 4u);
+            voices[c.id] = int(m_rng() % 4u);
     }
     // The random markers, and every marker placed near one, are worked out again.
     std::set<std::string> rolled;
@@ -759,7 +791,16 @@ void MissionSystem::begin(Simulation& sim, StoryState& story, int index)
         story.erasePrefix("caught." + mm.id + ".");
         if (mm.repeatable)
             story.erasePrefix("choice." + mm.id + ".");
-        rollRandom(sim, mm);
+        if (m_pinned && m_pinned->mission == mm.id) {
+            // A run rolled ahead (a gig offer): the same places, names and voices.
+            for (Marker& k : mm.markers)
+                if (const Marker* r = m_pinned->marker(k.id))
+                    k = *r;
+            m_castNames = m_pinned->names;
+            m_castVoices = m_pinned->voices;
+        } else {
+            rollRandom(sim, mm);
+        }
     }
     takeSnapshot(sim, story, 0);
     m_startState = std::move(m_checkpoint);
@@ -792,6 +833,8 @@ void MissionSystem::abandon(Simulation& sim, StoryState& story)
 {
     if (m_mission < 0)
         return;
+    if (finished)
+        finished(m_missions[size_t(m_mission)], false);
     if (m_startState)
         story = m_startState->story;
     cleanup(sim);
@@ -957,8 +1000,11 @@ void MissionSystem::passNow(Simulation& sim, StoryState& story)
     m_borrowed.clear();
     dropTails(sim); // a tail that wasn't dealt with drives off
     m_timerOn = false;
+    const int ended = m_mission;
     m_mission = -1;
     m_passed = true;
+    if (finished)
+        finished(m_missions[size_t(ended)], true);
     m_failures.clear();
     m_objective.clear();
     m_hint.clear();
@@ -1759,6 +1805,7 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
                 const float blocks = std::abs(to.x - me.x) + std::abs(to.y - me.z);
                 m_timerLeft = std::round(15.0f + blocks / 11.0f * std::max(s.x, 0.1f));
             }
+            m_timerTotal = std::max(m_timerLeft, 1.0f);
             m_timerLabel = fill(s.text);
         }
         return true;

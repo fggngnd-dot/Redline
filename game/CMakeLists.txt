@@ -319,6 +319,16 @@ add_library(RedlineGame STATIC
     src/damage/WoundPoses.h
     src/damage/Wounds.cpp
     src/damage/Wounds.h
+    src/gigs/GigApps.cpp
+    src/gigs/GigApps.h
+    src/gigs/GigBoard.cpp
+    src/gigs/GigBoard.h
+    src/gigs/GigJobs.cpp
+    src/gigs/GigJobs.h
+    src/gigs/GigRide.cpp
+    src/gigs/GigSession.cpp
+    src/gigs/GigSession.h
+    src/gigs/GigRide.h
     src/gore/BodyGore.cpp
     src/gore/BodyGore.h
     src/gore/GoreDemo.cpp
