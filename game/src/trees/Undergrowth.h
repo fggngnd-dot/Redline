@@ -56,6 +56,13 @@ enum class Plant : uint8_t {
     CrackWeed,
     TallWeeds,
     Ivy,
+    // The wild meadows' own (trees/Meadows.h), in MeadowPlant's order.
+    Bluestem,
+    Switchgrass,
+    Forb,
+    Cattail,
+    Bulrush,
+    WaterLily,
     Count
 };
 constexpr int kPlants = int(Plant::Count);
@@ -80,6 +87,11 @@ void undergrowthSpots(const World& world, const BlockPlan& block, std::vector<Pl
 // sea grape on the keys (trees/Coast.h zones).
 void coastPlantSpots(const World& world, const BlockPlan& block, const CoastGrid& grid, glm::vec2 lo,
                      const std::vector<TreeSpot>& trees, std::vector<PlantSpot>& out);
+
+// The prairie and freshwater marsh plants in a countryside block (part of
+// undergrowthSpots; trees/Meadows.h zones).
+void meadowPlantSpots(const World& world, const BlockPlan& block, glm::vec2 lo, const std::vector<TreeSpot>& trees,
+                      std::vector<PlantSpot>& out);
 
 // A prepared plant, in its own space (foot at the origin), dressed for the season.
 redline::MeshData buildPlant(Plant plant, int variant, Season season, bool needleLitter = false);

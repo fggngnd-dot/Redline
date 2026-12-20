@@ -28,6 +28,7 @@
 #include "trees/Impostors.h"
 #include "trees/Rocks.h"
 #include "trees/Fields.h"
+#include "trees/Meadows.h"
 #include "trees/Crops.h"
 #include "Grass.h"
 #include "Random.h"
@@ -840,7 +841,7 @@ int main()
         check(parkways > 500 && pits > 2000, "parkways and tree pits along the streets", double(parkways));
         check(treeMs / double(std::max<size_t>(blocks, 1)) < 1.5, "working out a town block's trees is quick (ms)", treeMs / double(std::max<size_t>(blocks, 1)));
         check(plantMs / double(std::max<size_t>(blocks, 1)) < 4.0, "working out a town block's plants is quick (ms)", plantMs / double(std::max<size_t>(blocks, 1)));
-        for (int k = int(Plant::Hedge); k < kPlants; ++k) {
+        for (int k = int(Plant::Hedge); k < int(Plant::Bluestem); ++k) {
             const redline::MeshData summer = buildPlant(Plant(k), 0, Season::Summer);
             check(!summer.indices.empty(), std::string("town plant ") + std::to_string(k) + " builds in summer", double(summer.vertices.size()));
             for (int v = 0; v < kPlantVariants; ++v)
@@ -1082,6 +1083,89 @@ int main()
             }
         }
         check(samples > 200 && grassy == 0, "no meadow grass in the fields (grassy samples)", double(grassy));
+    }
+
+
+    std::printf("\nPrairie and marsh\n");
+    {
+        // Walk the countryside: how much prairie and marsh is there, where, and what grows in it.
+        size_t prairieBlocks = 0, marshBlocks = 0, blocks = 0;
+        size_t counts[6] = {};
+        size_t badRoad = 0, badField = 0, badDry = 0, badLily = 0;
+        double ms = 0.0;
+        glm::vec2 firstPrairie(0.0f), firstMarsh(0.0f), firstLily(0.0f);
+        bool havePrairie = false, haveMarsh = false, haveLily = false;
+        size_t bestWet = 0;
+        glm::vec2 bestMarsh(0.0f);
+        const Farmland& farms = farmland(world);
+        std::vector<PlantSpot> spots;
+        const int n = world.blocksPerSide();
+        for (int bz = 1; bz < n - 1; bz += 2)
+            for (int bx = 1; bx < n - 1; bx += 2) {
+                if (world.blockKind(bx, bz) != BlockKind::Rural)
+                    continue;
+                const BlockPlan plan = world.planBlock(bx, bz);
+                std::vector<TreeSpot> trees;
+                wildTreeSpots(world, plan, trees);
+                spots.clear();
+                const auto a = std::chrono::steady_clock::now();
+                meadowPlantSpots(world, plan, wildGroundMin(world, plan), trees, spots);
+                ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
+                ++blocks;
+                size_t grass = 0, wet = 0;
+                for (const PlantSpot& sp : spots) {
+                    const int k = int(sp.plant) - int(Plant::Bluestem);
+                    if (k < 0 || k >= 6)
+                        continue;
+                    ++counts[k];
+                    const glm::vec2 q(sp.base.x, sp.base.z);
+                    badRoad += world.roads().onCorridor(q, 1.5f);
+                    badField += farms.fieldAt(q).valid();
+                    if (sp.plant == Plant::Bluestem || sp.plant == Plant::Switchgrass) {
+                        ++grass;
+                        if (!havePrairie) firstPrairie = q, havePrairie = true;
+                    } else if (sp.plant == Plant::Cattail || sp.plant == Plant::Bulrush) {
+                        ++wet;
+                        if (!haveMarsh) firstMarsh = q, haveMarsh = true;
+                        badDry += wetAt(world, q, groundAt(world, q)).marsh <= 0.0f;
+                    } else if (sp.plant == Plant::WaterLily) {
+                        float level = 0.0f;
+                        badLily += !world.island().inlandWater(q, &level) || std::abs(level + 0.05f - sp.base.y) > 0.05f;
+                        if (!haveLily) firstLily = q, haveLily = true;
+                    }
+                }
+                prairieBlocks += grass > 200;
+                marshBlocks += wet > 20;
+                if (wet > bestWet) {
+                    bestWet = wet;
+                    bestMarsh = {plan.x0 + 32.0f, plan.z0 + 32.0f};
+                }
+            }
+        std::printf("  %zu of %zu sampled countryside blocks prairie, %zu marsh; bluestem %zu, switchgrass %zu, forbs %zu, cattails %zu, bulrush/sedge %zu, lilies %zu; %.2f ms a block\n",
+                    prairieBlocks, blocks, marshBlocks, counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], ms / double(std::max<size_t>(blocks, 1)));
+        if (havePrairie) std::printf("  a prairie at %.0f %.0f (ground %.1f)\n", firstPrairie.x, firstPrairie.y, groundAt(world, firstPrairie));
+        if (haveMarsh) std::printf("  a marsh at %.0f %.0f (ground %.1f)\n", firstMarsh.x, firstMarsh.y, groundAt(world, firstMarsh));
+        if (haveLily) std::printf("  lilies at %.0f %.0f (water %.1f)\n", firstLily.x, firstLily.y, groundAt(world, firstLily) + wetAt(world, firstLily, groundAt(world, firstLily)).depth);
+        std::printf("  the thickest marsh block: %zu plants round %.0f %.0f\n", bestWet, bestMarsh.x, bestMarsh.y);
+        check(prairieBlocks > 40, "there is tallgrass prairie in the open country (blocks)", double(prairieBlocks));
+        check(marshBlocks > 5, "there are cattail marshes by the fresh water (blocks)", double(marshBlocks));
+        check(counts[2] > 500, "the prairie has its flowers (forbs)", double(counts[2]));
+        check(badRoad == 0 && badField == 0, "no prairie or marsh plant on a road or in a field", double(badRoad + badField));
+        check(badDry == 0, "marsh plants only in wet ground", double(badDry));
+        check(badLily == 0, "lilies float on still water", double(badLily));
+        check(ms / double(std::max<size_t>(blocks, 1)) < 3.0, "and a block's meadow is quick to work out (ms)", ms / double(std::max<size_t>(blocks, 1)));
+        // Each plant in each season within budget (they're drawn by the thousand).
+        size_t worst = 0;
+        setMeadowAtlasLayer(1); // any layer: the cards are only built with one
+        for (int k = 0; k < 6; ++k)
+            for (int v = 0; v < 4; ++v)
+                for (int se = 0; se < int(Season::Count); ++se)
+                    worst = std::max(worst, buildPlant(Plant(int(Plant::Bluestem) + k), v, Season(se)).indices.size() / 3);
+        check(worst > 0 && worst < 2600, "every meadow plant within budget (most tris)", double(worst));
+        check(!buildPlant(Plant::Bluestem, 0, Season::Summer).indices.empty() && !buildPlant(Plant::Bulrush, 2, Season::Winter).indices.empty(),
+              "the grass and sedge cards build", 0.0);
+        setMeadowAtlasLayer(-1);
+        check(buildPlant(Plant::WaterLily, 0, Season::Winter).indices.empty(), "lily pads gone in winter", 0.0);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll tree checks passed\n", g_failures);

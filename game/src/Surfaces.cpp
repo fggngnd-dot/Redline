@@ -2,6 +2,7 @@
 #include "weather/SnowTracks.h"
 #include "Grass.h"
 #include "trees/Crops.h"
+#include "trees/Meadows.h"
 #include "Foliage.h"
 #include "Decals.h"
 #include "destruction/BlastMarks.h"
@@ -64,6 +65,8 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.grassCards = lib.add(grassAtlas());
     s.cropCards = lib.add(trees::cropAtlas());
     trees::setCropAtlasLayer(s.cropCards);
+    s.meadowCards = lib.add(trees::meadowAtlas());
+    trees::setMeadowAtlasLayer(s.meadowCards);
     s.decals = lib.add(decalAtlas());
     s.snowTracks = lib.add(weather::snowTrackAtlas());
     s.blastMarks = lib.add(destruction::blastMarksAtlas());

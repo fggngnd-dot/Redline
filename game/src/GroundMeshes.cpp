@@ -1,6 +1,7 @@
 #include "GroundMeshes.h"
 #include "trees/Coast.h"
 #include "trees/Fields.h"
+#include "trees/Meadows.h"
 #include "Foliage.h"
 #include "Random.h"
 #include "Surfaces.h"
@@ -83,6 +84,12 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
                 sand = smooth(1.2f, 0.0f, h) * 0.85f;
         }
     }
+    // Freshwater marsh (trees/Meadows.h): black muck and green, not sandy banks.
+    float marsh = 0.0f;
+    if (!paved && sandy && h < kWaterLevel + 2.2f && h > kWaterLevel - 1.2f) {
+        marsh = trees::wetAt(w, p, h).marsh;
+        sand *= 1.0f - smooth(0.05f, 0.4f, marsh);
+    }
     if (!paved && sandy && h < 14.0f && sand < 0.9f) {
         // The sea's dunes (trees/Coast.h): bare sand between the beachgrass
         // on the foredune, sandy in the swale behind it.
@@ -113,6 +120,8 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
         if (forestFloor > 0.0f && (w.roads().onCorridor(p, 4.0f) || w.coast().clearing(p)))
             forestFloor = 0.0f;
     }
+    if (marsh > 0.0f) // dark, wet ground under the cattails (the forest-floor layer: rich and dark)
+        forestFloor = std::max(forestFloor, 0.7f * smooth(0.05f, 0.5f, marsh));
     v.color = {sand, lush, forestFloor};
     v.material = float(Material::Terrain);
     const int rockLayer = paved ? sf.concrete : sf.rock;
