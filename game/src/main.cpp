@@ -2408,6 +2408,20 @@ int run(int argc, char** argv)
         refs.session = &saveSession;
         refs.seasons = &seasons;
         sandbox::save::registerGameSections(saves, refs);
+        // Teo's equipment (gear/GearKit): what he owns, charges, what he has on.
+        saves.addLines(
+            "gear", 1, 1,
+            [&gearSys](std::ostream& f) {
+                for (const std::string& l : gearSys.kit().save())
+                    f << l << "\n";
+            },
+            [&gearSys](const std::string& l, int) { return gearSys.kit().load(l); },
+            [&] {
+                giveStarterGear();
+                if (opt.gearAll)
+                    gearSys.kit().giveAll();
+            },
+            sandbox::save::order::Player - 10);
     }
     // Stats and the 100% checklist (save/Stats.h, save/Completion.h).
     sandbox::save::StatsTracker statsTracker;
@@ -5405,6 +5419,7 @@ int run(int argc, char** argv)
             if (gearSys.takePhoto() && !renderer.captureFrame) {
                 renderer.captureFrame = true; // saved into the phone's gallery below, once drawn
                 gearPhoto = true;
+                photoWanted = true;
             }
             // The arms: holding it, raised to the eyes, pointed.
             const GearId held = kit.held();
