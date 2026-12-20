@@ -66,6 +66,11 @@ void set(const std::shared_ptr<LoopVoice>& v, float gain, float pitch = 1.0f, fl
 float BikeAudio::freewheelPitch(float wheelRevs) { return std::clamp(wheelRevs / 2.2f, 0.35f, 2.4f); }
 // The chain recording: an old mountain bike's cranks turned by hand at an easy ~50 rpm.
 float BikeAudio::chainPitch(float cadence) { return std::clamp(cadence / 50.0f, 0.5f, 2.3f); }
+// The scooter recording: a hub-motor wheel run free on its stand. Its whine sits at 74 Hz, the electrical
+// frequency of a 15-pole-pair hub turning ~4.9 times a second (a 10 in wheel at ~14 km/h).
+float BikeAudio::scooterMotorPitch(float wheelRevs) { return std::clamp(wheelRevs / 4.9f, 0.3f, 3.0f); }
+// The e-bike recording: a cargo e-bike's hub at a steady ~20 km/h.
+float BikeAudio::ebikeMotorPitch(float speed) { return std::clamp(speed / 5.5f, 0.4f, 1.8f); }
 
 BikeAudio::BikeAudio(redline::audio::AudioDevice& device) : m_device(device)
 {
@@ -73,6 +78,10 @@ BikeAudio::BikeAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_freewheel = makeLoop(device, "bikes/freewheel", 0.0f);
     m_chain = makeLoop(device, "bikes/chain", 3.0f);
     m_roll = makeLoop(device, "bikes/roll", 1.5f);
+    m_scooterMotor = makeLoop(device, "scooters/motor", 0.4f);
+    m_ebikeMotor = makeLoop(device, "bikes/ebike_motor", 1.0f);
+    m_kick = bank.takes("scooters/kick");
+    m_unlock = bank.takes("scooters/unlock");
     m_skid = bank.takes("bikes/skid");
     m_bell = bank.takes("bikes/bell");
     m_standDown = bank.takes("bikes/kickstand");
@@ -82,7 +91,7 @@ BikeAudio::BikeAudio(redline::audio::AudioDevice& device) : m_device(device)
 
 BikeAudio::~BikeAudio()
 {
-    for (auto* v : {&m_freewheel, &m_chain, &m_roll})
+    for (auto* v : {&m_freewheel, &m_chain, &m_roll, &m_scooterMotor, &m_ebikeMotor})
         if (*v)
             m_device.remove(v->get());
 }
@@ -121,7 +130,7 @@ void BikeAudio::update(const BikeSystem& bikes, const Bike* mine, const std::vec
                        const glm::vec3& right, bool paused)
 {
     if (paused) {
-        for (auto* v : {&m_freewheel, &m_chain, &m_roll})
+        for (auto* v : {&m_freewheel, &m_chain, &m_roll, &m_scooterMotor, &m_ebikeMotor})
             set(*v, 0.0f);
         return;
     }
@@ -136,14 +145,29 @@ void BikeAudio::update(const BikeSystem& bikes, const Bike* mine, const std::vec
         // gears are sealed: quieter all round.
         const float pedalling = smooth(8.0f, 25.0f, mine->cadence) * (mine->controls.pedal > 0.05f ? 1.0f : 0.0f);
         const float sealed = d.frame == FrameStyle::DockBike || d.frame == FrameStyle::CargoBox ? 0.45f : 1.0f;
-        m_freewheelGain = (1.0f - pedalling) * smooth(0.3f, 1.2f, speed) * 0.55f * sealed;
-        m_chainGain = pedalling * (0.25f + 0.35f * smooth(40.0f, 110.0f, mine->cadence)) * (d.frame == FrameStyle::DockBike ? 0.4f : 1.0f);
-        m_rollGain = down ? smooth(0.3f, 9.0f, speed) * 0.8f : 0.0f;
+        const bool scooter = isScooter(d);
+        const bool urethane = d.frame == FrameStyle::KickScooter;
+        m_freewheelGain = scooter ? 0.0f : (1.0f - pedalling) * smooth(0.3f, 1.2f, speed) * 0.55f * sealed;
+        m_chainGain = scooter ? 0.0f : pedalling * (0.25f + 0.35f * smooth(40.0f, 110.0f, mine->cadence)) * (d.frame == FrameStyle::DockBike ? 0.4f : 1.0f);
+        // Small hard tyres hum higher and rattle more over the paving; urethane most of all.
+        m_rollGain = down ? smooth(0.3f, 9.0f, speed) * (urethane ? 1.15f : scooter ? 0.95f : 0.8f) : 0.0f;
+        const float rollPitch = std::clamp(0.75f + speed * 0.03f, 0.75f, 1.35f) * (urethane ? 1.45f : scooter ? 1.2f : 1.0f);
         set(m_freewheel, m_freewheelGain, freewheelPitch(wheelRevs));
         set(m_chain, m_chainGain, chainPitch(mine->cadence));
-        set(m_roll, m_rollGain, std::clamp(0.75f + speed * 0.03f, 0.75f, 1.35f));
+        set(m_roll, m_rollGain, rollPitch);
+        // Motors: a hub motor whines with the wheel, loudest pulling hard; an e-bike's hums under the assist.
+        m_motorGain = 0.0f;
+        float ebikeGain = 0.0f;
+        if (scooter && d.motorPower > 0.0f) {
+            const float load = std::clamp(mine->motor / std::max(d.motorPower, 1.0f), 0.0f, 2.0f);
+            m_motorGain = smooth(0.2f, 1.5f, speed) * (0.12f + 0.4f * std::min(load, 1.0f) + 0.15f * std::max(load - 1.0f, 0.0f));
+        } else if (d.kind == BikeKind::EBike && d.assistPower > 0.0f) {
+            ebikeGain = smooth(0.3f, 2.0f, speed) * 0.55f * std::clamp(mine->assist / std::max(d.assistPower * 0.6f, 1.0f), 0.0f, 1.0f);
+        }
+        set(m_scooterMotor, m_motorGain, scooterMotorPitch(wheelRevs));
+        set(m_ebikeMotor, ebikeGain, ebikeMotorPitch(speed));
     } else {
-        for (auto* v : {&m_freewheel, &m_chain, &m_roll})
+        for (auto* v : {&m_freewheel, &m_chain, &m_roll, &m_scooterMotor, &m_ebikeMotor})
             set(*v, 0.0f);
     }
     for (const BikeEvent& e : events) {
@@ -151,7 +175,20 @@ void BikeAudio::update(const BikeSystem& bikes, const Bike* mine, const std::vec
         case BikeEventKind::Skid: oneShot(m_skid, e.position, std::min(0.5f + e.strength * 0.6f, 1.0f), listener, right); break;
         case BikeEventKind::Bell: oneShot(m_bell, e.position, 0.8f, listener, right); break;
         case BikeEventKind::StandDown: oneShot(m_standDown, e.position, 0.7f, listener, right); break;
-        case BikeEventKind::StandUp: oneShot(m_standUp, e.position, 0.6f, listener, right); break;
+        case BikeEventKind::StandUp:
+            // A rental scooter chirps as it powers up and unlocks; anything else just has its stand flicked up.
+            if (const Bike* b = [&]() -> const Bike* {
+                    for (const auto& bp : bikes.bikes())
+                        if (bp->id == e.bike)
+                            return bp.get();
+                    return nullptr;
+                }();
+                b && isScooter(bikes.design(*b)) && bikes.design(*b).share)
+                oneShot(m_unlock, e.position, 0.7f, listener, right);
+            else
+                oneShot(m_standUp, e.position, 0.6f, listener, right);
+            break;
+        case BikeEventKind::Kick: oneShot(m_kick, e.position, 0.55f, listener, right, 1.0f); break;
         case BikeEventKind::Thrown: oneShot(m_crash, e.position, std::min(0.6f + e.strength * 0.06f, 1.2f), listener, right); break;
         case BikeEventKind::Knocked: oneShot(m_crash, e.position, std::min(0.4f + e.strength * 0.05f, 1.0f), listener, right, 1.05f); break;
         case BikeEventKind::Landed:
