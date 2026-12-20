@@ -141,6 +141,7 @@
 #include "stealth/StealthView.h"
 #include "fight/FightView.h"
 #include "services/DispatchRadio.h"
+#include "services/Places.h"
 #include "services/ServiceView.h"
 #include "city/CityAudio.h"
 #include "city/CityView.h"
@@ -391,7 +392,12 @@ bool writeRadioDemo(const std::string& path)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --emote E FRAME            Teo starts emote E (motion/Emotes.h order) at FRAME
 //   --phone FRAME              Teo takes his phone out at FRAME
-//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings (thread: Ma's texts)
+//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings|camera|selfie|gallery|photo
+//                              (thread: Ma's texts)
+//   --phone-shoot FRAME        the phone's camera takes a photo at FRAME (with --phone-app camera or selfie)
+//   --phone-then APP FRAME     switch the phone to APP (gallery, photo, camera...) at FRAME, e.g. after --phone-shoot
+//   --phone-pose N             the selfie pose (phone::SelfiePose: 0 smile, 1 peace, 2 thumbs up, 3 point, 4 tough, 5 wave)
+//   --phone-filter N           the camera filter (phone::photoFilters order)
 //   --phone-ring FRAME         Ma calls at FRAME (--phone-answer: he picks up a second later)
 //   --phone-911 KIND FRAME     Teo calls 911 at FRAME: 1 police, 2 ambulance, 3 fire
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
@@ -652,6 +658,10 @@ struct Options {
     int phone911 = 0;
     bool phoneAnswer = false;
     std::string phoneApp;
+    long phoneShootAt = -1;
+    std::string phoneThenApp;
+    long phoneThenAt = -1;
+    int phonePose = -1, phoneFilter = -1;
     bool hasOrbit = false;
     float orbit[3] = {0, 0, 0};
     bool traffic = true;
@@ -1051,6 +1061,15 @@ Options parseOptions(int argc, char** argv)
             o.phoneAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-app") && i + 1 < argc) {
             o.phoneApp = argv[++i];
+        } else if (!std::strcmp(argv[i], "--phone-shoot") && i + 1 < argc) {
+            o.phoneShootAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--phone-then") && i + 2 < argc) {
+            o.phoneThenApp = argv[++i];
+            o.phoneThenAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--phone-pose") && i + 1 < argc) {
+            o.phonePose = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--phone-filter") && i + 1 < argc) {
+            o.phoneFilter = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--phone-ring") && i + 1 < argc) {
             o.phoneRingAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-answer")) {
@@ -2059,6 +2078,7 @@ int run(int argc, char** argv)
     // Teo's phone (phone/Phone.h): Up arrow / D-pad up.
     sandbox::phone::Phone phone;
     sandbox::phone::PhoneView phoneView(opt.mute ? nullptr : audio.get());
+    phoneView.setPhotoDirectory(sandbox::phone::photoDirectory());
     phoneView.loadHud();
     sandbox::phone::PhoneProp phoneProp;
     phoneProp.build();
@@ -2195,6 +2215,11 @@ int run(int argc, char** argv)
     sandbox::dice::DiceView diceView;
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
     diceCamera.nearPlane = 0.08f;
+    // The phone's camera (rear or selfie) when its app is open (phone/Phone.h).
+    redline::FlyCamera phoneCamera;
+    phoneCamera.nearPlane = 0.04f;
+    bool phoneCamNow = false;
+    glm::vec3 phoneLensAt(0.0f); // where the phone's lens is (Teo's hand goes just behind it)
     // Traffic stops: the dash cam, the prompt, the citation (services/TrafficStopView.h).
     sandbox::TrafficStopView stopView;
     stopView.dashCamAuto = opt.dashCam;
@@ -4489,8 +4514,21 @@ int run(int argc, char** argv)
             phoneCtx.storyFlag = [&story](const std::string& k) { return story.get(k) != 0; };
             sandbox::phone::PhoneInput pin = phoneView.readInput(
                 window, !flying && frontEnd.playing() && !mapOpen && !combatView.wheelOpen() && !emoteWheel.open());
-            pin.forceAway = window.isMouseDown(redline::MouseButton::Right) || window.isMouseDown(redline::MouseButton::Left) ||
+            // The camera app keeps the mouse (left click is the shutter, the wheel zooms): it doesn't put the phone away.
+            const bool cameraOpen = phone.inCamera() && onFootNow;
+            pin.forceAway = (!cameraOpen && (window.isMouseDown(redline::MouseButton::Right) ||
+                                             window.isMouseDown(redline::MouseButton::Left))) ||
                             combatView.wheelOpen();
+            if (!cameraOpen) {
+                pin.shutter = pin.flip = false;
+                pin.zoom = 0.0f;
+            } else {
+                // No punches, no aiming, no getting into a car (F flips the camera).
+                in.combat.fire = in.combat.firePressed = in.combat.aim = false;
+                in.enterExit = false;
+            }
+            if (frame == opt.phoneShootAt)
+                pin.shutter = true;
             if (frame == opt.phoneAt && opt.phoneApp.empty())
                 pin.toggle = true;
             if (frame == opt.phoneRingAt)
@@ -4499,16 +4537,28 @@ int run(int argc, char** argv)
                 pin.toggle = true;
             if (opt.phone911At >= 0 && frame == opt.phone911At)
                 phone.dialForTest911(opt.phone911, phoneCtx);
-            if (!opt.phoneApp.empty() && frame == opt.phoneAt)
+            if (!opt.phoneApp.empty() && frame == opt.phoneAt) {
                 phone.showForTest(opt.phoneApp);
+                if (opt.phonePose >= 0)
+                    phone.setSelfiePoseForTest(sandbox::phone::SelfiePose(std::clamp(opt.phonePose, 0, int(sandbox::phone::SelfiePose::Count) - 1)));
+                if (opt.phoneFilter >= 0)
+                    phone.setFilterForTest(opt.phoneFilter);
+            }
+            if (!opt.phoneThenApp.empty() && frame == opt.phoneThenAt)
+                phone.showForTest(opt.phoneThenApp);
             sandbox::phone::PhoneOutput po;
             const bool wasUp = phone.takesInput();
             phone.step(pin, phoneCtx, float(dt), po);
             if (phone.takesInput() != wasUp)
                 window.setBindings(phone.takesInput() ? sandbox::phone::PhoneView::phoneBindings(settings.bindings) : settings.bindings);
-            if (!warming)
+            if (!warming) {
                 phoneView.playSounds(phone, po);
                 phoneView.padFeel(window, phone, po, settings.vibration ? settings.vibrationStrength : 0.0f);
+            }
+            if (po.takePhoto)
+                renderer.captureFrame = true; // this frame, without the HUD (saved below once it's drawn)
+            if (!po.deletePhoto.empty())
+                sandbox::phone::deletePhotoFiles(po.deletePhoto);
             for (const sandbox::phone::CallLine& l : po.say) {
                 sandbox::story::SpokenLine sl;
                 const sandbox::phone::Contact* c = phone.contact(l.who);
@@ -4536,6 +4586,19 @@ int run(int argc, char** argv)
             pl.phoneAtEar = phone.onCall() || (phone.call().state == sandbox::phone::CallState::Ended && phone.raise() > 0.0f &&
                                                phone.screen() == sandbox::phone::Screen::Call);
             sim.playerOnPhone = inVehicle && phone.up() && !phone.onCall();
+            // The camera app: Teo turns to shoot where the camera looks (or turns his back on it for a
+            // selfie, the lens at arm's length in front of him).
+            if (phone.inCamera() && onFootNow) {
+                const glm::vec3 f = follow.forward();
+                const bool selfie = phone.camera().selfie;
+                pl.phoneCamera = selfie ? 2 : 1;
+                pl.phoneCameraYaw = selfie ? std::atan2(-f.x, -f.z) : std::atan2(f.x, f.z);
+                pl.phoneCameraAt = phoneLensAt;
+                pl.selfiePose = int(phone.camera().pose);
+                in.walk = true; // framing a shot: no running
+            } else {
+                pl.phoneCamera = 0;
+            }
             if (phone.takesInput()) {
                 // Phone in hand: no sprinting, jumping or ducking (the pad's A and B work the phone).
                 in.jump = false;
@@ -4802,8 +4865,42 @@ int run(int argc, char** argv)
                 diceCamera.fovY = fov;
             }
         }
-        const glm::vec3 playPos = diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 playFwd = diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        // The phone's camera: through the lens on the back of the phone, or the selfie lens at arm's length.
+        phoneCamNow = !freeCamera && !dashNow && !chasing && !diceNow && phone.inCamera() &&
+                      sim.player().state() == sandbox::Player::State::OnFoot;
+        if (phoneCamNow) {
+            const sandbox::Player& pl = sim.player();
+            const glm::vec3 up(0.0f, 1.0f, 0.0f);
+            const glm::vec3 eye = pl.bones()[redline::physics::Head].position + up * 0.12f;
+            const glm::vec3 f = follow.forward();
+            const float yaw = pl.yaw();
+            const glm::vec3 body(std::sin(yaw), 0.0f, std::cos(yaw)), right(-std::cos(yaw), 0.0f, std::sin(yaw));
+            if (phone.camera().selfie) {
+                // His right arm held out and up toward the lens, straight: the phone about half a metre
+                // from his face, a touch above his eyes, off his right shoulder.
+                const glm::vec3 shoulder = pl.bones()[redline::physics::UpperArmR].position;
+                glm::vec3 outward = shoulder - pl.bones()[redline::physics::Chest].position;
+                outward.y = 0.0f;
+                outward = glm::length(outward) > 1e-4f ? glm::normalize(outward) : -right;
+                const glm::vec3 reach = glm::normalize(-f * 0.82f + up * 0.5f + outward * 0.12f);
+                // His wrist at the end of the straight arm; the lens at the top of the phone, a hand's
+                // length above the wrist and a little toward him, so the forearm stays under the shot.
+                phoneLensAt = shoulder + reach * 0.53f;
+                const glm::vec3 phoneUp = glm::normalize(up - reach * glm::dot(up, reach));
+                const glm::vec3 towardHim = glm::normalize(eye - phoneLensAt);
+                phoneCamera.position = phoneLensAt + phoneUp * 0.1f + towardHim * 0.03f;
+                phoneCamera.lookAt(eye - up * 0.07f); // face and shoulders, room for a hand
+                phoneCamera.fovY = 56.0f; // the front camera's wide lens (about 85 degrees across the diagonal)
+            } else {
+                phoneCamera.position = eye + body * 0.4f - up * 0.03f; // the lens on the back of the phone, past his hands
+                phoneCamera.yaw = follow.yaw;
+                phoneCamera.pitch = follow.pitch;
+                phoneCamera.fovY = 46.0f / std::max(phone.camera().zoom, 1.0f);
+                phoneLensAt = phoneCamera.position;
+            }
+        }
+        const glm::vec3 playPos = phoneCamNow ? phoneCamera.position : diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 playFwd = phoneCamNow ? phoneCamera.forward() : diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
         // Cutscenes and scripted shots: the virtual camera operator takes over (and hands back).
         {
             // Action beats, unless something else has the camera or the moment is wrong.
@@ -4971,6 +5068,7 @@ int run(int argc, char** argv)
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
         const redline::CameraView viewUnshaken = cinematic ? redline::CameraView{cinema.view(), cinema.projection(aspect), cinema.position()}
+            : phoneCamNow ? redline::CameraView{phoneCamera.view(), phoneCamera.projection(aspect), phoneCamera.position}
             : diceNow ? redline::CameraView{diceCamera.view(), diceCamera.projection(aspect), diceCamera.position}
             : dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
             : freeCamera
@@ -5052,13 +5150,15 @@ int run(int argc, char** argv)
                     g = sandbox::motion::emoteGrips(sandbox::motion::Emote(pl.emote.emote), pl.emote.time);
                 if (pl.phoneRaise > 0.25f && sim.combat().current() == sandbox::combat::WeaponId::Fists)
                     g.right = pl.phoneAtEar ? redline::anim::Grip::PhoneEar : redline::anim::Grip::Phone;
+                if (pl.phoneCamera != 0)
+                    g = sandbox::motion::phoneCameraGrips(pl.phoneCamera, pl.selfiePose);
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
             // The phone in his right hand.
-            if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists) {
+            if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists && !phoneCamNow) {
                 std::array<redline::physics::BoneTransform, redline::physics::BoneCount> core;
                 for (int b = 0; b < redline::physics::BoneCount; ++b)
                     core[size_t(b)] = bones[size_t(b)].at(blend);
@@ -5086,6 +5186,12 @@ int run(int argc, char** argv)
                 face.anger = (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off ||
                               sim.combat().current() != sandbox::combat::WeaponId::Fists) ? 1.0f : 0.0f;
                 face.fear = std::clamp(float(sim.services().wanted().stars()) / 3.0f, 0.0f, 1.0f);
+                if (pl.phoneCamera == 2) { // a selfie: a smile for most poses, a hard stare for the tough one
+                    const bool tough = pl.selfiePose == int(sandbox::phone::SelfiePose::Tough);
+                    face.smile = tough ? 0.0f : 1.0f;
+                    face.anger = tough ? 0.6f : face.anger;
+                    face.fear = 0.0f;
+                }
                 face.out = pl.stayDown;
                 if (!opt.faceMood.empty()) {
                     const std::string& m = opt.faceMood;
@@ -5695,7 +5801,7 @@ int run(int argc, char** argv)
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
-        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f;
+        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
         // The cast's lines: out loud, in order (made ahead of time as a mission starts).
         {
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
@@ -5854,13 +5960,27 @@ int run(int argc, char** argv)
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
         emoteWheel.drawHud(renderer, size);
-        if (!flying && !warming && !hideHud)
+        if (!flying && !warming && (!hideHud || (phoneCamNow && frontEnd.playing()))) {
+            phoneView.updatePictures(renderer, phone);
             phoneView.drawHud(renderer, size, phone, phoneCtx);
+        }
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
+        if (phoneCamNow) {
+            // The camera's filter, live: what you see is what the photo gets.
+            const auto& fl = sandbox::phone::photoFilters()[size_t(
+                std::clamp(phone.camera().filter, 0, int(sandbox::phone::photoFilters().size()) - 1))];
+            redline::ScreenEffects& fx = renderer.screenEffects;
+            fx.desaturate = std::max(fx.desaturate, fl.desaturate);
+            fx.vignette = std::max(fx.vignette, fl.vignette);
+            if (fl.tintAmount > 0.0f) {
+                fx.tint = glm::vec3(float((fl.tint >> 16) & 255u), float((fl.tint >> 8) & 255u), float(fl.tint & 255u)) / 255.0f;
+                fx.tintAmount = std::max(fx.tintAmount, fl.tintAmount);
+            }
+        }
         if (dashNow)
             stopView.screenEffects(renderer.screenEffects,
                                    std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count());
@@ -6114,6 +6234,26 @@ int run(int argc, char** argv)
             renderer.gameFrames = !paused && frontEnd.playing();
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
+            // A photo was taken this frame: into the gallery, and onto the disk (in the background).
+            static uint64_t photosSaved = 0;
+            if (renderer.capture.serial != photosSaved && !renderer.capture.rgba.empty()) {
+                photosSaved = renderer.capture.serial;
+                sandbox::phone::Photo p;
+                p.selfie = phone.camera().selfie;
+                p.filter = phone.camera().filter;
+                p.when = phoneCtx.date + ", " + sandbox::phone::clockText(phoneCtx.hour);
+                p.place = sandbox::services::radioPlace(*world.world, sim.player().feet());
+                redline::image::Rgba img;
+                img.width = renderer.capture.width;
+                img.height = renderer.capture.height;
+                img.pixels = std::move(renderer.capture.rgba);
+                renderer.capture.rgba.clear();
+                p.file = sandbox::phone::savePhoto(std::move(img), phoneView);
+                if (!p.file.empty()) {
+                    phone.addPhoto(p);
+                    redline::log::info("[phone] photo " + p.file + " (" + p.place + ")");
+                }
+            }
         }
         renderer.shadowsEnabled = shadows;
 

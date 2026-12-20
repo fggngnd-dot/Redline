@@ -14,6 +14,10 @@
 //     units come (EmergencyServices::phoneCall). Teo's number is traced, unlike
 //     a payphone: crying wolf from it gets you a star.
 //   * Yapp: text threads; replies picked from two or three options.
+//   * Camera: the rear camera (zoom, filters) or the selfie camera, which swings the
+//     game camera round to arm's length in front of Teo while he holds the phone
+//     out and pulls a pose. Photos are saved as JPEG files (photoDirectory()).
+//   * Photos: the gallery of what he took; view, browse and delete.
 //   * Settings: ringtone, notification sound, silent (vibrate), wallpaper, text
 //     size, do not disturb.
 //   * Signal bars from where Teo is: full in town, weak in the mountains, out on
@@ -30,7 +34,7 @@
 
 namespace sandbox::phone {
 
-enum class Screen : uint8_t { Home, Contacts, Call, Emergency, Messages, Thread, Settings, Count };
+enum class Screen : uint8_t { Home, Contacts, Call, Emergency, Messages, Thread, Settings, Camera, Gallery, Photo, Count };
 
 // One app on the home screen.
 struct AppInfo {
@@ -118,6 +122,38 @@ struct Wallpaper {
 };
 const std::vector<Wallpaper>& wallpapers();
 
+// A camera filter: how the picture is graded (live in the viewfinder, through the
+// renderer's screen effects, so the photo is what you saw).
+struct PhotoFilter {
+    const char* name;
+    float desaturate;     // 0..1
+    uint32_t tint;        // 0xRRGGBB
+    float tintAmount;     // 0..1
+    float vignette;       // 0..1
+};
+const std::vector<PhotoFilter>& photoFilters();
+// What Teo does in a selfie (his free left hand and his face).
+enum class SelfiePose : uint8_t { Smile, Peace, ThumbsUp, Point, Tough, Wave, Count };
+const char* selfiePoseName(SelfiePose p);
+
+// The camera app's state.
+struct CameraState {
+    bool selfie = false;
+    float zoom = 1.0f;     // rear camera: 1..4x
+    int filter = 0;        // photoFilters()
+    SelfiePose pose = SelfiePose::Smile;
+    float sinceShot = 99.0f; // real seconds since the shutter (the flash, "Saved")
+};
+
+// One photo in the gallery.
+struct Photo {
+    std::string file;   // name in photoDirectory() (thumbnails in its "thumbs" folder, same name)
+    std::string when;   // "Oct 17, 9:05 PM"
+    std::string place;  // the street or area
+    bool selfie = false;
+    int filter = 0;
+};
+
 // What the game tells the phone each frame.
 struct PhoneContext {
     float time = 0.0f;       // game seconds (any clock that only moves forward)
@@ -141,16 +177,22 @@ struct PhoneInput {
     bool select = false;     // Enter / A: open, answer, send
     bool back = false;       // Backspace / B: back, decline, hang up, put away
     bool forceAway = false;  // combat or a fall: straight into the pocket
+    // The camera app:
+    bool shutter = false;    // left click (Enter works too)
+    bool flip = false;       // F / pad Y: rear <-> selfie
+    float zoom = 0.0f;       // mouse wheel notches (+ = in)
 };
 
 // Sounds the phone makes this frame (PhoneView plays them).
-enum class PhoneSound : uint8_t { Ring, Vibrate, Notify, Tap, Pocket, Lock };
+enum class PhoneSound : uint8_t { Ring, Vibrate, Notify, Tap, Pocket, Lock, Shutter };
 
 struct PhoneOutput {
     std::vector<PhoneSound> sounds;
     std::vector<CallLine> say;   // lines to speak now (in order)
     int call911 = 0;             // 1 police, 2 ambulance, 3 fire: ring EmergencyServices now
     bool stopVoice = false;      // a call was cut off: stop what's being said
+    bool takePhoto = false;      // the shutter: capture this frame (the game saves it, then addPhoto)
+    std::string deletePhoto;     // a photo's file to delete (already gone from the gallery)
 };
 
 class Phone {
@@ -165,6 +207,10 @@ public:
     bool ringing() const { return m_call.state == CallState::Ringing; }
     // While the phone is up, the arrows, Enter and Backspace belong to it.
     bool takesInput() const { return m_up; }
+    // The camera app is open and the phone is up at the eye: the game's camera
+    // becomes the phone's (rear, or the selfie view).
+    bool inCamera() const { return m_up && m_screen == Screen::Camera && m_raise > 0.6f && !onCall() && !ringing(); }
+    const CameraState& camera() const { return m_camera; }
 
     // ---- Screens ----
     Screen screen() const { return m_screen; }
@@ -183,6 +229,14 @@ public:
     const std::vector<Notification>& notifications() const { return m_notes; }
 
     PhoneSettings settings;
+
+    // ---- Photos ----
+    const std::vector<Photo>& photos() const { return m_photos; } // oldest first
+    void addPhoto(const Photo& p);
+    int viewedPhoto() const { return m_viewed; } // index in photos() (the Photo screen)
+    bool confirmingDelete() const { return m_confirmDelete; }
+    uint32_t photosVersion() const { return m_photosVersion; } // goes up when the list changes
+    static constexpr size_t kMaxPhotos = 300;
 
     // Battery, 0..1: the screen drains it, a car charger fills it. It never quite dies
     // (a warning at 20%), so a call for help always goes through.
@@ -217,8 +271,11 @@ public:
     bool loadLine(const std::string& line);
 
     // For checks and screenshot runs: opens a screen by name (home, contacts, 911,
-    // yapp, thread = the first thread, settings), or dials 911 (1 police, 2 ambulance, 3 fire).
+    // yapp, thread = the first thread, settings, camera, selfie, gallery, photo),
+    // or dials 911 (1 police, 2 ambulance, 3 fire).
     void showForTest(const std::string& name);
+    void setSelfiePoseForTest(SelfiePose p) { m_camera.pose = p; }
+    void setFilterForTest(int f) { m_camera.filter = f; }
     void dialForTest911(int kind, const PhoneContext& ctx);
     // For checks and the dev menu: the next call happens now.
     void forceAmbientCall() { m_nextAmbient = 0.0f; }
@@ -229,6 +286,7 @@ private:
     void stepScreens(const PhoneInput& input, const PhoneContext& ctx, PhoneOutput& out);
     void stepAmbient(const PhoneContext& ctx, PhoneOutput& out);
     void stepBattery(const PhoneContext& ctx, float dt);
+    void stepCamera(const PhoneInput& input, PhoneOutput& out);
     void watchWorld(const PhoneContext& ctx);
     void dial(const Contact& c, const PhoneContext& ctx, PhoneOutput& out);
     void dial911(int kind, const PhoneContext& ctx, PhoneOutput& out);
@@ -263,6 +321,11 @@ private:
     int m_lastWanted = 0;
     float m_wantedSince = 0.0f;
     std::vector<QueuedText> m_queued;
+    CameraState m_camera;
+    std::vector<Photo> m_photos;
+    int m_viewed = 0;
+    bool m_confirmDelete = false;
+    uint32_t m_photosVersion = 1;
 };
 
 // Seconds a line takes to say (for pacing calls when there's no voice).
