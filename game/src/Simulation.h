@@ -35,6 +35,7 @@
 #include "weather/BodyCold.h"
 #include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
+#include "trees/Trample.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
@@ -440,8 +441,16 @@ public:
     // Winter S3: the tracks in the snow (for drawing, hunting and the checks).
     const weather::SnowTracks& snowTracks() const { return m_tracks; }
     weather::SnowTracks& snowTracks() { return m_tracks; }
+    // Trees T13: footprints and tyre ruts in mud and in sand.
+    const weather::SnowTracks& mudTracks() const { return m_mudTracks; }
+    const weather::SnowTracks& sandTracks() const { return m_sandTracks; }
+    // Trees T13: what is pressing the grass, crops and brush down near the player.
+    const trees::Trample& trample() const { return m_trample; }
+    trees::Trample& trample() { return m_trample; }
     // Lays a sample of every kind of track in the snow round `centre` (screenshots, the dev menu).
     void demoTracks(const glm::vec3& centre);
+    // Trees T13: the same scene pressed into mud or sand (whichever is there; mud if neither).
+    void demoGroundTracks(const glm::vec3& centre, bool sand);
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
@@ -603,6 +612,19 @@ private:
     std::unordered_set<uint32_t> m_trackBodies;         // people already printed lying in the snow
     bool m_playerPrinted = false;
     float m_trackPrune = 0.0f;
+    // Trees T13: prints and ruts in mud and sand, kept like the snow's (their
+    // own SnowTracks, drawn with mud and sand atlases). GroundTrackStep.cpp.
+    void stepGroundTracks();
+    weather::SnowTracks m_mudTracks, m_sandTracks;
+    trees::Trample m_trample;
+    std::unordered_map<uint32_t, float> m_softPhase;
+    std::unordered_map<uint32_t, float> m_softStride;
+    std::unordered_map<uint32_t, glm::vec3> m_softLast;
+    std::unordered_map<uint32_t, glm::vec3> m_softTyreAt; // where each wheel's ground was last looked at
+    std::unordered_map<uint32_t, int> m_softTyreOn;       // 0 none, 1 mud, 2 sand
+    std::unordered_set<uint32_t> m_softBodies;
+    bool m_softPlayerPrinted = false;
+    float m_softPrune = 0.0f;
     void stepFight(const SimInput& input, bool grab, bool afterPhysics);
     void applyFight(const fight::FightEvents& ev);
     std::unique_ptr<fight::FightSystem> m_fight;

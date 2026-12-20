@@ -7,7 +7,11 @@
 #include "World.h"
 #include "coast/CoastFeatures.h"
 #include "trees/Coast.h"
+#include "trees/CityGreen.h"
+#include "trees/CityPlants.h"
 #include "trees/CoastPlants.h"
+#include "trees/Fields.h"
+#include "trees/Meadows.h"
 #include "roads/RoadNetwork.h"
 #include "trees/TreeField.h"
 #include "trees/TreeSpots.h"
@@ -125,8 +129,10 @@ void groundCard(MeshBuilder& mb, glm::vec3 centre, float size, float yaw, float 
 glm::mat3 plantFrame(const PlantSpot& s)
 {
     const float follow = s.plant == Plant::Litter ? 1.0f
-                         : (s.plant == Plant::Fern || s.plant == Plant::Tuft || s.plant == Plant::DuneGrass || s.plant == Plant::Cordgrass) ? 0.5f
-                                                                                                                                          : 0.0f;
+                         : (s.plant == Plant::Fern || s.plant == Plant::Tuft || s.plant == Plant::DuneGrass || s.plant == Plant::Cordgrass ||
+                            s.plant == Plant::Bluestem || s.plant == Plant::Switchgrass || s.plant == Plant::Bulrush)
+                             ? 0.5f
+                             : 0.0f;
     const glm::vec3 up = glm::normalize(glm::vec3(-s.slope.x * follow, 1.0f, -s.slope.y * follow));
     const glm::vec3 x0(std::cos(s.yaw), 0.0f, -std::sin(s.yaw));
     const glm::vec3 x = glm::normalize(x0 - up * glm::dot(x0, up));
@@ -191,6 +197,10 @@ MeshData buildPlant(Plant plant, int variant, Season season, bool needleLitter)
         return d;
     }
     default:
+        if (int(plant) >= int(Plant::Bluestem) && plant != Plant::Count)
+            return buildMeadowPlant(MeadowPlant(int(plant) - int(Plant::Bluestem)), variant, season);
+        if (int(plant) >= int(Plant::Hedge) && plant != Plant::Count)
+            return buildCityPlant(CityPlant(int(plant) - int(Plant::Hedge)), variant, season);
         if (int(plant) >= int(Plant::DuneGrass) && plant != Plant::Count)
             return buildCoastPlant(CoastPlant(int(plant) - int(Plant::DuneGrass)), variant, season);
         break;
@@ -201,6 +211,12 @@ MeshData buildPlant(Plant plant, int variant, Season season, bool needleLitter)
 void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>& out)
 {
     out.clear();
+    if (b.kind == BlockKind::Urban || b.kind == BlockKind::Park || b.kind == BlockKind::Shore) {
+        std::vector<TreeSpot> trees;
+        wildTreeSpots(w, b, trees);
+        cityPlantSpots(w, b, trees, out);
+        return;
+    }
     if (b.kind != BlockKind::Rural)
         return;
     const wild::WildCountry& wild = wild::wildCountry(w);
@@ -216,6 +232,7 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
     const CoastGrid coastGrid = nearSaltCoast(w, mid) && w.island().heightAt(mid) < 90.0f ? CoastGrid(w, ground, hi) : CoastGrid();
     const bool coastal = coastGrid.any();
     const float area = (b.x1 - ground.x) * (b.z1 - ground.y) / ((b.x1 - b.x0) * (b.z1 - b.z0));
+    const Farmland& fields = farmland(w);
     auto fits = [&](glm::vec2 p, float& h, float keepClear) {
         if (p.x < ground.x + 0.3f || p.y < ground.y + 0.3f || p.x > b.x1 - 0.3f || p.y > b.z1 - 0.3f)
             return false;
@@ -224,6 +241,8 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
             return false;
         if (wild.trailDistance(p) < 1.6f || wild.nearPoi(p, 2.0f) || w.roads().onCorridor(p, 2.0f) || w.coast().clearing(p))
             return false;
+        if (fields.fieldAt(p).valid())
+            return false; // ploughed ground: the crops grow there (trees/Crops.h)
         if (coastal) { // sand, dunes, marsh and mangroves get the coast's own plants (coastPlantSpots)
             const CoastZone z = coastGrid.at(p).zone;
             if (z == CoastZone::Beach || z == CoastZone::Foredune || z == CoastZone::Marsh || z == CoastZone::KeyFringe ||
@@ -300,10 +319,126 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
         if (spot(p, h, 0.3f))
             add(Plant::Litter, p, h, rng.range(0.8f, 1.6f));
     for (int i = 0; i < tufts; ++i)
-        if (spot(p, h, 0.3f))
+        if (spot(p, h, 0.3f) && !(cover < 0.4f && rng.unit() < prairieAt(w, p))) // the prairie's own grasses there
             add(Plant::Tuft, p, h, rng.range(0.8f, 1.3f));
     if (coastal)
         coastPlantSpots(w, b, coastGrid, ground, trees, out);
+    meadowPlantSpots(w, b, ground, trees, out);
+}
+
+void meadowPlantSpots(const World& w, const BlockPlan& b, glm::vec2 lo, const std::vector<TreeSpot>& trees, std::vector<PlantSpot>& out)
+{
+    const Island& isl = w.island();
+    const glm::vec2 hi{b.x1, b.z1};
+    // Is there any prairie or marsh to look for? (Most blocks: no, and quickly.)
+    bool prairie = false, wet = false;
+    float lowest = 1e9f;
+    for (int k = 0; k < 9; ++k) {
+        const glm::vec2 q = glm::mix(lo, hi, glm::vec2(0.1f + 0.4f * float(k % 3), 0.1f + 0.4f * float(k / 3)));
+        prairie = prairie || prairieAt(w, q) > 0.0f;
+        lowest = std::min(lowest, isl.heightAt(q));
+    }
+    wet = lowest < kWaterLevel + 3.0f;
+    const glm::vec2 mid = (lo + hi) * 0.5f;
+    for (const Island::Tarn& t : isl.tarns())
+        wet = wet || glm::distance(mid, t.centre) < t.radius + 90.0f;
+    if (!prairie && !wet)
+        return;
+    const wild::WildCountry& wild = wild::wildCountry(w);
+    const Farmland& fields = farmland(w);
+    const bool coastal = nearSaltCoast(w, mid);
+    Random rng(hashOf(b.seed, 98));
+    auto add = [&](Plant plant, glm::vec2 p, float h, float scale) {
+        PlantSpot s;
+        s.plant = plant;
+        s.base = {p.x, h - 0.03f, p.y};
+        s.variant = uint8_t(rng.next() % uint32_t(kPlantVariants));
+        s.yaw = rng.range(0.0f, kTau);
+        s.scale = scale;
+        if (plant != Plant::WaterLily) {
+            const float e = 0.75f;
+            s.slope = {(groundAt(w, p + glm::vec2(e, 0)) - groundAt(w, p - glm::vec2(e, 0))) / (2.0f * e),
+                       (groundAt(w, p + glm::vec2(0, e)) - groundAt(w, p - glm::vec2(0, e))) / (2.0f * e)};
+        }
+        out.push_back(s);
+    };
+    // A try every ~4 m2: the prairie's grass patches are two metres across.
+    const int tries = int((hi.x - lo.x) * (hi.y - lo.y) / 4.0f);
+    for (int k = 0; k < tries; ++k) {
+        const glm::vec2 p{rng.range(lo.x + 0.4f, hi.x - 0.4f), rng.range(lo.y + 0.4f, hi.y - 0.4f)};
+        const float roll = rng.unit();
+        if (w.roads().onCorridor(p, 2.0f) || w.coast().clearing(p) || wild.trailDistance(p) < 1.5f || wild.nearPoi(p, 2.0f))
+            continue;
+        const float h = groundAt(w, p);
+        Plant plant = Plant::Count;
+        float scale = 1.0f, gap = 0.6f, base = h;
+        if (fields.fieldAt(p).valid())
+            continue; // ploughed ground (a field drained by its tiles)
+        const WetHere wt = wet ? wetAt(w, p, h) : WetHere{};
+        if (wt.water) {
+            if (wt.marsh > 0.0f && roll < wt.marsh * 0.85f)
+                plant = wt.depth < 0.35f && rng.chance(0.3f) ? Plant::Bulrush : Plant::Cattail, scale = rng.range(0.85f, 1.2f);
+            else if (wt.still && wt.depth > 0.35f && wt.depth < 2.2f && roll < 0.3f)
+                plant = Plant::WaterLily, base = wt.level + 0.05f, scale = rng.range(0.8f, 1.3f);
+        } else if (wt.marsh > 0.02f && roll < wt.marsh) {
+            const float pick = rng.unit();
+            // Cattails in the wettest ground, sedge tussocks and bulrush toward the dry edge.
+            plant = pick < 0.35f + 0.5f * wt.marsh ? Plant::Cattail : Plant::Bulrush;
+            scale = rng.range(0.85f, 1.2f);
+        } else if (prairie && h > 0.9f) {
+            const float pr = prairieAt(w, p);
+            if (roll < pr * 0.92f) {
+                if (coastal) {
+                    const CoastZone z = coastAt(w, p, h, false).zone;
+                    if (z != CoastZone::None)
+                        continue; // the coast's own plants
+                }
+                const float pick = rng.unit();
+                plant = pick < 0.09f ? Plant::Forb : pick < 0.62f ? Plant::Bluestem : Plant::Switchgrass;
+                scale = plant == Plant::Forb ? rng.range(0.8f, 1.2f) : rng.range(0.85f, 1.15f);
+                gap = 0.9f;
+            }
+        }
+        if (plant == Plant::Count)
+            continue;
+        if (glm::length(isl.slopeAt(p)) > 0.7f)
+            continue;
+        bool blocked = false;
+        for (const TreeSpot& t : trees)
+            if (std::abs(t.base.x - p.x) < 2.0f && std::abs(t.base.z - p.y) < 2.0f &&
+                glm::length(glm::vec2(t.base.x, t.base.z) - p) < t.trunkRadius + gap) {
+                blocked = true;
+                break;
+            }
+        if (!blocked) {
+            add(plant, p, base, scale);
+            if (plant == Plant::WaterLily)
+                out.back().base.y = base;
+            else if (plant == Plant::Cattail) {
+                // Cattails spread by their roots into thick stands.
+                for (int n = rng.range(1, 4); n > 0; --n) {
+                    const glm::vec2 q = p + glm::vec2(rng.range(-1.6f, 1.6f), rng.range(-1.6f, 1.6f));
+                    if (q.x < lo.x || q.y < lo.y || q.x > hi.x || q.y > hi.y || w.roads().onCorridor(q, 2.0f) || wild.trailDistance(q) < 1.5f)
+                        continue;
+                    const float hq = groundAt(w, q);
+                    const WetHere wq = wetAt(w, q, hq);
+                    if (wq.marsh > 0.05f && wq.depth < 0.8f)
+                        add(Plant::Cattail, q, hq, rng.range(0.85f, 1.2f));
+                }
+            } else if (plant == Plant::Forb) {
+                // Forbs flower in a drift of their own kind.
+                const uint8_t v = out.back().variant;
+                for (int n = rng.range(0, 3); n > 0; --n) {
+                    const glm::vec2 q = p + glm::vec2(rng.range(-2.0f, 2.0f), rng.range(-2.0f, 2.0f));
+                    if (q.x < lo.x || q.y < lo.y || q.x > hi.x || q.y > hi.y || w.roads().onCorridor(q, 2.0f) || fields.fieldAt(q).valid() ||
+                        wild.trailDistance(q) < 1.5f || w.coast().clearing(q))
+                        continue;
+                    add(Plant::Forb, q, groundAt(w, q), rng.range(0.75f, 1.15f));
+                    out.back().variant = v;
+                }
+            }
+        }
+    }
 }
 
 void coastPlantSpots(const World& w, const BlockPlan& b, const CoastGrid& grid, glm::vec2 lo, const std::vector<TreeSpot>& trees,
@@ -498,18 +633,28 @@ void UndergrowthField::draw(const glm::vec3& view, std::vector<redline::MeshInst
         const glm::vec2 c = (b.lo + b.hi) * 0.5f;
         const glm::vec3 wind = localWindAt({c.x, b.spots.front().base.y + 1.0f, c.y}, time, forcedWind);
         const glm::vec4 params(wind.x, wind.z, wind.y, 1024.0f);
+        // Clipped hedges and tight shrubs barely stir; ivy is fixed to its wall.
+        const glm::vec4 stiff(wind.x * 0.25f, wind.z * 0.25f, wind.y * 0.25f, 1024.0f);
+        const glm::vec4 still(wind.x * 0.04f, wind.z * 0.04f, wind.y * 0.04f, 1024.0f);
         for (const PlantSpot& s : b.spots) {
             const float d = glm::length(glm::vec2(s.base.x, s.base.z) - v);
-            // Small things go first: litter and tufts by 60 m, the rest by kRange.
-            const float range = s.plant == Plant::Litter || s.plant == Plant::Tuft ? 60.0f
-                                : s.plant == Plant::DuneGrass || s.plant == Plant::Cordgrass ? 80.0f
-                                                                                             : kRange;
+            // Small things go first: litter, tufts and crack weeds by 45-60 m, the rest by kRange.
+            const float range = s.plant == Plant::CrackWeed                                       ? 45.0f
+                                : s.plant == Plant::Litter || s.plant == Plant::Tuft             ? 60.0f
+                                : s.plant == Plant::Flowers || s.plant == Plant::Perennial       ? 70.0f
+                                : s.plant == Plant::DuneGrass || s.plant == Plant::Cordgrass     ? 80.0f
+                                : s.plant == Plant::Forb || s.plant == Plant::WaterLily          ? 65.0f
+                                : s.plant == Plant::Bluestem || s.plant == Plant::Switchgrass    ? 85.0f
+                                                                                                 : kRange;
             if (d > range)
                 continue;
             const redline::Mesh* m = mesh(s);
             if (!m)
                 continue;
-            redline::MeshInstance mi{m, plantFrame(s), s.base, params};
+            const glm::vec4& sway = s.plant == Plant::Ivy || s.plant == Plant::WaterLily        ? still
+                                    : s.plant == Plant::Hedge || s.plant == Plant::Foundation ? stiff
+                                                                                              : params;
+            redline::MeshInstance mi{m, plantFrame(s), s.base, sway};
             const float band = std::min(kFadeBand, range * 0.4f);
             if (d > range - band)
                 mi.fade = -std::clamp((d - (range - band)) / band, 0.0f, 0.999f); // thinning out

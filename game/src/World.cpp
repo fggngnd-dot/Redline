@@ -950,6 +950,21 @@ BlockPlan World::planBlock(int bx, int bz) const
                     lot.lowRise = mainStreet;
                 }
             }
+            // Here and there a plot stands empty: the building long gone, the
+            // lot fenced or not and gone back to weeds (Shy Town's older
+            // neighbourhoods and its rail-side industry most of all).
+            if (lot.shop == ShopKind::None && !lot.house && b.coastTown == CoastTown::None && b.density < 0.75f) {
+                const float empty = b.district < 0 ? 0.03f
+                                    : b.style == DistrictKind::Neighbour ? 0.06f
+                                    : b.style == DistrictKind::Industrial ? 0.05f
+                                    : b.style == DistrictKind::Midrise ? 0.015f
+                                                                       : 0.0f;
+                Random vacancy(hashOf(lot.seed, 0x7AC4));
+                if (vacancy.chance(empty)) {
+                    b.vacant.push_back(lot);
+                    continue;
+                }
+            }
             b.lots.push_back(lot);
         }
     return b;

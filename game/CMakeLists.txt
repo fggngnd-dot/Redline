@@ -115,6 +115,7 @@ add_library(RedlineGame STATIC
     src/Signs.cpp
     src/Signs.h
     src/Simulation.cpp
+    src/GroundTrackStep.cpp
     src/ExcavatorRide.cpp
     src/Simulation.h
     src/Streets.cpp
@@ -125,6 +126,8 @@ add_library(RedlineGame STATIC
     src/Foliage.cpp
     src/Grass.cpp
     src/trees/Impostors.cpp
+    src/trees/Trample.cpp
+    src/trees/Trample.h
     src/trees/Impostors.h
     src/trees/Species.cpp
     src/trees/Species.h
@@ -132,6 +135,13 @@ add_library(RedlineGame STATIC
     src/trees/Rocks.cpp
     src/trees/Coast.cpp
     src/trees/CoastPlants.cpp
+    src/trees/PlantKit.cpp
+    src/trees/CityGreen.cpp
+    src/trees/CityPlants.cpp
+    src/trees/Fields.cpp
+    src/trees/Crops.cpp
+    src/trees/CardKit.cpp
+    src/trees/Meadows.cpp
     src/trees/Rocks.h
     src/trees/Undergrowth.cpp
     src/trees/Undergrowth.h

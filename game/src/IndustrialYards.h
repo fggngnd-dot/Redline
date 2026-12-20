@@ -19,4 +19,9 @@ bool isYardLot(const BlockPlan& block, const Lot& lot);
 // only the solid parts, simply.
 void industrialYard(redline::MeshBuilder& mb, const BlockPlan& block, const Lot& lot, float baseY, bool far, bool forCollision);
 
+// One run of the yards' chain-link fence from a to b (on the ground), with
+// a gap (an opening) from gapFrom to gapTo metres along it.
+void chainLinkFence(redline::MeshBuilder& mb, glm::vec3 a, glm::vec3 b, float gapFrom, float gapTo, bool barbed, uint64_t seed,
+                    bool far, bool forCollision);
+
 } // namespace sandbox

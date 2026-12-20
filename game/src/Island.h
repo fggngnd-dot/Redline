@@ -111,6 +111,10 @@ public:
 
     // The height grid's spacing (metres).
     static constexpr float kCell = 8.0f;
+    // Grid points with an erosion channel cut over half a metre deep (carveGullies).
+    size_t gullyCells() const { return m_gullyCells; }
+    // How deep the erosion cut the ground here (m, 0 off the channels).
+    float gullyDepth(glm::vec2 p) const;
     glm::vec2 origin() const { return m_origin; }
     float size() const { return m_size; }
 
@@ -123,6 +127,8 @@ public:
     float computeHeight(glm::vec2 p) const;
 
 private:
+    size_t m_gullyCells = 0;
+    std::vector<uint8_t> m_gully; // carveGullies' cut per grid point, in 2.5 cm steps
     float coastDistance(glm::vec2 p) const; // positive inside the island's outline (islands too)
     struct IsleField {
         int index = -1;
@@ -152,6 +158,7 @@ private:
     float baseHeight(glm::vec2 p) const;
     float saltMarshWeight(const IsleField& isle, bool oceanSide, float ocean, float flat) const;    // the land before lakes and streams are cut
     float carveTarns(glm::vec2 p, float h) const;
+    void carveGullies(); // erosion: rills and gullies down the slopes where the runoff gathers (trees T12)
     float carveStreams(glm::vec2 p, float h) const;
     void placeTarns();
     void runStreams();

@@ -416,7 +416,9 @@ vec3 treeBend(vec3 worldPos, vec3 origin, vec4 params, float time)
     gust *= (1.0 + 1.5 * treeGust(params)) * (1.0 - 0.35 * load);
     float phase = fract(dot(origin.xz, vec2(0.137, 0.071))) * 6.2832;
     float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
-    float h = max(rel.y, 0.0) * 0.1;
+    // Flag 32768: a crop row (trees/Crops.h): stalks a few metres tall bend
+    // like a tree's top does, so its height counts for more.
+    float h = max(rel.y, 0.0) * ((drawFlags(params) & 32768) != 0 ? 0.42 : 0.1);
     float lean = (0.012 * s + 0.0022 * s * s) * gust * swing * h * h; // metres; 10 m up in a 10 m/s wind: ~0.3 m
     vec3 bent = rel + vec3(dir.x, 0.0, dir.y) * min(lean, len * 0.35);
     float reach = length(rel.xz);
@@ -446,6 +448,49 @@ vec3 windSway(vec3 worldPos, int material, float layer, vec2 uv, float time, vec
     off += vec3(sin(time * 7.3 + ph * 3.1), 0.5 * sin(time * 6.1 + ph * 2.3), cos(time * 8.1 + ph * 2.7)) *
            ((grass ? 0.008 : 0.02) * min(s / 6.0, 1.5));
     return worldPos + off * bend;
+}
+
+// Trees T13: grass, crops and brush pushed aside and pressed down by what is
+// on them (Environment::pushers from the game's trees/Trample: xyz the contact
+// with the ground, w radius m + 16 x strength in 64ths). Grass cards bend by
+// their tips (v), plants by their height over their own foot; only stems
+// within a couple of metres above the contact (not the trees' crowns).
+uniform vec4 uPushers[64]; // two rows each: (start, radius + 16 x strength), (end, 0)
+uniform vec4 uPusherInfo;
+vec3 trample(vec3 worldPos, vec3 origin, int material, float layer, vec2 uv)
+{
+    int n = int(uPusherInfo.x + 0.5);
+    if (n == 0 || material != 18)
+        return worldPos;
+    bool grass = abs(layer - uWind.w) < 0.5;
+    float tip = clamp(1.0 - fract(uv.y * 2.0) * 1.1, 0.0, 1.0); // grass cards: 1 at the tips, 0 at the roots
+    if (grass && tip <= 0.0)
+        return worldPos;
+    vec3 off = vec3(0.0);
+    for (int i = 0; i < 32; ++i) {
+        if (i >= n)
+            break;
+        vec4 q = uPushers[i * 2];
+        vec3 b = uPushers[i * 2 + 1].xyz;
+        float r = mod(q.w, 16.0);
+        // The nearest point of the pressed stretch.
+        vec2 ab = b.xz - q.xz;
+        float t = dot(ab, ab) > 1e-6 ? clamp(dot(worldPos.xz - q.xz, ab) / dot(ab, ab), 0.0, 1.0) : 0.0;
+        vec3 c = mix(q.xyz, b, t);
+        vec2 d = worldPos.xz - c.xz;
+        float dist = length(d);
+        float above = worldPos.y - c.y;
+        if (dist > r * 1.8 || above < -0.6 || above > 2.6)
+            continue;
+        // How much of the stem's length is below this point (plants: by height; grass: by v).
+        float up = grass ? tip : clamp(above / 1.2, 0.0, 1.0);
+        float k = (1.0 - smoothstep(r * 0.3, r * 1.8, dist)) * floor(q.w / 16.0) / 63.0 * up;
+        vec2 dir = dist > 1e-3 ? d / dist : vec2(0.0, 1.0);
+        off.xz += dir * (k * min(r, 1.0) * 0.5);
+        // Laid over and pressed down toward the ground (to a fifth of its height), never through it.
+        off.y = min(off.y, -k * 0.8 * clamp(above + 0.02, 0.0, 2.6));
+    }
+    return worldPos + off;
 }
 
 // Rain sheets: a downpour comes in curtains of heavier and lighter rain that
@@ -681,6 +726,7 @@ void main()
     }
     worldPos = treeBend(worldPos, instOrigin, aInstParams, uTime);
     worldPos = windSway(worldPos, int(aMaterial + 0.5), aLayer, aUV, uTime, localWind(aInstParams));
+    worldPos = trample(worldPos, instOrigin, int(aMaterial + 0.5), aLayer, aUV);
     if (int(aMaterial + 0.5) == 16 && (int(max(aInstParams.w, 0.0) + 0.5) & 512) != 0) {
         // The wave patch round the camera (params.w flag 512): the lake's surface moves,
         // calming to the flat far water at its edge.
@@ -1350,6 +1396,11 @@ void main()
         float b = (float(bayer[q.y * 4 + q.x]) + 0.5) / 16.0;
         if (vFade > 0.0 ? b >= vFade : b < -vFade) discard;
     }
+    // A far crop sheet (flag 16384, trees/Crops.h) gives way to the real plants
+    // near the camera: gone inside params.x metres, thinning in over params.y.
+    if ((int(max(vDrawParams.w, 0.0) + 0.5) & 16384) != 0 &&
+        hash12(floor(gl_FragCoord.xy) + vec2(17.0, 3.0)) > smoothstep(vDrawParams.x - vDrawParams.y, vDrawParams.x, length((uCameraPos - P).xz)))
+        discard;
     bool grassDraw = (int(max(vDrawParams.w, 0.0) + 0.5) & 128) != 0;
     // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
     if (grassDraw &&
@@ -1371,6 +1422,17 @@ void main()
     }
 
     vec3 albedo = vAlbedo;
+    // A far crop sheet's rows (params.z: row spacing, + rows along X, - along Z)
+    // and the leafy unevenness of a canopy, fading out before the stripes alias.
+    if ((int(max(vDrawParams.w, 0.0) + 0.5) & 16384) != 0 && abs(vDrawParams.z) > 0.01) {
+        float across = vDrawParams.z > 0.0 ? P.z : P.x;
+        float sp = abs(vDrawParams.z);
+        float fw = fwidth(across) / sp;
+        float rows = 0.5 + 0.5 * cos(across / sp * 6.2832);
+        albedo *= mix(0.72 + 0.4 * rows, 1.0, smoothstep(0.25, 0.6, fw));
+        albedo *= 0.8 + 0.35 * valueNoise(P.xz * 1.7) * (1.0 - smoothstep(0.3, 1.5, fwidth(P.x)));
+        albedo *= 0.9 + 0.2 * valueNoise(P.xz * 0.12);
+    }
     float roughness = 0.75;
     float metal = 0.0;
     float f0s = 0.04;
@@ -1656,7 +1718,8 @@ void main()
         float lush = clamp(vRawColor.g, 0.0, 1.0);
         float floorW = clamp(vRawColor.b, 0.0, 1.0);
         int layerPair = int(vUV.x + 0.5);
-        int rockL = layerPair - (layerPair / 256) * 256, sandL = layerPair / 256;
+        int rockL = layerPair - (layerPair / 256) * 256, sandL = (layerPair / 256) - (layerPair / 65536) * 256;
+        int soilL = layerPair / 65536; // ploughed fields' soil (trees/Fields.h)
         vec2 guv = P.xz;
         vec2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
         vec3 gA = vec3(0.16, 0.24, 0.08), rA = vec3(0.30, 0.29, 0.27), sA = vec3(0.62, 0.55, 0.42);
@@ -1702,6 +1765,50 @@ void main()
             gA = mix(gA, litter, fw);
             gM.g = mix(gM.g, 0.95, fw);
         }
+        // A ploughed field (trees/Fields.h): colour.b below zero, -1 with the
+        // rows along X, -2 along Z. Turned soil, its tracks along the rows,
+        // patchy with damp and dry, darker and shinier after rain.
+        float soilW = clamp(-vRawColor.b, 0.0, 1.0);
+        if (soilW > 0.0) {
+            bool rowsZ = vRawColor.b < -1.5;
+            vec2 suv = rowsZ ? P.zx : P.xz;
+            vec3 soA = vec3(0.13, 0.095, 0.07), soM = vec3(1.0, 0.9, 0.0);
+            vec2 soN = vec2(0.0);
+            if (uTexturesLoaded != 0 && soilL > 0) {
+                sampleSet(soilL, suv, soA, soN, soM);
+                soN = rowsZ ? soN.yx : soN;
+            }
+            soA *= (0.8 + 0.4 * valueNoise(P.xz * 0.018)) * (0.9 + 0.2 * valueNoise(P.xz * 0.13));
+            soA *= mix(1.0, 0.55, uWetness);
+            gA = mix(gA, soA, soilW);
+            gN = mix(gN, soN, soilW);
+            gM = mix(gM, vec3(soM.r, mix(soM.g, 0.35, uWetness), soM.b), soilW);
+        }
+        // Bare ground and mud after rain (trees T12): flat, low patches where
+        // the grass has worn away (Grass.cpp thins its blades over the same
+        // noise, GroundMeshes.h bareGroundAt) show dry dirt, going to dark
+        // mud as the ground soaks (the weather's wetness) and spreading out
+        // into the sward round them, water standing in the lowest. The soil
+        // slot holds the mud's layer off the fields.
+        float mudW = 0.0, hollow = 0.0;
+        if (soilW <= 0.0) {
+            hollow = valueNoise(P.xz * 0.045) * 0.55 + valueNoise(P.xz * 0.27) * 0.3 + valueNoise(P.xz * 1.9) * 0.15;
+            float flatGround = smoothstep(0.92, 0.99, N.y) * (1.0 - floorW) * (1.0 - sandW);
+            float bare = smoothstep(0.66, 0.72, hollow);
+            float soaked = smoothstep(0.62 - 0.1 * uWetness, 0.7 - 0.1 * uWetness, hollow) * smoothstep(0.05, 0.5, uWetness);
+            mudW = max(bare, soaked) * flatGround;
+            if (mudW > 0.0) {
+                vec3 muA = vec3(0.1, 0.08, 0.06), muM = vec3(1.0, 0.5, 0.0);
+                vec2 muN = vec2(0.0, 0.0);
+                if (uTexturesLoaded != 0 && soilL > 0)
+                    sampleSet(soilL, P.xz, muA, muN, muM);
+                // Dry it's a paler, dusty brown; wet, dark and slick.
+                muA *= mix(1.35, 0.62, uWetness);
+                gA = mix(gA, muA, mudW);
+                gN = mix(gN, muN, mudW);
+                gM = mix(gM, vec3(muM.r, mix(min(muM.g + 0.15, 1.0), 0.22, uWetness), muM.b), mudW);
+            }
+        }
         // Rocky ground is mottled by lichen and weather at a scale the photo can't hold,
         // a far bigger repeat of the rock hides its tiling on the mountainsides,
         // and steep faces show their bedding as faint level bands.
@@ -1731,6 +1838,14 @@ void main()
         roughness = clamp(arm.g, 0.3, 1.0);
         vec3 tn = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
         N = perturbNormal(N, P, guv, tn);
+        // Water standing in the deepest of the mud.
+        float pool = mudW * smoothstep(0.76, 0.8, hollow + 0.05 * uWetness) * uWetness * (1.0 - wS) * (1.0 - wR);
+        if (pool > 0.0) {
+            mirror = max(mirror, pool * 0.85);
+            roughness = mix(roughness, 0.03, pool);
+            albedo *= 1.0 - 0.45 * pool;
+            N = normalize(mix(N, vec3(0, 1, 0), pool));
+        }
         float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
         albedo = mix(albedo, vec3(0.86, 0.88, 0.92), snow);
         roughness = mix(roughness, 0.5, snow);
@@ -1756,10 +1871,17 @@ void main()
             rM = mX * bw.x + mY * bw.y + mZ * bw.z;
             rN = topFace ? nY : (abs(N.x) > abs(N.z) ? nX : nZ);
         }
-        rA *= 0.8 + 0.4 * valueNoise(P.xz * 0.35 + vec2(P.y * 0.5));
-        float lichen = smoothstep(0.64, 0.72, valueNoise(P.xz * 2.7 + vec2(P.y * 1.9, -P.y * 1.3)));
+        // Mottling, lichen and moss patches projected like the texture, from all
+        // three directions: noise of P.xz shifted by P.y smears into long
+        // diagonal streaks down a steep face.
+        vec2 mottleW = vec2(0.0);
+        mottleW.x = valueNoise(P.zy * 0.35) * bw.x + valueNoise(P.xz * 0.35) * bw.y + valueNoise(P.xy * 0.35 + vec2(17.0, 5.0)) * bw.z;
+        mottleW.y = valueNoise(P.zy * 2.7 + vec2(3.1, 8.2)) * bw.x + valueNoise(P.xz * 2.7) * bw.y + valueNoise(P.xy * 2.7 + vec2(11.0, 2.4)) * bw.z;
+        rA *= 0.8 + 0.4 * mottleW.x;
+        float lichen = smoothstep(0.64, 0.72, mottleW.y);
         rA = mix(rA, vec3(0.46, 0.45, 0.36), lichen * 0.55);
-        float moss = smoothstep(0.35, 0.8, N.y + (valueNoise(P.xz * 0.9 + vec2(P.y)) - 0.5) * 0.6) * clamp(vDrawParams.x, 0.0, 1.0);
+        float mossN = valueNoise(P.zy * 0.9 + vec2(5.0, 1.0)) * bw.x + valueNoise(P.xz * 0.9) * bw.y + valueNoise(P.xy * 0.9 + vec2(2.0, 9.0)) * bw.z;
+        float moss = smoothstep(0.35, 0.8, N.y + (mossN - 0.5) * 0.6) * clamp(vDrawParams.x, 0.0, 1.0);
         vec3 mossA = mix(vec3(0.05, 0.075, 0.025), vec3(0.1, 0.12, 0.04), valueNoise(P.xz * 3.1));
         albedo = vAlbedo * mix(rA, mossA, moss);
         texAO = mix(1.0, rM.r, 0.85);
@@ -2370,6 +2492,7 @@ void main()
     vec3 instOrigin = vec3(aInst0.w, aInst1.w, aInst2.w);
     vec3 worldPos = treeBend(rotation * position + instOrigin, instOrigin, aInstParams, uTime);
     worldPos = windSway(worldPos, m, aLayer, aUV, uTime, localWind(aInstParams));
+    worldPos = trample(worldPos, instOrigin, m, aLayer, aUV);
     gl_Position = uLightViewProj * vec4(worldPos, 1.0);
     if (m == 22 || m == 23)
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // decals and rain cast no shadow

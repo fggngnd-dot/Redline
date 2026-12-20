@@ -23,8 +23,15 @@
 #include "World.h"
 #include "roads/RoadNetwork.h"
 #include "trees/TreeField.h"
+#include "trees/CityGreen.h"
+#include "WorldMeshes.h"
 #include "trees/Impostors.h"
 #include "trees/Rocks.h"
+#include "trees/Fields.h"
+#include "trees/Meadows.h"
+#include "trees/Crops.h"
+#include "Grass.h"
+#include "Random.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
@@ -227,6 +234,12 @@ int main()
                         most = std::max(most, c);
                     }
             std::printf("  look %d: cells covered %.0f%% .. %.0f%%\n", impostorLook(season), least * 100.0, most * 100.0);
+            for (int k = 0; k < kSpecies; ++k)
+                for (int v = 0; v < kVariants; ++v)
+                    for (int view = 0; view < kImpostorViews; ++view)
+                        if (impostorCoverage(atlas, season, Species(k), v, view) <= 0.03f)
+                            std::printf("    thin picture: %s variant %d view %d (%.3f)\n", speciesName(Species(k)), v, view,
+                                        double(impostorCoverage(atlas, season, Species(k), v, view)));
             check(least > 0.03f, "every tree's picture has a tree in it (least covered share)", least);
             check(most < 0.9f, "and none is a solid block (most covered share)", most);
         }
@@ -281,6 +294,8 @@ int main()
         check(inward < faces / 50, "rock faces point outward (inward share)", faces ? double(inward) / double(faces) : 1.0);
 
         // Placement.
+        size_t shelves = 0, barStones = 0, gullyStones = 0;
+        glm::vec3 shelfAt(0.0f), barAt(0.0f), gullyAt(0.0f);
         size_t rockBlocks = 0, rocksTotal = 0, crags = 0, badRoad = 0, badTrunk = 0, differ = 0, bestCrags = 0;
         glm::vec2 cragAt(0.0f);
         double rockMs = 0.0;
@@ -289,7 +304,7 @@ int main()
         for (int bz = 1; bz < side; bz += 3)
             for (int bx = 1; bx < side; bx += 3) {
                 const BlockPlan plan = world.planBlock(bx, bz);
-                if (plan.kind != BlockKind::Rural)
+                if (plan.kind != BlockKind::Rural && plan.kind != BlockKind::River)
                     continue;
                 const auto t0 = std::chrono::steady_clock::now();
                 wildRockSpots(world, plan, ra);
@@ -304,6 +319,36 @@ int main()
                     ++rocksTotal;
                     if (r.kind == RockKind::Crag)
                         ++crags, ++here;
+                    if (r.kind == RockKind::Shelf && (shelves++ == 0 || r.size > 10.0f)) {
+                        shelfAt = r.base;
+                        if (std::getenv("SHELF_DEBUG")) {
+                            // A camera with a clear look at it: off to one side and down the slope, no trunk in the way.
+                            const glm::vec2 down(std::sin(r.yaw), -std::cos(r.yaw)), side(-down.y, down.x);
+                            for (float sgn : {1.0f, -1.0f}) {
+                                const glm::vec2 c = p + side * (sgn * r.size * 1.6f) + down * (r.size * 1.4f);
+                                const float cy = groundAt(world, c) + 1.8f;
+                                bool clear = cy < r.base.y + 6.0f;
+                                for (const TreeSpot& t : ts) {
+                                    const glm::vec2 tp(t.base.x, t.base.z), ab = p - c;
+                                    const float u = std::clamp(glm::dot(tp - c, ab) / glm::dot(ab, ab), 0.0f, 1.0f);
+                                    clear = clear && glm::length(c + ab * u - tp) > 3.5f;
+                                }
+                                if (!clear)
+                                    continue;
+                                const glm::vec3 look = r.base + glm::vec3(0, r.size * 0.05f, 0) - glm::vec3(c.x, cy, c.y);
+                                std::printf("  shelf %.0f %.1f %.0f size %.1f: --camera %.0f %.1f %.0f %.0f %.0f\n", r.base.x, r.base.y, r.base.z, r.size, c.x, cy, c.y,
+                                            glm::degrees(std::atan2(look.x, -look.z)), glm::degrees(std::atan2(look.y, glm::length(glm::vec2(look.x, look.z)))));
+                                break;
+                            }
+                        }
+                    }
+                    if (r.kind == RockKind::Scree || r.kind == RockKind::Boulder) {
+                        const RiverInfo rv = world.island().river(p);
+                        if (!rv.walled && rv.distance < rv.halfWidth + 7.5f && r.base.y < kWaterLevel + 1.5f && barStones++ == 40)
+                            barAt = r.base;
+                        if (world.island().gullyDepth(p) > 0.9f && gullyStones++ == 40)
+                            gullyAt = r.base;
+                    }
                     badRoad += world.roads().onCorridor(p, 1.0f);
                     for (const TreeSpot& t : ts)
                         badTrunk += r.kind != RockKind::Scree && glm::length(glm::vec2(t.base.x, t.base.z) - p) < t.trunkRadius + 0.05f;
@@ -317,6 +362,11 @@ int main()
                     crags, rockMs / double(std::max<size_t>(rockBlocks, 1)), bestCrags, cragAt.x, cragAt.y, groundAt(world, cragAt));
         check(rocksTotal > 2000, "the countryside has rocks", double(rocksTotal));
         check(crags > 200, "the mountains have crags", double(crags));
+        std::printf("  %zu rock shelters (one at %.0f %.0f %.0f), %zu stones on river bars (%.0f %.0f %.0f), %zu down gully floors (%.0f %.0f %.0f)\n", shelves,
+                    shelfAt.x, shelfAt.y, shelfAt.z, barStones, barAt.x, barAt.y, barAt.z, gullyStones, gullyAt.x, gullyAt.y, gullyAt.z);
+        check(shelves > 20, "rock shelters jut out of the cliff bands", double(shelves));
+        check(barStones > 100, "gravel and cobbles on the rivers' low banks", double(barStones));
+        check(gullyStones > 100, "stones washed down the gullies", double(gullyStones));
         check(differ == 0, "every block's rocks come out the same each time", double(differ));
         check(badRoad == 0, "no rock on a road corridor", double(badRoad));
         check(badTrunk == 0, "no rock through a tree trunk", double(badTrunk));
@@ -406,7 +456,11 @@ int main()
                         buttonwood += t.species == Species::Buttonwood;
                         pines += t.species == Species::PitchPine;
                         cedars += t.species == Species::SaltCedar;
-                        onSand += c.zone == CoastZone::Beach || c.zone == CoastZone::Foredune || c.zone == CoastZone::Marsh;
+                        const bool sand = c.zone == CoastZone::Beach || c.zone == CoastZone::Foredune || c.zone == CoastZone::Marsh;
+                        onSand += sand;
+                        if (sand && std::getenv("COAST_DEBUG"))
+                            std::printf("  on the sand: %s at %.0f %.1f %.0f (block kind %d, town %d, index %d)\n", speciesName(t.species), t.base.x,
+                                        t.base.y, t.base.z, int(plan.kind), int(plan.coastTown), t.index);
                         if (isSaltPruned(t.species) && c.zone != CoastZone::None) {
                             ++pruned;
                             const glm::vec2 crown(std::cos(t.yaw), -std::sin(t.yaw)); // library +x in the world
@@ -487,7 +541,7 @@ int main()
         check(counts[int(Plant::SeaGrape)] > 20, "sea grape on the keys", double(counts[int(Plant::SeaGrape)]));
         check(inlandOnSand == 0, "no ferns, forest shrubs or leaf litter on the sand or in the marsh", double(inlandOnSand));
         check(grassOff == 0 && cordOff == 0, "beachgrass on the dunes, cordgrass only in the marsh", double(grassOff + cordOff));
-        for (int k = int(Plant::DuneGrass); k < kPlants; ++k)
+        for (int k = int(Plant::DuneGrass); k < int(Plant::Hedge); ++k)
             for (Season se : {Season::Spring, Season::Summer, Season::PeakFall, Season::Winter}) {
                 const redline::MeshData d = buildPlant(Plant(k), 0, se);
                 if (d.indices.empty() || d.vertices.size() > 12000)
@@ -709,6 +763,505 @@ int main()
         check(late < peak * 0.05f, "and settles within 3 s (share of the first swing)", peak > 0.0f ? late / peak : 1.0);
         check(glm::length(shakeWind(dir, 8.0f, 4.5f)) == 0.0f, "and is still after 4 s", 0.0);
         check(glm::length(shakeWind(dir, 2.0f, 0.2f)) < glm::length(shakeWind(dir, 12.0f, 0.2f)), "a harder knock, a bigger swing", 0.0);
+    }
+
+    std::printf("The city\n");
+    if (const char* dbg = std::getenv("CITY_LOTS")) {
+        int qx = 0, qz = 0;
+        std::sscanf(dbg, "%d,%d", &qx, &qz);
+        const BlockPlan b = world.planBlock(qx, qz);
+        std::printf("  block %.1f..%.1f x %.1f..%.1f style %d density %.2f\n", double(b.x0), double(b.x1), double(b.z0), double(b.z1), int(b.style),
+                    double(b.density));
+        for (const Lot& l : b.lots) {
+            std::vector<BuildingBox> bx;
+            buildingShape(l, b.density, bx);
+            std::printf("   lot %.1f..%.1f x %.1f..%.1f shop %d house %d place %d:", double(l.x0), double(l.x1), double(l.z0), double(l.z1), int(l.shop),
+                        int(l.house), int(l.place));
+            for (const BuildingBox& t : bx)
+                std::printf(" [%.1f..%.1f x %.1f..%.1f h%.1f]", double(t.min.x), double(t.max.x), double(t.min.y), double(t.max.y), double(t.y1));
+            std::printf("\n");
+        }
+        for (const Lot& l : b.vacant)
+            std::printf("   empty lot %.1f..%.1f x %.1f..%.1f\n", double(l.x0), double(l.x1), double(l.z0), double(l.z1));
+    }
+    {
+        const int last = world.blocksPerSide() - 1;
+        size_t blocks = 0, vacantLots = 0, pits = 0, parkways = 0, planters = 0;
+        size_t inBuilding = 0, offBlock = 0, plantsInBuilding = 0, plantsOff = 0;
+        size_t species[kSpecies] = {};
+        size_t kinds[kPlants] = {};
+        double treeMs = 0.0, plantMs = 0.0;
+        std::vector<TreeSpot> trees;
+        std::vector<PlantSpot> plants;
+        std::vector<BuildingBox> boxes;
+        for (int bz = 0; bz <= last && blocks < 1600; bz += 2)
+            for (int bx = 0; bx <= last && blocks < 1600; bx += 3) {
+                if (!world.isUrban(bx, bz))
+                    continue;
+                const BlockPlan plan = world.planBlock(bx, bz);
+                ++blocks;
+                vacantLots += plan.vacant.size();
+                BlockGreen g;
+                blockGreen(world, plan, g);
+                pits += g.pits.size();
+                parkways += g.parkways.size();
+                planters += g.planters.size();
+                auto t0 = std::chrono::steady_clock::now();
+                wildTreeSpots(world, plan, trees);
+                treeMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                t0 = std::chrono::steady_clock::now();
+                undergrowthSpots(world, plan, plants);
+                plantMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                // Solid things a tree or a bush mustn't grow through: the buildings and the planters.
+                boxes.clear();
+                for (const Lot& lot : plan.lots) {
+                    if (lot.house && plan.coastTown == CoastTown::None) {
+                        glm::vec2 lo, hi;
+                        houseFootprint(lot, lo, hi);
+                        boxes.push_back({lo, hi, 0.0f, 7.0f});
+                    } else if (!lot.house) {
+                        buildingShape(lot, plan.density, boxes);
+                    }
+                }
+                for (const Planter& pl : g.planters)
+                    boxes.push_back({pl.lo, pl.hi, 0.0f, 0.6f});
+                auto inside = [&](glm::vec2 p, float margin) {
+                    for (const BuildingBox& bb : boxes)
+                        if (p.x > bb.min.x + margin && p.x < bb.max.x - margin && p.y > bb.min.y + margin && p.y < bb.max.y - margin)
+                            return true;
+                    return false;
+                };
+                const bool shore = plan.kind == BlockKind::Shore;
+                for (const TreeSpot& t : trees) {
+                    ++species[int(t.species)];
+                    const glm::vec2 p{t.base.x, t.base.z};
+                    inBuilding += inside(p, -t.trunkRadius);
+                    offBlock += !shore && (p.x < plan.x0 || p.x > plan.x1 || p.y < plan.z0 || p.y > plan.z1);
+                }
+                if (std::getenv("CITY_DEBUG") && blocks % 25 == 0)
+                    std::printf("  block %d,%d style %d density %.2f: %.0f..%.0f x %.0f..%.0f, %zu trees, %zu plants, %zu empty\n", bx, bz, int(plan.style),
+                                double(plan.density), double(plan.x0), double(plan.x1), double(plan.z0), double(plan.z1), trees.size(), plants.size(),
+                                plan.vacant.size());
+                for (const PlantSpot& ps : plants) {
+                    if (std::getenv("CITY_DEBUG") && ps.plant == Plant::Ivy && kinds[int(Plant::Ivy)] % 40 == 0)
+                        std::printf("  ivy at %.1f %.1f %.1f yaw %.2f scale %.2f (block %d,%d)\n", double(ps.base.x), double(ps.base.y), double(ps.base.z),
+                                    double(ps.yaw), double(ps.scale), bx, bz);
+                    ++kinds[int(ps.plant)];
+                    const glm::vec2 p{ps.base.x, ps.base.z};
+                    if (ps.plant != Plant::Ivy && ps.plant != Plant::Flowers && ps.plant != Plant::Perennial) // beds sit in the planters
+                        plantsInBuilding += inside(p, 0.1f);
+                    plantsOff += !shore && (p.x < plan.x0 - 0.05f || p.x > plan.x1 + 0.05f || p.y < plan.z0 - 0.05f || p.y > plan.z1 + 0.05f);
+                }
+            }
+        size_t cityTrees = 0, cityKinds = 0;
+        for (int k = int(Species::HoneyLocust); k < kSpecies; ++k) {
+            cityTrees += species[k];
+            cityKinds += species[k] > 0;
+        }
+        std::printf("  %zu town blocks (%.2f ms trees, %.2f ms plants each): %zu tree pits, %zu parkway strips, %zu planters, %zu empty lots\n", blocks,
+                    treeMs / double(std::max<size_t>(blocks, 1)), plantMs / double(std::max<size_t>(blocks, 1)), pits, parkways, planters, vacantLots);
+        std::printf("  planted trees %zu (%zu species); hedges %zu, foundation shrubs %zu, hydrangeas %zu, perennials %zu, flower beds %zu, crack weeds %zu, "
+                    "tall weeds %zu, ivy %zu\n",
+                    cityTrees, cityKinds, kinds[int(Plant::Hedge)], kinds[int(Plant::Foundation)], kinds[int(Plant::Hydrangea)], kinds[int(Plant::Perennial)],
+                    kinds[int(Plant::Flowers)], kinds[int(Plant::CrackWeed)], kinds[int(Plant::TallWeeds)], kinds[int(Plant::Ivy)]);
+        check(cityTrees > 3000 && cityKinds == size_t(kSpecies - int(Species::HoneyLocust)), "the streets, yards and parks have their own trees, every planted species",
+              double(cityKinds));
+        check(inBuilding == 0, "no town tree grows inside a building or a planter", double(inBuilding));
+        check(offBlock == 0, "no town tree stands in the road", double(offBlock));
+        check(plantsInBuilding == 0, "no hedge, shrub or weed inside a building", double(plantsInBuilding));
+        check(plantsOff == 0, "no town plant out in the road", double(plantsOff));
+        check(vacantLots > 20 && kinds[int(Plant::TallWeeds)] > 500, "empty lots gone over to weeds", double(kinds[int(Plant::TallWeeds)]));
+        check(kinds[int(Plant::Ivy)] > 30, "ivy up old brick walls", double(kinds[int(Plant::Ivy)]));
+        check(kinds[int(Plant::Hedge)] > 100 && kinds[int(Plant::Foundation)] > 300 && kinds[int(Plant::Hydrangea)] > 50, "hedges and shrubs round the houses",
+              double(kinds[int(Plant::Hedge)]));
+        check(kinds[int(Plant::CrackWeed)] > 2000, "weeds in the sidewalk cracks", double(kinds[int(Plant::CrackWeed)]));
+        check(parkways > 500 && pits > 2000, "parkways and tree pits along the streets", double(parkways));
+        check(treeMs / double(std::max<size_t>(blocks, 1)) < 1.5, "working out a town block's trees is quick (ms)", treeMs / double(std::max<size_t>(blocks, 1)));
+        check(plantMs / double(std::max<size_t>(blocks, 1)) < 4.0, "working out a town block's plants is quick (ms)", plantMs / double(std::max<size_t>(blocks, 1)));
+        for (int k = int(Plant::Hedge); k < int(Plant::Bluestem); ++k) {
+            const redline::MeshData summer = buildPlant(Plant(k), 0, Season::Summer);
+            check(!summer.indices.empty(), std::string("town plant ") + std::to_string(k) + " builds in summer", double(summer.vertices.size()));
+            for (int v = 0; v < kPlantVariants; ++v)
+                for (Season se : {Season::Spring, Season::Summer, Season::EarlyFall, Season::PeakFall, Season::LateFall, Season::Winter}) {
+                    const redline::MeshData d = buildPlant(Plant(k), v, se);
+                    if (d.vertices.size() > 16000)
+                        check(false, std::string("town plant ") + std::to_string(k) + " stays light (vertices)", double(d.vertices.size()));
+                }
+        }
+        if (std::getenv("IVY_DUMP")) {
+            const redline::MeshData d = buildPlant(Plant::Ivy, 0, Season::PeakFall);
+            float top[12] = {};
+            for (const redline::Vertex& vx : d.vertices)
+                if (vx.material == float(redline::Material::Leaves)) {
+                    const int c = std::clamp(int((vx.position.x + 1.5f) / 3.0f * 12.0f), 0, 11);
+                    top[c] = std::max(top[c], vx.position.y);
+                }
+            for (float t : top)
+                std::printf(" %.1f", double(t));
+            std::printf("  (ivy top by column)\n");
+        }
+        // The leaves' calendar (the seasons' falling leaves read it).
+        check(leafShare(Species::SugarMaple, 200) > 0.99f && leafShare(Species::SugarMaple, 20) < 0.01f, "a maple is full in July, bare in January",
+              leafShare(Species::SugarMaple, 200));
+        check(leafShare(Species::HoneyLocust, 290) < leafShare(Species::NorwayMaple, 290), "honey locust drops before Norway maple",
+              leafShare(Species::HoneyLocust, 290));
+        check(leafShare(Species::WhiteOak, 20) > 0.05f && leafShare(Species::WhiteOak, 20) < 0.2f, "oaks keep a few dead leaves all winter",
+              leafShare(Species::WhiteOak, 20));
+        check(leafShare(Species::BlueSpruce, 20) == 1.0f, "evergreens stay full", leafShare(Species::BlueSpruce, 20));
+        float steepest = 0.0f;
+        for (int d = 2; d <= 365; ++d)
+            steepest = std::max(steepest, std::abs(leafShare(Species::LondonPlane, d) - leafShare(Species::LondonPlane, d - 1)));
+        check(steepest < 0.1f, "and the leaves come and go smoothly (most in one day)", steepest);
+        // Boston ivy: green in summer, scarlet in October, bare stems in winter.
+        const redline::MeshData ivySummer = buildPlant(Plant::Ivy, 0, Season::Summer), ivyWinter = buildPlant(Plant::Ivy, 0, Season::Winter);
+        const redline::MeshData ivyFall = buildPlant(Plant::Ivy, 0, Season::PeakFall);
+        glm::vec3 fallLeaf(0.0f);
+        size_t leaves = 0;
+        for (const redline::Vertex& vx : ivyFall.vertices)
+            if (vx.material == float(redline::Material::Leaves)) {
+                fallLeaf += vx.color;
+                ++leaves;
+            }
+        check(leaves > 0 && fallLeaf.x > fallLeaf.y * 3.0f, "Boston ivy turns scarlet in October (red / green)", leaves ? fallLeaf.x / std::max(fallLeaf.y, 1e-3f) : 0.0);
+        size_t winterLeaves = 0, summerLeaves = 0;
+        for (const redline::Vertex& vx : ivyWinter.vertices)
+            winterLeaves += vx.material == float(redline::Material::Leaves);
+        for (const redline::Vertex& vx : ivySummer.vertices)
+            summerLeaves += vx.material == float(redline::Material::Leaves);
+        check(summerLeaves > 400 && winterLeaves == 0, "and is bare stems in winter (leaf corners left)", double(winterLeaves));
+    }
+
+
+    std::printf("\nFarmland\n");
+    {
+        const Farmland& farms = farmland(world);
+        const int last = world.blocksPerSide() - 1;
+        const auto t0 = std::chrono::steady_clock::now();
+        size_t fieldBlocks = 0, badKind = 0, badTown = 0, badCorridor = 0, badTrees = 0, cropCount[4] = {};
+        struct CellCount { int cx, cz, n; glm::vec2 centre; Crop crop; };
+        std::vector<CellCount> cells;
+        std::vector<TreeSpot> trees;
+        for (int bz = 0; bz <= last; ++bz)
+            for (int bx = 0; bx <= last; ++bx) {
+                if (!farms.fieldBlock(bx, bz))
+                    continue;
+                ++fieldBlocks;
+                const Field f = farms.fieldOfBlock(bx, bz);
+                ++cropCount[int(f.crop)];
+                const glm::vec2 mid = world.blockMin(bx, bz) + glm::vec2(32.0f);
+                badKind += world.blockKind(bx, bz) != BlockKind::Rural;
+                badTown += world.density(mid) > 0.0f;
+                badCorridor += world.roads().onCorridor(mid, 0.0f);
+                const BlockPlan b = world.planBlock(bx, bz);
+                wildTreeSpots(world, b, trees);
+                for (const TreeSpot& t : trees)
+                    badTrees += farms.fieldAt({t.base.x, t.base.z}).valid();
+                bool found = false;
+                for (CellCount& c : cells)
+                    if (c.cx == f.cellX && c.cz == f.cellZ) {
+                        ++c.n;
+                        found = true;
+                    }
+                if (!found)
+                    cells.push_back({f.cellX, f.cellZ, 1, (f.cellMin + f.cellMax) * 0.5f, f.crop});
+            }
+        const double scanMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const double km2 = double(fieldBlocks) * 64.0 * 64.0 / 1e6;
+        std::printf("  %zu field blocks (%.1f km2 of blocks alone), %zu farm cells: corn %zu, soy %zu, wheat %zu, hay %zu blocks; scan %.0f ms\n",
+                    fieldBlocks, km2, cells.size(), cropCount[0], cropCount[1], cropCount[2], cropCount[3], scanMs);
+        std::sort(cells.begin(), cells.end(), [](const CellCount& a, const CellCount& b) { return a.n > b.n; });
+        for (size_t i = 0; i < std::min<size_t>(cells.size(), 8); ++i)
+            std::printf("    cell %d,%d: %d blocks of %s round %.0f %.0f (ground %.0f)\n", cells[i].cx, cells[i].cz, cells[i].n, cropName(cells[i].crop),
+                        double(cells[i].centre.x), double(cells[i].centre.y), double(groundAt(world, cells[i].centre)));
+        check(km2 > 4.0, "there is real farmland on the island (km2 of field blocks)", km2);
+        check(cropCount[0] > 0 && cropCount[1] > 0 && cropCount[2] > 0 && cropCount[3] > 0, "corn, soybeans, wheat and hay all grow", double(cells.size()));
+        check(cropCount[0] + cropCount[1] > (cropCount[2] + cropCount[3]) * 2, "mostly corn and soybeans, like Illinois (corn+soy blocks)",
+              double(cropCount[0] + cropCount[1]));
+        check(badKind == 0 && badTown == 0, "fields only out in the country, never in a town", double(badKind + badTown));
+        check(badCorridor == 0, "no field under a highway", double(badCorridor));
+        check(badTrees == 0, "no tree standing in a field (fencerows on the edges only)", double(badTrees));
+        // Lanes: a field runs on across the unused lanes between its blocks.
+        size_t throughLanes = 0;
+        for (int bz = 1; bz <= last; ++bz)
+            for (int bx = 1; bx <= last; ++bx)
+                throughLanes += farms.laneInField(bx, bz, 0) + farms.laneInField(bx, bz, 1);
+        check(throughLanes > fieldBlocks / 3, "fields run on across the lanes between their blocks (lanes)", double(throughLanes));
+
+        // The crop calendar.
+        Field corn, soy, wheat, hay;
+        for (const CellCount& c : cells) {
+            const Field f = farms.fieldOfBlock(c.cx * Farmland::kCell + 1, c.cz * Farmland::kCell + 1);
+            const Field g = f.valid() ? f : farms.fieldAt(c.centre);
+            if (!g.valid())
+                continue;
+            Field& slot = g.crop == Crop::Corn ? corn : g.crop == Crop::Soy ? soy : g.crop == Crop::Wheat ? wheat : hay;
+            if (!slot.valid())
+                slot = g;
+        }
+        auto st = [](const Field& f, float day) { return cropState(f, day, 0.5f); };
+        for (const Field* f : {&corn, &soy, &wheat, &hay})
+            if (f->valid()) {
+                glm::vec2 inside = (f->cellMin + f->cellMax) * 0.5f;
+                for (int k = 0; k < 16; ++k) {
+                    const int bx = f->cellX * Farmland::kCell + k % 4, bz = f->cellZ * Farmland::kCell + k / 4;
+                    if (farms.fieldBlock(bx, bz)) {
+                        inside = world.blockMin(bx, bz) + glm::vec2(32.0f);
+                        break;
+                    }
+                }
+                std::printf("  a %s field: cell %d,%d, a block of it at %.0f %.0f (ground %.1f), rows along %s\n", cropName(f->crop), f->cellX, f->cellZ,
+                            double(inside.x), double(inside.y), double(groundAt(world, inside)), f->alongX ? "x" : "z");
+            }
+        std::printf("  corn through the year:");
+        for (int d = 0; d < 365; d += 15)
+            std::printf(" %d:%s(%.1f)", d, cropLookName(st(corn, float(d)).look), double(st(corn, float(d)).height));
+        std::printf("\n");
+        check(corn.valid() && st(corn, 186).height > 0.5f && st(corn, 186).height < 2.0f, "corn is knee to head high by the Fourth of July (m)",
+              st(corn, 186).height);
+        check(st(corn, 210).look == CropLook::CornTassel && st(corn, 210).height > 2.3f, "and tasselled at full height by late July (m)", st(corn, 210).height);
+        check(st(corn, 268).look == CropLook::CornDry, "brown and dry by late September", double(int(st(corn, 268).look)));
+        check(st(corn, 320).look == CropLook::CornStubble || st(corn, 320).look == CropLook::Bare, "harvested by mid November",
+              double(int(st(corn, 320).look)));
+        check(soy.valid() && st(soy, 210).look == CropLook::SoyFull, "soybeans are a green canopy in late July", double(int(st(soy, 210).look)));
+        bool soyGold = false;
+        for (int d = 245; d < 285; ++d)
+            soyGold = soyGold || st(soy, float(d)).look == CropLook::SoyYellow;
+        check(soyGold, "and turn gold in September", 1.0);
+        check(st(soy, 320).look == CropLook::SoyStubble, "and are stubble by November", double(int(st(soy, 320).look)));
+        check(wheat.valid() && st(wheat, 30).look == CropLook::WheatShoots, "winter wheat is green shoots in January", double(int(st(wheat, 30).look)));
+        check(st(wheat, 150).look == CropLook::WheatHeaded, "headed by June", double(int(st(wheat, 150).look)));
+        check(st(wheat, 176).look == CropLook::WheatRipe || st(wheat, 176).look == CropLook::WheatTurning, "golden by late June",
+              double(int(st(wheat, 176).look)));
+        check(st(wheat, 230).residue || st(wheat, 230).look == CropLook::SoyFull || st(wheat, 230).look == CropLook::SoyBush,
+              "straw stubble (or double-crop soybeans) in August", double(int(st(wheat, 230).look)));
+        int cuts = 0;
+        CropLook prev = st(hay, 90).look;
+        for (int d = 91; d < 300; ++d) {
+            const CropLook l = st(hay, float(d)).look;
+            cuts += l == CropLook::HaySwath && prev != CropLook::HaySwath;
+            prev = l;
+        }
+        check(hay.valid() && cuts == 4, "alfalfa is cut four times a summer (cuts)", double(cuts));
+        check(st(hay, 20).look == CropLook::HayDormant, "and lies dormant in winter", double(int(st(hay, 20).look)));
+        // The harvest sweeps across a field over a day or so.
+        int sweep = 0;
+        for (int d = 270; d < 310 && !sweep; ++d)
+            sweep = cropState(corn, float(d), 0.0f).look != cropState(corn, float(d), 1.0f).look ? d : 0;
+        check(sweep > 0, "the combine works its way across the field (harvest day)", double(sweep));
+        // Driven from outside (the seasons' combines): ripe ahead of the cut, stubble behind.
+        if (corn.valid()) {
+            const float due = harvestDay(corn) - 3.0f;
+            const uint32_t v0 = harvestVersion(corn.cellX, corn.cellZ);
+            setHarvested(corn.cellX, corn.cellZ, 0.5f);
+            const CropLook behind = cropState(corn, due, 0.2f).look, ahead = cropState(corn, due, 0.8f).look;
+            const bool bumped = harvestVersion(corn.cellX, corn.cellZ) != v0 && harvestedShare(corn.cellX, corn.cellZ) == 0.5f;
+            clearHarvest(corn.cellX, corn.cellZ);
+            check(harvestDue(corn, due) && behind == CropLook::CornStubble && ahead == CropLook::CornDry && bumped &&
+                      cropState(corn, due, 0.2f).look == CropLook::CornDry && harvestedShare(corn.cellX, corn.cellZ) < 0.0f,
+                  "a combine can cut a field its own way (stubble behind, ripe ahead, handed back after)", double(int(behind)));
+        }
+
+        // The prepared pieces.
+        setCropAtlasLayer(1);
+        size_t worst = 0;
+        for (int l = 1; l < kCropLooks; ++l) {
+            const CropLook look = CropLook(l);
+            const float spacing = l <= int(CropLook::SoyStubble) ? 0.76f : 0.19f;
+            const int rows = spacing < 0.3f ? 8 : 1;
+            const redline::MeshData d0 = buildCropPiece(look, spacing, rows, 0, 0), d1 = buildCropPiece(look, spacing, rows, 0, 1);
+            worst = std::max(worst, d0.indices.size() / 3);
+            const bool ok = !d0.indices.empty() && d1.indices.size() <= d0.indices.size();
+            if (!ok || std::getenv("CROP_DEBUG"))
+                std::printf("    %-18s lod0 %6zu tris, lod1 %6zu tris\n", cropLookName(look), d0.indices.size() / 3, d1.indices.size() / 3);
+            check(ok, std::string(cropLookName(look)) + ": a piece with plants in it, lighter far off (tris)", double(d0.indices.size() / 3));
+        }
+        check(worst < 6000, "every 2 m row piece within budget (most tris)", double(worst));
+        const redline::MeshData tall = buildCropPiece(CropLook::CornTassel, 0.76f, 1, 0, 0);
+        check(tall.bounds.max.y > 2.3f && tall.bounds.max.y < 3.0f, "grown corn stands ~2.6 m (m)", tall.bounds.max.y);
+
+        // Pieces on a real field: on the ground, inside the field.
+        if (corn.valid()) {
+            const glm::vec2 c = (corn.cellMin + corn.cellMax) * 0.5f;
+            size_t pieces = 0, outside = 0, floating = 0;
+            double ms = 0.0;
+            int tiles = 0;
+            std::vector<CropField::Piece> out;
+            for (int tz = -3; tz <= 3; ++tz)
+                for (int tx = -3; tx <= 3; ++tx) {
+                    const int ix = int(std::floor((c.x - world.origin().x) / CropField::kTile)) + tx;
+                    const int iz = int(std::floor((c.y - world.origin().y) / CropField::kTile)) + tz;
+                    const auto a = std::chrono::steady_clock::now();
+                    CropField::tilePieces(world, ix, iz, 210.0f, out);
+                    ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
+                    ++tiles;
+                    for (const CropField::Piece& p : out) {
+                        ++pieces;
+                        const glm::vec3 mid = p.origin + p.basis[0] * 1.0f + p.basis[2] * 0.2f;
+                        outside += !farms.fieldAt({mid.x, mid.z}).valid() || world.roads().onCorridor({mid.x, mid.z}, 0.0f);
+                        floating += std::abs(p.origin.y - groundAt(world, {p.origin.x, p.origin.z})) > 0.35f;
+                    }
+                }
+            std::printf("  a corn field in July: %zu pieces in %d tiles, %.2f ms a tile\n", pieces, tiles, ms / double(tiles));
+            check(pieces > 1000, "a field is full of rows (pieces in 112 m square)", double(pieces));
+            check(outside == 0, "every piece inside its field, none on a road (outside)", double(outside));
+            check(floating == 0, "the rows stand on the ground (floating or sunk)", double(floating));
+            check(ms / double(tiles) < 4.0, "laying out a tile of field is quick (ms)", ms / double(tiles));
+            const int bx = world.blockX(c.x), bz = world.blockZ(c.y);
+            const auto a = std::chrono::steady_clock::now();
+            const redline::MeshData sheet = buildCropSheet(world, bx, bz, 210.0f);
+            const double sheetMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
+            const redline::MeshData winter = buildCropSheet(world, bx, bz, 120.0f);
+            std::printf("  its far canopy: %zu tris in July (%.1f ms), %zu tris in early May\n", sheet.indices.size() / 3, sheetMs, winter.indices.size() / 3);
+            check(!farms.fieldBlock(bx, bz) || (sheet.indices.size() > 300 && sheet.indices.size() / 3 < 12000), "the far canopy of a corn block (tris)",
+                  double(sheet.indices.size() / 3));
+            check(sheetMs < 20.0, "and is quick to build (ms)", sheetMs);
+        }
+        // Nothing else grows in a field: no meadow grass, undergrowth or rocks.
+        size_t grassy = 0, samples = 0;
+        Random rng(77);
+        for (const CellCount& c : cells) {
+            if (samples > 2000)
+                break;
+            for (int k = 0; k < 20; ++k) {
+                const glm::vec2 p = c.centre + glm::vec2(rng.range(-150.0f, 150.0f), rng.range(-150.0f, 150.0f));
+                if (!farms.fieldAt(p).valid())
+                    continue;
+                float h = 0.0f;
+                grassy += grassAmount(world, p, h) > 0.0f;
+                ++samples;
+            }
+        }
+        check(samples > 200 && grassy == 0, "no meadow grass in the fields (grassy samples)", double(grassy));
+    }
+
+
+    std::printf("\nSoft ground (prints in mud and sand)\n");
+    {
+        // Walk a coarse grid over the island: where would a foot sink in?
+        size_t sand = 0, mudWet = 0, mudDry = 0, land = 0, fieldDry = 0, fieldWet = 0;
+        glm::vec2 sandAt(0.0f), mudAt(0.0f);
+        double ms = 0.0;
+        for (float z = -9800.0f; z < 9800.0f; z += 61.0f)
+            for (float x = -9800.0f; x < 9800.0f; x += 61.0f) {
+                const glm::vec2 p(x, z);
+                const float h = groundAt(world, p);
+                if (h < kWaterLevel || world.roads().onCorridor(p, 2.0f) || world.isUrban(world.blockX(x), world.blockZ(z)))
+                    continue;
+                ++land;
+                const auto t0 = std::chrono::steady_clock::now();
+                const SoftGround dry = softGroundAt(world, p, 0.0f), wet = softGroundAt(world, p, 0.9f);
+                ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                if (dry.sand > 0.35f && sand++ == 30)
+                    sandAt = p;
+                mudDry += dry.mud > 0.35f;
+                if (wet.mud > 0.35f && mudWet++ == 200)
+                    mudAt = p;
+                if (trees::farmland(world).fieldAt(p).valid()) {
+                    fieldDry += dry.mud > 0.35f;
+                    fieldWet += wet.mud > 0.35f;
+                }
+            }
+        std::printf("  %zu land samples: sand %zu (one at %.0f %.0f), mud when wet %zu (one at %.0f %.0f), mud when dry %zu; fields %zu dry / %zu wet; %.4f ms a look\n",
+                    land, sand, sandAt.x, sandAt.y, mudWet, mudAt.x, mudAt.y, mudDry, fieldDry, fieldWet, ms / double(std::max<size_t>(land * 2, 1)));
+        check(sand > 100, "the beaches and dunes take prints in the sand", double(sand));
+        check(mudWet > mudDry * 3 && mudWet > 500, "rain makes far more ground soft (mud when wet vs dry)", double(mudWet));
+        check(fieldDry == 0 && fieldWet > 100, "ploughed fields go to mud only after rain", double(fieldWet));
+        check(ms / double(std::max<size_t>(land * 2, 1)) < 0.05, "a look at the ground is quick (ms)", ms / double(std::max<size_t>(land * 2, 1)));
+        if (const char* at = std::getenv("SOFT_AT")) {
+            float cx = 0.0f, cz = 0.0f;
+            if (std::sscanf(at, "%f,%f", &cx, &cz) == 2)
+                for (int j = -12; j <= 12; ++j) {
+                    std::printf("  %6.0f ", cz + float(j) * 4.0f);
+                    for (int i = -20; i <= 20; ++i) {
+                        const glm::vec2 p(cx + float(i) * 4.0f, cz + float(j) * 4.0f);
+                        const SoftGround g = softGroundAt(world, p, 0.9f);
+                        std::printf("%c", groundAt(world, p) < kWaterLevel ? '~' : g.sand > 0.35f ? 's' : g.mud > 0.35f ? 'm' : '.');
+                    }
+                    std::printf("\n");
+                }
+        }
+    }
+
+    std::printf("\nPrairie and marsh\n");
+    {
+        // Walk the countryside: how much prairie and marsh is there, where, and what grows in it.
+        size_t prairieBlocks = 0, marshBlocks = 0, blocks = 0;
+        size_t counts[6] = {};
+        size_t badRoad = 0, badField = 0, badDry = 0, badLily = 0;
+        double ms = 0.0;
+        glm::vec2 firstPrairie(0.0f), firstMarsh(0.0f), firstLily(0.0f);
+        bool havePrairie = false, haveMarsh = false, haveLily = false;
+        size_t bestWet = 0;
+        glm::vec2 bestMarsh(0.0f);
+        const Farmland& farms = farmland(world);
+        std::vector<PlantSpot> spots;
+        const int n = world.blocksPerSide();
+        for (int bz = 1; bz < n - 1; bz += 2)
+            for (int bx = 1; bx < n - 1; bx += 2) {
+                if (world.blockKind(bx, bz) != BlockKind::Rural)
+                    continue;
+                const BlockPlan plan = world.planBlock(bx, bz);
+                std::vector<TreeSpot> trees;
+                wildTreeSpots(world, plan, trees);
+                spots.clear();
+                const auto a = std::chrono::steady_clock::now();
+                meadowPlantSpots(world, plan, wildGroundMin(world, plan), trees, spots);
+                ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
+                ++blocks;
+                size_t grass = 0, wet = 0;
+                for (const PlantSpot& sp : spots) {
+                    const int k = int(sp.plant) - int(Plant::Bluestem);
+                    if (k < 0 || k >= 6)
+                        continue;
+                    ++counts[k];
+                    const glm::vec2 q(sp.base.x, sp.base.z);
+                    badRoad += world.roads().onCorridor(q, 1.5f);
+                    badField += farms.fieldAt(q).valid();
+                    if (sp.plant == Plant::Bluestem || sp.plant == Plant::Switchgrass) {
+                        ++grass;
+                        if (!havePrairie) firstPrairie = q, havePrairie = true;
+                    } else if (sp.plant == Plant::Cattail || sp.plant == Plant::Bulrush) {
+                        ++wet;
+                        if (!haveMarsh) firstMarsh = q, haveMarsh = true;
+                        badDry += wetAt(world, q, groundAt(world, q)).marsh <= 0.0f;
+                    } else if (sp.plant == Plant::WaterLily) {
+                        float level = 0.0f;
+                        badLily += !world.island().inlandWater(q, &level) || std::abs(level + 0.05f - sp.base.y) > 0.05f;
+                        if (!haveLily) firstLily = q, haveLily = true;
+                    }
+                }
+                prairieBlocks += grass > 200;
+                marshBlocks += wet > 20;
+                if (wet > bestWet) {
+                    bestWet = wet;
+                    bestMarsh = {plan.x0 + 32.0f, plan.z0 + 32.0f};
+                }
+            }
+        std::printf("  %zu of %zu sampled countryside blocks prairie, %zu marsh; bluestem %zu, switchgrass %zu, forbs %zu, cattails %zu, bulrush/sedge %zu, lilies %zu; %.2f ms a block\n",
+                    prairieBlocks, blocks, marshBlocks, counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], ms / double(std::max<size_t>(blocks, 1)));
+        if (havePrairie) std::printf("  a prairie at %.0f %.0f (ground %.1f)\n", firstPrairie.x, firstPrairie.y, groundAt(world, firstPrairie));
+        if (haveMarsh) std::printf("  a marsh at %.0f %.0f (ground %.1f)\n", firstMarsh.x, firstMarsh.y, groundAt(world, firstMarsh));
+        if (haveLily) std::printf("  lilies at %.0f %.0f (water %.1f)\n", firstLily.x, firstLily.y, groundAt(world, firstLily) + wetAt(world, firstLily, groundAt(world, firstLily)).depth);
+        std::printf("  the thickest marsh block: %zu plants round %.0f %.0f\n", bestWet, bestMarsh.x, bestMarsh.y);
+        check(prairieBlocks > 40, "there is tallgrass prairie in the open country (blocks)", double(prairieBlocks));
+        check(marshBlocks > 5, "there are cattail marshes by the fresh water (blocks)", double(marshBlocks));
+        check(counts[2] > 500, "the prairie has its flowers (forbs)", double(counts[2]));
+        check(badRoad == 0 && badField == 0, "no prairie or marsh plant on a road or in a field", double(badRoad + badField));
+        check(badDry == 0, "marsh plants only in wet ground", double(badDry));
+        check(badLily == 0, "lilies float on still water", double(badLily));
+        check(ms / double(std::max<size_t>(blocks, 1)) < 3.0, "and a block's meadow is quick to work out (ms)", ms / double(std::max<size_t>(blocks, 1)));
+        // Each plant in each season within budget (they're drawn by the thousand).
+        size_t worst = 0;
+        setMeadowAtlasLayer(1); // any layer: the cards are only built with one
+        for (int k = 0; k < 6; ++k)
+            for (int v = 0; v < 4; ++v)
+                for (int se = 0; se < int(Season::Count); ++se)
+                    worst = std::max(worst, buildPlant(Plant(int(Plant::Bluestem) + k), v, Season(se)).indices.size() / 3);
+        check(worst > 0 && worst < 2600, "every meadow plant within budget (most tris)", double(worst));
+        check(!buildPlant(Plant::Bluestem, 0, Season::Summer).indices.empty() && !buildPlant(Plant::Bulrush, 2, Season::Winter).indices.empty(),
+              "the grass and sedge cards build", 0.0);
+        setMeadowAtlasLayer(-1);
+        check(buildPlant(Plant::WaterLily, 0, Season::Winter).indices.empty(), "lily pads gone in winter", 0.0);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll tree checks passed\n", g_failures);

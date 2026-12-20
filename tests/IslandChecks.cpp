@@ -12,6 +12,8 @@
 //
 // Run RedlineIslandChecks; it prints what happened and returns non-zero if any check failed.
 
+#include <cstdlib>
+#include <chrono>
 #include "ShyTown.h"
 #include "World.h"
 #include "coast/CoastFeatures.h"
@@ -46,8 +48,67 @@ bool mainlandAt(const Island& is, glm::vec2 p, float margin)
 int main()
 {
     WorldSettings s;
+    const auto t0 = std::chrono::steady_clock::now();
     World world(s);
+    const double worldMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     const Island& is = world.island();
+
+    std::printf("Erosion\n");
+    {
+        // Gullies cut down the slopes where the runoff gathers (trees T12).
+        float deepest = 0.0f;
+        glm::vec2 where(0.0f);
+        size_t cut = 0, samples = 0, flatCut = 0;
+        const glm::vec2 o = is.origin();
+        for (float z = 40.0f; z < is.size() - 40.0f; z += 56.0f)
+            for (float x = 40.0f; x < is.size() - 40.0f; x += 56.0f) {
+                const glm::vec2 p = o + glm::vec2(x, z);
+                const float d = is.gullyDepth(p);
+                ++samples;
+                if (d > 0.5f) {
+                    ++cut;
+                    for (const Settlement& t : world.settlements())
+                        if (glm::distance(p, t.centre) < t.radius * 0.5f && is.isleAt(t.centre) < 0 && d > 0.5f)
+                            ++flatCut;
+                }
+                if (d > deepest)
+                    deepest = d, where = p;
+            }
+        std::printf("  %zu grid points channelled, %zu of %zu samples cut, deepest %.1f m at %.0f %.0f (ground %.1f); world built in %.0f ms\n",
+                    is.gullyCells(), cut, samples, deepest, where.x, where.y, is.heightAt(where), worldMs);
+        int shown = 0;
+        for (float z = 40.0f; z < is.size() - 40.0f && shown < 4; z += 152.0f)
+            for (float x = 40.0f; x < is.size() - 40.0f && shown < 4; x += 152.0f) {
+                const glm::vec2 p = o + glm::vec2(x, z);
+                const float d = is.gullyDepth(p), h = is.heightAt(p);
+                float lvl;
+                if (d > 2.0f && d < 4.0f && h > 60.0f && h < 300.0f && !is.inlandWater(p + glm::vec2(30, 0), &lvl) && is.mountainAmount(p) < 0.5f) {
+                    std::printf("  a gully %.1f m deep at %.0f %.0f (ground %.1f)\n", d, p.x, p.y, h);
+                    ++shown;
+                }
+            }
+        if (const char* dump = std::getenv("GULLY_DUMP")) {
+            // A hillshade of the ground round x,z (8 m a pixel, 1024 across) to look the channels over.
+            float cx = 0.0f, cz = 0.0f;
+            std::sscanf(dump, "%f,%f", &cx, &cz);
+            std::FILE* f = std::fopen("gully.pgm", "wb");
+            std::fprintf(f, "P5 1024 1024 255\n");
+            for (int y = 0; y < 1024; ++y)
+                for (int x = 0; x < 1024; ++x) {
+                    const glm::vec2 p(cx + float(x - 512) * 8.0f, cz + float(y - 512) * 8.0f);
+                    const glm::vec2 sl = is.slopeAt(p);
+                    const glm::vec3 nrm = glm::normalize(glm::vec3(-sl.x, 1.0f, -sl.y));
+                    float v = std::clamp(glm::dot(nrm, glm::normalize(glm::vec3(-1.0f, 1.2f, -1.0f))), 0.0f, 1.0f);
+                    if (is.heightAt(p) < kWaterLevel + 0.2f) v = 0.15f;
+                    if (std::getenv("GULLY_DEPTH")) v = 1.0f - std::min(is.gullyDepth(p) / 3.0f, 1.0f);
+                    std::fputc(int(v * 255.0f), f);
+                }
+            std::fclose(f);
+        }
+        check(is.gullyCells() > 5000, "the hillsides have rills and gullies (channelled grid points)", double(is.gullyCells()));
+        check(deepest > 2.0f && deepest < 6.5f, "the deepest gully is a few metres, not a canyon (m)", deepest);
+        check(flatCut == 0, "no gully through a town's middle (samples)", double(flatCut));
+    }
 
     std::printf("Towns and sites on the mainland\n");
     for (const Settlement& t : world.settlements()) {

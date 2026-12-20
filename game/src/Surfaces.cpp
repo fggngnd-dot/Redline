@@ -1,6 +1,8 @@
 #include "Surfaces.h"
 #include "weather/SnowTracks.h"
 #include "Grass.h"
+#include "trees/Crops.h"
+#include "trees/Meadows.h"
 #include "Foliage.h"
 #include "Decals.h"
 #include "destruction/BlastMarks.h"
@@ -56,12 +58,44 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.leather = add(lib, "brown_leather", 0.6f, {0.25f, 0.17f, 0.12f}, 0.5f);
     s.sand = add(lib, "coast_sand_01", 3.0f, {0.62f, 0.55f, 0.42f});
     s.rock = add(lib, "aerial_rocks_02", 9.0f, {0.3f, 0.29f, 0.27f});
+    s.soil = add(lib, "aerial_mud_1", 7.0f, {0.13f, 0.095f, 0.07f});
+    s.riverbank = add(lib, "brown_mud_rocks_01", 2.6f, {0.2f, 0.18f, 0.15f});
+    s.mud = add(lib, "brown_mud_03", 2.2f, {0.1f, 0.08f, 0.06f});
     s.bark = add(lib, "bark_brown_02", 1.6f, {0.3f, 0.25f, 0.2f}, 0.9f, 1.4f);
     s.pineBark = add(lib, "pine_bark", 1.4f, {0.32f, 0.24f, 0.18f}, 0.9f, 1.4f);
     s.leaves = lib.add(leafAtlas());
     s.grassCards = lib.add(grassAtlas());
+    s.cropCards = lib.add(trees::cropAtlas());
+    trees::setCropAtlasLayer(s.cropCards);
+    s.meadowCards = lib.add(trees::meadowAtlas());
+    trees::setMeadowAtlasLayer(s.meadowCards);
     s.decals = lib.add(decalAtlas());
     s.snowTracks = lib.add(weather::snowTrackAtlas());
+    {
+        // The prints in mud and sand: the colours of brown_mud_03 and coast_sand_01
+        // (their average, linear), wet and dark in the bottom of a print.
+        weather::TrackPalette mud;
+        mud.name = "mud_tracks";
+        mud.ground = {0.16f, 0.125f, 0.085f};
+        mud.pressed = {0.1f, 0.076f, 0.05f};
+        mud.rim = {0.2f, 0.158f, 0.108f};
+        mud.roughGround = 0.8f;
+        mud.roughPressed = 0.25f; // water lying in the bottom
+        mud.pressedShare = 0.7f;
+        mud.coverInside = 0.6f;   // the bank's own grit shows through
+        mud.normalStrength = 2.4f;
+        s.mudTracks = lib.add(weather::trackAtlas(mud));
+        weather::TrackPalette sand;
+        sand.name = "sand_tracks";
+        sand.ground = {0.235f, 0.18f, 0.112f};
+        sand.pressed = {0.15f, 0.112f, 0.07f};
+        sand.rim = {0.3f, 0.235f, 0.15f};
+        sand.roughGround = 0.92f;
+        sand.roughPressed = 0.85f;
+        sand.pressedShare = 0.75f;
+        sand.normalStrength = 2.6f;
+        s.sandTracks = lib.add(weather::trackAtlas(sand));
+    }
     s.blastMarks = lib.add(destruction::blastMarksAtlas());
     {
         // Weathering masks (look step 10), kept in the repository rather than

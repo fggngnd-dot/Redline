@@ -509,7 +509,7 @@ void paintSalt(Canvas& cv, int x0, int y0)
         }
 }
 
-void paintCell(Canvas& cv, TrackKind kind)
+void paintCell(Canvas& cv, TrackKind kind, const TrackPalette* palette = nullptr)
 {
     const int cell = int(kind);
     const int x0 = (cell % kCells) * kCell, y0 = (cell / kCells) * kCell;
@@ -526,7 +526,9 @@ void paintCell(Canvas& cv, TrackKind kind)
     const bool ribbon = kind == TrackKind::Tread || packed || slush;
     // How far the rim of pushed-up snow reaches beyond the print (card units): a thin lip.
     const float rimReach = ribbon ? 0.07f : 0.045f;
-    for (int py = 2; py < kCell - 2; ++py)
+    // Ribbons (tyre cards laid end to end) run right to the cell's ends, so no seam shows between cards.
+    const int pyFrom = ribbon && palette ? 0 : 2, pyTo = ribbon && palette ? kCell : kCell - 2;
+    for (int py = pyFrom; py < pyTo; ++py)
         for (int px = 2; px < kCell - 2; ++px) {
             // Card coordinates: x -0.5..0.5 across, y -0.5..0.5 along with +y the front (v = 0 is the front).
             const float x = (float(px) + 0.5f) / kCell - 0.5f;
@@ -559,6 +561,13 @@ void paintCell(Canvas& cv, TrackKind kind)
                 c = glm::mix(c, glm::vec3(0.55f, 0.56f, 0.58f), rim * 0.6f);
                 rough = glm::mix(0.6f, 0.12f, press);
                 h = -press * 0.5f + rim * 0.5f;
+            } else if (palette) {
+                // Mud, sand (trees T13): darker and wetter the deeper, the squeezed-up lip lighter.
+                c = glm::mix(palette->ground, palette->pressed, press * palette->pressedShare);
+                c *= 1.0f - 0.12f * pr.relief;
+                c = glm::mix(c, palette->rim, rim * 0.7f);
+                c *= 0.94f + 0.12f * grain;
+                rough = glm::mix(palette->roughGround, palette->roughPressed, press);
             } else {
                 // Pressed snow is denser and sits in its own shadow: bluer and greyer the deeper.
                 const glm::vec3 snow(0.88f, 0.9f, 0.94f), pressed(0.40f, 0.48f, 0.66f), polished(0.66f, 0.70f, 0.78f);
@@ -578,6 +587,8 @@ void paintCell(Canvas& cv, TrackKind kind)
             const float crumble = fbm(float(x0 + px) * 0.21f, float(y0 + py) * 0.21f, 91u);
             const float raw = press * 1.25f + rim * 0.9f;
             cv.cover[i] = smoothstep(0.18f, 0.7f, raw + (crumble - 0.47f) * 0.45f);
+            if (palette)
+                cv.cover[i] *= 1.0f - (1.0f - palette->coverInside) * smoothstep(0.3f, 0.9f, press) * (1.0f - std::min(rim * 2.0f, 1.0f));
         }
 }
 
@@ -616,6 +627,24 @@ std::shared_ptr<std::vector<uint8_t>> toBytes(const Canvas& cv, int which)
 }
 
 } // namespace
+
+redline::TextureLayerDesc trackAtlas(const TrackPalette& palette)
+{
+    Canvas cv;
+    // Only the prints themselves (not the road cards: plow, salt, slush).
+    for (TrackKind k : {TrackKind::Tread, TrackKind::BootLeft, TrackKind::BootRight, TrackKind::Hoof, TrackKind::Paw, TrackKind::CatPaw,
+                        TrackKind::Bird, TrackKind::Body, TrackKind::Scuff})
+        paintCell(cv, k, &palette);
+    redline::TextureLayerDesc d;
+    d.name = palette.name;
+    d.pixelsWidth = d.pixelsHeight = kAtlas;
+    d.albedoPixels = toBytes(cv, 0);
+    d.normalPixels = toBytes(cv, 1);
+    d.armPixels = toBytes(cv, 2);
+    d.tileMetres = 1.0f;
+    d.normalStrength = palette.normalStrength;
+    return d;
+}
 
 redline::TextureLayerDesc snowTrackAtlas()
 {

@@ -73,6 +73,8 @@ cbuffer FrameConstants : register(b0)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
     float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), yzw spare
+    float4 gPushers[64];     // trees T13: what presses the plants down: two rows each, (start (world), radius + 16 x strength in 64ths), (end, 0)
+    float4 gPusherInfo;      // x how many
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -567,7 +569,9 @@ float3 treeBend(float3 worldPos, float3 origin, float4 params, float time)
     gust *= (1.0 + 1.5 * treeGust(params)) * (1.0 - 0.35 * load);
     float phase = frac(dot(origin.xz, float2(0.137, 0.071))) * 6.2832;
     float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
-    float h = max(rel.y, 0.0) * 0.1;
+    // Flag 32768: a crop row (trees/Crops.h): stalks a few metres tall bend
+    // like a tree's top does, so its height counts for more.
+    float h = max(rel.y, 0.0) * ((drawFlags(params) & 32768u) != 0u ? 0.42 : 0.1);
     float lean = (0.012 * s + 0.0022 * s * s) * gust * swing * h * h;
     float3 bent = rel + float3(dir.x, 0.0, dir.y) * min(lean, len * 0.35);
     float reach = length(rel.xz);
@@ -598,6 +602,41 @@ float3 windSway(float3 worldPos, uint material, float layer, float2 uv, float ti
     off += float3(sin(time * 7.3 + ph * 3.1), 0.5 * sin(time * 6.1 + ph * 2.3), cos(time * 8.1 + ph * 2.7)) *
            ((grass ? 0.008 : 0.02) * min(s / 6.0, 1.5));
     return worldPos + off * bend;
+}
+
+// Trees T13: grass, crops and brush pushed aside and pressed down (see the GL
+// shaders' trample; gPushers from Environment::pushers).
+float3 trample(float3 worldPos, float3 origin, uint material, float layer, float2 uv)
+{
+    int n = (int)(gPusherInfo.x + 0.5);
+    if (n == 0 || material != 18u)
+        return worldPos;
+    bool grass = abs(layer - gWind.w) < 0.5;
+    float tip = saturate(1.0 - frac(uv.y * 2.0) * 1.1);
+    if (grass && tip <= 0.0)
+        return worldPos;
+    float3 off = float3(0.0, 0.0, 0.0);
+    for (int i = 0; i < 32; ++i) {
+        if (i >= n)
+            break;
+        float4 q = gPushers[i * 2];
+        float3 b = gPushers[i * 2 + 1].xyz;
+        float r = fmod(q.w, 16.0);
+        float2 ab = b.xz - q.xz;
+        float t = dot(ab, ab) > 1e-6 ? saturate(dot(worldPos.xz - q.xz, ab) / dot(ab, ab)) : 0.0;
+        float3 c = lerp(q.xyz, b, t);
+        float2 d = worldPos.xz - c.xz;
+        float dist = length(d);
+        float above = worldPos.y - c.y;
+        if (dist > r * 1.8 || above < -0.6 || above > 2.6)
+            continue;
+        float up = grass ? tip : saturate(above / 1.2);
+        float k = (1.0 - smoothstep(r * 0.3, r * 1.8, dist)) * floor(q.w / 16.0) / 63.0 * up;
+        float2 dir = dist > 1e-3 ? d / dist : float2(0.0, 1.0);
+        off.xz += dir * (k * min(r, 1.0) * 0.5);
+        off.y = min(off.y, -k * 0.8 * clamp(above + 0.02, 0.0, 2.6));
+    }
+    return worldPos + off;
 }
 
 // Rain on standing water: rings spreading from where drops land, one drop per
@@ -795,7 +834,7 @@ ShadowVSOut ShadowVS(VSIn i)
     uint m = (uint)(i.mat + 0.5);
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
     float3 placed = treeBend(instancePlace(i, i.pos) + gCameraPos, instOrigin, i.instParams, gTime);
-    placed = windSway(placed, m, i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
+    placed = trample(windSway(placed, m, i.layer, i.uv, gTime, localWind(i.instParams)), instOrigin, m, i.layer, i.uv) - gCameraPos;
     o.pos = mul(gLightViewProj[gDrawIndex], float4(placed, 1.0));
     o.uv = i.uv;
     o.cutout = (m == 18u || m == 19u) ? (int)floor(i.layer + 0.5) : -1;
@@ -844,7 +883,8 @@ LitVSOut LitVS(VSIn i)
     o.ownWet = i.nrm.w;
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
     float3 swayed = treeBend(o.rel + gCameraPos, instOrigin, i.instParams, gTime);
-    o.rel = windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
+    o.rel = trample(windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)), instOrigin, (uint)(i.mat + 0.5),
+                    i.layer, i.uv) - gCameraPos;
     if ((uint)(i.mat + 0.5) == 27u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 8192u) != 0u) {
         // A fur shell (params.w flag 8192, x = how far out, 0..1): the skin pushed out along
         // its normal by that share of the fur's length (layer = -1 - mm), the hairs sagging a
@@ -1481,6 +1521,11 @@ LitOut LitPS(LitVSOut i)
         float b = (kBayer[q.y * 4u + q.x] + 0.5) / 16.0;
         if (i.fade > 0.0 ? b >= i.fade : b < -i.fade) discard;
     }
+    // A far crop sheet (flag 16384, trees/Crops.h) gives way to the real plants
+    // near the camera: gone inside params.x metres, thinning in over params.y.
+    if ((((uint)(max(drawParams.w, 0.0) + 0.5)) & 16384u) != 0u &&
+        hash12(floor(i.svPos.xy) + float2(17.0, 3.0)) > smoothstep(drawParams.x - drawParams.y, drawParams.x, length((gCameraPos - P).xz)))
+        discard;
     bool grassDraw = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 128u) != 0u;
     // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
     if (grassDraw &&
@@ -1501,6 +1546,17 @@ LitOut LitPS(LitVSOut i)
     }
 
     float3 albedo = i.albedo;
+    // A far crop sheet's rows (params.z: row spacing, + rows along X, - along Z)
+    // and the leafy unevenness of a canopy, fading out before the stripes alias.
+    if ((((uint)(max(drawParams.w, 0.0) + 0.5)) & 16384u) != 0u && abs(drawParams.z) > 0.01) {
+        float across = drawParams.z > 0.0 ? P.z : P.x;
+        float sp = abs(drawParams.z);
+        float fw = fwidth(across) / sp;
+        float rows = 0.5 + 0.5 * cos(across / sp * 6.2832);
+        albedo *= lerp(0.72 + 0.4 * rows, 1.0, smoothstep(0.25, 0.6, fw));
+        albedo *= 0.8 + 0.35 * valueNoise(P.xz * 1.7) * (1.0 - smoothstep(0.3, 1.5, fwidth(P.x)));
+        albedo *= 0.9 + 0.2 * valueNoise(P.xz * 0.12);
+    }
     float roughness = 0.75;
     float metal = 0.0;
     float f0s = 0.04;
@@ -1789,7 +1845,8 @@ LitOut LitPS(LitVSOut i)
         float lush = saturate(i.rawColor.g);
         float floorW = saturate(i.rawColor.b);
         int layerPair = (int)(i.uv.x + 0.5);
-        int rockL = layerPair % 256, sandL = layerPair / 256;
+        int rockL = layerPair % 256, sandL = (layerPair / 256) % 256;
+        int soilL = layerPair / 65536; // ploughed fields' soil (trees/Fields.h)
         float2 guv = P.xz;
         float2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
         float3 gA = float3(0.16, 0.24, 0.08), rA = float3(0.30, 0.29, 0.27), sA = float3(0.62, 0.55, 0.42);
@@ -1834,6 +1891,50 @@ LitOut LitPS(LitVSOut i)
             gA = lerp(gA, litter, fw);
             gM.g = lerp(gM.g, 0.95, fw);
         }
+        // A ploughed field (trees/Fields.h): colour.b below zero, -1 with the
+        // rows along X, -2 along Z. Turned soil, its tracks along the rows,
+        // patchy with damp and dry, darker and shinier after rain.
+        float soilW = saturate(-i.rawColor.b);
+        if (soilW > 0.0) {
+            bool rowsZ = i.rawColor.b < -1.5;
+            float2 suv = rowsZ ? P.zx : P.xz;
+            float3 soA = float3(0.13, 0.095, 0.07), soM = float3(1.0, 0.9, 0.0);
+            float2 soN = float2(0.0, 0.0);
+            if (gIndoorInfo.y > 0.5 && soilL > 0) {
+                sampleSet(soilL, suv, soA, soN, soM);
+                soN = rowsZ ? soN.yx : soN;
+            }
+            soA *= (0.8 + 0.4 * valueNoise(P.xz * 0.018)) * (0.9 + 0.2 * valueNoise(P.xz * 0.13));
+            soA *= lerp(1.0, 0.55, gWetness);
+            gA = lerp(gA, soA, soilW);
+            gN = lerp(gN, soN, soilW);
+            gM = lerp(gM, float3(soM.r, lerp(soM.g, 0.35, gWetness), soM.b), soilW);
+        }
+        // Bare ground and mud after rain (trees T12): flat, low patches where
+        // the grass has worn away (Grass.cpp thins its blades over the same
+        // noise, GroundMeshes.h bareGroundAt) show dry dirt, going to dark
+        // mud as the ground soaks (the weather's wetness) and spreading out
+        // into the sward round them, water standing in the lowest. The soil
+        // slot holds the mud's layer off the fields.
+        float mudW = 0.0, hollow = 0.0;
+        if (soilW <= 0.0) {
+            hollow = valueNoise(P.xz * 0.045) * 0.55 + valueNoise(P.xz * 0.27) * 0.3 + valueNoise(P.xz * 1.9) * 0.15;
+            float flatGround = smoothstep(0.92, 0.99, N.y) * (1.0 - floorW) * (1.0 - sandW);
+            float bare = smoothstep(0.66, 0.72, hollow);
+            float soaked = smoothstep(0.62 - 0.1 * gWetness, 0.7 - 0.1 * gWetness, hollow) * smoothstep(0.05, 0.5, gWetness);
+            mudW = max(bare, soaked) * flatGround;
+            if (mudW > 0.0) {
+                float3 muA = float3(0.1, 0.08, 0.06), muM = float3(1.0, 0.5, 0.0);
+                float2 muN = float2(0.0, 0.0);
+                if (gIndoorInfo.y > 0.5 && soilL > 0)
+                    sampleSet(soilL, P.xz, muA, muN, muM);
+                // Dry it's a paler, dusty brown; wet, dark and slick.
+                muA *= lerp(1.35, 0.62, gWetness);
+                gA = lerp(gA, muA, mudW);
+                gN = lerp(gN, muN, mudW);
+                gM = lerp(gM, float3(muM.r, lerp(min(muM.g + 0.15, 1.0), 0.22, gWetness), muM.b), mudW);
+            }
+        }
         // Rocky ground is mottled by lichen and weather at a scale the photo can't hold,
         // a far bigger repeat of the rock hides its tiling on the mountainsides,
         // and steep faces show their bedding as faint level bands.
@@ -1863,6 +1964,14 @@ LitOut LitPS(LitVSOut i)
         roughness = clamp(arm.g, 0.3, 1.0);
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, guv, tn);
+        // Water standing in the deepest of the mud.
+        float pool = mudW * smoothstep(0.76, 0.8, hollow + 0.05 * gWetness) * gWetness * (1.0 - wS) * (1.0 - wR);
+        if (pool > 0.0) {
+            mirror = max(mirror, pool * 0.85);
+            roughness = lerp(roughness, 0.03, pool);
+            albedo *= 1.0 - 0.45 * pool;
+            N = normalize(lerp(N, float3(0, 1, 0), pool));
+        }
         float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
         albedo = lerp(albedo, float3(0.86, 0.88, 0.92), snow);
         roughness = lerp(roughness, 0.5, snow);
@@ -1888,10 +1997,17 @@ LitOut LitPS(LitVSOut i)
             rM = mX * bw.x + mY * bw.y + mZ * bw.z;
             rN = topFace ? nY : (abs(N.x) > abs(N.z) ? nX : nZ);
         }
-        rA *= 0.8 + 0.4 * valueNoise(P.xz * 0.35 + (P.y * 0.5).xx);
-        float lichen = smoothstep(0.64, 0.72, valueNoise(P.xz * 2.7 + float2(P.y * 1.9, -P.y * 1.3)));
+        // Mottling, lichen and moss patches projected like the texture, from all
+        // three directions: noise of P.xz shifted by P.y smears into long
+        // diagonal streaks down a steep face.
+        float2 mottleW = float2(0.0, 0.0);
+        mottleW.x = valueNoise(P.zy * 0.35) * bw.x + valueNoise(P.xz * 0.35) * bw.y + valueNoise(P.xy * 0.35 + float2(17.0, 5.0)) * bw.z;
+        mottleW.y = valueNoise(P.zy * 2.7 + float2(3.1, 8.2)) * bw.x + valueNoise(P.xz * 2.7) * bw.y + valueNoise(P.xy * 2.7 + float2(11.0, 2.4)) * bw.z;
+        rA *= 0.8 + 0.4 * mottleW.x;
+        float lichen = smoothstep(0.64, 0.72, mottleW.y);
         rA = lerp(rA, float3(0.46, 0.45, 0.36), lichen * 0.55);
-        float moss = smoothstep(0.35, 0.8, N.y + (valueNoise(P.xz * 0.9 + P.yy) - 0.5) * 0.6) * saturate(drawParams.x);
+        float mossN = valueNoise(P.zy * 0.9 + float2(5.0, 1.0)) * bw.x + valueNoise(P.xz * 0.9) * bw.y + valueNoise(P.xy * 0.9 + float2(2.0, 9.0)) * bw.z;
+        float moss = smoothstep(0.35, 0.8, N.y + (mossN - 0.5) * 0.6) * saturate(drawParams.x);
         float3 mossA = lerp(float3(0.05, 0.075, 0.025), float3(0.1, 0.12, 0.04), valueNoise(P.xz * 3.1));
         albedo = i.albedo * lerp(rA, mossA, moss);
         texAO = lerp(1.0, rM.r, 0.85);

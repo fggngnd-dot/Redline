@@ -860,4 +860,10 @@ void leafMass(MeshBuilder& mb, glm::vec3 base, glm::vec3 radii, uint64_t seed, i
     }
 }
 
+void leafCard(MeshBuilder& mb, const glm::vec3& centre, const glm::vec3& right, const glm::vec3& up, int cell,
+              const glm::vec3& shadeNormal, const glm::vec3& color)
+{
+    card(mb, centre, right, up, cell, shadeNormal, color, surfaces().leaves);
+}
+
 } // namespace sandbox

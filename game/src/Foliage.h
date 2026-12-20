@@ -80,4 +80,9 @@ void bush(redline::MeshBuilder& mb, glm::vec3 base, float radius, uint64_t seed)
 void leafMass(redline::MeshBuilder& mb, glm::vec3 base, glm::vec3 radii, uint64_t seed, int cell, float cardSize,
               glm::vec3 tint, float density);
 
+// One leaf card (both sides) of the leaf atlas's `cell`: corners at
+// centre -/+ right -/+ up, shaded as if facing `shadeNormal`.
+void leafCard(redline::MeshBuilder& mb, const glm::vec3& centre, const glm::vec3& right, const glm::vec3& up, int cell,
+              const glm::vec3& shadeNormal, const glm::vec3& color);
+
 } // namespace sandbox

@@ -1,5 +1,7 @@
 #include "GroundMeshes.h"
 #include "trees/Coast.h"
+#include "trees/Fields.h"
+#include "trees/Meadows.h"
 #include "Foliage.h"
 #include "Random.h"
 #include "Surfaces.h"
@@ -72,15 +74,27 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
     const Surfaces& sf = surfaces();
     const Island& isl = w.island();
     float sand = 0.0f;
+    // A river's natural banks are stony mud and gravel bars, not beach sand.
+    // The two layers meet where neither shows (85 m from the shore: the beach
+    // has faded out by 70 m, the bank fades in from 95 m), so the layer index,
+    // which blends across a triangle like any vertex value, never mixes.
+    bool riverbank = false;
     if (!paved && sandy && h < 2.5f) {
         const float shore = isl.shoreDistance(p);
+        riverbank = shore > 85.0f;
         if (shore < 70.0f)
             sand = smooth(1.6f, 0.2f, h) * smooth(70.0f, 25.0f, shore); // a beach, then lawns
         else {
             const RiverInfo r = isl.river(p);
             if (!r.walled && r.distance < r.halfWidth + 14.0f)
-                sand = smooth(1.2f, 0.0f, h) * 0.85f;
+                sand = smooth(1.4f, 0.0f, h) * 0.9f * smooth(95.0f, 140.0f, shore);
         }
+    }
+    // Freshwater marsh (trees/Meadows.h): black muck and green, not sandy banks.
+    float marsh = 0.0f;
+    if (!paved && sandy && h < kWaterLevel + 2.2f && h > kWaterLevel - 1.2f) {
+        marsh = trees::wetAt(w, p, h).marsh;
+        sand *= 1.0f - smooth(0.05f, 0.4f, marsh);
     }
     if (!paved && sandy && h < 14.0f && sand < 0.9f) {
         // The sea's dunes (trees/Coast.h): bare sand between the beachgrass
@@ -91,6 +105,8 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
                                : c.zone == trees::CoastZone::Foredune ? 0.8f
                                : c.zone == trees::CoastZone::BackDune ? 0.45f * smooth(200.0f, 90.0f, c.shore)
                                                                       : 0.0f;
+            if (dune > 0.0f)
+                riverbank = false; // dunes are the sea's sand
             sand = std::max(sand, dune);
         }
     }
@@ -112,10 +128,14 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
         if (forestFloor > 0.0f && (w.roads().onCorridor(p, 4.0f) || w.coast().clearing(p)))
             forestFloor = 0.0f;
     }
+    if (marsh > 0.0f) // dark, wet ground under the cattails (the forest-floor layer: rich and dark)
+        forestFloor = std::max(forestFloor, 0.7f * smooth(0.05f, 0.5f, marsh));
     v.color = {sand, lush, forestFloor};
     v.material = float(Material::Terrain);
     const int rockLayer = paved ? sf.concrete : sf.rock;
-    v.uv = {float(std::max(rockLayer, 0) + 256 * std::max(sf.sand, 0)), std::clamp(rock, 0.0f, 1.0f)};
+    // Off the paving, the mud that comes up after rain (the shader's; trees T12).
+    const int sandLayer = riverbank && sf.riverbank >= 0 ? sf.riverbank : sf.sand;
+    v.uv = {float(std::max(rockLayer, 0) + 256 * std::max(sandLayer, 0) + (paved ? 0 : 65536 * std::max(sf.mud, 0))), std::clamp(rock, 0.0f, 1.0f)};
     v.layer = float(base);
     return v;
 }
@@ -473,6 +493,102 @@ bool insideLandmark(const World& w, glm::vec2 p)
 
 } // namespace
 
+namespace {
+
+// The shaders' hash12 and valueNoise, in C++ (GLShaders.inl), for bareGroundAt.
+float shaderHash12(glm::vec2 p)
+{
+    glm::vec3 p3 = glm::fract(glm::vec3(p.x, p.y, p.x) * 0.1031f);
+    p3 += glm::dot(p3, glm::vec3(p3.y, p3.z, p3.x) + 33.33f);
+    return glm::fract((p3.x + p3.y) * p3.z);
+}
+
+float shaderValueNoise(glm::vec2 p)
+{
+    const glm::vec2 i = glm::floor(p), f = glm::fract(p);
+    const glm::vec2 u = f * f * (3.0f - 2.0f * f);
+    return glm::mix(glm::mix(shaderHash12(i), shaderHash12(i + glm::vec2(1, 0)), u.x),
+                    glm::mix(shaderHash12(i + glm::vec2(0, 1)), shaderHash12(i + glm::vec2(1, 1)), u.x), u.y);
+}
+
+} // namespace
+
+float bareGroundAt(const World& world, glm::vec2 p)
+{
+    // As the terrain shader works it out (its bare patches, before rain spreads them).
+    const float hollow = shaderValueNoise(p * 0.045f) * 0.55f + shaderValueNoise(p * 0.27f) * 0.3f + shaderValueNoise(p * 1.9f) * 0.15f;
+    if (hollow < 0.66f)
+        return 0.0f;
+    const float t = std::clamp((hollow - 0.66f) / 0.06f, 0.0f, 1.0f);
+    const glm::vec2 slope = world.island().slopeAt(p);
+    const float ny = 1.0f / std::sqrt(1.0f + glm::dot(slope, slope));
+    const float flat = std::clamp((ny - 0.92f) / 0.07f, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t) * flat * flat * (3.0f - 2.0f * flat);
+}
+
+SoftGround softGroundAt(const World& world, glm::vec2 p, float wet)
+{
+    SoftGround g;
+    const Island& isl = world.island();
+    const float h = groundAt(world, p);
+    if (h < kWaterLevel - 0.4f)
+        return g; // under water: the prints wash out at once
+    auto smooth = [](float a, float b, float x) {
+        const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    // Sand: the sea's beaches and dunes (as terrainVertex lays them out).
+    const float shore = isl.shoreDistance(p);
+    if (h < 14.0f && shore < 200.0f) {
+        float sand = h < 2.5f && shore < 70.0f ? smooth(1.6f, 0.2f, h) * smooth(70.0f, 25.0f, shore) : 0.0f;
+        const trees::CoastHere c = trees::coastAt(world, p, h, false);
+        sand = std::max(sand, c.zone == trees::CoastZone::Beach      ? 1.0f
+                              : c.zone == trees::CoastZone::Foredune ? 0.8f
+                              : c.zone == trees::CoastZone::BackDune ? 0.45f
+                                                                     : 0.0f);
+        if (sand > 0.3f) {
+            g.sand = sand;
+            g.damp = h < kWaterLevel + 0.9f || wet > 0.4f; // the swash zone, or after rain
+            g.depth = g.damp ? 0.03f : 0.06f;              // dry sand: a foot sinks in, a shapeless hole
+            return g;
+        }
+    }
+    // Ploughed fields after rain.
+    if (wet > 0.15f && trees::farmland(world).fieldAt(p).valid()) {
+        g.mud = smooth(0.15f, 0.5f, wet);
+        g.depth = 0.05f + 0.07f * g.mud;
+        return g;
+    }
+    // The rivers' natural banks: stony mud down by the water.
+    if (h < kWaterLevel + 1.4f && shore > 85.0f) {
+        const RiverInfo r = isl.river(p);
+        if (!r.walled && r.distance < r.halfWidth + 14.0f) {
+            g.mud = smooth(kWaterLevel + 1.4f, kWaterLevel + 0.3f, h);
+            g.depth = 0.04f;
+        }
+    }
+    // Marsh: always soft.
+    if (h < kWaterLevel + 2.2f && h > kWaterLevel - 1.2f)
+        g.mud = std::max(g.mud, smooth(0.25f, 0.6f, trees::wetAt(world, p, h).marsh));
+    // The bare hollows: dirt that goes to mud after rain (the terrain shader's mudW).
+    if (wet > 0.05f) {
+        const float hollow = shaderValueNoise(p * 0.045f) * 0.55f + shaderValueNoise(p * 0.27f) * 0.3f + shaderValueNoise(p * 1.9f) * 0.15f;
+        const float soaked = smooth(0.62f - 0.1f * wet, 0.7f - 0.1f * wet, hollow) * smooth(0.05f, 0.5f, wet);
+        const float bare = smooth(0.66f, 0.72f, hollow) * smooth(0.1f, 0.4f, wet); // dry dirt takes only a faint print
+        if (std::max(soaked, bare) > 0.0f) {
+            const glm::vec2 slope = isl.slopeAt(p);
+            const float ny = 1.0f / std::sqrt(1.0f + glm::dot(slope, slope));
+            float floor = 0.0f;
+            if (world.blockKind(world.blockX(p.x), world.blockZ(p.y)) == BlockKind::Rural)
+                floor = smooth(0.22f, 0.55f, wild::forestCover(world, p));
+            g.mud = std::max(g.mud, std::max(soaked, bare) * smooth(0.92f, 0.99f, ny) * (1.0f - floor));
+        }
+    }
+    if (g.mud > 0.0f)
+        g.depth = std::max(g.depth, 0.03f + 0.08f * g.mud * std::min(wet + 0.3f, 1.0f));
+    return g;
+}
+
 float groundAt(const World& world, glm::vec2 p)
 {
     const Island& isl = world.island();
@@ -568,6 +684,16 @@ void terrainPatch(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, i
     if (o.skipDeepWater && top < kWaterLevel - 3.0f)
         return; // deep under the water: nobody sees it
     const float e = std::max(1.0f, std::min((hi.x - lo.x) / float(nx), (hi.y - lo.y) / float(nz)));
+    // A ploughed field (a block or a lane of one, trees/Fields.h): turned
+    // soil instead of grass, its tracks along the rows (terrain colour.b
+    // below zero: -1 rows along X, -2 along Z; the soil's texture rides in
+    // uv.x above the rock and sand).
+    float soil = 0.0f;
+    if (!o.paved && o.baseLayer < 0 && surfaces().soil >= 0 && std::max(hi.x - lo.x, hi.y - lo.y) <= w.pitch() + 1.0f) {
+        const trees::Field f = trees::farmland(w).fieldAt((lo + hi) * 0.5f);
+        if (f.valid() && f.crop != trees::Crop::Hay) // alfalfa stands for years: its ground stays grassy
+            soil = f.alongX ? -1.0f : -2.0f;
+    }
     const auto first = uint32_t(mb.vertexCount());
     for (int j = 0; j <= nz; ++j)
         for (int i = 0; i <= nx; ++i) {
@@ -576,7 +702,12 @@ void terrainPatch(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, i
             glm::vec3 n = terrainNormal(w, p, e);
             if (h >= o.maxHeight - 0.01f)
                 n = {0, 1, 0};
-            mb.vertex(terrainVertex(w, p, h, n, base, o.paved, o.sand));
+            Vertex v = terrainVertex(w, p, h, n, base, o.paved, o.sand);
+            if (soil < 0.0f) {
+                v.color.b = soil;
+                v.uv.x += 65536.0f * float(std::max(surfaces().soil, 0) - std::max(surfaces().mud, 0)); // the field's soil in the mud's slot
+            }
+            mb.vertex(v);
         }
     for (int j = 0; j < nz; ++j)
         for (int i = 0; i < nx; ++i) {
