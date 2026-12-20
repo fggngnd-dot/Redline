@@ -5499,6 +5499,14 @@ int run(int argc, char** argv)
         }
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
+        if (humanMesh && playerGrime.bound()) {
+            // What people can see on him (looks/Appearance.h), and a shower takes it all off.
+            if (sim.body().takeWashed())
+                playerGrime.clean();
+            using GK = sandbox::CharacterGrime::Kind;
+            sim.setPlayerGrime({playerGrime.meanBlood(GK::Cloth), playerGrime.meanBlood(GK::Skin), playerGrime.meanDirt(GK::Cloth),
+                                playerGrime.meanWet(GK::Cloth)});
+        }
         const auto& bones = sim.playerBones();
         if (sim.playerCar() || sim.player().state() == sandbox::Player::State::Hidden) {
             // Behind tinted glass, or down in a dumpster: nothing to draw (he dries off and cools down).

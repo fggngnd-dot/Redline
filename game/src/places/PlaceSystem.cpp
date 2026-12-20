@@ -508,7 +508,12 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
         if (!p.owned)
             break;
         if (press("sleep 8 hours (saves the game)")) {
-            const std::string slept = sim.body().sleep(8.0f);
+            std::string slept = sim.body().sleep(8.0f);
+            // Up in your own place: a hot shower before you head out (sweat, grime, smell, blood all off).
+            if (slept.rfind("You lie there", 0) != 0 && slept.rfind("You're bleeding", 0) != 0) {
+                sim.body().use(body::ItemId::Shower);
+                slept += " A hot shower after.";
+            }
             if (persist())
                 say(slept + " Game saved.");
             else

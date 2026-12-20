@@ -32,6 +32,9 @@ target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
 # fitness and weight, the experimental vial, saving.
 add_executable(RedlineBodyChecks BodyChecks.cpp)
 target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)
+# How Teo looks to people and the police: marks, cover, masks, respect, fear.
+add_executable(RedlineLooksChecks LooksChecks.cpp)
+target_link_libraries(RedlineLooksChecks PRIVATE RedlineGame)
 
 # Animation foundation: the 52-bone skeleton, hand grips, layers and masks,
 # additive poses, inertialization and two-bone IK.

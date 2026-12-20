@@ -481,8 +481,10 @@ void BodyView::drawHud(const Simulation& sim, const BodyShops& shops, int cash, 
         const Grooming& g = body.grooming();
         m_hud.text("LOOKS", {x + 22.0f * u, y}, 24.0f * u, {0.95f, 0.78f, 0.25f, 1.0f});
         y += 30.0f * u;
-        std::snprintf(line, sizeof line, "Hair: %s (%.0f cm)   Beard: %s (%.0f mm)", hairStyles()[size_t(std::clamp(g.hairStyle, 0, int(hairStyles().size()) - 1))],
-                      double(g.hairCm), beardStyles()[size_t(std::clamp(g.beardStyle, 0, int(beardStyles().size()) - 1))], double(g.beardMm));
+        std::snprintf(line, sizeof line, "Hair: %s (%s, %.0f cm on top)   Beard: %s (%.0f mm)",
+                      hairStyles()[size_t(std::clamp(g.hairStyle, 0, int(hairStyles().size()) - 1))],
+                      hairWords(g.hair, g.hairStyle).c_str(), double(g.topCm()),
+                      beardStyles()[size_t(std::clamp(g.beardStyle, 0, int(beardStyles().size()) - 1))], double(g.beardMm()));
         m_hud.text(line, {x + 22.0f * u, y}, 21.0f * u, Rgba::white(0.85f));
         y += 28.0f * u;
         std::snprintf(line, sizeof line, "%d tattoo%s, %d scar%s", int(g.tattoos.size()), g.tattoos.size() == 1 ? "" : "s",

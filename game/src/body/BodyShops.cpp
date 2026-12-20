@@ -332,16 +332,16 @@ void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
             add(id);
         break;
     case VendorId::IronLung:
-        for (ItemId id : {ItemId::Workout, ItemId::ProteinShake, ItemId::Salad, ItemId::Banana})
+        for (ItemId id : {ItemId::Workout, ItemId::Shower, ItemId::ProteinShake, ItemId::Salad, ItemId::Banana})
             add(id);
         break;
     case VendorId::InkClippers: {
-        const auto& hair = hairStyles();
+        const auto& hair = hairStyleTable();
         for (size_t i = 0; i < hair.size(); ++i)
-            add(ItemId::Haircut, int(i), std::string("Haircut: ") + hair[i]);
-        const auto& beard = beardStyles();
+            add(ItemId::Haircut, int(i), std::string("Haircut: ") + hair[i].name, hair[i].price);
+        const auto& beard = beardStyleTable();
         for (size_t i = 1; i < beard.size(); ++i)
-            add(ItemId::BeardTrim, int(i), std::string("Beard: ") + beard[i]);
+            add(ItemId::BeardTrim, int(i), std::string("Beard: ") + beard[i].name, beard[i].price);
         add(ItemId::Shave);
         const auto& tats = tattooDesigns();
         for (size_t i = 0; i < tats.size(); ++i)
@@ -372,6 +372,8 @@ void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
         break;
     case VendorId::Hospital:
         add(ItemId::HospitalCare, 0, {}, sim.body().treatmentCost(true));
+        if (!sim.body().oldInjuries().empty())
+            add(ItemId::Surgery);
         add(ItemId::Painkillers, 0, "Oxynil prescription (10)", 25);
         add(ItemId::ColdMedicine);
         break;
@@ -393,6 +395,14 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
                                              : "\"Not with that cast, champ.\" Heal up first.");
         return;
     }
+    // How he looks decides whether he gets served (looks/Appearance.h).
+    const looks::Appearance look = sim.appearance();
+    const bool noQuestions = v.id == VendorId::AlleyDoc || v.id == VendorId::Dealer || v.id == VendorId::Hospital;
+    if (!noQuestions && look.bloody > 0.35f) {
+        say(v.look == VendorLook::Cart || v.look == VendorLook::Person ? "\"Jesus, man. Is that blood? Keep walking.\""
+                                                                      : "\"Whoa. Not like that you're not. Out. Now.\"");
+        return;
+    }
     if (e.price > 0 && !places.spend(e.price)) {
         char buf[96];
         std::snprintf(buf, sizeof buf, "Not enough cash: that's $%d.", e.price);
@@ -408,7 +418,8 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
         line = body.use(e.item, e.option);
     }
     const bool refunded =
-        line.rfind("Not enough", 0) == 0 || line.rfind("Your hair's too short", 0) == 0 || line.rfind("You're out of skin", 0) == 0;
+        line.rfind("Not enough", 0) == 0 || line.rfind("\"Not enough", 0) == 0 || line.rfind("Your hair's too short", 0) == 0 ||
+        line.rfind("You're out of skin", 0) == 0 || line.rfind("\"Your bones look fine", 0) == 0;
     if (refunded) {
         places.addCash(e.price); // it didn't happen: money back
     } else if (e.price > 0 && (v.look == VendorLook::Counter || v.look == VendorLook::Storefront)) {
@@ -419,6 +430,8 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
         sim.reportPlayer(std::max(1, sim.services().wanted().stars()));
         line += " The nurse recognised you from the news. The police are on their way.";
     }
+    if (!noQuestions && look.smell > 0.6f && e.item != ItemId::Shower)
+        line += v.look == VendorLook::Person ? " They take a step back from you." : " The clerk breathes through their mouth until you're gone.";
     say(line);
     places.persist();
 }

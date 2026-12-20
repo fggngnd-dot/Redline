@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdint>
 #include <glm/geometric.hpp>
+#include <string>
+#include <vector>
 
 namespace sandbox {
 
@@ -19,6 +21,7 @@ constexpr std::array<float, kTraits> kLife = {
     600.0f, // height
     420.0f, // hair
     300.0f, // facial hair
+    800.0f, // marks (a face tattoo sticks in the mind)
     260.0f, // top
     240.0f, // shirt
     300.0f, // bottoms
@@ -40,6 +43,7 @@ constexpr std::array<float, kTraits> kWeight = {
     0.3f, // height
     0.5f, // hair
     0.2f, // facial hair
+    0.9f, // marks
     1.0f, // top
     0.5f, // shirt
     0.7f, // bottoms
@@ -59,7 +63,25 @@ bool vehicleTrait(Trait t)
     return t == Trait::Vehicle || t == Trait::VehicleColour || t == Trait::VehicleState || t == Trait::Plate;
 }
 // Visible on a driver through the windscreen.
-bool seenInCar(Trait t) { return t == Trait::Sex || t == Trait::Hair || t == Trait::FacialHair || t == Trait::Age || t == Trait::Top; }
+bool seenInCar(Trait t)
+{
+    return t == Trait::Sex || t == Trait::Hair || t == Trait::FacialHair || t == Trait::Age || t == Trait::Top || t == Trait::Marks;
+}
+// The marks as separate things ("a tattoo on his neck, a black eye").
+std::vector<std::string> markList(const std::string& v)
+{
+    std::vector<std::string> out;
+    size_t at = 0;
+    while (at < v.size()) {
+        size_t comma = v.find(", ", at);
+        if (comma == std::string::npos)
+            comma = v.size();
+        if (comma > at)
+            out.push_back(v.substr(at, comma - at));
+        at = comma + 2;
+    }
+    return out;
+}
 bool movement(Trait t) { return t == Trait::Heading || t == Trait::Street; }
 
 uint32_t mix(uint32_t a, uint32_t b)
@@ -110,7 +132,7 @@ std::string SuspectDescription::person(float time) const
             out += (out.empty() ? "" : sep) + p;
     };
     std::string who;
-    for (Trait t : {Trait::Sex, Trait::Age, Trait::Build, Trait::Height, Trait::Hair, Trait::FacialHair})
+    for (Trait t : {Trait::Sex, Trait::Age, Trait::Build, Trait::Height, Trait::Hair, Trait::FacialHair, Trait::Marks})
         join(who, part(t), ", ");
     std::string clothes;
     for (Trait t : {Trait::Top, Trait::Shirt, Trait::Bottoms, Trait::Shoes})
@@ -177,6 +199,7 @@ SuspectDescription witnessed(const SuspectDescription& truth, float distance, bo
         0.45f, // height
         0.60f, // hair
         0.30f, // facial hair
+        0.80f, // marks (what people remember first)
         0.95f, // top
         0.55f, // shirt (under a jacket)
         0.70f, // bottoms
@@ -201,6 +224,8 @@ SuspectDescription witnessed(const SuspectDescription& truth, float distance, bo
         float p = kNoticed[size_t(t)] * clarity;
         if ((tr == Trait::Shoes || tr == Trait::FacialHair) && distance > 12.0f)
             p *= 0.2f;
+        if (tr == Trait::Marks && distance > 10.0f)
+            p *= 0.45f; // a neck tattoo from across the street: maybe
         if (tr == Trait::Plate && distance > 25.0f)
             p = 0.0f;
         bool noticed = false;
@@ -375,6 +400,17 @@ float WantedLevel::match(const SuspectDescription& now, float time) const
         if ((tr == Trait::Weapon || tr == Trait::VehicleState) && !now.knows(tr))
             continue; // put away: neither for nor against
         known += f;
+        if (tr == Trait::Marks) {
+            // Each reported mark that still shows counts for; covered or gone counts against.
+            const std::vector<std::string> said = markList(d.get(tr)), shown = markList(now.get(tr));
+            int found = 0;
+            for (const std::string& m : said)
+                found += std::find(shown.begin(), shown.end(), m) != shown.end() ? 1 : 0;
+            const float share = said.empty() ? 0.0f : float(found) / float(said.size());
+            agree += f * share;
+            against += f * (1.0f - share);
+            continue;
+        }
         if (tr == Trait::Plate ? now.get(tr).rfind(d.get(tr), 0) == 0 : now.get(tr) == d.get(tr))
             agree += f;
         else

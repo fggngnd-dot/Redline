@@ -37,6 +37,8 @@ enum class ItemId : int {
     TattooRemoval, // option = the BodySpot it comes off
     // The city's street vendors (city/StreetVendors.cpp): carts, coolers and the ice cream truck
     Paleta, Elote, Esquites, Tamales, ChampurradoCup, ChicagoDog, IceCreamBar, SnoCone, StreetWiser,
+    // Looks and body (LB1): a shower (home, the gym, a motel) and surgery on an old break
+    Shower, Surgery,
     Count
 };
 constexpr int kItemCount = int(ItemId::Count);

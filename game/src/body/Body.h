@@ -29,13 +29,16 @@
 // seconds each), so a game day passes in 48 real minutes.
 
 #include "body/Consumables.h"
+#include "body/Style.h"
 #include "body/Workouts.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <glm/vec3.hpp>
 #include <iosfwd>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sandbox::body {
@@ -61,6 +64,24 @@ struct Injury {
     float healed = 0.0f;    // 0..1: gone at 1
     bool treated = false;   // bandaged / in a cast / stitched: heals faster, bleeding stops
     bool left = false;      // which arm or leg
+    BodySpot spot = BodySpot::Chest; // where it shows (a bruise on the face is a black eye)
+    float ageHours = 0.0f;  // game hours since it happened (a bruise's colour goes by it)
+};
+
+// A bruise's colour as it heals (real bruises: red at once, blue-purple for
+// the first days, green near day six, yellow-brown after a week, gone in two
+// to three). Game days are 48 real minutes, so the stages are kept in game days.
+enum class BruiseStage : int { Fresh, Purple, Green, Yellow, Count };
+BruiseStage bruiseStage(const Injury& i);
+const char* bruiseStageName(BruiseStage s);
+
+// A break that healed badly (never set in a cast or a sling): it aches in the
+// cold and wet and slows him until a surgeon fixes it.
+struct OldInjury {
+    InjuryKind kind = InjuryKind::BrokenLeg; // BrokenArm, BrokenLeg or BrokenRibs
+    bool left = false;
+    float severity = 0.5f; // 0..1: how badly it set
+    int day = 0;           // game day it healed wrong
 };
 
 enum class ScarKind : int { Bullet, Cut, Surgery, RoadRash, Claws };
@@ -100,13 +121,25 @@ struct Resilience {
     float hitDamage(HitZone zone, float raw) const;
 };
 
+// Hair, beard, ink, scars and how clean he is.
 struct Grooming {
-    float hairCm = 3.0f;   // grows about 0.6 cm a game day
-    float beardMm = 1.0f;  // grows about 2.5 mm a game day
-    int hairStyle = 1;     // hairStyles(): what it was last cut as
-    int beardStyle = 0;    // beardStyles()
+    Grooming();
+    // Lengths by region (body/Style.h): hair in cm (about 0.6 cm a game day),
+    // beard in mm (about 2.5 mm a game day).
+    std::array<float, kHairRegions> hair{};
+    std::array<float, kBeardRegions> beard{};
+    int hairStyle = 0;  // hairStyleTable(): what it was last cut as
+    int beardStyle = 0; // beardStyleTable()
+    float topCm() const { return std::max(hair[size_t(HairRegion::Top)], hair[size_t(HairRegion::Crown)]); }
+    float beardMm() const;  // the longest region
     std::vector<Tattoo> tattoos;
     std::vector<Scar> scars; // they stay
+    // Clean or not. Sweat from running, fights and heat; grime from the street,
+    // falls and fights; both wash off in a shower (swimming takes some).
+    float sweat = 0.0f;          // 0..1
+    float grime = 0.0f;          // 0..1
+    float hoursSinceWash = 6.0f; // game hours: oily hair and a smell build up
+    float product = 0.0f;        // game hours of gel or pomade left (the wet look)
 };
 
 // Chosen in the character creator (later): not simulated.
@@ -123,6 +156,9 @@ struct Activity {
     bool firedShot = false;   // pulled the trigger this step
     int wantedStars = 0;
     bool ragdoll = false;     // knocked down
+    float temperature = 15.0f;// C, the air where he is
+    bool wet = false;         // out in the rain or snow
+    bool sheltered = false;   // indoors or under cover
     bool swimming = false;    // in the water, swimming
     bool cycling = false;     // pedalling a bike
     int blowsLanded = 0;      // fight hits that landed this step (strength training)
@@ -216,7 +252,18 @@ public:
     std::string clockText() const;          // "Day 2, 14:20"
     // Body shape for the character meshes (later): 0..1 each.
     float bodyFat() const;
-    float muscle() const { return m_fitness; }
+    // Lean muscle (0..1), built by strength training and fights, lost slowly
+    // without them; fitness() is cardio (running, swimming).
+    float muscle() const { return m_muscle; }
+    // Words for his build as a witness would put it: "slim build", "muscular build", "heavyset"...
+    std::string buildWords() const;
+    // How unwashed he is: 0 fresh from the shower .. 1 people step away.
+    float smell() const;
+    // Run down: no sleep, binges, long chases, sickness (dark circles, pale, red eyes). 0..1.
+    float haggard() const;
+    // Breaks that healed wrong; and how much they hurt right now (0..1, cold and wet make it worse).
+    const std::vector<OldInjury>& oldInjuries() const { return m_old; }
+    float oldInjuryAche() const { return m_ache; }
     // "Fortified" by Vial No. 9: game hours left.
     float boostedHours() const { return m_boosted; }
 
@@ -229,6 +276,8 @@ public:
     float takeHealthChange();
     // The body gave out (overdose, alcohol poisoning): a reason, once.
     std::string takeCollapse();
+    // Showered since the last call (main.cpp washes the blood and dirt off his mesh).
+    bool takeWashed() { return std::exchange(m_washed, false); }
     // Things to tell the player ("You feel sick...").
     std::vector<std::string> takeMessages();
     // Cardio and strength training (body/Workouts.h); its notes are the HUD's workout toasts.
@@ -240,7 +289,8 @@ public:
     bool loadLine(const std::string& line);       // one "body ..." line; false if not ours
     // Dev menu / test hooks: "drunk 6", "break leg", "bleed", "sick food",
     // "stress 80", "vial heal|boost|worse", "cores 100 20 50", "weight 110",
-    // "fitness 0.9", "beard 30", "hooked nicotine", "time 12", "heal", "reset".
+    // "fitness 0.9", "beard 30", "hooked nicotine", "time 12", "heal", "reset",
+    // "muscle 0.9", "unwashed 96", "shower", "oldbreak leg|arm|ribs", "nosleep 30", "blackeye".
     // Returns false for a command it doesn't know.
     bool devCommand(const std::string& command);
     // Every dev command, for a menu.
@@ -268,18 +318,28 @@ private:
     };
     void gameHours(const Activity& a, float h, bool asleep);
     void applyTraining(); // the workouts' fitness gains and losses
-    void addInjury(InjuryKind k, float severity, bool left);
+    void addInjury(InjuryKind k, float severity, bool left, BodySpot spot = BodySpot::Count);
     void addScar(BodySpot spot, ScarKind kind);
     void say(const std::string& s);
     float random();
     float injuryAmount(InjuryKind k) const; // worst untreated severity left
     void clampAll();
 
+    void stepHygiene(const Activity& a, float h, bool asleep);
+    void stepOldInjuries(const Activity& a, float h);
     std::array<float, 3> m_core{80.0f, 80.0f, 80.0f};
     float m_stamina = 100.0f, m_focus = 100.0f;
     bool m_winded = false;    // ran the stamina bar dry: no sprint until it's back to 25
     float m_stress = 15.0f;
     float m_weight = 80.0f, m_fitness = 0.35f;
+    float m_muscle = 0.45f;        // Teo starts lean and athletic
+    float m_trained = 0.3f;        // training history 0..1: muscle memory (what's lost comes back faster, and less is lost)
+    float m_sleepDebt = 0.0f;      // game hours of sleep owed (haggard)
+    float m_binge = 0.0f;          // 0..1: how hard he's been partying lately
+    float m_ache = 0.0f;           // old injuries aching now
+    float m_nextAche = 2.0f;       // game hours until it's mentioned again
+    std::vector<OldInjury> m_old;
+    bool m_washed = false;
     float m_exercisedToday = 0.0f; // game hours since the last real exercise
     float m_kcal = 0.0f;           // eaten but not yet burned or stored
     std::array<SubstanceState, kSubstanceCount> m_sub{};
