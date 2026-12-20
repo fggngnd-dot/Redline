@@ -1,0 +1,60 @@
+# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+#
+# A sweet old lady who drove getaway cars for a South Side crew in the
+# seventies. She sets Teo a time to beat, critiques his lines, and tips in
+# advice (and cash) if he drives like he means it.
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_granny
+title "The retired wheelman"
+kind job
+app "Lyfted"
+giver "Lyfted"
+blurb "A sweet old lady who used to drive getaway in the seventies."
+requires done.out
+repeatable
+weight 0.5
+
+cast app "Lyfted" voice 3
+cast teo "Teo" voice 1
+cast fare random voice random
+
+marker pickup random home from teo within 200 900 kerb
+marker spot near pickup 0 4
+marker dest random shop from pickup within 900 2400 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+say fare "Hello, dear. {dest}. Bingo starts soon, and I don't like to wait."
+wait_talk
+timer route dest 0.9 "Get her to bingo"
+objective "Take {fare} to {dest}"
+wait 8
+say fare "You brake too early, dear. In seventy-four I took the Kessick River bridge on two wheels with a trunk full of payroll."
+say teo "...I'm sorry?"
+say fare "Oh, nothing. Old lady stories. Left here. Trust me."
+wait_talk
+reach dest in_car 10 stop
+timer stop
+drop fare any at dest_door
+if timer.left > 0
+  say fare "Not bad. Not bad at all. Here. Buy yourself a car with a real engine."
+  set gig.mood 2
+  set gig.cash_tip 50
+else
+  say fare "I'd have made it in half that. With the police behind me."
+  set gig.mood -1
+end
+wait_talk
+pass

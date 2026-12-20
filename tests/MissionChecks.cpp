@@ -433,7 +433,8 @@ pass
                           // Lyfted's riders (13_lyfted_*): twice each, once per answer
                           "lyft_last_call",    "lyft_drive_thru", "lyft_wait_here",  "lyft_labour",   "lyft_tourist",
                           "lyft_followed",     "lyft_hitchhiker", "lyft_theories",   "lyft_blues",    "lyft_backseat",
-                          "lyft_eater",
+                          "lyft_eater",        "lyft_underage",   "lyft_stakeout",   "lyft_fan",      "lyft_granny",
+                          "lyft_off_duty",
                           // DoorDosh and Amazoom Flex variations (14_*)
                           "dash_double",       "dash_wrong_door", "amazoom_pirate"};
     const char* onlyJob = std::getenv("MISSION_JOB"); // (one job while writing it)
@@ -537,7 +538,8 @@ pass
         check(!braces, std::string(job) + ": every {name} in the text was filled in");
         // (riders from rare places, a club or a cemetery gate, can come from the same one twice)
         if (runs > 1 && std::string(job) != "bail_skip" && std::string(job) != "mabel" &&
-            std::string(job) != "lyft_followed" && std::string(job) != "lyft_hitchhiker")
+            std::string(job) != "lyft_followed" && std::string(job) != "lyft_hitchhiker" &&
+            std::string(job) != "lyft_stakeout")
             check(placesDiffer, std::string(job) + ": new places each run");
         if (std::string(job) != "mabel")
             check(story.get("jobs." + std::string(job)) == runs, std::string(job) + ": the phone counts the runs",
