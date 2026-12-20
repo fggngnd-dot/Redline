@@ -367,6 +367,7 @@ add_library(RedlineGame STATIC
     src/wildlife/AnimalBody.cpp
     src/wildlife/AnimalPack.cpp
     src/wildlife/Rhythms.cpp
+    src/wildlife/Ecology.cpp
     src/wildlife/AnimalBody.h
     src/wildlife/AnimalMeshes.cpp
     src/wildlife/AnimalMeshes.h

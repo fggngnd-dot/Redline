@@ -25,6 +25,7 @@
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalBody.h"
 #include "wildlife/AnimalPack.h"
+#include "wildlife/Ecology.h"
 #include "wildlife/Rhythms.h"
 #include "wildlife/Wildlife.h"
 
@@ -545,6 +546,74 @@ int main()
         check(settled, "and one gives way and runs", settled ? 1.0 : 0.0);
         const Animal* buck = w.find(b1);
         check(buck && buck->rut > 0.9f, "a buck is deep in the rut in mid November", buck ? buck->rut : 0.0);
+        w.clear();
+        w.autoSpawn = true;
+    }
+
+    std::printf("Carcasses and scavengers (W5):\n");
+    {
+        using namespace wildlife;
+        check(decayRate(30.0f) > 1.5f && std::abs(decayRate(20.0f) - 1.0f) < 0.01f && decayRate(5.0f) < 0.5f &&
+                  decayRate(-10.0f) < 0.05f,
+              "rot runs fast in the heat, crawls in the cold, stops frozen", decayRate(30.0f));
+        check(carcassStage(30.0f) == CarcassStage::Bloated && carcassStage(400.0f) == CarcassStage::Remains,
+              "a day and a bit: bloated; a couple of weeks: dried remains", 0.0);
+        WildlifeSystem& w = sim.wildlife();
+        sim.dropPlayerAt(meadow->position.x, meadow->position.y, 0.0f);
+        run(sim, idle, 0.3f);
+        WildlifeInputs in;
+        in.player = sim.player().feet();
+        const glm::vec2 here = flat(in.player);
+        auto stepFor = [&](float seconds) {
+            for (int i = 0; i < int(seconds * 60.0f); ++i)
+                w.step(*world, in, Simulation::kStep);
+        };
+        // A deer dead 120 m off at night in October: something comes for it.
+        w.clear();
+        w.autoSpawn = false;
+        in.hour = 23.0f, in.dayOfYear = 290.0f, in.airC = 8.0f;
+        stepFor(0.1f);
+        const uint32_t deer = w.spawn(*world, SpeciesId::Whitetail, here + glm::vec2(120.0f, 0.0f), 0.0f, false);
+        w.hurt(*w.find(deer), Chest, 500.0f, glm::vec3(0.0f), w.find(deer)->position, combat::WeaponClass::Rifle, false);
+        check(w.find(deer) && w.find(deer)->state == AnimalState::Dead, "a deer lies dead in the meadow", 0.0);
+        w.find(deer)->decay = 3.0f;
+        uint32_t who = 0;
+        bool fed = false;
+        for (int i = 0; i < 300 * 60 && !fed; ++i) {
+            w.step(*world, in, Simulation::kStep);
+            for (const auto& a : w.animals())
+                if (a->scavenging == deer) {
+                    who = a->id;
+                    fed = fed || a->state == AnimalState::Feed;
+                }
+        }
+        const Animal* eater = who ? w.find(who) : nullptr;
+        check(who != 0, eater ? std::string("a scavenger comes to it in the night: ") + species(eater->species).name
+                              : std::string("a scavenger comes to it in the night"), who ? 1.0 : 0.0);
+        check(fed, "and starts to eat", fed ? 1.0 : 0.0);
+        stepFor(60.0f);
+        const Animal* body = w.find(deer);
+        check(body && body->eaten > 0.0f, "the carcass is getting eaten (share)", body ? body->eaten : 0.0);
+        // A summer afternoon: turkey vultures find it and circle.
+        w.clear();
+        in.hour = 13.0f, in.dayOfYear = 200.0f, in.airC = 27.0f;
+        stepFor(0.1f);
+        const uint32_t deer2 = w.spawn(*world, SpeciesId::Whitetail, here + glm::vec2(140.0f, 30.0f), 0.0f, false);
+        w.hurt(*w.find(deer2), Chest, 500.0f, glm::vec3(0.0f), w.find(deer2)->position, combat::WeaponClass::Rifle, false);
+        w.find(deer2)->decay = 8.0f;
+        w.scavengers = true;
+        int vultures = 0;
+        for (int i = 0; i < 120 * 60 && vultures == 0; ++i) {
+            w.step(*world, in, Simulation::kStep);
+            for (const Bird& b : w.birds())
+                vultures += b.kind == BirdKind::Vulture && glm::distance(flat(b.position), flat(w.find(deer2)->position)) < 160.0f ? 1 : 0;
+        }
+        check(vultures > 0, "July: turkey vultures come to a carcass", vultures);
+        // Heat rots it: a few game days in July and it's well gone.
+        const float before = w.find(deer2)->decay;
+        stepFor(30.0f);
+        const float perHour = (w.find(deer2)->decay - before) / (30.0f / kGameHourSeconds);
+        check(perHour > 1.4f, "rotting faster than a 20 C day in the July heat (x)", perHour);
         w.clear();
         w.autoSpawn = true;
     }

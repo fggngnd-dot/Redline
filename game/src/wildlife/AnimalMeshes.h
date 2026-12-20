@@ -56,6 +56,7 @@ private:
         bool seen = false;
         bool still = false;
         bool skinned = false;
+        int decayKey = -1; // W5: which look of a carcass it was skinned with
     };
     void ensureBodies(const WildlifeSystem& wildlife);
 

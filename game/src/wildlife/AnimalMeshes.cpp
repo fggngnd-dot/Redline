@@ -1,6 +1,7 @@
 #include "AnimalMeshes.h"
 
 #include "World.h"
+#include "Ecology.h"
 
 #include <redline/Log.h>
 #include <redline/MeshBuilder.h>
@@ -343,6 +344,99 @@ void AnimalMeshes::ensureBodies(const WildlifeSystem& w)
     }
 }
 
+namespace {
+
+float smoothstep01(float a, float b, float x)
+{
+    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// Wildlife W5: what time and the scavengers do to a carcass, on the skinned vertices
+// (relative to `anchor`). Each vertex is moved toward or away from the bone it hangs
+// on: the gut balloons in the bloat, the flanks fall in where it's been eaten (the ribs
+// showing through), the whole hide shrinks onto the frame as it dries, and at the end
+// only the pale bones are left.
+void carcassLook(const AnimalSkeleton& sk, const redline::SkinnedMeshData& skin, const Animal& a,
+                 const std::array<BoneTransform, AnimalBoneCount>& at, const glm::vec3& anchor,
+                 std::vector<redline::Vertex>& verts)
+{
+    const float h = a.decay, eaten = a.eaten;
+    const float bloat = smoothstep01(14.0f, 44.0f, h) * (1.0f - smoothstep01(85.0f, 150.0f, h));
+    const float rot = smoothstep01(60.0f, kRemainsHours, h);
+    const float dry = smoothstep01(kRemainsHours * 0.8f, kRemainsHours * 1.8f, h);
+    const float bare = smoothstep01(kBonesHours * 0.8f, kBonesHours * 1.3f, h);
+    if (bloat <= 0.0f && rot <= 0.0f && eaten <= 0.01f && bare <= 0.0f)
+        return;
+    glm::vec3 p0[AnimalBoneCount], p1[AnimalBoneCount];
+    for (int b = 0; b < AnimalBoneCount; ++b) {
+        p0[b] = at[size_t(b)].position - anchor;
+        p1[b] = p0[b] + at[size_t(b)].rotation * (sk.end(b) - sk.joint(b));
+    }
+    const glm::vec3 boneCol(0.83f, 0.78f, 0.67f);
+    const glm::vec3 meatFresh(0.46f, 0.07f, 0.06f), meatOld(0.24f, 0.08f, 0.06f), leather(0.21f, 0.16f, 0.11f);
+    const size_t n = std::min(verts.size(), skin.weights.size());
+    for (size_t i = 0; i < n; ++i) {
+        redline::Vertex& v = verts[i];
+        const redline::SkinWeights& sw = skin.weights[i];
+        int b = sw.bone[0];
+        float best = sw.weight[0];
+        for (int k = 1; k < 4; ++k)
+            if (sw.weight[size_t(k)] > best) {
+                best = sw.weight[size_t(k)];
+                b = sw.bone[size_t(k)];
+            }
+        if (b < 0 || b >= AnimalBoneCount)
+            continue;
+        const int mat = int(v.material + 0.5f);
+        if (mat == int(redline::Material::Eye) && (rot > 0.2f || eaten > 0.5f)) {
+            v.color = glm::vec3(0.08f, 0.06f, 0.05f); // the eyes go first
+            v.material = float(redline::Material::Plain);
+        }
+        const glm::vec3 seg = p1[b] - p0[b];
+        const float len2 = std::max(glm::dot(seg, seg), 1e-6f);
+        const float t = std::clamp(glm::dot(v.position - p0[b], seg) / len2, 0.0f, 1.0f);
+        const glm::vec3 q = p0[b] + seg * t;
+        const glm::vec3 r = v.position - q;
+        const bool torso = b == Pelvis || b == Chest;
+        // Rump (0) to shoulders (1): scavengers open the belly and haunches first.
+        const float along = b == Pelvis ? 0.5f * t : b == Chest ? 0.5f + 0.5f * t : 1.0f;
+        const bool opened = torso && along < eaten * 1.35f;
+        const bool legGone = !torso && b != Head && b != Neck && eaten > 0.75f && (uint32_t(b) * 2654435761u >> 30) == 0u;
+        float k = 1.0f;
+        k *= 1.0f + (torso ? 0.38f : 0.06f) * bloat;
+        if (opened)
+            k *= 0.5f;
+        if (legGone)
+            k *= 0.3f;
+        k *= 1.0f - (torso ? 0.22f : 0.1f) * rot;
+        k *= 1.0f - 0.35f * dry;
+        k = glm::mix(k, torso ? 0.32f : 0.28f, bare);
+        v.position = q + r * k;
+        // Colour: dull and dark as it goes off, meat where it's opened (ribs showing),
+        // dry leather over the bones, then the bones bleached.
+        glm::vec3 col = v.color * (1.0f - 0.3f * rot);
+        if (opened || legGone) {
+            col = glm::mix(meatFresh, meatOld, std::clamp(h / 60.0f, 0.0f, 1.0f));
+            if (b == Chest && eaten > 0.35f && std::fmod(t * 7.0f, 1.0f) < 0.4f)
+                col = glm::mix(col, boneCol, 0.85f); // ribs
+        }
+        col = glm::mix(col, leather, dry * (opened ? 0.4f : 0.75f));
+        col = glm::mix(col, boneCol, bare);
+        v.color = col;
+        // The hair slips off in patches as it rots, then it's all bare.
+        if (mat == int(redline::Material::Fur)) {
+            const float patch = float((uint32_t(i) * 2246822519u) >> 8) / float(1u << 24);
+            if (opened || legGone || bare > 0.3f || patch < rot * 0.7f + dry * 0.5f) {
+                v.material = float(redline::Material::Plain);
+                v.layer = -1.0f;
+            }
+        }
+    }
+}
+
+} // namespace
+
 void AnimalMeshes::draw(const WildlifeSystem& w, float blend, const glm::vec3& viewPos, const redline::Frustum& view,
                         std::vector<redline::MeshInstance>& out)
 {
@@ -380,6 +474,15 @@ void AnimalMeshes::draw(const WildlifeSystem& w, float blend, const glm::vec3& v
         Slot& slot = m_slots[a.id];
         slot.seen = true;
         const bool still = a.state == AnimalState::Dead && !a.ragdoll;
+        // A carcass is re-skinned when its look moves on (W5): every few hours of rot, every
+        // bit more eaten.
+        const int decayKey = a.state == AnimalState::Dead
+                                 ? std::min(int(a.decay / (a.decay < 120.0f ? 4.0f : 24.0f)), 400) + 1000 * int(a.eaten * 20.0f)
+                                 : -1;
+        if (decayKey != slot.decayKey) {
+            slot.decayKey = decayKey;
+            slot.still = false;
+        }
         if (!slot.mesh || slot.detailed != detailed || slot.skinned != a.skinned) {
             slot.mesh = std::make_unique<redline::Mesh>(skin.bindPose, redline::MeshUsage::Dynamic);
             slot.detailed = detailed;
@@ -415,6 +518,14 @@ void AnimalMeshes::draw(const WildlifeSystem& w, float blend, const glm::vec3& v
                         v.layer = -1.0f;
                     }
                 }
+            if (a.state == AnimalState::Dead) {
+                std::array<BoneTransform, AnimalBoneCount> pose;
+                for (int b = 0; b < AnimalBoneCount; ++b)
+                    pose[size_t(b)] = at(b);
+                carcassLook(w.build(a.build).skeleton, skin, a, pose, anchor, m_vertices);
+                for (const redline::Vertex& v : m_vertices)
+                    bounds.include(v.position);
+            }
             slot.mesh->updateVertices(m_vertices, bounds);
             slot.still = still;
         }
@@ -424,7 +535,8 @@ void AnimalMeshes::draw(const WildlifeSystem& w, float blend, const glm::vec3& v
         const SpeciesInfo& info = species(a.species);
         static const char* furShellDebug = std::getenv("REDLINE_FUR"); // "noshells": the undercoat only
         const bool shellsOn = !furShellDebug || (std::strcmp(furShellDebug, "noshells") != 0 && std::strcmp(furShellDebug, "off") != 0);
-        if (shellsOn && detailed && !a.skinned && info.furLength > 0.0f && furShells > 0 && it.dist < furDistance) {
+        if (shellsOn && detailed && !a.skinned && info.furLength > 0.0f && furShells > 0 && it.dist < furDistance &&
+            !(a.state == AnimalState::Dead && (a.decay > kRemainsHours || a.eaten > 0.6f))) {
             const float nearness = 1.0f - std::clamp((it.dist - 4.0f) / std::max(furDistance - 4.0f, 1.0f), 0.0f, 1.0f);
             const int layers = std::max(3, int(std::round(float(furShells) * (0.3f + 0.7f * nearness))));
             const float share = coatShare(info, winter);

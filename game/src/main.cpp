@@ -497,6 +497,7 @@ bool writeRadioDemo(const std::string& path)
 //   --licence                  start with a hunting licence
 //   --pose                     animals spawned by these flags stand still for the camera
 //   --bed                      with --pose: bedded down (W3)
+//   --carcasses D              frame 1: five dead deer in a row D m ahead, fresh, eaten, bloated, dried, bones (W5)
 //   --spar S D                 frame 1: two males of species S squared up, antlers locked, D m ahead (W4)
 //   --look-at-animal           keep the on-foot camera turned toward the nearest animal (screenshots)
 //   --mission ID               start a mission at frame 2 (e.g. out); --new-story: the story from the beginning
@@ -777,6 +778,7 @@ struct Options {
     bool pose = false, bed = false;
     int spar = -1; // wildlife W4: two rutting males of species N squared up, posed
     float sparDistance = 12.0f;
+    float carcasses = -1.0f; // wildlife W5: a row of deer carcasses at each stage, this far ahead
     bool lookAtAnimal = false;
     bool skipMenu = false;
     std::string menu;
@@ -991,6 +993,8 @@ Options parseOptions(int argc, char** argv)
             o.crashDemo = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--mute")) {
             o.mute = true;
+        } else if (!std::strcmp(argv[i], "--carcasses") && i + 1 < argc) { // W5: fresh..bones in a row, D m ahead
+            o.carcasses = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--spar") && i + 2 < argc) { // two males of species S sparring D m ahead (W4)
             o.spar = int(std::strtol(argv[++i], nullptr, 10));
             o.sparDistance = std::strtof(argv[++i], nullptr);
@@ -4151,6 +4155,31 @@ int run(int argc, char** argv)
             const sandbox::wildlife::Animal* best = nullptr;
             float bestD = 1e30f;
             // REDLINE_ANIMAL_CAM_YOUNG=S: frame a young one of species S (a fawn, a cub) (W4).
+            // REDLINE_ANIMAL_CAM_DEAD=1: frame the middle of the dead animals (W5 carcass rows).
+            static const bool deadCam = std::getenv("REDLINE_ANIMAL_CAM_DEAD") != nullptr;
+            if (deadCam) {
+                glm::vec3 sum(0.0f);
+                int n = 0;
+                for (const auto& a : sim.wildlife().animals())
+                    if (a->state == sandbox::wildlife::AnimalState::Dead) {
+                        sum += a->position;
+                        ++n;
+                    }
+                if (n > 0) {
+                    const glm::vec3 mid = sum / float(n);
+                    glm::vec3 toPlayer = sim.player().feet() - mid;
+                    toPlayer.y = 0.0f;
+                    toPlayer = glm::length(toPlayer) > 0.1f ? glm::normalize(toPlayer) : glm::vec3(0, 0, 1);
+                    const float a = glm::radians(opt.animalCamAngle);
+                    const glm::vec3 dir(toPlayer.x * std::cos(a) - toPlayer.z * std::sin(a), 0.0f,
+                                        toPlayer.x * std::sin(a) + toPlayer.z * std::cos(a));
+                    camera.position = mid + dir * opt.animalCamDistance + glm::vec3(0.0f, opt.animalCamHeight, 0.0f);
+                    const glm::vec3 d = mid - camera.position;
+                    camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                    camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                    flying = true;
+                }
+            }
             static const char* youngEnv = std::getenv("REDLINE_ANIMAL_CAM_YOUNG");
             static const int youngOf = youngEnv ? std::atoi(youngEnv) : -1;
             for (const auto& a : sim.wildlife().animals()) {
@@ -4162,7 +4191,7 @@ int run(int argc, char** argv)
                     best = a.get();
                 }
             }
-            if (best) {
+            if (best && !deadCam) {
                 const glm::vec3 chest = best->bones[sandbox::wildlife::Chest].position;
                 const glm::vec3 pelvis = best->bones[sandbox::wildlife::Pelvis].position;
                 const glm::vec3 mid = glm::mix(chest, pelvis, 0.35f);
@@ -4685,6 +4714,26 @@ int run(int argc, char** argv)
                 if (opt.herdSpecies >= 0)
                     sim.wildlife().spawnGroup(*world.world, sandbox::wildlife::SpeciesId(opt.herdSpecies % sandbox::wildlife::kSpeciesCount),
                                               me + fwd * opt.herdDistance, std::max(opt.herdCount, 1));
+                if (opt.carcasses > 0.0f) {
+                    // Fresh, eaten by coyotes, bloated, dried out, bare bones (W5).
+                    const float hours[] = {2.0f, 14.0f, 40.0f, 420.0f, 1100.0f};
+                    const float eaten[] = {0.0f, 0.55f, 0.0f, 0.3f, 0.6f};
+                    const glm::vec2 mid = me + fwd * opt.carcasses, side(fwd.y, -fwd.x);
+                    const float keep = sim.wildlife().ragdollRange;
+                    sim.wildlife().ragdollRange = 0.0f; // lie down where they stand, no tumbling
+                    for (int k = 0; k < 5; ++k) {
+                        const uint32_t id = sim.wildlife().spawn(*world.world, sandbox::wildlife::SpeciesId::Whitetail,
+                                                                 mid + side * (float(k) - 2.0f) * 2.3f, std::atan2(fwd.x, fwd.y), k == 3);
+                        if (auto* x = sim.wildlife().find(id)) {
+                            sim.wildlife().hurt(*x, sandbox::wildlife::Chest, 500.0f, glm::vec3(0.0f), x->position,
+                                                sandbox::combat::WeaponClass::Rifle, false);
+                            x->decay = hours[k];
+                            x->eaten = eaten[k];
+                        }
+                    }
+                    sim.wildlife().ragdollRange = keep;
+                    sim.wildlife().scavengers = false;
+                }
                 if (opt.spar >= 0) {
                     using sandbox::wildlife::AnimalState;
                     const auto sp = sandbox::wildlife::SpeciesId(opt.spar % sandbox::wildlife::kSpeciesCount);

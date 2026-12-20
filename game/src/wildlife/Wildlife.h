@@ -137,6 +137,12 @@ struct Animal {
     float young = 0.0f;       // 0 grown .. how small next to an adult (1 - its scale)
     uint32_t rival = 0;       // sparring with this male
     int clashes = 0;          // head-on clashes in this fight (rams)
+
+    // Wildlife W5: carcasses and the animals that clean them up.
+    float decay = 0.0f;       // dead: game hours of decay so far, at 20 C (see Ecology.h)
+    float eaten = 0.0f;       // dead: 0 whole .. 1 picked clean
+    uint32_t scavenging = 0;  // alive: the carcass it has come to eat (0 = none)
+    float ate = 0.0f;         // alive: kg eaten at this sitting
 };
 
 struct WildlifeInputs {
@@ -256,6 +262,10 @@ public:
     // A flock of a kind of bird at `at` (landed if it's a ground bird or a wader).
     void spawnFlock(const World& world, BirdKind kind, const glm::vec2& at, int count, bool landed);
     int maxFlocks = 6;
+    // Wildlife W5: scavengers come to carcasses within this range of the player.
+    float scavengeRange = 450.0f;
+    bool scavengers = true;
+    int maxCarcasses = 40;
     int maxSnakes = 5;
 
     // Spawning (mostly automatic; these are for tests, screenshots and the story).
@@ -300,6 +310,9 @@ private:
     int buildFor(SpeciesId species, bool male, int legendary, float young = 0.0f);
     void autoSpawnAround(const World& world, const glm::vec3& player);
     void rutAndSpar(const World& world, Animal& a, bool noticed, bool scared);
+    void stepCarcasses(const World& world, const WildlifeInputs& in, float dt);
+    // A scavenger at a carcass: walks in, eats, gives it up to people. True if it handled the step.
+    bool scavenge(const World& world, Animal& a, const WildlifeInputs& in, bool noticed, bool scared, float dt);
     float habitat(const World& world, SpeciesId species, glm::vec2 p) const;
     float remoteness(const World& world, glm::vec2 p) const;
     bool walkable(const World& world, glm::vec2 p) const;
@@ -331,6 +344,8 @@ private:
         float retarget = 0.0f;
         bool landing = false;
         float landedFor = 0.0f;
+        uint32_t carcass = 0;   // W5: carrion birds working this carcass
+        float circled = 0.0f;   // seconds spent circling over it
     };
     std::vector<Flock> m_flocks;
     std::deque<TrackPrint> m_tracks;
@@ -340,6 +355,7 @@ private:
     float m_windAngle = 0.4f;
     float m_time = 0.0f;
     float m_hour = -1.0f, m_day = -1.0f, m_air = 10.0f, m_snow = 0.0f;
+    float m_scavengeTimer = 5.0f;
     float m_spawnTimer = 0.0f;
     bool m_firstSpawn = true;
     uint32_t m_nextId = 1;

@@ -3,6 +3,7 @@
 #include "World.h"
 #include "combat/Combat.h"
 #include "wild/WildCountry.h"
+#include "wildlife/Ecology.h"
 
 #include <algorithm>
 #include <cctype>
@@ -228,6 +229,9 @@ PeltQuality Hunting::judge(const Animal& a, const SpeciesInfo& s) const
 {
     if (a.roadkill)
         return PeltQuality::Poor;
+    // Left too long, or chewed on (W5): the hair slips and the hide's torn.
+    if (wildlife::hideSpoiled(a.decay, a.eaten))
+        return PeltQuality::Poor;
     using combat::WeaponClass;
     const WeaponClass w = a.killedWith;
     // The right tool for the game: rifles and bows for deer and up, a
@@ -339,6 +343,17 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
             m_prompt = "You can't carry another pelt: sell at Bass Ackwards";
             return;
         }
+        // Too far gone to bother with (W5).
+        const wildlife::CarcassStage stage = wildlife::carcassStage(best->decay);
+        if (stage >= wildlife::CarcassStage::Remains || best->eaten > 0.6f) {
+            m_prompt = std::string("Nothing worth taking: ") + what + " is " +
+                       (best->eaten > 0.6f ? "mostly eaten" : wildlife::carcassStageName(stage));
+            return;
+        }
+        const bool spoiled = wildlife::meatSpoiled(best->decay);
+        const std::string state = best->eaten > 0.08f ? " (chewed on)"
+                                  : stage == wildlife::CarcassStage::Fresh ? (spoiled ? " (meat turning)" : "")
+                                                                           : std::string(" (") + wildlife::carcassStageName(stage) + ")";
         const float duration = s.gameClass == 2 ? 3.5f : s.gameClass == 1 ? 2.5f : 1.5f;
         if (m_skinning != best->id) {
             m_skinning = best->id;
@@ -356,7 +371,8 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
                 p.poached = std::find(m_poached.begin(), m_poached.end(), best->id) != m_poached.end();
                 const int base = best->legendary >= 0 ? wildlife::legendary(best->legendary).peltValue : s.peltValue;
                 const float mult = p.quality == PeltQuality::Perfect ? 1.0f : p.quality == PeltQuality::Good ? 0.6f : 0.25f;
-                p.value = int(std::lround(float(base) * mult)) + (best->roadkill ? 0 : s.meatValue / 2);
+                const int meat = best->roadkill || spoiled ? 0 : int(std::lround(float(s.meatValue / 2) * (1.0f - best->eaten)));
+                p.value = int(std::lround(float(base) * mult)) + meat;
                 best->skinned = true;
                 m_pelts.push_back(p);
                 say("Skinned: " + p.name() + ", worth $" + std::to_string(p.poached ? p.value / 2 : p.value) +
@@ -366,7 +382,7 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
             }
         } else {
             m_skinTime = 0.0f;
-            m_prompt = "Hold E to skin " + what;
+            m_prompt = "Hold E to skin " + what + state;
         }
         return;
     }
