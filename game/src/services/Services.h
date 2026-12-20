@@ -168,7 +168,8 @@ struct ServiceUnit {
     // Follow chase the suspect's car; Intercept races (by its own route) to a
     // junction ahead of the suspect and waits in the side street; Parallel keeps
     // level one street over, ready for a turn.
-    enum class ChaseRole : uint8_t { Lead, Follow, Intercept, Parallel };
+    // Trail: behind them too, but hanging back 30 m or so (no conga line).
+    enum class ChaseRole : uint8_t { Lead, Follow, Intercept, Parallel, Trail };
     ChaseRole chaseRole = ChaseRole::Lead;
     float roleSince = 0.0f;
     glm::vec2 roleAt{0.0f};      // Intercept: the junction
@@ -439,6 +440,7 @@ public:
         int inPlace = 0;      // ... that got there and waited
         int joined = 0;       // ... and pulled out after the suspect as they came through
         int called = 0;       // ... called off (the suspect turned away, or it took too long)
+        int late = 0;         // ... still on the way when the suspect came through
         int parallels = 0;    // cars sent to keep level a street over
         int plans = 0;
         float worstPlanMs = 0.0f; // the slowest plan (route fields included)

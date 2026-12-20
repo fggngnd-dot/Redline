@@ -1459,6 +1459,8 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         a->orders.chase = true;
         a->orders.destination = xz(player.feet);
         a->orders.targetVelocity = xz(player.velocity);
+        if (u.chaseRole == ServiceUnit::ChaseRole::Trail && glm::length(xz(player.velocity)) > 4.0f)
+            a->orders.destination -= glm::normalize(xz(player.velocity)) * 30.0f; // hanging back
         if (hot && time - u.radioAt > 18.0f) {
             // Calling the pursuit as it goes.
             u.radioAt = time;

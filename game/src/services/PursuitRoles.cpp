@@ -153,6 +153,10 @@ void EmergencyServices::stepChaseRoles(const World& w, TrafficSystem& traffic, c
             c.u->chaseRole = chasing == 0 ? Role::Lead : Role::Follow;
             ++chasing;
             c.a = nullptr; // taken
+        } else if (behind && c.u->phase == ServiceUnit::Phase::Pursuit && (c.u->chaseRole == Role::Lead || c.u->chaseRole == Role::Follow)) {
+            c.u->chaseRole = Role::Trail; // the rest hang back instead of joining the line
+        } else if (c.u->chaseRole == Role::Trail && !behind) {
+            c.u->chaseRole = Role::Lead;
         }
     }
 
@@ -180,7 +184,8 @@ void EmergencyServices::stepChaseRoles(const World& w, TrafficSystem& traffic, c
     for (const Cand& c : cands) {
         if (!c.a || intercepting >= maxIntercepts || targets.empty())
             break;
-        if (c.u->chaseRole == Role::Intercept || c.u->chaseRole == Role::Parallel || c.dist > 700.0f || time - c.u->roleSince < 6.0f)
+        if (c.u->chaseRole == Role::Intercept || c.u->chaseRole == Role::Parallel || c.dist > 700.0f || time - c.u->roleSince < 6.0f ||
+            (c.along < 10.0f && onTheirStreet(c)))
             continue;
         for (const Ahead* j : targets) {
             bool used = false;
@@ -194,8 +199,8 @@ void EmergencyServices::stepChaseRoles(const World& w, TrafficSystem& traffic, c
                 ++newFields;
             }
             // On lights and siren a car beats the plain drive time a little.
-            const float eta = traffic.driveTime(w, *c.a, j->centre) * 0.85f;
-            if (eta + 2.5f > j->eta)
+            const float eta = traffic.driveTime(w, *c.a, j->centre) * 0.9f;
+            if (eta + 4.0f > j->eta)
                 continue;
             ServiceUnit& u = *c.u;
             u.chaseRole = Role::Intercept;
@@ -238,7 +243,7 @@ void EmergencyServices::stepChaseRoles(const World& w, TrafficSystem& traffic, c
         for (const Cand& c : cands) {
             if (!c.a || parallel >= 2 || c.dist > 260.0f)
                 continue;
-            if (c.u->chaseRole != Role::Lead && c.u->chaseRole != Role::Follow)
+            if (c.u->chaseRole != Role::Lead && c.u->chaseRole != Role::Follow && c.u->chaseRole != Role::Trail)
                 continue;
             if ((c.along < 10.0f && c.dist < 120.0f && onTheirStreet(c)) || time - c.u->roleSince < 8.0f)
                 continue; // (a chaser, or just gave up a role)
@@ -291,23 +296,26 @@ bool EmergencyServices::chaseRoleDrives(const World& w, TrafficSystem& traffic, 
         if (ahead < 22.0f || off > 26.0f || speed < 2.0f || time - u.roleSince > 40.0f) {
             if (ahead < 22.0f && off <= 26.0f && u.roleInPlace)
                 ++m_chaseStats.joined;
-            else if (!(ahead < 22.0f && off <= 26.0f))
+            else if (ahead < 22.0f && off <= 26.0f)
+                ++m_chaseStats.late; // still on its way when they came through
+            else
                 ++m_chaseStats.called;
             dropChaseRole(u, &a, time);
             return false;
         }
-        if (a.hold)
-            return true; // waiting, engine running
         const float toWait = glm::length(u.roleWait - carAt);
+        if (a.hold || (a.orders.parkAcross && toWait < 4.0f)) {
+            if (!u.roleInPlace) {
+                u.roleInPlace = true;
+                ++m_chaseStats.inPlace;
+            }
+            return true; // waiting, engine running
+        }
         if (toWait < 24.0f || a.orders.parkAcross) {
             if (!a.orders.parkAcross) {
                 a.orders.parkAcross = true;
                 a.orders.parkAt = u.roleWait;
                 a.orders.parkYaw = u.roleWaitYaw;
-            }
-            if (!u.roleInPlace && toWait < 4.0f) {
-                u.roleInPlace = true;
-                ++m_chaseStats.inPlace;
             }
             return true;
         }
