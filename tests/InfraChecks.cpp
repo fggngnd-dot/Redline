@@ -19,6 +19,7 @@
 #include "ShyTown.h"
 #include "Simulation.h"
 #include "World.h"
+#include "destruction/Spans.h"
 #include "infra/Bridges.h"
 #include "roads/RoadNetwork.h"
 #include "infra/RiverTraffic.h"
@@ -305,6 +306,40 @@ int main(int argc, char** argv)
         for (int s = 0; s < 120; ++s)
             sim.update(idle, Simulation::kStep);
         check(br.closedToTraffic(i) && !br.openForBoats(i), "a broken bridge stays shut", 1.0);
+    }
+
+    if (want("blown", argc, argv)) {
+        std::printf("A bascule bridge blown down (destruction's spans)\n");
+        Simulation::deterministic = true;
+        Simulation sim(world);
+        BridgeSystem& br = sim.bridges();
+        const auto& riv = world->island().rivers();
+        const int i = bridgeNear(br, glm::mix(riv[0].points.front(), riv[0].points.back(), 0.5f));
+        const MovableBridge& m = br.spec(i);
+        standNear(sim, i);
+        SimInput idle;
+        for (int s = 0; s < 60; ++s)
+            sim.update(idle, Simulation::kStep);
+        const glm::vec2 c = m.centre();
+        const std::string name = sim.spans().bringDownNearest({c.x, m.deck, c.y}, 20.0f, true);
+        check(!name.empty(), "the span system finds the bascule's strip", 1.0);
+        check(br.state(i).broken[0] && br.state(i).broken[1], "both leaves are broken with it", 1.0);
+        int deckPieces = 0;
+        float intoChannel = 0.0f;
+        for (const destruction::Span& sp : sim.spans().spans())
+            if (sp.axis == m.axis && sp.line == m.line && sp.i == m.k)
+                for (const destruction::SpanPiece& p : sp.pieces)
+                    if (p.kind == destruction::SpanPiece::Kind::Deck) {
+                        ++deckPieces;
+                        const float start = m.axis == 0 ? sp.lo.x : sp.lo.y, h = sp.length() * 0.5f;
+                        const float w0 = start + h + p.a0, w1 = start + h + p.a1;
+                        intoChannel = std::max(intoChannel, std::min(w1, m.a1) - std::max(w0, m.a0));
+                    }
+        check(intoChannel <= 0.0f, "no fallen approach piece fills the leaves' channel (m)", double(intoChannel));
+        std::printf("    %d approach pieces\n", deckPieces);
+        for (int s = 0; s < 60 * 10; ++s)
+            sim.update(idle, Simulation::kStep);
+        check(br.closedToTraffic(i) && !br.openForBoats(i), "it stays shut to traffic and boats", 1.0);
     }
 
     if (want("boat", argc, argv)) {
