@@ -646,7 +646,7 @@ vec4 waterRipples(vec2 xz)
     // fades out toward the sheet's edges, so its square never shows
     vec2 e = min(g, vec2(uWaterField.y - 1.0) - g) / (uWaterField.y * 0.12);
     float edge = clamp(min(e.x, e.y), 0.0, 1.0);
-    return vec4(r.xy * 0.6, r.z * 0.06, r.w) * edge; // RippleField::kSlopeScale, kHeightScale
+    return vec4(r.yz * 0.6, r.x * 0.06, r.w) * edge; // RippleField::kSlopeScale, kHeightScale (packed: height, slope x, slope z, foam)
 }
 // Light focused by the waves onto the bed (caustics): bright webs drifting with the
 // surface. Two warped layers of cells, their thin edges summed (0..~1.5).
@@ -1785,9 +1785,14 @@ void main()
             float caust = causticWeb(hit, uTime) * smoothstep(0.03, 0.5, depth) * exp(-0.1 * depth) *
                           (1.0 - 0.7 * uWaveLook.y) * (1.0 - smoothstep(30.0, 140.0, d));
             bedCol *= 1.0 + 0.75 * caust * min(sunDown, 1.0);
-            // Ripple rings show best on the bed: each crest a little lens, focusing the sun
-            // into a bright ring below it and leaving a darker one under the trough.
-            bedCol *= 1.0 + clamp(rip.z * 80.0 * min(depth, 1.5) * 1.6, -0.55, 1.1) * min(sunDown, 1.0);
+            // Ripple rings show best on the bed: each crest a little lens (the surface curving,
+            // -div of the slope), focusing the sun into a bright ring below it, a dark one under each trough.
+            if (uWaterField.y > 0.5 && rip.w + abs(rip.x) + abs(rip.y) > 0.0) {
+                float e = 1.0 / uWaterRipple.z;
+                float lap = (waterRipples(P.xz + vec2(e, 0.0)).x - waterRipples(P.xz - vec2(e, 0.0)).x +
+                             waterRipples(P.xz + vec2(0.0, e)).y - waterRipples(P.xz - vec2(0.0, e)).y) / (2.0 * e);
+                bedCol *= 1.0 + clamp(-lap * min(depth, 1.5) * 1.5, -0.45, 0.9) * min(sunDown, 1.0);
+            }
             albedo = bedCol * T + albedo * (1.0 - T);
             // Surf along the shore: a band of lacy white where the waves run up and draw
             // back (pulsing up the beach), wider in a sea; and white water round rocks and

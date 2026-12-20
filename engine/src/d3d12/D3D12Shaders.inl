@@ -795,7 +795,7 @@ float4 waterRipples(float2 xz)
     // fades out toward the sheet's edges, so its square never shows
     float2 e = min(g, (gWaterField.y - 1.0) - g) / (gWaterField.y * 0.12);
     float edge = saturate(min(e.x, e.y));
-    return float4(r.xy * 0.6, r.z * 0.06, r.w) * edge; // RippleField::kSlopeScale, kHeightScale
+    return float4(r.yz * 0.6, r.x * 0.06, r.w) * edge; // RippleField::kSlopeScale, kHeightScale (packed: height, slope x, slope z, foam)
 }
 // Light focused by the waves onto the bed (caustics): bright webs drifting with the
 // surface. Two warped layers of cells, their thin edges summed (0..~1.5).
@@ -1927,9 +1927,14 @@ LitOut LitPS(LitVSOut i)
             float caust = causticWeb(hit, gTime) * smoothstep(0.03, 0.5, depth) * exp(-0.1 * depth) *
                           (1.0 - 0.7 * gWaveLook.y) * (1.0 - smoothstep(30.0, 140.0, dist));
             bedCol *= 1.0 + 0.75 * caust * min(sunDown, 1.0);
-            // Ripple rings show best on the bed: each crest a little lens, focusing the sun
-            // into a bright ring below it and leaving a darker one under the trough.
-            bedCol *= 1.0 + clamp(rip.z * 80.0 * min(depth, 1.5) * 1.6, -0.55, 1.1) * min(sunDown, 1.0);
+            // Ripple rings show best on the bed: each crest a little lens (the surface curving,
+            // -div of the slope), focusing the sun into a bright ring below it, a dark one under each trough.
+            if (gWaterField.y > 0.5 && rip.w + abs(rip.x) + abs(rip.y) > 0.0) {
+                float e = 1.0 / gWaterRipple.z;
+                float lap = (waterRipples(P.xz + float2(e, 0.0)).x - waterRipples(P.xz - float2(e, 0.0)).x +
+                             waterRipples(P.xz + float2(0.0, e)).y - waterRipples(P.xz - float2(0.0, e)).y) / (2.0 * e);
+                bedCol *= 1.0 + clamp(-lap * min(depth, 1.5) * 1.5, -0.45, 0.9) * min(sunDown, 1.0);
+            }
             albedo = bedCol * T + albedo * (1.0 - T);
             float sea = saturate(gWaveGridInfo.w * 4.0 + gWaveLook.x * 6.0);
             float band = 1.0 - smoothstep(0.0, 0.25 + 1.2 * sea, bed.x);
