@@ -5205,6 +5205,14 @@ int run(int argc, char** argv)
             uploadWorstThisSecond = std::max(uploadWorstThisSecond, streamer.lastUploadMs());
         }
         const auto drawListStart = redline::profile::Clock::now();
+        // Where the draw list's time goes, stretch by stretch ("dl: ..." in
+        // the profiler; each covers the code since the last lap).
+        auto lapStart = drawListStart;
+        auto drawLap = [&lapStart](const char* name) {
+            const auto now = redline::profile::Clock::now();
+            redline::profile::add(name, std::chrono::duration<double, std::milli>(now - lapStart).count());
+            lapStart = now;
+        };
 
         // A new day: the crowd dresses for it (winter S6).
         if (crowd.loaded() && int(sim.weather().dayOfYear()) != dressedDay) {
@@ -5268,6 +5276,7 @@ int run(int argc, char** argv)
                 instances.push_back(mi);
             }
         }
+        drawLap("dl: chunks, sky, water");
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
@@ -5306,6 +5315,7 @@ int run(int argc, char** argv)
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
+            drawLap("dl: Teo: grips");
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
             // The phone in his right hand.
@@ -5316,15 +5326,19 @@ int run(int argc, char** argv)
                 phoneProp.draw(core, playerHands, humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig(),
                                sim.player().phoneRaise, sim.player().phoneAtEar, phone.settings.wallpaper, instances);
             }
+            drawLap("dl: Teo: hands, phone");
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
                                 &playerHands);
+            drawLap("dl: Teo: hair");
             redline::Bounds bounds;
             redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
+            drawLap("dl: Teo: skinning");
             // His clothes swing, settle and blow about (jacket fronts, hems).
             sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
                                  {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
                                  skinnedVertices);
+            drawLap("dl: Teo: cloth");
             // His face: blinks, breath, effort, pain, anger, fear.
             if (playerFaceRig.valid()) {
                 const sandbox::Player& pl = sim.player();
@@ -5357,6 +5371,7 @@ int run(int argc, char** argv)
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
             }
+            drawLap("dl: Teo: face");
             // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
             {
                 sandbox::Player& pl = sim.player();
@@ -5406,8 +5421,10 @@ int run(int argc, char** argv)
                 }
                 playerGrime.paint(skinnedVertices);
             }
+            drawLap("dl: Teo: grime");
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            drawLap("dl: Teo: pack + upload");
             {
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
                 if (!sameTattoos(worn, playerTattoos.worn)) {
@@ -5431,12 +5448,14 @@ int run(int argc, char** argv)
                 instances.push_back({bodyMeshes[size_t(b)].get(), glm::mat3_cast(t.rotation), t.position});
             }
         }
+        drawLap("dl: Teo (skin, hair, cloth, face, grime)");
         if (barrierMesh)
             instances.push_back({barrierMesh.get(), glm::mat3(1.0f), barrierAt});
         for (const sandbox::Simulation::Prop& p : sim.props()) {
             const redline::physics::BoneTransform t = p.motion.at(blend);
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
         }
+        drawLap("dl: props");
         // --- Boats: the hull, and the outboard turned by the helm ---
         for (const auto& b : sim.boats().boats()) {
             const glm::vec3 pos = glm::mix(b->previous.position, b->current.position, blend);
@@ -5449,6 +5468,7 @@ int run(int argc, char** argv)
             const glm::quat engineRot = rot * glm::angleAxis(b->steer, glm::vec3(0, 1, 0));
             instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
         }
+        drawLap("dl: boats");
         // --- Cars ---
         const bool night = timeOfDay >= int(TimeOfDay::Dusk);
         sim.setNight(headlightsManual ? headlightsOn : night);
@@ -5630,6 +5650,7 @@ int run(int argc, char** argv)
             const int lights = (night ? 1 : 0) | (a->braking ? 2 : 0);
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
+        drawLap("dl: cars + ghosts");
         // People.
         crowd.hairClock = environment.time;
         crowd.hairWetness = environment.wetness;
@@ -5645,6 +5666,7 @@ int run(int argc, char** argv)
             crowd.lineupGrips = opt.lineupGrips;
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
         }
+        drawLap("dl: people");
         // Traffic lights.
         trafficLights.clear();
         sandbox::trafficLightsNear(*world.world, viewPos, 320.0f, sim.time(), trafficLights);
@@ -5668,6 +5690,7 @@ int run(int argc, char** argv)
                 renderer.localLights.push_back(glow);
             }
         }
+        drawLap("dl: traffic lights");
         // Weapons, bullet holes, sparks, spent cases, range dummies.
         {
             redline::profile::Scope combatScope("draw list: combat");
@@ -5775,6 +5798,7 @@ int run(int argc, char** argv)
             redline::profile::Scope heroScope("draw list: hero collapses");
             heroView.draw(sim.heroes(), viewPos, instances);
         }
+        drawLap("dl: combat, snow, ice, gore, destruction");
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
@@ -5806,6 +5830,7 @@ int run(int argc, char** argv)
         powerView.draw(sim, viewPos, float(sim.time()), instances);
         stealthView.draw(sim, viewPos, float(sim.time()), instances);
         fightView.draw(sim, blend, viewPos, instances);
+        drawLap("dl: places, services, city, animals");
         // Districts with the power out: their windows, signs and street lamps go dark.
         {
             std::vector<sandbox::power::BlackoutZone> zones;
@@ -5969,6 +5994,7 @@ int run(int argc, char** argv)
                     renderer.indoorVolumes.push_back({storeRoom});
             }
         }
+        drawLap("dl: blackouts, indoors, lamps");
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
         grass.draw(instances, viewPos, environment.time, forcedWind);
@@ -6020,6 +6046,7 @@ int run(int argc, char** argv)
                 std::printf("rocks: %zu blocks, %zu rocks, %zu drawn (%zu crags), %zu cliff faces\n", rs.blocks, rs.rocks, rs.drawn, rs.crags, rs.cliffs);
             }
         }
+        drawLap("dl: grass + trees");
         if (opt.clutter) {
             redline::profile::Scope scope("clutter");
             clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
@@ -6043,6 +6070,7 @@ int run(int argc, char** argv)
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
         const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
+        drawLap("dl: clutter + rest");
         // The cast's lines: out loud, in order (made ahead of time as a mission starts).
         {
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
@@ -6112,6 +6140,7 @@ int run(int argc, char** argv)
                 redline::log::info("dice: " + e.text + " (wallet $" + std::to_string(places->cash()) + ")");
             }
         }
+        drawLap("dl: dialogue, wallet");
         // The main HUD (hud/Hud.h), under the rest of the HUD so prompts and menus sit on top of its glows.
         {
             // One wallet: whatever hunting earned or spent goes through the main one.
@@ -6276,6 +6305,7 @@ int run(int argc, char** argv)
                     window.rumble(1.0f * settings.vibrationStrength, 0.8f * settings.vibrationStrength, 0.45f);
             }
         }
+        drawLap("dl: HUD");
         // The minimap (or, while it's open, the full map), on top of the rest of the HUD.
         {
             sandbox::map::MapLive live;
@@ -6453,6 +6483,7 @@ int run(int argc, char** argv)
             for (const auto& [at, file] : opt.screenshots)
                 if (at == frame)
                     renderer.screenshotPath = file;
+            drawLap("dl: map, menus");
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
             if (renderer.occlusionCulling)

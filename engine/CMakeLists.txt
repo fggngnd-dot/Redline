@@ -22,6 +22,7 @@ add_library(RedlineEngine STATIC
     include/redline/Textures.h
     include/redline/Window.h
     include/redline/WorldStreamer.h
+    include/redline/Parallel.h
     include/redline/VideoMemoryBudget.h
     include/redline/RangeAllocator.h
     src/Clusters.cpp
@@ -45,6 +46,7 @@ add_library(RedlineEngine STATIC
     src/Textures.cpp
     src/Window.cpp
     src/WorldStreamer.cpp
+    src/Parallel.cpp
     src/VideoMemoryBudget.cpp
     # Physics (Jolt): bodies, collision streaming, characters, ragdolls
     include/redline/physics/CharacterController.h

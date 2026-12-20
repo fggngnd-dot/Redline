@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include <redline/Profiler.h>
 #include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
@@ -1321,19 +1322,28 @@ void Simulation::lookAround(const SimInput& input)
         m_scratchObstacles.push_back(o);
     }
 
-    if (trafficEnabled)
+    if (trafficEnabled) {
+        redline::profile::Scope ps("sim: traffic");
         m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep);
-    else
+    } else {
         m_traffic->clear();
+    }
     if (pedestriansEnabled) {
+        redline::profile::Scope ps("sim: people");
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
     } else {
         m_peds->clear();
     }
-    serviceStep(m_disturbances);
-    stepCity(input);
+    {
+        redline::profile::Scope ps("sim: services");
+        serviceStep(m_disturbances);
+    }
+    {
+        redline::profile::Scope ps("sim: city services");
+        stepCity(input);
+    }
     stepDice();
     m_disturbances.clear();
     // What the services did this step (officers' shots, a burning car) is seen next step.
@@ -1575,9 +1585,10 @@ void Simulation::step(const SimInput& rawInput)
     // Busted or wasted: no say in what happens for a few seconds.
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
-    m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f));
-    m_ice->step(kStep, *m_weather);
     {
+        redline::profile::Scope ps("sim: weather + water");
+        m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f));
+        m_ice->step(kStep, *m_weather);
         // The waves follow the weather over the water near the camera.
         const glm::vec3 focus = m_waterFocusSet ? m_waterFocus : m_player->feet();
         const weather::WeatherHere here = m_weather->at(focus);
@@ -1606,12 +1617,21 @@ void Simulation::step(const SimInput& rawInput)
     else if (input.enterExit && m_player->state() != Player::State::Hidden)
         getInOrOut();
     lookAround(input);
-    stepPower(input);
+    {
+        redline::profile::Scope ps("sim: power grid");
+        stepPower(input);
+    }
     stepBoatDamage();
-    stepWildlife(input);
+    {
+        redline::profile::Scope ps("sim: wildlife");
+        stepWildlife(input);
+    }
     stepIce(input);
     stepRoadGrip();
-    m_cars->beforePhysics(m_playerCar, input.drive, kStep);
+    {
+        redline::profile::Scope ps("sim: cars");
+        m_cars->beforePhysics(m_playerCar, input.drive, kStep);
+    }
     if (m_playerBoat) {
         // W/S: throttle ahead and astern; A/D: the wheel.
         m_playerBoat->controls.throttle = std::clamp(input.drive.throttle - input.drive.brake, -1.0f, 1.0f);
@@ -1664,7 +1684,10 @@ void Simulation::step(const SimInput& rawInput)
     stepFight(input, m_fightGrab, false);
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
         input.jump = false; // (jump while guarding slips instead)
-    m_player->step(input, kStep);
+    {
+        redline::profile::Scope ps("sim: player");
+        m_player->step(input, kStep);
+    }
     m_combat->afterPlayer(*m_player, m_playerCar);
     m_combat->dummies().beforePhysics(kStep);
     stepBody(input);
@@ -1704,9 +1727,15 @@ void Simulation::step(const SimInput& rawInput)
 
     if (beforePhysicsStep)
         beforePhysicsStep(kStep);
-    m_physics->step(kStep);
+    {
+        redline::profile::Scope ps("sim: physics");
+        m_physics->step(kStep);
+    }
     m_player->afterPhysics();
-    m_peds->afterPhysics();
+    {
+        redline::profile::Scope ps("sim: people");
+        m_peds->afterPhysics();
+    }
     m_wildlife->afterPhysics();
     m_combat->afterPhysics(*m_player);
     // Grenades, charges and rockets that went off: a blast sized by the charge
@@ -1738,7 +1767,10 @@ void Simulation::step(const SimInput& rawInput)
             spawnPlayer({land.x, (hit.hit ? hit.point.y : land.y) + 0.05f, land.z}, m_player->yaw());
         }
     }
-    m_cars->afterPhysics(kStep);
+    {
+        redline::profile::Scope ps("sim: cars");
+        m_cars->afterPhysics(kStep);
+    }
     stepSnowTracks();
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
@@ -1785,9 +1817,18 @@ void Simulation::step(const SimInput& rawInput)
             m_playerCarVelocity = v;
         }
     }
-    m_cars->updateParked(*m_world, m_player->feet());
-    stepDestruction();
-    stepConstruction();
+    {
+        redline::profile::Scope ps("sim: cars");
+        m_cars->updateParked(*m_world, m_player->feet());
+    }
+    {
+        redline::profile::Scope ps("sim: destruction");
+        stepDestruction();
+    }
+    {
+        redline::profile::Scope ps("sim: construction");
+        stepConstruction();
+    }
     stepReactor(input);
 
     // Traffic law: how the player is driving (TrafficLaw.h). The police only

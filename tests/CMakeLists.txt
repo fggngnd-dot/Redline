@@ -220,3 +220,8 @@ target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
 # cache, the detailed reach under pressure, speed-aware prefetch.
 add_executable(RedlineStreamingChecks StreamingChecks.cpp)
 target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)
+
+# CPU budgets per game system (perf round 2): busy scenes run headless, each
+# system's time per step held to tools/perf/sim_budget.json.
+add_executable(RedlineSimBudgetChecks SimBudgetChecks.cpp)
+target_link_libraries(RedlineSimBudgetChecks PRIVATE RedlineGame)
