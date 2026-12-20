@@ -200,6 +200,11 @@ wildlife-showcase.jpg | 2a354e60431d0c440571e328e3a24a0e10482988b503b2a7ad45d153
 wildlife-store.jpg | ab8470f7f35edd148a8cbaeaab89378c7d089d347ae36db550e1731e0f59de24 | Redline engine screenshot, added in ea26842 (2026-12-18)
 wildlife-wolves.jpg | 334ea23a91355d6a3ba8e2c63316c5b93866f1de82f4dc3a72e1468d0c21a13f | Redline engine screenshot, added in ea26842 (2026-12-18)
 crime-scene-tape.jpg | 445e16e6846932060acf31e66588a3df24909f82cdbca370a34fdf2fe9c20b94 | Redline engine screenshot, added in 230edbf (2026-12-20)
+shops/s1-hose-nozzle.jpg | 77302cabc76e44c33ab74fadfa50f09f513456e5bbfaebfd5497c29ece464b6f | Redline engine screenshot, added in shops S1 (2026-12-20)
+shops/s1-pump-screen.jpg | de7ea4903dc52bba3e2d89602f40eb72e988ac4af57269a89631b57f586ba8e3 | Redline engine screenshot, added in shops S1 (2026-12-20)
+valuables/banknotes.jpg | 8d9b4a45562bd860531d72d3f92b8ab7ff2fa05fbc1009944def02381dae50da | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
+valuables/loot-closeup.jpg | f7ada899125581a5943e9e06b73e921f0e212bc72a68732c21904e8a5931e7aa | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
+valuables/loot-spread.jpg | abdde58bed19c5e74ee449c8db29a2d19dfd0fa0dff3c8938831f56b186a423b | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
 shops/s2-mini-mart.jpg | a7e433e42df25f11dd06040b3ba931033f1732aeb87bd9a7a2b45c305d7c8129 | Redline engine screenshot (software GL), shops thread 2026-12-20
 shops/s2b-kiosk-inside.jpg | 81e1a643e12058ceae6e7664d75fbff2b343a6e925d1e220c66143ee3fc10371 | Redline engine screenshot (software GL), shops thread 2026-12-20
 shops/s2b-kiosk-front.jpg | 8b140e5bcdf955a86408a1769f29b1a06ac921afb356c5b39d5fec0d5bd37cea | Redline engine screenshot (software GL), shops thread 2026-12-20
