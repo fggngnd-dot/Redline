@@ -600,6 +600,8 @@ struct Options {
     bool bikeDocks = true;             // --no-bike-docks
     float bikeLean = 0.0f;             // --bike-lean F: hold the rider's weight back (-) or forward (+)
     int bikeHopAt = -1;                // --bike-hop-at N: bunny hop at frame N
+    long bikeCam = -1;                 // --bike-cam F dist angle height: from frame F, a screenshot camera on the player's bike
+    float bikeCamDistance = 3.0f, bikeCamAngle = 90.0f, bikeCamHeight = 1.2f;
     bool boatTraffic = true;           // --no-boat-traffic
     int boatHoles = 0;                 // --boat-holes N
     bool swim = false;                 // --swim
@@ -1154,6 +1156,11 @@ Options parseOptions(int argc, char** argv)
             o.bikeDocks = false;
         } else if (!std::strcmp(argv[i], "--bike-lean") && i + 1 < argc) {
             o.bikeLean = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--bike-cam") && i + 4 < argc) {
+            o.bikeCam = std::strtol(argv[++i], nullptr, 10);
+            o.bikeCamDistance = std::strtof(argv[++i], nullptr);
+            o.bikeCamAngle = std::strtof(argv[++i], nullptr);
+            o.bikeCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--bike-hop-at") && i + 1 < argc) {
             o.bikeHopAt = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--boat")) {
@@ -4093,6 +4100,18 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
+        if (opt.bikeCam >= 0 && frame >= opt.bikeCam && sim.playerBike()) {
+            // Screenshot helper: the bike and rider from the side (angle 90 = the rider's left), front (0) or back (180).
+            const sandbox::bikes::Bike& b = *sim.playerBike();
+            const glm::vec3 f = b.current.rotation * glm::vec3(0, 0, 1);
+            const float a = std::atan2(f.x, f.z) + glm::radians(opt.bikeCamAngle);
+            const glm::vec3 subject = b.current.position + glm::vec3(0.0f, 0.85f, 0.0f);
+            camera.position = b.current.position + glm::vec3(std::sin(a) * opt.bikeCamDistance, opt.bikeCamHeight, std::cos(a) * opt.bikeCamDistance);
+            const glm::vec3 d = subject - camera.position;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+            shotCam = true;
+        }
         if (opt.playerCam >= 0 && frame >= opt.playerCam) {
             // Screenshot helper: Teo up close (his face by default).
             const float a = sim.player().yaw() + glm::radians(opt.playerCamAngle);
@@ -5541,7 +5560,9 @@ int run(int argc, char** argv)
                 const sandbox::bikes::BikeMeshes& p = m.parts;
                 // Lamps: on whenever it's dark and someone's riding (share bikes' dynamo lamps); brake light when braking.
                 const int lamps = (dark && b.ridden ? 1 : 0) + (b.controls.brake > 0.1f || b.controls.rearBrake > 0.1f ? 2 : 0);
-                const glm::vec4 params(1.0f, 1.0f, 1.0f, float(lamps));
+                // The frame's paint (the meshes are painted white and tinted per instance; the catalogue's colours are sRGB).
+                const glm::vec3 paint = glm::pow(glm::max(sim.bikes().design(b).frameColour, glm::vec3(0.0f)), glm::vec3(2.2f));
+                const glm::vec4 params(glm::max(paint, glm::vec3(0.002f)), float(lamps));
                 const glm::mat3 r = glm::mat3_cast(rot);
                 auto put = [&](const std::unique_ptr<redline::Mesh>& mesh, const glm::quat& local, const glm::vec3& at) {
                     if (mesh)

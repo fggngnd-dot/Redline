@@ -7,6 +7,8 @@
 #include <redline/Log.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -306,6 +308,12 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
                 continue;
             dock.position.y = 0.5f * (ys[0] + ys[1]);
             m_bikeDocks.push_back(dock);
+            if (std::getenv("REDLINE_BIKE_DEBUG")) {
+                char line[160];
+                std::snprintf(line, sizeof line, "Bike dock: %d bays at %.1f %.2f %.1f", dock.bays, double(dock.position.x), double(dock.position.y),
+                              double(dock.position.z));
+                redline::log::info(line);
+            }
             // Some bays full, some empty; about one bike in four is the electric one.
             for (int bay = 0; bay < dock.bays; ++bay) {
                 const uint64_t bh = hashOf(h, bay);
