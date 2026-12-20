@@ -77,7 +77,7 @@ struct Offer {
 struct RunRecord {
     App app = App::DoorDosh;
     std::string summary;      // "Big Bun Burgers to 1540 W Grand"
-    float pay = 0.0f, tip = 0.0f, bonus = 0.0f;
+    float pay = 0.0f, tip = 0.0f, bonus = 0.0f; // bonus: streaks, challenges, cleaning fees
     int stars = 0;            // 0: not rated / failed
     bool completed = false;
     double gameHour = 0.0;    // when (game hours since the start)
@@ -131,6 +131,8 @@ struct RunQuality {
     int spills = 0;               // drinks over, packages thrown about
     int crashes = 0;
     int mood = 0;                 // the mission's own say: story flag gig.mood (-2 .. +2)
+    float fee = 0.0f;             // a cleaning fee the rider is charged, passed to Teo (story flag gig.fee, dollars)
+    float extraTip = 0.0f;        // cash pressed into Teo's hand on top (story flag gig.cash_tip)
 };
 
 class GigBoard {

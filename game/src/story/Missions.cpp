@@ -2001,6 +2001,17 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         m_borrowed.erase(s.a);
         return true;
     }
+    case Op::Vanish: {
+        auto it = m_actors.find(s.a);
+        if (it != m_actors.end()) {
+            if (it->second->ped)
+                sim.pedestrians().remove(it->second->ped);
+            it->second->ped = 0;
+            it->second->state = Actor::State::Gone;
+            it->second->car.clear();
+        }
+        return true;
+    }
     case Op::Wanted: sim.setWanted(s.n); return true;
     case Op::LoseCops: {
         const int stars = sim.services().wanted().stars();

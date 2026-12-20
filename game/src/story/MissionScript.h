@@ -95,6 +95,7 @@
 //                                     spotted (spotted.sedan == 1 once Teo has looked at it for a moment)
 //   ram sedan                         waits: Teo rams it (it stops following; rammed.sedan == 1)
 //   pickup skip any / drop skip any at office    "any": whatever car Teo is driving
+//   vanish fare                       a cast member is simply gone (out of the car, off the street): ghosts
 //   if <condition> / elif <condition> / else / end      branches (StoryState conditions,
 //                                     plus choice.<name> == <option name>, roll.<name> == 2 and
 //                                     caught.<cast> == dead inside this mission)
@@ -142,7 +143,7 @@ struct Marker {
 
 enum class Op {
     Objective, Say, WaitTalk, Wait, Cutscene, CutsceneEnd, FadeOut, FadeIn, Time, Teleport, Car, PutIn, Enter, Reach,
-    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
+    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Vanish, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
     Jump,     // unconditional (else / end of a branch / jump)
     JumpIfNot, // if / elif: jump when the condition is false
     Pass, Fail, Nop,

@@ -540,6 +540,8 @@ void GigBoard::finish(bool passed, const RunQuality& q, const GigContext& ctx)
     record(a, &AppState::ratings, uint8_t(stars));
     r.stars = stars;
     r.tip = tipFor(o, q, stars);
+    r.tip += std::max(0.0f, q.extraTip);
+    r.bonus += std::max(0.0f, q.fee); // a cleaning fee, charged to the rider
     r.pay = o.basePay + o.peakPay;
     // Streaks: $3 at three back to back, $5 at five and every five after.
     ++a.streak;

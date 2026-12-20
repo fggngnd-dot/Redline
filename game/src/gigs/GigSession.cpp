@@ -8,6 +8,7 @@
 
 #include <redline/Log.h>
 
+#include <cmath>
 #include <cstdlib>
 
 namespace sandbox::gigs {
@@ -61,6 +62,10 @@ void GigSession::finished(const story::Mission& m, bool passed, story::StoryStat
     q.spills = ride.spills();
     q.crashes = ride.crashes();
     q.mood = story.get("gig.mood");
+    q.fee = float(story.get("gig.fee"));
+    q.extraTip = float(story.get("gig.cash_tip"));
+    story.erase("gig.fee");
+    story.erase("gig.cash_tip");
     if (std::getenv("GIG_DEBUG"))
         redline::log::info("[gigs] run quality: timer " + std::to_string(q.timeLeft) + "/" + std::to_string(q.timeTotal) + ", comfort " +
                            std::to_string(q.comfort) + ", spills " + std::to_string(q.spills) + ", crashes " +
@@ -92,6 +97,15 @@ void GigSession::frame(Simulation& sim, story::MissionSystem& missions, story::S
         RunQuality q;
         board.finish(false, q, m_ctx);
         m_runMission.clear();
+    }
+    // What the job files can ask about (`requires gig.night == 1`, `if gig.comfort < 50`).
+    {
+        const int hour = int(std::fmod(m_ctx.clock, 24.0));
+        story.set("gig.hour", hour);
+        story.set("gig.night", hour >= 21 || hour < 5 ? 1 : 0);
+        story.set("gig.rain", m_ctx.rain > 0.5f || m_ctx.snow > 0.3f ? 1 : 0);
+        story.set("gig.comfort", int(std::lround(ride.comfort() * 100.0f)));
+        story.set("gig.spills", ride.spills());
     }
     board.step(m_ctx, dt);
 
