@@ -1,0 +1,400 @@
+#include "weather/StormDamageView.h"
+
+#include "Foliage.h"
+#include "PowerLines.h"
+#include "Random.h"
+#include "trees/TreeField.h"
+
+#include <redline/MeshBuilder.h>
+
+#include <algorithm>
+#include <cmath>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+namespace sandbox::weather {
+
+using redline::Material;
+using redline::MeshBuilder;
+
+namespace {
+
+const glm::vec3 kWood{0.26f, 0.2f, 0.15f};
+const glm::vec3 kArm{0.3f, 0.25f, 0.19f};
+const glm::vec3 kGalv{0.48f, 0.49f, 0.5f};
+const glm::vec3 kGlass{0.36f, 0.42f, 0.38f};
+const glm::vec3 kWire{0.07f, 0.07f, 0.075f};
+const glm::vec3 kSoil{0.2f, 0.15f, 0.1f};
+
+// A thin wire along a polyline (crossed strips: seen from any side).
+void wireAlong(MeshBuilder& mb, const std::vector<glm::vec3>& pts, float thick, const glm::vec3& color)
+{
+    for (size_t i = 1; i < pts.size(); ++i) {
+        const glm::vec3 a = pts[i - 1], b = pts[i];
+        const glm::vec3 d = b - a;
+        if (glm::length(d) < 1e-4f)
+            continue;
+        glm::vec3 side = glm::cross(glm::normalize(d), glm::vec3(0, 1, 0));
+        if (glm::length(side) < 1e-3f)
+            side = {1, 0, 0};
+        side = glm::normalize(side) * (thick * 0.5f);
+        glm::vec3 up = glm::normalize(glm::cross(side, d)) * (thick * 0.5f);
+        mb.quad(a - side, b - side, b + side, a + side, color, Material::Plain);
+        mb.quad(a + side, b + side, b - side, a - side, color, Material::Plain);
+        mb.quad(a - up, a + up, b + up, b - up, color, Material::Plain);
+        mb.quad(a + up, a - up, b - up, b + up, color, Material::Plain);
+    }
+}
+
+// A wire hanging from `from` down to the ground at `to`, then lying loose along it.
+std::vector<glm::vec3> dropWire(const glm::vec3& from, const glm::vec3& to, glm::vec2 lie, uint32_t seed)
+{
+    std::vector<glm::vec3> pts;
+    Random r(seed);
+    // Hanging part: a curve, steep from the pole, flattening as it reaches the ground.
+    const glm::vec3 ctrl(glm::mix(from.x, to.x, 0.75f), to.y + 0.2f, glm::mix(from.z, to.z, 0.75f));
+    for (int i = 0; i <= 14; ++i) {
+        const float t = float(i) / 14.0f;
+        pts.push_back((1 - t) * (1 - t) * from + 2.0f * (1 - t) * t * ctrl + t * t * to);
+    }
+    // Loose on the ground: a few metres, kinked.
+    glm::vec3 p = to;
+    glm::vec2 heading = glm::length(lie) > 1e-3f ? glm::normalize(lie) : glm::vec2(1, 0);
+    for (int i = 0; i < 6; ++i) {
+        const float a = r.range(-0.7f, 0.7f);
+        heading = {heading.x * std::cos(a) - heading.y * std::sin(a), heading.x * std::sin(a) + heading.y * std::cos(a)};
+        p += glm::vec3(heading.x, 0.0f, heading.y) * r.range(0.5f, 1.1f);
+        pts.push_back(p + glm::vec3(0, 0.03f, 0));
+    }
+    return pts;
+}
+
+} // namespace
+
+glm::mat3 StormDamageView::tipOver(glm::vec2 dir, float angle)
+{
+    const glm::vec3 d(dir.x, 0.0f, dir.y);
+    glm::vec3 axis = glm::cross(glm::vec3(0, 1, 0), d);
+    if (glm::length(axis) < 1e-4f)
+        return glm::mat3(1.0f);
+    return glm::mat3_cast(glm::angleAxis(angle, glm::normalize(axis)));
+}
+
+redline::MeshData StormDamageView::poleMesh(bool transformer)
+{
+    // As PowerLines' pole() (without the lean), standing at the origin, the road along +X.
+    MeshBuilder mb;
+    const float h = kPoleHeight;
+    const glm::vec3 across(0, 0, -1), along(1, 0, 0);
+    mb.loft({{glm::vec3(0, -0.3f, 0), 0.165f, 0.165f, kWood * 0.8f},
+             {glm::vec3(0, 0.35f, 0), 0.16f, 0.16f, kWood * 0.85f},
+             {glm::vec3(0, 2.0f, 0), 0.155f, 0.155f, kWood},
+             {glm::vec3(0, h, 0), 0.12f, 0.12f, kWood * 1.05f}},
+            {1, 0, 0}, {0, 0, -1}, 10, Material::Plain, true, true);
+    // The broken butt: pale splintered wood at the ground line.
+    mb.cylinder(glm::vec3(0, -0.32f, 0), 0.158f, 0.03f, {0.62f, 0.52f, 0.38f}, Material::Plain, 10);
+    const glm::vec3 arm(0, h - 0.75f, 0);
+    mb.box(arm - across * 1.25f - along * 0.05f - glm::vec3(0, 0.05f, 0), arm + across * 1.25f + along * 0.05f + glm::vec3(0, 0.05f, 0),
+           kArm, Material::Plain);
+    for (float side : {-1.05f, 1.05f}) {
+        const glm::vec3 base = arm + across * side + glm::vec3(0, 0.05f, 0);
+        mb.cylinder(base, 0.012f, 0.06f, kGalv, Material::Metal, 6);
+        mb.cylinder(base + glm::vec3(0, 0.05f, 0), 0.05f, 0.1f, kGlass, Material::Plain, 10);
+    }
+    mb.cylinder(glm::vec3(0, h, 0), 0.05f, 0.14f, kGlass, Material::Plain, 10);
+    if (transformer) {
+        const glm::vec3 c = -across * 0.42f + glm::vec3(0, h - 2.6f, 0);
+        mb.cylinder(c, 0.3f, 1.05f, glm::vec3(0.42f, 0.44f, 0.43f), Material::Metal, 14);
+        mb.cylinder(c + glm::vec3(0, 1.05f, 0), 0.31f, 0.05f, glm::vec3(0.36f), Material::Metal, 14);
+    }
+    for (redline::Vertex& v : mb.data().vertices)
+        if (int(v.material + 0.5f) == int(Material::Metal))
+            v.uv.x = 0.55f;
+    return std::move(mb.data());
+}
+
+redline::MeshData StormDamageView::spanMesh(const DownedSpan& sp, const std::vector<Downed>& downed)
+{
+    MeshBuilder mb;
+    // Each end: from the pole's attachments (or where a fallen pole's top lies) down to the break.
+    const glm::vec2 lineDir = glm::normalize(glm::vec2(sp.b.x - sp.a.x, sp.b.z - sp.a.z));
+    const glm::vec2 across(-lineDir.y, lineDir.x);
+    int end = 0;
+    for (const glm::vec3& base : {sp.a, sp.b}) {
+        glm::vec3 att[4];
+        poleAttachPoints(base, sp.along, att);
+        for (const Downed& d : downed)
+            if (d.kind == DownKind::Pole && glm::length(d.base - base) < 0.5f) {
+                const glm::mat3 r = tipOver(d.dir, d.angle);
+                for (glm::vec3& p : att)
+                    p = d.base + r * (p - d.base);
+            }
+        for (int i = 0; i < 4; ++i) {
+            const float spread = (float(i) - 1.5f) * 0.45f + (end == 0 ? -0.6f : 0.6f) * 0.0f;
+            glm::vec3 to = sp.ground + glm::vec3(across.x, 0.0f, across.y) * spread +
+                           glm::vec3(lineDir.x, 0.0f, lineDir.y) * (end == 0 ? -0.8f : 0.8f);
+            to.y = sp.ground.y + 0.03f;
+            const glm::vec2 lie = end == 0 ? -lineDir : lineDir;
+            wireAlong(mb, dropWire(att[i], to, glm::vec2(-lie.x, -lie.y) + across * 0.3f, uint32_t(sp.id) + uint32_t(i * 31 + end * 7)),
+                      i == 3 ? 0.045f : 0.03f, i == 3 ? kWire * 0.8f : kWire);
+        }
+        ++end;
+    }
+    return std::move(mb.data());
+}
+
+StormDamageView::StormDamageView()
+{
+    m_pole = std::make_unique<redline::Mesh>(poleMesh(false));
+    m_poleDrum = std::make_unique<redline::Mesh>(poleMesh(true));
+    {
+        // A root plate torn out of the ground: a thick disc of soil and roots,
+        // standing on its edge at the foot of an uprooted tree (made upright: it tips with the tree).
+        MeshBuilder mb;
+        mb.ellipsoid(glm::vec3(0, -0.15f, 0), glm::vec3(1.0f, 0.38f, 1.0f), kSoil, Material::Plain, 12, 8);
+        Random r(11);
+        for (int i = 0; i < 9; ++i) {
+            const float a = r.range(0.0f, 6.283f);
+            const glm::vec3 d(std::cos(a), r.range(-0.6f, -0.1f), std::sin(a));
+            mb.loft({{glm::vec3(0, -0.2f, 0), 0.06f, 0.06f, kWood}, {d * 1.25f, 0.015f, 0.015f, kWood * 0.8f}}, {1, 0, 0}, {0, 0, 1}, 5,
+                    Material::Plain);
+        }
+        m_rootPlate = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        // A unit stump (radius 1, height 1), its broken top pale.
+        MeshBuilder mb;
+        mb.cylinder(glm::vec3(0, -0.1f, 0), 1.0f, 1.1f, {0.3f, 0.25f, 0.19f}, Material::Plain, 9);
+        mb.cylinder(glm::vec3(0, 1.0f, 0), 0.92f, 0.03f, {0.62f, 0.52f, 0.38f}, Material::Plain, 9);
+        m_stump = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        mb.box(glm::vec3(-0.5f), glm::vec3(0.5f), {6.0f, 7.0f, 10.0f}, Material::Emissive, false); // blue-white, very bright
+        m_spark = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        mb.quad({-0.5f, 0, -0.35f}, {0.5f, 0, -0.35f}, {0.5f, 0, 0.35f}, {-0.5f, 0, 0.35f}, {0.2f, 0.32f, 0.1f}, Material::Plain);
+        mb.quad({-0.5f, 0, 0.35f}, {0.5f, 0, 0.35f}, {0.5f, 0, -0.35f}, {-0.5f, 0, -0.35f}, {0.2f, 0.32f, 0.1f}, Material::Plain);
+        m_leaf = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        mb.ellipsoid(glm::vec3(0.0f), glm::vec3(0.5f), {0.36f, 0.32f, 0.26f}, Material::Plain, 8, 6);
+        m_dust = std::make_unique<redline::Mesh>(mb.data());
+    }
+}
+
+StormDamageView::~StormDamageView() = default;
+
+void StormDamageView::clear()
+{
+    m_streetTrees.clear();
+    m_spans.clear();
+    m_bits.clear();
+    m_flashes.clear();
+}
+
+void StormDamageView::addEvents(const std::vector<StormEvent>& events)
+{
+    for (const StormEvent& e : events) {
+        Random r(m_seed++ * 2654435761u + 17u);
+        switch (e.kind) {
+        case StormEvent::Kind::Arc: {
+            // A crack of blue-white light and a spray of sparks off the wire.
+            m_flashes.push_back({e.position + glm::vec3(0, 0.3f, 0), 0.0f, 0.06f + 0.1f * r.unit(), e.strength});
+            const int n = int(8 + 14 * e.strength);
+            for (int i = 0; i < n && m_bits.size() < kMaxParticles; ++i) {
+                Bit b;
+                b.kind = 0;
+                b.position = e.position + glm::vec3(0, 0.05f, 0);
+                b.velocity = glm::vec3(r.range(-3.0f, 3.0f), r.range(1.0f, 5.0f), r.range(-3.0f, 3.0f));
+                b.life = r.range(0.2f, 0.7f);
+                b.size = r.range(0.015f, 0.035f);
+                m_bits.push_back(b);
+            }
+            break;
+        }
+        case StormEvent::Kind::TreeCrack:
+        case StormEvent::Kind::TreeLands: {
+            // Leaves torn off and blown away; a puff of dirt where it lands.
+            const int leaves = e.kind == StormEvent::Kind::TreeLands ? int(30 * e.strength) : int(10 * e.strength);
+            for (int i = 0; i < leaves && m_bits.size() < kMaxParticles; ++i) {
+                Bit b;
+                b.kind = 1;
+                b.position = e.position + glm::vec3(r.range(-2.5f, 2.5f), r.range(0.0f, 2.5f), r.range(-2.5f, 2.5f));
+                b.velocity = glm::vec3(r.range(-1.5f, 1.5f), r.range(0.5f, 3.0f), r.range(-1.5f, 1.5f));
+                b.life = r.range(2.0f, 5.0f);
+                b.size = r.range(0.06f, 0.11f);
+                b.spin = r.range(-8.0f, 8.0f);
+                m_bits.push_back(b);
+            }
+            if (e.kind == StormEvent::Kind::TreeLands)
+                for (int i = 0; i < 6 && m_bits.size() < kMaxParticles; ++i) {
+                    Bit b;
+                    b.kind = 2;
+                    b.position = e.position + glm::vec3(r.range(-1.5f, 1.5f), 0.2f, r.range(-1.5f, 1.5f));
+                    b.velocity = glm::vec3(r.range(-0.8f, 0.8f), r.range(0.4f, 1.2f), r.range(-0.8f, 0.8f));
+                    b.life = r.range(1.0f, 2.2f);
+                    b.size = r.range(0.6f, 1.2f);
+                    m_bits.push_back(b);
+                }
+            break;
+        }
+        case StormEvent::Kind::PoleLands:
+            for (int i = 0; i < 4 && m_bits.size() < kMaxParticles; ++i) {
+                Bit b;
+                b.kind = 2;
+                b.position = e.position + glm::vec3(r.range(-1.0f, 1.0f), 0.2f, r.range(-1.0f, 1.0f));
+                b.velocity = glm::vec3(r.range(-0.5f, 0.5f), r.range(0.3f, 0.9f), r.range(-0.5f, 0.5f));
+                b.life = r.range(0.8f, 1.6f);
+                b.size = r.range(0.4f, 0.8f);
+                m_bits.push_back(b);
+            }
+            break;
+        default: break;
+        }
+    }
+}
+
+void StormDamageView::update(float dt, const glm::vec3& wind)
+{
+    m_wind = wind;
+    for (Bit& b : m_bits) {
+        b.age += dt;
+        switch (b.kind) {
+        case 0: // sparks: ballistic, bouncing once off the ground
+            b.velocity.y -= 9.81f * dt;
+            break;
+        case 1: // leaves: carried off by the wind, fluttering down
+            b.velocity += (glm::vec3(wind.x, -0.9f, wind.z) - b.velocity) * std::min(dt * 1.8f, 1.0f);
+            break;
+        default: // dust: drifts with the wind and hangs
+            b.velocity += (glm::vec3(wind.x * 0.5f, 0.2f, wind.z * 0.5f) - b.velocity) * std::min(dt * 1.2f, 1.0f);
+            b.size += dt * 0.6f;
+            break;
+        }
+        b.position += b.velocity * dt;
+    }
+    m_bits.erase(std::remove_if(m_bits.begin(), m_bits.end(), [](const Bit& b) { return b.age >= b.life; }), m_bits.end());
+    for (Flash& f : m_flashes)
+        f.age += dt;
+    m_flashes.erase(std::remove_if(m_flashes.begin(), m_flashes.end(), [](const Flash& f) { return f.age >= f.life; }), m_flashes.end());
+}
+
+const redline::Mesh* StormDamageView::streetTree(const Downed& d)
+{
+    auto it = m_streetTrees.find(d.key);
+    if (it != m_streetTrees.end())
+        return it->second.get();
+    MeshBuilder mb;
+    broadleafTree(mb, glm::vec3(0.0f), d.seed, d.size, false, false);
+    auto mesh = std::make_unique<redline::Mesh>(mb.data());
+    const redline::Mesh* m = mesh.get();
+    m_streetTrees[d.key] = std::move(mesh);
+    return m;
+}
+
+void StormDamageView::draw(const StormDamage& damage, const trees::TreeLibrary& library, const glm::vec3& viewPos,
+                           std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights)
+{
+    const glm::vec2 v(viewPos.x, viewPos.z);
+    const glm::vec4 still(0.0f, 0.0f, 0.0f, 1024.0f); // leaves: their own (no) wind: they don't sway as if standing
+    std::unordered_map<uint64_t, bool> keep;
+    for (const Downed& d : damage.downed()) {
+        if (glm::length(glm::vec2(d.base.x, d.base.z) - v) > kDrawDistance)
+            continue;
+        const glm::mat3 tip = tipOver(d.dir, d.angle);
+        switch (d.kind) {
+        case DownKind::Pole: {
+            // The pole model faces its road along +X: turn it to this one's, then tip it.
+            const glm::mat3 face = std::abs(d.along.x) > 0.5f ? glm::mat3(1.0f)
+                                                               : glm::mat3(glm::vec3(0, 0, 1), glm::vec3(0, 1, 0), glm::vec3(-1, 0, 0));
+            out.push_back({d.transformer ? m_poleDrum.get() : m_pole.get(), tip * face, d.base, glm::vec4(0.0f)});
+            break;
+        }
+        case DownKind::StreetTree: {
+            keep[d.key] = true;
+            out.push_back({streetTree(d), tip, d.foot(), still});
+            break;
+        }
+        case DownKind::WildTree: {
+            const redline::Mesh* m = library.mesh(d.species, d.variant, glm::length(glm::vec2(d.base.x, d.base.z) - v) > trees::kLod1From ? 1 : 0);
+            if (!m)
+                break;
+            trees::TreeSpot spot;
+            spot.scale = d.scale;
+            spot.yaw = d.yaw;
+            out.push_back({m, tip * trees::spotRotation(spot), d.foot(), still});
+            break;
+        }
+        }
+        if (d.kind != DownKind::Pole) {
+            if (d.uprooted) {
+                // The root plate comes up with it, on edge.
+                const float r = std::clamp(d.radius * 6.0f, 0.9f, 2.4f);
+                out.push_back({m_rootPlate.get(), tip * glm::mat3(r, 0, 0, 0, r * 0.8f, 0, 0, 0, r), d.base, glm::vec4(0.0f)});
+            } else if (d.kind == DownKind::WildTree && d.pivot > 0.0f) {
+                // The stump it snapped off (street trees: the chunk draws it).
+                const float r = d.radius * 1.05f;
+                out.push_back({m_stump.get(), glm::mat3(r, 0, 0, 0, d.pivot, 0, 0, 0, r), d.base, glm::vec4(0.0f)});
+            }
+        }
+    }
+    // Street trees no longer down: let their meshes go.
+    for (auto it = m_streetTrees.begin(); it != m_streetTrees.end();)
+        it = keep.count(it->first) ? std::next(it) : m_streetTrees.erase(it);
+    // Stumps of cleared wild trees.
+    for (const StormDamage::Stump& s : damage.stumps()) {
+        if (s.kind != DownKind::WildTree || s.height <= 0.0f || glm::length(glm::vec2(s.base.x, s.base.z) - v) > 250.0f)
+            continue;
+        const float r = s.radius * 1.05f;
+        out.push_back({m_stump.get(), glm::mat3(r, 0, 0, 0, s.height, 0, 0, 0, r), s.base, glm::vec4(0.0f)});
+    }
+    // Wires down: one mesh per span, rebuilt when a pole at its end falls further.
+    std::unordered_map<uint64_t, bool> spansKept;
+    for (const DownedSpan& sp : damage.spans()) {
+        spansKept[sp.id] = true;
+        if (glm::length(glm::vec2(sp.ground.x, sp.ground.z) - v) > kDrawDistance)
+            continue;
+        SpanMesh& m = m_spans[sp.id];
+        size_t moving = 0;
+        for (const Downed& d : damage.downed())
+            if (d.kind == DownKind::Pole && (glm::length(d.base - sp.a) < 0.5f || glm::length(d.base - sp.b) < 0.5f))
+                moving += d.landed ? 1000 : size_t(d.angle * 20.0f) + 1;
+        if (!m.mesh || m.downedCount != moving) {
+            m.mesh = std::make_unique<redline::Mesh>(spanMesh(sp, damage.downed()));
+            m.downedCount = moving;
+        }
+        out.push_back({m.mesh.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f)});
+    }
+    for (auto it = m_spans.begin(); it != m_spans.end();)
+        it = spansKept.count(it->first) ? std::next(it) : m_spans.erase(it);
+
+    // Sparks, leaves, dust.
+    for (const Bit& b : m_bits) {
+        const float t = b.age / b.life;
+        if (b.kind == 0) {
+            const float s = b.size * (1.0f - t);
+            out.push_back({m_spark.get(), glm::mat3(s), b.position, glm::vec4(0.0f)});
+        } else if (b.kind == 1) {
+            const glm::mat3 r = glm::mat3_cast(glm::angleAxis(b.spin * b.age, glm::normalize(glm::vec3(0.3f, 1.0f, 0.5f))));
+            out.push_back({m_leaf.get(), r * glm::mat3(b.size), b.position, glm::vec4(0.0f)});
+        } else {
+            const float s = b.size;
+            // Dust: see-through, soft (flags 32 + 256, x = opacity).
+            out.push_back({m_dust.get(), glm::mat3(s), b.position, glm::vec4(0.35f * (1.0f - t), 0.0f, 0.0f, 32.0f + 256.0f)});
+        }
+    }
+    if (lights)
+        for (const Flash& f : m_flashes) {
+            redline::LocalLight l;
+            l.position = f.position;
+            l.radius = 22.0f;
+            l.color = glm::vec3(0.55f, 0.7f, 1.0f) * (60.0f * f.strength * (1.0f - f.age / f.life));
+            lights->push_back(l);
+        }
+}
+
+} // namespace sandbox::weather

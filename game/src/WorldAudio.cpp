@@ -377,6 +377,8 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_alarmBell->gain = 0.0f;
     m_device.add(m_alarmBell);
     m_spark = bank.takes("power/spark");
+    m_treeCrack = bank.takes("weather/tree_crack");
+    m_treeFall = bank.takes("weather/tree_fall");
     if (ClipPtr hum = bank.get("power/hum")) {
         m_hum = std::make_shared<LoopVoice>(hum);
         m_hum->gain = 0.0f;
@@ -649,6 +651,39 @@ void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& l
             oneShot(m_clatter, c.at, c.gain, 0.8f + 0.35f * unit(m_seed), listener, right, 160.0f);
     }
     m_clatters.erase(std::remove_if(m_clatters.begin(), m_clatters.end(), [](const Clatter& c) { return c.in <= 0.0f; }), m_clatters.end());
+}
+
+void WorldAudio::stormDamage(const std::vector<weather::StormEvent>& events, const glm::vec3& listener, const glm::vec3& right)
+{
+    using K = weather::StormEvent::Kind;
+    int cracks = 0, falls = 0, arcs = 0;
+    for (const weather::StormEvent& e : events) {
+        switch (e.kind) {
+        case K::TreeCrack: // the trunk letting go: bigger trees lower and louder
+            if (cracks++ < 2)
+                oneShot(m_treeCrack, e.position, 0.6f + 0.4f * std::min(e.strength, 2.0f), 1.15f - 0.12f * std::min(e.strength, 2.0f) + 0.1f * unit(m_seed),
+                        listener, right, 260.0f);
+            break;
+        case K::TreeLands:
+            if (falls++ < 2) {
+                oneShot(m_treeFall, e.position, 0.55f + 0.45f * std::min(e.strength, 2.0f), 1.1f - 0.1f * std::min(e.strength, 2.0f) + 0.08f * unit(m_seed),
+                        listener, right, 320.0f);
+                ++m_treeFalls;
+            }
+            break;
+        case K::PoleSnaps:
+            oneShot(m_snap, e.position, 0.9f, 0.75f + 0.1f * unit(m_seed), listener, right, 220.0f);
+            break;
+        case K::PoleLands:
+            oneShot(m_debrisWood, e.position, 1.0f, 0.7f + 0.1f * unit(m_seed), listener, right, 200.0f);
+            break;
+        case K::Arc:
+            if (arcs++ < 2)
+                oneShot(m_spark, e.position, 0.6f + 0.35f * e.strength, 0.8f + 0.3f * unit(m_seed), listener, right, 140.0f);
+            break;
+        default: break;
+        }
+    }
 }
 
 void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3& listener, const glm::vec3& right, float dt)

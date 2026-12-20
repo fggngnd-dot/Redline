@@ -1,0 +1,72 @@
+#pragma once
+// Drawing storm damage (weather/StormDamage): trees lying where they fell
+// (or still going over), their root plates and stumps, utility poles down
+// with their crossarms, wires hanging from the poles to the ground, and
+// the blue-white arcing of live wires (sparks and a flash that lights the
+// street).
+
+#include "weather/StormDamage.h"
+
+#include <redline/Mesh.h>
+#include <redline/Renderer.h>
+
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace sandbox::trees {
+class TreeLibrary;
+}
+
+namespace sandbox::weather {
+
+class StormDamageView {
+public:
+    StormDamageView();
+    ~StormDamageView();
+
+    // What happened (StormDamage / Simulation::takeStormEvents): sparks, leaves, dust.
+    void addEvents(const std::vector<StormEvent>& events);
+    void update(float dt, const glm::vec3& wind);
+    void draw(const StormDamage& damage, const trees::TreeLibrary& library, const glm::vec3& viewPos,
+              std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights);
+    void clear();
+
+    // The rotation that tips something standing on its origin over by `angle` toward `dir`.
+    static glm::mat3 tipOver(glm::vec2 dir, float angle);
+    // A fallen pole (local: standing at the origin, up +Y), and the wires of a downed span.
+    static redline::MeshData poleMesh(bool transformer);
+    static redline::MeshData spanMesh(const DownedSpan& span, const std::vector<Downed>& downed);
+
+    size_t particleCount() const { return m_bits.size(); }
+    static constexpr size_t kMaxParticles = 600;
+    static constexpr float kDrawDistance = 600.0f;
+
+private:
+    struct Bit {
+        glm::vec3 position{0.0f}, velocity{0.0f};
+        float age = 0.0f, life = 0.5f, size = 0.05f;
+        int kind = 0; // 0 spark, 1 leaf, 2 dust
+        float spin = 0.0f;
+    };
+    struct Flash {
+        glm::vec3 position{0.0f};
+        float age = 0.0f, life = 0.12f, strength = 1.0f;
+    };
+    struct SpanMesh {
+        bool live = true;
+        size_t downedCount = 0;
+        std::unique_ptr<redline::Mesh> mesh;
+    };
+    const redline::Mesh* streetTree(const Downed& d);
+
+    std::unordered_map<uint64_t, std::unique_ptr<redline::Mesh>> m_streetTrees; // by tree key
+    std::unordered_map<uint64_t, SpanMesh> m_spans;                            // by span id
+    std::unique_ptr<redline::Mesh> m_pole, m_poleDrum, m_rootPlate, m_stump, m_spark, m_leaf, m_dust;
+    std::vector<Bit> m_bits;
+    std::vector<Flash> m_flashes;
+    glm::vec3 m_wind{0.0f};
+    uint32_t m_seed = 7;
+};
+
+} // namespace sandbox::weather

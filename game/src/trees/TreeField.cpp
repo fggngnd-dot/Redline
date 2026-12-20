@@ -1,4 +1,5 @@
 #include "trees/TreeField.h"
+#include "weather/Felled.h"
 
 #include "trees/Impostors.h"
 
@@ -397,7 +398,16 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
         const glm::vec2 c = (b.lo + b.hi) * 0.5f;
         const glm::vec3 wind = localWindAt({c.x, b.spots.front().base.y + 8.0f, c.y}, time, forcedWind);
         m_stats.shaking += b.shakes.size();
-        if (nearest >= kMergedFrom && b.merged) {
+        // Trees a storm blew down are drawn lying where they fell (weather/StormDamageView):
+        // a block with any down draws its trees one by one, leaving those out.
+        bool anyDown = false;
+        if (anyFelled())
+            for (const TreeSpot& s : b.spots)
+                if (felled(FelledKind::Tree, treeKey(s.base))) {
+                    anyDown = true;
+                    break;
+                }
+        if (nearest >= kMergedFrom && b.merged && !anyDown) {
             redline::MeshInstance mi{b.merged.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(wind.x, wind.z, wind.y, 1024.0f)};
             mi.fade = chunkFade;
             instances.push_back(mi);
@@ -405,6 +415,8 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
             continue;
         }
         for (const TreeSpot& s : b.spots) {
+            if (anyDown && felled(FelledKind::Tree, treeKey(s.base)))
+                continue;
             const float d = glm::length(glm::vec2(s.base.x, s.base.z) - v);
             LodPick pick = pickLod(d);
             if (chunkFade != 0.0f)

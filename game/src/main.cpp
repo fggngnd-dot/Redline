@@ -104,6 +104,7 @@
 #include "Clutter.h"
 #include "Grass.h"
 #include "trees/TreeField.h"
+#include "weather/StormDamageView.h"
 #include "trees/Impostors.h"
 #include "trees/Rocks.h"
 #include "trees/Undergrowth.h"
@@ -303,6 +304,9 @@ bool writeRadioDemo(const std::string& path)
 //   --storm-here               a mature thunderstorm over the player at the start (--supercell-here: a supercell)
 //   --weather-speed S          the weather clock runs S x game time (default 8); --weather-freeze holds it still
 //   --weather-skip S           run the weather S seconds forward before the first frame
+//   --gust X Z SPEED [R]       storm damage: a downburst of SPEED m/s at world X Z (radius R m, default 220) for three minutes
+//   --fell-tree FRAME          storm damage: at FRAME the nearest tree to the player comes down (lands at once)
+//   --fell-pole FRAME          storm damage: at FRAME the nearest utility pole comes down with its wires (lands at once)
 //   --month M                  the month the weather plays to, 1..12 (default: the season setting;
 //                              screenshots: July)
 //   --date MM-DD               a fixed date instead (winter S1), e.g. --date 01-20
@@ -524,6 +528,10 @@ struct Options {
     float meltdownSpeed = 12.0f; // --meltdown-speed S: how much faster than real the reactor runs
     float meltdownSkip = 0.0f;   // --meltdown-skip S: at --meltdown, run the reactor S of its seconds ahead at once
     long houseFireAt = -1;     // --house-fire FRAME: set the nearest breakable building on fire
+    long fellTreeAt = -1;      // --fell-tree FRAME (storm damage)
+    long fellPoleAt = -1;      // --fell-pole FRAME
+    bool gust = false;         // --gust X Z SPEED [R]
+    float gustAt[4] = {0.0f, 0.0f, 45.0f, 220.0f};
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
     long pauseAt = -1;
@@ -1098,6 +1106,17 @@ Options parseOptions(int argc, char** argv)
             o.weatherFreeze = true;
         } else if (!std::strcmp(argv[i], "--weather-skip") && i + 1 < argc) {
             o.weatherSkip = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--gust") && i + 3 < argc) {
+            o.gust = true;
+            o.gustAt[0] = std::strtof(argv[++i], nullptr);
+            o.gustAt[1] = std::strtof(argv[++i], nullptr);
+            o.gustAt[2] = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.gustAt[3] = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--fell-tree") && i + 1 < argc) {
+            o.fellTreeAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--fell-pole") && i + 1 < argc) {
+            o.fellPoleAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--month") && i + 1 < argc) {
             o.month = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--date") && i + 1 < argc) {
@@ -1646,6 +1665,7 @@ int run(int argc, char** argv)
     sandbox::gore::GoreView goreView;
     sandbox::weather::SnowTrackView snowTrackView; // winter S3: tracks in the snow
     sandbox::destruction::DestructionView destructionView;
+    sandbox::weather::StormDamageView stormView; // trees, poles and wires a storm brought down
     sandbox::fuel::FuelView fuelView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
@@ -1970,13 +1990,14 @@ int run(int argc, char** argv)
             sim.construction().save(f);      // rebuilds and the city's own building sites
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
+            sim.stormDamage().save(f);       // trees down, poles snapped, wires on the ground, stumps
         };
         places->loadExtra = [&sim, &phone](const std::string& line) {
             if (phone.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
-                sim.weather().loadLine(line))
+                sim.weather().loadLine(line) || sim.stormDamage().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -2727,6 +2748,32 @@ int run(int argc, char** argv)
                               else
                                   frontEnd.dev().notify("No breakable building within 40 m (houses and walk-ups up to 4 floors)");
                           });
+            dev.addButton("WORLD", "Blow down the nearest tree",
+                          "The nearest street, park or wild tree (within 60 m) gives way and falls away from you, as a storm "
+                          "gust would take it: across a road it blocks traffic, across the wires it brings them down.", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              frontEnd.dev().notify(sim.stormDamage().fellNearestTree(me, 60.0f) ? "Timber!" : "No tree within 60 m");
+                          });
+            dev.addButton("WORLD", "Bring down the nearest power pole",
+                          "The nearest utility pole (within 120 m) snaps at the ground line: its wires come down live, arcing, "
+                          "and the streets it feeds go dark until the line crew comes.", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              frontEnd.dev().notify(sim.stormDamage().fellNearestPole(me, 120.0f) ? "Pole down: wires live on the ground"
+                                                                                                  : "No utility pole within 120 m");
+                          });
+            dev.addButton("WORLD", "Downburst on me (50 m/s, 3 min)",
+                          "A storm's downburst right here: 50 m/s (110 mph) straight-line winds for three minutes over 250 m. "
+                          "Most trees near its middle come down, a few poles too.", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              sandbox::weather::ForcedGust g;
+                              g.centre = {me.x, me.z};
+                              g.radius = 250.0f;
+                              g.speed = 50.0f;
+                              const glm::vec3 w = sim.weather().windAt(me);
+                              g.dir = glm::length(glm::vec2(w.x, w.z)) > 0.5f ? glm::normalize(glm::vec2(w.x, w.z)) : glm::vec2(1.0f, 0.0f);
+                              sim.stormDamage().addGust(g);
+                              frontEnd.dev().notify("Downburst: 50 m/s for three minutes");
+                          });
             dev.addButton("WORLD", "Set the nearest building on fire",
                           "A fire starts in the nearest room of the nearest house or walk-up (within 40 m). It grows room by room; "
                           "the fire department comes when someone calls it in.", [&] {
@@ -3058,6 +3105,7 @@ int run(int argc, char** argv)
                     bodyShops->forgetStaff();
                 goreView.clear();
                 destructionView.clear();
+                stormView.clear();
                 fuelView.clear();
                 explosionFx.clear();
                 nuclearView.clear();
@@ -4539,6 +4587,23 @@ int run(int argc, char** argv)
             if (sim.setNearestPumpOnFire(150.0f) < 0)
                 redline::log::warn("--pump-fire: no gas station within 150 m");
         }
+        if (frame == 0 && opt.gust) {
+            sandbox::weather::ForcedGust g;
+            g.centre = {opt.gustAt[0], opt.gustAt[1]};
+            g.speed = opt.gustAt[2];
+            g.radius = opt.gustAt[3];
+            const glm::vec3 w = sim.weather().windAt(glm::vec3(g.centre.x, 10.0f, g.centre.y));
+            g.dir = glm::length(glm::vec2(w.x, w.z)) > 0.5f ? glm::normalize(glm::vec2(w.x, w.z)) : glm::vec2(1.0f, 0.0f);
+            sim.stormDamage().addGust(g);
+        }
+        if (frame == opt.fellTreeAt || frame == opt.fellPoleAt) {
+            const glm::vec3 me = sim.player().feet();
+            const bool ok = frame == opt.fellTreeAt ? sim.stormDamage().fellNearestTree(me, 120.0f)
+                                                    : sim.stormDamage().fellNearestPole(me, 200.0f);
+            if (!ok)
+                redline::log::warn(frame == opt.fellTreeAt ? "--fell-tree: no tree within 120 m" : "--fell-pole: no pole within 200 m");
+            sim.stormDamage().settle();
+        }
         if (frame == opt.houseFireAt) {
             sim.destruction().fireTimeScale = opt.fireTimeScale;
             if (!sim.setNearestBuildingOnFire(60.0f))
@@ -4549,6 +4614,8 @@ int run(int argc, char** argv)
             streamer.rebuild(c);
         const std::vector<sandbox::destruction::DestructionEvent> destructionEvents = sim.destruction().takeEvents();
         destructionView.addEvents(destructionEvents);
+        const std::vector<sandbox::weather::StormEvent> stormEvents = sim.takeStormEvents();
+        stormView.addEvents(stormEvents);
         {
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
                               sim.player().state() == sandbox::Player::State::OnFoot;
@@ -4812,6 +4879,10 @@ int run(int argc, char** argv)
                     if (glm::distance(e.event.position, viewPos) < 120.0f)
                         combatView.tyreEvent(e.event);
             destructionView.update(paused ? 0.0f : dt, opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time));
+            {
+                const glm::vec2 w = sim.stormDamage().windAt(sim.weather(), viewPos);
+                stormView.update(paused ? 0.0f : dt, glm::vec3(w.x, 0.0f, w.y));
+            }
             if (chasing)
                 chase.kick(kick.x, kick.y);
             else
@@ -5434,6 +5505,7 @@ int run(int argc, char** argv)
                     movers.push_back({car->vehicle->state().position, car->vehicle->state().velocity, 1.1f});
             trees.bump(*world.world, movers, environment.time);
             trees.draw(*world.world, streamer, viewPos, instances, environment.time, forcedWind);
+            stormView.draw(sim.stormDamage(), trees.library(), viewPos, instances, &renderer.localLights);
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
             undergrowth.draw(viewPos, instances, environment.time, forcedWind);
@@ -5949,6 +6021,7 @@ int run(int argc, char** argv)
                 crumbles.push_back({kind, e.position, e.size, wood});
             }
             worldAudio.destruction(crumbles, viewPos, right, paused ? 0.0f : dt);
+            worldAudio.stormDamage(stormEvents, viewPos, right);
             std::vector<sandbox::fuel::FuelEvent> fuelEvents = sim.takeFuelEvents();
             for (const sandbox::fuel::FuelEvent& e : fuelEvents) {
                 using FK = sandbox::fuel::FuelEvent::Kind;

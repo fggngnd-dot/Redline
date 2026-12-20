@@ -155,6 +155,11 @@ SOUNDS = [
     ('weather/rain_roof', 'amb', [T(592996, 2.0, 34.0)]),
     ('weather/rain_window', 'amb', [T(158689, 10.0, 42.0)]),
     ('weather/wind_storm', 'amb', [T(656680, 60.0, 100.0)]),
+    # Storm damage (SD1): a trunk splitting as the wind takes it, and the tree crashing down
+    # (real felled and fallen trees in Oregon forests and on a farm).
+    ('weather/tree_crack', 'hit', [T(867699, 0.0, 1.45), T(867720, 0.7, 2.1), T(869103, 2.3, 4.1)]),
+    ('weather/tree_fall', 'hit', [T(494071, 0.2, 6.5), T(867699, 2.8, 5.0), T(867720, 3.1, 6.0), T(869103, 6.6, 9.5),
+                                  T(139952, 0.0, 4.5)]),
     ('weather/thunder_near', 'thunder', [T(572432, 1.5, 15.0), T(572432, 92.5, 110.0), T(796529, 33.5, 47.0),
                                          T(796529, 47.5, 60.0), T(376828, 89.5, 104.0), T(376828, 103.5, 118.0)]),
     ('weather/thunder_far', 'thunder', [T(572432, 69.5, 84.0), T(572432, 116.5, 130.0), T(572432, 167.5, 182.0),

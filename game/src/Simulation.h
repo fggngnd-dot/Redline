@@ -30,6 +30,7 @@
 #include "wildlife/Wildlife.h"
 #include "weather/SnowTracks.h"
 #include "weather/WeatherSystem.h"
+#include "weather/StormDamage.h"
 #include "water/Boats.h"
 #include "water/WaterSystem.h"
 #include <redline/physics/CollisionStreamer.h>
@@ -340,6 +341,14 @@ public:
     void demoTracks(const glm::vec3& centre);
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
+    // Storm damage (weather/StormDamage.h): trees, poles and wires the wind brings down.
+    weather::StormDamage& stormDamage() { return *m_storm; }
+    const weather::StormDamage& stormDamage() const { return *m_storm; }
+    // What the storms did since the last call (sounds, sparks, messages).
+    std::vector<weather::StormEvent> takeStormEvents() { return std::exchange(m_stormEvents, {}); }
+    bool stormDamageEnabled = true;
+    // Fallen trees lying across a road, as traffic sees them (stalled obstacles to go round).
+    void stormObstacles(std::vector<TrafficObstacle>& out) const;
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
     water::WaterSystem& water() { return *m_water; }
     const water::WaterSystem& water() const { return *m_water; }
@@ -420,6 +429,15 @@ private:
     bool m_payphoneNear = false;
     float m_payphoneScan = 0.0f, m_payphoneBusyUntil = 0.0f;
     void stepPower(const SimInput& input);
+    // Storm damage (weather/StormDamageSim.cpp): falls, their colliders, dark streets, live wires.
+    void stepStormDamage();
+    std::unique_ptr<weather::StormDamage> m_storm;
+    std::vector<weather::StormEvent> m_stormEvents;
+    std::unordered_map<uint32_t, JPH::BodyID> m_stormBodies; // fallen trees and poles lying in the way
+    std::vector<std::pair<glm::vec2, glm::vec2>> m_stormRebuilds;
+    float m_stormRebuildIn = 0.0f;
+    uint32_t m_stormOutages = 0;
+    float m_stormShock = 0.0f;
     // Rounds that hit boats (holes), and what the player's boat is doing about it (water milestone 4).
     void stepBoatDamage();
     // Winter S2: the road under every car's tyres (wet, snow, slush, black

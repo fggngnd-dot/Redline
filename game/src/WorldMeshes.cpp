@@ -20,6 +20,7 @@
 #include "roads/RoadNetwork.h"
 #include "coast/CoastFeatures.h"
 #include "buildings/Buildings.h"
+#include "weather/Felled.h"
 
 #include <algorithm>
 #include <array>
@@ -165,12 +166,32 @@ thread_local bool g_buildingCollision = false;
 thread_local bool g_midDetail = false;
 
 
+// Set while streetTreesForBlock lists a block's trees: tree() notes each one instead of building it.
+thread_local std::vector<StreetTreeSite>* g_treeSink = nullptr;
+
 void tree(MeshBuilder& mb, glm::vec3 base, Random& rng, bool far, bool simple = false)
 {
     // A street tree at real size (Foliage.cpp): 7-10 m, a bark trunk that
     // forks into limbs, and a crown of cut-out leaf cards.
     const uint64_t seed = (uint64_t(rng.next()) << 32) | rng.next();
-    broadleafTree(mb, base, seed, simple ? 0.9f : 1.0f, far, simple);
+    const float size = simple ? 0.9f : 1.0f;
+    if (g_treeSink) {
+        g_treeSink->push_back({base, seed, size, treeKey(base)});
+        return;
+    }
+    if (anyFelled() && felled(FelledKind::Tree, treeKey(base))) {
+        // A storm brought it down (weather/StormDamage draws it lying where
+        // it fell): the stump, its top torn ragged, is left.
+        if (!far) {
+            Random st(seed ^ 0x5707);
+            const float r = 0.17f * size, h = st.range(0.35f, 1.1f);
+            mb.texture = -1;
+            mb.cylinder(base - glm::vec3(0, 0.1f, 0), r, h + 0.1f, {0.3f, 0.25f, 0.19f}, Material::Plain, 9);
+            mb.cylinder(base + glm::vec3(0, h, 0), r * 0.92f, 0.03f, {0.62f, 0.52f, 0.38f}, Material::Plain, 9); // pale broken wood
+        }
+        return;
+    }
+    broadleafTree(mb, base, seed, size, far, simple);
 }
 
 // One side of a building, in its own coordinates: u runs along the wall
@@ -1394,6 +1415,20 @@ void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng)
     }
 }
 
+// A park block's trees, round its two crossing paths.
+void parkTrees(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool far)
+{
+    const float k = s.kerbHeight, sw = s.sidewalkWidth;
+    const float ix0 = b.x0 + sw, iz0 = b.z0 + sw, ix1 = b.x1 - sw, iz1 = b.z1 - sw;
+    const float cx = (ix0 + ix1) * 0.5f, cz = (iz0 + iz1) * 0.5f;
+    Random trees(hashOf(b.seed, 4));
+    for (int i = 0; i < 18; ++i) {
+        const glm::vec3 p{trees.range(ix0 + 3.0f, ix1 - 3.0f), k, trees.range(iz0 + 3.0f, iz1 - 3.0f)};
+        if (std::abs(p.x - cx) > 3.5f && std::abs(p.z - cz) > 3.5f)
+            tree(mb, p, trees, far);
+    }
+}
+
 void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool far)
 {
     const float k = s.kerbHeight;
@@ -1419,12 +1454,7 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
             mb.quadXZ(ix0, cz - 1.5f, ix1, cz + 1.5f, k + 0.07f, kSidewalk, Material::Concrete);
         }
         mb.texture = -1;
-        Random trees(hashOf(b.seed, 4));
-        for (int i = 0; i < 18; ++i) {
-            const glm::vec3 p{trees.range(ix0 + 3.0f, ix1 - 3.0f), k, trees.range(iz0 + 3.0f, iz1 - 3.0f)};
-            if (std::abs(p.x - cx) > 3.5f && std::abs(p.z - cz) > 3.5f)
-                tree(mb, p, trees, far);
-        }
+        parkTrees(mb, b, s, far);
         return;
     }
     if (b.density < 0.3f && !far && b.coastTown == CoastTown::None) // suburbs: grass between the houses (island towns lay their own yards)
@@ -1502,6 +1532,7 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
             trees::wildTreeSpots(w, b, spots);
             mb.texture = -1;
             for (const trees::TreeSpot& t : spots)
+                if (!(anyFelled() && felled(FelledKind::Tree, treeKey(t.base)))) // (blown down: StormDamage's own collider)
                 mb.cylinder(t.base - glm::vec3(0, 0.2f, 0), t.trunkRadius * 1.15f, std::min(t.height * 0.55f, 6.0f) + 0.2f,
                             glm::vec3(1.0f), Material::Plain, 6, false, true);
             trees::appendRockCollision(mb, w, b); // boulders, slabs and crags (trees/Rocks)
@@ -1544,10 +1575,17 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 }
 
 // Shy Town's lakefront: a park strip with a path, trees, and sand down to the water.
+void shoreTrees(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far);
+
 void shoreBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 {
     const glm::vec2 lo{b.x0, b.z0}, hi{b.x1, b.z1};
     naturalGround(mb, w, lo, hi, far);
+    shoreTrees(mb, w, b, far);
+}
+
+void shoreTrees(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
+{
     Random rng(b.seed);
     const int trees = far ? 4 : 9;
     for (int i = 0; i < trees; ++i) {
@@ -2077,6 +2115,24 @@ std::shared_mutex g_removedMutex;
 std::unordered_set<uint64_t> g_removed;
 
 } // namespace
+
+void streetTreesForBlock(const World& world, int bx, int bz, std::vector<StreetTreeSite>& out)
+{
+    out.clear();
+    const BlockPlan plan = world.planBlock(bx, bz);
+    std::vector<StreetTreeSite>* was = g_treeSink;
+    g_treeSink = &out;
+    MeshBuilder scratch; // (sidewalkProps also lays the lamps' glass: thrown away)
+    if (plan.kind == BlockKind::Urban || plan.kind == BlockKind::Park) {
+        Random props(hashOf(plan.seed, 3));
+        sidewalkProps(scratch, plan, world.settings().kerbHeight, props);
+        if (plan.kind == BlockKind::Park)
+            parkTrees(scratch, plan, world.settings(), false);
+    } else if (plan.kind == BlockKind::Shore) {
+        shoreTrees(scratch, world, plan, false);
+    }
+    g_treeSink = was;
+}
 
 void setLotRemoved(uint64_t lotSeed, bool removed)
 {
