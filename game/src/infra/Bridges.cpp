@@ -40,10 +40,10 @@ JPH::RefConst<JPH::Shape> leafShape(float length, float halfWidth)
     JPH::StaticCompoundShapeSettings s;
     auto add = [&](glm::vec3 c, glm::vec3 half) { s.AddShape(JPH::Vec3(c.x, c.y, c.z), JPH::Quat::sIdentity(), box(half)); };
     add({length * 0.5f, drop - 0.45f, 0.0f}, {length * 0.5f, 0.45f, halfWidth});
-    for (float side : {-1.0f, 1.0f}) {
-        add({length * 0.5f, drop + 0.075f, side * (halfWidth - 1.05f)}, {length * 0.5f, 0.075f, 0.85f}); // the walkways
-        add({length * 0.5f, drop + 0.7f, side * (halfWidth - 0.1f)}, {length * 0.5f, 0.55f, 0.1f});      // the railings
-    }
+    // The roadway runs the full four lanes, like the fixed approaches; a low
+    // steel curb and the railing stand in the last 45 cm of each edge.
+    for (float side : {-1.0f, 1.0f})
+        add({length * 0.5f, drop + 0.6f, side * (halfWidth - 0.225f)}, {length * 0.5f, 0.6f, 0.225f});
     return s.Create().Get();
 }
 
@@ -124,7 +124,7 @@ void BridgeSystem::gatePivot(int i, int gate, glm::vec3& pivot, glm::vec3& along
     const glm::vec2 kerbSide = entry ? right : -right;
     const float end = farEnd ? b.a1 + 1.4f : b.a0 - 1.4f;
     const glm::vec2 c = b.axis == 0 ? glm::vec2(end, b.across) : glm::vec2(b.across, end);
-    const glm::vec2 p = c + kerbSide * (b.halfWidth - 2.2f); // on the walkway's kerb
+    const glm::vec2 p = c + kerbSide * (b.halfWidth - 0.3f); // on the curb, outside the lanes
     pivot = {p.x, b.deck + 1.0f, p.y};
     along = glm::vec3(-kerbSide.x, 0.0f, -kerbSide.y);  // the arm reaches out toward the centre line
     across = glm::vec3(inbound.x, 0.0f, inbound.y);
