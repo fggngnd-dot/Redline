@@ -141,6 +141,7 @@
 #include "buildings/Collection.h"
 #include "buildings/CollectionView.h"
 #include "interiors/InteriorSystem.h"
+#include "interiors/TheLean.h"
 #include "power/PowerView.h"
 #include "power/Yard.h"
 #include "stealth/StealthView.h"
@@ -514,6 +515,7 @@ bool writeRadioDemo(const std::string& path)
 struct Options {
     int interior = -1;       // --interior N: start just inside the N-th building with a real interior (from the Loop out)
     int interiorFloor = 0;   // --interior-floor F: ... on its F-th floor's stair landing
+    int leanAt = -1;         // --lean-at N: Handcuff 94's Lean tips out at frame N (screenshots)
     int liftCall = -1;       // --lift-call F: the lifts round you come to stop F and hold their doors open (screenshots)
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
     bool hudDemo = false;
@@ -1271,6 +1273,8 @@ Options parseOptions(int argc, char** argv)
             o.services = false;
         } else if (!std::strcmp(argv[i], "--interior") && i + 1 < argc) {
             o.interior = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--lean-at") && i + 1 < argc) {
+            o.leanAt = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--lift-call") && i + 1 < argc) {
             o.liftCall = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--interior-floor") && i + 1 < argc) {
@@ -2087,6 +2091,8 @@ int run(int argc, char** argv)
     sandbox::buildings::CollectionView collectionView;
     // Generated interiors: their doors swing, the room you're in is lit as indoors.
     std::unique_ptr<sandbox::interiors::InteriorSystem> interiorSys;
+    std::unique_ptr<sandbox::interiors::TheLean> lean; // Handcuff 94's tilting windows
+    std::unique_ptr<redline::Mesh> leanFrame, leanGlass;
     std::map<uint64_t, std::unique_ptr<redline::Mesh>> doorLeafMeshes;
     std::map<uint64_t, std::unique_ptr<redline::Mesh>> liftMeshes; // lift cars and door panels, by shape
     collectionView.loadHud();
@@ -2183,6 +2189,12 @@ int run(int argc, char** argv)
         interiorSys = std::make_unique<sandbox::interiors::InteriorSystem>(*world.world); // before the save loads
         interiorSys->streamInBackground(true); // furnishing the next blocks never stalls a frame
         interiorSys->setPhysics(&sim.physics()); // shut doors are solid
+        lean = std::make_unique<sandbox::interiors::TheLean>(*world.world);
+        if (lean->present()) {
+            lean->setPhysics(&sim.physics());
+            leanFrame = std::make_unique<redline::Mesh>(sandbox::interiors::TheLean::frameMesh(lean->unitWidth(), lean->unitHeight()));
+            leanGlass = std::make_unique<redline::Mesh>(sandbox::interiors::TheLean::glassMesh(lean->unitWidth(), lean->unitHeight()));
+        }
         if (opt.ownHomes) {
             places->savePath = "redline_save_screenshots.txt";
             places->ownAllHomes();
@@ -2204,9 +2216,11 @@ int run(int argc, char** argv)
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
-        sim.beforePhysicsStep = [&towers, &interiorSys, &sim](float s) {
+        sim.beforePhysicsStep = [&towers, &interiorSys, &lean, &sim](float s) {
             for (auto& t : towers)
                 t->step(s);
+            if (lean)
+                lean->step(s);
             if (interiorSys)
                 interiorSys->lifts().step(s, sim.player().feet()); // the generated buildings' lifts
         };
@@ -4607,7 +4621,16 @@ int run(int argc, char** argv)
             liftIn.interact = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
             liftIn.browse = towerIn.browse;
             interiorSys->lifts().update(sim.player().feet(), liftIn);
-            if (!interiorSys->lifts().prompt().empty()) {
+            if (lean)
+                lean->update(sim.player().feet(), liftIn.interact);
+            if (lean && !lean->prompt().empty()) {
+                stealthView.extraPrompt = lean->prompt();
+                if (liftIn.interact) {
+                    placeIn.interact = placeIn.interactHeld = false;
+                    towerIn.interact = towerIn.interactHeld = false;
+                    in.hunting.interact = in.hunting.interactHeld = false;
+                }
+            } else if (!interiorSys->lifts().prompt().empty()) {
                 stealthView.extraPrompt = interiorSys->lifts().prompt();
                 if (liftIn.interact || liftIn.browse) {
                     placeIn.interact = placeIn.interactHeld = false;
@@ -4903,6 +4926,8 @@ int run(int argc, char** argv)
                 interiorSys->update(pf, step, &walkers);
                 if (opt.liftCall >= 0 && frame == 2)
                     interiorSys->lifts().callAll(opt.liftCall, true);
+                if (lean && opt.leanAt >= 0 && frame == opt.leanAt)
+                    lean->start();
             }
             if (collection) {
                 std::vector<std::string> said;
@@ -5793,6 +5818,12 @@ int run(int argc, char** argv)
                     it = doorLeafMeshes.emplace(key, std::make_unique<redline::Mesh>(sandbox::interiors::doorLeafMesh(leaf))).first;
                 instances.push_back({it->second.get(), leaf.rotation(), leaf.hinge});
             }
+        if (lean && leanFrame)
+            for (const auto& pose : lean->poses())
+                if (glm::length(pose.pivot - viewPos) < 120.0f) {
+                    instances.push_back({leanFrame.get(), pose.basis, pose.pivot});
+                    instances.push_back({leanGlass.get(), pose.basis, pose.pivot, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)});
+                }
         if (interiorSys) {
             // The lifts: their cars riding the shafts, car and landing doors sliding.
             std::vector<sandbox::interiors::LiftPart> liftParts;

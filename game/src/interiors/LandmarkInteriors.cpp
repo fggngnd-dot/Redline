@@ -2,6 +2,7 @@
 
 #include "Random.h"
 #include "World.h"
+#include "buildings/ClassicTowers.h"
 #include "buildings/MarinaPity.h"
 #include "buildings/WheeliesTower.h"
 #include "places/Furniture.h"
@@ -395,6 +396,379 @@ void dressHusk(const World& world, LandmarkDressing& out)
 
 } // namespace
 
+
+namespace {
+
+// ---- The classic towers (I9) --------------------------------------------------------------
+// Their storeys and built-in counters: buildings/ClassicTowers.cpp. Local metres round
+// each block's middle, y above the street; the lift core's front is at z core + 1.57.
+
+// A desk with its chair (the sitter faces -front) and what's on it.
+void deskWithChair(Dresser& d, glm::vec3 at, float yaw, Random& rng, float wealth)
+{
+    d.fit(FurnitureId::OfficeDesk, at.x, at.y, at.z, yaw);
+    const glm::vec3 front{std::sin(yaw), 0.0f, std::cos(yaw)};
+    const glm::vec3 ch = at + front * 0.75f;
+    d.fit(FurnitureId::ModernArmChair, ch.x, at.y, ch.z, yaw + kPi);
+    d.desk(at, yaw, rng, true, wealth);
+}
+
+// Ceiling lights on a grid over a rect, skipping a keep-out rect (the core).
+void lightGrid(Dresser& d, Kit k, glm::vec2 lo, glm::vec2 hi, float ceiling, float step, glm::vec2 klo, glm::vec2 khi)
+{
+    const int nx = std::max(1, int(std::round((hi.x - lo.x) / step))), nz = std::max(1, int(std::round((hi.y - lo.y) / step)));
+    for (int i = 0; i < nx; ++i)
+        for (int j = 0; j < nz; ++j) {
+            const float x = lo.x + (float(i) + 0.5f) * (hi.x - lo.x) / float(nx), z = lo.y + (float(j) + 0.5f) * (hi.y - lo.y) / float(nz);
+            if (x > klo.x && x < khi.x && z > klo.y && z < khi.y)
+                continue;
+            d.light(k, x, ceiling, z);
+        }
+}
+
+// A round table laid for dinner, its chairs round it.
+void dinnerTable(Dresser& d, glm::vec3 t, int seats, Random& rng, bool wine)
+{
+    d.fit(FurnitureId::RoundTable, t.x, t.y, t.z, rng.range(0.0f, kPi));
+    const float top = furnitureSize(FurnitureId::RoundTable).y;
+    for (int s = 0; s < seats; ++s) {
+        const float a = float(s) * 2.0f * kPi / float(seats) + 0.4f;
+        d.fit(FurnitureId::DiningChair, t.x + std::sin(a) * 0.95f, t.y, t.z + std::cos(a) * 0.95f, a + kPi);
+        d.prop(Prop::PlateSetting, t.x + std::sin(a) * 0.32f, t.y + top, t.z + std::cos(a) * 0.32f, a + kPi);
+    }
+    d.on(Prop::Candles, t, 0.0f, 0.0f, 0.0f, top);
+    if (wine)
+        d.on(Prop::WineBottle, t, 0.0f, 0.12f, -0.1f, top);
+    else
+        d.on(Prop::VaseFlowers, t, 0.0f, -0.1f, 0.1f, top);
+}
+
+void dressHandcuff(const World& world, const LandmarkPlacement& site, LandmarkDressing& out)
+{
+    const auto& spec = buildings::classicSpec(site.id);
+    const glm::vec2 c = (site.min + site.max) * 0.5f;
+    Dresser d(out, c, world.settings().kerbHeight, 0x4A9DC0FFull);
+    Random rng(0x4A9DC0FFull);
+    const float h = kHalfPi;
+    const glm::vec2 klo{-3.9f, -2.2f}, khi{3.9f, 2.6f}; // the core and its landing
+    // ---- Lobby: travertine, black granite desks, big pendants ----
+    {
+        const auto& s = spec.storeys[0];
+        const float y = s.y0;
+        lightGrid(d, Kit::LightPendant, s.lo0 + 2.0f, s.hi0 - 2.0f, s.y1, 6.5f, klo, khi);
+        // Security (x -15..-9, z 16..17.1): the guards face the doors (south).
+        for (float x : {-14.0f, -12.2f, -10.4f})
+            d.prop(Prop::Monitor, x, y + 1.1f, 16.35f, 0.0f);
+        d.prop(Prop::Keyboard, -12.0f, y + 1.1f, 16.8f, 0.0f);
+        d.prop(Prop::DeskPhone, -10.0f, y + 1.1f, 16.7f, 0.3f);
+        d.prop(Prop::PaperStack, -9.6f, y + 1.1f, 16.6f, 0.1f); // the sign-in book
+        d.prop(Prop::Mug, -14.6f, y + 1.1f, 16.7f, 1.2f);
+        d.fit(FurnitureId::ModernArmChair, -13.0f, y, 15.3f, kPi);
+        d.fit(FurnitureId::ModernArmChair, -11.0f, y, 15.3f, kPi);
+        // Handcuff 94 tickets (x 9..16): the till, brochures, a queue post.
+        d.prop(Prop::Monitor, 10.5f, y + 1.1f, 16.4f, 0.0f);
+        d.prop(Prop::Monitor, 14.5f, y + 1.1f, 16.4f, 0.0f);
+        d.prop(Prop::Magazines, 12.5f, y + 1.1f, 16.7f, 0.0f); // the brochures
+        d.prop(Prop::CashRoll, 15.4f, y + 1.1f, 16.5f, 0.0f, 380);
+        d.hang(Prop::ArtWide, 12.5f, y + 2.2f, 29.6f - 0.4f, kPi); // never: the doors' glass is there
+        // Seating either side, plants in the corners, art on the core's back.
+        for (float sx : {-1.0f, 1.0f}) {
+            d.fit(FurnitureId::SofaChesterfield, sx * 16.0f, y, -8.0f, sx > 0 ? -h : h);
+            d.fit(FurnitureId::ModernCoffeeTable, sx * 13.8f, y, -8.0f, h);
+            d.on(Prop::VaseFlowers, {sx * 13.8f, y, -8.0f}, h, 0.0f, 0.0f, furnitureSize(FurnitureId::ModernCoffeeTable).y);
+            d.fit(FurnitureId::ModernArmChair, sx * 12.0f, y, -10.0f, sx > 0 ? h : -h);
+            d.fit(FurnitureId::ModernArmChair, sx * 12.0f, y, -6.0f, sx > 0 ? h : -h);
+            d.fit(FurnitureId::PlantCalathea, sx * 22.5f, y, -28.5f, 0.0f);
+            d.fit(FurnitureId::PlantCalathea, sx * 22.5f, y, 28.5f, 0.0f);
+            d.fit(FurnitureId::PlantFern, sx * 7.5f, y, 2.0f, 0.0f);
+        }
+        d.hang(Prop::ArtWide, 0.0f, y + 2.4f, -2.2f, kPi);
+        d.hang(Prop::WallClock, -3.0f, y + 3.6f, 1.6f, 0.0f);
+        d.prop(Prop::UmbrellaStand, -8.0f, y, 28.6f, kPi);
+        d.prop(Prop::UmbrellaStand, 8.0f, y, 28.6f, kPi);
+        d.prop(Prop::TrashCan, 4.5f, y, 3.0f, 0.0f);
+    }
+    // ---- 44: the sky lobby and the pool ----
+    {
+        const auto& s = spec.storeys[1];
+        const float y = s.y0;
+        lightGrid(d, Kit::LightDome, s.lo0 + 1.5f, s.hi0 - 1.5f, s.y1, 4.0f, klo, khi);
+        // Loungers down the east side of the pool, towels on them, a robe rack's worth of towels.
+        for (int i = 0; i < 6; ++i) {
+            const float z = -15.0f + float(i) * 4.2f;
+            d.fit(FurnitureId::LoungeChair, -3.6f, y, z, h);
+            if (i % 2 == 0)
+                d.prop(Prop::Towels, -2.6f, y, z + 1.0f, h);
+        }
+        d.prop(Prop::Towels, -17.8f, y, -14.0f, h);
+        d.prop(Prop::Towels, -17.8f, y, -13.2f, h);
+        d.fit(FurnitureId::SteelShelves, -18.6f, y, -10.0f, h);
+        d.on(Prop::Towels, {-18.6f, y, -10.0f}, h, 0.0f, 0.0f, 0.9f);
+        d.on(Prop::Shampoo, {-18.6f, y, -10.0f}, h, 0.3f, 0.0f, 0.4f);
+        // The residents' lounge on the other side of the core.
+        d.fit(FurnitureId::SofaSectional, 11.0f, y, -10.0f, 0.0f);
+        d.fit(FurnitureId::ModernCoffeeTable, 11.0f, y, -7.6f, 0.0f);
+        d.on(Prop::Magazines, {11.0f, y, -7.6f}, 0.0f, 0.2f, 0.0f, furnitureSize(FurnitureId::ModernCoffeeTable).y);
+        d.on(Prop::Remote, {11.0f, y, -7.6f}, 0.0f, -0.3f, 0.1f, furnitureSize(FurnitureId::ModernCoffeeTable).y);
+        d.kit(Kit::Tv, 11.0f, y + 1.1f, -1.2f + 4.0f, kPi);
+        d.fit(FurnitureId::PlantAnthurium, 17.5f, y, -20.0f, 0.0f);
+        d.fit(FurnitureId::PlantAnthurium, 17.5f, y, 20.0f, 0.0f);
+        // The gym corner.
+        d.prop(Prop::Dumbbells, 14.0f, y, 15.0f, 0.0f);
+        d.prop(Prop::Dumbbells, 15.0f, y, 15.0f, 0.3f);
+        d.hang(Prop::MirrorRound, 19.6f, y + 1.3f, 15.0f, -h);
+        d.prop(Prop::Phone, -3.0f, y + 0.4f, -14.2f, h, 260); // left on a lounger
+        d.hang(Prop::WallClock, 0.0f, y + 2.6f, -2.2f, kPi);
+    }
+    // ---- 94: Handcuff 94, the observatory ----
+    {
+        const auto& s = spec.storeys[2];
+        const float y = s.y0;
+        lightGrid(d, Kit::LightShop, s.lo0 + 1.2f, s.hi0 - 1.2f, s.y1, 3.4f, klo, khi);
+        // Exhibits on the core: the city's story; benches facing out.
+        d.hang(Prop::ArtLake, -2.0f, y + 1.2f, -2.2f, kPi);
+        d.hang(Prop::ArtPrairie, 2.0f, y + 1.2f, -2.2f, kPi);
+        d.hang(Prop::ArtGrid, -4.2f, y + 1.2f, 0.0f, -h);
+        d.hang(Prop::ArtBlocks, 4.2f, y + 1.2f, 0.0f, h);
+        for (float x : {-10.0f, 10.0f})
+            for (float z : {-12.0f, 12.0f})
+                d.fit(FurnitureId::Ottoman, x, y, z, 0.0f);
+        // The cafe counter (x -3..3, z -6.4..-5.6) and the gift shelves.
+        d.prop(Prop::CoffeeMaker, -2.2f, y + 1.05f, -6.0f, kPi);
+        d.prop(Prop::Mug, -1.5f, y + 1.05f, -5.9f, kPi);
+        d.prop(Prop::Mug, -1.25f, y + 1.05f, -6.05f, kPi + 0.8f);
+        d.prop(Prop::FruitBowl, 0.4f, y + 1.05f, -6.0f, kPi);
+        d.prop(Prop::CashRoll, 2.4f, y + 1.05f, -6.0f, kPi, 240);
+        for (int i = 0; i < 3; ++i) {
+            d.fit(FurnitureId::DisplayShelves, -12.0f + float(i) * 1.4f, y, -17.6f, 0.0f);
+            d.on(Prop::BooksRow, {-12.0f + float(i) * 1.4f, y, -17.6f}, 0.0f, 0.0f, 0.0f, 1.0f);
+            d.on(Prop::Mug, {-12.0f + float(i) * 1.4f, y, -17.6f}, 0.0f, 0.3f, 0.05f, 0.6f);
+        }
+        d.prop(Prop::TrashCan, 4.2f, y, -6.0f, 0.0f);
+    }
+    // ---- 95: The Sigh-nature Room ----
+    {
+        const auto& s = spec.storeys[3];
+        const float y = s.y0;
+        const glm::vec2 half = glm::min(-s.lo0, s.hi0);
+        // Tables by the glass all round, two rows deep.
+        for (float ring : {2.2f, 5.4f})
+            for (int side = 0; side < 4; ++side) {
+                const bool alongX = side % 2 == 0;
+                const float len = alongX ? half.x * 2.0f - 6.0f : half.y * 2.0f - 6.0f;
+                const int n = int(len / 3.4f);
+                for (int i = 0; i < n; ++i) {
+                    const float t = -len * 0.5f + (float(i) + 0.5f) * len / float(n);
+                    glm::vec3 p{0.0f, y, 0.0f};
+                    if (side == 0) p = {t, y, -half.y + ring};
+                    if (side == 1) p = {half.x - ring, y, t};
+                    if (side == 2) p = {t, y, half.y - ring};
+                    if (side == 3) p = {-half.x + ring, y, t};
+                    if (std::abs(p.x) < 6.0f && std::abs(p.z) < 6.0f)
+                        continue;
+                    dinnerTable(d, p, ring < 3.0f ? 2 : 4, rng, (i + side) % 2 == 0);
+                    d.light(Kit::LightPendant, p.x, s.y1, p.z);
+                }
+            }
+        // The bar (x -4.6..4.6, z -4.4..-3.5): stools, bottles, the till.
+        for (int i = 0; i < 6; ++i)
+            d.fit(FurnitureId::BarStool, -3.8f + float(i) * 1.5f, y, -5.1f, kPi);
+        for (int k = 0; k < 8; ++k)
+            d.prop(Prop::WineBottle, -4.0f + float(k) * 0.3f, y + 1.1f, -3.8f, 0.0f);
+        d.prop(Prop::BeerCans, 2.2f, y + 1.1f, -3.9f, 0.0f);
+        d.prop(Prop::CashRoll, 3.9f, y + 1.1f, -3.8f, 0.0f, 520);
+        d.hang(Prop::MirrorRound, 0.0f, y + 1.7f, -2.2f, kPi);
+        d.fit(FurnitureId::Chandelier, 0.0f, s.y1 - 1.4f, 10.0f, 0.0f);
+        d.fit(FurnitureId::Chandelier, 0.0f, s.y1 - 1.4f, -12.0f, 0.0f);
+        d.fit(FurnitureId::PlantAnthurium, -half.x + 1.0f, y, -half.y + 1.0f, 0.0f);
+        d.fit(FurnitureId::PlantAnthurium, half.x - 1.0f, y, half.y - 1.0f, 0.0f);
+    }
+}
+
+void dressTribulation(const World& world, const LandmarkPlacement& site, LandmarkDressing& out)
+{
+    const auto& spec = buildings::classicSpec(site.id);
+    const glm::vec2 c = (site.min + site.max) * 0.5f;
+    Dresser d(out, c, world.settings().kerbHeight, 0x7B1B0A7ull);
+    Random rng(0x7B1B0A7ull);
+    const float h = kHalfPi;
+    const glm::vec2 klo{-3.9f, -2.2f}, khi{3.9f, 2.6f};
+    // ---- The Hall of Words: stone, brass, the front pages of a century ----
+    {
+        const auto& s = spec.storeys[0];
+        const float y = s.y0;
+        lightGrid(d, Kit::LightPendant, {-22.0f, -22.0f}, {22.0f, 22.0f}, s.y1, 5.5f, klo, khi);
+        // The front desk (x -4..4, z 8..9).
+        d.prop(Prop::Monitor, -2.0f, y + 1.1f, 8.3f, 0.0f);
+        d.prop(Prop::DeskPhone, 0.5f, y + 1.1f, 8.4f, 0.0f);
+        d.prop(Prop::PaperStack, 2.5f, y + 1.1f, 8.5f, 0.1f);
+        d.prop(Prop::PenCup, 3.2f, y + 1.1f, 8.4f, 0.0f);
+        d.fit(FurnitureId::WoodenChair, -1.0f, y, 7.3f, kPi);
+        // Framed front pages round the core and the hall.
+        for (int i = 0; i < 3; ++i) {
+            d.hang(Prop::ArtPoster, -2.5f + float(i) * 2.5f, y + 1.4f, -2.2f, kPi);
+            d.hang(Prop::PhotoFrames, -4.2f, y + 1.5f, -1.0f + float(i) * 1.2f, -h);
+            d.hang(Prop::ArtPoster, 4.2f, y + 1.4f, -1.0f + float(i) * 1.2f, h);
+        }
+        d.hang(Prop::WallClock, 0.0f, y + 3.4f, 1.6f, 0.0f);
+        // Benches (ottomans) down the middle, the newsstand by the east door.
+        for (float z : {-12.0f, -16.0f})
+            for (float x : {-10.0f, 10.0f})
+                d.fit(FurnitureId::Ottoman, x, y, z, 0.0f);
+        for (int k = 0; k < 4; ++k)
+            d.prop(Prop::Magazines, 14.4f + float(k) * 0.9f, y + 1.0f, 16.45f, 0.0f);
+        d.prop(Prop::CashRoll, 17.6f, y + 1.0f, 16.5f, 0.0f, 90);
+        d.fit(FurnitureId::DisplayShelves, 16.0f, y, 18.4f, kPi);
+        d.on(Prop::Magazines, {16.0f, y, 18.4f}, kPi, 0.0f, 0.0f, 1.0f);
+        d.fit(FurnitureId::PlantFern, -20.0f, y, 20.0f, 0.0f);
+        d.fit(FurnitureId::PlantFern, 20.0f, y, -20.0f, 0.0f);
+        d.prop(Prop::UmbrellaStand, -8.5f, y, 22.0f, kPi);
+    }
+    // ---- 3: the Tribulation's newsroom ----
+    {
+        const auto& s = spec.storeys[1];
+        const float y = s.y0;
+        lightGrid(d, Kit::LightTroffer, {-22.0f, -22.0f}, {22.0f, 22.0f}, s.y1, 3.2f, klo, khi);
+        // Pods of desks: four facing each other, rows across the floor.
+        for (int pr = 0; pr < 3; ++pr)
+            for (int pc = 0; pc < 4; ++pc) {
+                const float px = -15.0f + float(pc) * 10.0f, pz = -15.0f + float(pr) * 12.0f;
+                if (std::abs(px) < 7.0f && std::abs(pz) < 6.0f)
+                    continue;
+                for (int k = 0; k < 2; ++k) {
+                    deskWithChair(d, {px - 0.85f + float(k) * 1.7f, y, pz - 0.5f}, kPi, rng, 0.5f);
+                    deskWithChair(d, {px - 0.85f + float(k) * 1.7f, y, pz + 0.5f}, 0.0f, rng, 0.5f);
+                }
+            }
+        // The wall of screens and clocks (Shy Town, St. Lose, the coasts) on the core's back.
+        d.kit(Kit::Tv, -1.6f, y + 1.3f, -2.25f, kPi);
+        d.kit(Kit::Tv, 1.6f, y + 1.3f, -2.25f, kPi);
+        for (int k = 0; k < 4; ++k)
+            d.hang(Prop::WallClock, -3.0f + float(k) * 2.0f, y + 3.0f, -2.2f, kPi);
+        // The editor's corner: a sofa, the morning's papers, a bottle in the drawer.
+        d.fit(FurnitureId::SofaChesterfield, 18.0f, y, 18.5f, kPi);
+        d.fit(FurnitureId::CoffeeTable, 18.0f, y, 16.6f, 0.0f);
+        d.on(Prop::PaperStack, {18.0f, y, 16.6f}, 0.0f, -0.2f, 0.0f, furnitureSize(FurnitureId::CoffeeTable).y);
+        d.on(Prop::Ashtray, {18.0f, y, 16.6f}, 0.0f, 0.3f, 0.1f, furnitureSize(FurnitureId::CoffeeTable).y);
+        d.fit(FurnitureId::VintageCabinet, 21.8f, y, 14.0f, -h);
+        d.on(Prop::WineBottle, {21.8f, y, 14.0f}, -h, 0.2f, 0.0f, furnitureSize(FurnitureId::VintageCabinet).y);
+        d.on(Prop::Watch, {21.8f, y, 14.0f}, -h, -0.25f, 0.05f, furnitureSize(FurnitureId::VintageCabinet).y, 0.0f, 900);
+        for (int k = 0; k < 6; ++k)
+            d.fit(FurnitureId::Bookshelf, -21.8f, y, -14.0f + float(k) * 2.0f, h);
+        d.prop(Prop::CardboardBoxes, 21.0f, y, -21.0f, 0.0f);
+        d.prop(Prop::PizzaBox, -5.0f, y + furnitureSize(FurnitureId::OfficeDesk).y, -15.5f, 0.4f); // deadline night
+    }
+    // ---- The Lantern: the club in the crown ----
+    {
+        const auto& s = spec.storeys[2];
+        const float y = s.y0;
+        const float r = 8.6f;
+        for (int k = 0; k < 8; ++k) {
+            const float a = (float(k) + 0.5f) * kPi / 4.0f;
+            const glm::vec3 p{std::cos(a) * r, y, std::sin(a) * r};
+            const float face = std::atan2(-p.x, -p.z); // toward the middle
+            if (k == 1 || k == 2)
+                continue; // the lift's side (south)
+            if (k % 2 == 0)
+                d.fit(FurnitureId::SofaChesterfield, p.x, y, p.z, face);
+            else
+                d.fit(FurnitureId::ArmChair, p.x, y, p.z, face);
+        }
+        // A card table, the bar cabinet, books, a chandelier from the vault.
+        dinnerTable(d, {-4.5f, y, -4.0f}, 4, rng, true);
+        d.on(Prop::CashRoll, {-4.5f, y, -4.0f}, 0.0f, 0.3f, 0.2f, furnitureSize(FurnitureId::RoundTable).y, 0.0f, 1400); // the pot
+        d.on(Prop::Ashtray, {-4.5f, y, -4.0f}, 0.0f, -0.3f, -0.2f, furnitureSize(FurnitureId::RoundTable).y);
+        d.fit(FurnitureId::VintageCabinet, 6.5f, y, -6.5f, -kPi * 0.75f);
+        for (int k = 0; k < 4; ++k)
+            d.on(Prop::WineBottle, {6.5f, y, -6.5f}, -kPi * 0.75f, -0.45f + float(k) * 0.3f, 0.0f, furnitureSize(FurnitureId::VintageCabinet).y);
+        d.fit(FurnitureId::Bookshelf, -8.2f, y, 3.4f, h);
+        d.fit(FurnitureId::Bookshelf, -8.2f, y, 1.4f, h);
+        d.fit(FurnitureId::Chandelier, -4.5f, s.y1 - 1.5f, -4.0f, 0.0f); // over the card table
+        d.fit(FurnitureId::PlantFern, 4.0f, y, 8.2f, 0.0f);
+        d.hang(Prop::ArtWide, 0.0f, y + 1.6f, -2.2f, kPi);
+    }
+}
+
+void dressWriggly(const World& world, const LandmarkPlacement& site, LandmarkDressing& out)
+{
+    const auto& spec = buildings::classicSpec(site.id);
+    const glm::vec2 c = (site.min + site.max) * 0.5f;
+    Dresser d(out, c, world.settings().kerbHeight, 0xC10CC0ull);
+    Random rng(0xC10CC0ull);
+    const float h = kHalfPi;
+    const glm::vec2 klo{-2.4f, 8.8f}, khi{2.4f, 13.6f};
+    // ---- Lobby: white marble and brass ----
+    {
+        const auto& s = spec.storeys[0];
+        const float y = s.y0;
+        lightGrid(d, Kit::LightPendant, {-20.5f, -2.5f}, {20.5f, 22.5f}, s.y1, 5.0f, klo, khi);
+        d.prop(Prop::Monitor, -1.0f, y + 1.1f, 17.3f, 0.0f);
+        d.prop(Prop::DeskPhone, 1.0f, y + 1.1f, 17.4f, 0.0f);
+        d.prop(Prop::VaseFlowers, 2.6f, y + 1.1f, 17.5f, 0.0f);
+        d.prop(Prop::PaperStack, -2.6f, y + 1.1f, 17.5f, 0.1f);
+        d.fit(FurnitureId::ModernArmChair, 0.0f, y, 16.2f, kPi);
+        d.hang(Prop::WallClock, 0.0f, y + 2.8f, 8.8f, kPi);
+        for (float sx : {-1.0f, 1.0f}) {
+            d.fit(FurnitureId::Sofa, sx * 14.0f, y, 6.0f, sx > 0 ? -h : h);
+            d.fit(FurnitureId::SideTable, sx * 14.0f, y, 8.4f, 0.0f);
+            d.on(Prop::Magazines, {sx * 14.0f, y, 8.4f}, 0.0f, 0.0f, 0.0f, furnitureSize(FurnitureId::SideTable).y);
+            d.fit(FurnitureId::PlantCalathea, sx * 20.6f, y, -2.6f, 0.0f);
+            d.fit(FurnitureId::PlantCalathea, sx * 20.6f, y, 22.6f, 0.0f);
+            d.hang(Prop::ArtLake, sx * 21.4f, y + 1.4f, 10.0f, sx > 0 ? -h : h);
+        }
+        d.prop(Prop::UmbrellaStand, -7.0f, y, 22.8f, kPi);
+    }
+    // ---- 11: Gumshoe & Pratt, advertising ----
+    {
+        const auto& s = spec.storeys[1];
+        const float y = s.y0;
+        lightGrid(d, Kit::LightTroffer, {-20.5f, -2.5f}, {20.5f, 22.5f}, s.y1, 3.2f, klo, khi);
+        for (int row = 0; row < 3; ++row)
+            for (int i = 0; i < 4; ++i) {
+                const float x = -18.0f + float(i) * 3.4f, z = 1.0f + float(row) * 5.0f;
+                deskWithChair(d, {x, y, z}, kPi, rng, 0.7f);
+                deskWithChair(d, {-x, y, z}, kPi, rng, 0.7f);
+            }
+        // The pitch room: a long table, the boards on the wall.
+        d.fit(FurnitureId::DiningTable, 0.0f, y, 19.0f, h);
+        for (int k = 0; k < 3; ++k) {
+            d.fit(FurnitureId::DiningChair, -1.0f + float(k), y, 18.1f, 0.0f);
+            d.fit(FurnitureId::DiningChair, -1.0f + float(k), y, 19.9f, kPi);
+        }
+        d.on(Prop::Laptop, {0.0f, y, 19.0f}, h, 0.0f, 0.0f, furnitureSize(FurnitureId::DiningTable).y);
+        d.hang(Prop::ArtBlocks, -3.0f, y + 1.2f, 23.4f, kPi);
+        d.hang(Prop::ArtPoster, 0.0f, y + 1.2f, 23.4f, kPi);
+        d.hang(Prop::ArtGrid, 3.0f, y + 1.2f, 23.4f, kPi);
+        // The break-out corner: sofa, a games console, a guitar nobody plays.
+        d.fit(FurnitureId::SofaSectional, 16.0f, y, 20.5f, kPi);
+        d.kit(Kit::Tv, 16.0f, y + 1.0f, 15.6f, 0.0f);
+        d.prop(Prop::GameConsole, 15.4f, y, 16.0f, 0.0f);
+        d.prop(Prop::Guitar, 20.6f, y, 17.0f, -h);
+        d.prop(Prop::PizzaBox, 16.2f, y + 0.45f, 18.6f, 0.2f);
+        d.fit(FurnitureId::PlantAnthurium, -20.6f, y, 22.6f, 0.0f);
+    }
+    // ---- The clock room ----
+    {
+        const auto& s = spec.storeys[2];
+        const float y = s.y0;
+        // Work lights on the catwalk's height, a keeper's bench by the stair.
+        for (float x : {-6.0f, 6.0f})
+            for (float z : {5.0f, 17.0f})
+                d.light(Kit::LightDome, x, 92.0f + 6.0f, z);
+        d.fit(FurnitureId::ToolChest, -6.8f, y, 17.6f, 0.0f);
+        d.fit(FurnitureId::IndustrialTable, -4.0f, y, 17.4f, 0.0f);
+        d.on(Prop::Mug, {-4.0f, y, 17.4f}, 0.0f, 0.2f, 0.1f, furnitureSize(FurnitureId::IndustrialTable).y);
+        d.fit(FurnitureId::Toolbox, -3.6f, y + furnitureSize(FurnitureId::IndustrialTable).y, 17.3f, 0.3f);
+        d.fit(FurnitureId::WoodenChair, -4.0f, y, 16.3f, kPi);
+        d.fit(FurnitureId::Crate, 6.6f, y, 17.6f, 0.2f);
+        d.fit(FurnitureId::CardboardBox, 6.6f, y, 16.6f, 0.5f);
+        d.prop(Prop::Calendar, -7.95f, y + 1.6f, 12.0f, h);
+        d.hang(Prop::Calendar, -8.2f, y + 1.6f, 14.0f, h);
+    }
+}
+
+} // namespace
+
 LandmarkDressing landmarkDressing(const World& world, int bx, int bz)
 {
     LandmarkDressing out;
@@ -404,6 +778,16 @@ LandmarkDressing landmarkDressing(const World& world, int bx, int bz)
     if (const LandmarkPlacement* m = buildings::marinaPlacement(world))
         if (m->bx0 == bx && m->bz0 == bz)
             dressHusk(world, out);
+    for (const LandmarkPlacement& l : world.landmarks()) {
+        if (l.bx0 != bx || l.bz0 != bz)
+            continue;
+        if (l.id == LandmarkId::HandcuffTower)
+            dressHandcuff(world, l, out);
+        else if (l.id == LandmarkId::TribulationTower)
+            dressTribulation(world, l, out);
+        else if (l.id == LandmarkId::WrigglyBuilding)
+            dressWriggly(world, l, out);
+    }
     return out;
 }
 

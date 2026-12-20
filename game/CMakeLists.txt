@@ -89,6 +89,8 @@ add_library(RedlineGame STATIC
     src/coast/CoastHouses.cpp
     src/Island.h
     src/Landmarks.cpp
+    src/buildings/ClassicTowers.cpp
+    src/buildings/ClassicTowers.h
     src/buildings/Buildings.cpp
     src/buildings/Buildings.h
     src/buildings/Catalog.cpp
@@ -100,6 +102,8 @@ add_library(RedlineGame STATIC
     src/interiors/Clutter.cpp
     src/interiors/InteriorLifts.cpp
     src/interiors/InteriorPieces.cpp
+    src/interiors/TheLean.cpp
+    src/interiors/TheLean.h
     src/interiors/InteriorPieces.h
     src/interiors/LandmarkInteriors.cpp
     src/interiors/LandmarkInteriors.h

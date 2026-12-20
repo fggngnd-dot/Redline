@@ -19,6 +19,8 @@
 #include "buildings/TowerSystem.h"
 #include "buildings/WheeliesTower.h"
 #include "buildings/MarinaPity.h"
+#include "buildings/ClassicTowers.h"
+#include "interiors/TheLean.h"
 #include "buildings/Collection.h"
 #include "buildings/CollectionView.h"
 #include "CarModels.h"
@@ -282,6 +284,68 @@ int main()
         }
     }
 
+
+    // --- The classic towers (interiors I9): ride to the top, walk out onto the floor ---
+    for (LandmarkId id : {LandmarkId::HandcuffTower, LandmarkId::TribulationTower, LandmarkId::WrigglyBuilding}) {
+        const LandmarkPlacement* site = classicPlacement(w, id);
+        check(site != nullptr, "a classic tower has its site", site ? 1 : 0);
+        if (!site)
+            continue;
+        std::printf("%s:\n", site->name.c_str());
+        const TowerLayout& C = classicLayout(w, id);
+        const ClassicSpec& spec = classicSpec(id);
+        check(C.banks.size() == 1 && int(C.shafts.size()) == spec.cars, "its lift bank and cars", double(C.shafts.size()));
+        check(C.glassSolids.size() > 20, "its windows are solid", double(C.glassSolids.size()));
+        Simulation cs(world);
+        TowerSystem ct(w, cs.physics(), &C);
+        cs.beforePhysicsStep = [&ct](float s) { ct.step(s); };
+        const int car = 0;
+        ct.placeCarAt(car, 0);
+        cs.spawnPlayer(ct.cab(car).floor + glm::vec3(0.0f, 0.05f, -0.3f), 0.0f);
+        run(cs, ct, idle, {}, 1.0f);
+        check(ct.riding() == car, "Teo is in the car at the lobby", ct.riding());
+        const auto& stops = ct.bank(0).stops();
+        const int last = int(stops.size()) - 1;
+        for (int k = 0; k < 40; ++k) {
+            if (ct.prompt().find(stops[size_t(last)].label) != std::string::npos)
+                break;
+            TowerInput pick;
+            pick.browse = 1;
+            run(cs, ct, idle, pick, Simulation::kStep);
+        }
+        run(cs, ct, idle, go, Simulation::kStep);
+        float t = 0.0f;
+        for (; t < 200.0f && !(ct.cab(car).door > 0.95f && t > 3.0f); t += Simulation::kStep)
+            run(cs, ct, idle, {}, Simulation::kStep);
+        const float topY = stops[size_t(last)].y;
+        std::printf("  up to %s (%.1f m) in %.0f s\n", stops[size_t(last)].label.c_str(), double(topY - C.frame.base), double(t));
+        check(std::abs(cs.player().feet().y - topY) < 0.3f, "rode to the top storey (m off)", cs.player().feet().y - topY);
+        const glm::vec3 cab = ct.cab(car).floor;
+        walkTo(cs, ct, cab + glm::vec3(0.0f, 0.0f, 3.5f), 4.0f);
+        const glm::vec3 f = cs.player().feet();
+        check(f.z > cab.z + 2.5f && std::abs(f.y - topY) < 0.3f, "walked out of the lift onto the floor (m out)", f.z - cab.z);
+        if (id == LandmarkId::HandcuffTower) {
+            // Handcuff 94 and the Lean: down a floor, to the east windows, tip out.
+            interiors::TheLean lean(w);
+            lean.setPhysics(&cs.physics());
+            check(lean.present(), "Handcuff 94 has the Lean", lean.present() ? 1 : 0);
+            const float obsY = stops[2].y;
+            cs.spawnPlayer({C.frame.centre.x + spec.storeys[2].hi0.x - 2.0f, obsY + 0.05f, C.frame.centre.y}, 0.0f);
+            cs.beforePhysicsStep = [&ct, &lean](float s) { ct.step(s); lean.step(s); };
+            run(cs, ct, idle, {}, 0.5f);
+            lean.update(cs.player().feet(), false);
+            check(!lean.prompt().empty(), "standing at the east windows offers the Lean", lean.prompt().empty() ? 0 : 1);
+            lean.update(cs.player().feet(), true);
+            run(cs, ct, idle, {}, 7.0f);
+            check(std::abs(lean.angle() - 0.5236f) < 0.01f, "the windows tip out 30 degrees (rad)", lean.angle());
+            walkTo(cs, ct, {C.frame.centre.x + spec.storeys[2].hi0.x + 3.0f, obsY, C.frame.centre.y}, 3.0f);
+            const glm::vec3 g = cs.player().feet();
+            check(std::abs(g.y - obsY) < 0.3f && g.x < C.frame.centre.x + spec.storeys[2].hi0.x + 0.3f,
+                  "leaning on the glass, still inside (m past the face)", g.x - (C.frame.centre.x + spec.storeys[2].hi0.x));
+            run(cs, ct, idle, {}, 14.0f);
+            check(lean.angle() < 0.001f && !lean.riding(), "and it brings you back in", lean.angle());
+        }
+    }
 
     std::printf("The Collection:\n");
     if (marinaPlacement(w)) {
