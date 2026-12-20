@@ -57,6 +57,7 @@
 
 #include "CarAudio.h"
 #include "WorldAudio.h"
+#include "music/GameMusic.h"
 #include "acoustics/SceneAcoustics.h"
 #include "weather/WeatherSystem.h"
 #include "CarModels.h"
@@ -336,6 +337,7 @@ bool writeRadioDemo(const std::string& path)
 //   --shove-player-at N S      shove the player sideways at S m/s worth (stagger, or down)
 //   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
+//   --charge KG                ...as a high-explosive charge of KG kg TNT (grenade 0.25, rocket 0.7, car bomb 200)
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
@@ -395,6 +397,8 @@ bool writeRadioDemo(const std::string& path)
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
 //   --acoustics-demo FILE.wav  write the 3D sound demo (siren passing, steps circling, a shot behind a wall), then quit
 //   --acoustics-demo-phones FILE.wav  the same through the headphone head model
+//   --music-demo FILE.wav  audio A4: the score following a scripted chase (tension, chase, heat, evaded, gunfight, wasted)
+//   --sound-gaps-demo FILE.wav  audio A3: wet road, spray, flat tyre, roller shutter, vault job, tills, new animals
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
 //   --aim                      hold the aim button
@@ -507,6 +511,8 @@ struct Options {
     int walk = 0;
     long ragdollAt = -1;
     long blastAt = -1;
+    float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
+    std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
@@ -605,6 +611,8 @@ struct Options {
     std::string gunAudioDemo;
     std::string acousticsDemo;
     bool acousticsDemoPhones = false;
+    std::string soundGapsDemo;
+    std::string musicDemo;
     std::string radioDemo;
     bool radio = true;
     bool subtitles = false;
@@ -781,6 +789,11 @@ Options parseOptions(int argc, char** argv)
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
+            o.chargeKg = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2000.0f);
+        } else if (!std::strcmp(argv[i], "--blast-spot") && i + 2 < argc) {
+            o.blastSpot = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
         } else if (!std::strcmp(argv[i], "--blast-ahead") && i + 1 < argc) {
             o.blastAhead = std::clamp(std::strtof(argv[++i], nullptr), 1.0f, 200.0f);
         } else if (!std::strcmp(argv[i], "--fall") && i + 1 < argc) {
@@ -928,9 +941,17 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
-        } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones")) && i + 1 < argc) {
-            o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
-            o.acousticsDemo = argv[++i];
+        } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones") ||
+                    !std::strcmp(argv[i], "--sound-gaps-demo") || !std::strcmp(argv[i], "--music-demo")) && i + 1 < argc) {
+            // (one branch for these: MSVC's nesting limit, see PR 53)
+            if (!std::strcmp(argv[i], "--music-demo")) {
+                o.musicDemo = argv[++i];
+            } else if (!std::strcmp(argv[i], "--sound-gaps-demo")) {
+                o.soundGapsDemo = argv[++i];
+            } else {
+                o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
+                o.acousticsDemo = argv[++i];
+            }
         } else if (!std::strcmp(argv[i], "--gun-audio-demo") && i + 1 < argc) {
             o.gunAudioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--weapon") && i + 1 < argc) {
@@ -1470,6 +1491,16 @@ int run(int argc, char** argv)
         redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
         return ok ? 0 : 1;
     }
+    if (!opt.musicDemo.empty()) {
+        const bool ok = sandbox::renderMusicDemo(opt.musicDemo);
+        redline::log::info(ok ? "Wrote " + opt.musicDemo : "Could not write " + opt.musicDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.soundGapsDemo.empty()) {
+        const bool ok = sandbox::renderSoundGapsDemo(opt.soundGapsDemo);
+        redline::log::info(ok ? "Wrote " + opt.soundGapsDemo : "Could not write " + opt.soundGapsDemo);
+        return ok ? 0 : 1;
+    }
     if (!opt.acousticsDemo.empty()) {
         const bool ok = sandbox::renderAcousticsDemo(opt.acousticsDemo, opt.acousticsDemoPhones);
         redline::log::info(ok ? "Wrote " + opt.acousticsDemo : "Could not write " + opt.acousticsDemo);
@@ -1611,6 +1642,8 @@ int run(int argc, char** argv)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
     sim.trafficEnabled = opt.traffic;
     sim.blastAhead = opt.blastAhead;
+    sim.blastSpot = opt.blastSpot;
+    sim.blastChargeKg = opt.chargeKg;
     sim.pedestriansEnabled = opt.people;
     sim.setTime(opt.clock);
 
@@ -1840,9 +1873,12 @@ int run(int argc, char** argv)
     // How sounds reach the ears: direction, the air, walls in the way (acoustics/SceneAcoustics.h).
     sandbox::SceneAcoustics sceneAcoustics;
     sceneAcoustics.makeCurrent();
+    audio->environment().load(redline::audio::SoundBank::shared()); // the recorded spaces (audio A2)
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
+    // The adaptive score: chases, fights, wanted level (music/GameMusic.h, audio A4).
+    sandbox::GameMusic gameMusic(*audio);
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
     sandbox::water::BoatSpray boatSpray; // bow spray and splashes (particles)
@@ -4319,7 +4355,7 @@ int run(int argc, char** argv)
                 in.crouch = true;
             in.jump = window.wasKeyPressed(redline::Key::Space);
             in.toggleRagdoll = window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat());
-            in.dropProp = window.wasKeyPressed(redline::Key::G);
+            in.dropProp = window.wasKeyPressed(redline::Key::G) && !sandbox::combat::CombatView::detonateKeyTaken(sim.combat());
             if (opt.walk > 0) {
                 in.move.y = 1.0f;
                 in.walk = opt.walk == 1;
@@ -4740,8 +4776,11 @@ int run(int argc, char** argv)
             const float humidity = std::clamp(55.0f + 40.0f * std::min(1.0f, air.rainRate / 4.0f) + 40.0f * air.fog -
                                                   std::max(0.0f, -air.temperature) * 1.0f,
                                               20.0f, 100.0f);
+            sceneAcoustics.setInsideCar(dashNow);
             sceneAcoustics.update(viewPos, viewFwd, glm::vec3(0.0f, 1.0f, 0.0f), air.temperature, humidity, &sim.physics(),
                                   world.world.get(), paused ? 0.0f : dt);
+            // The space you're in rings with it (real recorded spaces, redline/Reverb.h).
+            audio->environment().set(sceneAcoustics.environment());
         }
 
         // Weapons: effects, sounds, and the recoil kick for the camera.
@@ -5902,8 +5941,14 @@ int run(int argc, char** argv)
                 const glm::vec3 to = viewPos - air.position;
                 carAudio.helicopter(air.position, air.rotor, glm::dot(air.velocity, to) / std::max(glm::length(to), 1.0f), paused, viewPos, right);
             }
+            {
+                const sandbox::weather::GroundWater g = sim.weather().groundAt(viewPos);
+                carAudio.roadWet = std::clamp(g.wet, 0.0f, 1.0f) * (1.0f - std::clamp(g.roadSnow / 2.5f, 0.0f, 1.0f));
+            }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
+            gameMusic.enabled = settings.scoreInPlay;
+            gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);
@@ -5930,7 +5975,7 @@ int run(int argc, char** argv)
                     trauma.felt(e.position, viewPos, 0.12f, 30.0f);
                 }
                 const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
-                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : 4;
+                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }
@@ -5956,8 +6001,10 @@ int run(int argc, char** argv)
                                        (sim.hasReactor() && int(sim.reactor().ecl()) >= int(sandbox::nuclear::Ecl::Alert));
                 worldAudio.nuclear(sim, viewPos, right, dosimeter, rate, paused, paused ? 0.0f : dt);
             }
-            if (places && !paused)
-                worldAudio.doors(*places, viewPos, right);
+            if (places && !paused) {
+                worldAudio.doors(*places, viewPos, right, dt);
+                worldAudio.placeSounds(places->takeSounds(), viewPos, right);
+            }
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);

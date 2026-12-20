@@ -1,5 +1,6 @@
 #include "redline/Audio.h"
 #include "redline/Log.h"
+#include "redline/Reverb.h"
 
 #include "miniaudio.h"
 
@@ -25,7 +26,8 @@ void dataCallback(ma_device* device, void* output, const void*, ma_uint32 frames
 }
 } // namespace
 
-AudioDevice::AudioDevice(bool openDevice) : m_backend(std::make_unique<Backend>())
+AudioDevice::AudioDevice(bool openDevice)
+    : m_backend(std::make_unique<Backend>()), m_env(std::make_unique<Environment>(48000.0f))
 {
     if (!openDevice)
         return;
@@ -74,16 +76,22 @@ void AudioDevice::mix(float* out, int frames)
 {
     // Each voice is rendered on its own, then added in at its bus's volume.
     constexpr int kChunk = 4096;
-    if (m_scratch.size() < size_t(kChunk * 2))
+    if (m_scratch.size() < size_t(kChunk * 2)) {
         m_scratch.resize(size_t(kChunk * 2)); // first call only
+        m_send.resize(size_t(kChunk * 2));
+    }
     float target[kBusCount];
     for (int b = 0; b < kBusCount; ++b)
         target[b] = std::clamp(busVolume[b].load(), 0.0f, 1.0f);
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         const bool hold = paused.load();
+        const float reverb = std::clamp(reverbVolume.load(), 0.0f, 1.0f);
+        double energy[kBusCount] = {};
         for (int start = 0; start < frames; start += kChunk) {
             const int n = std::min(kChunk, frames - start);
+            bool sent = false;
+            std::fill(m_send.begin(), m_send.begin() + n * 2, 0.0f);
             for (const auto& v : m_voices) {
                 if (hold && v->bus() != Bus::Interface && v->bus() != Bus::Music)
                     continue; // frozen mid-sound until the game resumes
@@ -92,17 +100,37 @@ void AudioDevice::mix(float* out, int frames)
                 const int bus = std::clamp(int(v->bus()), 0, kBusCount - 1);
                 const float g0 = m_busGain[bus], g1 = target[bus];
                 float* o = out + start * 2;
+                double e = 0.0;
                 for (int i = 0; i < n; ++i) {
                     const float g = g0 + (g1 - g0) * (float(i) / float(n));
-                    o[i * 2] += m_scratch[size_t(i * 2)] * g;
-                    o[i * 2 + 1] += m_scratch[size_t(i * 2 + 1)] * g;
+                    const float l = m_scratch[size_t(i * 2)] * g, r = m_scratch[size_t(i * 2 + 1)] * g;
+                    o[i * 2] += l;
+                    o[i * 2 + 1] += r;
+                    e += double(l) * l + double(r) * r;
+                }
+                energy[bus] += e;
+                // Its share of the room's reverb (the same bus volume, so turning effects down turns their echo down).
+                const float send = v->reverbSend() * reverb;
+                if (send > 0.0f && m_env->loaded()) {
+                    sent = true;
+                    for (int i = 0; i < n * 2; ++i)
+                        m_send[size_t(i)] += m_scratch[size_t(i)] * send * g1;
                 }
             }
+            // The space answers (a frozen game keeps its echo where it was).
+            if (m_env->loaded() && !hold && (sent || reverb > 0.0f))
+                m_env->process(m_send.data(), out + start * 2, n);
             for (int b = 0; b < kBusCount; ++b)
                 m_busGain[b] = target[b];
         }
         m_voices.erase(std::remove_if(m_voices.begin(), m_voices.end(), [](const auto& v) { return v->finished(); }),
                        m_voices.end());
+        // The meters: up at once, down over ~0.3 s.
+        const float fall = std::exp(-float(frames) / (0.3f * m_sampleRate));
+        for (int b = 0; b < kBusCount; ++b) {
+            const float rms = frames > 0 ? float(std::sqrt(energy[b] / double(frames * 2))) : 0.0f;
+            m_busLevel[b].store(std::max(rms, m_busLevel[b].load() * fall));
+        }
     }
     // Soft limiter: loud crashes squash instead of clipping.
     const float gain = masterVolume.load();

@@ -1,4 +1,7 @@
 #include "destruction/DestructionView.h"
+#include "Surfaces.h"
+#include <cstdio>
+#include <cstdlib>
 
 #include "Random.h"
 
@@ -175,6 +178,9 @@ void DestructionView::addEvents(const std::vector<DestructionEvent>& events)
 
 void DestructionView::clear()
 {
+    m_glass.clear();
+    m_marks.reset();
+    m_marksVersion = ~0u;
     m_puffs.clear();
     m_built.clear();
     m_pieceMeshes.clear();
@@ -183,6 +189,7 @@ void DestructionView::clear()
 void DestructionView::update(float dt, const glm::vec3& wind)
 {
     m_wind = wind;
+    m_glass.update(dt);
     for (size_t i = 0; i < m_puffs.size();) {
         Puff& p = m_puffs[i];
         p.age += dt;
@@ -349,6 +356,25 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
                            std::vector<MeshInstance>& out, float time, std::vector<redline::LocalLight>* lights)
 {
     drawFires(system, viewPos, time, out, lights);
+    m_glass.draw(system.glass(), viewPos, out);
+    if (system.marks().version() != m_marksVersion) {
+        m_marksVersion = system.marks().version();
+        if (std::getenv("REDLINE_MARKS_LOG"))
+            std::fprintf(stderr, "[marks] version %u: %zu marks, layer %d\n", m_marksVersion, system.marks().marks().size(), surfaces().blastMarks);
+        m_marks.reset();
+        const int layer = surfaces().blastMarks;
+        if (layer >= 0 && !system.marks().marks().empty()) {
+            redline::MeshData md;
+            m_marksOrigin = system.marks().marks().back().position;
+            BlastMarks::cards(system.marks().marks(), layer, m_marksOrigin, md);
+            m_marks = std::make_unique<redline::Mesh>(md);
+            if (std::getenv("REDLINE_MARKS_LOG"))
+                std::fprintf(stderr, "[marks] %zu cards on layer %d at %.1f %.1f %.1f\n", system.marks().marks().size(), layer,
+                             m_marksOrigin.x, m_marksOrigin.y, m_marksOrigin.z);
+        }
+    }
+    if (m_marks)
+        out.push_back({m_marks.get(), glm::mat3(1.0f), m_marksOrigin});
     // What stands and what has come to rest.
     std::set<const Structure*> seen;
     for (const LiveStructure& s : system.structures()) {
