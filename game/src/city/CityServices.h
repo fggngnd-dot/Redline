@@ -70,6 +70,7 @@ enum class CrewKind : uint8_t {
     Landscaper,  // a landscaping crew: pickup and trailer, mowing, trimming and blowing a house's yard
     SnowPlow,    // Snow Command: a plow-spreader, blade down on the snow, salt flying off its spinner
     Vendor,      // a street vendor (city/StreetVendors.cpp): a cart, a cooler, a stack of papers or the ice cream truck
+    News,        // a TV news live truck (city/NewsCrews.cpp): reporter and photographer, live shots near a big story
     Count
 };
 // The street vendors (city/StreetVendors.cpp).
@@ -83,6 +84,54 @@ enum class VendorKind : uint8_t {
     Count
 };
 const char* vendorName(VendorKind k);
+
+// The city's TV news (city/NewsCrews.cpp): four stations, each with live trucks; one helicopter.
+enum class NewsStation : uint8_t {
+    Wgnope9,     // WGN-ope Channel 9 (the station on the map): navy and white, a red pinstripe
+    Eyewitless7, // Eyewitless News 7: white, a big red 7 on a blue tile
+    NBSee5,      // NBSee 5: white, a fan of six coloured stripes, a gold 5
+    Faux32,      // FAUX 32: black over red, the white numerals; a satellite truck (no mast)
+    Count
+};
+const char* stationName(NewsStation s); // "WGN-ope Channel 9"
+const char* stationShort(NewsStation s); // "Channel 9"
+
+// Something newsworthy, as the game hands it over every step (Simulation::stepCity): an open
+// call (a building fire, shots fired, an explosion...) or a body, with how big a story it is.
+struct NewsLead {
+    uint32_t id = 0;          // the incident's id (or a body's with the top bit set)
+    glm::vec3 position{0.0f};
+    std::string what;         // "a house on fire"
+    float age = 0.0f;         // seconds since it started
+    int weight = 0;           // 0 not news .. 2 a live truck .. 4 the helicopter too
+};
+
+// The news helicopter (one, shared by the stations: a pool helicopter, as they often are).
+// It flies out from the station's direction, circles high over a chase or a big fire with its
+// nose camera on it, and goes home when the story's over or its fuel is low.
+struct NewsChopper {
+    enum class Phase : uint8_t { Away, Inbound, Orbit, Outbound };
+    Phase phase = Phase::Away;
+    NewsStation station = NewsStation::Wgnope9;
+    glm::vec3 position{0.0f}, previousPosition{0.0f}, velocity{0.0f};
+    float yaw = 0.0f, previousYaw = 0.0f, pitch = 0.0f, roll = 0.0f;
+    float orbit = 0.0f;        // where round its circle
+    float onStation = 0.0f;    // seconds over the story
+    float fuel = 0.0f;         // seconds it can still stay
+    glm::vec3 aim{0.0f}, previousAim{0.0f}; // where the nose camera points
+    glm::vec3 story{0.0f};     // what it's covering
+    bool chase = false;        // a police chase (follows the wanted player), else a fixed scene
+    bool live = false;         // on the air right now
+    bool seesPlayer = false;   // the player's in its shot
+    float footageSaidAt = -1e9f; // the last time the police were told what the footage showed
+    bool saidOnAir = false;    // the player's been told they're on TV this sortie
+    float nextAt = 0.0f;       // can't go up again before this
+    int sorties = 0;
+    std::string what;
+    static constexpr float kHeight = 260.0f;   // above the ground (about 850 ft: over the police helicopter)
+    static constexpr float kRadius = 300.0f;   // its circle
+    static constexpr float kFuel = 900.0f;     // on station
+};
 const char* crewName(CrewKind k);
 
 // Where a garbage cart is right now, while a crew has it (the rest of the
@@ -236,6 +285,23 @@ struct Crew {
     bool plowing = false, salting = false; // what this face needs
     bool passStarted = false; // blade down / salt flying on this face
     float scraped = 0.0f;     // mm (water) on the lane when the blade started this face
+
+    // News: the station, the story (lead id, where, what), the truck's mast (0 stowed .. 1 up
+    // at full height) or the satellite dish (0 stowed .. 1 up and aimed), the way the dish on top
+    // points (world yaw), power lines over the truck (no mast: the photographer's backpack
+    // transmitter instead), where the camera stands and where the reporter stands, the live
+    // shot (seconds into it, or < 0), how many have been done.
+    NewsStation station = NewsStation::Wgnope9;
+    uint32_t lead = 0;
+    glm::vec3 scene{0.0f};
+    std::string story;
+    float mast = 0.0f, dishYaw = 0.0f, dishTilt = 0.0f;
+    bool overhead = false, satellite = false;
+    glm::vec2 cameraSpot{0.0f}, reporterSpot{0.0f};
+    float liveTime = -1.0f, nextLive = 0.0f, storyOver = -1.0f;
+    int liveShots = 0, brollAt = 0;
+    bool tripod = false; // the camera's up on its sticks (else on the shoulder or in the truck)
+    bool playerOnAir = false; // the player's walked into this live shot
 };
 
 // What the plows have done to one side of a street (Snow Command, winter S4).
@@ -265,6 +331,46 @@ struct Excavator {
     glm::vec2 dumpAt{0.0f};   // where the bucket goes: the spoil heap or a dump truck's body
     uint32_t truck = 0;       // the crew whose dump body it's loading (0: the spoil heap)
     float ready = 0.0f;       // seconds the arm has been still
+    // ---- Anyone can climb in and drive it (city/Excavators.cpp) ----
+    uint32_t id = 0;          // 1, 2, ... (never reused)
+    uint32_t from = 0;        // the site it was working before the player took it
+    bool parked = false;      // set down: not working the site, bucket resting on the ground
+    bool kept = false;        // the player's been at the controls: it stays exactly as they left it
+    bool operated = false;    // the player's at the controls now
+    float door = 0.0f;        // the cab door, 0 shut .. 1 swung right out (about 90 degrees on its rear hinge)
+    float doorTarget = 0.0f;
+    float ground = 0.0f;      // terrain height under the middle of the tracks
+    float speed = 0.0f;       // m/s along the tracks (+: the way the tracks face)
+    float turn = 0.0f;        // rad/s, the tracks counter-rotating (+: turning left)
+    float trackL = 0.0f, trackR = 0.0f;                     // metres each track's shoes have run (drawing, the clank)
+    float boomRate = 0.0f, stickRate = 0.0f, bucketRate = 0.0f, swingRate = 0.0f; // rad/s, this step
+    float engine = 0.0f;      // 0 idle .. 1 working hard (the governor, the sound)
+    float load = 0.0f;        // earth in the bucket, 0 .. 1 (a heaped bucket)
+    float bite = 0.0f;        // how far the teeth are in the ground (m; below 0: above it)
+    bool digging = false;     // this step, the bucket is being dragged or curled through the dirt
+};
+// What the operator asks of it, each -1..1: the tracks (+ forward), turning (+ left), the
+// house slewing (+ left), the boom (+ up), the stick (+ out, away from the cab), the bucket
+// (+ curling in, - opening to dump).
+struct ExcavatorControls {
+    float tracks = 0.0f, turn = 0.0f, slew = 0.0f, boom = 0.0f, stick = 0.0f, bucket = 0.0f;
+    bool blockedAhead = false, blockedBehind = false; // something solid in front of / behind the tracks
+};
+// The arm's working range and speeds (a 20-tonne machine: a Cattypillar 320's numbers).
+struct ExcavatorLimits {
+    float boomMin = -0.42f, boomMax = 1.33f;       // absolute, up from level (folded .. near vertical)
+    float stickMin = -2.75f, stickMax = -0.5f;     // relative to the boom (tucked in .. reached out)
+    float bucketMin = -0.35f, bucketMax = 2.7f;    // relative to the stick (wide open, dumped .. curled right in)
+    float boomSpeed = 0.47f;                       // rad/s at full lever: about 27 degrees a second
+    float stickSpeed = 0.62f, bucketSpeed = 0.95f, slewSpeed = 0.95f;
+    float accel = 2.2f;                            // rad/s^2: how fast the spools open and close (no jerk, no overshoot)
+    float trackSpeed = 1.55f;                      // m/s (5.6 km/h, high range)
+    float turnSpeed = 0.38f;                       // rad/s counter-rotating
+};
+// A heap of earth the player dug and dropped.
+struct SpoilHeap {
+    glm::vec2 position{0.0f};
+    float size = 0.0f; // buckets in it
 };
 // The arm's joints in the excavator's own frame (origin on the ground under the middle of the
 // tracks, +Z the way the house faces): the boom foot, the boom tip, the stick tip (the bucket's
@@ -312,6 +418,8 @@ struct CityEvent {
         Released, // your car is waiting outside the impound gate
         Message,  // something for the screen
         Bought,   // you bought something from a street vendor (amount: its price; item: body::ItemId)
+        OnTheNews, // you're on TV (text: which station; position: where): a live shot or the helicopter
+        Footage,  // the news helicopter's live pictures show where you are (position): the police watch too
     };
     Kind kind = Kind::Message;
     int amount = 0;
@@ -341,6 +449,11 @@ struct CityInput {
     float temperature = 20.0f;  // C, at the player (the weather)
     float rain = 0.0f;          // mm/h of rain or snow at the player
     bool browse = false;        // N pressed (a vendor's menu: the next thing on it)
+    // The news (city/NewsCrews.cpp): stories and the police's interest in you.
+    std::vector<NewsLead> leads;
+    int wantedStars = 0;
+    glm::vec3 wantedAt{0.0f};   // where the police last knew you were
+    bool policeSeeYou = false;  // an officer or the police helicopter has eyes on you now
 };
 
 class CityServices {
@@ -443,6 +556,24 @@ public:
     // In working hours, the nearest sites in sight get real trucks and trades for what their
     // stage needs; sites out of sight serve themselves (ConstructionSystem::selfServe).
     const std::vector<Excavator>& excavators() const { return m_excavators; }
+    // ---- Excavators anyone can drive (city/Excavators.cpp) ----
+    // Sets one down on the ground at `position` (bucket resting in front of it), not working any
+    // site: the dev menu, --excavator, tests. Returns its id.
+    uint32_t parkExcavator(const World& world, glm::vec2 position, float yaw);
+    Excavator* excavator(uint32_t id);
+    const Excavator* excavator(uint32_t id) const;
+    // The one whose cab door is nearest `feet`, within `reach` (0 if none): what F climbs into.
+    uint32_t excavatorAtDoor(glm::vec3 feet, float reach) const;
+    // The player climbs in / out: it stops working the site and stays exactly as they leave it.
+    void takeExcavator(uint32_t id);
+    void leaveExcavator(uint32_t id);
+    // Runs the controls for one step (the player's machine).
+    void operateExcavator(const World& world, uint32_t id, const ExcavatorControls& in, float dt);
+    const ExcavatorLimits& excavatorLimits() const { return m_exLimits; }
+    const std::vector<SpoilHeap>& spoilHeaps() const { return m_spoil; }
+    // Where the cab's door, its sill and the operator's seat are, in the world (for climbing in).
+    static glm::quat excavatorHouse(const Excavator& e);
+    static glm::vec3 excavatorBase(const Excavator& e) { return {e.position.x, e.ground, e.position.y}; }
     // A truck (or the builders, or the excavator) for one need of a site's current stage, now,
     // working hours or not. False if it can't come (no such site, no road at its gate).
     bool sendSiteCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, construction::ConstructionSystem& sites,
@@ -540,6 +671,39 @@ public:
     };
     static std::vector<VendorItem> vendorMenu(VendorKind kind);
 
+    // ---- The news ----
+    // A live truck from one of the stations parks back from a big story (a building fire, shots
+    // fired, a body, an explosion) once it's been going a minute: the photographer sets up the
+    // camera, the reporter does live shots with the scene behind, onlookers gather behind them.
+    // The helicopter comes out for police chases (three stars) and the biggest stories.
+    bool sendNewsVan(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const glm::vec3& scene,
+                     const std::string& what, uint32_t lead = 0, int station = -1);
+    void sendNewsChopper(const glm::vec3& story, const std::string& what, bool chase, int station = -1);
+    const NewsChopper& newsChopper() const { return m_chopper; }
+    // What a reporter's saying on the air right now (CityAudio/main speak it near them).
+    struct NewsLine {
+        std::string who, text;
+        glm::vec3 at{0.0f};
+        int voice = 0;       // MissionVoice's voices: 0/1 a man, 2/6 a woman
+        uint32_t serial = 0; // new line = new serial
+    };
+    const NewsLine& newsLine() const { return m_newsLine; }
+    // Everything that went out on the air (for the phone's news app).
+    struct NewsStory {
+        NewsStation station = NewsStation::Wgnope9;
+        std::string headline;
+        double clock = 0.0;  // game hours
+        glm::vec3 at{0.0f};
+        bool player = false; // the player was in the pictures
+    };
+    const std::vector<NewsStory>& newsStories() const { return m_newsStories; }
+    int liveShots() const { return m_liveShots; }
+    int onlookersWaving() const { return m_onlookers; }
+    int masts() const { return m_mastsRaised; }    // masts and dishes put up (CityAudio: the air and the motor)
+    int playerOnAir() const { return m_playerOnAir; } // times the player walked into a live shot
+    bool newsCrews = true; // trucks and the helicopter go out by themselves (off in the checks that aren't about them)
+    float newsAfter = 60.0f; // seconds a story runs before a truck is sent
+
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
     int ticketsWritten() const { return m_ticketsWritten; }
@@ -607,6 +771,11 @@ private:
     void stepIceCream(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void vendorCustomers(const World& w, Crew& c, PedestrianSystem& people, float dt);
     void vendorPlayer(const CityInput& in);
+    void newsDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    void stepNews(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void newsOnlookers(const World& w, Crew& c, PedestrianSystem& people, float dt);
+    void stepNewsChopper(const World& w, const CityInput& in, float dt);
+    void newsSays(const Crew& c, const Pedestrian& reporter, const std::string& text);
     bool startLandscapers(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepLandscapers(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void releaseSites(); // every site back to serving itself
@@ -651,6 +820,17 @@ private:
     float m_vendorCooldown[int(VendorKind::Count)] = {};
     int m_vendorPick = 0; // the menu row picked (N)
     uint32_t m_vendorPickCrew = 0; // ... at this vendor
+    // The news: a model per station, stories covered (lead ids), the helicopter, what's on the air.
+    int m_newsModels[int(NewsStation::Count)] = {-1, -1, -1, -1};
+    std::unordered_set<uint32_t> m_newsCovered;
+    std::unordered_map<uint32_t, float> m_newsSeen; // lead id -> game seconds it was last handed over
+    std::vector<NewsLead> m_leads; // this second's stories: the game's, and bodies lying in the street
+    NewsChopper m_chopper;
+    NewsLine m_newsLine;
+    std::vector<NewsStory> m_newsStories;
+    float m_wantedFor = 0.0f, m_newsCooldown = 0.0f, m_chopperQuiet = 0.0f;
+    int m_liveShots = 0, m_onlookers = 0, m_mastsRaised = 0, m_playerOnAir = 0;
+    uint32_t m_newsSerial = 0;
     float m_yardCooldown = 0.0f;
     // The medical examiner: how long each body near the player has lain (id -> seconds), bodies
     // a van is coming for.
@@ -721,6 +901,10 @@ private:
     // need was asked for (site id << 8 | need -> seconds waiting), tallies.
     construction::ConstructionSystem* m_sites = nullptr;
     std::vector<Excavator> m_excavators;
+    uint32_t m_nextExcavator = 1;
+    ExcavatorLimits m_exLimits;
+    std::vector<SpoilHeap> m_spoil;
+    void settleExcavator(const World& w, Excavator& e, float dt); // a parked one lowers its bucket to the ground
     std::unordered_set<uint32_t> m_sitesCrewed;
     std::unordered_map<uint64_t, float> m_siteAsked;
     int m_siteLoads = 0, m_sitePours = 0, m_siteLifts = 0, m_siteNeedsMet = 0, m_siteForced = 0, m_bucketsDumped = 0;

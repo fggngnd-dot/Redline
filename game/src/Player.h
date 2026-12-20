@@ -53,6 +53,7 @@ public:
     // Knocks the player over, flying off with this extra velocity (m/s).
     void knockDown(const glm::vec3& push);
     bool stayDown = false; // dead (wasted): the body lies there until the game moves him on
+    bool pinned = false;   // held down (someone on top of him in a fight: fight/FightSystem.h): no getting up
     // A hit the body may stagger from and catch itself (a shove, a punch, a
     // bullet): an active ragdoll steps to keep its balance, or goes down.
     void stagger(const motion::Hit& hit);
@@ -95,6 +96,9 @@ public:
     // with where the seat is) and the walking capsule waits out of the way.
     void enterCar();
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
+    // While "in" (enterCar): the body in any pose, its pelvis at `pelvis` (climbing into a cab).
+    void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
+    const redline::physics::HumanoidRig& rig() const { return m_rig; }
     // Gets out standing at `feet`. Faster than a jog: bails out and tumbles.
     void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
     // Thrown out (through the windscreen) by a crash.
