@@ -331,6 +331,20 @@ int main()
         check(!all.noseBroken() && !all.ribsCracked() && all.breathing() > 0.99f, "six weeks on: healed", all.breathing());
     }
 
+    std::printf("Dropped guns:\n");
+    {
+        using W = combat::WeaponId;
+        const float safe = dropFireChance(int(W::Pistol), true, true, 5.5f);
+        const float unsafe = dropFireChance(int(W::Pistol), false, true, 5.5f);
+        check(safe < 0.005f, "a drop-safe pistol from head height almost never fires", safe);
+        check(unsafe > 0.1f, "an old or cheap one sometimes does", unsafe);
+        check(dropFireChance(int(W::Pistol), false, true, 2.0f) == 0.0f, "not from knee height", 0);
+        check(dropFireChance(int(W::Pistol), false, false, 6.0f) == 0.0f, "and never with nothing in the chamber", 0);
+        check(dropFireChance(int(W::Smg), false, true, 5.5f) > unsafe, "open-bolt SMGs slam-fire more readily than pistols",
+              dropFireChance(int(W::Smg), false, true, 5.5f));
+        check(dropSafeShare(int(W::Pistol)) > 0.8f, "most pistols on the street are drop safe", dropSafeShare(int(W::Pistol)));
+    }
+
     std::printf("On the island:\n");
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
@@ -865,6 +879,92 @@ int main()
         check(took, "hold F on someone with a knife: it's yours", took);
     }
 
+    // --- A gun in their hand: redirect, control, attack, take (RCAT), and it can go off ---
+    {
+        sim.godMode = true;
+        sim.setWanted(0);
+        sim.servicesEnabled = false; // (gunfire brings police; this scene is about the hands)
+        const auto& stats = sim.fight().stats();
+        // (the scenes above leave Teo up on a roof: people put next to him there drop to the street)
+        const glm::vec3 was = sim.player().feet();
+        const float wasYaw = sim.player().yaw();
+        for (int k = 0; k < 12; ++k) {
+            // Down on a sidewalk: the first spot where the street's under him, not a roof.
+            const float a = float(k) * 0.9f, r = 30.0f + 12.0f * float(k);
+            sim.dropPlayerAt(was.x + std::cos(a) * r, was.z + std::sin(a) * r, wasYaw, 60.0f);
+            run(sim, idle, 0.5f);
+            Pedestrian* near = standInFront(sim, 3.0f);
+            run(sim, idle, 0.1f);
+            if (near && std::abs(near->position.y - sim.player().feet().y) < 0.6f)
+                break;
+        }
+        calmFights(sim);
+        auto gunman = [&](int rounds) -> Pedestrian* {
+            calmFights(sim);
+            sim.combat().take(combat::WeaponId::Pistol);
+            run(sim, idle, 0.5f);
+            Pedestrian* p = standInFront(sim, 0.9f);
+            if (!p)
+                return nullptr;
+            sim.fight().engage(*p, 0, true, true);
+            sim.fight().setFighter(p->id, StyleId::Street, Temper::Hothead, 0.5f);
+            p->carried = uint8_t(combat::WeaponId::Pistol);
+            p->carriedRounds = rounds;
+            run(sim, idle, 0.1f);
+            return p;
+        };
+        auto grab = [&]() {
+            for (int i = 0; i < 24; ++i) {
+                SimInput in;
+                in.enterExit = i == 0;
+                in.enterHeld = true;
+                sim.update(in, Simulation::kStep);
+            }
+        };
+        int struggles = stats.gunStruggles;
+        bool took = false;
+        for (int attempt = 0; attempt < 3 && !took; ++attempt) {
+            Pedestrian* g = gunman(12);
+            if (!g)
+                break;
+            grab();
+            const bool started = stats.gunStruggles > struggles;
+            struggles = stats.gunStruggles;
+            for (int i = 0; started && i < 60 * 2; ++i) {
+                SimInput in;
+                in.fight.strike = i % 4 == 0;
+                in.fight.kick = i % 12 == 6;
+                sim.update(in, Simulation::kStep);
+            }
+            run(sim, idle, 0.3f);
+            took = started && sim.combat().owned(combat::WeaponId::Pistol);
+        }
+        check(stats.gunStruggles > 0, "hold F on someone with a pistol: both hands on it, a struggle", stats.gunStruggles);
+        check(took && stats.gunsTaken > 0, "control it, knee them, strip it: the pistol's his", stats.gunsTaken);
+        bool kept = false;
+        for (int attempt = 0; attempt < 3 && !kept; ++attempt) {
+            Pedestrian* p = gunman(0);
+            if (!p)
+                break;
+            const uint32_t id = p->id;
+            const int before = stats.gunStruggles;
+            grab();
+            if (stats.gunStruggles == before)
+                continue;
+            run(sim, idle, 2.2f);
+            const Pedestrian* q = sim.pedestrians().find(id);
+            kept = !sim.combat().owned(combat::WeaponId::Pistol) && q && q->carried == uint8_t(combat::WeaponId::Pistol);
+        }
+        check(kept, "grab it and then do nothing: they tear it back", kept);
+        std::printf("    (shots that went off in the struggles: %d)\n", stats.struggleShots);
+        calmFights(sim);
+        sim.combat().take(combat::WeaponId::Pistol);
+        sim.dropPlayerAt(was.x, was.z, wasYaw, was.y + 2.0f);
+        run(sim, idle, 1.0f);
+        sim.servicesEnabled = true;
+        sim.godMode = false;
+    }
+
     // --- Your gun wrestled away ---
     {
         sim.combat().give(combat::WeaponId::Pistol, 30);
@@ -1028,16 +1128,24 @@ int main()
         calmFights(sim); // (the tough guy who went for the gun above would pick them up)
         int misfires = 0;
         const glm::vec3 at = sim.player().feet() + glm::vec3(3.0f, 1.6f, 0.0f);
-        for (int i = 0; i < 40; ++i) {
-            sim.fight().dropWeapon(uint8_t(combat::WeaponId::Pistol), 10, at + glm::vec3(0.0f, 0.0f, float(i % 4) * 0.1f),
-                                   glm::vec3(0.0f, -1.0f, 0.0f));
-            for (int s = 0; s < 60; ++s) {
-                sim.update(idle, Simulation::kStep);
-                for (const std::string& m : sim.takeMessages())
-                    misfires += m.find("went off") != std::string::npos ? 1 : 0;
+        auto dropMany = [&](int safe) {
+            int n = 0;
+            for (int i = 0; i < 40; ++i) {
+                sim.fight().clearPickups();
+                sim.fight().dropWeapon(uint8_t(combat::WeaponId::Pistol), 10, at + glm::vec3(0.0f, 0.0f, float(i % 4) * 0.1f),
+                                       glm::vec3(0.0f, -1.0f, 0.0f), safe);
+                for (int s = 0; s < 60; ++s) {
+                    sim.update(idle, Simulation::kStep);
+                    for (const std::string& m : sim.takeMessages())
+                        n += m.find("went off") != std::string::npos ? 1 : 0;
+                }
             }
-        }
-        check(misfires > 0 && misfires < 20, "some dropped pistols go off (of 40)", misfires);
+            return n;
+        };
+        misfires = dropMany(0);
+        check(misfires > 0 && misfires < 20, "some old pistols without a drop safety go off (of 40)", misfires);
+        const int safeShots = dropMany(1);
+        check(safeShots <= 1, "modern drop-safe ones almost never do (of 40)", safeShots);
     }
 
     std::printf("    (%zu weapons lying around)\n", sim.fight().pickups().size());

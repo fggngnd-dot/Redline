@@ -108,7 +108,15 @@ struct Pickup {
     bool resting = false;
     bool checkedMisfire = false;
     float age = 0.0f;
+    // Drop safety (rolled when it's dropped): most modern guns have a firing-pin block and
+    // won't fire however they land; old revolvers, cheap pistols and open-bolt SMGs can.
+    bool dropSafe = true;
+    bool chambered = true;
 };
+// The chance a dropped gun fires when it lands at `smack` m/s (head height onto concrete is ~5).
+float dropFireChance(int weapon, bool dropSafe, bool chambered, float smack);
+// The share of guns of that kind on the street that are drop safe.
+float dropSafeShare(int weapon);
 
 // Something worth a line of dialogue over someone's head ("You wanna go?").
 struct Bark {
@@ -169,6 +177,8 @@ public:
         // Someone getting hold of Teo (and him getting out of it).
         int clinchesOnTeo = 0, pinsOnTeo = 0, takedownsOnTeo = 0, mountsOnTeo = 0, chokesOnTeo = 0, submissionsOnTeo = 0;
         int teoEscapes = 0, teoReversals = 0, teoChokedOut = 0, teoKneesInClinch = 0;
+        // Guns in a fight.
+        int gunStruggles = 0, gunsTaken = 0, gunsKept = 0, struggleShots = 0, dropShots = 0;
         // The ground ladder.
         int passes = 0, lostPosition = 0, sweptTeo = 0, teoSweeps = 0, subsDefended = 0, subsFinished = 0, guardRecovered = 0;
     };
@@ -212,7 +222,9 @@ public:
 
     // --- The world ---
     const std::vector<Pickup>& pickups() const { return m_pickups; }
-    void dropWeapon(uint8_t weapon, int rounds, const glm::vec3& at, const glm::vec3& velocity);
+    void clearPickups() { m_pickups.clear(); }
+    // safe: -1 = like the guns on the street (dropSafeShare), 0 = an old/cheap gun without a firing-pin block, 1 = drop safe.
+    void dropWeapon(uint8_t weapon, int rounds, const glm::vec3& at, const glm::vec3& velocity, int safe = -1);
     std::vector<Bark> takeBarks() { std::vector<Bark> b; b.swap(m_barks); return b; }
     Temper temper(const Pedestrian& p) const;
     StyleId styleOf(const Pedestrian& p) const;
@@ -340,7 +352,7 @@ private:
     glm::vec3 playerChest(Context& ctx) const;
     void armFighter(Fighter& f, Pedestrian& p, uint8_t weapon);
     void playerLosesWeapon(Context& ctx, Fighter& thief, Pedestrian& p, FightEvents& out);
-    void playerDisarms(Context& ctx, Fighter& f, Pedestrian& p, FightEvents& out);
+    void playerDisarms(Context& ctx, Fighter& f, Pedestrian& p, FightEvents& out, bool sure = false);
     void stepPickups(Context& ctx, float dt, FightEvents& out);
     // Holds on Teo.
     struct Control {

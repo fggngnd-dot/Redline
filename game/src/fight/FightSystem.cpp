@@ -169,7 +169,7 @@ float FightSystem::struggle() const
     if (m_me.act != Act::Struggle)
         return -1.0f;
     for (const Fighter& f : m_npcs)
-        if (f.act == Act::Struggle && f.targetIsPlayer && f.struggleForMine)
+        if (f.act == Act::Struggle && f.targetIsPlayer)
             return std::clamp(float(m_me.mash) / (5.0f + 3.0f * f.skill), 0.0f, 1.0f);
     return -1.0f;
 }
@@ -1147,12 +1147,18 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
     // --- Struggling over a weapon --------------------------------------------------
     if (me.act == Act::Struggle) {
         pl.fightRooted = true;
-        if (in.strike || in.kick || in.grab)
+        bool theirs = false;
+        for (const Fighter& f : m_npcs)
+            if (f.act == Act::Struggle && f.targetIsPlayer && !f.struggleForMine)
+                theirs = true;
+        if (in.strike || in.grab)
             ++me.mash;
+        if (in.kick)
+            me.mash += 2; // a knee while both hands are on the gun: it loosens their grip (the A in RCAT)
         me.stance.mode = Stance::Mode::Struggle;
         me.stance.shake = 1.0f;
         me.stance.reach = glm::vec3(0.0f, 1.15f, 0.42f);
-        m_prompt = "Mash LMB  Keep hold of it!";
+        m_prompt = theirs ? "Mash LMB  Control the gun (muzzle off you)    Z  Knee them" : "Mash LMB  Keep hold of it!    Z  Knee them";
         // (the NPC side resolves it: stepNpc)
         bool any = false;
         for (const Fighter& f : m_npcs)
@@ -1303,7 +1309,23 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
                         const bool officerGun = g->role == Pedestrian::Role::Officer && !g->disarmed;
                         if (g->carried != 0 || officerGun) {
                             engage(*g, 0, true, false);
-                            if (Fighter* gf = npc(g->id))
+                            Fighter* gf = npc(g->id);
+                            if (gf && combat::isFirearm(WeaponId(g->carried)) && !combat::isProjectile(WeaponId(g->carried)) &&
+                                me.act != Act::Struggle) {
+                                // A gun: redirect the muzzle off him and get both hands on it (control);
+                                // the struggle decides the rest (stepNpc).
+                                gf->act = Act::Struggle;
+                                gf->t = 0.0f;
+                                gf->struggleForMine = false;
+                                gf->shootIn = 0.25f + 0.3f * rnd();
+                                me.act = Act::Struggle;
+                                me.mash = 0;
+                                me.t = 0.0f;
+                                ++m_stats.gunStruggles;
+                                m_lastCombo = "Redirect!";
+                                m_lastComboTime = m_time;
+                                bark(g->id, "Let GO of it!", m_time);
+                            } else if (gf)
                                 playerDisarms(ctx, *gf, *g, out);
                             else if (officerGun) {
                                 // (Officers aren't brawlers: take the gun and shove them off.)
@@ -2540,12 +2562,51 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
         const glm::vec3 spot = tPos - toT * 0.6f;
         p.position = glm::vec3(spot.x, p.position.y, spot.z);
         p.velocity = glm::vec2(0.0f);
+        // Fingers near the trigger and a muzzle pointing wherever the wrestling takes it: it goes off.
+        // (Teo redirected it, so it's off his body: into the street, a wall, the ground.)
+        const WeaponId sw = f.struggleForMine ? ctx.combat.current() : WeaponId(p.carried);
+        f.shootIn -= dt;
+        if (combat::isFirearm(sw) && !combat::isProjectile(sw) && f.shootIn <= 0.0f) {
+            f.shootIn = 0.35f + 0.5f * rnd();
+            const bool squeeze = f.struggleForMine ? rnd() < 0.08f : rnd() < (f.temper == Temper::Coward ? 0.08f : 0.22f);
+            const int rounds = f.struggleForMine ? 1 : p.carriedRounds;
+            if (squeeze && rounds > 0) {
+                const float a = yawToward(toT) + (rnd() < 0.5f ? 1.0f : -1.0f) * (1.1f + rnd() * 0.9f);
+                const glm::vec3 dir = glm::normalize(glm::vec3(std::sin(a), -0.15f - rnd() * 0.35f, std::cos(a)));
+                const glm::vec3 muzzle = (p.bones[ForeArmR].position + ctx.player.bones()[ForeArmR].position) * 0.5f;
+                ctx.combat.strayShot(sw, muzzle + dir * 0.5f, dir); // (clear of both of them: off to the side)
+                if (!f.struggleForMine)
+                    --p.carriedRounds;
+                ++m_stats.struggleShots;
+                m_lastCombo = "It went off!";
+                m_lastComboTime = m_time;
+            }
+        }
         if (f.t > 1.7f) {
             const float needed = 5.0f + 3.0f * f.skill;
             f.act = Act::Idle;
             f.cooldown = 1.0f;
             m_me.act = Act::Idle;
+            if (!f.struggleForMine) {
+                // Their gun: stripped (the T), or they rip it back and shove him off.
+                if (float(m_me.mash) >= needed) {
+                    ++m_stats.gunsTaken;
+                    playerDisarms(ctx, f, p, out, true); // (the struggle decided it)
+                } else {
+                    motion::Hit h;
+                    h.kind = motion::Hit::Kind::Push;
+                    h.bone = Chest;
+                    h.impulse = toT * 80.0f;
+                    ctx.player.stagger(h);
+                    m_lastCombo = "They tore it back";
+                    m_lastComboTime = m_time;
+                }
+                m_me.mash = 0;
+                p.stance = st;
+                return;
+            }
             if (float(m_me.mash) >= needed) {
+                ++m_stats.gunsKept;
                 // Kept it: shove them off.
                 motion::Hit h;
                 h.kind = motion::Hit::Kind::Push;
@@ -3516,14 +3577,14 @@ void FightSystem::stepControl(const FightInput& in, Context& ctx, float dt, Figh
 // --------------------------------------------------------------------------------------------
 // Weapons changing hands
 
-void FightSystem::playerDisarms(Context& ctx, Fighter& f, Pedestrian& p, FightEvents& out)
+void FightSystem::playerDisarms(Context& ctx, Fighter& f, Pedestrian& p, FightEvents& out, bool sure)
 {
     const StyleInfo& mine = styleInfo(m_style);
     float chance = mine.disarm + (f.stun > 0.0f ? 0.2f : 0.0f) - (f.temper == Temper::Trained ? 0.15f : 0.0f);
     const bool officer = p.role == Pedestrian::Role::Officer;
     if (officer)
         chance -= 0.1f;
-    const bool success = rnd() < std::clamp(chance, 0.1f, 0.97f);
+    const bool success = sure || rnd() < std::clamp(chance, 0.1f, 0.97f);
     const WeaponId w = officer ? WeaponId::Pistol : WeaponId(p.carried);
     const int rounds = officer ? 15 : std::max(p.carriedRounds, combat::isFirearm(w) ? 1 : 0);
     if (success) {
@@ -3582,7 +3643,7 @@ void FightSystem::playerLosesWeapon(Context& ctx, Fighter& thief, Pedestrian& p,
     }
 }
 
-void FightSystem::dropWeapon(uint8_t weapon, int rounds, const glm::vec3& at, const glm::vec3& velocity)
+void FightSystem::dropWeapon(uint8_t weapon, int rounds, const glm::vec3& at, const glm::vec3& velocity, int safe)
 {
     if (weapon == 0 || m_pickups.size() >= 24)
         return;
@@ -3593,7 +3654,38 @@ void FightSystem::dropWeapon(uint8_t weapon, int rounds, const glm::vec3& at, co
     k.velocity = velocity;
     k.yaw = rnd() * 2.0f * kPi;
     k.spin = (rnd() - 0.5f) * 14.0f;
+    k.dropSafe = safe < 0 ? rnd() < dropSafeShare(weapon) : safe > 0;
+    k.chambered = rounds > 0;
     m_pickups.push_back(k);
+}
+
+float dropSafeShare(int weapon)
+{
+    // Most guns sold since the 1970s-80s pass drop tests (firing-pin blocks, transfer bars).
+    // What's left on the street: old single-action revolvers, cheap zinc pistols, open-bolt SMGs.
+    switch (WeaponId(weapon)) {
+    case WeaponId::Pistol: return 0.88f;
+    case WeaponId::Smg: return 0.7f; // (open-bolt designs slam-fire when the butt hits the ground)
+    case WeaponId::Shotgun: return 0.85f;
+    case WeaponId::Rifle: return 0.9f;
+    case WeaponId::HuntingRifle: return 0.8f;
+    default: return 1.0f;
+    }
+}
+
+float dropFireChance(int weapon, bool dropSafe, bool chambered, float smack)
+{
+    const WeaponId w = WeaponId(weapon);
+    if (!chambered || !combat::isFirearm(w) || combat::isProjectile(w))
+        return 0.0f;
+    // How hard it hit: nothing below ~2.5 m/s (a drop from the knee), the full risk from ~5.5
+    // (head height onto concrete). Then it has to land on the hammer, the muzzle or the butt.
+    const float hard = std::clamp((smack - 2.5f) / 3.0f, 0.0f, 1.0f);
+    const float onTheWrongBit = 0.35f;
+    if (dropSafe)
+        return 0.003f * hard; // (a drop-safe gun almost never does)
+    const float design = w == WeaponId::Smg ? 0.7f : w == WeaponId::Pistol ? 0.45f : 0.3f;
+    return hard * onTheWrongBit * design;
 }
 
 void FightSystem::afterPhysics(Context& ctx, float dt, FightEvents& out) { stepPickups(ctx, dt, out); }
@@ -3614,10 +3706,11 @@ void FightSystem::stepPickups(Context& ctx, float dt, FightEvents& out)
                 k.position = h.point + h.normal * 0.03f;
                 // A gun landing hard can go off.
                 const WeaponId w = WeaponId(k.weapon);
-                if (!k.checkedMisfire && combat::isFirearm(w) && !combat::isProjectile(w) && k.rounds > 0 && smack > 1.5f) {
+                if (!k.checkedMisfire && combat::isFirearm(w) && !combat::isProjectile(w) && k.rounds > 0 && smack > 2.0f) {
                     k.checkedMisfire = true;
-                    const float chance = w == WeaponId::Shotgun ? 0.2f : w == WeaponId::Pistol ? 0.18f : w == WeaponId::Smg ? 0.14f : 0.08f;
+                    const float chance = dropFireChance(k.weapon, k.dropSafe, k.chambered, smack);
                     if (rnd() < chance) {
+                        ++m_stats.dropShots;
                         const float a = k.yaw;
                         const glm::vec3 dir = glm::normalize(glm::vec3(std::sin(a), 0.05f + rnd() * 0.25f, std::cos(a)));
                         ctx.combat.strayShot(w, k.position + glm::vec3(0.0f, 0.06f, 0.0f), dir);
