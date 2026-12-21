@@ -1,4 +1,5 @@
 #include "Player.h"
+#include "motion/BodyFit.h"
 
 #include "motion/ClimbAboard.h"
 #include "motion/Matching.h"
@@ -1054,6 +1055,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = blendPoses(pose, held, w);
         }
     }
+    // Runtime retargeting: the clips' arms kept out of his own torso (motion/BodyFit.h).
+    motion::fitPoseToBody(pose, m_rig);
     // Equipment in his hands: arm IK over whatever the legs are doing.
     gearHold.posed = false;
     if (gearHold.pose != gear::HoldPose::None && m_takedown <= 0.0f)

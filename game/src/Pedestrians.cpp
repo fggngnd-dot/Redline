@@ -1,4 +1,6 @@
 #include "Pedestrians.h"
+#include "HumanBody.h"
+#include "motion/BodyFit.h"
 
 #include "life/Life.h"
 #include "motion/Matching.h"
@@ -391,8 +393,20 @@ std::vector<PedLook> dressedLooks(DressTier tier)
 
 PedestrianSystem::PedestrianSystem(PhysicsWorld& physics) : m_physics(physics)
 {
-    for (size_t i = 0; i < sizeof(kRigHeights) / sizeof(kRigHeights[0]); ++i)
-        m_rigs.push_back(std::make_unique<HumanoidRig>(kRigHeights[i], kRigMasses[i]));
+    // Runtime retargeting: every look its own skeleton, measured off its own
+    // skin (legs, arms, hips, belly), so clips, foot IK and the ragdoll fit
+    // each body instead of five shared sizes. Looks share it when the files
+    // are missing (a stripped build): then the five sizes as before.
+    const auto& looks = pedLooks();
+    for (size_t i = 0; i < looks.size(); ++i) {
+        const int r = std::clamp(looks[i].rig, 0, int(sizeof(kRigHeights) / sizeof(kRigHeights[0])) - 1);
+        BodyProportions body;
+        const bool measured = measureHumanBody(looks[i].look, kRigHeights[r], body);
+        // Heavier builds weigh more: mass goes with the torso's cross-section.
+        const float build = measured ? (body.girth[Pelvis] + body.girth[Spine] * 2.0f + body.girth[Chest]) * 0.25f : 1.0f;
+        const float mass = kRigMasses[r] * std::clamp(build * build, 0.75f, 1.6f);
+        m_rigs.push_back(std::make_unique<HumanoidRig>(kRigHeights[r], mass, measured ? &body : nullptr));
+    }
 }
 
 PedestrianSystem::~PedestrianSystem() { clear(); }
@@ -1025,7 +1039,7 @@ bool PedestrianSystem::makeRagdoll(Pedestrian& p, const glm::vec3& velocity)
         oldest->active.reset();
         oldest->ragdoll.reset();
     }
-    p.ragdoll = std::make_unique<HumanoidRagdoll>(m_physics, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]);
+    p.ragdoll = std::make_unique<HumanoidRagdoll>(m_physics, rigOfLook(p.look));
     p.ragdoll->activate(p.bones, velocity);
     p.crawling = false;
     for (int b = 1; b < BoneCount; ++b)
@@ -1112,7 +1126,12 @@ Pedestrian* PedestrianSystem::find(uint32_t id)
 
 const HumanoidRig& PedestrianSystem::rigOf(const Pedestrian& p) const
 {
-    return *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    return rigOfLook(p.look);
+}
+
+const HumanoidRig& PedestrianSystem::rigOfLook(int look) const
+{
+    return *m_rigs[size_t(std::clamp(look, 0, int(m_rigs.size()) - 1))];
 }
 
 bool PedestrianSystem::hurt(Pedestrian& p, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point,
@@ -2049,7 +2068,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             if (p.mocapGetUp) {
                 LocomotionState still = p.loco;
                 still.speed = 0.0f;
-                const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+                const HumanoidRig& rig = rigOfLook(p.look);
                 const bool up = motion::stepGetUp(p.getUp, rig, locomotionPose(still), dt, p.bones);
                 p.position = p.getUp.feet;
                 p.yaw = p.getUp.yaw;
@@ -2072,7 +2091,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             const float t = std::clamp(p.stateTime / 1.4f, 0.0f, 1.0f);
             const HumanoidPose stand = locomotionPose(p.loco);
             const HumanoidPose blended = blendPoses(p.getUpFrom, stand, t * t * (3.0f - 2.0f * t));
-            const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+            const HumanoidRig& rig = rigOfLook(p.look);
             const glm::vec3 feet{p.getUpPelvisFrom.x,
                                  p.stationed ? p.post.y : groundY(w, {p.getUpPelvisFrom.x, p.getUpPelvisFrom.z}),
                                  p.getUpPelvisFrom.z};
@@ -2310,6 +2329,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.loco.speed = speed;
         p.loco.seed = uint32_t(p.seed ^ (p.seed >> 32));
         p.loco.gait = pedGait(p);
+        p.loco.legs = rigOf(p).legLength() / HumanoidRig::kReferenceLeg;
         p.loco.phase = std::fmod(p.loco.phase + strideAdvance(speed * dt, speed, p.loco), 2.0f * 3.14159265f);
         p.loco.time += dt;
         p.loco.grounded = true;
@@ -2363,7 +2383,7 @@ bool PedestrianSystem::matchDrawn(Pedestrian& p, const HumanoidPose& base, const
     const redline::anim::DesiredTrajectory traj = redline::anim::predictTrajectory(
         v, glm::vec3(p.matchWant.x, 0.0f, p.matchWant.y), p.matchAccel, p.yaw, p.matchFace, p.matchTurn, true);
     HumanoidPose matched;
-    p.matcher->update(*db, traj, glm::inverse(facing) * v, dt, matched, false, rig.scale());
+    p.matcher->update(*db, traj, glm::inverse(facing) * v, dt, matched, false, rig.legLength() / HumanoidRig::kReferenceLeg);
     // Bones the state's layers left as the walk had them take the matched pose.
     HumanoidPose mixed = drawn;
     for (size_t b = 0; b < mixed.local.size(); ++b)
@@ -2470,7 +2490,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         case A::Notepad: if (!moving) writeNotes(pose); break;
         case A::Cuff: reachToCuff(pose, p.loco.time); break;
         case A::Radio: shoulderRadio(pose); break;
-        case A::Dice: dice::applyDiceStance(pose, p.dice, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]); break;
+        case A::Dice: dice::applyDiceStance(pose, p.dice, rigOfLook(p.look)); break;
         case A::Work:
             // A job done with motion capture (sweeping, hammering, waving traffic on): the
             // whole body standing still, just the arms on the move.
@@ -2535,7 +2555,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     if ((p.state == S::Fighting || p.state == S::Watching) && p.stance.mode != fight::Stance::Mode::Off) {
         fight::Stance st = p.stance;
         st.moving = p.loco.speed > 0.5f;
-        fight::applyStance(pose, st, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]);
+        fight::applyStance(pose, st, rigOfLook(p.look));
     }
     if (p.lookWeight > 0.02f && (p.state == S::Idle || p.state == S::Walking || p.state == S::WaitingToCross ||
                                  p.state == S::Crossing || p.state == S::Startled)) {
@@ -2554,7 +2574,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         damage::applyWoundPose(pose, p.wounds, p.loco, std::clamp(p.stagger / 0.55f, 0.0f, 1.0f), p.staggerSide, p.staggerBack);
     motion::limitNeck(pose);
     // The simulation's bones: the pose as it is.
-    const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    const HumanoidRig& rig = rigOfLook(p.look);
     const glm::quat facing = glm::angleAxis(p.yaw, glm::vec3(0, 1, 0));
     rig.poseToWorld(pose, p.position, facing, p.bones);
 
@@ -2581,6 +2601,10 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
             changed = p.inertia.active();
         }
         p.poseSource = source;
+        // Runtime retargeting: the clip's arms kept out of this body's own
+        // belly and hips, heavy thighs stood apart (looks only, near the camera).
+        if (near && bodyFit && p.recoverBlend >= 1.0f)
+            changed |= motion::fitPoseToBody(drawn, rig);
         if (footIK && near && m_poseWorld && !p.stationed && p.raised == 0.0f && p.seatHeight < 0.0f && p.recoverBlend >= 1.0f)
             changed |= plantFeet(*m_poseWorld, p, rig, drawn);
         if (changed) {
@@ -2630,7 +2654,7 @@ void PedestrianSystem::stepWounds(const World& w, Pedestrian& p, float dt)
         p.crawling = false;
         return;
     }
-    const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    const HumanoidRig& rig = rigOfLook(p.look);
     if (!p.crawling) {
         p.crawling = true;
         p.crawlFrom = p.bones;
@@ -2701,7 +2725,7 @@ void PedestrianSystem::afterPhysics()
             p.ragdoll.reset();
             continue;
         }
-        const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+        const HumanoidRig& rig = rigOfLook(p.look);
         p.state = S::GettingUp;
         p.stateTime = 0.0f;
         p.loco = {};
@@ -2758,7 +2782,7 @@ void PedestrianSystem::poseLying(Pedestrian& p, const glm::vec3& pelvis, float y
 {
     // Lying on the back: the standing skeleton tipped back by 90 degrees,
     // placed so the pelvis lands where asked.
-    const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    const HumanoidRig& rig = rigOfLook(p.look);
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0)) * glm::angleAxis(-kPi * 0.5f, glm::vec3(1, 0, 0));
     const glm::vec3 restPelvis = rig.restJoint(Pelvis);
     const glm::vec3 feet = pelvis - rot * restPelvis;

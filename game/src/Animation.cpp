@@ -62,7 +62,7 @@ HumanoidPose locomotionPose(const LocomotionState& s)
 {
     HumanoidPose p;
     // Motion capture first.
-    if (motion::locomotion(s.gait, s.speed, s.phase / (2.0f * kPi), s.time, s.seed, p)) {
+    if (motion::locomotion(s.gait, s.speed / (s.legs > 0.3f ? s.legs : 1.0f), s.phase / (2.0f * kPi), s.time, s.seed, p)) {
         // Lean into turns, more the faster they go.
         const float lean = s.lean * 0.10f * std::min(1.0f, 0.3f + s.speed / 4.0f);
         p.local[Pelvis] = rotZ(lean) * p.local[Pelvis];

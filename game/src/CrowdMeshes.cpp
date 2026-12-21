@@ -22,10 +22,11 @@ bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
     m_looks.clear();
     m_tier = tier;
     size_t full = 0, light = 0;
+    int lookIndex = 0;
     for (const PedLook& l : dressedLooks(tier)) {
         Look look;
         std::string error;
-        const HumanoidRig& rig = people.rig(l.rig);
+        const HumanoidRig& rig = people.rigOfLook(lookIndex++);
         redline::SkinnedMeshData lightHair;
         if (!loadHumanBody(rig, l.look, look.full, &error, &lightHair, &look.hair)) {
             redline::log::warn("People not loaded: " + error);
@@ -66,7 +67,7 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
     m_lineupClock = hairClock;
     for (size_t i = 0; i < looks.size(); ++i) {
         const int li = std::clamp(looks[i], 0, int(m_looks.size()) - 1);
-        const HumanoidRig& rig = people.rig(pedLooks()[size_t(li)].rig);
+        const HumanoidRig& rig = people.rigOfLook(li);
         const Look& look = m_looks[size_t(li)];
         const redline::SkinnedMeshData& skin = look.full;
         const glm::vec3 feet = start + turn * glm::vec3(float(i) * spacing, 0.0f, 0.0f);

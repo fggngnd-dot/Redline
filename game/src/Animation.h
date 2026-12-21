@@ -21,6 +21,11 @@ struct LocomotionState {
     float lean = 0.0f;           // sideways lean into turns (-1..1)
     motion::Gait gait = motion::Gait::Normal; // how they walk (an older person, a limp, drunk...)
     uint32_t seed = 0;           // picks between variants (which idle, which everyday walk)
+    // This body's legs against the clips' (hip to ankle, 1 = the 1.78 m reference):
+    // runtime retargeting. Shorter legs take shorter, quicker steps for the same
+    // speed (the gait is picked at speed / legs, the stride scaled by legs), so
+    // feet don't slide on short or long-legged people.
+    float legs = 1.0f;
 };
 
 // Standing and moving on foot.
@@ -30,7 +35,8 @@ redline::physics::HumanoidPose locomotionPose(const LocomotionState& s);
 float strideAdvance(float metres, float speed, motion::Gait gait = motion::Gait::Normal, uint32_t seed = 0);
 inline float strideAdvance(float metres, float speed, const LocomotionState& s)
 {
-    return strideAdvance(metres, speed, s.gait, s.seed);
+    const float legs = s.legs > 0.3f ? s.legs : 1.0f;
+    return strideAdvance(metres / legs, speed / legs, s.gait, s.seed);
 }
 
 // What a falling person's body does by reflex: arms out to break the fall,

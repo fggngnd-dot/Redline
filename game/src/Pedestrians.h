@@ -424,6 +424,7 @@ public:
     // within matchRange, at most matchMaxPeople a step (the rest keep the cycles).
     float matchRange = 22.0f;
     int matchMaxPeople = 16;
+    bool bodyFit = true; // arms kept out of each body's own torso, heavy thighs apart (motion/BodyFit.h): drawn only
     bool footIK = true; // feet planted on kerbs and slopes (within animationLodNear): drawn only (Pedestrian::shown)
     // Where the camera is (set every frame); the player's position if never set.
     void setViewPoint(const glm::vec3& p) { m_viewPoint = p; m_hasViewPoint = true; }
@@ -463,8 +464,8 @@ public:
     std::vector<Disturbance> takeNewDisturbances();
     std::vector<PoliceCall> takeCalls();
     PedestrianStats stats() const;
-    const redline::physics::HumanoidRig& rig(int i) const { return *m_rigs[size_t(i)]; }
-    int rigCount() const { return int(m_rigs.size()); }
+    // Each look's own skeleton (runtime retargeting: measured off that body).
+    const redline::physics::HumanoidRig& rigOfLook(int look) const;
 
     int maxPeople = 120;
     // The living city (life/Life.h): when set, the people who spawn are residents whose day puts

@@ -51,19 +51,52 @@ struct HumanoidBoneInfo {
 
 const HumanoidBoneInfo& humanoidBone(int bone);
 
+// One slice through the torso at rest (for keeping arms out of bellies): how
+// wide and deep the body is at `height` above a torso bone's joint, in that
+// bone's frame (x out to the sides, z forward from the joint).
+struct TorsoSection {
+    int bone = 0;         // Pelvis, Spine or Chest
+    float height = 0.0f;  // above that bone's joint (metres)
+    float halfWidth = 0.0f, front = 0.0f, back = 0.0f;
+};
+
+// One person's own build (runtime retargeting, as GTA 6 adapts its motion to
+// each body): every bone's rest offset and length, how thick each part is, and
+// the torso's slices. Measured off that person's skin (sandbox::measureHumanBody)
+// so the skeleton and the skin agree for every body, not just the average one.
+struct BodyProportions {
+    bool valid = false;
+    std::array<glm::vec3, BoneCount> offset{}; // rest offset from the parent's joint (the pelvis: from the feet)
+    std::array<float, BoneCount> length{};      // joint to the end of the bone
+    std::array<float, BoneCount> girth{};       // thickness against the reference body at the same height (1 = same)
+    std::array<TorsoSection, 4> torso{};        // hips, waist, belly, chest
+    float thighSpread = 0.0f;                   // radians the thighs stand apart at rest, so heavy thighs don't meet
+};
+
 // The size of one person and their ragdoll. Make one per body type; many
 // characters can share it.
 class HumanoidRig {
 public:
-    explicit HumanoidRig(float heightMetres = 1.78f, float massKg = 75.0f);
+    explicit HumanoidRig(float heightMetres = 1.78f, float massKg = 75.0f, const BodyProportions* body = nullptr);
 
     float height() const { return m_height; }
     float scale() const { return m_scale; } // relative to the 1.78 m reference
     float mass() const { return m_mass; }
     // Rest-pose joint position in model space (feet on the ground at the origin).
     glm::vec3 restJoint(int bone) const { return m_restJoints[size_t(bone)]; }
-    glm::vec3 restOffset(int bone) const { return humanoidBone(bone).offset * m_scale; }
-    float boneLength(int bone) const { return humanoidBone(bone).length * m_scale; }
+    glm::vec3 restOffset(int bone) const { return m_offsets[size_t(bone)]; }
+    float boneLength(int bone) const { return m_lengths[size_t(bone)]; }
+    // How thick a part is against the average body at this height (1 = same).
+    float girth(int bone) const { return m_girth[size_t(bone)]; }
+    float boneRadius(int bone) const { return humanoidBone(bone).radius * m_scale * m_girth[size_t(bone)]; }
+    // Hip joint to ankle, and that against the average body at this height (long legs > 1).
+    float legLength() const { return m_legLength; }
+    float legScale() const { return m_legLength / (kReferenceLeg * m_scale); }
+    // The torso's slices, for keeping arms clear of it (TorsoSection).
+    const std::array<TorsoSection, 4>& torso() const { return m_torso; }
+    float thighSpread() const { return m_thighSpread; }
+    bool measured() const { return m_measured; }
+    static constexpr float kReferenceLeg = 0.881f; // the reference body's hip-to-ankle, for 1.78 m
     // This person's mass of one body part (kg).
     float boneMass(int bone) const;
 
@@ -79,6 +112,11 @@ public:
 private:
     float m_height, m_scale, m_mass;
     std::array<glm::vec3, BoneCount> m_restJoints{};
+    std::array<glm::vec3, BoneCount> m_offsets{};
+    std::array<float, BoneCount> m_lengths{}, m_girth{};
+    std::array<TorsoSection, 4> m_torso{};
+    float m_legLength = 0.0f, m_thighSpread = 0.0f;
+    bool m_measured = false;
     JPH::Ref<JPH::Skeleton> m_skeleton;
     JPH::Ref<JPH::RagdollSettings> m_ragdoll;
 };

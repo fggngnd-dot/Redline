@@ -134,15 +134,41 @@ const HumanoidBoneInfo& humanoidBone(int bone) { return kBones[bone]; }
 
 float HumanoidRig::boneMass(int bone) const { return kBones[bone].mass * (m_mass / referenceMass()); }
 
-HumanoidRig::HumanoidRig(float heightMetres, float massKg)
+HumanoidRig::HumanoidRig(float heightMetres, float massKg, const BodyProportions* body)
     : m_height(heightMetres), m_scale(heightMetres / kReferenceHeight), m_mass(massKg)
 {
     initializePhysics();
+    // This person's bones: their own measured build, or the average body scaled to their height.
+    m_measured = body && body->valid;
+    for (int b = 0; b < BoneCount; ++b) {
+        m_offsets[size_t(b)] = m_measured ? body->offset[size_t(b)] : kBones[b].offset * m_scale;
+        m_lengths[size_t(b)] = m_measured ? body->length[size_t(b)] : kBones[b].length * m_scale;
+        m_girth[size_t(b)] = m_measured ? std::clamp(body->girth[size_t(b)], 0.6f, 2.2f) : 1.0f;
+    }
+    if (m_measured) {
+        m_torso = body->torso;
+        m_thighSpread = body->thighSpread;
+    } else {
+        // The average body's slices (measured off the default MakeHuman body at 1.78 m,
+        // the one this table's joints come from): hips, waist, belly, lower chest.
+        const TorsoSection avg[4] = {{Pelvis, -0.04f, 0.180f, 0.123f, 0.103f},
+                                     {Spine, 0.03f, 0.150f, 0.167f, 0.029f},
+                                     {Spine, 0.14f, 0.150f, 0.169f, 0.035f},
+                                     {Spine, 0.22f, 0.170f, 0.177f, 0.049f}};
+        for (int i = 0; i < 4; ++i) {
+            m_torso[size_t(i)] = avg[i];
+            m_torso[size_t(i)].height *= m_scale;
+            m_torso[size_t(i)].halfWidth *= m_scale;
+            m_torso[size_t(i)].front *= m_scale;
+            m_torso[size_t(i)].back *= m_scale;
+        }
+    }
     // Rest-pose joints, parents first (the table is ordered that way).
     for (int b = 0; b < BoneCount; ++b) {
         const HumanoidBoneInfo& info = kBones[b];
-        m_restJoints[size_t(b)] = (info.parent < 0 ? glm::vec3(0.0f) : m_restJoints[size_t(info.parent)]) + info.offset * m_scale;
+        m_restJoints[size_t(b)] = (info.parent < 0 ? glm::vec3(0.0f) : m_restJoints[size_t(info.parent)]) + m_offsets[size_t(b)];
     }
+    m_legLength = std::abs(m_offsets[ShinL].y) + std::abs(m_offsets[FootL].y);
 
     m_skeleton = new JPH::Skeleton;
     for (const HumanoidBoneInfo& info : kBones)
@@ -164,13 +190,16 @@ HumanoidRig::HumanoidRig(float heightMetres, float massKg)
         const JPH::Quat alongX = JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), 0.5f * kPi);
         switch (b) {
         case Pelvis: // hips: a wide capsule
-            shape = new JPH::RotatedTranslatedShape(JPH::Vec3(0, -0.02f * s, 0), alongX, new JPH::CapsuleShape(0.06f * s, 0.11f * s));
+            shape = new JPH::RotatedTranslatedShape(JPH::Vec3(0, -0.02f * s, 0), alongX,
+                                                    new JPH::CapsuleShape(0.06f * s * std::sqrt(m_girth[b]), 0.11f * s * m_girth[b]));
             break;
         case Spine: // belly
-            shape = new JPH::RotatedTranslatedShape(JPH::Vec3(0, 0.10f * s, 0), alongX, new JPH::CapsuleShape(0.055f * s, 0.105f * s));
+            shape = new JPH::RotatedTranslatedShape(JPH::Vec3(0, 0.10f * s, 0), alongX,
+                                                    new JPH::CapsuleShape(0.055f * s * std::sqrt(m_girth[b]), 0.105f * s * m_girth[b]));
             break;
         case Chest: // ribcage and shoulders
-            shape = new JPH::RotatedTranslatedShape(JPH::Vec3(0, 0.13f * s, 0), alongX, new JPH::CapsuleShape(0.07f * s, 0.12f * s));
+            shape = new JPH::RotatedTranslatedShape(JPH::Vec3(0, 0.13f * s, 0), alongX,
+                                                    new JPH::CapsuleShape(0.07f * s * std::sqrt(m_girth[b]), 0.12f * s * m_girth[b]));
             break;
         case Head:
             shape = new JPH::RotatedTranslatedShape(JPH::Vec3(0, 0.165f * s, 0.01f * s), JPH::Quat::sIdentity(), new JPH::SphereShape(0.105f * s));
@@ -181,7 +210,7 @@ HumanoidRig::HumanoidRig(float heightMetres, float massKg)
                                                     new JPH::BoxShape(JPH::Vec3(0.05f, 0.04f, 0.12f) * s, 0.02f * s));
             break;
         default: { // a limb: a capsule from the joint along the bone
-            const float len = info.length * s, r = info.radius * s;
+            const float len = m_lengths[size_t(b)], r = info.radius * s * m_girth[size_t(b)];
             const float half = std::max(len * 0.5f - r, 0.01f);
             shape = new JPH::RotatedTranslatedShape(toJolt(info.boneDirection * (len * 0.5f)), JPH::Quat::sIdentity(),
                                                     new JPH::CapsuleShape(half, r));
@@ -261,7 +290,7 @@ void HumanoidRig::poseToWorld(const HumanoidPose& pose, const glm::vec3& feet, c
             t.rotation = facing * pose.local[size_t(b)];
         } else {
             const BoneTransform& p = out[size_t(info.parent)];
-            t.position = p.position + p.rotation * (info.offset * m_scale);
+            t.position = p.position + p.rotation * m_offsets[size_t(b)];
             t.rotation = p.rotation * pose.local[size_t(b)];
         }
     }

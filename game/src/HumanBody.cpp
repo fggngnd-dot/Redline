@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <cmath>
 #include <fstream>
@@ -1267,6 +1268,319 @@ redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, floa
         out.bindPose.indices.insert(out.bindPose.indices.end(), {a, b, c});
     }
     return out;
+}
+
+
+// ---- Runtime retargeting: one person's own skeleton, measured off their skin ----
+
+namespace {
+
+struct BaseHuman {
+    bool ok = false;
+    std::vector<glm::vec3> pos;       // base.obj, decimetres
+    std::vector<char> body;           // the vertex is on the body (not eyes, lashes, hair helpers)
+    std::map<std::string, std::vector<double>> joints;
+};
+
+const BaseHuman& baseHuman()
+{
+    static const BaseHuman base = [] {
+        BaseHuman b;
+        std::string obj, skel;
+        if (!readFile("human/base.obj", obj) || !readFile("human/default.mhskel", skel))
+            return b;
+        std::istringstream in(obj);
+        std::string line;
+        bool inBody = false;
+        while (std::getline(in, line)) {
+            if (line.size() < 2)
+                continue;
+            if (line[0] == 'v' && line[1] == ' ') {
+                glm::vec3 p;
+                std::sscanf(line.c_str() + 2, "%f %f %f", &p.x, &p.y, &p.z);
+                b.pos.push_back(p);
+            } else if (line[0] == 'g' && line[1] == ' ') {
+                inBody = line.compare(2, 4, "body") == 0 && (line.size() == 6 || std::isspace((unsigned char)line[6]));
+            } else if (line[0] == 'f' && line[1] == ' ' && inBody) {
+                b.body.resize(b.pos.size(), 0);
+                std::istringstream fs(line.substr(2));
+                std::string tok;
+                while (fs >> tok) {
+                    const int v = std::atoi(tok.c_str()) - 1;
+                    if (v >= 0 && size_t(v) < b.body.size())
+                        b.body[size_t(v)] = 1;
+                }
+            }
+        }
+        b.body.resize(b.pos.size(), 0);
+        const size_t at = skel.find("\"joints\"");
+        if (at != std::string::npos)
+            b.joints = namedNumberArrays(skel.substr(at));
+        b.ok = !b.pos.empty() && !b.joints.empty();
+        return b;
+    }();
+    return base;
+}
+
+// Adds a target (MakeHuman text "index dx dy dz", or the people library's
+// binary "RLT1": vertex count, int16 xyz in 1/1000 dm) to the positions.
+void addTarget(const std::string& text, float weight, std::vector<glm::vec3>& to)
+{
+    if (text.size() >= 8 && text.compare(0, 4, "RLT1") == 0) {
+        uint32_t n = 0;
+        std::memcpy(&n, text.data() + 4, 4);
+        n = std::min<uint32_t>(n, uint32_t(to.size()));
+        if (text.size() < 8 + size_t(n) * 6)
+            return;
+        for (uint32_t i = 0; i < n; ++i) {
+            int16_t q[3];
+            std::memcpy(q, text.data() + 8 + size_t(i) * 6, 6);
+            to[i] += glm::vec3(float(q[0]), float(q[1]), float(q[2])) * (0.001f * weight);
+        }
+        return;
+    }
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#')
+            continue;
+        int i;
+        glm::vec3 d;
+        if (std::sscanf(line.c_str(), "%d %f %f %f", &i, &d.x, &d.y, &d.z) == 4 && i >= 0 && size_t(i) < to.size())
+            to[size_t(i)] += d * weight;
+    }
+}
+
+// The raw measurements of one shaped body, in metres, feet at y = 0, scaled to `height`.
+struct BodyMeasure {
+    bool ok = false;
+    glm::vec3 pelvis, spine, chest, neck, shoulder[2], elbow[2], wrist[2], hip[2], knee[2], ankle[2];
+    std::array<TorsoSection, 4> torso{};
+    float upperArmR = 0.0f, foreArmR = 0.0f, thighR = 0.0f, shinR = 0.0f;
+};
+
+BodyMeasure measureShape(const std::vector<std::pair<std::string, float>>& targets, float height)
+{
+    BodyMeasure m;
+    const BaseHuman& base = baseHuman();
+    if (!base.ok)
+        return m;
+    std::vector<glm::vec3> pos = base.pos;
+    for (const auto& [text, w] : targets)
+        addTarget(text, w, pos);
+    float minY = 1e9f, maxY = -1e9f;
+    for (size_t i = 0; i < pos.size(); ++i)
+        if (base.body[i]) {
+            minY = std::min(minY, pos[i].y);
+            maxY = std::max(maxY, pos[i].y);
+        }
+    if (maxY <= minY)
+        return m;
+    const float scale = height / (maxY - minY);
+    for (glm::vec3& p : pos)
+        p = (p - glm::vec3(0.0f, minY, 0.0f)) * scale;
+    auto joint = [&](const char* name, glm::vec3& out) {
+        auto it = base.joints.find(name);
+        if (it == base.joints.end() || it->second.empty())
+            return false;
+        out = glm::vec3(0.0f);
+        for (double i : it->second)
+            out += pos[size_t(i)];
+        out /= float(it->second.size());
+        return true;
+    };
+    bool ok = joint("spine05____head", m.pelvis) && joint("spine04____head", m.spine) && joint("spine01____head", m.chest) &&
+              joint("neck01____head", m.neck);
+    const char* sides[2] = {".L", ".R"};
+    for (int s = 0; s < 2; ++s) {
+        auto j = [&](const char* stem, glm::vec3& out) { return joint((std::string(stem) + sides[s] + "____head").c_str(), out); };
+        ok = ok && j("upperarm01", m.shoulder[s]) && j("lowerarm01", m.elbow[s]) && j("wrist", m.wrist[s]) &&
+             j("upperleg01", m.hip[s]) && j("lowerleg01", m.knee[s]) && j("foot", m.ankle[s]);
+    }
+    if (!ok)
+        return m;
+
+    // Torso slices: body vertices in a thin band; the torso is the run of
+    // occupied 1 cm columns out from the middle (the arms hang clear of it).
+    auto slice = [&](int bone, const glm::vec3& at, float above) {
+        TorsoSection t;
+        t.bone = bone;
+        t.height = above;
+        const float y = at.y + above, band = 0.015f * height / 1.78f;
+        constexpr int kBins = 60;
+        std::array<char, kBins> occ[2]{};
+        for (size_t i = 0; i < pos.size(); ++i)
+            if (base.body[i] && std::abs(pos[i].y - y) < band) {
+                const float x = pos[i].x;
+                const int bin = int(std::abs(x) / 0.01f);
+                if (bin < kBins)
+                    occ[x < 0.0f ? 1 : 0][size_t(bin)] = 1;
+            }
+        if (std::getenv("RETARGET_SLICES")) {
+            std::printf("      slice %d %+.2f:", bone, above);
+            for (int s = 1; s >= 0; --s)
+                for (int k = 0; k < kBins; ++k)
+                    std::printf("%c", occ[s][size_t(s ? kBins - 1 - k : k)] ? '#' : '.');
+            std::printf("\n");
+        }
+        // The torso: from the middle (or the first skin near it, between the
+        // legs at the hips) out to a gap of 3 cm or more, where an arm hangs free.
+        float half = 0.0f;
+        for (int s = 0; s < 2; ++s) {
+            int at = 0;
+            while (at < 6 && !occ[s][size_t(at)]) ++at;
+            int edge = at, gap = 0;
+            for (int k = at; k < kBins; ++k) {
+                if (occ[s][size_t(k)]) {
+                    edge = k + 1;
+                    gap = 0;
+                } else if (++gap >= 3) {
+                    break;
+                }
+            }
+            half += float(edge) * 0.01f * 0.5f;
+        }
+        t.halfWidth = half;
+        float front = -1e9f, back = 1e9f;
+        for (size_t i = 0; i < pos.size(); ++i)
+            if (base.body[i] && std::abs(pos[i].y - y) < band && std::abs(pos[i].x) <= half) {
+                front = std::max(front, pos[i].z);
+                back = std::min(back, pos[i].z);
+            }
+        t.front = front > -1e8f ? front - at.z : 0.0f;
+        t.back = back < 1e8f ? at.z - back : 0.0f;
+        return t;
+    };
+    const float s = height / 1.78f;
+    m.torso[0] = slice(Pelvis, m.pelvis, -0.04f * s);
+    m.torso[1] = slice(Spine, m.spine, 0.03f * s);
+    m.torso[2] = slice(Spine, m.spine, 0.14f * s);
+    m.torso[3] = slice(Spine, m.spine, 0.22f * s);
+
+    // A limb's thickness: the middle 20% of the segment, the median distance of
+    // nearby skin from the bone's line (near: so the torso beside an arm doesn't count).
+    auto limbRadius = [&](const glm::vec3& a, const glm::vec3& b, float within) {
+        const glm::vec3 axis = b - a;
+        const float len2 = glm::dot(axis, axis);
+        std::vector<float> d;
+        for (size_t i = 0; i < pos.size(); ++i) {
+            if (!base.body[i])
+                continue;
+            const float t = glm::dot(pos[i] - a, axis) / len2;
+            if (t < 0.4f || t > 0.6f)
+                continue;
+            const float r = glm::length(pos[i] - (a + axis * t));
+            if (r < within)
+                d.push_back(r);
+        }
+        if (d.size() < 6)
+            return 0.0f;
+        std::nth_element(d.begin(), d.begin() + long(d.size() / 2), d.end());
+        return d[d.size() / 2];
+    };
+    for (int sd = 0; sd < 2; ++sd) {
+        m.upperArmR += 0.5f * limbRadius(m.shoulder[sd], m.elbow[sd], 0.11f * s);
+        m.foreArmR += 0.5f * limbRadius(m.elbow[sd], m.wrist[sd], 0.08f * s);
+        m.thighR += 0.5f * limbRadius(m.hip[sd], m.knee[sd], 0.15f * s);
+        m.shinR += 0.5f * limbRadius(m.knee[sd], m.ankle[sd], 0.10f * s);
+    }
+    m.ok = true;
+    return m;
+}
+
+} // namespace
+
+bool measureHumanBody(const CharacterLook& look, float heightMetres, BodyProportions& out)
+{
+    out = {};
+    std::vector<std::pair<std::string, float>> targets;
+    const CharacterPack* pack = look.pack.empty() ? nullptr : characterPack(look.pack);
+    if (pack) {
+        std::string text;
+        if (!readFile(pack->target, text))
+            return false;
+        targets.emplace_back(std::move(text), 1.0f);
+    } else {
+        for (const auto& [name, weight] : look.body) {
+            std::string text;
+            const std::string file = name.find('/') == std::string::npos ? "human/" + name + ".target" : name + ".target";
+            if (!readFile(file, text))
+                return false;
+            targets.emplace_back(std::move(text), weight);
+        }
+    }
+    const BodyMeasure m = measureShape(targets, heightMetres);
+    // The average body (the default look, which the reference skeleton was
+    // measured off) at the same height: what "1" girth is.
+    static const std::vector<std::pair<std::string, float>> avgTargets = [] {
+        std::vector<std::pair<std::string, float>> t;
+        for (const auto& [name, weight] : CharacterLook{}.body) {
+            std::string text;
+            if (readFile("human/" + name + ".target", text))
+                t.emplace_back(std::move(text), weight);
+        }
+        return t;
+    }();
+    const BodyMeasure avg = measureShape(avgTargets, heightMetres);
+    if (!m.ok || !avg.ok)
+        return false;
+
+    const float sc = heightMetres / 1.78f;
+    auto mid = [](const glm::vec3& l, const glm::vec3& r) { return glm::vec3(0.0f, 0.5f * (l.y + r.y), 0.5f * (l.z + r.z)); };
+    auto side = [](const glm::vec3& l, const glm::vec3& r) { // left/right averaged, left side (+x)
+        return glm::vec3(0.5f * (std::abs(l.x) + std::abs(r.x)), 0.5f * (l.y + r.y), 0.5f * (l.z + r.z));
+    };
+    const glm::vec3 shoulder = side(m.shoulder[0], m.shoulder[1]), elbow = side(m.elbow[0], m.elbow[1]),
+                    wrist = side(m.wrist[0], m.wrist[1]), hip = side(m.hip[0], m.hip[1]), knee = side(m.knee[0], m.knee[1]),
+                    ankle = side(m.ankle[0], m.ankle[1]);
+    const float upperArm = glm::length(elbow - shoulder), foreArm = glm::length(wrist - elbow);
+    const float thigh = glm::length(knee - hip), shin = glm::length(ankle - knee);
+    const glm::vec3 pelvis(0.0f, m.pelvis.y, m.pelvis.z);
+
+    const glm::vec3 down(0.0f, -1.0f, 0.0f);
+    auto& o = out.offset;
+    const glm::vec3 hipOff = hip - pelvis;
+    // The pelvis stands as high as the straightened legs reach, the ankle where the skin has it.
+    o[Pelvis] = glm::vec3(0.0f, ankle.y + shin + thigh - hipOff.y, 0.0f);
+    o[Spine] = glm::vec3(0.0f, m.spine.y - m.pelvis.y, m.spine.z - m.pelvis.z);
+    o[Chest] = glm::vec3(0.0f, m.chest.y - m.spine.y, m.chest.z - m.spine.z);
+    o[Head] = glm::vec3(0.0f, m.neck.y - m.chest.y, m.neck.z - m.chest.z);
+    o[UpperArmL] = glm::vec3(shoulder.x, shoulder.y - m.chest.y, shoulder.z - m.chest.z);
+    o[UpperArmR] = o[UpperArmL] * glm::vec3(-1.0f, 1.0f, 1.0f);
+    o[ForeArmL] = o[ForeArmR] = down * upperArm;
+    o[ThighL] = hipOff;
+    o[ThighR] = hipOff * glm::vec3(-1.0f, 1.0f, 1.0f);
+    o[ShinL] = o[ShinR] = down * thigh;
+    o[FootL] = o[FootR] = down * shin;
+
+    for (int b = 0; b < BoneCount; ++b)
+        out.length[size_t(b)] = humanoidBone(b).length * sc;
+    out.length[UpperArmL] = out.length[UpperArmR] = upperArm;
+    out.length[ForeArmL] = out.length[ForeArmR] = foreArm + 0.18f * sc; // forearm and hand
+    out.length[ThighL] = out.length[ThighR] = thigh;
+    out.length[ShinL] = out.length[ShinR] = shin;
+
+    auto ratio = [](float a, float b) { return b > 1e-4f ? a / b : 1.0f; };
+    auto area = [](const TorsoSection& t) { return t.halfWidth * (t.front + t.back); };
+    out.girth.fill(1.0f);
+    out.girth[Pelvis] = std::sqrt(ratio(area(m.torso[0]), area(avg.torso[0])));
+    out.girth[Spine] = std::sqrt(ratio(area(m.torso[1]) + area(m.torso[2]), area(avg.torso[1]) + area(avg.torso[2])));
+    out.girth[Chest] = std::sqrt(ratio(area(m.torso[3]), area(avg.torso[3])));
+    out.girth[UpperArmL] = out.girth[UpperArmR] = ratio(m.upperArmR, avg.upperArmR);
+    out.girth[ForeArmL] = out.girth[ForeArmR] = ratio(m.foreArmR, avg.foreArmR);
+    out.girth[ThighL] = out.girth[ThighR] = ratio(m.thighR, avg.thighR);
+    out.girth[ShinL] = out.girth[ShinR] = ratio(m.shinR, avg.shinR);
+    out.torso = m.torso;
+    // Heavy thighs meet: stand them apart until the skin just clears, as heavy
+    // people walk (against the average body, which stands as the clips do).
+    auto spread = [](const BodyMeasure& b) {
+        const float hipX = 0.5f * (std::abs(b.hip[0].x) + std::abs(b.hip[1].x));
+        const float thighLen = 0.5f * (glm::length(b.knee[0] - b.hip[0]) + glm::length(b.knee[1] - b.hip[1]));
+        return std::atan2(b.thighR * 1.25f - hipX * 0.95f, 0.5f * thighLen);
+    };
+    out.thighSpread = std::clamp(spread(m) - spread(avg), 0.0f, 0.14f);
+    out.valid = true;
+    return true;
 }
 
 } // namespace sandbox

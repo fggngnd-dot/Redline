@@ -9,6 +9,10 @@
 #include "HumanBody.h"
 #include "HumanDetail.h"
 #include "Tattoos.h"
+#include "Pedestrians.h"
+#include "Animation.h"
+#include "motion/BodyFit.h"
+#include "motion/Motion.h"
 #include "CharacterGrime.h"
 #include <glm/gtc/matrix_inverse.hpp>
 #include <cstdlib>
@@ -495,6 +499,223 @@ int main()
         check(loaded > 20, "motion clips load", loaded);
         check(glm::degrees(worstTilt) <= 18.5f, "no clip tilts the head ear-to-shoulder past 18 degrees", glm::degrees(worstTilt));
         check(glm::degrees(worstJump) < 40.0f, "no clip flips the head (over 40 degrees in a frame)", glm::degrees(worstJump));
+    }
+
+
+    // --- Runtime retargeting: every body its own skeleton, measured off its skin ---
+    {
+        std::printf("Runtime retargeting\n");
+        using namespace redline::physics;
+        // Where a loaded body's skin has each joint (metres, from the inverse binds).
+        auto skinJoints = [](const redline::SkinnedMeshData& m) {
+            std::array<glm::vec3, BoneCount> j{};
+            for (int b = 0; b < BoneCount; ++b) {
+                const glm::mat4& ib = m.inverseBind[size_t(b)];
+                const float unit = glm::length(glm::vec3(ib[0]));
+                j[size_t(b)] = glm::vec3(glm::inverse(ib) * glm::vec4(0, 0, 0, 1)) * unit;
+            }
+            return j;
+        };
+        // Worst mismatch between a bone's length on the skin and on the rig (cm).
+        auto worstStretch = [&](const HumanoidRig& r, const redline::SkinnedMeshData& m) {
+            const auto j = skinJoints(m);
+            float worst = 0.0f;
+            for (int b = 1; b < BoneCount; ++b) {
+                const int p = humanoidBone(b).parent;
+                const float skin = glm::length(j[size_t(b)] - j[size_t(p)]);
+                const float bone = glm::length(r.restOffset(b));
+                if (b == ThighL || b == ThighR || b == Spine) continue; // the pelvis stands on straightened legs
+                worst = std::max(worst, std::abs(skin - bone) * 100.0f);
+            }
+            return worst;
+        };
+        std::vector<CharacterLook> bodies;
+        std::vector<std::string> names;
+        bodies.push_back(packLook); names.push_back("Teo");
+        // (RETARGET_PEOPLE=1: also the people library's bodies, if they're there.)
+        if (std::getenv("RETARGET_PEOPLE"))
+            for (int i = 0; i < 40; ++i) {
+                char id[32];
+                std::snprintf(id, sizeof id, "characters/people/p%02d", i);
+                CharacterLook l;
+                l.body = {{id, 1.0f}};
+                bodies.push_back(l);
+                names.push_back(id + 18);
+            }
+        const auto& looks = pedLooks();
+        for (int i = 0; i < kCivilianLooks && i < int(looks.size()); ++i) {
+            bodies.push_back(looks[size_t(i)].look);
+            names.push_back("look " + std::to_string(i));
+        }
+        float worstBefore = 0.0f, worstAfter = 0.0f, heaviest = 0.0f, longest = 0.0f, shortest = 9.0f, widest = 0.0f;
+        int measured = 0;
+        for (size_t k = 0; k < bodies.size(); ++k) {
+            const float h = 1.78f;
+            BodyProportions bp;
+            if (!measureHumanBody(bodies[k], h, bp))
+                continue;
+            ++measured;
+            HumanoidRig own(h, 75.0f, &bp);
+            redline::SkinnedMeshData before, after;
+            std::string err;
+            if (!loadHumanBody(rig, bodies[k], before, &err) || !loadHumanBody(own, bodies[k], after, &err))
+                continue;
+            const float b0 = worstStretch(rig, before), b1 = worstStretch(own, after);
+            worstBefore = std::max(worstBefore, b0);
+            worstAfter = std::max(worstAfter, b1);
+            heaviest = std::max(heaviest, bp.girth[Spine]);
+            longest = std::max(longest, own.legScale());
+            shortest = std::min(shortest, own.legScale());
+            widest = std::max(widest, bp.torso[2].halfWidth);
+            if (std::getenv("RETARGET_DEBUG"))
+                std::printf("    %-8s leg %.3f arm %.3f/%.3f girth hip %.2f belly %.2f chest %.2f arm %.2f thigh %.2f spread %.1f deg "
+                            "| hips %.3f/%.3f/%.3f waist %.3f/%.3f/%.3f belly %.3f/%.3f/%.3f chest %.3f/%.3f/%.3f | stretch %.1f -> %.1f cm\n",
+                            names[k].c_str(), own.legScale(), own.boneLength(UpperArmL), own.boneLength(ForeArmL), bp.girth[Pelvis],
+                            bp.girth[Spine], bp.girth[Chest], bp.girth[UpperArmL], bp.girth[ThighL], bp.thighSpread * 57.3f,
+                            bp.torso[0].halfWidth, bp.torso[0].front, bp.torso[0].back, bp.torso[1].halfWidth, bp.torso[1].front,
+                            bp.torso[1].back, bp.torso[2].halfWidth, bp.torso[2].front, bp.torso[2].back, bp.torso[3].halfWidth,
+                            bp.torso[3].front, bp.torso[3].back, b0, b1);
+        }
+        CharacterLook avgLook;
+        avgLook.body.clear();
+        BodyProportions avg;
+        if (measureHumanBody(avgLook, 1.78f, avg) && std::getenv("RETARGET_DEBUG")) {
+            for (int b = 0; b < BoneCount; ++b)
+                std::printf("    avg %-10s offset %.3f %.3f %.3f (table %.3f %.3f %.3f) length %.3f (table %.3f)\n", humanoidBone(b).name,
+                            avg.offset[size_t(b)].x, avg.offset[size_t(b)].y, avg.offset[size_t(b)].z, humanoidBone(b).offset.x,
+                            humanoidBone(b).offset.y, humanoidBone(b).offset.z, avg.length[size_t(b)], humanoidBone(b).length);
+            for (const TorsoSection& t : avg.torso)
+                std::printf("    avg slice bone %d at %.3f: half %.3f front %.3f back %.3f\n", t.bone, t.height, t.halfWidth, t.front, t.back);
+        }
+        check(measured == int(bodies.size()), "every body is measured (bodies)", measured);
+        check(worstAfter < 0.6f, "on its own skeleton no bone is stretched off its skin (worst cm)", worstAfter);
+        std::printf("    (on the shared skeleton the worst was %.1f cm; legs %.2f-%.2f of average, belly up to %.2fx)\n", worstBefore,
+                    shortest, longest, heaviest);
+
+        // The pose half: arms through the torso over the everyday walk and idle, before and after the fit.
+        if (motion::available()) {
+            auto sweep = [&](const HumanoidRig& r, bool fit, float& worst, float& mean) {
+                worst = 0.0f;
+                mean = 0.0f;
+                int n = 0;
+                for (int g = 0; g < 3; ++g)
+                    for (int k = 0; k < 24; ++k) {
+                        HumanoidPose pose;
+                        const float speed = g == 0 ? 0.0f : g == 1 ? 1.4f : 3.5f;
+                        const bool ok = g == 0 ? motion::idle(k * 0.7f, 3u, pose) : motion::locomotion(motion::Gait::Normal, speed, k / 24.0f, 0.0f, 3u, pose);
+                        if (!ok) continue;
+                        if (fit) motion::fitPoseToBody(pose, r);
+                        for (int sd = 0; sd < 2; ++sd) {
+                            const float d = motion::armInTorso(pose, r, sd);
+                            worst = std::max(worst, d);
+                            mean += d;
+                            ++n;
+                        }
+                    }
+                mean /= float(std::max(n, 1));
+            };
+            HumanoidPose rest;
+            const float restIn = std::max(motion::armInTorso(rest, rig, 0), motion::armInTorso(rest, rig, 1));
+            check(restIn < 0.004f, "standing at rest, the average body's arms already clear its torso (m)", restIn);
+            float worstRaw = 0.0f, worstFit = 0.0f;
+            for (size_t k = 0; k < bodies.size(); ++k) {
+                BodyProportions bp;
+                if (!measureHumanBody(bodies[k], 1.70f, bp)) continue;
+                HumanoidRig own(1.70f, 75.0f, &bp);
+                float w0, m0, w1, m1;
+                sweep(own, false, w0, m0);
+                sweep(own, true, w1, m1);
+                worstRaw = std::max(worstRaw, w0);
+                worstFit = std::max(worstFit, w1);
+                if (std::getenv("RETARGET_DEBUG"))
+                    std::printf("    %-8s arms in torso: worst %.1f cm mean %.2f cm -> worst %.1f cm mean %.2f cm\n", names[k].c_str(), w0 * 100.0f,
+                                m0 * 100.0f, w1 * 100.0f, m1 * 100.0f);
+            }
+            check(worstFit < 0.01f, "walking, running and standing, no arm goes into its body's torso (worst cm)", worstFit * 100.0f);
+            std::printf("    (before the fit the worst was %.1f cm)\n", worstRaw * 100.0f);
+        }
+
+        // Heavy thighs stand apart, the feet still flat and on the ground.
+        {
+            BodyProportions bp;
+            bp.valid = false;
+            float bestSpread = 0.0f;
+            for (const CharacterLook& l : bodies) {
+                BodyProportions t;
+                if (measureHumanBody(l, 1.70f, t) && t.thighSpread > bestSpread) {
+                    bestSpread = t.thighSpread;
+                    bp = t;
+                }
+            }
+            if (bestSpread > 0.0f) {
+                HumanoidRig own(1.70f, 80.0f, &bp);
+                HumanoidPose pose;
+                std::array<BoneTransform, BoneCount> w0, w1;
+                own.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), w0);
+                motion::fitPoseToBody(pose, own);
+                own.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), w1);
+                const float apart = (w1[FootL].position.x - w1[FootR].position.x) - (w0[FootL].position.x - w0[FootR].position.x);
+                const float tilt = glm::angle(glm::inverse(w0[FootL].rotation) * w1[FootL].rotation);
+                const float lift = std::abs(w1[FootL].position.y - w0[FootL].position.y);
+                check(apart > 0.005f, "the thighs of the heaviest-legged body stand apart (cm wider)", apart * 100.0f);
+                check(tilt < 0.01f && lift < 0.003f, "with the feet flat and on the ground (mm off)", lift * 1000.0f);
+            }
+        }
+
+        // Short people's feet don't skate: the stride goes with their legs. A 1.60 m
+        // body walks a cycle; how far does the planted foot slide over the ground?
+        if (motion::available()) {
+            HumanoidRig small(1.60f, 58.0f);
+            auto slide = [&](float legs) {
+                LocomotionState st;
+                st.legs = legs;
+                st.speed = 1.3f;
+                const int n = 96;
+                const float perStep = 2.0f * 3.14159265f / float(n);
+                // metres per step from the same rule the game uses
+                const float metres = perStep / strideAdvance(1.0f, st.speed, st);
+                std::vector<std::array<BoneTransform, BoneCount>> frames(size_t(n + 1));
+                float root = 0.0f, lowest = 1e9f;
+                for (int k = 0; k <= n; ++k) {
+                    st.phase = perStep * float(k);
+                    small.poseToWorld(locomotionPose(st), glm::vec3(0.0f, 0.0f, root), glm::quat(1, 0, 0, 0), frames[size_t(k)]);
+                    for (int f : {FootL, FootR})
+                        lowest = std::min(lowest, frames[size_t(k)][size_t(f)].position.y);
+                    root += metres;
+                }
+                // Planted: within 1.5 cm of the lowest the ankle gets, at both ends of a step.
+                float slid = 0.0f, stance = 0.0f;
+                for (int k = 1; k <= n; ++k)
+                    for (int f : {FootL, FootR}) {
+                        const glm::vec3 a = frames[size_t(k - 1)][size_t(f)].position, b = frames[size_t(k)][size_t(f)].position;
+                        if (a.y < lowest + 0.015f && b.y < lowest + 0.015f) {
+                            slid += std::abs(b.z - a.z);
+                            stance += metres;
+                        }
+                    }
+                root = stance + metres;
+                return slid / (root - metres); // metres slid per metre walked
+            };
+            const float before = slide(1.0f), after = slide(small.legLength() / HumanoidRig::kReferenceLeg);
+            check(after < before * 0.8f, "a short body's planted foot slides less than on average-body strides (m per m)", after);
+            std::printf("    (was %.3f m per m walked)\n", before);
+        }
+
+        // In the game: every look its own skeleton.
+        {
+            redline::physics::PhysicsWorld world;
+            PedestrianSystem people(world);
+            int own = 0;
+            float lo = 9.0f, hi = 0.0f;
+            for (int i = 0; i < int(pedLooks().size()); ++i) {
+                const HumanoidRig& r = people.rigOfLook(i);
+                own += r.measured() ? 1 : 0;
+                lo = std::min(lo, r.legScale());
+                hi = std::max(hi, r.legScale());
+            }
+            check(own == int(pedLooks().size()), "every look on the street stands on its own measured skeleton (looks)", own);
+            std::printf("    (legs %.2f-%.2f of the average body at their own heights)\n", lo, hi);
+        }
     }
 
     return g_failed ? 1 : 0;
