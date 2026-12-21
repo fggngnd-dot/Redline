@@ -19,6 +19,19 @@ namespace sandbox {
 // Draws the leaf atlas (colour, normal and outline maps). registerSurfaces
 // adds it to the texture library as Surfaces::leaves.
 redline::TextureLayerDesc leafAtlas();
+// Spring S9: flowering street trees' blossom (white-painted; tinted per tree).
+redline::TextureLayerDesc blossomAtlas();
+
+// The street and park trees baked into the world's chunks follow the calendar
+// (winter S7): bare from December to the end of March, leafing out in April,
+// turning in October, mostly down by late November. 1..12; 0 = always summer
+// (the default: tests and tools that build chunks without a date).
+void setStreetTreeMonth(int month);
+int streetTreeMonth();
+// Which look the street trees have for a month (0 summer, 1 spring, 2 early
+// fall, 3 peak fall, 4 late fall, 5 bare): when it changes, the chunks are
+// built again.
+int streetTreePhase(int month);
 
 // A broad-leaved tree (street tree, park tree) standing at `base`.
 // size: 1 = a typical 8-10 m street tree. sparse: fewer cards (rural woods).

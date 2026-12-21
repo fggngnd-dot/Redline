@@ -179,6 +179,11 @@ SOUNDS = [
     ('bikes/kickstand', 'hit', [T(78978, 0.75, 2.0)]),
     ('bikes/kickstand_up', 'hit', [T(78978, 4.3, 5.6)]),
     ('bikes/crash', 'hit', [T(534161), T(534157), T(534156), T(78483, 0.1, 3.8)]),
+    # Fleet F2: e-scooters and e-bikes.
+    ('bikes/ebike_motor', 'loop', [T(523601, 27.0, 32.0)]),
+    ('scooters/motor', 'loop', [T(697379, 3.0, 6.0)]),
+    ('scooters/kick', 'hit', [T(461043, 0.0, 0.6)]),
+    ('scooters/unlock', 'hit', [T(462934, 0.0, 2.6)]),
     ('boats/outboard', 'loop', [T(690161, 60.0, 100.0)]),
     ('boats/outboard_onboard', 'loop', [T(637744, 10.0, 50.0)]),
     ('boats/idle', 'loop', [T(451396, 3.0, 33.0)]),
@@ -401,6 +406,42 @@ SOUNDS = [
                                    T(492654, 0.4, 3.4), T(492654, 8.0, 11.0)]),
     ('animals/bear_growl', 'hit', [T(763026, 1.2, 5.8)]),
     ('animals/fox_scream', 'hit', [T(537586, 0.4, 1.6), T(537586, 13.0, 14.4), T(537586, 17.6, 18.9), T(537586, 63.5, 65.0)]),
+    # Winter (winter S8): boots in snow (crunch walking: a clean take in boots and a squeakier,
+    # colder one; running: wet, crunchy snow), a Montreal plow's blade scraping the street, tyres
+    # rolling over packed snow and ice, a frozen lake's shore ice creaking and squeaking, and lake
+    # ice cracking and booming as it shifts (15 cm of it).
+    ('steps/snow_walk', 'steps', [T(611277, 1.0, 44.0), T(420549, 0.5, 17.0)]),
+    ('steps/snow_run', 'steps', [T(263490, 0.5, 67.0)]),
+    ('city/plow_scrape', 'loop', [T(454189, 40.5, 47.5)]),
+    ('cars/road_snow', 'loop', [T(71099, 1.0, 10.0)]),
+    ('amb/lake_ice', 'amb', [T(613572, 3.0, 28.0)]),
+    ('ice/boom', 'calls', [T(737896)]),
+    # Spring S9: mud season, the melt, the rivers' ice run.
+    ('steps/mud_walk', 'steps', [T(548384, 0.0, 5.2), T(349077, 0.5, 22.0)]),
+    ('steps/mud_run', 'steps', [T(548384, 5.3, 10.2), T(349077, 12.0, 22.0)]),
+    ('amb/ice_run', 'amb', [T(380923, 1.0, 31.0)]),
+    ('amb/melt_drip', 'amb', [T(717841, 1.0, 31.0)]),
+    # Summer S10: dog-day cicadas in a Toronto street's trees on a hot afternoon
+    # (the same Neotibicen species as Chicago's), the chorus swelling and
+    # fading; window and wall air conditioners humming outside an apartment;
+    # a late-summer Midwest night of crickets and katydids (rural Indiana).
+    ('amb/cicadas', 'amb', [T(717894, 45.0, 75.0)]),
+    ('amb/ac_units', 'amb', [T(148906, 0.5, 19.5)]),
+    ('amb/summer_night', 'amb', [T(825635, 10.0, 40.0)]),
+    # Autumn S11: walking through dry fallen leaves (mics at the feet, a Tascam in
+    # leaf litter and a woodland floor), and a fan rake's long pulls across a lawn.
+    ('steps/leaves_walk', 'steps', [T(398776, 1.0, 16.5), T(419312, 0.3, 17.5)]),
+    ('steps/leaves_run', 'steps', [T(787462, 17.0, 24.5), T(419312, 0.3, 17.5)]),
+    ('city/leaf_rake', 'loop', [T(421790, 1.0, 19.5)]),
+    # Seasons S12: fireworks. Big shells bursting with their echo off the
+    # buildings; sharp salute reports; a rocket's whistle and pop; crackle
+    # stars; firecrackers; and a Midwest Fourth of July night from a way off.
+    ('fireworks/shell', 'thunder', [T(736641), T(736642), T(736643), T(336009)]),
+    ('fireworks/burst', 'hit', [T(336010), T(336005), T(336011), T(336006), T(336004)]),
+    ('fireworks/rocket', 'hit', [T(336008), T(349818)]),
+    ('fireworks/crackle', 'hit', [T(750682), T(376656, 0.0, 8.0)]),
+    ('fireworks/firecracker', 'hit', [T(750677), T(750678), T(750679)]),
+    ('amb/fireworks_far', 'amb', [T(242507, 2.0, 50.0)]),
 ]
 
 # ---- Engines ----------------------------------------------------------------------

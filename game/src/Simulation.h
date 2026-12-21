@@ -14,6 +14,7 @@
 #include "body/Body.h"
 #include "city/CityServices.h"
 #include "dice/DiceSystem.h"
+#include "encounters/Encounters.h"
 #include "World.h"
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
@@ -31,6 +32,7 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "city/OpenHydrants.h"
 #include "weather/BodyCold.h"
 #include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
@@ -85,6 +87,8 @@ struct SimInput : PlayerInput {
     bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
+    bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
+    bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
     float bikeLean = 0.0f;               // on a bike: the rider's weight, -1 back (wheelie) .. +1 forward over the bars
     bool bikeBell = false;               // on a bike: ring the bell (H)
     city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
@@ -118,8 +122,17 @@ public:
     explicit Simulation(std::shared_ptr<const World> world);
     ~Simulation();
 
-    // Runs as many fixed steps as `frameSeconds` covers.
+    // Runs as many fixed steps as `frameSeconds` covers (at most 5).
     void update(const SimInput& input, float frameSeconds);
+    // Wall-clock milliseconds the steps of one update may take before the rest
+    // are dropped (the game slows down a little instead of the frame rate falling
+    // into a spiral: slow steps -> long frames -> more steps per frame -> ...).
+    // 0 = no limit. The 12-20 playtest sat at 8 FPS for minutes because of that spiral.
+    float stepBudgetMs = 16.0f;
+    // Steps dropped to keep within the budget, since the start (live stats, logs).
+    uint64_t stepsDropped() const { return m_stepsDropped; }
+    // How long the last step took (ms, wall clock).
+    float lastStepMs() const { return m_lastStepMs; }
     // How far between the last two steps the frame is (0..1), for smooth drawing.
     float blend() const { return m_accumulator / kStep; }
 
@@ -362,6 +375,13 @@ public:
     // Dev menu, --dice and tests: a game near the player (0 = nowhere for one); somebody shouts "cops!".
     uint32_t startDiceGame(float reach = 90.0f, int wantStoop = -1);
     bool scatterDiceGame();
+    // Random street events (encounters/Encounters.h): purse snatches, muggings, carjackings...
+    encounters::EncounterSystem& encounters() { return *m_encounters; }
+    const encounters::EncounterSystem& encounters() const { return *m_encounters; }
+    bool encountersEnabled = false; // the game switches them on (checks that don't want strangers on their streets get none)
+    bool encountersPaused = false; // a mission or a cutscene: nothing new starts (the game sets it every frame)
+    // Dev menu, --encounter and the checks: one near Teo now (0 if there was nobody to stage it with).
+    uint32_t startEncounter(encounters::Kind kind, uint64_t seed = 0);
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
     bool sendStreetVendor(city::VendorKind kind); // (dev menu, tests: whatever the hour and weather)
@@ -388,6 +408,9 @@ public:
     int knockPropsNear(float radius); // knocks over the street furniture round Teo as a car would (dev, --knock-props)
     std::vector<destruction::PropKnockEvent> takePropKnockEvents() { return std::exchange(m_propKnockEvents, {}); }
     const destruction::PropKnocks& propKnocks() const { return *m_propKnocks; }
+    // Summer S10: fire hydrants people have opened on a hot day.
+    city::OpenHydrants& openHydrants() { return *m_openHydrants; }
+    const city::OpenHydrants& openHydrants() const { return *m_openHydrants; }
     // Dev menu / --house-fire: a fire in the nearest breakable building's
     // nearest room (within `reach` m). False if there's none.
     bool setNearestBuildingOnFire(float reach, bool accelerant = false);
@@ -450,6 +473,8 @@ public:
     water::BoatSystem& boats() { return *m_boats; }
     const water::BoatSystem& boats() const { return *m_boats; }
     const water::Boat* playerBoat() const { return m_playerBoat; }
+    // Walking about on a boat's deck (boats B1), or climbing aboard one from the water.
+    const water::Boat* deckBoat() const { return m_boats->byId(m_deckBoatId); }
     // At the helm of this boat, wherever the player is.
     void putPlayerInBoat(water::Boat& boat);
     // The marina's boats tied up along Navel Pier's south side (empty on a map without the pier).
@@ -486,9 +511,12 @@ public:
         // drawn where they stand (bikeAt) and nothing else in the world feels them.
         std::vector<int> bayModel;
         std::vector<bikes::Bike*> bayBike;
-        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f); }
+        bool corral = false;      // a scooter corral (painted box, lock-to rail) rather than a bike dock
+        float spacing = 0.8f;     // m between bays
+        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * spacing, 0.0f, 0.0f); }
     };
     const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
+    static constexpr float kCorralSpacing = 1.3f; // m between scooters in a corral (parked nose to tail along the kerb)
     // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
     const std::string& bikePrompt() const { return m_bikePrompt; }
     // What bikes did lately, for the sound: each with a running number, so a listener plays each once.
@@ -581,6 +609,7 @@ private:
     int groundKindAt(glm::vec2 p) const;
     // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
     void stepSnowTracks();
+    void stepCarSnow(); // winter look: snow piling up on cars and blowing off them (weather/CarSnow.h)
     weather::TrackGround trackGroundAt(const glm::vec3& p) const;
     glm::vec3 groundNormalAt(glm::vec2 p) const;
     weather::SnowTracks m_tracks;
@@ -605,6 +634,10 @@ private:
     dice::DiceContext diceContext();
     void readDice(SimInput& input); // (dice/DiceSim.cpp)
     void stepDice();
+    std::unique_ptr<encounters::EncounterSystem> m_encounters;
+    encounters::EncounterInput encounterInput(const SimInput& input) const; // (encounters/EncounterSim.cpp)
+    void stepEncounters(const SimInput& input);
+    bool m_encounterCarrying = false; // we set m_carrying (a bag that isn't his)
     void stepMemory();
     void stepInvestigation();
     float m_caseTick = 0.0f;
@@ -620,6 +653,8 @@ private:
     double m_lastGossip = -1.0;
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
     std::unique_ptr<destruction::PropKnocks> m_propKnocks;
+    std::unique_ptr<city::OpenHydrants> m_openHydrants;
+    float m_hydrantTimer = 0.0f;
     void stepPropKnocks();
     std::vector<destruction::PropKnockEvent> m_propKnockEvents;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
@@ -654,6 +689,9 @@ private:
     float m_coldWater = 0.0f;    // s in cold water (cold shock, then the cold taking hold)
     // Winter S6: Teo's body in the cold (weather/BodyCold.h).
     weather::ColdState m_cold;
+    int m_toldHeat = 0;     // summer S10: heat exhaustion / stroke told
+    float m_shadeCheck = 0.0f;
+    bool m_shaded = false;
     float m_shelterCheck = 0.0f;
     bool m_sheltered = false;
     int m_toldChill = 0;        // 1 cold, 2 shaking, 3 hypothermic
@@ -665,6 +703,10 @@ private:
     bool m_toldBreath = false;
     std::unique_ptr<water::BoatSystem> m_boats;
     water::Boat* m_playerBoat = nullptr;
+    // Boats B1: the boat whose deck the player is standing on, and the one they're climbing aboard (ids).
+    uint32_t m_deckBoatId = 0, m_climbBoatId = 0;
+    void stepDeck();
+    void standUpFromHelm();
     std::vector<water::Boat*> m_marina;
     struct BoatTraffic {
         water::Boat* boat = nullptr;
@@ -691,7 +733,9 @@ private:
     void stepBikesBefore(const SimInput& input);
     void stepBikesAfter();
     void stepBikeRider(bool snap);
+    void stepScooterRider(Player::BikeRide& ride, bool snap);
     float m_bikeStanding = 0.0f;
+    std::vector<uint64_t> m_bikeDockNoRoom; // blocks whose kerb has no clear stretch for a dock or corral
     std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
     uint64_t m_bikeEventCount = 0;
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
@@ -826,6 +870,8 @@ private:
     void postShocks();       // sirens, car fires and what the player is up to, as shocking events
     float groundUnder(glm::vec2 p) const;
     float m_accumulator = 0.0f;
+    uint64_t m_stepsDropped = 0;
+    float m_lastStepMs = 0.0f;
     uint32_t m_propCounter = 0;
 };
 
