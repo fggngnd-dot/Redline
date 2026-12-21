@@ -1,6 +1,6 @@
 {
   "name": "heroine",
-  "about": "vvslov's Heroine from the GemProject (built by vvslov in MakeHuman/MPFB): young woman, about 1.76 m, dark brown blunt bob, hoodie over a crop top, tight jeans, ankle boots. Her body is the MakeHuman base mesh with these macro targets, fitted to her FBX to under 0.01 mm (tools/characters/import_fbx.py).",
+  "about": "vvslov's Heroine from the GemProject (built by vvslov in MakeHuman/MPFB): young woman, about 1.76 m, dark brown blunt bob, hoodie over a crop top, tight jeans, ankle boots. Her body is the MakeHuman base mesh with these macro targets, fitted to her FBX to under 0.01 mm (tools/characters/import_fbx.py), with her lips brought to a natural size (the mouth targets, vvslov 12-21).",
   "targets": {
     "breast/female-young-averagemuscle-minweight-maxcup-averagefirmness": 0.0111,
     "breast/female-young-averagemuscle-minweight-maxcup-maxfirmness": 0.0147,
@@ -16,7 +16,15 @@
     "macrodetails/proportions/female-young-maxmuscle-minweight-idealproportions": 0.0105,
     "macrodetails/universal-female-young-averagemuscle-minweight": 0.14,
     "macrodetails/universal-female-young-maxmuscle-averageweight": 0.0819,
-    "macrodetails/universal-female-young-maxmuscle-minweight": 0.0152
+    "macrodetails/universal-female-young-maxmuscle-minweight": 0.0152,
+    "mouth/mouth-scale-horiz-decr": 0.3,
+    "mouth/mouth-upperlip-volume-decr": 1.0,
+    "mouth/mouth-lowerlip-volume-decr": 0.9,
+    "mouth/mouth-cupidsbow-incr": 0.9,
+    "mouth/mouth-scale-depth-decr": 0.3,
+    "mouth/mouth-upperlip-height-decr": 0.35,
+    "mouth/mouth-lowerlip-height-decr": 0.4,
+    "mouth/mouth-scale-vert-decr": 0.3
   },
   "skin": {
     "tone": [
@@ -29,9 +37,9 @@
     "age": 0.15,
     "seed": 2412,
     "lips": [
-      0.9,
-      0.5,
-      0.56
+      0.93,
+      0.64,
+      0.64
     ]
   },
   "beard": {
