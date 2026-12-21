@@ -108,7 +108,7 @@ public:
 private:
     static constexpr uint32_t kCascades = 4;
     static constexpr uint32_t kBloomLevels = 6;
-    static constexpr uint32_t kTableSize = 10;   // shader-resource slots per pass
+    static constexpr uint32_t kTableSize = 16;   // shader-resource slots per pass (10-14: clouds)
 
     struct Texture {
         ComPtr<ID3D12Resource> resource;
@@ -236,6 +236,27 @@ private:
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
     ComPtr<ID3D12PipelineState> m_probePso, m_probeSkyPso, m_probeDownPso; // scene probe faces: scene, sky, mips
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
+    // Volumetric clouds (clouds C1): half-size light + see-through, and where
+    // the cloud starts / turns opaque; last frame's light for the temporal blend.
+    ComPtr<ID3D12PipelineState> m_cloudPso;   // null if it failed: the sky's old flat layer then
+    Texture m_cloudLight, m_cloudDepth, m_cloudHistory;
+    ComPtr<ID3D12Resource> m_cloudPlace, m_cloudShape, m_cloudDetail; // engine-made noise (Clouds.h)
+    ComPtr<ID3D12Resource> m_cloudWeather;    // the game's weather map (Renderer::setCloudMap)
+    ComPtr<ID3D12Resource> m_cloudMapUpload;  // upload heap, mapped: one slice per frame in flight
+    uint8_t* m_cloudMapUploadPtr = nullptr;
+    uint32_t m_cloudWeatherSize = 0, m_cloudWeatherVersion = ~0u, m_cloudUploadPitch = 0;
+    uint32_t m_cloudFrame = 0;
+    bool m_cloudHistoryValid = false, m_cloudsDrawn = false, m_cloudWeatherPending = false;
+    glm::vec3 m_cloudLastCamera{0.0f};
+    void createCloudTextures();
+    void createCloudTargets();
+    void writeCloudViews();
+    void writeSrv3d(uint32_t table, uint32_t slot, ID3D12Resource* resource, DXGI_FORMAT format);
+    // Before recording: the weather map's upload, the pass's five constant rows
+    // (FrameConstants::cloudMapInfo on). Then drawClouds records the pass
+    // (after ambient occlusion, before the composite).
+    void prepareClouds(const Environment& env, const glm::vec3& cameraPos, glm::vec4* constants);
+    void drawClouds(ID3D12GraphicsCommandList* cl);
 
     // Render targets.
     std::array<Texture, kFrames> m_backBuffers;

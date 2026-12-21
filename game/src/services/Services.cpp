@@ -1437,7 +1437,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                     car = car.substr(19);
                 else if (car.rfind("Vehicle is ", 0) == 0)
                     car = car.substr(11);
-                else if (car.rfind("In ", 0) == 0) // "In a grey Toyoyo Calmly." ("in pursuit of In a grey...")
+                else if (car.rfind("In ", 0) == 0) // "In a grey Hoshida Serene." ("in pursuit of In a grey...")
                     car = car.substr(3);
                 const size_t dot = car.find('.');
                 if (dot != std::string::npos)

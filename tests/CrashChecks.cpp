@@ -214,7 +214,7 @@ int main()
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
 
-    std::printf("\nOther crashes (Toyoyo-class sedan unless said):\n");
+    std::printf("\nOther crashes (Hoshida-class sedan unless said):\n");
     // A nudge: barely a mark.
     {
         Site site;

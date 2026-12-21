@@ -3,7 +3,7 @@
 //   * demand: lunch and dinner for food, the commute and bar close for rides,
 //     daytime blocks for parcels;
 //   * pricing: DoorDosh base pay stays in $2..$14 and grows with distance;
-//     peak pay at dinner and in the rain; Lyfted surges at bar close;
+//     peak pay at dinner and in the rain; RideLine surges at bar close;
 //   * offers: they ping only while online and free, count down 12 s, and
 //     letting one run out counts as a decline; accepting starts the run;
 //   * settling a run: stars from how it went (late, rough, spilled, crashed),
@@ -61,7 +61,7 @@ struct Rig {
         board.seed(42);
         ctx.clock = 18.5; // day 0, 6:30 PM: the dinner rush
         board.roll = [this](App app, Offer& o) {
-            o.run.mission = app == App::Lyfted ? "lyft_ride" : "dash_food";
+            o.run.mission = app == App::RideLine ? "lyft_ride" : "dash_food";
             o.pickup = "Big Bun Burgers";
             o.drop = "1540 W Grand";
             o.metres = metres;
@@ -105,8 +105,8 @@ int main()
     check(demand(App::DoorDosh, 18.5f) > 0.9f && demand(App::DoorDosh, 4.5f) < 0.1f, "food: dinner busy, 4:30 AM dead",
           demand(App::DoorDosh, 18.5f));
     check(demand(App::DoorDosh, 12.5f) > demand(App::DoorDosh, 15.5f), "food: lunch beats mid-afternoon");
-    check(demand(App::Lyfted, 2.0f) > demand(App::Lyfted, 11.0f) && demand(App::Lyfted, 8.0f) > 0.8f, "rides: bar close and the commute");
-    check(demand(App::Amazoom, 23.0f) == 0.0f && demand(App::Amazoom, 10.0f) > 0.9f, "parcels: day blocks only");
+    check(demand(App::RideLine, 2.0f) > demand(App::RideLine, 11.0f) && demand(App::RideLine, 8.0f) > 0.8f, "rides: bar close and the commute");
+    check(demand(App::ParcelRun, 23.0f) == 0.0f && demand(App::ParcelRun, 10.0f) > 0.9f, "parcels: day blocks only");
 
     std::printf("Pricing\n");
     {
@@ -141,10 +141,10 @@ int main()
               b.peakNow(App::DoorDosh, dinner));
         std::string why;
         check(b.peakNow(App::DoorDosh, rain, &why) >= 2.0f && why == "Rain", "peak pay in the rain");
-        check(b.surgeNow(bar) >= 1.7f && b.surgeNow(ctx) < 1.2f, "Lyfted surges at bar close", b.surgeNow(bar));
+        check(b.surgeNow(bar) >= 1.7f && b.surgeNow(ctx) < 1.2f, "RideLine surges at bar close", b.surgeNow(bar));
         Offer ride;
         ride.id = 9;
-        ride.app = App::Lyfted;
+        ride.app = App::RideLine;
         ride.metres = 4000.0f;
         b.price(ride, bar);
         Offer calm = ride;
@@ -218,7 +218,7 @@ int main()
         o.tip = 6.0f;
         check(b.tipFor(o, good, 5) > 6.0f && b.tipFor(o, good, 2) == 0.0f, "tips follow the stars (extra for hot food, none for 2)");
         Offer ride;
-        ride.app = App::Lyfted;
+        ride.app = App::RideLine;
         ride.basePay = 7.2f;
         check(b.tipFor(ride, good, 5) > 1.5f && b.tipFor(ride, good, 3) == 0.0f, "riders tip after, by the stars");
 
@@ -308,7 +308,7 @@ int main()
     std::printf("Saving\n");
     {
         Rig r;
-        r.board.setOnline(App::Lyfted, true, r.ctx);
+        r.board.setOnline(App::RideLine, true, r.ctx);
         r.run(1);
         r.run(1);
         std::stringstream io;
@@ -319,10 +319,10 @@ int main()
         while (std::getline(io, line))
             lines += b.loadLine(line) ? 1 : 0;
         check(lines == kAppCount, "one line per app", lines);
-        check(b.state(App::Lyfted).lifetimeRuns == r.board.state(App::Lyfted).lifetimeRuns &&
-                  std::abs(b.state(App::Lyfted).rating() - r.board.state(App::Lyfted).rating()) < 0.001f &&
-                  std::abs(b.state(App::Lyfted).lifetimeEarned - r.board.state(App::Lyfted).lifetimeEarned) < 0.01f,
-              "runs, ratings and earnings come back", b.state(App::Lyfted).lifetimeRuns);
+        check(b.state(App::RideLine).lifetimeRuns == r.board.state(App::RideLine).lifetimeRuns &&
+                  std::abs(b.state(App::RideLine).rating() - r.board.state(App::RideLine).rating()) < 0.001f &&
+                  std::abs(b.state(App::RideLine).lifetimeEarned - r.board.state(App::RideLine).lifetimeEarned) < 0.01f,
+              "runs, ratings and earnings come back", b.state(App::RideLine).lifetimeRuns);
         check(!b.loadLine("body hunger 3"), "other lines aren't ours");
     }
 
@@ -331,7 +331,7 @@ int main()
         WorldSettings settings;
         auto world = std::make_shared<const World>(settings);
         Simulation::deterministic = true;
-        const App apps[] = {App::DoorDosh, App::Lyfted, App::Amazoom};
+        const App apps[] = {App::DoorDosh, App::RideLine, App::ParcelRun};
         for (App app : apps) {
             Simulation sim(world);
             sim.godMode = true;
@@ -361,7 +361,7 @@ int main()
                 check(!gs.board.online(app) && !notes.empty() && notes.back().find("background check") != std::string::npos,
                       "before the story lets him: the background check is still processing");
             story.set("done.out", 1);
-            // Amazoom's station opens at 6 AM: the game starts at 8.
+            // ParcelRun's station opens at 6 AM: the game starts at 8.
             gs.goOnline(app);
             check(gs.board.online(app), name + ": online");
             gs.board.forceOfferSoon();

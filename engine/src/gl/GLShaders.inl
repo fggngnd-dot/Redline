@@ -21,6 +21,7 @@ uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumul
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 uniform vec4 uStorm;   // weather here: x storm severity, y towering (cumulonimbus), z stratus deck, w lightning flash
 uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w water film on the road (mm)
+uniform vec4 uCloudPass; // x: 1 = the cloud pass (GLCloudShaders.inl) draws the clouds, so the sky leaves them out
 
 // Rain murk: Shipley's extinction for rain, 0.16 R^0.74 per km, times 1.25 for
 // the mist and spray a downpour throws up (a 50 mm/h storm hides things past
@@ -409,7 +410,7 @@ vec3 starsAndAurora(vec3 dir, float time)
 vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
 {
     vec3 sky = skyColor(dir) + starsAndAurora(dir, time);
-    if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0) return sky;
+    if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0 || uCloudPass.x > 0.5) return sky;
     float bottom = cloudBottom(), top = cloudTop();
     float t0 = max((bottom - cam.y) / dir.y, 0.0);
     float t1 = (top - cam.y) / dir.y;
@@ -3234,6 +3235,9 @@ uniform vec4 uVolume; // x sun strength (0 = off), y lamp strength, z how far (m
 uniform mat4 uViewProj;
 uniform float uAmbientIntensity;
 uniform float uBounce; // screen-space bounce light strength (0 = off)
+// The cloud pass (clouds C1), half size: light + how much shows through, and where the cloud starts / turns opaque.
+uniform sampler2D uCloudLight;
+uniform sampler2D uCloudDepth;
 out vec4 fragColor;
 
 float hash12v(vec2 p)
@@ -3384,6 +3388,16 @@ void main()
         vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
         float dist = texture(uSurface, vUv).w;
         c += volumetricLight(dir, dist > 0.0 ? min(dist, uVolume.z) : uVolume.z);
+    }
+    if (uCloudPass.x > 0.5) {
+        // Clouds over everything, except what stands in front of them: a
+        // surface between where the cloud starts and where it turns opaque
+        // gets that share of it (a peak in fog, a wingtip inside a cloud).
+        vec4 cl = texture(uCloudLight, vUv);
+        vec2 fb = texture(uCloudDepth, vUv).xy;
+        float dist = texture(uSurface, vUv).w;
+        float f = dist <= 0.0 ? 1.0 : clamp((dist - fb.x) / max(fb.y - fb.x, 1.0), 0.0, 1.0);
+        c = c * mix(1.0, cl.a, f) + cl.rgb * f;
     }
     fragColor = vec4(c, 1.0);
 }

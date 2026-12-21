@@ -158,6 +158,10 @@ target_link_libraries(RedlineHailChecks PRIVATE RedlineGame)
 # Storm damage SD4: flash floods (the water grid, drains, pumps, sewers; cars, wading).
 add_executable(RedlineFloodChecks FloodChecks.cpp)
 target_link_libraries(RedlineFloodChecks PRIVATE RedlineGame)
+# Volumetric clouds C1: the noise, the density, light through cloud, the
+# game's weather map and the gameplay questions (in cloud, sight, visibility).
+add_executable(RedlineCloudChecks CloudChecks.cpp)
+target_link_libraries(RedlineCloudChecks PRIVATE RedlineGame)
 add_executable(RedlineWinterChecks WinterChecks.cpp)
 target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 # Winter S5: ice on the lake, the harbours and the river (growth, loads,
@@ -165,7 +169,7 @@ target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 add_executable(RedlineIceChecks IceChecks.cpp)
 target_link_libraries(RedlineIceChecks PRIVATE RedlineGame)
 
-# Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
+# Sentinel Tower: lift motion limits, the tower's layout, riding the Skydeck
 # express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
 add_executable(RedlineTowerChecks TowerChecks.cpp)
 target_link_libraries(RedlineTowerChecks PRIVATE RedlineGame)
@@ -259,7 +263,7 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # roof rules, the menu's tiles for each kind of car, keys, the switch sounds.
 add_executable(RedlineVehicleControlsChecks VehicleControlsChecks.cpp)
 target_link_libraries(RedlineVehicleControlsChecks PRIVATE RedlineGame)
-# Gig apps (DoorDosh, Amazoom Flex, Lyfted): demand by hour, pay (base, peak,
+# Gig apps (DoorDosh, ParcelRun, RideLine): demand by hour, pay (base, peak,
 # surge, tips), offers that ping and run out, stars and tips from how a run
 # went, streaks and challenges, the low-rating pause, ride smoothness, saving.
 add_executable(RedlineGigChecks GigChecks.cpp)

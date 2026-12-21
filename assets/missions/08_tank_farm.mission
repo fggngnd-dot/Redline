@@ -1,7 +1,7 @@
 # Redline, Act 2 finale: "Tank Farm"
 #
 # Whichever side Teo is on now, the other side's money runs through the
-# Speedweigh on 79th: Gus Varrano's fuel trucks fill there (Lantern path),
+# Rapid Fuel on 79th: Gus Varrano's fuel trucks fill there (Lantern path),
 # or it's the Merchants' Association's last paying business (Combine path).
 # Teo takes it off the map: the guards, the pumps, the propane tank out back.
 # Beats: the order (1), the drive (2), the guards (4), the pump fire and the
@@ -24,7 +24,7 @@ cast guard "Station guard" voice 4
 cast guard2 "Station guard" voice 0
 
 marker garage place "Mill Ave Rental Garages" kerb
-marker depot place "Speedweigh, 79th" kerb
+marker depot place "Rapid Fuel, 79th" kerb
 marker forecourt near depot 0 14
 marker guardspot near depot -6 8
 marker guard2spot near depot 6 10
@@ -35,14 +35,14 @@ marker farcam near depot -105 -8   # down the street: the camera for the blast
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
 if path.act2 == 1
-  say gus phone "The Association's last money comes out of the Speedweigh on 79th. Their cousin's station. Their trucks."
+  say gus phone "The Association's last money comes out of the Rapid Fuel on 79th. Their cousin's station. Their trucks."
   say gus phone "I want it gone, Teo. Pumps, tank, sign. Gone."
 else
-  say mei phone "Varrano's fuel trucks fill at the Speedweigh on 79th. Every dollar he washes goes through those pumps."
+  say mei phone "Varrano's fuel trucks fill at the Rapid Fuel on 79th. Every dollar he washes goes through those pumps."
   say mei phone "Take it from him. And Teo, there are families on 79th. Remember that."
 end
 wait_talk
-objective "Drive to the Speedweigh on 79th"
+objective "Drive to the Rapid Fuel on 79th"
 enter any
 checkpoint drive
 reach depot in_car 25 stop

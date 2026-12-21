@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # A rider eating a whole meal in the back. Hard braking and something goes
 # over (gig.spills): a cleaning fee, and an apology, or a fight about it.
@@ -10,14 +10,14 @@
 mission lyft_eater
 title "The snacker"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "A rider with a family-size bag of hot fries and a large drink."
 requires done.out
 repeatable
 weight 0.8
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 
@@ -45,7 +45,7 @@ if gig.spills > 0
   say fare "Okay, so. About the drink. That was the brakes, man. That was a you thing."
   say teo "It's always a me thing."
   set gig.fee 25
-  log "Lyfted: a rider spilled a super large soda in the back. Cleaning fee charged."
+  log "RideLine: a rider spilled a super large soda in the back. Cleaning fee charged."
 else
   say fare "See? Not a crumb. Okay, a few crumbs. Bonus crumbs, on the house."
   set gig.mood 1
