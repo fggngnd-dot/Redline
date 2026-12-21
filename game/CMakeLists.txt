@@ -249,6 +249,12 @@ add_library(RedlineGame STATIC
     # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
+    src/vehicles/VehicleControls.cpp
+    src/vehicles/VehicleControls.h
+    src/vehicles/VehicleAudio.cpp
+    src/vehicles/VehicleAudio.h
+    src/vehicles/VehicleInput.cpp
+    src/vehicles/VehicleInput.h
     src/vehicles/Occupants.cpp
     src/vehicles/Occupants.h
     # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
@@ -471,6 +477,8 @@ add_library(RedlineGame STATIC
     src/ui/Captions.h
     src/ui/Controls.cpp
     src/ui/EmoteWheel.cpp
+    src/ui/VehicleMenu.cpp
+    src/ui/VehicleMenu.h
     src/ui/Controls.h
     src/ui/DevMenu.cpp
     src/ui/DevMenu.h
@@ -589,6 +597,8 @@ add_library(RedlineGame STATIC
     src/encounters/EncounterLines.cpp
     src/encounters/EncounterLines.h
     src/encounters/EncounterSim.cpp
+    src/encounters/EncounterUtil.h
+    src/encounters/EncountersMore.cpp
     src/encounters/EncounterView.cpp
     src/encounters/EncounterView.h
     src/encounters/EncounterAudio.cpp
