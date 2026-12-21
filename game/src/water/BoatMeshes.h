@@ -7,6 +7,8 @@
 
 #include <glm/vec3.hpp>
 
+#include <string>
+
 namespace sandbox::water {
 
 struct BoatMeshes {
@@ -19,5 +21,13 @@ struct BoatMeshes {
 BoatMeshes boatMeshes(int model);
 // The height (hull frame) the boat floats at, at rest on flat water.
 float boatRestWaterline(int model);
+
+// Boats B1: a model built in Blender (tools/boats/build_boat.py) ships as a boat pack,
+// assets/boats/<slug>/<slug>.boatpack (magic RLBOATP1, layout in MeshPack.h): "hull" in the hull frame,
+// "engine" about the engine pivot. boatMeshes() uses it when it is there, the code-built boat otherwise.
+std::string boatSlug(int model);
+// The game's own numbers for a model, for build_boat.py (tools/boats/designs/<slug>.json):
+// the hull's stations and sections, the sole, the waterline, the deck blocks, the helm, the drive.
+std::string boatDesignJson(int model);
 
 } // namespace sandbox::water

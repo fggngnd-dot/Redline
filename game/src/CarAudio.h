@@ -113,7 +113,7 @@ private:
     redline::audio::AudioDevice& m_device;
     redline::audio::SoundBank& m_bank;
     std::shared_ptr<EngineVoice> m_engine;
-    std::shared_ptr<redline::audio::LoopVoice> m_road, m_roadWet, m_squeal, m_horn, m_helicopter;
+    std::shared_ptr<redline::audio::LoopVoice> m_road, m_roadWet, m_roadSnow, m_squeal, m_horn, m_helicopter;
     std::vector<redline::audio::ClipPtr> m_wetPass; // cars going by on a wet road (audio A3)
     std::vector<float> m_wetPassPeak;               // where each is loudest, seconds
     int m_wetPasses = 0;
