@@ -1869,8 +1869,23 @@ void WildlifeSystem::watchTraffic(const World& world, Animal& a, const WildlifeI
             }
             continue;
         }
-        if (speed < 3.0f)
+        if (speed < 3.0f) {
+            // A car waiting on it close by (engine idling, a tap of the horn): after a while it gives
+            // way and steps off the road, so traffic isn't held up behind it for good.
+            if (a.paved && a.onRoad > 8.0f && glm::dot(rel, rel) < 14.0f * 14.0f &&
+                (a.state == AnimalState::Wander || a.state == AnimalState::Graze || a.state == AnimalState::Rest ||
+                 a.state == AnimalState::Freeze || a.state == AnimalState::Alert)) {
+                const glm::vec2 perp(a.roadAlong.y, -a.roadAlong.x);
+                const float side = glm::dot(me - a.roadPoint, perp) >= 0.0f ? 1.0f : -1.0f;
+                const glm::vec2 off = a.roadPoint + perp * side * (a.roadHalf + 6.0f) + a.roadAlong * randRange(-3.0f, 3.0f);
+                setState(a, AnimalState::Wander);
+                a.crossing = false;
+                a.hesitate = 0.0f;
+                a.goal = walkable(world, off, townLimit(a)) ? off : a.roadPoint - perp * side * (a.roadHalf + 6.0f);
+                a.onRoad = 0.0f;
+            }
             continue;
+        }
         const glm::vec2 fwd = v2 / speed;
         const float along = glm::dot(rel, fwd);
         const float lat = glm::dot(rel, glm::vec2(fwd.y, -fwd.x));
