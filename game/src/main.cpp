@@ -59,6 +59,8 @@
 #include "WorldAudio.h"
 #include "music/GameMusic.h"
 #include "acoustics/SceneAcoustics.h"
+#include "weather/CarSnow.h"
+#include "weather/SunPath.h"
 #include "weather/WeatherSystem.h"
 #include "CarModels.h"
 #include "Cars.h"
@@ -111,6 +113,10 @@
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
 #include "Clutter.h"
+#include "HolidayDecor.h"
+#include "PorchFlags.h"
+#include "weather/FireworksView.h"
+#include "weather/Holidays.h"
 #include "Grass.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
@@ -218,6 +224,7 @@
 #include "story/Missions.h"
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
+#include "NeonDemo.h"
 
 #include <algorithm>
 #include <atomic>
@@ -526,7 +533,7 @@ bool writeRadioDemo(const std::string& path)
 //   --felony-stop F            the same, but the car comes back stolen (a high-risk stop)
 //   --no-dash-cam              stay on the normal camera when pulled over
 //   --noservices               no police, ambulances or fire engines
-//   --noradio                  no police radio voice (dispatch callouts)
+//   --noradio                  no police radio sound (dispatch callouts)
 //   --carry                    start carrying a black duffel bag (as after a bank job)
 //   --subtitles                start with subtitles on (the radio's words, the call log and what the police know; U toggles)
 //   --radio-demo FILE.wav      write a sample dispatcher callout through the radio to a WAV file, then quit
@@ -657,6 +664,7 @@ struct Options {
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
     bool gpuCulling = true;            // --no-gpu-culling: clusters culled on the CPU even on Direct3D 12
+    bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
@@ -686,9 +694,18 @@ struct Options {
     int month = 0;                     // --month M
     float date = -1.0f;                // --date MM-DD (day of the year)
     float snow = -1.0f;                // --snow D (metres)
+    float puddles = -1.0f;             // --puddles P (0..1 standing water, frozen if cold)
+    float frost = -1.0f;               // --frost F (0..1 hoar frost, for screenshots)
+    float mud = -1.0f;                 // --mud M (0..1 spring mud season on unpaved ground, for screenshots)
+    float leaves = -1.0f;              // --leaves L (0..1 fallen leaves on the ground, autumn S11 screenshots)
+    float greenRiver = -1.0f;          // --green-river G (0..1: the St. Patrick's dye in the river, S12 screenshots)
+    float fireworks = -1.0f;           // --fireworks S: start a lakefront show now, S seconds already under way (S12)
     float roadSnow = -1.0f;            // --road-snow MM
     float ice = -1.0f;                 // --ice CM
+    float iceRun = -1.0f;              // --ice-run M (spring S9: the rivers broken up, floes M thick, jams at the mouths)
     float cold = 0.0f;                 // --cold C
+    bool timeGiven = false;            // --time N: a fixed lighting preset (no day-night cycle)
+    float hydrants = -1.0f;            // --hydrants R (summer S10: open every hydrant within R m of the player, for screenshots)
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
@@ -933,6 +950,7 @@ Options parseOptions(int argc, char** argv)
             o.screenshots.emplace_back(at, argv[++i]);
         } else if (!std::strcmp(argv[i], "--time") && i + 1 < argc) {
             o.timeOfDay = int(std::strtol(argv[++i], nullptr, 10));
+            o.timeGiven = true;
         } else if (!std::strcmp(argv[i], "--wet")) {
             o.wet = true;
         } else if (!std::strcmp(argv[i], "--wind") && i + 2 < argc) {
@@ -1025,6 +1043,8 @@ Options parseOptions(int argc, char** argv)
             o.clusters = false;
         } else if (!std::strcmp(argv[i], "--no-gpu-culling")) {
             o.gpuCulling = false;
+        } else if (!std::strcmp(argv[i], "--neon-demo")) {
+            o.neonDemo = true;
         } else if (!std::strcmp(argv[i], "--no-taa")) {
             o.temporalAA = false;
         } else if (!std::strcmp(argv[i], "--no-auto-exposure")) {
@@ -1390,10 +1410,18 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--date") && i + 1 < argc) {
             if (!sandbox::weather::parseDate(argv[++i], o.date))
                 redline::log::warn(std::string("--date: '") + argv[i] + "' isn't a date (try 01-20)");
+        } else if (!std::strcmp(argv[i], "--frost") && i + 1 < argc) {
+            o.frost = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--puddles") && i + 1 < argc) {
+            o.puddles = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--mud") && i + 1 < argc) {
+            o.mud = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--snow") && i + 1 < argc) {
             o.snow = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--road-snow") && i + 1 < argc) {
             o.roadSnow = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--ice-run") && i + 1 < argc) {
+            o.iceRun = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 3.0f);
         } else if (!std::strcmp(argv[i], "--ice") && i + 1 < argc) {
             o.ice = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--cold") && i + 1 < argc) {
@@ -1641,6 +1669,20 @@ Options parseOptions(int argc, char** argv)
             o.settingsFile = argv[++i];
         } else if (!std::strcmp(argv[i], "--fell-trees") && i + 1 < argc) {
             o.fellAt = std::strtol(argv[++i], nullptr, 10);
+        } else {
+            matched = false;
+        }
+        if (matched)
+            continue;
+        // Chain 5 (seasons S10+; MSVC's 128 nested blocks).
+        if (!std::strcmp(argv[i], "--hydrants") && i + 1 < argc) {
+            o.hydrants = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--leaves") && i + 1 < argc) {
+            o.leaves = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--green-river") && i + 1 < argc) {
+            o.greenRiver = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--fireworks") && i + 1 < argc) {
+            o.fireworks = std::max(0.0f, std::strtof(argv[++i], nullptr));
         }
     }
     return o;
@@ -1929,9 +1971,15 @@ int run(int argc, char** argv)
 
     using TimeOfDay = redline::Environment::TimeOfDay;
     int timeOfDay = std::clamp(opt.timeOfDay, 0, int(TimeOfDay::Count) - 1);
+    // Seasons S11: the light follows the sun over the game's date and clock
+    // (weather/SunPath.h). A fixed preset instead with --time, for benchmarks
+    // (their counters stay comparable) and when one is picked (F7, dev menu, missions).
+    bool dayCycle = !opt.timeGiven && opt.benchPath.empty();
     bool wet = opt.wet;
     float rain = opt.rain; // how hard it rains (look step 12): 0 = dry
     redline::Environment environment;
+    redline::Environment lightNow;  // the day cycle's light this frame (seasons S11)
+    float lastLightHour = -100.0f;
     auto applyEnvironment = [&] {
         environment = redline::Environment::preset(TimeOfDay(timeOfDay));
         environment.fogDensity = 0.0002f; // a light haze: the mountains show 10 km away
@@ -1993,6 +2041,10 @@ int run(int argc, char** argv)
         glm::vec3 centre{0.0f};
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
+    // Neon signs (redline/Neon.h): the buildings code registers them per chunk;
+    // --neon-demo / dev menu WORLD > "Neon wall here" puts up a showcase wall.
+    redline::neon::SignSet neonSigns;
+    bool neonDemoPlaced = false;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
     sandbox::GrassField grass;
     // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
@@ -2000,6 +2052,10 @@ int run(int argc, char** argv)
     sandbox::trees::UndergrowthField undergrowth; // ferns, shrubs, saplings, fallen leaves
     sandbox::trees::RockField rocks;              // boulders, slabs, crags, scree
     sandbox::ClutterField clutter;
+    sandbox::HolidayDecor holidayDecor; // seasons S12: Christmas lights, pumpkins, ofrendas on the houses
+    sandbox::PorchFlags porchFlags;     // seasons S12: flags out on the houses, real cloth in the wind
+    sandbox::weather::Fireworks fireworks;  // seasons S12: the lakefront shows and the neighbourhoods' own
+    sandbox::weather::FireworksView fireworksView;
 
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
@@ -2027,6 +2083,9 @@ int run(int argc, char** argv)
     auto dressTierNow = [&]() {
         const sandbox::weather::WeatherHere here = sim.weather().at(sim.player().feet());
         const float wind10 = glm::length(glm::vec2(here.wind.x, here.wind.z)) * 1.4f; // head height to 10 m
+        // Summer S10: in the heat it's the heat index (humid heat feels hotter).
+        if (here.temperature >= 20.0f)
+            return sandbox::dressTierFor(sandbox::weather::WeatherSystem::heatIndex(here.temperature, here.humidity));
         return sandbox::dressTierFor(sandbox::windChill(here.temperature, wind10));
     };
     int dressedDay = -1;
@@ -2053,6 +2112,8 @@ int run(int argc, char** argv)
         static const float hours[] = {12.5f, 17.5f, 20.5f, 23.5f};
         if (opt.hour >= 0.0f)
             return opt.hour;
+        if (dayCycle)
+            return float(std::fmod(sim.body().clock(), 24.0));
         if (timeOfDay == 0) {
             const float h = float(std::fmod(sim.body().clock(), 24.0));
             return std::clamp(h, 6.0f, 16.9f);
@@ -2083,6 +2144,7 @@ int run(int argc, char** argv)
             seasons.fixedMonth = 7;
         }
         wx.setDayOfYear(seasons.dayOfYear(sim.body().clock()));
+        sandbox::setStreetTreeMonth(wx.month()); // the city's street trees in season (winter S7)
         if (opt.cold != 0.0f)
             wx.pushAnomaly(opt.cold);
         if (opt.weatherSpeed >= 0.0f)
@@ -2111,9 +2173,21 @@ int run(int argc, char** argv)
             wx.settleSnow(sandbox::weather::typicalSnowDepth(wx.dayOfYear()));
         if (opt.roadSnow >= 0.0f)
             wx.setRoadSnow(opt.roadSnow);
+        // Last night's hoar frost and any frozen puddles (winter S7).
+        wx.settleFrost(peopleHour(), opt.puddles, opt.frost);
+        // Frost in the soil and the spring's mud (S9).
+        wx.settleSoil(opt.mud);
+        // The autumn's fallen leaves (S11).
+        wx.settleLeaves(opt.leaves);
         // Ice on the water (winter S5): --ice, or what the season has made by now.
         if (opt.ice >= 0.0f)
             sim.lakeIce().force(opt.ice * 0.01f);
+        if (opt.iceRun >= 0.0f) {
+            if (opt.ice < 0.0f)
+                sim.lakeIce().force(0.3f); // the lake still frozen: the run jams against it
+            for (const glm::vec2 j : sim.lakeIce().breakUp(opt.iceRun))
+                redline::log::info("Ice run: a jam at " + std::to_string(int(j.x)) + " " + std::to_string(int(j.y)));
+        }
         else if (sandbox::weather::iceSeason(wx.dayOfYear()))
             sim.lakeIce().settle(wx);
         redline::log::info(sim.lakeIce().describe());
@@ -2232,6 +2306,9 @@ int run(int argc, char** argv)
         case sandbox::StepSurface::Gravel: gi.groundDirt = 0.5f, gi.groundTint = {0.44f, 0.4f, 0.35f}; break;
         case sandbox::StepSurface::Grass: gi.groundDirt = 0.6f, gi.groundTint = {0.3f, 0.31f, 0.17f}; break;
         case sandbox::StepSurface::Sand: gi.groundDirt = 0.75f, gi.groundTint = {0.7f, 0.6f, 0.44f}; break;
+        case sandbox::StepSurface::Snow: gi.groundDirt = 0.1f, gi.groundTint = {0.78f, 0.8f, 0.84f}; break;
+        case sandbox::StepSurface::Mud: gi.groundDirt = 1.0f, gi.groundTint = {0.2f, 0.15f, 0.1f}; break;
+        case sandbox::StepSurface::Leaves: gi.groundDirt = 0.15f, gi.groundTint = {0.4f, 0.28f, 0.14f}; break;
         default: break;
         }
         for (const sandbox::body::Injury& inj : sim.body().injuries())
@@ -2340,11 +2417,14 @@ int run(int argc, char** argv)
         set.parts = std::move(bm);
         bikeMeshes.push_back(std::move(set));
     }
-    std::unique_ptr<redline::Mesh> bikeDockBay, bikeDockKiosk;
+    std::unique_ptr<redline::Mesh> bikeDockBay, bikeDockKiosk, corralBay, corralEnd;
     {
         const sandbox::bikes::BikeDockMeshes dm = sandbox::bikes::bikeDockMeshes();
         bikeDockBay = std::make_unique<redline::Mesh>(dm.bay);
         bikeDockKiosk = std::make_unique<redline::Mesh>(dm.kiosk);
+        const sandbox::bikes::BikeDockMeshes cm = sandbox::bikes::corralMeshes(sandbox::Simulation::kCorralSpacing);
+        corralBay = std::make_unique<redline::Mesh>(cm.bay);
+        corralEnd = std::make_unique<redline::Mesh>(cm.kiosk);
     }
 
     // Cars: one set of meshes per model (each car on the street is drawn with
@@ -2386,6 +2466,8 @@ int run(int argc, char** argv)
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         redline::log::info(msg);
     }
+    // Winter look: snow on the cars and the banks the plows throw against parked ones.
+    sandbox::weather::CarSnowMeshes carSnow(&sim.carModels());
     struct DentedMesh {
         uint32_t version = 0;
         redline::MeshData data;
@@ -2687,6 +2769,7 @@ int run(int argc, char** argv)
     auto hookMissions = [&] {
         places->onPersist = autosave;
         missions->setTimeOfDay = [&](int t) {
+            dayCycle = false;
             timeOfDay = std::clamp(t, 0, int(TimeOfDay::Count) - 1);
             applyEnvironment();
         };
@@ -2761,7 +2844,7 @@ int run(int argc, char** argv)
     std::vector<const redline::Mesh*> debrisWheels;
     for (const CarMeshes& cm : carMeshes)
         debrisWheels.push_back(cm.wheel.get());
-    // The police radio: the dispatcher's voice (Windows' own speech engine, or espeak-ng elsewhere).
+    // The police radio: her calls as subtitles over real radio key-up, static and squelch (no synthetic voices).
     sandbox::DispatchRadio dispatchRadio(opt.radio && !opt.mute ? audio.get() : nullptr);
     serviceView.subtitles = opt.subtitles;
     if (opt.carry)
@@ -3302,9 +3385,20 @@ int run(int argc, char** argv)
         // World state.
         {
             dev.addHeader("WORLD", "TIME AND WEATHER");
-            dev.addChoice("WORLD", "Time of day", "", {"Noon", "Golden hour", "Dusk", "Night"}, [&] { return timeOfDay; },
-                          [&](int v) { timeOfDay = v; applyEnvironment(); });
+            dev.addChoice("WORLD", "Time of day", "", {"Noon", "Golden hour", "Dusk", "Night", "Follow the clock"},
+                          [&] { return dayCycle ? 4 : timeOfDay; },
+                          [&](int v) {
+                              dayCycle = v == 4;
+                              if (!dayCycle)
+                                  timeOfDay = v;
+                              applyEnvironment();
+                          });
             dev.addToggle("WORLD", "Wet streets", "The look after rain (Direct3D 12 shows puddles).", [&] { return wet; }, [&](bool v) { wet = v; applyEnvironment(); });
+            dev.addButton("WORLD", "Neon wall here", "A wall of neon signs 13 m ahead: marquee chaser, failing and flickering tubes, line lights on the street.", [&] {
+                sandbox::buildNeonDemo(neonSigns, sim.player().feet(), sim.player().yaw());
+                frontEnd.dev().notify("Neon wall put up ahead");
+            });
+            dev.addButton("WORLD", "Take the neon wall down", "", [&] { neonSigns.removeChunk(sandbox::kNeonDemoKey); });
             {
                 static const std::vector<std::string> regimes = [] {
                     std::vector<std::string> v;
@@ -3356,6 +3450,8 @@ int run(int argc, char** argv)
                 });
                 dev.addButton("WORLD", "Cold snap", "Arctic air: 8 C colder for a couple of days.", [&] { sim.weather().pushAnomaly(-8.0f); });
                 dev.addButton("WORLD", "Thaw", "A mild spell: 8 C warmer for a couple of days.", [&] { sim.weather().pushAnomaly(8.0f); });
+                dev.addButton("WORLD", "Fireworks show", "Start a ten-minute fireworks show off the barge east of the river mouth (S12).",
+                              [&] { fireworks.startShow(600.0f); });
                 dev.addButton("WORLD", "Blizzard", "A north-west gale with heavy snow, right now (colder, too).", [&] {
                     sim.weather().pushAnomaly(-6.0f);
                     sim.weather().setRegime(sandbox::weather::Regime::Blizzard, true);
@@ -3720,7 +3816,7 @@ int run(int argc, char** argv)
             dev.addButton("CITY SERVICES", "Send a school bus", "A yellow bus runs its stops on the house blocks near you: ambers, stop arm, reds; traffic waits.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::SchoolBus) ? "School bus on its run" : "No house blocks near here");
             });
-            dev.addButton("CITY SERVICES", "Send a landscaping crew", "Pickup and trailer to a house nearby: mowing round the house, edging, blowing the walk.", [&] {
+            dev.addButton("CITY SERVICES", "Send a landscaping crew", "Pickup and trailer to a house nearby: mowing round the house, edging, blowing the walk (in the fall: raking, blowing and bagging the leaves).", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Landscaper) ? "Landscapers on the way" : "No yards near here");
             });
             for (int k = 0; k < int(sandbox::city::VendorKind::Count); ++k) {
@@ -3888,6 +3984,7 @@ int run(int argc, char** argv)
             dev.addButton("STRESS TESTS", "Night rain, every light on", "Night, wet streets, traffic and people on: reflections and lights.", [&, stress] {
                 stress("Night rain");
                 timeOfDay = int(TimeOfDay::Night);
+                dayCycle = false;
                 wet = true;
                 applyEnvironment();
                 sim.trafficEnabled = sim.pedestriansEnabled = true;
@@ -4120,6 +4217,13 @@ int run(int argc, char** argv)
         follow.pitch = opt.hasView ? opt.view[1] : -8.0f;
         follow.snapTo(sim.player().focus());
     }
+    // Summer S10: --hydrants R opens the street's hydrants round Teo (screenshots).
+    if (opt.hydrants > 0.0f) {
+        const int n = sim.openHydrants().openNear(sim.player().feet(), opt.hydrants, sim.body().clock(), 6.0f);
+        redline::log::info("Hydrants opened: " + std::to_string(n));
+        for (const sandbox::city::OpenHydrant& h : sim.openHydrants().open())
+            redline::log::info("  hydrant at " + std::to_string(int(h.at.x)) + " " + std::to_string(int(h.at.z)) + (h.sprayCap ? " (spray cap)" : ""));
+    }
     sim.boatTrafficEnabled = opt.boatTraffic;
     sim.bikeDocksEnabled = opt.bikeDocks;
     if (opt.bike) {
@@ -4137,7 +4241,7 @@ int run(int argc, char** argv)
                     return t;
                 };
                 for (size_t k = 0; k < cat.size(); ++k)
-                    if ((lower(cat[k].name) + " " + lower(cat[k].style)).find(lower(opt.bikeModel)) != std::string::npos) {
+                    if ((lower(sandbox::bikes::displayName(cat[k])) + " " + lower(cat[k].style)).find(lower(opt.bikeModel)) != std::string::npos) {
                         model = int(k);
                         break;
                     }
@@ -4643,6 +4747,7 @@ int run(int argc, char** argv)
         }
         if (window.wasKeyPressed(redline::Key::F7)) {
             timeOfDay = (timeOfDay + 1) % int(TimeOfDay::Count);
+            dayCycle = false;
             applyEnvironment();
             redline::log::info(std::string("Time of day: ") + redline::Environment::timeOfDayName(TimeOfDay(timeOfDay)));
         }
@@ -5848,21 +5953,82 @@ int run(int argc, char** argv)
             }
             if (frame == opt.gearUse)
                 gin.use = gin.usePressed = true;
+            // Under water with the scuba set on, the metal detector still works (the lake bed).
+            const bool gearDiving = pl.state() == sandbox::Player::State::Swimming && kit.worn(GearId::Scuba);
+            const bool detectorDive = gearDiving && (kit.held() == GearId::MetalDetector || gin.pick == int(GearId::MetalDetector));
             // In a car: only the worn things and switches come off the wheel.
-            if (!onFootG && gin.pick >= 0 && gearInfo(GearId(gin.pick)).carry == Carry::Hand)
+            if (!onFootG && !detectorDive && gin.pick >= 0 && gearInfo(GearId(gin.pick)).carry == Carry::Hand)
                 gin.pick = -1;
             // A tool out puts the gun away; reaching for a weapon puts the tool away.
             if (gin.pick >= 0 && gearInfo(GearId(gin.pick)).carry == Carry::Hand && kit.held() != GearId(gin.pick))
                 in.combat.select = int(sandbox::combat::WeaponId::Fists);
             else if (kit.held() != GearId::Count && (in.combat.select > int(sandbox::combat::WeaponId::Fists) || in.combat.cycle != 0))
                 gin.holster = true;
-            if (!onFootG && kit.held() != GearId::Count)
+            if (!onFootG && !detectorDive && kit.held() != GearId::Count)
                 kit.holster(); // got into a car, fell, swam: it goes back in the pocket
             GearWorld gw;
             gw.time = float(sim.time());
             gw.hour = peopleHour();
-            gw.onFoot = onFootG;
-            gw.canUse = onFootG && pl.fightStance.mode == sandbox::fight::Stance::Mode::Off;
+            gw.onFoot = onFootG || detectorDive;
+            gw.canUse = (onFootG && pl.fightStance.mode == sandbox::fight::Stance::Mode::Off) || detectorDive;
+            // The metal detector: what's under the coil. Buried things are laid out per 6 m cell from
+            // the world's seed by the kind of ground (beach sand, park and field soil, the lake and
+            // river beds); streets, buildings and rock hold nothing.
+            gw.seed = seed;
+            gw.ground = [&world](glm::vec2 p, float& height) {
+                using sandbox::gear::Ground;
+                const sandbox::World& wd = *world.world;
+                const sandbox::Island& isl = wd.island();
+                height = isl.heightAt(p);
+                if (height < sandbox::kWaterLevel) {
+                    if (isl.river(p).distance < isl.river(p).halfWidth + 2.0f)
+                        return isl.river(p).walled ? Ground::None : Ground::RiverBed;
+                    return isl.inLake(p) ? Ground::LakeBed : Ground::Sand; // the ocean's shallows
+                }
+                if (isl.mountainAmount(p) > 0.55f)
+                    return Ground::None; // rock
+                const int bx = wd.blockX(p.x), bz = wd.blockZ(p.y);
+                const float lx = p.x - wd.origin().x - float(bx) * wd.pitch();
+                const float lz = p.y - wd.origin().y - float(bz) * wd.pitch();
+                const bool inBlock = lx < wd.settings().blockSize && lz < wd.settings().blockSize;
+                const float shore = isl.shoreDistance(p);
+                if (shore >= 0.0f && shore < 45.0f && height < sandbox::kWaterLevel + 3.5f && isl.cliffHeight(p) < 2.0f)
+                    return Ground::Sand; // the beach
+                switch (wd.blockKind(bx, bz)) {
+                case sandbox::BlockKind::Shore:
+                    return inBlock ? Ground::Sand : Ground::None;
+                case sandbox::BlockKind::Park:
+                    return inBlock ? Ground::Soil : Ground::None;
+                case sandbox::BlockKind::Rural:
+                case sandbox::BlockKind::Corridor:
+                case sandbox::BlockKind::River:
+                    return Ground::Soil;
+                default:
+                    return Ground::None;
+                }
+            };
+            {
+                const sandbox::gear::GearHold& hh = pl.gearHold;
+                const glm::quat facing = glm::angleAxis(pl.yaw(), glm::vec3(0, 1, 0));
+                if (hh.posed && kit.held() == GearId::MetalDetector) {
+                    // The coil's centre in the detector's model (grip at the origin, +Z ahead).
+                    glm::vec3 fwd = glm::normalize(facing * hh.forwardModel);
+                    glm::vec3 x = glm::cross(facing * hh.upModel, fwd);
+                    x = glm::dot(x, x) > 1e-8f ? glm::normalize(x) : glm::vec3(1, 0, 0);
+                    const glm::vec3 y = glm::cross(fwd, x);
+                    gw.coil = pl.feet() + facing * hh.gripModel + y * -0.72f + fwd * 1.0f;
+                } else {
+                    // Diving (or not posed): held out ahead of him and down.
+                    gw.coil = pl.bones()[redline::physics::Head].position + facing * glm::vec3(0.0f, -0.5f, 0.8f);
+                }
+            }
+            gw.found = [&places](const std::string& what, int dollars) {
+                // What a pawn shop would give for it, straight into the wallet (the handgun is worth
+                // nothing to anyone honest).
+                if (dollars > 0 && places)
+                    places->addCash(dollars);
+                redline::log::info("[gear] dug up " + what + " ($" + std::to_string(dollars) + ")");
+            };
             gw.eye = pl.bones()[redline::physics::Head].position + glm::vec3(0.0f, 0.11f, 0.0f);
             gw.viewPos = follow.position();
             gw.viewDir = follow.forward();
@@ -5927,7 +6093,7 @@ int run(int argc, char** argv)
             // The arms: holding it, raised to the eyes, pointed.
             const GearId held = kit.held();
             GearHold& gh = pl.gearHold;
-            gh.pose = onFootG && held != GearId::Count ? holdPoseFor(held) : HoldPose::None;
+            gh.pose = onFootG && held != GearId::Count && !gearSys.handledElsewhere() ? holdPoseFor(held) : HoldPose::None;
             gh.raise = held == GearId::Flashlight ? (gin.aim ? 1.0f : 0.0f) : gearSys.raise();
             gh.aimPitch = std::asin(std::clamp(follow.forward().y, -1.0f, 1.0f));
             gh.time = float(sim.time());
@@ -5936,7 +6102,7 @@ int run(int argc, char** argv)
             if (pl.gearAim)
                 pl.aimYaw = std::atan2(follow.forward().x, follow.forward().z);
             // No punches or gunfire while a tool is in his hands: the mouse is the tool's.
-            if (gearSys.handsBusy()) {
+            if (gearSys.handsBusy() && !gearSys.handledElsewhere()) {
                 in.combat.fire = in.combat.firePressed = in.combat.aim = false;
                 in.fight.strike = in.fight.guard = false;
             }
@@ -5951,8 +6117,10 @@ int run(int argc, char** argv)
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
         // Paused (or the full map is up): the world's sounds stop too, only the menus speak.
+        // The intro and title screen too: the live city behind the menu is seen, not
+        // heard (no birds or traffic over the logo and the menu theme).
         if (audio)
-            audio->paused = frontEnd.pausesGame() || mapOpen;
+            audio->paused = frontEnd.pausesGame() || mapOpen || frontEnd.showsTitle();
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
         const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || gearView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
         follow.mouseLook = !wheelOpen && !mapOpen;
@@ -5976,7 +6144,7 @@ int run(int argc, char** argv)
             sim.pedestrians().hour = peopleHour();
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
-            places->update(sim, placeIn, step);
+            { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }
             if (frame == opt.poolDemoAt)
                 barPool.demo(sim, *places);
             if (opt.poolAim != 0.0f && frame == opt.poolDemoAt + 2) {
@@ -6079,7 +6247,7 @@ int run(int argc, char** argv)
                         loot.layOut(rows, glm::vec3(feet.x, ground, feet.z) + fw * 0.7f, fw);
                     }
                 }
-                loot.update(step, lootIn);
+                { redline::profile::Scope s("sim: loot"); loot.update(step, lootIn); }
                 if (opt.lootDemoAt >= 0 && (frame == opt.lootDemoAt + 1 || frame == opt.lootDemoAt + 20)) {
                     // What the demo spread did: are the things where they were put, and what do they rest on?
                     int alive = 0;
@@ -6099,18 +6267,39 @@ int run(int argc, char** argv)
             for (const auto& pl : places->places())
                 if (pl.owned)
                     sim.homeDoors.push_back(pl.design.entrance);
-            for (auto& t : towers)
-                t->update(sim.player(), towerIn, step);
+            {
+                redline::profile::Scope s("sim: towers");
+                for (auto& t : towers)
+                    t->update(sim.player(), towerIn, step);
+            }
             if (collection) {
+                redline::profile::Scope s("sim: collection");
                 std::vector<std::string> said;
                 collection->update(sim, story, said);
                 for (const std::string& line : said)
                     frontEnd.toast(line);
             }
             sim.services().setDispatchDesk(places->dispatchDesk(sim));
-            bodyShops->update(sim, *places, shopIn, step);
-            bodyView.update(sim, pocketIn, dt * speed);
-            missions->update(sim, story, missionIn, step);
+            { redline::profile::Scope s("sim: body shops"); bodyShops->update(sim, *places, shopIn, step); }
+            { redline::profile::Scope s("sim: body view"); bodyView.update(sim, pocketIn, dt * speed); }
+            { redline::profile::Scope s("sim: missions"); missions->update(sim, story, missionIn, step); }
+            {
+                // The step budget tripped: say so (with what the step spent its time on), at most every 10 s.
+                static uint64_t droppedBefore = 0;
+                static double lastSlowNote = -1e9;
+                if (sim.stepsDropped() > droppedBefore && now - lastSlowNote > 10.0) {
+                    lastSlowNote = now;
+                    std::string what;
+                    for (const redline::profile::Section& s : redline::profile::lastFrame())
+                        if (s.ms >= 1.0f && std::string(s.name).rfind("sim: ", 0) == 0)
+                            what += (what.empty() ? "" : ", ") + std::string(s.name + 5) + " " + std::to_string(int(s.ms + 0.5f));
+                    redline::log::warn("Simulation over its time budget (last step " + std::to_string(int(sim.lastStepMs() + 0.5f)) +
+                                       " ms): game time slowed to keep the frame rate. Last frame's slow parts: " +
+                                       (what.empty() ? std::string("none listed") : what));
+                    liveStats.mark(now, "simulation over budget");
+                }
+                droppedBefore = sim.stepsDropped();
+            }
             playSeconds += step;
         }
         if (frame == opt.demolishAt)
@@ -6574,6 +6763,10 @@ int run(int argc, char** argv)
                 for (const glm::vec3& g : sim.propKnocks().gushers())
                     if (glm::distance(g, viewPos) < 220.0f)
                         combatView.hydrantGeyser(g, dt);
+                // Summer S10: hydrants opened on a hot day.
+                for (const sandbox::city::OpenHydrant& h : sim.openHydrants().open())
+                    if (glm::distance(h.at, viewPos) < 180.0f)
+                        combatView.hydrantOpen(h.at, h.out, h.sprayCap, dt);
                 // Hurt tyres (vehicle V1): sparks off bare rims, shreds and dust from bursts and kerb hits.
                 for (const auto& c : sim.cars().cars()) {
                     const auto& vs = c->vehicle->state();
@@ -6952,7 +7145,7 @@ int run(int argc, char** argv)
                 const glm::mat3 r = glm::mat3_cast(q);
                 const glm::vec4 params(1.0f, 1.0f, 1.0f, dark ? 1.0f : 0.0f);
                 for (int bay = 0; bay < dock.bays; ++bay) {
-                    instances.push_back({bikeDockBay.get(), r, dock.position + q * glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f), params});
+                    instances.push_back({dock.corral ? corralBay.get() : bikeDockBay.get(), r, dock.bayPosition(bay), params});
                     // A bike locked in the bay that isn't a physics body yet (the player is far off): drawn standing there.
                     const int model = size_t(bay) < dock.bayModel.size() ? dock.bayModel[size_t(bay)] : -1;
                     if (model < 0 || dock.bayBike[size_t(bay)])
@@ -6977,16 +7170,58 @@ int run(int argc, char** argv)
                     put(m.pedal, m.parts.bottomBracket + glm::vec3(-m.parts.pedalOffset, -L, 0.0f));
                     put(m.pedal, m.parts.bottomBracket + glm::vec3(m.parts.pedalOffset, L, 0.0f));
                 }
-                instances.push_back({bikeDockKiosk.get(), r, dock.position + q * glm::vec3(-1.0f, 0.0f, 0.0f), params});
+                if (dock.corral) {
+                    // (The spaces follow one another along world X, whichever way the scooters face.)
+                    instances.push_back({corralEnd.get(), r, dock.bayPosition(0) - glm::vec3(0.5f * dock.spacing, 0.0f, 0.0f), params});
+                    instances.push_back({corralEnd.get(), r, dock.bayPosition(dock.bays - 1) + glm::vec3(0.5f * dock.spacing, 0.0f, 0.0f), params});
+                } else {
+                    instances.push_back({bikeDockKiosk.get(), r, dock.position + q * glm::vec3(-1.0f, 0.0f, 0.0f), params});
+                }
             }
         }
         // --- Cars ---
-        const bool night = timeOfDay >= int(TimeOfDay::Dusk);
+        const bool night = dayCycle ? lightNow.nightLights > 0.5f : timeOfDay >= int(TimeOfDay::Dusk);
         sim.setNight(headlightsManual ? headlightsOn : night);
         auto carParams = [](const sandbox::CarPaint& paint, int lights) {
             return glm::vec4(paint.linear, float(lights + (paint.metallic ? 8 : 0)));
         };
         bool bodyDrawn = false; // the damage view already drew this car's (crashed) body
+        // Winter look: the snow lying on a car, and for a car parked at the kerb
+        // the bank of road snow the plows threw against its street side.
+        auto drawCarSnow = [&](int model, const glm::vec3& pos, const glm::quat& rot, float depth, bool parked) {
+            if (depth < 0.012f && !parked)
+                return;
+            const glm::vec3 d = pos - viewPos;
+            if (glm::dot(d, d) > 220.0f * 220.0f)
+                return;
+            const glm::mat3 r = glm::mat3_cast(rot);
+            if (const redline::Mesh* cap = carSnow.cap(model, depth))
+                instances.push_back({cap, r, pos});
+            if (!parked)
+                return;
+            const float h = sandbox::weather::CarSnowMeshes::bankHeight(sim.weather().groundAt(pos).berm);
+            if (h < 0.06f)
+                return;
+            // Which side is the road: the far side of the street from the kerb it's parked at.
+            const sandbox::World& w = *world.world;
+            const glm::vec2 l = glm::mod(glm::vec2(pos.x, pos.z) - w.origin(), glm::vec2(w.pitch()));
+            const float rw = w.roadWidth();
+            glm::vec2 road(0.0f);
+            if (l.y < rw && l.x >= rw)
+                road = glm::vec2(0.0f, l.y < rw * 0.5f ? 1.0f : -1.0f);
+            else if (l.x < rw && l.y >= rw)
+                road = glm::vec2(l.x < rw * 0.5f ? 1.0f : -1.0f, 0.0f);
+            else
+                return;
+            const glm::vec3 side = r * glm::vec3(1.0f, 0.0f, 0.0f);
+            const float s = glm::dot(glm::vec2(side.x, side.z), road) >= 0.0f ? 1.0f : -1.0f;
+            const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
+            const float width = std::clamp(0.5f + h * 0.9f, 0.5f, 1.3f);
+            const glm::mat3 m = r * glm::mat3(glm::vec3(s * width, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, s));
+            const glm::vec3 at = pos + r * glm::vec3(s * (md.center.x + md.halfExtents.x - 0.08f), 0.0f, md.center.z);
+            if (const redline::Mesh* bank = carSnow.bank(model))
+                instances.push_back({bank, m, glm::vec3(at.x, pos.y - 0.02f, at.z)});
+        };
         auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
@@ -7161,6 +7396,7 @@ int run(int argc, char** argv)
                 const float dist = glm::length(pos - viewPos);
                 bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < kCarDetailDistance, viewPos, float(sim.time()), instances);
                 drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);
+                drawCarSnow(c->model, pos, rot, c->snow, false);
                 continue;
             }
             if (!c->dents.empty()) {
@@ -7179,6 +7415,7 @@ int run(int argc, char** argv)
                     body = dm.mesh.get();
             }
             drawCar(c->model, body, pos, rot, params, &c->wheels, &c->previousWheels);
+            drawCarSnow(c->model, pos, rot, c->snow, c->slot != 0 && !c->traffic && !c->driven && glm::length(vs.velocity) < 0.3f);
         }
         for (auto it = dentedMeshes.begin(); it != dentedMeshes.end();)
             it = it->second.seen ? std::next(it) : dentedMeshes.erase(it);
@@ -7254,6 +7491,7 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope iceScope("draw list: lake ice");
             lakeIceView.draw(sim.lakeIce(), viewPos, instances);
+            lakeIceView.drawFloes(sim.lakeIce(), viewPos, float(sim.time()), instances);
             lakeIceView.drawCamps(sim.lakeIce().camps(), viewPos, instances);
             lakeIceView.drawCamps(sim.iceSigns(), viewPos, instances);
         }
@@ -7322,6 +7560,23 @@ int run(int argc, char** argv)
                 }
             }
             breath.step(frontEnd.pausesGame() ? 0.0f : dt, air);
+            if (static const bool breathLog = std::getenv("REDLINE_BREATH_LOG") != nullptr; breathLog) {
+                static float breathLogT = 0.0f;
+                breathLogT += dt;
+                if (breathLogT > 1.0f) {
+                    breathLogT = 0.0f;
+                    std::fprintf(stderr, "[breath] air %.1f C rh %.2f shows %.4f puffs %zu thickest %.3f dt %.3f\n", air.temperature,
+                                 air.humidity, sandbox::weather::BreathSystem::breathShows(air), breath.puffs(),
+                                 breath.thickest(), dt);
+                    const sandbox::Player& pl = sim.player();
+                    const redline::physics::BoneTransform head = sim.playerBones()[redline::physics::Head].at(blend);
+                    const glm::vec3 f = head.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                    std::fprintf(stderr, "[breath] head %.2f %.2f %.2f fwd %+.2f %+.2f %+.2f yaw %.2f wind %+.1f %+.1f vy %.2f\n",
+                                 head.position.x, head.position.y, head.position.z, f.x, f.y, f.z, pl.yaw(), air.wind.x, air.wind.z,
+                                 pl.velocity().y);
+                    breath.logNear(head.position, 1.5f);
+                }
+            }
             breath.draw(breathPuffMesh.get(), viewPos, instances);
         }
         // Blood: drops in flight, splats, pools, stumps and bone.
@@ -7509,6 +7764,7 @@ int run(int argc, char** argv)
                         const glm::quat rot = glm::angleAxis(s.yaw, glm::vec3(0, 1, 0));
                         const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(s.model)], s.paint);
                         drawCar(s.model, nullptr, s.position, rot, carParams(paint, 0), nullptr, nullptr);
+                        drawCarSnow(s.model, s.position, rot, sim.weather().groundAt(s.position).snowDepth * 0.95f, true);
                     }
                     for (const sandbox::StreetProp& p : it->second.props) {
                         const float range = sandbox::streetPropDrawDistance(p.kind);
@@ -7559,12 +7815,51 @@ int run(int argc, char** argv)
                     renderer.indoorVolumes.push_back({storeRoom});
             }
         }
+        {
+            // Neon signs: glass tubes and the line lights they throw on walls, wet streets and cars.
+            if (opt.neonDemo && !neonDemoPlaced) {
+                // Stand in the middle of the nearest street, looking along it, with the
+                // wall across its far end: the wet road in between catches every tube.
+                const sandbox::World& w = *world.world;
+                const glm::vec3 feet = sim.player().feet();
+                const glm::vec2 o = w.origin();
+                const float pitch = w.pitch(), half = w.roadWidth() * 0.5f;
+                const int lineX = int(std::round((feet.x - o.x - half) / pitch)), bz = int(std::floor((feet.z - o.y) / pitch));
+                const int lineZ = int(std::round((feet.z - o.y - half) / pitch)), bx = int(std::floor((feet.x - o.x) / pitch));
+                const float cx = o.x + float(lineX) * pitch + half, cz = o.y + float(lineZ) * pitch + half;
+                const bool alongZ = w.roadAlongZ(lineX, bz), alongX = w.roadAlongX(bx, lineZ);
+                const float midZ = o.y + float(bz) * pitch + w.roadWidth() + w.settings().blockSize * 0.5f;
+                const float midX = o.x + float(bx) * pitch + w.roadWidth() + w.settings().blockSize * 0.5f;
+                if (alongZ && (!alongX || std::abs(feet.x - cx) <= std::abs(feet.z - cz)))
+                    sim.dropPlayerAt(cx, midZ + 6.0f, 3.14159265f); // facing -Z, down the block
+                else if (alongX)
+                    sim.dropPlayerAt(midX + 6.0f, cz, -1.5707963f); // facing -X
+                faceCameraBehindPlayer();
+                streamer.preload(sim.player().focus(), 300.0f);
+                sandbox::buildNeonDemo(neonSigns, sim.player().feet(), sim.player().yaw(), 40.0f);
+                neonDemoPlaced = true;
+            }
+            redline::neon::DrawContext nc;
+            nc.viewPos = viewPos;
+            nc.time = environment.time;
+            nc.hour = peopleHour();
+            nc.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
+            nc.power = [&](glm::vec2 p) { return sim.grid().power(p); };
+            neonSigns.draw(nc, instances, renderer.localLights);
+        }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
         grass.draw(instances, viewPos, environment.time, forcedWind);
         {
             redline::profile::Scope scope("trees");
             trees.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
+            // The street trees baked into the chunks: built again when their season turns.
+            if (sandbox::streetTreePhase(sim.weather().month()) != sandbox::streetTreePhase(sandbox::streetTreeMonth())) {
+                sandbox::setStreetTreeMonth(sim.weather().month());
+                streamer.rebuildAll();
+            } else if (sandbox::streetTreeMonth() != sim.weather().month()) {
+                sandbox::setStreetTreeMonth(sim.weather().month());
+            }
             trees.update(*world.world, streamer, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
             // Anything pushing through the woods shakes the trees it touches.
             std::vector<sandbox::trees::Bumper> movers;
@@ -7612,13 +7907,92 @@ int run(int argc, char** argv)
         }
         if (opt.clutter) {
             redline::profile::Scope scope("clutter");
+            {
+                // Autumn S11: leaves coming down and blowing about near the camera.
+                const sandbox::weather::WeatherSystem& wx = sim.weather();
+                const sandbox::weather::GroundWater& gw = wx.groundAt(viewPos);
+                clutter.setAutumn(wx.leafFall(), wx.leavesOnTrees(), wx.leafCoverAt({viewPos.x, viewPos.z}), gw.leaves, gw.leafFresh,
+                                  std::max(gw.wet, std::min(1.0f, wx.at(viewPos).rainRate)));
+            }
+            {
+                // Seasons S12: the houses' holiday decorations, lit at dusk.
+                const float doy = sim.weather().dayOfYear();
+                holidayDecor.update(*world.world, viewPos, doy, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 2);
+                holidayDecor.draw(instances, viewPos, peopleHour(), sandbox::weather::sunsetHour(doy));
+                const sandbox::weather::WeatherHere air = sim.weather().at(viewPos + glm::vec3(0.0f, 6.0f, 0.0f));
+                porchFlags.update(*world.world, viewPos, doy, paused ? 0.0f : dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 2, air.wind,
+                                  std::max(sim.weather().groundAt(viewPos).wet, std::min(1.0f, air.rainRate)));
+                porchFlags.draw(instances, viewPos);
+            }
+            {
+                // Seasons S12: fireworks. The barge sits out in the lake off the river mouth.
+                redline::profile::Scope fwScope("fireworks");
+                static bool fireworksReady = false;
+                if (!fireworksReady) {
+                    fireworksReady = true;
+                    glm::vec2 mouth{0.0f};
+                    float best = -1e9f;
+                    for (const auto& r : world.world->island().rivers())
+                        if (r.walled && r.points.size() >= 2)
+                            for (const glm::vec2& q : {r.points.front(), r.points.back()})
+                                if (q.x > best) {
+                                    best = q.x;
+                                    mouth = q;
+                                }
+                    // East from the mouth until the lake is deep, then a few hundred metres on.
+                    glm::vec2 at = mouth;
+                    for (int k = 0; k < 200 && world.world->groundHeight(at) > sandbox::kWaterLevel - 3.0f; ++k)
+                        at.x += 20.0f;
+                    at.x += 350.0f;
+                    fireworks.showSite = {at.x, sandbox::kWaterLevel + 1.0f, at.y};
+                    if (opt.fireworks >= 0.0f)
+                        std::printf("fireworks: the barge at %.0f %.0f (river mouth %.0f %.0f)\n", double(at.x), double(at.y), double(mouth.x), double(mouth.y));
+                    const sandbox::World* w = world.world.get();
+                    fireworks.neighbourhood = [w](glm::vec2 nearTo, uint32_t seed, glm::vec3& out) {
+                        // A back yard or a front walk within a few blocks: a house lot, the
+                        // side of it with the most room.
+                        const float a = float(seed % 6283u) * 0.001f, d = 60.0f + float(seed / 6283u % 420u);
+                        const glm::vec2 p = nearTo + d * glm::vec2(std::cos(a), std::sin(a));
+                        const sandbox::BlockPlan plan = w->planBlock(w->blockX(p.x), w->blockZ(p.y));
+                        std::vector<const sandbox::Lot*> houses;
+                        for (const sandbox::Lot& lot : plan.lots)
+                            if (lot.house)
+                                houses.push_back(&lot);
+                        if (houses.empty())
+                            return false;
+                        const sandbox::Lot& lot = *houses[seed % houses.size()];
+                        const sandbox::HouseShape hs = sandbox::houseShape(lot);
+                        const float gaps[4] = {hs.x0 - lot.x0, lot.x1 - hs.x1, hs.z0 - lot.z0, lot.z1 - hs.z1};
+                        const int side = int(std::max_element(gaps, gaps + 4) - gaps);
+                        if (gaps[side] < 3.0f)
+                            return false;
+                        const float cx = 0.5f * (hs.x0 + hs.x1), cz = 0.5f * (hs.z0 + hs.z1);
+                        glm::vec2 q = side == 0 ? glm::vec2(0.5f * (lot.x0 + hs.x0), cz) : side == 1 ? glm::vec2(0.5f * (lot.x1 + hs.x1), cz)
+                                    : side == 2 ? glm::vec2(cx, 0.5f * (lot.z0 + hs.z0)) : glm::vec2(cx, 0.5f * (lot.z1 + hs.z1));
+                        out = {q.x, w->groundHeight(q), q.y};
+                        return true;
+                    };
+                    if (opt.fireworks >= 0.0f) {
+                        fireworks.startShow(opt.fireworks + 600.0f);
+                        for (float t = 0.0f; t < opt.fireworks; t += 1.0f / 30.0f)
+                            fireworks.step(1.0f / 30.0f, 0.0f, 12.0f, 2027, viewPos);
+                    }
+                }
+                const float doy = sim.weather().dayOfYear();
+                const glm::vec3 wind = sim.weather().at(fireworks.showSite + glm::vec3(0.0f, 120.0f, 0.0f)).wind;
+                fireworks.wind = {wind.x, wind.z};
+                if (!paused)
+                    fireworks.step(dt, doy, float(std::fmod(peopleHour(), 24.0f)), sandbox::weather::yearForDay(doy), viewPos);
+                fireworksView.draw(fireworks, viewPos, float(sim.time()), instances, &renderer.localLights);
+            }
             clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
             const size_t before = instances.size();
             clutter.draw(instances, viewPos);
             static const bool clutterLog = std::getenv("REDLINE_CLUTTER_LOG") != nullptr;
             if (clutterLog && frame % 10 == 0)
-                std::printf("clutter: frame %d, %zu cells, %zu loose, %zu drawn, view %.0f %.0f %.0f\n", frame, clutter.cellCount(),
-                            clutter.looseCount(), instances.size() - before, double(viewPos.x), double(viewPos.y), double(viewPos.z));
+                std::printf("clutter: frame %d, %zu cells, %zu loose, %zu leaves (%d in the air), %zu drawn, view %.0f %.0f %.0f\n", frame,
+                            clutter.cellCount(), clutter.looseCount(), clutter.leafCount(), clutter.leavesInAir(), instances.size() - before,
+                            double(viewPos.x), double(viewPos.y), double(viewPos.z));
         }
         if (warming) {
             // Fast-forward: skip the expensive part, and load the
@@ -8027,6 +8401,25 @@ int run(int argc, char** argv)
             // The sky where the camera is (cloud cover, the northern lights): set per frame from the time of day's own.
             // The title screen is always at dusk, with the city's lights coming on.
             redline::Environment frameEnv = environment;
+            if (dayCycle && !titleShot) {
+                // Seasons S11: the sun (or the moon) where it really is now.
+                const float day = sim.weather().dayOfYear();
+                const float hour = opt.hour >= 0.0f ? opt.hour : float(std::fmod(sim.body().clock(), 24.0));
+                float lit = 0.0f;
+                const glm::vec3 sun = sandbox::weather::sunDirectionAt(day, hour);
+                glm::vec3 moon = sandbox::weather::moonDirectionAt(day, hour, &lit);
+                const float moonUp = std::clamp((moon.y + 0.02f) / 0.12f, 0.0f, 1.0f);
+                if (moon.y < 0.15f) // moon down (or low): the city's skyglow lights the night from above
+                    moon = glm::normalize(glm::mix(glm::vec3(0.3f, 0.9f, -0.3f), moon, moonUp * moonUp));
+                redline::Environment lit_ = redline::Environment::forSun(sun, moon);
+                if (sun.y < -0.02f) // moonlight: a full moon ~4x a quarter's, none at new moon
+                    lit_.sunIntensity *= glm::mix(1.0f, 0.25f + 0.85f * lit * moonUp, std::clamp((-0.02f - sun.y) / 0.1f, 0.0f, 1.0f));
+                frameEnv = redline::Environment::blendLight(environment, lit_, 1.0f); // its light, everything else as set
+                lightNow = frameEnv;
+                if (std::abs(hour - lastLightHour) > 1.0f && std::abs(hour - lastLightHour) < 23.0f)
+                    renderer.resetExposure = true; // the clock jumped (sleep, a skip): no slow fade
+                lastLightHour = hour;
+            }
             if (titleShot) {
                 frameEnv = redline::Environment::preset(TimeOfDay::Dusk);
                 frameEnv.fogDensity = environment.fogDensity;
@@ -8060,6 +8453,28 @@ int run(int argc, char** argv)
                 if (!titleShot) {
                     const sandbox::weather::WeatherHere here = wx.at(viewPos);
                     sandbox::applyWeather(here, wx.groundAt(viewPos), wx.flashAt(viewPos), frameEnv);
+                    frameEnv.autumn.w = wx.leafFall();
+                    {
+                        // Seasons S12: the main stem dyed green for the St. Patrick's parade
+                        // (the walled river reaching furthest toward the lake, from the forks out).
+                        static glm::vec4 seg{0.0f};
+                        static float halfWidth = 0.0f;
+                        if (halfWidth == 0.0f) {
+                            halfWidth = -1.0f;
+                            for (const auto& r : world.world->island().rivers())
+                                if (r.walled && r.points.size() >= 2 && (halfWidth < 0.0f || std::max(r.points.front().x, r.points.back().x) > std::max(seg.x, seg.z))) {
+                                    seg = glm::vec4(r.points.front(), r.points.back());
+                                    halfWidth = r.halfWidth;
+                                }
+                        }
+                        const float doy = wx.dayOfYear() + float(std::fmod(peopleHour(), 24.0f)) / 24.0f;
+                        const float green = opt.greenRiver >= 0.0f ? opt.greenRiver : sandbox::weather::greenRiver(sandbox::weather::yearForDay(doy), doy);
+                        frameEnv.greenRiver = glm::vec4(halfWidth > 0.0f ? green : 0.0f, halfWidth, 0.0f, 0.0f);
+                        frameEnv.greenSeg = seg;
+                    }
+                    // Winter look: the street grid, so the shaders can lay tyre ruts and
+                    // kerb windrows along the real lanes of snowy streets.
+                    frameEnv.cityGrid = glm::vec4(world.world->origin(), world.world->pitch(), world.world->roadWidth());
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
@@ -8105,6 +8520,10 @@ int run(int argc, char** argv)
                     frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
                     instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
                                          glm::vec4(0.10f + 0.14f * frameEnv.rain, 0.0f, 0.0f, 32.0f + 256.0f)});
+                    // Winter look: falling snow also fills the distance (a wider box of flakes only).
+                    if (frameEnv.snow.w > 0.3f)
+                        instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
+                                             glm::vec4((0.05f + 0.08f * frameEnv.rain) * frameEnv.snow.w, 0.0f, 3.5f, 32.0f + 256.0f)});
                 }
             }
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
@@ -8190,6 +8609,7 @@ int run(int argc, char** argv)
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             gameMusic.enabled = settings.scoreInPlay;
+            gameMusic.explorePieces = settings.exploreMusic;
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
             bikeAudio.update(sim, viewPos, right, paused);
@@ -8217,6 +8637,11 @@ int run(int argc, char** argv)
                 beats.event(sandbox::ActionBeats::Kind::Blast, e.position, e.radius);
             }
             worldAudio.explosions(blasts, viewPos, right, paused ? 0.0f : dt);
+            {
+                const float doy = sim.weather().dayOfYear();
+                worldAudio.fireworks(fireworks, sandbox::weather::Fireworks::neighbourhoodBusy(doy, float(std::fmod(peopleHour(), 24.0f)), sandbox::weather::yearForDay(doy)),
+                                     sim.playerCar() ? 0.45f : 1.0f, viewPos, right, paused);
+            }
             std::vector<sandbox::WorldAudio::Crumble> crumbles;
             for (const auto& e : destructionEvents) {
                 using K = sandbox::destruction::DestructionEvent::Kind;
@@ -8254,6 +8679,14 @@ int run(int argc, char** argv)
             worldAudio.fuel(std::move(fuelEvents), viewPos, right);
             sim.takeConstructionEvents(); // (the site loops follow the sites themselves)
             worldAudio.construction(sim.construction(), sim.body().clock(), viewPos, right, paused);
+            {
+                redline::neon::DrawContext nc;
+                nc.viewPos = viewPos;
+                nc.time = environment.time;
+                nc.hour = peopleHour();
+                nc.power = [&](glm::vec2 p) { return sim.grid().power(p); };
+                worldAudio.neon(neonSigns.noisyTubes(nc, 30.0f), viewPos, right, paused);
+            }
             {
                 const float rate = sim.radiationRate();
                 const bool dosimeter = rate > 1.0e-6f || sim.radiationDose() > 1.0e-4f ||

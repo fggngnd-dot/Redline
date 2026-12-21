@@ -56,7 +56,25 @@ public:
     {
         m_cells.clear();
         m_loose.clear();
+        m_leaves.clear();
+        m_leafWarm = false;
     }
+    // Autumn S11: what the season is doing here. `falling` 0..1 how hard the
+    // leaves are coming off the trees (WeatherSystem::leafFall), `onTrees` the
+    // share still up there, `trees` how treed this spot is (0..1), `onGround`
+    // the cover underfoot, `fresh` its colour (1 gold/red .. 0 brown), `wet`.
+    void setAutumn(float falling, float onTrees, float trees, float onGround, float fresh, float wet)
+    {
+        m_autumn = {falling, onTrees, trees, onGround, fresh, wet};
+    }
+    size_t leafCount() const { return m_leaves.size(); }
+    // Falling (in the air) leaves now, and the ground leaves the wind has moved
+    // how far in all (tests).
+    int leavesInAir() const;
+    float leafTravel() const { return m_leafTravel; }
+    // Where the leaves still in the air are (tests, debugging).
+    std::vector<glm::vec3> airLeafPositions() const;
+    static constexpr int kMaxLeaves = 180;
     size_t cellCount() const { return m_cells.size(); }
     size_t looseCount() const { return m_loose.size(); }
     // How far the loose pieces have travelled in all (for tests: the wind moves them).
@@ -76,6 +94,30 @@ private:
         int kind = 0;         // 0 a sheet of paper, 1 a cup
         uint32_t seed = 0;
     };
+    // A single leaf: fluttering down (a falling leaf swings side to side like a
+    // pendulum and tumbles now and then), then lying or skittering in the wind.
+    struct Leaf {
+        glm::vec3 position{0.0f};
+        glm::vec3 velocity{0.0f};
+        glm::vec2 swingDir{1.0f, 0.0f};
+        float phase = 0.0f, rate = 4.5f, amp = 0.4f, sink = 1.0f;
+        float yaw = 0.0f, tilt = 0.0f, tumble = 0.0f, tumbleRate = 0.0f;
+        float hop = 0.0f, hopSpeed = 0.0f;
+        float life = 0.0f; // s left once it's on the ground and still
+        bool down = false;
+        int colour = 0;
+        uint32_t seed = 0;
+    };
+    struct Autumn {
+        float falling = 0.0f, onTrees = 0.0f, trees = 0.0f, onGround = 0.0f, fresh = 0.0f, wet = 0.0f;
+    };
+    void updateLeaves(const World& world, const glm::vec3& view, float time, float dt);
+    std::vector<Leaf> m_leaves;
+    Autumn m_autumn;
+    float m_leafSpawn = 0.0f, m_blowSpawn = 0.0f, m_leafTravel = 0.0f;
+    bool m_leafWarm = false; // the air already full of leaves when the camera arrives
+    glm::vec2 m_leafView{0.0f};
+    std::unique_ptr<redline::Mesh> m_leafMesh[5];
     std::map<std::pair<int, int>, Cell> m_cells;
     std::vector<Loose> m_loose;
     std::unique_ptr<redline::Mesh> m_sheet, m_cup;

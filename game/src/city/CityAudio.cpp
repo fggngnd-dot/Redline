@@ -33,6 +33,8 @@ float falloff(float dist, float reach)
     return dist > reach ? 0.0f : 1.0f / (1.0f + (dist / ref) * (dist / ref) * 0.5f);
 }
 
+float smoothBlade(float b) { return std::clamp((b - 0.3f) / 0.5f, 0.0f, 1.0f); }
+
 } // namespace
 
 CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
@@ -69,8 +71,10 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     make(m_mower, "city/mower");
     make(m_trimmer, "city/trimmer");
     make(m_blower, "city/blower");
+    make(m_leafRake, "city/leaf_rake");
     make(m_tune, "city/ice_cream_tune");
     make(m_wheels, "city/cart_wheels");
+    make(m_plow, "city/plow_scrape");
     make(m_generator, "city/generator");
     make(m_compressor, "city/compressor");
     make(m_newsRotor, "cars/helicopter");
@@ -89,8 +93,10 @@ float CityAudio::mixerGain() const { return m_mixer.level; }
 float CityAudio::mowerGain() const { return m_mower.level; }
 float CityAudio::trimmerGain() const { return m_trimmer.level; }
 float CityAudio::blowerGain() const { return m_blower.level; }
+float CityAudio::leafRakeGain() const { return m_leafRake.level; }
 float CityAudio::iceCreamTuneGain() const { return m_tune.level; }
 float CityAudio::cartWheelsGain() const { return m_wheels.level; }
+float CityAudio::plowGain() const { return m_plow.level; }
 float CityAudio::generatorGain() const { return m_generator.level; }
 float CityAudio::compressorGain() const { return m_compressor.level; }
 float CityAudio::newsRotorGain() const { return m_newsRotor.level; }
@@ -131,7 +137,7 @@ void CityAudio::loop(Loop& l, float target, const glm::vec3& at, const glm::vec3
 void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused, float dt)
 {
     if (paused) {
-        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower, &m_tune, &m_wheels, &m_generator, &m_compressor, &m_newsRotor, &m_exEngine, &m_exDig, &m_exTracks})
+        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower, &m_leafRake, &m_tune, &m_wheels, &m_generator, &m_compressor, &m_newsRotor, &m_plow, &m_exEngine, &m_exDig, &m_exTracks})
             if (l->voice)
                 l->voice->gain = 0.0f;
         return;
@@ -145,7 +151,7 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         float gain = 0.0f, heard = 0.0f;
         glm::vec3 at{0.0f};
     };
-    Best packer, brooms, winch, beeper, rake, hydraulic, mixer, mower, trimmer, blower, tune, wheels, generator, compressor;
+    Best packer, brooms, winch, beeper, rake, hydraulic, mixer, mower, trimmer, blower, leafRake, tune, wheels, generator, compressor, plow;
 
     // A rat squeaking as it bolts (the simulation counts them).
     // Several can squeak between two audio updates: each one near enough is heard (at most 3 at once).
@@ -317,6 +323,17 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
             }
             break;
         }
+        case CrewKind::SnowPlow: {
+            // The blade's steel cutting edge on the pavement (winter S8): a
+            // grinding scrape that rises with speed and the snow it carries.
+            if (a && c.blade > 0.3f) {
+                const float speed = a->speed;
+                const float g = std::clamp(speed / 9.0f, 0.0f, 1.0f) * 0.7f * smoothBlade(c.blade);
+                const glm::vec3 f = a->car ? a->car->current.rotation * glm::vec3(0, 0, 1) : glm::vec3(0, 0, 1);
+                consider(plow, g, truck + f * 4.5f + glm::vec3(0.0f, 0.4f, 0.0f), 220.0f);
+            }
+            break;
+        }
         case CrewKind::ParkingAide:
         case CrewKind::AnimalControl:
         default: break;
@@ -462,6 +479,8 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
                 consider(trimmer, 0.5f, p->position + glm::vec3(0.0f, 0.4f, 0.0f), 110.0f);
             else if (tool == 2)
                 consider(blower, 0.6f, p->position + glm::vec3(0.0f, 1.0f, 0.0f), 160.0f);
+            else if (tool == 3)
+                consider(leafRake, 0.45f, p->position + glm::vec3(0.0f, 0.1f, 1.0f), 45.0f);
         }
     }
 
@@ -520,9 +539,11 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         loop(m_newsRotor, up ? 0.85f * muffle : 0.0f, h.position, listener, right, 2200.0f, dt);
     }
     loop(m_wheels, wheels.gain * muffle, wheels.at, listener, right, 35.0f, dt);
+    loop(m_plow, plow.gain * muffle, plow.at, listener, right, 220.0f, dt);
     loop(m_mower, mower.gain * muffle, mower.at, listener, right, 130.0f, dt);
     loop(m_trimmer, trimmer.gain * muffle, trimmer.at, listener, right, 110.0f, dt);
     loop(m_blower, blower.gain * muffle, blower.at, listener, right, 160.0f, dt);
+    loop(m_leafRake, leafRake.gain * muffle, leafRake.at, listener, right, 45.0f, dt);
     loop(m_packer, packer.gain * muffle, packer.at, listener, right, 110.0f, dt);
     loop(m_brooms, brooms.gain * muffle, brooms.at, listener, right, 110.0f, dt);
     loop(m_winch, winch.gain * muffle, winch.at, listener, right, 80.0f, dt);
