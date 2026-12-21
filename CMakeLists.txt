@@ -16,7 +16,6 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 include(cmake/Dependencies.cmake)
 # Free (CC0) textures and models, downloaded once into bin/assets.
 include(cmake/Assets.cmake)
-include(cmake/Voices.cmake)
 # Motion capture clips (kept in the repository), copied next to the game.
 include(cmake/Motion.cmake)
 # Recorded sounds (FLAC), next to the game.

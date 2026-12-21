@@ -447,4 +447,26 @@ void holdUmbrella(HumanoidPose& p, float time)
     p.local[ForeArmR] = rotX(-1.5f) * rotZ(0.3f);
 }
 
+void bundleUp(HumanoidPose& p, float amount, float windSide, bool pockets)
+{
+    const float k = std::clamp(amount, 0.0f, 1.0f);
+    if (k <= 0.0f)
+        return;
+    // Rounded back and the head down, eyes on the pavement a few steps ahead;
+    // turned a touch away from the side the wind comes from.
+    p.local[Spine] = rotX(0.09f * k) * p.local[Spine];
+    p.local[Chest] = rotX(0.11f * k) * p.local[Chest];
+    p.local[Head] = rotY(0.22f * k * windSide) * rotX(0.16f * k) * p.local[Head];
+    // Arms: in the pockets (forearms forward to the hip pockets) or clamped in,
+    // keeping a little of their swing either way.
+    const glm::quat upperL = pockets ? rotZ(-0.02f) * rotX(0.10f) : rotZ(-0.05f) * rotX(-0.12f);
+    const glm::quat upperR = pockets ? rotZ(0.02f) * rotX(0.10f) : rotZ(0.05f) * rotX(-0.12f);
+    const glm::quat fore = pockets ? rotX(-0.62f) : rotX(-1.05f);
+    const float a = k * 0.85f;
+    p.local[UpperArmL] = glm::slerp(p.local[UpperArmL], upperL * glm::slerp(glm::quat(1, 0, 0, 0), p.local[UpperArmL], 0.25f), a);
+    p.local[UpperArmR] = glm::slerp(p.local[UpperArmR], upperR * glm::slerp(glm::quat(1, 0, 0, 0), p.local[UpperArmR], 0.25f), a);
+    p.local[ForeArmL] = glm::slerp(p.local[ForeArmL], fore, a);
+    p.local[ForeArmR] = glm::slerp(p.local[ForeArmR], fore, a);
+}
+
 } // namespace sandbox

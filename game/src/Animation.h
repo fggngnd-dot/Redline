@@ -65,6 +65,11 @@ void reachToCuff(redline::physics::HumanoidPose& p, float time);
 void shoulderRadio(redline::physics::HumanoidPose& p);
 // An umbrella held up in the right hand: the forearm up in front of the chest, a little out.
 void holdUmbrella(redline::physics::HumanoidPose& p, float time);
+// Winter look: hunched against a raw wind, 0..1: back rounded, chin tucked
+// into the collar, head turned a little from the wind (`windSide` -1..1: from
+// the left .. the right), and hands in the coat pockets (`pockets`) or arms
+// clamped to the sides, their swing nearly gone.
+void bundleUp(redline::physics::HumanoidPose& p, float amount, float windSide, bool pockets);
 
 // Fighting from cover (police and soldiers, ai/CombatBrain). Arm and torso
 // overrides on top of the crouched or standing body:

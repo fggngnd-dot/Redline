@@ -278,6 +278,12 @@ void WorldStreamer::rebuild(ChunkCoord c)
         m_rebuild.insert(jobKey(c, l));
 }
 
+void WorldStreamer::rebuildAll()
+{
+    for (const auto& [key, c] : m_coords)
+        rebuild(c);
+}
+
 void WorldStreamer::uploadFinished(const glm::vec3& cameraPos, float budgetMs)
 {
     std::vector<Result> ready;
