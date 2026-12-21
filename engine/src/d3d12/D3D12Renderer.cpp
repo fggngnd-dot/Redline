@@ -117,6 +117,12 @@ struct FrameConstants {
     glm::vec4 rainFx;          // rain rate (mm/h), cloud base (m), puddles, road water film (mm)
     glm::vec4 snow;            // winter S1: snowfall (mm/h water), ground snow (m), fresh, snow share of what falls
     glm::vec4 winter;          // winter S1: road snow, slush, black ice, snow line (m)
+    glm::vec4 season;          // winter S7: grass green, hoar frost, frozen puddles
+    glm::vec4 summer;          // summer S10: road heat, shimmer, sweat, humidity haze
+    glm::vec4 autumn;          // seasons S11: leaves on the ground, freshness, wet, falling
+    glm::vec4 greenRiver;      // seasons S12: the green river, its half width
+    glm::vec4 greenSeg;        // seasons S12: the dyed stretch
+    glm::vec4 cityGrid;        // winter look: the street grid (origin, pitch, street width)
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
@@ -2314,6 +2320,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.rainFx = env.rainFx;
         fc.snow = env.snow;
         fc.winter = env.winter;
+        fc.season = env.season;
+        fc.summer = env.summer;
+        fc.autumn = env.autumn;
+        fc.greenRiver = env.greenRiver;
+        fc.greenSeg = env.greenSeg;
+        fc.cityGrid = env.cityGrid;
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }
     {

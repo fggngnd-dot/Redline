@@ -27,4 +27,12 @@ struct IceChunkMesh {
 // `topOnly`: just the top, no edges or pancakes (collision).
 void buildIceChunk(const LakeIce& ice, glm::vec2 origin, float size, float step, bool pancakes, bool topOnly, IceChunkMesh& out);
 
+// Spring S9: one floe of broken river ice into `d` (positions relative to
+// d.origin): an irregular slab `radius` m across and `thick` m deep, its top
+// at `top`, tipped `tilt` radians about a horizontal axis at `axisYaw`
+// (rafted up on its neighbours in a jam). Grey, candled, rotting ice
+// (`rot` 0..1), a crust of white where snow froze on.
+void appendFloe(redline::MeshData& d, glm::vec2 local, float top, float radius, float thick, float yaw, float tilt, float axisYaw,
+                float rot, uint32_t seed);
+
 } // namespace sandbox::weather

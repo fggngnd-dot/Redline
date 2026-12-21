@@ -491,19 +491,17 @@ comes is the nearest, from a real station, through real traffic.
   in custody. Paramedics and fire crews talk too, and other units' routine
   traffic (traffic stops, plate checks) murmurs underneath and sometimes
   talks over it. The wording changes from call to call.
-- **Natural voices.** The radio uses Piper, an offline neural
-  text-to-speech program (MIT licence), with voices trained on
-  public-domain recordings: one for the dispatcher, three for the units.
-  CMake downloads them (about 330 MB, pinned and hash-checked) into
-  `bin/assets/voices` the first time you configure; turn that off with
-  `-DREDLINE_DOWNLOAD_VOICES=OFF`. Without them the radio uses the voice
-  built into Windows. The radio effect is light on purpose (band-limited,
-  gentle compression, faint static, squelch and a chirp) so every word is
-  clear. `--noradio` turns the voice off; `--radio-demo FILE.wav` records a
+- **No synthetic voices.** Every asset in Redline is made by people or
+  recorded for real; AI generation is a last resort. The dispatcher's lines
+  aren't recorded yet, so each call shows as a subtitle at the bottom of the
+  screen while the radio keys up, hisses and lets go with real
+  walkie-talkie recordings. The radio effect (band-limited, gentle
+  compression, faint static, squelch) is ready for her recorded takes.
+  `--noradio` turns the radio sound off; `--radio-demo FILE.wav` records a
   sample.
-- **Subtitles are optional.** Press **O** (or start with `--subtitles`) to
-  show the radio's words at the bottom of the screen, the call log and what
-  the police know about you. Off by default: you hear it instead.
+- **Subtitles.** The radio's words always show while she has no recorded
+  voice. Press **O** (or start with `--subtitles`) to also show the call
+  log and what the police know about you.
 - **A bag of cash.** Taking big money from a bank (a teller's drawer, the
   safe, the vault) puts it in a black duffel bag in your hand, and
   witnesses describe it. You lose it if you're busted or wasted (`--carry`

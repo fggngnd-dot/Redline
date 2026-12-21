@@ -59,6 +59,7 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.bark = add(lib, "bark_brown_02", 1.6f, {0.3f, 0.25f, 0.2f}, 0.9f, 1.4f);
     s.pineBark = add(lib, "pine_bark", 1.4f, {0.32f, 0.24f, 0.18f}, 0.9f, 1.4f);
     s.leaves = lib.add(leafAtlas());
+    s.blossoms = lib.add(blossomAtlas());
     s.grassCards = lib.add(grassAtlas());
     s.decals = lib.add(decalAtlas());
     s.snowTracks = lib.add(weather::snowTrackAtlas());
