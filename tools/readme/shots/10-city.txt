@@ -8,3 +8,4 @@ wheelies-tower | Sentinel Tower over the Loop | --time 0 --camera 700 80 -300 -5
 river-golden-hour | The Kessick River at golden hour: Marina Towers' corncobs, the bridges | --time 1 --camera 1350 25 -850 -82 6
 navel-pier | Navel Pier and the Pier Wheel from the lake | --time 0 --camera 2050 45 -620 -68 -6
 museum-campus | The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium | --time 0 --camera 1550 130 300 -16 -19
+blue-hour-physical-sky | Downtown in the blue hour, sun and sky coloured by a physical atmosphere (full strength) | --hour 19.4 --no-lens --physical-sky 1 --camera 1500 40 -300 -90 6

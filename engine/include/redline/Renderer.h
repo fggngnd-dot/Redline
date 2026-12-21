@@ -147,7 +147,12 @@ struct Environment {
     // height: noon light above ~30 degrees, golden hour ~12 degrees, dusk at
     // the horizon, civil twilight to -6, full night by nautical dusk (-12).
     // Only the light, sky and grade change; everything else is the noon default.
-    static Environment forSun(const glm::vec3& sunDir, const glm::vec3& moonDir);
+    // `physicalSky` 0..1 (Unreal 5.9 study U2): the sun's colour and the
+    // sky's zenith and horizon hues come from a physical atmosphere
+    // (redline/Atmosphere.h: red sunsets through more air, the blue hour after
+    // the sun sets, ozone keeping twilight blue) at the brightness each time
+    // of day was tuned to; 0 = the hand-made colours only.
+    static Environment forSun(const glm::vec3& sunDir, const glm::vec3& moonDir, float physicalSky = 0.0f);
     // a's light and grade blended toward b's by t (0..1).
     static Environment blendLight(const Environment& a, const Environment& b, float t);
 };

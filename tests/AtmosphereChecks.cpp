@@ -108,6 +108,25 @@ int main()
     check(E.z > E.x && lum(E) > 0.0f, "skylight on the ground at noon is blue");
     std::printf("noon zenith %.4f %.4f %.4f, skylight %.4f %.4f %.4f\n", zenithNoon.x, zenithNoon.y, zenithNoon.z, E.x, E.y, E.z);
 
+    // The game's sky colours (Environment::forSun physicalSky): noon blue, a
+    // red-orange sun at sunset, the zenith still blue in the blue hour.
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        atmosphere::SkyColours noon = atmosphere::skyColours(sunAt(60.0f));
+        const double firstMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const auto t1 = std::chrono::steady_clock::now();
+        atmosphere::SkyColours set = atmosphere::skyColours(sunAt(2.0f));
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
+        atmosphere::SkyColours blue = atmosphere::skyColours(sunAt(-4.0f));
+        std::printf("sky colours: first %.1f ms, then %.2f ms; sunset sun %.3f %.3f %.3f; blue hour zenith %.5f %.5f %.5f\n", firstMs, ms,
+                    set.sun.x, set.sun.y, set.sun.z, blue.zenith.x, blue.zenith.y, blue.zenith.z);
+        check(noon.zenith.z > noon.zenith.x * 2.0f, "noon zenith is deep blue");
+        check(set.sun.x > set.sun.y && set.sun.y > set.sun.z * 1.5f, "the setting sun is red-orange");
+        check(blue.zenith.z > blue.zenith.x && lum(blue.zenith) > 0.0f, "blue hour: the zenith stays blue (ozone)");
+        check(set.horizon.x / set.horizon.z > noon.horizon.x / noon.horizon.z, "the horizon warms at sunset");
+        check(ms < 2.0, "sky colours cost under 2 ms a call");
+    }
+
     std::printf(failures ? "%d FAILED\n" : "All atmosphere checks passed\n", failures);
     return failures ? 1 : 0;
 }

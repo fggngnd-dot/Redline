@@ -112,6 +112,17 @@ private:
     std::vector<float> m_ms;    // kMsSize * kMsSize * 4
 };
 
+// The sky's colours for the time of day, from a clear Earth atmosphere seen
+// from near the ground (a shared model, built on first use, ~0.1 s): the
+// sunlight's colour (transmittance), the zenith, and the horizon averaged
+// all round (weighted by brightness), per unit sun illuminance. Cheap after the first call (< 0.1 ms).
+struct SkyColours {
+    glm::vec3 sun{1.0f};
+    glm::vec3 zenith{0.0f};
+    glm::vec3 horizon{0.0f};
+};
+SkyColours skyColours(const glm::vec3& sunDir);
+
 // Distance from a point at radius r (cos zenith mu) to the sphere of radius R
 // along the ray, outward hit; -1 if none.
 float rayToSphere(float r, float mu, float R);

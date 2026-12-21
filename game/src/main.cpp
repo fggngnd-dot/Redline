@@ -434,6 +434,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
+//   --physical-sky F           sun and sky colours from the physical atmosphere 0..1 (default: the setting)
 //   --film-look F              film-style highlights 0..1 (0 = the old per-channel tone curve; default: the setting)
 //   --pbr-range                PBR range check debug view (implausible base colours painted red/yellow/blue/magenta)
 //   --no-lens                  no lens dirt, colour fringing or ghosts
@@ -684,6 +685,7 @@ struct Options {
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
+    float physicalSky = -1.0f;         // --physical-sky F (0 hand-made sky colours .. 1; below 0: the setting)
     float filmLook = -1.0f;            // --film-look F (0 old per-channel curve .. 1; below 0: the setting)
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
     bool lens = true;                  // --no-lens
@@ -1084,6 +1086,8 @@ Options parseOptions(int argc, char** argv)
             o.grade = false;
         } else if (!std::strcmp(argv[i], "--motion-blur") && i + 1 < argc) {
             o.motionBlur = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--physical-sky") && i + 1 < argc) {
+            o.physicalSky = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--film-look") && i + 1 < argc) {
             o.filmLook = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--no-lens")) {
@@ -3011,6 +3015,8 @@ int run(int argc, char** argv)
         redline::log::info("Population reloaded from " + populationWatch.path() + (report.empty() ? "" : ":\n" + report));
         frontEnd.toast(report.empty() ? "POPULATION RELOADED" : "POPULATION RELOADED, WITH PROBLEMS (SEE LOG)");
     };
+    // Physical sky colours (Unreal 5.9 study U2): the flag, else the setting.
+    auto physicalSkyAmount = [&] { return std::clamp(opt.physicalSky >= 0.0f ? opt.physicalSky : settings.physicalSky, 0.0f, 1.0f); };
     auto applySettings = [&] {
         serviceView.subtitles = settings.subtitles || opt.subtitles; // the police radio's subtitles follow the menu's
         sandbox::gore::setGoreLevel(sandbox::gore::GoreLevel(settings.goreLevel));
@@ -8774,7 +8780,7 @@ int run(int argc, char** argv)
                 const float moonUp = std::clamp((moon.y + 0.02f) / 0.12f, 0.0f, 1.0f);
                 if (moon.y < 0.15f) // moon down (or low): the city's skyglow lights the night from above
                     moon = glm::normalize(glm::mix(glm::vec3(0.3f, 0.9f, -0.3f), moon, moonUp * moonUp));
-                redline::Environment lit_ = redline::Environment::forSun(sun, moon);
+                redline::Environment lit_ = redline::Environment::forSun(sun, moon, physicalSkyAmount());
                 if (sun.y < -0.02f) // moonlight: a full moon ~4x a quarter's, none at new moon
                     lit_.sunIntensity *= glm::mix(1.0f, 0.25f + 0.85f * lit * moonUp, std::clamp((-0.02f - sun.y) / 0.1f, 0.0f, 1.0f));
                 frameEnv = redline::Environment::blendLight(environment, lit_, 1.0f); // its light, everything else as set

@@ -362,3 +362,37 @@ void Model::buildAerial(const glm::vec3& sunDir, float altitude, std::vector<flo
 }
 
 } // namespace redline::atmosphere
+
+namespace redline::atmosphere {
+
+SkyColours skyColours(const glm::vec3& sunDirIn)
+{
+    static const Model model = [] {
+        Model m;
+        m.build(Params::earth());
+        return m;
+    }();
+    const glm::vec3 sunDir = glm::normalize(sunDirIn);
+    const float altitude = 2.0f;
+    SkyColours c;
+    c.sun = model.transmittance(altitude, sunDir.y);
+    c.zenith = model.skyRadiance(glm::vec3(0.0f, 1.0f, 0.0f), sunDir, altitude, 24);
+    // The horizon 3 degrees up, at six azimuths from toward the sun to away.
+    const float el = 0.0524f, ce = std::cos(el), se = std::sin(el);
+    const float sunAz = std::atan2(sunDir.z, sunDir.x);
+    // Weighted by brightness, as the eye takes in the horizon: the bright,
+    // warm band toward the sun counts for more than the dim side away from it.
+    glm::vec3 sum(0.0f);
+    float weight = 0.0f;
+    for (int k = 0; k < 6; ++k) {
+        const float az = sunAz + 3.14159265f * float(k) / 5.0f;
+        const glm::vec3 r = model.skyRadiance(glm::vec3(ce * std::cos(az), se, ce * std::sin(az)), sunDir, altitude, 24);
+        const float l = 0.2126f * r.x + 0.7152f * r.y + 0.0722f * r.z;
+        sum += r * l;
+        weight += l;
+    }
+    c.horizon = weight > 0.0f ? sum / weight : glm::vec3(0.0f);
+    return c;
+}
+
+} // namespace redline::atmosphere

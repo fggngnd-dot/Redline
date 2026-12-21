@@ -1,4 +1,5 @@
 #include "redline/Graphics.h"
+#include "redline/Atmosphere.h"
 #include "redline/Crash.h"
 #include "redline/Log.h"
 #include "redline/Frustum.h"
@@ -651,7 +652,7 @@ Environment Environment::blendLight(const Environment& a, const Environment& b, 
     return e;
 }
 
-Environment Environment::forSun(const glm::vec3& sunDir, const glm::vec3& moonDir)
+Environment Environment::forSun(const glm::vec3& sunDir, const glm::vec3& moonDir, float physicalSky)
 {
     const float h = sunDir.y; // sine of the sun's height
     auto smooth = [](float a, float b, float x) {
@@ -674,6 +675,24 @@ Environment Environment::forSun(const glm::vec3& sunDir, const glm::vec3& moonDi
     e.sunDirection = glm::normalize(glm::mix(low, glm::normalize(moonDir), byMoon));
     // Through the swap the direct light is at its dimmest, so shadows don't jump.
     e.sunIntensity *= 1.0f - 0.85f * smooth(-0.01f, -0.06f, h) * (1.0f - smooth(-0.08f, -0.13f, h));
+    if (physicalSky > 0.0f && h > -0.2f) {
+        // Hues from the physical atmosphere, brightness as tuned (so exposure
+        // and the grades still fit): each colour keeps its preset luminance.
+        const atmosphere::SkyColours phys = atmosphere::skyColours(sunDir);
+        auto lum = [](const glm::vec3& c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
+        auto hueOf = [&](const glm::vec3& physical, const glm::vec3& tuned) {
+            const float lp = lum(physical);
+            return lp > 1e-6f ? physical * (lum(tuned) / lp) : tuned;
+        };
+        // The sky: from the sun's own light until nautical dusk (then the moon's presets).
+        const float sky = physicalSky * smooth(-0.2f, -0.08f, h);
+        e.skyZenith = glm::mix(e.skyZenith, hueOf(phys.zenith, e.skyZenith), sky);
+        e.skyHorizon = glm::mix(e.skyHorizon, hueOf(phys.horizon, e.skyHorizon), sky);
+        // The sunlight: only while the light still comes from the sun itself.
+        const float sunW = physicalSky * smooth(-0.01f, 0.04f, h) * (1.0f - byMoon);
+        const glm::vec3 t = h >= 0.03f ? phys.sun : atmosphere::skyColours(glm::normalize(glm::vec3(sunDir.x, std::max(sunDir.y, 0.03f), sunDir.z))).sun;
+        e.sunColor = glm::mix(e.sunColor, hueOf(t, e.sunColor), sunW);
+    }
     return e;
 }
 
