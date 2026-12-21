@@ -1,9 +1,16 @@
-# Bounty: Brandt Bail Bonds, across the street from Crook County Jail.
+# Bounty: Brandt Bail Bonds, down the block from Crook County Jail.
 #
-# Augie Brandt names a skip (a new one each time) and where they're hiding.
-# They give up, run (flee, then catch them) or fight (put them down), by
-# roll.nerve. Bring them to the jail alive for the full fee, or dead for a
-# small one; standing.bail goes up or down with it.
+# Walking into Brandt's opens the board of skip files (gigs/Bounty.h): each
+# file is a rolled run of this mission (the skip's name, face, three last
+# known places, the charge and the fee), and picking one starts it. Started
+# without a file (dev menu, the checks) it rolls its own.
+#
+# The skip is at one of the places in the file (roll.where: 1 home, 2 work,
+# 3 the hangout). If they're not home, somebody there knows something: pay
+# them, charm them, or lean on them (who might call the cops). Found, the
+# skip gives up, runs or fights (roll.nerve); dangerous skips have friends
+# with them (skip.friends). Bring them in cuffed and breathing for the full
+# fee (skip.fee), or dead for a fifth of it (skip.dead_fee).
 
 mission bail_skip
 title "Bail jumper"
@@ -13,33 +20,158 @@ blurb "Brandt Bail Bonds pays for skips. Alive pays better."
 requires done.out
 repeatable
 start bail 4
+board "Brandt Bail Bonds"
 
 cast augie "Augie Brandt" voice 0
 cast teo "Teo" voice 1
 cast skip random voice random
+cast tipster random voice random
+cast friend1 random voice 4
+cast friend2 random voice 0
 
 marker jail place "Crook County Jail" kerb
 marker bail near jail 34 5      # Brandt's door, down the block from the jail
 marker augiespot near jail 35.5 6
 marker lockup near jail 0 5     # the jail's door
-marker hide random home from bail within 600 1800 kerb
-marker hidespot near hide 0 5
+marker home random home from bail within 500 2000 kerb
+marker homespot near home 0 5
+marker tipspot near home 14 5
+marker work random shop from home within 250 1400 kerb
+marker workspot near work 0 5
+marker hangout random food type "Tavern" from home within 200 1600 kerb
+marker hangspot near hangout 0 5
+marker homepal1 near home 3 7
+marker homepal2 near home -3 7
+marker workpal1 near work 3 7
+marker workpal2 near work -3 7
+marker hangpal1 near hangout 3 7
+marker hangpal2 near hangout -3 7
 
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
 actor augie 17 at augiespot 270
-cutscene "Brandt Bail Bonds"
-say augie "{skip}. Skipped court Tuesday, and I'm on the hook for the whole bond."
-say augie "Word is they're laying low at {hide}. Bring 'em to the jail. Breathing, preferably."
+if skip.file == 0
+  # No file: roll one here.
+  roll where 3
+  roll nerve 3
+  set skip.fee 2400
+  set skip.dead_fee 600
+  set skip.friends 0
+  set skip.danger 1
+  cutscene "Brandt Bail Bonds"
+  say augie "{skip}. Skipped court Tuesday, and I'm on the hook for the whole bond."
+  say augie "Last address I got is {home}. Bring 'em to the jail. Breathing, preferably."
+else
+  cutscene "Brandt Bail Bonds"
+  say augie "{skip}. {charge}. Missed court, and that's {bond} of my money walking around Shy Town."
+  say augie "{note}"
+  say augie "Start at {home}. They work at {work}, drink at {hangout}. Breathing pays {fee}."
+end
 say teo "Breathing costs extra?"
-say augie "Breathing pays extra. Go."
+say augie "Breathing pays extra. State next door let 'em all walk without bail. Not here. Here, you skip, I find you. Go."
 wait_talk
 cutscene end
 checkpoint start
-objective "Find {skip} at {hide}"
-actor skip random at hidespot 0
-reach hidespot any 30
-roll nerve 3
+set skip.told 1
+set skip.snitched 0
+
+# --- Find them ---
+if roll.where == 1
+  objective "Find {skip} at {home}"
+  actor skip random at homespot 0
+  if skip.friends >= 1
+    actor friend1 random at homepal1 200
+  end
+  if skip.friends >= 2
+    actor friend2 random at homepal2 160
+  end
+  reach homespot any 30
+  jump found
+end
+objective "Look for {skip} at {home}"
+reach homespot any 30
+actor tipster random at tipspot 180
+say teo "Not home. Hey. I'm looking for {skip}."
+say tipster "Who's asking?"
+wait_talk
+choice ask "Somebody here knows where {skip} went." 10 1
+  option pay "Slip them fifty"
+  option charm "Sweet-talk them"
+  option lean "Lean on them"
+if choice.ask == pay
+  cash -50
+  say teo "Somebody who pays for answers."
+  say tipster "...For fifty? Yeah. Alright."
+elif choice.ask == charm
+  roll charm 2
+  say teo "Look, their mom's worried sick. I just want to make sure they're okay."
+  if roll.charm == 1
+    say tipster "Aw. Okay. Don't tell 'em it was me."
+  else
+    say tipster "Nice try. Never heard of 'em."
+    set skip.told 0
+  end
+else
+  say teo "Easy way or hard way. Where'd {skip} go?"
+  say tipster "Okay! Okay. Jeez. Back off."
+  roll snitch 3
+  if roll.snitch == 1
+    set skip.snitched 1
+  end
+end
+wait_talk
+if skip.told == 1
+  if roll.where == 2
+    say tipster "Try {work}. They pick up shifts there. Cash."
+  else
+    say tipster "{hangout}. Every night, same stool."
+  end
+  wait_talk
+end
+if skip.snitched == 1
+  say tipster phone "Yeah, 911? Some guy's out here threatening people."
+  wanted 1
+  objective "Lose the cops"
+  lose_cops
+end
+
+if roll.where == 2
+  objective "Find {skip} at {work}"
+  actor skip random at workspot 0
+  if skip.friends >= 1
+    actor friend1 random at workpal1 200
+  end
+  if skip.friends >= 2
+    actor friend2 random at workpal2 160
+  end
+  reach workspot any 30
+  jump found
+end
+if skip.told == 0
+  objective "Check {work}"
+  reach workspot any 30
+  say teo "Not here either. {hangout}, then."
+  wait_talk
+end
+objective "Find {skip} at {hangout}"
+actor skip random at hangspot 0
+if skip.friends >= 1
+  actor friend1 random at hangpal1 200
+end
+if skip.friends >= 2
+  actor friend2 random at hangpal2 160
+end
+reach hangspot any 30
+
+# --- The catch ---
+label found
+if skip.friends >= 1
+  say friend1 "You lost, man? Turn around."
+  fight friend1
+end
+if skip.friends >= 2
+  fight friend2
+end
 if roll.nerve == 1
   say skip "Oh no. No, no, no."
   flee skip
@@ -55,22 +187,27 @@ end
 catch skip
 if caught.skip == dead
   say augie phone "Dead? I said breathing. Bring me the ID, you get the small cut."
-  cash 600
+  cash skip.dead_fee
   add standing.bail -5
   log "Bounty: brought {skip} in dead"
   wait_talk
   pass
 end
 fail_if actor_dead skip "{skip} died. No fee for a body now."
+say teo "Hands behind your back."
 say skip "These cuffs are too tight."
-objective "Put {skip} in a car"
+escort skip
+objective "Walk {skip} to a car"
 pickup skip any
 objective "Take {skip} to Crook County Jail"
 reach lockup in_car 10 stop
 drop skip any at lockup
 say augie phone "Desk just called. {skip}'s booked. Nice work, kid."
-cash 2400
+cash skip.fee
 add standing.bail 5
+if skip.danger >= 3
+  add standing.bail 3
+end
 log "Bounty: brought {skip} in alive"
 wait_talk
 pass
