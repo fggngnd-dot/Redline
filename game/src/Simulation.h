@@ -726,6 +726,7 @@ private:
     glm::vec3 m_waterFocus{0.0f};
     bool m_waterFocusSet = false;
     float m_hourOfDay = 12.0f;
+    float m_fightHealHour = -1.0f; // the hour fight bodies (cuts, swelling, ribs) last healed to
     std::unique_ptr<construction::ConstructionSystem> m_construction;
     std::vector<construction::ConstructionEvent> m_constructionEvents;
     std::vector<std::pair<uint64_t, float>> m_ruinQuiet; // ruins seen quiet: since when (sim seconds)

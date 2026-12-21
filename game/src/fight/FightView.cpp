@@ -189,6 +189,24 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
         m_hud.shadowedText(upper(FightSystem::groundName(fs.teoGround())), {W * 0.5f, at.y - 12.0f * u}, 26.0f * u, Rgba::white(),
                            redline::TextAlign::Center);
     }
+    // His eyes: one swelling shut or full of blood darkens that side of the screen (until it heals).
+    if (const FightBody* tb = fs.bodyOf(0)) {
+        for (int side = 0; side < 2; ++side) {
+            const float dark = 1.0f - tb->sight(side);
+            if (dark < 0.05f)
+                continue;
+            const bool blood = tb->bleed[side] > 0.0f;
+            for (int i = 0; i < 5; ++i) {
+                const float k = float(i + 1) / 5.0f;
+                const float w = W * 0.32f * k;
+                const Rgba c = blood ? Rgba{0.35f, 0.0f, 0.0f, 0.16f * dark} : Rgba::black(0.18f * dark);
+                if (side == 0)
+                    m_hud.rect({0.0f, 0.0f}, {w, H}, c);
+                else
+                    m_hud.rect({W - w, 0.0f}, {w, H}, c);
+            }
+        }
+    }
     // A choke sinking in (or choked out): the edges close in, then black.
     if (const float b = fs.blackout(); b > 0.01f) {
         for (int i = 0; i < 6; ++i) {

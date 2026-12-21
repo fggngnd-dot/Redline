@@ -2141,6 +2141,15 @@ void Simulation::stepFight(const SimInput& input, bool grab, bool afterPhysics)
     if (afterPhysics) {
         m_fight->afterPhysics(ctx, kStep, ev);
     } else {
+        // Cuts close, eyes open back up, ribs knit: on the game clock (a skip to morning heals a night's worth).
+        if (m_fightHealHour >= 0.0f) {
+            float dh = m_hourOfDay - m_fightHealHour;
+            if (dh < 0.0f)
+                dh += 24.0f;
+            if (dh > 0.0f)
+                m_fight->heal(dh);
+        }
+        m_fightHealHour = m_hourOfDay;
         fight::FightInput in = input.fight;
         in.grab = grab;
         in.grabHeld = input.enterHeld;

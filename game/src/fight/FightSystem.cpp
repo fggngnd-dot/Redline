@@ -823,7 +823,7 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
         me.presses.clear();
     FightBody& body = bodyFor(0);
     if (me.mt < 0.0f && !me.guarding)
-        me.stamina = std::min(std::max(body.gas, 25.0f), me.stamina + dt * 16.0f);
+        me.stamina = std::min(std::max(body.gas, 25.0f), me.stamina + dt * 16.0f * body.breathing());
     if (m_time - m_lastLanded > 2.5f)
         m_streak = 0;
     // Teo's body: balance back when his feet are set, legs that limp, a liver shot that folds him.
@@ -1842,8 +1842,32 @@ bool FightSystem::hitPed(Fighter& a, Pedestrian& v, const MoveInfo& mi, Context&
     const bool leadSide = mi.limb == Limb::LeadHand || mi.limb == Limb::LeadFoot || mi.limb == Limb::LeadKnee || mi.limb == Limb::LeadElbow;
     at.liverSide = (leadSide != southpaw) || ((r & 8u) && (mi.limb == Limb::RearKnee || mi.limb == Limb::LeadKnee));
     at.leg = (r % 10u) < 7u ? 0 : 1; // round kicks mostly find the lead leg
+    at.side = faceSide(a.move, southpaw);
     FightBody& vb = bodyFor(v.id);
     const BlowResult hit = takeBlow(vb, si, force, at, m_time);
+    if (hit.cutOpened || hit.cutReopened || hit.noseBroke || hit.ribsCracked || hit.eyeShut) {
+        // Marks that outlast the fight: blood down the face, a nose pushed sideways, ribs gone.
+        const char* what = hit.noseBroke     ? "Broke their nose"
+                           : hit.cutOpened   ? "Cut them open"
+                           : hit.cutReopened ? "Reopened the cut"
+                           : hit.ribsCracked ? "Cracked ribs"
+                                             : "Swelled their eye shut";
+        if (fromPlayer) {
+            m_lastCombo = what;
+            m_lastComboTime = m_time;
+        }
+        if ((hit.cutOpened || hit.cutReopened || hit.noseBroke) && gore::bloodShown()) {
+            damage::BloodEvent e;
+            e.kind = damage::BloodEvent::Kind::Blunt;
+            e.point = v.bones[Head].position + glm::vec3(0.0f, hit.noseBroke ? -0.04f : 0.05f, 0.0f) - dir * 0.08f;
+            e.direction = dir;
+            e.amount = hit.noseBroke ? 0.35f : 0.25f;
+            e.person = v.id;
+            ctx.peds.addBloodEvent(e);
+        }
+        bark(v.id, hit.noseBroke ? "My NOSE! You broke my nose!" : hit.ribsCracked ? "Agh, my ribs..." : hit.eyeShut ? "I can't see!" : "I'm cut!",
+             m_time);
+    }
     const float impulseScale = std::clamp(force.ratio, 0.4f, 2.5f) * (blocked ? 0.3f : 1.0f);
     const glm::vec3 impulse = dir * (mi.push * impulseScale) + glm::vec3(0.0f, mi.target == Target::Head ? mi.push * 0.15f : 0.0f, 0.0f);
     combat::ImpactEvent ev;
@@ -2052,7 +2076,16 @@ void FightSystem::hitPlayer(Fighter& a, Pedestrian& who, const MoveInfo& mi, Con
     const bool leadSide = mi.limb == Limb::LeadHand || mi.limb == Limb::LeadFoot || mi.limb == Limb::LeadKnee || mi.limb == Limb::LeadElbow;
     at.liverSide = (leadSide != who.stance.southpaw) || ((r & 8u) && (mi.limb == Limb::RearKnee || mi.limb == Limb::LeadKnee));
     at.leg = (r % 10u) < 7u ? 0 : 1;
+    at.side = faceSide(a.move, who.stance.southpaw);
     const BlowResult hit = takeBlow(me, si, force, at, m_time);
+    if (hit.cutOpened || hit.cutReopened || hit.noseBroke || hit.ribsCracked || hit.eyeShut) {
+        m_lastCombo = hit.noseBroke     ? "Your nose is broken"
+                      : hit.cutOpened   ? "Cut over your eye"
+                      : hit.cutReopened ? "The cut's open again"
+                      : hit.ribsCracked ? "Cracked a rib"
+                                        : "Your eye's swollen shut";
+        m_lastComboTime = m_time;
+    }
 
     const StyleInfo& st = styleInfo(a.style);
     const bool kick = mi.limb == Limb::RearFoot || mi.limb == Limb::LeadFoot || mi.limb == Limb::RearKnee || mi.limb == Limb::LeadKnee;
@@ -2342,7 +2375,7 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
     f.counterWindow = std::max(0.0f, f.counterWindow - dt);
     FightBody& body = bodyFor(f.id);
     if (f.mt < 0.0f && !f.guarding)
-        f.stamina = std::min(std::max(body.gas, 25.0f), f.stamina + dt * 10.0f);
+        f.stamina = std::min(std::max(body.gas, 25.0f), f.stamina + dt * 10.0f * body.breathing());
     if (f.checkT >= 0.0f) {
         f.checkT += dt;
         if (f.checkT > 0.55f)
@@ -2564,7 +2597,8 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
             f.think = 0.6f;
             const bool hidden = tf->id == 0 || tf->temper == Temper::Trained;
             const float react = f.skill * 0.75f * styleInfo(f.style).defence * (0.6f + 0.8f * tb.tell) * (hidden ? 0.85f : 1.1f) *
-                                (0.6f + 0.4f * body.balance / 100.0f) * (body.rocked > 0.0f ? 0.3f : 1.0f);
+                                (0.6f + 0.4f * body.balance / 100.0f) * (body.rocked > 0.0f ? 0.3f : 1.0f) *
+                                body.sight(faceSide(tf->move, tf->stance.southpaw)); // (a shut eye doesn't see it coming)
             if (read)
                 ++m_stats.reads;
             if (rnd() < (read ? std::max(react, 0.85f) : react)) {

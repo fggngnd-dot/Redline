@@ -259,6 +259,78 @@ int main()
               "missing a tornado kick costs far more balance than missing a jab", whiffBalanceCost(MoveId::TornadoKick));
     }
 
+    std::printf("Damage that lasts:\n");
+    {
+        auto blow = [](FightBody& b, MoveId m, Target t, int side) {
+            Landing at;
+            at.target = t;
+            at.side = side;
+            StrikeIn in;
+            in.move = m;
+            return takeBlow(b, in, strikeForce(in), at, 0.0f);
+        };
+        FightBody b;
+        const BlowResult e = blow(b, MoveId::Elbow, Target::Head, 1);
+        check(e.cutOpened && b.cut[1] > 0.9f && b.bleed[1] > 0.0f, "an elbow splits the skin over the eye", b.cut[1]);
+        check(b.sight(1) < 0.7f, "and the blood running into it costs sight on that side", b.sight(1));
+        b.recover(70.0f, true);
+        check(b.bleed[1] <= 0.0f && b.cut[1] > 0.5f, "a minute later the bleeding stops; the cut's still there", b.cut[1]);
+        const BlowResult j = blow(b, MoveId::Jab, Target::Head, 1);
+        check(j.cutReopened && b.bleed[1] > 0.0f, "a plain jab on it opens it again", j.cutReopened);
+
+        FightBody h;
+        bool shut = false;
+        for (int i = 0; i < 8 && !shut; ++i) {
+            shut = blow(h, MoveId::LeadHook, Target::Head, 0).eyeShut;
+            h.recover(5.0f, true);
+            h.rocked = 0.0f;
+        }
+        check(shut && h.sight(0) < 0.2f && h.sight(1) > 0.95f, "hooks on one side swell that eye shut (and only that one)", h.sight(0));
+
+        FightBody n;
+        bool broke = false;
+        for (int i = 0; i < 6 && !broke; ++i)
+            broke = blow(n, MoveId::Cross, Target::Head, 0).noseBroke;
+        check(broke && n.breathing() < 0.9f, "straight crosses break the nose: breathing through the mouth", n.breathing());
+        FightBody blocked;
+        {
+            Landing at;
+            at.target = Target::Head;
+            at.blocked = 1.0f;
+            StrikeIn in;
+            in.move = MoveId::Cross;
+            for (int i = 0; i < 6; ++i)
+                takeBlow(blocked, in, strikeForce(in), at, 0.0f);
+        }
+        check(!blocked.noseBroken() && blocked.cut[0] <= 0.0f && blocked.swelling[0] < 0.1f, "the same crosses into a guard mark nothing",
+              blocked.swelling[0]);
+
+        FightBody r;
+        bool cracked = false;
+        float before = 0.0f, after = 0.0f;
+        for (int i = 0; i < 10 && !cracked; ++i) {
+            const float b0 = r.body;
+            cracked = blow(r, MoveId::BodyKick, Target::Body, 0).ribsCracked;
+            before = r.body - b0;
+        }
+        {
+            const float b0 = r.body;
+            blow(r, MoveId::BodyKick, Target::Body, 0);
+            after = r.body - b0;
+        }
+        check(cracked && after > before * 1.3f, "body kicks crack ribs; after that, body shots hurt far more (x)", before > 0.0f ? after / before : 0.0f);
+
+        FightBody all = b;
+        all.swelling[0] = h.swelling[0];
+        all.nose = n.nose;
+        all.ribs = r.ribs;
+        all.heal(30.0f);
+        check(all.cut[1] <= 0.0f && all.sight(0) > 0.95f, "a day and a bit later the cut's closed and the eye's open", all.sight(0));
+        check(all.noseBroken() && all.ribsCracked(), "but the nose and the ribs take weeks", all.ribs);
+        all.heal(24.0f * 40.0f);
+        check(!all.noseBroken() && !all.ribsCracked() && all.breathing() > 0.99f, "six weeks on: healed", all.breathing());
+    }
+
     std::printf("On the island:\n");
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
