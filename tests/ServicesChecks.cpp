@@ -16,6 +16,7 @@
 #include "Simulation.h"
 #include "StreetProps.h"
 #include "World.h"
+#include "services/RadioEditor.h"
 #include "services/RadioScript.h"
 #include "damage/Wounds.h"
 
@@ -226,6 +227,24 @@ int main()
 
     {
         std::printf("The police radio's words:\n");
+        {
+            // The scanner's editor (12-20 playtest: she talked too much, the same lines over and over).
+            radio::RadioEditor ed;
+            auto line = [](const std::string& t, bool urgent = false) { RadioLine l; l.text = t; l.urgent = urgent; return l; };
+            check(radio::gist("Squad 12 advises, shots fired! Thirty-Fifth-ish Street!") == radio::gist("Squad 13 advises, shots fired! Thirty-Fifth-ish Street!"),
+                  "callsigns don't make two lines different", 0);
+            check(ed.admit(line("Squad 12 advises, shots fired! Send everybody!", true), 0.0f), "an urgent line goes out", 0);
+            check(!ed.admit(line("Squad 13 advises, shots fired! Send everybody!", true), 30.0f), "the same urgent words 30 s later don't", 0);
+            check(ed.admit(line("Squad 13 advises, shots fired! Send everybody!", true), 70.0f), "... but can after a minute", 0);
+            int responding = 0;
+            for (int i = 0; i < 6; ++i)
+                responding += ed.admit(line("Squad " + std::to_string(15 + i) + ", responding, code three, from District " + std::to_string(i + 1) + "."),
+                                       100.0f + 7.0f * float(i)) ? 1 : 0;
+            check(responding == 1, "six units responding within 40 s: one line, not six", responding);
+            check(radio::classify(line("Ring units. We have a ten seventy-one, shots fired.")) == radio::LineKind::Call, "a new call is a call", 0);
+            check(ed.admit(line("Ring units. We have a two-eleven, armed robbery, Madcap Street."), 101.0f), "a new call gets out even right after another line", 0);
+            check(ed.dropped() >= 6, "dropped lines are counted", ed.dropped());
+        }
         check(radio::phoneticPlate("7KX") == "seven, King, X-ray", "a partial plate in the phonetic alphabet", 0);
         check(radio::spokenHeight("5'10\"") == "five foot ten", "heights read out in words", 0);
         SuspectDescription d;
