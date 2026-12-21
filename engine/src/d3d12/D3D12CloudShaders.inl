@@ -59,7 +59,7 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
     float anvil = cb * smoothstep(0.8, 0.9, h) * (1.0 - smoothstep(0.95, 1.0, h)) * 0.95;
     float field = max(cov * profile, anvil);
     if (field <= 0.0) return 0.0;
-    float4 s = tCloudShape.SampleLevel(sWrap, float3(q.x, p.y - gTime * 0.9, q.y) / kShapeTile, lod);
+    float4 s = tCloudShape.SampleLevel(sWrap, float3(q.x + gCloudSky.x * 0.35, p.y - gTime * 0.9, q.y + gCloudSky.y * 0.35) / kShapeTile, lod);
     float billow = s.r * 0.3 + s.g * 0.3 + s.b * 0.25 + s.a * 0.15;
     float edge = (1.0 - billow) * 0.9;
     return saturate(remapC(field, edge, edge + 0.25, 0.0, 1.0));
@@ -221,7 +221,13 @@ CloudOut CloudPS(FullscreenOut i)
                 float powder = 1.0 - 0.6 * exp(-sigma * 60.0 - od * 0.5);
                 float3 albedo = lerp(float3(1.0, 1.0, 1.0), float3(0.55, 0.59, 0.66), saturate(w.a * 1.2) * (1.0 - 0.5 * h));
                 float3 amb = lerp(skyLow, skyTop, saturate(h * 1.3)) * lerp(0.3, 1.0, h) * (1.0 - 0.5 * w.a) * 0.5;
-                float3 S = albedo * (sun * lum * powder * 0.9 + amb);
+                // Glory rings and fogbow opposite the sun (seen from above), city glow on the base at night: see GLCloudShaders.inl.
+                float anti = acos(clamp(-cosA, -1.0, 1.0));
+                float3 glory = (0.5 + 0.5 * cos(6.2832 * (anti / 0.075 + float3(0.0, 0.33, 0.67)))) * exp(-anti / 0.09) * 1.2
+                             + float3(1.0, 0.95, 0.9) * exp(-pow((anti - 0.70) / 0.035, 2.0)) * 0.35;
+                glory *= exp(-od * 1.5) * (1.0 - w.a);
+                float3 glow = gCloudGlow.rgb * (1.0 - h) * (1.0 - h);
+                float3 S = albedo * (sun * (lum + glory) * powder * 0.9 + amb + glow);
                 S += float3(0.75, 0.8, 1.0) * gStorm.w * 5.0 * w.a;
                 float stepT = exp(-sigma * dt);
                 L += T * S * (1.0 - stepT);

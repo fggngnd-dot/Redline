@@ -21,6 +21,8 @@ uint32_t CloudSky::texelFor(const WeatherHere& w)
     return packTexel(w.cloudCover, type, base, water);
 }
 
+constexpr float kCityGlow = 0.015f; // tuned by eye on the night skyline shot
+
 void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec3 camera, float halfSize, float dt, float time, float sunAbove,
                       redline::Renderer& renderer, redline::Environment& env)
 {
@@ -34,6 +36,13 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
     m_sky.time = time;
     env.cloudDrift = m_sky.drift;
     env.cloudSun = sunAbove;
+    // Night: the city's street and window light (warm sodium mixed with white LED) bounces off
+    // the cloud base. Snow on the ground bounces far more of it back up: measured overcast
+    // skyglow over a snowy suburb was ~33x the snowless overcast, and warmer (2600 K -> 2300 K;
+    // Jechow & Hoelker 2019). (One level for the whole map for now; per-district glow needs light totals.)
+    const float snowy = std::clamp(env.snow.y / 0.05f, 0.0f, 1.0f);
+    env.cloudCityGlow = glm::mix(glm::vec3(1.0f, 0.62f, 0.36f), glm::vec3(1.0f, 0.55f, 0.28f), snowy)
+                      * kCityGlow * (1.0f + 5.0f * snowy) * std::clamp(env.nightLights, 0.0f, 1.0f);
     // Sky light under the clouds: the coverage over the camera's sky (a few km round),
     // darker for wet storm cloud.
     if (m_map.valid()) {

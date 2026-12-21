@@ -149,6 +149,7 @@ struct FrameConstants {
     glm::vec4 cloudMarch;   // lowest base, highest top, steps, history usable
     glm::vec4 cloudPass;    // x cloud pass ran, y weather map bound
     glm::vec4 cloudEnv;     // the camera's weather as one texel (no map)
+    glm::vec4 cloudGlow;       // the city's light on the cloud base at night
     glm::vec4 cloudShadowInfo; // cloud shadow map: corner, size (0 = none), plane height
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
@@ -1897,7 +1898,7 @@ void D3D12Renderer::writeCloudViews()
 void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& cameraPos, glm::vec4* constants)
 {
     m_cloudsDrawn = volumetricClouds && m_cloudPso && m_cloudShape && m_cloudLight.resource;
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
         constants[i] = glm::vec4(0.0f);
     if (!m_cloudsDrawn)
         return;
@@ -1960,11 +1961,12 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     if (!map.rgba.empty())
         constants[4] = glm::vec4(map.rgba[0], map.rgba[1], map.rgba[2], map.rgba[3]) / 255.0f;
     // The cloud shadow map round the camera, snapped to whole texels (no crawling).
+    constants[5] = glm::vec4(env.cloudCityGlow, 0.0f);
     m_cloudShadowDrawn = m_cloudShadowPso && m_cloudShadow.resource;
     if (m_cloudShadowDrawn) {
         const float texel = kCloudShadowArea / float(kCloudShadowSize);
         const glm::vec2 corner = glm::floor((glm::vec2(cameraPos.x, cameraPos.z) - kCloudShadowArea * 0.5f) / texel) * texel;
-        constants[5] = glm::vec4(corner, kCloudShadowArea, range.x);
+        constants[6] = glm::vec4(corner, kCloudShadowArea, range.x);
     }
 }
 
