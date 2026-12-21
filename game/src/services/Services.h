@@ -243,6 +243,7 @@ struct TrafficStop {
     float speedWhenLit = 0.0f;
     float stillFor = 0.0f;
     float cuffing = 0.0f;       // seconds the officer has been cuffing
+    float cuffTrying = 0.0f;    // seconds an officer has been trying to get to him to cuff him
     glm::vec3 carAt{0.0f};      // where the player's car is (kept when he gets out)
     glm::quat carRot{1.0f, 0.0f, 0.0f, 0.0f};
     int carModel = 0;
