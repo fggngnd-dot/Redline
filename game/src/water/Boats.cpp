@@ -149,7 +149,7 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.helmSeat = {0.0f, 0.42f, -0.55f};
             d.standAtHelm = {0.0f, 0.3f, -0.55f};
             d.standUp = true;
-            d.saddle = {0.0f, 1.25f, -0.6f};  // stood in the tray, knees soft
+            d.saddle = {0.0f, 1.12f, -0.6f};  // stood in the tray, knees bent over the pole
             d.grip = {0.3f, 1.0f, -0.05f};    // the pole's bars
             d.foot = {0.12f, 0.3f, -0.6f};
             d.deckY = 0.3f;

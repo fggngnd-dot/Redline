@@ -1034,7 +1034,7 @@ void Simulation::placeBoatRider(const water::Boat& boat)
     Player::BikeRide ride;
     ride.rotation = rot * lean;
     ride.upright = d.standUp ? 1.0f : 0.0f;
-    ride.crouch = d.standUp ? 0.35f : 0.3f + 0.25f * std::clamp(boat.controls.throttle, 0.0f, 1.0f);
+    ride.crouch = d.standUp ? 0.6f : 0.3f + 0.25f * std::clamp(boat.controls.throttle, 0.0f, 1.0f);
     ride.standing = 0.0f;
     ride.hips = pos + rot * (lean * d.saddle);
     const float bar = 1.6f * boat.steer; // the bars swing further than the nozzle does
