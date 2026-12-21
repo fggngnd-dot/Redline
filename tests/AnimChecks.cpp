@@ -8,6 +8,7 @@
 #include "HumanBody.h"
 #include "Player.h"
 #include "combat/Weapons.h"
+#include "motion/ClimbAboard.h"
 #include "motion/Emotes.h"
 #include "motion/Hands.h"
 #include "motion/Matching.h"
@@ -376,6 +377,40 @@ int main()
         check(glm::dot(face(breath), glm::normalize(across)) > 0.2f, "to the side the body rolls up on", glm::dot(face(breath), glm::normalize(across)));
         check(breath[UpperArmR].position.y > breath[UpperArmL].position.y, "the breathing side's shoulder is up (m)",
               breath[UpperArmR].position.y - breath[UpperArmL].position.y);
+    }
+
+    // --- Climbing aboard a boat: hands stay on the gunwale, feet end on the deck ---
+    {
+        std::printf("Climbing aboard:\n");
+        sandbox::water::BoatGrip g;
+        g.point = {0.0f, 0.9f, 1.2f};  // the rail, 0.9 m over the water (y 0)
+        g.normal = {0.0f, 0.0f, 1.0f}; // outboard toward +z
+        g.standAt = {0.0f, 0.35f, 0.7f};
+        g.freeboard = 0.9f;
+        const glm::mat4 deck(1.0f);
+        float worstHand = 0.0f;
+        for (float t : {0.4f, 0.9f, 1.2f, 1.5f, 1.8f, 2.1f}) {
+            HumanoidPose pose;
+            glm::vec3 feetAt;
+            glm::quat face;
+            sandbox::motion::climbAboardPose(t, g, deck, rig, pose, feetAt, face);
+            std::array<BoneTransform, BoneCount> core;
+            rig.poseToWorld(pose, feetAt, face, core);
+            std::array<BoneTransform, DetailCount> detail;
+            detailTransforms(core, DetailPose{}, defaultDetailRig(), detail);
+            for (int h : {int(HandL), int(HandR)}) {
+                const glm::vec3 p = detail[size_t(h)].position;
+                worstHand = std::max(worstHand, std::abs(p.y - g.point.y) + std::max(0.0f, std::abs(p.z - g.point.z) - 0.1f));
+                if (std::getenv("CLIMB_DEBUG"))
+                    std::printf("    t %.1f hand %d at (%.2f %.2f %.2f)\n", t, h, p.x, p.y, p.z);
+            }
+        }
+        check(worstHand < 0.18f, "hands on the gunwale from the hang to rolling in (worst m off)", worstHand);
+        HumanoidPose pose;
+        glm::vec3 feetAt;
+        glm::quat face;
+        sandbox::motion::climbAboardPose(sandbox::motion::kClimbAboardTime, g, deck, rig, pose, feetAt, face);
+        check(glm::length(feetAt - g.standAt) < 0.05f, "standing on the deck at the end (m off)", glm::length(feetAt - g.standAt));
     }
 
     // --- Selfie gestures in the shot ---
