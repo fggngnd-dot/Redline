@@ -5,6 +5,7 @@
 #include "Decals.h"
 #include "destruction/BlastMarks.h"
 #include "props/Fences.h"
+#include "props/Billboards.h"
 
 namespace sandbox {
 
@@ -66,6 +67,7 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.snowTracks = lib.add(weather::snowTrackAtlas());
     s.blastMarks = lib.add(destruction::blastMarksAtlas());
     s.chainLink = lib.add(props::chainLinkSheet());
+    s.billboardAds = lib.add(props::billboardAdSheet());
     {
         // Weathering masks (look step 10), kept in the repository rather than
         // downloaded: R rain streaks, G stains, B grit. Only the ARM slot is read.

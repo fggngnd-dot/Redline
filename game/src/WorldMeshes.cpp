@@ -30,6 +30,7 @@
 #include "props/Fences.h"
 #include "props/LoadingBays.h"
 #include "props/Farms.h"
+#include "props/Billboards.h"
 
 #include <algorithm>
 #include <array>
@@ -1412,6 +1413,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
                   glm::vec3(1.0f), Material::Plain);
         mb.texture = -1;
         farRoofAndCornices(mb, m, f.tint, false, lot.seed);
+        RoofBillboard board;
+        if (roofBillboardFor(block, lot, baseY, board))
+            props::billboard(mb, board, true, false); // the ads read from blocks away
         return;
     }
 
@@ -1514,6 +1518,11 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
         }
     }
     rooftop(mb, m, f, lot.seed, roofAccess);
+    {
+        RoofBillboard board;
+        if (roofBillboardFor(block, lot, baseY, board))
+            props::billboard(mb, board, false, g_buildingCollision);
+    }
     if (lot.shop != ShopKind::None) {
         // The slab over the shop: the upper walls start there.
         shopShell(mb, lot, baseY, f.wall, f.tint);
@@ -1968,6 +1977,63 @@ HouseShape houseShape(const Lot& lot)
     return s;
 }
 
+bool roofBillboardFor(const BlockPlan& block, const Lot& lot, float baseY, RoofBillboard& out)
+{
+    if (lot.house || lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || isYardLot(block, lot) || block.lots.empty())
+        return false;
+    Random rng(hashOf(lot.seed, 131));
+    if (!rng.chance(0.08f))
+        return false;
+    const Massing m = massingFor(lot, baseY, block.density);
+    if (m.glass || m.floors < 2 || m.floors > 6)
+        return false;
+    // Facing the street: the lot's front if it's on one, else its first street side.
+    const float sw = 4.5f;
+    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f, lot.z1 > block.z1 - sw - 0.5f, lot.x0 < block.x0 + sw + 0.5f,
+                            lot.x1 > block.x1 - sw - 0.5f};
+    int side = street[lot.facing] ? int(lot.facing) : -1;
+    for (int i = 0; i < 4 && side < 0; ++i)
+        if (street[i]) side = i;
+    if (side < 0)
+        return false;
+    const glm::vec2 lo = m.roofMin, hi = m.roofMax;
+    glm::vec2 n, t, edge;
+    float length;
+    switch (side) {
+    case 0: n = {0, -1}, t = {1, 0}, edge = {(lo.x + hi.x) * 0.5f, lo.y}, length = hi.x - lo.x; break;
+    case 1: n = {0, 1}, t = {-1, 0}, edge = {(lo.x + hi.x) * 0.5f, hi.y}, length = hi.x - lo.x; break;
+    case 2: n = {-1, 0}, t = {0, -1}, edge = {lo.x, (lo.y + hi.y) * 0.5f}, length = hi.y - lo.y; break;
+    default: n = {1, 0}, t = {0, 1}, edge = {hi.x, (lo.y + hi.y) * 0.5f}, length = hi.y - lo.y; break;
+    }
+    if (length < 16.0f || glm::dot(hi - lo, glm::abs(n)) < 8.0f)
+        return false;
+    const glm::vec2 c = edge - n * 2.2f;
+    // Its footprint (face, catwalk and the braces behind), clear of what's on the roof already.
+    const glm::vec2 a = c - t * 7.6f - n * 2.4f, b = c + t * 7.6f + n * 1.2f;
+    const glm::vec2 fmin = glm::min(a, b), fmax = glm::max(a, b);
+    auto hits = [&](glm::vec2 q0, glm::vec2 q1) { return fmin.x < q1.x && q0.x < fmax.x && fmin.y < q1.y && q0.y < fmax.y; };
+    const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
+    const bool roofDoor = info.access == buildings::Access::RoofOnly;
+    const RoofPlan plan = roofPlan(m, lot.seed, roofDoor);
+    if (plan.housing && hits(plan.housingMin - glm::vec2(1.0f), plan.housingMax + glm::vec2(1.0f)))
+        return false;
+    if (plan.tower && hits(plan.towerAt - glm::vec2(2.4f), plan.towerAt + glm::vec2(2.4f)))
+        return false;
+    if (plan.mast && hits((lo + hi) * 0.5f - glm::vec2(1.0f), (lo + hi) * 0.5f + glm::vec2(1.0f)))
+        return false;
+    const int li = int(&lot - block.lots.data());
+    for (const buildings::NeonSpot& ns : buildings::neonSpots(block))
+        if (ns.lot == li && ns.mount == buildings::NeonMount::Rooftop)
+            return false; // the roof already has its sign
+    out.base = {c.x, m.roofY, c.y};
+    out.along = t;
+    out.out = n;
+    out.ad = int(rng.next() % 12);
+    out.lift = rng.range(2.2f, 3.2f);
+    out.seed = hashOf(lot.seed, 132);
+    return true;
+}
+
 void roofTops(const BlockPlan& block, float baseY, std::vector<RoofTop>& out)
 {
     out.clear();
@@ -2011,6 +2077,12 @@ void roofTops(const BlockPlan& block, float baseY, std::vector<RoofTop>& out)
         if (!neonRead) {
             neon = buildings::neonSpots(block);
             neonRead = true;
+        }
+        RoofBillboard board;
+        if (roofBillboardFor(block, lot, baseY, board)) {
+            const glm::vec2 c{board.base.x, board.base.z};
+            const glm::vec2 a = c - board.along * 8.0f - board.out * 2.8f, b = c + board.along * 8.0f + board.out * 1.6f;
+            r.taken.push_back({std::min(a.x, b.x), std::min(a.y, b.y), std::max(a.x, b.x), std::max(a.y, b.y)});
         }
         for (const buildings::NeonSpot& n : neon)
             if (n.lot == int(li) && n.mount == buildings::NeonMount::Rooftop) {

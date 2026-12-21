@@ -13,3 +13,4 @@ back-lot-carts | Garbage and recycling carts by a back door between cedar yard f
 corner-store | A corner store in Edgemere: drink and snack machines, the ice chest, a chalk board by the door (Blender-built shopfront kit) | --hour 11 --player-at 745 -3576 0 --camera 727 1.9 -3582 160 -6
 chain-link-yard | Chain-link yard fences in Ashgrove: a see-through wire mesh cut from a procedural texture, posts and top rail per section | --hour 15 --player-at -335 1666 0 --camera -333 1.6 1668 40 -6
 loading-bay | A warehouse loading bay by the river: a wrapped load and a wire stillage waiting by the door (Blender-built industry kit) | --hour 10 --player-at -812 1020 0 --camera -812.5 1.8 1026.5 -152 -8
+rooftop-billboard | A rooftop billboard for Dozeall, a sleep aid we made up: the ads are painted in code with single-stroke lettering | --hour 13 --player-at 903 -3610 0 --camera 899 2.2 -3592 172 22

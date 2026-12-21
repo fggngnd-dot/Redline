@@ -216,3 +216,4 @@ props/yard-fences.jpg | eb5b94aafc8ea8d6fe710246e2e83ea6304daa4a384aed79684378d9
 props/chain-link-yard.jpg | 83ed05008faf7d7f153996179b6c56a4b85bb76a13d565c37328083a7dc21e1a | Redline engine screenshot (software GL), added 2026-12-21
 props/loading-bay.jpg | ce76e2a83fc6e5da09f49aa1937e3d19601b1c0ac4dca9072f321304474c5054 | Redline engine screenshot (software GL), added 2026-12-21
 props/farmstead.jpg | f48ec026f5943e5232a224d57d5f7bae42b259a6a92c60cc26abf6efe0cd4ab9 | Redline engine screenshot (software GL), added 2026-12-21
+props/rooftop-billboard.jpg | 2b17237b1d5a3743f3831d0d21c95a3c807903ebed48e267e36349605dc2fb8a | Redline engine screenshot (software GL), added 2026-12-21

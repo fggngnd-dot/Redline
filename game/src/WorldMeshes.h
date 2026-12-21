@@ -65,6 +65,19 @@ struct RoofTop {
 };
 void roofTops(const BlockPlan& block, float baseY, std::vector<RoofTop>& out);
 
+// A billboard on a low building's roof (prop kit PK10), facing the street:
+// a 14.6 x 4.3 m bulletin face standing `lift` metres over the roof on two
+// posts, `along` the street edge, `out` toward the street. props/Billboards
+// builds it; roofTops() counts it as taken, so the rooftop kit keeps clear.
+struct RoofBillboard {
+    glm::vec3 base{0.0f};  // the roof, under the face's middle
+    glm::vec2 along{1.0f, 0.0f}, out{0.0f, -1.0f};
+    float width = 14.6f, height = 4.3f, lift = 2.6f;
+    int ad = 0;            // which ad (props::kBillboardAds)
+    uint64_t seed = 0;
+};
+bool roofBillboardFor(const BlockPlan& block, const Lot& lot, float baseY, RoofBillboard& out);
+
 // A suburban house's walls and roof as house() builds them (same random draws):
 // the walls' footprint, the eaves' height above the lot's base, the ridge's
 // rise and direction, the roof's overhang. For decorations (holiday lights

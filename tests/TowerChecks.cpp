@@ -996,6 +996,63 @@ int main()
         check(stable == blocks, "every bay is the same every time", blocks - stable);
     }
 
+    // ---- Billboards (prop kit PK10) ---------------------------------------------------
+    std::printf("Billboards:\n");
+    {
+        using namespace sandbox::props;
+        int boards = 0, onRoof = 0, clearOfRoofProps = 0, stable = 0, shown = 0;
+        int ads[12] = {};
+        const int n = w.blocksPerSide();
+        const float k = w.settings().kerbHeight;
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                const BlockPlan& b = w.planBlock(bx, bz);
+                if (b.kind != BlockKind::Urban)
+                    continue;
+                std::vector<PlacedProp> roofProps;
+                bool read = false;
+                for (const Lot& lot : b.lots) {
+                    sandbox::RoofBillboard bb, again;
+                    if (!sandbox::roofBillboardFor(b, lot, k, bb))
+                        continue;
+                    ++boards;
+                    ++ads[bb.ad % 12];
+                    stable += sandbox::roofBillboardFor(b, lot, k, again) && again.base == bb.base && again.ad == bb.ad ? 1 : 0;
+                    if (std::getenv("REDLINE_BILLBOARD_EXAMPLES") && shown++ < 8)
+                        std::printf("    ad %d at %.1f %.1f %.1f facing %.0f %.0f\n", bb.ad, bb.base.x, bb.base.y, bb.base.z, bb.out.x, bb.out.y);
+                    // Its posts stand on the lot (the face may hang a little over the parapet line, not the street).
+                    const glm::vec2 c{bb.base.x, bb.base.z};
+                    bool on = true;
+                    for (const float s : {-4.6f, 4.6f}) {
+                        const glm::vec2 post = c + bb.along * s - bb.out * 0.7f;
+                        on = on && post.x > lot.x0 && post.x < lot.x1 && post.y > lot.z0 && post.y < lot.z1;
+                    }
+                    onRoof += on ? 1 : 0;
+                    if (!read) {
+                        roofPropsForBlock(w, bx, bz, roofProps);
+                        read = true;
+                    }
+                    bool clearR = true;
+                    for (const PlacedProp& p : roofProps) {
+                        const glm::vec2 q = glm::vec2(p.position.x, p.position.z) - c;
+                        const float along = std::abs(glm::dot(q, bb.along)), out = glm::dot(q, bb.out);
+                        if (along < 7.3f && out > -2.6f && out < 1.0f && std::abs(p.position.y - bb.base.y) < 2.0f)
+                            clearR = false;
+                    }
+                    clearOfRoofProps += clearR ? 1 : 0;
+                }
+            }
+        int kinds = 0;
+        for (int a : ads)
+            kinds += a > 0 ? 1 : 0;
+        std::printf("    %d billboards, %d different ads\n", boards, kinds);
+        check(boards > 150, "billboards over the low buildings", boards);
+        check(kinds == 12, "every ad gets a board somewhere", kinds);
+        check(onRoof == boards, "every one stands on its own roof", boards - onRoof);
+        check(clearOfRoofProps == boards, "the roof kit keeps clear of them", boards - clearOfRoofProps);
+        check(stable == boards, "the same boards every time", boards - stable);
+    }
+
     // ---- Farmsteads (prop kit PK9) -------------------------------------------------------
     std::printf("Farms:\n");
     {
