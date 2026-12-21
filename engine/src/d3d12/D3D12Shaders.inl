@@ -911,6 +911,7 @@ struct LitVSOut
 {
     float4 svPos : SV_Position;
     float3 rel : RELPOS;
+    float3 local : LOCALPOS; // the vertex in its mesh's own frame (a car's dirt and rust stay put as it drives)
     float3 nrm : NORMAL;
     float3 albedo : COLOR;
     float2 uv : TEXCOORD0;
@@ -934,6 +935,7 @@ LitVSOut LitVS(VSIn i)
     skinVertex(i);
     o.noSnow = 1.0; // people (skinned) don't wear the ground's snow
 #endif
+    o.local = i.pos.xyz;
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm.xyz);
     o.ownWet = i.nrm.w;
@@ -2347,16 +2349,59 @@ LitOut LitPS(LitVSOut i)
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
-        // Road grime (see the GL twin): uv.y where it collects, draw flags bits 13-15 how dirty.
-        float dirtLevel = (float)(((uint)(max(drawParams.w, 0.0) + 0.5) >> 13) & 7u) / 7.0;
+        // Road grime, mud wash and wear (see the GL twin): uv.y where grime collects, draw flags
+        // bits 13-15 how dirty, bits 22-23 how worn; all in the car's own frame.
+        uint carBits = (uint)(max(drawParams.w, 0.0) + 0.5);
+        float dirtLevel = (float)((carBits >> 13) & 7u) / 7.0;
+        float wear = (float)((carBits >> 22) & 3u) / 3.0;
+        float3 Lp = i.local;
+        float mask = saturate(i.uv.y);
+        float n = valueNoise3(Lp * 5.0) * 0.6 + valueNoise3(Lp * 29.0) * 0.4;
+        if (wear > 0.0) {
+            float up = smoothstep(0.35, 0.95, N.y);
+            float lum = dot(albedo, float3(0.299, 0.587, 0.114));
+            float sunFade = up * wear * (0.75 + 0.25 * n);
+            albedo = lerp(albedo, lum * 1.1 + 0.035, sunFade * 0.5);
+            roughness = lerp(roughness, 0.42, sunFade * 0.7);
+            mirror *= 1.0 - sunFade * 0.6;
+            float peel = smoothstep(0.6, 0.66, valueNoise3(Lp * 2.7) * 0.7 + valueNoise3(Lp * 19.0) * 0.3) * up * smoothstep(0.5, 1.0, wear);
+            albedo = lerp(albedo, albedo * 0.72 + 0.02, peel);
+            roughness = lerp(roughness, 0.78, peel);
+            mirror *= 1.0 - peel;
+            flake *= 1.0 - peel;
+            float chip = step(1.0 - 0.02 * wear * (0.3 + mask), hash13(floor(Lp * 260.0)));
+            albedo = lerp(albedo, float3(0.32, 0.32, 0.3), chip);
+            roughness = lerp(roughness, 0.6, chip);
+            float rn = valueNoise3(Lp * 7.0) * 0.6 + valueNoise3(Lp * 33.0) * 0.4;
+            float r = mask * 0.85 + rn * 0.45 + (valueNoise3(Lp * 95.0) - 0.5) * 0.12 - (1.0 - wear) * 0.9 - 0.1; // ragged edges
+            float rust = smoothstep(0.66, 0.72, r);
+            float bubble = smoothstep(0.58, 0.66, r) - rust;
+            float run = smoothstep(0.62, 0.85, valueNoise(float2((Lp.x + Lp.z) * 60.0, Lp.y * 2.0))) * smoothstep(0.45, 0.6, r) * (1.0 - rust);
+            albedo *= 1.0 - bubble * 0.25;
+            albedo = lerp(albedo, float3(0.3, 0.13, 0.055), run * 0.5);
+            albedo = lerp(albedo, lerp(float3(0.2, 0.085, 0.035), float3(0.075, 0.035, 0.02), smoothstep(0.3, 0.8, rn + hash13(floor(Lp * 180.0)) * 0.25)), rust);
+            roughness = lerp(roughness, 0.92, max(rust, run * 0.5));
+            metal *= 1.0 - rust;
+            mirror *= 1.0 - max(rust, bubble * 0.5);
+            flake *= 1.0 - rust;
+        }
         if (dirtLevel > 0.0 && i.uv.y > 0.0) {
-            float n = valueNoise3(P * 5.0) * 0.6 + valueNoise3(P * 29.0) * 0.4; // dried splashes, blotchy
-            float dirt = smoothstep(0.25, 0.85, saturate(i.uv.y) * dirtLevel * (0.55 + 0.9 * n));
-            albedo = lerp(albedo, float3(0.2, 0.175, 0.14) * (0.8 + 0.4 * n), dirt * 0.9);
-            roughness = lerp(roughness, 0.82, dirt);
-            metal *= 1.0 - dirt;
-            mirror *= 1.0 - dirt;
-            flake *= 1.0 - dirt;
+            float mud = saturate((dirtLevel - 0.5) / 0.5);
+            float dirt = smoothstep(0.25, 0.85, mask * dirtLevel * (0.55 + 0.9 * n));
+            float streak = valueNoise(float2((Lp.x + Lp.z) * 42.0, Lp.y * 1.4)) * 0.75 + valueNoise(float2((Lp.x + Lp.z) * 150.0, Lp.y * 4.0)) * 0.25;
+            float col = valueNoise(float2((Lp.x + Lp.z) * 9.0, 3.7));
+            // clustered where the spray hit, each run stopping at its own length
+            float drip = smoothstep(0.62, 0.82, streak) * smoothstep(0.4, 0.65, valueNoise(float2((Lp.x + Lp.z) * 3.0, 1.3)))
+                       * smoothstep(0.45 + 0.6 * col, 0.25 + 0.3 * col, Lp.y) * mud;
+            float film = mud * (0.1 + 0.16 * n) * (0.45 + 0.55 * smoothstep(1.3, 0.35, Lp.y)); // dust, heavier low down
+            dirt = max(dirt, drip * 0.85);
+            float3 dirtCol = lerp(float3(0.42, 0.36, 0.27), float3(0.2, 0.175, 0.14), smoothstep(0.75, 0.2, Lp.y) * (0.5 + 0.5 * dirtLevel));
+            float cover = max(dirt * 0.9, film);
+            albedo = lerp(albedo, dirtCol * (0.8 + 0.4 * n), cover);
+            roughness = lerp(roughness, 0.82, max(dirt, film * 1.5));
+            metal *= 1.0 - cover;
+            mirror *= 1.0 - max(dirt, film * 1.6);
+            flake *= 1.0 - cover;
         }
         paintFlake = flake;
         textured = false;
@@ -2372,6 +2417,22 @@ LitOut LitPS(LitVSOut i)
         metal = 1.0;
         roughness = i.uv.x > 0.0 ? i.uv.x : 0.25;
         textured = false;
+        // A worn car's chrome and alloys (see the GL twin).
+        uint carBits = (uint)(max(drawParams.w, 0.0) + 0.5);
+        float wear = (float)((carBits >> 22) & 3u) / 3.0;
+        float grime = (float)((carBits >> 13) & 7u) / 7.0;
+        if (wear > 0.0 || grime > 0.0) {
+            float n = valueNoise3(i.local * 9.0);
+            float pit = step(1.0 - 0.05 * wear, hash13(floor(i.local * 420.0)));
+            roughness = lerp(roughness, 0.5, wear * (0.35 + 0.4 * n) + grime * 0.3);
+            albedo *= 1.0 - pit * 0.6;
+            float spot = smoothstep(0.7, 0.8, n * 0.8 + wear * 0.35) * wear;
+            albedo = lerp(albedo, float3(0.3, 0.14, 0.06), spot);
+            metal *= 1.0 - spot;
+            float dust = grime * 0.55 * (0.6 + 0.4 * n);
+            albedo = lerp(albedo, float3(0.16, 0.13, 0.1), dust);
+            metal *= 1.0 - dust * 0.6;
+        }
     } else if (i.mat == MAT_CARGLASS) {
         albedo = float3(0.012, 0.014, 0.016);
         roughness = 0.03;
@@ -2410,6 +2471,20 @@ LitOut LitPS(LitVSOut i)
             roughness = 0.05;
         }
         textured = false;
+    }
+    // A car's tyres and black plastic trim (draw bits 13-15 = how dirty): dried mud caked on the
+    // sidewalls and the lower edges, lighter and duller than the rubber under it.
+    {
+        int cb = int(max(drawParams.w, 0.0) + 0.5);
+        float cg = float((cb >> 13) & 7) / 7.0;
+        if (i.mat == MAT_PLAIN && cg > 0.0 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) {
+            float mn = valueNoise3(i.local * 11.0) * 0.6 + valueNoise3(i.local * 47.0) * 0.4;
+            float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
+            albedo = lerp(albedo, float3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);
+            albedo = lerp(albedo, float3(0.1, 0.09, 0.075), cg * 0.35); // a grey dust film
+            roughness = lerp(roughness, 0.95, max(caked, cg * 0.5));
+            mirror *= 1.0 - cg;
+        }
     }
     // Weathering on the rest of the outside world: walls of plain and
     // concrete buildings (world-mapped textures only: not models), and pavement.

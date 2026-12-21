@@ -740,6 +740,7 @@ uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
 
 out vec3 vWorldPos;
+out vec3 vLocalPos; // the vertex in its mesh's own frame (a car's dirt and rust stay put as it drives)
 out vec3 vNormal;
 out vec3 vAlbedo;
 out vec3 vRawColor;
@@ -856,6 +857,7 @@ void main()
     }
     vDrawParams = aInstParams;
     vWorldPos = worldPos;
+    vLocalPos = position;
     vNormal = normal;
     vAlbedo = pow(aColor, vec3(2.2)); // sRGB -> linear
     vRawColor = aColor;
@@ -876,6 +878,7 @@ void main()
 constexpr const char* kLitFragment = R"GLSL(
 in float vClipW;
 in vec3 vWorldPos;
+in vec3 vLocalPos;
 in vec3 vNormal;
 in vec3 vAlbedo;
 in vec3 vRawColor;
@@ -2224,16 +2227,66 @@ void main()
         mirror = 0.45; // a deep clear coat
         // Road grime: where it collects on this body (vUV.y, CarModels addGrime: low down, behind
         // the wheels, in the creases) times how dirty the car is (draw flags bits 13-15), broken
-        // up like splashes dried on; it dulls the clear coat and hides the flake.
-        float dirtLevel = float((int(max(vDrawParams.w, 0.0) + 0.5) >> 13) & 7) / 7.0;
+        // up like splashes dried on; it dulls the clear coat and hides the flake. Past ~4 of 7 a
+        // mud wash: a dust film over everything and drips running down the doors from the sills.
+        // Wear (bits 22-23): the sun fades the tops, stone chips, the clear coat peels, rust
+        // blooms at the arches and sills. All in the car's own frame, so it rides with the car.
+        int carBits = int(max(vDrawParams.w, 0.0) + 0.5);
+        float dirtLevel = float((carBits >> 13) & 7) / 7.0;
+        float wear = float((carBits >> 22) & 3) / 3.0;
+        vec3 Lp = vLocalPos;
+        float mask = clamp(vUV.y, 0.0, 1.0);
+        float n = valueNoise3(Lp * 5.0) * 0.6 + valueNoise3(Lp * 29.0) * 0.4; // dried splashes, blotchy
+        if (wear > 0.0) {
+            float up = smoothstep(0.35, 0.95, N.y);
+            float lum = dot(albedo, vec3(0.299, 0.587, 0.114));
+            float sunFade = up * wear * (0.75 + 0.25 * n);
+            albedo = mix(albedo, vec3(lum) * 1.1 + 0.035, sunFade * 0.5); // chalky, washed out
+            roughness = mix(roughness, 0.42, sunFade * 0.7);
+            mirror *= 1.0 - sunFade * 0.6;
+            // Clear coat failing in patches on the roof and bonnet (the oldest cars).
+            float peel = smoothstep(0.6, 0.66, valueNoise3(Lp * 2.7) * 0.7 + valueNoise3(Lp * 19.0) * 0.3) * up * smoothstep(0.5, 1.0, wear);
+            albedo = mix(albedo, albedo * 0.72 + 0.02, peel);
+            roughness = mix(roughness, 0.78, peel);
+            mirror *= 1.0 - peel;
+            flake *= 1.0 - peel;
+            // Stone chips: specks of grey primer where the road throws grit.
+            float chip = step(1.0 - 0.02 * wear * (0.3 + mask), hash13(floor(Lp * 260.0)));
+            albedo = mix(albedo, vec3(0.32, 0.32, 0.3), chip);
+            roughness = mix(roughness, 0.6, chip);
+            // Rust: where water sits (low, the arches, the creases), blooming out from the seams,
+            // a dark ring of bubbled paint round it and rust-brown runs below.
+            float rn = valueNoise3(Lp * 7.0) * 0.6 + valueNoise3(Lp * 33.0) * 0.4;
+            float r = mask * 0.85 + rn * 0.45 + (valueNoise3(Lp * 95.0) - 0.5) * 0.12 - (1.0 - wear) * 0.9 - 0.1; // ragged edges
+            float rust = smoothstep(0.66, 0.72, r);
+            float bubble = smoothstep(0.58, 0.66, r) - rust;
+            float run = smoothstep(0.62, 0.85, valueNoise(vec2((Lp.x + Lp.z) * 60.0, Lp.y * 2.0))) * smoothstep(0.45, 0.6, r) * (1.0 - rust);
+            albedo *= 1.0 - bubble * 0.25;
+            albedo = mix(albedo, vec3(0.3, 0.13, 0.055), run * 0.5);
+            albedo = mix(albedo, mix(vec3(0.2, 0.085, 0.035), vec3(0.075, 0.035, 0.02), smoothstep(0.3, 0.8, rn + hash13(floor(Lp * 180.0)) * 0.25)), rust);
+            roughness = mix(roughness, 0.92, max(rust, run * 0.5));
+            metal *= 1.0 - rust;
+            mirror *= 1.0 - max(rust, bubble * 0.5);
+            flake *= 1.0 - rust;
+        }
         if (dirtLevel > 0.0 && vUV.y > 0.0) {
-            float n = valueNoise3(P * 5.0) * 0.6 + valueNoise3(P * 29.0) * 0.4; // dried splashes, blotchy
-            float dirt = smoothstep(0.25, 0.85, clamp(vUV.y, 0.0, 1.0) * dirtLevel * (0.55 + 0.9 * n));
-            albedo = mix(albedo, vec3(0.2, 0.175, 0.14) * (0.8 + 0.4 * n), dirt * 0.9);
-            roughness = mix(roughness, 0.82, dirt);
-            metal *= 1.0 - dirt;
-            mirror *= 1.0 - dirt;
-            flake *= 1.0 - dirt;
+            float mud = clamp((dirtLevel - 0.5) / 0.5, 0.0, 1.0);
+            float dirt = smoothstep(0.25, 0.85, mask * dirtLevel * (0.55 + 0.9 * n));
+            // Drips: the wash running down from the belt line, thin and broken.
+            float streak = valueNoise(vec2((Lp.x + Lp.z) * 42.0, Lp.y * 1.4)) * 0.75 + valueNoise(vec2((Lp.x + Lp.z) * 150.0, Lp.y * 4.0)) * 0.25;
+            float col = valueNoise(vec2((Lp.x + Lp.z) * 9.0, 3.7));
+            // clustered where the spray hit, each run stopping at its own length
+            float drip = smoothstep(0.62, 0.82, streak) * smoothstep(0.4, 0.65, valueNoise(vec2((Lp.x + Lp.z) * 3.0, 1.3)))
+                       * smoothstep(0.45 + 0.6 * col, 0.25 + 0.3 * col, Lp.y) * mud;
+            float film = mud * (0.1 + 0.16 * n) * (0.45 + 0.55 * smoothstep(1.3, 0.35, Lp.y)); // dust, heavier low down
+            dirt = max(dirt, drip * 0.85);
+            vec3 dirtCol = mix(vec3(0.42, 0.36, 0.27), vec3(0.2, 0.175, 0.14), smoothstep(0.75, 0.2, Lp.y) * (0.5 + 0.5 * dirtLevel));
+            float cover = max(dirt * 0.9, film);
+            albedo = mix(albedo, dirtCol * (0.8 + 0.4 * n), cover);
+            roughness = mix(roughness, 0.82, max(dirt, film * 1.5));
+            metal *= 1.0 - cover;
+            mirror *= 1.0 - max(dirt, film * 1.6);
+            flake *= 1.0 - cover;
         }
         paintFlake = flake;
         textured = false;
@@ -2249,6 +2302,23 @@ void main()
         metal = 1.0;
         roughness = vUV.x > 0.0 ? vUV.x : 0.25;
         textured = false;
+        // A worn car's chrome and alloys (draw bits 22-23): pitted, hazed, spotted with rust; its
+        // wheels the brake dust and mud of the car (bits 13-15).
+        int carBits = int(max(vDrawParams.w, 0.0) + 0.5);
+        float wear = float((carBits >> 22) & 3) / 3.0;
+        float grime = float((carBits >> 13) & 7) / 7.0;
+        if (wear > 0.0 || grime > 0.0) {
+            float n = valueNoise3(vLocalPos * 9.0);
+            float pit = step(1.0 - 0.05 * wear, hash13(floor(vLocalPos * 420.0)));
+            roughness = mix(roughness, 0.5, wear * (0.35 + 0.4 * n) + grime * 0.3);
+            albedo *= 1.0 - pit * 0.6;
+            float spot = smoothstep(0.7, 0.8, n * 0.8 + wear * 0.35) * wear;
+            albedo = mix(albedo, vec3(0.3, 0.14, 0.06), spot);
+            metal *= 1.0 - spot;
+            float dust = grime * 0.55 * (0.6 + 0.4 * n);
+            albedo = mix(albedo, vec3(0.16, 0.13, 0.1), dust);
+            metal *= 1.0 - dust * 0.6;
+        }
     } else if (vMaterial == MAT_CARGLASS) {
         albedo = vec3(0.012, 0.014, 0.016);
         roughness = 0.03;
@@ -2291,6 +2361,20 @@ void main()
             emissive = vAlbedo * ((bits & 4096) != 0 ? 2.2 : 0.0);
         }
         textured = false;
+    }
+    // A car's tyres and black plastic trim (draw bits 13-15 = how dirty): dried mud caked on the
+    // sidewalls and the lower edges, lighter and duller than the rubber under it.
+    {
+        int cb = int(max(vDrawParams.w, 0.0) + 0.5);
+        float cg = float((cb >> 13) & 7) / 7.0;
+        if (vMaterial == MAT_PLAIN && cg > 0.0 && dot(albedo, vec3(0.333)) < 0.06) {
+            float mn = valueNoise3(vLocalPos * 11.0) * 0.6 + valueNoise3(vLocalPos * 47.0) * 0.4;
+            float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
+            albedo = mix(albedo, vec3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);
+            albedo = mix(albedo, vec3(0.1, 0.09, 0.075), cg * 0.35); // a grey dust film
+            roughness = mix(roughness, 0.95, max(caked, cg * 0.5));
+            mirror *= 1.0 - cg;
+        }
     }
     // Weathering on the rest of the outside world: walls of plain and
     // concrete buildings (world-mapped textures only: not models), and pavement.

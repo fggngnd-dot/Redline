@@ -327,6 +327,18 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
         h ^= h >> 13;
         const float u = float(h & 0xffffu) / 65535.0f;
         car->dirt = u < 0.15f ? 0.0f : std::min(1.0f, 0.12f + 0.75f * u * u);
+        // How old and worn: the city's cars are a mix (US cars average ~12 years on the road), a fleet is
+        // kept up, and nobody lets a supercar rust.
+        h ^= h >> 7;
+        h *= 3266489917u;
+        h ^= h >> 16;
+        const float v = float(h & 0xffffu) / 65535.0f;
+        const CarDesign& d = carCatalogue()[size_t(model)];
+        car->age = v < 0.3f ? 0 : v < 0.65f ? 1 : v < 0.88f ? 2 : 3;
+        if (d.scissorDoors)
+            car->age = 0;
+        else if (d.livery != Livery::None)
+            car->age = std::min(car->age, 1);
     }
     car->slot = slot;
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
