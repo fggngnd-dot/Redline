@@ -22,6 +22,13 @@ enum class PlaceId : int8_t {
     MillAveTwoFlat, // Mill Ave Two-Flat, 2nd floor, Kowal Park: starter apartment (1 car)
     LorranceBungalow, // Lorrance Ave Bungalow, Kowal Park: brick bungalow, 2-car garage on the drive
     PoliceHQ,       // Shy Town P.D. 1st District, The Ring: the station, and the city's 911 dispatch room
+    PackersTavern,  // Packers Tavern, Stockyards: a corner tap with a pool table and a dart board (gigs J7)
+    KessickYard,    // Kessick Yard Beer Garden, Stockyards: an open-air garden with bags lanes (gigs J8)
+    SweetSpot,      // Sweet Spot Batting Cages, Gold Shore: five cages, 40 to 75 mph (gigs J8)
+    BogeyBay,       // Bogey Bay Mini Golf, Gold Shore: nine holes of lakefront adventure golf (gigs J8)
+    CheckPoint,     // Check Point Chess Pavilion, Gold Shore: stone chess tables by the lake and their hustlers (gigs J8)
+    LeadFoot,       // Lead Foot Raceway, Stockyards: an outdoor rental kart track filling a whole block (gigs J8)
+    Grindhouse,     // Grindhouse Skate Plaza, Wicker Row: a concrete street plaza and Wheel Bite's rental window (gigs J8)
     Count
 };
 constexpr int kPlaceCount = int(PlaceId::Count);

@@ -1,0 +1,73 @@
+# Gig job: a stacked DoorDosh order (Teo's phone > DoorDosh, or pause menu > JOBS).
+#
+# Like the real app's "add-on" orders: two pick-ups, two drop-offs, one
+# offer. The first order goes cold while Teo waits at the second restaurant,
+# so the order matters: the app picks it (first in, first out), and the
+# customers say so in the stars. The app pays the pair (gigs/GigBoard.h).
+
+mission dash_double
+title "Double order"
+kind job
+app "DoorDosh"
+giver "DoorDosh"
+blurb "Two orders, two restaurants, two doors. Both hot."
+requires done.out
+repeatable
+weight 0.6
+
+cast app "DoorDosh" voice 3
+cast teo "Teo" voice 1
+cast customer random voice random
+cast second random voice random
+
+marker shop random food from teo within 250 1000 kerb
+marker shop2 random food from shop within 200 700 kerb
+marker drop random home from shop2 within 400 1200 kerb
+marker drop2 random home from drop within 300 900 kerb
+marker door near drop 0 4
+marker door2 near drop2 0 4
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "New stacked order! 2 pick-ups. First: {shop}."
+objective "Pick up order 1 at {shop}"
+reach shop in_car 9 stop
+say app phone "Order 1 picked up. Next pick-up: {shop2}."
+objective "Pick up order 2 at {shop2}"
+reach shop2 in_car 9 stop
+roll wait 3
+if roll.wait == 1
+  say app phone "{shop2} is running behind. Estimated wait: 2 minutes."
+  say teo "Come on, come on. The first one's getting cold."
+  wait 12
+end
+say app phone "Both orders picked up. Deliver to {customer} first."
+wait 1.5
+timer route drop2 1.3 "Deliver both hot"
+fail_if late "Both orders went cold. Orders cancelled."
+objective "Deliver order 1 to {customer} at {drop}"
+actor customer random at door 180
+reach drop in_car 10 stop
+if roll.wait == 1
+  say customer "It's... lukewarm. It's fine. Rough night for everybody."
+else
+  say customer "Thanks! Smells amazing."
+end
+wait_talk
+objective "Deliver order 2 to {second} at {drop2}"
+actor second random at door2 180
+reach drop2 in_car 10 stop
+timer stop
+clear_fail late
+if timer.left > 30
+  say second "Oh wow, that was fast. Thank you!"
+  set gig.mood 1
+else
+  say second "The app said you picked it up ages ago. Were you driving somebody else's food around first?"
+  say teo "...No."
+  set gig.mood -1
+end
+wait_talk
+pass

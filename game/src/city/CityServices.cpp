@@ -1453,6 +1453,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     m_clock = in.clock;
     m_hour = hourOf(in.clock);
     m_player = in.player;
+    playerPlow(w, in, dt);
     const int day = dayIndex(in.clock);
     if (day != m_day) {
         m_day = day;
@@ -1544,6 +1545,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     }
     const glm::vec2 me = flat(in.player);
     m_workZones.clear();
+    playerIceCreamStep(w, in, people, dt);
     stepNewsChopper(w, in, dt);
     stepRats(w, in, people, traffic, dt);
     stepExcavators(w, *traffic, dt);
