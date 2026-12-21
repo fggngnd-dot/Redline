@@ -45,9 +45,12 @@ float unit(uint64_t& s)
     return float(s >> 40) * (1.0f / 16777216.0f);
 }
 
-// A storey's columns need this much contact charge (kg TNT) to go: heavier
-// low down (the load they carry), ~1.6 kg for a 10-storey tower's ground floor.
-float needsKg(int storeysAbove) { return 1.6f * std::pow(std::max(1.0f, float(storeysAbove)) / 10.0f, 0.6f); }
+// A bay of a storey (its few columns) needs this much charge (kg TNT) in the
+// open beside it to go: heavier low down (the load they carry). Murrah: ~1,800 kg
+// TNT-equivalent 4.5 m from a 9-storey frame took one column line outright.
+float needsKg(int storeysAbove) { return 1600.0f * std::pow(std::max(1.0f, float(storeysAbove)) / 10.0f, 0.6f); }
+// Inside the bay (a van in the lobby, charges on the columns): contact and confinement.
+constexpr float kInsideBay = 8.0f;
 
 } // namespace
 
@@ -452,7 +455,7 @@ int SkyscraperSystem::blast(const glm::vec3& centre, float tntKg, bool highExplo
                     const int col = c % (s.gx * s.gz), k = c / (s.gx * s.gz);
                     // A charge outside: the walls and the bays in front take it, the core
                     // behind them much less.
-                    const float shield = (!inside && s.core(col % s.gx, col / s.gx)) ? 0.25f : 1.0f;
+                    const float shield = ((!inside && s.core(col % s.gx, col / s.gx)) ? 0.25f : 1.0f) * (r < 0.01f ? kInsideBay : 1.0f);
                     const float add = shield * kg / needsKg(s.floors - k) / (1.0f + std::pow(r / z, 3.0f));
                     if (add < 0.002f)
                         continue;
@@ -1002,6 +1005,7 @@ void SkyscraperSystem::crushStorey(Skyscraper& s, TowerBlock& b, int k)
     b.speed *= b.mass / (b.mass + mass);
     b.mass += mass;
     b.carried += Skyscraper::storeyH(k) * kRubbleShare;
+    s.standingDirty = true; // its collision goes at the end of the step
     ++s.storeyVersion[size_t(k)];
     if (k + 1 < s.floors)
         ++s.storeyVersion[size_t(k + 1)];
@@ -1224,6 +1228,9 @@ void SkyscraperSystem::throwChunks(Skyscraper& s, int c, const glm::vec3& push, 
                       side * (unit(m_seed) - 0.5f) * w * 0.9f;
         const float big = unit(m_seed);
         ch.half = glm::vec3(0.35f + 1.1f * big, 0.12f + 0.25f * unit(m_seed), 0.3f + 0.9f * unit(m_seed));
+        // Clear of the face, so it never starts inside what's still standing
+        // (Jolt pushing overlaps apart is both violent and slow).
+        ch.position += out * (glm::length(ch.half) + 0.15f);
         const float grey = 0.45f + 0.25f * unit(m_seed);
         ch.colour = (s.glass && unit(m_seed) < 0.3f) ? glm::vec3(0.25f, 0.3f, 0.33f) : glm::vec3(grey, grey * 0.97f, grey * 0.93f);
         ch.rotation = glm::angleAxis(unit(m_seed) * 6.28f, glm::normalize(glm::vec3(unit(m_seed) - 0.5f, unit(m_seed), unit(m_seed) - 0.5f) + 0.01f));
@@ -1319,6 +1326,10 @@ void SkyscraperSystem::step(float dt, PedestrianSystem* people, const glm::vec3&
             m_activeChunks = kMaxActiveChunks; // (throwChunks: none)
         for (TowerBlock& b : s.blocks)
             stepBlock(s, b, dt);
+        if (s.standingDirty) {
+            s.standingDirty = false;
+            rebuildStanding(s);
+        }
         if (!nearPlayer)
             m_activeChunks = before;
         for (TowerSpire& sp : s.spires)

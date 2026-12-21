@@ -161,6 +161,7 @@ struct Skyscraper {
     float t = 0.0f;               // seconds since it woke
     float groan = 0.0f;
     bool everFell = false;
+    bool standingDirty = false;   // storeys crushed this step: rebuild the standing collision once
     int crushedStoreys = 0;
 
     int cells() const { return floors * gx * gz; }

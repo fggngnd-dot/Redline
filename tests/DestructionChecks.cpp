@@ -977,6 +977,7 @@ struct TowerRun {
     float seconds = 0.0f;     // till nothing moves
     float firstGround = -1.0f; // the first block reaching the ground
     float worstMs = 0.0f, meanMs = 0.0f;
+    float systemWorstMs = 0.0f, systemMeanMs = 0.0f; // the tower code alone, physics step not counted
     int peakChunks = 0;
 };
 
@@ -985,14 +986,19 @@ TowerRun runTowers(redline::physics::PhysicsWorld& physics, SkyscraperSystem& sy
     TowerRun r;
     float damage = 0.0f;
     glm::vec3 push(0.0f);
-    double total = 0.0;
+    double total = 0.0, system = 0.0;
     int steps = 0;
     for (; r.seconds < limit; r.seconds += 1.0f / 60.0f, ++steps) {
         const auto t0 = std::chrono::steady_clock::now();
         physics.step(1.0f / 60.0f);
+        const auto t1 = std::chrono::steady_clock::now();
         sys.step(1.0f / 60.0f, nullptr, player, damage, push);
-        const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const auto t2 = std::chrono::steady_clock::now();
+        const float ms = std::chrono::duration<float, std::milli>(t2 - t0).count();
+        const float own = std::chrono::duration<float, std::milli>(t2 - t1).count();
         r.worstMs = std::max(r.worstMs, ms);
+        r.systemWorstMs = std::max(r.systemWorstMs, own);
+        system += own;
         total += ms;
         r.peakChunks = std::max(r.peakChunks, sys.activeChunks());
         if (r.firstGround < 0.0f)
@@ -1004,6 +1010,7 @@ TowerRun runTowers(redline::physics::PhysicsWorld& physics, SkyscraperSystem& sy
             break;
     }
     r.meanMs = steps ? float(total / steps) : 0.0f;
+    r.systemMeanMs = steps ? float(system / steps) : 0.0f;
     return r;
 }
 
@@ -1046,15 +1053,17 @@ void skyscraperChecks(const std::shared_ptr<const World>& world)
         maxPile = std::max(maxPile, p);
     std::printf("    %d storeys, %.0f m: first block down after %.1f s (free fall of the whole height %.1f s), quiet after %.1f s\n",
                 s->floors, double(height), double(run.firstGround), double(freeFall), double(run.seconds));
-    std::printf("    pile %.1f m (%.0f%% of the height), %d chunks moving at most, step %.2f ms mean, %.2f ms worst\n", double(maxPile),
-                double(100.0f * maxPile / height), run.peakChunks, double(run.meanMs), double(run.worstMs));
+    std::printf("    pile %.1f m (%.0f%% of the height), %d chunks moving at most, step %.2f ms mean, %.2f ms worst (tower code alone %.2f / %.2f)\n",
+                double(maxPile), double(100.0f * maxPile / height), run.peakChunks, double(run.meanMs), double(run.worstMs),
+                double(run.systemMeanMs), double(run.systemWorstMs));
     check(run.firstGround > freeFall * 0.9f && run.firstGround < freeFall * 2.6f,
           "it comes down in about real time (free fall of its height plus the crush and the groan first)", run.firstGround / freeFall);
     check(!sys.busy() && s->phase == Skyscraper::Phase::Down, "then it lies still (a static ruin)", double(run.seconds));
     check(countCells(*s, TowerCell::Standing) < before / 4, "most of it is gone", double(countCells(*s, TowerCell::Standing)) / before);
     check(maxPile > 0.05f * height && maxPile < 0.25f * height, "the pile is 5-25% of its height (real: 10-20%)", maxPile / height);
     check(run.peakChunks <= SkyscraperSystem::kMaxActiveChunks, "thrown chunks stay within the physics budget", double(run.peakChunks));
-    check(run.meanMs < 2.5f && run.worstMs < 12.0f, "a 56-storey collapse costs little per frame (whole physics step included)", run.worstMs);
+    check(run.meanMs < 2.5f, "a 56-storey collapse costs little per frame on average (whole physics step included)", run.meanMs);
+    check(run.systemWorstMs < 4.0f, "and the tower code itself never stalls a frame (worst step)", run.systemWorstMs);
     check(!SkyscraperView::rubbleMesh(*s).indices.empty(), "the rubble draws", 1.0);
     bool groan = false, smash = false, collapse = false;
     for (const DestructionEvent& e : sys.takeEvents()) {
@@ -1118,6 +1127,50 @@ void skyscraperChecks(const std::shared_ptr<const World>& world)
             check(left > 0.4f && left < 0.98f, "one bay's columns at the foot: a slot comes down, the rest stands (Murrah)", left);
         } else {
             check(false, "one bay's columns at the foot: a slot comes down, the rest stands (Murrah)", 0.0);
+        }
+    }
+    // Car bomb vs truck bomb at the foot of a mid-rise.
+    {
+        const glm::vec3 spot = tallest + glm::vec3(300.0f, 0.0f, 300.0f);
+        uint64_t seed = 0;
+        glm::vec3 kerb(0.0f);
+        for (int bz = world->blockZ(spot.z - 400.0f); bz <= world->blockZ(spot.z + 400.0f) && !seed; ++bz)
+            for (int bx = world->blockX(spot.x - 400.0f); bx <= world->blockX(spot.x + 400.0f) && !seed; ++bx) {
+                if (bx < 0 || bz < 0 || bx >= world->blocksPerSide() || bz >= world->blocksPerSide())
+                    continue;
+                const BlockPlan plan = world->planBlock(bx, bz);
+                for (const Lot& lot : plan.lots) {
+                    if (!framedBuilding(plan, lot) || sys.tower(lot.seed) || lotRemoved(lot.seed) || breakableBuilding(plan, lot, 0.0f, nullptr))
+                        continue;
+                    const int floors = lotShape(lot, plan.density).floors;
+                    if (floors < 6 || floors > 12 || lot.x1 - lot.x0 < 20.0f || lot.z1 - lot.z0 < 20.0f)
+                        continue;
+                    seed = lot.seed;
+                    kerb = {0.5f * (lot.x0 + lot.x1), 1.0f, lot.z0 - 2.0f};
+                    break;
+                }
+            }
+        check(seed != 0, "a mid-rise framed block to bomb", 1.0);
+        if (seed) {
+            sys.blast(kerb, 200.0f, true);
+            const Skyscraper* t = sys.tower(seed);
+            check(!t || t->phase == Skyscraper::Phase::Damaged, "a 200 kg car bomb at the kerb: the frame stands (the facade goes)", t ? double(t->phase) : 0.0);
+            sys.blast(kerb, 1800.0f, true);
+            t = sys.tower(seed);
+            if (t) {
+                float worst = 0.0f;
+                for (float d : t->damage)
+                    worst = std::max(worst, d);
+                std::printf("    truck bomb at a %d-storey block (%dx%d bays): worst bay %.2f damaged\n", t->floors, t->gx, t->gz, double(worst));
+            }
+            check(t && t->phase != Skyscraper::Phase::Damaged, "a 1,800 kg truck bomb there (Murrah): columns go", t ? double(t->phase) : 0.0);
+            if (t && t->phase != Skyscraper::Phase::Damaged) {
+                const int all = countCells(*t, TowerCell::Standing) + countCells(*t, TowerCell::Falling) + countCells(*t, TowerCell::Gone);
+                runTowers(physics, sys, far, 90.0f);
+                const float left = float(countCells(*t, TowerCell::Standing)) / float(all);
+                std::printf("    truck bomb: %.0f%% left standing\n", double(100.0f * left));
+                check(left > 0.2f && left < 0.98f, "and part of it comes down, the rest stands", left);
+            }
         }
     }
     // Sideways: one face goes, it leans as it comes down.
