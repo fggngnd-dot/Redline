@@ -10,9 +10,12 @@
 #include "World.h"
 #include "roads/RoadNetwork.h"
 #include "weather/Floods.h"
+#include "weather/LakeIce.h"
+#include "Island.h"
 #include "weather/StormDamage.h"
 #include "weather/WeatherSystem.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -20,6 +23,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 using namespace sandbox;
 using namespace sandbox::weather;
@@ -199,6 +203,43 @@ int main()
         }
     check(found, "found the sunk expressway", double(trench.x));
 
+    std::printf("A river backing up behind an ice jam (SD5)\n");
+    {
+        // A 20 m river at its usual level (0), banks rising gently from 0.5 m.
+        // The jam raises the river 1.5 m: it runs out over the low banks, and
+        // when the jam lets go the water drains back into the channel.
+        float rise = 0.0f;
+        FloodField f;
+        f.rainOverride = 0.0f;
+        f.storageOverride = 0.0f;
+        f.spinUp = false;
+        f.ground = [](glm::vec2 p) {
+            FloodGround g;
+            if (std::abs(p.x) < 10.0f) {
+                g.kind = FloodBed::Lake;
+                g.height = -2.0f;
+                g.level = 0.0f;
+            } else {
+                g.kind = FloodBed::Ground;
+                g.height = 0.5f + 0.02f * (std::abs(p.x) - 10.0f);
+            }
+            return g;
+        };
+        f.lakeRise = [&](glm::vec2) { return rise; };
+        f.lakeRiseNear = [&](glm::vec2, float) { return rise; };
+        run(f, dry, 5.0f);
+        check(!f.active() || f.depthAt({20.0f, 0.0f}) < 0.01f, "the river in its banks: the fields dry", f.active() ? f.depthAt({20.0f, 0.0f}) : 0.0f);
+        rise = 1.5f;
+        run(f, dry, 240.0f);
+        const float near = f.depthAt({20.0f, 0.0f}), far = f.depthAt({40.0f, 0.0f}), beyond = f.depthAt({60.0f, 0.0f});
+        check(near > 0.6f && near < 0.85f, "jammed: the river over its banks, ~0.8 m deep 10 m out (m)", near);
+        check(far > 0.25f && far < near, "shallower further out (m)", far);
+        check(beyond < 0.01f, "and the water stops where the ground rises above it (m)", beyond);
+        rise = 0.0f;
+        run(f, dry, 600.0f);
+        check(f.depthAt({20.0f, 0.0f}) < 0.1f, "the jam lets go: the water drains back into the river (m)", f.depthAt({20.0f, 0.0f}));
+    }
+
     std::printf("In the game\n");
     if (found) {
         Simulation::deterministic = true;
@@ -347,6 +388,86 @@ int main()
         for (std::string line; std::getline(in, line);)
             again.loadLine(line);
         check(again.messes().size() == sim.stormDamage().messes().size(), "what's left is saved and loaded", double(again.messes().size()));
+    }
+
+    std::printf("An ice jam backs a river up over its banks (SD5)\n");
+    {
+        Simulation::deterministic = true;
+        Simulation sim(world);
+        sim.trafficEnabled = false;
+        sim.pedestriansEnabled = false;
+        sim.weather().setRegime(Regime::Fair, true);
+        SimInput idle;
+        sim.lakeIce().force(0.3f); // the lake still frozen: the spring run jams against it
+        const std::vector<glm::vec2> toes = sim.lakeIce().breakUp(0.6f);
+        check(!toes.empty(), "the spring run jams at a river mouth", double(toes.size()));
+        // For each jam (toes a few hundred metres apart), the most backed-up point of
+        // the river itself above it.
+        struct Reach {
+            glm::vec2 at;
+            float rise;
+        };
+        std::vector<Reach> reaches;
+        for (const glm::vec2 t : toes) {
+            bool seen = false;
+            for (const Reach& r : reaches)
+                seen = seen || glm::length(r.at - t) < 600.0f;
+            if (seen)
+                continue;
+            Reach best{t, 0.0f};
+            for (float dz = -300.0f; dz <= 300.0f; dz += 8.0f)
+                for (float dx = -300.0f; dx <= 300.0f; dx += 8.0f) {
+                    const glm::vec2 p = t + glm::vec2(dx, dz);
+                    const float r = sim.lakeIce().jamRise(p);
+                    const RiverInfo river = world->island().river(p);
+                    if (r > best.rise && river.distance < river.halfWidth)
+                        best = {p, r};
+                }
+            if (best.rise > 0.3f)
+                reaches.push_back(best);
+        }
+        std::sort(reaches.begin(), reaches.end(), [](const Reach& a, const Reach& b) { return a.rise > b.rise; });
+        std::printf("    %zu jams, %zu reaches backed up; the highest stands %.2f m up at %.0f %.0f\n", toes.size(), reaches.size(),
+                    reaches.empty() ? 0.0f : reaches[0].rise, reaches.empty() ? 0.0f : reaches[0].at.x, reaches.empty() ? 0.0f : reaches[0].at.y);
+        check(!reaches.empty(), "the river backs up behind the jam", double(reaches.size()));
+        // Stand by each in turn: the flood grid wakes with the river up, and where the
+        // banks are low the river runs out over them (high banks keep it in).
+        int woke = 0, spilled = 0, flowed = 0;
+        glm::vec2 wet(0.0f);
+        for (size_t k = 0; k < reaches.size() && k < 6; ++k) {
+            sim.dropPlayerAt(reaches[k].at.x, reaches[k].at.y, 0.0f);
+            for (int i = 0; i < 60 * (k == 0 ? 90 : 20); ++i)
+                sim.update(idle, Simulation::kStep);
+            FloodField& F = sim.floods(); // (made on the first step)
+            int flooded = 0;
+            if (F.active())
+                for (int z = 0; z < FloodField::kN; ++z)
+                    for (int x = 0; x < FloodField::kN; ++x)
+                        flooded += F.kind(x, z) != FloodBed::Lake && F.depth(x, z) > 0.05f;
+            if (k == 0)
+                flowed = flooded;
+            const int laid = F.settleRise();
+            std::printf("    at %.0f %.0f: grid %s, river up %.2f m, %d bank cells wet by the flow, %d more laid out at its level\n",
+                        reaches[k].at.x, reaches[k].at.y, F.active() ? "up" : "down", F.maxRise(), flooded, laid);
+            woke += F.active() && F.maxRise() > 0.3f;
+            if (flooded + laid > 20 && spilled == 0) {
+                spilled = flooded + laid;
+                wet = reaches[k].at;
+            }
+        }
+        check(woke > 0, "the flood grid wakes where the river is up", double(woke));
+        std::printf("    (by the flow alone in a minute and a half at the first: %d cells)\n", flowed);
+        check(spilled > 20, "and the river spills out over its low banks (cells under water)", double(spilled));
+        if (spilled > 0)
+            std::printf("    spilling at %.0f %.0f\n", wet.x, wet.y);
+        // Downtown the river runs between walls: the same jam only lifts it a little.
+        const FloodField& F = sim.floods();
+        const float city = F.lakeRise ? F.lakeRise({1500.0f, -800.0f}) : -1.0f;
+        std::printf("    the jam at the harbour mouth lifts the walled city river %.2f m (%.2f m unwalled)\n", city,
+                    sim.lakeIce().jamRise({1500.0f, -800.0f}));
+        check(city >= 0.0f && city < 0.4f, "the walled city river stays in its banks (m)", city);
+        // The jam lets go: the river falls back and the grid drains.
+        sim.lakeIce().holdFreshet = -1.0f;
     }
 
     std::printf("\n%s (%d failures)\n", g_failures == 0 ? "All flood checks passed" : "FLOOD CHECKS FAILED", g_failures);

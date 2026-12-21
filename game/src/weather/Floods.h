@@ -69,6 +69,18 @@ public:
     std::function<FloodGround(glm::vec2)> ground;
     // Is the pump station for a trench at p running (power on)?
     std::function<bool(glm::vec2)> pumpsPowered;
+    // Storm damage SD5: rivers backing up. How far (m) the water stands above its
+    // usual level at a river or lake cell (an ice jam downstream, a spring freshet),
+    // asked once a second for every Lake cell; and the most it rises anywhere within
+    // `radius` of a point (to wake the grid where the river is up). Unset = never.
+    std::function<float(glm::vec2)> lakeRise;
+    std::function<float(glm::vec2, float)> lakeRiseNear;
+    float riseAt(int x, int z) const { return m_rise.empty() ? 0.0f : m_rise[idx(x, z)]; }
+    float maxRise() const { return m_maxRise; }
+    // Screenshots and the dev menu: lay the backed-up river straight out at its
+    // level over every bank it could reach (the hours a real jam takes), rather
+    // than waiting for the flow to carry it there. Returns the cells it filled.
+    int settleRise();
 
     bool enabled = true;
     // Tests and the dev menu: rain this hard here (mm/h on the weather clock); < 0 = the weather.
@@ -136,6 +148,9 @@ private:
     glm::vec2 m_origin{0.0f};
     std::vector<float> m_b, m_h;          // bed height, water depth
     std::vector<float> m_lake;            // Lake cells: the level they hold
+    std::vector<float> m_rise;            // Lake cells: how far above that the river stands now (SD5)
+    float m_riseIn = 0.0f, m_maxRise = 0.0f;
+    void updateRise();
     std::vector<float> m_fL, m_fR, m_fT, m_fB; // outflow through each side (m3/s); T = -z, B = +z
     std::vector<glm::vec2> m_v;
     std::vector<float> m_silt;

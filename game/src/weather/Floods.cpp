@@ -53,6 +53,8 @@ void FloodField::clear()
     m_active = false;
     m_b.clear();
     m_lake.clear();
+    m_rise.clear();
+    m_maxRise = 0.0f;
     m_h.clear();
     m_fL.clear();
     m_fR.clear();
@@ -98,6 +100,8 @@ void FloodField::place(glm::vec2 focus)
     m_b.assign(n, 0.0f);
     m_h.assign(n, 0.0f);
     m_lake.assign(n, kWaterLevel);
+    m_rise.assign(n, 0.0f);
+    m_riseIn = 0.0f;
     m_fL.assign(n, 0.0f);
     m_fR.assign(n, 0.0f);
     m_fT.assign(n, 0.0f);
@@ -166,6 +170,9 @@ void FloodField::shift(int dx, int dz)
         for (int z = -dz - 1; z >= 0; --z)
             for (int x = 0; x < kN; ++x)
                 carry(x, z, x, z + 1);
+    // The river's rise is asked again at once for the new cells.
+    m_rise.assign(n, 0.0f);
+    m_riseIn = 0.0f;
     ++m_version;
 }
 
@@ -274,7 +281,7 @@ void FloodField::substep(float dt, float rainMs, float drainMs, float pumpMs, fl
                 h -= std::min(std::max(h, 0.0f), dt * soakMs);
                 break;
             case FloodBed::Lake:
-                h = std::max(0.0f, m_lake[i] - m_b[i]);
+                h = std::max(0.0f, m_lake[i] + m_rise[i] - m_b[i]);
                 break;
             default:
                 break;
@@ -360,6 +367,124 @@ void FloodField::spinUpTo(float storage)
     }
 }
 
+void FloodField::updateRise()
+{
+    // Rivers backing up (SD5): each river and lake cell holds its usual level plus
+    // the rise the ice jams (or the freshet) give it there. The grid's lake cells
+    // are a fixed head, so the raised river runs out over its banks through the
+    // shallow-water flow like any other water, and drains back when the jam lets go.
+    m_maxRise = 0.0f;
+    const glm::vec2 c = m_origin + glm::vec2(kHalf);
+    const bool any = lakeRise && (!lakeRiseNear || lakeRiseNear(c, kHalf * 1.5f) > 0.02f);
+    for (int z = 0; z < kN; ++z)
+        for (int x = 0; x < kN; ++x) {
+            const int i = idx(x, z);
+            float r = 0.0f;
+            if (any && m_kind[i] == FloodBed::Lake)
+                r = std::clamp(lakeRise(m_origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell), 0.0f, 4.0f);
+            m_rise[i] = r;
+            m_maxRise = std::max(m_maxRise, r);
+            if (m_kind[i] == FloodBed::Lake)
+                m_h[i] = std::max(0.0f, m_lake[i] + r - m_b[i]);
+        }
+    // Where the raised river lies open to water still at its own level (the lake
+    // beside a mouth, round the jam's flanks) it can't stand a step above it: it
+    // runs out over ~20 m. A distance-to-open-water pass, out to 10 cells.
+    if (m_maxRise > 0.0f) {
+        constexpr int kRamp = 10;
+        std::vector<uint8_t> dist(m_h.size(), uint8_t(kRamp));
+        std::vector<int> ring;
+        for (int i = 0; i < kN * kN; ++i)
+            if (m_kind[i] == FloodBed::Lake && m_rise[i] <= 0.0f) {
+                dist[size_t(i)] = 0;
+                ring.push_back(i);
+            }
+        for (int d = 1; d < kRamp && !ring.empty(); ++d) {
+            std::vector<int> next;
+            for (const int i : ring) {
+                const int x = i % kN, z = i / kN;
+                const int nx[4] = {x - 1, x + 1, x, x}, nz[4] = {z, z, z - 1, z + 1};
+                for (int e = 0; e < 4; ++e) {
+                    if (nx[e] < 0 || nz[e] < 0 || nx[e] >= kN || nz[e] >= kN)
+                        continue;
+                    const int j = idx(nx[e], nz[e]);
+                    if (dist[size_t(j)] > d) {
+                        dist[size_t(j)] = uint8_t(d);
+                        next.push_back(j);
+                    }
+                }
+            }
+            ring.swap(next);
+        }
+        m_maxRise = 0.0f;
+        for (int i = 0; i < kN * kN; ++i) {
+            if (m_rise[i] <= 0.0f)
+                continue;
+            m_rise[i] *= float(dist[size_t(i)]) / float(kRamp);
+            m_maxRise = std::max(m_maxRise, m_rise[i]);
+            m_h[i] = std::max(0.0f, m_lake[i] + m_rise[i] - m_b[i]);
+        }
+    }
+    if (m_maxRise > 0.0f)
+        m_anyWater = true;
+}
+
+int FloodField::settleRise()
+{
+    if (!m_active || m_maxRise < 0.02f)
+        return 0;
+    // Spread each raised river cell's level out through the cells below it (a
+    // breadth-first fill, highest water first, so a bank only takes the level
+    // of the water that can actually reach it over lower ground).
+    std::vector<float> level(m_h.size(), -1e9f);
+    std::vector<int> open;
+    for (int z = 0; z < kN; ++z)
+        for (int x = 0; x < kN; ++x) {
+            const int i = idx(x, z);
+            if (m_kind[i] == FloodBed::Lake && m_rise[i] > 0.0f) {
+                level[size_t(i)] = m_lake[i] + m_rise[i];
+                open.push_back(i);
+            }
+        }
+    int filled = 0;
+    for (size_t k = 0; k < open.size(); ++k) {
+        const int i = open[k];
+        const int x = i % kN, z = i / kN;
+        const float lv = level[size_t(i)];
+        const int nx[4] = {x - 1, x + 1, x, x};
+        const int nz[4] = {z, z, z - 1, z + 1};
+        for (int d = 0; d < 4; ++d) {
+            if (nx[d] < 0 || nz[d] < 0 || nx[d] >= kN || nz[d] >= kN)
+                continue;
+            const int j = idx(nx[d], nz[d]);
+            if (m_kind[j] == FloodBed::Lake || m_kind[j] == FloodBed::Unknown || m_b[j] >= lv - 0.01f || level[size_t(j)] >= lv)
+                continue;
+            // Ground that runs down to water still at its own level (the open lake
+            // past the jam) drains into it: the backwater can't stand there.
+            const int jx = nx[d], jz = nz[d];
+            bool drains = false;
+            for (int e = 0; e < 4 && !drains; ++e) {
+                const int ex = jx + (e == 0 ? -1 : e == 1 ? 1 : 0), ez = jz + (e == 2 ? -1 : e == 3 ? 1 : 0);
+                if (ex < 0 || ez < 0 || ex >= kN || ez >= kN)
+                    continue;
+                const int q = idx(ex, ez);
+                drains = m_kind[q] == FloodBed::Lake && m_lake[q] + m_rise[q] < lv - 0.3f;
+            }
+            if (drains)
+                continue;
+            level[size_t(j)] = lv;
+            if (m_h[j] < lv - m_b[j]) {
+                filled += m_h[j] < 0.01f ? 1 : 0;
+                m_h[j] = lv - m_b[j];
+            }
+            open.push_back(j);
+        }
+    }
+    if (filled > 0)
+        m_anyWater = true;
+    return filled;
+}
+
 void FloodField::step(float dt, const WeatherSystem& weather, glm::vec2 focus)
 {
     if (!enabled) {
@@ -375,7 +500,8 @@ void FloodField::step(float dt, const WeatherSystem& weather, glm::vec2 focus)
     m_surcharge = smooth(50.0f, 80.0f, storage);
     // Nothing to do with no rain, no water and the sewers keeping up: sleep (and let the grid go).
     if (!m_active) {
-        if (rain < 2.0f && storage < 20.0f)
+        const bool riverUp = lakeRiseNear && lakeRiseNear(focus, kHalf) > 0.05f;
+        if (rain < 2.0f && storage < 20.0f && !riverUp)
             return;
         place(focus);
         m_spunFor = 0.0f;
@@ -399,6 +525,10 @@ void FloodField::step(float dt, const WeatherSystem& weather, glm::vec2 focus)
             shift(dx, dz);
     }
     lookAgain(200);
+    if (lakeRise && (m_riseIn -= dt) <= 0.0f) {
+        m_riseIn = 1.0f;
+        updateRise();
+    }
 
     const float ts = weather.timeScale;
     const float perHour = ts / 3600.0f * 0.001f; // mm an hour (weather clock) -> m a game second
@@ -423,7 +553,7 @@ void FloodField::step(float dt, const WeatherSystem& weather, glm::vec2 focus)
     while (m_acc >= kSub && steps < 6) {
         m_acc -= kSub;
         ++steps;
-        if (!m_anyWater && rainMs * 0.9f <= drainMs * 0.35f && surge <= 0.0f)
+        if (!m_anyWater && rainMs * 0.9f <= drainMs * 0.35f && surge <= 0.0f && m_maxRise < 0.02f)
             continue; // nothing lies anywhere and the drains keep up: no need to move water
         substep(kSub, rainMs, drainMs, pumps ? pumpMs : 0.0f, soakMs, surge);
     }
@@ -435,7 +565,7 @@ void FloodField::step(float dt, const WeatherSystem& weather, glm::vec2 focus)
     }
     m_wetFor = m_anyWater ? m_wetFor + dt : 0.0f;
     // All dry, no rain and the sewers coping: put the grid away.
-    if (!m_anyWater && rain < 1.0f && storage < 20.0f && m_geysers.empty())
+    if (!m_anyWater && rain < 1.0f && storage < 20.0f && m_geysers.empty() && m_maxRise < 0.02f)
         clear();
 }
 

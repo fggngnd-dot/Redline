@@ -73,7 +73,9 @@ void FloodView::update(const FloodField& flood, float dt)
                     lowBed = std::min(lowBed, flood.bed(cx, cz));
                     const float h = flood.depth(cx, cz);
                     // Under ~4 cm the road's own wet shading (its film and puddles) shows it better.
-                    if (h <= kSheet || flood.kind(cx, cz) == FloodBed::Lake)
+                    // River and lake cells show only where they stand raised (SD5: backed up
+                    // behind an ice jam): the river's own surface is drawn by the water.
+                    if (h <= kSheet || (flood.kind(cx, cz) == FloodBed::Lake && flood.riseAt(cx, cz) < 0.15f))
                         continue;
                     level += flood.bed(cx, cz) + h;
                     depth += h;

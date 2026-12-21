@@ -17,6 +17,7 @@ winter-snowed-in-cars | A side street in a snowstorm: parked cars buried under t
 winter-night-snow | Snow falling at night: the street lamps glowing through it | --date 01-20 --weather snow --snow 0.3 --road-snow 30 --cold -6 --hour 21 --camera 1012 1.8 -530 -61 -2
 winter-frozen-lake | The lake frozen and snowed over, the skyline lost in the snow | --date 01-25 --weather snow --snow 0.25 --cold -10 --ice 25 --hour 14 --fly-at 0 --camera 1560 4 -700 160 -6
 spring-ice-jam | Spring break-up: the river's ice run jammed at its mouth against the harbour ice | --date 03-20 --hour 12 --snow 0 --ice-run 0.25 --fly-at 61 --camera 1568 80 -760 0 -60
+ice-jam-flood | A spring ice jam backs a country river up over its low banks, muddy meltwater spreading out round the floes | --date 03-20 --hour 12 --snow 0 --ice-run 0.25 --player-at -4204 5252 0 --camera -4204 40 5340 0 -26
 spring-mud-season | Late March in the country: the frost coming out of the ground, mud and standing meltwater in the fields | --date 03-25 --hour 12 --snow 0 --mud 0.9 --fly-at 61 --camera 946 22 4700 52 -22
 spring-blossom | April in Shy Town: fresh leaves and the first flowering street trees | --date 04-14 --hour 11 --camera 1012 3.5 -530 -61 -12
 summer-hydrant | A July heat wave on a two-flat street: an opened fire hydrant throwing water across the road | --date 07-22 --hour 16 --cold 9 --weather fair --player-at -60 -20 180 --hydrants 70 --fly-at 61 --camera -66 1.6 8 -74 -6

@@ -6687,6 +6687,16 @@ int run(int argc, char** argv)
             if (opt.floodNoPumps)
                 sim.floods().pumpsPowered = [](glm::vec2) { return false; };
         }
+        // Spring break-up (SD5): the jams' backwater laid out on the banks for the shot.
+        if (opt.iceRun >= 0.0f && !opt.screenshots.empty() && frame + 12 == opt.screenshots.front().first) {
+            const int filled = sim.floods().settleRise();
+            glm::vec2 at(0.0f);
+            const float deep = sim.floods().deepest(&at);
+            char msg[200];
+            std::snprintf(msg, sizeof msg, "Ice jam: the river stands %.2f m up here, %d bank cells under water, deepest %.2f m at %.0f %.0f",
+                          sim.floods().maxRise(), filled, deep, at.x, at.y);
+            redline::log::info(msg);
+        }
         if (opt.flood >= 0.0f && !opt.screenshots.empty() && frame + 2 == opt.screenshots.front().first) {
             glm::vec2 at(0.0f);
             const float deep = sim.floods().deepest(&at);

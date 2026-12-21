@@ -186,7 +186,8 @@ public:
     };
     const std::vector<Jam>& jams() const { return m_jams; }
     // How far (m) a jam downstream backs the river up at p (0 if none, or not by a river).
-    float jamRise(glm::vec2 p) const;
+    // toe, if given, gets where that jam stands.
+    float jamRise(glm::vec2 p, glm::vec2* toe = nullptr) const;
     float riverFlow() const { return m_flow; }    // m/s, the rivers' current now
     float freshet() const { return m_freshet; }   // mm the ground is shedding
     // Screenshots and the dev menu (--ice-run): the rivers broken up now, floes
@@ -246,6 +247,7 @@ public:
     static float sunOnWater(float dayOfYear); // W/m2 absorbed, daily mean
 
 private:
+    void findJams(); // the jams' toes and lengths, from the river cells
     struct Cell {
         float tw = 8.0f, h = 0.0f, snow = 0.0f, white = 0.0f, brash = 0.0f, rot = 0.0f, shelf = 0.0f;
         float depth = 10.0f, basal = 2.0f, open = 0.0f;

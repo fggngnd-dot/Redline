@@ -5,6 +5,7 @@
 #include "Simulation.h"
 
 #include "Island.h"
+#include "weather/LakeIce.h"
 #include "roads/RoadNetwork.h"
 #include "vehicles/softbody/CrashSystem.h"
 #include "water/BoatHull.h"
@@ -106,13 +107,16 @@ void Simulation::stepFloods()
                 g.height = (W.blockKind(bx, bz) == BlockKind::Urban ? std::max(terrain, 0.0f) : terrain) + (inBlock ? W.settings().kerbHeight : 0.0f);
             // The lake, the harbour, a river or a tarn: water that holds its own level
             // (not a trench's floor, dug below the lake's level but dry behind its walls).
+            // Ice on it (or floes, a dock float) is still the water underneath: what the
+            // ray hit floats within a metre of the level over a bed below it.
+            const auto onWater = [&](float level) { return g.height < level || (terrain < level - 0.05f && g.height < level + 1.0f); };
             float inland = 0.0f;
-            if (W.island().inlandWater(p, &inland) && inland > g.height) {
+            if (W.island().inlandWater(p, &inland) && onWater(inland)) {
                 g.kind = weather::FloodBed::Lake;
                 g.level = inland;
                 return g;
             }
-            if (!dry && g.height < kWaterLevel - 0.05f && !roads.trenchNear(p, 60.0f)) {
+            if (!dry && (g.height < kWaterLevel - 0.05f || (hit.hit && onWater(kWaterLevel))) && !roads.trenchNear(p, 60.0f)) {
                 g.kind = weather::FloodBed::Lake;
                 g.level = kWaterLevel;
                 return g;
@@ -131,6 +135,43 @@ void Simulation::stepFloods()
             return g;
         };
         F.pumpsPowered = [this](glm::vec2 p) { return !m_grid || m_grid->powered(p); };
+        // SD5: rivers backing up behind the spring ice jams (seasons S9's LakeIce):
+        // the water stands up to ~2.5 m higher just upstream of a jam's toe.
+        // In the city the river runs between dredged, walled banks (and the harbour
+        // locks hold it), so a jam only lifts it a little there; out in the country
+        // it spills over its natural banks into the fields and roads.
+        const auto walled = [this](glm::vec2 p) {
+            // How built-up the river's banks are round the jam (the water and the
+            // parks along it read as open country, so look out to ~400 m).
+            float u = 0.0f;
+            for (int k = 0; k < 16; ++k) {
+                const float a = 0.3927f * float(k), r = k % 2 ? 400.0f : 200.0f;
+                u = std::max(u, m_weather->urbanAt(p + r * glm::vec2(std::cos(a), std::sin(a))));
+            }
+            return 1.0f - 0.85f * u;
+        };
+        F.lakeRise = [this, walled](glm::vec2 p) {
+            glm::vec2 toe(0.0f);
+            const float r = m_ice ? m_ice->jamRise(p, &toe) : 0.0f;
+            if (r <= 0.0f)
+                return 0.0f;
+            // Only the river itself: the lake and the sea it runs into keep their level.
+            const RiverInfo river = m_world->island().river(p);
+            if (!(river.distance < river.halfWidth + 2.0f))
+                return 0.0f;
+            // Past the shoreline the river's course runs on out under the lake: there
+            // it's the lake, and the backwater falls away to its level over ~20 m.
+            const float shore = m_world->island().shoreDistance(p);
+            return r * walled(toe) * std::clamp((shore + 20.0f) / 20.0f, 0.0f, 1.0f);
+        };
+        F.lakeRiseNear = [this, walled](glm::vec2 p, float radius) {
+            float best = 0.0f;
+            if (m_ice)
+                for (const weather::LakeIce::Jam& j : m_ice->jams())
+                    if (glm::length(j.pos - p) < radius + 500.0f) // a jam backs the river up ~400 m upstream
+                        best = std::max(best, std::min(2.5f, 0.6f * j.pile) * walled(j.pos));
+            return best;
+        };
     }
     const glm::vec3 focus3 = m_playerCar ? m_playerCar->current.position : m_player->feet();
     F.enabled = stormDamageEnabled;

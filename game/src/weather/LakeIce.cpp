@@ -431,6 +431,28 @@ void LakeIce::stepRivers(float dtw)
     for (size_t i = 0; i < m_cells.size(); ++i)
         if (in[i] > 0.0f)
             m_cells[i].brash += in[i];
+    findJams();
+    // What's drawn of the heaps (and the collision) rebuilds where they changed.
+    m_riverWas.resize(m_riverCells.size(), 0.0f);
+    for (size_t k = 0; k < m_riverCells.size(); ++k) {
+        const int i = m_riverCells[k];
+        const Cell& c = m_cells[size_t(i)];
+        const float now = c.jam ? c.brash : 0.0f;
+        if (std::abs(now - m_riverWas[k]) <= 0.08f)
+            continue;
+        m_riverWas[k] = now;
+        const int x = i % m_n, z = i / m_n;
+        const glm::vec2 p = m_geo.origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell;
+        const int tile = std::min(int((p.y - m_geo.origin.y) / kTile), m_tn - 1) * m_tn + std::min(int((p.x - m_geo.origin.x) / kTile), m_tn - 1);
+        m_tileChange[size_t(tile)] += 0.05f;
+        broke = true;
+    }
+    if (broke)
+        m_changed += 0.05f;
+}
+
+void LakeIce::findJams()
+{
     // Where the jam stands: its toe (a jammed cell whose downstream isn't).
     m_jams.clear();
     for (const int i : m_riverCells) {
@@ -452,23 +474,6 @@ void LakeIce::stepRivers(float dtw)
         }
         m_jams.push_back(j);
     }
-    // What's drawn of the heaps (and the collision) rebuilds where they changed.
-    m_riverWas.resize(m_riverCells.size(), 0.0f);
-    for (size_t k = 0; k < m_riverCells.size(); ++k) {
-        const int i = m_riverCells[k];
-        const Cell& c = m_cells[size_t(i)];
-        const float now = c.jam ? c.brash : 0.0f;
-        if (std::abs(now - m_riverWas[k]) <= 0.08f)
-            continue;
-        m_riverWas[k] = now;
-        const int x = i % m_n, z = i / m_n;
-        const glm::vec2 p = m_geo.origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell;
-        const int tile = std::min(int((p.y - m_geo.origin.y) / kTile), m_tn - 1) * m_tn + std::min(int((p.x - m_geo.origin.x) / kTile), m_tn - 1);
-        m_tileChange[size_t(tile)] += 0.05f;
-        broke = true;
-    }
-    if (broke)
-        m_changed += 0.05f;
 }
 
 std::vector<glm::vec2> LakeIce::breakUp(float floes)
@@ -509,6 +514,7 @@ std::vector<glm::vec2> LakeIce::breakUp(float floes)
             c.jam = false;
         }
     }
+    findJams();
     touchAll();
     return toes;
 }
@@ -542,7 +548,7 @@ void LakeIce::riverIceNear(glm::vec2 p, float radius, std::vector<RiverIce>& out
         }
 }
 
-float LakeIce::jamRise(glm::vec2 p) const
+float LakeIce::jamRise(glm::vec2 p, glm::vec2* toe) const
 {
     if (m_jams.empty())
         return 0.0f;
@@ -550,6 +556,18 @@ float LakeIce::jamRise(glm::vec2 p) const
     int at = -1;
     float best = 1e9f;
     const int cx = int(std::floor((p.x - m_geo.origin.x) / kCell)), cz = int(std::floor((p.y - m_geo.origin.y) / kCell));
+    // The open lake and the sea keep their level: the jam holds the river back, not them.
+    // (Nor does the shore beside them, where these 32 m cells can't tell the lake
+    // from the land: only the river and the banks up its valley rise.)
+    if (cx < 0 || cz < 0 || cx >= m_n || cz >= m_n)
+        return 0.0f;
+    if (m_cells[size_t(cz * m_n + cx)].kind != River)
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int x = cx + dx, z = cz + dz;
+                if (x >= 0 && z >= 0 && x < m_n && z < m_n && (m_cells[size_t(z * m_n + x)].kind == Lake || m_cells[size_t(z * m_n + x)].kind == Sea))
+                    return 0.0f;
+            }
     for (int dz = -2; dz <= 2; ++dz)
         for (int dx = -2; dx <= 2; ++dx) {
             const int x = cx + dx, z = cz + dz;
@@ -565,9 +583,12 @@ float LakeIce::jamRise(glm::vec2 p) const
     // slopes back to normal over ~a dozen cells (~400 m) upstream.
     for (int steps = 0; at >= 0 && steps < 40; ++steps) {
         const Cell& c = m_cells[size_t(at)];
-        const bool toe = c.jam && !(c.down >= 0 && m_cells[size_t(c.down)].jam);
-        if (toe)
+        const bool isToe = c.jam && !(c.down >= 0 && m_cells[size_t(c.down)].jam);
+        if (isToe) {
+            if (toe)
+                *toe = m_geo.origin + (glm::vec2(float(at % m_n), float(at / m_n)) + 0.5f) * kCell;
             return std::min(2.5f, 0.6f * c.brash) * std::exp(-float(steps) / 12.0f);
+        }
         if (c.kind != River)
             break;
         at = c.down;

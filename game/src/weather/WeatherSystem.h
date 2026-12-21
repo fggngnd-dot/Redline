@@ -317,6 +317,8 @@ public:
     // How much of a tile's ground lies under broadleaf trees (street trees, yards, woods).
     static float leafCoverFor(float urban);
     float leafCoverAt(glm::vec2 p) const { return leafCoverFor(urbanAt(p)); }
+    // How built-up p is (0 country .. 1 downtown).
+    float urbanAt(glm::vec2 p) const;
     static void stepLeaves(GroundWater& g, float T, float urban, float dtw, float dropped, float wind, float rainMM);
     const std::vector<Cell>& cells() const { return m_cells; }
 
@@ -366,7 +368,6 @@ private:
     void stepSnow(GroundWater& g, const WeatherHere& w, float urban, float dtw, float sun);
     void stepDrying(GroundWater& g, const WeatherHere& w, float sunUp, float dtw, float mm);
     void stepAnomaly(float dtw);
-    float urbanAt(glm::vec2 p) const;
     float coldFactor(float temperature) const;
     Regime pickNext(float hour);
     float lakeFetch(glm::vec2 p, glm::vec2 windDir) const;
