@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # An off-duty Crook County cop after a double shift. Small talk, shop talk,
 # and a moment where she looks at Teo a little too long. A smooth, legal
@@ -11,14 +11,14 @@
 mission lyft_off_duty
 title "The off-duty cop"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "A tired cop going home after a double shift."
 requires done.out
 repeatable
 weight 0.5
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice 6
 

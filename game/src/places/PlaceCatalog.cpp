@@ -11,7 +11,7 @@ const PlaceInfo kPlaces[kPlaceCount] = {
      13.0f, 22.0f, 15.0f, 30.0f, 1, 0, 0},
     {PlaceId::SevenElevated, "7-Elevated #3", "rivermark", PlaceKind::Business, {590, 470},
      14.0f, 26.0f, 16.0f, 30.0f, 1, 0, 0},
-    {PlaceId::ChasedBankHQ, "Chased Bank HQ", "ring", PlaceKind::Business, {700, 612},
+    {PlaceId::ChasedBankHQ, "Union Lake Bank HQ", "ring", PlaceKind::Business, {700, 612},
      22.0f, 42.0f, 24.0f, 44.0f, 3, 0, 0},
     {PlaceId::MillAveTwoFlat, "Mill Ave Two-Flat, 2nd floor", "kowal", PlaceKind::Home, {300, 104},
      12.0f, 19.0f, 25.0f, 36.0f, 0, 68000, 1},

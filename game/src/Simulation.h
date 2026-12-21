@@ -528,7 +528,7 @@ public:
     };
     const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
     static constexpr float kCorralSpacing = 1.3f; // m between scooters in a corral (parked nose to tail along the kerb)
-    // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
+    // A bike within reach to take with F ("F: ride the Lake Cycle"), or empty.
     const std::string& bikePrompt() const { return m_bikePrompt; }
     // What bikes did lately, for the sound: each with a running number, so a listener plays each once.
     struct NumberedBikeEvent { uint64_t number = 0; bikes::BikeEvent event; };

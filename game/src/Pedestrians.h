@@ -93,16 +93,16 @@ constexpr int kCivilianLooks = 24;
 enum class ResponderLook {
     OfficerMale, OfficerFemale, OfficerMale2, ParamedicMale, ParamedicFemale, Firefighter, Firefighter2,
     // The city's crews (city/CityServices.h): hi-vis over work clothes.
-    SanitationMale, SanitationFemale, SanitationMale2, // Streets & Sanitization: lime hi-vis jackets, navy work pants
-    TowDriver,       // Untied Road Towing: dark work shirt, hi-vis
+    SanitationMale, SanitationFemale, SanitationMale2, // Streets & Sanitation: lime hi-vis jackets, navy work pants
+    TowDriver,       // Calder Road Towing: dark work shirt, hi-vis
     ParkingAide,     // the Dept. of Fine-ance's ticket writers: light blue shirt, navy, hi-vis
     RoadCrew, RoadCrewFemale, // Dept. of Transportation: orange hi-vis
-    Lineworker,      // ComEdy Electric: yellow hi-vis, denim
-    AnimalControl,   // Animal Scare & Control: khaki
-    PestControl,     // Bureau of Rodent Relations: dark green
+    Lineworker,      // Lakeshore Electric: yellow hi-vis, denim
+    AnimalControl,   // Animal Care & Control: khaki
+    PestControl,     // Bureau of Rodent Control: dark green
     Builder, Builder2, BuilderFemale, // building trades: hi-vis vests over work shirts, jeans, boots
     Coroner, CoronerFemale, // the medical examiner's removal crew: navy jackets, khaki trousers
-    MailCarrier, MailCarrierFemale, // the U.S. Postal Disservice: pale blue shirts, navy-grey trousers
+    MailCarrier, MailCarrierFemale, // the U.S. Mail: pale blue shirts, navy-grey trousers
     Landscaper, Landscaper2, // a lawn crew: lime hi-vis tees, work trousers or jeans, boots
     Soldier, Soldier2, SoldierFemale, // the Kaskaw National Guard (six stars): camouflage fatigues, tan boots
     // Street vendors (city/StreetVendors.cpp): their own everyday clothes, an apron, a badge.

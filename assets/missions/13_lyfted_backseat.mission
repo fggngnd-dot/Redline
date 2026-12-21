@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # A rider who has opinions on every lane change. A smooth, spill-free ride
 # is the only way to shut them up.
@@ -10,14 +10,14 @@
 mission lyft_backseat
 title "The backseat driver"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "A rider who knows a better way. Every way is a better way."
 requires done.out
 repeatable
 weight 0.8
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 

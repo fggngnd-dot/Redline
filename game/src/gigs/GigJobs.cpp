@@ -89,7 +89,7 @@ bool rollOffer(story::MissionSystem& missions, Simulation& sim, const story::Sto
         for (const story::CastMember& c : m.cast)
             if (c.id == "fare")
                 out.customer = c.name;
-    if (app == App::Lyfted && !out.customer.empty())
+    if (app == App::RideLine && !out.customer.empty())
         out.pickup = out.customer + " at " + out.pickup;
     // Nowhere sensible (all markers fell back on Teo): no offer.
     return out.metres > 50.0f;

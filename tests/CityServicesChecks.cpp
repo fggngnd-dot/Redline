@@ -576,7 +576,7 @@ int main()
         }
     }
 
-    std::printf("Animal Scare & Control picks up a dog left on its own:\n");
+    std::printf("Animal Care & Control picks up a dog left on its own:\n");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         g_events.clear();
@@ -731,7 +731,7 @@ int main()
         check(g_hydraulic > 0.2f, "the hydraulic pump is heard (recorded)", g_hydraulic);
     }
 
-    std::printf("Rats, and the Bureau of Rodent Relations:\n");
+    std::printf("Rats, and the Bureau of Rodent Control:\n");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Night: the rats come out.
@@ -816,7 +816,7 @@ int main()
         run(sim, 2.0f);
         const int baitedBefore = city.burrowsBaitedTotal();
         const bool sent = sim.sendCityCrew(CrewKind::Rodent);
-        check(sent, "the Bureau of Rodent Relations sent a baiter", sent);
+        check(sent, "the Bureau of Rodent Control sent a baiter", sent);
         const Crew* crew = crewOf(city, CrewKind::Rodent);
         const int cbx = crew ? crew->bx : bx, cbz = crew ? crew->bz : bz;
         const uint32_t crewId = crew ? crew->id : 0;
@@ -951,7 +951,7 @@ int main()
         const Site* after = siteOf(id);
         check(crewedSeen, "the site was crewed (no self-serve while the trucks are there)", crewedSeen);
         check(excavatorDug, "an excavator dug out the ruin", excavatorDug);
-        check(dumpTruck, "a Mack-n-Cheese dump truck came for the debris", dumpTruck);
+        check(dumpTruck, "a Ironhead dump truck came for the debris", dumpTruck);
         check(maxLoads >= CityServices::kTruckLoads, "the excavator filled its body, bucket by bucket", maxLoads);
         check(city.bucketsDumped() > bucketsBefore, "buckets of debris swung into the truck", city.bucketsDumped() - bucketsBefore);
         check(g_audio->rubbleDumps() > dumpsHeardBefore, "the debris heard crashing into the body (recorded)", g_audio->rubbleDumps() - dumpsHeardBefore);
@@ -1007,7 +1007,7 @@ int main()
                     signalled |= p->activity == motion::Activity::DirectTraffic;
             return c->phase == Crew::Phase::Leaving;
         });
-        check(boomTruck, "the Mani-Tex-Mex boom truck", boomTruck);
+        check(boomTruck, "the Liftway boom truck", boomTruck);
         check(legs >= 1.0f, "outriggers down", legs);
         check(rise >= 1.0f, "the boom raised and run out", rise);
         check(hooked, "loads hooked on off the deck", hooked);
@@ -1145,7 +1145,7 @@ int main()
                 return city.bodiesRemoved() > removed && !sim.pedestrians().find(id);
             });
             check(van, "a medical examiner's van came", took);
-            check(coronerModel, "the Chevrolay removal van", coronerModel);
+            check(coronerModel, "the Garrity removal van", coronerModel);
             check(city.photosTaken() - photos >= 4, "the body photographed from round about", city.photosTaken() - photos);
             check(photographed, "camera up to the eye", photographed);
             check(kneeling, "an investigator down beside the body", kneeling);
@@ -1211,7 +1211,7 @@ int main()
                 leftOff |= c->phase == Crew::Phase::Leaving;
                 return leftOff;
             });
-            check(mailTruck, "the Oshgosh delivery truck", mailTruck);
+            check(mailTruck, "the Postline delivery truck", mailTruck);
             check(satchelOut, "the carrier out with the satchel", satchelOut);
             check(posting, "mail into the boxes", posting);
             check(houseCount >= 2 && city.mailDelivered() - delivered >= int(houseCount), "every house round the block",
@@ -1291,7 +1291,7 @@ int main()
             leaving |= c->phase == Crew::Phase::Leaving;
             return leaving;
         });
-        check(yellowBus, "the Blue Bored school bus", yellowBus);
+        check(yellowBus, "the Prairie Coach school bus", yellowBus);
         check(ambers, "amber lights coming up to the stop", ambers);
         check(reds && armOut, "stopped: reds flashing, the stop arm out", reds && armOut);
         check(city.busStopsMade() > stops && city.busDoors() > doors, "stops made, doors opened", city.busStopsMade() - stops);

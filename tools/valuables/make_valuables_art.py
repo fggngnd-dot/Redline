@@ -590,7 +590,7 @@ def canvas_weave(W, H):
     weave = 0.5 + 0.25 * np.sin(x * 1.6) * np.sign(np.sin(y * 0.8)) + 0.25 * np.sin(y * 1.6) * np.sign(np.sin(x * 0.8))
     base = np.ones((H, W, 3), np.float32) * np.array((0.46, 0.42, 0.33), np.float32)
     base *= (0.8 + 0.3 * weave)[..., None]
-    txt = text_mask(W, H, [("CHASED BANK", F("bebas", H * 0.16), (W / 2, H * 0.38), "mm"),
+    txt = text_mask(W, H, [("UNION LAKE BANK", F("bebas", H * 0.16), (W / 2, H * 0.38), "mm"),
                            ("DEPOSIT", F("bebas", H * 0.12), (W / 2, H * 0.56), "mm")])
     return compose(base, [(txt * 0.85, (0.1, 0.12, 0.28))])
 
@@ -728,7 +728,7 @@ def coin_relief(S, kind):
                 bw = rng.uniform(S * 0.03, S * 0.06)
                 top = rng.uniform(S * 0.3, S * 0.55)
                 if abs(x - S * 0.47) < S * 0.03:
-                    top = S * 0.22  # Wheelie's Tower
+                    top = S * 0.22  # Sentinel Tower
                 di.rectangle([x, top, x + bw, S * 0.62], fill=230)
                 x += bw + 1
             for k in range(4):

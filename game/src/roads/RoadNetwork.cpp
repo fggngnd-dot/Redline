@@ -317,7 +317,7 @@ void RoadNetwork::buildRail()
             continue;
         RailLine line;
         line.name = el.name;
-        line.operatorName = "Constantly Tardy Authority";
+        line.operatorName = "Shy Town Transit Authority";
         line.intercity = false;
         line.track = std::move(built.front());
         // Up on the El's steel, except the Crimson and Blue Lines, which go

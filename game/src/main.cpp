@@ -22,7 +22,7 @@
 //   1-7, Q / E        pick a weapon / previous / next (E acts instead where a prompt shows)
 //   T                 a row of range dummies to practise on
 //
-// Places (Portly's, 7-Elevated, Chased Bank HQ, two homes for sale)
+// Places (Portly's, 7-Elevated, Union Lake Bank HQ, two homes for sale)
 //   P                 go to the next place's front door
 //   E                 the action on screen (hold it to empty a till, crack a safe...)
 //   Point a gun at a cashier or teller to start a hold-up
@@ -277,7 +277,7 @@ bool writeRadioDemo(const std::string& path)
     d.set(Trait::Weapon, "handgun", 0.9f, t);
     sandbox::SuspectDescription car = d;
     car.inCar = true;
-    car.set(Trait::Vehicle, "Toyoyo Calmly", 0.9f, t);
+    car.set(Trait::Vehicle, "Hoshida Serene", 0.9f, t);
     car.set(Trait::VehicleColour, "silver", 0.95f, t);
     car.set(Trait::Plate, "7KX", 0.8f, t);
     car.set(Trait::Heading, "north", 1.0f, t);
@@ -294,12 +294,12 @@ bool writeRadioDemo(const std::string& path)
     };
     const std::vector<RadioLine> script = {
         line(RadioVoice::Dispatcher, 0, "Dispatch",
-             sandbox::radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street, The Ring", d, t, 3)),
+             sandbox::radio::crimeCall("silent alarm: armed robbery at Union Lake Bank", "Michigain Avenue and Madcap Street, The Ring", d, t, 3)),
         // One voice on the scanner (vvslov): she retells the units herself.
         line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::relayed("Squad 12", "Squad 12, show me responding from Shy Town P.D. 1st District.")),
         line(RadioVoice::Dispatcher, 0, "Dispatch", "Unit 41, copy, you're out on a traffic stop, Wacky Drive near Wells Street.", true),
         line(RadioVoice::Dispatcher, 0, "Dispatch",
-             sandbox::radio::relayed("Squad 13", "Squad 13, I'm in pursuit of a silver Toyoyo Calmly, northbound on Michigain Avenue toward Madcap Street. Requesting backup.")),
+             sandbox::radio::relayed("Squad 13", "Squad 13, I'm in pursuit of a silver Hoshida Serene, northbound on Michigain Avenue toward Madcap Street. Requesting backup.")),
         line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::descriptionUpdate(car, t, 5)),
         line(RadioVoice::Dispatcher, 0, "Dispatch",
              sandbox::radio::relayed("Squad 13", "Squad 13, still in pursuit, now westbound on Madcap Street approaching Wells Street, speeds about 60.")),
@@ -483,7 +483,7 @@ bool writeRadioDemo(const std::string& path)
 //   --music-demo FILE.wav  audio A4/A8: the score following a scripted day (exploring, stealth, a fist fight, car and foot chases, a gunfight, wasted, night and storm exploring)
 //   --sound-gaps-demo FILE.wav  audio A3: wet road, spray, flat tyre, roller shutter, vault job, tills, new animals
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
-//                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
+//                              7 hunting rifle, 8 bow; the last two are bought at Ironback Outdoor, given here for testing)
 //   --aim                      hold the aim button
 //   --fire-at N --fire-for M   pull the trigger at frame N, holding it for M frames (default 1)
 //   --dummies                  stand a row of range dummies ahead at the start
@@ -544,7 +544,7 @@ bool writeRadioDemo(const std::string& path)
 //   --subtitles                start with subtitles on (the radio's words, the call log and what the police know; U toggles)
 //   --radio-demo FILE.wav      write a sample dispatcher callout through the radio to a WAV file, then quit
 //   --nowildlife               no animals or birds
-//   --poi K D                  start on foot D m in front of wild-country place K, facing it (0 Bass Ackwards
+//   --poi K D                  start on foot D m in front of wild-country place K, facing it (0 Ironback Outdoor
 //                              (D < 0: at its counter), 1 trailhead, 2 hunting stand, 3 cabin, 4 mine, 5 plane crash,
 //                              6 Bigfoot crossing, 7 bear den, 8 elk meadow)
 //   --fell-trees FRAME         bring down ~14 trees 45 m ahead of the view at FRAME (they fall for real, across the view)
@@ -2556,11 +2556,11 @@ int run(int argc, char** argv)
         if (places)
             places->addCash(dollars);
     };
-    // Wheelie's Tower: its lifts, landing doors, glass and furniture.
+    // Sentinel Tower: its lifts, landing doors, glass and furniture.
     // (One TowerSystem + TowerView per building with lifts.)
     std::vector<std::unique_ptr<sandbox::buildings::TowerSystem>> towers;
     std::vector<std::unique_ptr<sandbox::buildings::TowerView>> towerViews;
-    // The Collection: one-off cars in Marina Pity's east cob, and where each waits to be found.
+    // The Collection: one-off cars in Marina Towers' east cob, and where each waits to be found.
     std::unique_ptr<sandbox::buildings::CollectionSystem> collection;
     sandbox::buildings::CollectionView collectionView;
     collectionView.loadHud();
@@ -2614,7 +2614,7 @@ int run(int argc, char** argv)
     sandbox::phone::PhoneProp phoneProp;
     phoneProp.build();
     sandbox::phone::PhoneContext phoneCtx;
-    // The gig apps on the phone: DoorDosh, Amazoom Flex, Lyfted (gigs/GigSession.h).
+    // The gig apps on the phone: DoorDosh, ParcelRun, RideLine (gigs/GigSession.h).
     sandbox::gigs::GigSession gigs;
     gigs.hud.load();
     // Brandt Bail Bonds' board of skip files (gigs/Bounty.h): walking into the office opens it.
@@ -2635,13 +2635,13 @@ int run(int argc, char** argv)
     };
     auto gigApp = [](sandbox::phone::Screen sc) {
         return sc == sandbox::phone::Screen::DoorDosh  ? sandbox::gigs::App::DoorDosh
-               : sc == sandbox::phone::Screen::Amazoom ? sandbox::gigs::App::Amazoom
-                                                       : sandbox::gigs::App::Lyfted;
+               : sc == sandbox::phone::Screen::ParcelRun ? sandbox::gigs::App::ParcelRun
+                                                       : sandbox::gigs::App::RideLine;
     };
     auto gigScreen = [](sandbox::gigs::App app) {
         return app == sandbox::gigs::App::DoorDosh  ? sandbox::phone::Screen::DoorDosh
-               : app == sandbox::gigs::App::Amazoom ? sandbox::phone::Screen::Amazoom
-                                                    : sandbox::phone::Screen::Lyfted;
+               : app == sandbox::gigs::App::ParcelRun ? sandbox::phone::Screen::ParcelRun
+                                                    : sandbox::phone::Screen::RideLine;
     };
     phone.appOpened = [&](sandbox::phone::Screen sc) { gigs.apps.opened(gigApp(sc)); };
     phone.appInput = [&](sandbox::phone::Screen sc, const sandbox::phone::PhoneInput& k) {
@@ -3220,7 +3220,7 @@ int run(int argc, char** argv)
                 }
             });
             dev.addChoice("TELEPORT", "Wild country", "Hunting grounds and places in the Ironback Mountains.",
-                          {"Bass Ackwards store", "Trailhead", "Hunting stand", "Cabin", "Old mine", "Plane crash", "Bigfoot crossing", "Bear den", "Elk meadow"},
+                          {"Ironback Outdoor store", "Trailhead", "Hunting stand", "Cabin", "Old mine", "Plane crash", "Bigfoot crossing", "Bear den", "Elk meadow"},
                           [&] { return devPoiPick; }, [&](int v) { devPoiPick = v; });
             dev.addButton("TELEPORT", "Go to that place", "", [&] {
                 const auto& wc = sandbox::wild::wildCountry(*world.world);
@@ -3826,14 +3826,14 @@ int run(int argc, char** argv)
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Pothole) ? "Pothole crew on its way" : "No street here");
             });
             dev.addButton("CITY SERVICES", "Send animal control", "For the nearest dog whose owner is dead or down.", [&] {
-                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::AnimalControl) ? "Animal Scare & Control on its way"
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::AnimalControl) ? "Animal Care & Control on its way"
                                                                                               : "No dog on its own near here");
             });
             dev.addButton("CITY SERVICES", "Send a ComEdy line crew", "A bucket truck to the nearest street pole: outriggers, the lineman up in the bucket.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::LineCrew) ? "ComEdy line crew on its way"
                                                                                          : "No street poles near here (industrial and bungalow streets)");
             });
-            dev.addButton("CITY SERVICES", "Send the rat baiter", "Bureau of Rodent Relations baits the burrows on the rattiest block near you.", [&] {
+            dev.addButton("CITY SERVICES", "Send the rat baiter", "Bureau of Rodent Control baits the burrows on the rattiest block near you.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Rodent) ? "Rat baiter on the way" : "No rat burrows near here");
             });
             dev.addButton("CITY SERVICES", "Send the building site crew", "Whatever the nearest building site's stage still needs: excavator, dump truck, ready-mix, boom truck, builders.", [&] {
@@ -3842,7 +3842,7 @@ int run(int argc, char** argv)
             dev.addButton("CITY SERVICES", "Send the medical examiner", "The removal van for the nearest body: photographed, bagged, wheeled to the van on the cot.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Coroner) ? "The medical examiner's van is on its way" : "No body near here");
             });
-            dev.addButton("CITY SERVICES", "Send a mail carrier", "The U.S. Postal Disservice truck to the nearest house block: the carrier walks each side.", [&] {
+            dev.addButton("CITY SERVICES", "Send a mail carrier", "The U.S. Mail truck to the nearest house block: the carrier walks each side.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Mail) ? "Mail carrier on the way" : "No houses near here");
             });
             dev.addButton("CITY SERVICES", "Send a school bus", "A yellow bus runs its stops on the house blocks near you: ambers, stop arm, reds; traffic waits.", [&] {
@@ -6908,7 +6908,7 @@ int run(int argc, char** argv)
         // --- Streaming: load what's near, drop what's far ---
         if (!streamingFrozen) {
             redline::profile::Scope streamScope("streaming");
-            // Up Wheelie's Tower the city round you stays detailed (height counts from the floor you're on).
+            // Up Sentinel Tower the city round you stays detailed (height counts from the floor you're on).
             {
                 const glm::vec3 feet = sim.player().feet();
                 float ground = 0.0f;
@@ -7825,7 +7825,7 @@ int run(int argc, char** argv)
             // The places' rooms first (nearest first): they matter most when you're in one.
             std::vector<redline::Bounds> placeRooms;
             for (const auto& t : towers)
-                t->litRooms(viewPos, 45.0f, placeRooms); // Wheelie's Tower's floors (lit day and night)
+                t->litRooms(viewPos, 45.0f, placeRooms); // Sentinel Tower's floors (lit day and night)
             places->litRooms(viewPos, 70.0f, placeRooms);
             for (const redline::Bounds& room : placeRooms)
                 if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
@@ -7966,7 +7966,7 @@ int run(int argc, char** argv)
                 if (near)
                     instances.back().shadowMesh = streetPropFarMeshes[size_t(k.prop.kind)].get();
             }
-            // Bass Ackwards' shop floor sounds and lights like an indoor room.
+            // Ironback Outdoor's shop floor sounds and lights like an indoor room.
             const redline::Bounds storeRoom = sandbox::wild::wildCountry(w).storeRoom();
             if (storeRoom.valid() && renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes) {
                 const glm::vec3 c = (storeRoom.min + storeRoom.max) * 0.5f;

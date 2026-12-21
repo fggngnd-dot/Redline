@@ -21,7 +21,7 @@ namespace sandbox::power {
 
 namespace {
 
-// ComEdy's line truck (the Halt-Tek bucket truck the city's line crews drive), else the F-1500 pickup.
+// ComEdy's line truck (the Halt-Tek bucket truck the city's line crews drive), else the G-1500 pickup.
 int truckModel()
 {
     const int m = carModelWithLivery(Livery::Utility);
