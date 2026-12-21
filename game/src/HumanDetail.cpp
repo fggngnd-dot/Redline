@@ -1,4 +1,5 @@
 #include "HumanDetail.h"
+#include "SkinDetail.h"
 #include "Tattoos.h"
 #include "CharacterMeshes.h"
 #include "Random.h"
@@ -941,6 +942,7 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             d.flatColor = glm::vec3(0.62f, 0.45f, 0.36f);
             d.flatRoughness = 0.5f;
             const int layer = lib.add(d);
+            registerSkinDetailLayer(lib, name, tile, layer, d.albedo, d.arm); // its twin, layer + 1 (SkinDetail.h)
             if (tile == "body")
                 pack.bodyLayer = layer;
             else if (tile == "face")
@@ -1026,6 +1028,7 @@ void registerHumanTextures(redline::TextureLibrary& lib)
     g_packs.clear();
     for (const char* name : characterPackNames())
         registerPack(lib, name);
+    bakeSkinDetail();
     char msg[128];
     std::snprintf(msg, sizeof msg, "Skin and hair textures baked in %.1f s",
                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());

@@ -83,7 +83,7 @@ GLMesh::GLMesh(const MeshData& data, MeshUsage usage) : m_indexCount(GLsizei(dat
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 4, GL_SHORT, GL_TRUE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, normal))); // w: own wetness
     glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 3, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, color)));
+    glVertexAttribPointer(2, 4, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, color)));
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 1, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, material)));
     glEnableVertexAttribArray(4);

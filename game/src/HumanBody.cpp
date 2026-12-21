@@ -1,4 +1,5 @@
 #include "HumanBody.h"
+#include "SkinDetail.h"
 #include "HumanDetail.h"
 #include "Random.h"
 #include "Surfaces.h"
@@ -1221,6 +1222,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             hairRig->length = strandLen;
         }
     }
+    // Skin detail (SkinDetail.h): wrinkles, blood flow, thinness and cavity on a pack's skin.
+    prepareSkinDetail(faceRig, out);
     return true;
 }
 

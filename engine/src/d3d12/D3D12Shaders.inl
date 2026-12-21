@@ -821,7 +821,7 @@ struct VSIn
 {
     float3 pos : POSITION;
     float4 nrm : NORMAL; // w: a character's own wetness (Mesh.h withOwnWetness), 0 = none
-    float3 col : COLOR;
+    float4 col : COLOR; // w: skin detail (Mesh.h skinDetailColourW), 1 = none
     float mat : MATERIAL;
     float2 uv : TEXCOORD;
     float layer : LAYER;
@@ -922,6 +922,7 @@ struct LitVSOut
     nointerpolation float fade : FADE; // MeshInstance::fade (dithered detail-level cross-fade)
     nointerpolation float noSnow : NOSNOW; // 1: skinned (people): no snow from the ground's cover
     float ownWet : OWNWET;      // > 0: a character's own wetness (CharacterGrime): 0.002 dry .. 1 soaked
+    float2 skinDetail : SKINDETAIL; // skin detail (HF1): x strain -1 stretched .. +1 bunched, y flush; x < -5: none
     float4 curClip : CURCLIP;   // unjittered, this frame (motion vectors)
     float4 prevClip : PREVCLIP; // where this point was on last frame's screen
 };
@@ -929,6 +930,7 @@ struct LitVSOut
 LitVSOut LitVS(VSIn i)
 {
     LitVSOut o;
+    o.skinDetail = float2(-9.0, 0.0);
     float2 uvOut = i.uv;
     o.noSnow = 0.0;
 #ifdef SKINNED
@@ -1021,8 +1023,13 @@ LitVSOut LitVS(VSIn i)
     }
     o.params = i.instParams;
     o.fade = i.instExtra.y;
-    o.albedo = pow(abs(i.col), 2.2); // sRGB -> linear
-    o.rawColor = i.col;
+    o.albedo = pow(abs(i.col.rgb), 2.2); // sRGB -> linear
+    o.rawColor = i.col.rgb;
+    // Skin detail (HF1): strain step x 16 + flush step, over 512 above 2 (exact in a half float).
+    if (i.col.w > 1.5) {
+        float q = floor((i.col.w - 2.0) * 512.0 + 0.5);
+        o.skinDetail = float2((floor(q / 16.0) - 31.0) / 31.0, fmod(q, 16.0) / 15.0);
+    }
     o.uv = uvOut;
     o.mat = (uint)(i.mat + 0.5);
     o.layer = (int)floor(i.layer + 0.5);
@@ -1197,6 +1204,25 @@ float3 skinScatter(float3 Ngeo, float3 N, float3 L)
     d *= d * (1.0 + w) / (1.0 + w * 0.5); // squared wrap, roughly energy-kept
     float edge = saturate(1.0 - abs(nlGeo) * 2.2);
     return d + float3(0.09, 0.015, 0.0) * edge; // the warm band at the shadow line
+}
+
+// Light through thin skin (Jimenez, Whelan, Sundstedt and Gutierrez, "Real-Time
+// Realistic Skin Translucency", 2010): skin's diffusion profile as a sum of six
+// Gaussians, evaluated at s (distance through the skin, scaled). Red goes
+// furthest, so the glow through an ear is deep red-orange.
+float3 skinTransmittance(float s)
+{
+    float dd = -s * s;
+    return float3(0.233, 0.455, 0.649) * exp(dd / 0.0064) + float3(0.1, 0.336, 0.344) * exp(dd / 0.0484) +
+           float3(0.118, 0.198, 0.0) * exp(dd / 0.187) + float3(0.113, 0.007, 0.007) * exp(dd / 0.567) +
+           float3(0.358, 0.004, 0.0) * exp(dd / 1.99) + float3(0.078, 0.0, 0.0) * exp(dd / 7.41);
+}
+
+// Specular occlusion from ambient occlusion (Lagarde and de Rousiers, "Moving
+// Frostbite to PBR", 2014): no shine deep in a crease or pore.
+float specOcclusion(float NdotV, float ao, float roughness)
+{
+    return saturate(pow(max(NdotV + ao, 1e-4), exp2(-16.0 * roughness - 1.0)) - 1.0 + ao);
 }
 
 float2 envBRDF(float NdotV, float roughness)
@@ -1664,6 +1690,13 @@ LitOut LitPS(LitVSOut i)
         if (i.mat == 27u) // fur: the hair lies along u, not v
             strandT = cross(dp2, N) * du1.x + cross(N, dp1) * du2.x;
     }
+    // Skin detail (HF1): a pack's skin reads its detail layer (the next layer):
+    // wrinkle normals that show only where the face bunches up (Jimenez et al.,
+    // "Practical and Realistic Facial Wrinkles Animation"), blood under the skin
+    // (flushed folds, pale stretched skin, effort and anger), how thin it is
+    // (light through ears and nostrils) and its cavities (no shine in pores).
+    bool skinDetail = textured && i.mat == MAT_SKIN && i.skinDetail.x > -5.0 && i.layer + 1 < 256;
+    float skinThin = 0.0, skinCavity = 1.0, skinFold = 1.0;
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
@@ -1672,10 +1705,28 @@ LitOut LitPS(LitVSOut i)
         albedo *= a;
         float2 nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
+        if (skinDetail) {
+            float3 dc = float3(tuv, i.layer + 1);
+            float3 dm = tAlbedo.SampleBias(sAniso, dc, gUpscale.x).rgb; // r blood, g thin, b cavity (stored gamma-encoded: reads back linear)
+            float2 wn = tNormalMap.SampleBias(sAniso, dc, gUpscale.x).xy * 2.0 - 1.0;
+            float strain = i.skinDetail.x;
+            float crease = smoothstep(0.03, 0.45, strain);
+            float smooth_ = saturate(-strain);
+            nxy = nxy * (1.0 - 0.45 * smooth_) + wn * crease; // stretched skin: pores and lines pulled flatter
+            float vasc = dm.r;
+            float flushed = vasc * saturate(0.55 * max(strain, 0.0) + 0.65 * i.skinDetail.y);
+            float pale = vasc * smooth_ * 0.7;
+            albedo *= lerp(float3(1.0, 1.0, 1.0), float3(1.10, 0.90, 0.91), flushed);  // haemoglobin: more red, less green and blue
+            albedo *= lerp(float3(1.0, 1.0, 1.0), float3(0.97, 1.02, 1.03) * 1.05, pale); // blood pushed out: lighter, less red
+            skinThin = dm.g;
+            float fold = tArm.SampleBias(sAniso, dc, gUpscale.x).r; // detail ARM red: 1 open skin, 0 deepest part of a fold
+            skinFold = lerp(1.0, fold, 0.5 * crease); // skin folded into itself shades its own crease
+            skinCavity = lerp(1.0, dm.b, 0.85) * (1.0 - 0.5 * crease * (1.0 - dm.b)) * skinFold;
+        }
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, tuv, tn);
         float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
-        texAO = lerp(1.0, arm.r, 0.8);
+        texAO = lerp(1.0, arm.r, 0.8) * skinFold;
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
         if (leaves || strands) {
@@ -2757,6 +2808,7 @@ LitOut LitPS(LitVSOut i)
             spec = (D_GGX(NdotH, a1 + 0.0016) * V_SmithGGX(NdotV, saturate(NdotLraw), a1) * 0.35 +
                     D_GGX(NdotH, a2) * V_SmithGGX(NdotV, saturate(NdotLraw), a2) * 0.65) * F * saturate(NdotLraw);
         }
+        if (skinDetail) spec *= skinCavity * specOcclusion(NdotV, ao, roughness);
         if (person && i.mat == MAT_PLAIN && !strands && metal < 0.5) {
             // Fabric: a little of the broad highlight, the rest as sheen.
             float3 sheenCol = lerp(albedo, float3(1.0, 1.0, 1.0), 0.25) * 0.35;
@@ -2799,6 +2851,14 @@ LitOut LitPS(LitVSOut i)
             spec = (0.04 * s1 + tint * 0.06 * s2) * (1.0 + 1.2 * wet) * saturate(NdotLraw * 0.8 + 0.25) * furShade;
         }
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
+        if (skinDetail && skinThin > 0.01) {
+            // Back-lit: the sun through ears, nostrils, lips and fingers (the
+            // baked thinness picks the distance through; thick parts pass nothing).
+            // The sun shadow only says whether a building or a tree is in the way.
+            float through = saturate(0.3 - NdotLraw);
+            float3 tr = skinTransmittance(lerp(2.6, 0.25, skinThin)) * skinThin;
+            direct += diffuseColor * tr * through * radiance / PI * shadow * saturate(1.4 * ao);
+        }
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         // Skin's creases stay warm (light bounces around inside them: red survives).
@@ -2813,6 +2873,7 @@ LitOut LitPS(LitVSOut i)
     // rough ones get a blurry sky reflection right here.
     float2 brdf = envBRDF(NdotV, roughness);
     float3 envSpec3 = f0 * brdf.x + brdf.y;
+    if (skinDetail) envSpec3 *= skinCavity * specOcclusion(NdotV, ao, roughness);
     float envSpec = luminance(envSpec3);
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
     // in front of it looking straight on (water 2%), nearly all of it at a

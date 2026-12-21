@@ -127,6 +127,7 @@
 #include "trees/Undergrowth.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
+#include "SkinDetail.h"
 #include "CharacterGrime.h"
 #include "Tattoos.h"
 #include "HairSim.h"
@@ -823,6 +824,7 @@ struct Options {
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
+    bool skinDetail = true;     // --no-skin-detail: no expression wrinkles, blood flow or light through skin (before/after shots)
     std::string outfit;         // --outfit a,b,c | none: what Teo wears (his pack's garments)
     std::string grimeLook;      // --grime-look wet|rain|sweat|dirt|mud|blood|beaten|all: show him soaked, sweaty, dirty, bloodied
     std::vector<std::pair<int, int>> tattoos; // --tattoo DESIGN SPOT (repeatable): ink on him (body::tattooDesigns, body::BodySpot)
@@ -1499,6 +1501,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--city-crew") && i + 2 < argc) {
             o.cityCrew = int(std::strtol(argv[++i], nullptr, 10));
             o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--no-skin-detail")) {
+            o.skinDetail = false;
         } else if (!std::strcmp(argv[i], "--face") && i + 1 < argc) {
             o.faceMood = argv[++i];
         } else if (!std::strcmp(argv[i], "--outfit") && i + 1 < argc) {
@@ -2028,6 +2032,7 @@ int run(int argc, char** argv)
     const auto rainDrops = std::make_unique<redline::Mesh>(sandbox::rainMesh(9000));
     const auto wavePatch = std::make_unique<redline::Mesh>(sandbox::buildWavePatch());
     renderer.grime = opt.grimeStrength;
+    sandbox::setSkinDetailEnabled(opt.skinDetail);
     sandbox::registerHumanTextures(textureLibrary); // skin, eyes and hair, baked for the people
     sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
@@ -2273,6 +2278,7 @@ int run(int argc, char** argv)
     sandbox::ClothState playerCloth;
     sandbox::FaceRig playerFaceRig; // his face's blendshapes (FaceSim.h)
     sandbox::FaceState playerFace;
+    float playerFlush = 0.0f; // blood in his face (effort, anger, pain): SkinDetail.h
     redline::anim::HandGrips playerGrips;
     sandbox::ui::EmoteWheel emoteWheel;
     // In a vehicle: hold U (D-pad left) for the vehicle menu; the direct keys (signals, lights, duck...).
@@ -7119,10 +7125,12 @@ int run(int argc, char** argv)
                     face.fear = m == "fear" ? 1.0f : 0.0f;
                     face.effort = m == "effort" ? 1.0f : face.effort;
                     face.talk = m == "talk" ? 1.0f : 0.0f;
+                    face.smile = m == "smile" ? 1.0f : face.smile;
                     face.out = m == "out" || face.out;
                     face.noBlink = true;
                 }
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
+                playerFlush = std::clamp(0.8f * playerFace.puff + 0.5f * face.anger + 0.35f * playerFace.pain, 0.0f, 1.0f);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
             }
             // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
@@ -7174,6 +7182,9 @@ int run(int argc, char** argv)
                 }
                 playerGrime.paint(skinnedVertices);
             }
+            // Wrinkles and blood flow where his face moves (SkinDetail.h), after the grime set its wetness.
+            if (playerFaceRig.valid())
+                sandbox::applySkinDetail(playerFaceRig, playerFace, playerFlush, skinnedVertices);
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
             {
