@@ -740,7 +740,11 @@ void checkTourist()
                 const glm::vec2 stepTo = glm::vec2(at.x, at.z) + glm::normalize(to) * std::min(8.0f, glm::length(to));
                 at = glm::vec3(stepTo.x, s.sim->pedestrians().groundHeight(s.sim->world(), stepTo), stepTo.y);
                 s.sim->dropPlayerAt(at.x, at.z, 0.0f, at.y + 2.0f);
-                s.step({}, int(4.0f / Simulation::kStep));
+                // Wait for them to catch up (slow machines step people less evenly).
+                s.until([&] {
+                    Pedestrian* f = s.ped(tourist);
+                    return s.ended(Kind::LostTourist) || !f || glm::length(glm::vec2(f->position.x - at.x, f->position.z - at.z)) < 5.0f;
+                }, 12.0f);
             }
             s.until([&] { return s.ended(Kind::LostTourist) != nullptr; }, 20.0f);
             const EncounterEvent* end = s.ended(Kind::LostTourist);
