@@ -496,7 +496,7 @@ bool writeRadioDemo(const std::string& path)
 //   --felony-stop F            the same, but the car comes back stolen (a high-risk stop)
 //   --no-dash-cam              stay on the normal camera when pulled over
 //   --noservices               no police, ambulances or fire engines
-//   --noradio                  no police radio voice (dispatch callouts)
+//   --noradio                  no police radio sound (dispatch callouts)
 //   --carry                    start carrying a black duffel bag (as after a bank job)
 //   --subtitles                start with subtitles on (the radio's words, the call log and what the police know; U toggles)
 //   --radio-demo FILE.wav      write a sample dispatcher callout through the radio to a WAV file, then quit
@@ -2589,7 +2589,7 @@ int run(int argc, char** argv)
     std::vector<const redline::Mesh*> debrisWheels;
     for (const CarMeshes& cm : carMeshes)
         debrisWheels.push_back(cm.wheel.get());
-    // The police radio: the dispatcher's voice (Windows' own speech engine, or espeak-ng elsewhere).
+    // The police radio: her calls as subtitles over real radio key-up, static and squelch (no synthetic voices).
     sandbox::DispatchRadio dispatchRadio(opt.radio && !opt.mute ? audio.get() : nullptr);
     serviceView.subtitles = opt.subtitles;
     if (opt.carry)
@@ -5614,8 +5614,10 @@ int run(int argc, char** argv)
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
         // Paused (or the full map is up): the world's sounds stop too, only the menus speak.
+        // The intro and title screen too: the live city behind the menu is seen, not
+        // heard (no birds or traffic over the logo and the menu theme).
         if (audio)
-            audio->paused = frontEnd.pausesGame() || mapOpen;
+            audio->paused = frontEnd.pausesGame() || mapOpen || frontEnd.showsTitle();
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
         const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || gearView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
         follow.mouseLook = !wheelOpen && !mapOpen;
@@ -5639,7 +5641,7 @@ int run(int argc, char** argv)
             sim.pedestrians().hour = peopleHour();
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
-            places->update(sim, placeIn, step);
+            { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }
             {
                 // Loose valuables: the loot physics, E to take, G to drop.
                 sandbox::valuables::LootInput lootIn;
@@ -5683,7 +5685,7 @@ int run(int argc, char** argv)
                         loot.layOut(rows, glm::vec3(feet.x, ground, feet.z) + fw * 0.7f, fw);
                     }
                 }
-                loot.update(step, lootIn);
+                { redline::profile::Scope s("sim: loot"); loot.update(step, lootIn); }
                 if (opt.lootDemoAt >= 0 && (frame == opt.lootDemoAt + 1 || frame == opt.lootDemoAt + 20)) {
                     // What the demo spread did: are the things where they were put, and what do they rest on?
                     int alive = 0;
@@ -5703,18 +5705,39 @@ int run(int argc, char** argv)
             for (const auto& pl : places->places())
                 if (pl.owned)
                     sim.homeDoors.push_back(pl.design.entrance);
-            for (auto& t : towers)
-                t->update(sim.player(), towerIn, step);
+            {
+                redline::profile::Scope s("sim: towers");
+                for (auto& t : towers)
+                    t->update(sim.player(), towerIn, step);
+            }
             if (collection) {
+                redline::profile::Scope s("sim: collection");
                 std::vector<std::string> said;
                 collection->update(sim, story, said);
                 for (const std::string& line : said)
                     frontEnd.toast(line);
             }
             sim.services().setDispatchDesk(places->dispatchDesk(sim));
-            bodyShops->update(sim, *places, shopIn, step);
-            bodyView.update(sim, pocketIn, dt * speed);
-            missions->update(sim, story, missionIn, step);
+            { redline::profile::Scope s("sim: body shops"); bodyShops->update(sim, *places, shopIn, step); }
+            { redline::profile::Scope s("sim: body view"); bodyView.update(sim, pocketIn, dt * speed); }
+            { redline::profile::Scope s("sim: missions"); missions->update(sim, story, missionIn, step); }
+            {
+                // The step budget tripped: say so (with what the step spent its time on), at most every 10 s.
+                static uint64_t droppedBefore = 0;
+                static double lastSlowNote = -1e9;
+                if (sim.stepsDropped() > droppedBefore && now - lastSlowNote > 10.0) {
+                    lastSlowNote = now;
+                    std::string what;
+                    for (const redline::profile::Section& s : redline::profile::lastFrame())
+                        if (s.ms >= 1.0f && std::string(s.name).rfind("sim: ", 0) == 0)
+                            what += (what.empty() ? "" : ", ") + std::string(s.name + 5) + " " + std::to_string(int(s.ms + 0.5f));
+                    redline::log::warn("Simulation over its time budget (last step " + std::to_string(int(sim.lastStepMs() + 0.5f)) +
+                                       " ms): game time slowed to keep the frame rate. Last frame's slow parts: " +
+                                       (what.empty() ? std::string("none listed") : what));
+                    liveStats.mark(now, "simulation over budget");
+                }
+                droppedBefore = sim.stepsDropped();
+            }
             playSeconds += step;
         }
         if (frame == opt.demolishAt)
@@ -7793,6 +7816,7 @@ int run(int argc, char** argv)
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             gameMusic.enabled = settings.scoreInPlay;
+            gameMusic.explorePieces = settings.exploreMusic;
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
             bikeAudio.update(sim, viewPos, right, paused);

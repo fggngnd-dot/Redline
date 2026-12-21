@@ -1,23 +1,15 @@
 #pragma once
-// The police radio: the dispatcher and the units talking, out loud.
+// The police radio: the dispatcher's calls, heard on the air.
 //
-// Voices, best first:
-//  1. Piper neural voices (natural, human-sounding). Piper (MIT licence) and
-//     the voices (public domain recordings) are downloaded into
-//     bin/assets/voices when CMake configures, and run offline as a separate
-//     program. The dispatcher has her own voice; each unit gets one of the
-//     officers' voices.
-//  2. The speech engine built into Windows (SAPI): a woman's voice for
-//     dispatch, men's and women's voices for the units where installed.
-//  3. espeak-ng, if it's installed (Linux).
-// With none of them the radio still keys up and the subtitles show.
+// No synthetic voices (vvslov, 12-20: assets come from people and real
+// recordings, AI generation only as a last resort). Until her lines are
+// recorded, each call is a subtitle while the radio keys up, hisses and lets
+// go with real walkie-talkie recordings (assets/sounds/radio). SpeechEngine
+// is where recorded takes plug in, line by line.
 //
-// Clarity first: the radio effect is light (a band-limited speaker, a touch
-// of compression, faint static, the squelch at each end) and never covers
-// the words. Speech is made on a worker thread and played in order. The
-// main channel carries the call and the units answering, one at a time with
-// a short gap; background traffic from other units plays quieter on a
-// second channel and can talk over it, like a real radio.
+// The radio effect is light (a band-limited speaker, a touch of compression,
+// faint static, the squelch at each end). Transmissions are made on a worker
+// thread and played in order, one voice on the air at a time.
 
 #include "RadioScript.h"
 
@@ -34,7 +26,7 @@
 
 namespace sandbox {
 
-// Turns radio lines into speech. Blocking: use it off the main thread.
+// Turns radio lines into speech from recorded takes. Blocking: use it off the main thread.
 class SpeechEngine {
 public:
     SpeechEngine();
@@ -44,7 +36,7 @@ public:
 
     // Mono samples of `line` in its speaker's voice. False if there's no speech engine at all.
     bool speak(const RadioLine& line, std::vector<float>& samples, float& sampleRate);
-    // "Piper neural voices", "Windows speech", "espeak-ng" or "no speech engine".
+    // What's speaking: for now "subtitles only (no recorded voices yet)".
     std::string backend() const;
 
 private:

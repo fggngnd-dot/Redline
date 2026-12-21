@@ -251,6 +251,7 @@ add_library(RedlineGame STATIC
     src/services/DispatchRadio.h
     src/services/Places.cpp
     src/services/Places.h
+    src/services/RadioEditor.cpp
     src/services/RadioScript.cpp
     src/services/K9.cpp
     src/services/RadioScript.h
@@ -547,10 +548,6 @@ add_library(RedlineGame STATIC
     src/stealth/StealthView.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
-if(WIN32)
-    # The police radio's voice: the speech engine built into Windows.
-    target_link_libraries(RedlineGame PRIVATE sapi ole32)
-endif()
 target_include_directories(RedlineGame PUBLIC src)
 
 # Redline Sandbox: a test bed that uses the engine. Walk (or fly) around a generated world.
