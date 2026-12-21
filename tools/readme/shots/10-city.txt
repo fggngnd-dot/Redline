@@ -9,3 +9,4 @@ river-golden-hour | The Kessick River at golden hour: Marina Pity's corncobs, th
 navel-pier | Navel Pier and the Navel Gazer from the lake | --time 0 --camera 2050 45 -620 -68 -6
 museum-campus | The museum campus on the lake: Field Museum, Shedding Aquarium, Addled Planetarium | --time 0 --camera 1550 130 300 -16 -19
 rooftop-kit | Rooftops in Gold Shore at dusk: packaged AC units with kitchen exhaust fans, a dish, vents and a roof hatch, all modelled in Blender | --time 17.5 --player-at 1200 -1610 0 --camera 1203 61 -1586 129 -28
+back-lot-carts | Black garbage and blue recycling carts by a back door, a lantern over it: Blender-modelled bins kit | --hour 9.5 --player-at -262 -3270 0 --camera -268.5 1.8 -3278.5 -25 -11

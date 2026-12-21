@@ -72,12 +72,17 @@ struct Row {
     void put(KitProp id, Random& rng, float gap = 0.12f, float turn = 0.0f)
     {
         const KitPropInfo& info = kitPropInfo(id);
-        const float half = info.size.x * 0.5f / w.length;
+        // A little off square, but never so much that a corner swings into the wall or the next one.
+        const float swing = std::min(0.12f, 0.1f / (0.5f * info.size.x));
+        // Its footprint along the wall and out from it, turned (a cart left at an angle takes more room).
+        const float c = std::abs(std::cos(std::abs(turn) + swing)), s = std::abs(std::sin(std::abs(turn) + swing));
+        const float along = info.size.x * c + info.size.z * s, depth = info.size.x * s + info.size.z * c;
+        const float half = along * 0.5f / w.length;
         if (t + half > 0.95f)
             return;
         t += half;
-        const glm::vec3 p = w.a + (w.b - w.a) * t + w.out * (info.size.z * 0.5f + 0.15f + rng.range(0.0f, 0.12f));
-        out.push_back({id, {p.x, k, p.z}, std::atan2(w.out.x, w.out.z) + turn + rng.range(-0.12f, 0.12f)});
+        const glm::vec3 p = w.a + (w.b - w.a) * t + w.out * (depth * 0.5f + 0.15f + rng.range(0.0f, 0.12f));
+        out.push_back({id, {p.x, k, p.z}, std::atan2(w.out.x, w.out.z) + turn + rng.range(-swing, swing)});
         t += half + gap / w.length;
     }
 };
@@ -117,6 +122,11 @@ void backLotPropsForBlock(const World& world, int bx, int bz, std::vector<Placed
             continue;
         const Wall w = wallOf(x0, z0, x1, z1, side);
         Row row{w, k, rng.range(0.08f, 0.35f), out};
+        // A building being gutted: a roll-off along its open side, and the carts beyond it.
+        if (!lot.house && w.length > 9.0f && rng.chance(0.05f) && open(block, lot, w, 3.2f)) {
+            row.t = 0.06f;
+            row.put(KitProp::RollOff, rng, 0.5f);
+        }
         const bool flats = use == Use::TwoFlat || use == Use::Greystone || use == Use::Walkup || use == Use::Apartments || use == Use::MixedUse;
         const bool shop = lot.shop != ShopKind::None || use == Use::CornerShop || use == Use::MixedUse || use == Use::Hotel;
         const bool works = use == Use::Warehouse || use == Use::Loft;
@@ -146,11 +156,6 @@ void backLotPropsForBlock(const World& world, int bx, int bz, std::vector<Placed
             if (rng.chance(0.5f))
                 row.put(KitProp::BoxPile, rng, 0.3f);
             row.put(KitProp::GarbageCart, rng);
-        }
-        // A building being gutted: a roll-off along its open side.
-        if (!lot.house && w.length > 9.0f && rng.chance(0.05f) && open(block, lot, w, 3.2f)) {
-            Row big{w, k, 0.15f, out};
-            big.put(KitProp::RollOff, rng, 0.5f);
         }
         if (rng.chance(0.015f))
             row.put(KitProp::ShoppingCart, rng, 0.3f, rng.range(-1.2f, 1.2f));

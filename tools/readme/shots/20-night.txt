@@ -9,3 +9,4 @@ aurora | Northern lights over the lakefront | --time 3 --aurora 1 --clouds 0 --n
 neon-wall | A wall of neon signs at the end of a wet street: a chasing marquee, a failing NO, colour streaks on the road | --time 3 --wet --neon-demo --no-lens
 neon-gold-shore | Gold Shore after rain: a club's neon blade over the corner and the light on the wet sidewalk | --time 3 --no-lens --wet --player-at 1183 -1640 0 --camera 1183.5 2.0 -1632 185 6
 neon-marquee | The Paramountain's marquee: neon title, chaser bulbs and a vertical blade up the theatre front | --time 3 --no-lens --wet --player-at 822 -3025 0 --camera 820 3.0 -3026 15 8
+back-door-night | A back-door lantern lighting the yard and the carts at night | --time 3 --no-lens --player-at -262 -3270 0 --camera -268.5 1.8 -3278.5 -25 -8
