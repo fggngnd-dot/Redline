@@ -109,6 +109,7 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Font | Bebas Neue by Dharma Type | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Barlow by Jeremy Tribby | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Atkinson Hyperlegible by Braille Institute | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Models (assets/models/redline_kits: roof, lights, bins) | Rooftop gear, wall lights, carts, roll-off and back-lot junk modelled and textured from scratch for Redline by tools/blender/make_roof_kit.py, make_light_kit.py and make_bin_kit.py (procedural materials, real-world sizes) | Made for Redline | Own work |
 | Character body | MakeHuman base mesh hm08, default skeleton and weights, male and female targets | [MakeHuman](http://www.makehumancommunity.org) | CC0 (assets released Sept 2020) |
 | Character packs (assets/characters) | Shape targets (face, body, ears), the 34 facial expression units, region masks and the unwrapped-face UV layout used to build Teo in Blender (tools/characters) | [MPFB 2 / MakeHuman](https://github.com/makehumancommunity/mpfb2) | CC0 (assets; the plugin code is GPL and is not shipped) |
 | Font | Cinzel by Natanael Gama, UnifrakturMaguntia by j. 'mach' wust, Herr Von Muellerhoff by Sudtipos (banknote and certificate lettering in assets/models/valuables; fetched by tools/valuables/make_valuables_art.py, not shipped as fonts) | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
