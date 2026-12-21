@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # The rider is sure their spouse is cheating and knows where they're going.
 # Beat them to the motel on a countdown, then choose: wait with the rider
@@ -11,14 +11,14 @@
 mission lyft_stakeout
 title ""Follow that car""
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "A rider who thinks their spouse is cheating, and knows which motel."
 requires done.out
 repeatable
 weight 0.4
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 
@@ -64,7 +64,7 @@ else
   say teo "You already know. Whatever happens in there, you don't need to watch it."
   say fare "...Yeah. Yeah. Take me home."
   set gig.mood 2
-  log "Lyfted: talked a rider out of a motel stakeout."
+  log "RideLine: talked a rider out of a motel stakeout."
 end
 wait_talk
 pass

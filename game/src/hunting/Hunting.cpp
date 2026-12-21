@@ -133,7 +133,7 @@ Hunting::Hunting()
     m_items = {
         {"Sell pelts", "Earl buys every hide you carry", 0},
         {"Hunting licence", "One season, all game in season", 35},
-        {"Wimpchester Model 70", ".30-06 bolt-action, 4-12x scope, 20 rounds", 650},
+        {"Hunting Rifle", ".30-06 bolt-action, 4-12x scope, 20 rounds", 650},
         {".30-06 rounds x20", "Soft-point hunting loads", 40},
         {"Bare Bones compound bow", "70 lb draw, sight, 12 broadhead arrows", 480},
         {"Broadhead arrows x12", "Carbon shafts, three-blade heads", 30},
@@ -261,7 +261,7 @@ void Hunting::step(const HuntingInput& in, const HuntingContext& ctx, std::vecto
     if (m_wardenHeat > 0.0f) {
         m_wardenHeat = std::max(0.0f, m_wardenHeat - dt);
         if (m_wardenHeat == 0.0f && m_fine > 0)
-            say("The warden gave up the search. The fine still stands at Bass Ackwards.");
+            say("The warden gave up the search. The fine still stands at Ironback Outdoor.");
     }
 
     // What the player killed: the law, and the legends.
@@ -345,7 +345,7 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
         constexpr float kTap = 0.3f;
         if (int(m_pelts.size()) >= kMaxPelts) {
             m_prompt = liftable ? "No room for another pelt: tap E to shoulder " + what + " whole"
-                                : "You can't carry another pelt: sell at Bass Ackwards";
+                                : "You can't carry another pelt: sell at Ironback Outdoor";
             if (liftable && in.interact)
                 m_hoist = best->id;
             return;
@@ -455,7 +455,7 @@ void Hunting::store(const HuntingInput& in, const HuntingContext& ctx)
         if (in.interact) {
             m_storeOpen = true;
             say(m_fine > 0 ? "\"Warden was in asking about you. Just so you know.\""
-                           : "\"Welcome to Bass Ackwards! Everything for the outdoorsman, nothing for the fish.\"");
+                           : "\"Welcome to Ironback Outdoor! Everything for the outdoorsman, nothing for the fish.\"");
         }
         return;
     }
@@ -509,7 +509,7 @@ void Hunting::buy(int index, const HuntingContext& ctx)
         } else if (c && pay(m_items[2].price)) {
             c->give(combat::WeaponId::HuntingRifle, 20);
             c->select(combat::WeaponId::HuntingRifle);
-            say("Bought the Wimpchester Model 70. Right mouse to look through the scope.", true);
+            say("Bought the Hunting Rifle. Right mouse to look through the scope.", true);
         }
         break;
     case 3:

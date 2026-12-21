@@ -93,7 +93,7 @@ enum Amenity : uint16_t {
     AmClub = 1 << 5,       // a nightclub (downtown and midrise)
     AmPark = 1 << 6,       // a city park block
     AmBeach = 1 << 7,      // the lakefront
-    AmStadium = 1 << 8,    // Wriggly Field or Shoulder Field
+    AmStadium = 1 << 8,    // Lakeview Field or Lakefront Stadium
     AmLateBar = 1 << 9,    // a 4 AM licence
     AmSchool = 1 << 10,
     AmHospital = 1 << 11,

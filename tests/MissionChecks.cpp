@@ -447,12 +447,12 @@ pass
 
     // --- Side jobs: gig apps, the bounty house, a stranger ---
     const char* jobs[] = {"dash_food",         "lyft_ride",       "amazoom_route",   "bail_skip",     "mabel",
-                          // Lyfted's riders (13_lyfted_*): twice each, once per answer
+                          // RideLine's riders (13_lyfted_*): twice each, once per answer
                           "lyft_last_call",    "lyft_drive_thru", "lyft_wait_here",  "lyft_labour",   "lyft_tourist",
                           "lyft_followed",     "lyft_hitchhiker", "lyft_theories",   "lyft_blues",    "lyft_backseat",
                           "lyft_eater",        "lyft_underage",   "lyft_stakeout",   "lyft_fan",      "lyft_granny",
                           "lyft_off_duty",
-                          // DoorDosh and Amazoom Flex variations (14_*)
+                          // DoorDosh and ParcelRun variations (14_*)
                           "dash_double",       "dash_wrong_door", "amazoom_pirate",
                           // Hook & Crook Recovery (22_repo): once per answer to an owner who objects
                           "repo",
@@ -863,7 +863,7 @@ pass
         std::set<std::string> apps;
         for (int j : ms.phoneJobs(story))
             apps.insert(ms.missions()[size_t(j)].app);
-        check(apps.size() == 3 && ms.phoneJobs(story).size() >= 10, "then DoorDosh, Amazoom Flex and Lyfted, several jobs each",
+        check(apps.size() == 3 && ms.phoneJobs(story).size() >= 10, "then DoorDosh, ParcelRun and RideLine, several jobs each",
               double(ms.phoneJobs(story).size()));
         const size_t byDay = ms.phoneJobs(story).size();
         story.set("gig.night", 1);

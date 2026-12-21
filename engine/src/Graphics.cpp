@@ -270,6 +270,31 @@ CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
     return out;
 }
 
+void Renderer::setCloudMap(clouds::CloudMap map)
+{
+    if (!map.valid()) { // no map: the camera's weather everywhere again
+        if (m_cloudMap.valid()) {
+            m_cloudMap = {};
+            ++m_cloudMapVersion;
+        }
+        return;
+    }
+    m_cloudMap = std::move(map);
+    m_cloudRange = m_cloudMap.heightRange();
+    ++m_cloudMapVersion;
+}
+
+const clouds::CloudMap& Renderer::frameCloudMap(const Environment& env, glm::vec2& range)
+{
+    if (m_cloudMap.valid()) {
+        range = m_cloudRange;
+        return m_cloudMap;
+    }
+    m_envCloudMap = clouds::uniformMap(env.cloudCover, env.storm.x, env.storm.y, env.storm.z, env.rainFx.y);
+    range = m_envCloudMap.heightRange();
+    return m_envCloudMap;
+}
+
 void Renderer::finishTaaFrame()
 {
     m_taa.prevActive = m_taa.active;

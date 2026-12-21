@@ -147,6 +147,10 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+# Volumetric clouds C1: the noise, the density, light through cloud, the
+# game's weather map and the gameplay questions (in cloud, sight, visibility).
+add_executable(RedlineCloudChecks CloudChecks.cpp)
+target_link_libraries(RedlineCloudChecks PRIVATE RedlineGame)
 add_executable(RedlineWinterChecks WinterChecks.cpp)
 target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 # Winter S5: ice on the lake, the harbours and the river (growth, loads,
@@ -154,7 +158,7 @@ target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 add_executable(RedlineIceChecks IceChecks.cpp)
 target_link_libraries(RedlineIceChecks PRIVATE RedlineGame)
 
-# Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
+# Sentinel Tower: lift motion limits, the tower's layout, riding the Skydeck
 # express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
 add_executable(RedlineTowerChecks TowerChecks.cpp)
 target_link_libraries(RedlineTowerChecks PRIVATE RedlineGame)
@@ -218,6 +222,11 @@ target_link_libraries(RedlineLifeChecks PRIVATE RedlineGame)
 add_executable(RedlineMemoryChecks MemoryChecks.cpp)
 target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 
+# Kin, friends and revenge (living city L7): ties, word of a killing, resolve and stages,
+# the revenge director, saves, memorials and vigils, avengers in the street, refused service.
+add_executable(RedlineRevengeChecks RevengeChecks.cpp)
+target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
+
 # Detectives working his crimes afterwards (living city L5): case files, evidence,
 # heat, sketches, names, warrants, sightings, linked guns, saves, and a street shooting.
 add_executable(RedlineInvestigationChecks InvestigationChecks.cpp)
@@ -248,7 +257,7 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # roof rules, the menu's tiles for each kind of car, keys, the switch sounds.
 add_executable(RedlineVehicleControlsChecks VehicleControlsChecks.cpp)
 target_link_libraries(RedlineVehicleControlsChecks PRIVATE RedlineGame)
-# Gig apps (DoorDosh, Amazoom Flex, Lyfted): demand by hour, pay (base, peak,
+# Gig apps (DoorDosh, ParcelRun, RideLine): demand by hour, pay (base, peak,
 # surge, tips), offers that ping and run out, stars and tips from how a run
 # went, streaks and challenges, the low-rating pause, ride smoothness, saving.
 add_executable(RedlineGigChecks GigChecks.cpp)

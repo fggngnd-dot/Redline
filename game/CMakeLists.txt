@@ -158,6 +158,10 @@ add_library(RedlineGame STATIC
     src/memory/Memory.h
     src/memory/Social.cpp
     src/memory/Social.h
+    src/memory/Ties.cpp
+    src/memory/Ties.h
+    src/memory/Revenge.cpp
+    src/memory/Revenge.h
     src/investigation/Cases.cpp
     src/investigation/Cases.h
     src/investigation/SceneView.cpp
@@ -204,6 +208,7 @@ add_library(RedlineGame STATIC
     src/weather/FireworksView.cpp
     src/weather/FireworksView.h
     src/weather/WeatherSystem.cpp
+    src/weather/CloudSky.cpp
     src/weather/Seasons.cpp
     src/weather/RoadGrip.cpp
     src/weather/IceMesh.cpp

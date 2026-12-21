@@ -7,6 +7,8 @@
 #include "life/Life.h"
 #include "memory/Memory.h"
 #include "memory/Social.h"
+#include "memory/Revenge.h"
+#include "memory/Ties.h"
 #include "investigation/Cases.h"
 #include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
@@ -352,6 +354,8 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_life = std::make_unique<life::LifeSystem>(*m_world);
     m_memory = std::make_unique<memory::MemoryStore>();
     m_cases = std::make_unique<investigation::Cases>();
+    m_revenge = std::make_unique<memory::RevengeDirector>();
+    m_memorials = std::make_unique<memory::Memorials>();
     m_scenes = std::make_unique<std::vector<investigation::CrimeScene>>();
     m_reputation = std::make_unique<memory::Reputation>();
     // Whether a witness calls it in: what they think of Teo, and his standing round here.
@@ -1614,6 +1618,7 @@ void Simulation::lookAround(const SimInput& input)
         if (lifeEnabled) {
             { RL_SIM_SCOPE("sim: memory"); stepMemory(); }
             { RL_SIM_SCOPE("sim: investigation"); stepInvestigation(); }
+            { RL_SIM_SCOPE("sim: revenge"); stepRevenge(); }
         }
     } else {
         m_peds->clear();
@@ -4748,6 +4753,10 @@ void Simulation::stepConstruction()
     forwardChunkRebuilds();
 }
 
+namespace {
+glm::vec3 memorialSpot(const World& w, const glm::vec3& at, float& yaw);
+}
+
 void Simulation::noteCustomer(const glm::vec3& staffFeet)
 {
     for (const auto& p : m_peds->people())
@@ -4818,6 +4827,8 @@ void Simulation::stepMemory()
         if (p.hurtByPlayer && !p.hurtNoted) {
             p.hurtNoted = true;
             mem.note(p.resident, memory::Deed::Hurt, now, at);
+            if (!p.wounds.dead) // (a death reaches them below, harder)
+                memory::spreadHarm(mem, m_life->census(), p.resident, false, now, at, outfit);
         }
         if (p.hurtByPlayer && p.wounds.dead && !p.deathNoted) {
             // Killed: their family will hear what happened, and what the man who did it was wearing.
@@ -4831,11 +4842,15 @@ void Simulation::stepMemory()
                         w->lastLead = now;
                         break;
                     }
-            for (memory::ResidentId kin : memory::householdOf(m_life->census(), p.resident)) {
-                memory::PersonMemory& k = mem.note(kin, memory::Deed::KinKilled, now, at);
-                if (k.meetings == 0)
-                    k.outfit = outfit;
-                k.grudge = true;
+            // Everyone close to them hears: family and close friends take it personally.
+            memory::spreadHarm(mem, m_life->census(), p.resident, true, now, at, outfit);
+            // A memorial where they fell, facing the street.
+            const life::Resident who = m_life->census().resident(p.resident);
+            if (who.id != life::kNobody)
+            {
+                float yaw = p.yaw;
+                const glm::vec3 spot = memorialSpot(*m_world, p.position, yaw);
+                m_memorials->add(p.resident, who.first + " " + who.last, spot, yaw, now);
             }
         }
         // A crime they saw: his, if he's wanted now and was right there.
@@ -4892,8 +4907,16 @@ void Simulation::stepMemory()
             const std::string line = m.knowsName ? kKnows[h % 3] : kFace[h % 4];
             m_peds->acknowledge(p, feet, true, (h >> 8) % 3 == 0 ? std::string() : line);
         } else if (m.attitude < -0.3f) {
+            // Shunned or threatened: what they'd like to do about him decides what they say.
+            const memory::RevengeStage st =
+                memory::revengeStage(memory::revengeResolve(m, memory::nerveOf(m_life->census(), p.resident), now));
             static const char* const kCold[] = {"You again.", "Keep walking.", "Oh, great.", ""};
-            m_peds->acknowledge(p, feet, false, kCold[(h >> 4) % 4]);
+            static const char* const kThreat[] = {"You've got some nerve showing your face here.", "Watch yourself. People know what you did.",
+                                                  "One day, man. One day.", "I see you. I always see you."};
+            if (st >= memory::RevengeStage::Threaten)
+                m_peds->acknowledge(p, feet, false, kThreat[(h >> 4) % 4]);
+            else
+                m_peds->acknowledge(p, feet, false, kCold[(h >> 4) % 4]);
         } else {
             p.acknowledged = true; // they know the face; a glance, nothing more
             p.lookPoint = feet + glm::vec3(0.0f, 1.6f, 0.0f);
@@ -5621,5 +5644,200 @@ void Simulation::stepBodyCold()
     m_combat->bodySpread += 0.012f * m_cold.shiver;
 }
 
-} // namespace sandbox
+// --- Living city L7: revenge and mourning ---------------------------------------------
 
+namespace {
+// Where a street memorial goes for someone who fell at `at`: on a city block, against the
+// building line on the nearest sidewalk (out of the road and the walkway), facing the street;
+// elsewhere where they fell. `yaw` gets the way it faces.
+glm::vec3 memorialSpot(const World& w, const glm::vec3& at, float& yaw)
+{
+    const int bx = w.blockX(at.x), bz = w.blockZ(at.z);
+    if (w.blockKind(bx, bz) != BlockKind::Urban)
+        return at;
+    const float size = w.settings().blockSize, inset = w.settings().sidewalkWidth - 0.45f;
+    const glm::vec2 lo = w.blockMin(bx, bz);
+    const glm::vec2 raw = glm::vec2(at.x, at.z) - lo;
+    glm::vec2 l = glm::clamp(raw, glm::vec2(0.0f), glm::vec2(size));
+    const float up = l != raw ? w.settings().kerbHeight : 0.0f; // (fell in the road: up onto the sidewalk)
+    // The nearest edge of the block: the street is past it.
+    const float d[4] = {l.x, size - l.x, l.y, size - l.y};
+    const int e = int(std::min_element(d, d + 4) - d);
+    switch (e) {
+    case 0: l.x = inset; yaw = -1.5708f; break;        // street to -X
+    case 1: l.x = size - inset; yaw = 1.5708f; break;  // to +X
+    case 2: l.y = inset; yaw = 3.14159f; break;         // to -Z
+    default: l.y = size - inset; yaw = 0.0f; break;     // to +Z
+    }
+    l = glm::clamp(l, glm::vec2(inset), glm::vec2(size - inset));
+    return {lo.x + l.x, at.y + up, lo.y + l.y};
+}
+} // namespace
+
+bool Simulation::refusesService(const glm::vec3& staffFeet) const
+{
+    if (!lifeEnabled)
+        return false;
+    const double now = m_body->clock();
+    for (const auto& pp : m_peds->people()) {
+        const Pedestrian& p = *pp;
+        if (!p.stationed || !p.resident || glm::length(p.post - staffFeet) > 2.5f)
+            continue;
+        const memory::PersonMemory* m = m_memory->find(p.resident);
+        if (!m || m_memory->recognition(p.resident, now, memory::outfitHash(describePlayer())) < 0.5f)
+            return false;
+        const float res = memory::revengeResolve(*m, memory::nerveOf(m_life->census(), p.resident), now);
+        return memory::revengeStage(res) >= memory::RevengeStage::Shun || m->attitude < -0.55f;
+    }
+    return false;
+}
+
+bool Simulation::sendAvenger() { return spawnAvenger(true); }
+
+bool Simulation::spawnAvenger(bool force)
+{
+    const double now = m_body->clock();
+    const glm::vec3 feet = m_player->feet();
+    memory::RevengePlan plan;
+    memory::RevengeDirector dir = *m_revenge;
+    if (force)
+        dir.reach = 1e9f;
+    if (!dir.next(*m_memory, m_life->census(), now, glm::vec2(feet.x, feet.z), plan))
+        return false;
+    const life::Census& census = m_life->census();
+    // They come up the sidewalk from behind him, out of sight, a little apart.
+    const float yaw = m_player->yaw();
+    const glm::vec2 back{-std::sin(yaw), -std::cos(yaw)}, side{back.y, -back.x};
+    std::vector<memory::ResidentId> who{plan.avenger};
+    who.insert(who.end(), plan.crew.begin(), plan.crew.end());
+    m_avengerPeds.clear();
+    for (size_t k = 0; k < who.size(); ++k) {
+        const life::Resident r = census.resident(who[k]);
+        if (r.id == life::kNobody)
+            continue;
+        const glm::vec2 at = glm::vec2(feet.x, feet.z) + back * (16.0f + 1.5f * float(k)) + side * (float(k) - 0.5f * float(who.size() - 1)) * 1.4f;
+        Pedestrian& p = m_peds->spawnResident(*m_world, who[k], r.look, at, yaw, false);
+        p.memoryApplied = true;
+        p.acknowledged = true;
+        p.confronted = true;
+        p.keep = true; // (not culled or steered off while they come for him)
+        if (k == 0) {
+            p.carried = plan.weapon;
+            p.carriedRounds = plan.weapon == uint8_t(combat::WeaponId::Pistol) ? 12 : 0;
+        } else if (plan.stage >= memory::RevengeStage::Ambush) {
+            p.carried = uint8_t((who[k] % 2) ? combat::WeaponId::Bat : combat::WeaponId::Knife);
+        }
+        m_avengerPeds.push_back(p.id);
+    }
+    if (m_avengerPeds.empty())
+        return false;
+    // The one with the grudge says it, then they come at him.
+    if (Pedestrian* lead = m_peds->find(m_avengerPeds.front()))
+        m_peds->acknowledge(*lead, feet, false, plan.line);
+    for (uint32_t id : m_avengerPeds)
+        if (Pedestrian* p = m_peds->find(id))
+            m_fight->engage(*p, 0, true, plan.stage == memory::RevengeStage::Confront);
+    memory::RevengeDirector::tried(*m_memory, plan.avenger, now);
+    ++m_revengeTries;
+    redline::log::info(std::string("Revenge: ") + census.resident(plan.avenger).name() + " (" + memory::revengeStageName(plan.stage) + ", " +
+                       std::to_string(plan.crew.size()) + " with them): " + plan.line);
+    return true;
+}
+
+void Simulation::stepRevenge()
+{
+    m_revengeTick -= kStep;
+    if (m_revengeTick > 0.0f)
+        return;
+    m_revengeTick = 1.0f;
+    const double now = m_body->clock();
+    const glm::vec3 feet = m_player->feet();
+    m_memorials->step(now);
+    // The avengers from the last try: gone, down or far off, it's over.
+    m_avengerPeds.erase(std::remove_if(m_avengerPeds.begin(), m_avengerPeds.end(),
+                                       [&](uint32_t id) {
+                                           const Pedestrian* p = m_peds->find(id);
+                                           return !p || p->wounds.dead || glm::length(p->position - feet) > 120.0f;
+                                       }),
+                        m_avengerPeds.end());
+    for (uint32_t id : m_avengerPeds)
+        if (Pedestrian* p = m_peds->find(id); p && p->state != Pedestrian::State::Fighting && (p->wounds.hurt() || p->state == Pedestrian::State::Fleeing))
+            p->keep = false; // (beaten or scared off: they're just people again)
+    // Someone comes for him: now and then, only on foot, not mid-chase, not while others are at it.
+    m_revengeLook -= 1.0f;
+    if (m_revengeLook <= 0.0f && m_avengerPeds.empty()) {
+        m_revengeLook = 45.0f;
+        if (!m_playerCar && m_services->wanted().stars() == 0 && !m_dice->playerIn() && m_player->state() == Player::State::OnFoot)
+            spawnAvenger(false);
+    }
+    // The vigil, the evening after: family and friends at the memorial with candles.
+    if (memory::Memorial* m = m_memorials->vigilDue(now, m_hourOfDay); m && !m_vigilFor) {
+        m->vigilHeld = true;
+        if (glm::length(m->at - feet) < 260.0f)
+            startVigil(*m);
+    }
+    if (m_vigilFor && !m_vigilForced && (m_hourOfDay > 21.5f || m_hourOfDay < 12.0f)) {
+        for (uint32_t id : m_mourners)
+            if (Pedestrian* p = m_peds->find(id); p && p->state == Pedestrian::State::Idle) {
+                p->stationed = false; // they go home
+                p->activityFor = 0.5f; // (the ambient step ends it and sends them off)
+            }
+        m_mourners.clear();
+        m_vigilFor = 0;
+    }
+}
+
+int Simulation::startVigil(memory::Memorial& m)
+{
+    m_vigilFor = m.who;
+    const auto ties = memory::tiesOf(m_life->census(), m.who);
+    int n = 0;
+    for (const memory::Tie& t : ties) {
+        if (n >= 9 || t.kind == memory::TieKind::Workmate)
+            continue;
+        const life::Resident r = m_life->census().resident(t.id);
+        if (r.id == life::kNobody)
+            continue;
+        // In an arc round the candles, facing them, the closest family nearest.
+        const float a = m.yaw + (float(n) - 4.0f) * 0.32f;
+        const glm::vec2 at = glm::vec2(m.at.x, m.at.z) + glm::vec2(std::sin(a), std::cos(a)) * (1.6f + 0.5f * float(n % 2));
+        const float face = std::atan2(m.at.x - at.x, m.at.z - at.y);
+        Pedestrian& p = m_peds->spawnResident(*m_world, t.id, r.look, at, face, true);
+        p.memoryApplied = true; // (stepMemory still sees them: a mourner who knows him reacts)
+        p.activity = n % 3 == 0 ? motion::Activity::PhoneText : motion::Activity::Listen; // (a phone held up as a light, or heads bowed)
+        p.activityTime = 0.0f;
+        p.activityBlend = 0.0f;
+        p.activityFor = 1e6f;
+        m_mourners.push_back(p.id);
+        ++n;
+    }
+    m_messages.push_back("A vigil for " + m.name + " where they died");
+    return n;
+}
+
+int Simulation::stageMemorial(const glm::vec3& at, float yaw, bool vigil)
+{
+    // Someone from the nearest block with people on it, as though they'd died here.
+    const life::Census& census = m_life->census();
+    const int bx0 = m_world->blockX(at.x), bz0 = m_world->blockZ(at.z);
+    memory::ResidentId who = 0;
+    for (int r = 0; r < 6 && !who; ++r)
+        for (int dz = -r; dz <= r && !who; ++dz)
+            for (int dx = -r; dx <= r && !who; ++dx)
+                if (census.inside(bx0 + dx, bz0 + dz))
+                    who = census.residentOn(bx0 + dx, bz0 + dz, 0);
+    if (!who)
+        return -1;
+    const double now = m_body->clock();
+    const glm::vec3 spot = memorialSpot(*m_world, at, yaw);
+    memory::Memorial& m = m_memorials->add(who, census.resident(who).name(), spot, yaw, now - 20.0);
+    m.candles = 14;
+    m.flowers = 8;
+    if (!vigil)
+        return 0;
+    m.vigilHeld = true;
+    m_vigilForced = true;
+    return startVigil(m);
+}
+
+} // namespace sandbox

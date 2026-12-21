@@ -53,7 +53,7 @@ TitleScene::TitleScene(const World& w)
                            13.0f});
     }
     // 5. The far towers to the north from over the river mouth.
-    m_shots.push_back({"The Handcuff", at(handcuff + glm::vec2(900.0f, 900.0f), 160.0f),
+    m_shots.push_back({"Streeter Tower", at(handcuff + glm::vec2(900.0f, 900.0f), 160.0f),
                        at(handcuff + glm::vec2(700.0f, 1000.0f), 150.0f), at(handcuff, 200.0f), at(handcuff + glm::vec2(-150.0f, 0.0f), 180.0f),
                        14.0f});
     restart();
