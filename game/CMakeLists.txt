@@ -602,6 +602,8 @@ add_library(RedlineGame STATIC
     src/encounters/EncounterLines.cpp
     src/encounters/EncounterLines.h
     src/encounters/EncounterSim.cpp
+    src/encounters/EncounterUtil.h
+    src/encounters/EncountersMore.cpp
     src/encounters/EncounterView.cpp
     src/encounters/EncounterView.h
     src/encounters/EncounterAudio.cpp
