@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <mutex>
@@ -420,7 +421,12 @@ bool buildClusters(MeshData& data, size_t minTriangles, bool levels)
     const size_t indexCount = data.indices.size();
     if (!data.skin.empty() || indexCount < 3 || indexCount / 3 < std::max<size_t>(minTriangles, 1) || data.vertices.empty())
         return false;
-    if (levels) {
+    // REDLINE_CLUSTER_LEVELS=0: no detail levels are built (to tell their data from anything else).
+    static const bool levelsOff = [] {
+        const char* e = std::getenv("REDLINE_CLUSTER_LEVELS");
+        return e && std::strcmp(e, "0") == 0;
+    }();
+    if (levels && !levelsOff) {
         const cache::Key key = levelsKey(data);
         if (loadLevels(key, data)) // counts the hit or miss
             return true;

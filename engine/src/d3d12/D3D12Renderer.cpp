@@ -165,6 +165,39 @@ std::string hex(HRESULT hr)
 // ---- GPU crashes (device removed): DRED's report -------------------------
 
 ID3D12Device* g_dredDevice = nullptr; // the renderer's device, for the report
+// REDLINE_D3D12_DEBUG=1 (debug layer) or 2 (plus GPU-based validation): the
+// layer's messages, logged as they come and added to the GPU crash report.
+ComPtr<ID3D12InfoQueue> g_infoQueue;
+std::vector<std::string> g_debugMessages; // the last few, for the crash report
+
+// Logs (and keeps the last 64 of) the debug layer's new messages.
+void drainDebugMessages()
+{
+    if (!g_infoQueue)
+        return;
+    const UINT64 count = g_infoQueue->GetNumStoredMessages();
+    static int logged = 0;
+    for (UINT64 i = 0; i < count; ++i) {
+        SIZE_T bytes = 0;
+        if (FAILED(g_infoQueue->GetMessage(i, nullptr, &bytes)) || bytes == 0)
+            continue;
+        std::vector<char> buf(bytes);
+        auto* m = reinterpret_cast<D3D12_MESSAGE*>(buf.data());
+        if (FAILED(g_infoQueue->GetMessage(i, m, &bytes)))
+            continue;
+        const char* sev = m->Severity <= D3D12_MESSAGE_SEVERITY_ERROR ? "error" : "warning";
+        std::string line = std::string("D3D12 ") + sev + " #" + std::to_string(int(m->ID)) + ": " +
+                           std::string(m->pDescription, m->DescriptionByteLength ? m->DescriptionByteLength - 1 : 0);
+        if (logged < 200) {
+            ++logged;
+            log::warn(line);
+        }
+        g_debugMessages.push_back(std::move(line));
+        if (g_debugMessages.size() > 64)
+            g_debugMessages.erase(g_debugMessages.begin());
+    }
+    g_infoQueue->ClearStoredMessages();
+}
 
 const char* breadcrumbOpName(D3D12_AUTO_BREADCRUMB_OP op)
 {
@@ -207,6 +240,13 @@ std::string dredReport(ID3D12Device* device)
     r += "=====================================================\n";
     const HRESULT reason = device->GetDeviceRemovedReason();
     r += "Reason: " + hex(reason) + " " + removedReasonName(reason) + "\n\n";
+    drainDebugMessages();
+    if (!g_debugMessages.empty()) {
+        r += "Debug layer messages (REDLINE_D3D12_DEBUG), newest last:\n";
+        for (const std::string& m : g_debugMessages)
+            r += "  " + m + "\n";
+        r += "\n";
+    }
     ComPtr<ID3D12DeviceRemovedExtendedData> dred;
     if (FAILED(device->QueryInterface(IID_PPV_ARGS(&dred)))) {
         r += "DRED was not on (needs Windows 10 1903 or newer), so there are no breadcrumbs.\n";
@@ -892,8 +932,10 @@ D3D12Renderer::D3D12Renderer(Window& window)
 D3D12Renderer::~D3D12Renderer()
 {
     setMeshUploader(nullptr);
-    if (g_dredDevice == m_device.Get())
+    if (g_dredDevice == m_device.Get()) {
         g_dredDevice = nullptr;
+        g_infoQueue.Reset();
+    }
     if (m_queue && m_fence) {
         if (m_uploadListOpen) {
             m_uploadList->Close();
@@ -919,16 +961,27 @@ D3D12Renderer::~D3D12Renderer()
 void D3D12Renderer::createDevice()
 {
     UINT factoryFlags = 0;
+    // Debug builds, or REDLINE_D3D12_DEBUG=1 (2 = also GPU-based validation, very
+    // slow): ask Direct3D to check every call (needs Windows' optional
+    // "Graphics Tools" feature; skipped with a note without it).
+    const char* debugEnv = std::getenv("REDLINE_D3D12_DEBUG");
+    int debugLevel = debugEnv && *debugEnv ? std::atoi(debugEnv) : 0;
 #if defined(_DEBUG)
-    // Debug builds: ask Direct3D to check every call (needs Windows' optional
-    // "Graphics Tools" feature; silently skipped without it).
-    ComPtr<ID3D12Debug> debug;
-    if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
-        debug->EnableDebugLayer();
-        factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
-        log::info("Direct3D 12 debug layer on");
-    }
+    debugLevel = std::max(debugLevel, 1);
 #endif
+    if (debugLevel > 0) {
+        ComPtr<ID3D12Debug> debug;
+        if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
+            debug->EnableDebugLayer();
+            ComPtr<ID3D12Debug1> debug1;
+            if (debugLevel > 1 && SUCCEEDED(debug.As(&debug1)))
+                debug1->SetEnableGPUBasedValidation(TRUE);
+            factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
+            log::info(debugLevel > 1 ? "Direct3D 12 debug layer on, with GPU-based validation" : "Direct3D 12 debug layer on");
+        } else {
+            log::warn("Direct3D 12 debug layer asked for but not installed (Windows optional feature \"Graphics Tools\")");
+        }
+    }
     if (FAILED(CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(&m_factory))))
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&m_factory)), "CreateDXGIFactory2");
 
@@ -994,6 +1047,10 @@ void D3D12Renderer::createDevice()
     if (!m_device)
         throw std::runtime_error("No graphics card here supports Direct3D 12");
     g_dredDevice = m_device.Get();
+    if (SUCCEEDED(m_device.As(&g_infoQueue)))
+        log::info("Direct3D 12 debug messages go to the log");
+    else
+        g_infoQueue.Reset();
     crash::note("Graphics card", m_deviceName);
     crash::note("Renderer", "Direct3D 12");
 
@@ -3112,6 +3169,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     ID3D12CommandList* lists[] = {cl};
     m_queue->ExecuteCommandLists(1, lists);
+    drainDebugMessages();
     streamline::renderEnd();
 
     if (m_window)

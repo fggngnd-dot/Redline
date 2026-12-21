@@ -156,6 +156,8 @@ jobs:
             if ($r.fxc) { $env:REDLINE_SHADER_COMPILER = "fxc"; $env:REDLINE_REQUIRE_DXC = "0" }
             else { $env:REDLINE_SHADER_COMPILER = ""; $env:REDLINE_REQUIRE_DXC = "1" }
             $env:REDLINE_DLSS_EMULATE = if ($r.dlss) { "1" } else { "" }
+            # Optional per-scene environment, e.g. env = "REDLINE_D3D12_DEBUG=2" (debug layer + GPU-based validation).
+            $setEnv = @(); if ($r.env) { foreach ($kv in $r.env -split ' ') { $k, $v = $kv -split '=', 2; Set-Item "env:$k" $v; $setEnv += $k } }
             if ($r.bench) { $all += " --bench `"$shots\$($r.name)-bench.txt`" --bench-label $($r.name)" }
             Write-Host "::group::$($r.name): RedlineSandbox $all"
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
@@ -163,6 +165,7 @@ jobs:
             if (-not $p.WaitForExit(1500000)) { $p.Kill(); Write-Host "::error::$($r.name) timed out" }
             Get-Content "$shots\$($r.name).log", "$shots\$($r.name).err.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
             Write-Host "::endgroup::"
+            foreach ($k in $setEnv) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
             if ($p.ExitCode -ne 0 -or -not (Test-Path $file)) {
               $failed += $r.name
               Write-Host "::error::$($r.name): exit $($p.ExitCode), screenshot $(if (Test-Path $file) {'saved'} else {'missing'})"
@@ -170,6 +173,10 @@ jobs:
               Get-ChildItem (Join-Path $bin "crashes") -Filter "gpu-crash-*.txt" -ErrorAction SilentlyContinue |
                 Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object {
                   Write-Host "::group::$($r.name): $($_.Name)"; Get-Content $_.FullName | Select-Object -First 150; Write-Host "::endgroup::" }
+              # And the game's own crash report: which call saw it, the call stack, memory in use.
+              Get-ChildItem (Join-Path $bin "crashes") -Filter "crash-*.txt" -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object {
+                  Write-Host "::group::$($r.name): $($_.Name)"; Get-Content $_.FullName | Select-Object -First 80; Write-Host "::endgroup::" }
             }
           }
           Pop-Location
