@@ -426,6 +426,8 @@ public:
         pursuit::BlockPoint at;
         std::vector<uint32_t> units;
         float orderedAt = 0.0f, awaySince = -1.0f, nextAt = 0.0f, thrownAt = 0.0f;
+        float recheckAt = 0.0f; // next look at whether its cars can still make it first
+        int calledOff = 0;      // blocks called off because the suspect would beat their cars there
         uint32_t strip = 0;   // the strip thrown from it (0: not yet)
         int setUp = 0;        // how many so far
         int armySetUp = 0;    // ... of them the Guard's

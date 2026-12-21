@@ -458,6 +458,7 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
             m_block.spikes = !army;
             m_block.army = army;
             m_block.orderedAt = time;
+            m_block.recheckAt = time + 1.0f;
             m_block.awaySince = -1.0f;
             m_block.strip = 0;
             m_block.set = false;
@@ -495,6 +496,36 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
     }
     if (m_block.staged)
         return; // laid out by a check or the dev menu: it stays until it's cleared
+
+    // Still on their way: can they still get there first? (Held up at a junction, or the
+    // suspect sped up.) If not, the dispatcher calls it off: better no block than a car
+    // swinging across the road just as he arrives.
+    if (!m_block.set && time >= m_block.recheckAt && player.car) {
+        m_block.recheckAt = time + 1.0f;
+        const float comingIn = -glm::dot(at - m_block.at.centre, m_block.at.travel);
+        if (comingIn > 0.0f && glm::dot(v, m_block.at.travel) > 2.0f) {
+            const float suspect = comingIn / std::max(speed + 3.0f, 17.0f);
+            const ServiceUnit* slowest = nullptr;
+            for (uint32_t id : m_block.units)
+                for (const auto& u : m_units)
+                    if (u->id == id && u->phase == P::Blocking && !u->leavingBlock)
+                        if (const TrafficAgent* a = traffic.findAgent(u->agent); a && !a->hold) {
+                            // (Parking across already: a few seconds to finish. Otherwise the drive
+                            // and the whole swing across, with some to spare.)
+                            const float need = a->orders.parkAcross ? 4.0f : (traffic.driveTime(w, *a, m_block.at.centre) + 6.0f) * 1.25f;
+                            if (need > suspect)
+                                slowest = u.get();
+                        }
+            if (slowest) {
+                unitSays(time, *slowest, callsign(*slowest) + radio::pick(m_radioSeed++, {", I'm not going to make that roadblock. Staying on him.",
+                                                                                         ", he'll be past before I'm set up. Cancel the block."}));
+                ++m_block.calledOff;
+                endRoadblock(time);
+                m_block.nextAt = time + 10.0f; // (then look again, further on)
+                return;
+            }
+        }
+    }
 
     const glm::vec2 rel = at - m_block.at.centre;
     const float ahead = -glm::dot(rel, m_block.at.travel); // metres the suspect still has to come
