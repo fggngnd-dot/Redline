@@ -440,6 +440,8 @@ bool writeRadioDemo(const std::string& path)
 //   --phone-ring FRAME         Ma calls at FRAME (--phone-answer: he picks up a second later)
 //   --phone-911 KIND FRAME     Teo calls 911 at FRAME: 1 police, 2 ambulance, 3 fire
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
+//   --lineup-walk PHASE [raw]  the lineup in a frame of the everyday walk (PHASE 0..1), each body fitted to its
+//                              own build (runtime retargeting); "raw": the clip as captured, no fit
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
@@ -706,6 +708,8 @@ struct Options {
     glm::vec3 windVector{0.0f};
     float lineupDistance = 4.0f, lineupHeight = 1.5f;
     int lineupGrips = -1;
+    float lineupWalk = -1.0f;
+    bool lineupRaw = false;
     bool mute = false;
     std::string audioDemo;
     std::string gunAudioDemo;
@@ -1070,6 +1074,12 @@ Options parseOptions(int argc, char** argv)
             }
         } else if (!std::strcmp(argv[i], "--lineup-grips") && i + 1 < argc) {
             o.lineupGrips = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--lineup-walk") && i + 1 < argc) {
+            o.lineupWalk = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && !std::strcmp(argv[i + 1], "raw")) {
+                o.lineupRaw = true;
+                ++i;
+            }
         } else if (!std::strcmp(argv[i], "--demolish") && i + 1 < argc) {
             o.demolishAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--meltdown") && i + 1 < argc) {
@@ -7041,6 +7051,8 @@ int run(int argc, char** argv)
             ambientView.draw(sim.pedestrians(), blend, sim.time(), viewPos, redline::Frustum(view.projection * view.view), instances);
         if (!opt.lineup.empty()) {
             crowd.lineupGrips = opt.lineupGrips;
+            crowd.lineupWalk = opt.lineupWalk;
+            crowd.lineupFit = !opt.lineupRaw;
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
         }
         // Traffic lights.

@@ -1,3 +1,4 @@
 @section Teo and the people of Shy Town
 teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62 --hour 12.5
 people-lineup | Shy Town's people: bodies, faces and clothes | --lineup 0,1,2,3,4,5,6,7 --hour 12.5
+people-walk | Mid-stride: one walk on six bodies, each on its own skeleton measured off its skin, arms kept clear of its build | --nopeople --notraffic --player-at -64 0.2 -50 --lineup 0,5,6,10,11,22 4.2 1.25 --lineup-walk 0.3 --hour 12.5

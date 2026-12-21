@@ -64,6 +64,10 @@ public:
     void drawLineup(const PedestrianSystem& people, const std::vector<int>& looks, const glm::vec3& start, float yaw,
                     float spacing, std::vector<redline::MeshInstance>& out);
     int lineupGrips = -1;
+    // lineupWalk >= 0 (--lineup-walk PHASE): a frame of the everyday walk, each
+    // body on its own skeleton and fitted to its build unless lineupFit is off.
+    float lineupWalk = -1.0f;
+    bool lineupFit = true;
 
 private:
     DressTier m_tier = DressTier::Mild;

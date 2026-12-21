@@ -1,4 +1,6 @@
 #include "CrowdMeshes.h"
+#include "motion/BodyFit.h"
+#include "Animation.h"
 #include "Random.h"
 #include "Weather.h"
 #include "HumanBody.h"
@@ -92,6 +94,21 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
             hands.right = A::gripPose(grip, A::Side::Right, dr);
             if (i == 0)
                 redline::log::info(std::string("Lineup grips from ") + A::gripName(grip));
+        } else if (lineupWalk >= 0.0f) {
+            // Mid-stride, as they'd walk down the street: the same clip frame on every body,
+            // stepped and swung to each one's own legs, arms and build.
+            LocomotionState st;
+            st.speed = 1.4f;
+            st.legs = rig.legLength() / HumanoidRig::kReferenceLeg;
+            st.phase = lineupWalk * 2.0f * 3.14159265f;
+            st.seed = 3u;
+            HumanoidPose pose = locomotionPose(st);
+            if (lineupFit)
+                motion::fitPoseToBody(pose, rig);
+            std::array<BoneTransform, BoneCount> world;
+            rig.poseToWorld(pose, feet, turn, world);
+            for (int b = 0; b < BoneCount; ++b)
+                bones[size_t(b)] = glm::translate(glm::mat4(1.0f), world[size_t(b)].position - anchor) * glm::mat4_cast(world[size_t(b)].rotation);
         } else {
             for (int b = 0; b < BoneCount; ++b)
                 bones[size_t(b)] = glm::translate(glm::mat4(1.0f), feet + turn * rig.restJoint(b) - anchor) * glm::mat4_cast(turn);
