@@ -412,6 +412,40 @@ int main()
         std::printf("    charge: %s\n", services.lastVerdict().reason.c_str());
     }
 
+    std::printf(" Drunk again, and the officer at the window gets knocked down (his partner takes over):\n");
+    {
+        g_heard.clear();
+        run(sim, 12.0f, idleInput, [&] { return !sim.busted(); });
+        services.standDown();
+        services.wanted().clear();
+        services.record().clear();
+        sim.dropPlayerAt(home.x, home.z, 0.0f);
+        run(sim, 2.0f, idleInput);
+        sim.body().devCommand("drunk 6");
+        startAt(10.0f);
+        const float asked = sim.time();
+        services.requestTrafficStop(false);
+        run(sim, 90.0f, brakeInput, [&] { return services.trafficStop().phase == TrafficStop::Phase::StepOut; });
+        check(services.trafficStop().phase == TrafficStop::Phase::StepOut, "step out of the car", int(services.trafficStop().phase));
+        SimInput out;
+        out.enterExit = true;
+        sim.update(out, Simulation::kStep);
+        run(sim, 1.0f, idleInput);
+        // Something knocks the contact officer flat (in CI: a car rolling into him).
+        bool knocked = false;
+        for (const auto& u : services.units())
+            if (u->id == services.trafficStop().unit && !u->crew.empty())
+                if (Pedestrian* o = const_cast<PedestrianSystem&>(sim.pedestrians()).find(u->crew[0])) {
+                    const_cast<PedestrianSystem&>(sim.pedestrians()).injure(*o, glm::vec3(0.0f, 0.0f, 3.0f), 1.0f);
+                    knocked = true;
+                }
+        check(knocked, "the officer at the window is knocked down", knocked);
+        const float took = run(sim, 60.0f, idleInput, [&] { return sim.busted(); });
+        check(sim.busted(), "his partner (or he, back on his feet) still cuffs him", took);
+        check(services.lastVerdictAt() > asked && services.lastVerdict().kind == law::Verdict::Kind::Arrest, "arrested for driving under the influence",
+              int(services.lastVerdict().kind));
+    }
+
     std::printf("\n%s (%d failed)\n", g_failures ? "SOME CHECKS FAILED" : "all traffic stop checks passed", g_failures);
     return g_failures ? 1 : 0;
 }
