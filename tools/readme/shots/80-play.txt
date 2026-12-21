@@ -3,3 +3,6 @@ map-city | The full map over Shy Town | --map-at 4
 menu-main | The main menu over Shy Town at dusk | --menu main
 police-station | The 1st District police station | --place 5 --hour 12.5
 phone-texts | Texting on Teo's phone | --phone 4 --phone-app thread --hour 12.5
+gear-wheel | Teo's equipment: binoculars, flashlight, masks, break-in tools and more | --gear-wheel 2 --gear-at 1 --hour 12.5
+gear-binoculars | Through Teo's binoculars: rangefinder, heading, tagging | --gear binoculars --gear-at 1 --gear-raise 1 --hour 12.5
+metal-detector | Sweeping a Lake Kaskaw beach with the metal detector | --player-at 1626 494 100 --gear metaldetector --gear-at 2 --gear-look 40 -18 --month 7 --time 1 | at=60

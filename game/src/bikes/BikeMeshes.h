@@ -40,5 +40,8 @@ struct BikeDockMeshes {
     redline::MeshData bay, kiosk;
 };
 BikeDockMeshes bikeDockMeshes();
+// A scooter corral (F2): `bay` is one space's share of the painted box and lock-to rail; `kiosk` is an end
+// (drawn at both ends: the box's end line, the rail's end post, the sign and a delineator post).
+BikeDockMeshes corralMeshes(float spacing);
 
 } // namespace sandbox::bikes

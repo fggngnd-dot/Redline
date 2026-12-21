@@ -226,6 +226,11 @@ struct LocalLight {
     glm::vec3 direction{0, -1, 0}; // spot lights: the way the cone points
     float cosOuter = -2.0f;        // cos of the cone's half angle at its edge (below -1: no cone)
     float cosInner = -2.0f;        // ... where it reaches full brightness
+    // Line lights (neon tubes): non-zero = the light runs from position -
+    // lineHalf to position + lineHalf, lit from the nearest point along it
+    // (highlights from the point nearest the reflection: streaks on wet
+    // ground). No cone. radius counts from the line.
+    glm::vec3 lineHalf{0.0f};
 };
 
 // A district with its power out: a box on the ground (world X/Z) and how
