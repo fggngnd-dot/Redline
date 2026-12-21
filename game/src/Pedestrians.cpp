@@ -628,6 +628,18 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
             }
         if (!clear)
             continue;
+        // Not on a spot a post, bin, tree or wall already stands in (they'd
+        // start out walking through it in view of the camera).
+        if (avoidScenery && dist < kSceneryBlockRange) {
+            const float y = groundY(w, at);
+            for (const float h : {kSceneryLow, kSceneryHigh}) {
+                const glm::vec3 c(at.x, y + h, at.y);
+                if (m_physics.sphereCast(c, c + glm::vec3(0.0f, 0.0f, 0.01f), kSceneryRadius - 0.04f) <= 1e-4f)
+                    clear = false;
+            }
+            if (!clear)
+                continue;
+        }
         // Who's about here at this hour. The living city: a resident whose own day puts them out on
         // this street now (life/Life.h), going where their day takes them; else by the population table.
         life::Walker walker;
