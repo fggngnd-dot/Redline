@@ -13,7 +13,10 @@
 #include "World.h"
 #include "combat/Weapons.h"
 #include "encounters/EncounterLines.h"
+#include "encounters/EncounterUtil.h"
+#include "body/Body.h"
 #include "fight/FightSystem.h"
+#include "memory/Memory.h"
 #include "services/Services.h"
 
 #include <glm/geometric.hpp>
@@ -27,10 +30,9 @@
 
 namespace sandbox::encounters {
 
-namespace {
+using namespace detail;
 
-using S = Pedestrian::State;
-using A = Pedestrian::Action;
+namespace {
 
 const KindInfo kKindTable[kKinds] = {
     {"purse_snatch", "Purse snatch", 300.0f, 150.0f},
@@ -39,63 +41,14 @@ const KindInfo kKindTable[kKinds] = {
     {"collapse", "Someone collapsed", 600.0f, 180.0f},
     {"breakdown", "Broken-down car", 600.0f, 420.0f},
     {"foot_chase", "Foot chase", 480.0f, 90.0f},
+    {"shoplifter", "Shoplifter", 300.0f, 120.0f},
+    {"drunk_ride", "A drunk who needs a ride", 900.0f, 600.0f},
+    {"lost_tourist", "A lost tourist", 900.0f, 600.0f},
+    {"car_fire", "Car fire, driver trapped", 900.0f, 150.0f},
+    {"valet", "The valet's wrong keys", 900.0f, 240.0f},
 };
 
 const char* kOutcomes[int(Outcome::Count)] = {"none", "helped", "exploited", "ignored", "missed"};
-
-inline float flat(const glm::vec3& a, const glm::vec3& b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); }
-inline glm::vec2 xz(const glm::vec3& v) { return {v.x, v.z}; }
-inline glm::vec2 facing(float yaw) { return {std::sin(yaw), std::cos(yaw)}; }
-inline float yawOf(glm::vec2 d) { return std::atan2(d.x, d.y); }
-
-bool knockedDown(const Pedestrian& p)
-{
-    return p.state == S::Ragdoll || p.state == S::Down || p.state == S::GettingUp || p.wounds.dead;
-}
-bool upright(const Pedestrian& p)
-{
-    return !knockedDown(p) && !p.hidden && p.state != S::Carried;
-}
-bool female(const Pedestrian& p) { return pedLooks()[size_t(std::clamp(p.look, 0, int(pedLooks().size()) - 1))].female; }
-
-// Someone from the street made part of an event: they stop doing their own
-// thing and do what the event tells them (state Responding, kept nearby).
-void stage(Pedestrian& p)
-{
-    p.keep = true;
-    p.state = S::Responding;
-    p.stateTime = 0.0f;
-    p.orders = {};
-    p.follow = 0;
-    p.scene = 0;
-    p.pointKey = 0;
-    p.toPoint = false;
-    p.activity = motion::Activity::None;
-    p.velocity = glm::vec2(0.0f);
-}
-void goTo(Pedestrian& p, glm::vec2 goal, float speed, float within = 0.6f)
-{
-    p.orders.hasGoal = true;
-    p.orders.goal = goal;
-    p.orders.speed = speed;
-    p.orders.arriveWithin = within;
-}
-void stopAndFace(Pedestrian& p, const glm::vec3& at)
-{
-    p.orders.hasGoal = false;
-    p.orders.hasFace = true;
-    p.orders.face = at;
-}
-// Keeps a running civilian running (they'd calm down after ~15 s otherwise).
-void keepRunning(Pedestrian& p, const glm::vec3& from)
-{
-    if (p.state != S::Fleeing)
-        return;
-    p.threat = from;
-    p.fear = 1.0f;
-    p.calmIn = std::max(p.calmIn, 4.0f);
-    p.sinceScare = 0.0f;
-}
 
 } // namespace
 
@@ -107,6 +60,8 @@ const char* lootName(Loot::Item item)
     case Loot::Item::Handbag: return "handbag";
     case Loot::Item::Wallet: return "wallet";
     case Loot::Item::Phone: return "phone";
+    case Loot::Item::Goods: return "bag of goods";
+    case Loot::Item::Camera: return "camera";
     }
     return "bag";
 }
@@ -152,6 +107,19 @@ float kindWeight(Kind k, int district, float hour, float rain, bool driving)
                (driving ? 1.4f : 0.4f);
     case Kind::FootChase:
         return pick(0.9f, 1.0f, 0.9f, 0.4f, 0.5f, 0.5f, 0.3f, 0.0f) * (night ? 1.0f : 0.7f) * (driving ? 0.4f : 1.0f) * wet;
+    case Kind::Shoplifter:
+        if (driving) return 0.1f;
+        return pick(1.0f, 0.9f, 0.6f, 0.2f, 0.1f, 0.1f, 0.6f, 0.0f) * (hour >= 9.0f && hour < 22.0f ? 1.0f : 0.15f) * wet;
+    case Kind::DrunkRide: // closing time and after (bars shut at 2, 3 on Sundays; late licences to 4)
+        return pick(0.8f, 1.0f, 0.8f, 0.3f, 0.2f, 0.2f, 0.5f, 0.0f) * (late ? 1.0f : hour >= 22.0f ? 0.3f : 0.0f) * (driving ? 1.3f : 0.8f);
+    case Kind::LostTourist:
+        if (driving) return 0.0f;
+        return pick(1.0f, 0.5f, 0.1f, 0.0f, 0.0f, 0.8f, 0.1f, 0.0f) * (hour >= 9.0f && hour < 19.0f ? 1.0f : 0.0f) * wet;
+    case Kind::CarFire:
+        return 0.35f * pick(0.5f, 0.6f, 0.6f, 0.5f, 0.7f, 0.3f, 0.6f, 0.5f) * (driving ? 1.0f : 0.8f);
+    case Kind::Valet:
+        if (driving) return 0.0f;
+        return pick(1.0f, 0.6f, 0.15f, 0.0f, 0.0f, 0.0f, 0.3f, 0.0f) * (hour >= 17.0f || hour < 1.0f ? 1.0f : hour >= 11.5f && hour < 14.0f ? 0.4f : 0.0f);
     default:
         return 0.0f;
     }
@@ -174,7 +142,13 @@ std::string EncounterSystem::carrying() const
 {
     for (const Loot& l : m_loot)
         if (l.held && !l.gone)
-            return l.item == Loot::Item::Handbag ? "a woman's handbag" : l.item == Loot::Item::Wallet ? "a stranger's wallet" : "a stranger's phone";
+            switch (l.item) {
+            case Loot::Item::Handbag: return "a woman's handbag";
+            case Loot::Item::Wallet: return "a stranger's wallet";
+            case Loot::Item::Phone: return "a stranger's phone";
+            case Loot::Item::Goods: return "an armful of shop goods";
+            case Loot::Item::Camera: return "a tourist's camera";
+            }
     return {};
 }
 
@@ -224,14 +198,20 @@ void EncounterSystem::say(Simulation& sim, Encounter& e, uint32_t who, const cha
         s.female = female(*p);
     }
     const std::string r = role;
-    if (r == "victim" || r == "driver")
-        s.name = r == "driver" && e.kind == Kind::Breakdown ? "Driver" : (s.female ? "Woman" : "Man");
+    if (r == "victim" && e.kind == Kind::Shoplifter)
+        s.name = "Clerk";
+    else if (r == "victim" || r == "driver")
+        s.name = r == "driver" && (e.kind == Kind::Breakdown || e.kind == Kind::CarFire) ? "Driver" : (s.female ? "Woman" : "Man");
     else if (r == "thief") s.name = "Thief";
     else if (r == "mugger") s.name = "Mugger";
     else if (r == "jacker") s.name = "Carjacker";
     else if (r == "bystander") s.name = "Passer-by";
     else if (r == "officer") s.name = "Officer";
     else if (r == "runner") s.name = "Runner";
+    else if (r == "drunk") s.name = "Drunk";
+    else if (r == "tourist") s.name = "Tourist";
+    else if (r == "valet") s.name = "Valet";
+    else if (r == "owner") s.name = "Owner";
     else s.name = r;
     if (m_lines.size() < 32)
         m_lines.push_back(std::move(s));
@@ -325,6 +305,11 @@ void EncounterSystem::step(Simulation& sim, const EncounterInput& raw, float dt,
         case Kind::Collapse: stepCollapse(sim, e, in, dt); break;
         case Kind::Breakdown: stepBreakdown(sim, e, in, dt); break;
         case Kind::FootChase: stepFootChase(sim, e, in, dt); break;
+        case Kind::Shoplifter: stepPurseSnatch(sim, e, in, dt); break; // the same chase, a clerk instead of a woman with a bag
+        case Kind::DrunkRide: stepDrunkRide(sim, e, in, dt); break;
+        case Kind::LostTourist: stepLostTourist(sim, e, in, dt); break;
+        case Kind::CarFire: stepCarFire(sim, e, in, dt); break;
+        case Kind::Valet: stepValet(sim, e, in, dt); break;
         default: break;
         }
         if (!e.ending && (e.age > kindInfo(e.kind).timeout || e.sinceSeen > 20.0f))
@@ -352,7 +337,7 @@ void EncounterSystem::step(Simulation& sim, const EncounterInput& raw, float dt,
             continue;
         if (cooldownLeft(kind, now) > 0.0f || (kind == m_lastKind && forceKind == Kind::Count))
             continue;
-        if (kind == Kind::FootChase && !sim.servicesEnabled)
+        if ((kind == Kind::FootChase || kind == Kind::CarFire) && !sim.servicesEnabled)
             continue;
         w[size_t(k)] = kindWeight(kind, district, in.hour, in.rain, in.driving);
         sum += w[size_t(k)];
@@ -395,6 +380,11 @@ uint32_t EncounterSystem::start(Simulation& sim, Kind kind, const EncounterInput
     case Kind::Collapse: ok = startCollapse(sim, e, in, seed); break;
     case Kind::Breakdown: ok = startBreakdown(sim, e, in, seed); break;
     case Kind::FootChase: ok = startFootChase(sim, e, in, seed); break;
+    case Kind::Shoplifter: ok = startShoplifter(sim, e, in, seed); break;
+    case Kind::DrunkRide: ok = startDrunkRide(sim, e, in, seed); break;
+    case Kind::LostTourist: ok = startLostTourist(sim, e, in, seed); break;
+    case Kind::CarFire: ok = startCarFire(sim, e, in, seed); break;
+    case Kind::Valet: ok = startValet(sim, e, in, seed); break;
     default: break;
     }
     if (!ok) {
@@ -411,9 +401,16 @@ uint32_t EncounterSystem::start(Simulation& sim, Kind kind, const EncounterInput
 
 void EncounterSystem::finish(Simulation& sim, Encounter& e, Outcome o, const std::string& notice, int cash)
 {
-    (void)sim;
     if (e.ending)
         return;
+    // The city remembers: the person it happened to (helped, or robbed by him), and a witness who saw him do it.
+    if (o == Outcome::Helped || o == Outcome::Exploited) {
+        const double clock = sim.body().clock();
+        if (const Pedestrian* v = e.victim ? sim.pedestrians().find(e.victim) : nullptr; v && v->resident)
+            sim.memory().note(v->resident, o == Outcome::Helped ? memory::Deed::Helped : memory::Deed::Robbed, clock, xz(e.at), e.incident);
+        if (const Pedestrian* w = e.helper ? sim.pedestrians().find(e.helper) : nullptr; w && w->resident && o == Outcome::Exploited)
+            sim.memory().note(w->resident, memory::Deed::SawCrime, clock, xz(e.at), e.incident);
+    }
     e.ending = true;
     e.outcome = o;
     e.endIn = 6.0f; // the thanks or the curse plays out before they go back to the street
@@ -550,12 +547,12 @@ bool EncounterSystem::stepLoot(Simulation& sim, Encounter& e, const EncounterInp
         return true;
     }
     const float d = flat(in.feet, victim->position);
-    if (d > 2.5f && d < 30.0f) {
-        goTo(*victim, xz(in.feet), 1.5f, 1.6f); // she comes to him
+    if (d > 2.0f && d < 30.0f) {
+        goTo(*victim, xz(in.feet), 1.5f, 1.4f); // she comes to him
     } else {
         stopAndFace(*victim, in.feet);
     }
-    if (in.onFoot && d < 2.6f) {
+    if (in.onFoot && d < 3.2f) { // (a little room: people shuffle while he holds E)
         setPrompt("Give the " + item + " back", "Keep it");
         if (m_holdProgress >= 1.0f && !m_holdUsed) {
             m_holdUsed = true;
@@ -1308,6 +1305,7 @@ void EncounterSystem::stepBreakdown(Simulation& sim, Encounter& e, const Encount
                 m_holdUsed = true;
                 e.teoInvolved = true;
                 d->hidden = true; // in Teo's passenger seat
+                e.route = true;
                 e.phase = 1;
                 e.t = 0.0f;
                 e.held = 0.0f;
