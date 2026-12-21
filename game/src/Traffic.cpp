@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include "Random.h"
+#include "Population.h"
+#include "city/Zones.h"
 
 #include <redline/Log.h>
 
@@ -26,18 +28,24 @@ constexpr float kStopLineBack = 4.6f;   // the stop line is this far before the 
 constexpr float kLookAhead = 48.0f;     // how far ahead drivers watch the road
 
 // How common each model is in traffic (same order as the catalogue).
-int pickTrafficModel(Random& rng)
+// The everyday cars, by how common they are; `wealth` (1..7, city/Zones.h)
+// shifts the mix: the sports car, the German saloon and the electric one get
+// commoner up the lakefront and rarer on the poor blocks (4 = as listed).
+int pickTrafficModel(Random& rng, int wealth)
 {
     static const float weights[] = {5.0f, 4.0f, 1.8f, 3.4f, 2.4f, 0.5f, 1.4f, 1.1f};
+    static const bool dear[] = {false, false, false, false, false, true, true, true};
+    const float rich = std::pow(1.45f, float(wealth - 4)); // 7: x3, 1: x1/3
     const size_t n = std::min(carCatalogue().size(), sizeof(weights) / sizeof(weights[0]));
     float total = 0.0f;
     for (size_t i = 0; i < n; ++i)
-        total += weights[i];
+        total += weights[i] * (dear[i] ? rich : 1.0f);
     float r = rng.range(0.0f, total);
     for (size_t i = 0; i < n; ++i) {
-        if (r < weights[i])
+        const float wgt = weights[i] * (dear[i] ? rich : 1.0f);
+        if (r < wgt)
             return int(i);
-        r -= weights[i];
+        r -= wgt;
     }
     return 0;
 }
@@ -587,7 +595,9 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
 {
     const glm::vec2 c{centre.x, centre.z};
     const float busy = streets::trafficDensity(w, c);
-    const int target = std::min(maxCars, int(8.0f + 100.0f * busy));
+    // The hour's traffic (Population.h `cars`): 1 at midday.
+    const float hourly = population().at(popDistrict(w, c), hour).cars;
+    const int target = std::min(maxCars, int((8.0f + 100.0f * busy) * hourly));
     if (int(m_agents.size()) >= target)
         return;
     const float pitch = w.pitch();
@@ -624,7 +634,7 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
         if (!clear)
             continue;
         a.id = m_nextId++;
-        a.model = pickTrafficModel(rng);
+        a.model = pickTrafficModel(rng, zoneAt(w, p).wealth);
         a.paint = rng.next();
         a.speedFactor = rng.range(0.86f, 1.08f);
         a.gap = rng.range(1.6f, 3.0f);

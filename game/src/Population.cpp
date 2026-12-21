@@ -87,6 +87,23 @@ const DistrictCurves kCurves[] = {
 };
 static_assert(sizeof(kCurves) / sizeof(kCurves[0]) == size_t(PopDistrict::Count));
 
+// How busy the roads are, by the hour (1 = midday, which the traffic checks
+// run at). Traffic counts on real city streets: a morning peak at 7-9, a
+// bigger evening one at 4-6, and a tenth of midday's cars at 3 AM; downtown
+// keeps a late crowd, the industrial streets follow the shifts and empty at
+// night, the parks' drives fill on weekend-style afternoons.
+const Curve kCars[] = {
+    {0.42f, 0.20f, 0.22f, 0.95f, 1.20f, 1.00f, 1.00f, 1.10f, 1.30f, 1.00f, 0.80f, 0.62f}, // downtown
+    {0.36f, 0.16f, 0.20f, 1.00f, 1.15f, 1.00f, 1.00f, 1.10f, 1.28f, 0.95f, 0.70f, 0.52f}, // midrise
+    {0.28f, 0.12f, 0.18f, 0.95f, 1.10f, 1.00f, 1.00f, 1.08f, 1.22f, 0.92f, 0.62f, 0.42f}, // neighbour
+    {0.20f, 0.08f, 0.16f, 1.00f, 1.05f, 1.00f, 1.00f, 1.05f, 1.20f, 0.85f, 0.50f, 0.32f}, // bungalow
+    {0.22f, 0.15f, 0.45f, 1.25f, 1.10f, 1.00f, 1.00f, 1.15f, 0.95f, 0.50f, 0.32f, 0.26f}, // industrial: shift changes at 6 and 2
+    {0.18f, 0.08f, 0.10f, 0.50f, 0.85f, 1.00f, 1.00f, 1.15f, 1.10f, 0.80f, 0.45f, 0.28f}, // park
+    {0.22f, 0.10f, 0.18f, 0.90f, 1.10f, 1.00f, 1.00f, 1.05f, 1.15f, 0.80f, 0.48f, 0.30f}, // town
+    {0.20f, 0.10f, 0.20f, 0.85f, 1.00f, 1.00f, 1.00f, 1.05f, 1.10f, 0.75f, 0.45f, 0.28f}, // country
+};
+static_assert(sizeof(kCars) / sizeof(kCars[0]) == size_t(PopDistrict::Count));
+
 // Share of the people in scenes, by the hour.
 const Curve kSceneShare = {0.25f, 0.18f, 0.15f, 0.30f, 0.42f, 0.42f, 0.45f, 0.42f, 0.45f, 0.45f, 0.42f, 0.35f};
 // How readily people stop at things on the way, by the hour.
@@ -164,6 +181,7 @@ float* field(PopRow& r, const std::string& key)
     if (key == "people") return &r.people;
     if (key == "scenes") return &r.scenes;
     if (key == "stops") return &r.stops;
+    if (key == "cars") return &r.cars;
     for (size_t i = 0; i < size_t(LookStyle::Count); ++i)
         if (key == kStyleNames[i])
             return &r.style[i];
@@ -215,6 +233,7 @@ PopRow PopulationTable::at(PopDistrict d, float hour) const
     out.people = mix(a.people, b.people);
     out.scenes = mix(a.scenes, b.scenes);
     out.stops = mix(a.stops, b.stops);
+    out.cars = mix(a.cars, b.cars);
     for (size_t i = 0; i < out.style.size(); ++i)
         out.style[i] = mix(a.style[i], b.style[i]);
     for (size_t i = 0; i < out.scene.size(); ++i)
@@ -232,6 +251,7 @@ PopulationTable builtInPopulation()
             r.people = c.people[size_t(i)];
             r.scenes = kSceneShare[size_t(i)];
             r.stops = kStops[size_t(i)];
+            r.cars = kCars[d][size_t(i)];
             r.style = {c.office[size_t(i)], c.casual[size_t(i)], c.sporty[size_t(i)], c.older[size_t(i)]};
             sceneWeights(PopDistrict(d), i, r);
         }
@@ -312,6 +332,7 @@ std::string writePopulation(const PopulationTable& table)
         "#   people  how full the sidewalks are (times the street's own density)\n"
         "#   scenes  share of the people in scenes (benches, groups, workers, ...)\n"
         "#   stops   how readily passers-by stop at a payphone, a bench, a shop window\n"
+        "#   cars    how busy the roads are (times the street's own traffic; 1 at midday)\n"
         "#   office casual sporty older    how likely each kind of look is\n"
         "#   bench group loner worker argument busker play grass washer point\n"
         "#           how likely each kind of scene is (point: someone at a scenario point)\n"
@@ -324,8 +345,8 @@ std::string writePopulation(const PopulationTable& table)
         out += "]\n";
         for (int i = 0; i < kPopRows; ++i) {
             const PopRow& r = table.rows[d][size_t(i)];
-            std::snprintf(buf, sizeof buf, "%02d  people=%g scenes=%g stops=%g ", i * 2, double(r.people), double(r.scenes),
-                          double(r.stops));
+            std::snprintf(buf, sizeof buf, "%02d  people=%g scenes=%g stops=%g cars=%g ", i * 2, double(r.people), double(r.scenes),
+                          double(r.stops), double(r.cars));
             out += buf;
             for (size_t s = 0; s < r.style.size(); ++s) {
                 std::snprintf(buf, sizeof buf, " %s=%g", kStyleNames[s], double(r.style[s]));

@@ -6266,6 +6266,7 @@ int run(int argc, char** argv)
                 sim.grid().knockOut(n, opt.blow >= 0, sim.time());
             }
             sim.pedestrians().hour = peopleHour();
+            sim.traffic().hour = peopleHour();
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }

@@ -523,6 +523,7 @@ add_library(RedlineGame STATIC
     src/city/CityAudio.cpp
     src/city/CityAudio.h
     src/city/CitySchedule.cpp
+    src/city/Zones.cpp
     src/city/CitySchedule.h
     src/city/CityServices.cpp
     src/city/RoadCrews.cpp

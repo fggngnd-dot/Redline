@@ -22,6 +22,7 @@
 #include "AmbientScene.h"
 #include "Pedestrians.h"
 #include "Population.h"
+#include "city/Zones.h"
 #include "Random.h"
 #include "StreetProps.h"
 #include "Streets.h"
@@ -983,7 +984,14 @@ void PedestrianSystem::stepAmbient(const World& w, float dt)
 
 PopRow PedestrianSystem::populationAt(const World& w, glm::vec2 at) const
 {
-    return population().at(popDistrict(w, at), hour);
+    // The zone's wealth (city/Zones.h) shifts who's about: more suits and
+    // smart coats up the lakefront, more casual clothes on the poorer blocks.
+    const Zone z = zoneAt(w, at);
+    PopRow row = population().at(z.kind, hour);
+    const float w4 = float(z.wealth - 4);
+    row.style[size_t(LookStyle::Office)] *= std::max(0.3f, 1.0f + 0.15f * w4);
+    row.style[size_t(LookStyle::Casual)] *= std::max(0.5f, 1.0f - 0.08f * w4);
+    return row;
 }
 
 const std::vector<ScenarioPoint>& PedestrianSystem::blockPoints(const World& w, int bx, int bz)

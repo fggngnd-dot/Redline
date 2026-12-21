@@ -20,6 +20,9 @@
 #include "props/RoofProps.h"
 #include "props/WallLights.h"
 #include "props/BackLots.h"
+#include "city/Zones.h"
+#include "Population.h"
+#include "ShyTown.h"
 #include "IndustrialYards.h"
 #include "WorldMeshes.h"
 #include "buildings/Elevator.h"
@@ -766,6 +769,69 @@ int main()
         check(kinds[int(KitProp::GarbageCart)] > 2000 && kinds[int(KitProp::RecyclingCart)] > 1000 && kinds[int(KitProp::BagPile)] > 300 &&
                   kinds[int(KitProp::RollOff)] > 20 && kinds[int(KitProp::RollOff)] * 20 < total,
               "black and blue carts everywhere, bag piles behind shops, a few roll-offs", kinds[int(KitProp::RollOff)]);
+    }
+
+
+    // ---- The zone layer (wealth, police, cars by the hour) ------------------------
+    std::printf("Zones:\n");
+    {
+        int unknown = 0;
+        for (const sandbox::District& d : sandbox::shytown::districts()) {
+            if (sandbox::districtWealth(d.id) < 1)
+                ++unknown;
+        }
+        check(unknown == 0, "every district has a wealth level", unknown);
+        // Where the money is, and where it isn't (the middle of each district).
+        auto zoneOf = [&](const char* id) {
+            for (const sandbox::District& d : sandbox::shytown::districts())
+                if (std::string(d.id) == id) {
+                    glm::vec2 c{0.0f};
+                    for (const glm::vec2& v : d.poly)
+                        c += v;
+                    c /= float(d.poly.size());
+                    return sandbox::zoneAt(w, sandbox::shytown::toWorld(c, w.origin()));
+                }
+            return sandbox::Zone{};
+        };
+        const sandbox::Zone gold = zoneOf("gold"), mile = zoneOf("mile"), steel = zoneOf("steel"), austen = zoneOf("austen");
+        for (const char* id : {"gold", "mile", "ring", "lantern", "steel", "austen"}) {
+            const sandbox::Zone z = zoneOf(id);
+            std::printf("    %-16s wealth %d, police %s (response x%.2f)\n", z.name(), z.wealth, sandbox::policeCoverName(z.police),
+                        z.responseScale);
+        }
+        check(gold.district && mile.district && steel.district && austen.district, "the zone finds its district", 0);
+        check(gold.wealth == 7 && mile.wealth == 7 && austen.wealth == 1, "Gold Shore and the Mile top, Austen bottom", austen.wealth);
+        check(gold.police == sandbox::PoliceCover::Patrolled && steel.police == sandbox::PoliceCover::Thin &&
+                  gold.responseScale < steel.responseScale,
+              "the lakefront patrolled, Steel Harbor thin", steel.responseScale);
+        // Cars by the hour: midday is 1 (what the traffic and police checks run at), rush hours busier, the small hours near empty.
+        const sandbox::PopulationTable table = sandbox::builtInPopulation();
+        int noonOff = 0, rushLow = 0, nightHigh = 0;
+        for (int d = 0; d < int(sandbox::PopDistrict::Count); ++d) {
+            const auto k = sandbox::PopDistrict(d);
+            noonOff += std::abs(table.at(k, 12.5f).cars - 1.0f) > 1e-4f ? 1 : 0;
+            rushLow += std::max(table.at(k, 8.0f).cars, table.at(k, 17.0f).cars) < 1.0f ? 1 : 0;
+            nightHigh += table.at(k, 3.0f).cars > 0.3f ? 1 : 0;
+        }
+        std::printf("    downtown cars: 3 AM %.2f, 8 AM %.2f, noon %.2f, 5 PM %.2f, 11 PM %.2f\n",
+                    table.at(sandbox::PopDistrict::Downtown, 3.0f).cars, table.at(sandbox::PopDistrict::Downtown, 8.0f).cars,
+                    table.at(sandbox::PopDistrict::Downtown, 12.5f).cars, table.at(sandbox::PopDistrict::Downtown, 17.0f).cars,
+                    table.at(sandbox::PopDistrict::Downtown, 23.0f).cars);
+        check(noonOff == 0, "midday traffic is the usual everywhere", noonOff);
+        check(rushLow == 0, "rush hour is busier than midday", rushLow);
+        check(nightHigh == 0, "the small hours are quiet", nightHigh);
+        // The population file says the same as the game.
+        sandbox::PopulationTable read = sandbox::builtInPopulation();
+        for (auto& rows : read.rows)
+            for (auto& r : rows)
+                r.cars = 0.5f;
+        std::string report;
+        sandbox::applyPopulation(sandbox::writePopulation(table), read, &report);
+        int differ = 0;
+        for (size_t d = 0; d < read.rows.size(); ++d)
+            for (size_t i = 0; i < read.rows[d].size(); ++i)
+                differ += std::abs(read.rows[d][i].cars - table.rows[d][i].cars) > 1e-4f ? 1 : 0;
+        check(differ == 0 && report.empty(), "the population file round-trips the cars key", differ);
     }
 
     std::printf("%s (%d failed)\n", g_failures == 0 ? "All tower checks passed" : "TOWER CHECKS FAILED", g_failures);

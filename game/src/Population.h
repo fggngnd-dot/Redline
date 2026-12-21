@@ -15,6 +15,8 @@
 //
 //   people   how full the sidewalks are (times the street's own density)
 //   scenes   share of the people taken up by scenes (benches, groups, ...)
+//   cars     how busy the roads are (times the street's own traffic; 1 at
+//            midday): rush hours above 1, small hours well below
 //   stops    how readily someone walking by stops at a scenario point
 //            (ScenarioPoints.h: a payphone, a bench, a smoke by the dumpster)
 //   office casual sporty older      how likely each kind of look is
@@ -47,6 +49,7 @@ struct PopRow {
     float people = 1.0f;
     float scenes = 0.42f;
     float stops = 1.0f;
+    float cars = 1.0f;
     std::array<float, size_t(LookStyle::Count)> style{1.0f, 1.0f, 1.0f, 1.0f};
     std::array<float, size_t(PopScene::Count)> scene{};
 };
