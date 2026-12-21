@@ -469,6 +469,8 @@ int main()
         check(knocked, "the officer at the window is knocked down", knocked);
         const float took = run(sim, 60.0f, idleInput, [&] { return sim.busted(); });
         check(sim.busted(), "his partner (or he, back on his feet) still cuffs him", took);
+        if (!sim.busted())
+            explainNoCuffs();
         check(services.lastVerdictAt() > asked && services.lastVerdict().kind == law::Verdict::Kind::Arrest, "arrested for driving under the influence",
               int(services.lastVerdict().kind));
     }

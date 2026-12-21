@@ -136,6 +136,33 @@ void TrafficSystem::spawnFreeway(const World& w, const glm::vec3& centre, bool i
                 }
             if (!clear)
                 continue;
+            // The cars already in that lane (or easing into it), by where they are along the route:
+            // the one just ahead and the one just behind.
+            const TrafficAgent* ahead = nullptr;
+            const TrafficAgent* behind = nullptr;
+            float gapAhead = 1e9f, gapBehind = 1e9f;
+            for (const auto& o : m_agents) {
+                if (o->fwRoute != int(ri) || o->fwDir != dir)
+                    continue;
+                // (Where it is across the road right now: its lane, less any shift still to ease off.)
+                const float across = float(o->fwLane) - o->laneShift / std::max(laneWidth(r), 0.1f);
+                if (o->fwLane != lane && std::abs(across - float(lane)) > 0.9f)
+                    continue;
+                const float along = (o->fwS - s) * float(dir);
+                if (along >= 0.0f && along < gapAhead) {
+                    gapAhead = along;
+                    ahead = o.get();
+                } else if (along < 0.0f && -along < gapBehind) {
+                    gapBehind = -along;
+                    behind = o.get();
+                }
+            }
+            if (ahead)
+                gapAhead -= ahead->halfLength + 2.6f; // (bumper to bumper, with a typical car's half length for this one)
+            if (behind)
+                gapBehind -= behind->halfLength + 2.6f;
+            if (gapAhead < 8.0f || gapBehind < 8.0f)
+                continue;
             auto agent = std::make_unique<TrafficAgent>();
             TrafficAgent& a = *agent;
             a.id = m_nextId++;
@@ -185,6 +212,18 @@ void TrafficSystem::spawnFreeway(const World& w, const glm::vec3& centre, bool i
             a.position = a.previousPosition = {p.x, deck, p.y};
             a.yaw = a.previousYaw = yawOf(t);
             a.speed = a.idm.desiredSpeed * rng.range(0.75f, 1.0f);
+            // Not faster than it could follow whoever's ahead (a jam ahead: it arrives slow, in the
+            // queue, not at seventy into the back of it), and not so slow the car behind must stand
+            // on its brakes.
+            if (ahead) {
+                const float lead = ahead->speed;
+                while (a.speed > lead && ai::idmDesiredGap(a.idm, a.speed, a.speed - lead) > gapAhead)
+                    a.speed = std::max(lead, a.speed - 1.0f);
+                if (ai::idmDesiredGap(a.idm, a.speed, a.speed - lead) > gapAhead * 1.5f)
+                    continue;
+            }
+            if (behind && ai::idmAccel(behind->idm, behind->speed, gapBehind, a.speed) < -3.0f)
+                continue;
             a.laneCooldown = rng.range(1.0f, 4.0f);
             // A path so the rest of the traffic code (and anything that asks where a car is going) has one.
             a.path = {p, p + t * 30.0f};
@@ -273,9 +312,12 @@ void TrafficSystem::driveFreeway(const World& w, TrafficAgent& a, float dt)
         float gap = 1e9f;    // bumper to bumper
         float speed = 0.0f;  // along our way
         bool found = false;
+        bool sameWay = false;  // another freeway car going our way (not someone crossing or on foot)
         float idmFollower = 0.0f; // (followers) their IDM acceleration toward what's ahead of them now
     };
-    auto scan = [&](int laneDelta, Neighbour& lead, Neighbour& follow) {
+    // (Sizing up a lane to move into, anyone with any of their car in it counts: someone else
+    // easing into the same lane from the far side, a car straddling the line.)
+    auto scan = [&](int laneDelta, Neighbour& lead, Neighbour& follow, float bodyShare = 0.6f) {
         // The lateral centre of that lane, relative to where this car's lane centre is (metres right).
         const float laneAt = -float(laneDelta) * laneW;
         for (const TrafficObstacle& o : m_obstacles) {
@@ -299,7 +341,7 @@ void TrafficSystem::driveFreeway(const World& w, TrafficAgent& a, float dt)
                     lateral = later;
             }
             const float half = std::abs(glm::dot(o.forward, t)) * o.halfWidth + std::abs(glm::dot(o.forward, right)) * o.halfLength;
-            if (std::abs(lateral - laneAt) > laneW * 0.5f + half * 0.6f)
+            if (std::abs(lateral - laneAt) > laneW * 0.5f + half * bodyShare)
                 continue;
             const float halfAlong = std::abs(glm::dot(o.forward, t)) * o.halfLength + std::abs(glm::dot(o.forward, right)) * o.halfWidth;
             const float v = glm::dot(o.velocity, t);
@@ -309,6 +351,7 @@ void TrafficSystem::driveFreeway(const World& w, TrafficAgent& a, float dt)
                     lead.gap = gap;
                     lead.speed = v;
                     lead.found = true;
+                    lead.sameWay = o.freeway && glm::dot(o.forward, t) > 0.7f;
                 }
             } else {
                 const float gap = -along - a.halfLength - halfAlong;
@@ -330,7 +373,9 @@ void TrafficSystem::driveFreeway(const World& w, TrafficAgent& a, float dt)
             lead = l2;
     }
     const float accelNow = ai::idmAccel(a.idm, speed, lead.found ? lead.gap : 1e9f, lead.speed);
-    if (lead.found && speed > 3.0f)
+    // (Tailgating is about the car ahead in the same flow: a street car over a level
+    // crossing or someone on foot is a different hazard, counted as crashes if it comes to that.)
+    if (lead.found && lead.sameWay && speed > 3.0f)
         m_fwStats.minGap = std::min(m_fwStats.minGap, lead.gap);
 
     // Lane change? MOBIL, a couple of times a second at most, not mid-change.
@@ -344,7 +389,7 @@ void TrafficSystem::driveFreeway(const World& w, TrafficAgent& a, float dt)
             if (to < 0 || to >= lanes)
                 continue;
             Neighbour nl, nf;
-            scan(delta, nl, nf);
+            scan(delta, nl, nf, 1.15f);
             ai::LaneChangeView v;
             v.toRight = delta < 0;
             v.meNow = accelNow;
@@ -365,6 +410,9 @@ void TrafficSystem::driveFreeway(const World& w, TrafficAgent& a, float dt)
             if (nf.found && nf.gap < 2.0f)
                 continue;
             if (nl.found && nl.gap < 3.0f)
+                continue;
+            // Nor pulls out right behind someone much slower (it would have to stand on the brakes).
+            if (v.meAfter < -3.0f)
                 continue;
             const float inc = ai::mobilIncentive(a.mobil, v);
             if (inc > best) {

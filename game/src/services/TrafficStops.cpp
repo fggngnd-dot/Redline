@@ -900,7 +900,9 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
                 standDown();
                 return;
             }
-        } else if (cuff(6.0f)) {
+        } else if (cuff(speed < 3.0f ? 18.0f : 6.0f)) {
+            // (Out and standing there, or swaying drunk: whoever's on his feet walks over, even
+            // from back at the cruiser. Walking off fast is fleeing, which the stop handles.)
             return;
         }
         break;

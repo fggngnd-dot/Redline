@@ -2282,7 +2282,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             os.radius = 0.28f;
             os.horizon = p.state == S::Fleeing ? 1.0f : 2.0f;
             const float wantLen = glm::length(want);
-            os.maxSpeed = std::max(wantLen * 1.15f, 0.6f);
+            os.maxSpeed = std::max(wantLen * 1.02f, 0.6f); // (round people, not hurrying past them: a sudden spurt reads as a skate)
             int used = 0;
             for (const auto& [dd, o] : near) {
                 if (used >= 10 || !onFoot(o->state) || o->hidden)

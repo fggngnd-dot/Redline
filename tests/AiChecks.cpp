@@ -338,8 +338,8 @@ void freewayChecks()
     check(k != nullptr, "the Kennerly Expressway is there", k ? k->length : 0.0);
     if (!k)
         return;
-    // Stand beside it, part way along, on foot.
-    const roads::RouteSample q = k->at(k->length * 0.45f);
+    // Stand beside it, part way along, on foot (AI_FW_AT=0.6: somewhere else along it).
+    const roads::RouteSample q = k->at(k->length * (std::getenv("AI_FW_AT") ? float(std::atof(std::getenv("AI_FW_AT"))) : 0.45f));
     const glm::vec2 side = glm::vec2(-q.dir.y, q.dir.x) * (k->halfWidth + 6.0f);
     sim.dropPlayerAt(q.p.x + side.x, q.p.y + side.y, 0.0f);
     SimInput idle;
