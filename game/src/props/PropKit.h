@@ -67,6 +67,15 @@ enum class KitProp : uint16_t {
     PalletStack,   // empty pallets, stacked
     Stillage,      // wire-mesh pallet cage
     SpillPallet,   // two drums on a sump
+    // Farmsteads (kit "farm", PK9).
+    RoundBale,     // net-wrapped, on its side
+    SquareBales,   // a hand-stacked pile of small bales
+    GrainBin,      // corrugated steel bin, 8.2 m across
+    StaveSilo,     // concrete stave silo, 16 m
+    StockTank,     // galvanised water tank
+    BaleFeeder,    // round-bale feeder ring
+    FuelTank,      // farm diesel up on its stand
+    PropaneTank,   // 500-gallon house tank
     Count
 };
 

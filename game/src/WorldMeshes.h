@@ -91,6 +91,19 @@ struct GarageOpening {
 };
 bool garageOpeningFor(const BlockPlan& block, const Lot& lot, GarageOpening& out);
 
+// A farm on a rural block, where it has one: the farmhouse lot and the barn
+// (x0, z0, x1, z1), the ground (`base` the yard's level, `lowest` the
+// foundations'), the barn's paint, and its silo and grain bins as
+// (x, z, radius, height to the top).
+struct Farmstead {
+    glm::vec4 home{0.0f}, barn{0.0f};
+    float base = 0.0f, lowest = 0.0f;
+    glm::vec3 red{0.55f, 0.16f, 0.12f};
+    uint64_t seed = 0;
+    std::vector<glm::vec4> towers;
+};
+bool farmsteadFor(const World& world, const BlockPlan& block, Farmstead& out);
+
 // Boxes that are solid all through, inside the block's buildings, for
 // occlusion culling (heights above street level, kerb included). Smaller
 // than the walls (set back behind glass lobbies), so they never hide

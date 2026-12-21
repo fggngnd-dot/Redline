@@ -29,6 +29,7 @@
 #include "props/Shopfronts.h"
 #include "props/Fences.h"
 #include "props/LoadingBays.h"
+#include "props/Farms.h"
 
 #include <algorithm>
 #include <array>
@@ -1604,6 +1605,57 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
 
 } // namespace
 
+bool farmsteadFor(const World& w, const BlockPlan& b, Farmstead& out)
+{
+    if (b.kind != BlockKind::Rural)
+        return false;
+    const glm::vec2 lo{b.x0, b.z0}, hi{b.x1, b.z1};
+    const glm::vec2 mid = (lo + hi) * 0.5f;
+    const uint64_t worldSeed = w.settings().seed;
+    const float forest = noise2(mid / 600.0f, worldSeed + 31);
+    const float mountain = w.island().mountainAmount(mid);
+    Random farm(hashOf(b.seed, 41));
+    if (!(forest < 0.5f && mountain < 0.05f && farm.chance(0.07f) && !wild::wildCountry(w).nearPoi(mid, 45.0f) &&
+          !w.roads().blockOnCorridor(b.bx, b.bz, 4.0f)))
+        return false;
+    const float y = groundAt(w, mid);
+    float lowest = y, highest = y;
+    for (const glm::vec2& q : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)}) {
+        lowest = std::min(lowest, groundAt(w, q));
+        highest = std::max(highest, groundAt(w, q));
+    }
+    if (lowest < 0.5f || highest - lowest > 4.0f)
+        return false;
+    out.base = highest; // foundations reach down to the slope
+    out.lowest = lowest;
+    out.seed = hashOf(b.seed, 43);
+    out.home = {b.x0 + 6.0f, b.z0 + 6.0f, b.x0 + 20.0f, b.z0 + 18.0f};
+    const float bx = farm.range(b.x0 + 28.0f, b.x1 - 22.0f), bz = farm.range(b.z0 + 24.0f, b.z1 - 20.0f);
+    out.barn = {bx, bz, bx + 16.0f, bz + 12.0f};
+    Random r(out.seed);
+    const glm::vec3 reds[] = {{0.55f, 0.16f, 0.12f}, {0.48f, 0.13f, 0.1f}, {0.6f, 0.22f, 0.14f}, {0.72f, 0.7f, 0.64f}};
+    out.red = reds[r.chance(0.15f) ? 3 : int(r.next() % 3)];
+    // The silo by the barn's end (most farms), the grain bins in a row south of it.
+    out.towers.clear();
+    const bool silo = r.chance(0.6f);
+    const int bins = r.chance(0.75f) ? 1 + int(r.next() % 3) : 0;
+    const float siloH = 16.0f + 2.75f * 0.45f;
+    if (silo) {
+        if (out.barn.z + 6.6f < b.x1 - 1.0f)
+            out.towers.push_back({out.barn.z + 3.6f, (out.barn.y + out.barn.w) * 0.5f, 2.75f, siloH});
+        else
+            out.towers.push_back({out.barn.x + 3.2f, out.barn.w + 4.0f, 2.75f, siloH});
+    }
+    const float binH = 0.2f + 6.4f + 3.8f * std::tan(0.5236f) + 0.9f;
+    for (int i = 0; i < bins; ++i) {
+        const float cx = out.barn.x + 4.3f + float(i) * 9.4f;
+        if (cx + 4.3f > b.x1 - 2.0f)
+            break;
+        out.towers.push_back({cx, out.barn.y - 6.2f, 4.1f, binH});
+    }
+    return true;
+}
+
 bool garageOpeningFor(const BlockPlan& block, const Lot& lot, GarageOpening& out)
 {
     // The same choices building() makes, without building anything.
@@ -1678,6 +1730,110 @@ void windowPanesImpl(const BlockPlan& b, const Lot& lot, float baseY, std::vecto
     }
 }
 
+// A gambrel barn: red board-and-batten walls, a grey steel roof broken at
+// the hayloft, white trim round the big rolling doors at each gable end and
+// the hay door over them, and a cupola on the ridge.
+void farmBarn(MeshBuilder& mb, const Farmstead& fs, bool far)
+{
+    const float x0 = fs.barn.x, z0 = fs.barn.y, x1 = fs.barn.z, z1 = fs.barn.w;
+    const float y0 = fs.lowest - 0.3f, yw = fs.base + 5.0f; // wall top
+    const float half = (z1 - z0) * 0.5f, zm = (z0 + z1) * 0.5f;
+    const float kneeIn = half * 0.42f, kneeY = yw + 2.6f, ridgeY = yw + 4.4f;
+    const glm::vec3 red = fs.red, white{0.86f, 0.85f, 0.8f}, roof{0.36f, 0.37f, 0.39f};
+    Random rng(fs.seed);
+    mb.texture = far ? -1 : surfaces().wood;
+    mb.box({x0, y0, z0}, {x1, yw, z1}, red, Material::Plain);
+    // The gambrel: lower steep pitch to the knee, upper shallow one to the ridge, eaves overhang 0.4 m.
+    const float o = 0.4f;
+    const glm::vec2 prof[5] = {{z0 - o, yw - 0.25f}, {z0 + kneeIn, kneeY}, {zm, ridgeY}, {z1 - kneeIn, kneeY}, {z1 + o, yw - 0.25f}};
+    mb.texture = far ? -1 : surfaces().metal;
+    for (int i = 0; i < 4; ++i) {
+        const glm::vec2 a = prof[i], b = prof[i + 1];
+        mb.quad({x1 + o, a.y, a.x}, {x0 - o, a.y, a.x}, {x0 - o, b.y, b.x}, {x1 + o, b.y, b.x}, roof, Material::Plain);
+        mb.quad({x0 - o, a.y, a.x}, {x1 + o, a.y, a.x}, {x1 + o, b.y, b.x}, {x0 - o, b.y, b.x}, roof * 0.8f, Material::Plain); // underside
+    }
+    // Gable ends: the pentagon above the wall, both ends.
+    mb.texture = far ? -1 : surfaces().wood;
+    for (const float x : {x0, x1}) {
+        const float s = x == x0 ? -1.0f : 1.0f;
+        const glm::vec3 g0{x, yw, z0}, g1{x, kneeY, z0 + kneeIn}, g2{x, ridgeY, zm}, g3{x, kneeY, z1 - kneeIn}, g4{x, yw, z1};
+        if (s < 0) { // wound to face out of the end (-X here, +X below)
+            mb.triangle(g0, g2, g1, red, Material::Plain);
+            mb.triangle(g0, g4, g2, red, Material::Plain);
+            mb.triangle(g4, g3, g2, red, Material::Plain);
+        } else {
+            mb.triangle(g0, g1, g2, red, Material::Plain);
+            mb.triangle(g0, g2, g4, red, Material::Plain);
+            mb.triangle(g4, g2, g3, red, Material::Plain);
+        }
+    }
+    if (far) {
+        mb.texture = -1;
+        return;
+    }
+    // The doors: a pair of rolling doors at each end, X-braced in white, the hay door above.
+    mb.texture = -1;
+    for (const float x : {x0, x1}) {
+        const float s = x == x0 ? -1.0f : 1.0f, d = x + s * 0.06f;
+        const float dz0 = zm - 2.4f, dz1 = zm + 2.4f, dy0 = fs.base, dy1 = fs.base + 3.8f;
+        auto bar = [&](glm::vec3 a, glm::vec3 b, float t) {
+            const glm::vec3 dir = glm::normalize(b - a), side = glm::normalize(glm::cross(dir, glm::vec3(s, 0, 0))) * t;
+            const glm::vec3 lift(s * 0.02f, 0, 0);
+            if (s > 0)
+                mb.quad(a - side + lift, b - side + lift, b + side + lift, a + side + lift, white, Material::Plain);
+            else
+                mb.quad(a + side + lift, b + side + lift, b - side + lift, a - side + lift, white, Material::Plain);
+        };
+        for (int h = 0; h < 2; ++h) {
+            const float za = h ? zm : dz0, zb = h ? dz1 : zm;
+            bar({d, dy0, za}, {d, dy1, za}, 0.08f);
+            bar({d, dy0, zb}, {d, dy1, zb}, 0.08f);
+            bar({d, dy1, za}, {d, dy1, zb}, 0.08f);
+            bar({d, dy0 + 0.1f, za}, {d, dy0 + 0.1f, zb}, 0.08f);
+            bar({d, dy0 + 0.1f, za}, {d, dy1, zb}, 0.06f);
+            bar({d, dy0 + 0.1f, zb}, {d, dy1, za}, 0.06f);
+        }
+        // The door track over them.
+        mb.box(glm::vec3(d, dy1 + 0.1f, dz0 - 2.6f) - glm::vec3(0.05f), glm::vec3(d + s * 0.12f, dy1 + 0.22f, dz1 + 2.6f), glm::vec3(0.15f),
+               Material::Metal);
+        // The hay door up in the gable, and the hay hood over it.
+        const float hy0 = yw + 0.6f, hy1 = yw + 2.4f;
+        bar({d, hy0, zm - 0.9f}, {d, hy1, zm - 0.9f}, 0.07f);
+        bar({d, hy0, zm + 0.9f}, {d, hy1, zm + 0.9f}, 0.07f);
+        bar({d, hy0, zm - 0.9f}, {d, hy0, zm + 0.9f}, 0.07f);
+        bar({d, hy1, zm - 0.9f}, {d, hy1, zm + 0.9f}, 0.07f);
+        mb.box(glm::min(glm::vec3(x, ridgeY - 0.35f, zm - 0.5f), glm::vec3(x + s * 1.4f, ridgeY - 0.15f, zm + 0.5f)),
+               glm::max(glm::vec3(x, ridgeY - 0.35f, zm - 0.5f), glm::vec3(x + s * 1.4f, ridgeY - 0.15f, zm + 0.5f)), roof, Material::Plain);
+        // White corner boards.
+        for (const float z : {z0, z1})
+            mb.box(glm::vec3(std::min(x, x - s * 0.2f), fs.base, z - 0.1f), glm::vec3(std::max(x, x - s * 0.2f) + 0.02f, yw, z + 0.1f), white,
+                   Material::Plain);
+    }
+    // A row of small windows along each side, trimmed white.
+    const int windows = std::max(2, int((x1 - x0) / 4.0f));
+    for (int i = 0; i < windows; ++i) {
+        const float x = x0 + (x1 - x0) * (float(i) + 0.5f) / float(windows);
+        for (const float z : {z0, z1}) {
+            const float s = z == z0 ? -1.0f : 1.0f;
+            mb.box(glm::vec3(x - 0.55f, fs.base + 2.4f, std::min(z, z + s * 0.05f)), glm::vec3(x + 0.55f, fs.base + 3.4f, std::max(z, z + s * 0.05f)),
+                   white, Material::Plain);
+            mb.box(glm::vec3(x - 0.42f, fs.base + 2.52f, std::min(z, z + s * 0.07f)), glm::vec3(x + 0.42f, fs.base + 3.28f, std::max(z, z + s * 0.07f)),
+                   glm::vec3(0.05f), Material::Glass);
+        }
+    }
+    // The cupola on the ridge, with louvres and its own little roof.
+    if (rng.chance(0.7f)) {
+        const float cx = (x0 + x1) * 0.5f;
+        mb.box({cx - 0.8f, ridgeY - 0.3f, zm - 0.8f}, {cx + 0.8f, ridgeY + 1.2f, zm + 0.8f}, white, Material::Plain);
+        for (int k = 0; k < 4; ++k)
+            mb.box({cx - 0.82f, ridgeY + 0.1f + k * 0.25f, zm - 0.5f}, {cx + 0.82f, ridgeY + 0.18f + k * 0.25f, zm + 0.5f}, glm::vec3(0.2f),
+                   Material::Plain);
+        mb.box({cx - 1.0f, ridgeY + 1.2f, zm - 1.0f}, {cx + 1.0f, ridgeY + 1.35f, zm + 1.0f}, roof, Material::Plain);
+        mb.box({cx - 0.6f, ridgeY + 1.35f, zm - 0.6f}, {cx + 0.6f, ridgeY + 1.7f, zm + 0.6f}, roof, Material::Plain);
+        mb.cylinder({cx, ridgeY + 1.7f, zm}, 0.03f, 1.2f, glm::vec3(0.1f), Material::Metal, 6); // the weathervane's rod
+    }
+}
+
 // Fields, woods and farms draped over the hills; pines up the mountains.
 void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 {
@@ -1710,35 +1866,23 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
     // as one mesh of the trees' pictures (trees/Impostors).
     wild::wildBlockDetails(mb, w, b, far, g_buildingCollision);
 
-    // The odd farm on flat land: a house and a red barn.
-    Random farm(hashOf(b.seed, 41));
-    if (forest < 0.5f && mountain < 0.05f && farm.chance(0.07f) && !wildPlaces.nearPoi(mid, 45.0f) &&
-        !w.roads().blockOnCorridor(b.bx, b.bz, 4.0f)) {
-        const float y = groundAt(w, mid);
-        float lowest = y, highest = y;
-        for (const glm::vec2& q : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)}) {
-            lowest = std::min(lowest, groundAt(w, q));
-            highest = std::max(highest, groundAt(w, q));
-        }
-        if (lowest < 0.5f || highest - lowest > 4.0f)
-            return;
-        const float base = highest; // foundations reach down to the slope
-        Lot home{b.x0 + 6.0f, b.z0 + 6.0f, b.x0 + 20.0f, b.z0 + 18.0f, hashOf(b.seed, 42)};
+    // The odd farm on flat land: a house, a barn, and its yard (props/Farms).
+    Farmstead fs;
+    if (farmsteadFor(w, b, fs)) {
+        Lot home{fs.home.x, fs.home.y, fs.home.z, fs.home.w, hashOf(b.seed, 42)};
         home.house = true;
         mb.texture = surfaces().concrete;
-        mb.box({home.x0 - 0.5f, lowest - 0.3f, home.z0 - 0.5f}, {home.x1 + 0.5f, base, home.z1 + 0.5f}, glm::vec3(0.8f), Material::Concrete);
+        mb.box({home.x0 - 0.5f, fs.lowest - 0.3f, home.z0 - 0.5f}, {home.x1 + 0.5f, fs.base, home.z1 + 0.5f}, glm::vec3(0.8f),
+               Material::Concrete);
         mb.texture = -1;
-        house(mb, home, base, far);
-        const float bx = farm.range(b.x0 + 28.0f, b.x1 - 22.0f), bz = farm.range(b.z0 + 24.0f, b.z1 - 20.0f);
-        const glm::vec3 red{0.55f, 0.16f, 0.12f};
-        const float y0 = lowest - 0.3f, y1 = base + 6.0f, y2 = base + 9.5f;
-        mb.box({bx, y0, bz}, {bx + 16.0f, y1, bz + 12.0f}, red, Material::Plain);
-        mb.quad({bx - 0.4f, y1, bz + 12.4f}, {bx + 16.4f, y1, bz + 12.4f}, {bx + 16.4f, y2, bz + 6.0f},
-                {bx - 0.4f, y2, bz + 6.0f}, {0.3f, 0.3f, 0.32f}, Material::Plain);
-        mb.quad({bx + 16.4f, y1, bz - 0.4f}, {bx - 0.4f, y1, bz - 0.4f}, {bx - 0.4f, y2, bz + 6.0f},
-                {bx + 16.4f, y2, bz + 6.0f}, {0.3f, 0.3f, 0.32f}, Material::Plain);
-        mb.triangle({bx, y1, bz + 12.0f}, {bx, y2, bz + 6.0f}, {bx, y1, bz}, red, Material::Plain);
-        mb.triangle({bx + 16.0f, y1, bz}, {bx + 16.0f, y2, bz + 6.0f}, {bx + 16.0f, y1, bz + 12.0f}, red, Material::Plain);
+        house(mb, home, fs.base, far);
+        farmBarn(mb, fs, far);
+        if (far) {
+            // The silo and the grain bins stand up over the fields from miles off (near, the farm kit draws them).
+            for (const glm::vec4& c : fs.towers)
+                mb.cylinder({c.x, fs.lowest - 0.2f, c.y}, c.z * 0.97f, c.w + 0.2f + (fs.base - fs.lowest), glm::vec3(0.62f), Material::Plain,
+                            16, true, false);
+        }
     }
 }
 
@@ -2035,6 +2179,7 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
                 props::backLotPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
                 props::shopfrontPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
                 props::loadingBayPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
+                props::farmPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
             }
         for (const props::PlacedProp& p : roof) {
             glm::vec3 lo, hi;

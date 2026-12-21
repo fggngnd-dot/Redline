@@ -59,6 +59,14 @@ const KitPropInfo kInfo[] = {
     {"pallet_stack", "industry", 110.0f, 35.0f, {1.3f, 1.26f, 1.1f}, true},
     {"stillage", "industry", 100.0f, 30.0f, {1.24f, 1.03f, 1.04f}, true},
     {"spill_pallet", "industry", 110.0f, 35.0f, {1.3f, 1.22f, 0.68f}, true},
+    {"round_bale", "farm", 160.0f, 45.0f, {1.2f, 1.5f, 1.5f}, true},
+    {"square_bales", "farm", 120.0f, 35.0f, {1.4f, 1.1f, 1.4f}, true},
+    {"grain_bin", "farm", 400.0f, 90.0f, {8.7f, 9.7f, 9.4f}, true},
+    {"stave_silo", "farm", 400.0f, 90.0f, {5.6f, 18.0f, 6.6f}, true},
+    {"stock_tank", "farm", 110.0f, 35.0f, {2.4f, 0.62f, 1.2f}, true},
+    {"bale_feeder", "farm", 130.0f, 40.0f, {2.5f, 1.3f, 2.5f}, true},
+    {"fuel_tank", "farm", 140.0f, 40.0f, {2.1f, 2.95f, 1.4f}, true},
+    {"propane_tank", "farm", 150.0f, 45.0f, {3.0f, 1.35f, 1.0f}, true},
 };
 
 // Lenses and lights, from the models (glTF axes: x along the wall, y up, z out of it).
@@ -131,6 +139,14 @@ glm::vec3 standInColour(KitProp id)
     case KitProp::PropaneRack:
     case KitProp::Stillage: return {0.45f, 0.46f, 0.45f};
     case KitProp::SpillPallet: return {0.8f, 0.62f, 0.05f};
+    case KitProp::RoundBale:
+    case KitProp::SquareBales:
+    case KitProp::BaleFeeder: return {0.62f, 0.52f, 0.3f};
+    case KitProp::GrainBin:
+    case KitProp::StockTank: return {0.66f, 0.67f, 0.66f};
+    case KitProp::StaveSilo: return {0.66f, 0.64f, 0.6f};
+    case KitProp::FuelTank: return {0.55f, 0.08f, 0.05f};
+    case KitProp::PropaneTank: return {0.85f, 0.85f, 0.83f};
     default: return {0.45f, 0.45f, 0.45f};
     }
 }

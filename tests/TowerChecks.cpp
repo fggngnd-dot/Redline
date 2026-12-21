@@ -23,6 +23,7 @@
 #include "props/Shopfronts.h"
 #include "props/Fences.h"
 #include "props/LoadingBays.h"
+#include "props/Farms.h"
 #include "StreetProps.h"
 #include "city/Zones.h"
 #include "Population.h"
@@ -993,6 +994,67 @@ int main()
         check(clear == total, "none stand in each other, the bins or the shop fronts", total - clear);
         check(clearOfStreet == total, "none stand in the street furniture or the bags out for collection", total - clearOfStreet);
         check(stable == blocks, "every bay is the same every time", blocks - stable);
+    }
+
+    // ---- Farmsteads (prop kit PK9) -------------------------------------------------------
+    std::printf("Farms:\n");
+    {
+        using namespace sandbox::props;
+        int farms = 0, total = 0, inBlock = 0, clearOfBuildings = 0, clear = 0, stable = 0, onGround = 0, silos = 0, bins = 0;
+        const int n = w.blocksPerSide();
+        const auto box = [](const PlacedProp& q, glm::vec2& lo, glm::vec2& hi) {
+            const glm::vec3 s = kitPropInfo(q.id).size;
+            const float c = std::abs(std::cos(q.yaw)), sn = std::abs(std::sin(q.yaw));
+            const glm::vec2 h{0.5f * (s.x * c + s.z * sn), 0.5f * (s.x * sn + s.z * c)};
+            lo = glm::vec2(q.position.x, q.position.z) - h, hi = glm::vec2(q.position.x, q.position.z) + h;
+        };
+        const auto overlap = [](glm::vec2 a0, glm::vec2 a1, glm::vec2 b0, glm::vec2 b1) {
+            return a0.x < b1.x - 0.05f && b0.x < a1.x - 0.05f && a0.y < b1.y - 0.05f && b0.y < a1.y - 0.05f;
+        };
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                const BlockPlan& b = w.planBlock(bx, bz);
+                sandbox::Farmstead fs;
+                if (!sandbox::farmsteadFor(w, b, fs))
+                    continue;
+                ++farms;
+                std::vector<PlacedProp> placed, again;
+                farmPropsForBlock(w, bx, bz, placed);
+                farmPropsForBlock(w, bx, bz, again);
+                stable += placed.size() == again.size() && (placed.empty() || placed.back().position == again.back().position) ? 1 : 0;
+                if (std::getenv("REDLINE_FARM_EXAMPLES") && farms <= 6)
+                    std::printf("    farm: barn %.1f %.1f - %.1f %.1f, ground %.1f, %d props\n", fs.barn.x, fs.barn.y, fs.barn.z, fs.barn.w, fs.base, int(placed.size()));
+                for (size_t i = 0; i < placed.size(); ++i) {
+                    const PlacedProp& p = placed[i];
+                    ++total;
+                    silos += p.id == KitProp::StaveSilo ? 1 : 0;
+                    bins += p.id == KitProp::GrainBin ? 1 : 0;
+                    onGround += std::abs(p.position.y - w.groundHeight({p.position.x, p.position.z})) < 0.01f ? 1 : 0;
+                    glm::vec2 lo, hi, lo2, hi2;
+                    box(p, lo, hi);
+                    inBlock += lo.x > b.x0 && hi.x < b.x1 && lo.y > b.z0 && hi.y < b.z1 ? 1 : 0;
+                    clearOfBuildings += !overlap(lo, hi, {fs.barn.x - 0.45f, fs.barn.y - 0.45f}, {fs.barn.z + 0.45f, fs.barn.w + 0.45f}) &&
+                                                !overlap(lo, hi, {fs.home.x - 0.5f, fs.home.y - 0.5f}, {fs.home.z + 0.5f, fs.home.w + 0.5f})
+                                            ? 1 : 0;
+                    bool ok = true;
+                    for (size_t j = 0; j < placed.size(); ++j)
+                        if (j != i && (box(placed[j], lo2, hi2), overlap(lo, hi, lo2, hi2)))
+                            ok = false;
+                    clear += ok ? 1 : 0;
+                    if (std::getenv("REDLINE_FARM_EXAMPLES") && !ok && farms <= 3)
+                        std::printf("    overlap: %s at %.1f %.1f\n", kitPropInfo(p.id).name, p.position.x, p.position.z);
+                    if (std::getenv("REDLINE_FARM_EXAMPLES") && overlap(lo, hi, {fs.barn.x - 0.45f, fs.barn.y - 0.45f}, {fs.barn.z + 0.45f, fs.barn.w + 0.45f}) && farms <= 3)
+                        std::printf("    in barn: %s at %.1f %.1f\n", kitPropInfo(p.id).name, p.position.x, p.position.z);
+                }
+            }
+        std::printf("    %d farms: %d props, %d silos, %d grain bins\n", farms, total, silos, bins);
+        check(farms > 20 && total > farms * 5, "every farm has a yard", double(total) / std::max(farms, 1));
+        check(silos > farms / 3 && bins > farms / 3, "silos and grain bins over the fields", double(silos + bins) / std::max(farms, 1));
+        check(onGround == total, "every one stands on the ground", total - onGround);
+        check(inBlock == total, "every one stays on the farm (off the roads)", total - inBlock);
+        check(clearOfBuildings == total, "none stand in the barn or the farmhouse", total - clearOfBuildings);
+        check(clear == total, "none stand in each other", total - clear);
+        check(stable == farms, "every farm is the same every time", farms - stable);
     }
 
     // ---- Yard fences (prop kit PK5) --------------------------------------------------
