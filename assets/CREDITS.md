@@ -116,18 +116,6 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Gems (assets/models/valuables/gems.*) | 509 gem cuts, colours and facts made by vvslov for GemProject (converted by tools/gems/convert_gems.py) | vvslov | Own work |
 | Character wardrobe atlases (assets/characters/*/wardrobe_*) | Fabric photos (cotton_jersey, denim_fabric, brown_leather) painted into Teo's garment textures (tools/characters/build_wardrobe.py) | [Poly Haven](https://polyhaven.com) | CC0 |
 
-## Police radio voices
-
-Downloaded by `cmake/Voices.cmake` into `bin/assets/voices` (about 330 MB), pinned and checked against SHA-256 sums.
-The game runs Piper as a separate program; nothing of it is linked into the game.
-
-| What | Source | Licence |
-|---|---|---|
-| Piper 2023.11.14-2 (text-to-speech program) | [rhasspy/piper](https://github.com/rhasspy/piper) | MIT (it ships espeak-ng, GPL-3.0, as its own program files) |
-| Voice en_US-ljspeech-high (dispatcher) | [piper-voices](https://huggingface.co/rhasspy/piper-voices), trained on [LJ Speech](https://keithito.com/LJ-Speech-Dataset/) | Public domain dataset |
-| Voices en_US-john-medium, en_US-kristin-medium | [piper-voices](https://huggingface.co/rhasspy/piper-voices), trained on [LibriVox](https://librivox.org) recordings | Public domain dataset |
-| Voice en_US-bryce-medium | [piper-voices](https://huggingface.co/rhasspy/piper-voices) | Public domain dataset |
-
 ## Motion capture
 
 The clips in `assets/motion/*.rmc` (walks and walk styles, runs, idles, talking, get-ups, and the street-life
