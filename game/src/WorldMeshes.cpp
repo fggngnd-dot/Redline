@@ -27,6 +27,7 @@
 #include "props/RoofProps.h"
 #include "props/BackLots.h"
 #include "props/Shopfronts.h"
+#include "props/Fences.h"
 
 #include <algorithm>
 #include <array>
@@ -1869,6 +1870,8 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             case BlockKind::Urban:
             case BlockKind::Park:
                 townBlock(mb, plan, world.settings(), far);
+                if (!far && !g_midDetail)
+                    props::yardFences(mb, world, bx, bz, g_buildingCollision); // house yards (prop kit PK5)
                 for (const Lot& lot : plan.lots)
                     if (lot.place != PlaceId::None)
                         buildPlaceGeometry(mb, world, lot, far ? LayerFar : LayerDetailed);

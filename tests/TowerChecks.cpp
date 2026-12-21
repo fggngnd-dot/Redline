@@ -21,6 +21,7 @@
 #include "props/WallLights.h"
 #include "props/BackLots.h"
 #include "props/Shopfronts.h"
+#include "props/Fences.h"
 #include "StreetProps.h"
 #include "city/Zones.h"
 #include "Population.h"
@@ -886,6 +887,97 @@ int main()
         check(kinds[int(KitProp::IceChest)] > 200 && kinds[int(KitProp::VendingSoda)] > 200 && kinds[int(KitProp::CafeSet)] > 100 &&
                   kinds[int(KitProp::Planter)] > 100 && kinds[int(KitProp::DonationBin)] > 5,
               "ice chests and drink machines at corner stores, diner tables, boutique planters", kinds[int(KitProp::IceChest)]);
+    }
+
+    // ---- Yard fences (prop kit PK5) --------------------------------------------------
+    std::printf("Fences:\n");
+    {
+        using namespace sandbox::props;
+        int runs = 0, inBlock = 0, clearOfBuildings = 0, clearOfProps = 0, single = 0, stable = 0, blocks = 0, houses = 0, gates = 0;
+        int kinds[3] = {}, poorChain = 0, poorRuns = 0, richWood = 0, richRuns = 0;
+        float metres = 0.0f;
+        const int n = w.blocksPerSide();
+        // A run as a thin box, and whether it crosses a box (shrunk a little: touching is fine).
+        const auto crosses = [](const FenceRun& r, glm::vec2 lo, glm::vec2 hi, float shrink) {
+            const glm::vec2 a = glm::min(r.a, r.b) + glm::vec2(0.04f), b = glm::max(r.a, r.b) - glm::vec2(0.04f);
+            return a.x < hi.x - shrink && b.x > lo.x + shrink && a.y < hi.y - shrink && b.y > lo.y + shrink;
+        };
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                const BlockPlan& b = w.planBlock(bx, bz);
+                std::vector<FenceRun> fences, again;
+                yardFenceRuns(w, bx, bz, fences);
+                if (fences.empty())
+                    continue;
+                ++blocks;
+                yardFenceRuns(w, bx, bz, again);
+                stable += fences.size() == again.size() && fences.back().a == again.back().a && fences.back().b == again.back().b ? 1 : 0;
+                for (const Lot& lot : b.lots)
+                    houses += lot.house && lot.place == sandbox::PlaceId::None && !sandbox::lotRemoved(lot.seed) ? 1 : 0;
+                std::vector<PlacedProp> props;
+                backLotPropsForBlock(w, bx, bz, props);
+                for (size_t i = 0; i < fences.size(); ++i) {
+                    const FenceRun& r = fences[i];
+                    ++runs;
+                    ++kinds[int(r.kind)];
+                    gates += r.gate ? 1 : 0;
+                    metres += glm::length(r.b - r.a);
+                    if (std::getenv("REDLINE_FENCE_EXAMPLES") && runs % 997 == 1)
+                        std::printf("    %d from %.1f %.1f to %.1f %.1f%s (%s)\n", int(r.kind), r.a.x, r.a.y, r.b.x, r.b.y, r.gate ? " gate" : "", sandbox::zoneAt(w, r.a).name());
+                    const int wealth = sandbox::zoneAt(w, (r.a + r.b) * 0.5f).wealth;
+                    if (wealth <= 3)
+                        ++poorRuns, poorChain += r.kind == FenceKind::ChainLink ? 1 : 0;
+                    if (wealth >= 6)
+                        ++richRuns, richWood += r.kind != FenceKind::ChainLink ? 1 : 0;
+                    const glm::vec2 lo = glm::min(r.a, r.b), hi = glm::max(r.a, r.b);
+                    inBlock += lo.x >= b.x0 && hi.x <= b.x1 && lo.y >= b.z0 && hi.y <= b.z1 ? 1 : 0;
+                    bool ok = true;
+                    for (const Lot& lot : b.lots) {
+                        if (lot.place != sandbox::PlaceId::None || lot.utility || sandbox::lotRemoved(lot.seed) || sandbox::isYardLot(b, lot))
+                            continue;
+                        if (lot.house) {
+                            const sandbox::HouseShape h = sandbox::houseShape(lot);
+                            ok = ok && !crosses(r, {h.x0, h.z0}, {h.x1, h.z1}, 0.05f);
+                        } else {
+                            ok = ok && !crosses(r, {lot.x0, lot.z0}, {lot.x1, lot.z1}, 0.05f);
+                        }
+                    }
+                    clearOfBuildings += ok ? 1 : 0;
+                    bool okProps = true;
+                    for (const PlacedProp& p : props) {
+                        const glm::vec3 s = kitPropInfo(p.id).size;
+                        const float c = std::abs(std::cos(p.yaw)), sn = std::abs(std::sin(p.yaw));
+                        const glm::vec2 h{0.5f * (s.x * c + s.z * sn), 0.5f * (s.x * sn + s.z * c)};
+                        const glm::vec2 q{p.position.x, p.position.z};
+                        okProps = okProps && !crosses(r, q - h, q + h, 0.02f);
+                    }
+                    clearOfProps += okProps ? 1 : 0;
+                    // No two runs along the same stretch of line.
+                    bool alone = true;
+                    for (size_t j = 0; j < i && alone; ++j) {
+                        const FenceRun& o = fences[j];
+                        const glm::vec2 olo = glm::min(o.a, o.b), ohi = glm::max(o.a, o.b);
+                        const bool sameX = std::abs(lo.x - hi.x) < 0.01f && std::abs(olo.x - ohi.x) < 0.01f && std::abs(lo.x - olo.x) < 0.05f;
+                        const bool sameZ = std::abs(lo.y - hi.y) < 0.01f && std::abs(olo.y - ohi.y) < 0.01f && std::abs(lo.y - olo.y) < 0.05f;
+                        if (sameX && std::min(hi.y, ohi.y) - std::max(lo.y, olo.y) > 0.1f)
+                            alone = false;
+                        if (sameZ && std::min(hi.x, ohi.x) - std::max(lo.x, olo.x) > 0.1f)
+                            alone = false;
+                    }
+                    single += alone ? 1 : 0;
+                }
+            }
+        std::printf("    %d runs, %.0f km, round %d houses in %d blocks: chain-link %d, wood %d, iron %d, %d gates\n", runs,
+                    metres / 1000.0f, houses, blocks, kinds[0], kinds[1], kinds[2], gates);
+        check(runs > houses * 2, "most houses have a fenced yard", double(runs) / std::max(houses, 1));
+        check(inBlock == runs, "every fence stays inside its block", runs - inBlock);
+        check(clearOfBuildings == runs, "no fence runs through a house or a building", runs - clearOfBuildings);
+        check(clearOfProps == runs, "no fence runs through the bins and carts", runs - clearOfProps);
+        check(single == runs, "neighbours share a fence, never build two", runs - single);
+        check(gates * 2 > houses, "a gate into most yards", double(gates) / std::max(houses, 1));
+        check(stable == blocks, "the fences are the same every time", blocks - stable);
+        check(poorRuns > 0 && poorChain * 10 > poorRuns * 6, "chain-link on the plainer streets", double(poorChain) / std::max(poorRuns, 1));
+        check(richRuns > 0 && richWood * 10 > richRuns * 8, "cedar and iron on the well-off streets", double(richWood) / std::max(richRuns, 1));
     }
 
     // ---- The zone layer (wealth, police, cars by the hour) ------------------------

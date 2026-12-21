@@ -922,7 +922,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28, MAT_NEON = 29;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28, MAT_NEON = 29, MAT_WIRE = 30;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 flat in float vNoSnow;    // 1: skinned (people): no snow from the ground's cover
@@ -1527,6 +1527,7 @@ void main()
     vec3 Ngeo = N; // before the normal map: skin's red light scatters past the fine bumps
     bool leaves = vMaterial == MAT_LEAVES;
     bool strands = vMaterial == MAT_STRANDS;
+    bool wire = vMaterial == MAT_WIRE; // chain-link and grilles: cut out like leaves, lit as metal
     if (textured) {
         vec4 lp = uLayers[vLayer];
         vec2 tuv = vUV * lp.x;
@@ -1539,11 +1540,19 @@ void main()
         texAO = mix(1.0, arm.r, 0.8);
         roughness = clamp(arm.g * lp.z, 0.0, 1.0);
         metal = clamp(arm.b * lp.w, 0.0, 1.0);
-        if (leaves || strands) {
-            // The gaps between the leaves (or strands). Hair: dithered over a
+        if (leaves || strands || wire) {
+            // The gaps between the leaves (or strands, or wires). Hair: dithered over a
             // band of coverage (temporal AA blends it), so strand edges and
             // thin tips go soft instead of a hard cut-out.
             float cut = strands ? 0.22 + 0.56 * hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0) : 0.5;
+            if (wire) {
+                // Thin wires average away in the small mips: as the mesh shrinks on screen,
+                // dither against what's left (temporal AA blends it) so a far fence fades to
+                // a haze instead of vanishing or turning into a solid sheet.
+                float texels = max(length(dFdx(tuv)), length(dFdy(tuv))) * float(textureSize(uArmMaps, 0).x);
+                cut = mix(0.5, 0.01 + 0.98 * hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0),
+                          smoothstep(0.5, 2.5, log2(max(texels, 1e-4))));
+            }
             if (arm.r < cut) discard;
             texAO = 1.0;
         }
@@ -2789,7 +2798,7 @@ void main()
 {
     vUV = aUV;
     int m = int(aMaterial + 0.5);
-    vCutout = (m == 18 || m == 19) ? int(floor(aLayer + 0.5)) : -1;
+    vCutout = (m == 18 || m == 19 || m == 30) ? int(floor(aLayer + 0.5)) : -1;
     mat3 rotation = transpose(mat3(aInst0.xyz, aInst1.xyz, aInst2.xyz));
     vec3 position = aPosition, unusedNormal = vec3(0.0, 1.0, 0.0);
     if (uSkinned != 0)

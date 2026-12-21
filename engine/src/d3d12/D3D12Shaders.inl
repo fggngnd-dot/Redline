@@ -893,7 +893,7 @@ ShadowVSOut ShadowVS(VSIn i)
     placed = windSway(placed, m, i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
     o.pos = mul(gLightViewProj[gDrawIndex], float4(placed, 1.0));
     o.uv = i.uv;
-    o.cutout = (m == 18u || m == 19u) ? (int)floor(i.layer + 0.5) : -1;
+    o.cutout = (m == 18u || m == 19u || m == 30u) ? (int)floor(i.layer + 0.5) : -1;
     if (m == 22u || m == 23u)
         o.pos = float4(2.0, 2.0, 2.0, 1.0); // decals and rain cast no shadow
     return o;
@@ -1040,7 +1040,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28, MAT_NEON = 29;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28, MAT_NEON = 29, MAT_WIRE = 30;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -1649,6 +1649,7 @@ LitOut LitPS(LitVSOut i)
     // --- Surface textures ---
     bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN && i.mat != MAT_ROCK;
     bool leaves = i.mat == MAT_LEAVES;
+    bool wire = i.mat == MAT_WIRE; // chain-link and grilles: cut out like leaves, lit as metal
     bool strands = i.mat == MAT_STRANDS;
     float texDetail = 1.0;
     // Which way the texture's v runs across the surface (hair strands run along it).
@@ -1674,11 +1675,21 @@ LitOut LitPS(LitVSOut i)
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
-        if (leaves || strands) {
-            // The gaps between the leaves (or strands). Hair: dithered over a
+        if (leaves || strands || wire) {
+            // The gaps between the leaves (or strands, or wires). Hair: dithered over a
             // band of coverage (temporal AA blends it), so strand edges and
             // thin tips go soft instead of a hard cut-out.
             float cut = strands ? 0.22 + 0.56 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0) : 0.5;
+            if (wire) {
+                // Thin wires average away in the small mips: as the mesh shrinks on screen,
+                // dither against what's left (temporal AA blends it) so a far fence fades to
+                // a haze instead of vanishing or turning into a solid sheet.
+                uint tw, th, tl;
+                tArm.GetDimensions(tw, th, tl);
+                float texels = max(length(ddx(tuv)), length(ddy(tuv))) * (float)tw;
+                cut = lerp(0.5, 0.01 + 0.98 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0),
+                           smoothstep(0.5, 2.5, log2(max(texels, 1e-4))));
+            }
             if (arm.r < cut) discard;
             texAO = 1.0;
         }
