@@ -2600,8 +2600,11 @@ bool Simulation::injureNearestPerson(const glm::vec3& near, float reach)
     float bestD = reach;
     for (auto& p : m_peds->people()) {
         const float d = glm::length(p->position - near);
+        // A passer-by on their own (not someone mid-fight, who'd be hauled back up
+        // to swing again, nor a vendor, a crew hand or someone sat down).
         if (p->role == Pedestrian::Role::Civilian && p->state != Pedestrian::State::Down &&
-            p->state != Pedestrian::State::Ragdoll && !p->hidden && d < bestD && d > 2.0f) {
+            p->state != Pedestrian::State::Ragdoll && p->state != Pedestrian::State::Fighting && !p->hidden &&
+            !p->keep && !p->stationed && p->seatHeight < 0.0f && d < bestD && d > 2.0f) {
             bestD = d;
             best = p.get();
         }

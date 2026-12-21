@@ -791,6 +791,7 @@ void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
         // Onto the sidewalk along the side of the block the door is on, turning the way they're going.
         int side = 0;
         float bestD = 1e30f;
+        glm::vec2 kerbward(0.0f);
         for (int k = 0; k < 4; ++k) {
             const glm::vec2 a = streets::sidewalkCorner(w, bx, bz, k, p.inset), b = streets::sidewalkCorner(w, bx, bz, (k + 1) % 4, p.inset);
             const glm::vec2 ab = b - a;
@@ -799,8 +800,23 @@ void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
             if (d < bestD) {
                 bestD = d;
                 side = k;
+                kerbward = d > 1e-3f ? (a + ab * t - door) / d : glm::vec2(0.0f);
             }
         }
+        // They come out through the doorway: start on the step just outside it,
+        // not in the wall the door sits in (clear of the frame, a stoop rail, a planter).
+        glm::vec2 outside = door + kerbward * std::min(0.4f, bestD);
+        if (avoidScenery)
+            for (float out = 0.4f; out <= std::min(1.2f, bestD); out += 0.2f) {
+                outside = door + kerbward * out;
+                bool inWay = false;
+                for (const float h : {kSceneryLow, kSceneryHigh}) {
+                    const glm::vec3 c(outside.x, groundY(w, outside) + h, outside.y);
+                    inWay = inWay || m_physics.sphereCast(c, c + glm::vec3(0.0f, 0.0f, 0.01f), kSceneryRadius - 0.04f) <= 1e-4f;
+                }
+                if (!inWay)
+                    break;
+            }
         p.fromCorner = side;
         p.corner = (side + 1) % 4;
         if (walker.hasDest) {
@@ -818,8 +834,8 @@ void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
         p.destBz = walker.destBz;
         p.doing = uint8_t(walker.where.doing);
         p.walkSpeed = looks[size_t(p.look)].walkSpeed;
-        p.position = {door.x, groundY(w, door), door.y};
-        p.yaw = yawToward(streets::sidewalkCorner(w, bx, bz, p.corner, p.inset) - door);
+        p.position = {outside.x, groundY(w, outside), outside.y};
+        p.yaw = yawToward(streets::sidewalkCorner(w, bx, bz, p.corner, p.inset) - outside);
         p.loco.phase = rng.range(0.0f, 6.28f);
         dressWalker(w, p, rng.next());
         // (Their day says walk: no jogging, no dog unless that's what they came out for.)
@@ -2322,9 +2338,17 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 p.blockedFor += dt;
                 ++m_sceneryBlocks;
                 if (p.blockedFor > 4.0f) {
-                    // Boxed in for good (spawned in a nook, cornered by a crowd
-                    // and a wall): squeeze out rather than stand there forever.
-                    p.slipThrough = 1.5f;
+                    // Boxed in for good. Already overlapping it (spawned in a nook,
+                    // shoved into a hedge): squeeze out rather than stand there
+                    // forever. Only cornered: look again for a way round instead of
+                    // walking through the wall.
+                    bool inside = false;
+                    for (const float h : {kSceneryLow, kSceneryHigh}) {
+                        const glm::vec3 c(p.position.x, p.position.y + h, p.position.z);
+                        inside = inside || m_physics.sphereCast(c, c + glm::vec3(0.0f, 0.0f, 0.01f), kSceneryRadius - 0.04f) <= 1e-4f;
+                    }
+                    if (inside)
+                        p.slipThrough = 1.5f;
                     p.blockedFor = 0.0f;
                 }
             } else {
