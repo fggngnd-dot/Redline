@@ -1603,6 +1603,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.previousShown = p.shown;
         p.hasShown = false; // set again by pose() if their feet are planted this step
         p.stateTime += dt;
+        // Someone on a job (a crew worker, a street vendor) back to walking or standing about after
+        // a scare: the scare keeps fading. Without this, one knocked over who got up and walked on
+        // stayed "just scared" for good and never went back to the job.
+        if (p.keep && (p.state == Pedestrian::State::Walking || p.state == Pedestrian::State::Idle ||
+                       p.state == Pedestrian::State::WaitingToCross || p.state == Pedestrian::State::Crossing))
+            p.sinceScare += dt;
         {
             const motion::GripPair g = motion::gripsFor(p);
             p.hands.set(g.left, g.right);
@@ -2187,7 +2193,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
         // A car stopped across their way (on the crosswalk, double-parked, waiting on them):
         // walk round its nearer end instead of standing against its side (each waiting on the other).
-        if ((p.state == S::Walking || p.state == S::Crossing) && glm::length(want) > 0.3f)
+        // Police officers on foot too (a cruiser or a queue of traffic between them and the
+        // driver they've stopped). Not city crews: they work right up against their own trucks.
+        if ((p.state == S::Walking || p.state == S::Crossing ||
+             (p.state == S::Responding && p.role == Pedestrian::Role::Officer && p.orders.hasGoal &&
+              glm::length(p.orders.goal - pos) > 2.5f)) &&
+            glm::length(want) > 0.3f)
             for (const TrafficObstacle& car : cars) {
                 if (car.person || glm::length(car.velocity) > 1.0f)
                     continue;

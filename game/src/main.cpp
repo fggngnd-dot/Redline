@@ -105,6 +105,7 @@
 #include "memory/Memory.h"
 #include "memory/Social.h"
 #include "investigation/Cases.h"
+#include "memory/Revenge.h"
 #include "investigation/SceneView.h"
 #include "Population.h"
 #include "vehicles/Handling.h"
@@ -495,6 +496,7 @@ bool writeRadioDemo(const std::string& path)
 //   --notraffic / --nopeople   empty streets
 //   --no-life                  street people are random strangers, not the city's residents
 //   --crime-scene F            at frame F a shooting 2 m ahead of Teo, gone quiet: tape, evidence tents, detectives
+//   --memorial F               at frame F a street memorial 2.5 m ahead of Teo (candles, flowers, balloons) and a vigil
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
 //   --loot-demo N              at frame N, a spread of valuables (gems, bullion, coins, jewelry, cash, papers) on the ground
 //                              in front of Teo, settling under the loot physics; --loot-demo-kind ID puts down one kind only
@@ -819,6 +821,7 @@ struct Options {
     bool people = true;
     bool life = true;
     int crimeScene = -1;
+    int memorial = -1; // frame: a memorial 2.5 m ahead with a vigil round it
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
@@ -1182,6 +1185,8 @@ Options parseOptions(int argc, char** argv)
             o.life = false;
         } else if (!std::strcmp(argv[i], "--crime-scene") && i + 1 < argc) {
             o.crimeScene = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--memorial") && i + 1 < argc) {
+            o.memorial = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
             o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
@@ -2710,6 +2715,7 @@ int run(int argc, char** argv)
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
+            sim.memorials().save(f);         // candles and flowers where people died
             sim.encounters().save(f);        // street events: how each has gone (helped, took advantage, walked on)
         };
         places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot](const std::string& line) {
@@ -2717,7 +2723,8 @@ int run(int argc, char** argv)
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
-                sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line) || sim.encounters().loadLine(line))
+                sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line) || sim.encounters().loadLine(line) ||
+                sim.memorials().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -2725,6 +2732,7 @@ int run(int argc, char** argv)
         sim.body() = sandbox::body::Body();
         sim.memory().clear();
         sim.cases().clear();
+        sim.memorials().clear();
         giveStarterGear();
         if (opt.gearAll)
             gearSys.kit().giveAll();
@@ -3571,6 +3579,36 @@ int run(int argc, char** argv)
             dev.addButton("WORLD", "Stage a crime scene", "A shooting 8 m ahead, called in and gone quiet: police tape, evidence tents, and detectives come to canvass.", [&] {
                 const float yaw = sim.player().yaw();
                 sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 8.0f);
+            });
+            dev.addButton("WORLD", "Who wants revenge", "The residents who most want to settle it with Teo: what he did, how far they'd go, who'd come with them.", [&] {
+                const double now = sim.body().clock();
+                const auto& census = sim.life().census();
+                std::vector<std::pair<float, uint32_t>> top;
+                for (const auto& [id, m] : sim.memory().all()) {
+                    const float r = sandbox::memory::revengeResolve(m, sandbox::memory::nerveOf(census, id), now);
+                    if (r > 0.05f)
+                        top.push_back({r, id});
+                }
+                std::sort(top.begin(), top.end(), [](auto& a, auto& b) { return a.first > b.first; });
+                std::string s = std::to_string(top.size()) + " hold it against you. ";
+                for (size_t k = 0; k < top.size() && k < 5; ++k) {
+                    const auto* m = sim.memory().find(top[k].second);
+                    char line[200];
+                    std::snprintf(line, sizeof line, "%s: %s (%.0f%%, %d tries)%s. ", census.resident(top[k].second).name().c_str(),
+                                  sandbox::memory::revengeStageName(sandbox::memory::revengeStage(top[k].first)), double(top[k].first * 100.0f),
+                                  int(m->revengeTries), m->lost ? (std::string(", for ") + census.resident(m->lost).name()).c_str() : "");
+                    s += line;
+                }
+                frontEnd.dev().notify(s);
+            });
+            dev.addButton("WORLD", "Send someone for revenge", "Whoever most wants revenge on Teo comes at him now, with friends if they'd bring them.", [&] {
+                if (!sim.sendAvenger())
+                    frontEnd.dev().notify("Nobody hates you enough to come for you (yet)");
+            });
+            dev.addButton("WORLD", "Stage a memorial", "A street memorial 3 m ahead (candles, flowers, a photo, balloons), and the family's vigil round it.", [&] {
+                const float yaw = sim.player().yaw();
+                if (sim.stageMemorial(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 3.0f, yaw + 3.14159f, true) < 0)
+                    frontEnd.dev().notify("Nobody lives near enough here to be mourned");
             });
             dev.addButton("WORLD", "Close my cases", "Every case on Teo closed (the detectives give up).", [&] { sim.cases().closeAll(); });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
@@ -6252,6 +6290,10 @@ int run(int argc, char** argv)
                 const float yaw = sim.player().yaw();
                 sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 2.0f);
             }
+            if (frame == opt.memorial) {
+                const float yaw = sim.player().yaw();
+                sim.stageMemorial(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 2.5f, yaw + 3.14159f, true);
+            }
             if (frame == 3 && (opt.blackout >= 0 || opt.blow >= 0) && !sim.grid().substations().empty()) {
                 const int n = (opt.blow >= 0 ? opt.blow : opt.blackout) % int(sim.grid().substations().size());
                 sim.grid().knockOut(n, opt.blow >= 0, sim.time());
@@ -7781,6 +7823,7 @@ int run(int argc, char** argv)
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
         sceneView.draw(sim, viewPos, float(sim.time()), instances);
+        sceneView.drawMemorials(sim, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Dice on the kerb, the money down, the stoops.
         diceView.draw(sim, blend, viewPos, instances);
         poolView.draw(barPool, paused ? 0.0f : dt, instances);

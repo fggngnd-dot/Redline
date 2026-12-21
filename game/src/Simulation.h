@@ -60,6 +60,9 @@ namespace sandbox {
 namespace memory {
 class MemoryStore;
 class Reputation;
+class RevengeDirector;
+class Memorials;
+struct Memorial;
 }
 namespace investigation {
 class Cases;
@@ -232,6 +235,22 @@ public:
     // His standing district by district, from what everyone remembers (memory/Social.h).
     const memory::Reputation& reputation() const { return *m_reputation; }
     const memory::MemoryStore& memory() const { return *m_memory; }
+    // Where people Teo killed are mourned (candles, flowers, a vigil): memory/Revenge.h. Saved.
+    memory::Memorials& memorials() { return *m_memorials; }
+    const memory::Memorials& memorials() const { return *m_memorials; }
+    // The clerk at `staffFeet` won't serve him (someone he wronged, or whose family he did).
+    bool refusesService(const glm::vec3& staffFeet) const;
+    // Tests and the dev menu: whoever most wants revenge comes for him now (ignoring the cooldown).
+    // False if nobody near enough wants to.
+    bool sendAvenger();
+    // Who's come after him right now (pedestrian ids), and how many tries so far.
+    const std::vector<uint32_t>& avengers() const { return m_avengerPeds; }
+    int revengeTries() const { return m_revengeTries; }
+    // Tests, the dev menu and screenshots: a memorial for a resident of the block at `at`, facing
+    // `yaw`, as though they died here yesterday; `vigil`: their family and friends gather now.
+    // Returns how many came (-1: nobody lives near enough to be mourned).
+    int stageMemorial(const glm::vec3& at, float yaw, bool vigil);
+    const std::vector<uint32_t>& mourners() const { return m_mourners; }
     // The detectives' case files on Teo's crimes (investigation/Cases.h): saved with the game.
     investigation::Cases& cases() { return *m_cases; }
     const investigation::Cases& cases() const { return *m_cases; }
@@ -820,6 +839,16 @@ private:
     std::unique_ptr<memory::MemoryStore> m_memory;
     std::unique_ptr<memory::Reputation> m_reputation;
     std::unique_ptr<investigation::Cases> m_cases;
+    std::unique_ptr<memory::RevengeDirector> m_revenge;
+    std::unique_ptr<memory::Memorials> m_memorials;
+    std::vector<uint32_t> m_avengerPeds, m_mourners;
+    uint32_t m_vigilFor = 0;      // the memorial's victim whose vigil is on (0 none)
+    float m_revengeTick = 0.0f, m_revengeLook = 0.0f;
+    int m_revengeTries = 0;
+    void stepRevenge();
+    int startVigil(memory::Memorial& m);
+    bool m_vigilForced = false; // (staged: stays till the dev/test moves on)
+    bool spawnAvenger(bool force);
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;
