@@ -1,6 +1,12 @@
 #include "water/BoatMeshes.h"
 
 #include "water/Boats.h"
+#include "MeshPack.h"
+
+#include <redline/Textures.h>
+
+#include <cctype>
+#include <sstream>
 
 #include <redline/MeshBuilder.h>
 
@@ -457,12 +463,13 @@ void bigShoulders(Builder& b)
     b.skin(false, 0.13f);
     b.openCockpit(0.0f, 1.0f, d.deckY, 0.07f, d.hullColour * 0.97f, d.hullColour, Material::Paint, true, d.deckColour);
     const float y0 = d.deckY;
-    b.console(0.0f, -0.15f, 0.85f, 0.58f, y0, 0.98f, d.hullColour);
-    // Leaning post with a bolster seat, the cooler under its front.
-    mb.box({-0.5f, y0, -1.15f}, {0.5f, y0 + 0.5f, -0.6f}, d.hullColour, Material::Paint, true);
-    mb.box({-0.52f, y0 + 0.5f, -1.17f}, {0.52f, y0 + 0.62f, -0.58f}, kUpholstery, Material::Plain, true);
-    mb.box({-0.52f, y0 + 0.62f, -1.17f}, {0.52f, y0 + 1.0f, -1.03f}, kUpholstery, Material::Plain, true);
-    mb.box({-0.32f, y0, -0.58f}, {0.32f, y0 + 0.42f, -0.18f}, {0.85f, 0.18f, 0.12f}, Material::Plain, true);
+    // Console narrow enough for walkways either side (as the collision blocks in Boats.cpp).
+    b.console(0.0f, -0.15f, 0.85f, 0.45f, y0, 0.98f, d.hullColour);
+    // Leaning post with a bolster seat, the cooler built into its front.
+    mb.box({-0.5f, y0, -1.25f}, {0.5f, y0 + 0.5f, -0.87f}, d.hullColour, Material::Paint, true);
+    mb.box({-0.3f, y0 + 0.04f, -0.87f}, {0.3f, y0 + 0.42f, -0.85f}, {0.85f, 0.18f, 0.12f}, Material::Plain, true);
+    mb.box({-0.52f, y0 + 0.5f, -1.27f}, {0.52f, y0 + 0.62f, -0.85f}, kUpholstery, Material::Plain, true);
+    mb.box({-0.52f, y0 + 0.62f, -1.27f}, {0.52f, y0 + 1.0f, -1.13f}, kUpholstery, Material::Plain, true);
     // T-top and rod holders.
     b.top(-0.85f, 0.85f, -0.8f, 1.1f, y0 + 1.0f, y0 + 2.12f, d.hullColour, false);
     for (int k = 0; k < 4; ++k) {
@@ -1016,7 +1023,73 @@ BoatMeshes boatMeshes(int model)
     out.engine = std::move(b.eb.data());
     out.enginePivot = b.pivot;
     out.waterline = b.waterline;
+    // The Blender-built model, if this boat has one.
+    const std::string slug = boatSlug(model);
+    for (auto& [name, mesh] : meshpack::readMeshPack(redline::assetPath("boats/" + slug + "/" + slug + ".boatpack"), "RLBOATP1")) {
+        if (mesh.empty())
+            continue;
+        if (name == "hull")
+            out.hull = std::move(mesh);
+        else if (name == "engine")
+            out.engine = std::move(mesh);
+    }
     return out;
+}
+
+std::string boatSlug(int model)
+{
+    std::string slug;
+    for (char c : boatCatalogue()[size_t(model)].name) {
+        if (std::isalnum(static_cast<unsigned char>(c)))
+            slug += char(std::tolower(static_cast<unsigned char>(c)));
+        else if (!slug.empty() && slug.back() != '-')
+            slug += '-';
+    }
+    while (!slug.empty() && slug.back() == '-')
+        slug.pop_back();
+    return slug;
+}
+
+std::string boatDesignJson(int model)
+{
+    const BoatDesign& d = boatCatalogue()[size_t(model)];
+    Builder b(d, boatHull(model));
+    BoatMeshes code = boatMeshes(model);
+    std::ostringstream o;
+    o.precision(5);
+    o << std::fixed;
+    auto v3 = [&](const glm::vec3& v) { o << "[" << v.x << ", " << v.y << ", " << v.z << "]"; };
+    o << "{\n  \"name\": \"" << d.name << "\",\n  \"slug\": \"" << boatSlug(model) << "\",\n  \"model\": " << model << ",\n";
+    o << "  \"length\": " << d.hull.length << ", \"beam\": " << d.hull.beam << ", \"depth\": " << d.hull.depth
+      << ", \"sheerRise\": " << d.hull.sheerRise << ",\n";
+    o << "  \"hulls\": " << std::max(d.hull.hulls, 1) << ", \"hullSpacing\": " << d.hull.hullSpacing << ",\n";
+    o << "  \"deckY\": " << d.deckY << ", \"liner\": " << d.liner << ", \"cockpit\": [" << d.cockpitAft << ", " << d.cockpitFore
+      << "],\n";
+    o << "  \"waterline\": " << b.waterline << ",\n";
+    o << "  \"hullColour\": "; v3(d.hullColour); o << ", \"stripeColour\": "; v3(d.stripeColour);
+    o << ", \"bottomColour\": "; v3(d.bottomColour); o << ", \"deckColour\": "; v3(d.deckColour); o << ",\n";
+    o << "  \"helmSeat\": "; v3(d.helmSeat); o << ", \"standAtHelm\": "; v3(d.standAtHelm); o << ",\n";
+    o << "  \"propeller\": "; v3(d.propeller); o << ", \"enginePivot\": "; v3(code.enginePivot); o << ",\n";
+    o << "  \"blocks\": [";
+    for (size_t i = 0; i < d.blocks.size(); ++i) {
+        o << (i ? ", " : "") << "[";
+        v3(d.blocks[i].lo);
+        o << ", ";
+        v3(d.blocks[i].hi);
+        o << "]";
+    }
+    o << "],\n";
+    // Stations: z, chine, sheer (half-widths), keelY, chineY, sheerY, sole height.
+    o << "  \"stations\": [\n";
+    const int n = 200;
+    for (int i = 0; i <= n; ++i) {
+        const float t = float(i) / float(n);
+        const HullModel::Station s = b.st(t);
+        o << "    [" << t << ", " << s.z << ", " << s.chine << ", " << s.sheer << ", " << s.keelY << ", " << s.chineY << ", " << s.sheerY
+          << ", " << b.soleAt(s, d.deckY) << "]" << (i < n ? ",\n" : "\n");
+    }
+    o << "  ]\n}\n";
+    return o.str();
 }
 
 float boatRestWaterline(int model) { return restWaterline(boatCatalogue()[size_t(model)], boatHull(model)); }

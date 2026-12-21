@@ -20,6 +20,7 @@ include(cmake/Assets.cmake)
 include(cmake/Motion.cmake)
 # Recorded sounds (FLAC), next to the game.
 include(cmake/Sounds.cmake)
+include(cmake/Boats.cmake)
 # Missions (plain-text mission files), next to the game.
 include(cmake/Missions.cmake)
 include(cmake/Handling.cmake)
