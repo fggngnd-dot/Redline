@@ -320,7 +320,8 @@ float LifeSystem::blockOutdoors(int cx, int cz)
     // blocks around (their own day plans), plus visitors to what's on the middle blocks.
     if (!m_census->inside(cx, cz))
         return 0.0f;
-    const int slot = int(std::floor(m_clock * 6.0)) * 2 + (raining() ? 1 : 0); // 10 game minutes (and rain on/off)
+    const int tenMinutes = int(std::floor(m_clock * 6.0));
+    const int slot = tenMinutes * 2 + (raining() ? 1 : 0); // 10 game minutes (and rain on/off)
     Cached& cache = m_blockCache[blockKey(cx, cz)];
     if (cache.slot == slot)
         return cache.outdoors;
@@ -348,7 +349,10 @@ float LifeSystem::blockOutdoors(int cx, int cz)
             workers += pk.workers;
             blocks[size_t(nb++)] = pk;
         }
-    Random rng(hashOf(0x0D7D0045ULL, cx, cz, slot));
+    // The same sample of people whether it rains or not (seeded by the time only), so rain can only send
+    // people in: with a fresh sample for the wet slot, the sampling noise (a few dozen people a block)
+    // could outweigh the shelterers and a wet block counted busier than the same block dry.
+    Random rng(hashOf(0x0D7D0045ULL, cx, cz, tenMinutes * 2)); // (= the dry slot: dry counts unchanged)
     auto outsideHere = [&](ResidentId id) {
         const Resident r = m_census->resident(id);
         if (r.id == kNobody || r.job == Occupation::Child)
