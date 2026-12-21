@@ -554,7 +554,9 @@ def main():
         col = mix(math("MULTIPLY", attr("under"), 0.35), col, (tone[0] * 0.62, tone[1] * 0.5, tone[2] * 0.55))
         # Lips: muted rose-brown, darker at the line.
         # (A man's lips are barely redder than his skin: a little rosier and darker.)
-        col = mix(math("MULTIPLY", attr("lips"), 0.5), col, (tone[0] * 0.86, tone[1] * 0.62, tone[2] * 0.6))
+        # (The spec's "lips" can set another tint: [r, g, b] times the skin tone.)
+        lt = sk.get("lips", (0.86, 0.62, 0.6))
+        col = mix(math("MULTIPLY", attr("lips"), 0.5), col, (tone[0] * lt[0], tone[1] * lt[1], tone[2] * lt[2]))
         col = mix(math("MULTIPLY", attr("lid"), 0.1), col, (tone[0] * 0.8, tone[1] * 0.62, tone[2] * 0.66))
         # Beard shadow and stubble dots.
         bd = spec["beard"]

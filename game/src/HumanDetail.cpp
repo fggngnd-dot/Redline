@@ -883,7 +883,9 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                 std::istringstream rs(row);
                 std::string k;
                 rs >> k;
-                if (k == "v") {
+                if (k == "shell") {
+                    pack.hairShell = true;
+                } else if (k == "v") {
                     HairCardVertex v;
                     rs >> v.position.x >> v.position.y >> v.position.z >> v.normal.x >> v.normal.y >> v.normal.z >> v.uv.x >> v.uv.y >>
                         v.kind >> v.anchor;
@@ -894,6 +896,10 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                         pack.hairTriangles.push_back(t);
                 }
             }
+        } else if (key == "haircolour") {
+            glm::vec3 c;
+            if (ls >> c.r >> c.g >> c.b)
+                pack.hairColour = c;
         } else if (key == "hairtex") {
             std::string albedo, normal, arm;
             ls >> albedo >> normal >> arm;
@@ -979,7 +985,7 @@ const HumanTextures& humanTextures() { return g_textures; }
 
 const std::vector<const char*>& characterPackNames()
 {
-    static const std::vector<const char*> names{"teo"};
+    static const std::vector<const char*> names{"teo", "heroine"};
     return names;
 }
 

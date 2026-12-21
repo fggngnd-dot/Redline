@@ -633,5 +633,38 @@ int main()
         check(glm::degrees(worstJump) < 40.0f, "no clip flips the head (over 40 degrees in a frame)", glm::degrees(worstJump));
     }
 
+    // vvslov's Heroine (from the GemProject): her own body, hair mesh and clothes.
+    std::printf("-- Heroine pack\n");
+    {
+        const CharacterPack* her = characterPack("heroine");
+        check(her != nullptr && her->valid(), "the Heroine's pack is found and registered", her ? 1.0 : 0.0);
+        if (her) {
+            check(her->garments.size() == 4, "her four garments (jeans, crop top, hoodie, boots)", double(her->garments.size()));
+            check(her->hairShell && her->hairTriangles.size() > 4000, "her hair is her own mesh (triangles)", double(her->hairTriangles.size()));
+            check(her->hairColour.has_value(), "her groom carries its colour", her->hairColour ? 1.0 : 0.0);
+            CharacterLook look;
+            look.pack = "heroine";
+            for (const Garment& g : her->garments)
+                look.outfit.push_back(g.name);
+            redline::SkinnedMeshData body, light;
+            std::string err;
+            const bool ok = loadHumanBody(rig, look, body, &err, &light);
+            check(ok, "she loads, dressed", ok ? 1.0 : 0.0);
+            if (ok) {
+                int hair = 0, hairLight = 0;
+                for (const redline::Vertex& v : body.bindPose.vertices)
+                    hair += int(v.material + 0.5f) == int(redline::Material::Strands);
+                for (const redline::Vertex& v : light.bindPose.vertices)
+                    hairLight += int(v.material + 0.5f) == int(redline::Material::Strands);
+                const float h = body.bindPose.bounds.max.y - body.bindPose.bounds.min.y;
+                check(h > 16.0f && h < 20.0f, "a whole standing woman (dm, hair included)", h);
+                check(hair > 1500, "her hair mesh is drawn up close (vertices)", hair);
+                check(hairLight > 1500, "and whole on the distant copy (a shell isn't thinned)", hairLight);
+            } else {
+                std::printf("%s\n", err.c_str());
+            }
+        }
+    }
+
     return g_failed ? 1 : 0;
 }

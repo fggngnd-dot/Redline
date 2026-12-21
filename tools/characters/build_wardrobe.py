@@ -63,7 +63,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True)
     ap.add_argument("--mpfb", required=True)
-    ap.add_argument("--textures", required=True, help="folder with the Poly Haven fabric textures (cotton_jersey, denim_fabric, brown_leather, bi_stretch)")
+    ap.add_argument("--textures", help="folder with the Poly Haven fabric textures (cotton_jersey, denim_fabric, brown_leather, bi_stretch)")
+    ap.add_argument("--source", help="garments of kind \"import\": the meshes (an .npz from tools/characters/import_fbx.py)")
+    ap.add_argument("--source-textures", help="garments of kind \"import\": the folder with their textures")
     ap.add_argument("--weights", required=True, help="MakeHuman default_weights.mhw")
     ap.add_argument("--out", required=True)
     ap.add_argument("--size", type=int, default=2048)
@@ -134,6 +136,8 @@ def main():
 
     def fields_of(g):
         k = g["kind"]
+        if k == "import":
+            return {}
         ankle = J["l-ankle"][1]
         if k == "jeans":
             return {"top": waist - y, "hem": y - (ankle + 0.025)}
@@ -160,6 +164,8 @@ def main():
         arm = b.startswith(("upperarm", "forearm"))
         for g in ward:
             k = g["kind"]
+            if k == "import":
+                continue
             inside = min(float(fv[vs].mean()) for fv in gfields[g["name"]].values()) >= 0
             if k == "trainers":
                 ok = inside and not arm
@@ -890,7 +896,10 @@ def main():
             alb = np.tile(colour, (n, 1))
         return np.clip(alb, 0, 1), np.clip(rough, 0.05, 1), height, metal
 
-    photos = {k: load_photo(k) for k in ("cotton_jersey", "denim_fabric", "brown_leather", "bi_stretch")}
+    painted = any(g["kind"] != "import" for g in ward)
+    if painted and not args.textures:
+        raise SystemExit("--textures is needed for the painted garments")
+    photos = {k: load_photo(k) for k in ("cotton_jersey", "denim_fabric", "brown_leather", "bi_stretch")} if painted else {}
 
     def bake_atlas(aname, members):
         size = args.size
@@ -1090,6 +1099,95 @@ def main():
             save(T["valid"] if "valid" in T else valid, "debug_%s_valid.jpg" % aname)
         return A, files
 
+    # --- Garments made elsewhere (kind "import") ---
+    # A finished garment from another tool (e.g. a MakeHuman/MPFB clothes
+    # proxy on a character built there): its mesh as it sits on this body,
+    # its UVs and its own maps. It is already fitted, so it isn't cut, draped
+    # or detailed here; it is anchored to the body and written like the rest.
+    src = np.load(args.source) if args.source else None
+
+    def import_garment(g):
+        if src is None:
+            raise SystemExit("garment %s: kind import needs --source" % g["name"])
+        k = g["mesh"]
+        co, tris, tl, uv = src[k + "_co"], src[k + "_tris"], src[k + "_tl"], src[k + "_uv"]
+        me = bpy.data.meshes.new(g["name"])
+        me.from_pydata([tuple(p) for p in co.astype(float)], [], [tuple(int(i) for i in t) for t in tris])
+        me.update()
+        uvl = me.uv_layers.new(name="UVMap")
+        uvl.data.foreach_set("uv", uv[tl].reshape(-1).astype(np.float32))
+        for poly in me.polygons:
+            poly.use_smooth = True
+        me.update()
+        ob = bpy.data.objects.new(g["name"], me)
+        scene.collection.objects.link(ob)
+        log("imported", g["name"], len(co), "vertices", len(tris), "triangles")
+        return ob
+
+    def import_atlas(aname, members):
+        """The garment's own maps (resized to the atlas size) and an AO bake on its own UVs."""
+        if len(members) != 1:
+            raise SystemExit("atlas %s: an imported garment gets an atlas of its own" % aname)
+        g, ob = members[0]
+        size = args.size
+        A = ob.copy()
+        A.data = ob.data.copy()
+        A.name = "atlas_" + aname
+        scene.collection.objects.link(A)
+        me = A.data
+        gid = me.attributes.new("gid", "FLOAT", "FACE")
+        gid.data.foreach_set("value", np.full(len(me.polygons), ward.index(g), np.float32))
+        part, _la, _ang = body_parts(get_co(me))
+        if g.get("like") == "trainers":
+            part = np.where(get_co(me)[:, 0] * lsign > 0, 5, 6)
+        pa = me.attributes.new("part", "FLOAT", "POINT")
+        pa.data.foreach_set("value", part.astype(np.float32))
+        folder = args.source_textures or "."
+
+        def load(fn, srgb):
+            im = Image.open(os.path.join(folder, fn)).convert("RGB")
+            if im.size != (size, size):
+                im = im.resize((size, size), Image.LANCZOS)
+            return im
+
+        alb = load(g["albedo"], True)
+        nrm = load(g["normal"], False) if g.get("normal") else Image.new("RGB", (size, size), (128, 128, 255))
+        # AO from the body and the other garments, on the garment's own UVs.
+        mat = bpy.data.materials.new("bake_" + aname)
+        mat.use_nodes = True
+        nt = mat.node_tree
+        target = nt.nodes.new("ShaderNodeTexImage")
+        nt.nodes.active = target
+        me.materials.clear()
+        me.materials.append(mat)
+        img = bpy.data.images.new("%s_ao" % aname, size, size, alpha=False, float_buffer=True)
+        img.colorspace_settings.name = "Non-Color"
+        target.image = img
+        select_only(A)
+        bk = scene.render.bake
+        bk.use_selected_to_active = False
+        bk.margin = 6
+        bk.margin_type = "EXTEND"
+        ob.hide_render = True
+        scene.cycles.samples = args.ao_samples
+        ts = time.time()
+        bpy.ops.object.bake(type="AO")
+        ob.hide_render = False
+        A.hide_render = True
+        log("baked", aname, "ao", "%.0f s" % (time.time() - ts))
+        a = np.empty(size * size * 4, np.float32)
+        img.pixels.foreach_get(a)
+        ao = a.reshape(size, size, 4)[::-1, :, 0]  # image rows top down
+        # Roughness: the garment's, a little rougher in the darker weave.
+        lum = np.asarray(alb, np.float32).mean(axis=2) / 255.0
+        rough = np.clip(g.get("roughness", 0.8) + (0.35 - lum) * 0.08, 0.3, 1.0)
+        arm = np.stack([0.3 + 0.7 * np.clip(ao, 0, 1), rough, np.zeros_like(rough)], -1)
+        files = ("wardrobe_%s_albedo.jpg" % aname, "wardrobe_%s_normal.jpg" % aname, "wardrobe_%s_arm.jpg" % aname)
+        alb.save(os.path.join(args.out, files[0]), quality=92, subsampling=0)
+        nrm.save(os.path.join(args.out, files[1]), quality=92, subsampling=0)
+        Image.fromarray((np.clip(arm, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(args.out, files[2]), quality=92, subsampling=0)
+        return A, files
+
     def write_garments(garments, atlas_files):
         """One .garment file per garment, plus the pack's wardrobe lines."""
         # Per garment: a BVH of its final surface, for covering tests.
@@ -1125,10 +1223,12 @@ def main():
             """How free this bit of cloth is to swing in the game (0 held by the body .. 1 free)."""
             loc, _n, _i, d = bvh_body.find_nearest(mathutils.Vector(p))
             d = d if d is not None else 0.0
-            k, y = g["kind"], p[1]
+            k, y = g.get("like", g["kind"]), p[1]
             sm = lambda a, b, x: float(np.clip((x - a) / (b - a), 0, 1))
             if k == "bomber":
                 return sm(0.012, 0.04, d) * sm(neck - 0.12, neck - 0.35, y)
+            if k == "hoodie":  # the hood and the open front hang free; the rest is held a little
+                return max(sm(0.015, 0.05, d) * sm(neck - 0.1, neck - 0.3, y), 0.8 * sm(0.02, 0.06, d) * sm(neck - 0.04, neck + 0.04, y))
             if k == "tee":
                 return 0.5 * sm(0.006, 0.025, d) * sm(neck - 0.2, waist, y)
             if k == "jeans":
@@ -1154,8 +1254,9 @@ def main():
                 if mask & (1 << gi):
                     hides[g["name"]].append(f[2])
         for g, ob in garments:
-            if g["kind"] == "trainers":  # everything of the foot under the shoe
-                hides[g["name"]] = sorted(set(hides[g["name"]]) | {body[fi][2] for fi in regions[g["name"]]
+            if g.get("like", g["kind"]) == "trainers":  # everything of the foot under the shoe
+                feet = regions[g["name"]] if regions[g["name"]] else range(len(body))
+                hides[g["name"]] = sorted(set(hides[g["name"]]) | {body[fi][2] for fi in feet
                                                                      if Pm[[v for v, _t in body[fi][1]], 1].max() < 0.07})
         lines_out = []
         for aname, (A, files) in atlas_files.items():
@@ -1191,7 +1292,7 @@ def main():
                         if key not in vid:
                             p = co[v]
                             pt = int(round(partv[v]))
-                            if g["kind"] == "trainers":
+                            if g.get("like", g["kind"]) == "trainers":
                                 pt = 5 if p[0] * lsign > 0 else 6
                             loc, _n, idx, _d = part_bvh[pt].find_nearest(mathutils.Vector(p))
                             row = part_rows[pt][idx]
@@ -1211,9 +1312,11 @@ def main():
                 fn = "%s.garment" % g["name"]
                 with open(os.path.join(args.out, fn), "w") as f:
                     f.write("# Redline garment, made by tools/characters/build_wardrobe.py from %s.json. Do not edit by hand.\n" % name)
+                    if g.get("credit"):
+                        f.write("# %s\n" % g["credit"])
                     f.write("# v: position (base-mesh units), normal, uv, the body triangle it rides on (3 vertices) and where on it\n")
                     f.write("# t: three vertices, then a bitmask of the wardrobe's garments (spec order) that cover it\n")
-                    f.write("garment %s %s %s %d\n" % (g["name"], g["kind"], aname, gi))
+                    f.write("garment %s %s %s %d\n" % (g["name"], g.get("like", g["kind"]), aname, gi))
                     f.write("\n".join(vlines) + "\n")
                     f.write("\n".join(tlines) + "\n")
                     hs = hides[g["name"]]
@@ -1236,6 +1339,9 @@ def main():
         if kind == "trainers":
             garments.append((g, build_trainers(g)))
             colliders.append(garments[-1][1])
+            continue
+        if kind == "import":
+            garments.append((g, import_garment(g)))
             continue
         fis = regions[gname]
         used = sorted({v for fi in fis for v, _t in body[fi][1]})
@@ -1350,7 +1456,8 @@ def main():
 
     # --- 3. Thickness and the extra pieces ---
     for g, ob in garments:
-        add_details(g, ob)
+        if g["kind"] != "import":
+            add_details(g, ob)
     log("details done %.0f s" % (time.time() - t0))
 
     if args.preview:
@@ -1367,7 +1474,10 @@ def main():
         atlases.setdefault(g.get("atlas", "top"), []).append((g, ob))
     atlas_files = {}
     for aname, members in atlases.items():
-        atlas_files[aname] = bake_atlas(aname, members)
+        if all(g["kind"] == "import" for g, _ob in members):
+            atlas_files[aname] = import_atlas(aname, members)
+        else:
+            atlas_files[aname] = bake_atlas(aname, members)
     log("baked %.0f s" % (time.time() - t0))
 
     # --- 6. Export ---

@@ -207,3 +207,30 @@ In game, `pedLooks()` makes the 40 civilian looks from `people.txt` and dresses
 each in Teo's garments (`CharacterLook::wardrobe = "teo"`), refitted to their
 own body (each garment vertex follows the body triangle it is anchored to)
 and dyed (`CharacterLook::outfitTint`). Shorts wait for the C8 wardrobes.
+
+## Characters made in MakeHuman / MPFB (the Heroine)
+
+vvslov's Heroine (from the GemProject, `Assets/Emotes/Heroine/Heroine.fbx`) is
+a MakeHuman/MPFB character, so she comes over almost exactly:
+
+    python3 tools/characters/import_fbx.py --fbx Heroine.fbx --out /tmp/heroine.npz \
+        --mpfb $MPFB --fit-spec /tmp/heroine_targets.json   # her meshes + her body's slider weights
+    python3 tools/characters/build_character.py --spec tools/characters/heroine.json --mpfb $MPFB --out assets/characters/heroine
+    python3 tools/characters/build_face.py      --spec tools/characters/heroine.json --mpfb $MPFB --out assets/characters/heroine
+    python3 tools/characters/build_groom.py     --spec tools/characters/heroine.json --mpfb $MPFB --weights $W \
+        --out assets/characters/heroine --source /tmp/heroine.npz --source-textures <Heroine/textures>
+    python3 tools/characters/build_wardrobe.py  --spec tools/characters/heroine.json --mpfb $MPFB --weights $W \
+        --out assets/characters/heroine --source /tmp/heroine.npz --source-textures <Heroine/textures>
+
+- Body: her vertices match base.obj by UV; the macro targets fitted to them
+  rebuild her to under 0.01 mm (`targets` in heroine.json), so she gets our
+  skin bake, eyes, expressions and rig like Teo.
+- Clothes: garments of kind `import` keep their own mesh, UVs and maps
+  (already fitted in MPFB); they're anchored to the body, given AO and
+  written as .garment files like the built ones (`like` picks the cloth
+  behaviour: jeans, tee, hoodie, trainers).
+- Hair: `"groom": {"import": "<mesh>"}` uses her hair mesh as a shell (a
+  `shell` line in the .hair: drawn whole at every distance), its texture
+  pasted into the left of the hair atlas; the brows are still grown.
+- Check every clothes/hair asset's licence first: CC0 or CC BY with a line in
+  assets/CREDITS.md. In game: `--player-pack heroine`.

@@ -1,3 +1,4 @@
 @section Teo and the people of Shy Town
 teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62 --hour 12.5
 people-lineup | Shy Town's people: bodies, faces and clothes | --lineup 0,1,2,3,4,5,6,7 --hour 12.5
+heroine-close | vvslov's Heroine, brought over from the GemProject: her own hair, hoodie, crop top, jeans and boots | --nopeople --notraffic --player-pack heroine --player-cam 0 2.6 25 1.2 0.95 --hour 12.5

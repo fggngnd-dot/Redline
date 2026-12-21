@@ -645,6 +645,7 @@ struct Options {
     float fall = 0.0f;
     int textureSize = 2048;
     bool runtimeBody = false;
+    std::string playerPack;     // --player-pack NAME: play as another character pack (e.g. heroine), wearing its whole wardrobe
     int drive = -1;
     int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
@@ -999,6 +1000,8 @@ Options parseOptions(int argc, char** argv)
             o.props = false;
         } else if (!std::strcmp(argv[i], "--runtime-body")) {
             o.runtimeBody = true;
+        } else if (!std::strcmp(argv[i], "--player-pack") && i + 1 < argc) {
+            o.playerPack = argv[++i];
         } else if (!std::strcmp(argv[i], "--textures") && i + 1 < argc) {
             o.textureSize = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--drive") && i + 1 < argc) {
@@ -2363,6 +2366,21 @@ int run(int argc, char** argv)
                 return false;
         return true;
     };
+    if (!opt.playerPack.empty()) {
+        if (const sandbox::CharacterPack* p = sandbox::characterPack(opt.playerPack)) {
+            sandbox::CharacterLook look = sim.playerLook();
+            look.pack = p->name;
+            look.outfit.clear();
+            for (const sandbox::Garment& g : p->garments)
+                look.outfit.push_back(g.name);
+            if (p->hairColour)
+                look.hair = *p->hairColour;
+            look.groom = true;
+            sim.setPlayerLook(look);
+        } else {
+            redline::log::warn("--player-pack " + opt.playerPack + ": no such character pack");
+        }
+    }
     if (opt.runtimeBody) {
         sandbox::CharacterLook look = sim.playerLook();
         look.pack.clear();

@@ -17,6 +17,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 #include <array>
+#include <optional>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -103,6 +104,8 @@ struct CharacterPack {
     std::vector<ExpressionUnit> expressions; // the face's blendshapes, if built
     std::vector<HairCardVertex> hair;        // the groom (scalp and brows), if built
     std::vector<std::array<uint32_t, 3>> hairTriangles;
+    bool hairShell = false;
+    std::optional<glm::vec3> hairColour; // the groom's own colour ("haircolour" in the .char), when it has one       // the hair is one mesh (imported, e.g. from MakeHuman), not cards in root pairs
     int hairLayer = -1;                      // its strand atlas
     const Garment* garment(const std::string& n) const
     {
