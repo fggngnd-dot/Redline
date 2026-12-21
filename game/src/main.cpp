@@ -2373,7 +2373,7 @@ int run(int argc, char** argv)
         return true;
     };
     if (!opt.playerPack.empty()) {
-        if (const sandbox::CharacterPack* p = sandbox::characterPack(opt.playerPack)) {
+        if (const sandbox::CharacterPack* p = sandbox::characterPack(opt.playerPack); p && p->valid()) {
             sandbox::CharacterLook look = sim.playerLook();
             look.pack = p->name;
             look.outfit.clear();

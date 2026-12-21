@@ -134,13 +134,19 @@ def main():
             out[mask] = (Pm[mask] - J[sd + "-" + a]) @ d / (d @ d)
         return out
 
+    def jeans_hem(g):
+        """Where trousers end: at the ankle, or (shorts, "hem_at": "knee") a few cm above the knee."""
+        if g.get("hem_at") == "knee":
+            return J["l-knee"][1] + g.get("hem_up", 0.06)
+        return J["l-ankle"][1] + g.get("hem_up", 0.025)
+
     def fields_of(g):
         k = g["kind"]
         if k == "import":
             return {}
         ankle = J["l-ankle"][1]
         if k == "jeans":
-            return {"top": waist - y, "hem": y - (ankle + 0.025)}
+            return {"top": waist - y, "hem": y - jeans_hem(g)}
         if k == "tee":
             front = np.clip((Pm[:, 2] - J["neck"][2]) / 0.08, 0, 1)
             f = {"hem": y - (waist - g.get("drop", 0.07)), "neck": (neck - 0.025 - 0.035 * front) - y}
@@ -582,7 +588,7 @@ def main():
             if kind == "bomber":
                 sel = [e for e in sel if not any(v.co.z > J["neck"][2] + 0.02 and abs(v.co.x) < g.get("opening", 0.07) + 0.012
                                                  and v.co.y < neck - 0.05 for v in e.verts)]
-            h = 0.009 if kind == "tee" else 0.04
+            h = 0.009 if kind == "tee" else g.get("collar", 0.04)
             nb_all = sum(1 for e in bm.edges if e.is_boundary)
             log("  %s collar: %d of %d open edges, x %s" % (g["name"], len(sel), nb_all,
                 np.histogram([v.co.x for e in sel for v in e.verts], bins=8, range=(-0.12, 0.12))[0]))
@@ -715,7 +721,8 @@ def main():
         metal = np.zeros(n, np.float32)
         x, y, z = pos[:, 0], pos[:, 1], pos[:, 2]
         if kind == "tee":
-            ph = triplanar(photos["cotton_jersey"], pos, nrm, 0.12)
+            poplin = g.get("fabric") == "poplin"  # a woven shirt, not a knit tee
+            ph = triplanar(photos["stretch_poplin" if poplin else "cotton_jersey"], pos, nrm, 0.1 if poplin else 0.12)
             lum = ph.mean(axis=-1, keepdims=True)
             alb = colour * (0.82 + 0.35 * lum / max(float(lum.mean()), 1e-3))
             height += (lum[:, 0] - lum.mean()) * 0.0004
@@ -729,11 +736,20 @@ def main():
             height += -0.00025 * np.where(hemline, line(edge - 0.017, 0.012), 0) + 0.00012 * st
             alb *= (1 - 0.08 * st)[:, None]
             rough[:] = 0.88
+            if poplin:
+                # The button placket down the front: two stitch lines, buttons every 9 cm.
+                front = (z > 0) & ~inner
+                st2 = front * np.maximum(stitches(np.abs(x) - 0.016, y), stitches(np.abs(x) - 0.002, y)) * (y < neck - 0.02)
+                btn = front & (np.hypot(x, ((y - (neck - 0.06)) % 0.09) - 0.045) < 0.0055) & (y < neck - 0.03)
+                alb = np.where(btn[:, None], np.array([0.75, 0.73, 0.68]) ** 2.2, alb * (1 - 0.12 * st2)[:, None])
+                height += np.where(btn, 0.0012, 0.0) + 0.00015 * st2
+                rough = np.where(btn, 0.35, 0.82).astype(np.float32)
         elif kind == "bomber":
             # A matte nylon-twill flight jacket (MA-1 cut), not shiny leather:
             # the weave of a real polyester photo (Poly Haven bi_stretch, CC0),
             # faded on the ridges and at the seams from wear.
-            ph = triplanar(photos["bi_stretch"], pos, nrm, 0.09)
+            fleece = g.get("fabric") == "fleece"  # a sweatshirt: cotton loopback, no zip, no pockets
+            ph = triplanar(photos["cotton_jersey" if fleece else "bi_stretch"], pos, nrm, 0.14 if fleece else 0.09)
             lum = ph.mean(axis=-1, keepdims=True)
             rel = lum / max(float(lum.mean()), 1e-3)
             fade = np.clip(0.5 + 0.5 * np.sin(x * 37.0 + y * 23.0) * np.sin(z * 31.0 - y * 17.0), 0, 1)[:, None]
@@ -763,7 +779,7 @@ def main():
             st = np.maximum(st, stitches(edge - 0.013, bs) * zip_m)
             # Slash pockets: a welt on each front panel above the hem band.
             hem = waist - 0.045
-            for sx in (1, -1):
+            for sx in ((1, -1) if not fleece else ()):
                 p0 = np.array([0.105 * sx, hem + 0.07]); p1 = np.array([0.075 * sx, hem + 0.2])
                 d = p1 - p0
                 L = np.linalg.norm(d)
@@ -779,12 +795,18 @@ def main():
             alb *= (1 - 0.25 * st)[:, None]
             # The lining: a dark charcoal quilted lining (matte, like the shell).
             quilt = 0.0006 * (np.abs(np.sin(2 * np.pi * (x + y) / 0.07)) + np.abs(np.sin(2 * np.pi * (x - y) / 0.07)))
-            alb = np.where(inner[:, None], np.array([0.055, 0.055, 0.06]) * (1 + 3 * quilt)[:, None], alb)
-            rough = np.where(inner, 0.72, rough)
+            if fleece:  # the brushed loopback inside, the outside matte
+                quilt = 0.0 * quilt
+                rough = np.where(inner, 0.95, np.maximum(rough, 0.86))
+                alb = np.where(inner[:, None], np.array([0.6, 0.6, 0.58]) ** 2.2 * (0.9 + 0.2 * rel), alb)
+            else:
+                alb = np.where(inner[:, None], np.array([0.055, 0.055, 0.06]) * (1 + 3 * quilt)[:, None], alb)
+                rough = np.where(inner, 0.72, rough)
             height = np.where(inner, -quilt, height)
             metal = np.where(inner, 0, metal)
         elif kind == "jeans":
-            ph = triplanar(photos["denim_fabric"], pos, nrm, 0.18)
+            twill = g.get("fabric") == "twill"  # chinos and shorts: cotton twill, no indigo fades
+            ph = triplanar(photos["stretch_poplin" if twill else "denim_fabric"], pos, nrm, 0.14 if twill else 0.18)
             lum = ph.mean(axis=-1, keepdims=True)
             rel = lum / max(float(lum.mean()), 1e-3)
             # Fades: lighter on the thigh fronts, the knees, the seat; whiskers from the crotch.
@@ -797,11 +819,15 @@ def main():
             honey = back * np.exp(-((y - knee) / 0.045) ** 2) * np.clip(np.sin(2 * np.pi * y / 0.022), 0, 1) ** 3
             fade += 0.3 * whisk + 0.3 * honey
             fade *= 0.75 + 0.5 * (rel[:, 0] - 0.5)
+            if twill:
+                fade *= 0.0
+                whisk *= 0.0
+                honey *= 0.0
             faded = np.array([0.55, 0.62, 0.74], np.float32) ** 2.2
             base = colour * (0.7 + 0.55 * rel)
             alb = base * (1 - fade[:, None]) + faded * (0.7 + 0.5 * rel) * fade[:, None]
             height += (lum[:, 0] - lum.mean()) * 0.0008 + 0.0004 * (whisk + honey)
-            thread = np.array([0.78, 0.5, 0.18], np.float32) ** 2.2
+            thread = np.array([0.78, 0.5, 0.18], np.float32) ** 2.2 if not twill else colour * 0.8
             st = np.zeros(n, np.float32)
             band = rib > 0.5
             st = np.maximum(st, (bt == BT["waist"]) * np.maximum(stitches(edge - 0.003, bs), stitches(edge - 0.036, bs)))
@@ -900,6 +926,9 @@ def main():
     if painted and not args.textures:
         raise SystemExit("--textures is needed for the painted garments")
     photos = {k: load_photo(k) for k in ("cotton_jersey", "denim_fabric", "brown_leather", "bi_stretch")} if painted else {}
+    for k in ("stretch_poplin", "poly_wool_herringbone"):  # the cotton twill/poplin and wool of the street wardrobe
+        if painted and any(g.get("fabric") in ("twill", "poplin", "wool") for g in ward):
+            photos[k] = load_photo(k)
 
     def bake_atlas(aname, members):
         size = args.size
@@ -1380,6 +1409,8 @@ def main():
             knee = J["l-knee"][1]
             t = np.clip((knee + 0.05 - y) / (knee + 0.05 - J["l-ankle"][1]), 0, 1)  # straight leg: looser toward the hem
             ease = e0 + g.get("leg_ease", 0.02) * t ** 1.3 + np.clip((waist - 0.12 - y) / 0.25, 0, 1) * 0.004 * (1 - t)
+            if g.get("hem_at") == "knee":  # shorts: a loose leg opening, not a tight cut-off
+                ease = ease + g.get("leg_ease", 0.016) * np.clip((waist - 0.18 - y) / 0.12, 0, 1)
             ease = np.where(y > waist - 0.05, 0.003, ease)
         elif kind == "bomber":
             # A blouson: roomy above a rib hem band that grips the waist; full
@@ -1427,10 +1458,12 @@ def main():
             cl.point_cache.frame_start = 1
             cl.point_cache.frame_end = args.frames
             scene.frame_start, scene.frame_end = 1, args.frames
-            # Collide only with the body and the garments draped before (under) this one.
+            # Collide only with the body and the garments draped before (under) this one,
+            # or, with "over" (a wardrobe of alternatives), only those it's worn over.
+            under = colliders if "over" not in g else [bob] + [o for o in colliders if o.name in g["over"]]
             for o in scene.objects:
                 if o.type == "MESH" and o != ob:
-                    o.hide_viewport = o not in colliders
+                    o.hide_viewport = o not in under
             ts = time.time()
             before = get_co(me)
             for fr in range(1, args.frames + 1):

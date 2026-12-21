@@ -1,4 +1,5 @@
 #include "Pedestrians.h"
+#include "HumanDetail.h"
 #include <redline/Textures.h>
 
 #include "life/Life.h"
@@ -200,19 +201,62 @@ glm::vec3 darkWash(const glm::vec3& pants)
 }
 
 // Real garments from the wardrobe pack (CharacterLook::wardrobe), chosen from
-// the look's painted-clothes fields: tee, jeans (or the jeans cut over-dyed),
-// trainers, and the bomber when they wear a jacket. Shorts and winter dress
-// (coats, hats, scarves, gloves) have no garments yet (C8): those looks keep
-// the painted clothes, which real garments would otherwise hide.
+// the look's painted-clothes fields, which also set its lifestyle (Population's
+// LookStyle): office people in a woven shirt and chinos, sporty ones in shorts
+// or a sweatshirt, the rest in a tee, long sleeves or a sweatshirt over jeans or
+// chinos, a bomber over the tee when they wear a jacket. The street wardrobe
+// (assets/characters/street) has them all; an older wardrobe without one keeps
+// to Teo's tee/jeans/bomber/trainers. Winter dress (coats, hats, scarves,
+// gloves) has no garments yet: those looks keep the painted clothes, which real
+// garments would otherwise hide.
 void dressInWardrobe(CharacterLook& c)
 {
     c.outfit.clear();
     c.outfitTint.clear();
-    if (c.wardrobe.empty() || c.shorts || c.coatLength > 0.0f || c.hat != 0 || c.scarf || c.gloves)
+    if (c.wardrobe.empty() || c.coatLength > 0.0f || c.hat != 0 || c.scarf || c.gloves)
         return;
-    c.outfit = {"tee", "jeans", "trainers"};
-    c.outfitTint = {glm::min(c.shirt * 1.12f, glm::vec3(1.0f)), c.denim ? c.denimTint : darkWash(c.pants), c.shoes};
-    if (c.wearsJacket) {
+    const CharacterPack* pack = characterPack(c.wardrobe);
+    auto has = [&](const char* name) {
+        if (!pack)
+            return false;
+        for (const Garment& g : pack->garments)
+            if (g.name == name)
+                return true;
+        return false;
+    };
+    if (c.shorts && !has("shorts"))
+        return; // painted shorts: no garment for them in this wardrobe
+    // The same person always picks the same things (their colours make the seed).
+    const uint32_t h = uint32_t(c.shirt.r * 977.0f) * 31u + uint32_t(c.pants.g * 1543.0f) * 17u + uint32_t(c.shoes.b * 619.0f);
+    const glm::vec3 shirtTint = glm::min(c.shirt * 1.12f, glm::vec3(1.0f));
+    const bool office = c.wearsJacket && !c.denim; // LookStyle::Office
+    const bool sporty = c.shorts || (!c.wearsJacket && c.shortSleeves && !c.denim);
+    // Top.
+    const char* top = "tee";
+    if (office && has("shirt")) {
+        top = "shirt";
+    } else if (!c.shortSleeves && !c.wearsJacket) {
+        if (h % 3 == 0 && has("sweatshirt"))
+            top = "sweatshirt";
+        else if (has("longsleeve"))
+            top = "longsleeve";
+    } else if (sporty && h % 4 == 0 && has("sweatshirt")) {
+        top = "sweatshirt";
+    }
+    // Legs: jeans (or the jeans over-dyed), chinos for the office and smart casual, shorts.
+    const char* legs = "jeans";
+    glm::vec3 legTint = c.denim ? c.denimTint : darkWash(c.pants);
+    if (c.shorts) {
+        legs = "shorts";
+        legTint = c.pants * 1.15f;
+    } else if (!c.denim && has("chinos")) {
+        legs = "chinos";
+        legTint = c.pants * 1.15f;
+    }
+    c.outfit = {top, legs, "trainers"};
+    c.outfitTint = {shirtTint, glm::min(legTint, glm::vec3(1.2f)), c.shoes};
+    if (c.wearsJacket && !office) {
+        c.outfit[0] = "tee"; // the bomber is cut over a tee
         c.outfit.push_back("bomber");
         c.outfitTint.push_back(glm::min(c.jacket * 3.0f + glm::vec3(0.12f), glm::vec3(1.4f)));
     }
@@ -327,8 +371,8 @@ const std::vector<PedLook>& pedLooks()
                 l.rig = person->rig;
                 // Heavier people walk a little slower, built ones a little quicker.
                 l.walkSpeed += person->build == 2 ? -0.08f : person->build == 3 ? 0.05f : 0.0f;
-                // Real garments: Teo's wardrobe, refitted to their own body and dyed.
-                c.wardrobe = "teo";
+                // Real garments: the street wardrobe, refitted to their own body and dyed.
+                c.wardrobe = characterPack("street") ? "street" : "teo";
                 dressInWardrobe(c);
             }
             out.push_back(l);

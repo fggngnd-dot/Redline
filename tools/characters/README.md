@@ -55,7 +55,15 @@ The game ships cotton_jersey, denim_fabric and brown_leather; the bomber's
 nylon twill is Poly Haven's `bi_stretch` (CC0), not in the game's textures:
 download `bi_stretch_diff_2k.jpg` from https://polyhaven.com/a/bi_stretch into
 a folder that also links the game's textures, and pass that folder as
-`--textures`.
+`--textures`. The street wardrobe's shirts, chinos and shorts (`"fabric":
+"twill"` / `"poplin"`) use Poly Haven's `stretch_poplin` the same way
+(`stretch_poplin/stretch_poplin_diff.jpg`).
+
+The street wardrobe (`street.json`, assets/characters/street) is what Shy
+Town's people wear: no skin of its own (`build_character.py --shape-only`
+writes its shape and a bare .char), then build_wardrobe.py as usual. Its
+garments are alternatives, so each lists what it's draped `over` (none, or
+the tee for the bomber) instead of over every garment before it.
 
 Quick look: `--size 1024 --ao-samples 4 --no-sim`; `--render "eye;target..."`
 renders the textured outfit, `--preview` the untextured shapes.

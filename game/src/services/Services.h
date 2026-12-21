@@ -470,6 +470,7 @@ public:
         int slot = 0;             // which side of the patient / which door
         bool inCover = false;     // (a wounded officer) already pulled behind the car
         float doorFor = 0.0f;     // (boxed in) seconds spent getting to this door without reaching it
+        glm::vec3 doorCar{1e9f};  // (boxed in) where the car stood when this officer was sent to the door
     };
 
 private:

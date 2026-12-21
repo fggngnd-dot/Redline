@@ -139,6 +139,8 @@ def main():
     ap.add_argument("--body-levels", type=int, default=2)
     ap.add_argument("--ao-samples", type=int, default=16)
     ap.add_argument("--preview", help="also render a close-up of the high mesh to this PNG")
+    ap.add_argument("--shape-only", action="store_true",
+                    help="write only the shape (<name>.target) and a bare .char: a wardrobe-only pack (e.g. street) that dresses other bodies")
     args = ap.parse_args()
 
     spec = json.load(open(args.spec))
@@ -159,6 +161,13 @@ def main():
         for i in np.nonzero(np.abs(delta).max(axis=1) > 5e-6)[0]:
             f.write("%d %.5f %.5f %.5f\n" % (i, delta[i, 0], delta[i, 1], delta[i, 2]))
     P = V + delta
+    if args.shape_only:
+        with open(os.path.join(args.out, name + ".char"), "w") as f:
+            f.write("# Redline wardrobe pack (no skin of its own), made by tools/characters/build_character.py --shape-only from %s.json\n" % name)
+            f.write("name %s\n" % name)
+            f.write("target %s.target\n" % name)
+        log("shape only: wrote %s.target and a bare %s.char" % (name, name))
+        return
 
     groups = json.load(open(os.path.join(args.mpfb, "mesh_metadata", "basemesh_vertex_groups.json")))
 
@@ -337,7 +346,18 @@ def main():
         if is_head:
             # The red of the lips only (the lips faces reach a little onto the skin around them).
             my0 = float((mouth - centre) @ yax / E)
-            lipm = lipm * np.clip((0.13 - (hy - my0)) * 30, 0, 1) * np.clip((hy - my0 + 0.18) * 30, 0, 1) * np.clip((0.4 - ax) * 25, 0, 1)
+            # MakeHuman's lip faces run past the vermilion onto the skin, which made the red read as a
+            # big blob (vvslov 12-21: "so big"). Keep only their middle, and let the red thin to the
+            # corners like real lips: about 7 mm of upper lip and 10 mm of lower at the middle.
+            lipm = np.clip((lipm - 0.5) / 0.45, 0, 1)
+            lipm = lipm * lipm * (3 - 2 * lipm)
+            taper = np.sqrt(np.clip(1 - (ax / 0.39) ** 2, 0, 1))
+            dy = hy - my0
+            lipm = lipm * np.clip((0.105 * taper - dy) * 45, 0, 1) * np.clip((dy + 0.16 * taper) * 45, 0, 1)
+            _on = lipm > 0.5
+            if _on.any():
+                log("lip red %.1f x %.1f mm (y %.1f..%.1f mm about the mouth)" % (2 * ax[_on].max() * E * 1000, (hy[_on].max() - hy[_on].min()) * E * 1000,
+                    (hy[_on].min() - my0) * E * 1000, (hy[_on].max() - my0) * E * 1000))
             # Forehead lines: three soft grooves across the forehead.
             fh = (hy > 0.55) * (hy < 1.9) * (ax < 1.05) * front
             for i, yl in enumerate((0.95, 1.2, 1.45)):
@@ -420,6 +440,11 @@ def main():
                 under += gauss(hy + 0.22 - 0.2 * ex * ex, 0.09) * gauss(ex, 0.3) * front
             attrs["under"] = np.clip(under, 0, 1)
             attrs["lips"] = lipm
+            # Lip lines: fine vertical creases across both lips (about 1.5 mm apart,
+            # fanning a little toward the corners), as on real lips up close.
+            fan = hx * (1.0 + 0.6 * np.abs(hy - my0 + 0.03) / 0.1)
+            crease = np.clip(np.sin(2 * np.pi * fan / 0.024 + 0.8 * np.sin(hx * 41.0)), 0, 1) ** 6
+            disp -= 0.00009 * lipm * crease * np.clip((0.33 - ax) * 8, 0, 1)
             tz = gauss(hx, 0.3) * np.clip((hy + 0.9) * 1.5, 0, 1) * np.clip((1.8 - hy), 0, 1) + gauss(np.hypot(hx, hy + 0.55), 0.25)
             attrs["tzone"] = np.clip(tz * front, 0, 1)
             mole = np.zeros(n)
@@ -457,7 +482,14 @@ def main():
         m.vertices.foreach_set("co", co.ravel())
         m.update()
         for k, v in attrs.items():
+            # The region flags ("lips"...) came over from the low mesh as FACE attributes: drop
+            # them, or the bake's attribute node reads the hard-edged face flag, not the painted
+            # mask (that made the lips a flat blob reaching well onto the skin).
+            if k in m.attributes:
+                m.attributes.remove(m.attributes[k])
             a = m.attributes.new(k, "FLOAT", "POINT")
+            if a.name != k:
+                raise RuntimeError("attribute %s came out as %s" % (k, a.name))
             a.data.foreach_set("value", np.asarray(v, np.float32))
 
     sculpt_and_paint(hi_head, True)
@@ -556,7 +588,8 @@ def main():
         # (A man's lips are barely redder than his skin: a little rosier and darker.)
         # (The spec's "lips" can set another tint: [r, g, b] times the skin tone.)
         lt = sk.get("lips", (0.86, 0.62, 0.6))
-        col = mix(math("MULTIPLY", attr("lips"), 0.5), col, (tone[0] * lt[0], tone[1] * lt[1], tone[2] * lt[2]))
+        # Soft at the edge (the vermilion border fades into the skin over a millimetre or two).
+        col = mix(math("MULTIPLY", math("POWER", attr("lips"), 1.3), 0.68), col, (tone[0] * lt[0], tone[1] * lt[1], tone[2] * lt[2]))
         col = mix(math("MULTIPLY", attr("lid"), 0.1), col, (tone[0] * 0.8, tone[1] * 0.62, tone[2] * 0.66))
         # Beard shadow and stubble dots.
         bd = spec["beard"]

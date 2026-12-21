@@ -698,9 +698,13 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     CrewState& cs = m_crew[p->id];
     const glm::vec3 carAt = player.car->current.position;
     const glm::quat rot = player.car->current.rotation;
-    if (member == 0 && cs.task != Task::Chase && cs.task != Task::Arrest) { // (newly sent to the door)
+    // Newly sent to the door: start over only for a new stop (the car somewhere else),
+    // not when another job took this officer away for a moment. (Starting over each
+    // time kept an officer held 1.5 m off the door from ever getting the longer reach.)
+    if (member == 0 && cs.task != Task::Chase && cs.task != Task::Arrest && glm::length(xz(carAt) - xz(cs.doorCar)) > 3.0f) {
         cs.doorFor = 0.0f;
         cs.slot = 0;
+        cs.doorCar = carAt;
     }
     // The driver's door, or the passenger's if the driver's side can't be reached (the
     // car spun up against a wall, a parked car or a squad car).
@@ -730,7 +734,7 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     const float fromDoor = glm::length(xz(p->position) - xz(door));
     // Held up close to the car for a while (the door's against something, or the car's
     // in the way of the walk round): reaching in from a little further off will do.
-    const float reach = 1.3f + std::clamp((cs.doorFor - 20.0f) * 0.1f, 0.0f, 1.2f);
+    const float reach = 1.3f + std::clamp((cs.doorFor - 14.0f) * 0.1f, 0.0f, 1.2f);
     // (Reaching the door doesn't reset the wait: an officer held right at the edge
     // of reach, flickering in and out of it, would otherwise never get the longer reach.)
     const bool atDoor = fromDoor < reach;
