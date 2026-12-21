@@ -73,12 +73,14 @@ jobs:
           $bin = (Resolve-Path "out/build/x64-release/bin").Path
           Push-Location $bin
           # (CityServicesChecks too: its garbage-truck scene ran out of its 60 s
-          # "moved on" window when it shared the runner on PR 213; alone it passes.)
+          # "moved on" window when it shared the runner on PR 213; alone it passes.
+          # DestructionChecks too: its "without a stall" step is held under 30 ms and
+          # measured 28 ms on main beside the others, 33-63 ms on PR 230.)
           $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
                      "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks",
-                     "RedlineCityServicesChecks")
+                     "RedlineCityServicesChecks", "RedlineDestructionChecks")
           $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks", "RedlineBoatChecks",
-                         "RedlineServicesChecks", "RedlineAmbientChecks", "RedlineDestructionChecks", "RedlinePursuitChecks")
+                         "RedlineServicesChecks", "RedlineAmbientChecks", "RedlinePursuitChecks")
           $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
           $together = @($all | Where-Object { $alone -notcontains $_.BaseName } |
                         Sort-Object @{ Expression = { $i = $longFirst.IndexOf($_.BaseName); if ($i -lt 0) { 999 } else { $i } } }, Name)
@@ -121,6 +123,8 @@ jobs:
             @{ name = "on-foot-noon";  args = "--textures 512"; bench = $true }, # also a benchmark: D3D12 work counters vs tools/perf/baseline.json
             @{ name = "on-foot-noon-cpu-clusters"; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
             @{ name = "on-foot-noon-async"; args = "--textures 512"; env = @{ REDLINE_ASYNC_COMPUTE = "1"; REDLINE_PARALLEL_RECORD = "1" } }, # perf Q3: async compute + worker-thread recording (off by default on WARP) must draw the same picture
+            @{ name = "on-foot-noon-no-copy-queue"; args = "--textures 512"; env = @{ REDLINE_NO_COPY_QUEUE = "1" } }, # perf Q1 cost check on WARP: committed buffers, uploads on the graphics queue
+            @{ name = "on-foot-noon-no-directstorage"; args = "--textures 512"; env = @{ REDLINE_NO_DIRECTSTORAGE = "1" } }, # perf Q4 cost check on WARP: textures read the old way
             @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
@@ -156,7 +160,7 @@ jobs:
             else { $env:REDLINE_SHADER_COMPILER = ""; $env:REDLINE_REQUIRE_DXC = "1" }
             $env:REDLINE_DLSS_EMULATE = if ($r.dlss) { "1" } else { "" }
             if ($r.bench) { $all += " --bench `"$shots\$($r.name)-bench.txt`" --bench-label $($r.name)" }
-            $env:REDLINE_ASYNC_COMPUTE = ""; $env:REDLINE_PARALLEL_RECORD = ""
+            $env:REDLINE_ASYNC_COMPUTE = ""; $env:REDLINE_PARALLEL_RECORD = ""; $env:REDLINE_NO_COPY_QUEUE = $null; $env:REDLINE_NO_DIRECTSTORAGE = $null
             if ($r.env) { foreach ($k in $r.env.Keys) { Set-Item "env:$k" $r.env[$k] } }
             Write-Host "::group::$($r.name): RedlineSandbox $all"
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
@@ -182,8 +186,8 @@ jobs:
             python tools/ci/compare_frames.py $gpu $async (Join-Path $shots "async-vs-default-diff.bmp")
             $global:LASTEXITCODE = 0 # a report, not a gate
           }
-          foreach ($n in "on-foot-noon", "on-foot-noon-async") {
-            Select-String -Path "$shots\$n.log" -Pattern "Direct3D 12: async|^\s+render\s" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "$($n): $($_.Line.Trim())" }
+          foreach ($n in "on-foot-noon", "on-foot-noon-async", "on-foot-noon-no-copy-queue", "on-foot-noon-no-directstorage") {
+            Select-String -Path "$shots\$n.log" -Pattern "Direct3D 12: async|DirectStorage:|^\s+(render|gpu wait)\s" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "$($n): $($_.Line.Trim())" }
           }
           Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" -ErrorAction SilentlyContinue | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
           # Frame-time regression check on the benchmark runs: Direct3D 12 work
