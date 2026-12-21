@@ -39,6 +39,16 @@ enum class KitProp : uint16_t {
     JellyJar,      // caged jar on a box: back doors, garages
     Sconce,        // coach lantern: beside front doors
     Floodlight,    // twin floods: loading docks, yards
+    // Bins and back-lot clutter (PK4, tools/blender/make_bin_kit.py)
+    GarbageCart,   // black 96-gallon city cart
+    RecyclingCart, // the blue one
+    RollOff,       // 20-yard roll-off dumpster (a building being gutted)
+    ShoppingCart,  // wandered off from the supermarket
+    Sofa,          // left out for bulk pickup
+    Mattress,      // leaning on the wall
+    BoxPile,       // flattened cardboard, tied, and loose boxes
+    BagPile,       // a heap of bin bags
+    TyreStack,     // old tyres behind a garage
     Count
 };
 

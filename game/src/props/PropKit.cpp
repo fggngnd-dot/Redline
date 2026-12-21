@@ -31,6 +31,15 @@ const KitPropInfo kInfo[] = {
     {"jelly_jar", "lights", 110.0f, 30.0f, {0.12f, 0.8f, 0.09f}, false, true},
     {"sconce", "lights", 130.0f, 35.0f, {0.17f, 0.33f, 0.26f}, false, true},
     {"floodlight", "lights", 170.0f, 45.0f, {0.68f, 0.21f, 0.29f}, false, true},
+    {"garbage_cart", "bins", 120.0f, 35.0f, {0.68f, 1.1f, 0.88f}, true},
+    {"recycling_cart", "bins", 120.0f, 35.0f, {0.68f, 1.1f, 0.88f}, true},
+    {"roll_off", "bins", 220.0f, 70.0f, {7.4f, 1.75f, 2.6f}, true},
+    {"shopping_cart", "bins", 90.0f, 30.0f, {0.66f, 1.05f, 1.0f}, false},
+    {"sofa", "bins", 110.0f, 35.0f, {2.05f, 0.9f, 0.95f}, true},
+    {"mattress", "bins", 110.0f, 35.0f, {1.56f, 2.0f, 0.65f}, false},
+    {"box_pile", "bins", 90.0f, 30.0f, {1.1f, 1.15f, 0.9f}, false},
+    {"bag_pile", "bins", 90.0f, 30.0f, {2.2f, 0.8f, 1.3f}, false},
+    {"tyre_stack", "bins", 110.0f, 35.0f, {1.5f, 1.0f, 1.3f}, true},
 };
 
 // Lenses and lights, from the models (glTF axes: x along the wall, y up, z out of it).
@@ -63,6 +72,14 @@ glm::vec3 standInColour(KitProp id)
     case KitProp::Skylight: return {0.7f, 0.72f, 0.72f};
     case KitProp::SatelliteDish: return {0.65f, 0.65f, 0.63f};
     case KitProp::PipeRun: return {0.5f, 0.4f, 0.1f};
+    case KitProp::GarbageCart:
+    case KitProp::BagPile:
+    case KitProp::TyreStack: return {0.03f, 0.03f, 0.03f};
+    case KitProp::RecyclingCart: return {0.04f, 0.12f, 0.35f};
+    case KitProp::RollOff: return {0.3f, 0.12f, 0.05f};
+    case KitProp::Sofa:
+    case KitProp::BoxPile: return {0.3f, 0.22f, 0.13f};
+    case KitProp::Mattress: return {0.6f, 0.58f, 0.53f};
     default: return {0.45f, 0.45f, 0.45f};
     }
 }
@@ -83,7 +100,7 @@ const KitGlow* kitPropGlow(KitProp id)
         }
         return t;
     }();
-    if (id < KitProp::WallPack || id >= KitProp::Count)
+    if (id < KitProp::WallPack || id > KitProp::Floodlight)
         return nullptr;
     return &table[size_t(id) - size_t(KitProp::WallPack)];
 }
