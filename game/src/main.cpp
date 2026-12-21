@@ -112,6 +112,7 @@
 #include "props/RoofProps.h"
 #include "props/WallLights.h"
 #include "props/BackLots.h"
+#include "props/Shopfronts.h"
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
@@ -7859,6 +7860,7 @@ int run(int argc, char** argv)
                         sandbox::props::roofPropsForBlock(w, bx, bz, extras.kit);
                         sandbox::props::wallLightsForBlock(w, bx, bz, extras.kit);
                         sandbox::props::backLotPropsForBlock(w, bx, bz, extras.kit);
+                        sandbox::props::shopfrontPropsForBlock(w, bx, bz, extras.kit);
                         sandbox::parkedCarsForBlock(w, bx, bz, extras.parked);
                         {
                             redline::MeshData decals;

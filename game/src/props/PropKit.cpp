@@ -40,6 +40,14 @@ const KitPropInfo kInfo[] = {
     {"box_pile", "bins", 90.0f, 30.0f, {1.1f, 1.15f, 0.9f}, false},
     {"bag_pile", "bins", 90.0f, 30.0f, {2.2f, 0.8f, 1.3f}, false},
     {"tyre_stack", "bins", 110.0f, 35.0f, {1.5f, 1.0f, 1.3f}, true},
+    {"vending_soda", "street", 140.0f, 40.0f, {0.98f, 1.84f, 0.85f}, true},
+    {"vending_snack", "street", 140.0f, 40.0f, {0.98f, 1.84f, 0.88f}, true},
+    {"ice_chest", "street", 130.0f, 40.0f, {1.54f, 1.26f, 0.8f}, true},
+    {"propane_cage", "street", 130.0f, 40.0f, {1.34f, 1.52f, 0.86f}, true},
+    {"sandwich_board", "street", 80.0f, 25.0f, {0.62f, 1.0f, 0.52f}, false},
+    {"cafe_set", "street", 90.0f, 30.0f, {1.55f, 0.92f, 0.7f}, false},
+    {"planter", "street", 110.0f, 35.0f, {1.28f, 1.05f, 0.7f}, true},
+    {"donation_bin", "street", 130.0f, 40.0f, {1.26f, 1.95f, 1.36f}, true},
 };
 
 // Lenses and lights, from the models (glTF axes: x along the wall, y up, z out of it).
@@ -56,10 +64,26 @@ const KitGlow kGlows[] = {
     {{0.0f, -0.04f, 0.18f}, {0.062f, 0.098f, 0.062f}, 0.0f, {0.38f, 0.29f, 0.16f}, {0.0f, -0.04f, 0.3f}, {0.0f, -0.3f, 0.95f}, -2.0f, 5.0f, {1.0f, 0.74f, 0.45f}},
     // twin floods: two lenses tipped down, bright cool white over a yard
     {{0.22f, -0.04f, 0.245f}, {0.1f, 0.06f, 0.03f}, 1.0f, {0.33f, 0.33f, 0.31f}, {0.0f, -0.2f, 0.5f}, {0.0f, -0.6f, 0.8f}, 0.2f, 24.0f, {1.0f, 0.97f, 0.9f}},
+    // cold-drink machine: the lit selection column (grounded model: y up from the pavement), a cool glow on the sidewalk
+    {{0.33f, 1.27f, 0.42f}, {0.09f, 0.3f, 0.004f}, 0.0f, {0.3f, 0.31f, 0.32f}, {0.0f, 1.2f, 0.7f}, {0.0f, -0.55f, 0.83f}, -2.0f, 4.0f, {0.85f, 0.92f, 1.0f}},
+    // snack machine: the strip light along the top of the window
+    {{-0.13f, 1.69f, 0.36f}, {0.33f, 0.012f, 0.012f}, 0.0f, {0.33f, 0.33f, 0.32f}, {-0.13f, 1.3f, 0.7f}, {0.0f, -0.5f, 0.87f}, -2.0f, 4.0f, {0.9f, 0.95f, 1.0f}},
 };
+// Which glow each lit prop has (-1: none).
+int glowIndex(KitProp id)
+{
+    if (id >= KitProp::WallPack && id <= KitProp::Floodlight)
+        return int(id) - int(KitProp::WallPack);
+    if (id == KitProp::VendingSoda)
+        return 6;
+    if (id == KitProp::VendingSnack)
+        return 7;
+    return -1;
+}
 
 // How bright each light is (its colour above is the tint).
-const float kGlowPower[] = {9.0f, 7.0f, 4.0f, 4.0f, 3.0f, 18.0f};
+const float kGlowPower[] = {9.0f, 7.0f, 4.0f, 4.0f, 3.0f, 18.0f, 2.0f, 2.0f};
+static_assert(sizeof(kGlowPower) / sizeof(kGlowPower[0]) == sizeof(kGlows) / sizeof(kGlows[0]), "one power per glow");
 static_assert(sizeof(kInfo) / sizeof(kInfo[0]) == size_t(KitProp::Count), "one entry per kit prop");
 
 glm::vec3 standInColour(KitProp id)
@@ -80,6 +104,14 @@ glm::vec3 standInColour(KitProp id)
     case KitProp::Sofa:
     case KitProp::BoxPile: return {0.3f, 0.22f, 0.13f};
     case KitProp::Mattress: return {0.6f, 0.58f, 0.53f};
+    case KitProp::VendingSoda: return {0.5f, 0.04f, 0.04f};
+    case KitProp::VendingSnack: return {0.06f, 0.06f, 0.07f};
+    case KitProp::IceChest: return {0.75f, 0.77f, 0.8f};
+    case KitProp::PropaneCage: return {0.12f, 0.2f, 0.4f};
+    case KitProp::SandwichBoard: return {0.1f, 0.09f, 0.08f};
+    case KitProp::CafeSet: return {0.25f, 0.2f, 0.15f};
+    case KitProp::Planter: return {0.3f, 0.36f, 0.25f};
+    case KitProp::DonationBin: return {0.1f, 0.3f, 0.15f};
     default: return {0.45f, 0.45f, 0.45f};
     }
 }
@@ -93,16 +125,15 @@ const KitPropInfo& kitPropInfo(KitProp id)
 const KitGlow* kitPropGlow(KitProp id)
 {
     static const auto table = [] {
-        std::array<KitGlow, 6> t{};
+        std::array<KitGlow, sizeof(kGlows) / sizeof(kGlows[0])> t{};
         for (size_t i = 0; i < t.size(); ++i) {
             t[i] = kGlows[i];
             t[i].light *= kGlowPower[i];
         }
         return t;
     }();
-    if (id < KitProp::WallPack || id > KitProp::Floodlight)
-        return nullptr;
-    return &table[size_t(id) - size_t(KitProp::WallPack)];
+    const int i = glowIndex(id);
+    return i < 0 ? nullptr : &table[size_t(i)];
 }
 
 namespace {

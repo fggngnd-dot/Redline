@@ -26,6 +26,7 @@
 #include "buildings/NeonPlan.h"
 #include "props/RoofProps.h"
 #include "props/BackLots.h"
+#include "props/Shopfronts.h"
 
 #include <algorithm>
 #include <array>
@@ -1976,8 +1977,10 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
             for (int dx = 0; dx < per; ++dx)
                 props::roofPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
         for (int dz = 0; dz < per; ++dz)
-            for (int dx = 0; dx < per; ++dx)
+            for (int dx = 0; dx < per; ++dx) {
                 props::backLotPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
+                props::shopfrontPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
+            }
         for (const props::PlacedProp& p : roof) {
             glm::vec3 lo, hi;
             if (props::kitPropCollider(p, lo, hi))

@@ -49,6 +49,15 @@ enum class KitProp : uint16_t {
     BoxPile,       // flattened cardboard, tied, and loose boxes
     BagPile,       // a heap of bin bags
     TyreStack,     // old tyres behind a garage
+    // Shopfronts and coin-op (PK6, tools/blender/make_street_kit.py): fronts face +Z
+    VendingSoda,   // cold drinks, a lit selection column
+    VendingSnack,  // rows of packets behind the window
+    IceChest,      // the ice merchandiser outside a corner store
+    PropaneCage,   // tank exchange
+    SandwichBoard, // A-frame chalk board
+    CafeSet,       // bistro table and two chairs
+    Planter,       // concrete planter, boxwood and ivy
+    DonationBin,   // clothing and shoes
     Count
 };
 

@@ -20,6 +20,8 @@
 #include "props/RoofProps.h"
 #include "props/WallLights.h"
 #include "props/BackLots.h"
+#include "props/Shopfronts.h"
+#include "StreetProps.h"
 #include "city/Zones.h"
 #include "Population.h"
 #include "ShyTown.h"
@@ -756,7 +758,7 @@ int main()
                                     p.position.z, p.yaw);
                 }
             }
-        for (int k = int(KitProp::GarbageCart); k < int(KitProp::Count); ++k)
+        for (int k = int(KitProp::GarbageCart); k <= int(KitProp::TyreStack); ++k)
             std::printf("    %-15s %d\n", kitPropInfo(KitProp(k)).name, kinds[k]);
         std::printf("    %d back-lot props in %d blocks\n", total, blocks);
         check(total > blocks * 6, "the backs of the buildings are lived in (props per block)", double(total) / std::max(blocks, 1));
@@ -771,6 +773,120 @@ int main()
               "black and blue carts everywhere, bag piles behind shops, a few roll-offs", kinds[int(KitProp::RollOff)]);
     }
 
+
+    // ---- Shopfronts and coin-op (PK6) ----------------------------------------------
+    std::printf("Shopfronts:\n");
+    {
+        using namespace sandbox::props;
+        int total = 0, onGround = 0, inBlock = 0, outside = 0, clear = 0, clearOfStreet = 0, doorsClear = 0, facingOut = 0, stable = 0,
+            blocks = 0, shops = 0, dressed = 0;
+        int kinds[int(KitProp::Count)] = {};
+        const float kerb = w.settings().kerbHeight;
+        const int n = w.blocksPerSide();
+        const auto box = [](const PlacedProp& q, glm::vec3& lo, glm::vec3& hi) {
+            const glm::vec3 s = kitPropInfo(q.id).size;
+            const float c = std::abs(std::cos(q.yaw)), sn = std::abs(std::sin(q.yaw));
+            const glm::vec3 h{0.5f * (s.x * c + s.z * sn), 0.0f, 0.5f * (s.x * sn + s.z * c)};
+            lo = q.position - h, hi = q.position + h + glm::vec3(0.0f, s.y, 0.0f);
+        };
+        const auto overlap = [](const glm::vec3& a0, const glm::vec3& a1, const glm::vec3& b0, const glm::vec3& b1) {
+            return a0.x < b1.x - 0.05f && b0.x < a1.x - 0.05f && a0.z < b1.z - 0.05f && b0.z < a1.z - 0.05f;
+        };
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                const BlockPlan& b = w.planBlock(bx, bz);
+                if (b.kind != BlockKind::Urban || b.lots.empty())
+                    continue;
+                ++blocks;
+                std::vector<PlacedProp> placed, again, others;
+                shopfrontPropsForBlock(w, bx, bz, placed);
+                shopfrontPropsForBlock(w, bx, bz, again);
+                stable += placed.size() == again.size() && (placed.empty() || placed.back().position == again.back().position) ? 1 : 0;
+                backLotPropsForBlock(w, bx, bz, others);
+                std::vector<sandbox::StreetProp> street;
+                sandbox::streetPropsForBlock(w, bx, bz, street);
+                // The shops, and whether anything stands outside each.
+                for (const Lot& lot : b.lots) {
+                    if (lot.shop == sandbox::ShopKind::None || lot.place != sandbox::PlaceId::None || sandbox::lotRemoved(lot.seed))
+                        continue;
+                    ++shops;
+                    bool any = false;
+                    for (const PlacedProp& p : placed)
+                        any = any || (p.position.x > lot.x0 - 2.0f && p.position.x < lot.x1 + 2.0f && p.position.z > lot.z0 - 2.0f &&
+                                      p.position.z < lot.z1 + 2.0f);
+                    dressed += any ? 1 : 0;
+                }
+                for (size_t i = 0; i < placed.size(); ++i) {
+                    const PlacedProp& p = placed[i];
+                    ++total;
+                    ++kinds[int(p.id)];
+                    // REDLINE_SHOPFRONT_EXAMPLES=1: where the first few of each kind stand (for screenshots).
+                    if (std::getenv("REDLINE_SHOPFRONT_EXAMPLES") && kinds[int(p.id)] <= 4)
+                        std::printf("    %s at %.1f %.1f yaw %.2f (%s)\n", kitPropInfo(p.id).name, p.position.x, p.position.z, p.yaw,
+                                    sandbox::zoneAt(w, {p.position.x, p.position.z}).name());
+                    onGround += std::abs(p.position.y - kerb) < 0.01f ? 1 : 0;
+                    glm::vec3 lo, hi, lo2, hi2;
+                    box(p, lo, hi);
+                    inBlock += lo.x > b.x0 && hi.x < b.x1 && lo.z > b.z0 && hi.z < b.z1 ? 1 : 0;
+                    bool clearOfBuildings = true, doorClear = true;
+                    float nearest = 1e9f;
+                    glm::vec2 centre{0.0f};
+                    for (const Lot& lot : b.lots) {
+                        if (lot.place != sandbox::PlaceId::None || lot.utility || sandbox::lotRemoved(lot.seed) || sandbox::isYardLot(b, lot))
+                            continue;
+                        if (lo.x < lot.x1 - 0.05f && hi.x > lot.x0 + 0.05f && lo.z < lot.z1 - 0.05f && hi.z > lot.z0 + 0.05f)
+                            clearOfBuildings = false;
+                        const float dx = std::max({lot.x0 - p.position.x, 0.0f, p.position.x - lot.x1});
+                        const float dz = std::max({lot.z0 - p.position.z, 0.0f, p.position.z - lot.z1});
+                        if (dx * dx + dz * dz < nearest) {
+                            nearest = dx * dx + dz * dz;
+                            centre = {std::clamp(p.position.x, lot.x0, lot.x1), std::clamp(p.position.z, lot.z0, lot.z1)};
+                        }
+                        if (lot.shop != sandbox::ShopKind::None) {
+                            // The door: the middle of the front, 1.2 m wide; keep 0.4 m either side of it clear.
+                            const glm::vec2 mid{(lot.x0 + lot.x1) * 0.5f, (lot.z0 + lot.z1) * 0.5f};
+                            const glm::vec2 door = lot.facing == 0 ? glm::vec2(mid.x, lot.z0) : lot.facing == 1 ? glm::vec2(mid.x, lot.z1)
+                                                 : lot.facing == 2 ? glm::vec2(lot.x0, mid.y) : glm::vec2(lot.x1, mid.y);
+                            const glm::vec3 d0{door.x - 1.0f, 0.0f, door.y - 1.0f}, d1{door.x + 1.0f, 0.0f, door.y + 1.0f};
+                            if (overlap(lo, hi, d0, d1))
+                                doorClear = false;
+                        }
+                    }
+                    outside += clearOfBuildings ? 1 : 0;
+                    doorsClear += doorClear ? 1 : 0;
+                    const glm::vec2 front{std::sin(p.yaw), std::cos(p.yaw)};
+                    facingOut += glm::dot(front, glm::vec2(p.position.x, p.position.z) - centre) > 0.0f ? 1 : 0;
+                    bool ok = true;
+                    for (size_t j = 0; j < placed.size(); ++j)
+                        if (j != i && (box(placed[j], lo2, hi2), overlap(lo, hi, lo2, hi2)))
+                            ok = false;
+                    for (const PlacedProp& o : others)
+                        if ((box(o, lo2, hi2), overlap(lo, hi, lo2, hi2)))
+                            ok = false;
+                    clear += ok ? 1 : 0;
+                    bool okStreet = true;
+                    for (const sandbox::StreetProp& sp : street)
+                        if (sp.kind != sandbox::StreetPropKind::Manhole && sandbox::streetPropCollider(sp, lo2, hi2) && overlap(lo, hi, lo2, hi2))
+                            okStreet = false;
+                    clearOfStreet += okStreet ? 1 : 0;
+                }
+            }
+        for (int k = int(KitProp::VendingSoda); k < int(KitProp::Count); ++k)
+            std::printf("    %-15s %d\n", kitPropInfo(KitProp(k)).name, kinds[k]);
+        std::printf("    %d props outside %d of %d shops, in %d blocks\n", total, dressed, shops, blocks);
+        check(dressed * 10 > shops * 6, "most shops have something outside", double(dressed) / std::max(shops, 1));
+        check(onGround == total, "every one stands on the sidewalk", total - onGround);
+        check(inBlock == total, "every one stays off the road", total - inBlock);
+        check(outside == total, "none stand inside a building", total - outside);
+        check(doorsClear == total, "the shop doors are left clear", total - doorsClear);
+        check(clear == total, "none stand in each other or the back-lot props", total - clear);
+        check(clearOfStreet == total, "none stand in the street furniture", total - clearOfStreet);
+        check(facingOut == total, "every one faces the street", total - facingOut);
+        check(stable == blocks, "every shop front is the same every time", blocks - stable);
+        check(kinds[int(KitProp::IceChest)] > 200 && kinds[int(KitProp::VendingSoda)] > 200 && kinds[int(KitProp::CafeSet)] > 100 &&
+                  kinds[int(KitProp::Planter)] > 100 && kinds[int(KitProp::DonationBin)] > 5,
+              "ice chests and drink machines at corner stores, diner tables, boutique planters", kinds[int(KitProp::IceChest)]);
+    }
 
     // ---- The zone layer (wealth, police, cars by the hour) ------------------------
     std::printf("Zones:\n");

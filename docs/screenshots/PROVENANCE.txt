@@ -211,3 +211,4 @@ neon/theatre-marquee.jpg | 899cef84a4e4737ac0fc479762b04c4d3281fd9748e360d0b4afd
 props/rooftop-kit.jpg | 7128b0d169d5aba97a33f86021a05b3f44a321e0d951259514c21aa29b825b60 | Redline engine screenshot (software GL), added 2026-12-21
 props/back-door-carts.jpg | 3e53bcae8bbe8343443462fe9bc8a058bd463cf256bc377d7c9ce47f53fd50fc | Redline engine screenshot (software GL), added 2026-12-21
 props/back-door-night.jpg | 5d317dc25b17534d0dda0098de4bfae4b3c3c93b3c3c89946cd5d2c951cbf9e3 | Redline engine screenshot (software GL), added 2026-12-21
+props/corner-store.jpg | b62bf51656b4f36861fbe9105b415f1740e2385f6a4b1eb271ae3a60fb63f636 | Redline engine screenshot (software GL), added 2026-12-21
