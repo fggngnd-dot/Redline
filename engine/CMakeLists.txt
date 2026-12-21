@@ -1,6 +1,7 @@
 # The Redline engine: a reusable library that every Redline game links against.
 add_library(RedlineEngine STATIC
     include/redline/Clouds.h
+    include/redline/Atmosphere.h
     include/redline/Clusters.h
     include/redline/FlyCamera.h
     include/redline/Font.h
@@ -27,6 +28,7 @@ add_library(RedlineEngine STATIC
     src/Clouds.cpp
     src/Clusters.cpp
     src/Neon.cpp
+    src/Atmosphere.cpp
     src/FlyCamera.cpp
     src/Font.cpp
     src/Crash.cpp
