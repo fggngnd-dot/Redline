@@ -1098,8 +1098,26 @@ void Player::stepRagdoll(const PlayerInput& input, float dt)
     using Mode = motion::ActiveRagdoll::Mode;
 
     // Muscles: staggering to keep their balance, bracing as they fall, then
-    // lying there (see motion/ActiveRagdoll.h).
+    // lying there (see motion/ActiveRagdoll.h). A gun out: the arm stays on target.
+    m_active.aiming = aimWhileDown && !m_active.dead() && !pinned;
+    m_active.aimAt = downAimAt;
     m_active.step(m_world, dt);
+    if (m_active.aiming) {
+        // The weapon's hold, read off the arm as it is (Combat fires from it).
+        const BoneTransform& fore = m_bones[ForeArmR];
+        const glm::vec3 palm = fore.position + fore.rotation * glm::vec3(0.0f, -combat::kPalmAlongForearm * m_rig.scale(), 0.0f);
+        const glm::quat inv = glm::inverse(yawRotation(m_yaw));
+        glm::vec3 dir = downAimAt - palm;
+        dir = glm::length(dir) > 1e-3f ? glm::normalize(dir) : fore.rotation * glm::vec3(0, -1, 0);
+        // Where the arm actually points, pulled toward the target only as far as the wrist turns.
+        const glm::vec3 arm = fore.rotation * glm::vec3(0.0f, -1.0f, 0.0f);
+        const glm::vec3 aim = glm::dot(arm, dir) > 0.8f ? dir : glm::normalize(arm + dir);
+        weaponHold.forwardModel = inv * aim;
+        weaponHold.upModel = inv * glm::normalize(fore.rotation * glm::vec3(0.0f, 0.0f, 1.0f));
+        weaponHold.gripModel = inv * (palm - feet());
+        weaponHold.aiming = true;
+        weaponHold.posed = true;
+    }
     if (m_active.mode() == Mode::Balancing && m_active.recovered()) {
         recoverFromStagger();
         return;

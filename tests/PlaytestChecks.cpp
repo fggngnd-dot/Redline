@@ -11,6 +11,8 @@
 // Run RedlinePlaytestChecks; non-zero exit if any check failed.
 
 #include "Simulation.h"
+#include "combat/Combat.h"
+#include <redline/physics/Humanoid.h>
 #include "World.h"
 
 #include <cmath>
@@ -151,6 +153,50 @@ int main()
             const float bonnetHips = over(c + fwd * (md.halfExtents.z - 0.55f), "across the bonnet", 0.9f, 1.5f);
             check(roofHips > bonnetHips + 0.15f, "the roof takes him higher than the bonnet (m)", roofHips - bonnetHips);
         }
+    }
+
+    // --- Knocked off his feet with a pistol out: he shoots back on the way down ---
+    {
+        run(sim, idle, 1.0f);
+        SimInput arm;
+        arm.combat.select = int(combat::WeaponId::Pistol);
+        arm.combat.refillAmmo = true;
+        sim.update(arm, Simulation::kStep);
+        run(sim, idle, 1.5f);
+        const glm::vec3 f = sim.player().feet();
+        const float yaw = sim.player().yaw();
+        const glm::vec3 ahead(std::sin(yaw), 0.0f, std::cos(yaw));
+        SimInput hold;
+        hold.combat.aim = true;
+        hold.combat.cameraPos = f + glm::vec3(0.0f, 1.6f, 0.0f) - ahead * 3.0f;
+        hold.combat.cameraDir = ahead;
+        for (int i = 0; i < 30; ++i)
+            sim.update(hold, Simulation::kStep);
+        const int before = sim.combat().magazine(combat::WeaponId::Pistol);
+        sim.player().knockDown(-ahead * 4.0f + glm::vec3(0.0f, 1.0f, 0.0f)); // shoved over backwards
+        int firedDown = 0, upFrames = 0;
+        for (int i = 0; i < 60 * 3; ++i) {
+            SimInput in = hold;
+            in.combat.fire = true;
+            in.combat.firePressed = i % 12 == 0;
+            sim.update(in, Simulation::kStep);
+            if (sim.player().state() == Player::State::Ragdoll) {
+                const int now = sim.combat().magazine(combat::WeaponId::Pistol);
+                firedDown = before - now;
+                using namespace redline::physics;
+                const auto& b = sim.player().bones();
+                const glm::vec3 arm = b[ForeArmR].rotation * glm::vec3(0.0f, -1.0f, 0.0f);
+                const glm::vec3 to = glm::normalize(sim.combat().aimPoint() - b[UpperArmR].position);
+                upFrames += glm::dot(arm, to) > 0.7f ? 1 : 0;
+            }
+        }
+        check(firedDown >= 2, "knocked down with a pistol out, he shoots back (rounds)", firedDown);
+        check(upFrames > 40, "his gun arm stays on them through the fall (frames)", upFrames);
+        run(sim, idle, 6.0f);
+        SimInput fists;
+        fists.combat.select = int(combat::WeaponId::Fists);
+        sim.update(fists, Simulation::kStep);
+        run(sim, idle, 1.0f);
     }
 
     // --- Blown up in a car: wasted, watch as long as you like, wake up at the hospital ---

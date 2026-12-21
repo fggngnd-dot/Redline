@@ -1978,6 +1978,9 @@ void Simulation::step(const SimInput& rawInput)
         input.jump = false; // (jump while guarding slips instead)
     if (input.jump && tryClamber())
         input.jump = false;
+    // A gun out when he's knocked off his feet: he keeps it on them and can shoot back.
+    m_player->aimWhileDown = combat::isFirearm(m_combat->current()) && (m_combat->aiming() || m_combat->triggerHeld());
+    m_player->downAimAt = m_combat->aimPoint();
     if (water::Boat* c = m_boats->byId(m_climbBoatId); c && m_player->climbing())
     {
         m_player->climbFrame = glm::translate(glm::mat4(1.0f), c->current.position) * glm::mat4_cast(c->current.rotation);

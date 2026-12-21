@@ -328,6 +328,17 @@ void ActiveRagdoll::holdGrab(HumanoidPose& pose, float dt, float strength)
     m_ragdoll.addForce(Chest, f * strength);
 }
 
+void ActiveRagdoll::holdAim(HumanoidPose& pose) const
+{
+    // The gun arm out straight at the target (elbow just soft).
+    const BoneTransform& chest = m_bones[Chest];
+    const glm::vec3 shoulder = chest.position + chest.rotation * m_rig.restOffset(UpperArmR);
+    const glm::vec3 to = aimAt - shoulder;
+    if (glm::length(to) < 0.3f)
+        return;
+    armIk(1, shoulder + glm::normalize(to) * (0.62f * m_rig.scale()), pose);
+}
+
 void ActiveRagdoll::clutchWound(HumanoidPose& pose) const
 {
     if (m_woundBone < 0 || m_woundTime > 9.0f)
@@ -544,9 +555,11 @@ void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
     clutchWound(pose);
     if (m_grabTime >= 0.0f)
         holdGrab(pose, dt, 1.0f);
+    if (aiming && !(m_grabTime >= 0.0f && m_grabSide == 1))
+        holdAim(pose);
 
     // Muscles follow the target pose; the trunk a little loose so hits whip it.
-    driveMuscles(pose, 0.8f * legsLeft, 0.75f, 0.55f, 10.0f);
+    driveMuscles(pose, 0.8f * legsLeft, 0.75f, aiming ? 0.85f : 0.55f, 10.0f);
 
     // --- Holding the body up and where its balance is ---
     // (Stands in for what the legs, feet and core do together. It weakens as
@@ -653,7 +666,9 @@ void ActiveRagdoll::fallStep(PhysicsWorld& world, float dt)
     const float reflex = dead ? 0.12f * std::max(0.0f, 1.0f - m_fallTime) : 0.85f - 0.4f * smooth01(m_fallTime / 1.5f);
     // Arms stiff while there's a fall to catch, loose once the body's down.
     const float height = std::clamp((m_com.y - m_groundY) / (0.6f * m_rig.scale()), 0.25f, 1.0f);
-    driveMuscles(pose, reflex * 0.45f, reflex * 0.6f, reflex * height, 8.0f);
+    if (aiming && !dead && !(m_grabTime >= 0.0f && m_grabSide == 1))
+        holdAim(pose); // the gun arm stays up through the fall
+    driveMuscles(pose, reflex * 0.45f, reflex * 0.6f, aiming && !dead ? std::max(reflex * height, 0.7f) : reflex * height, 8.0f);
 
     const float low = m_com.y - m_groundY;
     const float speed = glm::length(m_comVel);
@@ -687,6 +702,14 @@ void ActiveRagdoll::downStep(float dt)
     pose.local[ForeArmR] = rotX(-0.8f);
     clutchWound(pose);
     const float tone = std::max(0.05f, 0.22f - 0.05f * m_downTime);
+    if (aiming) {
+        // On his back with the gun still up: head lifted to see, the arm out at them.
+        pose.local[Head] = rotX(0.5f);
+        pose.local[Chest] = rotX(0.25f + breathe);
+        holdAim(pose);
+        driveMuscles(pose, tone * 0.5f, std::max(tone, 0.45f), 0.75f, 6.0f);
+        return;
+    }
     driveMuscles(pose, tone * 0.5f, tone, tone * 1.6f, 4.0f);
 }
 

@@ -166,6 +166,10 @@ public:
     // set by the game each frame. It hangs from his right hand, or his left
     // while a gun is out (`handBagGunOut`); the arm hangs straight with the
     // weight and he leans away from it.
+    // Knocked off his feet with a gun out and the aim or trigger held (set by the
+    // game each step): the gun arm stays out at `downAimAt` and he can fire.
+    bool aimWhileDown = false;
+    glm::vec3 downAimAt{0.0f};
     bool handBag = false;
     bool handBagGunOut = false;
     float handBagKg = 18.0f;
