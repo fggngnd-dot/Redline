@@ -3304,8 +3304,19 @@ void FightSystem::playerLosesWeapon(Context& ctx, Fighter& thief, Pedestrian& p,
 
 void FightSystem::dropWeapon(uint8_t weapon, int rounds, const glm::vec3& at, const glm::vec3& velocity)
 {
-    if (weapon == 0 || m_pickups.size() >= 24)
+    if (weapon == 0)
         return;
+    if (m_pickups.size() >= 24) {
+        // Full: the one that's lain there longest is gone (picked up by someone, kicked away),
+        // so a new drop is never simply lost.
+        auto oldest = m_pickups.end();
+        for (auto it = m_pickups.begin(); it != m_pickups.end(); ++it)
+            if (it->resting && (oldest == m_pickups.end() || it->age > oldest->age))
+                oldest = it;
+        if (oldest == m_pickups.end())
+            return;
+        m_pickups.erase(oldest);
+    }
     Pickup k;
     k.weapon = weapon;
     k.rounds = rounds;
