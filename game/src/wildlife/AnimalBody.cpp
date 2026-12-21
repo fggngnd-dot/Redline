@@ -467,13 +467,14 @@ void carriedPose(const AnimalSkeleton& sk, const glm::vec3& shoulders, const glm
     // Its spine across his shoulders (head to his left), its back up and behind
     // his neck, legs reaching forward and down to his hands.
     const glm::vec3 zA(1.0f, 0.0f, 0.0f);
-    const glm::vec3 yA = glm::normalize(glm::vec3(0.0f, 0.72f, -0.69f));
+    const glm::vec3 yA = glm::normalize(glm::vec3(0.0f, 0.38f, -0.92f)); // back out behind him, belly on his nape
     const glm::vec3 xA = glm::cross(yA, zA);
     const glm::quat across = glm::quat_cast(glm::mat3(xA, yA, zA));
     const glm::quat rock = glm::angleAxis(sway.x * 0.5f, glm::vec3(1, 0, 0)) * glm::angleAxis(sway.y * 0.35f, glm::vec3(0, 0, 1));
     const glm::quat facing = glm::normalize(carrier * rock * across);
     // The belly (between the chest and the hips, underneath) rests on his neck.
-    const glm::vec3 belly = (sk.joint(Pelvis) + sk.joint(Chest)) * 0.5f - glm::vec3(0.0f, sk.radius(Chest) * 0.85f, 0.0f);
+    // (nearer the chest than the middle: the head and neck hang that side, so it balances)
+    const glm::vec3 belly = glm::mix(sk.joint(Pelvis), sk.joint(Chest), 0.62f) - glm::vec3(0.0f, sk.radius(Chest) * 0.85f, 0.0f);
     AnimalPose pose;
     poseToWorld(sk, pose, shoulders - facing * belly, facing, out);
 
