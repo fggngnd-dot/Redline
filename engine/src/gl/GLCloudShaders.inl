@@ -65,7 +65,8 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     cov = max(cov, smoothstep(0.85, 1.0, cover));
     cov = max(cov, cb * smoothstep(0.3, 0.8, cover));
     float hTop = mix(1.0, mix(0.2, 1.0, pow(cov, 1.3) * (0.55 + 0.45 * pl.b)), heaped * (1.0 - cb));
-    float profile = smoothstep(0.0, mix(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
+    float rag = pl.g * min(350.0 / thick, 0.3) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
+    float profile = smoothstep(rag, rag + mix(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
     float anvil = cb * smoothstep(0.8, 0.9, h) * (1.0 - smoothstep(0.95, 1.0, h)) * 0.95;
     float field = max(cov * profile, anvil);
     if (field <= 0.0) return 0.0;
@@ -241,7 +242,7 @@ void main()
                 float powder = 1.0 - 0.6 * exp(-sigma * 60.0 - od * 0.5);
                 // Rain-laden storm cloud soaks up light (blue-grey, never green: tornadoes do that, elsewhere).
                 vec3 albedo = mix(vec3(1.0), vec3(0.55, 0.59, 0.66), clamp(w.a * 1.2, 0.0, 1.0) * (1.0 - 0.5 * h));
-                vec3 amb = mix(skyLow, skyTop, clamp(h * 1.3, 0.0, 1.0)) * mix(0.45, 1.0, h) * (1.0 - 0.5 * w.a) * 0.5;
+                vec3 amb = mix(skyLow, skyTop, clamp(h * 1.3, 0.0, 1.0)) * mix(0.3, 1.0, h) * (1.0 - 0.5 * w.a) * 0.5;
                 vec3 S = albedo * (sun * lum * powder * 0.9 + amb);
                 // Lightning flickering inside a storm.
                 S += vec3(0.75, 0.8, 1.0) * uStorm.w * 5.0 * w.a;
