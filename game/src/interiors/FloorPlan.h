@@ -164,8 +164,20 @@ struct Shell {
     float bay(int side) const { return facadeLength(side) / float(bays[side] < 1 ? 1 : bays[side]); }
 };
 
+// How well a building is kept (I11b). The same scale as the facade's upkeep
+// (buildings thread, B4: Catalog.h's Upkeep), so the inside matches the outside.
+enum class Upkeep : uint8_t { Derelict, Rundown, Worn, Kept, Smart, Luxury, Count };
+const char* upkeepName(Upkeep u);
+struct Condition {
+    Upkeep upkeep = Upkeep::Kept;
+    float grime = 0.25f;  // 0 spotless .. 1 filthy
+    bool burnt = false;   // gutted by an old fire: charred, stripped, boarded
+    bool vacant = false;  // nobody lives or works here
+};
+
 struct FloorPlan {
     buildings::Use use = buildings::Use::TwoFlat;
+    Condition condition;       // the building's (each unit rolls its own round it: unitCondition)
     Shell shell;
     uint64_t seed = 0;
     int floors = 0;            // real floors planned (from the ground up)
@@ -183,6 +195,11 @@ struct FloorPlan {
     // Rooms on one floor, and the room a point is in (-1: none).
     int roomAt(int floor, glm::vec2 p) const;
 };
+
+// One unit's condition (-1: the common parts): mostly the building's, now and then
+// a step better (just done up) or worse (a tenant who let it go). A burnt
+// building is burnt throughout; a derelict one is empty but for the odd squat.
+Condition unitCondition(const FloorPlan& plan, int unit);
 
 // Works out the plan for a building of this use in this shell. `maxFloors`
 // caps the floors with real rooms (the rest keep the window shader's rooms).

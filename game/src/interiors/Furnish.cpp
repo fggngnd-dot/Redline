@@ -1116,12 +1116,48 @@ std::vector<Piece> furnishRoom(const FloorPlan& plan, int room, uint64_t seed)
     return out;
 }
 
-std::vector<Piece> furnishPlan(const FloorPlan& plan, uint64_t seed)
+std::vector<Piece> furnishLived(const FloorPlan& plan, uint64_t seed)
 {
     std::vector<Piece> out;
     for (size_t i = 0; i < plan.rooms.size(); ++i) {
         std::vector<Piece> r = furnishRoom(plan, int(i), seed);
         out.insert(out.end(), r.begin(), r.end());
+    }
+    return out;
+}
+
+bool builtIn(Fixture f)
+{
+    switch (f) {
+    case Fixture::KitchenRun: case Fixture::Tub: case Fixture::Toilet: case Fixture::Vanity: case Fixture::Mailboxes:
+    case Fixture::ShopShelf: case Fixture::WallShelf: case Fixture::Counter: case Fixture::PalletRack: case Fixture::Boiler:
+        return true; // they stay when the people go
+    default:
+        return false; // furniture, rugs, the TV, the washer, the clothes in the closet: theirs
+    }
+}
+
+std::vector<Piece> furnishPlan(const FloorPlan& plan, uint64_t seed)
+{
+    std::vector<Piece> lived = furnishLived(plan, seed);
+    // I11b: empty and burnt units keep only what's built in. A long-derelict
+    // flat keeps the odd thing nobody wanted (an old chair, a bare mattress).
+    std::vector<Piece> out;
+    out.reserve(lived.size());
+    for (const Piece& pc : lived) {
+        const int unit = pc.room >= 0 ? plan.rooms[size_t(pc.room)].unit : -1;
+        const Condition c = unitCondition(plan, unit);
+        if (c.burnt) {
+            if (builtIn(pc.fixture))
+                out.push_back(pc);
+            continue;
+        }
+        if (c.vacant && !builtIn(pc.fixture)) {
+            if (c.upkeep == Upkeep::Derelict && hashOf(pc.seed, 0xAB4D) % 100u < 18u)
+                out.push_back(pc);
+            continue;
+        }
+        out.push_back(pc);
     }
     return out;
 }

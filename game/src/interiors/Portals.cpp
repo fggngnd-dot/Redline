@@ -33,17 +33,11 @@ bool outerSide(const FloorPlan& p, const Rect& r, int side)
 
 float sideLine(const Rect& r, int side) { return side == 0 ? r.v0 : side == 1 ? r.v1 : side == 2 ? r.u0 : r.u1; }
 
-// An opening in one side of a room: along the side (t) and above the floor's finished floor (y).
-struct Opening {
-    float t0, t1, y0, y1;
-    bool window;
-    int door;
-};
+} // namespace
 
-// The openings of one side of a room, as InteriorMeshes cuts them (a little wider: a portal
-// that's too big only shows more, an occluder that's too small only hides less).
-std::vector<Opening> openings(const FloorPlan& p, int index, int side)
+std::vector<WallOpening> wallOpenings(const FloorPlan& p, int index, int side)
 {
+    using Opening = WallOpening;
     const Room& r = p.rooms[size_t(index)];
     const bool alongU = side <= 1;
     const float line = sideLine(r.r, side);
@@ -85,8 +79,6 @@ std::vector<Opening> openings(const FloorPlan& p, int index, int side)
     std::sort(out.begin(), out.end(), [](const Opening& x, const Opening& y) { return x.t0 < y.t0; });
     return out;
 }
-
-} // namespace
 
 PortalGraph portalGraph(const PlacedPlan& pp)
 {
@@ -140,7 +132,7 @@ PortalGraph portalGraph(const PlacedPlan& pp)
         for (int side = 0; side < 4; ++side) {
             const float line = sideLine(r.r, side);
             const float y0 = p.floorY(r.floor);
-            for (const Opening& o : openings(p, int(i), side)) {
+            for (const WallOpening& o : wallOpenings(p, int(i), side)) {
                 if (!o.window)
                     continue;
                 Portal portal;
@@ -276,7 +268,7 @@ void wallOccluders(const PlacedPlan& pp, const PortalGraph& g, const PortalView&
                     push(w0, t0, w1, t1, py0, py1);
             };
             float from = a0;
-            for (const Opening& o : openings(p, int(i), side)) {
+            for (const WallOpening& o : wallOpenings(p, int(i), side)) {
                 piece(from, o.t0, y0, y1);                  // the pier before it
                 piece(o.t0, o.t1, y0, y0 + o.y0);           // below (a sill)
                 piece(o.t0, o.t1, y0 + o.y1, y1);           // above (a lintel)

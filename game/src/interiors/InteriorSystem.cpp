@@ -116,6 +116,18 @@ void setLock(DoorLeaf& leaf, const FloorPlan& p, const Door& d)
     default:
         break;
     }
+    // I11b: closed-down shops, empty flats and burnt-out buildings stay shut
+    // (a derelict building's doors are old and give easily; burnt ones are boarded).
+    const int room = d.b >= 0 && d.kind == DoorKind::Unit ? d.b : d.a;
+    const int unit = room >= 0 ? p.rooms[size_t(room)].unit : -1;
+    const Condition c = unitCondition(p, unit);
+    if (c.burnt || c.vacant) {
+        leaf.keyed = false;
+        leaf.openFrom = leaf.openTo = -1.0f;
+        leaf.strength = c.burnt ? 5 : c.upkeep == Upkeep::Derelict ? 1 : leaf.strength;
+        const bool shop = unit >= 0 && size_t(unit) < p.units.size() && p.units[size_t(unit)].kind == UnitKind::Shop;
+        leaf.sign = c.burnt ? "Boarded up: fire damage, keep out" : shop ? "Closed down: space for lease" : "Empty: nobody's home";
+    }
 }
 
 } // namespace
@@ -147,6 +159,9 @@ void addPeoplePlaces(InteriorSystem::PeoplePlaces& out, const PlacedPlan& pp, co
     const Frame& fr = pp.frame;
     const size_t first = out.spots.size();
     for (const Spot& s : planSpots(p, pieces)) {
+        const Condition cond = unitCondition(p, s.unit);
+        if (cond.vacant || cond.burnt)
+            continue; // closed down: no staff, no customers, nobody home
         InteriorSystem::PlacedSpot ps;
         ps.spot = s;
         ps.feet = fr.P(s.at.x, s.at.y, p.floorY(s.floor) + (s.kind == Spot::Kind::Bed ? s.seat : 0.0f));
@@ -179,6 +194,8 @@ void addPeoplePlaces(InteriorSystem::PeoplePlaces& out, const PlacedPlan& pp, co
     for (const Unit& u : p.units) {
         if (u.kind != UnitKind::Flat && u.kind != UnitKind::Loft)
             continue;
+        if (unitCondition(p, u.id).vacant || p.condition.burnt)
+            continue; // nobody's home to lease
         HomeSlot h;
         h.building = building;
         h.unit = u.id;
@@ -888,13 +905,23 @@ void InteriorSystem::roomLighting(const glm::vec3& around, float reach, float ni
                 flat *= 1.0f - 0.75f * n;
                 break;
             }
+        for (const Building& bd : m_near) {
+            const Condition& cond = bd.pp.plan.condition;
+            if (!(cond.burnt || cond.vacant) || !bd.portals)
+                continue;
+            const redline::Bounds& bb = bd.portals->box;
+            if (c.x > bb.min.x && c.x < bb.max.x && c.z > bb.min.z && c.z < bb.max.z) {
+                flat *= 0.5f * (1.0f - n) + 0.04f; // no power: only what comes in through the windows
+                break;
+            }
+        }
         rooms.push_back({b, lightColour(use) * flat});
     }
     // The fittings' lamps: the ones on floors near you, nearest first.
     std::vector<std::pair<float, size_t>> near;
     for (size_t i = 0; i < m_fixtures.size(); ++i) {
         const KitInstance& f = m_fixtures[i];
-        if (!kitIsLight(f.kit) || nearSleeper(f.position, 4.2f))
+        if (!kitIsLight(f.kit) || lightsOut(f.position - glm::vec3(0.0f, 0.3f, 0.0f)))
             continue;
         const glm::vec3 d = f.position - around;
         if (std::abs(d.y) > 5.0f)
@@ -911,7 +938,7 @@ void InteriorSystem::roomLighting(const glm::vec3& around, float reach, float ni
             const PropInstance& pr = m_props[i];
             if (pr.prop != Prop::TableLamp && pr.prop != Prop::FloorLamp && pr.prop != Prop::DeskLamp)
                 continue;
-            if (nearSleeper(pr.position, 4.2f)) // lights out: someone's asleep in here
+            if (lightsOut(pr.position + glm::vec3(0.0f, 0.05f, 0.0f))) // someone's asleep in here, or nobody pays the bill
                 continue;
             const glm::vec3 d = pr.position - around;
             if (std::abs(d.y) > 5.0f)
@@ -1253,6 +1280,30 @@ void InteriorSystem::viewOccluders(const glm::vec3& eye, size_t maxBoxes, std::v
         return;
     const Building& b = m_near[size_t(m_viewBuilding)];
     wallOccluders(b.pp, *b.portals, m_view, eye, maxBoxes, out);
+}
+
+} // namespace sandbox::interiors
+
+namespace sandbox::interiors {
+
+bool InteriorSystem::unpowered(const glm::vec3& p) const
+{
+    for (const Building& b : m_near) {
+        if (!b.portals)
+            continue;
+        const redline::Bounds& box = b.portals->box;
+        if (p.x < box.min.x || p.x > box.max.x || p.z < box.min.z || p.z > box.max.z || p.y < box.min.y || p.y > box.max.y)
+            continue;
+        const Condition& c = b.pp.plan.condition;
+        if (c.burnt || c.vacant)
+            return true;
+        const int room = roomContaining(b.pp, p);
+        if (room < 0)
+            return false;
+        const Condition u = unitCondition(b.pp.plan, b.pp.plan.rooms[size_t(room)].unit);
+        return u.vacant || u.burnt;
+    }
+    return false;
 }
 
 } // namespace sandbox::interiors

@@ -67,6 +67,15 @@ constexpr int kMaxRealFloors = 8;
 // `baseY`: the ground floor's level (the kerb top, as the city builds it).
 bool planForLot(const BlockPlan& block, const Lot& lot, float baseY, PlacedPlan& out);
 
+// A building's condition is worked out from its block, lot and seed (I11b); these
+// overrides replace it for one building (by lot seed): the few things a save needs
+// to remember on top of the seed (a building that burned in play, a flat done up),
+// and screenshot flags. Thread-safe. Takes effect wherever the building is planned
+// from then on (blocks already built keep what they had until they're built again).
+void setConditionOverride(uint64_t lotSeed, const Condition& c);
+void clearConditionOverride(uint64_t lotSeed);
+bool conditionOverride(uint64_t lotSeed, Condition& out);
+
 // The interior's geometry: floors, ceilings, the inside faces of the walls
 // with their doors and windows, trim, stairs, landings and rails, lift doors,
 // light fittings. `collision`: the shapes for physics instead (flights of

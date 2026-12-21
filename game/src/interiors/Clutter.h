@@ -79,6 +79,8 @@ struct Household {
     bool kids = false, smoker = false, drinker = false, reader = false, cook = false, gamer = false;
     bool musician = false, fit = false, pet = false, homeOffice = false;
     int people = 1;
+    bool vacant = false; // nobody lives here (between tenants, long empty, burnt out)
+    bool squat = false;  // someone sleeping rough in a derelict building
 };
 // A unit's household (unit -1: the building's common parts, or an office,
 // hotel or shop's staff).

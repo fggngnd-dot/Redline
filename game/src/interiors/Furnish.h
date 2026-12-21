@@ -68,6 +68,11 @@ struct Piece {
 // Everything in one room / the whole building (real floors only).
 std::vector<Piece> furnishRoom(const FloorPlan& plan, int room, uint64_t seed);
 std::vector<Piece> furnishPlan(const FloorPlan& plan, uint64_t seed);
+// Everything as it would be if every unit were lived in (furnishPlan strips empty and
+// burnt units of all but what's built in; the soot keeps the outlines of what stood there).
+std::vector<Piece> furnishLived(const FloorPlan& plan, uint64_t seed);
+// Built in: stays when the people go (kitchens, baths, counters, shelving).
+bool builtIn(Fixture f);
 
 // Every layout rule the pieces break, in words (empty: they pass): inside
 // their room, not on top of each other, doors and their swing clear, nothing

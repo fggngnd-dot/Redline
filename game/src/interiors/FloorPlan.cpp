@@ -124,6 +124,42 @@ void windowSpan(const FloorPlan& plan, int floor, float& y0, float& y1)
     y1 = std::min(s.sill + s.windowH, h - s.headroom);
 }
 
+const char* upkeepName(Upkeep u)
+{
+    switch (u) {
+    case Upkeep::Derelict: return "derelict";
+    case Upkeep::Rundown: return "run-down";
+    case Upkeep::Worn: return "worn";
+    case Upkeep::Kept: return "kept";
+    case Upkeep::Smart: return "smart";
+    case Upkeep::Luxury: return "luxury";
+    default: return "?";
+    }
+}
+
+Condition unitCondition(const FloorPlan& plan, int unit)
+{
+    Condition c = plan.condition;
+    if (unit < 0 || c.burnt)
+        return c;
+    Random r(hashOf(plan.seed, 0xC0D1, uint64_t(unit + 1)));
+    if (c.upkeep == Upkeep::Derelict) {
+        c.vacant = !r.chance(0.12f); // a squat now and then
+        return c;
+    }
+    const float roll = r.unit();
+    int step = 0;
+    if (roll < 0.12f)
+        step = -1; // let go
+    else if (roll > 0.86f)
+        step = 1;  // just done up
+    const int u = std::clamp(int(c.upkeep) + step, int(Upkeep::Rundown), int(Upkeep::Luxury));
+    c.upkeep = Upkeep(u);
+    c.grime = std::clamp(c.grime + float(-step) * 0.2f + r.range(-0.1f, 0.1f), 0.0f, 1.0f);
+    c.vacant = r.chance(c.upkeep == Upkeep::Rundown ? 0.1f : 0.04f); // between tenants
+    return c;
+}
+
 namespace {
 
 constexpr float kWall = 0.12f;        // partition thickness

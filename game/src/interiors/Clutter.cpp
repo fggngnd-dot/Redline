@@ -643,6 +643,18 @@ private:
         floorUsed.clear();
         solidsExtra.clear();
         wallUsed.clear();
+        const Condition cond = unitCondition(p, room.unit);
+        if (cond.burnt)
+            return; // burnt out: what was here is ash (the soot and char are Wear's)
+        if (hh->vacant && !hh->squat) {
+            if (cond.upkeep == Upkeep::Derelict)
+                leftBehind(); // long empty: what the last people and the scrappers left
+            return;           // between tenants: swept and empty
+        }
+        if (hh->squat) {
+            squat();
+            return;
+        }
         switch (room.kind) {
         case RoomKind::Living: living(); break;
         case RoomKind::Dining: dining(); break;
@@ -667,6 +679,36 @@ private:
         case RoomKind::ShopFloor: shop(); break;
         default: break;
         }
+    }
+
+    // A long-empty flat: boxes, a bag of rubbish, cans, a heap of old clothes, against the walls.
+    void leftBehind()
+    {
+        const Room& room = p.rooms[size_t(ri)];
+        if (!habitable(room.kind) && room.kind != RoomKind::Hall && room.kind != RoomKind::Porch && room.kind != RoomKind::StairHall)
+            return;
+        const glm::vec2 c = room.r.centre();
+        const Prop junk[] = {Prop::CardboardBoxes, Prop::PizzaBox, Prop::BeerCans, Prop::ClothesHeap, Prop::PaperStack,
+                             Prop::Magazines, Prop::TrashCan, Prop::Shoes};
+        const int n = rng.range(1, 4);
+        for (int k = 0; k < n; ++k)
+            floorAt(junk[rng.next() % 8], c + glm::vec2(rng.range(-3.0f, 3.0f), rng.range(-3.0f, 3.0f)), 99.0f, true);
+    }
+    // Someone sleeping rough in a derelict building: a nest of what they have.
+    void squat()
+    {
+        leftBehind();
+        const Room& room = p.rooms[size_t(ri)];
+        if (room.kind != RoomKind::Living && room.kind != RoomKind::Bedroom && room.kind != RoomKind::Loft)
+            return;
+        const glm::vec2 c = room.r.centre();
+        floorAt(Prop::ThrowBlanket, c, 99.0f, true);
+        floorAt(Prop::BeerCans, c, 99.0f, true);
+        floorAt(Prop::Candles, c, 99.0f, true);
+        if (rng.chance(0.6f))
+            floorAt(Prop::Ashtray, c, 99.0f, true);
+        if (rng.chance(0.5f))
+            floorAt(Prop::LaundryBasket, c, 99.0f, true);
     }
 
     void living()
@@ -1399,6 +1441,25 @@ Rect PropPart::rect() const
     return footprint(at, front(), {s.x, s.z});
 }
 
+namespace {
+// What the building's upkeep says about who lives there (I11b): richer in a smart
+// building, tidier in a kept one, nobody at all in an empty or burnt one.
+void applyCondition(Household& h, const Condition& c)
+{
+    static const float wealthShift[] = {-0.35f, -0.2f, -0.08f, 0.0f, 0.15f, 0.32f};
+    h.wealth = std::clamp(h.wealth + wealthShift[std::min(int(c.upkeep), 5)], 0.0f, 1.0f);
+    h.tidy = std::clamp(h.tidy + (0.3f - c.grime) * 0.6f, 0.0f, 1.0f);
+    h.vacant = c.vacant || c.burnt;
+    h.squat = c.upkeep == Upkeep::Derelict && !h.vacant;
+    if (h.vacant || h.squat) {
+        h.kids = h.cook = h.reader = h.gamer = h.musician = h.fit = h.pet = h.homeOffice = false;
+        h.people = h.vacant ? 0 : 1;
+        h.tidy = h.squat ? 0.05f : h.tidy;
+        h.smoker = h.drinker = h.squat;
+    }
+}
+} // namespace
+
 Household householdFor(const FloorPlan& plan, int unit)
 {
     Random r(hashOf(plan.seed, 0x4005E401Du, uint64_t(unit + 1)));
@@ -1425,6 +1486,7 @@ Household householdFor(const FloorPlan& plan, int unit)
     if (unit < 0 || !isHome(plan.use)) {
         h.tidy = std::clamp(0.55f + r.range(-0.2f, 0.3f), 0.0f, 1.0f); // a workplace
         h.people = 8;
+        applyCondition(h, unitCondition(plan, unit));
         return h;
     }
     h.people = r.range(1, 4);
@@ -1440,6 +1502,7 @@ Household householdFor(const FloorPlan& plan, int unit)
     h.homeOffice = r.chance(0.25f + 0.2f * h.wealth);
     if (h.kids)
         h.tidy = std::max(0.0f, h.tidy - 0.15f);
+    applyCondition(h, unitCondition(plan, unit));
     return h;
 }
 

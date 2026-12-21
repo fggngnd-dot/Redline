@@ -49,6 +49,17 @@ struct PortalGraph {
 };
 PortalGraph portalGraph(const PlacedPlan& pp);
 
+// An opening in one side of a room (0 v0, 1 v1, 2 u0, 3 u1): along the side (t, plan
+// metres) and above the floor's finished floor (y), as InteriorMeshes cuts it, a few
+// centimetres wider (a portal that's too big only shows more; an occluder or a mark
+// that stops short of it never covers it).
+struct WallOpening {
+    float t0, t1, y0, y1;
+    bool window;
+    int door; // the plan door (-1: a window)
+};
+std::vector<WallOpening> wallOpenings(const FloorPlan& plan, int room, int side);
+
 // The room a point is in (-1: not in one of this building's rooms).
 int roomContaining(const PlacedPlan& pp, const glm::vec3& p);
 

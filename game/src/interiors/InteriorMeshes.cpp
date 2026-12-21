@@ -5,6 +5,9 @@
 #include "interiors/Furnish.h"
 
 #include "Random.h"
+#include <mutex>
+#include <unordered_map>
+#include "interiors/Wear.h"
 #include "Surfaces.h"
 #include "WorldMeshes.h"
 #include "places/PlaceDesign.h"
@@ -38,6 +41,74 @@ int worldSide(int facing, int planSide)
     // Rows: facing; columns: plan side 0 front, 1 back, 2 low u, 3 high u.
     static const int table[4][4] = {{0, 1, 2, 3}, {1, 0, 3, 2}, {2, 3, 1, 0}, {3, 2, 0, 1}};
     return table[facing & 3][planSide & 3];
+}
+
+// The building's upkeep. STAND-IN until the buildings thread's B4 lands
+// (Catalog.h: BuildingInfo::upkeep / grime / burnt, from districtStanding()):
+// then this just copies those, so the facade's grime and boarded windows and
+// the rooms behind them always agree. Same inputs (block, lot, seed) either way.
+Condition buildingCondition(const BlockPlan& block, const Lot& lot, const buildings::BuildingInfo& info)
+{
+    Random r(hashOf(lot.seed, 0x0B7));
+    float standing = 0.5f;
+    if (block.district >= 0)
+        standing = 0.25f + 0.5f * float(hashOf(uint64_t(block.district), 0x57A1D) % 1000u) / 1000.0f;
+    using U = buildings::Use;
+    switch (info.use) {
+    case U::Office: case U::OfficeTower: case U::Hotel: standing += 0.15f; break;
+    case U::Loft: case U::Greystone: standing += 0.08f; break;
+    case U::Walkup: case U::Warehouse: standing -= 0.1f; break;
+    default: break;
+    }
+    const float v = std::clamp(standing + r.range(-0.35f, 0.35f), 0.0f, 0.999f);
+    // About 6% derelict, 14% run-down, 30% worn, 32% kept, 13% smart, 5% luxury round the middle.
+    static const float cuts[] = {0.14f, 0.3f, 0.52f, 0.78f, 0.93f};
+    int u = 0;
+    while (u < 5 && v > cuts[u])
+        ++u;
+    if (info.glass)
+        u = std::max(u, int(Upkeep::Worn)); // glass towers are never let go that far
+    Condition c;
+    c.upkeep = Upkeep(u);
+    c.grime = std::clamp(0.95f - 0.19f * float(u) + r.range(-0.1f, 0.1f), 0.0f, 1.0f);
+    c.burnt = c.upkeep == Upkeep::Derelict && r.chance(0.25f);
+    c.vacant = c.upkeep == Upkeep::Derelict;
+    return c;
+}
+
+namespace {
+std::mutex& overrideMutex()
+{
+    static std::mutex m;
+    return m;
+}
+std::unordered_map<uint64_t, Condition>& overrides()
+{
+    static std::unordered_map<uint64_t, Condition> m;
+    return m;
+}
+} // namespace
+
+void setConditionOverride(uint64_t lotSeed, const Condition& c)
+{
+    std::lock_guard<std::mutex> lock(overrideMutex());
+    overrides()[lotSeed] = c;
+}
+
+void clearConditionOverride(uint64_t lotSeed)
+{
+    std::lock_guard<std::mutex> lock(overrideMutex());
+    overrides().erase(lotSeed);
+}
+
+bool conditionOverride(uint64_t lotSeed, Condition& out)
+{
+    std::lock_guard<std::mutex> lock(overrideMutex());
+    const auto it = overrides().find(lotSeed);
+    if (it == overrides().end())
+        return false;
+    out = it->second;
+    return true;
 }
 
 bool planForLot(const BlockPlan& block, const Lot& lot, float baseY, PlacedPlan& out)
@@ -81,6 +152,8 @@ bool planForLot(const BlockPlan& block, const Lot& lot, float baseY, PlacedPlan&
     FloorPlan plan = planBuilding(info.use, shell, info.plan, kMaxRealFloors);
     if (!plan.valid() || !checkPlan(plan).empty())
         return false;
+    if (!conditionOverride(lot.seed, plan.condition))
+        plan.condition = buildingCondition(block, lot, info);
     out.plan = std::move(plan);
     out.frame = frameFor(lot, facing, baseY);
     out.info = info;
@@ -172,7 +245,18 @@ Palette paletteFor(const PlacedPlan& pp, int unit)
                                        {0.95f, 1.05f, 0.95f}, {1.2f, 1.1f, 1.12f},   {1.18f, 1.18f, 1.18f}};
     const bool flat = unit >= 0 && size_t(unit) < pp.plan.units.size() &&
                       (pp.plan.units[size_t(unit)].kind == UnitKind::Flat || pp.plan.units[size_t(unit)].kind == UnitKind::HotelRoom);
-    const glm::vec3 paint = flat ? paints[rng.next() % 9] : paints[rng.next() % 3];
+    glm::vec3 paint = flat ? paints[rng.next() % 9] : paints[rng.next() % 3];
+    const Condition cond = unitCondition(pp.plan, unit);
+    if (cond.upkeep >= Upkeep::Smart && flat) {
+        // Done up: deeper, considered colours (greige, sage, a dark accent now and then).
+        static const glm::vec3 smart[] = {{1.12f, 1.06f, 0.96f}, {0.86f, 0.95f, 0.84f}, {0.62f, 0.7f, 0.78f},
+                                          {1.18f, 1.12f, 1.02f}, {0.42f, 0.5f, 0.46f},  {0.95f, 0.9f, 0.86f}};
+        paint = smart[rng.next() % 6];
+    }
+    // Grime greys and yellows the paint (old, unwashed, a smoker's walls go tan).
+    paint = glm::mix(paint, paint * glm::vec3(0.86f, 0.8f, 0.66f), std::clamp(cond.grime * 0.9f, 0.0f, 1.0f));
+    if (cond.burnt)
+        paint = glm::vec3(0.5f, 0.47f, 0.43f); // heat-browned under the soot
     Palette p;
     p.wall = {s.plaster, paint, Material::Interior};
     p.ceiling = {s.plaster, {1.36f, 1.34f, 1.3f}, Material::Interior};
@@ -189,6 +273,24 @@ Palette paletteFor(const PlacedPlan& pp, int unit)
     p.kitchen = {s.linoleum >= 0 ? s.linoleum : s.floorTiles, {1.0f, 1.0f, 1.0f}, Material::Interior};
     p.brick = {s.brickFactory >= 0 ? s.brickFactory : s.brickRed, {0.95f, 0.9f, 0.88f}, Material::Interior};
     p.metal = {s.metal, {0.55f, 0.56f, 0.58f}, Material::Interior};
+    // I11b: the finishes follow the upkeep. Luxury: parquet, stained wood trim, stone in the
+    // kitchen. Run down: tired floors, grubby carpet. Burnt: everything charred dark.
+    if (cond.upkeep == Upkeep::Luxury) {
+        if (e.parquet >= 0)
+            p.wood = {e.parquet, {1.0f, 0.96f, 0.92f}, Material::Interior};
+        p.trim = {s.wood, {0.62f, 0.48f, 0.36f}, Material::Interior};
+        p.kitchen = p.marble;
+    } else if (cond.upkeep <= Upkeep::Rundown) {
+        p.wood.color *= glm::vec3(0.78f, 0.74f, 0.68f);
+        p.carpet.color *= glm::vec3(0.8f, 0.74f, 0.64f);
+        p.kitchen.color *= glm::vec3(0.85f, 0.8f, 0.7f);
+        p.trim.color *= glm::vec3(0.85f, 0.82f, 0.75f);
+    }
+    if (cond.burnt) {
+        for (Finish* f : {&p.trim, &p.wood, &p.carpet, &p.kitchen, &p.tile, &p.bathTile})
+            f->color *= glm::vec3(0.35f, 0.32f, 0.3f);
+        p.ceiling.color = {0.3f, 0.28f, 0.26f};
+    }
     return p;
 }
 
@@ -346,6 +448,9 @@ public:
         const std::vector<Piece> pieces = furnishPlan(plan, pp.lotSeed);
         for (const Piece& pc : pieces)
             piece(pc);
+        // How it's been lived in (I11b): scuffs, damp, leaks, cracks; soot and char if it burned.
+        if (!col)
+            addWear(mb.data(), pp, surfaces().interiorWear);
         // The catalogue furniture and the bigger things on the floor stand solid as
         // InteriorSystem's own bodies near the player, so they can be broken or knocked over.
     }
@@ -904,7 +1009,7 @@ public:
             if (oldFlat && h.y0 - y0 > 0.7f && r.kind != RoomKind::Bath && r.kind != RoomKind::Kitchen && r.kind != RoomKind::StairHall &&
                 h.t1 - h.t0 > 0.8f) {
                 // A cast-iron radiator under the window.
-                const Finish iron{-1, {0.82f, 0.8f, 0.74f}, Material::Interior};
+                const Finish iron{-1, plan.condition.burnt ? glm::vec3(0.16f, 0.14f, 0.12f) : glm::vec3(0.82f, 0.8f, 0.74f), Material::Interior};
                 const float rw = std::min(1.0f, h.t1 - h.t0 - 0.1f), c = (h.t0 + h.t1) * 0.5f;
                 const float r0 = line + inward * 0.04f, r1 = line + inward * 0.2f;
                 const int fins = int(rw / 0.07f);

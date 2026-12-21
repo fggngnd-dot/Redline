@@ -31,6 +31,7 @@
 #include "interiors/InteriorSystem.h"
 #include "interiors/InteriorPieces.h"
 #include "interiors/Portals.h"
+#include "interiors/Wear.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "interiors/LandmarkInteriors.h"
 #include "buildings/MarinaPity.h"
@@ -303,6 +304,9 @@ int main()
                     }
                     for (size_t ri = 0; ri < pp.plan.rooms.size(); ++ri) {
                         const RoomKind k = pp.plan.rooms[ri].kind;
+                        const Condition rc = unitCondition(pp.plan, pp.plan.rooms[ri].unit);
+                        if (rc.vacant || rc.burnt)
+                            continue; // empty or burnt out: nothing's meant to be there (I11b)
                         if (k == RoomKind::Bedroom || k == RoomKind::HotelRoom || k == RoomKind::Kitchen || k == RoomKind::Bath ||
                             k == RoomKind::Living || k == RoomKind::Dining || k == RoomKind::ShopFloor || k == RoomKind::OpenOffice) {
                             auto& a = anchors[roomName(k)];
@@ -1293,6 +1297,96 @@ int main()
         check(views > 0 && seenTotal * 3 < roomsTotal, "on average under a third of a building's rooms are drawn from inside one",
               views ? double(seenTotal) / double(roomsTotal) : 0.0);
         check(views > 0 && ms / views < 0.25, "working out a view takes under 0.25 ms", views ? ms / views : 0.0);
+    }
+
+    std::printf("Upkeep, wear and fire\n");
+    if (const char* dump = std::getenv("REDLINE_WEAR_DUMP")) {
+        // The atlas as three pictures (colour, relief, coverage), for looking at.
+        const redline::TextureLayerDesc d = interiors::wearAtlas();
+        const std::shared_ptr<const std::vector<uint8_t>> maps[3] = {d.albedoPixels, d.normalPixels, d.armPixels};
+        for (int m = 0; m < 3; ++m) {
+            const std::string name = std::string(dump) + (m == 0 ? "_colour.ppm" : m == 1 ? "_relief.ppm" : "_cover.ppm");
+            if (std::FILE* f = std::fopen(name.c_str(), "wb")) {
+                std::fprintf(f, "P6 %d %d 255\n", d.pixelsWidth, d.pixelsHeight);
+                for (size_t i = 0; i < size_t(d.pixelsWidth) * size_t(d.pixelsHeight); ++i)
+                    std::fwrite(&(*maps[m])[i * 4], 1, 3, f);
+                std::fclose(f);
+            }
+        }
+    }
+    {
+        int counts[int(interiors::Upkeep::Count)] = {}, burnt = 0, tried = 0;
+        int burntFurniture = 0, burntClutter = 0, burntPeople = 0, burntNoSoot = 0, noOrigin = 0, vacantHomes = 0;
+        int strayCards = 0, notSame = 0;
+        double cards[int(interiors::Upkeep::Count)] = {}, cardBuildings[int(interiors::Upkeep::Count)] = {};
+        int firstOf[int(interiors::Upkeep::Count)], firstBurnt = -1;
+        std::fill(std::begin(firstOf), std::end(firstOf), -1);
+        for (int n = 0; n < 600 && tried < 300; n += 2) {
+            PlacedPlan pp;
+            if (!interiors::InteriorSystem::find(world, n, pp))
+                continue;
+            ++tried;
+            const interiors::Condition& c = pp.plan.condition;
+            ++counts[int(c.upkeep)];
+            if (firstOf[int(c.upkeep)] < 0)
+                firstOf[int(c.upkeep)] = n;
+            redline::MeshData wear;
+            interiors::addWear(wear, pp, 0);
+            redline::MeshData again;
+            interiors::addWear(again, pp, 0);
+            notSame += wear.vertices.size() != again.vertices.size() ? 1 : 0;
+            cards[int(c.upkeep)] += double(wear.indices.size() / 6);
+            cardBuildings[int(c.upkeep)] += 1.0;
+            const interiors::PortalGraph g = interiors::portalGraph(pp);
+            for (const auto& v : wear.vertices)
+                if (v.position.x < g.box.min.x - 0.05f || v.position.x > g.box.max.x + 0.05f || v.position.z < g.box.min.z - 0.05f ||
+                    v.position.z > g.box.max.z + 0.05f) {
+                    ++strayCards;
+                    break;
+                }
+            const std::vector<interiors::Piece> pieces = interiors::furnishPlan(pp.plan, pp.lotSeed);
+            if (c.burnt) {
+                if (firstBurnt < 0)
+                    firstBurnt = n;
+                ++burnt;
+                for (const auto& pc : pieces)
+                    burntFurniture += interiors::builtIn(pc.fixture) ? 0 : 1;
+                burntClutter += int(interiors::dressPlan(pp.plan, pieces, interiors::buildingKit(pp.plan, pieces)).size());
+                if (interiors::fireOrigin(pp.plan) < 0)
+                    ++noOrigin;
+                if (wear.indices.size() / 6 < pp.plan.rooms.size())
+                    ++burntNoSoot;
+                float yaw = 0.0f;
+                const glm::vec3 e = interiors::InteriorSystem::entry(pp, 0, yaw);
+                const auto P = interiors::InteriorSystem::placesFor(world, world.blockX(e.x), world.blockZ(e.z));
+                for (const auto& s2 : P.spots)
+                    if (P.buildings[size_t(s2.building)] == pp.lotSeed)
+                        ++burntPeople;
+            }
+            for (size_t u = 0; u < pp.plan.units.size(); ++u)
+                if (interiors::unitCondition(pp.plan, int(u)).vacant && interiors::householdFor(pp.plan, int(u)).people > 0)
+                    ++vacantHomes;
+        }
+        std::printf("  %d buildings:", tried);
+        for (int u = 0; u < int(interiors::Upkeep::Count); ++u)
+            std::printf(" %s %d (%.0f marks, first --interior %d)", interiors::upkeepName(interiors::Upkeep(u)), counts[u],
+                        cardBuildings[u] > 0 ? cards[u] / cardBuildings[u] : 0.0, firstOf[u]);
+        std::printf("; %d burnt (first --interior %d)\n", burnt, firstBurnt);
+        check(counts[int(interiors::Upkeep::Kept)] > 0 && counts[int(interiors::Upkeep::Worn)] > 0 && counts[int(interiors::Upkeep::Smart)] > 0 &&
+                  counts[int(interiors::Upkeep::Rundown)] > 0,
+              "buildings come in every state of upkeep", tried);
+        check(burnt > 0, "some derelict buildings are burnt out", burnt);
+        const auto avg = [&](interiors::Upkeep u) { return cardBuildings[int(u)] > 0 ? cards[int(u)] / cardBuildings[int(u)] : 0.0; };
+        check(avg(interiors::Upkeep::Rundown) > avg(interiors::Upkeep::Kept) && avg(interiors::Upkeep::Worn) > avg(interiors::Upkeep::Smart),
+              "the worse kept a building, the more marks of wear", avg(interiors::Upkeep::Rundown));
+        check(notSame == 0, "the marks come out the same every time", notSame);
+        check(strayCards == 0, "every mark is inside its building", strayCards);
+        check(burntFurniture == 0, "a burnt-out building keeps only what's built in", burntFurniture);
+        check(burntClutter == 0, "and nothing lies about in it", burntClutter);
+        check(burntPeople == 0, "nobody lives, works or shops in a burnt-out building", burntPeople);
+        check(noOrigin == 0, "every fire has a room it started in", noOrigin);
+        check(burntNoSoot == 0, "every room of a burnt building is sooted", burntNoSoot);
+        check(vacantHomes == 0, "empty flats have nobody in them", vacantHomes);
     }
     std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "all passed", g_failures);
     return g_failures ? 1 : 0;

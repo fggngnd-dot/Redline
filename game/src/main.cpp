@@ -159,6 +159,7 @@
 #include "buildings/CollectionView.h"
 #include "interiors/InteriorSystem.h"
 #include "interiors/Occupants.h"
+#include "interiors/Wear.h"
 #include "interiors/TheLean.h"
 #include "power/PowerView.h"
 #include "power/Yard.h"
@@ -593,6 +594,7 @@ bool writeRadioDemo(const std::string& path)
 struct Options {
     int interior = -1;       // --interior N: start just inside the N-th building with a real interior (from the Loop out)
     int interiorFloor = 0;   // --interior-floor F: ... on its F-th floor's stair landing
+    std::string interiorUpkeep; // --interior-upkeep derelict|rundown|worn|kept|smart|luxury|burnt|empty: that building's condition, overridden
     int leanAt = -1;         // --lean-at N: Handcuff 94's Lean tips out at frame N (screenshots)
     int liftCall = -1;       // --lift-call F: the lifts round you come to stop F and hold their doors open (screenshots)
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
@@ -1614,6 +1616,8 @@ Options parseOptions(int argc, char** argv)
             o.liftCall = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--interior-floor") && i + 1 < argc) {
             o.interiorFloor = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--interior-upkeep") && i + 1 < argc) {
+            o.interiorUpkeep = argv[++i];
         } else if (!std::strcmp(argv[i], "--collection") && i + 1 < argc) {
             o.collectionFound = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--noradio")) {
@@ -2125,6 +2129,21 @@ int run(int argc, char** argv)
 
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
+    if (opt.interior >= 0 && !opt.interiorUpkeep.empty()) {
+        // Before anything is built: the --interior building in the condition asked for.
+        sandbox::interiors::PlacedPlan pp;
+        if (sandbox::interiors::InteriorSystem::find(*world.world, opt.interior, pp)) {
+            using sandbox::interiors::Upkeep;
+            sandbox::interiors::Condition c;
+            const std::string& u = opt.interiorUpkeep;
+            c.upkeep = u == "derelict" || u == "burnt" ? Upkeep::Derelict : u == "rundown" ? Upkeep::Rundown : u == "worn" ? Upkeep::Worn
+                     : u == "smart" ? Upkeep::Smart : u == "luxury" ? Upkeep::Luxury : Upkeep::Kept;
+            c.grime = std::clamp(0.95f - 0.19f * float(int(c.upkeep)), 0.0f, 1.0f);
+            c.burnt = u == "burnt";
+            c.vacant = u == "burnt" || u == "derelict" || u == "empty";
+            sandbox::interiors::setConditionOverride(pp.lotSeed, c);
+        }
+    }
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
     // --- The simulation: physics, the player, props ---
@@ -4307,13 +4326,23 @@ int run(int argc, char** argv)
                           sandbox::buildings::useName(pp.info.use), pp.plan.floors, pp.plan.rooms.size(), pp.plan.units.size(),
                           double(at.x), double(at.y), double(at.z));
             redline::log::info(where);
+            {
+                const sandbox::interiors::Condition& c = pp.plan.condition;
+                std::snprintf(where, sizeof where, "  upkeep %s, grime %.2f%s%s", sandbox::interiors::upkeepName(c.upkeep),
+                              double(c.grime), c.burnt ? ", burnt out" : "", c.vacant ? ", empty" : "");
+                redline::log::info(where);
+                const int fire = sandbox::interiors::fireOrigin(pp.plan);
+                if (fire >= 0)
+                    redline::log::info("  the fire started in room " + std::to_string(fire) + " on floor " +
+                                       std::to_string(pp.plan.rooms[size_t(fire)].floor));
+            }
             // Its rooms, for placing a screenshot camera (--camera x y z yaw pitch).
             for (const sandbox::interiors::Room& r : pp.plan.rooms) {
                 const glm::vec2 c = r.r.centre();
                 const glm::vec3 w = pp.frame.P(c.x, c.y, pp.plan.floorY(r.floor));
-                std::snprintf(where, sizeof where, "  floor %d %-12s %.1f x %.1f m at %.1f %.1f %.1f", r.floor,
+                std::snprintf(where, sizeof where, "  floor %d %-12s %.1f x %.1f m at %.1f %.1f %.1f (room %d)", r.floor,
                               sandbox::interiors::roomName(r.kind), double(r.r.width()), double(r.r.depth()), double(w.x),
-                              double(w.y), double(w.z));
+                              double(w.y), double(w.z), int(&r - pp.plan.rooms.data()));
                 redline::log::info(where);
                 if (r.kind == sandbox::interiors::RoomKind::ShopFloor)
                     redline::log::info("    " + sandbox::interiors::businessName(pp.plan, r.unit) + ", a " +
@@ -8022,6 +8051,11 @@ int run(int argc, char** argv)
         if (interiorSys)
             interiorSys->see(view.position, view.projection * view.view);
         if (interiorSys && opt.interior >= 0 && frame == 7) {
+            int holding = 0;
+            for (const auto& v : renderer.indoorVolumes)
+                holding += glm::all(glm::greaterThanEqual(viewPos, v.box.min)) && glm::all(glm::lessThanEqual(viewPos, v.box.max)) ? 1 : 0;
+            std::printf("[redline] Indoor volumes: %zu, %d round the camera; player in %s floor %d\n", renderer.indoorVolumes.size(), holding,
+                        interiorSys->inside() ? "a building" : "nothing", interiorSys->floor());
             const auto& pv = interiorSys->view();
             std::vector<redline::OccluderBox> walls;
             interiorSys->viewOccluders(view.position, 64, walls);
@@ -8075,7 +8109,7 @@ int run(int argc, char** argv)
                 if (glm::dot(d, d) > 32.0f * 32.0f || unseen(f.position + glm::vec3(0.0f, 0.3f, 0.0f)))
                     continue;
                 const redline::Mesh* off = interiorKitMeshesOff[size_t(f.kit)].get();
-                const bool lightsOut = off && interiorSys->nearSleeper(f.position, 4.2f);
+                const bool lightsOut = off && interiorSys->lightsOut(f.position - glm::vec3(0.0f, 0.3f, 0.0f));
                 instances.push_back({lightsOut ? off : interiorKitMeshes[size_t(f.kit)].get(), f.basis, f.position});
             }
         if (interiorSys)
@@ -8086,7 +8120,7 @@ int run(int argc, char** argv)
                     continue;
                 // Lamps come on at dusk, and go out round anyone asleep.
                 const redline::Mesh* off = clutterKitMeshesOff[size_t(pr.prop)].get();
-                const bool lightsOut = off && (environment.nightLights < 0.05f || interiorSys->nearSleeper(pr.position, 4.2f));
+                const bool lightsOut = off && (environment.nightLights < 0.05f || interiorSys->lightsOut(pr.position + glm::vec3(0.0f, 0.05f, 0.0f)));
                 instances.push_back({lightsOut ? off : clutterKitMeshes[size_t(pr.prop)].get(), pr.basis, pr.position});
             }
         // The covers pulled up over people asleep in their beds.

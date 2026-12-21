@@ -154,6 +154,11 @@ public:
     // Where people are asleep (Occupants.h): the lamps and ceiling lights round them stay off.
     void setSleepers(std::vector<glm::vec3> beds) { m_sleepers = std::move(beds); }
     bool nearSleeper(const glm::vec3& p, float reach) const;
+    // Nobody's paying the electric (I11b): an empty flat or shop, a derelict or burnt-out
+    // building. Its lamps stay dark.
+    bool unpowered(const glm::vec3& p) const;
+    // Either: draw that lamp switched off.
+    bool lightsOut(const glm::vec3& p) const { return nearSleeper(p, 4.2f) || unpowered(p); }
     struct LitRoom {
         redline::Bounds box;
         glm::vec3 light;
