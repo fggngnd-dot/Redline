@@ -279,3 +279,8 @@ target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
 # helping end and the darker one, with the money and police reports; saving.
 add_executable(RedlineEncounterChecks EncounterChecks.cpp)
 target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
+
+# Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
+# white balance, lumens against measured street lighting, dying sodium cycle.
+add_executable(RedlinePhotometryChecks PhotometryChecks.cpp)
+target_link_libraries(RedlinePhotometryChecks PRIVATE RedlineEngine)

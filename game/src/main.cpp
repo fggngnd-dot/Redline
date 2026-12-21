@@ -7955,11 +7955,19 @@ int run(int argc, char** argv)
                         const float lampPower = p.kind == sandbox::StreetPropKind::Lamp ? sim.grid().power({p.position.x, p.position.z}) : 1.0f;
                         if (p.kind == sandbox::StreetPropKind::Lamp && night && lampPower > 0.05f && glm::dot(d, d) < 255.0f * 255.0f) {
                             // A warm pool of light on the pavement and road below.
+                            // Each lamp a real fixture (sodium, LED, metal halide, mercury: StreetProps.h).
+                            const sandbox::StreetLampFixture fx = sandbox::streetLampFixture(w, p.position);
                             redline::LocalLight lamp;
                             lamp.position = p.position + glm::vec3(0.0f, sandbox::kStreetLampLightHeight - 0.15f, 0.0f);
-                            lamp.radius = 22.0f;
-                            lamp.color = glm::vec3(1.0f, 0.78f, 0.52f) * 26.0f * lampPower;
-                            renderer.localLights.push_back(lamp);
+                            lamp.radius = redline::photometry::fixtureRadius(fx.fixture);
+                            lamp.color = redline::photometry::fixtureColor(fx.fixture) * lampPower;
+                            if (fx.cycling) {
+                                const redline::photometry::Cycling cyc = redline::photometry::sodiumCycling(sim.time(), fx.seed);
+                                lamp.color = cyc.color * (redline::photometry::fixtureCandela(fx.fixture) * redline::photometry::kEngineUnitsPerCandela *
+                                                          cyc.brightness * lampPower);
+                            }
+                            if (glm::dot(lamp.color, lamp.color) > 1e-4f)
+                                renderer.localLights.push_back(lamp);
                         }
                         const float detail = sandbox::streetPropDetailDistance(p.kind);
                         const bool near = glm::dot(d, d) < detail * detail;

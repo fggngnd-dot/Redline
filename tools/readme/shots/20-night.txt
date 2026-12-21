@@ -7,3 +7,4 @@ night-rain | Downtown at night in the rain | --time 3 --no-lens --rain 0.8 --cam
 aurora | Northern lights over the lakefront | --time 3 --aurora 1 --clouds 0 --no-lens --camera 1500 40 -300 0 9
 neon-wall | A wall of neon signs at the end of a wet street: a chasing marquee, a failing NO, colour streaks on the road | --time 3 --wet --neon-demo --no-lens
 neon-local-exposure | Local exposure (Unreal-style, strong): the neon signs keep their colour and the dark street lifts in the same frame | --time 3 --wet --neon-demo --no-lens --local-exposure 3
+night-sodium-street | A Pilsner side street at night under amber sodium lanterns (each lamp a real fixture: sodium, LED, metal halide or mercury by district) | --time 3 --no-lens --player-at -297 141 0
