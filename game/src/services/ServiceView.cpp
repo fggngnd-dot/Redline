@@ -563,7 +563,7 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
     }
 
     // Subtitles, bottom centre: the line being said, wrapped.
-    if (subtitles) {
+    if (subtitles || radioSubtitles) {
         const Subtitle* now = nullptr;
         for (const Subtitle& sub : m_subs)
             if (time >= sub.time && time < sub.time + sub.duration)

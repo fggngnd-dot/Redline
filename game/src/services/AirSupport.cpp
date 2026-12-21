@@ -117,8 +117,11 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
             go(P::SpoolUp);
             a.fuel = AirUnit::kFuel;
             a.top = a.pad.y;
-            dispatchSays(time + (a.army ? 4.0f : 2.0f), a.army ? "Guard Six is spinning up at Fort Ironclad. Gunship inbound."
-                                                                : "Air One is spooling up at the 1st District.");
+            dispatchSays(time + (a.army ? 4.0f : 2.0f),
+                         a.army ? radio::pick(m_radioSeed++, {"Guard Six is spinning up at Fort Ironclad. Gunship inbound.",
+                                                              "Fort Ironclad's launching Guard Six.", "The Guard's putting Guard Six up out of Ironclad."})
+                                : radio::pick(m_radioSeed++, {"Air One is spooling up at the 1st District.", "Air One's getting airborne.",
+                                                              "Requesting air. Air One is lifting off.", "Air One is up and heading your way."}));
         }
         break;
     case P::SpoolUp:
@@ -136,7 +139,10 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
         } else if (glm::length(xz(a.position) - xz(m_wanted.lastKnown())) < 130.0f) {
             go(P::OnStation);
             a.lightAim = a.previousLightAim = m_wanted.lastKnown();
-            dispatchSays(time, a.army ? "Guard Six is on station. Weapons free." : "Air One is overhead.", false, true);
+            dispatchSays(time, a.army ? radio::pick(m_radioSeed++, {"Guard Six is on station. Weapons free.", "Guard Six is overhead."})
+                                      : radio::pick(m_radioSeed++, {"Air One is overhead.", "Air One is on scene, lighting it up.",
+                                                                    "Air One, over the area now."}),
+                         false, true);
         }
         break;
     case P::OnStation:
