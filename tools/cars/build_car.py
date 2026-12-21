@@ -2317,7 +2317,7 @@ def add_cockpit(part, design, style, trim, fine):
     d = design.d
     W = design.W
     stitch = tuple(min(1.0, 0.25 + 1.6 * v) for v in trim)
-    dark = (0.03, 0.03, 0.033)
+    dark = (0.05, 0.05, 0.053)  # black plastic: real ones sit ~sRGB 55-60, not darker
     L_T = look(PLAIN, trim)
     L_D = look(PLAIN, dark)
     L_SOFT = look(PLAIN, tuple(0.8 * v + 0.01 for v in dark))
@@ -2575,7 +2575,7 @@ def add_cockpit(part, design, style, trim, fine):
         flat_box(part, bk + np.array([0.0, 0.035, 0.0]), np.eye(3), (0.01, 0.008, 0.014), look(PLAIN, (0.4, 0.03, 0.02)))
 
 
-TRIMS = {"dark": (0.04, 0.04, 0.044), "grey": (0.14, 0.14, 0.15), "tan": (0.36, 0.27, 0.18), "red": (0.30, 0.05, 0.04)}
+TRIMS = {"dark": (0.052, 0.052, 0.056), "grey": (0.14, 0.14, 0.15), "tan": (0.36, 0.27, 0.18), "red": (0.30, 0.05, 0.04)}
 
 
 def add_cabin(part, design, style, body_lowres, fine):
@@ -2592,9 +2592,9 @@ def _add_cabin(part, design, style, body_lowres, fine):
     d = design.d
     W = design.W
     trim = TRIMS.get(style["interior"], TRIMS["dark"])
-    dark = (0.03, 0.03, 0.033)
+    dark = (0.05, 0.05, 0.053)  # black plastic: real ones sit ~sRGB 55-60, not darker
     headliner = (0.42, 0.41, 0.38)
-    carpet = (0.025, 0.025, 0.027)
+    carpet = (0.04, 0.04, 0.042)
     L_T = look(PLAIN, trim)
     L_D = look(PLAIN, dark)
 
@@ -2703,7 +2703,7 @@ def _add_cabin(part, design, style, body_lowres, fine):
             c = np.array([0.37 + dx, y + 0.1, zWB - 0.33])
             fwd = norm(np.array([0, 0.25, 1.0]))
             B = np.column_stack([np.array([1.0, 0, 0]), np.cross(fwd, np.array([1.0, 0, 0])), fwd])
-            superquadric(part, c, (0.055, 0.055, 0.004), look(PLAIN, (0.01, 0.01, 0.012)), basis=B, e1=1, e2=1, nu=20,
+            superquadric(part, c, (0.055, 0.055, 0.004), look(PLAIN, (0.04, 0.04, 0.044)), basis=B, e1=1, e2=1, nu=20,
                          nv=4)
             tube(part, [c + B[:, 0] * 0.055 * math.cos(k * math.pi / 10) + B[:, 1] * 0.055 * math.sin(k * math.pi / 10)
                         - fwd * 0.004 for k in range(21)], 0.003, L_CHROME, sides=5, caps=False)
@@ -2713,7 +2713,7 @@ def _add_cabin(part, design, style, body_lowres, fine):
         c = np.array([0.0, y + 0.13, zWB - 0.3])
         box(part, c - np.array([0.13, 0.065, 0.008]), c + np.array([0.13, 0.065, 0.0]), look(CARGLASS, (0.01, 0.012, 0.016)))
         for x in (-W + 0.22, -0.2, 0.2, W - 0.22):
-            box(part, (x - 0.06, y - 0.02, zWB - 0.345), (x + 0.06, y + 0.025, zWB - 0.33), look(PLAIN, (0.01, 0.01, 0.01)))
+            box(part, (x - 0.06, y - 0.02, zWB - 0.345), (x + 0.06, y + 0.025, zWB - 0.33), look(PLAIN, (0.04, 0.04, 0.04)))
             box(part, (x - 0.062, y - 0.022, zWB - 0.34), (x + 0.062, y - 0.016, zWB - 0.325), L_CHROME)
     # Centre console with the shifter and the armrest.
     box(part, (-0.11, floorY, seatZ - 0.15), (0.11, hipY + 0.04, zWB - 0.3), L_D)
@@ -2747,7 +2747,7 @@ def _add_cabin(part, design, style, body_lowres, fine):
     for k in range(37 if fine else 13):
         a = 2 * math.pi * k / (36 if fine else 12)
         rim.append(c + (right * math.cos(a) + upW * math.sin(a)) * 0.185)
-    tube(part, rim, 0.017, look(PLAIN, (0.03, 0.03, 0.032)), sides=10 if fine else 5, caps=False)
+    tube(part, rim, 0.017, look(PLAIN, (0.045, 0.045, 0.048)), sides=10 if fine else 5, caps=False)
     for a in (0.0, math.pi, -math.pi / 2):
         tube(part, [c, c + (right * math.cos(a) + upW * math.sin(a)) * 0.175], 0.012, look(PLAIN, (0.05, 0.05, 0.055)),
              sides=6)
@@ -2806,6 +2806,9 @@ def bake_ao(part, occluders, samples, distance=0.6):
     return ao
 
 
+CABIN_FLOOR = 0.046  # linear luminance; x0.7 shading stays above the PBR range check's 0.0319
+
+
 def apply_ao(part, ao, strength=1.0):
     P, N, C, M, UV, T = part.arrays()
     out = []
@@ -2813,6 +2816,19 @@ def apply_ao(part, ao, strength=1.0):
         a = 1.0 - strength * (1.0 - float(ao[k]))
         if part.m[k] == LAMP:
             a = 1.0
+        elif part.uv[k][1] == -1.0:
+            # The cabin: the bake counts the roof, doors and glass round it as occluders, and the
+            # game shades the inside again with its own shadows and light. Keep only the contact
+            # shading, or the albedo ends far below any real trim (the PBR range check's red).
+            a = 0.7 + 0.3 * a
+            # and nothing in there darker than real black plastic or cloth (~sRGB 60): stitching,
+            # seams and grain painted darker read through the game's own shadowing instead.
+            c = part.c[k]
+            y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+            if 0.0 < y < CABIN_FLOOR:
+                lift = CABIN_FLOOR / y
+                out.append((c[0] * lift * a, c[1] * lift * a, c[2] * lift * a))
+                continue
         elif part.m[k] in (METAL, CARGLASS):
             a = 0.35 + 0.65 * a
             if tuple(part.c[k]) in STACK_COLOURS or tuple(part.c[k]) in LAMP_INNER_COLOURS:

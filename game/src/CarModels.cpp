@@ -2992,14 +2992,14 @@ void addDoorHandles(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuil
 void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b, const BodyDresser& dress,
                  uint32_t seed)
 {
-    static const glm::vec3 kTrims[] = {{0.040f, 0.040f, 0.044f}, {0.14f, 0.14f, 0.15f}, {0.36f, 0.27f, 0.18f}, {0.30f, 0.05f, 0.04f}};
+    static const glm::vec3 kTrims[] = {{0.052f, 0.052f, 0.056f}, {0.14f, 0.14f, 0.15f}, {0.36f, 0.27f, 0.18f}, {0.30f, 0.05f, 0.04f}};
     int pick = int(seed % 3u);
     if ((d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe) && (seed / 3u) % 3u == 0u)
         pick = 3;
     if (d.livery != Livery::None)
         pick = 0;
     const glm::vec3 trim = kTrims[pick];
-    const glm::vec3 dark{0.03f, 0.03f, 0.033f}, headliner{0.42f, 0.41f, 0.38f}, carpet{0.025f, 0.025f, 0.027f};
+    const glm::vec3 dark{0.045f, 0.045f, 0.048f}, headliner{0.42f, 0.41f, 0.38f}, carpet{0.04f, 0.04f, 0.042f};
 
     // Lining: a coarser copy of the body, 2.5 cm inside it, facing in, with holes where the glass is.
     const int seg[SegCount] = {3, 1, 3, 3, 5, 5};
@@ -3104,7 +3104,7 @@ void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder
             const float a = 2.0f * kPi * float(k) / 12.0f;
             torus.push_back({0.016f * std::cos(a), 0.185f + 0.016f * std::sin(a)});
         }
-        revolve(wb, torus, 40, {0.03f, 0.03f, 0.032f}, Material::Plain, 0.0f);
+        revolve(wb, torus, 40, {0.045f, 0.045f, 0.048f}, Material::Plain, 0.0f);
         fixWinding(wb.data(), 0);
         // Spokes along the wheel's own plane (x = 0 in wheel space: the plane is y-z there).
         wb.box({-0.012f, -0.012f, -0.18f}, {0.012f, 0.012f, 0.18f}, {0.05f, 0.05f, 0.055f}, Material::Plain, false);
