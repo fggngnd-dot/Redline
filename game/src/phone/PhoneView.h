@@ -14,6 +14,7 @@
 #include <redline/Window.h>
 
 #include <map>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -52,6 +53,9 @@ public:
     void padFeel(redline::Window& window, const Phone& phone, const PhoneOutput& out, float strength);
     // `hidden`: no HUD this frame (still keeps the ringtone going).
     void drawHud(redline::Renderer& renderer, glm::ivec2 size, const Phone& phone, const PhoneContext& ctx, float uiScale = 1.0f);
+    // Draws an app another part of the game runs (hostedApp: the gig apps) into
+    // the screen: canvas, screen, the screen's top-left and size (pixels), UI scale, fade.
+    std::function<void(redline::OverlayCanvas&, Screen, glm::vec2, glm::vec2, float, float)> drawApp;
     // The words being said on a call (caption under the middle of the screen).
     void setCaption(const std::string& who, const std::string& text, float seconds);
 

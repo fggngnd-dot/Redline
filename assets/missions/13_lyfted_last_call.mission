@@ -1,0 +1,77 @@
+# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+#
+# Last call: a rider poured out of a tavern at closing, going home. Drive
+# smooth and they love you; take the corners hard and the back seat pays
+# for it (the cleaning fee goes to Teo, the rider wakes up to the bill).
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_last_call
+title "Last call"
+kind job
+app "Lyfted"
+giver "Lyfted"
+blurb "Closing time. Somebody has to drive them home."
+requires done.out and gig.night == 1
+repeatable
+
+cast app "Lyfted" voice 3
+cast teo "Teo" voice 1
+cast fare random voice random
+
+marker pickup random food type "Tavern" from teo within 200 1400 kerb
+marker spot near pickup 0 4
+marker dest random home from pickup within 900 2400 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, outside {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+roll kind 3
+say fare "Heyyy. You're my Lyfted. You're my guy. {dest}. Please. Thank you. Please."
+objective "Take {fare} home to {dest}"
+if roll.kind == 1
+  say fare "They turned the lights on. Who does that? Who turns the lights on?"
+  say teo "Bars, mostly. Around now."
+elif roll.kind == 2
+  say fare "I'm not drunk. I'm, uh. I'm celebrating. I got fired. That's a celebration, right?"
+  say teo "Sure. New chapter."
+  say fare "New chapter! You get it. You're a poet. You're a driving poet."
+else
+  say fare "Can you put on music? No. No music. Music is too loud. Is it hot in here?"
+  say teo "Window's right there."
+end
+wait_talk
+wait 18
+if gig.comfort < 70
+  say fare "Oh no. Oh, no no. Pull over. Pull o-"
+  say teo "Not in the car. Not in the- aw, man."
+  wait_talk
+  set gig.fee 100       # Lyfted bills the rider for the cleaning; Teo gets it
+  log "Lyfted: a late rider was sick in the back. Cleaning fee charged."
+  say app phone "Sorry about the mess! A cleaning fee has been added to {fare}'s fare."
+elif gig.comfort < 85
+  say fare "Little bumpy, man. My stomach's doing a thing. Just... gentle. Gentle."
+  say teo "Gentle. Got it."
+else
+  say fare "You drive like a cloud. Like a, like a boat. A cloud boat."
+  set gig.mood 1
+end
+reach dest in_car 10 stop
+drop fare any at dest_door
+if gig.fee > 0
+  say fare "Sorry about your car. I'm gonna give you five stars. Six. I'm gonna give you six."
+else
+  say fare "You're a good person. I'm telling everyone. I'm gonna post about you."
+  set gig.cash_tip 10
+end
+wait_talk
+pass

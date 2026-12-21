@@ -1,0 +1,69 @@
+# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+#
+# A tourist from a hotel to a landmark, full of questions. Teo can tell
+# them the truth about Shy Town or make things up; they love it either way,
+# but the made-up version gets the better stars.
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_tourist
+title "The tourist"
+kind job
+app "Lyfted"
+giver "Lyfted"
+blurb "Fresh off the plane, full of questions about Shy Town."
+requires done.out
+repeatable
+
+cast app "Lyfted" voice 3
+cast teo "Teo" voice 1
+cast fare random voice random
+
+marker pickup random landmark type "Hotel" from teo within 200 1500 kerb
+marker spot near pickup 0 4
+marker dest random landmark from pickup within 700 2400 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+roll origin 3
+if roll.origin == 1
+  say fare "Hi! First time in Shy Town. We flew in from Misery this morning. {dest}, please!"
+elif roll.origin == 2
+  say fare "Hello! I am here for the conference. Very cold city. {dest}, please."
+else
+  say fare "Okay so I read that this is the deep dish capital of the world? Is that true? {dest}!"
+end
+objective "Take {fare} to {dest}"
+wait_talk
+wait 6
+say fare "Is it true the lake freezes so hard you can drive on it?"
+choice tell "The tourist wants the real Shy Town." 8 1
+  option truth "Tell it straight"
+  option tall "Make something up"
+if choice.tell == truth
+  say teo "Edges freeze. Middle doesn't. Every couple winters somebody finds that out the hard way."
+  say fare "Oh. Oh no. That's so sad. Okay."
+else
+  say teo "Every February they drive the El trains across it to Misery. Saves on track."
+  say fare "NO. Really? That is incredible. I'm writing that down."
+  say teo "Also the river runs backwards on Tuesdays."
+  say fare "I knew it! I read that somewhere!"
+  set gig.mood 1
+end
+wait_talk
+reach dest in_car 10 stop
+drop fare any at dest_door
+say fare "Thank you! I'm leaving you a review. Best tour guide in the city!"
+set gig.cash_tip 10
+wait_talk
+pass

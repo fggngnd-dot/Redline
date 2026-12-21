@@ -56,6 +56,12 @@ cbuffer FrameConstants : register(b0)
     float4 gRainFx;          // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w road water film (mm)
     float4 gSnow;            // winter S1: x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
     float4 gWinter;          // winter S1: x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
+    float4 gSeason;          // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
+    float4 gSummer;          // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
+    float4 gAutumn;          // seasons S11: x fallen leaves 0..1, y how fresh their colour 0..1, z wet 0..1, w falling now 0..1
+    float4 gGreenRiver;      // seasons S12: x the green river 0..1, y its half width (m)
+    float4 gGreenSeg;        // seasons S12: the dyed stretch, from xy to zw (world x,z)
+    float4 gCityGrid;        // winter look: the street grid: xy origin (world x,z), z pitch, w street width (0 none)
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -122,17 +128,35 @@ uint2 lightCluster(float depth, float2 pixel)
     return uint2(h >> 12, h & 4095u);
 }
 // Light `li` arriving at rel: colour x brightness (0 outside its reach or cone); L toward it.
+// Line lights (neon tubes, Renderer LocalLight::lineHalf): row 1 w = -3, row 2 xyz =
+// half the tube's length along it. The nearest point of the segment c +- h to p:
+float3 segmentPoint(float3 c, float3 h, float3 p)
+{
+    return c + h * clamp(dot(p - c, h) / max(dot(h, h), 1e-8), -1.0, 1.0);
+}
+// ... and the point of it nearest the ray o + dir * s (dir unit length): where a
+// reflection (or the eye looking through haze) meets the tube.
+float3 segmentNearRay(float3 c, float3 h, float3 o, float3 dir)
+{
+    float3 w = c - o;
+    float dh = dot(dir, h);
+    float t = (dot(dir, w) * dh - dot(h, w)) / max(dot(h, h) - dh * dh, 1e-8);
+    return c + h * clamp(t, -1.0, 1.0);
+}
 float3 lightAt(uint li, float3 rel, out float3 L)
 {
     float4 P = asfloat(gLights[li * 3u]);
+    float4 C = asfloat(gLights[li * 3u + 1u]);
+    if (C.w < -2.5)
+        P.xyz = segmentPoint(P.xyz, asfloat(gLights[li * 3u + 2u]).xyz, rel);
     float3 Lv = P.xyz - rel;
     float d2 = dot(Lv, Lv);
     L = Lv * rsqrt(max(d2, 1e-6));
     if (d2 >= P.w * P.w)
         return 0.0;
     float fall = 1.0 - d2 / (P.w * P.w);
-    float atten = fall * fall / (d2 + 0.5);
-    float4 C = asfloat(gLights[li * 3u + 1u]);
+    // A tube is a long, dim source: softer up close than a lamp's point (its own sign isn't scorched).
+    float atten = fall * fall / (d2 + (C.w < -2.5 ? 4.0 : 0.5));
     if (C.w > -1.5) {
         float4 D = asfloat(gLights[li * 3u + 2u]);
         atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
@@ -146,6 +170,9 @@ float3 lightAt(uint li, float3 rel, out float3 L)
 float3 lightHalo(uint li, float3 dir, float a, float b)
 {
     float4 P = asfloat(gLights[li * 3u]);
+    float4 C = asfloat(gLights[li * 3u + 1u]);
+    if (C.w < -2.5)
+        P.xyz = segmentNearRay(P.xyz, asfloat(gLights[li * 3u + 2u]).xyz, 0.0, dir);
     float tc = dot(P.xyz, dir);
     float h2 = max(dot(P.xyz, P.xyz) - tc * tc, 0.0) + 0.15; // a soft core (a lamp seen through the haze is a glow, not a hard disc)
     float h = sqrt(h2);
@@ -157,7 +184,6 @@ float3 lightHalo(uint li, float3 dir, float a, float b)
         return 0.0;
     float fall = 1.0 - d2 / r2;
     float k = fall * fall * (atan((b - tc) / h) - atan((a - tc) / h)) / h;
-    float4 C = asfloat(gLights[li * 3u + 1u]);
     if (C.w > -1.5) {
         float4 D = asfloat(gLights[li * 3u + 2u]);
         k *= smoothstep(C.w, D.w, dot(-Lv * rsqrt(max(d2, 1e-6)), D.xyz));
@@ -196,6 +222,43 @@ float hash12(float2 p)
     float3 p3 = frac(float3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
     return frac((p3.x + p3.y) * p3.z);
+}
+
+// Neon (Material 29, redline/Neon.h): how lit a tube is at time t, 0..1: its
+// group's blink, then its state's flicker. The same sums as neon::level() on the
+// CPU (which flickers the tube's line light along with it).
+float neonHash(float p)
+{
+    p = frac(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return frac(p);
+}
+float neonLevel(float code, float blink, float time)
+{
+    float t = fmod(max(time, 0.0), 3600.0);
+    float state = fmod(floor(code), 8.0);
+    float seed = frac(code) * 1000.0;
+    float lvl = 1.0;
+    if (blink >= 1.0) {
+        float period = floor(blink / 256.0) / 20.0;
+        float duty = (fmod(floor(blink / 16.0), 16.0) + 1.0) / 16.0;
+        float phase = fmod(floor(blink), 16.0) / 16.0;
+        if (period > 0.0 && frac(t / period + phase) >= duty)
+            lvl = 0.0;
+    }
+    if (state > 2.5 && state < 3.5) return 0.0;               // dead
+    if (state > 1.5 && state < 2.5) {                          // failing: dark, struggling on in fits
+        float fit = neonHash(floor(t * 0.4) + seed);
+        float stutter = neonHash(floor(t * 22.0) + seed * 3.1);
+        return lvl * (fit > 0.6 ? (stutter > 0.45 ? 0.85 : 0.08) : 0.04);
+    }
+    if (state > 0.5 && state < 1.5) {                          // flicker: steady, with stuttering spells
+        float spell = neonHash(floor(t * 0.7) + seed);
+        float stutter = neonHash(floor(t * 30.0) + seed * 1.7);
+        return lvl * (spell > 0.8 ? (stutter > 0.35 ? 1.0 : 0.2) : 1.0);
+    }
+    return lvl;
 }
 
 float valueNoise(float2 p)
@@ -345,6 +408,38 @@ float hash13(float3 p)
     p = frac(p * 0.1031);
     p += dot(p, p.zyx + 31.32);
     return frac((p.x + p.y) * p.z);
+}
+
+// Winter look: tyre ruts in a snowy or slushy street (see the GL shader's notes).
+float laneRuts(float a, float along, float rw)
+{
+    float lw = rw * 0.25, r = 0.0;
+    float wob = 0.22 * sin(along * 0.043 + floor(along / 180.0)) + 0.18 * (valueNoise(float2(along * 0.07, a * 0.3)) - 0.5);
+    for (int k = 0; k < 4; ++k) {
+        float c = (float(k) + 0.5) * lw + wob;
+        float w = (k == 0 || k == 3) ? 0.15 : 1.0; // parking lanes: hardly driven
+        for (int s = -1; s <= 1; s += 2) {
+            float d = a - (c + float(s) * 0.86);
+            r = max(r, w * exp(-d * d / 0.075));
+        }
+    }
+    return r;
+}
+float tyreRuts(float3 P, out float across)
+{
+    across = -1.0;
+    if (gCityGrid.w <= 0.0) return 0.0;
+    float2 q = P.xz - gCityGrid.xy;
+    float2 l = q - gCityGrid.z * floor(q / gCityGrid.z); // GLSL-style mod
+    float rw = gCityGrid.w;
+    bool inX = l.y < rw, inZ = l.x < rw;
+    if (inX && inZ) {
+        across = -2.0;
+        return max(laneRuts(l.y, P.x, rw), laneRuts(l.x, P.z, rw)) * 0.8;
+    }
+    if (inX) { across = l.y; return laneRuts(l.y, P.x, rw); }
+    if (inZ) { across = l.x; return laneRuts(l.x, P.z, rw); }
+    return 0.0;
 }
 
 float valueNoise3(float3 p)
@@ -869,7 +964,8 @@ LitVSOut LitVS(VSIn i)
     if ((uint)(i.mat + 0.5) == 23u) {
         // A raindrop: falls with the wind through a box round the camera
         // (wrapping round it), drawn as a thin streak along its fall.
-        const float3 box = float3(36.0, 24.0, 36.0);
+        float boxScale = max(i.instParams.z, 1.0); // winter look: the far flake box (see the GL shader)
+        float3 box = float3(36.0, 24.0, 36.0) * boxScale;
         // Winter S1: a share of them (gSnow.w) are snowflakes instead, drifting
         // down at ~1 m/s, tumbling side to side, drawn as soft round flakes.
         bool flake = frac(i.col.r * 97.13 + 0.31) < gSnow.w;
@@ -893,8 +989,8 @@ LitVSOut LitVS(VSIn i)
             o.rel = p + dir * (0.55 * i.uv.y) + side * (0.006 + d * 0.0012) * i.uv.x;
         }
         o.nrm = toCam;
-        if (i.col.r >= gWind.z)
-            o.rel = float3(0.0, -1000.0, 0.0); // not raining this hard: put away
+        if (i.col.r >= gWind.z || (boxScale > 1.0 && (!flake || d < 16.0)))
+            o.rel = float3(0.0, -1000.0, 0.0); // not raining this hard (or the far box's rain/near flakes): put away
     } else if ((uint)(i.mat + 0.5) == 21u) {
         // A distant light sprite: a disc facing the camera, never smaller than ~2 pixels.
         float d = max(length(o.rel), 1e-3);
@@ -903,6 +999,18 @@ LitVSOut LitVS(VSIn i)
         float3 up = cross(toCam, right);
         o.rel += (right * i.uv.x + up * i.uv.y) * max(0.6, d * 0.0025);
         o.nrm = toCam;
+    } else if ((uint)(i.mat + 0.5) == 29u) {
+        // Neon glass: never thinner than ~1.5 pixels across, so a sign down the street
+        // stays a line of light instead of breaking up into dots. The glow is spread
+        // over the wider tube (same light given off): uv.y's fraction carries the share.
+        float r = (-i.layer - 1.0) * 0.1;
+        float minR = length(o.rel) * 0.0008;
+        float widen = 1.0;
+        if (r > 1e-5 && r < minR) {
+            o.rel += o.nrm * (minR - r);
+            widen = r / minR;
+        }
+        uvOut.y = floor(uvOut.y + 0.5) + 0.999 * widen;
     } else if ((uint)(i.mat + 0.5) == 22u) {
         // A decal: pulled toward the camera so it never fights the surface under it.
         // A tattoo (on a character: own wetness set) only a hair, so it stays under the clothes.
@@ -932,7 +1040,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28, MAT_NEON = 29;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -1360,12 +1468,19 @@ float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseC
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
             continue;
-        float3 H = normalize(L + V);
+        // A tube's highlight comes from the point along it nearest the reflection:
+        // a long streak on wet ground, a line of light along a car's side.
+        float3 Ls = L;
+        float4 P = asfloat(gLights[li * 3u]);
+        if (asfloat(gLights[li * 3u + 1u].w) < -2.5)
+            Ls = normalize(segmentNearRay(P.xyz, asfloat(gLights[li * 3u + 2u]).xyz, rel, reflect(-V, N)) - rel);
+        float3 H = normalize(Ls + V);
         float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
-        float dist = length(asfloat(gLights[li * 3u]).xyz - rel);
+        float dist = length(P.xyz - rel);
         float aL = min(a + kLampRadius / (3.0 * max(dist, 0.01)), 1.0);
-        float3 spec = D_GGX(saturate(dot(N, H)), aL) * V_SmithGGX(NdotV, NdotL, a) * F;
-        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
+        float NdotLs = saturate(dot(N, Ls));
+        float3 spec = D_GGX(saturate(dot(N, H)), aL) * V_SmithGGX(NdotV, max(NdotLs, 1e-4), a) * F;
+        sum += (diffuseColor / PI * (1.0 - F) * NdotL + spec * NdotLs) * radiance;
     }
     return sum;
 }
@@ -1419,6 +1534,35 @@ void applyGrime(inout float3 albedo, inout float roughness, float g)
 {
     albedo *= lerp(float3(1.0, 1.0, 1.0), float3(0.26, 0.23, 0.19), g);
     roughness = lerp(roughness, 0.95, g * 0.35);
+}
+
+
+// Gemstones (GemProject G1): see gemFire in GLShaders.inl, the same here.
+float3 gemHash3(float3 p)
+{
+    p = frac(p * float3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return frac((p.xxy + p.yxx) * p.zyx);
+}
+float3 gemFire(float3 Nf, float3 V, float ior, float3 keyDir, float3 facetId)
+{
+    float disp = clamp((ior - 1.38) * 0.045, 0.004, 0.06);
+    float3 tilt = gemHash3(facetId) - 0.5;
+    float3 pav = normalize(-Nf + tilt * 0.95);
+    float3 col = 0.0;
+    [unroll] for (int c = 0; c < 3; ++c) {
+        float n = ior + (float(c) - 1.0) * disp * 3.0;
+        float3 t = refract(-V, Nf, 1.0 / n);
+        float3 r = reflect(t, pav);
+        float3 o = refract(r, -Nf, n);
+        if (dot(o, o) < 1e-4) o = reflect(r, -Nf);
+        o = normalize(o);
+        float key = pow(saturate(dot(o, keyDir)), 48.0) * 9.0;
+        float lamps = step(0.955, gemHash3(floor(o * 7.0) + 17.0).x) * 2.2;
+        float room = 0.18 + 0.25 * saturate(o.y);
+        col[c] = key + lamps + room;
+    }
+    return col;
 }
 
 float3 indoorLight(float3 rel)
@@ -1476,8 +1620,12 @@ LitOut LitPS(LitVSOut i)
     float metal = 0.0;
     float f0s = 0.04;
     float mirror = 0.0;      // 0..1: extra mirror-like reflection (glass, puddles)
+    float paintFlake = 0.0;  // car paint: how metallic its flake (glints in the sun, below)
     float3 emissive = 0.0;
     float texAO = 1.0;
+    float3 gemBody = 0.0; // gems: body colour; zero for everything else
+    float gemIor = 1.55, gemClear = 0.0, gemSun = 1.0;
+    float3 gemNf = N;
     bool wall = abs(N.y) < 0.5;
     float across = abs(N.x) > 0.5 ? P.z : P.x;
     // Rain: water sits on flat ground, and darkens and smooths everything.
@@ -1628,6 +1776,33 @@ LitOut LitPS(LitVSOut i)
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
         roughness = 0.3;
+    } else if (i.mat == MAT_NEON) {
+        // A neon tube (redline/Neon.h): the gas glows through the glass. Off, clear glass
+        // (neon, argon) shows clear and a phosphor coat shows its chalky white; the
+        // blockout paint on the jumps between letters is black, with a few pinholes.
+        float code = i.uv.x;
+        bool paintedRun = fmod(floor(code / 8.0), 2.0) > 0.5;
+        bool coated = code >= 16.0;
+        float widen = saturate(frac(i.uv.y) / 0.999);
+        float lvl = neonLevel(code, floor(i.uv.y), gTime) * saturate(drawParams.x) * widen;
+        float3 glow = max(i.rawColor, 0.0);
+        float peak = max(max(glow.r, glow.g), max(glow.b, 1e-3));
+        float facing = saturate(dot(N, V));
+        textured = false;
+        if (paintedRun) {
+            albedo = float3(0.018, 0.018, 0.02);
+            roughness = 0.5;
+            emissive = glow * lvl * 0.08;
+        } else {
+            albedo = coated ? lerp(float3(0.12, 0.12, 0.115), glow / peak * 0.25, 0.2) : float3(0.03, 0.03, 0.035);
+            roughness = 0.06;
+            mirror = coated ? 0.12 : 0.5;
+            // The glowing column fills a clear tube's middle (softer toward the glass
+            // edges); a phosphor coat glows more evenly. The brightest part of the core
+            // runs toward white, as the eye (and a camera) sees a bright neon tube.
+            float profile = coated ? 0.8 + 0.3 * facing : 0.4 + 0.9 * facing * facing;
+            emissive = (glow * profile + peak * 0.15 * pow(facing, 8.0)) * 4.0 * lvl;
+        }
     } else if (i.mat == MAT_WATER) {
         // The flat far water gives way to the moving wave patch round the camera
         // (troughs reach below the still level now the waves are real size).
@@ -1671,6 +1846,22 @@ LitOut LitPS(LitVSOut i)
         roughness = lerp(roughness, 0.7, foam);
         mirror *= 1.0 - foam;
         wet = 0.0;
+        // Seasons S12: the St. Patrick's green river. The parade Saturday morning
+        // a few boats churn vegetable dye into the main stem and it turns an
+        // opaque emerald, brightest that afternoon, swirled where the dye mixes,
+        // paling over the next day as the river carries it out to the lake.
+        if (gGreenRiver.x > 0.001) {
+            float2 sa = gGreenSeg.xy, sb = gGreenSeg.zw;
+            float2 sd = sb - sa;
+            float st = clamp(dot(P.xz - sa, sd) / max(dot(sd, sd), 1.0), 0.0, 1.0);
+            float sdist = length(P.xz - (sa + sd * st));
+            float swirl = valueNoise(P.xz * 0.06 + float2(gTime * 0.01, 0.0)) * 0.6 + valueNoise(P.xz * 0.25 - float2(gTime * 0.03, 0.0)) * 0.4;
+            float dye = gGreenRiver.x * (1.0 - smoothstep(gGreenRiver.y - 6.0, gGreenRiver.y + 4.0, sdist)) *
+                        smoothstep(0.0, 0.08, st) * smoothstep(0.0, 0.08, 1.0 - st) * (0.75 + 0.35 * swirl);
+            dye = clamp(dye, 0.0, 1.0);
+            albedo = lerp(albedo, lerp(float3(0.012, 0.19, 0.03), float3(0.035, 0.32, 0.06), swirl), dye);
+            mirror *= 1.0 - 0.45 * dye;
+        }
         textured = false;
     } else if (i.mat == MAT_ICE) {
         // Ice on the water (winter S5): as the OpenGL shader. Clear "black" ice
@@ -1788,6 +1979,15 @@ LitOut LitPS(LitVSOut i)
         // colour it summer green (yellower where it's dry).
         gA = lerp(float3(0.15, 0.17, 0.05), float3(0.07, 0.15, 0.035), lush) * clamp(gLum / 0.2, 0.45, 1.7);
         gA *= 0.8 + 0.4 * valueNoise(P.xz * 0.011);
+        // Winter S7: the season. Kaskaw's lawns and meadows go dormant after the
+        // hard freezes (straw and buff, a little faded green in the low damp
+        // spots) and green up again in April (gSeason.x: 0 dormant .. 1 lush).
+        {
+            float green = clamp(gSeason.x + (valueNoise(P.xz * 0.05) - 0.5) * 0.3 * (1.0 - gSeason.x) * gSeason.x * 4.0, 0.0, 1.0);
+            float3 straw = lerp(float3(0.21, 0.17, 0.10), float3(0.15, 0.14, 0.08), lush * 0.6 + valueNoise(P.xz * 0.3) * 0.4) *
+                         clamp(gLum / 0.2, 0.5, 1.6);
+            gA = lerp(straw, gA, smoothstep(0.0, 1.0, green));
+        }
         // The forest floor: brown leaf litter with green moss in the damp,
         // patchy at the wood's edge.
         float fw = floorW * smoothstep(0.2, 0.6, floorW + (valueNoise(P.xz * 0.09) - 0.5) * 0.7);
@@ -1830,6 +2030,25 @@ LitOut LitPS(LitVSOut i)
         roughness = clamp(arm.g, 0.3, 1.0);
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, guv, tn);
+        // Spring S9: mud season. Over ground still frozen below, the thawed top
+        // holds every drop: the sward goes dark and sodden, worn and low spots
+        // turn to brown mud, glossy where it's wettest, water standing in the
+        // hollows and ruts (gSeason.w: 0 firm .. 1 a quagmire).
+        if (gSeason.w > 0.001) {
+            float mudN = valueNoise(P.xz * 0.07) * 0.55 + valueNoise(P.xz * 0.6) * 0.3 + valueNoise(P.xz * 3.1) * 0.15;
+            float soft = wG * (1.0 - 0.6 * fw) * gSeason.w;
+            float bare = smoothstep(0.62 - 0.22 * gSeason.w, 0.7 - 0.2 * gSeason.w, mudN) * soft;
+            float3 mudA = lerp(float3(0.075, 0.058, 0.04), float3(0.045, 0.036, 0.026), smoothstep(0.6, 0.9, mudN)) *
+                        (0.85 + 0.3 * valueNoise(P.xz * 7.0));
+            albedo *= 1.0 - 0.28 * soft;
+            albedo = lerp(albedo, mudA, bare);
+            roughness = lerp(roughness, lerp(0.45, 0.14, gSeason.w), bare);
+            float pool = smoothstep(0.8 - 0.1 * gSeason.w, 0.84 - 0.1 * gSeason.w, mudN) * soft * smoothstep(0.85, 0.95, N.y);
+            albedo = lerp(albedo, mudA * 0.45 + float3(0.02, 0.018, 0.012), pool);
+            mirror = max(mirror, pool * 0.75);
+            roughness = lerp(roughness, 0.03, pool);
+            N = normalize(lerp(N, float3(0, 1, 0), max(pool, bare * 0.4)));
+        }
         float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
         albedo = lerp(albedo, float3(0.86, 0.88, 0.92), snow);
         roughness = lerp(roughness, 0.5, snow);
@@ -1884,6 +2103,56 @@ LitOut LitPS(LitVSOut i)
         mirror = max(mirror, puddle * 0.9);
         roughness = lerp(roughness, 0.02, puddle);
         N = normalize(lerp(N, float3(0, 1, 0), puddle));
+        // Winter S7: frozen puddles: cloudy grey-white ice in the same low
+        // spots, cracked where it's been stepped and driven on, a white rim of
+        // air bubbles where it froze in from the edge.
+        if (gSeason.z > 0.001) {
+            // A puddle frozen over: clear, dark ice in its middle (the asphalt
+            // showing through), a white rim where the water drained from under
+            // the edge and left air, milky streaks of trapped bubbles, and a few
+            // thin cracks where it has been stepped on or driven over.
+            float hollow = valueNoise(P.xz * 0.22) * 0.7 + n * 0.3;
+            float fz = smoothstep(0.58, 0.62, hollow + gSeason.z * 0.04) * gSeason.z;
+            float inner = smoothstep(0.6, 0.68, hollow); // 0 at the edge .. 1 the middle
+            float2 qw = P.xz + float2(valueNoise(P.xz * 1.3), valueNoise(P.xz * 1.3 + 5.2)) * 0.5;
+            float cr = (1.0 - smoothstep(0.002, 0.009, iceCrack(qw, 0.45))) * smoothstep(0.5, 0.72, valueNoise(P.xz * 0.9 + 3.3));
+            float bubbles = smoothstep(0.55, 0.85, valueNoise(float2(P.x * 7.0, P.z * 2.5) + valueNoise(P.xz * 0.7) * 3.0)) * 0.45;
+            float white = clamp((1.0 - inner) * 0.85 + bubbles * (1.0 - 0.5 * inner) + cr * 0.8, 0.0, 1.0);
+            float3 clearIce = albedo * 0.5 + float3(0.015, 0.018, 0.022);
+            float3 iceA = lerp(clearIce, float3(0.70, 0.72, 0.75) * (0.88 + 0.12 * valueNoise(P.xz * 9.0)), white);
+            albedo = lerp(albedo, iceA, fz);
+            mirror = lerp(mirror, 0.2 * (1.0 - white), fz);
+            roughness = lerp(roughness, lerp(0.07, 0.6, white), fz);
+            N = normalize(lerp(N, float3(0, 1, 0), fz));
+        }
+        // Summer S10: a hot road's inferior mirage. A metre-thin layer of
+        // superheated air over sun-baked tarmac bends grazing sight lines back
+        // up, so the road far ahead "pools" with the sky and the cars on it, and
+        // the pools shiver and slide as the hot air boils (ripples of ~0.3-1 m,
+        // drifting a few metres a second). Only at grazing angles (under ~1.5
+        // degrees) and some tens of metres out, as in life.
+        if (gSummer.x > 0.01) {
+            float3 toEye = gCameraPos - P;
+            float far = length(toEye);
+            float sinA = toEye.y / max(far, 0.01);
+            float mir = gSummer.x * (1.0 - smoothstep(0.004, 0.022 + 0.012 * gSummer.x, sinA)) * smoothstep(20.0, 55.0, far);
+            float boil = valueNoise(float2(P.x * 0.12 + gTime * 0.9, P.z * 0.12 - gTime * 0.7)) * 0.6 +
+                         valueNoise(float2(P.x * 0.45 - gTime * 2.3, P.z * 0.45 + gTime * 1.9)) * 0.4;
+            mir *= smoothstep(0.25, 0.65, boil) * (0.7 + 0.3 * n);
+            float shiver = gSummer.y * mir;
+            float3 wob = float3(valueNoise(P.xz * 1.7 + float2(gTime * 3.1, 0.0)) - 0.5, 0.0, valueNoise(P.xz * 1.7 + float2(0.0, gTime * 2.7)) - 0.5);
+            mirror = max(mirror, mir * 0.85);
+            roughness = lerp(roughness, 0.03, mir);
+            N = normalize(lerp(N, float3(0, 1, 0), mir) + wob * 0.08 * shiver);
+        }
+        // Summer S10: soft tar. Tar-sealed cracks and patches shine and go
+        // black on a hot afternoon (bitumen softens from ~50 C surface heat).
+        if (gSummer.x > 0.3) {
+            float seam = 1.0 - smoothstep(0.0, 0.035, abs(valueNoise(P.xz * 0.5 + float2(13.1, 4.7)) - 0.5));
+            float tar = seam * smoothstep(0.3, 0.9, gSummer.x) * smoothstep(0.45, 0.7, valueNoise(P.xz * 0.13 + float2(2.2, 9.1)));
+            albedo = lerp(albedo, float3(0.025, 0.025, 0.027), tar * 0.8);
+            roughness = lerp(roughness, 0.25, tar);
+        }
     } else if (i.mat == MAT_RAIN) {
         albedo = i.uv.y > 5.0 ? float3(0.9, 0.92, 0.95) : float3(0.55, 0.58, 0.62); // snowflake or raindrop
         roughness = i.uv.y > 5.0 ? 0.9 : 0.2;
@@ -1899,6 +2168,11 @@ LitOut LitPS(LitVSOut i)
         }
     } else if (leaves) {
         roughness = grassDraw ? 0.85 : 0.55; // a meadow is matte
+        if (grassDraw && gSeason.x < 0.999) {
+            // Dormant meadow grass (winter S7): the blades bleach to straw.
+            float l = luminance(albedo);
+            albedo = lerp(float3(0.58, 0.48, 0.30) * l * 1.7, albedo, smoothstep(0.0, 1.0, gSeason.x));
+        }
         f0s = grassDraw ? 0.02 : 0.03;
     } else if (strands) {
         // Hair's sheen comes from the strand highlights below, not the sky.
@@ -1922,6 +2196,66 @@ LitOut LitPS(LitVSOut i)
         albedo *= 0.94 + 0.12 * valueNoise(i.uv * 60.0);
         roughness = textured ? roughness : 0.48 + pores * 0.1;
         f0s = 0.028;
+        // Summer S10: sweat. In muggy heat skin glistens: a thin film over the
+        // brow, cheeks and arms (patchy, beading on the pores), not a wet look.
+        if (gSummer.z > 0.01) {
+            float film = gSummer.z * smoothstep(0.3, 0.7, valueNoise(i.uv * 25.0)) * (0.7 + 0.6 * max(pores, 0.0));
+            roughness = lerp(roughness, 0.22, film);
+            albedo *= 1.0 - 0.04 * film;
+        }
+    } else if (i.mat == MAT_GEM) {
+        // A gemstone: see the GL shader for what uv and the colour mean.
+        gemBody = any(drawParams.rgb > 0.0) ? drawParams.rgb : i.albedo;
+        int optic = int(i.uv.x + 0.5);
+        gemIor = i.uv.y > 1.0 ? i.uv.y : 1.55;
+        gemNf = normalize(cross(ddx(P), ddy(P)));
+        if (dot(gemNf, V) < 0.0) gemNf = -gemNf;
+        float r0 = (gemIor - 1.0) / (gemIor + 1.0);
+        f0s = r0 * r0;
+        metal = 0.0;
+        textured = false;
+        gemClear = optic == 0 ? 1.0 : optic == 1 ? 0.55 : 0.0;
+        albedo = gemBody * (1.0 - gemClear * 0.92);
+        roughness = optic <= 1 ? 0.02 : 0.09;
+        mirror = optic <= 1 ? 1.0 : 0.7;
+        if (optic <= 1) N = gemNf;
+        float3 lp = (P - floor(P / 8.0) * 8.0) * 60.0;
+        if (optic == 2) {
+            albedo *= 0.8 + 0.4 * valueNoise3(lp * 0.7);
+        } else if (optic == 3) {
+            float cell = valueNoise3(lp * 1.3);
+            float hue = frac(cell * 3.0 + dot(V, N) * 1.7 + dot(V, float3(0.3, 0.5, 0.2)));
+            float3 spec = saturate(abs(frac(hue + float3(0.0, 0.333, 0.667)) * 6.0 - 3.0) - 1.0);
+            emissive += spec * smoothstep(0.55, 0.8, valueNoise3(lp * 2.1 + 5.0)) * 0.6;
+            roughness = 0.06;
+        } else if (optic == 4 || optic == 5) {
+            float3 H0 = normalize(L + V);
+            float3 t1 = normalize(cross(N, float3(0.0, 1.0, 0.001)));
+            float3 t2 = cross(N, t1);
+            float3 h = H0 - N * dot(H0, N);
+            float rays = exp(-abs(dot(h, t1)) * 40.0);
+            if (optic == 4)
+                rays += exp(-abs(dot(h, t1 * 0.5 + t2 * 0.866)) * 40.0) + exp(-abs(dot(h, t1 * 0.5 - t2 * 0.866)) * 40.0);
+            emissive += float3(0.95, 0.97, 1.0) * rays * 0.5 * smoothstep(0.0, 0.4, dot(N, H0));
+            albedo = gemBody * 0.7;
+        } else if (optic == 6) {
+            float rim = 1.0 - saturate(dot(N, V));
+            albedo = gemBody * (0.85 + 0.15 * valueNoise3(lp * 0.5));
+            emissive += lerp(float3(1.0, 0.8, 0.85), float3(0.75, 0.95, 0.85), valueNoise3(lp * 0.3)) * rim * rim * 0.12;
+            roughness = 0.2;
+            mirror = 0.4;
+        } else if (optic == 7) {
+            float b = sin(dot(P - floor(P / 8.0) * 8.0, float3(70.0, 23.0, 41.0)) + valueNoise3(lp * 0.25) * 9.0);
+            albedo = gemBody * lerp(0.45, 1.25, b * 0.5 + 0.5);
+        } else if (optic == 8) {
+            float g = step(0.93, gemHash3(floor(lp * 3.0)).x) * pow(saturate(dot(reflect(-V, N), L) * 0.5 + 0.5), 3.0);
+            emissive += float3(1.0, 0.85, 0.6) * g * 2.0;
+        } else if (optic == 9) {
+            float patch = valueNoise3(lp * 0.35);
+            float flash = pow(saturate(dot(N, V)), 4.0) * smoothstep(0.45, 0.7, patch);
+            emissive += lerp(float3(0.1, 0.4, 1.0), float3(1.0, 0.7, 0.15), step(0.6, patch)) * flash * 0.8;
+            albedo = gemBody * 0.5;
+        }
     } else if (i.mat == MAT_EYE) {
         // An eyeball, painted from where the pixel sits on it (uv: across and
         // up, in eyeball radii) under a wet, mirror-smooth cornea that
@@ -1955,6 +2289,18 @@ LitOut LitPS(LitVSOut i)
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        // Road grime (see the GL twin): uv.y where it collects, draw flags bits 13-15 how dirty.
+        float dirtLevel = (float)(((uint)(max(drawParams.w, 0.0) + 0.5) >> 13) & 7u) / 7.0;
+        if (dirtLevel > 0.0 && i.uv.y > 0.0) {
+            float n = valueNoise3(P * 5.0) * 0.6 + valueNoise3(P * 29.0) * 0.4; // dried splashes, blotchy
+            float dirt = smoothstep(0.25, 0.85, saturate(i.uv.y) * dirtLevel * (0.55 + 0.9 * n));
+            albedo = lerp(albedo, float3(0.2, 0.175, 0.14) * (0.8 + 0.4 * n), dirt * 0.9);
+            roughness = lerp(roughness, 0.82, dirt);
+            metal *= 1.0 - dirt;
+            mirror *= 1.0 - dirt;
+            flake *= 1.0 - dirt;
+        }
+        paintFlake = flake;
         textured = false;
     } else if (i.mat == MAT_BLOOD) {
         // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
@@ -1988,8 +2334,13 @@ LitOut LitPS(LitVSOut i)
             albedo = float3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = float3(1.0, 1.0, 1.0) * ((bits & 4u) ? 5.0 : 0.0);
-        } else {                   // indicator
+        } else if (i.uv.x < 3.5) { // indicator
             albedo = float3(0.8, 0.36, 0.02);
+        } else {                   // a dashboard display: black glass, lit while the ignition is on (flag 4096)
+            emissive = albedo * ((bits & 4096u) ? 2.2 : 0.0);
+            albedo = float3(0.006, 0.007, 0.008);
+            metal = 0.0;
+            roughness = 0.05;
         }
         textured = false;
     }
@@ -2006,9 +2357,20 @@ LitOut LitPS(LitVSOut i)
     // Winter (S1): slush and black ice on the roads, then snow on whatever faces
     // up outdoors (not people, glass, lights or water). Deeper snow buries more:
     // a dusting leaves the grass and dark ground showing in drifts, ~8 cm covers it.
+    float streetAcross = -1.0;
+    float ruts = (gWinter.x > 0.001 || gWinter.y > 0.001) ? tyreRuts(P, streetAcross) : 0.0;
+    bool street = streetAcross != -1.0 && !wall && normalize(i.nrm.xyz).y > 0.85 &&
+                  abs(P.y) < 0.3 && (i.mat == MAT_ASPHALT || i.mat == MAT_PLAIN);
+    if (!street) ruts = 0.0;
+    // Lane and crosswalk paint vanish under packed snow and grime (it shows again in the ruts, greyed).
+    if (street && i.mat == MAT_PLAIN) albedo = lerp(albedo, float3(0.1, 0.1, 0.1), clamp(gWinter.x + gWinter.y, 0.0, 1.0) * 0.8);
     if (i.mat == MAT_ASPHALT && !wall && (gWinter.y > 0.001 || gWinter.z > 0.001)) {
         float n = valueNoise(P.xz * 0.5);
         float sl = gWinter.y * smoothstep(0.2, 0.6, n * 0.6 + valueNoise(P.xz * 2.3) * 0.4 + gWinter.y * 0.3);
+        if (street) {
+            sl = gWinter.y * clamp((1.0 - ruts) * (0.75 + 0.5 * n), 0.0, 1.0);
+            wet = max(wet, ruts * max(gWinter.y, gWinter.x));
+        }
         albedo = lerp(albedo, float3(0.2, 0.18, 0.16), sl * 0.85); // grey-brown slush
         roughness = lerp(roughness, 0.18, sl);
         mirror = max(mirror, sl * 0.35);
@@ -2018,6 +2380,51 @@ LitOut LitPS(LitVSOut i)
         roughness = lerp(roughness, 0.04, ic);
         mirror = max(mirror, ic * 0.7);
         N = normalize(lerp(N, float3(0.0, 1.0, 0.0), ic));
+    }
+    // Seasons S11: fallen leaves. Each 15 cm cell may hold a leaf (a rotated
+    // oval with a midrib), two layers deep where it's thick; maple gold,
+    // orange and red, oak and linden brown, fading to brown and matting flat
+    // as they age and get rained on. Most on lawns and in the woods, drifted
+    // along pavements, thinner on roads (traffic and sweepers clear them).
+    // (lawns are judged by their flat geometry: the grass photo's bumps tilt N)
+    if (gAutumn.x > 0.01 && !wall && max(N.y, normalize(i.nrm.xyz).y) > 0.6 && !ownWet && !pane &&
+        (i.mat == MAT_TERRAIN || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE || (i.mat == MAT_FOLIAGE && normalize(i.nrm.xyz).y > 0.92)) &&
+        !any(indoorLight(i.rel) > 0.0)) {
+        // Lawns (flat foliage) hold them like open ground.
+        float onIt = (i.mat == MAT_TERRAIN || i.mat == MAT_FOLIAGE) ? 1.0 : i.mat == MAT_CONCRETE ? 0.6 : 0.3;
+        float drift = valueNoise(P.xz * 0.35 + float2(7.3, 1.9)) * 0.7 + valueNoise(P.xz * 1.6) * 0.3;
+        float density = clamp(gAutumn.x * onIt * (0.35 + 1.1 * drift), 0.0, 0.95);
+        float cover = 0.0;
+        float3 leafCol = float3(0.0, 0.0, 0.0);
+        for (int layer = 0; layer < 2; ++layer) {
+            float2 q = P.xz * 6.5 + float2(float(layer) * 0.47, float(layer) * 0.31);
+            float2 c = floor(q);
+            float h = hash12(c + float(layer) * 17.0);
+            if (h > density) continue;
+            float2 d = frac(q) - 0.5 - (float2(hash12(c + 3.1), hash12(c + 7.7)) - 0.5) * 0.35;
+            float a = hash12(c + 11.3) * 6.2832;
+            float2 r = float2(cos(a) * d.x + sin(a) * d.y, -sin(a) * d.x + cos(a) * d.y);
+            float size = 0.24 + 0.12 * hash12(c + 5.5);
+            float e = length(r * float2(1.0, 1.7)) / size;
+            float shape = 1.0 - smoothstep(0.85, 1.0, e + 0.12 * sin(atan2(r.y, r.x) * 5.0)); // lobed edge
+            if (shape <= 0.0) continue;
+            float k = hash12(c + 23.9);
+            float3 col = k < 0.35 ? float3(0.62, 0.42, 0.06) : k < 0.6 ? float3(0.66, 0.26, 0.04) : k < 0.75 ? float3(0.48, 0.07, 0.04)
+                     : float3(0.32, 0.2, 0.08);
+            col = lerp(float3(0.22, 0.14, 0.07), col, gAutumn.y * (0.6 + 0.4 * hash12(c + 2.2)));
+            col *= 1.0 - 0.35 * smoothstep(0.03, 0.0, abs(r.x)) * step(e, 0.8); // the midrib
+            col *= 0.85 + 0.3 * hash12(c + 9.4);
+            leafCol = lerp(leafCol, col, shape);
+            cover = max(cover, shape);
+        }
+        if (cover > 0.0) {
+            float wetLeaf = max(gAutumn.z, wet);
+            leafCol *= 1.0 - 0.35 * wetLeaf;
+            albedo = lerp(albedo, leafCol, cover);
+            roughness = lerp(roughness, lerp(0.75, 0.35, wetLeaf), cover);
+            mirror *= 1.0 - cover;
+            N = normalize(lerp(N, float3(0.0, 1.0, 0.0), 0.5 * cover));
+        }
     }
     bool snowable = i.noSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (i.mat == MAT_PLAIN || i.mat == MAT_FACADE || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE ||
@@ -2035,7 +2442,13 @@ LitOut LitPS(LitVSOut i)
         float n1 = valueNoise(P.xz * 0.9), n2 = valueNoise(P.xz * 0.11), n3 = valueNoise(P.xz * 4.3);
         float drift = n2 * 0.6 + n1 * 0.3 + n3 * 0.1;
         // Up the Ironbacks it stays white above the season's snow line.
-        float mtn = smoothstep(gWinter.w, gWinter.w + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0);
+        // Only the land itself and its plants: a tower's roof in the city isn't
+        // above any snow line (and the weather's own tiles bring the mountain towns theirs).
+        bool natural = i.mat == MAT_TERRAIN || i.mat == MAT_ROCK || i.mat == MAT_FOLIAGE || leaves;
+        // Below the Ironbacks' upper slopes (~350 m) the snow lying is the
+        // weather's own (thaws and bare spells show); above, the season's pack holds.
+        float mtnLine = max(gWinter.w, 350.0);
+        float mtn = natural ? smoothstep(mtnLine, mtnLine + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) : 0.0;
         float depth = max(gSnow.y, mtn * 0.3);
         float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * (i.mat == MAT_TERRAIN ? smoothstep(0.3, 0.65, N.y) : smoothstep(0.5, 0.85, N.y)); // 30 cm holds on slopes to ~45-50 deg
         bool road = i.mat == MAT_ASPHALT;
@@ -2045,11 +2458,22 @@ LitOut LitPS(LitVSOut i)
             float path = smoothstep(0.35, 0.6, valueNoise(P.xz * 0.35) * 0.7 + n3 * 0.3);
             cover *= lerp(0.08, 1.0, path);
         }
-        if (road) // what's left on the road after the plows and tyres: packed patches, bare ruts
+        float windrow = 0.0;
+        if (street) {
+            float rs = gWinter.x;
+            float packedSnow = rs * (1.0 - ruts * lerp(0.97, 0.7, rs * rs)) * (0.8 + 0.2 * n1);
+            if (streetAcross >= 0.0) {
+                float edge = min(streetAcross, gCityGrid.w - streetAcross);
+                windrow = smoothstep(1.2, 0.35, edge + 0.3 * (n1 - 0.5)) * smoothstep(0.01, 0.06, gSnow.y);
+            }
+            cover = min(cover, max(packedSnow, windrow));
+        } else if (road) // what's left on the road after the plows and tyres: packed patches, bare ruts
             cover = min(cover, gWinter.x * smoothstep(0.25, 0.75, n1 * 0.7 + n3 * 0.3 + gWinter.x * 0.5));
         float fresh = clamp(gSnow.z, 0.0, 1.0);
         float3 snowCol = lerp(float3(0.62, 0.63, 0.66), float3(0.88, 0.9, 0.94), fresh * 0.7 + 0.3) * (0.92 + 0.08 * n3);
         if (road) snowCol = lerp(float3(0.5, 0.49, 0.48), snowCol, 0.45); // packed and tyre-grey
+        if (street)
+            snowCol = lerp(lerp(float3(0.36, 0.33, 0.3), snowCol, 0.8 - 0.7 * ruts), lerp(snowCol, float3(0.62, 0.6, 0.57), 0.25), windrow);
         // Trees: snow sits on the tops of the boughs, the dark needles and
         // leaves show beneath (the trees' own snow-laden look comes with them).
         if (treeSnow >= 0.0) {
@@ -2057,8 +2481,12 @@ LitOut LitPS(LitVSOut i)
             // needles showing beneath and between; more of it the fuller they are.
             float clump = valueNoise(P.xz * 1.9 + float2(P.y * 1.3, -P.y * 0.7)) * 0.65 + n3 * 0.35;
             cover = smoothstep(clump - 0.08, clump + 0.08, treeSnow * 0.8) * smoothstep(0.15, 0.6, faceN.y) * smoothstep(0.0, 0.4, N.y);
-        } else if (leaves || i.mat == MAT_FOLIAGE) cover *= 0.55 * smoothstep(0.6, 0.9, N.y);
-        if (road) cover *= 0.85;
+        } else if (leaves || i.mat == MAT_FOLIAGE) {
+            // Bushes hold some on top; a lawn (a flat, level foliage sheet) is buried like the ground.
+            float lawn = smoothstep(0.97, 0.995, abs(faceN.y)) * (leaves ? 0.0 : 1.0);
+            cover *= lerp(0.55 * smoothstep(0.6, 0.9, N.y), 1.0, lawn);
+        }
+        if (road && !street) cover *= 0.85;
         // Fresh snow glitters: single ice crystals catch the light as you move.
         float glint = fresh * step(0.985, hash12(floor(P.xz * 180.0) + floor(dot(V, float3(13.1, 7.7, 3.3)) * 3.0)));
         albedo = lerp(albedo, snowCol, cover);
@@ -2069,6 +2497,23 @@ LitOut LitPS(LitVSOut i)
         N = normalize(lerp(N, float3(0.0, 1.0, 0.0), cover * 0.6));
         texAO = lerp(texAO, 1.0, cover * 0.5);
         wet *= 1.0 - cover;
+    }
+    // Winter S7: hoar frost after a clear, still, freezing night: a thin rime
+    // of crystals, the surface still showing through (see the GL twin).
+    if (snowable && gSeason.y > 0.01 && N.y > 0.3 && !any(indoorLight(i.rel) > 0.0)) {
+        bool plantish = i.mat == MAT_TERRAIN || leaves || i.mat == MAT_FOLIAGE;
+        float onIt = plantish ? 1.0 : i.mat == MAT_ASPHALT ? 0.35 : 0.75;
+        if (i.mat == MAT_PAINT) onIt = 0.0;
+        float fine = valueNoise(P.xz * 37.0);
+        float patchy = valueNoise(P.xz * 1.7) * 0.6 + valueNoise(P.xz * 6.0) * 0.4;
+        float fr = gSeason.y * onIt * smoothstep(0.3, 0.7, N.y) * smoothstep(0.55 - 0.45 * gSeason.y, 0.8 - 0.3 * gSeason.y, patchy) *
+                   (0.55 + 0.45 * fine);
+        float sparkle = step(0.988, hash12(floor(P.xz * 260.0) + floor(dot(V, float3(11.7, 5.3, 9.1)) * 4.0)));
+        float3 rime = float3(0.80, 0.84, 0.90) * (0.8 + 0.2 * fine);
+        albedo = lerp(albedo, max(albedo, rime), fr * (plantish ? 0.62 : 0.55));
+        roughness = lerp(roughness, lerp(0.6, 0.15, sparkle), fr);
+        f0s = lerp(f0s, 0.02 + 0.5 * sparkle, fr);
+        mirror *= 1.0 - fr;
     }
     // Winter S6: people out in falling snow wear a dusting of it on their
     // shoulders, hats and sleeves (stuck to the cloth, not the world, so it
@@ -2162,6 +2607,7 @@ LitOut LitPS(LitVSOut i)
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
         float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact;
+        gemSun = shadow;
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
         float3 H = normalize(L + V);
@@ -2189,6 +2635,16 @@ LitOut LitPS(LitVSOut i)
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         float3 spec = D_GGX(NdotH, min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
+        if (i.mat == MAT_PAINT && paintFlake > 0.0) {
+            // Metallic flake glints (see the GL twin).
+            float3 cell = floor(P * 1500.0);
+            float3 tilt = float3(hash12(cell.xy + cell.z * 0.37), hash12(cell.yz + 11.3), hash12(cell.zx + 5.1)) - 0.5;
+            float3 fn = normalize(N + tilt * 0.7);
+            float fade = saturate(1.0 - dist / 14.0);
+            float g = pow(saturate(dot(fn, H)), 900.0) * step(0.5, hash12(cell.xz * 1.7 + cell.y));
+            float3 fc = lerp(float3(1.0, 1.0, 1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02), 0.55);
+            spec += fc * (g * 0.7 * paintFlake * fade * saturate(NdotLraw));
+        }
         if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
@@ -2275,6 +2731,15 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= 1.0 - reflectWeight;
     }
 
+    // Gems: the light the stone sends back out of its body (fire and brilliance).
+    if (i.mat == MAT_GEM && gemClear > 0.0) {
+        float3 keyDir = indoors ? normalize(float3(0.15, 1.0, 0.1)) : L;
+        float3 lit = indoors ? roomLight * 1.4 : gSunColor * gSunIntensity * PI * 0.12 * gemSun + gSkyZenith * gAmbientIntensity * 0.6;
+        float3 fire = gemFire(gemNf, V, gemIor, keyDir, floor(gemNf * 23.0) + floor((P - floor(P / 64.0) * 64.0) * 7.0));
+        float3 tint = lerp(float3(1.0, 1.0, 1.0), gemBody / max(max(gemBody.r, max(gemBody.g, gemBody.b)), 0.02), 0.85);
+        color += fire * tint * lit * gemClear * 0.35 * (1.0 - fresnelSchlick3(f0, NdotV).r);
+    }
+
     bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;
     bool flame = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 512u) != 0u;
     if (pane && flame) {
@@ -2295,6 +2760,12 @@ LitOut LitPS(LitVSOut i)
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = saturate(abs(dot(N, V)));
         paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.7, nv);
+        if (drawParams.y > 0.5) {
+            // A wisp (breath, exhaust vapour): soft through, broken by drifting eddies.
+            float2 q = float2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + float2(gTime * 0.7, -gTime * 0.45);
+            float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
+            paneAlpha = saturate(drawParams.x) * nv * nv * clamp(0.3 + 1.3 * eddy, 0.0, 1.3);
+        }
         if (i.mat == MAT_RAIN && i.uv.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = min(saturate(drawParams.x * 4.5), 0.95) * (1.0 - smoothstep(0.3, 1.0, length(float2(i.uv.x, i.uv.y - 10.0))));
         else if (i.mat == MAT_RAIN) // a streak: soft across, fading at both ends
@@ -3178,6 +3649,232 @@ float4 RtaoPS(FullscreenOut i) : SV_Target
     float ao = pow(saturate(1.0 - occlusion / kRays), 1.3);
     ao = lerp(ao, 1.0, smoothstep(90.0, 140.0, viewDist));
     return float4(ao, ao, ao, 1.0);
+}
+)HLSL";
+
+// Virtual geometry G2: cluster culling on the graphics card, with two-pass
+// occlusion against a depth pyramid (Hi-Z). Compute shaders, after kCommon.
+//
+//   CullEarlyCS  one thread per cluster of one mesh: off screen? facing away?
+//                hidden in LAST frame's depth pyramid? Kept clusters become
+//                indirect draws (pass 1); the hidden ones are listed for a retest.
+//   HizFirstCS   this frame's depth (after pass 1) -> pyramid level 0 (half size)
+//   HizDownCS    level L-1 -> level L, down to 1x1
+//   CullLateCS   the listed clusters, against THIS frame's pyramid: the ones
+//                that do show after all (newly uncovered) are drawn (pass 2).
+//   CullClearCS  zeroes the counters at the start of a frame.
+//
+// The pyramid keeps the FARTHEST depth under each texel (reversed-Z: the
+// smallest value), so a cluster is hidden when its nearest point is farther
+// than everything drawn over its whole screen rectangle. Every depth pixel
+// belongs to exactly one texel of each level (sizes round up), so the test
+// never hides what shows. Pass 1 only guesses; pass 2 makes it exact: a
+// wrong guess costs a second draw, never a missing piece.
+constexpr const char* kCull = R"HLSL(
+struct ClusterGpu // redline::Cluster
+{
+    float3 center; float radius;
+    float3 coneAxis; float coneCutoff;
+    uint firstIndex; uint indexCount;
+};
+StructuredBuffer<ClusterGpu> gClusters : register(t20); // root SRV: this mesh's clusters
+RWByteAddressBuffer gArgs : register(u0);     // indirect draws, 5 uints each (D3D12_DRAW_INDEXED_ARGUMENTS)
+RWByteAddressBuffer gCounters : register(u1); // stats, then per mesh: pass 1 draws, pass 2 draws, retests
+RWByteAddressBuffer gRetest : register(u2);   // clusters hidden in pass 1, per mesh
+RWStructuredBuffer<float> gHiz : register(u3); // the depth pyramid, level after level
+cbuffer CullConstants : register(b2)
+{
+    uint4 gC[5];
+};
+
+// Counter slots (D3D12Renderer::kCullStatSlots = 16 first).
+static const uint STAT_TESTED = 0, STAT_OFFSCREEN = 1, STAT_BACKFACE = 2, STAT_RETEST = 3,
+                  STAT_EARLY = 4, STAT_LATE = 5, STAT_OCCLUDED = 6, STAT_TRIANGLES = 7;
+static const uint kStatSlots = 16;
+
+void bump(uint slot, uint by)
+{
+    uint ignored;
+    gCounters.InterlockedAdd(slot * 4u, by, ignored);
+}
+
+// Where level `level` of the pyramid starts in gHiz, and its size.
+void hizLevel(uint2 depthSize, uint level, out uint offset, out uint2 size)
+{
+    offset = 0u;
+    size = (depthSize + 1u) / 2u;
+    for (uint l = 0u; l < level; ++l) {
+        if (size.x == 1u && size.y == 1u)
+            break; // the top: 1x1 covers it all
+        offset += size.x * size.y;
+        size = (size + 1u) / 2u;
+    }
+}
+
+// Is a camera-relative box hidden in the pyramid, seen through viewProj?
+bool hiddenInPyramid(float3 lo, float3 hi, float4x4 viewProj, uint2 depthSize)
+{
+    float2 pmin = float2(1e30, 1e30), pmax = float2(-1e30, -1e30);
+    float nearest = 0.0;
+    [unroll] for (uint k = 0u; k < 8u; ++k) {
+        float3 p = float3((k & 1u) ? hi.x : lo.x, (k & 2u) ? hi.y : lo.y, (k & 4u) ? hi.z : lo.z);
+        float4 c = mul(viewProj, float4(p, 1.0));
+        if (c.w <= 1e-4)
+            return false; // reaches behind the camera: can't tell, so it shows
+        float3 n = c.xyz / c.w;
+        float2 px = float2(n.x * 0.5 + 0.5, 0.5 - n.y * 0.5) * float2(depthSize);
+        pmin = min(pmin, px);
+        pmax = max(pmax, px);
+        nearest = max(nearest, n.z); // reversed-Z: nearer = larger
+    }
+    if (nearest >= 1.0)
+        return false;
+    // One pixel of slack: the depth was drawn with temporal AA's sub-pixel jitter.
+    int2 a = int2(floor(pmin)) - 1, b = int2(floor(pmax)) + 1;
+    if (b.x < 0 || b.y < 0 || a.x >= int(depthSize.x) || a.y >= int(depthSize.y))
+        return false; // off screen (the frustum test decides those)
+    uint2 ua = uint2(max(a, int2(0, 0)));
+    uint2 ub = min(uint2(b), depthSize - 1u);
+    // The level where the rectangle spans at most 2x2 texels.
+    uint level = 0u;
+    [loop] while (level < 15u && (((ub.x >> (level + 1u)) - (ua.x >> (level + 1u))) > 1u ||
+                                  ((ub.y >> (level + 1u)) - (ua.y >> (level + 1u))) > 1u))
+        ++level;
+    uint offset;
+    uint2 size;
+    hizLevel(depthSize, level, offset, size);
+    uint2 t0 = min(ua >> (level + 1u), size - 1u);
+    uint2 t1 = min(ub >> (level + 1u), size - 1u);
+    float farthest = 1.0;
+    [unroll] for (uint y = 0u; y < 2u; ++y)
+        [unroll] for (uint x = 0u; x < 2u; ++x) {
+            uint2 t = min(t0 + uint2(x, y), t1);
+            farthest = min(farthest, gHiz[offset + t.y * size.x + t.x]);
+        }
+    return nearest < farthest;
+}
+
+struct PlacedCluster
+{
+    float3 center; // camera-relative
+    float radius;
+    ClusterGpu c;
+};
+
+PlacedCluster placeCluster(uint index)
+{
+    PlacedCluster p;
+    p.c = gClusters[index];
+    float4 r0 = asfloat(gC[0]), r1 = asfloat(gC[1]), r2 = asfloat(gC[2]);
+    p.center = float3(dot(r0.xyz, p.c.center), dot(r1.xyz, p.c.center), dot(r2.xyz, p.c.center)) + float3(r0.w, r1.w, r2.w);
+    p.radius = p.c.radius * asfloat(gC[4].w);
+    return p;
+}
+
+bool hidden(PlacedCluster p, float4x4 viewProj)
+{
+    uint2 depthSize = uint2(gC[4].z & 0xFFFFu, gC[4].z >> 16);
+    return hiddenInPyramid(p.center - p.radius, p.center + p.radius, viewProj, depthSize);
+}
+
+void emitDraw(PlacedCluster p, uint countSlot)
+{
+    uint slot;
+    gCounters.InterlockedAdd(countSlot * 4u, 1u, slot);
+    uint at = (gC[3].y + slot) * 20u;
+    gArgs.Store4(at, uint4(p.c.indexCount, 1u, p.c.firstIndex, 0u));
+    gArgs.Store(at + 16u, gC[3].w); // StartInstanceLocation: this copy's instance record
+    bump(STAT_TRIANGLES, p.c.indexCount / 3u);
+}
+
+[numthreads(64, 1, 1)]
+void CullEarlyCS(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= gC[3].x)
+        return;
+    PlacedCluster p = placeCluster(id.x);
+    bump(STAT_TESTED, 1u);
+    // Off screen: outside a side of the (unjittered) view, or behind the near plane.
+    float4x4 m = gViewProjNoJitter;
+    float4 planes[5] = {m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1], m[3] - m[2]};
+    [unroll] for (uint k = 0u; k < 5u; ++k) {
+        float4 pl = planes[k];
+        if (dot(pl.xyz, p.center) + pl.w < -p.radius * length(pl.xyz)) {
+            bump(STAT_OFFSCREEN, 1u);
+            return;
+        }
+    }
+    // Facing away: every triangle's back is to the camera (the camera is at 0).
+    if ((gC[4].x & 2u) != 0u && p.c.coneCutoff < 1.0) {
+        float4 r0 = asfloat(gC[0]), r1 = asfloat(gC[1]), r2 = asfloat(gC[2]);
+        float3 axis = float3(dot(r0.xyz, p.c.coneAxis), dot(r1.xyz, p.c.coneAxis), dot(r2.xyz, p.c.coneAxis));
+        axis /= max(length(axis), 1e-6);
+        if (dot(p.center, axis) >= p.c.coneCutoff * length(p.center) + p.radius) {
+            bump(STAT_BACKFACE, 1u);
+            return;
+        }
+    }
+    // Hidden last frame: try again after pass 1 has drawn (CullLateCS).
+    if ((gC[4].x & 1u) != 0u && hidden(p, gPrevViewProj)) {
+        uint slot;
+        gCounters.InterlockedAdd((kStatSlots + 2u * gC[4].y + gC[3].z) * 4u, 1u, slot);
+        gRetest.Store((gC[3].y + slot) * 4u, id.x);
+        bump(STAT_RETEST, 1u);
+        return;
+    }
+    emitDraw(p, kStatSlots + gC[3].z);
+    bump(STAT_EARLY, 1u);
+}
+
+[numthreads(64, 1, 1)]
+void CullLateCS(uint3 id : SV_DispatchThreadID)
+{
+    uint count = gCounters.Load((kStatSlots + 2u * gC[4].y + gC[3].z) * 4u);
+    if (id.x >= count)
+        return;
+    PlacedCluster p = placeCluster(gRetest.Load((gC[3].y + id.x) * 4u));
+    if (hidden(p, gViewProjNoJitter)) {
+        bump(STAT_OCCLUDED, 1u);
+        return;
+    }
+    emitDraw(p, kStatSlots + gC[4].y + gC[3].z);
+    bump(STAT_LATE, 1u);
+}
+
+// gC[0] = (source width, height, source offset (levels after the first), destination offset)
+[numthreads(8, 8, 1)]
+void HizFirstCS(uint3 id : SV_DispatchThreadID)
+{
+    uint2 src = gC[0].xy;
+    uint2 dst = (src + 1u) / 2u;
+    if (id.x >= dst.x || id.y >= dst.y)
+        return;
+    uint2 a = id.xy * 2u, b = min(a + 1u, src - 1u);
+    float d = min(min(tSrc1.Load(int3(a, 0)).r, tSrc1.Load(int3(b.x, a.y, 0)).r),
+                  min(tSrc1.Load(int3(a.x, b.y, 0)).r, tSrc1.Load(int3(b, 0)).r));
+    gHiz[gC[0].w + id.y * dst.x + id.x] = d;
+}
+
+[numthreads(8, 8, 1)]
+void HizDownCS(uint3 id : SV_DispatchThreadID)
+{
+    uint2 src = gC[0].xy;
+    uint2 dst = (src + 1u) / 2u;
+    if (id.x >= dst.x || id.y >= dst.y)
+        return;
+    uint2 a = id.xy * 2u, b = min(a + 1u, src - 1u);
+    uint s = gC[0].z;
+    float d = min(min(gHiz[s + a.y * src.x + a.x], gHiz[s + a.y * src.x + b.x]),
+                  min(gHiz[s + b.y * src.x + a.x], gHiz[s + b.y * src.x + b.x]));
+    gHiz[gC[0].w + id.y * dst.x + id.x] = d;
+}
+
+// gC[0].x = how many counters
+[numthreads(64, 1, 1)]
+void CullClearCS(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x < gC[0].x)
+        gCounters.Store(id.x * 4u, 0u);
 }
 )HLSL";
 

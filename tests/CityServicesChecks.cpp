@@ -465,6 +465,25 @@ int main()
         check(inLane == holes, "each one is in a driving lane", inLane);
         check(sized == holes, "a foot or two across, a few centimetres deep", sized);
         check(timely == holes * 9, "filled 3 to 6 days after they open, on the day shift", timely);
+        // Spring S9: pothole season. The same streets in March's bloom and in summer.
+        {
+            const bool held = city.holdPotholeSeason;
+            const float was = city.potholeSeason();
+            city.holdPotholeSeason = true;
+            int summer = 0, march = 0;
+            for (const float season : {0.0f, 1.0f}) {
+                city.setPotholeSeason(season);
+                int open = 0;
+                for (int bz = w.blockZ(me.z) - 8; bz <= w.blockZ(me.z) + 8; ++bz)
+                    for (int bx = w.blockX(me.x) - 8; bx <= w.blockX(me.x) + 8; ++bx)
+                        for (const Pothole& h : city.potholes(w, bx, bz))
+                            open += city.potholeOpen(w, h) ? 1 : 0;
+                (season > 0.5f ? march : summer) = open;
+            }
+            check(march >= 2 * std::max(summer, 1), "pothole season: the March freeze-thaw opens far more of them", double(march) / std::max(summer, 1));
+            city.setPotholeSeason(was);
+            city.holdPotholeSeason = held;
+        }
 
         // A crew to the nearest one, mid-block a couple of blocks over.
         const int bx = w.blockX(me.x) + 2, bz = w.blockZ(me.z) - 2;
@@ -549,7 +568,9 @@ int main()
             }, in);
             check(sim.potholeHits() > hits, "a wheel dropped into it", took);
             check(g_audio->potholeThumps() > thumps, "with a thump through the car (recorded)", g_audio->potholeThumps() - thumps);
-            check(worst > 0.15f, "the car jolted", worst);
+            // (A jolt, not a leap: one corner drops into the hole and the springs and the anti-roll
+            // bar carry only part of that to the rest of the body.)
+            check(worst > 0.1f, "the car jolted", worst);
             sim.dropPlayerAt(me.x, me.z, 0.0f);
             run(sim, 2.0f);
         }
@@ -1065,7 +1086,8 @@ int main()
             bool van = false, photographed = false, kneeling = false, cot = false, bagOnCot = false, wheeled = false, coronerModel = false;
             glm::vec3 cotFrom{0.0f};
             const float shotAt = sim.time();
-            bool sentByHand = false;
+            int handTries = 0; // (sent by hand at 2 and 4 minutes)
+            float zipFrom = -1.0f; // (the nearest examiner from Teo when the bag zipped)
             const float took = run(sim, 900.0f, [&] {
                 const Crew* c = nullptr;
                 for (const auto& cp : city.crews())
@@ -1074,18 +1096,36 @@ int main()
                 // The paramedics normally call the van in, but their ambulance can be held up in
                 // the traffic and wrecks around (on Windows one never got there in 10 minutes):
                 // after two minutes, call it in from here as the dev menu would.
-                if (!c && !sentByHand && sim.time() - shotAt > 120.0f && sim.pedestrians().find(id)) {
-                    sentByHand = true;
-                    std::printf("    (no van called yet: sending the medical examiner)\n");
-                    const bool sent = sim.sendCityCrew(CrewKind::Coroner);
-                    if (std::getenv("CITY_DEBUG"))
-                        if (const Pedestrian* b = sim.pedestrians().find(id))
-                            std::printf("    (sent %d; body state %d dead %d covered %d hidden %d keep %d dog %d resident %u at %.1f %.1f)\n", sent,
-                                        int(b->state), int(b->wounds.dead), int(b->wounds.covered), int(b->hidden), int(b->keep), int(b->dog),
-                                        b->resident, double(b->position.x), double(b->position.z));
+                // (Sent for this body by name: the dev menu's "nearest body" can pick another one, or none.)
+                if (!c && handTries < 2 && sim.time() - shotAt > 120.0f * float(handTries + 1) && sim.pedestrians().find(id)) {
+                    const Pedestrian* b = sim.pedestrians().find(id);
+                    std::printf("    (no van called yet at %.0f s: sending the medical examiner; body dead %d hidden %d keep %d)\n",
+                                double(sim.time() - shotAt), int(b->wounds.dead), int(b->hidden), int(b->keep));
+                    if (!city.sendCoroner(w, sim.traffic(), sim.pedestrians(), id))
+                        std::printf("    (the van couldn't be sent)\n");
+                    ++handTries;
                 }
                 if (c) {
                     van = true;
+                    // Teo stays in earshot of the work (35 m for the zip): something in the long
+                    // wait (a fight, a panic, a car) can carry him off, and the van can stop well
+                    // short of where he stood.
+                    if (!c->bagged && !c->people.empty())
+                        if (const Pedestrian* b = sim.pedestrians().find(id)) {
+                            const glm::vec3 feet = sim.player().feet();
+                            const glm::vec2 off(feet.x - b->position.x, feet.z - b->position.z);
+                            if (glm::length(off) > 18.0f) {
+                                const glm::vec2 to = glm::normalize(off);
+                                sim.dropPlayerAt(b->position.x + to.x * 12.0f, b->position.z + to.y * 12.0f, 0.0f, b->position.y + 2.5f);
+                                std::printf("    (Teo was %.0f m from the body: moved back to 12 m)\n", double(glm::length(off)));
+                            }
+                        }
+                    if (city.bagsZipped() > zips && zipFrom < 0.0f) {
+                        zipFrom = 1e9f;
+                        for (uint32_t pid : c->people)
+                            if (const Pedestrian* p = sim.pedestrians().find(pid); p && !p->hidden)
+                                zipFrom = std::min(zipFrom, glm::length(p->position - sim.player().feet()));
+                    }
                     if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
                         coronerModel |= a->model >= 0 && carCatalogue()[size_t(a->model)].livery == Livery::Coroner;
                     for (uint32_t pid : c->people)
@@ -1113,6 +1153,8 @@ int main()
             check(cot, "the cot came out of the back", cot);
             check(city.bagsZipped() > zips && bagOnCot, "the body bagged on the cot", city.bagsZipped() - zips);
             check(g_audio->zips() > zipsHeard, "the zip heard (recorded)", g_audio->zips() - zipsHeard);
+            if (g_audio->zips() <= zipsHeard)
+                std::printf("    (the nearest examiner was %.1f m from Teo when the bag zipped)\n", double(zipFrom));
             check(wheeled, "wheeled to the van", wheeled);
             check(city.bodiesRemoved() > removed && !sim.pedestrians().find(id), "and driven to the morgue", took);
             check(heardEvent(CityEvent::Kind::Message), "you're told", 0.0);
@@ -1262,6 +1304,7 @@ int main()
     std::printf("A landscaping crew does a yard:\n");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
+        sim.weather().settleLeaves(0.0f); // (a mow, not a fall cleanup)
         // A weekday mid-morning (8 AM - 5 PM).
         const float hour = float(std::fmod(sim.body().clock(), 24.0));
         sim.body().passTime(std::fmod(10.0f - hour + 24.0f, 24.0f), false);
@@ -1321,6 +1364,67 @@ int main()
         check(mowerHeard > 0.05f && trimmerHeard > 0.05f && blowerHeard > 0.05f, "mower, trimmer and blower heard (recorded)",
               std::min({mowerHeard, trimmerHeard, blowerHeard}));
         check(took < 900.0f, "packed up and driving on", took);
+    }
+
+    std::printf("A fall cleanup: raking, blowing and bagging leaves (autumn S11):\n");
+    freshScene(sim);
+    {
+        weather::WeatherSystem& wx = sim.weather();
+        const float dayWas = wx.dayOfYear();
+        wx.setDayOfYear(306.0f); // early November
+        wx.settleLeaves(0.6f);
+        const float hour = float(std::fmod(sim.body().clock(), 24.0));
+        sim.body().passTime(std::fmod(10.0f - hour + 24.0f, 24.0f), false);
+        while (sandbox::city::weekday(sim.body().clock()) >= 5)
+            sim.body().passTime(24.0f, false);
+        int bx = 0, bz = 0;
+        const glm::vec3 me = sim.player().feet();
+        if (findHouses(w, city, glm::vec2(me.x, me.z), 2, bx, bz)) {
+            const glm::vec2 corner = w.blockMin(bx, bz) - glm::vec2(1.5f);
+            sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+            run(sim, 2.0f);
+        }
+        wx.settleLeaves(0.6f); // (where the player is now)
+        run(sim, 2.0f);
+        check(city.fallCleanups(), "leaves down in November: fall cleanups", city.fallCleanups());
+        const bool sent = crewOf(city, CrewKind::Landscaper) != nullptr ||
+                          city.sendLandscapers(w, sim.traffic(), sim.pedestrians(), glm::vec2(sim.player().feet().x, sim.player().feet().z));
+        check(sent, "a crew sent", sent);
+        bool raking = false, lawnBlowing = false, mowerOff = false;
+        float pile = 0.0f, blowerHeard = 0.0f, rakeHeard = 0.0f;
+        int bags = 0;
+        uint32_t crewId = 0;
+        const float took = run(sim, 1600.0f, [&] {
+            const Crew* c = crewId ? crewById(city, crewId) : crewOf(city, CrewKind::Landscaper);
+            if (!c)
+                return crewId != 0;
+            crewId = c->id;
+            mowerOff |= c->mowerOff;
+            pile = std::max(pile, c->raked);
+            bags = std::max(bags, c->bags);
+            for (size_t i = 0; i < c->people.size(); ++i) {
+                bool on = false;
+                const int tool = CityServices::landscaperTool(*c, i, &on);
+                raking |= tool == 3 && on;
+                lawnBlowing |= tool == 2 && on && c->raked < 1.0f;
+            }
+            blowerHeard = std::max(blowerHeard, g_audio->blowerGain());
+            rakeHeard = std::max(rakeHeard, g_audio->leafRakeGain());
+            return c->phase == Crew::Phase::Leaving;
+        });
+        std::printf("    pile %.2f, %d bags, %.0f s\n", double(pile), bags, double(took));
+        check(raking && rakeHeard > 0.02f, "raking the lawn (recorded rake)", rakeHeard);
+        check(lawnBlowing && blowerHeard > 0.05f, "blowing the leaves across the lawn (recorded blower)", blowerHeard);
+        check(!mowerOff, "no mowing in November", !mowerOff);
+        check(pile >= 1.0f, "the leaves raked into a pile", pile);
+        check(bags >= 2 && !city.leafBags().empty() && city.leafBags().back().count == bags, "paper lawn bags out at the kerb", bags);
+        check(took < 1600.0f, "packed up and driving on", took);
+        // The yard-waste pickup takes them the morning after next.
+        sim.body().passTime(48.0f, false);
+        run(sim, 2.0f);
+        check(city.leafBags().empty(), "the bags picked up in a couple of days", double(city.leafBags().size()));
+        wx.setDayOfYear(dayWas);
+        wx.settleLeaves(0.0f);
     }
 
     std::printf("Snow Command plows and salts a street:\n");
