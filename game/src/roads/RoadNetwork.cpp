@@ -259,6 +259,7 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
     buildSystemInterchanges();
     buildRamps();
     buildIndex();
+    liftOverTrenches();
     for (const Route& r : m_routes)
         for (size_t i = 0; i < r.samples.size(); i += 3)
             if (r.samples[i].sunk || (i + 1 < r.samples.size() && r.samples[i + 1].sunk))
@@ -502,6 +503,46 @@ float RoadNetwork::carve(glm::vec2 p, float h) const
     }
     // Where two roads meet, the ground goes down to the lower one.
     return std::min(result, lowestCore);
+}
+
+void RoadNetwork::liftOverTrenches()
+{
+    // The ground as the roads will leave it (carve, applied to the island's 8 m
+    // height grid): beside a city trench it's dug out kTrenchCore past the walls,
+    // and where two roads meet it goes down to the lower one. A connector that
+    // runs out over ground like that (before it drops in to join, or over the
+    // road it crosses) is carried on a slab with barriers, not left on the air.
+    // (The grid's points round the pavement, a few metres either way.)
+    auto settled = [&](glm::vec2 q) {
+        float g = carve(q, groundAt(m_world, q));
+        for (const glm::vec2 d : {glm::vec2(4, 0), glm::vec2(-4, 0), glm::vec2(0, 4), glm::vec2(0, -4)})
+            g = std::min(g, carve(q + d, groundAt(m_world, q + d)));
+        return g;
+    };
+    int lifted = 0;
+    for (size_t ir = 0; ir < m_routes.size(); ++ir) {
+        Route& r = m_routes[ir];
+        if (r.joins < 0)
+            continue;
+        for (RouteSample& s : r.samples) {
+            if (s.sunk || s.raised)
+                continue;
+            const glm::vec2 side(-s.dir.y, s.dir.x);
+            float lowest = 1e9f;
+            for (float o : {-0.5f, 0.0f, 0.5f})
+                lowest = std::min(lowest, settled(s.p + side * (o * r.halfWidth)));
+            if (s.deck - lowest > 2.5f) {
+                s.raised = true;
+                s.carved = false;
+                if (s.form == RouteForm::AtGrade || s.form == RouteForm::Cut)
+                    s.form = RouteForm::Elevated;
+                s.groundLo = std::min(s.groundLo, lowest);
+                ++lifted;
+            }
+        }
+    }
+    if (lifted > 0)
+        std::printf("[roads] %d connector samples carried on slabs over low ground\n", lifted);
 }
 
 void RoadNetwork::buildIndex()

@@ -575,7 +575,7 @@ int main()
             }
             return std::pair{best, deck};
         };
-        int connectors = 0, loops = 0, flyovers = 0, offLevel = 0, clashes = 0, unposted = 0;
+        int connectors = 0, loops = 0, flyovers = 0, offLevel = 0, clashes = 0, unposted = 0, onAir = 0;
         float steepest = 0.0f, tightest = 1e9f, highest = -1e9f;
         const auto& routes = net.routes();
         for (const Route& r : routes) {
@@ -598,6 +598,13 @@ int main()
                 const RouteSample& q = r.samples[i];
                 steepest = std::max(steepest, std::abs(q.deck - r.samples[i - 1].deck) / std::max(q.s - r.samples[i - 1].s, 0.5f));
                 highest = std::max(highest, q.deck - q.ground);
+                // Never left on the air: where the ground (as the roads left it) is well below
+                // the pavement, it's on a slab with barriers (a trench dug beside it, a valley).
+                if (!q.raised && !q.sunk && q.deck - world.groundHeight(q.p) > 3.0f) {
+                    ++onAir;
+                    if (std::getenv("REDLINE_ROADS_STEPS"))
+                        std::printf("    on the air: %s s=%.0f deck %.1f ground %.1f\n", r.spec.name.c_str(), q.s, q.deck, world.groundHeight(q.p));
+                }
                 if (q.curvature > 1e-4f) {
                     tightest = std::min(tightest, 1.0f / q.curvature);
                     if (1.0f / q.curvature < 50.0f && std::getenv("REDLINE_ROADS_STEPS"))
@@ -636,6 +643,7 @@ int main()
         check(tightest >= 45.0f, "no connector curve much tighter than a 55 m loop (m)", tightest);
         check(unposted == 0, "a posted speed on every sharp connector curve (points)", unposted);
         check(clashes == 0, "no road crosses a connector at its own level (points)", clashes);
+        check(onAir == 0, "no connector pavement left hanging over dug-out ground without a deck (points)", onAir);
         // The ending route of each T stops short of the road it joins (the connectors carry on).
         int crossings = 0;
         for (const Interchange& ic : net.interchanges())

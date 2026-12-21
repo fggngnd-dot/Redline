@@ -263,6 +263,9 @@ private:
     // cross, directional T's where one ends on another), built as connector
     // ramps; routes ending on another are cut back to make room.
     void buildSystemInterchanges();
+    // A connector over ground the roads dig away (a city trench beside it, a lower road
+    // where they meet): carried on a slab with barriers, not left on the air.
+    void liftOverTrenches();
     struct LanePoint {
         int route;
         float s;      // where on it

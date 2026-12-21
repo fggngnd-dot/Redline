@@ -172,6 +172,10 @@ void segment(MeshBuilder& mb, const World& w, const Route& r, int self, const La
                 for (int c = 0; c < cols; ++c) {
                     const float o = cols == 1 ? 0.0f : -hw * 0.6f + 1.2f * hw * float(c) / float(cols - 1);
                     const glm::vec2 q = a.p + a.side * o;
+                    // Not down on the pavement of a road passing underneath (a trench's lanes).
+                    const RoadNetwork::Edge under = w.roads().nearestEdge(q, self);
+                    if (under.distance < 0.5f && under.deck < a.deck - 3.0f)
+                        continue;
                     const float h = far ? 1.4f : 0.9f;
                     mb.box({q.x - h, foot, q.y - h}, {q.x + h, top, q.y + h}, kConcrete, Material::Concrete);
                 }
