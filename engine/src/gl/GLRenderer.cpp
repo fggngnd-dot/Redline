@@ -558,6 +558,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                         const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    const DebugViewPause debugPause(*this);
     // Upscaling: everything up to tone mapping is drawn at the render size, then upscaled to the window.
     const glm::ivec2 displaySize = viewportSize;
     const float scale = std::clamp(renderScale, 0.5f, 1.0f);
@@ -761,6 +762,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         sh.bind();
         applyEnvironment(sh, env);
         sh.set("uViewProj", vp);
+        sh.set("uDebugView", 0); // probe faces keep real colours; the main pass sets it below
         sh.set("uViewProjNoJitter", m_taa.viewProj);
         sh.set("uPrevViewProj", m_taa.havePrev ? m_taa.prevViewProj : m_taa.viewProj);
         sh.set("uLightViewProj", lightViewProj);
@@ -952,6 +954,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 
     setupLit(*m_litShader, viewProj);
+    m_litShader->set("uDebugView", debugView);
     drawBatches(sceneBegin, glassBegin, *m_litShader);
     // See-through glass last, farthest first, blended over the scene.
     if (glassBegin < m_batches.size()) {

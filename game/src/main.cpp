@@ -670,6 +670,7 @@ struct Options {
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
+    bool pbrRange = false;             // --pbr-range: PBR range check debug view (Renderer::debugView 1)
     bool gpuCulling = true;            // --no-gpu-culling: clusters culled on the CPU even on Direct3D 12
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
@@ -1057,6 +1058,8 @@ Options parseOptions(int argc, char** argv)
             o.occlusion = false;
         } else if (!std::strcmp(argv[i], "--no-clusters")) {
             o.clusters = false;
+        } else if (!std::strcmp(argv[i], "--pbr-range")) {
+            o.pbrRange = true;
         } else if (!std::strcmp(argv[i], "--no-gpu-culling")) {
             o.gpuCulling = false;
         } else if (!std::strcmp(argv[i], "--neon-demo")) {
@@ -2598,6 +2601,7 @@ int run(int argc, char** argv)
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
+    renderer.debugView = opt.pbrRange ? 1 : 0;
     renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
     sandbox::CityOccluders cityOccluders;
@@ -3924,6 +3928,10 @@ int run(int argc, char** argv)
             dev.addToggle("DEBUG", "Shadows", "", [&] { return renderer.shadowsEnabled; }, [&](bool v) { renderer.shadowsEnabled = v; });
             dev.addToggle("DEBUG", "Ambient occlusion", "", [&] { return renderer.ambientOcclusion; }, [&](bool v) { renderer.ambientOcclusion = v; });
             dev.addToggle("DEBUG", "Ray-traced AO", "", [&] { return renderer.rayTracing; }, [&](bool v) { renderer.rayTracing = v; });
+            dev.addToggle("DEBUG", "PBR range check",
+                          "Paints surfaces by base colour: red too dark for any real surface, yellow only for tyres/coal/black paint, "
+                          "blue brighter than snow, magenta a metal too dark; the rest in grey.",
+                          [&] { return renderer.debugView == 1; }, [&](bool v) { renderer.debugView = v ? 1 : 0; });
             dev.addToggle("DEBUG", "Auto exposure", "The picture adapts to bright and dark scenes, like your eyes.",
                           [&] { return renderer.autoExposure; }, [&](bool v) { renderer.autoExposure = v; });
             dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });

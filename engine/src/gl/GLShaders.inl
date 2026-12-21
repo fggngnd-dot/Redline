@@ -12,6 +12,7 @@ uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundBounce;
 uniform float uExposure;
+uniform int uDebugView; // Renderer::debugView: 1 PBR range check (lit shader only)
 uniform vec4 uGradeCurve;      // filmic curve: contrast, shoulder, b, c (ColorGrade::curve)
 uniform vec4 uGradeBalance;    // rgb white balance, w saturation
 uniform vec4 uGradeShadows;    // rgb tint at black, w S-curve amount
@@ -138,6 +139,26 @@ vec3 skyScatter(float c)
     float pR = 0.0596831 * (1.0 + c * c);
     float pM = 0.0795775 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
     return tauR * pR + tauM * pM;
+}
+
+// PBR range check (Renderer::debugView 1, like Unity's albedo validator and
+// Unreal's "PBR material check"): paints each surface by whether its base
+// colour is something a real material can have. Linear albedo luminance:
+//   < 0.012 (sRGB 30)        red: darker than charcoal, no real surface
+//   0.012 .. 0.032 (30..50)  yellow: only fresh tyres, coal, black paint
+//   > 0.90 (sRGB 243)        blue: brighter than fresh snow
+//   metal darker than 0.49   magenta: no real metal reflects that little
+// anything else shows as its own luminance in grey, so painted, dirty and
+// weathered surfaces read at a glance (concrete ~0.25, asphalt ~0.05).
+vec3 pbrRangeColor(vec3 albedo, float metal)
+{
+    float y = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    if (metal > 0.5)
+        return max(max(albedo.r, albedo.g), albedo.b) < 0.491 ? vec3(1.0, 0.0, 1.0) : vec3(0.75, 0.75, 0.8) * y;
+    if (y < 0.0122) return vec3(1.0, 0.0, 0.0);
+    if (y < 0.0319) return vec3(1.0, 0.85, 0.0);
+    if (y > 0.896) return vec3(0.0, 0.35, 1.0);
+    return vec3(y, y, y);
 }
 
 vec3 skyColor(vec3 dir)
@@ -2772,6 +2793,11 @@ void main()
     float fog = dot(fog3, vec3(0.2126, 0.7152, 0.0722));
     color = mix(color, skyColor(-V) * 0.95, fog3);
 
+    // PBR range check: opaque surfaces become flat colours (no light or fog).
+    // Glass, water, lamps, signs, neon and the like keep their lit look; car
+    // paint (a clear coat over coloured paint) is checked as paint.
+    if (uDebugView == 1 && vMaterial != MAT_GLASS && vMaterial != MAT_EMISSIVE && vMaterial != MAT_WINDOW && vMaterial != MAT_CARGLASS && vMaterial != MAT_LAMP && vMaterial != MAT_SIGN && vMaterial != MAT_WATER && vMaterial != MAT_LIGHTSPRITE && vMaterial != MAT_RAIN && vMaterial != MAT_EYE && vMaterial != MAT_ICE && vMaterial != MAT_GEM && vMaterial != MAT_NEON)
+        color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
     fragAmbient = vec4(ambientPart * (1.0 - fog), 1.0);

@@ -463,6 +463,14 @@ public:
     // and faint ghost reflections of bright lights (the lens, not the eye).
     bool lensEffects = true;
 
+    // Debug views (dev menu DEBUG, --pbr-range). 1 = PBR range check: every
+    // surface painted by whether its base colour is physically plausible (red
+    // too dark, yellow only for man-made blacks, blue brighter than snow,
+    // magenta a metal too dark; the rest its own albedo in grey). While a view
+    // is on, auto exposure, bloom and lens effects pause so the colours read
+    // true; the settings come back when it is switched off.
+    int debugView = 0;
+
     // The scene probe (reflections, both renderers, while reflectionsEnabled):
     // a small cube of the world around the camera, six faces of kProbeSize
     // pixels, a few of them redrawn every frame, plus blurrier copies (mips)
@@ -655,6 +663,24 @@ public:
     const std::vector<IndexRange>& drawRanges() const { return m_ranges; }
 
 protected:
+    // While a debug view is on, pauses the post effects that would tint its
+    // flat colours (see debugView); the destructor puts them back.
+    struct DebugViewPause {
+        Renderer& r;
+        bool on, autoExposure, bloom, lens;
+        explicit DebugViewPause(Renderer& renderer)
+            : r(renderer), on(renderer.debugView != 0), autoExposure(renderer.autoExposure),
+              bloom(renderer.bloomEnabled), lens(renderer.lensEffects)
+        {
+            if (on) r.autoExposure = r.bloomEnabled = r.lensEffects = false;
+        }
+        ~DebugViewPause()
+        {
+            if (on) { r.autoExposure = autoExposure; r.bloomEnabled = bloom; r.lensEffects = lens; }
+        }
+        DebugViewPause(const DebugViewPause&) = delete;
+        DebugViewPause& operator=(const DebugViewPause&) = delete;
+    };
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
     // to screenshotPath as a .bmp and clears the path. Logs the result.
     void saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp);
