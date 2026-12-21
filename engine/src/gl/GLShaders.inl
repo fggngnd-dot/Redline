@@ -3223,6 +3223,46 @@ uniform sampler2D uBloom;
 uniform float uBloomStrength;
 uniform sampler2D uExposureTex; // 1x1, r = this frame's auto exposure
 uniform int uAutoExposure;
+// Local exposure (Renderer::localExposure): the 1/16 size log2 brightness
+// (r edge-aware base, g plain blur); uLocal = highlight contrast, shadow
+// contrast, blurred blend, detail strength; uLocalInfo = x on, y middle grey
+// (log2) when auto exposure is off, z dev heat map.
+uniform sampler2D uLocalLum;
+uniform vec4 uLocal;
+uniform vec4 uLocalInfo;
+// The base brightness here: the four nearest low-res texels, weighted by how
+// close their brightness is to this pixel's (a joint bilateral upsample), so
+// the base doesn't smear across a roofline into the sky.
+float localBase(vec2 uv, float here)
+{
+    vec2 size = vec2(textureSize(uLocalLum, 0));
+    vec2 p = uv * size - 0.5;
+    vec2 f = fract(p);
+    ivec2 i0 = ivec2(floor(p));
+    float sum = 0.0, wsum = 0.0;
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x) {
+            ivec2 q = clamp(i0 + ivec2(x, y), ivec2(0), ivec2(size) - 1);
+            vec2 t = texelFetch(uLocalLum, q, 0).rg;
+            float b = mix(t.r, t.g, uLocal.z);
+            float wb = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
+            float d = b - here;
+            float w = wb * (exp(-d * d / (2.0 * 1.2 * 1.2)) + 0.02);
+            sum += b * w;
+            wsum += w;
+        }
+    return sum / max(wsum, 1e-5);
+}
+// How many stops to move this pixel: its base's distance from middle grey,
+// squeezed by the highlight or shadow contrast; the detail on top scaled.
+float localExposureStops(vec3 c, float mid)
+{
+    float here = log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
+    float base = localBase(vUv, here);
+    float e = base - mid;
+    float k = e > 0.0 ? uLocal.x : uLocal.y;
+    return clamp(e * (k - 1.0), -3.0, 3.0) + (here - base) * (uLocal.w - 1.0);
+}
 uniform int uLens;              // lens dirt, colour fringing, ghosts (Renderer::lensEffects)
 uniform vec2 uAspect;           // width / height, 1
 // Lens dirt and ghosts: see lensDirtAndGhosts (Direct3D 12).
@@ -3311,7 +3351,15 @@ void main()
                 c += lensDirtAndGhosts(uv, texture(uBloom, uv).rgb / 6.0);
         }
     }
+    float localStops = 0.0;
+    if (uLocalInfo.x > 0.0) {
+        float mid = uAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).g : uLocalInfo.y;
+        localStops = localExposureStops(c, mid);
+        c *= exp2(localStops);
+    }
     c *= uAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).r : uExposure;
+    if (uLocalInfo.z > 0.0) // dev view: blue = lifted, red = pulled down, grey = left alone
+        c = mix(vec3(0.18), localStops > 0.0 ? vec3(0.1, 0.35, 1.0) : vec3(1.0, 0.25, 0.1), min(abs(localStops), 1.0));
     vec2 d = vUv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35; // a gentle vignette, like a real lens
     c = toneMapAndGrade(c);
@@ -3456,6 +3504,57 @@ void main()
             sum += log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
         }
     fragColor = vec4(sum / 16.0, 0.0, 0.0, 1.0);
+}
+)GLSL";
+
+// Local exposure, 1: log2 brightness of 16 x 16 pixel blocks (16 bilinear
+// taps each: a geometric mean, so one lamp doesn't light the whole block).
+// Writes it to r and g: r becomes the edge-aware base, g the plain blur.
+// See LocalLumPS (Direct3D 12).
+constexpr const char* kLocalLumFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform vec2 uTexel; // one scene pixel in uv
+out vec4 fragColor;
+void main()
+{
+    float sum = 0.0;
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) {
+            vec3 c = texture(uScene, vUv + (vec2(x, y) * 4.0 - 6.0) * uTexel).rgb;
+            sum += log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
+        }
+    fragColor = vec4(vec2(sum / 16.0), 0.0, 1.0);
+}
+)GLSL";
+
+// Local exposure, 2 and 3: a separable blur along uStep, run across then
+// down. r: edge-aware (bilateral: a neighbour more than about a stop away
+// counts for little, so a bright sky doesn't bleed into the buildings in
+// front of it). g: a plain Gaussian, which keeps the base smooth where the
+// bilateral blur would ring. See LocalBlurPS (Direct3D 12).
+constexpr const char* kLocalBlurFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uStep; // one texel of the source along the blur, in uv
+out vec4 fragColor;
+void main()
+{
+    vec2 c = texture(uSource, vUv).rg;
+    float sumR = c.r, wR = 1.0, sumG = c.g, wG = 1.0;
+    for (int k = 1; k <= 7; ++k) {
+        float g = exp(-float(k * k) / (2.0 * 3.2 * 3.2));
+        for (int s = -1; s <= 1; s += 2) {
+            vec2 n = texture(uSource, vUv + uStep * float(k * s)).rg;
+            float d = n.r - c.r;
+            float wb = g * exp(-d * d / (2.0 * 0.9 * 0.9));
+            sumR += n.r * wb;
+            wR += wb;
+            sumG += n.g * g;
+            wG += g;
+        }
+    }
+    fragColor = vec4(sumR / wR, sumG / wG, 0.0, 1.0);
 }
 )GLSL";
 

@@ -722,6 +722,8 @@ struct Options {
     int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
+    int localExposure = -1;            // --local-exposure N (0 off .. 3 strong; -1 = the setting)
+    bool showLocalExposure = false;    // --show-local-exposure: heat map of what local exposure lifts (blue) and pulls down (red)
     bool rayTracing = false;           // --ray-tracing (ray-traced AO, Direct3D 12 + DXR only)
     float grimeStrength = 1.0f;        // --grime S
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
@@ -1079,6 +1081,10 @@ Options parseOptions(int argc, char** argv)
             o.policeLights = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 3.0f);
         } else if (!std::strcmp(argv[i], "--reflection-strength") && i + 1 < argc) {
             o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
+        } else if (!std::strcmp(argv[i], "--local-exposure") && i + 1 < argc) {
+            o.localExposure = std::clamp(std::atoi(argv[++i]), 0, 3);
+        } else if (!std::strcmp(argv[i], "--show-local-exposure")) {
+            o.showLocalExposure = true;
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
         } else if (!std::strcmp(argv[i], "--crash-test") && i + 1 < argc) {
@@ -2990,6 +2996,8 @@ int run(int argc, char** argv)
         renderer.ambientOcclusion = settings.ambientOcclusion;
         renderer.rayTracing = opt.rayTracing || settings.rayTracing;
         renderer.reflectionsEnabled = settings.reflections;
+        renderer.setLocalExposureLevel(opt.localExposure >= 0 ? opt.localExposure : settings.localExposure);
+        renderer.showLocalExposure = opt.showLocalExposure;
         renderer.reflectionStrength = opt.reflectionStrength >= 0.0f ? opt.reflectionStrength : settings.reflectionStrength;
         renderer.bloomEnabled = settings.bloom;
         renderer.antiAliasing = settings.antiAliasing;
@@ -3919,6 +3927,8 @@ int run(int argc, char** argv)
             dev.addToggle("DEBUG", "Auto exposure", "The picture adapts to bright and dark scenes, like your eyes.",
                           [&] { return renderer.autoExposure; }, [&](bool v) { renderer.autoExposure = v; });
             dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });
+            dev.addToggle("DEBUG", "Local exposure", "", [&] { return renderer.localExposure; }, [&](bool v) { renderer.localExposure = v; });
+            dev.addToggle("DEBUG", "Local exposure heat map", "", [&] { return renderer.showLocalExposure; }, [&](bool v) { renderer.showLocalExposure = v; });
             dev.addToggle("DEBUG", "Scene probe", "Reflections show the streets and buildings around you (a small cube drawn around the camera). Off = only the sky.",
                           [&] { return renderer.sceneProbe; }, [&](bool v) { renderer.sceneProbe = v; });
             dev.addToggle("DEBUG", "Bloom", "", [&] { return renderer.bloomEnabled; }, [&](bool v) { renderer.bloomEnabled = v; });

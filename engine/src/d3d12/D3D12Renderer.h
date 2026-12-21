@@ -201,7 +201,8 @@ private:
     void transition(ID3D12GraphicsCommandList* cl, Texture& t, D3D12_RESOURCE_STATES to);
     // rows: 12 more floats (the draw constants' rotation rows), for passes that need them.
     void drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12PipelineState* pso, Texture& target, uint32_t table,
-                        uint32_t drawIndex = 0, const float* params = nullptr, const float* rows = nullptr);
+                        uint32_t drawIndex = 0, const float* params = nullptr, const float* rows = nullptr,
+                        const glm::vec3* origin = nullptr); // origin: gMeshOrigin, three more floats
 
     std::string m_deviceName;
     bool m_vsync = true;
@@ -229,7 +230,7 @@ private:
 
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
-        m_tonemapPso, m_fxaaPso, m_upscalePso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso,
+        m_tonemapPso, m_fxaaPso, m_upscalePso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_localLumPso, m_localBlurPso, m_taaPso,
         m_dofPso, m_motionBlurPso;
     ComPtr<ID3D12PipelineState> m_dlssMotionPso; // DLSS: full motion vectors (the sky too), pointing at last frame
     ComPtr<ID3D12PipelineState> m_stretchPso;    // DLSS's stand-in: a plain stretch (emulated or failed)
@@ -249,6 +250,7 @@ private:
     std::array<Texture, 2> m_taaImages; // temporal AA: this frame's result and last frame's (m_taa.history)
     glm::mat4 m_prevWorldViewProj{1.0f}; // last frame's, unjittered, world space (Direct3D style)
     Texture m_luminance;    // auto exposure: log2 brightness of 32x16 patches of the screen
+    Texture m_localLum[2];  // local exposure: log2 brightness at 1/16 size (r edge-aware, g plain blur)
     Texture m_exposure;     // auto exposure: 1x1, this frame's exposure (eased over time)
     float m_exposureClock = 0.0f; // Environment::time at the last exposure update
     Texture m_motion;       // screen motion since last frame (motion blur; later upscaling)

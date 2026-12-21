@@ -3337,6 +3337,73 @@ float4 ExposurePS(FullscreenOut i) : SV_Target
     return float4(base * exp2(ev), avg, 0.0, 1.0);
 }
 
+// Local exposure, 1: log2 brightness of 16 x 16 pixel blocks (16 bilinear
+// taps each: a geometric mean). Written to r and g: r becomes the
+// edge-aware base, g the plain blur. t0 = HDR scene. See the OpenGL
+// kLocalLumFragment.
+float4 LocalLumPS(FullscreenOut i) : SV_Target
+{
+    float w, h;
+    tSrc0.GetDimensions(w, h);
+    float2 texel = 1.0 / float2(w, h);
+    float sum = 0.0;
+    [unroll] for (int y = 0; y < 4; ++y)
+        [unroll] for (int x = 0; x < 4; ++x) {
+            float3 c = tSrc0.SampleLevel(sLinear, i.uv + (float2(x, y) * 4.0 - 6.0) * texel, 0).rgb;
+            sum += log2(clamp(luminance(c), 1e-4, 6.0e4));
+        }
+    return float4(sum / 16.0, sum / 16.0, 0.0, 1.0);
+}
+
+// Local exposure, 2 and 3: a separable blur along gDrawParams.xy (one texel
+// in uv), across then down. r edge-aware (bilateral: a neighbour more than
+// about a stop away counts for little), g a plain Gaussian. t0 = the last
+// step's image. See the OpenGL kLocalBlurFragment.
+float4 LocalBlurPS(FullscreenOut i) : SV_Target
+{
+    float2 c = tSrc0.SampleLevel(sLinear, i.uv, 0).rg;
+    float sumR = c.r, wR = 1.0, sumG = c.g, wG = 1.0;
+    [unroll] for (int k = 1; k <= 7; ++k) {
+        float g = exp(-float(k * k) / (2.0 * 3.2 * 3.2));
+        [unroll] for (int s = -1; s <= 1; s += 2) {
+            float2 n = tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy * float(k * s), 0).rg;
+            float d = n.r - c.r;
+            float wb = g * exp(-d * d / (2.0 * 0.9 * 0.9));
+            sumR += n.r * wb;
+            wR += wb;
+            sumG += n.g * g;
+            wG += g;
+        }
+    }
+    return float4(sumR / wR, sumG / wG, 0.0, 1.0);
+}
+
+// The local base brightness at uv: the four nearest low-res texels of tSrc3,
+// weighted by how close each is to this pixel's own brightness (a joint
+// bilateral upsample: no glow across a roofline). blend: 0 edge-aware .. 1 plain blur.
+float localBase(float2 uv, float here, float blend)
+{
+    float w, h;
+    tSrc3.GetDimensions(w, h);
+    float2 size = float2(w, h);
+    float2 p = uv * size - 0.5;
+    float2 f = frac(p);
+    int2 i0 = int2(floor(p));
+    float sum = 0.0, wsum = 0.0;
+    [unroll] for (int y = 0; y < 2; ++y)
+        [unroll] for (int x = 0; x < 2; ++x) {
+            int2 q = clamp(i0 + int2(x, y), int2(0, 0), int2(size) - 1);
+            float2 t = tSrc3.Load(int3(q, 0)).rg;
+            float b = lerp(t.r, t.g, blend);
+            float wb = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
+            float d = b - here;
+            float wt = wb * (exp(-d * d / (2.0 * 1.2 * 1.2)) + 0.02);
+            sum += b * wt;
+            wsum += wt;
+        }
+    return sum / max(wsum, 1e-5);
+}
+
 float4 TonemapPS(FullscreenOut i) : SV_Target
 {
     float4 fxA = gDrawParams, fxB = gMeshRot0, fxC = gMeshRot1;
@@ -3380,7 +3447,22 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
                 c += lensDirtAndGhosts(i.uv, bloom);
         }
     }
+    // Local exposure (Renderer::localExposure): gMeshRot2.y highlight contrast
+    // (0 = off), .z shadow contrast, .w middle grey (log2) without auto
+    // exposure; gMeshOrigin x blurred blend, y detail strength, z heat map.
+    float localStops = 0.0;
+    if (gMeshRot2.y > 0.0) {
+        float mid = gGradeHighlights.w > 0.0 ? tSrc2.Load(int3(0, 0, 0)).g : gMeshRot2.w;
+        float here = log2(clamp(luminance(c), 1e-4, 6.0e4));
+        float base = localBase(i.uv, here, gMeshOrigin.x);
+        float e = base - mid;
+        float k = e > 0.0 ? gMeshRot2.y : gMeshRot2.z;
+        localStops = clamp(e * (k - 1.0), -3.0, 3.0) + (here - base) * (gMeshOrigin.y - 1.0);
+        c *= exp2(localStops);
+    }
     c *= gGradeHighlights.w > 0.0 ? tSrc2.Load(int3(0, 0, 0)).r : gExposure;
+    if (gMeshOrigin.z > 0.0) // dev view: blue = lifted, red = pulled down, grey = left alone
+        c = lerp(float3(0.18, 0.18, 0.18), localStops > 0.0 ? float3(0.1, 0.35, 1.0) : float3(1.0, 0.25, 0.1), min(abs(localStops), 1.0));
     // A gentle vignette, like a real camera lens.
     float2 d = i.uv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35;

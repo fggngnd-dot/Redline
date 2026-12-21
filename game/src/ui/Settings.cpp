@@ -120,6 +120,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.volumetric_light", &s.volumetricLight);
     add("graphics.ray_tracing", &s.rayTracing);
     add("graphics.render_scale", &s.renderScale);
+    add("graphics.local_exposure", &s.localExposure);
     add("graphics.dlss", &s.dlss);
     add("graphics.frame_generation", &s.frameGeneration);
     add("graphics.reflex", &s.reflex);
@@ -217,6 +218,7 @@ void clampAll(GameSettings& s)
     s.shadows = std::clamp(s.shadows, 0, 4);
     s.worldDetail = std::clamp(s.worldDetail, 0, 3);
     s.renderScale = std::clamp(s.renderScale, 0, 3);
+    s.localExposure = std::clamp(s.localExposure, 0, 3);
     s.dlss = std::clamp(s.dlss, 0, 5);
     s.frameGeneration = std::clamp(s.frameGeneration, 0, 3);
     s.reflex = std::clamp(s.reflex, 0, 2);

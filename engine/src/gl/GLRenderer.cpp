@@ -168,6 +168,8 @@ GLRenderer::GLRenderer(Window& window)
     m_taaShader = makeShader(shaders::kPostVertex, shaders::kTaaFragment, "temporal AA");
     m_luminanceShader = makeShader(shaders::kPostVertex, shaders::kLuminanceFragment, "auto exposure");
     m_exposureShader = makeShader(shaders::kPostVertex, shaders::kExposureFragment, "auto exposure");
+    m_localLumShader = makeShader(shaders::kPostVertex, shaders::kLocalLumFragment, "local exposure");
+    m_localBlurShader = makeShader(shaders::kPostVertex, shaders::kLocalBlurFragment, "local exposure");
     m_dofShader = makeShader(shaders::kPostVertex, shaders::kDofFragment, "depth of field");
     m_motionBlurShader = makeShader(shaders::kPostVertex, shaders::kMotionBlurFragment, "motion blur");
     glGenVertexArrays(1, &m_emptyVao);
@@ -422,6 +424,8 @@ void GLRenderer::createTargets(glm::ivec2 size)
     target(m_cameraFx[0], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_cameraFx[1], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_exposure, GL_RG32F, GL_RG, GL_FLOAT, 1, 1);
+    for (Target& t : m_localLum)
+        target(t, GL_RG16F, GL_RG, GL_HALF_FLOAT, std::max((w + 15) / 16, 1), std::max((h + 15) / 16, 1));
     resetExposure = true;
     m_bloomCount = 0;
     for (int i = 0; i < kBloomLevels; ++i) {
@@ -460,6 +464,8 @@ void GLRenderer::releaseTargets()
     drop(m_cameraFx[0]);
     drop(m_cameraFx[1]);
     drop(m_exposure);
+    drop(m_localLum[0]);
+    drop(m_localLum[1]);
     for (Target& b : m_bloom)
         drop(b);
     m_bloomCount = 0;
@@ -1155,6 +1161,32 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         resetExposure = true;
     }
 
+    // Local exposure: the scene's brightness at 1/16 size, blurred across then
+    // down (edge-aware in r, plain in g); the tone mapping reads it.
+    const bool local = localExposure || showLocalExposure;
+    if (local) {
+        const Target& a = m_localLum[0];
+        const Target& b = m_localLum[1];
+        glBindFramebuffer(GL_FRAMEBUFFER, a.fbo);
+        glViewport(0, 0, a.width, a.height);
+        m_localLumShader->bind();
+        bindTexture(0, scene->texture);
+        m_localLumShader->set("uScene", 0);
+        m_localLumShader->set("uTexel", texel);
+        drawFullscreen();
+        m_localBlurShader->bind();
+        m_localBlurShader->set("uSource", 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, b.fbo);
+        bindTexture(0, a.texture);
+        m_localBlurShader->set("uStep", glm::vec2(1.0f / float(a.width), 0.0f));
+        drawFullscreen();
+        glBindFramebuffer(GL_FRAMEBUFFER, a.fbo);
+        bindTexture(0, b.texture);
+        m_localBlurShader->set("uStep", glm::vec2(0.0f, 1.0f / float(a.height)));
+        drawFullscreen();
+        glViewport(0, 0, viewportSize.x, viewportSize.y);
+    }
+
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     const bool fxaa = antiAliasing && !m_taa.active && !upscale; // TAA replaces FXAA (and upscaling wants TAA)
     glBindFramebuffer(GL_FRAMEBUFFER, (fxaa || upscale) ? m_ldr.fbo : 0);
@@ -1170,6 +1202,12 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     bindTexture(2, m_exposure.texture);
     m_tonemapShader->set("uExposureTex", 2);
     m_tonemapShader->set("uAutoExposure", autoExposure ? 1 : 0);
+    bindTexture(3, m_localLum[0].texture);
+    m_tonemapShader->set("uLocalLum", 3);
+    m_tonemapShader->set("uLocal", glm::vec4(localHighlightContrast, localShadowContrast, localBlurredBlend, localDetailStrength));
+    m_tonemapShader->set("uLocalInfo", glm::vec4(local ? 1.0f : 0.0f,
+                                                 std::log2(std::max(env.exposureKey, 1e-4f) / std::max(env.exposure * display.brightness, 1e-4f)),
+                                                 showLocalExposure ? 1.0f : 0.0f, 0.0f));
     m_tonemapShader->set("uLens", lensEffects ? 1 : 0);
     m_tonemapShader->set("uAspect", glm::vec2(float(viewportSize.x) / float(std::max(viewportSize.y, 1)), 1.0f));
     m_tonemapShader->set("uDisplay", glm::vec4(display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength));

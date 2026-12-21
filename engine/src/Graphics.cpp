@@ -86,6 +86,18 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     coarseReplaced.clear();
 }
 
+void Renderer::setLocalExposureLevel(int level)
+{
+    // Unreal suggests 0.6-1 for the contrasts and 0.4-0.6 for the blurred blend.
+    struct Level { float highlight, shadow, blend; };
+    static const Level kLevels[4] = {{1.0f, 1.0f, 0.4f}, {0.88f, 0.94f, 0.45f}, {0.8f, 0.88f, 0.4f}, {0.66f, 0.78f, 0.5f}};
+    const Level& l = kLevels[std::clamp(level, 0, 3)];
+    localExposure = level > 0;
+    localHighlightContrast = l.highlight;
+    localShadowContrast = l.shadow;
+    localBlurredBlend = l.blend;
+}
+
 void Renderer::matchMotion(size_t firstInstance)
 {
     constexpr float kReach = 4.0f; // 240 m/s at 60 fps: anything farther is a different copy (or a jump)

@@ -423,6 +423,24 @@ public:
     // A sudden change (teleport, new time of day, a cut): set true and the
     // next frame takes its exposure straight away instead of adapting.
     bool resetExposure = true;
+    // Local exposure (Unreal's bilateral local exposure): on top of the one
+    // exposure for the whole picture, each part of the screen gets its own.
+    // The scene's brightness is split into a smooth base (an edge-aware blur
+    // at 1/16 size, mixed with a plain wide blur by localBlurredBlend) and
+    // the detail on top; only the base's contrast is squeezed, around the
+    // global exposure's middle grey. Bright sky and lit signs come down, a
+    // dark alley or room comes up, but texture and highlights keep their
+    // punch. Contrast 1 = no change; lower = flatter (0.6-1 is sensible).
+    // Settings graphics.local_exposure picks a level (0 off .. 3 strong).
+    bool localExposure = true;
+    float localHighlightContrast = 0.8f;  // squeeze on parts brighter than middle grey
+    float localShadowContrast = 0.88f;    // ... and on parts darker than it
+    float localBlurredBlend = 0.4f;       // 0 = edge-aware base only, 1 = plain blur (fewer halos, more ringing)
+    float localDetailStrength = 1.0f;     // texture on top of the base (1 = as shot)
+    // The preset levels for Settings graphics.local_exposure (0 off, 1 subtle, 2 normal, 3 strong).
+    void setLocalExposureLevel(int level);
+    // Dev view: shows the base layer's local exposure as a heat map (blue = lifted, red = pulled down).
+    bool showLocalExposure = false;
     // Draw every copy of the same mesh (wheels, lamps, signs, props, parked
     // cars...) in one instanced draw call. Off = one call per copy (for
     // measuring the difference).
