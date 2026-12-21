@@ -998,13 +998,21 @@ void Vehicle::drive(const DriverInput& in, float dt)
     // burnout (throttle and brake together) keeps it off.
     {
         float spin = 0.0f;
-        if (forward > 0.0f && in.brake == 0.0f && std::abs(speed) > 2.0f && m_settings.tractionControl)
+        if (forward > 0.0f && in.brake == 0.0f && std::abs(speed) > 4.0f && m_settings.tractionControl)
             for (const JPH::Wheel* w : m_constraint->GetWheels()) {
                 const JPH::WheelWV* wv = static_cast<const JPH::WheelWV*>(w);
-                if (w->HasContact()) // (on the throttle, slip is wheelspin)
-                    spin = std::max(spin, wv->mLongitudinalSlip / std::max(m_peakLongSlip, 0.01f));
+                // (On the throttle, slip is wheelspin. Jolt's slip can be inf/NaN on a wheel that
+                // has barely turned: skip it then, or one bad sample would hold the cut for good.)
+                const float s = wv->mLongitudinalSlip / std::max(m_peakLongSlip, 0.01f);
+                if (w->HasContact() && std::isfinite(s))
+                    spin = std::max(spin, s);
             }
-        const float want = std::clamp(1.0f - (spin - 2.5f) * 0.25f, 0.35f, 1.0f);
+        // Pulling away (under ~15-20 km/h) it lets the wheels spin, as real systems do: a cut there
+        // leaves a car scrabbling out round an obstacle stuck against it.
+        const float fadeIn = std::clamp((std::abs(speed) - 4.0f) / 2.0f, 0.0f, 1.0f);
+        const float want = 1.0f - fadeIn * (1.0f - std::clamp(1.0f - (spin - 2.5f) * 0.25f, 0.35f, 1.0f));
+        if (!std::isfinite(m_tractionCut))
+            m_tractionCut = 1.0f;
         m_tractionCut += (want - m_tractionCut) * std::min(1.0f, (want < m_tractionCut ? 12.0f : 6.0f) * dt);
         forward *= m_tractionCut;
     }

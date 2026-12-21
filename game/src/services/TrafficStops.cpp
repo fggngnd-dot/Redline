@@ -698,7 +698,11 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
         const glm::vec3 beside = byCar ? player.feet - carFwd * 0.9f
                                        : player.feet + (awayLen > 0.01f ? away * (0.8f / awayLen) : glm::vec3(0.8f, 0.0f, 0.0f));
         walk(contact, beside, 2.4f, Pedestrian::Action::Cuff, true);
-        if (flatDistance(contact->position, player.feet) < 2.0f && speed < 2.0f)
+        // An open door or the car itself can keep him a step or two off the spot: after a few
+        // seconds of trying, close enough to reach round it will do.
+        st.cuffTrying += dt;
+        const float reach = 2.0f + 3.0f * std::clamp((st.cuffTrying - 6.0f) / 6.0f, 0.0f, 1.0f);
+        if (flatDistance(contact->position, player.feet) < reach && speed < 2.0f)
             st.cuffing += dt;
         else
             st.cuffing = std::max(0.0f, st.cuffing - dt);
