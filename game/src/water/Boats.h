@@ -119,6 +119,12 @@ struct BoatDesign {
     std::vector<Block> blocks;
     // Where the helmsman ends up standing when they let go of the wheel (hull frame, feet on the sole).
     glm::vec3 standAtHelm{0.0f, 0.0f, 0.0f};  // zero: worked out from helmSeat
+    // Ridden astride like a bike (jet skis, boats B2), hull frame: where the hips sit, the port grip and
+    // the port foot (starboard mirrors them). A zero saddle: the helmsman sits in a seat (helmSeat).
+    glm::vec3 saddle{0.0f, 0.0f, 0.0f};
+    glm::vec3 grip{0.0f, 0.0f, 0.0f};
+    glm::vec3 foot{0.0f, 0.0f, 0.0f};
+    bool standUp = false;                     // ridden on the feet, stood up in a tray (stand-up skis)
     // --- Ground tackle (boats B1) ---
     float anchorMass = 8.0f;                  // kg: a fluke (sand) anchor sized for the boat
     float rodeLength = 45.0f;                 // m of rode in the locker
@@ -138,6 +144,8 @@ enum class BoatModel : int {
     WaterTaxi,        // Shy Town water taxi
     OreDog,           // harbour tug
     Brannigan,        // fireboat Cornelius Brannigan
+    WaveRunaround3,   // touring jet ski (B2)
+    StandUp,          // stand-up jet ski (B2)
     Count
 };
 // A waterjet's push (N) and the jet's speed out of the nozzle (m/s), for the power going

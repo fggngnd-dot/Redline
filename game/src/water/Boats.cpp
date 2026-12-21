@@ -85,12 +85,79 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.appendageDrag = 0.001f;
             d.windageFront = 0.8f, d.windageSide = 1.6f, d.windageHeight = 0.9f, d.windageForward = 0.2f;
             d.helmSeat = {0.0f, 0.85f, -0.2f};
+            d.saddle = {0.0f, 1.0f, -0.12f};  // astride the driver's tier of the seat
+            d.grip = {0.36f, 1.06f, 0.3f};
+            d.foot = {0.36f, 0.47f, -0.25f};  // in the foot wells
             d.deckY = 0.45f;
             d.maxRpm = 7800.0f;
             d.topSpeed = 29.0f;
             d.hullColour = {0.94f, 0.94f, 0.94f};
             d.stripeColour = {0.25f, 0.8f, 0.15f};
             d.bottomColour = {0.1f, 0.1f, 0.11f};
+        }
+        {
+            // WaveRunaround 3 (Yamahaha): the big touring ski. Longer, heavier and wider than the
+            // Wave Weasel, 250 hp through a bigger pump, a deeper vee for chop: it rides through
+            // what the Weasel jumps over, and it won't spin on a dime.
+            BoatDesign& d = v[size_t(BoatModel::WaveRunaround3)];
+            d = v[size_t(BoatModel::WaveWeasel)];
+            d.name = "WaveRunaround 3";
+            d.maker = "Yamahaha";
+            d.style = "touring jet ski";
+            d.hull = hullOf(3.5f, 1.25f, 1.02f, 23.0f, 46.0f, 0.78f, 0.1f, 0.35f, 0.42f, 0.55f, 0.9f);
+            d.mass = 480.0f;
+            d.centreOfMass = {0.0f, 0.56f, -0.38f};
+            d.power = 186000.0f;
+            d.staticThrust = 7400.0f;
+            d.nozzleArea = 0.0105f;
+            d.nozzle = {0.0f, 0.33f, -1.82f};
+            d.propeller = {0.0f, -0.04f, -1.2f};
+            d.maxSteer = 0.30f;
+            d.riderBalance = 6.0f;
+            d.helmSeat = {0.0f, 0.88f, -0.22f};
+            d.saddle = {0.0f, 1.03f, -0.14f};
+            d.grip = {0.37f, 1.1f, 0.3f};
+            d.foot = {0.37f, 0.48f, -0.28f};
+            d.deckY = 0.46f;
+            d.topSpeed = 29.5f;
+            d.hullColour = {0.06f, 0.18f, 0.48f};
+            d.stripeColour = {0.92f, 0.92f, 0.94f};
+            d.bottomColour = {0.08f, 0.08f, 0.09f};
+        }
+        {
+            // Stand-Up (Kawasucky): the solo ski you ride on your feet, in a tray behind a
+            // handlepole hinged at the bow. Tiny, light and tippy: the rider balances it like a
+            // board, and it rolls over the moment they stop.
+            BoatDesign& d = v[size_t(BoatModel::StandUp)];
+            d = v[size_t(BoatModel::WaveWeasel)];
+            d.tuning.pressureQuadratic = 450.0f;
+            d.name = "Stand-Up";
+            d.maker = "Kawasucky";
+            d.style = "stand-up jet ski";
+            d.hull = hullOf(2.3f, 0.78f, 0.68f, 18.0f, 40.0f, 0.6f, 0.08f, 0.3f, 0.45f, 0.6f, 0.9f);
+            d.mass = 190.0f;
+            d.centreOfMass = {0.0f, 0.32f, -0.15f};
+            d.power = 119000.0f;
+            d.staticThrust = 5200.0f;
+            d.nozzleArea = 0.0072f;
+            d.nozzle = {0.0f, 0.24f, -1.2f};
+            d.propeller = {0.0f, -0.03f, -0.75f};
+            d.maxSteer = 0.32f;
+            d.riderBalance = 4.0f; // feet in the tray: less grip on her than knees on a seat
+            d.rollDamping = 0.5f;
+            d.windageFront = 0.6f, d.windageSide = 1.0f, d.windageHeight = 1.0f, d.windageForward = -0.3f;
+            d.helmSeat = {0.0f, 0.42f, -0.55f};
+            d.standAtHelm = {0.0f, 0.3f, -0.55f};
+            d.standUp = true;
+            d.saddle = {0.0f, 1.25f, -0.6f};  // stood in the tray, knees soft
+            d.grip = {0.3f, 1.0f, -0.05f};    // the pole's bars
+            d.foot = {0.12f, 0.3f, -0.6f};
+            d.deckY = 0.3f;
+            d.maxRpm = 8200.0f;
+            d.topSpeed = 27.0f; // 60 mph: 160 hp in 190 kg
+            d.hullColour = {0.35f, 0.75f, 0.12f};
+            d.stripeColour = {0.05f, 0.05f, 0.06f};
+            d.bottomColour = {0.08f, 0.08f, 0.09f};
         }
         {
             // Muskrat 14: a riveted aluminium jon boat with a 25 hp tiller outboard. Flat

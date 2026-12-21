@@ -749,7 +749,7 @@ void Simulation::putPlayerInBoat(water::Boat& boat)
     m_player->enterCar();
     m_playerBoat = &boat;
     m_boats->take(boat);
-    m_player->sitIn(m_boats->helmPosition(boat), boat.current.rotation);
+    placeBoatRider(boat);
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
     const water::BoatDesign& d = m_boats->design(boat);
@@ -1015,6 +1015,37 @@ void Simulation::standUpFromHelm()
     m_player->teleportMoving(at, std::atan2(fwd.x, fwd.z), boat.velocity + glm::cross(boat.angularVelocity, at - boat.current.position));
     m_deckBoatId = boat.id;
     redline::log::info("Up from the helm");
+}
+
+// At the helm of a boat: sat in its seat, or astride a jet ski like a bike: hips on the saddle, hands on the
+// bars as they turn with the nozzle, feet in the wells (or stood up in a stand-up's tray), the body leaning
+// with the rider's lean into a turn (BoatSystem eases it toward the gravity they feel).
+void Simulation::placeBoatRider(const water::Boat& boat)
+{
+    const water::BoatDesign& d = m_boats->design(boat);
+    if (d.saddle == glm::vec3(0.0f)) {
+        m_player->sitIn(m_boats->helmPosition(boat), boat.current.rotation);
+        return;
+    }
+    const glm::quat rot = boat.current.rotation;
+    const glm::vec3 pos = boat.current.position;
+    // The rider hangs off the inside: half the lean they want beyond the hull's own.
+    const glm::quat lean = glm::angleAxis(0.5f * boat.riderLean, glm::vec3(0.0f, 0.0f, 1.0f));
+    Player::BikeRide ride;
+    ride.rotation = rot * lean;
+    ride.upright = d.standUp ? 1.0f : 0.0f;
+    ride.crouch = d.standUp ? 0.35f : 0.3f + 0.25f * std::clamp(boat.controls.throttle, 0.0f, 1.0f);
+    ride.standing = 0.0f;
+    ride.hips = pos + rot * (lean * d.saddle);
+    const float bar = 1.6f * boat.steer; // the bars swing further than the nozzle does
+    const glm::quat turn = glm::angleAxis(-bar, glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::vec3 barPivot(0.0f, d.grip.y, d.grip.z);
+    auto grip = [&](float side) { return pos + rot * (barPivot + turn * (glm::vec3(side * d.grip.x, d.grip.y, d.grip.z) - barPivot)); };
+    ride.handL = grip(1.0f);
+    ride.handR = grip(-1.0f);
+    ride.footL = pos + rot * glm::vec3(d.foot.x, d.foot.y, d.foot.z + (d.standUp ? 0.18f : 0.0f));
+    ride.footR = pos + rot * glm::vec3(-d.foot.x, d.foot.y, d.foot.z - (d.standUp ? 0.18f : 0.0f));
+    m_player->rideBike(ride);
 }
 
 void Simulation::stepDeck()
@@ -2038,7 +2069,7 @@ void Simulation::step(const SimInput& rawInput)
     m_boats->afterPhysics(kStep);
     stepBikesAfter();
     if (m_playerBoat)
-        m_player->sitIn(m_boats->helmPosition(*m_playerBoat), m_playerBoat->current.rotation);
+        placeBoatRider(*m_playerBoat);
     stepDeck();
     m_boatPrompt.clear();
     if (water::Boat* deck = m_boats->byId(m_deckBoatId)) {

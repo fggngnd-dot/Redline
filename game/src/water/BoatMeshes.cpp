@@ -1004,7 +1004,9 @@ BoatMeshes boatMeshes(int model)
     const BoatDesign& d = boatCatalogue()[size_t(model)];
     Builder b(d, boatHull(model));
     switch (BoatModel(model)) {
-    case BoatModel::WaveWeasel: waveWeasel(b); break;
+    case BoatModel::WaveWeasel:
+    case BoatModel::WaveRunaround3:
+    case BoatModel::StandUp: waveWeasel(b); break;
     case BoatModel::Muskrat14: muskrat(b); break;
     case BoatModel::PaddleDuck: paddleDuck(b); break;
     case BoatModel::Largemouth20: largemouth(b); break;
