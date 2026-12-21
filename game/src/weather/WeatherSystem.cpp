@@ -1602,6 +1602,11 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
             // golf-ball size in most supercells, baseballs (70 mm) in the most severe.
             const float sevN = std::clamp((c.severity - 0.6f) / 0.4f, 0.0f, 1.0f);
             hail = (19.0f + 51.0f * sevN) * smooth(0.45f, 0.85f, main) * (1.0f - base) * rainStage * s;
+            // The wall cloud: under the updraft the base hangs lower (rain-cooled air
+            // drawn in from the core condenses sooner), a few hundred metres below the
+            // rest of the rain-free base. The clouds take their base from here.
+            const float wall = base * s * smooth(0.5f, 0.9f, c.severity);
+            w.cloudBase = std::min(w.cloudBase, glm::mix(w.cloudBase, std::max(0.55f * w.cloudBase, 250.0f), wall));
         } else if (c.kind == CellKind::Thunderstorm && c.severity > 0.7f) {
             // A strong ordinary storm: pea to marble hail in its core.
             hail = (6.0f + 45.0f * (c.severity - 0.7f)) * smooth(0.6f, 0.9f, std::exp(-(dist / (0.3f * r)) * (dist / (0.3f * r)))) * rainStage * s;

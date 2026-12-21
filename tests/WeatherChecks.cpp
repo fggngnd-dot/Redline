@@ -200,6 +200,12 @@ int main()
         const float core = rainAt(c.pos + (0.25f * d + 0.15f * left) * c.radius);
         check(base < 3.0f, "under the updraft: the rain-free base (mm/h)", base);
         check(core > 50.0f, "ahead and left: the heavy core (mm/h)", core);
+        {
+            const auto baseAt = [&](glm::vec2 p) { return w.at(glm::vec3(p.x, 0.0f, p.y)).cloudBase; };
+            const float wall = baseAt(over), flank = baseAt(over - d * (0.4f * c.radius));
+            std::printf("    cloud base under the updraft %.0f m, out on the rear flank %.0f m\n", wall, flank);
+            check(wall < flank - 150.0f && wall >= 250.0f, "the wall cloud hangs lower under the updraft (m)", wall);
+        }
         float hook = 0.0f;
         for (int a = 0; a < 36; ++a) {
             const float t = float(a) * 6.2832f / 36.0f;
