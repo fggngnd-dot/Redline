@@ -1,0 +1,77 @@
+# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+#
+# A rider in labour (the ambulance was going to take forty minutes, and
+# cost four thousand dollars). A countdown to the hospital, and the bumps
+# hurt. Make it and there's a tip and a thank-you; don't, and the baby is
+# born in the back seat (still five stars, plus the cleaning fee).
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_labour
+title ""My water just broke""
+kind job
+app "Lyfted"
+giver "Lyfted"
+blurb "A rider in labour and a hospital across town."
+requires done.out
+repeatable
+weight 0.3
+
+cast app "Lyfted" voice 3
+cast teo "Teo" voice 1
+cast fare random voice 6
+
+marker pickup random home from teo within 200 900 kerb
+marker spot near pickup 0 4
+marker dest random landmark type "Hospital" from pickup within 900 3600 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}. Destination: {dest}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it."
+say fare "Hi! Hi. Okay. So. My water broke. Like, ten minutes ago. {dest}. Please hurry."
+say teo "You didn't call an ambulance?"
+say fare "Do you know what an ambulance costs? Drive!"
+wait_talk
+timer route dest 1.1 "Get her to the hospital"
+objective "Get {fare} to {dest}"
+wait 20
+if gig.comfort < 60
+  say fare "Every pothole! You're hitting every single pothole!"
+  say teo "The city put them there, not me!"
+else
+  say fare "Okay. Breathing. Breathing. You're doing good. I'm doing good."
+end
+wait 15
+say fare "Contraction. Contraction. Talk to me about something. Anything."
+say teo "Uh. The ballgame. You catch the ballgame last night?"
+say fare "I hate baseball. Keep talking anyway."
+reach dest in_car 10 stop
+timer stop
+if timer.left > 0
+  drop fare any at dest_door
+  say fare "We made it. You made it. If it's a boy I'm not naming him after you, but thank you."
+  set gig.mood 2
+  set gig.cash_tip 40
+  wait_talk
+  pass
+end
+say fare "It's happening. It's happening right now!"
+say teo "Okay. Okay okay okay. Somebody! We need help out here!"
+wait_talk
+wait 4
+say fare "...Hi, baby. Hi."
+set gig.fee 150
+set gig.mood 1
+log "Lyfted: a baby was born in the back seat outside the hospital."
+drop fare any at dest_door
+wait_talk
+pass

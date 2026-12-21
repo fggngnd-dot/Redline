@@ -65,6 +65,13 @@ const char* placeShortName(PlaceId id)
     case PlaceId::MillAveTwoFlat: return "the Mill Ave flat";
     case PlaceId::LorranceBungalow: return "the Lorrance Ave bungalow";
     case PlaceId::PoliceHQ: return "the 1st District";
+    case PlaceId::PackersTavern: return "Packers Tavern";
+    case PlaceId::KessickYard: return "Kessick Yard";
+    case PlaceId::CheckPoint: return "Check Point";
+    case PlaceId::BogeyBay: return "Bogey Bay";
+    case PlaceId::SweetSpot: return "Sweet Spot";
+    case PlaceId::LeadFoot: return "Lead Foot";
+    case PlaceId::Grindhouse: return "the Grindhouse";
     default: return "here";
     }
 }
@@ -216,7 +223,7 @@ void PlaceSystem::updateStaff(Simulation& sim, PlaceState& p, float distance)
         for (size_t s = 0; s < p.design.staff.size(); ++s) {
             const StaffPost& post = p.design.staff[s];
             const bool out = s < p.staffOutAt.size() && p.staffOutAt[s] >= 0.0f;
-            p.staffIds.push_back(out ? 0u : peds.spawnStaff(post.feet, post.yaw, post.look));
+            p.staffIds.push_back(out ? 0u : peds.spawnStaff(post.feet, post.yaw, post.look, post.seat));
         }
         p.staffHere = true;
     } else if (p.staffHere && distance > 140.0f) {
@@ -525,6 +532,16 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
         }
         break;
     case SpotKind::GarageBay: break;
+    case SpotKind::PoolTable: // (activities/: the bar games prompt for themselves)
+    case SpotKind::Dartboard: break;
+    case SpotKind::Shuffleboard: break;
+    case SpotKind::BarDice: break;
+    case SpotKind::Cornhole: break;
+    case SpotKind::ChessTable: break;
+    case SpotKind::MiniGolf: break;
+    case SpotKind::BattingCage: break;
+    case SpotKind::KartTrack: break;
+    case SpotKind::SkatePark: break;
     case SpotKind::RadioRack:
         if (p.rackWreckedAt >= 0.0f) {
             m_prompt = "The radio racks are dead: Shy Town dispatch is off the air";

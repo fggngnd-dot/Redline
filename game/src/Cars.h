@@ -105,6 +105,10 @@ struct Car {
     bool aiDriving = false;
     redline::physics::DriverInput aiInput;
     bool keep = false;          // a mission's car (story/Missions.h): never tidied away, however far
+    // A rollback tow truck Teo drives (gigs J4, story `winch`): the car riding on its deck
+    // (drawn by city/CityView towedCars; -1 = an empty deck).
+    int deckModel = -1;
+    uint32_t deckPaint = 0;
     // The doors (front left, front right, rear left, rear right, as softbody::PartKind): how far
     // open (0 shut .. 1 wide), where each is going and how long it's held open before it swings shut.
     std::array<float, 4> door{}, doorSpeed{}, doorTarget{}, doorHold{};
@@ -112,6 +116,9 @@ struct Car {
     bool anyDoorOpen() const { return door[0] > 0.002f || door[1] > 0.002f || door[2] > 0.002f || door[3] > 0.002f; }
     float dirt = 0.0f;          // 0 just washed .. 1 filthy (drawn as road grime on the paint)
     bool someoneIn = false;     // someone sitting in it though it isn't being driven (waiting at the kerb): drawn in the seat
+    // Winter look (weather/CarSnow.h): m of snow lying on it; -1 until the weather first sees it.
+    float snow = -1.0f;
+    float snowClock = 0.0f; // s since its snow was last stepped
 
     // Soft-body crash damage (vehicles/softbody/CrashSystem.h): made the first time it's hit hard.
     std::shared_ptr<softbody::CarCrash> crash;
