@@ -8016,10 +8016,25 @@ int run(int argc, char** argv)
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
         collectionView.draw(*world.world, story, viewPos, instances);
+        // Rooms and portals: inside one of the generated buildings, only the rooms seen
+        // through its doors, stair wells and windows are drawn (and the street only where a
+        // window shows it: the walls go into the occlusion buffer below).
+        if (interiorSys)
+            interiorSys->see(view.position, view.projection * view.view);
+        if (interiorSys && opt.interior >= 0 && frame == 7) {
+            const auto& pv = interiorSys->view();
+            std::vector<redline::OccluderBox> walls;
+            interiorSys->viewOccluders(view.position, 64, walls);
+            std::printf("[redline] Portals: %s, %d rooms seen (%d portals tested), outside %s, %zu wall occluders\n",
+                        interiorSys->viewInside() ? "camera inside" : "camera not in a room", pv.roomsSeen, pv.portalsTested,
+                        pv.outside ? "visible" : "hidden", walls.size());
+        }
+        static const bool noPortals = std::getenv("REDLINE_NO_PORTALS") != nullptr; // compare with it off
+        const auto unseen = [&](const glm::vec3& p) { return !noPortals && interiorSys && interiorSys->hiddenFromView(p); };
         if (interiorSys)
             for (const sandbox::interiors::DoorLeaf& leaf : interiorSys->doors()) {
                 const glm::vec3 d = leaf.hinge - viewPos;
-                if (glm::dot(d, d) > 55.0f * 55.0f)
+                if (glm::dot(d, d) > 55.0f * 55.0f || unseen(leaf.centre()))
                     continue;
                 const uint64_t key = leaf.look ^ (uint64_t(leaf.width * 1000.0f) << 40) ^ (uint64_t(leaf.height * 1000.0f) << 52) ^
                                      (uint64_t(leaf.kind) << 36) ^ (leaf.outer ? 1ull << 35 : 0ull);
@@ -8049,7 +8064,7 @@ int run(int argc, char** argv)
             for (size_t i = 0; i < interiorSys->furniture().size(); ++i) {
                 const sandbox::Fitting& f = interiorSys->furniture()[i];
                 const glm::vec3 d = f.position - viewPos;
-                if (glm::dot(d, d) > 32.0f * 32.0f)
+                if (glm::dot(d, d) > 32.0f * 32.0f || unseen(f.position))
                     continue;
                 if (const redline::Mesh* m = placesView->furnitureMesh(int(f.model)))
                     instances.push_back({m, interiorSys->furnitureBasis()[i], f.position}); // knocked-over pieces lie as they fell
@@ -8057,7 +8072,7 @@ int run(int argc, char** argv)
         if (interiorSys)
             for (const auto& f : interiorSys->fixtures()) {
                 const glm::vec3 d = f.position - viewPos;
-                if (glm::dot(d, d) > 32.0f * 32.0f)
+                if (glm::dot(d, d) > 32.0f * 32.0f || unseen(f.position + glm::vec3(0.0f, 0.3f, 0.0f)))
                     continue;
                 const redline::Mesh* off = interiorKitMeshesOff[size_t(f.kit)].get();
                 const bool lightsOut = off && interiorSys->nearSleeper(f.position, 4.2f);
@@ -8067,7 +8082,7 @@ int run(int argc, char** argv)
             for (const auto& pr : interiorSys->props()) {
                 // Small things: only near, and on floors you could see into.
                 const glm::vec3 d = pr.position - viewPos;
-                if (d.x * d.x + d.z * d.z > 18.0f * 18.0f || std::abs(d.y) > 7.0f)
+                if (d.x * d.x + d.z * d.z > 18.0f * 18.0f || std::abs(d.y) > 7.0f || unseen(pr.position + glm::vec3(0.0f, 0.05f, 0.0f)))
                     continue;
                 // Lamps come on at dusk, and go out round anyone asleep.
                 const redline::Mesh* off = clutterKitMeshesOff[size_t(pr.prop)].get();
@@ -8077,7 +8092,7 @@ int run(int argc, char** argv)
         // The covers pulled up over people asleep in their beds.
         if (occupants && !duvetMeshes.empty())
             for (const auto& d : occupants->duvets())
-                if (glm::length(d.position - viewPos) < 30.0f)
+                if (glm::length(d.position - viewPos) < 30.0f && !unseen(d.position))
                     instances.push_back({duvetMeshes[size_t(d.style)].get(), d.basis, d.position});
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
@@ -9049,8 +9064,13 @@ int run(int argc, char** argv)
                     renderer.screenshotPath = file;
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
-            if (renderer.occlusionCulling)
+            if (renderer.occlusionCulling) {
                 cityOccluders.collect(*world.world, streamer, view.position, renderer.occluders);
+                // Indoors: the walls, floor and ceiling round the rooms in view hide the street,
+                // the next buildings and the floors above and below (windows and open doors left clear).
+                if (interiorSys && interiorSys->viewInside() && !std::getenv("REDLINE_NO_PORTALS"))
+                    interiorSys->viewOccluders(view.position, 64, renderer.occluders);
+            }
             // Depth of field: aiming on foot focuses on what's under the crosshair and softens the
             // background a little (scopes keep their own look); --dof forces it for screenshots.
             {
@@ -9075,6 +9095,13 @@ int run(int argc, char** argv)
             // Frame Generation only while the world is on screen and moving.
             renderer.gameFrames = !paused && frontEnd.playing();
             renderer.render(drawList, instances, view, frameEnv, size);
+            if (opt.interior >= 0 && (frame == 7 || frame == 8)) {
+                const redline::RenderStats& rs = renderer.stats();
+                std::printf("[redline] Render: %.0fk tris in %zu meshes, %zu culled, %zu occluded (%.0fk tris), clusters %zu of %zu drawn "
+                            "(%zu occluded), %zu occluders\n",
+                            double(rs.triangles) / 1000.0, rs.meshesDrawn, rs.meshesCulled, rs.meshesOccluded,
+                            double(rs.trianglesOccluded) / 1000.0, rs.clustersDrawn, rs.clustersTested, rs.clustersOccluded, rs.occluders);
+            }
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
             // A photo was taken this frame: into the gallery, and onto the disk (in the background).
             static uint64_t photosSaved = 0;

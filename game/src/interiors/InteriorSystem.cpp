@@ -305,6 +305,7 @@ std::shared_ptr<const InteriorSystem::BlockContents> InteriorSystem::buildBlock(
                 }
                 bc.props.push_back(inst);
             }
+            b.portals = std::make_shared<const PortalGraph>(portalGraph(b.pp));
             bc.near.push_back(std::move(b));
         }
     return keyed(out);
@@ -385,6 +386,7 @@ void InteriorSystem::assemble()
     m_fixtures.clear();
     m_props.clear();
     m_inside = -1;
+    m_viewBuilding = -1;
     for (int bz = m_bz - 1; bz <= m_bz + 1; ++bz)
         for (int bx = m_bx - 1; bx <= m_bx + 1; ++bx) {
             const auto it = m_cache.find({bx, bz});
@@ -1189,6 +1191,68 @@ redline::MeshData doorLeafMesh(const DoorLeaf& leaf)
         box(-0.012f, 0.012f, y - 0.05f, y + 0.05f, -h - 0.006f, h + 0.006f, hw, -1, Material::Metal);
     (void)e;
     return mb.data();
+}
+
+} // namespace sandbox::interiors
+
+namespace sandbox::interiors {
+
+void InteriorSystem::see(const glm::vec3& eye, const glm::mat4& viewProj)
+{
+    m_viewBuilding = -1;
+    m_view = PortalView{};
+    for (size_t i = 0; i < m_near.size(); ++i) {
+        const Building& b = m_near[i];
+        if (!b.portals)
+            continue;
+        const redline::Bounds& box = b.portals->box;
+        if (eye.x < box.min.x || eye.z < box.min.z || eye.x > box.max.x || eye.z > box.max.z || eye.y < box.min.y || eye.y > box.max.y)
+            continue;
+        const int room = roomContaining(b.pp, eye);
+        if (room < 0)
+            continue;
+        const PortalGraph& g = *b.portals;
+        auto open = [&](int door) {
+            const Door& d = b.pp.plan.doors[size_t(door)];
+            if (d.kind == DoorKind::Street)
+                return true; // glazed: the street shows through it shut
+            const int leaf = g.leafOf[size_t(door)];
+            if (leaf < 0)
+                return true; // cased openings; room doors stand open
+            const size_t li = b.firstDoor + size_t(leaf);
+            if (li >= m_doors.size() || size_t(leaf) >= b.doorCount)
+                return true;
+            const DoorLeaf& l = m_doors[li];
+            return l.open > 0.04f || l.target > 0.04f || l.broken;
+        };
+        m_view = seeFrom(b.pp, g, room, eye, viewProj, open);
+        m_viewBuilding = int(i);
+        return;
+    }
+}
+
+bool InteriorSystem::hiddenFromView(const glm::vec3& p) const
+{
+    if (m_viewBuilding < 0)
+        return false;
+    const Building& b = m_near[size_t(m_viewBuilding)];
+    const redline::Bounds& box = b.portals->box;
+    const bool in = p.x >= box.min.x && p.x <= box.max.x && p.z >= box.min.z && p.z <= box.max.z && p.y >= box.min.y - 0.5f &&
+                    p.y <= box.max.y;
+    if (!in)
+        return !m_view.outside;
+    const int room = roomContaining(b.pp, p);
+    if (room < 0)
+        return false; // in a wall, on the stairs' edge: keep it
+    return !m_view.seen[size_t(room)];
+}
+
+void InteriorSystem::viewOccluders(const glm::vec3& eye, size_t maxBoxes, std::vector<redline::OccluderBox>& out) const
+{
+    if (m_viewBuilding < 0)
+        return;
+    const Building& b = m_near[size_t(m_viewBuilding)];
+    wallOccluders(b.pp, *b.portals, m_view, eye, maxBoxes, out);
 }
 
 } // namespace sandbox::interiors

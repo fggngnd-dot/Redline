@@ -106,6 +106,8 @@ add_library(RedlineGame STATIC
     src/interiors/Clutter.cpp
     src/interiors/InteriorLifts.cpp
     src/interiors/InteriorPieces.cpp
+    src/interiors/Portals.cpp
+    src/interiors/Portals.h
     src/interiors/Tenants.cpp
     src/interiors/Occupants.cpp
     src/interiors/Tenants.h

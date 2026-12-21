@@ -1,0 +1,137 @@
+#pragma once
+// I11a: rooms and portals. A generated building is a set of cells (its rooms)
+// linked by portals: door openings, cased openings, stair wells and windows
+// (the outside, or a light court open to the sky). From the room the camera
+// stands in, the portals it can see through are followed outward, each one
+// narrowing the window on the screen the next room is seen through (classic
+// cell-and-portal visibility, Teller & Sequin / Luebke & Georges 1995). What
+// comes out:
+//
+//   * which rooms of this building can be seen at all (the rest are not drawn:
+//     their furniture, kit and clutter are skipped),
+//   * whether the outside can be seen (through a window, a glazed street door,
+//     a light court) and where on screen: when it can't, nothing outside this
+//     building is drawn but what casts light in,
+//   * the walls, floor and ceiling of the rooms seen as occluder boxes for the
+//     renderer's occlusion buffer, so the street, the next buildings and the
+//     floors above and below are culled behind them.
+//
+// The graph is our own floor plans' (FloorPlan's doors and stairs, the
+// facade's window grid); nothing is authored by hand. Pure maths: no world,
+// renderer state or threads.
+
+#include "interiors/Interiors.h"
+
+#include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+#include <redline/Mesh.h>
+#include <redline/Occlusion.h>
+#include <cstdint>
+#include <vector>
+
+namespace sandbox::interiors {
+
+struct Portal {
+    int a = -1, b = -1;      // rooms either side (b = -1: the outside)
+    glm::vec3 corner[4]{};   // world, round the opening
+    int door = -1;           // the plan door it is (-1: a window or a stair well)
+    bool window = false;
+    bool stairWell = false;
+};
+
+struct PortalGraph {
+    std::vector<Portal> portals;
+    std::vector<std::vector<int>> byRoom;   // portals out of each room
+    std::vector<redline::Bounds> roomBox;   // each room's volume (world, inside its walls, floor to ceiling)
+    std::vector<int> leafOf;                // per plan door: its swinging leaf's index among the building's leaves (-1: none)
+    redline::Bounds box;                    // the whole planned building
+};
+PortalGraph portalGraph(const PlacedPlan& pp);
+
+// The room a point is in (-1: not in one of this building's rooms).
+int roomContaining(const PlacedPlan& pp, const glm::vec3& p);
+
+struct PortalView {
+    int room = -1;                    // the room the eye is in (-1: not inside: nothing culled)
+    std::vector<uint8_t> seen;        // per room
+    bool outside = false;             // the outside shows through somewhere
+    glm::vec4 outsideRect{0.0f};      // where (NDC x0, y0, x1, y1), the union of what shows
+    int roomsSeen = 0;
+    int portalsTested = 0;
+};
+
+// What can be seen from `eye` (in room `room`) with this camera. `open(door)`:
+// is that plan door's leaf open (shut flat doors block; glazed street doors never do).
+template <class Open>
+PortalView seeFrom(const PlacedPlan& pp, const PortalGraph& g, int room, const glm::vec3& eye, const glm::mat4& viewProj,
+                   const Open& open);
+
+// The walls, floor and ceiling round the rooms seen, as axis-aligned boxes for
+// the occlusion buffer: window and door openings left clear, nothing the eye
+// stands in, the biggest on screen first, at most `maxBoxes`.
+void wallOccluders(const PlacedPlan& pp, const PortalGraph& g, const PortalView& v, const glm::vec3& eye, size_t maxBoxes,
+                   std::vector<redline::OccluderBox>& out);
+
+// ---- implementation detail (the template needs it) ----
+namespace portals_detail {
+struct Step {
+    int room;
+    glm::vec4 rect;
+    int depth;
+    int from; // portal came through
+};
+// The portal's screen rectangle clipped to `rect`; false if it's off it (or faces away and is behind).
+bool clip(const Portal& p, const glm::vec3& eye, const glm::mat4& viewProj, const glm::vec4& rect, glm::vec4& out);
+} // namespace portals_detail
+
+template <class Open>
+PortalView seeFrom(const PlacedPlan& pp, const PortalGraph& g, int room, const glm::vec3& eye, const glm::mat4& viewProj,
+                   const Open& open)
+{
+    using namespace portals_detail;
+    PortalView v;
+    v.seen.assign(g.roomBox.size(), 0);
+    if (room < 0 || room >= int(g.roomBox.size()))
+        return v;
+    v.room = room;
+    std::vector<Step> stack{{room, glm::vec4(-1.0f, -1.0f, 1.0f, 1.0f), 0, -1}};
+    int steps = 0;
+    while (!stack.empty() && steps < 600) {
+        const Step s = stack.back();
+        stack.pop_back();
+        ++steps;
+        if (!v.seen[size_t(s.room)]) {
+            v.seen[size_t(s.room)] = 1;
+            ++v.roomsSeen;
+        }
+        if (s.depth >= 14)
+            continue;
+        for (int pi : g.byRoom[size_t(s.room)]) {
+            if (pi == s.from)
+                continue;
+            const Portal& p = g.portals[size_t(pi)];
+            if (p.door >= 0 && !open(p.door))
+                continue;
+            ++v.portalsTested;
+            glm::vec4 r;
+            if (!clip(p, eye, viewProj, s.rect, r))
+                continue;
+            const int to = p.a == s.room ? p.b : p.a;
+            const bool court = to >= 0 && pp.plan.rooms[size_t(to)].kind == RoomKind::LightCourt;
+            if (to < 0 || court) {
+                // Out into the open (a light court is open to the sky).
+                v.outsideRect = v.outside ? glm::vec4(glm::min(glm::vec2(v.outsideRect), glm::vec2(r)),
+                                                      glm::max(glm::vec2(v.outsideRect.z, v.outsideRect.w), glm::vec2(r.z, r.w)))
+                                          : r;
+                v.outside = true;
+                if (to < 0)
+                    continue;
+            }
+            stack.push_back({to, r, s.depth + 1, pi});
+        }
+    }
+    return v;
+}
+
+} // namespace sandbox::interiors

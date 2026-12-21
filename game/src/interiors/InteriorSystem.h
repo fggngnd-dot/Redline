@@ -11,6 +11,7 @@
 #include "interiors/FixtureKit.h"
 #include "interiors/InteriorLifts.h"
 #include "interiors/InteriorPieces.h"
+#include "interiors/Portals.h"
 #include "interiors/Interiors.h"
 #include "interiors/Tenants.h"
 #include "places/PlaceDesign.h"
@@ -196,6 +197,20 @@ public:
     // Worked out for one block (tests; the game uses the cached ones).
     static PeoplePlaces placesFor(const World& world, int bx, int bz);
 
+    // ---- Rooms and portals (I11a, interiors/Portals.h) ----
+    // Works out what the camera can see from where it stands: when it's inside one of
+    // the generated buildings, the rooms seen through its doors, stair wells and
+    // windows, and whether (and where) the outside shows. Call once a frame, after update().
+    void see(const glm::vec3& eye, const glm::mat4& viewProj);
+    // The camera's in one of the buildings (culling applies).
+    bool viewInside() const { return m_viewBuilding >= 0; }
+    const PortalView& view() const { return m_view; }
+    // Something at `p` the camera can't possibly see: in a room of the camera's
+    // building that no portal shows, or outside it when no window or open door does.
+    bool hiddenFromView(const glm::vec3& p) const;
+    // The walls, floors and ceilings round the rooms seen, for the occlusion buffer.
+    void viewOccluders(const glm::vec3& eye, size_t maxBoxes, std::vector<redline::OccluderBox>& out) const;
+
     static constexpr float kReach = 60.0f;     // buildings this close have their doors
     static constexpr float kOpenRange = 1.7f;  // a door opens for someone this close
 
@@ -203,7 +218,10 @@ private:
     struct Building {
         PlacedPlan pp;
         size_t firstDoor = 0, doorCount = 0;
+        std::shared_ptr<const PortalGraph> portals; // rooms and the openings between them (I11a)
     };
+    int m_viewBuilding = -1; // the building the camera is in (index into m_near), -1: none
+    PortalView m_view;
     const World& m_world;
     std::vector<Building> m_near;
     std::vector<glm::vec3> m_sleepers;

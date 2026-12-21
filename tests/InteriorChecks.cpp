@@ -30,6 +30,8 @@
 #include "interiors/Interiors.h"
 #include "interiors/InteriorSystem.h"
 #include "interiors/InteriorPieces.h"
+#include "interiors/Portals.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include "interiors/LandmarkInteriors.h"
 #include "buildings/MarinaPity.h"
 #include "buildings/WheeliesTower.h"
@@ -1186,6 +1188,112 @@ int main()
         }
     }
 
+
+    std::printf("Rooms and portals\n");
+    {
+        int buildingsTried = 0, unreachable = 0, roomsTried = 0, selfUnseen = 0, noOutside = 0, hidesOutside = 0;
+        int doorMissed = 0, tooManyBoxes = 0, eyeInBox = 0, views = 0, seenTotal = 0, roomsTotal = 0, noRoom = 0;
+        double ms = 0.0;
+        for (int n = 0; n < 400 && buildingsTried < 80; n += 5) {
+            PlacedPlan pp;
+            if (!interiors::InteriorSystem::find(world, n, pp))
+                continue;
+            ++buildingsTried;
+            const interiors::PortalGraph g = interiors::portalGraph(pp);
+            const interiors::FloorPlan& p = pp.plan;
+            // Every room can be reached from outside through the portals (lift shafts aside).
+            std::vector<int> reach(p.rooms.size(), 0), queue;
+            for (const auto& portal : g.portals)
+                if (portal.b < 0 && portal.door >= 0 && !reach[size_t(portal.a)]) {
+                    reach[size_t(portal.a)] = 1;
+                    queue.push_back(portal.a);
+                }
+            while (!queue.empty()) {
+                const int r = queue.back();
+                queue.pop_back();
+                for (int pi : g.byRoom[size_t(r)]) {
+                    const auto& portal = g.portals[size_t(pi)];
+                    const int to = portal.a == r ? portal.b : portal.a;
+                    if (to >= 0 && !reach[size_t(to)]) {
+                        reach[size_t(to)] = 1;
+                        queue.push_back(to);
+                    }
+                }
+            }
+            for (size_t i = 0; i < p.rooms.size(); ++i)
+                if (!reach[i] && p.rooms[i].kind != interiors::RoomKind::LiftShaft && p.rooms[i].kind != interiors::RoomKind::LightCourt)
+                    ++unreachable;
+            // Stand in a few habitable rooms and look round.
+            int tried = 0;
+            for (size_t i = 0; i < p.rooms.size() && tried < 4; ++i) {
+                const interiors::Room& room = p.rooms[i];
+                if (!interiors::habitable(room.kind))
+                    continue;
+                ++tried;
+                ++roomsTried;
+                const interiors::Rect in = interiors::innerRect(p, room.r);
+                const glm::vec3 eye = pp.frame.P(in.centre().x, in.centre().y, p.floorY(room.floor) + 1.6f);
+                if (interiors::roomContaining(pp, eye) != int(i)) {
+                    ++noRoom;
+                    continue;
+                }
+                bool outsideAny = false;
+                for (int k = 0; k < 8; ++k) {
+                    const float yaw = float(k) * 0.785398f;
+                    const glm::vec3 fwd(std::sin(yaw), -0.05f, -std::cos(yaw));
+                    const glm::mat4 vp = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 2000.0f) *
+                                         glm::lookAt(eye, eye + fwd, glm::vec3(0, 1, 0));
+                    const auto t0 = std::chrono::steady_clock::now();
+                    const interiors::PortalView v = interiors::seeFrom(pp, g, int(i), eye, vp, [](int) { return true; });
+                    std::vector<redline::OccluderBox> boxes;
+                    interiors::wallOccluders(pp, g, v, eye, 64, boxes);
+                    ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    ++views;
+                    seenTotal += v.roomsSeen;
+                    roomsTotal += int(p.rooms.size());
+                    if (!v.seen[i])
+                        ++selfUnseen;
+                    outsideAny = outsideAny || v.outside;
+                    if (!v.outside)
+                        ++hidesOutside;
+                    if (boxes.size() > 64)
+                        ++tooManyBoxes;
+                    for (const auto& b : boxes)
+                        if (glm::all(glm::greaterThanEqual(eye, b.min)) && glm::all(glm::lessThanEqual(eye, b.max)))
+                            ++eyeInBox;
+                    // Conservative: a doorway of this room that's in plain view always shows the room beyond.
+                    for (int pi : g.byRoom[i]) {
+                        const auto& portal = g.portals[size_t(pi)];
+                        if (portal.door < 0 || portal.b < 0)
+                            continue;
+                        const glm::vec3 c = (portal.corner[0] + portal.corner[2]) * 0.5f;
+                        const glm::vec4 h = vp * glm::vec4(c, 1.0f);
+                        if (h.w < 0.2f || std::abs(h.x / h.w) > 0.95f || std::abs(h.y / h.w) > 0.95f)
+                            continue;
+                        const int to = portal.a == int(i) ? portal.b : portal.a;
+                        if (!v.seen[size_t(to)])
+                            ++doorMissed;
+                    }
+                }
+                if (!outsideAny)
+                    ++noOutside;
+            }
+        }
+        std::printf("  %d buildings, %d rooms stood in, %d views: %.1f of %.1f rooms seen on average, outside hidden in %d; %.3f ms a view\n",
+                    buildingsTried, roomsTried, views, views ? double(seenTotal) / views : 0.0, views ? double(roomsTotal) / views : 0.0,
+                    hidesOutside, views ? ms / views : 0.0);
+        check(buildingsTried > 40, "portal graphs for the interiors near the middle", buildingsTried);
+        check(unreachable == 0, "every room is reachable from the street through doors and stair wells", unreachable);
+        check(noRoom == 0, "the middle of every room is found to be in it", noRoom);
+        check(selfUnseen == 0, "the room you stand in is always seen", selfUnseen);
+        check(noOutside == 0, "from every habitable room some window shows the outside", noOutside);
+        check(hidesOutside > views / 8, "facing a blank wall hides the outside (so the street isn't drawn)", hidesOutside);
+        check(doorMissed == 0, "an open doorway in view always shows the room beyond it", doorMissed);
+        check(tooManyBoxes == 0 && eyeInBox == 0, "at most 64 wall occluders, none round the eye", eyeInBox + tooManyBoxes);
+        check(views > 0 && seenTotal * 3 < roomsTotal, "on average under a third of a building's rooms are drawn from inside one",
+              views ? double(seenTotal) / double(roomsTotal) : 0.0);
+        check(views > 0 && ms / views < 0.25, "working out a view takes under 0.25 ms", views ? ms / views : 0.0);
+    }
     std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "all passed", g_failures);
     return g_failures ? 1 : 0;
 }
