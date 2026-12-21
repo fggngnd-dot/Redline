@@ -11,6 +11,7 @@
 // Run RedlinePlaytestChecks; non-zero exit if any check failed.
 
 #include "Simulation.h"
+#include "bikes/Bikes.h"
 #include "combat/Combat.h"
 #include <redline/physics/Humanoid.h>
 #include "World.h"
@@ -197,6 +198,51 @@ int main()
         fists.combat.select = int(combat::WeaponId::Fists);
         sim.update(fists, Simulation::kStep);
         run(sim, idle, 1.0f);
+    }
+
+    // --- Thrown off a bike: a foot catches on the pedal a moment ---
+    {
+        const Car* car = nearestParked(sim);
+        const glm::vec3 was = sim.player().feet();
+        const float wasYaw = sim.player().yaw();
+        if (car) {
+            const glm::vec3 side = car->current.rotation * glm::vec3(1, 0, 0);
+            const glm::vec3 c = car->current.position;
+            const glm::vec3 start = c + side * 14.0f;
+            sim.dropPlayerAt(start.x, start.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
+            run(sim, idle, 1.0f);
+            const float yaw = std::atan2(-side.x, -side.z);
+            bikes::Bike* b = sim.bikes().spawn(int(bikes::BikeModel::VelocitronAero), sim.player().feet() + glm::vec3(0.0f, 0.4f, 0.0f), yaw);
+            sim.putPlayerOnBike(*b);
+            sim.forceFootSnag = true;
+            SimInput ride;
+            ride.drive.throttle = 1.0f;
+            ride.sprint = true;
+            ride.cameraYaw = std::atan2(-side.x, side.z);
+            bool thrown = false, caught = false, nanFree = true;
+            float heldFor = 0.0f;
+            for (int i = 0; i < 60 * 14 && !(thrown && !sim.player().footSnagged() && heldFor > 0.0f); ++i) {
+                if (i == 150 && sim.playerBike())
+                    sim.bikes().throwRider(*sim.playerBike(), 1.0f); // over the bars at ~5 m/s (as on hitting a kerb)
+                sim.update(sim.playerBike() ? ride : idle, Simulation::kStep);
+                thrown = thrown || (sim.playerBike() == nullptr && sim.player().state() == Player::State::Ragdoll);
+                if (sim.player().footSnagged()) {
+                    caught = true;
+                    heldFor += Simulation::kStep;
+                }
+                nanFree = nanFree && !std::isnan(sim.player().feet().x);
+                if (std::getenv("BIKE_DEBUG") && i % 30 == 0)
+                    std::printf("    t %.1f bike %d speed %.1f at %.1f %.1f (car %.1f %.1f) state %d\n", i / 60.0f, sim.playerBike() != nullptr,
+                                b ? sim.bikes().speed(*b) : 0.0f, sim.player().feet().x, sim.player().feet().z, c.x, c.z, int(sim.player().state()));
+            }
+            sim.forceFootSnag = false;
+            check(thrown, "thrown off the bike at speed", thrown ? 1 : 0);
+            check(caught && heldFor > 0.05f && heldFor < 0.8f, "a foot catches on the pedal a moment, then tears free (s)", heldFor);
+            check(nanFree, "and the body stays whole", nanFree ? 1 : 0);
+            run(sim, idle, 6.0f);
+            sim.dropPlayerAt(was.x, was.z, wasYaw, was.y + 0.2f); // back where the next scene expects him
+            run(sim, idle, 1.5f);
+        }
     }
 
     // --- Blown up in a car: wasted, watch as long as you like, wake up at the hospital ---

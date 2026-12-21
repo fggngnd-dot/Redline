@@ -255,6 +255,10 @@ public:
     static constexpr float kThrowLean = 1.15f;    // rad (66 deg): past this the tyres have gone, the bike is down
     static constexpr float kThrowPitch = 1.2f;    // rad (69 deg): looped the wheelie, or over the bars
 
+    // Throws the rider off now (a crash, a hit kerb): emits Thrown and leaves the bike. Public for scripted
+    // scenes and the checks, which can't count on a crash at whatever speed the bike got up to.
+    void throwRider(Bike& b, float strength);
+
 private:
     struct Rig;
     redline::physics::PhysicsWorld& m_physics;
@@ -265,7 +269,6 @@ private:
     Rig& rigOf(const Bike& b);
     void build(Bike& b, const glm::vec3& position, float yaw);
     void setParked(Bike& b, bool parked);
-    void throwRider(Bike& b, float strength);
 };
 
 // The scooter's motor: force at the tyre (N) for a throttle (0..1) at speed v (m/s), sport mode or not,

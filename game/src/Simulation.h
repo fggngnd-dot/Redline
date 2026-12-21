@@ -482,6 +482,7 @@ public:
     // bike lying about, and the player's while riding one.
     bikes::BikeSystem& bikes() { return *m_bikes; }
     const bikes::BikeSystem& bikes() const { return *m_bikes; }
+    bool forceFootSnag = false; // tests: every throw off a bike catches a foot
     const bikes::Bike* playerBike() const { return m_playerBike; }
     bikes::Bike* playerBike() { return m_playerBike; }
     void putPlayerOnBike(bikes::Bike& bike);
@@ -721,6 +722,8 @@ private:
     std::vector<uint64_t> m_bikeDockNoRoom; // blocks whose kerb has no clear stretch for a dock or corral
     std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
     uint64_t m_bikeEventCount = 0;
+    uint32_t m_snagBike = 0;       // the bike a foot of his is caught on
+    glm::vec3 m_snagLocal{0.0f};   // where on it (bike frame)
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
     ExcavatorRide m_ride;
     std::string m_excavatorPrompt;

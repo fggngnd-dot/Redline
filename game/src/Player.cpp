@@ -363,11 +363,23 @@ glm::quat aim(const glm::quat& facing, const glm::vec3& restDir, const glm::vec3
 
 } // namespace
 
+void Player::snagFoot(int side, float seconds)
+{
+    if (m_state != State::Ragdoll)
+        return;
+    m_snagSide = side == 0 ? 0 : 1;
+    m_snagTime = seconds;
+    snagAt = m_snagSide == 0 ? m_rideFootL : m_rideFootR;
+    redline::log::info(std::string("Foot caught on the bike (") + (m_snagSide == 0 ? "left" : "right") + ")");
+}
+
 void Player::rideBike(const BikeRide& r)
 {
     using namespace redline::physics;
     if (m_state != State::InCar)
         return;
+    m_rideFootL = r.footL;
+    m_rideFootR = r.footR;
     // The upper body: seated, tipped forward from the hips toward the bars, head up to see the road.
     HumanoidPose p;
     const glm::vec3 X{1, 0, 0}, Y{0, 1, 0};
@@ -1102,6 +1114,24 @@ void Player::stepRagdoll(const PlayerInput& input, float dt)
     m_active.aiming = aimWhileDown && !m_active.dead() && !pinned;
     m_active.aimAt = downAimAt;
     m_active.step(m_world, dt);
+    if (m_snagTime > 0.0f) {
+        // The caught foot is held to the pedal (a stiff spring, damped): the body swings
+        // round it; stretched too far, or the moment's past, it tears free.
+        m_snagTime -= dt;
+        const int foot = m_snagSide == 0 ? FootL : FootR;
+        const glm::vec3 at = m_ragdoll.boneTransform(foot).position;
+        const glm::vec3 stretch = snagAt - at;
+        if (glm::length(stretch) > 0.55f * m_rig.scale()) {
+            m_snagTime = 0.0f;
+            redline::log::info("Foot tore free of the bike");
+        } else {
+            glm::vec3 f = stretch * 4200.0f - m_ragdoll.velocity(foot) * 140.0f;
+            const float most = 1400.0f; // about two body weights through the ankle
+            if (glm::length(f) > most)
+                f *= most / glm::length(f);
+            m_ragdoll.addForce(foot, f);
+        }
+    }
     if (m_active.aiming) {
         // The weapon's hold, read off the arm as it is (Combat fires from it).
         const BoneTransform& fore = m_bones[ForeArmR];

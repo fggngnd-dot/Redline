@@ -118,6 +118,15 @@ public:
     void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
     // Thrown out (through the windscreen) by a crash.
     void ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity);
+    // Thrown off a bike, a foot caught on its pedal or peg (side 0 left, 1 right):
+    // for up to `seconds` the foot is held to `snagAt` (the game keeps it on the
+    // bike as it goes), so the body whips round it or the bike drags him, until
+    // it tears free. The last ride's feet say where they were.
+    void snagFoot(int side, float seconds);
+    bool footSnagged() const { return m_snagTime > 0.0f; }
+    void releaseFoot() { m_snagTime = 0.0f; }
+    glm::vec3 snagAt{0.0f};
+    const glm::vec3& lastRideFoot(int side) const { return side == 0 ? m_rideFootL : m_rideFootR; }
 
     // On a bike (fleet F1): in the InCar state (enterCar first), placed every step with the hips on
     // the saddle, hands on the grips and feet on the pedals as they turn (world positions). `crouch`
@@ -284,6 +293,9 @@ private:
     glm::vec2 m_lastGoal{0.0f};
     bool m_footDown[2] = {false, false};
     float m_highStep[2] = {0.0f, 0.0f}; // each leg's lift out of deep snow or mud (eased)
+    float m_snagTime = 0.0f;
+    int m_snagSide = 1;
+    glm::vec3 m_rideFootL{0.0f}, m_rideFootR{0.0f};
     int m_bagSide = 1;
     float m_bagBlend = 0.0f;
     float m_bagSwing = 0.0f, m_bagSwingVel = 0.0f; // the bag's pendulum (rad), pushed by his steps
