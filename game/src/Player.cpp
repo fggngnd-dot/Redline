@@ -1,4 +1,6 @@
 #include "Player.h"
+
+#include "motion/ClimbAboard.h"
 #include "Cars.h"
 #include "motion/Activities.h"
 #include "stealth/StealthPoses.h"
@@ -78,13 +80,14 @@ const char* Player::stateName() const
     case State::InCar: return "driving";
     case State::Hidden: return "hiding";
     case State::Swimming: return m_swim.under ? "under water" : "swimming";
+    case State::Climbing: return "climbing aboard";
     }
     return "";
 }
 
 glm::vec3 Player::feet() const
 {
-    if (m_state == State::Ragdoll || m_state == State::InCar)
+    if (m_state == State::Ragdoll || m_state == State::InCar || m_state == State::Climbing)
         return m_bones[Pelvis].position - glm::vec3(0.0f, m_rig.restJoint(Pelvis).y, 0.0f);
     if (m_state == State::Hidden)
         return m_hideSpot;
@@ -115,9 +118,17 @@ void Player::teleport(const glm::vec3& feet, float yaw)
     m_state = State::OnFoot;
     m_yaw = yaw;
     m_horizontalVelocity = glm::vec3(0.0f);
+    m_carried = glm::vec3(0.0f);
     m_fallSpeed = 0.0f;
     m_controller.teleport(feet);
     m_rig.poseToWorld(locomotionPose(m_loco), feet, yawRotation(m_yaw), m_bones);
+}
+
+void Player::teleportMoving(const glm::vec3& feet, float yaw, const glm::vec3& velocity)
+{
+    teleport(feet, yaw);
+    m_controller.setVelocity(velocity);
+    m_carried = {velocity.x, 0.0f, velocity.z};
 }
 
 void Player::knockDown(const glm::vec3& push)
@@ -258,6 +269,7 @@ void Player::step(const PlayerInput& input, float dt)
     case State::InCar: break; // sitIn() places the body
     case State::Hidden: break; // out of sight: nothing moves
     case State::Swimming: stepSwimming(input, dt); break;
+    case State::Climbing: stepClimbing(dt); break;
     }
 }
 
@@ -292,6 +304,16 @@ void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation)
     placeSeated(hips, carRotation);
     // Keep the capsule near the car (it's out of the way, below the street).
     m_controller.park(hips);
+}
+
+float Player::hipHeight() const { return m_rig.restJoint(Pelvis).y; }
+
+void Player::holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation)
+{
+    if (m_state != State::InCar)
+        return;
+    m_rig.poseToWorld(pose, feet, rotation, m_bones);
+    m_controller.park(feet);
 }
 
 namespace {
@@ -495,6 +517,35 @@ void Player::stopSwimming(const glm::vec3& feet)
     teleport(feet, m_swim.yaw);
 }
 
+void Player::climbAboard(const water::BoatGrip& grip, const glm::mat4& deckToWorld)
+{
+    m_climbGrip = grip;
+    climbFrame = deckToWorld;
+    m_climbTime = 0.0f;
+    m_state = State::Climbing;
+    m_stateTime = 0.0f;
+    m_diving = false;
+    m_controller.park(m_controller.position()); // the capsule waits until he's on deck
+    redline::log::info("Climbing aboard");
+}
+
+void Player::stepClimbing(float dt)
+{
+    m_climbTime += dt;
+    redline::physics::HumanoidPose pose;
+    glm::vec3 feet;
+    glm::quat facing;
+    motion::climbAboardPose(std::min(m_climbTime, motion::kClimbAboardTime), m_climbGrip, climbFrame, m_rig, pose, feet, facing);
+    const glm::vec3 f = facing * glm::vec3(0, 0, 1);
+    m_yaw = std::atan2(f.x, f.z);
+    m_rig.poseToWorld(pose, feet, facing, m_bones);
+    if (m_climbTime >= motion::kClimbAboardTime) {
+        // On his feet on the sole: walking again, riding the deck.
+        teleportMoving(feet + glm::vec3(0.0f, 0.03f, 0.0f), m_yaw, climbFrameVelocity);
+        redline::log::info("Aboard");
+    }
+}
+
 void Player::stepSwimming(const PlayerInput& input, float dt)
 {
     const glm::vec3 camForward(std::sin(input.cameraYaw), 0.0f, -std::cos(input.cameraYaw));
@@ -606,8 +657,11 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         v.y = current.y;
     }
     v.y += m_world.gravity().y * dt;
-    v.x = m_horizontalVelocity.x + (grounded ? ground.x : 0.0f);
-    v.z = m_horizontalVelocity.z + (grounded ? ground.z : 0.0f);
+    // Off the ground he keeps the speed of what he last stood on (jumping off a moving deck).
+    if (grounded)
+        m_carried = {ground.x, 0.0f, ground.z};
+    v.x = m_horizontalVelocity.x + m_carried.x;
+    v.z = m_horizontalVelocity.z + m_carried.z;
     if (!grounded)
         m_fallSpeed = std::max(m_fallSpeed, -current.y);
 

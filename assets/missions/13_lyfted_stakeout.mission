@@ -1,0 +1,70 @@
+# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+#
+# The rider is sure their spouse is cheating and knows where they're going.
+# Beat them to the motel on a countdown, then choose: wait with the rider
+# to see who shows up, or tell them to go home and save the marriage.
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_stakeout
+title ""Follow that car""
+kind job
+app "Lyfted"
+giver "Lyfted"
+blurb "A rider who thinks their spouse is cheating, and knows which motel."
+requires done.out
+repeatable
+weight 0.4
+
+cast app "Lyfted" voice 3
+cast teo "Teo" voice 1
+cast fare random voice random
+
+marker pickup random home from teo within 200 900 kerb
+marker spot near pickup 0 4
+marker dest random home type "Motel" from pickup within 600 4000 kerb
+marker dest_door near dest 0 6
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+say fare "Okay. This is going to sound crazy. My husband just left in the blue sedan. He's going to {dest}. I know it."
+say teo "So you want me to follow him."
+say fare "I want you to beat him there. Go!"
+wait_talk
+timer route dest 1.0 "Beat him to the motel"
+objective "Get to {dest} before the blue sedan"
+reach dest in_car 10 stop
+timer stop
+if timer.left > 0
+  say fare "We beat him. Okay. Okay. Now we wait."
+else
+  say fare "That's his car. He's already here. Oh my god."
+end
+wait_talk
+choice stake "The rider is shaking." 10 1
+  option wait "Wait with them"
+  option home "Talk them into going home"
+if choice.stake == wait
+  wait 10
+  say fare "...That's my sister. That's MY SISTER."
+  say teo "I'm gonna keep the meter running and look at my phone."
+  drop fare any at dest_door
+  set gig.mood 1
+  set gig.cash_tip 20
+else
+  say teo "You already know. Whatever happens in there, you don't need to watch it."
+  say fare "...Yeah. Yeah. Take me home."
+  set gig.mood 2
+  log "Lyfted: talked a rider out of a motel stakeout."
+end
+wait_talk
+pass

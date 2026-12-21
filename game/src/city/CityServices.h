@@ -32,6 +32,7 @@
 #include "../PowerLines.h"
 #include "../Traffic.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <glm/vec3.hpp>
@@ -279,6 +280,13 @@ struct Crew {
     glm::vec2 mowerAt{0.0f};
     float mowerYaw = 0.0f, ramp = 0.0f, mowed = 0.0f;
     bool mowerOff = false, mowing = false;
+    // Autumn S11: a fall cleanup instead of a mow: raking and blowing the lawn's
+    // leaves into a pile at the front (raked 0..1), then bagging it in kraft
+    // paper lawn bags set out at the kerb for the city's yard-waste pickup.
+    bool fall = false;
+    float raked = 0.0f;
+    int bags = 0, bagsWanted = 0;
+    glm::vec2 pileAt{0.0f};
 
     // Snow plow: the blade (0 up .. 1 down on the road) and the spinner throwing salt (0 off .. 1 full).
     float blade = 0.0f, spread = 0.0f;
@@ -510,6 +518,14 @@ public:
     const std::vector<Pothole>& potholes(const World& w, int bx, int bz) const;
     // Is this pothole open right now (else: a patch of newer asphalt)?
     bool potholeOpen(const World& world, const Pothole& p) const;
+    // Spring S9: how hard pothole season is biting (0..1, the weather's
+    // freeze-thaw; frost potholes past it break out). Tests may set it.
+    float potholeSeason() const { return m_potholeSeason; }
+    void setPotholeSeason(float s) { m_potholeSeason = m_patchSeason = std::clamp(s, 0.0f, 1.0f); }
+    // The worst of this pothole season, fading over ~3 months: frost potholes
+    // under it that are shut now show as patches (the spring's crop of squares).
+    float patchSeason() const { return m_patchSeason; }
+    bool holdPotholeSeason = false;
     // An open pothole under `p` (its depth, and how close to its middle 0..1). False if none.
     bool potholeUnder(const World& world, glm::vec2 p, float& depth) const;
     // A pothole crew to the nearest open pothole to `near` (due or not). False if none in reach.
@@ -636,6 +652,20 @@ public:
     int plowPasses() const { return m_plowPasses; } // faces plowed by a truck you could see
     int saltPasses() const { return m_saltPasses; }
     float plowMetres() const { return m_plowMetres; }
+    // Teo at the wheel of a Snow Command truck (gigs J6, the snow route job): the blade is down
+    // whenever he's moving along a lane with snow on it, so the street he drives gets plowed,
+    // bermed and salted the same as the city's own trucks do it. Counted per face: a face is
+    // done once he's taken the blade down most of its length in one go.
+    int playerFacesPlowed() const { return m_playerFaces; }
+    float playerPlowMetres() const { return m_playerPlowMetres; }
+    bool playerBladeDown() const { return m_playerBlade; }
+    // Teo at the wheel of a Mister Melty truck (gigs J6, the ice cream route): the tune plays off
+    // the roof speaker while he cruises slowly and for a bit after he stops; parked at a kerb, the
+    // window's open and whoever's walking by comes over, lines up and buys (the same line and
+    // serving as the city's own trucks). Counted for the job: sold, and the takings in dollars.
+    const Crew* playerIceCream() const { return m_iceCream.get(); }
+    int playerIceCreamSold() const { return m_iceCreamSold; }
+    int playerIceCreamTakings() const { return m_iceCreamTakings; }
     // ---- Snow bans and dibs (winter S4b; city/SnowBans.cpp) ----
     // Which ban, if any, is on for this face right now.
     SnowBan banNow(const World& world, const Face& f) const;
@@ -799,6 +829,15 @@ private:
     std::unordered_set<uint64_t> m_plowClaimed;
     const weather::WeatherSystem* m_weather = nullptr;
     int m_plowPasses = 0, m_saltPasses = 0;
+    void playerPlow(const World& w, const CityInput& in, float dt);
+    void playerIceCreamStep(const World& w, const CityInput& in, PedestrianSystem* people, float dt);
+    std::unique_ptr<Crew> m_iceCream; // the player's truck (not in m_crews: nobody else drives it)
+    int m_iceCreamSold = 0, m_iceCreamTakings = 0;
+    int m_playerFaces = 0;
+    float m_playerPlowMetres = 0.0f;
+    bool m_playerBlade = false;
+    uint64_t m_playerFace = 0;    // the face the blade's on now
+    float m_playerFaceFrom = 0.0f, m_playerFaceTo = 0.0f; // metres along it this pass
     float m_plowMetres = 0.0f, m_plowCooldown = 0.0f;
     // Snow bans and dibs.
     float m_dayOfYear = 196.0f;
@@ -814,6 +853,27 @@ private:
     float m_busCooldown = 0.0f;
     // Landscapers: yards done today (by lot), the block a crew's on.
     std::unordered_set<uint64_t> m_yardsToday, m_yardClaimed;
+public:
+    // Autumn S11: paper lawn bags of leaves waiting at kerbs for the yard-waste
+    // pickup (they go on the second morning), and the leaf piles crews left.
+    struct LeafBags {
+        glm::vec2 at{0.0f};
+        glm::vec2 along{1.0f, 0.0f}; // the kerb's direction (they stand in a row)
+        int count = 0;
+        int day = 0;     // the day they went out
+        uint64_t yard = 0;
+        float pile = 0.0f; // what's left of the leaf pile on the lawn (0..1)
+        glm::vec2 pileAt{0.0f};
+    };
+    const std::vector<LeafBags>& leafBags() const { return m_leafBags; }
+    // Fall cleanups instead of mowing: leaves down and the season for it.
+    bool fallCleanups() const { return m_fallCleanup; }
+
+private:
+    void watchLeaves(const CityInput& in);
+    std::vector<LeafBags> m_leafBags;
+    bool m_fallCleanup = false, m_leafBagsDirty = false;
+    float m_leafCover = 0.0f;
     int m_yardsDone = 0;
     int m_iceCreamModel = -1;
     int m_vendorSales = 0, m_playerPurchases = 0, m_bellRings = 0;
@@ -844,6 +904,8 @@ private:
     std::vector<std::unique_ptr<Crew>> m_crews;
     uint32_t m_nextCrew = 1;
     double m_clock = 8.0;
+    float m_potholeSeason = 0.0f, m_patchSeason = 0.0f;
+    double m_seasonClock = -1.0;
     int m_day = 0;
     float m_hour = 8.0f;
     float m_scanTimer = 0.0f;

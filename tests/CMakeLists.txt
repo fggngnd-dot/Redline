@@ -3,7 +3,7 @@ add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
-add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
 target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -243,9 +243,25 @@ target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
 add_executable(RedlineMusicChecks MusicChecks.cpp)
 target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 
+# The vehicle controls (VC1): signals that self-cancel and blink at the legal
+# rate, auto headlights, the starter, leaving it running, windows, trunk and
+# roof rules, the menu's tiles for each kind of car, keys, the switch sounds.
+add_executable(RedlineVehicleControlsChecks VehicleControlsChecks.cpp)
+target_link_libraries(RedlineVehicleControlsChecks PRIVATE RedlineGame)
+# Gig apps (DoorDosh, Amazoom Flex, Lyfted): demand by hour, pay (base, peak,
+# surge, tips), offers that ping and run out, stars and tips from how a run
+# went, streaks and challenges, the low-rating pause, ride smoothness, saving.
+add_executable(RedlineGigChecks GigChecks.cpp)
+target_link_libraries(RedlineGigChecks PRIVATE RedlineGame)
+
 # Winter S6: breath, winter dress and Teo's body in the cold.
 add_executable(RedlineColdChecks ColdChecks.cpp)
 target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
+
+# Bar games (gigs J7): the pool table's physics against real billiards numbers, eight-ball's rules,
+# the computer players.
+add_executable(RedlinePoolChecks PoolChecks.cpp)
+target_link_libraries(RedlinePoolChecks PRIVATE RedlineGame)
 
 # Excavators anyone can drive: climbing in and out, the arm's speeds and chain, slewing,
 # digging and dumping, the tracks, the pose kept after leaving.
