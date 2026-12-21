@@ -74,7 +74,7 @@ void addResponderLooks(std::vector<PedLook>& out)
         // Firefighters: tan turnout coat and trousers over a dark shirt, black boots.
         {"caucasian-male-young", false, srgb(0.86f, 0.68f, 0.56f), srgb(0.30f, 0.20f, 0.12f), 0.0f, 4, fireShirt, turnout, turnout, black, true, false},
         {"african-male-young", false, srgb(0.52f, 0.36f, 0.25f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, fireShirt, turnout, turnout, black, true, false},
-        // Streets & Sanitization: lime hi-vis jackets over grey tees, navy work pants, black boots.
+        // Streets & Sanitation: lime hi-vis jackets over grey tees, navy work pants, black boots.
         {"african-male-young", false, srgb(0.42f, 0.28f, 0.19f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, workGrey, lime, workNavy, black, true, false},
         {"african-female-young", true, srgb(0.50f, 0.34f, 0.24f), srgb(0.05f, 0.04f, 0.03f), 0.4f, 1, workGrey, lime, workNavy, black, true, false},
         {"caucasian-male-old", false, srgb(0.82f, 0.64f, 0.53f), srgb(0.55f, 0.53f, 0.50f), 0.0f, 3, workGrey, lime, workNavy, black, true, false},

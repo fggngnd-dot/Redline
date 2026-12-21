@@ -1,6 +1,6 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
-# Two-Wheel Mabel (30_mabel) books a Lyfted, and it's Teo who turns up.
+# Two-Wheel Mabel (30_mabel) books a RideLine, and it's Teo who turns up.
 # She drove getaway for the Kessick crews in '79; she sets Teo a time to beat,
 # critiques his lines, and tips in advice (and cash) if he drives like he
 # means it. Only once Teo has met her (stranger.mabel).
@@ -12,14 +12,14 @@
 mission lyft_granny
 title "Mabel needs a ride"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "Two-Wheel Mabel, late for bingo, and you're her driver."
 requires done.out and stranger.mabel == 1
 repeatable
 weight 0.5
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare "Mabel" voice 2
 

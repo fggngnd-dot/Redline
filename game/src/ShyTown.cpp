@@ -65,22 +65,22 @@ const std::vector<LandmarkSite>& landmarks()
     // Centres from the map draft where it places them; sizes are true to the
     // real buildings they parody where a block allows.
     static const std::vector<LandmarkSite> list = {
-        {LandmarkId::WheeliesTower, "Wheelie's Tower", {577, 625}, {130, 130}},
-        {LandmarkId::HandcuffTower, "John Handcuff Tower", {713, 490}, {60, 60}},
-        {LandmarkId::WrigglyBuilding, "Wriggly Building", {745, 553}, {60, 60}},
-        {LandmarkId::TribulationTower, "Tribulation Tower", {761, 553}, {60, 60}},
-        {LandmarkId::WashingtomeLibrary, "Harold Washingtome Library", {649, 649}, {60, 60}},
-        {LandmarkId::TheLegume, "The Legume", {777, 601}, {60, 60}},
+        {LandmarkId::WheeliesTower, "Sentinel Tower", {577, 625}, {130, 130}},
+        {LandmarkId::HandcuffTower, "Streeter Tower", {713, 490}, {60, 60}},
+        {LandmarkId::WrigglyBuilding, "Clocktower Building", {745, 553}, {60, 60}},
+        {LandmarkId::TribulationTower, "Herald Tower", {761, 553}, {60, 60}},
+        {LandmarkId::WashingtomeLibrary, "Shy Town Central Library", {649, 649}, {60, 60}},
+        {LandmarkId::TheLegume, "The Mirror", {777, 601}, {60, 60}},
         {LandmarkId::CourtlandFountain, "Courtland Fountain", {793, 649}, {60, 60}},
         {LandmarkId::NavelPier, "Navel Pier", {857, 585}, {470, 60}},
-        {LandmarkId::FieldMuseum, "Field Museum of Natural Hysteria", {777, 729}, {60, 60}},
-        {LandmarkId::SheddingAquarium, "Shedding Aquarium", {825, 713}, {60, 60}},
-        {LandmarkId::AddledPlanetarium, "Addled Planetarium", {841, 729}, {60, 60}},
-        {LandmarkId::WrigglyField, "Wriggly Field", {601, 257}, {130, 130}},
-        {LandmarkId::ShoulderField, "Shoulder Field", {785, 769}, {130, 130}},
+        {LandmarkId::FieldMuseum, "Shy Town Museum of Natural History", {777, 729}, {60, 60}},
+        {LandmarkId::SheddingAquarium, "Lakefront Aquarium", {825, 713}, {60, 60}},
+        {LandmarkId::AddledPlanetarium, "Shy Town Planetarium", {841, 729}, {60, 60}},
+        {LandmarkId::WrigglyField, "Lakeview Field", {601, 257}, {130, 130}},
+        {LandmarkId::ShoulderField, "Lakefront Stadium", {785, 769}, {130, 130}},
         // Out on the shore east of the city: ~650 x 520 m inside its fence, like Byron or Braidwood.
         // North bank of the Kessick, one block east of the Crimson Line subway (x 704): two blocks.
-        {LandmarkId::MarinaPity, "Marina Pity", {721, 553}, {130, 60}},
+        {LandmarkId::MarinaPity, "Marina Towers", {721, 553}, {130, 60}},
         {LandmarkId::KaskawPoint, "Kaskaw Point Nuclear Generating Station", {1790, 880}, {650, 520}},
     };
     return list;

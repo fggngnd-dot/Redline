@@ -23,7 +23,7 @@ const std::vector<RouteSpec>& RoadNetwork::plan()
         // Kennedy: trenched, Blue Line and two reversible express lanes in the median.
         {"Kennerly Expressway", "K-90", K::Expressway, 4, 90.0f, F::Trench, "Blue Line + reversible express lanes",
          V{{552, 650}, {552, 598}, {500, 520}, {420, 420}, {300, 300}, {150, 160}, {80, 120}}},
-        // Jane Addams Tollway: on out of the city past O'Scare to Millbrook.
+        // Jane Addams Tollway: on out of the city past Kaskaw International to Millbrook.
         {"Northworst Tollway", "K-90", K::Tollway, 3, 110.0f, F::AtGrade, "grass",
          V{{80, 120}, {-20, 60}, {-130, -60}, {-205, -150}}},
         // Edens: north from The Junction to Wrenfield.
