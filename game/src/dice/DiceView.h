@@ -25,6 +25,9 @@ namespace sandbox::dice {
 // The banknotes' artwork, lettered into a texture sheet (call before the library is built).
 void registerDiceArt(redline::TextureLibrary& library);
 
+// The die mesh (17 mm, faces as DicePhysics has them): for the bar games (activities/BarDiceView).
+redline::MeshData barDieMesh();
+
 class DiceView {
 public:
     DiceView();

@@ -28,6 +28,10 @@ struct ColdInput {
     float speed = 0.0f;      // m/s on foot (how hard he's working)
     float clo = 0.9f;        // his clothes (a tee, jacket, jeans and trainers ~0.9 clo)
     bool gloves = false;
+    // Summer S10: heat. How much water the air holds (0..1) and whether the
+    // sun is on him (0..1: clear sky, high sun, not in the shade).
+    float humidity = 0.6f;
+    float sun = 0.0f;
 };
 
 struct ColdState {
@@ -35,7 +39,17 @@ struct ColdState {
     float wet = 0.0f;    // 0 dry .. 1 soaked through
     float frost = 0.0f;  // bare skin: 1 = frostnip
     float shiver = 0.0f; // 0..1 how hard he shivers (for the look and his aim)
+    // Summer S10: heat strain. `heat` = K above a normal core (1 = 38 C, heat
+    // exhaustion; 2.5 = 39.5 C, heat stroke); `sweat` 0..1 how soaked in sweat
+    // his skin is (the share of it the body needs wet to shed its heat).
+    float heat = 0.0f;
+    float sweat = 0.0f;
 };
+
+// Summer S10: the most heat (W/m^2) sweat can carry off the skin in this air
+// (it can't evaporate into air that's already holding nearly as much water as
+// the skin's film: humid heat is the dangerous kind), at `windMs`.
+float maxEvaporation(float airC, float humidity, float windMs);
 
 float windChillC(float airC, float windMs10);
 // Minutes until bare skin freezes at this wind chill (very large: never).

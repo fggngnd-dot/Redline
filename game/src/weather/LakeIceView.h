@@ -22,6 +22,9 @@ public:
     void draw(const LakeIce& ice, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
     // The fishing camps and the shore's warning signs (within ~1.2 km).
     void drawCamps(const std::vector<IceCamp>& camps, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    // Spring S9: the floes of a river's ice run, moving downstream with the
+    // current near the camera (`time` in game seconds; jams are in the squares).
+    void drawFloes(const LakeIce& ice, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
     // How many ice squares are built (logs, checks).
     size_t built() const { return m_chunks.size(); }
 
@@ -38,6 +41,8 @@ private:
     // One mesh per kind of thing (and colour): [kind][variant].
     std::unique_ptr<redline::Mesh> m_things[5][3];
     std::unique_ptr<redline::Mesh> m_flagDown;
+    std::unique_ptr<redline::Mesh> m_floes[4];
+    std::vector<LakeIce::RiverIce> m_runNear;
     void buildThings();
     int m_frame = 0;
 };

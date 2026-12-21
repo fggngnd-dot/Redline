@@ -176,6 +176,19 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         else if (w == "act") { isStep = false; if (need(2)) whole(arg(1), m.act); }
         else if (w == "repeatable") { isStep = false; m.repeatable = true; }
         else if (w == "app") { isStep = false; if (need(2)) m.app = arg(1); }
+        else if (w == "board") { isStep = false; if (need(2)) m.board = arg(1); }
+        else if (w == "word") { isStep = false; if (need(3)) m.words[arg(1)] = arg(2); }
+        else if (w == "weight") {
+            isStep = false;
+            if (need(2)) {
+                char* end = nullptr;
+                const float v = std::strtof(arg(1).c_str(), &end);
+                if (end == arg(1).c_str() || v <= 0.0f)
+                    error("weight needs a number above 0");
+                else
+                    m.weight = v;
+            }
+        }
         else if (w == "variant_of") { isStep = false; if (need(2)) m.variantOf = arg(1); }
         else if (w == "requires") {
             isStep = false;
@@ -300,11 +313,24 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
             s.op = Op::Car;
             if (need(5)) {
                 s.a = arg(1);
-                whole(arg(2), s.n);
+                if (arg(2) == "tow")
+                    s.n = -2; // the rollback (Livery::TowTruck), found when it's spawned
+                else if (arg(2) == "icecream")
+                    s.n = -5; // a Mister Melty truck (Livery::IceCream)
+                else if (arg(2) == "plow")
+                    s.n = -4; // Snow Command's plow-spreader (Livery::SnowPlow)
+                else if (arg(2) == "sports")
+                    s.n = -3; // the quickest everyday car (found when it's spawned)
+                else if (!arg(2).empty() && arg(2)[0] == '$')
+                    s.c = arg(2).substr(1); // the model in a story flag (a repo order's car)
+                else
+                    whole(arg(2), s.n);
                 s.b = arg(4);
                 s.x = 1e9f; // no heading: along the kerb
                 for (size_t i = 5; i < t.size(); ++i) {
-                    if (arg(i) == "paint")
+                    if (arg(i) == "paint" && i + 1 < t.size() && !arg(i + 1).empty() && arg(i + 1)[0] == '$')
+                        s.d = arg(++i).substr(1);
+                    else if (arg(i) == "paint")
                         whole(arg(++i), s.m);
                     else
                         number(arg(i), s.x);
@@ -378,6 +404,44 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                     error("roll: how many sides (2 or more)");
             }
         } else if (w == "scrap") { s.op = Op::Scrap; if (need(2)) s.a = arg(1); }
+        else if (w == "vanish") { s.op = Op::Vanish; if (need(2)) s.a = arg(1); }
+        else if (w == "escort") { s.op = Op::Escort; if (need(2)) s.a = arg(1); }
+        else if (w == "sell") {
+            s.op = Op::Sell;
+            if (need(3)) {
+                s.a = arg(1);
+                number(arg(2), s.x);
+            }
+        }
+        else if (w == "plow") {
+            s.op = Op::Plow;
+            if (need(3)) {
+                s.a = arg(1);
+                number(arg(2), s.x);
+            }
+        }
+        else if (w == "hit") {
+            s.op = Op::Hit;
+            s.x = 600.0f;
+            if (need(2)) {
+                s.a = arg(1);
+                if (t.size() > 2)
+                    number(arg(2), s.x);
+            }
+        }
+        else if (w == "damage") { s.op = Op::Damage; if (need(3)) { s.a = arg(1); s.b = arg(2); } }
+        else if (w == "winch") { s.op = Op::Winch; if (need(3)) { s.a = arg(1); s.b = arg(2); } }
+        else if (w == "unload") {
+            // unload <truck> at <marker> [heading]
+            s.op = Op::Unload;
+            if (need(4)) {
+                s.a = arg(1);
+                s.b = arg(3);
+                s.x = 1e9f;
+                if (t.size() > 4)
+                    number(arg(4), s.x);
+            }
+        }
         else if (w == "shoot") {
             s.op = Op::Shoot;
             if (need(2))
@@ -536,7 +600,16 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                 if (!whole(arg(2), s.n))
                     error(w + ": a whole number");
             }
-        } else if (w == "cash") { s.op = Op::Cash; if (need(2)) whole(arg(1), s.n); }
+        } else if (w == "cash") {
+            s.op = Op::Cash;
+            if (need(2)) {
+                const std::string& v = arg(1);
+                if (!v.empty() && (std::isalpha(static_cast<unsigned char>(v[0])) || v[0] == '_'))
+                    s.a = v; // a story flag holds the amount
+                else
+                    whole(v, s.n);
+            }
+        }
         else if (w == "log") { s.op = Op::Log; if (need(2)) s.text = arg(1); }
         else if (w == "checkpoint") { s.op = Op::Checkpoint; s.a = arg(1); }
         else if (w == "fail_if" || w == "clear_fail") {
@@ -636,7 +709,7 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
     }
 
     // Conditions can name this mission's dice rolls, catches and tails: roll.mood -> roll.<id>.mood, caught.skip == dead -> caught.<id>.skip == 2
-    static const std::regex kScoped(R"(\b(roll|caught|spotted|rammed)\.([A-Za-z0-9_]+)(\s*(==|!=)\s*(alive|dead))?)");
+    static const std::regex kScoped(R"(\b(roll|caught|spotted|rammed|hit)\.([A-Za-z0-9_]+)(\s*(==|!=)\s*(alive|dead))?)");
     for (Step& s : m.steps) {
         if (s.op != Op::JumpIfNot)
             continue;

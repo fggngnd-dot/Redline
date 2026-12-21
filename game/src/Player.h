@@ -13,6 +13,7 @@
 #include "gear/GearPose.h"
 #include "motion/ActiveRagdoll.h"
 #include "motion/GetUp.h"
+#include "water/BoatDeck.h"
 #include "water/Swimmer.h"
 
 #include <redline/physics/CharacterController.h>
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include <array>
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <memory>
@@ -40,7 +42,7 @@ struct PlayerInput {
 
 class Player {
 public:
-    enum class State { OnFoot, Ragdoll, GettingUp, InCar, Hidden, Swimming };
+    enum class State { OnFoot, Ragdoll, GettingUp, InCar, Hidden, Swimming, Climbing };
 
     Player(redline::physics::PhysicsWorld& world, const redline::physics::HumanoidRig& rig, const glm::vec3& feet,
            float yaw);
@@ -99,6 +101,10 @@ public:
     // with where the seat is) and the walking capsule waits out of the way.
     void enterCar();
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
+    // Held in a pose the game builds itself (a kart's laid-back seat, a skateboard stance): call every
+    // step after enterCar(), with where the feet go and which way the body faces. exitCar() lets go.
+    void holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation);
+    float hipHeight() const; // the pelvis joint's height above the feet standing at rest (m)
     // While "in" (enterCar): the body in any pose, its pelvis at `pelvis` (climbing into a cab).
     void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
@@ -117,6 +123,7 @@ public:
         glm::vec3 handL{0.0f}, handR{0.0f}, footL{0.0f}, footR{0.0f};
         float crouch = 0.2f;
         float standing = 0.0f;
+        float upright = 0.0f; // 1 = stood bolt upright on a scooter's deck (the body hardly tips toward the bars)
         float lookYaw = 0.0f; // the head turned toward where the camera looks (radians, relative to the bike)
     };
     void rideBike(const BikeRide& ride);
@@ -146,6 +153,19 @@ public:
     // A good point for the camera to look at (upper chest).
     glm::vec3 focus() const;
     bool onGround() const { return m_controller.onGround(); }
+    JPH::BodyID groundBody() const { return m_controller.groundBody(); }
+    // Standing on something that turns (a boat's deck): turn with it.
+    void turnWith(float yawChange) { m_yaw += yawChange; }
+    // Boats B1: climbing aboard from the water at a grip on the gunwale (motion/ClimbAboard.h, ~3.2 s).
+    // The game keeps `climbFrame` (the boat's hull frame to world) up to date every step.
+    void climbAboard(const water::BoatGrip& grip, const glm::mat4& deckToWorld);
+    bool climbing() const { return m_state == State::Climbing; }
+    float climbTime() const { return m_climbTime; }
+    const water::BoatGrip& climbGrip() const { return m_climbGrip; }
+    glm::mat4 climbFrame{1.0f};
+    glm::vec3 climbFrameVelocity{0.0f}; // the deck where he steps onto it (world)
+    // Standing at `feet` on something already moving at `velocity` (a boat's deck).
+    void teleportMoving(const glm::vec3& feet, float yaw, const glm::vec3& velocity);
     const LocomotionState& locomotion() const { return m_loco; } // stride phase (footsteps)
 
     // What's in the player's hands and whether they're aiming (set by the
@@ -204,6 +224,7 @@ private:
     void stepRagdoll(const PlayerInput& input, float dt);
     void stepGettingUp(float dt);
     void stepSwimming(const PlayerInput& input, float dt);
+    void stepClimbing(float dt);
     void startRagdoll(const glm::vec3& velocity);
     void startStagger();
     void recoverFromStagger();
@@ -224,6 +245,7 @@ private:
     LocomotionState m_loco;
     float m_time = 0.0f;
     float m_stateTime = 0.0f;
+    glm::vec3 m_carried{0.0f};        // the ground's speed when he last stood on it (kept in the air)
     float m_fallSpeed = 0.0f;         // fastest downward speed since leaving the ground
     float m_stillTime = 0.0f;         // ragdoll: how long it has lain still
     float m_landing = 0.0f;           // hardest landing not yet taken (takeLanding)
@@ -249,6 +271,8 @@ private:
 
     water::Swimmer m_swim;
     bool m_diving = false;
+    water::BoatGrip m_climbGrip;
+    float m_climbTime = 0.0f;
     static constexpr float kChestAboveFeet = 1.35f; // the walking capsule's feet hang this far under the swimmer's chest
 };
 
