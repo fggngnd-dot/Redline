@@ -34,6 +34,7 @@ struct GameSettings {
     bool antiAliasing = true;
     bool temporalAA = true; // replaces FXAA while on
     float filmGrain = 0.0f;
+    float filmHighlights = 1.0f;  // 0 .. 1: bright coloured lights run to white like film (Renderer::filmLook; 0 = the old per-channel curve)
     float motionBlur = 0.0f;      // 0 off (vvslov: off by default) .. 1 (how long the shutter stays open, in 60 fps frames)
     bool depthOfField = true;     // aiming focuses on the target and softens the background
     bool lensEffects = true;      // lens dirt, colour fringing, ghosts of bright lights

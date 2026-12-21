@@ -553,6 +553,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA), when temporal anti-aliasing is off.", &s.antiAliasing)));
         items.push_back(header("CAMERA"));
         items.push_back(withReset(slider("Film grain", "A fine film-like grain over the picture.", &s.filmGrain, 0.0f, 1.0f, 0.05f, percent), 0.0f));
+        items.push_back(withReset(slider("Film highlights", "Bright coloured lights (neon, sodium lamps, tail lights, a sunset) fade toward white like film instead of clipping to flat colour. 0 = the old curve.", &s.filmHighlights, 0.0f, 1.0f, 0.05f, percent), def.filmHighlights));
         items.push_back(withReset(slider("Motion blur", "Off by default. Moving things and quick turns smear like a film camera's shutter.", &s.motionBlur, 0.0f, 1.0f, 0.05f, percent), def.motionBlur));
         items.push_back(custom(toggle("Depth of field", "Aiming focuses on what's under the crosshair, and cutscene close-ups on faces, softening the background.", &s.depthOfField)));
         items.push_back(custom(toggle("Lens effects", "Lens dirt lit by bright lights, slight colour fringing at the edges, faint ghosts of bright lights.", &s.lensEffects)));

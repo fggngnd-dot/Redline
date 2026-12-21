@@ -471,19 +471,44 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
     return mix(skyColor(dir), c, haze);
 }
 
-// Filmic tone mapping (Lottes' curve, see ColorGrade), the colour grade, then gamma.
-vec3 toneMapAndGrade(vec3 c)
+// Film-style tone curve (Lottes' curve, see ColorGrade, inside the AgX-style
+// inset / outset: see the Direct3D 12 filmCurve for the why). uFilm 0 = the
+// plain per-channel curve, 1 = full.
+uniform float uFilm;
+vec3 filmCurve(vec3 c, vec4 curve, float film)
+{
+    // GLSL fills matrices by column: these are the same numbers as the HLSL rows.
+    const mat3 inset = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                            0.0784335999999992, 0.878468636469772, 0.0784336,
+                            0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+    const mat3 outset = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                             -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                             -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+    c = max(c, vec3(0.0));
+    c = mix(c, inset * c, film);
+    float a = curve.x, ad = curve.x * curve.y;
+    c = pow(c, vec3(a)) / (pow(c, vec3(ad)) * curve.z + curve.w);
+    c = mix(c, outset * c, film);
+    return clamp(c, 0.0, 1.0);
+}
+
+// The whole look, linear in, linear display-referred out (see the D3D12 grade()).
+vec3 grade(vec3 c, vec4 curve)
 {
     c = max(c * uGradeBalance.rgb, vec3(0.0)); // white balance, before the curve like a camera
-    float a = uGradeCurve.x, ad = uGradeCurve.x * uGradeCurve.y;
-    c = clamp(pow(c, vec3(a)) / (pow(c, vec3(ad)) * uGradeCurve.z + uGradeCurve.w), 0.0, 1.0);
+    c = filmCurve(c, curve, uFilm);
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(l), c, uGradeBalance.w);
     c *= 1.0 + (uGradeShadows.rgb - 1.0) * (1.0 - l);   // tinted shadows
     c *= 1.0 + (uGradeHighlights.rgb - 1.0) * l;        // tinted highlights
     c = clamp(c, 0.0, 1.0);
     c = c * c * (3.0 - 2.0 * c) * uGradeShadows.w + c * (1.0 - uGradeShadows.w); // gentle S-curve
-    return pow(c, vec3(1.0 / 2.2));
+    return c;
+}
+
+vec3 toneMapAndGrade(vec3 c)
+{
+    return pow(grade(c, uGradeCurve), vec3(1.0 / 2.2));
 }
 
 // Weather (look step 12). uWind: xy the wind over the ground (m/s, x east,

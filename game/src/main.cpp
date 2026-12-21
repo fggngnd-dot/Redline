@@ -432,6 +432,8 @@ bool writeRadioDemo(const std::string& path)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
+//   --film-look F              film-style highlights 0..1 (0 = the old per-channel tone curve; default: the setting)
+//   --pbr-range                PBR range check debug view (implausible base colours painted red/yellow/blue/magenta)
 //   --no-lens                  no lens dirt, colour fringing or ghosts
 //   --no-volumetrics           no sun shafts or lamp halos (volumetric light)
 //   --dof F A                  depth of field focused at F metres, aperture A (blur pixels at 1080p)
@@ -675,6 +677,7 @@ struct Options {
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
+    float filmLook = -1.0f;            // --film-look F (0 old per-channel curve .. 1; below 0: the setting)
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
     bool lens = true;                  // --no-lens
     bool volumetrics = true;           // --no-volumetrics
@@ -1072,6 +1075,8 @@ Options parseOptions(int argc, char** argv)
             o.grade = false;
         } else if (!std::strcmp(argv[i], "--motion-blur") && i + 1 < argc) {
             o.motionBlur = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--film-look") && i + 1 < argc) {
+            o.filmLook = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--no-lens")) {
             o.lens = false;
         } else if (!std::strcmp(argv[i], "--no-volumetrics")) {
@@ -3008,6 +3013,7 @@ int run(int argc, char** argv)
         renderer.temporalAA = settings.temporalAA && opt.temporalAA;
         renderer.motionBlurStrength = opt.motionBlur >= 0.0f ? opt.motionBlur : settings.motionBlur;
         renderer.motionBlur = renderer.motionBlurStrength > 0.0f;
+        renderer.filmLook = std::clamp(opt.filmLook >= 0.0f ? opt.filmLook : settings.filmHighlights, 0.0f, 1.0f);
         renderer.lensEffects = settings.lensEffects && opt.lens;
         renderer.renderScale = opt.renderScale > 0.0f ? opt.renderScale : renderScaleFor(settings.renderScale);
         renderer.dlssMode = opt.dlss >= 0 ? opt.dlss : settings.dlss;

@@ -78,7 +78,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
-    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), zw spare
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w spare
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -579,18 +579,50 @@ float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel)
 }
 
 // Filmic tone mapping (Lottes' curve, see ColorGrade), the colour grade, then gamma.
-float3 toneMapAndGrade(float3 c)
+// Film-style tone curve (Unreal 5.9 study U6; the AgX idea, Sobotka 2022):
+// before the curve, the colour is pulled a little toward the other primaries
+// ("inset"), the curve is applied per channel, then the inset is undone
+// ("outset"). Greys come out exactly as before (the matrices keep neutral
+// axis), but very bright saturated light (neon, sodium, tail lights, the sun
+// in a sunset) now runs to white the way film and the eye see it instead of
+// clipping to a flat, hue-skewed yellow / cyan / magenta. `film` 0 = the
+// plain per-channel curve, 1 = full. Matrices: the published AgX Rec.709
+// inset and its inverse (Wrensch 2023 "Minimal AgX").
+float3 filmCurve(float3 c, float4 curve, float film)
+{
+    const float3x3 inset = float3x3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                                    0.0784335999999992, 0.878468636469772, 0.0784336,
+                                    0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+    const float3x3 outset = float3x3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                                     -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                                     -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+    c = max(c, 0.0);
+    c = lerp(c, mul(c, inset), film);
+    float a = curve.x, ad = curve.x * curve.y;
+    c = pow(c, a) / (pow(c, ad) * curve.z + curve.w);
+    c = lerp(c, mul(c, outset), film);
+    return saturate(c);
+}
+
+// The whole look, linear in, linear display-referred out (0..1 at the curve's
+// white): white balance, the film curve (ColorGrade::curve() for any white
+// point, so an HDR output can pass its own), saturation, tints, S-curve.
+float3 grade(float3 c, float4 curve)
 {
     c = max(c * gGradeBalance.rgb, 0.0); // white balance, before the curve like a camera
-    float a = gGradeCurve.x, ad = gGradeCurve.x * gGradeCurve.y;
-    c = saturate(pow(c, a) / (pow(c, ad) * gGradeCurve.z + gGradeCurve.w));
+    c = filmCurve(c, curve, gUpscale.z);
     float l = dot(c, float3(0.2126, 0.7152, 0.0722));
     c = lerp(l.xxx, c, gGradeBalance.w);
     c *= 1.0 + (gGradeShadows.rgb - 1.0) * (1.0 - l);   // tinted shadows
     c *= 1.0 + (gGradeHighlights.rgb - 1.0) * l;        // tinted highlights
     c = saturate(c);
     c = c * c * (3.0 - 2.0 * c) * gGradeShadows.w + c * (1.0 - gGradeShadows.w); // gentle S-curve
-    return pow(c, 1.0 / 2.2);
+    return c;
+}
+
+float3 toneMapAndGrade(float3 c)
+{
+    return pow(grade(c, gGradeCurve), 1.0 / 2.2);
 }
 
 float luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }

@@ -1202,6 +1202,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_tonemapShader->set("uBloom", 1);
     m_tonemapShader->set("uBloomStrength", bloom ? 0.06f : 0.0f);
     m_tonemapShader->set("uExposure", env.exposure * display.brightness);
+    m_tonemapShader->set("uFilm", std::clamp(filmLook, 0.0f, 1.0f));
     bindTexture(2, m_exposure.texture);
     m_tonemapShader->set("uExposureTex", 2);
     m_tonemapShader->set("uAutoExposure", autoExposure ? 1 : 0);

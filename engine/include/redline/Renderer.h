@@ -462,6 +462,10 @@ public:
     // Lens dirt lit up by bright lights, slight colour fringing at the edges
     // and faint ghost reflections of bright lights (the lens, not the eye).
     bool lensEffects = true;
+    // Film-style tone curve (0..1): bright saturated light runs to white like
+    // film (AgX-style inset/outset around the ColorGrade curve) instead of
+    // clipping per channel. 0 = the plain per-channel curve. Greys unchanged.
+    float filmLook = 1.0f;
 
     // Debug views (dev menu DEBUG, --pbr-range). 1 = PBR range check: every
     // surface painted by whether its base colour is physically plausible (red
