@@ -871,7 +871,7 @@ bool renderCarAudioDemo(const std::string& path)
         }
     };
     for (const CarDesign& d : carCatalogue()) {
-        if (d.make == "Hondon't" || d.make == "BMV")
+        if (d.make == "Sorano" || d.make == "Rhenwald")
             continue; // same sound as another model; keep the file short
         auto engine = std::make_shared<EngineVoice>(engineTable(d.sound), d.sound == EngineSound::Electric, 11u);
         engine->redline = d.physics.redlineRpm;

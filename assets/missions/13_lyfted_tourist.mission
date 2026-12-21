@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # A tourist from a hotel to a landmark, full of questions. Teo can tell
 # them the truth about Shy Town or make things up; they love it either way,
@@ -11,13 +11,13 @@
 mission lyft_tourist
 title "The tourist"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "Fresh off the plane, full of questions about Shy Town."
 requires done.out
 repeatable
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 

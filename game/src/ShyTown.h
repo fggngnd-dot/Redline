@@ -38,11 +38,11 @@ enum class LandmarkId {
     HandcuffTower,       // tapering black tower with X braces and two masts
     WrigglyBuilding,     // white terracotta clock tower on the river
     TribulationTower,    // gothic newspaper tower with flying buttresses
-    WashingtomeLibrary,  // Harold Washingtome Library: red granite and brick, green roof owls
+    WashingtomeLibrary,  // Shy Town Central Library: red granite and brick, green roof owls
     TheLegume,           // the mirror-polished bean sculpture in Millennial Park
     CourtlandFountain,   // pink marble wedding-cake fountain in Grant-ed Park
-    NavelPier,           // the pier: halls, the Navel Gazer Ferris wheel
-    FieldMuseum,         // Field Museum of Natural Hysteria: white marble, columns
+    NavelPier,           // the pier: halls, the Pier Wheel Ferris wheel
+    FieldMuseum,         // Shy Town Museum of Natural History: white marble, columns
     SheddingAquarium,    // octagonal dome on the lake
     AddledPlanetarium,   // copper dome on the point
     WrigglyField,        // the ballpark: brick, ivy, the red marquee
@@ -59,7 +59,7 @@ struct LandmarkSite {
     glm::vec2 size;  // footprint, metres (X, Z): which blocks it takes
 };
 
-// An El line (Constantly Tardy Authority), as a path in map units. The
+// An El line (Shy Town Transit Authority), as a path in map units. The
 // tracks follow the street grid, so the path is snapped to it.
 struct ElLine {
     const char* name;
