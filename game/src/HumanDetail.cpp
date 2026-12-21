@@ -968,6 +968,12 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
         pack.hairTriangles.clear();
     }
     std::string probe;
+    if (!pack.valid() && !pack.garments.empty() && !pack.target.empty() && readText(pack.target, probe)) {
+        // A wardrobe-only pack (tools/characters/street.json): garments for other bodies, no skin.
+        redline::log::info("Character pack " + name + ": wardrobe only, " + std::to_string(pack.garments.size()) + " garments");
+        g_packs.push_back(std::move(pack));
+        return;
+    }
     if (!pack.valid() || pack.target.empty() || !readText(pack.target, probe)) {
         redline::log::warn("Character pack " + name + " is incomplete: using the runtime body");
         return;
@@ -985,7 +991,7 @@ const HumanTextures& humanTextures() { return g_textures; }
 
 const std::vector<const char*>& characterPackNames()
 {
-    static const std::vector<const char*> names{"teo", "heroine"};
+    static const std::vector<const char*> names{"teo", "heroine", "street"};
     return names;
 }
 

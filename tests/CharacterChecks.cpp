@@ -483,7 +483,7 @@ int main()
         for (int i = 0; i < kCivilianLooks && size_t(i) < looks.size(); ++i) {
             const CharacterLook& l = looks[size_t(i)].look;
             if (!l.body.empty()) bodies.insert(l.body[0].first);
-            dressed += l.wardrobe == "teo" && (l.outfit.size() >= 3 || l.shorts) ? 1 : 0;
+            dressed += (l.wardrobe == "teo" || l.wardrobe == "street") && (l.outfit.size() >= 3 || l.shorts) ? 1 : 0;
             if (l.shorts) std::printf("   in shorts (painted until C8): look %d\n", i);
             women += looks[size_t(i)].female ? 1 : 0;
             older += looks[size_t(i)].older ? 1 : 0;
@@ -494,6 +494,8 @@ int main()
 
         std::set<int> garmentLayers;
         for (const Garment& g : teo->garments) garmentLayers.insert(g.layer);
+        if (const CharacterPack* street = characterPack("street"))
+            for (const Garment& g : street->garments) garmentLayers.insert(g.layer);
         // 98th percentile distance (dm) from a garment vertex to the nearest bare-body
         // vertex (loose hems and an open jacket's fronts hang off; grid of 0.5 dm cells).
         auto fitOf = [&](const redline::SkinnedMeshData& bareBody, const redline::SkinnedMeshData& dressedBody) {
@@ -528,12 +530,18 @@ int main()
             redline::physics::HumanoidRig prig(1.60f + 0.07f * float(pl.rig), 72.0f);
             CharacterLook bare = pl.look;
             bare.outfit.clear();
+            // Cloth only: a shoe's sole and lining stand off the bare foot by design, and with
+            // the street wardrobe's lighter tops they'd be more than 2% of the vertices.
+            CharacterLook cloth = pl.look;
+            cloth.outfit.erase(std::remove(cloth.outfit.begin(), cloth.outfit.end(), std::string("trainers")), cloth.outfit.end());
             redline::SkinnedMeshData bareBody, dressedBody;
-            const bool ok = loadHumanBody(prig, bare, bareBody, &error) && loadHumanBody(prig, pl.look, dressedBody, &error);
+            const bool ok = loadHumanBody(prig, bare, bareBody, &error) && loadHumanBody(prig, cloth, dressedBody, &error);
             if (!ok) { check(false, "a person loads bare and dressed", 0.0); continue; }
             const float fit = fitOf(bareBody, dressedBody);
             if (fit < 0.0f) { check(false, "a dressed person has garment vertices", 0.0); continue; }
-            std::printf("   %s: %.1f cm\n", pl.look.body[0].first.c_str(), fit * 10.0f);
+            std::string worn;
+            for (const std::string& o : pl.look.outfit) worn += " " + o;
+            std::printf("   %s: %.1f cm (%s)\n", pl.look.body[0].first.c_str(), fit * 10.0f, worn.c_str());
             worst = std::max(worst, fit);
         }
         check(checkedPeople >= 5, "people checked dressed", checkedPeople);
@@ -663,6 +671,35 @@ int main()
             } else {
                 std::printf("%s\n", err.c_str());
             }
+        }
+    }
+
+    // The street wardrobe (people rebuild P1): garments for Shy Town's people, no skin of its own.
+    std::printf("-- Street wardrobe\n");
+    {
+        const CharacterPack* street = characterPack("street");
+        check(street != nullptr && !street->valid(), "the street wardrobe is registered, wardrobe only", street ? 1.0 : 0.0);
+        if (street) {
+            std::set<std::string> names;
+            for (const Garment& g : street->garments)
+                names.insert(g.name);
+            const char* want[] = {"tee", "longsleeve", "shirt", "sweatshirt", "bomber", "jeans", "chinos", "shorts", "trainers"};
+            int found = 0;
+            for (const char* w : want)
+                found += int(names.count(w));
+            check(found == 9, "it has every garment the people pick from", found);
+            CharacterLook look;
+            look.body = {{"caucasian-female-young", 1.0f}};
+            look.female = true;
+            look.wardrobe = "street";
+            look.outfit = {"shirt", "shorts", "trainers"};
+            redline::SkinnedMeshData body;
+            std::string err;
+            const bool ok = loadHumanBody(rig, look, body, &err);
+            check(ok, "a woman's body wears its shirt and shorts", ok ? 1.0 : 0.0);
+            look.pack = "street"; // as a body it isn't one: the runtime body
+            redline::SkinnedMeshData plain;
+            check(loadHumanBody(rig, look, plain, &err), "a wardrobe-only pack named as the body falls back safely", 1.0);
         }
     }
 
