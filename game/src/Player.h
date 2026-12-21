@@ -6,6 +6,7 @@
 // bones() to know where to draw each body part.
 
 #include "motion/Emotes.h"
+#include "motion/Carry.h"
 #include "motion/Chill.h"
 #include "Animation.h"
 #include "combat/WeaponPose.h"
@@ -193,6 +194,14 @@ public:
     bool handBag = false;
     bool handBagGunOut = false;
     float handBagKg = 18.0f;
+    // A carcass over his shoulders (the fireman's carry, motion/Carry.h), set by
+    // the game each step: he walks heavy (no sprint, no jump), both hands on
+    // its legs. carryFrame() says where to pose the carcass (after step()).
+    bool shoulderCarry = false;
+    float shoulderCarryKg = 60.0f;
+    float shoulderCarryLift = 1.0f; // 0..1 heaving it up off the ground (he dips and rises)
+    float carryBlend() const { return m_carry.blend; }
+    motion::CarryFrame carryFrame() const { return motion::shoulderCarryFrame(m_bones, m_rig, m_carry); }
     // Which hand has it (+1 right, -1 left) and how far the carry is posed (0..1).
     int bagSide() const { return m_bagSide; }
     float bagBlend() const { return m_bagBlend; }
@@ -323,6 +332,8 @@ private:
     int m_bagSide = 1;
     float m_bagBlend = 0.0f;
     float m_bagSwing = 0.0f, m_bagSwingVel = 0.0f; // the bag's pendulum (rad), pushed by his steps
+    motion::ShoulderCarry m_carry;
+    float m_carryLastYaw = 0.0f, m_carryLastSpeed = 0.0f;
     float m_wadeArms = 0.0f;            // 0 arms down .. 1 held up out of waist-deep water (eased)
     float m_time = 0.0f;
     float m_stateTime = 0.0f;

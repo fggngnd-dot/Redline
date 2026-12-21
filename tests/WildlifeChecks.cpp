@@ -177,6 +177,70 @@ int main()
         sim.dropPlayerAt(c.x + 1.2f, c.z, 0.0f);
     }
     run(sim, idle, 1.0f);
+
+    // The fireman's carry: tap E to shoulder it, walk heavy, E to put it down.
+    if (deer) {
+        std::printf("Fireman's carry:\n");
+        SimInput tap;
+        tap.hunting.interact = tap.hunting.interactHeld = true;
+        sim.update(tap, Simulation::kStep);
+        tap.hunting.interact = false;
+        for (int i = 0; i < 5; ++i)
+            sim.update(tap, Simulation::kStep);
+        run(sim, idle, 1.6f); // heaved up and settled
+        check(deer->carried && sim.player().carryBlend() > 0.9f, "tapped E: the deer goes up over his shoulders", deer->carried ? 1 : 0);
+        using namespace redline::physics;
+        const auto& tb = sim.player().bones();
+        const glm::vec3 f = sim.player().feet();
+        const float over = deer->bones[wildlife::Chest].position.y - f.y;
+        check(over > 1.25f && over < 2.1f, "its body rides at shoulder height (m above his feet)", over);
+        const glm::vec3 handL = tb[ForeArmL].position + tb[ForeArmL].rotation * glm::vec3(0.0f, -sim.player().rig().boneLength(ForeArmL), 0.0f);
+        const glm::vec3 handR = tb[ForeArmR].position + tb[ForeArmR].rotation * glm::vec3(0.0f, -sim.player().rig().boneLength(ForeArmR), 0.0f);
+        const float frontGap = std::min(glm::distance(deer->bones[wildlife::FrontLowerL].position, handL),
+                                        glm::distance(deer->bones[wildlife::FrontFootL].position, handL));
+        const float hindGap = std::min(glm::distance(deer->bones[wildlife::HindLowerR].position, handR),
+                                       glm::distance(deer->bones[wildlife::HindFootR].position, handR));
+        check(frontGap < 0.3f && hindGap < 0.3f, "front legs in his left hand, hind legs in his right (worst gap, m)",
+              std::max(frontGap, hindGap));
+        check(deer->bones[wildlife::Head].position.y < deer->bones[wildlife::Chest].position.y - 0.2f,
+              "its head hangs down his side", deer->bones[wildlife::Chest].position.y - deer->bones[wildlife::Head].position.y);
+        // Walking under it: slower, no sprint, and it rocks with his steps.
+        SimInput walk;
+        walk.move = {0.0f, 1.0f};
+        walk.sprint = true;
+        walk.cameraYaw = 0.0f;
+        const glm::vec3 from = sim.player().feet();
+        float swayMin = 1.0f, swayMax = -1.0f, headMin = 99.0f, headMax = -99.0f;
+        bool nanFree = true;
+        for (int i = 0; i < 3 * 60; ++i) {
+            sim.update(walk, Simulation::kStep);
+            const motion::CarryFrame cf = sim.player().carryFrame();
+            swayMin = std::min(swayMin, cf.sway.x);
+            swayMax = std::max(swayMax, cf.sway.x);
+            const float hy = deer->bones[wildlife::Head].position.y - sim.player().feet().y;
+            headMin = std::min(headMin, hy);
+            headMax = std::max(headMax, hy);
+            nanFree = nanFree && !std::isnan(deer->bones[wildlife::Head].position.x);
+        }
+        const float pace = glm::length(flat(sim.player().feet()) - flat(from)) / 3.0f;
+        check(pace > 0.6f && pace < 2.1f, "walks heavy under it: a walk, not a jog or a sprint (m/s)", pace);
+        check(swayMax - swayMin > 0.01f && headMax - headMin > 0.03f, "it rocks on his shoulders, its head swinging (m)", headMax - headMin);
+        check(nanFree, "carried bones stay finite", nanFree ? 1 : 0);
+        // Put it down.
+        SimInput put;
+        put.hunting.interact = put.hunting.interactHeld = true;
+        sim.update(put, Simulation::kStep);
+        put.hunting.interact = false;
+        for (int i = 0; i < 10; ++i)
+            sim.update(put, Simulation::kStep);
+        run(sim, idle, 4.0f);
+        const float lies = deer->bones[wildlife::Chest].position.y - sim.player().feet().y;
+        check(!deer->carried && lies < 0.8f, "E: shrugged off, it lands on the ground (chest m above his feet)", lies);
+        check(sim.hunting().pelts().empty(), "and it wasn't skinned by the same press", double(sim.hunting().pelts().size()));
+        const glm::vec3 c = deer->bones[wildlife::Chest].position;
+        sim.dropPlayerAt(c.x + 1.2f, c.z, 0.0f);
+        run(sim, idle, 1.0f);
+    }
     SimInput skin;
     skin.hunting.interactHeld = true;
     run(sim, skin, 5.0f);

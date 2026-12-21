@@ -425,6 +425,79 @@ void poseToWorld(const AnimalSkeleton& sk, const AnimalPose& pose, const glm::ve
     }
 }
 
+namespace {
+// Turns bone `b` (world) so it points along `dir` (by `weight`), carrying everything below it along.
+void aimAnimalBone(const AnimalSkeleton& sk, AnimalBones& bones, int b, const glm::vec3& dir, float weight)
+{
+    std::array<glm::quat, AnimalBoneCount> local;
+    for (int c = 0; c < AnimalBoneCount; ++c) {
+        const int p = kParent[c];
+        local[size_t(c)] = p < 0 ? bones[size_t(c)].rotation : glm::inverse(bones[size_t(p)].rotation) * bones[size_t(c)].rotation;
+    }
+    const glm::vec3 rest = sk.end(b) - sk.joint(b);
+    if (glm::length(rest) < 1e-5f || glm::length(dir) < 1e-5f)
+        return;
+    const glm::vec3 now = glm::normalize(bones[size_t(b)].rotation * rest);
+    const glm::vec3 want = glm::normalize(dir);
+    const float c = std::clamp(glm::dot(now, want), -1.0f, 1.0f);
+    glm::vec3 axis = glm::cross(now, want);
+    if (glm::length(axis) < 1e-6f)
+        return;
+    const glm::quat turn = glm::angleAxis(std::acos(c) * weight, glm::normalize(axis));
+    bones[size_t(b)].rotation = glm::normalize(turn * bones[size_t(b)].rotation);
+    for (int ch = b + 1; ch < AnimalBoneCount; ++ch) {
+        bool below = false;
+        for (int a = kParent[ch]; a >= 0; a = kParent[a])
+            if (a == b) {
+                below = true;
+                break;
+            }
+        if (!below)
+            continue;
+        const BoneTransform& pt = bones[size_t(kParent[ch])];
+        bones[size_t(ch)].position = pt.position + pt.rotation * (sk.joint(ch) - sk.joint(kParent[ch]));
+        bones[size_t(ch)].rotation = glm::normalize(pt.rotation * local[size_t(ch)]);
+    }
+}
+} // namespace
+
+void carriedPose(const AnimalSkeleton& sk, const glm::vec3& shoulders, const glm::quat& carrier,
+                 const glm::vec3& gripFront, const glm::vec3& gripHind, const glm::vec2& sway, AnimalBones& out)
+{
+    // Its spine across his shoulders (head to his left), its back up and behind
+    // his neck, legs reaching forward and down to his hands.
+    const glm::vec3 zA(1.0f, 0.0f, 0.0f);
+    const glm::vec3 yA = glm::normalize(glm::vec3(0.0f, 0.72f, -0.69f));
+    const glm::vec3 xA = glm::cross(yA, zA);
+    const glm::quat across = glm::quat_cast(glm::mat3(xA, yA, zA));
+    const glm::quat rock = glm::angleAxis(sway.x * 0.5f, glm::vec3(1, 0, 0)) * glm::angleAxis(sway.y * 0.35f, glm::vec3(0, 0, 1));
+    const glm::quat facing = glm::normalize(carrier * rock * across);
+    // The belly (between the chest and the hips, underneath) rests on his neck.
+    const glm::vec3 belly = (sk.joint(Pelvis) + sk.joint(Chest)) * 0.5f - glm::vec3(0.0f, sk.radius(Chest) * 0.85f, 0.0f);
+    AnimalPose pose;
+    poseToWorld(sk, pose, shoulders - facing * belly, facing, out);
+
+    const glm::vec3 down(0.0f, -1.0f, 0.0f);
+    const glm::vec3 left = carrier * glm::vec3(1, 0, 0), fwd = carrier * glm::vec3(0, 0, 1);
+    // Head and neck hang down his left side (swinging), the tail down his right.
+    const glm::vec3 hang = down + left * 0.45f + fwd * (0.15f + sway.x * 1.2f) + left * sway.y * 0.8f;
+    aimAnimalBone(sk, out, Neck, hang, 0.85f);
+    aimAnimalBone(sk, out, Head, down + left * 0.15f + fwd * (0.25f + sway.x * 1.5f), 0.7f);
+    aimAnimalBone(sk, out, Tail, down - left * 0.3f - fwd * 0.1f, 0.6f);
+    // Legs gathered in his hands, the lower legs on past them.
+    auto leg = [&](int upper, const glm::vec3& grip, float side) {
+        const glm::vec3 at = grip + left * (0.03f * side);
+        aimAnimalBone(sk, out, upper, at - out[size_t(upper)].position, 1.0f);
+        const int lower = upper + 1, foot = upper + 2;
+        aimAnimalBone(sk, out, lower, at - out[size_t(lower)].position, 1.0f);
+        aimAnimalBone(sk, out, foot, down + fwd * 0.4f, 0.8f);
+    };
+    leg(FrontUpperL, gripFront, 1.0f);
+    leg(FrontUpperR, gripFront, -1.0f);
+    leg(HindUpperL, gripHind, 1.0f);
+    leg(HindUpperR, gripHind, -1.0f);
+}
+
 void animalSkinMatrices(const AnimalSkeleton& /*skeleton*/, const AnimalBones& bones, const glm::vec3& anchor,
                         std::vector<glm::mat4>& out)
 {

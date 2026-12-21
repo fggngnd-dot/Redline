@@ -1929,7 +1929,73 @@ void Simulation::stepWildlife(const SimInput& input)
     ctx.playerYaw = m_player->yaw();
     ctx.onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
     ctx.time = m_time;
-    m_hunting->step(input.hunting, ctx, m_wildlife->takeDeaths(), kStep);
+    ctx.carryMaxKg = motion::kMaxShoulderKg;
+
+    // The fireman's carry: E puts it down; anything that takes him off his feet
+    // (a car, a fall, the water, a ladder) drops it.
+    hunting::HuntingInput hin = input.hunting;
+    if (m_carryKeyHeld && !(hin.interact || hin.interactHeld))
+        m_carryKeyHeld = false;
+    if (m_carriedAnimal) {
+        const wildlife::Animal* a = m_wildlife->find(m_carriedAnimal);
+        const bool keep = a && a->carried && ctx.onFoot && wildlifeEnabled;
+        const bool drop = keep && m_carryLift >= 1.0f && hin.interact;
+        if (!keep || drop) {
+            const float yaw = m_player->yaw();
+            const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw));
+            // Rolled off forward and to the side, the way you shrug a load off.
+            m_wildlife->putDown(m_carriedAnimal, m_player->velocity() + fwd * (drop ? 1.4f : 0.5f) + glm::vec3(0.0f, 0.6f, 0.0f));
+            redline::log::info(drop ? "Put the carcass down" : "Dropped the carcass");
+            m_carriedAnimal = 0;
+            m_carryKeyHeld = drop;
+        } else if (a) {
+            ctx.carrying = a->legendary >= 0 ? wildlife::legendary(a->legendary).name : wildlife::species(a->species).name;
+        }
+    }
+    if (m_carryKeyHeld) {
+        hin.interact = false;
+        hin.interactHeld = false;
+    }
+    m_hunting->step(hin, ctx, m_wildlife->takeDeaths(), kStep);
+    if (const uint32_t h = m_hunting->takeHoist(); h && ctx.onFoot)
+        shoulderCarcass(h);
+    m_player->shoulderCarry = m_carriedAnimal != 0;
+    if (const wildlife::Animal* a = m_carriedAnimal ? m_wildlife->find(m_carriedAnimal) : nullptr) {
+        m_player->shoulderCarryKg = m_wildlife->build(a->build).skeleton.mass();
+        m_player->shoulderCarryLift = m_carryLift;
+    }
+}
+
+bool Simulation::shoulderCarcass(uint32_t id)
+{
+    if (m_carriedAnimal)
+        return false;
+    const wildlife::Animal* a = m_wildlife->find(id);
+    if (!a)
+        return false;
+    m_carryFrom = a->bones;
+    if (!m_wildlife->hoist(id, motion::kMaxShoulderKg))
+        return false;
+    m_carriedAnimal = id;
+    m_carryLift = 0.0f;
+    m_player->shoulderCarry = true;
+    m_player->shoulderCarryKg = m_wildlife->build(a->build).skeleton.mass();
+    m_player->shoulderCarryLift = 0.0f;
+    char msg[128];
+    std::snprintf(msg, sizeof msg, "Shouldered the %s (%.0f kg)", wildlife::species(a->species).name,
+                  double(m_player->shoulderCarryKg));
+    redline::log::info(msg);
+    return true;
+}
+
+void Simulation::stepShoulderCarry()
+{
+    if (!m_carriedAnimal)
+        return;
+    // Posed on him after he's moved this step (wildlife::carriedPose).
+    m_carryLift = std::min(1.0f, m_carryLift + kStep / 1.1f);
+    const motion::CarryFrame f = m_player->carryFrame();
+    m_wildlife->carry(m_carriedAnimal, f.shoulders, f.facing, f.gripFront, f.gripHind, f.sway, m_carryLift, m_carryFrom);
 }
 
 void Simulation::step(const SimInput& rawInput)
@@ -2043,7 +2109,7 @@ void Simulation::step(const SimInput& rawInput)
         mods.limp = fx.limp;
         mods.limpLeft = fx.limpLeft;
         mods.stagger = fx.stagger;
-        mods.frozen = fx.frozen;
+        mods.frozen = fx.frozen || (m_carriedAnimal && m_carryLift < 1.0f); // (heaving a carcass up)
         m_combat->bodySpread = fx.extraSpread;
     }
     stepBodyCold(); // after the body's own mods: the cold slows and shakes him on top
@@ -2111,6 +2177,7 @@ void Simulation::step(const SimInput& rawInput)
         beforePhysicsStep(kStep);
     { RL_SIM_SCOPE("sim: physics"); m_physics->step(kStep); }
     m_player->afterPhysics();
+    stepShoulderCarry();
     { RL_SIM_SCOPE("sim: people after"); m_peds->afterPhysics(); }
     { RL_SIM_SCOPE("sim: wildlife after"); m_wildlife->afterPhysics(); }
     m_combat->afterPhysics(*m_player);

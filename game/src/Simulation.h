@@ -871,6 +871,19 @@ private:
     std::unique_ptr<combat::ShotTargets> m_animalTargets; // the animals and birds
     std::unique_ptr<combat::ShotTargets> m_allTargets;    // both: what m_combat shoots at
     std::unique_ptr<wildlife::WildlifeSystem> m_wildlife;
+    // The fireman's carry: the carcass on Teo's shoulders (0: none), how far
+    // he's heaved it up (0..1) and how it lay before; E held since he put one
+    // down (so the same press doesn't pick it straight back up).
+    uint32_t m_carriedAnimal = 0;
+public:
+    // Heaves carcass `id` onto Teo's shoulders (what a tap of E on one does).
+    bool shoulderCarcass(uint32_t id);
+    uint32_t carriedAnimal() const { return m_carriedAnimal; }
+private:
+    float m_carryLift = 1.0f;
+    wildlife::AnimalBones m_carryFrom{};
+    bool m_carryKeyHeld = false;
+    void stepShoulderCarry();
     std::unique_ptr<hunting::Hunting> m_hunting;
     std::unique_ptr<body::Body> m_body;
     double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress

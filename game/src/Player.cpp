@@ -293,6 +293,13 @@ void Player::step(const PlayerInput& input, float dt)
             body.canSprint = body.canSprint && d < 0.25f;
             body.speed *= 1.0f - 0.4f * d;
         }
+        if (shoulderCarry) {
+            // A carcass on his shoulders: a slow, heavy walk.
+            const float h = std::clamp(shoulderCarryKg / 80.0f, 0.3f, 1.4f);
+            body.canSprint = false;
+            body.canJump = false;
+            body.speed *= 0.62f - 0.08f * h; // a big buck: under 2 m/s, a walk not a jog
+        }
         stepOnFoot(input, dt);
         body = own;
         break;
@@ -802,7 +809,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     {
         const bool quiet = amount <= 0.05f && !aiming && phoneRaise <= 0.0f && emote.emote < 0 &&
                            gearHold.pose == gear::HoldPose::None && fightStance.mode == fight::Stance::Mode::Off &&
-                           grounded && !m_crouched && m_takedown <= 0.0f && !handBag && wadeDepth < 0.15f &&
+                           grounded && !m_crouched && m_takedown <= 0.0f && !handBag && !shoulderCarry && wadeDepth < 0.15f &&
                            footSink < 0.1f && body.stagger <= 0.0f && !body.frozen && glm::length(fightDrive) < 0.01f &&
                            glm::length(glm::vec2(m_horizontalVelocity.x, m_horizontalVelocity.z)) < 0.8f;
         m_stillFor = quiet ? m_stillFor + dt : 0.0f;
@@ -1057,6 +1064,19 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose.local[Chest] = pose.local[Chest] * glm::angleAxis(-s * 0.035f * heavy * b, glm::vec3(0, 0, 1));
         }
     }
+    // A carcass over his shoulders: the springs that rock it, pushed by his
+    // steps, his turns and his speeding up or slowing down.
+    {
+        const float want = shoulderCarry && m_state == State::OnFoot ? 1.0f : 0.0f;
+        m_carry.blend += (want - m_carry.blend) * std::min(1.0f, dt * 5.0f);
+        const float turn = dt > 0.0f ? wrapAngle(m_yaw - m_carryLastYaw) / dt : 0.0f;
+        const float accel = dt > 0.0f ? (speed - m_carryLastSpeed) / dt : 0.0f;
+        m_carryLastYaw = m_yaw;
+        m_carryLastSpeed = speed;
+        m_carry.lift = shoulderCarry ? shoulderCarryLift : 1.0f;
+        if (m_carry.blend > 0.002f)
+            m_carry.step(dt, speed, m_loco.phase, std::clamp(turn, -4.0f, 4.0f), std::clamp(accel, -8.0f, 8.0f), shoulderCarryKg);
+    }
     // Waist-deep water: the arms come up out of it, elbows bent, hands just
     // over the surface, swaying to keep his balance; he leans into the push.
     {
@@ -1124,6 +1144,10 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     }
     // Runtime retargeting: the clips' arms kept out of his own torso (motion/BodyFit.h).
     motion::fitPoseToBody(pose, m_rig);
+    // The fireman's carry: bent into the load, both hands on its legs.
+    if (m_carry.blend > 0.002f)
+        motion::shoulderCarryPose(pose, m_rig, m_controller.position(), yawRotation(m_yaw), m_carry, shoulderCarryKg,
+                                  smooth01(m_carry.blend));
     // Equipment in his hands: arm IK over whatever the legs are doing.
     gearHold.posed = false;
     if (gearHold.pose != gear::HoldPose::None && m_takedown <= 0.0f)

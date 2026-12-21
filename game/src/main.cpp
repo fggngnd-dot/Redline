@@ -697,6 +697,7 @@ struct Options {
     bool bikeDocks = true;             // --no-bike-docks
     float bikeLean = 0.0f;             // --bike-lean F: hold the rider's weight back (-) or forward (+)
     int bikeHopAt = -1;                // --bike-hop-at N: bunny hop at frame N
+    int carryDeerAt = -1;              // --carry-deer FRAME: a whitetail buck dropped at Teo's feet, then shouldered
     float chillAfter = -1.0f;          // --chill-after S: Teo settles into an idle pose after S s left alone (default 10)
     long clamberAt = -1;               // --clamber FRAME [low]: stand Teo by the nearest parked car, climb over it 30 frames later
     bool clamberLow = false;
@@ -1438,6 +1439,8 @@ Options parseOptions(int argc, char** argv)
             o.bikeCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--bike-hop-at") && i + 1 < argc) {
             o.bikeHopAt = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--carry-deer") && i + 1 < argc) {
+            o.carryDeerAt = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--chill-after") && i + 1 < argc) {
             o.chillAfter = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--clamber") && i + 1 < argc) {
@@ -6472,6 +6475,16 @@ int run(int argc, char** argv)
         }
         if (frame == opt.demolishAt)
             sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
+        static uint32_t carryDeer = 0;
+        if (opt.carryDeerAt >= 0 && frame == opt.carryDeerAt) {
+            // A buck lying at his feet (screenshots of the fireman's carry).
+            const float yaw = sim.player().yaw();
+            const glm::vec3 at = sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 1.3f;
+            carryDeer = sim.wildlife().spawn(sim.world(), sandbox::wildlife::SpeciesId::Whitetail, {at.x, at.z}, yaw + 1.57f, true);
+            sim.wildlife().killNow(carryDeer, sim.player().feet());
+        }
+        if (opt.carryDeerAt >= 0 && frame == opt.carryDeerAt + 90 && carryDeer)
+            sim.shoulderCarcass(carryDeer);
         if (frame == opt.clamberAt) {
             // Beside the nearest parked car, facing across it (by its middle, or its bonnet with "low").
             const sandbox::Car* best = nullptr;
