@@ -79,6 +79,10 @@ public:
     // column of water about 8-10 m straight up out of the stub, breaking up
     // into drops that rain back over a few metres round it. Call each frame.
     void hydrantGeyser(const glm::vec3& stub, float dt);
+    // Summer S10: a hydrant people have opened. Wide open, its 2.5-inch side
+    // outlet throws a thick jet out over the street (`out`, flat); with a
+    // water department spray cap, a fine fan of drops arching a few metres.
+    void hydrantOpen(const glm::vec3& base, const glm::vec3& out, bool sprayCap, float dt);
     void bowSpray(const glm::vec3& root, const glm::vec3& outward, const glm::vec3& boatVelocity, float strength, float dt);
     // A splash: something hitting the water (a hull slamming down, a body going in). `strength` ~ 0.3..3.
     void waterSplash(const glm::vec3& at, const glm::vec3& velocity, float strength);
