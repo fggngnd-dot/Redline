@@ -8,3 +8,4 @@ wheelies-tower | Wheelie's Tower over the Loop | --time 0 --camera 700 80 -300 -
 river-golden-hour | The Kessick River at golden hour: Marina Pity's corncobs, the bridges | --time 1 --camera 1350 25 -850 -82 6
 navel-pier | Navel Pier and the Navel Gazer from the lake | --time 0 --camera 2050 45 -620 -68 -6
 museum-campus | The museum campus on the lake: Field Museum, Shedding Aquarium, Addled Planetarium | --time 0 --camera 1550 130 300 -16 -19
+rooftop-kit | Rooftops in Gold Shore at dusk: packaged AC units with kitchen exhaust fans, a dish, vents and a roof hatch, all modelled in Blender | --time 17.5 --player-at 1200 -1610 0 --camera 1203 61 -1586 129 -28

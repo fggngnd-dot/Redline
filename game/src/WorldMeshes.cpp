@@ -24,6 +24,7 @@
 #include "buildings/Buildings.h"
 #include "buildings/Catalog.h"
 #include "buildings/NeonPlan.h"
+#include "props/RoofProps.h"
 
 #include <algorithm>
 #include <array>
@@ -516,6 +517,16 @@ struct Massing {
     glm::vec2 roofMin{0.0f}, roofMax{0.0f};
 };
 
+struct RoofPlan {
+    bool big = false; // room for kit props
+    bool housing = false;
+    glm::vec2 housingMin{0.0f}, housingMax{0.0f};
+    bool tower = false;
+    glm::vec2 towerAt{0.0f};
+    bool mast = false;
+    float mastH = 0.0f;
+};
+
 FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float density)
 {
     using buildings::Facade;
@@ -886,60 +897,82 @@ void fireEscape(MeshBuilder& mb, const Side& s, float u0, float groundTop, int f
     mb.texture = -1;
 }
 
-void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng, bool roofDoor = false)
+// Where the fixed roof structures stand (stair housing, water tower, mast).
+// Its own random stream, so the rooftop kit (props/RoofProps) can keep its
+// AC units and vents clear of them without building the mesh.
+RoofPlan roofPlan(const Massing& m, uint64_t seed, bool roofDoor)
+{
+    RoofPlan p;
+    Random rng(hashOf(seed, 91));
+    const glm::vec2 rmin = m.roofMin, rmax = m.roofMax, rs = rmax - rmin;
+    if (rs.x > 6.0f && rs.y > 6.0f) {
+        p.big = true;
+        if (rng.chance(0.5f) || roofDoor) { // stair / lift housing
+            const float ux = rng.range(rmin.x + 1.0f, rmax.x - 5.0f), uz = rng.range(rmin.y + 1.0f, rmax.y - 5.0f);
+            p.housing = true;
+            p.housingMin = {ux, uz};
+            p.housingMax = {ux + 4.0f, uz + 4.0f};
+        }
+        // A wooden water tower on legs: a classic big-city rooftop.
+        if (m.floors >= 5 && m.floors <= 16 && rng.chance(0.35f)) {
+            p.tower = true;
+            p.towerAt = {rng.range(rmin.x + 3.0f, rmax.x - 3.0f), rng.range(rmin.y + 3.0f, rmax.y - 3.0f)};
+        }
+    }
+    if (m.floors >= 25 && rng.chance(0.6f)) {
+        p.mast = true;
+        p.mastH = rng.range(8.0f, 22.0f);
+    }
+    return p;
+}
+
+// The roof: gravel, the stair housing (with the roof door), a water tower,
+// a mast on the tallest. The AC units, vents, fans and dishes are the
+// rooftop kit's (props/RoofProps), drawn as instances near the camera.
+void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, uint64_t seed, bool roofDoor = false)
 {
     const glm::vec2 rmin = m.roofMin, rmax = m.roofMax;
     const float roofY = m.roofY;
     const Surfaces& s = surfaces();
     mb.texture = s.roofGravel;
     mb.quadXZ(rmin.x + 0.2f, rmin.y + 0.2f, rmax.x - 0.2f, rmax.y - 0.2f, roofY + 0.06f, glm::vec3(1.0f), Material::Plain);
-    const glm::vec2 rs = rmax - rmin;
-    mb.texture = s.metal;
-    if (rs.x > 6.0f && rs.y > 6.0f) {
-        const int units = rng.range(1, 4);
-        for (int i = 0; i < units; ++i) {
-            const float ux = rng.range(rmin.x + 1.0f, rmax.x - 3.0f), uz = rng.range(rmin.y + 1.0f, rmax.y - 3.0f);
-            const float w = rng.range(1.0f, 2.2f), d = rng.range(1.0f, 2.2f), h = rng.range(0.8f, 1.6f);
-            mb.box({ux, roofY, uz}, {ux + w, roofY + h, uz + d}, glm::vec3(0.75f), Material::Plain);
-        }
-        if (rng.chance(0.5f) || roofDoor) { // stair / lift housing
-            const float ux = rng.range(rmin.x + 1.0f, rmax.x - 5.0f), uz = rng.range(rmin.y + 1.0f, rmax.y - 5.0f);
-            mb.texture = f.wall;
-            mb.box({ux, roofY, uz}, {ux + 4.0f, roofY + 3.2f, uz + 4.0f}, f.tint, Material::Plain);
-            mb.texture = s.roofGravel;
-            mb.quadXZ(ux, uz, ux + 4.0f, uz + 4.0f, roofY + 3.21f, glm::vec3(0.8f), Material::Plain);
-            if (roofDoor) {
-                // The roof door (the RoofOnly access tier): steel, in a frame, a lamp over it.
-                mb.texture = s.metal;
-                mb.box({ux + 1.35f, roofY, uz - 0.12f}, {ux + 2.65f, roofY + 2.3f, uz + 0.02f}, glm::vec3(0.18f), Material::Plain);
-                mb.box({ux + 1.45f, roofY + 0.05f, uz - 0.14f}, {ux + 2.55f, roofY + 2.2f, uz - 0.1f}, glm::vec3(0.42f, 0.44f, 0.42f), Material::Plain);
-                mb.box({ux + 2.3f, roofY + 1.0f, uz - 0.2f}, {ux + 2.45f, roofY + 1.08f, uz - 0.14f}, glm::vec3(0.7f), Material::Plain);
-                mb.box({ux + 1.85f, roofY + 2.45f, uz - 0.22f}, {ux + 2.15f, roofY + 2.62f, uz}, glm::vec3(1.0f, 0.92f, 0.7f), Material::Plain);
-            }
-        }
-        // A wooden water tower on legs: a classic big-city rooftop.
-        if (m.floors >= 5 && m.floors <= 16 && rng.chance(0.35f)) {
-            const glm::vec3 c{rng.range(rmin.x + 3.0f, rmax.x - 3.0f), roofY, rng.range(rmin.y + 3.0f, rmax.y - 3.0f)};
+    const RoofPlan p = roofPlan(m, seed, roofDoor);
+    if (p.housing) {
+        const float ux = p.housingMin.x, uz = p.housingMin.y;
+        mb.texture = f.wall;
+        mb.box({ux, roofY, uz}, {ux + 4.0f, roofY + 3.2f, uz + 4.0f}, f.tint, Material::Plain);
+        mb.texture = s.roofGravel;
+        mb.quadXZ(ux, uz, ux + 4.0f, uz + 4.0f, roofY + 3.21f, glm::vec3(0.8f), Material::Plain);
+        if (roofDoor) {
+            // The roof door (the RoofOnly access tier): steel, in a frame, a lamp over it.
             mb.texture = s.metal;
-            for (float dx : {-1.3f, 1.3f})
-                for (float dz : {-1.3f, 1.3f})
-                    mb.box(c + glm::vec3(dx - 0.08f, 0, dz - 0.08f), c + glm::vec3(dx + 0.08f, 3.0f, dz + 0.08f),
-                           glm::vec3(0.4f), Material::Plain);
-            mb.texture = s.wood;
-            mb.cylinder(c + glm::vec3(0, 3.0f, 0), 1.9f, 3.6f, glm::vec3(0.75f, 0.68f, 0.6f), Material::Plain, 20);
-            mb.texture = s.metal;
-            for (float y : {3.6f, 4.8f, 6.0f})
-                mb.cylinder(c + glm::vec3(0, y, 0), 1.93f, 0.06f, glm::vec3(0.3f), Material::Plain, 20, false, false);
-            // Conical roof.
-            std::vector<redline::LoftRing> cone = {{c + glm::vec3(0, 6.6f, 0), 2.0f, 2.0f, glm::vec3(0.25f)},
-                                                   {c + glm::vec3(0, 7.7f, 0), 0.05f, 0.05f, glm::vec3(0.25f)}};
-            mb.loft(cone, {1, 0, 0}, {0, 0, -1}, 20, Material::Plain, true, false);
+            mb.box({ux + 1.35f, roofY, uz - 0.12f}, {ux + 2.65f, roofY + 2.3f, uz + 0.02f}, glm::vec3(0.18f), Material::Plain);
+            mb.box({ux + 1.45f, roofY + 0.05f, uz - 0.14f}, {ux + 2.55f, roofY + 2.2f, uz - 0.1f}, glm::vec3(0.42f, 0.44f, 0.42f), Material::Plain);
+            mb.box({ux + 2.3f, roofY + 1.0f, uz - 0.2f}, {ux + 2.45f, roofY + 1.08f, uz - 0.14f}, glm::vec3(0.7f), Material::Plain);
+            mb.box({ux + 1.85f, roofY + 2.45f, uz - 0.22f}, {ux + 2.15f, roofY + 2.62f, uz}, glm::vec3(1.0f, 0.92f, 0.7f), Material::Plain);
         }
     }
-    if (m.floors >= 25 && rng.chance(0.6f)) {
+    if (p.tower) {
+        const glm::vec3 c{p.towerAt.x, roofY, p.towerAt.y};
+        mb.texture = s.metal;
+        for (float dx : {-1.3f, 1.3f})
+            for (float dz : {-1.3f, 1.3f})
+                mb.box(c + glm::vec3(dx - 0.08f, 0, dz - 0.08f), c + glm::vec3(dx + 0.08f, 3.0f, dz + 0.08f),
+                       glm::vec3(0.4f), Material::Plain);
+        mb.texture = s.wood;
+        mb.cylinder(c + glm::vec3(0, 3.0f, 0), 1.9f, 3.6f, glm::vec3(0.75f, 0.68f, 0.6f), Material::Plain, 20);
+        mb.texture = s.metal;
+        for (float y : {3.6f, 4.8f, 6.0f})
+            mb.cylinder(c + glm::vec3(0, y, 0), 1.93f, 0.06f, glm::vec3(0.3f), Material::Plain, 20, false, false);
+        // Conical roof.
+        std::vector<redline::LoftRing> cone = {{c + glm::vec3(0, 6.6f, 0), 2.0f, 2.0f, glm::vec3(0.25f)},
+                                               {c + glm::vec3(0, 7.7f, 0), 0.05f, 0.05f, glm::vec3(0.25f)}};
+        mb.loft(cone, {1, 0, 0}, {0, 0, -1}, 20, Material::Plain, true, false);
+    }
+    if (p.mast) {
+        mb.texture = s.metal;
         const glm::vec2 c = (rmin + rmax) * 0.5f;
-        mb.box({c.x - 0.2f, roofY, c.y - 0.2f}, {c.x + 0.2f, roofY + rng.range(8.0f, 22.0f), c.y + 0.2f}, glm::vec3(0.6f),
-               Material::Plain);
+        mb.box({c.x - 0.2f, roofY, c.y - 0.2f}, {c.x + 0.2f, roofY + p.mastH, c.y + 0.2f}, glm::vec3(0.6f), Material::Plain);
     }
     mb.texture = -1;
 }
@@ -1183,7 +1216,7 @@ void towerLobby(MeshBuilder& mb, const Side& s, float y0, float y1, const glm::v
     mb.texture = -1;
 }
 
-void glassTower(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const Massing& m, const FacadeLook& f, Random& rng)
+void glassTower(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const Massing& m, const FacadeLook& f, Random& /*rng*/)
 {
     const Surfaces& sf = surfaces();
     Random look(hashOf(lot.seed, 131));
@@ -1237,7 +1270,7 @@ void glassTower(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const M
         mb.quadXZ(c.x - h.x, c.y - h.y, c.x + h.x, c.y + h.y, y + hh + 0.01f, glm::vec3(0.9f), Material::Plain);
     }
     mb.texture = -1;
-    rooftop(mb, m, f, rng);
+    rooftop(mb, m, f, lot.seed);
 }
 
 // The far version of a roof: a few cheap shapes that make the skyline's
@@ -1351,7 +1384,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
                   glm::vec3(1.0f), Material::Plain);
         mb.texture = -1;
         if (!far)
-            rooftop(mb, m, f, rng);
+            rooftop(mb, m, f, lot.seed);
         else
             farRoofAndCornices(mb, m, m.color, true, lot.seed);
         return;
@@ -1468,7 +1501,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             mb.quadXZ(t.min.x, t.min.y, t.max.x, t.max.y, t.y1 + 0.03f, glm::vec3(1.0f), Material::Plain);
         }
     }
-    rooftop(mb, m, f, rng, roofAccess);
+    rooftop(mb, m, f, lot.seed, roofAccess);
     if (lot.shop != ShopKind::None) {
         // The slab over the shop: the upper walls start there.
         shopShell(mb, lot, baseY, f.wall, f.tint);
@@ -1737,6 +1770,60 @@ HouseShape houseShape(const Lot& lot)
     return s;
 }
 
+void roofTops(const BlockPlan& block, float baseY, std::vector<RoofTop>& out)
+{
+    out.clear();
+    std::vector<buildings::NeonSpot> neon;
+    bool neonRead = false;
+    for (size_t li = 0; li < block.lots.size(); ++li) {
+        const Lot& lot = block.lots[li];
+        if (lot.house || lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || isYardLot(block, lot))
+            continue;
+        const Massing m = massingFor(lot, baseY, block.density);
+        const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
+        const FacadeLook f = lookFor(lot, info, block.density);
+        (void)f;
+        // The glass towers' rooftop() never gets the roof door (glassTower draws its own top).
+        const bool roofDoor = !m.glass && info.access == buildings::Access::RoofOnly;
+        const RoofPlan plan = roofPlan(m, lot.seed, roofDoor);
+        if (!plan.big)
+            continue;
+        RoofTop r;
+        r.min = m.roofMin;
+        r.max = m.roofMax;
+        r.y = m.roofY;
+        r.floors = m.floors;
+        r.glass = m.glass;
+        r.use = uint8_t(info.use);
+        r.shop = lot.shop;
+        r.seed = lot.seed;
+        if (plan.housing)
+            r.taken.push_back({plan.housingMin.x - 1.2f, plan.housingMin.y - 1.6f, plan.housingMax.x + 1.2f, plan.housingMax.y + 1.2f});
+        if (plan.tower)
+            r.taken.push_back({plan.towerAt.x - 2.4f, plan.towerAt.y - 2.4f, plan.towerAt.x + 2.4f, plan.towerAt.y + 2.4f});
+        if (plan.mast) {
+            const glm::vec2 c = (r.min + r.max) * 0.5f;
+            r.taken.push_back({c.x - 1.0f, c.y - 1.0f, c.x + 1.0f, c.y + 1.0f});
+        }
+        const glm::vec2 rs = r.max - r.min;
+        if (m.glass && rs.x > 14.0f && rs.y > 14.0f) { // glassTower's plant room
+            const glm::vec2 c = (r.min + r.max) * 0.5f, h = rs * 0.28f;
+            r.taken.push_back({c.x - h.x - 0.8f, c.y - h.y - 0.8f, c.x + h.x + 0.8f, c.y + h.y + 0.8f});
+        }
+        if (!neonRead) {
+            neon = buildings::neonSpots(block);
+            neonRead = true;
+        }
+        for (const buildings::NeonSpot& n : neon)
+            if (n.lot == int(li) && n.mount == buildings::NeonMount::Rooftop) {
+                const glm::vec3 a = n.centre - n.along * (n.maxWidth * 0.5f + 1.0f) - n.out * 4.0f;
+                const glm::vec3 b = n.centre + n.along * (n.maxWidth * 0.5f + 1.0f) + n.out * 1.0f;
+                r.taken.push_back({std::min(a.x, b.x), std::min(a.z, b.z), std::max(a.x, b.x), std::max(a.z, b.z)});
+            }
+        out.push_back(std::move(r));
+    }
+}
+
 LotShape lotShape(const Lot& lot, float density)
 {
     Random rng(lot.seed);
@@ -1880,6 +1967,18 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
             crushed = crushed || (hi.x > f.x && lo.x < f.z && hi.z > f.y && lo.z < f.w);
         if (!crushed)
             boxes.box(lo - out.origin, hi - out.origin, glm::vec3(1.0f), Material::Plain);
+    }
+    // The rooftop kit's AC units, hatches, fans and skylights (you can get up on some roofs).
+    {
+        std::vector<props::PlacedProp> roof;
+        for (int dz = 0; dz < per; ++dz)
+            for (int dx = 0; dx < per; ++dx)
+                props::roofPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
+        for (const props::PlacedProp& p : roof) {
+            glm::vec3 lo, hi;
+            if (props::kitPropCollider(p, lo, hi))
+                boxes.box(lo - out.origin, hi - out.origin, glm::vec3(1.0f), Material::Plain);
+        }
     }
     // Hand-built places: their furniture and windows as boxes.
     std::vector<redline::Bounds> placeBoxes;

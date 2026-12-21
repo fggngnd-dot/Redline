@@ -116,6 +116,11 @@ add_library(RedlineGame STATIC
     src/buildings/NeonSigns.cpp
     src/buildings/NeonCity.cpp
     src/buildings/NeonCity.h
+    # Prop kits (Blender-built, tools/blender/make_*_kit.py): the shared library and its placement
+    src/props/PropKit.cpp
+    src/props/PropKit.h
+    src/props/RoofProps.cpp
+    src/props/RoofProps.h
     src/buildings/WheeliesTower.h
     src/Landmarks.h
     src/ShyTown.cpp

@@ -49,6 +49,22 @@ struct LotShape {
 };
 LotShape lotShape(const Lot& lot, float density);
 
+// A building's top roof as the city builds it, for the rooftop kit
+// (props/RoofProps): the gravel area, its height, the building's use and
+// size, and the rectangles already taken (stair housing, water tower, mast,
+// a glass tower's plant room, a rooftop neon sign's frame) as x0, z0, x1, z1.
+struct RoofTop {
+    glm::vec2 min{0.0f}, max{0.0f};
+    float y = 0.0f;
+    int floors = 1;
+    bool glass = false;
+    uint8_t use = 0;  // buildings::Use
+    ShopKind shop = ShopKind::None;
+    uint64_t seed = 0; // the lot's
+    std::vector<glm::vec4> taken;
+};
+void roofTops(const BlockPlan& block, float baseY, std::vector<RoofTop>& out);
+
 // A suburban house's walls and roof as house() builds them (same random draws):
 // the walls' footprint, the eaves' height above the lot's base, the ridge's
 // rise and direction, the roof's overhang. For decorations (holiday lights

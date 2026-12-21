@@ -109,6 +109,7 @@
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
+#include "props/RoofProps.h"
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
@@ -2030,6 +2031,15 @@ int run(int argc, char** argv)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    // The prop kits (props/PropKit): rooftop AC units, vents, dishes... each its model and its stand-in.
+    std::vector<std::unique_ptr<redline::Mesh>> kitMeshes, kitFarMeshes;
+    {
+        sandbox::props::KitModels kit = sandbox::props::loadKitModels(textureLibrary);
+        for (size_t k = 0; k < kit.near.size(); ++k) {
+            kitMeshes.push_back(std::make_unique<redline::Mesh>(kit.near[k]));
+            kitFarMeshes.push_back(std::make_unique<redline::Mesh>(kit.far[k]));
+        }
+    }
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
@@ -2052,6 +2062,7 @@ int run(int argc, char** argv)
     // Also each shop's room, so whoever walks in is lit by its lights, not the sun.
     struct BlockExtras {
         std::vector<sandbox::StreetProp> props;
+        std::vector<sandbox::props::PlacedProp> kit; // prop-kit props (rooftops...)
         std::vector<redline::Bounds> shopRooms;
         std::vector<redline::LocalLight> shopSigns; // each shop's sign glowing over its door (full brightness)
         std::vector<sandbox::ParkedSlot> parked;
@@ -7841,6 +7852,7 @@ int run(int argc, char** argv)
                     if (it == streetPropCache.end()) {
                         BlockExtras extras;
                         sandbox::streetPropsForBlock(w, bx, bz, extras.props);
+                        sandbox::props::roofPropsForBlock(w, bx, bz, extras.kit);
                         sandbox::parkedCarsForBlock(w, bx, bz, extras.parked);
                         {
                             redline::MeshData decals;
@@ -7941,6 +7953,19 @@ int run(int argc, char** argv)
                                              glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)}); // on the grid: lamps go out in a blackout
                         if (near)
                             instances.back().shadowMesh = streetPropFarMeshes[size_t(p.kind)].get(); // far cascades: the simple one
+                    }
+                    for (const sandbox::props::PlacedProp& p : it->second.kit) {
+                        const sandbox::props::KitPropInfo& info = sandbox::props::kitPropInfo(p.id);
+                        const glm::vec3 d = p.position - viewPos;
+                        const float dd = glm::dot(d, d);
+                        if (dd > info.drawDistance * info.drawDistance)
+                            continue;
+                        const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
+                        const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
+                        const bool near = dd < info.detailDistance * info.detailDistance;
+                        instances.push_back({(near ? kitMeshes : kitFarMeshes)[size_t(p.id)].get(), rot, p.position, glm::vec4(0.0f)});
+                        if (near)
+                            instances.back().shadowMesh = kitFarMeshes[size_t(p.id)].get();
                     }
                 }
             if (streetPropCache.size() > 4000) // wandered far: forget the old streets

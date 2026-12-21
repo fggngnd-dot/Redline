@@ -17,6 +17,8 @@
 #include <cstdlib>
 #include "buildings/Catalog.h"
 #include "buildings/NeonPlan.h"
+#include "props/RoofProps.h"
+#include "WorldMeshes.h"
 #include "buildings/Elevator.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/WheeliesTower.h"
@@ -552,6 +554,78 @@ int main()
         // Lantern Quarter is the densest per block, Gold Shore's strip and the Upturn row next.
         check(perDistrict["lantern"] > 0 && perDistrict["upturn"] > 0 && perDistrict["gold"] > 0 && perDistrict["wicker"] > 0,
               "the neon districts are lit", perDistrict["lantern"]);
+    }
+
+    // ---- Rooftop kit (what stands on the roofs) ----------------------------------
+    std::printf("Rooftop kit:\n");
+    {
+        using namespace sandbox::props;
+        int roofs = 0, props = 0, onRoof = 0, clearOfEachOther = 0, stable = 0, blocks = 0, kinds[int(KitProp::Count)] = {};
+        int bare = 0;
+        const int n = w.blocksPerSide();
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                const BlockPlan& b = w.planBlock(bx, bz);
+                if (b.kind != BlockKind::Urban)
+                    continue;
+                ++blocks;
+                std::vector<sandbox::RoofTop> tops;
+                sandbox::roofTops(b, w.settings().kerbHeight, tops);
+                std::vector<PlacedProp> placed, again;
+                roofPropsForBlock(w, bx, bz, placed);
+                roofPropsForBlock(w, bx, bz, again);
+                stable += placed.size() == again.size() && (placed.empty() || placed[0].position == again[0].position) ? 1 : 0;
+                roofs += int(tops.size());
+                props += int(placed.size());
+                std::vector<int> perRoof(tops.size(), 0);
+                for (size_t i = 0; i < placed.size(); ++i) {
+                    const PlacedProp& p = placed[i];
+                    ++kinds[int(p.id)];
+                    for (size_t r = 0; r < tops.size(); ++r)
+                        if (p.position.x > tops[r].min.x && p.position.x < tops[r].max.x && p.position.z > tops[r].min.y &&
+                            p.position.z < tops[r].max.y && std::abs(p.position.y - tops[r].y) < 0.1f) {
+                            ++onRoof;
+                            ++perRoof[r];
+                            break;
+                        }
+                    glm::vec3 lo, hi, lo2, hi2;
+                    bool clear = true;
+                    if (kitPropCollider(p, lo, hi))
+                        for (size_t j = 0; j < placed.size(); ++j)
+                            if (j != i && kitPropCollider(placed[j], lo2, hi2) && lo.x < hi2.x - 0.05f && lo2.x < hi.x - 0.05f &&
+                                lo.z < hi2.z - 0.05f && lo2.z < hi.z - 0.05f)
+                                clear = false;
+                    clearOfEachOther += clear ? 1 : 0;
+                }
+                for (int c : perRoof)
+                    bare += c == 0 ? 1 : 0;
+            }
+        if (const char* at = std::getenv("REDLINE_ROOF_AT")) { // "x z": what's on the roofs round there
+            float x = 0, z = 0;
+            std::sscanf(at, "%f %f", &x, &z);
+            const int bx = int(std::floor((x - w.origin().x) / w.pitch())), bz = int(std::floor((z - w.origin().y) / w.pitch()));
+            std::vector<sandbox::RoofTop> tops;
+            sandbox::roofTops(w.planBlock(bx, bz), w.settings().kerbHeight, tops);
+            std::vector<PlacedProp> placed;
+            roofPropsForBlock(w, bx, bz, placed);
+            for (const sandbox::RoofTop& r : tops)
+                std::printf("    roof %.0f..%.0f x %.0f..%.0f at %.1f m, %d floors, use %d, %zu taken\n", r.min.x, r.max.x, r.min.y,
+                            r.max.y, r.y, r.floors, int(r.use), r.taken.size());
+            for (const PlacedProp& p : placed)
+                std::printf("    %s at %.1f %.1f %.1f\n", kitPropInfo(p.id).name, p.position.x, p.position.y, p.position.z);
+        }
+        for (int k = 0; k < int(KitProp::Count); ++k)
+            std::printf("    %-15s %d\n", kitPropInfo(KitProp(k)).name, kinds[k]);
+        std::printf("    %d props on %d roofs in %d blocks (%.1f a roof), %d roofs bare\n", props, roofs, blocks,
+                    double(props) / std::max(roofs, 1), bare);
+        check(props > roofs * 4, "the city's roofs are busy (props per roof)", double(props) / std::max(roofs, 1));
+        check(onRoof == props, "every rooftop prop stands on its roof", props - onRoof);
+        check(clearOfEachOther == props, "none stand in each other", props - clearOfEachOther);
+        check(stable == blocks, "every block's roofs are the same every time", blocks - stable);
+        check(bare * 20 < roofs, "hardly a bare roof", bare);
+        check(kinds[int(KitProp::RtuLarge)] > 50 && kinds[int(KitProp::Condenser)] > 500 && kinds[int(KitProp::ExhaustFan)] > 50 &&
+                  kinds[int(KitProp::Skylight)] > 50,
+              "AC units, condensers, kitchen fans and skylights all over", kinds[int(KitProp::ExhaustFan)]);
     }
 
     std::printf("%s (%d failed)\n", g_failures == 0 ? "All tower checks passed" : "TOWER CHECKS FAILED", g_failures);
