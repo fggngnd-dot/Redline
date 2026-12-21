@@ -8008,7 +8008,20 @@ int run(int argc, char** argv)
             nc.hour = peopleHour();
             nc.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
             nc.power = [&](glm::vec2 p) { return sim.grid().power(p); };
+            // Tubes are a few centimetres thick: past arm's length a rooftop sign is its glow. Out to
+            // 420 m (the skyline's signs from across the river), not the default 600.
+            nc.meshDistance = 420.0f;
+            const size_t firstSign = instances.size();
             neonSigns.draw(nc, instances, renderer.localLights);
+            // Only the signs near the camera cast shadows (a tube's shadow, or a board's, is lost in
+            // the first cascade's blur past 45 m). The rest carry the "left out of the shadow maps"
+            // bit (8192: read as fur-shell height only on Material::Fur).
+            for (size_t i = firstSign; i < instances.size(); ++i) {
+                const redline::Bounds b = instances[i].worldBounds();
+                const glm::vec3 c = (b.min + b.max) * 0.5f;
+                if (glm::length(c - viewPos) - glm::length(b.max - b.min) * 0.5f > 45.0f)
+                    instances[i].params.w += 8192.0f;
+            }
         }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
