@@ -333,6 +333,14 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
     const float wantUp = std::clamp((wantY - a.position.y) * 0.6f, -sink, 11.0f);
     a.velocity.y += std::clamp(wantUp - a.velocity.y, -5.0f * dt, 5.0f * dt);
     a.position += a.velocity * dt;
+    // Storms and cloud shake it: the gust pushes it about (the pilot catches it
+    // through the controller above) and rocks the airframe.
+    glm::vec3 gust(0.0f);
+    if (airGust && a.position.y > a.pad.y + 3.0f) {
+        gust = airGust(a.position);
+        a.position += gust * (0.6f * dt);
+        a.velocity.y += gust.y * 0.8f * dt;
+    }
     if (landing && dist < 4.0f && a.position.y < a.pad.y + 0.2f) {
         a.position = a.pad;
         go(P::Parked);
@@ -347,7 +355,7 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
     }
     const glm::vec2 f{std::sin(a.yaw), std::cos(a.yaw)}, push = change / std::max(dt, 1e-4f);
     const float pitch = std::clamp(glm::dot(push, f) * 0.04f + glm::dot(v, f) * 0.0035f, -0.25f, 0.3f);
-    const float roll = std::clamp(glm::dot(push, rightOf(f)) * 0.055f, -0.4f, 0.4f);
+    const float roll = std::clamp(glm::dot(push, rightOf(f)) * 0.055f + (gust.x * f.y - gust.z * f.x) * 0.03f, -0.45f, 0.45f);
     const float ease = 1.0f - std::exp(-2.2f * dt);
     a.pitch += (pitch - a.pitch) * ease;
     a.roll += (roll - a.roll) * ease;

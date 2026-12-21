@@ -382,6 +382,9 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit, *m_combat);
     m_services = std::make_unique<EmergencyServices>(m_carModels, carModelWithLivery(Livery::Police),
                                                      carModelWithLivery(Livery::Ambulance), carModelWithLivery(Livery::FireEngine));
+    m_services->airGust = [this](glm::vec3 p) {
+        return m_weather ? m_weather->turbulenceAt(p, m_clouds.densityAt(p)).gust : glm::vec3(0.0f);
+    };
     m_wildlife = std::make_unique<wildlife::WildlifeSystem>(*m_physics);
     m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat, *m_peds);
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);

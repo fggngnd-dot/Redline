@@ -210,6 +210,17 @@ public:
     float stormSeverityAt(glm::vec3 p) const { return at(p).severity; }
     glm::vec3 windAt(glm::vec3 p) const { return at(p).wind; }
     float gustFrontAt(glm::vec3 p) const { return at(p).gustFront; }
+    // Local weather W6e: the bumps an aircraft feels at p. edr = eddy dissipation
+    // rate (m^2/3 s^-1), the ICAO turbulence measure: < 0.1 smooth, 0.1-0.3 light,
+    // 0.3-0.5 moderate, > 0.5 severe (for a mid-size aircraft). gust = the gust
+    // hitting it right now (m/s, mostly vertical), which changes over seconds and
+    // over ~100 m of flight. inCloud = the cloud's density there (Simulation passes
+    // the clouds' own, CloudSky::densityAt), 0 if unknown.
+    struct Turbulence {
+        float edr = 0.0f;
+        glm::vec3 gust{0.0f};
+    };
+    Turbulence turbulenceAt(glm::vec3 p, float inCloud = 0.0f) const;
     // 0 dry .. 1 flooded low ground (from the rain held in the ground).
     float groundWaterAt(glm::vec3 p) const;
     const GroundWater& groundAt(glm::vec3 p) const;

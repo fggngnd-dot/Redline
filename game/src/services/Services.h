@@ -21,6 +21,7 @@
 // Pure simulation (no drawing): the vehicles are traffic agents with orders
 // (Traffic.h), the crews are pedestrians with roles (Pedestrians.h).
 
+#include <functional>
 #include "Stations.h"
 #include "RadioEditor.h"
 #include "RadioScript.h"
@@ -277,6 +278,8 @@ enum class DispatchMode {
 
 class EmergencyServices {
 public:
+    // Rough air (weather W6e): the gust (m/s) a helicopter meets at p. Unset: calm.
+    std::function<glm::vec3(glm::vec3)> airGust;
     EmergencyServices(const std::vector<CarModelData>& models, int policeModel, int ambulanceModel, int engineModel);
 
     // Drops every unit, fire and incident (and their people and vehicles).

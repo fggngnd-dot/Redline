@@ -1650,6 +1650,69 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
     w.lightningRate += perMinute * s * s * c.severity * (c.line() || c.kind == CellKind::Tropical ? 1.0f : smooth(2.0f * c.radius, c.radius, glm::length(d)));
 }
 
+WeatherSystem::Turbulence WeatherSystem::turbulenceAt(glm::vec3 p3, float inCloud) const
+{
+    // Where the bumps come from (FAA AC 00-24C "Thunderstorms", AC 00-45 Aviation
+    // Weather Services; ICAO EDR reporting):
+    //  - thunderstorms: severe in and under the core, moderate out to ~2x its
+    //    size (the FAA says give a severe storm 20 nm; our island-scale cells are
+    //    smaller, so the falloff goes with the cell's own radius), worst at mid
+    //    levels and under the anvil; the gust front's shear near the ground;
+    //  - flying in cumulus: light to moderate, more in towering cloud;
+    //  - mechanical: low down in a strong wind, over a city's roofs and in the
+    //    lee of the Ironbacks (rotor under mountain waves);
+    //  - thermals: light, low, on hot sunny afternoons (not modelled: summer haze does that job).
+    Turbulence t;
+    const glm::vec2 p(p3.x, p3.z);
+    const float agl = p3.y - (m_geo.groundHeight ? m_geo.groundHeight(p) : 0.0f);
+    float edr = 0.03f; // clear air
+    for (const Cell& c : m_cells) {
+        float d;
+        if (c.line()) {
+            const glm::vec2 a = c.pos - c.axis * c.length * 0.5f, b = c.pos + c.axis * c.length * 0.5f;
+            const glm::vec2 ab = b - a;
+            const float u = std::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1.0f), 0.0f, 1.0f);
+            d = glm::length(p - (a + ab * u));
+        } else {
+            d = glm::length(p - c.pos);
+        }
+        const float x = d / std::max(c.radius, 200.0f);
+        if (x > 2.5f)
+            continue;
+        const float convective = c.kind == CellKind::Shower ? 0.25f : c.kind == CellKind::LakeBand || c.kind == CellKind::Front ? 0.35f : 1.0f;
+        const float core = 0.15f + 0.65f * c.severity; // a severe storm's core: EDR ~0.8
+        const float near = 1.0f - smooth(0.6f, 2.5f, x);
+        // Worst in the middle levels of the storm (3-8 km), less near the ground (but the gust front, below).
+        const float level = 0.55f + 0.45f * smooth(300.0f, 3000.0f, agl) * (1.0f - 0.4f * smooth(9000.0f, 13000.0f, p3.y));
+        edr = std::max(edr, core * near * level * convective * c.strength());
+    }
+    const WeatherHere w = at(p3);
+    // The gust front: violent shear in the lowest kilometre.
+    edr = std::max(edr, 0.6f * w.gustFront * (1.0f - smooth(300.0f, 1200.0f, agl)));
+    // In cloud: cumulus is bumpy, towering cumulus more.
+    edr = std::max(edr, inCloud * (0.12f + 0.25f * w.towering) + 0.05f * w.stratus * inCloud);
+    // Mechanical, low down in a strong wind: over the city's roofs, and in the lee of the mountains.
+    const float u = glm::length(glm::vec2(w.wind.x, w.wind.z));
+    const float low = 1.0f - smooth(100.0f, 800.0f, agl);
+    const float rough = urbanAt(p) * 0.8f + 0.2f;
+    float mech = low * rough * smooth(6.0f, 20.0f, u) * 0.3f;
+    if (m_geo.mountains)
+        mech = std::max(mech, m_geo.mountains(p - glm::normalize(glm::vec2(w.wind.x, w.wind.z) + glm::vec2(1e-3f, 0.0f)) * 3000.0f) *
+                                  smooth(10.0f, 25.0f, u) * 0.5f * (1.0f - smooth(1500.0f, 4500.0f, agl)));
+    edr = std::max(edr, mech);
+    t.edr = std::clamp(edr, 0.0f, 1.2f);
+    // The gust now: von Karman-ish, sigma_w ~ EDR^(2/3) L^(1/3) (L ~ 300 m:
+    // EDR 0.5 gives ~4 m/s rms, a hard jolt for a light aircraft). Noise in space
+    // (~100 m) and time (seconds), mostly vertical.
+    const float sigma = std::pow(t.edr, 2.0f / 3.0f) * 6.7f;
+    const float now = m_clock / std::max(timeScale, 0.01f);
+    const auto n = [&](float a, uint32_t salt) {
+        return (noise2(glm::vec2(p.x / 90.0f + now * 0.9f + a, p.y / 90.0f + p3.y / 60.0f), salt) - 0.5f) * 3.4f;
+    };
+    t.gust = glm::vec3(0.5f * n(3.1f, 71u), n(0.0f, 73u), 0.5f * n(7.7f, 79u)) * sigma;
+    return t;
+}
+
 WeatherHere WeatherSystem::at(glm::vec3 p3) const
 {
     const glm::vec2 p{p3.x, p3.z};

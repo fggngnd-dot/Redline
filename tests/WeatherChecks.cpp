@@ -340,6 +340,32 @@ int main()
         check(a.cells().size() == b.cells().size(), "and the weather carries on the same", double(b.cells().size()));
     }
 
+    std::printf("\nRough air for aircraft (local weather W6e)\n");
+    {
+        WeatherSystem w(11);
+        w.setRegime(Regime::Fair, true);
+        w.spawnStorm({0.0f, 0.0f}, CellKind::Thunderstorm, 0.9f);
+        const float clear = w.turbulenceAt({20000.0f, 900.0f, 20000.0f}).edr;
+        const float core = w.turbulenceAt({0.0f, 3000.0f, 0.0f}).edr;
+        const float edge = w.turbulenceAt({w.cells().front().radius * 1.5f, 3000.0f, 0.0f}).edr;
+        const float cumulus = w.turbulenceAt({20000.0f, 900.0f, 20000.0f}, 1.0f).edr;
+        float rms = 0.0f, rmsClear = 0.0f;
+        for (int i = 0; i < 200; ++i) {
+            const glm::vec3 p(float(i) * 37.0f - 3700.0f, 3000.0f, 0.0f);
+            rms += glm::dot(w.turbulenceAt(p).gust, w.turbulenceAt(p).gust);
+            const glm::vec3 q(20000.0f + float(i) * 37.0f, 900.0f, 20000.0f);
+            rmsClear += glm::dot(w.turbulenceAt(q).gust, w.turbulenceAt(q).gust);
+        }
+        rms = std::sqrt(rms / 200.0f);
+        rmsClear = std::sqrt(rmsClear / 200.0f);
+        std::printf("    EDR clear %.2f, in cumulus %.2f, storm edge %.2f, storm core %.2f; gusts %.1f vs %.1f m/s rms\n", clear, cumulus, edge, core, rms, rmsClear);
+        check(clear < 0.1f, "clear air far from the storm: smooth (EDR < 0.1)", clear);
+        check(cumulus > 0.1f && cumulus < 0.5f, "flying through a fair-weather cloud: light to moderate", cumulus);
+        check(core > 0.5f, "inside a severe storm: severe (EDR > 0.5)", core);
+        check(edge > clear && edge < core, "and less at its edge", edge);
+        check(rms > 2.0f && rms > 4.0f * rmsClear, "the gusts there knock an aircraft about (m/s rms)", rms);
+    }
+
     std::printf("\nWind round buildings (local weather W6a)\n");
     {
         using sandbox::weather::WindShelter;
