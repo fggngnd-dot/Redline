@@ -3,7 +3,7 @@ add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
-add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
 target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -228,6 +228,10 @@ target_link_libraries(RedlineInvestigationChecks PRIVATE RedlineGame)
 # and a real downtown chunk: cluster count, build time, what a street camera skips.
 add_executable(RedlineClusterChecks ClusterChecks.cpp)
 target_link_libraries(RedlineClusterChecks PRIVATE RedlineGame)
+
+# Neon signs: lettering, tube meshes, line lights, flicker sums, chunk removal.
+add_executable(RedlineNeonChecks NeonChecks.cpp)
+target_link_libraries(RedlineNeonChecks PRIVATE RedlineGame)
 
 # How sound travels (audio A1): ISO 9613-1 air absorption against the standard's
 # table, Doppler, direction in the head, the Brown-Duda head model, speakers

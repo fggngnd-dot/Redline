@@ -48,6 +48,8 @@ add_library(RedlineGame STATIC
     src/motion/Emotes.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
+    src/motion/ClimbAboard.cpp
+    src/motion/ClimbAboard.h
     src/motion/GetUp.cpp
     src/motion/GetUp.h
     src/motion/Motion.cpp
@@ -113,6 +115,7 @@ add_library(RedlineGame STATIC
     src/ShyTown.cpp
     src/ShyTown.h
     src/Signs.cpp
+    src/NeonDemo.cpp
     src/Signs.h
     src/Simulation.cpp
     src/ExcavatorRide.cpp
@@ -187,6 +190,9 @@ add_library(RedlineGame STATIC
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
+    src/water/BoatDeck.cpp
+    src/MeshPack.cpp
+    src/water/BoatDeck.h
     src/bikes/BikeAudio.cpp
     src/bikes/BikeAudio.h
     src/bikes/BikeMeshes.cpp
@@ -245,6 +251,7 @@ add_library(RedlineGame STATIC
     src/services/DispatchRadio.h
     src/services/Places.cpp
     src/services/Places.h
+    src/services/RadioEditor.cpp
     src/services/RadioScript.cpp
     src/services/K9.cpp
     src/services/RadioScript.h
@@ -297,6 +304,8 @@ add_library(RedlineGame STATIC
     src/gear/Entry.h
     src/gear/Gear.cpp
     src/gear/Gear.h
+    src/gear/Detector.cpp
+    src/gear/Detector.h
     src/gear/GearKit.cpp
     src/gear/GearKit.h
     src/gear/GearPose.cpp
@@ -541,10 +550,6 @@ add_library(RedlineGame STATIC
     src/stealth/StealthView.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
-if(WIN32)
-    # The police radio's voice: the speech engine built into Windows.
-    target_link_libraries(RedlineGame PRIVATE sapi ole32)
-endif()
 target_include_directories(RedlineGame PUBLIC src)
 
 # Redline Sandbox: a test bed that uses the engine. Walk (or fly) around a generated world.
