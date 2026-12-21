@@ -517,7 +517,16 @@ void CityServices::stepVendor(const World& w, const CityInput& in, Crew& c, Traf
         if (j.stage == Walking) {
             c.selling = false;
             const glm::vec2 goal = c.route[c.routeAt % c.route.size()];
-            walkTo(goal, c.vendor == VendorKind::TamaleMan ? 1.2f : 0.95f);
+            // Back onto their line a few steps ahead once they've stepped round a bench or a
+            // tree, not drifting along the kerb (and round the next trunk out in the road).
+            glm::vec2 aim = goal;
+            const glm::vec2 from = c.route[(c.routeAt + c.route.size() - 1) % c.route.size()];
+            if (const float len = glm::length(goal - from); len > 1.0f) {
+                const glm::vec2 dir = (goal - from) / len;
+                const float t = std::clamp(glm::dot(pos - from, dir), 0.0f, len) + 3.0f;
+                aim = t < len ? from + dir * t : goal;
+            }
+            walkTo(aim, c.vendor == VendorKind::TamaleMan ? 1.2f : 0.95f);
             c.pause -= glm::length(p->velocity) * dt; // (metres to the next stop)
             if (glm::length(pos - goal) < 0.6f) {
                 c.routeAt = (c.routeAt + 1) % c.route.size();

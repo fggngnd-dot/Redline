@@ -3,6 +3,7 @@
 #include "GroundMeshes.h"
 #include "Island.h"
 #include "Random.h"
+#include "StreetProps.h"
 #include "WorldMeshes.h"
 #include "buildings/Catalog.h"
 #include "roads/RoadNetwork.h"
@@ -24,6 +25,7 @@ constexpr float kParkway = 1.7f; // grass strip from the kerb in
 constexpr float kPitInGrate = 0.7f, kPitInParkway = 0.55f;
 // A street tree's trunk stays this slim (radius, m), so it never reaches the walking line.
 constexpr float kStreetTrunk = 0.36f;
+constexpr float kClearOfFurniture = 4.0f; // along the kerb, from a bench's (or rack's) middle
 
 // A block side as the street props walk it: from `start` along `dir`, with
 // `out` pointing at the road.
@@ -193,6 +195,11 @@ void blockGreen(const World& w, const BlockPlan& b, BlockGreen& out)
     const float sw = w.settings().sidewalkWidth;
     const bool homes = residential(b);
     const bool busy = !homes && (b.style == DistrictKind::Downtown || b.style == DistrictKind::Midrise) && b.density > 0.55f;
+    // The furniture out on the walking line (benches, bike racks, news boxes, mailboxes):
+    // a trunk just past one leaves no room to step round it on the kerb side, so
+    // people (and a vendor's cart) would go round both out in the road.
+    std::vector<StreetProp> props;
+    streetPropsForBlock(w, b.bx, b.bz, props);
     for (int e = 0; e < 4; ++e) {
         const Edge& E = edges[size_t(e)];
         // Paved frontages: shops, hand-built places, gas stations and yards;
@@ -249,6 +256,31 @@ void blockGreen(const World& w, const BlockPlan& b, BlockGreen& out)
                 continue;
             if (inAny(walks, t, 0.9f))
                 t += 1.9f;
+            {
+                const glm::vec2 o = E.at(0.0f, 0.0f), along = E.at(1.0f, 0.0f) - o, in = E.at(0.0f, 1.0f) - o;
+                bool blocked = false;
+                for (int pass = 0; pass < 2 && !blocked; ++pass)
+                    for (const StreetProp& sp : props) {
+                        if (sp.kind != StreetPropKind::Bench && sp.kind != StreetPropKind::BikeRack && sp.kind != StreetPropKind::Newsboxes &&
+                            sp.kind != StreetPropKind::Mailbox)
+                            continue;
+                        const glm::vec2 d = glm::vec2(sp.position.x, sp.position.z) - o;
+                        const float pt = glm::dot(d, along), pin = glm::dot(d, in);
+                        if (pin < 0.5f || pin > 2.5f || std::abs(t - pt) >= kClearOfFurniture)
+                            continue;
+                        if (pass == 1) {
+                            blocked = true; // moved, and still in the way: no tree here
+                            break;
+                        }
+                        t = t < pt ? pt - kClearOfFurniture : pt + kClearOfFurniture;
+                        const float lamp = std::fmod(t - 9.0f + 220.0f, 22.0f); // the lamps every 22 m (StreetProps.cpp)
+                        if (t < 3.0f || t > E.length - 8.0f || inAny(walks, t, 0.9f) || lamp < 1.6f || lamp > 20.4f)
+                            blocked = true;
+                        break;
+                    }
+                if (blocked)
+                    continue;
+            }
             StreetPit pit;
             pit.edge = e;
             pit.index = e * 8 + k;
