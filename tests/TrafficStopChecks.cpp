@@ -16,6 +16,7 @@
 // Run RedlineTrafficStopChecks; it prints what happened and returns non-zero
 // if any check failed.
 
+#include "Pedestrians.h"
 #include "Simulation.h"
 #include "fight/FightSystem.h"
 #include "Streets.h"
@@ -365,6 +366,24 @@ int main()
               "the stop became a chase", int(services.trafficStop().phase));
     }
 
+    // When an arrest doesn't happen: who was there and what they were doing
+    // (the stop's phase, every officer near Teo), so a CI log says why.
+    auto explainNoCuffs = [&]() {
+        const auto& st = services.trafficStop();
+        const glm::vec3 me = sim.player().feet();
+        std::printf("    no cuffs: phase %d for %.1f s, cuffing %.1f, Teo at %.1f %.1f %s\n", int(st.phase), double(st.phaseTime),
+                    double(st.cuffing), double(me.x), double(me.z), sim.playerCar() ? "in a car" : "on foot");
+        for (const auto& p : sim.pedestrians().people()) {
+            const float d = glm::length(glm::vec2(p->position.x - me.x, p->position.z - me.z));
+            if (d > 40.0f || (p->role != Pedestrian::Role::Officer && d > 6.0f))
+                continue;
+            std::printf("      %s %.1f m: state %d at %.1f %.1f goal %d %.1f %.1f action %d\n",
+                        p->role == Pedestrian::Role::Officer ? "officer" : "person", double(d), int(p->state),
+                        double(p->position.x), double(p->position.z), p->orders.hasGoal ? 1 : 0, double(p->orders.goal.x),
+                        double(p->orders.goal.y), int(p->orders.action));
+        }
+    };
+
     std::printf(" A felony stop in a stolen car:\n");
     {
         g_heard.clear();
@@ -385,6 +404,8 @@ int main()
         sim.update(out, Simulation::kStep);
         const float took = run(sim, 120.0f, idleInput, [&] { return sim.busted(); });
         check(sim.busted(), "cuffed and taken in", took);
+        if (!sim.busted())
+            explainNoCuffs();
         run(sim, 2.0f, idleInput);
         const int bail = sim.takeBail();
         check(bail >= 500, "booked with bail to pay", bail);
@@ -411,6 +432,8 @@ int main()
         sim.update(out, Simulation::kStep);
         const float took = run(sim, 60.0f, idleInput, [&] { return sim.busted(); });
         check(sim.busted(), "out of the car: cuffed and taken in", took);
+        if (!sim.busted())
+            explainNoCuffs();
         check(services.lastVerdictAt() > asked && services.lastVerdict().kind == law::Verdict::Kind::Arrest, "arrested for driving under the influence",
               int(services.lastVerdict().kind));
         std::printf("    charge: %s\n", services.lastVerdict().reason.c_str());
