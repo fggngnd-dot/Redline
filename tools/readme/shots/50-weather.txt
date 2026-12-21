@@ -28,3 +28,5 @@ autumn-early-dark | Mid-November, a quarter to five: the sun already down, the s
 christmas-lights | Five days before Christmas at dusk: lights along the eaves, wreaths, an inflatable snowman | --date 12-20 --hour 17.4 --fly-at 0 --camera -344 7 1185 0 -10
 green-river | The St. Patrick's parade Saturday: the river through the Loop dyed green | --date 03-13 --hour 14 --green-river 1 --fly-at 0 --camera 1250 70 -790 270 -22
 fireworks | The Fourth of July show over the lake, seen from the pier | --date 07-04 --hour 21.9 --fireworks 40 --fly-at 0 --camera 1560 14 -700 110 20
+rainbow | A July evening shower moving off over the fields, a rainbow standing in it opposite the low sun | --date 07-10 --hour 18 --shower 3300 4950 --player-at 946 4600 0 --camera 946 18 4700 90 8
+downpour-runoff | A summer cloudburst on a street of houses: downspouts gushing, gutters overflowing at the eaves | --date 07-10 --weather storm --downpour 60 --player-at -373 1109 90 --camera -373 1.6 1109 90 2

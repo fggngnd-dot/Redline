@@ -410,7 +410,7 @@ void CombatView::runoff(const weather::RunoffSpout& s, float dt)
     // pour), but no more than the particle budget a gunfight leaves.
     float rate = s.kind == Kind::Drip ? std::min(s.flow / 5e-5f, 24.0f) // ~0.05 mL a drop
                  : s.kind == Kind::Downspout ? std::min(160.0f + 300.0f * s.flow, 420.0f)
-                                             : std::min(260.0f * s.flow + 40.0f, 360.0f);
+                                             : std::min(400.0f * s.flow + 80.0f, 560.0f);
     float n = rate * dt;
     while (n > 0.0f && m_particles.size() + 600 < kMaxParticles) {
         if (n < 1.0f && random() > n)
@@ -427,8 +427,8 @@ void CombatView::runoff(const weather::RunoffSpout& s, float dt)
             const glm::vec3 side = randomDir() * 0.025f;
             q.position = s.at + glm::vec3(side.x, side.y * 0.5f, side.z);
             q.velocity = out * (0.6f + 0.5f * random() + 0.4f * std::min(s.flow, 2.0f)) + glm::vec3(side.x, 0.0f, side.z) * 4.0f;
-            q.size = 0.016f + 0.014f * random();
-            q.stretch = 0.05f;
+            q.size = 0.022f + 0.016f * random();
+            q.stretch = 0.09f;
             q.drag = 0.3f;
             q.maxLife = 0.6f;
             if (random() < 0.3f) {
@@ -447,8 +447,8 @@ void CombatView::runoff(const weather::RunoffSpout& s, float dt)
             const float t = random() * 2.0f - 1.0f;
             q.position = s.at + s.along * t + glm::vec3(0.0f, -0.02f * random(), 0.0f);
             q.velocity = out * (0.25f + 0.35f * random()) + glm::vec3(0.0f, -0.3f * random(), 0.0f);
-            q.size = 0.009f + 0.009f * random();
-            q.stretch = 0.08f;
+            q.size = 0.013f + 0.011f * random();
+            q.stretch = 0.16f;
             q.drag = 0.15f;
             q.maxLife = std::sqrt(2.0f * std::max(s.at.y - s.ground, 0.5f) / 9.81f) + 0.2f;
             break;
