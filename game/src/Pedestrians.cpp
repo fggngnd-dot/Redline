@@ -1998,7 +1998,10 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     for (const TrafficObstacle& car : cars)
                         if (!car.person && glm::length(car.velocity) <= 1.0f && inBox(car, pos, 0.4f))
                             pressed = true;
-                    const bool walking = o.action != Pedestrian::Action::Drag && o.action != Pedestrian::Action::Carry;
+                    // (Police, paramedics and firefighters only: city crews and news crews work
+                    // round their own trucks, slowly, and know their way.)
+                    const bool walking = p.role != Pedestrian::Role::Civilian && o.action != Pedestrian::Action::Drag &&
+                                         o.action != Pedestrian::Action::Carry;
                     if (p.detourFor > 0.0f && walking) {
                         p.detourFor -= dt;
                         want = p.detour * v;
