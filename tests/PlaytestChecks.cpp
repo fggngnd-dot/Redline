@@ -156,6 +156,49 @@ int main()
         }
     }
 
+    // --- Hit hard (a truck): he lies a moment, gets up slowly, then weaves ---
+    {
+        run(sim, idle, 1.0f);
+        const glm::vec3 was = sim.player().feet();
+        const float yaw = sim.player().yaw();
+        const glm::vec3 ahead(std::sin(yaw), 0.0f, std::cos(yaw));
+        sim.player().knockDown(-ahead * 9.0f + glm::vec3(0.0f, 1.5f, 0.0f)); // a box truck's side at ~30 km/h
+        const bool hard = sim.player().hardHit();
+        float downFor = 0.0f, upFor = 0.0f;
+        int i = 0;
+        for (; i < 60 * 15 && sim.player().state() != Player::State::OnFoot; ++i) {
+            sim.update(idle, Simulation::kStep);
+            (sim.player().state() == Player::State::GettingUp ? upFor : downFor) += Simulation::kStep;
+        }
+        const float dazed = sim.player().dazed();
+        check(hard, "a truck-speed knock counts as a hard hit", hard ? 1 : 0);
+        check(upFor > 1.6f && upFor < 4.5f, "hurt get-up: slow, hands and knees to standing (s)", upFor);
+        check(dazed > 1.0f, "up, but dazed for a few seconds (s)", dazed);
+        // He tries to sprint straight ahead: no sprint yet, and the line wanders.
+        SimInput go;
+        go.move = {0.0f, 1.0f};
+        go.sprint = true;
+        go.cameraYaw = std::atan2(ahead.x, -ahead.z);
+        const glm::vec3 from = sim.player().feet();
+        float fastest = 0.0f, wander = 0.0f;
+        for (int k = 0; k < 60; ++k) {
+            sim.update(go, Simulation::kStep);
+            const glm::vec3 v = sim.player().velocity();
+            fastest = std::max(fastest, glm::length(glm::vec2(v.x, v.z)));
+            const glm::vec3 d = sim.player().feet() - from;
+            wander = std::max(wander, std::abs(d.x * ahead.z - d.z * ahead.x));
+        }
+        check(fastest < 4.5f, "dazed: no sprinting off (m/s)", fastest);
+        check(wander > 0.05f, "dazed: his line wanders off to the side (m)", wander);
+        run(sim, idle, 4.0f);
+        check(sim.player().dazed() == 0.0f, "his head clears", sim.player().dazed());
+        sim.player().knockDown(-ahead * 3.0f + glm::vec3(0.0f, 1.0f, 0.0f));
+        check(!sim.player().hardHit(), "a shove isn't a hard hit", sim.player().hardHit() ? 1 : 0);
+        run(sim, idle, 6.0f);
+        sim.dropPlayerAt(was.x, was.z, yaw, was.y + 0.2f); // back where the next scene expects him
+        run(sim, idle, 1.0f);
+    }
+
     // --- Knocked off his feet with a pistol out: he shoots back on the way down ---
     {
         run(sim, idle, 1.0f);

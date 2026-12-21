@@ -2750,7 +2750,8 @@ void PedestrianSystem::afterPhysics()
         const float ground = p.position.y;
         p.mocapGetUp = motion::planGetUp(p.bones, rig, ground, uint32_t(p.seed), p.getUp);
         if (p.mocapGetUp) {
-            p.getUp.rate = 1.25f + 0.25f * float(p.seed % 3u);
+            // Hurt (hit by a car, a bad fall): slower, heavier, the way a winded body gets up.
+            p.getUp.rate = (1.25f + 0.25f * float(p.seed % 3u)) * (1.0f - 0.7f * std::clamp(p.injury, 0.0f, 0.55f));
         } else {
             rig.worldToPose(p.bones, p.getUpFrom);
             p.getUpPelvisFrom = p.bones[Pelvis].position;

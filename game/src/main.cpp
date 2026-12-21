@@ -5943,8 +5943,7 @@ int run(int argc, char** argv)
                 redline::log::info("[phone] 911: " + a.banner);
             }
             pl.phoneRaise = phone.raise();
-            if (opt.chillAfter >= 0.0f)
-                pl.chillAfter = opt.chillAfter;
+            pl.chillAfter = opt.chillAfter >= 0.0f ? opt.chillAfter : sandbox::motion::kChillAfter;
             pl.phoneAtEar = phone.onCall() || (phone.call().state == sandbox::phone::CallState::Ended && phone.raise() > 0.0f &&
                                                phone.screen() == sandbox::phone::Screen::Call);
             sim.playerOnPhone = inVehicle && phone.up() && !phone.onCall();

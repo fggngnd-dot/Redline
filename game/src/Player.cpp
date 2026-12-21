@@ -235,6 +235,7 @@ void Player::recoverFromStagger()
     m_horizontalVelocity = glm::vec3(0.0f);
     m_state = State::OnFoot;
     m_stateTime = 0.0f;
+    m_hitSpeed = 0.0f;
     redline::log::info("Caught their balance");
 }
 
@@ -281,7 +282,21 @@ void Player::step(const PlayerInput& input, float dt)
     if (m_state == State::OnFoot)
         m_staggerGuard = std::max(0.0f, m_staggerGuard - dt); // (counts once he's back on his feet)
     switch (m_state) {
-    case State::OnFoot: stepOnFoot(input, dt); break;
+    case State::OnFoot: {
+        // Dazed after a hard hit (a car, a long fall): he weaves, can't sprint and
+        // goes slower for a few seconds, easing off as his head clears.
+        const BodyMods own = body;
+        if (m_dazed > 0.0f) {
+            m_dazed = std::max(0.0f, m_dazed - dt);
+            const float d = std::clamp(m_dazed / 2.0f, 0.0f, 1.0f);
+            body.stagger = std::max(body.stagger, 0.85f * d);
+            body.canSprint = body.canSprint && d < 0.25f;
+            body.speed *= 1.0f - 0.4f * d;
+        }
+        stepOnFoot(input, dt);
+        body = own;
+        break;
+    }
     case State::Ragdoll: stepRagdoll(input, dt); break;
     case State::GettingUp: stepGettingUp(dt); break;
     case State::InCar: break; // sitIn() places the body
@@ -794,7 +809,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         if (!quiet) {
             m_chillSpot.pose = motion::Chill::None;
             m_chillBlend = std::max(0.0f, m_chillBlend - dt / 0.25f);
-        } else if (m_stillFor >= chillAfter && m_chillSpot.pose == motion::Chill::None && m_chillBlend <= 0.0f) {
+        } else if (chillAfter >= 0.0f && m_stillFor >= chillAfter && m_chillSpot.pose == motion::Chill::None && m_chillBlend <= 0.0f) {
             const bool canSit = chillCanSit && mud < 0.2f && footSink < 0.02f;
             m_chillSpot = motion::findChillSpot(m_world, m_controller.position(), m_yaw, m_rig, canSit,
                                                 uint32_t(m_time * 7.0f) ^ 0x51CEu);
@@ -1148,9 +1163,11 @@ void Player::startRagdoll(const glm::vec3& velocity)
     std::snprintf(msg, sizeof msg, "Ragdoll (moving at %.1f m/s)", double(glm::length(velocity)));
     redline::log::info(msg);
     m_ragdoll.activate(m_bones, velocity);
+    m_hitSpeed = glm::length(velocity);
     m_active.allowGrabs = fightStance.mode == fight::Stance::Mode::Off;
     m_active.startFalling(m_yaw, 0x5EEDu);
-    m_active.setStayDown(1.0f);
+    // Hit hard (a truck, a car at speed): he lies there a moment longer before he moves.
+    m_active.setStayDown(hardHit() ? 1.6f : 1.0f);
     m_controller.park(m_controller.position());
     m_state = State::Ragdoll;
     m_stateTime = 0.0f;
@@ -1252,7 +1269,9 @@ void Player::startGettingUp()
     m_active.stop();
     m_mocapGetUp = motion::planGetUp(m_bones, m_rig, feet.y - 0.02f, uint32_t(m_time * 7.0f), m_getUp);
     if (m_mocapGetUp) {
-        m_getUp.rate = 1.6f; // the player gets up briskly
+        // The player gets up briskly; after a hard hit, slowly (hands and knees,
+        // head down, a knee up: down to standing in about three seconds).
+        m_getUp.rate = hardHit() ? 1.2f : 1.6f;
         m_yaw = m_getUp.yaw;
         // Stand where the clip ends, if there's ground there.
         const glm::vec3 at = m_getUp.feet;
@@ -1271,6 +1290,15 @@ void Player::startGettingUp()
     m_state = State::GettingUp;
     m_stateTime = 0.0f;
     m_staggerGuard = std::max(m_staggerGuard, 1.5f); // a moment on his feet before the next one can floor him
+    if (hardHit()) {
+        // Up, but his head's still ringing: the first steps wander.
+        m_dazed = std::clamp(1.5f + (m_hitSpeed - kHardHit) * 0.25f, 1.5f, 4.0f);
+        m_staggerGuard = std::max(m_staggerGuard, 3.0f);
+        char hurt[96];
+        std::snprintf(hurt, sizeof hurt, "Getting up hurt (thrown at %.1f m/s)", double(m_hitSpeed));
+        redline::log::info(hurt);
+    }
+    m_hitSpeed = 0.0f;
 }
 
 void Player::stepGettingUp(float dt)

@@ -93,6 +93,12 @@ public:
     std::vector<HitMark> hitMarks;
     // Seconds before another bullet can stagger him.
     float staggerGuard() const { return m_staggerGuard; }
+    // Thrown at this speed or more (m/s) counts as a hard hit: a slow, hurt get-up
+    // and a few dazed, weaving steps after.
+    static constexpr float kHardHit = 6.5f;
+    bool hardHit() const { return m_hitSpeed >= kHardHit; }
+    // Seconds of dazed walking left after a hard hit (0: clear-headed).
+    float dazed() const { return m_dazed; }
     // The active ragdoll (staggering, falling, down) while state() is Ragdoll.
     const motion::ActiveRagdoll& activeRagdoll() const { return m_active; }
 
@@ -245,11 +251,12 @@ public:
     // writes back where the tool's grip is. gearAim: binoculars / camera up or the
     // flashlight pointed: he faces aimYaw and steps carefully, like aiming.
     gear::GearHold gearHold;
-    // Chilling (motion/Chill.h): left alone kChillAfter seconds he settles into
+    // Chilling (motion/Chill.h): left alone chillAfter seconds (the game uses kChillAfter) he settles into
     // a pose that fits the spot. For the camera and HUD: how long he's been
     // left alone, and how far into the settled pose he is (0..1).
     float stillFor() const { return m_stillFor; }
-    float chillAfter = motion::kChillAfter;
+    // Off (< 0) unless the game turns it on: scripted scenes and tests keep him where he's put.
+    float chillAfter = -1.0f;
     bool chillCanSit = true; // the game says where he may sit down (not out in the road)
     float chillBlend() const { return m_chillSpot.pose != motion::Chill::None ? m_chillBlend : 0.0f; }
     const motion::ChillSpot& chillSpot() const { return m_chillSpot; }
@@ -330,6 +337,8 @@ private:
     float m_takedown = 0.0f, m_takedownLength = 1.0f;
     float m_flinch = 0.0f;       // a bullet flinch: brief slow-down
     float m_staggerGuard = 0.0f; // no bullet stagger until this runs out
+    float m_hitSpeed = 0.0f;     // how fast the last knock-down threw him (m/s)
+    float m_dazed = 0.0f;        // dazed walking left (s)
 
     // Getting up: blend from where the ragdoll ended to standing (motion
     // capture when the clips are there).
