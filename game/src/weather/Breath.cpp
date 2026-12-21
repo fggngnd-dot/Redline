@@ -47,7 +47,8 @@ float saturationVapour(float tempC)
 
 float outsideHumidity(const WeatherHere& here)
 {
-    float rh = 0.68f + 0.1f * here.cloudCover;
+    // The air's own (summer S10: from the dew point), raised in fog and cloud.
+    float rh = std::max(here.humidity, 0.55f + 0.1f * here.cloudCover);
     rh = std::max(rh, 0.7f + 0.3f * std::clamp(here.fog, 0.0f, 1.0f));
     if (here.rainRate + here.snowRate > 0.05f)
         rh = std::max(rh, 0.9f + 0.05f * std::min(here.rainRate + here.snowRate, 1.0f));
@@ -247,15 +248,28 @@ void BreathSystem::draw(const redline::Mesh* puff, const glm::vec3& eye, std::ve
         const glm::vec3 d = p.pos - eye;
         if (glm::dot(d, d) > 90.0f * 90.0f)
             continue;
-        // The mesh is a unit ellipsoid (radius 0.5): drawn a bit larger than the
-        // puff, whose soft edge carries no water.
-        const float size = p.radius * 3.0f;
+        // The mesh is a unit ellipsoid (radius 0.5), drawn 2.5x the puff's own
+        // radius: its soft, wispy edge (alpha falls off as N.V squared) carries
+        // little, and the slugs of one breath blend into one plume.
+        const float size = p.radius * 5.0f;
         redline::MeshInstance m;
         m.mesh = puff;
         m.rotation = glm::mat3(size);
         m.position = p.pos;
-        m.params = glm::vec4(std::min(p.opacity * 1.3f, 0.75f), 0.0f, 0.0f, 288.0f);
+        m.params = glm::vec4(std::min(p.opacity * 1.6f, 0.9f), 1.0f, 0.0f, 288.0f); // y 1: a soft wisp
         out.push_back(m);
+    }
+}
+
+void BreathSystem::logNear(const glm::vec3& at, float range) const
+{
+    int n = 0;
+    for (const Puff& p : m_puffs) {
+        const glm::vec3 d = p.pos - at;
+        if (glm::length(d) > range || n >= 6)
+            continue;
+        ++n;
+        std::fprintf(stderr, "[breath]   puff %+.2f %+.2f %+.2f age %.2f r %.3f op %.3f\n", d.x, d.y, d.z, p.age, p.radius, p.opacity);
     }
 }
 

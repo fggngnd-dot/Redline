@@ -105,6 +105,17 @@ void gatherThreats(const Simulation& sim, glm::vec2 me, std::vector<Threat>& out
                 break;
             }
     }
+    // Anyone squaring up to Teo or swinging at him: yellow, like a witness.
+    if (sim.fightEnabled) {
+        std::vector<uint32_t> foes;
+        sim.fight().playerFoes(foes);
+        for (const uint32_t id : foes)
+            if (const Pedestrian* p = sim.pedestrians().find(id)) {
+                const glm::vec2 at(p->position.x, p->position.z);
+                if (near(at) && p->state != State::Down && p->state != State::Ragdoll)
+                    out.push_back({at, ThreatKind::Caller, 1.0f});
+            }
+    }
     // Anyone whose detection meter is filling for you (stealth): suspicious, so yellow.
     if (sim.stealthEnabled)
         for (const auto& [id, w] : sim.stealth().watchers()) {
@@ -448,10 +459,11 @@ void Hud::drawEdgeGlow(const HudFrame& f, float W, float H, float u, float t)
     if (!any)
         return;
     const glm::vec2 screen(W, H), centre = screen * 0.5f;
-    // The police glow swaps red and blue like a light bar; the caller's yellow breathes.
+    // Police who aren't after you yet: a calm, steady blue. Once you're wanted the
+    // glow swaps red and blue like a light bar. The caller's yellow breathes.
     const float s = 0.5f + 0.5f * std::sin(t * 2.0f * kPi * 1.7f);
     const float swap = std::clamp((s - 0.5f) * 9.0f + 0.5f, 0.0f, 1.0f); // a quick swap, little purple in between
-    const Rgba cop = mix(kCopRed, kCopBlue, swap);
+    const Rgba cop = f.stars > 0 ? mix(kCopRed, kCopBlue, swap) : kCopBlue;
     const float breathe = 0.8f + 0.2f * std::sin(t * 4.0f);
     const float depthCop = 120.0f * u, depthCaller = 95.0f * u;
 

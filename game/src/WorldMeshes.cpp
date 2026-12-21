@@ -1721,6 +1721,22 @@ void distantLampSprites(MeshBuilder& mb, const World& world, int bx, int bz)
     }
 }
 
+HouseShape houseShape(const Lot& lot)
+{
+    // Same random draws as house().
+    Random rng(lot.seed);
+    (void)vary(rng, pick(rng, kHouseColors), 0.06f);
+    (void)pick(rng, kRoofColors);
+    HouseShape s;
+    s.floors = rng.range(1, 2);
+    const float inset = rng.range(1.0f, 3.0f);
+    s.x0 = lot.x0 + inset, s.x1 = lot.x1 - inset, s.z0 = lot.z0 + inset, s.z1 = lot.z1 - inset;
+    s.eaves = float(s.floors) * 3.0f + 0.4f;
+    s.rise = std::min(s.x1 - s.x0, s.z1 - s.z0) * 0.35f;
+    s.ridgeAlongX = s.x1 - s.x0 >= s.z1 - s.z0;
+    return s;
+}
+
 LotShape lotShape(const Lot& lot, float density)
 {
     Random rng(lot.seed);

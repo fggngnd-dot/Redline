@@ -34,6 +34,18 @@ float frostbiteMinutes(float wc)
     return std::max(5.0f + (wc + 48.0f) / 7.0f * 3.0f, 1.5f); // -55: 2
 }
 
+float maxEvaporation(float airC, float humidity, float windMs)
+{
+    // Emax = he (Psk - Pa) (ISO 7933 style): he = 16.5 hc (the Lewis relation),
+    // hc ~ 8.3 sqrt(v) W/m^2K (at least ~3.5 in still air, walking adds), the
+    // skin's sweat film at 35 C holds 5.6 kPa of vapour, the air RH x Psat.
+    auto psat = [](float t) { return 0.6112f * std::exp(17.62f * t / (243.12f + t)); };
+    const float hc = std::max(8.3f * std::sqrt(std::max(windMs, 0.0f)), 3.5f);
+    const float pa = std::clamp(humidity, 0.0f, 1.0f) * psat(airC);
+    // (clothes let ~60% of it through)
+    return std::max(0.6f * 16.5f * hc * (5.62f - pa), 0.0f);
+}
+
 void stepCold(ColdState& s, const ColdInput& in, float dt)
 {
     if (dt <= 0.0f)
@@ -61,7 +73,30 @@ void stepCold(ColdState& s, const ColdInput& in, float dt)
         lost = (34.0f - outside) / (0.155f * clo + 0.12f);
         lost *= 1.0f - 0.25f * smooth01(0.1f, 0.6f, s.chill); // blood kept back from the skin
     }
-    s.chill = std::clamp(s.chill + (lost - made) * dt / kHeatCapacity, 0.0f, 5.0f);
+    // Summer S10: on a hot day the sun beats down on him too: a standing
+    // person in full summer sun takes in ~120-150 W/m^2 of skin more than in
+    // the shade (direct beam on the side facing it plus the hot ground).
+    const float sunLoad = in.sheltered || in.inCar || in.swimming ? 0.0f : 135.0f * std::clamp(in.sun, 0.0f, 1.0f);
+    const float net = lost - made - sunLoad;
+    if (s.chill > 0.0f || net >= 0.0f || in.swimming) {
+        s.chill = std::clamp(s.chill + net * dt / kHeatCapacity, 0.0f, 5.0f);
+        s.sweat = std::max(s.sweat - dt / 600.0f, 0.0f);
+        s.heat = std::max(s.heat - dt / 900.0f, 0.0f);
+    } else {
+        // More heat coming in than going out: sweat it away, if the air will
+        // take it. What it can't take heats the core.
+        const float need = -net;
+        const float outside = in.sheltered ? 21.0f : in.inCar ? 22.0f : in.airC;
+        // (walking moves him through the air: it counts toward the wind)
+        const float can = in.sheltered || in.inCar ? 400.0f
+                                                   : std::min(maxEvaporation(outside, in.humidity, in.windMs + 0.7f * std::min(in.speed, 6.0f)), 400.0f);
+        const float wetNeeded = std::clamp(need / std::max(can, 1.0f), 0.0f, 1.0f);
+        s.sweat += (wetNeeded - s.sweat) * std::min(dt / 300.0f, 1.0f);
+        if (need > can)
+            s.heat = std::min(s.heat + (need - can) * dt / kHeatCapacity, 5.0f);
+        else
+            s.heat = std::max(s.heat - (can - need) * 0.5f * dt / kHeatCapacity, 0.0f);
+    }
     // Bare hands and face.
     const float minutes = in.sheltered || in.inCar || in.swimming ? 1e6f : frostbiteMinutes(chillFeel);
     if (minutes < 1e5f)

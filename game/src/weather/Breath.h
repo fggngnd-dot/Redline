@@ -74,6 +74,8 @@ public:
     void clear();
 
     size_t puffs() const { return m_puffs.size(); }
+    // Debugging (REDLINE_BREATH_LOG): the puffs within `range` of a point, to stderr.
+    void logNear(const glm::vec3& at, float range) const;
     float thickest() const; // the most opaque puff now (0..1), for tests
     // How white a breath can get here now (0 none .. ~1 thick): for tests and the log.
     static float breathShows(const OutsideAir& air);

@@ -1,0 +1,64 @@
+# Gig job: DoorDosh, the pin in the wrong place (Teo's phone > DoorDosh).
+#
+# The map pin is on the wrong building (a classic). The customer texts the
+# real address from round the corner. Walk it over and it's five stars; leave
+# it at the pin's door and the review says "never arrived".
+
+mission dash_wrong_door
+title "Wrong door"
+kind job
+app "DoorDosh"
+giver "DoorDosh"
+blurb "The pin says here. The customer says otherwise."
+requires done.out
+repeatable
+weight 0.5
+
+cast app "DoorDosh" voice 3
+cast teo "Teo" voice 1
+cast customer random voice random
+
+marker shop random food from teo within 250 1100 kerb
+marker drop random home from shop within 500 1500 kerb
+marker pin_door near drop 0 4
+marker real_door near drop 55 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "New order. Pick-up at {shop}."
+objective "Pick up the order at {shop}"
+reach shop in_car 9 stop
+say app phone "Order picked up. Deliver to {customer}."
+wait 1.5
+timer route drop 1.1 "Deliver it hot"
+fail_if late "The food went cold. Order cancelled."
+objective "Deliver to {customer} at {drop}"
+reach drop in_car 10 stop
+objective "Take the bag to the door"
+reach pin_door on_foot 3
+say teo "Nobody. Of course."
+say customer phone "Hiii, sorry! The pin's wrong. I'm the next building down. The one with the green door?"
+wait_talk
+choice door "The customer's down the block." 10 1
+  option walk "Walk it over"
+  option leave "Leave it here and snap a photo"
+if choice.door == walk
+  actor customer random at real_door 180
+  objective "Walk the bag to {customer}"
+  reach real_door on_foot 3
+  timer stop
+  clear_fail late
+  say customer "You found me! You are a saint. Everyone else just leaves it."
+  set gig.mood 1
+else
+  timer stop
+  clear_fail late
+  say teo "Photo on the porch. Rules are rules."
+  wait_talk
+  say app phone "Customer reported: order never arrived."
+  set gig.mood -2
+end
+wait_talk
+pass

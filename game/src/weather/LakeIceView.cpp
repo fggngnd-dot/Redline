@@ -265,4 +265,51 @@ void LakeIceView::draw(const LakeIce& ice, const glm::vec3& viewPos, std::vector
         it = (m_frame - it->second.frame > 120) ? m_chunks.erase(it) : std::next(it);
 }
 
+void LakeIceView::drawFloes(const LakeIce& ice, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out)
+{
+    const glm::vec2 eye(viewPos.x, viewPos.z);
+    ice.riverIceNear(eye, 420.0f, m_runNear);
+    if (m_runNear.empty())
+        return;
+    if (!m_floes[0]) {
+        for (int k = 0; k < 4; ++k) {
+            redline::MeshData d;
+            appendFloe(d, glm::vec2(0.0f), 0.0f, 1.0f, 0.25f, float(k) * 1.3f, 0.0f, 0.0f, 0.6f, uint32_t(0xF10A + k * 977));
+            m_floes[k] = std::make_unique<redline::Mesh>(d, redline::MeshUsage::Static);
+        }
+    }
+    const float still = ice.stillLevel();
+    const float cell = LakeIce::kCell;
+    for (const LakeIce::RiverIce& r : m_runNear) {
+        if (r.speed <= 0.0f)
+            continue; // jammed: the heap is in the squares
+        // As many floes as the ice there makes (a sheet ~25 cm thick broken into
+        // pans 2-8 m across), each riding the current down the cell and on.
+        const int n = std::min(int(r.floes / 0.25f * 9.0f) + 1, 14);
+        const glm::vec2 side(-r.down.y, r.down.x);
+        const uint32_t cellSeed = uint32_t(int(std::floor(r.centre.x)) * 73856093) ^ uint32_t(int(std::floor(r.centre.y)) * 19349663);
+        for (int k = 0; k < n; ++k) {
+            const uint32_t h = cellSeed * 2654435761u + uint32_t(k) * 40503u;
+            const float u0 = float(h & 0xffffu) / 65535.0f, u1 = float((h >> 16) & 0xffffu) / 65535.0f;
+            const uint32_t h2 = h * 0x9E3779B1u + 0x7F4A7C15u;
+            const float u2 = float(h2 & 0xffffu) / 65535.0f, u3 = float((h2 >> 16) & 0xffffu) / 65535.0f;
+            // Floes in the middle of the channel run faster than those by the banks.
+            const float lateral = (u1 - 0.5f) * cell * 0.9f;
+            const float speed = r.speed * (1.0f - 0.5f * (2.0f * std::abs(u1 - 0.5f)) * (2.0f * std::abs(u1 - 0.5f)));
+            const float along = std::fmod(u0 * cell + time * speed, cell) - cell * 0.5f;
+            const glm::vec2 at = r.centre + r.down * along + side * lateral;
+            if (glm::length(at - eye) > 420.0f)
+                continue;
+            const float radius = 1.0f + 3.0f * u2 * u2;
+            // A slow turn as they go, a little rock in the current.
+            const float spin = (u3 - 0.5f) * 0.25f * time * speed / std::max(radius, 1.0f) + u3 * 6.28f;
+            const float bob = 0.015f * std::sin(time * (1.1f + u2) + u0 * 6.28f);
+            const glm::mat3 yaw = glm::mat3(glm::vec3(std::cos(spin), 0.0f, -std::sin(spin)), glm::vec3(0.0f, 1.0f, 0.0f),
+                                            glm::vec3(std::sin(spin), 0.0f, std::cos(spin)));
+            const glm::mat3 scale(glm::vec3(radius, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, radius));
+            out.push_back({m_floes[k & 3].get(), yaw * scale, glm::vec3(at.x, still + 0.03f + bob, at.y)});
+        }
+    }
+}
+
 } // namespace sandbox::weather
