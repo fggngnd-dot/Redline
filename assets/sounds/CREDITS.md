@@ -424,6 +424,21 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | birds/heron | [grey heron calls at night on lake](https://freesound.org/people/Garuda1982/sounds/645157/) | Garuda1982 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | birds/ostrich | [Ratites - Ostrich; Snort, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/867550/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | birds/ostrich | [Ratites - Ostrich; Male, Single](https://freesound.org/people/TheKingOfGeeks360/sounds/846529/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+<<<<<<< HEAD
+| vehicle/hazard_button, vehicle/relay_off, vehicle/relay_on | [20150712_car.hazard.warning.flashers.wav](https://freesound.org/people/dobroide/sounds/315731/) | dobroide | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| vehicle/switch | [412_swh.wav](https://freesound.org/people/Mihacappy/sounds/879619/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/lock | [car lock close 190710_0056.wav](https://freesound.org/people/klankbeeld/sounds/609175/) | klankbeeld | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| vehicle/unlock | [car lock open 190710_0056.wav](https://freesound.org/people/klankbeeld/sounds/479883/) | klankbeeld | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| vehicle/fob_chirp | [KEY FOB.wav](https://freesound.org/people/shakaharu/sounds/151359/) | shakaharu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/window_motor, vehicle/window_stop | [Car Windows Down, Up](https://freesound.org/people/microman502/sounds/818301/) | microman502 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/window_stop | [Car Window Up.wav](https://freesound.org/people/digifishmusic/sounds/31460/) | digifishmusic | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| vehicle/trunk_close, vehicle/trunk_open | [Car Trunk, Open Close, Interior](https://freesound.org/people/Kinoton/sounds/397685/) | Kinoton | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/hood_close, vehicle/hood_open | [Car Bonnet (hood) Open/Close (exterior perspective)](https://freesound.org/people/iainmccurdy/sounds/643124/) | iainmccurdy | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| vehicle/catch, vehicle/key | [ignition turn car start.wav](https://freesound.org/people/greatsoundstube/sounds/629313/) | greatsoundstube | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/crank | [1970 VW Bug Engine Cranking 2.wav](https://freesound.org/people/bowlingballout/sounds/579213/) | bowlingballout | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/crank, vehicle/crank_fail | [1983 Volvo 245 starter engagement failure + successful start](https://freesound.org/people/nissse/sounds/322974/) | nissse | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/engine_off | [Turning off engine & removing the car key](https://freesound.org/people/Caitlin_100/sounds/384412/) | Caitlin_100 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+=======
 | steps/snow_walk | [Footsteps on snow (clean)](https://freesound.org/people/xkeril/sounds/611277/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | steps/snow_walk | [Footsteps_Snow_01.wav](https://freesound.org/people/MarcMatthewsMusic/sounds/420549/) | MarcMatthewsMusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | steps/snow_run | [footsteps snow wet crunchy.wav](https://freesound.org/people/lwdickens/sounds/263490/) | lwdickens | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -459,6 +474,7 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | fireworks/firecracker | [Firecracker Explosion (2)](https://freesound.org/people/LukaCafuka/sounds/750678/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fireworks/firecracker | [Firecracker Explosion (3)](https://freesound.org/people/LukaCafuka/sounds/750679/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/fireworks_far | [Fireworks 2014](https://freesound.org/people/secretmojo/sounds/242507/) | secretmojo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+>>>>>>> origin/main
 | loot/coin | [Coin dropping.wav](https://freesound.org/people/Jace/sounds/17502/) | Jace | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coin | [Coin dropped on table 5](https://freesound.org/people/HoseNoseSounds/sounds/510735/) | HoseNoseSounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coins | [Coins Being Dropped-Assorted](https://freesound.org/people/TheWoodlandNomad/sounds/363090/) | TheWoodlandNomad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

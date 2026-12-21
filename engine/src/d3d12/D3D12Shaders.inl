@@ -2323,19 +2323,28 @@ LitOut LitPS(LitVSOut i)
         uint bits = (uint)(max(drawParams.w, 0.0) + 0.5);
         roughness = 0.1;
         mirror = 0.45;
+        // The car's own lamp switches (vehicles/VehicleControls.h lampBits): right-side lamps carry
+        // +0.25 on their kind; 65536 / 131072 a side's signal lit now, 1048576 / 2097152 signalling, 262144 high beams.
+        bool rightSide = frac(i.uv.x) > 0.1;
+        bool sigLit = (bits & (rightSide ? 131072u : 65536u)) != 0u;
+        bool sigOn = (bits & (rightSide ? 2097152u : 1048576u)) != 0u;
+        bool highBeam = (bits & 262144u) != 0u;
         if (i.uv.x < 0.5) {        // headlight: a chrome reflector behind clear glass
             albedo = float3(0.78, 0.8, 0.84);
             metal = 0.9;
-            emissive = float3(1.0, 0.95, 0.86) * ((bits & 1u) ? 10.0 : 0.0);
-        } else if (i.uv.x < 1.5) { // tail light: deep red lens, brighter when braking
+            emissive = float3(1.0, 0.95, 0.86) * (highBeam ? 15.0 : ((bits & 1u) ? 10.0 : 0.0));
+        } else if (i.uv.x < 1.5) { // tail light: deep red lens, brighter when braking; blinks when it signals
             albedo = float3(0.42, 0.01, 0.01);
-            emissive = float3(1.0, 0.03, 0.015) * (((bits & 2u) ? 7.0 : 0.0) + ((bits & 1u) ? 1.8 : 0.0));
+            float brake = ((bits & 2u) && !sigOn) ? 7.0 : 0.0;
+            float signal = sigOn ? (sigLit ? 8.0 : 0.0) : 0.0;
+            emissive = float3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1u) ? 1.8 : 0.0));
         } else if (i.uv.x < 2.5) { // reversing light
             albedo = float3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = float3(1.0, 1.0, 1.0) * ((bits & 4u) ? 5.0 : 0.0);
         } else if (i.uv.x < 3.5) { // indicator
             albedo = float3(0.8, 0.36, 0.02);
+            emissive = float3(1.0, 0.45, 0.04) * (sigLit ? 9.0 : 0.0);
         } else {                   // a dashboard display: black glass, lit while the ignition is on (flag 4096)
             emissive = albedo * ((bits & 4096u) ? 2.2 : 0.0);
             albedo = float3(0.006, 0.007, 0.008);
@@ -3263,13 +3272,19 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
         float2 px = gInvScreenSize;
         c = sceneAt(uv);
         if (fxA.x > 0.0) {
-            float r = fxA.x * 6.0;
+            // Three rings of taps, 6 px wide per unit at 1080p (~3.3 = the 20 px behind the vehicle menu).
+            float r = fxA.x * 6.0 * (1.0 / gInvScreenSize.y) / 1080.0;
             float3 sum = c;
-            [unroll] for (int k = 0; k < 8; ++k) {
-                float a = k * 0.7853982 + 0.4;
-                sum += sceneAt(uv + float2(cos(a), sin(a)) * px * r);
+            // Each pixel turns the pattern by its own amount (interleaved gradient noise): a soft disc, not a ring of dots.
+            float spin = 6.2831853 * frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
+            [unroll] for (int ring = 0; ring < 3; ++ring) {
+                float rr = r * (1.0 - 0.34 * ring);
+                [unroll] for (int k = 0; k < 8; ++k) {
+                    float a = k * 0.7853982 + spin + ring * 0.26;
+                    sum += sceneAt(uv + float2(cos(a), sin(a)) * px * rr);
+                }
             }
-            c = sum / 9.0;
+            c = sum / 25.0;
         }
         if (fxA.y > 0.0) {
             float2 off = fxA.y * 0.025 * float2(sin(t * 0.6), 0.35 * cos(t * 0.45));
