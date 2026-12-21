@@ -1,5 +1,6 @@
 @section Playing
 map-city | The full map over Shy Town | --map-at 4
+map-3d | The pause map in 3D: every building rises at its real height | --map-at 4 --map-3d --map-reveal --map-view 986 -531 1.6 --map-yaw 0.6
 menu-main | The main menu over Shy Town at dusk | --menu main
 police-station | The 1st District police station | --place 5
 phone-texts | Texting on Teo's phone | --phone 4 --phone-app thread
