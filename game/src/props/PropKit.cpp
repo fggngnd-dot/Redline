@@ -2,8 +2,11 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <memory>
 #include <redline/Log.h>
 #include <redline/MeshBuilder.h>
+#include <redline/Image.h>
 #include <redline/Model.h>
 #include <string>
 
@@ -187,19 +190,71 @@ redline::MeshData kitPropSimpleMesh(KitProp id)
 
 KitModels loadKitModels(redline::TextureLibrary& textures)
 {
+    // Each kit's baked maps go into one texture set, an atlas of 512 px tiles
+    // (4 x 4 on a 2048 sheet): the library makes every set the same size, so
+    // forty props with their own small maps would take forty full sets of
+    // video memory (about 10 MB each) for what fits in a few.
+    constexpr int kSheet = 2048, kTile = 512, kPerRow = kSheet / kTile, kTiles = kPerRow * kPerRow;
+    struct Atlas {
+        std::string kit;
+        std::shared_ptr<std::vector<uint8_t>> colour, arm;
+        int used = 0;
+        std::vector<int> props; // which props use it
+    };
+    std::vector<Atlas> atlases;
+    auto atlasFor = [&](const char* kit) -> Atlas& {
+        for (Atlas& a : atlases)
+            if (a.kit == kit && a.used < kTiles)
+                return a;
+        Atlas a;
+        a.kit = kit;
+        a.colour = std::make_shared<std::vector<uint8_t>>(size_t(kSheet) * kSheet * 4, uint8_t(128));
+        a.arm = std::make_shared<std::vector<uint8_t>>(size_t(kSheet) * kSheet * 4, uint8_t(255));
+        atlases.push_back(std::move(a));
+        return atlases.back();
+    };
+    auto blit = [](std::vector<uint8_t>& sheet, const redline::image::Rgba& img, int x0, int y0) {
+        for (uint32_t y = 0; y < img.height; ++y)
+            std::memcpy(sheet.data() + (size_t(y0 + int(y)) * kSheet + size_t(x0)) * 4, img.pixels.data() + size_t(y) * img.width * 4,
+                        size_t(img.width) * 4);
+    };
+
     KitModels out;
-    int loaded = 0;
+    int loaded = 0, atlased = 0;
+    std::vector<int> atlasOf(size_t(KitProp::Count), -1);
     for (int k = 0; k < int(KitProp::Count); ++k) {
         const KitProp id = KitProp(k);
         const KitPropInfo& info = kitPropInfo(id);
         out.far[size_t(k)] = kitPropSimpleMesh(id);
-        const std::string path = std::string("models/redline_kits/") + info.kit + "/" + info.name + "/" + info.name + ".gltf";
+        const std::string dir = std::string("models/redline_kits/") + info.kit + "/" + info.name + "/";
+        const std::string path = dir + info.name + ".gltf";
         redline::ModelLoadOptions opt;
         opt.groundAtZero = !info.wall;
         opt.centerXZ = !info.wall;
         std::string error;
         redline::MeshData data;
-        if (redline::loadGltfModel(redline::assetPath(path), textures, data, opt, &error)) {
+        // Its own maps, if they fit a tile: then the model is loaded against a
+        // scratch library and its UVs moved into the atlas.
+        const redline::image::Rgba colour = redline::image::read(redline::assetPath(dir + info.name + "_color.png"));
+        const redline::image::Rgba arm = redline::image::read(redline::assetPath(dir + info.name + "_arm.png"));
+        const bool tile = !colour.empty() && colour.width == arm.width && colour.height == arm.height && colour.width <= uint32_t(kTile) &&
+                          colour.height <= uint32_t(kTile);
+        redline::TextureLibrary scratch;
+        if (redline::loadGltfModel(redline::assetPath(path), tile ? scratch : textures, data, opt, &error)) {
+            if (tile) {
+                Atlas& a = atlasFor(info.kit);
+                const int slot = a.used++;
+                const int x0 = (slot % kPerRow) * kTile, y0 = (slot / kPerRow) * kTile;
+                blit(*a.colour, colour, x0, y0);
+                blit(*a.arm, arm, x0, y0);
+                const glm::vec2 origin{float(x0) / kSheet, float(y0) / kSheet};
+                const glm::vec2 scale{float(colour.width) / kSheet, float(colour.height) / kSheet};
+                for (redline::Vertex& v : data.vertices)
+                    if (v.layer >= 0.0f)
+                        v.uv = origin + glm::clamp(v.uv, glm::vec2(0.0f), glm::vec2(1.0f)) * scale; // baked UVs are 0..1
+                atlasOf[size_t(k)] = int(&a - atlases.data());
+                ++atlased;
+            }
             addGlow(data, id);
             out.near[size_t(k)] = std::move(data);
             ++loaded;
@@ -208,8 +263,25 @@ KitModels loadKitModels(redline::TextureLibrary& textures)
             out.near[size_t(k)] = kitPropSimpleMesh(id);
         }
     }
-    char msg[96];
-    std::snprintf(msg, sizeof msg, "Prop kits: %d of %d models", loaded, int(KitProp::Count));
+    // The sheets as texture sets, and every atlased model's vertices pointed at its sheet.
+    std::vector<int> layers;
+    for (const Atlas& a : atlases) {
+        redline::TextureLayerDesc d;
+        d.name = "kit_atlas_" + a.kit + "_" + std::to_string(&a - atlases.data());
+        d.albedoPixels = a.colour;
+        d.armPixels = a.arm;
+        d.pixelsWidth = d.pixelsHeight = kSheet;
+        d.tileMetres = 1.0f;
+        layers.push_back(textures.add(d));
+    }
+    for (int k = 0; k < int(KitProp::Count); ++k)
+        if (atlasOf[size_t(k)] >= 0)
+            for (redline::Vertex& v : out.near[size_t(k)].vertices)
+                if (v.layer >= 0.0f)
+                    v.layer = float(layers[size_t(atlasOf[size_t(k)])]);
+    char msg[128];
+    std::snprintf(msg, sizeof msg, "Prop kits: %d of %d models, %d in %zu atlas sheets", loaded, int(KitProp::Count), atlased,
+                  atlases.size());
     redline::log::info(msg);
     return out;
 }
