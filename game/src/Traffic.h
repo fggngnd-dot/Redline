@@ -204,6 +204,9 @@ public:
 
     // How many cars there should be around a point at most (scaled by how busy the streets are).
     int maxCars = 110;
+    // The time of day (0..24): the population table's `cars` row scales the
+    // count (rush hours busy, small hours near empty). Set it with the clock.
+    float hour = 12.5f;
     float ghostRange = 400.0f;    // ghosts further than this from the player are removed
     float physicsRange = 105.0f;  // ghosts nearer than this become physics cars
     float ghostAgainRange = 150.0f; // physics cars further than this go back to being ghosts

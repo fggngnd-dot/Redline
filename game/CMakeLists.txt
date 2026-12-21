@@ -110,6 +110,31 @@ add_library(RedlineGame STATIC
     src/buildings/TowerView.cpp
     src/buildings/TowerView.h
     src/buildings/WheeliesTower.cpp
+    src/buildings/NeonPlan.cpp
+    src/buildings/NeonPlan.h
+    src/buildings/NeonStructures.cpp
+    src/buildings/NeonSigns.cpp
+    src/buildings/NeonCity.cpp
+    src/buildings/NeonCity.h
+    # Prop kits (Blender-built, tools/blender/make_*_kit.py): the shared library and its placement
+    src/props/PropKit.cpp
+    src/props/PropKit.h
+    src/props/RoofProps.cpp
+    src/props/RoofProps.h
+    src/props/WallLights.cpp
+    src/props/WallLights.h
+    src/props/BackLots.cpp
+    src/props/Shopfronts.cpp
+    src/props/Fences.cpp
+    src/props/LoadingBays.cpp
+    src/props/Farms.cpp
+    src/props/Farms.h
+    src/props/Billboards.cpp
+    src/props/Billboards.h
+    src/props/LoadingBays.h
+    src/props/Fences.h
+    src/props/BackLots.h
+    src/props/Shopfronts.h
     src/buildings/WheeliesTower.h
     src/Landmarks.h
     src/ShyTown.cpp
@@ -508,6 +533,7 @@ add_library(RedlineGame STATIC
     src/city/CityAudio.cpp
     src/city/CityAudio.h
     src/city/CitySchedule.cpp
+    src/city/Zones.cpp
     src/city/CitySchedule.h
     src/city/CityServices.cpp
     src/city/RoadCrews.cpp

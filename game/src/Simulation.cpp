@@ -491,6 +491,9 @@ Simulation::~Simulation()
     m_peds.reset();
     m_traffic.reset();
     m_cars.reset();
+    // Knocked-over street props hold bodies in the physics world: let them go
+    // before it does (m_propKnocks is declared first, so it would outlive it).
+    m_propKnocks.reset();
     for (const Prop& p : m_props)
         m_physics->removeAndDestroy(p.body);
     m_props.clear();

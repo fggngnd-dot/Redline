@@ -75,6 +75,9 @@ enum class Material : uint32_t {
                   // uv.x = state (0..7) + 8 blockout-painted + 16 phosphor-coated + seed (0..1);
                   // uv.y = blink code (neon::blinkCode, whole number); layer = -(1 + tube radius x 10).
                   // MeshInstance params.x = how much of the sign is switched on (hours x grid power)
+    Wire = 30,    // a sheet of wire or mesh (chain-link, grilles): a cut-out like Leaves (the texture
+                  // layer's ARM red is the outline, below 0.5 a hole, also in the shadows), lit as plain
+                  // metal; no wind, no seasons. One-sided: give both faces for a fence
 };
 
 // Fur's length rides in Vertex::layer (see Material::Fur).

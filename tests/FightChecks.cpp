@@ -527,6 +527,12 @@ int main()
     {
         using Hold = FightSystem::Hold;
         sim.godMode = true;
+        // The beatings above and in the clinch bring police (witnesses call 911 a little after,
+        // and the people sitting in the traffic see more of it; with a patrol car close by they
+        // arrive during the mount): Teo would be cuffed, taken to the station, and every hold after
+        // that ends before it starts. These scenes are about the holds, so no police for them.
+        sim.setWanted(0);
+        sim.servicesEnabled = false;
         auto upAgain = [&]() {
             for (int i = 0; i < 60 * 12 && sim.player().state() != Player::State::OnFoot; ++i)
                 sim.update(idle, Simulation::kStep);
@@ -599,12 +605,6 @@ int main()
             check(false, "the wrestler gets hold of him", 0);
         }
 
-        // The beatings above bring police (witnesses call 911 a little after, and the people now
-        // sitting in the traffic see more of it): Teo would be cuffed while choked out and released
-        // mid-way through the next hold, which ends it. These scenes are about the holds (the
-        // chokes and the Muay Thai plum after them), so no police for them.
-        sim.setWanted(0);
-        sim.servicesEnabled = false;
         // A BJJ black belt sinks a choke; nobody fights it: he's put to sleep.
         id = opponent(StyleId::Bjj);
         if (id && sim.fight().startHold(id, Hold::Choked)) {

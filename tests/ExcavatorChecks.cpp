@@ -126,10 +126,12 @@ int main()
         const Excavator* e2 = city.excavator(second);
         check(e && std::abs(teethDepth(w, *e)) < 0.25f, "its bucket rests on the ground", e ? teethDepth(w, *e) : 99.0);
         check(e2 && std::abs(teethDepth(w, *e2)) < 0.25f, "so does the second one's", e2 ? teethDepth(w, *e2) : 99.0);
-        // Solid: a ray at waist height across the tracks stops on it.
+        // Solid: a ray at waist height across the tracks stops on it. It starts
+        // just past the tracks (the machine is 3.2 m wide), so a drink machine
+        // on the sidewalk where it parked doesn't stop the ray first.
         const glm::vec3 base = CityServices::excavatorBase(*e);
         const glm::vec3 across = glm::angleAxis(e->yaw, glm::vec3(0, 1, 0)) * glm::vec3(1, 0, 0);
-        const auto hit = sim.physics().castRay(base + across * 5.0f + glm::vec3(0, 0.6f, 0), base - across * 5.0f + glm::vec3(0, 0.6f, 0), false);
+        const auto hit = sim.physics().castRay(base + across * 1.9f + glm::vec3(0, 0.6f, 0), base - across * 1.9f + glm::vec3(0, 0.6f, 0), false);
         const float d = hit.hit ? glm::length(glm::vec2(hit.point.x - base.x, hit.point.z - base.z)) : 99.0f;
         std::printf("    (ray hit at %.2f m from its middle, %.2f m up)\n", d, hit.hit ? hit.point.y - base.y : 0.0f);
         check(hit.hit && d < 1.75f, "it's solid (you can't walk through the tracks)", d);

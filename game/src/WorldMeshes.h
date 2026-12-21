@@ -49,6 +49,35 @@ struct LotShape {
 };
 LotShape lotShape(const Lot& lot, float density);
 
+// A building's top roof as the city builds it, for the rooftop kit
+// (props/RoofProps): the gravel area, its height, the building's use and
+// size, and the rectangles already taken (stair housing, water tower, mast,
+// a glass tower's plant room, a rooftop neon sign's frame) as x0, z0, x1, z1.
+struct RoofTop {
+    glm::vec2 min{0.0f}, max{0.0f};
+    float y = 0.0f;
+    int floors = 1;
+    bool glass = false;
+    uint8_t use = 0;  // buildings::Use
+    ShopKind shop = ShopKind::None;
+    uint64_t seed = 0; // the lot's
+    std::vector<glm::vec4> taken;
+};
+void roofTops(const BlockPlan& block, float baseY, std::vector<RoofTop>& out);
+
+// A billboard on a low building's roof (prop kit PK10), facing the street:
+// a 14.6 x 4.3 m bulletin face standing `lift` metres over the roof on two
+// posts, `along` the street edge, `out` toward the street. props/Billboards
+// builds it; roofTops() counts it as taken, so the rooftop kit keeps clear.
+struct RoofBillboard {
+    glm::vec3 base{0.0f};  // the roof, under the face's middle
+    glm::vec2 along{1.0f, 0.0f}, out{0.0f, -1.0f};
+    float width = 14.6f, height = 4.3f, lift = 2.6f;
+    int ad = 0;            // which ad (props::kBillboardAds)
+    uint64_t seed = 0;
+};
+bool roofBillboardFor(const BlockPlan& block, const Lot& lot, float baseY, RoofBillboard& out);
+
 // A suburban house's walls and roof as house() builds them (same random draws):
 // the walls' footprint, the eaves' height above the lot's base, the ridge's
 // rise and direction, the roof's overhang. For decorations (holiday lights
@@ -62,6 +91,31 @@ struct HouseShape {
     int floors = 1;
 };
 HouseShape houseShape(const Lot& lot);
+
+// A building's garage door or loading bay, where it has one (the BackGarage
+// access tier): on the wall `side` (0 -Z, 1 +Z, 2 -X, 3 +X), `width` wide,
+// centred `along` metres from `origin` in direction `t`; `n` points out.
+struct GarageOpening {
+    int side = 0;
+    bool loading = false; // a warehouse or loft loading bay (4.2 m), else a garage door (3.2 m)
+    float width = 0.0f, wallLength = 0.0f, along = 0.0f;
+    glm::vec2 origin{0.0f}, t{1.0f, 0.0f}, n{0.0f, 1.0f};
+    glm::vec2 centre() const { return origin + t * along; }
+};
+bool garageOpeningFor(const BlockPlan& block, const Lot& lot, GarageOpening& out);
+
+// A farm on a rural block, where it has one: the farmhouse lot and the barn
+// (x0, z0, x1, z1), the ground (`base` the yard's level, `lowest` the
+// foundations'), the barn's paint, and its silo and grain bins as
+// (x, z, radius, height to the top).
+struct Farmstead {
+    glm::vec4 home{0.0f}, barn{0.0f};
+    float base = 0.0f, lowest = 0.0f;
+    glm::vec3 red{0.55f, 0.16f, 0.12f};
+    uint64_t seed = 0;
+    std::vector<glm::vec4> towers;
+};
+bool farmsteadFor(const World& world, const BlockPlan& block, Farmstead& out);
 
 // Boxes that are solid all through, inside the block's buildings, for
 // occlusion culling (heights above street level, kerb included). Smaller

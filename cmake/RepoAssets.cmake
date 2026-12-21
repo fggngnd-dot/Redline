@@ -3,6 +3,8 @@
 #   assets/textures/...         e.g. the weathering masks (tools/blender/bake_grime.py)
 #   assets/models/redline_props street props modelled and baked in Blender
 #                               (tools/blender/make_street_props.py)
+#   assets/models/redline_kits  prop kits (rooftops, ...) modelled and baked in Blender
+#                               (tools/blender/make_*_kit.py on tools/blender/propkit.py)
 #   assets/models/valuables     gems (tools/gems/convert_gems.py, from vvslov's GemProject) and the
 #                               valuables kit + catalogue (tools/blender/make_valuables_kit.py)
 #   assets/models/gear          Teo's equipment (tools/blender/make_gear_kit.py)
@@ -17,6 +19,9 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.gltf"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.bin"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.png"
+     "${CMAKE_SOURCE_DIR}/assets/models/redline_kits/*.gltf"
+     "${CMAKE_SOURCE_DIR}/assets/models/redline_kits/*.bin"
+     "${CMAKE_SOURCE_DIR}/assets/models/redline_kits/*.png"
      "${CMAKE_SOURCE_DIR}/assets/models/valuables/*.gltf"
      "${CMAKE_SOURCE_DIR}/assets/models/valuables/*.bin"
      "${CMAKE_SOURCE_DIR}/assets/models/valuables/*.png"

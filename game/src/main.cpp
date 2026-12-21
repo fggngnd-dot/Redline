@@ -109,6 +109,12 @@
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
+#include "props/RoofProps.h"
+#include "props/WallLights.h"
+#include "props/BackLots.h"
+#include "props/Shopfronts.h"
+#include "props/LoadingBays.h"
+#include "props/Farms.h"
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
@@ -149,6 +155,7 @@
 #include "body/BodyShops.h"
 #include "body/BodyView.h"
 #include "places/PlacesView.h"
+#include "buildings/NeonCity.h"
 #include "buildings/Buildings.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/TowerView.h"
@@ -2033,6 +2040,15 @@ int run(int argc, char** argv)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    // The prop kits (props/PropKit): rooftop AC units, vents, dishes... each its model and its stand-in.
+    std::vector<std::unique_ptr<redline::Mesh>> kitMeshes, kitFarMeshes;
+    {
+        sandbox::props::KitModels kit = sandbox::props::loadKitModels(textureLibrary);
+        for (size_t k = 0; k < kit.near.size(); ++k) {
+            kitMeshes.push_back(std::make_unique<redline::Mesh>(kit.near[k]));
+            kitFarMeshes.push_back(std::make_unique<redline::Mesh>(kit.far[k]));
+        }
+    }
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
@@ -2055,6 +2071,7 @@ int run(int argc, char** argv)
     // Also each shop's room, so whoever walks in is lit by its lights, not the sun.
     struct BlockExtras {
         std::vector<sandbox::StreetProp> props;
+        std::vector<sandbox::props::PlacedProp> kit; // prop-kit props (rooftops...)
         std::vector<redline::Bounds> shopRooms;
         std::vector<redline::LocalLight> shopSigns; // each shop's sign glowing over its door (full brightness)
         std::vector<sandbox::ParkedSlot> parked;
@@ -2065,6 +2082,7 @@ int run(int argc, char** argv)
     // Neon signs (redline/Neon.h): the buildings code registers them per chunk;
     // --neon-demo / dev menu WORLD > "Neon wall here" puts up a showcase wall.
     redline::neon::SignSet neonSigns;
+    sandbox::buildings::NeonCity neonCity; // Shy Town's own signs round the camera (buildings/NeonPlan)
     bool neonDemoPlaced = false;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
     sandbox::GrassField grass;
@@ -4750,6 +4768,7 @@ int run(int argc, char** argv)
         if (window.wasKeyPressed(redline::Key::F2))
             renderer.shadowsEnabled = !renderer.shadowsEnabled;
         if (window.wasKeyPressed(redline::Key::F3)) {
+            neonCity.clear(neonSigns); // a new city: its own signs
             world = makeWorld(++seed);
             frontEnd.setWorld(*world.world);
             benchPath = sandbox::ui::TitleScene(*world.world);
@@ -6257,6 +6276,7 @@ int run(int argc, char** argv)
                 sim.grid().knockOut(n, opt.blow >= 0, sim.time());
             }
             sim.pedestrians().hour = peopleHour();
+            sim.traffic().hour = peopleHour();
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }
@@ -7843,12 +7863,19 @@ int run(int argc, char** argv)
             const int bz1 = int(std::floor((viewPos.z + reach - w.origin().y) / pitch));
             const int maxBlock = w.settings().chunksPerSide * w.settings().blocksPerChunk - 1;
             const bool knockedAny = sandbox::anyStreetPropsKnocked();
+            std::vector<std::pair<float, const sandbox::props::PlacedProp*>> kitLights; // wall lights near the camera at night
             for (int bz = std::max(bz0, 0); bz <= std::min(bz1, maxBlock); ++bz)
                 for (int bx = std::max(bx0, 0); bx <= std::min(bx1, maxBlock); ++bx) {
                     auto it = streetPropCache.find({bx, bz});
                     if (it == streetPropCache.end()) {
                         BlockExtras extras;
                         sandbox::streetPropsForBlock(w, bx, bz, extras.props);
+                        sandbox::props::roofPropsForBlock(w, bx, bz, extras.kit);
+                        sandbox::props::wallLightsForBlock(w, bx, bz, extras.kit);
+                        sandbox::props::backLotPropsForBlock(w, bx, bz, extras.kit);
+                        sandbox::props::shopfrontPropsForBlock(w, bx, bz, extras.kit);
+                        sandbox::props::loadingBayPropsForBlock(w, bx, bz, extras.kit);
+                        sandbox::props::farmPropsForBlock(w, bx, bz, extras.kit);
                         sandbox::parkedCarsForBlock(w, bx, bz, extras.parked);
                         {
                             redline::MeshData decals;
@@ -7950,7 +7977,47 @@ int run(int argc, char** argv)
                         if (near)
                             instances.back().shadowMesh = streetPropFarMeshes[size_t(p.kind)].get(); // far cascades: the simple one
                     }
+                    for (const sandbox::props::PlacedProp& p : it->second.kit) {
+                        const sandbox::props::KitPropInfo& info = sandbox::props::kitPropInfo(p.id);
+                        const glm::vec3 d = p.position - viewPos;
+                        const float dd = glm::dot(d, d);
+                        if (dd > info.drawDistance * info.drawDistance)
+                            continue;
+                        const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
+                        const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
+                        const bool near = dd < info.detailDistance * info.detailDistance;
+                        // Wall lights: a real light at night, if the grid's up (the nearest ones: see below).
+                        const sandbox::props::KitGlow* glow = sandbox::props::kitPropGlow(p.id);
+                        if (glow && night && dd < 110.0f * 110.0f)
+                            kitLights.push_back({dd, &p});
+                        instances.push_back({(near ? kitMeshes : kitFarMeshes)[size_t(p.id)].get(), rot, p.position,
+                                             glm::vec4(0.0f, 0.0f, 0.0f, glow ? 64.0f : 0.0f)}); // lights: on the grid
+                        if (near)
+                            instances.back().shadowMesh = kitFarMeshes[size_t(p.id)].get();
+                    }
                 }
+            // The nearest wall lights light their walls and the ground (the rest just glow).
+            std::sort(kitLights.begin(), kitLights.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (size_t i = 0; i < kitLights.size() && i < 64; ++i) {
+                const sandbox::props::PlacedProp& p = *kitLights[i].second;
+                const sandbox::props::KitGlow& g = *sandbox::props::kitPropGlow(p.id);
+                const float power = sim.grid().power({p.position.x, p.position.z});
+                if (power < 0.05f)
+                    continue;
+                const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
+                const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
+                redline::LocalLight l;
+                l.position = p.position + rot * g.lightAt;
+                l.direction = glm::normalize(rot * g.lightDir);
+                l.cosOuter = g.cosOuter;
+                l.cosInner = g.cosOuter < -1.0f ? -2.0f : std::min(1.0f, g.cosOuter + 0.35f);
+                l.radius = g.radius;
+                // Fade the farthest in and out, so lights don't pop as the camera moves.
+                const float fade = std::clamp((110.0f - std::sqrt(kitLights[i].first)) / 25.0f, 0.0f, 1.0f) *
+                                   std::clamp((64.0f - float(i)) / 8.0f, 0.0f, 1.0f);
+                l.color = g.light * power * fade;
+                renderer.localLights.push_back(l);
+            }
             if (streetPropCache.size() > 4000) // wandered far: forget the old streets
                 streetPropCache.clear();
             // Street furniture cars have knocked over, flying or lying where it stopped.
@@ -7998,13 +8065,27 @@ int run(int argc, char** argv)
                 sandbox::buildNeonDemo(neonSigns, sim.player().feet(), sim.player().yaw(), 40.0f);
                 neonDemoPlaced = true;
             }
+            neonCity.update(*world.world, viewPos, neonSigns);
             redline::neon::DrawContext nc;
             nc.viewPos = viewPos;
             nc.time = environment.time;
             nc.hour = peopleHour();
             nc.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
             nc.power = [&](glm::vec2 p) { return sim.grid().power(p); };
+            // Tubes are a few centimetres thick: past arm's length a rooftop sign is its glow. Out to
+            // 420 m (the skyline's signs from across the river), not the default 600.
+            nc.meshDistance = 420.0f;
+            const size_t firstSign = instances.size();
             neonSigns.draw(nc, instances, renderer.localLights);
+            // Only the signs near the camera cast shadows (a tube's shadow, or a board's, is lost in
+            // the first cascade's blur past 45 m). The rest carry the "left out of the shadow maps"
+            // bit (8192: read as fur-shell height only on Material::Fur).
+            for (size_t i = firstSign; i < instances.size(); ++i) {
+                const redline::Bounds b = instances[i].worldBounds();
+                const glm::vec3 c = (b.min + b.max) * 0.5f;
+                if (glm::length(c - viewPos) - glm::length(b.max - b.min) * 0.5f > 45.0f)
+                    instances[i].params.w += 8192.0f;
+            }
         }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;

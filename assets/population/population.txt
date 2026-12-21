@@ -4,6 +4,7 @@
 #   people  how full the sidewalks are (times the street's own density)
 #   scenes  share of the people in scenes (benches, groups, workers, ...)
 #   stops   how readily passers-by stop at a payphone, a bench, a shop window
+#   cars    how busy the roads are (times the street's own traffic; 1 at midday)
 #   office casual sporty older    how likely each kind of look is
 #   bench group loner worker argument busker play grass washer point
 #           how likely each kind of scene is (point: someone at a scenario point)
@@ -11,113 +12,113 @@
 #   RedlineSandbox --write-population FILE
 
 [downtown]
-00  people=0.35 scenes=0.25 stops=0.7  office=0.3 casual=3 sporty=0.4 older=0.2  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-02  people=0.18 scenes=0.18 stops=0.5  office=0.1 casual=2.5 sporty=0.2 older=0.1  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-04  people=0.14 scenes=0.15 stops=0.5  office=0.3 casual=1.5 sporty=0.8 older=0.3  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-06  people=0.5 scenes=0.3 stops=0.8  office=2.5 casual=1.5 sporty=1.2 older=0.6  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
-08  people=1.15 scenes=0.42 stops=1  office=5 casual=1.5 sporty=0.5 older=0.6  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
-10  people=1 scenes=0.42 stops=1  office=4 casual=2 sporty=0.4 older=1  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
-12  people=1.2 scenes=0.45 stops=1.2  office=4.5 casual=2.5 sporty=0.6 older=1.1  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
-14  people=1.05 scenes=0.42 stops=1  office=4 casual=2 sporty=0.5 older=1  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
-16  people=1.2 scenes=0.45 stops=1.1  office=4.5 casual=2 sporty=0.8 older=0.7  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
-18  people=0.95 scenes=0.45 stops=1.1  office=2 casual=3 sporty=0.8 older=0.5  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
-20  people=0.7 scenes=0.42 stops=1  office=0.6 casual=3.5 sporty=0.5 older=0.3  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.4 play=0 grass=0 washer=0 point=3.5
-22  people=0.5 scenes=0.35 stops=0.9  office=0.3 casual=3.5 sporty=0.4 older=0.2  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.4 play=0 grass=0 washer=0 point=3.5
+00  people=0.35 scenes=0.25 stops=0.7 cars=0.42  office=0.3 casual=3 sporty=0.4 older=0.2  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+02  people=0.18 scenes=0.18 stops=0.5 cars=0.2  office=0.1 casual=2.5 sporty=0.2 older=0.1  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+04  people=0.14 scenes=0.15 stops=0.5 cars=0.22  office=0.3 casual=1.5 sporty=0.8 older=0.3  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+06  people=0.5 scenes=0.3 stops=0.8 cars=0.95  office=2.5 casual=1.5 sporty=1.2 older=0.6  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
+08  people=1.15 scenes=0.42 stops=1 cars=1.2  office=5 casual=1.5 sporty=0.5 older=0.6  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
+10  people=1 scenes=0.42 stops=1 cars=1  office=4 casual=2 sporty=0.4 older=1  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
+12  people=1.2 scenes=0.45 stops=1.2 cars=1  office=4.5 casual=2.5 sporty=0.6 older=1.1  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
+14  people=1.05 scenes=0.42 stops=1 cars=1.1  office=4 casual=2 sporty=0.5 older=1  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
+16  people=1.2 scenes=0.45 stops=1.1 cars=1.3  office=4.5 casual=2 sporty=0.8 older=0.7  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
+18  people=0.95 scenes=0.45 stops=1.1 cars=1  office=2 casual=3 sporty=0.8 older=0.5  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
+20  people=0.7 scenes=0.42 stops=1 cars=0.8  office=0.6 casual=3.5 sporty=0.5 older=0.3  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.4 play=0 grass=0 washer=0 point=3.5
+22  people=0.5 scenes=0.35 stops=0.9 cars=0.62  office=0.3 casual=3.5 sporty=0.4 older=0.2  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.4 play=0 grass=0 washer=0 point=3.5
 
 [midrise]
-00  people=0.4 scenes=0.25 stops=0.7  office=0.2 casual=3 sporty=0.4 older=0.2  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-02  people=0.2 scenes=0.18 stops=0.5  office=0.1 casual=2.5 sporty=0.2 older=0.1  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-04  people=0.15 scenes=0.15 stops=0.5  office=0.2 casual=1.5 sporty=0.8 older=0.3  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-06  people=0.5 scenes=0.3 stops=0.8  office=1.5 casual=2 sporty=1.4 older=0.8  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
-08  people=1 scenes=0.42 stops=1  office=3 casual=2.5 sporty=0.8 older=1  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
-10  people=0.95 scenes=0.42 stops=1  office=2.5 casual=3 sporty=0.7 older=1.4  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
-12  people=1.05 scenes=0.45 stops=1.2  office=2.5 casual=3 sporty=0.8 older=1.4  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
-14  people=1 scenes=0.42 stops=1  office=2.5 casual=3 sporty=0.8 older=1.3  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
-16  people=1.1 scenes=0.45 stops=1.1  office=3 casual=3 sporty=1 older=0.9  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
-18  people=1 scenes=0.45 stops=1.1  office=1.2 casual=3.5 sporty=1 older=0.6  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
-20  people=0.8 scenes=0.42 stops=1  office=0.4 casual=3.5 sporty=0.6 older=0.3  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.4 play=0 grass=0 washer=0 point=3.5
-22  people=0.55 scenes=0.35 stops=0.9  office=0.2 casual=3.5 sporty=0.4 older=0.2  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.4 play=0 grass=0 washer=0 point=3.5
+00  people=0.4 scenes=0.25 stops=0.7 cars=0.36  office=0.2 casual=3 sporty=0.4 older=0.2  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+02  people=0.2 scenes=0.18 stops=0.5 cars=0.16  office=0.1 casual=2.5 sporty=0.2 older=0.1  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+04  people=0.15 scenes=0.15 stops=0.5 cars=0.2  office=0.2 casual=1.5 sporty=0.8 older=0.3  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+06  people=0.5 scenes=0.3 stops=0.8 cars=1  office=1.5 casual=2 sporty=1.4 older=0.8  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
+08  people=1 scenes=0.42 stops=1 cars=1.15  office=3 casual=2.5 sporty=0.8 older=1  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
+10  people=0.95 scenes=0.42 stops=1 cars=1  office=2.5 casual=3 sporty=0.7 older=1.4  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
+12  people=1.05 scenes=0.45 stops=1.2 cars=1  office=2.5 casual=3 sporty=0.8 older=1.4  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=1.3 play=0 grass=0 washer=1 point=3
+14  people=1 scenes=0.42 stops=1 cars=1.1  office=2.5 casual=3 sporty=0.8 older=1.3  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
+16  people=1.1 scenes=0.45 stops=1.1 cars=1.28  office=3 casual=3 sporty=1 older=0.9  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
+18  people=1 scenes=0.45 stops=1.1 cars=0.95  office=1.2 casual=3.5 sporty=1 older=0.6  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=1.3 play=0 grass=0 washer=0 point=3
+20  people=0.8 scenes=0.42 stops=1 cars=0.7  office=0.4 casual=3.5 sporty=0.6 older=0.3  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.4 play=0 grass=0 washer=0 point=3.5
+22  people=0.55 scenes=0.35 stops=0.9 cars=0.52  office=0.2 casual=3.5 sporty=0.4 older=0.2  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.4 play=0 grass=0 washer=0 point=3.5
 
 [neighbour]
-00  people=0.3 scenes=0.25 stops=0.7  office=0.1 casual=3 sporty=0.4 older=0.2  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-02  people=0.12 scenes=0.18 stops=0.5  office=0 casual=2.5 sporty=0.2 older=0.1  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-04  people=0.1 scenes=0.15 stops=0.5  office=0.1 casual=1.5 sporty=0.8 older=0.3  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-06  people=0.4 scenes=0.3 stops=0.8  office=1.2 casual=2 sporty=1.5 older=1  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-08  people=0.8 scenes=0.42 stops=1  office=1.5 casual=3 sporty=1 older=1.5  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-10  people=0.85 scenes=0.42 stops=1  office=0.6 casual=3 sporty=0.8 older=2  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-12  people=0.9 scenes=0.45 stops=1.2  office=0.6 casual=3 sporty=1 older=2  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-14  people=0.95 scenes=0.42 stops=1  office=0.6 casual=3 sporty=1.2 older=1.8  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-16  people=1 scenes=0.45 stops=1.1  office=1.2 casual=3.5 sporty=1.2 older=1.2  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-18  people=0.95 scenes=0.45 stops=1.1  office=0.6 casual=3.5 sporty=1 older=0.8  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-20  people=0.7 scenes=0.42 stops=1  office=0.2 casual=3.5 sporty=0.6 older=0.4  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.1 play=0 grass=0 washer=0 point=3.5
-22  people=0.45 scenes=0.35 stops=0.9  office=0.1 casual=3 sporty=0.4 older=0.2  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.1 play=0 grass=0 washer=0 point=3.5
+00  people=0.3 scenes=0.25 stops=0.7 cars=0.28  office=0.1 casual=3 sporty=0.4 older=0.2  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+02  people=0.12 scenes=0.18 stops=0.5 cars=0.12  office=0 casual=2.5 sporty=0.2 older=0.1  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+04  people=0.1 scenes=0.15 stops=0.5 cars=0.18  office=0.1 casual=1.5 sporty=0.8 older=0.3  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+06  people=0.4 scenes=0.3 stops=0.8 cars=0.95  office=1.2 casual=2 sporty=1.5 older=1  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+08  people=0.8 scenes=0.42 stops=1 cars=1.1  office=1.5 casual=3 sporty=1 older=1.5  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+10  people=0.85 scenes=0.42 stops=1 cars=1  office=0.6 casual=3 sporty=0.8 older=2  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+12  people=0.9 scenes=0.45 stops=1.2 cars=1  office=0.6 casual=3 sporty=1 older=2  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+14  people=0.95 scenes=0.42 stops=1 cars=1.08  office=0.6 casual=3 sporty=1.2 older=1.8  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+16  people=1 scenes=0.45 stops=1.1 cars=1.22  office=1.2 casual=3.5 sporty=1.2 older=1.2  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+18  people=0.95 scenes=0.45 stops=1.1 cars=0.92  office=0.6 casual=3.5 sporty=1 older=0.8  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+20  people=0.7 scenes=0.42 stops=1 cars=0.62  office=0.2 casual=3.5 sporty=0.6 older=0.4  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.1 play=0 grass=0 washer=0 point=3.5
+22  people=0.45 scenes=0.35 stops=0.9 cars=0.42  office=0.1 casual=3 sporty=0.4 older=0.2  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.1 play=0 grass=0 washer=0 point=3.5
 
 [bungalow]
-00  people=0.15 scenes=0.25 stops=0.7  office=0.1 casual=2 sporty=0.3 older=0.3  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-02  people=0.06 scenes=0.18 stops=0.5  office=0 casual=1.5 sporty=0.1 older=0.1  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-04  people=0.06 scenes=0.15 stops=0.5  office=0.1 casual=1 sporty=0.6 older=0.4  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-06  people=0.3 scenes=0.3 stops=0.8  office=1.2 casual=1.5 sporty=2 older=1.2  bench=1.8 group=3 loner=4 worker=3 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-08  people=0.6 scenes=0.42 stops=1  office=1.2 casual=2 sporty=1.4 older=2  bench=1.8 group=3 loner=4 worker=3 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-10  people=0.55 scenes=0.42 stops=1  office=0.3 casual=2.5 sporty=0.8 older=2.5  bench=1.8 group=3 loner=4 worker=1.5 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-12  people=0.6 scenes=0.45 stops=1.2  office=0.3 casual=2.5 sporty=0.8 older=2.5  bench=1.8 group=3 loner=4 worker=1.5 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-14  people=0.65 scenes=0.42 stops=1  office=0.4 casual=2.5 sporty=1 older=2.2  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-16  people=0.75 scenes=0.45 stops=1.1  office=1 casual=3 sporty=1.5 older=1.5  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-18  people=0.7 scenes=0.45 stops=1.1  office=0.4 casual=3 sporty=1.4 older=1  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-20  people=0.45 scenes=0.42 stops=1  office=0.1 casual=2.5 sporty=0.6 older=0.5  bench=1.8 group=5 loner=4 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-22  people=0.25 scenes=0.35 stops=0.9  office=0.1 casual=2 sporty=0.3 older=0.3  bench=1.8 group=5 loner=4 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+00  people=0.15 scenes=0.25 stops=0.7 cars=0.2  office=0.1 casual=2 sporty=0.3 older=0.3  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+02  people=0.06 scenes=0.18 stops=0.5 cars=0.08  office=0 casual=1.5 sporty=0.1 older=0.1  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+04  people=0.06 scenes=0.15 stops=0.5 cars=0.16  office=0.1 casual=1 sporty=0.6 older=0.4  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+06  people=0.3 scenes=0.3 stops=0.8 cars=1  office=1.2 casual=1.5 sporty=2 older=1.2  bench=1.8 group=3 loner=4 worker=3 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+08  people=0.6 scenes=0.42 stops=1 cars=1.05  office=1.2 casual=2 sporty=1.4 older=2  bench=1.8 group=3 loner=4 worker=3 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+10  people=0.55 scenes=0.42 stops=1 cars=1  office=0.3 casual=2.5 sporty=0.8 older=2.5  bench=1.8 group=3 loner=4 worker=1.5 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+12  people=0.6 scenes=0.45 stops=1.2 cars=1  office=0.3 casual=2.5 sporty=0.8 older=2.5  bench=1.8 group=3 loner=4 worker=1.5 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+14  people=0.65 scenes=0.42 stops=1 cars=1.05  office=0.4 casual=2.5 sporty=1 older=2.2  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+16  people=0.75 scenes=0.45 stops=1.1 cars=1.2  office=1 casual=3 sporty=1.5 older=1.5  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+18  people=0.7 scenes=0.45 stops=1.1 cars=0.85  office=0.4 casual=3 sporty=1.4 older=1  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+20  people=0.45 scenes=0.42 stops=1 cars=0.5  office=0.1 casual=2.5 sporty=0.6 older=0.5  bench=1.8 group=5 loner=4 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+22  people=0.25 scenes=0.35 stops=0.9 cars=0.32  office=0.1 casual=2 sporty=0.3 older=0.3  bench=1.8 group=5 loner=4 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
 
 [industrial]
-00  people=0.12 scenes=0.25 stops=0.7  office=0.1 casual=2 sporty=0.2 older=0.1  bench=0.4 group=2.5 loner=2.5 worker=0.6 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-02  people=0.08 scenes=0.18 stops=0.5  office=0.1 casual=2 sporty=0.1 older=0.1  bench=0.4 group=2.5 loner=2.5 worker=0.6 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-04  people=0.12 scenes=0.15 stops=0.5  office=0.2 casual=2 sporty=0.2 older=0.2  bench=0.4 group=2.5 loner=2.5 worker=0.6 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-06  people=0.6 scenes=0.3 stops=0.8  office=0.8 casual=3 sporty=0.4 older=0.5  bench=1.2 group=1.5 loner=4 worker=5.4 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-08  people=0.75 scenes=0.42 stops=1  office=1.2 casual=3.5 sporty=0.3 older=0.6  bench=1.2 group=1.5 loner=4 worker=5.4 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-10  people=0.6 scenes=0.42 stops=1  office=1 casual=3.5 sporty=0.3 older=0.6  bench=1.2 group=1.5 loner=4 worker=2.7 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-12  people=0.7 scenes=0.45 stops=1.2  office=1 casual=3.5 sporty=0.3 older=0.6  bench=1.2 group=1.5 loner=4 worker=2.7 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-14  people=0.6 scenes=0.42 stops=1  office=1 casual=3.5 sporty=0.3 older=0.5  bench=1.2 group=2.5 loner=4 worker=1.08 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-16  people=0.55 scenes=0.45 stops=1.1  office=0.8 casual=3 sporty=0.4 older=0.4  bench=1.2 group=2.5 loner=4 worker=1.08 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-18  people=0.3 scenes=0.45 stops=1.1  office=0.3 casual=2.5 sporty=0.3 older=0.2  bench=1.2 group=2.5 loner=4 worker=1.08 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-20  people=0.18 scenes=0.42 stops=1  office=0.1 casual=2 sporty=0.2 older=0.1  bench=1.2 group=2.5 loner=4 worker=0.6 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-22  people=0.12 scenes=0.35 stops=0.9  office=0.1 casual=2 sporty=0.2 older=0.1  bench=1.2 group=2.5 loner=4 worker=0.6 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+00  people=0.12 scenes=0.25 stops=0.7 cars=0.22  office=0.1 casual=2 sporty=0.2 older=0.1  bench=0.4 group=2.5 loner=2.5 worker=0.6 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+02  people=0.08 scenes=0.18 stops=0.5 cars=0.15  office=0.1 casual=2 sporty=0.1 older=0.1  bench=0.4 group=2.5 loner=2.5 worker=0.6 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+04  people=0.12 scenes=0.15 stops=0.5 cars=0.45  office=0.2 casual=2 sporty=0.2 older=0.2  bench=0.4 group=2.5 loner=2.5 worker=0.6 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+06  people=0.6 scenes=0.3 stops=0.8 cars=1.25  office=0.8 casual=3 sporty=0.4 older=0.5  bench=1.2 group=1.5 loner=4 worker=5.4 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+08  people=0.75 scenes=0.42 stops=1 cars=1.1  office=1.2 casual=3.5 sporty=0.3 older=0.6  bench=1.2 group=1.5 loner=4 worker=5.4 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+10  people=0.6 scenes=0.42 stops=1 cars=1  office=1 casual=3.5 sporty=0.3 older=0.6  bench=1.2 group=1.5 loner=4 worker=2.7 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+12  people=0.7 scenes=0.45 stops=1.2 cars=1  office=1 casual=3.5 sporty=0.3 older=0.6  bench=1.2 group=1.5 loner=4 worker=2.7 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+14  people=0.6 scenes=0.42 stops=1 cars=1.15  office=1 casual=3.5 sporty=0.3 older=0.5  bench=1.2 group=2.5 loner=4 worker=1.08 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+16  people=0.55 scenes=0.45 stops=1.1 cars=0.95  office=0.8 casual=3 sporty=0.4 older=0.4  bench=1.2 group=2.5 loner=4 worker=1.08 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+18  people=0.3 scenes=0.45 stops=1.1 cars=0.5  office=0.3 casual=2.5 sporty=0.3 older=0.2  bench=1.2 group=2.5 loner=4 worker=1.08 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+20  people=0.18 scenes=0.42 stops=1 cars=0.32  office=0.1 casual=2 sporty=0.2 older=0.1  bench=1.2 group=2.5 loner=4 worker=0.6 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+22  people=0.12 scenes=0.35 stops=0.9 cars=0.26  office=0.1 casual=2 sporty=0.2 older=0.1  bench=1.2 group=2.5 loner=4 worker=0.6 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
 
 [park]
-00  people=0.15 scenes=0.25 stops=0.7  office=0.05 casual=2 sporty=0.5 older=0.1  bench=1.5 group=2 loner=1 worker=0.1 argument=0.6 busker=0.2 play=0.2 grass=0.5 washer=0 point=0.6
-02  people=0.05 scenes=0.18 stops=0.5  office=0 casual=1.5 sporty=0.2 older=0  bench=1.5 group=2 loner=1 worker=0.1 argument=0.6 busker=0.2 play=0.2 grass=0.5 washer=0 point=0.6
-04  people=0.08 scenes=0.15 stops=0.5  office=0 casual=1 sporty=1 older=0.2  bench=1.5 group=2 loner=1 worker=0.1 argument=0.6 busker=0.2 play=0.2 grass=0.5 washer=0 point=0.6
-06  people=0.6 scenes=0.3 stops=0.8  office=0.4 casual=1.5 sporty=4 older=1.5  bench=1.5 group=2 loner=1 worker=0.8 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
-08  people=0.9 scenes=0.42 stops=1  office=0.6 casual=2 sporty=3 older=2.5  bench=1.5 group=2 loner=1 worker=0.8 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
-10  people=1 scenes=0.42 stops=1  office=0.8 casual=3 sporty=1.5 older=3  bench=1.5 group=2 loner=1 worker=0.8 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
-12  people=1.15 scenes=0.45 stops=1.2  office=1.5 casual=3 sporty=1.5 older=2.5  bench=1.5 group=2 loner=1 worker=0.8 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
-14  people=1.1 scenes=0.42 stops=1  office=0.8 casual=3.5 sporty=2 older=2.5  bench=1.5 group=2 loner=1 worker=0.1 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
-16  people=1.1 scenes=0.45 stops=1.1  office=0.6 casual=3.5 sporty=3 older=1.5  bench=1.5 group=2 loner=1 worker=0.1 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
-18  people=0.9 scenes=0.45 stops=1.1  office=0.3 casual=3 sporty=2.5 older=1  bench=1.5 group=2 loner=1 worker=0.1 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
-20  people=0.4 scenes=0.42 stops=1  office=0.1 casual=2.5 sporty=1 older=0.3  bench=1.5 group=2 loner=1 worker=0.1 argument=0.6 busker=0.2 play=0.2 grass=0.5 washer=0 point=0.6
-22  people=0.2 scenes=0.35 stops=0.9  office=0.05 casual=2 sporty=0.5 older=0.1  bench=1.5 group=2 loner=1 worker=0.1 argument=0.6 busker=0.2 play=0.2 grass=0.5 washer=0 point=0.6
+00  people=0.15 scenes=0.25 stops=0.7 cars=0.18  office=0.05 casual=2 sporty=0.5 older=0.1  bench=1.5 group=2 loner=1 worker=0.1 argument=0.6 busker=0.2 play=0.2 grass=0.5 washer=0 point=0.6
+02  people=0.05 scenes=0.18 stops=0.5 cars=0.08  office=0 casual=1.5 sporty=0.2 older=0  bench=1.5 group=2 loner=1 worker=0.1 argument=0.6 busker=0.2 play=0.2 grass=0.5 washer=0 point=0.6
+04  people=0.08 scenes=0.15 stops=0.5 cars=0.1  office=0 casual=1 sporty=1 older=0.2  bench=1.5 group=2 loner=1 worker=0.1 argument=0.6 busker=0.2 play=0.2 grass=0.5 washer=0 point=0.6
+06  people=0.6 scenes=0.3 stops=0.8 cars=0.5  office=0.4 casual=1.5 sporty=4 older=1.5  bench=1.5 group=2 loner=1 worker=0.8 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
+08  people=0.9 scenes=0.42 stops=1 cars=0.85  office=0.6 casual=2 sporty=3 older=2.5  bench=1.5 group=2 loner=1 worker=0.8 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
+10  people=1 scenes=0.42 stops=1 cars=1  office=0.8 casual=3 sporty=1.5 older=3  bench=1.5 group=2 loner=1 worker=0.8 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
+12  people=1.15 scenes=0.45 stops=1.2 cars=1  office=1.5 casual=3 sporty=1.5 older=2.5  bench=1.5 group=2 loner=1 worker=0.8 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
+14  people=1.1 scenes=0.42 stops=1 cars=1.15  office=0.8 casual=3.5 sporty=2 older=2.5  bench=1.5 group=2 loner=1 worker=0.1 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
+16  people=1.1 scenes=0.45 stops=1.1 cars=1.1  office=0.6 casual=3.5 sporty=3 older=1.5  bench=1.5 group=2 loner=1 worker=0.1 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
+18  people=0.9 scenes=0.45 stops=1.1 cars=0.8  office=0.3 casual=3 sporty=2.5 older=1  bench=1.5 group=2 loner=1 worker=0.1 argument=0.15 busker=0.8 play=3 grass=3 washer=0 point=1
+20  people=0.4 scenes=0.42 stops=1 cars=0.45  office=0.1 casual=2.5 sporty=1 older=0.3  bench=1.5 group=2 loner=1 worker=0.1 argument=0.6 busker=0.2 play=0.2 grass=0.5 washer=0 point=0.6
+22  people=0.2 scenes=0.35 stops=0.9 cars=0.28  office=0.05 casual=2 sporty=0.5 older=0.1  bench=1.5 group=2 loner=1 worker=0.1 argument=0.6 busker=0.2 play=0.2 grass=0.5 washer=0 point=0.6
 
 [town]
-00  people=0.25 scenes=0.25 stops=0.7  office=0.1 casual=2.5 sporty=0.3 older=0.3  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-02  people=0.1 scenes=0.18 stops=0.5  office=0 casual=2 sporty=0.1 older=0.1  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-04  people=0.08 scenes=0.15 stops=0.5  office=0.1 casual=1.5 sporty=0.6 older=0.4  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
-06  people=0.35 scenes=0.3 stops=0.8  office=1 casual=2 sporty=1.5 older=1.2  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-08  people=0.7 scenes=0.42 stops=1  office=1.2 casual=2.5 sporty=1 older=2  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-10  people=0.75 scenes=0.42 stops=1  office=0.6 casual=3 sporty=0.8 older=2.5  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-12  people=0.8 scenes=0.45 stops=1.2  office=0.6 casual=3 sporty=0.8 older=2.5  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-14  people=0.8 scenes=0.42 stops=1  office=0.6 casual=3 sporty=1 older=2.2  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-16  people=0.85 scenes=0.45 stops=1.1  office=1 casual=3 sporty=1.2 older=1.5  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-18  people=0.8 scenes=0.45 stops=1.1  office=0.4 casual=3 sporty=1 older=1  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
-20  people=0.55 scenes=0.42 stops=1  office=0.1 casual=3 sporty=0.5 older=0.5  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.1 play=0 grass=0 washer=0 point=3.5
-22  people=0.35 scenes=0.35 stops=0.9  office=0.1 casual=2.5 sporty=0.3 older=0.3  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.1 play=0 grass=0 washer=0 point=3.5
+00  people=0.25 scenes=0.25 stops=0.7 cars=0.22  office=0.1 casual=2.5 sporty=0.3 older=0.3  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+02  people=0.1 scenes=0.18 stops=0.5 cars=0.1  office=0 casual=2 sporty=0.1 older=0.1  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+04  people=0.08 scenes=0.15 stops=0.5 cars=0.18  office=0.1 casual=1.5 sporty=0.6 older=0.4  bench=1 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0.05 play=0 grass=0 washer=0 point=3.5
+06  people=0.35 scenes=0.3 stops=0.8 cars=0.9  office=1 casual=2 sporty=1.5 older=1.2  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+08  people=0.7 scenes=0.42 stops=1 cars=1.1  office=1.2 casual=2.5 sporty=1 older=2  bench=3 group=3 loner=4 worker=3 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+10  people=0.75 scenes=0.42 stops=1 cars=1  office=0.6 casual=3 sporty=0.8 older=2.5  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+12  people=0.8 scenes=0.45 stops=1.2 cars=1  office=0.6 casual=3 sporty=0.8 older=2.5  bench=3 group=3 loner=4 worker=1.5 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+14  people=0.8 scenes=0.42 stops=1 cars=1.05  office=0.6 casual=3 sporty=1 older=2.2  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+16  people=0.85 scenes=0.45 stops=1.1 cars=1.15  office=1 casual=3 sporty=1.2 older=1.5  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+18  people=0.8 scenes=0.45 stops=1.1 cars=0.8  office=0.4 casual=3 sporty=1 older=1  bench=3 group=5 loner=4 worker=0.6 argument=0.4 busker=0.1 play=0 grass=0 washer=0 point=3
+20  people=0.55 scenes=0.42 stops=1 cars=0.48  office=0.1 casual=3 sporty=0.5 older=0.5  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.1 play=0 grass=0 washer=0 point=3.5
+22  people=0.35 scenes=0.35 stops=0.9 cars=0.3  office=0.1 casual=2.5 sporty=0.3 older=0.3  bench=3 group=5 loner=4 worker=0.15 argument=1.4 busker=0.1 play=0 grass=0 washer=0 point=3.5
 
 [country]
-00  people=0.1 scenes=0.25 stops=0.7  office=0 casual=2 sporty=0.2 older=0.4  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-02  people=0.05 scenes=0.18 stops=0.5  office=0 casual=1.5 sporty=0.1 older=0.2  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-04  people=0.05 scenes=0.15 stops=0.5  office=0 casual=1.5 sporty=0.4 older=0.5  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-06  people=0.25 scenes=0.3 stops=0.8  office=0.3 casual=2 sporty=1.5 older=1.5  bench=1.8 group=3 loner=4 worker=3 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-08  people=0.5 scenes=0.42 stops=1  office=0.3 casual=2.5 sporty=1 older=2  bench=1.8 group=3 loner=4 worker=3 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-10  people=0.55 scenes=0.42 stops=1  office=0.2 casual=2.5 sporty=0.6 older=2.5  bench=1.8 group=3 loner=4 worker=1.5 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-12  people=0.6 scenes=0.45 stops=1.2  office=0.2 casual=2.5 sporty=0.6 older=2.5  bench=1.8 group=3 loner=4 worker=1.5 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-14  people=0.6 scenes=0.42 stops=1  office=0.2 casual=2.5 sporty=0.8 older=2.2  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-16  people=0.6 scenes=0.45 stops=1.1  office=0.3 casual=2.5 sporty=1 older=1.6  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-18  people=0.5 scenes=0.45 stops=1.1  office=0.1 casual=2.5 sporty=0.8 older=1  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
-20  people=0.3 scenes=0.42 stops=1  office=0 casual=2 sporty=0.3 older=0.6  bench=1.8 group=5 loner=4 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
-22  people=0.15 scenes=0.35 stops=0.9  office=0 casual=2 sporty=0.2 older=0.4  bench=1.8 group=5 loner=4 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+00  people=0.1 scenes=0.25 stops=0.7 cars=0.2  office=0 casual=2 sporty=0.2 older=0.4  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+02  people=0.05 scenes=0.18 stops=0.5 cars=0.1  office=0 casual=1.5 sporty=0.1 older=0.2  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+04  people=0.05 scenes=0.15 stops=0.5 cars=0.2  office=0 casual=1.5 sporty=0.4 older=0.5  bench=0.6 group=5 loner=2.5 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+06  people=0.25 scenes=0.3 stops=0.8 cars=0.85  office=0.3 casual=2 sporty=1.5 older=1.5  bench=1.8 group=3 loner=4 worker=3 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+08  people=0.5 scenes=0.42 stops=1 cars=1  office=0.3 casual=2.5 sporty=1 older=2  bench=1.8 group=3 loner=4 worker=3 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+10  people=0.55 scenes=0.42 stops=1 cars=1  office=0.2 casual=2.5 sporty=0.6 older=2.5  bench=1.8 group=3 loner=4 worker=1.5 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+12  people=0.6 scenes=0.45 stops=1.2 cars=1  office=0.2 casual=2.5 sporty=0.6 older=2.5  bench=1.8 group=3 loner=4 worker=1.5 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+14  people=0.6 scenes=0.42 stops=1 cars=1.05  office=0.2 casual=2.5 sporty=0.8 older=2.2  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+16  people=0.6 scenes=0.45 stops=1.1 cars=1.1  office=0.3 casual=2.5 sporty=1 older=1.6  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+18  people=0.5 scenes=0.45 stops=1.1 cars=0.75  office=0.1 casual=2.5 sporty=0.8 older=1  bench=1.8 group=5 loner=4 worker=0.6 argument=0.4 busker=0 play=0 grass=0 washer=0 point=3
+20  people=0.3 scenes=0.42 stops=1 cars=0.45  office=0 casual=2 sporty=0.3 older=0.6  bench=1.8 group=5 loner=4 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
+22  people=0.15 scenes=0.35 stops=0.9 cars=0.28  office=0 casual=2 sporty=0.2 older=0.4  bench=1.8 group=5 loner=4 worker=0.15 argument=1.4 busker=0 play=0 grass=0 washer=0 point=3.5
