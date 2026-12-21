@@ -11,7 +11,9 @@ namespace sandbox::weather {
 uint32_t CloudSky::texelFor(const WeatherHere& w)
 {
     using namespace redline::clouds;
-    const float stratus = std::clamp(w.stratus, 0.0f, 1.0f), towering = std::clamp(w.towering, 0.0f, 1.0f);
+    // Snow showers and lake-effect bands are shallow (tops ~2-3 km in the cold air), never anvils.
+    const float cold = std::clamp(w.snowFraction, 0.0f, 1.0f);
+    const float stratus = std::clamp(w.stratus, 0.0f, 1.0f), towering = std::clamp(w.towering, 0.0f, 1.0f) * (1.0f - 0.75f * cold);
     // The same type scale as clouds::uniformMap: 0 a flat deck, 0.5 fair cumulus, 1 storm towers.
     const float type = std::clamp(0.5f - 0.4f * stratus * (1.0f - towering) + 0.5f * towering, 0.0f, 1.0f);
     const float base = (w.cloudBase - kLowestBase) / (kHighestBase - kLowestBase);

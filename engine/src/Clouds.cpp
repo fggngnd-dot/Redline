@@ -398,7 +398,7 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     // Heaps tower highest in the middle (rounded tops); stratus and storm towers fill the layer.
     const float hTop = mixf(1.0f, mixf(0.2f, 1.0f, std::pow(cov, 1.3f) * (0.55f + 0.45f * pl.z)), heaped * (1.0f - cb));
     // Decks and storms hang ragged bases (lumps a few hundred metres deep); fair cumulus keeps its flat base.
-    const float rag = (pl.y * 0.4f + pl.z * 0.6f) * std::min(350.0f / thick, 0.3f) * (1.0f - heaped * (1.0f - cb));
+    const float rag = smooth(0.3f, 0.75f, pl.z) * std::min(220.0f / thick, 0.2f) * (1.0f - heaped * (1.0f - cb));
     const float profile = smooth(rag, rag + mixf(0.2f, 0.06f, heaped), h) * (1.0f - smooth(hTop * 0.45f, hTop, h));
     // The anvil: a storm tower spreads out flat against the top of the troposphere.
     const float anvil = cb * smooth(0.8f, 0.9f, h) * (1.0f - smooth(0.95f, 1.0f, h)) * 0.95f;
