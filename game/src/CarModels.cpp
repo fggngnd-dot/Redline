@@ -1,5 +1,6 @@
 #include "CarModels.h"
 #include "MeshPack.h"
+#include "vehicles/ArmoredTruck.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -904,6 +905,44 @@ std::vector<CarDesign> makeCatalogue()
             d.liveryVariant = i;
             list.push_back(d);
         }
+    }
+    // ---- GemProject G2: the cash truck (after everything else so no model id moves) ----
+    { // Lockjaw Armored Transport's truck: vvslov's own armored body on a medium-duty cab, about
+      // what a real cash-in-transit truck is (a 26,000 lb class chassis, B6 steel and glass,
+      // a 6.7 litre diesel and a six-speed automatic, run-flats). The body is Blender-built
+      // (vehicles/ArmoredTruck.cpp replaces the lofted one): these numbers are its size and
+      // how it drives.
+        CarDesign d = rollback;
+        d.make = "Internationale";
+        d.model = "Strongbox";
+        d.style = BodyStyle::Pickup;
+        d.livery = Livery::Armored;
+        d.length = 8.38f; d.width = 2.50f; d.frontOverhang = 1.57f; d.wheelbase = 4.55f;
+        d.wheelRadius = 0.55f; d.rimRadius = 0.32f; d.tyreWidth = 0.39f; d.frontTrack = 2.16f; d.rearTrack = 2.40f;
+        d.roofHeight = 3.30f;
+        d.bed = false;
+        d.chromeTrim = true;
+        d.paints = {{0.12f, 0.13f, 0.15f}}; // Lockjaw charcoal (vvslov's Truck_Body colour)
+        d.metallicShare = 0.0f;
+        d.physics.mass = 10400.0f;          // kerb about 9.2 t armored, two crew, a load of cash and coin
+        d.physics.engineTorque = 1085.0f;   // 800 lb-ft
+        d.physics.redlineRpm = 3000.0f;
+        d.physics.idleRpm = 700.0f;
+        d.physics.shiftUpRpm = 2500.0f;
+        d.physics.shiftDownRpm = 1300.0f;
+        d.physics.gearRatios = {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f};
+        d.physics.finalDrive = 5.29f;
+        d.physics.centerOfMassHeight = 1.05f; // the steel box is heavy up high: a truck that leans
+        d.physics.centerOfMassForward = 0.35f;
+        d.physics.frontalArea = 7.4f;
+        d.physics.dragCoefficient = 0.75f;
+        d.physics.antiRollStiffness = 26000.0f;
+        d.physics.maxSteerDegrees = 40.0f;
+        d.physics.brakeTorque = 15500.0f;
+        d.physics.handbrakeTorque = 17000.0f;
+        d.sound = EngineSound::Diesel;         // a real diesel recording (sounds/engines/diesel), as a 6.7 litre six
+        d.cylinders = 6;
+        list.push_back(d);
     }
     return list;
 }
@@ -4652,8 +4691,12 @@ CarModelData buildCarModel(const CarDesign& d)
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
     if (d.livery == Livery::None)
         loadCarPack(carSlug(d), out);
-    for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar})
-        addGrime(*m, out.shape, d.wheelRadius);
+    // GemProject G2: the cash truck's own Blender-built body (vvslov's model; its AO bake is its wear).
+    if (d.livery == Livery::Armored)
+        vehicles::applyArmoredTruck(d, out);
+    else
+        for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar})
+            addGrime(*m, out.shape, d.wheelRadius);
     return out;
 }
 

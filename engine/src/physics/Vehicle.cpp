@@ -5,6 +5,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Vehicle/VehicleCollisionTester.h>
@@ -57,6 +58,19 @@ JPH::RefConst<JPH::Shape> makeBodyShape(const VehicleSettings& s)
             pts.push_back(toJolt(p));
         JPH::ConvexHullShapeSettings hs(pts, 0.03f);
         auto r = hs.Create();
+        if (r.IsValid())
+            hull = r.Get();
+    }
+    if (!s.bodyBoxes.empty()) {
+        // A compound: the hull (if any) and every slab. The centre of mass is set below, as for any car.
+        JPH::StaticCompoundShapeSettings cs;
+        if (hull)
+            cs.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), hull);
+        for (const auto& [centre, half] : s.bodyBoxes) {
+            const glm::vec3 h = glm::max(half, glm::vec3(0.02f));
+            cs.AddShape(toJolt(centre), JPH::Quat::sIdentity(), new JPH::BoxShape(toJolt(h), std::min(0.01f, std::min(h.x, std::min(h.y, h.z)) * 0.5f)));
+        }
+        auto r = cs.Create();
         if (r.IsValid())
             hull = r.Get();
     }
@@ -574,9 +588,22 @@ void Vehicle::setHull(const std::vector<glm::vec3>& points)
 {
     if (points.size() < 4)
         return;
+    // A body made of boxes (a hollow armored hold) keeps them: a crumpled hull round the
+    // whole outline would fill the hold in.
+    if (!m_settings.bodyBoxes.empty())
+        return;
     VehicleSettings s = m_settings;
     s.hullPoints = points;
     JPH::RefConst<JPH::Shape> shape = makeBodyShape(s);
+    if (!shape)
+        return;
+    m_world.bodies().SetShape(m_body, shape, false, JPH::EActivation::Activate);
+}
+
+void Vehicle::setBodyBoxes(const std::vector<std::pair<glm::vec3, glm::vec3>>& boxes)
+{
+    m_settings.bodyBoxes = boxes;
+    JPH::RefConst<JPH::Shape> shape = makeBodyShape(m_settings);
     if (!shape)
         return;
     m_world.bodies().SetShape(m_body, shape, false, JPH::EActivation::Activate);
@@ -589,6 +616,7 @@ void Vehicle::retune(const VehicleSettings& in)
     s.mass = m_settings.mass;
     s.hullPoints = m_settings.hullPoints;
     s.extraBoxes = m_settings.extraBoxes;
+    s.bodyBoxes = m_settings.bodyBoxes;
     s.centerOfMassHeight = m_settings.centerOfMassHeight;
     s.centerOfMassForward = m_settings.centerOfMassForward;
     s.wheelbase = m_settings.wheelbase;

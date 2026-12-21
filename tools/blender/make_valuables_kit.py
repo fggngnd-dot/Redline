@@ -859,8 +859,122 @@ def duffel():
     p.finish()
 
 
+def pillow(sx, sy, sz, cuts=8, sharp=8, swell=0.75):
+    """A stuffed bag lying flat: soft edges, swollen middle (sx across, sy along, sz thick)."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges, cuts=cuts, use_grid_fill=True)
+    for v in bm.verts:
+        x, y, z = v.co
+        ex = 1 - (2 * x) ** sharp
+        ey = 1 - (2 * y) ** sharp
+        v.co.z = z * ((1 - swell) + swell * max(ex * ey, 0.0) ** 0.5)
+        v.co.x *= sx
+        v.co.y *= sy
+        v.co.z *= sz
+    for f in bm.faces:
+        f.smooth = True
+    return bm
+
+
+def atm_cassette():
+    # A cash machine's currency cassette (G2: what an armored truck carries to the ATMs): a
+    # grey polycarbonate box 335 x 125, 200 tall, holding 2,000 twenties on a sprung pusher,
+    # a steel shutter along the top where the notes are picked out, a fold-down carry handle,
+    # a keyed lock and a label window on the end, ribs moulded down the sides.
+    p = Part("atm_cassette")
+    L, W, H = 0.335, 0.125, 0.200
+    p.add(bm_box(W, L, H), mat("cassette_grey", (0.30, 0.31, 0.33), 0.55))
+    for k in range(-5, 6):  # moulded ribs along both sides
+        for sx in (-1, 1):
+            rib = bm_box(0.004, 0.006, H * 0.82)
+            bmesh.ops.translate(rib, vec=(sx * (W / 2 + 0.002), k * 0.026, 0), verts=rib.verts)
+            p.add(rib, mat("cassette_grey", (0.30, 0.31, 0.33), 0.55))
+    shutter = bm_box(W * 0.78, L * 0.86, 0.003)
+    bmesh.ops.translate(shutter, vec=(0, 0, H / 2 + 0.0015), verts=shutter.verts)
+    p.add(shutter, mat(METAL), plain_uv("metal_plain"))
+    for k in range(-6, 7):  # the shutter's slats
+        sl = bm_box(W * 0.78, 0.002, 0.0012)
+        bmesh.ops.translate(sl, vec=(0, k * 0.021, H / 2 + 0.0035), verts=sl.verts)
+        p.add(sl, mat("cassette_dark", (0.05, 0.05, 0.055), 0.5))
+    # the carry handle, folded flat at one end of the top
+    for sx in (-1, 1):
+        post = bm_box(0.008, 0.012, 0.012)
+        bmesh.ops.translate(post, vec=(sx * 0.035, L / 2 - 0.02, H / 2 + 0.006), verts=post.verts)
+        p.add(post, mat("cassette_dark", (0.05, 0.05, 0.055), 0.5))
+    grip = bm_box(0.078, 0.014, 0.008)
+    bmesh.ops.translate(grip, vec=(0, L / 2 - 0.02, H / 2 + 0.012), verts=grip.verts)
+    p.add(grip, mat("cassette_dark", (0.05, 0.05, 0.055), 0.5))
+    # the end: label window (a white card with the denomination) and the lock
+    lab = bm_box(0.07, 0.002, 0.045)
+    bmesh.ops.translate(lab, vec=(0, -L / 2 - 0.001, 0.03), verts=lab.verts)
+    p.add(lab, mat("label_white", (0.85, 0.85, 0.82), 0.6))
+    band = bm_box(0.07, 0.0022, 0.010)
+    bmesh.ops.translate(band, vec=(0, -L / 2 - 0.0012, 0.045), verts=band.verts)
+    p.add(band, mat("label_blue", (0.08, 0.18, 0.45), 0.6))
+    lock = bm_cylinder(0.009, 0.006, 24)
+    bmesh.ops.rotate(lock, cent=(0, 0, 0), matrix=Matrix.Rotation(math.radians(90), 3, "X"), verts=lock.verts)
+    bmesh.ops.translate(lock, vec=(0, -L / 2 - 0.003, -0.04), verts=lock.verts)
+    p.add(lock, mat(METAL), plain_uv("metal_plain"))
+    p.finish()
+
+
+def coin_bag():
+    # A canvas coin bag as the mint and the Fed fill them: $500 in quarters (2,000 coins,
+    # 11.3 kg), the neck gathered and wired shut with a lead seal, lying on its side.
+    p = Part("coin_bag")
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=20, radius=0.5)
+    for v in bm.verts:
+        x, y, z = v.co
+        # a sack: flattened under its own weight, fat at the bottom (-y), narrowing to the neck (+y)
+        t = (y + 0.5)  # 0 bottom .. 1 top
+        neck = 1.0 - 0.72 * max(0.0, t - 0.62) / 0.38
+        v.co.x = x * 0.20 * neck * (1.0 + 0.08 * (1 - t))
+        v.co.z = z * 0.13 * neck
+        v.co.z -= 0.012 * (1 - abs(2 * x)) if z < 0 else 0.0  # sags flat on the floor
+        v.co.y = y * 0.30
+        v.co.z = max(v.co.z, -0.058)
+    for f in bm.faces:
+        f.smooth = True
+    p.add(bm, mat(PAPER), top_bottom_uv("canvas", "canvas", "canvas", -0.10, 0.10, -0.15, 0.15))
+    # the gathered neck and its wire tie, the lead seal hanging off it
+    neck = bm_cylinder(0.022, 0.05, 20)
+    bmesh.ops.rotate(neck, cent=(0, 0, 0), matrix=Matrix.Rotation(math.radians(90), 3, "X"), verts=neck.verts)
+    bmesh.ops.translate(neck, vec=(0, 0.165, 0), verts=neck.verts)
+    p.add(neck, mat(PAPER), top_bottom_uv("canvas", "canvas", "canvas", -0.02, 0.02, -0.02, 0.02))
+    tie = bm_torus(0.021, 0.0016, 24, 6)
+    bmesh.ops.rotate(tie, cent=(0, 0, 0), matrix=Matrix.Rotation(math.radians(90), 3, "X"), verts=tie.verts)
+    bmesh.ops.translate(tie, vec=(0, 0.16, 0), verts=tie.verts)
+    p.add(tie, mat(METAL), plain_uv("metal_plain"))
+    seal = bm_cylinder(0.007, 0.004, 16)
+    bmesh.ops.translate(seal, vec=(0.0, 0.175, -0.03), verts=seal.verts)
+    p.add(seal, mat("lead", (0.36, 0.37, 0.38), 0.45, 1.0))
+    p.finish()
+
+
+def currency_bag():
+    # A tamper-evident cash bag (the kind a branch seals its pickup in): heavy white polyethylene,
+    # 360 x 480, stuffed 90 mm with banded twenties, a red adhesive closure strip across the
+    # top that tears to show VOID, a printed serial panel and a bar code.
+    p = Part("currency_bag")
+    p.add(pillow(0.36, 0.48, 0.09, cuts=10, sharp=6, swell=0.8), mat("poly_white", (0.86, 0.86, 0.84), 0.45))
+    strip = bm_box(0.34, 0.03, 0.002)
+    bmesh.ops.translate(strip, vec=(0, 0.205, 0.01), verts=strip.verts)
+    p.add(strip, mat("tamper_red", (0.62, 0.05, 0.04), 0.5))
+    panel = bm_box(0.15, 0.06, 0.001)
+    bmesh.ops.translate(panel, vec=(-0.07, 0.12, 0.046), verts=panel.verts)
+    p.add(panel, mat("label_white", (0.85, 0.85, 0.82), 0.6))
+    for k in range(18):  # a bar code
+        bar = bm_box(0.0015 + 0.0015 * ((k * 5) % 3), 0.03, 0.0005)
+        bmesh.ops.translate(bar, vec=(-0.13 + k * 0.007, 0.12, 0.047), verts=bar.verts)
+        p.add(bar, mat("cassette_dark", (0.05, 0.05, 0.055), 0.5))
+    p.finish()
+
+
 for build in (kilobar, bar400, ingot100, silver_bar, platinum_bar, nugget, coins, solitaire, gold_band, cuban_link, pearl,
-              tennis_link, pocket_watch, wristwatch, studs, notes, straps, cash_brick, deposit_bag, papers, gadgets, duffel):
+              tennis_link, pocket_watch, wristwatch, studs, notes, straps, cash_brick, deposit_bag, papers, gadgets, duffel,
+              atm_cassette, coin_bag, currency_bag):
     build()
 
 # drop helper objects

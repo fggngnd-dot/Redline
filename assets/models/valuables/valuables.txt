@@ -8,6 +8,9 @@
 # value    street value in Kaskaw dollars, at the spot prices below; a fence pays `fence` of it
 # shape    how it collides: box, cylinder (round side up), sphere, hull (its own shape), chain, sheet
 # pocket   1 = fits a pocket; 0 = a bag or your hands
+#          (cash: pocket notes are money at once; bulk cash rides in a stash bag as marked
+#          bills, and `fence` is what a launderer pays on the dollar: recorded serials and
+#          dye-pack cassettes cost more to clean)
 #
 # Spot prices this list is worked out from (a troy ounce = 31.1035 g):
 #   gold $4,000/oz   silver $50/oz   platinum $1,600/oz
@@ -277,7 +280,7 @@ mass = 1.020
 value = 100000
 shape = box
 pocket = 0
-fence = 1
+fence = 0.6
 blurb = Ten straps of hundreds, shrink-wrapped by the Federal Reservation: a hundred thousand dollars, sequential serials.
 
 [kind deposit_bag]
@@ -289,7 +292,7 @@ mass = 1.400
 value = 18500
 shape = box
 pocket = 0
-fence = 1
+fence = 0.9
 blurb = A locking canvas bag on its way from a store to the bank: the day's takings, notes and rolled coin.
 
 # ---------------------------------------------------------------- papers
@@ -391,3 +394,41 @@ pocket = 0
 fence = 0
 carry = 55 30
 blurb = A heavy black nylon duffel: carry it on your shoulder and it holds 55 litres, up to 30 kg before the strap gives.
+
+# ---------------------------------------------------------------- an armored truck's cargo (G2)
+
+[kind atm_cassette]
+family = cash
+name = Cash machine cassette
+node = atm_cassette
+size = 0.133 0.216 0.341
+mass = 4.600
+value = 40000
+shape = box
+pocket = 0
+fence = 0.75
+blurb = A locked currency cassette on its way to a cash machine: two thousand twenties on a spring. Prise it open and the notes are yours.
+
+[kind coin_bag]
+family = coin
+name = Bag of quarters
+node = coin_bag
+size = 0.208 0.123 0.340
+mass = 11.340
+value = 500
+shape = hull
+pocket = 0
+fence = 1
+blurb = A Federal Reservation canvas sack, wired and lead-sealed: two thousand quarters, five hundred dollars, and every one of them heavy.
+
+[kind currency_bag]
+family = cash
+name = Sealed cash bag
+node = currency_bag
+size = 0.360 0.092 0.480
+mass = 3.300
+value = 62000
+shape = box
+pocket = 0
+fence = 0.8
+blurb = A tamper-evident pickup bag, heat-sealed at the branch: banded twenties and fifties, and a serial number the bank wrote down.

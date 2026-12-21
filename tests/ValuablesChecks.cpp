@@ -16,7 +16,12 @@
 
 #include "valuables/LootPhysics.h"
 #include "valuables/LootSystem.h"
+#include "valuables/VehicleStash.h"
+#include "Cars.h"
 #include "valuables/Valuables.h"
+#include "CarModels.h"
+#include "vehicles/ArmoredTruck.h"
+#include "redline/physics/Vehicle.h"
 #include "redline/physics/PhysicsWorld.h"
 
 #include <Jolt/Jolt.h>
@@ -294,6 +299,226 @@ void worldChecks(Catalogue& c)
     check(loot.physics().mirroredCount() >= 1, "the pavement was copied into the loot's world", loot.physics().mirroredCount());
 }
 
+// GemProject G2: the Lockjaw armored truck. Its pack loads, its rear doors fold clear of the
+// body, and its hold is really hollow: cargo stowed on the floor and shelves rests there, in
+// the loot physics copying the truck's own body, and stays when the doors swing open.
+void stashChecks(Catalogue& c)
+{
+    std::printf("Stash bags\n");
+    LootSystem loot(c);
+    long long cash = 0;
+    loot.onCash = [&](int d) { cash += d; };
+    std::string why;
+    const int duffel = c.find("duffel_bag");
+    const bool noBag = !loot.take(c.find("atm_cassette"), "Lockjaw Armored truck 214", &why);
+    check(noBag, "a cash cassette needs a bag: " + why, 0);
+    check(loot.take(duffel, {}) && loot.take(duffel, {}), "two duffels: one on the back, one in hand", int(loot.bags().size()));
+    const bool third = !loot.take(duffel, {}, &why);
+    check(third, "but not a third: " + why, int(loot.bags().size()));
+    check(loot.take(c.find("atm_cassette"), "Lockjaw Armored truck 214") && cash == 0,
+          "a cassette rides in the bag as marked bills (not money yet)", double(cash));
+    check(loot.take(c.find("note_20"), {}) && cash == 20, "a loose twenty is money at once", double(cash));
+    const float before = loot.carrySpeed();
+    for (int i = 0; i < 4; ++i)
+        loot.take(c.find("gold_400oz"), "Chased Bank HQ vault");
+    const bool fifth = !loot.take(c.find("gold_400oz"), {}, &why);
+    check(fifth, "a fifth 400 oz bar won't go: " + why, 0);
+    const float after = loot.carrySpeed();
+    check(after < before && after > 0.55f, "bars in the bags slow him (speed, times normal)", after);
+    check(!loot.carryCanSprint(), "and with 57 kg in two bags he can't run", loot.carriedKg());
+    const auto& bags = loot.bags();
+    check(bags[0].contents.size() == 3 && bags[1].contents.size() == 2, "the back bag fills first, then the one in hand",
+          double(bags[0].contents.size() * 10 + bags[1].contents.size()));
+    const std::vector<sandbox::valuables::BagLine> lines = loot.bagLines(bags[0]);
+    check(!lines.empty() && lines.front().label == "GOLD & SILVER", "the card lists the bag by kind, biggest first: " +
+          (lines.empty() ? std::string("none") : lines.front().label), double(lines.size()));
+    check(loot.bagFill(bags[0]) > 0.9f, "two 12.4 kg bars and a cassette fill a 30 kg duffel", loot.bagFill(bags[0]));
+    // Drop the bag in hand: it lies there full; pick it up and it's all still in it.
+    loot.physics().addFloor({0.0f, -0.05f, 0.0f}, {4.0f, 0.05f, 4.0f});
+    const long long inHand = loot.bagValue(bags[1]);
+    check(loot.dropLast({0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}) && loot.bags().size() == 1, "G puts the hand bag down whole", 1);
+    const sandbox::valuables::LootItem* lying = nullptr;
+    for (const auto& it : loot.items())
+        if (it.alive && it.kind == duffel)
+            lying = &it;
+    check(lying && lying->contents.size() == 2, "the dropped bag keeps what's in it", lying ? double(lying->contents.size()) : 0.0);
+    for (int i = 0; i < 90; ++i)
+        loot.update(1.0f / 60.0f, {});
+    sandbox::valuables::LootInput in;
+    in.onFoot = true;
+    in.feet = {0.0f, 0.0f, -0.6f};
+    in.viewPos = {0.0f, 1.0f, -0.6f};
+    for (const auto& it : loot.items())
+        if (it.alive && it.kind == duffel)
+            in.viewDir = glm::normalize(it.pose.position - in.viewPos);
+    in.take = true;
+    loot.update(1.0f / 60.0f, in);
+    check(loot.bags().size() == 2 && loot.bagValue(loot.bags()[1]) == inHand, "picked up again, it's the same bag", double(loot.bagValue(loot.bags()[1])));
+    // The save keeps each bag and its contents.
+    std::ostringstream save;
+    loot.save(save);
+    LootSystem again(c);
+    std::istringstream sin(save.str());
+    std::string line;
+    while (std::getline(sin, line))
+        again.loadLine(line);
+    check(again.bags().size() == 2 && again.bags()[0].contents.size() == 3 && again.haulValue() == loot.haulValue(),
+          "the save brings both bags back, full", double(again.bags().size()));
+    const long long laundered = again.fenceValue();
+    check(laundered < again.haulValue(), "marked bills and bullion pay a share, not face value", double(laundered) / double(again.haulValue()));
+
+    // A car's trunk: stow both bags and a long gun, take them back.
+    std::vector<sandbox::CarModelData> models(1);
+    models[0].halfExtents = {0.9f, 0.7f, 2.3f};
+    sandbox::Car car;
+    car.id = 7;
+    car.model = 0;
+    car.current.position = {10.0f, 0.0f, 0.0f};
+    sandbox::valuables::VehicleStash stash(loot, models);
+    std::vector<int> guns = {6}; // the pump shotgun
+    int stowedGun = -1;
+    stash.ownedLongGuns = [&] { return guns; };
+    stash.takeGun = [&](int w) { guns.clear(); stowedGun = w; return 38; };
+    stash.giveGun = [&](int w, int) { guns.push_back(w); };
+    std::vector<sandbox::Car*> cars = {&car};
+    sandbox::valuables::StashInput si;
+    si.onFoot = true;
+    si.feet = stash.trunkPoint(car);
+    si.facing = {0.0f, 0.0f, 1.0f};
+    stash.update(0.016f, si, cars);
+    check(stash.prompt().empty(), "a stranger's car: no trunk for you", 0);
+    stash.noteDriven(car);
+    stash.update(0.016f, si, cars);
+    check(!stash.prompt().empty(), "a car you've driven: " + stash.prompt(), 1);
+    si.use = true;
+    stash.update(0.016f, si, cars);
+    check(stash.open() && car.keep, "E opens it (and the car is kept from now on)", double(stash.rows().size()));
+    si.use = false;
+    auto pick = [&](sandbox::valuables::VehicleStash::Row::Kind k) {
+        for (size_t i = 0; i < stash.rows().size(); ++i)
+            if (stash.rows()[i].kind == k) {
+                stash.choose(int(i));
+                stash.update(0.016f, si, cars);
+                return true;
+            }
+        return false;
+    };
+    using RK = sandbox::valuables::VehicleStash::Row::Kind;
+    const long long carried = loot.haulValue();
+    pick(RK::StowBag);
+    pick(RK::StowBag);
+    check(loot.bags().empty() && stash.trunk(7) && stash.trunk(7)->bags.size() == 2, "both bags go in the trunk", 2);
+    check(!pick(RK::StowBag), "a coupe's trunk takes two", double(stash.bagSlots(7)));
+    pick(RK::StowGun);
+    check(stowedGun == 6 && stash.trunk(7)->guns.size() == 1 && stash.trunk(7)->guns[0].rounds == 38, "the shotgun goes in the rack, rounds and all",
+          stowedGun);
+    pick(RK::TakeGun);
+    pick(RK::TakeBag);
+    pick(RK::TakeBag);
+    check(loot.bags().size() == 2 && loot.haulValue() == carried && guns.size() == 1, "and they all come back out", double(loot.haulValue()));
+    si.feet += glm::vec3(0.0f, 0.0f, -3.0f);
+    stash.update(0.016f, si, cars);
+    check(!stash.open(), "walk off and the lid comes down", 0);
+}
+
+void armoredChecks(Catalogue& c)
+{
+    std::printf("The armored truck\n");
+    using namespace sandbox::vehicles;
+    using namespace sandbox::vehicles::armored;
+    const int model = sandbox::carModelWithLivery(sandbox::Livery::Armored);
+    check(model >= 0, "the catalogue has the armored truck", model);
+    if (model < 0)
+        return;
+    const sandbox::CarModelData m = sandbox::buildCarModel(sandbox::carCatalogue()[size_t(model)]);
+    check(m.body.indices.size() / 3 > 60000, "its Blender-built body loaded from the pack (triangles)", int(m.body.indices.size() / 3));
+    check(!m.physics.bodyBoxes.empty() && m.physics.hullPoints.empty(), "its body is boxes (a hollow hold), no hull",
+          int(m.physics.bodyBoxes.size()));
+    check(armoredParts().loaded, "both rear doors loaded", armoredParts().loaded ? 1 : 0);
+    // The doors: shut, the free edge meets the middle; folded open, the whole leaf is outside the
+    // body's side (1.46 m) and behind the cab.
+    for (int side = 0; side < 2; ++side) {
+        const float sx = side == 0 ? 1.0f : -1.0f;
+        const glm::vec3 edge = glm::vec3(armoredDoorFrame(side, 0.0f) * glm::vec4(-sx * kDoorWidth, 1.0f, 0.0f, 1.0f));
+        check(std::abs(edge.x) < 0.02f && std::abs(edge.z - kHingeZ) < 0.02f, "a shut door's free edge meets the middle (m)", edge.x);
+        float inner = 1e9f;
+        for (float x : {0.0f, -sx * kDoorWidth})
+            for (float z : {-0.06f, 0.04f}) {
+                const glm::vec3 p = glm::vec3(armoredDoorFrame(side, kOpenAngle) * glm::vec4(x, 1.0f, z, 1.0f));
+                inner = std::min(inner, sx * p.x);
+            }
+        check(inner > 1.47f, "a door folded open lies clear of the side (innermost x, m)", inner);
+    }
+    // The hold in the physics: the truck on the pavement, cargo laid in.
+    redline::physics::PhysicsWorld world;
+    JPH::TriangleList tris;
+    tris.push_back(JPH::Triangle(JPH::Float3(-30, 0, -30), JPH::Float3(-30, 0, 30), JPH::Float3(30, 0, 30)));
+    tris.push_back(JPH::Triangle(JPH::Float3(-30, 0, -30), JPH::Float3(30, 0, 30), JPH::Float3(30, 0, -30)));
+    JPH::MeshShapeSettings ms(tris);
+    world.addStatic(ms.Create().Get(), glm::vec3(0.0f));
+    const glm::quat rot = glm::angleAxis(0.6f, glm::vec3(0, 1, 0));
+    redline::physics::Vehicle truck(world, m.physics, glm::vec3(2.0f, 0.02f, 3.0f), rot);
+    world.system().OptimizeBroadPhase();
+    for (int i = 0; i < 120; ++i) { // settle on its springs
+        truck.park();
+        world.step(1.0f / 60.0f);
+        truck.afterPhysics();
+    }
+    const glm::vec3 tp = truck.state().position;
+    const glm::quat tr = truck.state().rotation;
+    LootSystem loot(c);
+    loot.setWorld(&world);
+    LootInput in;
+    in.feet = tp + tr * glm::vec3(0.0f, 0.0f, -6.0f);
+    struct Stowed {
+        uint32_t id;
+        glm::vec3 local;
+    };
+    std::vector<Stowed> stowed;
+    auto put = [&](const char* kind, glm::vec3 local) {
+        const int k = c.find(kind);
+        if (k < 0)
+            return;
+        local.y += c.kind(k).size.y * 0.5f + 0.003f;
+        Pose p;
+        p.position = tp + tr * local;
+        p.rotation = tr * glm::angleAxis(1.5708f, glm::vec3(0, 1, 0));
+        stowed.push_back({loot.spawn(k, p), local});
+    };
+    const float shelfX = (kShelfIn + kHoldHalfX) * 0.5f;
+    put("atm_cassette", {shelfX, kShelfTops[0], -0.6f});
+    put("atm_cassette", {shelfX, kShelfTops[1], -1.0f});
+    put("currency_bag", {shelfX - 0.02f, kShelfTops[2], -0.8f});
+    put("coin_bag", {-0.3f, kHoldFloor, -0.7f});
+    put("coin_bag", {0.12f, kHoldFloor, -1.1f});
+    check(stowed.size() == 5, "the cargo kinds are in the catalogue", int(stowed.size()));
+    auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            truck.park();
+            world.step(1.0f / 60.0f);
+            truck.afterPhysics();
+            loot.update(1.0f / 60.0f, in);
+        }
+    };
+    auto worst = [&]() {
+        float w = 0.0f;
+        for (const Stowed& s : stowed) {
+            const glm::vec3 local = glm::inverse(tr) * (loot.item(s.id)->pose.position - tp);
+            w = std::max(w, glm::length(local - s.local));
+        }
+        return w;
+    };
+    run(180);
+    check(worst() < 0.05f, "stowed cargo rests on the hold's floor and shelves (most moved, m)", worst());
+    truck.setBodyBoxes(armoredBodyBoxes(ArmoredDoors::Open));
+    run(120);
+    check(worst() < 0.05f, "and stays put when the doors fold open (most moved, m)", worst());
+    int inside = 0;
+    for (const Stowed& s : stowed)
+        inside += insideArmoredHold(glm::inverse(tr) * (loot.item(s.id)->pose.position - tp));
+    check(inside == int(stowed.size()), "everything is still inside the hold", inside);
+}
+
 } // namespace
 
 int main()
@@ -309,6 +534,8 @@ int main()
     haulChecks(c);
     layOutChecks(c);
     worldChecks(c);
+    stashChecks(c);
+    armoredChecks(c);
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "PASSED", g_failures);
     return g_failures ? 1 : 0;
 }

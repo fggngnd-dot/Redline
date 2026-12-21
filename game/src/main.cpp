@@ -167,7 +167,11 @@
 #include "encounters/EncounterView.h"
 #include "valuables/LootAudio.h"
 #include "valuables/LootSystem.h"
+#include "heists/ArmoredTrucks.h"
+#include "heists/ArmoredView.h"
 #include "valuables/LootView.h"
+#include "valuables/VehicleStash.h"
+#include "combat/WeaponPose.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
@@ -785,6 +789,14 @@ struct Options {
     long cityCrewAt = -1;
     long lootDemoAt = -1; // --loot-demo N
     std::string lootDemoKind; // --loot-demo-kind ID
+    long stashDemoAt = -1;    // --stash-demo N: two full stash bags on Teo at frame N (one on his back, one in hand)
+    long armoredAt = -1;      // --armored-truck N: a parked Lockjaw truck ahead of Teo at frame N (GemProject G2)
+    bool armoredUnlocked = false; // --armored-unlocked: its rear doors unlocked
+    long armoredOpenAt = -1;  // --armored-open N: swing its doors open at frame N
+    long armoredBlowAt = -1;  // --armored-blow N: a charge goes off on its doors at frame N
+    bool armoredFleet = true; // --no-armored-fleet: no Lockjaw runs between the banks
+    bool hasArmoredCam = false; // --armored-cam A D H LZ LY: with --camera, put it round the demo truck
+    float armoredCam[5] = {0, 8, 2, -3, 1.5f};
     long diceAt = -1;    // --dice N M
     int diceMode = 0;
     bool hasDiceCam = false;
@@ -1358,6 +1370,21 @@ Options parseOptions(int argc, char** argv)
             o.lootDemoAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--loot-demo-kind") && i + 1 < argc) {
             o.lootDemoKind = argv[++i];
+        } else if (!std::strcmp(argv[i], "--stash-demo") && i + 1 < argc) {
+            o.stashDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--armored-truck") && i + 1 < argc) {
+            o.armoredAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--armored-unlocked")) {
+            o.armoredUnlocked = true;
+        } else if (!std::strcmp(argv[i], "--armored-open") && i + 1 < argc) {
+            o.armoredOpenAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--armored-blow") && i + 1 < argc) {
+            o.armoredBlowAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--armored-cam") && i + 5 < argc) {
+            for (float& v : o.armoredCam) v = std::strtof(argv[++i], nullptr);
+            o.hasArmoredCam = true;
+        } else if (!std::strcmp(argv[i], "--no-armored-fleet")) {
+            o.armoredFleet = false;
         } else if (!std::strcmp(argv[i], "--dice-cam") && i + 3 < argc) {
             o.hasDiceCam = true;
             for (float& v : o.diceCam)
@@ -2410,6 +2437,35 @@ int run(int argc, char** argv)
     sandbox::valuables::LootView lootView(sandbox::valuables::catalogue());
     lootView.loadHud();
     loot.setWorld(&sim.physics());
+    // Lockjaw's cash trucks (GemProject G2): rear doors, a hold of cash, runs between the banks.
+    sandbox::heists::ArmoredTrucks armored(sandbox::valuables::catalogue());
+    sandbox::heists::ArmoredView armoredView;
+    armored.fleet = opt.armoredFleet;
+    std::vector<sandbox::heists::ArmoredBlast> armoredBlasts; // what went off last frame
+    sandbox::Car* armoredDemo = nullptr;
+    // What Teo keeps in his cars (stash bags, long guns): the trunk of any car he's driven.
+    sandbox::valuables::VehicleStash stash(loot, sim.carModels());
+    {
+        using sandbox::combat::WeaponId;
+        auto isLong = [](int w) {
+            const auto h = sandbox::combat::weaponInfo(WeaponId(w)).hold;
+            return h == sandbox::combat::HoldStyle::LongGun || h == sandbox::combat::HoldStyle::Launcher;
+        };
+        stash.ownedLongGuns = [&sim, isLong]() {
+            std::vector<int> out;
+            for (int w = 0; w < sandbox::combat::kWeaponCount; ++w)
+                if (isLong(w) && sim.combat().owned(WeaponId(w)))
+                    out.push_back(w);
+            return out;
+        };
+        stash.takeGun = [&sim](int w) { return sim.combat().take(WeaponId(w)); };
+        stash.giveGun = [&sim](int w, int rounds) {
+            sim.combat().give(WeaponId(w), rounds);
+            sim.combat().select(WeaponId(w));
+        };
+        stash.gunName = [](int w) { return std::string(sandbox::combat::weaponInfo(WeaponId(w)).name); };
+    }
+    std::vector<sandbox::Car*> stashCars;
     loot.onCash = [&places](int dollars) {
         if (places)
             places->addCash(dollars);
@@ -2506,6 +2562,7 @@ int run(int argc, char** argv)
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
         loot.reset(); // a new game: nothing taken, nothing carried
+        stash.reset(); // ...and nothing in any trunk
         places->saveExtra = [&sim, &phone, &gearSys, &loot](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
             for (const std::string& l : gearSys.kit().save())
@@ -5774,7 +5831,91 @@ int run(int argc, char** argv)
                         loot.layOut(rows, glm::vec3(feet.x, ground, feet.z) + fw * 0.7f, fw);
                     }
                 }
+                const bool eForTrucks = lootIn.take && loot.aimed() == nullptr; // (a thing in reach gets the E first)
                 { redline::profile::Scope s("sim: loot"); loot.update(step, lootIn); }
+                {
+                    // Lockjaw's trucks (G2): the demo truck, its doors, a charge on them.
+                    if (frame == opt.armoredAt) {
+                        const glm::vec3 feet = sim.player().feet();
+                        glm::vec3 fw = flying ? camera.forward() : placeIn.viewDir;
+                        fw.y = 0.0f;
+                        fw = glm::length(fw) > 1e-3f ? glm::normalize(fw) : glm::vec3(0, 0, -1);
+                        // Double-parked in the nearest street's kerb lane, as a cash truck stops.
+                        glm::vec3 at = feet + fw * 6.0f;
+                        float yaw = std::atan2(fw.x, fw.z);
+                        sandbox::heists::ArmoredTrucks::kerbSpot(*world.world, {feet.x, feet.z}, at, yaw);
+                        at.y = sim.physics().castRay(at + glm::vec3(0, 5, 0), at - glm::vec3(0, 5, 0), true).point.y;
+                        armoredDemo = armored.spawnParked(sim, glm::vec3(at.x, at.y + 0.1f, at.z), yaw, opt.armoredUnlocked);
+                        if (armoredDemo && opt.hasArmoredCam && flying) {
+                            // A camera round the truck: A degrees round from straight behind, D metres off,
+                            // H up, looking at the point LZ along the truck, LY up.
+                            const glm::quat q = armoredDemo->current.rotation;
+                            const float a = glm::radians(opt.armoredCam[0]);
+                            const glm::vec3 look = armoredDemo->current.position + q * glm::vec3(0.0f, opt.armoredCam[4], opt.armoredCam[3]);
+                            const glm::vec3 eye = look + q * glm::vec3(std::sin(a) * opt.armoredCam[1], 0.0f, -std::cos(a) * opt.armoredCam[1]) +
+                                                  glm::vec3(0.0f, opt.armoredCam[2], 0.0f);
+                            const glm::vec3 d = glm::normalize(look - eye);
+                            camera.position = eye;
+                            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                            camera.pitch = glm::degrees(std::asin(d.y));
+                        }
+                        std::printf("[redline] Armored truck: parked at %.2f %.2f %.2f yaw %.1f\n", at.x, at.y, at.z, double(yaw * 57.2958f));
+                        std::fflush(stdout);
+                    }
+                    if (armoredDemo && frame == opt.armoredOpenAt)
+                        if (auto* st = armored.stateFor(armoredDemo)) {
+                            st->locked = false;
+                            armored.setDoors(*st, true, loot);
+                        }
+                    if (armoredDemo && frame == opt.armoredBlowAt) {
+                        const glm::vec3 rear = armoredDemo->current.position +
+                                               armoredDemo->current.rotation * glm::vec3(0.0f, 1.4f, sandbox::vehicles::armored::kHingeZ - 0.3f);
+                        armoredBlasts.push_back({rear, 3.0f, 1.0f});
+                    }
+                    sandbox::heists::ArmoredInput ain;
+                    ain.onFoot = onFootNow;
+                    ain.feet = sim.player().feet();
+                    ain.viewDir = placeIn.viewDir;
+                    ain.use = eForTrucks;
+                    armored.update(step, sim, loot, ain, armoredBlasts);
+                    armoredBlasts.clear();
+                }
+                {
+                    // The trunks of his cars: stash bags and long guns (valuables/VehicleStash.h).
+                    if (const sandbox::Car* mine = sim.playerCar())
+                        stash.noteDriven(*mine);
+                    stashCars.clear();
+                    for (const auto& c : sim.cars().cars())
+                        stashCars.push_back(c.get());
+                    if (frame == opt.stashDemoAt) {
+                        auto& cat = sandbox::valuables::catalogue();
+                        // Cash cassettes on his back, bullion and a bank bag in his hand.
+                        const std::string from = "Lockjaw Armored truck 214";
+                        sandbox::valuables::StashBag back{cat.find("duffel_bag"), {}}, hand{cat.find("duffel_bag"), {}};
+                        for (const char* k : {"atm_cassette", "atm_cassette", "atm_cassette", "currency_bag"})
+                            back.contents.push_back({cat.find(k), from});
+                        for (const char* k : {"gold_400oz", "currency_bag", "gold_kilobar", "gold_kilobar"})
+                            hand.contents.push_back({cat.find(k), from});
+                        loot.takeBag(back);
+                        loot.takeBag(hand);
+                        std::printf("[redline] Stash demo: %zu bags, %.1f kg, street %lld\n", loot.bags().size(), double(loot.carriedKg()),
+                                    loot.haulValue());
+                        std::fflush(stdout);
+                    }
+                    sandbox::valuables::StashInput sin;
+                    sin.onFoot = onFootNow;
+                    sin.feet = sim.player().feet();
+                    sin.facing = glm::vec3(std::sin(sim.player().yaw()), 0.0f, std::cos(sim.player().yaw()));
+                    sin.use = eForTrucks && armored.prompt().empty();
+                    if (stash.open() && onFootNow) {
+                        sin.use = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+                        sin.up = window.wasKeyPressed(redline::Key::Up);
+                        sin.down = window.wasKeyPressed(redline::Key::Down);
+                    }
+                    stash.update(step, sin, stashCars);
+                    sim.carrySpeed = loot.carrySpeed();
+                    sim.carryCanSprint = loot.carryCanSprint();
+                }
                 if (opt.lootDemoAt >= 0 && (frame == opt.lootDemoAt + 1 || frame == opt.lootDemoAt + 20)) {
                     // What the demo spread did: are the things where they were put, and what do they rest on?
                     int alive = 0;
@@ -7119,6 +7260,25 @@ int run(int argc, char** argv)
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
+        {
+            // The stash bags on him: one across his back, one in a hand.
+            sandbox::valuables::LootView::CarryPose cp;
+            const auto& bones = sim.playerBones();
+            cp.show = sim.player().state() == sandbox::Player::State::OnFoot && !sim.playerCar();
+            const redline::physics::BoneTransform chest = bones[redline::physics::Chest].at(blend);
+            const redline::physics::BoneTransform foreR = bones[redline::physics::ForeArmR].at(blend);
+            const redline::physics::BoneTransform foreL = bones[redline::physics::ForeArmL].at(blend);
+            const float palm = sandbox::combat::kPalmAlongForearm;
+            cp.chest = chest.position;
+            cp.chestRotation = chest.rotation;
+            cp.handR = foreR.position + foreR.rotation * glm::vec3(0.0f, -palm, 0.0f);
+            cp.handL = foreL.position + foreL.rotation * glm::vec3(0.0f, -palm, 0.0f);
+            cp.yaw = sim.player().yaw();
+            const auto hold = sandbox::combat::weaponInfo(sim.combat().current()).hold;
+            cp.rightHandBusy = hold == sandbox::combat::HoldStyle::LongGun || hold == sandbox::combat::HoldStyle::Launcher;
+            lootView.drawCarried(loot, cp, float(dt), instances);
+        }
+        armoredView.draw(armored, blend, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
         collectionView.draw(*world.world, story, viewPos, instances);
@@ -7710,7 +7870,10 @@ int run(int argc, char** argv)
         }
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud || dashNow);
-        lootView.drawHud(loot, renderer, size, flying || warming || hideHud || dashNow, !places->prompt().empty());
+        lootView.extraPrompt = armored.prompt();
+        lootView.extraDetail = armored.detail();
+        lootView.extraMessage = armored.message();
+        lootView.drawHud(loot, renderer, size, flying || warming || hideHud || dashNow, !places->prompt().empty(), &stash);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->drawHud(*towers[i], renderer, size, flying || warming || hideHud || dashNow);
         if (collection)
@@ -8108,6 +8271,7 @@ int run(int argc, char** argv)
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});
+                armoredBlasts.push_back({e.position, e.radius, e.strength});
                 const redline::physics::RayHit ground =
                     sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 8.0f, 0.0f), true);
                 explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 0.6f, float(sim.time()));

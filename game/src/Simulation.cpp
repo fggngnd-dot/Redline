@@ -1991,6 +1991,8 @@ void Simulation::step(const SimInput& rawInput)
         mods.limpLeft = fx.limpLeft;
         mods.stagger = fx.stagger;
         mods.frozen = fx.frozen;
+        mods.speed *= carrySpeed;
+        mods.canSprint = mods.canSprint && carryCanSprint;
         m_combat->bodySpread = fx.extraSpread;
     }
     stepBodyCold(); // after the body's own mods: the cold slows and shakes him on top

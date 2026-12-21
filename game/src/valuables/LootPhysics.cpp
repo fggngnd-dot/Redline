@@ -122,6 +122,7 @@ struct LootPhysics::World final : public JPH::ContactListener {
         JPH::BodyID local;
         bool moving = false;
         float lastSeen = 0.0f;
+        const JPH::Shape* shape = nullptr; // the real body's, when copied (it can change: a truck's doors)
     };
     std::unordered_map<uint32_t, Mirror> mirrors; // by the real body's id
     JPH::BodyID pusher;
@@ -471,6 +472,7 @@ void LootPhysics::refreshMirrors()
             World::Mirror m;
             m.local = bi.CreateAndAddBody(s, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
             m.moving = moving;
+            m.shape = rb.GetShape();
             m.lastSeen = m_world_->clock;
             m_world_->mirrors.emplace(rid.GetIndexAndSequenceNumber(), m);
         }
@@ -509,6 +511,10 @@ void LootPhysics::step(float dt)
                 continue;
             const JPH::RVec3 rp = lock.GetBody().GetPosition();
             const glm::vec3 pos = toLocal(glm::vec3(float(rp.GetX()), float(rp.GetY()), float(rp.GetZ())));
+            if (lock.GetBody().GetShape() != m.shape) { // reshaped (an armored truck's doors swung open)
+                m.shape = lock.GetBody().GetShape();
+                bi.SetShape(m.local, new JPH::ScaledShape(m.shape, JPH::Vec3::sReplicate(S)), false, JPH::EActivation::Activate);
+            }
             bi.MoveKinematic(m.local, JPH::RVec3(toJolt(pos)), lock.GetBody().GetRotation(), dt);
         }
     }
