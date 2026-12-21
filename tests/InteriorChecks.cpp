@@ -63,6 +63,37 @@ void check(bool ok, const std::string& what, double value)
         ++g_failures;
 }
 
+// How long a fixed piece of work (allocation, sorting, float maths: the mix furnishing does)
+// takes on this machine right now, in ms; the best of a few tries. The timing budgets
+// are for an idle cloud CPU (kCalibrationReferenceMs there): on a busier or slower
+// runner they stretch by the same factor, so they keep checking the code's cost, not
+// the runner's load.
+constexpr double kCalibrationReferenceMs = 18.0;
+double calibrationMs()
+{
+    double best = 1e9;
+    for (int k = 0; k < 3; ++k) {
+        const auto t0 = std::chrono::steady_clock::now();
+        uint64_t h = 0x9E3779B97F4A7C15ull + uint64_t(k);
+        double acc = 0.0;
+        for (int round = 0; round < 6; ++round) {
+            std::vector<float> v(40000);
+            for (float& x : v) {
+                h ^= h << 13, h ^= h >> 7, h ^= h << 17;
+                x = float(h % 100000) * 0.001f;
+            }
+            std::sort(v.begin(), v.end());
+            for (size_t i = 1; i < v.size(); i += 3)
+                acc += std::sqrt(double(v[i]) + 1.0) * std::sin(double(v[i - 1]));
+        }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (acc == 12345.678) // keep the work
+            std::printf("~");
+        best = std::min(best, ms);
+    }
+    return best;
+}
+
 bool samePlan(const FloorPlan& a, const FloorPlan& b)
 {
     if (a.floors != b.floors || a.rooms.size() != b.rooms.size() || a.doors.size() != b.doors.size() ||
@@ -172,6 +203,7 @@ int main()
     std::vector<int> propUse(size_t(interiors::kPropCount), 0);
     size_t pieceCount = 0, modelCount = 0;
     double furnishMs = 0.0;
+    const double calibBefore = calibrationMs();
     std::map<std::string, std::pair<int, int>> anchors; // room kind -> (rooms, with their main piece)
     std::map<std::string, int> furnishRules;
     std::map<std::string, float> biggest;
@@ -931,8 +963,14 @@ int main()
         check(gone == 1 && worth > 0, "taking it gives you its worth and it leaves the room", worth);
         check(staysGone == 1, "what you took stays gone after a reload", staysGone);
     }
-    check(planned == 0 || dressMs / planned < 10.0, "dressing a building takes under 10 ms", planned ? dressMs / planned : 0.0);
-    check(planned == 0 || furnishMs / planned < 25.0, "furnishing a building takes under 25 ms", planned ? furnishMs / planned : 0.0);
+    const double calibAfter = calibrationMs();
+    const double slower = std::max(1.0, 0.5 * (calibBefore + calibAfter) / kCalibrationReferenceMs);
+    std::printf("  this machine: %.1f ms for the calibration work (%.1f ms idle cloud): budgets x%.2f\n",
+                0.5 * (calibBefore + calibAfter), kCalibrationReferenceMs, slower);
+    check(planned == 0 || dressMs / planned < 10.0 * slower, "dressing a building takes under 10 ms (on an idle cloud CPU)",
+          planned ? dressMs / planned : 0.0);
+    check(planned == 0 || furnishMs / planned < 25.0 * slower, "furnishing a building takes under 25 ms (on an idle cloud CPU)",
+          planned ? furnishMs / planned : 0.0);
     check(bedroomsMax <= 6, "no flat has more than 6 bedrooms", bedroomsMax);
     check(homes > 200 && beds > homes, "blockSummary counts homes and beds", homes);
     check(jobs > 50, "blockSummary counts job posts", jobs);
