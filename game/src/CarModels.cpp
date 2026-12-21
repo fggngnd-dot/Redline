@@ -905,6 +905,51 @@ std::vector<CarDesign> makeCatalogue()
             list.push_back(d);
         }
     }
+    // ---- The roster, part 2 (vehicle V5): appended so no model id moves ----
+    { // The F-1500 built for the dunes: a factory off-road pickup. Long-travel suspension lifts it
+      // ~15 cm, 35-inch mud-terrain tyres on a track 12 cm wider each side, black fender flares
+      // over them, a steel winch bumper, rock sliders, an LED bar over the windscreen and a sport
+      // bar in the bed. Measurements from the class (about 5.9 x 2.2 x 2.0 m, ~2,600 kg, a
+      // twin-turbo V6 at ~610 Nm, ten-speed, four-wheel drive).
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.make == "Fraud" && e.model == "F-1500")
+                d = e;
+        d.model = "F-1500 Ridgeback";
+        const float lift = 0.15f;
+        d.width = 2.20f;
+        d.wheelRadius = 0.445f; d.rimRadius = 0.215f; d.tyreWidth = 0.315f; d.frontTrack = 1.86f; d.rearTrack = 1.86f;
+        d.clearance += lift; d.bumperFront += lift; d.bumperRear += lift;
+        d.beltFront += lift; d.beltRear += lift; d.noseHeight += lift; d.cowlHeight += lift;
+        d.deckHeight += lift; d.tailHeight += lift; d.roofHeight += lift;
+        d.mudTyres = true;
+        d.chromeTrim = false; // black-out trim
+        d.spokes = 6;
+        d.rimColor = {0.06f, 0.06f, 0.065f};
+        d.rimRoughness = 0.45f;
+        d.paints = {{0.08f, 0.09f, 0.10f}, {0.86f, 0.86f, 0.84f}, {0.55f, 0.36f, 0.08f}, {0.20f, 0.30f, 0.44f},
+                    {0.42f, 0.44f, 0.40f}, {0.56f, 0.07f, 0.05f}};
+        d.metallicShare = 0.35f;
+        d.physics.mass = 2620.0f;
+        d.physics.drive = DriveLayout::AllWheel;
+        d.physics.engineTorque = 700.0f;      // the twin-turbo V6's 610 Nm, through a low first gear
+        d.physics.redlineRpm = 6000.0f;
+        d.physics.shiftUpRpm = 5400.0f;
+        d.physics.finalDrive = 4.1f;
+        d.physics.centerOfMassHeight = 0.86f; // up on the lift: it rolls over sooner than the stock truck
+        d.physics.frontalArea = 3.6f;
+        d.physics.dragCoefficient = 0.50f;
+        d.physics.suspensionTravel = 0.42f;   // long-travel: droops a wheel into every hole
+        d.physics.frontSpringHz = 1.05f;
+        d.physics.rearSpringHz = 1.2f;
+        d.physics.antiRollStiffness = 16000.0f;
+        d.physics.frontGrip = 0.92f;          // big blocks squirm on tarmac
+        d.physics.rearGrip = 0.9f;
+        d.physics.brakeTorque = 3400.0f;
+        d.sound = EngineSound::V6;
+        d.cylinders = 6;
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -1561,7 +1606,7 @@ void fixWinding(MeshData& m, size_t firstIndex)
 // split by circumferential grooves, cut across by lateral grooves and fine sipes. Each pattern
 // is built here as solid blocks (top, walls) over a groove floor, with the pitch lengths varied
 // the way tyre makers sequence them (so the tread doesn't hum at one note).
-enum class TreadPattern { Street, Performance, AllTerrain, Rib };
+enum class TreadPattern { Street, Performance, AllTerrain, Rib, MudTerrain };
 
 namespace {
 struct TreadRib {
@@ -1608,6 +1653,8 @@ TreadPattern treadFor(const CarDesign& d)
         return TreadPattern::Rib;
     const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
                                 d.livery == Livery::Mail;
+    if (d.mudTyres)
+        return TreadPattern::MudTerrain;
     if (d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe)
         return TreadPattern::Performance;
     if ((d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck)
@@ -1644,6 +1691,13 @@ void addTread(redline::MeshBuilder& mb, TreadPattern pattern, float R, float x0,
                 {-0.46f, -0.06f, 0.0090f, 0.50f, -0.30f, 0.0f, 1, -0.3f},
                 {0.06f, 0.46f, 0.0090f, 0.00f, 0.30f, 0.0f, 1, 0.3f},
                 {0.58f, 1.00f, 0.0110f, 0.50f, -0.18f, 0.0f, 1, -0.1f}};
+        break;
+    case TreadPattern::MudTerrain: // big staggered lugs with voids as wide as the blocks, stepped shoulder scoops
+        pitch = 0.072f;
+        ribs = {{-1.00f, -0.52f, 0.0300f, 0.00f, 0.25f, 0.0f, 0, 0.0f},
+                {-0.40f, -0.04f, 0.0260f, 0.50f, -0.55f, 0.0f, 0, 0.0f},
+                {0.04f, 0.40f, 0.0260f, 0.00f, 0.55f, 0.0f, 0, 0.0f},
+                {0.52f, 1.00f, 0.0300f, 0.50f, -0.25f, 0.0f, 0, 0.0f}};
         break;
     case TreadPattern::Rib: // highway truck tyre: straight ribs with sipes, no lateral grooves
         pitch = 0.028f;
@@ -2018,6 +2072,7 @@ void addSidewallLettering(redline::MeshBuilder& mb, const CarDesign& d, TreadPat
     switch (pattern) {
     case TreadPattern::Performance: maker = "GRIPLOCK"; line = "SUPERSTICK MAX"; break;
     case TreadPattern::AllTerrain: maker = "MUDSLINGER"; line = "ALL TERRAIN M+S"; break;
+    case TreadPattern::MudTerrain: maker = "MUDSLINGER"; line = "BOGHOG M/T  LT  3-PLY"; break;
     case TreadPattern::Rib: maker = "HAULWELL"; line = "LONGHAUL REGIONAL"; break;
     default: break;
     }
@@ -4505,7 +4560,8 @@ CarModelData buildCarModel(const CarDesign& d)
     const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl ||
                                 d.livery == Livery::Coroner || d.livery == Livery::Mail || d.livery == Livery::IceCream ||
                                 d.livery == Livery::NewsVan;
-    out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
+    out.tyre = d.mudTyres ? "mud"
+               : d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
     // Body-on-frame trucks and SUVs: a stiffer cabin; small hatchbacks fold sooner up front.

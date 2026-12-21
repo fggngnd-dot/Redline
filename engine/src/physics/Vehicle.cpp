@@ -17,26 +17,44 @@
 
 namespace redline::physics {
 
+std::vector<glm::vec2> VehicleSettings::magicFormula(float B, float C, float D, float E, float xMax, int samples)
+{
+    std::vector<glm::vec2> out;
+    samples = std::max(samples, 4);
+    for (int i = 0; i <= samples; ++i) {
+        const float t = float(i) / float(samples);
+        const float x = xMax * std::pow(t, 1.8f); // most points over the rise and the peak
+        const float bx = B * x;
+        out.emplace_back(x, D * std::sin(C * std::atan(bx - E * (bx - std::atan(bx)))));
+    }
+    return out;
+}
+
 std::vector<glm::vec2> VehicleSettings::defaultLongitudinalGrip()
 {
-    // Peaks at a little slip (about 8%), then falls off; locked up: a little less grip (the tyres squeal).
-    return {{0.0f, 0.0f}, {0.08f, 1.15f}, {0.25f, 1.05f}, {1.0f, 0.95f}};
+    // A street tyre (fitted to the old hand-made curve): peaks near 10% slip at 1.17, a locked
+    // wheel slides at 0.96 (the tyres squeal).
+    return magicFormula(13.67f, 1.417f, 1.168f, -1.55f, 1.0f);
 }
 
 std::vector<glm::vec2> VehicleSettings::defaultLateralGrip()
 {
-    return {{0.0f, 0.0f}, {5.0f, 1.12f}, {12.0f, 1.0f}, {30.0f, 0.82f}, {90.0f, 0.75f}};
+    // Peaks near 6 degrees at 1.14, falls to 0.75 sliding sideways.
+    return magicFormula(0.1919f, 1.569f, 1.138f, -1.402f, 90.0f);
 }
 
 namespace {
-// A curve from the settings (or the default tyre); returns its highest grip.
-float setCurve(JPH::LinearCurve& curve, const std::vector<glm::vec2>& points, const std::vector<glm::vec2>& fallback)
+// A curve from the settings (or the default tyre); returns its highest grip (and where it is).
+float setCurve(JPH::LinearCurve& curve, const std::vector<glm::vec2>& points, const std::vector<glm::vec2>& fallback,
+               float* peakAt = nullptr)
 {
     const std::vector<glm::vec2>& p = points.size() >= 2 ? points : fallback;
     curve.Clear();
     float peak = 0.0f;
     for (const glm::vec2& q : p) {
         curve.AddPoint(q.x, q.y);
+        if (q.y > peak && peakAt)
+            *peakAt = q.x;
         peak = std::max(peak, q.y);
     }
     return peak;
@@ -161,8 +179,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         m_fullRadius[size_t(i)] = s.wheelRadius;
         w->mAngularDamping = 0.25f; // rolling resistance
         // Tyre grip: peaks at a little slip, then falls off as it slides.
-        m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip());
-        setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip());
+        m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip(), &m_peakLongSlip);
+        m_peakLateral = setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip(), &m_peakLatSlip);
         vc.mWheels.push_back(JPH::Ref<JPH::WheelSettings>(w.GetPtr()));
     }
     // No Jolt anti-roll bars: Jolt feeds a bar's push into the suspension constraint as a velocity
@@ -222,7 +240,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     m_controller = static_cast<JPH::WheeledVehicleController*>(m_constraint->GetController());
     // Tyre grip per axle, and a handbrake that lets the rear step out (for drifts and handbrake turns).
     m_controller->SetTireMaxImpulseCallback([this](JPH::uint wheel, float& outLong, float& outLat, float suspension,
-                                                   float longFriction, float latFriction, float longSlip, float latSlip, float) {
+                                                   float longFriction, float latFriction, float longSlip, float latSlip, float dt) {
         const bool front = wheel < 2;
         float grip = front ? m_settings.frontGrip : m_settings.rearGrip;
         float lateral = 1.0f;
@@ -269,6 +287,45 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
             break;
         }
         }
+        // Near a standstill the slips are divided by almost nothing, so they flick between 0 and
+        // huge from one step to the next and the car shivers at rest. Below ~1.5 m/s, a tyre that
+        // isn't spinning is treated as stuck to the road: its peak grip, whatever the slip says.
+        const float crawl = std::clamp(glm::length(m_state.velocity) / 1.5f, 0.0f, 1.0f);
+        if (crawl < 1.0f) {
+            latFriction = glm::mix(m_peakLateral, latFriction, crawl);
+            if (rimSpeed < 1.5f)
+                longFriction = glm::mix(m_peakLongitudinal, longFriction, crawl);
+        }
+        // Combined slip (the friction ellipse): a tyre has one budget of grip. Braking or spinning
+        // it hard leaves less to corner with, so heavy braking into a bend washes the front out and
+        // power in a slide pushes the tail wider. Measured against each curve's peak slip: inside
+        // the peaks both are free, past them cornering gets the share of the budget that the
+        // direction the contact patch slips in leaves it. (Braking and drive keep theirs: Jolt
+        // solves them first, and cutting them while the tyre slides sideways only fed back into
+        // more wheelspin.)
+        float latShare = 1.0f;
+        if (lateral >= 1.0f && crawl > 0.0f) { // (a locked wheel is handled above)
+            // (Past its peak a spinning or locked tyre's own curve already falls away; it doesn't
+            // take ever more from cornering. Anti-lock holds it at the peak anyway.)
+            const float sx = std::min(longSlip / std::max(m_peakLongSlip, 0.01f), 1.0f);
+            const float sy = std::min(glm::degrees(std::abs(latSlip)) / std::max(m_peakLatSlip, 0.5f), 1.5f);
+            const float total = std::sqrt(sx * sx + sy * sy);
+            if (total > 0.7f) {
+                const float t = glm::smoothstep(0.7f, 1.3f, total) * crawl;
+                latShare = glm::mix(1.0f, std::max(sy / total, 0.6f), t);
+            }
+        }
+        // Load sensitivity: a tyre pressed down harder grips a little less per newton (rubber
+        // doesn't scale), so the outside tyres in a bend give less than the inside ones lose and
+        // weight transfer costs grip: why a car with stiff roll understeers.
+        float load = 1.0f;
+        if (dt > 0.0f && m_settings.mass > 0.0f) {
+            const float fz = suspension / dt, fz0 = m_settings.mass * 9.81f * 0.25f;
+            if (fz > 1.0f)
+                load = std::clamp(std::pow(fz / fz0, -0.1f), 0.88f, 1.1f);
+        }
+        longTyre *= load;
+        latTyre *= latShare * load;
         // What the road is like under it (wet, snow, slush, ice).
         grip *= m_surface[wheel].grip;
         if (m_detached[wheel])
@@ -640,8 +697,8 @@ void Vehicle::retune(const VehicleSettings& in)
             w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f);
             w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque;
         }
-        m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip());
-        setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip());
+        m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip(), &m_peakLongSlip);
+        m_peakLateral = setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip(), &m_peakLatSlip);
     }
     applyDrivetrain();
     m_world.bodies().ActivateBody(m_body);
@@ -936,6 +993,21 @@ void Vehicle::drive(const DriverInput& in, float dt)
     float handbrake = in.handbrake ? 1.0f : 0.0f;
     if (handbrake > 0.0f && forward > 0.0f)
         forward *= 0.4f; // clutch in a bit while yanking the handbrake
+    // Traction control: a driven wheel spinning well past the tyre's peak slip (it turns faster than
+    // the road goes by) eases the engine off until it bites again, as every modern car's does; a
+    // burnout (throttle and brake together) keeps it off.
+    {
+        float spin = 0.0f;
+        if (forward > 0.0f && in.brake == 0.0f && std::abs(speed) > 2.0f && m_settings.tractionControl)
+            for (const JPH::Wheel* w : m_constraint->GetWheels()) {
+                const JPH::WheelWV* wv = static_cast<const JPH::WheelWV*>(w);
+                if (w->HasContact()) // (on the throttle, slip is wheelspin)
+                    spin = std::max(spin, wv->mLongitudinalSlip / std::max(m_peakLongSlip, 0.01f));
+            }
+        const float want = std::clamp(1.0f - (spin - 2.5f) * 0.25f, 0.35f, 1.0f);
+        m_tractionCut += (want - m_tractionCut) * std::min(1.0f, (want < m_tractionCut ? 12.0f : 6.0f) * dt);
+        forward *= m_tractionCut;
+    }
     // Nobody touching anything when almost stopped: hold the car (no creeping).
     if (forward == 0.0f && brake == 0.0f && std::abs(speed) < 0.5f)
         brake = 0.3f;

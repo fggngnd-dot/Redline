@@ -96,6 +96,7 @@ struct VehicleSettings {
     // the back; the nose rides on a tractor's fifth wheel (physics/Coupling.h),
     // and its air brakes follow the tractor's pedal (Vehicle::tow).
     bool trailer = false;
+    bool tractionControl = true; // eases the throttle when a driven wheel spins well past its grip peak
 
     // Tyres: grip (friction coefficient) against slip, as points of a curve.
     // Longitudinal: x = slip ratio (0 rolling .. 1 locked or spinning);
@@ -104,6 +105,10 @@ struct VehicleSettings {
     std::vector<glm::vec2> longitudinalGrip, lateralGrip;
     static std::vector<glm::vec2> defaultLongitudinalGrip();
     static std::vector<glm::vec2> defaultLateralGrip();
+    // Pacejka's Magic Formula, y = D sin(C atan(Bx - E(Bx - atan Bx))), sampled into a curve
+    // from 0 to xMax (dense near the peak, where it bends): B stiffness, C shape, D peak grip,
+    // E how it falls off past the peak.
+    static std::vector<glm::vec2> magicFormula(float B, float C, float D, float E, float xMax, int samples = 40);
 };
 
 // Crash damage that reaches the drivetrain and steering (game/src/vehicles/softbody).
@@ -312,6 +317,10 @@ private:
     std::vector<JPH::VehicleDifferentialSettings> m_baseDifferentials; // as built (one per driven axle)
     float m_baseTorque = 0.0f;
     float m_peakLongitudinal = 1.15f; // top of the longitudinal tyre curve (anti-lock brakes hold the tyre there)
+    float m_peakLongSlip = 0.1f;      // the slip ratio at that peak
+    float m_peakLateral = 1.14f;      // top of the lateral curve, and the slip angle (degrees) it's at
+    float m_peakLatSlip = 6.0f;
+    float m_tractionCut = 1.0f;       // traction control's share of the throttle it lets through
     float m_enginePower = 1.0f;
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up

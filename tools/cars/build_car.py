@@ -1918,6 +1918,151 @@ def _side_x(surf, y, z, side):
     return None if p is None else float(p[0])
 
 
+L_STEEL = look(PLAIN, (0.032, 0.032, 0.034))           # textured black powder coat
+L_SHACKLE = look(PAINT, (0.62, 0.04, 0.03))            # red D-rings
+L_WINCH_ROPE = look(PLAIN, (0.22, 0.2, 0.17))          # synthetic rope on the drum
+
+
+def add_offroad(part, surf, design, style):
+    """An off-roader's kit (style "offroad"): black fender flares over the arches, a steel winch
+    bumper with red shackles, a rear steel bumper, rock sliders under the doors, an LED light bar
+    over the windscreen, a sport bar in the bed."""
+    kit = style.get("offroad")
+    if not kit:
+        return
+    d = design.d
+    W = design.W
+    L = design.L
+    # --- Fender flares: a wide black lip following each arch, standing out from the body.
+    flare = kit.get("flares", 0.0)
+    if flare > 0.0:
+        R = d["archRadius"]
+        for az in (d["frontAxleZ"], d["rearAxleZ"]):
+            for side in (1.0, -1.0):
+                n = 22
+                for k in range(n):
+                    a0, a1 = math.pi * (0.02 + 0.96 * k / n), math.pi * (0.02 + 0.96 * (k + 1) / n)
+                    am = 0.5 * (a0 + a1)
+                    rad = np.array([0.0, math.sin(am), math.cos(am)])
+                    tan = np.array([0.0, math.cos(am), -math.sin(am)])
+                    c = np.array([0.0, d["wheelRadius"], az]) + rad * (R + 0.045)
+                    x = _side_x(surf, c[1], c[2], side)
+                    if x is None:
+                        x = side * W
+                    seg = R * (a1 - a0) * 0.5 + 0.004
+                    B = np.column_stack([np.array([1.0, 0.0, 0.0]), rad, tan])
+                    # the lip: out past the body, rounded over by a second thinner step
+                    flat_box(part, (x + side * (flare * 0.5 - 0.01), c[1], c[2]), B, (flare * 0.5 + 0.01, 0.05, seg), L_CLAD)
+                    flat_box(part, (x + side * (flare - 0.005), c[1] - rad[1] * 0.06, c[2] - rad[2] * 0.06), B,
+                             (0.008, 0.02, seg), L_CLAD)
+                    # bolts along the flare every few segments
+                    if k % 4 == 2:
+                        bp = np.array([x + side * (flare + 0.005), c[1] + rad[1] * 0.02, c[2] + rad[2] * 0.02])
+                        superquadric(part, bp, (0.006, 0.006, 0.006), look(METAL, (0.3, 0.3, 0.32), 0.4), e1=0.6, e2=0.6, nu=6, nv=4)
+    # --- Front winch bumper.
+    if kit.get("winchBumper"):
+        zf = L * 0.5 + 0.02
+        y0, y1 = d["bumperFront"] - 0.2, d["bumperFront"] + 0.08
+        hw = W * 0.96
+        X = np.array([1.0, 0.0, 0.0]); Y = np.array([0.0, 1.0, 0.0]); Z = np.array([0.0, 0.0, 1.0])
+        B = np.column_stack([X, Y, Z])
+        flat_box(part, (0.0, 0.5 * (y0 + y1), zf), B, (hw, 0.5 * (y1 - y0), 0.09), L_STEEL)
+        # plate bumper faces: a top plate raked back, a skid plate tucked up under the nose (approach angle)
+        for (yy, ang, depth) in ((y1, 0.35, 0.11), (y0, -0.62, 0.16)):
+            Yt = np.array([0.0, math.cos(ang), -math.sin(ang)])
+            Zt = np.array([0.0, math.sin(ang), math.cos(ang)])
+            Bt = np.column_stack([X, Yt, Zt])
+            off = depth * 0.5 * (1 if ang > 0 else -1)
+            flat_box(part, (0.0, yy + off * 0.4, zf - 0.03 + (0.0 if ang > 0 else -0.04)), Bt, (hw - 0.06, 0.006, depth), L_STEEL)
+        # a centre hoop over the winch: two uprights and a bent tube, welded to the top plate
+        hoop_y = y1 + 0.27
+        hp = [np.array([-0.34, y1, zf + 0.02]), np.array([-0.32, hoop_y - 0.05, zf + 0.0]),
+              np.array([-0.26, hoop_y, zf - 0.02]), np.array([0.26, hoop_y, zf - 0.02]),
+              np.array([0.32, hoop_y - 0.05, zf + 0.0]), np.array([0.34, y1, zf + 0.02])]
+        tube(part, hp, 0.022, L_STEEL, sides=12)
+        # angled wings swept back at the ends
+        for side in (1.0, -1.0):
+            wing = norm(np.array([side * 0.55, 0.0, -1.0]))
+            Bw = np.column_stack([np.cross(Y, wing) * side, Y, wing])
+            flat_box(part, (side * (hw + 0.04), 0.5 * (y0 + y1) + 0.05, zf - 0.12), Bw, (0.05, 0.5 * (y1 - y0) - 0.06, 0.14), L_STEEL)
+            # D-ring shackles on tabs
+            tab = np.array([side * 0.42, y1 - 0.06, zf + 0.1])
+            flat_box(part, tab, B, (0.012, 0.045, 0.03), L_STEEL)
+            pts = [tab + np.array([0.0, 0.05 * math.cos(t), 0.04 + 0.045 * math.sin(t)]) for t in np.linspace(-math.pi * 0.5, math.pi * 1.5, 13)]
+            tube(part, pts, 0.011, L_SHACKLE, sides=8, caps=False)
+            # skid lights: small round LED pods in the bumper face
+            lp = np.array([side * 0.62, 0.5 * (y0 + y1), zf + 0.092])
+            tube(part, [lp, lp + Z * 0.025], 0.045, L_STEEL, sides=16)
+            tube(part, [lp + Z * 0.024, lp + Z * 0.028], 0.038, lamp_look(0), sides=16)
+        # the winch: a drum across the recess in the middle, the fairlead plate and the hook
+        cy = 0.5 * (y0 + y1)
+        flat_box(part, (0.0, cy, zf + 0.02), B, (0.27, 0.085, 0.085), look(PLAIN, (0.01, 0.01, 0.011)))  # recess
+        tube(part, [np.array([-0.24, cy, zf + 0.03]), np.array([0.24, cy, zf + 0.03])], 0.06, L_STEEL, sides=18)
+        tube(part, [np.array([-0.15, cy, zf + 0.03]), np.array([0.15, cy, zf + 0.03])], 0.066, L_WINCH_ROPE, sides=18)
+        flat_box(part, (0.0, cy, zf + 0.1), B, (0.13, 0.05, 0.008), look(METAL, (0.62, 0.63, 0.65), 0.3))  # hawse fairlead
+        hook = [np.array([0.0, cy + 0.03 * math.cos(t), zf + 0.13 + 0.03 * math.sin(t)]) for t in np.linspace(0.3, 5.5, 10)]
+        tube(part, hook, 0.008, L_SHACKLE, sides=8)
+    # --- Rear steel bumper.
+    if kit.get("rearBumper"):
+        zr = -L * 0.5 - 0.02
+        y = d["bumperRear"] - 0.06
+        B = np.eye(3)
+        flat_box(part, (0.0, y, zr), B, (W * 0.95, 0.09, 0.07), L_STEEL)
+        flat_box(part, (0.0, y + 0.095, zr + 0.01), B, (W * 0.9, 0.006, 0.06), look(PLAIN, (0.02, 0.02, 0.022)))  # step pad
+        flat_box(part, (0.0, y - 0.04, zr - 0.09), B, (0.05, 0.05, 0.05), L_STEEL)  # hitch receiver
+        for side in (1.0, -1.0):
+            tab = np.array([side * 0.55, y - 0.05, zr - 0.08])
+            pts = [tab + np.array([0.0, 0.045 * math.cos(t), -0.04 * math.sin(t)]) for t in np.linspace(-math.pi * 0.5, math.pi * 1.5, 13)]
+            tube(part, pts, 0.01, L_SHACKLE, sides=8, caps=False)
+    # --- Rock sliders: a steel tube under each door on three legs.
+    if kit.get("rockSliders"):
+        z0 = d["frontAxleZ"] - d["archRadius"] - 0.08
+        z1 = d["rearAxleZ"] + d["archRadius"] + 0.08
+        y = d["clearance"] + 0.05
+        for side in (1.0, -1.0):
+            x = _side_x(surf, d["clearance"] + 0.14, 0.5 * (z0 + z1), side)
+            x = (x if x is not None else side * W) + side * 0.05
+            tube(part, [np.array([x, y, z0]), np.array([x, y, z1])], 0.035, L_STEEL, sides=12)
+            tube(part, [np.array([x - side * 0.03, y + 0.045, z0]), np.array([x - side * 0.03, y + 0.045, z1])], 0.02, L_STEEL, sides=10)
+            for z in np.linspace(z0 + 0.15, z1 - 0.15, 3):
+                tube(part, [np.array([x, y, z]), np.array([x - side * 0.2, y + 0.06, z])], 0.022, L_STEEL, sides=8)
+    # --- LED light bar over the windscreen: a housing on two brackets, a row of cells behind a lens.
+    if kit.get("lightBar"):
+        z = d["roofFrontZ"] - 0.06
+        sec = design.at(z)
+        y = sec[3] + 0.07
+        span = min(sec[5] * 0.95, 0.7)
+        B = np.eye(3)
+        flat_box(part, (0.0, y, z), B, (span, 0.045, 0.05), L_STEEL)
+        flat_box(part, (0.0, y, z + 0.051), B, (span - 0.01, 0.034, 0.002), L_LENS)
+        n = 20
+        for k in range(n):
+            xc = -span + 0.02 + (2 * span - 0.04) * (k + 0.5) / n
+            superquadric(part, (xc, y, z + 0.044), (0.024, 0.026, 0.005), L_REFLECTOR, e1=0.5, e2=0.5, nu=8, nv=4)
+            superquadric(part, (xc, y, z + 0.048), (0.009, 0.009, 0.003), lamp_look(0), e1=0.6, e2=0.6, nu=8, nv=4)
+        for side in (1.0, -1.0):
+            p0 = np.array([side * (span - 0.08), y - 0.04, z])
+            p1 = np.array([side * (span - 0.06), sec[3] + 0.005, z - 0.12])
+            tube(part, [p0, p1], 0.012, L_STEEL, sides=8)
+    # --- Sport bar in the bed: a hoop just behind the cab with two braces.
+    if kit.get("sportBar") and d["bed"]:
+        zb = d["backlightZ"] - 0.25
+        sec = design.at(zb)
+        y0 = sec[2] - 0.02
+        y1 = y0 + 0.42
+        hw = W * 0.78
+        hoop = [np.array([-hw, y0, zb]), np.array([-hw, y1 - 0.08, zb]), np.array([-hw + 0.08, y1, zb]),
+                np.array([hw - 0.08, y1, zb]), np.array([hw, y1 - 0.08, zb]), np.array([hw, y0, zb])]
+        tube(part, hoop, 0.035, L_STEEL, sides=14)
+        for side in (1.0, -1.0):
+            tube(part, [np.array([side * hw, y1 - 0.1, zb]), np.array([side * hw, y0, zb - 0.55])], 0.028, L_STEEL, sides=12)
+        # two round lamps on top of the hoop, aimed forward
+        for side in (1.0, -1.0):
+            lp = np.array([side * 0.35, y1 + 0.07, zb])
+            tube(part, [lp - np.array([0, 0, 0.04]), lp + np.array([0, 0, 0.03])], 0.06, L_STEEL, sides=16)
+            tube(part, [lp + np.array([0, 0, 0.029]), lp + np.array([0, 0, 0.034])], 0.052, lamp_look(0), sides=16)
+
+
 def add_aero(part, surf, design, style):
     """A supercar's aero (style "aero"): a carbon splitter with end plates and canards, intakes
     ahead of the rear wheels with slats, engine-cover louvres, a diffuser with strakes, a wing on
@@ -2749,6 +2894,7 @@ def build(design_path, out_root, samples, style_path=None):
     add_exhaust(details, design)
     add_extras(details, surf, design, style)
     add_aero(details, surf, design, style)
+    add_offroad(details, surf, design, style)
     cabin_shell = Body(design, style, LOD1["step"], LOD1["counts"], fine=False)
     cabin = Part("cabin")
     add_cabin(cabin, design, style, cabin_shell, True)
