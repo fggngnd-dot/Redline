@@ -147,6 +147,10 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+# Volumetric clouds C1: the noise, the density, light through cloud, the
+# game's weather map and the gameplay questions (in cloud, sight, visibility).
+add_executable(RedlineCloudChecks CloudChecks.cpp)
+target_link_libraries(RedlineCloudChecks PRIVATE RedlineGame)
 add_executable(RedlineWinterChecks WinterChecks.cpp)
 target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 # Winter S5: ice on the lake, the harbours and the river (growth, loads,
