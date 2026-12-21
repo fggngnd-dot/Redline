@@ -214,3 +214,4 @@ props/back-door-night.jpg | 5d317dc25b17534d0dda0098de4bfae4b3c3c93b3c3c89946cd5
 props/corner-store.jpg | b62bf51656b4f36861fbe9105b415f1740e2385f6a4b1eb271ae3a60fb63f636 | Redline engine screenshot (software GL), added 2026-12-21
 props/yard-fences.jpg | eb5b94aafc8ea8d6fe710246e2e83ea6304daa4a384aed79684378d939566cfa | Redline engine screenshot (software GL), added 2026-12-21
 props/chain-link-yard.jpg | 83ed05008faf7d7f153996179b6c56a4b85bb76a13d565c37328083a7dc21e1a | Redline engine screenshot (software GL), added 2026-12-21
+props/loading-bay.jpg | ce76e2a83fc6e5da09f49aa1937e3d19601b1c0ac4dca9072f321304474c5054 | Redline engine screenshot (software GL), added 2026-12-21

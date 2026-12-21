@@ -22,6 +22,7 @@
 #include "props/BackLots.h"
 #include "props/Shopfronts.h"
 #include "props/Fences.h"
+#include "props/LoadingBays.h"
 #include "StreetProps.h"
 #include "city/Zones.h"
 #include "Population.h"
@@ -887,6 +888,111 @@ int main()
         check(kinds[int(KitProp::IceChest)] > 200 && kinds[int(KitProp::VendingSoda)] > 200 && kinds[int(KitProp::CafeSet)] > 100 &&
                   kinds[int(KitProp::Planter)] > 100 && kinds[int(KitProp::DonationBin)] > 5,
               "ice chests and drink machines at corner stores, diner tables, boutique planters", kinds[int(KitProp::IceChest)]);
+    }
+
+    // ---- Loading bays (prop kit PK7) ----------------------------------------------------
+    std::printf("Loading bays:\n");
+    {
+        using namespace sandbox::props;
+        int total = 0, bays = 0, dressed = 0, onGround = 0, inBlock = 0, outside = 0, bayClear = 0, clear = 0, clearOfStreet = 0,
+            stable = 0, blocks = 0;
+        int kinds[int(KitProp::Count)] = {};
+        const float kerb = w.settings().kerbHeight;
+        const int n = w.blocksPerSide();
+        const auto box = [](const PlacedProp& q, glm::vec2& lo, glm::vec2& hi) {
+            const glm::vec3 s = kitPropInfo(q.id).size;
+            const float c = std::abs(std::cos(q.yaw)), sn = std::abs(std::sin(q.yaw));
+            const glm::vec2 h{0.5f * (s.x * c + s.z * sn), 0.5f * (s.x * sn + s.z * c)};
+            lo = glm::vec2(q.position.x, q.position.z) - h, hi = glm::vec2(q.position.x, q.position.z) + h;
+        };
+        const auto overlap = [](glm::vec2 a0, glm::vec2 a1, glm::vec2 b0, glm::vec2 b1) {
+            return a0.x < b1.x - 0.02f && b0.x < a1.x - 0.02f && a0.y < b1.y - 0.02f && b0.y < a1.y - 0.02f;
+        };
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                const BlockPlan& b = w.planBlock(bx, bz);
+                if (b.kind != BlockKind::Urban || b.lots.empty())
+                    continue;
+                std::vector<PlacedProp> placed, again, others;
+                loadingBayPropsForBlock(w, bx, bz, placed);
+                loadingBayPropsForBlock(w, bx, bz, again);
+                std::vector<sandbox::GarageOpening> openings;
+                for (const Lot& lot : b.lots) {
+                    sandbox::GarageOpening g;
+                    if (sandbox::garageOpeningFor(b, lot, g) && g.loading)
+                        openings.push_back(g);
+                }
+                if (openings.empty())
+                    continue;
+                ++blocks;
+                bays += int(openings.size());
+                stable += placed.size() == again.size() && (placed.empty() || placed.back().position == again.back().position) ? 1 : 0;
+                backLotPropsForBlock(w, bx, bz, others);
+                shopfrontPropsForBlock(w, bx, bz, others);
+                std::vector<sandbox::StreetProp> street;
+                sandbox::streetPropsForBlock(w, bx, bz, street);
+                for (const sandbox::GarageOpening& g : openings) {
+                    bool any = false;
+                    for (const PlacedProp& p : placed)
+                        any = any || glm::length(glm::vec2(p.position.x, p.position.z) - g.centre()) < 10.0f;
+                    dressed += any ? 1 : 0;
+                }
+                for (size_t i = 0; i < placed.size(); ++i) {
+                    const PlacedProp& p = placed[i];
+                    ++total;
+                    ++kinds[int(p.id)];
+                    if (std::getenv("REDLINE_BAY_EXAMPLES") && kinds[int(p.id)] <= 3)
+                        std::printf("    %s at %.1f %.1f yaw %.2f\n", kitPropInfo(p.id).name, p.position.x, p.position.z, p.yaw);
+                    onGround += std::abs(p.position.y - kerb) < 0.01f ? 1 : 0;
+                    glm::vec2 lo, hi, lo2, hi2;
+                    box(p, lo, hi);
+                    inBlock += lo.x > b.x0 && hi.x < b.x1 && lo.y > b.z0 && hi.y < b.z1 ? 1 : 0;
+                    bool out = true;
+                    for (const Lot& lot : b.lots)
+                        if (lot.place == sandbox::PlaceId::None && !lot.utility && !sandbox::lotRemoved(lot.seed) && !sandbox::isYardLot(b, lot) &&
+                            !lot.house && overlap(lo, hi, {lot.x0, lot.z0}, {lot.x1, lot.z1}))
+                            out = false;
+                    outside += out ? 1 : 0;
+                    // The bay and a truck's width out from it stay clear.
+                    bool open = true;
+                    for (const sandbox::GarageOpening& g : openings) {
+                        const glm::vec2 a = g.origin + g.t * (g.along - g.width * 0.5f - 0.3f), c = g.origin + g.t * (g.along + g.width * 0.5f + 0.3f) + g.n * 4.0f;
+                        if (overlap(lo, hi, glm::min(a, c), glm::max(a, c)))
+                            open = false;
+                    }
+                    bayClear += open ? 1 : 0;
+                    bool ok = true;
+                    for (size_t j = 0; j < placed.size(); ++j)
+                        if (j != i && (box(placed[j], lo2, hi2), overlap(lo, hi, lo2, hi2)))
+                            ok = false;
+                    for (const PlacedProp& o : others)
+                        if ((box(o, lo2, hi2), overlap(lo, hi, lo2, hi2)))
+                            ok = false;
+                    clear += ok ? 1 : 0;
+                    bool okStreet = true;
+                    for (const sandbox::StreetProp& sp : street) {
+                        glm::vec3 a, c;
+                        if (sp.kind == sandbox::StreetPropKind::TrashBags)
+                            a = sp.position - glm::vec3(0.6f), c = sp.position + glm::vec3(0.6f);
+                        else if (sp.kind == sandbox::StreetPropKind::Manhole || !sandbox::streetPropCollider(sp, a, c))
+                            continue;
+                        if (overlap(lo, hi, {a.x, a.z}, {c.x, c.z}))
+                            okStreet = false;
+                    }
+                    clearOfStreet += okStreet ? 1 : 0;
+                }
+            }
+        for (int k = int(KitProp::PalletJack); k < int(KitProp::Count); ++k)
+            std::printf("    %-15s %d\n", kitPropInfo(KitProp(k)).name, kinds[k]);
+        std::printf("    %d props outside %d of %d loading bays, in %d blocks\n", total, dressed, bays, blocks);
+        check(bays > 100 && dressed * 10 > bays * 7, "most loading bays have something outside", double(dressed) / std::max(bays, 1));
+        check(onGround == total, "every one stands on the sidewalk", total - onGround);
+        check(inBlock == total, "every one stays off the road", total - inBlock);
+        check(outside == total, "none stand inside a building", total - outside);
+        check(bayClear == total, "the bay and the truck's way in stay clear", total - bayClear);
+        check(clear == total, "none stand in each other, the bins or the shop fronts", total - clear);
+        check(clearOfStreet == total, "none stand in the street furniture or the bags out for collection", total - clearOfStreet);
+        check(stable == blocks, "every bay is the same every time", blocks - stable);
     }
 
     // ---- Yard fences (prop kit PK5) --------------------------------------------------

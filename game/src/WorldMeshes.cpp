@@ -28,6 +28,7 @@
 #include "props/BackLots.h"
 #include "props/Shopfronts.h"
 #include "props/Fences.h"
+#include "props/LoadingBays.h"
 
 #include <algorithm>
 #include <array>
@@ -1326,6 +1327,13 @@ void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint
     mb.texture = -1;
 }
 
+// Where along its wall a garage door or loading bay goes (the first roll of its rng).
+float garageCentre(Random& rng, float length, bool loading)
+{
+    const float w = loading ? 4.2f : 3.2f;
+    return std::clamp(length * rng.range(0.3f, 0.7f), w * 0.5f + 0.8f, length - w * 0.5f - 0.8f);
+}
+
 // A garage door or loading bay in a ground floor (the BackGarage access
 // tier): wall round a tall opening, a roll-up door set back in it, a steel
 // header and a pair of bollards.
@@ -1334,7 +1342,7 @@ void garageFront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, 
     const Surfaces& sf = surfaces();
     Random rng(seed);
     const float w = loading ? 4.2f : 3.2f, h = loading ? 3.7f : 2.9f, depth = 0.35f;
-    const float c = std::clamp(s.length * rng.range(0.3f, 0.7f), w * 0.5f + 0.8f, s.length - w * 0.5f - 0.8f);
+    const float c = garageCentre(rng, s.length, loading);
     const float a = c - w * 0.5f, b = c + w * 0.5f;
     const float top = v0 + kGroundH;
     mb.texture = f.wall;
@@ -1593,6 +1601,49 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     if (!far && !g_midDetail)
         buildings::neonStructures(mb, b, k, [](uint64_t seed) { return lotRemoved(seed); });
 }
+
+} // namespace
+
+bool garageOpeningFor(const BlockPlan& block, const Lot& lot, GarageOpening& out)
+{
+    // The same choices building() makes, without building anything.
+    if (lot.house || lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || isYardLot(block, lot) ||
+        lot.shop != ShopKind::None)
+        return false;
+    const Massing m = massingFor(lot, 0.0f, block.density);
+    if (m.glass || m.tiers.empty())
+        return false;
+    const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
+    if (info.access != buildings::Access::BackGarage)
+        return false;
+    const float sw = 4.5f;
+    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f, lot.z1 > block.z1 - sw - 0.5f, lot.x0 < block.x0 + sw + 0.5f,
+                            lot.x1 > block.x1 - sw - 0.5f};
+    int firstStreet = -1;
+    for (int i = 0; i < 4 && firstStreet < 0; ++i)
+        if (street[i]) firstStreet = i;
+    const bool loading = info.use == buildings::Use::Warehouse || info.use == buildings::Use::Loft;
+    const int side = loading ? firstStreet : info.sideStreet;
+    if (side < 0 || side > 3)
+        return false;
+    const Massing::Tier& t = m.tiers[0];
+    const Side s = sidesOf(t.min, t.max, 0.0f)[size_t(side)];
+    if (s.length <= 7.5f)
+        return false;
+    Random rng(hashOf(lot.seed, 95, side));
+    const float c = garageCentre(rng, s.length, loading);
+    out.side = side;
+    out.loading = loading;
+    out.width = loading ? 4.2f : 3.2f;
+    out.wallLength = s.length;
+    out.along = c;
+    out.origin = {s.origin.x, s.origin.z};
+    out.t = {s.t.x, s.t.z};
+    out.n = {s.n.x, s.n.z};
+    return true;
+}
+
+namespace {
 
 void windowPanesImpl(const BlockPlan& b, const Lot& lot, float baseY, std::vector<WindowPane>& out)
 {
@@ -1983,6 +2034,7 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
             for (int dx = 0; dx < per; ++dx) {
                 props::backLotPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
                 props::shopfrontPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
+                props::loadingBayPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, roof);
             }
         for (const props::PlacedProp& p : roof) {
             glm::vec3 lo, hi;

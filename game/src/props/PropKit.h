@@ -58,6 +58,15 @@ enum class KitProp : uint16_t {
     CafeSet,       // bistro table and two chairs
     Planter,       // concrete planter, boxwood and ivy
     DonationBin,   // clothing and shoes
+    // Loading bays and works yards (kit "industry", PK7).
+    PalletJack,    // hand pallet truck, parked
+    IbcTote,       // 1,000-litre tote in its cage
+    CableReel,     // empty cable drum on its rim
+    PropaneRack,   // forklift cylinder cage
+    PalletLoad,    // cartons, stretch-wrapped on a pallet
+    PalletStack,   // empty pallets, stacked
+    Stillage,      // wire-mesh pallet cage
+    SpillPallet,   // two drums on a sump
     Count
 };
 

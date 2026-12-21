@@ -51,6 +51,14 @@ const KitPropInfo kInfo[] = {
     {"cafe_set", "street", 90.0f, 30.0f, {1.55f, 0.92f, 0.7f}, false},
     {"planter", "street", 110.0f, 35.0f, {1.28f, 1.05f, 0.7f}, true},
     {"donation_bin", "street", 130.0f, 40.0f, {1.26f, 1.95f, 1.36f}, true},
+    {"pallet_jack", "industry", 80.0f, 25.0f, {0.56f, 1.36f, 1.48f}, false},
+    {"ibc_tote", "industry", 120.0f, 35.0f, {1.2f, 1.16f, 1.0f}, true},
+    {"cable_reel", "industry", 110.0f, 35.0f, {0.8f, 1.2f, 1.2f}, true},
+    {"propane_rack", "industry", 110.0f, 35.0f, {1.04f, 1.47f, 0.68f}, true},
+    {"pallet_load", "industry", 120.0f, 35.0f, {1.22f, 1.34f, 1.02f}, true},
+    {"pallet_stack", "industry", 110.0f, 35.0f, {1.3f, 1.26f, 1.1f}, true},
+    {"stillage", "industry", 100.0f, 30.0f, {1.24f, 1.03f, 1.04f}, true},
+    {"spill_pallet", "industry", 110.0f, 35.0f, {1.3f, 1.22f, 0.68f}, true},
 };
 
 // Lenses and lights, from the models (glTF axes: x along the wall, y up, z out of it).
@@ -115,6 +123,14 @@ glm::vec3 standInColour(KitProp id)
     case KitProp::CafeSet: return {0.25f, 0.2f, 0.15f};
     case KitProp::Planter: return {0.3f, 0.36f, 0.25f};
     case KitProp::DonationBin: return {0.1f, 0.3f, 0.15f};
+    case KitProp::PalletJack: return {0.55f, 0.08f, 0.05f};
+    case KitProp::IbcTote:
+    case KitProp::PalletLoad: return {0.75f, 0.75f, 0.72f};
+    case KitProp::CableReel:
+    case KitProp::PalletStack: return {0.42f, 0.33f, 0.22f};
+    case KitProp::PropaneRack:
+    case KitProp::Stillage: return {0.45f, 0.46f, 0.45f};
+    case KitProp::SpillPallet: return {0.8f, 0.62f, 0.05f};
     default: return {0.45f, 0.45f, 0.45f};
     }
 }

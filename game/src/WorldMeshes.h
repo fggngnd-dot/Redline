@@ -79,6 +79,18 @@ struct HouseShape {
 };
 HouseShape houseShape(const Lot& lot);
 
+// A building's garage door or loading bay, where it has one (the BackGarage
+// access tier): on the wall `side` (0 -Z, 1 +Z, 2 -X, 3 +X), `width` wide,
+// centred `along` metres from `origin` in direction `t`; `n` points out.
+struct GarageOpening {
+    int side = 0;
+    bool loading = false; // a warehouse or loft loading bay (4.2 m), else a garage door (3.2 m)
+    float width = 0.0f, wallLength = 0.0f, along = 0.0f;
+    glm::vec2 origin{0.0f}, t{1.0f, 0.0f}, n{0.0f, 1.0f};
+    glm::vec2 centre() const { return origin + t * along; }
+};
+bool garageOpeningFor(const BlockPlan& block, const Lot& lot, GarageOpening& out);
+
 // Boxes that are solid all through, inside the block's buildings, for
 // occlusion culling (heights above street level, kerb included). Smaller
 // than the walls (set back behind glass lobbies), so they never hide

@@ -126,6 +126,8 @@ add_library(RedlineGame STATIC
     src/props/BackLots.cpp
     src/props/Shopfronts.cpp
     src/props/Fences.cpp
+    src/props/LoadingBays.cpp
+    src/props/LoadingBays.h
     src/props/Fences.h
     src/props/BackLots.h
     src/props/Shopfronts.h
