@@ -1046,7 +1046,7 @@ PUMP_GREY = look(METAL, (0.42, 0.43, 0.45), 0.5)       # cast aluminium pump and
 SHADOW = look(PLAIN, (0.015, 0.015, 0.017))
 
 
-def jet_deck(b, accent):
+def jet_deck(b, accent, well_t=(0.06, 0.12, 0.50, 0.58), spine=0.50, crown=0.22, hood_t=0.52):
     """A sit-down jet ski's top deck, lofted station by station over the hull: the swim platform at
     the stern, the foot wells either side of the seat's spine, the hood rising to the bars and
     running down to the bow. Returns the deck height function y(x, t) for placing things on it."""
@@ -1058,7 +1058,7 @@ def jet_deck(b, accent):
 
     def hood(t):
         # the hood's crown above the sheer: up to the handlebar pod, then down to the bow
-        return 0.22 * smoothstep(0.50, 0.62, t) * (1.0 - smoothstep(0.64, 1.0, t)) ** 0.8 + 0.03 * smoothstep(0.85, 1.0, t)
+        return crown * smoothstep(hood_t - 0.02, hood_t + 0.10, t) * (1.0 - smoothstep(hood_t + 0.12, 1.0, t)) ** 0.8 + 0.03 * smoothstep(0.85, 1.0, t)
 
     def y_of(u, t):
         """u: -1..1 across the deck (fraction of the sheer half width)."""
@@ -1066,8 +1066,8 @@ def jet_deck(b, accent):
         S = max(s["sheer"], 1e-3)
         a = abs(u)
         y_rim = rim(t) + 0.025
-        well = smoothstep(0.06, 0.12, t) * (1.0 - smoothstep(0.50, 0.58, t))
-        spine_w = 0.50 + 0.06 * smoothstep(0.3, 0.55, t)
+        well = smoothstep(well_t[0], well_t[1], t) * (1.0 - smoothstep(well_t[2], well_t[3], t))
+        spine_w = (spine + 0.06 * smoothstep(0.3, 0.55, t)) if spine > 0 else -1.0
         x = a * S
         # the foot well: a floor between the seat's spine and the gunwale, radiused walls both sides
         spine_top = 0.80 + 0.04 * smoothstep(0.3, 0.55, t)
@@ -1076,7 +1076,7 @@ def jet_deck(b, accent):
         y_well = spine_top * (1.0 - t_in) + (floor * (1.0 - t_out) + y_rim * t_out) * t_in
         y_flat = y_rim + 0.01 * (1.0 - a * a)
         y_hood = y_rim + hood(t) * (1.0 - a ** 2.2) ** 0.55
-        k = smoothstep(0.52, 0.6, t)
+        k = smoothstep(hood_t, hood_t + 0.08, t)
         return float(y_flat * (1 - well) + y_well * well) * (1 - k) + float(y_hood) * k
 
     rows_t = np.concatenate([np.linspace(0.0, 0.08, 6), np.linspace(0.085, 0.6, 70), np.linspace(0.605, 0.995, 46)])
@@ -1095,13 +1095,13 @@ def jet_deck(b, accent):
         for j in range(len(us) - 1):
             u = 0.5 * (us[j] + us[j + 1])
             y = 0.25 * (pos[i, j, 1] + pos[i + 1, j, 1] + pos[i, j + 1, 1] + pos[i + 1, j + 1, 1])
-            in_well = 0.085 < t < 0.57 and y < d["deckY"] + 0.03
+            in_well = well_t[0] + 0.025 < t < well_t[3] - 0.01 and y < d["deckY"] + 0.03
             on_platform = t < 0.075 and abs(u) < 0.86
             if in_well or on_platform:
                 # EVA mat with grooves every 6 cm
                 zz = 0.5 * (pos[i, j, 2] + pos[i + 1, j, 2])
                 row.append(MAT_GROOVE if (int(zz / 0.06) % 3 == 0) else MAT_BLACK)
-            elif 0.6 < t < 0.9 and 0.45 < abs(u) < 0.62:
+            elif hood_t + 0.08 < t < 0.9 and 0.45 < abs(u) < 0.62:
                 row.append(accent)  # the hood's side graphics
             else:
                 row.append(b.gel)
@@ -1136,12 +1136,13 @@ def jet_seat(b, y_of, z0, z1, tiers):
     tube(b.hull, [(-w - 0.01, top - 0.05, cz), (-w * 0.6, top + 0.012, cz), (w * 0.6, top + 0.012, cz), (w + 0.01, top - 0.05, cz)], 0.012, SEAT_BLACK, 8)
 
 
-def jet_bars(b, y_of, z, top_y):
+def jet_bars(b, y_of, z, top_y, column=True):
     """The handlebar pod, bars, grips, throttle and brake levers, mirrors, the display and the key."""
     t = b.L.t_at(z)
     base = y_of(0.0, t)
     # the steering column's shroud and the pod on top
-    superquadric(b.hull, (0.0, (base + top_y) * 0.5, z - 0.02), (0.12, (top_y - base) * 0.5, 0.1), TRIM_GREY, e1=0.5, e2=0.5, nu=20, nv=8)
+    if column:
+        superquadric(b.hull, (0.0, (base + top_y) * 0.5, z - 0.02), (0.12, (top_y - base) * 0.5, 0.1), TRIM_GREY, e1=0.5, e2=0.5, nu=20, nv=8)
     superquadric(b.hull, (0.0, top_y + 0.01, z), (0.17, 0.05, 0.09), b.gel, e1=0.4, e2=0.4, nu=24, nv=8)
     # the display: a lit screen angled to the rider, with a visor
     panel(b.hull, (0.0, top_y + 0.05, z + 0.03), (1, 0, 0), norm((0, 0.4, 1.0)), norm((0, 1.0, -0.4)), 0.085, 0.035, SCREEN_ON, 0.0)
@@ -1249,7 +1250,7 @@ def jet_nozzle(b, scale=1.0):
     add_grid(e, pts, -nrm, [[TRIM_GREY] * 8 for _ in range(6)], flip=True)
 
 
-def jet_lines(b):
+def jet_lines(b, hood_t=0.52):
     """A jet ski's plan and sections are finer than the game's box-sectioned hull numbers: the bow
     comes to a point from midships, the chines tuck in under a flared upper deck and the nose rises.
     The changes stay inside the game's hull, so buoyancy and the deck still match the model."""
@@ -1262,7 +1263,7 @@ def jet_lines(b):
         chine_n = min(chine, sheer_n * 0.74)
         # low gunwales either side of the foot wells, rising into the hood forward
         low = b.d["deckY"] + 0.15
-        up = smoothstep(0.46, 0.64, t)
+        up = smoothstep(hood_t - 0.06, hood_t + 0.12, t)
         sheerY_n = low * (1.0 - up) + (sheerY + 0.06 * smoothstep(0.55, 1.0, t)) * up
         if t < 0.08:
             sheerY_n = low + 0.02
@@ -1281,7 +1282,58 @@ def wave_weasel(b):
     jet_nozzle(b)
 
 
-BOATS = {"big-shoulders-25": big_shoulders, "wave-weasel": wave_weasel}
+def waverunaround_3(b):
+    """WaveRunaround 3 (Yamahaha): the touring ski. A longer hood with a glovebox, a deeper saddle with a
+    backrest for the driver, a fold-down boarding step, and a rear rack rail round the swim platform."""
+    jet_lines(b)
+    b.add_skin()
+    y_of = jet_deck(b, b.stripe, well_t=(0.06, 0.12, 0.49, 0.57), crown=0.26, hood_t=0.51)
+    jet_seat(b, y_of, -1.1, 0.12, [(-0.34, 0.12, 0.99, 0.235), (-1.06, -0.32, 1.03, 0.245)])
+    # the driver's flip-up backrest between the tiers
+    superquadric(b.hull, (0.0, 1.10, -0.37), (0.2, 0.08, 0.05), SEAT_BLACK, e1=0.4, e2=0.4, nu=20, nv=8)
+    jet_bars(b, y_of, 0.38, 1.12)
+    jet_hull_parts(b, y_of)
+    # the stern rack: a rail round the swim platform, tie-down points
+    s0 = b.st(0.0)
+    for side in (1.0, -1.0):
+        pts = []
+        for t in np.linspace(0.005, 0.1, 10):
+            sx = b.st(t)
+            pts.append((side * (sx["sheer"] - 0.05), y_of(0.0, t) + 0.09, sx["z"]))
+        tube(b.hull, pts, 0.013, BRUSHED, 8)
+        tube(b.hull, [(side * (s0["sheer"] - 0.05), y_of(0.0, 0.005), s0["z"] + 0.02), (side * (s0["sheer"] - 0.05), y_of(0.0, 0.005) + 0.09, s0["z"] + 0.02)], 0.013, BRUSHED, 8)
+    jet_nozzle(b, 1.08)
+
+
+def stand_up(b):
+    """Stand-Up (Kawasucky): the solo stand-up ski. A narrow hull, the rider's tray from the hood back to the
+    stern, and the handlepole hinged on the bow, swinging up and down with the rider."""
+    jet_lines(b, hood_t=0.46)
+    b.add_skin()
+    y_of = jet_deck(b, b.stripe, well_t=(0.02, 0.05, 0.42, 0.48), spine=0.0, crown=0.18, hood_t=0.46)
+    jet_hull_parts(b, y_of)
+    # the handlepole: a box-section arm from the hinge on the hood back to the bars
+    hinge_t = 0.86
+    sh = b.st(hinge_t)
+    hz, hy = sh["z"], y_of(0.0, hinge_t) + 0.04
+    bz, by = -0.02, 0.93
+    for side in (1.0, -1.0):
+        superquadric(b.hull, (side * 0.06, hy, hz), (0.02, 0.04, 0.04), PUMP_GREY, e1=0.5, e2=0.5, nu=12, nv=6)
+    pole = [(0.0, hy + (by - hy) * a + 0.08 * math.sin(math.pi * a), hz + (bz - hz) * a) for a in np.linspace(0.0, 1.0, 16)]
+    tube(b.hull, pole, 0.05, b.gel, 14)
+    # the pole's chin pad and the spring that lifts it
+    superquadric(b.hull, (0.0, by - 0.02, bz + 0.18), (0.07, 0.04, 0.1), SEAT_BLACK, e1=0.5, e2=0.5, nu=16, nv=6)
+    tube(b.hull, [(0.0, hy + 0.02, hz - 0.08), (0.0, hy + 0.14, hz - 0.3)], 0.018, STEEL, 8)
+    jet_bars(b, y_of, bz, by, column=False)
+    # non-slip pads up the tray's walls where the feet brace
+    for side in (1.0, -1.0):
+        for t in np.linspace(0.06, 0.4, 6):
+            sx = b.st(t)
+            box(b.hull, (side * (sx["sheer"] - 0.07) - 0.01, b.d["deckY"] + 0.02, sx["z"] - 0.03), (side * (sx["sheer"] - 0.07) + 0.01, b.d["deckY"] + 0.1, sx["z"] + 0.03), MAT_GROOVE)
+    jet_nozzle(b, 0.85)
+
+
+BOATS = {"big-shoulders-25": big_shoulders, "wave-weasel": wave_weasel, "waverunaround-3": waverunaround_3, "stand-up": stand_up}
 
 
 def build(design_path, out_root, samples, preview=None):
