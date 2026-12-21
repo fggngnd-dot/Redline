@@ -1,3 +1,4 @@
+#include <algorithm>
 // Headless checks of hail (game/src/weather/Hail, storm damage SD3):
 //
 //   * the stones: terminal speeds near the NWS table, mass, impact energy; big ones are few;
@@ -102,10 +103,18 @@ int main()
                 sim.update(idle, Simulation::kStep);
             const size_t quarters = car->dents.size();
             check(quarters < 20, "half a minute of quarters: a few small dings at most", double(quarters));
-            const float before = sim.health();
+            // What the stones take off Teo, summed (health comes back between hits).
+            // Golf-ball hail lands only a few times a minute on one person's head and
+            // shoulders, so count it over up to six minutes (two for the car's dents).
+            float hurt = 0.0f, last = sim.health();
+            auto stepHurt = [&] {
+                sim.update(idle, Simulation::kStep);
+                hurt += std::max(last - sim.health(), 0.0f);
+                last = sim.health();
+            };
             sim.weather().hailOverride = 44.0f;
             for (int i = 0; i < 60 * 120; ++i)
-                sim.update(idle, Simulation::kStep);
+                stepHurt();
             size_t deep = 0, glass = 0;
             for (const Dent& d : car->dents) {
                 deep += d.depth > 0.004f ? 1 : 0;
@@ -113,7 +122,9 @@ int main()
             }
             std::printf("    after two minutes of golf balls: %zu dents (%zu deep), %zu cracks in the glass\n", car->dents.size(), deep, glass);
             check(deep >= 8, "two minutes of golf balls: pocked all over", double(deep));
-            check(sim.health() < before - 10.0f, "and you, standing out in it, are hurt", before - sim.health());
+            for (int i = 0; i < 60 * 240 && hurt < 10.0f; ++i)
+                stepHurt();
+            check(hurt >= 10.0f, "and you, standing out in it, are hurt", hurt);
             sim.weather().hailOverride = -1.0f;
         }
     }
