@@ -1366,7 +1366,14 @@ Options parseOptions(int argc, char** argv)
             o.noEncounters = true;
         } else if (!std::strcmp(argv[i], "--write-encounter-script") && i + 1 < argc) {
             o.writeEncounterScript = argv[++i];
-        } else if (!std::strcmp(argv[i], "--loot-demo") && i + 1 < argc) {
+        } else {
+            matched = false;
+        }
+        // (Another split for MSVC's nesting limit, C1061: the GemProject loot and truck flags.)
+        if (matched)
+            continue;
+        matched = true;
+        if (!std::strcmp(argv[i], "--loot-demo") && i + 1 < argc) {
             o.lootDemoAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--loot-demo-kind") && i + 1 < argc) {
             o.lootDemoKind = argv[++i];
