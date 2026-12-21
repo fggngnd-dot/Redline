@@ -643,6 +643,12 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
         }
         break;
     }
+    case Screen::DoorDosh:
+    case Screen::Amazoom:
+    case Screen::Lyfted:
+        if (drawApp)
+            drawApp(m_hud, screen, scrAt, scr, s, a);
+        break;
     default: break;
     }
 

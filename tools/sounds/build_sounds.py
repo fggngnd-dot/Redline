@@ -42,6 +42,29 @@ class T:
 #       pop, clap or sweep recorded in a space; the direct sound is taken out,
 #       the reflections and tail kept, stereo, max 3 s; the game levels the energy)
 SOUNDS = [
+    # The driver's switches (vehicles/VehicleControls.h, vehicle controls VC1). The flasher relay ticking
+    # and tocking under a real dash (hazards on, 88 a minute), the hazard button, a central lock,
+    # a key fob's chirp, power windows (motor and end stop), a trunk's latch and slam (from inside),
+    # a hood, the key, a starter cranking (a VW Beetle and a Volvo 245), an engine catching, one
+    # failing to (the Volvo's starter clacking), an engine switched off.
+    ('vehicle/relay_on', 'hit', [T(315731, 1.67, 1.88), T(315731, 2.36, 2.56), T(315731, 3.04, 3.24), T(315731, 3.72, 3.92)]),
+    ('vehicle/relay_off', 'hit', [T(315731, 2.03, 2.22), T(315731, 2.70, 2.90), T(315731, 3.38, 3.58), T(315731, 4.06, 4.26)]),
+    ('vehicle/switch', 'hit', [T(879619, 0.17, 0.42), T(879619, 1.36, 1.56), T(879619, 2.49, 2.75), T(879619, 3.73, 3.96)]),
+    ('vehicle/hazard_button', 'hit', [T(315731, 0.60, 1.00)]),
+    ('vehicle/lock', 'hit', [T(609175, 0.04, 0.36)]),
+    ('vehicle/unlock', 'hit', [T(479883, 0.24, 0.80)]),
+    ('vehicle/fob_chirp', 'hit', [T(151359, 9.06, 9.50), T(151359, 11.27, 11.70)]),
+    ('vehicle/window_motor', 'loop', [T(818301, 1.05, 2.60), T(818301, 6.05, 7.90)]),
+    ('vehicle/window_stop', 'hit', [T(818301, 2.93, 3.32), T(818301, 8.27, 8.78), T(31460, 3.60, 4.08)]),
+    ('vehicle/trunk_open', 'hit', [T(397685, 0.55, 1.45), T(397685, 5.40, 6.35), T(397685, 10.74, 11.62)]),
+    ('vehicle/trunk_close', 'hit', [T(397685, 3.70, 4.55), T(397685, 9.10, 9.95), T(397685, 13.72, 14.55)]),
+    ('vehicle/hood_open', 'hit', [T(643124, 0.0, 0.9)]),
+    ('vehicle/hood_close', 'hit', [T(643124, 2.90, 3.95)]),
+    ('vehicle/key', 'hit', [T(629313, 0.80, 1.20), T(629313, 1.95, 2.35)]),
+    ('vehicle/crank', 'loop', [T(579213, 0.28, 1.50), T(322974, 25.48, 27.30)]),
+    ('vehicle/catch', 'hit', [T(629313, 6.20, 8.70)]),
+    ('vehicle/crank_fail', 'hit', [T(322974, 17.62, 19.05)]),
+    ('vehicle/engine_off', 'hit', [T(384412, 0.0, 1.45)]),
     # Guns, close (the player's and nearby shooters')
     ('guns/pistol', 'shot', [T(427592, 0.08), T(828786, 0.0)]),
     ('guns/smg', 'shot', [T(427598, 0.0), T(828786, 0.0, db=-1, rate=1.06)]),

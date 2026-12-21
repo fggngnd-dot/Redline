@@ -652,6 +652,20 @@ public:
     int plowPasses() const { return m_plowPasses; } // faces plowed by a truck you could see
     int saltPasses() const { return m_saltPasses; }
     float plowMetres() const { return m_plowMetres; }
+    // Teo at the wheel of a Snow Command truck (gigs J6, the snow route job): the blade is down
+    // whenever he's moving along a lane with snow on it, so the street he drives gets plowed,
+    // bermed and salted the same as the city's own trucks do it. Counted per face: a face is
+    // done once he's taken the blade down most of its length in one go.
+    int playerFacesPlowed() const { return m_playerFaces; }
+    float playerPlowMetres() const { return m_playerPlowMetres; }
+    bool playerBladeDown() const { return m_playerBlade; }
+    // Teo at the wheel of a Mister Melty truck (gigs J6, the ice cream route): the tune plays off
+    // the roof speaker while he cruises slowly and for a bit after he stops; parked at a kerb, the
+    // window's open and whoever's walking by comes over, lines up and buys (the same line and
+    // serving as the city's own trucks). Counted for the job: sold, and the takings in dollars.
+    const Crew* playerIceCream() const { return m_iceCream.get(); }
+    int playerIceCreamSold() const { return m_iceCreamSold; }
+    int playerIceCreamTakings() const { return m_iceCreamTakings; }
     // ---- Snow bans and dibs (winter S4b; city/SnowBans.cpp) ----
     // Which ban, if any, is on for this face right now.
     SnowBan banNow(const World& world, const Face& f) const;
@@ -815,6 +829,15 @@ private:
     std::unordered_set<uint64_t> m_plowClaimed;
     const weather::WeatherSystem* m_weather = nullptr;
     int m_plowPasses = 0, m_saltPasses = 0;
+    void playerPlow(const World& w, const CityInput& in, float dt);
+    void playerIceCreamStep(const World& w, const CityInput& in, PedestrianSystem* people, float dt);
+    std::unique_ptr<Crew> m_iceCream; // the player's truck (not in m_crews: nobody else drives it)
+    int m_iceCreamSold = 0, m_iceCreamTakings = 0;
+    int m_playerFaces = 0;
+    float m_playerPlowMetres = 0.0f;
+    bool m_playerBlade = false;
+    uint64_t m_playerFace = 0;    // the face the blade's on now
+    float m_playerFaceFrom = 0.0f, m_playerFaceTo = 0.0f; // metres along it this pass
     float m_plowMetres = 0.0f, m_plowCooldown = 0.0f;
     // Snow bans and dibs.
     float m_dayOfYear = 196.0f;

@@ -253,6 +253,12 @@ add_library(RedlineGame STATIC
     # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
+    src/vehicles/VehicleControls.cpp
+    src/vehicles/VehicleControls.h
+    src/vehicles/VehicleAudio.cpp
+    src/vehicles/VehicleAudio.h
+    src/vehicles/VehicleInput.cpp
+    src/vehicles/VehicleInput.h
     src/vehicles/Occupants.cpp
     src/vehicles/Occupants.h
     # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
@@ -407,6 +413,18 @@ add_library(RedlineGame STATIC
     src/damage/WoundPoses.h
     src/damage/Wounds.cpp
     src/damage/Wounds.h
+    src/gigs/GigApps.cpp
+    src/gigs/GigApps.h
+    src/gigs/GigBoard.cpp
+    src/gigs/GigBoard.h
+    src/gigs/GigJobs.cpp
+    src/gigs/GigJobs.h
+    src/gigs/GigRide.cpp
+    src/gigs/GigSession.cpp
+    src/gigs/Bounty.cpp
+    src/gigs/Repo.cpp
+    src/gigs/GigSession.h
+    src/gigs/GigRide.h
     src/gore/BodyGore.cpp
     src/gore/BodyGore.h
     src/gore/GoreDemo.cpp
@@ -463,6 +481,8 @@ add_library(RedlineGame STATIC
     src/ui/Captions.h
     src/ui/Controls.cpp
     src/ui/EmoteWheel.cpp
+    src/ui/VehicleMenu.cpp
+    src/ui/VehicleMenu.h
     src/ui/Controls.h
     src/ui/DevMenu.cpp
     src/ui/DevMenu.h
@@ -540,6 +560,38 @@ add_library(RedlineGame STATIC
     src/dice/DiceTable.h
     src/dice/DiceTrouble.cpp
     src/dice/DiceView.cpp
+    src/activities/PoolPhysics.cpp
+    src/activities/EightBall.cpp
+    src/activities/Pool.cpp
+    src/activities/PoolView.cpp
+    src/activities/PoolAudio.cpp
+    src/activities/Darts.cpp
+    src/activities/BarDarts.cpp
+    src/activities/Shuffleboard.cpp
+    src/activities/BarShuffle.cpp
+    src/activities/ShuffleView.cpp
+    src/activities/BarDice.cpp
+    src/activities/BarDiceView.cpp
+    src/activities/Sites.cpp
+    src/activities/Cornhole.cpp
+    src/activities/BarCornhole.cpp
+    src/activities/CornholeView.cpp
+    src/activities/Chess.cpp
+    src/activities/ParkChess.cpp
+    src/activities/ChessView.cpp
+    src/activities/MiniGolf.cpp
+    src/activities/GolfRound.cpp
+    src/activities/GolfView.cpp
+    src/activities/Batting.cpp
+    src/activities/BattingCage.cpp
+    src/activities/Karts.cpp
+    src/activities/Raceway.cpp
+    src/activities/KartView.cpp
+    src/activities/Skate.cpp
+    src/activities/SkateSession.cpp
+    src/activities/SkateView.cpp
+    src/activities/CageView.cpp
+    src/activities/DartsView.cpp
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp
     src/dice/DicePhysics.h
@@ -549,6 +601,8 @@ add_library(RedlineGame STATIC
     src/encounters/EncounterLines.cpp
     src/encounters/EncounterLines.h
     src/encounters/EncounterSim.cpp
+    src/encounters/EncounterUtil.h
+    src/encounters/EncountersMore.cpp
     src/encounters/EncounterView.cpp
     src/encounters/EncounterView.h
     src/encounters/EncounterAudio.cpp

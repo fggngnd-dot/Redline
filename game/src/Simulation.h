@@ -87,6 +87,11 @@ struct SimInput : PlayerInput {
     bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
+    // The vehicle's switches (vehicle menu, direct keys: vehicles/VehicleControls.h), worked this frame.
+    std::vector<vehicles::Command> vehicleCommands;
+    bool leaveRunning = false;   // a second press of exit just after getting out: the last car's engine stays on
+    bool duck = false;           // held: duck behind the wheel
+    bool flashHighBeams = false; // held: flash the high beams
     bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
     bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
     float bikeLean = 0.0f;               // on a bike: the rider's weight, -1 back (wheelie) .. +1 forward over the bars
@@ -182,6 +187,12 @@ public:
     CarSystem& cars() { return *m_cars; }
     const CarSystem& cars() const { return *m_cars; }
     const Car* playerCar() const { return m_playerCar; }
+    // The car the player last got out of (still where they left it), or nullptr.
+    const Car* lastCar() const;
+    // Ducked down behind the wheel (held): hard to see from outside, shots from the side hit the door.
+    bool playerDucking() const { return m_playerCar && m_ducking; }
+    // What the player's car's switches said since the last call (relay ticks, motors, "Stop first"): audio and HUD.
+    std::vector<vehicles::ControlEvent> takeVehicleEvents();
     // Puts the player at the wheel of a new car here (for testing).
     void spawnPlayerInCar(int model, const glm::vec3& position, float yaw);
     // A semi (vehicle V2): the tractor with a trailer coupled behind, the player at the wheel.
@@ -872,6 +883,8 @@ private:
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;
     SimInput m_pending;      // button presses waiting for the next step
+    bool m_ducking = false;
+    std::vector<vehicles::ControlEvent> m_vehicleEvents; // the player's car (and the car left running)
     void postShocks();       // sirens, car fires and what the player is up to, as shocking events
     float groundUnder(glm::vec2 p) const;
     float m_accumulator = 0.0f;

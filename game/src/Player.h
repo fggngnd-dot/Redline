@@ -111,6 +111,10 @@ public:
     // with where the seat is) and the walking capsule waits out of the way.
     void enterCar();
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
+    // Held in a pose the game builds itself (a kart's laid-back seat, a skateboard stance): call every
+    // step after enterCar(), with where the feet go and which way the body faces. exitCar() lets go.
+    void holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation);
+    float hipHeight() const; // the pelvis joint's height above the feet standing at rest (m)
     // While "in" (enterCar): the body in any pose, its pelvis at `pelvis` (climbing into a cab).
     void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
