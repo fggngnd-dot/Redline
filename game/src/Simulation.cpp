@@ -481,6 +481,7 @@ Simulation::~Simulation()
     m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
+    m_skyscrapers.reset();
     m_spans.reset();
     m_heroes.reset();
     m_destruction.reset();
@@ -553,6 +554,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
                            m_grid.get());
+    m_skyscrapers.reset();
     m_spans.reset();
     m_heroes.reset();
     m_destruction.reset();
@@ -613,6 +615,7 @@ void Simulation::resetAfterStressTest()
     }
     m_heroes->clear();          // and every tower and stack
     m_spans->clear();           // and every bridge and El span
+    m_skyscrapers->clear();     // and every tower standing again
     m_fuel->clear();           // and every gas station is back open
     m_fuelEvents.clear();
     m_reactor->clear();        // and Unit 0 sealed again, the fallout gone
@@ -1361,6 +1364,8 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
             m_heroes->blast(centre, radius, strength);
         if (m_spans)
             m_spans->blast(centre, destruction::chargeForRadius(radius), highExplosive);
+        if (m_skyscrapers)
+            m_skyscrapers->blast(centre, destruction::chargeForRadius(radius), highExplosive);
         forwardChunkRebuilds();
     }
     if (m_fuel)
@@ -2812,6 +2817,7 @@ void Simulation::makeDestruction()
     m_heroes = std::make_unique<destruction::HeroSystem>(*m_physics, m_world);
     m_spans = std::make_unique<destruction::SpanSystem>(*m_physics, m_world);
     m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
+    m_skyscrapers = std::make_unique<destruction::SkyscraperSystem>(*m_physics, m_world);
     m_destruction->extraContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& p) {
         return !m_spans || m_spans->allowContact(a, b, p);
     };
@@ -2893,6 +2899,9 @@ void Simulation::forwardChunkRebuilds()
             chunks.push_back(c);
     if (m_spans)
         for (const redline::ChunkCoord& c : m_spans->takeChunkRebuilds())
+            chunks.push_back(c);
+    if (m_skyscrapers)
+        for (const redline::ChunkCoord& c : m_skyscrapers->takeChunkRebuilds())
             chunks.push_back(c);
     for (const redline::ChunkCoord& c : chunks) {
         m_collision->rebuild(c);
@@ -3034,6 +3043,7 @@ void Simulation::stepDestruction()
         m_destruction->carImpact(e.position, e.speed, mass, dir);
         m_destruction->facades().impact(e.position, dir, 0.5f * mass * e.speed * e.speed); // through a shop front
         m_spans->carImpact(e.position, e.speed, mass, dir); // El columns
+        m_skyscrapers->hit(e.position, 0.5f * mass * e.speed * e.speed); // a truck into a tower's columns
     }
     stepPropKnocks();
     forwardChunkRebuilds();
@@ -3058,6 +3068,25 @@ void Simulation::stepDestruction()
         const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
         for (auto& msg : m_spans->takeMessages())
             if (glm::distance(glm::vec2(me.x, me.z), glm::vec2(msg.first.x, msg.first.z)) < 700.0f)
+                m_messages.push_back(std::move(msg.second));
+    }
+    // Whole towers. Fires weaken their frames: once a second, every zone's
+    // exposure against what its frame is rated for.
+    m_towerFireFeed -= kStep;
+    if (m_towerFireFeed <= 0.0f) {
+        m_towerFireFeed = 1.0f;
+        for (const destruction::TowerFire& f : m_destruction->towerFires())
+            for (const destruction::TowerZone& z : f.zones())
+                if (z.room.exposure > 0.0f)
+                    m_skyscrapers->fireExposure(f.lot(), f.bx(), f.bz(), 0.5f * (z.room.lo + z.room.hi), z.room.floor,
+                                                z.room.exposure / f.rating(z));
+    }
+    m_skyscrapers->step(kStep, m_peds.get(), m_playerCar ? m_playerCar->current.position : m_player->feet(), damage, push);
+    m_destruction->addEvents(m_skyscrapers->takeEvents());
+    {
+        const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+        for (auto& msg : m_skyscrapers->takeMessages())
+            if (glm::distance(glm::vec2(me.x, me.z), glm::vec2(msg.first.x, msg.first.z)) < 900.0f)
                 m_messages.push_back(std::move(msg.second));
     }
     forwardChunkRebuilds();
@@ -3156,6 +3185,14 @@ std::string Simulation::blowFacadeNear(float kg, float reach, glm::vec3* charge,
     std::snprintf(line, sizeof line, "%.0f kg at %.1f %.1f %.1f in front of a %s face (out %.2f %.2f): %zu bays out", kg, at.x, at.y, at.z,
                   pick.glass ? "curtain-wall" : "masonry", pick.normal.x, pick.normal.z, m_destruction->facades().wounds().size());
     return line;
+}
+
+std::string Simulation::bringDownNearestSkyscraper(float reach, const std::string& how, int storey)
+{
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    std::string what = m_skyscrapers->bringDownNearest(at, reach, how, storey);
+    forwardChunkRebuilds();
+    return what;
 }
 
 std::string Simulation::bringDownNearestSpan(float reach, bool bridge)
