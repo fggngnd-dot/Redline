@@ -6,6 +6,7 @@
 // bones() to know where to draw each body part.
 
 #include "motion/Emotes.h"
+#include "motion/Chill.h"
 #include "Animation.h"
 #include "combat/WeaponPose.h"
 #include "dice/DicePose.h"
@@ -244,6 +245,16 @@ public:
     // writes back where the tool's grip is. gearAim: binoculars / camera up or the
     // flashlight pointed: he faces aimYaw and steps carefully, like aiming.
     gear::GearHold gearHold;
+    // Chilling (motion/Chill.h): left alone kChillAfter seconds he settles into
+    // a pose that fits the spot. For the camera and HUD: how long he's been
+    // left alone, and how far into the settled pose he is (0..1).
+    float stillFor() const { return m_stillFor; }
+    float chillAfter = motion::kChillAfter;
+    bool chillCanSit = true; // the game says where he may sit down (not out in the road)
+    float chillBlend() const { return m_chillSpot.pose != motion::Chill::None ? m_chillBlend : 0.0f; }
+    const motion::ChillSpot& chillSpot() const { return m_chillSpot; }
+    // Sitting with his phone out (the phone is drawn in his hand).
+    float chillPhone() const { return m_chillSpot.pose == motion::Chill::SitGround ? chillBlend() : 0.0f; }
     bool gearAim = false;
     glm::vec3 fightDrive{0.0f};
     bool fightRooted = false;
@@ -281,6 +292,8 @@ private:
     void placeSeated(const glm::vec3& hips, const glm::quat& rotation);
 
     redline::physics::PhysicsWorld& m_world;
+    float m_stillFor = 0.0f, m_chillBlend = 0.0f, m_chillTime = 0.0f;
+    motion::ChillSpot m_chillSpot;
     const redline::physics::HumanoidRig& m_rig;
     redline::physics::CharacterController m_controller;
     redline::physics::HumanoidRagdoll m_ragdoll;

@@ -1,5 +1,6 @@
 #include "Player.h"
 #include "motion/BodyFit.h"
+#include "motion/Chill.h"
 
 #include "motion/ClimbAboard.h"
 #include "motion/Matching.h"
@@ -780,6 +781,40 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         target = fightDrive; // stepping in with a strike, thrown about in a clinch
 
     const bool grounded = m_controller.onGround();
+    // Left alone ("chilling", reference footage): after a while he finds
+    // something to lean on, sits down with his phone or stands easy, arms
+    // folded. Anything at all brings him straight back.
+    {
+        const bool quiet = amount <= 0.05f && !aiming && phoneRaise <= 0.0f && emote.emote < 0 &&
+                           gearHold.pose == gear::HoldPose::None && fightStance.mode == fight::Stance::Mode::Off &&
+                           grounded && !m_crouched && m_takedown <= 0.0f && !handBag && wadeDepth < 0.15f &&
+                           footSink < 0.1f && body.stagger <= 0.0f && !body.frozen && glm::length(fightDrive) < 0.01f &&
+                           glm::length(glm::vec2(m_horizontalVelocity.x, m_horizontalVelocity.z)) < 0.8f;
+        m_stillFor = quiet ? m_stillFor + dt : 0.0f;
+        if (!quiet) {
+            m_chillSpot.pose = motion::Chill::None;
+            m_chillBlend = std::max(0.0f, m_chillBlend - dt / 0.25f);
+        } else if (m_stillFor >= chillAfter && m_chillSpot.pose == motion::Chill::None && m_chillBlend <= 0.0f) {
+            const bool canSit = chillCanSit && mud < 0.2f && footSink < 0.02f;
+            m_chillSpot = motion::findChillSpot(m_world, m_controller.position(), m_yaw, m_rig, canSit,
+                                                uint32_t(m_time * 7.0f) ^ 0x51CEu);
+            m_chillTime = 0.0f;
+            redline::log::info(std::string("Chilling: ") + motion::chillName(m_chillSpot.pose));
+        }
+        if (m_chillSpot.pose != motion::Chill::None) {
+            // A step or two over to the spot, turning to face the right way, as it eases in.
+            glm::vec3 to = m_chillSpot.feet - m_controller.position();
+            to.y = 0.0f;
+            const float d = glm::length(to);
+            if (d > 0.04f && m_chillBlend < 1.0f)
+                target = to / d * std::min(0.9f, d * 3.0f);
+            const float diff = wrapAngle(m_chillSpot.yaw - m_yaw);
+            m_yaw = wrapAngle(m_yaw + diff * std::min(1.0f, 3.0f * dt));
+            if (d < 0.12f || m_chillBlend > 0.0f)
+                m_chillBlend = std::min(1.0f, m_chillBlend + dt / 1.2f);
+            m_chillTime += dt;
+        }
+    }
     // Stopping on foot carries a step or two of momentum when the body moves by
     // motion matching (a real stop: plant, settle), not a dead halt.
     const float brake = m_matchBlend > 0.5f && !aiming && !m_crouched ? kMatchedBrake : kGroundBrake;
@@ -1064,6 +1099,13 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                 phoneInHands(held);
             pose = blendPoses(pose, held, w);
         }
+    }
+    // Chilling: the settled pose eases in over whatever the stand was doing.
+    if (m_chillBlend > 0.0f && m_chillSpot.pose != motion::Chill::None) {
+        const float w = smooth01(m_chillBlend);
+        pose = blendPoses(pose, motion::chillPose(m_chillSpot, m_chillTime, 0x51CEu, m_rig, m_controller.position(),
+                                                  yawRotation(m_yaw)),
+                          w);
     }
     // Runtime retargeting: the clips' arms kept out of his own torso (motion/BodyFit.h).
     motion::fitPoseToBody(pose, m_rig);

@@ -475,6 +475,7 @@ bool writeRadioDemo(const std::string& path)
 //   --phone-ring FRAME         Ma calls at FRAME (--phone-answer: he picks up a second later)
 //   --phone-911 KIND FRAME     Teo calls 911 at FRAME: 1 police, 2 ambulance, 3 fire
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
+//   --chill-after S            Teo settles into an idle pose (wall lean, railing, sitting, arms folded) after S s alone
 //   --lineup-walk PHASE [raw]  the lineup in a frame of the everyday walk (PHASE 0..1), each body fitted to its
 //                              own build (runtime retargeting); "raw": the clip as captured, no fit
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
@@ -696,6 +697,7 @@ struct Options {
     bool bikeDocks = true;             // --no-bike-docks
     float bikeLean = 0.0f;             // --bike-lean F: hold the rider's weight back (-) or forward (+)
     int bikeHopAt = -1;                // --bike-hop-at N: bunny hop at frame N
+    float chillAfter = -1.0f;          // --chill-after S: Teo settles into an idle pose after S s left alone (default 10)
     long clamberAt = -1;               // --clamber FRAME [low]: stand Teo by the nearest parked car, climb over it 30 frames later
     bool clamberLow = false;
     long bikeCam = -1;                 // --bike-cam F dist angle height: from frame F, a screenshot camera on the player's bike
@@ -1436,6 +1438,8 @@ Options parseOptions(int argc, char** argv)
             o.bikeCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--bike-hop-at") && i + 1 < argc) {
             o.bikeHopAt = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--chill-after") && i + 1 < argc) {
+            o.chillAfter = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--clamber") && i + 1 < argc) {
             o.clamberAt = std::strtol(argv[++i], nullptr, 10);
             if (i + 1 < argc && !std::strcmp(argv[i + 1], "low")) {
@@ -5939,6 +5943,8 @@ int run(int argc, char** argv)
                 redline::log::info("[phone] 911: " + a.banner);
             }
             pl.phoneRaise = phone.raise();
+            if (opt.chillAfter >= 0.0f)
+                pl.chillAfter = opt.chillAfter;
             pl.phoneAtEar = phone.onCall() || (phone.call().state == sandbox::phone::CallState::Ended && phone.raise() > 0.0f &&
                                                phone.screen() == sandbox::phone::Screen::Call);
             sim.playerOnPhone = inVehicle && phone.up() && !phone.onCall();
@@ -7084,8 +7090,8 @@ int run(int argc, char** argv)
                     g = sandbox::dice::gripsFor(pl.diceStance);
                 if (pl.emote.emote >= 0 && pl.emote.blend > 0.2f)
                     g = sandbox::motion::emoteGrips(sandbox::motion::Emote(pl.emote.emote), pl.emote.time);
-                if (pl.phoneRaise > 0.25f && sim.combat().current() == sandbox::combat::WeaponId::Fists)
-                    g.right = pl.phoneAtEar ? redline::anim::Grip::PhoneEar : redline::anim::Grip::Phone;
+                if (std::max(pl.phoneRaise, pl.chillPhone()) > 0.25f && sim.combat().current() == sandbox::combat::WeaponId::Fists)
+                    g.right = pl.phoneAtEar && pl.phoneRaise > 0.25f ? redline::anim::Grip::PhoneEar : redline::anim::Grip::Phone;
                 if (pl.phoneCamera != 0)
                     g = sandbox::motion::phoneCameraGrips(pl.phoneCamera, pl.selfiePose);
                 // Equipment: a hand round its handle (both for the two-handed holds).
@@ -7114,12 +7120,14 @@ int run(int argc, char** argv)
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
             // The phone in his right hand.
-            if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists && !phoneCamNow) {
+            // (Or sitting about with it out, chilling.)
+            const float phoneOut = std::max(sim.player().phoneRaise, sim.player().chillPhone());
+            if (phoneOut > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists && !phoneCamNow) {
                 std::array<redline::physics::BoneTransform, redline::physics::BoneCount> core;
                 for (int b = 0; b < redline::physics::BoneCount; ++b)
                     core[size_t(b)] = bones[size_t(b)].at(blend);
                 phoneProp.draw(core, playerHands, humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig(),
-                               sim.player().phoneRaise, sim.player().phoneAtEar, phone.settings.wallpaper, instances);
+                               phoneOut, sim.player().phoneAtEar && sim.player().phoneRaise > 0.05f, phone.settings.wallpaper, instances);
             }
             // His equipment: the tool in his hand (moved with the drawn forearm, so it never lags the
             // hand between physics steps), the mask, headphones, the duffel; the flashlight's beam.

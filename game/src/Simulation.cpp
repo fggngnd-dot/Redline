@@ -5306,6 +5306,19 @@ void Simulation::stepIce(const SimInput& input)
     // ground is soaked and not frozen.
     m_player->footSink = 0.0f;
     m_player->mud = 0.0f;
+    {
+        // Somewhere to sit down if he's left alone: not out in the road.
+        const World& w = *m_world;
+        const glm::vec2 rel = glm::vec2(m_player->feet().x, m_player->feet().z) - w.origin();
+        const float pitch = w.pitch(), rw = w.roadWidth();
+        const int bx = int(std::floor(rel.x / pitch)), bz = int(std::floor(rel.y / pitch));
+        const float fx = rel.x - float(bx) * pitch, fz = rel.y - float(bz) * pitch;
+        const bool road = (fx < rw && fz < rw) ? w.intersectionKind(bx, bz) != RoadKind::None
+                          : fz < rw            ? w.roadX(bx, bz) != RoadKind::None
+                          : fx < rw            ? w.roadZ(bx, bz) != RoadKind::None
+                                               : false;
+        m_player->chillCanSit = !road;
+    }
     if (m_weather && !m_playerCar && !m_playerBoat && m_player->state() == S::OnFoot) {
         const glm::vec3 f = m_player->feet();
         if (onLakeIce(f)) {

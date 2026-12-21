@@ -8,6 +8,7 @@
 
 #include "Animation.h"
 #include "motion/ActiveRagdoll.h"
+#include "motion/Chill.h"
 #include "motion/GetUp.h"
 #include "motion/Activities.h"
 #include "motion/Motion.h"
@@ -314,6 +315,77 @@ int main(int argc, char** argv)
         if (sampled > 0) {
             std::printf("  (walk/run clips: head up to %.0f deg back before the neck limit)\n", double(worstRaw) * 57.3);
             check(worst < 0.16f, "walking and running, nobody stares at the sky (deg)", double(worst) * 57.3);
+        }
+    }
+
+    // --- Chilling: left alone, he settles into a pose that fits the spot ---
+    {
+        std::printf("Chilling\n");
+        using sandbox::motion::Chill;
+        HumanoidRig rig;
+        const glm::quat face(1, 0, 0, 0);
+        auto wrist = [&](const std::array<BoneTransform, BoneCount>& w, int fore) {
+            return w[size_t(fore)].position + w[size_t(fore)].rotation * glm::vec3(0.0f, -(rig.boneLength(fore) - 0.18f), 0.0f);
+        };
+        // A wall 0.6 m behind him.
+        {
+            PhysicsWorld world;
+            JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(50, 1, 50));
+            world.addStatic(floor.GetPtr(), {0, -1, 0});
+            JPH::RefConst<JPH::Shape> wallShape = new JPH::BoxShape(JPH::Vec3(3.0f, 1.5f, 0.1f));
+            world.addStatic(wallShape.GetPtr(), {0, 1.5f, -0.7f});
+            world.optimizeBroadPhase();
+            const auto spot = sandbox::motion::findChillSpot(world, glm::vec3(0.0f), 0.0f, rig, true, 1u);
+            check(spot.pose == Chill::LeanWall, "a wall behind him: he leans back on it (pose)", double(int(spot.pose)));
+            check(std::abs(spot.yaw) < 0.2f && std::abs(spot.feet.z + 0.3f) < 0.05f, "his back to it, heels 0.3 m out (z)", spot.feet.z);
+            const glm::quat facing = glm::angleAxis(spot.yaw, glm::vec3(0, 1, 0));
+            const HumanoidPose p = sandbox::motion::chillPose(spot, 30.0f, 3u, rig, spot.feet, facing);
+            std::array<BoneTransform, BoneCount> w;
+            rig.poseToWorld(p, spot.feet, facing, w);
+            const float back = w[Chest].position.z + (-0.6f); // the wall's face is at z = -0.6
+            const float shoulders = std::min(w[UpperArmL].position.z, w[UpperArmR].position.z) - (-0.6f);
+            check(shoulders > 0.05f && shoulders < 0.22f, "his shoulders rest just off the wall (m)", shoulders);
+            (void)back;
+            const glm::vec3 l = wrist(w, ForeArmL), r = wrist(w, ForeArmR);
+            check(l.x < w[Chest].position.x && r.x > w[Chest].position.x && l.z > w[Chest].position.z + 0.08f,
+                  "arms folded: each hand over the other side of his chest (left hand x)", l.x);
+        }
+        // A waist-high railing in front.
+        {
+            PhysicsWorld world;
+            JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(50, 1, 50));
+            world.addStatic(floor.GetPtr(), {0, -1, 0});
+            JPH::RefConst<JPH::Shape> railShape = new JPH::BoxShape(JPH::Vec3(3.0f, 0.5f, 0.03f));
+            world.addStatic(railShape.GetPtr(), {0, 0.5f, 0.7f});
+            world.optimizeBroadPhase();
+            const auto spot = sandbox::motion::findChillSpot(world, glm::vec3(0.0f), 0.0f, rig, true, 1u);
+            check(spot.pose == Chill::LeanRail && std::abs(spot.railHeight - 1.0f) < 0.05f, "a railing in front: forearms on it (rail height)",
+                  spot.railHeight);
+            const glm::quat facing = glm::angleAxis(spot.yaw, glm::vec3(0, 1, 0));
+            const HumanoidPose p = sandbox::motion::chillPose(spot, 12.0f, 1u, rig, spot.feet, facing);
+            std::array<BoneTransform, BoneCount> w;
+            rig.poseToWorld(p, spot.feet, facing, w);
+            const float lh = wrist(w, ForeArmL).y, rh = wrist(w, ForeArmR).y;
+            check(std::abs(lh - 1.05f) < 0.06f && std::abs(rh - 1.05f) < 0.06f, "both wrists rest on the rail (m)", lh);
+        }
+        // Open ground: stands easy, arms folded, only breathing and slow weight shifts.
+        {
+            PhysicsWorld world;
+            JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(50, 1, 50));
+            world.addStatic(floor.GetPtr(), {0, -1, 0});
+            world.optimizeBroadPhase();
+            const auto spot = sandbox::motion::findChillSpot(world, glm::vec3(0.0f), 0.0f, rig, false, 1u);
+            check(spot.pose == Chill::ArmsFolded, "open ground, wet: stands easy with his arms folded", double(int(spot.pose)));
+            float fastest = 0.0f;
+            HumanoidPose prev = sandbox::motion::chillPose(spot, 20.0f, 2u, rig, glm::vec3(0.0f), face);
+            for (int k = 1; k <= 600; ++k) {
+                const float t = 20.0f + float(k) / 60.0f;
+                const HumanoidPose cur = sandbox::motion::chillPose(spot, t, 2u, rig, glm::vec3(0.0f), face);
+                for (int b = 0; b < BoneCount; ++b)
+                    fastest = std::max(fastest, glm::angle(glm::inverse(prev.local[size_t(b)]) * cur.local[size_t(b)]) * 60.0f);
+                prev = cur;
+            }
+            check(fastest < 0.6f, "settled: nothing moves faster than a slow shift (rad/s)", fastest);
         }
     }
 
