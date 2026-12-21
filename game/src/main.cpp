@@ -110,6 +110,7 @@
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
 #include "props/RoofProps.h"
+#include "props/WallLights.h"
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
@@ -7846,6 +7847,7 @@ int run(int argc, char** argv)
             const int bz1 = int(std::floor((viewPos.z + reach - w.origin().y) / pitch));
             const int maxBlock = w.settings().chunksPerSide * w.settings().blocksPerChunk - 1;
             const bool knockedAny = sandbox::anyStreetPropsKnocked();
+            std::vector<std::pair<float, const sandbox::props::PlacedProp*>> kitLights; // wall lights near the camera at night
             for (int bz = std::max(bz0, 0); bz <= std::min(bz1, maxBlock); ++bz)
                 for (int bx = std::max(bx0, 0); bx <= std::min(bx1, maxBlock); ++bx) {
                     auto it = streetPropCache.find({bx, bz});
@@ -7853,6 +7855,7 @@ int run(int argc, char** argv)
                         BlockExtras extras;
                         sandbox::streetPropsForBlock(w, bx, bz, extras.props);
                         sandbox::props::roofPropsForBlock(w, bx, bz, extras.kit);
+                        sandbox::props::wallLightsForBlock(w, bx, bz, extras.kit);
                         sandbox::parkedCarsForBlock(w, bx, bz, extras.parked);
                         {
                             redline::MeshData decals;
@@ -7963,11 +7966,38 @@ int run(int argc, char** argv)
                         const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
                         const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
                         const bool near = dd < info.detailDistance * info.detailDistance;
-                        instances.push_back({(near ? kitMeshes : kitFarMeshes)[size_t(p.id)].get(), rot, p.position, glm::vec4(0.0f)});
+                        // Wall lights: a real light at night, if the grid's up (the nearest ones: see below).
+                        const sandbox::props::KitGlow* glow = sandbox::props::kitPropGlow(p.id);
+                        if (glow && night && dd < 110.0f * 110.0f)
+                            kitLights.push_back({dd, &p});
+                        instances.push_back({(near ? kitMeshes : kitFarMeshes)[size_t(p.id)].get(), rot, p.position,
+                                             glm::vec4(0.0f, 0.0f, 0.0f, glow ? 64.0f : 0.0f)}); // lights: on the grid
                         if (near)
                             instances.back().shadowMesh = kitFarMeshes[size_t(p.id)].get();
                     }
                 }
+            // The nearest wall lights light their walls and the ground (the rest just glow).
+            std::sort(kitLights.begin(), kitLights.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (size_t i = 0; i < kitLights.size() && i < 64; ++i) {
+                const sandbox::props::PlacedProp& p = *kitLights[i].second;
+                const sandbox::props::KitGlow& g = *sandbox::props::kitPropGlow(p.id);
+                const float power = sim.grid().power({p.position.x, p.position.z});
+                if (power < 0.05f)
+                    continue;
+                const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
+                const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
+                redline::LocalLight l;
+                l.position = p.position + rot * g.lightAt;
+                l.direction = glm::normalize(rot * g.lightDir);
+                l.cosOuter = g.cosOuter;
+                l.cosInner = g.cosOuter < -1.0f ? -2.0f : std::min(1.0f, g.cosOuter + 0.35f);
+                l.radius = g.radius;
+                // Fade the farthest in and out, so lights don't pop as the camera moves.
+                const float fade = std::clamp((110.0f - std::sqrt(kitLights[i].first)) / 25.0f, 0.0f, 1.0f) *
+                                   std::clamp((64.0f - float(i)) / 8.0f, 0.0f, 1.0f);
+                l.color = g.light * power * fade;
+                renderer.localLights.push_back(l);
+            }
             if (streetPropCache.size() > 4000) // wandered far: forget the old streets
                 streetPropCache.clear();
             // Street furniture cars have knocked over, flying or lying where it stopped.

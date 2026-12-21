@@ -25,7 +25,32 @@ const KitPropInfo kInfo[] = {
     {"satellite_dish", "roof", 220.0f, 55.0f, {1.0f, 1.4f, 1.0f}, false},
     {"aerial", "roof", 220.0f, 70.0f, {0.3f, 3.2f, 0.3f}, false},
     {"pipe_run", "roof", 160.0f, 50.0f, {6.0f, 0.2f, 0.45f}, false},
+    {"wall_pack", "lights", 150.0f, 40.0f, {0.36f, 0.26f, 0.22f}, false, true},
+    {"gooseneck", "lights", 150.0f, 40.0f, {0.37f, 0.27f, 0.8f}, false, true},
+    {"bulkhead", "lights", 110.0f, 30.0f, {0.3f, 0.2f, 0.14f}, false, true},
+    {"jelly_jar", "lights", 110.0f, 30.0f, {0.12f, 0.8f, 0.09f}, false, true},
+    {"sconce", "lights", 130.0f, 35.0f, {0.17f, 0.33f, 0.26f}, false, true},
+    {"floodlight", "lights", 170.0f, 45.0f, {0.68f, 0.21f, 0.29f}, false, true},
 };
+
+// Lenses and lights, from the models (glTF axes: x along the wall, y up, z out of it).
+const KitGlow kGlows[] = {
+    // wall pack: a prismatic lens facing down and out, cool white 4000 K, a wide throw down the wall
+    {{0.0f, -0.035f, 0.19f}, {0.14f, 0.06f, 0.025f}, 0.0f, {0.32f, 0.31f, 0.29f}, {0.0f, -0.12f, 0.3f}, {0.0f, -0.75f, 0.66f}, -0.25f, 15.0f, {1.0f, 0.95f, 0.86f}},
+    // gooseneck: the bulb under its shade, warm, straight down onto the sign and the pavement
+    {{0.0f, -0.045f, 0.62f}, {0.15f, 0.008f, 0.15f}, 0.0f, {0.34f, 0.29f, 0.2f}, {0.0f, -0.12f, 0.64f}, {0.0f, -0.97f, 0.24f}, 0.35f, 9.0f, {1.0f, 0.82f, 0.58f}},
+    // bulkhead: an opal lens, warm
+    {{0.0f, 0.0f, 0.085f}, {0.12f, 0.075f, 0.03f}, 0.0f, {0.33f, 0.29f, 0.22f}, {0.0f, 0.0f, 0.3f}, {0.0f, -0.4f, 0.9f}, -2.0f, 7.0f, {1.0f, 0.8f, 0.55f}},
+    // jelly jar: a clear jar round a bare warm bulb
+    {{0.0f, -0.14f, 0.06f}, {0.045f, 0.065f, 0.045f}, 0.0f, {0.36f, 0.3f, 0.2f}, {0.0f, -0.2f, 0.2f}, {0.0f, -1.0f, 0.0f}, -2.0f, 7.0f, {1.0f, 0.78f, 0.5f}},
+    // sconce: amber glass panes, a soft glow by the door
+    {{0.0f, -0.04f, 0.18f}, {0.062f, 0.098f, 0.062f}, 0.0f, {0.38f, 0.29f, 0.16f}, {0.0f, -0.04f, 0.3f}, {0.0f, -0.3f, 0.95f}, -2.0f, 5.0f, {1.0f, 0.74f, 0.45f}},
+    // twin floods: two lenses tipped down, bright cool white over a yard
+    {{0.22f, -0.04f, 0.245f}, {0.1f, 0.06f, 0.03f}, 1.0f, {0.33f, 0.33f, 0.31f}, {0.0f, -0.2f, 0.5f}, {0.0f, -0.6f, 0.8f}, 0.2f, 24.0f, {1.0f, 0.97f, 0.9f}},
+};
+
+// How bright each light is (its colour above is the tint).
+const float kGlowPower[] = {9.0f, 7.0f, 4.0f, 4.0f, 3.0f, 18.0f};
 static_assert(sizeof(kInfo) / sizeof(kInfo[0]) == size_t(KitProp::Count), "one entry per kit prop");
 
 glm::vec3 standInColour(KitProp id)
@@ -48,12 +73,56 @@ const KitPropInfo& kitPropInfo(KitProp id)
     return kInfo[size_t(id)];
 }
 
+const KitGlow* kitPropGlow(KitProp id)
+{
+    static const auto table = [] {
+        std::array<KitGlow, 6> t{};
+        for (size_t i = 0; i < t.size(); ++i) {
+            t[i] = kGlows[i];
+            t[i].light *= kGlowPower[i];
+        }
+        return t;
+    }();
+    if (id < KitProp::WallPack || id >= KitProp::Count)
+        return nullptr;
+    return &table[size_t(id) - size_t(KitProp::WallPack)];
+}
+
+namespace {
+// The lens, as a glowing box laid over the model's.
+void addGlow(redline::MeshData& mesh, KitProp id)
+{
+    const KitGlow* g = kitPropGlow(id);
+    if (!g)
+        return;
+    redline::MeshBuilder mb;
+    mb.box(g->centre - g->half, g->centre + g->half, g->colour, redline::Material::Emissive);
+    if (g->mirrorX != 0.0f) {
+        const glm::vec3 c{-g->centre.x, g->centre.y, g->centre.z};
+        mb.box(c - g->half, c + g->half, g->colour, redline::Material::Emissive);
+    }
+    mb.data().bounds = mesh.bounds;
+    redline::MeshBuilder all;
+    all.append(mesh, glm::mat3(1.0f), glm::vec3(0.0f));
+    all.append(mb.data(), glm::mat3(1.0f), glm::vec3(0.0f));
+    const redline::Bounds b = mesh.bounds;
+    mesh = std::move(all.data());
+    mesh.bounds = b;
+}
+} // namespace
+
 redline::MeshData kitPropSimpleMesh(KitProp id)
 {
     const KitPropInfo& info = kitPropInfo(id);
     redline::MeshBuilder mb;
     const glm::vec3 c = standInColour(id);
     const glm::vec3 h{info.size.x * 0.45f, 0.0f, info.size.z * 0.45f};
+    if (info.wall) { // against the wall, round its mounting point
+        mb.box({-h.x, -info.size.y * 0.4f, 0.0f}, {h.x, info.size.y * 0.4f, info.size.z * 0.9f}, glm::vec3(0.06f), redline::Material::Plain);
+        redline::MeshData d = std::move(mb.data());
+        addGlow(d, id);
+        return d;
+    }
     switch (id) {
     case KitProp::Aerial:
         mb.box({-0.03f, 0.0f, -0.03f}, {0.03f, info.size.y, 0.03f}, c, redline::Material::Plain);
@@ -78,11 +147,12 @@ KitModels loadKitModels(redline::TextureLibrary& textures)
         out.far[size_t(k)] = kitPropSimpleMesh(id);
         const std::string path = std::string("models/redline_kits/") + info.kit + "/" + info.name + "/" + info.name + ".gltf";
         redline::ModelLoadOptions opt;
-        opt.groundAtZero = true;
-        opt.centerXZ = true;
+        opt.groundAtZero = !info.wall;
+        opt.centerXZ = !info.wall;
         std::string error;
         redline::MeshData data;
         if (redline::loadGltfModel(redline::assetPath(path), textures, data, opt, &error)) {
+            addGlow(data, id);
             out.near[size_t(k)] = std::move(data);
             ++loaded;
         } else {

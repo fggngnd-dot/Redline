@@ -32,6 +32,13 @@ enum class KitProp : uint16_t {
     SatelliteDish, // on a weighted mount
     Aerial,        // an old TV aerial on a guyed mast
     PipeRun,       // gas and conduit on sleeper blocks, 6 m
+    // Wall lights (PK3, tools/blender/make_light_kit.py): their back on the wall at z = 0, facing +Z
+    WallPack,      // LED wall pack: alleys, back walls, side walls
+    Gooseneck,     // barn light on an arm: over shop fronts
+    Bulkhead,      // caged oval: back doors, passages
+    JellyJar,      // caged jar on a box: back doors, garages
+    Sconce,        // coach lantern: beside front doors
+    Floodlight,    // twin floods: loading docks, yards
     Count
 };
 
@@ -42,7 +49,22 @@ struct KitPropInfo {
     float detailDistance;  // the full model inside this, the stand-in outside
     glm::vec3 size;        // footprint (x along, z across) and height, metres: stand-in + collision
     bool collides;
+    bool wall = false;     // hangs on a wall: model origin on the wall face at its mounting point, not stood on the ground
 };
+
+// A light's glowing face and the light it throws at night (model space).
+struct KitGlow {
+    glm::vec3 centre{0.0f}, half{0.0f}; // the lens (a box laid over it, Material::Emissive)
+    float mirrorX = 0.0f;               // non-zero: a second lens at -centre.x (twin floods)
+    glm::vec3 colour{1.0f};             // lens colour (linear; the shader scales it up at night)
+    glm::vec3 lightAt{0.0f};            // where the light sits
+    glm::vec3 lightDir{0, -1, 0};       // and points
+    float cosOuter = -2.0f;             // its cone (below -1: all round)
+    float radius = 8.0f;
+    glm::vec3 light{1.0f};              // linear colour x brightness
+};
+// Null for props that give no light.
+const KitGlow* kitPropGlow(KitProp id);
 
 const KitPropInfo& kitPropInfo(KitProp id);
 

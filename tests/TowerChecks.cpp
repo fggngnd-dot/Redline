@@ -18,6 +18,7 @@
 #include "buildings/Catalog.h"
 #include "buildings/NeonPlan.h"
 #include "props/RoofProps.h"
+#include "props/WallLights.h"
 #include "WorldMeshes.h"
 #include "buildings/Elevator.h"
 #include "buildings/TowerSystem.h"
@@ -626,6 +627,51 @@ int main()
         check(kinds[int(KitProp::RtuLarge)] > 50 && kinds[int(KitProp::Condenser)] > 500 && kinds[int(KitProp::ExhaustFan)] > 50 &&
                   kinds[int(KitProp::Skylight)] > 50,
               "AC units, condensers, kitchen fans and skylights all over", kinds[int(KitProp::ExhaustFan)]);
+    }
+
+    std::printf("Wall lights:\n");
+    {
+        using namespace sandbox::props;
+        int total = 0, onWall = 0, stable = 0, blocks = 0, lit = 0, kinds[int(KitProp::Count)] = {};
+        const int n = w.blocksPerSide();
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                const BlockPlan& b = w.planBlock(bx, bz);
+                if (b.kind != BlockKind::Urban)
+                    continue;
+                ++blocks;
+                std::vector<PlacedProp> placed, again;
+                wallLightsForBlock(w, bx, bz, placed);
+                wallLightsForBlock(w, bx, bz, again);
+                stable += placed.size() == again.size() && (placed.empty() || placed.back().position == again.back().position) ? 1 : 0;
+                for (const PlacedProp& p : placed) {
+                    ++total;
+                    ++kinds[int(p.id)];
+                    lit += kitPropGlow(p.id) ? 1 : 0;
+                    // On a wall: right on the edge of some lot's footprint (or a house's walls), facing out of it.
+                    bool on = false;
+                    for (const Lot& lot : b.lots) {
+                        const bool edgeX = (std::abs(p.position.x - lot.x0) < 0.05f || std::abs(p.position.x - lot.x1) < 0.05f) &&
+                                           p.position.z > lot.z0 - 0.05f && p.position.z < lot.z1 + 0.05f;
+                        const bool edgeZ = (std::abs(p.position.z - lot.z0) < 0.05f || std::abs(p.position.z - lot.z1) < 0.05f) &&
+                                           p.position.x > lot.x0 - 0.05f && p.position.x < lot.x1 + 0.05f;
+                        const bool inside = p.position.x > lot.x0 - 0.1f && p.position.x < lot.x1 + 0.1f && p.position.z > lot.z0 - 0.1f &&
+                                            p.position.z < lot.z1 + 0.1f;
+                        on = on || edgeX || edgeZ || (lot.house && inside);
+                    }
+                    onWall += on ? 1 : 0;
+                }
+            }
+        for (int k = int(KitProp::WallPack); k < int(KitProp::Count); ++k)
+            std::printf("    %-15s %d\n", kitPropInfo(KitProp(k)).name, kinds[k]);
+        std::printf("    %d wall lights in %d blocks\n", total, blocks);
+        check(total > blocks * 8, "the streets and alleys are lit (lights per block)", double(total) / std::max(blocks, 1));
+        check(onWall == total, "every wall light is on a wall", total - onWall);
+        check(lit == total, "every one gives light", total - lit);
+        check(stable == blocks, "every block's lights are the same every time", blocks - stable);
+        check(kinds[int(KitProp::Gooseneck)] > 500 && kinds[int(KitProp::Sconce)] > 1000 && kinds[int(KitProp::WallPack)] > 1000 &&
+                  kinds[int(KitProp::Floodlight)] > 100,
+              "shop goosenecks, door lanterns, wall packs and yard floods", kinds[int(KitProp::Gooseneck)]);
     }
 
     std::printf("%s (%d failed)\n", g_failures == 0 ? "All tower checks passed" : "TOWER CHECKS FAILED", g_failures);

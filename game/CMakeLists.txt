@@ -121,6 +121,8 @@ add_library(RedlineGame STATIC
     src/props/PropKit.h
     src/props/RoofProps.cpp
     src/props/RoofProps.h
+    src/props/WallLights.cpp
+    src/props/WallLights.h
     src/buildings/WheeliesTower.h
     src/Landmarks.h
     src/ShyTown.cpp
