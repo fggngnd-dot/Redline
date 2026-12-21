@@ -32,6 +32,7 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "city/OpenHydrants.h"
 #include "weather/BodyCold.h"
 #include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
@@ -407,6 +408,9 @@ public:
     int knockPropsNear(float radius); // knocks over the street furniture round Teo as a car would (dev, --knock-props)
     std::vector<destruction::PropKnockEvent> takePropKnockEvents() { return std::exchange(m_propKnockEvents, {}); }
     const destruction::PropKnocks& propKnocks() const { return *m_propKnocks; }
+    // Summer S10: fire hydrants people have opened on a hot day.
+    city::OpenHydrants& openHydrants() { return *m_openHydrants; }
+    const city::OpenHydrants& openHydrants() const { return *m_openHydrants; }
     // Dev menu / --house-fire: a fire in the nearest breakable building's
     // nearest room (within `reach` m). False if there's none.
     bool setNearestBuildingOnFire(float reach, bool accelerant = false);
@@ -605,6 +609,7 @@ private:
     int groundKindAt(glm::vec2 p) const;
     // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
     void stepSnowTracks();
+    void stepCarSnow(); // winter look: snow piling up on cars and blowing off them (weather/CarSnow.h)
     weather::TrackGround trackGroundAt(const glm::vec3& p) const;
     glm::vec3 groundNormalAt(glm::vec2 p) const;
     weather::SnowTracks m_tracks;
@@ -648,6 +653,8 @@ private:
     double m_lastGossip = -1.0;
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
     std::unique_ptr<destruction::PropKnocks> m_propKnocks;
+    std::unique_ptr<city::OpenHydrants> m_openHydrants;
+    float m_hydrantTimer = 0.0f;
     void stepPropKnocks();
     std::vector<destruction::PropKnockEvent> m_propKnockEvents;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
@@ -682,6 +689,9 @@ private:
     float m_coldWater = 0.0f;    // s in cold water (cold shock, then the cold taking hold)
     // Winter S6: Teo's body in the cold (weather/BodyCold.h).
     weather::ColdState m_cold;
+    int m_toldHeat = 0;     // summer S10: heat exhaustion / stroke told
+    float m_shadeCheck = 0.0f;
+    bool m_shaded = false;
     float m_shelterCheck = 0.0f;
     bool m_sheltered = false;
     int m_toldChill = 0;        // 1 cold, 2 shaking, 3 hypothermic
