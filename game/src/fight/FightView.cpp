@@ -93,7 +93,7 @@ void FightView::drawCurtain(const Simulation& sim, redline::Renderer& renderer, 
     }
 }
 
-void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj, bool hidden)
+void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& /*viewProj*/, bool hidden)
 {
     FightSystem& fs = sim.fight();
     const float now = sim.time();
@@ -121,23 +121,9 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
     m_hud.append(renderer.overlay);
     const float W = float(size.x), H = float(size.y), u = H / 1080.0f;
     const Rgba amber{1.0f, 0.78f, 0.25f, 1.0f};
-    auto project = [&](const glm::vec3& p, glm::vec2& s) {
-        const glm::vec4 c = viewProj * glm::vec4(p, 1.0f);
-        if (c.w < 0.1f)
-            return false;
-        s = {(c.x / c.w * 0.5f + 0.5f) * W, (1.0f - (c.y / c.w * 0.5f + 0.5f)) * H};
-        return s.x > 0.0f && s.x < W && s.y > 0.0f && s.y < H;
-    };
 
-    // Who you're squared up to: a small chevron over their head.
-    if (fs.playerFighting() && fs.lockedTarget() != 0)
-        if (const Pedestrian* t = sim.pedestrians().find(fs.lockedTarget())) {
-            glm::vec2 s;
-            if (project(t->bones[Head].position + glm::vec3(0.0f, 0.38f, 0.0f), s)) {
-                const float r = 9.0f * u;
-                m_hud.triangle({s.x - r, s.y - r}, {s.x + r, s.y - r}, {s.x, s.y + r * 0.4f}, amber.withAlpha(0.9f));
-            }
-        }
+    // (No marker over the head of who you're squared up to: nothing floats over
+    // people. The camera and Teo's facing show the target.)
 
     // What people shout: a subtitle line with who said it (unless the shared stack has them).
     if (!captions) {

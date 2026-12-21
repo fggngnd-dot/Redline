@@ -25,6 +25,10 @@ download without an account from https://cdn.freesound.org/previews/..., see eac
   velcro    536231 "Velcro Pull 01" by Rudmer_Rotteveel                          https://freesound.org/s/536231/
   wrapper   590221 "candyWrapper" by MrFossy                                     https://freesound.org/s/590221/
   bag       272484 "Fast_pickup_duffel_bag.wav" by Ferguido                      https://freesound.org/s/272484/
+  detector  414366 "Metal Detector Beeping" by Amazing_Brick_Movies              https://freesound.org/s/414366/
+  dig_sand  651294 "Digging in wet course sand (raw file)" by f3bbbo             https://freesound.org/s/651294/
+  dig_soil  696531 "Digging Into Soft Soil with Small Trowell.wav" by dhallcomposer https://freesound.org/s/696531/
+            675977 "S04-30 Digging with shovel; poking ground.wav" by craigsmith https://freesound.org/s/675977/
 
 Put the previews in one folder named <id>.mp3, then (needs numpy and ffmpeg):
 
@@ -139,3 +143,9 @@ takes("switch", [trim(load(423957))] + events(load(556636), 2, length=0.18, thre
 takes("velcro", [trim(load(536231))], 0.6)
 takes("wrapper", [trim(load(590221))], 0.5)
 takes("bag", events(load(272484), 2, length=0.9, gap=0.6, threshold=0.3), 0.7)
+# The metal detector's tone: a real detector's steady ~680 Hz note (the game pitches it by the
+# target's conductivity and cuts it to the length of the pass over the target).
+takes("detector", [window(load(414366), 9.36, 0.66), window(load(414366), 5.12, 0.62)], 0.5)
+# Digging: a trowel in wet sand and in soft soil, a shovel poking the ground.
+takes("dig_sand", events(load(651294), 4, length=0.7, gap=0.5, threshold=0.3), 0.55)
+takes("dig_soil", events(load(696531), 3, length=0.8, gap=0.6, threshold=0.3) + events(load(675977), 1, length=0.8, threshold=0.3), 0.55)

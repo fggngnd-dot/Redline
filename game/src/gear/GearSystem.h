@@ -6,6 +6,7 @@
 // reads the keys into GearInput, draws the result and plays the sounds; the
 // game answers questions about the world through GearWorld.
 
+#include "gear/Detector.h"
 #include "gear/GearKit.h"
 
 #include <glm/vec3.hpp>
@@ -51,6 +52,12 @@ struct GearWorld {
     std::function<bool(uint32_t id, int kind, glm::vec3& position)> locate;
     // Heal by `amount` health points; true if there was anything to heal (first aid).
     std::function<bool(float amount)> heal;
+    // The metal detector: the world's seed (where things are buried), what the ground is at a
+    // point and its height there, where the coil is now (world), and paying out a find.
+    uint64_t seed = 0;
+    std::function<Ground(glm::vec2 at, float& height)> ground;
+    glm::vec3 coil{0.0f};
+    std::function<void(const std::string& what, int dollars)> found;
 };
 
 // Something to hear (GearView plays it at `at`).
@@ -76,10 +83,15 @@ enum class GearSound : uint8_t {
     SwitchOn,     // a small electronic switch (jammer, scanner)
     SwitchOff,
     Empty,        // dead battery: the switch clicks, nothing happens
+    DetectTone,   // the metal detector answering a target (pitch by its ID)
+    DigSand,      // a trowel in sand / in soil
+    DigSoil,
 };
 struct GearEvent {
     GearSound sound;
     glm::vec3 at{0.0f};
+    float pitch = 1.0f;
+    float gain = 1.0f;
 };
 
 // Someone or something tagged through the binoculars (shown on the HUD until it runs out).
@@ -97,6 +109,10 @@ public:
     const GearKit& kit() const { return m_kit; }
 
     void step(const GearInput& in, const GearWorld& world, float dt);
+    // Another system works this tool while it's in his hands (the fishing rod: hunting's
+    // fishing draws it, poses the arms and takes the mouse). Set each frame by the game.
+    bool externalRod = false;
+    bool handledElsewhere() const { return externalRod && m_kit.held() == GearId::FishingRod; }
     // This frame's sounds (cleared by step).
     const std::vector<GearEvent>& events() const { return m_events; }
     // A message for the HUD ("Battery dead", "Photo saved", ...), and how long it has left.
@@ -134,6 +150,11 @@ public:
     // Working a tool (for the arms): 0..1 of a two-handed job, -1 idle.
     float working() const { return m_treat; }
 
+    // The metal detector: what the coil is over, and digging (0..1, -1 not digging).
+    const DetectorReading& reading() const { return m_reading; }
+    float digging() const { return m_dig; }
+    Ground groundUnderCoil() const { return m_coilGround; }
+
     // Equipment out in his hands that wants the arms (a weapon can't be drawn at the same time).
     bool handsBusy() const { return m_kit.held() != GearId::Count; }
     // Something about him a witness would describe (a mask, the bag, a tool in his hand).
@@ -144,7 +165,8 @@ public:
 private:
     void stepWorn(const GearInput& in, const GearWorld& w, float dt);
     void stepHeld(const GearInput& in, const GearWorld& w, float dt);
-    void emit(GearSound s, const glm::vec3& at) { m_events.push_back({s, at}); }
+    void emit(GearSound s, const glm::vec3& at, float pitch = 1.0f, float gain = 1.0f) { m_events.push_back({s, at, pitch, gain}); }
+    void stepDetector(const GearInput& in, const GearWorld& w, float dt);
 
     GearKit m_kit;
     std::vector<GearEvent> m_events;
@@ -171,6 +193,13 @@ private:
     float m_treat = -1.0f;
     float m_hush = 0.0f;
     float m_maskBlend = 0.0f;
+    DetectorReading m_reading;
+    Ground m_coilGround = Ground::None;
+    float m_lastSignal = 0.0f;
+    float m_dig = -1.0f;
+    float m_digSound = 0.0f;
+    uint64_t m_digUid = 0;
+    std::vector<BuriedFind> m_near;
 };
 
 } // namespace sandbox::gear

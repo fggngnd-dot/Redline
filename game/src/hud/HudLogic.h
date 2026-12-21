@@ -29,8 +29,8 @@ float wrapPi(float a);
 glm::vec2 edgePoint(glm::vec2 screen, glm::vec2 dir, float inset = 0.0f);
 
 enum class ThreatKind : uint8_t {
-    Police, // officers and patrol cars: the edge flashes red and blue
-    Caller, // someone suspicious of you or on the phone to 911: yellow
+    Police, // officers and patrol cars: steady blue near you; red and blue like a light bar once you're wanted
+    Caller, // witnesses, anyone suspicious of you or on the phone to 911, anyone squaring up to fight you: yellow
     Shooter, // someone firing at you right now: solid red, over the others
 };
 
