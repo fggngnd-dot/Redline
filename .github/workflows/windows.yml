@@ -123,6 +123,7 @@ jobs:
             @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "neon-wall-night-wet"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" }, # NEON: tubes, chaser bulbs, line lights streaking the wet street
+            @{ name = "neon-wall-no-cluster-lod"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --no-cluster-lod" }, # virtual geometry G3: the neon wall with detail levels off (tells a level bug from anything else)
             @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
             @{ name = "dev-menu";      args = "--textures 512 --menu dev" },
             @{ name = "dlss-path-emulated"; args = "--textures 512 --dlss balanced --dof 6 8 --frame-gen 3 --reflex 2"; dlss = $true }, # Frame Generation asked for but not on WARP (must fall back quietly); the renderer's DLSS path (render size, motion vectors, post at window size) with a plain stretch: WARP has no DLSS
@@ -165,6 +166,10 @@ jobs:
             if ($p.ExitCode -ne 0 -or -not (Test-Path $file)) {
               $failed += $r.name
               Write-Host "::error::$($r.name): exit $($p.ExitCode), screenshot $(if (Test-Path $file) {'saved'} else {'missing'})"
+              # A GPU crash: show its DRED report (last commands, page fault) here, the artifact host is not always reachable.
+              Get-ChildItem (Join-Path $bin "crashes") -Filter "gpu-crash-*.txt" -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object {
+                  Write-Host "::group::$($r.name): $($_.Name)"; Get-Content $_.FullName | Select-Object -First 150; Write-Host "::endgroup::" }
             }
           }
           Pop-Location
