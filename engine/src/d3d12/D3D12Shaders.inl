@@ -1730,11 +1730,27 @@ LitOut LitPS(LitVSOut i)
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
         if (leaves || strands) {
-            // The gaps between the leaves (or strands). Hair: dithered over a
-            // band of coverage (temporal AA blends it), so strand edges and
-            // thin tips go soft instead of a hard cut-out.
-            float cut = strands ? 0.22 + 0.56 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0) : 0.5;
-            if (arm.r < cut) discard;
+            // The gaps between the leaves (or strands). Hair (cards, lashes,
+            // brows): an anti-aliased alpha test (Golus 2017). Coverage is
+            // boosted as the texture shrinks (else thin strands vanish in the
+            // mips), then sharpened to a one-pixel edge, and only that edge is
+            // dithered (temporal AA blends it). The old wide dither band broke
+            // thin lashes and brow hairs into speckles up close.
+            if (strands) {
+                float tw, th, tl;
+                tArm.GetDimensions(tw, th, tl);
+                float2 du = ddx(tuv) * float2(tw, th), dv = ddy(tuv) * float2(tw, th);
+                float lod = max(0.5 * log2(max(max(dot(du, du), dot(dv, dv)), 1e-8)), 0.0);
+                // A lash or brow hair is narrower than a pixel up close: thicken each
+                // strand with its own blurred coverage (a mip up), so
+                // the row reads as hairs in a soft band rather than scattered dots.
+                float soft = tArm.SampleBias(sAniso, tc, gUpscale.x + 1.0).r;
+                float a = max(arm.r, soft * 1.15) * (1.0 + 0.25 * lod);
+                float cov = saturate((a - 0.5) / max(fwidth(a), 1e-4) + 0.5);
+                if (cov <= 0.02 + 0.96 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0)) discard;
+            } else if (arm.r < 0.5) {
+                discard;
+            }
             texAO = 1.0;
         }
         if (i.mat == MAT_DECAL) {
