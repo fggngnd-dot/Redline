@@ -222,6 +222,15 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
         "hunting", 1, 1, [&sim](std::ostream& f) { sim.hunting().save(f); },
         [&sim](const std::string& l, int) { return sim.hunting().loadLine(l); }, [&sim] { sim.hunting().clearProgress(); },
         order::People + 60);
+    // Street events: how each has gone (encounters/Encounters.h).
+    reg.addLines(
+        "encounters", 1, 1, [&sim](std::ostream& f) { sim.encounters().save(f); },
+        [&sim](const std::string& l, int) { return sim.encounters().loadLine(l); },
+        [&sim] {
+            sim.encounters().clear(&sim);
+            sim.encounters().clearTally();
+        },
+        order::People + 45);
     // Cars of Teo's in the city impound (city/CityServices.h).
     reg.addLines(
         "impound", 1, 1, [&sim](std::ostream& f) { sim.city().saveImpound(f); },

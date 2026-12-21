@@ -56,6 +56,7 @@ enum class Prop : uint8_t {
     // TV news crews (city/NewsCrews.cpp).
     Microphone,  // a reporter's hand mic with the station's flag on it
     NewsCamera,  // a shoulder-mount news camera (carried by its top handle, or up on the shoulder)
+    StopPaddle,  // a school crossing guard's hand-held STOP sign
     Count
 };
 
@@ -75,6 +76,9 @@ enum class Activity : uint8_t {
     EatPaleta, EatElote, EatHotDog, EatIceCream, SellMagazine,
     // TV news (city/NewsCrews.cpp): a reporter on the air, a photographer shooting on the shoulder.
     ReportLive, ShootVideo,
+    // A school crossing guard at a corner, STOP paddle in hand (never in the road's
+    // signal poles: Ambient.cpp keeps them by the crosswalk, clear of the corner).
+    CrossingGuard,
     Count
 };
 

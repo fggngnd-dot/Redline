@@ -102,6 +102,7 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_wanted.clear();
     m_pendingMessages.clear();
     m_pendingRadio.clear();
+    m_radioEditor.clear();
     m_held.clear();
     m_phoneCalls.clear();
     m_vehicleOnAir.clear();
@@ -365,7 +366,15 @@ void EmergencyServices::call(const World& w, const PoliceCall& c, const SuspectD
     // On the radio: what, where, and everything the callers said about the suspect.
     const std::string place = services::radioPlace(w, c.position);
     const uint32_t seed = inc.id * 7919u + m_radioSeed++;
-    if (c.crime) {
+    if (c.crime && m_wanted.active() && m_starsOnAir > 0 && time - m_lastDescriptionOnAir < 120.0f) {
+        // The manhunt's already on the air: another caller about the same thing is a
+        // short line, not the whole call and description again.
+        const radio::CallCode cc = radio::callCode(c.what);
+        const std::string what = cc.plain.empty() ? c.what : cc.plain;
+        dispatchSays(time + 0.5f, std::string(radio::pick(seed, {"More calls coming in. ", "Additional callers, ", "Be advised, another caller reporting ",
+                                                                 "We're getting more calls, ", "Second caller now, "})) +
+                                      what + ", " + place + ".");
+    } else if (c.crime) {
         dispatchSays(time + 0.5f, radio::crimeCall(c.what, place, described, time, seed));
         if (described.usable(Trait::Vehicle, time) || described.usable(Trait::VehicleColour, time))
             m_vehicleOnAir = described.get(Trait::VehicleColour) + described.get(Trait::Vehicle);
@@ -1054,11 +1063,17 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         const char* ramp = s == 2 ? radio::pick(seed, {"All units, suspect is now wanted on multiple counts. Additional units, respond.",
                                                        "Be advised, suspect is wanted in connection with several incidents. Additional units responding."})
                          : s == 3 ? radio::pick(seed, {"All units, suspect is considered armed and dangerous. Use caution.",
-                                                       "Priority traffic. Suspect is armed and dangerous. All units, use caution."})
+                                                       "Priority traffic. Suspect is armed and dangerous. All units, use caution.",
+                                                       "Be advised, suspect is armed. Approach with extreme caution.",
+                                                       "All units, consider the subject armed. Do not approach alone."})
                          : s == 4 ? radio::pick(seed, {"All available units respond. Officers are requesting backup.",
-                                                       "Priority traffic. All available units, officers need assistance."})
+                                                       "Priority traffic. All available units, officers need assistance.",
+                                                       "Ten-one, officers need help. Every available car, go.",
+                                                       "All units, drop what you're doing and assist. This one's not stopping."})
                          : s == 5 ? radio::pick(seed, {"All units, all units. Maximum response. Tactical teams are rolling.",
-                                                       "Priority traffic, all units. Air support and tactical are en route."})
+                                                       "Priority traffic, all units. Air support and tactical are en route.",
+                                                       "SWAT has been activated. All units, set up a perimeter and hold it.",
+                                                       "Command is mobilizing tactical. Units, contain, do not engage alone."})
                                   : radio::pick(seed, {"All units, be advised: the Governor has activated the Kaskaw National Guard. "
                                                        "Military units are rolling out of Fort Ironclad. Keep the channel clear.",
                                                        "Priority traffic. The National Guard is deploying from Fort Ironclad and the armories. "
@@ -1078,7 +1093,9 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         }
         say(out, "Police lost you: the search is called off");
         dispatchSays(time, radio::pick(m_radioSeed++, {"All units, code four. Suspect not located, the search is called off. Resume patrol.",
-                                                       "All units, code four. Clear from the search, resume normal patrol."}));
+                                                       "All units, code four. Clear from the search, resume normal patrol.",
+                                                       "Units, cancel the search. Suspect's gone to ground. Back to your beats.",
+                                                       "All units, we're standing down. Description stays out, keep an eye open."}));
     }
     if (!m_wanted.active()) {
         m_starsOnAir = 0;
@@ -1102,7 +1119,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         int details = 0;
         for (int t = 0; t < kTraits; ++t)
             details += d.usable(Trait(t), time) && Trait(t) != Trait::Heading && Trait(t) != Trait::Street ? 1 : 0;
-        if (details >= m_detailsOnAir + 2 && time - m_lastDescriptionOnAir > 25.0f) {
+        if (details >= m_detailsOnAir + 2 && time - m_lastDescriptionOnAir > 60.0f) {
             ++m_radioSeed;
             dispatchSays(time + 1.0f, radio::descriptionUpdate(d, time, seed));
             m_lastDescriptionOnAir = time;
@@ -1113,7 +1130,8 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     chatter(w, player, time);
     for (size_t i = 0; i < m_pendingRadio.size();) {
         if (m_pendingRadio[i].first <= time) {
-            out.radio.push_back(std::move(m_pendingRadio[i].second));
+            if (m_radioEditor.admit(m_pendingRadio[i].second, time))
+                out.radio.push_back(std::move(m_pendingRadio[i].second));
             m_pendingRadio.erase(m_pendingRadio.begin() + std::ptrdiff_t(i));
             continue;
         }
@@ -1166,12 +1184,16 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
                     say(out, "Dispatch: units responding from " + u->homeName + ", ETA " + seconds(u->eta));
                 const uint32_t seed = m_radioSeed++;
                 const bool onRoad = u->phase != ServiceUnit::Phase::Dispatched;
-                unitSays(time + 2.0f, *u, callsign(*u) + ", " +
-                                          (onRoad ? std::string(radio::pick(seed, {"I'm clear, show me responding to the manhunt.",
-                                                                                   "turning around, en route to assist."}))
-                                                  : radio::pick(seed, {"show me responding from ", "en route from ", "responding, code three, from "}) +
-                                                        u->homeName + "."));
-                dispatchSays(time + 2.2f, std::string(radio::pick(seed + 1, {"Copy, ", "Ten-four, "})) + callsign(*u) + ".", false, true);
+                // Only the first car or two are worth a line: a scanner doesn't read out every unit joining in.
+                if (hunting < 2)
+                    unitSays(time + 2.0f, *u, callsign(*u) + ", " +
+                                              (onRoad ? std::string(radio::pick(seed, {"I'm clear, show me responding to the manhunt.",
+                                                                                       "turning around, en route to assist.",
+                                                                                       "breaking off, I'll come help.",
+                                                                                       "I'm close, heading your way."}))
+                                                      : radio::pick(seed, {"show me responding from ", "en route from ", "responding, code three, from ",
+                                                                           "rolling out of ", "leaving now from "}) +
+                                                            u->homeName + "."));
                 // The county's people work the city's radio as well as their own: slower.
                 m_nextPoliceAt = time + (m_mode == DispatchMode::Backup ? 30.0f : 4.0f);
             }
@@ -1568,12 +1590,22 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                     else
                         out.shots.push_back(muzzle);
                     o.lastShot = time;
-                    if (time - m_lastShotsOnAir > 15.0f) {
+                    if (time - m_lastShotsOnAir > 30.0f) {
                         m_lastShotsOnAir = time;
                         const services::StreetTravel st = services::streetTravel(w, player.feet, {});
-                        unitSays(time, u, callsign(u) + ", shots fired! Shots fired" +
-                                              (st.street.empty() ? std::string("!") : ", " + st.street + "!") +
-                                              " Suspect is shooting at officers. Send everybody!", true);
+                        const std::string where = st.street.empty() ? std::string("") : st.street;
+                        const uint32_t k = m_radioSeed++;
+                        std::string line;
+                        switch (k % 7u) {
+                        case 0: line = ", shots fired! Shots fired" + (where.empty() ? std::string("!") : ", " + where + "!") + " Suspect is shooting at officers!"; break;
+                        case 1: line = ", we're taking fire" + (where.empty() ? std::string("") : " on " + where) + "! Need units now!"; break;
+                        case 2: line = ", ten-thirty-three! Shots fired at police" + (where.empty() ? std::string("!") : ", " + where + "!"); break;
+                        case 3: line = ", he's shooting at us! " + (where.empty() ? std::string("Get me backup!") : where + ", get me backup!"); break;
+                        case 4: line = ", rounds incoming" + (where.empty() ? std::string("") : ", " + where) + "! Officers under fire!"; break;
+                        case 5: line = ", shots fired, shots fired! " + std::string(radio::pick(k, {"We're pinned down!", "Suspect is firing on us!", "Send everybody!"})); break;
+                        default: line = ", still taking fire" + (where.empty() ? std::string("!") : " at " + where + "!") + " Expedite!"; break;
+                        }
+                        unitSays(time, u, callsign(u) + line, true);
                     }
                     Disturbance g;
                     g.kind = Disturbance::Kind::Gunshot;

@@ -5,3 +5,4 @@ night-aerial | Downtown at night from the air | --time 3 --no-lens --camera 1500
 night-street | A downtown street at night: lamps, lit windows, parked cars | --time 3 --no-lens --camera 1012 3.5 -530 -61 -12
 night-rain | Downtown at night in the rain | --time 3 --no-lens --rain 0.8 --camera 1012 3.5 -530 -61 -12
 aurora | Northern lights over the lakefront | --time 3 --aurora 1 --clouds 0 --no-lens --camera 1500 40 -300 0 9
+neon-wall | A wall of neon signs at the end of a wet street: a chasing marquee, a failing NO, colour streaks on the road | --time 3 --wet --neon-demo --no-lens

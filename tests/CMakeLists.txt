@@ -3,7 +3,7 @@ add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
-add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
 target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -236,6 +236,10 @@ target_link_libraries(RedlineInvestigationChecks PRIVATE RedlineGame)
 add_executable(RedlineClusterChecks ClusterChecks.cpp)
 target_link_libraries(RedlineClusterChecks PRIVATE RedlineGame)
 
+# Neon signs: lettering, tube meshes, line lights, flicker sums, chunk removal.
+add_executable(RedlineNeonChecks NeonChecks.cpp)
+target_link_libraries(RedlineNeonChecks PRIVATE RedlineGame)
+
 # How sound travels (audio A1): ISO 9613-1 air absorption against the standard's
 # table, Doppler, direction in the head, the Brown-Duda head model, speakers
 # darker behind, walls that block and corners that obstruct, the city far off.
@@ -246,9 +250,20 @@ target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
 add_executable(RedlineMusicChecks MusicChecks.cpp)
 target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 
+# Gig apps (DoorDosh, Amazoom Flex, Lyfted): demand by hour, pay (base, peak,
+# surge, tips), offers that ping and run out, stars and tips from how a run
+# went, streaks and challenges, the low-rating pause, ride smoothness, saving.
+add_executable(RedlineGigChecks GigChecks.cpp)
+target_link_libraries(RedlineGigChecks PRIVATE RedlineGame)
+
 # Winter S6: breath, winter dress and Teo's body in the cold.
 add_executable(RedlineColdChecks ColdChecks.cpp)
 target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
+
+# Bar games (gigs J7): the pool table's physics against real billiards numbers, eight-ball's rules,
+# the computer players.
+add_executable(RedlinePoolChecks PoolChecks.cpp)
+target_link_libraries(RedlinePoolChecks PRIVATE RedlineGame)
 
 # Excavators anyone can drive: climbing in and out, the arm's speeds and chain, slewing,
 # digging and dumping, the tracks, the pose kept after leaving.
@@ -260,3 +275,9 @@ target_link_libraries(RedlineExcavatorChecks PRIVATE RedlineGame)
 # things, every hold's grip, and the Blender kit's meshes.
 add_executable(RedlineGearChecks GearChecks.cpp)
 target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
+# Random street events: every line has its voice slot and the recording script
+# lists them; the director's timing and odds; and each of the six events (purse
+# snatch, mugging, carjacking, collapse, breakdown, foot chase) played to the
+# helping end and the darker one, with the money and police reports; saving.
+add_executable(RedlineEncounterChecks EncounterChecks.cpp)
+target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)

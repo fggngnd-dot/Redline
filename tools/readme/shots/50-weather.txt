@@ -1,6 +1,23 @@
 @section Weather and seasons
-storm-country | A thunderstorm on a country road: dark storm sky, rain murk, the road running with water | --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4
-storm-downtown | Downtown under a thunderstorm | --weather thunderstorms --storm-here --camera 1012 3.5 -530 -61 -12
-snow-street | Winter: snow on a downtown street | --month 1 --snow 0.3 --camera 1012 3.5 -530 -61 -12
-snow-country | Winter in the country | --month 1 --snow 0.4 --player-at 946 4600 0 --camera 946 18 4700 0 -4
+storm-country | A thunderstorm on a country road: dark storm sky, rain murk, the road running with water | --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4 --hour 12.5
+storm-downtown | Downtown under a thunderstorm | --weather thunderstorms --storm-here --camera 1012 3.5 -530 -61 -12 --hour 12.5
+snow-street | Winter: snow on a downtown street | --month 1 --snow 0.3 --camera 1012 3.5 -530 -61 -12 --hour 12.5
+snow-country | Winter in the country | --month 1 --snow 0.4 --player-at 946 4600 0 --camera 946 18 4700 0 -4 --hour 12.5
 autumn-road | October on a country road | --month 10 --time 1 --player-at 946 4600 0 --camera 946 18 4700 180 -4
+# Seasons (the seasons thread): the date and hour pinned, so the light matches.
+winter-street-snow | A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees | --date 01-20 --snow 0.25 --cold -4 --camera 1012 3.5 -530 -61 -12 --hour 12.5
+winter-frost-morning | A clear January morning with no snow down: hoar frost, frozen puddles, bare street trees | --date 01-10 --cold -6 --hour 7.6 --snow 0 --puddles 0.8 --frost 0.85 --camera 1012 3.5 -530 -61 -12
+winter-blizzard | A blizzard downtown | --date 01-20 --weather blizzard --snow 0.3 --camera 1012 3.5 -530 -61 -12 --hour 12.5
+winter-snowing-street | Snowing on a downtown street: a flat grey sky, tyre ruts packed along the lanes, plow banks at the kerbs | --date 01-20 --weather snow --snow 0.3 --road-snow 30 --cold -6 --hour 12 --camera 1012 1.8 -530 -61 -2
+winter-snowed-in-cars | A side street in a snowstorm: parked cars buried under their own caps of snow | --date 01-20 --weather snow --snow 0.3 --road-snow 30 --cold -6 --hour 12 --fly-at 0 --camera -606 2.0 -2640 120 4
+winter-night-snow | Snow falling at night: the street lamps glowing through it | --date 01-20 --weather snow --snow 0.3 --road-snow 30 --cold -6 --hour 21 --camera 1012 1.8 -530 -61 -2
+winter-frozen-lake | The lake frozen and snowed over, the skyline lost in the snow | --date 01-25 --weather snow --snow 0.25 --cold -10 --ice 25 --hour 14 --fly-at 0 --camera 1560 4 -700 160 -6
+spring-ice-jam | Spring break-up: the river's ice run jammed at its mouth against the harbour ice | --date 03-20 --hour 12 --snow 0 --ice-run 0.25 --fly-at 61 --camera 1568 80 -760 0 -60
+spring-mud-season | Late March in the country: the frost coming out of the ground, mud and standing meltwater in the fields | --date 03-25 --hour 12 --snow 0 --mud 0.9 --fly-at 61 --camera 946 22 4700 52 -22
+spring-blossom | April in Shy Town: fresh leaves and the first flowering street trees | --date 04-14 --hour 11 --camera 1012 3.5 -530 -61 -12
+summer-hydrant | A July heat wave on a two-flat street: an opened fire hydrant throwing water across the road | --date 07-22 --hour 16 --cold 9 --weather fair --player-at -60 -20 180 --hydrants 70 --fly-at 61 --camera -66 1.6 8 -74 -6
+summer-road-heat | A hot July afternoon on a country road: the tarmac shimmering with mirage pools | --date 07-22 --hour 15 --cold 9 --weather fair --player-at 946 4600 0 --fly-at 61 --camera 946 15.4 4700 0 0
+autumn-early-dark | Mid-November, a quarter to five: the sun already down, the street lamps and windows on | --date 11-15 --hour 16.75 --camera 1012 3.5 -530 -61 -12
+christmas-lights | Five days before Christmas at dusk: lights along the eaves, wreaths, an inflatable snowman | --date 12-20 --hour 17.4 --fly-at 0 --camera -344 7 1185 0 -10
+green-river | The St. Patrick's parade Saturday: the river through the Loop dyed green | --date 03-13 --hour 14 --green-river 1 --fly-at 0 --camera 1250 70 -790 270 -22
+fireworks | The Fourth of July show over the lake, seen from the pier | --date 07-04 --hour 21.9 --fireworks 40 --fly-at 0 --camera 1560 14 -700 110 20

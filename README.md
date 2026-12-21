@@ -14,7 +14,7 @@ Older pictures, kept as a record of how far it has come: [docs/HISTORY.md](docs/
 <!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
 ## How it looks now
 
-Drawn on 2026-12-20 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
+Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
 
 ### Shy Town by day
 
@@ -43,7 +43,8 @@ Drawn on 2026-12-20 by the README shots job from the latest `main` (Linux, softw
 
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/showroom.jpg" alt="The car models lined up along a Shy Town kerb"><br><sub>The car models lined up along a Shy Town kerb</sub></td><td width="50%"><img src="docs/screenshots/latest/chase-cam.jpg" alt="Driving, chase camera"><br><sub>Driving, chase camera</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/crash-demo.jpg" alt="Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street"><br><sub>Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/crash-demo.jpg" alt="Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street"><br><sub>Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street</sub></td><td width="50%"><img src="docs/screenshots/latest/bike-ride.jpg" alt="Riding a Divvy-Up share bike through Shy Town"><br><sub>Riding a Divvy-Up share bike through Shy Town</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/scooter-ride.jpg" alt="On a Lame Gen 4 rental e-scooter, stood on the deck"><br><sub>On a Lame Gen 4 rental e-scooter, stood on the deck</sub></td><td width="50%"><img src="docs/screenshots/latest/scooter-corral.jpg" alt="A sidewalk scooter corral: Burd and Lame rentals parked along the kerb by their lock-to rail"><br><sub>A sidewalk scooter corral: Burd and Lame rentals parked along the kerb by their lock-to rail</sub></td></tr>
 </table>
 
 ### Weather and seasons
@@ -51,7 +52,9 @@ Drawn on 2026-12-20 by the README shots job from the latest `main` (Linux, softw
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: dark storm sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: dark storm sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/snow-street.jpg" alt="Winter: snow on a downtown street"><br><sub>Winter: snow on a downtown street</sub></td><td width="50%"><img src="docs/screenshots/latest/snow-country.jpg" alt="Winter in the country"><br><sub>Winter in the country</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/autumn-road.jpg" alt="October on a country road"><br><sub>October on a country road</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/autumn-road.jpg" alt="October on a country road"><br><sub>October on a country road</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-blizzard.jpg" alt="A blizzard downtown"><br><sub>A blizzard downtown</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/winter-snowed-in-cars.jpg" alt="A side street in a snowstorm: parked cars buried under their own caps of snow"><br><sub>A side street in a snowstorm: parked cars buried under their own caps of snow</sub></td><td width="50%"><img src="docs/screenshots/latest/spring-mud-season.jpg" alt="Late March in the country: the frost coming out of the ground, mud and standing meltwater in the fields"><br><sub>Late March in the country: the frost coming out of the ground, mud and standing meltwater in the fields</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/summer-hydrant.jpg" alt="A July heat wave on a two-flat street: an opened fire hydrant throwing water across the road"><br><sub>A July heat wave on a two-flat street: an opened fire hydrant throwing water across the road</sub></td><td width="50%"><img src="docs/screenshots/latest/green-river.jpg" alt="The St. Patrick's parade Saturday: the river through the Loop dyed green"><br><sub>The St. Patrick's parade Saturday: the river through the Loop dyed green</sub></td></tr>
 </table>
 
 ### Fire and destruction
@@ -76,6 +79,7 @@ Drawn on 2026-12-20 by the README shots job from the latest `main` (Linux, softw
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/map-city.jpg" alt="The full map over Shy Town"><br><sub>The full map over Shy Town</sub></td><td width="50%"><img src="docs/screenshots/latest/menu-main.jpg" alt="The main menu over Shy Town at dusk"><br><sub>The main menu over Shy Town at dusk</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/police-station.jpg" alt="The 1st District police station"><br><sub>The 1st District police station</sub></td><td width="50%"><img src="docs/screenshots/latest/phone-texts.jpg" alt="Texting on Teo's phone"><br><sub>Texting on Teo's phone</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/gear-wheel.jpg" alt="Teo's equipment: binoculars, flashlight, masks, break-in tools and more"><br><sub>Teo's equipment: binoculars, flashlight, masks, break-in tools and more</sub></td><td width="50%"><img src="docs/screenshots/latest/metal-detector.jpg" alt="Sweeping a Lake Kaskaw beach with the metal detector"><br><sub>Sweeping a Lake Kaskaw beach with the metal detector</sub></td></tr>
 </table>
 <!-- latest-shots:end -->
 
@@ -491,19 +495,17 @@ comes is the nearest, from a real station, through real traffic.
   in custody. Paramedics and fire crews talk too, and other units' routine
   traffic (traffic stops, plate checks) murmurs underneath and sometimes
   talks over it. The wording changes from call to call.
-- **Natural voices.** The radio uses Piper, an offline neural
-  text-to-speech program (MIT licence), with voices trained on
-  public-domain recordings: one for the dispatcher, three for the units.
-  CMake downloads them (about 330 MB, pinned and hash-checked) into
-  `bin/assets/voices` the first time you configure; turn that off with
-  `-DREDLINE_DOWNLOAD_VOICES=OFF`. Without them the radio uses the voice
-  built into Windows. The radio effect is light on purpose (band-limited,
-  gentle compression, faint static, squelch and a chirp) so every word is
-  clear. `--noradio` turns the voice off; `--radio-demo FILE.wav` records a
+- **No synthetic voices.** Every asset in Redline is made by people or
+  recorded for real; AI generation is a last resort. The dispatcher's lines
+  aren't recorded yet, so each call shows as a subtitle at the bottom of the
+  screen while the radio keys up, hisses and lets go with real
+  walkie-talkie recordings. The radio effect (band-limited, gentle
+  compression, faint static, squelch) is ready for her recorded takes.
+  `--noradio` turns the radio sound off; `--radio-demo FILE.wav` records a
   sample.
-- **Subtitles are optional.** Press **O** (or start with `--subtitles`) to
-  show the radio's words at the bottom of the screen, the call log and what
-  the police know about you. Off by default: you hear it instead.
+- **Subtitles.** The radio's words always show while she has no recorded
+  voice. Press **O** (or start with `--subtitles`) to also show the call
+  log and what the police know about you.
 - **A bag of cash.** Taking big money from a bank (a teller's drawer, the
   safe, the vault) puts it in a black duffel bag in your hand, and
   witnesses describe it. You lose it if you're busted or wasted (`--carry`

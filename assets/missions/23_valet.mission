@@ -1,0 +1,176 @@
+# Job: a valet shift at The Fake Drake Hotel (plan doc J5, gigs).
+#
+# How real valets work: the car pulls up, the valet hands the guest a ticket,
+# hangs the key on the key board and runs the car to the garage; when the
+# guest comes back with the ticket the valet runs to the garage and brings it
+# round. Tips are mostly $2-$3 ($1 to $10+), more for speed; a scrape comes
+# out of the valet's pay. Here: three cars, one of them the quickest car on
+# the island, and the temptation that comes with it (a spin round the block,
+# or keeping it).
+
+mission valet
+title "Valet shift"
+kind job
+giver "The Fake Drake Hotel"
+blurb "Park the cars. Don't scratch the cars. Don't take the cars."
+requires done.out
+repeatable
+start stand 4
+
+cast boss "Marguerite (valet captain)" voice 3
+cast teo "Teo" voice 1
+cast guest1 random voice random
+cast guest2 random voice random
+cast guest3 random voice random
+
+marker hotel place "The Fake Drake Hotel" kerb
+marker stand near hotel 6 5
+marker bossspot near hotel 7 6
+marker curb near hotel -6 0
+marker curbspot near hotel -6 4
+marker garage place "Chanticleer Hotel Valet" kerb
+marker bay1 near garage 4 -1
+marker bay2 near garage 12 -1
+marker bay3 near garage 20 -1
+marker keys near garage 0 6
+marker spin random landmark from hotel within 700 1400 kerb
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+actor boss 19 at bossspot 270
+say boss "You're the new guy? Vest's on the hook. Ticket stub to the guest, key on the board, car to the Chanticleer garage."
+say boss "They tip when they get the car back. Scratch one and it's coming out of your pay. Clear?"
+say teo "Clear."
+wait_talk
+set valet.tips 0
+
+# --- Car 1: a sedan, a regular ---
+car c1 1 at curb paint 2
+actor guest1 random at curbspot 90
+say guest1 "Evening. Checking in, three nights. It pulls left a little."
+objective "Take {guest1}'s car to the garage"
+enter c1
+timer route bay1 1.3 "Park it"
+reach bay1 in c1 6 stop
+timer stop
+damage c1 valet.dent1
+objective "Hang the key on the board"
+reach keys on_foot 3
+if timer.left > 15
+  add valet.fast 1
+end
+
+# --- Car 2: the quickest car in Kaskaw ---
+objective "Back to the stand"
+reach stand on_foot 4
+car c2 sports at curb paint 1
+actor guest2 random at curbspot 90
+say guest2 "Don't. Even. Think about it. I know exactly how many miles are on it."
+say teo "Wouldn't dream of it."
+wait_talk
+objective "Take {guest2}'s car to the garage"
+enter c2
+choice tempt "Three blocks to the garage. Or three hundred horsepower to the lake." 10 1
+  option park "Straight to the garage"
+  option spin "Once round the block"
+  option keep "Keep driving. Forever."
+if choice.tempt == keep
+  say teo "Sorry, Marguerite."
+  say boss phone "Where are you going? THAT'S NOT THE GARAGE!"
+  wanted 2
+  log "Valet: drove off in a guest's car and kept going."
+  objective "Lose the cops"
+  lose_cops
+  say teo "Nice ride. Terrible job."
+  wait_talk
+  pass
+end
+if choice.tempt == spin
+  objective "Take it for a spin past {spin}"
+  reach spin in c2 30
+  roll gps 2
+  if roll.gps == 1
+    say boss phone "The guest's tracking app just pinged him. He says his car's doing ninety on the lakefront. Is that you?"
+    say teo "...Traffic's bad, I took the long way."
+    set valet.caught 1
+  else
+    say teo "Okay. Okay. Worth it."
+  end
+  wait_talk
+end
+objective "Park {guest2}'s car"
+reach bay2 in c2 6 stop
+damage c2 valet.dent2
+objective "Hang the key on the board"
+reach keys on_foot 3
+
+# --- Car 3: an SUV, a family ---
+objective "Back to the stand"
+reach stand on_foot 4
+car c3 3 at curb paint 5
+actor guest3 random at curbspot 90
+say guest3 "There's a car seat in the back. Please don't move it. It took forty minutes."
+objective "Take {guest3}'s car to the garage"
+enter c3
+reach bay3 in c3 6 stop
+damage c3 valet.dent3
+objective "Hang the key on the board"
+reach keys on_foot 3
+
+# --- The guests come back ---
+objective "Ticket 1: bring {guest1}'s car round"
+enter c1
+timer route curb 1.3 "Bring it round"
+reach curb in c1 8 stop
+timer stop
+if valet.dent1 > 8
+  say guest1 "Is that a new scratch? That's a new scratch. I want to speak to your manager."
+  cash -40
+  log "Valet: a scratch on a guest's sedan came out of Teo's pay ($40)."
+elif timer.left > 10
+  say guest1 "That was quick. Here, buy yourself something."
+  cash 10
+else
+  say guest1 "Thanks."
+  cash 3
+end
+wait_talk
+
+objective "Ticket 2: bring {guest2}'s car round"
+reach garage on_foot 12
+enter c2
+reach curb in c2 8 stop
+if valet.caught == 1
+  say guest2 "Ninety. On the lakefront. I have it on my phone. I'm calling your boss. Then my lawyer."
+  say boss "You're done. Give me the vest."
+  log "Valet: fired for joyriding a guest's car (the tracking app caught it)."
+  wait_talk
+  pass
+end
+if valet.dent2 > 4
+  say guest2 "WHAT DID YOU DO TO MY CAR?"
+  cash -150
+  log "Valet: a scrape on the supercar came out of Teo's pay ($150)."
+else
+  say guest2 "Not a mark on it. Good man. Here."
+  cash 20
+end
+wait_talk
+
+objective "Ticket 3: bring {guest3}'s car round"
+reach garage on_foot 12
+enter c3
+reach curb in c3 8 stop
+if valet.dent3 > 8
+  say guest3 "There's a dent in the door! With the kids right there!"
+  cash -40
+else
+  say guest3 "Car seat's still in. You're a hero. Here you go."
+  cash 5
+end
+wait_talk
+say boss "Shift's done. Forty for the shift, plus whatever they gave you. Same time tomorrow?"
+cash 40
+add standing.valet 1
+wait_talk
+pass
