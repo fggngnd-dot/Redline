@@ -85,6 +85,9 @@ GearView::GearView(redline::audio::AudioDevice* audio) : m_audio(audio)
     m_s.velcro = b.takes("gear/velcro");
     m_s.wrapper = b.takes("gear/wrapper");
     m_s.bag = b.takes("gear/bag");
+    m_s.detector = b.takes("gear/detector");
+    m_s.digSand = b.takes("gear/dig_sand");
+    m_s.digSoil = b.takes("gear/dig_soil");
 }
 
 void GearView::loadHud()
@@ -193,8 +196,8 @@ GearInput GearView::readInput(const redline::Window& window, const GearSystem& g
             in.pick = m_hover;
         return in;
     }
-    // The tool in his hands: the mouse is the tool's.
-    if (gear.kit().held() != GearId::Count) {
+    // The tool in his hands: the mouse is the tool's (not the rod's while fishing works it).
+    if (gear.kit().held() != GearId::Count && !gear.handledElsewhere()) {
         in.aim = window.isMouseDown(redline::MouseButton::Right);
         in.use = window.isMouseDown(redline::MouseButton::Left);
         in.usePressed = window.wasMousePressed(redline::MouseButton::Left);
@@ -206,7 +209,7 @@ GearInput GearView::readInput(const redline::Window& window, const GearSystem& g
 
 // --- Sound -------------------------------------------------------------------
 
-void GearView::playSound(GearSound s, const glm::vec3& at, const glm::vec3& ear, const glm::vec3& right)
+void GearView::playSound(GearSound s, const glm::vec3& at, const glm::vec3& ear, const glm::vec3& right, float evPitch, float evGain)
 {
     if (!m_audio)
         return;
@@ -240,6 +243,11 @@ void GearView::playSound(GearSound s, const glm::vec3& at, const glm::vec3& ear,
     case GearSound::SwitchOn: bank = &m_s.sw; gain = 0.45f; break;
     case GearSound::SwitchOff: bank = &m_s.sw; gain = 0.42f; pitch = 0.95f; break;
     case GearSound::Empty: bank = &m_s.click; gain = 0.35f; pitch = 0.82f; break;
+    // The detector's tone is a recorded detector beep, pitched to the target's ID (low iron-ish
+    // foil, middling gold, high silver/copper) like a real multi-tone machine.
+    case GearSound::DetectTone: bank = &m_s.detector; gain = 0.42f; break;
+    case GearSound::DigSand: bank = &m_s.digSand; gain = 0.55f; break;
+    case GearSound::DigSoil: bank = &m_s.digSoil; gain = 0.55f; break;
     }
     if (!bank || bank->empty())
         return;
@@ -249,7 +257,8 @@ void GearView::playSound(GearSound s, const glm::vec3& at, const glm::vec3& ear,
     const float dist = glm::length(d);
     p.gain = gain / std::max(1.0f, dist * 1.2f);
     p.pan = dist > 0.05f ? std::clamp(glm::dot(d / dist, right), -1.0f, 1.0f) * 0.6f : 0.0f;
-    p.pitch = pitch * (0.97f + 0.06f * hash01(m_seed)); // no two takes the same
+    p.gain *= evGain;
+    p.pitch = s == GearSound::DetectTone ? evPitch : pitch * evPitch * (0.97f + 0.06f * hash01(m_seed)); // no two takes the same
     p.bus = redline::audio::Bus::Effects;
     m_audio->add(std::make_shared<redline::audio::OneShotVoice>(clip, p));
 }
@@ -259,7 +268,7 @@ void GearView::update(const GearSystem& gear, float dt, const glm::vec3& ear, co
     m_lastMask = gear.kit().mask();
     if (!paused) {
         for (const GearEvent& e : gear.events())
-            playSound(e.sound, e.at, ear, right);
+            playSound(e.sound, e.at, ear, right, e.pitch, e.gain);
         // The lighter's flame: a fast, uneven flicker.
         m_flicker += (hash01(m_seed) - 0.5f) * 0.6f - m_flicker * std::min(1.0f, dt * 14.0f);
         m_shutterFlash = std::max(0.0f, m_shutterFlash - dt);
@@ -294,7 +303,7 @@ void GearView::draw(const GearSystem& gear, const std::array<BoneTransform, Bone
 
     // The tool in his hands.
     const GearId held = kit.held();
-    if (!inCar && held != GearId::Count && hold.posed) {
+    if (!inCar && held != GearId::Count && hold.posed && !gear.handledElsewhere()) {
         const glm::mat3 rot = basis(facing * hold.forwardModel, facing * hold.upModel);
         const glm::vec3 grip = feet + facing * hold.gripModel;
         const std::string& node = gearInfo(held).node;
@@ -433,7 +442,7 @@ void GearView::drawHud(const GearSystem& gear, redline::Renderer& renderer, glm:
 
         // What's in his hands, its state, and the keys.
         const GearId held = gear.kit().held();
-        if (held != GearId::Count && !gear.lookingThrough()) {
+        if (held != GearId::Count && !gear.lookingThrough() && !gear.handledElsewhere()) {
             const GearInfo& g = gearInfo(held);
             const glm::vec2 at{W - 40.0f * s, H - 150.0f * s};
             std::string status = gear.kit().statusText(held);
@@ -449,8 +458,15 @@ void GearView::drawHud(const GearSystem& gear, redline::Renderer& renderer, glm:
                 keys = "LMB click   double-click strobe   RMB point   X put away";
             else if (held == GearId::FirstAid)
                 keys = "Hold LMB patch up   X put away";
+            else if (held == GearId::MetalDetector)
+                keys = "Sweep slowly   Hold LMB dig on a strong signal   X put away";
             m_hud.shadowedText(keys, at + glm::vec2(0.0f, 48.0f * s), 18.0f * s, Rgba::white(0.6f), TextAlign::Right);
         }
+
+        // The metal detector's screen: target ID on a 0-99 scale with the usual bands (iron, foil,
+        // gold-ish, pull tab, coin), the signal, a depth estimate and the ground mode.
+        if (held == GearId::MetalDetector && !gear.handledElsewhere())
+            drawDetector(gear, size);
 
         // First aid: a ring filling as he wraps.
         if (gear.treating() >= 0.0f) {
@@ -468,6 +484,59 @@ void GearView::drawHud(const GearSystem& gear, redline::Renderer& renderer, glm:
 
     if (m_wheelOpen)
         drawWheel(gear, size);
+}
+
+void GearView::drawDetector(const GearSystem& gear, glm::ivec2 size)
+{
+    const float W = float(size.x), H = float(size.y), s = H / 1080.0f;
+    const DetectorReading& r = gear.reading();
+    const glm::vec2 box{360.0f * s, 150.0f * s};
+    const glm::vec2 at{W - 40.0f * s - box.x, H - 340.0f * s}; // above the tool's name, bottom right
+    m_hud.rect(at, box, Rgba{0.07f, 0.09f, 0.07f, 0.78f});
+    m_hud.frame(at, box, 2.0f * s, kTeal.withAlpha(0.5f));
+    // The ID scale with its bands.
+    const glm::vec2 scale0 = at + glm::vec2(18.0f * s, 30.0f * s);
+    const float sw = box.x - 36.0f * s;
+    const char* bands[] = {"IRON", "FOIL", "GOLD", "ZINC", "SILVER"};
+    const float edges[] = {0.0f, 35.0f, 47.0f, 66.0f, 79.0f, 100.0f};
+    for (int b = 0; b < 5; ++b) {
+        const float x0 = scale0.x + sw * edges[b] / 100.0f, x1 = scale0.x + sw * edges[b + 1] / 100.0f;
+        m_hud.rect({x0 + 1.0f * s, scale0.y}, {x1 - x0 - 2.0f * s, 6.0f * s}, b == 0 ? kRed.withAlpha(0.6f) : kTeal.withAlpha(0.35f));
+        m_hud.text(bands[b], {(x0 + x1) * 0.5f, scale0.y - 6.0f * s}, 14.0f * s, Rgba::white(0.55f), TextAlign::Center);
+    }
+    const bool on = r.signal > 0.06f;
+    if (on) {
+        const float x = scale0.x + sw * float(std::clamp(r.targetId, 0, 99)) / 100.0f;
+        m_hud.rect({x - 3.0f * s, scale0.y - 2.0f * s}, {6.0f * s, 12.0f * s}, r.iron ? kRed : Rgba::white());
+    }
+    // Target ID and depth.
+    m_hud.text(on ? fmt("%02d", r.targetId) : "--", at + glm::vec2(18.0f * s, 96.0f * s), 56.0f * s, on ? kTeal : Rgba::white(0.35f));
+    m_hud.text("ID", at + glm::vec2(18.0f * s, 112.0f * s), 14.0f * s, Rgba::white(0.5f));
+    m_hud.text(on ? fmt("%.0f cm", r.depth * 100.0f) : "", at + glm::vec2(box.x * 0.5f, 84.0f * s), 28.0f * s, Rgba::white(0.9f),
+               TextAlign::Center);
+    m_hud.text("DEPTH", at + glm::vec2(box.x * 0.5f, 104.0f * s), 14.0f * s, Rgba::white(0.5f), TextAlign::Center);
+    // Signal strength: ten segments.
+    for (int i = 0; i < 10; ++i) {
+        const float lit = r.signal * 10.0f > float(i) ? 1.0f : 0.15f;
+        const glm::vec2 p = at + glm::vec2(box.x - 120.0f * s + float(i) * 10.0f * s, 110.0f * s - float(i) * 5.0f * s);
+        m_hud.rect(p, {7.0f * s, 8.0f * s + float(i) * 5.0f * s}, (r.iron ? kRed : kTeal).withAlpha(lit));
+    }
+    const char* ground = "NO GROUND";
+    switch (gear.groundUnderCoil()) {
+    case Ground::Sand: ground = "BEACH"; break;
+    case Ground::Soil: ground = "SOIL"; break;
+    case Ground::LakeBed: ground = "LAKE BED"; break;
+    case Ground::RiverBed: ground = "RIVER BED"; break;
+    default: break;
+    }
+    m_hud.text(std::string("GARROT DEEPDIVER   ") + ground, at + glm::vec2(18.0f * s, box.y - 12.0f * s), 14.0f * s, Rgba::white(0.55f));
+    // Digging: a bar under the screen.
+    if (gear.digging() >= 0.0f) {
+        const glm::vec2 bar = at + glm::vec2(0.0f, box.y + 12.0f * s);
+        m_hud.rect(bar, {box.x, 8.0f * s}, Rgba::black(0.5f));
+        m_hud.rect(bar, {box.x * std::clamp(gear.digging(), 0.0f, 1.0f), 8.0f * s}, kTeal);
+        m_hud.shadowedText("DIGGING", bar + glm::vec2(box.x * 0.5f, 34.0f * s), 22.0f * s, Rgba::white(), TextAlign::Center);
+    }
 }
 
 void GearView::drawWheel(const GearSystem& gear, glm::ivec2 size)
