@@ -202,6 +202,12 @@ struct Pedestrian {
     glm::vec2 velocity{0.0f};
     glm::vec2 avoid{0.0f};       // a sidestep round a lamp post, bin, tree or wall corner seen just ahead
     float avoidFor = 0.0f;       // seconds the sidestep holds
+    // A responder boxed in among stopped cars (each "walk round it" pointing into the next):
+    // how close they've got to their goal, how long since they got closer, and the way out.
+    glm::vec2 goalSeen{0.0f};
+    float goalBest = 1e9f, sinceCloser = 0.0f;
+    glm::vec2 detour{0.0f};
+    float detourFor = 0.0f;
     float walkSpeed = 1.35f;
     float inset = 2.8f;        // how far from the kerb they like to walk
     LocomotionState loco;

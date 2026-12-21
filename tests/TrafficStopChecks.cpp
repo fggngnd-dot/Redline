@@ -373,6 +373,12 @@ int main()
         const glm::vec3 me = sim.player().feet();
         std::printf("    no cuffs: phase %d for %.1f s, cuffing %.1f, Teo at %.1f %.1f %s\n", int(st.phase), double(st.phaseTime),
                     double(st.cuffing), double(me.x), double(me.z), sim.playerCar() ? "in a car" : "on foot");
+        for (const auto& c : sim.cars().cars()) {
+            const glm::vec3 cp = c->current.position;
+            const glm::vec3 f = c->current.rotation * glm::vec3(0, 0, 1);
+            if (glm::length(glm::vec2(cp.x - me.x, cp.z - me.z)) < 20.0f)
+                std::printf("      car %u model %d at %.1f %.1f fwd %.2f %.2f driven %d\n", c->id, c->model, double(cp.x), double(cp.z), double(f.x), double(f.z), c->driven ? 1 : 0);
+        }
         for (const auto& p : sim.pedestrians().people()) {
             const float d = glm::length(glm::vec2(p->position.x - me.x, p->position.z - me.z));
             if (d > 40.0f || (p->role != Pedestrian::Role::Officer && d > 6.0f))

@@ -1969,6 +1969,76 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                             break;
                         }
                     }
+                    // Boxed in: stopped cars all round (a scene with several cruisers parked at angles),
+                    // each "walk round it" leading into the next, so they get no closer. After a few
+                    // seconds of that, pick the open way that ends nearest the goal and take it a while.
+                    if (glm::length(o.goal - p.goalSeen) > 1.0f) {
+                        p.goalSeen = o.goal;
+                        p.goalBest = len;
+                        p.sinceCloser = 0.0f;
+                    } else if (len < p.goalBest - 0.3f) {
+                        p.goalBest = len;
+                        p.sinceCloser = 0.0f;
+                    } else {
+                        p.sinceCloser += dt;
+                    }
+                    auto inBox = [](const TrafficObstacle& car, const glm::vec2& at, float pad) {
+                        const glm::vec2 rel = at - car.position;
+                        return std::abs(glm::dot(rel, car.forward)) < car.halfLength + pad &&
+                               std::abs(glm::dot(rel, rightOf(car.forward))) < car.halfWidth + pad;
+                    };
+                    auto depth = [](const TrafficObstacle& car, const glm::vec2& at) { // how far into its padded outline
+                        const glm::vec2 rel = at - car.position;
+                        return std::min(car.halfLength + 0.4f - std::abs(glm::dot(rel, car.forward)),
+                                        car.halfWidth + 0.4f - std::abs(glm::dot(rel, rightOf(car.forward))));
+                    };
+                    // Only someone pressed against a stopped car, walking (not dragging or carrying
+                    // anyone, which is slow anyway).
+                    bool pressed = false;
+                    for (const TrafficObstacle& car : cars)
+                        if (!car.person && glm::length(car.velocity) <= 1.0f && inBox(car, pos, 0.4f))
+                            pressed = true;
+                    const bool walking = o.action != Pedestrian::Action::Drag && o.action != Pedestrian::Action::Carry;
+                    if (p.detourFor > 0.0f && walking) {
+                        p.detourFor -= dt;
+                        want = p.detour * v;
+                    } else if (p.sinceCloser > 3.0f && len > o.arriveWithin + 0.6f && pressed && walking) {
+                        // (A car whose padded outline they're already pressed into doesn't count, so
+                        // long as the way doesn't lead any deeper into it.)
+                        auto inCar = [&](const glm::vec2& at) {
+                            for (const TrafficObstacle& car : cars) {
+                                if (car.person || glm::length(car.velocity) > 1.0f || !inBox(car, at, 0.4f))
+                                    continue;
+                                if (inBox(car, pos, 0.4f) && !inBox(car, at, 0.0f) && depth(car, at) <= depth(car, pos) + 0.01f)
+                                    continue;
+                                return true;
+                            }
+                            return false;
+                        };
+                        float best = 1e9f;
+                        glm::vec2 bestDir{0.0f};
+                        for (int k = 0; k < 16; ++k) {
+                            const float a = float(k) * (6.2831853f / 16.0f);
+                            const glm::vec2 dir(std::cos(a), std::sin(a));
+                            bool open = true;
+                            for (float step = 0.5f; step <= 2.5f && open; step += 0.5f)
+                                open = !inCar(pos + dir * step);
+                            if (!open)
+                                continue;
+                            const float score = glm::length(o.goal - (pos + dir * 2.5f));
+                            if (score < best) {
+                                best = score;
+                                bestDir = dir;
+                            }
+                        }
+                        if (best < 1e8f) {
+                            p.detour = bestDir;
+                            p.detourFor = 1.6f;
+                            want = bestDir * v;
+                        }
+                        p.sinceCloser = 0.0f;
+                        p.goalBest = len;
+                    }
                 }
             }
             if (o.hasFace && glm::length(want) < 0.8f) {
