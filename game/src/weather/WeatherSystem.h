@@ -185,6 +185,9 @@ struct Geography {
     // 0 open country .. 1 the heart of the city: city streets get salted and
     // plowed first, and the city is a degree or so warmer (the heat island).
     std::function<float(glm::vec2)> urban;
+    // Local weather W6a: the wind at p3 as the buildings and land round it shape
+    // it, given the open wind there (m/s, x east, y south). Optional.
+    std::function<glm::vec2(glm::vec3, glm::vec2)> shelter;
     float halfSize = 9984.0f; // the world spans -halfSize .. +halfSize on x and z (Simulation sets it from the world)
 };
 
@@ -201,6 +204,7 @@ public:
     WeatherHere at(glm::vec3 p) const;
     // Hail everywhere of this size (mm) for tests and the dev menu; < 0 = the storms decide.
     float hailOverride = -1.0f;
+    float downpourOverride = -1.0f; // --downpour MM: screenshots, this rain (mm/h) everywhere, whatever the storms say
     // Shorthands for other systems (destruction's storm damage, NPCs, audio).
     float rainRateAt(glm::vec3 p) const { return at(p).rainRate; }
     float stormSeverityAt(glm::vec3 p) const { return at(p).severity; }

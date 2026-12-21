@@ -223,6 +223,32 @@ void applyRegionalSky(const glm::vec3& camera, redline::Environment& env, const 
         s.haze = std::clamp(s.haze * glm::mix(0.3f, 1.35f, smooth(-2.0f, 19.0f, here->dewPoint)) +
                                 0.25f * smooth(18.0f, 23.0f, here->dewPoint),
                             0.0f, 1.0f);
+    // Local weather W6c: the city's own air. Cities carry more aerosol than the
+    // country round them (traffic, heating, industry: urban PM2.5 and light
+    // extinction run roughly 1.5-3x the rural background in US Midwest
+    // measurements, typical visual range ~15-25 km in town against 30-60 km
+    // outside). It builds in still air (an inversion, light wind), is blown
+    // downwind as a plume, and rain scavenges it. Sampled over ~2 km round the
+    // camera so a downtown street and the view in from the expressway both see it.
+    float smog = 0.0f;
+    if (const weather::WeatherSystem* wx = activeWeather()) {
+        const glm::vec2 c(camera.x, camera.z);
+        const glm::vec2 wind = here ? glm::vec2(here->wind.x, here->wind.z) : glm::vec2(0.0f);
+        const float speed = glm::length(wind);
+        const glm::vec2 down = speed > 0.3f ? wind / speed : glm::vec2(0.0f);
+        float sum = 0.0f;
+        for (int k = 0; k < 9; ++k) {
+            const float a = 0.6981f * float(k), r = k == 0 ? 0.0f : 1100.0f;
+            // Look upwind too: the plume drifts out of town on the wind.
+            const glm::vec2 q = c + r * glm::vec2(std::cos(a), std::sin(a)) - down * std::min(speed, 6.0f) * 250.0f;
+            sum += wx->urbanAt(q);
+        }
+        const float city = sum / 9.0f;
+        const float still = 1.0f - 0.65f * smooth(2.0f, 10.0f, speed);             // ventilation
+        const float washed = here ? 1.0f - 0.8f * smooth(0.5f, 8.0f, here->rainRate + here->snowRate) : 1.0f; // scavenging
+        smog = std::clamp(city * still * washed, 0.0f, 1.0f);
+        s.haze = std::clamp(s.haze + 0.45f * smog, 0.0f, 1.0f);
+    }
     // Haze scatters the sunlight: a warmer, softer sun, more light from the
     // whole sky (gentler shadows), and a paler, warmer distance.
     const float hz = s.haze;
@@ -230,10 +256,43 @@ void applyRegionalSky(const glm::vec3& camera, redline::Environment& env, const 
     const float lum = glm::dot(env.skyHorizon, glm::vec3(0.3f, 0.59f, 0.11f));
     const float calm = 1.0f - std::clamp(env.storm.x, 0.0f, 1.0f); // a storm's dome keeps its own colour
     env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(1.0f, 0.96f, 0.88f) * lum * 1.08f, 0.6f * hz * calm);
+    // City aerosol is soot and sulphate as much as water: greyer and a little
+    // browner at the horizon than the country's milky haze.
+    env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(0.93f, 0.9f, 0.84f) * lum, 0.35f * smog * calm);
     env.sunColor = glm::mix(env.sunColor, env.sunColor * glm::vec3(1.04f, 0.97f, 0.86f), hz);
     env.sunIntensity *= 1.0f - 0.12f * hz;
     env.ambientIntensity *= 1.0f + 0.18f * hz;
     gradeForWeather(s, env);
+    // Local weather W6d: a rainbow, when the sun is low behind you and shining
+    // where you are, and rain is falling in the other direction. The primary bow
+    // stands 42 deg round the point opposite the sun, so with the sun higher than
+    // ~42 deg it's all below the horizon. Shepherd (Rockstar) speaks of
+    // "realistic, persistent rainbows" in GTA 6: here it lasts exactly as long as
+    // the light and the shower do.
+    env.rainbow = glm::vec4(0.0f);
+    if (here) {
+        if (const weather::WeatherSystem* wx = activeWeather()) {
+            const glm::vec3 sun = glm::normalize(env.sunDirection);
+            const float alt = glm::degrees(std::asin(std::clamp(sun.y, -1.0f, 1.0f)));
+            const float low = smooth(0.5f, 4.0f, alt) * (1.0f - smooth(36.0f, 42.0f, alt));
+            // The sun gets through here: not under the thick of the cloud, nor a downpour.
+            const float shining = (1.0f - smooth(0.55f, 0.95f, here->cloudCover)) * (1.0f - smooth(4.0f, 15.0f, here->rainRate)) *
+                                  std::clamp(env.sunIntensity, 0.0f, 1.0f);
+            float rainAhead = 0.0f;
+            if (low * shining > 0.0f) {
+                glm::vec2 anti(-sun.x, -sun.z);
+                anti = glm::length(anti) > 1e-3f ? glm::normalize(anti) : glm::vec2(1.0f, 0.0f);
+                for (const float d : {400.0f, 1000.0f, 2000.0f, 3500.0f, 5500.0f}) {
+                    const glm::vec3 q(camera.x + anti.x * d, camera.y, camera.z + anti.y * d);
+                    const weather::WeatherHere w = wx->at(q);
+                    rainAhead = std::max(rainAhead, smooth(0.3f, 4.0f, w.rainRate) * (1.0f - smooth(0.4f, 0.9f, w.snowFraction)));
+                }
+            }
+            const float k = low * shining * rainAhead;
+            // The secondary needs bright sun and big drops: heavier showers.
+            env.rainbow = glm::vec4(k, smooth(0.4f, 0.9f, shining), 0.0f, 0.0f);
+        }
+    }
 }
 
 FogHere fogAt(const glm::vec3& camera, const redline::Environment& env)

@@ -16,6 +16,7 @@
 // Run RedlineWeatherChecks; non-zero exit if any check failed.
 
 #include "weather/WeatherSystem.h"
+#include "weather/WindShelter.h"
 
 #include <cmath>
 #include <cstdio>
@@ -337,6 +338,53 @@ int main()
         run(a, 200.0f);
         run(b, 200.0f);
         check(a.cells().size() == b.cells().size(), "and the weather carries on the same", double(b.cells().size()));
+    }
+
+    std::printf("\nWind round buildings (local weather W6a)\n");
+    {
+        using sandbox::weather::WindShelter;
+        // A made-up block: one 20 m building (x 0..20, z -30..30); further east a
+        // street running east-west between two rows of 30 m buildings (z 10..40
+        // and -40..-10, x 300..700).
+        const auto town = [](glm::vec2 p) {
+            if (p.x >= 0.0f && p.x < 20.0f && std::abs(p.y) < 30.0f)
+                return 20.0f;
+            if (p.x >= 300.0f && p.x < 700.0f && std::abs(p.y) >= 10.0f && std::abs(p.y) < 40.0f)
+                return 30.0f;
+            return 0.0f;
+        };
+        WindShelter ws;
+        ws.obstacleAt = town;
+        for (int i = 0; i < 200; ++i)
+            ws.step({200.0f, 0.0f}, 400);
+        check(ws.knownCells() == WindShelter::kN * WindShelter::kN, "the shelter grid looks at every cell", ws.knownCells());
+        const glm::vec2 west(8.0f, 0.0f); // blowing east
+        const auto speed = [&](float x, float z, float h, glm::vec2 open) { return ws.speedFactor({x, 0.0f, z}, h, open); };
+        const glm::vec2 inLee = ws.windAt({28.0f, 0.0f, 0.0f}, 1.5f, west);
+        std::printf("    open ground %.2f; behind the 20 m building at 8 m %.2f (x wind %.1f m/s), 180 m %.2f, 330 m %.2f; on its roofline +12 m %.2f\n",
+                    speed(-150.0f, 80.0f, 1.5f, west), glm::length(inLee) / 8.0f, inLee.x, speed(200.0f, 0.0f, 1.5f, west),
+                    speed(-150.0f + 480.0f, 80.0f, 1.5f, west), speed(28.0f, 0.0f, 32.0f, west));
+        check(std::abs(speed(-150.0f, 80.0f, 1.5f, west) - 1.0f) < 0.01f, "out in the open the wind is the open wind", speed(-150.0f, 80.0f, 1.5f, west));
+        check(glm::length(inLee) < 0.4f * 8.0f, "right behind a building it's nearly calm (share of the open wind)", glm::length(inLee) / 8.0f);
+        check(inLee.x < 0.0f, "and the eddy there blows back toward the wall (m/s east)", inLee.x);
+        check(speed(200.0f, 0.0f, 1.5f, west) > 0.75f, "ten heights downwind it is mostly back (windbreaks: ~80-90%)", speed(200.0f, 0.0f, 1.5f, west));
+        check(speed(28.0f, 0.0f, 32.0f, west) > 0.97f, "above the roofline the wind isn't held", speed(28.0f, 0.0f, 32.0f, west));
+        const float along = speed(500.0f, 0.0f, 1.5f, west);
+        std::printf("    in the street lined up with the wind: %.2f\n", along);
+        check(along > 1.05f && along < 1.3f, "a street canyon lined up with the wind channels it a little faster", along);
+        const glm::vec2 oblique = glm::normalize(glm::vec2(1.0f, 1.0f)) * 8.0f;
+        const glm::vec2 turned = ws.windAt({500.0f, 0.0f, 0.0f}, 1.5f, oblique);
+        std::printf("    wind 45 deg across the street: %.1f, %.1f m/s at the bottom\n", turned.x, turned.y);
+        check(std::abs(turned.y) < 0.25f * glm::length(turned) && turned.x > 0.0f, "wind across a street turns to run along it",
+              std::abs(turned.y) / std::max(glm::length(turned), 0.01f));
+        const glm::vec2 across(0.0f, 8.0f);
+        const float skim = speed(500.0f, 0.0f, 1.5f, across);
+        std::printf("    wind square across the street (H/W 1.5): %.2f\n", skim);
+        check(skim < 0.4f, "wind square across a narrow street skims over it", skim);
+        // The grid follows the player.
+        ws.step({2000.0f, 0.0f}, 400);
+        check(ws.placed() && std::abs(ws.origin().x + WindShelter::kHalf - 2000.0f) < WindShelter::kCell * 2.0f, "the grid moves with the player",
+              ws.origin().x);
     }
 
     std::printf(g_failures ? "\n%d weather check(s) FAILED\n" : "\nAll weather checks passed\n", g_failures);

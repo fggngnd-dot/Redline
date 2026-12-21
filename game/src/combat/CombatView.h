@@ -10,6 +10,7 @@
 #include "Combat.h"
 #include "GunAudio.h"
 #include "WeaponMeshes.h"
+#include "weather/Runoff.h"
 
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
@@ -79,6 +80,10 @@ public:
     // column of water about 8-10 m straight up out of the stub, breaking up
     // into drops that rain back over a few metres round it. Call each frame.
     void hydrantGeyser(const glm::vec3& stub, float dt);
+    // Local weather W6b: rain coming off the buildings (weather/Runoff): a downspout's
+    // stream onto the sidewalk, a curtain over an overflowing gutter, drips off eaves
+    // and lamp heads. Call each frame for each spout near the camera.
+    void runoff(const weather::RunoffSpout& spout, float dt);
     // A surcharged sewer pushing up out of a manhole (storm floods): a boiling dome of
     // brown water, strength 0..1 (a bulge .. a fountain over a metre high).
     void manholeSurge(const glm::vec3& hole, float strength, float dt);

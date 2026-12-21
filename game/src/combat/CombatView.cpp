@@ -399,6 +399,76 @@ void CombatView::hydrantGeyser(const glm::vec3& stub, float dt)
     }
 }
 
+void CombatView::runoff(const weather::RunoffSpout& s, float dt)
+{
+    if (dt <= 0.0f || s.flow <= 0.0f)
+        return;
+    using Kind = weather::RunoffSpout::Kind;
+    const glm::vec3 out(s.out.x, 0.0f, s.out.y);
+    const glm::vec3 water(0.9f, 0.93f, 0.96f); // aerated, catching the sky: whiter than the rain
+    // Drops a second: the stream's own (a few hundred per L/s reads as a solid
+    // pour), but no more than the particle budget a gunfight leaves.
+    float rate = s.kind == Kind::Drip ? std::min(s.flow / 5e-5f, 24.0f) // ~0.05 mL a drop
+                 : s.kind == Kind::Downspout ? std::min(160.0f + 300.0f * s.flow, 420.0f)
+                                             : std::min(260.0f * s.flow + 40.0f, 360.0f);
+    float n = rate * dt;
+    while (n > 0.0f && m_particles.size() + 600 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        Particle q;
+        q.color = water * (0.9f + 0.15f * random());
+        q.floor = s.ground + 0.02f;
+        q.gravity = 9.81f;
+        switch (s.kind) {
+        case Kind::Downspout: {
+            // Out of the shoe at the foot: a rope of water a few cm across, thrown
+            // a hand's width out, spreading where it lands.
+            const glm::vec3 side = randomDir() * 0.025f;
+            q.position = s.at + glm::vec3(side.x, side.y * 0.5f, side.z);
+            q.velocity = out * (0.6f + 0.5f * random() + 0.4f * std::min(s.flow, 2.0f)) + glm::vec3(side.x, 0.0f, side.z) * 4.0f;
+            q.size = 0.016f + 0.014f * random();
+            q.stretch = 0.05f;
+            q.drag = 0.3f;
+            q.maxLife = 0.6f;
+            if (random() < 0.3f) {
+                // The splash off the sidewalk where it lands.
+                const glm::vec3 d = randomDir();
+                q.position = glm::vec3(s.at.x, s.ground + 0.02f, s.at.z) + out * 0.25f;
+                q.velocity = glm::vec3(d.x * 1.1f, 0.8f + 1.2f * random(), d.z * 1.1f) + out * 0.4f;
+                q.size = 0.006f + 0.006f * random();
+                q.stretch = 0.02f;
+                q.maxLife = 0.4f;
+            }
+            break;
+        }
+        case Kind::Overflow: {
+            // A ragged sheet over the lip, breaking into streaks as it falls.
+            const float t = random() * 2.0f - 1.0f;
+            q.position = s.at + s.along * t + glm::vec3(0.0f, -0.02f * random(), 0.0f);
+            q.velocity = out * (0.25f + 0.35f * random()) + glm::vec3(0.0f, -0.3f * random(), 0.0f);
+            q.size = 0.009f + 0.009f * random();
+            q.stretch = 0.08f;
+            q.drag = 0.15f;
+            q.maxLife = std::sqrt(2.0f * std::max(s.at.y - s.ground, 0.5f) / 9.81f) + 0.2f;
+            break;
+        }
+        case Kind::Drip: {
+            const float t = random() * 2.0f - 1.0f;
+            const glm::vec3 jitter = randomDir() * 0.12f;
+            q.position = s.at + s.along * t + glm::vec3(jitter.x, 0.0f, jitter.z);
+            q.velocity = glm::vec3(0.0f);
+            q.size = 0.01f + 0.005f * random();
+            q.stretch = 0.03f;
+            q.drag = 0.1f;
+            q.maxLife = std::sqrt(2.0f * std::max(s.at.y - s.ground, 0.5f) / 9.81f) + 0.1f;
+            break;
+        }
+        }
+        m_particles.push_back(q);
+    }
+}
+
 void CombatView::manholeSurge(const glm::vec3& hole, float strength, float dt)
 {
     if (dt <= 0.0f)

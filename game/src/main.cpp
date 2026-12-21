@@ -651,6 +651,9 @@ struct Options {
     float tornadoAt[4] = {0.0f, 0.0f, 2.0f, -1.0f};
     bool strike = false;       // --strike X Z [KA]
     float hail = -1.0f;        // --hail MM
+    float downpour = -1.0f;    // --downpour MM/H (local weather W6: rain this hard everywhere, for shots)
+    bool shower = false;       // --shower X Z: a shower raining there (W6d: rainbows, rain shafts)
+    glm::vec2 showerAt{0.0f};
     float flood = -1.0f;       // --flood [STORAGE]: sewers this full (mm of ground storage) and a cloudburst
     bool floodNoPumps = false; // --flood-cut-pumps: the trench pump stations lose power
     float strikeAt[3] = {0.0f, 0.0f, -1.0f};
@@ -1478,6 +1481,12 @@ Options parseOptions(int argc, char** argv)
             o.floodNoPumps = true;
         } else if (!std::strcmp(argv[i], "--hail") && i + 1 < argc) {
             o.hail = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--shower") && i + 2 < argc) {
+            o.showerAt = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            o.shower = true;
+            i += 2;
+        } else if (!std::strcmp(argv[i], "--downpour") && i + 1 < argc) {
+            o.downpour = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--strike") && i + 2 < argc) {
             o.strike = true;
             o.strikeAt[0] = std::strtof(argv[++i], nullptr);
@@ -2260,7 +2269,11 @@ int run(int argc, char** argv)
             wx.advance(opt.weatherSkip, peopleHour(), sim.player().feet());
         if (opt.weatherFreeze)
             wx.frozen = true;
-        if (!opt.weather.empty())
+        if (opt.downpour >= 0.0f)
+            wx.downpourOverride = opt.downpour;
+        if (opt.shower)
+            wx.spawnStorm(opt.showerAt, sandbox::weather::CellKind::Shower, 0.5f);
+        if (!opt.weather.empty() || opt.downpour >= 0.0f)
             wx.settleGround();
         if (opt.drying >= 0.0f)
             wx.dryAfterRain(opt.drying, opt.hour >= 0.0f ? opt.hour : peopleHour());
@@ -7129,6 +7142,63 @@ int run(int argc, char** argv)
                             combatView.tyreSpray(ws.contactPoint, vs.velocity, water * (w < 2 ? 0.6f : 1.0f), dt);
                     }
                 }
+                // Local weather W6b: the rain coming off the buildings round the camera
+                // (downspouts, overflowing gutters, dripping eaves and lamp heads).
+                {
+                    static sandbox::weather::Runoff runoff;
+                    if (!runoff.lampsNear) {
+                        const sandbox::World* w = world.world.get();
+                        runoff.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
+                        const auto* phys = &sim.physics();
+                        runoff.ray = [phys](glm::vec3 from, glm::vec3 to, glm::vec3& hit) {
+                            const redline::physics::RayHit h = phys->castRay(from, to);
+                            if (h.hit)
+                                hit = h.point;
+                            return h.hit;
+                        };
+                        runoff.lampsNear = [w](glm::vec2 p, float radius, std::vector<glm::vec3>& feet) {
+                            static thread_local std::vector<sandbox::StreetProp> props;
+                            const int bx0 = w->blockX(p.x - radius), bx1 = w->blockX(p.x + radius);
+                            const int bz0 = w->blockZ(p.y - radius), bz1 = w->blockZ(p.y + radius);
+                            for (int bz = bz0; bz <= bz1; ++bz)
+                                for (int bx = bx0; bx <= bx1; ++bx) {
+                                    if (!w->isUrban(bx, bz))
+                                        continue;
+                                    props.clear();
+                                    sandbox::streetPropsForBlock(*w, bx, bz, props);
+                                    for (const sandbox::StreetProp& sp : props)
+                                        if (sp.kind == sandbox::StreetPropKind::Lamp && !sandbox::streetPropKnocked(sp) &&
+                                            glm::length(glm::vec2(sp.position.x, sp.position.z) - p) < radius)
+                                            feet.push_back(sp.position);
+                                }
+                        };
+                    }
+                    const sandbox::weather::WeatherHere here = wx.at(viewPos);
+                    const float rain = here.rainRate;
+                    const float after = rain < 0.5f ? std::clamp(wx.groundAt(viewPos).wet, 0.0f, 1.0f) : 0.0f;
+                    static float refresh = 0.0f;
+                    if ((refresh -= dt) <= 0.0f) { // where the spouts are changes slowly: every half second
+                        refresh = 0.5f;
+                        runoff.update(sim.windShelter(), viewPos, rain, after);
+                        if (std::getenv("REDLINE_RUNOFF_LOG")) {
+                            int k[3] = {0, 0, 0};
+                            for (const sandbox::weather::RunoffSpout& sp : runoff.spouts())
+                                ++k[int(sp.kind)];
+                            char msg[160];
+                            std::snprintf(msg, sizeof msg, "Runoff: %.0f mm/h, %d downspouts, %d gutters overflowing, %d dripping; wind grid %d cells",
+                                          rain, k[0], k[1], k[2], sim.windShelter().knownCells());
+                            redline::log::info(msg);
+                            for (size_t q = 0; q < std::min<size_t>(4, runoff.spouts().size()); ++q) {
+                                const auto& sp = runoff.spouts()[q];
+                                std::snprintf(msg, sizeof msg, "  spout kind %d at %.1f %.1f %.1f ground %.1f flow %.2f", int(sp.kind), sp.at.x, sp.at.y,
+                                              sp.at.z, sp.ground, sp.flow);
+                                redline::log::info(msg);
+                            }
+                        }
+                    }
+                    for (const sandbox::weather::RunoffSpout& sp : runoff.spouts())
+                        combatView.runoff(sp, dt);
+                }
                 // Winter (S2): slush spatter and snow powder off the tyres, rooster
                 // tails behind a wheel spinning on snow.
                 for (const auto& c : sim.cars().cars()) {
@@ -9010,6 +9080,13 @@ int run(int argc, char** argv)
                     // kerb windrows along the real lanes of snowy streets.
                     frameEnv.cityGrid = glm::vec4(world.world->origin(), world.world->pitch(), world.world->roadWidth());
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
+                    if (!opt.screenshots.empty() && frame + 2 == opt.screenshots.front().first) {
+                        const glm::vec3 sd = frameEnv.sunDirection;
+                        char msg[200];
+                        std::snprintf(msg, sizeof msg, "Rainbow: %.2f (secondary %.2f); sun toward %.2f %.2f %.2f; the bow stands toward %.0f %.0f",
+                                      frameEnv.rainbow.x, frameEnv.rainbow.y, sd.x, sd.y, sd.z, -sd.x, -sd.z);
+                        redline::log::info(msg);
+                    }
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
                 }

@@ -32,6 +32,7 @@ uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, 
 uniform vec4 uSnow;   // x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
 uniform vec4 uWinter; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
 uniform vec4 uWetFx;  // wetness W5: x porous things soaked 0..1, y drops on glass and paint 0..1, z evaporation mm/h, w humidity
+uniform vec4 uRainbow; // local weather W6d: x rainbow strength 0..1, y the secondary bow's share
 uniform vec4 uSeason; // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
 uniform vec4 uGreenRiver; // seasons S12: x the green river 0..1, y its half width (m)
 uniform vec4 uGreenSeg;   // seasons S12: the dyed stretch, from xy to zw (world x,z)
@@ -155,6 +156,43 @@ vec3 skyColor(vec3 dir)
     float s = max(dot(dir, sd), 0.0);
     sky += uSunColor * pow(s, 64.0) * 0.4 * min(uSunIntensity, 1.0); // the moon: a much smaller glow
     return sky;
+}
+
+// Local weather W6d: a rainbow. Sunlight refracted into raindrops, reflected once
+// inside and out again comes back at ~42 deg from the point opposite the sun
+// (Descartes; red outermost at ~42.4, violet ~40.6, for drops ~1 mm: smaller
+// drops widen and pale it, Airy theory). The sky inside the bow is brighter (all
+// the light that exits at smaller angles), the band between it and the fainter,
+// reversed secondary bow (two reflections, ~50.4-53.5 deg, ~43% as bright) is
+// darker: Alexander's dark band. The sun's half-degree disc and the spread of
+// drop sizes blur the colours, so they're paler than a spectrum.
+// Returns the light to add; dark = how much to dim what's behind (the dark band).
+vec3 rainbowLight(vec3 dir, out float dark)
+{
+    dark = 0.0;
+    if (uRainbow.x <= 0.001) return vec3(0.0);
+    vec3 anti = -normalize(uSunDir);
+    float th = degrees(acos(clamp(dot(dir, anti), -1.0, 1.0)));
+    if (th > 56.0) return vec3(0.0);
+    vec3 c = vec3(0.0);
+    // Primary: p 0 violet .. 1 red.
+    float p = (th - 40.6) / 1.8;
+    float band = smoothstep(-0.45, 0.0, p) * (1.0 - smoothstep(1.0, 1.4, p));
+    float hue = clamp(1.0 - p, 0.0, 1.0) * 0.78; // 0 red .. 0.78 violet
+    vec3 spec = clamp(abs(fract(hue + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+    c += mix(spec, vec3(1.0), 0.18) * band * 1.25;
+    // Brighter inside it, fading toward the antisolar point.
+    c += vec3(0.16) * smoothstep(28.0, 40.0, th) * (1.0 - smoothstep(40.2, 41.0, th));
+    // Secondary, colours reversed (red inside).
+    float q = (th - 50.4) / 3.1;
+    float band2 = smoothstep(-0.3, 0.0, q) * (1.0 - smoothstep(1.0, 1.3, q));
+    float hue2 = clamp(q, 0.0, 1.0) * 0.78;
+    vec3 spec2 = clamp(abs(fract(hue2 + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+    c += mix(spec2, vec3(1.0), 0.35) * band2 * 0.3 * uRainbow.y;
+    dark = 0.12 * smoothstep(42.0, 43.0, th) * (1.0 - smoothstep(49.8, 50.6, th)) * uRainbow.x;
+    // As bright as the sky behind it at most (it's sunlight off rain, seen against rain).
+    float sky = dot(uSkyHorizon, vec3(0.2126, 0.7152, 0.0722));
+    return c * uRainbow.x * sky * 0.55 * uSunColor / max(dot(uSunColor, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
 }
 
 float hash12(vec2 p)
@@ -2982,6 +3020,13 @@ void main()
     fog3 = 1.0 - (1.0 - fog3) * (1.0 - murk);
     float fog = dot(fog3, vec3(0.2126, 0.7152, 0.0722));
     color = mix(color, skyColor(-V) * 0.95, fog3);
+    // The rainbow hangs in the rain between here and anything far enough off.
+    if (uRainbow.x > 0.001) {
+        float rbDark;
+        vec3 rb = rainbowLight(-V, rbDark);
+        float far = smoothstep(80.0, 600.0, dist);
+        color = color * (1.0 - rbDark * far) + rb * far;
+    }
 
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
@@ -3082,6 +3127,9 @@ void main()
     vec4 farPoint = uInvViewProj * vec4(vNdc, 1.0, 1.0);
     vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
     vec3 c = volumetricSky(dir, uCameraPos, uTime, gl_FragCoord.xy);
+    float rbDark;
+    vec3 rb = rainbowLight(dir, rbDark);
+    c = c * (1.0 - rbDark) + rb;
     float s = dot(dir, normalize(uSunDir));
     c += uSunColor * uSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s); // the sun's disc
     fragColor = vec4(c, 1.0);

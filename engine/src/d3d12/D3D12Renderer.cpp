@@ -118,6 +118,7 @@ struct FrameConstants {
     glm::vec4 snow;            // winter S1: snowfall (mm/h water), ground snow (m), fresh, snow share of what falls
     glm::vec4 winter;          // winter S1: road snow, slush, black ice, snow line (m)
     glm::vec4 wetFx;           // wetness W5: porous soaked, drops on glass, evaporation (mm/h), humidity
+    glm::vec4 rainbow;         // local weather W6d: rainbow strength, secondary share
     glm::vec4 season;          // winter S7: grass green, hoar frost, frozen puddles
     glm::vec4 summer;          // summer S10: road heat, shimmer, sweat, humidity haze
     glm::vec4 autumn;          // seasons S11: leaves on the ground, freshness, wet, falling
@@ -2306,6 +2307,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.snow = env.snow;
         fc.winter = env.winter;
         fc.wetFx = env.wetFx;
+        fc.rainbow = env.rainbow;
         fc.season = env.season;
         fc.summer = env.summer;
         fc.autumn = env.autumn;

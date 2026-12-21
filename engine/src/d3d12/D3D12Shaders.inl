@@ -57,6 +57,7 @@ cbuffer FrameConstants : register(b0)
     float4 gSnow;            // winter S1: x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
     float4 gWinter;          // winter S1: x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
     float4 gWetFx;           // wetness W5: x porous things soaked 0..1, y drops on glass and paint 0..1, z evaporation mm/h, w humidity
+    float4 gRainbow;         // local weather W6d: x rainbow strength 0..1, y the secondary bow's share
     float4 gSeason;          // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
     float4 gSummer;          // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
     float4 gAutumn;          // seasons S11: x fallen leaves 0..1, y how fresh their colour 0..1, z wet 0..1, w falling now 0..1
@@ -216,6 +217,43 @@ float3 skyColor(float3 dir)
     float s = max(dot(dir, sd), 0.0);
     sky += gSunColor * pow(s, 64.0) * 0.4 * min(gSunIntensity, 1.0); // the moon: a much smaller glow
     return sky;
+}
+
+// Local weather W6d: a rainbow. Sunlight refracted into raindrops, reflected once
+// inside and out again comes back at ~42 deg from the point opposite the sun
+// (Descartes; red outermost at ~42.4, violet ~40.6, for drops ~1 mm: smaller
+// drops widen and pale it, Airy theory). The sky inside the bow is brighter (all
+// the light that exits at smaller angles), the band between it and the fainter,
+// reversed secondary bow (two reflections, ~50.4-53.5 deg, ~43% as bright) is
+// darker: Alexander's dark band. The sun's half-degree disc and the spread of
+// drop sizes blur the colours, so they're paler than a spectrum.
+// Returns the light to add; dark = how much to dim what's behind (the dark band).
+float3 rainbowLight(float3 dir, out float dark)
+{
+    dark = 0.0;
+    if (gRainbow.x <= 0.001) return float3(0.0, 0.0, 0.0);
+    float3 anti = -normalize(gSunDir);
+    float th = degrees(acos(clamp(dot(dir, anti), -1.0, 1.0)));
+    if (th > 56.0) return float3(0.0, 0.0, 0.0);
+    float3 c = float3(0.0, 0.0, 0.0);
+    // Primary: p 0 violet .. 1 red.
+    float p = (th - 40.6) / 1.8;
+    float band = smoothstep(-0.45, 0.0, p) * (1.0 - smoothstep(1.0, 1.4, p));
+    float hue = clamp(1.0 - p, 0.0, 1.0) * 0.78; // 0 red .. 0.78 violet
+    float3 spec = clamp(abs(frac(hue + float3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+    c += lerp(spec, float3(1.0, 1.0, 1.0), 0.18) * band * 1.25;
+    // Brighter inside it, fading toward the antisolar point.
+    c += float3(0.16, 0.16, 0.16) * smoothstep(28.0, 40.0, th) * (1.0 - smoothstep(40.2, 41.0, th));
+    // Secondary, colours reversed (red inside).
+    float q = (th - 50.4) / 3.1;
+    float band2 = smoothstep(-0.3, 0.0, q) * (1.0 - smoothstep(1.0, 1.3, q));
+    float hue2 = clamp(q, 0.0, 1.0) * 0.78;
+    float3 spec2 = clamp(abs(frac(hue2 + float3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+    c += lerp(spec2, float3(1.0, 1.0, 1.0), 0.35) * band2 * 0.3 * gRainbow.y;
+    dark = 0.12 * smoothstep(42.0, 43.0, th) * (1.0 - smoothstep(49.8, 50.6, th)) * gRainbow.x;
+    // As bright as the sky behind it at most (it's sunlight off rain, seen against rain).
+    float sky = dot(gSkyHorizon, float3(0.2126, 0.7152, 0.0722));
+    return c * gRainbow.x * sky * 0.55 * gSunColor / max(dot(gSunColor, float3(0.2126, 0.7152, 0.0722)), 1e-3);
 }
 
 float hash12(float2 p)
@@ -3056,6 +3094,13 @@ LitOut LitPS(LitVSOut i)
         fog3 = 1.0 - (1.0 - fog3) * (1.0 - 0.3 * smoothstep(8.0, 70.0, gRainFx.x) * smoothstep(6.0, 60.0, length(i.rel)));
     float fog = dot(fog3, float3(0.2126, 0.7152, 0.0722));
     color = lerp(color, skyColor(-V) * 0.95, fog3);
+    // The rainbow hangs in the rain between here and anything far enough off.
+    if (gRainbow.x > 0.001) {
+        float rbDark;
+        float3 rb = rainbowLight(-V, rbDark);
+        float far = smoothstep(80.0, 600.0, length(i.rel));
+        color = color * (1.0 - rbDark * far) + rb * far;
+    }
 
     LitOut o;
     o.color = float4(color, paneAlpha);
@@ -3152,6 +3197,9 @@ float4 CompositeScene(FullscreenOut i)
         // Nothing drawn here: sky.
         float3 dir = normalize(relFromDepth(i.uv, 1.0));
         float3 c = volumetricSky(dir, gCameraPos, gTime, i.pos.xy);
+        float rbDark;
+        float3 rb = rainbowLight(dir, rbDark);
+        c = c * (1.0 - rbDark) + rb;
         float s = dot(dir, normalize(gSunDir));
         c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
         return float4(c, 1.0);

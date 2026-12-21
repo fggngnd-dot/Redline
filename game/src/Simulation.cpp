@@ -400,6 +400,24 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
         geo.halfSize = w->sizeMetres() * 0.5f;
         geo.urban = [w](glm::vec2 p) { return w->density(p); }; // winter S1: salt and plows, the heat island
+        // Local weather W6a: what stands up round the player (from the collision:
+        // roofs, towers, walls, tree crowns) shapes the wind near the ground.
+        m_windShelter = std::make_unique<weather::WindShelter>();
+        {
+            PhysicsWorld* physics = m_physics.get();
+            m_windShelter->obstacleAt = [w, physics](glm::vec2 p) {
+                const float ground = std::max(w->island().heightAt(p), 0.0f);
+                const RayHit hit = physics->castRay({p.x, ground + 520.0f, p.y}, {p.x, ground - 3.0f, p.y});
+                if (!hit.hit)
+                    return -1.0f; // nothing there yet, not even the ground's collision: not streamed in
+                return std::max(hit.point.y - ground, 0.0f);
+            };
+            const weather::WindShelter* shelter = m_windShelter.get();
+            geo.shelter = [w, shelter](glm::vec3 p, glm::vec2 open) {
+                const float ground = std::max(w->island().heightAt({p.x, p.z}), 0.0f);
+                return shelter->windAt(p, p.y - ground, open);
+            };
+        }
         m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
         // Traffic drivers ease off on wet, snowy and icy roads (winter S2).
         const weather::WeatherSystem* wx = m_weather.get();
@@ -1942,6 +1960,11 @@ void Simulation::step(const SimInput& rawInput)
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
     { RL_SIM_SCOPE("sim: weather"); m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f)); }
+    {
+        RL_SIM_SCOPE("sim: wind shelter");
+        const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+        m_windShelter->step({me.x, me.z});
+    }
     { RL_SIM_SCOPE("sim: ice"); m_ice->step(kStep, *m_weather); }
     {
         // The waves follow the weather over the water near the camera.

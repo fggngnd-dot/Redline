@@ -1707,6 +1707,12 @@ WeatherHere WeatherSystem::at(glm::vec3 p3) const
     float rainCore = 0.0f;
     for (const Cell& c : m_cells)
         cellAt(c, p, w, rainCore, cold, lakeBoost);
+    if (downpourOverride >= 0.0f) {
+        w.rainRate = downpourOverride;
+        w.cloudCover = std::max(w.cloudCover, smooth(0.0f, 4.0f, downpourOverride));
+        w.stratus = std::max(w.stratus, smooth(2.0f, 20.0f, downpourOverride));
+        w.severity = std::max(w.severity, 0.6f * smooth(10.0f, 80.0f, downpourOverride));
+    }
     // Rain or snow: precipitation cools the air toward its wet-bulb temperature
     // (melting and evaporating flakes take heat), so heavy precipitation turns
     // over to snow a degree or two above freezing. All snow at or below about
@@ -1788,6 +1794,11 @@ WeatherHere WeatherSystem::at(glm::vec3 p3) const
     // Storm winds (outflow, gust fronts, a tropical storm's circulation) pulse less.
     w.wind += w.stormWind * (0.85f + 0.3f * g);
     w.wind *= 1.0f + 0.004f * std::max(p3.y - 20.0f, 0.0f); // more up high (rooftops, peaks)
+    if (m_geo.shelter) {
+        // Held back in the lee of buildings, turned and squeezed down the streets (W6a).
+        const glm::vec2 local = m_geo.shelter(p3, glm::vec2(w.wind.x, w.wind.z));
+        w.wind = glm::vec3(local.x, w.wind.y, local.y);
+    }
     w.stormWind = glm::vec3(0.0f);
     if (hailOverride >= 0.0f) // the dev menu's / --hail's hail, whatever the storms say
         w.hail = hailOverride;

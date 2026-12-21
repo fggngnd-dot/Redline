@@ -46,6 +46,7 @@ void applyEnvironment(const Shader& s, const Environment& env)
     s.set("uSnow", env.snow);
     s.set("uWinter", env.winter);
     s.set("uWetFx", env.wetFx);
+    s.set("uRainbow", env.rainbow);
     s.set("uSeason", env.season);
     s.set("uSummer", env.summer);
     s.set("uAutumn", env.autumn);

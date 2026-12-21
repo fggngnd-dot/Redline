@@ -18,6 +18,7 @@
 #include "Player.h"
 #include "PowerLines.h"
 #include "Simulation.h"
+#include "Island.h"
 #include "World.h"
 #include "WorldMeshes.h"
 #include "power/PowerGrid.h"
@@ -342,6 +343,62 @@ int main()
             check(sim.grid().power(dark) > 0.5f, "and the power comes back", sim.grid().power(dark));
             check(sim.stormDamage().downed().empty(), "trees cleared, poles back up", double(sim.stormDamage().downed().size()));
         }
+    }
+
+    std::printf("Downtown, the towers shape the wind (local weather W6a)\n");
+    {
+        Simulation::deterministic = true;
+        Simulation sim(world);
+        sim.trafficEnabled = false;
+        sim.pedestriansEnabled = false;
+        sim.weather().setRegime(Regime::Fair, true);
+        SimInput idle;
+        sim.dropPlayerAt(868.0f, -560.0f, 0.0f);
+        for (int i = 0; i < 60 * 3; ++i)
+            sim.update(idle, Simulation::kStep);
+        const sandbox::weather::WindShelter& ws = sim.windShelter();
+        const int all = sandbox::weather::WindShelter::kN * sandbox::weather::WindShelter::kN;
+        int near = 0, nearKnown = 0;
+        for (float z = -760.0f; z <= -360.0f; z += 6.0f)
+            for (float x = 668.0f; x <= 1068.0f; x += 6.0f) {
+                ++near;
+                nearKnown += ws.known({x, z});
+            }
+        std::printf("    %d of %d cells known (%d%% of those within 200 m: the rest isn't streamed in yet)\n", ws.knownCells(), all,
+                    100 * nearKnown / near);
+        check(nearKnown > near * 9 / 10, "the wind grid has looked round the player in 3 s (share within 200 m)", double(nearKnown) / near);
+        int tall = 0, calm = 0, brisk = 0, n = 0;
+        const glm::vec2 open(8.0f, 0.0f);
+        for (float z = -560.0f - 300.0f; z <= -560.0f + 300.0f; z += 12.0f)
+            for (float x = 868.0f - 300.0f; x <= 868.0f + 300.0f; x += 12.0f) {
+                const float h = ws.heightAt({x, z});
+                tall += h > 40.0f;
+                if (h > 1.0f)
+                    continue; // street level only
+                const float f = ws.speedFactor({x, 0.0f, z}, 1.5f, open);
+                ++n;
+                calm += f < 0.5f;
+                brisk += f > 1.05f;
+            }
+        const float high = ws.speedFactor({868.0f, 0.0f, -560.0f}, 600.0f, open);
+        std::printf("    %d of %d street points calm (<50%%), %d channelled (>105%%); %d cells over 40 m; 600 m up %.2f\n", calm, n, brisk, tall, high);
+        check(tall > 50, "towers stand round downtown (cells over 40 m)", tall);
+        check(calm > n / 10, "many streets lie in the lee, nearly calm", double(calm) / std::max(n, 1));
+        check(brisk > n / 50, "and some streets lined up with the wind channel it", double(brisk) / std::max(n, 1));
+        check(std::abs(high - 1.0f) < 0.01f, "above the towers it's the open wind", high);
+        // And it's the wind the game uses: at() at street level in a calm spot.
+        bool found = false;
+        for (float z = -860.0f; z <= -260.0f && !found; z += 12.0f)
+            for (float x = 568.0f; x <= 1168.0f && !found; x += 12.0f)
+                if (ws.heightAt({x, z}) < 1.0f && ws.speedFactor({x, 0.0f, z}, 1.5f, open) < 0.35f) {
+                    const float ground = world->island().heightAt({x, z});
+                    const glm::vec3 a = sim.weather().at({x, ground + 1.5f, z}).wind;
+                    const glm::vec3 b = sim.weather().at({x, ground + 400.0f, z}).wind;
+                    std::printf("    at %.0f %.0f: %.1f m/s in the street, %.1f m/s up at 400 m\n", x, z, glm::length(a), glm::length(b));
+                    check(glm::length(a) < 0.6f * glm::length(b) / 2.6f + 0.05f, "the weather's own wind is held down in the street",
+                          glm::length(a) / std::max(glm::length(b), 0.01f));
+                    found = true;
+                }
     }
 
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all storm damage checks passed");

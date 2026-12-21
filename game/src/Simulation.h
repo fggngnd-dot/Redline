@@ -40,6 +40,7 @@
 #include "weather/StormDamage.h"
 #include "weather/Hail.h"
 #include "weather/Floods.h"
+#include "weather/WindShelter.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
 #include "water/WaterSystem.h"
@@ -476,6 +477,7 @@ public:
     const weather::StormDamage& stormDamage() const { return *m_storm; }
     // Flash floods (SD4): the water lying round the player.
     weather::FloodField& floods() { return *m_floods; }
+    weather::WindShelter& windShelter() { return *m_windShelter; }
     const weather::FloodField& floods() const { return *m_floods; }
     // Cars whose engines drowned since the last call (sucked water in: hydrolock).
     std::vector<uint32_t> takeDrownedEngines() { std::vector<uint32_t> v; v.swap(m_drownedEngines); return v; }
@@ -642,6 +644,7 @@ private:
     float m_hailFlush = 0.0f, m_hailOnMe = 0.0f, m_hailShockIn = 0.0f, m_hailGlassIn = 0.0f, m_tornadoBuildIn = 0.0f;
     uint32_t m_hailRng = 0x4A11u;
     std::unique_ptr<weather::FloodField> m_floods;
+    std::unique_ptr<weather::WindShelter> m_windShelter; // W6a: buildings shaping the wind round the player
     std::unique_ptr<water::WaterSampler> m_floodWater; // the sea, or a flood's water where it is deeper
     std::unordered_map<uint32_t, float> m_carFlooded;
     std::unordered_map<uint64_t, glm::vec4> m_floodBlocks;

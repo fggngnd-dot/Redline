@@ -97,6 +97,9 @@ struct Environment {
     // standing on glass and car paint 0..1, z evaporation (mm/h), w relative humidity 0..1.
     // (Wind-driven rain on walls comes from rainFx.x and wind.)
     glm::vec4 wetFx{0.0f, 0.0f, 0.0f, 0.7f};
+    // Local weather W6d: x how strong a rainbow stands opposite the sun 0..1 (the sun
+    // low behind you and shining, rain ahead), y the secondary bow's share; zw spare.
+    glm::vec4 rainbow{0.0f};
     // Summer S10: x road heat 0..1 (mirage pools on sun-baked tarmac), y shimmer
     // 0..1 (the hot air boiling: less in wind), z sweat 0..1 (skin sheen), w humid haze.
     glm::vec4 summer{0.0f};
