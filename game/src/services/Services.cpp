@@ -1432,7 +1432,10 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         }
         const bool closeEnough = manhunt && hot && !player.car && toPlayer < 30.0f;
         if (a->arrived || closeEnough || (u.phaseTime > 8.0f && glm::length(goal - xz(carPos)) < 14.0f && a->speed < 1.0f) ||
-            (glm::length(goal - xz(carPos)) < 50.0f && u.stoppedFor > 10.0f)) {
+            (glm::length(goal - xz(carPos)) < 50.0f && u.stoppedFor > 10.0f) ||
+            // Detectives aren't in a hurry or under lights: wedged in traffic or a fender-bender a
+            // few blocks off, they park where they are and walk the rest.
+            (u.detective && u.stoppedFor > 25.0f && glm::length(goal - xz(carPos)) < 250.0f)) {
             a->hold = true;
             u.phase = P::OnScene;
             u.phaseTime = 0.0f;
