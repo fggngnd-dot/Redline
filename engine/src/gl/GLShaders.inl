@@ -972,6 +972,27 @@ float sunShadow()
     return sum / 9.0;
 }
 
+// People's sun shadow: a wider, rotated-disc filter (12 taps, turned per pixel
+// and per frame; temporal AA blends it). Up close a brow, jaw or lock of hair
+// is only a few shadow-map texels across, so the 3x3 filter leaves hard
+// stair-stepped patches on faces; light also scatters a few millimetres
+// inside skin, which blurs a real shadow's edge. spread is in texels.
+const vec2 kShadowDisc[12] = vec2[12](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457), vec2(-0.203, 0.621),
+                                     vec2(0.962, -0.195), vec2(0.473, -0.480), vec2(0.519, 0.767), vec2(0.185, -0.893),
+                                     vec2(0.507, 0.064), vec2(0.896, 0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598));
+float sunShadowSoft(float spread)
+{
+    if (uShadowsEnabled == 0) return 1.0;
+    vec3 p = vLightSpacePos.xyz / vLightSpacePos.w * 0.5 + 0.5;
+    if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
+    float ang = 6.2831853 * hash12(gl_FragCoord.xy + fract(uTime * 7.1) * 53.0);
+    mat2 rot = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
+    float sum = 0.0;
+    for (int k = 0; k < 12; ++k)
+        sum += texture(uShadowMap, vec3(p.xy + rot * kShadowDisc[k] * spread * uShadowTexel, p.z - 0.0004));
+    return sum / 12.0;
+}
+
 float D_GGX(float NdotH, float a)
 {
     float a2 = a * a;
@@ -1102,7 +1123,7 @@ vec3 skinScatter(vec3 Ngeo, vec3 N, vec3 L)
     vec3 d = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
     d *= d * (vec3(1.0) + w) / (vec3(1.0) + w * 0.5); // squared wrap, roughly energy-kept
     float edge = clamp(1.0 - abs(nlGeo) * 2.2, 0.0, 1.0);
-    return d + vec3(0.09, 0.015, 0.0) * edge; // the warm band at the shadow line
+    return d + vec3(0.045, 0.008, 0.0) * edge; // the warm band at the shadow line (subtle: it read as an orange stripe)
 }
 
 // Light through thin skin (Jimenez, Whelan, Sundstedt and Gutierrez, "Real-Time
@@ -2676,7 +2697,9 @@ void main()
         }
         mirror = 0.0;
     } else {
-        shadow = sunShadow() * contact;
+        // People (skin, eyes, hair, their clothes): a soft penumbra (see sunShadowSoft).
+        bool personShade = vMaterial == MAT_SKIN || vMaterial == MAT_EYE || vMaterial == MAT_STRANDS || ownWet || vNoSnow > 0.5;
+        shadow = (personShade ? sunShadowSoft(vMaterial == MAT_SKIN ? 3.0 : 2.2) : sunShadow()) * contact;
         float NdotLraw = dot(N, L);
         float NdotL = clamp(NdotLraw, 0.0, 1.0);
         vec3 H = normalize(L + V);

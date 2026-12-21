@@ -1087,7 +1087,15 @@ void sampleSet(int layer, float2 uvMetres, out float3 albedo, out float2 nxy, ou
     arm.g *= lp.roughness;
 }
 
-float sunShadow(float3 rel, float3 N, float viewDepth)
+// People's sun shadow (spread > 0, in texels): a wider, rotated-disc filter
+// (12 taps, turned per pixel and per frame; temporal AA blends it). Up close a
+// brow, jaw or lock of hair is only a few shadow-map texels across, so the 3x3
+// filter leaves hard stair-stepped patches on faces; light also scatters a few
+// millimetres inside skin, which blurs a real shadow's edge.
+static const float2 kShadowDisc[12] = {float2(-0.326, -0.406), float2(-0.840, -0.074), float2(-0.696, 0.457), float2(-0.203, 0.621),
+                                       float2(0.962, -0.195), float2(0.473, -0.480), float2(0.519, 0.767), float2(0.185, -0.893),
+                                       float2(0.507, 0.064), float2(0.896, 0.412), float2(-0.322, -0.933), float2(-0.792, -0.598)};
+float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0, float2 pixel = float2(0.0, 0.0))
 {
     if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
     uint c = 0;
@@ -1100,10 +1108,19 @@ float sunShadow(float3 rel, float3 N, float viewDepth)
     float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
     float sum = 0.0;
-    [unroll] for (int y = -1; y <= 1; ++y)
-        [unroll] for (int x = -1; x <= 1; ++x)
-            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + float2(x, y) * gShadowTexel, c), ls.z - 0.0002);
-    float s = sum / 9.0;
+    float s;
+    if (spread > 0.0) {
+        float ang = 6.2831853 * hash12(pixel + frac(gTime * 7.1) * 53.0);
+        float2x2 rot = float2x2(cos(ang), -sin(ang), sin(ang), cos(ang));
+        [unroll] for (int k = 0; k < 12; ++k)
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + mul(rot, kShadowDisc[k]) * spread * gShadowTexel, c), ls.z - 0.0002);
+        s = sum / 12.0;
+    } else {
+        [unroll] for (int y = -1; y <= 1; ++y)
+            [unroll] for (int x = -1; x <= 1; ++x)
+                sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + float2(x, y) * gShadowTexel, c), ls.z - 0.0002);
+        s = sum / 9.0;
+    }
     float fade = saturate((viewDepth - gCascadeSplits.w * 0.85) / (gCascadeSplits.w * 0.15));
     return lerp(s, 1.0, fade);
 }
@@ -1203,7 +1220,7 @@ float3 skinScatter(float3 Ngeo, float3 N, float3 L)
     float3 d = saturate((nl + w) / (1.0 + w));
     d *= d * (1.0 + w) / (1.0 + w * 0.5); // squared wrap, roughly energy-kept
     float edge = saturate(1.0 - abs(nlGeo) * 2.2);
-    return d + float3(0.09, 0.015, 0.0) * edge; // the warm band at the shadow line
+    return d + float3(0.045, 0.008, 0.0) * edge; // the warm band at the shadow line
 }
 
 // Light through thin skin (Jimenez, Whelan, Sundstedt and Gutierrez, "Real-Time
@@ -2779,7 +2796,9 @@ LitOut LitPS(LitVSOut i)
         mirror = 0.0;
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
-        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact;
+        // People (skin, eyes, hair, their clothes): a soft penumbra (see sunShadow).
+        bool personShade = i.mat == MAT_SKIN || i.mat == MAT_EYE || i.mat == MAT_STRANDS || ownWet || i.noSnow > 0.5;
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 2.2) : 0.0, i.svPos.xy) * contact;
         gemSun = shadow;
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
