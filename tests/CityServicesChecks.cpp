@@ -1049,6 +1049,10 @@ int main()
     {
         g_events.clear();
         sim.godMode = true; // (the player only watches)
+        // No strangers squaring up round the scene: a fight that spills into the road starts
+        // crashes and fires that carry the work (or Teo) off out of earshot.
+        const bool fightsWere = sim.fight().ambient;
+        sim.fight().ambient = false;
         // Someone shot dead on the sidewalk near the player. (Not out in the road crossing it: on
         // Windows a body left in a traffic lane was never reached, and no van came.)
         const glm::vec3 me = sim.player().feet();
@@ -1110,17 +1114,31 @@ int main()
                     // Teo stays in earshot of the work (35 m for the zip): something in the long
                     // wait (a fight, a panic, a car) can carry him off, and the van can stop well
                     // short of where he stood.
+                    // (Kept near the examiner nearest the body, not the body alone: a blast or a
+                    // crash nearby can throw either about.)
                     if (!c->bagged && !c->people.empty())
-                        if (const Pedestrian* b = sim.pedestrians().find(id)) {
+                        if (const Pedestrian* body = sim.pedestrians().find(id)) {
+                            const Pedestrian* b = body;
+                            float nearest = 1e9f;
+                            for (uint32_t pid : c->people)
+                                if (const Pedestrian* p = sim.pedestrians().find(pid); p && !p->hidden) {
+                                    const float d = glm::length(p->position - body->position);
+                                    if (d < nearest && d < 25.0f) {
+                                        nearest = d;
+                                        b = p;
+                                    }
+                                }
                             const glm::vec3 feet = sim.player().feet();
                             const glm::vec2 off(feet.x - b->position.x, feet.z - b->position.z);
                             if (glm::length(off) > 18.0f) {
                                 const glm::vec2 to = glm::normalize(off);
                                 sim.dropPlayerAt(b->position.x + to.x * 12.0f, b->position.z + to.y * 12.0f, 0.0f, b->position.y + 2.5f);
-                                std::printf("    (Teo was %.0f m from the body: moved back to 12 m)\n", double(glm::length(off)));
+                                std::printf("    (Teo was %.0f m from the work: moved back to 12 m)\n", double(glm::length(off)));
                             }
                         }
                     if (city.bagsZipped() > zips && zipFrom < 0.0f) {
+                        if (const Pedestrian* body = sim.pedestrians().find(id))
+                            std::printf("    (bag zipped: Teo %.1f m from the body)\n", double(glm::length(body->position - sim.player().feet())));
                         zipFrom = 1e9f;
                         for (uint32_t pid : c->people)
                             if (const Pedestrian* p = sim.pedestrians().find(pid); p && !p->hidden)
@@ -1160,6 +1178,7 @@ int main()
             check(heardEvent(CityEvent::Kind::Message), "you're told", 0.0);
         }
         sim.godMode = false;
+        sim.fight().ambient = fightsWere;
     }
 
     std::printf("A mail carrier walks a block of houses:\n");

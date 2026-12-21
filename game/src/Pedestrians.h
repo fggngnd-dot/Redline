@@ -204,6 +204,12 @@ struct Pedestrian {
     float avoidFor = 0.0f;       // seconds the sidestep holds
     glm::vec2 wallNormal{0.0f};  // a wall, post or bin they're right up against (its outward normal)
     float wallFor = 0.0f;        // seconds that still holds (no walking into it)
+    // A responder boxed in among stopped cars (each "walk round it" pointing into the next):
+    // how close they've got to their goal, how long since they got closer, and the way out.
+    glm::vec2 goalSeen{0.0f};
+    float goalBest = 1e9f, sinceCloser = 0.0f;
+    glm::vec2 detour{0.0f};
+    float detourFor = 0.0f;
     float walkSpeed = 1.35f;
     float inset = 2.8f;        // how far from the kerb they like to walk
     LocomotionState loco;
