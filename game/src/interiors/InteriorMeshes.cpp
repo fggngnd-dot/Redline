@@ -389,8 +389,68 @@ public:
                                                  {0.95f, 0.95f, 0.92f}, {0.9f, 0.45f, 0.1f},  {0.5f, 0.2f, 0.55f},  {0.1f, 0.1f, 0.12f}};
             return Finish{-1, kColours[rng.next() % 8] * rng.range(0.75f, 1.1f), Material::Interior};
         };
+        // What the shelves hold: bottles behind a bar and in a liquor store, small
+        // tonic and product bottles at a barber's or a tattoo parlour, boxes and
+        // packets everywhere else.
+        enum class Stock { Boxes, Liquor, Toiletries };
+        Stock kind = Stock::Boxes;
+        if (pc.room >= 0 && plan.rooms[size_t(pc.room)].unit >= 0 &&
+            plan.units[size_t(plan.rooms[size_t(pc.room)].unit)].kind == UnitKind::Shop) {
+            switch (businessFor(plan, plan.rooms[size_t(pc.room)].unit)) {
+            case Business::Tavern:
+            case Business::Lounge:
+            case Business::Liquor: kind = Stock::Liquor; break;
+            case Business::Barber:
+            case Business::Tattoo: kind = Stock::Toiletries; break;
+            default: break;
+            }
+        }
+        // A bottle standing at x (its left side), on shelf height y: body, shoulder, neck, cap.
+        auto bottle = [&](float x, float z0, float z1, float y, float bw, float bh, const Finish& glass, const Finish& cap) {
+            const float zc = (z0 + z1) * 0.5f, nw = bw * 0.32f;
+            pbox(pc, x, x + bw, zc - bw * 0.5f, zc + bw * 0.5f, y, y + bh, glass);
+            pbox(pc, x + bw * 0.18f, x + bw * 0.82f, zc - bw * 0.32f, zc + bw * 0.32f, y + bh, y + bh + bw * 0.35f, glass);
+            pbox(pc, x + (bw - nw) * 0.5f, x + (bw + nw) * 0.5f, zc - nw * 0.5f, zc + nw * 0.5f, y + bh + bw * 0.35f,
+                 y + bh + bw * 0.35f + bh * 0.32f, glass);
+            pbox(pc, x + (bw - nw) * 0.5f - 0.003f, x + (bw + nw) * 0.5f + 0.003f, zc - nw * 0.5f - 0.003f, zc + nw * 0.5f + 0.003f,
+                 y + bh + bw * 0.35f + bh * 0.32f, y + bh + bw * 0.35f + bh * 0.32f + 0.018f, cap);
+            // The label.
+            pbox(pc, x - 0.002f, x + bw + 0.002f, zc - bw * 0.5f - 0.002f, zc + bw * 0.5f + 0.002f, y + bh * 0.3f, y + bh * 0.72f,
+                 Finish{-1, glm::vec3(rng.range(0.75f, 0.98f), rng.range(0.7f, 0.92f), rng.range(0.55f, 0.85f)), Material::Interior});
+        };
+        auto liquor = [&](float x0, float x1, float z0, float z1, float y) {
+            static const glm::vec3 kGlass[] = {{0.42f, 0.22f, 0.06f}, {0.12f, 0.3f, 0.12f}, {0.7f, 0.72f, 0.7f},
+                                               {0.55f, 0.3f, 0.1f},  {0.08f, 0.08f, 0.1f}, {0.6f, 0.45f, 0.15f}};
+            static const glm::vec3 kCaps[] = {{0.75f, 0.6f, 0.25f}, {0.1f, 0.1f, 0.1f}, {0.6f, 0.08f, 0.06f}, {0.85f, 0.85f, 0.85f}};
+            for (float x = x0 + 0.02f; x < x1 - 0.1f;) {
+                const float bw = rng.range(0.065f, 0.09f), bh = rng.range(0.17f, 0.24f);
+                if (x + bw > x1 - 0.02f)
+                    break;
+                const Finish glass{-1, kGlass[rng.next() % 6] * rng.range(0.85f, 1.1f), Material::Interior};
+                const Finish cap{-1, kCaps[rng.next() % 4], Material::Interior};
+                if (rng.chance(0.93f))
+                    bottle(x, z0, z1, y, bw, bh, glass, cap);
+                x += bw + rng.range(0.012f, 0.035f);
+            }
+        };
+        auto toiletries = [&](float x0, float x1, float z0, float z1, float y) {
+            for (float x = x0 + 0.02f; x < x1 - 0.06f;) {
+                const float bw = rng.range(0.04f, 0.06f), bh = rng.range(0.09f, 0.15f);
+                if (x + bw > x1 - 0.02f)
+                    break;
+                const Finish body = rng.chance(0.5f) ? productColour()
+                                                     : Finish{-1, glm::vec3(rng.range(0.8f, 0.97f)), Material::Interior};
+                if (rng.chance(0.85f))
+                    bottle(x, z0, z1, y, bw, bh, body, Finish{-1, glm::vec3(0.12f), Material::Interior});
+                x += bw + rng.range(0.01f, 0.03f);
+            }
+        };
         // A shelf's worth of products, front edge at z.
         auto stock = [&](float x0, float x1, float z0, float z1, float y) {
+            if (kind == Stock::Liquor)
+                return liquor(x0, x1, z0, z1, y);
+            if (kind == Stock::Toiletries)
+                return toiletries(x0, x1, z0, z1, y);
             for (float x = x0 + 0.02f; x < x1 - 0.08f;) {
                 const float pw = rng.range(0.07f, 0.22f), ph = rng.range(0.12f, 0.32f);
                 if (x + pw > x1 - 0.02f)

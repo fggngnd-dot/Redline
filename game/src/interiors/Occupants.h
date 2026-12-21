@@ -55,6 +55,8 @@ public:
         glm::vec3 bed{0.0f};   // asleep: the bed's centre on the mattress top
         glm::vec2 bedSize{0.0f}; // its width and length
         std::string what;      // "asleep in 2R", "on shift at Kelly's Tap"...
+        bool customer = false; // out at a bar, a diner, the laundromat
+        int business = -1;     // where (a Business)
     };
 
     // Who should be where: the homes and posts within `radius` of `centre`
@@ -87,10 +89,11 @@ public:
     float radius = 24.0f;    // metres round the player
     float floorsAround = 7.5f; // metres up or down
     int cap = 22;
+    bool customers = true;   // fill bars, diners and laundromats with the public
     float refreshEvery = 1.5f; // seconds between refreshes (sync every frame)
 
     struct Stats {
-        int asleep = 0, home = 0, working = 0, spawned = 0, letGo = 0;
+        int asleep = 0, home = 0, working = 0, customers = 0, spawned = 0, letGo = 0;
         double refreshMs = 0.0;
     };
     const Stats& stats() const { return m_stats; }

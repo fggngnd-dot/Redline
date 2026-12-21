@@ -238,3 +238,4 @@ interiors/street.jpg | fab71eabfb61a57d6cd77a3a57a98d4abdb5e5f039cb9c70db145b273
 interiors/tavern-night.jpg | 7a111bd63cc3d9efcbd91d9bf3854a08e7f1e205f65bdacc6356dd008f8b6154 | Redline engine screenshot (interiors thread), branch claude/project-thread-7qt9ol (2026-12-20)
 interiors/wheelies-sky-room.jpg | 09fdf62f0f0d2efa00c90429f6b52fb42e9cffc3453e674fbb0a674edd5a3d1c | Redline engine screenshot (interiors thread), branch claude/project-thread-7qt9ol (2026-12-20)
 interiors/wheelies-trading-floor.jpg | 27a9887ff240eaafa4f13c2b3941dd2730c18ed1cb5cb7acf8acd6bfd2c50af1 | Redline engine screenshot (interiors thread), branch claude/project-thread-7qt9ol (2026-12-20)
+interiors/i10-bar-night.jpg | bfcc9d804f7f77b9d175250b6e179aef092a70048d2e1581129ac8e12cb55682 | Redline engine screenshot (interiors thread), branch claude/project-thread-7qt9ol (2026-12-21)

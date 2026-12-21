@@ -154,6 +154,12 @@ void addPeoplePlaces(InteriorSystem::PeoplePlaces& out, const PlacedPlan& pp, co
         ps.yaw = std::atan2(f.x, f.z);
         ps.building = building;
         ps.piece = fr.P(s.piece.x, s.piece.y, p.floorY(s.floor) + (s.kind == Spot::Kind::Bed ? s.seat : 0.0f));
+        if (s.customer) {
+            const Business b = businessFor(p, s.unit);
+            businessHours(b, ps.open, ps.close);
+            ps.place = businessName(p, s.unit);
+            ps.business = int(b);
+        }
         if (s.workPost() && s.kind == Spot::Kind::Counter) {
             if (s.unit >= 0 && p.units[size_t(s.unit)].kind == UnitKind::Shop) {
                 const Business b = businessFor(p, s.unit);

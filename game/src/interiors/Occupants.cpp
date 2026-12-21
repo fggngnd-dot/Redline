@@ -36,6 +36,20 @@ Pedestrian* findPed(PedestrianSystem& people, uint32_t id)
 motion::Activity activityAt(const Occupants::Person& p, uint64_t seed)
 {
     using A = motion::Activity;
+    if (p.customer) {
+        switch (Business(p.business)) {
+        case Business::Tavern:
+        case Business::Lounge:
+            return p.together && seed % 3 != 0 ? A::SitTalk : seed % 4 == 0 ? A::PhoneText : A::Beer;
+        case Business::Diner:
+        case Business::Pizzeria:
+            return seed % 3 == 0 ? A::Coffee : seed % 3 == 1 ? A::Eat : (p.together ? A::SitTalk : A::PhoneText);
+        case Business::Bakery:
+            return seed % 2 == 0 ? A::Coffee : A::Sandwich;
+        default:
+            return seed % 2 == 0 ? A::PhoneText : A::Sit;
+        }
+    }
     switch (p.kind) {
     case Spot::Kind::Seat:
         if (p.together)
@@ -52,6 +66,47 @@ motion::Activity activityAt(const Occupants::Person& p, uint64_t seed)
     default:
         return A::None;
     }
+}
+
+// How full a place is (0..1) at this hour of this weekday (0 Monday).
+float busyness(Business b, float hour, int weekday)
+{
+    const bool weekend = weekday >= 4; // Friday and Saturday nights, Sunday brunch
+    auto bump = [&](float centre, float width) {
+        float d = std::abs(hour - centre);
+        d = std::min(d, 24.0f - d);
+        return std::exp(-0.5f * (d / width) * (d / width));
+    };
+    float v = 0.15f;
+    switch (b) {
+    case Business::Tavern:
+        v = 0.12f + 0.3f * bump(13.0f, 1.2f) + 0.65f * bump(20.5f, 2.6f);
+        break;
+    case Business::Lounge:
+        v = 0.1f + 0.8f * bump(23.5f, 2.2f);
+        break;
+    case Business::Diner:
+        v = 0.15f + 0.55f * bump(8.0f, 1.1f) + 0.65f * bump(12.5f, 1.0f) + 0.45f * bump(18.5f, 1.2f) + 0.3f * bump(2.0f, 1.0f);
+        break;
+    case Business::Pizzeria:
+        v = 0.1f + 0.5f * bump(12.5f, 1.0f) + 0.6f * bump(19.0f, 1.6f);
+        break;
+    case Business::Bakery:
+        v = 0.15f + 0.6f * bump(8.0f, 1.3f) + 0.25f * bump(15.0f, 1.0f);
+        break;
+    case Business::Takeout:
+        v = 0.1f + 0.4f * bump(19.5f, 2.0f) + 0.35f * bump(1.5f, 1.0f);
+        break;
+    case Business::Laundromat:
+        v = 0.12f + 0.35f * bump(10.0f, 2.0f) + 0.3f * bump(19.0f, 2.0f);
+        break;
+    default:
+        v = 0.15f;
+        break;
+    }
+    if (weekend && (b == Business::Tavern || b == Business::Lounge))
+        v += 0.15f;
+    return std::clamp(v, 0.0f, 0.95f);
 }
 
 // A grown-up civilian look for someone minding a shop.
@@ -83,7 +138,7 @@ void Occupants::refresh(const InteriorSystem& interiors, const life::LifeSystem&
 {
     const auto t0 = std::chrono::steady_clock::now();
     m_present.clear();
-    m_stats.asleep = m_stats.home = m_stats.working = 0;
+    m_stats.asleep = m_stats.home = m_stats.working = m_stats.customers = 0;
     const life::Census& census = life.census();
     const int hourSlot = int(life.hour() * 2.0f); // people move about the flat every half hour
 
@@ -199,6 +254,45 @@ void Occupants::refresh(const InteriorSystem& interiors, const life::LifeSystem&
                 p.what = "minding " + (s.place.empty() ? std::string("the shop") : s.place);
                 m_present.push_back(p);
                 ++m_stats.working;
+            }
+        }
+
+        // Customers: the bar's regulars, the lunch crowd, someone waiting on a wash.
+        // Strangers to the census (they live all over the city); how full the place
+        // is goes by the trade and the hour, and who's in changes every half hour.
+        if (customers) {
+            const bool raining = life.raining();
+            const float hour = life.hour();
+            for (size_t i = 0; i < P.spots.size(); ++i) {
+                const auto& s = P.spots[i];
+                if (!s.spot.customer || s.business < 0 || s.open < 0.0f || !withinHours(hour, s.open, s.close))
+                    continue;
+                if (!near(s.feet, centre, radius, floorsAround))
+                    continue;
+                const float busy = std::min(0.95f, busyness(Business(s.business), hour, life.weekday()) + (raining ? 0.1f : 0.0f));
+                // Each seat turns over on its own clock (a 40-90 minute stay, staggered), so the
+                // room never empties and refills all at once.
+                const uint64_t seatSeed = hashOf(0x5EA7ull, uint64_t(P.bx), uint64_t(P.bz), uint64_t(i));
+                const int stay = 40 + int(seatSeed % 51u);
+                const int visit = int((hour * 60.0f + float((seatSeed >> 8) % uint64_t(stay))) / float(stay));
+                const uint64_t h = hashOf(0xC057ull, seatSeed, uint64_t(visit));
+                if (float(h % 1000u) / 1000.0f >= busy)
+                    continue;
+                const life::ResidentId stand = kStandIn | life::ResidentId(h & 0x7FFFFFFFu);
+                if (m_shaken.count(stand))
+                    continue;
+                Person p;
+                p.id = stand;
+                p.feet = s.feet;
+                p.yaw = s.yaw;
+                p.kind = s.spot.kind;
+                p.seat = s.spot.seat;
+                p.look = standInLook(h >> 8);
+                p.customer = true;
+                p.business = s.business;
+                p.what = "out at " + (s.place.empty() ? std::string("the bar") : s.place);
+                m_present.push_back(p);
+                ++m_stats.customers;
             }
         }
     }

@@ -181,6 +181,7 @@ public:
         // front desk), whoever the census sends; open < 0: only when a worker comes in.
         float open = -1.0f, close = -1.0f;
         std::string place; // the shop's name ("Kelly's Tap"), the lobby's building
+        int business = -1; // customer seats: the shop's trade (a Business)
     };
     struct PeoplePlaces {
         int bx = 0, bz = 0;

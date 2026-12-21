@@ -74,6 +74,7 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
         s.at = at;
         s.face = face;
         s.seat = seat;
+        s.customer = s.unit >= 0 && plan.units[size_t(s.unit)].kind == UnitKind::Shop && k == Spot::Kind::Seat;
         s.piece = pc.at;
         s.pieceSize = pc.size;
         out.push_back(s);
@@ -124,6 +125,12 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
             case FurnitureId::ModernArmChair:
             case FurnitureId::LoungeChair:
                 add(Spot::Kind::Seat, pc, pc.at + f * 0.04f, f, 0.42f);
+                break;
+            case FurnitureId::BarStool:
+            case FurnitureId::MetalStool:
+                // Up on a stool at the bar or the counter, feet on the rail.
+                if (work)
+                    add(Spot::Kind::Seat, pc, pc.at + f * 0.02f, f, pc.model == FurnitureId::BarStool ? 0.68f : 0.62f);
                 break;
             case FurnitureId::DiningChair:
             case FurnitureId::WoodenChair: {

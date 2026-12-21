@@ -1121,6 +1121,28 @@ int main()
             check(evening.home > 0, "in the evening people are home and up", evening.home);
             check(day.working > 0, "at 11 AM someone is on shift at the shop", day.working);
             check(day.refreshMs < 15.0, "working out who's in takes under 15 ms", day.refreshMs);
+            // A tavern: full of an evening, shut and empty at 4 in the morning.
+            {
+                glm::vec3 barAt{0.0f};
+                bool gotBar = false;
+                for (int n = 0; n < 900 && !gotBar; ++n) {
+                    PlacedPlan pp;
+                    if (!interiors::InteriorSystem::find(*simWorld, n, pp))
+                        continue;
+                    for (size_t u = 0; u < pp.plan.units.size() && !gotBar; ++u)
+                        if (pp.plan.units[u].kind == interiors::UnitKind::Shop &&
+                            interiors::businessFor(pp.plan, int(u)) == interiors::Business::Tavern) {
+                            float yw = 0.0f;
+                            barAt = interiors::InteriorSystem::entry(pp, 0, yw);
+                            gotBar = true;
+                        }
+                }
+                const auto busy = at(barAt, 48.0 + 21.0);  // Wednesday, 9 PM
+                const auto shut = at(barAt, 48.0 + 4.5);   // Wednesday, 4:30 AM
+                std::printf("  a tavern: %d customers at 9 PM, %d at 4:30 AM\n", busy.customers, shut.customers);
+                check(gotBar && busy.customers > 0, "a tavern has customers of an evening", busy.customers);
+                check(shut.customers == 0, "and none once it's shut", shut.customers);
+            }
 
             // Put the 3 AM sleepers in the world.
             at(homeAt, 24.0 + 3.0);
