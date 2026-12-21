@@ -62,11 +62,11 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     float cb = smoothstep(0.7, 1.0, type);
     float pattern = mix(pl.g, pl.r, heaped);
     float coverHere = clamp(cover + (pl.b - 0.5) * 0.45 * (1.0 - cover), 0.0, 1.0);
-    float cov = clamp((pattern - 1.0 + coverHere) / 0.5, 0.0, 1.0);
+    float cov = clamp((pattern - 1.0 + coverHere) / mix(0.85, 0.5, heaped), 0.0, 1.0);
     cov = max(cov, smoothstep(0.85, 1.0, cover));
     cov = max(cov, cb * smoothstep(0.3, 0.8, cover));
     float hTop = mix(1.0, mix(0.2, 1.0, pow(cov, 1.3) * (0.55 + 0.45 * pl.b)), heaped * (1.0 - cb));
-    float rag = pl.g * min(350.0 / thick, 0.3) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
+    float rag = (pl.g * 0.4 + pl.b * 0.6) * min(350.0 / thick, 0.3) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
     float profile = smoothstep(rag, rag + mix(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
     float anvil = cb * smoothstep(0.8, 0.9, h) * (1.0 - smoothstep(0.95, 1.0, h)) * 0.95;
     float field = max(cov * profile, anvil);
@@ -97,7 +97,7 @@ float cloudColumnCover(vec2 xz, out vec4 w)
     float heaped = smoothstep(0.25, 0.5, w.g);
     float cb = smoothstep(0.7, 1.0, w.g);
     float coverHere = clamp(w.r + (pl.b - 0.5) * 0.45 * (1.0 - w.r), 0.0, 1.0);
-    float cov = clamp((mix(pl.g, pl.r, heaped) - 1.0 + coverHere) / 0.5, 0.0, 1.0);
+    float cov = clamp((mix(pl.g, pl.r, heaped) - 1.0 + coverHere) / mix(0.85, 0.5, heaped), 0.0, 1.0);
     cov = max(cov, smoothstep(0.85, 1.0, w.r));
     return max(cov, cb * smoothstep(0.3, 0.8, w.r));
 }
