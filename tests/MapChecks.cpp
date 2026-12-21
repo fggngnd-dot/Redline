@@ -320,6 +320,21 @@ int main()
         ui.setView(live.player, 0.05f);
         ui.update(world, live, nullptr, in, screen, 1.0f / 60.0f);
         check(!ui.is3d(), "zoomed right out, the map lies flat again", ui.is3d() ? 1 : 0);
+
+        // BRIEF: lines collect (repeats dropped), the page draws.
+        ui.addBrief(BriefKind::Dialogue, "Roz", "You're late. Get in the car.", 20.5f);
+        ui.addBrief(BriefKind::Objective, "Wheels Up", "Drive Roz to the Junction.", 20.5f);
+        ui.addBrief(BriefKind::Objective, "Wheels Up", "Drive Roz to the Junction.", 20.6f);
+        ui.addBrief(BriefKind::Help, "", "Hold Shift to sprint.", 20.6f);
+        check(ui.brief().size() == 3, "BRIEF keeps each line once (lines)", double(ui.brief().size()));
+        MapInput tab;
+        tab.tabKey = true;
+        ui.update(world, live, nullptr, tab, screen, 1.0f / 60.0f);
+        out.clear();
+        ui.draw(out, screen, live, false);
+        check(ui.tab() == 1 && (!font || !out.empty()), "Tab opens the BRIEF page and it draws (vertices)", double(out.size()));
+        ui.update(world, live, nullptr, tab, screen, 1.0f / 60.0f);
+        check(ui.tab() == 0, "Tab again: back to the map", double(ui.tab()));
     }
 
     // The tilted view: a screen point back to the ground it shows, and back again.

@@ -55,6 +55,15 @@ struct MapInput {
     bool view3dKey = false;   // V: 2D / 3D
     bool recentreKey = false; // C
     bool markerKey = false;   // X: drop (or lift) a marker at the cursor
+    bool tabKey = false;      // Tab: the next page (MAP, BRIEF)
+};
+
+// The pause map's BRIEF page: what's been said and asked of you lately.
+enum class BriefKind { Dialogue, Help, Objective };
+struct BriefEntry {
+    BriefKind kind = BriefKind::Dialogue;
+    std::string speaker, text;
+    float hour = -1.0f; // game clock when it came up
 };
 
 // The pause map's colours (MapUi::setTheme; Settings > Display > Map colours).
@@ -135,6 +144,12 @@ public:
     void setYaw(float radians) { m_yaw = m_yawTarget = radians; }
     // For screenshots and checks: snap the tilt and the rise to where they're going.
     void settle();
+    // The BRIEF page's log (the game adds each mission line, hint and objective as it comes up).
+    void addBrief(BriefKind kind, const std::string& speaker, const std::string& text, float hour);
+    const std::vector<BriefEntry>& brief() const { return m_brief; }
+    // The page shown: 0 MAP, 1 BRIEF.
+    void setTab(int tab) { m_tab = tab; m_briefScroll = 0.0f; }
+    int tab() const { return m_tab; }
     // Markers dropped with X (world x, z).
     const std::vector<glm::vec2>& markers() const { return m_markers; }
 
@@ -191,9 +206,12 @@ private:
     int drawPlaces(MapPainter& p, float radius, glm::vec2 cursor, bool hover, int selected, float zoom);
     void drawBadge(glm::vec2 c, float r, const MapPlace& place, bool highlight);
     void drawGlyph(Glyph g, glm::vec2 c, float r, redline::Rgba col);
+    static glm::vec2 iconAt(const MapView& v, glm::vec2 world);
     void drawPlayer(glm::vec2 c, glm::vec2 dir, float size);
     void drawWaypointPin(glm::vec2 c, float size);
     void drawCard(const Layout& l, const MapLive& live);
+    void drawBrief(const Layout& l);
+    bool updateTabs(const Layout& l, const MapInput& in, bool pressed); // true: the click was taken
     bool shown(const MapPlace& p) const;
     void wrapText(const std::string& text, glm::vec2 at, float width, float size, redline::Rgba col, float lineGap,
                   float& y);
@@ -247,6 +265,10 @@ private:
     std::unordered_map<int64_t, float> m_blockSeen; // when each block's buildings started to rise
     glm::vec2 m_riseFrom{0.0f};     // the rise spreads out from here
     std::vector<glm::vec2> m_markers;
+    int m_tab = 0, m_tabHover = -1;
+    std::vector<BriefEntry> m_brief;
+    int m_briefFilter = 0, m_briefHover = -1; // 0 all, 1 dialogue, 2 help, 3 objectives
+    float m_briefScroll = 0.0f, m_briefMax = 0.0f;
     int m_hoverMarker = -1;
     std::string m_hoverText;        // the hover card's words
     glm::vec2 m_hoverAt{0.0f};

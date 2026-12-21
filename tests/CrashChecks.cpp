@@ -97,6 +97,7 @@ void holdPedals(Site& site, Car* car, float throttle, float brake, float seconds
     DriverInput in;
     in.throttle = throttle;
     in.brake = brake;
+    car->controls.setRunning(true); // a driver at the wheel, engine running (an engine that's off gives no power)
     for (int i = 0; i < int(seconds * 60.0f); ++i) {
         site.cars->beforePhysics(car, in, kStep);
         site.world.step(kStep);
@@ -370,6 +371,7 @@ int main()
             site.launch(fresh, {40.0f / 3.6f, 0, 0});
             DriverInput in;
             in.throttle = 0.5f;
+            fresh->controls.setRunning(true); // driven with the engine running (an engine that's off gives no power)
             const float z0 = fresh->current.position.z;
             for (int i = 0; i < 240; ++i) {
                 site.cars->beforePhysics(fresh, in, kStep);
@@ -383,6 +385,7 @@ int main()
             car->vehicle->teleport({-200.0f, 0.05f, 150.0f}, glm::angleAxis(1.5707963f, glm::vec3(0, 1, 0)));
             DriverInput in;
             in.throttle = 0.5f;
+            car->controls.setRunning(true); // the driver restarts it after the crash
             site.step(car);
             site.launch(car, {40.0f / 3.6f, 0, 0});
             const float z0 = car->current.position.z;
@@ -430,6 +433,7 @@ int main()
         DriverInput in;
         in.throttle = 0.7f;
         in.steer = 1.0f; // round and round on the test pad
+        car->controls.setRunning(true); // the driver restarts it after the crash
         for (int i = 0; i < 60 * 300 && seizedAt < 0.0f; ++i) {
             site.cars->beforePhysics(car, in, kStep);
             site.world.step(kStep);

@@ -92,6 +92,10 @@ STYLE_DEFAULTS = {
     # Character lines: where the side's crease runs (0 = rocker, 1 = window line),
     # how sharp it is (0 soft .. 1 knife), how far the body bulges below it.
     "charLine": 0.62,
+    "sideTuck": 0.0,           # supercars: how far the side tucks in under the crease (fraction of half width)
+    "scallop": {"depth": 0.0, "front": 0.0, "back": 0.0},  # metres pulled into the doors ahead of the side intakes
+    "fenderPeak": 0.0,
+    "carbonSill": False,       # a dark sill blade along the bottom of the side between the arches         # metres the bonnet and engine cover sit below the fender tops
     "charSharp": 0.65,
     "rockerSharp": 0.5,
     "hoodSeam": 0.16,          # where the hood meets the fenders, across the top (0 = edge, 1 = middle)
@@ -404,16 +408,28 @@ class Profile:
         bottom = min(bottom, shoulder - 0.08)
         h = shoulder - bottom
         cl = st["charLine"]
+        # Supercar shaping (all 0 for everyday cars): the side tucked in under the crease, a
+        # scallop pulled into the doors ahead of the side intakes, fenders that stand proud of a
+        # bonnet and engine cover dipped between them.
+        tuck = st["sideTuck"]
+        sc = st["scallop"]
+        scal = 0.0
+        if sc["depth"] > 0.0:
+            z0, z1 = d["doorFrontZ"] + sc["front"], d["rearAxleZ"] + d["archRadius"] + sc["back"]
+            if z1 < z < z0:
+                f = (z - z1) / (z0 - z1)  # 0 at the back (deepest, at the intake), 1 at the front
+                scal = sc["depth"] * math.sin(math.pi * min(1.0, (1.0 - f) * 1.6) * 0.5) * min(1.0, f * 5.0)
+        dip = st["fenderPeak"] * max(0.0, 1.0 - cabin * 3.0)
         P = np.array([
             [0.0, bottom],
-            [W * 0.86, bottom],
-            [W * 0.948, bottom + min(0.03, h * 0.12)],
-            [W * 0.972, bottom + min(0.085, h * 0.26)],
-            [W * 0.998, bottom + h * (0.26 + 0.5 * (cl - 0.26) * 0.9)],
-            [W * 1.0, bottom + h * cl],
+            [W * (0.86 - 0.5 * tuck), bottom],
+            [W * (0.948 - tuck) - 0.4 * scal, bottom + min(0.03, h * 0.12)],
+            [W * (0.972 - 0.85 * tuck) - 0.8 * scal, bottom + min(0.085, h * 0.26)],
+            [W * (0.998 - 0.45 * tuck) - scal, bottom + h * (0.26 + 0.5 * (cl - 0.26) * 0.9)],
+            [W * 1.0 - 0.35 * scal, bottom + h * cl],
             [W * 0.982, shoulder],
             [roofHalf, top - crown],
-            [0.0, top],
+            [0.0, top - dip],
         ])
         # Tangent scale per point (small = a crease).
         sharp = np.ones(9)
@@ -647,6 +663,9 @@ class Body:
         if d["bed"] and sg == SEG_TOP and zc < d["backlightZ"] - 0.03:
             x = abs(self.pos[i, j, 0])
             return L_TRIM if x < sec[0] * 0.86 else L_PAINT
+        if st["carbonSill"] and sec[1] <= d["clearance"] + 0.05 and sec1[1] <= d["clearance"] + 0.05 and \
+                (sg in (SEG_SILL, SEG_ROCKER) or (sg == SEG_LOWER and u < 0.35)):
+            return L_CLAD  # a supercar's carbon sill blade between the arches
         if sg == SEG_SILL or (d["blackCladding"] and sg == SEG_ROCKER):
             return L_CLAD if d["blackCladding"] else L_PAINT
         if d["blackCladding"] and sec[1] > d["clearance"] + 0.05 and sg <= SEG_LOWER and u < 0.4:
@@ -1938,7 +1957,7 @@ def add_aero(part, surf, design, style):
         rear_axle = d.get("rearAxleZ", zr + 1.0)
         z0, z1 = rear_axle + d["wheelRadius"] + 0.12, rear_axle + d["wheelRadius"] + 0.72
         for side in (1.0, -1.0):
-            ys = np.linspace(0.34, 0.68, 7)
+            ys = np.linspace(aero.get("intakeLow", 0.34), aero.get("intakeHigh", 0.68), 7)
             for yy in ys:
                 xs = [(_side_x(surf, yy, z, side), z) for z in np.linspace(z0, z1, 9)]
                 xs = [(x, z) for x, z in xs if x is not None]
@@ -1950,12 +1969,14 @@ def add_aero(part, surf, design, style):
             # The dark mouth behind the slats, and the carbon lip along its front edge.
             for z in np.linspace(z0, z1, 9)[:-1]:
                 zm = z + 0.5 * (z1 - z0) / 8
-                x = _side_x(surf, 0.51, zm, side)
+                ym = 0.5 * (ys[0] + ys[-1])
+                hy = 0.5 * (ys[-1] - ys[0]) + 0.02
+                x = _side_x(surf, ym, zm, side)
                 if x is not None:
-                    flat_box(part, (x - side * 0.012, 0.51, zm), np.eye(3), (0.002, 0.19, 0.5 * (z1 - z0) / 8 + 0.002), black)
-            xl = _side_x(surf, 0.51, z1, side)
+                    flat_box(part, (x - side * 0.012, ym, zm), np.eye(3), (0.002, hy, 0.5 * (z1 - z0) / 8 + 0.002), black)
+            xl = _side_x(surf, ym, z1, side)
             if xl is not None:
-                flat_box(part, (xl + side * 0.004, 0.51, z1), np.eye(3), (0.008, 0.2, 0.012), carbon)
+                flat_box(part, (xl + side * 0.004, ym, z1), np.eye(3), (0.008, hy + 0.01, 0.012), carbon)
     # --- Louvres in the engine cover.
     if aero.get("louvres", True):
         zb = d["backlightZ"] if "backlightZ" in d else zr + 1.4

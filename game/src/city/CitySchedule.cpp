@@ -246,6 +246,25 @@ void potholesForBlock(const World& w, int bx, int bz, std::vector<Pothole>& out)
             p.depth = 0.04f + float((hk >> 32) % 100) / 100.0f * 0.06f;
             out.push_back(p);
         }
+        // Spring S9: the frost ones. Busier streets break up worse (more heavy
+        // wheels over the loosened patches); they open at random spots, wider and
+        // deeper on the whole, a few in a row along the wheel path.
+        const int frostN = 1 + int((h >> 40) % 3);
+        for (int k = 0; k < frostN; ++k) {
+            const uint64_t hk = mixHash(h, uint64_t(k) + 101);
+            Pothole p;
+            p.id = hk;
+            p.face = f;
+            const float t = float((hk >> 8) % 1000) / 1000.0f;
+            p.along = 14.0f + t * std::max(1.0f, len - 28.0f);
+            const float lateral = ((hk >> 20) & 1) ? 0.75f : -0.75f;
+            p.at = g.from + g.drive * p.along + g.out * (g.kerbToLane + lateral);
+            const float u = float((hk >> 24) % 100) / 100.0f;
+            p.radius = 0.28f + std::sqrt(u) * 0.27f;
+            p.depth = 0.045f + float((hk >> 32) % 100) / 100.0f * 0.06f;
+            p.frost = 0.05f + 0.95f * float((hk >> 44) % 1000) / 1000.0f;
+            out.push_back(p);
+        }
     }
 }
 

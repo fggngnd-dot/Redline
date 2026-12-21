@@ -120,6 +120,9 @@ public:
     // Builds every loaded layer of a chunk again (its contents changed, e.g. a
     // building was destroyed). The old meshes stay drawn until the new ones land.
     void rebuild(ChunkCoord chunk);
+    // Builds every loaded chunk again (the season turned: the street trees
+    // changed). Nearest first, as they come; the old meshes stay until then.
+    void rebuildAll();
 
     StreamerStats stats() const;
     const StreamerSettings& settings() const { return m_settings; }

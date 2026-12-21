@@ -591,6 +591,16 @@ void MapUi::drawBadge(glm::vec2 c, float r, const MapPlace& place, bool highligh
         m_canvas.ring(c, r + 3.2f, 1.6f, kOwned);
 }
 
+// Where a place's icon goes: on its spot, or (the tilted pause map) up on a
+// stalk about 30 px tall, so icons stand clear of the buildings.
+glm::vec2 MapUi::iconAt(const MapView& v, glm::vec2 world)
+{
+    if (!v.perspective() || v.tilt <= 0.02f)
+        return v.toScreen(world);
+    const float px = 34.0f * std::max(v.clipMax.y / 1080.0f, 0.5f); // (x sin tilt on screen: grows as it tilts)
+    return v.toScreen(world, px / std::max(v.scaleAt(world), 1e-3f));
+}
+
 int MapUi::drawPlaces(MapPainter& p, float r, glm::vec2 cursor, bool hover, int selected, float zoom)
 {
     const MapView& v = p.view();
@@ -623,7 +633,7 @@ int MapUi::drawPlaces(MapPainter& p, float r, glm::vec2 cursor, bool hover, int 
 
     std::vector<std::pair<int, glm::vec2>> drawn;
     if (selected >= 0) {
-        const glm::vec2 s = v.toScreen(all[size_t(selected)].position);
+        const glm::vec2 s = iconAt(v, all[size_t(selected)].position);
         take(s);
         drawn.push_back({selected, s});
     }
@@ -633,7 +643,7 @@ int MapUi::drawPlaces(MapPainter& p, float r, glm::vec2 cursor, bool hover, int 
         const MapPlace& place = all[size_t(i)];
         if (!shown(place) || place.priority < minPriority || place.type == "Town" || !v.inFront(place.position))
             continue; // (towns: their names are on the map)
-        const glm::vec2 s = v.toScreen(place.position);
+        const glm::vec2 s = iconAt(v, place.position);
         if (!v.inside(s, v.clip ? -r - 2.0f : r))
             continue;
         if (!isFree(s))
@@ -652,6 +662,10 @@ int MapUi::drawPlaces(MapPainter& p, float r, glm::vec2 cursor, bool hover, int 
             }
         }
     }
+    // Tilted: each icon floats on a thin stalk from its spot on the ground.
+    if (v.perspective() && v.tilt > 0.02f)
+        for (const auto& d : drawn)
+            m_canvas.line(v.toScreen(all[size_t(d.first)].position), d.second, 1.6f, {0.07f, 0.08f, 0.12f, 0.75f});
     // Least important first, so the important ones sit on top.
     for (auto it = drawn.rbegin(); it != drawn.rend(); ++it)
         if (it->first != hovered && it->first != selected)

@@ -67,6 +67,13 @@ const std::vector<RailGroup>& railGroups()
 // The controls, bottom right (clickable as well).
 enum Hint { HintRecentre, HintView, HintMarker, HintDestination, HintExit, HintCount };
 
+constexpr int kTabCount = 2;
+const char* const kTabs[kTabCount] = {"MAP", "BRIEF"};
+float tabCentre(int i, float W, float u) { return W * 0.5f + (float(i) - 0.5f * float(kTabCount - 1)) * 170.0f * u; }
+
+// The BRIEF page's filters (index = MapUi::m_briefFilter).
+const char* const kBriefFilters[4] = {"All", "Dialogue", "Help text", "Objective text"};
+
 std::string clockText(float hour)
 {
     if (hour < 0.0f)
@@ -421,6 +428,12 @@ void MapUi::updateFullMap(const World& world, const MapLive& live, const MapInpu
     const bool pressed = in.leftDown && !m_wasLeftDown;
     const bool released = !in.leftDown && m_wasLeftDown;
     m_wasLeftDown = in.leftDown;
+    if (updateTabs(l, in, pressed) || m_tab != 0) {
+        m_dragging = false;
+        m_wasRightDown = in.rightDown;
+        return; // BRIEF: the map waits underneath
+    }
+    (void)released;
     const bool overCard = m_selected >= 0 && m_cursor.x > l.card.x && m_cursor.y > l.card.y && m_cursor.y < l.hints.y - 40.0f * l.u;
     bool recentre = in.recentreKey, toggle3d = in.view3dKey, marker = in.markerKey, destination = in.waypointKey;
     if (pressed) {
@@ -974,6 +987,13 @@ void MapUi::drawFullMap(glm::ivec2 screen, const MapLive& live)
         drawMapBuildings(p, pal, false);
     drawFog(p, pal);
     drawCounties(p, pal);
+    if (m_tab == 1) {
+        m_hover = m_hoverMarker = -1;
+        m_hoverWaypoint = false;
+        drawBrief(l);
+        drawFrame(l, live);
+        return;
+    }
     drawWanted(p, live);
     if (standing)
         drawMapBuildings(p, pal, true);
@@ -1009,7 +1029,7 @@ void MapUi::drawFullMap(glm::ivec2 screen, const MapLive& live)
         if (m_hover >= 0) {
             const MapPlace& pl = m_places->all()[size_t(m_hover)];
             m_hoverText = pl.name;
-            m_hoverAt = m_full.toScreen(pl.position);
+            m_hoverAt = iconAt(m_full, pl.position);
         } else if (m_hoverMarker >= 0) {
             m_hoverText = "Marker";
             m_hoverAt = m_full.toScreen(m_markers[size_t(m_hoverMarker)]);
@@ -1061,12 +1081,20 @@ void MapUi::drawFrame(const Layout& l, const MapLive& live)
     m_canvas.setFont(body);
     m_canvas.text(clockText(live.hour), {32.0f * u, 56.0f * u}, 30.0f * u, Rgba::white(0.95f));
     m_canvas.setFont(0);
+    for (int i = 0; i < kTabCount; ++i) {
+        // The pages: MAP and BRIEF (PROGRESS joins them later). Tab or a click switches.
+        const float cx = tabCentre(i, l.W, u);
+        const float tw = m_canvas.textWidth(kTabs[i], 40.0f * u);
+        const bool on = i == m_tab;
+        m_canvas.text(kTabs[i], {cx, 60.0f * u}, 40.0f * u, on ? pink : Rgba::white(m_tabHover == i ? 0.95f : 0.6f), TextAlign::Center);
+        if (on)
+            m_canvas.rect({cx - tw * 0.45f, 70.0f * u}, {tw * 0.9f, 3.0f * u}, pink);
+    }
     {
-        // MAP is the only tab built so far; BRIEF and PROGRESS join it next.
-        const float cx = l.W * 0.5f;
-        const float tw = m_canvas.textWidth("MAP", 40.0f * u);
-        m_canvas.text("MAP", {cx, 60.0f * u}, 40.0f * u, pink, TextAlign::Center);
-        m_canvas.rect({cx - tw * 0.45f, 70.0f * u}, {tw * 0.9f, 3.0f * u}, pink);
+        // The Tab key's chip, left of the tabs.
+        const float x = tabCentre(0, l.W, u) - 90.0f * u;
+        m_canvas.rect({x - 22.0f * u, 34.0f * u}, {44.0f * u, 28.0f * u}, Rgba::white(0.85f));
+        m_canvas.text("TAB", {x, 55.0f * u}, 18.0f * u, hex(0x1c2030), TextAlign::Center);
     }
     // Where the map's middle is, top right of the bar, small.
     {
@@ -1096,6 +1124,9 @@ void MapUi::drawFrame(const Layout& l, const MapLive& live)
         m_canvas.shadowedText("WANTED " + std::to_string(live.stars) + (live.stars == 1 ? " STAR" : " STARS"),
                               {l.W - 54.0f * u, l.top + 104.0f * u}, 26.0f * u, {1.0f, 0.38f, 0.36f, 1.0f}, TextAlign::Right);
     }
+
+    if (m_tab != 0)
+        return; // the rest is the map page's
 
     // --- The filter rail ---
     {
@@ -1266,6 +1297,133 @@ void MapUi::drawCard(const Layout& l, const MapLive& live)
         y += 22.0f * u;
         height = y - l.card.y;
     }
+}
+
+} // namespace sandbox::map
+
+namespace sandbox::map {
+
+void MapUi::addBrief(BriefKind kind, const std::string& speaker, const std::string& text, float hour)
+{
+    if (text.empty())
+        return;
+    for (size_t i = m_brief.size(), seen = 0; i > 0 && seen < 3; --i, ++seen)
+        if (m_brief[i - 1].kind == kind && m_brief[i - 1].text == text)
+            return; // the same line again (a repeated hint, a re-said objective)
+    m_brief.push_back({kind, speaker, text, hour});
+    if (m_brief.size() > 400)
+        m_brief.erase(m_brief.begin(), m_brief.begin() + 100);
+}
+
+bool MapUi::updateTabs(const Layout& l, const MapInput& in, bool pressed)
+{
+    const float u = l.u;
+    m_tabHover = -1;
+    if (m_cursor.y < l.top)
+        for (int i = 0; i < kTabCount; ++i)
+            if (std::abs(m_cursor.x - tabCentre(i, l.W, u)) < 70.0f * u)
+                m_tabHover = i;
+    bool taken = false;
+    if (in.tabKey) {
+        setTab((m_tab + 1) % kTabCount);
+        taken = true;
+    }
+    if (pressed && m_tabHover >= 0) {
+        if (m_tabHover != m_tab)
+            setTab(m_tabHover);
+        taken = true;
+    }
+    if (m_tab != 1)
+        return taken;
+    // BRIEF: the filters on the left, the wheel scrolls the log.
+    m_briefHover = -1;
+    const float fx = 110.0f * u, fy = l.top + 120.0f * u, fh = 60.0f * u;
+    if (m_cursor.x > fx && m_cursor.x < fx + 340.0f * u && m_cursor.y > fy)
+        m_briefHover = int((m_cursor.y - fy) / fh) < 4 ? int((m_cursor.y - fy) / fh) : -1;
+    if (pressed && m_briefHover >= 0) {
+        m_briefFilter = m_briefHover;
+        m_briefScroll = 0.0f;
+    }
+    m_briefScroll = std::clamp(m_briefScroll - in.scroll * 90.0f * u - in.pan.y * 14.0f * u, 0.0f, std::max(0.0f, m_briefMax));
+    return taken;
+}
+
+void MapUi::drawBrief(const Layout& l)
+{
+    const float u = l.u;
+    const Rgba pink = hex(0xf28bc0);
+    const Rgba kindCol[3] = {pink, hex(0x7fc8ff), hex(0xf2c94c)};
+    const char* kindName[3] = {"DIALOGUE", "HELP", "OBJECTIVE"};
+    m_canvas.rect({0.0f, l.top}, {l.W, l.H - l.top}, hex(0x141826, 0.94f));
+
+    // Filters.
+    const float fx = 110.0f * u, fy = l.top + 120.0f * u, fh = 60.0f * u;
+    m_canvas.text("BRIEF", {fx, l.top + 84.0f * u}, 52.0f * u, Rgba::white());
+    for (int i = 0; i < 4; ++i) {
+        int count = 0;
+        for (const BriefEntry& e : m_brief)
+            count += i == 0 || int(e.kind) == i - 1;
+        const float y = fy + fh * float(i);
+        const bool on = i == m_briefFilter;
+        if (on || m_briefHover == i)
+            m_canvas.rect({fx, y + 6.0f * u}, {340.0f * u, fh - 12.0f * u}, Rgba::white(on ? 0.1f : 0.05f));
+        if (on)
+            m_canvas.rect({fx, y + 6.0f * u}, {5.0f * u, fh - 12.0f * u}, pink);
+        m_canvas.setFont(m_bodyFont);
+        m_canvas.text(kBriefFilters[i], {fx + 22.0f * u, y + 40.0f * u}, 26.0f * u, Rgba::white(on ? 1.0f : 0.6f));
+        m_canvas.text(std::to_string(count), {fx + 320.0f * u, y + 40.0f * u}, 22.0f * u, Rgba::white(0.45f), TextAlign::Right);
+        m_canvas.setFont(0);
+    }
+
+    // The log, newest first.
+    const float x = 540.0f * u, w = std::min(l.W - x - 110.0f * u, 1100.0f * u);
+    const float top = l.top + 40.0f * u, bottom = l.H - 60.0f * u;
+    float y = top + 30.0f * u - m_briefScroll;
+    int shown = 0;
+    std::vector<redline::OverlayVertex> scratch;
+    for (size_t k = m_brief.size(); k > 0; --k) {
+        const BriefEntry& e = m_brief[k - 1];
+        if (m_briefFilter != 0 && int(e.kind) != m_briefFilter - 1)
+            continue;
+        ++shown;
+        // Measure first (wrapped height), then draw only what fits on screen.
+        float h = 0.0f;
+        {
+            m_canvas.append(scratch);
+            float yy = 0.0f;
+            m_canvas.setFont(m_bodyFont);
+            wrapText(e.text, {0.0f, 0.0f}, w, 30.0f * u, Rgba::white(), 40.0f * u, yy);
+            m_canvas.setFont(0);
+            h = yy + 58.0f * u;
+            m_canvas.append(*m_target);
+            scratch.clear();
+        }
+        if (y > top - 10.0f * u && y + h < bottom + 10.0f * u) {
+            const int ki = int(e.kind);
+            m_canvas.text(kindName[ki], {x, y}, 22.0f * u, kindCol[ki]);
+            float after = x + m_canvas.textWidth(kindName[ki], 22.0f * u) + 16.0f * u;
+            if (!e.speaker.empty())
+                after += m_canvas.text(upper(e.speaker), {after, y}, 30.0f * u, Rgba::white()) + 16.0f * u;
+            m_canvas.setFont(m_bodyFont);
+            if (e.hour >= 0.0f)
+                m_canvas.text(clockText(e.hour), {x + w, y}, 20.0f * u, Rgba::white(0.45f), TextAlign::Right);
+            float yy = y + 40.0f * u;
+            wrapText(e.text, {x, 0.0f}, w, 30.0f * u, Rgba::white(0.92f), 40.0f * u, yy);
+            m_canvas.setFont(0);
+            m_canvas.rect({x, y + h - 22.0f * u}, {w, 1.0f}, Rgba::white(0.12f));
+        }
+        y += h;
+    }
+    m_briefMax = std::max(0.0f, y + m_briefScroll - bottom);
+    if (shown == 0) {
+        m_canvas.setFont(m_bodyFont);
+        m_canvas.text("Nothing here yet. What people say to Teo, help and objectives collect here as they come up.", {x, top + 60.0f * u},
+                      26.0f * u, Rgba::white(0.55f));
+        m_canvas.setFont(0);
+    }
+    // Scroll hint.
+    if (m_briefMax > 0.0f)
+        m_canvas.shadowedText("SCROLL", {l.W - 60.0f * u, l.H - 30.0f * u}, 22.0f * u, Rgba::white(0.5f), TextAlign::Right);
 }
 
 } // namespace sandbox::map
