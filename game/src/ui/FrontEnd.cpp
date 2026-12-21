@@ -570,6 +570,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(withReset(slider("Echo and reverb", "How much tunnels, alleys, garages and rooms ring (real recorded spaces).", &s.reverbAmount, 0.0f, 1.0f, 0.05f, percent), def.reverbAmount));
         items.push_back(withReset(toggle("Score in chases and fights", "Music that builds with the action: a star, the police on you, a gunfight. Played by real orchestral recordings. Off: only the city.", &s.scoreInPlay), true));
         items.push_back(withReset(toggle("Score over the car radio", "Off: the score steps aside while your car radio plays and comes in when you turn it off. On: both play, the score quieter.", &s.scoreOverRadio), false));
+        items.push_back(withReset(toggle("Music while exploring", "Now and then a calm piece of score while you walk or drive round. Off: just the city, the car radio and Teo's headphones.", &s.exploreMusic), false));
         items.push_back(header("OUTPUT"));
         items.push_back(withReset(toggle("Headphones (3D sound)", "Sounds sit in front of you, behind you and above you, the way your two ears hear them. Use with headphones; leave off for speakers.", &s.headphones3D), false));
         items.push_back(withReset(toggle("Mono audio", "Both speakers play the same sound: nothing is lost with one ear or one speaker.", &s.monoAudio), false));

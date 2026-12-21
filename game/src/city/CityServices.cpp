@@ -1453,6 +1453,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     m_clock = in.clock;
     m_hour = hourOf(in.clock);
     m_player = in.player;
+    playerPlow(w, in, dt);
     const int day = dayIndex(in.clock);
     if (day != m_day) {
         m_day = day;
@@ -1463,6 +1464,9 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         m_forcedPickup.clear();
         m_mailDone.clear();
         m_yardsToday.clear();
+        // The yard-waste trucks take the lawn bags the morning after they go out.
+        m_leafBags.erase(std::remove_if(m_leafBags.begin(), m_leafBags.end(), [&](const LeafBags& b) { return b.day < m_day - 1; }),
+                         m_leafBags.end());
         for (auto it = m_tickets.begin(); it != m_tickets.end();)
             it = it->second < m_day ? m_tickets.erase(it) : std::next(it);
     }
@@ -1478,6 +1482,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         m_scanTimer = 1.0f;
         watchBlocks(w, in);
         watchPotholes(w, in);
+        watchLeaves(in);
         checkPlayerCar(w, in, traffic, people, cars);
         // CITY_DEBUG=1: every crew once a second.
         static const bool debug = std::getenv("CITY_DEBUG") != nullptr;
@@ -1540,6 +1545,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     }
     const glm::vec2 me = flat(in.player);
     m_workZones.clear();
+    playerIceCreamStep(w, in, people, dt);
     stepNewsChopper(w, in, dt);
     stepRats(w, in, people, traffic, dt);
     stepExcavators(w, *traffic, dt);

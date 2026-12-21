@@ -58,6 +58,7 @@ struct GameSettings {
     bool headphones3D = false; // 3D sound for headphones (head model: time and level between the ears)
     bool scoreInPlay = true;   // the adaptive score in chases and fights (music/GameMusic)
     bool scoreOverRadio = false; // the score keeps playing (quieter) over a car radio that's on
+    bool exploreMusic = false; // pieces of score while just walking or driving round (off: the city, the radio, headphones)
 
     // --- Controls ---
     float mouseSensitivity = 1.0f;
