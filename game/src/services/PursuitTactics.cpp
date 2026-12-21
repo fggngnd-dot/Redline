@@ -731,10 +731,10 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     // Held up close to the car for a while (the door's against something, or the car's
     // in the way of the walk round): reaching in from a little further off will do.
     const float reach = 1.3f + std::clamp((cs.doorFor - 20.0f) * 0.1f, 0.0f, 1.2f);
+    // (Reaching the door doesn't reset the wait: an officer held right at the edge
+    // of reach, flickering in and out of it, would otherwise never get the longer reach.)
     const bool atDoor = fromDoor < reach;
-    if (atDoor) {
-        cs.doorFor = 0.0f;
-    } else if ((cs.doorFor += dt) > 10.0f && cs.doorFor - dt <= 10.0f) {
+    if (!atDoor && (cs.doorFor += dt) > 10.0f && cs.doorFor - dt <= 10.0f) {
         cs.slot = cs.slot == 1 ? 0 : 1; // try the other side
         redline::log::info(std::string("Police: can't get to the ") + (cs.slot == 1 ? "driver's" : "passenger's") + " door (" +
                            std::to_string(int(fromDoor * 10.0f) / 10.0f).substr(0, 4) + " m off), trying the other side");
