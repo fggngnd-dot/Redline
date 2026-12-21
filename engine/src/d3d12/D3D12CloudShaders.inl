@@ -57,7 +57,9 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
     float rag = (pl.g * 0.4 + pl.b * 0.6) * min(350.0 / thick, 0.3) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
     float profile = smoothstep(rag, rag + lerp(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
     float anvil = cb * smoothstep(0.8, 0.9, h) * (1.0 - smoothstep(0.95, 1.0, h)) * 0.95;
-    float field = max(cov * profile, anvil);
+    // Rounded sides (see GLCloudShaders.inl).
+    float rounded = profile > 0.0 ? saturate((cov - (1.0 - profile) * 0.8) / max(1.0 - (1.0 - profile) * 0.8, 1e-3)) : 0.0;
+    float field = max(lerp(cov * profile, rounded, heaped), anvil);
     if (field <= 0.0) return 0.0;
     float4 s = tCloudShape.SampleLevel(sWrap, float3(q.x + gCloudSky.x * 0.35, p.y - gTime * 0.9, q.y + gCloudSky.y * 0.35) / kShapeTile, lod);
     float billow = s.r * 0.3 + s.g * 0.3 + s.b * 0.25 + s.a * 0.15;

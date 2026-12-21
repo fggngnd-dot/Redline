@@ -69,7 +69,9 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     float rag = (pl.g * 0.4 + pl.b * 0.6) * min(350.0 / thick, 0.3) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
     float profile = smoothstep(rag, rag + mix(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
     float anvil = cb * smoothstep(0.8, 0.9, h) * (1.0 - smoothstep(0.95, 1.0, h)) * 0.95;
-    float field = max(cov * profile, anvil);
+    // Rounded sides: near the base and top only each cloud's middle (high cover) is left: domes, not columns.
+    float rounded = profile > 0.0 ? clamp((cov - (1.0 - profile) * 0.8) / max(1.0 - (1.0 - profile) * 0.8, 1e-3), 0.0, 1.0) : 0.0;
+    float field = max(mix(cov * profile, rounded, heaped), anvil);
     if (field <= 0.0) return 0.0;
     vec4 s = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y - uTime * 0.9, q.y + uCloudSky.y * 0.35) / kShapeTile, lod);
     float billow = s.r * 0.3 + s.g * 0.3 + s.b * 0.25 + s.a * 0.15;
