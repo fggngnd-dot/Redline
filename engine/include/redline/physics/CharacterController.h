@@ -35,9 +35,12 @@ public:
     glm::vec3 position() const;  // the feet
     glm::vec3 velocity() const;
     glm::vec3 groundVelocity() const; // what it stands on is moving at
+    JPH::BodyID groundBody() const;   // what it stands on (invalid in the air)
     bool onGround() const;
     bool onSteepGround() const;
     void teleport(const glm::vec3& feet);
+    // Already moving (stepping onto a moving deck): the speed it carries.
+    void setVelocity(const glm::vec3& v);
     // While ragdolled, the controller waits out of the way (and out of the
     // way of props), then comes back with teleport().
     void park(const glm::vec3& near);

@@ -116,6 +116,9 @@ struct Car {
     bool anyDoorOpen() const { return door[0] > 0.002f || door[1] > 0.002f || door[2] > 0.002f || door[3] > 0.002f; }
     float dirt = 0.0f;          // 0 just washed .. 1 filthy (drawn as road grime on the paint)
     bool someoneIn = false;     // someone sitting in it though it isn't being driven (waiting at the kerb): drawn in the seat
+    // Winter look (weather/CarSnow.h): m of snow lying on it; -1 until the weather first sees it.
+    float snow = -1.0f;
+    float snowClock = 0.0f; // s since its snow was last stepped
 
     // Soft-body crash damage (vehicles/softbody/CrashSystem.h): made the first time it's hit hard.
     std::shared_ptr<softbody::CarCrash> crash;

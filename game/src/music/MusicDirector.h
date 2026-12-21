@@ -58,6 +58,11 @@ public:
     float firstQuiet = 45.0f;
     float gapMin = 120.0f, gapMax = 300.0f;
     float pieceSeconds = 150.0f;
+    // Pieces while just exploring (lake_effect / sodium_lights / squall). Off in
+    // the game by default (vvslov, 12-20 playtest: no background music in normal
+    // play; the city, the radio and Teo's headphones carry it). The action cues
+    // (fights, chases, heat, sneaking) and stingers are not affected.
+    bool explorePieces = true;
     // Seconds in a new state (out of the car mid-chase, standing up) before the cue follows.
     float switchHold = 5.0f;
 

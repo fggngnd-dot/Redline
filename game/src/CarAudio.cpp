@@ -327,6 +327,11 @@ CarAudio::CarAudio(redline::audio::AudioDevice& device) : m_device(device), m_ba
     m_roadWet = std::make_shared<LoopVoice>(m_bank.get("cars/road_wet"), Bus::Effects, 3.0f);
     m_roadWet->gain = 0.0f;
     m_device.add(m_roadWet);
+    if (ClipPtr snow = m_bank.get("cars/road_snow")) {
+        m_roadSnow = std::make_shared<LoopVoice>(snow, Bus::Effects, 1.0f);
+        m_roadSnow->gain = 0.0f;
+        m_device.add(m_roadSnow);
+    }
     m_wetPass = m_bank.takes("cars/wet_pass");
     for (const ClipPtr& c : m_wetPass)
         m_wetPassPeak.push_back(c ? loudestAt(*c) : 0.0f);
@@ -366,6 +371,8 @@ CarAudio::~CarAudio()
         m_device.remove(m_engine.get());
     m_device.remove(m_road.get());
     m_device.remove(m_roadWet.get());
+    if (m_roadSnow)
+        m_device.remove(m_roadSnow.get());
     m_device.remove(m_squeal.get());
     m_device.remove(m_horn.get());
     m_device.remove(m_flap.get());
@@ -723,6 +730,8 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
         const float speed = glm::length(s.velocity);
         float hush = 0.0f; // winter S2: snow under the tyres muffles the road roar
         float wet = 0.0f;  // audio A3: standing water hisses under the tyres
+        float snowy = 0.0f; // winter S8: packed snow and ice crunch and rumble under the tyres
+        float spin = 0.0f;  // a wheel spinning on it
         for (size_t i = 0; i < car->wheels.size(); ++i) {
             const auto& w = car->wheels[i];
             if (!w.onGround)
@@ -736,6 +745,8 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
             const float squealy = t * t * (3.0f - 2.0f * t) * (1.0f - 0.5f * road.wet);
             skid = std::max(skid, (std::min(lateral, 1.0f) * std::min(speed / 4.0f, 1.0f) + std::min(longitudinal, 1.0f)) * squealy);
             hush = std::max(hush, std::max(road.snow, road.ice ? 0.3f : 0.0f));
+            snowy = std::max(snowy, std::max(road.snow, road.ice ? 0.6f : 0.0f));
+            spin = std::max(spin, std::min(1.0f, longitudinal) * std::max(road.snow, road.ice ? 0.7f : 0.0f));
             wet = std::max(wet, road.wet * (1.0f - road.snow) * (road.offRoad ? 0.4f : 1.0f));
         }
         skid = std::min(skid, 1.0f);
@@ -750,11 +761,20 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
         m_roadWet->gain = roll * wet * (0.9f + 0.4f * std::min(v, 1.0f));
         m_roadWet->pitch = 0.85f + 0.3f * std::min(v, 1.2f);
         m_roadWet->cutoffHz = 4000.0f + 14000.0f * std::min(v, 1.0f);
+        // Real tyres on packed snow and ice: a crunchy rumble that rises with
+        // speed, and a whirr when a wheel spins on it.
+        if (m_roadSnow) {
+            m_roadSnow->gain = std::max(roll * snowy * 1.6f, 0.5f * spin * (s.wheelsOnGround > 0 ? 1.0f : 0.0f));
+            m_roadSnow->pitch = 0.8f + 0.4f * std::min(v, 1.2f) + 0.35f * spin;
+            m_roadSnow->cutoffHz = 3000.0f + 12000.0f * std::min(v + spin, 1.0f);
+        }
         m_squeal->gain = 0.5f * std::pow(skid, 1.3f);
         m_squeal->pitch = 0.94f + 0.1f * skid;
     } else {
         m_road->gain = 0.0f;
         m_roadWet->gain = 0.0f;
+        if (m_roadSnow)
+            m_roadSnow->gain = 0.0f;
         m_squeal->gain = 0.0f;
     }
     const bool hornOn = horn && car != nullptr;
