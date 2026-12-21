@@ -128,7 +128,7 @@ const std::vector<PedLook>& pedLooks();
 // Winter S6: how warmly Kaskaw dresses. People go by the wind chill (the "feels
 // like" temperature): 0 warm (shorts weather) .. 4 bitter (long coats, hats,
 // scarves, gloves and boots on nearly everyone).
-enum class DressTier { Warm, Mild, Cool, Cold, Bitter };
+enum class DressTier { Hot, Warm, Mild, Cool, Cold, Bitter }; // Hot: summer S10 (heat index >= 29 C)
 // The NWS / Environment Canada wind chill (C) for air at `tempC` and a 10 m wind of `windMs`.
 float windChill(float tempC, float windMs);
 DressTier dressTierFor(float feelsLikeC);
@@ -402,7 +402,8 @@ public:
     void afterPhysics();
     // Someone pulled out of their car (carjacking): they run.
     // A member of staff standing at `feet` facing `yaw` (see Pedestrian::stationed).
-    uint32_t spawnStaff(const glm::vec3& feet, float yaw, int look);
+    // seat >= 0: sitting on a seat that high (a stool, a park bench).
+    uint32_t spawnStaff(const glm::vec3& feet, float yaw, int look, float seat = -1.0f);
     // A resident of the census (life/) in person at `at`: one of the people who come after Teo
     // or stand at a vigil (memory/Revenge.h). stay: they hold that spot (a vigil) until removed.
     Pedestrian& spawnResident(const World& world, uint32_t resident, int look, glm::vec2 at, float yaw, bool stay);
@@ -446,6 +447,10 @@ public:
     // think of Teo and his standing round here (memory/Social.h). Unset: 1.
     std::function<float(const Pedestrian&)> callBias;
     bool snowing = false;
+    // Winter look (set each step by the simulation): 0..1 how hunched people walk against the cold
+    // and wind (chin tucked, shoulders up, hands in pockets), and which way the wind blows (unit x,z).
+    float hunch = 0.0f;
+    glm::vec2 windDir{0.0f};
     int wentInside() const { return m_wentInside; }
     int cameOut() const { return m_cameOut; }
     float range = 130.0f; // people further than this from the player are removed

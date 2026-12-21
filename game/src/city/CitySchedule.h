@@ -126,7 +126,14 @@ struct Pothole {
     glm::vec2 at{0.0f};     // middle, in the near lane (where the right-hand wheels run)
     float radius = 0.35f;   // metres
     float depth = 0.06f;    // metres
+    // Spring S9: a frost pothole, where the winter's freeze-thaw has loosened
+    // the asphalt: it only breaks out while pothole season is past this
+    // (0 = an all-year one; frost ones 0.05..1, so a hard March opens them all).
+    float frost = 0.0f;
 };
+// Every pothole a block's faces can have: the all-year ones and, after the
+// all-year ones, up to three frost ones a face (Shy Town fills ~1,000 a day
+// at the March peak against ~150 in summer).
 void potholesForBlock(const World& world, int bx, int bz, std::vector<Pothole>& out);
 // Each pothole lives through cycles of kPotholeCycle days: it opens on openDay and the
 // crew is due on fixDay at fixHour (absolute day indices, as dayIndex()).

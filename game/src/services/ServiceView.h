@@ -54,9 +54,12 @@ public:
     void message(const std::string& text, float time);
     // What was said on the police radio, for subtitles.
     void radioSubtitle(const std::string& who, const std::string& text, float time);
-    // On-screen text is optional: the radio is heard. With subtitles on, the
-    // radio's words, the call log and what the police know show on screen too.
+    // With subtitles on, the radio's words, the call log and what the police
+    // know show on screen.
     bool subtitles = false;
+    // The radio's own words always show while the dispatcher has no recorded
+    // voice (no synthetic voices: her calls are subtitles over real radio noise).
+    bool radioSubtitles = true;
     // 0 day .. 1 night (Environment::nightLights): how strongly the light bars
     // wash the walls around them (set each frame before draw).
     float darkness = 1.0f;
