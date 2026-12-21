@@ -30,7 +30,7 @@ uniform vec4 uCloudMapInfo; // xy: the map's corner (world X/Z), z: its size (m)
 uniform vec4 uCloudSky;     // xy: drift (m), z: the sun above the clouds, w: frame number
 uniform vec4 uCloudMarch;   // x: lowest base, y: highest top, z: steps, w: 1 = last frame's result can be used
 uniform vec2 uFullSize;     // the full-size picture (pixels)
-uniform vec4 uCloudGlow;    // rgb: the city's light on the cloud base at night (Environment::cloudCityGlow)
+uniform vec4 uCloudGlow;    // rgb: the city's light on the cloud base at night (Environment::cloudCityGlow), a: cirrus amount
 layout(location = 0) out vec4 outLight; // rgb: light toward the camera, a: how much shows through
 layout(location = 1) out vec4 outDepth; // x: where the cloud starts (m), y: where it is mostly opaque
 
@@ -115,6 +115,32 @@ float hgPhase(float c, float g) // Henyey-Greenstein, times 4 pi (1 = the same e
 {
     float g2 = g * g;
     return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5);
+}
+
+// Cirrus (clouds C3): thin ice streaks at ~9 km, far above the cumulus, drawn as one
+// layer over the sky. The streaks stretch along the wind aloft (west to east), with
+// fibres across them; the sun's 22-degree halo shows in it.
+const float kCirrusHeight = 9000.0;
+vec4 cirrusLayer(vec3 cam, vec3 dir, vec3 sun, vec3 skyTop, float cosA)
+{
+    float amount = uCloudGlow.w;
+    if (amount <= 0.0 || dir.y < 0.015 || cam.y > kCirrusHeight - 200.0) return vec4(0.0);
+    float tc = (kCirrusHeight - cam.y) / dir.y;
+    vec2 xz = cam.xz + dir.xz * tc - uCloudSky.xy * 1.6; // faster aloft
+    // Patches: whole regions of streaks with blue sky between (cirrus is never an even sheet).
+    float patchy = textureLod(uCloudShape, vec3(xz.x / 60000.0, 0.13, xz.y / 42000.0), 0.0).r;
+    float bend = textureLod(uCloudShape, vec3(xz.x / 34000.0, 0.81, xz.y / 34000.0), 0.0).g;
+    xz.y += (bend - 0.5) * 2600.0; // the streaks curve (hooked "mares' tails")
+    float streak = textureLod(uCloudShape, vec3(xz.x / 17000.0, 0.63, xz.y / 2600.0), 0.0).g;
+    float fibre = textureLod(uCloudDetail, vec3(xz.x / 2600.0, 0.5, xz.y / 240.0), 0.0).r;
+    float mask = smoothstep(0.62 - amount * 0.32, 0.8 - amount * 0.25, patchy);
+    float d = max(smoothstep(0.45, 0.85, streak * 0.7 + fibre * 0.3), 0.35 * smoothstep(0.3, 0.9, streak)) * mask * smoothstep(0.015, 0.12, dir.y);
+    float a = d * 0.42;
+    float ang = acos(clamp(cosA, -1.0, 1.0));
+    // 22-degree halo: reddish inner edge, white outward.
+    vec3 halo = vec3(1.0, 0.8, 0.65) * exp(-pow((ang - 0.384) / 0.010, 2.0)) + vec3(0.8, 0.85, 1.0) * exp(-pow((ang - 0.40) / 0.02, 2.0)) * 0.5;
+    vec3 col = sun * (0.3 + 0.08 * hgPhase(cosA, 0.6) + 0.35 * halo) + skyTop * 0.75;
+    return vec4(col * a, a);
 }
 
 #ifdef CLOUD_SHADOW
@@ -272,12 +298,18 @@ void main()
     // Far clouds fade into the haze (and rain) toward the horizon.
     float haze = exp(-front * (0.000032 + rainSigma()));
     L = mix((1.0 - T) * skyColor(dir), L, haze);
+    float cloudT = T;
+    if (sky) {
+        vec4 ci = cirrusLayer(cam, dir, sun, skyTop, cosA);
+        L += T * ci.rgb;
+        T *= 1.0 - ci.a;
+    }
 
     vec4 current = vec4(L, T);
     // Smooth over frames: find where this was last frame.
     vec4 result = current;
     if (uCloudMarch.w > 0.5) {
-        float rep = T < 0.98 ? mix(front, back, 0.3) : (sky ? 1.0e6 : limit);
+        float rep = cloudT < 0.98 ? mix(front, back, 0.3) : (sky ? (T < 0.99 ? kCirrusHeight / max(dir.y, 0.02) : 1.0e6) : limit);
         vec4 prev = uPrevViewProj * vec4(cam + dir * min(rep, 1.0e6), 1.0);
         if (prev.w > 0.0) {
             vec2 puv = prev.xy / prev.w * 0.5 + 0.5;

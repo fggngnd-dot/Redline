@@ -89,6 +89,32 @@ float hgPhase(float c, float g)
     return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5);
 }
 
+// Cirrus (clouds C3): thin ice streaks at ~9 km, far above the cumulus, drawn as one
+// layer over the sky. The streaks stretch along the wind aloft (west to east), with
+// fibres across them; the sun's 22-degree halo shows in it.
+static const float kCirrusHeight = 9000.0;
+float4 cirrusLayer(float3 cam, float3 dir, float3 sun, float3 skyTop, float cosA)
+{
+    float amount = gCloudGlow.w;
+    if (amount <= 0.0 || dir.y < 0.015 || cam.y > kCirrusHeight - 200.0) return 0.0;
+    float tc = (kCirrusHeight - cam.y) / dir.y;
+    float2 xz = cam.xz + dir.xz * tc - gCloudSky.xy * 1.6; // faster aloft
+    // Patches: whole regions of streaks with blue sky between (cirrus is never an even sheet).
+    float patchy = tCloudShape.SampleLevel(sWrap, float3(xz.x / 60000.0, 0.13, xz.y / 42000.0), 0.0).r;
+    float bend = tCloudShape.SampleLevel(sWrap, float3(xz.x / 34000.0, 0.81, xz.y / 34000.0), 0.0).g;
+    xz.y += (bend - 0.5) * 2600.0; // the streaks curve (hooked "mares' tails")
+    float streak = tCloudShape.SampleLevel(sWrap, float3(xz.x / 17000.0, 0.63, xz.y / 2600.0), 0.0).g;
+    float fibre = tCloudDetail.SampleLevel(sWrap, float3(xz.x / 2600.0, 0.5, xz.y / 240.0), 0.0).r;
+    float mask = smoothstep(0.62 - amount * 0.32, 0.8 - amount * 0.25, patchy);
+    float d = max(smoothstep(0.45, 0.85, streak * 0.7 + fibre * 0.3), 0.35 * smoothstep(0.3, 0.9, streak)) * mask * smoothstep(0.015, 0.12, dir.y);
+    float a = d * 0.42;
+    float ang = acos(clamp(cosA, -1.0, 1.0));
+    // 22-degree halo: reddish inner edge, white outward.
+    float3 halo = float3(1.0, 0.8, 0.65) * exp(-pow((ang - 0.384) / 0.010, 2.0)) + float3(0.8, 0.85, 1.0) * exp(-pow((ang - 0.40) / 0.02, 2.0)) * 0.5;
+    float3 col = sun * (0.3 + 0.08 * hgPhase(cosA, 0.6) + 0.35 * halo) + skyTop * 0.75;
+    return float4(col * a, a);
+}
+
 // How much of the column over xz the clouds cover (before the height profile): the shadow map's g.
 float cloudColumnCover(float2 xz, out float4 w)
 {
@@ -243,11 +269,17 @@ CloudOut CloudPS(FullscreenOut i)
 
     float haze = exp(-front * (0.000032 + rainSigma()));
     L = lerp((1.0 - T) * skyColor(dir), L, haze);
+    float cloudT = T;
+    if (sky) {
+        float4 ci = cirrusLayer(cam, dir, sun, skyTop, cosA);
+        L += T * ci.rgb;
+        T *= 1.0 - ci.a;
+    }
 
     float4 current = float4(L, T);
     float4 result = current;
     if (gCloudMarch.w > 0.5) {
-        float rep = T < 0.98 ? lerp(front, back, 0.3) : (sky ? 1.0e6 : limit);
+        float rep = cloudT < 0.98 ? lerp(front, back, 0.3) : (sky ? (T < 0.99 ? kCirrusHeight / max(dir.y, 0.02) : 1.0e6) : limit);
         float4 prev = mul(gPrevViewProj, float4(dir * min(rep, 1.0e6), 1.0));
         if (prev.w > 0.0) {
             float2 puv = prev.xy / prev.w * float2(0.5, -0.5) + 0.5;

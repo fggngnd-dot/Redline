@@ -21,6 +21,15 @@ uint32_t CloudSky::texelFor(const WeatherHere& w)
     return packTexel(w.cloudCover, type, base, water);
 }
 
+float CloudSky::cirrusAmount(float time, float storms, float coverHere)
+{
+    // Two slow swells (about a day and a half and four days) so some days are clear blue,
+    // some streaked, never the same pattern twice in a week.
+    const float swell = 0.5f + 0.3f * std::sin(time * 4.6e-5f + 1.3f) + 0.2f * std::sin(time * 1.8e-5f + 4.1f);
+    const float c = std::clamp((swell - 0.35f) * 1.2f + 0.6f * storms, 0.0f, 1.0f);
+    return c * (1.0f - 0.8f * std::clamp((coverHere - 0.7f) / 0.3f, 0.0f, 1.0f)); // hidden above an overcast
+}
+
 constexpr float kCityGlow = 0.015f; // tuned by eye on the night skyline shot
 
 void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec3 camera, float halfSize, float dt, float time, float sunAbove,
@@ -54,6 +63,15 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
                 sum += w.x * (0.5f + 0.5f * w.w);
             }
         env.cloudSkyDim = 1.0f - 0.6f * std::clamp(sum / float(n), 0.0f, 1.0f);
+        // Cirrus: storms within ~30 km blow it off their anvils, and a front's warm side
+        // brings sheets of it hours ahead; otherwise it comes and goes over the days.
+        float storms = 0.0f;
+        for (int i = -3; i <= 3; ++i)
+            for (int j = -3; j <= 3; ++j) {
+                const glm::vec4 w = m_map.sample(glm::vec2(camera.x + float(i) * 8000.0f, camera.z + float(j) * 8000.0f));
+                storms = std::max(storms, w.w * w.y);
+            }
+        env.cloudCirrus = cirrusAmount(m_sky.time, storms, here.cloudCover);
     }
 
     if (!renderer.volumetricClouds && m_map.valid())

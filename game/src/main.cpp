@@ -737,7 +737,7 @@ struct Options {
     long flyAt = -1;
     long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
     bool showroom = false;
-    float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
+    float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f; // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
     glm::vec3 windVector{0.0f};
@@ -1156,6 +1156,8 @@ Options parseOptions(int argc, char** argv)
             o.aurora = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--clouds") && i + 1 < argc) {
             o.cloudCover = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--cirrus") && i + 1 < argc) {
+            o.cirrus = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--showroom")) {
             o.showroom = true;
         } else if (!std::strcmp(argv[i], "--crash-demo") && i + 1 < argc) {
@@ -8771,6 +8773,8 @@ int run(int argc, char** argv)
                         sim.clouds().clear(renderer);
                     else
                         sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
+                    if (opt.cirrus >= 0.0f)
+                        frameEnv.cloudCirrus = opt.cirrus; // --cirrus A
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
                 }

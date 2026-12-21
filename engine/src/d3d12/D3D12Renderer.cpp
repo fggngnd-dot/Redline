@@ -1961,7 +1961,7 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     if (!map.rgba.empty())
         constants[4] = glm::vec4(map.rgba[0], map.rgba[1], map.rgba[2], map.rgba[3]) / 255.0f;
     // The cloud shadow map round the camera, snapped to whole texels (no crawling).
-    constants[5] = glm::vec4(env.cloudCityGlow, 0.0f);
+    constants[5] = glm::vec4(env.cloudCityGlow, env.cloudCirrus);
     m_cloudShadowDrawn = m_cloudShadowPso && m_cloudShadow.resource;
     if (m_cloudShadowDrawn) {
         const float texel = kCloudShadowArea / float(kCloudShadowSize);
