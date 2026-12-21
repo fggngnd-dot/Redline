@@ -32,6 +32,7 @@
 #include "../PowerLines.h"
 #include "../Traffic.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <glm/vec3.hpp>
@@ -279,6 +280,13 @@ struct Crew {
     glm::vec2 mowerAt{0.0f};
     float mowerYaw = 0.0f, ramp = 0.0f, mowed = 0.0f;
     bool mowerOff = false, mowing = false;
+    // Autumn S11: a fall cleanup instead of a mow: raking and blowing the lawn's
+    // leaves into a pile at the front (raked 0..1), then bagging it in kraft
+    // paper lawn bags set out at the kerb for the city's yard-waste pickup.
+    bool fall = false;
+    float raked = 0.0f;
+    int bags = 0, bagsWanted = 0;
+    glm::vec2 pileAt{0.0f};
 
     // Snow plow: the blade (0 up .. 1 down on the road) and the spinner throwing salt (0 off .. 1 full).
     float blade = 0.0f, spread = 0.0f;
@@ -510,6 +518,14 @@ public:
     const std::vector<Pothole>& potholes(const World& w, int bx, int bz) const;
     // Is this pothole open right now (else: a patch of newer asphalt)?
     bool potholeOpen(const World& world, const Pothole& p) const;
+    // Spring S9: how hard pothole season is biting (0..1, the weather's
+    // freeze-thaw; frost potholes past it break out). Tests may set it.
+    float potholeSeason() const { return m_potholeSeason; }
+    void setPotholeSeason(float s) { m_potholeSeason = m_patchSeason = std::clamp(s, 0.0f, 1.0f); }
+    // The worst of this pothole season, fading over ~3 months: frost potholes
+    // under it that are shut now show as patches (the spring's crop of squares).
+    float patchSeason() const { return m_patchSeason; }
+    bool holdPotholeSeason = false;
     // An open pothole under `p` (its depth, and how close to its middle 0..1). False if none.
     bool potholeUnder(const World& world, glm::vec2 p, float& depth) const;
     // A pothole crew to the nearest open pothole to `near` (due or not). False if none in reach.
@@ -814,6 +830,27 @@ private:
     float m_busCooldown = 0.0f;
     // Landscapers: yards done today (by lot), the block a crew's on.
     std::unordered_set<uint64_t> m_yardsToday, m_yardClaimed;
+public:
+    // Autumn S11: paper lawn bags of leaves waiting at kerbs for the yard-waste
+    // pickup (they go on the second morning), and the leaf piles crews left.
+    struct LeafBags {
+        glm::vec2 at{0.0f};
+        glm::vec2 along{1.0f, 0.0f}; // the kerb's direction (they stand in a row)
+        int count = 0;
+        int day = 0;     // the day they went out
+        uint64_t yard = 0;
+        float pile = 0.0f; // what's left of the leaf pile on the lawn (0..1)
+        glm::vec2 pileAt{0.0f};
+    };
+    const std::vector<LeafBags>& leafBags() const { return m_leafBags; }
+    // Fall cleanups instead of mowing: leaves down and the season for it.
+    bool fallCleanups() const { return m_fallCleanup; }
+
+private:
+    void watchLeaves(const CityInput& in);
+    std::vector<LeafBags> m_leafBags;
+    bool m_fallCleanup = false, m_leafBagsDirty = false;
+    float m_leafCover = 0.0f;
     int m_yardsDone = 0;
     int m_iceCreamModel = -1;
     int m_vendorSales = 0, m_playerPurchases = 0, m_bellRings = 0;
@@ -844,6 +881,8 @@ private:
     std::vector<std::unique_ptr<Crew>> m_crews;
     uint32_t m_nextCrew = 1;
     double m_clock = 8.0;
+    float m_potholeSeason = 0.0f, m_patchSeason = 0.0f;
+    double m_seasonClock = -1.0;
     int m_day = 0;
     float m_hour = 8.0f;
     float m_scanTimer = 0.0f;

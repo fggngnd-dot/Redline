@@ -325,6 +325,10 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | bikes/crash | [bicycle crash 3.wav](https://freesound.org/people/bouncyballblue/sounds/534157/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | bikes/crash | [bicycle crash 4.wav](https://freesound.org/people/bouncyballblue/sounds/534156/) | bouncyballblue | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | bikes/crash | [Bike_Wreck.wav](https://freesound.org/people/1sticky8/sounds/78483/) | 1sticky8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| bikes/ebike_motor | [Urban Arrow Ebike drive](https://freesound.org/people/Eelke/sounds/523601/) | Eelke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| scooters/motor | [Electric Scooter](https://freesound.org/people/IENBA/sounds/697379/) | IENBA | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| scooters/kick | [Foot Scuff Hard Floor Gentle](https://freesound.org/people/d.n.audio.uk/sounds/461043/) | d.n.audio.uk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| scooters/unlock | [ninebot z10 electric wheel startup JRF contact RXed.wav](https://freesound.org/people/Archos/sounds/462934/) | Archos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -377,6 +381,41 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | birds/heron | [grey heron calls at night on lake](https://freesound.org/people/Garuda1982/sounds/645157/) | Garuda1982 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | birds/ostrich | [Ratites - Ostrich; Snort, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/867550/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | birds/ostrich | [Ratites - Ostrich; Male, Single](https://freesound.org/people/TheKingOfGeeks360/sounds/846529/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/snow_walk | [Footsteps on snow (clean)](https://freesound.org/people/xkeril/sounds/611277/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/snow_walk | [Footsteps_Snow_01.wav](https://freesound.org/people/MarcMatthewsMusic/sounds/420549/) | MarcMatthewsMusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/snow_run | [footsteps snow wet crunchy.wav](https://freesound.org/people/lwdickens/sounds/263490/) | lwdickens | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/plow_scrape | [snow plow passby scrape street Montreal, Canada.flac](https://freesound.org/people/kyles/sounds/454189/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/road_snow | [tires_snow_ice_slow.wav](https://freesound.org/people/dunebuggy/sounds/71099/) | dunebuggy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/lake_ice | [Shoreline ice](https://freesound.org/people/toban/sounds/613572/) | toban | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ice/boom | [Ice - Lake fractures](https://freesound.org/people/Vrymaa/sounds/737896/) | Vrymaa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/mud_walk | [Footsteps_Mountain_Boots_Mud_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/548384/) | Nox_Sound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/mud_walk, steps/mud_run | [Hiking on Soft Ground 1 - Through Mud](https://freesound.org/people/Yoyodaman234/sounds/349077/) | Yoyodaman234 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/ice_run | [Pieces of ice twisting on a river during winter](https://freesound.org/people/felix.blume/sounds/380923/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/melt_drip | [230304 Dripping melting snow late winter outside roof, EM272](https://freesound.org/people/TRP/sounds/717841/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/cicadas | [230906 Cicadas close up and distant, hot summer, EM272s para, Toronto, 10am](https://freesound.org/people/TRP/sounds/717894/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/ac_units | [A/C Hum.aif](https://freesound.org/people/timgormly/sounds/148906/) | timgormly | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/summer_night | [Night Insects in September - Midwest US (loop)](https://freesound.org/people/NickTayloe/sounds/825635/) | NickTayloe | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/leaves_walk | [footsteps - leaves 01.wav](https://freesound.org/people/Anthousai/sounds/398776/) | Anthousai | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/leaves_walk, steps/leaves_run | [Woodland Footsteps (Mono).wav](https://freesound.org/people/James.Keeble/sounds/419312/) | James.Keeble | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/leaves_run | [Crunching Leaves](https://freesound.org/people/pascalcolors/sounds/787462/) | pascalcolors | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/leaf_rake | [Raking leaves](https://freesound.org/people/markbolden/sounds/421790/) | markbolden | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Fireworks1](https://freesound.org/people/vialgames/sounds/736641/) | vialgames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Fireworks2](https://freesound.org/people/vialgames/sounds/736642/) | vialgames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Fireworks3](https://freesound.org/people/vialgames/sounds/736643/) | vialgames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Sharp Explosion Weird_Natural_reverb](https://freesound.org/people/Rudmer_Rotteveel/sounds/336009/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 5 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336010/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 2 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336005/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 4 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336011/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 1 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336006/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 3 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336004/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/rocket | [Whistle and Explosion Single_Firework](https://freesound.org/people/Rudmer_Rotteveel/sounds/336008/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/rocket | [BottleRocket15.wav](https://freesound.org/people/kingsrow/sounds/349818/) | kingsrow | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/crackle | [Firework Crackle](https://freesound.org/people/LukaCafuka/sounds/750682/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/crackle | [NYE Crackle.wav](https://freesound.org/people/LOVEBURD/sounds/376656/) | LOVEBURD | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/firecracker | [Firecracker Explosion (1)](https://freesound.org/people/LukaCafuka/sounds/750677/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/firecracker | [Firecracker Explosion (2)](https://freesound.org/people/LukaCafuka/sounds/750678/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/firecracker | [Firecracker Explosion (3)](https://freesound.org/people/LukaCafuka/sounds/750679/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/fireworks_far | [Fireworks 2014](https://freesound.org/people/secretmojo/sounds/242507/) | secretmojo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coin | [Coin dropping.wav](https://freesound.org/people/Jace/sounds/17502/) | Jace | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coin | [Coin dropped on table 5](https://freesound.org/people/HoseNoseSounds/sounds/510735/) | HoseNoseSounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coins | [Coins Being Dropped-Assorted](https://freesound.org/people/TheWoodlandNomad/sounds/363090/) | TheWoodlandNomad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -411,3 +450,7 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | gear/velcro | [Velcro Pull 01](https://freesound.org/people/Rudmer_Rotteveel/sounds/536231/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | gear/wrapper | [candyWrapper](https://freesound.org/people/MrFossy/sounds/590221/) | MrFossy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | gear/bag | [Fast_pickup_duffel_bag.wav](https://freesound.org/people/Ferguido/sounds/272484/) | Ferguido | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/detector | [Metal Detector Beeping](https://freesound.org/people/Amazing_Brick_Movies/sounds/414366/) | Amazing_Brick_Movies | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/dig_sand | [Digging in wet course sand (raw file)](https://freesound.org/people/f3bbbo/sounds/651294/) | f3bbbo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/dig_soil | [Digging Into Soft Soil with Small Trowell.wav](https://freesound.org/people/dhallcomposer/sounds/696531/) | dhallcomposer | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| gear/dig_soil | [S04-30 Digging with shovel; poking ground.wav](https://freesound.org/people/craigsmith/sounds/675977/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

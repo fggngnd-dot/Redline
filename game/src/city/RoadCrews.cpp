@@ -85,6 +85,8 @@ const std::vector<Pothole>& CityServices::potholes(const World& w, int bx, int b
 
 bool CityServices::potholeOpen(const World&, const Pothole& p) const
 {
+    if (p.frost > m_potholeSeason)
+        return false; // spring S9: still sound (or not pothole season)
     const PotholeTimes t = potholeTimes(p.id, m_clock);
     const int day = dayIndex(m_clock);
     if (day < t.openDay)
