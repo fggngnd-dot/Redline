@@ -3,6 +3,9 @@
 night-skyline | The skyline at night across Lake Kaskaw, Navel Pier reaching out | --time 3 --no-lens --camera 2100 95 -500 -83 3
 night-aerial | Downtown at night from the air | --time 3 --no-lens --camera 1500 250 0 -55 -8
 night-street | A downtown street at night: lamps, lit windows, parked cars | --time 3 --no-lens --camera 1012 3.5 -530 -61 -12
+window-rooms-night | Rooms behind every tower window at night: offices, flats and hotel rooms lit one by one | --time 3 --no-lens --player-at 1000 -1000 0 --camera 1000 60 -1000 -100 -4
 night-rain | Downtown at night in the rain | --time 3 --no-lens --rain 0.8 --camera 1012 3.5 -530 -61 -12
 aurora | Northern lights over the lakefront | --time 3 --aurora 1 --clouds 0 --no-lens --camera 1500 40 -300 0 9
 neon-wall | A wall of neon signs at the end of a wet street: a chasing marquee, a failing NO, colour streaks on the road | --time 3 --wet --neon-demo --no-lens
+neon-gold-shore | Gold Shore after rain: a club's neon blade over the corner and the light on the wet sidewalk | --time 3 --no-lens --wet --player-at 1183 -1640 0 --camera 1183.5 2.0 -1632 185 6
+neon-marquee | The Paramountain's marquee: neon title, chaser bulbs and a vertical blade up the theatre front | --time 3 --no-lens --wet --player-at 822 -3025 0 --camera 820 3.0 -3026 15 8

@@ -1253,25 +1253,22 @@ float4 windowLight(float building, float2 cell, float night, float t)
     return float4(c * (0.35 + 0.65 * frac(rnd * 13.0)) * on, on);
 }
 
-float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size, float night, out float lit)
+// An interior-mapped room behind a pane (see the GL twin): roomUV on the room's
+// front, uv on the glass (blinds, curtains), wl the room's lamp.
+float3 fakeRoomCore(float3 V, float3 N, float3 right, float3 down, float2 roomUV, float2 uv, float seed, float2 size,
+                    float night, float4 wl, out float lit)
 {
     // The room kind rides in the seed's whole part (see buildings::roomCode):
     // 0 a flat, 1 offices, 2 a shop, 3 a warehouse, 4 a hotel room, 5 a loft.
     float kind = floor(seed);
     seed = frac(seed);
-    float3 dp1 = ddx(P), dp2 = ddy(P);
-    float2 duv1 = ddx(uv), duv2 = ddy(uv);
-    float det = duv1.x * duv2.y - duv1.y * duv2.x;
-    float3 Tu = (dp1 * duv2.y - dp2 * duv1.y) / det; // metres per unit u
-    float3 Tv = (dp2 * duv1.x - dp1 * duv2.x) / det; // metres per unit v
-    float3 right = normalize(Tu), down = normalize(Tv);
     float3 d = -V; // into the room
     float depth = 3.5 + 2.5 * frac(seed * 7.13);
     if (kind == 1.0) depth = 6.0 + 4.0 * frac(seed * 7.13);      // open-plan floors run deep
     else if (kind == 3.0) depth = 10.0 + 8.0 * frac(seed * 7.13); // warehouse halls deeper still
     else if (kind == 5.0) depth = 6.0 + 3.0 * frac(seed * 7.13);
     float3 rd = float3(dot(d, right) / size.x, dot(d, down) / size.y, dot(d, -N) / depth);
-    float3 ro = float3(saturate(uv), 0.0);
+    float3 ro = float3(saturate(roomUV), 0.0);
     // Exit point of the unit box [0,1]^3.
     float3 tExit = ((rd > 0.0 ? 1.0 : 0.0) - ro) / (abs(rd) > 1e-5 ? rd : 1e-5);
     float t = min(min(tExit.x, tExit.y), tExit.z);
@@ -1384,18 +1381,16 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
         }
     }
     // Light: lamps on in some rooms (more at night); daylight from the window otherwise.
-    float qs = floor(seed * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
-    float4 wl = windowLight(frac(qs * 3.7), float2(floor(frac(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, gTime);
     lit = wl.a;
     if (kind == 2.0) lit = max(lit, 0.85);     // shops keep their lights on
     else if (kind == 1.0) lit = max(lit, (1.0 - night) * 0.8); // offices lit through the working day
     float3 lamp = wl.rgb * 1.3 * lampTint;
     if (kind > 0.5) lamp *= lerp(1.0, 0.3, night); // whole rooms you can read at night, not glare
     float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - float2(0.5, 0.4), h.xz - float2(0.5, 0.4)));
-    float3 daylight = (gSkyHorizon * 0.6 + gSkyZenith * 0.4) * gAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
+    float3 daylight = (gSkyHorizon * 0.6 + gSkyZenith * 0.4) * gAmbientIntensity * 0.3 * (1.0 - h.z * 0.6); // a room is far dimmer than the street outside
     float3 light = daylight + lamp * lit * lerp(0.9, 2.2, night) * lampFall;
     // Blinds pulled part-way down.
-    float blind = frac(seed * 23.9) * 0.6;
+    float blind = step(0.45, frac(seed * 91.7)) * frac(seed * 23.9) * 0.6; // about half the rooms with blinds down
     if (kind == 2.0 || kind == 3.0) blind = 0.0;
     if (kind == 4.0 && (uv.x < 0.14 || uv.x > 0.86)) {
         // Heavy hotel curtains drawn to the sides.
@@ -1408,6 +1403,20 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
         light = daylight * 1.4 + lamp * lit * lerp(0.6, 1.5, night) * 0.6;
     }
     return c * shade * light;
+}
+
+// A pane with its own room: the box's axes come from how the pane's uv runs.
+float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size, float night, out float lit)
+{
+    float3 dp1 = ddx(P), dp2 = ddy(P);
+    float2 duv1 = ddx(uv), duv2 = ddy(uv);
+    float det = duv1.x * duv2.y - duv1.y * duv2.x;
+    float3 Tu = (dp1 * duv2.y - dp2 * duv1.y) / det; // metres per unit u
+    float3 Tv = (dp2 * duv1.x - dp1 * duv2.x) / det; // metres per unit v
+    float3 right = normalize(Tu), down = normalize(Tv);
+    float qs = floor(frac(seed) * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
+    float4 wl = windowLight(frac(qs * 3.7), float2(floor(frac(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, gTime);
+    return fakeRoomCore(V, N, right, down, uv, uv, seed, size, night, wl, lit);
 }
 
 struct LitOut
@@ -1721,6 +1730,8 @@ LitOut LitPS(LitVSOut i)
         // shows its reveal (lit by the sun as its own little surface), with a
         // stone sill below, a mullion down the middle and some blinds drawn.
         bool glass = window;
+        bool hasRoom = false;
+        float3 roomGlow = float3(0.0, 0.0, 0.0);
         if (!storefront && window && detail > 0.01) {
             float3 T = abs(N.x) > 0.5 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
             float vn = max(abs(dot(V, N)), 0.25);
@@ -1730,12 +1741,26 @@ LitOut LitPS(LitVSOut i)
                 float3 Nr = g.x <= wx0 ? T : (g.x >= wx1 ? -T : (g.y <= wy0 ? float3(0.0, 1.0, 0.0) : float3(0.0, -1.0, 0.0)));
                 N = Nr;
                 wallColor *= 0.85;
+            } else if (glass && abs(g.x - 0.5) < 0.012) {
+                glassColor = float3(0.06, 0.06, 0.06); // the mullion
             } else if (glass) {
-                float blinds = step(0.55, frac(rnd * 91.7)) * frac(rnd * 53.3) * 0.64;
-                if (g.y > wy1 - (wy1 - wy0) * blinds)
-                    glassColor = float3(0.42, 0.40, 0.37) * (0.8 + 0.4 * frac(rnd * 17.1));
-                if (abs(g.x - 0.5) < 0.012)
-                    glassColor = float3(0.06, 0.06, 0.06);
+                // A real room behind every window (interior mapping; see the GL twin).
+                float bld = sty + round(N.x) * 0.37 + round(N.z) * 0.73;
+                bool officeBlock = frac(bld * 5.31) > 0.62;
+                float kind = officeBlock ? 1.0 : (frac(sty * 13.7) < 0.14 ? 4.0 : (frac(sty * 29.3) < 0.12 ? 5.0 : 0.0));
+                float span = officeBlock ? 3.0 : 1.0;
+                float slot = id.x - span * floor(id.x / span);
+                float2 roomId = float2(floor(id.x / span), id.y);
+                float rs = hash12(roomId * 1.31 + float2(N.x * 7.0 + 3.1, N.z * 13.0 + bld * 17.0));
+                float2 roomUV = float2((g.x + slot) / span, 1.0 - g.y);
+                float2 wuv = float2((g.x - wx0) / (wx1 - wx0), (wy1 - g.y) / (wy1 - wy0));
+                float4 rl = windowLight(bld, officeBlock ? roomId : id, gNightLights, gTime);
+                float rlit;
+                float3 room = fakeRoomCore(V, N, T, float3(0.0, -1.0, 0.0), roomUV, wuv, kind + 0.02 + 0.96 * rs,
+                                           float2(bayW * span, floorH), gNightLights, rl, rlit);
+                roomGlow = room * (1.0 - fresnelSchlick(0.04, saturate(dot(N, V))) * 0.6);
+                hasRoom = true;
+                glassColor = float3(0.02, 0.025, 0.03);
             }
         }
         if (!storefront && !window && f.y > wy0 - 0.05 && f.y <= wy0 && f.x > wx0 - 0.03 && f.x < wx1 + 0.03)
@@ -1751,6 +1776,7 @@ LitOut LitPS(LitVSOut i)
         if (storefront) lamp = window ? float3(1.0, 0.78, 0.55) * lerp(0.15, 1.0, gNightLights) : float3(0.0, 0.0, 0.0);
         else if (!window) lamp = float3(0.0, 0.0, 0.0);
         emissive = lamp * lerp(0.05, 0.45, gNightLights);
+        if (hasRoom) emissive = lerp(emissive, roomGlow, smoothstep(0.01, 0.35, detail));
         emissive += float3(1.0, 0.8, 0.6) * w * (1.0 - detail) * gNightLights * 0.1; // far away: the average glow
     } else if (i.mat == MAT_WINDOW) {
         // Real glass with a room behind it. The vertex colour holds
@@ -1772,8 +1798,29 @@ LitOut LitPS(LitVSOut i)
         roughness = lerp(0.03, 0.4, frame);
         mirror = 1.0 - frame;
         float tower = hash12(floor(i.albedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
-        float4 wl = windowLight(tower, floor(float2(across / 4.8, P.y / 3.4)), gNightLights, gTime);
+        float2 roomId = floor(float2(across / 4.8, P.y / 3.4));
+        float4 wl = windowLight(tower, roomId, gNightLights, gTime);
         emissive = wl.rgb * gNightLights * 0.2 * (1.0 - frame);
+        // Offices behind the curtain wall (interior mapping; see the GL twin).
+        float sy = frac(P.y / 3.4);
+        float vision = step(0.08, sy) * step(sy, 0.86);
+        float nearRoom = smoothstep(0.01, 0.35, detail);
+        if (nearRoom > 0.0) {
+            if (vision > 0.5) {
+                float3 T = abs(N.x) > 0.5 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+                float2 ruv = float2(frac(across / 4.8), (0.86 - sy) / 0.78);
+                float rs = hash12(roomId * 1.37 + float2(tower * 31.0, N.x * 5.0 + N.z * 9.0));
+                float rlit;
+                float3 room = fakeRoomCore(V, N, T, float3(0.0, -1.0, 0.0), ruv, ruv, 1.02 + 0.96 * rs,
+                                           float2(4.8, 3.4 * 0.78), gNightLights, wl, rlit);
+                float3 tint = i.albedo / max(max(i.albedo.r, i.albedo.g), max(i.albedo.b, 1e-3));
+                float F = fresnelSchlick(0.04, saturate(dot(N, V)));
+                emissive = lerp(emissive, room * lerp(float3(1.0, 1.0, 1.0), tint, 0.6) * 0.7 * (1.0 - F * 0.6) * (1.0 - frame), nearRoom);
+            } else {
+                albedo = lerp(albedo, i.albedo * 0.12, nearRoom * (1.0 - frame)); // the spandrel
+                emissive *= 1.0 - nearRoom;
+            }
+        }
     } else if (i.mat == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);

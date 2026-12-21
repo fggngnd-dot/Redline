@@ -23,6 +23,7 @@
 #include "coast/CoastFeatures.h"
 #include "buildings/Buildings.h"
 #include "buildings/Catalog.h"
+#include "buildings/NeonPlan.h"
 
 #include <algorithm>
 #include <array>
@@ -1552,6 +1553,9 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
         else
             building(mb, lot, b, k, b.density, far);
     }
+    // The marquees, blade cabinets and rooftop frames the neon hangs on (the engine draws the tubes).
+    if (!far && !g_midDetail)
+        buildings::neonStructures(mb, b, k, [](uint64_t seed) { return lotRemoved(seed); });
 }
 
 void windowPanesImpl(const BlockPlan& b, const Lot& lot, float baseY, std::vector<WindowPane>& out)
