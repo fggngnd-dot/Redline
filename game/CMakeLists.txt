@@ -123,6 +123,8 @@ add_library(RedlineGame STATIC
     src/Streets.cpp
     src/Streets.h
     src/StreetProps.cpp
+    src/CityGlow.cpp
+    src/CityGlow.h
     src/StreetProps.h
     src/Surfaces.cpp
     src/Foliage.cpp

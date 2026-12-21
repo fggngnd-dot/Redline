@@ -284,3 +284,7 @@ target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
 # white balance, lumens against measured street lighting, dying sodium cycle.
 add_executable(RedlinePhotometryChecks PhotometryChecks.cpp)
 target_link_libraries(RedlinePhotometryChecks PRIVATE RedlineEngine)
+
+# The island's night sky glow grid (for the clouds): lamps by fixture + windows.
+add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
+target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
