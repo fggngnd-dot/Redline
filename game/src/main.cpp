@@ -8729,6 +8729,23 @@ int run(int argc, char** argv)
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
             // Frame Generation only while the world is on screen and moving.
             renderer.gameFrames = !paused && frontEnd.playing();
+            // Smoke, steam, dust and flames never fill the screen (playtest 12-21: fire smoke and puffs
+            // pressed against the lens hid everything): a see-through puff fades out as the camera comes
+            // within a few metres of its edge, the way GTA and RDR2 fade particles at the near plane.
+            for (redline::MeshInstance& in : instances) {
+                const int flags = int(in.params.w);
+                if (!in.mesh || in.mesh == rainDrops.get() || !(flags & 32) || !(flags & (256 | 512)) || !in.mesh->bounds().valid())
+                    continue;
+                const redline::Bounds& b = in.mesh->bounds();
+                const float scale = std::max({glm::length(in.rotation[0]), glm::length(in.rotation[1]), glm::length(in.rotation[2])});
+                const float radius = 0.5f * glm::length(b.max - b.min) * scale;
+                if (radius > 8.0f)
+                    continue; // a whole smoke column or wall of fire: only its own puffs fade
+                const glm::vec3 centre = in.position + in.rotation * (0.5f * (b.min + b.max));
+                const float edge = glm::length(centre - viewPos) - radius;
+                const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
+                in.params.x *= t * t * (3.0f - 2.0f * t);
+            }
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
             // A photo was taken this frame: into the gallery, and onto the disk (in the background).
