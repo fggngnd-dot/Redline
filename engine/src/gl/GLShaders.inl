@@ -2303,7 +2303,7 @@ void main()
     {
         int cb = int(max(vDrawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        if (vMaterial == MAT_PLAIN && cg > 0.0 && dot(albedo, vec3(0.333)) < 0.06) {
+        if (vMaterial == MAT_PLAIN && cg > 0.0 && vUV.y > -0.5 && dot(albedo, vec3(0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(vLocalPos * 11.0) * 0.6 + valueNoise3(vLocalPos * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
             albedo = mix(albedo, vec3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);

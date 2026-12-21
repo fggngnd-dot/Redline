@@ -4609,7 +4609,12 @@ CarModelData buildCarModel(const CarDesign& d)
             gm.indices = keep;
         }
         paintLivery(mb.data(), d);
+        const size_t cabinFrom = mb.data().vertices.size();
         addInterior(mb, d, b, fine, seed);
+        // The cabin's plain surfaces: uv.y = -1 keeps the shaders' road mud off them.
+        for (size_t i = cabinFrom; i < mb.data().vertices.size(); ++i)
+            if (int(mb.data().vertices[i].material + 0.5f) == int(redline::Material::Plain))
+                mb.data().vertices[i].uv.y = -1.0f;
         if (d.livery == Livery::SemiTractor)
             liftTractorDeck(mb.data(), d);
         addEmergencyKit(mb, d, out, false);

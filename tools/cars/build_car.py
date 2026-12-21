@@ -2579,6 +2579,16 @@ TRIMS = {"dark": (0.04, 0.04, 0.044), "grey": (0.14, 0.14, 0.15), "tan": (0.36, 
 
 
 def add_cabin(part, design, style, body_lowres, fine):
+    """The cabin seen through the glass. Its plain surfaces carry uv.y = -1 so the game's road
+    dirt (caked mud on dark plastic) stays on the outside of the car."""
+    n0 = part.count()
+    _add_cabin(part, design, style, body_lowres, fine)
+    for i in range(n0, part.count()):
+        if part.m[i] == PLAIN:
+            part.uv[i] = (part.uv[i][0], -1.0)
+
+
+def _add_cabin(part, design, style, body_lowres, fine):
     d = design.d
     W = design.W
     trim = TRIMS.get(style["interior"], TRIMS["dark"])
