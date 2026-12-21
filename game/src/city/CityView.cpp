@@ -1425,6 +1425,22 @@ std::vector<CityView::Towed> CityView::towedCars(const Simulation& sim, float bl
             out.push_back(t);
         }
     }
+    // Rollbacks Teo drives (a repo job's `winch`): the car on the deck.
+    for (const auto& car : sim.cars().cars()) {
+        if (car->deckModel < 0 || car->deckModel >= int(carCatalogue().size()) || car->model < 0 ||
+            car->model >= int(carCatalogue().size()))
+            continue;
+        const CarDesign& truck = carCatalogue()[size_t(car->model)];
+        const CarDesign& d = carCatalogue()[size_t(car->deckModel)];
+        const float deckMid = 0.5f * (truck.length * 0.5f - truck.backlightBase - 0.2f) + 0.5f * (-truck.length * 0.5f);
+        Towed t;
+        t.model = car->deckModel;
+        t.paint = car->deckPaint;
+        t.rotation = glm::slerp(car->previous.rotation, car->current.rotation, blend);
+        t.position = glm::mix(car->previous.position, car->current.position, blend) +
+                     t.rotation * glm::vec3(0.0f, 1.40f, deckMid + std::max(0.0f, (truck.length * 0.6f - d.length) * 0.15f));
+        out.push_back(t);
+    }
     return out;
 }
 

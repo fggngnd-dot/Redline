@@ -1,0 +1,71 @@
+# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+#
+# A rider with theories. Teo can play along or push back; playing along
+# gets five stars and a pamphlet, pushing back gets a long silence.
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_theories
+title "The theorist"
+kind job
+app "Lyfted"
+giver "Lyfted"
+blurb "A rider with some things the government doesn't want you to know."
+requires done.out
+repeatable
+weight 0.6
+
+cast app "Lyfted" voice 3
+cast teo "Teo" voice 1
+cast fare random voice random
+
+marker pickup random home from teo within 200 900 kerb
+marker spot near pickup 0 4
+marker dest random landmark type "Museum" from pickup within 700 2600 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+say fare "{dest}. And if anyone asks, you never picked me up."
+objective "Take {fare} to {dest}"
+wait_talk
+wait 8
+roll theory 3
+if roll.theory == 1
+  say fare "You ever notice the lake doesn't have a far side? Look at it. Just keeps going. Ask yourself why."
+elif roll.theory == 2
+  say fare "Pigeons. Shy Town pigeons. You ever seen a baby one? No. Because they're shipped in. Every night. From Misery."
+else
+  say fare "Wheelie's Tower sways three feet in the wind. Three feet. That's not wind, man. That's breathing."
+end
+wait_talk
+choice theory "The rider's waiting for your take." 8 1
+  option along "Play along"
+  option push "Push back"
+if choice.theory == along
+  say teo "I've wondered about that, honestly."
+  say fare "I KNEW you were awake. You have awake eyes. Take this. Read it. Then burn it."
+  set gig.mood 1
+  log "Lyfted: a rider left Teo a photocopied pamphlet about the lake."
+else
+  say teo "Pretty sure that's not how any of that works."
+  say fare "...That's exactly what they'd want you to say."
+  wait_talk
+  wait 10
+  say fare "I'm watching you, by the way. In the mirror."
+end
+wait_talk
+reach dest in_car 10 stop
+drop fare any at dest_door
+say fare "Stay woke, driver."
+wait_talk
+pass

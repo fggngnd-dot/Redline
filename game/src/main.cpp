@@ -162,6 +162,27 @@
 #include "city/CityView.h"
 #include "dice/DiceAudio.h"
 #include "dice/DiceView.h"
+#include "activities/Pool.h"
+#include "activities/PoolView.h"
+#include "activities/PoolAudio.h"
+#include "activities/BarDarts.h"
+#include "activities/DartsView.h"
+#include "activities/BarShuffle.h"
+#include "activities/ShuffleView.h"
+#include "activities/BarDice.h"
+#include "activities/BarDiceView.h"
+#include "activities/BarCornhole.h"
+#include "activities/CornholeView.h"
+#include "activities/ParkChess.h"
+#include "activities/ChessView.h"
+#include "activities/GolfRound.h"
+#include "activities/GolfView.h"
+#include "activities/BattingCage.h"
+#include "activities/CageView.h"
+#include "activities/KartView.h"
+#include "activities/Raceway.h"
+#include "activities/SkateSession.h"
+#include "activities/SkateView.h"
 #include "encounters/EncounterAudio.h"
 #include "encounters/EncounterLines.h"
 #include "encounters/EncounterView.h"
@@ -195,6 +216,9 @@
 #include "phone/PhoneContent.h"
 #include "phone/PhoneProp.h"
 #include "phone/PhoneView.h"
+#include "gigs/GigSession.h"
+#include "gigs/Bounty.h"
+#include "gigs/Repo.h"
 #include "gear/GearView.h"
 #include "phone/PhoneWorld.h"
 #include "story/Missions.h"
@@ -428,7 +452,14 @@ bool writeRadioDemo(const std::string& path)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --emote E FRAME            Teo starts emote E (motion/Emotes.h order) at FRAME
 //   --phone FRAME              Teo takes his phone out at FRAME
-//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings|camera|selfie|gallery|photo
+//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings|camera|selfie|gallery|photo|doordosh|amazoom|lyfted
+//   --gig APP                  goes online in a gig app at frame 2 (doordosh|amazoom|lyfted|all); an offer pings soon after
+//   --gig-accept N             accepts the offer showing at frame N (the run starts)
+//   --bounty-board N           opens Brandt Bail Bonds' board of skip files at frame N (gigs/Bounty.h)
+//   --bounty-take N            takes the picked skip file at frame N (the hunt starts)
+//   --repo-board N             opens Hook & Crook Recovery's clipboard of repo orders at frame N (gigs/Repo.h)
+//   --repo-take N              takes the picked repo order at frame N
+//   --tow-demo N               parks a rollback with a car on its deck 9 m ahead of Teo at frame N
 //                              (thread: Ma's texts)
 //   --phone-shoot FRAME        the phone's camera takes a photo at FRAME (with --phone-app camera or selfie)
 //   --phone-then APP FRAME     switch the phone to APP (gallery, photo, camera...) at FRAME, e.g. after --phone-shoot
@@ -722,6 +753,24 @@ struct Options {
     long punchAt = -1, punchFor = 1, kickAt = -1, kickFor = 1, grabAt = -1, grabFor = 1, guardAt = -1, guardFor = 1;
     bool dummies = false;
     int place = -1;         // --place N: start at a place's front door
+    long poolDemoAt = -1;   // --pool-demo F: at frame F, a game of pool at the nearest table (Teo to break)
+    long dartsDemoAt = -1;  // --darts-demo F: at frame F, a leg of 301 at the nearest board (Teo to throw)
+    long dartsThrowAt = -1; // --darts-throw F: Teo throws at frames F, F+60, F+120
+    long shuffleDemoAt = -1;  // --shuffle-demo F: at frame F, a game of shuffleboard (Teo to shoot)
+    long shuffleShootAt = -1; // --shuffle-shoot F: Teo's swing held for frames [F-N, F) (N from --shuffle-power)
+    int shuffleHold = 20;     // --shuffle-power N: frames the swing is held
+    long barDiceDemoAt = -1;  // --bar-dice-demo F: at frame F, bar dice with the bartender (Teo's second shake to come)
+    long golfDemoAt = -1, golfDemoHole = 1; // --golf-demo F H: at frame F, Bogey Bay mini golf on the tee of hole H
+    long golfPuttAt = -1;     // --golf-putt F: let go of the putter at frame F (held from F-50: ~70% on the meter)
+    long cageDemoAt = -1, cageDemoCage = 3; // --cage-demo F C: at frame F, batting in cage C (0-4: 40-75 mph)
+    long cageSwingAt = -1;   // --cage-swing F: swing at frame F
+    long skateDemoAt = -1, skateDemoLine = 0; // --skate-demo F L: at frame F, a scripted line at the Grindhouse (SkateSession::demo)
+    long kartDemoAt = -1, kartDemoSeconds = 0; // --kart-demo F S: at frame F, a race at Lead Foot Raceway S seconds in (0: on the grid)
+    long chessDemoAt = -1;    // --chess-demo F: at frame F, blitz with a park hustler (Teo holding the f3 knight)
+    long bagsDemoAt = -1;     // --bags-demo F: at frame F, a game of bags at the beer garden (Teo to toss)
+    long bagsTossAt = -1;     // --bags-toss F: Teo's swing held for frames [F-48, F) (let go at the top)
+    long poolShootAt = -1;  // --pool-shoot F: Teo lets the break go at frame F (full power)
+    float poolAim = 0.0f;   // --pool-aim A: turn Teo's aim by A radians first
     bool freshGame = false; // --fresh: don't load the saved game
     std::string mission;    // --mission ID
     bool newStory = false;  // --new-story
@@ -741,6 +790,13 @@ struct Options {
     int phone911 = 0;
     bool phoneAnswer = false;
     std::string phoneApp;
+    std::string gigApp;      // --gig APP
+    long gigAcceptAt = -1;   // --gig-accept N
+    long bountyBoardAt = -1; // --bounty-board N
+    long bountyTakeAt = -1;  // --bounty-take N
+    long repoBoardAt = -1;   // --repo-board N
+    long repoTakeAt = -1;    // --repo-take N
+    long towDemoAt = -1;     // --tow-demo N
     long phoneShootAt = -1;
     std::string phoneThenApp;
     long phoneThenAt = -1;
@@ -1176,6 +1232,46 @@ Options parseOptions(int argc, char** argv)
             o.hasWaypoint = true;
             for (float& v : o.waypoint)
                 v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--pool-demo") && i + 1 < argc) {
+            o.poolDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--darts-demo") && i + 1 < argc) {
+            o.dartsDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--golf-demo") && i + 2 < argc) {
+            o.golfDemoAt = std::strtol(argv[++i], nullptr, 10);
+            o.golfDemoHole = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--golf-putt") && i + 1 < argc) {
+            o.golfPuttAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--cage-demo") && i + 2 < argc) {
+            o.cageDemoAt = std::strtol(argv[++i], nullptr, 10);
+            o.cageDemoCage = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--cage-swing") && i + 1 < argc) {
+            o.cageSwingAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--skate-demo") && i + 2 < argc) {
+            o.skateDemoAt = std::strtol(argv[++i], nullptr, 10);
+            o.skateDemoLine = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--kart-demo") && i + 2 < argc) {
+            o.kartDemoAt = std::strtol(argv[++i], nullptr, 10);
+            o.kartDemoSeconds = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--chess-demo") && i + 1 < argc) {
+            o.chessDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--bags-demo") && i + 1 < argc) {
+            o.bagsDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--bags-toss") && i + 1 < argc) {
+            o.bagsTossAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--bar-dice-demo") && i + 1 < argc) {
+            o.barDiceDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--shuffle-demo") && i + 1 < argc) {
+            o.shuffleDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--shuffle-shoot") && i + 1 < argc) {
+            o.shuffleShootAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--shuffle-power") && i + 1 < argc) {
+            o.shuffleHold = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--darts-throw") && i + 1 < argc) {
+            o.dartsThrowAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--pool-shoot") && i + 1 < argc) {
+            o.poolShootAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--pool-aim") && i + 1 < argc) {
+            o.poolAim = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--place") && i + 1 < argc) {
             o.place = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--fresh")) {
@@ -1210,6 +1306,20 @@ Options parseOptions(int argc, char** argv)
             o.phoneAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-app") && i + 1 < argc) {
             o.phoneApp = argv[++i];
+        } else if (!std::strcmp(argv[i], "--gig") && i + 1 < argc) {
+            o.gigApp = argv[++i];
+        } else if (!std::strcmp(argv[i], "--gig-accept") && i + 1 < argc) {
+            o.gigAcceptAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--bounty-board") && i + 1 < argc) {
+            o.bountyBoardAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--bounty-take") && i + 1 < argc) {
+            o.bountyTakeAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--repo-board") && i + 1 < argc) {
+            o.repoBoardAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--repo-take") && i + 1 < argc) {
+            o.repoTakeAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--tow-demo") && i + 1 < argc) {
+            o.towDemoAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-shoot") && i + 1 < argc) {
             o.phoneShootAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-then") && i + 2 < argc) {
@@ -2389,6 +2499,7 @@ int run(int argc, char** argv)
     // The city crews at work: packer, brooms, tow beeper/bed/winch, air brakes (city/CityAudio.h).
     sandbox::city::CityAudio cityAudio(*audio);
     sandbox::dice::DiceAudio diceAudio(*audio);
+    sandbox::activities::PoolAudio poolAudio(*audio);
     sandbox::encounters::EncounterAudio encounterAudio(*audio); // screams, falls, recorded lines
     sandbox::valuables::LootAudio lootAudio(*audio); // coins, bullion, chains, paper, bags landing and taken
     // Weapons: what you see and hear of them, and the HUD.
@@ -2471,6 +2582,49 @@ int run(int argc, char** argv)
     sandbox::phone::PhoneProp phoneProp;
     phoneProp.build();
     sandbox::phone::PhoneContext phoneCtx;
+    // The gig apps on the phone: DoorDosh, Amazoom Flex, Lyfted (gigs/GigSession.h).
+    sandbox::gigs::GigSession gigs;
+    gigs.hud.load();
+    // Brandt Bail Bonds' board of skip files (gigs/Bounty.h): walking into the office opens it.
+    sandbox::gigs::BountyBoard bounty;
+    sandbox::gigs::BountyView bountyView;
+    bountyView.load();
+    bool bountyAsked = false;
+    // Hook & Crook Recovery's clipboard of repo orders (gigs/Repo.h): at the yard's office.
+    sandbox::gigs::RepoBoard repoBoard;
+    sandbox::gigs::RepoView repoView;
+    repoView.load();
+    bool repoAsked = false;
+    gigs.notify = [&phone](const std::string& title, const std::string& text) {
+        // A gig app already open on the phone shows its own news: no banner over its header.
+        if (phone.out() && sandbox::phone::hostedApp(phone.screen()))
+            return;
+        phone.notify(title, text);
+    };
+    auto gigApp = [](sandbox::phone::Screen sc) {
+        return sc == sandbox::phone::Screen::DoorDosh  ? sandbox::gigs::App::DoorDosh
+               : sc == sandbox::phone::Screen::Amazoom ? sandbox::gigs::App::Amazoom
+                                                       : sandbox::gigs::App::Lyfted;
+    };
+    auto gigScreen = [](sandbox::gigs::App app) {
+        return app == sandbox::gigs::App::DoorDosh  ? sandbox::phone::Screen::DoorDosh
+               : app == sandbox::gigs::App::Amazoom ? sandbox::phone::Screen::Amazoom
+                                                    : sandbox::phone::Screen::Lyfted;
+    };
+    phone.appOpened = [&](sandbox::phone::Screen sc) { gigs.apps.opened(gigApp(sc)); };
+    phone.appInput = [&](sandbox::phone::Screen sc, const sandbox::phone::PhoneInput& k) {
+        sandbox::gigs::AppKeys keys;
+        keys.up = k.up;
+        keys.down = k.down;
+        keys.left = k.left;
+        keys.right = k.right;
+        keys.select = k.select;
+        keys.back = k.back;
+        return missions && gigs.handleApp(gigApp(sc), keys, sim, *missions, story);
+    };
+    phoneView.drawApp = [&](redline::OverlayCanvas& c, sandbox::phone::Screen sc, glm::vec2 at, glm::vec2 sz, float s, float a) {
+        gigs.apps.draw(c, at, sz, s, a, gigApp(sc), gigs.board, gigs.context(), gigs.live());
+    };
     // Teo's equipment (gear/): binoculars, flashlight, masks, the duffel... J holds the gear wheel.
     sandbox::gear::GearSystem gearSys;
     sandbox::gear::GearView gearView(opt.mute ? nullptr : audio.get());
@@ -2506,8 +2660,9 @@ int run(int argc, char** argv)
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
         loot.reset(); // a new game: nothing taken, nothing carried
-        places->saveExtra = [&sim, &phone, &gearSys, &loot](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
+            gigs.board.save(f);              // the gig apps: ratings, earnings, streaks
             for (const std::string& l : gearSys.kit().save())
                 f << l << "\n";             // his equipment: what he owns, charge, what he has on
             loot.save(f);                    // valuables taken, the haul
@@ -2525,8 +2680,8 @@ int run(int argc, char** argv)
             sim.cases().save(f);             // the detectives' case files on him
             sim.encounters().save(f);        // street events: how each has gone (helped, took advantage, walked on)
         };
-        places->loadExtra = [&sim, &phone, &gearSys, &loot](const std::string& line) {
-            if (phone.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
+        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot](const std::string& line) {
+            if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
@@ -2626,12 +2781,40 @@ int run(int argc, char** argv)
         };
         missions->autosave = [&] { autosave(); };
         missions->speaking = [&] { return missionVoice.speaking(); };
+        gigs.pay = [&](int d) { places->addCash(d); };
+        gigs.hook(*missions, story, sim);
+        missions->openBoard = [&](const sandbox::story::Mission& m) {
+            if (m.id == "bail_skip")
+                bountyAsked = true;
+            else if (m.id == "repo")
+                repoAsked = true;
+        };
     };
     hookMissions();
     sandbox::ServiceView serviceView;
     sandbox::city::CityView cityView;
     sandbox::investigation::SceneView sceneView;
     sandbox::dice::DiceView diceView;
+    sandbox::activities::BarPool barPool;   // pool in the bars (gigs J7)
+    sandbox::activities::PoolView poolView;
+    sandbox::activities::BarDarts barDarts; // darts at the oche (gigs J7)
+    sandbox::activities::DartsView dartsView;
+    sandbox::activities::BarShuffle barShuffle; // table shuffleboard (gigs J7)
+    sandbox::activities::ShuffleView shuffleView;
+    sandbox::activities::BarDice barDice; // bar dice + Shake of the Day at the counter (gigs J7)
+    sandbox::activities::BarDiceView barDiceView;
+    sandbox::activities::BarCornhole barCornhole; // bags at the beer garden (gigs J8)
+    sandbox::activities::CornholeView cornholeView;
+    sandbox::activities::ParkChess parkChess; // blitz with the park hustlers at the lakefront pavilion (gigs J8)
+    sandbox::activities::ChessView chessView;
+    sandbox::activities::GolfRound golfRound; // Bogey Bay mini golf (gigs J8)
+    sandbox::activities::GolfView golfView;
+    sandbox::activities::BattingCage battingCage; // Sweet Spot batting cages (gigs J8)
+    sandbox::activities::CageView cageView;
+    sandbox::activities::Raceway raceway; // Lead Foot Raceway rental karts (gigs J8)
+    sandbox::activities::KartView kartView;
+    sandbox::activities::SkateSession skate; // the Grindhouse skate plaza (gigs J8)
+    sandbox::activities::SkateView skateView;
     sandbox::encounters::EncounterView encounterView; // dropped bags, subtitles, the E prompt
     std::vector<sandbox::encounters::Spoken> encounterLines; // this frame's (the HUD and the audio both see them)
     redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
@@ -3512,6 +3695,20 @@ int run(int argc, char** argv)
                 for (const auto& st : sim.grid().substations())
                     sim.grid().restore(st.index, sim.time());
                 frontEnd.dev().notify("Power restored everywhere");
+            });
+            // Gig apps (gigs/GigSession.h).
+            for (int a = 0; a < sandbox::gigs::kAppCount; ++a) {
+                const sandbox::gigs::App app = sandbox::gigs::App(a);
+                dev.addToggle("GIGS", std::string(sandbox::gigs::appName(app)) + " online", "Offers ping on Teo's phone while he's free.",
+                              [&gigs, app] { return gigs.board.online(app); },
+                              [&gigs, app](bool v) { v ? gigs.goOnline(app) : gigs.board.setOnline(app, false, gigs.context()); });
+            }
+            dev.addButton("GIGS", "Ping an offer now", "For whichever app is online.", [&] {
+                gigs.board.forceOfferSoon();
+                frontEnd.dev().notify(gigs.board.anyOnline() ? "An offer is on its way" : "Go online in an app first");
+            });
+            dev.addButton("GIGS", "Accept the offer", "Starts the run on the card.", [&] {
+                frontEnd.dev().notify(missions && gigs.acceptOffer(sim, *missions, story) ? "Run started" : "No offer showing");
             });
             // Street dice (dice/DiceSystem.h).
             dev.addToggle("STREET DICE", "Dice games", "Craps on the corners and stoops, afternoon to small hours, never in the rain.",
@@ -4446,7 +4643,72 @@ int run(int argc, char** argv)
                 window.setCursorCaptured(false);
                 window.setInputSuspended(true); // the game sees nothing while the map is up
             }
-            frontEnd.setGameOverlay(mapUi->isOpen()); // Esc closes the map, not into the pause menu
+            // Brandt's board of skip files: takes the input like the map while it's up.
+            if (frame == opt.towDemoAt) { // a rollback with a repo on the deck, to look at
+                const float y = sim.player().yaw();
+                const glm::vec3 at = sim.player().feet() + glm::vec3(std::sin(y), 0.0f, std::cos(y)) * 9.0f + glm::vec3(0, 1.0f, 0);
+                if (sandbox::Car* t = sim.spawnCar(std::max(sandbox::carModelWithLivery(sandbox::Livery::TowTruck), 0), 0, at, y + 1.5708f)) {
+                    t->deckModel = 0;
+                    t->deckPaint = 3;
+                }
+            }
+            if ((bountyAsked || frame == opt.bountyBoardAt) && frontEnd.playing() && !mapUi->isOpen() && missions) {
+                bounty.refresh(*missions, sim, sim.body().day());
+                bountyView.open();
+                window.setCursorCaptured(false);
+                window.setInputSuspended(true);
+            }
+            bountyAsked = false;
+            if (bountyView.isOpen()) {
+                using redline::Key;
+                namespace pin = redline::input;
+                sandbox::gigs::BountyView::Input bi;
+                bi.up = window.rawPressed(key(Key::Up)) || window.rawPressed(key(Key::W)) || window.rawPressed(pin::pad(pin::PadUp));
+                bi.down = window.rawPressed(key(Key::Down)) || window.rawPressed(key(Key::S)) || window.rawPressed(pin::pad(pin::PadDown));
+                bi.take = window.rawPressed(key(Key::Enter)) || window.rawPressed(pin::pad(pin::PadA)) || frame == opt.bountyTakeAt;
+                bi.back = window.rawPressed(key(Key::Backspace)) || window.rawPressed(key(Key::Escape)) ||
+                          window.rawPressed(pin::pad(pin::PadB)) || !frontEnd.playing();
+                const auto r = bountyView.handle(bi, bounty);
+                if (r != sandbox::gigs::BountyView::Result::None) {
+                    window.setInputSuspended(frontEnd.dev().isOpen());
+                    if (frontEnd.playing())
+                        window.setCursorCaptured(true);
+                    window.swallowPresses();
+                }
+                sandbox::gigs::SkipFile file;
+                if (r == sandbox::gigs::BountyView::Result::Take && bounty.take(bountyView.pick(), file))
+                    missions->start(sim, story, file.run);
+            }
+            // Hook & Crook's clipboard: the same way.
+            if ((repoAsked || frame == opt.repoBoardAt) && frontEnd.playing() && !mapUi->isOpen() && !bountyView.isOpen() &&
+                missions) {
+                repoBoard.refresh(*missions, sim);
+                repoView.open();
+                window.setCursorCaptured(false);
+                window.setInputSuspended(true);
+            }
+            repoAsked = false;
+            if (repoView.isOpen()) {
+                using redline::Key;
+                namespace pin = redline::input;
+                sandbox::gigs::RepoView::Input ri;
+                ri.up = window.rawPressed(key(Key::Up)) || window.rawPressed(key(Key::W)) || window.rawPressed(pin::pad(pin::PadUp));
+                ri.down = window.rawPressed(key(Key::Down)) || window.rawPressed(key(Key::S)) || window.rawPressed(pin::pad(pin::PadDown));
+                ri.take = window.rawPressed(key(Key::Enter)) || window.rawPressed(pin::pad(pin::PadA)) || frame == opt.repoTakeAt;
+                ri.back = window.rawPressed(key(Key::Backspace)) || window.rawPressed(key(Key::Escape)) ||
+                          window.rawPressed(pin::pad(pin::PadB)) || !frontEnd.playing();
+                const auto r = repoView.handle(ri, repoBoard);
+                if (r != sandbox::gigs::RepoView::Result::None) {
+                    window.setInputSuspended(frontEnd.dev().isOpen());
+                    if (frontEnd.playing())
+                        window.setCursorCaptured(true);
+                    window.swallowPresses();
+                }
+                sandbox::gigs::RepoOrder order;
+                if (r == sandbox::gigs::RepoView::Result::Take && repoBoard.take(repoView.pick(), order))
+                    missions->start(sim, story, order.run);
+            }
+            frontEnd.setGameOverlay(mapUi->isOpen() || bountyView.isOpen() || repoView.isOpen()); // Esc closes the map, not into the pause menu
         }
         const bool mapOpen = mapUi->isOpen();
         if (window.wasKeyPressed(redline::Key::F1))
@@ -4977,6 +5239,143 @@ int run(int argc, char** argv)
                     in.enterExit = true;
             }
         }
+        // At a pool table: the bar game takes the keys (gigs J7, activities/Pool.h).
+        sandbox::activities::PoolInput poolIn;
+        if (!flying && !driving) {
+            using redline::Key;
+            poolIn.act = window.wasKeyPressed(Key::E);
+            poolIn.leave = window.wasKeyPressed(Key::F);
+            poolIn.shootHeld = window.isKeyDown(Key::Space) || (opt.poolShootAt >= 0 && frame >= opt.poolShootAt - 70 && frame < opt.poolShootAt);
+            poolIn.aim = float(window.isKeyDown(Key::A)) - float(window.isKeyDown(Key::D));
+            poolIn.fine = window.isKeyDown(Key::LeftShift);
+            poolIn.english = {float(window.isKeyDown(Key::L)) - float(window.isKeyDown(Key::J)),
+                              float(window.isKeyDown(Key::I)) - float(window.isKeyDown(Key::K))};
+            poolIn.pick = int(window.wasKeyPressed(Key::W)) - int(window.wasKeyPressed(Key::S));
+        }
+        sandbox::activities::DartsInput dartsIn;
+        if (!flying && !driving && !barPool.atTable()) {
+            using redline::Key;
+            dartsIn.act = window.wasKeyPressed(Key::E);
+            dartsIn.leave = window.wasKeyPressed(Key::F);
+            dartsIn.throwDart = window.wasKeyPressed(Key::Space) ||
+                                (opt.dartsThrowAt >= 0 && frame >= opt.dartsThrowAt && (frame - opt.dartsThrowAt) % 60 == 0 &&
+                                 frame - opt.dartsThrowAt <= 120);
+            dartsIn.steady = window.isKeyDown(Key::LeftShift);
+            dartsIn.move = {float(window.isKeyDown(Key::D)) - float(window.isKeyDown(Key::A)),
+                            float(window.isKeyDown(Key::W)) - float(window.isKeyDown(Key::S))};
+            dartsIn.pick = int(window.wasKeyPressed(Key::W)) - int(window.wasKeyPressed(Key::S));
+        }
+        sandbox::activities::ShuffleInput shuffleIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard()) {
+            using redline::Key;
+            shuffleIn.act = window.wasKeyPressed(Key::E);
+            shuffleIn.leave = window.wasKeyPressed(Key::F);
+            shuffleIn.shoot = window.isKeyDown(Key::Space) ||
+                              (opt.shuffleShootAt >= 0 && frame >= opt.shuffleShootAt - opt.shuffleHold && frame < opt.shuffleShootAt);
+            shuffleIn.move = {float(window.isKeyDown(Key::D)) - float(window.isKeyDown(Key::A)),
+                              float(window.isKeyDown(Key::W)) - float(window.isKeyDown(Key::S))};
+            shuffleIn.pick = int(window.wasKeyPressed(Key::W)) - int(window.wasKeyPressed(Key::S));
+        }
+        if (barShuffle.atBoard())
+            dartsIn = {};
+        sandbox::activities::BarDiceInput barDiceIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard() && !barShuffle.atBoard()) {
+            using redline::Key;
+            barDiceIn.act = window.wasKeyPressed(Key::E);
+            barDiceIn.leave = window.wasKeyPressed(Key::F);
+            barDiceIn.shake = window.wasKeyPressed(Key::Space);
+            barDiceIn.stand = window.wasKeyPressed(Key::Enter);
+            barDiceIn.shakeOfDay = window.wasKeyPressed(Key::Q);
+            barDiceIn.pick = int(window.wasKeyPressed(Key::W)) - int(window.wasKeyPressed(Key::S));
+            for (int k = 0; k < 5; ++k)
+                if (window.wasKeyPressed(redline::Key(int(Key::Num1) + k)))
+                    barDiceIn.toggle = k;
+        }
+        if (barDice.atCounter())
+            dartsIn = {}, shuffleIn = {};
+        sandbox::activities::CornholeInput bagsIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard() && !barShuffle.atBoard() && !barDice.atCounter()) {
+            using redline::Key;
+            bagsIn.act = window.wasKeyPressed(Key::E);
+            bagsIn.leave = window.wasKeyPressed(Key::F);
+            bagsIn.toss = window.isKeyDown(Key::Space) || (opt.bagsTossAt >= 0 && frame >= opt.bagsTossAt - 48 && frame < opt.bagsTossAt);
+            bagsIn.lob = window.wasKeyPressed(Key::Q);
+            bagsIn.flip = window.wasKeyPressed(Key::R);
+            bagsIn.move = {float(window.isKeyDown(Key::D)) - float(window.isKeyDown(Key::A)),
+                           float(window.isKeyDown(Key::W)) - float(window.isKeyDown(Key::S))};
+            bagsIn.pick = int(window.wasKeyPressed(Key::W)) - int(window.wasKeyPressed(Key::S));
+        }
+        if (barCornhole.atLane())
+            dartsIn = {}, shuffleIn = {}, barDiceIn = {};
+        sandbox::activities::ParkChessInput chessIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard() && !barShuffle.atBoard() && !barDice.atCounter() &&
+            !barCornhole.atLane()) {
+            using redline::Key;
+            chessIn.act = window.wasKeyPressed(Key::E) || window.wasKeyPressed(Key::Enter);
+            chessIn.leave = window.wasKeyPressed(Key::F);
+            chessIn.back = window.wasKeyPressed(Key::Backspace);
+            chessIn.promo = window.wasKeyPressed(Key::Q);
+            chessIn.dx = int(window.wasKeyPressed(Key::D)) - int(window.wasKeyPressed(Key::A));
+            chessIn.dy = int(window.wasKeyPressed(Key::W)) - int(window.wasKeyPressed(Key::S));
+            chessIn.pick = chessIn.dy;
+        }
+        if (parkChess.atTable())
+            dartsIn = {}, shuffleIn = {}, barDiceIn = {}, bagsIn = {};
+        sandbox::activities::GolfInput golfIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard() && !barShuffle.atBoard() && !barDice.atCounter() &&
+            !barCornhole.atLane() && !parkChess.atTable()) {
+            using redline::Key;
+            golfIn.act = window.wasKeyPressed(Key::E);
+            golfIn.leave = window.wasKeyPressed(Key::F);
+            golfIn.swing = window.isKeyDown(Key::Space) || (opt.golfPuttAt >= 0 && frame >= opt.golfPuttAt - 50 && frame < opt.golfPuttAt);
+            golfIn.aim = float(window.isKeyDown(Key::D)) - float(window.isKeyDown(Key::A));
+        }
+        if (golfRound.playing())
+            dartsIn = {}, shuffleIn = {}, barDiceIn = {}, bagsIn = {}, chessIn = {};
+        sandbox::activities::CageInput cageIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard() && !barShuffle.atBoard() && !barDice.atCounter() &&
+            !barCornhole.atLane() && !parkChess.atTable() && !golfRound.playing()) {
+            using redline::Key;
+            cageIn.act = window.wasKeyPressed(Key::E);
+            cageIn.leave = window.wasKeyPressed(Key::F);
+            cageIn.swing = window.wasKeyPressed(Key::Space) || frame == opt.cageSwingAt;
+            cageIn.aim = int(window.wasKeyPressed(Key::W)) - int(window.wasKeyPressed(Key::S));
+        }
+        if (battingCage.inCage())
+            dartsIn = {}, shuffleIn = {}, barDiceIn = {}, bagsIn = {}, chessIn = {}, golfIn = {};
+        sandbox::activities::RacewayInput kartIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard() && !barShuffle.atBoard() && !barDice.atCounter() &&
+            !barCornhole.atLane() && !parkChess.atTable() && !golfRound.playing() && !battingCage.inCage()) {
+            using redline::Key;
+            kartIn.act = window.wasKeyPressed(Key::E);
+            kartIn.leave = window.wasKeyPressed(Key::F);
+            kartIn.throttle = float(window.isKeyDown(Key::W));
+            kartIn.brake = float(window.isKeyDown(Key::S));
+            kartIn.steer = float(window.isKeyDown(Key::D)) - float(window.isKeyDown(Key::A));
+        }
+        if (raceway.racing())
+            dartsIn = {}, shuffleIn = {}, barDiceIn = {}, bagsIn = {}, chessIn = {}, golfIn = {}, cageIn = {};
+        sandbox::activities::SkateKeys skateIn;
+        if (!flying && !driving && !barPool.atTable() && !barDarts.atBoard() && !barShuffle.atBoard() && !barDice.atCounter() &&
+            !barCornhole.atLane() && !parkChess.atTable() && !golfRound.playing() && !battingCage.inCage() && !raceway.racing()) {
+            using redline::Key;
+            skateIn.act = window.wasKeyPressed(Key::E);
+            skateIn.leave = window.wasKeyPressed(Key::F);
+            skateIn.push = float(window.isKeyDown(Key::W));
+            skateIn.brake = float(window.isKeyDown(Key::S));
+            skateIn.carve = float(window.isKeyDown(Key::D)) - float(window.isKeyDown(Key::A));
+            skateIn.crouch = window.isKeyDown(Key::Space);
+            skateIn.flip = window.wasKeyPressed(Key::Q);
+        }
+        if (skate.riding())
+            dartsIn = {}, shuffleIn = {}, barDiceIn = {}, bagsIn = {}, chessIn = {}, golfIn = {}, cageIn = {}, kartIn = {};
+        if (barPool.atTable() || barDarts.atBoard() || barShuffle.atBoard() || barDice.atCounter() || barCornhole.atLane() || parkChess.atTable() ||
+            golfRound.playing() || battingCage.inCage() || raceway.racing() || skate.riding()) {
+            static_cast<sandbox::PlayerInput&>(in) = sandbox::PlayerInput{};
+            in.combat = {};
+            in.fight = {};
+            in.enterExit = in.enterHeld = false;
+        }
         sandbox::PlaceInput placeIn;
         sandbox::buildings::TowerInput towerIn;
         if (!flying) {
@@ -5362,6 +5761,21 @@ int run(int argc, char** argv)
             sandbox::phone::PhoneOutput po;
             const bool wasUp = phone.takesInput();
             phone.step(pin, phoneCtx, float(dt), po);
+            // A gig offer pinged: taking the phone out opens straight on it.
+            if (phone.takesInput() && !wasUp && gigs.board.offer())
+                phone.openApp(gigScreen(gigs.board.offer()->app));
+            // The gig apps: offers, the run in progress (gigs/GigSession.h).
+            if (missions) {
+                if (frame == 2 && !opt.gigApp.empty())
+                    for (int a = 0; a < sandbox::gigs::kAppCount; ++a)
+                        if (opt.gigApp == sandbox::gigs::appKey(sandbox::gigs::App(a)) || opt.gigApp == "all") {
+                            gigs.goOnline(sandbox::gigs::App(a));
+                            gigs.board.forceOfferSoon();
+                        }
+                if (opt.gigAcceptAt >= 0 && frame == opt.gigAcceptAt)
+                    gigs.acceptOffer(sim, *missions, story);
+                gigs.frame(sim, *missions, story, frontEnd.playing() && !mapOpen && !warming, float(dt));
+            }
             if (phone.takesInput() != wasUp)
                 window.setBindings(phone.takesInput() ? sandbox::phone::PhoneView::phoneBindings(settings.bindings) : settings.bindings);
             if (!warming) {
@@ -5731,6 +6145,65 @@ int run(int argc, char** argv)
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }
+            if (frame == opt.poolDemoAt)
+                barPool.demo(sim, *places);
+            if (opt.poolAim != 0.0f && frame == opt.poolDemoAt + 2) {
+                sandbox::activities::PoolInput turn;
+                turn.aim = 1.0f;
+                barPool.update(sim, *places, turn, places->cash(), opt.poolAim / 1.1f);
+            }
+            if (barDarts.atBoard())
+                poolIn = {}; // (one bar game at a time)
+            barPool.update(sim, *places, poolIn, places->cash(), step);
+            if (frame == opt.dartsDemoAt)
+                barDarts.demo(sim, *places);
+            barDarts.update(sim, *places, barPool.atTable() ? sandbox::activities::DartsInput{} : dartsIn, places->cash(), step);
+            if (const int won = barDarts.takeCash())
+                places->addCash(won);
+            if (frame == opt.shuffleDemoAt)
+                barShuffle.demo(sim, *places);
+            barShuffle.update(sim, *places, barPool.atTable() || barDarts.atBoard() ? sandbox::activities::ShuffleInput{} : shuffleIn,
+                              places->cash(), step);
+            if (const int won = barShuffle.takeCash())
+                places->addCash(won);
+            if (frame == opt.barDiceDemoAt)
+                barDice.demo(sim, *places);
+            barDice.update(sim, *places, barPool.atTable() || barDarts.atBoard() || barShuffle.atBoard() ? sandbox::activities::BarDiceInput{} : barDiceIn,
+                           places->cash(), step);
+            if (const int won = barDice.takeCash())
+                places->addCash(won);
+            if (frame == opt.bagsDemoAt)
+                barCornhole.demo(sim, *places);
+            barCornhole.update(sim, *places, bagsIn, places->cash(), step);
+            if (const int won = barCornhole.takeCash())
+                places->addCash(won);
+            if (frame == opt.chessDemoAt)
+                parkChess.demo(sim, *places);
+            parkChess.update(sim, *places, chessIn, places->cash(), step);
+            if (const int won = parkChess.takeCash())
+                places->addCash(won);
+            if (frame == opt.golfDemoAt)
+                golfRound.demo(sim, *places, int(opt.golfDemoHole));
+            golfRound.update(sim, *places, golfIn, places->cash(), step);
+            if (const int paid = golfRound.takeCash())
+                places->addCash(paid);
+            if (frame == opt.cageDemoAt)
+                battingCage.demo(sim, *places, int(opt.cageDemoCage));
+            battingCage.update(sim, *places, cageIn, places->cash(), step);
+            if (const int paid = battingCage.takeCash())
+                places->addCash(paid);
+            if (frame == opt.kartDemoAt)
+                raceway.demo(sim, *places, float(opt.kartDemoSeconds));
+            raceway.update(sim, *places, kartIn, places->cash(), step);
+            if (const int paid = raceway.takeCash())
+                places->addCash(paid);
+            if (frame == opt.skateDemoAt)
+                skate.demo(sim, *places, int(opt.skateDemoLine), 0.0f);
+            skate.update(sim, *places, skateIn, places->cash(), step);
+            if (const int paid = skate.takeCash())
+                places->addCash(paid);
+            if (const int won = barPool.takeCash())
+                places->addCash(won);
             {
                 // Loose valuables: the loot physics, E to take, G to drop.
                 sandbox::valuables::LootInput lootIn;
@@ -6111,6 +6584,20 @@ int run(int argc, char** argv)
             }
         }
         // The phone's camera: through the lens on the back of the phone, or the selfie lens at arm's length.
+        if (!diceNow && !freeCamera && !dashNow && !chasing) {
+            glm::vec3 at, look;
+            float fov = follow.currentFov();
+            if (poolView.camera(barPool, paused ? 0.0f : dt, at, look, fov) || dartsView.camera(barDarts, at, look, fov) ||
+                shuffleView.camera(barShuffle, paused ? 0.0f : dt, at, look, fov) || barDiceView.camera(barDice, at, look, fov) ||
+                cornholeView.camera(barCornhole, paused ? 0.0f : dt, at, look, fov) || chessView.camera(parkChess, at, look, fov) ||
+                golfView.camera(golfRound, paused ? 0.0f : dt, at, look, fov) || cageView.camera(battingCage, at, look, fov) ||
+                kartView.camera(raceway, paused ? 0.0f : dt, at, look, fov) || skateView.camera(skate, paused ? 0.0f : dt, at, look, fov)) {
+                diceCamera.position = at; // (the dice camera's slot: one table game at a time)
+                diceCamera.lookAt(look);
+                diceCamera.fovY = fov;
+                diceNow = true;
+            }
+        }
         phoneCamNow = !freeCamera && !dashNow && !chasing && !diceNow && !exNow && phone.inCamera() &&
                       sim.player().state() == sandbox::Player::State::OnFoot;
         if (phoneCamNow) {
@@ -7137,6 +7624,16 @@ int run(int argc, char** argv)
         sceneView.draw(sim, viewPos, float(sim.time()), instances);
         // Dice on the kerb, the money down, the stoops.
         diceView.draw(sim, blend, viewPos, instances);
+        poolView.draw(barPool, paused ? 0.0f : dt, instances);
+        dartsView.draw(barDarts, instances);
+        shuffleView.draw(barShuffle, instances);
+        barDiceView.draw(barDice, instances);
+        cornholeView.draw(barCornhole, float(sim.time()), instances);
+        chessView.draw(parkChess, instances);
+        golfView.draw(golfRound, instances);
+        cageView.draw(battingCage, instances);
+        kartView.draw(raceway, instances);
+        skateView.draw(skate, instances);
         // A snatched handbag, a dropped wallet.
         encounterView.draw(sim, viewPos, instances);
         for (const auto& t : cityView.towedCars(sim, blend)) {
@@ -7662,6 +8159,16 @@ int run(int argc, char** argv)
         cityView.drawExcavatorHud(combatView.hud(), size, sim, frontEnd.usingPad(), (flying && !shotCam) || warming || hideHud);
         diceView.update(sim, flying ? viewPos : sim.player().feet());
         diceView.drawHud(combatView.hud(), size, sim, places->cash(), frontEnd.usingPad(), (flying && !shotCam) || warming || hideHud || dashNow);
+        poolView.drawHud(combatView.hud(), size, barPool, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        dartsView.drawHud(combatView.hud(), size, barDarts, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        shuffleView.drawHud(combatView.hud(), size, barShuffle, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        barDiceView.drawHud(combatView.hud(), size, barDice, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        cornholeView.drawHud(combatView.hud(), size, barCornhole, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        chessView.drawHud(combatView.hud(), size, parkChess, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        golfView.drawHud(combatView.hud(), size, golfRound, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        cageView.drawHud(combatView.hud(), size, battingCage, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        kartView.drawHud(combatView.hud(), size, raceway, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+        skateView.drawHud(combatView.hud(), size, skate, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         encounterLines = sim.encounters().takeLines();
         encounterView.heard(encounterLines, flying ? viewPos : sim.player().feet());
         encounterView.drawHud(combatView.hud(), size, sim, frontEnd.usingPad(), (flying && !shotCam) || warming || hideHud || dashNow);
@@ -7722,6 +8229,8 @@ int run(int argc, char** argv)
         if (!flying && !warming && (!hideHud || (phoneCamNow && frontEnd.playing()))) {
             phoneView.updatePictures(renderer, phone);
             phoneView.drawHud(renderer, size, phone, phoneCtx);
+        if (!flying && !warming && !hideHud)
+            gigs.hud.draw(renderer, size, 1.0f, phone.raise() > 0.05f, gigs.board, gigs.context(), gigs.live());
         }
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
@@ -7874,6 +8383,9 @@ int run(int argc, char** argv)
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
             mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud || dashNow || gearSys.lookingThrough());
         }
+        // Brandt's board over everything else on screen (it has the input while it's up).
+        bountyView.draw(renderer, size, 1.0f, bounty, places->cash(), story.get("standing.bail"), float(dt));
+        repoView.draw(renderer, size, 1.0f, repoBoard, story.get("jobs.repo"), float(dt));
         {
             const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
             missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,
@@ -8103,6 +8615,16 @@ int run(int argc, char** argv)
             bikeAudio.update(sim, viewPos, right, paused);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);
+            poolAudio.update(barPool, viewPos, right, paused);
+            poolAudio.update(barDarts, viewPos, right, paused);
+            poolAudio.update(barShuffle, viewPos, right, paused);
+            poolAudio.update(barDice, viewPos, right, paused);
+            poolAudio.update(barCornhole, viewPos, right, paused);
+            poolAudio.update(parkChess, viewPos, right, paused);
+            poolAudio.update(golfRound, viewPos, right, paused);
+            poolAudio.update(battingCage, viewPos, right, paused);
+            poolAudio.update(raceway, viewPos, right, paused);
+            poolAudio.update(skate, viewPos, right, paused);
             encounterAudio.update(sim, encounterLines, viewPos, right, paused);
             lootAudio.update(loot, paused ? 0.0f : dt, viewPos, right, paused, sim.playerCar() ? 0.35f : 1.0f);
             std::vector<sandbox::WorldAudio::Blast> blasts;

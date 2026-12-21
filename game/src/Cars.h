@@ -105,6 +105,10 @@ struct Car {
     bool aiDriving = false;
     redline::physics::DriverInput aiInput;
     bool keep = false;          // a mission's car (story/Missions.h): never tidied away, however far
+    // A rollback tow truck Teo drives (gigs J4, story `winch`): the car riding on its deck
+    // (drawn by city/CityView towedCars; -1 = an empty deck).
+    int deckModel = -1;
+    uint32_t deckPaint = 0;
     // The doors (front left, front right, rear left, rear right, as softbody::PartKind): how far
     // open (0 shut .. 1 wide), where each is going and how long it's held open before it swings shut.
     std::array<float, 4> door{}, doorSpeed{}, doorTarget{}, doorHold{};

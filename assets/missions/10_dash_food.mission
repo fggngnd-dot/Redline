@@ -1,9 +1,11 @@
 # Gig job: DoorDosh food delivery (pause menu > JOBS).
 #
 # A random restaurant near Teo, a random home a drive away, a countdown for
-# the hot food and a tip for every second left. The customer at the door
-# reacts three ways (roll.reaction). Played again: a new restaurant, a new
-# customer. jobs.dash_food counts the runs; rating.doordosh the happy ones.
+# the hot food. The DoorDosh app pays it (gigs/GigBoard.h): base pay, peak
+# pay and the customer's tip, which grows or shrinks with how hot the food
+# is and how smoothly Teo drove (spilled drinks cost stars). The customer at
+# the door reacts three ways (roll.reaction); `set gig.mood` is their say in
+# the stars. Played again: a new restaurant, a new customer.
 
 mission dash_food
 title "Hot food run"
@@ -36,16 +38,16 @@ fail_if late "The food went cold. Order cancelled."
 objective "Deliver to {customer} at {drop}"
 actor customer random at door 180
 reach drop in_car 10 stop
-cash 18
-cash_left 1
 timer stop
 clear_fail late
 roll reaction 3
 if roll.reaction == 1
   say customer "Oh, it's still hot! You're a lifesaver."
   add rating.doordosh 1
+  set gig.mood 1
 elif roll.reaction == 2
   say customer "Took you long enough. Whatever. Here."
+  set gig.mood -1
 else
   say customer "Hey, don't I know you from... no. Never mind. Thanks."
   say teo "Enjoy your food."

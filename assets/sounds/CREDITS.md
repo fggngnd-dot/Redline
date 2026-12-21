@@ -6,7 +6,8 @@ only the police radio voices are text-to-speech). The recordings come from
 commercial use, with credit). Never NC. They were cut, levelled and looped by
 `tools/sounds/build_sounds.py` from the Freesound high-quality previews.
 The street dice sounds are the exception: they come from two CC0 packs (the last rows) and are
-cut by `tools/sounds/build_dice_sounds.py`. The valuables' sounds (`loot/`) are cut from CC0
+cut by `tools/sounds/build_dice_sounds.py`; the bar pool sounds (pool/*) are cut from CC0 Freesound recordings
+by `tools/sounds/build_pool_sounds.py`. The valuables' sounds (`loot/`) are cut from CC0
 Freesound previews by `tools/sounds/build_loot_sounds.py`.
 
 The score (`score/`) is the exception to the table below: real orchestral and drum
@@ -331,6 +332,48 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | scooters/unlock | [ninebot z10 electric wheel startup JRF contact RXed.wav](https://freesound.org/people/Archos/sounds/462934/) | Archos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/click | [Pool balls.wav](https://freesound.org/people/bsumusictech/sounds/62331/) | bsumusictech | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/click | [billiard ball clack](https://freesound.org/people/Za-Games/sounds/539854/) | Za-Games | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/click | [Pool_Table_Ball_Hit.WAV](https://freesound.org/people/AmberdeMeillon/sounds/443067/) | AmberdeMeillon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cue | [pool-ball-strike.wav](https://freesound.org/people/mccarthy@bedmas.com/sounds/42365/) | mccarthy@bedmas.com | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cushion | [pool-ball-bounce-off-rail.wav](https://freesound.org/people/mccarthy@bedmas.com/sounds/42364/) | mccarthy@bedmas.com | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/pocket | [B_1 pool ball falling.wav](https://freesound.org/people/Yarmonics/sounds/441857/) | Yarmonics | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/pocket | [Pool_Table_Ball_Hit_Sink.WAV](https://freesound.org/people/AmberdeMeillon/sounds/443066/) | AmberdeMeillon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/break | [pool_break.wav](https://freesound.org/people/reg7783/sounds/204187/) | reg7783 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/dart | [dart hits.wav](https://freesound.org/people/bsumusictech/sounds/62455/) | bsumusictech | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/dart | [Darts.wav](https://freesound.org/people/aidansamuel/sounds/540132/) | aidansamuel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/slide | [Metal object sliding on wood surface](https://freesound.org/people/dynamique/sounds/368654/) | dynamique | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/clack | [small-metal-hit-01.wav](https://freesound.org/people/newagesoup/sounds/337854/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/clack | [small-metal-hit-02.wav](https://freesound.org/people/newagesoup/sounds/337851/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/clack | [small-metal-hit-03.wav](https://freesound.org/people/newagesoup/sounds/337852/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/gutter | [Small_Hard_Lay_Down_Wood_Table_02.wav](https://freesound.org/people/Joao_Janz/sounds/552609/) | Joao_Janz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/gutter | [Small_Hard_Lay_Down_Wood_Table_11.wav](https://freesound.org/people/Joao_Janz/sounds/552449/) | Joao_Janz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cupshake | [Dice (6) shake in cup.wav](https://freesound.org/people/2BACH/sounds/185972/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cupslam | [Dice (6) slam on felt.wav](https://freesound.org/people/2BACH/sounds/185973/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cupslam | [Dice (3) slam on felt.wav](https://freesound.org/people/2BACH/sounds/185977/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bagboard | [FX_MARBLES_BAG_DROP_ON_WOOD.wav](https://freesound.org/people/Olichite/sounds/238886/) | Olichite | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bagboard | [Bag of pistachio shells - drops on wood (dry/close)](https://freesound.org/people/Zabuhailo/sounds/871411/) | Zabuhailo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bagground | [sandbag pick up and drop.wav](https://freesound.org/people/launchsite/sounds/623691/) | launchsite | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/chess_piece, pool/chess_capture | [Chess Pieces Move (Close)](https://freesound.org/people/JJTaynos/sounds/733927/) | JJTaynos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/chess_clock | [CLOCK PRESS Close-T001](https://freesound.org/people/JJTaynos/sounds/733930/) | JJTaynos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/golf_putt, pool/golf_cup | [Minigolf putt, right into the hole!](https://freesound.org/people/pfranzen/sounds/512505/) | pfranzen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/golf_putt | [Golf Ball Putt.wav](https://freesound.org/people/lmbubec/sounds/119451/) | lmbubec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/golf_cup | [Golf ball in hole.wav](https://freesound.org/people/Scottrex05/sounds/593482/) | Scottrex05 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/golf_splash | [Rock In Water Splash-Plop 1.aif](https://freesound.org/people/jc144940/sounds/178735/) | jc144940 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bat | [Softball/Baseball Hit](https://freesound.org/people/bowlingballout/sounds/860786/) | bowlingballout | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bat | [Bat Hit 1 FF103.aif](https://freesound.org/people/martinimeniscus/sounds/162863/) | martinimeniscus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/kart_idle | [Go kart start.wav](https://freesound.org/people/Hanbaal/sounds/178666/) | Hanbaal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/kart_track | [Go Kart Racing Outdoors - Constant Traffic - Sparse Crowd Noise.wav](https://freesound.org/people/OverlookHotelRecords/sounds/317470/) | OverlookHotelRecords | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/kart_tyres | [Punching rubber tire.WAV](https://freesound.org/people/DDT197/sounds/445781/) | DDT197 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_roll | [skateboard rolling 1](https://freesound.org/people/FOSSarts/sounds/740123/) | FOSSarts | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_pop | [Skateboard Ollie Interior 1 (1)](https://freesound.org/people/Sheyvan/sounds/568406/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_land | [Skateboard Ollie Interior 1 (1)](https://freesound.org/people/Sheyvan/sounds/568406/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_pop | [Skateboard Ollie Interior 1 (2)](https://freesound.org/people/Sheyvan/sounds/568405/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_land | [Skateboard Ollie Interior 1 (2)](https://freesound.org/people/Sheyvan/sounds/568405/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_pop | [Skateboard Ollie Interior 1 (3)](https://freesound.org/people/Sheyvan/sounds/568404/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_land | [Skateboard Ollie Interior 1 (3)](https://freesound.org/people/Sheyvan/sounds/568404/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_grind | [Skateboarding Rail Slide](https://freesound.org/people/C-V/sounds/845524/) | C-V | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_lock | [skateboard grinding on metal rail.wav](https://freesound.org/people/21100495/sounds/655371/) | 21100495 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_heavy | [AMB_M_City_Rain_Heavy.wav](https://freesound.org/people/conleec/sounds/171981/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_leaves | [Rain on leaves.m4a](https://freesound.org/people/Damascus8/sounds/671244/) | Damascus8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
