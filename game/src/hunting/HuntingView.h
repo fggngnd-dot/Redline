@@ -36,7 +36,7 @@ public:
     static bool takesNumberKeys(const Hunting& h) { return h.storeOpen(); }
 
     // Adds the hunting HUD after the combat HUD. `cameraYaw`: radians (0 = north).
-    // The compass marks for the main HUD (hud/Hud.h): the Bass Ackwards store,
+    // The compass marks for the main HUD (hud/Hud.h): the Ironback Outdoor store,
     // and each legendary animal once Earl has told you about it.
     void compassMarks(const Simulation& sim, std::vector<hud::CompassMark>& out) const;
     void drawHud(redline::Renderer& renderer, glm::ivec2 size, const Simulation& sim, float cameraYaw,

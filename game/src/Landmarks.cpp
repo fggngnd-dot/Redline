@@ -203,7 +203,7 @@ void wrigglyBuilding(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool 
                 mb.quad(q[0], q[1], q[2], q[3], glm::vec3(0.05f), Material::Plain);
             }
         }
-        sign(mb, "WRIGGLY", {c.x, k + 7.0f, c.y + 24.0f}, kSouth, 1.6f);
+        sign(mb, "CLOCKTOWER", {c.x, k + 7.0f, c.y + 24.0f}, kSouth, 1.6f);
     }
     mb.texture = surfaces().plaster;
     mb.box({c.x - 6.0f, k + 100.0f, c.y + 5.0f}, {c.x + 6.0f, k + 108.0f, c.y + 17.0f}, white, Material::Plain);
@@ -249,12 +249,12 @@ void tribulationTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool
     }
     mb.texture = -1;
     if (!far)
-        sign(mb, "TRIBULATION TOWER", {c.x, k + 6.0f, c.y + 24.0f}, kSouth, 1.2f);
+        sign(mb, "HERALD TOWER", {c.x, k + 6.0f, c.y + 24.0f}, kSouth, 1.2f);
 }
 
 void library(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
 {
-    // Harold Washingtome Library: red granite base, red brick above, huge
+    // Shy Town Central Library: red granite base, red brick above, huge
     // green-copper ornaments (with owls) at the roof's corners.
     plaza(mb, l.min, l.max, k);
     const glm::vec2 c = (l.min + l.max) * 0.5f;
@@ -289,7 +289,7 @@ void library(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
         }
     }
     if (!far) {
-        sign(mb, "HAROLD WASHINGTOME LIBRARY", glm::vec3(c.x, k + 15.5f, c.y + hz + 0.05f), kSouth, 1.6f, 30.0f);
+        sign(mb, "SHY TOWN CENTRAL LIBRARY", glm::vec3(c.x, k + 15.5f, c.y + hz + 0.05f), kSouth, 1.6f, 30.0f);
         // Tall arched windows on the brick: dark glass inset strips.
         for (const glm::vec3& d : dirs) {
             const glm::vec3 r = glm::normalize(glm::cross(glm::vec3(0, 1, 0), d));
@@ -418,7 +418,7 @@ void navelPier(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, floa
     if (!far)
         sign(mb, "NAVEL PIER", {x0 + 4.0f - 0.05f, k + 15.0f, (z0 + z1) * 0.5f}, kWest, 2.4f);
 
-    // The Navel Gazer: a 60 m Ferris wheel facing along the pier.
+    // The Pier Wheel: a 60 m Ferris wheel facing along the pier.
     const glm::vec3 hub{x0 + 150.0f, k + 33.0f, z0 + 16.0f};
     const float R = 29.0f;
     const int spokes = far ? 16 : 40;
@@ -466,7 +466,7 @@ void navelPier(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, floa
         mb.loft({{a, 1.4f, 1.4f, white}, {b, 1.4f, 1.4f, white}}, {1, 0, 0}, {0, 1, 0}, 12, Material::Plain);
     }
     if (!far)
-        sign(mb, "THE NAVEL GAZER", {hub.x, k + 4.0f, z0 + 1.9f}, kNorth, 1.4f);
+        sign(mb, "THE PIER WHEEL", {hub.x, k + 4.0f, z0 + 1.9f}, kNorth, 1.4f);
 }
 
 // ---- Museum campus -------------------------------------------------------------------
@@ -505,7 +505,7 @@ void fieldMuseum(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
     mb.texture = -1;
     templeFront(mb, {c.x, k, c.y - 16.0f}, kNorth, 22.0f, 8, 15.0f, far);
     if (!far)
-        sign(mb, "FIELD MUSEUM OF NATURAL HYSTERIA", {c.x, k + 18.3f, c.y - 20.7f}, kNorth, 1.1f, 24.0f);
+        sign(mb, "SHY TOWN MUSEUM OF NATURAL HISTORY", {c.x, k + 18.3f, c.y - 20.7f}, kNorth, 1.1f, 24.0f);
 }
 
 void campusGround(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, float plazaR)
@@ -532,7 +532,7 @@ void sheddingAquarium(MeshBuilder& mb, const World& w, const LandmarkPlacement& 
             {1, 0, 0}, {0, 0, -1}, 8, Material::Glass, false, true);
     templeFront(mb, {c.x - 19.0f, k, c.y}, kWest, 14.0f, 4, 11.0f, far);
     if (!far)
-        sign(mb, "SHEDDING AQUARIUM", {c.x - 23.7f, k + 14.0f, c.y}, kWest, 1.0f, 16.0f);
+        sign(mb, "LAKEFRONT AQUARIUM", {c.x - 23.7f, k + 14.0f, c.y}, kWest, 1.0f, 16.0f);
 }
 
 void addledPlanetarium(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, bool far)
@@ -544,7 +544,7 @@ void addledPlanetarium(MeshBuilder& mb, const World& w, const LandmarkPlacement&
     mb.texture = -1;
     mb.ellipsoid({c.x, k + 10.0f, c.y}, {13.5f, 11.0f, 13.5f}, kCopper, Material::Plain, far ? 16 : 32, far ? 8 : 16);
     if (!far)
-        sign(mb, "ADDLED PLANETARIUM", {c.x - 19.0f * 0.966f, k + 6.5f, c.y}, kWest, 0.9f, 14.0f);
+        sign(mb, "SHY TOWN PLANETARIUM", {c.x - 19.0f * 0.966f, k + 6.5f, c.y}, kWest, 0.9f, 14.0f);
 }
 
 // ---- Sports ------------------------------------------------------------------------
@@ -678,8 +678,8 @@ void wrigglyField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far
         const glm::vec2 corner = l.max * glm::vec2(0, 1) + l.min * glm::vec2(1, 0) + glm::vec2(5.0f, -5.0f);
         const glm::vec3 out = glm::normalize(glm::vec3(-1, 0, 1));
         mb.box({corner.x - 0.3f, k, corner.y - 0.3f}, {corner.x + 0.3f, k + 4.5f, corner.y + 0.3f}, kSteel, Material::Plain);
-        sign(mb, "WRIGGLY FIELD", {corner.x, k + 7.4f, corner.y}, out, 1.7f);
-        sign(mb, "HOME OF THE SHY TOWN GRUBS", {corner.x, k + 5.4f, corner.y}, out, 0.9f, 13.6f);
+        sign(mb, "LAKEVIEW FIELD", {corner.x, k + 7.4f, corner.y}, out, 1.7f);
+        sign(mb, "HOME OF THE SHY TOWN IVIES", {corner.x, k + 5.4f, corner.y}, out, 0.9f, 13.6f);
         mb.box({corner.x - 5.5f, k + 4.5f, corner.y - 5.5f}, {corner.x + 5.5f, k + 4.7f, corner.y + 5.5f}, {0.6f, 0.08f, 0.08f}, Material::Plain);
     }
 }
@@ -719,7 +719,7 @@ void shoulderField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
         mb.texture = -1;
     }
     if (!far)
-        sign(mb, "SHOULDER FIELD", {c.x, k + 8.0f, l.min.y + 2.0f}, kNorth, 2.2f);
+        sign(mb, "LAKEFRONT STADIUM", {c.x, k + 8.0f, l.min.y + 2.0f}, kNorth, 2.2f);
 }
 
 } // namespace

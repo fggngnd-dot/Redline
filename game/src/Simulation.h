@@ -36,6 +36,7 @@
 #include "weather/BodyCold.h"
 #include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
+#include "weather/CloudSky.h"
 #include "weather/WeatherSystem.h"
 #include "weather/StormDamage.h"
 #include "weather/Hail.h"
@@ -492,6 +493,9 @@ public:
     bool stormDamageEnabled = true;
     // Fallen trees lying across a road, as traffic sees them (stalled obstacles to go round).
     void stormObstacles(std::vector<TrafficObstacle>& out) const;
+    // The clouds you can fly through (weather/CloudSky.h): in cloud? can the spotter see the ground?
+    weather::CloudSky& clouds() { return m_clouds; }
+    const weather::CloudSky& clouds() const { return m_clouds; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
     // Ice on the lake, the harbours, the river (winter S5).
     const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
@@ -552,7 +556,7 @@ public:
     };
     const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
     static constexpr float kCorralSpacing = 1.3f; // m between scooters in a corral (parked nose to tail along the kerb)
-    // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
+    // A bike within reach to take with F ("F: ride the Lake Cycle"), or empty.
     const std::string& bikePrompt() const { return m_bikePrompt; }
     // What bikes did lately, for the sound: each with a running number, so a listener plays each once.
     struct NumberedBikeEvent { uint64_t number = 0; bikes::BikeEvent event; };
@@ -737,6 +741,7 @@ private:
     void stepFuel(const std::vector<CrashEvent>& crashes);
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
+    weather::CloudSky m_clouds;
     std::unique_ptr<water::WaterSystem> m_water;
     std::unique_ptr<weather::LakeIce> m_ice;
     struct IceBody {

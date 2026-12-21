@@ -43,7 +43,7 @@ struct RepoOrder {
     std::string lender;
     int model = 0;        // carCatalogue() index (a civilian car)
     uint32_t paint = 0;
-    std::string car;      // "a white Toyoyo Camrly"
+    std::string car;      // "a white Hoshida Camrly"
     int monthsBehind = 3;
     int owed = 0;         // past due, dollars
     int pay = 0;          // what Hook & Crook pays Teo for it

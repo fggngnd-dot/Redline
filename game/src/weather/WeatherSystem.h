@@ -345,6 +345,7 @@ public:
     void advance(float seconds, float hourOfDay, glm::vec3 focus);
 
     float timeScale = 8.0f;
+    const Geography& geography() const { return m_geo; }
     bool frozen = false; // tests and screenshots: the weather holds still
 
     // Save lines: "weather <regime> <next> <blend> <regimeAge> <regimeLen> <clock> <month> <rng> <nextId> <day> <anomaly>",

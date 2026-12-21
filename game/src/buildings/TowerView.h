@@ -1,5 +1,5 @@
 #pragma once
-// Draws Wheelie's Tower's moving parts (TowerSystem): the lift cars with
+// Draws Sentinel Tower's moving parts (TowerSystem): the lift cars with
 // their doors, the landing doors, the see-through glass and the Ledge boxes,
 // the furniture, and the lift HUD (prompts, the car's display, the skip bar).
 

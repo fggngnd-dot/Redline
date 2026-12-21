@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # A rider leaving a night spot, and her ex's car pulls out behind Teo and
 # stays there (`tail`). Ram it off her back or just get her home and walk
@@ -11,14 +11,14 @@
 mission lyft_followed
 title ""Is that car following us?""
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "A rider leaving a club, and a car that pulls out right behind you."
 requires done.out and gig.night == 1
 repeatable
 weight 0.4
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice 6
 
@@ -56,7 +56,7 @@ if choice.tail == ram
   say fare "Oh my god. Oh my god. Is he okay? Don't tell me. I don't care."
   set gig.mood 2
   set gig.cash_tip 30
-  log "Lyfted: rammed a rider's ex off her tail."
+  log "RideLine: rammed a rider's ex off her tail."
 else
   say teo "Doors are locked. He's not getting in. Talk to me about anything else."
   say fare "Okay. Okay. Thank you."

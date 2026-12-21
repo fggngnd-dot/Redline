@@ -16,10 +16,12 @@
 
 #include "redline/DiskCache.h"
 #include "GLShaders.inl"
+#include "GLCloudShaders.inl"
 
 namespace redline {
 
 namespace {
+GLuint makeTexture(GLenum internalFormat, GLenum format, GLenum type, int w, int h, GLenum filter);
 constexpr const char* kVersion = "#version 330 core\n";
 
 std::unique_ptr<Shader> makeShader(const char* vs, const char* fs, const char* name, const char* defines = "")
@@ -172,6 +174,7 @@ GLRenderer::GLRenderer(Window& window)
     m_exposureShader = makeShader(shaders::kPostVertex, shaders::kExposureFragment, "auto exposure");
     m_dofShader = makeShader(shaders::kPostVertex, shaders::kDofFragment, "depth of field");
     m_motionBlurShader = makeShader(shaders::kPostVertex, shaders::kMotionBlurFragment, "motion blur");
+    m_cloudShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment, "volumetric clouds");
     glGenVertexArrays(1, &m_emptyVao);
     m_overlayShader = makeShader(shaders::kOverlayVertex, shaders::kOverlayFragment, "overlay");
     {
@@ -192,7 +195,148 @@ GLRenderer::GLRenderer(Window& window)
     glBindVertexArray(0);
     createShadowMap();
     createProbe();
+    createCloudTextures();
     setMeshUploader(this);
+}
+
+// ---- Volumetric clouds (clouds C1) ----
+
+void GLRenderer::createCloudTextures()
+{
+    auto upload = [](GLuint& tex, const clouds::NoiseVolume& v) {
+        const bool volume = v.depth > 1;
+        const GLenum target = volume ? GL_TEXTURE_3D : GL_TEXTURE_2D;
+        glGenTextures(1, &tex);
+        glBindTexture(target, tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        for (int m = 0; m < v.mips; ++m) {
+            const uint8_t* data = v.data.data() + v.mipOffset(m);
+            if (volume)
+                glTexImage3D(GL_TEXTURE_3D, m, GL_RGBA8, v.mipSize(m), v.mipSize(m), v.mipDepth(m), 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+            else
+                glTexImage2D(GL_TEXTURE_2D, m, GL_RGBA8, v.mipSize(m), v.mipSize(m), 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+        }
+        glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, v.mips - 1);
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        if (volume)
+            glTexParameteri(target, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        glBindTexture(target, 0);
+    };
+    upload(m_cloudPlace, clouds::placementNoise());
+    upload(m_cloudShape, clouds::shapeNoise());
+    upload(m_cloudDetail, clouds::detailNoise());
+    glGenTextures(1, &m_cloudWeather);
+    glBindTexture(GL_TEXTURE_2D, m_cloudWeather);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void GLRenderer::uploadCloudMap(const clouds::CloudMap& map)
+{
+    glBindTexture(GL_TEXTURE_2D, m_cloudWeather);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, map.size, map.size, 0, GL_RGBA, GL_UNSIGNED_BYTE, map.rgba.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void GLRenderer::createCloudTargets(glm::ivec2 fullSize)
+{
+    releaseCloudTargets();
+    const int w = std::max((fullSize.x + 1) / 2, 1), h = std::max((fullSize.y + 1) / 2, 1);
+    for (CloudTarget& t : m_cloudTargets) {
+        t.width = w;
+        t.height = h;
+        t.light = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_LINEAR);
+        t.depth = makeTexture(GL_RG16F, GL_RG, GL_HALF_FLOAT, w, h, GL_LINEAR);
+        glGenFramebuffers(1, &t.fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.light, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, GL_TEXTURE_2D, t.depth, 0);
+        const GLenum bufs[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1};
+        glDrawBuffers(2, bufs);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            throw std::runtime_error("Cloud framebuffer is incomplete");
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    m_cloudHistoryValid = false;
+}
+
+void GLRenderer::releaseCloudTargets()
+{
+    for (CloudTarget& t : m_cloudTargets) {
+        if (t.fbo) {
+            glDeleteFramebuffers(1, &t.fbo);
+            const GLuint tex[2] = {t.light, t.depth};
+            glDeleteTextures(2, tex);
+        }
+        t = {};
+    }
+    m_cloudHistoryValid = false;
+}
+
+void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, const glm::mat4& viewProj, glm::ivec2 viewportSize)
+{
+    m_cloudsDrawn = false;
+    if (!volumetricClouds || !m_cloudShader)
+        return;
+    if (m_cloudTargets[0].width != std::max((viewportSize.x + 1) / 2, 1) || m_cloudTargets[0].height != std::max((viewportSize.y + 1) / 2, 1))
+        createCloudTargets(viewportSize);
+    glm::vec2 range{0.0f};
+    const clouds::CloudMap& map = frameCloudMap(env, range);
+    if (!m_cloudMap.valid() || m_cloudWeatherVersion != m_cloudMapVersion) {
+        uploadCloudMap(map);
+        m_cloudWeatherVersion = m_cloudMap.valid() ? m_cloudMapVersion : ~0u;
+    }
+    const int prev = m_cloudCurrent;
+    m_cloudCurrent ^= 1;
+    const CloudTarget& out = m_cloudTargets[m_cloudCurrent];
+    const bool cut = glm::length(camera.position - m_cloudLastCamera) > 400.0f || !m_taa.havePrev;
+    m_cloudLastCamera = camera.position;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, out.fbo);
+    glViewport(0, 0, out.width, out.height);
+    m_cloudShader->bind();
+    applyEnvironment(*m_cloudShader, env);
+    auto bind = [](int unit, GLenum target, GLuint tex) {
+        glActiveTexture(GL_TEXTURE0 + GLenum(unit));
+        glBindTexture(target, tex);
+    };
+    bind(0, GL_TEXTURE_2D, m_sceneSurface);
+    bind(1, GL_TEXTURE_2D, m_cloudWeather);
+    bind(2, GL_TEXTURE_2D, m_cloudPlace);
+    bind(3, GL_TEXTURE_3D, m_cloudShape);
+    bind(4, GL_TEXTURE_3D, m_cloudDetail);
+    bind(5, GL_TEXTURE_2D, m_cloudTargets[prev].light);
+    m_cloudShader->set("uSurface", 0);
+    m_cloudShader->set("uCloudWeather", 1);
+    m_cloudShader->set("uCloudPlace", 2);
+    m_cloudShader->set("uCloudShape", 3);
+    m_cloudShader->set("uCloudDetail", 4);
+    m_cloudShader->set("uCloudHistory", 5);
+    m_cloudShader->set("uInvViewProj", glm::inverse(viewProj));
+    m_cloudShader->set("uPrevViewProj", m_taa.prevViewProj);
+    m_cloudShader->set("uCameraPos", camera.position);
+    m_cloudShader->set("uTime", env.time);
+    m_cloudShader->set("uCloudMapInfo", glm::vec4(map.origin, map.extent, 1.0f / float(out.width)));
+    const float cloudSun = env.cloudSun >= 0.0f ? env.cloudSun : env.sunIntensity;
+    m_cloudShader->set("uCloudSky", glm::vec4(env.cloudDrift, cloudSun, float(m_cloudFrame++ % 1024u)));
+    static const float kSteps[4] = {48.0f, 72.0f, 110.0f, 160.0f};
+    m_cloudShader->set("uCloudMarch", glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
+                                                (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f));
+    m_cloudShader->set("uFullSize", glm::vec2(viewportSize));
+    m_cloudShader->set("uCloudPass", glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+    drawFullscreen();
+    glActiveTexture(GL_TEXTURE0);
+    glViewport(0, 0, viewportSize.x, viewportSize.y);
+    m_cloudHistoryValid = true;
+    m_cloudsDrawn = true;
 }
 
 void GLRenderer::createProbe()
@@ -284,6 +428,11 @@ GLRenderer::~GLRenderer()
 {
     setMeshUploader(nullptr);
     releaseTargets();
+    releaseCloudTargets();
+    {
+        const GLuint tex[4] = {m_cloudPlace, m_cloudShape, m_cloudDetail, m_cloudWeather};
+        glDeleteTextures(4, tex);
+    }
     glDeleteFramebuffers(1, &m_shadowFbo);
     glDeleteTextures(1, &m_shadowTexture);
     glDeleteFramebuffers(1, &m_probeFbo);
@@ -886,6 +1035,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             m_skyShader->set("uInvViewProj", glm::inverse(faceViewProj));
             m_skyShader->set("uCameraPos", camera.position);
             m_skyShader->set("uTime", env.time);
+            m_skyShader->set("uCloudPass", glm::vec4(0.0f)); // reflections keep the sky's own clouds
             glBindVertexArray(m_emptyVao);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             glEnable(GL_DEPTH_TEST);
@@ -935,6 +1085,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_skyShader->set("uInvViewProj", glm::inverse(viewProj));
     m_skyShader->set("uCameraPos", camera.position);
     m_skyShader->set("uTime", env.time);
+    m_skyShader->set("uCloudPass", glm::vec4(volumetricClouds ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f));
     glBindVertexArray(m_emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     ++m_stats.drawCalls;
@@ -994,6 +1145,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_ssaoBlurShader->set("uTexel", texel);
         drawFullscreen();
     }
+    // 3a) Volumetric clouds (half size), for the resolve to lay over the scene.
+    drawClouds(env, camera, viewProj, viewportSize);
     glBindFramebuffer(GL_FRAMEBUFFER, m_hdr.fbo);
     m_resolveShader->bind();
     bindTexture(0, m_sceneColor);
@@ -1028,6 +1181,16 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                                                      LightGrid::sliceScale(), m_lightGrid.lights > 0 ? 1.0f : 0.0f));
     m_resolveShader->set("uViewForward", -glm::vec3(glm::transpose(unjittered.view)[2]));
     m_resolveShader->set("uScreenSize", glm::vec2(viewportSize));
+    m_resolveShader->set("uCloudPass", glm::vec4(m_cloudsDrawn ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f));
+    if (m_cloudsDrawn) {
+        glActiveTexture(GL_TEXTURE0 + 10);
+        glBindTexture(GL_TEXTURE_2D, m_cloudTargets[m_cloudCurrent].light);
+        glActiveTexture(GL_TEXTURE0 + 11);
+        glBindTexture(GL_TEXTURE_2D, m_cloudTargets[m_cloudCurrent].depth);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    m_resolveShader->set("uCloudLight", 10);
+    m_resolveShader->set("uCloudDepth", 11);
     drawFullscreen();
 
     // 3b) Temporal AA: blend with last frame's result, moved to where it is now.

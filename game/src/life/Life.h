@@ -6,9 +6,9 @@
 //     (weather/Seasons.h) and the weather. A day's plans use that day's
 //     normal temperature and a wet-or-dry roll, so they stay put all day;
 //     rain falling now sends people indoors on top of that.
-//   * Ballgames and football: Wriggly Field hosts about 81 home games from
+//   * Ballgames and football: Lakeview Field hosts about 81 home games from
 //     late March to late September (mostly 1:20 PM starts, some 7:05 PM
-//     night games on weekdays), Shoulder Field a home game every other
+//     night games on weekdays), Lakefront Stadium a home game every other
 //     Sunday from September to December. Fans plan their day round them.
 //   * Crowds: how many people are outdoors on the blocks round a point,
 //     from a sample of the people who live and work there (their own day
