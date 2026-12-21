@@ -82,6 +82,10 @@ public:
     // A surcharged sewer pushing up out of a manhole (storm floods): a boiling dome of
     // brown water, strength 0..1 (a bulge .. a fountain over a metre high).
     void manholeSurge(const glm::vec3& hole, float strength, float dt);
+    // Summer S10: a hydrant people have opened. Wide open, its 2.5-inch side
+    // outlet throws a thick jet out over the street (`out`, flat); with a
+    // water department spray cap, a fine fan of drops arching a few metres.
+    void hydrantOpen(const glm::vec3& base, const glm::vec3& out, bool sprayCap, float dt);
     void bowSpray(const glm::vec3& root, const glm::vec3& outward, const glm::vec3& boatVelocity, float strength, float dt);
     // A splash: something hitting the water (a hull slamming down, a body going in). `strength` ~ 0.3..3.
     void waterSplash(const glm::vec3& at, const glm::vec3& velocity, float strength);

@@ -58,6 +58,7 @@
 
 #include <redline/Textures.h>
 #include <filesystem>
+#include <thread>
 
 #include <algorithm>
 #include <chrono>
@@ -1339,22 +1340,35 @@ int main()
             check(boardedNear(false) == broken, "out of sight, the holes are boarded up", double(boardedNear(false)));
             gs.step(GlassSystem::kGlazeAfter, far);
             check(gs.brokenPanes() == 0, "and later the glass is put back", double(gs.brokenPanes()));
-            // A car bomb downtown-size charge: lots of glass, still within the frame budget.
+            // A car bomb downtown-size charge: lots of glass, still within the frame budget. As in the
+            // game: panes built on a worker ahead of the front, steps paced at 60 frames a second.
+            const glm::vec3 bomb = c + p.normal * 20.0f + glm::vec3(0.0f, -c.y + kerb + 0.8f, 0.0f);
             GlassSystem big(world);
-            big.blast(c + p.normal * 20.0f + glm::vec3(0.0f, -c.y + kerb + 0.8f, 0.0f), 200.0f);
+            big.buildInBackground(true);
+            big.blast(bomb, 200.0f);
             steps = 0;
             worst = 0.0;
+            auto frame = std::chrono::steady_clock::now();
             while (big.busy() && steps < 1200) {
                 const auto t0 = std::chrono::steady_clock::now();
                 big.step(1.0f / 60.0f, c);
                 worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
                 ++steps;
+                frame += std::chrono::microseconds(16667);
+                std::this_thread::sleep_until(frame);
             }
             std::printf("    a 200 kg car bomb: %d panes on %zu lots in %.1f s, worst step %.2f ms\n", big.brokenPanes(), big.lots().size(),
                         float(steps) / 60.0f, worst);
             check(big.brokenPanes() > broken * 4, "a car bomb blows out windows for blocks", double(big.brokenPanes()));
-            // ~6 ms alone on the cloud CPU; shared CI runners run slower and in bursts, so this only catches a real stall.
-            check(worst < 30.0, "without a stall (worst step under 30 ms, ~6 ms on an idle cloud CPU)", worst);
+            // Under 1 ms alone on the cloud CPU; shared CI runners run slower and in bursts, so this only catches a real stall.
+            check(worst < 30.0, "without a stall (worst step under 30 ms, ~1 ms on an idle cloud CPU)", worst);
+            check(!big.busy() && steps < 600, "and the front gets through the city in under 10 s", float(steps) / 60.0f);
+            // Built in the step instead (tests, headless runs): the very same windows go.
+            GlassSystem inStep(world);
+            inStep.blast(bomb, 200.0f);
+            for (int k = 0; k < 1200 && inStep.busy(); ++k)
+                inStep.step(1.0f / 60.0f, c);
+            check(inStep.brokenPanes() == big.brokenPanes(), "the same panes break with or without the worker", double(inStep.brokenPanes()));
             // One round through one window; a miss in front of the building; a car into the shop front.
             GlassSystem shot(world);
             const WindowPane& q = panes[panes.size() / 2];

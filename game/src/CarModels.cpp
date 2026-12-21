@@ -4652,8 +4652,10 @@ CarModelData buildCarModel(const CarDesign& d)
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
     if (d.livery == Livery::None)
         loadCarPack(carSlug(d), out);
-    for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar})
+    for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
         addGrime(*m, out.shape, d.wheelRadius);
+        markLampSides(*m);
+    }
     return out;
 }
 
@@ -4774,6 +4776,16 @@ bool loadCarPack(const std::string& slug, CarModelData& out)
     out.bodyFar = std::move(far);
     out.modelled = true;
     return true;
+}
+
+void markLampSides(redline::MeshData& mesh)
+{
+    // The car's right side is -X (nose +Z, driver on the left at +X): its lamps
+    // get +0.25 on their kind, so each side's signal can blink on its own.
+    for (redline::Vertex& v : mesh.vertices)
+        if (int(v.material + 0.5f) == int(redline::Material::Lamp) && v.position.x + mesh.origin.x < -0.02f &&
+            v.uv.x - std::floor(v.uv.x) < 0.1f)
+            v.uv.x += 0.25f;
 }
 
 } // namespace sandbox
