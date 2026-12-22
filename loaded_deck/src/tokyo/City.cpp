@@ -157,6 +157,31 @@ City::Near City::nearestRoad(glm::vec2 p, int maxClass) const
     return best;
 }
 
+bool City::inTheRoad(glm::vec2 m, glm::vec2 x, glm::vec2 z, float room) const
+{
+    const float reach = glm::length(x) + glm::length(z);
+    const int cx = cellOf(m.x), cz = cellOf(m.y);
+    for (int i = cx - 2; i <= cx + 2; ++i)
+        for (int j = cz - 2; j <= cz + 2; ++j)
+            if (const Cell* c = cell({i, j}))
+                for (auto [ri, s] : c->roadPieces) {
+                    const Road& r = roads[size_t(ri)];
+                    if (r.cls >= 6)
+                        continue;
+                    const glm::vec2 a = r.points[size_t(s)], d = r.points[size_t(s) + 1] - a;
+                    const float l2 = std::max(glm::dot(d, d), 1e-6f), half = r.width * 0.5f + room;
+                    auto off = [&](glm::vec2 p) { return glm::length(p - a - d * glm::clamp(glm::dot(p - a, d) / l2, 0.0f, 1.0f)); };
+                    if (off(m) > half + reach)
+                        continue;
+                    const int n = 1 + int(glm::length(x));
+                    for (int u = -n; u <= n; ++u)
+                        for (float v : {-1.0f, 0.0f, 1.0f})
+                            if (off(m + x * (float(u) / float(n)) + z * v) < half)
+                                return true;
+                }
+    return false;
+}
+
 City::Cell* City::cellFor(glm::vec2 p)
 {
     const auto it = m_cells.find(key(cellOf(p.x), cellOf(p.y)));
