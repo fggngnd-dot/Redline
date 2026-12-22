@@ -85,6 +85,8 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.sentinelPrints = picture("sentinel_prints", "prints.jpg");
     s.sentinelPanorama = picture("sentinel_panorama", "panorama.jpg");
     s.sentinelLetters = picture("sentinel_letters", "letters.jpg");
+    s.sentinelSky = picture("sentinel_sky", "sky.jpg");
+    s.sentinelDown = picture("sentinel_down", "down.jpg");
 }
 
 const Surfaces& surfaces() { return g_surfaces; }

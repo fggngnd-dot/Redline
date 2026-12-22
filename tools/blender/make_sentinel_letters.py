@@ -3,13 +3,14 @@
     python -c "import bpy, sys; sys.argv = ['x', '--', 'assets/models/sentinel']; exec(open('tools/blender/make_sentinel_letters.py').read())"
     (or blender -b -P tools/blender/make_sentinel_letters.py -- assets/models/sentinel)
 
-Writes shy_town_letters.gltf + .bin: one node, `shy_town`, the words set in Blender's own
+Writes shy_town_letters.gltf + .bin with two nodes. `shy_town`: the words set in Blender's own
 built-in font, emboldened and condensed (tall and narrow, packed close), 2.4 m cap height,
-0.5 m deep with rounded (bevelled) edges, standing on y = 0, reading along +x, the lit faces
+0.6 m deep with rounded (bevelled) edges, standing on y = 0, reading along +x, the lit faces
 looking along +z (glTF axes). Materials: `face0`..`face6`, one per letter, left to right (emissive,
-told apart by the red of their colour: the game paints a photograph of the city on each letter
-per vertex, so the front is cut into an 8 cm grid to carry the picture) and `frame` (the black
-sides and back).
+told apart by the red of their colour: the game puts a photograph of the city on each face),
+`led_rim` (a white line of light round each face, inset from its edge) and `frame` (the black
+sides and back). `shy_town_frame`: the black box the letters stand in, rounded corners, with a
+red-orange line of light (`led_edge`) round its front edge.
 Our own type and geometry; no real sign is copied.
 """
 import math
@@ -27,8 +28,10 @@ os.makedirs(out_dir, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 CAP = 2.4      # metres, the H's height
-DEPTH = 0.5    # front to back
-GRID = 0.08    # the face's picture grid
+DEPTH = 0.6    # front to back: thick, as the real letters
+RIM = 0.045    # the lit band round each letter's face
+FRAME_PAD = 0.38, 0.32  # the box frame round the word: sides, top and bottom
+FRAME_R = 0.32  # its rounded corners
 CONDENSE = 0.66  # tall, narrow letters packed close, as the real sign's
 
 curve = bpy.data.curves.new("shy_town", "FONT")
@@ -92,20 +95,12 @@ for i, (_, faces) in enumerate(pieces):
 LETTERS = len(pieces)
 print("letters", LETTERS)
 
-# Cut the whole word into a GRID lattice (vertical and horizontal planes) so the front face
-# has vertices to carry the picture.
+# The white rim: a band just inside each letter's front edge, lit (the real letters' edge light).
 xmax = max(v.co.x for v in bm.verts)
-zmax = max(v.co.z for v in bm.verts)
-k = GRID
-while k < xmax:
-    geom = list(bm.verts) + list(bm.edges) + list(bm.faces)
-    bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(k, 0, 0), plane_no=(1, 0, 0))
-    k += GRID
-k = GRID
-while k < zmax:
-    geom = list(bm.verts) + list(bm.edges) + list(bm.faces)
-    bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(0, 0, k), plane_no=(0, 0, 1))
-    k += GRID
+front = [f for f in bm.faces if f.normal.y < -0.95]
+ring = bmesh.ops.inset_region(bm, faces=front, thickness=RIM, depth=0.0, use_even_offset=True)["faces"]
+for f in ring:
+    f.material_index = LETTERS + 1
 bmesh.ops.triangulate(bm, faces=bm.faces)
 bm.normal_update()
 
@@ -113,7 +108,7 @@ for i in range(LETTERS):
     face = bpy.data.materials.new("face%d" % i)
     face.use_nodes = True
     bsdf = face.node_tree.nodes["Principled BSDF"]
-    bsdf.inputs["Base Color"].default_value = (1.0 - 0.1 * i, 1, 1, 1)
+    bsdf.inputs["Base Color"].default_value = (0.9 - 0.1 * i, 1, 1, 1)
     bsdf.inputs["Emission Color"].default_value = (1, 1, 1, 1)
     bsdf.inputs["Emission Strength"].default_value = 1.0
     me.materials.append(face)
@@ -122,12 +117,65 @@ frame.use_nodes = True
 frame.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.004, 0.004, 0.005, 1)
 frame.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.6
 me.materials.append(frame)
+rim = bpy.data.materials.new("led_rim")
+rim.use_nodes = True
+rim.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (1, 1, 1, 1)
+rim.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (1, 1, 1, 1)
+rim.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.0
+me.materials.append(rim)
 for f in bm.faces:
     if f.normal.y >= -0.95:
         f.material_index = LETTERS
 bm.to_mesh(me)
 bm.free()
 me.shade_flat()
+
+# The frame: a black box with rounded corners standing behind the word, a line of warm light
+# just inside its front edge.
+def rounded_rect(x0, z0, x1, z1, r, seg=8):
+    pts = []
+    for cx, cz, a0 in ((x1 - r, z1 - r, 0.0), (x0 + r, z1 - r, 90.0), (x0 + r, z0 + r, 180.0), (x1 - r, z0 + r, 270.0)):
+        for k in range(seg + 1):
+            a = math.radians(a0 + 90.0 * k / seg)
+            pts.append((cx + r * math.cos(a), cz + r * math.sin(a)))
+    return pts
+
+fx0, fx1 = -FRAME_PAD[0], xmax + FRAME_PAD[0]
+fz0, fz1 = -FRAME_PAD[1], CAP + FRAME_PAD[1]
+fy0, fy1 = DEPTH * 0.5 + 0.01, DEPTH * 0.5 + 0.36
+fm = bpy.data.meshes.new("shy_town_frame")
+fb = bmesh.new()
+outline = rounded_rect(fx0, fz0, fx1, fz1, FRAME_R)
+front_v = [fb.verts.new((x, fy0, z)) for x, z in outline]
+back_v = [fb.verts.new((x, fy1, z)) for x, z in outline]
+fb.faces.new(list(reversed(front_v)))
+fb.faces.new(back_v)
+n = len(outline)
+for k in range(n):
+    a, b = k, (k + 1) % n
+    fb.faces.new((front_v[a], front_v[b], back_v[b], back_v[a]))
+# The light line: a ring 5 cm wide, 6 cm in from the edge, 1 cm proud of the face.
+outer = rounded_rect(fx0 + 0.06, fz0 + 0.06, fx1 - 0.06, fz1 - 0.06, FRAME_R - 0.06)
+inner = rounded_rect(fx0 + 0.11, fz0 + 0.11, fx1 - 0.11, fz1 - 0.11, FRAME_R - 0.11)
+ov = [fb.verts.new((x, fy0 - 0.01, z)) for x, z in outer]
+iv = [fb.verts.new((x, fy0 - 0.01, z)) for x, z in inner]
+for k in range(n):
+    a, b = k, (k + 1) % n
+    f = fb.faces.new((ov[a], iv[a], iv[b], ov[b]))
+    f.material_index = 1
+bmesh.ops.recalc_face_normals(fb, faces=fb.faces)
+bmesh.ops.triangulate(fb, faces=fb.faces)
+fb.to_mesh(fm)
+fb.free()
+fm.materials.append(frame)
+edge = bpy.data.materials.new("led_edge")
+edge.use_nodes = True
+edge.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (1.0, 0.18, 0.04, 1)
+edge.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (1.0, 0.18, 0.04, 1)
+edge.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.0
+fm.materials.append(edge)
+fobj = bpy.data.objects.new("shy_town_frame", fm)
+bpy.context.scene.collection.objects.link(fobj)
 
 path = os.path.join(out_dir, "shy_town_letters.gltf")
 bpy.ops.export_scene.gltf(filepath=path, export_format="GLTF_SEPARATE", use_selection=False,

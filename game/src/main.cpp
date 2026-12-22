@@ -6924,8 +6924,10 @@ int run(int argc, char** argv, bool timeTravel)
                     sim.homeDoors.push_back(pl.design.entrance);
             {
                 redline::profile::Scope s("sim: towers");
-                for (auto& t : towers)
+                for (auto& t : towers) {
                     t->update(sim.player(), towerIn, step);
+                    t->updateVisitors(sim);
+                }
             }
             if (collection) {
                 redline::profile::Scope s("sim: collection");
@@ -8373,7 +8375,7 @@ int run(int argc, char** argv, bool timeTravel)
         placesView->draw(*places, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
-            towerViews[i]->draw(*towers[i], viewPos, instances);
+            towerViews[i]->draw(*towers[i], viewPos, instances, &renderer.localLights);
         collectionView.draw(*world.world, story, viewPos, instances);
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
@@ -8434,14 +8436,18 @@ int run(int argc, char** argv, bool timeTravel)
         {
             // The places' rooms first (nearest first): they matter most when you're in one.
             std::vector<redline::Bounds> placeRooms;
+            std::vector<glm::vec3> roomLights; // the towers' rooms bring their own light (a dim museum, a bright hall)
             for (const auto& t : towers)
-                t->litRooms(viewPos, 45.0f, placeRooms); // Sentinel Tower's floors (lit day and night)
+                t->litRooms(viewPos, 45.0f, placeRooms, &roomLights); // Sentinel Tower's floors (lit day and night)
             places->litRooms(viewPos, 70.0f, placeRooms);
-            for (const redline::Bounds& room : placeRooms)
+            for (size_t k = 0; k < placeRooms.size(); ++k)
                 if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
+                    redline::Bounds room = placeRooms[k];
+                    if (k < roomLights.size()) // a tower room: take in its own floor, which lies on the box's bottom
+                        room.min.y -= 0.1f;
                     const glm::vec3 c = (room.min + room.max) * 0.5f;
                     const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
-                    renderer.indoorVolumes.push_back({room, glm::vec3(1.0f, 0.9f, 0.76f) * power});
+                    renderer.indoorVolumes.push_back({room, (k < roomLights.size() ? roomLights[k] : glm::vec3(1.0f, 0.9f, 0.76f)) * power});
                 }
         }
         {

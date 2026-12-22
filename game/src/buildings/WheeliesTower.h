@@ -29,6 +29,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <redline/Mesh.h>
+#include <redline/Renderer.h>
 #include <functional>
 #include <string>
 #include <vector>
@@ -108,6 +109,14 @@ struct TowerLayout {
     std::vector<TowerRoom> rooms;
     std::vector<LedgeBox> ledge;
     std::vector<Fitting> fittings;               // furniture (drawn by the game with the places' models)
+    std::vector<redline::LocalLight> lamps;      // the rooms' own lights (world): spots, panels, lightboxes
+    // Visitors who stand about the public rooms (the museum, the Skydeck) while you're near:
+    // where, facing, look, and what they're doing (a motion::Activity value; 0 none).
+    struct Visitor {
+        StaffPost post;
+        int activity = 0;
+    };
+    std::vector<Visitor> visitors;
     std::vector<redline::Bounds> glassSolids;    // windows and glass you can't walk through
     glm::vec3 wackerDoor{0.0f}, jacksonDoor{0.0f}; // just outside the doors (street level)
     glm::vec3 skydeck{0.0f};                     // middle of the Skydeck floor
