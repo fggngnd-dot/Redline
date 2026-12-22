@@ -45,7 +45,7 @@ std::vector<BikeDesign> buildCatalogue()
     std::vector<BikeDesign> c;
     {
         // Heavy steel step-through dock bike: 3-speed hub, roller brakes, upright rider.
-        BikeDesign d = base("Divvy-Up", "Divvy-Up Bike Share", "share bike", FrameStyle::DockBike);
+        BikeDesign d = base("Lake Cycle", "Lake Cycle Share", "share bike", FrameStyle::DockBike);
         d.mass = 23.0f;
         d.wheelbase = 1.12f;
         d.frontRadius = d.rearRadius = 0.34f; // 26 in
@@ -72,7 +72,7 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        BikeDesign d = base("Commuter", "Pedalton", "hybrid", FrameStyle::Hybrid);
+        BikeDesign d = base("Commuter", "Corso", "hybrid", FrameStyle::Hybrid);
         d.mass = 13.0f;
         d.wheelbase = 1.06f;
         d.frontRadius = d.rearRadius = 0.35f; // 700 x 38c
@@ -218,7 +218,7 @@ std::vector<BikeDesign> buildCatalogue()
     {
         // The share e-bike: same dock frame, a 250 W hub motor, assist to 32 km/h, a 500 Wh battery.
         BikeDesign d = c[0];
-        d.name = "Divvy-Up E";
+        d.name = "Lake Cycle E";
         d.style = "share e-bike";
         d.kind = BikeKind::EBike;
         d.mass = 30.0f;
@@ -256,8 +256,8 @@ std::vector<BikeDesign> buildCatalogue()
     // The T-bar sits on top of the stem, which runs up the steering axis from the front axle.
     auto onAxis = [](BikeDesign& d) { d.grips.z = 0.5f * d.wheelbase - std::tan(deg(d.rakeDegrees)) * (d.grips.y - d.frontRadius) - 0.015f; };
     {
-        // Burd One: the black share scooter. Cast aluminium frame, 10 in solid-core tyres, a swappable pack.
-        BikeDesign d = scooter("One", "Burd", "share e-scooter", FrameStyle::ShareScooter);
+        // Skip One: the black share scooter. Cast aluminium frame, 10 in solid-core tyres, a swappable pack.
+        BikeDesign d = scooter("One", "Skip", "share e-scooter", FrameStyle::ShareScooter);
         d.mass = 28.0f;
         d.wheelbase = 0.88f;
         d.frontRadius = d.rearRadius = 0.127f; // 10 in
@@ -286,8 +286,8 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Lame Gen 4: the green one. Bigger 11 in tyres, dual brakes, a wide textured deck, a double stand.
-        BikeDesign d = scooter("Gen 4", "Lame", "share e-scooter", FrameStyle::ShareScooter);
+        // Verde Gen 4: the green one. Bigger 11 in tyres, dual brakes, a wide textured deck, a double stand.
+        BikeDesign d = scooter("Gen 4", "Verde", "share e-scooter", FrameStyle::ShareScooter);
         d.mass = 33.0f;
         d.wheelbase = 0.93f;
         d.frontRadius = d.rearRadius = 0.14f; // 11 in
@@ -316,9 +316,9 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Ninenot Max: the commuter everyone owns. 19 kg, 10 in tubeless tyres, a 551 Wh pack in the deck,
+        // Ferro Max: the commuter everyone owns. 19 kg, 10 in tubeless tyres, a 551 Wh pack in the deck,
         // the motor in the back wheel; 18.6 mph in sport mode, a little slower in drive.
-        BikeDesign d = scooter("Max", "Ninenot", "folding e-scooter", FrameStyle::FoldingScooter);
+        BikeDesign d = scooter("Max", "Ferro", "folding e-scooter", FrameStyle::FoldingScooter);
         d.mass = 19.1f;
         d.wheelbase = 0.84f;
         d.frontRadius = d.rearRadius = 0.127f;
@@ -349,9 +349,9 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Dualthrone: a motor in each wheel, swingarms on springs both ends, hydraulic discs, a wide grip-taped
+        // Twinbolt: a motor in each wheel, swingarms on springs both ends, hydraulic discs, a wide grip-taped
         // deck and a 60 V pack: 40 mph with the rider tucked behind the bars.
-        BikeDesign d = scooter("Thunderclap", "Dualthrone", "dual-motor e-scooter", FrameStyle::DualScooter);
+        BikeDesign d = scooter("Thunderclap", "Twinbolt", "dual-motor e-scooter", FrameStyle::DualScooter);
         d.mass = 41.0f;
         d.wheelbase = 1.02f;
         d.frontRadius = d.rearRadius = 0.142f; // 11 in, wide
@@ -390,8 +390,8 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Razzle kick scooter: 200 mm polyurethane wheels, no motor, a spring fender brake under the heel.
-        BikeDesign d = scooter("A5 Lux", "Razzle", "kick scooter", FrameStyle::KickScooter);
+        // Kickline kick scooter: 200 mm polyurethane wheels, no motor, a spring fender brake under the heel.
+        BikeDesign d = scooter("A5 Lux", "Kickline", "kick scooter", FrameStyle::KickScooter);
         d.mass = 4.3f;
         d.wheelbase = 0.72f;
         d.frontRadius = d.rearRadius = 0.1f;
@@ -417,11 +417,11 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Plodrunner: a fat-tyre utility e-bike on 20 x 3.3 in tyres, a 750 W rear hub and a thumb throttle
+        // Hauler 20: a fat-tyre utility e-bike on 20 x 3.3 in tyres, a 750 W rear hub and a thumb throttle
         // (US class 2: the motor stops helping at 20 mph), a rack and a 672 Wh pack on the down tube.
         BikeDesign d = c[size_t(BikeModel::PedaltonCommuter)];
-        d.name = "Plodrunner";
-        d.maker = "Sadpower";
+        d.name = "Hauler 20";
+        d.maker = "Lakeline";
         d.style = "utility e-bike";
         d.kind = BikeKind::EBike;
         d.mass = 30.0f;
@@ -452,10 +452,10 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Turbo Lethargo: the trail bike with a mid-drive that multiplies the rider's own effort (US class 1).
+        // Trail E: the trail bike with a mid-drive that multiplies the rider's own effort (US class 1).
         BikeDesign d = c[size_t(BikeModel::SwitchrockTrail)];
-        d.name = "Turbo Lethargo";
-        d.maker = "Generalized";
+        d.name = "Trail E";
+        d.maker = "Northbranch";
         d.style = "e-mountain bike";
         d.kind = BikeKind::EBike;
         d.mass = 22.5f;

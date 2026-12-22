@@ -25,8 +25,8 @@
 //    helicopter, and circles. For a police chase it finds the police
 //    helicopter and stays up out of its way; a city's stations often share one
 //    ("pool") helicopter, as here. Police watch the live pictures too.
-// The stations are the game's own: WGN-ope Channel 9 (on the map), Eyewitless
-// News 7, NBSee 5 and FAUX 32.
+// The stations are the game's own: Channel 9 Shy Town (on the map), Action 7
+// News 7, News 5 and KTV 32.
 
 #include "CityServices.h"
 
@@ -51,7 +51,7 @@ constexpr float kMastHeight = 12.8f;    // 42 ft, roof to the dish
 constexpr float kMastRate = 1.0f / 50.0f; // full height in 50 s
 constexpr float kLiveShot = 48.0f;      // seconds on the air
 constexpr float kBetweenShots = 80.0f;
-// The receive site: the dish on top of Wheelie's Tower (MapPlaceData).
+// The receive site: the dish on top of Sentinel Tower (MapPlaceData).
 constexpr glm::vec2 kReceiveSite{577.0f, 625.0f};
 
 glm::vec2 flat(const glm::vec3& p) { return {p.x, p.z}; }
@@ -105,10 +105,10 @@ bool blastStory(const std::string& s) { return s.find("explosion") != std::strin
 const char* stationName(NewsStation s)
 {
     switch (s) {
-    case NewsStation::Wgnope9: return "WGN-ope Channel 9";
-    case NewsStation::Eyewitless7: return "Eyewitless News 7";
-    case NewsStation::NBSee5: return "NBSee 5";
-    case NewsStation::Faux32: return "FAUX 32";
+    case NewsStation::Wgnope9: return "Channel 9 Shy Town";
+    case NewsStation::Eyewitless7: return "Action News 7";
+    case NewsStation::NBSee5: return "News 5";
+    case NewsStation::Faux32: return "KTV 32";
     default: return "the news";
     }
 }
@@ -117,9 +117,9 @@ const char* stationShort(NewsStation s)
 {
     switch (s) {
     case NewsStation::Wgnope9: return "Channel 9";
-    case NewsStation::Eyewitless7: return "Eyewitless 7";
-    case NewsStation::NBSee5: return "NBSee 5";
-    case NewsStation::Faux32: return "FAUX 32";
+    case NewsStation::Eyewitless7: return "Action 7";
+    case NewsStation::NBSee5: return "News 5";
+    case NewsStation::Faux32: return "KTV 32";
     default: return "the news";
     }
 }

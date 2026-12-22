@@ -24,8 +24,7 @@
     "nose/nose-flaring-incr": 0.2,
     "nose/nose-point-down": 0.15,
     "nose/nose-septumangle-incr": 0.1,
-    "mouth/mouth-lowerlip-volume-incr": 0.2,
-    "mouth/mouth-upperlip-volume-decr": 0.1,
+    "mouth/mouth-upperlip-volume-decr": 0.25,
     "mouth/mouth-scale-horiz-incr": 0.15,
     "mouth/mouth-laugh-lines-in": 0.3,
     "eyebrows/eyebrows-trans-down": 0.25,
@@ -37,7 +36,13 @@
     "eyes/r-eye-height2-decr": 0.18,
     "neck/neck-scale-horiz-incr": 0.3,
     "ears/l-ear-flap-incr": 0.15,
-    "ears/r-ear-flap-incr": 0.1
+    "ears/r-ear-flap-incr": 0.1,
+    "mouth/mouth-lowerlip-volume-decr": 0.15,
+    "torso/measure-shoulder-dist-incr": 0.35,
+    "torso/torso-vshape-incr": 0.35,
+    "torso/torso-muscle-pectoral-incr": 0.3,
+    "torso/torso-muscle-dorsi-incr": 0.25,
+    "neck/measure-neck-circ-incr": 0.35
   },
   "skin": {
     "tone": [
@@ -60,7 +65,7 @@
     ]
   },
   "brows": {
-    "density": 0.9,
+    "density": 0.85,
     "colour": [
       0.03,
       0.022,
@@ -154,5 +159,9 @@
       "thick": 0.0015,
       "atlas": "bottom"
     }
-  ]
+  ],
+  "groom": {
+    "cards": 4400,
+    "flyaways": 160
+  }
 }

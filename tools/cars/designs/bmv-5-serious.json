@@ -1,7 +1,7 @@
 {
   "slug": "bmv-5-serious",
-  "make": "BMV",
-  "model": "5-Serious",
+  "make": "Rhenwald",
+  "model": "R5",
   "style": "sedan",
   "twoDoors": false, "bed": false, "grille": true, "chromeTrim": true, "blackCladding": false, "trunkLid": true, "electric": false,
   "length": 4.9600, "width": 1.8700, "wheelbase": 2.9800,

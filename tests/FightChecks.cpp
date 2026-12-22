@@ -616,7 +616,12 @@ int main()
             });
             check(slept && dark > 0.5f, "an unfought choke puts Teo to sleep (the edges go dark)", dark);
             check(sim.player().pinned, "and he lies there a while", sim.player().pinned);
-            run(sim, idle, 8.0f);
+            // Out cold on the street, the police called for the fight can walk up and
+            // book him (off to the station, far from anyone to fight): keep them away.
+            for (int i = 0; i < 8; ++i) {
+                sim.setWanted(0);
+                run(sim, idle, 1.0f);
+            }
             check(!sim.player().pinned, "then comes round", sim.player().pinned);
         } else {
             check(false, "the black belt gets the choke", 0);

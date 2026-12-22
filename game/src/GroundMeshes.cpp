@@ -45,6 +45,8 @@ float noise2(glm::vec2 p, uint64_t seed)
 
 bool inCity(const World& w, glm::vec2 p)
 {
+    if (w.springfield())
+        return w.districtAt(p) != nullptr;
     const glm::vec2 m = shytown::toMap(p, w.origin());
     return m.x > -40.0f && m.y > -40.0f && m.x < 1040.0f && m.y < 1440.0f;
 }
@@ -152,6 +154,22 @@ void roadMarkings(MeshBuilder& mb, const RoadFrame& f, float a0, float a1, bool 
 {
     const float half = s.laneWidth * 2.0f;
     const float side = f.alongX ? 1.0f : -1.0f; // traffic drives on the right
+    if (s.town == Town::Springfield && s.year != 0 && s.year < 1970) {
+        // Before the 1971 manual centre lines were white, and a crossing was two
+        // plain lines (springfield/SOURCES.md). Before the 1920s, no paint at all.
+        if (s.year < 1924)
+            return;
+        f.rect(mb, a0 + 4.5f, a1 - 4.5f, -0.065f, 0.065f, y, kMarkingWhite, Material::Plain);
+        if (!town)
+            return;
+        for (float at : {0.6f, 3.2f}) {
+            f.rect(mb, a0 + at, a0 + at + 0.15f, -half + 0.3f, half - 0.3f, y, kMarkingWhite, Material::Plain);
+            f.rect(mb, a1 - at - 0.15f, a1 - at, -half + 0.3f, half - 0.3f, y, kMarkingWhite, Material::Plain);
+        }
+        f.rect(mb, a1 - 4.6f, a1 - 4.3f, side * 0.3f, side * half, y, kMarkingWhite, Material::Plain);
+        f.rect(mb, a0 + 4.3f, a0 + 4.6f, -side * 0.3f, -side * half, y, kMarkingWhite, Material::Plain);
+        return;
+    }
     f.rect(mb, a0 + 4.5f, a1 - 4.5f, 0.08f, 0.2f, y, kMarkingYellow, Material::Plain);
     f.rect(mb, a0 + 4.5f, a1 - 4.5f, -0.2f, -0.08f, y, kMarkingYellow, Material::Plain);
     for (float a = a0 + 6.0f; a + 3.0f < a1 - 5.0f; a += 9.0f) {
@@ -216,6 +234,12 @@ void drapedRoad(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int
         return;
     const RoadFrame f{axis == 0, axis == 0 ? (lo.y + hi.y) * 0.5f : (lo.x + hi.x) * 0.5f};
     const float a0 = axis == 0 ? lo.x : lo.y, a1 = axis == 0 ? hi.x : hi.y;
+    const int year = w.settings().year;
+    if (w.springfield() && year != 0 && year < 1970) {
+        if (year >= 1924)
+            drapedPaint(mb, w, f, a0, a1, -0.065f, 0.065f, kMarkingWhite);
+        return; // edge lines came later too
+    }
     drapedPaint(mb, w, f, a0, a1, 0.08f, 0.2f, kMarkingYellow);
     drapedPaint(mb, w, f, a0, a1, -0.2f, -0.08f, kMarkingYellow);
     const float edge = w.roadWidth() * 0.5f - 0.5f;
@@ -408,7 +432,7 @@ void elStrip(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int ax
         if (bentsDown)
             continue; // (no name boards or stairs on a station that's half gone)
         // The station's name boards hang under the canopy, facing the tracks and the street.
-        if (const SignRef* sign = signNamed("Constantly Tardy Authority")) {
+        if (const SignRef* sign = signNamed("Shy Town Transit Authority")) {
             for (float a : {glm::mix(p0, p1, 0.3f), glm::mix(p0, p1, 0.7f)}) {
                 const glm::vec2 c = f.at(a, s * 7.02f);
                 const glm::vec3 out = f.alongX ? glm::vec3(0, 0, s) : glm::vec3(s, 0, 0);
@@ -847,9 +871,11 @@ redline::MeshData buildHorizonTerrain(const World& w)
     // The whole island on a 64 m grid. Each corner is lowered by how far the
     // coarse surface could poke above the real ground near it, so close up
     // the detailed ground always covers it.
+    // Inland, the land goes on past the map's edge into the haze.
     const float cell = 64.0f;
-    const int n = int(w.sizeMetres() / cell);
-    const glm::vec2 o = w.origin();
+    const int past = w.island().inland() ? 110 : 0;
+    const int n = int(w.sizeMetres() / cell) + past * 2;
+    const glm::vec2 o = w.origin() - glm::vec2(float(past) * cell);
     const Island& isl = w.island();
     std::vector<float> h(size_t(n + 1) * size_t(n + 1)), drop(size_t(n + 1) * size_t(n + 1), 0.5f);
     for (int j = 0; j <= n; ++j)
@@ -943,6 +969,8 @@ redline::MeshData buildWavePatch()
 redline::MeshData buildWaterPlane(const World& w)
 {
     MeshBuilder mb;
+    if (w.island().inland())
+        return mb.data(); // no sea
     const glm::vec2 c = w.origin() + glm::vec2(w.sizeMetres() * 0.5f);
     const float r = 60000.0f;
     // A grid rather than one quad, so the far edge isn't one enormous triangle,

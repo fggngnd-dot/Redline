@@ -7,7 +7,7 @@
 // multi-spoke alloy wheels on tyres with tread grooves.
 //
 // The brands are parodies, in keeping with the rest of the world
-// (Toyoyo, Hondon't, Dodgy, Fraud, Porch, BMV, Tezla).
+// (Hoshida, Sorano, Halden, Garland, Albrecht, Rhenwald, Voltaic).
 
 #include <redline/Mesh.h>
 #include <redline/physics/Vehicle.h>
@@ -27,19 +27,19 @@ enum class Livery {
     Ambulance,  // a box-bodied van: white, red stripe, light bar
     FireEngine, // fire-engine red, white stripe, equipment body, ladder, light bar
     // The city's own trucks (city/CityServices.h): amber beacons, not red and blue.
-    Garbage,    // Streets & Sanitization packer: white cab, blue packer body with the hopper at the back
+    Garbage,    // Streets & Sanitation packer: white cab, blue packer body with the hopper at the back
     Sweeper,    // a street sweeper: white with an orange band, hopper behind the cab, gutter brooms out front
-    TowTruck,   // Untied Road Towing's rollback: white cab, red stripe, a flatbed that carries a car
+    TowTruck,   // Calder Road Towing's rollback: white cab, red stripe, a flatbed that carries a car
     RoadCrew,   // Dept. of Transportation pothole truck: white cab, orange band, orange dump body with an asphalt hot box
-    AnimalControl, // Animal Scare & Control: a white box van with a green band and kennel doors down the sides
-    Utility,    // ComEdy Electric's bucket truck: white, a navy band, utility body, boom turret at the back
+    AnimalControl, // Animal Care & Control: a white box van with a green band and kennel doors down the sides
+    Utility,    // Lakeshore Electric's bucket truck: white, a navy band, utility body, boom turret at the back
     // The building contractors' trucks (city/ConstructionCrews.cpp): what rebuilds wrecked lots.
     DumpTruck,  // a red cab, a steel dump body (drawn by the game so it can tip)
     Mixer,      // a white cab, a ready-mix drum (drawn by the game so it can turn), the chute at the back
     BoomTruck,  // a white cab with a yellow band, a flatbed and a telescopic crane behind the cab
     // More of the city's vans (city/CoronerCrews.cpp, city/MailCarriers.cpp).
     Coroner,    // the Crook County Medical Examiner's removal van: dark navy, a thin silver band, no windows behind the cab
-    Mail,       // the U.S. Postal Disservice delivery truck: white, a red and blue stripe low down the sides
+    Mail,       // the U.S. Mail delivery truck: white, a red and blue stripe low down the sides
     SchoolBus,  // a Type C school bus: school bus yellow, black rub rails, the stop arm and 8-way lights (drawn by the game)
     // The Kaskaw National Guard (six stars): olive drab, no light bars.
     Army,       // a troop truck: the medium-duty cab with a canvas-covered cargo body, soldiers on benches
@@ -49,7 +49,7 @@ enum class Livery {
     DryVan,      // a 53 ft box trailer (general freight)
     Tanker,      // a fuel tanker: an oval aluminium barrel, part-filled loads slosh (physics/Coupling.h TankSlosh)
     Flatbed,     // a 48 ft flatbed carrying strapped lumber bundles
-    // Winter (S4): Streets & Sanitization's Snow Command.
+    // Winter (S4): Streets & Sanitation's Snow Command.
     SnowPlow,   // a white cab with the Sanitation blue band, an orange V-box salt spreader behind it,
                 // a reversible plow blade out front (the spinner and the salt are drawn by the game)
     // Street vendors (city/StreetVendors.cpp).
@@ -81,7 +81,10 @@ inline bool heavyLivery(Livery l)
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel };
 
 struct CarDesign {
-    std::string make, model;
+    std::string make, model; // the names shown (plain made-up names: no puns on real makers)
+    // Its id for good: the asset folder (assets/cars/<slug>), saved collections, design exports. Set once
+    // from the name the model first had, so renaming a model never loses its files.
+    std::string slug;
     BodyStyle style = BodyStyle::Sedan;
 
     // Size (metres)
@@ -129,10 +132,14 @@ struct CarDesign {
     bool duals = false;         // twin tyres on the driven/trailer axles
     float tankFill = 0.0f;      // tanker: how full (0..1); a part-full tank sloshes
     float cargoMass = 0.0f;     // trailer: the load (kg), part of physics.mass
+    glm::vec3 driverHips{0.0f}; // where he sits, if its own modelled cabin says so (0: worked out from the body's lines)
 };
 
 // Every model on the road, in a fixed order (an index is a model id).
 const std::vector<CarDesign>& carCatalogue();
+// The time travel game's own car (AEON, tools/cars/aeon) goes on the end of the catalogue. Call it before
+// anything reads the catalogue; the crime game never does, so its list stays as it was.
+void addTimeCarToCatalogue();
 // Marks the lamps on a car body's right side (-X) so each side's signals blink alone
 // (Lamp kind + 0.25; the car shaders read it). Done by buildCarModel; call it on any other car body.
 void markLampSides(redline::MeshData& mesh);

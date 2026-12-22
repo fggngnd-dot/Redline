@@ -61,7 +61,7 @@ const char* placeShortName(PlaceId id)
     switch (id) {
     case PlaceId::PortlysBeef: return "Portly's";
     case PlaceId::SevenElevated: return "7-Elevated";
-    case PlaceId::ChasedBankHQ: return "Chased Bank";
+    case PlaceId::ChasedBankHQ: return "Union Lake Bank";
     case PlaceId::MillAveTwoFlat: return "the Mill Ave flat";
     case PlaceId::LorranceBungalow: return "the Lorrance Ave bungalow";
     case PlaceId::PoliceHQ: return "the 1st District";

@@ -1,5 +1,5 @@
 #pragma once
-// The three gig apps on Teo's phone (DoorDosh, Amazoom Flex, Lyfted), and the
+// The three gig apps on Teo's phone (DoorDosh, ParcelRun, RideLine), and the
 // offer card that pops up on the HUD when one pings with the phone away.
 //
 // In an app (arrows + Enter + Backspace, or the pad's d-pad, A and B):
