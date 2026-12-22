@@ -599,11 +599,15 @@ def main():
         col = mix(math("MULTIPLY", math("MULTIPLY", dots, beard), bd["stubble"]), col, tuple(bd["colour"]))
         # Eyebrows: hair streaks running along the brow.
         brow = attr("brow")
-        hairs = math("GREATER_THAN", streaks(260, (0.25, 1.0, 1.0)), 0.46)
-        hairs2 = math("GREATER_THAN", streaks(330, (0.35, 1.0, 1.4)), 0.49)
-        bh = math("MAXIMUM", hairs, hairs2)
-        col = mix(math("MINIMUM", math("MULTIPLY", brow, 0.6), 1.0), col, [c * 0.45 for c in tone])
-        col = mix(math("MINIMUM", math("MULTIPLY", brow, math("MULTIPLY", bh, 1.6)), 1.0), col, tuple(spec["brows"]["colour"]))
+        # Fine hairs (about a millimetre of texture each), sparser toward the brow's edges so it
+        # feathers out; coarse streaks thresholded at a fixed level made a solid band with
+        # skin-coloured holes punched in it.
+        def hair_cover(scale, stretch, gain):
+            return math("GREATER_THAN", math("ADD", streaks(scale, stretch), math("MULTIPLY", brow_in, gain)), 0.8)
+        brow_in = math("MINIMUM", brow, 1.0)
+        bh = math("MAXIMUM", hair_cover(1100, (0.14, 1.0, 1.0), 0.48), hair_cover(1500, (0.2, 1.0, 1.3), 0.42))
+        col = mix(math("MULTIPLY", brow_in, 0.5), col, [c * 0.5 for c in tone])
+        col = mix(math("MULTIPLY", bh, 0.95), col, tuple(spec["brows"]["colour"]))
         # Scars lighter and pinker; moles dark.
         col = mix(math("MULTIPLY", attr("scar"), 0.7), col, (tone[0] * 1.15, tone[1] * 0.85, tone[2] * 0.85))
         col = mix(math("MINIMUM", math("MULTIPLY", attr("mole"), 2.5), 1.0), col, (0.06, 0.035, 0.025))

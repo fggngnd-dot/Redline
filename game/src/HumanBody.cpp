@@ -550,6 +550,10 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         const float d = std::sqrt(best);
         return 1.0f - std::clamp((d - 0.005f) / 0.008f, 0.0f, 1.0f);
     };
+    // A shell groom (an imported hair mesh, e.g. the Heroine's bob) covers the scalp itself, so
+    // its skin gets no painted scalp: the runtime bands below (still used to find where the hair
+    // sits) tinted her brows, lids and neck in hard-edged patches.
+    const bool shellGroom = pack && look.groom && pack->hairShell;
     auto hairField = [&](const glm::vec3& m) {
         if (!groomRoots.empty())
             return groomNear(m);
@@ -721,7 +725,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             // The pack's maps carry the skin tone; image rows run top-down (v flipped).
             const glm::vec2 uv = c.vt >= 0 && size_t(c.vt) < uvs.size() ? uvs[size_t(c.vt)] : glm::vec2(0.0f);
             v.color = glm::vec3(1.0f);
-            if (mainBone(c.v) == Head)
+            if (mainBone(c.v) == Head && !shellGroom)
                 v.color = glm::mix(v.color, cloths[int(Cloth::Hair)].color, std::clamp(hairField(metres(c.v)) * 1.6f, 0.0f, 1.0f));
             glm::vec2 t = uv;
             if (tile == kFaceTile && faceCorner) {
