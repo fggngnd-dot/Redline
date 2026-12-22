@@ -44,13 +44,35 @@ void Interior::console(const vec3& at, int turns, Use use, const std::string& la
         const int n = std::max(1, int(width / 0.45f));
         for (int i = 0; i < n; ++i) {
             const float x0 = -w + (float(i) + 0.12f) * width / float(n), x1 = -w + (float(i) + 0.88f) * width / float(n);
-            b.quad({x0, 0.875f, 0.2f}, {x1, 0.875f, 0.2f}, {x1, 0.985f, -0.03f}, {x0, 0.985f, -0.03f}, glow * (i % 2 ? 0.35f : 0.6f), Material::Emissive);
+            b.quad({x0, 0.875f, 0.2f}, {x1, 0.875f, 0.2f}, {x1, 0.985f, -0.03f}, {x0, 0.985f, -0.03f}, glow * 0.035f, Material::Emissive);
+            // Lines, a graph and a dial or two: something different on each.
+            const auto spot = [&](float u, float v, float du, float dv, const vec3& c) {
+                const auto p = [&](float a, float e) { return vec3(x0 + (x1 - x0) * a, 0.877f + 0.11f * e, 0.2f - 0.23f * e); };
+                b.quad(p(u, v), p(u + du, v), p(u + du, v + dv), p(u, v + dv), c, Material::Emissive);
+            };
+            const vec3 warn(1.0f, 0.55f, 0.15f);
+            if (i % 3 == 0)
+                for (int k = 0; k < 6; ++k)
+                    spot(0.08f, 0.1f + 0.14f * float(k), 0.2f + 0.12f * float((k * 5 + i) % 6), 0.05f, (k == 2 ? warn : glow) * 0.45f);
+            else if (i % 3 == 1) {
+                for (int k = 0; k < 12; ++k)
+                    spot(0.07f + 0.073f * float(k), 0.12f, 0.045f, 0.15f + 0.09f * float((k * k + 3 * i) % 7), (k > 9 ? warn : glow) * 0.4f);
+                spot(0.06f, 0.08f, 0.88f, 0.015f, glow * 0.5f);
+            } else {
+                for (int k = 0; k < 5; ++k)
+                    spot(0.1f, 0.15f + 0.17f * float(k), 0.5f, 0.008f, glow * 0.25f);
+                for (int k = 0; k < 6; ++k)
+                    spot(0.1f + 0.083f * float(k), 0.15f, 0.005f, 0.69f, glow * 0.25f);
+                spot(0.31f, 0.44f, 0.05f, 0.08f, warn * 0.7f);
+                for (int k = 0; k < 4; ++k)
+                    spot(0.68f, 0.2f + 0.18f * float(k), 0.1f + 0.05f * float((k + i) % 4), 0.07f, glow * 0.45f);
+            }
         }
         if (use != Use::Pilot) {
             b.box({-w * 0.8f, 1.02f, -0.33f}, {w * 0.8f, 1.62f, -0.27f}, kDark, kIn, false);
-            b.quad({-w * 0.75f, 1.07f, -0.265f}, {w * 0.75f, 1.07f, -0.265f}, {w * 0.75f, 1.57f, -0.265f}, {-w * 0.75f, 1.57f, -0.265f}, glow * 0.28f, Material::Emissive);
+            b.quad({-w * 0.75f, 1.07f, -0.265f}, {w * 0.75f, 1.07f, -0.265f}, {w * 0.75f, 1.57f, -0.265f}, {-w * 0.75f, 1.57f, -0.265f}, glow * 0.05f, Material::Emissive);
             for (int i = 0; i < 5; ++i)
-                b.quad({-w * 0.68f, 1.14f + 0.08f * float(i), -0.262f}, {-w * 0.68f + w * (0.4f + 0.18f * float((i * 7) % 5)), 1.14f + 0.08f * float(i), -0.262f}, {-w * 0.68f + w * (0.4f + 0.18f * float((i * 7) % 5)), 1.17f + 0.08f * float(i), -0.262f}, {-w * 0.68f, 1.17f + 0.08f * float(i), -0.262f}, glow, Material::Emissive);
+                b.quad({-w * 0.68f, 1.14f + 0.08f * float(i), -0.262f}, {-w * 0.68f + w * (0.4f + 0.18f * float((i * 7) % 5)), 1.14f + 0.08f * float(i), -0.262f}, {-w * 0.68f + w * (0.4f + 0.18f * float((i * 7) % 5)), 1.17f + 0.08f * float(i), -0.262f}, {-w * 0.68f, 1.17f + 0.08f * float(i), -0.262f}, glow * 0.5f, Material::Emissive);
         }
         b.transformFrom(first, quarter(turns), at);
     }});

@@ -329,10 +329,22 @@ void Game::fly(float dt, bool steering)
     // Guns
     if (seat && steering && m_window.isMouseDown(redline::MouseButton::Left) && m_shipCool <= 0 && m_ship.gun > 0 && !m_pulse) {
         m_shipCool = 0.13f;
+        // The guns turn a little on their mounts: near enough to the mark is on it.
+        const Craft* mark = nullptr;
+        dvec3 lead(0);
+        double off = 0.06;
+        for (const Craft& c : m_crafts) {
+            const double d = glm::distance(c.at, m_shipAt);
+            if (d > 2000 || c.hull <= 0)
+                continue;
+            const dvec3 p = c.at + (c.velocity - m_shipVelocity) * (d / 1500.0) - m_shipAt;
+            if (const double a = std::acos(std::clamp(glm::dot(glm::normalize(p), ahead), -1.0, 1.0)); a < off)
+                off = a, mark = &c, lead = p;
+        }
         for (const vec3& q : type().guns) {
             Bolt b;
             b.at = m_shipAt + m_shipAxes * dvec3(q);
-            b.velocity = m_shipVelocity + glm::normalize(ahead * 900.0 - (m_shipAxes * dvec3(q.x, q.y, 0))) * 1500.0;
+            b.velocity = m_shipVelocity + glm::normalize((mark ? lead - m_shipAxes * dvec3(q) : ahead * 900.0 - m_shipAxes * dvec3(q.x, q.y, 0))) * 1500.0;
             b.damage = 9.0f + 5.0f * float(m_ship.gun);
             b.life = 1.6f;
             b.size = 0.35f;

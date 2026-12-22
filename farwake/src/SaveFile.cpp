@@ -433,6 +433,96 @@ bool Game::command(const std::string& words)
         m_landing = Landing::Air;
         m_mode = Mode::Flying;
         anchor(true);
+    } else if (c == "thing") { // beside the Nth thing at the nearest site, looking at it
+        int n = 0;
+        in >> n;
+        const Site* best = nullptr;
+        for (const Site& s : m_sites)
+            if (!s.things.empty() && (!best || glm::distance(s.at, fromCentre(m_at)) < glm::distance(best->at, fromCentre(m_at))))
+                best = &s;
+        if (!best)
+            return false;
+        const SiteThing t = best->things[size_t(n) % best->things.size()];
+        const dvec3 at = best->at + best->axes * dvec3(t.at), side = best->axes * dvec3(glm::normalize(vec3(t.at.x, 0, t.at.z) + vec3(0.01f, 0, 0)));
+        stand(at + side * 1.7);
+        const dvec3 d = -side, u = glm::normalize(at);
+        m_headAhead = glm::normalize(d - u * glm::dot(d, u));
+        m_yaw = 0;
+        m_pitch = -0.6f;
+        redline::log::info("farwake: beside a " + std::to_string(int(t.kind)) + " holding " + (t.item >= 0 ? itemName(Item(t.item)) : "nothing"));
+    } else if (c == "ore" || c == "beast" || c == "foe") { // beside the nearest of them, looking at it
+        double back = 3, best = 1e18;
+        in >> back;
+        dvec3 at(0);
+        float high = 0.6f;
+        const auto offer = [&](const dvec3& p, float h) {
+            if (const double d = glm::distance(p, fromCentre(m_at)); d < best)
+                best = d, at = p, high = h;
+        };
+        if (c == "ore") {
+            for (const Spot& s : m_flora->near(m_at, 500, record(m_near).gone))
+                if (m_flora->species()[size_t(s.species)].growth == Growth::Ore)
+                    offer(s.at, m_flora->species()[size_t(s.species)].height * s.scale * 0.5f);
+        } else if (c == "beast") {
+            for (const Animal& a : m_fauna->animals())
+                if (a.dead < 0)
+                    offer(a.at, 0.8f);
+        } else
+            for (const Person& p : m_people)
+                if (p.role == Person::Raider && p.dead < 0)
+                    offer(p.at, 1.3f);
+        if (best > 1e17)
+            return false;
+        const dvec3 u = glm::normalize(at), from = glm::normalize(m_shipAxes[2] - u * glm::dot(m_shipAxes[2], u));
+        stand(at + from * back);
+        const dvec3 d = at + u * double(high) - (fromCentre(m_at) + u * 1.6);
+        m_headAhead = glm::normalize(d - u * glm::dot(d, u));
+        m_yaw = 0;
+        m_pitch = float(std::asin(glm::dot(glm::normalize(d), u)));
+    } else if (c == "aim") { // the ship's nose at the nearest pirate, a little ahead of it
+        const Craft* best = nullptr;
+        for (const Craft& k : m_crafts)
+            if (k.hostile && (!best || glm::distance(k.at, m_shipAt) < glm::distance(best->at, m_shipAt)))
+                best = &k;
+        if (!best)
+            return false;
+        const double d = glm::distance(best->at, m_shipAt);
+        m_shipAxes = axesFor(m_shipAxes[1], glm::normalize(best->at + (best->velocity - m_shipVelocity) * (d / 1400.0) - m_shipAt));
+        char t[120];
+        std::snprintf(t, sizeof t, "farwake: pirate %.0f m off, its hull %.0f, my shield %.0f, bolts %zu", d, double(best->hull), double(m_ship.shield), m_bolts.size());
+        redline::log::info(t);
+    } else if (c == "toship") {
+        stand(fromCentre(m_shipAt + m_shipAxes[2] * (double(type().length) * 0.5 + 2.0)));
+        m_headAhead = -m_shipAxes[2];
+        m_yaw = m_pitch = 0;
+    } else if (c == "world") { // on foot in the morning light on world N of this system, the ship beside you
+        int n = 0;
+        in >> n;
+        const Planet& p = m_system.planets[size_t(n) % m_system.planets.size()];
+        const dvec3 star = glm::normalize(m_system.toStar(m_time)), side = glm::normalize(glm::cross(star, dvec3(0.2, 1, 0.1)));
+        dvec3 u = star;
+        const Terrain t(p);
+        for (int i = 0; i < 400; ++i) { // dry, fairly level, the star some way up
+            const double a = 0.9 + 0.3 * std::sin(i * 1.7), b = i * 2.4;
+            u = glm::normalize(star * std::cos(a) + (side * std::cos(b) + glm::cross(star, side) * std::sin(b)) * std::sin(a));
+            if (t.height(u) > (p.sea ? 6.0f : -1e9f) && glm::dot(t.normal(u, nullptr, 12.0), u) > 0.97)
+                break;
+        }
+        m_shipAt = p.center + u * (p.radius + double(t.height(u)) + double(type().legs));
+        m_shipAxes = axesFor(u, side);
+        m_shipVelocity = dvec3(0);
+        m_throttle = 0;
+        m_landing = Landing::Landed;
+        m_clearShip = true;
+        m_mode = Mode::OnFoot;
+        m_at = m_shipAt + m_shipAxes[2] * (double(type().length) * 0.5 + 16.0) + m_shipAxes[0] * 11.0;
+        m_headAhead = -m_shipAxes[2];
+        m_yaw = 0.35f;
+        m_pitch = 0;
+        anchor(true);
+        nearPlanet();
+        stand(fromCentre(m_at));
+        redline::log::info("farwake: on " + p.name + ", " + biomeName(Biome(p.biome)));
     } else if (c == "throttle")
         in >> m_throttle;
     else if (c == "target") {
@@ -550,6 +640,9 @@ bool Game::command(const std::string& words)
             m_window.down.insert(k), m_window.pressed.insert(k);
         else
             m_window.down.erase(k);
+    } else if (c == "click") {
+        in >> m_window.cursor.x >> m_window.cursor.y;
+        m_window.pressed.insert(redline::input::mouse(redline::MouseButton::Left));
     } else if (c == "mouse")
         in >> m_window.mouse.x >> m_window.mouse.y;
     else if (c == "say") { // where everything stands, for checks

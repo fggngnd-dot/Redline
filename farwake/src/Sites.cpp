@@ -355,7 +355,7 @@ void addPiece(sd::StructureSpec& spec, Piece p, const vec3& at, int turns, const
         box(spec, at + vec3(-2, 0, -2), at + vec3(2, 0.25f, 2), sd::StructMat::Concrete, floor, 2.0f, "slab");
         break;
     case Piece::Roof:
-        box(spec, at + vec3(-2, 3.25f, -2), at + vec3(2, 3.5f, 2), sd::StructMat::Concrete, metal, 2.0f, "slab");
+        box(spec, at + vec3(-2, 3.25f, -2), at + vec3(2, 3.5f, 2), sd::StructMat::Roof, metal, 2.0f, "slab");
         break;
     case Piece::Wall:
         edge(-2, 2, 0.25f, 3.25f);

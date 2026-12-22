@@ -111,7 +111,7 @@ void Game::bolts(float dt)
             }
         }
         for (Craft& c : m_crafts)
-            if (c.hull > 0 && (b.mine || !c.hostile) && near(c.at, double(m_types[size_t(c.type)].length) * 0.45)) {
+            if (c.hull > 0 && (b.mine || !c.hostile) && near(c.at, double(m_types[size_t(c.type)].length) * 0.5 + 1.5)) {
                 c.hull -= b.damage;
                 struck = true;
                 if (b.mine && !c.hostile) {

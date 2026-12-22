@@ -752,6 +752,11 @@ void Game::frame(float dt)
             m_sounds->flat(m_panel == Panel::None ? "ui/back" : "ui/confirm", 0.4f);
         }
     };
+    if (m_panel != Panel::None && m_window.wasKeyPressed(K::E)) { // what opened it closes it
+        m_panel = Panel::None;
+        m_window.eat(K::E);
+        m_sounds->flat("ui/back", 0.4f);
+    }
     if (m_window.wasKeyPressed(K::Escape)) {
         m_panel = m_panel == Panel::None ? Panel::Pause : Panel::None;
         m_sounds->flat("ui/back", 0.4f);
@@ -1070,7 +1075,7 @@ void Game::useNearby()
     const dvec3 here = fromCentre(m_at);
     // The ship
     const dvec3 ramp = m_shipAt + m_shipAxes * (dvec3(type().ramp) - dvec3(0, double(type().legs), 0));
-    if (m_landing == Landing::Landed && glm::distance(m_at, ramp) < 3.2 + double(type().width) * 0.06) {
+    if (m_landing == Landing::Landed && (glm::distance(m_at, ramp) < 3.2 + double(type().width) * 0.06 || (type().length < 24 && glm::distance(m_at, m_shipAt) < double(type().length) * 0.5 + 3.5))) {
         m_prompt = "E  Board the " + type().name + " \"" + m_ship.name + "\"";
         if (e) {
             m_mode = Mode::Aboard;
@@ -1514,6 +1519,7 @@ bool Game::place(BaseRecord* base, Piece p, const dvec3& at, int turns)
             m_sounds->flat("ui/error", 0.5f);
             return false;
         }
+    bool first = false;
     if (!base) { // the first piece says where the base is and which way it faces
         BaseRecord b;
         b.id = hashOf(r.planet.seed, 5000, int64_t(r.bases.size()), int64_t(m_time * 10));
@@ -1528,6 +1534,7 @@ bool Game::place(BaseRecord* base, Piece p, const dvec3& at, int turns)
         }
         r.bases.push_back(b);
         base = &r.bases.back();
+        first = true;
         say(b.name + " founded.");
     }
     for (const auto& [i, n] : info.cost)
@@ -1536,7 +1543,7 @@ bool Game::place(BaseRecord* base, Piece p, const dvec3& at, int turns)
     PlacedPiece q;
     q.piece = int(p);
     q.turns = turns;
-    q.at = vec3(glm::transpose(base->axes) * (at - base->at));
+    q.at = first ? vec3(0) : vec3(glm::transpose(base->axes) * (at - base->at)); // the first stands on the ground, not where you pointed
     if (info.structure) {
         if (p == Piece::Floor && std::abs(q.at.y) < 0.3f) { // level the ground under it
             const dvec3 c = base->at + base->axes * dvec3(q.at);
@@ -1555,6 +1562,9 @@ bool Game::place(BaseRecord* base, Piece p, const dvec3& at, int turns)
         } else {
             addPiece(b->spec, p, q.at, turns, m_look);
             b->rebuildFrom();
+            const auto& chunks = b->structure->chunks();
+            if (!chunks.empty() && !chunks.back().attached)
+                say("That needs a wall or a pillar to hold it up.");
         }
         for (const Spot& s : m_flora->near(world().center + at, 3.4, r.gone))
             r.gone.insert(s.id);
