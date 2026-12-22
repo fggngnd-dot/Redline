@@ -464,6 +464,110 @@ std::vector<RouteSpec> riverDrives(const World& world)
     return out;
 }
 
+// Debtroit's half-wheel (after Judge Woodward's 1807 plan for Detroit, of which only the downtown
+// half-hexagon was built): avenues fanning out on the slant from Circus Park, a half-round park
+// inland of the core, across the street grid to the city's edge, and Shore Avenue along the
+// water. (Main Line Avenue, straight inland, is the grid street on the circus's own line.)
+std::vector<RouteSpec> cityAvenues(const World& world)
+{
+    std::vector<RouteSpec> out;
+    if (world.state() != states::State::Mittengan || world.settlements().empty())
+        return out;
+    const Settlement& city = world.settlements().front();
+    if (!city.isCity || city.radius <= 0.0f)
+        return out;
+    const glm::vec2 circus = world.circusPark();
+    struct Spoke {
+        const char* name;
+        float degrees; // from north (-z), clockwise
+    };
+    static const Spoke kSpokes[] = {{"Assembly Avenue", -78.0f}, {"Grand Rabid Road", -42.0f}, {"Garrison Avenue", 42.0f}, {"Harbor Avenue", 78.0f}};
+    for (const Spoke& k : kSpokes) {
+        const float a = glm::radians(k.degrees);
+        const glm::vec2 dir(std::sin(a), -std::cos(a));
+        RouteSpec spec;
+        spec.shortName = k.name;
+        spec.name = std::string(k.name) + " (" + city.name + ")";
+        spec.kind = RouteKind::Highway;
+        spec.lanesEachWay = 2;
+        spec.designSpeedKmh = 45.0f;
+        spec.cityForm = RouteForm::AtGrade;
+        spec.throughBlocks = true;
+        // Out from the circus's rim to the last of the city's blocks that way.
+        const float rim = World::kCircusRadius + 12.0f;
+        float reach = rim;
+        for (float t = rim; t < city.radius * 1.2f; t += 20.0f) {
+            const glm::vec2 p = circus + dir * t;
+            if (world.island().shoreDistance(p) < 40.0f)
+                break;
+            if (world.cityStyle(p) >= 0)
+                reach = t;
+        }
+        if (reach - rim < 500.0f)
+            continue;
+        bool found = false, started = false;
+        const glm::vec2 end = streetCorner(world, circus + dir * reach, 160.0f, &found);
+        const glm::vec2 start = streetCorner(world, circus + dir * rim, 120.0f, &started);
+        if (!found || !started)
+            continue;
+        // Both ends on a street corner: the circus's rim road and the grid at the city's edge.
+        spec.metres.push_back(start);
+        for (float t = glm::dot(start - circus, dir) + 60.0f; t < glm::dot(end - circus, dir) - 40.0f; t += 40.0f)
+            spec.metres.push_back(circus + dir * t);
+        spec.metres.push_back(end);
+        out.push_back(std::move(spec));
+    }
+    // Shore Avenue: along the water, 90 m in from the shore, the length of the city's front.
+    {
+        RouteSpec spec;
+        spec.shortName = "Shore Avenue";
+        spec.name = spec.shortName + " (" + city.name + ")";
+        spec.kind = RouteKind::Highway;
+        spec.lanesEachWay = 2;
+        spec.designSpeedKmh = 45.0f;
+        spec.cityForm = RouteForm::AtGrade;
+        spec.throughBlocks = true;
+        const glm::vec2 front = world.cityFront();
+        std::vector<glm::vec2> line;
+        for (float x = -1600.0f; x <= 1600.0f; x += 40.0f) {
+            // From the front's line, find the shore straight south and stand back from it.
+            const glm::vec2 top(front.x + x, front.y - 900.0f);
+            float z = -1.0f;
+            for (float t = 0.0f; t < 1800.0f; t += 10.0f)
+                if (world.island().shoreDistance(top + glm::vec2(0.0f, t)) < 0.0f) {
+                    z = top.y + t;
+                    break;
+                }
+            // In from the beach to the first city block, then a little further onto it.
+            glm::vec2 p(front.x + x, z);
+            bool onCity = false;
+            for (float in = 0.0f; z != -1.0f && in < 400.0f && !onCity; in += 10.0f)
+                if (world.cityStyle(glm::vec2(p.x, z - in)) >= 0) {
+                    p.y = z - in - 30.0f;
+                    onCity = true;
+                }
+            if (onCity && glm::distance(p, city.centre) < city.radius)
+                line.push_back(p);
+            else if (line.size() > 10)
+                break;
+            else
+                line.clear();
+        }
+        if (line.size() > 10) {
+            bool a = false, b = false;
+            const glm::vec2 s0 = streetCorner(world, line.front(), 160.0f, &a), s1 = streetCorner(world, line.back(), 160.0f, &b);
+            if (a && b) {
+                spec.metres.push_back(s0);
+                for (size_t i = 2; i + 2 < line.size(); ++i)
+                    spec.metres.push_back(line[i]);
+                spec.metres.push_back(s1);
+                out.push_back(std::move(spec));
+            }
+        }
+    }
+    return out;
+}
+
 // Whether a built state highway is fit to keep: one the land had no way for would sit in a deep cut.
 bool stateHighwayFits(const Route& r)
 {
@@ -536,9 +640,12 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
             }
         }
     }
-    if (world.neighbourState())
+    if (world.neighbourState()) {
         for (RouteSpec& drive : riverDrives(world))
             m_plan.push_back(std::move(drive));
+        for (RouteSpec& avenue : cityAvenues(world))
+            m_plan.push_back(std::move(avenue));
+    }
     for (const RouteSpec& spec : !world.kaskaw() ? m_plan : plan()) {
         if (world.neighbourState() && spec.kind == RouteKind::Highway && spec.designSpeedKmh > 45.0f)
             continue; // (built above)
@@ -551,6 +658,23 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
     for (auto& job : jobs)
         for (Route& r : job.get())
             m_routes.push_back(std::move(r));
+    // An avenue through the blocks rides over their pavement (kerb high), easing down onto the
+    // street at each crossing, so neither hides the other.
+    {
+        const float kerb = world.settings().kerbHeight, pitch = world.pitch(), rw = world.roadWidth();
+        for (Route& r : m_routes) {
+            if (!r.spec.throughBlocks)
+                continue;
+            for (RouteSample& q : r.samples) {
+                const glm::vec2 l = q.p - world.origin();
+                const float lx = l.x - std::floor(l.x / pitch) * pitch, lz = l.y - std::floor(l.y / pitch) * pitch;
+                const float into = std::min({lx - rw, pitch - lx, lz - rw, pitch - lz});
+                const float lift = 0.03f + (kerb + 0.12f) * glm::smoothstep(0.0f, 7.0f, into);
+                q.deck = std::max(q.deck, q.ground + lift);
+                q.height = q.deck;
+            }
+        }
+    }
     findInterchanges();
     buildRamps();
     buildIndex();
@@ -848,6 +972,20 @@ bool RoadNetwork::onCorridor(glm::vec2 p, float margin) const
     return false;
 }
 
+bool RoadNetwork::onAvenue(glm::vec2 p, float margin) const
+{
+    const auto* c = cell(m_world.blockX(p.x), m_world.blockZ(p.y));
+    if (!c)
+        return false;
+    for (const SegRef& sr : *c) {
+        const Route& r = m_routes[sr.route];
+        float t;
+        if (r.spec.throughBlocks && segmentDistance(p, r.samples[sr.k].p, r.samples[sr.k + 1].p, &t) < r.halfWidth + margin)
+            return true;
+    }
+    return false;
+}
+
 bool RoadNetwork::blockOnCorridor(int bx, int bz, float margin) const
 {
     const auto* c = cell(bx, bz);
@@ -857,6 +995,8 @@ bool RoadNetwork::blockOnCorridor(int bx, int bz, float margin) const
     const glm::vec2 lo = m_world.blockMin(bx, bz), hi = lo + glm::vec2(m_world.settings().blockSize);
     for (const SegRef& sr : *c) {
         const Route& r = m_routes[sr.route];
+        if (r.spec.throughBlocks)
+            continue; // (an avenue keeps the block's buildings either side of it)
         const glm::vec2 a = r.samples[sr.k].p, b = r.samples[sr.k + 1].p;
         // Distance from the segment to the rectangle: check a few points along it.
         for (int i = 0; i <= 4; ++i) {

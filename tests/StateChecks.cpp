@@ -437,6 +437,42 @@ int main()
         check(miseryConifers == 0, "Misery stays broadleaved even up on the plateau", double(miseryConifers));
         check(trees::coniferShare(*kaskaw, {0.0f, 0.0f}, 200.0f, 0.0f) > 0.8f, "Kaskaw's woods unchanged (conifers up high)", 0.0);
     }
+    {
+        // Debtroit's half-wheel: avenues on the slant out from Circus Park, both ends on the grid,
+        // and no building standing on them.
+        std::printf("Debtroit\n");
+        const glm::vec2 circus = mitt->circusPark();
+        std::printf("    waterfront (%.0f, %.0f), Circus Park (%.0f, %.0f)\n", mitt->cityFront().x, mitt->cityFront().y, circus.x, circus.y);
+        int spokes = 0, shore = 0;
+        float shortest = 1e9f;
+        for (const roads::Route& r : mitt->roads().routes()) {
+            if (!r.spec.throughBlocks)
+                continue;
+            std::printf("    %s: %.0f m\n", r.spec.shortName.c_str(), r.length);
+            if (std::getenv("REDLINE_AVENUE_SAMPLES"))
+                for (size_t i = 0; i < r.samples.size() && i < 40; ++i)
+                    std::printf("      (%.0f, %.0f) ground %.2f deck %.2f height %.2f street %.2f island %.2f\n", r.samples[i].p.x, r.samples[i].p.y,
+                                r.samples[i].ground, r.samples[i].deck, r.samples[i].height, r.samples[i].street, mitt->island().heightAt(r.samples[i].p));
+            if (r.spec.shortName == "Shore Avenue")
+                ++shore;
+            else if (glm::distance(r.samples.front().p, circus) < World::kCircusRadius + 120.0f) {
+                ++spokes;
+                shortest = std::min(shortest, r.length);
+            }
+        }
+        check(spokes >= 3 && shortest > 500.0f, "Debtroit: avenues fan out from Circus Park (shortest, m)", shortest);
+        check(shore == 1, "Debtroit: Shore Avenue runs along the water", double(shore));
+        int under = 0;
+        for (const roads::Route& r : mitt->roads().routes())
+            if (r.spec.throughBlocks)
+                for (const roads::RouteSample& q : r.samples) {
+                    const BlockPlan plan = mitt->planBlock(mitt->blockX(q.p.x), mitt->blockZ(q.p.y));
+                    for (const Lot& lot : plan.lots)
+                        if (q.p.x > lot.x0 + 1.0f && q.p.x < lot.x1 - 1.0f && q.p.y > lot.z0 + 1.0f && q.p.y < lot.z1 - 1.0f)
+                            ++under;
+                }
+        check(under == 0, "Debtroit: no building stands on an avenue (avenue points inside a lot)", under);
+    }
 
     std::printf("Saving and loading across states\n");
     {

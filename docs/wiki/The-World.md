@@ -43,7 +43,13 @@ aircraft have somewhere to go:
   an old glacial lake on the south shore, a downtown of stone and coloured brick towers just in from
   the water, mid-rises up the main avenue inland, works along the shore, brick two-flats round the
   core and bungalow streets beyond, where about a fifth of the house lots, and some whole blocks,
-  have gone back to grass (`World::prairie`).
+  have gone back to grass (`World::prairie`). Its downtown keeps a half-wheel plan like Detroit's
+  (Judge Woodward's 1807 plan, of which only the downtown half-hexagon was built): Founders Square at
+  the foot of Main Line Avenue, Circus Park a kilometre inland, and four avenues fanning out from the
+  circus on the slant across the street grid, plus Shore Avenue along the water (`cityAvenues` in
+  `roads/RoadNetwork.cpp`). An avenue runs through the blocks it crosses (`RouteSpec::throughBlocks`):
+  the buildings stand in wedges either side, and its surface rides over the block paving, easing
+  down at each crossing street.
 
 Each has its own **towns** (seven in Misery, eight in Mittengan; Debtroit comes later and has land
 kept clear for it) and its own **counties** (five in Misery, with Riverfront County round St. Lose;

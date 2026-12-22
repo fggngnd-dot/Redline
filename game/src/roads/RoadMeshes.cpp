@@ -312,9 +312,12 @@ void routeGeometry(MeshBuilder& mb, const World& world, int chunkX, int chunkZ, 
     const int savedTexture = mb.texture;
     for (const RoadNetwork::SegRef& sr : segs) {
         const Route& r = net.routes()[sr.route];
-        if (layer == 2 && sr.k % 2 == 1)
+        // From afar every other sample will do, except on an avenue through the blocks, whose
+        // surface steps up over each block's paving between the streets.
+        const bool coarse = layer == 2 && !r.spec.throughBlocks;
+        if (coarse && sr.k % 2 == 1)
             continue;
-        const size_t k1 = std::min(r.samples.size() - 1, size_t(sr.k) + (layer == 2 ? 2 : 1));
+        const size_t k1 = std::min(r.samples.size() - 1, size_t(sr.k) + (coarse ? 2 : 1));
         // Routes meeting at an interchange sit a hair apart so they don't flicker.
         const float lift = 0.012f * float(sr.route % 4);
         const End a = endOf(r.samples[sr.k], lift), b = endOf(r.samples[k1], lift);

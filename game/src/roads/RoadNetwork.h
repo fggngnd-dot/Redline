@@ -73,6 +73,10 @@ struct RouteSpec {
     // on the keys and barrier islands, which sit off the map's grid.
     std::vector<glm::vec2> isles;
     std::vector<glm::vec2> metres = {}; // or simply in world metres (Springfield's)
+    // A city avenue cut across the street grid on a slant (Debtroit's half-wheel): it runs
+    // through blocks, which keep their buildings either side of it (wedge-shaped lots), so it
+    // never turns a whole block into corridor.
+    bool throughBlocks = false;
 };
 
 struct RouteSample {
@@ -230,6 +234,7 @@ public:
     // (margin up to kCorridorPad)? Trees, rocks and buildings keep off it.
     static constexpr float kCorridorPad = 34.0f;
     bool onCorridor(glm::vec2 p, float margin) const;
+    bool onAvenue(glm::vec2 p, float margin) const; // on a throughBlocks avenue (lots there stay unbuilt)
     // Does any route's corridor (pavement + margin) reach into this block's
     // ground (the block inside its roads)?
     bool blockOnCorridor(int bx, int bz, float margin) const;

@@ -148,7 +148,9 @@ void World::foundState()
     growStateCounties();
     if (m_s.state == states::State::Mittengan) {
         // Debtroit's waterfront: straight south (+z) from its centre to the shore.
-        const glm::vec2 c = m_settlements.front().centre;
+        // Main Line Avenue runs on the street line nearest the city's centre.
+        glm::vec2 c = m_settlements.front().centre;
+        c.x = m_origin.x + std::round((c.x - m_origin.x - roadWidth() * 0.5f) / pitch()) * pitch() + roadWidth() * 0.5f;
         m_cityFront = c;
         for (float t = 0.0f; t < 2500.0f; t += 10.0f)
             if (m_island->shoreDistance(c + glm::vec2(0.0f, t)) < 0.0f) {
@@ -766,7 +768,13 @@ const char* World::cityQuarter(glm::vec2 p) const
     if (m_s.state == states::State::Mittengan) {
         const glm::vec2 core = m_cityFront + glm::vec2(0.0f, -520.0f);
         if (in->kind == BlockKind::Park)
+        {
+            if (glm::distance(p, circusPark()) < kCircusRadius + 40.0f)
+                return "Circus Park";
+            if (glm::distance(p, foundersSquare()) < 100.0f)
+                return "Founders Square";
             return m_island->shoreDistance(p) < 150.0f ? "The Waterfront" : prairie(p) > 0.5f ? "The Prairie" : "Debtroit";
+        }
         switch (DistrictKind(in->style)) {
         case DistrictKind::Downtown: return "Downtown";
         case DistrictKind::Midrise: return p.y < core.y - 1500.0f ? "Uptown Center" : "Midtown";
@@ -910,7 +918,16 @@ bool World::debtroitBlock(const Settlement& city, glm::vec2 c, BlockInfo& b) con
     const float d = glm::distance(c, core);
     const float offAvenue = std::abs(c.x - core.x);
     b.kind = BlockKind::Urban;
-    if (shore < 110.0f && std::abs(c.x - m_cityFront.x) < 650.0f) {
+    const glm::vec2 circus = circusPark(), founders = foundersSquare();
+    if (glm::distance(c, circus) < kCircusRadius && c.y < circus.y + 45.0f) {
+        b.kind = BlockKind::Park; // Circus Park: a half-round of lawn and trees, the avenues meet at its rim
+        b.density = 0.4f;
+        b.style = int8_t(DistrictKind::Downtown);
+    } else if (glm::distance(c, founders) < 60.0f) {
+        b.kind = BlockKind::Park; // Founders Square, at the foot of the avenue
+        b.density = 0.7f;
+        b.style = int8_t(DistrictKind::Downtown);
+    } else if (shore < 110.0f && std::abs(c.x - m_cityFront.x) < 650.0f) {
         b.kind = BlockKind::Park; // the waterfront walk and its lawns
         b.density = 0.6f;
         b.style = int8_t(DistrictKind::Downtown);
@@ -1921,6 +1938,21 @@ BlockPlan World::planBlock(int bx, int bz) const
             }
             b.lots.push_back(lot);
         }
+    // A city avenue on the slant (Debtroit's half-wheel) takes the lots it crosses: the rest of the
+    // block stays, in wedges either side of it.
+    if (neighbourState() && m_roads && !b.lots.empty()) {
+        std::vector<Lot> kept;
+        for (const Lot& lot : b.lots) {
+            bool under = false;
+            const int nu = 1 + int((lot.x1 - lot.x0) / 6.0f), nv = 1 + int((lot.z1 - lot.z0) / 6.0f);
+            for (int i = 0; i <= nu && !under; ++i)
+                for (int j = 0; j <= nv && !under; ++j)
+                    under = m_roads->onAvenue({glm::mix(lot.x0, lot.x1, float(i) / float(nu)), glm::mix(lot.z0, lot.z1, float(j) / float(nv))}, 2.5f);
+            if (!under)
+                kept.push_back(lot);
+        }
+        b.lots.swap(kept);
+    }
     // A neighbour state's town thins out at its edge into loose houses on their own yards, not a
     // hard line of full blocks: the thinner the block, the more of its houses are left unbuilt.
     if (neighbourState() && houses && !site) {

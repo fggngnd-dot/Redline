@@ -329,12 +329,17 @@ public:
     states::State state() const { return m_s.state; }
     // Kaskaw itself: Shy Town, its towns, roads, coast and everything placed on them.
     // Where a state's town settles (foundState): the nearest low, open, dry ground to `want`.
+    static constexpr float kCircusRadius = 170.0f; // Debtroit's Circus Park (the real Grand Circus: ~5 acres)
     static constexpr float kCityRoom = 2200.0f; // the land kept round a state's big city for it to grow on
     // `taken`: towns already settled (centre, radius), kept well apart from.
     static glm::vec2 settleTown(const states::StateGround& ground, const Island& shape, glm::vec2 want, float radius,
                                 const std::vector<std::pair<glm::vec2, float>>& taken);
     bool kaskaw() const { return !m_springfield && m_s.state == states::State::Kaskaw; }
     // A state beside Kaskaw (Misery, Mittengan): its own ground, nothing of Kaskaw's on it.
+    // Debtroit's waterfront at the foot of Main Line Avenue, its two squares up the avenue.
+    glm::vec2 cityFront() const { return m_cityFront; }
+    glm::vec2 foundersSquare() const { return m_cityFront + glm::vec2(0.0f, -420.0f); }
+    glm::vec2 circusPark() const { return m_cityFront + glm::vec2(0.0f, -1250.0f); }
     bool neighbourState() const { return !m_springfield && m_s.state != states::State::Kaskaw; }
     // The street on a grid line, by the block it runs along.
     std::string streetNameX(int lineZ, int bx) const;
@@ -386,7 +391,6 @@ private:
     bool stLoseBlock(const Settlement& city, glm::vec2 c, BlockInfo& b) const;
     bool debtroitBlock(const Settlement& city, glm::vec2 c, BlockInfo& b) const;
     float prairie(glm::vec2 c) const; // Debtroit: the share of a house block's lots gone back to grass
-    glm::vec2 m_cityFront{0.0f};      // Debtroit: where Main Line Avenue meets the water
     struct Strip {
         RoadKind kind = RoadKind::None;
         bool el = false;
@@ -431,6 +435,7 @@ private:
     glm::vec2 m_origin{0.0f};
     std::unique_ptr<springfield::Map> m_springfield;
     std::unique_ptr<Island> m_island;
+    glm::vec2 m_cityFront{0.0f}; // Debtroit: where Main Line Avenue meets the water
     std::vector<County> m_counties;
     // Neighbour states: each county's land, grown out from its towns over the ground so the
     // borders fall along rivers and ridges (cells of m_countyCell metres, m_countyN per side).

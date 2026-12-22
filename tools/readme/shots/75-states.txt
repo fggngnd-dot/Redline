@@ -12,3 +12,4 @@ st-lose-arch | St. Lose from its bluffs at dusk: the brick downtown, The River A
 st-lose-street | A downtown St. Lose street of brick and terracotta | --state misery --nopeople --hour 18 --month 9 --camera 7183 2 -140 0 14 | at=30
 st-lose-across-the-river | St. Lose from across the Big Muddy: The River Arch framing the Old Courthouse's dome, riverboats at the wharf | --state misery --nopeople --hour 18 --month 9 --camera 7040 30 -900 182 2 | at=30
 debtroit-from-the-water | Debtroit from the water: its 1920s downtown on Mittengan's south shore, the city's grid running inland over the flat old lake bed | --state mittengan --nopeople --hour 16 --month 9 --camera 4900 180 8700 335 -10 --warmup 20 | at=40
+debtroit-half-wheel | Debtroit's half-wheel: avenues fanning out from Circus Park across the street grid | --state mittengan --nopeople --hour 14 --month 9 --clouds 0 --camera 4609 330 7150 0 -42 --warmup 20 | at=40
