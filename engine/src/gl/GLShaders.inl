@@ -2858,9 +2858,11 @@ void main()
         color = mix(color * 0.35, refl, clamp((Fp * 1.2 + 0.2) * uReflect, 0.0, 1.0));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (vMaterial == MAT_CARGLASS) {
-            // Tinted car glass: the cabin shows through, darkened.
-            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.22, clamp((Fp * 1.2 + 0.12) * uReflect, 0.0, 1.0)) + color * 0.2;
-            paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
+            // Tinted car glass: lets about 60% of the light through face-on, as real side glass
+            // does (front sides ~70%, a windscreen ~75%), so the cabin, or the street behind an
+            // open door, shows through it darkened; it turns to a mirror toward grazing angles.
+            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.5, clamp((Fp * 1.2 + 0.12) * uReflect, 0.0, 1.0)) + color * 0.2;
+            paneAlpha = clamp(0.36 + 0.62 * Fp, 0.0, 0.98);
         }
     }
 
