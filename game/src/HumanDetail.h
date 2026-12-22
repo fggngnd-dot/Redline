@@ -105,6 +105,7 @@ struct CharacterPack {
     std::vector<HairCardVertex> hair;        // the groom (scalp and brows), if built
     std::vector<std::array<uint32_t, 3>> hairTriangles;
     bool hairShell = false;
+    float age = 25.0f; // years ("age" in the .char; skin detail scales fold depth by it)
     std::optional<glm::vec3> hairColour; // the groom's own colour ("haircolour" in the .char), when it has one       // the hair is one mesh (imported, e.g. from MakeHuman), not cards in root pairs
     int hairLayer = -1;                      // its strand atlas
     const Garment* garment(const std::string& n) const

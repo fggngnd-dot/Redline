@@ -38,7 +38,10 @@ namespace {
 
 constexpr DXGI_FORMAT kBackBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT kHdrFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
-constexpr DXGI_FORMAT kSurfaceFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+// Normal + distance from the camera. 32-bit: in half floats the distance moves in
+// 1-2 mm steps at arm's length, and ambient occlusion and contact shadows drew those
+// steps as contour rings across a close-up face.
+constexpr DXGI_FORMAT kSurfaceFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
 constexpr DXGI_FORMAT kBloomFormat = DXGI_FORMAT_R11G11B10_FLOAT;
 constexpr DXGI_FORMAT kAmbientFormat = DXGI_FORMAT_R11G11B10_FLOAT;
 constexpr DXGI_FORMAT kAoFormat = DXGI_FORMAT_R8_UNORM;

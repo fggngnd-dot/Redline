@@ -133,6 +133,33 @@ a dark limbal ring, a white that goes pink toward the corners, the lids'
 shadow, and a wet cornea that mirrors the sky. Both renderers match
 (GLShaders.inl, D3D12Shaders.inl).
 
+## Skin detail: wrinkles, blood flow, thin skin (made at start-up)
+
+Nothing to rebuild: `game/src/SkinDetail.*` makes a detail layer for every
+skin layer of every pack when the game starts (a few seconds), and registers it
+as the next texture layer. It follows Jimenez et al., "Practical and Realistic
+Facial Wrinkles Animation" (2011) and "A Practical Appearance Model for Dynamic
+Facial Color" (2010):
+
+- **Wrinkles** (detail normal map + fold depth in its ARM red): for each of the
+  34 expression units the loader measures how it squeezes each skin triangle
+  (the deformation's principal directions). Where a unit squeezes hard against
+  its own strongest squeeze, fold lines are traced across the squeeze direction
+  at that region's spacing (brows 5-9 mm, eyes 2.6 mm, lips 1.8 mm, cheeks
+  11 mm), like sculpting strokes.
+- **Per frame** (`applySkinDetail`): each vertex's strain = the units' weights
+  x their squeeze; folds show where skin is squeezed, stretched skin goes
+  smoother and paler, squeezed and flushed skin redder (anger, effort, pain).
+- **Blood** (colour red): redder-than-average paint (lips, cheeks, ears).
+- **Thin skin** (colour green): a ray cast through the head; the shader lets
+  light through (six-Gaussian skin profile, Jimenez 2010) at ears and nostrils.
+- **Cavity** (colour blue): pits in the AO bake; both specular lobes drop in
+  them, with Lagarde's specular occlusion.
+
+The strain and flush ride in the vertex (`Mesh.h` `skindetail::`, in the
+material's negative fraction; the GPU vertex's colour.w). `--no-skin-detail`
+turns it off; `REDLINE_SKIN_DETAIL_DUMP=folder` writes the baked maps out.
+
 ## Hair groom (hair cards and brows)
 
     python3 tools/characters/build_groom.py --spec tools/characters/teo.json \

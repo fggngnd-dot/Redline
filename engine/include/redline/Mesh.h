@@ -86,20 +86,91 @@ inline float furLengthOf(float layer) { return layer < -1.0f ? (-layer - 1.0f) *
 // number is still the Material (everything reads it rounded). Surfaces without
 // it (a whole number, all the world) take the weather's wetness instead.
 // packVertices moves it into the GPU vertex's spare normal.w for the shaders.
-inline float withOwnWetness(float material, float wet)
+//
+// Skin detail (hair/skin thread HF1): skin on a character pack's layers also
+// carries how its face is moving, for expression wrinkles and blood flow. Then
+// the fraction is NEGATIVE and packs three numbers: own wetness (none, or 0..1
+// in 62 steps), strain (-1 stretched .. 0 at rest .. +1 bunched up, 63 steps)
+// and flush (0..1, 16 steps: blood in the face from effort or anger). The
+// shaders read the skin's detail layer (the next texture layer) for these
+// vertices: packVertices puts strain and flush in the GPU vertex's colour.w.
+namespace skindetail {
+constexpr int kWetSteps = 64, kStrainSteps = 64, kFlushSteps = 16;
+constexpr float kSpan = 0.47f, kBase = 0.01f;
+constexpr int kCount = kWetSteps * kStrainSteps * kFlushSteps;
+inline float clamp01(float x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); }
+inline int roundi(float x) { return int(x + (x < 0.0f ? -0.5f : 0.5f)); }
+struct Fields {
+    float wet = -1.0f;  // -1: none (takes the weather's)
+    float strain = 0.0f;
+    float flush = 0.0f;
+};
+inline float encode(float material, const Fields& f)
 {
     const float m = float(int(material + 0.5f));
+    const int wq = f.wet < 0.0f ? 0 : 1 + roundi(clamp01(f.wet) * 62.0f);
+    const float s = f.strain < -1.0f ? -1.0f : (f.strain > 1.0f ? 1.0f : f.strain);
+    const int sq = roundi(s * 31.0f) + 31;
+    const int fq = roundi(clamp01(f.flush) * 15.0f);
+    const int idx = (wq * kStrainSteps + sq) * kFlushSteps + fq;
+    return m - (kBase + kSpan * float(idx) / float(kCount - 1));
+}
+inline bool has(float material) { return material - float(int(material + 0.5f)) < -0.005f; }
+inline Fields decode(float material)
+{
+    Fields f;
+    const float frac = -(material - float(int(material + 0.5f)));
+    int idx = roundi((frac - kBase) / kSpan * float(kCount - 1));
+    idx = idx < 0 ? 0 : (idx >= kCount ? kCount - 1 : idx);
+    const int fq = idx % kFlushSteps, sq = (idx / kFlushSteps) % kStrainSteps, wq = idx / (kFlushSteps * kStrainSteps);
+    f.wet = wq == 0 ? -1.0f : float(wq - 1) / 62.0f;
+    f.strain = float(sq - 31) / 31.0f;
+    f.strain = f.strain > 1.0f ? 1.0f : f.strain;
+    f.flush = float(fq) / 15.0f;
+    return f;
+}
+} // namespace skindetail
+
+inline float withOwnWetness(float material, float wet)
+{
     wet = wet < 0.0f ? 0.0f : (wet > 1.0f ? 1.0f : wet);
+    if (skindetail::has(material)) {
+        skindetail::Fields f = skindetail::decode(material);
+        f.wet = wet;
+        return skindetail::encode(material, f);
+    }
+    const float m = float(int(material + 0.5f));
     return m + 0.01f + 0.47f * wet;
 }
 // -1 = none (takes the weather's), else 0..1.
 inline float ownWetness(float material)
 {
+    if (skindetail::has(material))
+        return skindetail::decode(material).wet;
     const float f = material - float(int(material + 0.5f));
     if (f < 0.005f)
         return -1.0f;
     const float w = (f - 0.01f) / 0.47f;
     return w < 0.0f ? 0.0f : (w > 1.0f ? 1.0f : w);
+}
+// Marks skin as reading its detail layer, keeping any own wetness; strain -1..1, flush 0..1.
+inline float withSkinDetail(float material, float strain, float flush)
+{
+    skindetail::Fields f;
+    f.wet = ownWetness(material);
+    f.strain = strain;
+    f.flush = flush;
+    return skindetail::encode(material, f);
+}
+// The GPU vertex's colour.w: 1 = no skin detail, else 2 + (strain step x 16 + flush step) / 512.
+inline float skinDetailColourW(float material)
+{
+    if (!skindetail::has(material))
+        return 1.0f;
+    const skindetail::Fields f = skindetail::decode(material);
+    const int sq = skindetail::roundi(f.strain * 31.0f) + 31;
+    const int fq = skindetail::roundi(f.flush * 15.0f);
+    return 2.0f + float(sq * 16 + fq) / 512.0f;
 }
 
 // One corner of a triangle. 52 bytes.

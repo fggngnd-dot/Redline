@@ -128,6 +128,7 @@
 #include "trees/Undergrowth.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
+#include "SkinDetail.h"
 #include "CharacterGrime.h"
 #include "Tattoos.h"
 #include "HairSim.h"
@@ -406,6 +407,7 @@ bool writeRadioDemo(const std::string& path)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
 //   --player-cam N D A H [L]   from frame N, frame Teo: camera D m away, A degrees round from his front, H m up,
 //                              looking at L m up (default 1.62: his face; screenshots of the character)
+//   --hair-strands N           real hairs grown through the player's groom (default 40000; 0 = the groom alone)
 //   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
@@ -832,6 +834,8 @@ struct Options {
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
+    int hairStrands = 40000;    // --hair-strands N: Teo's real hairs grown through his groom (0 = the groom alone)
+    bool skinDetail = true;     // --no-skin-detail: no expression wrinkles, blood flow or light through skin (before/after shots)
     std::string outfit;         // --outfit a,b,c | none: what Teo wears (his pack's garments)
     std::string grimeLook;      // --grime-look wet|rain|sweat|dirt|mud|blood|beaten|all: show him soaked, sweaty, dirty, bloodied
     std::vector<std::pair<int, int>> tattoos; // --tattoo DESIGN SPOT (repeatable): ink on him (body::tattooDesigns, body::BodySpot)
@@ -1518,6 +1522,10 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--city-crew") && i + 2 < argc) {
             o.cityCrew = int(std::strtol(argv[++i], nullptr, 10));
             o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--hair-strands") && i + 1 < argc) {
+            o.hairStrands = std::max(0, int(std::strtol(argv[++i], nullptr, 10)));
+        } else if (!std::strcmp(argv[i], "--no-skin-detail")) {
+            o.skinDetail = false;
         } else if (!std::strcmp(argv[i], "--face") && i + 1 < argc) {
             o.faceMood = argv[++i];
         } else if (!std::strcmp(argv[i], "--outfit") && i + 1 < argc) {
@@ -2049,6 +2057,7 @@ int run(int argc, char** argv)
     const auto rainDrops = std::make_unique<redline::Mesh>(sandbox::rainMesh(9000));
     const auto wavePatch = std::make_unique<redline::Mesh>(sandbox::buildWavePatch());
     renderer.grime = opt.grimeStrength;
+    sandbox::setSkinDetailEnabled(opt.skinDetail);
     sandbox::registerHumanTextures(textureLibrary); // skin, eyes and hair, baked for the people
     sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
@@ -2295,6 +2304,7 @@ int run(int argc, char** argv)
     sandbox::ClothState playerCloth;
     sandbox::FaceRig playerFaceRig; // his face's blendshapes (FaceSim.h)
     sandbox::FaceState playerFace;
+    float playerFlush = 0.0f; // blood in his face (effort, anger, pain): SkinDetail.h
     redline::anim::HandGrips playerGrips;
     sandbox::ui::EmoteWheel emoteWheel;
     // In a vehicle: hold U (D-pad left) for the vehicle menu; the direct keys (signals, lights, duck...).
@@ -2424,11 +2434,33 @@ int run(int argc, char** argv)
         }
         sim.setPlayerLook(look);
     }
+    // Strand hair (HairStrands.h): too many vertices to bend on the CPU, so GPU skinning only.
+    redline::SkinnedMeshData playerStrandSkin;
+    std::unique_ptr<redline::Mesh> playerStrandMesh, playerStrandNoShadow;
+    {
+        sandbox::CharacterLook look = sim.playerLook();
+        look.strands = opt.gpuSkinning ? opt.hairStrands : 0;
+        sim.setPlayerLook(look);
+    }
     {
         std::string error;
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
-                                   &playerClothRig, &playerFaceRig)) {
+                                   &playerClothRig, &playerFaceRig, &playerStrandSkin)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
+            if (!playerStrandSkin.bindPose.indices.empty()) {
+                playerStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(playerStrandSkin));
+                // The strands are camera-facing ribbons: in a shadow map they'd be lines
+                // of no width. A one-point stand-in keeps them out of the shadow passes.
+                redline::SkinnedMeshData none;
+                none.inverseBind = playerStrandSkin.inverseBind;
+                for (int k = 0; k < 3; ++k) {
+                    none.bindPose.vertices.push_back(playerStrandSkin.bindPose.vertices.front());
+                    none.weights.push_back(playerStrandSkin.weights.front());
+                    none.bindPose.indices.push_back(uint32_t(k));
+                }
+                none.bindPose.bounds.include(none.bindPose.vertices.front().position);
+                playerStrandNoShadow = std::make_unique<redline::Mesh>(redline::skinnedMeshData(none));
+            }
             playerGrime.bind(humanSkin);
             char msg[128];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
@@ -7264,10 +7296,12 @@ int run(int argc, char** argv)
                     face.fear = m == "fear" ? 1.0f : 0.0f;
                     face.effort = m == "effort" ? 1.0f : face.effort;
                     face.talk = m == "talk" ? 1.0f : 0.0f;
+                    face.smile = m == "smile" ? 1.0f : face.smile;
                     face.out = m == "out" || face.out;
                     face.noBlink = true;
                 }
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
+                playerFlush = std::clamp(0.8f * playerFace.puff + 0.5f * face.anger + 0.35f * playerFace.pain, 0.0f, 1.0f);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
             }
             // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
@@ -7319,8 +7353,20 @@ int run(int argc, char** argv)
                 }
                 playerGrime.paint(skinnedVertices);
             }
+            // Wrinkles and blood flow where his face moves (SkinDetail.h), after the grime set its wetness.
+            if (playerFaceRig.valid())
+                sandbox::applySkinDetail(playerFaceRig, playerFace, playerFlush, skinnedVertices);
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            if (playerStrandMesh) {
+                // His strand hair: bent on the GPU by the same head and hair-guide bones.
+                redline::MeshInstance strandsInst{playerStrandMesh.get(), glm::mat3(1.0f), anchor};
+                strandsInst.bones = redline::appendBonePalette(playerStrandSkin, boneMatrices, renderer.bonePalette);
+                strandsInst.bounds = redline::poseBounds(boneMatrices, anchor, 0.6f);
+                strandsInst.shadowMesh = playerStrandNoShadow.get();
+                strandsInst.shadowMeshEverywhere = true;
+                instances.push_back(strandsInst);
+            }
             {
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
                 if (!sameTattoos(worn, playerTattoos.worn)) {

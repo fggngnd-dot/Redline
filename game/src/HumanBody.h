@@ -58,8 +58,12 @@ struct FaceRig {
     struct Unit {
         std::string name;
         std::vector<std::pair<uint32_t, glm::vec3>> offsets;
+        // How much it bunches (+) or stretches (-) the skin round each vertex at
+        // full weight (SkinDetail.h: drives wrinkles and blood flow).
+        std::vector<std::pair<uint32_t, float>> strain;
     };
     std::vector<Unit> units;
+    std::vector<uint32_t> detailVertices; // skin vertices that read a detail layer (SkinDetail.h)
     int find(const char* name) const
     {
         for (size_t i = 0; i < units.size(); ++i)
@@ -72,7 +76,8 @@ struct FaceRig {
 
 bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out,
                    std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr,
-                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr);
+                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr,
+                   redline::SkinnedMeshData* strands = nullptr); // strand hair (look.strands), GPU skinned
 
 // Adds `extra` (same skeleton) to `body`.
 void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshData& extra);

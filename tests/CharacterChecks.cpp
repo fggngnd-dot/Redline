@@ -10,7 +10,10 @@
 #include "FaceSim.h"
 #include "HairSim.h"
 #include "HumanBody.h"
+#include "HairStrands.h"
 #include "HumanDetail.h"
+#include "SkinDetail.h"
+#include <glm/gtc/packing.hpp>
 #include "Tattoos.h"
 #include "CharacterGrime.h"
 #include <glm/gtc/matrix_inverse.hpp>
@@ -674,6 +677,71 @@ int main()
         }
     }
 
+    // ---- HF1: wrinkle maps, blood flow, thin skin ------------------------------
+    {
+        std::printf("-- skin detail (wrinkles, blood flow, thin skin)\n");
+        // Strain, flush and own wetness all ride in the material's (negative) fraction.
+        int bad = 0;
+        for (float mat : {float(redline::Material::Skin), float(redline::Material::Plain), 29.0f})
+            for (float wet : {-1.0f, 0.0f, 0.35f, 1.0f})
+                for (float strain : {-1.0f, -0.4f, 0.0f, 0.5f, 1.0f})
+                    for (float flush : {0.0f, 0.6f, 1.0f}) {
+                        float m = redline::withSkinDetail(mat, strain, flush);
+                        if (wet >= 0.0f)
+                            m = redline::withOwnWetness(m, wet);
+                        const redline::skindetail::Fields f = redline::skindetail::decode(m);
+                        bad += int(m + 0.5f) != int(mat) || !redline::skindetail::has(m) ||
+                               std::abs(f.strain - strain) > 0.02f || std::abs(f.flush - flush) > 0.04f ||
+                               (wet < 0.0f ? redline::ownWetness(m) >= 0.0f : std::abs(redline::ownWetness(m) - wet) > 0.01f);
+                    }
+        check(bad == 0, "skin detail packs strain, flush and own wetness into the material (misses)", bad);
+        // The GPU vertex's colour.w, decoded the way both vertex shaders do it.
+        redline::Vertex sv;
+        sv.material = redline::withSkinDetail(float(redline::Material::Skin), -0.5f, 0.4f);
+        redline::GpuVertex g;
+        redline::packVertices(&sv, 1, &g);
+        const float w = glm::unpackHalf1x16(g.color[3]);
+        const float q = std::round((w - 2.0f) * 512.0f);
+        const float shaderStrain = (std::floor(q / 16.0f) - 31.0f) / 31.0f, shaderFlush = std::fmod(q, 16.0f) / 15.0f;
+        redline::Vertex plain;
+        plain.material = float(redline::Material::Skin);
+        redline::packVertices(&plain, 1, &g);
+        check(std::abs(shaderStrain + 0.5f) < 0.02f && std::abs(shaderFlush - 0.4f) < 0.04f && glm::unpackHalf1x16(g.color[3]) == 1.0f,
+              "the shaders read the same strain and flush back (and plain skin reads none)", shaderStrain);
+
+        // Every skin layer of the pack got its detail twin, baked at start-up.
+        check(hasSkinDetail(teo->faceLayer) && hasSkinDetail(teo->bodyLayer), "Teo's face and body have a detail layer",
+              hasSkinDetail(teo->faceLayer) ? 1.0 : 0.0);
+        redline::SkinnedMeshData body;
+        FaceRig face;
+        std::string err;
+        loadHumanBody(rig, packLook, body, &err, nullptr, nullptr, nullptr, &face);
+        check(face.detailVertices.size() > 3000, "his skin reads the detail layer (vertices)", double(face.detailVertices.size()));
+        // Frowning squeezes the skin between the brows; raising them squeezes the forehead.
+        auto squeezed = [&](const char* unit) {
+            const int u = face.find(unit);
+            int n = 0;
+            if (u >= 0)
+                for (const auto& [v, st] : face.units[size_t(u)].strain)
+                    n += st > 0.45f;
+            return n;
+        };
+        check(squeezed("eyebrows-left-down") > 10, "a frown creases the brow (vertices)", squeezed("eyebrows-left-down"));
+        check(squeezed("eyebrows-left-up") > 10, "raised brows crease the forehead (vertices)", squeezed("eyebrows-left-up"));
+        check(squeezed("mouth-corner-puller") > 10, "a smile folds the cheek (vertices)", squeezed("mouth-corner-puller"));
+        // Expressions only touch the strain: the material stays skin.
+        FaceState held;
+        held.weight.assign(face.units.size(), 0.0f);
+        held.weight[size_t(std::max(face.find("eyebrows-left-down"), 0))] = 1.0f;
+        std::vector<redline::Vertex> skinned = body.bindPose.vertices;
+        applySkinDetail(face, held, 0.5f, skinned);
+        int creased = 0, notSkin = 0;
+        for (uint32_t v : face.detailVertices) {
+            creased += redline::skindetail::decode(skinned[v].material).strain > 0.3f;
+            notSkin += int(skinned[v].material + 0.5f) != int(redline::Material::Skin);
+        }
+        check(creased > 10 && notSkin == 0, "a held frown reaches the vertices, which stay skin (creased)", creased);
+    }
     // The street wardrobe (people rebuild P1): garments for Shy Town's people, no skin of its own.
     std::printf("-- Street wardrobe\n");
     {
@@ -701,6 +769,53 @@ int main()
             redline::SkinnedMeshData plain;
             check(loadHumanBody(rig, look, plain, &err), "a wardrobe-only pack named as the body falls back safely", 1.0);
         }
+    }
+
+    // ---- HF6: strand hair ---------------------------------------------------
+    std::printf("-- strand hair\n");
+    {
+        CharacterLook look;
+        look.pack = "heroine";
+        look.groom = true;
+        if (const CharacterPack* her = characterPack("heroine"); her && her->hairColour)
+            look.hair = *her->hairColour;
+        look.strands = 20000;
+        redline::SkinnedMeshData body, strands;
+        std::string err;
+        const bool ok = loadHumanBody(rig, look, body, &err, nullptr, nullptr, nullptr, nullptr, &strands);
+        check(ok, "the Heroine loads with strand hair", ok ? 1.0 : 0.0);
+        if (ok) {
+            const size_t verts = strands.bindPose.vertices.size();
+            check(verts > 200000, "thousands of strands are grown through her groom (vertices)", double(verts));
+            check(strands.weights.size() == verts && strands.inverseBind.size() == body.inverseBind.size(),
+                  "they share her skeleton and hair guides (GPU skinned)", double(strands.inverseBind.size()));
+            // Each strand: a ribbon, two vertices a point, uv.x the side (x its width), uv.y root (0) to tip (1).
+            int badSide = 0, badLayer = 0, roots = 0, tips = 0;
+            for (const redline::Vertex& v : strands.bindPose.vertices) {
+                badSide += std::abs(std::abs(v.uv.x) - 1.0f) > 1e-4f;
+                badLayer += v.layer != kStrandLayer || int(v.material + 0.5f) != int(redline::Material::Strands);
+                roots += v.uv.y == 0.0f;
+                tips += v.uv.y == 1.0f;
+            }
+            check(badSide == 0 && badLayer == 0, "every vertex is a strand ribbon's (misses)", badSide + badLayer);
+            check(roots == tips && roots > 20000, "each strand runs root to tip (roots)", roots);
+            // The strands stay on her head: within her hair's reach of the crown.
+            const redline::Bounds& b = strands.bindPose.bounds;
+            const float span = b.max.y - b.min.y;
+            check(span > 2.0f && span < 6.0f, "the strands hang a bob's length (dm)", span);
+            // Lashes and brows grow as hairs in her body mesh (they blink with the lids).
+            int faceHairs = 0;
+            for (const redline::Vertex& v : body.bindPose.vertices)
+                faceHairs += v.layer == kStrandLayer;
+            check(faceHairs > 3000, "her lashes and brows are strands too (vertices)", faceHairs);
+        } else {
+            std::printf("%s\n", err.c_str());
+        }
+        // A look without strands keeps its groom alone (people on the street).
+        look.strands = 0;
+        redline::SkinnedMeshData plain, none;
+        loadHumanBody(rig, look, plain, &err, nullptr, nullptr, nullptr, nullptr, &none);
+        check(none.bindPose.vertices.empty(), "no strands unless asked for (vertices)", double(none.bindPose.vertices.size()));
     }
 
     return g_failed ? 1 : 0;

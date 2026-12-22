@@ -1,5 +1,7 @@
 #include "HumanBody.h"
+#include "SkinDetail.h"
 #include "HumanDetail.h"
+#include "HairStrands.h"
 #include "Random.h"
 #include "Surfaces.h"
 
@@ -20,6 +22,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <redline/Log.h>
 #include <redline/Textures.h>
 #include <redline/anim/Skeleton.h>
 
@@ -179,8 +182,11 @@ glm::quat rotationBetween(glm::vec3 from, glm::vec3 to)
 } // namespace
 
 bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out, std::string* error,
-                   redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig, FaceRig* faceRig)
+                   redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig, FaceRig* faceRig,
+                   redline::SkinnedMeshData* strands)
 {
+    if (strands)
+        *strands = {};
     if (clothRig)
         *clothRig = {};
     if (faceRig)
@@ -861,6 +867,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         }
     }
 
+    // Strand hair on: the lash strips are grown into real lashes (below) instead of drawn.
+    std::vector<uint32_t> lashTris, browTris;
     for (size_t fi = 0; fi < faces.size(); ++fi) {
         const Face& f = faces[fi];
         const Cloth cloth = faceCloth[fi];
@@ -873,7 +881,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         for (int k = 0; k < f.count; ++k)
             ids[k] = vertexFor(f.c[size_t(k)], cloth, headTile[fi], faceUV ? faceUV + k : nullptr);
         for (int k = 1; k + 1 < f.count; ++k)
-            out.bindPose.indices.insert(out.bindPose.indices.end(), {ids[0], ids[k], ids[k + 1]});
+            (cloth == Cloth::Lash && look.strands > 0 ? lashTris : out.bindPose.indices)
+                .insert((cloth == Cloth::Lash && look.strands > 0 ? lashTris : out.bindPose.indices).end(), {ids[0], ids[k], ids[k + 1]});
         if (f.group == Body)
             for (int k = 0; k < f.count; ++k) {
                 const Corner& ca = f.c[size_t(k)];
@@ -970,12 +979,22 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     // skin it grows from and moving with the face's expressions.
     if (pack && look.groom && !pack->hair.empty()) {
         std::vector<uint32_t> browId(pack->hair.size(), UINT32_MAX);
+        // Each card is moved so its root sits on the skin vertex it rides on, just
+        // off the skin: the cards are built on the base face, and on a pack whose
+        // face differs (the Heroine's) they ended up inside the head, at eye level.
+        glm::vec3 shift(0.0f);
         for (size_t i = 0; i < pack->hair.size(); ++i) {
             const HairCardVertex& h = pack->hair[i];
             if (h.kind != 4 || h.anchor < 0 || size_t(h.anchor) >= pos.size())
                 continue;
+            if (i % 2 == 0 && h.uv.y <= 0.0f && i + 1 < pack->hair.size()) {
+                const glm::vec3 root = (h.position + pack->hair[i + 1].position) * 0.5f;
+                const glm::vec3 n = normals[size_t(h.anchor)];
+                const float nl = glm::length(n);
+                shift = pos[size_t(h.anchor)] + (nl > 0.0f ? n / nl : glm::vec3(0.0f)) * (0.0004f / scale) - root;
+            }
             redline::Vertex v;
-            v.position = h.position;
+            v.position = h.position + shift;
             v.normal = h.normal;
             v.color = glm::min(look.hair * 1.3f, glm::vec3(1.0f));
             v.material = float(redline::Material::Strands);
@@ -1001,7 +1020,115 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         }
         for (const auto& t : pack->hairTriangles)
             if (browId[t[0]] != UINT32_MAX && browId[t[1]] != UINT32_MAX && browId[t[2]] != UINT32_MAX)
-                out.bindPose.indices.insert(out.bindPose.indices.end(), {browId[t[0]], browId[t[1]], browId[t[2]]});
+                (look.strands > 0 ? browTris : out.bindPose.indices)
+                    .insert((look.strands > 0 ? browTris : out.bindPose.indices).end(), {browId[t[0]], browId[t[1]], browId[t[2]]});
+    }
+
+    // Strand hair on the face (HF6): lashes and brows as real hairs grown over
+    // the lash strips and brow cards, each skinned (and moved by the face's
+    // expressions, blinks included) like the strip or card vertex it grows from.
+    // If nothing grows, the strips and cards are drawn as before.
+    auto growFaceHairs = [&](const std::vector<uint32_t>& tris, const std::function<glm::vec2(uint32_t)>& uvOf,
+                             const StrandOptions& options, const char* what) {
+        if (tris.empty())
+            return;
+        redline::MeshData src;
+        std::unordered_map<uint32_t, uint32_t> local;
+        std::vector<uint32_t> back;
+        for (uint32_t id : tris) {
+            auto [it, fresh] = local.emplace(id, uint32_t(src.vertices.size()));
+            if (fresh) {
+                redline::Vertex v = out.bindPose.vertices[id];
+                v.position = (v.position - glm::vec3(0.0f, minY, 0.0f)) * scale;
+                v.uv = uvOf(id);
+                src.vertices.push_back(v);
+                src.bounds.include(v.position);
+                back.push_back(id);
+            }
+            src.indices.push_back(it->second);
+        }
+        Scalp none; // roots on the strips themselves; "out" is away from the middle of the head
+        const glm::vec3 eyesMid = ((eyeCentre[0] + eyeCentre[1]) * 0.5f - glm::vec3(0.0f, minY, 0.0f)) * scale;
+        none.headCentre = eyesMid - glm::vec3(0.0f, 0.0f, 0.08f);
+        none.headRadii = glm::vec3(0.08f, 0.1f, 0.1f);
+        StrandStats st;
+        const redline::MeshData hairs = growStrands(src, none, options, &st);
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "Strand %s: %d hairs, %.1f mm long on average (strips %.3f..%.3f m up, hairs %.3f..%.3f)", what,
+                      st.strands, st.meanLength * 1000.0f, src.bounds.min.y, src.bounds.max.y, hairs.bounds.min.y, hairs.bounds.max.y);
+        redline::log::info(msg);
+        if (hairs.indices.empty()) {
+            out.bindPose.indices.insert(out.bindPose.indices.end(), tris.begin(), tris.end());
+            return;
+        }
+        // Which base vertex each strip/card vertex copies (its expression offsets).
+        std::unordered_map<uint32_t, size_t> baseOf;
+        if (faceRig)
+            for (size_t k = 0; k < outputsOf.size(); ++k)
+                for (uint32_t id : outputsOf[k])
+                    if (local.count(id))
+                        baseOf.emplace(id, k);
+        const uint32_t base = uint32_t(out.bindPose.vertices.size());
+        for (redline::Vertex v : hairs.vertices) {
+            // The nearest strip/card vertex: its bones, and its share of the face's expressions.
+            size_t best = 0;
+            float bestD = 1e9f;
+            for (size_t k = 0; k < src.vertices.size(); ++k) {
+                const float d = glm::dot(src.vertices[k].position - v.position, src.vertices[k].position - v.position);
+                if (d < bestD) {
+                    bestD = d;
+                    best = k;
+                }
+            }
+            const uint32_t from = back[best];
+            v.position = v.position / scale + glm::vec3(0.0f, minY, 0.0f);
+            const uint32_t id = uint32_t(out.bindPose.vertices.size());
+            if (const auto b = baseOf.find(from); b != baseOf.end())
+                outputsOf[b->second].push_back(id);
+            out.bindPose.vertices.push_back(v);
+            out.bindPose.bounds.include(v.position);
+            out.weights.push_back(out.weights[from]);
+        }
+        for (uint32_t i : hairs.indices)
+            out.bindPose.indices.push_back(base + i);
+    };
+    if (!lashTris.empty()) {
+        // Lashes: root at the lid's edge (just off the eyeball), tip ~1 cm out,
+        // curling with the strip; a hundred-odd a lid, the upper ones longer.
+        StrandOptions lo;
+        lo.strands = 520;
+        lo.perGuide = 3;
+        lo.points = 6;
+        lo.clump = 0.25f;
+        lo.depth = 0.0004f;
+        lo.frizz = 0.0002f;
+        lo.maxLength = 0.011f;
+        lo.width = 0.45f; // ~0.1 mm: a lash is finer than a scalp hair
+        lo.colour = glm::vec3(0.035f, 0.03f, 0.028f);
+        lo.seed = 91;
+        growFaceHairs(lashTris, [&](uint32_t id) {
+            const glm::vec3 p = out.bindPose.vertices[id].position;
+            const int e = glm::length(p - eyeCentre[0]) < glm::length(p - eyeCentre[1]) ? 0 : 1;
+            const glm::vec3 d = p - eyeCentre[e];
+            const float t = std::clamp((glm::length(d) * scale - eyeRadius[e] * scale - 0.001f) / 0.009f, 0.0f, 1.0f);
+            // Lower lid: short lashes (they end where t runs out sooner).
+            return glm::vec2(std::atan2(d.y, d.x) * 3.0f, d.y < 0.0f ? std::min(t * 1.9f, 1.0f) : t); // around the eye, root .. tip
+        }, lo, "lashes");
+    }
+    if (!browTris.empty()) {
+        // Brows: short hairs lying along the brow, a few hundred a side.
+        StrandOptions bo;
+        bo.strands = 1400;
+        bo.perGuide = 10;
+        bo.points = 5;
+        bo.clump = 0.2f;
+        bo.depth = 0.0006f;
+        bo.frizz = 0.0004f;
+        bo.maxLength = 0.014f;
+        bo.width = 0.8f;
+        bo.colour = glm::min(look.hair * 1.3f, glm::vec3(1.0f));
+        bo.seed = 57;
+        growFaceHairs(browTris, [&](uint32_t id) { return out.bindPose.vertices[id].uv; }, bo, "brows");
     }
 
     if (faceRig && pack)
@@ -1143,7 +1270,35 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                     m.indices.insert(m.indices.end(), {remap[t[0]], remap[t[1]], remap[t[2]]});
             return m;
         };
-        const redline::MeshData hairFull = groomed ? packHair(1.0f) : growHair(scalp, look, 1.0f, seed);
+        redline::MeshData hairFull = groomed ? packHair(1.0f) : growHair(scalp, look, 1.0f, seed);
+        // Strand hair (HairStrands.h): real hairs grown through the groom; the
+        // groom itself stays under them, a little in and darker, as the hair's
+        // dense inside (no scalp shows through where strands thin out).
+        redline::MeshData strandHair;
+        if (strands && look.strands > 0 && !hairFull.indices.empty()) {
+            StrandOptions so;
+            so.strands = look.strands;
+            so.colour = glm::min(look.hair * 1.6f, glm::vec3(1.0f));
+            so.seed = uint32_t(seed ^ (seed >> 32)) | 1u;
+            StrandStats st;
+            strandHair = growStrands(hairFull, scalp, so, &st);
+            char msg[160];
+            std::snprintf(msg, sizeof msg, "Strand hair: %d strands from %d guides, %.0f mm long on average, %zu triangles",
+                          st.strands, st.guides, st.meanLength * 1000.0f, strandHair.indices.size() / 3);
+            redline::log::info(msg);
+            if (!strandHair.indices.empty())
+                for (redline::Vertex& v : hairFull.vertices) {
+                    const glm::vec3 in = v.position - hc;
+                    const float len = glm::length(in);
+                    // In 8 mm (under every strand; where it sat closer to the scalp than that it
+                    // goes under the skin, so a parting shows scalp, not the cap's straight edges),
+                    // and its ends tucked up inside the strands (no cut edge).
+                    const float t = std::clamp(v.uv.y, 0.0f, 1.0f);
+                    if (len > 1e-4f)
+                        v.position -= in / len * (0.008f + 0.012f * t * t);
+                    v.color *= 0.6f;
+                }
+        }
         // How long the strands are, and where each sector's tips hang.
         std::array<glm::vec3, kHairGuides> tipSum{};
         std::array<float, kHairGuides> tipW{};
@@ -1208,6 +1363,12 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 dst.bindPose.indices.push_back(base + i);
         };
         addHair(hairFull, out);
+        if (strands && !strandHair.indices.empty()) {
+            addHair(strandHair, *strands);
+            strands->inverseBind = out.inverseBind;
+            strands->firstDetailBone = out.firstDetailBone;
+            strands->detailRig = out.detailRig;
+        }
         if (lightHair) {
             lightHair->inverseBind = out.inverseBind;
             lightHair->firstDetailBone = out.firstDetailBone;
@@ -1227,6 +1388,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             hairRig->length = strandLen;
         }
     }
+    // Skin detail (SkinDetail.h): wrinkles, blood flow, thinness and cavity on a pack's skin.
+    prepareSkinDetail(faceRig, out);
     return true;
 }
 
