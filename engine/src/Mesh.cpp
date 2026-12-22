@@ -37,7 +37,7 @@ void packVertices(const Vertex* in, size_t count, GpuVertex* out)
         g.normal[3] = own < 0.0f ? int16_t(0) : int16_t(std::lround((0.002f + 0.998f * own) * 32767.0f));
         for (int k = 0; k < 3; ++k)
             g.color[k] = glm::packHalf1x16(v.color[k]);
-        g.color[3] = glm::packHalf1x16(1.0f);
+        g.color[3] = glm::packHalf1x16(skinDetailColourW(v.material)); // skin detail (HF1), else 1
         g.uv = v.uv;
         g.material = glm::packHalf1x16(float(int(v.material + 0.5f))); // the fraction went to normal.w
         g.layer = glm::packHalf1x16(v.layer);
