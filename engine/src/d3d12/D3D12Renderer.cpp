@@ -156,6 +156,7 @@ struct FrameConstants {
     glm::vec4 cloudEnv;     // the camera's weather as one texel (no map)
     glm::vec4 cloudGlow;       // the city's light on the cloud base at night
     glm::vec4 cloudShadowInfo; // cloud shadow map: corner, size (0 = none), plane height
+    glm::vec4 twilight;        // Environment::twilight: set-sun horizon direction, warm band strength
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -2608,6 +2609,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.sunColor = env.sunColor;
     fc.ambientIntensity = env.ambientIntensity;
     fc.skyZenith = env.skyZenith;
+    fc.twilight = env.twilight;
     fc.exposure = env.exposure * display.brightness;
     fc.skyHorizon = env.skyHorizon;
     fc.fogDensity = env.fogDensity;

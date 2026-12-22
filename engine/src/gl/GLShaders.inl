@@ -9,6 +9,7 @@ uniform vec3 uSunDir;      // toward the sun
 uniform vec3 uSunColor;
 uniform float uSunIntensity;
 uniform vec3 uSkyZenith;
+uniform vec4 uTwilight;   // xyz the horizon direction the sun set toward, w the warm band's strength (blue hour)
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundBounce;
 uniform float uExposure;
@@ -212,6 +213,17 @@ vec3 skyColor(vec3 dir)
     sky *= mix(vec3(1.0), shape, (1.0 - 0.8 * uCloudCover) * clamp(uSunIntensity, 0.0, 1.0));
     float s = max(dot(dir, sd), 0.0);
     sky += uSunColor * pow(s, 64.0) * 0.4 * min(uSunIntensity, 1.0); // the moon: a much smaller glow
+    // Twilight: a thin warm band low over where the sun set, and opposite it the pink
+    // Belt of Venus over the Earth's blue-grey shadow; the deep blue above is the zenith colour.
+    float dusky = uTwilight.w * (1.0 - 0.85 * uCloudCover); // hidden under an overcast
+    if (dusky > 0.0) {
+        vec2 hz = normalize(dir.xz + vec2(1e-5, 0.0));
+        float toward = dot(hz, uTwilight.xz);
+        float low = exp(-up * 14.0) * (1.0 - down);
+        sky += vec3(1.0, 0.40, 0.12) * low * pow(max(toward, 0.0), 3.0) * dusky * 0.7;
+        float belt = exp(-pow((up - 0.05) / 0.045, 2.0)) * pow(max(-toward, 0.0), 2.0);
+        sky += vec3(0.42, 0.26, 0.34) * belt * dusky * 0.06;
+    }
     return sky;
 }
 

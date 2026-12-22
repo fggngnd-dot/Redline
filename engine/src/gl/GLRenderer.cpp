@@ -46,6 +46,7 @@ void applyEnvironment(const Shader& s, const Environment& env)
     s.set("uSunColor", env.sunColor);
     s.set("uSunIntensity", env.sunIntensity);
     s.set("uSkyZenith", env.skyZenith);
+    s.set("uTwilight", env.twilight);
     s.set("uSkyHorizon", env.skyHorizon);
     s.set("uGroundBounce", env.groundBounce);
     s.set("uExposure", env.exposure);

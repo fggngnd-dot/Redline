@@ -647,6 +647,7 @@ Environment Environment::blendLight(const Environment& a, const Environment& b, 
     e.exposure = m(a.exposure, b.exposure);
     e.exposureKey = m(a.exposureKey, b.exposureKey);
     e.nightLights = m(a.nightLights, b.nightLights);
+    e.twilight = m(a.twilight, b.twilight);
     e.grade = a.grade.mixedWith(b.grade, t);
     return e;
 }
@@ -667,6 +668,38 @@ Environment Environment::forSun(const glm::vec3& sunDir, const glm::vec3& moonDi
         e = blendLight(dusk, golden, smooth(0.035f, 0.21f, h));
     else
         e = blendLight(night, dusk, smooth(-0.2f, 0.035f, h)); // twilight to nautical dusk (-12 degrees)
+    // The blue hour (sun ~2 to 9 degrees down): the sky overhead turns a deep, saturated blue.
+    // Most of that blue is ozone, not Rayleigh scattering: with the sun below the horizon its
+    // light reaches the zenith along a long, high path through the ozone layer, whose Chappuis
+    // band soaks up the orange and red (Hulburt 1953). A plain blend of the dusk and night
+    // colours misses it and goes brown or lilac. Only a thin warm band stays low over where the
+    // sun set (Environment::twilight); clouds lose the sun and turn dark blue.
+    static const Environment blueHour = [] {
+        Environment b = preset(TimeOfDay::Dusk);
+        b.sunColor = {0.55f, 0.62f, 1.0f};   // what light there is comes from the blue sky
+        b.sunIntensity = 0.22f;
+        b.skyZenith = {0.010f, 0.032f, 0.16f};
+        b.skyHorizon = {0.07f, 0.10f, 0.25f};
+        b.groundBounce = {0.03f, 0.036f, 0.06f};
+        b.ambientIntensity = 0.5f;
+        b.exposure = 2.4f;
+        b.exposureKey = 0.12f;
+        b.nightLights = 0.95f;
+        b.grade.saturation = 1.22f;
+        b.grade.whiteBalance = {0.96f, 0.99f, 1.06f};
+        b.grade.shadows = {0.92f, 0.97f, 1.1f};
+        b.grade.highlights = {1.04f, 1.0f, 0.95f}; // city lights stay warm against the blue
+        return b;
+    }();
+    const float blue = smooth(0.0f, -0.05f, h) * (1.0f - smooth(-0.14f, -0.21f, h)); // ramps in from sunset to -3 degrees, full to -8, gone by -12
+    if (blue > 0.0f)
+        e = blendLight(e, blueHour, blue);
+    {
+        const glm::vec2 set = glm::vec2(sunDir.x, sunDir.z);
+        const float len = glm::length(set);
+        const float band = smooth(0.06f, 0.0f, h) * (1.0f - smooth(-0.07f, -0.17f, h)); // sunset to ~-10 degrees
+        e.twilight = len > 1e-4f ? glm::vec4(set.x / len, 0.0f, set.y / len, band) : glm::vec4(0.0f);
+    }
     // The light comes from the sun while it's up or just under the horizon
     // (twilight is the sky's light: soft, from where it set); then the moon.
     const glm::vec3 low = glm::normalize(glm::vec3(sunDir.x, std::max(sunDir.y, 0.03f), sunDir.z));
