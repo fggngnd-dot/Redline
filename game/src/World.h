@@ -362,8 +362,16 @@ private:
         BlockKind kind = BlockKind::Rural;
         int8_t district = -1;
         int8_t landmark = -1; // index into m_landmarks
+        int8_t style = -1;    // a state city's block: its DistrictKind (no Shy Town district)
         float density = 0.0f;
     };
+    DistrictKind styleOf(const BlockInfo* in) const;
+    void claimLandmark(LandmarkPlacement p, glm::vec2 size); // the blocks under its footprint
+public:
+    // A neighbour state's city quarter at p ("Downtown", "The Levee"...), or null.
+    const char* cityQuarter(glm::vec2 p) const;
+private:
+    bool cityBlock(glm::vec2 c, BlockInfo& b) const; // a neighbour state's city: this block's part in it
     struct Strip {
         RoadKind kind = RoadKind::None;
         bool el = false;

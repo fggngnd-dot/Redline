@@ -112,7 +112,16 @@ void World::foundState()
     std::vector<std::pair<glm::vec2, float>> taken;
     for (const states::StatePlace& p : ground->places()) {
         glm::vec2 at = p.centre;
-        if (p.radius > 0.0f) {
+        if (p.isCity && p.radius > 0.0f) {
+            // A city stands where the plan puts it (St. Lose: its river's mouth); only the low
+            // ground there is brought to street level, the bluffs keep their shape.
+            Island::FlatArea f;
+            f.centre = at;
+            f.radius = p.radius;
+            f.margin = 500.0f;
+            f.lowOnly = 9.0f;
+            flats.push_back(f);
+        } else if (p.radius > 0.0f) {
             at = settleTown(*ground, shape, p.centre, p.radius, taken);
             taken.push_back({at, p.radius});
             Island::FlatArea f;
@@ -135,6 +144,34 @@ void World::foundState()
         m_counties.push_back({ground->counties()[k], seat});
     }
     m_island = std::make_unique<Island>(Island::OfState{}, m_s.seed, m_origin, sizeMetres(), std::move(ground), std::move(flats));
+
+    // St. Lose's arch stands on the levee park, its legs along the right bank of the Big Muddy
+    // across from the downtown streets' end, like the real one over the Mississippi.
+    const Settlement& city = m_settlements.front();
+    if (m_s.state == states::State::Misery && city.isCity && city.radius > 0.0f) {
+        const Island::River* river = nullptr;
+        float best = 1e9f;
+        for (const Island::River& r : m_island->rivers())
+            for (const glm::vec2& q : r.points)
+                if (r.halfWidth > 60.0f && glm::distance(q, city.centre) < best) {
+                    best = glm::distance(q, city.centre);
+                    river = &r;
+                }
+        const float coreX = city.centre.x - 150.0f;
+        for (size_t i = 0; river && i + 1 < river->points.size(); ++i) {
+            const glm::vec2 a = river->points[i], e = river->points[i + 1];
+            if ((a.x - coreX) * (e.x - coreX) > 0.0f)
+                continue;
+            const glm::vec2 d = glm::normalize(e - a);
+            const glm::vec2 at = a + (e - a) * ((coreX - a.x) / (e.x - a.x));
+            LandmarkPlacement p;
+            p.id = LandmarkId::RiverArch;
+            p.name = "The River Arch";
+            p.centre = at + glm::vec2(-d.y, d.x) * (river->halfWidth + 95.0f);
+            claimLandmark(p, {200.0f, 50.0f});
+            break;
+        }
+    }
 }
 
 void World::foundKaskaw()
@@ -214,7 +251,15 @@ void World::foundKaskaw()
         p.id = site.id;
         p.name = site.name;
         p.centre = shytown::toWorld(site.map, m_origin);
-        const glm::vec2 half = site.size * 0.5f + glm::vec2(8.0f);
+        claimLandmark(p, site.size);
+    }
+
+}
+
+void World::claimLandmark(LandmarkPlacement p, glm::vec2 size)
+{
+    {
+        const glm::vec2 half = size * 0.5f + glm::vec2(8.0f);
         // Blocks whose centres fall inside the footprint.
         auto centreX = [&](int bx) { return m_origin.x + float(bx) * pitch() + roadWidth() + m_s.blockSize * 0.5f; };
         auto centreZ = [&](int bz) { return m_origin.y + float(bz) * pitch() + roadWidth() + m_s.blockSize * 0.5f; };
@@ -391,14 +436,10 @@ bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& 
     const BlockInfo* in = info(bx, bz);
     if (in->kind != BlockKind::Urban || (m_springfield && springfield::onSquare(bx, bz)))
         return false; // (the square's blocks have their own lots: springfield/Square.h)
-    DistrictKind style;
-    if (in->district >= 0)
-        style = districts()[size_t(in->district)].kind;
-    else
-        style = in->density < 0.3f ? DistrictKind::Bungalow : DistrictKind::Neighbour;
+    const DistrictKind style = styleOf(in);
     const glm::vec2 lo = blockMin(bx, bz);
     Random rng(hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz)));
-    houses = style == DistrictKind::Bungalow || (in->district < 0 && in->density < 0.3f);
+    houses = style == DistrictKind::Bungalow || (in->district < 0 && in->style < 0 && in->density < 0.3f);
     // The island towns are all houses and little shops (coast/CoastHouses.h).
     if (in->district < 0 && coastTownAt(lo + glm::vec2(m_s.blockSize * 0.5f)) != CoastTown::None)
         houses = true;
@@ -687,6 +728,123 @@ float World::townDensity(glm::vec2 p) const
     return std::clamp(d, 0.0f, 1.0f);
 }
 
+const char* World::cityQuarter(glm::vec2 p) const
+{
+    if (!neighbourState())
+        return nullptr;
+    const BlockInfo* in = info(blockX(p.x), blockZ(p.y));
+    if (!in || (in->style < 0 && in->kind != BlockKind::Park))
+        return nullptr;
+    const Settlement* city = settlementAt(p);
+    if (!city || !city->isCity)
+        return nullptr;
+    if (in->kind == BlockKind::Park)
+        return glm::distance(p, city->centre) < 1200.0f ? "The Levee" : "Mound Park";
+    switch (DistrictKind(in->style)) {
+    case DistrictKind::Downtown: return "Downtown";
+    case DistrictKind::Midrise: return "Midtown";
+    case DistrictKind::Industrial: return p.y < city->centre.y + 200.0f ? "North Bank Yards" : "The Landing";
+    case DistrictKind::Neighbour: return "Old Brick";
+    default: return "Bluff View";
+    }
+}
+
+DistrictKind World::styleOf(const BlockInfo* in) const
+{
+    if (in->district >= 0)
+        return districts()[size_t(in->district)].kind;
+    if (in->style >= 0)
+        return DistrictKind(in->style);
+    return in->density < 0.3f ? DistrictKind::Bungalow : DistrictKind::Neighbour;
+}
+
+// St. Lose, at the Big Muddy's mouth on Misery's east coast (S5). Its own city, after the way
+// river cities of the Mississippi grew: downtown on the bank above the landing, a broad park on
+// the levee where the wharves were (and the city's arch), warehouses and rail yards across the
+// water and up the bank past the old landing, the brick neighbourhoods behind (two- and
+// four-family flats, corner shops), a great park upstream, and the bungalow streets on the edge.
+// Only on the low ground the city's flat area brought to street level: the bluffs stay wild.
+bool World::cityBlock(glm::vec2 c, BlockInfo& b) const
+{
+    const Settlement* city = nullptr;
+    for (const Settlement& s : m_settlements)
+        if (s.isCity && s.radius > 0.0f)
+            city = &s;
+    if (!city || glm::distance(c, city->centre) > city->radius + 300.0f)
+        return false;
+    const float h = m_island->heightAt(c);
+    if (std::abs(h) > 0.3f)
+        return false; // (up on the bluffs, or down on the beach)
+    // Which bank: the side of the city's river (the nearest big one) the block is on.
+    const Island::River* river = nullptr;
+    float best = 1e9f;
+    for (const Island::River& r : m_island->rivers()) {
+        for (size_t i = 0; i + 1 < r.points.size(); ++i) {
+            const glm::vec2 a = r.points[i], e = r.points[i + 1];
+            const float t = std::clamp(glm::dot(city->centre - a, e - a) / glm::dot(e - a, e - a), 0.0f, 1.0f);
+            if (glm::distance(city->centre, a + (e - a) * t) < best && r.halfWidth > 60.0f) {
+                best = glm::distance(city->centre, a + (e - a) * t);
+                river = &r;
+            }
+        }
+    }
+    float side = 1.0f, toRiver = 1e9f;
+    if (river)
+        for (size_t i = 0; i + 1 < river->points.size(); ++i) {
+            const glm::vec2 a = river->points[i], e = river->points[i + 1];
+            const float t = std::clamp(glm::dot(c - a, e - a) / glm::dot(e - a, e - a), 0.0f, 1.0f);
+            const float d = glm::distance(c, a + (e - a) * t);
+            if (d < toRiver) {
+                toRiver = d;
+                const glm::vec2 dir = e - a, off = c - a;
+                side = dir.x * off.y - dir.y * off.x > 0.0f ? 1.0f : -1.0f; // +: the right bank going downstream
+            }
+        }
+    const float bank = river ? toRiver - river->halfWidth : 1e9f;
+    Random rng(hashOf(m_s.seed, 1, legacyBlock(blockX(c.x)), legacyBlock(blockZ(c.y))));
+    const float wobble = (valueNoise(c / 300.0f, m_s.seed + 211) - 0.5f) * 0.16f;
+    // Downtown stands on the right bank (south, the Big Muddy flowing east), back from the levee.
+    const glm::vec2 core = city->centre + glm::vec2(-150.0f, 560.0f);
+    const float d = glm::distance(c, core);
+    b.kind = BlockKind::Urban;
+    if (side > 0.0f) {
+        if (bank < 150.0f && std::abs(c.x - core.x) < 900.0f) {
+            b.kind = BlockKind::Park; // the levee's park, under the arch
+            b.density = 0.6f;
+        } else if (glm::distance(c, city->centre + glm::vec2(-1750.0f, 650.0f)) < 420.0f) {
+            b.kind = BlockKind::Park; // the great park upstream
+            b.density = 0.3f;
+        } else if (d < 380.0f) {
+            b.style = int8_t(DistrictKind::Downtown);
+            b.density = std::clamp(1.0f - d / 1400.0f + wobble, 0.6f, 1.0f);
+        } else if (d < 750.0f) {
+            b.style = int8_t(DistrictKind::Midrise);
+            b.density = std::clamp(0.85f - d / 1800.0f + wobble, 0.45f, 0.8f);
+        } else if (bank < 260.0f) {
+            b.style = int8_t(DistrictKind::Industrial); // up the bank past the old landing
+            b.density = 0.5f;
+        } else if (d < 1450.0f) {
+            b.style = int8_t(DistrictKind::Neighbour); // the brick flats and corner shops
+            b.density = std::clamp(0.5f + wobble, 0.35f, 0.6f);
+        } else {
+            b.style = int8_t(DistrictKind::Bungalow);
+            b.density = std::clamp(0.26f + wobble, 0.15f, 0.29f);
+        }
+    } else {
+        // Across the water: the yards and warehouses on the flats, houses further back.
+        if (bank < 700.0f || glm::distance(c, city->centre) < 900.0f) {
+            b.style = int8_t(DistrictKind::Industrial);
+            b.density = 0.45f;
+        } else {
+            b.style = int8_t(DistrictKind::Bungalow);
+            b.density = 0.25f;
+        }
+    }
+    if (b.kind == BlockKind::Urban && b.style != int8_t(DistrictKind::Downtown) && rng.chance(0.05f))
+        b.kind = BlockKind::Park; // a square here and there
+    return true;
+}
+
 void World::classifyBlocks()
 {
     const int n = blocksPerSide();
@@ -714,6 +872,8 @@ void World::classifyBlocks()
                                                            : BlockKind::Rural;
                 if (b.kind != BlockKind::Rural)
                     continue;
+                if (cityBlock(c, b))
+                    continue;
                 b.density = townDensity(c);
                 // A block a river cuts a corner off stays open ground: no square corner of
                 // houses standing out into the water.
@@ -728,6 +888,17 @@ void World::classifyBlocks()
                     b.kind = (b.density < 0.85f && rng.chance(b.density < 0.3f ? 0.06f : 0.1f)) ? BlockKind::Park : BlockKind::Urban;
                 }
             }
+        for (size_t li = 0; li < m_landmarks.size(); ++li) {
+            const LandmarkPlacement& l = m_landmarks[li];
+            for (int bz = l.bz0; bz <= l.bz1; ++bz)
+                for (int bx = l.bx0; bx <= l.bx1; ++bx)
+                    if (BlockInfo* b = bx >= 0 && bz >= 0 && bx < n && bz < n ? &m_blocks[size_t(bz) * size_t(n) + size_t(bx)] : nullptr;
+                        b && (b->kind == BlockKind::Urban || b->kind == BlockKind::Park)) {
+                        b->kind = BlockKind::Landmark;
+                        b->landmark = int8_t(li);
+                        b->density = 0.6f;
+                    }
+        }
         return;
     }
     const auto& dists = shytown::districts();
@@ -951,13 +1122,21 @@ void World::mergeTownBlocks()
         return d;
     };
     auto town = [&](const BlockInfo* b) { return b->kind == BlockKind::Urban; };
-    // Only a town's through streets (every fourth line) bridge its river; the rest end at the bank.
+    // Only a town's through streets (every fourth line) bridge its river, and every eighth across
+    // the city's big one; the rest end at the bank.
+    const Settlement* city = nullptr;
+    for (const Settlement& s : m_settlements)
+        if (s.isCity && s.radius > 0.0f)
+            city = &s;
     for (int axis = 0; axis < 2; ++axis)
         for (int line = 1; line < n; ++line)
-            for (int i = 0; i < n && line % 4 != 2; ++i) {
+            for (int i = 0; i < n; ++i) {
                 Strip& st = (axis == 0 ? m_stripsX : m_stripsZ)[size_t(line) * size_t(n) + size_t(i)];
+                if (st.kind != RoadKind::Bridge)
+                    continue;
                 const glm::vec2 c = m_origin + (axis == 0 ? glm::vec2(float(i) + 0.5f, float(line)) : glm::vec2(float(line), float(i) + 0.5f)) * pitch();
-                if (st.kind == RoadKind::Bridge && townDensity(c) > 0.02f)
+                const bool inCity = city && glm::distance(c, city->centre) < city->radius + 300.0f;
+                if (inCity ? line % 8 != 4 : (line % 4 != 2 && townDensity(c) > 0.02f))
                     st.kind = RoadKind::None;
             }
     for (int axis = 0; axis < 2; ++axis)
@@ -1177,7 +1356,7 @@ void World::layEl()
 
 const World::BlockInfo* World::info(int bx, int bz) const
 {
-    static const BlockInfo kOutside{BlockKind::Water, -1, -1, 0.0f};
+    static const BlockInfo kOutside{BlockKind::Water, -1, -1, -1, 0.0f};
     const int n = blocksPerSide();
     if (bx < 0 || bz < 0 || bx >= n || bz >= n)
         return &kOutside;
@@ -1337,10 +1516,7 @@ BlockPlan World::planBlock(int bx, int bz) const
     b.district = in->district;
     if (in->landmark >= 0)
         b.landmark = m_landmarks[size_t(in->landmark)].id;
-    if (b.district >= 0)
-        b.style = districts()[size_t(b.district)].kind;
-    else
-        b.style = b.density < 0.3f ? DistrictKind::Bungalow : DistrictKind::Neighbour;
+    b.style = styleOf(in);
     if (b.district < 0)
         b.coastTown = coastTownAt(lo + glm::vec2(m_s.blockSize * 0.5f));
     if (b.kind != BlockKind::Urban)
@@ -1418,6 +1594,29 @@ BlockPlan World::planBlock(int bx, int bz) const
                 const bool rare = m_s.year < 1957 && !then.chance(0.33f);
                 lot.maxFloors = m_s.year < 1930 || rare ? 12 + then.range(0, 11) : 45;
                 lot.masonry = m_s.year < 1957;
+            } else if (in->style >= 0) {
+                // A state city's own look (St. Lose after St. Louis): a brick and terracotta downtown
+                // of ten to twenty floors with only the odd tower past thirty (the tallest there is
+                // 42), warehouses of five or six, and two- and three-storey red-brick flats behind.
+                Random own(hashOf(lot.seed, 1764));
+                switch (DistrictKind(in->style)) {
+                case DistrictKind::Downtown:
+                    lot.maxFloors = own.chance(0.08f) ? 30 + own.range(0, 12) : 10 + own.range(0, 10);
+                    lot.masonry = !own.chance(0.2f);
+                    break;
+                case DistrictKind::Midrise:
+                    lot.maxFloors = 5 + own.range(0, 7);
+                    lot.masonry = true;
+                    break;
+                case DistrictKind::Industrial:
+                    lot.maxFloors = 2 + own.range(0, 4);
+                    lot.masonry = true;
+                    break;
+                default:
+                    lot.maxFloors = lot.shop != ShopKind::None ? 2 + own.range(0, 1) : 3;
+                    lot.masonry = true;
+                    break;
+                }
             }
             b.lots.push_back(lot);
         }
@@ -1560,7 +1759,7 @@ const Settlement* World::settlementAt(glm::vec2 p) const
     const Settlement* best = nullptr;
     float bestScore = 0.0f;
     for (const Settlement& s : m_settlements) {
-        if (s.isCity)
+        if (s.isCity && !(neighbourState() && s.radius > 0.0f))
             continue;
         const float t = glm::distance(p, s.centre) / s.radius;
         const float score = s.peak * (1.0f - t);

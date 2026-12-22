@@ -8,6 +8,8 @@
 #include "buildings/MarinaPity.h"
 
 #include <algorithm>
+#include <array>
+#include <vector>
 #include <cmath>
 #include <glm/glm.hpp>
 
@@ -724,6 +726,65 @@ void shoulderField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
 
 } // namespace
 
+// St. Lose's arch: a weighted catenary of stainless steel as tall as it is wide (192 m), its
+// section an equilateral triangle that narrows from 16.5 m a side at the ground to 5.2 m at the
+// top, standing on the levee's lawn with a walk to each leg. The curve is the real arch's
+// published formula (Gateway Arch, y = 693.8597 - 68.7672 cosh(0.0100333 x), in feet; nps.gov
+// "Mathematics of the Gateway Arch"), turned to metres; the arch itself is our own model.
+void riverArch(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    lawn(mb, l.min, l.max, k + 0.01f);
+    mb.texture = surfaces().sidewalk;
+    mb.quadXZ(l.min.x, c.y - 3.0f, l.max.x, c.y + 3.0f, k + 0.03f, glm::vec3(1.0f), redline::Material::Concrete);
+    mb.texture = -1;
+    constexpr float kFt = 0.3048f;
+    auto curve = [](float xm) { return kFt * (693.8597f - 68.7672f * std::cosh(0.0100333f * xm / kFt)); };
+    const float span = 299.2239f * kFt; // half the span at the ground: where the curve meets it
+    const int steps = far ? 24 : 96;
+    // Walk the centre line by arc length so the rings are even all the way up.
+    std::vector<glm::vec2> line; // (x along the arch, height)
+    for (int i = 0; i <= 2000; ++i) {
+        const float x = -span + 2.0f * span * float(i) / 2000.0f;
+        line.push_back({x, curve(x)});
+    }
+    std::vector<float> len(line.size(), 0.0f);
+    for (size_t i = 1; i < line.size(); ++i)
+        len[i] = len[i - 1] + glm::distance(line[i - 1], line[i]);
+    const glm::vec3 steel{1.25f, 1.27f, 1.3f};
+    std::vector<std::array<glm::vec3, 3>> rings;
+    size_t j = 0;
+    for (int s = 0; s <= steps; ++s) {
+        const float want = len.back() * float(s) / float(steps);
+        while (j + 2 < len.size() && len[j + 1] < want)
+            ++j;
+        const float t = std::clamp((want - len[j]) / std::max(1e-4f, len[j + 1] - len[j]), 0.0f, 1.0f);
+        const glm::vec2 p = glm::mix(line[j], line[j + 1], t);
+        const glm::vec2 tan = glm::normalize(line[j + 1] - line[j]);
+        const glm::vec2 out{std::abs(p.x) < 1e-3f ? 0.0f : tan.y, -tan.x}; // in the arch's plane, away from its middle
+        const glm::vec2 outN = glm::dot(out, glm::vec2(p.x, p.y - 100.0f)) < 0.0f ? -out : out;
+        const float side = glm::mix(16.5f, 5.2f, glm::clamp(p.y / 192.0f, 0.0f, 1.0f));
+        // Equilateral: one corner out of the arch's plane each way (south and north), the third
+        // pointing away from the arch's middle, so each leg shows a flat face inside.
+        const float r = side / std::sqrt(3.0f); // centre to a corner
+        const glm::vec3 at{c.x + p.x, k + std::max(0.0f, p.y), c.y};
+        const glm::vec3 o{outN.x, outN.y, 0.0f};
+        rings.push_back({at + o * r, at - o * (r * 0.5f) + glm::vec3(0, 0, side * 0.5f), at - o * (r * 0.5f) - glm::vec3(0, 0, side * 0.5f)});
+    }
+    for (size_t s = 0; s + 1 < rings.size(); ++s)
+        for (int f = 0; f < 3; ++f) {
+            const int g = (f + 1) % 3;
+            mb.quad(rings[s][size_t(f)], rings[s + 1][size_t(f)], rings[s + 1][size_t(g)], rings[s][size_t(g)], steel, redline::Material::Metal);
+        }
+    if (far)
+        return;
+    for (int i = 0; i < 14; ++i) {
+        const float x = l.min.x + 8.0f + (l.max.x - l.min.x - 16.0f) * float(i) / 13.0f;
+        if (std::abs(x - c.x) > span + 10.0f || std::abs(x - c.x) < span - 25.0f)
+            parkTree(mb, {x, k, c.y + ((i & 1) ? 16.0f : -16.0f)}, hashOf(1965, i), far);
+    }
+}
+
 void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, bool far)
 {
     const float k = w.settings().kerbHeight;
@@ -743,6 +804,7 @@ void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, 
     case LandmarkId::WrigglyField: wrigglyField(mb, l, k, far); break;
     case LandmarkId::ShoulderField: shoulderField(mb, l, k, far); break;
     case LandmarkId::KaskawPoint: nuclear::buildPlant(mb, w, l, far); break;
+    case LandmarkId::RiverArch: riverArch(mb, l, k, far); break;
     default: break;
     }
     mb.texture = -1;

@@ -36,13 +36,13 @@ Kaskaw has a neighbour island state on each side, about **8 km of open water** a
 aircraft have somewhere to go:
 
 - **Misery** to the west: limestone plateau and bluffs, the wide **Big Muddy** river with its delta
-  farms (the Heel) in the south-east, and the site of the city of **St. Lose**.
+  farms (the Heel) in the south-east, and the city of **St. Lose** at the river's mouth.
 - **Mittengan** to the east: a mitten-shaped main island with a thumb and a bay, glacial ridges and
   kettle lakes, the tall sand **Dune Wall** on its west shore, and a rugged northern island,
   **the Upper**. Its big city will be **Debtroit**.
 
-Each has its own **towns** (seven in Misery, eight in Mittengan; the big cities St. Lose and Debtroit
-come later and have land kept clear for them). A town settles on the nearest low, open, dry ground
+Each has its own **towns** (seven in Misery, eight in Mittengan; Debtroit comes later and has land
+kept clear for it). A town settles on the nearest low, open, dry ground
 to where the plan puts it (a valley floor, a river's bottoms, a coastal plain: `World::settleTown`),
 so the hills only ease down round its streets, never get cut. Town streets are laid on the same grid
 as Kaskaw's, but a town thins out at its edge into loose houses on their own yards, some of its blocks
@@ -54,6 +54,16 @@ cheapest network over each island, counting the climb as well as the distance, s
 valleys. They follow the land, climbing Misery's plateau by switchbacks at 55 km/h (or a short
 tunnel), with cut banks and embankments at natural slopes. Where the land has no way for a link,
 the network is worked out again without it, so every town is still joined.
+
+**St. Lose** (`World::cityBlock`) is laid out the way river cities on the Mississippi grew, St. Louis
+above all: a downtown of brick and terracotta, ten to twenty floors with the odd tower past thirty,
+on the right bank back from a park on the levee, where **The River Arch** stands (a 192 m stainless
+catenary on the real arch's published curve, our own model); Midtown round it; warehouses at The
+Landing up the bank and the North Bank Yards across the water; then the red-brick flats and corner
+shops of Old Brick, a great park upstream (Mound Park) and bungalow streets on the edge. Only the
+low ground at the mouth is brought to street level (`Island::FlatArea::lowOnly`); the bluffs round
+it keep their shape and their woods. Every eighth street bridges the Big Muddy. The place name shows
+the quarter ("St. Lose - Downtown").
 
 Each has its own woods and ground cover (`trees/Species.cpp` `chooseSpecies` / `coniferShare`):
 Misery is oak and hickory with red cedar on its glades and cottonwood in the bottoms; Mittengan has
@@ -71,7 +81,9 @@ How it works (`game/src/states/`):
 - Once you're within 9 km of a strait, the state across it is built in the background (about
   140 MB; Misery takes ~5 s, Mittengan ~3 s on a desktop's cores) and its horizon mesh is drawn out
   across the water. Coming fast (a jet, the fly camera flat out), the build starts as far out as
-  your speed toward the strait needs to have it done before you get there.
+  your speed toward the strait needs to have it done before you get there. If it still isn't
+  built when you reach the midline, the crossing waits in a thickening sea haze until it is, then
+  swaps (the game never stops); `--slow-state-build S` makes the build slow on purpose to try this.
 - Crossing the strait's midline (plus 300 m, so turning round doesn't flicker) swaps that state in:
   your boat, car or swim carries over with its speed, the sea, waves and clouds carry on, and
   "WELCOME TO ..." shows. Wanted level and any mission in progress stay behind. The swap itself
@@ -79,7 +91,7 @@ How it works (`game/src/states/`):
   waits across the strait, and its lake ice settles on a worker afterwards.
 - Saves record which state you're in (`state` line) and keep each other state's homes, furniture
   and stored cars (`elsewhere` lines).
-- No Kaskaw mission starts in another state. St. Lose, Debtroit and the ferries and airports come
+- No Kaskaw mission starts in another state. Debtroit and the ferries and airports come
   in later milestones. The pause map's key lists only the kinds of place a state has.
 
 Try it: `RedlineSandbox --state misery` (or `mittengan`), `--state-at X Z` to start at a spot in it

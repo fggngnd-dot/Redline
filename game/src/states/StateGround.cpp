@@ -128,7 +128,7 @@ public:
 
         m_counties = {"Riverfront County", "Capitol County", "Tanager County", "Heel County", "Prairie County"};
         m_places = {
-            {"St. Lose", {7300, -500}, 0.0f, true, 0},
+            {"St. Lose", {7300, -500}, 1700.0f, true, 0, 1.0f},
             {"Jefferson Sitty", {-1400, -3300}, 560.0f, false, 1, 0.60f},
             {"Cannibal", {7000, -4700}, 340.0f, false, 0, 0.45f},
             {"Columbore", {-200, -1200}, 600.0f, false, 1, 0.62f},

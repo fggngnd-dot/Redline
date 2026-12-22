@@ -237,8 +237,21 @@ Island::Island(OfState, uint64_t seed, glm::vec2 origin, float size, std::shared
             const float h = m_ground->height(p, mainlandDistance(p));
             // A town's streets lie at street level: the ground above it eases down round it (the
             // towns sit on low ground already, World::foundState), the river beds stay.
-            return h > 0.0f && !m_flat.empty() ? h * (1.0f - flatness(p)) : h;
+            return h > 0.0f && !m_flat.empty() ? easeToStreet(p, h) : h;
         });
+}
+
+float Island::easeToStreet(glm::vec2 p, float h) const
+{
+    float out = h;
+    for (const FlatArea& a : m_flat) {
+        if (a.isleOnly)
+            continue;
+        const float f = flatAmount(a, p);
+        if (f > 0.0f)
+            out = std::min(out, a.lowOnly > 0.0f ? h - std::min(h, a.lowOnly) * f : h * (1.0f - f));
+    }
+    return out;
 }
 
 const std::vector<IsleSpec>& Island::isles() const

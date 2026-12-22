@@ -1981,6 +1981,8 @@ std::string placeName(const sandbox::World& w, glm::vec3 p)
         name += " - " + s->name;
         if (const sandbox::District* d = w.districtAt(xz))
             name += std::string(" - ") + d->name;
+        else if (const char* q = w.cityQuarter(xz))
+            name += std::string(" - ") + q;
     } else if (w.groundHeight(xz) < sandbox::kWaterLevel && !w.roads().dryBelowSea(xz)) {
         name += w.island().inLake(xz) ? " - Lake Kaskaw" : " - open water";
     } else {

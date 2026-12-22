@@ -49,6 +49,7 @@ enum class LandmarkId {
     ShoulderField,       // football stadium: colonnades and a bowl
     KaskawPoint,         // the nuclear plant: twin cooling towers, two domes, and Unit 0 (nuclear/Plant.h)
     MarinaPity,          // the Corncobs: two spiral parking towers on the river (buildings/MarinaPity.h)
+    RiverArch,           // Misery: St. Lose's stainless steel arch on the levee (not in Kaskaw's list)
     Count
 };
 

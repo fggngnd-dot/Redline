@@ -40,6 +40,9 @@ public:
         glm::vec2 min, max; // a rectangle kept flat at street level (a town or city)
         float margin;       // over how many metres the hills ease back in
         bool isleOnly = false; // an island town: levels that island's own ground, nothing else
+        // A state's city (> 0): only the low ground is brought to street level, at most this many
+        // metres; the bluffs above it keep their shape, a little lower near the city.
+        float lowOnly = 0.0f;
         // A town (radius > 0): a round, ragged patch round `centre` instead of
         // the rectangle, so its edge never reads as a cut in the hills.
         glm::vec2 centre{0.0f};
@@ -161,6 +164,7 @@ private:
     void bakeShape();
     float lakeDistance(glm::vec2 p) const;  // positive outside the lake
     float flatness(glm::vec2 p) const;
+    float easeToStreet(glm::vec2 p, float h) const; // a state's ground brought down round its towns and city
     float flatAmount(const FlatArea& a, glm::vec2 p) const;
     // The town valleys: their pull on the ground here (0..1) and the floor's height.
     struct Valley {
