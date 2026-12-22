@@ -51,8 +51,7 @@ public:
     // This frame's sounds (none while paused).
     void sounds(redline::audio::AudioDevice* device, const glm::vec3& listener, bool paused);
 
-    void draw(const Simulation& sim, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights,
-              std::vector<redline::IndoorVolume>& rooms);
+    void draw(const Simulation& sim, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out, std::vector<redline::IndoorVolume>& rooms);
     // The signs of this year's theater and shop, hung again when the town changes.
     void hangNeon(const World& world, redline::neon::SignSet& signs);
 

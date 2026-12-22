@@ -342,8 +342,9 @@ void theaterInside(MeshBuilder& mb, const Frame& f, bool solid)
     using namespace theater;
     const Surfaces& s = surfaces();
     const float a = kWall, b = kWidth - kWall;
-    const Material in = Material::Interior;
-    const glm::vec3 plum{0.42f, 0.13f, 0.14f}, carpet{0.36f, 0.05f, 0.07f}, plasterCream{1.25f, 1.12f, 0.9f}, boards{0.85f, 0.62f, 0.42f};
+    const Material in = Material::Plain; // (lit by the rooms' own lights, DatedEvents.cpp: the house goes down for the show)
+    const glm::vec3 plum{0.21f, 0.035f, 0.05f}, carpet{0.17f, 0.03f, 0.045f}, plasterCream{0.60f, 0.54f, 0.45f}, boards{0.92f, 0.84f, 0.70f};
+    const glm::vec3 gilt = kGold * 0.75f;
     // Floors: up through the lobby, down through the hall.
     mb.texture = s.cotton;
     slope(mb, f, a, b, 0.0f, 0.02f, -0.6f, 0.02f, carpet, in);
@@ -352,13 +353,13 @@ void theaterInside(MeshBuilder& mb, const Frame& f, bool solid)
     slope(mb, f, a, b, -(kLobby + 1.0f), 0.02f + kLobbyRise, -33.0f, 0.02f, carpet, in);
     slope(mb, f, a, b, -33.0f, 0.02f, -kHall, 0.02f, carpet, in);
     // Between the lobby and the hall.
-    mb.texture = s.plaster;
+    mb.texture = houseSurfaces().paint; // smooth painted plaster
     const std::vector<glm::vec4> aisles{{kHallDoors[0][0], kHallDoors[0][1], 0.0f, 3.1f}, {kHallDoors[1][0], kHallDoors[1][1], 0.0f, 3.1f}};
     wallWith(mb, f, a, b, 0.0f, kHallCeiling, -(kLobby + 0.1f), -(kLobby - 0.1f), aisles, plasterCream, in);
     // Linings: plum below a gold rail, cream above.
     for (const auto& [d0, d1, top] : {std::tuple{-kLobby, -kWall, kLobbyCeiling}, std::tuple{-kHall, -kLobby, kHallCeiling}})
         for (const auto& [u0, u1] : {std::pair{a, a + 0.04f}, std::pair{b - 0.04f, b}}) {
-            f.box(mb, u0, u1, 0.0f, 2.4f, d0, d1, plum * 1.6f, in);
+            f.box(mb, u0, u1, 0.0f, 2.4f, d0, d1, plum * 1.25f, in);
             f.box(mb, u0, u1, 2.4f, top, d0, d1, plasterCream, in);
         }
     wallWith(mb, f, a, b, 0.0f, kLobbyCeiling, -kWall - 0.04f, -kWall, {{kDoors[0][0], kDoors[0][1], 0.0f, kDoorHeight}, {kDoors[1][0], kDoors[1][1], 0.0f, kDoorHeight}},
@@ -367,16 +368,39 @@ void theaterInside(MeshBuilder& mb, const Frame& f, bool solid)
     f.box(mb, a, b, kLobbyCeiling, kLobbyCeiling + 0.1f, -kLobby, -kWall, plasterCream, in);
     f.box(mb, a, b, kHallCeiling, kHallCeiling + 0.1f, -kHall, -kLobby, plasterCream * 0.85f, in);
     // The arch, and the wall round it.
-    const int steps = solid ? 6 : 24;
+    const int steps = solid ? 6 : 40;
     const float w = (kArch1 - kArch0) / float(steps);
+    auto archAt = [&](int i) { // the curve's height at step i
+        const float x = float(i) / float(steps) * 2.0f - 1.0f;
+        return 6.2f + 1.7f * std::sqrt(std::max(0.0f, 1.0f - x * x));
+    };
     f.box(mb, a, kArch0, 0.0f, kHallCeiling, -kHall - 0.35f, -kHall, plasterCream, in);
     f.box(mb, kArch1, b, 0.0f, kHallCeiling, -kHall - 0.35f, -kHall, plasterCream, in);
     for (int i = 0; i < steps; ++i) {
-        const float x = (float(i) + 0.5f) / float(steps) * 2.0f - 1.0f;
-        const float v = 6.2f + 1.7f * std::sqrt(1.0f - x * x);
-        f.box(mb, kArch0 + w * float(i), kArch0 + w * float(i + 1), v, kHallCeiling, -kHall - 0.35f, -kHall, plasterCream, in);
-        if (!solid)
-            f.box(mb, kArch0 + w * float(i), kArch0 + w * float(i + 1), v - 0.14f, v + 0.2f, -kHall - 0.4f, -kHall + 0.1f, kGold * 1.3f, in);
+        const float u0 = kArch0 + w * float(i), u1 = u0 + w, v0 = archAt(i), v1 = archAt(i + 1);
+        if (solid) {
+            f.box(mb, u0, u1, std::max(v0, v1), kHallCeiling, -kHall - 0.35f, -kHall, plasterCream, in);
+            continue;
+        }
+        // The wall over the opening, front and back, and the underside of the curve.
+        mb.quad(f.at(u0, v0, -kHall), f.at(u1, v1, -kHall), f.at(u1, kHallCeiling, -kHall), f.at(u0, kHallCeiling, -kHall), plasterCream, in);
+        mb.quad(f.at(u1, v1, -kHall - 0.35f), f.at(u0, v0, -kHall - 0.35f), f.at(u0, kHallCeiling, -kHall - 0.35f), f.at(u1, kHallCeiling, -kHall - 0.35f), plasterCream, in);
+        mb.quad(f.at(u0, v0, -kHall - 0.35f), f.at(u1, v1, -kHall - 0.35f), f.at(u1, v1, -kHall), f.at(u0, v0, -kHall), gilt, in);
+    }
+    if (!solid) { // a gilt moulding round it, three beads deep, down to the stage
+        mb.texture = -1;
+        for (const auto& [out, r] : {std::pair{0.10f, 0.1f}, std::pair{0.27f, 0.06f}, std::pair{0.38f, 0.035f}}) {
+            std::vector<glm::vec3> line{f.at(kArch0 - out, kStageUp, -kHall), f.at(kArch0 - out, 4.0f, -kHall)};
+            for (int i = 0; i <= steps; ++i)
+                line.push_back(f.at(kArch0 - out + (kArch1 - kArch0 + 2.0f * out) * float(i) / float(steps), archAt(i) + out, -kHall));
+            line.push_back(f.at(kArch1 + out, 4.0f, -kHall));
+            line.push_back(f.at(kArch1 + out, kStageUp, -kHall));
+            for (size_t i = 0; i + 1 < line.size(); ++i) {
+                const glm::vec3 along = glm::normalize(line[i + 1] - line[i]);
+                mb.loft({{line[i] - along * r * 0.3f, r, r, gilt}, {line[i + 1] + along * r * 0.3f, r, r, gilt}}, f.n, glm::cross(along, f.n), 10, in);
+            }
+        }
+        mb.texture = houseSurfaces().paint; // smooth painted plaster
     }
     // The stage, its apron and the steps up at both ends.
     mb.texture = s.wood;
@@ -386,7 +410,7 @@ void theaterInside(MeshBuilder& mb, const Frame& f, bool solid)
         for (int i = 0; i < 6; ++i)
             f.box(mb, u0, u1, 0.0f, kStageUp * float(i + 1) / 6.0f, -kHall, -kHall + 0.3f * float(6 - i), boards * 0.9f, in);
     // The balcony's front and floor.
-    mb.texture = s.plaster;
+    mb.texture = houseSurfaces().paint; // smooth painted plaster
     f.box(mb, a, b, 4.5f, 4.9f, -kBalcony, -kLobby, plasterCream * 0.8f, in);
     f.box(mb, a, b, 4.9f, 5.75f, -kBalcony, -kBalcony + 0.2f, plasterCream, in);
     if (solid) {
@@ -402,21 +426,21 @@ void theaterInside(MeshBuilder& mb, const Frame& f, bool solid)
         return;
     }
     mb.texture = -1;
-    f.box(mb, a, b, 4.98f, 5.06f, -kBalcony - 0.04f, -kBalcony, kGold, in);
-    f.box(mb, a, b, 5.7f, 5.8f, -kBalcony - 0.05f, -kBalcony + 0.25f, kGold, in);
+    f.box(mb, a, b, 4.98f, 5.06f, -kBalcony - 0.04f, -kBalcony, gilt, in);
+    f.box(mb, a, b, 5.7f, 5.8f, -kBalcony - 0.05f, -kBalcony + 0.25f, gilt, in);
     for (float u = 1.6f; u < b - 0.8f; u += 1.3f) // plaster swags along it
         for (int k = 0; k < 6; ++k) {
             const float x = float(k) / 5.0f * 2.0f - 1.0f;
-            f.box(mb, u + 0.5f + x * 0.45f - 0.09f, u + 0.5f + x * 0.45f + 0.09f, 5.2f + 0.24f * x * x, 5.3f + 0.24f * x * x, -kBalcony - 0.05f, -kBalcony, kGold * 1.1f, in);
+            f.box(mb, u + 0.5f + x * 0.45f - 0.09f, u + 0.5f + x * 0.45f + 0.09f, 5.2f + 0.24f * x * x, 5.3f + 0.24f * x * x, -kBalcony - 0.05f, -kBalcony, gilt, in);
         }
     for (const auto& [u0, u1] : {std::pair{a, a + 0.06f}, std::pair{b - 0.06f, b}})
-        f.box(mb, u0, u1, 2.36f, 2.46f, -kHall, -kWall, kGold, in);
+        f.box(mb, u0, u1, 2.36f, 2.46f, -kHall, -kWall, gilt, in);
     // Sconces along the hall, and three lamps in the lobby.
     const glm::vec3 lamp{0.34f, 0.22f, 0.10f};
     for (float d = -12.0f; d > -36.0f; d -= 5.5f)
         for (float u : {a + 0.04f, b - 0.2f}) {
             f.box(mb, u, u + 0.16f, 2.9f, 3.35f, d - 0.12f, d + 0.12f, lamp, Material::Emissive);
-            f.box(mb, u, u + 0.16f, 2.75f, 2.9f, d - 0.06f, d + 0.06f, kGold, in);
+            f.box(mb, u, u + 0.16f, 2.75f, 2.9f, d - 0.06f, d + 0.06f, gilt, in);
         }
     for (float u : {5.0f, 12.0f, 19.0f})
         f.box(mb, u - 0.45f, u + 0.45f, kLobbyCeiling - 0.16f, kLobbyCeiling, -5.0f, -4.1f, lamp, Material::Emissive);
@@ -427,13 +451,23 @@ void theaterInside(MeshBuilder& mb, const Frame& f, bool solid)
     f.box(mb, 10.1f, 13.9f, 0.85f, 1.45f, -7.2f, -7.18f, glm::vec3(0.62f, 0.34f, 0.12f), in);
     for (float u = 10.2f; u < 13.8f; u += 0.24f)
         f.box(mb, u, u + 0.18f, 1.55f, 1.74f, -7.9f, -7.7f, glm::fract(glm::vec3(u * 3.1f, u * 5.7f, u * 1.3f)) * 0.7f + 0.15f, in);
-    // The seats: plush on cast iron.
+    // The seats: plush over springs, a wooden arm, cast iron legs.
+    const glm::vec3 up{0.0f, 1.0f, 0.0f}, iron{0.05f, 0.048f, 0.045f};
     for (const Seat& seat : seats()) {
-        const float v = floorAt(seat.u, seat.d), h = 0.25f;
-        const glm::vec3 plush = plum * (0.9f + 0.2f * glm::fract(std::sin(seat.u * 12.9f + seat.d * 78.2f) * 437.5f));
-        f.box(mb, seat.u - h, seat.u + h, v + 0.36f, v + 0.46f, seat.d - 0.2f, seat.d + 0.24f, plush, in);
-        f.box(mb, seat.u - h, seat.u + h, v + 0.40f, v + 0.88f, seat.d + 0.24f, seat.d + 0.32f, plush, in);
-        f.box(mb, seat.u - h - 0.03f, seat.u - h, v, v + 0.62f, seat.d - 0.16f, seat.d + 0.28f, glm::vec3(0.09f, 0.085f, 0.08f), in);
+        const float v = floorAt(seat.u, seat.d), h = 0.245f;
+        const glm::vec3 plush = plum * (0.88f + 0.24f * glm::fract(std::sin(seat.u * 12.9f + seat.d * 78.2f) * 437.5f));
+        mb.loft({{f.at(seat.u, v + 0.37f, seat.d - 0.21f), 0.20f, 0.025f, plush}, {f.at(seat.u, v + 0.40f, seat.d - 0.18f), 0.235f, 0.055f, plush},
+                 {f.at(seat.u, v + 0.41f, seat.d), h, 0.06f, plush}, {f.at(seat.u, v + 0.39f, seat.d + 0.22f), 0.235f, 0.05f, plush}},
+                f.t, up, 12, in);
+        std::vector<redline::LoftRing> back;
+        for (const auto& [y, lean, ra, rb] : {std::tuple{0.36f, 0.22f, 0.22f, 0.035f}, std::tuple{0.5f, 0.24f, h, 0.05f}, std::tuple{0.72f, 0.275f, h, 0.05f},
+                                              std::tuple{0.84f, 0.295f, 0.225f, 0.045f}, std::tuple{0.89f, 0.30f, 0.17f, 0.028f}, std::tuple{0.905f, 0.302f, 0.09f, 0.012f}})
+            back.push_back({f.at(seat.u, v + y, seat.d + lean), ra, rb, plush});
+        mb.loft(back, f.t, -f.n, 12, in);
+        const float e = seat.u - 0.265f;
+        f.box(mb, e - 0.012f, e + 0.012f, v, v + 0.58f, seat.d + 0.10f, seat.d + 0.24f, iron, in);
+        f.box(mb, e - 0.012f, e + 0.012f, v + 0.3f, v + 0.4f, seat.d - 0.14f, seat.d + 0.12f, iron, in);
+        f.box(mb, e - 0.025f, e + 0.025f, v + 0.58f, v + 0.61f, seat.d - 0.17f, seat.d + 0.25f, glm::vec3(0.30f, 0.16f, 0.08f), in);
     }
 }
 
@@ -461,8 +495,8 @@ void theaterBody(MeshBuilder& mb, const Frame& f, bool solid)
     // The stage house inside: bare brick and the grid. The stage door, and an old painted wall outside.
     mb.texture = s.brickFactory;
     for (const auto& [u0, u1] : {std::pair{kWall, kWall + 0.03f}, std::pair{kWidth - kWall - 0.03f, kWidth - kWall}})
-        f.box(mb, u0, u1, kStageUp, kFlyTop - 0.2f, -kStageBack - 0.5f, -kHall - 0.35f, brick * 0.7f, Material::Interior);
-    f.box(mb, kWall, kWidth - kWall, kStageUp, kFlyTop - 0.2f, -kStageBack - 0.5f, -kStageBack - 0.47f, brick * 0.7f, Material::Interior);
+        f.box(mb, u0, u1, kStageUp, kFlyTop - 0.2f, -kStageBack - 0.5f, -kHall - 0.35f, brick * 0.7f, Material::Plain);
+    f.box(mb, kWall, kWidth - kWall, kStageUp, kFlyTop - 0.2f, -kStageBack - 0.5f, -kStageBack - 0.47f, brick * 0.7f, Material::Plain);
     mb.texture = -1;
     f.box(mb, 3.0f, 4.1f, 0.0f, 2.2f, -kDepth - 0.05f, -kDepth, glm::vec3(0.18f, 0.24f, 0.2f));
     f.box(mb, 2.7f, 4.4f, 2.5f, 2.6f, -kDepth - 0.9f, -kDepth, glm::vec3(0.2f));

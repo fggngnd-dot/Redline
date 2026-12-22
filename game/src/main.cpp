@@ -3381,6 +3381,8 @@ int run(int argc, char** argv, bool timeTravel)
         tt->setAudio(audio.get());
         tt->load();
         tt->home = tt->circuits.present;
+        if (!opt.startDate.empty()) // (the game's own beginning put the clock back to 8 in the morning)
+            sim.body().setClock(double(tt->home.hour) + double(tt->home.minute) / 60.0);
         sim.encountersEnabled = encountersWanted && worldYear == 0;
         beginTimeTravel(false);
     }
@@ -8643,7 +8645,7 @@ int run(int argc, char** argv, bool timeTravel)
             neonSigns.draw(nc, instances, renderer.localLights);
         }
         if (tt)
-            dated.draw(sim, viewPos, instances, renderer.localLights, renderer.indoorVolumes);
+            dated.draw(sim, viewPos, instances, renderer.indoorVolumes);
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
         grass.draw(instances, viewPos, environment.time, forcedWind);

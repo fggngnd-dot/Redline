@@ -541,11 +541,11 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 break;
             }
             case Prop::Hoe: {
-                // Stood on its end beside them, the blade up by their ear.
+                // Stood beside them, the blade on the ground.
                 const glm::vec3 foot{handR.x + fwd.x * 0.06f, p.position.y, handR.z + fwd.z * 0.06f};
-                const glm::vec3 up = glm::normalize(handR - foot), end = foot + up * 1.55f;
+                const glm::vec3 up = glm::normalize(handR - foot), end = foot + up * 1.45f;
                 out.push_back({m_handle.get(), spanY(foot, end, 0.014f), foot});
-                out.push_back({m_hoeHead.get(), basisY(-up, glm::cross(up, fwd)), end});
+                out.push_back({m_hoeHead.get(), basisY(up, glm::cross(up, fwd)), foot + up * 0.03f});
                 break;
             }
             case Prop::Microphone: {

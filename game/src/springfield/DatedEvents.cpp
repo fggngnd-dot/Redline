@@ -7,7 +7,6 @@
 #include "Springfield.h"
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
-#include <redline/Photometry.h>
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
 
@@ -752,16 +751,16 @@ void DatedEvents::buildMeshes()
         // Side doors, louvres, the panel the cables plug into.
         for (float z : {-w - 0.03f, w + 0.03f}) {
             const float o = z > 0 ? 1.0f : -1.0f;
-            mb.box({0.2f, 0.7f, z - 0.012f}, {1.0f, 2.8f, z + 0.012f}, cream * 0.93f, Material::Plain, false);
-            mb.box({0.4f, 2.0f, z}, {0.8f, 2.5f, z + o * 0.02f}, glm::vec3(0.09f, 0.1f, 0.1f), Material::CarGlass, false);
-            mb.box({0.92f, 1.6f, z}, {0.98f, 1.7f, z + o * 0.06f}, steel, Material::Metal, false);
+            mb.box({-1.9f, 0.7f, z - 0.012f}, {-1.1f, 2.8f, z + 0.012f}, cream * 0.93f, Material::Plain, false);
+            mb.box({-1.7f, 2.0f, z}, {-1.3f, 2.5f, z + o * 0.02f}, glm::vec3(0.09f, 0.1f, 0.1f), Material::CarGlass, false);
+            mb.box({-1.18f, 1.6f, z}, {-1.12f, 1.7f, z + o * 0.06f}, steel, Material::Metal, false);
             for (int i = 0; i < 7; ++i)
                 mb.box({2.9f, 2.0f + 0.09f * float(i), z}, {3.6f, 2.05f + 0.09f * float(i), z + o * 0.03f}, steel * 0.7f, Material::Metal, false);
         }
         mb.box({2.8f, 0.75f, -w - 0.1f}, {3.5f, 1.2f, -w}, black, Material::Plain, false);
         for (const auto& [z, right] : {std::pair{w + 0.02f, X}, std::pair{-w - 0.02f, -X}}) {
-            letters(mb, "HILLTOP TELEVISION", {right.x > 0 ? -1.0f : -1.0f, 2.35f, z}, right, Y, 0.27f, 0.055f, 0.01f, navy, Material::Plain, 2.2f);
-            letters(mb, "LIVE COAST TO COAST", {1.0f, 1.45f, z}, right, Y, 0.2f, 0.035f, 0.01f, red, Material::Plain, 5.0f);
+            letters(mb, "HILLTOP TELEVISION", {0.95f, 2.35f, z}, right, Y, 0.36f, 0.07f, 0.01f, navy, Material::Plain, 3.6f);
+            letters(mb, "LIVE COAST TO COAST", {0.95f, 1.72f, z}, right, Y, 0.2f, 0.035f, 0.01f, red, Material::Plain, 3.2f);
             letters(mb, "REMOTE UNIT", {2.2f, 0.96f, z + (z > 0 ? 0.01f : -0.01f)}, right, Y, 0.2f, 0.036f, 0.01f, cream, Material::Plain, 2.4f);
         }
         // On the roof: rail, tripod and the microwave dish, looking off toward the tower.
@@ -846,17 +845,22 @@ void DatedEvents::buildMeshes()
     }
     { // The set (in the theater's frame): a barn front, a porch, hay, a wagon wheel, the show's name over it all.
         MeshBuilder mb;
-        const Material in = Material::Interior;
+        const Material in = Material::Plain;
         const float y0 = theater::kStageUp, z = -47.6f;
-        const glm::vec3 barn{0.62f, 0.16f, 0.12f}, trim{1.2f, 1.15f, 1.0f}, plank{0.82f, 0.62f, 0.42f};
+        const glm::vec3 barn{0.55f, 0.13f, 0.10f}, trim{0.95f, 0.92f, 0.84f}, plank{0.80f, 0.70f, 0.56f};
         mb.texture = s.wood;
-        for (float x = 4.0f; x < 20.0f; x += 0.4f) // board and batten under a gambrel gable
-            for (int k = 0; k < 1; ++k) {
-                const float m = std::abs(x + 0.2f - 12.0f);
-                const float top = m < 3.6f ? 6.9f - 0.28f * m : 5.9f - 0.95f * (m - 3.6f);
-                const float shade = 0.9f + 0.2f * float(hashOf(uint64_t(x * 10.0f), 1) % 100) / 100.0f;
-                mb.box({x, y0, z - 0.05f}, {x + 0.385f, y0 + std::max(top, 1.6f), z}, barn * shade, in, false);
-            }
+        auto roofAt = [&](float x) { // the gambrel's slope at x
+            const float m = std::abs(x - 12.0f);
+            return y0 + (m < 3.6f ? 6.9f - 0.28f * m : 5.9f - 0.95f * (m - 3.6f));
+        };
+        for (int i = 0; i < 40; ++i) { // board and batten under it, each board sawn to the slope
+            const float x = 4.0f + 0.4f * float(i), e = x + 0.385f;
+            const glm::vec3 c = barn * (0.88f + 0.24f * float(hashOf(uint64_t(i), 1) % 100) / 100.0f);
+            mb.quad({x, y0, z}, {e, y0, z}, {e, roofAt(e), z}, {x, roofAt(x), z}, c, in);
+            mb.box({e - 0.03f, y0, z}, {e + 0.045f, std::min(roofAt(e - 0.03f), roofAt(e + 0.045f)), z + 0.02f}, c * 0.8f, in, false);
+        }
+        for (const auto& [a, b] : {std::pair{3.7f, 8.4f}, std::pair{8.4f, 12.0f}, std::pair{12.0f, 15.6f}, std::pair{15.6f, 20.3f}})
+            barrel(mb, {a, roofAt(a) + 0.05f, z + 0.04f}, {b, roofAt(b) + 0.05f, z + 0.04f}, 0.11f, 0.11f, trim, in);
         const float dx0 = 9.8f, dx1 = 14.2f;
         for (const auto& [a, b, c, d] : {std::tuple{dx0, dx1, 3.3f, 3.5f}, std::tuple{dx0, dx1, 0.0f, 0.2f}, std::tuple{dx0, dx0 + 0.2f, 0.0f, 3.5f}, std::tuple{dx1 - 0.2f, dx1, 0.0f, 3.5f}, std::tuple{11.9f, 12.1f, 0.0f, 3.5f},
                                         std::tuple{11.0f, 13.0f, 4.1f, 4.25f}, std::tuple{11.0f, 13.0f, 5.6f, 5.75f}, std::tuple{11.0f, 11.15f, 4.1f, 5.75f}, std::tuple{12.85f, 13.0f, 4.1f, 5.75f}})
@@ -884,7 +888,7 @@ void DatedEvents::buildMeshes()
         Random r(1955);
         auto bale = [&](float x, float y, float zz, bool turned) {
             const glm::vec3 h = turned ? glm::vec3(0.24f, 0.2f, 0.48f) : glm::vec3(0.48f, 0.2f, 0.24f);
-            const glm::vec3 c{x, y0 + y + 0.2f, zz}, straw{0.95f, 0.74f, 0.32f};
+            const glm::vec3 c{x, y0 + y + 0.2f, zz}, straw{0.60f, 0.45f, 0.19f};
             mb.box(c - h, c + h, straw * r.range(0.85f, 1.05f), in, false);
             for (int i = 0; i < 70; ++i) { // ends of straw sticking out
                 glm::vec3 p{r.range(-h.x, h.x), r.range(-h.y, h.y), r.range(-h.z, h.z)};
@@ -917,13 +921,13 @@ void DatedEvents::buildMeshes()
         }
         // The name, cut out of board and hung over the barn; bulbs round it.
         mb.texture = s.wood;
-        mb.box({5.0f, y0 + 5.0f, -43.2f}, {19.0f, y0 + 6.3f, -43.12f}, plank * 0.55f, in, false);
-        letters(mb, kShowName, {12.0f, y0 + 5.65f, -43.12f}, X, Y, 0.85f, 0.17f, 0.06f, glm::vec3(1.5f, 1.25f, 0.6f), in, 13.0f);
-        for (float x = 5.1f; x < 19.0f; x += 0.35f)
-            for (float y : {5.06f, 6.24f})
-                mb.ellipsoid({x, y0 + y, -43.09f}, glm::vec3(0.035f), glm::vec3(0.5f, 0.33f, 0.14f), Material::Emissive, 6, 4);
-        for (float x : {5.6f, 18.4f})
-            barrel(mb, {x, y0 + 6.3f, -43.16f}, {x, 14.8f, -43.16f}, 0.012f, 0.012f, steel, in);
+        mb.box({6.4f, 6.2f, -39.72f}, {17.6f, 7.2f, -39.64f}, plank * 0.55f, in, false);
+        letters(mb, kShowName, {12.0f, 6.7f, -39.64f}, X, Y, 0.66f, 0.13f, 0.05f, glm::vec3(0.95f, 0.80f, 0.42f), in, 10.2f);
+        for (float x = 6.5f; x < 17.6f; x += 0.3f)
+            for (float y : {6.26f, 7.14f})
+                mb.ellipsoid({x, y, -39.61f}, glm::vec3(0.035f), glm::vec3(0.5f, 0.33f, 0.14f), Material::Emissive, 6, 4);
+        for (float x : {7.0f, 17.0f})
+            barrel(mb, {x, 7.2f, -39.68f}, {x, 14.8f, -39.68f}, 0.012f, 0.012f, steel, in);
         // The microphone at the front, on a chromed stand.
         const glm::vec3 mic{5.45f, y0, -37.45f};
         mb.cylinder(mic, 0.15f, 0.025f, black, in, 20);
@@ -939,23 +943,23 @@ void DatedEvents::buildMeshes()
     }
     { // The mirror slung over the dancers for the shot from above, in the theater's frame.
         MeshBuilder mb;
-        const glm::vec3 c{13.2f, 6.9f, -40.8f}, a = X * 1.9f, b = glm::normalize(glm::vec3(0.0f, 1.0f, -1.0f)) * 1.35f;
+        const glm::vec3 c{13.2f, 7.8f, -41.6f}, a = X * 1.9f, b = glm::normalize(glm::vec3(0.0f, 1.0f, -1.0f)) * 1.35f;
         mb.quad(c - a - b, c + a - b, c + a + b, c - a + b, glm::vec3(0.85f), Material::Metal);
-        mb.quad(c + a - b, c - a - b, c - a + b, c + a + b, glm::vec3(0.3f, 0.22f, 0.14f), Material::Interior);
+        mb.quad(c + a - b, c - a - b, c - a + b, c + a + b, glm::vec3(0.3f, 0.22f, 0.14f), Material::Plain);
         for (const auto& [p, q] : {std::pair{c - a - b, c + a - b}, std::pair{c - a + b, c + a + b}, std::pair{c - a - b, c - a + b}, std::pair{c + a - b, c + a + b}})
-            barrel(mb, p, q, 0.05f, 0.05f, glm::vec3(0.35f, 0.25f, 0.15f), Material::Interior);
+            barrel(mb, p, q, 0.05f, 0.05f, glm::vec3(0.35f, 0.25f, 0.15f), Material::Plain);
         for (const glm::vec3& p : {c - a + b, c + a + b, c - a - b, c + a - b})
-            barrel(mb, p, {p.x, 14.8f, p.z}, 0.008f, 0.008f, steel, Material::Interior);
+            barrel(mb, p, {p.x, 14.8f, p.z}, 0.008f, 0.008f, steel, Material::Plain);
         m_mirror = up(mb);
     }
     { // The picture sheet, when it's a movie house.
         MeshBuilder mb;
         const glm::vec3 white{1.5f, 1.48f, 1.42f}, dark{0.05f, 0.045f, 0.05f};
-        mb.box({5.2f, 2.0f, -39.6f}, {18.8f, 7.4f, -39.55f}, dark, Material::Interior, false);
-        mb.quad({5.6f, 2.3f, -39.54f}, {18.4f, 2.3f, -39.54f}, {18.4f, 7.1f, -39.54f}, {5.6f, 7.1f, -39.54f}, white, Material::Interior);
+        mb.box({5.2f, 2.0f, -39.6f}, {18.8f, 7.4f, -39.55f}, dark, Material::Plain, false);
+        mb.quad({5.6f, 2.3f, -39.54f}, {18.4f, 2.3f, -39.54f}, {18.4f, 7.1f, -39.54f}, {5.6f, 7.1f, -39.54f}, white, Material::Plain);
         for (float x = 3.7f; x < 20.3f; x += 0.28f) // drapes either side
             if (x < 5.4f || x > 18.5f)
-                barrel(mb, {x, theater::kStageUp, -39.2f}, {x, 8.0f, -39.2f}, 0.16f, 0.16f, glm::vec3(0.36f, 0.05f, 0.07f), Material::Interior);
+                barrel(mb, {x, theater::kStageUp, -39.2f}, {x, 8.0f, -39.2f}, 0.16f, 0.16f, glm::vec3(0.36f, 0.05f, 0.07f), Material::Plain);
         m_screen = up(mb);
     }
     { // One leaf of a front door, hung at its left edge: chrome round plate glass, a porthole bar. 1.5 m by the door's height.
@@ -1007,8 +1011,7 @@ void DatedEvents::buildMeshes()
     }
 }
 
-void DatedEvents::draw(const Simulation& sim, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights,
-                       std::vector<redline::IndoorVolume>& rooms)
+void DatedEvents::draw(const Simulation& sim, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out, std::vector<redline::IndoorVolume>& rooms)
 {
     if (!m_world)
         return;
@@ -1124,29 +1127,12 @@ void DatedEvents::draw(const Simulation& sim, const glm::vec3& viewPos, std::vec
         if (rooms.size() < redline::Renderer::kMaxIndoorVolumes)
             rooms.push_back(v);
     };
-    const glm::vec3 warm{1.0f, 0.82f, 0.58f};
+    const glm::vec3 warm{1.0f, 0.89f, 0.72f};
     using namespace theater;
-    room(0.35f, 23.65f, 0.0f, 4.35f, -kLobby, -0.35f, warm * (up ? 0.8f : 0.12f));
-    room(0.35f, 23.65f, 0.0f, 10.2f, -kHall, -kLobby, warm * (m_onAir ? 0.24f : up ? 0.55f : 0.06f));
-    room(0.35f, 23.65f, 0.0f, 15.2f, -kStageBack - 0.5f, -kHall, warm * (m_onAir ? 1.35f : up ? 0.6f : 0.06f));
-    if (!up)
-        return;
-    const glm::vec3 lamp = redline::photometry::fixtureColor(redline::photometry::Fixture::FluorescentT8);
-    const float strength = glm::max(lamp.x, glm::max(lamp.y, lamp.z));
-    for (float u : {6.0f, 12.0f, 18.0f}) { // the stage lights, from the balcony's front
-        redline::LocalLight l;
-        l.position = f.at(u, 8.2f, -39.4f);
-        l.radius = 14.0f;
-        l.color = warm * strength * (m_onAir ? 1.6f : 0.5f);
-        lights.push_back(l);
-    }
-    for (float u : {5.0f, 12.0f, 19.0f}) {
-        redline::LocalLight l;
-        l.position = f.at(u, 4.0f, -4.5f);
-        l.radius = 8.0f;
-        l.color = warm * strength * 0.5f;
-        lights.push_back(l);
-    }
+    // (Each a little past its walls' faces, so no surface sits on the edge between two lights.)
+    room(0.3f, 23.7f, -0.1f, 4.42f, -kLobby + 0.05f, -0.3f, warm * (up ? 0.85f : 0.12f));
+    room(0.3f, 23.7f, -0.1f, 10.27f, -kHall - 0.1f, -kLobby + 0.05f, warm * (m_onAir ? 0.32f : up ? 0.6f : 0.08f));
+    room(0.3f, 23.7f, -0.1f, 15.25f, -kStageBack - 0.55f, -kHall - 0.1f, warm * (m_onAir ? 1.0f : up ? 0.6f : 0.08f));
 }
 
 void DatedEvents::hangNeon(const World& w, redline::neon::SignSet& signs)
