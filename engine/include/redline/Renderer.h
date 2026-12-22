@@ -668,6 +668,16 @@ public:
         render(meshes, {}, camera, env, viewportSize);
     }
 
+    // A big world keeps its origin near the player and moves it now and then.
+    // Say so before the next render(), with the matrix that takes a place in
+    // the new axes to the same place in the old ones: temporal AA and motion
+    // blur then carry on as if nothing had happened.
+    void moveOrigin(const glm::mat4& oldFromNew)
+    {
+        m_originMove = m_originMove * oldFromNew;
+        m_originMoved = true;
+    }
+
     virtual GraphicsApi api() const = 0;
     // The graphics card's name, e.g. "NVIDIA GeForce RTX 5060".
     virtual const std::string& deviceName() const = 0;
@@ -845,6 +855,8 @@ protected:
     bool m_jitterForUpscaler = false;
     uint32_t m_jitterPhases = 8;
     bool hiddenByOccluders(const DrawEntry& d);
+    glm::mat4 m_originMove{1.0f}; // see moveOrigin()
+    bool m_originMoved = false;
     // Motion vectors without help from the game: each moving copy of a mesh
     // (MeshInstance) is matched to the nearest copy of the same mesh last
     // frame (within a few metres) and DrawEntry::motion set to the difference.

@@ -2607,6 +2607,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.viewProj = viewProjRel;
     fc.invViewProj = glm::inverse(viewProjRel);
     // Temporal AA: last frame's (unjittered) view-projection, taking this frame's camera-relative positions.
+    if (m_originMoved) {
+        m_prevWorldViewProj = m_prevWorldViewProj * m_originMove;
+        m_originMove = glm::mat4(1.0f);
+        m_originMoved = false;
+    }
     fc.prevViewProj = m_prevWorldViewProj * toAbsolute;
     const glm::mat4 worldViewProj = reversedInfiniteProjection(unjittered.projection, nearPlane) * unjittered.view;
     fc.viewProjNoJitter = worldViewProj * toAbsolute;

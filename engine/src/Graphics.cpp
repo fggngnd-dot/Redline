@@ -257,6 +257,16 @@ float halton(uint32_t i, uint32_t base)
 
 CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
 {
+    if (m_originMoved) { // last frame, seen from the new origin
+        m_taa.prevViewProj = m_taa.prevViewProj * m_originMove;
+        const glm::mat4 back = glm::inverse(m_originMove);
+        m_taa.prevCamera = glm::vec3(back * glm::vec4(m_taa.prevCamera, 1.0f));
+        for (auto& [mesh, list] : m_prevOrigins) {
+            for (glm::vec3& p : list)
+                p = glm::vec3(back * glm::vec4(p, 1.0f));
+            std::sort(list.begin(), list.end(), [](const glm::vec3& a, const glm::vec3& b) { return a.x < b.x; });
+        }
+    }
     m_taa.active = (temporalAA || m_jitterForUpscaler) && size.x > 0 && size.y > 0;
     m_taa.viewProj = camera.projection * camera.view;
     m_taa.camera = camera.position;
