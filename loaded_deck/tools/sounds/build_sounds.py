@@ -1,0 +1,374 @@
+"""Cuts Loaded Deck's sounds (loaded_deck/assets/sounds) out of real, openly licensed recordings.
+
+Nothing is synthesised. A sound is only cut, faded, filtered below hearing, levelled and,
+for loops, crossfaded into itself. The recordings, their authors and licences are in
+sources.json next to this file; CREDITS.md is written from the same list, so a
+sound can't be used without being credited.
+
+    python build_sounds.py fetch SOURCES_DIR                 downloads what is missing (no account needed)
+    python build_sounds.py build SOURCES_DIR ../../assets/sounds
+    python build_sounds.py check ../../assets/sounds         format, level and loop-seam checks
+
+Needs numpy, and ffmpeg on the PATH (or `pip install imageio-ffmpeg`).
+
+Output: 48 kHz 16-bit mono FLAC, <group>/<name>_<take>.flac, takes from 1, peak -3 dBFS.
+Files whose name is in LOOPS play end to start with no gap.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+R = 48000
+PEAK = 10 ** (-3 / 20)
+SOURCES = json.load(open(os.path.join(HERE, "sources.json"), encoding="utf8")) if os.path.exists(os.path.join(HERE, "sources.json")) else {}
+
+# --- What is cut from where -------------------------------------------------------------
+# ("cut",  source, start s, end s)            one take, as it is between two times
+# ("hits", source, start s, end s, n, len s)  the n cleanest single hits in a stretch
+# ("loop", source, start s, end s, fade s)    a loop: the end is crossfaded into the start
+# ("quilt", [(source, start, end), ...], total s, fade s)  a longer loop laid from short clean stretches
+
+EVIAN = "fs/59194"      # one whole spin at a real table: launch, 17 s of roll, the drop, the wheel alone
+BANDIT = "fs/316887"    # a mechanical one-armed bandit, taped in 1975
+PAJATSO = "fs/278181"   # coins paid into a metal cup
+
+SOUNDS = {
+    # Roulette
+    "roulette/ball_launch": [("cut", EVIAN, 0.195, 1.60)],
+    "roulette/ball_roll": [("loop", EVIAN, 4.0, 16.4, 0.8)],
+    "roulette/ball_roll_fast": [("loop", EVIAN, 0.55, 3.45, 0.4)],
+    "roulette/ball_deflector": [("cut", EVIAN, a, b) for a, b in
+                                ((20.020, 20.140), (20.145, 20.258), (20.262, 20.365), (20.372, 20.478), (20.482, 20.615),
+                                 (20.625, 20.755), (20.762, 20.885))],
+    "roulette/ball_pocket": [("cut", EVIAN, 20.892, 22.0), ("cut", EVIAN, 21.160, 22.0), ("cut", EVIAN, 21.385, 22.0)],
+    "roulette/ball_drop": [("cut", EVIAN, 20.020, 22.1)],
+    "roulette/wheel_spin": [("quilt", [(EVIAN, 24.35, 26.0), (EVIAN, 25.1, 26.85)], 8.0, 0.4)],
+
+    # Chips
+    "chips/single": [("hits", "fs/271392", 2.0, 79.0, 8, 0.30)],
+    "chips/stack": [("cut", "fs/445142", 2.405, 2.75), ("cut", "fs/445142", 3.785, 4.15), ("cut", "fs/445142", 0.68, 0.98),
+                    ("cut", "fs/445142", 1.03, 1.32), ("cut", "fs/445142", 8.52, 9.02), ("cut", "fs/445142", 9.86, 10.50)],
+    "chips/slide": [("cut", "fs/445141", 11.24, 12.50), ("cut", "fs/445141", 6.03, 7.62), ("cut", "fs/707910", 0.46, 0.97)],
+    "chips/pile_push": [("cut", "fs/532861", 0.085, 0.80), ("cut", "fs/492639", 1.65, 2.50), ("cut", "fs/541524", 0.23, 1.10),
+                        ("cut", "fs/562942", 7.70, 8.95)],
+
+    # Cards
+    "cards/deal": [("cut", "fs/571575", 0.02, 0.62), ("cut", "fs/571576", 0.02, 0.62), ("cut", "fs/571577", 0.02, 0.66),
+                   ("hits", "fs/539274", 4.0, 18.0, 6, 0.32)],
+    "cards/flip": [("hits", "fs/547239", 0.5, 18.6, 6, 0.30)],
+    "cards/shuffle": [("cut", "fs/256508", 0.28, 1.76), ("cut", "fs/569069", 0.03, 1.36), ("cut", "fs/19245", 0.09, 0.90),
+                      ("cut", "fs/220851", 2.10, 3.45), ("cut", "fs/220851", 5.93, 7.45)],
+    "cards/bridge": [("cut", "fs/256508", 3.05, 3.95)],
+    "cards/slide": [("cut", "fs/571574", 0.0, 0.33), ("cut", "fs/571581", 0.0, 0.33), ("cut", "fs/547239", 1.68, 2.15),
+                    ("cut", "fs/547239", 7.68, 8.25), ("cut", "fs/547239", 10.02, 10.55)],
+
+    # Slot machine
+    "slots/lever_pull": [("cut", BANDIT, 14.38, 16.12), ("cut", BANDIT, 19.93, 21.05), ("cut", BANDIT, 24.19, 25.45),
+                         ("cut", BANDIT, 30.65, 32.25), ("cut", BANDIT, 9.76, 11.10)],
+    "slots/reel_spin": [("quilt", [(BANDIT, 11.12, 12.08), (BANDIT, 25.48, 26.36), (BANDIT, 18.02, 19.22)], 5.0, 0.12)],
+    "slots/reel_stop": [("cut", BANDIT, a, b) for a, b in
+                        ((12.10, 12.42), (12.84, 13.14), (16.58, 16.92), (17.13, 17.45), (17.68, 17.98),
+                         (21.70, 22.02), (22.36, 22.66), (26.38, 26.66), (26.92, 27.20), (33.42, 33.72))],
+    "slots/coin_payout": [("cut", BANDIT, 4.62, 5.60), ("cut", BANDIT, 28.38, 29.18), ("cut", BANDIT, 35.62, 36.42),
+                          ("cut", BANDIT, 38.42, 39.20)],
+    "slots/jackpot": [("cut", BANDIT, 41.19, 56.20)],
+    "slots/bell": [("cut", "usc/G20_26_Pinball_Bell", a, b) for a, b in
+                   ((4.555, 6.25), (6.81, 7.72), (26.42, 28.10), (28.44, 30.10), (30.595, 32.25), (32.93, 34.60))],
+    "slots/bell_ring": [("loop", "usc/R04_60_Small_Constant_Bell", 0.12, 4.15, 0.25)],
+
+    # Coins
+    "coins/drop_metal": [("hits", PAJATSO, 80.0, 94.0, 7, 0.20)],
+    "coins/drop_coins": [("cut", "fs/349274", 0.05, 0.42), ("cut", "fs/349281", 0.12, 0.60), ("cut", "fs/349275", 0.17, 0.70),
+                         ("cut", "fs/240780", 0.59, 0.86)],
+    "coins/spin": [("cut", "fs/197214", 0.68, 3.62), ("cut", "fs/197214", 10.48, 14.40), ("cut", "fs/197214", 29.25, 32.95)],
+    "coins/cascade": [("cut", PAJATSO, 0.93, 3.25), ("cut", PAJATSO, 8.52, 10.50), ("cut", PAJATSO, 18.98, 20.75),
+                      ("cut", "fs/261379", 2.50, 6.50), ("cut", "fs/31377", 0.95, 3.55)],
+
+    # Room
+    "room/crowd": [("loop", "usc/G16_05_Casino_Ambience", 2.0, 42.5, 2.5),
+                   ("loop", "usc/GAMECas_Casino_roulette_walla_chips_clicking", 0.3, 37.6, 2.5),
+                   ("loop", "usc/GAMECas_Casino_barroom_walla_roulette_table", 0.5, 48.0, 3.0)],
+    "room/glass_clink": [("hits", "fs/545567", 0.5, 17.4, 6, 0.55), ("hits", "fs/325195", 3.5, 23.0, 4, 0.55)],
+    "room/glass_toast": [("cut", "fs/269395", 2.10, 5.0), ("cut", "fs/178178", 0.0, 2.0)],
+    "room/step_carpet": [("hits", "fs/205731", 0.0, 75.0, 10, 0.30)],
+    "room/step_steel": [("hits", "fs/463665", 17.0, 60.0, 10, 0.60)],
+
+    # Ship
+    "ship/hull_creak": [("cut", "usc/G27_11_Ship_Creaks", a, b) for a, b in
+                        ((12.20, 14.60), (18.55, 22.60), (22.95, 29.0), (30.05, 39.30), (39.40, 42.60), (43.10, 44.45), (48.40, 54.60))],
+    "ship/hull_working": [("loop", "usc/R28_03_Large_Wood_Ship_Creaking", 1.0, 48.0, 3.0)],
+    "ship/storm_wind": [("loop", "usc/G56_18_Hurricane_Wind", 5.5, 54.0, 4.0), ("loop", "usc/R03_03_Cold_Wind_on_Ship", 1.2, 26.2, 3.0),
+                        ("loop", "usc/G55_08_Stormy_Wind", 4.5, 52.0, 4.0)],
+    "ship/waves_hull": [("loop", "usc/G54_30_Waves_Heard_from_Ship_s_Hold", 2.0, 63.0, 4.0), ("loop", "usc/G54_02_Bow_Wave", 1.5, 46.0, 3.0)],
+    "ship/wave_hit": [("cut", "usc/G53_05_Heavy_Wave_Hits", 3.1, 11.3)],
+    "ship/engine_room": [("loop", "wm/WWS_Steamengineandsignalbell", 5.0, 54.0, 1.0),
+                         ("loop", "usc/MOTRTurb_Engine_room_high_whine_from_turbines", 0.3, 24.4, 2.0),
+                         ("loop", "wm/WWS_Halfspeed", 3.0, 46.0, 0.6)],
+    "ship/valve_wheel": [("cut", "fs/31380", a, b) for a, b in
+                         ((2.28, 4.55), (6.98, 8.28), (8.52, 9.82), (10.98, 12.35), (15.80, 16.80), (27.38, 29.55))],
+    "ship/valve_crank": [("cut", "usc/G27_03_Metallic_Crank", 14.0, 20.0)],
+    "ship/pump_motor": [("loop", "usc/G45_16_Submarine_Compressor_Motor", 6.8, 20.0, 1.0),
+                        ("loop", "usc/G40_05_Electric_Motor_with_Hiss", 9.0, 40.0, 2.0)],
+    "ship/horn": [("cut", "usc/G37_08_Ship_Horn", 6.50, 11.6), ("cut", "usc/G37_08_Ship_Horn", 12.85, 17.6),
+                  ("cut", "usc/G37_08_Ship_Horn", 3.60, 5.0)],
+    "ship/bell": [("cut", "usc/G20_17_Ship_s_Bell", 75.0, 77.15)],
+    "ship/thunder": [("cut", "usc/R30_28_Classic_Thunder_Clap", 0.50, 9.6), ("cut", "usc/R30_29_Classic_Thunder_Clap", 1.12, 5.05),
+                     ("cut", "usc/R30_30_Classic_Thunder_Clap", 0.78, 8.6),
+                     ("cut", "usc/G46_06_Treble_Heavy_Thunder_Crack", 4.80, 20.5), ("cut", "usc/G46_06_Treble_Heavy_Thunder_Crack", 73.3, 97.5),
+                     ("cut", "usc/G46_10_Thunderclap_and_Roll", 1.93, 7.7), ("cut", "usc/G46_11_Rolling_Thunder", 0.73, 12.1)],
+    "ship/thunder_far": [("cut", "usc/THUN_Thunder_long_distant_rolling_sound", 0.0, 15.6), ("cut", "usc/THUN_Rolling_thunder_rumble", 0.0, 21.0)],
+}
+# Takes that must sound the moment they are played: any quiet before the first knock is trimmed off.
+PROMPT = ("roulette/ball_deflector", "roulette/ball_pocket", "roulette/ball_drop", "chips/", "slots/bell", "slots/reel_stop", "slots/coin_payout",
+          "coins/drop_coins", "room/glass_toast", "ship/horn", "ship/bell", "ship/valve_wheel", "ship/thunder")
+LOOPS = {k for k, v in SOUNDS.items() if v[0][0] in ("loop", "quilt")}
+
+
+def ffmpeg():
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+    return exe
+
+
+def decode(path):
+    raw = subprocess.run([ffmpeg(), "-v", "error", "-i", path, "-ac", "1", "-ar", str(R), "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).astype(np.float64)
+
+
+_cache = {}
+
+
+def load(root, key):
+    """A whole recording, with everything below 25 Hz (tape rumble, DC) taken out."""
+    if key not in _cache:
+        x = decode(os.path.join(root, key + "." + SOURCES[key]["ext"]))
+        n = len(x)
+        f = np.fft.rfftfreq(n + R, 1 / R)
+        g = 1 / np.sqrt(1 + (25 / np.maximum(f, 1e-3)) ** 8)
+        _cache[key] = np.fft.irfft(np.fft.rfft(x, n + R) * g, n + R)[:n]
+    return _cache[key]
+
+
+def piece(x, a, b):
+    return x[max(0, int(round(a * R))):int(round(b * R))].copy()
+
+
+def fade(x, head, tail):
+    h, t = max(1, int(head * R)), max(1, min(len(x) // 2, int(tail * R)))
+    x = x.copy()
+    x[:h] *= np.sin(np.linspace(0, np.pi / 2, h)) ** 2
+    x[-t:] *= np.cos(np.linspace(0, np.pi / 2, t)) ** 2
+    return x
+
+
+def cut(x):
+    """Fades sized to the sound: short ones keep their attack, long ones ride out."""
+    d = len(x) / R
+    return fade(x, 0.002 if d < 3 else 0.008, min(1.5, 0.25 * d))
+
+
+def prompt(x):
+    """Starts 4 ms before the sound first comes within 20 dB of its peak."""
+    first = int(np.argmax(np.abs(x) > 0.1 * np.abs(x).max()))
+    return x[max(0, first - int(0.004 * R)):]
+
+
+def hits(x, a, b, count, length):
+    """The `count` cleanest single hits: a sharp onset out of quiet, with nothing else until it has died away."""
+    y = piece(x, a, b)
+    hop = int(0.002 * R)
+    n = len(y) // hop
+    e = np.sqrt((y[:n * hop].reshape(n, hop) ** 2).mean(axis=1)) + 1e-7
+    floor = np.percentile(e, 20)
+    span = int(length / 0.002)
+    found, last = [], -span
+    for i in range(12, n - span):
+        before = e[i - 12:i - 1].max()
+        if e[i:i + 4].max() > 4 * before and e[i] > 2 * before and e[i:i + 8].max() > 6 * floor and i - last > 20:
+            last = i
+            peak = e[i:i + 15].max()
+            tail = e[i + span - 10:i + span].max()
+            again = e[i + 40:i + span].max()  # a second hit inside the take
+            found.append((np.log(peak / before) + np.log(peak / tail) + 1.5 * np.log(peak / again), i))
+    # Best first, no overlaps; then back in time order so takes come from across the recording.
+    keep = []
+    for _, i in sorted(found, reverse=True):
+        if all(abs(i - j) >= span for j in keep):
+            keep.append(i)
+        if len(keep) == count:
+            break
+    if len(keep) < count:
+        print(f"    only {len(keep)} of {count} clean hits")
+    return [y[max(0, i * hop - int(0.004 * R)):i * hop + int(length * R)] for i in sorted(keep)]
+
+
+def join(a, b, n):
+    """Lays b over the last n samples of a. Power-true fade: straight when the two agree, equal-power when they don't."""
+    t = np.linspace(0, 1, n)
+    p, q = a[-n:], b[:n]
+    r = float(np.clip((p * q).sum() / (np.sqrt((p * p).sum() * (q * q).sum()) + 1e-12), 0, 1))
+    fo, fi = np.cos(t * np.pi / 2), np.sin(t * np.pi / 2)
+    g = 1 / np.sqrt(1 + 2 * r * fo * fi)
+    return np.concatenate([a[:-n], (p * fo + q * fi) * g, b[n:]])
+
+
+def loop(x, a, b, xf):
+    """Slides the end point up to 0.6 s to where the machine or wave is at the same point of its cycle, then folds the tail over the head."""
+    n = int(xf * R)
+    s = int(a * R)
+    e = min(int(b * R), len(x))
+    head = x[s:s + n]
+    reach = min(int(0.6 * R), (e - s) // 6)
+    seg = x[e - n - reach:e]
+    m = len(seg) + n
+    c = np.fft.irfft(np.fft.rfft(seg, m) * np.conj(np.fft.rfft(head, m)), m)[:reach + 1]
+    k = int(np.argmax(c))
+    tail = seg[k:k + n]
+    body = x[s + n:e - n - reach + k]
+    # body, then tail fading into head; the file ends where the body begins
+    return np.concatenate([body, join(tail, head, n)])
+
+
+def quilt(root, parts, total, xf):
+    """Lays short clean stretches one after another, equal in level, and closes the ring."""
+    n = int(xf * R)
+    src = [piece(load(root, s), a, b) for s, a, b in parts]
+    lev = np.median([np.sqrt((p ** 2).mean()) for p in src])
+    src = [p * lev / np.sqrt((p ** 2).mean()) for p in src]
+    y, i = src[0], 1
+    while len(y) < total * R:
+        y = join(y, src[i % len(src)], n)
+        i += 1
+    return np.concatenate([y[n:-n], join(y[-n:], y[:n], n)])
+
+
+def save(path, x):
+    x = x * (PEAK / np.abs(x).max())
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    pcm = np.round(x * 32767 + (np.random.default_rng(1).random(len(x)) - np.random.default_rng(2).random(len(x)))).astype("<i2")
+    subprocess.run([ffmpeg(), "-v", "error", "-y", "-f", "s16le", "-ar", str(R), "-ac", "1", "-i", "-", "-map_metadata", "-1", "-fflags", "+bitexact",
+                    "-flags:a", "+bitexact", "-c:a", "flac", "-compression_level", "8", path], input=pcm.tobytes(), check=True)
+
+
+def build(root, out):
+    used = {}
+    for name, takes in SOUNDS.items():
+        k = 0
+        for t in takes:
+            kind = t[0]
+            srcs = sorted({p[0] for p in t[1]}) if kind == "quilt" else [t[1]]
+            if kind == "cut":
+                p = piece(load(root, t[1]), t[2], t[3])
+                made = [cut(prompt(p) if name.startswith(PROMPT) else p)]
+            elif kind == "hits":
+                made = [fade(h, 0.002, 0.35 * len(h) / R) for h in hits(load(root, t[1]), *t[2:])]
+            elif kind == "loop":
+                made = [loop(load(root, t[1]), *t[2:])]
+            else:
+                made = [quilt(root, *t[1:])]
+            for m in made:
+                k += 1
+                save(os.path.join(out, f"{name}_{k}.flac"), m)
+                for s in srcs:
+                    used.setdefault(s, {}).setdefault(name, []).append(k)
+        print(f"{name}: {k}")
+    credits(out, used)
+
+
+def credits(out, used):
+    unused = set(SOURCES) - set(used)
+    assert not unused, f"in sources.json but not used: {unused}"
+    lines = ["# Loaded Deck sound credits", "",
+             "Every sound is cut from a **real recording**. Nothing is synthesised or AI-made. All are **CC0** (public domain) or",
+             "**CC BY** (free for commercial use, with credit); never NC or ND. This page is written by",
+             "`loaded_deck/tools/sounds/build_sounds.py`, which also cuts the sounds; edit that and its `sources.json`, not this file.", "",
+             "Changes made to every recording: cut to length, faded, mixed to mono, rumble below 25 Hz removed, levelled to -3 dBFS peak,",
+             "and loops crossfaded into themselves. The Freesound recordings are the site's high-quality previews.", "",
+             "**Loops** (play end to start): " + ", ".join(f"`{n}`" for n in SOUNDS if n in LOOPS) + ".", "",
+             "| Used for (takes) | Recording | By | Licence |", "|---|---|---|---|"]
+    rows = []
+    for s, names in used.items():
+        i = SOURCES[s]
+        what = ", ".join(f"{n} ({ranges(t)})" for n, t in names.items())
+        rows.append((what, f"| {what} | [{i['title'].replace('|', '/')}]({i['page']}) | {i['author']} | [{i['licence']}]({i['licence_url']}) |"))
+    order = list(SOUNDS)
+    rows.sort(key=lambda r: order.index(r[0].split(" (")[0]))
+    with open(os.path.join(out, "CREDITS.md"), "w", encoding="utf8", newline="\n") as f:
+        f.write("\n".join(lines + [r[1] for r in rows]) + "\n")
+
+
+def ranges(t):
+    return str(t[0]) if len(t) == 1 else f"{t[0]}-{t[-1]}" if t == list(range(t[0], t[-1] + 1)) else ", ".join(map(str, t))
+
+
+def check(out):
+    """Fails on a wrong format, a wrong level, a click at either end of a take, or an audible loop seam."""
+    bad = count = 0
+    for name in SOUNDS:
+        k = 1
+        while os.path.exists(p := os.path.join(out, f"{name}_{k}.flac")):
+            head = open(p, "rb").read(42)
+            v = int.from_bytes(head[18:26], "big")
+            rate, ch, bits = v >> 44, (v >> 41 & 7) + 1, (v >> 36 & 31) + 1
+            x = decode(p)
+            why = []
+            if (rate, ch, bits) != (48000, 1, 16):
+                why.append(f"format {rate}/{ch}/{bits}")
+            pk = 20 * np.log10(np.abs(x).max())
+            if abs(pk + 3) > 0.1:
+                why.append(f"peak {pk:.1f}")
+            if name in LOOPS:
+                y = np.concatenate([x[-R:], x[:R]])
+                d = np.abs(np.diff(y, 2))  # a click is a jump in slope
+                if d[R - 4:R + 2].max() > np.percentile(d, 99.95) * 1.5:
+                    why.append("click at the seam")
+                w = int(0.1 * R)
+                e = np.array([np.sqrt((x[i:i + w] ** 2).mean()) for i in range(0, len(x) - w, w)])
+                j = np.abs(np.diff(20 * np.log10(e + 1e-6)))
+                seam = abs(20 * np.log10(np.sqrt((x[-w:] ** 2).mean()) / np.sqrt((x[:w] ** 2).mean())))
+                if seam > max(1.5, np.percentile(j, 99)):
+                    why.append(f"level jumps {seam:.1f} dB at the seam")
+            elif max(abs(x[0]), abs(x[-1])) > 0.003:
+                why.append("does not start and end in silence")
+            count += 1
+            if why:
+                bad += 1
+                print("BAD", p, "; ".join(why))
+            k += 1
+        if k == 1:
+            bad += 1
+            print("MISSING", name)
+    print(f"{count} files, {bad} problems")
+    return bad
+
+
+def fetch(root):
+    for key, s in SOURCES.items():
+        p = os.path.join(root, key + "." + s["ext"])
+        if not os.path.exists(p):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            print("fetching", s["file"])
+            with urllib.request.urlopen(urllib.request.Request(s["file"], headers={"User-Agent": "sound-build/1.0"}), timeout=300) as r:
+                data = r.read()
+            with open(p, "wb") as f:
+                f.write(data)
+            time.sleep(1)
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1]
+    if mode == "fetch":
+        fetch(sys.argv[2])
+    elif mode == "build":
+        build(sys.argv[2], sys.argv[3])
+    else:
+        sys.exit(1 if check(sys.argv[2]) else 0)
