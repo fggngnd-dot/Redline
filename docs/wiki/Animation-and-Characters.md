@@ -32,6 +32,12 @@
   wardrobe garments with their own atlases, and tattoos. The outputs are committed in
   `assets/characters/teo/`, so the game never needs Blender. How to rebuild:
   [tools/characters/README.md](../../tools/characters/README.md).
+- **Skin up close**: the 2048 face and body maps carry each person's colour, shape and fine lines
+  (forehead, crow's feet, nasolabial line), which deepen with the spec's `age`. Pores and the
+  skin's fine furrows are too small for those maps, so one tiling 2.5 cm patch
+  (`assets/characters/skin/`, made procedurally by `tools/characters/build_skin_micro.py`) repeats
+  over every skin layer in close-ups. Its strength per spot sits in the ARM map's blue channel, and
+  how often it repeats is given per layer by the `.char` file's `microrepeat` lines.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
 - **Looks are not cosmetic only**: clothes, hair, tattoos and grime change how people and the police

@@ -926,6 +926,16 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             d.flatColor = glm::vec3(0.5f);
             d.flatRoughness = 0.7f;
             wardrobeLayers.emplace_back(atlas, lib.add(d));
+        } else if (key == "micro") {
+            std::string normal, cavity;
+            ls >> normal >> cavity;
+            pack.microNormal = redline::assetPath(dir + normal);
+            pack.microCavity = redline::assetPath(dir + cavity);
+        } else if (key == "microrepeat") {
+            std::string tile;
+            float r = 0.0f;
+            if (ls >> tile >> r)
+                pack.microRepeat[tile] = r;
         } else if (key == "headisland") {
             ls >> pack.headMinY >> pack.headUV.x >> pack.headUV.y >> pack.headUV.z >> pack.headUV.w >> pack.tiles >> pack.margin;
         } else if (key == "layer") {
@@ -940,6 +950,7 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             d.normalStrength = 1.0f;
             d.flatColor = glm::vec3(0.62f, 0.45f, 0.36f);
             d.flatRoughness = 0.5f;
+            d.metalness = 0.0f; // skin has no metal: arm.b carries the micro-detail strength instead
             const int layer = lib.add(d);
             if (tile == "body")
                 pack.bodyLayer = layer;

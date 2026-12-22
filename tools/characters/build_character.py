@@ -362,7 +362,7 @@ def main():
             fh = (hy > 0.55) * (hy < 1.9) * (ax < 1.05) * front
             for i, yl in enumerate((0.95, 1.2, 1.45)):
                 wob = 0.025 * np.sin(hx * 7.0 + i * 1.7) + 0.02 * np.sin(hx * 13.0 + i)
-                disp -= fh * (0.00011 + 0.00008 * age) * gauss(hy - yl - wob, 0.035) * gauss(hx, 0.75 - 0.08 * i)
+                disp -= fh * (0.00008 + 0.00025 * age) * gauss(hy - yl - wob, 0.035) * gauss(hx, 0.75 - 0.08 * i)
             # Glabella: two short vertical lines between the brows.
             for s in (-1, 1):
                 disp -= 0.00012 * front * gauss(hx - s * 0.09, 0.03) * gauss(hy - 0.42, 0.13)
@@ -372,7 +372,7 @@ def main():
                 ang = np.arctan2(hy - cy, (hx - cx) * s)
                 r = np.hypot(hx - cx, hy - cy)
                 rays = sum(gauss(ang - a, 0.07) for a in (-0.45, -0.1, 0.3))
-                disp -= (0.00007 + 0.0001 * age) * rays * gauss(r - 0.28, 0.14) * (r > 0.12)
+                disp -= (0.00004 + 0.00025 * age) * rays * gauss(r - 0.28, 0.14) * (r > 0.12)
             # Under-eye crease (a soft arc under each eye).
             for s in (-1, 1):
                 ex = hx - s * 0.5
@@ -438,6 +438,18 @@ def main():
             for s in (-1, 1):
                 ex = hx - s * 0.5
                 under += gauss(hy + 0.22 - 0.2 * ex * ex, 0.09) * gauss(ex, 0.3) * front
+            # Fine lines that are always there and deepen with age (expression wrinkles are
+            # separate, in the game's wrinkle maps): the nasolabial line from the nose wing to
+            # past the mouth corner, a second faint line under each eye, and small lines at the
+            # outer mouth corners.
+            p2 = np.stack([hx, hy], 1)
+            for s in (-1, 1):
+                dnl, tnl = seg_dist(p2, np.array([s * 0.27, my0 + 0.34]), np.array([s * 0.47, my0 - 0.06]))
+                disp -= (0.00006 + 0.00022 * age) * gauss(dnl, 0.022) * np.sin(np.pi * np.clip(tnl, 0, 1)) ** 0.5 * front
+                ex = hx - s * 0.5
+                disp -= (0.00003 + 0.00012 * age) * gauss(hy - (-0.4 + 0.22 * ex * ex), 0.025) * gauss(ex, 0.25) * front
+                dmc, tmc = seg_dist(p2, np.array([s * 0.4, my0 - 0.02]), np.array([s * 0.47, my0 - 0.16]))
+                disp -= (0.00002 + 0.00012 * age) * gauss(dmc, 0.015) * front
             attrs["under"] = np.clip(under, 0, 1)
             attrs["lips"] = lipm
             # The vermilion border: the thin pale ridge ("white roll") where the lip meets the skin,
@@ -468,6 +480,14 @@ def main():
                 ex = hx - s * 0.5
                 lid += gauss(hy - 0.1 - 0.25 * ex * ex, 0.07) * gauss(ex, 0.28) * front
             attrs["lid"] = np.clip(lid, 0, 1)
+            # How strongly the game's tiling micro-detail (skin_micro_normal: pores and fine
+            # furrows, tools/characters/build_skin_micro.py) shows: deepest on the nose and inner
+            # cheeks, shallow on the lips, lids and thin skin under the eyes.
+            nose = gauss(np.hypot(hx, hy + 0.45), 0.28) * front
+            cheek = sum(gauss(np.hypot(hx - s * 0.45, hy + 0.55), 0.3) for s in (-1, 1)) * front
+            micro = 0.6 + 0.4 * nose + 0.15 * cheek
+            micro = micro * (1 - 0.6 * lipm) * (1 - 0.45 * np.clip(lid + 0.6 * thin, 0, 1))
+            attrs["micro"] = np.clip(micro, 0.25, 1)
         else:
             # Knuckle creases: rings around the fingers at their joints.
             kn = np.zeros(n)
@@ -493,6 +513,7 @@ def main():
             for k in ("brow", "beard", "under", "lips", "tzone", "mole", "scar", "lid", "lipedge", "thin"):
                 attrs[k] = np.zeros(n)
             attrs["pore"] = np.full(n, 0.35)
+            attrs["micro"] = np.full(n, 0.65)
         co += nor * disp[:, None]
         m.vertices.foreach_set("co", co.ravel())
         m.update()
@@ -522,6 +543,11 @@ def main():
         bsdf = N.new("ShaderNodeBsdfPrincipled")
         L.new(bsdf.outputs[0], out.inputs[0])
         coord = N.new("ShaderNodeTexCoord")
+        # The micro-detail strength rides on emission, baked on its own pass into the ARM map's
+        # blue channel (skin has no metal). The diffuse colour bake ignores emission.
+        _ma = N.new("ShaderNodeAttribute"); _ma.attribute_name = "micro"
+        L.new(_ma.outputs["Color"], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = 1.0
 
         def attr(nm):
             a = N.new("ShaderNodeAttribute")
@@ -737,6 +763,22 @@ def main():
     bake("rough", "Non-Color", 1, type="ROUGHNESS")
     bake("normal", "Non-Color", 1, type="NORMAL", normal_space="TANGENT")
     bake("ao", "Non-Color", args.ao_samples, type="AO")
+    bake("micro", "Non-Color", 1, type="EMIT")
+
+    # How many times the 2.5 cm micro-detail tile repeats across each layer's UV square.
+    uvl = low.data.uv_layers["bake"].data
+    uvs = np.zeros(len(uvl) * 2); uvl.foreach_get("uv", uvs); uvs = uvs.reshape(-1, 2)
+    wco = np.array([low.matrix_world @ v.co for v in low.data.vertices])
+    uv_area = np.zeros(len(tiles)); w_area = np.zeros(len(tiles))
+    for poly in low.data.polygons:
+        li = list(poly.loop_indices); vi = list(poly.vertices)
+        for k in range(1, len(li) - 1):
+            a, b, c = uvs[li[0]], uvs[li[k]], uvs[li[k + 1]]
+            uv_area[poly.material_index] += abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2
+            pa, pb, pc = wco[vi[0]], wco[vi[k]], wco[vi[k + 1]]
+            w_area[poly.material_index] += np.linalg.norm(np.cross(pb - pa, pc - pa)) / 2
+    micro_rep = {t: float(np.sqrt(w_area[i] / max(uv_area[i], 1e-12)) / 0.025) for i, t in enumerate(tiles)}
+    log("micro tile repeats per UV square:", ", ".join("%s %.0f" % kv for kv in micro_rep.items()))
 
     # --- 5. Write the maps and the pack file ---
     from PIL import Image
@@ -762,7 +804,8 @@ def main():
         nrm = pixels(images[(t, "normal")])[..., :3]
         ao = pixels(images[(t, "ao")])[..., 0]
         rough = pixels(images[(t, "rough")])[..., 0]
-        arm = np.stack([0.35 + 0.65 * ao, rough, np.zeros_like(ao)], axis=-1)
+        micro = pixels(images[(t, "micro")])[..., 0]
+        arm = np.stack([0.35 + 0.65 * ao, rough, micro], axis=-1)
         f = {}
         for kind, arr in (("albedo", alb), ("normal", nrm), ("arm", arm)):
             fn = "%s_%s.jpg" % (t, kind)
@@ -781,6 +824,10 @@ def main():
             f.write("age %d\n" % int(spec["age"]))
         for t in tiles:
             f.write("layer %s %s %s %s\n" % (t, files[t]["albedo"], files[t]["normal"], files[t]["arm"]))
+        # Skin micro-detail: arm.b = strength; tile repeats per layer UV square (2.5 cm tile).
+        f.write("micro ../skin/skin_micro_normal.png ../skin/skin_micro_cavity.png\n")
+        for t in tiles:
+            f.write("microrepeat %s %.1f\n" % (t, micro_rep[t]))
     with open(os.path.join(args.out, name + ".faceuv"), "w") as f:
         f.write("# The face layer's UVs (MakeHuman face_solid layout, CC0): base.obj face index (every group counted), then u v per corner\n")
         for gi in face_faces:
