@@ -82,7 +82,22 @@ An event can only name events above it. A mistake stops the file from loading, a
 An effect lasts as long as its event. Where something stays broken afterwards (the sign,
 the scaffold), `clears` says until when: watch for `Over` and `Cleared`.
 
+## On the streets
+
+`src/tokyo/Happenings.h` stages the street events near you. Each event has a look: who comes, how
+they stand (in groups, in a ring, crossing, spread along a street), what they do
+with their arms, the line you read when you get close, and its name on the map while it is on.
+A `power_out` event darkens its district: windows and lamps fail together, neon goes sign by sign.
+
+`--event bars_close` starts a picture run standing by that event, `--night 7` picks the night.
+
+An event without a look does nothing in the street. That is still true of: `race`,
+`last_tram`, `ice_trucks`, `underpass_flood`, `sign_falls`, `scaffold_folds`, `surge`, `temple_bell`
+and everything aboard. Outcomes are drawn but not shown. `guitar_round`, `flowers`, `fire_watch`,
+`noodle_rider`, `ivy_kids` and `kids_moved_on` belong to the street characters.
+
 ## Still open
+
 
 - **Rooms.** `den`, `cabaret`, `ballroom`, `dining` and `cabin` are not built. Their ship
   positions are guesses fore and aft of the hall.

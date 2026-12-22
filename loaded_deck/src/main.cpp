@@ -17,6 +17,7 @@
 #include "tokyo/Landmarks.h"
 #include "tokyo/Lender.h"
 #include "tokyo/StreetMap.h"
+#include "tokyo/Happenings.h"
 #include "tokyo/Outfitters.h"
 #include "tokyo/Traffic.h"
 #include "tokyo/Wheel.h"
@@ -66,6 +67,8 @@ struct Options {
     glm::vec2 look{0.0f};    // --look x,y: seated, glancing round the room (-1..1, as the pointer)
     bool book = false;       // --book: the barman's book open
     int win = 0;             // --win N: that much won, a second before the picture
+    int night = 1964;        // --night N: which night's timetable a picture run gets
+    std::string event;       // --event ID: standing by that event, once it has begun
     int shop = -1;           // --shop 0 or 1: outside the bathhouse or the pawnshop
     bool lender = false;     // --lender: at his door
     bool ending = false;     // --ending: the last page
@@ -104,6 +107,8 @@ Options parse(int argc, char** argv)
         else if (is("--look")) std::sscanf(v, "%f,%f", &o.look.x, &o.look.y);
         else if (is("--wet")) o.wet = float(std::atof(v));
         else if (is("--win")) o.win = std::atoi(v);
+        else if (is("--night")) o.night = std::atoi(v);
+        else if (is("--event")) o.event = v;
         else if (is("--shop")) o.shop = std::atoi(v);
         else if (a == "--book") o.book = true;
         else if (a == "--lender") o.lender = true;
@@ -250,16 +255,26 @@ int main(int argc, char** argv)
         trip.jump(opt.trip > 1.0f ? opt.trip - 1.0f : opt.trip);
     }
     // When the last launch goes: the wind decides, so it differs from night to night.
-    deck::Timetable table;
+    float yaw = deck::radians(opt.yaw), pitch = deck::radians(opt.pitch), hour = opt.hour, fall = 0.0f, bob = 0.0f;
+    deck::tokyo::Happenings events(city, network, physics);
     float lastBoat = 26.0f;
-    if (table.load(redline::assetPath("deck/data/timetable.txt"))) {
-        const deck::Tonight tonight(table, opt.shot.empty() ? uint64_t(std::time(nullptr)) : 1964);
-        const int last = tonight.last("launch_out");
-        lastBoat = last >= 0 ? tonight.entries()[size_t(last)].start : 0.0f;
-        if (const int m = int(lastBoat * 60.0f) % 720; last >= 0)
+    auto plan = [&](uint64_t seed) {
+        events.begin(seed, hour);
+        lastBoat = events.lastBoat();
+        if (const int m = int(lastBoat * 60.0f) % 720; lastBoat > 0.0f)
             ship.company().rumour("\"Last launch out of Harumi tonight is " + std::to_string(m < 60 ? 12 : m / 60) + (m % 60 < 10 ? ":0" : ":") + std::to_string(m % 60) + ". After that nobody else comes.\"");
-    } else
-        redline::log::error(table.error());
+    };
+    if (events.load(redline::assetPath("deck/data/timetable.txt")))
+        plan(opt.shot.empty() ? uint64_t(std::time(nullptr)) : uint64_t(opt.night));
+    if (!opt.event.empty()) {
+        if (!events.view(opt.event, opt.at, yaw, hour)) {
+            redline::log::error("--event: " + opt.event + " isn't on that night");
+            return 1;
+        }
+        events.begin(uint64_t(opt.night), hour);
+        view.preload(opt.at);
+        redline::log::info("At " + opt.event + ": " + std::to_string(opt.at.x) + ", " + std::to_string(opt.at.z) + ", hour " + std::to_string(hour));
+    }
     if (opt.pool.x >= 0.0f)
         ship.showPool(opt.pool.x, deck::radians(opt.pool.y), deck::radians(opt.pool.z));
     if (opt.sit >= 0)
@@ -267,7 +282,6 @@ int main(int argc, char** argv)
     if (opt.look != glm::vec2(0.0f))
         ship.glance(opt.look);
     redline::physics::CharacterController walker(physics, {.height = 1.72f}, opt.at);
-    float yaw = deck::radians(opt.yaw), pitch = deck::radians(opt.pitch), hour = opt.hour, fall = 0.0f, bob = 0.0f;
 
     // A picture run is silent; --hear mixes its sound into a file instead.
     std::unique_ptr<deck::Sound> sound;
@@ -357,6 +371,7 @@ int main(int argc, char** argv)
                 night = deck::Night(uint64_t(std::time(nullptr)));
                 wear = {};
                 hour = opt.hour;
+                plan(uint64_t(std::time(nullptr)));
                 aboard = over = false;
                 ship.setBallast(0.0f);
                 if (wheel.driving())
@@ -434,8 +449,14 @@ int main(int argc, char** argv)
                 inTheWay.push_back({{feet.x, feet.z}, {v.x, v.z}, atWheel ? wheel.size() + 0.3f : 0.35f});
                 for (const glm::vec2& p : crowd.inTheRoad())
                     inTheWay.push_back({p});
+                for (const glm::vec2& p : events.inTheRoad())
+                    inTheWay.push_back({p});
                 traffic.update(dt, feet, hour, seconds, inTheWay);
                 crowd.update(dt, feet, hour, seconds, env.rain);
+                events.update(dt, feet, hour, seconds, env.rain);
+                if (night.noteFor <= 0.0f)
+                    if (const std::string news = events.news(); !news.empty())
+                        night.say(news, 6.0f);
                 if (atWheel)
                     wheel.drive(dt, window, env.wetness);
                 else {
@@ -493,10 +514,23 @@ int main(int argc, char** argv)
         view.update(eye.at, eye.forward, {feet});
         lap("stream");
         meshes.clear();
+        const size_t gridThings = instances.size(), gridLamps = renderer.localLights.size();
         view.draw(eye.at, hour, seconds, env.nightLights, meshes, instances, renderer.localLights);
+        const size_t signs = instances.size();
         outfitters.draw(people, eye.at, hour, seconds, instances, renderer.localLights, renderer.bonePalette);
         lender.draw(people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
         landmarks.draw(eye.at, hour, seconds, env.nightLights, instances, renderer.localLights);
+        things.draw(eye.at, seconds, env.nightLights, instances, renderer.localLights);
+        renderer.blackouts = events.dark();
+        if (!renderer.blackouts.empty()) { // everything up to here hangs on the city's power
+            for (size_t i = gridThings; i < instances.size(); ++i)
+                if ((int(instances[i].params.w + 0.5f) & 64) == 0)
+                    instances[i].params.w += 64.0f;
+            for (size_t i = gridThings; i < signs; ++i)
+                instances[i].params.x *= events.sign(instances[i].position);
+            for (size_t i = gridLamps; i < renderer.localLights.size(); ++i)
+                renderer.localLights[i].color *= events.power(renderer.localLights[i].position);
+        }
         bay.draw(eye.at, env, instances);
         deck::Stage afloat = ship.frame();
         afloat.out = &instances;
@@ -504,12 +538,12 @@ int main(int argc, char** argv)
         liner.draw(afloat, eye.at, seconds, aboard);
         trip.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
         if (!aboard) {
+            events.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
             crowd.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
             if (wheel.driving())
                 wheel.draw(people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
             traffic.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
         }
-        things.draw(eye.at, seconds, env.nightLights, instances, renderer.localLights);
         if (env.rain > 0.0f) {
             redline::MeshInstance r;
             r.mesh = &rainDrops;
@@ -596,6 +630,8 @@ int main(int argc, char** argv)
                 std::vector<deck::tokyo::StreetMap::Mark> marks{{"The launch", deck::Trip::pier()}, {"The lender", {lender.door().x, lender.door().z}}};
                 marks.push_back({"Bathhouse", {outfitters.door(0).x, outfitters.door(0).z}});
                 marks.push_back({"Pawnshop", {outfitters.door(1).x, outfitters.door(1).z}});
+                for (const auto& m : events.marks(hour))
+                    marks.push_back({m.name, m.at});
                 if (const deck::tokyo::Parked* p = traffic.van())
                     marks.push_back({"Your van", {p->at.x, p->at.z}});
                 if (window.wasKeyPressed(Key::M))

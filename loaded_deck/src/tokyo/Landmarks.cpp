@@ -65,6 +65,16 @@ void Landmarks::clearGround(City& city)
     }
 }
 
+bool Landmarks::grounds(glm::vec2 p)
+{
+    for (const Site& s : kSites) {
+        const glm::vec3 q = glm::transpose(turned(s.yaw)) * glm::vec3(p.x - s.at.x, 0, p.y - s.at.y);
+        if (q.x > s.lo.x - 1.0f && q.x < s.hi.x + 1.0f && q.z > s.lo.y - 1.0f && q.z < s.hi.y + 1.0f)
+            return true;
+    }
+    return false;
+}
+
 bool Landmarks::load(redline::TextureLibrary& lib)
 {
     std::vector<std::string> names;
