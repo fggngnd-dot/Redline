@@ -33,6 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <map>
 #include <string>
 
 namespace {
@@ -48,6 +49,7 @@ struct Options {
     std::string play;       // --play "steps": the run plays the game by itself (Script.h); with --shot
     bool vsync = true;
     bool begin = false;     // --begin: where a played night begins, in a picture run
+    float thin = 0.35f;     // --thin: how faint a far lamp may be before it goes out (0 keeps all)
     bool ahead = false;     // --ahead: a picture run at the priority the game has when played
     bool aboard = false;    // --aboard x,z,yaw,pitch: start in the casino, standing there (ship's frame)
     glm::vec4 deckAt{0.0f, 18.6f, 0.0f, 0.0f};
@@ -85,6 +87,7 @@ Options parse(int argc, char** argv)
         else if (is("--gas")) o.gas = float(std::atof(v));
         else if (is("--sit")) { o.sit = std::atoi(v); o.aboard = true; }
         else if (is("--cash")) o.cash = std::atoi(v);
+        else if (is("--thin")) o.thin = float(std::atof(v));
         else if (is("--heat")) o.heat = float(std::atof(v));
         else if (is("--debt")) o.debt = std::atoi(v);
         else if (is("--pumps")) { o.pumps = float(std::atof(v)); o.aboard = true; }
@@ -250,6 +253,7 @@ int main(int argc, char** argv)
     std::vector<redline::MeshInstance> instances;
     double last = window.time(), slowest = 0.0, gpu = 0.0, cpu = 0.0;
     int counted = 0;
+    std::map<std::string, double> passes; // the graphics card's work, by kind
     // Where a slow frame's time went (picture runs): named laps since the frame began.
     std::vector<std::pair<const char*, double>> laps;
     auto lap = [&](const char* name) { laps.emplace_back(name, window.time()); };
@@ -298,6 +302,9 @@ int main(int argc, char** argv)
             times.push_back(float(now - last) * 1000.0f);
             gpu += double(renderer.stats().gpuFrameMs);
             ++counted;
+            if (!opt.shot.empty())
+                for (const auto& p : renderer.stats().gpuPasses)
+                    passes[p.name] += double(p.ms);
         }
         last = now;
         const float seconds = float(frame ? now : 0.0);
@@ -470,6 +477,15 @@ int main(int argc, char** argv)
             r.params = {0.10f + 0.14f * env.rain, 0.0f, 0.0f, 32.0f + 256.0f};
             instances.push_back(r);
         }
+        // Far lamps too faint to notice go out, gently: in the avenues there are hundreds.
+        std::erase_if(renderer.localLights, [&](redline::LocalLight& l) {
+            const float d = std::max(glm::distance(l.position, eye.at) - l.radius - glm::length(l.lineHalf), 0.0f);
+            const float seen = std::max({l.color.r, l.color.g, l.color.b}) * l.radius * l.radius / std::max(d * d, 1.0f);
+            const float keep = opt.thin > 0.0f ? glm::smoothstep(opt.thin, opt.thin * 2.0f, seen) : 1.0f;
+            l.color *= keep;
+            return keep <= 0.0f;
+        });
+        renderer.shadowsEnabled = env.sunIntensity > 0.002f;
         lap("lists");
         if (sound) {
             const float far = aboard ? ship.walked() : bob;
@@ -617,6 +633,18 @@ int main(int argc, char** argv)
         redline::log::info(line);
     }
     if (counted > 0) {
+        std::vector<std::pair<double, std::string>> dear;
+        for (const auto& [name, ms] : passes)
+            dear.push_back({ms / counted, name});
+        std::sort(dear.rbegin(), dear.rend());
+        std::string list;
+        for (const auto& [ms, name] : dear)
+            if (ms > 0.05)
+                list += (list.empty() ? "" : ", ") + name + " " + std::to_string(ms).substr(0, 4);
+        const auto& st = renderer.stats();
+        redline::log::info("On the card, ms: " + list);
+        redline::log::info("Drew " + std::to_string(st.renderWidth) + "x" + std::to_string(st.renderHeight) + " for " + std::to_string(st.outputWidth) + "x" + std::to_string(st.outputHeight) + ", " + st.upscaler + "; " +
+                           std::to_string(renderer.localLights.size()) + " lamps, " + std::to_string(st.triangles / 1000) + "k triangles");
         char line[200];
         if (wheel.driving()) {
             const auto& s = wheel.state();
