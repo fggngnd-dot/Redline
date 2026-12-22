@@ -1717,5 +1717,32 @@
   "page": "https://commons.wikimedia.org/wiki/File:WWS_VolkswagenBeetle8211horn.ogg",
   "file": "https://upload.wikimedia.org/wikipedia/commons/8/8c/WWS_VolkswagenBeetle8211horn.ogg",
   "ext": "ogg"
+ },
+ "usc/G12_36_Cat_Meows": {
+  "title": "G12-36-Cat Meows",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/GOLD_TAPE_12_Animals",
+  "file": "https://archive.org/download/GOLD_TAPE_12_Animals/G12-36-Cat%20Meows.flac",
+  "ext": "flac"
+ },
+ "usc/CERMCrsh_Pottery_fall_and_breaks": {
+  "title": "CERMCrsh_Pottery fall and breaks; several takes",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_CERAMICS",
+  "file": "https://archive.org/download/SSE_Library_CERAMICS/CRASH%20%26%20DEBRIS/CERMCrsh_Pottery%20fall%20and%20breaks%3B%20several%20takes_CS_USC.flac",
+  "ext": "flac"
+ },
+ "wm/Barrios_Divagacion_1912": {
+  "title": "Divagación chopiniana, Atlanta disc 344z (1912)",
+  "author": "Agustín Barrios, guitar",
+  "licence": "Public domain (published 1912)",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://commons.wikimedia.org/wiki/File:Divagaci%C3%B3n_chopiniana_Garc%C3%ADa_C%C3%A9lebre_concertista_de_guitarra_Agust%C3%ADn_Barrios_344z_1912_Atlanta_%28uxY-XDQ4zB4%29.ogg",
+  "file": "https://upload.wikimedia.org/wikipedia/commons/7/7b/Divagaci%C3%B3n_chopiniana_Garc%C3%ADa_C%C3%A9lebre_concertista_de_guitarra_Agust%C3%ADn_Barrios_344z_1912_Atlanta_%28uxY-XDQ4zB4%29.ogg",
+  "ext": "ogg"
  }
 }

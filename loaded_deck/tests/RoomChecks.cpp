@@ -114,6 +114,30 @@ void room(uint64_t seed)
 }
 
 // Everybody the house sends when you're winning: do they come, and go home again?
+// The crowd's in her way and you've stopped betting: she still gets through.
+void thirsty()
+{
+    for (uint64_t seed : {1, 5, 9}) {
+        Company c(seed);
+        Ship ship(seed);
+        Night night(seed);
+        const glm::vec3 eye = seat(hall::spots()[0]);
+        const Company::You you{eye - glm::vec3(0, 1.5f, 0), eye, 0.0f, 0, false};
+        c.hearOf(0.9f, 5);
+        float came = -1.0f;
+        for (float t = 0.0f; t < 120.0f && came < 0.0f; t += 1.0f / 30.0f) {
+            c.update(1.0f / 30.0f, you, ship, nullptr, night);
+            if (std::getenv("TRACE") && std::fmod(t, 3.0f) < 1.0f / 30.0f)
+                for (const auto& b : c.bodies())
+                    if (b.job == Company::Job::Waitress)
+                        std::printf("  %3.0f s: at %.1f %.1f, goal %.1f %.1f, leg %d/%d, held %.1f\n", t, b.who.at.x, b.who.at.z, b.goal.x, b.goal.y, int(b.leg), int(b.way.size()), b.held);
+            if (c.offering())
+                came = t;
+        }
+        check(came > 0.0f, "the whisky comes though you've stopped betting (seconds)", came);
+    }
+}
+
 void staff()
 {
     {
@@ -254,6 +278,7 @@ void clothes()
 int main()
 {
     clothes();
+    thirsty();
     staff();
     book();
     for (uint64_t seed : {1964u, 3u, 11u})

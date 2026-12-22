@@ -14,4 +14,6 @@ void behind(Pose& p, float t, float how); // hands behind the back: the pit boss
 void carry(Pose& p, float t, float how);  // a glass in the right hand
 void offer(Pose& p, float t, float how);  // the same glass, held out
 
+void brawl(Pose& p, float t, float how);  // guard up, and swinging
+
 } // namespace deck::gesture

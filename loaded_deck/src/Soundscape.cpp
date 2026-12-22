@@ -61,7 +61,7 @@ void Soundscape::streets(Sound& s, const Scene& n)
     s.from("market/fish_market_1", 3, {520.0f, 3.0f, 900.0f}, 0.4f * between(n.hour, 25.5f, 26.5f), 60.0f, 1.0f, {}, 2400.0f);
     if (s.chance(45.0f) && w.wind < 16.0f)
         s.once(n.hour < 23.0f ? "street/bicycle_bell" : "street/noodle_flute", near(g_where, n.eye, 25.0f, 70.0f), 0.55f, 14.0f, 1.0f, cut);
-    if (s.chance(80.0f) && n.hour > 23.0f && w.wind < 20.0f)
+    if (!n.watch && s.chance(80.0f) && n.hour > 23.0f && w.wind < 20.0f)
         s.once("street/fire_watch", near(g_where, n.eye, 50.0f, 110.0f), 0.6f, 20.0f, 1.0f, cut);
 
     // Trains over the arches.
@@ -183,9 +183,23 @@ void Soundscape::club(Sound& s, const Scene& n)
         s.once(g_where.below(2) ? "crowd/cheer_small" : "crowd/react", n.ship.worldAt({-4.6f, 1.4f, 4.2f}), 0.45f, 5.0f);
 }
 
+void Soundscape::indoors(Sound& s, const Scene& n)
+{
+    const bool vault = n.room == 0; // four feet of brick; the card room has a paper window
+    storm(s, n, vault ? 0.10f : 0.30f, vault ? 0.95f : 0.70f);
+    s.space(vault ? Space::Tunnel : Space::Room, vault ? 0.45f : 0.8f, vault ? 0.22f : 0.12f);
+    s.space(Space::Room, vault ? 0.55f : 0.8f, vault ? 0.22f : 0.12f);
+    const float rain = between(n.weather.rain, 0.5f, 14.0f);
+    s.bed(vault ? "weather/rain_street_1" : "weather/rain_roof_1", (vault ? 0.05f : 0.24f) * rain, vault ? 500.0f : 5000.0f);
+    if (!vault)
+        s.bed("street/crowd_ginza_1", 0.05f * (1.0f - between(n.hour, 23.5f, 26.0f)), 900.0f);
+}
+
 void Soundscape::hear(Sound& s, const Scene& n, std::vector<Cue>& cues)
 {
-    if (n.trip.under())
+    if (n.room >= 0)
+        indoors(s, n);
+    else if (n.trip.under())
         water(s, n);
     else if (n.aboard)
         club(s, n);
@@ -197,8 +211,8 @@ void Soundscape::hear(Sound& s, const Scene& n, std::vector<Cue>& cues)
     m_step += std::abs(n.walked);
     if (m_step > (n.running ? 1.15f : 0.76f)) {
         m_step = 0.0f;
-        const char* on = n.aboard ? n.ship.isBelow() ? "room/step_steel" : "room/step_carpet" : n.running ? "steps/concrete_run" : "steps/concrete_walk";
-        s.onceHere(on, n.aboard ? n.ship.isBelow() ? 0.30f : 0.16f : 0.26f, g_where.range(0.94f, 1.06f));
+        const char* on = n.room >= 0 ? "room/step_carpet" : n.aboard ? n.ship.isBelow() ? "room/step_steel" : "room/step_carpet" : n.running ? "steps/concrete_run" : "steps/concrete_walk";
+        s.onceHere(on, n.room >= 0 ? 0.12f : n.aboard ? n.ship.isBelow() ? 0.30f : 0.16f : 0.26f, g_where.range(0.94f, 1.06f));
     }
     for (const Cue& c : cues)
         s.once(c.sound, n.ship.worldAt(c.at), 0.8f * c.gain, 1.6f, g_where.range(0.97f, 1.03f));

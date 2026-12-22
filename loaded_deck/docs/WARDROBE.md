@@ -33,30 +33,12 @@ is sRGB, and the cloth underneath is a light neutral, so give the colour you wan
 
 ## Using it in the game
 
-The loader only knows packs in `assets/characters/`, by a fixed list of names, and
-insists that every pack has skin. This pack has clothes only, and the build copies it
-to `assets/deck/characters/deck64`. So it needs one small change to Redline's loader,
-kept here as a patch and **not applied** on this branch:
-
-```
-git apply loaded_deck/tools/characters/wardrobe-loader.patch
-```
-
-It adds `sandbox::addCharacterPack(name, folder)`, lets a pack be a wardrobe only, and
-changes nothing for Redline itself. Then in `People.cpp`:
-
-```cpp
-void People::registerTextures(redline::TextureLibrary& lib)
-{
-    sandbox::addCharacterPack("deck64", "deck/characters/deck64"); // before the textures are registered
-    sandbox::registerHumanTextures(lib);
-}
-```
-
-and in `lookOf`: `c.wardrobe = "deck64"; c.outfit = {...}; c.outfitTint = {...};`
-(one tint per garment, in the same order). Set `coatLength` to 0 for everyone, or the
-old painted coat is drawn as well. `tools/characters/deck64_outfits.txt` has twelve
-complete outfits with dyes that have been checked in every pose. Suggested:
+`sandbox::addCharacterPack(name, folder)` in Redline's loader takes a pack from outside
+`assets/characters/`, and lets it be clothes only, with no skin. `People::registerTextures`
+calls it, and `lookOf` in `People.cpp` dresses everyone: one dye per garment, in the same order.
+`coatLength` stays 0, or the old painted coat is drawn as well.
+`tools/characters/deck64_outfits.txt` has twelve complete outfits with dyes that have been
+checked in every pose. Who wears what (nobody on the rush mats wears shoes):
 
 | Dress | Outfit |
 |---|---|
@@ -78,7 +60,7 @@ Wear the men's garments on men and the women's on women: `blouse`, `skirt`, `dre
 
 ## Rebuilding
 
-1. Apply the patch above, then build the target `WardrobeProbe` (it is not part of a
+1. Build the target `WardrobeProbe` (it is not part of a
    normal build). It is a console tool: no window, no sound.
 2. `WardrobeProbe bones bones.txt` writes the bodies' bones in every pose.
 3. `blender -b --factory-startup -P loaded_deck/tools/characters/make_deck64.py -- human=<bin>/assets/human bones=bones.txt out=loaded_deck/assets/characters/deck64 cache=<folder>`
@@ -101,7 +83,8 @@ Twelve outfits were dressed by the game's own loader and looked at from ten side
 hands up). On average 0.02% to 0.25% of the visible picture is flagged per outfit, and
 0.5% for the office lady. In close-ups, what is flagged on dresses and blouses was
 the neck above the neckline, which the check cannot tell from clipping.
-None of this has been seen inside Loaded Deck itself yet.
+In Loaded Deck itself the hall and Ginza at 2560x1440 cost the graphics card no more than the old
+clothes did (9.1 and 8.5 ms): 66,000 triangles a person within 12 m, 7,000 beyond.
 
 Still rough: a small pleat stays at the front of the women's raincoat underarm;
 shoulders look a little full when the arms hang straight down; and in a run, up to about

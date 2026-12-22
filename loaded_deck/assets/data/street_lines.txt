@@ -1,0 +1,58 @@
+# What the people on Tokyo's streets say. key | Japanese | English
+# The English is what's on screen; the Japanese is for the voices, when they
+# are recorded. Several lines under one key: they take turns. Change any of it
+# freely: nothing in the code depends on the words. An empty Japanese field
+# means the line is spoken in English.
+# {w} in a gossip line is where the news goes. (docs/STREET-LIFE.md)
+
+guitar_hello | 一曲いかがです。 | "A song? One dollar, any song you can hum."
+guitar_hello | 流しです。古い歌ほどよく知ってます。 | "I play the bars. The older the song, the better I know it."
+guitar_play | じゃあ、雨の歌を。 | "One about rain, then. Tonight they all are."
+guitar_play | これはおふくろが好きでね。 | "My mother liked this one."
+guitar_poor | 今度でいいですよ。 | "Next time, then."
+guitar_rain | 濡れたら音が死ぬんです。 | "Wet strings are dead strings. I have to run."
+guitar_gossip | 店で聞いたんですがね。 | "They talk over the music. {w}"
+
+flower_hello | お花、いかがですか。 | "Flowers? A dollar a bunch."
+flower_hello | ばら、いかが。今朝のですよ。 | "Roses? They came in this morning."
+flower_sold | ありがとう。待ってる人にね。 | "Thank you. Give them to whoever is waiting for you."
+flower_poor | あら、またどうぞ。 | "Come back when your luck does."
+flower_rain | お花は雨が好きだけど、紙がねえ。 | "The flowers like the rain. The paper doesn't."
+flower_gossip | そういえばね。 | "Bar to bar, you hear things. {w}"
+
+watch_call | 火の用心。 | "Mind your fires!"
+watch_call | 火の用心、さっしゃりましょう。 | "Take care with fire, good people!"
+watch_hello | ご苦労さん。今夜は風が怖い。 | "Good evening. With this wind, one stove is enough."
+watch_hello | 火の元、頼みますよ。 | "See that yours is out before you sleep."
+watch_gossip | 見回りをしてるとな。 | "Walking the rounds, we see it all. {w}"
+
+rider_shout | どいた、どいた。 | "Coming through! Coming through!"
+rider_shout | 危ないよ、そばだよ。 | "Mind the noodles!"
+rider_rain | 天ぷらが濡れちまう。 | "The tempura's getting wet!"
+rider_crash | ああ、十七人前。 | "Seventeen suppers! Seventeen!"
+rider_crash | 親父に殺される。 | "The boss will have my hide."
+
+tourist_lost |  | "The map says this is the fourth block. So did the last one."
+tourist_lost |  | "There aren't any street names, Harold. There are no names."
+tourist_ask |  | "Excuse me. Is our hotel anywhere near here?"
+tourist_thanks |  | "Bless you. Here, have a drink on us."
+tourist_rain |  | "They said it might rain. Might!"
+
+drunk_talk | もう一軒。もう一軒だけ。 | "One more place. Just the one."
+drunk_talk | 課長が悪い。全部課長が悪い。 | "It's the section chief. All of it is the section chief."
+drunk_sing | 歌うぞ。 | "Quiet, everybody. I'm going to sing."
+drunk_rain | 台風がなんだ。 | "Typhoon? What typhoon?"
+drunk_gift | これ、女房に。いや、あんたに。 | "For my wife, this sushi. No. For you. You have a kind face."
+
+kid_idle | そのズボン、どこで買った。 | "Where'd you get those trousers?"
+kid_idle | 先週、二百人だぜ。 | "Two hundred of us, they took. In buses."
+kid_idle | 制服は袋の中さ。 | "The uniform's in the bag. I'm at the library, if anyone asks."
+kid_ask | 二ドル。見てたこと、全部話すよ。 | "Two dollars, and I'll tell you what we saw."
+kid_gossip | 内緒だよ。 | "You didn't hear it from us. {w}"
+kid_nothing | もう全部話したよ。 | "That's all of it. Honest."
+kid_poor | ただじゃね。 | "Not for nothing, mister."
+kid_flowers | え、わたしに。じゃあ、ひとつ教える。 | "For me? Then I'll tell you one for free. {w}"
+kid_police | おまわりだ。逃げろ。 | "Cops! Run!"
+kid_warned | ほんとか。恩に着るよ。 | "Coming here? We owe you one. Go, go!"
+kid_caught | 放してよ。立ってただけだ。 | "Let go! I was only standing here!"
+kid_rain | 上着が縮んじゃう。 | "This blazer cost me three months. It's going to shrink!"

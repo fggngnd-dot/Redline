@@ -13,6 +13,7 @@ namespace deck::tokyo {
 class Landmarks {
 public:
     static void clearGround(City& city); // before anything looks at the city's buildings
+    static bool grounds(glm::vec2 p); // on the plot of one of them, built on or not
     bool load(redline::TextureLibrary& lib);
     void upload(redline::physics::PhysicsWorld& physics);
     void draw(const glm::vec3& eye, float hour, float seconds, float nightLights, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights) const;
