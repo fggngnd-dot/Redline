@@ -156,6 +156,19 @@ struct FrameConstants {
     glm::vec4 cloudEnv;     // the camera's weather as one texel (no map)
     glm::vec4 cloudGlow;       // the city's light on the cloud base at night
     glm::vec4 cloudShadowInfo; // cloud shadow map: corner, size (0 = none), plane height
+    glm::vec4 planet;          // planet mode (Environment::planet): centre (camera-relative), radius
+    glm::vec4 planetAxes[3];   // world -> star system axes, rows; w of row 0: planet mode on
+    glm::vec4 planetAir;       // rayleigh rgb, scale height
+    glm::vec4 planetHaze;      // mie rgb, sky gain
+    glm::vec4 planetClouds;    // shell radius, cover, opacity, drift
+    glm::vec4 planetCloudTint; // rgb, sun size (cos)
+    glm::vec4 planetNebulaA;   // rgb, star brightness
+    glm::vec4 planetNebulaB;   // rgb, seed
+    glm::vec4 planetStorm;     // rgb, density
+    glm::vec4 planetWater;     // rgb, murk when the camera is under water
+    glm::vec4 planetMisc;      // rock texture layer, weirdness
+    glm::vec4 otherPlanets[Environment::Planetary::kOthers]; // centre (camera-relative), radius
+    glm::vec4 otherAir[Environment::Planetary::kOthers];
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -2677,6 +2690,24 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.greenRiver = env.greenRiver;
         fc.greenSeg = env.greenSeg;
         fc.cityGrid = env.cityGrid;
+        if (const auto& pl = env.planet; pl.on) {
+            fc.planet = glm::vec4(pl.center - camPos, pl.radius);
+            for (int row = 0; row < 3; ++row)
+                fc.planetAxes[row] = {pl.toSystem[0][row], pl.toSystem[1][row], pl.toSystem[2][row], row == 0 ? 1.0f : 0.0f};
+            fc.planetAir = glm::vec4(pl.rayleigh, std::max(pl.scaleHeight, 1.0f));
+            fc.planetHaze = glm::vec4(pl.mie, pl.skyGain);
+            fc.planetClouds = {pl.cloudRadius, pl.cloudCover, pl.cloudOpacity, pl.cloudDrift};
+            fc.planetCloudTint = glm::vec4(pl.cloudColor, pl.sunSize);
+            fc.planetNebulaA = glm::vec4(pl.nebulaA, pl.stars);
+            fc.planetNebulaB = glm::vec4(pl.nebulaB, pl.nebulaSeed);
+            fc.planetStorm = glm::vec4(pl.stormColor, pl.stormDensity);
+            fc.planetWater = glm::vec4(pl.underwaterColor, pl.underwater);
+            fc.planetMisc = {float(pl.rockLayer), pl.weirdness, 0.0f, 0.0f};
+            for (int o = 0; o < Environment::Planetary::kOthers; ++o) {
+                fc.otherPlanets[o] = glm::vec4(glm::vec3(pl.others[o]) - camPos, pl.others[o].w);
+                fc.otherAir[o] = pl.otherAir[o];
+            }
+        }
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }
     {

@@ -86,6 +86,19 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudEnv;        // the camera's weather as one map texel (cover, type, base, water) when there is no map
     float4 gCloudGlow;       // rgb the city's light on the cloud base at night
     float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)
+    float4 gPlanet;          // planet mode (Environment::planet): xyz centre (camera-relative), w radius (0 none near)
+    float4 gPlanetAxes[3];   // world -> star system axes; [0].w = 1: planet mode on
+    float4 gPlanetAir;       // rgb air scattering per metre, w scale height
+    float4 gPlanetHaze;      // rgb haze scattering per metre, w gain
+    float4 gPlanetClouds;    // x shell radius, y cover, z opacity, w drift
+    float4 gPlanetCloudTint; // rgb, w cosine of the star's size
+    float4 gNebulaA;         // rgb, w star brightness
+    float4 gNebulaB;         // rgb, w seed
+    float4 gPlanetStorm;     // rgb, w density per metre
+    float4 gPlanetWater;     // rgb, w murk per metre (camera under water)
+    float4 gPlanetMisc;      // x rock texture layer, y weirdness
+    float4 gOtherPlanets[6]; // xyz centre (camera-relative), w radius
+    float4 gOtherAir[6];     // rgb rim colour, w scale height
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -264,8 +277,214 @@ float3 pbrRangeColor(float3 albedo, float metal)
     return float3(y, y, y);
 }
 
+)HLSL" R"HLSL(
+// ---- Planet mode (Environment::planet) ------------------------------------
+float luminanceP(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+bool planetMode() { return gPlanetAxes[0].w > 0.5; }
+float3 toSystem(float3 v) { return float3(dot(gPlanetAxes[0].xyz, v), dot(gPlanetAxes[1].xyz, v), dot(gPlanetAxes[2].xyz, v)); }
+float pHash(float3 p)
+{
+    p = frac(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return frac((p.x + p.y) * p.z);
+}
+float pNoise(float3 p)
+{
+    float3 i = floor(p), f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = lerp(lerp(pHash(i), pHash(i + float3(1, 0, 0)), f.x), lerp(pHash(i + float3(0, 1, 0)), pHash(i + float3(1, 1, 0)), f.x), f.y);
+    float b = lerp(lerp(pHash(i + float3(0, 0, 1)), pHash(i + float3(1, 0, 1)), f.x), lerp(pHash(i + float3(0, 1, 1)), pHash(i + float3(1, 1, 1)), f.x), f.y);
+    return lerp(a, b, f.z);
+}
+float pFbm(float3 p, int octaves)
+{
+    float s = 0.0, a = 0.5;
+    [loop] for (int k = 0; k < octaves; ++k) {
+        s += a * pNoise(p);
+        p = p * 2.03 + 17.17;
+        a *= 0.5;
+    }
+    return s;
+}
+// Where the ray o + d t is inside a sphere at the origin (x > y: never). Written
+// from the closest point so it stays exact from a million kilometres away.
+float2 raySphere(float3 o, float3 d, float r)
+{
+    float tc = -dot(o, d);
+    float3 p = o + d * tc;
+    float h2 = r * r - dot(p, p);
+    if (h2 < 0.0) return float2(1.0, -1.0);
+    float h = sqrt(h2);
+    return float2(tc - h, tc + h);
+}
+// Air between p and space along a direction, in scale heights at sea level
+// (Schueler's approximation of the Chapman function, GPU Pro 3).
+float airToSpace(float x, float height, float c)
+{
+    float k = sqrt(1.5707963 * x);
+    if (c >= 0.0)
+        return k / ((k - 1.0) * c + 1.0) * exp(-height);
+    float x0 = sqrt(saturate(1.0 - c * c)) * x;
+    return min(2.0 * sqrt(1.5707963 * x0) * exp(min(x - x0 - height, 30.0)) - k / (1.0 - (k - 1.0) * c) * exp(-height), 1e6);
+}
+// The star's light reaching p (from the planet's centre): through the air, or not at all behind the planet.
+float3 planetSunlight(float3 p)
+{
+    float R = gPlanet.w;
+    if (R <= 0.0) return 1.0;
+    float r = max(length(p), 1.0);
+    float c = dot(p, normalize(gSunDir)) / r;
+    float dark = 1.0;
+    if (c < 0.0)
+        dark = smoothstep(R * 0.994, R * 1.004, r * sqrt(saturate(1.0 - c * c))); // the star is a disc: a soft edge to the night
+    float H = gPlanetAir.w;
+    float air = airToSpace(max(r, R) / H, max(r - R, 0.0) / H, max(c, -0.35));
+    return dark * exp(-(gPlanetAir.rgb + gPlanetHaze.rgb) * H * clamp(air, 0.0, 60.0));
+}
+// Cloud cover on the shell at p (from the planet's centre), 0..1.
+float planetCloud(float3 p, int octaves)
+{
+    float3 q = toSystem(p) / 5200.0;
+    q.xz += gPlanetClouds.w;
+    float n = pFbm(q + pNoise(q * 0.7 + 3.1) * 1.4, octaves);
+    float lo = 0.78 - gPlanetClouds.y * 0.62;
+    return smoothstep(lo, lo + 0.2, n);
+}
+float3 starField(float3 dir)
+{
+    float3 d = toSystem(dir);
+    if (gPlanetMisc.y > 0.0) // odd universes: the sky swims
+        d = normalize(d + gPlanetMisc.y * 0.12 * float3(sin(d.y * 7.0 + gTime * 0.11), sin(d.z * 6.0 - gTime * 0.07), sin(d.x * 8.0 + gTime * 0.09)));
+    float3 c = 0.0;
+    [unroll] for (int k = 0; k < 2; ++k) {
+        float3 g = d * (k == 0 ? 190.0 : 420.0), cell = floor(g);
+        float h = pHash(cell + 7.7 * k + gNebulaB.w);
+        float on = k == 0 ? 0.992 : 0.975;
+        if (h > on) {
+            float3 at = 0.3 + 0.4 * float3(pHash(cell + 1.3), pHash(cell + 2.9), pHash(cell + 4.1));
+            float3 tint = lerp(float3(1.0, 0.72, 0.5), float3(0.65, 0.8, 1.0), pHash(cell + 9.1));
+            float b = pow((h - on) / (1.0 - on), 5.0);
+            c += tint * smoothstep(0.24, 0.0, length(frac(g) - at)) * (k == 0 ? 0.25 + 5.0 * b : 0.12 + 0.6 * b);
+        }
+    }
+    c *= gNebulaA.w;
+    // The galaxy's gas: a bright, dusty band and two colours of cloud.
+    float3 q = d * 1.7 + gNebulaB.w;
+    float w = pFbm(q, 4);
+    float n1 = pFbm(q * 1.9 + w * 2.2, 5), n2 = pFbm(q * 2.3 - w * 1.8 + 5.7, 5);
+    float3 axis = normalize(float3(sin(gNebulaB.w), 1.2, cos(gNebulaB.w * 1.7)));
+    float across = dot(d, axis) * 2.6 + (w - 0.5) * 0.7;
+    float band = exp(-across * across);
+    float dust = smoothstep(0.42, 0.62, n2) * band;
+    c += gNebulaA.rgb * (pow(saturate(n1 * 1.7 - 0.45), 2.2) * (0.25 + 1.3 * band));
+    c += gNebulaB.rgb * (pow(saturate(n2 * 1.8 - 0.6), 2.4) * (0.35 + 0.8 * band));
+    c += (gNebulaA.rgb + gNebulaB.rgb + 0.12) * band * 0.10;
+    return c * (1.0 - 0.7 * dust);
+}
+// Lays the air (and clouds, storm, water) between the eye and something
+// `dist` away along dir over its colour c. dist > 1e11: the open sky.
+float3 planetAir(float3 c, float3 dir, float dist, float jitter, int steps, bool clouds)
+{
+    float3 L = normalize(gSunDir);
+    float3 sun = gSunColor * gSunIntensity * PI;
+    bool open = dist > 1e11;
+    // Other worlds: lit air round each one's edge.
+    [loop] for (int k = 0; k < 6; ++k) {
+        float R2 = gOtherPlanets[k].w;
+        if (R2 <= 0.0) break;
+        float3 o2 = -gOtherPlanets[k].xyz;
+        float tc = -dot(o2, dir);
+        if (tc <= 0.0 || tc - R2 * 1.2 > dist) continue;
+        float3 p2 = o2 + dir * tc;
+        float over = (length(p2) - R2) / max(gOtherAir[k].w, 1.0);
+        float3 at = over > 0.0 ? p2 : p2 - dir * sqrt(max(R2 * R2 - dot(p2, p2), 0.0));
+        float rim = over > 0.0 ? exp(-over * 0.7) : pow(saturate(1.0 + dot(normalize(at), dir)), 3.0);
+        c += gOtherAir[k].rgb * sun * 0.12 * rim * smoothstep(-0.25, 0.35, dot(normalize(at), L));
+    }
+    float R = gPlanet.w;
+    float3 o = -gPlanet.xyz;
+    if (R > 0.0) {
+        float eye = length(o);
+        float2 g = raySphere(o, dir, R * 0.998);
+        bool blocked = g.x < g.y && g.x > 0.0;
+        if (clouds && gPlanetClouds.y > 0.0 && gPlanetClouds.z > 0.0) {
+            float2 hit = raySphere(o, dir, gPlanetClouds.x);
+            bool under = eye < gPlanetClouds.x;
+            float tCloud = under ? hit.y : hit.x;
+            if (hit.x < hit.y && tCloud > 0.0 && tCloud < dist && !(under && blocked)) {
+                float3 p = o + dir * tCloud;
+                float d = planetCloud(p, 6);
+                if (d > 0.002) {
+                    float toward = planetCloud(p + L * 900.0, 4);
+                    float body = under ? lerp(0.95, 0.4, d) : lerp(0.7, 1.0, d);
+                    float fwd = pow(saturate(dot(dir, L)), 6.0) * (1.0 - d) * 1.2;
+                    float day = saturate(dot(p / gPlanetClouds.x, L) * 2.0 + 0.45);
+                    float3 col = gPlanetCloudTint.rgb * (gSunColor * gSunIntensity * planetSunlight(p) * (body * (1.0 - 0.45 * toward) * day + fwd) * 0.75
+                               + (gSkyZenith * 0.6 + gSkyHorizon * 0.4) * gAmbientIntensity * 0.5);
+                    c = lerp(c, col, d * gPlanetClouds.z * saturate(tCloud / 500.0));
+                }
+            }
+        }
+        float H = gPlanetAir.w;
+        float3 ray = gPlanetAir.rgb, mie = gPlanetHaze.rgb;
+        float2 t = raySphere(o, dir, R + H * 7.0);
+        float a = max(t.x, 0.0), b = min(t.y, dist);
+        if (blocked) b = min(b, g.x);
+        if (a < b && any(ray + mie > 0.0)) {
+            float mu = dot(dir, L);
+            float pr = 0.0596831 * (1.0 + mu * mu);
+            float gg = 0.74;
+            float pm = 0.0795775 * (1.0 - gg * gg) / pow(max(1.0 + gg * gg - 2.0 * gg * mu, 1e-4), 1.5);
+            bool inside = t.x <= 0.0;
+            float len = b - a, prev = 0.0;
+            float3 T = 1.0, sum = 0.0;
+            [loop] for (int s = 0; s < steps; ++s) {
+                float x = (float(s) + 1.0) / float(steps);
+                float e = inside ? x * x : x;
+                float ds = (e - prev) * len;
+                float3 p = o + dir * (a + (prev + (e - prev) * jitter) * len);
+                prev = e;
+                float dens = exp(-max(length(p) - R, 0.0) / H);
+                float3 ext = (ray + mie * 1.1) * dens;
+                float3 scat = ray * dens * pr + mie * dens * pm + (ray + mie) * dens * 0.012;
+                float3 stepT = exp(-ext * ds);
+                sum += T * planetSunlight(p) * scat * (1.0 - stepT) / max(ext, 1e-12);
+                T *= stepT;
+            }
+            // Small worlds have thin shells of thick air: seen across a valley, or from
+            // orbit, only part of it is laid over the ground, or nothing would show.
+            float veil = inside ? (open ? 1.0 : lerp(0.3, 1.0, smoothstep(3000.0, 26000.0, dist))) : 0.4;
+            float3 air = sum * sun * gPlanetHaze.w * veil;
+            T = lerp(1.0, T, open ? 1.0 : sqrt(veil));
+            if (open) c *= saturate(1.0 - luminanceP(air) * 5.0); // stars drown in daylight
+            c = c * T + air;
+        }
+    }
+    if (gPlanetStorm.w > 0.0) {
+        float up = max(dot(dir, normalize(o + float3(0.0, 1e-3, 0.0))), 0.0);
+        float gusts = 0.75 + 0.5 * pNoise(dir * 5.0 + float3(gTime * 0.35, gTime * 0.1, -gTime * 0.27));
+        float k = exp(-gPlanetStorm.w * min(dist, 700.0 / max(up, 0.06)) * gusts);
+        c = lerp(gPlanetStorm.rgb * (gSunColor * gSunIntensity * planetSunlight(o) * 0.35 + gSkyZenith * gAmbientIntensity + 0.004), c, k);
+    }
+    if (gPlanetWater.w > 0.0)
+        c = lerp(gPlanetWater.rgb * (gSunColor * gSunIntensity * planetSunlight(o) * (0.5 + 0.35 * dir.y) + 0.01), c, exp(-gPlanetWater.w * min(dist, 4000.0)));
+    return c;
+}
+float3 planetSky(float3 dir, float jitter, int steps, bool full)
+{
+    float3 c = gNebulaA.rgb * 0.05;
+    if (full) {
+        c = starField(dir);
+        float s = dot(dir, normalize(gSunDir));
+        float edge = gPlanetCloudTint.w;
+        c += gSunColor * gSunIntensity * (14.0 * smoothstep(edge, lerp(edge, 1.0, 0.25), s) + 0.35 * pow(saturate(s), 1800.0) + 0.02 * pow(saturate(s), 60.0));
+    }
+    return planetAir(c, dir, 1e12, jitter, steps, full);
+}
+
 float3 skyColor(float3 dir)
 {
+    if (planetMode()) return planetSky(dir, 0.5, 4, false);
     float up = saturate(dir.y);
     float3 sky = lerp(gSkyHorizon, gSkyZenith, pow(up, 0.55));
     float down = saturate(-dir.y * 4.0);
@@ -383,6 +602,7 @@ float3 probeLookup(float3 d, float lod)
 // What a mirror sees in direction R when the screen doesn't show it.
 float3 skyReflection(float3 R)
 {
+    if (planetMode()) return skyColor(R);
     float3 refl = skyWithClouds(R);
     return lerp(refl, gGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
 }
@@ -578,6 +798,7 @@ float3 starsAndAurora(float3 dir, float time)
 // has the volumetric cloud pass instead, applyClouds in the composite).
 float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel, bool flatClouds = true)
 {
+    if (planetMode()) return planetSky(dir, hash12(pixel + frac(time * 7.31) * 61.0), 12, true);
     float3 sky = skyColor(dir) + starsAndAurora(dir, time);
     if (!flatClouds) return sky;
     if (dir.y < 0.01 || gCloudCover <= 0.001 || gCloudDensity <= 0.0) return sky;
@@ -1016,6 +1237,7 @@ struct LitVSOut
     nointerpolation int layer : LAYER;
     nointerpolation float4 params : DRAWPARAMS;
     nointerpolation float fade : FADE; // MeshInstance::fade (dithered detail-level cross-fade)
+    float3 localNrm : LOCALNRM; // the normal in the mesh's own frame (Material::PlanetGround)
     nointerpolation float noSnow : NOSNOW; // 1: skinned (people): no snow from the ground's cover
     float ownWet : OWNWET;      // > 0: a character's own wetness (CharacterGrime): 0.002 dry .. 1 soaked
     float4 curClip : CURCLIP;   // unjittered, this frame (motion vectors)
@@ -1032,6 +1254,7 @@ LitVSOut LitVS(VSIn i)
     o.noSnow = 1.0; // people (skinned) don't wear the ground's snow
 #endif
     o.local = i.pos.xyz;
+    o.localNrm = i.nrm.xyz;
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm.xyz);
     o.ownWet = i.nrm.w;
@@ -1045,6 +1268,15 @@ LitVSOut LitVS(VSIn i)
         float furLen = max(-i.layer - 1.0, 0.0) * 0.001 * (i.instParams.y > 0.0 ? i.instParams.y : 1.0); // y: the season's share
         float s = saturate(i.instParams.x);
         o.rel += normalize(o.nrm) * (furLen * s) - float3(0.0, furLen * s * s * 0.3, 0.0);
+    }
+    if ((uint)(i.mat + 0.5) == 31u && (drawFlags(i.instParams) & 3072u) == 1024u) {
+        // Alien grass and small plants: the wind takes the tips, the roots stay.
+        float tall = max(i.pos.y, 0.0), blow = length(i.instParams.xy);
+        float3 q = o.rel + gCameraPos;
+        float along = dot(q.xz, i.instParams.xy) * 0.05 - gTime * 1.6;
+        float bendBy = (0.35 + 0.65 * sin(along) * sin(along * 0.37 + 1.0)) * min(blow * 0.03, 0.45) * min(tall * tall, tall);
+        o.rel.xz += i.instParams.xy / max(blow, 1e-3) * bendBy + float2(sin(gTime * 3.1 + q.x * 2.0), cos(gTime * 2.7 + q.z * 2.0)) * 0.02 * tall;
+        o.rel.y -= abs(bendBy) * 0.35;
     }
     if ((uint)(i.mat + 0.5) == 16u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 512u) != 0u) {
         // The wave patch round the camera (params.w flag 512): the lake's surface moves,
@@ -1138,7 +1370,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28, MAT_NEON = 29;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27, MAT_GEM = 28, MAT_NEON = 29, MAT_PLANET = 30, MAT_LIVING = 31;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -1697,7 +1929,7 @@ LitOut LitPS(LitVSOut i)
     float3 P = i.rel + gCameraPos;
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 16u) != 0u;
-    if (horizon && drawParams.x > 0.0 && dist < drawParams.x) discard;
+    if (horizon && !planetMode() && drawParams.x > 0.0 && dist < drawParams.x) discard;
     if (i.fade != 0.0) {
         // 4x4 ordered dither: the copy fading in takes the pixels under t, the one fading out the rest.
         static const float kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -1747,7 +1979,8 @@ LitOut LitPS(LitVSOut i)
     bool skinLit = i.mat == MAT_SKIN || (i.mat == MAT_DECAL && ownWet);
 
     // --- Surface textures ---
-    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN && i.mat != MAT_ROCK;
+    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN && i.mat != MAT_ROCK && i.mat != MAT_PLANET;
+    bool living = i.mat == MAT_LIVING;
     bool leaves = i.mat == MAT_LEAVES;
     bool strands = i.mat == MAT_STRANDS;
     float texDetail = 1.0;
@@ -1912,6 +2145,95 @@ LitOut LitPS(LitVSOut i)
             float profile = coated ? 0.8 + 0.3 * facing : 0.4 + 0.9 * facing * facing;
             emissive = (glow * profile + peak * 0.15 * pow(facing, 8.0)) * 4.0 * lvl;
         }
+    } else if (i.mat == MAT_PLANET) {
+        // A planet's ground: the biome's colour (vertex), grained by its soil's and
+        // rock's textures from three sides, at two sizes so no tile repeats in view.
+        float3 q = i.local + drawParams.xyz;
+        float3 bw = pow(abs(normalize(i.localNrm)), 6.0);
+        bw /= bw.x + bw.y + bw.z;
+        float rocky = saturate(i.uv.x);
+        roughness = lerp(0.92, 0.8, rocky);
+        if (gIndoorInfo.y > 0.5 && i.layer >= 0) {
+            float nearBy = 1.0 - smoothstep(60.0, 420.0, dist);
+            float mid = 1.0 - smoothstep(700.0, 5000.0, dist);
+            bool sideX = bw.x > bw.y && bw.x > bw.z, sideY = bw.y >= bw.x && bw.y > bw.z;
+            float2 uvD = sideX ? q.zy : (sideY ? q.xz : q.xy);
+            int lay[2] = {i.layer, gPlanetMisc.x >= 0.0 ? (int)gPlanetMisc.x : i.layer};
+            float share[2] = {1.0 - rocky, rocky};
+            float3 grain = 1.0;
+            float2 bumps = 0.0;
+            float ao1 = 1.0;
+            [unroll] for (int k = 0; k < 2; ++k) {
+                float3 aX, aY, aZ, mX, mY, mZ, bX, bY, bZ;
+                float2 nX, nY, nZ, nB, spare;
+                sampleSet(lay[k], q.zy, aX, nX, mX);
+                sampleSet(lay[k], q.xz, aY, nY, mY);
+                sampleSet(lay[k], q.xy, aZ, nZ, mZ);
+                sampleSet(lay[k], q.zy * 0.125, bX, spare, mX);
+                sampleSet(lay[k], q.xz * 0.125, bY, nB, mX);
+                sampleSet(lay[k], q.xy * 0.125, bZ, spare, mX);
+                float3 mean = max(tAlbedo.SampleLevel(sLinear, float3(0.5, 0.5, lay[k]), 8.0).rgb, 0.02);
+                float3 fine = (aX * bw.x + aY * bw.y + aZ * bw.z) / mean;
+                float3 broad = (bX * bw.x + bY * bw.y + bZ * bw.z) / mean;
+                float3 gk = lerp(1.0, clamp(fine, 0.25, 2.2), 0.8 * nearBy) * lerp(1.0, clamp(broad, 0.35, 1.9), 0.75 * mid);
+                gk = lerp(dot(gk, 0.3333).xxx, gk, 0.35); // the planet's colour, not Earth's
+                grain += (gk - 1.0) * share[k];
+                bumps += ((sideX ? nX : (sideY ? nY : nZ)) * nearBy + nB * mid * (sideY ? 0.8 : 0.3)) * share[k];
+                ao1 *= lerp(1.0, mY.r, share[k] * nearBy);
+            }
+            albedo *= grain;
+            texAO = lerp(1.0, ao1, 0.8);
+            float3 tn = float3(bumps, sqrt(clamp(1.0 - dot(bumps, bumps), 0.05, 1.0)));
+            if (nearBy + mid > 0.02) N = perturbNormal(N, i.rel, uvD, tn);
+        }
+        emissive = i.albedo * i.uv.y * (1.5 + 5.0 * gNightLights);
+        albedo *= 1.0 - 0.9 * saturate(i.uv.y);
+        textured = false;
+    } else if (living) {
+        float kind = floor(i.uv.y + 0.001), size = lerp(1.5, 14.0, frac(i.uv.y + 0.001));
+        float3 q = i.local;
+        float marks = 0.0;
+        if (kind > 2.5) marks = 1.0 - smoothstep(0.02, 0.10, abs(pNoise(q * size * 0.6) - 0.5));
+        else if (kind > 1.5) marks = smoothstep(0.35, 0.65, 0.5 + 0.5 * sin((q.z * 0.8 + q.y * 0.5) * size * 2.0 + pNoise(q * size * 0.5) * 5.0));
+        else if (kind > 0.5) marks = smoothstep(0.55, 0.68, pNoise(q * size));
+        albedo *= 0.8 + 0.4 * pNoise(q * 3.1) * (0.6 + 0.8 * pNoise(q * 23.0));
+        if (kind > 0.5) albedo *= lerp(1.0, 0.38, marks);
+        roughness = textured ? max(roughness, 0.5) : 0.58;
+        f0s = 0.03;
+        emissive = i.albedo * saturate(i.uv.x) * (0.6 + 3.2 * gNightLights) * (kind > 0.5 ? 0.25 + 1.5 * marks : 1.0) *
+                   (0.8 + 0.2 * sin(gTime * 1.3 + dot(P, float3(0.3, 0.1, 0.2))));
+        textured = false;
+    } else if (i.mat == MAT_WATER && planetMode()) {
+        // A planet's sea (or lava, uv.x = 1): round, so its ripples run in the planet's own frame.
+        float3 q = i.local + drawParams.xyz;
+        float3 n0 = normalize(i.localNrm);
+        float near1 = 1.0 - smoothstep(40.0, 400.0, dist), near2 = 1.0 - smoothstep(400.0, 4000.0, dist);
+        bool lava = i.uv.x > 0.5;
+        // Every wave fits the 2400 m wrap a whole number of times, so patches join.
+        static const float4 kW[9] = {float4(61, 23, -47, 0.05), float4(-37, 71, 41, 0.045), float4(19, -53, 83, 0.04),
+                                     float4(211, 97, 151, 0.045), float4(-173, 223, -89, 0.045), float4(131, -199, 241, 0.04),
+                                     float4(877, 421, -733, 0.05), float4(-691, 967, 503, 0.05), float4(557, -811, 1019, 0.045)};
+        float3 g = 0.0;
+        [unroll] for (int k = 0; k < 9; ++k) {
+            float3 kv = kW[k].xyz * (6.2831853 / 2400.0);
+            float amp = kW[k].w * (k < 3 ? near2 : (k < 6 ? lerp(near1, near2, 0.5) : near1));
+            g += normalize(kv) * cos(dot(q, kv) + gTime * sqrt(9.8 * length(kv)) * (lava ? 0.12 : 1.0)) * amp;
+        }
+        g -= n0 * dot(g, n0);
+        // The mesh is in the system's axes: back to the world's.
+        N = normalize(N - (g.x * gPlanetAxes[0].xyz + g.y * gPlanetAxes[1].xyz + g.z * gPlanetAxes[2].xyz));
+        metal = 0.0;
+        if (lava) {
+            float hot = smoothstep(0.52, 0.36, pFbm(q * 0.22 + gTime * 0.015, 4));
+            emissive = i.albedo * (0.06 + 5.0 * hot);
+            albedo = 0.02;
+            roughness = 0.7;
+        } else {
+            roughness = lerp(0.06, 0.24, smoothstep(300.0, 20000.0, dist));
+            f0s = 0.02;
+            mirror = 1.0;
+        }
+        textured = false;
     } else if (i.mat == MAT_WATER) {
         // The flat far water gives way to the moving wave patch round the camera
         // (troughs reach below the still level now the waves are real size).
@@ -2760,7 +3082,7 @@ LitOut LitPS(LitVSOut i)
         mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
     }
 
-    float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
+    float ao = texAO * (wall && i.mat != MAT_WINDOW && !planetMode() ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     float contact = groundOcclusion(i.rel, N);
     ao *= contact;
     // Specular anti-aliasing (Tokuyoshi & Kaplanyan 2019): where the normal
@@ -2789,6 +3111,7 @@ LitOut LitPS(LitVSOut i)
     float3 color;
     float3 ambientPart = 0.0;
     float3 roomLight = i.mat == MAT_INTERIOR ? float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid) : indoorLight(i.rel);
+    if (planetMode() && i.mat == MAT_INTERIOR) roomLight = drawParams.rgb + 1e-4; // a ship's or base's own lamps
     bool indoors = any(roomLight > 0.0);
     if (indoors) {
         // Indoors: lit by the room's ceiling lights instead of the sun and sky.
@@ -2810,6 +3133,13 @@ LitOut LitPS(LitVSOut i)
         float viewDepth = dot(i.rel, gCameraForward);
         float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact * cloudShadow(i.rel + gCameraPos);
         gemSun = shadow;
+        float3 starlight = 1.0;
+        if (planetMode()) {
+            float3 pc = i.rel - gPlanet.xyz;
+            starlight = planetSunlight(pc);
+            if (gPlanet.w > 0.0 && gPlanetClouds.y > 0.0 && dot(pc, pc) < gPlanetClouds.x * gPlanetClouds.x)
+                starlight *= 1.0 - 0.6 * gPlanetClouds.z * planetCloud(pc + L * raySphere(pc, L, gPlanetClouds.x).y, 4);
+        }
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
         float3 H = normalize(L + V);
@@ -2825,6 +3155,13 @@ LitOut LitPS(LitVSOut i)
             NdotL = 1.0;
         } else if (i.mat == MAT_EYE) {
             diffuse = diffuseColor / PI * saturate((NdotLraw + 0.2) / 1.2);
+            NdotL = 1.0;
+        }
+        if (living) {
+            // Alien flesh and leaf: soft light round the edge, a glow when lit from behind.
+            float wrap = saturate((NdotLraw + 0.35) / 1.35);
+            float through = pow(saturate(dot(-V, L)), 4.0) * 0.5 * saturate(0.4 - NdotLraw);
+            diffuse = diffuseColor / PI * (wrap * 0.9 + through + 0.10);
             NdotL = 1.0;
         }
         if (leaves) {
@@ -2894,7 +3231,7 @@ LitOut LitPS(LitVSOut i)
             NdotL = 1.0;
             spec = (0.04 * s1 + tint * 0.06 * s2) * (1.0 + 1.2 * wet) * saturate(NdotLraw * 0.8 + 0.25) * furShade;
         }
-        float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
+        float3 direct = (diffuse * NdotL + spec) * radiance * shadow * starlight;
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         // Skin's creases stay warm (light bounces around inside them: red survives).
@@ -2991,13 +3328,13 @@ LitOut LitPS(LitVSOut i)
         reflectWeight = 0.0;
     }
 
-    float3 fog3 = fogAmount(i.rel, horizon);
+    float3 fog3 = planetMode() ? 0.0 : fogAmount(i.rel, horizon); // planet mode: the composite lays the air
     // Splash mist: heavy rain bouncing off the ground hangs in a low haze, seen
     // edge-on over roads and fields further off.
     if (!wall && N.y > 0.7)
         fog3 = 1.0 - (1.0 - fog3) * (1.0 - 0.3 * smoothstep(8.0, 70.0, gRainFx.x) * smoothstep(6.0, 60.0, length(i.rel)));
     float fog = dot(fog3, float3(0.2126, 0.7152, 0.0722));
-    color = lerp(color, skyColor(-V) * 0.95, fog3);
+    if (!planetMode()) color = lerp(color, skyColor(-V) * 0.95, fog3);
 
 #ifndef PROBE
     // PBR range check: opaque surfaces become flat colours (no light or fog).
@@ -3102,6 +3439,7 @@ float4 CompositeScene(FullscreenOut i)
         // Nothing drawn here: sky.
         float3 dir = normalize(relFromDepth(i.uv, 1.0));
         float3 c = volumetricSky(dir, gCameraPos, gTime, i.pos.xy, gCloudPass.x < 0.5);
+        if (planetMode()) return float4(c + tSrc0.Load(px).rgb, 1.0); // flames and beams glow against space
         float s = dot(dir, normalize(gSunDir));
         c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
         return float4(c, 1.0);
@@ -3165,6 +3503,11 @@ float4 CompositeScene(FullscreenOut i)
             stepLen *= 1.12;
         }
         color += refl * weight;
+    }
+    if (planetMode()) {
+        float3 seen = relFromDepth(i.uv, depth);
+        float away = length(seen);
+        color = planetAir(color, seen / max(away, 1e-3), away, hash12(i.pos.xy + frac(gTime * 7.31) * 61.0), 8, true);
     }
     return float4(color, 1.0);
 }

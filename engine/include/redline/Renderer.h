@@ -137,6 +137,36 @@ struct Environment {
         glm::vec4 wakeInfo{0.0f};
     } water;
 
+    // Planet mode (space games): the sky is a real atmosphere round a sphere,
+    // seen from the ground, from orbit and from deep space, with stars, nebulae
+    // and a cloud shell. Direct3D 12 only. Off (on = false) nothing changes.
+    // Positions are world space (metres); the camera may be anywhere.
+    struct Planetary {
+        bool on = false;
+        glm::vec3 center{0.0f};        // the nearest planet
+        float radius = 0.0f;           // sea level; 0 = no planet near
+        glm::mat3 toSystem{1.0f};      // world axes -> the star system's fixed axes (stars, clouds)
+        glm::vec3 rayleigh{0.0f};      // air scattering per metre at sea level
+        glm::vec3 mie{0.0f};           // haze scattering per metre at sea level
+        float scaleHeight = 2500.0f;   // the air thins by e every this many metres
+        float skyGain = 3.0f;          // stands in for light scattered more than once
+        glm::vec3 cloudColor{1.0f};
+        float cloudRadius = 0.0f, cloudCover = 0.0f, cloudOpacity = 0.0f, cloudDrift = 0.0f;
+        glm::vec3 nebulaA{0.0f}, nebulaB{0.0f}; // two colours of the galaxy's gas
+        float stars = 1.0f, nebulaSeed = 0.0f;
+        glm::vec3 stormColor{0.5f};    // blown dust, snow, ash, spores round the camera
+        float stormDensity = 0.0f;     // per metre
+        glm::vec3 underwaterColor{0.0f};
+        float underwater = 0.0f;       // > 0: the camera is under water, murk per metre
+        float sunSize = 0.9995f;       // cosine of the star's angular radius
+        int rockLayer = -1;            // texture layer for steep ground (Material::PlanetGround)
+        float weirdness = 0.0f;        // 0..1: how much the stars swim (universes with odd rules)
+        // Other worlds in the sky: a thin rim of lit air round each.
+        static constexpr int kOthers = 6;
+        glm::vec4 others[kOthers]{};   // world centre, radius (0 = none; the list ends there)
+        glm::vec4 otherAir[kOthers]{}; // colour x strength, scale height
+    } planet;
+
     // Ready-made times of day.
     enum class TimeOfDay { Noon, GoldenHour, Dusk, Night, Count };
     static Environment preset(TimeOfDay time);

@@ -75,6 +75,15 @@ enum class Material : uint32_t {
                   // uv.x = state (0..7) + 8 blockout-painted + 16 phosphor-coated + seed (0..1);
                   // uv.y = blink code (neon::blinkCode, whole number); layer = -(1 + tube radius x 10).
                   // MeshInstance params.x = how much of the sign is switched on (hours x grid power)
+    PlanetGround = 30, // a planet's ground and rocks (Environment::planet): the vertex colour, given grain
+                  // by its texture sets projected from three sides in the mesh's own frame plus
+                  // MeshInstance params.xyz (metres, wrapped at 2400, so neighbouring patches line up:
+                  // tile sizes must divide 300). layer = the soil's set, uv.x = how rocky (0..1,
+                  // Planetary::rockLayer), uv.y = glow
+    Living = 31,  // alien plants and creatures: soft light that wraps and shines through. Colour = the
+                  // skin; uv.x = glow (0..1, brighter at night), uv.y = pattern: whole part the kind (0 plain,
+                  // 1 spots, 2 stripes, 3 veins), fraction the scale. params.w flag 1024: sways in the
+                  // wind params.xy (m/s); with 2048 bends like a tree
 };
 
 // Fur's length rides in Vertex::layer (see Material::Fur).
