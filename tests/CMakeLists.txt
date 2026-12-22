@@ -198,6 +198,9 @@ target_link_libraries(RedlineValuablesChecks PRIVATE RedlineGame)
 # The State of Kaskaw's shape: the coast, the keys, barrier islands and lake islands.
 add_executable(RedlineIslandChecks IslandChecks.cpp)
 target_link_libraries(RedlineIslandChecks PRIVATE RedlineGame)
+# The states beside Kaskaw: the atlas, Misery's and Mittengan's ground, the straits between.
+add_executable(RedlineStateChecks StateChecks.cpp)
+target_link_libraries(RedlineStateChecks PRIVATE RedlineGame)
 
 # Kaskaw's trees: the woods come out the same every time, stay off roads,
 # water, beaches, cliffs and trails, conifers up the mountains, and the tree

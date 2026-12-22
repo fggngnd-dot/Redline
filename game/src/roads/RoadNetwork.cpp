@@ -261,7 +261,7 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
                 spec.metres.push_back(world.settlements().front().centre + p);
             m_plan.push_back(std::move(spec));
         }
-    for (const RouteSpec& spec : world.springfield() ? m_plan : plan())
+    for (const RouteSpec& spec : !world.kaskaw() ? m_plan : plan())
         jobs.push_back(std::async(std::launch::async, [this, &spec] {
             std::vector<Route> built;
             buildRoute(spec, built);
@@ -282,8 +282,8 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
 
 void RoadNetwork::buildRail()
 {
-    if (m_world.springfield())
-        return; // (the Frisco comes with its own plan)
+    if (!m_world.kaskaw())
+        return; // (the Frisco comes with its own plan; a neighbour state's lines come with its roads)
     // The intercity line around the island, then the El (and its subways).
     for (const RailSpec& spec : railPlan()) {
         RouteSpec rs;

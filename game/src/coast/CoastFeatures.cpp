@@ -102,8 +102,8 @@ float baysPush(float along)
 
 Coast::Coast(const World& world)
 {
-    if (world.island().inland())
-        return;
+    if (world.island().inland() || !world.kaskaw())
+        return; // (a neighbour state's coast gets its own landmarks with its ground)
     traceWalls(world);
     placeFeatures(world);
     placeBeaches(world);

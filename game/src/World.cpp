@@ -1,4 +1,5 @@
 #include "World.h"
+#include "states/StateGround.h"
 
 #include <string_view>
 
@@ -97,6 +98,25 @@ void World::foundSpringfield()
     m_counties.push_back({"Greene County", square});
     m_island = std::make_unique<Island>(m_s.seed, m_origin, sizeMetres(),
                                         Island::Inland([&](glm::vec2 p) { return m_springfield->height(p - square); }));
+}
+
+void World::foundState()
+{
+    auto ground = states::makeGround(m_s.state, m_s.seed);
+    // Its city first (World::settlements().front() is always the big city), then its towns.
+    // (Names only for now: their streets and buildings come in later milestones.)
+    for (const states::StatePlace& p : ground->places())
+        m_settlements.push_back({p.name, p.centre, p.radius, 0.0f, p.isCity, p.county});
+    for (size_t k = 0; k < ground->counties().size(); ++k) {
+        glm::vec2 seat = m_settlements.front().centre;
+        for (const Settlement& t : m_settlements)
+            if (size_t(t.county) == k) {
+                seat = t.centre;
+                break;
+            }
+        m_counties.push_back({ground->counties()[k], seat});
+    }
+    m_island = std::make_unique<Island>(m_s.seed, m_origin, sizeMetres(), std::move(ground));
 }
 
 void World::foundKaskaw()
@@ -207,11 +227,13 @@ World::World(const WorldSettings& s) : m_s(s)
     m_origin = glm::vec2(-sizeMetres() * 0.5f);
     if (s.town == Town::Springfield)
         foundSpringfield();
+    else if (s.state != states::State::Kaskaw)
+        foundState();
     else
         foundKaskaw();
     classifyBlocks();
     layRoads();
-    if (!m_springfield)
+    if (kaskaw())
         layEl();
     // The expressways and highways, then the city and town blocks their
     // corridors cut through (before the hand-built places pick their plots).
@@ -220,7 +242,7 @@ World::World(const WorldSettings& s) : m_s(s)
     m_island->reshape(m_origin, m_origin + glm::vec2(sizeMetres()), [&](glm::vec2 p, float h) { return m_roads->carve(p, h); });
     // The coast's landmarks, found on the carved ground (the sea cave cuts its own channel).
     m_coast = std::make_unique<coast::Coast>(*this);
-    if (!m_springfield)
+    if (kaskaw())
         m_coast->carve(*m_island);
     {
         const int n = blocksPerSide();
@@ -542,7 +564,8 @@ glm::vec2 World::blockMin(int bx, int bz) const
 
 const std::vector<District>& World::districts() const
 {
-    return m_springfield ? springfield::districts() : shytown::districts();
+    static const std::vector<District> none; // a neighbour state's city has no districts yet
+    return m_springfield ? springfield::districts() : neighbourState() ? none : shytown::districts();
 }
 
 glm::vec2 World::fromDraft(glm::vec2 map) const
@@ -573,6 +596,8 @@ const District* World::districtAt(glm::vec2 p) const
         const int d = m_springfield->district(bx, bz);
         return d < 0 ? nullptr : &springfield::districts()[size_t(d)];
     }
+    if (neighbourState())
+        return nullptr;
     const glm::vec2 m = shytown::toMap(p, m_origin);
     if (m.x < 0.0f || m.y < 0.0f || m.x > shytown::kMapWidth || m.y > shytown::kMapHeight)
         return nullptr;
@@ -609,6 +634,19 @@ void World::classifyBlocks()
                 b.kind = g == springfield::Ground::Town ? BlockKind::Urban : g == springfield::Ground::Park ? BlockKind::Park : BlockKind::Rural;
                 b.district = int8_t(m_springfield->district(bx, bz));
                 b.density = m_springfield->density(bx, bz);
+            }
+        return;
+    }
+    if (neighbourState()) {
+        // Sea, rivers and open country (its towns and cities come later).
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                BlockInfo& b = m_blocks[size_t(bz) * size_t(n) + size_t(bx)];
+                const glm::vec2 c = blockMin(bx, bz) + glm::vec2(m_s.blockSize * 0.5f);
+                const RiverInfo r = m_island->river(c);
+                b.kind = m_island->shoreDistance(c) < 0.0f ? BlockKind::Water
+                         : r.distance < r.halfWidth + 3.0f ? BlockKind::River
+                                                           : BlockKind::Rural;
             }
         return;
     }
@@ -704,6 +742,8 @@ void World::layRoads()
         m_spanX[k].store(0, std::memory_order_relaxed);
         m_spanZ[k].store(0, std::memory_order_relaxed);
     }
+    if (neighbourState())
+        return; // no roads yet: each state's network is its own milestone
     if (m_springfield) {
         // As the Census has them: town streets where they pass a town block, country roads elsewhere.
         for (int line = 1; line < n; ++line)

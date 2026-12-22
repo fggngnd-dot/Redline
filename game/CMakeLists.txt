@@ -89,6 +89,11 @@ add_library(RedlineGame STATIC
     src/GroundMeshes.h
     src/Island.cpp
     src/IslandShape.cpp
+    # The states beside Kaskaw: the atlas that places all three, and each one's ground
+    src/states/StateAtlas.cpp
+    src/states/StateAtlas.h
+    src/states/StateGround.cpp
+    src/states/StateGround.h
     src/coast/CoastFeatures.cpp
     src/coast/CoastHouses.cpp
     src/Island.h

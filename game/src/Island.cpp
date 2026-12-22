@@ -1,4 +1,5 @@
 #include "Island.h"
+#include "states/StateGround.h"
 #include "Random.h"
 #include "ShyTown.h"
 
@@ -225,6 +226,20 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, const Inland& land)
     bakeHeights(land.height);
 }
 
+Island::Island(uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground)
+    : m_ground(std::move(ground)), m_seed(seed), m_origin(origin), m_size(size)
+{
+    m_rivers = m_ground->rivers();
+    bakeShape();
+    bakeHeights([this](glm::vec2 p) { return m_ground->height(p, mainlandDistance(p)); });
+}
+
+const std::vector<IsleSpec>& Island::isles() const
+{
+    static const std::vector<IsleSpec> none;
+    return m_ground ? none : islandshape::isles();
+}
+
 void Island::bakeHeights(const std::function<float(glm::vec2)>& height)
 {
     m_n = int(std::ceil(m_size / kCell)) + 1;
@@ -270,9 +285,9 @@ constexpr float kIsleReach = 1400.0f;
 void Island::bakeShape()
 {
     std::vector<std::vector<glm::vec2>> polys;
-    for (const auto& poly : islandshape::mainland())
+    for (const auto& poly : m_ground ? m_ground->outline() : islandshape::mainland())
         polys.push_back(chaikin(poly, 3));
-    const std::vector<IsleSpec>& isles = islandshape::isles();
+    const std::vector<IsleSpec>& isles = this->isles();
     for (const IsleSpec& s : isles) {
         glm::vec2 lo(1e9f), hi(-1e9f);
         for (size_t k = 0; k < s.spine.size(); ++k) {
@@ -357,7 +372,7 @@ Island::IsleField Island::isleFieldOf(int id, glm::vec2 p) const
     IsleField f;
     if (id < 0)
         return f;
-    const IsleSpec& s = islandshape::isles()[size_t(id)];
+    const IsleSpec& s = isles()[size_t(id)];
     f.index = id;
     glm::vec2 seaward = glm::length(s.seaward) > 0.0f ? glm::normalize(s.seaward) : glm::vec2(0.0f);
     for (size_t k = 0; k < s.spine.size(); ++k) {
@@ -394,7 +409,7 @@ float Island::coastDistance(glm::vec2 p) const { return std::max(mainlandDistanc
 
 float Island::isleHeight(const IsleField& f, glm::vec2 p) const
 {
-    const IsleSpec& s = islandshape::isles()[size_t(f.index)];
+    const IsleSpec& s = isles()[size_t(f.index)];
     const auto seed = uint32_t(m_seed) + 50u + uint32_t(f.index) * 13u;
     const float d = f.d;
     if (d < 0.0f) {
@@ -444,7 +459,7 @@ float Island::isleHeight(const IsleField& f, glm::vec2 p) const
 
 float Island::lakeDistance(glm::vec2 p) const
 {
-    if (m_inland)
+    if (m_inland || m_ground)
         return 1e4f;
     float d = polygonDistance(m_lake, p);
     // A ragged far shore (the city's shore is the one from the map).
@@ -558,6 +573,8 @@ float Island::mountainAmount(glm::vec2 p) const
 {
     if (m_inland)
         return 0.0f;
+    if (m_ground)
+        return m_ground->mountain(p);
     // Down on a valley floor it is low country, whatever stands round it.
     return ridgeAmount(p) * (1.0f - 0.85f * valleyPull(p, nullptr));
 }
@@ -578,12 +595,19 @@ RiverInfo Island::river(glm::vec2 p) const
     return best;
 }
 
-float Island::computeHeight(glm::vec2 p) const { return carveStreams(p, carveTarns(p, baseHeight(p))); }
+float Island::computeHeight(glm::vec2 p) const
+{
+    if (m_ground)
+        return m_ground->height(p, mainlandDistance(p));
+    return carveStreams(p, carveTarns(p, baseHeight(p)));
+}
 
 float Island::cliffHeight(glm::vec2 p, float* rockyOut) const
 {
     if (m_inland)
         return 0.0f;
+    if (m_ground)
+        return m_ground->cliff(p, mainlandDistance(p), rockyOut);
     // Rocky coasts: sea cliffs where the Ironbacks meet the ocean (coming and
     // going with the headlands, coves between), low clay bluffs along the
     // north shore. Never in a town. (Callers keep it off the lake's shore.)
@@ -607,7 +631,7 @@ float Island::cliffHeight(glm::vec2 p, float* rockyOut) const
 
 float Island::saltMarshWeight(const IsleField& isle, bool oceanSide, float ocean, float flat) const
 {
-    if (isle.index >= 0 && islandshape::isles()[size_t(isle.index)].kind == IsleKind::Barrier && isle.d > -1300.0f && oceanSide &&
+    if (isle.index >= 0 && isles()[size_t(isle.index)].kind == IsleKind::Barrier && isle.d > -1300.0f && oceanSide &&
         ocean > 0.0f)
         return smooth(280.0f, 50.0f, ocean) * (1.0f - flat);
     return 0.0f;

@@ -15,9 +15,14 @@
 #include <glm/vec4.hpp>
 #include <string>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace sandbox {
+
+namespace states {
+class StateGround;
+}
 
 // Sea level (Lake Kaskaw, the rivers and the ocean): just below the city's streets.
 constexpr float kWaterLevel = -1.0f;
@@ -61,6 +66,10 @@ public:
     };
     Island(uint64_t seed, glm::vec2 origin, float size, const Inland& land);
     bool inland() const { return m_inland; }
+    // One of the states beside Kaskaw (states/StateGround.h): its own coast,
+    // rivers and terrain, in its own local metres.
+    Island(uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground);
+    const states::StateGround* ground() const { return m_ground.get(); }
 
     // Ground height (metres; street level is 0, water is at kWaterLevel).
     float heightAt(glm::vec2 p) const;
@@ -72,7 +81,7 @@ public:
     bool inLake(glm::vec2 p) const;
 
     // The islands off the coasts and in the lake (IslandShape.h).
-    const std::vector<IsleSpec>& isles() const { return islandshape::isles(); }
+    const std::vector<IsleSpec>& isles() const;
     // Which island this point is on (its index in isles()), or -1: the
     // mainland or the water. `margin` metres of its shore count too.
     int isleAt(glm::vec2 p, float margin = 0.0f) const;
@@ -166,6 +175,7 @@ private:
 
     void bakeHeights(const std::function<float(glm::vec2)>& height);
     bool m_inland = false;
+    std::shared_ptr<const states::StateGround> m_ground; // a neighbour state's (else Kaskaw's own shape)
     uint64_t m_seed;
     glm::vec2 m_origin;
     float m_size;

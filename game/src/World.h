@@ -12,6 +12,7 @@
 #include "Island.h"
 #include "ShyTown.h"
 #include "places/PlaceCatalog.h"
+#include "states/StateAtlas.h"
 
 #include <atomic>
 #include <cmath>
@@ -43,10 +44,12 @@ enum class Town : uint8_t { ShyTown, Springfield };
 struct WorldSettings {
     static WorldSettings springfield(uint64_t seed, int year); // its own size of block and map
     // Tells apart worlds that caches keep things for: the map, the seed and the year.
-    std::pair<uint64_t, int> key() const { return {seed, year + int(town) * 100000}; }
+    std::pair<uint64_t, int> key() const { return {seed, year + int(town) * 100000 + int(state) * 1000000}; }
 
     uint64_t seed = 1987;
     Town town = Town::ShyTown;
+    // Which of the three island states (states/StateAtlas.h); the time travel game's town is always its own.
+    states::State state = states::State::Kaskaw;
     int year = 0;              // 0 = today. An earlier year leaves out what wasn't built yet (time travel)
     int chunksPerSide = 128;   // 128 chunks x 156 m = 20 km per side: the island and the sea around it
     int blocksPerChunk = 2;    // city blocks along each side of a streaming chunk
@@ -318,6 +321,12 @@ public:
     glm::vec2 fromDraft(glm::vec2 map) const;
     // Springfield's map, nullptr in Shy Town's world.
     const springfield::Map* springfield() const { return m_springfield.get(); }
+    // Which island state this is (Kaskaw for the time travel game's town too).
+    states::State state() const { return m_s.state; }
+    // Kaskaw itself: Shy Town, its towns, roads, coast and everything placed on them.
+    bool kaskaw() const { return !m_springfield && m_s.state == states::State::Kaskaw; }
+    // A state beside Kaskaw (Misery, Mittengan): its own ground, nothing of Kaskaw's on it.
+    bool neighbourState() const { return !m_springfield && m_s.state != states::State::Kaskaw; }
     // The street on a grid line, by the block it runs along.
     std::string streetNameX(int lineZ, int bx) const;
     std::string streetNameZ(int lineX, int bz) const;
@@ -357,6 +366,7 @@ private:
     const Strip* stripZ(int lineX, int bz) const;
     void foundKaskaw();
     void foundSpringfield();
+    void foundState(); // Misery or Mittengan
     void classifyBlocks();
     void layRoads();
     void layEl();
