@@ -88,6 +88,8 @@ struct CarDesign {
     float length = 4.88f, width = 1.84f;
     bool scissorDoors = false; // doors that swing up and forward from the A-pillar (supercars), not out
     bool mudTyres = false;     // mud-terrain tyres: big open lugs (lifted off-roaders)
+    bool hidden = false;       // a secret (the time car): never in traffic, shops, jobs, collections or exports
+    bool gullwing = false;     // doors hinged on the roof's spine, swinging up
     float frontOverhang = 0.95f, wheelbase = 2.83f;
     float wheelRadius = 0.335f, tyreWidth = 0.225f, rimRadius = 0.23f;
     float frontTrack = 1.58f, rearTrack = 1.58f;
@@ -210,6 +212,8 @@ struct CarModelData {
 // shut lines, seats), so that the modelled body lines up with the crash structure and the drivers.
 // RedlineSandbox --export-car-designs DIR writes them.
 std::string carSlug(const CarDesign& design);
+// The catalogue index of a model by its "Make Model" name, or -1.
+int findCarModel(const std::string& makeAndModel);
 std::string carDesignJson(const CarDesign& design);
 // Reads assets/cars/<slug>/<slug>.carpack into the model (body, glass, mid and far bodies). False if
 // there is none (the lofted body stays). buildCarModel calls it for every everyday car.

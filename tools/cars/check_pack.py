@@ -18,8 +18,8 @@ import zlib
 import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# Material ids a car pack may use (redline::Material): Plain, Paint, Metal, CarGlass, Lamp.
-CAR_MATERIALS = {0, 11, 12, 13, 14}
+# Material ids a car pack may use (redline::Material): Plain, Emissive, Paint, Metal, CarGlass, Lamp.
+CAR_MATERIALS = {0, 6, 11, 12, 13, 14}
 MESHES = ("body", "glass", "mid", "far")
 
 

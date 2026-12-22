@@ -1826,7 +1826,7 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         if (s.n == -3) { // the quickest everyday car: most torque for its weight
             float best = -1.0f;
             for (int i = 0; i < int(sim.carModels().size()) && i < int(carCatalogue().size()); ++i) {
-                if (carCatalogue()[size_t(i)].livery != Livery::None)
+                if (carCatalogue()[size_t(i)].livery != Livery::None || carCatalogue()[size_t(i)].hidden)
                     continue;
                 const auto& ph = sim.carModels()[size_t(i)].physics;
                 const float r = ph.engineTorque / std::max(ph.mass, 1.0f);

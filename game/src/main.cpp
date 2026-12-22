@@ -407,7 +407,7 @@ bool writeRadioDemo(const std::string& path)
 //   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
-//   --occupied-car M           a car of model M at the kerb by the start with people sitting in it
+//   --occupied-car M|time           a car of model M at the kerb by the start with people sitting in it
 //   --doors-open F             ... with its doors held open F (0..1)
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
 //   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
@@ -1013,6 +1013,8 @@ Options parseOptions(int argc, char** argv)
             o.scissorDoors = true;
         } else if (!std::strcmp(argv[i], "--occupied-car") && i + 1 < argc) {
             o.occupiedCar = int(std::strtol(argv[++i], nullptr, 10));
+            if (!std::strcmp(argv[i], "time"))
+                o.occupiedCar = sandbox::findCarModel("Aeon Hourglass"); // the hidden time car
         } else if (!std::strcmp(argv[i], "--semi") && i + 1 < argc) {
             // A semi: the tractor with trailer K (0 dry van, 1 tanker, 2 flatbed), the player at the wheel.
             o.semi = int(std::strtol(argv[++i], nullptr, 10));
@@ -1878,7 +1880,7 @@ int run(int argc, char** argv)
         // Every everyday car's measurements for the Blender car builder (tools/cars/build_car.py).
         int n = 0;
         for (const sandbox::CarDesign& d : sandbox::carCatalogue()) {
-            if (d.livery != sandbox::Livery::None)
+            if (d.livery != sandbox::Livery::None || d.hidden)
                 continue;
             const std::string path = opt.exportCarDesigns + "/" + sandbox::carSlug(d) + ".json";
             std::FILE* f = std::fopen(path.c_str(), "wb");
