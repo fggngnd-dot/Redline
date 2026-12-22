@@ -23,5 +23,7 @@ jobs:
       # (tools/cars/check_wheels.py). A report for now, not a failure: today's cars are being
       # replaced by the new line (docs/wiki/Vehicle-Families.md), and each replacement must pass
       # before it goes in.
+      - name: Wheels clear their bodies (AEON, the new line's first car)
+        run: python3 tools/cars/check_wheels.py aeon
       - name: Wheel clearance report (every car)
         run: python3 tools/cars/check_wheels.py || true

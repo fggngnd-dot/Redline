@@ -35,7 +35,7 @@ MIN_LENGTH = 0.06
 # Cars built with their own wheels: the measurements come from the build's JSON, the ride from
 # the game's catalogue entry (CarModels.cpp).
 BUILT = {
-    "aeon": dict(suspensionTravel=0.14, frontSpringHz=2.3, rearSpringHz=2.4, maxSteerDegrees=30.0),
+    "aeon": dict(suspensionTravel=0.067, frontSpringHz=2.8, rearSpringHz=2.9, maxSteerDegrees=30.0),
 }
 
 

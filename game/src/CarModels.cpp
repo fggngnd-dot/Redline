@@ -1001,14 +1001,18 @@ std::vector<CarDesign> makeCatalogue()
         d.model = "One";
         d.slug = "aeon";
         d.length = 4.644f; d.width = 2.156f; d.frontOverhang = 0.837f; d.wheelbase = 2.76f;
-        d.wheelRadius = 0.364f; d.rimRadius = 0.29f; d.tyreWidth = 0.29f; d.frontTrack = 1.85f; d.rearTrack = 1.81f;
-        d.clearance = 0.066f; d.bumperFront = 0.10f; d.bumperRear = 0.20f;
-        d.beltFront = 0.70f; d.beltRear = 0.76f; d.noseHeight = 0.42f; d.cowlHeight = 0.70f;
-        d.deckHeight = 0.88f; d.tailHeight = 0.80f; d.roofHeight = 1.035f;
+        // Staggered wheels as on its model (700 x 265 mm front, 756 x 315 mm rear), tucked 42.5 mm a side
+        // under the fender lips, and the body 30 mm up on them (tools/cars/aeon/lower.py RIDE_LIFT):
+        // the concept's tracks and 66 mm left the tyres standing proud and hitting the arches on a bump.
+        d.wheelRadius = 0.35f; d.rimRadius = 0.279f; d.tyreWidth = 0.265f; d.frontTrack = 1.765f; d.rearTrack = 1.745f;
+        d.rearWheelRadius = 0.378f; d.rearTyreWidth = 0.315f;
+        d.clearance = 0.096f; d.bumperFront = 0.13f; d.bumperRear = 0.23f;
+        d.beltFront = 0.73f; d.beltRear = 0.79f; d.noseHeight = 0.45f; d.cowlHeight = 0.73f;
+        d.deckHeight = 0.91f; d.tailHeight = 0.83f; d.roofHeight = 1.065f;
         d.windshieldBase = 1.15f; d.roofFront = 2.05f; d.roofBack = 2.75f; d.backlightBase = 3.85f;
         d.paints = {{0.86f, 0.87f, 0.88f}};
         d.metallicShare = 0.0f;
-        d.driverHips = {0.365f, 0.262f, 0.07f};
+        d.driverHips = {0.365f, 0.292f, 0.07f};
         d.physics.mass = 1650.0f;             // the reactor weighs what a battery pack would
         d.physics.engineTorque = 950.0f;      // two motors, one on each axle
         d.physics.idleRpm = 0.0f;
@@ -1022,6 +1026,11 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.centerOfMassForward = -0.12f;
         d.physics.dragCoefficient = 0.28f;
         d.physics.frontalArea = 1.85f;
+        // Short, stiff travel: 35 mm of bump, what its wheel tubs clear at full lock (check_wheels.py aeon).
+        d.physics.suspensionTravel = 0.067f;
+        d.physics.frontSpringHz = 2.8f;
+        d.physics.rearSpringHz = 2.9f;
+        d.physics.maxSteerDegrees = 30.0f;
         d.sound = EngineSound::Electric;
         d.cylinders = 0;
         list.push_back(d);
