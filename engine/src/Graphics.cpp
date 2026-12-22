@@ -612,8 +612,8 @@ Environment Environment::preset(TimeOfDay time)
         e.sunDirection = glm::normalize(glm::vec3(0.30f, 0.60f, -0.40f));
         e.sunColor = {0.55f, 0.65f, 1.0f};
         e.sunIntensity = 0.10f;
-        e.skyZenith = {0.0020f, 0.0035f, 0.0100f}; // near black, a hint of blue
-        e.skyHorizon = {0.032f, 0.024f, 0.019f};    // warm glow of city lights on the haze
+        e.skyZenith = {0.0028f, 0.0055f, 0.0180f}; // near black, a hint of blue
+        e.skyHorizon = {0.024f, 0.019f, 0.016f};    // warm glow of city lights on the haze (low, faint)
         e.groundBounce = {0.035f, 0.028f, 0.022f};
         e.ambientIntensity = 0.55f;
         e.exposure = 3.2f;
