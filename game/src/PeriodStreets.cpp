@@ -13,6 +13,7 @@ using redline::MeshBuilder;
 
 bool streetcarRailsIn(int year) { return year != 0 && year >= kFirstStreetcarRails && year <= kLastStreetcar; }
 bool trolleyWireIn(int year) { return year != 0 && year >= kFirstTrolleyWire && year <= kLastStreetcar; }
+bool timberDocksIn(int year) { return year != 0 && year < 1885; }
 
 bool streetcarLine(const World& world, bool alongX, int line)
 {

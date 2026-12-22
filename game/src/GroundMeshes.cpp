@@ -622,6 +622,7 @@ void riverWalls(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, flo
 {
     const Island& isl = w.island();
     const Surfaces& sf = surfaces();
+    const bool timber = timberDocksIn(w.settings().year) && !w.springfield();
     for (const Island::River& r : isl.rivers()) {
         if (!r.walled)
             continue;
@@ -679,9 +680,21 @@ void riverWalls(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, flo
                     if (!keep && runStart >= 0) {
                         const glm::vec2 q0 = p0 + d * glm::mix(t0, t1, float(runStart) / float(steps));
                         const glm::vec2 q1 = p0 + d * glm::mix(t0, t1, float(s) / float(steps));
-                        mb.texture = sf.concreteWall;
-                        orientedBox(mb, q0, q1, 0.3f, -5.5f, top, glm::vec3(0.82f, 0.8f, 0.76f), Material::Concrete);
-                        if (rail) {
+                        if (timber) {
+                            // Planked dock face on piles, a heavy timber cap along the top, the pile heads proud of it.
+                            mb.texture = -1;
+                            orientedBox(mb, q0, q1, 0.3f, -5.5f, top - 0.2f, glm::vec3(0.2f, 0.16f, 0.12f), Material::Plain);
+                            orientedBox(mb, q0, q1, 0.4f, top - 0.2f, top + 0.05f, glm::vec3(0.3f, 0.25f, 0.19f), Material::Plain);
+                            const float runLen = glm::length(q1 - q0);
+                            for (float u = 1.0f; u < runLen; u += 3.0f) {
+                                const glm::vec2 c = q0 + (q1 - q0) * (u / runLen) - n * side * 0.45f;
+                                mb.cylinder({c.x, -3.0f, c.y}, 0.17f, top + 0.35f + 3.0f, glm::vec3(0.17f, 0.13f, 0.1f), Material::Plain, 7);
+                            }
+                        } else {
+                            mb.texture = sf.concreteWall;
+                            orientedBox(mb, q0, q1, 0.3f, -5.5f, top, glm::vec3(0.82f, 0.8f, 0.76f), Material::Concrete);
+                        }
+                        if (rail && !timber) {
                             const glm::vec2 inward = -n * side * 0.1f;
                             railing(mb, q0 + inward, q1 + inward, top, 1.0f, {0.12f, 0.13f, 0.13f});
                         }

@@ -14,6 +14,7 @@
 
 #include "ShyTown.h"
 #include "Simulation.h"
+#include "PeriodHarbour.h"
 #include "PeriodStreets.h"
 #include "PeriodTraffic.h"
 #include "Signs.h"
@@ -34,6 +35,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <memory>
@@ -469,6 +471,83 @@ void oldShyTown()
 }
 
 // Old Shy Town's own traffic: streetcars on the rails, period cars and horses, nothing overlapping, all on the road.
+void harbour()
+{
+    std::printf("The lakefront before the fire\n");
+    const auto now = shyTown(0), twenties = shyTown(1926), fire = shyTown(1871);
+    check(!planHarbour(*now).valid() && !planHarbour(*twenties).valid(), "no timber harbour today or in 1926");
+    const Harbour h = planHarbour(*fire);
+    check(h.valid(), "1871 has its piers", double(h.piers.size()));
+    check(!has(*fire, LandmarkId::NavelPier), "and no Navel Pier yet (so no marina of today's boats)");
+    const Island& isle = fire->island();
+    auto wet = [&](glm::vec2 p) { return isle.heightAt(p) < kWaterLevel - 0.8f; };
+    int lights = 0, dryEnds = 0, wetStarts = 0, inLots = 0;
+    for (const HarbourPier& p : h.piers) {
+        lights += p.light;
+        dryEnds += !wet(p.to - glm::normalize(p.to - p.from) * 2.0f);
+        wetStarts += wet(p.from);
+        // Its shore end comes off the land, not out of a building.
+        for (float t = 0.0f; t < 1.0f; t += 0.02f) {
+            const glm::vec2 q = glm::mix(p.from, p.to, t);
+            const int bx = fire->blockX(q.x), bz = fire->blockZ(q.y);
+            for (const Lot& l : fire->planBlock(bx, bz).lots)
+                inLots += q.x > l.x0 && q.x < l.x1 && q.y > l.z0 && q.y < l.z1 && !wet(q);
+        }
+    }
+    check(h.piers.size() >= 4, "the river piers and wharves along the shore", double(h.piers.size()));
+    check(lights == 1, "a lighthouse on the end of the north pier", lights);
+    check(dryEnds == 0 && wetStarts == 0, "each runs from the shore out into open water", dryEnds + wetStarts);
+    check(inLots == 0, "none starts inside a building lot", inLots);
+    int moored = 0, sailing = 0, aground = 0, foul = 0;
+    for (size_t i = 0; i < h.ships.size(); ++i) {
+        const HarbourShip& a = h.ships[i];
+        (a.underSail ? sailing : moored)++;
+        for (double t : {0.0, 300.0, 900.0, 1700.0, 2500.0}) {
+            const glm::vec2 p = shipAt(a, t, nullptr);
+            aground += !wet(p) || !wet(p + glm::vec2(std::sin(a.yaw), std::cos(a.yaw)) * 18.0f) ||
+                       !wet(p - glm::vec2(std::sin(a.yaw), std::cos(a.yaw)) * 18.0f);
+        }
+        if (a.underSail)
+            continue;
+        for (size_t j = i + 1; j < h.ships.size(); ++j)
+            foul += !h.ships[j].underSail && glm::length(h.ships[j].position - a.position) < 40.0f &&
+                    std::abs(glm::dot(h.ships[j].position - a.position, glm::vec2(std::sin(a.yaw), std::cos(a.yaw)))) < 38.0f &&
+                    std::abs(glm::dot(h.ships[j].position - a.position, glm::vec2(std::cos(a.yaw), -std::sin(a.yaw)))) < 8.0f;
+        for (const HarbourPier& p : h.piers) { // the hull clear of the pier's planking
+            const glm::vec2 d = glm::normalize(p.to - p.from), n(-d.y, d.x);
+            const float along = glm::dot(a.position - p.from, d), across = std::abs(glm::dot(a.position - p.from, n));
+            foul += along > -18.0f && along < glm::length(p.to - p.from) + 18.0f && across < p.halfWidth + 4.0f &&
+                    std::abs(glm::dot(glm::vec2(std::sin(a.yaw), std::cos(a.yaw)), n)) < 0.3f; // alongside, too close
+        }
+    }
+    check(moored >= 8 && sailing >= 2, "schooners moored and at anchor, a few under sail", moored);
+    check(aground == 0, "every one afloat, the sailing ones the whole way", aground);
+    check(foul == 0, "none foul of another or of a pier", foul);
+    int yardWet = 0, yardInLot = 0, yardOnRoad = 0;
+    for (const HarbourYardThing& y : h.yards) {
+        const glm::vec2 z(std::sin(y.yaw), std::cos(y.yaw)), x(z.y, -z.x);
+        for (const float u : {-1.0f, 1.0f})
+            for (const float v : {-1.0f, 1.0f}) {
+                const glm::vec2 c = y.position + x * (u * y.halfSize.x) + z * (v * y.halfSize.z);
+                yardWet += isle.heightAt(c) < -0.4f;
+                const BlockPlan bp = fire->planBlock(fire->blockX(c.x), fire->blockZ(c.y));
+                yardOnRoad += c.x < bp.x0 || c.x > bp.x1 || c.y < bp.z0 || c.y > bp.z1;
+                for (const Lot& l : bp.lots)
+                    yardInLot += c.x > l.x0 && c.x < l.x1 && c.y > l.z0 && c.y < l.z1;
+            }
+    }
+    check(h.yards.size() > 40, "lumber yards along the river banks", double(h.yards.size()));
+    check(yardWet == 0 && yardInLot == 0 && yardOnRoad == 0, "on dry bank, off the streets and out of the lots", yardWet + yardInLot + yardOnRoad);
+    float y0 = 0.0f, y1 = 0.0f;
+    for (const HarbourShip& a : h.ships)
+        if (a.underSail) {
+            const glm::vec2 p0 = shipAt(a, 10.0, &y0), p1 = shipAt(a, 70.0, &y1);
+            check(std::abs(glm::length(p1 - p0) - 156.0f) < 1.0f, "under sail at about five knots", glm::length(p1 - p0));
+            break;
+        }
+    std::printf("    mouth %.0f %.0f, %zu piers, %zu ships\n", double(h.mouth.x), double(h.mouth.y), h.piers.size(), h.ships.size());
+}
+
 void streetLife()
 {
     std::printf("Streetcars, motor cars and horses\n");
@@ -1053,6 +1132,7 @@ int main()
     letGo();
     oldShyTown();
     streetLife();
+    harbour();
     egg();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);

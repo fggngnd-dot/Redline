@@ -17,6 +17,9 @@ constexpr int kLastStreetcar = 1958;
 
 bool streetcarRailsIn(int year);
 bool trolleyWireIn(int year);
+// The river's banks are timber dock faces (piles and planking, no railing) before the
+// stone and concrete walls of the 1880s on.
+bool timberDocksIn(int year);
 
 // Does the street on this grid line (along X: the line is the block row bz; along Z:
 // the block column bx) carry a streetcar line in the world's year? Only Shy Town.
