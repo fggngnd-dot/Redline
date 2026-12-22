@@ -253,10 +253,17 @@ private:
     void writeCloudViews();
     void writeSrv3d(uint32_t table, uint32_t slot, ID3D12Resource* resource, DXGI_FORMAT format);
     // Before recording: the weather map's upload, the pass's five constant rows
-    // (FrameConstants::cloudMapInfo on). Then drawClouds records the pass
+    // (FrameConstants::cloudMapInfo on, six rows). Then drawClouds records the pass
     // (after ambient occlusion, before the composite).
     void prepareClouds(const Environment& env, const glm::vec3& cameraPos, glm::vec4* constants);
     void drawClouds(ID3D12GraphicsCommandList* cl);
+    void drawCloudShadow(ID3D12GraphicsCommandList* cl);
+    void uploadCloudWeather(ID3D12GraphicsCommandList* cl);
+    static constexpr uint32_t kCloudShadowSize = 512;
+    static constexpr float kCloudShadowArea = 24000.0f; // m: 12 km round the camera
+    ComPtr<ID3D12PipelineState> m_cloudShadowPso;
+    Texture m_cloudShadow; // RGBA16F: sun transmittance, coverage, base, top (slot 15 of every table)
+    bool m_cloudShadowDrawn = false;
 
     // Render targets.
     std::array<Texture, kFrames> m_backBuffers;
