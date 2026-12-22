@@ -209,6 +209,19 @@ public:
     void putPlayerInCar(Car& car);
     // The police after the player: `stars` (1-5) as if somebody called it in, or 0 to call them off.
     void setWanted(int stars);
+    // The time car (era/Era.h): asks for a jump to `target`. main.cpp takes it
+    // on the next frame, flashes white, rebuilds the world in that era and puts
+    // Teo (and the car he sits in) back where he was.
+    void requestTimeJump(era::Era target) { m_timeJump = int(target); }
+    bool timeJumpPending() const { return m_timeJump >= 0; }
+    bool takeTimeJump(era::Era& target)
+    {
+        if (m_timeJump < 0)
+            return false;
+        target = era::Era(m_timeJump);
+        m_timeJump = -1;
+        return true;
+    }
     void setNight(bool night) { m_cars->setNightLights(night); }
     // Where the driver's hips are in this car (world).
     glm::vec3 seatPosition(const Car& car) const;
@@ -833,6 +846,7 @@ private:
     std::vector<std::pair<glm::vec3, float>> m_powerSparks;
 
     std::shared_ptr<const World> m_world;
+    int m_timeJump = -1; // a requested era (requestTimeJump), -1 none
     redline::physics::HumanoidRig m_rig;
     std::unique_ptr<redline::physics::PhysicsWorld> m_physics;
     std::unique_ptr<redline::physics::CollisionStreamer> m_collision;

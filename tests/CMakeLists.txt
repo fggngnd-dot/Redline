@@ -288,3 +288,7 @@ target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
 # helping end and the darker one, with the money and police reports; saving.
 add_executable(RedlineEncounterChecks EncounterChecks.cpp)
 target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
+
+# The time car's eras: 1920s and 1871 Shy Town built by the same generators
+add_executable(RedlineEraChecks EraChecks.cpp)
+target_link_libraries(RedlineEraChecks PRIVATE RedlineGame)

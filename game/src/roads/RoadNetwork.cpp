@@ -246,12 +246,19 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
     // mountains takes a moment), the railroad alongside; then in plan order.
     std::future<void> rail = std::async(std::launch::async, [this] { buildRail(); });
     std::vector<std::future<std::vector<Route>>> jobs;
-    for (const RouteSpec& spec : plan())
+    // An older Shy Town (era/Era.h) has no expressways yet; 1871 has no
+    // highways either, only the country roads the block grid lays.
+    const era::EraRules& er = era::rules(world.settings().era);
+    for (const RouteSpec& spec : plan()) {
+        const bool limitedAccess = spec.kind == RouteKind::Expressway || spec.kind == RouteKind::Tollway;
+        if (!er.expressways && (limitedAccess || !er.motorCars))
+            continue;
         jobs.push_back(std::async(std::launch::async, [this, &spec] {
             std::vector<Route> built;
             buildRoute(spec, built);
             return built;
         }));
+    }
     for (auto& job : jobs)
         for (Route& r : job.get())
             m_routes.push_back(std::move(r));

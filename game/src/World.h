@@ -10,6 +10,7 @@
 // the map draft (ShyTown.h); the land and water from Island.h.
 
 #include "Island.h"
+#include "era/Era.h"
 #include "ShyTown.h"
 #include "places/PlaceCatalog.h"
 
@@ -42,6 +43,7 @@ struct WorldSettings {
     float sidewalkWidth = 4.0f;
     float kerbHeight = 0.18f;
     int arterialEvery = 8;     // a long road through the countryside every N blocks
+    era::Era era = era::Era::Today; // which Shy Town to build (the time car: era/Era.h)
 };
 
 struct County {
@@ -90,6 +92,7 @@ struct Lot {
     bool utility = false;  // a power substation's yard (power/) or a gas station (fuel/): no building, the game draws it
     bool fuel = false;     // a gas station's forecourt (fuel/Forecourt.h)
     bool lowRise = false;  // an island town's main-street shop: two or three storeys at most
+    era::Era era = era::Era::Today; // the era it stands in (its height and materials: era::rules)
 };
 
 // The plot a hand-built place stands on: a rectangle of whole lots along

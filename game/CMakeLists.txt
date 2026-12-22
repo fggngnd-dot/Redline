@@ -202,6 +202,11 @@ add_library(RedlineGame STATIC
     src/weather/WeatherSystem.cpp
     src/weather/CloudSky.cpp
     src/weather/Seasons.cpp
+    # Eras: the time car easter egg (one era in memory, swapped behind a flash)
+    src/era/Era.cpp
+    src/era/Era.h
+    src/era/EraWorld.cpp
+    src/era/EraWorld.h
     src/weather/RoadGrip.cpp
     src/weather/IceMesh.cpp
     src/weather/LakeIce.cpp

@@ -151,6 +151,7 @@ bool writeSave(std::ostream& f, const Simulation& sim, const PlaceSystem& places
     }
     f << "player " << at.x << " " << at.y << " " << at.z << " " << yaw << " " << sim.health() << "\n";
     f << "clock " << extras.timeOfDay << " " << sim.time() << "\n";
+    f << "era " << era::info(sim.world().settings().era).id << "\n"; // the time car's Shy Town (era/Era.h)
     const combat::Combat& c = sim.combat();
     for (int w = 1; w < combat::kWeaponCount; ++w)
         if (c.owned(combat::WeaponId(w)))
@@ -228,6 +229,10 @@ bool readSave(std::istream& f, Simulation& sim, PlaceSystem& places, StoryState&
             else if (key == "progress") extras.progress = rest;
         } else if (what == "player") {
             havePlayer = bool(s >> at.x >> at.y >> at.z >> yaw >> health);
+        } else if (what == "era") {
+            std::string id;
+            if (s >> id)
+                era::parse(id, extras.era);
         } else if (what == "clock") {
             float t = 0.0f;
             if (s >> extras.timeOfDay >> t)

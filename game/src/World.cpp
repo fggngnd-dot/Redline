@@ -17,6 +17,33 @@ namespace sandbox {
 
 namespace {
 
+// Which landmarks already stand in an era (the rest leave ordinary city
+// blocks). Ours are fictional, so each takes the date of the kind of building
+// it is: the 1920s keep the terracotta clock tower, the gothic newspaper
+// tower, the museum, the fountain, the pier, the ballpark and the stadium.
+bool landmarkStandsIn(LandmarkId id, era::Era e)
+{
+    switch (e) {
+    case era::Era::Today:
+        return true;
+    case era::Era::Twenties:
+        switch (id) {
+        case LandmarkId::WrigglyBuilding:
+        case LandmarkId::TribulationTower:
+        case LandmarkId::CourtlandFountain:
+        case LandmarkId::NavelPier:
+        case LandmarkId::FieldMuseum:
+        case LandmarkId::WrigglyField:
+        case LandmarkId::ShoulderField:
+            return true;
+        default:
+            return false;
+        }
+    default:
+        return false; // 1871: none of them yet
+    }
+}
+
 // Smooth random hills of values in [0, 1], about one bump per `scale` units.
 float valueNoise(glm::vec2 p, uint64_t seed)
 {
@@ -145,6 +172,8 @@ World::World(const WorldSettings& s) : m_s(s)
 
     // Landmarks claim the blocks under them.
     for (const LandmarkSite& site : shytown::landmarks()) {
+        if (!landmarkStandsIn(site.id, s.era))
+            continue; // not built yet in this era: its blocks are ordinary city
         LandmarkPlacement p;
         p.id = site.id;
         p.name = site.name;
@@ -695,6 +724,8 @@ void World::layRoads()
 
 void World::layEl()
 {
+    if (!era::rules(m_s.era).elevatedTrains)
+        return; // not built yet (the first L opened in 1892)
     const int n = blocksPerSide();
     auto markX = [&](int lineZ, int a, int b) { // between intersections a and b on line lineZ
         const int bx = std::min(a, b);
@@ -916,6 +947,7 @@ BlockPlan World::planBlock(int bx, int bz) const
             }
     if (site) {
         Lot lot{site->x0, site->z0, site->x1, site->z1, hashOf(b.seed, 77)};
+        lot.era = m_s.era;
         lot.place = site->id;
         lot.utility = site->id == PlaceId::None; // a substation yard (power/) or gas station (fuel/), drawn by the game
         lot.fuel = fuel;
@@ -929,6 +961,7 @@ BlockPlan World::planBlock(int bx, int bz) const
                 continue; // the hand-built place stands here
             Lot lot{xs[i] + gap, zs[j] + gap, xs[i + 1] - gap, zs[j + 1] - gap, hashOf(b.seed, 7, i, j)};
             lot.house = houses;
+            lot.era = m_s.era;
             // Shops sit on the edge of the block, with the door to the street.
             const bool edge = i == 0 || j == 0 || i + 2 == xs.size() || j + 2 == zs.size();
             Random shopRng(hashOf(lot.seed, 5));

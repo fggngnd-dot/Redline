@@ -536,6 +536,9 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     case Facade::Plaster: f.style = Style::Plaster; break;
     default: f.style = Style::Concrete; break;
     }
+    // No bare concrete before the war: those lots are cream terracotta and stone.
+    if (f.style == Style::Concrete && !era::rules(lot.era).modernStyles)
+        f.style = Style::Limestone;
     f.room = info.room;
     switch (f.style) {
     case Style::RedBrick: f.wall = s.brickRed; break;
@@ -620,6 +623,17 @@ void rollShape(Random& rng, const Lot& lot, float density, int& floors, bool& gl
     if (lot.lowRise) floors = std::min(floors, 3);
     glass = floors >= 14 && rng.chance(0.55f);
     if (lot.shop != ShopKind::None) glass = false;
+    // An older Shy Town (era/Era.h): today's towers come down to the heights
+    // of their day. Rolled from a stream of its own, so today's city keeps
+    // every number it always had.
+    const era::EraRules& er = era::rules(lot.era);
+    if (floors > er.maxFloors) {
+        Random tower(hashOf(lot.seed, 1923));
+        const bool showpiece = er.rareTowerFloors > er.maxFloors && floors >= er.maxFloors + 8 && tower.chance(er.towerChance * 6.0f);
+        floors = showpiece ? std::min(floors, er.rareTowerFloors - tower.range(0, 8)) : er.maxFloors - tower.range(0, er.maxFloors / 4);
+    }
+    if (!er.glassTowers)
+        glass = false;
 }
 
 Massing massingFor(const Lot& lot, float baseY, float density)
@@ -635,7 +649,9 @@ Massing massingFor(const Lot& lot, float baseY, float density)
     float roofY = baseY + m.height;
     glm::vec2 rmin{lot.x0, lot.z0}, rmax{lot.x1, lot.z1};
     m.tiers.push_back({rmin, rmax, baseY, roofY});
-    if (m.floors >= 12 && footprint > 14.0f && rng.chance(0.55f)) {
+    // The 1920s built in setbacks (the 1923 zoning): every tall building steps in.
+    const bool setbacks = !era::rules(lot.era).glassTowers && era::rules(lot.era).rareTowerFloors > 0 && m.floors >= 14;
+    if (m.floors >= 12 && footprint > 14.0f && (rng.chance(0.55f) || setbacks)) {
         const int tiers = rng.range(1, 2);
         for (int t = 0; t < tiers; ++t) {
             const glm::vec2 size = rmax - rmin;

@@ -16,6 +16,8 @@
 //   story ...           every story flag and choice (story/StoryState.h)
 // Lines a game doesn't know are skipped, so older saves still load.
 
+#include "era/Era.h"
+
 #include <functional>
 #include <iosfwd>
 #include <string>
@@ -57,6 +59,7 @@ struct SaveExtras {
     float playSeconds = 0.0f;
     std::string place;        // for the load screen
     std::string progress;     // for the load screen
+    era::Era era = era::Era::Today; // read back: the Shy Town it was saved in (the loader swaps the world to it)
 };
 
 // Writes the whole game. False if the file couldn't be written.

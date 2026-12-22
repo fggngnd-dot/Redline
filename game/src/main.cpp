@@ -56,6 +56,8 @@
 //   F10               traffic and people on/off
 
 #include "CarAudio.h"
+#include "era/Era.h"
+#include "era/EraWorld.h"
 #include "WorldAudio.h"
 #include "music/GameMusic.h"
 #include "ui/VehicleMenu.h"
@@ -247,6 +249,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <map>
+#include <set>
+#include <sstream>
 #include <memory>
 #include <string>
 #include <utility>
@@ -363,6 +367,8 @@ bool writeRadioDemo(const std::string& path)
 //   --month M                  the month the weather plays to, 1..12 (default: the season setting;
 //                              screenshots: July)
 //   --date MM-DD               a fixed date instead (winter S1), e.g. --date 01-20
+//   --era E                    start in another Shy Town (the time car, era/Era.h): today, 1920s, 1871
+//   --era-jump-at N E          at frame N, jump through time to era E (white flash, world rebuilt, Teo kept)
 //   --snow D                   start with D metres of snow on the ground wherever it is cold enough,
 //                              roads plowed and salted (0.05 a dusting, 0.15 a storm, 0.4 a big one)
 //   --road-snow MM             then leave MM (water) of packed snow on the roads, unplowed (Snow Command's
@@ -706,6 +712,9 @@ struct Options {
     float weatherSkip = 0.0f;          // --weather-skip S
     int month = 0;                     // --month M
     float date = -1.0f;                // --date MM-DD (day of the year)
+    sandbox::era::Era era = sandbox::era::Era::Today; // --era 1920s|1871|today (the time car's Shy Towns)
+    int eraJumpAt = -1;                // --era-jump-at N: ask for a time jump at frame N (to --era-jump-to)
+    sandbox::era::Era eraJumpTo = sandbox::era::Era::Twenties;
     float snow = -1.0f;                // --snow D (metres)
     float puddles = -1.0f;             // --puddles P (0..1 standing water, frozen if cold)
     float frost = -1.0f;               // --frost F (0..1 hoar frost, for screenshots)
@@ -1442,6 +1451,13 @@ Options parseOptions(int argc, char** argv)
             o.weatherSkip = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--month") && i + 1 < argc) {
             o.month = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--era") && i + 1 < argc) {
+            if (!sandbox::era::parse(argv[++i], o.era))
+                redline::log::warn(std::string("--era: '") + argv[i] + "' isn't an era (today, 1920s, 1871)");
+        } else if (!std::strcmp(argv[i], "--era-jump-at") && i + 2 < argc) {
+            o.eraJumpAt = int(std::strtol(argv[++i], nullptr, 10));
+            if (!sandbox::era::parse(argv[++i], o.eraJumpTo))
+                redline::log::warn(std::string("--era-jump-at: '") + argv[i] + "' isn't an era (today, 1920s, 1871)");
         } else if (!std::strcmp(argv[i], "--date") && i + 1 < argc) {
             if (!sandbox::weather::parseDate(argv[++i], o.date))
                 redline::log::warn(std::string("--date: '") + argv[i] + "' isn't a date (try 01-20)");
@@ -1734,10 +1750,12 @@ struct LoadedWorld {
 // Blocks per side of one skyline tile (16 x 78 m = 1.25 km).
 constexpr int kSkylineTileBlocks = 16;
 
-LoadedWorld makeWorld(uint64_t seed)
+LoadedWorld makeWorld(uint64_t seed, sandbox::era::Era era = sandbox::era::Era::Today)
 {
     sandbox::WorldSettings settings;
     settings.seed = seed;
+    settings.era = era;
+    sandbox::era::setCurrent(era);
     LoadedWorld w;
     w.world = std::make_shared<const sandbox::World>(settings);
     {
@@ -2093,7 +2111,7 @@ int run(int argc, char** argv)
     sandbox::weather::FireworksView fireworksView;
 
     uint64_t seed = opt.seed;
-    LoadedWorld world = makeWorld(seed);
+    LoadedWorld world = makeWorld(seed, opt.era);
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
     // --- The simulation: physics, the player, props ---
@@ -3082,6 +3100,123 @@ int run(int argc, char** argv)
         streamer.preload(sim.player().focus(), 400.0f);
         frontEnd.dev().notify("Teleported to " + name);
     };
+    // --- Time travel (the time car, era/Era.h) ---
+    // One era in memory at a time: a jump rebuilds the whole world in the
+    // other era (the same path as a new seed), then puts Teo back where he was
+    // with everything he owns. What belongs to a city rather than to him
+    // (ruins, burnt-out stations, the residents' memories, warrants, the
+    // weather) stays with that era: kept here as save lines while he's away
+    // and given back when he returns.
+    std::map<int, std::string> eraWorldLines;
+    auto worldLineKeys = [&] {
+        std::ostringstream f;
+        sim.services().record().save(f);
+        sim.destruction().save(f);
+        sim.fuel().save(f);
+        sim.reactor().save(f);
+        sim.construction().save(f);
+        sim.heroes().save(f);
+        sim.spans().save(f);
+        sim.skyscrapers().save(f);
+        sim.weather().save(f);
+        sim.memory().save(f);
+        sim.cases().save(f);
+        sim.memorials().save(f);
+        sim.encounters().save(f);
+        sim.grid().save(f);
+        std::set<std::string> keys;
+        std::istringstream in(f.str());
+        for (std::string line; std::getline(in, line);) {
+            std::istringstream w(line);
+            std::string first;
+            if (w >> first)
+                keys.insert(first);
+        }
+        return keys;
+    };
+    auto swapEra = [&](sandbox::era::Era target) {
+        const sandbox::era::Era from = world.world->settings().era;
+        if (missions)
+            missions->abandon(sim, story); // a mission can't follow you through time
+        missionVoice.stop();
+        // The car he's in comes with him (the time car itself, or anything he jumped in).
+        int carModel = -1;
+        uint32_t carPaint = 0;
+        if (const sandbox::Car* c = sim.playerCar()) {
+            carModel = c->model;
+            carPaint = c->paintPick;
+        }
+        // Everything, as a save; then split his own lines from the city's.
+        std::stringstream snapshot;
+        sandbox::story::SaveExtras keep;
+        keep.timeOfDay = timeOfDay;
+        keep.playSeconds = playSeconds;
+        sandbox::story::writeSave(snapshot, sim, *places, story, keep);
+        const std::set<std::string> cityKeys = worldLineKeys();
+        std::string own, city;
+        for (std::string line; std::getline(snapshot, line);) {
+            std::istringstream w(line);
+            std::string first;
+            w >> first;
+            (cityKeys.count(first) ? city : own) += line + "\n";
+        }
+        eraWorldLines[int(from)] = city;
+        own += eraWorldLines[int(target)]; // the city he left there, as he left it (nothing, the first time)
+
+        const auto t0 = std::chrono::steady_clock::now();
+        world = makeWorld(seed, target);
+        frontEnd.setWorld(*world.world);
+        benchPath = sandbox::ui::TitleScene(*world.world);
+        streamer.reset(chunkGenerator(world.world));
+        streetPropCache.clear();
+        grass.clear();
+        trees.clear();
+        undergrowth.clear();
+        rocks.clear();
+        clutter.clear();
+        sim.setWorld(world.world);
+        makePlaces();
+        hookMissions();
+        std::istringstream back(own);
+        sandbox::story::SaveExtras got;
+        sandbox::story::readSave(back, sim, *places, story, got);
+        sim.applyConstructionLots();
+        // Set down on open ground: a spot that was a street can be a building then.
+        const glm::vec3 was = sim.player().feet();
+        const glm::vec2 spot = sandbox::era::arrivalSpot(*world.world, {was.x, was.z});
+        const float yaw = sim.player().yaw();
+        sim.dropPlayerAt(spot.x, spot.y, yaw, world.world->groundHeight(spot) + 3.0f);
+        if (carModel >= 0) {
+            const glm::vec3 feet = sim.player().feet();
+            if (sandbox::Car* car = sim.spawnCar(carModel, carPaint, feet + glm::vec3(0.0f, 0.4f, 0.0f), yaw))
+                sim.putPlayerInCar(*car);
+        }
+        flying = false;
+        faceCameraBehindPlayer();
+        streamer.preload(sim.player().focus(), 500.0f);
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "Time jump: %s -> %s in %.1f s", sandbox::era::info(from).name,
+                      sandbox::era::info(target).name,
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        redline::log::info(msg);
+    };
+    // The jump on screen: white in, the swap (the screen stays white while the
+    // city is built), then the white clears over the new era with its date.
+    struct EraJump {
+        int stage = 0;  // 0 none, 1 flash in, 2 swap (next frame, once the screen is white), 3 clear, 4 the date card
+        float t = 0.0f;
+        sandbox::era::Era target = sandbox::era::Era::Today;
+    } eraJump;
+    redline::OverlayCanvas eraCanvas; // the flash and the date card (same font image as every HUD)
+    eraCanvas.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf"));
+    constexpr float kFlashIn = 0.45f, kFlashOut = 1.6f, kCardTime = 4.5f;
+    auto startEraJump = [&](sandbox::era::Era target) {
+        if (eraJump.stage != 0 || target == world.world->settings().era)
+            return;
+        eraJump.stage = 1;
+        eraJump.t = 0.0f;
+        eraJump.target = target;
+    };
     // Saving, loading and the story from the menus.
     auto loadSlot = [&](int slot) {
         missions->abandon(sim, story);
@@ -3089,6 +3224,8 @@ int run(int argc, char** argv)
         sandbox::story::SaveExtras e;
         if (!sandbox::story::readSave(sandbox::story::slotPath(slot), sim, *places, story, e))
             return false;
+        if (e.era != world.world->settings().era)
+            swapEra(e.era); // saved in another Shy Town: built as it was, Teo where he saved
         sim.applyConstructionLots();
         playSeconds = e.playSeconds;
         timeOfDay = std::clamp(e.timeOfDay, 0, int(TimeOfDay::Count) - 1);
@@ -3171,6 +3308,17 @@ int run(int argc, char** argv)
         };
         hooks.startJob = [&](const std::string& id) { return missions && missions->start(sim, story, id); };
         frontEnd.setGameHooks(std::move(hooks));
+    }
+    // Dev menu: time travel (the time car's jumps, without the car).
+    {
+        sandbox::ui::DevMenu& dev = frontEnd.dev();
+        dev.addHeader("WORLD", "TIME TRAVEL");
+        for (int e = 0; e < int(sandbox::era::Era::Count); ++e) {
+            const sandbox::era::Era era = sandbox::era::Era(e);
+            dev.addButton("WORLD", std::string("Jump to ") + sandbox::era::info(era).name,
+                          "Through time, where you stand: the whole city is rebuilt as it was then.",
+                          [&, era] { startEraJump(era); });
+        }
     }
     // Dev menu: the story.
     int devMissionPick = 0, devMissionAnswer = 3;
@@ -4817,8 +4965,30 @@ int run(int argc, char** argv)
             renderer.wireframe = !renderer.wireframe;
         if (window.wasKeyPressed(redline::Key::F2))
             renderer.shadowsEnabled = !renderer.shadowsEnabled;
+        // The time car's jump (era/Era.h): asked for by the car, the dev menu or --era-jump-at.
+        {
+            sandbox::era::Era want;
+            if (sim.takeTimeJump(want))
+                startEraJump(want);
+            if (opt.eraJumpAt >= 0 && frame == opt.eraJumpAt)
+                startEraJump(opt.eraJumpTo);
+            const float step = std::min(dt, 0.1f); // the swap's own long frame doesn't skip the card
+            if (eraJump.stage == 1) {
+                eraJump.t += step;
+                if (eraJump.t >= kFlashIn)
+                    eraJump.stage = 2; // white now: swap on the next frame, under it
+            } else if (eraJump.stage == 2) {
+                swapEra(eraJump.target);
+                eraJump.stage = 3;
+                eraJump.t = 0.0f;
+            } else if (eraJump.stage == 3) {
+                eraJump.t += step;
+                if (eraJump.t >= kCardTime)
+                    eraJump.stage = 0;
+            }
+        }
         if (window.wasKeyPressed(redline::Key::F3)) {
-            world = makeWorld(++seed);
+            world = makeWorld(++seed, world.world->settings().era);
             frontEnd.setWorld(*world.world);
             benchPath = sandbox::ui::TitleScene(*world.world);
             streamer.reset(chunkGenerator(world.world));
@@ -8670,6 +8840,33 @@ int run(int argc, char** argv)
             }
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
             mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud || dashNow || gearSys.lookingThrough());
+        }
+        // The time jump's flash and the date card, over the whole picture.
+        if (eraJump.stage != 0) {
+            float white = 1.0f, card = 0.0f;
+            if (eraJump.stage == 1)
+                white = std::clamp(eraJump.t / kFlashIn, 0.0f, 1.0f);
+            else if (eraJump.stage == 3) {
+                white = 1.0f - std::clamp(eraJump.t / kFlashOut, 0.0f, 1.0f);
+                white *= white;
+                card = std::clamp((eraJump.t - 0.5f) / 0.6f, 0.0f, 1.0f) *
+                       std::clamp((kCardTime - eraJump.t) / 0.8f, 0.0f, 1.0f);
+            }
+            eraCanvas.append(renderer.overlay);
+            if (white > 0.0f)
+                eraCanvas.rect({0.0f, 0.0f}, glm::vec2(size), redline::Rgba{1.0f, 0.985f, 0.95f, white});
+            if (card > 0.0f && !hideHud) {
+                const sandbox::era::EraInfo& when = sandbox::era::info(world.world->settings().era);
+                const float big = std::round(size.y * 0.075f), small = std::round(size.y * 0.03f);
+                const std::string title = "SHY TOWN";
+                const float tw = eraCanvas.textWidth(title, big), sw = eraCanvas.textWidth(when.card, small);
+                const float cy = size.y * 0.70f;
+                eraCanvas.rect({0.0f, cy - big * 1.15f}, {float(size.x), big * 1.15f + small * 2.0f},
+                                      redline::Rgba{0.0f, 0.0f, 0.0f, 0.35f * card});
+                eraCanvas.shadowedText(title, {(size.x - tw) * 0.5f, cy}, big, redline::Rgba::white(card));
+                eraCanvas.shadowedText(when.card, {(size.x - sw) * 0.5f, cy + small * 1.45f}, small,
+                                      redline::Rgba{0.95f, 0.85f, 0.6f, card});
+            }
         }
         // Brandt's board over everything else on screen (it has the input while it's up).
         bountyView.draw(renderer, size, 1.0f, bounty, places->cash(), story.get("standing.bail"), float(dt));
