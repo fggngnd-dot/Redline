@@ -1,6 +1,6 @@
 #pragma once
-// The gig economy on Teo's phone: DoorDosh (food), Amazoom (parcels) and
-// Lyfted (rides). One board runs all three, the way the real apps work:
+// The gig economy on Teo's phone: DoorDosh (food), ParcelRun (parcels) and
+// RideLine (rides). One board runs all three, the way the real apps work:
 //
 //   * Online / offline: Teo goes online in an app. While he's online and free,
 //     offers ping on the phone, more of them at the busy hours (lunch, dinner,
@@ -38,7 +38,7 @@
 
 namespace sandbox::gigs {
 
-enum class App : uint8_t { DoorDosh, Amazoom, Lyfted, Count };
+enum class App : uint8_t { DoorDosh, ParcelRun, RideLine, Count };
 constexpr int kAppCount = int(App::Count);
 const char* appName(App app);   // "DoorDosh"
 const char* appKey(App app);    // "doordosh" (save lines, story flags)
@@ -56,8 +56,8 @@ struct Offer {
     uint32_t id = 0;
     App app = App::DoorDosh;
     story::RolledRun run;     // the mission, rolled
-    std::string pickup;       // "Big Bun Burgers" / "Amazoom ORD4" / "Pat Mendez at Merch & Dice Mart"
-    std::string drop;         // "1540 W Grand" / "6 stops" / "Wheelie's Tower"
+    std::string pickup;       // "Big Bun Burgers" / "ParcelRun ORD4" / "Pat Mendez at The Merchants Mart"
+    std::string drop;         // "1540 W Grand" / "6 stops" / "Sentinel Tower"
     std::string customer;     // a name (the fare, the eater) or ""
     glm::vec2 pickupAt{0.0f}, dropAt{0.0f};
     float metres = 0.0f;      // pickup to drop-off, along the streets (blocks, not a crow's line)
@@ -66,9 +66,9 @@ struct Offer {
     int stops = 1;
     float basePay = 0.0f;     // dollars
     float peakPay = 0.0f;
-    float tip = 0.0f;         // what the customer put in up front (DoorDosh, Amazoom); Lyfted riders tip after
-    float surge = 1.0f;       // Lyfted: the price multiplier
-    bool premium = false;     // catering / Lyfted Black (only for good ratings)
+    float tip = 0.0f;         // what the customer put in up front (DoorDosh, ParcelRun); RideLine riders tip after
+    float surge = 1.0f;       // RideLine: the price multiplier
+    bool premium = false;     // catering / RideLine Black (only for good ratings)
     float shownAt = 0.0f, expiresAt = 0.0f;
     float guaranteed() const { return basePay + peakPay + tip; }
 };
@@ -180,7 +180,7 @@ public:
     const std::vector<RunRecord>& history() const { return m_history; } // newest last, at most 60
     // Peak pay right now in an app (dollars per run; 0: none) and why ("Dinner rush", "Rain").
     float peakNow(App app, const GigContext& ctx, std::string* why = nullptr) const;
-    float surgeNow(const GigContext& ctx) const; // Lyfted
+    float surgeNow(const GigContext& ctx) const; // RideLine
     // The last run's result, for the app's "Run complete" card.
     const RunRecord* lastRun() const { return m_history.empty() ? nullptr : &m_history.back(); }
 

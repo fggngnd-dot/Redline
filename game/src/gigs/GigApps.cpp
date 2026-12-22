@@ -197,7 +197,7 @@ void GigApps::draw(redline::OverlayCanvas& c, glm::vec2 at, glm::vec2 size, floa
     // The app's own colours under the status bar.
     c.rect({at.x, at.y + 40.0f * s}, {size.x, 86.0f * s}, brand);
     c.setFont(0);
-    c.text(app == App::Amazoom ? "AMAZOOM FLEX" : app == App::DoorDosh ? "DOORDOSH" : "LYFTED", {left, at.y + 84.0f * s}, 34.0f * s,
+    c.text(app == App::ParcelRun ? "PARCELRUN" : app == App::DoorDosh ? "DOORDOSH" : "RIDELINE", {left, at.y + 84.0f * s}, 34.0f * s,
            Rgba::white(a));
     const bool locked = board.locked(app, ctx.clock);
     {
@@ -276,7 +276,7 @@ void GigApps::draw(redline::OverlayCanvas& c, glm::vec2 at, glm::vec2 size, floa
         c.setFont(1);
         const char* lines[] = {"Late food, a rough ride, spilled drinks", "and a crash all cost stars.",
                                "Under 4.2 we warn you. Under 4.0 your", "account is paused for a day.",
-                               "4.85+ with 70% acceptance unlocks", app == App::Lyfted ? "Lyfted Black rides." : "premium orders."};
+                               "4.85+ with 70% acceptance unlocks", app == App::RideLine ? "RideLine Black rides." : "premium orders."};
         for (const char* l : lines) {
             c.text(l, {left, y + 16.0f * s}, 15.0f * s, soft);
             y += 20.0f * s;
@@ -288,7 +288,7 @@ void GigApps::draw(redline::OverlayCanvas& c, glm::vec2 at, glm::vec2 size, floa
     // ---- Dashboard ----
     if (const Offer* o = board.active(); o && o->app == app) {
         roundRect(c, {left, y}, {width, 196.0f * s}, 14.0f * s, card);
-        c.text(app == App::Lyfted ? "ON A RIDE" : app == App::Amazoom ? "ON A BLOCK" : "ON A DELIVERY", {left + 14.0f * s, y + 32.0f * s},
+        c.text(app == App::RideLine ? "ON A RIDE" : app == App::ParcelRun ? "ON A BLOCK" : "ON A DELIVERY", {left + 14.0f * s, y + 32.0f * s},
                22.0f * s, brand);
         c.setFont(1);
         float yy = y + 56.0f * s;
@@ -298,14 +298,14 @@ void GigApps::draw(redline::OverlayCanvas& c, glm::vec2 at, glm::vec2 size, floa
         c.text(clip(c, o->pickup + " > " + o->drop, width - 28.0f * s, 15.0f * s), {left + 14.0f * s, yy}, 15.0f * s, soft);
         yy += 26.0f * s;
         if (live.timer >= 0.0f) {
-            const char* what = app == App::DoorDosh ? "Food" : app == App::Amazoom ? "Block" : "Time";
+            const char* what = app == App::DoorDosh ? "Food" : app == App::ParcelRun ? "Block" : "Time";
             const float f = live.timer / std::max(1.0f, live.timerTotal);
             const char* state = app == App::DoorDosh ? (f > 0.5f ? "hot" : f > 0.2f ? "warm" : "going cold") : "";
             c.text(std::string(what) + ": " + mmss(live.timer) + (state[0] ? std::string("  ") + state : ""), {left + 14.0f * s, yy},
                    16.0f * s, f < 0.2f ? bad : ink);
             yy += 24.0f * s;
         }
-        const char* feel = app == App::Lyfted ? "Rider comfort" : app == App::DoorDosh ? "Order care" : "Packages";
+        const char* feel = app == App::RideLine ? "Rider comfort" : app == App::DoorDosh ? "Order care" : "Packages";
         c.text(feel, {left + 14.0f * s, yy}, 16.0f * s, soft);
         const float barW = width - 160.0f * s;
         roundRect(c, {left + 130.0f * s, yy - 12.0f * s}, {barW, 12.0f * s}, 6.0f * s, Rgba{0.88f, 0.89f, 0.92f, a});
@@ -313,7 +313,7 @@ void GigApps::draw(redline::OverlayCanvas& c, glm::vec2 at, glm::vec2 size, floa
                   live.comfort > 0.7f ? good : live.comfort > 0.45f ? hex(0xf5b301, a) : bad);
         yy += 24.0f * s;
         if (live.spills > 0)
-            c.text(std::to_string(live.spills) + (app == App::DoorDosh ? " drink(s) spilled" : app == App::Lyfted ? " rough moment(s)"
+            c.text(std::to_string(live.spills) + (app == App::DoorDosh ? " drink(s) spilled" : app == App::RideLine ? " rough moment(s)"
                                                                                                                   : " package(s) thrown about"),
                    {left + 14.0f * s, yy}, 15.0f * s, bad);
         c.setFont(0);
@@ -349,7 +349,7 @@ void GigApps::draw(redline::OverlayCanvas& c, glm::vec2 at, glm::vec2 size, floa
             detail += "  Peak " + money(o->peakPay);
         if (o->tip > 0.0f)
             detail += "  Tip " + money(o->tip);
-        if (o->app == App::Lyfted && o->surge > 1.0f)
+        if (o->app == App::RideLine && o->surge > 1.0f)
             detail += "  Surge x" + fixed(o->surge, 1);
         c.text(clip(c, detail, width - 28.0f * s, 15.0f * s), {left + 14.0f * s, yy}, 15.0f * s, soft);
         c.setFont(0);
@@ -364,7 +364,7 @@ void GigApps::draw(redline::OverlayCanvas& c, glm::vec2 at, glm::vec2 size, floa
     c.text("TODAY", {left + 14.0f * s, y + 28.0f * s}, 18.0f * s, soft);
     c.text(money(st.todayEarned), {left + 14.0f * s, y + 72.0f * s}, 44.0f * s, ink);
     c.setFont(1);
-    c.text(std::to_string(st.todayRuns) + (app == App::Lyfted ? " rides" : app == App::Amazoom ? " blocks" : " deliveries"),
+    c.text(std::to_string(st.todayRuns) + (app == App::RideLine ? " rides" : app == App::ParcelRun ? " blocks" : " deliveries"),
            {left + width - 14.0f * s, y + 66.0f * s}, 16.0f * s, soft, TextAlign::Right);
     {
         float yy = y + 100.0f * s;
@@ -372,7 +372,7 @@ void GigApps::draw(redline::OverlayCanvas& c, glm::vec2 at, glm::vec2 size, floa
                {left + 14.0f * s, yy}, 15.0f * s, st.rating() < 4.2f ? bad : soft);
         yy += 24.0f * s;
         std::string why;
-        if (app == App::Lyfted) {
+        if (app == App::RideLine) {
             const float surge = board.surgeNow(ctx);
             c.text(surge > 1.05f ? "Surge x" + fixed(surge, 1) + " in your area" : "Normal demand", {left + 14.0f * s, yy}, 15.0f * s,
                    surge > 1.05f ? brand : soft);
@@ -411,7 +411,7 @@ void GigApps::draw(redline::OverlayCanvas& c, glm::vec2 at, glm::vec2 size, floa
     button(2, "RATINGS", Rgba{0.22f, 0.23f, 0.27f, a});
     if (st.online) {
         c.setFont(1);
-        c.text(app == App::Amazoom ? "Waiting for a block..." : "Looking for offers near you...", {left + width * 0.5f, y + 8.0f * s},
+        c.text(app == App::ParcelRun ? "Waiting for a block..." : "Looking for offers near you...", {left + width * 0.5f, y + 8.0f * s},
                15.0f * s, soft, TextAlign::Center);
         c.setFont(0);
     }
@@ -468,7 +468,7 @@ void GigHud::draw(redline::Renderer& renderer, glm::ivec2 size, float uiScale, b
         c.text(appName(run->app), {x + 22.0f * s, y + 26.0f * s}, 18.0f * s, brand);
         c.text(money(run->guaranteed()), {x + w - 18.0f * s, y + 26.0f * s}, 20.0f * s, Rgba::white(), TextAlign::Right);
         c.setFont(1);
-        const char* feel = run->app == App::Lyfted ? "Comfort" : run->app == App::DoorDosh ? "Order" : "Parcels";
+        const char* feel = run->app == App::RideLine ? "Comfort" : run->app == App::DoorDosh ? "Order" : "Parcels";
         c.text(feel, {x + 22.0f * s, y + 50.0f * s}, 15.0f * s, Rgba::white(0.7f));
         const float bx = x + 94.0f * s, bw = w - 116.0f * s;
         roundRect(c, {bx, y + 40.0f * s}, {bw, 10.0f * s}, 5.0f * s, Rgba::white(0.15f));

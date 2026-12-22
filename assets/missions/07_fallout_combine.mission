@@ -2,7 +2,7 @@
 #
 # Roz can't live with the fire. She's taking the Plan to the FBI, and asks
 # Teo to meet her first. Unit 9 doesn't know where she's hiding, so they
-# follow Teo to her: the same grey Exploiter from "Out" and "Paper Trail".
+# follow Teo to her: the same grey Trailmaster from "Out" and "Paper Trail".
 # Spot it on the way and ram it: Roz lives, and leaves Teo for the FBI.
 # Miss it: it pulls up at the meeting and Roz is shot.
 # (vvslov, 2026-12-18: Roz can live and turn informant if the tail is spotted.)
@@ -44,7 +44,7 @@ timer route rec 1.4 "Get to Roz"
 reach rec in_car 45
 timer stop
 if spotted.unit9 == 1
-  say teo phone "Roz, stay inside. The grey Exploiter followed me all the way here."
+  say teo phone "Roz, stay inside. The grey Trailmaster followed me all the way here."
   say roz phone "Then they came to kill me. Take it off the road, Teo. Now!"
   objective "Ram the Unit 9 car"
   ram unit9

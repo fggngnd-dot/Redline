@@ -1,5 +1,5 @@
 #pragma once
-// Wheelie's Tower in play: its lift banks running (buildings/Elevator.h),
+// Sentinel Tower in play: its lift banks running (buildings/Elevator.h),
 // each car a moving physics body you stand in (it carries you up), its doors
 // and the landing doors on every floor it serves sliding open and shut, the
 // call buttons, the floor buttons inside, and holding E to skip a long ride.

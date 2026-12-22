@@ -29,7 +29,7 @@ inline constexpr glm::vec2 kYardHalf{15.0f, 11.0f};
 const std::vector<SubstationDef>& substationDefs();
 
 // The utility company on the signs and the trucks (a parody, like every brand in Kaskaw).
-inline constexpr const char* kUtilityName = "ComEdy Electric";
+inline constexpr const char* kUtilityName = "Lakeshore Electric";
 
 // The nuclear plant that feeds them all (map units).
 inline constexpr glm::vec2 kReactorMap{1790.0f, 880.0f};

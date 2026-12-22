@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # An old blues guitarist after his last set, case on his knees, telling
 # Teo about the clubs that aren't there any more. A smooth ride and he
@@ -11,14 +11,14 @@
 mission lyft_blues
 title "The bluesman"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "An old guitar player heading home after the last set."
 requires done.out and gig.night == 1
 repeatable
 weight 0.6
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice 5
 
@@ -56,7 +56,7 @@ drop fare any at dest_door
 if gig.comfort >= 70
   say fare "Here. Pressed it myself in nineteen ninety-one. Play it loud, after midnight."
   set gig.cash_tip 10
-  log "Lyfted: the bluesman gave Teo a signed record."
+  log "RideLine: the bluesman gave Teo a signed record."
 else
   say fare "Thank you, son. Get them shocks looked at."
 end

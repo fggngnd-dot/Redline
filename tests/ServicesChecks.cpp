@@ -259,7 +259,7 @@ int main()
         d.set(Trait::Shoes, "white sneakers", 0.3f, 0);
         d.set(Trait::Carrying, "black duffel bag", 0.9f, 0);
         d.set(Trait::Weapon, "handgun", 0.9f, 0);
-        const std::string said = radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street", d, 0, 1);
+        const std::string said = radio::crimeCall("silent alarm: armed robbery at Union Lake Bank", "Michigain Avenue and Madcap Street", d, 0, 1);
         std::printf("    \"%s\"\n", said.c_str());
         std::string lower = said;
         for (char& c : lower)
@@ -269,7 +269,7 @@ int main()
         check(has("a black bomber jacket over a white t-shirt, blue jeans") && has("possibly white sneakers"),
               "every piece of clothing, with the shaky one marked possibly", 0);
         check(has("carrying a black duffel bag") && has("a handgun"), "the bag and the gun", 0);
-        check(has("two-eleven, armed robbery in progress, chased bank"), "the call goes out with its code and in plain words", 0);
+        check(has("two-eleven, armed robbery in progress, union lake bank"), "the call goes out with its code and in plain words", 0);
         check(has("code three") || has("caution"), "and how to roll: an armed suspect means code three", 0);
         // Short clipped sentences, the way a scanner reads: no sentence runs on.
         size_t longest = 0, from = 0;
@@ -289,7 +289,7 @@ int main()
         // Plates: witnesses read what they can; partial reads agree with the whole.
         SuspectDescription car;
         car.inCar = true;
-        car.set(Trait::Vehicle, "Toyoyo Calmly", 1, 0);
+        car.set(Trait::Vehicle, "Hoshida Serene", 1, 0);
         car.set(Trait::Plate, "7KXD418", 1, 0);
         check(witnessed(car, 4.0f, true, 1, 3, 0).get(Trait::Plate).size() <= 7 &&
                   witnessed(car, 15.0f, true, 4, 3, 0).get(Trait::Plate).size() <= 3,

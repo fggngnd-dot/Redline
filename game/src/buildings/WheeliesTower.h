@@ -1,5 +1,5 @@
 #pragma once
-// Wheelie's Tower ("the Fears Tower"), Shy Town's tallest. Inspired by
+// Sentinel Tower ("the Sentinel"), Shy Town's tallest. Inspired by
 // Chicago's bundled-tube skyscrapers and built to their scale, but its own
 // design (vvslov: Shy Town is its own city, never an exact copy):
 //
@@ -117,7 +117,7 @@ struct TowerLayout {
     float cabWidth = 2.8f, cabDepth = 2.6f, cabHeight = 3.0f, doorWidth = 1.4f, doorHeight = 2.4f;
 };
 
-// The tower's site in this world (nullptr-safe: an empty layout if the world has no Wheelie's Tower).
+// The tower's site in this world (nullptr-safe: an empty layout if the world has no Sentinel Tower).
 const LandmarkPlacement* wheeliesPlacement(const World& world);
 TowerFrame wheeliesFrame(const World& world);
 const TowerLayout& wheeliesLayout(const World& world);

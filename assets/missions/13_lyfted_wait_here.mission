@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # A rider asks Teo to wait outside a currency exchange "two minutes". They
 # come back running, with a bag, and an alarm going. Drive them or dump them:
@@ -11,14 +11,14 @@
 mission lyft_wait_here
 title ""Wait here, two minutes""
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "A quick stop at a currency exchange. What could go wrong?"
 requires done.out
 repeatable
 weight 0.35
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 
@@ -66,7 +66,7 @@ if choice.getaway == drive
   say fare "Five stars. And this is for your trouble. We never met."
   set gig.cash_tip 150
   set gig.mood 1
-  log "Lyfted: drove a rider away from a currency exchange with the alarm going."
+  log "RideLine: drove a rider away from a currency exchange with the alarm going."
   wait_talk
   pass
 end
