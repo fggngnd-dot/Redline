@@ -297,7 +297,7 @@ Race::Race(redline::physics::PhysicsWorld& physics, const Garage& garage, const 
             v.redlineRpm *= 1.18f;
             v.shiftUpRpm *= 1.20f;
             v.shiftTime *= 0.7f;
-            v.finalDrive *= 0.92f;
+            v.finalDrive *= who.model == Model::KeiVan ? 0.70f : 0.92f; // (a van's is for hills and beancurd)
             v.frontGrip *= who.grip * 1.04f;
             v.rearGrip *= who.grip * 1.07f;
             v.brakeTorque *= 1.25f;
@@ -317,7 +317,7 @@ Race::Race(redline::physics::PhysicsWorld& physics, const Garage& garage, const 
             r.dare = who.skill * (1.0f + who.wild * mood);
             r.asleep = m_rng.range(0.12f, 0.45f) * (1.0f + 4.0f * who.wild);
             // How fast they mean to be at every point: the corner, and the braking before it.
-            const float mu = (r.bike ? 0.70f : 0.93f) * grip * (1.0f - 0.26f * wet);
+            const float mu = (r.bike ? 0.70f : 0.84f) * grip * (1.0f - 0.26f * wet);
             r.limit.resize(course.bend.size());
             float noise = 0.0f;
             for (size_t k = 0; k < r.limit.size(); ++k) {

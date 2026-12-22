@@ -1,0 +1,721 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Loaded Deck make_tokyo_vehicles.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "twin_body",
+   "mesh": 0
+  },
+  {
+   "name": "twin_body_b",
+   "mesh": 1
+  },
+  {
+   "name": "twin_body_c",
+   "mesh": 2
+  },
+  {
+   "name": "twin_steering",
+   "mesh": 3,
+   "translation": [
+    0.0,
+    0.78461,
+    0.36595
+   ]
+  },
+  {
+   "name": "twin_steering_b",
+   "mesh": 4,
+   "translation": [
+    0.0,
+    0.78461,
+    0.36595
+   ]
+  },
+  {
+   "name": "twin_steering_c",
+   "mesh": 5,
+   "translation": [
+    0.0,
+    0.78461,
+    0.36595
+   ]
+  },
+  {
+   "name": "twin_wheel_f",
+   "mesh": 6,
+   "translation": [
+    0.0,
+    0.31,
+    0.6475
+   ]
+  },
+  {
+   "name": "twin_wheel_r",
+   "mesh": 7,
+   "translation": [
+    0.0,
+    0.315,
+    -0.6475
+   ]
+  },
+  {
+   "name": "twin_lamps",
+   "mesh": 8
+  },
+  {
+   "name": "twin_fork_lamps",
+   "mesh": 9
+  }
+ ],
+ "meshes": [
+  {
+   "name": "twin_body",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "twin_body_b",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "twin_body_c",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 2
+    }
+   ]
+  },
+  {
+   "name": "twin_steering",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "twin_steering_b",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "twin_steering_c",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 2
+    }
+   ]
+  },
+  {
+   "name": "twin_wheel_f",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "twin_wheel_r",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "twin_lamps",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 3
+    }
+   ]
+  },
+  {
+   "name": "twin_fork_lamps",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "twin",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "occlusionTexture": {
+    "index": 1
+   }
+  },
+  {
+   "name": "twin_b",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "occlusionTexture": {
+    "index": 1
+   }
+  },
+  {
+   "name": "twin_c",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 4
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "occlusionTexture": {
+    "index": 1
+   }
+  },
+  {
+   "name": "lamp_tail",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.42,
+     0.01,
+     0.01,
+     1.0
+    ],
+    "roughnessFactor": 0.15,
+    "metallicFactor": 0.0
+   }
+  },
+  {
+   "name": "lamp_head",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.78,
+     0.8,
+     0.84,
+     1.0
+    ],
+    "roughnessFactor": 0.1,
+    "metallicFactor": 0.9
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  },
+  {
+   "source": 3,
+   "sampler": 0
+  },
+  {
+   "source": 4,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "twin_color.jpg",
+   "mimeType": "image/jpeg"
+  },
+  {
+   "uri": "twin_arm.jpg",
+   "mimeType": "image/jpeg"
+  },
+  {
+   "uri": "twin_normal.jpg",
+   "mimeType": "image/jpeg"
+  },
+  {
+   "uri": "twin_b_color.jpg",
+   "mimeType": "image/jpeg"
+  },
+  {
+   "uri": "twin_c_color.jpg",
+   "mimeType": "image/jpeg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 10189,
+   "type": "VEC3",
+   "min": [
+    -0.21563458442687988,
+    0.15994136035442352,
+    -1.011164903640747
+   ],
+   "max": [
+    0.21563458442687988,
+    0.9225000143051147,
+    0.45216652750968933
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 10189,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 10189,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 31428,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 4580,
+   "type": "VEC3",
+   "min": [
+    -0.33173999190330505,
+    -0.5072286128997803,
+    -0.1215745210647583
+   ],
+   "max": [
+    0.33173999190330505,
+    0.12186378240585327,
+    0.5030032396316528
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 4580,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 4580,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 14304,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 2650,
+   "type": "VEC3",
+   "min": [
+    -0.06800000369548798,
+    -0.31200000643730164,
+    -0.31199997663497925
+   ],
+   "max": [
+    0.06800000369548798,
+    0.31199997663497925,
+    0.312000036239624
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 2650,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 2650,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5123,
+   "count": 7872,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 2698,
+   "type": "VEC3",
+   "min": [
+    -0.06599999964237213,
+    -0.31700000166893005,
+    -0.31700003147125244
+   ],
+   "max": [
+    0.06599999964237213,
+    0.31700003147125244,
+    0.31699997186660767
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 2698,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 2698,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5123,
+   "count": 7872,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 73,
+   "type": "VEC3",
+   "min": [
+    -0.029999999329447746,
+    0.5154557824134827,
+    -1.0069999694824219
+   ],
+   "max": [
+    0.029999999329447746,
+    0.5745442509651184,
+    -0.9829999804496765
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 73,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 73,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5123,
+   "count": 270,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 73,
+   "type": "VEC3",
+   "min": [
+    -0.07999999821186066,
+    0.7200639247894287,
+    0.5498025417327881
+   ],
+   "max": [
+    0.07999999821186066,
+    0.8799360990524292,
+    0.5739831924438477
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 73,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 73,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5123,
+   "count": 360,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 122268,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 122268,
+   "byteLength": 122268,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 244536,
+   "byteLength": 81512,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 326048,
+   "byteLength": 62856,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 388904,
+   "byteLength": 54960,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 443864,
+   "byteLength": 54960,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 498824,
+   "byteLength": 36640,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 535464,
+   "byteLength": 28608,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 564072,
+   "byteLength": 31800,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 595872,
+   "byteLength": 31800,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 627672,
+   "byteLength": 21200,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 648872,
+   "byteLength": 15744,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 664616,
+   "byteLength": 32376,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 696992,
+   "byteLength": 32376,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 729368,
+   "byteLength": 21584,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 750952,
+   "byteLength": 15744,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 766696,
+   "byteLength": 876,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 767572,
+   "byteLength": 876,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 768448,
+   "byteLength": 584,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 769032,
+   "byteLength": 540,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 769572,
+   "byteLength": 876,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 770448,
+   "byteLength": 876,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 771324,
+   "byteLength": 584,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 771908,
+   "byteLength": 720,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "tokyo_twin.bin",
+   "byteLength": 772628
+  }
+ ]
+}

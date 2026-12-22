@@ -1,0 +1,90 @@
+{
+ "about": "Loaded Deck: the thunder tribe's twin. Written by loaded_deck/tools/blender/make_tokyo_twin.py.",
+ "triangles": 20702,
+ "pivots": {
+  "twin_steering": [
+   0.0,
+   0.7846,
+   0.366
+  ],
+  "twin_steering_b": [
+   0.0,
+   0.7846,
+   0.366
+  ],
+  "twin_steering_c": [
+   0.0,
+   0.7846,
+   0.366
+  ],
+  "twin_wheel_f": [
+   0.0,
+   0.31,
+   0.6475
+  ],
+  "twin_wheel_r": [
+   0.0,
+   0.315,
+   -0.6475
+  ]
+ },
+ "lamps": [
+  {
+   "kind": "tail",
+   "at": [
+    0.0,
+    0.545,
+    -0.985
+   ],
+   "facing": [
+    0,
+    0,
+    -1
+   ]
+  }
+ ],
+ "seats": [
+  {
+   "who": "driver",
+   "hip": [
+    0,
+    0.835,
+    -0.315
+   ]
+  }
+ ],
+ "steering_axis": [
+  -0.0,
+  0.89879,
+  -0.43837
+ ],
+ "headlamp": [
+  0.0,
+  0.8,
+  0.545
+ ],
+ "grips": [
+  [
+   0.262,
+   0.787,
+   0.295
+  ],
+  [
+   -0.262,
+   0.787,
+   0.295
+  ]
+ ],
+ "pegs": [
+  [
+   0.185,
+   0.366,
+   -0.303
+  ],
+  [
+   -0.185,
+   0.366,
+   -0.303
+  ]
+ ]
+}
