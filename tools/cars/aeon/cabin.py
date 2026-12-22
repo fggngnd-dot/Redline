@@ -3,6 +3,8 @@ from kit import *
 from shell import *
 from lower import DK, DK2, BLK, CARB, TI, ALU, STEEL, GOLD, CHR, WHT, RED, YEL, TIME, TIMEHOT, BRZ, led_strip
 from wheels import badge
+from panel import panel
+from detail import gauges
 
 TAN = look(PLAIN, (.56, .355, .215)); TAN2 = look(PLAIN, (.47, .29, .17)); LEA = look(PLAIN, (.085, .085, .092)); SUE = look(PLAIN, (.125, .125, .135))
 CREAM = look(PLAIN, (.74, .70, .64)); STITCH = look(PLAIN, (.84, .62, .36)); CARPET = look(PLAIN, (.050, .050, .056)); SCREEN = look(PLAIN, (.012, .013, .016))
@@ -71,11 +73,12 @@ def seat(fine=True):
                 q = np.linspace(.03 * T, .84 * T, 60); cc, uu, vv = fr(q)
                 ln = cc + uu * (u * w_at(q) * sg)[:, None] + vv * .012
                 if u > .55:
-                    tube(p, ln, .0022, TAN2, 6)
+                    tube(p, ln, .0022, TAN2, 6); stitches(p, cc + uu * (.525 * w_at(q) * sg)[:, None] + vv * .0095, STITCH, .009, .0008)
     # head rest on two posts
     hc = np.array([SX, .842, -.336]); ax = unit([0, .55, .85])
     ball(p, hc, (.108, .052, .036), LEA, 24, 12, .55, np.stack([np.array([1., 0, 0]), np.cross(ax, [1., 0, 0]), ax], 1))
     ball(p, hc + ax * .024, (.082, .036, .026), CREAM, 20, 10, .6, np.stack([np.array([1., 0, 0]), np.cross(ax, [1., 0, 0]), ax], 1))
+    if fine: q = Part(); badge(q, .034, look(PLAIN, (.30, .20, .13)), .0012); p.ext(q.moved(np.stack([np.array([-1., 0, 0]), np.cross(ax, [-1., 0, 0]), ax], 1), hc + ax * .0488))
     # belts: shoulder straps, lap straps, crotch strap, rotary buckle
     if fine:
         web = look(PLAIN, (.10, .24, .34)) if False else look(PLAIN, (.42, .06, .05))
@@ -210,40 +213,11 @@ def dash(skin, fine=True):
             for k in range(14):
                 box(p, w(-.044 + k * .0068, .014 - i * .017, .0012), (.0026, .0042, .0005), (TIME if k < (11, 9, 6)[i] else look(PLAIN, (.05, .08, .10))), B)
             text(p, t, .0060, w(-.052, .014 - i * .017, .0014), B[:, 0], B[:, 1], WHT, .0001, "RIGHT")
-    # centre: the three date rows, blank screens for the game's digits
-    n = unit([.12, .42, -.90]); r = unit(np.cross([0, 1., 0], n)); B = np.stack([r, np.cross(n, r), n], 1)
-    if B[1, 1] < 0: B[:, 0] *= -1; B[:, 1] *= -1
-    o = np.array([.0, .625, .598]); w = lambda x, y, z=0.: o + B @ np.array([x, y, z])
-    prism(p, fillet([(-.118, -.088), (.118, -.088), (.126, .080), (.112, .092), (-.112, .092), (-.126, .080)], .008, 4), w(0, 0, -.075), B[:, 0], B[:, 1], .075, STEEL if False else look(METAL, (.23, .235, .25), .38), .003)
-    for i, (nm, lb, lk) in enumerate((("destination", "DESTINATION TIME", REDL), ("present", "PRESENT TIME", GREEN), ("departed", "LAST TIME DEPARTED", AMB))):
-        y = .058 - i * .058
-        box(p, w(0, y, .001), (.106, .0245, .003), look(METAL, (.40, .41, .43), .32), B, .0015)
-        box(p, w(0, y + .004, .0044), (.099, .0135, .0008), SCREEN, B, .0004)
-        disp.append(dict(name=nm, centre=w(0, y + .004, .0056).round(4).tolist(), right=B[:, 0].round(5).tolist(), up=B[:, 1].round(5).tolist(), width=.192, height=.024))
-        if fine:
-            text(p, lb, .0066, w(0, y - .0165, .0042), B[:, 0], B[:, 1], WHT, .0002)
-            for x, t in ((-.078, "MONTH"), (-.045, "DAY"), (-.008, "YEAR"), (.042, "HOUR"), (.080, "MIN")):
-                box(p, w(x, y + .0210, .0041), (.0125, .0027, .0004), RED, B, .0003); text(p, t, .0040, w(x, y + .0210, .0046), B[:, 0], B[:, 1], WHT, .0001)
-            box(p, w(.094, y - .0165, .0046), (.004, .0022, .001), lk, B, .0005)
-            for sx in (1, -1):
-                for sy in (1, -1):
-                    bolt(p, w(.1025 * sx, y + .0205 * sy, .004), B[:, 2], .0021, TI, .001)
+    # centre: the time panel's fixed half; its keys and lever are parts of their own
+    q, _, _, info = panel(fine); p.ext(q)
+    if fine: p.ext(gauges(gauge, look(METAL, (.55, .56, .58), .42)))
+    disp = info["displays"]
     if fine:
-        # keypad and the row of guarded switches below
-        o2 = np.array([0., .482, .566]); n = unit([.12, .62, -.78]); r = unit(np.cross([0, 1., 0], n)); K = np.stack([r, np.cross(n, r), n], 1)
-        if K[1, 1] < 0: K[:, 0] *= -1; K[:, 1] *= -1
-        v = lambda x, y, z=0.: o2 + K @ np.array([x, y, z])
-        prism(p, fillet([(-.112, -.046), (.112, -.046), (.112, .046), (-.112, .046)], .006, 3), v(0, 0, -.06), K[:, 0], K[:, 1], .06, look(METAL, (.17, .175, .185), .42), .002)
-        for i, t in enumerate("123456789*0#"):
-            c = v(-.088 + (i % 3) * .0185, .030 - (i // 3) * .0195); button(p, c, K, .015, .015, CREAM); text(p, t, .010, c + K[:, 2] * .0036, K[:, 0], K[:, 1], BLK, .0001)
-        for i, (t, lk) in enumerate((("SET", GREEN), ("CLR", REDL), ("JUMP", TIME))):
-            c = v(-.026, .026 - i * .026); button(p, c, K, .026, .017, lk, .005); text(p, t, .0082, c + K[:, 2] * .0052, K[:, 0], K[:, 1], BLK, .0001)
-        for i in range(5):
-            c = v(.014 + i * .021, .020); toggle(p, c, K, 1 if i % 2 else -1); text(p, ("COIL", "PUMP", "FEED", "VENT", "AUX")[i], .0046, c + K[:, 1] * .017, K[:, 0], K[:, 1], WHT, .0001)
-            box(p, c - K[:, 1] * .016, (.003, .003, .0012), (GREEN, AMB, GREEN, REDL, TIME)[i], K, .0005)
-        # fuel changeover: a big lever between the two fuels
-        c = v(.056, -.020); box(p, c, (.046, .013, .002), BLK, K, .001); text(p, "TRASH", .0062, c - K[:, 0] * .028 + K[:, 2] * .0022, K[:, 0], K[:, 1], look(PLAIN, (.45, .70, .25)), .0001)
-        text(p, "CORE", .0062, c + K[:, 0] * .029 + K[:, 2] * .0022, K[:, 0], K[:, 1], look(PLAIN, (.25, .75, .90)), .0001); tube(p, [c, c + K @ np.array([-.006, 0, .024])], .0028, CHR, 8); ball(p, c + K @ np.array([-.0065, 0, .027]), .0062, RED, 12, 8)
         # fresh-air vents at the ends and either side of the middle
         for x in (.20, .585):
             for s in (1, -1):
@@ -267,10 +241,7 @@ def console(fine=True):
         return p
     # gear selector: three machined keys; jump lever with its glowing collar; rotary drive-mode wheel
     for i, t in enumerate("RND"):
-        z = .285 - i * .034; c = np.array([.030, top(z) + .002, z]); button(p, c, B0, .032, .028, ALU, .008); text(p, t, .013, c + (0, .0082, 0), (-1, 0, 0), (0, 0, 1), BLK, .0002)
-    c = np.array([-.035, top(.25), .25]); box(p, c, (.026, .004, .052), BLK, None, .002)
-    tube(p, [c, c + (0, .060, -.012), c + (0, .098, -.030)], [.0065, .0055, .0055], CHR, 12); cyl(p, c + (-.036, .100, -.031), c + (.036, .100, -.031), .0125, LEA, 16, bevel=.004); torus(p, c + (0, .050, -.010), (0, 1, -.25), .0095, .0032, TIME, 20, 8)
-    text(p, "JUMP", .009, c + (0, .0045, .040), (-1, 0, 0), (0, 0, 1), WHT, .0002)
+        z = .300 - i * .036; c = np.array([.044, top(z) + .002, z]); button(p, c, B0, .032, .028, ALU, .008); text(p, t, .013, c + (0, .0082, 0), (-1, 0, 0), (0, 0, 1), BLK, .0002)
     c = np.array([0, top(.13), .13]); lathe(p, [(.030, 0), (.030, .006), (.026, .014), (.024, .015), (.012, .015), (.011, .012), (0, .012)], c, (0, 1, 0), ALU, 40); torus(p, c + (0, .002, 0), (0, 1, 0), .0325, .0014, TIME, 36, 6)
     for i in range(28):
         a = 2 * np.pi * i / 28; box(p, c + (.0285 * np.cos(a), .007, .0285 * np.sin(a)), (.0016, .0045, .0008), STEEL, rot((0, 1, 0), -np.degrees(a)))
@@ -282,7 +253,10 @@ def console(fine=True):
         prism(p, fillet([(-.008, 0), (.008, 0), (.008, .016), (-.008, .016)], .002, 2), c + (0, .001, .009), (-1, 0, 0), (0, .8, .6), .0015, RED, .0004)
     # drinks can in its holder (somebody has to feed the reactor)
     c = np.array([.036, top(-.13) - .035, -.13]); can(p, c, (0, 1, 0), look(METAL, (.62, .12, .10), .3)); torus(p, c + (0, .036, 0), (0, 1, 0), .037, .003, ALU, 28, 7)
-    c = np.array([-.038, top(-.13), -.13]); box(p, c + (0, .003, 0), (.026, .003, .05), BLK, None, .002)
+    # fuel changeover beside it: a red-knobbed lever between the two fuels
+    c = np.array([-.038, top(-.13), -.13]); box(p, c + (0, .003, 0), (.026, .003, .05), BLK, None, .002); box(p, c + (0, .0062, 0), (.004, .0004, .030), STEEL, None)
+    for z, t, col in ((-.040, "TRASH", (.45, .70, .25)), (.040, "CORE", (.25, .75, .90))): text(p, t, .0090, c + (0, .0064, z), (-1, 0, 0), (0, 0, 1), look(PLAIN, col), .0002)
+    tube(p, [c + (0, .006, -.012), c + (0, .040, -.022)], .0032, CHR, 10); ball(p, c + (0, .044, -.023), .0085, RED, 16, 10)
     # wiring loom along the side to the device behind
     for k, col in enumerate(((.75, .12, .08), (.85, .62, .08), (.10, .38, .70), (.12, .12, .13))):
         q = along([(.104, .30 + .014 * k, .50), (.112, .285 + .013 * k, .20), (.112, .295 + .013 * k, -.10), (.100, .36 + .012 * k, -.33), (.06, .47 + .01 * k, -.385)], 7)
@@ -390,6 +364,14 @@ def low_y_(z):
     return np.interp(z, LOW[::-1, 0], LOW[::-1, 1]) if not .80 < z < .96 else .645
 
 
+def dim(part):
+    """Lamps inside the cabin sit at arm's length, and the game multiplies glow by 4 by day and 12 at night.
+    So keep the hue and set the strongest stored channel to .18 for keys and lamps, .12 for the long light strips."""
+    lin = lambda c: np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4); P, N, C, M, U, T = part.arrays(); e = M == EMIT; C = C.copy()
+    strip = np.all(np.abs(C - WARM[1]) < .01, 1) | (np.abs(P[:, 0]) > .60); x = lin(C[e]); x *= (lin(np.where(strip[e], .12, .18)) / np.maximum(x.max(1), 1e-6))[:, None]
+    C[e] = np.where(x <= .0031308, x * 12.92, 1.055 * np.maximum(x, 0) ** (1 / 2.4) - .055); o = Part(part.name); o.ch = [(P, N, C, M, U, T)]; return o
+
+
 def cabin(skin, fine=True):
     p = Part("cabin"); s = seat(fine); p.ext(s, s.mirrored()); d, disp = dash(skin, fine); p.ext(d, console(fine), device(fine), tub(skin, fine))
-    return p, disp
+    return dim(p), disp

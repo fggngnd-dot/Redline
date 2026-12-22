@@ -156,8 +156,8 @@ void readPanel(const JsonNumbers& j, TimeCarSpec& s)
         field(at + "min", row.minute);
         field(at + "am", row.am);
         field(at + "pm", row.pm);
-        field(at + "colon.0", row.colon[0]);
-        field(at + "colon.1", row.colon[1]);
+        field(at + "colon_top", row.colon[0]);
+        field(at + "colon_bottom", row.colon[1]);
     }
     p.keys.clear();
     for (const char* name : {"key_0", "key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "key_8", "key_9", "key_clear", "key_enter", "key_ampm", "key_up",
@@ -174,9 +174,15 @@ void readPanel(const JsonNumbers& j, TimeCarSpec& s)
     const char* const lamps[3] = {"panel.lamps.ready", "panel.lamps.fuel", "panel.lamps.error"};
     for (size_t i = 0; i < 3; ++i)
         field(lamps[i], p.lamps[i]);
+    if (field("panel.lamps.lever_off", p.leverLamps[0]) && field("panel.lamps.lever_on", p.leverLamps[1])) {
+        p.leverRight = glm::normalize(j.vec("panel.lamps.lever_off.right"));
+        p.leverUp = glm::normalize(j.vec("panel.lamps.lever_off.up"));
+    }
     if (j.has("panel.view.eye.0")) {
         p.eye = j.vec("panel.view.eye");
         p.target = j.vec("panel.view.target");
+        if (j.has("panel.view.fov"))
+            p.fov = j.get("panel.view.fov");
     } else { // over the wheel from the driver's seat, square to the middle row
         const TimeCarSpec::Display& d = s.displays[1];
         const glm::vec3 out = glm::normalize(glm::cross(glm::normalize(d.right), glm::normalize(d.up)));

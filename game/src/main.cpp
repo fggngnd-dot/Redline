@@ -7078,7 +7078,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (panelNow) {
                 dashCamera.position = eye;
                 dashCamera.lookAt(at);
-                dashCamera.fovY = 58.0f;
+                dashCamera.fovY = sandbox::timetravel::timeCarSpec().panel.fov;
                 dashCamera.nearPlane = 0.03f;
             }
         }

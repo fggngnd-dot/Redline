@@ -322,6 +322,9 @@ void TimePanel::draw(const TimeCircuits& c, const glm::mat3& car, const glm::vec
         dot(m_glyphs[1], c.hasDestination && c.primed, m_spec.lamps[0], k.right, k.up);
         dot(m_glyphs[2], c.fuel.jumpsLeft(c.present.year) < 1 && beat, m_spec.lamps[1], k.right, k.up);
         dot(m_glyphs[0], m_error > 0.0f && std::fmod(m_error, 0.3f) > 0.12f, m_spec.lamps[2], k.right, k.up);
+        const bool primed = c.hasDestination && c.primed;
+        dot(m_glyphs[0], !primed, m_spec.leverLamps[0], m_spec.leverRight, m_spec.leverUp);
+        dot(m_glyphs[1], primed, m_spec.leverLamps[1], m_spec.leverRight, m_spec.leverUp);
     }
 
     // The log: every time it has left before, the newest first.

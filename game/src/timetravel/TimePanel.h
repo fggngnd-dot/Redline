@@ -58,7 +58,10 @@ struct TimePanelSpec {
     std::vector<Key> keys;
     Log log;                       // rows 0: this car has none
     std::array<Field, 3> lamps;    // ready, fuel, error
+    std::array<Field, 2> leverLamps; // beside the lever: at rest, primed
+    glm::vec3 leverRight{-1.0f, 0.0f, 0.0f}, leverUp{0.0f, 0.0f, 1.0f};
     glm::vec3 eye{0.0f}, target{0.0f, 0.0f, 1.0f}; // leaning in to read it
+    float fov = 58.0f;                             // up and down, degrees
 
     // One row's windows out of a plain rectangle: the dash as it was before it had any.
     static Row laidOut(const glm::vec3& centre, const glm::vec3& right, const glm::vec3& up, float width, float height);

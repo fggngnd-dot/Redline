@@ -65,7 +65,7 @@ def wheel(front=True, fine=True):
     lathe(p, [(rim - .024, f - .030), (rim - .032, .0), (rim - .030, -h * .8), (rim - .006, -h * .9)], (0, 0, 0), X, DARK, n)
     lathe(p, [(rim - .004, -h * .9), (rim - .020, -h * .8), (rim - .020, .3 * h), (rim, f)], (0, 0, 0), X, DARK, n)
     # six twin spokes: a satin blade each side of a dark channel, dished in to the hub
-    ro = rim - .013; m = 9 if fine else 4
+    ro = rim - .013; m = 20 if fine else 4
     dish = lambda r: f - .008 - .052 * (1 - np.clip((r - .06) / (ro - .06), 0, 1)) ** 1.7
     for k in range(6):
         A = rot(X, 60 * k + 30)
@@ -93,7 +93,7 @@ def wheel(front=True, fine=True):
             T_ = T_[:, ::-1]; N_ = -N_
         p.raw(P_ @ A.T, N_ @ A.T, T_, DARK, C_, U_)
         if fine:
-            tube(p, np.stack([x[2:] + .0026, rr[2:], 0 * x[2:]], -1) @ A.T, .0011, TIME, 5)
+            tube(p, np.stack([x[2:] + .0026, rr[2:], 0 * x[2:]], -1)[2:] @ A.T, .0011, TIME, 5)
             for s in (1, -1):
                 r = ro - .012
                 bolt(p, A @ np.array([dish(r) + .0022, r, s * .078]), X, .0042, TI)
