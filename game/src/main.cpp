@@ -868,6 +868,7 @@ struct Options {
     bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
     float cloudBanks = -1.0f;     // --cloud-banks A: force the evening cloud banks round the island (0..1)
     bool intoCloud = false;       // --into-cloud: at frame 10 move the --camera into the nearest thick cloud (screenshots)
+    float lowDeck = -1.0f;        // --low-deck A: a low stratus deck round the towers (C3)
     float lensWater = -1.0f, lensStreak = 0.0f; // --lens-water A [S]: force water on the lens (screenshots)
     int cloudFlight = -1;         // --cloud-flight N: a shot on a straight flight through a big cloud's heart: 0 entering, 1 deep in it, 2 breaking out
     int cloudQuality = -1;         // --cloud-quality 0-3: march steps 48/72/110/160 (-1: the Clouds setting) // screenshots: force the northern lights / cloud cover
@@ -1347,6 +1348,8 @@ Options parseOptions(int argc, char** argv)
             o.cloudBanks = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--into-cloud")) {
             o.intoCloud = true;
+        } else if (!std::strcmp(argv[i], "--low-deck") && i + 1 < argc) {
+            o.lowDeck = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--lens-water") && i + 1 < argc) {
             o.lensWater = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
             if (i + 1 < argc && argv[i + 1][0] != '-')
@@ -11320,6 +11323,7 @@ int run(int argc, char** argv, bool timeTravel)
                     }
                     else {
                         sim.clouds().forcedBanks = opt.cloudBanks;
+                        sim.clouds().forcedLowDeck = opt.lowDeck;
                         sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
                     }
                     if (opt.cirrus >= 0.0f)

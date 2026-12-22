@@ -39,10 +39,10 @@ const float kPlacementTile = 16000.0, kShapeTile = 1800.0, kDetailTile = 290.0, 
 
 float remapC(float v, float lo, float hi, float a, float b) { return a + (v - lo) / max(hi - lo, 1e-5) * (b - a); }
 vec4 cloudWeather(vec2 xz) { return textureLod(uCloudWeather, (xz - uCloudMapInfo.xy) / uCloudMapInfo.z, 0.0); }
-float cloudBaseOf(vec4 w) { return mix(150.0, 2600.0, w.b); }
+float cloudBaseOf(vec4 w) { return mix(40.0, 2600.0, w.b); }
 float cloudThickOf(vec4 w)
 {
-    return min(mix(260.0, 2500.0, smoothstep(0.05, 0.55, w.g)) + 10000.0 * smoothstep(0.6, 1.0, w.g), 12500.0 - cloudBaseOf(w));
+    return min(mix(200.0, 2500.0, smoothstep(0.12, 0.55, w.g)) + 10000.0 * smoothstep(0.6, 1.0, w.g), 12500.0 - cloudBaseOf(w));
 }
 
 // The cloud's big shape at p, before the detail noise frays it: density, and

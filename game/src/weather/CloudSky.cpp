@@ -57,6 +57,22 @@ float CloudSky::bankAmount(float time, float sunHeight, float coverHere)
     return day * low * (1.0f - smooth(0.5f, 0.8f, coverHere));
 }
 
+uint32_t CloudSky::withLowDeck(uint32_t texel, float deck)
+{
+    if (deck <= 0.0f)
+        return texel;
+    using namespace redline::clouds;
+    float cover = float(texel & 255u) / 255.0f, type = float((texel >> 8) & 255u) / 255.0f;
+    float base = float((texel >> 16) & 255u) / 255.0f;
+    const float water = float((texel >> 24) & 255u) / 255.0f;
+    if (water > 0.3f)
+        return texel; // a storm keeps its own look
+    cover = cover + (0.97f - cover) * deck;
+    type = type + (0.04f - type) * deck; // a flat deck ~200 m deep, thinning out from ~130 m: the towers stand out of it
+    base = base * (1.0f - deck); // as low as cloud goes (kLowestBase, 40 m): over the low-rise roofs
+    return packTexel(cover, type, base, water);
+}
+
 uint32_t CloudSky::withBanks(uint32_t texel, glm::vec2 p, float halfSize, float banks)
 {
     if (banks <= 0.0f)
@@ -121,6 +137,7 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
             }
         env.cloudCirrus = cirrusAmount(m_sky.time, storms, here.cloudCover);
     }
+    m_lowDeck = forcedLowDeck >= 0.0f ? std::clamp(forcedLowDeck, 0.0f, 1.0f) : 0.0f;
     m_banks = forcedBanks >= 0.0f ? std::clamp(forcedBanks, 0.0f, 1.0f) : bankAmount(m_sky.time, sunAbove > 0.0f ? env.sunDirection.y : -1.0f, here.cloudCover);
 
     if (!renderer.volumetricClouds && m_map.valid())
@@ -139,7 +156,7 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
         const float z = m_building.origin.y + (float(m_nextRow) + 0.5f) * cell;
         for (int x = 0; x < kMapSize; ++x) {
             const glm::vec3 p(m_building.origin.x + (float(x) + 0.5f) * cell, 0.0f, z);
-            const uint32_t t = withBanks(texelFor(wx.at(p)), glm::vec2(p.x, p.z), halfSize, m_banks);
+            const uint32_t t = withBanks(withLowDeck(texelFor(wx.at(p)), m_lowDeck), glm::vec2(p.x, p.z), halfSize, m_banks);
             std::memcpy(&m_building.rgba[(size_t(m_nextRow) * kMapSize + size_t(x)) * 4], &t, 4);
         }
     }
@@ -162,7 +179,7 @@ void CloudSky::buildAll(const WeatherSystem& wx, float halfSize)
     for (int z = 0; z < kMapSize; ++z)
         for (int x = 0; x < kMapSize; ++x) {
             const glm::vec3 p(m_building.origin.x + (float(x) + 0.5f) * cell, 0.0f, m_building.origin.y + (float(z) + 0.5f) * cell);
-            const uint32_t t = withBanks(texelFor(wx.at(p)), glm::vec2(p.x, p.z), halfSize, m_banks);
+            const uint32_t t = withBanks(withLowDeck(texelFor(wx.at(p)), m_lowDeck), glm::vec2(p.x, p.z), halfSize, m_banks);
             std::memcpy(&m_building.rgba[(size_t(z) * kMapSize + size_t(x)) * 4], &t, 4);
         }
     m_map = m_building;

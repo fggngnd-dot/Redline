@@ -76,6 +76,11 @@ public:
     // --cloud-banks A: force the banks (A >= 0) instead of the weather choosing.
     float forcedBanks = -1.0f;
     float banks() const { return m_banks; }
+    // A low stratus deck over the whole map (C3: the deck that wraps the skyline, tower tops
+    // poking out above it): base 40 m, thinning out from ~130 m. Snow brings its own from the weather;
+    // --low-deck A forces this one (A >= 0).
+    static uint32_t withLowDeck(uint32_t texel, float deck);
+    float forcedLowDeck = -1.0f;
 
 private:
     redline::clouds::CloudMap m_map, m_building;
@@ -83,6 +88,7 @@ private:
     glm::vec2 m_range{0.0f};
     int m_nextRow = 0;
     float m_banks = 0.0f;
+    float m_lowDeck = 0.0f;
 };
 
 // Water on the lens or windscreen while flying through cloud (clouds C4). Cloud droplets

@@ -29,10 +29,10 @@ float4 cloudWeather(float2 xz)
     if (gCloudPass.y < 0.5) return gCloudEnv; // no map from the game: the camera's weather everywhere
     return tCloudWeather.SampleLevel(sLinear, (xz - gCloudMapInfo.xy) / gCloudMapInfo.z, 0);
 }
-float cloudBaseOf(float4 w) { return lerp(150.0, 2600.0, w.b); }
+float cloudBaseOf(float4 w) { return lerp(40.0, 2600.0, w.b); }
 float cloudThickOf(float4 w)
 {
-    return min(lerp(260.0, 2500.0, smoothstep(0.05, 0.55, w.g)) + 10000.0 * smoothstep(0.6, 1.0, w.g), 12500.0 - cloudBaseOf(w));
+    return min(lerp(200.0, 2500.0, smoothstep(0.12, 0.55, w.g)) + 10000.0 * smoothstep(0.6, 1.0, w.g), 12500.0 - cloudBaseOf(w));
 }
 
 float cloudShapeAt(float3 p, float lod, out float h, out float4 w)

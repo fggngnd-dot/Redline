@@ -40,7 +40,7 @@ constexpr float kFieldScale = 2.4f;      // cloud fields are this many times the
 constexpr float kShapeTile = 1800.0f;      // the shape volume: 1.8 km (14 m a voxel)
 constexpr float kDetailTile = 290.0f;      // the detail volume: 290 m (9 m a voxel)
 constexpr float kExtinction = 0.045f;      // per metre at density 1: ~65 m of sight inside a cumulus
-constexpr float kLowestBase = 150.0f;      // m above sea level (fog banks, scud)
+constexpr float kLowestBase = 40.0f;       // m above sea level (fog banks, scud, a deck round the towers)
 constexpr float kHighestBase = 2600.0f;
 constexpr float kHighestTop = 12500.0f;    // the top of a cumulonimbus anvil
 

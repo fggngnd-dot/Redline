@@ -333,7 +333,7 @@ float baseHeight(const glm::vec4& t) { return mixf(kLowestBase, kHighestBase, t.
 float thickness(const glm::vec4& t)
 {
     const float type = t.y;
-    const float thick = mixf(260.0f, 2500.0f, smooth(0.05f, 0.55f, type)) + 10000.0f * smooth(0.6f, 1.0f, type);
+    const float thick = mixf(200.0f, 2500.0f, smooth(0.12f, 0.55f, type)) + 10000.0f * smooth(0.6f, 1.0f, type);
     return std::min(thick, kHighestTop - baseHeight(t));
 }
 
