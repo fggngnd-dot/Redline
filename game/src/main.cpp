@@ -8871,7 +8871,9 @@ int run(int argc, char** argv, bool timeTravel)
             }
             clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
             const size_t before = instances.size();
-            clutter.draw(instances, viewPos);
+            // Under a cellar's or bunker's roof no leaf or litter blows round the camera.
+            if (!(underground && underground->underRoof(viewPos)))
+                clutter.draw(instances, viewPos);
             static const bool clutterLog = std::getenv("REDLINE_CLUTTER_LOG") != nullptr;
             if (clutterLog && frame % 10 == 0)
                 std::printf("clutter: frame %d, %zu cells, %zu loose, %zu leaves (%d in the air), %zu drawn, view %.0f %.0f %.0f\n", frame,
@@ -9440,8 +9442,19 @@ int run(int argc, char** argv, bool timeTravel)
                 // the rain; while it rains, a box of falling drops goes with the camera.
                 const glm::vec3 wv = opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time);
                 frameEnv.wind = {wv.x, wv.z};
-                if (frameEnv.rain > 0.0f) {
+                const bool roofed = underground && underground->underRoof(viewPos); // in a cellar: no drops round the eye
+                // Nor the lens's ghosts: a bare bulb in a dark cellar threw them across the floor like leaves.
+                static bool lensOffUnder = false;
+                if (roofed && renderer.lensEffects) {
+                    renderer.lensEffects = false;
+                    lensOffUnder = true;
+                } else if (!roofed && lensOffUnder) {
+                    renderer.lensEffects = settings.lensEffects && opt.lens;
+                    lensOffUnder = false;
+                }
+                if (frameEnv.rain > 0.0f)
                     frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
+                if (frameEnv.rain > 0.0f && !roofed) {
                     instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
                                          glm::vec4(0.10f + 0.14f * frameEnv.rain, 0.0f, 0.0f, 32.0f + 256.0f)});
                     // Winter look: falling snow also fills the distance (a wider box of flakes only).

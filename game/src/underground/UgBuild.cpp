@@ -232,8 +232,9 @@ bool prop(MeshBuilder& mb, const std::string& name, glm::vec3 at, glm::vec3 faci
 
 // Shelves of jars and cans along a wall (lo..hi): `levels` boards, the goods' fronts toward
 // `facing` (into the room). Home canning in a cellar, shelter stores in a bunker.
-void shelves(MeshBuilder& mb, glm::vec3 lo, glm::vec3 hi, int levels, uint64_t seed, bool jars, glm::vec3 facing)
+void shelves(MeshBuilder& mb, glm::vec3 lo, glm::vec3 hi, int levels, uint64_t seed, int goods, glm::vec3 facing)
 {
+    const bool jars = goods == kJars;
     Random r(seed);
     const int tex = surfaces().wood;
     const bool alongX = (hi.x - lo.x) >= (hi.z - lo.z);
@@ -253,6 +254,82 @@ void shelves(MeshBuilder& mb, glm::vec3 lo, glm::vec3 hi, int levels, uint64_t s
             continue; // the top board stays clear
         // What stands on it: runs of one kind, as people shelve them.
         const glm::vec3 mid = glm::vec3(alongX ? 0.0f : (lo.x + hi.x) * 0.5f, y, alongX ? (lo.z + hi.z) * 0.5f : 0.0f);
+        if (goods == kMixed) {
+            const glm::vec3 front = alongX ? glm::vec3(0, 0, facing.z > 0 ? 1.0f : -1.0f) : glm::vec3(facing.x > 0 ? 1.0f : -1.0f, 0, 0);
+            const glm::vec3 side = run;
+            auto along = [&](float t, float back) {
+                glm::vec3 at = alongX ? glm::vec3(lo.x + t, y, mid.z) : glm::vec3(mid.x, y, lo.z + t);
+                return at + front * (depth * 0.5f - back);
+            };
+            // Dust on the boards: a grey film over the wood, thickest at the back.
+            solid(mb, glm::vec3(lo.x, y, lo.z) + glm::vec3(0.005f), glm::vec3(hi.x, y + 0.0015f, hi.z) - glm::vec3(0.005f, 0, 0.005f),
+                  glm::vec3(0.21f, 0.20f, 0.18f), Material::Plain, -1);
+            const float room = (hi.y - lo.y - 0.2f) / float(std::max(levels - 1, 1)) - 0.06f; // headroom to the board above
+            float t = r.range(0.04f, 0.2f);
+            while (t < len - 0.12f) {
+                const float pick = r.unit();
+                if (pick < 0.16f) { // a gap where the last ones went
+                    t += r.range(0.12f, 0.45f);
+                    continue;
+                }
+                const float twist = r.range(-0.12f, 0.12f);
+                const glm::vec3 f = glm::normalize(front + side * twist);
+                if (pick < 0.40f) {
+                    // Cardboard cases, a second one on top now and then.
+                    const float w = r.range(0.26f, 0.44f), d = std::min(depth - 0.04f, r.range(0.24f, 0.34f)), h = std::min(room, r.range(0.17f, 0.3f));
+                    if (t + w > len - 0.05f)
+                        break;
+                    const glm::vec3 c = along(t + w * 0.5f, d * 0.5f + r.range(0.0f, 0.04f));
+                    const glm::vec3 half = alongX ? glm::vec3(w * 0.5f, 0, d * 0.5f) : glm::vec3(d * 0.5f, 0, w * 0.5f);
+                    const glm::vec3 card = glm::vec3(0.50f, 0.38f, 0.25f) * r.range(0.75f, 1.05f);
+                    solid(mb, c - half, c + half + glm::vec3(0, h, 0), card, Material::Plain, -1);
+                    // The packing tape down the middle of the lid.
+                    const glm::vec3 tape = alongX ? glm::vec3(0.025f, 0, d * 0.5f) : glm::vec3(d * 0.5f, 0, 0.025f);
+                    solid(mb, c - tape + glm::vec3(0, h, 0), c + tape + glm::vec3(0, h + 0.002f, 0), card * 1.25f, Material::Plain, -1);
+                    if (h * 2.0f < room && r.chance(0.35f)) {
+                        const glm::vec3 c2 = c + glm::vec3(0, h, 0) + side * r.range(-0.03f, 0.03f);
+                        solid(mb, c2 - half * 0.92f, c2 + half * 0.92f + glm::vec3(0, h * 0.9f, 0), card * r.range(0.85f, 1.1f), Material::Plain, -1);
+                    }
+                    t += w + r.range(0.01f, 0.05f);
+                } else if (pick < 0.52f && k < 2) {
+                    // A sack of something on the low boards, slumped.
+                    const float w = r.range(0.3f, 0.42f);
+                    if (t + w > len - 0.05f)
+                        break;
+                    const glm::vec3 c = along(t + w * 0.5f, depth * 0.5f);
+                    const glm::vec3 rad = alongX ? glm::vec3(w * 0.5f, 0.11f, depth * 0.42f) : glm::vec3(depth * 0.42f, 0.11f, w * 0.5f);
+                    mb.ellipsoid(c + glm::vec3(0, 0.07f, 0), rad, glm::vec3(0.50f, 0.42f, 0.30f) * r.range(0.85f, 1.05f), Material::Plain, 10, 5);
+                    mb.ellipsoid(c + glm::vec3(0, 0.15f, 0) + side * (w * 0.32f), rad * glm::vec3(0.35f, 0.6f, 0.6f),
+                                 glm::vec3(0.46f, 0.39f, 0.28f), Material::Plain, 8, 4); // the tied neck
+                    t += w + 0.03f;
+                } else {
+                    // A short run of tins, bottles or (now and then) jars.
+                    static const char* kCans[] = {"can_tomato", "can_beans", "can_milk", "can_meat"};
+                    static const char* kBottles[] = {"bottle_rye", "bottle_gin", "bottle_brandy", "bottle_square", "bottle_green", "bottle_clear"};
+                    static const char* kJarsMixed[] = {"jar_pickle", "jar_bean", "jar_corn"};
+                    const float sort = r.unit();
+                    const bool bottle = sort < 0.4f && room > 0.32f, tin = !bottle && sort < 0.62f, jar = !bottle && !tin && sort < 0.78f;
+                    const char* name = bottle ? kBottles[r.range(0, 5)] : tin ? "cracker_tin" : jar ? kJarsMixed[r.range(0, 2)] : kCans[r.range(0, 3)];
+                    const float w = bottle ? 0.09f : tin ? 0.31f : jar ? 0.1f : 0.17f;
+                    const int count = tin ? 1 : r.range(2, bottle ? 6 : 4);
+                    for (int c = 0; c < count && t + w < len - 0.05f; ++c) {
+                        const glm::vec3 at = along(t + w * 0.5f, w * 0.5f + r.range(0.02f, std::max(0.03f, depth - w - 0.02f)));
+                        if (!prop(mb, name, at, glm::normalize(f + side * r.range(-0.2f, 0.2f))))
+                            mb.cylinder(at, w * 0.45f, 0.15f, {0.55f, 0.5f, 0.4f}, Material::Plain, 8);
+                        t += w + r.range(0.004f, 0.025f);
+                    }
+                    // One lying on its side, now and then.
+                    if (!tin && r.chance(0.15f) && t + 0.25f < len - 0.05f) {
+                        const glm::vec3 at = along(t + 0.12f, 0.06f);
+                        cylinderAlong(mb, at + glm::vec3(0, 0.035f, 0) - side * 0.1f, at + glm::vec3(0, 0.035f, 0) + side * 0.1f, 0.035f,
+                                      {0.45f, 0.30f, 0.14f}, Material::Plain, 8);
+                        t += 0.25f;
+                    }
+                    t += r.range(0.03f, 0.1f);
+                }
+            }
+            continue;
+        }
         float t = 0.07f;
         while (t < len - 0.1f) {
             std::string name;

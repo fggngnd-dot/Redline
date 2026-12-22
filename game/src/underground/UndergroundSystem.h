@@ -80,6 +80,9 @@ public:
     // Out of every officer's and helicopter's sight, and no trail to follow
     // (Simulation::setPlayerConcealed): a shut bunker, or deep in one.
     bool concealed() const { return m_concealed; }
+    // `p` is in a room with a roof over it (not a stair well open to the sky): no rain,
+    // snow or falling leaves are drawn round a camera there.
+    bool underRoof(const glm::vec3& p) const;
 
     // ---- The sites near the player, as they are now (for UndergroundView)
     struct Live {

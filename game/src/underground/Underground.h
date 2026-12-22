@@ -114,6 +114,7 @@ struct Lamp {
     glm::vec3 lineHalf{0.0f}; // tubes: half the tube's length
     float radius = 6.0f;
     int room = -1;
+    bool shaded = false; // under a shade: its light goes down (a cone), not up onto the ceiling
 };
 
 // A ladder: E at either end takes you to the other (through `hatch` if it has one, which must be open).

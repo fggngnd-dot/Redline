@@ -823,19 +823,40 @@ MeshData doorMesh(const Door& d)
             mb.box({0.04f, y - 0.025f, std::min(front, back)}, {W - 0.04f, y, std::max(front, back)}, wood, Material::Plain, false);
         }
         mb.texture = -1;
-        // Its stock, the same kind as on the real shelves.
+        // Its stock, the same jumble as on the real shelves: cases, tins, bottles, gaps, a film of dust.
         MeshBuilder stock;
         Random r(hashOf(uint64_t(W * 1000.0f), 77));
+        const float face = t > 0.0f ? -1.0f : 1.0f;
         for (int k = 0; k < 4; ++k) {
             const float y = 0.08f + float(k) * 0.47f;
-            float x = 0.12f;
+            stock.box({0.045f, y, std::min(front, back) + 0.01f}, {W - 0.045f, y + 0.0015f, std::max(front, back) - 0.03f},
+                      {0.21f, 0.20f, 0.18f}, Material::Plain, false);
+            float x = 0.06f + 0.1f * r.unit();
             while (x < W - 0.12f) {
                 const float pick = r.unit();
-                const char* name = pick < 0.35f ? "jar_tomato" : pick < 0.55f ? "jar_pickle" : pick < 0.7f ? "can_beans" : pick < 0.85f ? "jar_peach" : "can_tomato";
-                const glm::vec3 at{x, y, front + depth * 0.45f};
-                if (!prop(stock, name, at, {0, 0, t > 0.0f ? -1.0f : 1.0f}))
-                    stock.cylinder(at, 0.045f, 0.16f, {0.6f, 0.25f, 0.15f}, Material::Plain, 8);
-                x += 0.11f + 0.04f * r.unit();
+                if (pick < 0.15f) {
+                    x += 0.15f + 0.2f * r.unit();
+                    continue;
+                }
+                if (pick < 0.42f && x + 0.4f < W - 0.05f) {
+                    const float w = 0.28f + 0.12f * r.unit(), h = 0.18f + 0.12f * r.unit(), dz = 0.22f + 0.06f * r.unit();
+                    const float zc = front + depth * 0.5f;
+                    stock.box({x, y, zc - dz * 0.5f}, {x + w, y + h, zc + dz * 0.5f}, glm::vec3(0.50f, 0.38f, 0.25f) * (0.75f + 0.3f * r.unit()),
+                              Material::Plain, false);
+                    x += w + 0.02f;
+                    continue;
+                }
+                static const char* kinds[] = {"can_beans", "can_tomato", "can_milk", "bottle_rye", "bottle_gin", "bottle_green", "cracker_tin", "jar_pickle"};
+                const int kind = std::min(7, int(r.unit() * 8.0f));
+                const float w = kind == 6 ? 0.31f : kind >= 3 && kind <= 5 ? 0.09f : 0.17f;
+                const int count = kind == 6 ? 1 : 2 + int(r.unit() * 3.0f);
+                for (int c = 0; c < count && x + w < W - 0.05f; ++c) {
+                    const glm::vec3 at{x + w * 0.5f, y, front - face * (w * 0.5f + 0.03f + 0.08f * r.unit())};
+                    if (!prop(stock, kinds[kind], at, glm::normalize(glm::vec3(0.2f * (r.unit() - 0.5f), 0, face))))
+                        stock.cylinder(at, 0.045f, 0.16f, {0.6f, 0.25f, 0.15f}, Material::Plain, 8);
+                    x += w + 0.01f;
+                }
+                x += 0.04f + 0.06f * r.unit();
             }
         }
         mb.append(stock.data(), glm::mat3(1.0f), glm::vec3(0.0f));
@@ -868,7 +889,7 @@ MeshData doorMesh(const Door& d)
                     mb.box({x0, 0.0f, z0}, {x1, H, z1}, d.colour * (0.92f + 0.08f * float(k % 2)), Material::Plain, false);
                 }
                 mb.texture = -1;
-                mb.box({0.0f, 0.0f, std::min(inF, inF - dir * 0.006f)}, {W, H, std::max(inF, inF - dir * 0.006f)}, kSteel * 0.8f, Material::Plain, false);
+                mb.box({0.0f, 0.0f, std::min(inF, inF - dir * 0.006f)}, {W, H, std::max(inF, inF - dir * 0.006f)}, {0.09f, 0.10f, 0.09f}, Material::Plain, false); // the steel, painted black-green
                 for (float y : {0.3f, H - 0.3f}) {
                     mb.box({-0.03f, y - 0.035f, std::min(outF, outF + dir * 0.008f)}, {W * 0.75f, y + 0.035f, std::max(outF, outF + dir * 0.008f)},
                            {0.12f, 0.12f, 0.12f}, Material::Plain, false);

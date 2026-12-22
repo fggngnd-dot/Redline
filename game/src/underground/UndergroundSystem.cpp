@@ -479,6 +479,20 @@ void UndergroundSystem::shutdown(Simulation& sim)
     m_inside = nullptr;
 }
 
+bool UndergroundSystem::underRoof(const glm::vec3& p) const
+{
+    for (const Live& l : m_live) {
+        const Site& s = *l.site;
+        const int r = s.roomAt(p, 0.05f);
+        if (r < 0)
+            continue;
+        // A room whose top reaches the ground is a well under a door or hatch: the sky shows.
+        const redline::Bounds b = s.worldBox(s.rooms[size_t(r)].box);
+        return b.max.y < s.origin.y - 0.1f;
+    }
+    return false;
+}
+
 void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylight, size_t maxVolumes,
                                  std::vector<redline::IndoorVolume>& volumes, std::vector<redline::LocalLight>& lights) const
 {
@@ -514,7 +528,7 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                 // On the mains: warm bulbs in the cellars, amber in the speakeasy; the day down the
                 // sidewalk stair and through the prism lights into the vault.
                 const bool bar = s.hiddenFrom >= 0 && int(r) >= s.hiddenFrom && s.rooms[r].name == "the speakeasy";
-                light = bar ? glm::vec3(1.0f, 0.62f, 0.34f) * 0.34f : glm::vec3(1.0f, 0.80f, 0.56f) * 0.5f;
+                light = bar ? glm::vec3(1.0f, 0.62f, 0.34f) * 0.22f : glm::vec3(1.0f, 0.80f, 0.56f) * 0.5f;
                 if (s.rooms[r].name == "the coal tunnel" || s.rooms[r].name == "the coal hole")
                     light *= 0.45f;
                 if (r == 0 || r == 1)
@@ -539,6 +553,11 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                 continue;
             L.radius = lamp.radius;
             L.cosInner = -5.0f; // indoors only: lights the rooms, no halo, never the yard
+            if (lamp.shaded) {
+                L.direction = {0.0f, -1.0f, 0.0f};
+                L.cosOuter = 0.05f; // to just above level: the shade's rim
+                L.cosInner = 0.6f;
+            }
             switch (lamp.kind) {
             case LightKind::Lantern:
                 if (!l.lantern)

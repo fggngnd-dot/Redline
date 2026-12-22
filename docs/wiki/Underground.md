@@ -26,12 +26,17 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
   the street and below the lake's level. A pair of diamond-plate steel doors in the sidewalk opens
   over a steep stair into the vault under the pavement (brick jack arches on steel beams, glass
   prism lights set in the sidewalk letting the day in). Through the foundation wall: the beer
-  cellar (two tiers of kegs, cast-iron columns, the walk-in cooler, copper beer lines up to the
-  taps), the boiler room (a sectional cast-iron boiler, the coal bin, ash cans) and the storeroom.
-  One of the storeroom's shelf units swings out on hidden hinges: behind it a brick passage, a
+  cellar (two tiers of kegs, cast-iron columns, an oak-panelled walk-in cooler, copper beer lines
+  clipped under the joists up to the taps, a slop sink and hose, a floor drain, a sack truck), the
+  boiler room (a sectional cast-iron boiler with lagged steam mains and valves, the coal chute and
+  heap, ash cans, a tool board over the bench, a hot-water and an expansion tank) and the
+  storeroom, its shelves a jumble of cases, sacks, tins and bottles under a film of dust.
+  One of the storeroom's shelf units swings out on hidden hinges (the one clue: the arcs its free
+  end has scraped in the floor's grime): behind it a brick passage, a
   plank-and-steel door with a peephole, and the speakeasy (bar with a zinc top and brass foot rail,
-  back bar with a mirror and bottles, booths, café tables, an upright piano, a pressed-tin
-  ceiling). A low panelled door at the back opens on a coal tunnel that runs 30 m under the next
+  back bar with a mirror and bottles, booths and café tables each with a little shaded lamp, an
+  upright piano under a gilt mirror, three oils of our own on the striped paper above a walnut
+  wainscot, a pressed-tin ceiling). A low panelled door at the back opens on a coal tunnel that runs 30 m under the next
   lot to a ladder and a coal hole in the sidewalk of the next street, which only opens from below.
   The till and the piano player's tips hold some cash; a cash box in the storeroom holds old coins.
   The interiors code dresses the bar upstairs (`--interior 9`); its stairs down will meet the
@@ -55,8 +60,12 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
 - **Hiding**: police can't spot you while you're shut in, anywhere past the bunker's
   tunnel, or in the speakeasy and its passage while the shelf is swung back
   (`Simulation::setPlayerConcealed`; a site's `secretDoor` and `hiddenFrom`).
-- **Lights in town**: Kelly's Tap is on the mains: bare bulbs in the cellars, amber sconces and
-  green-shaded pendants in the speakeasy, always on.
+- **Lights in town**: Kelly's Tap is on the mains: bare bulbs in the cellars, amber sconces,
+  green-shaded pendants (their light goes down only: `Lamp::shaded`) and table lamps in the
+  speakeasy, always on.
+- **Under a roof**: with the camera in a room under a roof (`UndergroundSystem::underRoof`; not a
+  stair well open to the sky) no rain, snow, blowing leaves or litter is drawn round it, and the
+  lens's ghosts are off (a bare bulb in a dark cellar threw them across the floor).
 - **Shelter**: `UndergroundSystem::sheltered()` is true while you're inside with every way in
   shut. It's there for the storm code (tornadoes, hail, flying debris) to ask.
 - **Sound**: doors, the blast door's swing and its locking bars, the hatch, the lighter, the

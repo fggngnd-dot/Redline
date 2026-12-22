@@ -72,7 +72,10 @@ glm::mat3 facingTurn(glm::vec3 facing);
 // Puts one kit item down at `at` (its foot), front toward `facing`. False if the kit isn't there.
 bool prop(MeshBuilder& mb, const std::string& name, glm::vec3 at, glm::vec3 facing = {0, 0, 1});
 
-void shelves(MeshBuilder& mb, glm::vec3 lo, glm::vec3 hi, int levels, uint64_t seed, bool jars, glm::vec3 facing);
+// `goods`: 0 a shelter's stores (cans, tins, cartons), 1 home canning (jars), 2 a shop's back room:
+// a jumble of cases, sacks, tins, bottles and a few jars, with gaps, and dust on the bare boards.
+enum Goods { kStores = 0, kJars = 1, kMixed = 2 };
+void shelves(MeshBuilder& mb, glm::vec3 lo, glm::vec3 hi, int levels, uint64_t seed, int goods, glm::vec3 facing);
 
 void bunk(MeshBuilder& mb, glm::vec3 lo, float length, float depth, int tiers, uint64_t seed);
 
