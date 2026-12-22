@@ -118,13 +118,15 @@ jobs:
           $shots = New-Item -ItemType Directory -Force -Path "ci-shots"
           # WARP draws on the CPU, so each frame takes many seconds: a few
           # frames per scene only (the crash demo needs ~100, too slow here).
-          $runs = @( # TEMPORARY (PR 237 GPU crash hunt): the failing neon wall, bisected; revert before merging
+          $runs = @( # TEMPORARY (PR 237 GPU crash hunt, round 2): the usual first scenes in order, then without the disk cache; revert before merging
+            @{ name = "on-foot-noon";  args = "--textures 512" },
+            @{ name = "on-foot-noon-cpu-clusters"; args = "--textures 512 --no-gpu-culling" },
+            @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" },
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
-            @{ name = "neon-debug-layer"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67"; env = "REDLINE_D3D12_DEBUG=1" },
-            @{ name = "neon-no-gpu-culling"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --no-gpu-culling" },
-            @{ name = "neon-no-clusters"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --no-clusters" },
-            @{ name = "neon-no-level-data"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67"; env = "REDLINE_CLUSTER_LEVELS=0" },
-            @{ name = "neon-debug-gbv"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67"; env = "REDLINE_D3D12_DEBUG=2" }
+            @{ name = "neon-wall-night-wet"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" },
+            @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" },
+            @{ name = "neon-no-disk-cache"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67"; env = "REDLINE_NO_CACHE=1" },
+            @{ name = "thunderstorm-no-disk-cache"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4"; env = "REDLINE_NO_CACHE=1" }
           )
           $failed = @()
           Push-Location $bin
