@@ -1,6 +1,6 @@
 #include "timetravel/TimeCircuits.h"
 
-#include "ShyTown.h"
+#include "springfield/Springfield.h"
 
 #include <algorithm>
 #include <cmath>
@@ -69,19 +69,11 @@ Date dateFromDayOfYear(int year, float dayOfYear, float hour)
 
 int worldEpoch(int year)
 {
-    int newest = 0, epoch = 0;
-    auto step = [&](int from) {
-        newest = std::max(newest, from);
+    int epoch = kFirstYear;
+    for (int from : springfield::changeYears())
         if (from <= year)
-            epoch = std::max(epoch, from);
-    };
-    for (int id = 1; id < int(LandmarkId::Count); ++id)
-        step(shytown::landmarkYear(LandmarkId(id)));
-    for (int rule : {1930, 1957, 1969}) // World::planBlock's building heights and glass
-        step(rule);
-    if (epoch == newest)
-        return 0; // everything is up: today's city
-    return epoch > 0 ? epoch : kFirstYear;
+            epoch = from;
+    return epoch == springfield::changeYears().back() ? 0 : epoch; // 0: everything is there, today's city
 }
 
 Fuel fuelFor(int year) { return year < kNuclearAge ? Fuel::Trash : Fuel::Core; }

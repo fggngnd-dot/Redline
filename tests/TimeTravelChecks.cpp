@@ -16,6 +16,8 @@
 #include "Simulation.h"
 #include "StreetProps.h"
 #include "World.h"
+#include "roads/RoadNetwork.h"
+#include "springfield/Springfield.h"
 #include "story/StoryState.h"
 #include "timetravel/TimeTravelGame.h"
 
@@ -51,6 +53,11 @@ Entry type(TimeCircuits& c, const char* digits)
 }
 
 std::shared_ptr<const World> city(int year)
+{
+    return std::make_shared<const World>(WorldSettings::springfield(1987, year));
+}
+
+std::shared_ptr<const World> shyTown(int year)
 {
     WorldSettings s;
     s.year = year;
@@ -151,7 +158,7 @@ void cities()
     std::printf("The city of a year\n");
     check(worldEpoch(2026) == 0 && worldEpoch(2050) == 0, "today's city today and later (a stand-in for the future)");
     check(worldEpoch(1955) == worldEpoch(1950) && worldEpoch(1955) != worldEpoch(1965), "1950 and 1955 share a city, 1965 has its own", worldEpoch(1955));
-    const auto now = city(0), then = city(worldEpoch(1955));
+    const auto now = shyTown(0), then = shyTown(1955);
     using L = LandmarkId;
     check(has(*now, L::WheeliesTower) && has(*now, L::KaskawPoint) && has(*now, L::TheLegume), "today has them all", double(now->landmarks().size()));
     check(!has(*then, L::WheeliesTower) && !has(*then, L::HandcuffTower) && !has(*then, L::KaskawPoint) && !has(*then, L::TheLegume) &&
@@ -374,6 +381,59 @@ void model()
     check(out < 0.5f * s.width + 0.45f, "still beside the car", out);
 }
 
+// Springfield, Missouri: its streets where they really are, dry land everywhere, the town level and
+// smaller in 1955 than today, and every arrival there in the open too.
+void springfieldMap()
+{
+    std::printf("Springfield\n");
+    const auto now = city(0), then = city(worldEpoch(1955));
+    const int c = springfield::kSquareLine;
+    check(now->springfield() && now->springfield()->ok(), "its map is in assets");
+    check(now->streetNameX(c, c).find("Park Central") != std::string::npos, "the square: " + now->streetNameX(c, c));
+    check(now->streetNameZ(c, c - 3).find("Boonville") != std::string::npos, "north of it: " + now->streetNameZ(c, c - 3));
+    check(now->streetNameZ(c, c + 3).find("South") != std::string::npos, "south of it: " + now->streetNameZ(c, c + 3));
+    check(now->streetNameZ(c + 26, c + 20).find("Glenstone") != std::string::npos, "26 blocks east: " + now->streetNameZ(c + 26, c + 20));
+    check(now->streetNameX(c - 35, c - 5).find("Kearney") != std::string::npos, "35 north: " + now->streetNameX(c - 35, c - 5));
+    int blocks[2] = {}, streets[2] = {}, uneven = 0, wet = 0;
+    float highest = 0.0f;
+    for (int e = 0; e < 2; ++e) {
+        const World& w = e == 0 ? *now : *then;
+        for (int z = 0; z < w.blocksPerSide(); ++z)
+            for (int x = 0; x < w.blocksPerSide(); ++x) {
+                const glm::vec2 m = w.blockMin(x, z) + glm::vec2(w.settings().blockSize * 0.5f);
+                const float h = w.groundHeight(m);
+                highest = std::max(highest, h);
+                wet += h < kWaterLevel + 0.5f && w.blockKind(x, z) != BlockKind::Corridor;
+                blocks[e] += w.isUrban(x, z);
+                if (w.isUrban(x, z))
+                    uneven += std::abs(h) > 0.3f;
+                streets[e] += w.roadX(x, z) == RoadKind::Street;
+                streets[e] += w.roadZ(x, z) == RoadKind::Street;
+            }
+    }
+    check(blocks[0] > 4000 && blocks[0] < 22000, "town blocks today", blocks[0]);
+    check(blocks[1] > 1200 && blocks[1] < blocks[0] / 2, "and in 1955", blocks[1]);
+    check(streets[0] > streets[1], "streets, more than then", double(streets[0] - streets[1]));
+    check(uneven == 0, "the town is level", uneven);
+    check(wet == 0, "no land under the water table", wet);
+    check(highest > 25.0f && highest < 90.0f, "hills round it, m", highest);
+    std::printf("  freeways:");
+    for (const roads::Route& r : now->roads().routes())
+        if (r.parent < 0)
+            std::printf(" %s %.1f km;", r.spec.shortName.c_str(), double(r.length) * 0.001);
+    std::printf("\n");
+    glm::vec3 eye, look;
+    now->findSpawn(eye, look);
+    check(glm::length(glm::vec2(eye.x, eye.z)) < 400.0f, "you start downtown, m from the square", glm::length(glm::vec2(eye.x, eye.z)));
+    int places = 0, yards = 0;
+    for (const PlaceSite& p : now->placeSites())
+        places += p.valid();
+    for (const UtilitySite& u : now->utilitySites())
+        yards += u.urban;
+    check(places == kPlaceCount, "every place found a plot, of " + std::to_string(kPlaceCount), places);
+    check(yards > 6, "substations (cores) in town", yards);
+}
+
 } // namespace
 
 int main()
@@ -383,6 +443,7 @@ int main()
     model();
     coils();
     cities();
+    springfieldMap();
     there();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);

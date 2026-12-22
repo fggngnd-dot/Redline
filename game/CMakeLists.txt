@@ -113,6 +113,8 @@ add_library(RedlineGame STATIC
     src/buildings/WheeliesTower.h
     src/Landmarks.h
     src/ShyTown.cpp
+    src/springfield/Springfield.cpp
+    src/springfield/Springfield.h
     src/ShyTown.h
     src/Signs.cpp
     src/NeonDemo.cpp

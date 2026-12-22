@@ -1537,9 +1537,36 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
         }
         return;
     }
+    mb.texture = sf.grass;
     if (b.density < 0.3f && !far && b.coastTown == CoastTown::None) // suburbs: grass between the houses (island towns lay their own yards)
         mb.quadXZ(ix0, iz0, ix1, iz1, k + 0.02f, vary(props, kGrass, 0.1f), Material::Foliage);
+    // Springfield's drives, car parks and yard trees (World::townLots).
+    mb.texture = sf.concrete;
+    for (const glm::vec4& d : b.drives)
+        mb.quadXZ(d.x, d.y, d.z, d.w, k + 0.045f, glm::vec3(0.82f), Material::Concrete);
+    for (const glm::vec4& p : b.parking) {
+        mb.texture = sf.asphalt;
+        mb.quadXZ(p.x, p.y, p.z, p.w, k + 0.03f, glm::vec3(0.75f), Material::Concrete);
+        if (far)
+            continue;
+        // Two rows of stalls, 2.7 m wide and 5.5 deep (9 by 18 feet), along the longer side.
+        mb.texture = -1;
+        const bool alongX = p.z - p.x >= p.w - p.y;
+        const float u0 = (alongX ? p.x : p.y) + 1.0f, u1 = (alongX ? p.z : p.w) - 1.0f;
+        const float v0 = (alongX ? p.y : p.x) + 0.6f, v1 = (alongX ? p.w : p.z) - 0.6f;
+        for (float u = u0; u < u1; u += 2.7f)
+            for (int row = 0; row < 2 && v1 - v0 > 11.5f + 5.5f * float(row); ++row) {
+                const float a = row == 0 ? v0 : v1 - 5.5f;
+                alongX ? mb.quadXZ(u, a, u + 0.1f, a + 5.5f, k + 0.045f, glm::vec3(0.85f), Material::Concrete)
+                       : mb.quadXZ(a, u, a + 5.5f, u + 0.1f, k + 0.045f, glm::vec3(0.85f), Material::Concrete);
+            }
+    }
     mb.texture = -1;
+    if (!b.yardTrees.empty()) {
+        Random yard(hashOf(b.seed, 0x7EE));
+        for (const glm::vec2& t : b.yardTrees)
+            tree(mb, {t.x, k, t.y}, yard, far, far);
+    }
     for (const Lot& lot : b.lots) {
         if (lot.place != PlaceId::None || lot.utility)
             continue; // hand-built (places/, power/), added elsewhere

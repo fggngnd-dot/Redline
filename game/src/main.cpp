@@ -1755,7 +1755,7 @@ struct WorldData {
 
 // `year`: WorldSettings::year. `known`: that world, if it was made before (only
 // its meshes are built again). `threads`: 0 = every core.
-WorldData buildWorldData(uint64_t seed, int year, std::shared_ptr<const sandbox::World> known, unsigned threads)
+WorldData buildWorldData(sandbox::Town town, uint64_t seed, int year, std::shared_ptr<const sandbox::World> known, unsigned threads)
 {
     WorldData w;
     const unsigned n = threads ? threads : std::max(1u, std::thread::hardware_concurrency());
@@ -1764,6 +1764,8 @@ WorldData buildWorldData(uint64_t seed, int year, std::shared_ptr<const sandbox:
         sandbox::WorldSettings settings;
         settings.seed = seed;
         settings.year = year;
+        if (town == sandbox::Town::Springfield)
+            settings = sandbox::WorldSettings::springfield(seed, year);
         w.world = known ? std::move(known) : std::make_shared<const sandbox::World>(settings);
         w.horizon = sandbox::buildHorizonTerrain(*w.world);
         w.water = sandbox::buildWaterPlane(*w.world);
@@ -1817,9 +1819,9 @@ LoadedWorld uploadWorld(const WorldData& data)
     return w;
 }
 
-LoadedWorld makeWorld(uint64_t seed, int year = 0)
+LoadedWorld makeWorld(sandbox::Town town, uint64_t seed, int year = 0)
 {
-    LoadedWorld w = uploadWorld(buildWorldData(seed, year, nullptr, 0));
+    LoadedWorld w = uploadWorld(buildWorldData(town, seed, year, nullptr, 0));
     const auto& wd = *w.world;
     std::string summary = "World seed " + std::to_string(seed) + ": " + std::to_string(int(wd.sizeMetres())) +
                           " m across (" + std::to_string(int(wd.sizeMetres() * wd.sizeMetres() / 1e6f)) + " km²), " +
@@ -2162,7 +2164,8 @@ int run(int argc, char** argv, bool timeTravel)
         opt.date = tt->circuits.present.dayOfYear(); // the weather keeps this date, not the computer's
     }
     int worldYear = tt ? sandbox::timetravel::worldEpoch(tt->circuits.present.year) : 0; // the city now loaded
-    LoadedWorld world = makeWorld(seed, worldYear);
+    const sandbox::Town town = tt ? sandbox::Town::Springfield : sandbox::Town::ShyTown;
+    LoadedWorld world = makeWorld(town, seed, worldYear);
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
     // --- The simulation: physics, the player, props ---
@@ -3173,7 +3176,7 @@ int run(int argc, char** argv, bool timeTravel)
     eras[worldYear] = world.world;
     auto buildEra = [&](int year, unsigned threads) {
         const auto it = eras.find(year);
-        return buildWorldData(seed, year, it != eras.end() ? it->second : nullptr, threads);
+        return buildWorldData(town, seed, year, it != eras.end() ? it->second : nullptr, threads);
     };
     // Puts the simulation in `year`'s city (0 and up: WorldSettings::year). Teo keeps his body, gear, cash and loot.
     auto enterYear = [&](int year) {
@@ -5110,7 +5113,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
         }
         if (!tt && window.wasKeyPressed(redline::Key::F3)) {
-            world = makeWorld(++seed);
+            world = makeWorld(town, ++seed);
             frontEnd.setWorld(*world.world);
             benchPath = sandbox::ui::TitleScene(*world.world);
             streamer.reset(chunkGenerator(world.world));

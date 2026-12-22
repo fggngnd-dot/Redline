@@ -507,12 +507,20 @@ void TimeTravelGame::forage(Simulation& sim, float dt, bool held)
         else if (bin) {
             act = Act::Take;
             m_prompt = "HOLD T: TAKE THE TRASH";
-        } else if (circuits.present.year >= kNuclearAge && m_carriedKg <= 0.0f)
+        } else if (circuits.present.year >= kNuclearAge && m_carriedKg <= 0.0f) {
+            // Springfield never had a reactor of its own: the cores sit in City Utilities' substation yards.
+            if (w.springfield())
+                for (const UtilitySite& u : w.utilitySites())
+                    if (glm::distance(u.centre, glm::vec2(feet.x, feet.z)) < 24.0f) {
+                        act = Act::Core;
+                        m_prompt = "HOLD T: TAKE A FUEL CORE";
+                    }
             for (const LandmarkPlacement& l : w.landmarks())
                 if (l.id == LandmarkId::KaskawPoint && feet.x > l.min.x && feet.x < l.max.x && feet.z > l.min.y && feet.z < l.max.y) {
                     act = Act::Core;
                     m_prompt = "HOLD T: TAKE A FUEL CORE";
                 }
+        }
     }
     if (act == Act::None || !held || m_holdDone)
         return;

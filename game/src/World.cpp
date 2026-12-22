@@ -7,6 +7,8 @@
 #include "map/MapPlaces.h"
 #include "power/Substations.h"
 #include "roads/RoadNetwork.h"
+#include "services/Places.h"
+#include "springfield/Springfield.h"
 
 #include <algorithm>
 #include <cmath>
@@ -74,10 +76,30 @@ const int kSeatTown[] = {-1, 0, 2, 4, 6, 7};
 
 } // namespace
 
-World::World(const WorldSettings& s) : m_s(s)
+WorldSettings WorldSettings::springfield(uint64_t seed, int year)
 {
+    WorldSettings s;
+    s.seed = seed;
+    s.year = year;
+    s.town = Town::Springfield;
+    s.chunksPerSide = springfield::kBlocks / s.blocksPerChunk;
+    s.blockSize = springfield::kPitch - s.laneWidth * 4.0f;
+    return s;
+}
+
+void World::foundSpringfield()
+{
+    m_springfield = std::make_unique<springfield::Map>(m_s.year);
+    const glm::vec2 square = m_origin + glm::vec2(float(springfield::kSquareLine) * pitch() + roadWidth() * 0.5f);
+    m_settlements.push_back({"Springfield", square, 6000.0f, 1.0f, true, 0});
+    m_counties.push_back({"Greene County", square});
+    m_island = std::make_unique<Island>(m_s.seed, m_origin, sizeMetres(), [&](glm::vec2 p) { return m_springfield->height(p - square); });
+}
+
+void World::foundKaskaw()
+{
+    const WorldSettings& s = m_s;
     const float size = sizeMetres();
-    m_origin = glm::vec2(-size * 0.5f);
 
     // Shy Town: its heart is The Ring (the Loop), at map (690, 630).
     Settlement shy;
@@ -175,9 +197,19 @@ World::World(const WorldSettings& s) : m_s(s)
         m_landmarks.push_back(p);
     }
 
+}
+
+World::World(const WorldSettings& s) : m_s(s)
+{
+    m_origin = glm::vec2(-sizeMetres() * 0.5f);
+    if (s.town == Town::Springfield)
+        foundSpringfield();
+    else
+        foundKaskaw();
     classifyBlocks();
     layRoads();
-    layEl();
+    if (!m_springfield)
+        layEl();
     // The expressways and highways, then the city and town blocks their
     // corridors cut through (before the hand-built places pick their plots).
     m_roads = std::make_unique<roads::RoadNetwork>(*this);
@@ -185,7 +217,8 @@ World::World(const WorldSettings& s) : m_s(s)
     m_island->reshape(m_origin, m_origin + glm::vec2(sizeMetres()), [&](glm::vec2 p, float h) { return m_roads->carve(p, h); });
     // The coast's landmarks, found on the carved ground (the sea cave cuts its own channel).
     m_coast = std::make_unique<coast::Coast>(*this);
-    m_coast->carve(*m_island);
+    if (!m_springfield)
+        m_coast->carve(*m_island);
     {
         const int n = blocksPerSide();
         for (int bz = 0; bz < n; ++bz)
@@ -272,7 +305,7 @@ bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& 
         return false;
     DistrictKind style;
     if (in->district >= 0)
-        style = shytown::districts()[size_t(in->district)].kind;
+        style = districts()[size_t(in->district)].kind;
     else
         style = in->density < 0.3f ? DistrictKind::Bungalow : DistrictKind::Neighbour;
     const glm::vec2 lo = blockMin(bx, bz);
@@ -285,6 +318,24 @@ bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& 
     const float sw = m_s.sidewalkWidth;
     const float minLot = houses ? 12.0f : industrial ? 26.0f : 14.0f;
     const int maxPieces = houses ? 4 : industrial ? 2 : 3;
+    if (m_springfield && !industrial) {
+        // As the town was platted: two rows of narrow, deep lots back to back, fronting the streets that
+        // are there (the longer, east-west ones for choice).
+        const bool alongX = roadX(bx, bz) != RoadKind::None || roadX(bx, bz + 1) != RoadKind::None ||
+                            (roadZ(bx, bz) == RoadKind::None && roadZ(bx + 1, bz) == RoadKind::None);
+        const int across = houses ? rng.range(4, 6) : in->density > 0.45f ? rng.range(3, 6) : rng.range(2, 4);
+        auto cut = [&](float lo2, float hi2, int pieces, float wander) {
+            std::vector<float> v{lo2};
+            for (int i = 1; i < pieces; ++i)
+                v.push_back(lo2 + (hi2 - lo2) * (float(i) + rng.range(-wander, wander)) / float(pieces));
+            v.push_back(hi2);
+            return v;
+        };
+        const float w = m_s.blockSize - sw;
+        xs = cut(lo.x + sw, lo.x + w, alongX ? across : 2, alongX && !houses ? 0.18f : 0.04f);
+        zs = cut(lo.y + sw, lo.y + w, alongX ? 2 : across, !alongX && !houses ? 0.18f : 0.04f);
+        return true;
+    }
     xs = splitRange(lo.x + sw, lo.x + m_s.blockSize - sw, minLot, maxPieces, rng);
     zs = splitRange(lo.y + sw, lo.y + m_s.blockSize - sw, minLot, maxPieces, rng);
     if (houses && in->district < 0 && coastTownAt(lo + glm::vec2(m_s.blockSize * 0.5f)) != CoastTown::None) {
@@ -380,7 +431,7 @@ void World::findPlaceSites()
     std::vector<std::pair<int, int>> used;
     for (int k = 0; k < kPlaceCount; ++k) {
         const PlaceInfo& pi = placeCatalog()[k];
-        PlaceSite best = bestPlot(shytown::toWorld(pi.map, m_origin), pi.minWidth, pi.maxWidth, pi.minDepth, pi.maxDepth,
+        PlaceSite best = bestPlot(fromDraft(pi.map), pi.minWidth, pi.maxWidth, pi.minDepth, pi.maxDepth,
                                   used, false);
         if (best.valid()) {
             best.id = pi.id;
@@ -393,7 +444,7 @@ void World::findPlaceSites()
     // counties they stand on the flattest open ground near the map's spot.
     for (const power::SubstationDef& def : power::substationDefs()) {
         UtilitySite u;
-        u.want = shytown::toWorld(def.map, m_origin);
+        u.want = fromDraft(def.map);
         u.name = def.name;
         const glm::vec2 half = power::kYardHalf;
         const bool inCity = def.map.x >= 0.0f && def.map.y >= 0.0f && def.map.x <= shytown::kMapWidth &&
@@ -460,7 +511,7 @@ void World::findPlaceSites()
             continue;
         FuelSite f;
         f.name = dp.name;
-        f.want = shytown::toWorld(dp.map, m_origin);
+        f.want = fromDraft(dp.map);
         PlaceSite plot = bestPlot(f.want, 26.0f, 52.0f, 22.0f, 42.0f, used, false);
         if (!plot.valid() || glm::length(glm::vec2((plot.x0 + plot.x1) * 0.5f, (plot.z0 + plot.z1) * 0.5f) - f.want) > 260.0f)
             continue;
@@ -481,8 +532,39 @@ glm::vec2 World::blockMin(int bx, int bz) const
     return m_origin + glm::vec2(float(bx), float(bz)) * pitch() + glm::vec2(roadWidth());
 }
 
+const std::vector<District>& World::districts() const
+{
+    return m_springfield ? springfield::districts() : shytown::districts();
+}
+
+glm::vec2 World::fromDraft(glm::vec2 map) const
+{
+    if (!m_springfield)
+        return shytown::toWorld(map, m_origin);
+    // The Ring's middle on the square; the draft's 4.9 x 6.8 km fit in the city as it is.
+    const glm::vec2 at = m_settlements.front().centre + (map - glm::vec2(690.0f, 630.0f)) * glm::vec2(3.6f, 4.2f);
+    return glm::clamp(at, m_origin + glm::vec2(600.0f), m_origin + glm::vec2(sizeMetres() - 600.0f));
+}
+
+std::string World::streetNameX(int lineZ, int bx) const
+{
+    return m_springfield ? springfield::streetAlongX(lineZ, bx) : services::streetAlongX(lineZ);
+}
+
+std::string World::streetNameZ(int lineX, int bz) const
+{
+    return m_springfield ? springfield::streetAlongZ(lineX, bz) : services::streetAlongZ(lineX);
+}
+
 const District* World::districtAt(glm::vec2 p) const
 {
+    if (m_springfield) {
+        const int bx = blockX(p.x), bz = blockZ(p.y);
+        if (bx < 0 || bz < 0 || bx >= blocksPerSide() || bz >= blocksPerSide())
+            return nullptr;
+        const int d = m_springfield->district(bx, bz);
+        return d < 0 ? nullptr : &springfield::districts()[size_t(d)];
+    }
     const glm::vec2 m = shytown::toMap(p, m_origin);
     if (m.x < 0.0f || m.y < 0.0f || m.x > shytown::kMapWidth || m.y > shytown::kMapHeight)
         return nullptr;
@@ -511,6 +593,17 @@ void World::classifyBlocks()
 {
     const int n = blocksPerSide();
     m_blocks.assign(size_t(n) * size_t(n), BlockInfo{});
+    if (m_springfield) {
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                BlockInfo& b = m_blocks[size_t(bz) * size_t(n) + size_t(bx)];
+                const springfield::Ground g = m_springfield->ground(bx, bz);
+                b.kind = g == springfield::Ground::Town ? BlockKind::Urban : g == springfield::Ground::Park ? BlockKind::Park : BlockKind::Rural;
+                b.district = int8_t(m_springfield->district(bx, bz));
+                b.density = m_springfield->density(bx, bz);
+            }
+        return;
+    }
     const auto& dists = shytown::districts();
     const glm::vec2 ring = m_settlements.front().centre;
     for (size_t li = 0; li < m_landmarks.size(); ++li) {
@@ -602,6 +695,20 @@ void World::layRoads()
     for (size_t k = 0; k < size_t(n + 1) * size_t(n); ++k) {
         m_spanX[k].store(0, std::memory_order_relaxed);
         m_spanZ[k].store(0, std::memory_order_relaxed);
+    }
+    if (m_springfield) {
+        // As the Census has them: town streets where they pass a town block, country roads elsewhere.
+        for (int line = 1; line < n; ++line)
+            for (int i = 0; i < n; ++i)
+                for (int axis = 0; axis < 2; ++axis) {
+                    if (!(axis == 0 ? m_springfield->streetX(i, line) : m_springfield->streetZ(line, i)))
+                        continue;
+                    const BlockInfo* a = axis == 0 ? info(i, line - 1) : info(line - 1, i);
+                    const BlockInfo* b = axis == 0 ? info(i, line) : info(line, i);
+                    (axis == 0 ? m_stripsX : m_stripsZ)[size_t(line) * size_t(n) + size_t(i)].kind =
+                        cityLike(a->kind) || cityLike(b->kind) ? RoadKind::Street : RoadKind::Country;
+                }
+        return;
     }
     const float rw = roadWidth(), p = pitch();
 
@@ -890,7 +997,7 @@ BlockPlan World::planBlock(int bx, int bz) const
     if (in->landmark >= 0)
         b.landmark = m_landmarks[size_t(in->landmark)].id;
     if (b.district >= 0)
-        b.style = shytown::districts()[size_t(b.district)].kind;
+        b.style = districts()[size_t(b.district)].kind;
     else
         b.style = b.density < 0.3f ? DistrictKind::Bungalow : DistrictKind::Neighbour;
     if (b.district < 0)
@@ -924,7 +1031,7 @@ BlockPlan World::planBlock(int bx, int bz) const
         lot.facing = site->facing;
         b.lots.push_back(lot);
     }
-    const float gap = houses ? 2.5f : 0.25f;
+    const float gap = houses && !m_springfield ? 2.5f : 0.25f;
     for (size_t i = 0; i + 1 < xs.size(); ++i)
         for (size_t j = 0; j + 1 < zs.size(); ++j) {
             if (site && int(i) >= site->i0 && int(i) <= site->i1 && int(j) >= site->j0 && int(j) <= site->j1)
@@ -952,7 +1059,12 @@ BlockPlan World::planBlock(int bx, int bz) const
                     lot.lowRise = mainStreet;
                 }
             }
-            if (m_s.year > 0 && m_s.year < 1969) {
+            if (m_springfield) {
+                lot.maxFloors = m_springfield->maxFloors(bx, bz);
+                if (lot.maxFloors == 2 && Random(hashOf(lot.seed, 9)).chance(0.6f))
+                    lot.maxFloors = 1; // out on the highway streets most shops have one floor
+                lot.masonry = true;
+            } else if (m_s.year > 0 && m_s.year < 1969) {
                 // How tall the city could be (List of tallest buildings in Chicago): 23 storeys and the odd
                 // tower until the Board of Trade's 44 (1930), then nothing past 45 until 1969. The Loop got
                 // no new skyscraper between the Depression and the Inland Steel Building (1957), which also
@@ -964,11 +1076,73 @@ BlockPlan World::planBlock(int bx, int bz) const
             }
             b.lots.push_back(lot);
         }
+    if (m_springfield)
+        townLots(b);
     return b;
+}
+
+void World::townLots(BlockPlan& b) const
+{
+    // Highway streets are car parks with shops behind them; downtown is built up to the pavement, with the
+    // odd gap where something came down.
+    const float openShare = b.style == DistrictKind::Neighbour && b.density < 0.4f ? 0.45f
+                          : b.style == DistrictKind::Industrial ? 0.3f : m_s.year > 0 && m_s.year < 1965 ? 0.05f : 0.14f;
+    std::vector<Lot> kept;
+    for (Lot& lot : b.lots) {
+        if (lot.place != PlaceId::None || lot.utility) {
+            kept.push_back(lot);
+            continue;
+        }
+        Random rng(hashOf(lot.seed, 1838)); // the year the town was laid out
+        const float w = lot.x1 - lot.x0, d = lot.z1 - lot.z0;
+        if (!lot.house) {
+            if (lot.shop == ShopKind::None && rng.chance(openShare))
+                b.parking.push_back({lot.x0, lot.z0, lot.x1, lot.z1});
+            else
+                kept.push_back(lot);
+            continue;
+        }
+        // A house stands back from its street behind a lawn, its drive beside it, its yard and trees behind.
+        const bool alongX = d >= w;                // the row runs along X: it fronts north or south
+        const float mid = alongX ? (b.z0 + b.z1) * 0.5f : (b.x0 + b.x1) * 0.5f;
+        const bool low = (alongX ? (lot.z0 + lot.z1) : (lot.x0 + lot.x1)) * 0.5f < mid;
+        const float width = alongX ? w : d, deep = alongX ? d : w;
+        const float houseW = std::min(rng.range(11.5f, 16.5f), width - 3.4f), houseD = std::min(rng.range(12.0f, 18.0f), deep - 14.0f);
+        const float back = rng.range(4.5f, 8.0f); // from the pavement
+        const bool driveLow = rng.chance(0.5f);
+        // u across the lot, v in from its street.
+        auto rect = [&](float u0, float u1, float v0, float v1) {
+            const float a0 = (alongX ? lot.x0 : lot.z0) + u0, a1 = (alongX ? lot.x0 : lot.z0) + u1;
+            const float front = alongX ? (low ? lot.z0 : lot.z1) : (low ? lot.x0 : lot.x1);
+            const float c0 = low ? front + v0 : front - v1, c1 = low ? front + v1 : front - v0;
+            return alongX ? glm::vec4(a0, c0, a1, c1) : glm::vec4(c0, a0, c1, a1);
+        };
+        const glm::vec4 h = driveLow ? rect(width - houseW, width, back, back + houseD) : rect(0.0f, houseW, back, back + houseD);
+        if (width - houseW > 2.6f)
+            b.drives.push_back(driveLow ? rect(0.3f, 3.0f, -0.5f, back + houseD * 0.7f) : rect(width - 3.0f, width - 0.3f, -0.5f, back + houseD * 0.7f));
+        auto point = [&](float u, float v) {
+            const float a = (alongX ? lot.x0 : lot.z0) + u;
+            const float c = alongX ? (low ? lot.z0 + v : lot.z1 - v) : (low ? lot.x0 + v : lot.x1 - v);
+            return alongX ? glm::vec2(a, c) : glm::vec2(c, a);
+        };
+        if (rng.chance(0.4f)) // one on the front lawn, off the drive
+            b.yardTrees.push_back(point(driveLow ? width * 0.7f : width * 0.3f, back * 0.45f));
+        for (int i = rng.range(1, 3); i > 0 && back + houseD + 5.0f < deep; --i)
+            b.yardTrees.push_back(point(rng.range(2.0f, width - 2.0f), rng.range(back + houseD + 4.0f, deep - 0.5f)));
+        lot.x0 = h.x;
+        lot.z0 = h.y;
+        lot.x1 = h.z;
+        lot.z1 = h.w;
+        lot.facing = alongX ? (low ? 0 : 1) : (low ? 2 : 3);
+        kept.push_back(lot);
+    }
+    b.lots.swap(kept);
 }
 
 int World::countyAt(glm::vec2 p) const
 {
+    if (m_springfield)
+        return 0;
     const glm::vec2 m = shytown::toMap(p, m_origin);
     if (m.x > -60.0f && m.y > -60.0f && m.x < 1060.0f && m.y < 1460.0f)
         return 0; // Shy Town is all Crook County
