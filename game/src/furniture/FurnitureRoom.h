@@ -18,7 +18,8 @@ public:
                   const glm::vec3& origin, bool variants = true);
 
     // `open`: how far every door and drawer stands open (0..1).
-    void draw(FurnitureStream& stream, float open, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    void draw(FurnitureStream& stream, float open, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out,
+              bool furnished = true);
 
     // Where to stand to see it all: `angle` degrees round from the front, `height` metres above the
     // floor, `zoom` 1 = it just fills the picture (0.5 = twice as near). Yaw and pitch in degrees (fly camera).
@@ -70,6 +71,21 @@ private:
     bool m_variants = false;
     double m_ms = 0.0;
     int m_timed = 0;
+};
+
+// --furniture-bench: what the furniture costs. Shows and hides it every kFrames frames in one run, so
+// whatever else is using the computer weighs on both sides alike; the log gets both medians.
+class FurnitureBench {
+public:
+    static constexpr long kFrames = 40, kTurns = 24;
+    // Is the furniture drawn in frame `frame` (0 = the first of the test)? Notes last frame's GPU time.
+    bool shown(long frame, float gpuMs, size_t triangles);
+    bool done(long frame) const { return frame >= kFrames * kTurns; }
+    void report(const FurnitureRoom& room, const FurnitureStream& stream) const;
+
+private:
+    std::vector<float> m_ms[2];
+    size_t m_triangles[2] = {};
 };
 
 } // namespace sandbox::furniture

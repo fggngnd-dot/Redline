@@ -63,10 +63,19 @@ struct Piece {
     std::vector<Seat> seats;
     std::vector<SoftPart> soft;
     std::vector<Variant> variants; // besides the one as modelled
+    std::string name; // as the shop lists it (a `name` line; else made from the id)
+    int price = 0;    // dollars (a `price` line; else worked out from its kind and size)
+
+    // Its box, from the solid boxes (the piece's own space; a small cube if it has none).
+    void extent(glm::vec3& lo, glm::vec3& hi) const;
+    int variantIndex(const std::string& variant) const; // -1: as modelled (or no such variant)
 };
 
 // Reads one piece's <piece>.parts.txt. Bad lines are left out and named in `problems`.
 void readParts(const std::string& text, Piece& out, std::vector<std::string>& problems);
+
+// Gives a piece without a `name` or `price` line sensible ones.
+void fillShopLines(Piece& piece);
 
 // Every piece under `root` (assets/furniture), sorted by group, then name.
 // Folders starting with "_" are not pieces. Empty if the folder doesn't exist.

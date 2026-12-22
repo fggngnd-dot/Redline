@@ -171,7 +171,10 @@ void PlaceSystem::update(Simulation& sim, const PlaceInput& in, float dt)
                 say("The time lock gives. The vault door swings open.");
             }
         }
-        if (onFoot && !m_decorating)
+        // A cupboard you're looking at comes before the home's own spots (turn away from it for those).
+        const bool before = prompted;
+        updatePieces(p, in, me, onFoot && !m_decorating, dt, prompted);
+        if (onFoot && !m_decorating && prompted == before)
             interact(sim, p, i, in, me, dt, prompted);
     }
     if (!prompted) {
@@ -528,7 +531,7 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
         if (press("furnish your home")) {
             m_decorating = true;
             m_decorPlace = index;
-            say("Furniture mode: N / M browse, Z / C turn, Enter buy, Backspace sell back, E done.");
+            say("Furniture mode: N / M browse, Shift + N / M colour, Z / C turn, Enter buy, Backspace sell back, E done.");
         }
         break;
     case SpotKind::GarageBay: break;
@@ -633,6 +636,15 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
 // ---------------------------------------------------------------------------
 // Furniture
 
+namespace {
+std::string lowerFirst(std::string s)
+{
+    if (!s.empty() && s[0] >= 'A' && s[0] <= 'Z')
+        s[0] = char(s[0] - 'A' + 'a');
+    return s;
+}
+} // namespace
+
 void PlaceSystem::updateFurnitureBodies(Simulation& sim, PlaceState& p, float distance)
 {
     auto& physics = sim.physics();
@@ -657,6 +669,137 @@ void PlaceSystem::updateFurnitureBodies(Simulation& sim, PlaceState& p, float di
         const glm::quat rot = glm::angleAxis(f.yaw, glm::vec3(0, 1, 0));
         p.furnitureBodies.push_back(physics.addStatic(shape, f.position + glm::vec3(0, half.y + 0.04f, 0), rot));
     }
+    // The catalogue's pieces: solid in the boxes they were made with, so you can put your legs under a table.
+    for (const HomePiece& h : p.pieces) {
+        const furniture::Piece* piece = cataloguePiece(h.id);
+        if (!piece)
+            continue;
+        const glm::quat rot = glm::angleAxis(h.yaw, glm::vec3(0, 1, 0));
+        for (const furniture::SolidBox& b : piece->boxes) {
+            const glm::vec3 half = glm::max(b.half, glm::vec3(0.012f));
+            const float round = std::min(0.02f, std::min({half.x, half.y, half.z}) * 0.5f);
+            JPH::RefConst<JPH::Shape> shape = new JPH::BoxShape(JPH::Vec3(half.x, half.y, half.z), round);
+            p.furnitureBodies.push_back(physics.addStatic(shape, h.position + rot * b.centre, rot));
+        }
+    }
+}
+
+void PlaceSystem::setCatalogue(const std::vector<furniture::Piece>* pieces)
+{
+    m_catalogue = pieces;
+    m_decorPiece = pieces && !pieces->empty() ? 0 : -1; // the shop opens on them
+    m_decorColour = -1;
+    for (PlaceState& p : m_places)
+        p.furnitureDirty = true;
+}
+
+const furniture::Piece* PlaceSystem::cataloguePiece(const std::string& id) const
+{
+    if (m_catalogue)
+        for (const furniture::Piece& p : *m_catalogue)
+            if (p.id == id)
+                return &p;
+    return nullptr;
+}
+
+// Doors, drawers and lids: E opens (or shuts) everything on the piece you stand at and look towards.
+void PlaceSystem::updatePieces(PlaceState& p, const PlaceInput& in, const glm::vec3& me, bool canUse, float dt, bool& prompted)
+{
+    if (!p.owned)
+        return;
+    HomePiece* best = nullptr;
+    const furniture::Piece* bestPiece = nullptr;
+    float bestScore = 1.3f;
+    glm::vec3 look{in.viewDir.x, 0.0f, in.viewDir.z};
+    look = glm::length(look) > 1e-3f ? glm::normalize(look) : glm::vec3(0, 0, 1);
+    for (HomePiece& h : p.pieces) {
+        const furniture::Piece* piece = cataloguePiece(h.id);
+        if (!piece || piece->moving.empty())
+            continue;
+        h.open.resize(piece->moving.size(), 0.0f);
+        for (size_t k = 0; k < h.open.size(); ++k) {
+            // One after another, each starting quick and easing to its stop.
+            const float target = h.opened ? 1.0f : 0.0f;
+            if (k > 0 && std::abs(h.open[k - 1] - target) > 0.75f)
+                continue;
+            h.open[k] += (target - h.open[k]) * (1.0f - std::exp(-5.0f * dt));
+            if (std::abs(h.open[k] - target) < 0.002f)
+                h.open[k] = target;
+        }
+        if (!canUse || prompted || std::abs(me.y - h.position.y) > 1.2f)
+            continue;
+        glm::vec3 lo, hi;
+        piece->extent(lo, hi);
+        const glm::vec3 local = glm::angleAxis(-h.yaw, glm::vec3(0, 1, 0)) * (me - h.position);
+        const glm::vec3 near = glm::clamp(local, lo, hi);
+        const float away = glm::length(glm::vec2(local.x - near.x, local.z - near.z));
+        const glm::vec3 to = h.position + glm::angleAxis(h.yaw, glm::vec3(0, 1, 0)) * ((lo + hi) * 0.5f) - me;
+        const glm::vec3 flat{to.x, 0.0f, to.z};
+        if (away < bestScore && (glm::length(flat) < 0.1f || glm::dot(glm::normalize(flat), look) > 0.3f)) {
+            bestScore = away;
+            best = &h;
+            bestPiece = piece;
+        }
+    }
+    if (!best)
+        return;
+    m_prompt = std::string(best->opened ? "E: shut the " : "E: open the ") + lowerFirst(bestPiece->name);
+    m_progress = -1.0f;
+    prompted = true;
+    if (in.interact)
+        best->opened = !best->opened;
+}
+
+void PlaceSystem::shownRoom(int place, glm::vec3& lo, glm::vec3& hi) const
+{
+    float most = 0.0f;
+    for (const FloorArea& a : m_places[size_t(place)].design.floors) {
+        const float area = (a.max.x - a.min.x) * (a.max.z - a.min.z);
+        if (area > most) {
+            most = area;
+            lo = a.min;
+            hi = a.max;
+        }
+    }
+}
+
+void PlaceSystem::showPieces(int place, const std::vector<std::string>& ids)
+{
+    if (place < 0 || place >= kPlaceCount || m_places[size_t(place)].design.floors.empty())
+        return;
+    PlaceState& p = m_places[size_t(place)];
+    p.owned = true;
+    p.furniture.clear();
+    p.pieces.clear();
+    p.furnitureDirty = true;
+    FloorArea room;
+    shownRoom(place, room.min, room.max);
+    // Backs to the far wall, then to the near one.
+    float x = room.min.x + 0.3f;
+    bool farWall = true;
+    for (const std::string& what : ids) {
+        const size_t colon = what.find(':');
+        const furniture::Piece* piece = cataloguePiece(what.substr(0, colon));
+        if (!piece)
+            continue;
+        glm::vec3 lo, hi;
+        piece->extent(lo, hi);
+        const float w = hi.x - lo.x;
+        if (x + w > room.max.x - 0.2f) {
+            if (!farWall)
+                break;
+            farWall = false;
+            x = room.min.x + 0.3f;
+        }
+        HomePiece h;
+        h.id = piece->id;
+        if (colon != std::string::npos)
+            h.variant = what.substr(colon + 1);
+        h.yaw = farWall ? kPi : 0.0f;
+        h.position = {farWall ? x + hi.x : x - lo.x, room.min.y, farWall ? room.max.z - 0.12f + lo.z : room.min.z + 0.12f - lo.z};
+        p.pieces.push_back(h);
+        x += w + 0.35f;
+    }
 }
 
 void PlaceSystem::decorate(Simulation& /*sim*/, PlaceState& p, const PlaceInput& in, const glm::vec3& me)
@@ -666,21 +809,47 @@ void PlaceSystem::decorate(Simulation& /*sim*/, PlaceState& p, const PlaceInput&
     for (int i = 0; i < kFurnitureCount; ++i)
         if (furnitureInfo(FurnitureId(i)).price > 0)
             forSale.push_back(FurnitureId(i));
-    if (forSale.empty()) {
+    // The hand-built catalogue comes first, the older models after it.
+    const int handBuilt = m_catalogue ? int(m_catalogue->size()) : 0;
+    const int total = handBuilt + int(forSale.size());
+    if (total == 0) {
         m_decorating = false;
         return;
     }
-    auto at = std::find(forSale.begin(), forSale.end(), m_decorItem);
-    int k = at == forSale.end() ? 0 : int(at - forSale.begin());
-    if (in.browse)
-        k = (k + in.browse + int(forSale.size())) % int(forSale.size());
-    m_decorItem = forSale[size_t(k)];
+    int k = m_decorPiece;
+    if (k < 0 || k >= handBuilt) {
+        const auto at = std::find(forSale.begin(), forSale.end(), m_decorItem);
+        k = handBuilt + (at == forSale.end() ? 0 : int(at - forSale.begin()));
+        if (k >= total)
+            k = 0;
+    }
+    if (in.browse) {
+        k = (k + in.browse + total) % total;
+        m_decorColour = -1;
+    }
+    m_decorPiece = k < handBuilt ? k : -1;
+    if (m_decorPiece < 0)
+        m_decorItem = forSale[size_t(k - handBuilt)];
+    const furniture::Piece* piece = m_decorPiece >= 0 ? &(*m_catalogue)[size_t(m_decorPiece)] : nullptr;
+    if (piece && in.colour) {
+        const int n = int(piece->variants.size()) + 1;
+        m_decorColour = (m_decorColour + 1 + in.colour + n) % n - 1;
+    }
     if (in.rotate)
         m_decorYaw += float(in.rotate) * kPi / 8.0f;
 
     // The piece stands a little in front of you, on the floor of the room you're in.
     const FurnitureInfo& info = furnitureInfo(m_decorItem);
-    const glm::vec3 size = furnitureSize(m_decorItem);
+    const char* name = piece ? piece->name.c_str() : info.name;
+    const int price = piece ? piece->price : info.price;
+    const bool hangs = !piece && info.hangs;
+    glm::vec3 size = furnitureSize(m_decorItem), middle{0.0f};
+    if (piece) {
+        glm::vec3 lo, hi;
+        piece->extent(lo, hi);
+        size = hi - lo;
+        middle = (lo + hi) * 0.5f;
+    }
     glm::vec3 fwd{in.viewDir.x, 0.0f, in.viewDir.z};
     fwd = glm::length(fwd) > 1e-3f ? glm::normalize(fwd) : glm::vec3(0, 0, 1);
     glm::vec3 want = me + fwd * (0.9f + std::max(size.x, size.z) * 0.5f);
@@ -689,25 +858,34 @@ void PlaceSystem::decorate(Simulation& /*sim*/, PlaceState& p, const PlaceInput&
         if (me.x < a.min.x - 0.6f || me.x > a.max.x + 0.6f || me.z < a.min.z - 0.6f || me.z > a.max.z + 0.6f ||
             std::abs(me.y - a.min.y) > 1.2f)
             continue;
-        const float r = std::max(size.x, size.z) * 0.5f;
-        want.x = std::clamp(want.x, a.min.x + std::min(r, (a.max.x - a.min.x) * 0.5f), a.max.x - std::min(r, (a.max.x - a.min.x) * 0.5f));
-        want.z = std::clamp(want.z, a.min.z + std::min(r, (a.max.z - a.min.z) * 0.5f), a.max.z - std::min(r, (a.max.z - a.min.z) * 0.5f));
-        want.y = info.hangs ? a.max.y - furnitureDrop(m_decorItem) : a.min.y;
+        // As it's turned, so a long piece can stand right against a wall.
+        const float c = std::abs(std::cos(m_decorYaw)), s = std::abs(std::sin(m_decorYaw));
+        const float rx = std::min(0.5f * (size.x * c + size.z * s), (a.max.x - a.min.x) * 0.5f);
+        const float rz = std::min(0.5f * (size.x * s + size.z * c), (a.max.z - a.min.z) * 0.5f);
+        const glm::vec3 off = glm::angleAxis(m_decorYaw, glm::vec3(0, 1, 0)) * glm::vec3(middle.x, 0.0f, middle.z);
+        want.x = std::clamp(want.x, a.min.x + rx, a.max.x - rx) - off.x;
+        want.z = std::clamp(want.z, a.min.z + rz, a.max.z - rz) - off.z;
+        want.y = hangs ? a.max.y - furnitureDrop(m_decorItem) : a.min.y;
         m_ghostValid = true;
         break;
     }
     m_ghost = {m_decorItem, want, m_decorYaw};
+    if (piece)
+        m_ghostPiece = {piece->id, m_decorColour >= 0 ? piece->variants[size_t(m_decorColour)].name : std::string(), want, m_decorYaw, {}, false};
 
     if (in.place) {
         if (!m_ghostValid)
             say("Stand in a room of your home to put furniture down.");
-        else if (m_cash < info.price)
-            say(std::string("Not enough cash for the ") + info.name + ".");
+        else if (m_cash < price)
+            say(std::string("Not enough cash for the ") + name + ".");
         else {
-            m_cash -= info.price;
-            p.furniture.push_back(m_ghost);
+            m_cash -= price;
+            if (piece)
+                p.pieces.push_back(m_ghostPiece);
+            else
+                p.furniture.push_back(m_ghost);
             p.furnitureDirty = true;
-            say(std::string("Bought: ") + info.name + " (" + dollars(info.price) + ").");
+            say(std::string("Bought: ") + name + " (" + dollars(price) + ").");
         }
     }
     if (in.remove) {
@@ -720,7 +898,23 @@ void PlaceSystem::decorate(Simulation& /*sim*/, PlaceState& p, const PlaceInput&
                 nearest = int(i);
             }
         }
-        if (nearest >= 0) {
+        int nearestPiece = -1;
+        for (size_t i = 0; i < p.pieces.size(); ++i) {
+            const float d = glm::length(p.pieces[i].position - want);
+            if (d < nd) {
+                nd = d;
+                nearestPiece = int(i);
+            }
+        }
+        if (nearestPiece >= 0) {
+            const furniture::Piece* sold = cataloguePiece(p.pieces[size_t(nearestPiece)].id);
+            const int back = sold ? sold->price / 2 : 0;
+            const std::string what = sold ? sold->name : p.pieces[size_t(nearestPiece)].id;
+            m_cash += back;
+            p.pieces.erase(p.pieces.begin() + nearestPiece);
+            p.furnitureDirty = true;
+            say("Sold back: " + what + " (" + dollars(back) + ").");
+        } else if (nearest >= 0) {
             const FurnitureInfo& sold = furnitureInfo(p.furniture[size_t(nearest)].model);
             const int back = std::max(sold.price / 2, 0);
             m_cash += back;
@@ -768,6 +962,7 @@ void PlaceSystem::teleport(Simulation& sim, int index)
 //   cash 300000
 //   home <place> owned
 //   furniture <place> <model> <x> <y> <z> <yaw>
+//   piece <place> <id> <variant, or -> <x> <y> <z> <yaw>
 //   car <place> <bay> <model> <paint> <x> <y> <z> <yaw>
 
 bool PlaceSystem::save(const std::string& path) const
@@ -793,6 +988,9 @@ void PlaceSystem::writeLines(std::ostream& f) const
         for (const Fitting& ft : p.furniture)
             f << "furniture " << i << " " << int(ft.model) << " " << ft.position.x << " " << ft.position.y << " "
               << ft.position.z << " " << ft.yaw << "\n";
+        for (const HomePiece& h : p.pieces)
+            f << "piece " << i << " " << h.id << " " << (h.variant.empty() ? "-" : h.variant) << " " << h.position.x << " "
+              << h.position.y << " " << h.position.z << " " << h.yaw << "\n";
         for (const StoredCar& c : p.cars)
             f << "car " << i << " " << c.bay << " " << c.model << " " << c.paint << " " << c.position.x << " "
               << c.position.y << " " << c.position.z << " " << c.yaw << "\n";
@@ -833,6 +1031,7 @@ void PlaceSystem::beginLoad()
     for (PlaceState& p : m_places) {
         p.owned = false;
         p.furniture.clear();
+        p.pieces.clear();
         p.cars.clear();
         p.furnitureDirty = true;
     }
@@ -860,6 +1059,15 @@ bool PlaceSystem::readLine(const std::string& line)
             model >= 0 && model < kFurnitureCount) {
             ft.model = FurnitureId(model);
             m_places[size_t(i)].furniture.push_back(ft);
+        }
+        return true;
+    }
+    if (what == "piece") { // (kept even if the catalogue hasn't got it just now: it comes back with it)
+        HomePiece h;
+        if ((s >> i) && i >= 0 && i < kPlaceCount && (s >> h.id >> h.variant >> h.position.x >> h.position.y >> h.position.z >> h.yaw)) {
+            if (h.variant == "-")
+                h.variant.clear();
+            m_places[size_t(i)].pieces.push_back(h);
         }
         return true;
     }

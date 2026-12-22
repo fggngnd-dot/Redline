@@ -26,7 +26,7 @@
 //   P                 go to the next place's front door
 //   E                 the action on screen (hold it to empty a till, crack a safe...)
 //   Point a gun at a cashier or teller to start a hold-up
-//   Furniture mode (in a home you own): N / M browse, Z / C turn, Enter buy, Backspace sell back, E done
+//   Furniture mode (in a home you own): N / M browse, Shift + N / M colour, Z / C turn, Enter buy, Backspace sell back, E done
 //   Y                 refill ammo
 //   Driving: hold the right mouse to aim a pistol or SMG out of the window, left mouse to fire
 //
@@ -456,6 +456,8 @@ bool writeRadioDemo(const std::string& path)
 //   --furniture-folder PATH    ... read from this folder instead of assets/furniture
 //   --place-room N             stand the camera in a corner of place N's largest room
 //   --indoor-key K             how bright rooms settle (default 0.24; the street at noon is 0.4)
+//   --furnish A,B:VARIANT      with --place-room: that home holds these catalogue pieces instead of its own
+//   --furniture-bench          show and hide the furniture by turns, log what it costs the GPU, then quit
 //   --furniture-shoot FOLDER   photograph each piece of --furniture-room from all round, log its GPU time, then quit
 //   --hidden                   no window on the screen (for pictures and tests)
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
@@ -773,6 +775,8 @@ struct Options {
     std::string furnitureFolder; // --furniture-folder PATH: look there instead of assets/furniture
     int placeRoom = -1;         // --place-room N
     float indoorKey = 0.24f;    // --indoor-key K
+    std::vector<std::string> furnish; // --furnish A,B:VARIANT
+    bool furnitureBench = false; // --furniture-bench
     std::string furnitureShoot; // --furniture-shoot FOLDER: photograph each piece there, then quit
     bool hiddenWindow = false;   // --hidden: no window on the screen (pictures, tests)
     float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
@@ -1463,6 +1467,13 @@ Options parseOptions(int argc, char** argv)
             o.placeRoom = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--indoor-key") && i + 1 < argc) {
             o.indoorKey = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--furnish") && i + 1 < argc) {
+            std::istringstream ids(argv[++i]);
+            for (std::string id; std::getline(ids, id, ',');)
+                o.furnish.push_back(id);
+        } else if (!std::strcmp(argv[i], "--furniture-bench")) {
+            o.furnitureBench = true;
+            o.frames = 1000000;
         } else if (!std::strcmp(argv[i], "--furniture-shoot") && i + 1 < argc) {
             o.furnitureShoot = argv[++i];
             o.frames = 1000000; // a test run: fixed steps; the shoot itself ends it
@@ -2890,6 +2901,7 @@ int run(int argc, char** argv, bool timeTravel)
             bodyShops->shutdown(sim);
         placesView.reset();
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
+        places->setCatalogue(&furnitureStream.pieces());
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
         if (!travelling)
@@ -4823,6 +4835,8 @@ int run(int argc, char** argv, bool timeTravel)
     }
     std::unique_ptr<sandbox::furniture::FurnitureRoom> furnitureRoom;
     if (opt.placeRoom >= 0 && opt.placeRoom < sandbox::kPlaceCount) {
+        if (!opt.furnish.empty())
+            places->showPieces(opt.placeRoom, opt.furnish);
         const redline::Bounds* best = nullptr;
         for (const redline::Bounds& r : places->places()[size_t(opt.placeRoom)].design.rooms) {
             const auto floor = [](const redline::Bounds& b) { return (b.max.x - b.min.x) * (b.max.z - b.min.z); };
@@ -4831,12 +4845,22 @@ int run(int argc, char** argv, bool timeTravel)
         }
         if (best) {
             flying = true;
-            camera.position = {best->min.x + 0.5f, best->min.y + 1.6f, best->min.z + 0.5f};
-            camera.lookAt({best->max.x, best->min.y + 0.7f, best->max.z});
+            glm::vec3 lo = best->min, hi = best->max;
+            if (!opt.furnish.empty()) // look into the room they were put in
+                places->shownRoom(opt.placeRoom, lo, hi);
+            if (!opt.hasCamera) {
+                camera.position = {lo.x + 0.5f, lo.y + 1.6f, lo.z + 0.5f};
+                camera.lookAt({hi.x, lo.y + 0.7f, hi.z});
+                if (!opt.furnish.empty()) {
+                    camera.position = {hi.x - 0.25f, lo.y + 1.65f, (lo.z + hi.z) * 0.5f};
+                    camera.lookAt({lo.x, lo.y + 0.45f, (lo.z + hi.z) * 0.5f});
+                }
+            }
         }
     }
     std::unique_ptr<sandbox::furniture::FurnitureShoot> furnitureShoot;
     const glm::vec3 furnitureAt = sim.player().feet() + glm::vec3(0.0f, 420.0f, 0.0f);
+    sandbox::furniture::FurnitureBench furnitureBench;
     constexpr long kShootStart = 30; // let the city below settle first
     if (!opt.furnitureShoot.empty()) {
         furnitureShoot = std::make_unique<sandbox::furniture::FurnitureShoot>(
@@ -6081,6 +6105,8 @@ int run(int argc, char** argv, bool timeTravel)
             placeIn.interact = window.wasKeyPressed(redline::Key::E);
             placeIn.interactHeld = window.isKeyDown(redline::Key::E);
             placeIn.browse = int(window.wasKeyPressed(redline::Key::M)) - int(window.wasKeyPressed(redline::Key::N));
+            if (places->decorating() && window.isKeyDown(redline::Key::LeftShift))
+                std::swap(placeIn.browse, placeIn.colour);
             placeIn.rotate = int(window.wasKeyPressed(redline::Key::C)) - int(window.wasKeyPressed(redline::Key::Z));
             placeIn.place = window.wasKeyPressed(redline::Key::Enter);
             placeIn.remove = window.wasKeyPressed(redline::Key::Backspace);
@@ -8471,8 +8497,17 @@ int run(int argc, char** argv, bool timeTravel)
         {
             redline::profile::Scope furnitureScope("draw list: furniture");
             furnitureStream.update(renderer, furnitureRoom && frame < 3);
+            placesView->drawPieces(*places, furnitureStream, viewPos, instances);
+            bool furnished = true;
+            if (opt.furnitureBench && furnitureRoom && frame >= kShootStart) {
+                furnished = furnitureBench.shown(frame - kShootStart, renderer.stats().gpuFrameMs, renderer.stats().triangles);
+                if (furnitureBench.done(frame - kShootStart)) {
+                    furnitureBench.report(*furnitureRoom, furnitureStream);
+                    window.close();
+                }
+            }
             if (furnitureRoom)
-                furnitureRoom->draw(furnitureStream, opt.furnitureOpen, viewPos, instances);
+                furnitureRoom->draw(furnitureStream, opt.furnitureOpen, viewPos, instances, furnished);
         }
         lootView.draw(loot, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
@@ -8534,6 +8569,7 @@ int run(int argc, char** argv, bool timeTravel)
 
 
         renderer.indoorVolumes.clear();
+        placesView->shadePieces(*places, furnitureStream, viewPos, renderer.groundOccluders);
         if (furnitureRoom)
             furnitureRoom->light(furnitureStream, renderer);
         {

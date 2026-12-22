@@ -116,6 +116,15 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
             ok = bool(in >> s.node >> s.press) && s.press > 0.0f;
             if (ok)
                 out.soft.push_back(s);
+        } else if (word == "name") {
+            std::getline(in >> std::ws, out.name);
+            while (!out.name.empty() && (out.name.back() == '\r' || out.name.back() == ' '))
+                out.name.pop_back();
+            ok = !out.name.empty();
+        } else if (word == "price") {
+            ok = bool(in >> out.price) && out.price > 0;
+            if (!ok)
+                out.price = 0;
         } else if (word == "variant") {
             Variant v;
             ok = bool(in >> v.name);
@@ -131,6 +140,48 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
         if (!ok)
             problems.push_back("line " + std::to_string(number) + ": " + line);
     }
+}
+
+void Piece::extent(glm::vec3& lo, glm::vec3& hi) const
+{
+    if (boxes.empty()) {
+        lo = {-0.25f, 0.0f, -0.25f};
+        hi = {0.25f, 0.5f, 0.25f};
+        return;
+    }
+    lo = glm::vec3(1e9f);
+    hi = glm::vec3(-1e9f);
+    for (const SolidBox& b : boxes) {
+        lo = glm::min(lo, b.centre - b.half);
+        hi = glm::max(hi, b.centre + b.half);
+    }
+}
+
+int Piece::variantIndex(const std::string& variant) const
+{
+    for (size_t i = 0; i < variants.size(); ++i)
+        if (variants[i].name == variant)
+            return int(i);
+    return -1;
+}
+
+void fillShopLines(Piece& p)
+{
+    if (p.name.empty()) {
+        p.name = p.id;
+        std::replace(p.name.begin(), p.name.end(), '_', ' ');
+        if (!p.name.empty() && p.name[0] >= 'a' && p.name[0] <= 'z')
+            p.name[0] = char(p.name[0] - 'a' + 'A');
+    }
+    if (p.price > 0)
+        return;
+    // Good, well-made furniture: so much for its kind, and more the bigger it is.
+    glm::vec3 lo, hi;
+    p.extent(lo, hi);
+    const glm::vec3 s = hi - lo;
+    const float area = s.x * s.z + 0.5f * s.x * s.y;
+    const float base = p.group == "seating" ? 750.0f : p.group == "bedroom" ? 520.0f : p.group == "tables-storage" ? 900.0f : 480.0f;
+    p.price = std::max(20, int(base * area / 10.0f + 0.5f) * 10);
 }
 
 std::vector<Piece> scanCatalogue(const std::string& root)
@@ -165,6 +216,7 @@ std::vector<Piece> scanCatalogue(const std::string& root)
                 for (const std::string& bad : problems)
                     redline::log::warn("Furniture " + p.id + ".parts.txt, " + bad);
             }
+            fillShopLines(p);
             out.push_back(std::move(p));
         }
     return out;

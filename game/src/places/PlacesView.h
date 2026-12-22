@@ -4,6 +4,7 @@
 // glass, "for sale" signs, the furniture-mode preview, and the HUD (cash,
 // prompts, a progress bar for hold actions, messages).
 
+#include "furniture/FurnitureStream.h"
 #include "places/PlaceSystem.h"
 
 #include <memory>
@@ -27,6 +28,11 @@ public:
         return id >= 0 && size_t(id) < m_furniture.size() ? m_furniture[size_t(id)].get() : nullptr;
     }
     void draw(const PlaceSystem& places, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    // The homes' pieces from the hand-built catalogue (after stream.update), and the soft shade under them.
+    void drawPieces(const PlaceSystem& places, furniture::FurnitureStream& stream, const glm::vec3& viewPos,
+                    std::vector<redline::MeshInstance>& out) const;
+    void shadePieces(const PlaceSystem& places, const furniture::FurnitureStream& stream, const glm::vec3& viewPos,
+                     std::vector<redline::GroundOccluder>& out) const;
     // Adds the HUD to renderer.overlay (after the other HUDs have filled it).
     void drawHud(const PlaceSystem& places, redline::Renderer& renderer, glm::ivec2 size, bool hidden);
 

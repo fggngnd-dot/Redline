@@ -255,8 +255,48 @@ void PlacesView::draw(const PlaceSystem& places, const glm::vec3& viewPos, std::
         if (placeInfo(d.id).kind == PlaceKind::Home && glm::length(d.saleSign) > 0.0f)
             out.push_back({(p.owned ? m_soldSign : m_saleSign).get(), yawMatrix(d.saleSignYaw), d.saleSign});
     }
-    if (places.decorating())
+    if (places.decorating() && !places.decorPiece())
         furniture(places.decorGhost());
+}
+
+namespace {
+// Calls `use` for every catalogue piece standing in an owned home within `reach`.
+template <class F>
+void eachPiece(const PlaceSystem& places, const furniture::FurnitureStream& stream, const glm::vec3& viewPos, float reach, F use)
+{
+    auto one = [&](const HomePiece& h) {
+        furniture::Placed at;
+        at.piece = stream.find(h.id);
+        if (at.piece < 0 || glm::length(h.position - viewPos) > reach)
+            return;
+        const furniture::Piece& piece = stream.pieces()[size_t(at.piece)];
+        at.variant = piece.variantIndex(h.variant);
+        at.position = h.position;
+        at.yaw = h.yaw;
+        at.open = h.open.size() == piece.moving.size() && !h.open.empty() ? &h.open : nullptr;
+        use(piece, at);
+    };
+    for (const PlaceState& p : places.places())
+        if (p.owned)
+            for (const HomePiece& h : p.pieces)
+                one(h);
+    if (places.decorating() && places.decorPiece())
+        one(*places.decorPiece());
+}
+} // namespace
+
+void PlacesView::drawPieces(const PlaceSystem& places, furniture::FurnitureStream& stream, const glm::vec3& viewPos,
+                            std::vector<redline::MeshInstance>& out) const
+{
+    eachPiece(places, stream, viewPos, 60.0f,
+              [&](const furniture::Piece&, const furniture::Placed& at) { stream.draw(at, viewPos, out); });
+}
+
+void PlacesView::shadePieces(const PlaceSystem& places, const furniture::FurnitureStream& stream, const glm::vec3& viewPos,
+                             std::vector<redline::GroundOccluder>& out) const
+{
+    eachPiece(places, stream, viewPos, 15.0f,
+              [&](const furniture::Piece& piece, const furniture::Placed& at) { furniture::addContactShade(piece, at, out); });
 }
 
 void PlacesView::drawHud(const PlaceSystem& places, redline::Renderer& renderer, glm::ivec2 size, bool hidden)
@@ -292,13 +332,22 @@ void PlacesView::drawHud(const PlaceSystem& places, redline::Renderer& renderer,
     if (places.decorating()) {
         const FurnitureInfo& f = furnitureInfo(places.decorItem());
         const float x = 40.0f * u, y = H * 0.5f - 90.0f * u;
-        m_hud.rect({x - 16.0f * u, y - 46.0f * u}, {470.0f * u, 190.0f * u}, Rgba::black(0.55f));
+        m_hud.rect({x - 16.0f * u, y - 46.0f * u}, {690.0f * u, 190.0f * u}, Rgba::black(0.55f));
         m_hud.text("FURNITURE", {x, y}, 28.0f * u, {0.95f, 0.78f, 0.25f, 1.0f});
-        m_hud.text(f.name, {x, y + 44.0f * u}, 38.0f * u, Rgba::white());
-        char line[96];
-        std::snprintf(line, sizeof line, "%s  -  $%d", furnitureCategoryName(f.category), f.price);
+        const HomePiece* mine = places.decorPiece();
+        const furniture::Piece* piece = mine ? places.cataloguePiece(mine->id) : nullptr;
+        m_hud.text(piece ? piece->name.c_str() : f.name, {x, y + 44.0f * u}, 38.0f * u, Rgba::white());
+        char line[160];
+        if (piece) {
+            std::string colour = mine->variant.empty() ? "as shown" : mine->variant;
+            std::replace(colour.begin(), colour.end(), '_', ' ');
+            std::snprintf(line, sizeof line, "$%d  -  %s (%d of %d)", piece->price, colour.c_str(),
+                          piece->variantIndex(mine->variant) + 2, int(piece->variants.size()) + 1);
+        } else {
+            std::snprintf(line, sizeof line, "%s  -  $%d", furnitureCategoryName(f.category), f.price);
+        }
         m_hud.text(line, {x, y + 82.0f * u}, 28.0f * u, Rgba::white(0.85f));
-        m_hud.text(places.decorGhostValid() ? "N / M browse   Z / C turn   Enter buy   Backspace sell   E done"
+        m_hud.text(places.decorGhostValid() ? "N / M browse   Shift + N / M colour   Z / C turn   Enter buy   Backspace sell   E done"
                                             : "Stand in a room to place it",
                    {x, y + 122.0f * u}, 22.0f * u, Rgba::white(0.75f));
     }

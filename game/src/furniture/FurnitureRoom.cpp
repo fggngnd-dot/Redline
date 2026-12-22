@@ -134,9 +134,11 @@ FurnitureRoom::FurnitureRoom(FurnitureStream& stream, redline::Renderer& rendere
     redline::log::info(line);
 }
 
-void FurnitureRoom::draw(FurnitureStream& stream, float open, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out)
+void FurnitureRoom::draw(FurnitureStream& stream, float open, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out, bool furnished)
 {
     out.push_back({m_room.get(), glm::mat3(1.0f), m_origin});
+    if (!furnished)
+        return;
     m_open.assign(32, std::clamp(open, 0.0f, 1.0f));
     for (Placed& p : m_placed) {
         p.open = &m_open;
@@ -174,6 +176,36 @@ void FurnitureRoom::frame(float angle, float height, float zoom, glm::vec3& posi
     position = m_origin + eye;
     yaw = glm::degrees(std::atan2(to.x, -to.z)); // 0 looks along -Z, 90 along +X
     pitch = glm::degrees(std::atan2(to.y, std::sqrt(to.x * to.x + to.z * to.z)));
+}
+
+bool FurnitureBench::shown(long frame, float gpuMs, size_t triangles)
+{
+    const bool on = (frame / kFrames) % 2 != 0;
+    if (frame % kFrames >= 12) { // the GPU's clock reads a few frames late
+        m_ms[on].push_back(gpuMs);
+        m_triangles[on] = triangles;
+    }
+    return on;
+}
+
+void FurnitureBench::report(const FurnitureRoom& room, const FurnitureStream& stream) const
+{
+    auto at = [](std::vector<float> v, float q) {
+        if (v.empty())
+            return 0.0f;
+        const auto n = std::ptrdiff_t(float(v.size() - 1) * q);
+        std::nth_element(v.begin(), v.begin() + n, v.end());
+        return v[size_t(n)];
+    };
+    const StreamStats s = stream.stats();
+    char line[300];
+    std::snprintf(line, sizeof line,
+                  "Furniture bench: %zu standing (%zu / %zu / %zu by detail level): GPU median %.2f ms with, %.2f ms without = %.2f ms; "
+                  "best tenth %.2f / %.2f; %zuk triangles more; %.1f MB of models, %d layers",
+                  room.count(), s.drawn[0], s.drawn[1], s.drawn[2], double(at(m_ms[1], 0.5f)), double(at(m_ms[0], 0.5f)),
+                  double(at(m_ms[1], 0.5f) - at(m_ms[0], 0.5f)), double(at(m_ms[1], 0.1f)), double(at(m_ms[0], 0.1f)),
+                  (m_triangles[1] - std::min(m_triangles[0], m_triangles[1])) / 1000, double(s.meshBytes) / (1024.0 * 1024.0), s.layersUsed);
+    redline::log::info(line);
 }
 
 FurnitureShoot::FurnitureShoot(const FurnitureStream& stream, const std::string& what, std::string folder)
