@@ -4695,6 +4695,8 @@ int run(int argc, char** argv, bool timeTravel)
             site = sandbox::underground::bunker(w);
         } else if (opt.ugAt == "speakeasy") {
             site = sandbox::underground::citySite(w, sandbox::underground::SiteKind::Speakeasy);
+        } else if (opt.ugAt == "battery") {
+            site = sandbox::underground::citySite(w, sandbox::underground::SiteKind::Battery);
         } else if (opt.ugAt == "freight") {
             // The freight tunnels' junction with the manhole and ladder up to the sidewalk.
             if (const sandbox::underground::Site* any = sandbox::underground::citySite(w, sandbox::underground::SiteKind::FreightTunnel)) {

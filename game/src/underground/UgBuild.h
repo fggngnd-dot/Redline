@@ -11,6 +11,7 @@
 #include <glm/vec3.hpp>
 #include <redline/Mesh.h>
 #include <redline/MeshBuilder.h>
+#include <redline/Neon.h>
 #include <string>
 #include <vector>
 
@@ -65,6 +66,9 @@ void buildSpeakeasy(MeshBuilder& mb, const World& w, const Site& s, bool far);
 // The freight tunnels under The Ring (UndergroundFreight.cpp): one site per junction.
 std::vector<Site> makeFreightTunnels(const World& w);
 void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far);
+// The abandoned missile magazine under the lakefront park (UndergroundBattery.cpp).
+std::vector<Site> makeBatterySites(const World& w);
+void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far);
 // The kit's other parts for the city's cellars.
 inline const glm::vec3 kBrick{0.62f, 0.50f, 0.44f};
 inline const glm::vec3 kBrass{0.46f, 0.35f, 0.17f};
@@ -83,5 +87,10 @@ void shelves(MeshBuilder& mb, glm::vec3 lo, glm::vec3 hi, int levels, uint64_t s
 void bunk(MeshBuilder& mb, glm::vec3 lo, float length, float depth, int tiers, uint64_t seed);
 
 void tubeFitting(MeshBuilder& mb, const Lamp& l);
+
+// Painted letters by hand (UndergroundFreight.cpp): single strokes laid on a wall facing `normal`,
+// `centre` their foot, wobbling, thick and thin, a few drips.
+void paint(MeshBuilder& mb, glm::vec3 centre, glm::vec3 normal, const std::string& text, float height, const glm::vec3& colour,
+           redline::neon::Lettering style = redline::neon::Lettering::Block);
 
 } // namespace sandbox::underground::build

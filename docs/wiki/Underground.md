@@ -65,6 +65,22 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
   Rush-Hour Street. While the lid is off, traffic steers round the hole. Our own take on the old
   Chicago freight tunnels; the names and layout are Shy Town's. They don't reach Kelly's Tap
   (Pilsner is about 750 m away).
+- **The Kestrel Point battery** (the lakefront park south of the harbour, there from 1958 on): an
+  abandoned Cold War air-defence missile magazine, given up in 1974. On top, inside what's left of
+  a barbed-wire fence (leaning posts, cut strands, a KEEP OUT sign by the gap): a cracked, mossy
+  concrete apron with two pairs of flush steel elevator doors, one leaf seized half open over its
+  shaft, and a squat concrete headhouse, its steel door left open, with the army's stencil and
+  later graffiti. A switchback stair goes 7 m down, past the explorers' battery lanterns, to a
+  passage and a blast door rusted half open. The magazine is 16 by 28 m and 5 m high: dark and wet,
+  steel beams overhead, rails in the floor between the two elevator platforms and the storage line,
+  empty missile cradles (one knocked onto its side), a rusted tug, standing water, rust and lime
+  run down the walls, a fallen conduit. The day falls down the open shaft in a pale column. The
+  only other light is the explorers' own: an LED work lamp on a tripod aimed down the hall, and
+  their camp by the door (a mattress, a sleeping bag, a crate, cans, candle wax). Off the hall: the
+  ready room (stripped bunk frames, lockers standing and fallen, a table, the duty board) and the
+  pump room (two sump pumps that lost to the lake, the standby diesel, a sump pit with an
+  ammunition can someone missed). Our own site and name: no real battery's layout, markings or
+  emblems.
 
 ## Using them
 
@@ -119,6 +135,12 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
   the sea plane gets a hole over them and nobody swims there. Chunk collision keeps flat floors
   and stair treads inside these rooms (other flat plain triangles below street level are taken
   for road paint and left out).
+- The battery (`UndergroundBattery.cpp`) looks along the lakefront park blocks (`BlockKind::Shore`)
+  for a level spot clear of the beach (30 m) and Shore Parkway, nearest a mark south of the
+  harbour. It is a city site, so its rooms get the sea plane's hole. Its light comes from
+  `LightKind::Daylight` (spots straight down an open shaft, scaled by the day) and its explorers'
+  lamps (`LightKind::Bulb`: the shaded one is the work lamp's beam). Its apron sits 12 cm above
+  the park: a flat plain face lower than 10 cm is taken for road paint by the chunk collision.
 - Grass, trees, bushes and rocks keep off the cuts (`keepClear`); trees also keep 8 m back from the
   bunker's headhouse and hatch, a cleared yard. The fell-through rescue allows for a site's depth.
 - The props are a Blender kit, `tools/blender/make_underground_kit.py` (output committed in
@@ -147,6 +169,9 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
 - the freight tunnels: eight junctions placed, below the lake's level with the sea plane cut over
   them, a manhole and ladder up to the street; walking a bore from one junction to the next, and
   a bulkhead door stopping him until it's opened onto the dry-goods store's subbasement;
+- the battery: placed in a lakefront park block, below the lake's level with the sea plane cut,
+  daylight down the shaft; walking in at the headhouse, down both flights, along the passage into
+  the magazine and through to the ready room, dry;
 - shut doors and the blast door stopping him;
 - shelter and hiding;
 - the generator;
@@ -154,7 +179,7 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
 
 Sandbox flags:
 
-- `--ug-at cellar|bunker|speakeasy|freight`: start in front of the nearest cellar, the bunker, beside Kelly's Tap's sidewalk doors, or on the freight tunnels' manhole.
+- `--ug-at cellar|bunker|speakeasy|freight|battery`: start in front of the nearest cellar, the bunker, beside Kelly's Tap's sidewalk doors, on the freight tunnels' manhole, or on the battery's apron.
 - `--ug-open`: every door open.
 - `--ug-lit`: lantern lit and generator running.
 

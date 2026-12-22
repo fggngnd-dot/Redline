@@ -247,10 +247,12 @@ void bulkheadWall(MeshBuilder& mb, const Frame& f, float s)
         cylinderAlong(mb, f.at(s - 0.35f, u, 0.33f), f.at(s - 0.55f, u, 0.33f), 0.06f, kSteel * 0.7f, Material::Plain, 8);
 }
 
+} // namespace
+
 // Painted letters: single strokes (Hershey's), each segment a thin flat quad laid on a wall facing
 // `normal`, centred on `centre` (its foot), reading left to right to someone facing the wall.
 void paint(MeshBuilder& mb, glm::vec3 centre, glm::vec3 normal, const std::string& text, float height, const glm::vec3& colour,
-           redline::neon::Lettering style = redline::neon::Lettering::Block)
+           redline::neon::Lettering style)
 {
     float width = 0.0f;
     const auto lines = redline::neon::strokeText(text, style, height, &width);
@@ -297,6 +299,8 @@ void paint(MeshBuilder& mb, glm::vec3 centre, glm::vec3 normal, const std::strin
         }
     }
 }
+
+namespace {
 
 float paintWidth(const std::string& text, float height)
 {

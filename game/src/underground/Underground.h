@@ -59,6 +59,7 @@ enum class SiteKind : uint8_t {
     Bunker,
     Speakeasy, // a tavern's cellars, with the Prohibition bar hidden behind them
     FreightTunnel, // a junction of the old freight tunnels under The Ring, and its share of the bores
+    Battery,       // the abandoned missile magazine under the lakefront park
 };
 
 // A box in the site's own frame.
@@ -77,6 +78,7 @@ enum class LightKind : uint8_t {
     Emergency, // a battery lamp: dim red, always on
     Bulb,      // a bare bulb on the mains: warm, always on
     Sconce,    // a shaded wall light (the speakeasy's): amber, always on
+    Daylight,  // the day falling down an open shaft: a cone straight down, as bright as the sky
 };
 
 struct Room {

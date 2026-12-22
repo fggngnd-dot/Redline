@@ -607,6 +607,8 @@ void buildSitesForBlock(MeshBuilder& mb, const World& w, int bx, int bz, bool fa
             buildSpeakeasy(mb, w, s, far);
         else if (s.kind == SiteKind::FreightTunnel)
             buildFreightTunnel(mb, w, s, far);
+        else if (s.kind == SiteKind::Battery)
+            buildBattery(mb, w, s, far);
         else
             buildBunker(mb, w, s, far);
         mb.texture = tex;
@@ -1067,6 +1069,8 @@ MeshData glowMesh(const Site& s, LightKind kind)
                 cylinderAlong(mb, l.at - h * 0.97f + across * off, l.at + h * 0.97f + across * off, 0.019f, {2.2f, 2.35f, 2.5f},
                               Material::Emissive, 10);
         } else if (kind == LightKind::Bulb) {
+            if (s.kind == SiteKind::Battery)
+                continue; // the explorers' lamps glow in their own meshes
             // A clear pear bulb, its filament glowing through.
             mb.ellipsoid(l.at - glm::vec3(0, 0.035f, 0), {0.03f, 0.045f, 0.03f}, {2.6f, 2.0f, 1.3f}, Material::Emissive, 10, 7);
         } else if (kind == LightKind::Sconce) {

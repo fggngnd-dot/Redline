@@ -33,3 +33,5 @@ freight-car-spur | A vaulted junction where the car spur's curves leave the main
 freight-train | A freight train waiting under Thirty-Fifth-ish Street: the electric locomotive, a coal car, a crate car and a car of sacks | --time 0 --player-at 629 -539.5 90 --camera 630.0 -10.6 -539.9 88 -4
 freight-manhole | The freight tunnels' way in: a round cast-iron manhole lid in Pershing-It Road | --time 0 --ug-at freight --player-at 727 -612 225 --camera 722.3 1.9 -615.5 90 -50
 freight-subbasement | Through the bulkhead: the dry-goods store's subbasement, racks of cloth on the bolt, hat boxes and trunks | --time 0 --ug-open --player-at 631 -684 180 --camera 632.5 -10.4 -686.2 160 -8
+battery-magazine | The abandoned missile magazine under the lakefront park: empty cradles on their rails, the explorers' work lamp, the day falling down a jammed elevator shaft | --ug-at battery --hour 15 --camera 1124 -5.2 -2389 8 -10
+battery-apron | The Kestrel Point battery from above: the cracked apron, one elevator leaf seized open, the headhouse and what's left of the fence | --ug-at battery --hour 17 --camera 1142 11 -2374 330 -32

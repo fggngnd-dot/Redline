@@ -512,6 +512,9 @@ bool UndergroundSystem::underRoof(const glm::vec3& p) const
         const int r = s.roomAt(p, 0.05f);
         if (r < 0)
             continue;
+        // The battery's headhouse has a roof over it and its stair; only the jammed elevator's shaft is open.
+        if (s.kind == SiteKind::Battery)
+            return s.rooms[size_t(r)].name != "the elevator shaft";
         // A room whose top reaches the ground is a well under a door or hatch: the sky shows.
         const redline::Bounds b = s.worldBox(s.rooms[size_t(r)].box);
         return b.max.y < s.origin.y - 0.1f;
@@ -582,6 +585,21 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                 light = glm::vec3(1.0f, 0.93f, 0.82f) * 0.42f; // tungsten, but not gold: the whitewash should read white
                 if (s.rooms[r].name == "the shaft" && outerOpen)
                     light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.25f;
+            } else if (s.kind == SiteKind::Battery) {
+                // Abandoned: no power for fifty years. The day down the stair and the jammed
+                // elevator shaft, the explorers' battery lanterns; black between.
+                const std::string& n = s.rooms[r].name;
+                light = glm::vec3(0.02f, 0.021f, 0.022f);
+                if (n == "the headhouse")
+                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * (outerOpen ? 0.3f : 0.03f);
+                else if (n == "the crew stair")
+                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * (outerOpen ? 0.06f : 0.0f);
+                else if (n == "the elevator shaft")
+                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.35f;
+                else if (n == "the magazine")
+                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.04f + glm::vec3(1.0f, 0.86f, 0.66f) * 0.03f;
+                else if (n == "the ready room")
+                    light += glm::vec3(1.0f, 0.70f, 0.42f) * 0.06f;
             } else if (cellar) {
                 // Daylight down the steps while the doors are open; the lantern's glow when lit.
                 const float day = outerOpen ? daylight * (r == 0 ? 0.45f : 0.1f) : 0.0f;
@@ -631,10 +649,32 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
             }
             case LightKind::Emergency: L.color = glm::vec3(1.0f, 0.08f, 0.05f) * 0.55f; break;
             case LightKind::Bulb:
+                if (s.kind == SiteKind::Battery) {
+                    // The explorers' lights: the LED work lamp (cold, aimed down the hall), their
+                    // battery lanterns (warm, weak).
+                    if (lamp.shaded) {
+                        L.direction = glm::normalize(s.dirToWorld({0.0f, -0.25f, -0.97f}));
+                        L.cosOuter = 0.72f;
+                        L.cosInner = 0.93f;
+                        L.color = glm::vec3(0.92f, 0.96f, 1.0f) * 90.0f;
+                    } else {
+                        L.color = glm::vec3(1.0f, 0.86f, 0.62f) * 9.0f;
+                    }
+                    break;
+                }
                 // The freight tunnels' mains bulbs on whitewash: warm, but a cooler warm than a cellar's.
                 L.color = (s.kind == SiteKind::FreightTunnel ? glm::vec3(1.0f, 0.85f, 0.66f) : glm::vec3(1.0f, 0.74f, 0.44f)) * 8.0f;
                 break;
             case LightKind::Sconce: L.color = glm::vec3(1.0f, 0.60f, 0.30f) * 5.0f; break;
+            case LightKind::Daylight:
+                // The sky through an open shaft: straight down, cool, only as bright as the day.
+                if (daylight < 0.02f)
+                    continue;
+                L.direction = {0.0f, -1.0f, 0.0f};
+                L.cosOuter = 0.78f;
+                L.cosInner = 0.93f;
+                L.color = glm::vec3(0.85f, 0.9f, 1.0f) * 110.0f * daylight;
+                break;
             default: continue;
             }
             lights.push_back(L);

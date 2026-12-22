@@ -456,6 +456,61 @@ int main()
         }
     }
 
+    // --- The Kestrel Point battery: the abandoned missile magazine under the lakefront park ---
+    std::printf("The battery:\n");
+    {
+        const Site* bat = citySite(w, SiteKind::Battery);
+        check(bat != nullptr, "the old battery is placed in the lakefront park", bat ? 1 : 0);
+        if (bat) {
+            const float F = bat->floor;
+            const glm::vec3 hall = bat->toWorld({0.0f, F, -18.0f});
+            check(w.blockKind(w.blockX(bat->origin.x), w.blockZ(bat->origin.z)) == BlockKind::Shore, "in a lakefront park block", 1);
+            check(hall.y < kWaterLevel - 3.0f, "the magazine lies below the lake's level (m)", hall.y);
+            check(w.dugBelowSea({hall.x, hall.z}), "the sea plane is cut over it", w.dugBelowSea({hall.x, hall.z}) ? 1 : 0);
+            check(siteAround(w, hall + glm::vec3(0, 1, 0)) == bat, "the magazine is found as underground", 1);
+            int day = 0;
+            for (const Lamp& l : bat->lamps)
+                day += l.kind == LightKind::Daylight ? 1 : 0;
+            check(day > 0, "the day falls down the jammed elevator", day);
+
+            Simulation sim(world);
+            UndergroundSystem ug(w);
+            const glm::vec3 apron = bat->toWorld({0.0f, 0.0f, -3.0f});
+            sim.dropPlayerAt(apron.x, apron.z, 0.0f);
+            run(sim, ug, 0.5f);
+            auto where = [&](const char* at) {
+                if (std::getenv("UG_BATTERY_TRACE")) {
+                    const glm::vec3 p = bat->toLocal(sim.player().feet());
+                    std::printf("    (%s: local %.2f %.2f %.2f, room %d)\n", at, double(p.x), double(p.y), double(p.z), ug.playerRoom());
+                }
+            };
+            where("apron");
+            walkTo(sim, ug, bat->toWorld({0.0f, 0.0f, 0.7f}), 5.0f);
+            walkTo(sim, ug, bat->toWorld({0.9f, 0.0f, 1.0f}), 3.0f);
+            where("door");
+            const float landing = walkTo(sim, ug, bat->toWorld({0.9f, -3.5f, 6.8f}), 9.0f);
+            where("landing");
+            check(landing < 0.6f, "in at the open door and down to the half landing (m short)", landing);
+            walkTo(sim, ug, bat->toWorld({-0.9f, -3.5f, 6.9f}), 4.0f);
+            where("landing west");
+            const float foot = walkTo(sim, ug, bat->toWorld({-0.9f, F, 0.9f}), 9.0f);
+            where("foot");
+            check(foot < 0.6f, "down the lower flight to the foot (m short)", foot);
+            walkTo(sim, ug, bat->toWorld({-0.95f, F, -2.0f}), 5.0f);
+            where("passage");
+            const float in = walkTo(sim, ug, bat->toWorld({-0.95f, F, -9.5f}), 8.0f);
+            where("magazine");
+            check(in < 0.6f, "along the passage, past the blast door, into the magazine (m short)", in);
+            check(ug.playerSite() == bat && bat->rooms[size_t(std::max(ug.playerRoom(), 0))].name == "the magazine", "in the magazine",
+                  ug.playerRoom());
+            check(!sim.player().swimming(), "below the lake and dry", sim.player().swimming() ? 1 : 0);
+            const float crew = walkTo(sim, ug, bat->toWorld({-6.5f, F, -9.0f}), 6.0f);
+            const float crew2 = walkTo(sim, ug, bat->toWorld({-10.5f, F, -9.0f}), 6.0f);
+            check(crew < 0.8f && crew2 < 0.6f, "through the door into the ready room (m short)", crew2);
+            ug.shutdown(sim);
+        }
+    }
+
     // --- Saving ---
     std::printf("Saving:\n");
     {

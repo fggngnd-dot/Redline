@@ -1789,8 +1789,8 @@ void shoreBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
     for (int i = 0; i < trees; ++i) {
         const glm::vec2 p{rng.range(b.x0 + 3.0f, b.x1 - 3.0f), rng.range(b.z0 + 3.0f, b.z1 - 3.0f)};
         const float h = groundAt(w, p);
-        if (h < 1.2f || w.island().shoreDistance(p) < 25.0f || w.roads().onCorridor(p, 6.0f))
-            continue; // keep the beach and Shore Parkway open
+        if (h < 1.2f || w.island().shoreDistance(p) < 25.0f || w.roads().onCorridor(p, 6.0f) || underground::keepClear(w, p, 3.0f))
+            continue; // keep the beach, Shore Parkway and the old battery's apron open
         Random tr(hashOf(b.seed, 50, i));
         tree(mb, {p.x, h - 0.1f, p.y}, tr, far);
     }
@@ -1936,7 +1936,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                 continue;
             }
             cellGround(mb, world, bx, bz, far);
-            if (plan.kind == BlockKind::Rural || plan.kind == BlockKind::Urban)
+            if (plan.kind == BlockKind::Rural || plan.kind == BlockKind::Urban || plan.kind == BlockKind::Shore)
                 siteBlocks.push_back({bx, bz}); // built after the ground is carved, so their mounds keep
             powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
             world.coast().buildForBlock(mb, world, bx, bz, far);

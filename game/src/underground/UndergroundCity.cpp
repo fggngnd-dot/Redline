@@ -779,6 +779,8 @@ std::vector<Site> makeCitySites(const World& w)
         out.push_back(makeKellys(w, lot, plan));
     for (Site& t : makeFreightTunnels(w))
         out.push_back(std::move(t));
+    for (Site& t : makeBatterySites(w))
+        out.push_back(std::move(t));
     return out;
 }
 
