@@ -119,7 +119,7 @@ def locks(c, M):
 def apply(c, M):
     if c.lod != 0 or c.S.get("details") is False: return
     B = M["body"]
-    fuel(c, B); markers(c, B); drip_rails(c, B); locks(c, M); c.points = points(c, M)
+    fuel(c, B); markers(c, B); drip_rails(c, B); locks(c, M); bay(c, M); c.points = points(c, M)
 
 
 TOWS = {"stockyard-bull", "snowbird", "orifice-courier", "kessick-wayfarer", "kessick-voyager"}   # a receiver hitch at the back
@@ -159,3 +159,119 @@ def points(c, M):
         out.append(dict(name="winch", at=[0.0, float(y), float(z + .03)]))
     out += getattr(c, "extra_points", [])   # points a spec adds itself (a wrecker's boom hook)
     return out
+
+
+# --- the engine bay: what you see with the hood up ---
+
+def bay(c, M):
+    """Fills the engine bay the way a real one is filled: battery on its tray with a hold-down, coolant and washer
+    bottles, brake booster and master cylinder on the firewall, a fuse box, radiator and heater hoses, the wiring
+    loom along the firewall, shock-tower caps, the hood latch and its striker, and an air box and intake duct on the
+    fuel-injected cars. Electric cars get a frunk tub instead. Every piece is placed only where it clears the engine,
+    the radiator, the front wheels at full lock and bump, the body sides and the shut hood."""
+    S = c.S; e = S.get("engine"); H = S.get("hood")
+    if not H or "hood" not in M or e is None or e.get("rear"): return
+    B = M["body"]; yr = S["year"]; zf, R = S["zf"], S["R"]; xw = S["trf"] / 2 - S["tw"] / 2 - .10
+    zh0, zh1 = float(c.z(H["d"][0])), float(c.z(H["d"][1])); zfw = zh1 + .03
+    rad = S.get("radiator"); zr = float(c.z(rad[3])) - .05 if rad else zh0 - .10
+    roof = lambda z: float(min(c.yc(z), c.ys(z))) - .05
+    if "engine" in M:
+        E = M["engine"].arrays()[0]; E0, E1 = E.min(0) - .025, E.max(0) + .025
+    else: E0 = E1 = None
+    W = lambda z: float(c.W(z)) - .07
+    def fits(o, h):
+        o, h = np.asarray(o, float), np.asarray(h, float)
+        if o[2] + h[2] > zr or o[2] - h[2] < zfw: return False
+        if o[1] + h[1] > min(roof(o[2] + h[2]), roof(o[2] - h[2])) or o[1] - h[1] < S["clr"] + .12: return False
+        if abs(o[0]) + h[0] > min(W(o[2] + h[2]), W(o[2] - h[2])): return False
+        if abs(o[2] - zf) < R + .16 + h[2] and abs(o[0]) + h[0] > xw and o[1] - h[1] < 2 * R + .20: return False
+        if E0 is not None and np.all(o + h > E0) and np.all(o - h < E1): return False
+        return True
+    def spot(h, xs, zs, top=True):
+        """The first place on the grid that fits, sat as high as the hood allows."""
+        for z in zs:
+            for x in xs:
+                y = min(roof(z + h[2]), roof(z - h[2])) - h[1] - .015
+                for yy in ((y, y - .06, y - .12) if top else (y,)):
+                    if fits((x, yy, z), h): return np.array([x, yy, z])
+        return None
+    zs_f = np.linspace(zr - .14, zfw + .25, 9); zs_r = zs_f[::-1]
+    HDPE = tone((.86, .84, .76)); PLS = tone((.05, .05, .055))
+    if e["kind"] == "ev":   # a frunk: a moulded tub between the wheel arches, a 12 V battery and the coolant bottles
+        xi = min(xw - .02, W((zh0 + zh1) / 2) - .02); z0, z1 = zfw + .06, zr - .02; y1 = roof((z0 + z1) / 2) - .03; y0 = max(y1 - .28, S["clr"] + .18)
+        if z1 - z0 > .25 and xi > .25 and y1 - y0 > .12:
+            ym, zm, hz_ = (y0 + y1) / 2, (z0 + z1) / 2, (z1 - z0) / 2
+            box(B, (0, y0, zm), (xi, .006, hz_), PLS, None, .01)
+            for s in (-1, 1): box(B, (s * xi, ym, zm), (.006, (y1 - y0) / 2, hz_), PLS, None, .004)
+            for s in (-1, 1): box(B, (0, ym, zm + s * hz_), (xi, (y1 - y0) / 2, .006), PLS, None, .004)
+            for k in np.linspace(-xi + .06, xi - .06, 7): box(B, (k, y0 + .008, zm), (.006, .004, hz_ - .03), tone((.08, .08, .085)), None, .002)   # ribs in the floor
+            box(B, (0, y1 + .004, zm), (xi + .02, .006, hz_ + .02), RUB, None, .004)   # the seal round its lip
+        return
+    # the battery: tray, case, red and black posts, the hold-down bar
+    h = np.array([.09, .085, .13]); o = spot(h, [xw - .02 - .09 * k for k in range(6)], zs_f)
+    if o is not None:
+        box(B, o - (0, h[1] + .006, 0), (h[0] + .015, .006, h[2] + .015), PLS, None, .003)
+        box(B, o, h, tone((.06, .06, .07) if yr >= 1970 else (.10, .09, .08)), None, .008); box(B, o + (0, h[1] - .004, 0), (h[0] - .004, .006, h[2] - .004), tone((.12, .12, .13)), None, .004)
+        for dz, col in ((h[2] * .62, (.75, .08, .05)), (-h[2] * .62, (.04, .04, .04))):
+            q = o + (h[0] * .45, h[1] + .002, dz); cyl(B, q, q + (0, .022, 0), .010, metal((.62, .60, .55), .4), 14); box(B, q + (0, .024, 0), (.018, .007, .022), tone(col), None, .004)
+        box(B, o + (0, h[1] + .006, 0), (h[0] + .01, .005, .012), STEEL, None, .002)
+        for s in (-1, 1): cyl(B, o + (s * (h[0] + .010), h[1] + .006, 0), o + (s * (h[0] + .010), -h[1] - .01, 0), .003, STEEL, 6)
+        tube(B, catmull([o + (h[0] * .45, h[1] + .03, h[2] * .62), o + (h[0] * .2, h[1] + .07, h[2] * .9), o + (-.05, h[1] + .05, h[2] + .10)], 5), .008, tone((.6, .05, .04)), 8)
+    # coolant overflow and washer bottles on the other side
+    for h, cap, nm in ((np.array([.055, .085, .065]), (.95, .75, .05), "coolant"), (np.array([.07, .10, .075]), (.10, .30, .85), "washer")):
+        o = spot(h, [-(xw - .02 - .07 * k) for k in range(6)], zs_f)
+        if o is None: continue
+        box(B, o, h, HDPE, None, .02); box(B, o + (h[0] + .001, -h[1] * .1, 0), (.0015, h[1] * .55, .003), tone((.2, .2, .2)), None, 0)   # the level marks
+        if nm == "washer": box(B, o - (0, h[1] * .25, 0), h * (.98, .7, .98), tone((.35, .55, .85)), None, .02)
+        q = o + (0, h[1], h[2] * .4); cyl(B, q, q + (0, .02, 0), .020, tone(cap), 18, bevel=.003)
+        if nm == "coolant" and rad: tube(B, catmull([q + (0, .01, .02), q + (np.sign(-o[0]) * .05, .03, .10), (np.sign(o[0]) * rad[0] * .7, rad[2] - .02, zr + .02)], 5), .004, tone((.25, .25, .25)), 6)
+    # brake booster and master cylinder on the firewall, driver's side
+    if yr >= 1955:
+        xd = float(S["cab"]["hip"][0] if False else .38) * np.sign(1)
+        rb = .11 if yr >= 1965 else .085; ob = np.array([xd, 0, zfw + .05]); ob[1] = roof(ob[2]) - rb - .03
+        if fits(ob + (0, 0, .02), (rb, rb, .05)):
+            lathe(B, [(0, 0), (rb * .7, .004), (rb, .03), (rb, .07), (rb * .7, .095), (0, .10)], ob - (0, 0, .0), Zf, tone((.10, .10, .11)), 32)
+            m0 = ob + (0, 0, .10); m1 = m0 + (0, 0, .15)
+            if fits((m0 + m1) / 2, (.03, .06, .08)):
+                cyl(B, m0, m1, .026, metal((.55, .55, .56), .45), 16); box(B, (m0 + m1) / 2 + (0, .055, 0), (.035, .03, .055), HDPE, None, .008); cyl(B, (m0 + m1) / 2 + (0, .085, 0), (m0 + m1) / 2 + (0, .10, 0), .018, tone((.85, .75, .1)), 14)
+                for s in (-1, 1): tube(B, catmull([m1 - (0, .01, .02) + (s * .01, 0, 0), m1 + (s * .08, -.04, -.04), m1 + (s * .14, -.12, -.10)], 5), .003, metal((.6, .55, .45), .3), 6)
+    # the fuse and relay box
+    if yr >= 1975:
+        h = np.array([.07, .045, .10]); o = spot(h, [-(xw - .02 - .07 * k) for k in range(6)], zs_r)
+        if o is not None: box(B, o, h, PLS, None, .01); box(B, o + (0, h[1], 0), (h[0] - .005, .006, h[2] - .005), tone((.09, .09, .095)), None, .004); [box(B, o + (0, h[1] + .006, d), (h[0] - .015, .002, .002), PLS, None, 0) for d in (-.05, 0, .05)]
+    # the wiring loom along the firewall, clipped every so often
+    yl = roof(zfw) - .12; xl = min(W(zfw), .62)
+    if E0 is None or yl > E1[1] or zfw + .02 < E0[2]:
+        P = np.array([(x, yl + .015 * np.sin(x * 9), zfw + .012) for x in np.linspace(-xl, xl, 20)]); tube(B, P, .010, tone((.03, .03, .03)), 8)
+        for x in np.linspace(-xl + .1, xl - .1, 5): box(B, (x, yl, zfw + .012), (.006, .016, .014), PLS, None, .002)
+    if E0 is not None:
+        ez1, ez0 = E1[2] - .025, E0[2] + .025; ey1 = E1[1] - .025; ey0 = E0[1] + .025
+        if rad:   # upper and lower radiator hoses, with their clamps
+            for p0, p1, r_ in (((-rad[0] * .55, rad[2] - .05, zr + .02), (-.06, ey1 - .08, ez1 - .02), .021), ((rad[0] * .55, rad[1] + .07, zr + .02), (.07, ey0 + .14, ez1 - .03), .023)):
+                p0, p1 = np.array(p0), np.array(p1)
+                if p0[2] - p1[2] > .04:
+                    P = catmull([p0, p0 + (0, 0, -.06), (p0 + p1) / 2 + (0, -.03, 0), p1 + (0, 0, .05), p1], 6); tube(B, P, r_, tone((.03, .03, .03)), 12)
+                    for q, q2 in ((P[1], P[0]), (P[-2], P[-1])): torus(B, q, q2 - q, r_ + .002, .003, STEEL, 20, 6)
+        for dx in (.10, .17):   # heater hoses from the back of the engine through the firewall
+            p0 = np.array([dx, ey1 - .12, ez0 + .02]); p1 = np.array([dx + .10, roof(zfw) - .18, zfw + .01])
+            if p0[2] - p1[2] > .03: tube(B, catmull([p0, p0 + (0, .04, -.04), p1 + (0, 0, .05), p1], 6), .011, tone((.03, .03, .03)), 10)
+        if yr >= 1982:   # the air box and its duct to the throttle body
+            h = np.array([.10, .07, .12]); o = spot(h, [-(xw - .02 - .07 * k) for k in range(7)], zs_f)
+            if o is not None:
+                box(B, o, h, PLS, None, .025); box(B, o + (0, h[1] * .1, 0), (h[0] + .004, .006, h[2] + .004), tone((.08, .08, .085)), None, .003)
+                for d in (-1, 1): box(B, o + (d * (h[0] + .006), h[1] * .1, 0), (.004, .012, .012), STEEL, None, .002)
+                tube(B, catmull([o + (h[0] * np.sign(-o[0]), 0, 0), o + (h[0] * np.sign(-o[0]) + np.sign(-o[0]) * .08, .02, -.02), (0, ey1 - .04, ez1 - .06)], 6), .040, PLS, 16)
+    # shock-tower caps on cars with coil fronts, where the tower top clears the tyre
+    if yr >= 1960 and S.get("susp", "coil") != "leaf":
+        xt = S["trf"] / 2 - S["tw"] / 2 - .02; yt = min(roof(zf), 2 * R + .30)
+        if yt > 2 * R + .19 and xt < W(zf) - .04:
+            for s in (-1, 1):
+                q = np.array([s * xt, yt, zf]); lathe(B, [(0, .012), (.05, .010), (.075, .0), (.085, -.03)], q, Yu, PNT, 28)
+                for a in (0, 120, 240): b_ = q + (.05 * np.cos(np.radians(a)), .014, .05 * np.sin(np.radians(a))); cyl(B, b_ - (0, .006, 0), b_ + (0, .006, 0), .008, STEEL, 6)
+                cyl(B, q + (0, .01, 0), q + (0, .03, 0), .010, STEEL, 8)
+    # the hood latch on the core support and the striker on the hood
+    if rad and H.get("hang", "rear") == "rear":
+        q = np.array([0, rad[2] + .01, zr + .03])
+        if q[1] < roof(q[2]) - .03:
+            box(B, q, (.04, .025, .02), STEEL, None, .004); box(B, q + (0, .02, -.005), (.012, .012, .025), tone((.85, .75, .1)), None, .003)
+            torus(M["hood"], q + (0, .055, 0), Zf, .016, .004, STEEL, 16, 6)

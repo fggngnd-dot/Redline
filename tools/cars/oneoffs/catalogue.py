@@ -67,6 +67,28 @@ def fl(v): s = ("%.4f" % float(v)).rstrip("0"); return (s + "0f") if s.endswith(
 def v3(v): return "{" + ", ".join(fl(x) for x in v) + "}"
 
 
+
+# Production cars of the second 24 also run in traffic (the cars thread slots them by district and era): after the
+# Collection's own colour, the colours each was really sold in, by its decade. Unique cars keep their one colour.
+TRAFFIC = {"garland-wrecker", "garland-ambulance", "garland-stepvan", "calloway-formal", "calloway-yacht", "calloway-limo",
+           "halden-lakeshore-58", "halden-brawler-87", "halden-brawler-09", "kessick-woodie", "kessick-wayfarer", "kessick-voyager",
+           "holloway-spectre", "sorano-komachi", "sorano-tenbin", "sorano-kaze", "voltaic-spark", "voltaic-current", "voltaic-arc",
+           "packwood-carlisle", "packwood-clermont", "packwood-ashgrove"}
+ERA = {1930: ["0d0d0e", "1d2a3a", "3b2a22", "2f3a2c", "5a1e1e", "6e6a5e", "23262b", "4a4136"],
+       1950: ["0e0f10", "f2efe4", "7fb5b0", "e8c9a0", "9a2d2a", "3f6c8f", "c9d6c3", "6b7a5a"],
+       1960: ["101012", "eae6da", "1f4e79", "8c1c1c", "d8b25a", "4f6f52", "a9b4b8", "6f2d3d"],
+       1970: ["111113", "eeeae0", "b5651d", "6b7d2a", "c79c2b", "2d4a6e", "7a2a20", "9c8f78"],
+       1980: ["0f0f11", "f4f4f2", "8e1b1f", "26324a", "b9bcc0", "4b4f54", "6c2a2a", "d7cfb8"],
+       1990: ["0e0e10", "f3f3f1", "1b3a5c", "2f4f3a", "7d1820", "a7abaf", "5a5f66", "c8b48a"],
+       2000: ["0c0c0d", "f5f5f3", "9fa4a8", "3c4148", "1d2f4a", "6e1416", "d9d6cc", "2b2b2e"],
+       2020: ["0b0b0c", "f6f6f4", "b8bcc0", "4a5058", "2a3e56", "8a1a1e", "56606b", "ced3d6"]}
+
+
+def traffic_paints(i, year):
+    if i not in TRAFFIC: return []
+    k = max(d for d in ERA if d <= max(year, 1930)); return [[int(h[j:j + 2], 16) / 255 for j in (0, 2, 4)] for h in ERA[k]]
+
+
 def entry(i, S, paint, metal, J):
     c = Car(S, 2); g = S["gh"]; b = S["body"]; L = S["L"]; z = c.z; y = lambda fn, d: float(fn(z(d))); m = D[i]; open_ = bool(g.get("open")); W = S["W"]
     f0, f1 = g["front"]; r0, r1 = g["rear"]
@@ -84,7 +106,7 @@ def entry(i, S, paint, metal, J):
         d.clearance = {fl(S["clr"])}; d.bumperFront = {fl(y(c.yb, .10))}; d.bumperRear = {fl(y(c.yb, L - .10))}; d.beltFront = {fl(min(y(c.ys, f0), y(c.yc, f0)))}; d.beltRear = {fl(min(y(c.ys, r0), y(c.yc, r0)))};
         d.noseHeight = {fl(y(c.yc, .12))}; d.cowlHeight = {fl(y(c.yc, f0))}; d.deckHeight = {fl(y(c.yc, r0))}; d.tailHeight = {fl(y(c.yc, L - .12))};
         d.windshieldBase = {fl(f0)}; d.roofFront = {fl(f1)}; d.roofBack = {fl(max(r1, f1 + .30))}; d.backlightBase = {fl(max(r0, r1 + .05))}; d.tumblehome = {fl(min(.95, g["hw"][1] / g["hw"][0]))};
-        d.paints = {{glm::vec3({q(*paint)})}}; d.metallicShare = {"1.0f" if metal else "0.0f"};
+        d.paints = {{{", ".join("glm::vec3(" + q(*p_) + ")" for p_ in [paint] + traffic_paints(i, S["year"]))}}}; d.metallicShare = {"1.0f" if metal else "0.0f"};
         d.driverHips = {v3(hips)}; d.rearSeatZ = {fl(row) if row is not None else "0.0f"}; d.hasRearSeat = {str(row is not None).lower()};
         d.tailpipes = {{{", ".join("glm::vec3(" + q(*p) + ")" for p in pipes)}}};
         d.hinges = {{{", ".join(H)}}};

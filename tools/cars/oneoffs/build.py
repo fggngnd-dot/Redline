@@ -35,14 +35,19 @@ def set_wheels(S, W):
     return o
 
 
-VIEWS = {"cowl": ((1.6, 2.2, 2.6), (.2, 1.25, .9), 45), "front": ((3.6, 1.45, 5.6), (0, .52, .1), 52), "rear": ((-3.6, 1.7, -5.6), (0, .52, 0), 52), "side": ((9, .95, 0), (0, .62, 0), 62), "nose": ((.9, .8, 4.6), (0, .55, 1.2), 50), "rq": ((-2.6, 1.9, -2.6), (-.3, .95, -.6), 60), "top": ((.01, 9, 0), (0, 0, 0), 62), "in": ((.05, 1.12, -.75), (.12, .80, .5), 20), "cab": ((1.9, 1.62, -.4), (-.1, .72, .4), 28), "qtr": ((2.7, 1.25, -2.4), (.8, .85, -1.2), 32), "fnd": ((2.6, .8, 3.0), (.8, .5, 1.9), 32), "roof": ((2.6, 2.3, .4), (.7, 1.3, .1), 30)}
+VIEWS = {"under": ((2.2, -1.2, 3.0), (0, .25, .2), 58), "bay": ((1.9, 2.4, 3.4), (0, .75, 1.5), 42), "cowl": ((1.6, 2.2, 2.6), (.2, 1.25, .9), 45), "front": ((3.6, 1.45, 5.6), (0, .52, .1), 52), "rear": ((-3.6, 1.7, -5.6), (0, .52, 0), 52), "side": ((9, .95, 0), (0, .62, 0), 62), "nose": ((.9, .8, 4.6), (0, .55, 1.2), 50), "rq": ((-2.6, 1.9, -2.6), (-.3, .95, -.6), 60), "top": ((.01, 9, 0), (0, 0, 0), 62), "in": ((.05, 1.12, -.75), (.12, .80, .5), 20), "cab": ((1.9, 1.62, -.4), (-.1, .72, .4), 28), "qtr": ((2.7, 1.25, -2.4), (.8, .85, -1.2), 32), "fnd": ((2.6, .8, 3.0), (.8, .5, 1.9), 32), "roof": ((2.6, 2.3, .4), (.7, 1.3, .1), 30)}
 
 def look_at(S, M, W, path, views=("front", "rear", "side"), res=(900, 520), samples=16):
     fresh(); studio(); s = int(S["paint"][0]) if False else None
     render.PAINT_COL = tuple(S["paint"]); bpy.data.materials.get("Paint")
+    M = dict(M)
+    if "bay" in views and "hood" in M and "hood" in S.get("_hinge", {}):   # the bay view shows the engine: the hood goes up
+        from kit import Part, rot; h = S["_hinge"]["hood"]; R = rot(np.array(h["axis"], float), h["openDegrees"]); pv = np.array(h["pivot"], float); q = Part("hood")
+        q.ch = [((ch[0] - pv) @ R.T + pv, ch[1] @ R.T, *ch[2:]) for ch in M["hood"].ch]; M["hood"] = q
     for k, p in {**M, **set_wheels(S, W)}.items(): to_object(p, k)
     k = max(1, S["L"] / 4.7)
     for v in views:
+        fl = bpy.data.objects.get("floor"); (setattr(fl, "hide_render", v == "under") if fl else None)
         e, t, l = VIEWS[v]; shot("%s_%s.jpg" % (path, v), np.array(e) * (k if v != "cab" else 1), t, l, res, samples)
 
 

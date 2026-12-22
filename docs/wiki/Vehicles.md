@@ -142,6 +142,13 @@ Each one-off's `.json` also carries `pivots` (`engine` about its crank, `exhaust
 separate meshes that shake) and `points` (`tow_front`, `tow_rear`, four `jack_points`, plus `hitch` and `winch`
 where the car has one), in the game frame: nose +Z, left +X, ground at y = 0.
 
+Then run `check_swing.py`: it swings every door, hood and trunk through its whole opening in steps and fails
+the car if any part goes more than 8 mm into the body, the glass, the engine or another panel, and it checks
+that a driver's head clears the roof and glass by 20 mm and the torso clears the steering wheel. The builder
+already puts each door on a two-hinge axis that leans with the skin, cuts the far edge's inner layers back on
+the arc they sweep (a real door's angled shut face), and hangs hoods and trunks so their hinge lip lifts clear;
+the `hinges` in the `.json` are those fitted axes. `build.py <id> --look bay` renders the engine bay with the hood up.
+
 ## Adding a car
 
 1. Add its shape and details in `game/src/CarModels.cpp` (or a Blender design in `tools/cars/designs/`

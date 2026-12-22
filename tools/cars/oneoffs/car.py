@@ -235,7 +235,7 @@ class Car:
                 for x0, a_ in S.get("wipe", ((.52, 176), (-.02, 176))): wiper(B, c.gprobe, x0, 0, yb_ + S.get("wy", .055), wl, a_)
         if 'late' in S: S['late'](c, M)
         import details; details.apply(c, M)
-        fit_hinges(c, M)
+        fit_hinges(c, M); S["_hinge"] = c.hinge
         for k, v in M.items(): v.name = k
         c.M = M; return M
 
