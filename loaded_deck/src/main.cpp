@@ -7,6 +7,7 @@
 #include "ship/Aboard.h"
 #include "tokyo/CityView.h"
 #include "tokyo/Furniture.h"
+#include "tokyo/Traffic.h"
 
 #include "Rain.h"
 
@@ -93,9 +94,13 @@ int main(int argc, char** argv)
     deck::Kit streetKit;
     if (!streetKit.load(textures, "tokyo_street.gltf"))
         return 2;
+    deck::Garage garage;
+    if (!garage.load(textures))
+        return 2;
     renderer.setTextures(textures.build(uint32_t(opt.textures)));
     kit.upload();
     streetKit.upload();
+    garage.upload();
     people.upload();
 
     deck::tokyo::City city;
@@ -111,6 +116,7 @@ int main(int argc, char** argv)
     }
     redline::physics::PhysicsWorld physics;
     deck::tokyo::CityView view(city, physics);
+    deck::tokyo::Traffic traffic(city, network, physics, 7);
     const redline::Mesh rainDrops(sandbox::rainMesh(9000));
 
     view.preload(opt.at);
@@ -163,7 +169,8 @@ int main(int argc, char** argv)
         const deck::Weather weather = deck::weatherAt(hour, seconds);
         redline::Environment env = deck::lightAt(hour, weather, seconds);
         deck::Eye eye;
-        glm::vec3 feet = opt.at;
+        glm::vec3 feet = aboard ? opt.at : walker.position();
+        eye.at = opt.fly >= 0.0f ? opt.at : feet;
         instances.clear();
         renderer.localLights.clear();
         if (aboard) {
@@ -184,6 +191,7 @@ int main(int argc, char** argv)
                 go = glm::normalize(go) * (window.isKeyDown(Key::LeftShift) ? 5.2f : 1.9f);
             fall = walker.onGround() ? (window.wasKeyPressed(Key::Space) ? 3.4f : -0.5f) : fall - deck::kG * dt;
             if (!paused) {
+                traffic.update(dt, eye.at, hour, seconds, {{{walker.position().x, walker.position().z}, {walker.velocity().x, walker.velocity().z}, 0.35f}});
                 walker.update(dt, go + glm::vec3(0, fall, 0));
                 physics.step(dt);
                 bob += glm::length(go) * dt;
@@ -195,6 +203,8 @@ int main(int argc, char** argv)
         view.update(eye.at, eye.forward, {feet});
         meshes.clear();
         view.draw(eye.at, hour, seconds, env.nightLights, meshes, instances, renderer.localLights);
+        if (!aboard)
+            traffic.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
         things.draw(eye.at, seconds, env.nightLights, instances, renderer.localLights);
         if (env.rain > 0.0f) {
             redline::MeshInstance r;

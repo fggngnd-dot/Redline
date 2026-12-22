@@ -15,7 +15,9 @@ struct Arc { // one direction along one road between two junctions
     std::vector<float> along;      // metres at each point
     glm::vec2 at(float s, glm::vec2* dir = nullptr) const;
     // Where wheels go: metres right of the middle (left is negative).
-    float lane() const { return oneWay ? (tram ? -width * 0.5f + 1.7f : width > 6.5f ? -width * 0.25f : 0.0f) : tram ? -(1.55f + 1.25f + width * 0.5f) * 0.5f : -width * 0.25f; }
+    // Quiet enough, and wide enough, to leave a car at the left kerb.
+    bool parks() const { return !tram && (cls == 3 || cls == 4) && width >= (oneWay ? 5.4f : 6.9f); }
+    float lane() const { return parks() ? (oneWay ? 0.9f : -0.95f) : oneWay ? (tram ? -width * 0.5f + 1.7f : width > 6.5f ? -width * 0.25f : 0.0f) : tram ? -(1.55f + 1.25f + width * 0.5f) * 0.5f : -width * 0.25f; }
     float track() const { return oneWay ? width * 0.5f - 1.9f : -1.55f; }
 };
 struct Node {

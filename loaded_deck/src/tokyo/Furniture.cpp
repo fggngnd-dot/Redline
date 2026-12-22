@@ -221,7 +221,7 @@ void tramway(Placer& p, const Network& net)
         for (size_t k = 0; k + 1 < a.points.size(); ++k) { // the trolley wire
             const glm::vec2 d = glm::normalize(a.points[k + 1] - a.points[k]), side = glm::vec2(-d.y, d.x) * a.track();
             const glm::vec2 q0 = a.points[k] + side, q1 = a.points[k + 1] + side;
-            wire({q0.x, 5.7f, q0.y}, {q1.x, 5.7f, q1.y}, 0.009f);
+            wire({q0.x, 5.12f, q0.y}, {q1.x, 5.12f, q1.y}, 0.009f);
         }
         for (float s = 14.0f; s < a.length - 6.0f; s += 34.0f) {
             glm::vec2 t;
@@ -231,7 +231,7 @@ void tramway(Placer& p, const Network& net)
             p.put(TramPole, foot, kPave, facing(-left));
             // The span wire: out over the track it holds, to meet the one from the other side.
             const glm::vec2 from = foot - left * 0.68f, to = on - left * (a.oneWay ? a.width * 0.5f + 1.0f : 0.0f);
-            wire({from.x, kPave + 6.36f, from.y}, {to.x, 5.95f, to.y}, 0.007f);
+            wire({from.x, kPave + 6.36f, from.y}, {to.x, 5.32f, to.y}, 0.007f);
         }
         if (!net.signalled(a) || a.length < 70.0f || std::any_of(stops.begin(), stops.end(), [&](glm::vec2 b) { return glm::distance(b, a.points.back()) < 240.0f; }))
             continue;
