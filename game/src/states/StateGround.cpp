@@ -277,7 +277,7 @@ public:
             h *= glm::mix(1.0f, 0.35f, smooth(5200.0f, 2200.0f, glm::distance(p, glm::vec2(4800.0f, 7400.0f))));
             h *= rise;
             // The Dune Wall: a sand bluff at the water, then dunes heaped on it.
-            const float west = smooth(-4600.0f, -6400.0f, p.x) * smooth(7600.0f, 6000.0f, p.y) * smooth(-4200.0f, -2800.0f, p.y);
+            const float west = duneWest(p);
             if (west > 0.0f) {
                 const glm::vec2 q = turn(p, -0.35f);
                 const float crest = std::pow(ridged(q / glm::vec2(260.0f, 520.0f), s + 6, 3), 1.4f);
@@ -308,6 +308,26 @@ public:
     }
 
     float mountain(glm::vec2 p) const override { return p.y < -6700.0f ? 0.25f : 0.0f; }
+
+    // The Dune Wall's reach along the west shore.
+    static float duneWest(glm::vec2 p)
+    {
+        return smooth(-4600.0f, -6400.0f, p.x) * smooth(7600.0f, 6000.0f, p.y) * smooth(-4200.0f, -2800.0f, p.y);
+    }
+    bool mayHaveDunes(glm::vec2 p) const override { return p.x < -4600.0f && p.y > -4200.0f && p.y < 7600.0f; }
+    float dune(glm::vec2 p, float coast) const override
+    {
+        const float d = duneWest(p) * smooth(0.0f, 90.0f, coast) * smooth(1400.0f, 900.0f, coast);
+        if (d <= 0.0f)
+            return 0.0f;
+        const uint32_t s = m_seed + 5100u;
+        // Open sand on the crests and in blowouts, and all down the face over the water; the
+        // hollows and the lee, further in, held by marram, then jack pine and oak.
+        const float crest = std::pow(ridged(turn(p, -0.35f) / glm::vec2(260.0f, 520.0f), s + 6, 3), 1.4f);
+        const float blow = smooth(0.35f, 0.6f, crest + 0.4f * (fbm(p / 380.0f, s + 8, 2) - 0.5f));
+        const float face = smooth(420.0f, 160.0f, coast);
+        return d * glm::mix(0.35f, 1.0f, std::max(blow, face));
+    }
 
     float cliff(glm::vec2 p, float coast, float* rocky) const override
     {

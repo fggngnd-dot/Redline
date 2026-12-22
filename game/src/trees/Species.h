@@ -39,6 +39,8 @@ enum class Species : uint8_t {
     SaltCedar,   // conifer: red cedar on the sea front, salt-pruned into a wind-swept wedge
     RedMangrove, // broad, evergreen: the keys' shore fringe on arching prop roots
     Buttonwood,  // broad, evergreen: a crooked, grey-green shrub tree just above the mangroves
+    // Mittengan (states/)
+    JackPine, // conifer: the sand plains' and dunes' scrubby pine, short twisted needles, open crown
     Count
 };
 constexpr int kSpecies = int(Species::Count);
@@ -70,5 +72,7 @@ Species coastSpecies(const World& world, glm::vec3 ground, float pick);
 // conifer/broadleaf mix) picks the group, the place picks within it.
 // `pick` is a uniform 0..1 draw.
 Species chooseSpecies(const World& world, glm::vec3 ground, bool conifer, bool lone, float pick);
+// How many of the woods' trees are conifers here (each state has its own woods).
+float coniferShare(const World& world, glm::vec2 p, float h, float mountain);
 
 } // namespace sandbox::trees

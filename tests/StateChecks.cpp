@@ -29,6 +29,8 @@
 #include "story/StoryState.h"
 #include "states/StateAtlas.h"
 #include "states/StateGround.h"
+#include "trees/Coast.h"
+#include "trees/Species.h"
 
 #include <algorithm>
 #include <chrono>
@@ -245,6 +247,44 @@ int main()
                     check(w->island().heightAt(l) < kWaterLevel - 5.0f, std::string("deep water at the swap, seen from ") + std::string(states::info(w->state()).name),
                           w->island().heightAt(l));
                 }
+    }
+
+    std::printf("Each state's own ground cover and woods\n");
+    {
+        // Mittengan's Dune Wall: open sand with marram on the crests and the face, pine behind.
+        int open = 0, held = 0, foredune = 0, kaskawDunes = 0;
+        for (float z = -4000.0f; z <= 7400.0f; z += 100.0f)
+            for (float x = -8000.0f; x <= -4600.0f; x += 50.0f) {
+                const glm::vec2 p{x, z};
+                const float d = mitt->island().dune(p);
+                if (d <= 0.0f || mitt->island().heightAt(p) < 1.5f)
+                    continue;
+                open += d > 0.6f;
+                held += d > 0.0f && d <= 0.6f;
+                foredune += d > 0.6f && trees::coastAt(*mitt, p, mitt->island().heightAt(p), false).zone == trees::CoastZone::Foredune;
+            }
+        for (float z = -9000.0f; z <= 9000.0f; z += 500.0f)
+            for (float x = -9000.0f; x <= 9000.0f; x += 500.0f)
+                kaskawDunes += kaskaw->island().dune({x, z}) > 0.0f || misery->island().dune({x, z}) > 0.0f;
+        check(open > 200 && held > 200, "the Dune Wall: open blowing sand and dunes held by plants (samples)", double(open + held));
+        check(foredune > open * 9 / 10, "its open sand counts as foredune (marram, no meadow, no trees)", double(foredune));
+        check(kaskawDunes == 0, "no inland dunes on Kaskaw or Misery", double(kaskawDunes));
+        // Woods: Mittengan has jack pine; Misery is oak and hickory with red cedar, no northern conifers.
+        int jack = 0, northern = 0, miseryConifers = 0, n = 0;
+        for (int i = 0; i < 400; ++i) {
+            const float pick = (float(i) + 0.5f) / 400.0f;
+            jack += trees::chooseSpecies(*mitt, {-200.0f, 30.0f, 2600.0f}, true, false, pick) == trees::Species::JackPine;
+            const trees::Species s = trees::chooseSpecies(*misery, {-2000.0f, 200.0f, 0.0f}, i % 2 == 0, false, pick);
+            northern += s == trees::Species::Spruce || s == trees::Species::Hemlock || s == trees::Species::WhitePine ||
+                        s == trees::Species::JackPine || s == trees::Species::PaperBirch;
+            ++n;
+        }
+        for (float x = -6000.0f; x <= 6000.0f; x += 1000.0f)
+            miseryConifers += trees::coniferShare(*misery, {x, 0.0f}, 250.0f, 0.0f) > 0.35f;
+        check(jack > 100, "Mittengan's lowland pines include jack pine (of 400)", double(jack));
+        check(northern == 0, "Misery's woods: no spruce, hemlock, white or jack pine, or birch", double(northern));
+        check(miseryConifers == 0, "Misery stays broadleaved even up on the plateau", double(miseryConifers));
+        check(trees::coniferShare(*kaskaw, {0.0f, 0.0f}, 200.0f, 0.0f) > 0.8f, "Kaskaw's woods unchanged (conifers up high)", 0.0);
     }
 
     std::printf("Saving and loading across states\n");

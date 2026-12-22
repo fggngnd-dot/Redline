@@ -41,6 +41,13 @@ aircraft have somewhere to go:
   kettle lakes, the tall sand **Dune Wall** on its west shore, and a rugged northern island,
   **the Upper**. Its big city will be **Debtroit**.
 
+Each has its own woods and ground cover (`trees/Species.cpp` `chooseSpecies` / `coniferShare`):
+Misery is oak and hickory with red cedar on its glades and cottonwood in the bottoms; Mittengan has
+northern woods (sugar maple, birch, white pine) with **jack pine** on its sand, and spruce on the
+Upper. The Dune Wall's crests and lake face are open sand with marram grass (`StateGround::dune`,
+`Island::dune`, seen by the coast's plants as foredune). Open, gentle farm country everywhere is a
+patchwork of fields, near and far.
+
 How it works (`game/src/states/`):
 
 - Each state is **its own World**, 20 km square, in its own local metres; `StateAtlas` places them

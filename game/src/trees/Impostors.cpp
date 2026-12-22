@@ -23,7 +23,7 @@ using redline::Vertex;
 namespace {
 
 // The atlas: 21 x 10 cells of 48 x 100 pixels (taller than wide, like most
-// trees), one per species x variant x view: 16 x 4 x 3 = 192.
+// trees), one per species x variant x view: 17 x 4 x 3 = 204 (room for 210).
 constexpr int kAtlasSize = 1024; // one look's quarter of the sheet
 constexpr int kSheet = kAtlasSize * 2;  // the texture: 2 x 2 looks
 constexpr int kCellW = 48, kCellH = 100;

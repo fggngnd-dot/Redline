@@ -46,6 +46,11 @@ public:
     virtual float mountain(glm::vec2 p) const { return 0.0f; }
     // How tall a sea cliff stands here, and how rocky (Island::cliffHeight).
     virtual float cliff(glm::vec2 p, float coast, float* rocky) const;
+    // Dunes heaped up off the shore (Mittengan's Dune Wall): 0 none; 0.3..0.6 dunes held by
+    // jack pine and grass; 0.6..1 open, wind-blown sand with marram (Island::dune).
+    // `mayHaveDunes` first: a cheap test, so the rest of the island pays nothing.
+    virtual bool mayHaveDunes(glm::vec2 p) const { return false; }
+    virtual float dune(glm::vec2 p, float coast) const { return 0.0f; }
 
     const std::vector<std::string>& counties() const { return m_counties; }
     const std::vector<StatePlace>& places() const { return m_places; }

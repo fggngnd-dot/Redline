@@ -95,6 +95,9 @@ float sandAt(const World& w, glm::vec2 p, float h)
             sand = std::max(sand, dune);
         }
     }
+    // Inland dunes (Island::dune): bare where they blow, sandy under the pines.
+    if (const float d = isl.dune(p); d > 0.0f)
+        sand = std::max(sand, d < 0.55f ? 0.3f * d / 0.55f : 0.3f + 0.7f * smooth(0.55f, 0.8f, d));
     return sand;
 }
 

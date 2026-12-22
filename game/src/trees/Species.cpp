@@ -38,6 +38,7 @@ const char* speciesName(Species s)
     case Species::SaltCedar: return "salt-pruned red cedar";
     case Species::RedMangrove: return "red mangrove";
     case Species::Buttonwood: return "buttonwood";
+    case Species::JackPine: return "jack pine";
     default: return "tree";
     }
 }
@@ -45,7 +46,7 @@ const char* speciesName(Species s)
 bool isConifer(Species s)
 {
     return s == Species::WhitePine || s == Species::Spruce || s == Species::Hemlock || s == Species::RedCedar ||
-           s == Species::PitchPine || s == Species::SaltCedar;
+           s == Species::PitchPine || s == Species::SaltCedar || s == Species::JackPine;
 }
 
 bool isSaltPruned(Species s)
@@ -192,6 +193,13 @@ SpeciesLook speciesLook(Species s, Season season)
         L.cardSize = 0.9f; L.leafCell = 3; L.leafTint = {0.95f, 1.05f, 0.95f}; L.leafTint2 = {1.15f, 1.2f, 1.15f};
         L.barkTint = {0.6f, 0.55f, 0.5f}; L.windswept = 0.4f;
         break;
+    case Species::JackPine: // scrubby and open: crooked limbs, short twisted yellow-green needles in sparse
+        // tufts, a ragged top, dead lower limbs and the trunk bare a long way up
+        L.conifer = true; L.height = 13.0f; L.coniferWidth = 0.22f; L.droop = -0.06f; L.whorlGap = 0.1f;
+        L.tierSkip = 0.45f; L.topRound = 0.45f; L.sprayWidth = 0.5f; L.leafCell = 2; L.leafTint = {1.05f, 1.08f, 0.72f};
+        L.sprayDark = 0.92f; L.pineBark = true; L.barkTint = {0.62f, 0.55f, 0.5f}; L.trunkGirth = 0.85f; L.windswept = 0.12f;
+        L.coniferClear = 0.45f;
+        break;
     default: break;
     }
     return L;
@@ -200,6 +208,12 @@ SpeciesLook speciesLook(Species s, Season season)
 Species coastSpecies(const World& world, glm::vec3 g, float pick)
 {
     const CoastHere c = coastAt(world, {g.x, g.z}, g.y, false);
+    if (world.settings().state == states::State::Mittengan) {
+        // Fresh water: no salt spray. Jack pine holds the dunes, white pine and birch behind.
+        if (c.zone == CoastZone::BackDune || c.zone == CoastZone::Bluff)
+            return pick < 0.7f ? Species::JackPine : pick < 0.85f ? Species::WhitePine : Species::Count;
+        return Species::Count;
+    }
     switch (c.zone) {
     case CoastZone::KeyFringe: return Species::RedMangrove;
     case CoastZone::KeyUpland: return pick < 0.85f ? Species::Buttonwood : Species::SaltCedar;
@@ -213,6 +227,17 @@ Species coastSpecies(const World& world, glm::vec3 g, float pick)
         return pick < 0.2f + 0.45f * front ? Species::SaltCedar : Species::PitchPine;
     }
     default: return Species::Count;
+    }
+}
+
+float coniferShare(const World& world, glm::vec2 p, float h, float mountain)
+{
+    switch (world.settings().state) {
+    case states::State::Misery: // oak and hickory, red cedar on the glades: few conifers even up high
+        return 0.2f + 0.1f * std::clamp((h - 120.0f) / 140.0f, 0.0f, 1.0f);
+    case states::State::Mittengan: // northern hardwoods and pine; the Upper darker with spruce
+        return p.y < -6700.0f ? 0.6f : h > 90.0f ? 0.4f : 0.3f;
+    default: return mountain > 0.1f || h > 90.0f ? 0.88f : 0.25f;
     }
 }
 
@@ -236,6 +261,45 @@ Species chooseSpecies(const World& world, glm::vec3 g, bool conifer, bool lone, 
         }
         return table.begin()->first;
     };
+    // The other states' own woods.
+    const states::State state = world.settings().state;
+    if (state == states::State::Misery) {
+        // An oak-hickory plateau: white and red oak, shagbark hickory; red cedar on the thin-soiled
+        // glades and old fields, a few pines on the ridges; cottonwood and silver maple in the bottoms.
+        if (conifer)
+            return h > 120.0f ? pickFrom({{Species::RedCedar, 0.6f}, {Species::PitchPine, 0.4f}}) : Species::RedCedar;
+        if (lone)
+            return pickFrom({{Species::BurOak, 0.5f}, {Species::WhiteOak, 0.3f}, {Species::Cottonwood, 0.2f}});
+        if (bottoms)
+            return pickFrom({{Species::Cottonwood, 0.45f}, {Species::SilverMaple, 0.4f}, {Species::BurOak, 0.15f}});
+        return pickFrom({{Species::WhiteOak, 0.32f},
+                         {Species::ShagbarkHickory, 0.28f},
+                         {Species::RedOak, 0.22f},
+                         {Species::BurOak, 0.1f},
+                         {Species::SugarMaple, 0.08f}});
+    }
+    if (state == states::State::Mittengan) {
+        // Northern woods: sugar maple, birch and oak; white pine, and jack pine on the sand plains;
+        // spruce, hemlock and birch on the Upper.
+        const bool upper = p.y < -6700.0f;
+        if (conifer) {
+            if (upper)
+                return pickFrom({{Species::Spruce, 0.4f}, {Species::WhitePine, 0.25f}, {Species::Hemlock, 0.2f}, {Species::JackPine, 0.15f}});
+            return pickFrom({{Species::WhitePine, 0.45f}, {Species::JackPine, 0.4f}, {Species::RedCedar, 0.15f}});
+        }
+        if (upper)
+            return pickFrom({{Species::PaperBirch, 0.45f}, {Species::SugarMaple, 0.4f}, {Species::RedOak, 0.15f}});
+        if (lone)
+            return pickFrom({{Species::BurOak, 0.4f}, {Species::WhiteOak, 0.3f}, {Species::SugarMaple, 0.3f}});
+        if (bottoms)
+            return pickFrom({{Species::SilverMaple, 0.45f}, {Species::Cottonwood, 0.3f}, {Species::SugarMaple, 0.15f}, {Species::PaperBirch, 0.1f}});
+        return pickFrom({{Species::SugarMaple, 0.35f},
+                         {Species::RedOak, 0.2f},
+                         {Species::PaperBirch, 0.15f},
+                         {Species::WhiteOak, 0.12f},
+                         {Species::ShagbarkHickory, 0.1f},
+                         {Species::SilverMaple, 0.08f}});
+    }
     if (conifer) {
         if (h > 380.0f || mountain > 0.6f)
             return pickFrom({{Species::Spruce, 0.75f}, {Species::WhitePine, 0.1f}, {Species::Hemlock, 0.15f}});

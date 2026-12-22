@@ -213,7 +213,9 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
     Random rng(hashOf(b.seed, 90));
     // The block and the open lanes beside it (the woods carry on across them).
     const glm::vec2 ground = wildGroundMin(w, b);
-    const CoastGrid coastGrid = nearSaltCoast(w, mid) && w.island().heightAt(mid) < 90.0f ? CoastGrid(w, ground, hi) : CoastGrid();
+    const CoastGrid coastGrid = nearSaltCoast(w, mid) && (w.island().heightAt(mid) < 90.0f || w.island().dune(mid) > 0.0f)
+                                    ? CoastGrid(w, ground, hi)
+                                    : CoastGrid();
     const bool coastal = coastGrid.any();
     const float area = (b.x1 - ground.x) * (b.z1 - ground.y) / ((b.x1 - b.x0) * (b.z1 - b.z0));
     auto fits = [&](glm::vec2 p, float& h, float keepClear) {

@@ -95,6 +95,9 @@ public:
     // Signed distance to the mainland's ocean coast alone (no islands, no
     // lake): positive inside the mainland's outline.
     float mainlandDistance(glm::vec2 p) const;
+    // Dunes off the shore (states::StateGround::dune; none on Kaskaw): 0 none, ~0.35 held by
+    // pine and grass, toward 1 open blowing sand.
+    float dune(glm::vec2 p) const;
     RiverInfo river(glm::vec2 p) const;
     // 0 in the lowlands, 1 high in the mountains (for rock and snow).
     float mountainAmount(glm::vec2 p) const;

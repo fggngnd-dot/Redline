@@ -83,7 +83,7 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
     out.reserve(size_t(std::max(count, 0)));
     // Salt country near the sea (trees/Coast.h): its own species, and none
     // on the beach, the foredunes or in the marsh.
-    const bool coastal = nearSaltCoast(w, mid) && w.island().heightAt(mid) < 90.0f;
+    const bool coastal = nearSaltCoast(w, mid) && (w.island().heightAt(mid) < 90.0f || w.island().dune(mid) > 0.0f);
     // One tree at p if the ground takes it (rng: the draws that decide; i: its own seed).
     auto plant = [&](glm::vec2 p, Random& draws, int i) {
         const float h = groundAt(w, p);
@@ -100,7 +100,7 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
             w.roads().onCorridor(p, 6.0f) || w.coast().clearing(p))
             return; // lakes, streams, trails, clearings, roads, lighthouses
         Random tr(hashOf(b.seed, 40, i));
-        bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
+        bool needles = tr.chance(coniferShare(w, p, h, mountain));
         Random look(hashOf(b.seed, 43, i)); // which species and prepared tree, turned which way
         TreeSpot s;
         s.variant = uint8_t(look.next() % uint32_t(kVariants));

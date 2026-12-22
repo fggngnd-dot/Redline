@@ -22,6 +22,17 @@ CoastHere coastAt(const World& w, glm::vec2 p, float h, bool withSeaward)
 {
     CoastHere c;
     const Island& isl = w.island();
+    // Dunes heaped high off the shore (Mittengan's Dune Wall): open sand and marram on the
+    // crests and the face, jack pine in the hollows behind.
+    if (const float d = isl.dune(p); d > 0.0f) {
+        c.shore = isl.shoreDistance(p);
+        if (c.shore >= 0.0f) {
+            if (withSeaward)
+                c.seaward = seawardAt(w, p);
+            c.zone = h < 1.2f && c.shore < 80.0f ? CoastZone::Beach : d > 0.6f ? CoastZone::Foredune : CoastZone::BackDune;
+            return c;
+        }
+    }
     if (h > 70.0f)
         return c; // well up off the shore
     c.shore = isl.shoreDistance(p);

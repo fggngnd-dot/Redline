@@ -407,6 +407,13 @@ int Island::isleAt(glm::vec2 p, float margin) const
     return f.index >= 0 && f.d + margin >= 0.0f ? f.index : -1;
 }
 
+float Island::dune(glm::vec2 p) const
+{
+    if (!m_ground || !m_ground->mayHaveDunes(p))
+        return 0.0f;
+    return m_ground->dune(p, mainlandDistance(p));
+}
+
 float Island::coastDistance(glm::vec2 p) const { return std::max(mainlandDistance(p), isleField(p).d); }
 
 float Island::isleHeight(const IsleField& f, glm::vec2 p) const
