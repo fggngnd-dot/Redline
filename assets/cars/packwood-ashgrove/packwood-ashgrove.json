@@ -1,0 +1,190 @@
+{
+ "id": "packwood-ashgrove",
+ "name": "Ashgrove",
+ "maker": "Packwood",
+ "year": 1972,
+ "slug": "packwood-ashgrove",
+ "length": 6.3,
+ "width": 2.04,
+ "height": 1.78,
+ "wheelbase": 3.9,
+ "frontOverhang": 1.04,
+ "frontTrack": 1.64,
+ "rearTrack": 1.62,
+ "wheelRadius": 0.38,
+ "rearWheelRadius": 0.38,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.225,
+ "rearTyreWidth": 0.225,
+ "clearance": 0.17,
+ "box": [
+  [
+   -1.1139,
+   0.1456,
+   -3.2172
+  ],
+  [
+   1.1139,
+   1.78,
+   3.2287
+  ]
+ ],
+ "driverHips": [
+  0.4,
+  0.54,
+  -0.42
+ ],
+ "steeringWheel": [
+  0.4,
+  0.94,
+  0.0
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    1.0232374001204299,
+    0.6,
+    0.8316992826151609
+   ],
+   "axis": [
+    0.1455213750217998,
+    -0.970142500145332,
+    -0.1940285000290664
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.8980523468654501,
+    0.8572047284018627
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0.0,
+    0.5739999090112909,
+    -2.852306619081495
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 88
+  },
+  "steering": {
+   "pivot": [
+    0.4,
+    0.94,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.5109197380593018,
+   1.8499999999999999
+  ],
+  "exhaust": [
+   0.0,
+   0.27,
+   1.5599999999999998
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.3600000000000001,
+    3.09019136428833
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.3600000000000001,
+    3.0901927947998047
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.88,
+    0.19,
+    1.51
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.88,
+    0.19,
+    1.51
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.88,
+    0.19,
+    -1.1900000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.88,
+    0.19,
+    -1.1900000000000002
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 352580,
+   "glass": 28656,
+   "engine": 12974,
+   "exhaust": 4176,
+   "door_front_left": 32855,
+   "door_front_right": 33054,
+   "glass_door_front_left": 5609,
+   "glass_door_front_right": 5628,
+   "hood": 25860,
+   "trunk": 18215,
+   "steering": 4152,
+   "wheel_front": 38320,
+   "wheel_rear": 38320,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57883,
+   "glass": 25110,
+   "far": 3756,
+   "wheel_front": 5092,
+   "wheel_front_far": 696,
+   "wheel_rear": 5092,
+   "wheel_rear_far": 696,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 682783,
+ "movingParts": 17
+}

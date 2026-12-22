@@ -1,0 +1,170 @@
+{
+ "id": "voltaic-spark",
+ "name": "Spark",
+ "maker": "Voltaic",
+ "year": 1957,
+ "slug": "voltaic-spark",
+ "length": 2.92,
+ "width": 1.4,
+ "height": 1.34,
+ "wheelbase": 1.92,
+ "frontOverhang": 0.52,
+ "frontTrack": 1.1,
+ "rearTrack": 0.88,
+ "wheelRadius": 0.255,
+ "rearWheelRadius": 0.255,
+ "rimRadius": 0.127,
+ "tyreWidth": 0.125,
+ "rearTyreWidth": 0.125,
+ "clearance": 0.15,
+ "box": [
+  [
+   -0.7001,
+   0.1599,
+   -1.4712
+  ],
+  [
+   0.7001,
+   1.3399,
+   1.4649
+  ]
+ ],
+ "driverHips": [
+  0.3,
+  0.4,
+  -0.22
+ ],
+ "steeringWheel": [
+  0.3,
+  0.8,
+  0.28
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.692478984831065,
+    0.6,
+    0.6616226380944733
+   ],
+   "axis": [
+    0.06183559541852255,
+    -0.9980863485386606,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.7199223557554411,
+    0.5454656038833805
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.3,
+    0.8,
+    0.28
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.4630644048412629,
+   -0.8399999999999999
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.27,
+    1.3007044792175293
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.27,
+    1.3007044792175293
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.5599999999999999,
+    0.16999999999999998,
+    0.46499999999999997
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.5599999999999999,
+    0.16999999999999998,
+    0.46499999999999997
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.5599999999999999,
+    0.16999999999999998,
+    -0.505
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.5599999999999999,
+    0.16999999999999998,
+    -0.505
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 245090,
+   "glass": 33488,
+   "engine": 1680,
+   "door_left": 36277,
+   "door_right": 36415,
+   "glass_door_left": 8004,
+   "glass_door_right": 8004,
+   "hood": 23928,
+   "steering": 2769,
+   "wheel_front": 36841,
+   "wheel_rear": 36841,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57948,
+   "glass": 14560,
+   "far": 3785,
+   "wheel_front": 4954,
+   "wheel_front_far": 698,
+   "wheel_rear": 4954,
+   "wheel_rear_far": 698,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 548763,
+ "movingParts": 15
+}

@@ -1,0 +1,176 @@
+{
+ "id": "holloway-spectre",
+ "name": "Spectre V12",
+ "maker": "Holloway Coachworks",
+ "year": 1977,
+ "slug": "holloway-coachworks-spectre-v12",
+ "length": 4.72,
+ "width": 1.86,
+ "height": 1.16,
+ "wheelbase": 2.56,
+ "frontOverhang": 0.98,
+ "frontTrack": 1.52,
+ "rearTrack": 1.54,
+ "wheelRadius": 0.325,
+ "rearWheelRadius": 0.335,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.225,
+ "rearTyreWidth": 0.255,
+ "clearance": 0.12,
+ "box": [
+  [
+   -0.995,
+   0.07,
+   -2.4168
+  ],
+  [
+   0.995,
+   1.1658,
+   2.3821
+  ]
+ ],
+ "driverHips": [
+  0.36,
+  0.3,
+  -0.48
+ ],
+ "steeringWheel": [
+  0.36,
+  0.72,
+  -0.22
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.9239561298042339,
+    0.6,
+    0.6416988112361066
+   ],
+   "axis": [
+    0.03161484070672277,
+    -0.9995001259865296,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.7528414394665466,
+    0.42837821958033706
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.36,
+    0.72,
+    -0.22
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.41355263157894734,
+   1.46
+  ],
+  "exhaust": [
+   0.0,
+   0.22,
+   0.8299999999999998
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.24,
+    2.128777503967285
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.24,
+    2.1287765502929688
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.79,
+    0.13999999999999999,
+    0.835
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.79,
+    0.13999999999999999,
+    0.835
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.79,
+    0.13999999999999999,
+    -0.6250000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.79,
+    0.13999999999999999,
+    -0.6250000000000002
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 424072,
+   "glass": 27552,
+   "engine": 16094,
+   "exhaust": 3728,
+   "door_left": 35703,
+   "door_right": 35816,
+   "glass_door_left": 7148,
+   "glass_door_right": 7152,
+   "hood": 32726,
+   "steering": 3182,
+   "wheel_front": 33652,
+   "wheel_rear": 33652,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57902,
+   "glass": 14856,
+   "far": 5951,
+   "wheel_front": 4522,
+   "wheel_front_far": 699,
+   "wheel_rear": 4522,
+   "wheel_rear_far": 698,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 740517,
+ "movingParts": 16
+}

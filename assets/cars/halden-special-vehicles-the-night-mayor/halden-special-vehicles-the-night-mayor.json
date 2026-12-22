@@ -42,53 +42,53 @@
  "hinges": {
   "door_front": {
    "pivot": [
-    0.9452276039123535,
+    0.9799310013755368,
     0.6,
-    0.73
+    0.7325176943500527
    ],
    "axis": [
-    0,
-    -1,
-    0
+    -0.0022755043850741026,
+    -0.9999974110365454,
+    -0.0
    ],
    "openDegrees": 62
   },
   "door_rear": {
    "pivot": [
-    0.9472257900238037,
+    0.9806569389242045,
     0.6,
-    -0.33000000000000007
+    -0.3283521154512866
    ],
    "axis": [
-    0,
-    -1,
-    0
+    0.14834045293024462,
+    -0.9889363528682975,
+    -0.0
    ],
    "openDegrees": 62
   },
   "hood": {
    "pivot": [
-    0,
-    0.8957275082962354,
-    0.95
+    0.0,
+    0.9350102705684332,
+    0.8990945083343185
    ],
    "axis": [
-    -1,
-    0,
-    0
+    -1.0,
+    0.0,
+    0.0
    ],
    "openDegrees": 52
   },
   "trunk": {
    "pivot": [
-    0,
-    0.9073202195957653,
-    -1.71
+    0.0,
+    0.8912329563279651,
+    -1.4207080323792554
    ],
    "axis": [
-    1,
-    0,
-    0
+    1.0,
+    0.0,
+    0.0
    ],
    "openDegrees": 70
   },
@@ -170,20 +170,20 @@
  ],
  "triangles": {
   "near": {
-   "body": 337266,
+   "body": 328451,
    "glass": 17488,
    "engine": 12974,
    "exhaust": 4624,
-   "door_front_left": 27010,
-   "door_front_right": 27010,
-   "door_rear_left": 24816,
-   "door_rear_right": 24816,
-   "glass_door_front_left": 4548,
+   "door_front_left": 29927,
+   "door_front_right": 30048,
+   "door_rear_left": 24975,
+   "door_rear_right": 24996,
+   "glass_door_front_left": 4537,
    "glass_door_front_right": 4548,
-   "glass_door_rear_left": 4732,
+   "glass_door_rear_left": 4726,
    "glass_door_rear_right": 4732,
-   "hood": 28912,
-   "trunk": 36442,
+   "hood": 29788,
+   "trunk": 41737,
    "steering": 3182,
    "wheel_front": 36385,
    "wheel_rear": 36385,
@@ -191,9 +191,9 @@
    "brake_rear": 3184
   },
   "light": {
-   "body": 58510,
-   "glass": 16584,
-   "far": 4651,
+   "body": 58506,
+   "glass": 16577,
+   "far": 4649,
    "wheel_front": 4634,
    "wheel_front_far": 698,
    "wheel_rear": 4634,
@@ -202,6 +202,6 @@
    "brake_rear": 664
   }
  },
- "trianglesUpClose": 721376,
+ "trianglesUpClose": 725009,
  "movingParts": 21
 }

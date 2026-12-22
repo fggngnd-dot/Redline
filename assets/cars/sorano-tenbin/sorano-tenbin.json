@@ -1,0 +1,162 @@
+{
+ "id": "sorano-tenbin",
+ "name": "Tenbin",
+ "maker": "Sorano",
+ "year": 1990,
+ "slug": "sorano-tenbin",
+ "length": 3.39,
+ "width": 1.39,
+ "height": 1.8,
+ "wheelbase": 1.9,
+ "frontOverhang": 0.62,
+ "frontTrack": 1.21,
+ "rearTrack": 1.2,
+ "wheelRadius": 0.265,
+ "rearWheelRadius": 0.265,
+ "rimRadius": 0.152,
+ "tyreWidth": 0.145,
+ "rearTyreWidth": 0.145,
+ "clearance": 0.19,
+ "box": [
+  [
+   -0.771,
+   0.14,
+   -1.7157
+  ],
+  [
+   0.771,
+   1.8078,
+   1.6867
+  ]
+ ],
+ "driverHips": [
+  0.33,
+  0.82,
+  0.66
+ ],
+ "steeringWheel": [
+  0.33,
+  1.08,
+  1.02
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.6979280637276306,
+    0.6,
+    1.2966989323488798
+   ],
+   "axis": [
+    -0.005153257693294378,
+    -0.9999867218794191,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "steering": {
+   "pivot": [
+    0.33,
+    1.08,
+    1.02
+   ],
+   "axis": [
+    0.0,
+    0.848048096156426,
+    -0.5299192642332049
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.638,
+   0.595
+  ],
+  "exhaust": [
+   0.0,
+   0.29000000000000004,
+   0.5250000000000001
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.38000000000000006,
+    -1.6550893783569336
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.38000000000000006,
+    -1.6550898551940918
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.5549999999999999,
+    0.21,
+    0.5900000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.5549999999999999,
+    0.21,
+    0.5900000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.5549999999999999,
+    0.21,
+    -0.33999999999999975
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.5549999999999999,
+    0.21,
+    -0.33999999999999975
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 339221,
+   "glass": 24972,
+   "engine": 7078,
+   "exhaust": 4176,
+   "door_left": 27537,
+   "door_right": 27742,
+   "glass_door_left": 10182,
+   "glass_door_right": 10304,
+   "steering": 2784,
+   "wheel_front": 33773,
+   "wheel_rear": 33773,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57890,
+   "glass": 12832,
+   "far": 3834,
+   "wheel_front": 4314,
+   "wheel_front_far": 696,
+   "wheel_rear": 4314,
+   "wheel_rear_far": 696,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 594832,
+ "movingParts": 15
+}

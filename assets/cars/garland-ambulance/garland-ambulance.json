@@ -1,0 +1,193 @@
+{
+ "id": "garland-ambulance",
+ "name": "Ambulance",
+ "maker": "Garland",
+ "year": 1959,
+ "slug": "garland-ambulance",
+ "length": 5.92,
+ "width": 2.03,
+ "height": 1.86,
+ "wheelbase": 3.45,
+ "frontOverhang": 0.98,
+ "frontTrack": 1.6,
+ "rearTrack": 1.58,
+ "wheelRadius": 0.375,
+ "rearWheelRadius": 0.375,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.2,
+ "rearTyreWidth": 0.2,
+ "clearance": 0.19,
+ "box": [
+  [
+   -1.0935,
+   0.1816,
+   -2.9633
+  ],
+  [
+   1.0935,
+   2.065,
+   3.035
+  ]
+ ],
+ "driverHips": [
+  0.38,
+  0.56,
+  0.02
+ ],
+ "steeringWheel": [
+  0.4,
+  1.04,
+  0.34
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    1.0199643853117584,
+    0.6,
+    0.9216999899693136
+   ],
+   "axis": [
+    0.021483420377797328,
+    -0.9997692046911981,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    1.019112829529505,
+    0.6,
+    -0.15830000000000014
+   ],
+   "axis": [
+    0.014951630739999396,
+    -0.9998882181215132,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    1.0739156860703853,
+    0.9788065509635473
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.4,
+    1.04,
+    0.34
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.6283440746637856,
+   1.8599999999999999
+  ],
+  "exhaust": [
+   0.0,
+   0.29000000000000004,
+   1.43
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.36000000000000004,
+    2.8308045864105225
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.36000000000000004,
+    2.8308048248291016
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.8749999999999999,
+    0.21,
+    1.385
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.8749999999999999,
+    0.21,
+    1.385
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.8749999999999999,
+    0.21,
+    -0.8750000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.8749999999999999,
+    0.21,
+    -0.8750000000000002
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 406306,
+   "glass": 43624,
+   "engine": 12974,
+   "exhaust": 4176,
+   "door_front_left": 36083,
+   "door_front_right": 36548,
+   "door_rear_left": 21188,
+   "door_rear_right": 21774,
+   "glass_door_front_left": 5532,
+   "glass_door_front_right": 5540,
+   "glass_door_rear_left": 5750,
+   "glass_door_rear_right": 6024,
+   "hood": 36732,
+   "steering": 4156,
+   "wheel_front": 38244,
+   "wheel_rear": 38244,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57719,
+   "glass": 35230,
+   "far": 6880,
+   "wheel_front": 5092,
+   "wheel_front_far": 696,
+   "wheel_rear": 5092,
+   "wheel_rear_far": 696,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 805127,
+ "movingParts": 20
+}

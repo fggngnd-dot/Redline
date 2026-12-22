@@ -1,0 +1,190 @@
+{
+ "id": "halden-brawler-09",
+ "name": "Brawler 440",
+ "maker": "Halden",
+ "year": 2009,
+ "slug": "halden-brawler-440",
+ "length": 5.04,
+ "width": 1.92,
+ "height": 1.44,
+ "wheelbase": 3.05,
+ "frontOverhang": 0.96,
+ "frontTrack": 1.6,
+ "rearTrack": 1.62,
+ "wheelRadius": 0.35,
+ "rearWheelRadius": 0.35,
+ "rimRadius": 0.255,
+ "tyreWidth": 0.255,
+ "rearTyreWidth": 0.255,
+ "clearance": 0.13,
+ "box": [
+  [
+   -0.9787,
+   0.1155,
+   -2.4861
+  ],
+  [
+   0.9787,
+   1.4455,
+   2.4884
+  ]
+ ],
+ "driverHips": [
+  0.38,
+  0.44,
+  -0.3
+ ],
+ "steeringWheel": [
+  0.38,
+  0.9,
+  0.0
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.9597138869510957,
+    0.6,
+    0.6421250007681303
+   ],
+   "axis": [
+    0.031556629098697095,
+    -0.9995019655608124,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.9470747965674415,
+    0.7484074779133765
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0.0,
+    0.9517037502729355,
+    -1.534671319108562
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.38,
+    0.9,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.5187812609269917,
+   1.52
+  ],
+  "exhaust": [
+   0.0,
+   0.23,
+   1.01
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.30000000000000004,
+    2.4506263732910156
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.30000000000000004,
+    2.450627326965332
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.82,
+    0.15,
+    0.99
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.82,
+    0.15,
+    0.99
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.82,
+    0.15,
+    -0.9199999999999997
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.82,
+    0.15,
+    -0.9199999999999997
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 400118,
+   "glass": 21024,
+   "engine": 12974,
+   "exhaust": 4624,
+   "door_left": 29242,
+   "door_right": 29374,
+   "glass_door_left": 8940,
+   "glass_door_right": 8944,
+   "hood": 42372,
+   "trunk": 36354,
+   "steering": 3182,
+   "wheel_front": 33670,
+   "wheel_rear": 33670,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57953,
+   "glass": 15096,
+   "far": 8105,
+   "wheel_front": 4522,
+   "wheel_front_far": 697,
+   "wheel_rear": 4522,
+   "wheel_rear_far": 697,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 744564,
+ "movingParts": 17
+}

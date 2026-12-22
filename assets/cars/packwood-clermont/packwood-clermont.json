@@ -1,0 +1,207 @@
+{
+ "id": "packwood-clermont",
+ "name": "Clermont",
+ "maker": "Packwood",
+ "year": 1962,
+ "slug": "packwood-clermont",
+ "length": 5.74,
+ "width": 2.02,
+ "height": 1.44,
+ "wheelbase": 3.38,
+ "frontOverhang": 1.02,
+ "frontTrack": 1.62,
+ "rearTrack": 1.6,
+ "wheelRadius": 0.37,
+ "rearWheelRadius": 0.37,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.215,
+ "rearTyreWidth": 0.215,
+ "clearance": 0.16,
+ "box": [
+  [
+   -1.1015,
+   0.1405,
+   -2.938
+  ],
+  [
+   1.1015,
+   1.44,
+   2.9486
+  ]
+ ],
+ "driverHips": [
+  0.4,
+  0.54,
+  -0.4
+ ],
+ "steeringWheel": [
+  0.4,
+  0.94,
+  0.02
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    1.013487533937314,
+    0.6,
+    0.5716999203105426
+   ],
+   "axis": [
+    -0.029765904843315188,
+    -0.9995568972844211,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    1.013089298901918,
+    0.6,
+    -1.151695424103236
+   ],
+   "axis": [
+    -0.1455213750217998,
+    0.970142500145332,
+    0.1940285000290664
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.8976100899687407,
+    0.537111458501289
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0.0,
+    0.8548761139501622,
+    -1.5830590131213123
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.4,
+    0.94,
+    0.02
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.5061302643750912,
+   1.57
+  ],
+  "exhaust": [
+   0.0,
+   0.26,
+   1.3
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.3600000000000001,
+    2.8101749420166016
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.3600000000000001,
+    2.810173988342285
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.87,
+    0.18,
+    1.26
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.87,
+    0.18,
+    1.26
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.87,
+    0.18,
+    -0.9399999999999997
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.87,
+    0.18,
+    -0.9399999999999997
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 318540,
+   "glass": 16000,
+   "engine": 12974,
+   "exhaust": 4624,
+   "door_front_left": 31281,
+   "door_front_right": 31450,
+   "door_rear_left": 17137,
+   "door_rear_right": 17226,
+   "glass_door_front_left": 4264,
+   "glass_door_front_right": 4268,
+   "glass_door_rear_left": 4240,
+   "glass_door_rear_right": 4244,
+   "hood": 31196,
+   "trunk": 30688,
+   "steering": 4152,
+   "wheel_front": 38257,
+   "wheel_rear": 38257,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57946,
+   "glass": 17280,
+   "far": 3828,
+   "wheel_front": 5092,
+   "wheel_front_far": 696,
+   "wheel_rear": 5092,
+   "wheel_rear_far": 696,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 691056,
+ "movingParts": 21
+}
