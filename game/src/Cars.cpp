@@ -5,6 +5,7 @@
 #include <redline/Log.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -64,6 +65,13 @@ bool g_parkedShown = true;
 } // namespace
 
 void setParkedCarsShown(bool shown) { g_parkedShown = shown; }
+static std::atomic<float> g_clearX{0.0f}, g_clearZ{0.0f}, g_clearRadius{0.0f};
+void keepKerbClear(const glm::vec3& at, float radius)
+{
+    g_clearX = at.x;
+    g_clearZ = at.z;
+    g_clearRadius = radius;
+}
 
 void setParkingFilter(ParkingFilter filter, const void* context)
 {
@@ -133,6 +141,8 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                     slot.faceBz = bz;
                     slot.faceSide = c > 0.0f ? 2 : 3;
                 }
+                if (const float r = g_clearRadius; r > 0.0f && glm::length(glm::vec2(slot.position.x - g_clearX, slot.position.z - g_clearZ)) < r)
+                    continue;
                 if (g_parkingFilter && !g_parkingFilter(g_parkingContext, slot))
                     continue;
                 out.push_back(slot);

@@ -60,6 +60,7 @@
 #include "music/GameMusic.h"
 #include "ui/VehicleMenu.h"
 #include "timetravel/PeriodClothes.h"
+#include "timetravel/TimeCarEgg.h"
 #include "timetravel/TimeTravelGame.h"
 #include "RedlineMain.h"
 #include "vehicles/VehicleAudio.h"
@@ -2236,6 +2237,9 @@ int run(int argc, char** argv, bool timeTravel)
     }
     int worldYear = tt ? sandbox::timetravel::worldEpoch(tt->circuits.present.year) : opt.year; // the city now loaded
     const sandbox::Town town = tt ? sandbox::Town::Springfield : sandbox::Town::ShyTown;
+    // The city a date gets in this town (Shy Town's own past in the crime game: timetravel/TimeCarEgg.h).
+    auto epochOf = [town](int year) { return sandbox::timetravel::epochFor(town, year); };
+    sandbox::timetravel::TimeCarEgg timeCarEgg; // the crime game's hidden time car, until it wakes
     LoadedWorld world = makeWorld(town, seed, worldYear);
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
@@ -2914,7 +2918,7 @@ int run(int argc, char** argv, bool timeTravel)
         sim.life().changes().clear();
         if (!travelling)
             giveStarterGear();
-        if (tt)
+        if (timeTravel)
             places->savePath = "redline_timetravel_save.txt"; // never the crime game's file
         if (opt.gearAll)
             gearSys.kit().giveAll();
@@ -2952,13 +2956,13 @@ int run(int argc, char** argv, bool timeTravel)
         if (missions)
             missions->abandon(sim, story);
         missions = std::make_unique<sandbox::story::MissionSystem>(*world.world);
-        if (!tt) // the crime story stays in the crime game
+        if (!timeTravel && worldYear == 0) // the crime story stays in the crime game, and in its own day
             missions->load(redline::assetPath("missions"));
     };
     makePlaces();
     // Saving: the autosave (slot 0) after a mission, buying a home, sleeping...; slots 1-5 from the pause menu.
     auto storyProgress = [&]() -> std::string {
-        if (tt)
+        if (timeTravel)
             return tt->circuits.present.text();
         if (!missions)
             return "Free roam";
@@ -3367,7 +3371,7 @@ int run(int argc, char** argv, bool timeTravel)
         const auto& date = tt->circuits.present;
         const double hour = double(date.hour) + double(date.minute) / 60.0;
         const double days = std::floor(sim.body().clock() / 24.0);
-        enterYear(sandbox::timetravel::worldEpoch(date.year));
+        enterYear(epochOf(date.year));
         sim.body().setClock((days + 1.0) * 24.0 + hour);
         glm::vec3 at = sandbox::timetravel::arrivalSpot(*world.world, from, yaw);
         if (aloft)
@@ -3404,7 +3408,7 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::timetravel::Date start = tt->home;
             tt->circuits = {};
             tt->circuits.present = start;
-            enterYear(sandbox::timetravel::worldEpoch(start.year));
+            enterYear(epochOf(start.year));
         }
         tt->placeCar(sim, sim.player().feet());
     };
@@ -3416,13 +3420,50 @@ int run(int argc, char** argv, bool timeTravel)
         beginTimeTravel(false);
     }
 
+    // The crime game's time car wakes (Teo at its wheel, or a save made after he was) or goes back to sleep.
+    sandbox::weather::SeasonMode seasonsBefore = seasons.mode;
+    float dateBefore = opt.date;
+    auto wakeTimeCar = [&](uint32_t carId) {
+        namespace ttr = sandbox::timetravel;
+        seasonsBefore = seasons.mode;
+        dateBefore = opt.date;
+        ttr::setFirstYear(ttr::kShyTownFirstYear);
+        tt = std::make_unique<ttr::TimeTravelGame>(audio.get());
+        tt->load();
+        tt->circuits.present = ttr::todayAt(sim.weather().dayOfYear(), float(std::fmod(sim.body().clock(), 24.0)));
+        tt->home = tt->circuits.present;
+        tt->carId = carId;
+    };
+    auto sleepTimeCar = [&] {
+        if (!tt || timeTravel)
+            return;
+        if (worldYear != 0) {
+            tt->circuits.present = tt->home;
+            enterYear(0);
+        }
+        if (sandbox::Car* car = sim.cars().byId(tt->carId); car && car != sim.playerCar())
+            sim.cars().remove(car);
+        tt.reset();
+        timeCarEgg.reset();
+        sandbox::timetravel::setFirstYear(sandbox::timetravel::kFirstYear);
+        seasons.mode = seasonsBefore; // the calendar is the settings' again
+        opt.date = dateBefore;
+    };
     auto loadSlot = [&](int slot) {
-        if (tt) { // its year first: a save only says where in it Teo was
+        if (tt || !timeTravel) { // its year first: a save only says where in it Teo was
             sandbox::story::StoryState saved;
             if (!sandbox::story::readFlags(sandbox::story::slotPath(slot), saved))
                 return false;
+            if (!timeTravel && saved.get("tt.present_day") == 0)
+                sleepTimeCar(); // saved before the car woke
+            else if (!timeTravel && !tt)
+                wakeTimeCar(0);
+        }
+        if (tt) {
+            sandbox::story::StoryState saved;
+            sandbox::story::readFlags(sandbox::story::slotPath(slot), saved);
             tt->restore(saved);
-            enterYear(sandbox::timetravel::worldEpoch(tt->circuits.present.year));
+            enterYear(epochOf(tt->circuits.present.year));
         }
         missions->abandon(sim, story);
         missionVoice.stop();
@@ -3446,6 +3487,7 @@ int run(int argc, char** argv, bool timeTravel)
         story.clear();
         playSeconds = 0.0f;
         flying = false;
+        sleepTimeCar();
         if (tt) {
             beginTimeTravel(true);
             faceCameraBehindPlayer();
@@ -5223,10 +5265,14 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.wireframe = !renderer.wireframe;
         if (window.wasKeyPressed(redline::Key::F2))
             renderer.shadowsEnabled = !renderer.shadowsEnabled;
+        if (!timeTravel && !tt && timeCarEgg.update(sim)) {
+            wakeTimeCar(timeCarEgg.carId);
+            frontEnd.toast("THE DASH WAKES UP. T: THE KEYPAD");
+        }
         if (tt) {
             // The city of the year that's set, ready before you get up to speed (on half the cores).
             const auto& c = tt->circuits;
-            const int want = c.hasDestination ? sandbox::timetravel::worldEpoch(c.destination.year) : worldYear;
+            const int want = c.hasDestination ? epochOf(c.destination.year) : worldYear;
             const bool busy = eraBuild.valid() && eraBuild.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
             if (want != worldYear && !busy && (!eraBuild.valid() || eraBuilding != want)) {
                 if (eraBuild.valid())

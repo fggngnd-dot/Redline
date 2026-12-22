@@ -54,6 +54,8 @@ using ParkingFilter = bool (*)(const void* context, const ParkedSlot& slot);
 void setParkingFilter(ParkingFilter filter, const void* context);
 // Leaves every kerb empty (--noparked, for shots of the past until period cars exist).
 void setParkedCarsShown(bool shown);
+// One spot of kerb no parked car takes (the hidden time car's: timetravel/TimeCarEgg.h). A radius of 0 frees it.
+void keepKerbClear(const glm::vec3& at, float radius);
 
 // A dent: where the body was hit (car frame), which way it was pushed, how deep and how wide.
 struct Dent {

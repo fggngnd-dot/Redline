@@ -653,6 +653,8 @@ add_library(RedlineGame STATIC
     src/timetravel/HoverDrive.h
     src/timetravel/TimeCarParts.cpp
     src/timetravel/TimeCarParts.h
+    src/timetravel/TimeCarEgg.cpp
+    src/timetravel/TimeCarEgg.h
     src/timetravel/TimeCircuits.cpp
     src/timetravel/PeriodClothes.cpp
     src/timetravel/TimePanel.cpp

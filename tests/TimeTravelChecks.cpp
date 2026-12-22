@@ -24,6 +24,7 @@
 #include "springfield/StreetDressing.h"
 #include "springfield/Springfield.h"
 #include "story/StoryState.h"
+#include "timetravel/TimeCarEgg.h"
 #include "timetravel/TimeTravelGame.h"
 
 #include <vector>
@@ -466,6 +467,71 @@ void oldShyTown()
     check(old && older && std::string(old) != older && !periodShopName(SignKind::Store, 7, 0), "each year letters its own shops", 0);
 }
 
+// The crime game's easter egg: the time car asleep in a river alley, and the old Shy Towns it goes to.
+void egg()
+{
+    std::printf("The hidden time car\n");
+    check(shyTownEpoch(1871) == 1871 && shyTownEpoch(1865) == 1871, "the 1860s get the wooden city", shyTownEpoch(1865));
+    check(shyTownEpoch(1872) == 1926 && shyTownEpoch(1926) == 1926 && shyTownEpoch(1955) == 1926, "after the fire, the 1926 city", shyTownEpoch(1955));
+    check(shyTownEpoch(1960) == 0 && shyTownEpoch(2026) == 0, "and today's from 1960", shyTownEpoch(1960));
+    check(epochFor(Town::Springfield, 1955) == worldEpoch(1955), "Springfield keeps its own years");
+    check(!Date{1871, 10, 8, 21, 0}.valid(), "the keypad stops at 1900 in Springfield");
+    setFirstYear(kShyTownFirstYear);
+    check(Date{1871, 10, 8, 21, 0}.valid() && !Date{1859, 12, 31, 12, 0}.valid(), "and at 1860 with the egg");
+    setFirstYear(kFirstYear);
+    glm::vec3 none;
+    float noYaw = 0.0f;
+    check(!hidingPlace(*city(0), none, noYaw), "no hiding place in Springfield");
+
+    const auto now = shyTown(0);
+    glm::vec3 at;
+    float yaw = 0.0f;
+    check(hidingPlace(*now, at, yaw), "a hiding place in Shy Town");
+    const int bx = now->blockX(at.x), bz = now->blockZ(at.z);
+    check(now->roadX(bx, bz) == RoadKind::Street, "at the kerb of a street");
+    // Fuel for the way home: something to look through on the 1871 streets round it.
+    const auto fire = shyTown(1871);
+    int bins = 0;
+    std::vector<StreetProp> props;
+    for (int z = bz - 3; z <= bz + 3; ++z)
+        for (int x = bx - 3; x <= bx + 3; ++x) {
+            props.clear();
+            streetPropsForBlock(*fire, x, z, props);
+            for (const StreetProp& p : props)
+                bins += trashIn(p.kind) > 0.0f;
+        }
+    check(bins > 0, "1871: bins to fill the hopper near it", bins);
+
+    Simulation sim(now);
+    sim.trafficEnabled = sim.pedestriansEnabled = false;
+    TimeCarEgg egg;
+    const glm::vec3 start = sim.player().feet();
+    const bool near = glm::distance(glm::vec2(start.x, start.z), glm::vec2(at.x, at.z)) < TimeCarEgg::kParkWithin;
+    check(!egg.update(sim) && (egg.carId != 0) == near, "parked only once Teo is near", glm::distance(start, at));
+    sim.spawnPlayer(at + glm::vec3(4.0f, 0.5f, 4.0f), 0.0f);
+    egg.update(sim);
+    Car* car = sim.cars().byId(egg.carId);
+    check(car && car->model == TimeTravelGame::carModel(), "the time car waits there");
+    if (!car)
+        return;
+    const float off = glm::distance(glm::vec2(car->current.position.x, car->current.position.z), glm::vec2(at.x, at.z));
+    check(off < 0.5f, "at the spot, m", off);
+    std::vector<ParkedSlot> slots;
+    for (int z = bz - 1; z <= bz + 1; ++z)
+        for (int x = bx - 1; x <= bx + 1; ++x)
+            parkedCarsForBlock(*now, x, z, slots);
+    float nearest = 1e9f;
+    for (const ParkedSlot& p : slots)
+        nearest = std::min(nearest, glm::distance(glm::vec2(p.position.x, p.position.z), glm::vec2(at.x, at.z)));
+    check(nearest > 4.0f, "no parked car in its place, m", nearest);
+    for (int i = 0; i < 60; ++i)
+        sim.update(SimInput{}, Simulation::kStep);
+    check(car->damage < 0.02f && std::abs(car->current.position.y - at.y) < 0.6f, "standing at the kerb, m", car->current.position.y - at.y);
+    check(!egg.update(sim), "asleep until he's at the wheel");
+    sim.putPlayerInCar(*car);
+    check(egg.update(sim), "and it wakes when he is");
+}
+
 // Up on the thrusters, out over the city and back down on its wheels.
 void flight()
 {
@@ -895,6 +961,7 @@ int main()
     there();
     letGo();
     oldShyTown();
+    egg();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);
     return g_failures ? 1 : 0;

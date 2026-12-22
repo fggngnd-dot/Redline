@@ -465,7 +465,7 @@ void TimeTravelGame::tap(const std::string& key)
         if (e == Entry::Bad) {
             play("ui/error", 0.7f);
             m_parts.panel.showError();
-            m_note = "NO SUCH DATE: MONTH, DAY AND YEAR, " + std::to_string(kFirstYear) + " TO " + std::to_string(kLastYear);
+            m_note = "NO SUCH DATE: MONTH, DAY AND YEAR, " + std::to_string(firstYear()) + " TO " + std::to_string(kLastYear);
             m_noteTime = 3.5f;
         } else if (e == Entry::Set) {
             play("ui/confirm", 0.8f);
