@@ -88,7 +88,7 @@ GameDay LifeSystem::gameOn(int d) const
     float doy = m_dayOfYear + float(d - day());
     doy = std::fmod(doy + 3650.0f, 365.0f);
     const int weekday = d % 7;
-    // Ballgames at Wriggly Field: three-game series, about half of them at home.
+    // Ballgames at Lakeview Field: three-game series, about half of them at home.
     if (m_wrigglyBx >= 0 && doy >= 88.0f && doy <= 270.0f) {
         const int series = int((doy - 88.0f) / 3.0f);
         const bool home = (hashOf(0xBA5EBA11ULL, series) & 1u) == 0u;
@@ -103,7 +103,7 @@ GameDay LifeSystem::gameOn(int d) const
             return g;
         }
     }
-    // Football at Shoulder Field: every other Sunday, September to December, noon.
+    // Football at Lakefront Stadium: every other Sunday, September to December, noon.
     if (m_shoulderBx >= 0 && doy >= 250.0f && doy <= 362.0f && weekday == 6 &&
         (hashOf(0xF007ULL, int(doy / 7.0f)) & 1u) == 0u) {
         g.on = true;
@@ -348,7 +348,8 @@ float LifeSystem::blockOutdoors(int cx, int cz)
             workers += pk.workers;
             blocks[size_t(nb++)] = pk;
         }
-    Random rng(hashOf(0x0D7D0045ULL, cx, cz, slot));
+    // (The same people sampled wet or dry, so rain only ever sends some of them indoors.)
+    Random rng(hashOf(0x0D7D0045ULL, cx, cz, slot & ~1));
     auto outsideHere = [&](ResidentId id) {
         const Resident r = m_census->resident(id);
         if (r.id == kNobody || r.job == Occupation::Child)

@@ -76,17 +76,17 @@ glm::vec2 roundTheBlock(const World& w, const TrafficAgent& a, const Face& to, f
 const char* crewName(CrewKind k)
 {
     switch (k) {
-    case CrewKind::Garbage: return "Streets & Sanitization garbage truck";
+    case CrewKind::Garbage: return "Streets & Sanitation garbage truck";
     case CrewKind::Sweeper: return "street sweeper";
     case CrewKind::ParkingAide: return "parking aide";
-    case CrewKind::Tow: return "Untied Road Towing";
+    case CrewKind::Tow: return "Calder Road Towing";
     case CrewKind::Pothole: return "Dept. of Transportation pothole crew";
-    case CrewKind::AnimalControl: return "Animal Scare & Control";
-    case CrewKind::LineCrew: return "ComEdy Electric line crew";
-    case CrewKind::Rodent: return "Bureau of Rodent Relations";
+    case CrewKind::AnimalControl: return "Animal Care & Control";
+    case CrewKind::LineCrew: return "Lakeshore Electric line crew";
+    case CrewKind::Rodent: return "Bureau of Rodent Control";
     case CrewKind::Construction: return "building site crew";
     case CrewKind::Coroner: return "Crook County Medical Examiner";
-    case CrewKind::Mail: return "U.S. Postal Disservice carrier";
+    case CrewKind::Mail: return "U.S. Mail carrier";
     case CrewKind::SchoolBus: return "school bus";
     case CrewKind::Landscaper: return "landscaping crew";
     case CrewKind::SnowPlow: return "Snow Command plow";
@@ -156,7 +156,7 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
             m_newsModels[carCatalogue()[i].liveryVariant] = int(i);
     const auto& list = carCatalogue();
     for (size_t i = 0; i < list.size(); ++i)
-        if (list[i].model == "F-1500" && list[i].livery == Livery::None)
+        if (list[i].model == "G-1500" && list[i].livery == Livery::None)
             m_pickupModel = int(i);
 }
 

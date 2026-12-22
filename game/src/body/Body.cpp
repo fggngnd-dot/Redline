@@ -118,7 +118,7 @@ const std::vector<const char*>& tattooDesigns()
 {
     static const std::vector<const char*> v{"Shy Town skyline", "Lake Kaskaw anchor", "Rose and dagger",
                                             "Skull with dice", "\"MOM\" heart",   "Koi fish",
-                                            "Barbed wire band", "Grubs bear cub", "Red six-point star"};
+                                            "Barbed wire band", "Ivies bear cub", "Red six-point star"};
     return v;
 }
 

@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # A rider with theories. Teo can play along or push back; playing along
 # gets five stars and a pamphlet, pushing back gets a long silence.
@@ -10,14 +10,14 @@
 mission lyft_theories
 title "The theorist"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "A rider with some things the government doesn't want you to know."
 requires done.out
 repeatable
 weight 0.6
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 
@@ -45,7 +45,7 @@ if roll.theory == 1
 elif roll.theory == 2
   say fare "Pigeons. Shy Town pigeons. You ever seen a baby one? No. Because they're shipped in. Every night. From Misery."
 else
-  say fare "Wheelie's Tower sways three feet in the wind. Three feet. That's not wind, man. That's breathing."
+  say fare "Sentinel Tower sways three feet in the wind. Three feet. That's not wind, man. That's breathing."
 end
 wait_talk
 choice theory "The rider's waiting for your take." 8 1
@@ -55,7 +55,7 @@ if choice.theory == along
   say teo "I've wondered about that, honestly."
   say fare "I KNEW you were awake. You have awake eyes. Take this. Read it. Then burn it."
   set gig.mood 1
-  log "Lyfted: a rider left Teo a photocopied pamphlet about the lake."
+  log "RideLine: a rider left Teo a photocopied pamphlet about the lake."
 else
   say teo "Pretty sure that's not how any of that works."
   say fare "...That's exactly what they'd want you to say."

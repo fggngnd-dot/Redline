@@ -29,6 +29,8 @@ float deedHours(Deed d)
     case Deed::Robbed: case Deed::Hurt: return 20000.0f;
     case Deed::SawKilling: return 30000.0f;
     case Deed::KinKilled: return 40000.0f;
+    case Deed::KinHurt: return 12000.0f;
+    case Deed::FriendKilled: return 25000.0f;
     default: return 0.0f;
     }
 }
@@ -48,6 +50,8 @@ const char* deedName(Deed d)
     case Deed::SawCrime: return "saw-crime";
     case Deed::SawKilling: return "saw-killing";
     case Deed::KinKilled: return "kin-killed";
+    case Deed::KinHurt: return "kin-hurt";
+    case Deed::FriendKilled: return "friend-killed";
     default: return "?";
     }
 }
@@ -66,6 +70,8 @@ float deedWeight(Deed d)
     case Deed::Hurt: return 30.0f;
     case Deed::SawKilling: return 40.0f;
     case Deed::KinKilled: return 50.0f;
+    case Deed::KinHurt: return 20.0f;
+    case Deed::FriendKilled: return 35.0f;
     default: return 1.0f;
     }
 }
@@ -83,6 +89,8 @@ float deedAttitude(Deed d)
     case Deed::Robbed: return -0.9f;
     case Deed::SawKilling: return -0.6f;
     case Deed::KinKilled: return -1.0f;
+    case Deed::KinHurt: return -0.6f;
+    case Deed::FriendKilled: return -0.8f;
     default: return 0.0f;
     }
 }
@@ -97,6 +105,8 @@ float deedFear(Deed d)
     case Deed::Robbed: return 0.7f;
     case Deed::SawKilling: return 0.9f;
     case Deed::KinKilled: return 0.2f;
+    case Deed::KinHurt: return 0.1f;
+    case Deed::FriendKilled: return 0.15f;
     default: return 0.0f;
     }
 }
@@ -158,7 +168,8 @@ PersonMemory& MemoryStore::note(ResidentId id, Deed deed, double now, glm::vec2 
         m.id = id;
         m.firstSeen = now;
     }
-    if (m.meetings == 0 && deed != Deed::KinKilled) {
+    const bool heard = deed == Deed::KinKilled || deed == Deed::KinHurt || deed == Deed::FriendKilled;
+    if (m.meetings == 0 && !heard) {
         m.meetings = 1;
         m.hearsay = false;
     } else if (m.meetings == 0)
@@ -222,7 +233,12 @@ void MemoryStore::save(std::ostream& f) const
             std::snprintf(buf, sizeof buf, " %d %.4f %.1f %.1f %u", int(i.deed), i.when, double(i.where.x), double(i.where.y), i.incident);
             f << buf;
         }
-        f << " f" << (m.hearsay ? 1 : 0) << (m.told ? 1 : 0) << (m.grudge ? 1 : 0) << '\n';
+        f << " f" << (m.hearsay ? 1 : 0) << (m.told ? 1 : 0) << (m.grudge ? 1 : 0);
+        if (m.revengeTries > 0 || m.lost) {
+            std::snprintf(buf, sizeof buf, " r%u:%.3f:%u:%u", unsigned(m.revengeTries), m.revengeAt, m.lost, unsigned(m.lostTie));
+            f << buf;
+        }
+        f << '\n';
     }
 }
 
@@ -253,6 +269,17 @@ bool MemoryStore::loadLine(const std::string& line)
         m.hearsay = flags[1] == '1';
         m.told = flags[2] == '1';
         m.grudge = flags[3] == '1';
+    }
+    std::string rev;
+    if (in >> rev && rev.size() > 2 && rev[0] == 'r') {
+        unsigned tries = 0, lost = 0, tie = 0;
+        double at = 0.0;
+        if (std::sscanf(rev.c_str() + 1, "%u:%lf:%u:%u", &tries, &at, &lost, &tie) >= 2) {
+            m.revengeTries = uint8_t(std::min(tries, 255u));
+            m.revengeAt = at;
+            m.lost = lost;
+            m.lostTie = uint8_t(tie);
+        }
     }
     if (m.id)
         m_people[m.id] = m;

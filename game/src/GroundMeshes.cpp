@@ -425,7 +425,7 @@ void elStrip(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int ax
         if (bentsDown)
             continue; // (no name boards or stairs on a station that's half gone)
         // The station's name boards hang under the canopy, facing the tracks and the street.
-        if (const SignRef* sign = signNamed("Constantly Tardy Authority")) {
+        if (const SignRef* sign = signNamed("Shy Town Transit Authority")) {
             for (float a : {glm::mix(p0, p1, 0.3f), glm::mix(p0, p1, 0.7f)}) {
                 const glm::vec2 c = f.at(a, s * 7.02f);
                 const glm::vec3 out = f.alongX ? glm::vec3(0, 0, s) : glm::vec3(s, 0, 0);

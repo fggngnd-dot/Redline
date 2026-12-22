@@ -1,6 +1,6 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
-# Shy Town's oldest story, Lyfted edition: a late pickup at a cemetery gate,
+# Shy Town's oldest story, RideLine edition: a late pickup at a cemetery gate,
 # a young woman dressed for a dance in another decade, cold as the lake.
 # Halfway there she is simply not in the car any more (`vanish`). The app
 # marks the trip complete anyway. Night only, and rare.
@@ -12,14 +12,14 @@
 mission lyft_hitchhiker
 title "The fare from the cemetery gate"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "A late pickup at a cemetery. A rider dressed for a dance."
 requires done.out and gig.night == 1
 repeatable
 weight 0.12
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice 6
 
@@ -58,6 +58,6 @@ say app phone "Your rider has marked the trip complete. Rating: five stars."
 say teo "She what?"
 set gig.mood 2
 set gig.cash_tip 1
-log "Lyfted: a rider from the cemetery gate vanished from the back seat. A 1930s silver dollar was on the seat."
+log "RideLine: a rider from the cemetery gate vanished from the back seat. A 1930s silver dollar was on the seat."
 wait_talk
 pass

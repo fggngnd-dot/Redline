@@ -219,7 +219,7 @@ void WildCountry::placeStore(const World& w)
     const glm::vec2 lo = w.blockMin(bestX, bestZ), mid = lo + glm::vec2(w.settings().blockSize * 0.5f);
     // Face the road.
     const float yaws[4] = {kPi, 0.0f, -kPi * 0.5f, kPi * 0.5f};
-    Poi store{PoiKind::OutdoorStore, mid, yaws[bestSide], "Bass Ackwards Outdoor World", 34.0f};
+    Poi store{PoiKind::OutdoorStore, mid, yaws[bestSide], "Ironback Outdoor World", 34.0f};
     // The building stands toward the back of the block, its parking lot toward the road.
     const glm::vec2 front(std::sin(store.yaw), std::cos(store.yaw));
     store.position = mid - front * 8.0f;
@@ -529,7 +529,7 @@ void buildStore(MeshBuilder& mb, const World& w, const Poi& poi, bool far)
     mb.quad({-9.3f, 3.35f, z1 + 3.6f}, {9.3f, 3.35f, z1 + 3.6f}, {9.3f, 4.3f, z1}, {-9.3f, 4.3f, z1}, kGreenRoof, Material::Plain);
     mb.quad({9.3f, 3.33f, z1 + 3.6f}, {-9.3f, 3.33f, z1 + 3.6f}, {-9.3f, 4.28f, z1}, {9.3f, 4.28f, z1}, kGreenRoof * 0.6f, Material::Plain);
     // The sign over the porch, and windows either side.
-    if (const SignRef* s = signNamed("BASS ACKWARDS OUTDOOR WORLD"))
+    if (const SignRef* s = signNamed("IRONBACK OUTDOOR WORLD"))
         wallSign(mb, {0.0f, 6.6f, z1 + 0.32f}, {0, 0, 1}, 1.15f, *s, 13.0f);
     if (!far)
         for (float x : {-11.5f, -6.0f, 6.0f, 11.5f})
