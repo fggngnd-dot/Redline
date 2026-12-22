@@ -95,4 +95,9 @@ struct LensWater {
     void update(float density, float speed, float dt);
 };
 
+// How hard the air buffets you inside a cloud (clouds C4): a camera shake amount 0..~0.4 for
+// CameraTrauma::sustain. Cumulus are full of updrafts: light chop in a thin edge, moderate
+// in a heap's heart, worse the faster you fly through it; none in clear air or at a walk.
+float cloudBuffet(float density, float speed);
+
 } // namespace sandbox::weather

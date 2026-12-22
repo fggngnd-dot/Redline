@@ -177,6 +177,9 @@ int main()
         check(lw.streak > 0.5f, "at 60 m/s the drops streak back", lw.streak);
         for (int i = 0; i < 900; ++i) lw.update(0.0f, 60.0f, 1.0f / 60.0f); // 15 s in clear air
         check(lw.water < 0.02f, "out in clear air the slipstream clears it", lw.water);
+        check(sandbox::weather::cloudBuffet(0.0f, 80.0f) == 0.0f, "no buffeting in clear air", 0.0);
+        const float edge = sandbox::weather::cloudBuffet(0.05f, 60.0f), heart = sandbox::weather::cloudBuffet(0.5f, 60.0f);
+        check(heart > edge * 2.0f && heart < 0.45f, "a heap's heart buffets harder than its edge (and within reason)", heart);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll cloud checks passed\n", g_failures);

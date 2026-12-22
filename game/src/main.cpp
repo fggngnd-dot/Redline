@@ -8770,6 +8770,14 @@ int run(int argc, char** argv, bool timeTravel)
                             window.rumble(0.7f * settings.vibrationStrength, 0.5f * settings.vibrationStrength, 0.2f);
                     }
                 }
+                {
+                    // Flying through cloud: the updrafts inside buffet you (clouds C4).
+                    static glm::vec3 lastBuffetPos = playPos;
+                    const float speed = dt > 0.0f ? std::min(glm::length(playPos - lastBuffetPos) / dt, 300.0f) : 0.0f;
+                    lastBuffetPos = playPos;
+                    if (const float b = sandbox::weather::cloudBuffet(sim.clouds().densityAt(playPos), speed); b > 0.0f)
+                        trauma.sustain(b);
+                }
                 trauma.step(dt);
             }
             cinema.shakeScale = shakeSetting;

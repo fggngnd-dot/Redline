@@ -222,4 +222,13 @@ void LensWater::update(float density, float speed, float dt)
     streak = std::clamp(speed / 70.0f, 0.0f, 1.0f);
 }
 
+float cloudBuffet(float density, float speed)
+{
+    if (density <= 0.0f || speed < 8.0f)
+        return 0.0f;
+    const float inCloud = std::clamp(density / 0.4f, 0.0f, 1.0f);
+    const float fast = std::clamp((speed - 8.0f) / 60.0f, 0.0f, 1.0f);
+    return (0.06f + 0.3f * inCloud) * (0.4f + 0.6f * fast);
+}
+
 } // namespace sandbox::weather
