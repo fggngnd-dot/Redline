@@ -177,7 +177,7 @@ def pemberton():
         s = c.take(lambda P, A: np.minimum(rrect([A[:, 0] - 1.98, P[:, 1] - .735, .762 - P[:, 1], np.full(len(P), 1.)], .008), 1.7 - A[:, 1])); skin_lamp(h, s, TAIL, .02, BLK, .002, fine=f)
         s = c.take(c.face(rr(-1, .74, .40, .665, .04), False, 1.2)); s.offset(-.09).put(h, BLK); s.hem(h, CARB, .09); [box(c.lone, (0, y, -c.L2 + .10), (.66, .003, .02), CARB, None, .001) for y in np.arange(.53, .66, .022)]
         # the side blade and its intake behind the door
-        s = c.take(c.side(lambda z, y: rrect([c.z(2.80) - z + (y - .5) * .5, z - (y - .5) * .5 - c.z(3.04), y - .30, .70 - y], .03))); s.offset(-.12).put(h, BLK); s.hem(h, GOLD, .12, .004)
+        s = c.take(c.side(lambda z, y: rrect([c.z(2.97) - z + (y - .5) * .5, z - (y - .5) * .5 - c.z(3.21), y - .30, .70 - y], .03))); s.offset(-.12).put(h, BLK); s.hem(h, GOLD, .12, .004)
         for i in range(3): s = c.take(c.side(lambda z, y, i=i: rrect([c.z(1.52 + .055 * i) - z - (y - .5) * .4, z + (y - .5) * .4 - c.z(1.545 + .055 * i), y - .52, .70 - y], .008))); s.offset(-.03).put(h, BLK); s.hem(h, BLK, .03)
     def after(c):
         p = c.lone; f = c.fine; z = -c.L2 + .05

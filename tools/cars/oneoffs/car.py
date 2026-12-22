@@ -367,7 +367,7 @@ def tune_hinges(c, M):
             return out
         best = None
         for pv, ax in cands:
-            w = sweep(pv, ax); k = len(w); kmin = int(np.ceil((30 if bon else 45 if door else 40) / deg * len(w)))
+            w = sweep(pv, ax); k = len(w); kmin = int(np.ceil((30 if bon else 45 if door else 28) / deg * len(w)))
             while k > kmin and w[k - 1] > cs.CLIP_MM: k -= 1
             sc = max(w[:k]) + .8 * (len(w) - k)   # what clips within the swing it keeps, and a little for every step it gives up
             if best is None or sc < best[0] - .5: best = (sc, pv, ax, w)
@@ -377,7 +377,7 @@ def tune_hinges(c, M):
         if bon and max(w) > cs.CLIP_MM:   # a bonnet side props up only as far as it clears the wings and lamps
             k = next((i for i, v in enumerate(w) if v > cs.CLIP_MM), len(w)); h["openDegrees"] = round(max(20., deg * k / cs.STEPS), 1); continue
         if max(w) > cs.CLIP_MM:
-            lo = 30 if bon else 45 if door else 40; k = len(w)
+            lo = 30 if bon else 45 if door else 28; k = len(w)
             while k > 0 and w[k - 1] > cs.CLIP_MM: k -= 1   # the run of clipping steps at the end of the swing
             a_ = deg * k / cs.STEPS
             if a_ >= lo: h["openDegrees"] = round(a_, 1)
