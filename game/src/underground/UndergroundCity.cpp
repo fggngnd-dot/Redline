@@ -118,6 +118,9 @@ Site makeKellys(const World& w, const Lot& lot, const BlockPlan& plan)
         s.rooms.push_back({B(0.9f, F, 25.6f, 2.0f, F + 2.15f, 56.9f), "the coal tunnel"}); // 7
         s.rooms.push_back({B(0.9f, F, 56.9f, 2.0f, 0.05f, 58.0f), "the coal hole"});     // 8
     }
+    // The peephole door's opening through the wall: lit as the speakeasy, so the door's room side
+    // (it shuts inside the wall's thickness) takes the room's lamplight and not the dark outside.
+    s.rooms.push_back({B(14.15f, F, 19.55f, 15.1f, F + 2.1f, 19.95f), "the speakeasy"});
     s.hiddenFrom = 5;
     // Holes: the sidewalk doors, the coal hole.
     s.cuts.push_back(B(kHatchA0, 0.0f, kHatchD0, kHatchA1, 0.0f, kHatchD1));
@@ -1408,7 +1411,8 @@ void buildSpeakeasy(MeshBuilder& mb, const World& w, const Site& s, bool far)
         }
         // Pendants over the bar.
         for (const Lamp& l : s.lamps)
-            if (l.kind == LightKind::Sconce && l.room == 6 && std::abs(l.at.y - (C - 0.7f)) < 0.01f) {
+            // (The wall sconces hang at the same height: told apart by which wall they're on.)
+            if (l.kind == LightKind::Sconce && l.room == 6 && std::abs(l.at.y - (C - 0.7f)) < 0.01f && -l.at.z - kOd > 22.0f) {
                 const glm::vec3 plan = l.at + glm::vec3(kOa, 0.0f, 0.0f);
                 pendantFitting(mb, {plan.x, l.at.y, -(-l.at.z - kOd)}, C - 0.115f);
             }
@@ -1455,17 +1459,49 @@ void buildSpeakeasy(MeshBuilder& mb, const World& w, const Site& s, bool far)
         mb.cylinder(P(0.75f, F + 1.36f, 21.65f), 0.06f, 0.16f, {0.80f, 0.82f, 0.80f}, Material::Plain, 10);
         // The fittings.
         for (const Lamp& l : s.lamps)
-            if (l.kind == LightKind::Sconce && l.room == 6 && std::abs(l.at.y - (F + 1.85f)) < 0.01f)
+            if (l.kind == LightKind::Sconce && l.room == 6 && std::abs(l.at.y - (F + 1.85f)) < 0.01f && -l.at.z - kOd < 21.0f)
                 sconceFitting(mb, {l.at.x + kOa, l.at.y, -(-l.at.z - kOd)}, {0, 0, -1});
         // The peephole door's frame on this side, a coat rack by it.
         S(mb, 14.05f, F, d0 + 0.0f, 14.15f, F + 2.15f, d0 + 0.05f, kWalnut * 0.8f, sf.wood);
         S(mb, 15.1f, F, d0 + 0.0f, 15.2f, F + 2.15f, d0 + 0.05f, kWalnut * 0.8f, sf.wood);
         S(mb, 14.05f, F + 2.05f, d0, 15.2f, F + 2.15f, d0 + 0.05f, kWalnut * 0.8f, sf.wood);
-        cylinderAlong(mb, P(12.8f, F, 20.25f), P(12.8f, F + 1.8f, 20.25f), 0.025f, kWalnut, Material::Plain, 6);
+        cylinderAlong(mb, P(12.8f, F + 0.06f, 20.25f), P(12.8f, F + 1.8f, 20.25f), 0.025f, kWalnut * 0.6f, Material::Plain, 12);
+        mb.ellipsoid(P(12.8f, F + 1.82f, 20.25f), {0.035f, 0.04f, 0.035f}, kWalnut * 0.6f, Material::Plain, 12, 6); // the finial
+        for (int k = 0; k < 4; ++k) { // four splayed feet
+            const float ang = kPi * 0.25f + kPi * 0.5f * float(k);
+            const glm::vec3 tip = P(12.8f + std::cos(ang) * 0.26f, F + 0.012f, 20.25f + std::sin(ang) * 0.26f);
+            cylinderAlong(mb, P(12.8f, F + 0.22f, 20.25f), tip, 0.016f, kWalnut * 0.6f, Material::Plain, 8);
+            mb.ellipsoid(tip, {0.022f, 0.012f, 0.022f}, kBrass * 0.7f, Material::Plain, 8, 4);
+        }
+        // Hats on two hooks (a fedora and a homburg), an overcoat on a third.
+        for (int k : {0, 2}) {
+            const float ang = kPi * 0.5f * float(k);
+            const glm::vec3 c = P(12.8f + std::cos(ang) * 0.2f, F + 1.76f, 20.25f + std::sin(ang) * 0.2f);
+            const glm::vec3 felt = k == 0 ? glm::vec3(0.07f, 0.06f, 0.05f) : glm::vec3(0.09f, 0.09f, 0.085f);
+            mb.loft({{c, 0.15f, 0.13f, felt * 0.8f}, {c + glm::vec3(0, 0.012f, 0), 0.155f, 0.135f, felt}, {c + glm::vec3(0, 0.016f, 0), 0.09f, 0.08f, felt},
+                     {c + glm::vec3(0, 0.04f, 0), 0.092f, 0.082f, felt * 0.45f}, // the band
+                     {c + glm::vec3(0, 0.045f, 0), 0.09f, 0.08f, felt}, {c + glm::vec3(0, 0.11f, 0), 0.08f, 0.065f, felt},
+                     {c + glm::vec3(0, 0.12f, 0), 0.03f, 0.02f, felt * 0.9f}},
+                    {1, 0, 0}, {0, 0, -1}, 24, Material::Plain, true, true);
+        }
+        {
+            const glm::vec3 hook = P(12.8f, F + 1.72f, 20.25f + 0.2f);
+            // Hung by its loop: the collar up round the hook, shoulders slumped, the skirt hanging.
+            const glm::vec3 wool{0.055f, 0.05f, 0.05f};
+            mb.loft({{hook + glm::vec3(0, -0.01f, -0.02f), 0.035f, 0.025f, wool * 0.8f},
+                     {hook + glm::vec3(0, -0.07f, -0.04f), 0.09f, 0.05f, wool},
+                     {hook + glm::vec3(0, -0.15f, -0.06f), 0.17f, 0.07f, wool * 1.1f},
+                     {hook + glm::vec3(0, -0.35f, -0.08f), 0.16f, 0.08f, wool},
+                     {hook + glm::vec3(0, -0.7f, -0.09f), 0.15f, 0.08f, wool},
+                     {hook + glm::vec3(0, -1.0f, -0.1f), 0.17f, 0.09f, wool * 0.9f}},
+                    {1, 0, 0}, {0, 0, -1}, 24, Material::Plain, false, true);
+            for (float y : {-0.3f, -0.45f, -0.6f}) // the buttons
+                mb.ellipsoid(hook + glm::vec3(0.0f, y, -0.09f - 0.08f), {0.012f, 0.012f, 0.006f}, {0.03f, 0.03f, 0.03f}, Material::Plain, 6, 3);
+        }
         for (int k = 0; k < 4; ++k) {
             const float ang = kPi * 0.5f * float(k);
             cylinderAlong(mb, P(12.8f, F + 1.7f, 20.25f), P(12.8f + std::cos(ang) * 0.18f, F + 1.78f, 20.25f + std::sin(ang) * 0.18f), 0.01f,
-                          kBrass, Material::Plain, 4);
+                          kBrass, Material::Plain, 6);
         }
     }
     // ---- The coal tunnel ----------------------------------------------------------------------

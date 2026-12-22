@@ -965,7 +965,7 @@ MeshData doorMesh(const Door& d)
                     auto skin = [&](float x0, float y0, float x1, float y1, float a, float b, const glm::vec3& c) {
                         mb.box({x0, y0, std::min(inF + g * a, inF + g * b)}, {x1, y1, std::max(inF + g * a, inF + g * b)}, c, Material::Plain, false);
                     };
-                    const glm::vec3 wal = d.colour * 0.72f;
+                    const glm::vec3 wal = d.colour * 0.85f;
                     skin(0.0f, 0.0f, W, H, 0.0f, 0.012f, wal * 0.9f);
                     skin(0.0f, 0.0f, 0.11f, H, 0.012f, 0.03f, wal);            // the stiles
                     skin(W - 0.11f, 0.0f, W, H, 0.012f, 0.03f, wal);
