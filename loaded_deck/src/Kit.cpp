@@ -1,4 +1,5 @@
 #include "Kit.h"
+#include "TableDice.h"
 
 #include "Geo.h"
 
