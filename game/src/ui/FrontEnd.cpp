@@ -1357,6 +1357,7 @@ void FrontEnd::drawCredits(redline::OverlayCanvas& c, glm::vec2 size, float s)
         {0, "TYPE"},
         {1, "Bebas Neue by Dharma Type   Barlow by Jeremy Tribby"},
         {1, "Atkinson Hyperlegible by the Braille Institute"},
+        {1, "Signs: Oswald by Vernon Adams"},
         {1, "Anton, Archivo Black, Lobster, Abril Fatface (SIL Open Font License)"},
         {2, ""},
         {0, "SPECIAL THANKS"},

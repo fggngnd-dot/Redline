@@ -1,11 +1,11 @@
 #include "Signs.h"
+#include "SignFont.h"
 #include "buildings/Collection.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
-#include <redline/Font.h>
 #include <redline/Log.h>
 #include <vector>
 
@@ -13,13 +13,11 @@ namespace sandbox {
 
 namespace {
 
-enum class Face { Bold, Wide, Script, Serif, Tall };
-
 struct Brand {
     const char* name;
     SignKind kind;
     uint32_t bg, fg; // 0xRRGGBB, sRGB
-    Face face;
+    Face face; // used only when SignFont.h picks no single sign font
     uint32_t stripe = 0; // optional coloured band along the bottom
 };
 
@@ -183,16 +181,9 @@ void fill(std::vector<uint8_t>& img, int x0, int y0, int x1, int y1, uint32_t rg
 
 void registerSigns(redline::TextureLibrary& library)
 {
-    const char* files[5] = {"fonts/anton/Anton-Regular.ttf", "fonts/archivoblack/ArchivoBlack-Regular.ttf",
-                            "fonts/lobster/Lobster-Regular.ttf", "fonts/abrilfatface/AbrilFatface-Regular.ttf",
-                            "fonts/bebasneue/BebasNeue-Regular.ttf"};
-    std::array<redline::Font, 5> fonts;
-    int loaded = 0;
-    for (int i = 0; i < 5; ++i)
-        loaded += fonts[size_t(i)].load(redline::assetPath(files[i])) ? 1 : 0;
-    if (loaded < 5)
-        redline::log::warn("Sign fonts missing (" + std::to_string(5 - loaded) +
-                           " of 5): signs will be blank panels. Re-run CMake configure to download them.");
+    FaceFonts fonts;
+    if (loadFaces(fonts) > 0)
+        redline::log::warn("Sign font missing: signs will be blank panels. Re-run CMake configure to download it.");
 
     const int sheets = (kBrandCount + kPerSheet - 1) / kPerSheet;
     for (int sheet = 0; sheet < sheets; ++sheet) {
@@ -218,7 +209,7 @@ void registerSigns(redline::TextureLibrary& library)
             const redline::Font& font = fonts[size_t(b.face)];
             if (font.loaded()) {
                 // As big as fits: 80% of the panel's height, 92% of its width.
-                float px = kCellH * (b.face == Face::Script ? 1.0f : 0.92f);
+                float px = kCellH * (!kOneSignFont && b.face == Face::Script ? 1.0f : 0.92f);
                 const float maxW = kCellW * 0.9f;
                 const float w = font.measure(b.name, px);
                 if (w > maxW)
