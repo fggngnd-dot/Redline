@@ -107,11 +107,11 @@ const Item kOrder[] = {
     {Item::Talk, 7.0f, nullptr, "Howdy, everybody! It's the Hilltop Hoedown, live from Springfield, Missouri!"},
     {Item::Talk, 7.0f, nullptr, "Take your partners, folks. Boys, give us \"Buckin' Mule\"!"},
     {Item::Tune, 164.0f, "town/hoedown_1", nullptr},
-    {Item::Applause, 11.0f, nullptr, nullptr},
+    {Item::Applause, 11.0f, "town/applause_1", nullptr},
     {Item::Talk, 7.0f, nullptr, "We've got people here from Tulsa, Paducah and Des Moines. Hold up them signs!"},
     {Item::Talk, 7.0f, nullptr, "This next one's about a hen who laid an egg and had to tell everybody."},
     {Item::Tune, 176.0f, "town/hoedown_2", nullptr},
-    {Item::Applause, 11.0f, nullptr, nullptr},
+    {Item::Applause, 11.0f, "town/applause_2", nullptr},
 };
 int orderAt(float t, float* into = nullptr)
 {
@@ -1050,7 +1050,7 @@ void DatedEvents::draw(const Simulation& sim, const glm::vec3& viewPos, std::vec
                     const float age = std::fmod(m_clock * 0.11f + float(k) * 0.0713f, 1.0f), u = spot->house.width * (0.12f + 0.055f * float(k));
                     const float size = 0.35f + 1.5f * age;
                     out.push_back({m_gas.get(), one * size, spot->house.at(u + 0.4f * std::sin(float(k) * 2.4f + age * 3.0f), 0.2f + 0.9f * age, 0.35f + 1.9f * age),
-                                   glm::vec4(0.32f * (1.0f - age), 0, 0, 288)});
+                                   glm::vec4(0.6f * (1.0f - age), 0, 0, 288)});
                 }
             }
         const auto& cars = sim.cars().cars();
@@ -1193,7 +1193,7 @@ void DatedEvents::sounds(redline::audio::AudioDevice* device, const glm::vec3& l
     }
     loop(m_band, !clip.empty(), clip, stage, 1.0f, 13.0f, 0x7A53E002u, into);
     loop(m_murmur, inside && item.kind != Item::Applause, "town/theater_murmur", hall, item.kind == Item::Talk ? 0.35f : 0.12f, 9.0f, 0x7A53E003u);
-    loop(m_applause, inside && item.kind == Item::Applause, "town/applause_1", hall, 0.9f, 10.0f, 0x7A53E004u, 3.0f);
+    loop(m_applause, inside && item.kind == Item::Applause, item.clip ? item.clip : "", hall, 0.9f, 10.0f, 0x7A53E004u, 3.0f);
 }
 
 } // namespace sandbox::springfield

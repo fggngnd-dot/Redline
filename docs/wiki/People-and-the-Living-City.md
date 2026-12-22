@@ -17,6 +17,21 @@ acted out by real people, trucks and cars.
 - **Traffic** (`Traffic.cpp`) keeps to its lanes, obeys signals, pulls over for sirens and edges through
   red lights to let them pass.
 
+## Springfield's calendar
+
+In the time travel game some real dates have something on that the day before doesn't
+(`game/src/springfield/Calendar.*` has the dates, `DatedEvents.*` puts them in the streets). The map and the
+compass mark them.
+
+- **The cobra scare**, 15 August to 25 October 1953: eleven cobras, each on its own day and street east of the
+  square. Neighbors, police and a loudspeaker car playing to the snakes. Deal with one yourself, or watch how it
+  ends. One you kill stays dead when you come back to that day.
+- **Live television**, Saturdays from 2 July 1955 to 24 September 1960, 5 November 1955 among them: the truck at the
+  theater on South Jefferson from the morning, the line from five, doors at half past, on the air from 6:30 to 8.
+  Walk on stage and the whole country sees you.
+
+What is real and what is guessed: `docs/springfield/SOURCES.md`. Checks: `RedlineSpringfieldEventsChecks`.
+
 ## Residents with lives
 
 - **Everyone has a home** (`life/Census.h`): every block holds homes by the kind of district it is,

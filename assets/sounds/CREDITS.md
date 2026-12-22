@@ -8,7 +8,9 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 The street dice sounds are the exception: they come from two CC0 packs (the last rows) and are
 cut by `tools/sounds/build_dice_sounds.py`; the bar pool sounds (pool/*) are cut from CC0 Freesound recordings
 by `tools/sounds/build_pool_sounds.py`. The valuables' sounds (`loot/`) are cut from CC0
-Freesound previews by `tools/sounds/build_loot_sounds.py`.
+Freesound previews by `tools/sounds/build_loot_sounds.py`. Springfield's dated events (`town/`) are cut by
+`tools/sounds/build_town_event_sounds.py` from CC0 Freesound previews and two records of 1924 at the Library of
+Congress, in the public domain in the United States since 1 January 2025.
 
 The score (`score/`) is the exception to the table below: real orchestral and drum
 recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
@@ -513,3 +515,9 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | gear/dig_sand | [Digging in wet course sand (raw file)](https://freesound.org/people/f3bbbo/sounds/651294/) | f3bbbo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | gear/dig_soil | [Digging Into Soft Soil with Small Trowell.wav](https://freesound.org/people/dhallcomposer/sounds/696531/) | dhallcomposer | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | gear/dig_soil | [S04-30 Digging with shovel; poking ground.wav](https://freesound.org/people/craigsmith/sounds/675977/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| town/snake_charmer | [Jamaa El Fna SnakeCharmer Marrakesh 5.1](https://freesound.org/people/blaukreuz/sounds/520229/) | blaukreuz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| town/applause_1 | [400 people applauding a theatre show](https://freesound.org/people/Sadiquecat/sounds/795933/) | Sadiquecat | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| town/applause_2 | [applause-30-people-auditorium.wav](https://freesound.org/people/michaelbesaw/sounds/656691/) | michaelbesaw | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| town/theater_murmur | [Walla Teatro](https://freesound.org/people/Mariayolanda511/sounds/850562/) | Mariayolanda511 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| town/hoedown_1 | [Buckin' Mule](https://www.loc.gov/item/jukebox-673243/), 8 March 1924, Library of Congress National Jukebox | Gid Tanner, Riley Puckett | Public domain in the US (published 1924) |
+| town/hoedown_2 | [Hen Cackle](https://www.loc.gov/item/jukebox-673235/), 8 March 1924, Library of Congress National Jukebox | Gid Tanner, Riley Puckett | Public domain in the US (published 1924) |
