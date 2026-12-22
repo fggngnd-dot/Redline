@@ -18,8 +18,9 @@
 
 namespace redline::audio {
 
-// Which volume slider a voice listens to.
-enum class Bus { Effects, Music, Dialogue, Radio, Interface, Count };
+// Which volume slider a voice listens to. Radio is the police scanner and
+// dispatcher; Stations is the music radio (car radios, shops, boomboxes).
+enum class Bus { Effects, Music, Dialogue, Radio, Interface, Stations, Count };
 constexpr int kBusCount = int(Bus::Count);
 
 class Voice {
@@ -55,7 +56,7 @@ public:
     std::atomic<float> masterVolume{0.8f};
     // Each bus's volume (0..1, on top of the master volume). Changes glide
     // over one audio block, so moving a slider never clicks.
-    std::atomic<float> busVolume[kBusCount] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    std::atomic<float> busVolume[kBusCount] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     // The game is paused: every voice but the menus' (Interface and Music buses) holds where
     // it is, silent, and carries on from the same spot when play resumes.
     std::atomic<bool> paused{false};
@@ -83,8 +84,8 @@ private:
     std::vector<std::shared_ptr<Voice>> m_voices;
     std::vector<float> m_scratch, m_send;
     std::unique_ptr<Environment> m_env;
-    float m_busGain[kBusCount] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
-    std::atomic<float> m_busLevel[kBusCount] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float m_busGain[kBusCount] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    std::atomic<float> m_busLevel[kBusCount] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float m_sampleRate = 48000.0f;
     bool m_running = false;
     std::string m_deviceName;

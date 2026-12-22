@@ -1,0 +1,52 @@
+# Night Shift at the Rail Yard: written by tools/music/songs/blueline/night_shift.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Night Shift at the Rail Yard"
+artist = "Rusty Hinge & the Third Shift"
+station = "blueline"
+energy = 2
+
+[master]
+room = "room"
+room_level = 0.55
+loudness = -16.0
+
+[track."Drums"]
+program = "karoryfer.unruly-drums/Programs/01-kit-sticks.sfz"
+cc = { 4 = 0 }
+gain = -1.0
+room = 0.12
+
+[track."Bass"]
+program = "karoryfer.ergo/ergo_pizz.sfz"
+gain = -2.5
+room = 0.04
+
+[track."Piano"]
+program = "SplendidGrandPiano/Splendid Grand Piano.sfz"
+gain = -7.0
+pan = 0.25
+room = 0.18
+
+[track."Rhythm Guitar"]
+program = "karoryfer.black-and-green-guitars/Programs/05-green_staccato.sfz"
+amp = 2.5
+tone = 3000
+gain = -8.0
+pan = -0.45
+room = 0.15
+
+[track."Lead Guitar"]
+program = "karoryfer.black-and-green-guitars/Programs/04-green_twang.sfz"
+amp = 5.0
+tone = 3600
+gain = -4.5
+pan = 0.2
+room = 0.25
+
+[track."Harmonica"]
+program = "@vcsl_harmonica"
+amp = 1.6
+tone = 4200
+gain = -4.0
+pan = -0.1
+room = 0.22

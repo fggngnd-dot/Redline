@@ -1182,14 +1182,14 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_litShader->set("uDebugView", debugView);
     drawBatches(sceneBegin, glassBegin, *m_litShader);
     // See-through glass last, farthest first, blended over the scene.
-    if (glassBegin < m_batches.size()) {
+    if (glassBegin < probeBegin) { // (the probe faces' solid draws come after it)
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         // Colour only: the surface and ambient targets keep what's behind the glass.
         const GLenum colourOnly[4] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE, GL_NONE};
         glDrawBuffers(4, colourOnly);
-        drawBatches(glassBegin, m_batches.size(), *m_litShader);
+        drawBatches(glassBegin, probeBegin, *m_litShader);
         const GLenum all[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2, GL_COLOR_ATTACHMENT0 + 3};
         glDrawBuffers(4, all);
         glDepthMask(GL_TRUE);

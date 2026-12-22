@@ -15,9 +15,11 @@
 #include "ShyTown.h"
 #include "Simulation.h"
 #include "StreetProps.h"
+#include "Streets.h"
 #include "World.h"
 #include "roads/RoadNetwork.h"
 #include "springfield/Square.h"
+#include "springfield/StreetDressing.h"
 #include "springfield/Springfield.h"
 #include "story/StoryState.h"
 #include "timetravel/TimeTravelGame.h"
@@ -238,7 +240,7 @@ void cities()
 {
     std::printf("The city of a year\n");
     check(worldEpoch(2026) == 0 && worldEpoch(2050) == 0, "today's city today and later (a stand-in for the future)");
-    check(worldEpoch(1955) == worldEpoch(1953) && worldEpoch(1955) != worldEpoch(1945) && worldEpoch(1955) != worldEpoch(1965), "1953 and 1955 share a city, 1945 and 1965 have their own", worldEpoch(1955));
+    check(worldEpoch(1955) == 1955 && worldEpoch(1954) == 1953 && worldEpoch(1945) == 1941 && worldEpoch(1957) == worldEpoch(1955), "1955's town has its own new cars, 1957 shares it", worldEpoch(1955));
     const auto now = shyTown(0), then = shyTown(1955);
     using L = LandmarkId;
     check(has(*now, L::WheeliesTower) && has(*now, L::KaskawPoint) && has(*now, L::TheLegume), "today has them all", double(now->landmarks().size()));
@@ -332,6 +334,25 @@ void there()
         const float drop = c ? std::abs(c->current.position.y - at.y) : 99.0f;
         check(drop < 1.0f, "on the road, m up or down", drop);
     }
+}
+
+// Only the game holds the world it leaves, so the old one is freed at the jump: nothing (weather, water,
+// lake ice, the census) may still read it afterwards.
+void letGo()
+{
+    std::printf("The old world is let go\n");
+    Simulation sim(shyTown(0));
+    sim.setWorld(city(1955)); // the only pointer to today's Shy Town goes here
+    const glm::vec3 feet = sim.player().feet();
+    SimInput in;
+    for (int i = 0; i < 240; ++i)
+        sim.update(in, Simulation::kStep);
+    const weather::WeatherHere here = sim.weather().at(feet);
+    check(std::isfinite(here.rainRate) && std::isfinite(here.wind.x), "the weather reads the new town", here.rainRate);
+    sim.setWorld(shyTown(0));
+    for (int i = 0; i < 240; ++i)
+        sim.update(in, Simulation::kStep);
+    check(std::isfinite(sim.weather().at(sim.player().feet()).rainRate), "and again on the way home");
 }
 
 // Up on the thrusters, out over the city and back down on its wheels.
@@ -568,6 +589,185 @@ void springfieldMap()
     check(named[size_t(std::find(years.begin(), years.end(), 1953) - years.begin())][31] == 0 && named.back()[31] == 4, "cars on its corners in 1955, the plaza since 1970");
 }
 
+// The street furniture, the stop signs, the signals of each version of the town.
+void streetChecks()
+{
+    using K = StreetPropKind;
+    const int c = 100;
+    auto count = [&](int year) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(year)));
+        std::array<int, size_t(K::Count)> n{};
+        for (int z = c - 8; z < c + 8; ++z)
+            for (int x = c - 8; x < c + 8; ++x) {
+                std::vector<StreetProp> props;
+                streetPropsForBlock(w, x, z, props);
+                for (const StreetProp& p : props)
+                    ++n[size_t(p.kind)];
+            }
+        return n;
+    };
+    const auto fifties = count(1955), teens = count(1915), thirties = count(1935), now = count(2026);
+    auto of = [](const auto& n, K k) { return n[size_t(k)]; };
+    check(of(fifties, K::ParkingMeter) > 20 && of(fifties, K::Payphone) > 5 && of(fifties, K::Mailbox) > 5, "1955 has meters, phone booths and mailboxes",
+          of(fifties, K::ParkingMeter));
+    check(of(fifties, K::BikeRack) + of(fifties, K::Newsboxes) + of(fifties, K::Dumpster) + of(fifties, K::UtilityBox) == 0,
+          "and nothing from later on its sidewalks");
+    check(of(teens, K::ParkingMeter) + of(teens, K::Payphone) + of(teens, K::StopSign) + of(teens, K::StopSignYellow) == 0,
+          "1915 has none of them, nor stop signs");
+    check(of(now, K::StopSignYellow) == 0 && of(now, K::BikeRack) > 0 && of(now, K::Newsboxes) > 0, "today has today's street furniture");
+    check(of(now, K::Lamp) == of(fifties, K::Lamp), "the lamps stand where they always have", of(now, K::Lamp));
+
+    // Every stop sign stands on the right of a driver coming up to a junction without signals.
+    int red[2] = {}, yellow[2] = {}, wrong = 0;
+    for (int k = 0; k < 2; ++k) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(k == 0 ? 1935 : 1955)));
+        for (int z = c - 20; z < c + 20; ++z)
+            for (int x = c - 20; x < c + 20; ++x) {
+                std::vector<StreetProp> props;
+                streetPropsForBlock(w, x, z, props);
+                for (const StreetProp& p : props) {
+                    if (p.kind != K::StopSign && p.kind != K::StopSignYellow)
+                        continue;
+                    ++(p.kind == K::StopSign ? red : yellow)[k];
+                    const glm::vec2 at(p.position.x, p.position.z), travel(-std::sin(p.yaw), -std::cos(p.yaw)), onRight(-travel.y, travel.x);
+                    int lx = x, lz = z;
+                    float best = 1e9f;
+                    for (int j = 0; j < 4; ++j) {
+                        const float d = glm::length(streets::junctionCentre(w, x + j % 2, z + j / 2) - at);
+                        if (d < best) {
+                            best = d;
+                            lx = x + j % 2;
+                            lz = z + j / 2;
+                        }
+                    }
+                    const glm::vec2 to = streets::junctionCentre(w, lx, lz) - at;
+                    wrong += streets::hasSignals(w, lx, lz) || glm::dot(to, travel) < 5.0f || glm::dot(to, onRight) > -5.0f || best > 20.0f;
+                }
+            }
+    }
+    check(red[0] == 0 && yellow[0] > 100, "1935's stop signs are yellow", yellow[0]);
+    check(yellow[1] > 0 && red[1] > yellow[1], "1955's are mostly red, with some yellow ones left", red[1]);
+    check(wrong == 0, "each stop sign is on the driver's right, before a junction without signals", wrong);
+    int signals[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(k == 0 ? 1915 : 1955)));
+        for (int z = c - 8; z <= c + 8; ++z)
+            for (int x = c - 8; x <= c + 8; ++x)
+                signals[k] += streets::hasSignals(w, x, z);
+    }
+    check(signals[0] == 0 && signals[1] > 5, "traffic signals in 1955, none in 1915", signals[1]);
+
+    // Every period model builds, stands on the ground and is a sensible size; the crime game asks for none.
+    int models = 0, bad = 0, borrowed = 0;
+    for (int year : springfield::changeYears())
+        for (int k = 0; k < int(K::Count); ++k)
+            for (bool detail : {true, false}) {
+                redline::MeshData mesh;
+                if (!springfield::periodStreetProp(K(k), worldEpoch(year), detail, mesh))
+                    continue;
+                ++models;
+                const glm::vec3 lo = mesh.bounds.min, hi = mesh.bounds.max;
+                bad += mesh.indices.empty() || std::abs(lo.y) > 0.05f || hi.y < 0.4f || hi.y > 4.0f || hi.x - lo.x > 2.5f || hi.z - lo.z > 1.2f;
+                for (const redline::Vertex& v : mesh.vertices)
+                    bad += !(std::abs(glm::length(v.normal) - 1.0f) < 0.01f);
+            }
+    const World island{WorldSettings{}};
+    for (int k = 0; k < int(K::Count); ++k) {
+        redline::MeshData mesh;
+        borrowed += streetPropMeshFor(island, K(k), true, mesh);
+    }
+    check(models > 60 && bad == 0, "the period models are whole", models);
+    check(borrowed == 0, "the crime game keeps its own");
+}
+
+// Its cars: the right ones for the year, each a whole model that fits its own collision shape, and
+// nothing modern at the kerb in 1955.
+void carChecks()
+{
+    std::printf("The cars of a year\n");
+    const auto& list = carCatalogue();
+    int period = 0, whole = 0, seated = 0;
+    float worst = 0.0f;
+    for (const CarDesign& d : list) {
+        if (d.madeFrom == 0)
+            continue;
+        ++period;
+        const CarModelData m = buildCarModel(d);
+        whole += m.modelled && m.body.indices.size() > 200000 && m.bodyMid.indices.size() < 150000 && m.bodyFar.indices.size() < 30000 && !m.glass.indices.empty();
+        // Up to 12 cm of bumper guards and trim outside the measured size; the aerial isn't counted.
+        const glm::vec3 lo = m.bodyFar.bounds.min, hi = m.bodyFar.bounds.max;
+        worst = std::max({worst, std::abs(hi.z - 0.5f * d.length), std::abs(lo.z + 0.5f * d.length), std::abs(hi.x - 0.5f * d.width), std::abs(hi.y - (m.beacon ? m.lightBar.y + 0.184f : d.roofHeight))});
+        std::printf("    %d %s: length %.2f..%.2f of %.2f, half width %.2f of %.2f, height %.2f of %.2f\n", int(&d - list.data()), d.model.c_str(), lo.z, hi.z, d.length, hi.x, 0.5f * d.width, hi.y, d.roofHeight);
+        const bool truck = d.bed;
+        bool inside = m.seats.size() == (truck ? 2u : 4u);
+        for (const glm::vec3& s : m.seats)
+            inside &= std::abs(s.x) < 0.5f * d.width - 0.25f && s.y > 0.5f && s.y < d.roofHeight - 0.8f && std::abs(s.z) < 0.35f * d.length;
+        seated += inside;
+    }
+    check(period == 10, "ten period cars", period);
+
+    // The police and the ambulance drive the year's cars too.
+    auto fleet = [&](Livery service, int year) { return list[size_t(serviceCarModel(service, year))].slug; };
+    check(fleet(Livery::Police, 1949) == "garland-fleetway-patrol" && fleet(Livery::Police, 1955) == "garland-crestway-patrol" &&
+              fleet(Livery::Ambulance, 1955) == "garland-crestway-ambulance",
+          "a black and white patrol car of the year, and an ambulance");
+    check(serviceCarModel(Livery::Police, 0) == carModelWithLivery(Livery::Police) && serviceCarModel(Livery::Police, 1995) == carModelWithLivery(Livery::Police) &&
+              serviceCarModel(Livery::FireEngine, 1955) == carModelWithLivery(Livery::FireEngine),
+          "today's in today's town, and today's where there is no old one yet");
+    int beacons = 0, onDuty = 0, sirens = 0;
+    for (const CarDesign& d : list) {
+        if (d.duty == Livery::None)
+            continue;
+        ++onDuty;
+        const CarModelData m = buildCarModel(d);
+        beacons += m.hasLightBar && m.beacon && std::abs(m.lightBar.y - d.roofHeight) < 0.05f;
+        sirens += carControls(d).has(vehicles::kSiren);
+    }
+    check(onDuty == 3 && beacons == 3 && sirens == 3, "each with a red beacon on its roof and a siren", beacons);
+    check(whole == period, "each with its own Blender-built body, glass and light copies", whole);
+    check(worst < 0.12f, "as long, wide and tall as the drawing says", worst);
+    check(seated == period, "with room for heads on every seat", seated);
+
+    auto mix = [&](int year) {
+        std::vector<int> n(list.size() + 1, 0);
+        for (int k = 0; k < 1000; ++k)
+            ++n[size_t(periodCarModel(year, (float(k) + 0.5f) / 1000.0f) + 1)];
+        return n;
+    };
+    auto from = [&](const std::vector<int>& n, int lo, int hi) {
+        int sum = 0;
+        for (size_t i = 0; i < list.size(); ++i)
+            if (list[i].madeFrom >= lo && list[i].madeFrom <= hi)
+                sum += n[i + 1];
+        return sum;
+    };
+    int stray = 0;
+    for (int year : {0, 1949, 1955, 1958}) {
+        const auto n = mix(year);
+        for (size_t i = 0; i < list.size(); ++i)
+            stray += list[i].duty != Livery::None ? n[i + 1] : 0;
+    }
+    check(stray == 0, "nobody else drives a police car", stray);
+    check(mix(1930)[0] == 1000, "none before 1941 yet");
+    check(from(mix(1945), 1941, 1941) == 1000, "in 1945 only what was built before the war stopped it");
+    check(from(mix(1953), 1954, 2100) == 0 && from(mix(1953), 1949, 1951) > 200, "1953 has nothing from 1955");
+    const auto then = mix(1955);
+    check(from(then, 1954, 1955) > 150 && from(then, 1941, 1951) > 500 && from(then, 0, 0) == 0, "1955: some new, most older, none modern", from(then, 1954, 1955));
+    check(from(mix(1959), 1954, 1955) > from(then, 1954, 1955), "more of the new ones by 1959", from(mix(1959), 1954, 1955));
+    const int kept = from(mix(0), 1, 2100);
+    check(kept > 0 && kept < 25, "and now and then one still going today, of a thousand", kept);
+
+    const World town(WorldSettings::springfield(1987, worldEpoch(1955)));
+    std::vector<ParkedSlot> slots;
+    for (int z = 92; z < 108; ++z)
+        for (int x = 92; x < 108; ++x)
+            parkedCarsForBlock(town, x, z, slots);
+    int wrong = 0;
+    for (const ParkedSlot& s : slots)
+        wrong += list[size_t(s.model)].madeFrom == 0 || list[size_t(s.model)].madeFrom > 1955;
+    check(slots.size() > 100 && wrong == 0, "every car at the kerb downtown in 1955 is one of them", double(slots.size()));
+}
+
 } // namespace
 
 int main()
@@ -579,7 +779,10 @@ int main()
     coils();
     cities();
     springfieldMap();
+    streetChecks();
+    carChecks();
     there();
+    letGo();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);
     return g_failures ? 1 : 0;

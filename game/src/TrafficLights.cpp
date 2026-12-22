@@ -1,5 +1,6 @@
 #include "TrafficLights.h"
 #include "Surfaces.h"
+#include "springfield/StreetDressing.h"
 
 #include <cmath>
 #include <redline/MeshBuilder.h>
@@ -30,6 +31,9 @@ std::vector<Head> heads(const World& w)
         {{0.32f, 3.0f, -0.05f}},        // on the pole, for whoever is first in line
     };
 }
+
+// Springfield before its mast arms: one four-way signal over the middle of the junction.
+bool hanging(const World& w) { return w.springfield() && springfield::hangingSignals(w.settings().year); }
 
 constexpr float kHeadW = 0.36f, kHeadH = 1.02f, kHeadD = 0.26f;
 constexpr float kLensR = 0.12f;
@@ -67,6 +71,8 @@ void trafficLightsNear(const World& w, glm::vec3 centre, float radius, float tim
 
 redline::MeshData buildTrafficLightPole(const World& w)
 {
+    if (hanging(w))
+        return springfield::buildHangingSignal(poleOffset(w), w.settings().year);
     MeshBuilder mb;
     const glm::vec3 steel{0.20f, 0.22f, 0.21f};   // Shy Town's dark green-grey signal paint
     const glm::vec3 housing{0.10f, 0.10f, 0.09f};
@@ -119,6 +125,8 @@ redline::MeshData buildTrafficLightLamps(const World& w, Signal colour)
 {
     MeshBuilder mb;
     const int k = colour == Signal::Red ? 0 : colour == Signal::Yellow ? 1 : 2;
+    if (hanging(w))
+        return springfield::buildHangingSignalLamp(poleOffset(w), k);
     const glm::vec3 lit = colour == Signal::Red ? glm::vec3(1.0f, 0.12f, 0.06f)
                         : colour == Signal::Yellow ? glm::vec3(1.0f, 0.62f, 0.08f) : glm::vec3(0.15f, 1.0f, 0.55f);
     for (const Head& h : heads(w)) {
@@ -132,6 +140,8 @@ redline::MeshData buildTrafficLightLamps(const World& w, Signal colour)
 
 glm::vec3 trafficLightGlowPoint(const World& w)
 {
+    if (hanging(w))
+        return springfield::hangingSignalGlowPoint(poleOffset(w));
     glm::vec3 sum(0.0f);
     int n = 0;
     for (const Head& h : heads(w)) {

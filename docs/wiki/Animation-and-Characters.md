@@ -34,6 +34,10 @@
   [tools/characters/README.md](../../tools/characters/README.md).
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
+- **The past dresses for the past**: in the time travel game, people in the years before 1966 wear real
+  1950s garments (`timetravel/PeriodClothes.cpp`): suits and fedoras, shirtwaist dresses, saddle shoes,
+  overalls, and overcoats in winter, chosen by age, work and weather. They are cut in code by
+  `tools/characters/period/`; the sources are in [SOURCES.md](../springfield/SOURCES.md).
 - **Looks are not cosmetic only**: clothes, hair, tattoos and grime change how people and the police
   read Teo (see [[Teo's Life|Teos-Life]]).
 

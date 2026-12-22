@@ -779,23 +779,28 @@ void WorldStreamer::preload(const glm::vec3& pos, float radius, float timeoutSec
         uploadFinished(pos, 1e9f);
         promoteResident();
 
-        bool ready = true;
-        for (int z = centre.z - reach; z <= centre.z + reach && ready; ++z)
-            for (int x = centre.x - reach; x <= centre.x + reach && ready; ++x) {
+        int wantedCount = 0, haveCount = 0;
+        for (int z = centre.z - reach; z <= centre.z + reach; ++z)
+            for (int x = centre.x - reach; x <= centre.x + reach; ++x) {
                 const ChunkCoord c{x, z};
                 const float d = distanceToChunk(pos, c);
                 if (!inWorld(c) || d >= radius)
                     continue;
                 const auto it = m_loaded.find(key(c));
-                for (int l = 0; l < layerCount() && ready; ++l) {
+                for (int l = 0; l < layerCount(); ++l) {
                     const bool wanted = l < lods ? (d < layerRange(l) && (l == 0 || d >= layerRange(l - 1)))
                                                  : d < layerRange(l);
-                    if (wanted && (it == m_loaded.end() || !it->second.loaded[size_t(l)]))
-                        ready = false;
+                    if (!wanted)
+                        continue;
+                    ++wantedCount;
+                    if (it != m_loaded.end() && it->second.loaded[size_t(l)])
+                        ++haveCount;
                 }
             }
-        if (ready)
+        if (haveCount >= wantedCount)
             break;
+        if (whilePreloading)
+            whilePreloading(wantedCount > 0 ? float(haveCount) / float(wantedCount) : 1.0f);
         if (msSince(start) > timeoutSeconds * 1000.0f) {
             log::warn("World streamer: preload timed out");
             break;

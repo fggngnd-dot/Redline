@@ -239,7 +239,7 @@ private:
 
     std::string m_deviceName;
     bool m_vsync = true;
-    const Window* m_window = nullptr; // vsync can change in the settings
+    Window* m_window = nullptr; // vsync can change in the settings
     bool m_tearingSupported = false;
 
     ComPtr<IDXGIFactory4> m_factory;

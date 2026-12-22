@@ -15,6 +15,7 @@
 #include "../CarModels.h"
 #include "../Random.h"
 #include "../Streets.h"
+#include "../timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -715,7 +716,7 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
             return false;
         // Booked: the warrant's served, the fines fold into the bail.
         out.busted = true;
-        out.bail = m_record.booked(st.verdict.kind == law::Verdict::Kind::Arrest ? st.verdict.fine : 0);
+        out.bail = m_record.booked(st.verdict.kind == law::Verdict::Kind::Arrest ? st.verdict.fine : 0, era::price(500, (m_world ? m_world->settings().year : 0)));
         m_lastVerdict = st.verdict;
         if (m_lastVerdict.kind != law::Verdict::Kind::Arrest) {
             m_lastVerdict.kind = law::Verdict::Kind::Arrest;
@@ -819,6 +820,8 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
             if (player.gunInCar)
                 st.found.push_back(law::Offence::Weapon);
             st.verdict = law::decide(st.seen, st.found, m_record, time);
+            if (st.verdict.fine > 0)
+                st.verdict.fine = era::price(st.verdict.fine, (m_world ? m_world->settings().year : 0));
             st.decided = true;
             if (search && st.verdict.kind != law::Verdict::Kind::Arrest)
                 command("I'm going to have a look in the car. Keep your hands on the wheel.");
@@ -894,7 +897,7 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
                 // Pulled out of the car.
                 st.cuffing = 3.0f;
                 out.busted = true;
-                out.bail = m_record.booked(st.verdict.fine);
+                out.bail = m_record.booked(st.verdict.fine, era::price(500, (m_world ? m_world->settings().year : 0)));
                 m_lastVerdict = st.verdict;
                 m_lastVerdictAt = time;
                 say(out, "Busted: " + st.verdict.reason + ". Taken to " + u.homeName);

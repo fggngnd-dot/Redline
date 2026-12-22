@@ -30,6 +30,7 @@
 #include "../Random.h"
 #include "../ShyTown.h"
 #include "../body/Consumables.h"
+#include "../timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -180,14 +181,24 @@ bool CityServices::vendorOut(VendorKind kind, float hour, int weekday, float tem
     }
 }
 
-std::vector<CityServices::VendorItem> CityServices::vendorMenu(VendorKind kind)
+bool CityServices::vendorInYear(VendorKind kind, int year)
+{
+    switch (kind) {
+    case VendorKind::HotDog: return true;                    // (a cart at lunch is as old as the frankfurter)
+    case VendorKind::IceCream: return era::since(year, 1956); // the soft-serve truck with a tune
+    case VendorKind::StreetWiser: return era::since(year, 1992);
+    default: return era::since(year, 1990);                  // paletas, elotes and tamales, this far from the border
+    }
+}
+
+std::vector<CityServices::VendorItem> CityServices::vendorMenu(VendorKind kind, int year)
 {
     using body::ItemId;
-    auto row = [](ItemId id, const char* label) {
+    auto row = [year](ItemId id, const char* label) {
         VendorItem v;
         v.item = int(id);
         v.label = label;
-        v.price = body::itemInfo(id).price;
+        v.price = era::price(body::itemInfo(id).price, year);
         return v;
     };
     switch (kind) {
@@ -224,7 +235,7 @@ void CityServices::vendorDirector(const World& w, const CityInput& in, TrafficSy
         m_vendorCooldown[k] -= 1.0f; // (once a second)
         const VendorKind kind = VendorKind(k);
         if (total >= kMaxVendors || out[k] > 0 || m_vendorCooldown[k] > 0.0f ||
-            !vendorOut(kind, m_hour, weekday(m_clock), in.temperature, in.rain))
+            !vendorInYear(kind, w.settings().year) || !vendorOut(kind, m_hour, weekday(m_clock), in.temperature, in.rain))
             continue;
         m_vendorCooldown[k] = 30.0f;
         // Is this a street they work, today? (Not every block has its paletero.)
@@ -978,7 +989,7 @@ void CityServices::vendorPlayer(const CityInput& in)
     }
     if (!best)
         return;
-    const auto menu = vendorMenu(best->vendor);
+    const auto menu = vendorMenu(best->vendor, m_world ? m_world->settings().year : 0);
     if (menu.empty())
         return;
     if (best->id != m_vendorPickCrew) {
