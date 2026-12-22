@@ -77,12 +77,22 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     float base = cloudBaseOf(w), thick = cloudThickOf(w);
     h = (p.y - base) / thick;
     bool inLayer = cover >= 0.01 && h > 0.0 && h < 1.0; // inside this spot's own cloud layer
+    // Scud (C3): ragged low fragments a few hundred metres under a raining storm's base.
+    float scud = 0.0;
+    if (cover >= 0.01 && h < 0.0 && w.a > 0.5) {
+        float below = base - p.y;
+        float band = smoothstep(60.0, 140.0, below) * (1.0 - smoothstep(220.0, 380.0, below));
+        if (band > 0.0) {
+            vec4 sn = textureLod(uCloudPlace, (p.xz - uCloudSky.xy) / 2600.0 + 0.53, 0.0);
+            scud = band * smoothstep(0.55, 0.85, sn.r) * smoothstep(0.5, 0.9, w.a) * 0.7;
+        }
+    }
     if (!inLayer) {
-        if (anv <= 0.0) return 0.0;
-        h = 0.92; // an anvil spreading out over the sky here: lit like a cloud's top
+        if (anv <= 0.0 && scud <= 0.0) return 0.0;
+        h = scud > anv ? 0.02 : 0.92; // scud lit like a cloud's underside, an anvil like its top
     }
     vec2 q = p.xz - uCloudSky.xy;
-    float heaped = 1.0, field = anv;
+    float heaped = 1.0, field = max(anv, scud);
     if (inLayer) {
         vec4 pl = textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale), 0.0);
         heaped = smoothstep(0.25, 0.5, type);

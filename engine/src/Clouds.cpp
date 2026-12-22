@@ -402,13 +402,23 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     const float base = baseHeight(w), thick = thickness(w);
     float h = (p.y - base) / thick;
     const bool inLayer = cover >= 0.01f && h > 0.0f && h < 1.0f; // inside this spot's own cloud layer
+    // Scud (C3): ragged low fragments a few hundred metres under a raining storm's base.
+    float scud = 0.0f;
+    if (cover >= 0.01f && h < 0.0f && w.w > 0.5f) {
+        const float below = base - p.y;
+        const float band = smooth(60.0f, 140.0f, below) * (1.0f - smooth(220.0f, 380.0f, below));
+        if (band > 0.0f) {
+            const glm::vec4 sn = placementNoise().sample(glm::vec3((glm::vec2(p.x, p.z) - sky.drift) / 2600.0f + 0.53f, 0.0f));
+            scud = band * smooth(0.55f, 0.85f, sn.x) * smooth(0.5f, 0.9f, w.w) * 0.7f;
+        }
+    }
     if (!inLayer) {
-        if (anv <= 0.0f)
+        if (anv <= 0.0f && scud <= 0.0f)
             return 0.0f;
-        h = 0.92f; // an anvil spreading out over the sky here
+        h = scud > anv ? 0.02f : 0.92f; // scud lit like a cloud's underside, an anvil like its top
     }
     const glm::vec2 q = glm::vec2(p.x, p.z) - sky.drift;
-    float heaped = 1.0f, field = anv;
+    float heaped = 1.0f, field = std::max(anv, scud);
     if (inLayer) {
         const glm::vec4 pl = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale), 0.0f));
         heaped = smooth(0.25f, 0.5f, type);
