@@ -79,7 +79,7 @@ def muscles(s):
         t([(110 + 4 * i, 1296 - 26 * i, 58 - 6 * i, 7), (128 + i, 1310 - 26 * i, 24 - 4 * i, 8)], k=26)   # ribs' finger muscles
     # ---- upper arm
     t([A(0, 0, 0, 40), A(150, -2, 0, 35), A(300, -4, 0, 31)], k=24)
-    t([A(-34, -4, 10, 18), A(20, -2, 21, 29), A(85, 0, 20, 26), A(150, 2, 14, 9)], k=20)                   # deltoid, outer
+    t([A(-34, -4, 7, 17), A(20, -2, 16, 27), A(85, 0, 15, 24.5), A(150, 2, 11, 9)], k=20)                   # deltoid, outer
     t([A(-26, 26, 2, 16), A(30, 28, 9, 22), A(90, 20, 18, 18), A(145, 6, 16, 8)], k=16)                   # front
     t([A(-26, -28, 3, 16), A(30, -30, 9, 21), A(90, -20, 18, 18), A(145, -4, 16, 8)], k=16)               # back
     t([A(70, 14, -6, 14), A(130, 24, -4, 23), A(190, 27, -2, 26.5), A(245, 20, -1, 18), A(292, 10, -2, 8)], k=11)     # biceps
@@ -149,18 +149,18 @@ def hand(s):
         t([P(6, a * 0.42, 1, 11), P(L * 0.55, a * 0.80, 1.0, 9.6), P(L, a, -0.5, r + 0.8)], k=8)          # bone of the palm
         b(P(L - 1, a, 5.2), (8.5, r * 0.80, r * 0.74), k=4, turn=T)                                         # knuckle
         q, ang, pts = np.array([L, a, 0.0]), 0.0, []
-        for j, (n, bend) in enumerate(zip(bones, (13 + 2 * i, 20 + 2 * i, 12))):
+        for j, (n, bend) in enumerate(zip(bones, (5 + 1.5 * i, 9 + i, 5))):
             ang += math.radians(bend)
             way = np.array([math.cos(ang), math.sin(math.radians(fan)), -math.sin(ang)])
             up = np.array([math.sin(ang), 0, math.cos(ang)])
             r0, r1 = r * (1.0, 0.93, 0.86)[j], r * (0.95, 0.89, 0.80)[j]
             JOINTS["f%d-%d" % (i + 2, j + 1)] = np.array(P(*q))
             e = q + way * (n - (r1 if j == 2 else 0))
-            t([P(*q, r0 * 0.98), P(*(q * 0.5 + e * 0.5), r0 * 0.93), P(*e, r1)], k=5)
+            t([P(*q, r0 * 0.98), P(*(q * 0.5 + e * 0.5), r0 * 0.96), P(*e, r1)], k=5)
             b(P(*(q * 0.5 + e * 0.5 - up * r0 * 0.30)), (n * 0.44, r0 * 0.80, r0 * 0.88), k=6,             # soft pad under each bone
               turn=np.column_stack([T @ np.array([way[0], way[2], way[1]]), T @ np.array([up[0], up[2], 0]), Z]))
             if j < 2:
-                b(P(*(e + up * r1 * 0.22)), (r1 * 1.05, r1 * 0.80, r1 * 0.96), k=6, turn=T)                # joint
+                b(P(*(e + up * r1 * 0.22)), (r1 * 1.0, r1 * 0.76, r1 * 0.84), k=7, turn=T)                # joint
             else:
                 R = np.column_stack([T @ np.array([way[0], way[2], way[1]]), T @ np.array([up[0], up[2], 0]), Z])
                 b(P(*(e - way * 1.0 + up * r1 * 0.72)), (r1 * 1.12, 2.0, r1 * 0.86), k=0.7, turn=R)        # nail
@@ -169,9 +169,9 @@ def hand(s):
             q = e
     # thumb
     for j, q in enumerate(((14, 14, -4), (60, 46, -14), (93, 59, -19), (116, 67, -23))): JOINTS["f1-%d" % (j + 1)] = np.array(P(*q))
-    t([P(14, 14, -4, 12), P(38, 32, -10, 12.5), P(60, 46, -14, 11.5)], k=11)
-    t([P(60, 46, -14, 11.2), P(78, 53, -17, 9.8), P(93, 59, -19, 10.2)], k=5)
-    t([P(93, 59, -19, 10), P(106, 64, -21, 9.8), P(116, 67, -23, 7.6)], k=4)
+    t([P(14, 14, -4, 11.5), P(38, 32, -10, 11.8), P(60, 46, -14, 10.6)], k=11)
+    t([P(60, 46, -14, 10.4), P(78, 53, -17, 9.0), P(93, 59, -19, 9.5)], k=5)
+    t([P(93, 59, -19, 9.3), P(106, 64, -21, 9.2), P(117, 67.5, -23, 7.2)], k=4)
     R = np.column_stack([l_ax * 0.92 + Z * 0.30 - d_ax * 0.2, Z * 0.75 + d_ax * 0.62 - l_ax * 0.1, np.cross(l_ax, Z * 0.75 + d_ax * 0.62)])
     b(P(110, 70.5, -16.5), (8.6, 2.2, 7), k=0.7, turn=R)
     NAILS.append((np.array(P(110, 70.5, -16.5)), R, (8.6, 2.2, 7)))

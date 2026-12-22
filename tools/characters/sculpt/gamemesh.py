@@ -150,7 +150,15 @@ def main():
     import face
     from scipy.spatial import cKDTree
     q = c - [0, EYES, 0]; q = q + (H["rest"] - H["head_v"])[cKDTree(H["head_v"]).query(q)[1]]
-    lab[ishand] = (40 + 2 * side + (out < -0.17 * (along - 565)))[ishand]
+    # hands: back and palm part along the sides of each finger, however it bends, so every finger gets a full strip of its own on both
+    from field import Sculpt
+    s_ = Sculpt(); B.muscles(s_); _, d_ax = B.hand(s_); A = c[ishand] * [1, 1, 1]; A[:, 0] = np.abs(A[:, 0]); over = (out + 0.17 * (along - 565))[ishand]; best = np.full(len(A), 1e9); above = over.copy()
+    for f in range(1, 6):
+        up0 = np.asarray(B.NAILS[-1][1])[:, 1] if f == 1 else np.asarray(d_ax, float)
+        for j in range(2 if f == 1 else 1, 4):
+            p0, p1 = B.JOINTS["f%d-%d" % (f, j)], B.JOINTS["f%d-%d" % (f, j + 1)]; w = p1 - p0; n = np.linalg.norm(w); w = w / n; up = up0 - w * (up0 @ w); up /= np.linalg.norm(up)
+            t = (A - p0) @ w; r = np.linalg.norm(A - p0 - np.clip(t, 0, n)[:, None] * w, axis=1); k = (r < best) & (r < 15) & ((t > (0 if f == 1 else 8)) | (j > 1)); above[k] = ((A - p0) @ up)[k]; best[k] = r[k]
+    lab[ishand] = 40 + 2 * side[ishand] + (above < 0)
     lab[ishead] = (50 + side)[ishead]
     lab[isface] = 60; lab[ishead & (face.inside(q) > 0.5)] = 61                                      # the mouth's lining, a piece of its own
     chart = np.select([lab >= 60, (lab >= 50) & (lab < 60), (lab >= 40) & (lab < 50), lab >= 10], [0, 1, 4, 3], 2)

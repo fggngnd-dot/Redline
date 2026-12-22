@@ -109,10 +109,11 @@ def paint(P, R, N, pit, chart):
     nip = np.linalg.norm(A - [74, 1326, 100], axis=1)
     c = mix(c, (0.215, 0.080, 0.055), 0.8 * (1 - smooth(nip + 2.5 * mid, 10, 15)))
     sole = smooth(-N[:, 1], 0.3, 0.8) * (y < 40); c = mix(c, (0.47, 0.25, 0.17), 0.7 * sole)
-    nail = np.zeros(n)
+    nail, cuticle, tip = np.zeros(n), np.zeros(n), np.zeros(n)
     for q, ax, r in B.NAILS:
         l = (A - q) @ np.linalg.inv(np.asarray(ax)).T / np.asarray(r)
-        nail = np.maximum(nail, (1 - smooth(np.hypot(l[:, 0], l[:, 2]), 0.80, 0.95)) * (np.abs(l[:, 1]) < 2.2) * (l[:, 1] > -0.6))
+        rr = np.hypot(l[:, 0], l[:, 2]); on = (np.abs(l[:, 1]) < 2.6) * (l[:, 1] > -0.8); nail = np.maximum(nail, (1 - smooth(rr, 0.86, 0.98)) * on)
+        cuticle = np.maximum(cuticle, np.exp(-((rr - 1.02) / 0.10) ** 2) * on); tip = np.maximum(tip, smooth(l[:, 0], 0.62, 0.74) * (rr < 0.98) * on)      # the skin's edge round it, the pale free end
     # the face
     under, eye, scalp, brow, blood = m["under"], m["eye"], m["scalp"], m["brow"], m["blood"]
     c = mix(c, (0.385, 0.150, 0.092), blood * (0.38 + 0.40 * smooth(mid, 0.2, 0.8)))
@@ -127,7 +128,7 @@ def paint(P, R, N, pit, chart):
     lipc = mix(np.tile(np.float32([0.262, 0.112, 0.084]), (n, 1)), (0.312, 0.140, 0.104), smooth(mid, 0.3, 0.7)); c = c + (lipc - c) * lips[:, None]
     c = mix(c, (0.400, 0.175, 0.135), 0.8 * m["pink"])
     c = mix(c, (0.46, 0.27, 0.17), 0.16 * smooth(fine, 0.3, 0.7))
-    c = mix(c, (0.52, 0.30, 0.225), 0.8 * nail)
+    c = mix(c, (0.56, 0.315, 0.245), 0.9 * nail); c = mix(c, (0.62, 0.47, 0.37), 0.75 * tip); c = mix(c, c * [0.50, 0.36, 0.33], 0.7 * cuticle)
     c = mix(c, c * [0.60, 0.42, 0.38], np.clip(pit / 1.1, 0, 1) * 0.55)                                 # blood shows where skin folds
     # pores and the net of fine lines between them, in mm of height
     w = Q + 0.012 * (np.column_stack([noise(Q, 30.0, 2, 20 + k) for k in range(3)]) - 0.5)
@@ -153,7 +154,7 @@ def paint(P, R, N, pit, chart):
     hgt -= 0.9 * fold; c = c * (1 - 0.09 * fold)[:, None]
     # the shadow of each shaved hair under the skin: what stubble looks like once the hairs are finer than a pixel
     dot, _ = cells(Q, 88.0, 113); c = mix(c, (0.075, 0.052, 0.045), 0.55 * beard * (1 - smooth(dot, 0.10, 0.34)))
-    hgt = hgt * (0.115 + 0.165 * onface) + 0.18 * nail
+    hgt = hgt * (0.115 + 0.165 * onface) + 0.30 * nail - 0.22 * cuticle
     rough = 0.55 + 0.22 * smooth(mid, 0.2, 0.8) + 0.34 * (noise(Q, 34.0, 3, 103) - 0.5) - 0.10 * lips + 0.05 * (1 - head)
     oil = np.clip(np.exp(-(H[:, 0] / 16) ** 2) * (H[:, 1] > -48) * (H[:, 2] > 70) + 0.6 * np.exp(-((H[:, 1] - 45) / 22) ** 2) * (H[:, 2] > 60), 0, 1) * head
     rough -= 0.10 * oil; rough += 0.05 * (1 - pore) * onface; rough = rough * (1 - nail) + 0.30 * nail

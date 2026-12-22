@@ -815,6 +815,34 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0)
                 for (const int b : {ForeArmL, ForeArmR})
                     pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], rest, 0.45f * m_atEase);
+            // Nobody stands on both legs alike: the weight rests on one, that hip rides up, the other knee gives,
+            // the spine leans back over it, and every ten seconds or so they change over. (+ = on the left leg)
+            {
+                const glm::vec3 X(1.0f, 0.0f, 0.0f), Y(0.0f, 1.0f, 0.0f), Z(0.0f, 0.0f, 1.0f);
+                const float side = std::tanh(4.0f * std::sin(m_time * 0.28f + 0.4f)) * m_atEase;
+                const float roll = 0.070f * side, lean = 0.032f * side;
+                const auto before = [&](int b, float a, const glm::vec3& axis) { pose.local[size_t(b)] = glm::normalize(glm::angleAxis(a, axis) * pose.local[size_t(b)]); };
+                pose.local[Pelvis] = glm::normalize(pose.local[Pelvis] * glm::angleAxis(roll, Z));
+                before(Spine, -1.45f * roll, Z);
+                before(Head, 0.55f * roll, Z);
+                const float drop = std::abs(m_rig.restJoint(ThighL).x - m_rig.restJoint(ThighR).x) * std::abs(std::sin(roll));
+                const float leg = std::max(0.3f, m_rig.restJoint(ThighL).y - m_rig.restJoint(FootL).y);
+                const float bend = std::acos(std::clamp(1.0f - (drop + 0.004f * std::abs(side)) / leg, 0.9f, 1.0f)); // the knee that takes up the lower hip
+                for (const bool left : {true, false}) {
+                    const float loose = left ? std::max(0.0f, -side) : std::max(0.0f, side), k = std::abs(side) > 1e-3f ? bend * loose / std::abs(side) : 0.0f;
+                    before(left ? ThighL : ThighR, -k, X);
+                    before(left ? ThighL : ThighR, (left ? 0.10f : -0.10f) * m_atEase, Y);
+                    before(left ? ThighL : ThighR, -roll - lean, Z);
+                    before(left ? ShinL : ShinR, 2.0f * k, X);
+                    before(left ? FootL : FootR, -k, X);
+                    before(left ? FootL : FootR, lean, Z);
+                    if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0) {
+                        before(left ? UpperArmL : UpperArmR, 0.09f * loose - 0.03f * m_atEase, X); // the arm on the loose side hangs further back, its elbow softer
+                        before(left ? ForeArmL : ForeArmR, -0.20f * loose, X);
+                        before(left ? UpperArmL : UpperArmR, (left ? 0.075f : -0.075f) * m_atEase, Z); // far enough out that the curled fingers rest on the thigh, not in it
+                    }
+                }
+            }
             m_rig.poseToWorld(pose, glm::vec3(0.0f), level, now);
             // Loose hands turn their palms to the thighs, thumbs forward and a little in: the captured idles leave the backs of the hands ahead.
             if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0)

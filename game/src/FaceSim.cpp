@@ -101,16 +101,14 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
         both("eyebrows-left-up", "eyebrows-right-up", in.talk * 0.45f * std::max(0.0f, drift(s.seed, 12, s.time * 1.6f) - 0.55f) * 2.0f); // stress on a word
     }
 
-    // A smile on purpose (for the camera): mouth corners up and the cheeks lift into the eyes.
+    // A smile on purpose (for the camera): lips closed, mouth corners up and the cheeks lift into the eyes.
     if (in.smile > 0.0f) {
         // It is never quite still: it swells and eases a little, and the eyes and nose join in, or it reads as a mask.
         const float sm = std::clamp(in.smile, 0.0f, 1.0f) * (1.0f - p) * (0.90f + 0.10f * drift(s.seed, 15, s.time * 0.5f));
-        add("mouth-corner-puller", sm * 0.75f);
-        add("mouth-elevation", sm * 0.72f); // the upper lip lifts off the teeth, so the opening narrows to nothing at the corners
+        add("mouth-corner-puller", sm * 0.80f);
         both("eye-left-slit", "eye-right-slit", sm * 0.55f);
         add("nose-left-elevation", sm * 0.30f);
         add("nose-right-elevation", sm * 0.18f);
-        add("mouth-open", sm * 0.005f);
         add("eyebrows-left-up", sm * 0.24f);
         add("eyebrows-right-up", sm * 0.12f);
     }
