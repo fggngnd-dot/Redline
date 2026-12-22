@@ -59,6 +59,7 @@
 #include "WorldAudio.h"
 #include "music/GameMusic.h"
 #include "ui/VehicleMenu.h"
+#include "timetravel/Era.h"
 #include "timetravel/PeriodClothes.h"
 #include "timetravel/TimeTravelGame.h"
 #include "RedlineMain.h"
@@ -429,6 +430,8 @@ bool writeRadioDemo(const std::string& path)
 //   --enter-at N               press F at frame N (get into the nearest car / out)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
 //   --warmup N                 test runs: simulate the first N frames without drawing them
+//   --settle S                 test runs: S seconds go by on the street before the fourth frame, with nothing drawn (much
+//                              faster than --warmup: only the simulation runs)
 //   --bench FILE               benchmark: after the warm-up, time every frame and write a report to FILE
 //   --bench-label TEXT         ... naming the scene in the report
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
@@ -685,6 +688,7 @@ struct Options {
     int tyresMask = 0;   //   go to STATE (1 leaking, 2 flat, 3 shredding, 4 bare rim): screenshots of hurt tyres
     int tyresState = 0;
     long enterAt = -1;
+    float settle = 0.0f; // --settle S: seconds simulated before the fourth frame
     long warmup = 0;
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
     bool benchFlythrough = false;      // --bench-flythrough
@@ -1149,6 +1153,8 @@ Options parseOptions(int argc, char** argv)
             o.benchFlythrough = true;
         } else if (!std::strcmp(argv[i], "--bench-label") && i + 1 < argc) {
             o.benchLabel = argv[++i];
+        } else if (!std::strcmp(argv[i], "--settle") && i + 1 < argc) {
+            o.settle = float(std::atof(argv[++i]));
         } else if (!std::strcmp(argv[i], "--warmup") && i + 1 < argc) {
             o.warmup = std::strtol(argv[++i], nullptr, 10);
         } else {
@@ -2975,8 +2981,10 @@ int run(int argc, char** argv, bool timeTravel)
         return e;
     };
     auto saveToSlot = [&](int slot) {
-        if (tt)
+        if (tt) {
+            tt->purse.settle(places->cash());
             tt->save(story);
+        }
         return sandbox::story::writeSave(sandbox::story::slotPath(slot), sim, *places, story, saveExtras());
     };
     auto autosave = [&] {
@@ -3266,11 +3274,12 @@ int run(int argc, char** argv, bool timeTravel)
         const auto it = eras.find(year);
         return buildWorldData(town, seed, year, it != eras.end() ? it->second : nullptr, threads);
     };
-    // Puts the simulation in `year`'s city (0 and up: WorldSettings::year). Teo keeps his body, gear, cash and loot.
+    // Puts the simulation in `year`'s city (0 and up: WorldSettings::year). Teo keeps his body, gear and loot, and the
+    // cash that had been printed by then (timetravel/Purse.h: whoever changes the year settles the purse first).
     auto enterYear = [&](int year) {
         const auto t0 = std::chrono::steady_clock::now();
         const bool newCity = year != worldYear;
-        const int cash = places->cash();
+        const int cash = tt->purse.travel(tt->circuits.present.year); // the bills that are good there
         const float health = sim.health();
         if (newCity) {
             WorldData data;
@@ -3342,6 +3351,7 @@ int run(int argc, char** argv, bool timeTravel)
     // The jump itself: everything about the car carries over, and so does its speed.
     auto jumpInTime = [&] {
         const sandbox::Car* car = sim.playerCar();
+        tt->purse.settle(places->cash());
         if (!car || !tt->circuits.arrive())
             return;
         const glm::vec3 from = car->current.position;
@@ -3399,6 +3409,9 @@ int run(int argc, char** argv, bool timeTravel)
             tt->circuits.present = start;
             enterYear(sandbox::timetravel::worldEpoch(start.year));
         }
+        places->addCash(tt->purse.begin(tt->circuits.present.year) - places->cash());
+        tt->saucerDay = 0;
+        sim.body().setClock(double(tt->circuits.present.hour) + double(tt->circuits.present.minute) / 60.0); // (a new Teo wakes at 8)
         tt->placeCar(sim, sim.player().feet());
     };
     if (tt) {
@@ -5294,7 +5307,7 @@ int run(int argc, char** argv, bool timeTravel)
             sim.setWorld(world.world);
             makePlaces();
             hookMissions();
-            if (opt.props)
+            if (opt.props && !world.world->springfield())
                 sim.spawnPlayground();
             goToSpawn();
             faceCameraBehindPlayer();
@@ -6361,7 +6374,16 @@ int run(int argc, char** argv, bool timeTravel)
                 window, !flying && frontEnd.playing() && !mapOpen && !combatView.wheelOpen() && !emoteWheel.open());
             // The camera app keeps the mouse (left click is the shutter, the wheel zooms): it doesn't put the phone away.
             const bool cameraOpen = phone.inCamera() && onFootNow;
-            pin.forceAway = (!cameraOpen && (window.isMouseDown(redline::MouseButton::Right) ||
+            // A phone's no use before there were masts for it to find: it stays in his pocket.
+            const bool phoneless = tt && !sandbox::era::filming(tt->circuits.present.year);
+            if (phoneless) {
+                if (pin.toggle && !phone.out())
+                    serviceView.message("No signal in " + std::to_string(tt->circuits.present.year), float(sim.time()));
+                pin = {};
+                phoneCtx.signal = 0;
+                phoneCtx.busy = true; // nobody rings
+            }
+            pin.forceAway = phoneless || (!cameraOpen && (window.isMouseDown(redline::MouseButton::Right) ||
                                              window.isMouseDown(redline::MouseButton::Left))) ||
                             combatView.wheelOpen();
             if (!cameraOpen) {
@@ -6830,6 +6852,18 @@ int run(int argc, char** argv, bool timeTravel)
             }
             if (tt)
                 in.combat.spawnDummies = false; // T is the time car's key here
+            if (frame == 3 && opt.settle > 0.0f) {
+                sim.pedestrians().clear(); // (a crowd of its own round wherever Teo has been put)
+                for (float t = 0.0f; t < opt.settle; t += sandbox::Simulation::kStep)
+                    sim.update({}, sandbox::Simulation::kStep);
+                sim.pedestrians().takeBarks(); // (said by now)
+                const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                int near = 0;
+                for (const auto& p : sim.pedestrians().people())
+                    if (!p->hidden && !p->seatedIn && glm::length(p->position - me) < 40.0f)
+                        redline::log::info("Settled " + std::to_string(++near) + ": " + sandbox::shockReactionName(p->shockReaction) + " at " +
+                                           std::to_string(int(p->position.x)) + " " + std::to_string(int(p->position.z)));
+            }
             sim.update(in, step);
             { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }
             if (frame == opt.poolDemoAt)
@@ -6991,6 +7025,8 @@ int run(int argc, char** argv, bool timeTravel)
             if (tt) {
                 if (tt->update(sim, step, !flying && window.isKeyDown(redline::Key::T)))
                     jumpNow = true;
+                if (tt->saucerDay && !story.has("tt.did.saucer"))
+                    story.set("tt.did.saucer", tt->saucerDay);
                 opt.date = seasons.fixedDay = tt->circuits.present.dayOfYear(); // past midnight it's the next day
             }
         }
@@ -8861,6 +8897,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
             missionVoice.update(float(dt));
         }
+        combatView.quiet = bodyView.quiet = tt != nullptr;
         combatView.drawHud(renderer, size, sim, flying || warming || hideHud || dashNow,
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
         {
@@ -8869,11 +8906,13 @@ int run(int argc, char** argv, bool timeTravel)
             gearView.drawHud(gearSys, renderer, size, view.projection * view.view, follow.position(), heading,
                              flying || warming || hideHud || dashNow);
         }
-        for (const std::string& m : sim.takeMessages()) {
+        for (const std::string& today : sim.takeMessages()) {
+            const std::string m = tt ? sandbox::era::said(today.c_str(), tt->circuits.present.year) : today;
             serviceView.message(m, float(sim.time()));
             if (m.rfind("Wasted: taken to", 0) == 0 && places->cash() > 0) {
-                // Waking up at the hospital costs: a tenth of the wallet, $100 to $1,500.
-                const int bill = std::min(places->cash(), std::clamp(places->cash() / 10, 100, 1500));
+                // Waking up at the hospital costs: a tenth of the wallet, $100 to $1,500 (as money is today).
+                const int year = world.world->settings().year;
+                const int bill = std::min(places->cash(), std::clamp(places->cash() / 10, sandbox::era::price(100, year), sandbox::era::price(1500, year)));
                 places->spend(bill);
                 serviceView.message("Hospital bill: $" + std::to_string(bill), float(sim.time()));
             }
@@ -8970,11 +9009,16 @@ int run(int argc, char** argv, bool timeTravel)
             hf.hot = hudWanted.hot(sim.time());
             hf.searching = hudWanted.searching(sim.time());
             hf.cash = places->cash();
+            if (tt) {
+                hf.quiet = true;
+                if (const int later = tt->purse.fromLater(); later > 0)
+                    hf.cashNote = "$" + std::to_string(later) + " MORE IN BILLS NOT PRINTED YET";
+            }
             hf.doseRate = sim.radiationRate();
             hf.dose = sim.radiationDose();
             hf.dosimeter = hf.doseRate > 1.0e-6f || hf.dose > 1.0e-4f || (sim.hasReactor() && int(sim.reactor().ecl()) >= int(sandbox::nuclear::Ecl::Alert));
             hf.metric = settings.units == sandbox::ui::Units::Metric;
-            if (sim.servicesEnabled || sim.stealthEnabled)
+            if ((sim.servicesEnabled || sim.stealthEnabled) && !tt)
                 sandbox::hud::gatherThreats(sim, hf.me, hf.threats);
             if (mapUi->hasWaypoint())
                 hf.marks.push_back({mapUi->waypoint(), redline::Rgba{0.98f, 0.80f, 0.22f, 1.0f}, "WAYPOINT", 1e9f});
@@ -9084,7 +9128,7 @@ int run(int argc, char** argv, bool timeTravel)
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
-                            (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
+                            (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled || tt); // (nobody to hide from in the time game)
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
         if (vehicleMenu.open() || combatView.wheelOpen()) {
             // Behind the menu the world goes soft and dark at the edges, as fast as it slows.
@@ -9247,7 +9291,8 @@ int run(int argc, char** argv, bool timeTravel)
                 mapIn.clearKey = window.rawPressed(key(Key::Backspace));
             }
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
-            mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud || dashNow || gearSys.lookingThrough());
+            const bool noSatnav = tt && !mapOpen && !sandbox::era::satnav(tt->circuits.present.year); // M still unfolds the map
+            mapUi->draw(renderer.overlay, size, live, noSatnav || (flying && !shotCam) || warming || hideHud || dashNow || gearSys.lookingThrough());
         }
         // Brandt's board over everything else on screen (it has the input while it's up).
         bountyView.draw(renderer, size, 1.0f, bounty, places->cash(), story.get("standing.bail"), float(dt));
