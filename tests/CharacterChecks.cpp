@@ -540,6 +540,73 @@ int main()
         check(worst < teoFitDm + 0.2f, "refitted garments sit on each body as Teo's sit on his (98% of vertices, cm)", worst * 10.0);
     }
 
+    // ---- C10: everyone's clothes move (ClothSim.h guides as GPU skin bones) ----
+    {
+        std::printf("-- C10 crowd cloth --\n");
+        const auto& looks = pedLooks();
+        int baked = 0, tried = 0;
+        float worstRest = 0.0f, worstStand = 0.0f, bestSwing = 0.0f, worstSwing = 0.0f;
+        for (int i = 0; i < kCivilianLooks && tried < 4; ++i) {
+            const PedLook& pl = looks[size_t(i)];
+            if (i % 5 != 0 || pl.look.outfit.empty()) continue;
+            ++tried;
+            redline::physics::HumanoidRig prig(1.60f + 0.07f * float(pl.rig), 72.0f);
+            redline::SkinnedMeshData body;
+            redline::SkinnedMeshData lightHair;
+            HairRig hair;
+            ClothRig cloth;
+            if (!loadHumanBody(prig, pl.look, body, &error, &lightHair, &hair, &cloth)) { check(false, "a dressed person loads", 0.0); continue; }
+            const redline::SkinnedMeshData plain = body;
+            ClothBones bones;
+            if (!bakeClothBones(cloth, body, bones)) continue;
+            ++baked;
+            // At rest the cloth bones sit on their body bones: nothing moves.
+            const glm::vec3 anchor = prig.restJoint(redline::physics::Pelvis);
+            std::vector<glm::mat4> m(redline::physics::BoneCount);
+            for (int b = 0; b < redline::physics::BoneCount; ++b)
+                m[size_t(b)] = glm::translate(glm::mat4(1.0f), prig.restJoint(b) - anchor);
+            restHair(body, m, nullptr);
+            std::vector<glm::mat4> plainM(m.begin(), m.begin() + std::ptrdiff_t(plain.inverseBind.size()));
+            ClothState st;
+            poseClothBones(st, cloth, bones, body, m, anchor, 0.0f, {}, false);
+            std::vector<redline::Vertex> a, b, c;
+            redline::Bounds bb;
+            redline::skinVertices(plain, plainM, a, bb);
+            redline::skinVertices(body, m, b, bb);
+            // Standing: loose vertices keep only their two strongest body bones (the
+            // other two slots go to the cloth bones), so they may sit a little off.
+            for (size_t v = 0; v < a.size() && v < b.size(); ++v)
+                worstStand = std::max(worstStand, glm::length(a[v].position - b[v].position));
+            {
+                // In the bind pose every bone's skin matrix is the same: nothing may move at all.
+                std::vector<glm::mat4> bind(body.inverseBind.size());
+                for (size_t k = 0; k < bind.size(); ++k) bind[k] = glm::inverse(body.inverseBind[k]);
+                std::vector<glm::mat4> plainBind(bind.begin(), bind.begin() + std::ptrdiff_t(plain.inverseBind.size()));
+                ClothState still;
+                poseClothBones(still, cloth, bones, body, bind, glm::vec3(0.0f), 0.0f, {}, false);
+                std::vector<redline::Vertex> pa, pb;
+                redline::skinVertices(plain, plainBind, pa, bb);
+                redline::skinVertices(body, bind, pb, bb);
+                for (size_t v = 0; v < pa.size() && v < pb.size(); ++v)
+                    worstRest = std::max(worstRest, glm::length(pa[v].position - pb[v].position));
+            }
+            // A strong wind (12 m/s) for two seconds: the loose parts blow about, within reason.
+            for (int k = 0; k < 120; ++k)
+                poseClothBones(st, cloth, bones, body, m, anchor, 1.0f / 60.0f, {glm::vec3(12.0f, 0.0f, 0.0f), 0.0f}, true);
+            redline::skinVertices(body, m, c, bb);
+            float swing = 0.0f;
+            for (size_t v = 0; v < b.size() && v < c.size(); ++v)
+                swing = std::max(swing, glm::length(c[v].position - b[v].position));
+            std::printf("   %s: %d cloth bones, swings %.1f cm in the wind\n", pl.look.body[0].first.c_str(), int(bones.bones.size()), swing * 100.0f);
+            bestSwing = std::max(bestSwing, swing);
+            worstSwing = std::max(worstSwing, swing);
+        }
+        check(baked >= 3, "dressed people get cloth bones", baked);
+        check(worstRest < 0.001f, "in the bind pose the cloth bones move nothing (model units)", worstRest);
+        check(worstStand < 0.03f, "standing still, the loose parts sit where the CPU skinning puts them (m)", worstStand);
+        check(bestSwing > 0.02f && worstSwing < 0.35f, "in a strong wind their clothes blow about, within reason (m)", worstSwing);
+    }
+
     // ---- The neck: no clip lays the head on a shoulder ----
     {
         std::printf("-- head on the neck --\n");
