@@ -1,4 +1,5 @@
 #include "trees/TreeSpots.h"
+#include "underground/Underground.h"
 
 #include <atomic>
 #include <mutex>
@@ -97,7 +98,7 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
         if (h > 470.0f && draws.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
             return; // thin out toward the tree line
         if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f) ||
-            w.roads().onCorridor(p, 6.0f) || w.coast().clearing(p))
+            w.roads().onCorridor(p, 6.0f) || w.coast().clearing(p) || underground::keepClear(w, p, 5.0f))
             return; // lakes, streams, trails, clearings, roads, lighthouses
         Random tr(hashOf(b.seed, 40, i));
         bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);

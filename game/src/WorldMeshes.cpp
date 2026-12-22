@@ -1,4 +1,5 @@
 #include "WorldMeshes.h"
+#include "underground/Underground.h"
 #include "springfield/HouseSurfaces.h"
 #include "springfield/Square.h"
 #include "springfield/StreetDressing.h"
@@ -1702,31 +1703,15 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
     wild::wildBlockDetails(mb, w, b, far, g_buildingCollision);
 
     // The odd farm on flat land: a house and a red barn.
-    Random farm(hashOf(b.seed, 41));
-    if (forest < 0.5f && mountain < 0.05f && farm.chance(0.07f) && !wildPlaces.nearPoi(mid, 45.0f) &&
-        !w.roads().blockOnCorridor(b.bx, b.bz, 4.0f)) {
-        const float y = groundAt(w, mid);
-        float lowest = y, highest = y;
-        for (const glm::vec2& q : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)}) {
-            lowest = std::min(lowest, groundAt(w, q));
-            highest = std::max(highest, groundAt(w, q));
-        }
-        if (lowest < 0.5f || highest - lowest > 4.0f)
-            return;
-        const float base = highest; // foundations reach down to the slope
-        Lot home{b.x0 + 6.0f, b.z0 + 6.0f, b.x0 + 20.0f, b.z0 + 18.0f, hashOf(b.seed, 42)};
-        home.house = true;
-        if (w.settings().town == Town::Springfield) { // an old farmhouse, facing its lane
-            home.home = Home::TPlan;
-            home.built = 1895;
-            home.year = int16_t(w.settings().year);
-            home.facing = 0;
-        }
+    Farmstead fs;
+    if (farmsteadIn(w, b, &fs)) {
+        const Lot& home = fs.home;
+        const float lowest = fs.lowest, base = fs.base;
         mb.texture = surfaces().concrete;
         mb.box({home.x0 - 0.5f, lowest - 0.3f, home.z0 - 0.5f}, {home.x1 + 0.5f, base, home.z1 + 0.5f}, glm::vec3(0.8f), Material::Concrete);
         mb.texture = -1;
         house(mb, home, base, far);
-        const float bx = farm.range(b.x0 + 28.0f, b.x1 - 22.0f), bz = farm.range(b.z0 + 24.0f, b.z1 - 20.0f);
+        const float bx = fs.barn.x, bz = fs.barn.y;
         const glm::vec3 red{0.55f, 0.16f, 0.12f};
         const float y0 = lowest - 0.3f, y1 = base + 6.0f, y2 = base + 9.5f;
         mb.box({bx, y0, bz}, {bx + 16.0f, y1, bz + 12.0f}, red, Material::Plain);
@@ -1831,6 +1816,43 @@ LotShape lotShape(const Lot& lot, float density)
     return out;
 }
 
+bool farmsteadIn(const World& w, const BlockPlan& b, Farmstead* out)
+{
+    if (b.kind != BlockKind::Rural)
+        return false;
+    const glm::vec2 lo{b.x0, b.z0}, hi{b.x1, b.z1};
+    const glm::vec2 mid = (lo + hi) * 0.5f;
+    const float forest = noise2(mid / 600.0f, w.settings().seed + 31);
+    const float mountain = w.island().mountainAmount(mid);
+    Random farm(hashOf(b.seed, 41));
+    if (!(forest < 0.5f && mountain < 0.05f && farm.chance(0.07f) && !wild::wildCountry(w).nearPoi(mid, 45.0f) &&
+          !w.roads().blockOnCorridor(b.bx, b.bz, 4.0f)))
+        return false;
+    const float y = groundAt(w, mid);
+    float lowest = y, highest = y;
+    for (const glm::vec2& q : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)}) {
+        lowest = std::min(lowest, groundAt(w, q));
+        highest = std::max(highest, groundAt(w, q));
+    }
+    if (lowest < 0.5f || highest - lowest > 4.0f)
+        return false;
+    if (!out)
+        return true;
+    Farmstead& f = *out;
+    f.lowest = lowest;
+    f.base = highest; // foundations reach down to the slope
+    f.home = Lot{b.x0 + 6.0f, b.z0 + 6.0f, b.x0 + 20.0f, b.z0 + 18.0f, hashOf(b.seed, 42)};
+    f.home.house = true;
+    if (w.settings().town == Town::Springfield) { // an old farmhouse, facing its lane
+        f.home.home = Home::TPlan;
+        f.home.built = 1895;
+        f.home.year = int16_t(w.settings().year);
+        f.home.facing = 0;
+    }
+    f.barn = {farm.range(b.x0 + 28.0f, b.x1 - 22.0f), farm.range(b.z0 + 24.0f, b.z1 - 20.0f)};
+    return true;
+}
+
 redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int layer)
 {
     MeshBuilder mb;
@@ -1840,6 +1862,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
     struct ResetMid {
         ~ResetMid() { g_midDetail = false; }
     } resetMid;
+    std::vector<glm::ivec2> siteBlocks; // rural blocks that may hold a cellar or bunker (underground/)
     for (int dz = 0; dz < per; ++dz)
         for (int dx = 0; dx < per; ++dx) {
             const int bx = chunkX * per + dx, bz = chunkZ * per + dz;
@@ -1858,6 +1881,8 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                 continue;
             }
             cellGround(mb, world, bx, bz, far);
+            if (plan.kind == BlockKind::Rural)
+                siteBlocks.push_back({bx, bz}); // built after the ground is carved, so their mounds keep
             powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
             world.coast().buildForBlock(mb, world, bx, bz, far);
             if ((layer == LayerMid || far) && !g_buildingCollision)
@@ -1895,6 +1920,13 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
         }
     if (layer != LayerInteriors)
         roads::routeGeometry(mb, world, chunkX, chunkZ, layer, g_buildingCollision);
+    if (layer != LayerInteriors && layer != LayerFar) {
+        // Holes dug for cellars and bunkers (underground/): the ground's triangles clipped round them.
+        const glm::vec2 lo = world.origin() + glm::vec2(float(chunkX), float(chunkZ)) * world.chunkSize();
+        underground::carveGround(mb.data(), world, lo, lo + glm::vec2(world.chunkSize()));
+    }
+    for (const glm::ivec2 b : siteBlocks)
+        underground::buildSitesForBlock(mb, world, b.x, b.y, layer != LayerDetailed, g_buildingCollision);
     if (layer != LayerInteriors && world.anyCraters()) {
         // Blast craters cut into the ground (destruction/Craters.h).
         const glm::vec2 lo = world.origin() + glm::vec2(float(chunkX), float(chunkZ)) * world.chunkSize();

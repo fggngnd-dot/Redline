@@ -575,6 +575,11 @@ void wallSign(MeshBuilder& mb, const glm::vec3& centre, const glm::vec3& normal,
     }
 }
 
+Vertex groundVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n)
+{
+    return terrainVertex(w, p, h, n, surfaces().grass, false, true);
+}
+
 void terrainPatch(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int nx, int nz, const TerrainOptions& o)
 {
     nx = std::max(nx, 1);

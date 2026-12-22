@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "underground/Underground.h"
 #include "weather/CarSnow.h"
 #include <redline/Profiler.h>
 #include <chrono>
@@ -2161,7 +2162,9 @@ void Simulation::step(const SimInput& rawInput)
         // the ground is dug out, an expressway trench or a basement, only well below its floor.)
         const glm::vec3 f = m_player->feet();
         const float ground = m_world->groundHeight({f.x, f.z});
-        if (f.y < ground - (m_world->dugBelowSea({f.x, f.z}) ? 14.0f : 4.0f)) {
+        // (Cellars and bunkers: only below their deepest floor, underground/.)
+        const float dug = std::max(m_world->dugBelowSea({f.x, f.z}) ? 10.0f : 0.0f, underground::dugDepth(*m_world, {f.x, f.z}));
+        if (f.y < ground - dug - 4.0f) {
             const glm::vec3 land = m_world->nearestDryLand({f.x, f.z});
             m_collision->preload(land, 60.0f);
             const RayHit hit = m_physics->castRay(land + glm::vec3(0, 40.0f, 0), land - glm::vec3(0, 10.0f, 0));
@@ -2622,7 +2625,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         ps.wind = m_wildlife->wind();
     }
     ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;
-    ps.hidden = m_player->state() == Player::State::Hidden;
+    ps.hidden = m_player->state() == Player::State::Hidden || m_playerConcealed;
     // Traffic law: what the driving broke, and what an officer at the window would find.
     ps.offences = std::move(m_offences);
     m_offences.clear();

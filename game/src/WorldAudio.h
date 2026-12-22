@@ -45,6 +45,10 @@ namespace redline::audio {
 class AudioDevice;
 }
 
+namespace sandbox::underground {
+struct UgSound;
+}
+
 namespace sandbox {
 
 class Simulation;
@@ -174,6 +178,11 @@ public:
     // fizz and tick of a failing tube as it struggles on. From SignSet::noisyTubes.
     void neon(const std::vector<redline::neon::NoisyTube>& tubes, const glm::vec3& listener, const glm::vec3& listenerRight,
               bool paused);
+    // Cellars and bunkers (underground/UndergroundSystem): doors, the blast door's
+    // swing and dogs, the hatch, a struck match, the diesel cranking; and the
+    // running generator's idle at genAt (genPower 0..1, 0 = none running near).
+    void underground(const std::vector<underground::UgSound>& sounds, const glm::vec3& genAt, float genPower,
+                     const glm::vec3& listener, const glm::vec3& listenerRight, bool paused);
     // Tills and safes (PlaceSystem::takeSounds): the scanner's beep, the drawer, the receipt.
     void placeSounds(const std::vector<PlaceSound>& sounds, const glm::vec3& listener, const glm::vec3& listenerRight);
 
@@ -262,7 +271,8 @@ private:
     // Audio A3: roller doors, the vault, tills.
     std::vector<redline::audio::ClipPtr> m_rollerStart, m_rollerStop, m_vaultLock, m_vaultSwing, m_scan, m_tillOpen, m_receipt;
     std::array<std::shared_ptr<redline::audio::LoopVoice>, 2> m_rollerRun; // the two nearest doors running
-    std::shared_ptr<redline::audio::LoopVoice> m_drill, m_alarmBell;
+    std::shared_ptr<redline::audio::LoopVoice> m_drill, m_alarmBell, m_genIdle;
+    std::vector<redline::audio::ClipPtr> m_crank, m_engineOff, m_climb, m_lighter;
     std::unordered_map<uint32_t, float> m_doorLast;     // by place * 64 + door: how open last frame
     std::unordered_map<uint32_t, bool> m_doorMoving;    // by place * 64 + door
     std::unordered_map<uint32_t, bool> m_vaultWasOpen;  // by place

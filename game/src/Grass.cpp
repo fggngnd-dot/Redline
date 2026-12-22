@@ -1,4 +1,5 @@
 #include "Grass.h"
+#include "underground/Underground.h"
 #include "destruction/Craters.h"
 #include "trees/Coast.h"
 #include "trees/TreeField.h"
@@ -427,8 +428,8 @@ float amountAt(const World& w, glm::vec2 p, float& height, std::unordered_map<ui
     if (trail < 1.4f)
         return 0.0f;
     amount *= smooth(1.4f, 3.0f, trail);
-    if (wc.nearPoi(p, 1.5f))
-        return 0.0f;
+    if (wc.nearPoi(p, 1.5f) || underground::keepClear(w, p))
+        return 0.0f; // also a cellar's mound and steps, a bunker's headhouse
     // Deep in the woods it's shadier: thinner grass.
     amount *= 1.0f - 0.55f * wild::forestCover(w, p);
     return amount;

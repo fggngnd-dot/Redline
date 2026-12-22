@@ -38,6 +38,10 @@ bool elStationAt(const World& world, int bx, int bz, int axis);
 void terrainPatch(redline::MeshBuilder& mb, const World& world, glm::vec2 lo, glm::vec2 hi, int nx, int nz,
                   const TerrainOptions& options = {});
 
+// One natural-ground vertex (grass, rock on the steep, sand by the water) at p,
+// height h, as the terrain draws it: for ground built by hand (a cellar's mound).
+redline::Vertex groundVertex(const World& world, glm::vec2 p, float h, const glm::vec3& normal);
+
 // Concrete walls (and railings) along the walled river, inside a rectangle.
 void riverWalls(redline::MeshBuilder& mb, const World& world, glm::vec2 lo, glm::vec2 hi, float top, bool railing);
 

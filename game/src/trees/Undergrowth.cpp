@@ -1,4 +1,5 @@
 #include "trees/Undergrowth.h"
+#include "underground/Underground.h"
 
 #include "GroundMeshes.h"
 #include "Island.h"
@@ -222,7 +223,8 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
         h = groundAt(w, p);
         if (h < 0.6f || h > 640.0f || glm::length(w.island().slopeAt(p)) > 1.1f || w.island().inlandWater(p))
             return false;
-        if (wild.trailDistance(p) < 1.6f || wild.nearPoi(p, 2.0f) || w.roads().onCorridor(p, 2.0f) || w.coast().clearing(p))
+        if (wild.trailDistance(p) < 1.6f || wild.nearPoi(p, 2.0f) || w.roads().onCorridor(p, 2.0f) || w.coast().clearing(p) ||
+            underground::keepClear(w, p, 4.0f))
             return false;
         if (coastal) { // sand, dunes, marsh and mangroves get the coast's own plants (coastPlantSpots)
             const CoastZone z = coastGrid.at(p).zone;
@@ -333,7 +335,7 @@ void coastPlantSpots(const World& w, const BlockPlan& b, const CoastGrid& grid, 
         const float yaw = rng.range(0.0f, kTau);
         const float h = groundAt(w, p);
         if (h < kWaterLevel + 0.1f || glm::length(w.island().slopeAt(p)) > 1.0f || w.island().inlandWater(p) || w.roads().onCorridor(p, 2.0f) ||
-            w.coast().clearing(p) || wild.trailDistance(p) < 1.4f)
+            w.coast().clearing(p) || wild.trailDistance(p) < 1.4f || underground::keepClear(w, p, 3.0f))
             continue;
         const CoastHere c = grid.at(p);
         if (h < 0.15f && c.zone != CoastZone::Marsh)

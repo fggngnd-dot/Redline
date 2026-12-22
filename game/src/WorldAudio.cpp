@@ -1,4 +1,5 @@
 #include "WorldAudio.h"
+#include "underground/UndergroundSystem.h"
 
 #include "acoustics/SceneAcoustics.h"
 
@@ -55,6 +56,8 @@ float nightAmount(float hour)
 
 bool insidePlace(const World& world, const glm::vec3& p)
 {
+    if (underground::siteAround(world, p))
+        return true; // a cellar or bunker: the weather and the birds stay up top
     for (const PlaceSite& s : world.placeSites())
         if (s.valid() && p.x > s.x0 && p.x < s.x1 && p.z > s.z0 && p.z < s.z1 && p.y < 12.0f)
             return true;
@@ -289,6 +292,9 @@ const char* ambienceName(AmbienceBed b)
 
 const char* gunTailAt(const World& world, const glm::vec3& at)
 {
+    int room = -1;
+    if (const underground::Site* site = underground::siteAround(world, at, &room); site && room >= 0)
+        return site->kind == underground::SiteKind::Bunker && room <= 3 ? "guns/tail_stairwell" : "guns/tail_room"; // the shaft and the culvert ring
     for (const PlaceSite& s : world.placeSites())
         if (s.valid() && at.x > s.x0 && at.x < s.x1 && at.z > s.z0 && at.z < s.z1 && at.y < 12.0f) {
             const float area = (s.x1 - s.x0) * (s.z1 - s.z0);
@@ -456,6 +462,13 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_alarmBell = std::make_shared<LoopVoice>(bank.get("shop/alarm_bell"));
     m_alarmBell->gain = 0.0f;
     m_device.add(m_alarmBell);
+    m_genIdle = std::make_shared<LoopVoice>(bank.get("engines/diesel_idle"));
+    m_genIdle->gain = 0.0f;
+    m_device.add(m_genIdle);
+    m_crank = bank.takes("vehicle/crank");
+    m_engineOff = bank.takes("vehicle/engine_off");
+    m_climb = bank.takes("steps/concrete_walk");
+    m_lighter = bank.takes("gear/lighter_open");
     m_spark = bank.takes("power/spark");
     if (ClipPtr hum = bank.get("power/hum")) {
         m_hum = std::make_shared<LoopVoice>(hum);
@@ -585,6 +598,7 @@ WorldAudio::~WorldAudio()
         m_device.remove(r.get());
     m_device.remove(m_drill.get());
     m_device.remove(m_alarmBell.get());
+    m_device.remove(m_genIdle.get());
     for (FireVoice& f : m_fires) {
         m_device.remove(f.crackle.get());
         m_device.remove(f.roar.get());
@@ -1658,6 +1672,35 @@ void WorldAudio::doors(const PlaceSystem& places, const glm::vec3& listener, con
                   1.0f, 20000.0f, 16000.0f / (1.0f + bell.d / 120.0f));
     else
         m_alarmBell->gain = 0.0f;
+}
+
+void WorldAudio::underground(const std::vector<underground::UgSound>& sounds, const glm::vec3& genAt, float genPower,
+                             const glm::vec3& listener, const glm::vec3& right, bool paused)
+{
+    using underground::UgSound;
+    for (const UgSound& s : sounds) {
+        const float pitch = 0.96f + 0.08f * unit(m_seed);
+        switch (s.kind) {
+        case UgSound::DoorOpen: oneShot(m_doorOpen, s.at, 0.8f, pitch * 0.85f, listener, right, 35.0f); break;
+        case UgSound::DoorShut: oneShot(m_doorClose, s.at, 0.9f, pitch * 0.8f, listener, right, 40.0f); break;
+        case UgSound::BlastSwing: oneShot(m_vaultSwing, s.at, 0.9f, 0.85f, listener, right, 60.0f); break;
+        case UgSound::BlastSeal: oneShot(m_vaultLock, s.at, 1.0f, 0.82f, listener, right, 60.0f); break;
+        case UgSound::HatchOpen: oneShot(m_doorOpen, s.at, 0.8f, pitch * 0.7f, listener, right, 35.0f); break; // a steel plate, lower
+        case UgSound::HatchShut: oneShot(m_vaultLock, s.at, 0.7f, pitch * 1.1f, listener, right, 40.0f); break;
+        case UgSound::Match: oneShot(m_lighter, s.at, 0.6f, pitch, listener, right, 12.0f); break; // the lighter kept by the lantern
+        case UgSound::GenStart: oneShot(m_crank, s.at, 1.0f, 0.8f, listener, right, 60.0f); break;  // a big starter, slower
+        case UgSound::GenStop: oneShot(m_engineOff, s.at, 0.9f, 0.75f, listener, right, 60.0f); break;
+        case UgSound::Climb: oneShot(m_climb, s.at, 0.6f, pitch * 1.2f, listener, right, 20.0f); break;
+        default: break;
+        }
+    }
+    // The diesel's idle, low and heavy, through the rooms; it comes up as it catches.
+    const float d = glm::length(genAt - listener);
+    if (!paused && genPower > 0.01f && d < 60.0f)
+        placeLoop(*m_genIdle, 0x6e9e000000ull, genAt, listener, right, 0.7f * genPower / (1.0f + (d / 10.0f) * (d / 10.0f)),
+                  0.62f + 0.1f * genPower, 20000.0f, 12000.0f / (1.0f + d / 40.0f));
+    else
+        m_genIdle->gain = 0.0f;
 }
 
 void WorldAudio::placeSounds(const std::vector<PlaceSound>& sounds, const glm::vec3& listener, const glm::vec3& right)

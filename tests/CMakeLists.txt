@@ -163,6 +163,11 @@ target_link_libraries(RedlineIceChecks PRIVATE RedlineGame)
 add_executable(RedlineTowerChecks TowerChecks.cpp)
 target_link_libraries(RedlineTowerChecks PRIVATE RedlineGame)
 
+# Cellars and bunkers (underground/): the sites and their holes in the ground,
+# walking down the steps, doors that stop you, shelter and hiding, saving.
+add_executable(RedlineUndergroundChecks UndergroundChecks.cpp)
+target_link_libraries(RedlineUndergroundChecks PRIVATE RedlineGame)
+
 # Kaskaw's water (water milestone 1): the wind-wave growth law, the sea state
 # the waves hold, the height solve and the shaders' copy of the wave formula,
 # crests that never loop, sheltered rivers and shores, gales that build over
@@ -307,3 +312,4 @@ target_link_libraries(RedlinePhotometryChecks PRIVATE RedlineEngine)
 # The island's night sky glow grid (for the clouds): lamps by fixture + windows.
 add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
 target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
+

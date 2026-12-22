@@ -1,4 +1,5 @@
 #include "trees/Rocks.h"
+#include "underground/Underground.h"
 
 #include "GroundMeshes.h"
 #include "Island.h"
@@ -274,7 +275,7 @@ void wildRockSpots(const World& w, const BlockPlan& b, std::vector<RockSpot>& ou
         h = groundAt(w, p);
         if (h < 0.8f || h > 760.0f || w.island().inlandWater(p) || w.coast().clearing(p))
             return false;
-        if (w.roads().onCorridor(p, r + 3.0f) || wild.nearPoi(p, r + 2.0f) || (strict && wild.trailDistance(p) < r + 1.5f))
+        if (w.roads().onCorridor(p, r + 3.0f) || wild.nearPoi(p, r + 2.0f) || underground::keepClear(w, p, r + 1.0f) || (strict && wild.trailDistance(p) < r + 1.5f))
             return false;
         for (const TreeSpot& t : trees) {
             const float clear = r * 0.75f + t.trunkRadius + 0.3f;

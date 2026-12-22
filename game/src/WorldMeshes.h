@@ -49,6 +49,17 @@ struct LotShape {
 };
 LotShape lotShape(const Lot& lot, float density);
 
+// A farm out in the country (one in ~14 flat rural blocks): its house (a Lot in the
+// block's low corner), the ground under it, and the barn's corner. The same rolls
+// ruralBlock() builds it from; underground/ digs the storm cellar beside it.
+struct Farmstead {
+    Lot home{};
+    float base = 0.0f;   // the house's floor (the block's highest corner)
+    float lowest = 0.0f; // the block's lowest corner
+    glm::vec2 barn{0.0f}; // the barn's low corner (16 x 12 m)
+};
+bool farmsteadIn(const World& world, const BlockPlan& block, Farmstead* out = nullptr);
+
 // A suburban house's walls and roof as house() builds them (same random draws):
 // the walls' footprint, the eaves' height above the lot's base, the ridge's
 // rise and direction, the roof's overhang. For decorations (holiday lights

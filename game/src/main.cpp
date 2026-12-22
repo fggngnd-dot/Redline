@@ -152,6 +152,8 @@
 #include "body/BodyShops.h"
 #include "body/BodyView.h"
 #include "places/PlacesView.h"
+#include "underground/UndergroundSystem.h"
+#include "underground/UndergroundView.h"
 #include "buildings/Buildings.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/TowerView.h"
@@ -437,6 +439,8 @@ bool writeRadioDemo(const std::string& path)
 //   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
 //   --no-gpu-culling           Direct3D 12: cull clusters on the CPU (G1) instead of the GPU (G2, two-pass Hi-Z)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
+//   --ug-at bunker|cellar      start in front of the Halloway Hill bunker or the nearest farm storm cellar
+//   --ug-open / --ug-lit       every underground door near open / lanterns lit and generators running
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
 //   --film-look F              film-style highlights 0..1 (0 = the old per-channel tone curve; default: the setting)
@@ -596,6 +600,8 @@ bool writeRadioDemo(const std::string& path)
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
+    std::string ugAt;          // --ug-at bunker|cellar
+    bool ugOpen = false, ugLit = false;
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
     std::string startDate; // --start-date D: the game begins on that day, in that year's city
     long hoverAt = -1;     // --hover-at F: X pressed on that frame (up on the thrusters)
@@ -1740,6 +1746,7 @@ Options parseOptions(int argc, char** argv)
         if (matched)
             continue;
         // Chain 5 (seasons S10+; MSVC's 128 nested blocks).
+        matched = true;
         if (!std::strcmp(argv[i], "--hydrants") && i + 1 < argc) {
             o.hydrants = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--leaves") && i + 1 < argc) {
@@ -1760,6 +1767,18 @@ Options parseOptions(int argc, char** argv)
             o.hovering = std::max(std::strtof(argv[++i], nullptr), 0.0f);
         } else if (!std::strcmp(argv[i], "--climb-at") && i + 1 < argc) {
             o.climbAt = std::strtol(argv[++i], nullptr, 10);
+        } else {
+            matched = false;
+        }
+        if (matched)
+            continue;
+        // Chain 6: cellars and bunkers (underground/).
+        if (!std::strcmp(argv[i], "--ug-at") && i + 1 < argc) { // the player at "bunker" or "cellar" (the nearest farm's)
+            o.ugAt = argv[++i];
+        } else if (!std::strcmp(argv[i], "--ug-open")) { // every door near open
+            o.ugOpen = true;
+        } else if (!std::strcmp(argv[i], "--ug-lit")) { // lanterns lit, generators running
+            o.ugLit = true;
         }
     }
     return o;
@@ -2689,6 +2708,10 @@ int run(int argc, char** argv, bool timeTravel)
     // The hand-built places: doors, staff, hold-ups, homes to buy.
     std::unique_ptr<sandbox::PlaceSystem> places;
     std::unique_ptr<sandbox::PlacesView> placesView;
+    // Cellars and bunkers (underground/): doors, lanterns, generators, the escape ladder.
+    std::unique_ptr<sandbox::underground::UndergroundSystem> underground;
+    sandbox::underground::UndergroundView undergroundView;
+    undergroundView.loadHud();
     // Loose valuables (GemProject): gems, bullion, coins, jewelry, cash, papers, and what Teo carries.
     sandbox::valuables::LootSystem loot(sandbox::valuables::catalogue());
     sandbox::valuables::LootView lootView(sandbox::valuables::catalogue());
@@ -2829,6 +2852,10 @@ int run(int argc, char** argv, bool timeTravel)
     auto makePlaces = [&] {
         if (places)
             places->shutdown(sim);
+        if (underground)
+            underground->shutdown(sim);
+        underground = std::make_unique<sandbox::underground::UndergroundSystem>(*world.world);
+        underground->setLoot(&loot);
         if (bodyShops)
             bodyShops->shutdown(sim);
         placesView.reset();
@@ -2837,7 +2864,9 @@ int run(int argc, char** argv, bool timeTravel)
         // The body is saved in the same file as the places.
         if (!travelling)
             loot.reset(); // a new game: nothing taken, nothing carried
-        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &underground](std::ostream& f) {
+            if (underground)
+                underground->save(f);        // cellar and bunker doors, lanterns, generators, hatches
             phone.save(f);                   // Teo's phone: texts, settings
             gigs.board.save(f);              // the gig apps: ratings, earnings, streaks
             for (const std::string& l : gearSys.kit().save())
@@ -2860,7 +2889,9 @@ int run(int argc, char** argv, bool timeTravel)
             sim.encounters().save(f);        // street events: how each has gone (helped, took advantage, walked on)
             sim.life().changes().save(f);    // the dead, the leavers, funerals (life/Changes.h)
         };
-        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot](const std::string& line) {
+        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot, &underground](const std::string& line) {
+            if (underground && underground->loadLine(line))
+                return;
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
@@ -4624,6 +4655,33 @@ int run(int argc, char** argv, bool timeTravel)
         opt.playerAt[2] = glm::degrees(std::atan2(gate.x - from.x, -(gate.z - from.z)));
         redline::log::info(std::string("Starting by substation ") + st.def->name + " (" + st.def->district + ")");
     }
+    // At a cellar or the bunker, a few steps from the way in, facing it.
+    if (!opt.ugAt.empty()) {
+        const sandbox::World& w = *world.world;
+        const sandbox::underground::Site* site = nullptr;
+        if (opt.ugAt == "bunker") {
+            site = sandbox::underground::bunker(w);
+        } else {
+            const int n = w.settings().chunksPerSide * w.settings().blocksPerChunk;
+            for (int bz = 0; bz < n && !site; ++bz)
+                for (int bx = 0; bx < n && !site; ++bx)
+                    if (w.blockKind(bx, bz) == sandbox::BlockKind::Rural)
+                        for (const sandbox::underground::Site& c : sandbox::underground::sitesInBlock(w, bx, bz))
+                            if (c.kind == sandbox::underground::SiteKind::StormCellar && !site)
+                                site = &c;
+        }
+        if (site) {
+            const glm::vec3 at = site->toWorld({0.0f, 0.0f, -3.0f}), f = site->dirToWorld({0.0f, 0.0f, 1.0f});
+            opt.hasPlayerAt = true;
+            opt.playerAt[0] = at.x;
+            opt.playerAt[1] = at.z;
+            opt.playerAt[2] = glm::degrees(std::atan2(f.x, -f.z));
+            char where[200];
+            std::snprintf(where, sizeof where, "Starting at %s: way in at %.1f %.1f %.1f, turn %d", site->name.c_str(), double(site->origin.x),
+                          double(site->origin.y), double(site->origin.z), site->turn);
+            redline::log::info(where);
+        }
+    }
     // Out in the wild country: by one of its places, or anywhere.
     if (opt.poi >= 0 || opt.hasPlayerAt) {
         glm::vec2 at(opt.playerAt[0], opt.playerAt[1]);
@@ -5979,6 +6037,7 @@ int run(int argc, char** argv, bool timeTravel)
         }
         sandbox::PlaceInput placeIn;
         sandbox::buildings::TowerInput towerIn;
+        sandbox::underground::UndergroundInput ugIn;
         if (!flying) {
             towerIn.interact = window.wasKeyPressed(redline::Key::E);
             towerIn.interactHeld = window.isKeyDown(redline::Key::E);
@@ -6269,6 +6328,12 @@ int run(int argc, char** argv, bool timeTravel)
         // Unit 0's annex door: E opens the emergency cooling valve.
         if (!flying && !driving && !sim.reactorPrompt().empty()) {
             in.reactorValve = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            placeIn.interact = placeIn.interactHeld = false;
+            in.hunting.interact = in.hunting.interactHeld = false;
+        }
+        // A cellar's doors, a bunker's blast door, the lantern, the generator, the escape ladder.
+        if (!flying && !driving && underground && underground->interactKeyTaken()) {
+            ugIn.interact = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
             placeIn.interact = placeIn.interactHeld = false;
             in.hunting.interact = in.hunting.interactHeld = false;
         }
@@ -6800,6 +6865,21 @@ int run(int argc, char** argv, bool timeTravel)
                 in.combat.spawnDummies = false; // T is the time car's key here
             sim.update(in, step);
             { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }
+            {
+                redline::profile::Scope s("sim: underground");
+                ugIn.onFoot = !flying && !driving && sim.player().state() == sandbox::Player::State::OnFoot;
+                if (frame < 4 && (opt.ugOpen || opt.ugLit))
+                    for (const auto& l : underground->live()) {
+                        for (size_t d = 0; d < l.site->doors.size() && opt.ugOpen; ++d)
+                            underground->setDoor(*l.site, int(d), true);
+                        if (opt.ugLit)
+                            underground->setGenerator(*l.site, true), underground->setLantern(*l.site, true);
+                        underground->settle(*l.site);
+                    }
+                underground->update(sim, ugIn, step);
+                ugIn.interact = false;
+                sim.setPlayerConcealed(underground->concealed());
+            }
             if (frame == opt.poolDemoAt)
                 barPool.demo(sim, *places);
             if (opt.poolAim != 0.0f && frame == opt.poolDemoAt + 2) {
@@ -6867,7 +6947,7 @@ int run(int argc, char** argv, bool timeTravel)
                 lootIn.feet = sim.player().feet();
                 lootIn.viewPos = placeIn.viewPos;
                 lootIn.viewDir = placeIn.viewDir;
-                if (onFootNow && !places->interactKeyTaken()) {
+                if (onFootNow && !places->interactKeyTaken() && !underground->interactKeyTaken()) {
                     lootIn.take = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
                     lootIn.takeHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
                     lootIn.drop = window.wasKeyPressed(redline::Key::G);
@@ -8371,6 +8451,7 @@ int run(int argc, char** argv, bool timeTravel)
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
+        undergroundView.draw(*underground, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
@@ -8437,6 +8518,12 @@ int run(int argc, char** argv, bool timeTravel)
             for (const auto& t : towers)
                 t->litRooms(viewPos, 45.0f, placeRooms); // Sentinel Tower's floors (lit day and night)
             places->litRooms(viewPos, 70.0f, placeRooms);
+            // Cellars and bunkers first of all: dark unless their own lamps are lit.
+            {
+                const float daylight = std::clamp(lightNow.sunDirection.y * 4.0f, 0.0f, 1.0f);
+                underground->lighting(viewPos, float(sim.time()), daylight, redline::Renderer::kMaxIndoorVolumes / 2,
+                                      renderer.indoorVolumes, renderer.localLights);
+            }
             for (const redline::Bounds& room : placeRooms)
                 if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
                     const glm::vec3 c = (room.min + room.max) * 0.5f;
@@ -9003,6 +9090,7 @@ int run(int argc, char** argv, bool timeTravel)
         }
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud || dashNow);
+        undergroundView.drawHud(*underground, renderer, size, flying || warming || hideHud || dashNow);
         lootView.drawHud(loot, renderer, size, flying || warming || hideHud || dashNow, !places->prompt().empty());
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->drawHud(*towers[i], renderer, size, flying || warming || hideHud || dashNow);
@@ -9558,6 +9646,11 @@ int run(int argc, char** argv, bool timeTravel)
                 worldAudio.doors(*places, viewPos, right, dt);
                 worldAudio.placeSounds(places->takeSounds(), viewPos, right);
             }
+            if (underground) {
+                glm::vec3 genAt(0.0f);
+                const float genPower = underground->nearestGenerator(viewPos, genAt);
+                worldAudio.underground(underground->takeSounds(), genAt, genPower, viewPos, right, paused);
+            }
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);
@@ -9703,6 +9796,7 @@ int run(int argc, char** argv, bool timeTravel)
     }
 
     places->shutdown(sim);
+    underground->shutdown(sim);
     benchReport.finish(apiName, renderer.deviceName());
     const redline::StreamerStats st = streamer.stats();
     char report[256];

@@ -173,6 +173,10 @@ public:
 
     // A payphone in reach: its prompt ("E: call 911..."), or empty.
     const std::string& payphonePrompt() const { return m_payphonePrompt; }
+    // Out of sight where nobody can follow (underground/: a shut bunker or cellar): the
+    // police can't spot you, so a search runs its course. Set each frame by the game.
+    void setPlayerConcealed(bool concealed) { m_playerConcealed = concealed; }
+    bool playerConcealed() const { return m_playerConcealed; }
     Player& player() { return *m_player; }
     const Player& player() const { return *m_player; }
     const std::array<Moving, redline::physics::BoneCount>& playerBones() const { return m_playerBones; }
@@ -842,6 +846,7 @@ private:
     redline::physics::HumanoidRig m_rig;
     std::unique_ptr<redline::physics::PhysicsWorld> m_physics;
     std::unique_ptr<redline::physics::CollisionStreamer> m_collision;
+    bool m_playerConcealed = false;
     JPH::BodyID m_safetyFloor;
     std::unique_ptr<Player> m_player;
     std::vector<CarModelData> m_carModels;

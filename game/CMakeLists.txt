@@ -337,6 +337,13 @@ add_library(RedlineGame STATIC
     src/combat/Weapons.h
     # Hand-built businesses and homes
     src/places/Furniture.cpp
+    src/underground/Underground.cpp
+    src/underground/Underground.h
+    src/underground/UndergroundMeshes.cpp
+    src/underground/UndergroundSystem.cpp
+    src/underground/UndergroundSystem.h
+    src/underground/UndergroundView.cpp
+    src/underground/UndergroundView.h
     src/places/Furniture.h
     src/places/PlaceArt.cpp
     src/places/PlaceArt.h
