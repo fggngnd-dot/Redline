@@ -2,6 +2,7 @@
 #include "springfield/HouseSurfaces.h"
 #include "springfield/Square.h"
 #include "springfield/StreetDressing.h"
+#include "springfield/Downtown.h"
 #include "springfield/Houses.h"
 #include "destruction/Craters.h"
 #include "destruction/Facades.h"
@@ -1363,6 +1364,10 @@ void garageFront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, 
 
 void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float baseY, float density, bool far)
 {
+    if (lot.ownBuilding()) {
+        springfield::drawDowntown(mb, lot, baseY, far ? 2 : g_midDetail ? 1 : 0, g_buildingCollision);
+        return;
+    }
     far = far || g_midDetail; // a few blocks away the window geometry is a few pixels: the shader paints it
     const Massing m = massingFor(lot, baseY, density);
     const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
@@ -2097,7 +2102,7 @@ void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<Buildi
         return;
     constexpr float kInset = 0.6f; // window reveals and recesses go this deep at most
     for (const Lot& lot : block.lots) {
-        if (lot.utility || lot.house || lot.place != PlaceId::None || isYardLot(block, lot) || lotRemoved(lot.seed))
+        if (lot.utility || lot.house || lot.ownBuilding() || lot.place != PlaceId::None || isYardLot(block, lot) || lotRemoved(lot.seed))
             continue;
         const Massing m = massingFor(lot, 0.0f, block.density);
         auto add = [&](BuildingBox b) {
@@ -2125,6 +2130,10 @@ void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out,
 {
     if (lot.utility || lot.place != PlaceId::None || (lotRemoved(lot.seed) && !evenRemoved))
         return;
+    if (lot.ownBuilding()) {
+        springfield::downtownShape(lot, out);
+        return;
+    }
     if (lot.house) {
         const float inset = 1.5f;
         out.push_back({{lot.x0 + inset, lot.z0 + inset}, {lot.x1 - inset, lot.z1 - inset}, 0.0f, 7.0f});
@@ -2343,7 +2352,7 @@ void clearRemovedLots()
 void facadeBays(const BlockPlan& block, const Lot& lot, float baseY, std::vector<FacadeBay>& out)
 {
     out.clear();
-    if (lot.house || lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || isYardLot(block, lot))
+    if (lot.house || lot.ownBuilding() || lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || isYardLot(block, lot))
         return;
     std::vector<WindowPane> panes;
     windowPanesImpl(block, lot, baseY, panes);
@@ -2430,13 +2439,13 @@ void facadeBays(const BlockPlan& block, const Lot& lot, float baseY, std::vector
 
 bool framedBuilding(const BlockPlan& block, const Lot& lot)
 {
-    return block.kind == BlockKind::Urban && !lot.house && lot.place == PlaceId::None && !lot.utility && !isYardLot(block, lot);
+    return block.kind == BlockKind::Urban && !lot.house && !lot.ownBuilding() && lot.place == PlaceId::None && !lot.utility && !isYardLot(block, lot);
 }
 
 void buildingMesh(const BlockPlan& block, const Lot& lot, float baseY, redline::MeshData& out)
 {
     out = {};
-    if (lot.place != PlaceId::None || lot.utility || lot.house || isYardLot(block, lot))
+    if (lot.place != PlaceId::None || lot.utility || lot.house || lot.ownBuilding() || isYardLot(block, lot))
         return;
     const bool mid = g_midDetail;
     g_midDetail = false;
@@ -2453,7 +2462,7 @@ void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vecto
 
 bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, destruction::StructureSpec* out)
 {
-    if (block.kind != BlockKind::Urban || lot.utility || lot.place != PlaceId::None || isYardLot(block, lot))
+    if (block.kind != BlockKind::Urban || lot.utility || lot.ownBuilding() || lot.place != PlaceId::None || isYardLot(block, lot))
         return false;
     const Surfaces& s = surfaces();
     Skin core;

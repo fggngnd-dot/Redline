@@ -57,6 +57,7 @@ enum class Prop : uint8_t {
     Microphone,  // a reporter's hand mic with the station's flag on it
     NewsCamera,  // a shoulder-mount news camera (carried by its top handle, or up on the shoulder)
     StopPaddle,  // a school crossing guard's hand-held STOP sign
+    Hoe,         // a garden hoe, stood on its end; swung with Activity::Rake (springfield/DatedEvents.cpp)
     Count
 };
 

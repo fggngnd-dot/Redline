@@ -298,6 +298,10 @@ target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
 # that comes out on the road at speed in 1955 and back again.
 add_executable(RedlineTimeTravelChecks TimeTravelChecks.cpp)
 target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
+# Springfield's calendar: the days, the paper's stories, and what each dated event
+# puts in the streets that the day before doesn't have.
+add_executable(RedlineSpringfieldEventsChecks SpringfieldEventsChecks.cpp)
+target_link_libraries(RedlineSpringfieldEventsChecks PRIVATE RedlineGame)
 
 # The clothes of the past: both wardrobes load sound, and everyone in 1955 is
 # dressed from them for the weather, while today's crowd stays as it was.

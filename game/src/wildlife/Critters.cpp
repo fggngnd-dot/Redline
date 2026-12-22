@@ -284,6 +284,15 @@ std::array<SnakeInfo, kSnakeKindCount> buildSnakes()
         s.marks = SnakeMarks::Saddles; s.speed = 1.5f; s.venomous = true; s.bite = 18.0f; s.venom = 60.0f; s.hood = true;
         s.forest = 1.0f; s.open = 0.3f; s.wet = 0.5f; s.weight = 0.5f; s.exotic = true; s.value = 400;
     }
+    {
+        // Naja kaouthia, out of the crates of an animal dealer: brown, faintly banded, pale throated, about 4 ft.
+        SnakeInfo& s = at(SnakeKind::MonocledCobra);
+        s.name = "Monocled cobra";
+        s.length = 1.35f; s.girth = 0.022f;
+        s.base = vec3(0.30f, 0.21f, 0.12f); s.mark = vec3(0.44f, 0.34f, 0.21f); s.belly = vec3(0.80f, 0.72f, 0.52f); s.head = vec3(0.27f, 0.19f, 0.11f);
+        s.marks = SnakeMarks::Saddles; s.speed = 1.3f; s.venomous = true; s.bite = 10.0f; s.venom = 45.0f; s.hood = true; s.monocle = true;
+        s.weight = 0.0f; s.exotic = true; s.value = 60;
+    }
     return t;
 }
 

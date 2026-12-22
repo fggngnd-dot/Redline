@@ -19,7 +19,7 @@ GripPair gripsForProp(Prop prop, bool leftHanded)
     case Prop::Sandwich: hand = Grip::Cup; break;
     case Prop::FoodBox: hand = Grip::Pinch; other = Grip::Flat; break; // a fork, the box on the other palm
     case Prop::Cigarette: hand = Grip::Cigarette; break;
-    case Prop::Broom: case Prop::Mop: case Prop::Rake: case Prop::Squeegee:
+    case Prop::Broom: case Prop::Mop: case Prop::Rake: case Prop::Squeegee: case Prop::Hoe:
         hand = other = Grip::Handle;
         break;
     case Prop::Hammer: hand = Grip::Handle; other = Grip::Flat; break;

@@ -47,7 +47,7 @@ private:
         bool seen = false;
     };
     std::unique_ptr<redline::Mesh> m_props[size_t(motion::Prop::Count)];
-    std::unique_ptr<redline::Mesh> m_broomHead, m_mopHead, m_rakeHead, m_handle, m_bow, m_drumKit, m_tipBucket,
+    std::unique_ptr<redline::Mesh> m_broomHead, m_mopHead, m_rakeHead, m_hoeHead, m_handle, m_bow, m_drumKit, m_tipBucket,
         m_violinCase, m_leash, m_smoke, m_sticks;
     std::unique_ptr<redline::Mesh> m_umbrellas[5]; // canopy colours (picked per person)
     std::vector<Dog> m_dogs;

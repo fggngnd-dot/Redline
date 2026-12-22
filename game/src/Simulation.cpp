@@ -3176,7 +3176,7 @@ std::string Simulation::blowFacadeNear(float kg, float reach, glm::vec3* charge,
             for (const Lot& q : plan.lots)
                 lo = glm::min(lo, glm::vec2(q.x0, q.z0)), hi = glm::max(hi, glm::vec2(q.x1, q.z1));
             for (const Lot& lot : plan.lots) {
-                if (lot.house || lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || breakableBuilding(plan, lot, 0.0f, nullptr))
+                if (lot.house || lot.ownBuilding() || lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || breakableBuilding(plan, lot, 0.0f, nullptr))
                     continue;
                 bays.clear();
                 facadeBays(plan, lot, kerb, bays);

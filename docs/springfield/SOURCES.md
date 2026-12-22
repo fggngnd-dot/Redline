@@ -153,3 +153,42 @@ Guessed:
 - The same clothes are worn in every year before 1966. The 1900s to 1930s need
   their own, which are still to come. So do soldiers and firefighters, who keep
   their modern uniforms.
+
+## The calendar (dated events)
+
+`game/src/springfield/Calendar.*` has the dates, `DatedEvents.*` puts them in the
+streets, `Downtown.*` builds the theater and the animal shop. The people, their
+lines, the show and its songs are ours. No real resident, family or performer is
+shown or named.
+
+The cobra scare, 15 August to 25 October 1953:
+
+- Eleven monocled cobras turned up in the 1400 blocks round East Olive and
+  St. Louis, near an animal dealer's shop. The dates, how each one ended (a hoe, a
+  bulldog, a jack handle, tear gas from under a house, a car, an ice pick, two
+  caught) and the car that played snake charmer's music on 5 October are from
+  [Ozarks History](https://ozarks-history.blogspot.com/2021/07/snakes-alive-springfields-cobra-scare.html),
+  [the News-Leader, 70 years on](https://news.yahoo.com/70-years-ago-springfield-put-090056705.html) and
+  [IFLScience](https://www.iflscience.com/i-was-scared-to-death-missouris-great-cobra-scare-of-1953-was-eventually-solved-after-35-years-81193).
+- A man said in 1988 that he had let them out when he was 14.
+
+The live television nights, Saturdays from 2 July 1955 to 24 September 1960:
+
+- [Ozark Jubilee](https://en.wikipedia.org/wiki/Ozark_Jubilee) went out live on ABC
+  from the Jewell Theatre, 7:30 to 9 in the East, 6:30 to 8 here. Ours is the
+  "Hilltop Hoedown" on "Hilltop Television", with its own cast. Nothing of the
+  real show, sound or picture, is used.
+- [The Jewell](https://cinematreasures.org/theaters/8972), 216 South Jefferson: opened
+  1911 as the Jefferson, the Plaza from 1930, the Jewell from 1948, pulled down in
+  1961 ([marker](https://www.hmdb.org/m.asp?m=170751)). Tickets, hometown signs in the audience,
+  the stage built out over the pit and the mirror over the dancers are from these.
+
+Guessed:
+
+- Which house each cobra was at (picked by the game, on the right block), and the
+  hour. The accounts disagree on a few dates and streets.
+- The theater's front, plan and colours: from descriptions, not measured. It seats
+  714 here, about 1,100 in life.
+- The truck, the cameras and the set are typical of 1955, not copies.
+- Whether 5 November 1955 had a show that night: it was a Saturday in the run, but
+  we found no record of that evening's own programme.

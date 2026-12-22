@@ -330,6 +330,12 @@ AmbientView::AmbientView()
         m_rakeHead = upload(mb.data());
     }
     {
+        MeshBuilder mb; // hoe: a steel blade square to the handle on a bent neck
+        mb.box({-0.08f, -0.13f, 0.09f}, {0.08f, 0.0f, 0.096f}, {0.32f, 0.31f, 0.3f}, Material::Metal, false);
+        mb.box({-0.007f, -0.012f, -0.02f}, {0.007f, 0.006f, 0.095f}, {0.2f, 0.19f, 0.18f}, Material::Metal, false);
+        m_hoeHead = upload(mb.data());
+    }
+    {
         // A snare on a stand and an upturned bucket beside it (the drummer's kit), standing on the ground.
         MeshBuilder mb;
         mb.cylinder({0.0f, 0.62f, 0.0f}, 0.18f, 0.14f, {0.85f, 0.85f, 0.88f}, Material::Plain, 18);
@@ -493,7 +499,8 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 out.push_back({m_sticks.get(), stickInFist(rL), handL});
                 // The kit in front of them, at their feet.
                 out.push_back({m_drumKit.get(), yawMat(p.yaw), p.position + fwd * 0.42f});
-                out.push_back({m_tipBucket.get(), glm::mat3(1.0f), p.position + fwd * 1.25f + glm::vec3(fwd.z, 0, -fwd.x) * 0.5f});
+                if (!p.stationed) // (a band on a stage isn't playing for tips)
+                    out.push_back({m_tipBucket.get(), glm::mat3(1.0f), p.position + fwd * 1.25f + glm::vec3(fwd.z, 0, -fwd.x) * 0.5f});
                 break;
             }
             case Prop::Violin: {
@@ -501,7 +508,8 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 const glm::vec3 chin = head.position + head.rotation * glm::vec3(0.06f, 0.0f, 0.06f);
                 out.push_back({mesh, basisZ(handL - chin, glm::vec3(0, 1, 0)), chin});
                 out.push_back({m_bow.get(), stickInFist(rR), handR});
-                out.push_back({m_violinCase.get(), yawMat(p.yaw + 0.3f), p.position + fwd * 1.2f});
+                if (!p.stationed)
+                    out.push_back({m_violinCase.get(), yawMat(p.yaw + 0.3f), p.position + fwd * 1.2f});
                 break;
             }
             case Prop::Broom: case Prop::Mop: case Prop::Rake: case Prop::Squeegee: {
@@ -525,11 +533,19 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 const glm::vec3 start = top - dir * 0.15f, end = low + dir * run;
                 out.push_back({m_handle.get(), spanY(start, end, 0.014f), start});
                 const glm::vec3 side = glm::normalize(glm::cross(dir, glm::vec3(0, 1, 0)) + glm::vec3(1e-4f));
-                const Mesh* headMesh = held == Prop::Mop ? m_mopHead.get() : held == Prop::Rake ? m_rakeHead.get() : m_broomHead.get();
+                const Mesh* headMesh = held == Prop::Mop ? m_mopHead.get() : held == Prop::Rake ? (p.carry == Prop::Hoe ? m_hoeHead : m_rakeHead).get() : m_broomHead.get();
                 glm::mat3 m = basisY(glm::vec3(0, 1, 0), side);
                 if (held == Prop::Rake)
                     m = basisY(glm::vec3(0, 1, 0), side) * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, 1));
                 out.push_back({headMesh, m, end});
+                break;
+            }
+            case Prop::Hoe: {
+                // Stood beside them, the blade on the ground.
+                const glm::vec3 foot{handR.x + fwd.x * 0.06f, p.position.y, handR.z + fwd.z * 0.06f};
+                const glm::vec3 up = glm::normalize(handR - foot), end = foot + up * 1.45f;
+                out.push_back({m_handle.get(), spanY(foot, end, 0.014f), foot});
+                out.push_back({m_hoeHead.get(), basisY(up, glm::cross(up, fwd)), foot + up * 0.03f});
                 break;
             }
             case Prop::Microphone: {

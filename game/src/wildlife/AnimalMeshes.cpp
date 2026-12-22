@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <tuple>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -265,6 +266,23 @@ void snakeHood(MeshBuilder& mb, const SnakeInfo& s)
     const float g = s.girth;
     mb.ellipsoid(glm::vec3(0.0f), glm::vec3(g * 3.2f, g * 4.0f, g * 0.4f), s.base, Material::Plain, 14, 6);
     mb.ellipsoid(glm::vec3(0.0f, -g * 0.5f, g * 0.25f), glm::vec3(g * 1.6f, g * 2.6f, g * 0.25f), s.belly, Material::Plain, 10, 5);
+    if (!s.monocle)
+        return;
+    // The ring that names it, on the back of the hood, and the two dark spots low on its throat.
+    const glm::vec3 pale{0.86f, 0.78f, 0.58f}, dark{0.10f, 0.07f, 0.04f};
+    auto onHood = [&](float x, float y, float out, float side) { // on the oval's surface, `out` proud of it
+        const float ex = x / (g * 3.2f), ey = y / (g * 4.0f);
+        return glm::vec3(x, y, side * (g * 0.4f * std::sqrt(std::max(0.0f, 1.0f - ex * ex - ey * ey)) + out));
+    };
+    const int n = 20;
+    for (int i = 0; i < n; ++i) {
+        const float a0 = 6.2831853f * float(i) / float(n), a1 = 6.2831853f * float(i + 1) / float(n);
+        auto ring = [&](float a, float r) { return onHood(std::cos(a) * r, g * 0.7f + std::sin(a) * r * 1.1f, g * 0.03f, -1.0f); };
+        for (const auto& [r0, r1, c] : {std::tuple{0.0f, g * 0.45f, dark}, std::tuple{g * 0.45f, g * 0.95f, pale}, std::tuple{g * 0.95f, g * 1.25f, dark}})
+            mb.quad(ring(a0, r1), ring(a0, r0), ring(a1, r0), ring(a1, r1), c, Material::Plain);
+    }
+    for (float x : {-1.0f, 1.0f})
+        mb.ellipsoid(glm::vec3(x * g * 1.0f, -g * 1.1f, g * 0.45f), glm::vec3(g * 0.35f, g * 0.45f, g * 0.1f), dark, Material::Plain, 8, 4);
 }
 
 redline::MeshData mirrored(const redline::MeshData& m)

@@ -163,6 +163,7 @@
 #include "stealth/StealthView.h"
 #include "fight/FightView.h"
 #include "services/DispatchRadio.h"
+#include "springfield/DatedEvents.h"
 #include "springfield/HouseSurfaces.h"
 #include "services/Places.h"
 #include "services/ServiceView.h"
@@ -2745,6 +2746,8 @@ int run(int argc, char** argv, bool timeTravel)
     if (opt.minimap3d)
         settings.minimap3d = true;
     // The story: missions from assets/missions, their flags, the cast's voices, saving.
+    // What Springfield's calendar puts in the streets on its own days (springfield/DatedEvents.h).
+    sandbox::springfield::DatedEvents dated;
     sandbox::story::StoryState story;
     std::unique_ptr<sandbox::story::MissionSystem> missions;
     sandbox::story::MissionView missionView;
@@ -3271,6 +3274,7 @@ int run(int argc, char** argv, bool timeTravel)
         const bool newLeaves = sandbox::streetTreePhase(wx.month()) != sandbox::streetTreePhase(sandbox::streetTreeMonth());
         sandbox::setStreetTreeMonth(wx.month());
         travelling = true;
+        dated.leave(sim);
         sim.setWorld(world.world);
         if (newCity) {
             frontEnd.setWorld(*world.world);
@@ -3381,6 +3385,8 @@ int run(int argc, char** argv, bool timeTravel)
         tt->setAudio(audio.get());
         tt->load();
         tt->home = tt->circuits.present;
+        if (!opt.startDate.empty()) // (the game's own beginning put the clock back to 8 in the morning)
+            sim.body().setClock(double(tt->home.hour) + double(tt->home.minute) / 60.0);
         sim.encountersEnabled = encountersWanted && worldYear == 0;
         beginTimeTravel(false);
     }
@@ -6964,6 +6970,9 @@ int run(int argc, char** argv, bool timeTravel)
                 if (tt->update(sim, step, !flying && window.isKeyDown(redline::Key::T)))
                     jumpNow = true;
                 opt.date = seasons.fixedDay = tt->circuits.present.dayOfYear(); // past midnight it's the next day
+                dated.update(sim, tt->circuits.present, story, step);
+                if (const std::string news = dated.takeNews(); !news.empty())
+                    frontEnd.toast(news);
             }
         }
         if (frame == opt.demolishAt)
@@ -8637,8 +8646,12 @@ int run(int argc, char** argv, bool timeTravel)
             nc.hour = peopleHour();
             nc.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
             nc.power = [&](glm::vec2 p) { return sim.grid().power(p); };
+            if (tt)
+                dated.hangNeon(*world.world, neonSigns);
             neonSigns.draw(nc, instances, renderer.localLights);
         }
+        if (tt)
+            dated.draw(sim, viewPos, instances, renderer.indoorVolumes);
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
         grass.draw(instances, viewPos, environment.time, forcedWind);
@@ -8936,6 +8949,8 @@ int run(int argc, char** argv, bool timeTravel)
                 sandbox::hud::gatherThreats(sim, hf.me, hf.threats);
             if (mapUi->hasWaypoint())
                 hf.marks.push_back({mapUi->waypoint(), redline::Rgba{0.98f, 0.80f, 0.22f, 1.0f}, "WAYPOINT", 1e9f});
+            if (const auto& m = dated.mark())
+                hf.marks.push_back({m->at, redline::Rgba{0.95f, 0.36f, 0.24f, 1.0f}, m->label, 1e9f});
             huntingView.compassMarks(sim, hf.marks);
             for (const sandbox::story::MissionBlip& b : missions->blips())
                 if (b.route)
@@ -9128,6 +9143,14 @@ int run(int argc, char** argv, bool timeTravel)
             live.showHealth = false; // (the main HUD's bars, top left)
             live.buildings3d = settings.minimap3d;
             live.time = sim.time();
+            if (const auto& m = dated.mark()) {
+                sandbox::map::MapBlip mb;
+                mb.at = m->at;
+                mb.label = m->label;
+                mb.colour = {0.95f, 0.36f, 0.24f, 1.0f};
+                mb.edge = true;
+                live.blips.push_back(mb);
+            }
             for (const sandbox::story::MissionBlip& b : missions->blips()) {
                 sandbox::map::MapBlip mb;
                 mb.at = b.at;
@@ -9553,6 +9576,8 @@ int run(int argc, char** argv, bool timeTravel)
                 nc.hour = peopleHour();
                 nc.power = [&](glm::vec2 p) { return sim.grid().power(p); };
                 worldAudio.neon(neonSigns.noisyTubes(nc, 30.0f), viewPos, right, paused);
+                if (tt)
+                    dated.sounds(audio.get(), viewPos, paused);
             }
             {
                 const float rate = sim.radiationRate();

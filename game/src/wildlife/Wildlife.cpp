@@ -1622,6 +1622,17 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
 // ---------------------------------------------------------------------------
 // Snakes
 
+// The ground under one: a town block is a kerb higher than the land it's built on.
+static float snakeGround(const World& world, glm::vec2 p)
+{
+    const float land = world.groundHeight(p);
+    const int bx = world.blockX(p.x), bz = world.blockZ(p.y);
+    if (!world.isUrban(bx, bz))
+        return land;
+    const glm::vec2 in = p - world.origin() - glm::vec2(float(bx), float(bz)) * world.pitch();
+    return in.x >= world.roadWidth() && in.y >= world.roadWidth() ? std::max(land, world.settings().kerbHeight) : land;
+}
+
 uint32_t WildlifeSystem::spawnSnake(const World& world, SnakeKind kind, const glm::vec2& at, float yaw)
 {
     const SnakeInfo& info = snakeInfo(kind);
@@ -1637,7 +1648,7 @@ uint32_t WildlifeSystem::spawnSnake(const World& world, SnakeKind kind, const gl
     const glm::vec2 back = -heading(yaw);
     for (int i = 0; i < kSnakePoints; ++i) {
         const glm::vec2 p = at + back * (segLen * float(i)) + glm::vec2(back.y, -back.x) * (std::sin(float(i) * 0.7f) * segLen * 0.8f);
-        s.points[size_t(i)] = {p.x, world.groundHeight(p) + info.girth * s.scale, p.y};
+        s.points[size_t(i)] = {p.x, snakeGround(world, p) + info.girth * s.scale, p.y};
     }
     s.previous = s.points;
     m_snakes.push_back(s);
@@ -1657,6 +1668,14 @@ void WildlifeSystem::removeSnake(uint32_t id)
 {
     id &= ~kSnakeBit;
     m_snakes.erase(std::remove_if(m_snakes.begin(), m_snakes.end(), [id](const Snake& s) { return s.id == id; }), m_snakes.end());
+}
+
+void WildlifeSystem::killSnake(uint32_t id)
+{
+    if (Snake* s = findSnake(id); s && s->state != SnakeState::Dead) {
+        s->state = SnakeState::Dead;
+        s->deadTime = 0.0f;
+    }
 }
 
 bool WildlifeSystem::hurtSnake(uint32_t id, float damage)
@@ -1736,9 +1755,15 @@ void WildlifeSystem::stepSnakes(const World& world, const WildlifeInputs& in, fl
             continue;
         }
         const glm::vec2 head = flat(s.points[0]);
-        const glm::vec2 toPlayer = pp - head;
-        const float dPlayer = glm::length(toPlayer);
         const bool onFoot = !in.playerInCar;
+        // Cornered: up in front of whoever that is, until the player's the nearer threat.
+        const bool other = s.cornered && (!onFoot || glm::distance(pp, head) > glm::distance(s.foe, head));
+        const glm::vec2 toPlayer = (other ? s.foe : pp) - head;
+        const float dPlayer = glm::length(toPlayer);
+        if (s.cornered && (s.state == SnakeState::Slither || s.state == SnakeState::Bask)) {
+            s.state = SnakeState::Coil;
+            s.stateTime = 0.0f;
+        }
         // A snake feels you coming through the ground long before it sees you.
         const float warn = (info.rattle || info.hood ? 6.0f : 3.0f) + len * 0.6f;
         switch (s.state) {
@@ -1759,7 +1784,7 @@ void WildlifeSystem::stepSnakes(const World& world, const WildlifeInputs& in, fl
                 } else {
                     for (int t = 0; t < 5; ++t) {
                         const glm::vec2 g = head + glm::vec2(randRange(-15.0f, 15.0f), randRange(-15.0f, 15.0f));
-                        if (walkable(world, g)) {
+                        if (s.homeRadius > 0.0f ? glm::distance(g, s.home) < s.homeRadius : walkable(world, g)) {
                             s.goal = g;
                             break;
                         }
@@ -1770,10 +1795,10 @@ void WildlifeSystem::stepSnakes(const World& world, const WildlifeInputs& in, fl
             break;
         case SnakeState::Coil:
             // Rattling or hooded, head up, facing you. Keep coming and it strikes.
-            if (!onFoot || dPlayer > warn * 1.6f || s.stateTime > 25.0f) {
+            if (!s.cornered && (!onFoot || dPlayer > warn * 1.6f || s.stateTime > 25.0f)) {
                 s.state = SnakeState::Flee;
                 s.stateTime = 0.0f;
-            } else if (dPlayer < len * 0.55f + 0.5f && s.strikeCooldown <= 0.0f && !in.playerDown) {
+            } else if (!other && dPlayer < len * 0.55f + 0.5f && s.strikeCooldown <= 0.0f && !in.playerDown) {
                 s.state = SnakeState::Strike;
                 s.stateTime = 0.0f;
             }
@@ -1835,11 +1860,13 @@ void WildlifeSystem::stepSnakes(const World& world, const WildlifeInputs& in, fl
             s.wiggle += speed * dt / std::max(0.15f, len * 0.35f);
             const glm::vec2 fwd = heading(s.yaw + std::sin(s.wiggle * 2.0f * kPi) * 0.6f);
             glm::vec2 next = head + fwd * speed * dt;
-            if (!walkable(world, next) && !nearWater(world, next)) {
+            const bool stay = s.homeRadius > 0.0f ? glm::distance(next, s.home) > std::max(s.homeRadius, glm::distance(head, s.home))
+                                                  : !walkable(world, next) && !nearWater(world, next);
+            if (stay) {
                 s.yaw = wrapAngle(s.yaw + 1.2f);
                 next = head;
             }
-            s.points[0] = {next.x, world.groundHeight(next) + girth, next.y};
+            s.points[0] = {next.x, snakeGround(world, next) + girth, next.y};
             for (int i = 1; i < kSnakePoints; ++i) { // follow the leader
                 glm::vec3& p = s.points[size_t(i)];
                 const glm::vec3& q = s.points[size_t(i - 1)];
@@ -1848,7 +1875,7 @@ void WildlifeSystem::stepSnakes(const World& world, const WildlifeInputs& in, fl
                 const float l = glm::length(d);
                 if (l > segLen && l > 1e-4f)
                     p = q + d / l * segLen;
-                p.y = world.groundHeight(flat(p)) + girth;
+                p.y = snakeGround(world, flat(p)) + girth;
             }
         } else if (s.state == SnakeState::Coil || s.state == SnakeState::Strike) {
             // Pull the body into a coil round the middle, the front third raised in an S, head toward you.
@@ -1867,13 +1894,13 @@ void WildlifeSystem::stepSnakes(const World& world, const WildlifeInputs& in, fl
                         xz += face * (len * 0.45f * k * (1.0f - t));
                         lift *= 1.0f - 0.6f * k;
                     }
-                    target = {xz.x, world.groundHeight(xz) + girth + lift, xz.y};
+                    target = {xz.x, snakeGround(world, xz) + girth + lift, xz.y};
                 } else {
                     const float t = float(i - raised) / float(kSnakePoints - 1 - raised);
                     const float a = s.yaw + kPi + t * 4.0f * kPi;
                     const float r = coilR * (1.0f + 1.4f * t);
                     const glm::vec2 xz = flat(centre) + glm::vec2(std::sin(a), std::cos(a)) * r;
-                    target = {xz.x, world.groundHeight(xz) + girth * (1.0f + 0.6f * float(i % 2)), xz.y};
+                    target = {xz.x, snakeGround(world, xz) + girth * (1.0f + 0.6f * float(i % 2)), xz.y};
                 }
                 glm::vec3& p = s.points[size_t(i)];
                 p = glm::mix(p, target, std::min(1.0f, dt * (s.state == SnakeState::Strike && i <= raised ? 25.0f : 5.0f)));
@@ -1898,7 +1925,7 @@ void WildlifeSystem::stepSnakes(const World& world, const WildlifeInputs& in, fl
     // Tidy up.
     m_snakes.erase(std::remove_if(m_snakes.begin(), m_snakes.end(),
                                   [&](const Snake& s) {
-                                      return glm::distance(flat(s.points[0]), pp) > 220.0f ||
+                                      return (s.homeRadius <= 0.0f && glm::distance(flat(s.points[0]), pp) > 220.0f) ||
                                              (s.state == SnakeState::Dead && s.deadTime > 300.0f);
                                   }),
                    m_snakes.end());
