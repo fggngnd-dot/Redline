@@ -116,8 +116,8 @@ void lookups()
     check(badges::mesh("garland", 2021, badges::Kind::Cap) == badges::mesh("garland", 2021, badges::Kind::Hub),
           "wheel caps and horn buttons share the disc");
     check(badges::mesh("halden", 2021, badges::Kind::Word, "brawler") != nullptr, "lettering is found in any case");
-    check(badges::mesh("halden", 1970, badges::Kind::Word, "Brawler") != badges::mesh("halden", 2020, badges::Kind::Word, "Brawler"),
-          "a 1970s Brawler's lettering isn't today's");
+    check(badges::mesh("halden", 1970, badges::Kind::Word, "Brawler 440") != badges::mesh("halden", 2010, badges::Kind::Word, "Brawler 440"),
+          "a 1969 Brawler 440's lettering isn't today's");
     check(!badges::mesh("halden", 2021, badges::Kind::Word, "No Such Car"), "no lettering for a model that isn't there");
     check(!badges::mesh("no_such_make", 2021, badges::Kind::Nose), "no badge for a make that isn't there");
     check(std::string(badges::eraOf(1945)) == "classic" && std::string(badges::eraOf(1969)) == "chrome" &&
