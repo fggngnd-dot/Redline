@@ -131,6 +131,17 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.sentinelLetters = picture("sentinel_letters", "letters.jpg");
     s.sentinelSky = picture("sentinel_sky", "sky.jpg");
     s.sentinelDown = picture("sentinel_down", "down.jpg");
+    {
+        // Kelly's Tap's speakeasy: its mirrors' reflections and its paintings on one sheet
+        // (tools/underground/make_speakeasy_sheet.py).
+        redline::TextureLayerDesc d;
+        d.name = "speakeasy_sheet";
+        d.albedo = redline::assetPath("textures/underground/speakeasy.jpg");
+        d.tileMetres = 1.0f;
+        d.flatColor = glm::vec3(0.3f, 0.25f, 0.2f);
+        d.flatRoughness = 0.3f;
+        s.speakeasy = lib.add(d);
+    }
 }
 
 const Surfaces& surfaces() { return g_surfaces; }

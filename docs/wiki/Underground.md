@@ -33,10 +33,16 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
   storeroom, its shelves a jumble of cases, sacks, tins and bottles under a film of dust.
   One of the storeroom's shelf units swings out on hidden hinges (the one clue: the arcs its free
   end has scraped in the floor's grime): behind it a brick passage, a
-  plank-and-steel door with a peephole, and the speakeasy (bar with a zinc top and brass foot rail,
-  back bar with a mirror and bottles, booths and café tables each with a little shaded lamp, an
-  upright piano under a gilt mirror, three oils of our own on the striped paper above a walnut
-  wainscot, a pressed-tin ceiling). A low panelled door at the back opens on a coal tunnel that runs 30 m under the next
+  plank-and-steel door with a peephole (walnut-panelled on the room side), and the speakeasy (a
+  mahogany bar, its edge rubbed pale and its top ringed by wet glasses, cork coasters, a brass foot
+  rail; glass tumblers drying on a towel; back bar with a mirror and bottles, booths and café
+  tables each with a little shaded lamp, an upright piano under a gilt mirror, three oils on the
+  striped paper above a walnut wainscot, a pressed-tin ceiling). The three mirrors show the room
+  behind you, fixed and a little soft, like old silvered glass; the paintings are brushed stroke
+  by stroke and varnished. Both come from one picture sheet,
+  `assets/textures/underground/speakeasy.jpg`, made by `tools/underground/make_speakeasy_sheet.py`
+  (mirrors: the game's own renders of the room, flipped and softened; paintings: painted in code).
+  Run it again after changing the room so the reflections match. A low panelled door at the back opens on a coal tunnel that runs 30 m under the next
   lot to a ladder and a coal hole in the sidewalk of the next street, which only opens from below.
   The till and the piano player's tips hold some cash; a cash box in the storeroom holds old coins.
   The interiors code dresses the bar upstairs (`--interior 9`); its stairs down will meet the

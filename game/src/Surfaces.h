@@ -32,6 +32,7 @@ struct Surfaces {
     int polished = -1; // polished grey concrete, soft clouds and a low sheen (made in code, Surfaces.cpp)
     int oak = -1; // pale white oak planks (wood_floor, shared with the places' floors): the Sentinel's timber
     int sentinelPrints = -1, sentinelPanorama = -1, sentinelLetters = -1, sentinelSky = -1, sentinelDown = -1;
+    int speakeasy = -1; // the speakeasy's mirrors and paintings (one sheet)
 };
 
 // Adds every surface texture set to the library (call once, at startup).

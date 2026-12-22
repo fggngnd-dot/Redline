@@ -23,6 +23,8 @@ kellys-sidewalk-doors | Kelly's Tap's steel sidewalk doors thrown open over the 
 kellys-vault | The vault under the sidewalk: brick jack arches on steel beams, prism lights letting the day in | --time 0 --ug-at speakeasy --ug-open --camera -187.4 -1.05 -2.0 75 8
 kellys-beer-cellar | Kelly's Tap's beer cellar: keg racks, a sack truck, the slop sink and hose, cast-iron columns, timber joists overhead | --time 0 --ug-at speakeasy --camera -186.1 -1.0 -5.1 300 -8
 kellys-speakeasy | The Prohibition speakeasy hidden behind the storeroom shelves: bar, back bar, table lamps, pressed-tin ceiling | --time 0 --ug-at speakeasy --camera -185.6 -1.0 -24.8 300 -4
+kellys-bar-top | The speakeasy's mahogany bar: rubbed edge, glass rings, coasters, tumblers drying, the back bar's bottles beyond | --time 0 --ug-at speakeasy --camera -193.2 -1.2 -26.4 345 -32
+kellys-gilt-mirror | The upright piano under the gilt mirror, the room behind you in the glass, and three oils painted stroke by stroke | --time 0 --ug-at speakeasy --camera -195.0 -1.1 -25.0 262 -4
 kellys-booths | The speakeasy's high-backed booths and café tables, each under its own little lamp | --time 0 --ug-at speakeasy --camera -187.1 -1.15 -28.6 118 -10
 kellys-boiler-room | Kelly's Tap's boiler room: the sectional boiler, lagged steam mains, the coal heap under its chute | --time 0 --ug-at speakeasy --camera -189.6 -1.0 -16.7 268 -10
 freight-bore | The freight tunnels 12 m under The Ring: an egg-shaped concrete bore, narrow-gauge track, trolley wire, caged bulbs | --time 0 --player-at 572 -695 270 --camera 570.0 -10.4 -694.9 270 -6

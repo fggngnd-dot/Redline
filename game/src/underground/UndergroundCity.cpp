@@ -287,7 +287,7 @@ void sconceFitting(MeshBuilder& mb, glm::vec3 at, glm::vec3 out)
     mb.cylinder(wall - glm::vec3(0, 0.08f, 0) + out * 0.005f, 0.05f, 0.16f, kBrass * 0.8f, Material::Plain, 10);
     cylinderAlong(mb, wall + glm::vec3(0, -0.02f, 0), at - glm::vec3(0, 0.08f, 0), 0.01f, kBrass, Material::Plain, 6);
     // The shade: a short cone, wide at the top.
-    const int n = 12;
+    const int n = 24;
     const float r0 = 0.045f, r1 = 0.085f, h = 0.13f;
     const glm::vec3 base = at - glm::vec3(0, 0.07f, 0);
     for (int k = 0; k < n; ++k) {
@@ -306,9 +306,9 @@ void sconceFitting(MeshBuilder& mb, glm::vec3 at, glm::vec3 out)
 void pendantFitting(MeshBuilder& mb, glm::vec3 at, float ceiling)
 {
     cylinderAlong(mb, {at.x, at.y + 0.1f, at.z}, {at.x, ceiling, at.z}, 0.005f, {0.1f, 0.09f, 0.08f}, Material::Plain, 4);
-    mb.cylinder({at.x, ceiling - 0.025f, at.z}, 0.05f, 0.025f, kBrass, Material::Plain, 12);
-    mb.cylinder({at.x, at.y + 0.06f, at.z}, 0.03f, 0.06f, kBrass, Material::Plain, 10);
-    const int n = 16;
+    mb.cylinder({at.x, ceiling - 0.025f, at.z}, 0.05f, 0.025f, kBrass, Material::Plain, 24);
+    mb.cylinder({at.x, at.y + 0.06f, at.z}, 0.03f, 0.06f, kBrass, Material::Plain, 20);
+    const int n = 32;
     const glm::vec3 c{at.x, at.y + 0.02f, at.z};
     for (int k = 0; k < n; ++k) {
         const float t0 = 2.0f * kPi * float(k) / float(n), t1 = 2.0f * kPi * float(k + 1) / float(n);
@@ -371,7 +371,7 @@ void bottles(MeshBuilder& mb, glm::vec3 from, glm::vec3 to, uint64_t seed, glm::
 void chair(MeshBuilder& mb, glm::vec3 foot, glm::vec3 f, const glm::vec3& wood, int tex)
 {
     const glm::vec3 side = glm::normalize(glm::cross(glm::vec3(0, 1, 0), f));
-    mb.cylinder(foot + glm::vec3(0, 0.44f, 0), 0.2f, 0.03f, wood, Material::Plain, 14);
+    mb.cylinder(foot + glm::vec3(0, 0.44f, 0), 0.2f, 0.03f, wood, Material::Plain, 32);
     for (int k = 0; k < 4; ++k) {
         const float ang = kPi * 0.25f + kPi * 0.5f * float(k);
         const glm::vec3 o = side * std::cos(ang) * 0.15f + f * std::sin(ang) * 0.15f;
@@ -389,20 +389,84 @@ void chair(MeshBuilder& mb, glm::vec3 foot, glm::vec3 f, const glm::vec3& wood, 
 // A round café table on a cast-iron pedestal.
 void cafeTable(MeshBuilder& mb, glm::vec3 foot, int tex)
 {
-    mb.cylinder(foot, 0.22f, 0.03f, kCastIron, Material::Plain, 12);
-    cylinderAlong(mb, foot + glm::vec3(0, 0.03f, 0), foot + glm::vec3(0, 0.72f, 0), 0.035f, kCastIron, Material::Plain, 8);
+    const glm::vec3 up{0, 1, 0};
+    mb.loft({{foot, 0.24f, 0.24f, kCastIron}, {foot + up * 0.02f, 0.23f, 0.23f, kCastIron}, {foot + up * 0.06f, 0.10f, 0.10f, kCastIron},
+             {foot + up * 0.12f, 0.045f, 0.045f, kCastIron}, {foot + up * 0.66f, 0.035f, 0.035f, kCastIron},
+             {foot + up * 0.70f, 0.08f, 0.08f, kCastIron}, {foot + up * 0.705f, 0.08f, 0.08f, kCastIron}},
+            {1, 0, 0}, {0, 0, -1}, 28, Material::Plain, true, true);
     mb.texture = tex;
-    mb.cylinder(foot + glm::vec3(0, 0.72f, 0), 0.38f, 0.035f, kWalnut * 1.3f, Material::Plain, 18);
+    mb.cylinder(foot + glm::vec3(0, 0.705f, 0), 0.38f, 0.05f, kWalnut * 1.3f, Material::Plain, 48);
     mb.texture = -1;
+    // A rounded edge band, a shade darker where hands have worn it.
+    mb.loft({{foot + up * 0.705f, 0.381f, 0.381f, kWalnut * 1.05f}, {foot + up * 0.73f, 0.388f, 0.388f, kWalnut * 1.1f},
+             {foot + up * 0.755f, 0.381f, 0.381f, kWalnut * 1.2f}},
+            {1, 0, 0}, {0, 0, -1}, 48, Material::Plain, false, false);
+}
+
+// A glass tumbler: a thick bright base, thin walls that show the dark of the room through them,
+// a bright rim, and whatever's in it (fill 0..1 of the height). Upturned = drying on the towel.
+void tumbler(MeshBuilder& mb, glm::vec3 foot, float r, float h, const glm::vec3& drink, float fill, bool upturned)
+{
+    const glm::vec3 wall{0.48f, 0.53f, 0.51f}, thick{0.62f, 0.70f, 0.67f}, rim{0.95f, 0.97f, 0.95f};
+    const glm::vec3 wet = glm::mix(wall, drink, 0.8f);
+    const glm::vec3 up{0, 1, 0};
+    std::vector<redline::LoftRing> rings;
+    if (!upturned) {
+        rings = {{foot, r * 0.9f, r * 0.9f, thick},
+                 {foot + up * 0.012f, r * 0.92f, r * 0.92f, thick},
+                 {foot + up * 0.016f, r * 0.93f, r * 0.93f, fill > 0.0f ? wet : wall}};
+        if (fill > 0.0f) {
+            const float y = 0.016f + (h - 0.02f) * fill;
+            rings.push_back({foot + up * y, r * (0.93f + 0.07f * y / h), r * (0.93f + 0.07f * y / h), wet});
+            rings.push_back({foot + up * (y + 0.002f), r * (0.93f + 0.07f * y / h), r * (0.93f + 0.07f * y / h), wall});
+        }
+        rings.push_back({foot + up * (h - 0.004f), r, r, wall});
+        rings.push_back({foot + up * h, r, r, rim});
+        mb.loft(rings, {1, 0, 0}, {0, 0, -1}, 20, Material::Plain, true, false);
+        // Looking in: the drink's surface, or the far wall's dark through the glass.
+        const float y = fill > 0.0f ? 0.016f + (h - 0.02f) * fill : 0.014f;
+        mb.cylinder(foot + up * y, r * (0.9f + 0.07f * y / h), 0.002f, fill > 0.0f ? drink * 1.15f : wall * 0.6f, Material::Plain, 20, false, true);
+    } else {
+        rings = {{foot, r, r, rim}, {foot + up * 0.004f, r, r, wall}, {foot + up * (h - 0.016f), r * 0.93f, r * 0.93f, wall},
+                 {foot + up * (h - 0.012f), r * 0.92f, r * 0.92f, thick}, {foot + up * h, r * 0.9f, r * 0.9f, thick}};
+        mb.loft(rings, {1, 0, 0}, {0, 0, -1}, 20, Material::Plain, false, true);
+    }
+    // The window of light down one side that makes it read as glass.
+    const glm::vec3 side = glm::normalize(glm::vec3(0.5f, 0, 0.85f));
+    const glm::vec3 t = glm::normalize(glm::cross(up, side));
+    const glm::vec3 o = foot + side * (r * 1.004f);
+    faceQuad(mb, o - t * (r * 0.12f) + up * 0.02f, o + t * (r * 0.12f) + up * 0.02f, o + t * (r * 0.12f) + up * (h - 0.012f),
+             o - t * (r * 0.12f) + up * (h - 0.012f), side, glm::vec3(0.82f, 0.86f, 0.84f), Material::Plain);
 }
 
 // A bar stool: a turned pedestal, a footring, a round leather seat.
 void stool(MeshBuilder& mb, glm::vec3 foot)
 {
-    mb.cylinder(foot, 0.18f, 0.03f, kCastIron, Material::Plain, 12);
-    cylinderAlong(mb, foot + glm::vec3(0, 0.03f, 0), foot + glm::vec3(0, 0.74f, 0), 0.03f, kCastIron, Material::Plain, 8);
-    mb.cylinder(foot + glm::vec3(0, 0.30f, 0), 0.15f, 0.018f, kBrass * 0.9f, Material::Plain, 14);
-    mb.cylinder(foot + glm::vec3(0, 0.74f, 0), 0.19f, 0.06f, kOxblood * 1.2f, Material::Plain, 16);
+    const glm::vec3 up{0, 1, 0};
+    // A domed cast-iron foot and a turned column, swelling under the seat.
+    mb.loft({{foot, 0.19f, 0.19f, kCastIron}, {foot + up * 0.02f, 0.185f, 0.185f, kCastIron}, {foot + up * 0.05f, 0.11f, 0.11f, kCastIron},
+             {foot + up * 0.09f, 0.04f, 0.04f, kCastIron}, {foot + up * 0.62f, 0.03f, 0.03f, kCastIron},
+             {foot + up * 0.70f, 0.06f, 0.06f, kCastIron}, {foot + up * 0.74f, 0.09f, 0.09f, kCastIron}},
+            {1, 0, 0}, {0, 0, -1}, 28, Material::Plain, true, true);
+    // The footring: a brass hoop on three spokes.
+    const glm::vec3 ring = foot + up * 0.31f;
+    const int n = 32;
+    for (int k = 0; k < n; ++k) {
+        const float t0 = 2.0f * kPi * float(k) / float(n), t1 = 2.0f * kPi * float(k + 1) / float(n);
+        cylinderAlong(mb, ring + glm::vec3(std::cos(t0), 0, std::sin(t0)) * 0.15f, ring + glm::vec3(std::cos(t1), 0, std::sin(t1)) * 0.15f, 0.009f,
+                      kBrass * 0.9f, Material::Plain, 6);
+    }
+    for (int k = 0; k < 3; ++k) {
+        const float t = 2.0f * kPi * float(k) / 3.0f;
+        cylinderAlong(mb, ring, ring + glm::vec3(std::cos(t), 0, std::sin(t)) * 0.15f, 0.007f, kBrass * 0.8f, Material::Plain, 6);
+    }
+    // The seat: a buttoned leather cushion with a rolled edge on a brass-banded pan.
+    const glm::vec3 s = foot + up * 0.74f;
+    const glm::vec3 leather = kOxblood * 1.2f;
+    mb.loft({{s, 0.17f, 0.17f, kBrass * 0.7f}, {s + up * 0.02f, 0.185f, 0.185f, kBrass * 0.8f}, {s + up * 0.022f, 0.188f, 0.188f, leather * 0.8f},
+             {s + up * 0.045f, 0.195f, 0.195f, leather}, {s + up * 0.065f, 0.185f, 0.185f, leather * 1.05f},
+             {s + up * 0.075f, 0.15f, 0.15f, leather * 1.1f}, {s + up * 0.08f, 0.0f, 0.0f, leather * 0.95f}},
+            {1, 0, 0}, {0, 0, -1}, 32, Material::Plain, true, false);
 }
 
 // ---- Wear and clutter: stains, drains, hoses, valves, coal ---------------------------------
@@ -577,6 +641,39 @@ void dabRound(MeshBuilder& mb, float wall, float d, float y, float rd, float ry,
     }
 }
 
+// A picture from the speakeasy's sheet (Surfaces::speakeasy, tools/underground/make_speakeasy_sheet.py)
+// on a flat quad: bl..tl the corners as seen (bottom left first), uv the cell (u0, v top, u1, v bottom).
+// False when the sheet isn't there (the old flat colours stay then).
+bool sheetQuad(MeshBuilder& mb, glm::vec3 bl, glm::vec3 br, glm::vec3 tr, glm::vec3 tl, glm::vec4 uv, const glm::vec3& c)
+{
+    const int layer = surfaces().speakeasy;
+    if (layer < 0)
+        return false;
+    const glm::vec3 n = glm::normalize(glm::cross(br - bl, tl - bl));
+    const glm::vec3 at[4] = {bl, br, tr, tl};
+    const glm::vec2 t[4] = {{uv.x, uv.w}, {uv.z, uv.w}, {uv.z, uv.y}, {uv.x, uv.y}};
+    const uint32_t base = uint32_t(mb.vertexCount());
+    for (int k = 0; k < 4; ++k) {
+        redline::Vertex v;
+        v.position = at[k];
+        v.normal = n;
+        v.color = c;
+        v.material = float(Material::Plain);
+        v.uv = t[k];
+        v.layer = float(layer);
+        mb.vertex(v);
+    }
+    mb.addTriangle(base, base + 1, base + 2);
+    mb.addTriangle(base, base + 2, base + 3);
+    return true;
+}
+
+// Where each picture sits on the sheet (u0, v top, u1, v bottom).
+constexpr glm::vec4 kSheetGilt{0.0f, 0.0f, 1.0f, 0.125f}, kSheetNorth{0.0f, 0.125f, 1.0f, 0.25f}, kSheetBack{0.0f, 0.25f, 1.0f, 0.375f};
+constexpr glm::vec4 kSheetPainting[3] = {{0.0f, 0.375f, 0.5f, 0.6875f}, {0.5f, 0.375f, 1.0f, 0.6875f}, {0.0f, 0.6875f, 0.5f, 1.0f}};
+// Mirror glass: the reflection a shade brighter than the room's own light gives a flat card.
+const glm::vec3 kMirrorGlass{1.05f, 1.05f, 1.05f};
+
 // A gilt frame and a painting on the west wall: 0 a lake at dusk with a sail, 1 a lake steamer
 // off a breakwater, 2 a bowl of fruit.
 void painting(MeshBuilder& mb, float wall, float d0, float d1, float y0, float y1, int scene, uint64_t seed)
@@ -589,6 +686,10 @@ void painting(MeshBuilder& mb, float wall, float d0, float d1, float y0, float y
     S(mb, wall, y0, d0 - fw, wall + 0.045f, y1, d0, gilt);
     S(mb, wall, y0, d1, wall + 0.045f, y1, d1 + fw, gilt);
     S(mb, wall, y0 - fw + 0.015f, d0 - fw + 0.015f, wall + 0.055f, y0 - fw + 0.03f, d1 + fw - 0.015f, gilt * 1.25f); // the bead
+    // The canvas, painted stroke by stroke and varnished, from the sheet; the flat dabs below if it's missing.
+    if (sheetQuad(mb, P(wall + 0.02f, y0, d0), P(wall + 0.02f, y0, d1), P(wall + 0.02f, y1, d1), P(wall + 0.02f, y1, d0), kSheetPainting[scene],
+                  glm::vec3(1.0f)))
+        return;
     const float w = wall + 0.02f, W = d1 - d0, H = y1 - y0;
     auto at = [&](float u, float v) { return glm::vec2(d0 + u * W, y0 + v * H); };
     auto band = [&](float u0, float v0, float u1, float v1, glm::vec3 c, float z) {
@@ -645,9 +746,11 @@ void painting(MeshBuilder& mb, float wall, float d0, float d1, float y0, float y
 // A little shaded lamp on a table: a turned brass foot, the stem, a pleated amber shade lit from inside.
 void tableLamp(MeshBuilder& mb, glm::vec3 top)
 {
-    mb.cylinder(top, 0.07f, 0.02f, kBrass * 0.85f, Material::Plain, 12);
-    cylinderAlong(mb, top + glm::vec3(0, 0.02f, 0), top + glm::vec3(0, 0.27f, 0), 0.012f, kBrass, Material::Plain, 6);
-    const int n = 12;
+    mb.loft({{top, 0.07f, 0.07f, kBrass * 0.8f}, {top + glm::vec3(0, 0.015f, 0), 0.068f, 0.068f, kBrass * 0.9f},
+             {top + glm::vec3(0, 0.03f, 0), 0.03f, 0.03f, kBrass}, {top + glm::vec3(0, 0.045f, 0), 0.013f, 0.013f, kBrass}},
+            {1, 0, 0}, {0, 0, -1}, 24, Material::Plain, true, true);
+    cylinderAlong(mb, top + glm::vec3(0, 0.02f, 0), top + glm::vec3(0, 0.27f, 0), 0.012f, kBrass, Material::Plain, 10);
+    const int n = 24;
     const glm::vec3 base = top + glm::vec3(0, 0.22f, 0);
     const float r0 = 0.12f, r1 = 0.06f, h = 0.12f;
     for (int k = 0; k < n; ++k) {
@@ -1212,7 +1315,12 @@ void buildSpeakeasy(MeshBuilder& mb, const World& w, const Site& s, bool far)
             const float w = a0 + 0.006f;
             const glm::vec3 gilt{0.42f, 0.32f, 0.15f};
             S(mb, w, F + 1.42f, 20.75f, w + 0.06f, F + 2.0f, 22.45f, gilt);
-            S(mb, w + 0.04f, F + 1.5f, 20.83f, w + 0.065f, F + 1.92f, 22.37f, {0.13f, 0.14f, 0.15f}); // the glass, dark with the room in it
+            // The glass, the room behind you in it (fixed, softened, the silver going at the edges).
+            if (!sheetQuad(mb, P(w + 0.066f, F + 1.5f, 20.83f), P(w + 0.066f, F + 1.5f, 22.37f), P(w + 0.066f, F + 1.92f, 22.37f),
+                           P(w + 0.066f, F + 1.92f, 20.83f), kSheetGilt, kMirrorGlass))
+                S(mb, w + 0.04f, F + 1.5f, 20.83f, w + 0.065f, F + 1.92f, 22.37f, {0.13f, 0.14f, 0.15f});
+            else
+                S(mb, w + 0.04f, F + 1.5f, 20.83f, w + 0.065f, F + 1.92f, 22.37f, {0.05f, 0.05f, 0.05f});
             S(mb, w + 0.06f, F + 1.94f, 21.4f, w + 0.09f, F + 2.0f, 21.8f, gilt * 1.2f); // a cartouche on the top rail
             painting(mb, w, 22.9f, 24.0f, F + 1.35f, F + 1.95f, 0, hashOf(s.id, 81));
             painting(mb, w, 24.25f, 25.0f, F + 1.25f, F + 1.75f, 2, hashOf(s.id, 82));
@@ -1225,6 +1333,8 @@ void buildSpeakeasy(MeshBuilder& mb, const World& w, const Site& s, bool far)
             const float w = d0 + 0.006f;
             S(mb, 3.0f, F + 1.3f, w, 6.0f, F + 1.95f, w + 0.05f, {0.42f, 0.32f, 0.15f});
             S(mb, 3.07f, F + 1.37f, w + 0.03f, 5.93f, F + 1.88f, w + 0.055f, {0.13f, 0.14f, 0.15f});
+            sheetQuad(mb, P(5.93f, F + 1.37f, w + 0.056f), P(3.07f, F + 1.37f, w + 0.056f), P(3.07f, F + 1.88f, w + 0.056f),
+                      P(5.93f, F + 1.88f, w + 0.056f), kSheetNorth, kMirrorGlass);
         }
         // A black-and-white hex tile border.
         S(mb, a0, F, d0, a1, F + 0.004f, d0 + 0.25f, {0.08f, 0.08f, 0.08f}, sf.floorTiles);
@@ -1232,7 +1342,35 @@ void buildSpeakeasy(MeshBuilder& mb, const World& w, const Site& s, bool far)
         // The bar: along the back wall, the west end turned; mahogany front, a brass foot rail, a zinc top.
         const float barA0 = 2.4f, barA1 = 11.0f, barD = 23.55f;
         S(mb, barA0, F, barD - 0.62f, barA1, F + 1.05f, barD, kWalnut * 1.25f, sf.wood);
-        S(mb, barA0 - 0.05f, F + 1.05f, barD - 0.7f, barA1 + 0.05f, F + 1.1f, barD + 0.05f, {0.20f, 0.21f, 0.21f}); // zinc
+        // The top: a thick mahogany board, oiled, its front a rounded bullnose rubbed pale by a
+        // thousand elbows; glass rings in the finish, cork coasters by the stools.
+        S(mb, barA0 - 0.05f, F + 1.05f, barD - 0.62f, barA1 + 0.05f, F + 1.1f, barD + 0.05f, kWalnut * 1.55f, sf.wood);
+        cylinderAlong(mb, P(barA0 - 0.05f, F + 1.075f, barD - 0.64f), P(barA1 + 0.05f, F + 1.075f, barD - 0.64f), 0.03f, kWalnut * 0.95f,
+                      Material::Plain, 16);
+        cylinderAlong(mb, P(barA0 - 0.05f, F + 1.078f, barD - 0.655f), P(barA1 + 0.05f, F + 1.078f, barD - 0.655f), 0.024f, kWalnut * 1.2f,
+                      Material::Plain, 16); // the worn crest of the edge
+        {
+            Random wr(hashOf(s.id, 91));
+            for (int k = 0; k < 26; ++k) { // rings where wet glasses stood
+                const float a = wr.range(barA0 + 0.2f, barA1 - 0.2f), d = wr.range(barD - 0.55f, barD - 0.15f), r = wr.range(0.028f, 0.042f);
+                const int n = 24;
+                const glm::vec3 c = kWalnut * (wr.chance(0.5f) ? 0.38f : 0.5f);
+                for (int i = 0; i < n; ++i) {
+                    if (wr.chance(0.18f))
+                        continue; // a broken ring
+                    const float t0 = 2.0f * kPi * float(i) / float(n), t1 = 2.0f * kPi * float(i + 1) / float(n);
+                    const float y = F + 1.1f + 0.0008f;
+                    faceQuad(mb, P(a + std::cos(t0) * r, y, d + std::sin(t0) * r), P(a + std::cos(t1) * r, y, d + std::sin(t1) * r),
+                             P(a + std::cos(t1) * (r - 0.004f), y, d + std::sin(t1) * (r - 0.004f)),
+                             P(a + std::cos(t0) * (r - 0.004f), y, d + std::sin(t0) * (r - 0.004f)), {0, 1, 0}, c, Material::Plain);
+                }
+            }
+            for (float a = barA0 + 0.75f; a < barA1 - 0.4f; a += 0.75f) // the coasters, one a stool
+                if (!wr.chance(0.25f)) {
+                    const float cd = barD - 0.42f + wr.range(-0.04f, 0.04f), ca = a + wr.range(-0.06f, 0.06f);
+                    mb.cylinder(P(ca, F + 1.1f, cd), 0.045f, 0.004f, glm::vec3(0.33f, 0.25f, 0.17f) * wr.range(0.85f, 1.05f), Material::Plain, 24);
+                }
+        }
         for (float a = barA0 + 0.6f; a < barA1 - 0.3f; a += 1.2f)
             S(mb, a - 0.03f, F + 0.1f, barD - 0.64f, a + 0.03f, F + 0.98f, barD - 0.62f, kWalnut * 0.8f, sf.wood); // panel stiles
         cylinderAlong(mb, P(barA0 - 0.05f, F + 0.2f, barD - 0.82f), P(barA1 + 0.05f, F + 0.2f, barD - 0.82f), 0.025f, kBrass, Material::Plain, 8);
@@ -1246,15 +1384,19 @@ void buildSpeakeasy(MeshBuilder& mb, const World& w, const Site& s, bool far)
         // Glasses upside down on a bar towel, drying; a few more left out along the bar.
         S(mb, 3.0f, F + 1.1f, barD - 0.3f, 4.6f, F + 1.104f, barD - 0.06f, {0.30f, 0.29f, 0.26f});
         for (int k = 0; k < 18; ++k)
-            mb.cylinder(P(3.1f + 0.085f * float(k % 9), F + 1.104f, barD - 0.24f + 0.1f * float(k / 9)), 0.028f + 0.004f * float(k % 2),
-                        0.085f + 0.03f * float(k % 3 == 0), {0.52f, 0.56f, 0.55f}, Material::Plain, 8);
-        for (float a : {5.6f, 8.3f, 9.1f})
-            mb.cylinder(P(a, F + 1.1f, barD - 0.42f), 0.03f, 0.11f, {0.52f, 0.56f, 0.55f}, Material::Plain, 8);
+            tumbler(mb, P(3.1f + 0.085f * float(k % 9), F + 1.104f, barD - 0.24f + 0.1f * float(k / 9)), 0.028f + 0.004f * float(k % 2),
+                    0.085f + 0.03f * float(k % 3 == 0), glm::vec3(0.0f), 0.0f, true);
+        // Left out along the bar: a rye with a finger gone, a beer half down, an empty.
+        tumbler(mb, P(5.6f, F + 1.1f, barD - 0.42f), 0.03f, 0.09f, {0.42f, 0.20f, 0.05f}, 0.35f, false);
+        tumbler(mb, P(8.3f, F + 1.1f, barD - 0.42f), 0.034f, 0.13f, {0.62f, 0.40f, 0.08f}, 0.55f, false);
+        tumbler(mb, P(9.1f, F + 1.1f, barD - 0.45f), 0.03f, 0.11f, glm::vec3(0.0f), 0.0f, false);
         mb.cylinder(P(7.2f, F + 1.1f, barD - 0.3f), 0.045f, 0.26f, {0.20f, 0.35f, 0.42f}, Material::Plain, 10);
         // The back bar against the wall: cabinets, an arched mirror between columns, shelves of bottles.
         S(mb, barA0, F, d1 - 0.5f, barA1, F + 0.95f, d1 - 0.02f, kWalnut * 1.15f, sf.wood);
         S(mb, barA0 - 0.03f, F + 0.95f, d1 - 0.55f, barA1 + 0.03f, F + 1.0f, d1 - 0.02f, kWalnut * 0.9f, sf.wood);
         S(mb, barA0 + 0.3f, F + 1.15f, d1 - 0.04f, barA1 - 0.3f, F + 2.0f, d1 - 0.02f, {0.16f, 0.17f, 0.18f}); // the mirror
+        sheetQuad(mb, P(barA0 + 0.3f, F + 1.15f, d1 - 0.041f), P(barA1 - 0.3f, F + 1.15f, d1 - 0.041f), P(barA1 - 0.3f, F + 2.0f, d1 - 0.041f),
+                  P(barA0 + 0.3f, F + 2.0f, d1 - 0.041f), kSheetBack, kMirrorGlass);
         for (float a = barA0; a <= barA1 + 0.01f; a += (barA1 - barA0) / 4.0f) {
             S(mb, a - 0.1f, F + 1.0f, d1 - 0.2f, a + 0.1f, F + 2.2f, d1 - 0.02f, kWalnut * 1.1f, sf.wood);
         }
@@ -1284,7 +1426,7 @@ void buildSpeakeasy(MeshBuilder& mb, const World& w, const Site& s, bool far)
                 S(mb, 15.3f, F, e, a1 - 0.02f, F + 1.35f, e + 0.08f, kWalnut * 1.0f, sf.wood);
             S(mb, 15.5f, F + 0.72f, bd0 + 0.62f, a1 - 0.08f, F + 0.76f, bd1 - 0.62f, kWalnut * 1.4f, sf.wood);
             cylinderAlong(mb, P(16.3f, F, (bd0 + bd1) * 0.5f), P(16.3f, F + 0.72f, (bd0 + bd1) * 0.5f), 0.04f, kCastIron, Material::Plain, 8);
-            mb.cylinder(P(16.3f, F + 0.76f, (bd0 + bd1) * 0.5f - 0.1f), 0.035f, 0.11f, {0.85f, 0.88f, 0.86f}, Material::Plain, 8); // a glass
+            tumbler(mb, P(16.3f, F + 0.76f, (bd0 + bd1) * 0.5f - 0.1f), 0.033f, 0.11f, {0.55f, 0.30f, 0.06f}, 0.5f, false); // a glass
             mb.cylinder(P(16.5f, F + 0.76f, (bd0 + bd1) * 0.5f + 0.1f), 0.06f, 0.01f, {0.85f, 0.84f, 0.80f}, Material::Plain, 10); // an ashtray
             tableLamp(mb, P(16.85f, F + 0.76f, (bd0 + bd1) * 0.5f));
         }

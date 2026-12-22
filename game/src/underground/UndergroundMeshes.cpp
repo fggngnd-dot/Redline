@@ -958,8 +958,25 @@ MeshData doorMesh(const Door& d)
                     const float x0 = W * float(k) / float(planks) + 0.003f, x1 = W * float(k + 1) / float(planks) - 0.003f;
                     mb.box({x0, 0.0f, z0}, {x1, H, z1}, d.colour * (0.92f + 0.08f * float(k % 2)), Material::Plain, false);
                 }
+                // The room's side: the steel cased in walnut, stiles and rails round two raised panels
+                // like the wainscot, so from the bar it's only a door (rubbed darker round the bolts).
+                {
+                    const float g = -dir; // out of the inside face, into the room
+                    auto skin = [&](float x0, float y0, float x1, float y1, float a, float b, const glm::vec3& c) {
+                        mb.box({x0, y0, std::min(inF + g * a, inF + g * b)}, {x1, y1, std::max(inF + g * a, inF + g * b)}, c, Material::Plain, false);
+                    };
+                    const glm::vec3 wal = d.colour * 0.72f;
+                    skin(0.0f, 0.0f, W, H, 0.0f, 0.012f, wal * 0.9f);
+                    skin(0.0f, 0.0f, 0.11f, H, 0.012f, 0.03f, wal);            // the stiles
+                    skin(W - 0.11f, 0.0f, W, H, 0.012f, 0.03f, wal);
+                    for (const glm::vec2& r : {glm::vec2(0.0f, 0.18f), glm::vec2(0.92f, 1.1f), glm::vec2(H - 0.14f, H)})
+                        skin(0.11f, r.x, W - 0.11f, r.y, 0.012f, 0.03f, wal); // the rails
+                    for (const glm::vec2& r : {glm::vec2(0.24f, 0.86f), glm::vec2(1.16f, H - 0.2f)}) {
+                        skin(0.17f, r.x, W - 0.17f, r.y, 0.012f, 0.022f, wal * 1.15f); // the raised fields
+                        skin(0.2f, r.x + 0.03f, W - 0.2f, r.y - 0.03f, 0.022f, 0.026f, wal * 1.25f);
+                    }
+                }
                 mb.texture = -1;
-                mb.box({0.0f, 0.0f, std::min(inF, inF - dir * 0.006f)}, {W, H, std::max(inF, inF - dir * 0.006f)}, {0.09f, 0.10f, 0.09f}, Material::Plain, false); // the steel, painted black-green
                 for (float y : {0.3f, H - 0.3f}) {
                     mb.box({-0.03f, y - 0.035f, std::min(outF, outF + dir * 0.008f)}, {W * 0.75f, y + 0.035f, std::max(outF, outF + dir * 0.008f)},
                            {0.12f, 0.12f, 0.12f}, Material::Plain, false);
@@ -982,7 +999,7 @@ MeshData doorMesh(const Door& d)
                 }
                 // The bolts on the inside, top and bottom.
                 for (float y : {0.25f, H - 0.25f})
-                    mb.box({W - 0.3f, y - 0.02f, std::min(inF, inF - dir * 0.03f)}, {W - 0.02f, y + 0.02f, std::max(inF, inF - dir * 0.03f)},
+                    mb.box({W - 0.3f, y - 0.02f, std::min(inF, inF - dir * 0.045f)}, {W - 0.02f, y + 0.02f, std::max(inF, inF - dir * 0.045f)},
                            kSteel * 1.3f, Material::Plain, false);
             } else {
                 mb.box({0.0f, 0.0f, z0}, {W, H, z1}, d.colour, Material::Plain, false);
