@@ -53,6 +53,7 @@ struct VehicleSettings {
     float frontTrack = 1.58f, rearTrack = 1.58f; // centre of left tyre to centre of right tyre
     float wheelRadius = 0.33f;
     float wheelWidth = 0.22f;
+    float rearWheelRadius = 0.0f, rearWheelWidth = 0.0f; // staggered rear wheels; 0 = the same as the front
     float wheelMass = 20.0f;              // kg per wheel and tyre (a truck's dual pair: ~200)
     float rimRadius = 0.0f;               // the alloy's outer lip (what's left to roll on once the tyre is gone); 0 = 68% of wheelRadius
     float suspensionTravel = 0.24f;       // how far a wheel can move up and down

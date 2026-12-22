@@ -14,7 +14,15 @@ Meshes written:
          reactor at rest (wheels, calipers and hover arms come from the game's own wheel builder)
   glass  the gullwing canopy halves and the inner screen
   mid    the middle-distance body, far: the far body
+
+The wheels are the game's own, at the sizes and places in aeon-hourglass.json (next to this
+file). The source is a show car: its tyres stood 41 mm proud of the fenders and its wheel tubs
+cleared only ~20 mm of bump. Here the tyres sit tucked under the fenders (tracks 1,765 / 1,745 mm)
+and the body rides RIDE_LIFT higher (ground clearance 66 -> 96 mm, a road supercar's), which
+with the game's 35 mm of bump keeps every tyre pose clear of the body
+(tools/cars/check_wheels.py: full lock, bump and droop).
 """
+import json
 import argparse
 import os
 import sys
@@ -27,6 +35,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import build_car  # noqa: E402  (write_pack, Part, the read-back check)
 
 SLUG = "aeon-hourglass"
+RIDE_LIFT = 0.03  # m the body sits higher than in the source (see above)
 MATERIAL_IDS = {"Plain": 0, "Emissive": 6, "Paint": 11, "Metal": 12, "Glass": 13, "Lamp": 14}
 BODY_PARTS = ["body", "door_left", "door_right", "fuel_hatch", "plate_panel", "steering", "booster", "reactor_trash"]
 GLASS_PARTS = ["door_glass_left", "door_glass_right", "glass"]
@@ -110,12 +119,17 @@ def rework(a, name):
     return a
 
 
+with open(os.path.join(HERE, SLUG + ".json")) as _f:
+    WHEELS = json.load(_f)
+
+
 def merge(objs, name):
     part = build_car.Part(name)
     P, N, C, M, UV, T = [], [], [], [], [], []
     base = 0
     for ob in objs:
         a = rework(mesh_arrays(ob), name)
+        a["P"][:, 1] += RIDE_LIFT
         P.append(a["P"]); N.append(a["N"]); C.append(a["C"]); M.append(a["M"]); UV.append(a["UV"])
         T.append(a["T"] + base)
         base += len(a["P"])

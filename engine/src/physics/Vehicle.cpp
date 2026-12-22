@@ -151,8 +151,10 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         const float sag = 9.81f / ((2.0f * kPi * hz) * (2.0f * kPi * hz));
         const float restLength = std::clamp(maxLength - sag, minLength + 0.02f, maxLength - 0.01f);
         const float track = front ? s.frontTrack : s.rearTrack;
+        const float radius = !front && s.rearWheelRadius > 0.0f ? s.rearWheelRadius : s.wheelRadius;
+        const float width = !front && s.rearWheelWidth > 0.0f ? s.rearWheelWidth : s.wheelWidth;
         JPH::Ref<JPH::WheelSettingsWV> w = new JPH::WheelSettingsWV;
-        w->mPosition = JPH::Vec3((left ? 0.5f : -0.5f) * track, s.wheelRadius + restLength,
+        w->mPosition = JPH::Vec3((left ? 0.5f : -0.5f) * track, radius + restLength,
                                  s.axleCenter + (front ? 0.5f : -0.5f) * s.wheelbase);
         w->mSuspensionDirection = JPH::Vec3(0, -1, 0);
         w->mSteeringAxis = JPH::Vec3(0, 1, 0);
@@ -163,8 +165,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         setSpring(*w, s, front);
         if (!front && s.rearAirRide)
             m_rearTarget = m_rearLevel = restLength;
-        w->mRadius = s.wheelRadius;
-        w->mWidth = s.wheelWidth;
+        w->mRadius = radius;
+        w->mWidth = width;
         w->mMaxSteerAngle = front && !s.trailer ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
         w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f); // more braking up front, like real cars
         w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque; // a trailer's spring brakes hold every axle
@@ -173,10 +175,10 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         // spins up faster than the 60 Hz solver can grip it back, and a 9.6 t plow sat in first,
         // its rear wheels a blur, crawling (found by the winter thread).
         const float wheelMass = std::max(s.wheelMass, s.mass / 120.0f);
-        w->mInertia = 0.5f * wheelMass * s.wheelRadius * s.wheelRadius;
+        w->mInertia = 0.5f * wheelMass * radius * radius;
         m_wheelSettings[size_t(i)] = w.GetPtr();
         m_wheelRest[size_t(i)] = toGlm(w->mPosition);
-        m_fullRadius[size_t(i)] = s.wheelRadius;
+        m_fullRadius[size_t(i)] = radius;
         w->mAngularDamping = 0.25f; // rolling resistance
         // Tyre grip: peaks at a little slip, then falls off as it slides.
         m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip(), &m_peakLongSlip);
@@ -654,6 +656,8 @@ void Vehicle::retune(const VehicleSettings& in)
     s.rearTrack = m_settings.rearTrack;
     s.wheelRadius = m_settings.wheelRadius;
     s.wheelWidth = m_settings.wheelWidth;
+    s.rearWheelRadius = m_settings.rearWheelRadius;
+    s.rearWheelWidth = m_settings.rearWheelWidth;
     s.wheelMass = m_settings.wheelMass;
     s.suspensionTravel = m_settings.suspensionTravel;
     s.rideHeight = m_settings.rideHeight;

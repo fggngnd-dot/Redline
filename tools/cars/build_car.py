@@ -1876,20 +1876,30 @@ def add_wipers(part, design):
         tube(part, [p0, p1], 0.006, L_TRIM, sides=6)
 
 
+def wheel_bump(d, front):
+    """How far (m) a wheel can rise from rest: the game's suspension (Vehicle.cpp) from the
+    design's travel and spring rate (see check_wheels.travel_of)."""
+    import check_wheels
+    return check_wheels.travel_of(d, front)[0]
+
+
 def add_arch_liners(part, design, fine):
-    """Black wheel wells: a half drum over each wheel, inside the arch."""
+    """Black wheel wells: a drum over each wheel, inside the arch, as deep as the wheel can rise
+    (a real wheelhouse runs well up inside the fender: the tyre at full bump still clears it by
+    the same gap it shows under the arch at rest)."""
     d = design.d
     R = d["archRadius"] - 0.01
     W = design.W
     n = 28 if fine else 10
-    for az in (d["frontAxleZ"], d["rearAxleZ"]):
+    for az, front in ((d["frontAxleZ"], True), (d["rearAxleZ"], False)):
+        rise = wheel_bump(d, front)
         for sx in (1.0, -1.0):
             x0, x1 = sx * (W - 0.36), sx * (W - 0.02)
             pos = np.zeros((2, n + 1, 3))
             nrm = np.zeros_like(pos)
             for k in range(n + 1):
                 a = math.pi * k / n
-                yz = np.array([d["wheelRadius"] + R * math.sin(a), az + R * math.cos(a)])
+                yz = np.array([d["wheelRadius"] + (R + rise) * math.sin(a), az + R * math.cos(a)])
                 for r, x in enumerate((x0, x1)):
                     pos[r, k] = (x, yz[0], yz[1])
                     nrm[r, k] = (0, -math.sin(a), -math.cos(a))

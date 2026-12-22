@@ -95,6 +95,8 @@ struct CarDesign {
     bool gullwing = false;     // doors hinged on the roof's spine, swinging up
     float frontOverhang = 0.95f, wheelbase = 2.83f;
     float wheelRadius = 0.335f, tyreWidth = 0.225f, rimRadius = 0.23f;
+    // Staggered wheels (bigger, wider at the back, as on many supercars): 0 = the same as the front.
+    float rearWheelRadius = 0.0f, rearTyreWidth = 0.0f;
     float frontTrack = 1.58f, rearTrack = 1.58f;
 
     // Body lines. Heights above the ground; "from front" distances along the car.

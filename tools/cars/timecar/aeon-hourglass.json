@@ -1,0 +1,17 @@
+{
+ "slug": "aeon-hourglass",
+ "make": "Aeon",
+ "model": "Hourglass",
+ "frontAxleZ": 1.485,
+ "rearAxleZ": -1.275,
+ "wheelRadius": 0.35,
+ "tyreWidth": 0.265,
+ "frontTrack": 1.765,
+ "rearTrack": 1.745,
+ "rearWheelRadius": 0.378,
+ "rearTyreWidth": 0.315,
+ "suspensionTravel": 0.067,
+ "frontSpringHz": 2.8,
+ "rearSpringHz": 2.9,
+ "maxSteerDegrees": 30.0
+}

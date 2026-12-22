@@ -1,5 +1,5 @@
 {
-  "_about": "Fraud F-1500 Ridgeback: the factory desert-runner pickup. The stock truck's cab and bed on long-travel suspension, a black-out honeycomb face, wide black fender flares over 35-inch mud-terrain tyres, a steel winch bumper, rock sliders, an LED bar over the windscreen and a sport bar in the bed.",
+  "_about": "Garland G-1500 Ridgeback: the factory desert-runner pickup. The stock truck's cab and bed on long-travel suspension, a black-out honeycomb face, wide black fender flares over 35-inch mud-terrain tyres, a steel winch bumper, rock sliders, an LED bar over the windscreen and a sport bar in the bed.",
   "head": {"x": 0.76, "y": 0.1, "rx": 0.17, "ry": 0.075, "p": 8.0, "sweep": 0.0, "taper": 0.0, "projectors": 2, "drl": "c"},
   "grille": {"rx": 0.6, "top": 0.03, "bottom": 0.36, "p": 10.0, "pattern": "honeycomb", "chromeSurround": false},
   "interior": "dark",
