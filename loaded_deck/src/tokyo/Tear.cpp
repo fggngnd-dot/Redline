@@ -5,6 +5,8 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
+#include <redline/Log.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -320,7 +322,10 @@ void Tear::smash(One& o, float hard)
         return;
     o.smashed = true;
     o.lit = 0.0f;
-    // The tubes go in a shower: a few score pieces for a big one.
+    // Thin glass with the air out of it: the tubes go off like bulbs, one after another.
+    for (int k = 0; k < 3; ++k)
+        m_gale.cue("glass/tube_break", at + glm::vec3(m_rng.range(-1, 1), 0, m_rng.range(-1, 1)), 0.9f, 9.0f, m_rng.range(0.8f, 1.15f));
+    // And in a shower: a few score pieces for a big one.
     const glm::mat3 r(o.now);
     const int bits = std::min(70, 16 + int(o.bolts.area * 9.0f));
     for (int k = 0; k < bits; ++k)
@@ -555,6 +560,8 @@ void Tear::order(glm::vec2 at, bool cable, bool justNow)
         it = m_all.insert(m_all.end(), make(*best, m_hour));
     if (it->state != State::Up)
         return;
+    const glm::vec3 up(best->place[3]);
+    redline::log::info("The timetable takes " + signCatalogue()[size_t(best->sign)].id + " at " + std::to_string(int(up.x)) + " " + std::to_string(int(up.y)) + " " + std::to_string(int(up.z)) + (justNow ? " now" : " already"));
     it->ordered = true;
     it->cable = cable;
     it->due = 0.0f;
@@ -615,6 +622,25 @@ void Tear::sound(Sound& s)
         // The bracket complaining, before anything has gone.
         s.from("metal/groaning_1", o.seed, centre(o), 0.6f * glm::smoothstep(0.55f, 1.0f, o.strain), 7.0f, o.mass > 150.0f ? 0.7f : 1.0f);
     }
+}
+
+glm::vec3 Tear::struck(const glm::vec3& feet) const
+{
+    for (const One& o : m_all) {
+        if (o.body.IsInvalid() || o.state == State::Up || o.state == State::Down)
+            continue;
+        const JPH::BodyInterface& b = m_physics.bodies();
+        const glm::vec3 at = centre(o), v = toGlm(b.GetLinearVelocity(o.body)), spin = toGlm(b.GetAngularVelocity(o.body));
+        if (glm::distance(at, feet) > glm::length(o.half) + 2.0f)
+            continue;
+        for (float y : {0.35f, 0.9f, 1.5f}) {
+            const glm::vec3 p = feet + glm::vec3(0, y, 0), l = glm::abs(glm::transpose(glm::mat3(o.now)) * (p - at)) - o.half;
+            const glm::vec3 there = v + glm::cross(spin, p - at); // how fast the bit that reaches you is going
+            if (std::max({l.x, l.y, l.z}) < 0.28f && glm::length(there) > 2.5f)
+                return there * o.mass;
+        }
+    }
+    return glm::vec3(0.0f);
 }
 
 Tear::Look Tear::look(const glm::vec3& hung) const

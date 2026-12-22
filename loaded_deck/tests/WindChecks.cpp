@@ -1,6 +1,8 @@
 // Headless checks: the typhoon pushes things about as hard as it is measured to.
 //   LoadedDeckWindChecks [city.bin]
 #include "tokyo/Aero.h"
+#include "tokyo/Cloth.h"
+#include "tokyo/Knock.h"
 #include "tokyo/Hoardings.h"
 
 #include <redline/Textures.h>
@@ -199,12 +201,48 @@ static void streets(const City& city)
     CHECK(by[0] + by[1] + by[2] == 0, "none before nine");
 }
 
+void cloth()
+{
+    float last = 0.0f;
+    for (float v : {0.0f, 8.0f, 16.0f, 30.0f}) {
+        Cloth c;
+        float most = 0.0f;
+        for (int i = 0; i < 2400; ++i) {
+            c.step(1.0f / 60.0f, v, v);
+            most = std::max({most, std::abs(c.belly), std::abs(c.hang) * 0.1f});
+        }
+        CHECK(c.belly >= last && most < 0.3f && std::isfinite(c.phase), "cloth in %.0f m/s: belly %.3f m, edge swung %.2f, flap %.2f", v, c.belly, c.hang, c.flap);
+        last = c.belly + 1e-4f;
+    }
+    Cloth slow;
+    for (int i = 0; i < 600; ++i)
+        slow.step(1.0f / 15.0f, 30.0f, 30.0f);
+    CHECK(std::abs(slow.belly) < 0.3f, "and it holds together at 15 frames a second (%.3f m)", slow.belly);
+}
+
+void knocks()
+{
+    Night night;
+    night.cash = 200;
+    Knock k;
+    float hour = 25.0f;
+    CHECK(!k.hit({5, 0, 0}, night) && !k.down(), "a scrap doesn't stagger you");
+    CHECK(!k.hit({30, 0, 0}, night) && !k.down() && glm::length(k.shove()) > 0.5f, "a roof tile staggers you, %.1f m/s", glm::length(k.shove()));
+    CHECK(k.hit({900, -900, 0}, night) && k.down(), "a sign puts you down");
+    int came = 0;
+    for (int i = 0; i < 600; ++i)
+        came += k.step(1.0f / 60.0f, hour, night);
+    CHECK(came == 1 && !k.down() && night.cash == 160 && std::abs(hour - 25.5f) < 1e-3f && k.dark() == 0.0f, "you come to once, at %.2f, with $%d", hour, int(night.cash));
+}
+
 int main(int argc, char** argv)
 {
     plates();
     people();
     umbrellas();
     vehicles();
+    cloth();
+    knocks();
     City city;
     if (!city.load(argc > 1 ? argv[1] : redline::assetPath("deck/city/tokyo.bin")))
         return 2;

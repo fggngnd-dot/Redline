@@ -1,4 +1,5 @@
 #include "Wall.h"
+#include "Awnings.h"
 
 namespace deck::tokyo {
 using redline::Material;
@@ -115,8 +116,11 @@ redline::MeshData chunkMesh(const City& city, redline::ChunkCoord c, int lod)
         return {};
     Builder g;
     buildGround(g, city, *cell, lod);
+    if (lod == 0)
+        startList(); // awnings and door curtains, which the wind moves
     for (int i : cell->lots)
         buildLot(g, city.lots[size_t(i)], lod);
+    endList(c);
     if (lod < 2)
         buildPosts(g, city, *cell, lod);
     buildRaised(g, city, *cell, lod);

@@ -1,16 +1,18 @@
 diff --git a/src/main.cpp b/src/main.cpp
-index 198d6714..a0d464f6 100644
+index 198d6714..31e032c1 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
-@@ -21,6 +21,7 @@
+@@ -21,6 +21,9 @@
  #include "tokyo/Happenings.h"
  #include "tokyo/Outfitters.h"
  #include "tokyo/StreetLife.h"
 +#include "tokyo/Tear.h"
++#include "tokyo/Awnings.h"
++#include "tokyo/Knock.h"
  #include "tokyo/Traffic.h"
  #include "tokyo/Wheel.h"
  
-@@ -79,6 +80,9 @@ struct Options {
+@@ -79,6 +82,9 @@ struct Options {
      float roomFor = -1.0f;
      bool den = false;        // --den: at its door
      bool title = false;      // --title: the first one
@@ -20,7 +22,7 @@ index 198d6714..a0d464f6 100644
      bool street = false;    // --street: move --at to the nearest street, yaw counted from its direction
  };
  Options parse(int argc, char** argv)
-@@ -121,10 +125,12 @@ Options parse(int argc, char** argv)
+@@ -121,10 +127,12 @@ Options parse(int argc, char** argv)
          else if (is("--room")) { o.room = v[0] == 'c'; std::sscanf(v, "%*[a-z],%f", &o.roomFor); }
          else if (a == "--ending") o.ending = true;
          else if (a == "--title") o.title = true;
@@ -33,7 +35,7 @@ index 198d6714..a0d464f6 100644
          else if (a == "--drive") o.drive = true;
          else if (a == "--no-vsync") o.vsync = false;
          else if (a == "--ahead") o.ahead = true;
-@@ -194,7 +200,7 @@ int main(int argc, char** argv)
+@@ -194,7 +202,7 @@ int main(int argc, char** argv)
      deck::tokyo::furnish(city, network);
      lender.clearFront(city);
      outfitters.clearFront(city);
@@ -42,35 +44,48 @@ index 198d6714..a0d464f6 100644
      if (opt.street) {
          const auto r = city.nearestRoad({opt.at.x, opt.at.z}, 4);
          opt.at = {r.at.x, 0.05f, r.at.y};
-@@ -232,6 +238,17 @@ int main(int argc, char** argv)
+@@ -232,6 +240,19 @@ int main(int argc, char** argv)
      deck::tokyo::Traffic traffic(city, network, physics, 7);
      deck::tokyo::Crowd crowd(city, network, 24);
      deck::tokyo::Wheel wheel(garage, physics);
 +    deck::tokyo::Gale gale(city, physics, streetKit);
 +    gale.upload();
 +    deck::tokyo::Tear tear(city, physics, view.signs(), gale);
++    deck::tokyo::Awnings awnings(gale.wind());
++    deck::tokyo::Knock knock; // you, met by any of it
 +    if (!opt.calm)
 +        crowd.wind = [&](deck::Person& p, float dt) { return gale.carry(p, dt); };
 +    if (!opt.calm)
 +        traffic.wind = [&](uint32_t id, deck::Model m, const glm::vec3& at, const glm::mat3& turn, float speed) { return gale.rock(id, m, at, turn, speed); };
 +    if (!opt.calm)
 +        things.swing = [&](const deck::tokyo::City::Set& s) { return gale.swing(s); };
-+    double windMs = 0.0, windWorst = 0.0, windSigns = 0.0; // what all that costs, for the log
++    double windMs = 0.0, windWorst = 0.0, windSigns = 0.0, windShops = 0.0; // what all that costs, for the log
 +    int windSteps = 0;
      const deck::tokyo::StreetMap map(city);
      bool mapOpen = false;
      float mapZoom = 0.0f;
-@@ -414,6 +431,9 @@ int main(int argc, char** argv)
+@@ -281,6 +302,8 @@ int main(int argc, char** argv)
+     float yaw = deck::radians(opt.yaw), pitch = deck::radians(opt.pitch), hour = opt.hour, fall = 0.0f, bob = 0.0f;
+     deck::tokyo::Happenings events(city, network, physics);
+     deck::tokyo::StreetLife street(city, network, 64);
++    if (!opt.calm)
++        street.wind = [&](deck::tokyo::Actor& a, float dt) { gale.carry(a, dt); };
+     if (!street.load())
+         return 2;
+     street.upload();
+@@ -414,6 +437,11 @@ int main(int argc, char** argv)
                  aboard = over = false;
                  rooms.restart(uint64_t(std::time(nullptr)));
                  street.again();
 +                things.loose.clear();
 +                gale.again();
 +                tear.again();
++                awnings.again();
++                knock.again();
                  ship.setBallast(0.0f);
                  if (wheel.driving())
                      traffic.leave(wheel.leave());
-@@ -514,6 +534,34 @@ int main(int argc, char** argv)
+@@ -514,6 +542,43 @@ int main(int argc, char** argv)
                      inTheWay.push_back({p});
                  for (const glm::vec2& p : street.inTheRoad())
                      inTheWay.push_back({p});
@@ -92,6 +107,15 @@ index 198d6714..a0d464f6 100644
 +                    }
 +                    const double tearing = window.time();
 +                    tear.update(dt, feet, eye.at, hour, seconds);
++                    const double shading = window.time();
++                    awnings.update(dt, eye.at, eye.forward, hour);
++                    windShops += (window.time() - shading) * 1000.0;
++                    const glm::vec3 tile = gale.struck(), sign = tear.struck(feet);
++                    if (!atWheel && opt.fly < 0.0f && knock.hit(glm::length(sign) > 0.0f ? sign : tile, night))
++                        redline::log::info("Knocked down by " + std::to_string(int(glm::length(sign) > 0.0f ? glm::length(sign) : glm::length(tile))) + " newton seconds");
++                    knock.step(dt, hour, night);
++                    if (knock.down())
++                        go = glm::vec3(0.0f);
 +                    for (const auto& w : tear.inTheWay())
 +                        inTheWay.push_back({w.at, w.velocity, w.radius});
 +                    const double ms = (window.time() - from) * 1000.0;
@@ -105,7 +129,7 @@ index 198d6714..a0d464f6 100644
                  traffic.update(dt, feet, hour, seconds, inTheWay);
                  crowd.update(dt, feet, hour, seconds, env.rain);
                  events.update(dt, feet, hour, seconds, env.rain);
-@@ -521,10 +569,15 @@ int main(int argc, char** argv)
+@@ -521,10 +586,15 @@ int main(int argc, char** argv)
                  if (night.noteFor <= 0.0f)
                      if (const std::string news = events.news(); !news.empty())
                          night.say(news, 6.0f);
@@ -119,29 +143,33 @@ index 198d6714..a0d464f6 100644
 +                }
                  else {
 -                    walker.update(dt, go + glm::vec3(0, fall, 0));
-+                    walker.update(dt, (opt.calm ? go : gale.walk(dt, feet, go)) + glm::vec3(0, fall, 0));
++                    walker.update(dt, (opt.calm ? go : gale.walk(dt, feet, go) + knock.shove()) + glm::vec3(0, fall, 0));
                      bob += glm::length(go) * dt;
                  }
                  physics.step(dt);
-@@ -576,6 +629,8 @@ int main(int argc, char** argv)
+@@ -576,6 +646,11 @@ int main(int argc, char** argv)
                  dark = std::max(dark, glm::smoothstep(0.0f, 0.7f, drowned));
                  eye.forward = facing(yaw, pitch);
                  eye.at = opt.fly >= 0.0f ? glm::vec3(opt.at.x, opt.fly, opt.at.z) : feet + glm::vec3(0, 1.60f + 0.018f * std::sin(bob * 4.4f), 0);
-+                if (opt.fly < 0.0f && !stopped && !opt.calm)
++                if (opt.fly < 0.0f && !stopped && !opt.calm) {
 +                    gale.sway(eye.at, eye.up);
++                    knock.see(eye.at, eye.up, eye.forward);
++                    dark = std::max(dark, knock.dark());
++                }
                  if (const auto [key, what] = rooms.hint(feet, hour); key == "E") {
                      hint = what;
                      if (!stopped && rooms.use(feet, window, night))
-@@ -644,6 +699,8 @@ int main(int argc, char** argv)
+@@ -644,6 +719,9 @@ int main(int argc, char** argv)
              liner.draw(afloat, eye.at, seconds, aboard);
              trip.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
              if (!aboard) {
 +                gale.draw(eye.at, instances, renderer.localLights);
 +                tear.draw(eye.at, instances);
++                awnings.draw(eye.at, instances);
                  street.draw(eye.at, eye.forward, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
                  events.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
                  crowd.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
-@@ -681,7 +738,11 @@ int main(int argc, char** argv)
+@@ -681,7 +759,12 @@ int main(int argc, char** argv)
              wasUnder = trip.under();
              scape.hear(*sound, {eye.at, feet, hour, dt, step, aboard && !trip.under(), window.isKeyDown(Key::LeftShift), rooms.inside() ? int(rooms.which()) : -1, events.tonight().on("fire_watch"), weather, ship, trip, city, traffic, crowd, wheel}, night.cues);
              if (!aboard && !rooms.inside())
@@ -149,17 +177,19 @@ index 198d6714..a0d464f6 100644
                  street.sound(*sound);
 +                gale.sound(*sound);
 +                tear.sound(*sound);
++                awnings.sound(*sound);
 +            }
              sound->end();
              if (!opt.hear.empty()) {
                  const double rms = double(sound->hear(dt));
-@@ -907,6 +968,10 @@ int main(int argc, char** argv)
+@@ -907,6 +990,11 @@ int main(int argc, char** argv)
          std::snprintf(line, sizeof line, "%zu vehicles and %zu people about", traffic.moving(), crowd.size());
          redline::log::info(line);
          redline::log::info(street.roll());
 +        redline::log::info(gale.roll());
 +        redline::log::info(tear.roll());
-+        std::snprintf(line, sizeof line, "The wind took %.2f ms a step on the processor, %.2f at the worst (%.2f of it the signs)", windMs / std::max(windSteps, 1), windWorst, windSigns);
++        redline::log::info(awnings.roll());
++        std::snprintf(line, sizeof line, "The wind took %.2f ms a step on the processor, %.2f at the worst (%.2f of it signs and awnings); awnings %.2f a step", windMs / std::max(windSteps, 1), windWorst, windSigns, windShops / std::max(windSteps, 1));
 +        redline::log::info(line);
          {
              const auto n = city.nearestRoad(lastSeen);

@@ -129,6 +129,7 @@ void Gale::update(float dt, const glm::vec3& feet, const glm::vec3& eye, float h
         forget(m_held);
         forget(m_rock);
         forget(m_swing);
+        forget(m_sheets);
     }
     JPH::BodyInterface& bodies = m_physics.bodies();
     std::erase_if(m_things, [&](const Thing& t) {
@@ -254,9 +255,64 @@ glm::mat3 Gale::swing(const City::Set& s)
     return a < 1e-3f ? glm::mat3(1.0f) : glm::mat3_cast(glm::angleAxis(a, glm::cross(glm::vec3(0, -1, 0), glm::vec3(w.a.x, 0, w.a.y) / a)));
 }
 
-Crowd::Blown Gale::carry(Person& p, float dt)
+// An umbrella in somebody's hand: what the wind makes of it.
+void Gale::hold(Held& h, uint32_t seed, int kind, const glm::vec3& feet, const glm::vec3& hand, const glm::vec3& moving, float dt, bool& umbrella, glm::vec3& shaft, uint8_t& brolly)
 {
     using Shape = aero::Umbrella::Shape;
+    if (h.furled || h.umbrella.shape == Shape::Gone)
+        umbrella = false;
+    if (!umbrella)
+        return;
+    const glm::vec3 v = m_wind.at(feet + glm::vec3(0, 1.9f, 0));
+    const Shape now = h.umbrella.step(dt, v - moving, seed, kind < 2);
+    shaft = h.umbrella.shaft;
+    brolly = uint8_t(h.umbrella.shape);
+    m_turned += now == Shape::InsideOut || (now == Shape::Wrecked && kind < 2);
+    const bool useless = h.umbrella.shape == Shape::Wrecked && (h.broken += dt) > 5.0f + float(seed % 9u);
+    if (now == Shape::Gone || useless) { // out of the hand and away down the street, or thrown down
+        h.umbrella.shape = Shape::Gone;
+        umbrella = false;
+        ++m_lost;
+        toss(Bit::Brolly, hand + h.umbrella.shaft * 0.75f, useless ? v * 0.3f : v * 0.5f + glm::vec3(0, 2.2f, 0), kind + 4);
+    } else if (h.umbrella.shape == Shape::Whole && h.umbrella.strain > 0.8f && seed % 4u != 0 && m_rng.unit() < dt * 0.6f)
+        h.furled = true; // got it down in time
+}
+
+void Gale::carry(Actor& a, float dt)
+{
+    a.shaft = glm::vec3(0.0f);
+    a.brolly = 0;
+    if (!m_outside || !a.umbrella)
+        return;
+    const auto [it, fresh] = m_held.try_emplace(0x80000000u | (a.seed * 64u + uint32_t(a.role)));
+    Held& h = it->second;
+    h.seen = m_seconds;
+    const glm::vec3 ahead{std::sin(a.yaw), 0, std::cos(a.yaw)};
+    if (const glm::vec3 v = m_wind.at(a.at + glm::vec3(0, 1.2f, 0)); fresh)
+        h.furled = glm::length(glm::vec2(v.x, v.z)) * 1.35f > aero::umbrellaTurnsAt(a.seed, umbrellaKind(a) < 2);
+    hold(h, a.seed, umbrellaKind(a), a.at, a.at + glm::vec3(0, 1.16f, 0) + ahead * 0.25f, ahead * a.speed, dt, a.umbrella, a.shaft, a.brolly);
+}
+
+const Cloth& Gale::sheet(uint32_t id, const glm::vec3& middle, const glm::vec3& faces, float weight, float give)
+{
+    Sheet& s = m_sheets[id];
+    if (s.seen != m_seconds) {
+        s.seen = m_seconds;
+        const glm::vec3 v = m_outside ? m_wind.at(middle) : glm::vec3(0.0f);
+        s.cloth.step(m_dt, glm::dot(v, faces), glm::length(v), weight, give);
+    }
+    return s.cloth;
+}
+
+glm::vec3 Gale::struck()
+{
+    const glm::vec3 s = m_struck;
+    m_struck = glm::vec3(0.0f);
+    return s;
+}
+
+Crowd::Blown Gale::carry(Person& p, float dt)
+{
     Crowd::Blown out;
     p.shaft = glm::vec3(0.0f);
     p.brolly = 0;
@@ -264,7 +320,7 @@ Crowd::Blown Gale::carry(Person& p, float dt)
     p.hunch = 0.0f;
     if (!m_outside)
         return out;
-    const auto [it, fresh] = m_held.try_emplace(p.seed);
+    const auto [it, fresh] = m_held.try_emplace(p.seed & 0x7fffffffu);
     Held& h = it->second;
     h.seen = m_seconds;
     const glm::vec3 v = m_wind.at(p.at + glm::vec3(0, 1.2f, 0)), ahead{std::sin(p.yaw), 0, std::cos(p.yaw)};
@@ -274,26 +330,8 @@ Crowd::Blown Gale::carry(Person& p, float dt)
         h.furled = w * 1.35f > aero::umbrellaTurnsAt(p.seed, kind < 2) * (p.seed % 4u == 0 ? 1.25f : 0.85f);
         h.feet.brace = glm::vec2(v.x, v.z) * (0.5f * kAir * aero::kPersonArea * w);
     }
-    if (h.furled || h.umbrella.shape == Shape::Gone)
-        p.umbrella = false;
-    float extra = 0.0f;
-    if (p.umbrella) {
-        const glm::vec3 air = m_wind.at(p.at + glm::vec3(0, 1.9f, 0)) - ahead * p.speed;
-        const Shape now = h.umbrella.step(dt, air, p.seed, kind < 2);
-        extra = h.umbrella.area();
-        p.shaft = h.umbrella.shaft;
-        p.brolly = uint8_t(h.umbrella.shape);
-        const glm::vec3 at = p.hand == glm::vec3(0.0f) ? p.at + glm::vec3(0, 1.3f, 0) : p.hand;
-        m_turned += now == Shape::InsideOut || (now == Shape::Wrecked && kind < 2);
-        const bool useless = h.umbrella.shape == Shape::Wrecked && (h.broken += dt) > 5.0f + float(p.seed % 9u);
-        if (now == Shape::Gone || useless) { // out of the hand and away down the street, or thrown down
-            h.umbrella.shape = Shape::Gone;
-            p.umbrella = false;
-            ++m_lost;
-            toss(Bit::Brolly, at + h.umbrella.shaft * 0.75f, useless ? v * 0.3f : v * 0.5f + glm::vec3(0, 2.2f, 0), kind + 4);
-        } else if (h.umbrella.shape == Shape::Whole && h.umbrella.strain > 0.8f && p.seed % 4u != 0 && m_rng.unit() < dt * 0.6f)
-            h.furled = true; // got it down in time
-    }
+    hold(h, p.seed, kind, p.at, p.hand == glm::vec3(0.0f) ? p.at + glm::vec3(0, 1.3f, 0) : p.hand, ahead * p.speed, dt, p.umbrella, p.shaft, p.brolly);
+    const float extra = p.umbrella ? h.umbrella.area() : 0.0f;
     const glm::vec2 go = glm::vec2(ahead.x, ahead.z) * std::max(p.speed, 0.6f);
     const glm::vec2 got = h.feet.step(dt, {v.x, v.z}, go, extra);
     out.pace = std::clamp(glm::dot(got - h.feet.slide, go) / glm::dot(go, go), 0.10f, 1.3f);
@@ -339,7 +377,7 @@ void Gale::sound(Sound& s)
         return;
     }
     if (m_wind.mean() > 9.0f && s.chance(4.0f)) // a recording's first asking only fetches it
-        for (const char* name : {"metal/tear", "metal/bang", "metal/crash", "metal/crunch", "street/crockery"})
+        for (const char* name : {"metal/tear", "metal/bang", "metal/crash", "metal/crunch", "street/crockery", "glass/tube_break", "cloth/crack"})
             s.once(name, m_eye, 0.0f, 1.0f);
     for (const Cue& c : m_cues)
         s.once(c.name, c.at, c.gain, c.near, c.pitch);

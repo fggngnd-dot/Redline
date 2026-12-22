@@ -5,6 +5,8 @@
 #include "../Kit.h"
 #include "../Sound.h"
 #include "Aero.h"
+#include "Cloth.h"
+#include "Cast.h"
 #include "Crowd.h"
 #include "Furniture.h"
 #include "Garage.h"
@@ -33,6 +35,17 @@ public:
     // For Traffic: roll (radians) and drift (metres to its left).
     glm::vec2 rock(uint32_t id, Model m, const glm::vec3& at, const glm::mat3& turn, float speed);
     glm::mat3 swing(const City::Set& lantern); // for StreetThings::swing
+
+    void carry(Actor& a, float dt); // the street's own characters: their umbrellas, for StreetLife::wind
+
+    // For anything else that hangs cloth outdoors, such as the sheeting on a building site: ask each
+    // frame you draw it, with an id of your own. Cloth.h says what the numbers mean. The plain wind
+    // at a place is wind().at(p), metres a second, and what a loose board feels is aero::plate.
+    const Cloth& sheet(uint32_t id, const glm::vec3& middle, const glm::vec3& faces, float weight = 1.0f, float give = 0.16f);
+
+    // Something heavy out of the air met you since the last ask: how hard, in newton seconds, and
+    // which way. A roof tile is 20 to 40. Zero if you were lucky.
+    glm::vec3 struck();
 
     enum class Bit : uint8_t { News, Crushed, Bill, Leaf, Brolly, Tile, TilePiece, Tin, Glass, Spark, Count };
     void toss(Bit kind, const glm::vec3& at, const glm::vec3& speed, int look = 0);
@@ -70,6 +83,10 @@ private:
         bool furled = false;
         float seen = 0.0f, broken = 0.0f;
     };
+    struct Sheet { Cloth cloth; float seen = -1.0f; };
+    void hold(Held& h, uint32_t seed, int kind, const glm::vec3& at, const glm::vec3& hand, const glm::vec3& moving, float dt, bool& umbrella, glm::vec3& shaft, uint8_t& brolly);
+    std::map<uint32_t, Sheet> m_sheets;
+    glm::vec3 m_struck{0.0f};
     struct Rocking { float roll = 0.0f, rate = 0.0f, drift = 0.0f, seen = -1.0f; };
     struct Swinging { glm::vec2 a{0.0f}, v{0.0f}; float seen = -1.0f; };
 

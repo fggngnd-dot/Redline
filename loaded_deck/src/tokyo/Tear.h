@@ -36,6 +36,8 @@ public:
     // What lies in the road, for the traffic to stop for: where, how fast, how big round.
     struct InTheWay { glm::vec2 at, velocity; float radius; };
     const std::vector<InTheWay>& inTheWay() const { return m_inTheWay; }
+    // One of them has met you, on your feet there: its weight times its speed, newton seconds, or zero.
+    glm::vec3 struck(const glm::vec3& feet) const;
     // Something to say about the one that has just come down near you, once; "" if none.
     std::string news();
     std::string roll() const;

@@ -237,6 +237,13 @@ void Gale::fly(Flying& b, float dt)
     }
     const glm::vec3 from = b.f.at;
     b.f.step(dt, v);
+    // You, a post 1.75 m high and as wide as your shoulders. Paper and leaves don't count.
+    if (b.f.mass > 0.6f && b.kind != Bit::Brolly && far < 4.0f)
+        if (const glm::vec3 d = b.f.at - m_feet; d.y > 0.1f && d.y < 1.85f && glm::length(glm::vec2(d.x, d.z)) < 0.26f + 0.35f * std::max(b.f.size.x, b.f.size.y) && glm::length(b.f.speed) > 4.0f) {
+            m_struck += b.f.speed * b.f.mass;
+            b.f.speed *= glm::vec3(-0.15f, 0.2f, -0.15f);
+            cue(b.kind == Bit::Tin ? "metal/bang" : "street/crockery", b.f.at, 0.5f, 3.0f);
+        }
     const float thick = b.kind == Bit::Brolly ? 0.3f : 0.02f;
     // Walls: the real ones near by, the height map further off.
     glm::vec3 n(0.0f);
