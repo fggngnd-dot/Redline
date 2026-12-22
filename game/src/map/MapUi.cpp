@@ -326,7 +326,16 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
     glm::vec2 boundsMin, boundsMax;
     mapBounds(boundsMin, boundsMax);
     const glm::vec2 span = boundsMax - boundsMin;
-    const float minScale = std::min(l.W / (span.x * 0.92f), (l.H - l.top - l.bottom) / (span.y * 0.82f));
+    // Zoomed right out the whole map fits in the space beside the key, not under it.
+    const float freeLeft = l.legend.x + l.legendSize.x + 16.0f * l.u;
+    const float freeW = std::max(l.W - freeLeft - 16.0f * l.u, l.W * 0.5f);
+    const float minScale = std::min(freeW / (span.x * 0.96f), (l.H - l.top - l.bottom) / (span.y * 0.86f));
+    // The centre that puts the whole map in the middle of that space at a given scale.
+    const float freeMid = l.W - freeW * 0.5f - 16.0f * l.u;
+    auto fitCentre = [&](float scale) {
+        return glm::vec2((boundsMin.x + boundsMax.x) * 0.5f - (freeMid - l.W * 0.5f) / scale,
+                         (boundsMin.y + boundsMax.y) * 0.5f);
+    };
     const float maxScale = 4.0f * l.u;
     m_full.screenCentre = {l.W * 0.5f, l.H * 0.5f};
     m_full.clipMin = {0.0f, 0.0f};
@@ -401,7 +410,13 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
     }
     // Keys pan at a steady speed on screen.
     m_full.centre += in.pan * (720.0f * l.u / m_full.scale) * dt;
-    m_full.centre = glm::clamp(m_full.centre, boundsMin, boundsMax);
+    // Near the widest zoom the view settles on the whole map beside the key.
+    const float wide = std::clamp((std::log(m_full.scale) - std::log(minScale)) / std::log(1.6f), 0.0f, 1.0f);
+    if (wide < 1.0f && in.pan == glm::vec2(0.0f) && !m_dragging) {
+        const float k = wide <= 0.0f ? 1.0f : (1.0f - wide) * (1.0f - std::exp(-10.0f * dt));
+        m_full.centre += (fitCentre(m_full.scale) - m_full.centre) * k;
+    }
+    m_full.centre = glm::clamp(m_full.centre, glm::min(boundsMin, fitCentre(m_full.scale)), boundsMax);
 
     // Waypoints.
     if (in.rightPressed || in.waypointKey) {
