@@ -75,17 +75,21 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     float depth = max((pattern - 1.0 + coverHere) * 3.5, fill * 1.3);
     // Scraps: small heaps in the gaps between the big ones (the same pattern, five times smaller).
     depth = max(depth, (textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale / 5.0) + 0.37, 0.0).r - 1.0 + cover * 0.6) * 1.2 * heaped * (1.0 - cb));
-    float dome = clamp((depth - (1.0 - 0.75 * cb) * h * h) * 0.8, 0.0, 1.0) * smoothstep(rag, rag + 0.06, h);
-    float field = max(mix(cov * profile, dome, heaped), anvil);
+    // Uneven bases, and a soft lower layer merging crowded heaps into banks (see Clouds.cpp).
+    float lift = pl.g * 0.1 * heaped * (1.0 - cb);
+    float dome = clamp((depth - (1.0 - 0.75 * cb) * h * h) * 0.8, 0.0, 1.0) * smoothstep(rag + lift, rag + lift + 0.06, h);
+    float bank = smoothstep(0.5, 0.75, pl.b) * smoothstep(0.2, 0.5, cover) * (1.0 - smoothstep(0.06, 0.3, h)) * smoothstep(0.0, 0.04, h) * heaped * (1.0 - cb) * 0.7;
+    float field = max(mix(cov * profile, max(dome, bank), heaped), anvil);
     if (field <= 0.0) return 0.0;
     vec4 s = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y - uTime * 0.9, q.y + uCloudSky.y * 0.35) / kShapeTile, lod);
-    float billow = s.r * 0.3 + s.g * 0.3 + s.b * 0.25 + s.a * 0.15;
+    // Heaps take their outline from the big lobes; decks keep the even mix.
+    float billow = mix(s.r * 0.3 + s.g * 0.3 + s.b * 0.25 + s.a * 0.15, s.r * 0.5 + s.g * 0.35 + s.b * 0.15, heaped);
     // Cauliflower: the same billows at a third the size, more of them higher up the cloud.
     // (Skipped far away, where they'd be under a pixel anyway: that pays for most of this sample.)
     if (heaped > 0.0 && lod < 3.5) {
         vec4 s2 = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y * 1.3 - uTime * 1.6, q.y + uCloudSky.y * 0.35) / (kShapeTile / 3.2), lod + 1.6);
-        float cauli = s2.g * 0.5 + s2.b * 0.3 + s2.a * 0.2;
-        billow = mix(billow, cauli, (0.3 + 0.35 * h) * heaped * (1.0 - smoothstep(2.5, 3.5, lod)));
+        float cauli = s2.g * 0.7 + s2.b * 0.3;
+        billow = mix(billow, cauli, (0.08 + 0.27 * smoothstep(0.3, 0.8, h)) * heaped * (1.0 - smoothstep(2.5, 3.5, lod))); // mostly on the tops
     }
     // Heaps take deep bites out of their sides (stacked bulges); a wide ramp keeps the edges soft.
     float edge = (1.0 - billow) * mix(0.9, 1.4, heaped);
@@ -100,7 +104,8 @@ float cloudDetailOn(float d, vec3 p, float h, vec4 w, float lod)
     float df = dn.r * 0.625 + dn.g * 0.25 + dn.b * 0.125;
     float m = mix(df, 1.0 - df, clamp(h * 5.0, 0.0, 1.0));
     // Fair cumulus tears into wisps along its underside.
-    float tear = 0.55 + 0.5 * (1.0 - smoothstep(0.0, 0.15, h));
+    // The smallest bumps stay faint and near the edges: half strength on heaps, gone inside the body.
+    float tear = (0.3 + 0.4 * (1.0 - smoothstep(0.0, 0.15, h))) * (1.0 - smoothstep(0.35, 0.8, d));
     return clamp(remapC(d, m * mix(0.65, tear, smoothstep(0.25, 0.5, w.g)), 1.0, 0.0, 1.0), 0.0, 1.0);
 }
 float cloudScale(vec4 w) { return mix(0.55, 1.0, smoothstep(0.25, 0.5, w.g)) * (1.0 + 1.2 * w.a); }
@@ -235,6 +240,8 @@ void main()
     vec3 skyLow = uSkyHorizon * 0.55 + uGroundBounce * 0.35;
 
     float T = 1.0;
+    vec3 lastS = vec3(0.0, 0.0, 0.0); // the last lit sample (to close off a ray whose budget ran out in cloud)
+    bool lastWasCloud = false;
     vec3 L = vec3(0.0);
     float front = -1.0, back = -1.0;
     if (t1 > t0) {
@@ -257,13 +264,14 @@ void main()
             if (budget <= 0.0 || t > t1 || T < 0.01) break;
             farShare = min(t / 6000.0, 1.0);
             dtAir = clamp(max(baseDt * farShare, 10.0 + 0.012 * t), 10.0, 450.0);
-            float dt = clamp(max(baseDt * 0.35 * farShare, 3.0 + 0.004 * t), 3.0, 140.0);
+            float dt = clamp(max(baseDt * 0.35 * farShare, 3.0 + 0.006 * t), 3.0, 200.0);
             vec3 p = cam + dir * t;
             float lod = max(log2(max(t * pixelAngle, 1.0) / 14.0), 0.0);
             float h; vec4 w;
             float d = cloudShapeAt(p, lod, h, w);
             if (d <= 0.0) { // clear air: stride on
                 budget -= 0.35;
+                lastWasCloud = false;
                 t += fine > 0 ? dt : dtAir;
                 fine -= 1;
                 continue;
@@ -282,7 +290,7 @@ void main()
                 float od = 0.0, s = 0.0, len = 22.0;
                 for (int j = 0; j < 6; ++j) {
                     float at = s + len * (0.5 + 0.35 * (jitter - 0.5));
-                    od += cloudDensityAt(p + sunDir * at, lod + float(j) * 0.7, j < 2) * len;
+                    od += cloudDensityAt(p + sunDir * at, lod + 1.5 + float(j) * 0.7, false) * len; // smoothed: shade falls over whole lobes, no speckles
                     s += len;
                     len *= 2.0;
                 }
@@ -320,11 +328,16 @@ void main()
                 float stepT = exp(-sigma * dt);
                 L += T * S * (1.0 - stepT);
                 T *= stepT;
+                lastS = S;
+                lastWasCloud = true;
                 if (front < 0.0 && T < 0.97) front = t;
                 if (back < 0.0 && T < 0.35) back = t;
             }
             t += dt;
         }
+        // A long ray through a far bank can run out of samples inside cloud: rather than leave that
+        // cloud see-through, close it off with the last light found there.
+        if (lastWasCloud && budget <= 0.0 && t < t1 && T < 0.9 && T >= 0.01) { L += T * lastS; T = 0.0; }
     }
     if (front < 0.0) front = min(limit, t1 > t0 ? t1 : limit);
     if (back < 0.0) back = max(front + 1.0, t1 > t0 ? min(t1, limit) : front + 1.0);

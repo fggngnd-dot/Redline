@@ -410,19 +410,24 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     const glm::vec4 pl2 = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale / 5.0f) + 0.37f, 0.0f));
     depth = std::max(depth, (pl2.x - 1.0f + cover * 0.6f) * 1.2f * heaped * (1.0f - cb));
     // A gentle ramp, so the billows below carve the sides into bulges instead of a smooth wall.
-    const float dome = clamp01((depth - (1.0f - 0.75f * cb) * h * h) * 0.8f) * smooth(rag, rag + 0.06f, h);
-    const float field = std::max(mixf(cov * profile, dome, heaped), anvil);
+    // Bases a little uneven from heap to heap (up to ~250 m), not all on one level.
+    const float lift = pl.y * 0.1f * heaped * (1.0f - cb);
+    const float dome = clamp01((depth - (1.0f - 0.75f * cb) * h * h) * 0.8f) * smooth(rag + lift, rag + lift + 0.06f, h);
+    // A soft lower layer where heaps crowd together: a sea of cloud they rise out of, merging them into banks.
+    const float bank = smooth(0.5f, 0.75f, pl.z) * smooth(0.2f, 0.5f, cover) * (1.0f - smooth(0.06f, 0.3f, h)) * smooth(0.0f, 0.04f, h) * heaped * (1.0f - cb) * 0.7f;
+    const float field = std::max(mixf(cov * profile, std::max(dome, bank), heaped), anvil);
     if (field <= 0.0f)
         return 0.0f;
     // The billows drift slower than the cloud fields carrying them, so clouds roll and change shape as they move.
     const glm::vec3 sq = glm::vec3(q.x + sky.drift.x * 0.35f, p.y - sky.time * 0.9f, q.y + sky.drift.y * 0.35f) / kShapeTile;
     const glm::vec4 s = shapeNoise().sample(sq);
     // Billows: Perlin-Worley for the big lumps, Worley at three sizes for the cauliflower.
-    float billow = s.x * 0.3f + s.y * 0.3f + s.z * 0.25f + s.w * 0.15f;
+    // Heaps take their outline from the big lobes; decks keep the even mix.
+    float billow = mixf(s.x * 0.3f + s.y * 0.3f + s.z * 0.25f + s.w * 0.15f, s.x * 0.5f + s.y * 0.35f + s.z * 0.15f, heaped);
     // Cauliflower: the same billows at a third the size, more of them higher up the cloud.
     const glm::vec4 s2 = shapeNoise().sample(glm::vec3(q.x + sky.drift.x * 0.35f, p.y * 1.3f - sky.time * 1.6f, q.y + sky.drift.y * 0.35f) / (kShapeTile / 3.2f));
-    const float cauli = s2.y * 0.5f + s2.z * 0.3f + s2.w * 0.2f;
-    billow = mixf(billow, cauli, (0.3f + 0.35f * h) * heaped);
+    const float cauli = s2.y * 0.7f + s2.z * 0.3f;
+    billow = mixf(billow, cauli, (0.08f + 0.27f * smooth(0.3f, 0.8f, h)) * heaped); // medium bulges, mostly on the tops
     // Heaps take deep bites out of their sides (stacked bulges); a wide ramp from edge to core keeps the edges soft.
     const float edge = (1.0f - billow) * mixf(0.9f, 1.4f, heaped);
     float d = clamp01(remap(field, edge, edge + mixf(0.4f, 0.5f, heaped), 0.0f, 1.0f));
@@ -432,7 +437,8 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
         const float df = dn.x * 0.625f + dn.y * 0.25f + dn.z * 0.125f;
         const float m = mixf(df, 1.0f - df, clamp01(h * 5.0f));
         // Fair cumulus tears into wisps along its underside.
-        const float tear = 0.55f + 0.5f * (1.0f - smooth(0.0f, 0.15f, h));
+        // The smallest bumps stay faint and near the edges: half strength on heaps, gone inside the body.
+        const float tear = (0.3f + 0.4f * (1.0f - smooth(0.0f, 0.15f, h))) * (1.0f - smooth(0.35f, 0.8f, d));
         d = clamp01(remap(d, m * mixf(0.65f, tear, heaped), 1.0f, 0.0f, 1.0f));
     }
     return d * mixf(0.55f, 1.0f, heaped) * (1.0f + 1.2f * w.w);

@@ -746,6 +746,7 @@ struct Options {
     bool showroom = false;
     float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f;
     bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
+    bool intoCloud = false;       // --into-cloud: at frame 10 move the --camera into the nearest thick cloud (screenshots)
     int cloudQuality = 1;          // --cloud-quality 0-3: march steps 48/72/110/160 // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
@@ -1176,6 +1177,8 @@ Options parseOptions(int argc, char** argv)
             o.cloudCover = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--cirrus") && i + 1 < argc) {
             o.cirrus = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--into-cloud")) {
+            o.intoCloud = true;
         } else if (!std::strcmp(argv[i], "--no-clouds")) {
             o.volumetricClouds = false;
         } else if (!std::strcmp(argv[i], "--cloud-quality") && i + 1 < argc) {
@@ -5269,6 +5272,25 @@ int run(int argc, char** argv)
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
             camera.yaw = opt.cam[3];
             camera.pitch = opt.cam[4];
+        }
+        if (opt.intoCloud && flying && frame == 10) {
+            // --into-cloud: the nearest spot (to the camera) inside a cloud's outer part, for a shot from in it.
+            const glm::vec3 from = camera.position;
+            glm::vec3 best = from;
+            float bestD = 1e30f;
+            for (float y = 600.0f; y <= 5000.0f; y += 100.0f)
+                for (float dz = -6000.0f; dz <= 6000.0f; dz += 150.0f)
+                    for (float dx = -6000.0f; dx <= 6000.0f; dx += 150.0f) {
+                        const glm::vec3 p = glm::vec3(from.x + dx, y, from.z + dz);
+                        const float dist = glm::length(p - from);
+                        const float d = sim.clouds().densityAt(p);
+                        if (dist < bestD && d > 0.12f && d < 0.3f) { // in the cloud's outer part: gaps and lobes still show
+                            bestD = dist;
+                            best = p;
+                        }
+                    }
+            camera.position = best;
+            redline::log::info("Into cloud: camera at " + std::to_string(best.x) + " " + std::to_string(best.y) + " " + std::to_string(best.z));
         }
         if (frame == opt.flyAt && opt.hasOrbit && !opt.hasCamera) {
             flying = true;
