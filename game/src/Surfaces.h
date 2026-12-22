@@ -35,6 +35,8 @@ void registerSurfaces(redline::TextureLibrary& library);
 const Surfaces& surfaces();
 // What the streets and sidewalks of a year were made of (0 = today): before 1880 dirt
 // streets and plank sidewalks, as in Shy Town's real model; asphalt and concrete after.
+// Dirt streets and plank sidewalks (before 1880)?
+bool unpavedIn(int year);
 int roadSurface(int year);
 int sidewalkSurface(int year);
 

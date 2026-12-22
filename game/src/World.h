@@ -116,6 +116,7 @@ struct Lot {
     bool garageInside = false; // in the front of the house
     bool driveRight = false;   // its drive is on the right, seen from the street
     Front front = Front::None; // one of the square's own buildings
+    bool springfield = false;  // in Springfield (its own shops of the year)
     uint8_t open = 0;          // sides on the square, besides those on the block's edge (bit = as facing)
 };
 

@@ -205,6 +205,10 @@ void World::foundKaskaw()
 
 World::World(const WorldSettings& s) : m_s(s)
 {
+    // The wooden city before the fire walked on plank sidewalks built up on posts
+    // above the mud of the streets (the city was still being raised out of the swamp).
+    if (s.town == Town::ShyTown && shytown::woodenCity(s.year))
+        m_s.kerbHeight = std::max(m_s.kerbHeight, 0.32f);
     m_origin = glm::vec2(-sizeMetres() * 0.5f);
     if (s.town == Town::Springfield)
         foundSpringfield();
@@ -340,6 +344,25 @@ bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& 
         zs = cut(lo.y + sw, lo.y + w, alongX ? 2 : across, !alongX && !houses ? 0.18f : 0.04f);
         return true;
     }
+    if (!m_springfield && shytown::woodenCity(m_s.year)) {
+        // The wooden city before the fire: blocks cut into 25-30 ft fronts (wider for the
+        // mills and warehouses), two rows deep
+        // back to back, every frame building shoulder to shoulder with the next.
+        const bool alongX = rng.chance(0.5f);
+        const float w = m_s.blockSize - sw;
+        const float front = industrial ? rng.range(12.0f, 16.0f) : rng.range(8.6f, 10.2f); // mills and yards ran wider
+        const int across = std::max(industrial ? 3 : 4, int(std::round((w - sw) / front)));
+        auto cut = [&](float a, float b, int pieces) {
+            std::vector<float> v{a};
+            for (int i = 1; i < pieces; ++i)
+                v.push_back(a + (b - a) * (float(i) + rng.range(-0.2f, 0.2f)) / float(pieces));
+            v.push_back(b);
+            return v;
+        };
+        xs = cut(lo.x + sw, lo.x + w, alongX ? across : 2);
+        zs = cut(lo.y + sw, lo.y + w, alongX ? 2 : across);
+        return true;
+    }
     xs = splitRange(lo.x + sw, lo.x + m_s.blockSize - sw, minLot, maxPieces, rng);
     zs = splitRange(lo.y + sw, lo.y + m_s.blockSize - sw, minLot, maxPieces, rng);
     if (houses && in->district < 0 && coastTownAt(lo + glm::vec2(m_s.blockSize * 0.5f)) != CoastTown::None) {
@@ -451,7 +474,13 @@ void World::findPlaceSites()
     // The power substations (power/Substations.h): a fenced yard each. In
     // Shy Town they take a plot in a block (industrial ones too); out in the
     // counties they stand on the flattest open ground near the map's spot.
+    // In a past year (0 = today) the yards and forecourts below aren't built yet: their
+    // chain link, steel and canopies are today's. Their plots fall back to ordinary lots
+    // until period ones exist (a 1920s filling station, a brick substation house).
+    const bool modernYards = m_springfield || m_s.year == 0 || m_s.year >= 1960; // (Springfield keeps its own)
     for (const power::SubstationDef& def : power::substationDefs()) {
+        if (!modernYards)
+            break;
         UtilitySite u;
         u.want = fromDraft(def.map);
         u.name = def.name;
@@ -514,7 +543,7 @@ void World::findPlaceSites()
     // Gas stations (the map draft's): a forecourt plot in a block, off an
     // ordinary street. Only in Shy Town; skipped where nothing fits nearby.
     for (const map::DraftPlace& dp : map::draftPlaces()) {
-        if (std::string(dp.type) != "Gas station")
+        if (std::string(dp.type) != "Gas station" || !modernYards)
             continue;
         if (dp.map.x < 0.0f || dp.map.y < 0.0f || dp.map.x > shytown::kMapWidth || dp.map.y > shytown::kMapHeight)
             continue;
@@ -1097,8 +1126,11 @@ BlockPlan World::planBlock(int bx, int bz) const
         }
     for (Lot& lot : b.lots)
         lot.year = int16_t(m_s.year); // the year it is now (massingFor: the 1923 setbacks)
-    if (m_springfield)
+    if (m_springfield) {
         townLots(b);
+        for (Lot& lot : b.lots)
+            lot.springfield = true;
+    }
     return b;
 }
 

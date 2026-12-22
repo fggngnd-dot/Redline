@@ -10,6 +10,7 @@
 #include "nuclear/Plant.h"
 #include "PowerLines.h"
 #include "IndustrialYards.h"
+#include "PeriodStreets.h"
 #include "power/Yard.h"
 #include "Foliage.h"
 #include "trees/Rocks.h"
@@ -272,13 +273,13 @@ Room shopRoom(const Lot& lot, float baseY)
     }
 }
 
-// The name over a shop: one of its year's own in Springfield's past, else one of the game's brands.
-const SignRef& shopSign(SignKind kind, uint64_t seed, int year, float z)
+// The name over a shop: one of its year's own in Springfield's past, else one of the game's brands of its year.
+const SignRef& shopSign(SignKind kind, uint64_t seed, int year, float z, bool inSpringfield)
 {
-    if (springfield::shopYear(year))
+    if (inSpringfield && springfield::shopYear(year))
         if (const SignRef* s = signNamed(springfield::shopFor(kind, seed, year, z).brand.name))
             return *s;
-    return signFor(kind, seed);
+    return signFor(kind, seed, year); // Shy Town's: each year letters its own (Signs.cpp)
 }
 
 SignKind signKind(ShopKind k) { return k == ShopKind::Diner ? SignKind::Food : k == ShopKind::Clothing ? SignKind::Clothing : SignKind::Store; }
@@ -399,7 +400,7 @@ void shopShell(MeshBuilder& mb, const Lot& lot, float baseY, int wallTexture, co
         const SignKind kind = signKind(lot.shop);
         const glm::vec2 c = room.at(room.width * 0.5f, -kWall - 0.26f);
         const glm::vec2 out = -room.vDir;
-        wallSign(mb, {c.x, y0 + 3.5f, c.y}, {out.x, 0.0f, out.y}, 0.58f, shopSign(kind, lot.seed, lot.year, c.y), kDoorW + 3.0f);
+        wallSign(mb, {c.x, y0 + 3.5f, c.y}, {out.x, 0.0f, out.y}, 0.58f, shopSign(kind, lot.seed, lot.year, c.y, lot.springfield), kDoorW + 3.0f);
     }
 }
 
@@ -516,7 +517,8 @@ struct FacadeLook {
     bool cornice = true;
     bool fireEscape = false;
     int storefront = 0;     // 0 none, 1 glass, 2 roll-down shutters
-    int year = 0;           // the lot's: past years have shops of their own (springfield/ShopSigns.h)
+    int year = 0;           // the lot's: past years have shops of their own (springfield/ShopSigns.h), period shopfronts
+    bool springfield = false; // Springfield's lot: its own shops of the year
     buildings::Room room = buildings::Room::Flat; // what's behind the windows
     bool blind = false;                 // no windows over the ground floor
     const char* sign = nullptr;         // over the shop windows (nullptr: any brand)
@@ -565,6 +567,7 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
         f.style = Random(hashOf(lot.seed, 1872)).chance(0.6f) ? Style::RedBrick : Style::Limestone;
     f.room = info.room;
     f.year = lot.year;
+    f.springfield = lot.springfield;
     switch (f.style) {
     case Style::RedBrick: f.wall = s.brickRed; break;
     case Style::DarkBrick: f.wall = s.brickDark; break;
@@ -640,7 +643,7 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
         break;
     }
     // Before the malls, downtown Springfield and Commercial Street were shops at the pavement nearly all the way.
-    if (lot.year > 0 && lot.year < 1970 && (density >= 0.45f || springfield::onCommercialStreet(lot.z0))) {
+    if (lot.year > 0 && lot.year < 1970 && (density >= 0.45f || (lot.springfield && springfield::onCommercialStreet(lot.z0)))) {
         const bool stock = info.use == Use::Warehouse || info.use == Use::Loft;
         if (Random(hashOf(lot.seed, 1955)).chance(stock ? 0.75f : 0.92f))
             f.storefront = 1;
@@ -817,6 +820,118 @@ void windowBand(MeshBuilder& mb, const Side& s, float v0, float v1, const Facade
     mb.texture = -1;
 }
 
+// The street front of a shop in a past year (f.year, 1885-1959): a striped canvas
+// awning on iron arms over the windows (1920s shops shaded their window
+// displays from the sun), and on some a double-sided board hung out from the
+// wall on an iron bracket so it reads from down the sidewalk. Own dice.
+void periodShopfront(MeshBuilder& mb, const Side& s, float u0, float u1, float v0, const FacadeLook& f, uint64_t seed)
+{
+    Random rng(hashOf(seed, 1926));
+    mb.texture = -1;
+    const glm::vec3 up(0, 1, 0);
+    const glm::vec3 iron{0.05f, 0.06f, 0.055f};
+    if (rng.chance(0.9f)) {
+        // Canvas: two colours in stripes, or one plain colour, faded by the sun.
+        static const glm::vec3 kCanvas[][2] = {
+            {{0.12f, 0.30f, 0.16f}, {0.78f, 0.75f, 0.66f}}, // green and cream
+            {{0.48f, 0.10f, 0.08f}, {0.80f, 0.76f, 0.66f}}, // red and cream
+            {{0.36f, 0.24f, 0.13f}, {0.74f, 0.64f, 0.44f}}, // brown and tan
+            {{0.10f, 0.16f, 0.32f}, {0.78f, 0.76f, 0.70f}}, // navy and white
+            {{0.20f, 0.26f, 0.18f}, {0.20f, 0.26f, 0.18f}}, // plain dark green
+        };
+        const auto& pair = kCanvas[size_t(rng.range(0, 4))];
+        const float fade = rng.range(0.85f, 1.05f);
+        const float hi = v0 + 3.0f, lo = v0 + 2.45f, reach = rng.range(1.3f, 1.7f), stripe = 0.32f;
+        int k = 0;
+        for (float a = u0; a < u1 - 1e-3f; a += stripe, ++k) {
+            const float b = std::min(a + stripe, u1);
+            const glm::vec3 c = pair[k % 2] * fade;
+            quadFacing(mb, s.at(a, hi, 0.1f), s.at(b, hi, 0.1f), s.at(b, lo, reach), s.at(a, lo, reach), s.n + up, c, Material::Plain);
+            const glm::vec3 under(0.0f, -0.012f, 0.0f); // the canvas's underside, a hair below (no z-fighting)
+            quadFacing(mb, s.at(a, hi, 0.1f) + under, s.at(b, hi, 0.1f) + under, s.at(b, lo, reach) + under, s.at(a, lo, reach) + under,
+                       -s.n - up, c * 0.55f, Material::Plain);
+            // The scalloped valance hanging from the front edge.
+            const float drop = 0.24f + 0.04f * std::sin(float(k) * 3.14159f);
+            quadFacing(mb, s.at(a, lo, reach), s.at(b, lo, reach), s.at(b, lo - drop, reach), s.at(a, lo - drop, reach), s.n, c, Material::Plain);
+            quadFacing(mb, s.at(a, lo, reach - 0.01f), s.at(b, lo, reach - 0.01f), s.at(b, lo - drop, reach - 0.01f), s.at(a, lo - drop, reach - 0.01f),
+                       -s.n, c * 0.55f, Material::Plain);
+        }
+        // Its iron arms at both ends, and the roller bar against the wall.
+        for (const float a : {u0 + 0.05f, u1 - 0.05f}) {
+            const glm::vec3 p = s.at(a, lo, reach), q = s.at(a, hi, 0.1f);
+            mb.box(glm::min(p, q) - glm::vec3(0.015f), glm::max(p, q) + glm::vec3(0.015f), iron, Material::Metal);
+        }
+        s.box(mb, u0, u1, hi - 0.06f, hi + 0.06f, 0.02f, 0.14f, iron, Material::Metal);
+    }
+    if (rng.chance(0.45f)) {
+        // A hanging sign on a bracket near one end, lettered on both faces.
+        const float a = rng.chance(0.5f) ? u0 + 0.5f : u1 - 0.5f;
+        const float y = v0 + 4.25f;
+        s.box(mb, a - 0.025f, a + 0.025f, y + 0.36f, y + 0.42f, 0.0f, 1.75f, iron, Material::Metal); // the arm
+        s.box(mb, a - 0.02f, a + 0.02f, y - 0.4f, y + 0.4f, 0.0f, 0.1f, iron, Material::Metal);      // its wall plate
+        s.box(mb, a - 0.04f, a + 0.04f, y - 0.3f, y + 0.3f, 0.25f, 1.65f, glm::vec3(0.05f), Material::Plain); // the board
+        const SignKind kind = f.room == buildings::Room::Shop ? SignKind::Store : SignKind::Street;
+        const SignRef& sign = signFor(kind, hashOf(seed, 23), f.year);
+        wallSign(mb, s.at(a + 0.045f, y, 0.95f), s.t, 0.5f, sign, 1.36f);
+        wallSign(mb, s.at(a - 0.045f, y, 0.95f), -s.t, 0.5f, sign, 1.36f);
+    }
+}
+
+// One dressed display window (a past year): a shallow box lined in painted
+// board or drapery, stepped risers covered in cloth, and the goods set out on
+// them (boxes, tins, bottles, bolts of cloth, hats on stands). Lit by the
+// day and the street (a lit-room material blows out at night). Own dice.
+void windowDisplay(MeshBuilder& mb, const Side& s, float a, float b, float y0, float y1, uint64_t seed)
+{
+    Random r(seed);
+    mb.texture = -1;
+    const float back = -0.95f;
+    static const glm::vec3 kLining[] = {{0.24f, 0.06f, 0.05f}, {0.10f, 0.13f, 0.08f}, {0.20f, 0.14f, 0.09f}, {0.12f, 0.09f, 0.13f}, {0.06f, 0.06f, 0.07f}}; // velvet, baize, walnut, plum, black
+    static const glm::vec3 kCloth[] = {{0.85f, 0.82f, 0.74f}, {0.30f, 0.08f, 0.08f}, {0.12f, 0.18f, 0.30f}, {0.70f, 0.62f, 0.42f}};
+    const glm::vec3 lining = kLining[size_t(r.range(0, 4))], cloth = kCloth[size_t(r.range(0, 3))];
+    // The box: back, sides, ceiling, floor.
+    s.rect(mb, a, b, y0, y1, back, lining, Material::Plain);
+    quadFacing(mb, s.at(a, y0, -0.12f), s.at(a, y1, -0.12f), s.at(a, y1, back), s.at(a, y0, back), s.t, lining * 0.8f, Material::Plain);
+    quadFacing(mb, s.at(b, y0, -0.12f), s.at(b, y1, -0.12f), s.at(b, y1, back), s.at(b, y0, back), -s.t, lining * 0.8f, Material::Plain);
+    quadFacing(mb, s.at(a, y1, -0.12f), s.at(b, y1, -0.12f), s.at(b, y1, back), s.at(a, y1, back), glm::vec3(0, -1, 0), glm::vec3(0.75f, 0.72f, 0.66f), Material::Plain);
+    quadFacing(mb, s.at(a, y0, -0.12f), s.at(b, y0, -0.12f), s.at(b, y0, back), s.at(a, y0, back), glm::vec3(0, 1, 0), cloth * 0.9f, Material::Plain);
+    // Two cloth-covered risers at the back.
+    s.box(mb, a + 0.05f, b - 0.05f, y0, y0 + 0.18f, back, back + 0.5f, cloth, Material::Plain);
+    s.box(mb, a + 0.05f, b - 0.05f, y0 + 0.18f, y0 + 0.36f, back, back + 0.25f, cloth * 0.92f, Material::Plain);
+    // The goods: a row on each step and a few up front.
+    const int kind = r.range(0, 3); // 0 boxes and tins, 1 bottles, 2 cloth and hats, 3 mixed
+    auto goods = [&](float u, float y, float d) {
+        const int k = kind == 3 ? r.range(0, 2) : kind;
+        const glm::vec3 c = glm::vec3(r.range(0.12f, 0.6f), r.range(0.1f, 0.45f), r.range(0.08f, 0.38f)); // period inks and dyes
+        if (k == 0) { // a box or a tin with a paper label
+            const float w = r.range(0.09f, 0.18f), h = r.range(0.12f, 0.3f);
+            s.box(mb, u - w, u + w, y, y + h, d - w, d + w, c, Material::Plain);
+            s.box(mb, u - w - 0.002f, u + w + 0.002f, y + h * 0.3f, y + h * 0.7f, d - w - 0.002f, d + w + 0.002f, glm::vec3(0.86f, 0.82f, 0.7f), Material::Plain);
+        } else if (k == 1) { // a bottle
+            const glm::vec3 p = s.at(u, y, d);
+            const float h = r.range(0.2f, 0.32f);
+            mb.cylinder(p, 0.035f, h * 0.7f, c * 0.6f, Material::Plain, 8);
+            mb.cylinder(p + glm::vec3(0, h * 0.7f, 0), 0.014f, h * 0.3f, c * 0.6f, Material::Plain, 6);
+        } else { // a bolt of cloth lying down, or a hat on a stand
+            const glm::vec3 p = s.at(u, y, d);
+            if (r.chance(0.5f)) {
+                s.box(mb, u - 0.16f, u + 0.16f, y, y + 0.08f, d - 0.12f, d + 0.12f, c, Material::Plain);
+            } else {
+                mb.cylinder(p, 0.01f, 0.28f, glm::vec3(0.1f), Material::Plain, 5);
+                mb.ellipsoid(p + glm::vec3(0, 0.3f, 0), {0.15f, 0.025f, 0.15f}, c * 0.5f, Material::Plain, 12, 4); // brim
+                mb.ellipsoid(p + glm::vec3(0, 0.35f, 0), {0.09f, 0.06f, 0.09f}, c * 0.5f, Material::Plain, 10, 6); // crown
+            }
+        }
+    };
+    for (float u = a + 0.2f; u < b - 0.15f; u += r.range(0.22f, 0.34f))
+        goods(u, y0 + 0.36f, back + 0.13f);
+    for (float u = a + 0.25f; u < b - 0.2f; u += r.range(0.28f, 0.42f))
+        goods(u, y0 + 0.18f, back + 0.38f);
+    for (float u = a + 0.35f; u < b - 0.3f; u += r.range(0.45f, 0.7f))
+        goods(u, y0, back + 0.7f);
+    // A card in the corner: the price or the maker.
+    s.box(mb, a + 0.08f, a + 0.3f, y0, y0 + 0.16f, -0.3f, -0.28f, glm::vec3(0.9f, 0.88f, 0.8f), Material::Plain);
+}
 // A shop window front for a ground floor: stone base, big panes with
 // mullions, a sign band, a recessed door. Or a closed roll-down shutter.
 void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, uint64_t seed)
@@ -838,7 +953,11 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
     s.box(mb, u0, u1, v0 + 3.0f, v0 + 3.55f, -0.02f, 0.08f, band, Material::Plain);
     mb.texture = -1;
     const SignRef* own = f.sign ? signNamed(f.sign) : nullptr;
-    wallSign(mb, s.at((u0 + u1) * 0.5f, v0 + 3.275f, 0.085f), s.n, 0.46f, own ? *own : shopSign(SignKind::Street, hashOf(seed, 7), f.year, s.origin.z), u1 - u0 - 0.4f);
+    wallSign(mb, s.at((u0 + u1) * 0.5f, v0 + 3.275f, 0.085f), s.n, 0.46f, own ? *own : shopSign(SignKind::Street, hashOf(seed, 7), f.year, s.origin.z, f.springfield), u1 - u0 - 0.4f);
+    // A past year's shops (before the 1960s' plain fronts): canvas awnings, hanging signs, dressed windows.
+    const bool period = f.year != 0 && f.year < 1960;
+    if (period)
+        periodShopfront(mb, s, u0, u1, v0, f, seed);
     if (f.storefront == 2) { // closed for the day: roll-down shutter
         mb.texture = sf.shutter;
         s.rect(mb, u0, u1, v0, v0 + 3.0f, -0.1f, glm::vec3(rng.range(0.6f, 1.0f)), Material::Plain);
@@ -879,6 +998,21 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
         }
         const glm::vec3 room{buildings::roomCode(f.room == buildings::Room::Flat ? buildings::Room::Shop : f.room, rng.unit()), (b - a) / 4.0f, 2.45f / 4.0f};
         const size_t first = mb.vertexCount();
+        if (period) {
+            // A dressed display window, closed at the back (shops then built them as shallow
+            // lit boxes behind the plate glass), the shop seen over it through the transom.
+            windowDisplay(mb, s, a + 0.03f, b - 0.03f, v0 + 0.55f, v0 + 2.25f, hashOf(seed, 31, p));
+            s.rect(mb, a, b, v0 + 2.25f, v0 + 3.0f, -0.12f, glm::vec3(room.x, room.y, 0.75f / 4.0f), Material::Window);
+            auto& tv = mb.data().vertices;
+            const glm::vec2 tuv[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+            for (size_t k = 0; k < 4; ++k)
+                tv[tv.size() - 4 + k].uv = tuv[k];
+            mb.texture = -1;
+            s.box(mb, a - 0.03f, a + 0.03f, v0 + 0.55f, v0 + 3.0f, -0.14f, -0.06f, mullion, Material::Plain);
+            s.box(mb, b - 0.03f, b + 0.03f, v0 + 0.55f, v0 + 3.0f, -0.14f, -0.06f, mullion, Material::Plain);
+            s.box(mb, a, b, v0 + 2.22f, v0 + 2.28f, -0.14f, -0.06f, mullion, Material::Plain); // transom bar
+            continue;
+        }
         s.rect(mb, a, b, v0 + 0.55f, v0 + 3.0f, -0.12f, room, Material::Window);
         auto& verts = mb.data().vertices;
         const glm::vec2 uvs[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
@@ -976,13 +1110,16 @@ void fireEscape(MeshBuilder& mb, const Side& s, float u0, float groundTop, int f
     mb.texture = -1;
 }
 
-void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng, bool roofDoor = false)
+// coalCity: a year before rooftop air conditioning and smoke control (black tar
+// roof, brick chimneys instead of plant boxes).
+void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng, bool roofDoor = false, bool coalCity = false)
 {
     const glm::vec2 rmin = m.roofMin, rmax = m.roofMax;
     const float roofY = m.roofY;
     const Surfaces& s = surfaces();
     mb.texture = s.roofGravel;
-    mb.quadXZ(rmin.x + 0.2f, rmin.y + 0.2f, rmax.x - 0.2f, rmax.y - 0.2f, roofY + 0.06f, glm::vec3(1.0f), Material::Plain);
+    mb.quadXZ(rmin.x + 0.2f, rmin.y + 0.2f, rmax.x - 0.2f, rmax.y - 0.2f, roofY + 0.06f,
+              coalCity ? glm::vec3(0.32f, 0.31f, 0.3f) : glm::vec3(1.0f), Material::Plain);
     const glm::vec2 rs = rmax - rmin;
     mb.texture = s.metal;
     if (rs.x > 6.0f && rs.y > 6.0f) {
@@ -990,6 +1127,19 @@ void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng
         for (int i = 0; i < units; ++i) {
             const float ux = rng.range(rmin.x + 1.0f, rmax.x - 3.0f), uz = rng.range(rmin.y + 1.0f, rmax.y - 3.0f);
             const float w = rng.range(1.0f, 2.2f), d = rng.range(1.0f, 2.2f), h = rng.range(0.8f, 1.6f);
+            if (coalCity) { // a brick chimney with a sooted cap and flue pots
+                mb.texture = f.wall;
+                const float cw = std::max(w * 0.5f, 0.8f), cd = std::max(d * 0.45f, 0.6f), ch = h + 1.4f;
+                mb.box({ux, roofY, uz}, {ux + cw, roofY + ch, uz + cd}, f.tint * 0.85f, Material::Plain);
+                mb.texture = -1;
+                mb.box({ux - 0.08f, roofY + ch, uz - 0.08f}, {ux + cw + 0.08f, roofY + ch + 0.18f, uz + cd + 0.08f},
+                       glm::vec3(0.07f), Material::Plain);
+                for (int k = 0; k < 2; ++k)
+                    mb.cylinder({ux + cw * (0.3f + 0.4f * float(k)), roofY + ch + 0.18f, uz + cd * 0.5f}, 0.12f, 0.35f,
+                                glm::vec3(0.42f, 0.24f, 0.16f), Material::Plain, 8);
+                mb.texture = s.metal;
+                continue;
+            }
             mb.box({ux, roofY, uz}, {ux + w, roofY + h, uz + d}, glm::vec3(0.75f), Material::Plain);
         }
         if (rng.chance(0.5f) || roofDoor) { // stair / lift housing
@@ -1337,8 +1487,11 @@ void glassTower(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const M
 // The far version of a roof: a few cheap shapes that make the skyline's
 // roofs read as real ones (plant, stair housings, water tanks, masts) and a
 // cornice round the top of each tier, so the silhouettes aren't bare boxes.
-void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint, bool glass, uint64_t seed)
+void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint, bool glass, uint64_t seed, int year = 0)
 {
+    // Before rooftop air conditioning (1950s on), a roof carried chimneys, stair and
+    // elevator houses and, on most mid-rises, a wooden water tank (year 0 = today).
+    const bool coalCity = year != 0 && year < 1955;
     Random rng(hashOf(seed, 211));
     const Surfaces& s = surfaces();
     const glm::vec3 trim = glass ? glm::vec3(0.32f, 0.33f, 0.35f) : tint * 0.82f + glm::vec3(0.08f);
@@ -1356,6 +1509,14 @@ void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint
         for (int i = 0; i < units; ++i) {
             const float ux = rng.range(rmin.x + 1.5f, rmax.x - 4.0f), uz = rng.range(rmin.y + 1.5f, rmax.y - 4.0f);
             const float w = rng.range(1.5f, 3.5f), d = rng.range(1.5f, 3.5f), h = rng.range(1.0f, 2.4f);
+            if (coalCity) { // a brick chimney stack, sooted at the top
+                mb.texture = -1;
+                const float cw = w * 0.35f, cd = d * 0.35f, ch = h * 1.8f + 1.0f;
+                mb.box({ux, y, uz}, {ux + cw, y + ch, uz + cd}, tint * 0.75f, Material::Concrete);
+                mb.box({ux - 0.1f, y + ch, uz - 0.1f}, {ux + cw + 0.1f, y + ch + 0.25f, uz + cd + 0.1f}, glm::vec3(0.06f), Material::Plain);
+                mb.texture = s.metal;
+                continue;
+            }
             mb.box({ux, y, uz}, {ux + w, y + h, uz + d}, glm::vec3(0.62f, 0.63f, 0.64f), Material::Plain);
         }
         if (rng.chance(0.6f)) {
@@ -1364,7 +1525,7 @@ void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint
             mb.box({ux, y, uz}, {ux + 5.0f, y + 3.4f, uz + 4.0f}, tint * 0.9f, Material::Concrete);
             mb.texture = s.metal;
         }
-        if (m.floors >= 5 && m.floors <= 18 && rng.chance(0.4f)) {
+        if (m.floors >= 5 && m.floors <= (coalCity ? 30 : 18) && rng.chance(coalCity ? 0.7f : 0.4f)) {
             const glm::vec3 c{rng.range(rmin.x + 3.0f, rmax.x - 3.0f), y, rng.range(rmin.y + 3.0f, rmax.y - 3.0f)};
             mb.box(c + glm::vec3(-1.4f, 0.0f, -1.4f), c + glm::vec3(1.4f, 3.0f, 1.4f), glm::vec3(0.25f), Material::Plain);
             mb.texture = s.wood;
@@ -1375,7 +1536,7 @@ void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint
             mb.texture = s.metal;
         }
     }
-    if (m.floors >= 22 && rng.chance(0.55f)) {
+    if (m.floors >= 22 && !coalCity && rng.chance(0.55f)) { // radio and TV masts
         const glm::vec2 c = (rmin + rmax) * 0.5f;
         const float h = rng.range(10.0f, 30.0f);
         mb.box({c.x - 0.35f, y, c.y - 0.35f}, {c.x + 0.35f, y + h, c.y + 0.35f}, glm::vec3(0.55f), Material::Metal);
@@ -1446,6 +1607,13 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
     const Massing m = massingFor(lot, baseY, density);
     const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
     FacadeLook f = lookFor(lot, info, density);
+    // The coal city (lot.year, 0 = today): until smoke control in the 1950s, soot from
+    // every stove, furnace and locomotive darkened the brick and stone downtown, and
+    // flat roofs were black tar and gravel, not today's white membrane.
+    const bool coalCity = lot.year != 0 && lot.year < 1955;
+    if (coalCity)
+        f.tint *= block.density > 0.6f ? 0.72f : 0.84f;
+    const glm::vec3 roofTint = coalCity ? glm::vec3(0.32f, 0.31f, 0.3f) : glm::vec3(1.0f);
     const bool highRise = m.floors >= 10 && lot.front == Front::None;
     if (highRise) {
         // High-rises: bigger windows between strong vertical piers, which
@@ -1481,9 +1649,12 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             mb.box({t.min.x, t.y0, t.min.y}, {t.max.x, t.y1, t.max.y}, f.tint, Material::Facade);
         mb.texture = surfaces().roofGravel;
         mb.quadXZ(m.roofMin.x + 0.3f, m.roofMin.y + 0.3f, m.roofMax.x - 0.3f, m.roofMax.y - 0.3f, m.roofY + 0.06f,
-                  glm::vec3(1.0f), Material::Plain);
+                  roofTint, Material::Plain);
+        if (coalCity) // tar on every tier's top, the setback ledges too (over the cornice boxes, whose tops read as pale stone)
+            for (const Massing::Tier& t : m.tiers)
+                mb.quadXZ(t.min.x + 0.35f, t.min.y + 0.35f, t.max.x - 0.35f, t.max.y - 0.35f, t.y1 + 0.17f, roofTint, Material::Plain);
         mb.texture = -1;
-        farRoofAndCornices(mb, m, f.tint, false, lot.seed);
+        farRoofAndCornices(mb, m, f.tint, false, lot.seed, lot.year);
         if (lot.front != Front::None)
             springfield::drawFront(mb, lot, baseY, m.roofY, true, false);
         return;
@@ -1581,10 +1752,10 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
         // Roof of a lower tier (where the next tier steps back).
         if (!top) {
             mb.texture = surfaces().roofGravel;
-            mb.quadXZ(t.min.x, t.min.y, t.max.x, t.max.y, t.y1 + 0.03f, glm::vec3(1.0f), Material::Plain);
+            mb.quadXZ(t.min.x, t.min.y, t.max.x, t.max.y, t.y1 + 0.03f, roofTint, Material::Plain);
         }
     }
-    rooftop(mb, m, f, rng, roofAccess);
+    rooftop(mb, m, f, rng, roofAccess, coalCity);
     if (lot.front != Front::None)
         springfield::drawFront(mb, lot, baseY, m.roofY, false, g_buildingCollision);
     if (lot.shop != ShopKind::None) {
@@ -1617,11 +1788,22 @@ void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bo
                              globes ? glm::vec3(0.2f, 0.28f, 0.2f) : glm::vec3(0.12f, 0.2f, 0.12f), {1.0f, 0.86f, 0.62f}, Material::Emissive,
                              globes ? 14 : 8, globes ? 9 : 5);
             const glm::vec3 treeBase = e.start + e.dir * (t + 11.0f) - e.out * 1.6f;
-            if (t + 11.0f < e.length - 8.0f && rng.chance(0.75f)) {
+            if (t + 11.0f < e.length - 8.0f && rng.chance(gas && b.density > 0.45f ? 0.2f : 0.75f)) { // few trees on the gaslight business streets
                 mb.quadXZ(treeBase.x - 0.7f, treeBase.z - 0.7f, treeBase.x + 0.7f, treeBase.z + 0.7f, k + 0.03f, kSoil,
                           Material::Foliage);
                 tree(mb, treeBase, rng, false);
             }
+        }
+        if (!gas)
+            continue;
+        // The horse city: hitching posts along the kerb, and a wagon left by some of them.
+        for (float t = 4.0f; t < e.length - 4.0f; t += rng.range(4.5f, 8.0f)) {
+            if (!rng.chance(0.45f))
+                continue;
+            const glm::vec3 kerb = e.start + e.dir * t - e.out * 0.25f; // (out points to the street)
+            hitchingPost(mb, kerb);
+            if (rng.chance(0.3f))
+                parkedWagon(mb, glm::vec3(kerb.x, 0.0f, kerb.z) + e.out * 1.85f, e.dir * (rng.chance(0.5f) ? 1.0f : -1.0f), rng.next());
         }
     }
 }
@@ -1631,8 +1813,10 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     const float k = s.kerbHeight;
     const Surfaces& sf = surfaces();
     // Kerb stones round the edge, paving slabs on top.
-    mb.texture = sf.concrete;
-    mb.box({b.x0, 0.0f, b.z0}, {b.x1, k - 0.01f, b.z1}, glm::vec3(0.9f), Material::Concrete);
+    const bool planked = unpavedIn(s.year); // a timber kerb board under a plank walk
+    mb.texture = planked ? sf.planks : sf.concrete;
+    mb.box({b.x0, 0.0f, b.z0}, {b.x1, k - 0.01f, b.z1}, planked ? glm::vec3(0.55f, 0.5f, 0.45f) : glm::vec3(0.9f),
+           planked ? Material::Plain : Material::Concrete);
     mb.texture = sidewalkSurface(s.year);
     mb.quadXZ(b.x0, b.z0, b.x1, b.z1, k, kSidewalk, Material::Concrete);
     mb.texture = sf.grass;

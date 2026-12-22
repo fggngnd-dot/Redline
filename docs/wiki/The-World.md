@@ -81,9 +81,13 @@ with sources in `game/src/ShyTown.cpp`:
 | Heights | about 4-7 storeys before 1885; 10-15 from the 1893 limit; from 1923 a 22-storey cornice line with the odd occupied tower of 30-40; 45 from 1930; no limit from 1969 |
 | Setbacks | from the 1923 zoning to 1956, every building of 14 storeys or more steps back above its cornice |
 | Glass | no glass curtain walls before 1957 |
-| Wood | before 1872 most buildings are clapboard (wood frame, three storeys at most), the sidewalks are planks and the streets dirt |
+| Wood | before 1872 most buildings are clapboard (wood frame, three storeys at most) on 25-30 ft lots, shoulder to shoulder; the streets are dirt and the plank sidewalks stand higher on timber kerbs, with hitching posts and wagons left at the kerb |
 | Street lamps | gas lanterns before 1885, then incandescent globes, mercury from 1960, sodium from 1980 |
-| The street | paint, signals, meters, payphones, mailboxes and the rest by year, the same rules as Springfield's past (`springfield/StreetDressing.cpp`) |
+| The street | signals, meters, payphones, mailboxes and the rest by year, the same rules as Springfield's past (`springfield/StreetDressing.cpp`); no painted lines before 1935 (`GroundMeshes.cpp`); no parked cars before 1900; tall cast-iron post hydrants before 1900; no litter baskets, benches or letter boxes before 1885; no tar-sealed cracks, spray tags or gum before their years (`Decals.cpp`) |
+| Streetcars | rails down about one street in three from 1859 (horse cars; one in six, 1871) to 1958, with trolley wire on span wires from 1893 (`PeriodStreets.cpp`) |
+| Shops | canvas awnings, hanging signs on brackets and dressed display windows before 1960; each era letters its own independent shops, no chains (`Signs.cpp`) |
+| Soot | before 1955 the coal city's brick and stone are darker, flat roofs are black tar, and roofs carry chimneys and water tanks instead of air conditioning |
+| Yards | no chain-link industrial yards before 1950, and no substation yards or gas forecourts before 1960 (Shy Town; Springfield keeps its own) |
 | The L | from 1892 |
 | Roads | the lakefront drive from 1880, state highways from 1918, expressways from 1951, tollways from 1958 |
 

@@ -191,11 +191,45 @@ redline::MeshData gasLantern(bool detail)
     return std::move(mb.data());
 }
 
+// A fire plug of the 1860s-80s (our own design after the period's cast-iron
+// post hydrants): a tall fluted column, a domed bonnet with the operating nut,
+// one hose outlet with its chained cap, painted iron black. Front +Z.
+redline::MeshData postHydrant(bool detail)
+{
+    redline::MeshBuilder mb;
+    using redline::LoftRing;
+    using redline::Material;
+    const glm::vec3 iron{0.045f, 0.05f, 0.048f}, rim = iron * 1.7f, brass{0.42f, 0.32f, 0.12f};
+    const int seg = detail ? 16 : 8;
+    std::vector<LoftRing> body = {
+        {{0, 0.00f, 0}, 0.17f, 0.17f, iron}, {{0, 0.07f, 0}, 0.17f, 0.17f, iron},   // the foot flange
+        {{0, 0.10f, 0}, 0.12f, 0.12f, rim},  {{0, 0.16f, 0}, 0.10f, 0.10f, iron},   // and its moulding
+        {{0, 0.86f, 0}, 0.095f, 0.095f, iron}, {{0, 0.90f, 0}, 0.125f, 0.125f, rim}, // barrel and collar
+        {{0, 0.96f, 0}, 0.12f, 0.12f, iron}, {{0, 1.06f, 0}, 0.09f, 0.09f, iron},   // the bonnet's dome
+        {{0, 1.10f, 0}, 0.04f, 0.04f, iron},
+    };
+    mb.loft(body, {1, 0, 0}, {0, 0, -1}, seg, Material::Metal, true, false);
+    mb.box({-0.025f, 1.10f, -0.025f}, {0.025f, 1.15f, 0.025f}, rim, Material::Metal); // operating nut
+    // The hose outlet facing the street, its cap on a short chain.
+    std::vector<LoftRing> outlet = {
+        {{0, 0.62f, 0.08f}, 0.055f, 0.055f, iron}, {{0, 0.62f, 0.17f}, 0.05f, 0.05f, iron},
+        {{0, 0.62f, 0.18f}, 0.062f, 0.062f, brass}, {{0, 0.62f, 0.22f}, 0.062f, 0.062f, brass},
+    };
+    mb.loft(outlet, {1, 0, 0}, {0, 1, 0}, seg, Material::Metal, false, true);
+    if (detail)
+        mb.box({0.055f, 0.56f, 0.12f}, {0.065f, 0.62f, 0.2f}, iron, Material::Metal); // the chain
+    return std::move(mb.data());
+}
+
 bool streetPropMeshFor(const World& world, StreetPropKind kind, bool detail, redline::MeshData& out)
 {
     const int year = world.settings().year;
     if (kind == StreetPropKind::Lamp && year != 0 && year < kElectricStreetLights) {
         out = gasLantern(detail);
+        return true;
+    }
+    if (kind == StreetPropKind::Hydrant && year != 0 && year < kModernHydrants) {
+        out = postHydrant(detail);
         return true;
     }
     return year != 0 && springfield::periodStreetProp(kind, year, detail, out);
@@ -418,7 +452,13 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
             if (!world.springfield() && out[i].kind == StreetPropKind::StopSign && springfield::streetPropInYear(StreetPropKind::StopSignYellow, s.year))
                 out[i].kind = StreetPropKind::StopSignYellow; // the yellow sign of 1924-1954
         out.erase(std::remove_if(out.begin() + ptrdiff_t(firstOnSidewalk), out.end(),
-                                 [&](const StreetProp& p) { return !springfield::streetPropInYear(p.kind, s.year); }),
+                                 [&](const StreetProp& p) {
+                                     // The gaslight city had no litter baskets, kerbside benches or street letter boxes yet.
+                                     const bool gaslight = s.year < kElectricStreetLights &&
+                                                           (p.kind == StreetPropKind::TrashCan || p.kind == StreetPropKind::Bench ||
+                                                            p.kind == StreetPropKind::Mailbox);
+                                     return gaslight || !springfield::streetPropInYear(p.kind, s.year);
+                                 }),
                   out.end());
     }
 }

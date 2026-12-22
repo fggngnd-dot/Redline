@@ -462,6 +462,12 @@ void decalsForBlock(const World& world, int bx, int bz, redline::MeshData& out)
     const float roadY = 0.015f;
     Random rng(hashOf(s.seed, 91, legacyBlock(bx), legacyBlock(bz)));
     const float wear = 0.5f + b.density * 0.8f; // busier blocks, more marks
+    // The past (0 = today): dirt streets and plank sidewalks before 1880 take no
+    // asphalt marks; tar-sealed cracks (1960s road crews), spray tags (1960s+)
+    // and gum blots (mass-sold chewing gum, about 1900 on) wait for their years.
+    const bool past = s.year != 0;
+    const bool dirt = past && s.year < 1880;
+    const bool tarSeal = !past || s.year >= 1960, tags = !past || s.year >= 1965, gumBlots = !past || s.year >= 1900;
 
     // The streets on the block's low sides: along X (z in [cz, cz + rw]) and along Z.
     for (int dirIdx = 0; dirIdx < 2; ++dirIdx) {
@@ -474,6 +480,14 @@ void decalsForBlock(const World& world, int bx, int bz, redline::MeshData& out)
                           : glm::vec3(cx + rw * 0.5f + acrossFromCentre, roadY, cz + rw + along);
         };
         const float len = pitch - rw;
+        if (dirt) { // a dirt street: only rain standing in the ruts
+            if (rng.chance(0.45f)) {
+                const float sz = rng.range(1.5f, 3.2f);
+                groundDecal(out, layer, at(rng.range(3.0f, len - 3.0f), (rng.chance(0.5f) ? -1.0f : 1.0f) * rng.range(1.0f, 6.0f)),
+                            {sz, sz * 1.4f}, rng.range(0.0f, 6.28f), PuddleRing);
+            }
+            continue;
+        }
         // Oil where cars stand: mid-lane, mostly near each end (the lights).
         const int stains = int(rng.range(2.0f, 6.0f) * wear);
         for (int i = 0; i < stains; ++i) {
@@ -491,7 +505,7 @@ void decalsForBlock(const World& world, int bx, int bz, redline::MeshData& out)
             groundDecal(out, layer, at(rng.range(3.0f, len - 3.0f), rng.range(-6.0f, 6.0f)), {sz, sz},
                         rng.range(0.0f, 6.28f), rng.chance(0.65f) ? Crack : AlligatorCrack);
         }
-        if (rng.chance(0.55f))
+        if (rng.chance(0.55f) && tarSeal)
             groundDecal(out, layer, at(rng.range(6.0f, len - 6.0f), rng.range(-5.5f, 5.5f)), {rng.range(1.5f, 3.0f), rng.range(4.0f, 8.0f)},
                         yaw + rng.range(-0.25f, 0.25f), TarSeal);
         if (rng.chance(0.35f)) {
@@ -512,7 +526,7 @@ void decalsForBlock(const World& world, int bx, int bz, redline::MeshData& out)
                         rng.range(0.0f, 6.28f), PaintSplash);
     }
     // The junction at the block's low corner: oil and cracks where everyone turns.
-    if (world.intersectionKind(bx, bz) == RoadKind::Street) {
+    if (world.intersectionKind(bx, bz) == RoadKind::Street && !dirt) {
         const int n = rng.range(1, 4);
         for (int i = 0; i < n; ++i) {
             const float sz = rng.range(0.9f, 2.4f);
@@ -538,7 +552,7 @@ void decalsForBlock(const World& world, int bx, int bz, redline::MeshData& out)
     for (const Edge& e : edges) {
         const float yaw = std::atan2(e.dir.x, e.dir.z);
         auto at = [&](float along, float in) { return e.start + e.dir * along + e.in * in; };
-        const int gum = int(rng.range(1.0f, 4.0f) * wear);
+        const int gum = gumBlots && !dirt ? int(rng.range(1.0f, 4.0f) * wear) : 0;
         for (int i = 0; i < gum; ++i)
             groundDecal(out, layer, at(rng.range(2.0f, e.length - 2.0f), rng.range(0.8f, sw - 0.8f)), {1.4f, 1.4f},
                         rng.range(0.0f, 6.28f), Gum);
@@ -551,12 +565,12 @@ void decalsForBlock(const World& world, int bx, int bz, redline::MeshData& out)
         if (rng.chance(0.55f))
             groundDecal(out, layer, at(rng.range(1.5f, e.length - 1.5f), sw - rng.range(0.4f, 1.2f)), {0.7f, 0.7f},
                         rng.range(0.0f, 6.28f), CigaretteEnds); // by the doors
-        if (rng.chance(0.25f)) {
+        if (rng.chance(0.25f) && !dirt) { // planks split, they don't crack
             const float sz = rng.range(1.0f, 2.0f);
             groundDecal(out, layer, at(rng.range(2.0f, e.length - 2.0f), rng.range(1.0f, sw - 1.0f)), {sz, sz},
                         rng.range(0.0f, 6.28f), Crack);
         }
-        if (b.style == DistrictKind::Industrial && rng.chance(0.25f))
+        if (b.style == DistrictKind::Industrial && tags && rng.chance(0.25f))
             groundDecal(out, layer, at(rng.range(3.0f, e.length - 3.0f), rng.range(1.2f, sw - 1.2f)), {1.6f, 1.6f},
                         yaw + rng.range(-0.4f, 0.4f), rng.chance(0.5f) ? TagA : TagB);
     }

@@ -1,4 +1,5 @@
 #include "GroundMeshes.h"
+#include "PeriodStreets.h"
 #include "trees/Coast.h"
 #include "Foliage.h"
 #include "Random.h"
@@ -149,6 +150,9 @@ struct RoadFrame {
     glm::vec2 at(float a, float c) const { return alongX ? glm::vec2(a, centre + c) : glm::vec2(centre + c, a); }
 };
 
+// The first year Shy Town's streets got painted lines (centre lines with the 1935 national manual).
+constexpr int kShyTownPaint = 1935;
+
 // Lane markings and crosswalks for one road between two intersections, at height y.
 void roadMarkings(MeshBuilder& mb, const RoadFrame& f, float a0, float a1, bool town, const WorldSettings& s, float y)
 {
@@ -158,6 +162,10 @@ void roadMarkings(MeshBuilder& mb, const RoadFrame& f, float a0, float a1, bool 
         // Before the 1971 manual centre lines were white, and a crossing was two
         // plain lines (springfield/SOURCES.md). Before the 1920s, no paint at all.
         if (s.year < 1924)
+            return;
+        // Shy Town's downtown streets carried streetcar tracks down the middle until the
+        // 1950s: no centre line or painted crossings there before the 1930s.
+        if (s.town != Town::Springfield && s.year < kShyTownPaint)
             return;
         f.rect(mb, a0 + 4.5f, a1 - 4.5f, -0.065f, 0.065f, y, kMarkingWhite, Material::Plain);
         if (!town)
@@ -236,7 +244,7 @@ void drapedRoad(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int
     const float a0 = axis == 0 ? lo.x : lo.y, a1 = axis == 0 ? hi.x : hi.y;
     const int year = w.settings().year;
     if (year != 0 && year < 1970) {
-        if (year >= 1924)
+        if (year >= (w.springfield() ? 1924 : kShyTownPaint))
             drapedPaint(mb, w, f, a0, a1, -0.065f, 0.065f, kMarkingWhite);
         return; // edge lines came later too
     }
@@ -811,7 +819,9 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
         switch (p.kind) {
         case RoadKind::Street: {
             mb.texture = roadSurface(w.settings().year);
-            mb.quadXZ(p.lo.x, p.lo.y, p.hi.x, p.hi.y, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+            // A dirt street isn't asphalt: no tar seams or road-film puddles from the asphalt shader.
+            const bool dirt = unpavedIn(w.settings().year);
+            mb.quadXZ(p.lo.x, p.lo.y, p.hi.x, p.hi.y, 0.0f, glm::vec3(1.0f), dirt ? Material::Plain : Material::Asphalt);
             mb.texture = -1;
             // Over water (where a street crosses a river bend) or over an
             // expressway's trench: a slab underneath.
@@ -831,6 +841,17 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             if (!far && p.axis >= 0) {
                 const RoadFrame f{p.axis == 0, p.axis == 0 ? mid.y : mid.x};
                 roadMarkings(mb, f, p.axis == 0 ? p.lo.x : p.lo.y, p.axis == 0 ? p.hi.x : p.hi.y, true, s, 0.03f);
+            }
+            // A past year's streetcar line: rails down the middle, trolley wire overhead.
+            if (!far && !p.el) {
+                if (p.axis >= 0 && streetcarLine(w, p.axis == 0, p.axis == 0 ? bz : bx))
+                    streetcarStreet(mb, w, p.axis == 0, p.axis == 0 ? mid.y : mid.x, p.axis == 0 ? p.lo.x : p.lo.y,
+                                    p.axis == 0 ? p.hi.x : p.hi.y, 0.0f, true, hashOf(s.seed, 0x5c43, legacyBlock(bx), legacyBlock(bz), p.axis));
+                if (p.axis < 0)
+                    for (const bool alongX : {true, false})
+                        if (streetcarLine(w, alongX, alongX ? bz : bx))
+                            streetcarStreet(mb, w, alongX, alongX ? mid.y : mid.x, alongX ? p.lo.x : p.lo.y, alongX ? p.hi.x : p.hi.y,
+                                            0.0f, false, 0);
             }
             break;
         }

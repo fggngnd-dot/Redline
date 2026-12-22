@@ -70,6 +70,8 @@ constexpr float kStreetLampLightHeight = 3.35f;
 // Before this year street lamps burn gas (StreetProps.cpp): electric street light
 // spread through American cities in the 1880s.
 constexpr int kElectricStreetLights = 1885;
+// Before this, hydrants are the tall cast-iron post kind (the squat one came later).
+constexpr int kModernHydrants = 1900;
 
 // What fixture a street lamp at this spot holds (Unreal 5.9 study U6: real
 // fixtures). Shy Town is part way through swapping sodium for LED, like most

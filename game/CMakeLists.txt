@@ -92,6 +92,7 @@ add_library(RedlineGame STATIC
     src/Props.h
     src/Random.h
     src/GroundMeshes.cpp
+    src/PeriodStreets.cpp
     src/GroundMeshes.h
     src/Island.cpp
     src/IslandShape.cpp

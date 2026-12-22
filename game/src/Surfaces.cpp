@@ -81,7 +81,8 @@ void registerSurfaces(redline::TextureLibrary& lib)
 
 const Surfaces& surfaces() { return g_surfaces; }
 
-int roadSurface(int year) { return year != 0 && year < 1880 ? g_surfaces.dirtRoad : g_surfaces.asphalt; }
-int sidewalkSurface(int year) { return year != 0 && year < 1880 ? g_surfaces.planks : g_surfaces.sidewalk; }
+bool unpavedIn(int year) { return year != 0 && year < 1880; }
+int roadSurface(int year) { return unpavedIn(year) ? g_surfaces.dirtRoad : g_surfaces.asphalt; }
+int sidewalkSurface(int year) { return unpavedIn(year) ? g_surfaces.planks : g_surfaces.sidewalk; }
 
 } // namespace sandbox

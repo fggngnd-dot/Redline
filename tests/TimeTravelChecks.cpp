@@ -14,6 +14,8 @@
 
 #include "ShyTown.h"
 #include "Simulation.h"
+#include "PeriodStreets.h"
+#include "Signs.h"
 #include "StreetProps.h"
 #include "Streets.h"
 #include "World.h"
@@ -433,6 +435,35 @@ void oldShyTown()
     check(wooden * 2 > lots71 && wooden < lots71, "1871: most of the city is wood, not all of it", double(wooden) / double(std::max(1L, lots71)));
     check(woodenNow == 0 && !shytown::woodenCity(1926), "and none after the fire limits");
     check(streetPropMeshFor(*fire, StreetPropKind::Lamp, true, lantern) && !lantern.indices.empty(), "a lantern on its post", double(lantern.indices.size() / 3));
+    redline::MeshData plug;
+    check(streetPropMeshFor(*fire, StreetPropKind::Hydrant, true, plug) && !plug.indices.empty(), "and a post hydrant at the kerb",
+          double(plug.indices.size() / 3));
+
+    // Streetcars: rails from the horse cars (1859) to the last car (1958), wire from the 1890s.
+    auto lines = [](const World& w) {
+        int n = 0;
+        for (int i = 0; i < w.blocksPerSide(); ++i)
+            n += streetcarLine(w, true, i) + streetcarLine(w, false, i);
+        return n;
+    };
+    const int lines26 = lines(*twenties), lines71 = lines(*fire);
+    check(lines26 > 20, "1926: streetcar lines down the streets", lines26);
+    check(lines71 > 0 && lines71 < lines26, "1871: fewer, horse-car rails", lines71);
+    check(lines(*now) == 0, "none today", lines(*now));
+    check(trolleyWireIn(1926) && !trolleyWireIn(1871) && !trolleyWireIn(0), "trolley wire in 1926 only", 0);
+    // The wooden city: shoulder-to-shoulder 25-30 ft fronts, plank walks raised over the mud.
+    std::vector<float> fronts;
+    for (int z = 0; z < fire->blocksPerSide(); z += 7)
+        for (int x = 0; x < fire->blocksPerSide(); x += 7)
+            for (const Lot& l : fire->planBlock(x, z).lots)
+                fronts.push_back(std::min(l.x1 - l.x0, l.z1 - l.z0));
+    std::sort(fronts.begin(), fronts.end());
+    const float median = fronts.empty() ? 0.0f : fronts[fronts.size() / 2];
+    check(median > 6.5f && median < 10.5f, "1871: lots about 25-30 ft wide, m", median);
+    check(fire->settings().kerbHeight > now->settings().kerbHeight, "1871: the walks stand higher, m", fire->settings().kerbHeight);
+    // Period shop names: none of today's chains on a 1926 or 1871 shop.
+    const char *old = periodShopName(SignKind::Store, 7, 1926), *older = periodShopName(SignKind::Store, 7, 1871);
+    check(old && older && std::string(old) != older && !periodShopName(SignKind::Store, 7, 0), "each year letters its own shops", 0);
 }
 
 // Up on the thrusters, out over the city and back down on its wheels.
