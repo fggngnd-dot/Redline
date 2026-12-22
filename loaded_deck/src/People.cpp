@@ -1,5 +1,8 @@
 #include "People.h"
 
+#include "Geo.h"
+#include "Look.h"
+
 #include "Core.h"
 
 #include "CharacterMeshes.h"
@@ -159,8 +162,43 @@ bool People::load()
     return good;
 }
 
+namespace {
+// Handle at the origin, shaft up +y. Paper umbrellas have some forty bamboo
+// ribs and a white ring (the "snake's eye"); cloth ones eight, and a curve.
+redline::MeshData umbrella(glm::vec3 cloth, bool paper)
+{
+    Geo g;
+    const int ribs = paper ? 40 : 8;
+    const float wide = paper ? 0.62f : 0.55f, top = 0.98f, drop = paper ? 0.21f : 0.27f;
+    const Skin stick = paper ? deck::cloth(look().lacquer, {0.45f, 0.33f, 0.16f}) : finish::gunmetal();
+    g.bar({{0, -0.02f, 0}, {0, top + 0.04f, 0}}, paper ? 0.011f : 0.006f, stick, 8);
+    if (paper)
+        g.turned({0, top - 0.03f, 0}, {{0.045f, 0}, {0.05f, 0.03f}, {0.02f, 0.06f}, {0, 0.07f}}, deck::cloth(look().lacquer, {0.05f, 0.04f, 0.04f}), 12);
+    else
+        g.bar({{0, 0, 0}, {0, -0.10f, 0}, {0, -0.13f, 0.02f}, {0, -0.13f, 0.06f}, {0, -0.10f, 0.08f}}, 0.011f, deck::cloth(look().lacquer, {0.25f, 0.12f, 0.05f}), 8);
+    const float ring[] = {0.0f, paper ? 0.42f : 0.3f, paper ? 0.60f : 0.65f, 1.0f};
+    for (int i = 0; i < ribs; ++i)
+        for (int k = 0; k < 3; ++k) {
+            auto at = [&](int rib, int step) {
+                const float a = kTau * float(rib) / float(ribs), r = wide * ring[step];
+                return glm::vec3(std::sin(a) * r, top - drop * (paper ? ring[step] : ring[step] * ring[step]), std::cos(a) * r);
+            };
+            const glm::vec3 p0 = at(i, k), p1 = at(i, k + 1), p2 = at(i + 1, k + 1), p3 = at(i + 1, k);
+            const glm::vec3 dye = (paper && k == 1 ? glm::vec3(0.82f, 0.77f, 0.64f) : cloth) * (i % 2 ? 0.92f : 1.0f);
+            const Skin out{dye, redline::Material::Plain, -1}, in{dye * 0.6f, redline::Material::Plain, -1};
+            g.face(p0, p1, p2, p3, out);
+            g.face(p3, p2, p1, p0, in);
+        }
+    return std::move(g.data());
+}
+} // namespace
+
 void People::upload()
 {
+    m_umbrella[0] = std::make_unique<redline::Mesh>(umbrella({0.36f, 0.07f, 0.05f}, true));
+    m_umbrella[1] = std::make_unique<redline::Mesh>(umbrella({0.10f, 0.12f, 0.26f}, true));
+    m_umbrella[2] = std::make_unique<redline::Mesh>(umbrella({0.035f, 0.035f, 0.04f}, false));
+    m_umbrella[3] = std::make_unique<redline::Mesh>(umbrella({0.42f, 0.10f, 0.16f}, false));
     for (Body& b : m_bodies) {
         b.fullMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(b.full));
         b.lightMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(b.light));
@@ -217,6 +255,13 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
     if (near && b.light.inverseBind.size() == skin.inverseBind.size())
         i.shadowMesh = b.lightMesh.get();
     s.out->push_back(i);
+    if (!p.umbrella || p.stance != Stance::Move)
+        return;
+    const bool lady = p.dress == Dress::OfficeLady || p.dress == Dress::LadyCoat;
+    const int kind = p.dress == Dress::OldMan || p.dress == Dress::Labourer || p.seed % 5 == 0 ? int(p.seed % 2) : lady && p.seed % 3 ? 3 : 2;
+    const glm::vec3 ahead{std::sin(p.yaw), 0, std::cos(p.yaw)};
+    const glm::vec3 top = glm::normalize(up + ahead * (0.10f + 0.06f * p.speed)), across = glm::normalize(glm::cross(top, ahead));
+    s.put(m_umbrella[kind].get(), world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0), glm::mat3(across, top, glm::cross(across, top)));
 }
 
 } // namespace deck

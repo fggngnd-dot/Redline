@@ -51,6 +51,7 @@ private:
         std::unique_ptr<redline::Mesh> fullMesh, lightMesh;
     };
     std::vector<Body> m_bodies;
+    std::unique_ptr<redline::Mesh> m_umbrella[4]; // oiled paper, two; black cloth; a lady's
     mutable std::vector<glm::mat4> m_bones;
 };
 

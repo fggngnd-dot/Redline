@@ -8,7 +8,7 @@
 namespace deck::tokyo {
 
 namespace {
-constexpr float kRange = 340.0f;
+constexpr float kRange = 280.0f;
 const float kSpeed[] = {13.5f, 12.5f, 11.5f, 9.5f, 7.0f, 4.8f, 3.0f}; // m/s by class of road, in the wet
 
 glm::mat3 heading(glm::vec2 d) // +z along d
@@ -180,7 +180,7 @@ void Traffic::populate(const glm::vec3& eye, float hour, bool first)
             m_physics.removeAndDestroy(c.body);
         return gone;
     });
-    const size_t want = size_t(74.0f * busy(hour));
+    const size_t want = size_t(105.0f * busy(hour));
     const size_t trams = hour < 24.5f || hour > 29.0f ? 7 : 0; // the last cars went at about half past midnight
     size_t running = 0;
     for (const Car& c : m_cars)
@@ -228,7 +228,7 @@ void Traffic::populate(const glm::vec3& eye, float hour, bool first)
         c.after = follow(c, m_rng);
         place(c);
         const float far = glm::distance(glm::vec2(c.at.x, c.at.z), here);
-        if (far > kRange || far < (first ? 12.0f : 190.0f))
+        if (far > kRange || far < (first ? 12.0f : 170.0f))
             continue;
         if (std::any_of(m_cars.begin(), m_cars.end(), [&](const Car& o) { return glm::distance(o.at, c.at) < (o.length + c.length) * 0.5f + 4.0f; }))
             continue;

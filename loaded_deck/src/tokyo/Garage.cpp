@@ -267,7 +267,7 @@ redline::physics::VehicleSettings Garage::driving(Model m) const
     v.brakeTorque = s.mass * 1.15f;
     v.handbrakeTorque = s.mass * 1.9f;
     // Power as in the brochures of the day: 55 PS for the taxi, 90 for the saloon, 20 for the van.
-    const float torque[] = {90.0f, 160.0f, 26.0f, 110.0f, 340.0f, 420.0f, 300.0f, 12.0f, 300.0f};
+    const float torque[] = {90.0f, 160.0f, 47.0f, 110.0f, 340.0f, 420.0f, 300.0f, 12.0f, 300.0f};
     v.engineTorque = torque[size_t(m)] * 1.25f;
     v.idleRpm = 700.0f;
     v.redlineRpm = m == Model::Lorry || m == Model::Bus ? 2800.0f : 5200.0f;
