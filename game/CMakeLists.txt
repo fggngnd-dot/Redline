@@ -5,6 +5,8 @@ add_library(RedlineGame STATIC
     src/furniture/FurnitureCatalog.h
     src/furniture/FurnitureRoom.cpp
     src/furniture/FurnitureRoom.h
+    src/furniture/FurnitureStock.cpp
+    src/furniture/FurnitureStock.h
     src/furniture/FurnitureStream.cpp
     src/furniture/FurnitureStream.h
     src/HumanBody.cpp

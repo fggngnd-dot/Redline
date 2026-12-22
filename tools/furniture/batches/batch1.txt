@@ -1,0 +1,32 @@
+# The first batch: the interiors' "need most" list, in its order. Read by make_batch.py.
+# piece                         like          use            category  looks   made        kilos (- = as the piece says)
+bed_walnut_channel              bed           bed            beds      345     upholstery  95
+bed_oak_low                     bed           bed            beds      34      wood        85
+bed_iron_single                 bed           bed            beds      012     metal       45
+bed_motel_spread                bed           hotel_bed      beds      012345  upholstery  70
+bed_bunk_pine                   decor         -              beds      -       wood        90
+bed_race_car                    decor         -              beds      -       wood        60
+wardrobe_oak_sliding            cabinet       cabinet        storage   345     wood        120
+dresser_low_clay                dresser       dresser        storage   2345    wood        48
+partners_executive_desk         desk          boss_desk      tables    345     wood        95
+flatpack_desk_chipped           desk          desk           tables    0123    wood        28
+mesh_task_chair                 chair         desk_chair     seating   2345    plastic     -
+boardroom_swivel_chair          chair         boss_chair     seating   345     upholstery  -
+modern_dining_table_four_oak    dining_table  dining_table   tables    234     wood        38
+modern_dining_table_six_oak     dining_table  dining_table   tables    345     wood        52
+modern_dining_chair_grey        dining_chair  dining_chair   seating   2345    upholstery  6
+fluted_stone_table_bianco       round_table   round_table    tables    45      stone       140
+oak_rail_fabric_sofa            sofa          sofa           seating   2345    upholstery  -
+oak_rail_loveseat               sofa          sofa           seating   1234    upholstery  -
+slatted_tv_console              sideboard     -              storage   -       wood        45
+oak_rail_armchair               armchair      armchair       seating   234     upholstery  -
+hotel_lounge_armchair           armchair      hotel_armchair seating   012345  upholstery  -
+arc_floor_lamp_white            decor         -              lighting  -       metal       24
+abstract_rug_terracotta         decor         -              decor     -       upholstery  9
+diner_booth_red                 decor         -              seating   -       upholstery  60
+crescent_ply_cafe_chair         chair         cafe_chair     seating   012345  wood        -
+pub_high_top_chair              bar_stool     bar_stool      seating   012345  wood        -
+rack_luggage_strap              decor         -              storage   -       wood        3
+rail_clothes_pipe               decor         -              storage   -       metal       22
+pawnshop_display_counter        decor         -              storage   -       glass       55
+garage_workbench                workbench     workbench      garage    012345  wood        75

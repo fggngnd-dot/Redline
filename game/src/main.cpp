@@ -115,6 +115,7 @@
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
+#include "furniture/FurnitureStock.h"
 #include "furniture/FurnitureRoom.h"
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
@@ -2219,6 +2220,17 @@ int run(int argc, char** argv, bool timeTravel)
     // The hand-built furniture catalogue: nothing is loaded until it's drawn. Its textures go in spare layers.
     sandbox::furniture::FurnitureStream furnitureStream(sandbox::furniture::scanCatalogue(
         opt.furnitureFolder.empty() ? redline::assetPath("furniture") : opt.furnitureFolder));
+    {
+        // The ones the game may furnish with by itself join the catalogue before the world is laid out.
+        std::vector<std::string> problems;
+        const int added = sandbox::furniture::addStock(
+            furnitureStream.pieces(), (opt.furnitureFolder.empty() ? redline::assetPath("furniture") : opt.furnitureFolder) + "/stock.txt", problems);
+        for (const std::string& p : problems)
+            redline::log::warn("Furniture stock: " + p);
+        if (added > 0)
+            redline::log::info("Furniture stock: " + std::to_string(added) + " hand-built pieces, " +
+                               std::to_string(sandbox::furniture::stock().size()) + " with their colours, to furnish with");
+    }
     auto putTextures = [&](uint32_t size) {
         const redline::TextureSetData sets =
             textureLibrary.build(size, furnitureStream.pieces().empty() ? 0u : sandbox::furniture::FurnitureStream::kLayers);

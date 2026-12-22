@@ -476,7 +476,7 @@ bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vect
     Entry& e = want(at.piece, at.variant);
     if (e.state != Entry::State::Ready)
         return false;
-    glm::mat3 turn = yawMatrix(at.yaw);
+    glm::mat3 turn = at.basis ? *at.basis : yawMatrix(at.yaw);
     glm::vec3 stands = at.position;
     // From the camera to the piece's box, in its own space.
     const glm::vec3 local = glm::transpose(turn) * (viewPos - at.position);

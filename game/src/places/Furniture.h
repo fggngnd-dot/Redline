@@ -79,6 +79,17 @@ struct FurnitureInfo {
 const FurnitureInfo& furnitureInfo(FurnitureId id);
 const char* furnitureCategoryName(FurnitureCategory c);
 
+// Pieces that join the catalogue as the game starts (the hand-built ones: furniture/FurnitureStock.h). Their ids
+// follow the built-in ones, and furnitureInfo, furnitureSize and furnitureDrop know them; each says which built-in
+// piece it is `like`, so a rule written for "a bed" holds for every bed: switch on furnitureLike(id), not on id.
+// Their numbers depend on what is installed: never save one (furnitureInfo(id).file names the piece).
+// Add them all before anything reads the catalogue from another thread.
+FurnitureId addFurniture(FurnitureInfo info, FurnitureId like);
+int furnitureCount();                       // the built-in ones and those added
+inline bool furnitureAdded(FurnitureId id) { return int(id) >= kFurnitureCount; }
+FurnitureId furnitureLike(FurnitureId id);  // a built-in piece is like itself
+void clearAddedFurniture();                 // tests
+
 // Loads every model (registering their textures: call before the texture
 // library is built). Index = FurnitureId. Also records each model's real
 // size, for furnitureSize() and the physics boxes.

@@ -14,6 +14,7 @@
 
 #include "Simulation.h"
 #include "World.h"
+#include "furniture/FurnitureStock.h"
 #include "furniture/FurnitureStream.h"
 #include "places/PlaceSystem.h"
 
@@ -396,6 +397,44 @@ int main()
         const auto& laid = places.places()[size_t(home)].pieces;
         check(!laid.empty(), "pieces laid out for a picture", double(laid.size()));
         places.shutdown(sim);
+    }
+
+    // The stock: hand-built pieces in the catalogue the game furnishes with.
+    {
+        std::vector<Piece> pieces(2);
+        pieces[0].id = "test_bed", pieces[0].group = "bedroom", pieces[0].name = "Test bed", pieces[0].price = 900;
+        pieces[0].variants.resize(2);
+        pieces[0].variants[0].name = "deep_red", pieces[0].variants[1].name = "blue";
+        pieces[1].id = "plain_bed", pieces[1].group = "bedroom", pieces[1].name = "Plain bed", pieces[1].price = 200;
+        std::vector<std::string> problems;
+        const int before = furnitureCount();
+        const int added = addStockText(pieces,
+                                       "# a list\n"
+                                       "stock test_bed like=bed use=bed category=beds looks=345 size=1.6,1.1,2.1 middle=0.1,-0.2 kilos=80 made=wood sit=0.5\n"
+                                       "stock plain_bed like=bed use=bed category=beds looks=0123 size=1.0,0.9,2.0\n"
+                                       "stock nothing like=bed use=bed size=1,1,1\nstock plain_bed like=spaceship size=1,1,1\n",
+                                       problems);
+        check(added == 2 && problems.size() == 2, "the stock list is read, its bad lines named", added);
+        check(furnitureCount() == before + 4, "each colour is a piece of its own", furnitureCount() - before);
+        const FurnitureId red = FurnitureId(before + 1);
+        check(std::string(furnitureInfo(red).name) == "Test bed, deep red" && furnitureInfo(red).price == 900 &&
+                  furnitureLike(red) == FurnitureId::Bed && close(furnitureSize(red), {1.6f, 1.1f, 2.1f}, 1e-4f),
+              "with its name, price, size and what it is like");
+        check(!stockOf(FurnitureId::Bed) && stockOf(red) && stockOf(red)->variant == 0, "and the way back to its model");
+        int plain = 0, test = 0;
+        for (uint64_t s = 0; s < 400; ++s)
+            (stockOf(chooseStock("bed", 3, s, FurnitureId::Bed))->piece == 1 ? plain : test) += 1;
+        check(plain > 150 && test > 150, "a piece in three colours is chosen no oftener than one in one", test);
+        check(stockOf(chooseStock("bed", 5, 7, FurnitureId::Bed))->piece == 0 && chooseStock("bed", 3, 9, FurnitureId::Bed) == chooseStock("bed", 3, 9, FurnitureId::Bed) &&
+                  chooseStock("throne", 3, 9, FurnitureId::Bed) == FurnitureId::Bed,
+              "chosen by what it is for and the home's condition, the same every time");
+        const glm::mat3 quarter(glm::vec3(0, 0, -1), glm::vec3(0, 1, 0), glm::vec3(1, 0, 0)); // turned to face +X
+        Placed at;
+        check(placeStock(pieces, red, {5, 0, 5}, quarter, at) && close(at.position + quarter * glm::vec3(0.1f, 0, -0.2f), {5, 0, 5}, 1e-4f) &&
+                  std::abs(at.yaw - 1.5708f) < 1e-3f && !placeStock(pieces, FurnitureId::Sofa, {}, quarter, at),
+              "it stands with the middle of its footprint where it was put");
+        clearStock();
+        check(furnitureCount() == before, "and can be taken out again");
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll furniture checks passed\n", g_failures);

@@ -77,9 +77,31 @@ const std::vector<FurnitureInfo>& table()
 std::array<glm::vec3, kFurnitureCount> g_size{};
 std::array<bool, kFurnitureCount> g_loaded{};
 
+struct Added {
+    FurnitureInfo info;
+    FurnitureId like;
+};
+std::vector<Added> g_added;
+
 } // namespace
 
-const FurnitureInfo& furnitureInfo(FurnitureId id) { return table()[size_t(int(id))]; }
+const FurnitureInfo& furnitureInfo(FurnitureId id)
+{
+    return furnitureAdded(id) ? g_added[size_t(int(id) - kFurnitureCount)].info : table()[size_t(int(id))];
+}
+
+FurnitureId addFurniture(FurnitureInfo info, FurnitureId like)
+{
+    info.id = FurnitureId(furnitureCount());
+    g_added.push_back({std::move(info), like});
+    return g_added.back().info.id;
+}
+
+int furnitureCount() { return kFurnitureCount + int(g_added.size()); }
+
+FurnitureId furnitureLike(FurnitureId id) { return furnitureAdded(id) ? g_added[size_t(int(id) - kFurnitureCount)].like : id; }
+
+void clearAddedFurniture() { g_added.clear(); }
 
 const char* furnitureCategoryName(FurnitureCategory c)
 {
@@ -159,6 +181,8 @@ std::vector<redline::MeshData> loadFurnitureModels(redline::TextureLibrary& text
 
 glm::vec3 furnitureSize(FurnitureId id)
 {
+    if (furnitureAdded(id))
+        return furnitureInfo(id).size;
     const size_t k = size_t(int(id));
     return g_loaded[k] ? g_size[k] : table()[k].size;
 }

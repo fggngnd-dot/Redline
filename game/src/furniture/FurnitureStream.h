@@ -30,6 +30,7 @@ struct Placed {
     int variant = -1; // -1 = as modelled
     glm::vec3 position{0.0f};
     float yaw = 0.0f;
+    const glm::mat3* basis = nullptr;         // its axes instead of `yaw`: lying where it was knocked over
     const std::vector<float>* open = nullptr; // per moving part, 0..1 (null = all shut)
     float rock = 0.0f;                        // a rocking chair: rocked back this far (radians)
     bool satOn = false;                       // do `open`'s cushions count (someone may be sitting)?
