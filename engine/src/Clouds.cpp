@@ -410,9 +410,15 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     const glm::vec4 pl2 = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale / 5.0f) + 0.37f, 0.0f));
     depth = std::max(depth, (pl2.x - 1.0f + cover * 0.6f) * 1.2f * heaped * (1.0f - cb));
     // A gentle ramp, so the billows below carve the sides into bulges instead of a smooth wall.
-    // Bases a little uneven from heap to heap (up to ~250 m), not all on one level.
-    const float lift = pl.y * 0.1f * heaped * (1.0f - cb);
-    const float dome = clamp01((depth - (1.0f - 0.75f * cb) * h * h) * 0.8f) * smooth(rag + lift, rag + lift + 0.06f, h);
+    // Each heap its own: tops from half to all of the layer (pl2.b, smooth over a km or so: a fast
+    // channel makes comb-like spires), bases uneven from heap to heap (pl2.r) and curling up toward a heap's thin edges, not one ruler
+    // line; and the dome's depth capped, so even a heap in a full bank keeps rounded shoulders
+    // instead of a flat lid and straight sides.
+    const float own = heaped * (1.0f - cb);
+    const float topH = mixf(1.0f, mixf(0.5f, 1.0f, smooth(0.1f, 0.8f, pl2.z)), own);
+    const float hh = h / topH;
+    const float lift = (pl.y * 0.1f + pl2.x * 0.1f + 0.07f * (1.0f - smooth(0.0f, 1.5f, depth))) * own;
+    const float dome = clamp01((std::min(depth, mixf(depth, 1.5f, own)) - (1.0f - 0.75f * cb) * hh * hh) * 0.8f) * smooth(rag + lift, rag + lift + 0.06f, h);
     // A soft lower layer where heaps crowd together: a sea of cloud they rise out of, merging them into banks.
     const float bank = smooth(0.5f, 0.75f, pl.z) * smooth(0.2f, 0.5f, cover) * (1.0f - smooth(0.06f, 0.3f, h)) * smooth(0.0f, 0.04f, h) * heaped * (1.0f - cb) * 0.7f;
     const float field = std::max(mixf(cov * profile, std::max(dome, bank), heaped), anvil);

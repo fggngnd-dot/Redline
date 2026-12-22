@@ -62,11 +62,15 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
     float fill = max(smoothstep(0.85, 1.0, cover), cb * smoothstep(0.3, 0.8, cover));
     float depth = max((pattern - 1.0 + coverHere) * 3.5, fill * 1.3);
     // Scraps: small heaps in the gaps between the big ones (the same pattern, five times smaller).
-    if (gCloudPass.z > 0.5) // high cloud quality only: one more lookup per sample
-        depth = max(depth, (tCloudPlace.SampleLevel(sWrap, q / (kPlacementTile * kFieldScale / 5.0) + 0.37, 0).r - 1.0 + cover * 0.6) * 1.2 * heaped * (1.0 - cb));
+    float4 pl2 = tCloudPlace.SampleLevel(sWrap, q / (kPlacementTile * kFieldScale / 5.0) + 0.37, 0);
+    if (gCloudPass.z > 0.5) // high cloud quality only: scraps in the gaps
+        depth = max(depth, (pl2.r - 1.0 + cover * 0.6) * 1.2 * heaped * (1.0 - cb));
     // Uneven bases, and a soft lower layer merging crowded heaps into banks (see Clouds.cpp).
-    float lift = pl.g * 0.1 * heaped * (1.0 - cb);
-    float dome = saturate((depth - (1.0 - 0.75 * cb) * h * h) * 0.8) * smoothstep(rag + lift, rag + lift + 0.06, h);
+    float own = heaped * (1.0 - cb); // each heap its own height and base, rounded shoulders (see Clouds.cpp)
+    float topH = lerp(1.0, lerp(0.5, 1.0, smoothstep(0.1, 0.8, pl2.b)), own);
+    float hh = h / topH;
+    float lift = (pl.g * 0.1 + pl2.r * 0.1 + 0.07 * (1.0 - smoothstep(0.0, 1.5, depth))) * own;
+    float dome = saturate((min(depth, lerp(depth, 1.5, own)) - (1.0 - 0.75 * cb) * hh * hh) * 0.8) * smoothstep(rag + lift, rag + lift + 0.06, h);
     float bank = smoothstep(0.5, 0.75, pl.b) * smoothstep(0.2, 0.5, cover) * (1.0 - smoothstep(0.06, 0.3, h)) * smoothstep(0.0, 0.04, h) * heaped * (1.0 - cb) * 0.7;
     float field = max(lerp(cov * profile, max(dome, bank), heaped), anvil);
     if (field <= 0.0) return 0.0;
@@ -275,10 +279,12 @@ CloudOut CloudPS(FullscreenOut i)
             float nearSun = 1.0, nearSky = 1.0; // walls shade themselves (see GLCloudShaders.inl)
             if (closeBy > 0.0 && d > 0.0) {
                 float pocket = cloudPocketAt(p);
-                d *= lerp(1.0, pocket * 2.0, closeBy);
+                // Rooms open only in a cloud's outer part: deep in its heart it stays a white-out.
+                float skin = closeBy * (1.0 - smoothstep(0.3, 0.6, d));
+                d *= lerp(1.0, pocket * 2.0, skin);
                 float shade = cloudPocketAt(p + sunDir * 60.0);
-                nearSun = lerp(1.0, 1.0 - 0.75 * shade, closeBy);
-                nearSky = lerp(1.0, 1.0 - 0.5 * smoothstep(0.5, 1.0, pocket), closeBy);
+                nearSun = lerp(1.0, 1.0 - 0.75 * shade, skin);
+                nearSky = lerp(1.0, 1.0 - 0.5 * smoothstep(0.5, 1.0, pocket), skin);
             }
             if (d > 0.002) {
                 float sigma = d * kExtinction;
