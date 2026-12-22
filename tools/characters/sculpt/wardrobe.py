@@ -243,11 +243,30 @@ def put(V, N, UV, W, T, col, loose, layer):
     return dict(v=V[i], n=N[i], uv=np.asarray(UV).reshape(-1, 2)[first], w=W[i], t=inv.reshape(-1, 3), col=col[i], loose=np.asarray(loose)[i], layer=layer)
 
 
+def straight(V):
+    """Heavy denim falls in a line from the thigh to the shoe: each leg's outline is drawn straight there, its folds kept, and it breaks over the shoe."""
+    V = V.copy(); lo, hi = 95.0, 650.0; ys = np.arange(60.0, 700.0, 10.0)
+    for s in (1, -1):
+        leg = np.where((V[:, 0] * s > 0) & (V[:, 1] < 700))[0]; P = V[leg] * [s, 1, 1]; y = P[:, 1]; box = []
+        for q in ys:
+            m = np.abs(y - q) < 14; box.append([P[m, 0].min(), P[m, 0].max(), P[m, 2].min(), P[m, 2].max()] if m.sum() > 8 else [np.nan] * 4)
+        box = np.array(box); ok = ~np.isnan(box[:, 0]); now = np.column_stack([np.interp(y, ys[ok], box[ok, k]) for k in range(4)])
+        want = np.column_stack([np.interp(y, [lo, hi], [np.interp(lo, ys[ok], box[ok, k]), np.interp(hi, ys[ok], box[ok, k])]) for k in range(4)])
+        k = 0.88 * smooth(y, 70, 130) * (1 - smooth(y, 560, 690))
+        for a, (i, j) in ((0, (0, 1)), (2, (2, 3))):
+            t = (P[:, a] - now[:, i]) / (now[:, j] - now[:, i]); P[:, a] += k * (want[:, i] + t * (want[:, j] - want[:, i]) - P[:, a])
+        ang = np.arctan2(P[:, 0] - want[:, :2].mean(1), P[:, 2] - want[:, 2:].mean(1)); out = np.column_stack([np.sin(ang), np.zeros(len(P)), np.cos(ang)])
+        stack = np.exp(-((y - 150) / 55) ** 2) * (0.55 + 0.45 * np.cos(ang)) * np.sin(y / 7.2 + 1.3 * np.sin(ang * 1.5 + s) + 0.6 * s)       # the break: a few slack folds above the shoe
+        knee = np.exp(-((y - 520) / 45) ** 2) * (np.cos(ang) < -0.2) * np.sin(y / 6.5 + 1.1 * np.sin(ang * 2 + s))                            # and creases behind the knee
+        V[leg] = (P + out * (2.8 * stack + 1.6 * knee)[:, None]) * [s, 1, 1]
+    return V
+
+
 def settle(C, BV, BN):
     """The draped cloth tidied before anything is baked from it: broad folds in the denim, the tee held behind the jacket's hem."""
     V, F = C["jeans_v"].astype(float), C["jeans_f"]; _, avg = ridge(V, F, normals(V, F), 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1; soft = V.copy()
     for _ in range(10): soft = soft + 0.5 * (avg @ soft - soft)
-    V = V + (soft - V) * (0.75 * (1 - edge))[:, None]; d, i = cKDTree(BV).query(V); out = ((V - BV[i]) * BN[i]).sum(1)
+    V = straight(V + (soft - V) * (0.75 * (1 - edge))[:, None]); d, i = cKDTree(BV).query(V); out = ((V - BV[i]) * BN[i]).sum(1)
     V = V + BN[i] * ((3.0 - out).clip(0, 12) * (d < 25))[:, None]                                  # never into the leg
     # the waist is sewn to a band, so it runs level and smooth: its edge follows a few slow waves, and the cloth just below goes with it
     r = np.unique(rims(F)); r = r[C["jeans_cut"][r][:, 1] > 850]; mid = V[r].mean(0); t = np.arctan2(V[r, 0] - mid[0], V[r, 2] - mid[2])
@@ -257,6 +276,9 @@ def settle(C, BV, BN):
     V, X = C["tee_v"].astype(float), C["tee_cut"]; J = C["jeans_v"]; JN = normals(J, F); d, i = cKDTree(J).query(V); top = J[:, 1].max()
     tuck = (1 - smooth(V[:, 1], top - 8, top + 45)) * ~on_sleeve(X); inn = ((J[i] - V) * JN[i]).sum(1)
     V = V - JN[i] * ((5.0 - inn).clip(0, 45) * (1 - smooth(V[:, 1], top - 22, top + 8)) * (tuck > 0))[:, None]; W = C["tee_w"] * (1 - tuck[:, None]) + C["jeans_w"][i] * tuck[:, None]
+    d, q = cKDTree(BV).query(V, k=4); out = ((V - BV[q[:, 0]]) * BN[q[:, 0]]).sum(1); l, f, o = arm(X)                     # under the jacket's arms the shirt lies on his skin
+    side = np.maximum(smooth(l, -40, 20) * (np.hypot(f, o) < 125) * (np.abs(X[:, 0]) > 150), smooth(np.abs(X[:, 0]), 110, 145) * smooth(X[:, 1], 1080, 1180)) * (d[:, 0] < 70)
+    V = V - unit(BN[q].mean(1)) * ((out - 2.5).clip(0, 45) * 0.85 * side)[:, None]
     C["tee_v"], C["tee_w"], C["tee_tuck"], C["waist"] = V, W / W.sum(1, keepdims=True), tuck, top; print("tee tucked in: %d vertices" % (tuck > 0.5).sum())
     # what goes round the waist follows the hips, never one leg: jeans at the top, and the jacket all the way down
     legs = [i for i, q in enumerate(BONES) if q.startswith(("Thigh", "Shin", "Foot", "Toe"))]; hip = BONES.index("Pelvis")
@@ -270,6 +292,12 @@ def settle(C, BV, BN):
     _, avg = ridge(V, C["bomber_f"], normals(V, C["bomber_f"]), 1); out = ((V - J[i[:, 0]]) * JN[i[:, 0]]).sum(1); push = (17.0 - out).clip(0, 18) * near * (d[:, 0] < 60)
     for _ in range(12): push = np.maximum(push, 0.96 * (avg @ push)) * ~slv
     V = V + JN[i].mean(1) * [1, 0, 1] * push[:, None]
+    # the shoulders and upper sleeves lie close, with a third of the air the drape left under them; the fronts part a little more toward the belt
+    d, q = cKDTree(BV).query(V, k=4); out = ((V - BV[q[:, 0]]) * BN[q[:, 0]]).sum(1); l, f, o = arm(X); cap = smooth(l, -60, 10) * (1 - smooth(l, 190, 330)) * (1 - smooth(np.hypot(f, o), 85, 125)) * (np.abs(X[:, 0]) > 120)
+    slim = (out - 7.0).clip(0, 40) * 0.66 * cap * (d[:, 0] < 60)
+    for _ in range(6): slim = 0.4 * slim + 0.6 * (avg @ slim)
+    V = V - unit(BN[q].mean(1)) * slim[:, None]; print("shoulders taken in %.1f mm at most" % slim.max())
+    V[:, 0] += np.sign(X[:, 0]) * 13.0 * smooth(1300 - X[:, 1], 0, 280) * (1 - smooth(np.abs(X[:, 0]), 40, 130)) * (X[:, 2] > 0) * ~slv
     # and its fronts hang clear of the shirt, and lean the way the shirt leans, so it never shows through them
     T, TF = C["tee_v"], C["tee_f"]; TN = normals(T, TF); d, i = cKDTree(T).query(V, k=6); front = smooth(V[:, 2], -10, 30) * (1 - smooth(np.abs(X[:, 0]), 120, 165)) * (1 - smooth(X[:, 1], 1400, 1480)) * ~slv
     out = ((V - T[i[:, 0]]) * TN[i[:, 0]]).sum(1); lift = (16.0 - out).clip(0, 20) * front * (d[:, 0] < 60)
@@ -375,6 +403,7 @@ def main():
     for q, over, margin in (("tee", "bomber", 34),):
         g = out[q]; h = under(g["v"], g["n"], cover[over], margin)
         if q == "tee": h &= (np.abs(g["v"][:, 0]) > 135) | (g["v"][:, 2] < 0)                 # the open front shows it
+        if q == "tee": h |= on_sleeve(g["v"], 5)                                             # its sleeves are never seen, and the jacket's lie close
         if q == "tee": h |= g["v"][:, 1] < C["waist"] - 45                                    # tucked away in the jeans
         m = ~h[g["t"]].all(1); g["t"] = g["t"][m]; print(q, "triangles hidden under the", over, (~m).sum())
     print("skin left out: %d of %d triangles, %.0f s" % (out["hidden"].sum(), len(BT), time.time() - t0)); np.savez(a[3], **out)
