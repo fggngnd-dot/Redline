@@ -188,22 +188,8 @@ void buildRaised(Builder& g, const City& city, const City::Cell& c, int lod)
             for (float off : {-0.53f, 0.53f}) // 1067 mm gauge
                 g.bar({V(a + right * off, y + 0.12f), V(b + right * off, y + 0.12f)}, 0.035f, metal({0.5f, 0.48f, 0.46f}, 0.3f), 4);
         // Legs, wherever there is no street to block.
-        const float every = r.kind ? 9.0f : 17.0f;
-        const int n = int(l / every);
-        for (int k = 0; k <= n; ++k) {
-            glm::vec2 m = a + t * (l * (float(k) + 0.5f) / float(n + 1));
-            if (l < every && int(std::floor((m.x + m.y) * 0.7f / every)) % 2)
-                continue;
-            const glm::vec2 x2 = right * (r.kind ? w * 0.85f : 0.8f), z2 = t * (r.kind ? 1.1f : 0.6f);
-            bool stands = false; // here, or a little further along
-            const glm::vec2 first = m;
-            for (float along : {0.0f, 1.5f, -1.5f, 3.0f, -3.0f, 4.5f, -4.5f}) {
-                m = first + t * along;
-                if ((stands = !city.inTheRoad(m, x2, z2, 0.4f)))
-                    break;
-            }
-            if (!stands)
-                continue;
+        for (const City::Pier& p : city.piers(ri, s)) {
+            const glm::vec2 m = p.at, x2 = p.x, z2 = p.z;
             const glm::vec2 q[4] = {m - x2 - z2, m + x2 - z2, m + x2 + z2, m - x2 + z2};
             for (int e = 0; e < 4; ++e) {
                 Frame w4 = Frame::between(q[(e + 1) % 4], q[e]);
