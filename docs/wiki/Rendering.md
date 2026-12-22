@@ -23,7 +23,8 @@ the same data; a feature normally lands in both.
   ice, eyes, gems, rock, fur, neon and more.
 - **Sun and sky**: cascaded shadow maps, a moving sun, sky and haze per region, volumetric clouds and
   the northern lights, an HDR pipeline with auto exposure and a filmic tone curve with a per-weather
-  colour grade (`ColorGrade`).
+  colour grade (`ColorGrade`). The game softens every grade a little
+  (`main.cpp`), so strong colours keep their shading; `--strong-colours` shows the punchier look from before.
 - **Local lights**: point and spot lights (street lamps, headlights, shop windows), the nearest few
   dozen each frame, shaded like the sun. Distant lamps become light sprites.
 - **Neon** (`Neon.h`): real bent glass tubes lit by gas or phosphor, with flicker and dead letters,

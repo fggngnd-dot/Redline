@@ -439,7 +439,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
 //   --no-gpu-culling           Direct3D 12: cull clusters on the CPU (G1) instead of the GPU (G2, two-pass Hi-Z)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
-//   --soft-colours             a gentler tone curve, to compare: strong colours keep all three channels
+//   --strong-colours           the punchier tone curve from before, to compare (it clipped strong colours)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
 //   --film-look F              film-style highlights 0..1 (0 = the old per-channel tone curve; default: the setting)
@@ -712,7 +712,7 @@ struct Options {
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
-    bool softColours = false;          // --soft-colours
+    bool strongColours = false;        // --strong-colours
     float filmLook = -1.0f;            // --film-look F (0 old per-channel curve .. 1; below 0: the setting)
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
     bool lens = true;                  // --no-lens
@@ -1125,8 +1125,8 @@ Options parseOptions(int argc, char** argv)
             o.autoExposure = false;
         } else if (!std::strcmp(argv[i], "--no-grade")) {
             o.grade = false;
-        } else if (!std::strcmp(argv[i], "--soft-colours")) {
-            o.softColours = true;
+        } else if (!std::strcmp(argv[i], "--strong-colours")) {
+            o.strongColours = true;
         } else if (!std::strcmp(argv[i], "--motion-blur") && i + 1 < argc) {
             o.motionBlur = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--film-look") && i + 1 < argc) {
@@ -3246,7 +3246,7 @@ int run(int argc, char** argv, bool timeTravel)
         renderer.temporalAA = settings.temporalAA && opt.temporalAA;
         renderer.motionBlurStrength = opt.motionBlur >= 0.0f ? opt.motionBlur : settings.motionBlur;
         renderer.motionBlur = renderer.motionBlurStrength > 0.0f;
-        renderer.filmLook = std::clamp(opt.filmLook >= 0.0f ? opt.filmLook : settings.filmHighlights, 0.0f, 1.0f);
+        renderer.filmLook = std::clamp(opt.filmLook >= 0.0f ? opt.filmLook : settings.filmHighlights * (opt.strongColours ? 1.0f : 0.25f), 0.0f, 1.0f);
         renderer.lensEffects = settings.lensEffects && opt.lens;
         renderer.renderScale = opt.renderScale > 0.0f ? opt.renderScale : renderScaleFor(settings.renderScale);
         renderer.dlssMode = opt.dlss >= 0 ? opt.dlss : settings.dlss;
@@ -9528,11 +9528,10 @@ int run(int argc, char** argv, bool timeTravel)
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
             if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;
             if (!opt.grade) frameEnv.grade = redline::ColorGrade{};
-            if (opt.softColours) { // to compare: strong colours keep all three channels
+            if (!opt.strongColours) { // gentler than the grades were made: a red sofa keeps all three channels
                 frameEnv.grade.contrast *= 0.866f;
                 frameEnv.grade.saturation *= 0.86f;
                 frameEnv.grade.sCurve *= 0.55f;
-                renderer.filmLook = 0.25f;
             }
             if (!titleShot)
                 sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist
