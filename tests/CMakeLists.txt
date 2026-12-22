@@ -304,6 +304,11 @@ target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
 add_executable(RedlinePeriodClothesChecks PeriodClothesChecks.cpp)
 target_link_libraries(RedlinePeriodClothesChecks PRIVATE RedlineGame)
 
+# Springfield's shops of the past and their neon: who is open in which year,
+# and where the signs hang.
+add_executable(RedlineShopSignsChecks ShopSignsChecks.cpp)
+target_link_libraries(RedlineShopSignsChecks PRIVATE RedlineGame)
+
 # Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
 # white balance, lumens against measured street lighting, dying sodium cycle.
 add_executable(RedlinePhotometryChecks PhotometryChecks.cpp)

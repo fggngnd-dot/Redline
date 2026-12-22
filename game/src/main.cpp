@@ -2224,7 +2224,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::Simulation sim(world.world);
     sim.destruction().glass().buildInBackground(true); // a big blast's panes never stall a frame
     sim.holdWhenWasted = true; // wasted: watch the aftermath until Space
-    if (opt.props)
+    if (opt.props && !world.world->springfield()) // (Shy Town's crates and cones; Springfield starts tidy)
         sim.spawnPlayground();
     if (opt.fall > 0.0f)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
@@ -8655,7 +8655,7 @@ int run(int argc, char** argv, bool timeTravel)
             nc.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
             nc.power = [&](glm::vec2 p) { return sim.grid().power(p); };
             if (tt)
-                nc.meshDistance = 260.0f; // a whole downtown of them: past this the glass is thinner than a pixel
+                nc.meshDistance = 220.0f; // a whole downtown of them: past this the glass is thinner than a pixel
             neonSigns.draw(nc, instances, renderer.localLights);
         }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);

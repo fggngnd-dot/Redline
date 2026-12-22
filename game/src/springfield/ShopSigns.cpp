@@ -180,7 +180,7 @@ void shape(Sign& s, const std::vector<std::vector<glm::vec3>>& lines, Gas gas, f
 void shopNeon(const ShopFront& f, int year, std::vector<Sign>& out)
 {
     Random r(hashOf(f.seed, 0x4E30));
-    if (!neonYears(year) || f.named || f.length < 5.0f || r.unit() > 0.62f)
+    if (!neonYears(year) || f.named || f.length < 5.0f || r.unit() > 0.38f)
         return;
     const Shop& shop = shopFor(f.kind, f.seed, year, f.origin.z);
     const bool cafe = shop.trade == Trade::Cafe || shop.trade == Trade::Tavern;
@@ -190,16 +190,22 @@ void shopNeon(const ShopFront& f, int year, std::vector<Sign>& out)
     static const glm::vec3 kEnamel[] = {{0.012f, 0.035f, 0.10f}, {0.13f, 0.010f, 0.010f}, {0.010f, 0.055f, 0.030f}, {0.015f, 0.015f, 0.017f}, {0.42f, 0.36f, 0.24f}};
     const glm::vec3 enamel = kEnamel[r.next() % 5];
 
-    // Upright with a letter to a line, or level and joined up, for a short word.
-    const bool upright = word.size() > 5 || r.chance(0.6f);
+    // Upright with a letter to a line (a price to a line on "5-10-25"), or level, for a short word.
+    std::vector<std::string> lines;
+    if (shop.trade == Trade::Variety)
+        lines = {"5", "10", "25"};
+    else
+        for (const char c : word)
+            lines.emplace_back(1, c);
+    const bool upright = lines.size() != word.size() || word.size() > 5 || r.chance(0.6f);
     const float top = f.height - 0.4f, bottom = 3.75f; // the lowest a sign may hang over the pavement is about 3 m
     glm::vec2 size;
     float letter = 0.0f, pitch = 0.0f;
     if (upright) {
         const float room = top - bottom - 0.4f;
-        pitch = std::min(0.56f, room / float(word.size()));
+        pitch = std::min(0.56f, room / float(lines.size()));
         letter = pitch * 0.76f;
-        size = {letter + 0.42f, pitch * float(word.size()) + 0.34f};
+        size = {letter * (lines.size() < word.size() ? 1.6f : 1.0f) + 0.42f, pitch * float(lines.size()) + 0.34f};
         if (letter < 0.24f)
             return; // no room for it
     } else {
@@ -226,8 +232,8 @@ void shopNeon(const ShopFront& f, int year, std::vector<Sign>& out)
         s.transform[2] = glm::vec4(z, 0.0f);
         s.transform[3] = glm::vec4(centre + z * half, 1.0f);
         if (upright)
-            for (size_t i = 0; i < word.size(); ++i)
-                write(s, std::string(1, word[i]), Lettering::Block, letter, gas, 0.0f, (float(word.size() - 1) * 0.5f - float(i)) * pitch);
+            for (size_t i = 0; i < lines.size(); ++i)
+                write(s, lines[i], Lettering::Block, letter, gas, 0.0f, (float(lines.size() - 1) * 0.5f - float(i)) * pitch);
         else
             write(s, word, Lettering::Block, letter, gas, 0.0f, cafe ? 0.21f : 0.0f);
         if (!upright && cafe) { // an arrow that blinks toward the door
