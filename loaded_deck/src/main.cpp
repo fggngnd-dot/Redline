@@ -341,6 +341,7 @@ int main(int argc, char** argv)
     const float refreshMs = 1000.0f / float(std::max(window.desktopMode().refreshRate, 30));
     float cardMs = 0.0f;
     std::vector<float> times; // every frame, ms
+    glm::vec2 lastSeen{0.0f};
     std::unique_ptr<deck::Script> script;
     std::string state;
     if (!opt.play.empty() && !opt.shot.empty()) {
@@ -500,7 +501,7 @@ int main(int argc, char** argv)
                 if (atWheel) { // its true shape: as wide as it is, nose to tail
                     const glm::vec2 on(wheel.position().x, wheel.position().z), nose(std::sin(wheel.yaw()), std::cos(wheel.yaw()));
                     for (float along : {-0.33f, 0.0f, 0.33f})
-                        inTheWay.push_back({on + nose * (wheel.length() * along), {v.x, v.z}, wheel.size()});
+                        inTheWay.push_back({on + nose * (wheel.length() * along), {v.x, v.z}, wheel.size(), nose});
                 } else
                     inTheWay.push_back({{feet.x, feet.z}, {v.x, v.z}, 0.35f});
                 for (const glm::vec2& p : crowd.inTheRoad())
@@ -670,6 +671,7 @@ int main(int argc, char** argv)
         camera.view = glm::lookAt(eye.at, eye.at + eye.forward, eye.up);
         camera.projection = glm::perspective(deck::radians(eye.fov), float(size.x) / float(std::max(size.y, 1)), 0.08f, 9000.0f);
         camera.position = eye.at;
+        lastSeen = {eye.at.x, eye.at.z};
         // What you owe, what you have, what time it is.
         hud.begin(renderer, size);
         const float mid = hud.width() * 0.5f;
@@ -775,6 +777,7 @@ int main(int argc, char** argv)
                 redline::log::info(std::string("  ") + (state = line));
             deck::Script::Sense you;
             you.driving = wheel.driving() && !aboard;
+            you.busy = trip.under();
             you.street = !aboard && !rooms.inside();
             you.offered = you.street && !hint.empty();
             const glm::vec3 look = aboard ? glm::transpose(ship.frame().turn) * eye.forward : eye.forward, here = aboard ? ship.feet() : rooms.inside() ? rooms.feet() : feet;
@@ -788,6 +791,8 @@ int main(int argc, char** argv)
                     if (on > 0.0f && beside < (glm::dot(glm::vec2(p.velocity.x, p.velocity.z), you.ahead) < -0.5f ? 1.6f : 1.8f))
                         you.gap = std::min(you.gap, on - 2.0f);
                 }
+            if (you.driving && you.gap < 9.0f)
+                you.whom = traffic.stuck(4.0f, feet, 14.0f);
             you.route = [&](glm::vec2 a, glm::vec2 b, bool wheels) { return network.route(a, b, !wheels); };
             you.find = [&](const std::string& name, glm::vec2& at) {
                 std::vector<std::pair<std::string, glm::vec3>> all;
@@ -851,6 +856,10 @@ int main(int argc, char** argv)
         std::snprintf(line, sizeof line, "%zu vehicles and %zu people about", traffic.moving(), crowd.size());
         redline::log::info(line);
         redline::log::info(street.roll());
+        {
+            const auto n = city.nearestRoad(lastSeen);
+            redline::log::info("The street here is " + std::to_string(city.roads[size_t(n.road)].width) + " m wide, class " + std::to_string(city.roads[size_t(n.road)].cls));
+        }
         if (const std::string s = traffic.stuck(60.0f); !s.empty())
             redline::log::info("Standing still:" + s);
         std::sort(times.begin(), times.end());

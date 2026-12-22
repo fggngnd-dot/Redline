@@ -212,8 +212,9 @@ std::vector<std::pair<int, bool>> Network::way(glm::vec2 from, glm::vec2 to, boo
         auto go = [&, c = c](int arc, bool back) {
             const Arc& w = arcs[size_t(arc)];
             const int there = back ? w.from : w.to;
-            if (c + w.length < cost[size_t(there)]) {
-                cost[size_t(there)] = c + w.length;
+            const float far = w.length * (!onFoot && w.cls >= 4 ? 1.8f : 1.0f); // drivers keep to the wide streets
+            if (c + far < cost[size_t(there)]) {
+                cost[size_t(there)] = c + far;
                 by[size_t(there)] = {arc, back};
                 next.push({cost[size_t(there)], there});
             }

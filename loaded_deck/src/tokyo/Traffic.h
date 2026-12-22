@@ -24,7 +24,7 @@ public:
     ~Traffic();
 
     // walkers: things in the road to stop for (you, your car): where, how fast, how big round.
-    struct Obstacle { glm::vec2 at, velocity{0.0f}; float radius = 0.5f; };
+    struct Obstacle { glm::vec2 at, velocity{0.0f}; float radius = 0.5f; glm::vec2 nose{0.0f}; }; // nose: which way it points, if it is a car
     void update(float dt, const glm::vec3& eye, float hour, float seconds, const std::vector<Obstacle>& obstacles);
     void draw(const Garage& garage, const People& people, const glm::vec3& eye, float seconds, float nightLights, std::vector<redline::MeshInstance>& out,
               std::vector<redline::LocalLight>& lights, std::vector<glm::vec4>& bones) const;
@@ -40,7 +40,7 @@ public:
 
     size_t moving() const { return m_cars.size(); }
     // Who has stood still longer than that, and why; for the log.
-    std::string stuck(float seconds) const;
+    std::string stuck(float seconds, const glm::vec3& near = glm::vec3(0.0f), float within = 1e9f) const;
     // For sound: what is passing and how hard it's working.
     struct Passing { Model model; glm::vec3 at, velocity; float speed, throttle; uint32_t id; };
     std::vector<Passing> passing(const glm::vec3& ear, float within) const;
@@ -52,6 +52,7 @@ private:
         int before = -1, arc = 0, after = -1;
         float s = 0.0f, speed = 0.0f, want = 1.0f; // want: how fast this driver likes to go
         float push = 0.0f;                         // acceleration now
+        float aside = 0.0f;                        // metres it has pulled in to the left for you
         float waited = 0.0f, steer = 0.0f, spin = 0.0f, halt = 0.0f;
         glm::vec3 at{0.0f};
         glm::mat3 turn{1.0f};
@@ -80,6 +81,8 @@ private:
     std::vector<JPH::BodyID> m_parkedBody; // where it is near enough to bump into
     uint32_t m_next = 1;
     bool m_started = false;
+    float m_room = 0.0f; // metres of lane about you wide enough to share, counted at m_counted
+    glm::vec2 m_counted{1e9f};
 };
 
 } // namespace deck::tokyo

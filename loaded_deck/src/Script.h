@@ -26,7 +26,8 @@ public:
     struct Sense {
         glm::vec2 at{0.0f}, ahead{0.0f, -1.0f}; // you and where you look; at the wheel, the car and its nose
         float speed = 0.0f, gap = 1e9f;         // metres a second forward, and metres to whatever is in front
-        bool driving = false, street = true, offered = false; // offered: E would do something here
+        std::string whom;                       // and what it is doing
+        bool driving = false, street = true, offered = false, busy = false; // busy: on the launch, wait; offered: E would do something here
         std::function<bool(const std::string&, glm::vec2&)> find; // a place by name, in the frame `at` is in
         std::function<std::vector<glm::vec2>(glm::vec2, glm::vec2, bool)> route; // by street: from, to, at the wheel
     };

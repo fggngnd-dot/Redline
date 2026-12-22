@@ -124,15 +124,16 @@ bool Script::travel(const Step& s, float dt, const Sense& you, redline::PretendI
     glm::vec2 want = off / std::max(far, 1e-3f);
     float turn = std::atan2(-you.ahead.y * want.x + you.ahead.x * want.y, glm::dot(you.ahead, want)); // to the right
     // Not getting anywhere: step aside, or back off and try again.
-    m_still += dt;
+    if (m_dodge <= 0.0f) // waiting behind somebody is no fault of yours
+        m_still += wheels && you.gap < 9.0f ? dt * 0.25f : dt;
     if (glm::distance(m_was, you.at) > (wheels ? 1.0f : 0.5f)) {
         m_was = you.at;
         m_still = 0.0f;
     }
-    if (m_still > (wheels ? (you.gap < 9.0f ? 14.0f : 3.0f) : 0.8f)) {
+    if (m_still > (wheels ? 4.0f : 0.8f)) {
         char line[200];
-        std::snprintf(line, sizeof line, "Script: held up at %.1f,%.1f going for %.1f,%.1f (%zu of %zu), %.2f to the right, %.1f m/s, %.1f m to the next car", double(you.at.x), double(you.at.y),
-                      double(m_way[m_next].x), double(m_way[m_next].y), m_next, m_way.size(), double(turn), double(you.speed), double(std::min(you.gap, 999.0f)));
+        std::snprintf(line, sizeof line, "Script: held up at %.1f,%.1f going for %.1f,%.1f (%zu of %zu), %.2f to the right, %.1f m/s, %.1f m to the next car: %s", double(you.at.x), double(you.at.y),
+                      double(m_way[m_next].x), double(m_way[m_next].y), m_next, m_way.size(), double(turn), double(you.speed), double(std::min(you.gap, 999.0f)), you.whom.c_str());
         redline::log::info(line);
         m_still = 0.0f;
         m_dodge = wheels ? 2.2f : 0.7f + 0.25f * float(m_stuck);
@@ -184,13 +185,17 @@ std::string Script::step(redline::Window& window, float dt, const Sense& you, fl
     std::string snap;
     if (!done()) {
         const Step& s = m_steps[m_at];
-        if (m_frame == 0) {
+        if (m_frame == 0 && !(you.busy && (s.kind == Kind::Go || s.kind == Kind::Drive))) {
             redline::log::info("Script: " + s.text);
             if (s.cursor.x >= 0.0f)
                 m_cursor = s.cursor;
             snap = s.snap;
             // Mouse-look is 0.0022 radians a pixel, and up is towards the top of the screen.
             in.move = glm::vec2(s.turn.x, -s.turn.y) * 0.0174533f / 0.0022f;
+        }
+        if (you.busy && (s.kind == Kind::Go || s.kind == Kind::Drive)) {
+            window.pretend(in);
+            return snap;
         }
         if (s.kind != Kind::Keys) {
             bool there = true;

@@ -73,7 +73,7 @@ float Traffic::side(const Car& c, int arc) const
     // A wide one-way avenue has more than one lane; each driver has a favourite.
     if (a.oneWay && !a.tram && a.width > 6.5f && c.id % 3 == 0 && !wide(c.model))
         return a.width * 0.25f;
-    return a.lane();
+    return a.lane() - c.aside;
 }
 
 int Traffic::follow(const Car& c, Rng& rng) const
@@ -91,6 +91,8 @@ int Traffic::follow(const Car& c, Rng& rng) const
         if (turn < -0.6f || (c.tram() && (!b.tram || turn < 0.5f)) || (wide(c.model) && b.cls > 3))
             continue;
         float w = turn > 0.8f ? 5.0f : 1.6f;
+        if (!b.passes() && c.model != Model::Scooter)
+            w *= 0.01f; // only those who live there
         w *= b.cls <= a.cls ? 1.6f : b.cls >= 4 ? 0.35f : 0.8f;
         which[k] = o;
         best[k++] = w;
@@ -181,8 +183,14 @@ void Traffic::populate(const glm::vec3& eye, float hour, bool first)
             m_physics.removeAndDestroy(c.body);
         return gone;
     });
-    const size_t want = size_t(105.0f * busy(hour));
     const size_t trams = hour < 24.5f || hour > 29.0f ? 7 : 0; // the last cars went at about half past midnight
+    if (glm::distance(m_counted, here) > 40.0f) {
+        m_counted = here;
+        m_room = 0.0f;
+        for (int i : m_net.near(here, kRange))
+            m_room += m_net.arcs[size_t(i)].passes() ? m_net.arcs[size_t(i)].length : 0.0f;
+    }
+    const size_t want = size_t(std::min(105.0f, m_room / 55.0f) * busy(hour));
     size_t running = 0;
     for (const Car& c : m_cars)
         running += c.tram();
@@ -191,7 +199,7 @@ void Traffic::populate(const glm::vec3& eye, float hour, bool first)
     std::vector<int> near = m_net.near(here, kRange);
     std::erase_if(near, [&](int i) { return m_net.arcs[size_t(i)].length < 14.0f; });
     float total = 0.0f;
-    auto weight = [&](const Arc& a) { return a.length * (a.cls <= 1 ? 3.0f : a.cls == 2 ? 2.2f : a.cls == 3 ? 1.0f : a.cls == 4 ? 0.22f : 0.05f); };
+    auto weight = [&](const Arc& a) { return a.length * (a.passes() ? 1.0f : 0.02f) * (a.cls <= 1 ? 3.0f : a.cls == 2 ? 2.2f : a.cls == 3 ? 1.0f : a.cls == 4 ? 0.22f : 0.05f); };
     for (int i : near)
         total += weight(m_net.arcs[size_t(i)]);
     for (int tries = first ? 900 : 5; tries > 0 && total > 0.0f && m_cars.size() < want + trams; --tries) {
@@ -314,6 +322,16 @@ void Traffic::update(float dt, const glm::vec3& eye, float hour, float seconds, 
             if (glm::distance(near, p) < radius + c.width * 0.5f + 0.25f)
                 infront(f - half - radius - 0.4f, std::max(0.0f, glm::dot(vel, c.dir)), why, p);
         };
+        // In a narrow street, pull in to the left for you to get by.
+        bool meets = false;
+        if (!a.oneWay && !c.tram() && a.width < 7.0f)
+            for (const Obstacle& o : obstacles) {
+                const glm::vec2 to = o.at - glm::vec2(c.at.x, c.at.z);
+                const float f = glm::dot(to, c.dir);
+                meets = meets || (glm::dot(o.nose, c.dir) < -0.5f && f > -half && f < 28.0f && std::abs(to.x * c.dir.y - to.y * c.dir.x) < 4.0f);
+            }
+        const float easy = std::clamp(c.speed * 0.25f, 0.25f, 0.8f) * dt;
+        c.aside += std::clamp((meets ? 0.55f : 0.0f) - c.aside, -easy, easy);
         for (const Obstacle& o : obstacles)
             blocks(o.at, o.velocity, o.radius, "someone in the road");
         for (size_t o = 0; o < m_cars.size(); ++o) {
@@ -360,13 +378,13 @@ void Traffic::update(float dt, const glm::vec3& eye, float hour, float seconds, 
     solid(dt, eye);
 }
 
-std::string Traffic::stuck(float seconds) const
+std::string Traffic::stuck(float seconds, const glm::vec3& near, float within) const
 {
     std::string s;
     for (const Car& c : m_cars)
-        if (c.waited > seconds) {
+        if (c.waited > seconds && glm::distance(c.at, near) < within) {
             char line[160];
-            std::snprintf(line, sizeof line, " %s at %.0f,%.0f for %.0f s: %s at %.0f,%.0f;", Garage::spec(c.model).title, double(c.at.x), double(c.at.z), double(c.waited), c.why, double(c.whom.x), double(c.whom.y));
+            std::snprintf(line, sizeof line, " %s at %.1f,%.1f facing %.1f,%.1f for %.0f s: %s at %.1f,%.1f;", Garage::spec(c.model).title, double(c.at.x), double(c.at.z), double(c.dir.x), double(c.dir.y), double(c.waited), c.why, double(c.whom.x), double(c.whom.y));
             s += line;
         }
     return s;
