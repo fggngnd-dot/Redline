@@ -605,7 +605,9 @@ void GLRenderer::createTargets(glm::ivec2 size)
     m_targetSize = size;
     const int w = size.x, h = size.y;
     m_sceneColor = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_LINEAR);
-    m_sceneSurface = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_NEAREST);
+    // Normal + distance: 32-bit floats (in half floats the distance moves in 1-2 mm steps at
+    // arm's length, which ambient occlusion drew as contour rings across a close-up face).
+    m_sceneSurface = makeTexture(GL_RGBA32F, GL_RGBA, GL_FLOAT, w, h, GL_NEAREST);
     m_sceneAmbient = makeTexture(GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneMotion = makeTexture(GL_RG16F, GL_RG, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneDepth = makeTexture(GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, w, h, GL_NEAREST);

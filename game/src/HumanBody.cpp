@@ -1100,7 +1100,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             const int e = glm::length(p - eyeCentre[0]) < glm::length(p - eyeCentre[1]) ? 0 : 1;
             const glm::vec3 d = p - eyeCentre[e];
             const float t = std::clamp((glm::length(d) * scale - eyeRadius[e] * scale - 0.001f) / 0.009f, 0.0f, 1.0f);
-            return glm::vec2(std::atan2(d.y, d.x) * 3.0f, t); // around the eye, root .. tip
+            // Lower lid: short lashes (they end where t runs out sooner).
+            return glm::vec2(std::atan2(d.y, d.x) * 3.0f, d.y < 0.0f ? std::min(t * 1.9f, 1.0f) : t); // around the eye, root .. tip
         }, lo, "lashes");
     }
     if (!browTris.empty()) {
@@ -1273,12 +1274,6 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             std::snprintf(msg, sizeof msg, "Strand hair: %d strands from %d guides, %.0f mm long on average, %zu triangles",
                           st.strands, st.guides, st.meanLength * 1000.0f, strandHair.indices.size() / 3);
             redline::log::info(msg);
-            if (const char* dump = std::getenv("REDLINE_STRANDS_DUMP")) { // debug: the strands as an OBJ of lines
-                std::ofstream f(dump);
-                for (size_t i = 0; i < strandHair.vertices.size(); i += 2)
-                    f << "v " << strandHair.vertices[i].position.x << ' ' << strandHair.vertices[i].position.y << ' '
-                      << strandHair.vertices[i].position.z << '\n';
-            }
             if (!strandHair.indices.empty())
                 for (redline::Vertex& v : hairFull.vertices) {
                     const glm::vec3 in = v.position - hc;
@@ -1353,8 +1348,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             for (uint32_t i : hair.indices)
                 dst.bindPose.indices.push_back(base + i);
         };
-        if (!(std::getenv("REDLINE_STRANDS_ONLY") && !strandHair.indices.empty())) // debug: the strands alone
-            addHair(hairFull, out);
+        addHair(hairFull, out);
         if (strands && !strandHair.indices.empty()) {
             addHair(strandHair, *strands);
             strands->inverseBind = out.inverseBind;

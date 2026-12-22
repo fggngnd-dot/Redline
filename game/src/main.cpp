@@ -407,6 +407,7 @@ bool writeRadioDemo(const std::string& path)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
 //   --player-cam N D A H [L]   from frame N, frame Teo: camera D m away, A degrees round from his front, H m up,
 //                              looking at L m up (default 1.62: his face; screenshots of the character)
+//   --hair-strands N           real hairs grown through the player's groom (default 40000; 0 = the groom alone)
 //   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)

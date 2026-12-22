@@ -5,3 +5,4 @@ heroine-close | vvslov's Heroine, brought over from the GemProject: her own hair
 teo-frown | Teo frowning: wrinkles fold where his face squeezes, with a flush of blood and light through his ears | --nopeople --notraffic --player-cam 0 0.42 15 1.68 --hour 12.5 --face anger | at=40
 memorial-vigil | A vigil at a street memorial: candles, flowers, a photo and balloons where someone died | --hour 21 --memorial 3 --fly-at 2 --orbit 200 4.5 1.4
 funeral | A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died | --hour 11 --funeral 3
+heroine-strands | The Heroine up close: 32,000 strands of hair grown through her groom, lashes that blink with her lids | --nopeople --notraffic --player-pack heroine --player-at -64 0.2 -50 --player-cam 0 1.2 0 1.75 1.72 --player-cam-fov 13 | at=40

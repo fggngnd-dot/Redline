@@ -10,6 +10,7 @@
 #include "FaceSim.h"
 #include "HairSim.h"
 #include "HumanBody.h"
+#include "HairStrands.h"
 #include "HumanDetail.h"
 #include "SkinDetail.h"
 #include <glm/gtc/packing.hpp>
@@ -768,6 +769,53 @@ int main()
             redline::SkinnedMeshData plain;
             check(loadHumanBody(rig, look, plain, &err), "a wardrobe-only pack named as the body falls back safely", 1.0);
         }
+    }
+
+    // ---- HF6: strand hair ---------------------------------------------------
+    std::printf("-- strand hair\n");
+    {
+        CharacterLook look;
+        look.pack = "heroine";
+        look.groom = true;
+        if (const CharacterPack* her = characterPack("heroine"); her && her->hairColour)
+            look.hair = *her->hairColour;
+        look.strands = 20000;
+        redline::SkinnedMeshData body, strands;
+        std::string err;
+        const bool ok = loadHumanBody(rig, look, body, &err, nullptr, nullptr, nullptr, nullptr, &strands);
+        check(ok, "the Heroine loads with strand hair", ok ? 1.0 : 0.0);
+        if (ok) {
+            const size_t verts = strands.bindPose.vertices.size();
+            check(verts > 200000, "thousands of strands are grown through her groom (vertices)", double(verts));
+            check(strands.weights.size() == verts && strands.inverseBind.size() == body.inverseBind.size(),
+                  "they share her skeleton and hair guides (GPU skinned)", double(strands.inverseBind.size()));
+            // Each strand: a ribbon, two vertices a point, uv.x the side, uv.y root (0) to tip (1).
+            int badSide = 0, badLayer = 0, roots = 0, tips = 0;
+            for (const redline::Vertex& v : strands.bindPose.vertices) {
+                badSide += std::abs(std::abs(v.uv.x) - 1.0f) > 1e-4f;
+                badLayer += v.layer != kStrandLayer || int(v.material + 0.5f) != int(redline::Material::Strands);
+                roots += v.uv.y == 0.0f;
+                tips += v.uv.y == 1.0f;
+            }
+            check(badSide == 0 && badLayer == 0, "every vertex is a strand ribbon's (misses)", badSide + badLayer);
+            check(roots == tips && roots > 20000, "each strand runs root to tip (roots)", roots);
+            // The strands stay on her head: within her hair's reach of the crown.
+            const redline::Bounds& b = strands.bindPose.bounds;
+            const float span = b.max.y - b.min.y;
+            check(span > 2.0f && span < 6.0f, "the strands hang a bob's length (dm)", span);
+            // Lashes and brows grow as hairs in her body mesh (they blink with the lids).
+            int faceHairs = 0;
+            for (const redline::Vertex& v : body.bindPose.vertices)
+                faceHairs += v.layer == kStrandLayer;
+            check(faceHairs > 3000, "her lashes and brows are strands too (vertices)", faceHairs);
+        } else {
+            std::printf("%s\n", err.c_str());
+        }
+        // A look without strands keeps its groom alone (people on the street).
+        look.strands = 0;
+        redline::SkinnedMeshData plain, none;
+        loadHumanBody(rig, look, plain, &err, nullptr, nullptr, nullptr, nullptr, &none);
+        check(none.bindPose.vertices.empty(), "no strands unless asked for (vertices)", double(none.bindPose.vertices.size()));
     }
 
     return g_failed ? 1 : 0;

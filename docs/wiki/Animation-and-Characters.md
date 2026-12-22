@@ -21,7 +21,11 @@
 - **Fighting poses** (`fight/FightPose`), **gun poses** (`combat/WeaponPose`: arm IK on the weapon),
   **stealth poses**, **wound poses**, **dice and gear poses**, each built on the same layers and IK.
 - **Hair** (`HairSim`): guide bones on springs that swing, catch the wind, soak in the rain and get
-  messy. **Clothes** (`ClothSim`) move with the body and the wind.
+  messy. **Strand hair** (`HairStrands`): up close, the player's hair is ~40,000 real strands grown
+  through the groom (guides traced from the scalp, clumped children, uneven ends), drawn as
+  camera-facing ribbons a few hairs wide and lit with Marschner's three lobes (glint, light through,
+  coloured second highlight); lashes and brows are strands too and blink and frown with the face.
+  `--hair-strands N` sets how many (0 = the groom alone). **Clothes** (`ClothSim`) move with the body and the wind.
 - **The cinematic camera** (`game/src/camera/`): lenses, a camera operator's springs, cuts that keep
   the 180-degree line, action beats that cut to a building coming down, camera shake by distance.
 
