@@ -389,7 +389,7 @@ std::vector<Piece> scanCatalogue(const std::string& root)
     return out;
 }
 
-NodeRole nodeRole(const std::string& node)
+NodeRole nodeRole(const std::string& node, const std::string& piece)
 {
     NodeRole r;
     r.base = node;
@@ -400,6 +400,8 @@ NodeRole nodeRole(const std::string& node)
             r.base = node.substr(0, node.size() - 5);
         }
     }
+    if (!piece.empty() && r.base == piece)
+        return r;
     if (r.base.starts_with("glass_"))
         r.surface = r.base.find("mirror") != std::string::npos ? NodeRole::Surface::Mirror : NodeRole::Surface::Glass;
     else if (r.base.starts_with("glow_"))

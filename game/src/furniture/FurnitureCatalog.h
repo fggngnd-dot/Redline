@@ -103,6 +103,7 @@ struct NodeRole {
     Surface surface = Surface::Solid;
     std::string base; // the name without its _LODn ending
 };
-NodeRole nodeRole(const std::string& node);
+// `piece`: its id, as the fixed mesh is named after it ("glass_brass_coffee_table" is not a pane).
+NodeRole nodeRole(const std::string& node, const std::string& piece = {});
 
 } // namespace sandbox::furniture

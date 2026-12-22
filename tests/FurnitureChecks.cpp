@@ -90,6 +90,8 @@ int main()
     std::printf("Node names\n");
     check(nodeRole("door_left_LOD1").lod == 1 && nodeRole("door_left_LOD1").base == "door_left", "NAME_LOD1");
     check(nodeRole("body").lod == -1 && nodeRole("glass_top_LOD0").surface == NodeRole::Surface::Glass, "plain names, glass_");
+    check(nodeRole("glass_desk_LOD0", "glass_desk").surface == NodeRole::Surface::Solid && nodeRole("glass_top", "glass_desk").surface == NodeRole::Surface::Glass,
+          "a piece called glass_desk isn't all glass");
     check(nodeRole("glass_mirror_LOD0").surface == NodeRole::Surface::Mirror, "a mirror's glass is a mirror, not a window");
     {
         namespace fs = std::filesystem;

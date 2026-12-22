@@ -189,7 +189,7 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
     }
     std::vector<NodeRole> roles;
     for (const std::string& n : names)
-        roles.push_back(nodeRole(n));
+        roles.push_back(nodeRole(n, piece.id));
     // "throw", "throw_LOD1", "throw_LOD2": the one without an ending is the finest level, not every level.
     for (NodeRole& r : roles) {
         bool finest = false, lighter = false;
