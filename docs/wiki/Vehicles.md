@@ -48,7 +48,8 @@ Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their
    each tyre through full steering lock, full bump and full droop: no tyre may touch its body, and
    its top must tuck under the fender lip. Rear wheels may be bigger than the fronts
    (`CarDesign::rearWheelRadius`/`rearTyreWidth`, staggered like many supercars).
-4. Give it a plain, made-up make and model name (no real brands, no puns). See [[Contributing]].
+4. Give it a plain, made-up make and model name (no real brands, no puns), as one generation of a
+   family in [[Vehicle Families|Vehicle-Families]]. See [[Contributing]].
 5. Add a README shot.
 
 The standard for cars is as close to real life as possible: real depth and style, see-through grilles
