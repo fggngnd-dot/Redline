@@ -96,7 +96,7 @@ def mouth(name, P):
         return turn(P, 13.0) * J[:, None] + (lips * (1 - J) * out)[:, None] * [0, 1.0, 0]
     if name == "mouth-part-later": return (lips * J)[:, None] * [0, -3.4, 0.5] + (lips * (1 - J))[:, None] * [0, 1.4, 0.3]
     if name == "mouth-corner-puller":
-        return both(P, lambda q: pull(q, (27, -64, 88), (15, 14, 20), (5.6, 7.4, -4.6)) + pull(q, (40, -34, 76), (17, 14, 22), (1.6, 5.4, 2.6)) + pull(q, (33, -14, 82), (15, 6, 14), (0, 2.2, 0.8)))
+        return both(P, lambda q: pull(q, (27, -64, 88), (15, 14, 20), (6.6, 8.6, -5.4)) + pull(q, (38, -32, 78), (16, 13, 22), (1.8, 7.4, 4.2)) + pull(q, (33, -14, 82), (15, 6, 14), (0, 2.8, 1.0)) + pull(q, (30, -46, 88), (5, 13, 14), (0.6, 0.4, -1.9)))
     if name == "mouth-elevation": return (lips * (1 - J) * smooth(24 - x, 0, 12))[:, None] * [0, 3.2, 0.4] + both(P, lambda q: pull(q, (17, -44, 95), (9, 9, 12), (0.4, 2.0, 0)))
     if name == "mouth-depression": return both(P, lambda q: pull(q, (27, -65, 88), (13, 12, 20), (0.6, -4.6, -0.6))) + (lips * J)[:, None] * [0, -1.2, 0]
     if name == "mouth-retraction": return both(P, lambda q: pull(q, (28, -65, 88), (17, 13, 22), (6.0, -0.6, -4.4))) + (lips * J)[:, None] * [0, -1.0, 0]

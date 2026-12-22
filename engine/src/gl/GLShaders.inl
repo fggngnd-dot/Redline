@@ -974,7 +974,7 @@ void main()
         if (pick > cover * 1.6) drawn = 0.0;
         worldPos += W * sign(aUV.x) * drawn;
         uvOut.x = sign(aUV.x); // -1..1 across, whatever the width
-        vStrand = 1.0;
+        vStrand = abs(aUV.x) < 0.35 ? 0.3 : 1.0; // brow and stubble hairs: little of the sky's sheen
     }
     vDrawParams = aInstParams;
     vWorldPos = worldPos;
@@ -3067,7 +3067,7 @@ void main()
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
         float heat = clamp(vDrawParams.y, 0.0, 1.0);
         vec2 q = vec2(P.x + P.z * 0.7, P.y * 1.6 - uTime * 3.1);
-        float licks = valueNoise(q * 2.3) * 0.6 + valueNoise(q * 5.1 + 7.3) * 0.2;
+        float licks = valueNoise(q * 2.3) * 0.6 + valueNoise(q * 5.1 + 7.3) * 0.2 * vStrand;
         float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.35, 0.0, 1.0);
         vec3 ramp = t < 0.5 ? mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.36, 0.04), t * 2.0)
                             : mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);

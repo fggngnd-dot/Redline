@@ -121,7 +121,9 @@ def paint(P, R, N, pit, chart):
     rough -= 0.10 * oil; rough += 0.05 * (1 - pore) * onface; rough = rough * (1 - nail) + 0.30 * nail
     rough -= 0.22 * m["pink"]
     c = mix(c, (0.024, 0.015, 0.011), 0.97 * scalp)                                        # last, so no skin tone shows through the hair
+    seam = np.exp(-((H[:, 1] - face.lip_line(np.abs(H[:, 0]))) / 0.7) ** 2) * (np.abs(H[:, 0]) < 26.5) * (H[:, 2] > 70) * head     # where the lips meet no light gets in: dark and dull
     wet = face.inside(H) * head; c = mix(c, (0.200, 0.050, 0.042), wet); hgt = hgt * (1 - wet) + 0.1 * wet * mid; rough = rough * (1 - wet) + 0.42 * wet
+    c = mix(c, (0.050, 0.018, 0.015), 0.80 * seam); rough = rough * (1 - seam) + 0.90 * seam
     return np.clip(c, 0.004, 0.95), hgt, rough
 
 

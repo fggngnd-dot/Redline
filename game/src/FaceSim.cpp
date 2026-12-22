@@ -89,7 +89,8 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
         const float sm = std::clamp(in.smile, 0.0f, 1.0f) * (1.0f - p);
         add("mouth-corner-puller", sm * 0.9f);
         add("mouth-elevation", sm * 0.25f);
-        both("eye-left-slit", "eye-right-slit", sm * 0.22f);
+        both("eye-left-slit", "eye-right-slit", sm * 0.35f);
+        add("mouth-open", sm * 0.14f); // a wide smile shows the teeth
         both("eyebrows-left-up", "eyebrows-right-up", sm * 0.15f);
     }
 

@@ -1152,7 +1152,7 @@ LitVSOut LitVS(VSIn i)
         if (pick > cover * 1.6) drawn = 0.0;
         o.rel += W * (sign(i.uv.x) * drawn);
         uvOut.x = sign(i.uv.x); // -1..1 across, whatever the width
-        o.strand = 1.0;
+        o.strand = abs(i.uv.x) < 0.35 ? 0.3 : 1.0; // brow and stubble hairs lie on the skin: little of the sky's sheen reaches them
     }
     o.params = i.instParams;
     o.fade = i.instExtra.y;
@@ -3156,7 +3156,7 @@ LitOut LitPS(LitVSOut i)
             float3 T = normalize(strandT);
             ambient += (hairLobes(T, V, float3(0.0, 1.0, 0.0), albedo, 0.5, sc) * gSkyZenith +
                         hairLobes(T, V, normalize(float3(V.x, 0.3, V.z)), albedo, 0.5, sc) * gSkyHorizon * 0.5) *
-                       gAmbientIntensity * ao * 0.2;
+                       gAmbientIntensity * ao * 0.2 * i.strand;
         }
         color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
