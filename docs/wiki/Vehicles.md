@@ -18,7 +18,8 @@
   leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
 - **Reworked vehicles** (`tools/cars/reworked/`): everyday cars and trailers getting full Blender models in place
   of the ones built in code, at the same detail as The Collection and loaded the same way. In so far: the Hoshida
-  Serene, Sorano Pace, Garland Trailmaster and G-1500, Halden Brawler, Rhenwald R5, Voltaic Arc, Albrecht 920 Kestrel, the Garland G-650 rollback,
+  Serene, Sorano Pace, Garland Trailmaster and G-1500, Halden Brawler, Rhenwald R5, Voltaic Arc, Albrecht 920 Kestrel, the Halden
+  Brawler Pursuit police car (its roof bar's own lamps flash), the Varenna Fulmine (its doors swing up), the Garland G-650 rollback,
   the ComEdy bucket truck, and the semi's box trailer, tanker and flatbed.
   A trailer's landing legs wind down when it's dropped and each axle rides its own bumps; the pickup's solid rear
   axle lifts and tilts with its wheels, and its tailgate drops. `--drive N` puts you in one, `--open-up` opens it all,
