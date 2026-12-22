@@ -737,6 +737,15 @@
   "file": "https://archive.org/download/SSE_Library_BELLS/MISC/BELLMisc-BOUY_Bell%20buoy_CS_USC.flac",
   "ext": "flac"
  },
+ "usc/CERMCrsh_Pottery_fall_and_breaks": {
+  "title": "CERMCrsh_Pottery fall and breaks; several takes",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_CERAMICS",
+  "file": "https://archive.org/download/SSE_Library_CERAMICS/CRASH%20%26%20DEBRIS/CERMCrsh_Pottery%20fall%20and%20breaks%3B%20several%20takes_CS_USC.flac",
+  "ext": "flac"
+ },
  "usc/CRWDCheer_Outdoor_crowd_reactions_cheering_very_happy": {
   "title": "CRWDCheer_Outdoor crowd reactions; cheering; very happy",
   "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
@@ -763,6 +772,33 @@
   "page": "https://archive.org/details/SSE_Library_CROWDS",
   "file": "https://archive.org/download/SSE_Library_CROWDS/REACTION/CRWDReac_Crowd%20reactions%3B%20oohs%3B%20ahh%3B%20cheering%3B%20laughing%3B_CS_USC.flac",
   "ext": "flac"
+ },
+ "usc/ELECArc_arcing_and_sparking": {
+  "title": "ELECArc_Electrical arcing and sparking",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_ELECTRICITY",
+  "file": "https://archive.org/download/SSE_Library_ELECTRICITY/ARC/ELECArc_Electrical%20arcing%20and%20sparking_CS_USC.wav",
+  "ext": "wav"
+ },
+ "usc/G12_36_Cat_Meows": {
+  "title": "G12-36-Cat Meows",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/GOLD_TAPE_12_Animals",
+  "file": "https://archive.org/download/GOLD_TAPE_12_Animals/G12-36-Cat%20Meows.flac",
+  "ext": "flac"
+ },
+ "usc/G13-20_Small_Motorcycle": {
+  "title": "G13-20-Small Motorcycle",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/GOLD_TAPE_13_13.1_Cars",
+  "file": "https://archive.org/download/GOLD_TAPE_13_13.1_Cars/G13-20-Small%20Motorcycle.wav",
+  "ext": "wav"
  },
  "usc/G13_1_17_Old_Car_Starts_and_Idles": {
   "title": "G13.1-17-Old Car Starts and Idles",
@@ -1070,6 +1106,15 @@
   "file": "https://archive.org/download/GOLD_TAPE_40_Motors/G40-05-Electric%20Motor%20with%20Hiss.flac",
   "ext": "flac"
  },
+ "usc/G41-03_Motorcycle_Rumble": {
+  "title": "G41-03-Motorcycle Rumble",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/GOLD_TAPE_41_Motorcycles",
+  "file": "https://archive.org/download/GOLD_TAPE_41_Motorcycles/G41-03-Motorcycle%20Rumble.wav",
+  "ext": "wav"
+ },
  "usc/G41_07_Small_Motorcycle": {
   "title": "G41-07-Small Motorcycle",
   "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
@@ -1312,6 +1357,15 @@
   "page": "https://archive.org/details/SSE_Library_HORNS",
   "file": "https://archive.org/download/SSE_Library_HORNS/AIR%20POWERED/HORNAir_Fog%20horn%20in%20LA%20Harbor%3B%20boat%20motor%20in%20foreground_CS_USC.flac",
   "ext": "flac"
+ },
+ "usc/MACHCnst_Power_riveting": {
+  "title": "MACHCnst_Power riveting on steel building",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_MACHINES",
+  "file": "https://archive.org/download/SSE_Library_MACHINES/CONSTRUCTION/MACHCnst_Power%20riveting%20on%20steel%20building_CS_USC.wav",
+  "ext": "wav"
  },
  "usc/METLImpt_Metal_foley_for_car_crash_much_crunching": {
   "title": "METLImpt_Metal foley for car crash; much crunching",
@@ -1637,6 +1691,15 @@
   "file": "https://archive.org/download/SSE_Library_WEATHER/THUNDER/THUN_Thunder%3B%20long%20distant%20rolling%20sound_CS_USC.flac",
   "ext": "flac"
  },
+ "usc/TOOLPneu_Riveting_gun": {
+  "title": "TOOLPneu_Riveting gun",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_TOOLS",
+  "file": "https://archive.org/download/SSE_Library_TOOLS/PNEUMATIC/TOOLPneu_Riveting%20gun_CS_USC.wav",
+  "ext": "wav"
+ },
  "usc/VEHCar_Volkswagen_in_stop_in_large_garage": {
   "title": "VEHCar_Volkswagen in & stop in large garage",
   "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
@@ -1654,6 +1717,15 @@
   "page": "https://archive.org/details/SSE_Library_VEHICLES",
   "file": "https://archive.org/download/SSE_Library_VEHICLES/MOTORCYCLE/VEHMoto_Vespa%20scooter_CS_USC.flac",
   "ext": "flac"
+ },
+ "wm/Barrios_Divagacion_1912": {
+  "title": "Divagación chopiniana, Atlanta disc 344z (1912)",
+  "author": "Agustín Barrios, guitar",
+  "licence": "Public domain (published 1912)",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://commons.wikimedia.org/wiki/File:Divagaci%C3%B3n_chopiniana_Garc%C3%ADa_C%C3%A9lebre_concertista_de_guitarra_Agust%C3%ADn_Barrios_344z_1912_Atlanta_%28uxY-XDQ4zB4%29.ogg",
+  "file": "https://upload.wikimedia.org/wikipedia/commons/7/7b/Divagaci%C3%B3n_chopiniana_Garc%C3%ADa_C%C3%A9lebre_concertista_de_guitarra_Agust%C3%ADn_Barrios_344z_1912_Atlanta_%28uxY-XDQ4zB4%29.ogg",
+  "ext": "ogg"
  },
  "wm/WWS_102Ntramdoors": {
   "title": "WWS 102Ntramdoors.ogg",
@@ -1691,6 +1763,15 @@
   "file": "https://upload.wikimedia.org/wikipedia/commons/c/ce/WWS_Halfspeed.ogg",
   "ext": "ogg"
  },
+ "wm/WWS_PileDrivingRigSecondpile": {
+  "title": "WWS PileDrivingRigSecondpile.ogg",
+  "author": "Work With Sounds / Torsten Nilsson",
+  "licence": "CC BY 4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "page": "https://commons.wikimedia.org/wiki/File:WWS_PileDrivingRigSecondpile.ogg",
+  "file": "https://upload.wikimedia.org/wikipedia/commons/1/1b/WWS_PileDrivingRigSecondpile.ogg",
+  "ext": "ogg"
+ },
  "wm/WWS_Steamengineandsignalbell": {
   "title": "WWS Steamengineandsignalbell.ogg",
   "author": "Work With Sounds / Konrad Gutkowski",
@@ -1716,33 +1797,6 @@
   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
   "page": "https://commons.wikimedia.org/wiki/File:WWS_VolkswagenBeetle8211horn.ogg",
   "file": "https://upload.wikimedia.org/wikipedia/commons/8/8c/WWS_VolkswagenBeetle8211horn.ogg",
-  "ext": "ogg"
- },
- "usc/G12_36_Cat_Meows": {
-  "title": "G12-36-Cat Meows",
-  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
-  "licence": "CC0 1.0",
-  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "page": "https://archive.org/details/GOLD_TAPE_12_Animals",
-  "file": "https://archive.org/download/GOLD_TAPE_12_Animals/G12-36-Cat%20Meows.flac",
-  "ext": "flac"
- },
- "usc/CERMCrsh_Pottery_fall_and_breaks": {
-  "title": "CERMCrsh_Pottery fall and breaks; several takes",
-  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
-  "licence": "CC0 1.0",
-  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "page": "https://archive.org/details/SSE_Library_CERAMICS",
-  "file": "https://archive.org/download/SSE_Library_CERAMICS/CRASH%20%26%20DEBRIS/CERMCrsh_Pottery%20fall%20and%20breaks%3B%20several%20takes_CS_USC.flac",
-  "ext": "flac"
- },
- "wm/Barrios_Divagacion_1912": {
-  "title": "Divagación chopiniana, Atlanta disc 344z (1912)",
-  "author": "Agustín Barrios, guitar",
-  "licence": "Public domain (published 1912)",
-  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
-  "page": "https://commons.wikimedia.org/wiki/File:Divagaci%C3%B3n_chopiniana_Garc%C3%ADa_C%C3%A9lebre_concertista_de_guitarra_Agust%C3%ADn_Barrios_344z_1912_Atlanta_%28uxY-XDQ4zB4%29.ogg",
-  "file": "https://upload.wikimedia.org/wikipedia/commons/7/7b/Divagaci%C3%B3n_chopiniana_Garc%C3%ADa_C%C3%A9lebre_concertista_de_guitarra_Agust%C3%ADn_Barrios_344z_1912_Atlanta_%28uxY-XDQ4zB4%29.ogg",
   "ext": "ogg"
  }
 }

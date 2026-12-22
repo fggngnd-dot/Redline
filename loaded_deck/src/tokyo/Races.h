@@ -54,6 +54,8 @@ public:
 
     struct Mark { std::string name; glm::vec2 at; };
     std::vector<Mark> marks() const;
+    glm::vec3 slate(int which) const { return m_meets[which].slate; } // 0 the bikes, 1 the cars
+    glm::vec3 stand(int which) const { return slate(which) + glm::vec3(std::sin(m_meets[which].slateYaw), 0.0f, std::cos(m_meets[which].slateYaw)) * 2.0f; } // to talk to him
     std::string roll() const; // one line for the log
 
     static constexpr int kMostPaid = 2500; // he can't cover more than this on one bet

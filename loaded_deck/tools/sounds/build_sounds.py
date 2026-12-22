@@ -280,6 +280,15 @@ SOUNDS = {
     "music/record_jazz": [("cut", "mu/panama_1922", 2.1, 999.0), ("cut", "mu/panama_1923", 0.0, 999.0)],
     "music/piano": [("cut", "mu/goldberg_aria", 0.0, 999.0)],
     "music/strings": [("cut", "mu/air_bach", 4.0, 999.0)],
+    # Street races and building sites. The engine loops are held at one speed; the game raises and lowers them with the revs.
+    "race/twin_low": [("loop", "usc/G13-20_Small_Motorcycle", 58.0, 72.0, 0.4)],     # fires 37 times a second
+    "race/twin_high": [("loop", "usc/G41-03_Motorcycle_Rumble", 8.6, 11.6, 0.25)],   # about 69 a second
+    "race/car_low": [("loop", PRINZ, 9.2, 13.0, 0.3)],      # 1,590 rpm
+    "race/car_high": [("loop", PRINZ, 54.2, 58.8, 0.5)],    # 2,370 rpm, pulling
+    "site/pile_blow": [("hits", "wm/WWS_PileDrivingRigSecondpile", 3.0, 60.0, 8, 0.66)],
+    "site/rivet_gun": [("cut", "usc/TOOLPneu_Riveting_gun", 3.6, 5.8), ("cut", "usc/TOOLPneu_Riveting_gun", 6.0, 8.6), ("cut", "usc/TOOLPneu_Riveting_gun", 9.4, 11.6), ("cut", "usc/TOOLPneu_Riveting_gun", 13.0, 15.4)],
+    "site/riveting_far": [("loop", "usc/MACHCnst_Power_riveting", 1.0, 36.0, 1.0)],
+    "site/arc": [("cut", "usc/ELECArc_arcing_and_sparking", 1.0, 3.2), ("cut", "usc/ELECArc_arcing_and_sparking", 9.0, 11.8), ("cut", "usc/ELECArc_arcing_and_sparking", 18.0, 20.5)],
 }
 # The compositions. A recording being free does not make the tune free, so both are checked: every tune here was
 # in print or in performance before 1926 and its composer died before 1956. An old composer is not proof by itself:
@@ -298,7 +307,7 @@ TUNES = {
 }
 # Takes that must sound the moment they are played: any quiet before the first knock is trimmed off.
 PROMPT = ("roulette/ball_deflector", "roulette/ball_pocket", "roulette/ball_drop", "chips/", "slots/bell", "slots/reel_stop", "slots/coin_payout",
-          "coins/drop_coins", "room/glass_toast", "ship/horn", "ship/bell", "ship/valve_wheel", "ship/thunder", "tram/bell", "street/bicycle_bell", "cars/horn", "cars/small_horn", "pachinko/payout", "metal/bang")
+          "coins/drop_coins", "room/glass_toast", "ship/horn", "ship/bell", "ship/valve_wheel", "ship/thunder", "tram/bell", "street/bicycle_bell", "cars/horn", "cars/small_horn", "pachinko/payout", "metal/bang", "site/pile_blow")
 LOOPS = {k for k, v in SOUNDS.items() if v[0][0] in ("loop", "quilt", "scatter")}
 
 

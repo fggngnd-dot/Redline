@@ -460,12 +460,13 @@ void Races::sound(Sound& s, const glm::vec3& ear)
                 continue;
             const float idle = b ? Motorbike::kIdle : 700.0f, top = b ? Motorbike::kRedline : 6100.0f, u = std::clamp((st->rpm - idle) / (top - idle), 0.0f, 1.0f);
             const glm::vec3 at = st->position + glm::vec3(0, 0.5f, 0);
-            // Two recordings, one low in the revs and one high, handed over about the middle.
+            // Two recordings, one low in the revs and one high, handed over about the middle;
+            // each is played at the speed that puts its firing note where these revs put it.
             const float high = glm::smoothstep(0.25f, 0.55f, u), loud = (b ? 0.75f : 0.65f) * (0.55f + 0.45f * u);
             if (high < 0.99f)
-                s.from(b ? "race/twin_low" : "race/car_low", id, at, loud * std::sqrt(1.0f - high), 6.0f, 0.75f + 1.5f * u, st->velocity);
+                s.from(b ? "race/twin_low" : "race/car_low", id, at, loud * std::sqrt(1.0f - high), 6.0f, st->rpm / (b ? 2220.0f : 1590.0f), st->velocity);
             if (high > 0.01f)
-                s.from(b ? "race/twin_high" : "race/car_high", id, at, loud * std::sqrt(high), 7.0f, 0.55f + 0.75f * u, st->velocity);
+                s.from(b ? "race/twin_high" : "race/car_high", id, at, loud * std::sqrt(high), 7.0f, st->rpm / (b ? 4140.0f : 2370.0f), st->velocity);
         }
     }
 }
