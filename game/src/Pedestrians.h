@@ -576,6 +576,8 @@ public:
     // Someone who knows Teo reacts on seeing him: a wave and a hello (`warm`), or a hard look
     // and a muttered word. `line` is what they say ("" for nothing).
     void acknowledge(Pedestrian& p, const glm::vec3& player, bool warm, const std::string& line);
+    // Somebody in a dated event speaks up (springfield/DatedEvents.cpp).
+    void speak(Pedestrian& p, const std::string& line) { say(p, line, true); }
 private:
     void chooseNext(const World& world, Pedestrian& p, const glm::vec3* awayFrom);
     void react(Pedestrian& p, const Disturbance& d, float dist);

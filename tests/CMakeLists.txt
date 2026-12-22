@@ -298,6 +298,10 @@ target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
 # that comes out on the road at speed in 1955 and back again.
 add_executable(RedlineTimeTravelChecks TimeTravelChecks.cpp)
 target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
+# Springfield's calendar: the days, the paper's stories, and what each dated event
+# puts in the streets that the day before doesn't have.
+add_executable(RedlineSpringfieldEventsChecks SpringfieldEventsChecks.cpp)
+target_link_libraries(RedlineSpringfieldEventsChecks PRIVATE RedlineGame)
 
 # Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
 # white balance, lumens against measured street lighting, dying sodium cycle.

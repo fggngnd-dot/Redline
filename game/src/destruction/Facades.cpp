@@ -475,7 +475,7 @@ int FacadeDamage::blast(const glm::vec3& centre, float tntKg)
             for (size_t i = 0; i < plan.lots.size(); ++i) {
                 const Lot& l = plan.lots[i];
                 const float d = rectDistance(p, {l.x0, l.z0}, {l.x1, l.z1});
-                if (d <= reach && !l.house)
+                if (d <= reach && !l.house && !l.ownBuilding())
                     targets.push_back({d, bx, bz, i});
             }
         }
@@ -541,7 +541,7 @@ int FacadeDamage::impact(const glm::vec3& point, const glm::vec3& dir, float jou
                 continue;
             const BlockPlan plan = w.planBlock(x, z);
             for (const Lot& lot : plan.lots) {
-                if (lot.house || rectDistance({point.x, point.z}, {lot.x0, lot.z0}, {lot.x1, lot.z1}) > 2.5f)
+                if (lot.house || lot.ownBuilding() || rectDistance({point.x, point.z}, {lot.x0, lot.z0}, {lot.x1, lot.z1}) > 2.5f)
                     continue;
                 if (skipLot && skipLot(plan, lot))
                     continue;

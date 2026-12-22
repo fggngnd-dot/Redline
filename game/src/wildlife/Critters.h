@@ -64,7 +64,9 @@ struct BirdInfo {
 const BirdInfo& birdInfo(BirdKind kind);
 inline const char* birdName(BirdKind kind) { return birdInfo(kind).name; }
 
-enum class SnakeKind : uint8_t { TimberRattler, Copperhead, Cottonmouth, RatSnake, Python, Cobra, Count };
+enum class SnakeKind : uint8_t { TimberRattler, Copperhead, Cottonmouth, RatSnake, Python, Cobra,
+                                 MonocledCobra, // Springfield, 1953 (springfield/Calendar.h): never wild here
+                                 Count };
 constexpr int kSnakeKindCount = int(SnakeKind::Count);
 enum class SnakeMarks : uint8_t { Plain, Bands, Blotches, Hourglass, Saddles };
 
@@ -80,6 +82,7 @@ struct SnakeInfo {
     float venom = 0.0f;           // damage over the next half minute
     bool rattle = false;
     bool hood = false;            // rears up and spreads a hood
+    bool monocle = false;         // a pale ring on the back of it
     bool constrictor = false;
     float forest = 0.5f, open = 0.5f, mountains = 0.2f, wet = 0.2f;
     float weight = 0.3f;

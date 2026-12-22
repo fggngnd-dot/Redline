@@ -677,7 +677,7 @@ int DestructionSystem::towerFireNear(const glm::vec3& point, float reach)
             for (size_t i = 0; i < plan.lots.size(); ++i) {
                 const Lot& lot = plan.lots[i];
                 const float d = rectDistance(p, {lot.x0, lot.z0}, {lot.x1, lot.z1});
-                if (d > bestD || lot.house || lot.utility || lot.place != PlaceId::None || lotRemoved(lot.seed) ||
+                if (d > bestD || lot.house || lot.ownBuilding() || lot.utility || lot.place != PlaceId::None || lotRemoved(lot.seed) ||
                     breakableBuilding(plan, lot, 0.0f, nullptr))
                     continue;
                 bestD = d, bestBx = bx, bestBz = bz, bestLot = i, found = true;

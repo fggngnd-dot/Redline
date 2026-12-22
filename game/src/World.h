@@ -97,7 +97,8 @@ enum class ShopKind { None, CornerStore, Diner, Clothing };
 enum class Home : uint8_t { None, TPlan, Foursquare, Bungalow, SlabRock, Minimal, Ranch, Suburban };
 // The buildings round Springfield's square that are drawn as they really are (springfield/Square.h).
 enum class Front : uint8_t { None, Heers, HeersAnnex, BakerBlock, Landers, Nathan, StateSavings, QueenCity, Electric, Reps, Holland, Dixie, Weaver,
-                             WalkOver, LeviWolfe, Newberry, Woolworth, ShirtShop, Modern };
+                             WalkOver, LeviWolfe, Newberry, Woolworth, ShirtShop, Modern,
+                             Theater, AnimalShop }; // (these two: springfield/Downtown.h)
 
 struct Lot {
     float x0, z0, x1, z1;  // footprint (world metres)
@@ -117,6 +118,8 @@ struct Lot {
     bool driveRight = false;   // its drive is on the right, seen from the street
     Front front = Front::None; // one of the square's own buildings
     uint8_t open = 0;          // sides on the square, besides those on the block's edge (bit = as facing)
+    // Walls, windows and rooms all its own (springfield/Downtown.h): none of the city's window or breakable building code.
+    bool ownBuilding() const { return front == Front::Theater || front == Front::AnimalShop; }
 };
 
 // A detached garage in a back yard, at the end of its drive.

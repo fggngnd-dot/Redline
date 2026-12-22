@@ -194,6 +194,12 @@ struct Snake {
     float rattle = 0.0f;    // 0..1 rattling / hood spread
     float deadTime = 0.0f;
     glm::vec2 goal{0.0f};
+    // A dated event's snake (springfield/DatedEvents): keeps to a patch of ground, however far off Teo is, and
+    // rears up at whoever has it cornered while he isn't closer.
+    glm::vec2 home{0.0f};
+    float homeRadius = 0.0f; // 0: goes where it likes, tidied away when far from the player
+    glm::vec2 foe{0.0f};
+    bool cornered = false;
 };
 
 class WildlifeSystem {
@@ -234,6 +240,7 @@ public:
     bool hurtSnake(uint32_t id, float damage);
     Snake* findSnake(uint32_t id);
     void removeSnake(uint32_t id); // picked up
+    void killSnake(uint32_t id);   // by somebody else: no trophy for the player
     const std::vector<Snake>& snakes() const { return m_snakes; }
     uint32_t spawnSnake(const World& world, SnakeKind kind, const glm::vec2& at, float yaw);
     // A flock of a kind of bird at `at` (landed if it's a ground bird or a wader).

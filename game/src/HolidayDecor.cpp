@@ -455,7 +455,7 @@ void HolidayDecor::decorateShopfronts(const World& world, const BlockPlan& plan,
         return;
     MeshBuilder mb;
     for (const Lot& lot : plan.lots) {
-        if (lot.house || lot.utility || lot.place != PlaceId::None || lotRemoved(lot.seed))
+        if (lot.house || lot.ownBuilding() || lot.utility || lot.place != PlaceId::None || lotRemoved(lot.seed))
             continue;
         Random r(hashOf(lot.seed, 0x5116));
         const float keen = r.range(0.0f, 1.0f);

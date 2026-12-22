@@ -111,9 +111,9 @@ Date latestStart(const TownEvent& e, const Date& d)
 {
     if (e.weekday < 0 || daysBetween(e.first, d) < 0)
         return e.first;
-    Date s = daysBetween(e.last, d) > 0 ? e.last : on(d.year, d.month, d.day);
-    while (weekday(s) != e.weekday)
-        s.addDays(-1);
+    // Whole weeks on from the first one (which is on its weekday), up to today or the last.
+    Date s = e.first;
+    s.addDays(daysBetween(e.first, daysBetween(e.last, d) > 0 ? e.last : d) / 7 * 7);
     return s;
 }
 
@@ -151,7 +151,7 @@ const std::vector<Cobra>& cobras()
         {on(1953, 9, 3), {20, -2}, 0, CobraEnd::Hoe, "East Olive"},
         {on(1953, 9, 9), {19, -1}, 0, CobraEnd::CaughtByShop, "St. Louis Street"},
         {on(1953, 9, 9), {20, -1}, 0, CobraEnd::TearGas, "St. Louis Street"},
-        {on(1953, 9, 16), {19, -5}, 0, CobraEnd::Car, "East Chestnut"},
+        {on(1953, 9, 16), {19, -6}, 0, CobraEnd::Car, "East Chestnut"},
         {on(1953, 10, 1), {15, -1}, 0, CobraEnd::IcePick, "St. Louis Street"},
         {on(1953, 10, 5), {18, -2}, 0, CobraEnd::Hoe, "East Olive"},
         {on(1953, 10, 25), {19, -2}, 0, CobraEnd::CaughtForZoo, "East Olive"},

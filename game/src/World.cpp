@@ -8,6 +8,7 @@
 #include "power/Substations.h"
 #include "roads/RoadNetwork.h"
 #include "services/Places.h"
+#include "springfield/Downtown.h"
 #include "springfield/Houses.h"
 #include "springfield/Springfield.h"
 #include "springfield/Square.h"
@@ -1088,8 +1089,10 @@ BlockPlan World::planBlock(int bx, int bz) const
             }
             b.lots.push_back(lot);
         }
-    if (m_springfield)
+    if (m_springfield) {
         townLots(b);
+        springfield::downtownLots(b, m_s.year);
+    }
     return b;
 }
 

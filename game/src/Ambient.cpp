@@ -392,7 +392,7 @@ void PedestrianSystem::endActivity(Pedestrian& p, bool drop)
     const Prop held = heldProp(p);
     if (drop && held != Prop::None) {
         // Dropped on the spot (a phone, a coffee...); bags and boxes too when they run.
-        const bool tool = held == Prop::Broom || held == Prop::Mop || held == Prop::Rake || held == Prop::Squeegee ||
+        const bool tool = held == Prop::Broom || held == Prop::Mop || held == Prop::Rake || held == Prop::Hoe || held == Prop::Squeegee ||
                           held == Prop::Violin || held == Prop::DrumSticks || held == Prop::TrafficWand ||
                           held == Prop::StopPaddle;
         if (!tool && m_dropped.size() < 48) {
