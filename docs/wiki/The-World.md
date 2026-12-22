@@ -68,7 +68,10 @@ shops of Old Brick, a great park upstream (Mound Park) and bungalow streets on t
 low ground at the mouth is brought to street level (`Island::FlatArea::lowOnly`); the bluffs round
 it keep their shape and their woods. The city doesn't end in a hard line of full blocks: a block on
 its own (a strip of low ground along the shore) is left as country, and the edge blocks thin into
-houses on yards with their sheds and trees (`World::cityEdges`). Every eighth street bridges the Big
+houses on yards with their sheds and trees (`World::cityEdges`). Where an edge block looks out on open
+country its houses stop at a ragged line of their own, some way into the block. A few of the main streets
+run on into the country as lanes, only where the ground is dry and gentle enough, with one to three houses
+a block set back on their own footings (`World::laneHouses`). Every eighth street bridges the Big
 Muddy. The place name shows
 the quarter ("St. Lose - Downtown").
 

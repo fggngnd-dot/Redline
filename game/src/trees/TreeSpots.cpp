@@ -90,7 +90,12 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
     // on the beach, the foredunes or in the marsh.
     const bool coastal = nearSaltCoast(w, mid) && (w.island().heightAt(mid) < 90.0f || w.island().dune(mid) > 0.0f);
     // One tree at p if the ground takes it (rng: the draws that decide; i: its own seed).
+    std::vector<glm::vec4> homes; // houses along a state city's lanes: their plots stay clear
+    w.laneHouses(b.bx, b.bz, homes);
     auto plant = [&](glm::vec2 p, Random& draws, int i) {
+        for (const glm::vec4& r : homes)
+            if (p.x > r.x - 4.0f && p.y > r.y - 4.0f && p.x < r.z + 4.0f && p.y < r.w + 4.0f)
+                return;
         const float h = groundAt(w, p);
         const float slope = glm::length(w.island().slopeAt(p));
         if (h < 0.6f || slope > 1.25f || (slope > 0.85f && draws.chance(0.6f)))

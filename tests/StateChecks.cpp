@@ -205,6 +205,19 @@ int main()
             check(land(is, heel) && is.heightAt(heel) < 6.0f, "Misery: the Heel is low and flat (m)", is.heightAt(heel));
             const RiverInfo r = is.river({4400, -2000});
             check(r.halfWidth > 80.0f && r.distance < 200.0f, "Misery: the Big Muddy is wide (half width, m)", r.halfWidth);
+            // St. Lose's lanes out into the country: each house block on one has its lane built.
+            int laneBlocks = 0, laneBuilt = 0;
+            for (int bz = 0; bz < w->blocksPerSide(); ++bz)
+                for (int bx = 0; bx < w->blocksPerSide(); ++bx) {
+                    const int f = w->ribbonFace(bx, bz);
+                    if (f < 0)
+                        continue;
+                    ++laneBlocks;
+                    const RoadKind k = f == 0 ? w->roadX(bx, bz) : f == 1 ? w->roadX(bx, bz + 1) : f == 2 ? w->roadZ(bx, bz) : w->roadZ(bx + 1, bz);
+                    laneBuilt += k != RoadKind::None ? 1 : 0;
+                }
+            check(laneBlocks >= 8, "Misery: St. Lose has houses along lanes out of town (blocks)", laneBlocks);
+            check(laneBuilt == laneBlocks, "Misery: every one of them has its lane (blocks with a road)", laneBuilt);
         } else {
             float dune = 0.0f;
             for (float y = -2000.0f; y < 5000.0f; y += 40.0f)

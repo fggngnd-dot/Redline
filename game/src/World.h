@@ -24,6 +24,7 @@
 #include <mutex>
 #include <string>
 #include <utility>
+#include <array>
 #include <vector>
 
 namespace sandbox {
@@ -364,21 +365,29 @@ private:
         int8_t landmark = -1; // index into m_landmarks
         int8_t style = -1;    // a state city's block: its DistrictKind (no Shy Town district)
         float density = 0.0f;
+        int8_t ribbon = -1;   // a state city's lane into the country runs along this face (0 N, 1 S, 2 W, 3 E): houses
     };
     DistrictKind styleOf(const BlockInfo* in) const;
     void claimLandmark(LandmarkPlacement p, glm::vec2 size); // the blocks under its footprint
+    std::vector<std::array<int, 3>> m_ribbons; // the lanes' strips: axis (0 a Z strip), line, index
     void cityEdges(); // a state city's loose blocks dropped, its edge thinned (classifyBlocks)
 public:
     // A neighbour state's city quarter at p ("Downtown", "The Levee"...), or null.
     const char* cityQuarter(glm::vec2 p) const;
     // A neighbour state's city block's style (its DistrictKind as an int), or -1.
     int cityStyle(glm::vec2 p) const;
+    // A neighbour state's country block with houses along a lane out of its city: the face the
+    // lane runs along (0 north, 1 south, 2 west, 3 east), or -1.
+    int ribbonFace(int bx, int bz) const;
+    // Its houses' plots (x0, z0, x1, z1), facing the lane. The ground under them stays as it is.
+    void laneHouses(int bx, int bz, std::vector<glm::vec4>& out) const;
 private:
     bool cityBlock(glm::vec2 c, BlockInfo& b) const; // a neighbour state's city: this block's part in it
     struct Strip {
         RoadKind kind = RoadKind::None;
         bool el = false;
         float deck = 0.0f;
+        bool lane = false; // a state city's lane out into the country (kept though it ends)
     };
     const BlockInfo* info(int bx, int bz) const;
     const Strip* stripX(int bx, int lineZ) const;

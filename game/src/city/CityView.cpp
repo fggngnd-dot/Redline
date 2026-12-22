@@ -1,5 +1,4 @@
 #include "CityView.h"
-#include "../Surfaces.h"
 
 #include "../Simulation.h"
 #include "../Random.h"
@@ -129,11 +128,8 @@ CityView::CityView()
     }
     {
         // A patch: a square of newer, blacker asphalt, a little proud of the road (unit half size).
-        // (Asphalt like the road's, only darker and fresher: an untextured black square read as a hole.)
         MeshBuilder mb;
-        mb.texture = surfaces().asphalt;
-        mb.box({-1.0f, 0.0f, -1.0f}, {1.0f, 0.006f, 1.0f}, {0.55f, 0.55f, 0.57f}, Material::Asphalt);
-        mb.texture = -1;
+        mb.box({-1.0f, 0.0f, -1.0f}, {1.0f, 0.006f, 1.0f}, {0.035f, 0.035f, 0.037f}, Material::Plain);
         m_patch = upload(mb.data());
         // Hot patch being raked in: a heap, steaming black (scaled by how much is in).
         MeshBuilder fill;

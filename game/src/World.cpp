@@ -910,6 +910,108 @@ void World::cityEdges()
         b.style = int8_t(DistrictKind::Bungalow);
         b.density = around(bx, bz) <= 4 ? 0.15f : 0.2f; // (World::planBlock leaves more unbuilt the thinner)
     }
+    // A few of the main streets run on out into the country as lanes with houses strung along
+    // them, instead of the city stopping at a whole-block line. The ground stays as it is: a
+    // lane goes on only while it's dry and gentle enough for a country road (as layRoads
+    // judges one), and the houses stand on their own footings (ruralBlock).
+    const float rw = roadWidth(), p = pitch();
+    m_ribbons.clear();
+    auto laneOk = [&](int axis, int line, int i) {
+        // axis 0: the strip on x line `line` beside block row i (running along z); 1: on z line `line`.
+        const float across = m_origin[axis == 0 ? 0 : 1] + float(line) * p + rw * 0.5f;
+        const float start = m_origin[axis == 0 ? 1 : 0] + float(i) * p + rw, end = start + m_s.blockSize;
+        float prev = 0.0f;
+        for (int k = 0; k <= 8; ++k) {
+            const float t = glm::mix(start, end, float(k) / 8.0f);
+            const glm::vec2 q = axis == 0 ? glm::vec2(across, t) : glm::vec2(t, across);
+            const float h = m_island->heightAt(q);
+            if (h < -0.2f || h > 120.0f || (k > 0 && std::abs(h - prev) > 0.12f * m_s.blockSize / 8.0f))
+                return false;
+            if (m_island->river(q).distance < m_island->river(q).halfWidth + 15.0f)
+                return false;
+            prev = h;
+        }
+        return true;
+    };
+    auto open = [&](int bx, int bz) {
+        const BlockInfo* b = at(bx, bz);
+        return b && b->kind == BlockKind::Rural && b->style < 0 && b->ribbon < 0;
+    };
+    for (int axis = 0; axis < 2; ++axis) // 0: north-south streets (a line of constant x), 1: east-west
+        for (int line = 4; line < n; line += 4) {
+            // The two blocks either side of the street at step i along it, and the face of each on it.
+            auto side = [&](int i, int s) { return axis == 0 ? std::pair{line - 1 + s, i} : std::pair{i, line - 1 + s}; };
+            const int8_t face[2] = {int8_t(axis == 0 ? 3 : 1), int8_t(axis == 0 ? 2 : 0)};
+            int first = -1, last = -1;
+            for (int i = 0; i < n; ++i)
+                for (int s = 0; s < 2; ++s) {
+                    auto [x, z] = side(i, s);
+                    if (inCity(x, z)) {
+                        first = first < 0 ? i : first;
+                        last = i;
+                    }
+                }
+            if (first < 0)
+                continue;
+            for (int dir = -1; dir <= 1; dir += 2) {
+                Random rng(hashOf(m_s.seed, 1847, axis * 4096 + line, dir + 1));
+                if (!rng.chance(0.65f))
+                    continue;
+                const int len = rng.range(3, 8);
+                for (int k = 1; k <= len; ++k) {
+                    const int i = (dir < 0 ? first : last) + dir * k;
+                    if (i < 0 || i >= n || !laneOk(axis, line, i))
+                        break;
+                    auto [ax, az] = side(i, 0);
+                    auto [bx2, bz2] = side(i, 1);
+                    if (!open(ax, az) && !open(bx2, bz2))
+                        break;
+                    m_ribbons.push_back({axis, line, i});
+                    if (rng.chance(0.2f))
+                        continue; // a field between
+                    const int which = rng.range(0, 2); // 0: this side, 1: that side, 2: both
+                    for (int s = 0; s < 2; ++s) {
+                        auto [x, z] = side(i, s);
+                        if ((which == 2 || which == s) && open(x, z))
+                            at(x, z)->ribbon = face[s];
+                    }
+                }
+            }
+        }
+}
+
+int World::ribbonFace(int bx, int bz) const
+{
+    const BlockInfo* in = info(bx, bz);
+    return in ? in->ribbon : -1;
+}
+
+void World::laneHouses(int bx, int bz, std::vector<glm::vec4>& out) const
+{
+    const int face = ribbonFace(bx, bz);
+    if (face < 0)
+        return;
+    // One to three houses facing the lane, each on its own plot, set back behind a front lawn
+    // by its own depth: a loose line, not a row.
+    Random rng(hashOf(m_s.seed, 1851, legacyBlock(bx), legacyBlock(bz)));
+    const glm::vec2 lo = blockMin(bx, bz), hi = lo + glm::vec2(m_s.blockSize);
+    const int count = rng.range(1, 3);
+    const float slot = m_s.blockSize / float(count);
+    for (int k = 0; k < count; ++k) {
+        const float w = rng.range(11.0f, 15.0f), d = rng.range(10.0f, 13.0f);
+        const float back = rng.range(5.0f, 16.0f);
+        const float a = slot * float(k) + rng.range(2.0f, std::max(2.5f, slot - w - 2.0f)); // along the lane, from lo
+        glm::vec4 r;
+        switch (face) {
+        case 0: r = {lo.x + a, lo.y + back, lo.x + a + w, lo.y + back + d}; break;
+        case 1: r = {lo.x + a, hi.y - back - d, lo.x + a + w, hi.y - back}; break;
+        case 2: r = {lo.x + back, lo.y + a, lo.x + back + d, lo.y + a + w}; break;
+        default: r = {hi.x - back - d, lo.y + a, hi.x - back, lo.y + a + w}; break;
+        }
+        r.z = std::min(r.z, hi.x - 1.0f);
+        r.w = std::min(r.w, hi.y - 1.0f);
+        out.push_back(r);
+    }
 }
 
 void World::classifyBlocks()
@@ -1168,6 +1270,13 @@ void World::layRoads()
             }
         }
     if (neighbourState()) {
+        // A state city's lanes out into the country (cityEdges), kept even where they end.
+        for (const std::array<int, 3>& r : m_ribbons) {
+            Strip& st = (r[0] == 0 ? m_stripsZ : m_stripsX)[size_t(r[1]) * size_t(n) + size_t(r[2])];
+            if (st.kind == RoadKind::None)
+                st.kind = RoadKind::Country;
+            st.lane = true;
+        }
         mergeTownBlocks();
         pruneCountryStubs();
     }
@@ -1235,6 +1344,20 @@ void World::mergeTownBlocks()
 // left unbuilt (keep: the share built, thinning out at the town's edge) is all lawn and trees.
 void World::stateYards(BlockPlan& b, float gap, float keep) const
 {
+    // At a state city's edge the houses stop at a ragged line, not the block's: on each side
+    // that looks out on open country, the lots within a depth of their own (none to most of
+    // the block) are left as lawn and trees.
+    float inset[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // north (-z), south, west (-x), east
+    if (const BlockInfo* in = info(b.bx, b.bz); in && in->style >= 0) {
+        const int nb[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+        Random edge(hashOf(b.seed, 1849));
+        for (int k = 0; k < 4; ++k) {
+            const BlockInfo* o = info(b.bx + nb[k][0], b.bz + nb[k][1]);
+            const float depth = edge.range(-12.0f, 40.0f);
+            if (o && o->kind != BlockKind::Urban && o->kind != BlockKind::Park && o->kind != BlockKind::Landmark)
+                inset[k] = std::max(depth, 0.0f);
+        }
+    }
     std::vector<Lot> kept;
     for (Lot& lot : b.lots) {
         if (!lot.house || lot.place != PlaceId::None || lot.utility || lot.shop != ShopKind::None) {
@@ -1242,7 +1365,9 @@ void World::stateYards(BlockPlan& b, float gap, float keep) const
             continue;
         }
         Random rng(hashOf(lot.seed, 41));
-        const bool built = rng.chance(keep);
+        const glm::vec2 lc{(lot.x0 + lot.x1) * 0.5f, (lot.z0 + lot.z1) * 0.5f};
+        const bool past = lc.y - b.z0 < inset[0] || b.z1 - lc.y < inset[1] || lc.x - b.x0 < inset[2] || b.x1 - lc.x < inset[3];
+        const bool built = rng.chance(keep) && !past;
         // The whole plot, to the middle of the gaps either side, is lawn.
         const glm::vec4 plot{lot.x0 - gap, lot.z0 - gap, lot.x1 + gap, lot.z1 + gap};
         b.yards.push_back(plot);
@@ -1324,12 +1449,12 @@ void World::pruneCountryStubs()
         for (int line = 1; line < n; ++line)
             for (int i = 0; i < n; ++i) {
                 Strip& sx = m_stripsX[size_t(line) * size_t(n) + size_t(i)];
-                if (rural(sx.kind) && (degree(i, line) == 1 || degree(i + 1, line) == 1)) {
+                if (rural(sx.kind) && !sx.lane && (degree(i, line) == 1 || degree(i + 1, line) == 1)) {
                     sx.kind = RoadKind::None;
                     changed = true;
                 }
                 Strip& sz = m_stripsZ[size_t(line) * size_t(n) + size_t(i)];
-                if (rural(sz.kind) && (degree(line, i) == 1 || degree(line, i + 1) == 1)) {
+                if (rural(sz.kind) && !sz.lane && (degree(line, i) == 1 || degree(line, i + 1) == 1)) {
                     sz.kind = RoadKind::None;
                     changed = true;
                 }

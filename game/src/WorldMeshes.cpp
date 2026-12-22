@@ -1721,6 +1721,28 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
     // as one mesh of the trees' pictures (trees/Impostors).
     wild::wildBlockDetails(mb, w, b, far, g_buildingCollision);
 
+    // Houses along a lane out of a state city (World::cityEdges), each on footings down to the slope.
+    std::vector<glm::vec4> homes;
+    w.laneHouses(b.bx, b.bz, homes);
+    for (size_t k = 0; k < homes.size(); ++k) {
+        const glm::vec4& r = homes[k];
+        float lowest = 1e9f, highest = -1e9f;
+        for (const glm::vec2& q : {glm::vec2(r.x, r.y), glm::vec2(r.z, r.w), glm::vec2(r.x, r.w), glm::vec2(r.z, r.y)}) {
+            lowest = std::min(lowest, groundAt(w, q));
+            highest = std::max(highest, groundAt(w, q));
+        }
+        if (lowest < -0.2f || highest - lowest > 3.5f)
+            continue;
+        Lot home{r.x, r.y, r.z, r.w, hashOf(b.seed, 44, int(k))};
+        home.house = true;
+        mb.texture = surfaces().concrete;
+        mb.box({home.x0 + 0.5f, lowest - 0.3f, home.z0 + 0.5f}, {home.x1 - 0.5f, highest + 0.15f, home.z1 - 0.5f}, glm::vec3(0.8f), Material::Concrete);
+        mb.texture = -1;
+        house(mb, home, highest + 0.15f, far);
+    }
+    if (!homes.empty())
+        return; // (no farm on the same block)
+
     // The odd farm on flat land: a house and a red barn.
     Random farm(hashOf(b.seed, 41));
     if (forest < 0.5f && mountain < 0.05f && farm.chance(0.07f) && !wildPlaces.nearPoi(mid, 45.0f) &&

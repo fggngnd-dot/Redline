@@ -568,7 +568,9 @@ void TreeField::update(const World& world, const redline::WorldStreamer& streame
             const glm::vec2 lo = world.blockMin(cx * per, cz * per);
             const glm::vec2 hi = world.blockMin(std::min(cx * per + per - 1, last), std::min(cz * per + per - 1, last)) + glm::vec2(pitch);
             const float d = blockDistance(lo, hi, v);
-            if (d < farFrom || d > reach)
+            // Near by on the map but drawn at the far level all the same (seen from high up: the
+            // streamer goes by the distance in the air), it needs its far woods too.
+            if (d > reach || (d < farFrom && streamer.shareAtOrFiner({cx, cz}, view, LayerMid) >= 1.0f))
                 continue;
             bool ready = true;
             for (int z = cz * per; z < cz * per + per && ready; ++z)
