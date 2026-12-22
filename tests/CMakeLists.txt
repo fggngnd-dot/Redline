@@ -299,6 +299,10 @@ target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
 add_executable(RedlineTimeTravelChecks TimeTravelChecks.cpp)
 target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
 
+# What he changes in the past: the record of it, the town of every later year, and the newspaper that reports it.
+add_executable(RedlinePastChecks PastChecks.cpp)
+target_link_libraries(RedlinePastChecks PRIVATE RedlineGame)
+
 # Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
 # white balance, lumens against measured street lighting, dying sodium cycle.
 add_executable(RedlinePhotometryChecks PhotometryChecks.cpp)

@@ -127,3 +127,31 @@ Guessed:
 - Before 1941 the streets have no cars yet: that period is still to come.
   From 1980 they are the crime game's modern cars, with about one old one in a
   hundred.
+
+## The newspaper, the oak and what you change
+
+The Queen City Courier is ours (the town's real papers had
+[other names](https://thelibrary.org/post/springfield-newspapers-timeline)). Its
+stories are in `game/src/timetravel/NewsStories.cpp`; the ones marked (R) there
+report something that happened, in our words:
+
+| Story | From |
+| --- | --- |
+| Heer's: the fire of June 1913, seven floors opened in September 1915 to 21,000 visitors, the 1951 addition with escalators and air conditioning, closed 1995, 80 apartments since 2014 | [Heer's Department Store](https://en.wikipedia.org/wiki/Heer%27s_Department_Store) |
+| The number 66, proposed by telegram from the Colonial Hotel on April 30, 1926; the plaza opened there on its hundredth birthday | [Springfield's history of Route 66](https://springfieldmo.org/history-of-route-66), [KY3](https://www.ky3.com/2026/04/30/route-66-springfield-dedicates-birthplace-plaza-marking-route-66s-100th-anniversary/) |
+| The last streetcars, August 2, 1937 | [Missouri Life](https://missourilife.com/?p=118270) |
+| O'Reilly General Hospital: dedicated November 8, 1941, 91 buildings growing to 258, over 100,000 patients, closed September 30, 1946, sold for a college in December 1954 | [O'Reilly General Hospital](https://en.wikipedia.org/wiki/O%27Reilly_General_Hospital) |
+| April 1953's ice storm, July's drought listing, the three-story chain store announced for the square | [Springfield Diary 1953](https://thelibrary.org/blogs/article.cfm?aid=3606) |
+| Free seedlings from the state nursery at Licking, and its 114 degrees in 1954 | [Making Missouri Green](https://mdc.mo.gov/magazines/missouri-conservationist/1997-11/making-missouri-green) |
+| How many people live here, each census | [Springfield, Missouri](https://en.wikipedia.org/wiki/Springfield,_Missouri) |
+| What shoes and coffee cost in 1955 | [Historic Prices, 1955](https://www.mclib.info/Research/Morris-County-Library-Reference-Guides/Historic-Prices/Historic-Prices-1950s/Historic-Prices-1955) |
+
+- The oak you plant grows as a northern red oak in the open does: about 20 m high
+  and 60 cm through after seventy years
+  ([Silvics of North America](https://research.fs.usda.gov/silvics/northern-red-oak)).
+- The type is Old Standard, PT Serif and UnifrakturCook (SIL Open Font License).
+  The photographs are the game's own renders, printed through a halftone screen.
+
+Made up: every other story, all quotations, the paper's prices, the Tread-Over
+Boot Shop's fire of December 3, 1955, the crate of seedlings on the square, and
+of course anything you knock down.

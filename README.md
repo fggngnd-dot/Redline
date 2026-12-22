@@ -1004,6 +1004,13 @@ primes it), and at 100 mph it goes. **X** lifts it off its wheels to hover and
 fly (Space up, Ctrl down). Out of the car, hold **T** by a bin or dumpster to
 take trash and by the car's fuel lid to load it.
 
+What you do in one year is there in every later one. On the public square in
+1955, hold **T** at the boot shop's door to shut off its sparking neon sign, or
+by the crate of free oak seedlings to take one and plant it; knock a building
+down and it is a parking lot from then on. **N** (on foot) takes out the
+newspaper you left home with, which rewrites itself as you go. Racks on the
+square sell the day's own paper.
+
 To get updates later: in Command Prompt, `cd Redline` then `git pull`, and
 press Ctrl+F5 again in Visual Studio.
 
