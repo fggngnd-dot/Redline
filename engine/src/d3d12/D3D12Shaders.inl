@@ -2594,7 +2594,7 @@ LitOut LitPS(LitVSOut i)
             float2 euv = float2(e.x * 0.5 + 0.5, 0.5 - e.y * 0.5);
             albedo = tAlbedo.SampleGrad(sAniso, float3(euv, i.layer), ddx(i.uv), ddy(i.uv)).rgb;
             float2 q = float2(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0);
-            occ = 1.0 - 0.45 * smoothstep(0.05, 0.62, q.y); // the upper lid and its lashes shade the top
+            occ = 1.0 - 0.62 * smoothstep(-0.02, 0.50, q.y); // the upper lid and its lashes shade the top
             occ *= 1.0 - 0.25 * smoothstep(0.55, 0.9, abs(q.x));
             albedo *= occ;
             N = Ne; // (a wet, smooth surface: no normal map)
@@ -3043,6 +3043,8 @@ LitOut LitPS(LitVSOut i)
         bool personShade = i.mat == MAT_SKIN || i.mat == MAT_EYE || i.mat == MAT_STRANDS || ownWet || i.noSnow > 0.5;
         float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 2.2) : 0.0) * contact * cloudShadow(i.rel + gCameraPos);
         gemSun = shadow;
+        // The deepest creases (shut lips, nostrils, eye corners) are finer than the shadow map: the baked shade keeps the sun out.
+        if (i.mat == MAT_SKIN) shadow *= smoothstep(0.08, 0.40, (texAO - 0.2) / 0.8);
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
         float3 H = normalize(L + V);
@@ -3110,7 +3112,7 @@ LitOut LitPS(LitVSOut i)
         }
         if (strandRibbon) {
             float3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet);
+            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet) * i.strand; // (short hairs lying on the skin: less glint)
             diffuse = scatter;
         }
         if (fur) {

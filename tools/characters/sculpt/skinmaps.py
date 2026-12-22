@@ -62,8 +62,8 @@ def paint(P, R, N, pit, chart):
     m = groom.masks(H); m = {k: np.asarray(v * (head > 0), np.float32) for k, v in m.items()}
     lips, beard = m["lips"], m["beard"] * smooth(P[:, 1], EYES - 165, EYES - 118)
     big, mid, fine = noise(Q, 2.2, 3, 1), noise(Q, 9.0, 4, 2), noise(Q, 45.0, 3, 3)
-    c = mix(np.tile(np.float32([0.350, 0.192, 0.120]), (n, 1)), (0.400, 0.230, 0.147), smooth(big, 0.3, 0.7))
-    c = mix(c, (0.325, 0.162, 0.098), 0.40 * smooth(mid, 0.35, 0.75))
+    c = mix(np.tile(np.float32([0.316, 0.170, 0.106]), (n, 1)), (0.362, 0.204, 0.130), smooth(big, 0.3, 0.7))
+    c = mix(c, (0.325, 0.162, 0.098), 0.55 * smooth(mid, 0.35, 0.75))
     # the rest of the body: joints redder and darker, palms and soles pale and pink
     x, y = np.abs(P[:, 0]), P[:, 1]
     along = (x - B.SHOULDER[0]) * B.U[0] + (y - B.SHOULDER[1]) * B.U[1]; out = (x - B.SHOULDER[0]) * B.N[0] + (y - B.SHOULDER[1]) * B.N[1]
@@ -93,7 +93,7 @@ def paint(P, R, N, pit, chart):
     under, eye, scalp, brow, blood = m["under"], m["eye"], m["scalp"], m["brow"], m["blood"]
     c = mix(c, (0.385, 0.150, 0.092), blood * (0.30 + 0.30 * smooth(mid, 0.2, 0.8)))
     c = mix(c, (0.22, 0.095, 0.075), 0.45 * under); c = mix(c, (0.24, 0.10, 0.070), 0.22 * eye)
-    c = mix(c, (0.180, 0.104, 0.078), 0.48 * beard * (0.75 + 0.5 * smooth(mid, 0.3, 0.7))); c = mix(c, (0.14, 0.075, 0.050), 0.40 * brow)
+    c = mix(c, (0.180, 0.104, 0.078), 0.60 * beard * (0.75 + 0.5 * smooth(mid, 0.3, 0.7))); c = mix(c, (0.105, 0.057, 0.039), 0.54 * brow)
     spots = np.zeros(n)                                                                    # freckles and sun marks: small, few, each its own strength
     for scale, seed in ((7.5, 80), (12.0, 84), (17.0, 88)):
         a, _ = cells(Q, scale, seed); own = noise(Q, scale * 0.45, 1, seed)
@@ -154,6 +154,9 @@ def main():
         hn, dr, pit = high.at(P, k.N)
         col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn); img = k.image(col)
         shade = k.of(ao) * (1 - 0.65 * np.clip(pit / 0.9, 0, 1))
+        if name == "face":                                                                     # shut lips and the mouth behind them: no light
+            q = P + dr - [0, EYES, 0]; lid = (np.abs(q[:, 0]) < 26.5) * (q[:, 2] > 60) * (np.abs(q[:, 1] + 65) < 12)
+            shade = shade * (1 - 0.97 * lid * np.maximum(np.exp(-((q[:, 1] - face.lip_line(np.abs(q[:, 0]))) / 0.9) ** 2), face.inside(q)))
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)
             strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)

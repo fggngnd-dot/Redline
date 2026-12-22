@@ -10,7 +10,7 @@ from scipy.spatial import cKDTree
 import head
 from field import normals, spline
 
-BROW = [(8, 11.2), (18, 14.0), (30, 17.2), (40, 17.6), (53, 11.5)]          # x, height of its middle
+BROW = [(8, 10.2), (18, 12.4), (30, 14.6), (40, 15.0), (54, 10.4)]          # x, height of its middle
 CROWN = np.array([-10.0, 106.0, -52.0])
 
 
@@ -44,8 +44,8 @@ def masks(P):
     blood = (0.5 * np.exp(-((x / 17) ** 2 + ((y + 34) / 9) ** 2)) * (z > 90) + 0.65 * np.exp(-(((x - 42) / 17) ** 2 + ((y + 28) / 15) ** 2)) * (z > 40)
              + 0.8 * (1 - on_head) * (1 - smooth(z, 4, 16)) * smooth(y, -46, -34) + 0.35 * np.exp(-((x / 14) ** 2 + ((y + 98) / 11) ** 2)) * (z > 70))
     brow_y = between(x, BROW)
-    wide = between(x, [(8, 4.0), (18, 4.6), (30, 4.0), (42, 2.8), (53, 1.0)])
-    brow = np.exp(-np.abs((y - brow_y) / wide) ** 2.6) * smooth(x, 7, 13) * (1 - smooth(x, 47, 54)) * (z > 55)
+    wide = between(x, [(8, 4.4), (18, 5.0), (30, 4.6), (42, 3.4), (54, 1.4)])
+    brow = np.exp(-np.abs((y - brow_y) / wide) ** 2.6) * smooth(x, 7, 13) * (1 - smooth(x, 48, 55)) * (z > 55)
     pink = np.zeros(len(P))                                                   # the wet corner of the eye
     for at, r in head.CARUNCLE: pink = np.maximum(pink, 1 - smooth(np.linalg.norm(np.column_stack([x, y, z]) - at, axis=1), r + 0.1, r + 1.0))
     return dict(pink=pink, scalp=scalp, lips=lips, beard=beard, eye=eye, under=under, blood=np.clip(blood, 0, 1), brow=brow)
@@ -161,4 +161,4 @@ def stubble(g, n, rng, points=2):
 def grow(P, V, F, seed=1983, scalp=66000):
     rng = np.random.default_rng(seed)
     g = Ground(P, V, F, masks(P))
-    return dict(scalp=scalp_hair(g, scalp, rng), brow=brow_hair(g, 1500, rng), lash=lash_hair(rng), stubble=stubble(g, 15000, rng)), g
+    return dict(scalp=scalp_hair(g, scalp, rng), brow=brow_hair(g, 2050, rng), lash=lash_hair(rng), stubble=stubble(g, 15000, rng)), g

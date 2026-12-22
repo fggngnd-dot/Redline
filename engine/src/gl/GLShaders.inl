@@ -2902,6 +2902,8 @@ void main()
         // People (skin, eyes, hair, their clothes): a soft penumbra (see sunShadowSoft).
         bool personShade = vMaterial == MAT_SKIN || vMaterial == MAT_EYE || vMaterial == MAT_STRANDS || ownWet || vNoSnow > 0.5;
         shadow = (personShade ? sunShadowSoft(vMaterial == MAT_SKIN ? 3.0 : 2.2) : sunShadow()) * contact * cloudShadow(P);
+        // The deepest creases of skin are finer than the shadow map: the baked shade keeps the sun out (see the Direct3D 12 shader).
+        if (vMaterial == MAT_SKIN) shadow *= smoothstep(0.08, 0.40, (texAO - 0.2) / 0.8);
         float NdotLraw = dot(N, L);
         float NdotL = clamp(NdotLraw, 0.0, 1.0);
         vec3 H = normalize(L + V);
@@ -2965,7 +2967,7 @@ void main()
         }
         if (strandRibbon) {
             vec3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet);
+            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet) * vStrand;
             diffuse = scatter;
         }
         if (fur) {

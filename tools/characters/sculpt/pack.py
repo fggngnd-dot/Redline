@@ -210,6 +210,8 @@ def main():
     import look
     im = look.iris_image(1024); px = np.empty(1024 * 1024 * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(1024, 1024, 4)[::-1, :, :3]
     from PIL import Image
+    g = np.abs(np.arange(1024) + 0.5 - 512) / 256; rim = np.clip((np.hypot(g[None], g[:, None]) - 0.94) / 0.12, 0, 1)[..., None]
+    px = px * (np.array([0.42, 0.46, 0.55]) * (1 - rim) + np.array([0.70, 0.68, 0.66]) * rim)         # the game has no lid shadow or dish: the tones carry it
     srgb = np.where(px <= 0.0031308, px * 12.92, 1.055 * np.maximum(px, 1e-6) ** (1 / 2.4) - 0.055)
     for kind, arr in (("albedo", srgb), ("normal", np.full_like(px, 0.5) + [0, 0, 0.5]), ("arm", np.full_like(px, 0) + [1, 0.05, 0])):
         Image.fromarray((arr.clip(0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(a[4], "eye_%s.jpg" % kind), quality=95, subsampling=0)
