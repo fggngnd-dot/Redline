@@ -16,4 +16,4 @@ for f in glob.glob(os.path.join(here, "tn_*.py")):
     text |= {c for c in open(f, encoding="utf-8").read() if ord(c) > 0x2E80}
 for name in ("ZenKakuGothicNew-Bold", "DelaGothicOne-Regular", "YujiBoku-Regular"):
     subprocess.run([sys.executable, "-m", "fontTools.subset", os.path.join(sys.argv[1], name + ".ttf"), "--text=" + "".join(sorted(text)),
-                    "--output-file=" + os.path.join(here, "fonts", name + "-subset.ttf")], check=True)
+                    "--output-file=" + os.path.join(here, "fonts", (name + "-fathom" if name.startswith("Zen") else name) + "-subset.ttf")], check=True)  # the streets and vehicles have their own Zen Kaku subset
