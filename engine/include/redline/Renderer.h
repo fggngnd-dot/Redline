@@ -370,6 +370,11 @@ struct ScreenEffects {
     float fringe = 0.0f;       // 0..1: strong colour fringing and a radial smear out from the centre (a hard landing)
     float flash = 0.0f;        // 0..1: the picture blown out toward a pale cyan-white (one over-exposed frame)
     float backdrop = 0.0f;     // 0..1: a heavy blur (about 20 px at 1080p) behind a menu
+    // Water on the lens or windscreen (flying through cloud, rain on the glass): not how you
+    // feel, but drawn in the same pass. lensWater 0..1 how many drops; lensStreak 0..1 how fast
+    // they run back across the glass (0 = beads that cling).
+    float lensWater = 0.0f;
+    float lensStreak = 0.0f;
     bool any() const
     {
         return blur > 0.0f || doubleVision > 0.0f || wobble > 0.0f || vignette > 0.0f || desaturate != 0.0f ||

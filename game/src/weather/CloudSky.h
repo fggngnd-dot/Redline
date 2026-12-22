@@ -85,4 +85,14 @@ private:
     float m_banks = 0.0f;
 };
 
+// Water on the lens or windscreen while flying through cloud (clouds C4). Cloud droplets
+// gather on the glass in a second or two inside a cloud, then run off or dry over ~8 s in
+// clear air; the faster you go, the more they streak back. Pure: tested.
+struct LensWater {
+    float water = 0.0f;  // 0..1 how many drops (ScreenEffects::lensWater)
+    float streak = 0.0f; // 0..1 how fast they run (ScreenEffects::lensStreak)
+    // density: the cloud where the camera is (CloudSky::densityAt), speed in m/s.
+    void update(float density, float speed, float dt);
+};
+
 } // namespace sandbox::weather

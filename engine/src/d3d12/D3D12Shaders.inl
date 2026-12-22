@@ -79,7 +79,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
-    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w spare
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w water on the lens (lensDrops)
     float4 gCloudMapInfo;    // volumetric clouds (Clouds.h): xy weather map corner (world X/Z), z its size (m), w 1 / cloud pass width
     float4 gCloudSky;        // xy cloud drift (m), z the sun above the clouds, w frame number
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
@@ -3823,6 +3823,35 @@ float localBase(float2 uv, float here, float blend)
     return sum / max(wsum, 1e-5);
 }
 
+// Water on the lens or windscreen (clouds C4; ScreenEffects::lensWater): beads of water that
+// cling and, the faster you go (lensStreak), run back across the glass in streaks. Each drop is
+// a tiny lens: the picture through it upside down and pulled in, with a darker rim.
+float lensHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float2 lensDrops(float2 uv, float aspect, float t, float water, float streak, float upY, out float rim)
+{
+    rim = 0.0;
+    float2 offs = float2(0.0, 0.0);
+    for (int layer = 0; layer < 2; ++layer) {
+        float size = layer == 0 ? 0.05 : 0.024;
+        float stretch = 1.0 + streak * 3.0;
+        float2 p = float2(uv.x * aspect, uv.y * upY) / size;
+        p.y = p.y / stretch - t * streak * (layer == 0 ? 2.5 : 4.0); // run "up" the screen: back over the glass
+        float2 cell = floor(p), f = frac(p) - 0.5;
+        float h = lensHash(cell + float(layer) * 17.0);
+        if (h > water * (layer == 0 ? 0.32 : 0.45)) continue;
+        float2 c = (float2(lensHash(cell + 3.1), lensHash(cell + 7.7)) - 0.5) * 0.45;
+        float r = lerp(0.12, 0.28, lensHash(cell + 11.3));
+        float2 d = f - c;
+        float dist = length(d) / r;
+        if (dist < 1.0) {
+            float bulge = sqrt(1.0 - dist * dist);
+            offs += -d * size * 2.2 * bulge * float2(1.0 / aspect, stretch * upY);
+            rim = max(rim, smoothstep(0.8, 1.0, dist) * (0.6 + 0.4 * d.y / max(length(d), 1e-4) * sign(upY))); // darker on one side: lit from above
+        }
+    }
+    return offs;
+}
+
 float4 TonemapPS(FullscreenOut i) : SV_Target
 {
     float4 fxA = gDrawParams, fxB = gMeshRot0, fxC = gMeshRot1;
@@ -3889,6 +3918,15 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
             if (gCamera.w > 0.0)
                 c += lensDirtAndGhosts(i.uv, bloom);
         }
+    }
+    // Water on the lens (gUpscale.w: water 0..1, plus 2 x streak 0..63 packed above it; see lensDrops).
+    if (gUpscale.w > 0.0) {
+        float streakCode = floor(gUpscale.w * 0.5);
+        float water = gUpscale.w - streakCode * 2.0;
+        float rim;
+        float2 o = lensDrops(i.uv, gInvScreenSize.y / gInvScreenSize.x, t, water, streakCode / 63.0, -1.0, rim);
+        if (any(o != 0.0) || rim > 0.0)
+            c = sceneAt(i.uv + o) * (1.0 - 0.22 * rim) + 0.015 * (1.0 - rim);
     }
     // Local exposure (Renderer::localExposure): gMeshRot2.y highlight contrast
     // (0 = off), .z shadow contrast, .w middle grey (log2) without auto

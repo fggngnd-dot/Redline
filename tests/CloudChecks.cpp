@@ -168,6 +168,17 @@ int main()
         check(clearGround > 0.6f, "in fair weather far away the sun shines on most of the ground", clearGround);
     }
 
+    {
+        // Clouds C4: water on the lens gathers in cloud and clears in clear air.
+        sandbox::weather::LensWater lw;
+        for (int i = 0; i < 180; ++i) lw.update(0.3f, 60.0f, 1.0f / 60.0f); // 3 s through cloud at 60 m/s
+        const float wet = lw.water;
+        check(wet > 0.8f, "three seconds in cloud wets the lens", wet);
+        check(lw.streak > 0.5f, "at 60 m/s the drops streak back", lw.streak);
+        for (int i = 0; i < 900; ++i) lw.update(0.0f, 60.0f, 1.0f / 60.0f); // 15 s in clear air
+        check(lw.water < 0.02f, "out in clear air the slipstream clears it", lw.water);
+    }
+
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll cloud checks passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

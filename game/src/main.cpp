@@ -868,6 +868,7 @@ struct Options {
     bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
     float cloudBanks = -1.0f;     // --cloud-banks A: force the evening cloud banks round the island (0..1)
     bool intoCloud = false;       // --into-cloud: at frame 10 move the --camera into the nearest thick cloud (screenshots)
+    float lensWater = -1.0f, lensStreak = 0.0f; // --lens-water A [S]: force water on the lens (screenshots)
     int cloudFlight = -1;         // --cloud-flight N: a shot on a straight flight through a big cloud's heart: 0 entering, 1 deep in it, 2 breaking out
     int cloudQuality = -1;         // --cloud-quality 0-3: march steps 48/72/110/160 (-1: the Clouds setting) // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
@@ -1346,6 +1347,10 @@ Options parseOptions(int argc, char** argv)
             o.cloudBanks = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--into-cloud")) {
             o.intoCloud = true;
+        } else if (!std::strcmp(argv[i], "--lens-water") && i + 1 < argc) {
+            o.lensWater = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.lensStreak = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--cloud-flight") && i + 1 < argc) {
             o.cloudFlight = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2);
             o.intoCloud = true;
@@ -10973,6 +10978,22 @@ int run(int argc, char** argv, bool timeTravel)
             if (fl.tintAmount > 0.0f) {
                 fx.tint = glm::vec3(float((fl.tint >> 16) & 255u), float((fl.tint >> 8) & 255u), float(fl.tint & 255u)) / 255.0f;
                 fx.tintAmount = std::max(fx.tintAmount, fl.tintAmount);
+            }
+        }
+        {
+            // Flying through cloud: water beads on the lens (or windscreen) and streaks back (clouds C4).
+            static sandbox::weather::LensWater lensWater;
+            static glm::vec3 lastLensPos = viewPos;
+            const float speed = dt > 0.0f ? glm::length(viewPos - lastLensPos) / dt : 0.0f;
+            lastLensPos = viewPos;
+            lensWater.update(sim.clouds().densityAt(viewPos), std::min(speed, 300.0f), dt);
+            if (opt.lensWater >= 0.0f) {
+                lensWater.water = opt.lensWater;
+                lensWater.streak = opt.lensStreak;
+            }
+            if (!warming && !titleShot) {
+                renderer.screenEffects.lensWater = lensWater.water;
+                renderer.screenEffects.lensStreak = lensWater.streak;
             }
         }
         if (dashNow && !panelNow)

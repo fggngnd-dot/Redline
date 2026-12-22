@@ -152,7 +152,7 @@ struct FrameConstants {
     glm::vec4 waveLook;
     glm::vec4 wakes[120];      // water milestone 3: boats' wakes
     glm::vec4 wakeInfo;
-    glm::vec4 upscale; // x: texture mip bias (DLSS samples textures as if at the window's size), y debug view, z film curve, w spare
+    glm::vec4 upscale; // x: texture mip bias (DLSS samples textures as if at the window's size), y debug view, z film curve, w water on the lens (packed)
     glm::vec4 cloudMapInfo; // volumetric clouds: weather map corner, size, 1 / cloud pass width
     glm::vec4 cloudSky;     // drift, sun above the clouds, frame number
     glm::vec4 cloudMarch;   // lowest base, highest top, steps, history usable
@@ -3273,7 +3273,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             if (const char* mb = std::getenv("REDLINE_DLSS_MIP_BIAS"))
                 mipBias = std::strtof(mb, nullptr);
         }
-        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), 0.0f};
+        // w: water on the lens for the tone map (ScreenEffects): the amount 0..1, plus 2 x the streak speed in 64 steps.
+        const float lensWater = std::clamp(screenEffects.lensWater, 0.0f, 0.999f);
+        const float lensPacked = lensWater > 0.0f ? lensWater + 2.0f * std::floor(std::clamp(screenEffects.lensStreak, 0.0f, 1.0f) * 63.0f + 0.5f) : 0.0f;
+        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), lensPacked};
         prepareClouds(env, camPos, &fc.cloudMapInfo);
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;

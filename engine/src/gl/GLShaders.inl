@@ -3768,11 +3768,40 @@ vec3 lensDirtAndGhosts(vec2 uv, vec3 bloom)
 uniform vec4 uDisplay;    // gamma, film grain, colour-blind filter (0-3), its strength
 uniform float uGrainSeed;
 // How the player feels (ScreenEffects): A blur, double vision, wobble, vignette;
-// B desaturate, hue shift, pulse, blackout; C tint rgb, amount; D time, fringe, flash, backdrop.
+// Water on the lens or windscreen (clouds C4; ScreenEffects::lensWater): beads of water that
+// cling and, the faster you go (lensStreak), run back across the glass in streaks. Each drop is
+// a tiny lens: the picture through it upside down and pulled in, with a darker rim.
+float lensHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec2 lensDrops(vec2 uv, float aspect, float t, float water, float streak, float upY, out float rim)
+{
+    rim = 0.0;
+    vec2 offs = vec2(0.0);
+    for (int layer = 0; layer < 2; ++layer) {
+        float size = layer == 0 ? 0.05 : 0.024;
+        float stretch = 1.0 + streak * 3.0;
+        vec2 p = vec2(uv.x * aspect, uv.y * upY) / size;
+        p.y = p.y / stretch - t * streak * (layer == 0 ? 2.5 : 4.0); // run "up" the screen: back over the glass
+        vec2 cell = floor(p), f = fract(p) - 0.5;
+        float h = lensHash(cell + float(layer) * 17.0);
+        if (h > water * (layer == 0 ? 0.32 : 0.45)) continue;
+        vec2 c = (vec2(lensHash(cell + 3.1), lensHash(cell + 7.7)) - 0.5) * 0.45;
+        float r = mix(0.12, 0.28, lensHash(cell + 11.3));
+        vec2 d = f - c;
+        float dist = length(d) / r;
+        if (dist < 1.0) {
+            float bulge = sqrt(1.0 - dist * dist);
+            offs += -d * size * 2.2 * bulge * vec2(1.0 / aspect, stretch * upY);
+            rim = max(rim, smoothstep(0.8, 1.0, dist) * (0.6 + 0.4 * d.y / max(length(d), 1e-4) * sign(upY))); // darker on one side: lit from above
+        }
+    }
+    return offs;
+}
+// B desaturate, hue shift, pulse, blackout; C tint rgb, amount; D time, fringe, flash, backdrop; E lens water, lens streak.
 uniform vec4 uFxA;
 uniform vec4 uFxB;
 uniform vec4 uFxC;
 uniform vec4 uFxD;
+uniform vec4 uFxE;
 out vec4 fragColor;
 vec3 sceneAt(vec2 uv)
 {
@@ -3846,6 +3875,13 @@ void main()
             if (uBloomStrength > 0.0)
                 c += lensDirtAndGhosts(uv, texture(uBloom, uv).rgb / 6.0);
         }
+    }
+    if (uFxE.x > 0.0) {
+        float rim;
+        vec2 size = vec2(textureSize(uScene, 0));
+        vec2 o = lensDrops(uv, size.x / size.y, uFxD.x, uFxE.x, uFxE.y, 1.0, rim);
+        if (o != vec2(0.0) || rim > 0.0)
+            c = sceneAt(uv + o) * (1.0 - 0.22 * rim) + 0.015 * (1.0 - rim);
     }
     float localStops = 0.0;
     if (uLocalInfo.x > 0.0) {

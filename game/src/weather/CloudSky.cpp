@@ -211,4 +211,15 @@ float CloudSky::sightDistance(glm::vec3 p) const
     return 3.0f / (d * redline::clouds::kExtinction);
 }
 
+void LensWater::update(float density, float speed, float dt)
+{
+    const float wetting = std::clamp(density / 0.15f, 0.0f, 1.0f); // even a cloud's thin skin wets the glass
+    if (wetting > 0.0f)
+        water += (wetting - water) * (1.0f - std::exp(-dt / 1.5f));
+    else
+        water -= water * (1.0f - std::exp(-dt / (speed > 30.0f ? 3.0f : 8.0f))); // the slipstream clears it faster
+    water = std::clamp(water, 0.0f, 1.0f);
+    streak = std::clamp(speed / 70.0f, 0.0f, 1.0f);
+}
+
 } // namespace sandbox::weather
