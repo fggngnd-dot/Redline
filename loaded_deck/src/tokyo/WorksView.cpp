@@ -117,7 +117,7 @@ void Works::drawShiba(const People& people, const Stage& s, const glm::vec3& eye
             s.lamp(h.r.at + glm::vec3(0, 0.05f, 0), glm::vec3(1.0f, 0.28f, 0.06f) * (1.4f * h.r.hot), 2.6f);
     }
     if (!m_on[0]) {
-        if (!m_tin)
+        if (m_empty && !m_tin)
             s.put(m_tinMesh.get(), kTinAt + glm::vec3(0.1f, 0, 0.25f), yawed(0.5f));
         return;
     }

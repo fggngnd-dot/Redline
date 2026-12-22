@@ -79,7 +79,8 @@ in five**; run `odds 300 ginza` on a quiet PC and put them in.
   [159 kg](https://en.wikipedia.org/wiki/Honda_CB77). Its name and badges are not used.
 - Rivet gangs of heater, catcher, holder and driver, with the rivet thrown hot
   and caught in a bucket
-  ([Fire Engineering](https://www.fireengineering.com/)).
+  ([Fire Engineering](https://www.fireengineering.com/fire-safety/structural-steel-riveted-connections/),
+  [Practical Machinist](https://www.practicalmachinist.com/forum/threads/hot-riveting-question.289326/)).
 - A small diesel hammer strikes 45 to 60 times a minute with a stroke of up to
   2.5 m ([Kobe manual](https://vulcanhammer.info/wp-content/uploads/2017/08/kobe-fsm.pdf)).
   Ours strikes 45.

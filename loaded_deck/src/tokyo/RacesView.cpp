@@ -161,7 +161,11 @@ void Races::upload()
             const float a = (float(k) + 0.5f) * kPi * 0.5f;
             g.bar({{std::sin(a) * 0.056f, -0.258f, std::cos(a) * 0.056f}, {std::sin(a) * 0.056f, -0.135f, std::cos(a) * 0.056f}}, 0.0028f, tin, 5);
         }
-        glass.turned({0, -0.247f, 0}, {{0.040f, 0.0f}, {0.047f, 0.02f}, {0.049f, 0.05f}, {0.046f, 0.085f}, {0.040f, 0.104f}}, glow({3.4f, 0.22f, 0.10f}), 24);
+        const std::vector<glm::vec2> chimney{{0.040f, 0.0f}, {0.047f, 0.02f}, {0.049f, 0.05f}, {0.046f, 0.085f}, {0.040f, 0.104f}};
+        glass.turned({0, -0.247f, 0}, chimney, glow({2.4f, 0.12f, 0.05f}), 24);
+        Geo clear;
+        clear.turned({0, -0.247f, 0}, chimney, glow({2.2f, 1.25f, 0.50f}), 24);
+        m_clear = std::make_unique<redline::Mesh>(clear.data());
         m_lantern = std::make_unique<redline::Mesh>(g.data());
         m_glass = std::make_unique<redline::Mesh>(glass.data());
     }
@@ -254,8 +258,8 @@ void Races::drawGathering(const Meet& m, const People& people, const glm::vec3& 
     const glm::vec3 table = m.slate - left * 0.80f, lamp = table + facing * glm::vec3(0.27f, 1.54f, -0.07f);
     s.put(m_table.get(), table, facing);
     s.put(m_lantern.get(), lamp);
-    s.put(m_glass.get(), lamp);
-    s.lamp(lamp + to * 0.12f - glm::vec3(0, 0.2f, 0), glm::vec3(1.0f, 0.20f, 0.09f) * 2.8f, 4.5f);
+    s.put(m_clear.get(), lamp);
+    s.lamp(lamp + to * 0.12f - glm::vec3(0, 0.2f, 0), glm::vec3(1.0f, 0.66f, 0.32f) * 2.4f, 4.5f);
     Person book;
     book.dress = Dress::OldMan;
     book.at = m.slate;

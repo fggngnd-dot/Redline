@@ -294,7 +294,7 @@ void Works::haul(float dt, const Wheel* wheel, float wet, Night& night)
 // --- All of it -----------------------------------------------------------------------------
 void Works::update(float dt, const redline::Window& w, const glm::vec3& feet, const Wheel* wheel, float hour, float seconds, const Weather& weather, const Tonight& tonight, Night& night)
 {
-    (void)hour;
+    m_empty = !tonight.on("works_shiba") && hour > 21.5f; // the gale has sent them home; before that they are only late
     m_on[0] = tonight.on("works_shiba");
     m_on[1] = tonight.on("works_ginza");
     m_wind = weather.wind;
@@ -425,7 +425,7 @@ std::string Works::offer(const glm::vec3& feet, const Wheel* wheel) const
             return m_shifts < kMostShifts ? "Take the bucket and catch rivets, $2 each" : "";
         if (glm::distance(flat(p), flat(kBookAt)) < 2.2f && p.y < 1.5f && m_drive != Drive::Finished)
             return "Bet on how many blows the pile takes";
-    } else if (!m_tin && glm::distance(local(feet), kTinAt) < 1.5f)
+    } else if (m_empty && !m_tin && glm::distance(local(feet), kTinAt) < 1.5f)
         return "Take the foreman's pay tin";
     if (m_on[1] && glm::distance(flat(feet), flat(yard(kGanger))) < 2.2f)
         return "Ask about work";

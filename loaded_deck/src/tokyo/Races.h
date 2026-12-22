@@ -131,7 +131,7 @@ private:
     float m_offYaw = 0.0f;
     struct Noise { std::string name; glm::vec3 at; float gain, near, pitch; };
     std::vector<Noise> m_noises;
-    std::unique_ptr<redline::Mesh> m_drum, m_coals, m_flame, m_slate, m_table, m_lantern, m_glass;
+    std::unique_ptr<redline::Mesh> m_drum, m_coals, m_flame, m_slate, m_table, m_lantern, m_glass, m_clear; // the starter's glass is red, the bookmaker's clear
 };
 
 } // namespace deck::tokyo

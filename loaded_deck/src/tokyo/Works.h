@@ -107,7 +107,7 @@ private:
     glm::vec2 m_bucket{0.0f, 1.3f}; // across, up; in the catcher's plane
     float m_next = 0.0f, m_swing = 0.0f, m_ring = 9.0f, m_gun = -1.0f, m_glowing = 0.0f;
     int m_thrown = 0, m_caught = 0, m_run = 0, m_dropped = 0, m_shifts = 0, m_earned = 0, m_joint = 0;
-    bool m_tin = false; // the pay tin's been had
+    bool m_tin = false, m_empty = false; // the pay tin's been had
 
     // The haulage.
     Load m_load;
