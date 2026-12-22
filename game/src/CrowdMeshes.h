@@ -29,6 +29,7 @@ public:
     bool load(const PedestrianSystem& people, DressTier tier = DressTier::Mild);
     bool loaded() const { return !m_looks.empty(); }
     DressTier tier() const { return m_tier; }
+    int year() const { return m_year; } // the dressYear() they were built for
 
     // Adds an instance for everyone in view. `blend`: how far between the
     // last two simulation steps this frame is.
@@ -72,6 +73,7 @@ public:
 
 private:
     DressTier m_tier = DressTier::Mild;
+    int m_year = 0;
     struct Look {
         redline::SkinnedMeshData full, light;
         HairRig hair; // the guides both bodies' hair is bound to

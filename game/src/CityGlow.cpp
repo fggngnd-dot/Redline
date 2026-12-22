@@ -28,6 +28,7 @@ float upwardRatio(Fixture f)
     case Fixture::LowPressureSodium90W: return 0.05f;
     case Fixture::Incandescent60W: return 0.30f;
     case Fixture::FluorescentT8: return 0.10f;
+    case Fixture::IncandescentPostTop: return 0.35f; // a bare globe shines all ways
     default: return 0.1f;
     }
 }

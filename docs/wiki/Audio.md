@@ -31,6 +31,9 @@ hardware drum machines count as real.
 - **The score** (`game/src/music/`): a music director picks the cue and intensity from what is
   happening (sneaking, a fight, a chase, heat). There is **no ambient background music** in normal
   free roam on purpose.
+- **Radio stations** (`game/src/radio/`): every station keeps its own clock running whether you listen or not, in
+  your car, in shops and in passing traffic. Songs are in `assets/sounds/stations`, with their licences. The time
+  travel game has its own dial for each year ([[The-World]]).
 - **The police radio** keys up, hisses and squelches with real walkie-talkie recordings. Dispatcher and
   officer lines show as subtitles until real voice takes are recorded; the radio effect chain is ready
   for them.

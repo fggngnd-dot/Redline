@@ -4,17 +4,50 @@
 #include <glm/gtc/packing.hpp>
 #include <algorithm>
 #include <cmath>
+#include "redline/Parallel.h"
+#include <mutex>
+#include <shared_mutex>
 #include <stdexcept>
 
 namespace redline {
 
 namespace {
 MeshUploader* g_uploader = nullptr;
+// Worker threads call prepare() under a shared lock; changing the uploader
+// takes it exclusively, so it waits for them.
+std::shared_mutex& uploaderLock()
+{
+    static std::shared_mutex m;
+    return m;
+}
 }
 
 UploadCounters g_uploads; // main thread only, like every Mesh
 
-void setMeshUploader(MeshUploader* uploader) { g_uploader = uploader; }
+void setMeshUploader(MeshUploader* uploader)
+{
+    std::unique_lock lock(uploaderLock());
+    g_uploader = uploader;
+}
+
+std::unique_ptr<PreparedUpload> prepareMeshUpload(const MeshData& data)
+{
+    if (data.indices.empty())
+        return nullptr;
+    std::shared_lock lock(uploaderLock());
+    return g_uploader ? g_uploader->prepare(data) : nullptr;
+}
+
+void flushMeshUploads()
+{
+    if (g_uploader)
+        g_uploader->flushPrepared();
+}
+
+void packVerticesParallel(const Vertex* in, size_t count, GpuVertex* out)
+{
+    parallelFor(count, 4096, [&](size_t begin, size_t end, size_t) { packVertices(in + begin, end - begin, out + begin); });
+}
 
 UploadCounters takeUploadCounters()
 {
@@ -70,6 +103,23 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
         ++g_uploads.meshes;
         g_uploads.bytes += data.vertices.size() * sizeof(Vertex) + data.indices.size() * sizeof(uint32_t);
     }
+}
+
+Mesh::Mesh(const MeshData& data, std::unique_ptr<PreparedUpload> prepared)
+    : m_indexCount(data.indices.size()), m_vertexCount(data.vertices.size()), m_bounds(data.bounds),
+      m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
+      m_clusters(!m_skinned ? data.clusters : ClusterSet{})
+{
+    if (!g_uploader)
+        throw std::logic_error("Create the renderer before making meshes");
+    if (data.indices.empty())
+        return;
+    if (prepared)
+        m_gpu = g_uploader->finish(std::move(prepared));
+    if (!m_gpu)
+        m_gpu = g_uploader->upload(data, MeshUsage::Static);
+    ++g_uploads.meshes;
+    g_uploads.bytes += data.vertices.size() * sizeof(Vertex) + data.indices.size() * sizeof(uint32_t);
 }
 
 void Mesh::updateVertices(const std::vector<Vertex>& vertices, const Bounds& bounds)
