@@ -368,10 +368,13 @@ add_library(RedlineGame STATIC
     src/destruction/GlassSystem.cpp
     src/destruction/PropKnocks.cpp
     src/destruction/Spans.cpp
+    src/destruction/Skyscrapers.cpp
+    src/destruction/SkyscrapersView.cpp
     src/destruction/Craters.cpp
     src/destruction/Facades.cpp
     src/destruction/TowerFire.cpp
     src/destruction/Spans.h
+    src/destruction/Skyscrapers.h
     src/destruction/Craters.h
     src/destruction/GlassView.cpp
     src/destruction/BlastMarks.cpp

@@ -2031,9 +2031,9 @@ void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<Buildi
     }
 }
 
-void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out)
+void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out, bool evenRemoved)
 {
-    if (lot.utility || lot.place != PlaceId::None || lotRemoved(lot.seed))
+    if (lot.utility || lot.place != PlaceId::None || (lotRemoved(lot.seed) && !evenRemoved))
         return;
     if (lot.house) {
         const float inset = 1.5f;
@@ -2337,6 +2337,24 @@ void facadeBays(const BlockPlan& block, const Lot& lot, float baseY, std::vector
         b.halfWidth = width * 0.5f + (gap < 1e8f ? std::clamp(gap * 0.32f, 0.0f, 0.5f) : 0.35f);
         out.push_back(b);
     }
+}
+
+bool framedBuilding(const BlockPlan& block, const Lot& lot)
+{
+    return block.kind == BlockKind::Urban && !lot.house && lot.place == PlaceId::None && !lot.utility && !isYardLot(block, lot);
+}
+
+void buildingMesh(const BlockPlan& block, const Lot& lot, float baseY, redline::MeshData& out)
+{
+    out = {};
+    if (lot.place != PlaceId::None || lot.utility || lot.house || isYardLot(block, lot))
+        return;
+    const bool mid = g_midDetail;
+    g_midDetail = false;
+    MeshBuilder mb;
+    building(mb, lot, block, baseY, block.density, false);
+    g_midDetail = mid;
+    out = std::move(mb.data());
 }
 
 void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out)

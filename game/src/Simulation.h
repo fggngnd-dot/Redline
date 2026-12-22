@@ -23,6 +23,7 @@
 #include "construction/Construction.h"
 #include "destruction/HeroSystem.h"
 #include "destruction/Spans.h"
+#include "destruction/Skyscrapers.h"
 #include "destruction/PropKnocks.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
@@ -455,6 +456,11 @@ public:
     const destruction::SpanSystem& spans() const { return *m_spans; }
     // Dev menu / --span-collapse: bring down the nearest bridge deck (bridge) or El bent within `reach` m. What, or empty.
     std::string bringDownNearestSpan(float reach, bool bridge);
+    // Whole towers coming down (destruction/Skyscrapers.h).
+    destruction::SkyscraperSystem& skyscrapers() { return *m_skyscrapers; }
+    const destruction::SkyscraperSystem& skyscrapers() const { return *m_skyscrapers; }
+    // The tower nearest the player: "whole", "corner", "side" or "slot" (see bringDownNearest).
+    std::string bringDownNearestSkyscraper(float reach, const std::string& how, int storey = -1);
     // Dev / screenshots: a high-explosive charge of `kg` on the ground at p,
     // then the city's response to the crater at `stage` (0 open .. 3 patched).
     std::string blowCraterAt(glm::vec2 p, float kg, int stage);
@@ -693,6 +699,8 @@ private:
     std::vector<destruction::PropKnockEvent> m_propKnockEvents;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
     std::unique_ptr<destruction::SpanSystem> m_spans;
+    std::unique_ptr<destruction::SkyscraperSystem> m_skyscrapers;
+    float m_towerFireFeed = 0.0f; // seconds till tower fires next weaken the frames
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
     void forwardChunkRebuilds();

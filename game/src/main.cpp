@@ -233,6 +233,7 @@
 #include <algorithm>
 #include <atomic>
 #include <thread>
+#include <tuple>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -616,6 +617,9 @@ struct Options {
     float heroSkip = 0.0f;     // --hero-skip S: ... and run it S seconds on at once
     long spanAt = -1;          // --span-collapse FRAME bridge|el: bring down the nearest bridge deck or El bent (within 300 m)
     bool spanBridge = true;
+    long skyscraperAt = -1;    // --skyscraper FRAME HOW: bring down the nearest tower of 10+ storeys (whole|corner|side|slot)
+    std::string skyscraperHow = "whole";
+    int skyscraperStorey = -1; // --skyscraper-storey K: the storey whose columns go (default: see bringDownNearest)
     long craterAt = -1;        // --crater FRAME X Z KG: a high-explosive charge on the ground there (for crater shots)
     glm::vec2 craterSpot{0.0f};
     float craterKg = 20.0f;
@@ -1214,6 +1218,11 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--army-roadblock") && i + 2 < argc) {
             o.armyBlockAt = std::strtol(argv[++i], nullptr, 10);
             o.armyBlockBlocks = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--skyscraper") && i + 2 < argc) {
+            o.skyscraperAt = std::strtol(argv[++i], nullptr, 10);
+            o.skyscraperHow = argv[++i];
+        } else if (!std::strcmp(argv[i], "--skyscraper-storey") && i + 1 < argc) {
+            o.skyscraperStorey = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--span-collapse") && i + 2 < argc) {
             o.spanAt = std::strtol(argv[++i], nullptr, 10);
             o.spanBridge = !std::strcmp(argv[++i], "bridge");
@@ -2129,6 +2138,7 @@ int run(int argc, char** argv)
     sandbox::construction::ConstructionView constructionView;
     sandbox::destruction::HeroView heroView;
     sandbox::destruction::SpansView spansView;
+    sandbox::destruction::SkyscraperView skyscraperView;
     crowd.gore = &goreView.bodies();
     // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
     sim.pedestrians().ambient = opt.ambient;
@@ -2712,6 +2722,7 @@ int run(int argc, char** argv)
             sim.construction().save(f);      // rebuilds and the city's own building sites
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.spans().save(f);             // bridge decks and El spans brought down
+            sim.skyscrapers().save(f);       // towers brought down, whole or in part
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
@@ -2723,6 +2734,7 @@ int run(int argc, char** argv)
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
+                sim.skyscrapers().loadLine(line) ||
                 sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line) || sim.encounters().loadLine(line) ||
                 sim.memorials().loadLine(line))
                 return;
@@ -3709,6 +3721,23 @@ int run(int argc, char** argv)
                               const std::string what = sim.bringDownNearestSpan(300.0f, false);
                               frontEnd.dev().notify(what.empty() ? "No El within 300 m" : "Coming down: " + what);
                           });
+            for (const auto& [how, label, what] : std::initializer_list<std::tuple<const char*, const char*, const char*>>{
+                     {"whole", "Bring down the nearest skyscraper",
+                      "Every column of one storey a third of the way up the nearest tower of 10+ storeys (within 400 m) "
+                      "gives way: the floors over it drop and crush their way down to a pile a fifth of its height. "
+                      "Get well back."},
+                     {"corner", "Take a corner off the nearest skyscraper",
+                      "The corner bay columns at the foot of the nearest tower go: that corner comes down storey by "
+                      "storey, the rest stands."},
+                     {"side", "Bring the nearest skyscraper down sideways",
+                      "One whole face's columns go: the tower leans that way as it comes down."},
+                     {"slot", "Cut one bay out of the nearest skyscraper",
+                      "One column line at the foot of the nearest tower goes (like a truck bomb): its bay falls, the "
+                      "neighbours carry twice the load and may follow."}})
+                dev.addButton("WORLD", label, what, [&sim, &frontEnd, how = std::string(how)] {
+                    const std::string name = sim.bringDownNearestSkyscraper(400.0f, how);
+                    frontEnd.dev().notify(name.empty() ? "No tower of 10+ storeys within 400 m" : name);
+                });
             dev.addButton("WORLD", "Rebuild: next stage at the nearest site",
                           "The nearest construction site (within 80 m) finishes its stage now: debris hauled, fence up, "
                           "foundation, frame, enclosed, finishing, open. Wrecked buildings and gas stations go through all of it.", [&] {
@@ -4102,6 +4131,7 @@ int run(int argc, char** argv)
                 constructionView.clear();
                 heroView.clear();
                 spansView.clear();
+                skyscraperView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
                     crowd.load(sim.pedestrians(), dressTierNow());
                 liveStats.mark(window.time(), what);
@@ -6505,6 +6535,31 @@ int run(int argc, char** argv)
                             glm::degrees(std::atan2(look.x, -look.z)), glm::degrees(std::asin(look.y)));
             }
         }
+        if (frame == opt.skyscraperAt) {
+            sim.skyscrapers().synchronous = true; // the cut mesh now, so the frames that follow are the same every run
+            const std::string what = sim.bringDownNearestSkyscraper(600.0f, opt.skyscraperHow, opt.skyscraperStorey);
+            std::printf("Skyscraper: %s\n", what.empty() ? "no tower of 10+ storeys within 600 m" : what.c_str());
+            if (!what.empty()) {
+                // A view from down the street, the whole tower in frame (pass it to --camera).
+                const sandbox::destruction::Skyscraper* best = nullptr;
+                for (const auto& t : sim.skyscrapers().towers())
+                    if (t->phase != sandbox::destruction::Skyscraper::Phase::Damaged && (!best || t->t < best->t))
+                        best = t.get();
+                if (best) {
+                    const float h = best->height();
+                    // From above the roofs round it, so nothing nearer hides it.
+                    const glm::vec3 eye = best->origin + glm::vec3(-0.9f * h, h, 1.0f * h);
+                    const glm::vec3 look = glm::normalize(best->origin + glm::vec3(0.0f, 0.4f * h, 0.0f) - eye);
+                    std::printf("Skyscraper camera: --camera %.1f %.1f %.1f %.1f %.1f\n", eye.x, eye.y, eye.z,
+                                glm::degrees(std::atan2(look.x, -look.z)), glm::degrees(std::asin(look.y)));
+                }
+            }
+            if (!what.empty() && opt.heroSkip > 0.0f) {
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
+        }
         if (frame == opt.spanAt) {
             const std::string what = sim.bringDownNearestSpan(300.0f, opt.spanBridge);
             std::printf("Span collapse: %s\n", what.empty() ? "nothing within 300 m" : what.c_str());
@@ -7803,6 +7858,7 @@ int run(int argc, char** argv)
             redline::profile::Scope heroScope("draw list: hero collapses");
             heroView.draw(sim.heroes(), viewPos, instances);
             spansView.draw(sim.spans(), viewPos, instances);
+            skyscraperView.draw(sim.skyscrapers(), viewPos, instances);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
