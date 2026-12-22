@@ -262,6 +262,13 @@ CloudOut CloudPS(FullscreenOut i)
             fine = 10;
             budget -= 1.0;
             d = cloudDetailOn(d, p, h, w, max(log2(max(t * pixelAngle, 1.0) / 9.0), 0.0)) * cloudScale(w);
+            // Flying through (clouds C4): denser walls and clear pockets up close (see GLCloudShaders.inl).
+            float closeBy = 1.0 - smoothstep(120.0, 600.0, t);
+            if (closeBy > 0.0 && d > 0.0) {
+                float4 wn = tCloudDetail.SampleLevel(sWrap, float3(p.x - gCloudSky.x, p.y - gTime * 1.5, p.z - gCloudSky.y) / 95.0, 0);
+                float pocket = smoothstep(0.32, 0.68, wn.r * 0.6 + wn.g * 0.4);
+                d *= lerp(1.0, pocket * 1.7, closeBy);
+            }
             if (d > 0.002) {
                 float sigma = d * kExtinction;
                 // Once the pixel is mostly hidden already (deep in a storm deck), 3 longer light steps do.

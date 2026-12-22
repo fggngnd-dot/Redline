@@ -285,6 +285,15 @@ void main()
             fine = 10;
             budget -= 1.0;
             d = cloudDetailOn(d, p, h, w, max(log2(max(t * pixelAngle, 1.0) / 9.0), 0.0)) * cloudScale(w);
+            // Flying through (clouds C4): up close a cloud isn't an even fog but torn into
+            // denser walls and clear pockets tens of metres across, so the light comes and goes
+            // (bright openings, dark walls) as you pass through. Fades out past ~600 m.
+            float closeBy = 1.0 - smoothstep(120.0, 600.0, t);
+            if (closeBy > 0.0 && d > 0.0) {
+                vec4 wn = textureLod(uCloudDetail, vec3(p.x - uCloudSky.x, p.y - uTime * 1.5, p.z - uCloudSky.y) / 95.0, 0.0);
+                float pocket = smoothstep(0.32, 0.68, wn.r * 0.6 + wn.g * 0.4);
+                d *= mix(1.0, pocket * 1.7, closeBy);
+            }
             if (d > 0.002) {
                 float sigma = d * kExtinction;
                 // Light from the sun: how much cloud lies between here and it (6 steps, each twice the last).
