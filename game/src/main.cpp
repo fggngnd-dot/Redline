@@ -909,6 +909,7 @@ struct Options {
     int goreFocus = -1;
     long serviceCam = -1;
     int serviceCamWho = 0;
+    bool noHud = false;
     bool noPatrols = false;
     long trafficStopAt = -1;
     long roadblockAt = -1;
@@ -1109,6 +1110,8 @@ Options parseOptions(int argc, char** argv)
             o.volumetrics = false;
         } else if (!std::strcmp(argv[i], "--no-grime")) {
             o.grime = false;
+        } else if (!std::strcmp(argv[i], "--no-hud")) {
+            o.noHud = true; // a clean picture
         } else if (!std::strcmp(argv[i], "--ray-tracing")) {
             o.rayTracing = true;
         } else if (!std::strcmp(argv[i], "--police-lights") && i + 1 < argc) {
@@ -8837,7 +8840,7 @@ int run(int argc, char** argv, bool timeTravel)
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
-        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
+        const bool hideHud = !settings.hud || opt.noHud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
         // The cast's lines: out loud, in order (made ahead of time as a mission starts).
         {
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {

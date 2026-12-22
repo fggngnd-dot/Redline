@@ -696,15 +696,34 @@ void carChecks()
         whole += m.modelled && m.body.indices.size() > 200000 && m.bodyMid.indices.size() < 150000 && m.bodyFar.indices.size() < 30000 && !m.glass.indices.empty();
         // Up to 12 cm of bumper guards and trim outside the measured size; the aerial isn't counted.
         const glm::vec3 lo = m.bodyFar.bounds.min, hi = m.bodyFar.bounds.max;
-        worst = std::max({worst, std::abs(hi.z - 0.5f * d.length), std::abs(lo.z + 0.5f * d.length), std::abs(hi.x - 0.5f * d.width), std::abs(hi.y - d.roofHeight)});
-        std::printf("    %s: length %.2f..%.2f of %.2f, half width %.2f of %.2f, height %.2f of %.2f\n", d.model.c_str(), lo.z, hi.z, d.length, hi.x, 0.5f * d.width, hi.y, d.roofHeight);
+        worst = std::max({worst, std::abs(hi.z - 0.5f * d.length), std::abs(lo.z + 0.5f * d.length), std::abs(hi.x - 0.5f * d.width), std::abs(hi.y - (m.beacon ? m.lightBar.y + 0.184f : d.roofHeight))});
+        std::printf("    %d %s: length %.2f..%.2f of %.2f, half width %.2f of %.2f, height %.2f of %.2f\n", int(&d - list.data()), d.model.c_str(), lo.z, hi.z, d.length, hi.x, 0.5f * d.width, hi.y, d.roofHeight);
         const bool truck = d.bed;
         bool inside = m.seats.size() == (truck ? 2u : 4u);
         for (const glm::vec3& s : m.seats)
             inside &= std::abs(s.x) < 0.5f * d.width - 0.25f && s.y > 0.5f && s.y < d.roofHeight - 0.8f && std::abs(s.z) < 0.35f * d.length;
         seated += inside;
     }
-    check(period == 7, "seven period cars", period);
+    check(period == 10, "ten period cars", period);
+
+    // The police and the ambulance drive the year's cars too.
+    auto fleet = [&](Livery service, int year) { return list[size_t(serviceCarModel(service, year))].slug; };
+    check(fleet(Livery::Police, 1949) == "garland-fleetway-patrol" && fleet(Livery::Police, 1955) == "garland-crestway-patrol" &&
+              fleet(Livery::Ambulance, 1955) == "garland-crestway-ambulance",
+          "a black and white patrol car of the year, and an ambulance");
+    check(serviceCarModel(Livery::Police, 0) == carModelWithLivery(Livery::Police) && serviceCarModel(Livery::Police, 1995) == carModelWithLivery(Livery::Police) &&
+              serviceCarModel(Livery::FireEngine, 1955) == carModelWithLivery(Livery::FireEngine),
+          "today's in today's town, and today's where there is no old one yet");
+    int beacons = 0, onDuty = 0, sirens = 0;
+    for (const CarDesign& d : list) {
+        if (d.duty == Livery::None)
+            continue;
+        ++onDuty;
+        const CarModelData m = buildCarModel(d);
+        beacons += m.hasLightBar && m.beacon && std::abs(m.lightBar.y - d.roofHeight) < 0.05f;
+        sirens += carControls(d).has(vehicles::kSiren);
+    }
+    check(onDuty == 3 && beacons == 3 && sirens == 3, "each with a red beacon on its roof and a siren", beacons);
     check(whole == period, "each with its own Blender-built body, glass and light copies", whole);
     check(worst < 0.12f, "as long, wide and tall as the drawing says", worst);
     check(seated == period, "with room for heads on every seat", seated);
@@ -722,6 +741,13 @@ void carChecks()
                 sum += n[i + 1];
         return sum;
     };
+    int stray = 0;
+    for (int year : {0, 1949, 1955, 1958}) {
+        const auto n = mix(year);
+        for (size_t i = 0; i < list.size(); ++i)
+            stray += list[i].duty != Livery::None ? n[i + 1] : 0;
+    }
+    check(stray == 0, "nobody else drives a police car", stray);
     check(mix(1930)[0] == 1000, "none before 1941 yet");
     check(from(mix(1945), 1941, 1941) == 1000, "in 1945 only what was built before the war stopped it");
     check(from(mix(1953), 1954, 2100) == 0 && from(mix(1953), 1949, 1951) > 200, "1953 has nothing from 1955");

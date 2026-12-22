@@ -92,7 +92,7 @@ Guessed:
 
 ## The cars (1941 to 1979)
 
-Seven made-up cars, drawn to the published size, weight and engine of a common
+Seven made-up cars (and three in service dress), drawn to the published size, weight and engine of a common
 real one. No maker's name, badge, script or panel is copied. The builder and
 every measurement: `tools/cars/period/`. Which one you see is chance, weighted by
 what was sold and how old it would be (`periodCarModel`).
@@ -124,6 +124,18 @@ Guessed:
 - How fast cars wore out: half of a year's cars gone in 12 years.
 - The grip of 1950s cross-ply tyres, as four fifths of a modern one's.
 - The same maroon plate stays on the cars after 1955.
+- The police and the ambulance crews drive the year's cars too (`serviceCarModel`):
+  a black and white Fleetway up to 1954, a Crestway from 1955 with the size of engine
+  (292 cu in, 188 hp), 3.73 axle and plain black tyres of [Ford's 1955 police
+  package](https://1955-ford.com/1955-ford-police-and-emergency.html), and a white
+  Crestway estate as the ambulance. The one red light on the roof that turns, with
+  two lamps inside, is the [Beacon Ray of the time](https://elightbars.org/forums/threads/federal-signal-beacon-ray-history-models.96500);
+  police lights were [all red](https://www.oocities.org/motorcity/1489/lights.html) then.
+- **Guessed:** what Springfield's own police cars looked like. No photo of one from
+  the 1950s turned up, so the white doors and roof, the lettering and the fender
+  siren are what was common in the country. The siren's sound is a real fire
+  engine's, the nearest recording here to a wound-up mechanical one.
+- Still today's in 1955: fire engines, tow trucks and the city's work trucks.
 - Before 1941 the streets have no cars yet: that period is still to come.
   From 1980 they are the crime game's modern cars, with about one old one in a
   hundred.

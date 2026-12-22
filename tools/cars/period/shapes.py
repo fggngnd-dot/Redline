@@ -236,8 +236,9 @@ def frame_at(axis, up=(0.0, 1.0, 0.0)):
     return right, np.cross(out, right), out
 
 
-def turned(mesh, centre, axis, profile, lk, sides=32, squash=(1.0, 1.0), up=(0.0, 1.0, 0.0), stripes=None):
+def turned(mesh, centre, axis, profile, lk, sides=32, squash=(1.0, 1.0), up=(0.0, 1.0, 0.0), stripes=None, closed_back=False):
     """A lathe-turned part: profile (radius, along the axis) points. squash: across and up, for ovals.
+    closed_back: the profile starts at the axis behind and runs forward round the outside (a lamp's shell).
     stripes: (count, shade): pressed flutes, as vertical darker lines (a lamp's lens)."""
     right, upv, out = frame_at(axis, up)
     pr = np.asarray(profile, float)
@@ -249,7 +250,7 @@ def turned(mesh, centre, axis, profile, lk, sides=32, squash=(1.0, 1.0), up=(0.0
     nr, na = d[:, 1], -d[:, 0]
     ln = np.maximum(np.hypot(nr, na), 1e-9)
     n = ring[None] * (nr / ln)[:, None, None] + out[None, None] * (na / ln)[:, None, None]
-    if (na.sum()) < 0 or (abs(na.sum()) < 1e-9 and nr.sum() < 0):
+    if not closed_back and (na.sum() < 0 or (abs(na.sum()) < 1e-9 and nr.sum() < 0)):
         n = -n
     quads(mesh, G, n, None, [lk], None, True)
 
