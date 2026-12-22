@@ -101,6 +101,29 @@ Pedestrian* standInFront(Simulation& sim, float dist, uint32_t skip = 0, bool fi
     return best;
 }
 
+
+// Puts Teo somewhere a person standing next to him stays next to him: not on a roof or a ledge
+// (where the scenes before can leave him), from which anyone placed beside him drops to the street.
+void onTheStreet(Simulation& sim)
+{
+    SimInput idle;
+    const glm::vec3 was = sim.player().feet();
+    const float wasYaw = sim.player().yaw();
+    for (int k = 0; k < 13; ++k) {
+        if (k > 0) {
+            const float a = float(k) * 0.9f, r = 30.0f + 12.0f * float(k);
+            sim.dropPlayerAt(was.x + std::cos(a) * r, was.z + std::sin(a) * r, wasYaw, 60.0f);
+            run(sim, idle, 0.5f);
+        }
+        Pedestrian* near = standInFront(sim, 3.0f);
+        run(sim, idle, 0.1f);
+        const bool level = near && std::abs(near->position.y - sim.player().feet().y) < 0.6f;
+        calmFights(sim);
+        if (level)
+            return;
+    }
+}
+
 } // namespace
 
 int main()
@@ -854,10 +877,21 @@ int main()
         }
 
         // Nobody told them to: a Muay Thai fighter clinches for knees on his own.
-        id = opponent(StyleId::MuayThai);
-        if (id) {
+        // (the street can end a try first: a car, someone else's fight, Teo stood on a ledge)
+        {
             const int before = stats.clinchesOnTeo;
-            const bool tiedUp = until(40.0f, idle, [&] { return stats.clinchesOnTeo > before; });
+            bool tiedUp = false;
+            for (int attempt = 0; attempt < 3 && !tiedUp; ++attempt) {
+                upAgain();
+                onTheStreet(sim);
+                id = opponent(StyleId::MuayThai);
+                if (!id)
+                    continue;
+                tiedUp = until(25.0f, idle, [&] {
+                    const Pedestrian* q = sim.pedestrians().find(id);
+                    return stats.clinchesOnTeo > before || !q || !q->inFight;
+                }) && stats.clinchesOnTeo > before;
+            }
             check(tiedUp, "a Muay Thai fighter grabs the plum by himself", stats.clinchesOnTeo - before);
         }
         calmFights(sim);
@@ -899,20 +933,8 @@ int main()
         sim.setWanted(0);
         sim.servicesEnabled = false; // (gunfire brings police; this scene is about the hands)
         const auto& stats = sim.fight().stats();
-        // (the scenes above leave Teo up on a roof: people put next to him there drop to the street)
-        const glm::vec3 was = sim.player().feet();
-        const float wasYaw = sim.player().yaw();
-        for (int k = 0; k < 12; ++k) {
-            // Down on a sidewalk: the first spot where the street's under him, not a roof.
-            const float a = float(k) * 0.9f, r = 30.0f + 12.0f * float(k);
-            sim.dropPlayerAt(was.x + std::cos(a) * r, was.z + std::sin(a) * r, wasYaw, 60.0f);
-            run(sim, idle, 0.5f);
-            Pedestrian* near = standInFront(sim, 3.0f);
-            run(sim, idle, 0.1f);
-            if (near && std::abs(near->position.y - sim.player().feet().y) < 0.6f)
-                break;
-        }
-        calmFights(sim);
+        // (the scenes above can leave Teo up on a roof: people put next to him there drop to the street)
+        onTheStreet(sim);
         auto gunman = [&](int rounds) -> Pedestrian* {
             calmFights(sim);
             sim.combat().take(combat::WeaponId::Pistol);
