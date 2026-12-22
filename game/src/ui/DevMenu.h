@@ -44,6 +44,9 @@ public:
     // Live numbers for the stats corner (FPS, frame time, draw calls...), filled in by the game.
     std::function<std::vector<std::string>()> statsLines;
     bool showStats = false;
+    // Set by the game while the neon room shows behind the menu: the room's mint and pink in
+    // place of red and gold, and the stats shrink to one line and a graph at the bottom left.
+    bool neonLook = false;
     void recordFrame(float ms);
     void drawStats(redline::OverlayCanvas& canvas, glm::ivec2 screen, float scale, int textFont) const;
 

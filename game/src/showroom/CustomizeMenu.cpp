@@ -256,7 +256,13 @@ void CustomizeMenu::draw(redline::OverlayCanvas& c, glm::ivec2 screen, float s, 
     const std::vector<std::string> list = rows(m_page, car);
     const float rowH = 46.0f * s;
     const float headH = 54.0f * s;
-    const float panelH = headH + rowH * float(list.size()) + 16.0f * s;
+    // The page's help sits inside the panel, under the rows (on the open floor below it, it stood on
+    // the tubes' bright reflections and couldn't be read).
+    c.setFont(textFont);
+    const std::vector<std::string> help = m_page >= 0 ? theme::wrap(c, kPageHelp[m_page], 18.0f * s, w - 44.0f * s)
+                                                       : std::vector<std::string>{};
+    const float helpH = help.empty() ? 0.0f : 20.0f * s + 24.0f * float(help.size()) * s;
+    const float panelH = headH + rowH * float(list.size()) + 16.0f * s + helpH;
     c.rect({top.x, listTop}, {w, panelH}, navy(0.72f));
     c.frame({top.x, listTop}, {w, panelH}, 1.5f * s, mint(0.55f));
     c.setFont(titleFont);
@@ -288,16 +294,23 @@ void CustomizeMenu::draw(redline::OverlayCanvas& c, glm::ivec2 screen, float s, 
         else if (int(i) == startTick && !on)
             c.text("on now", {top.x + w - 26.0f * s, y + 31.0f * s}, 17.0f * s, pink(0.8f), redline::TextAlign::Right);
     }
-    // Help for the page, and the keys.
-    float hy = listTop + panelH + 34.0f * s;
-    if (m_page >= 0)
-        for (const std::string& line : theme::wrap(c, kPageHelp[m_page], 18.0f * s, w)) {
-            c.text(line, {top.x, hy}, 18.0f * s, theme::muted(0.9f));
+    // Help for the page (inside the panel), what was just kept, and the keys.
+    float hy = listTop + headH + rowH * float(list.size()) + 16.0f * s;
+    if (!help.empty()) {
+        c.rect({top.x + 22.0f * s, hy}, {w - 44.0f * s, std::max(1.0f, 1.0f * s)}, mint(0.25f));
+        hy += 26.0f * s;
+        c.setFont(textFont);
+        for (const std::string& line : help) {
+            c.text(line, {top.x + 22.0f * s, hy}, 18.0f * s, theme::muted(0.95f));
             hy += 24.0f * s;
         }
-    if (m_noteTime > 0.0f)
-        c.text(m_note, {top.x, hy + 8.0f * s}, 20.0f * s, mint(std::min(m_noteTime, 1.0f)));
-    c.verticalGradient({0.0f, size.y - 70.0f * s}, {size.x, 70.0f * s}, navy(0.0f), navy(0.85f));
+    }
+    if (m_noteTime > 0.0f) {
+        const float ny = listTop + panelH + 12.0f * s;
+        c.rect({top.x, ny}, {w, 36.0f * s}, navy(0.8f * std::min(m_noteTime, 1.0f)));
+        c.text(m_note, {top.x + 22.0f * s, ny + 25.0f * s}, 20.0f * s, mint(std::min(m_noteTime, 1.0f)));
+    }
+    c.verticalGradient({0.0f, size.y - 90.0f * s}, {size.x, 90.0f * s}, navy(0.0f), navy(0.95f));
     c.text("ENTER  choose     BACKSPACE  back     DRAG / Q E  turn     WHEEL  zoom     R  reset view",
            {size.x * 0.5f, size.y - 34.0f * s}, 17.0f * s, theme::muted(0.75f), redline::TextAlign::Center);
 }

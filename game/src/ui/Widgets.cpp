@@ -337,6 +337,9 @@ void ListView::draw(redline::OverlayCanvas& c, glm::vec2 top, glm::vec2 size, co
     m_valueX = valueX;
     m_valueW = valueW;
     const float px = 22.0f * s;
+    // The list's highlight colours: red and gold, or the neon room's pink and mint.
+    auto accent = [&](float a = 1.0f) { return st.neon ? Rgba{0.86f, 0.42f, 1.0f, a} : theme::red(a); };
+    auto accent2 = [&](float a = 1.0f) { return st.neon ? Rgba{0.42f, 1.0f, 0.78f, a} : theme::gold(a); };
     const Rgba labelOn = theme::text(st.highContrast ? 1.0f : 0.92f);
     const Rgba labelOff = theme::muted(st.highContrast ? 0.75f : 0.5f);
 
@@ -346,18 +349,18 @@ void ListView::draw(redline::OverlayCanvas& c, glm::vec2 top, glm::vec2 size, co
         const float base = y + rowH * 0.5f + c.capHeight(px) * 0.5f;
         if (it.kind == MenuItem::Kind::Header) {
             c.setFont(theme::kTitleFont);
-            c.text(it.label, {top.x + 18.0f * s, y + rowH * 0.78f}, 26.0f * s, theme::red(0.95f));
+            c.text(it.label, {top.x + 18.0f * s, y + rowH * 0.78f}, 26.0f * s, accent(0.95f));
             const float w = c.textWidth(it.label, 26.0f * s);
             c.rect({top.x + 30.0f * s + w, y + rowH * 0.62f}, {size.x - w - 48.0f * s, std::max(1.0f, 1.5f * s)},
-                   theme::red(0.35f));
+                   accent(0.35f));
             continue;
         }
         const bool sel = i == selected;
         const bool on = !it.enabled || it.enabled();
         if (sel) {
-            c.horizontalGradient({top.x, y + 2.0f * s}, {size.x, rowH - 4.0f * s}, theme::red(st.highContrast ? 0.55f : 0.34f),
-                                 theme::red(0.05f));
-            c.rect({top.x, y + 2.0f * s}, {4.0f * s, rowH - 4.0f * s}, theme::red());
+            c.horizontalGradient({top.x, y + 2.0f * s}, {size.x, rowH - 4.0f * s}, accent(st.highContrast ? 0.55f : 0.34f),
+                                 accent(0.05f));
+            c.rect({top.x, y + 2.0f * s}, {4.0f * s, rowH - 4.0f * s}, accent());
             if (st.highContrast)
                 c.frame({top.x, y + 2.0f * s}, {size.x, rowH - 4.0f * s}, 2.0f * s, theme::text(0.9f));
         } else if (st.highContrast) {
@@ -372,7 +375,7 @@ void ListView::draw(redline::OverlayCanvas& c, glm::vec2 top, glm::vec2 size, co
             const bool v = it.getBool();
             const glm::vec2 sw{valueX, y + rowH * 0.5f - 11.0f * s};
             const glm::vec2 swSize{48.0f * s, 22.0f * s};
-            c.rect(sw, swSize, v ? theme::red(on ? 0.95f : 0.4f) : Rgba{1, 1, 1, 0.12f});
+            c.rect(sw, swSize, v ? accent(on ? 0.95f : 0.4f) : Rgba{1, 1, 1, 0.12f});
             c.frame(sw, swSize, std::max(1.0f, 1.5f * s), theme::text(on ? 0.6f : 0.25f));
             const float knob = 16.0f * s;
             c.rect({v ? sw.x + swSize.x - knob - 3.0f * s : sw.x + 3.0f * s, sw.y + 3.0f * s}, {knob, knob}, theme::text(on ? 1.0f : 0.4f));
@@ -385,14 +388,14 @@ void ListView::draw(redline::OverlayCanvas& c, glm::vec2 top, glm::vec2 size, co
             const float tw = valueW * 0.62f;
             const float ty = y + rowH * 0.5f;
             c.rect({valueX, ty - 2.0f * s}, {tw, 4.0f * s}, Rgba{1, 1, 1, 0.16f});
-            c.rect({valueX, ty - 2.0f * s}, {tw * k, 4.0f * s}, theme::red(on ? 1.0f : 0.4f));
+            c.rect({valueX, ty - 2.0f * s}, {tw * k, 4.0f * s}, accent(on ? 1.0f : 0.4f));
             c.rect({valueX + tw * k - 5.0f * s, ty - 10.0f * s}, {10.0f * s, 20.0f * s}, theme::text(on ? 1.0f : 0.4f));
             c.text(it.valueText(), {valueX + valueW, base}, px * 0.9f, valCol, redline::TextAlign::Right);
             break;
         }
         case MenuItem::Kind::Choice: {
             const float cx = valueX + valueW * 0.5f, ay = y + rowH * 0.5f, a = 6.0f * s;
-            const Rgba arrow = sel && on ? theme::red() : theme::muted(on ? 0.7f : 0.3f);
+            const Rgba arrow = sel && on ? accent() : theme::muted(on ? 0.7f : 0.3f);
             c.triangle({valueX + 4.0f * s, ay}, {valueX + 4.0f * s + a * 1.4f, ay - a}, {valueX + 4.0f * s + a * 1.4f, ay + a}, arrow);
             c.triangle({valueX + valueW - 4.0f * s, ay}, {valueX + valueW - 4.0f * s - a * 1.4f, ay + a},
                        {valueX + valueW - 4.0f * s - a * 1.4f, ay - a}, arrow);
@@ -402,7 +405,7 @@ void ListView::draw(redline::OverlayCanvas& c, glm::vec2 top, glm::vec2 size, co
         case MenuItem::Kind::Button: {
             const float ay = y + rowH * 0.5f, a = 6.0f * s;
             const float ax = valueX + valueW - 6.0f * s;
-            c.triangle({ax, ay}, {ax - a * 1.4f, ay + a}, {ax - a * 1.4f, ay - a}, sel && on ? theme::red() : theme::muted(on ? 0.6f : 0.25f));
+            c.triangle({ax, ay}, {ax - a * 1.4f, ay + a}, {ax - a * 1.4f, ay - a}, sel && on ? accent() : theme::muted(on ? 0.6f : 0.25f));
             break;
         }
         case MenuItem::Kind::Binding: {
@@ -417,12 +420,12 @@ void ListView::draw(redline::OverlayCanvas& c, glm::vec2 top, glm::vec2 size, co
                 const bool active = sel && column == col;
                 c.rect(cell, cellSize, active ? Rgba{1, 1, 1, 0.14f} : Rgba{1, 1, 1, 0.05f});
                 if (active)
-                    c.frame(cell, cellSize, std::max(1.0f, 2.0f * s), theme::red());
+                    c.frame(cell, cellSize, std::max(1.0f, 2.0f * s), accent());
                 std::string label;
                 Rgba col2 = theme::text(0.9f);
                 if (sel && capturing == col) {
                     label = col == 2 ? "PRESS A BUTTON" : "PRESS A KEY";
-                    col2 = theme::gold();
+                    col2 = accent2();
                 } else {
                     label = codes[col] < 0 ? "-" : redline::input::codeName(codes[col]);
                     if (codes[col] >= 0 && !clashes(*bindings, it.binding, codes[col]).empty())
@@ -437,7 +440,7 @@ void ListView::draw(redline::OverlayCanvas& c, glm::vec2 top, glm::vec2 size, co
                        redline::TextAlign::Center);
             }
             if (b.toggle)
-                c.text("TOGGLE", {valueX - 12.0f * s, base}, px * 0.6f, theme::gold(0.9f), redline::TextAlign::Right);
+                c.text("TOGGLE", {valueX - 12.0f * s, base}, px * 0.6f, accent2(0.9f), redline::TextAlign::Right);
             break;
         }
         default: break;
@@ -448,7 +451,7 @@ void ListView::draw(redline::OverlayCanvas& c, glm::vec2 top, glm::vec2 size, co
         const float h = size.y * float(m_visible) / float(items.size());
         const float yb = top.y + (size.y - h) * float(m_scroll) / float(items.size() - m_visible);
         c.rect({top.x + size.x + 6.0f * s, top.y}, {3.0f * s, size.y}, Rgba{1, 1, 1, 0.08f});
-        c.rect({top.x + size.x + 6.0f * s, yb}, {3.0f * s, h}, theme::red(0.8f));
+        c.rect({top.x + size.x + 6.0f * s, yb}, {3.0f * s, h}, accent(0.8f));
     }
     c.setFont(theme::kTitleFont);
 }

@@ -37,17 +37,22 @@ Every vehicle menu stands on one set: the **neon room** (`game/src/showroom/Neon
 hall, a tunnel of hand-bent neon frames (mint and pink-purple in turn, real tubes with their own line
 lights), a glossy floor their light streaks across, and the vehicle parked at three-quarters. It's
 real 3D: the camera orbits and moves in on the part being changed. It sizes itself to the vehicle
-(a car, a semi, later boats, aircraft and the UFO) and stands over the middle of the map, where
-nothing of the city is drawn while it shows. Used by:
+(a bike, a car, a semi, later boats, aircraft and the UFO); nothing of the city is drawn while it
+shows. It's lit like a photo stage: three white soft boxes (in front of the nose, off the side the
+camera sees, overhead) so paint shows its true colour, a dim key for the shadow under the vehicle, and
+a mint and a pink fill low on either side. The headlamps glow but throw only a faint pool, and the
+screen-space bounce light, scene probe, lens effects and auto exposure are off in there. On Direct3D
+12 the floor also mirrors the vehicle (screen-space reflections); OpenGL has only the streaks. Used by:
 
 - **Customizing** (`showroom/CustomizeMenu.*`, dev menu **SPAWN > Customize my car**): paint
   (16 colours), solid or metallic, wear, grime, lights. Highlighting a row previews it on the car;
   **Enter** keeps it, **Backspace** puts the page back. Drag the mouse or **Q / E** (right stick) to
   turn round the car, the wheel (**LB / RB**) to zoom, **R** to reset the view. Redline Customs adds
   its parts, wheels and prices to the same menu.
-- **The dev menu** (see [[Controls]]): the car picked on SPAWN, or the one you're in.
+- **The dev menu** (see [[Controls]]): the car picked on SPAWN, or the car or bike you're on.
 
-Test flags: `--neon-room [MODEL]` (default the semi tractor), `--neon-room-side left|right`,
+Test flags: `--neon-room [MODEL]` (default the semi tractor), `--neon-room-bike MODEL`,
+`--neon-room-paint N` (the paint chart's colour N: 0 white, 1 black), `--neon-room-side left|right`,
 `--neon-room-orbit DEG`, `--neon-room-zoom F`, `--customize F [PAGE ROW]`. Checks:
 `RedlineShowroomChecks`.
 

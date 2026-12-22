@@ -71,6 +71,8 @@ struct ListStyle {
     bool highContrast = false;
     int textFont = 1;
     float valueColumn = 0.52f; // where values start, as a fraction of the width
+    // The neon room's colours (vvslov's picture): pink-purple where the list is red, mint where it's gold.
+    bool neon = false;
 };
 
 class ListView {

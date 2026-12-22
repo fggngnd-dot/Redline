@@ -360,7 +360,9 @@ bool writeRadioDemo(const std::string& path)
 //   --screenshot-at N FILE     save frame N (HUD included) as a .bmp (repeat for more frames)
 //   --neon-room [MODEL]        show the neon room (the vehicle menus' backdrop) with catalogue car MODEL in it
 //                              (default: the semi tractor); --neon-room-side left|right frames it beside a menu,
-//                              --neon-room-orbit DEG turns the camera round it, --neon-room-zoom F moves in
+//                              --neon-room-orbit DEG turns the camera round it, --neon-room-zoom F moves in;
+//   --neon-room-bike MODEL     the same with bike, scooter or motorbike MODEL (bikes/Bikes.h) in it;
+//   --neon-room-paint N        the car in it wears the customize menu's paint chart colour N (0 white, 1 black)
 //   --customize F [PAGE ROW]   frame F: open the customization menu on the player's car (puts them in one
 //                              if they're on foot); PAGE 0 paint, 1 finish, 2 wear, 3 wash, 4 lights, ROW on it
 //   (env REDLINE_D3D12_WARP=1 draws with Windows' software renderer: build servers with no graphics card)
@@ -705,6 +707,8 @@ struct Options {
     int neonRoomSide = 0;              // --neon-room-side: 0 none, 1 left (menu on the left), 2 right
     float neonRoomOrbit = 0.0f;        // --neon-room-orbit DEG
     float neonRoomZoom = 1.0f;         // --neon-room-zoom F
+    int neonRoomBike = -1;             // --neon-room-bike MODEL: a bike, scooter or motorbike in the room
+    int neonRoomPaint = -1;            // --neon-room-paint N: the car in the room wears paint chart colour N (0 Arctic White, 1 Classic Black...)
     long customizeAt = -1;             // --customize F [PAGE ROW]
     int customizePage = -1, customizeRow = 0;
     bool autoExposure = true;          // --no-auto-exposure
@@ -1105,6 +1109,11 @@ Options parseOptions(int argc, char** argv)
             o.neonRoom = -1;
             if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
                 o.neonRoom = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--neon-room-bike") && i + 1 < argc) {
+            o.neonRoomBike = std::atoi(argv[++i]);
+            o.neonRoom = -3; // the room shows, with no car in it
+        } else if (!std::strcmp(argv[i], "--neon-room-paint") && i + 1 < argc) {
+            o.neonRoomPaint = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--neon-room-side") && i + 1 < argc) {
             ++i;
             o.neonRoomSide = !std::strcmp(argv[i], "left") ? 1 : !std::strcmp(argv[i], "right") ? 2 : 0;
@@ -8888,24 +8897,41 @@ int run(int argc, char** argv, bool timeTravel)
         }
         // The neon room (vvslov's picture, 12-22): the backdrop of the vehicle menus and the dev menu.
         // While it shows, the frame is only the room and the vehicle on show (the city isn't drawn at all).
-        int roomModel = -1;
+        int roomModel = -1, roomBike = -1;
         {
             const int models = int(sim.carModels().size());
             const sandbox::Car* custom = customizeMenu.isOpen() ? sim.cars().byId(customizeMenu.carId()) : nullptr;
             if (custom)
                 roomModel = custom->model;
+            else if (opt.neonRoom == -3)
+                roomBike = opt.neonRoomBike;
             else if (opt.neonRoom != -2)
                 roomModel = opt.neonRoom >= 0 ? opt.neonRoom : std::max(sandbox::carModelWithLivery(sandbox::Livery::SemiTractor), 0);
-            else if (neonRoomBehindDev && frontEnd.playing() && frontEnd.dev().isOpen())
-                roomModel = sim.playerCar() && frontEnd.dev().tabName() != "SPAWN" ? sim.playerCar()->model : devCarModel;
+            else if (neonRoomBehindDev && frontEnd.playing() && frontEnd.dev().isOpen()) {
+                // The vehicle you're on (car or bike), or on the spawning page the car picked to spawn.
+                if (frontEnd.dev().tabName() != "SPAWN" && !sim.playerCar() && sim.playerBike())
+                    roomBike = sim.playerBike()->model;
+                else
+                    roomModel = sim.playerCar() && frontEnd.dev().tabName() != "SPAWN" ? sim.playerCar()->model : devCarModel;
+            }
             if (roomModel >= 0)
                 roomModel %= std::max(models, 1);
+            if (roomBike >= 0)
+                roomBike %= int(bikeMeshes.size());
         }
-        const bool roomOn = roomModel >= 0 && !warming;
+        const bool roomOn = (roomModel >= 0 || roomBike >= 0) && !warming;
+        frontEnd.dev().neonLook = roomOn;
         redline::CameraView roomView = view;
         if (roomOn) {
-            const sandbox::CarModelData& md = sim.carModels()[size_t(roomModel)];
-            neonRoom.setSubject(md.halfExtents, md.center);
+            if (roomBike >= 0) {
+                // A bike's size from its wheels and its saddle and bars (the tallest of them about 1.1 m).
+                const sandbox::bikes::BikeDesign& bd = sandbox::bikes::bikeCatalogue()[size_t(roomBike)];
+                const float len = 0.5f * bd.wheelbase + std::max(bd.frontRadius, bd.rearRadius);
+                neonRoom.setSubject(glm::vec3(0.4f, 0.55f, len), glm::vec3(0.0f, 0.55f, 0.0f));
+            } else {
+                const sandbox::CarModelData& md = sim.carModels()[size_t(roomModel)];
+                neonRoom.setSubject(md.halfExtents, md.center);
+            }
             neonRoom.setMenuSide(customizeMenu.isOpen() ? sandbox::showroom::MenuSide::Left // its list is on the left
                                  : opt.neonRoom != -2 ? sandbox::showroom::MenuSide(opt.neonRoomSide)
                                                       : sandbox::showroom::MenuSide::Right); // the dev menu's panel is on the right
@@ -8927,19 +8953,63 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.groundOccluders.clear();
             renderer.localLights.clear();
             neonRoom.draw(float(environment.time), instances, renderer.localLights);
-            // The vehicle: its own paint if it's the player's, else its first colour; parking lights and the dash on.
-            const sandbox::Car* own = customizeMenu.isOpen() ? sim.cars().byId(customizeMenu.carId())
-                                    : sim.playerCar() && sim.playerCar()->model == roomModel ? sim.playerCar() : nullptr;
-            const sandbox::CarPaint paint = own ? own->paint : sandbox::carPaint(sandbox::carCatalogue()[size_t(roomModel)], 0);
-            int lamps = 1 | 4096; // parking lights and the dash
-            if (own) {
-                lamps = 4096 | (own->headlights || !customizeMenu.isOpen() ? 1 : 0);
-                lamps |= int(std::lround(own->dirt * 7.0f)) << 13;
-                lamps |= std::clamp(own->age, 0, 3) << 22;
+            if (roomBike >= 0) {
+                // A bike on show: every part where it rests, in the frame colour it's sold in (the drawing
+                // the share docks use for a parked bike), standing straight up on its stand.
+                const BikeMeshSet& m = bikeMeshes[size_t(roomBike)];
+                const sandbox::bikes::BikeDesign& d = sandbox::bikes::bikeCatalogue()[size_t(roomBike)];
+                const glm::vec3 paint = glm::pow(glm::max(d.frameColour, glm::vec3(0.0f)), glm::vec3(2.2f));
+                const glm::vec4 bp(glm::max(paint, glm::vec3(0.002f)), 1.0f); // lamps on
+                const glm::quat q = neonRoom.heading();
+                const glm::mat3 r = glm::mat3_cast(q);
+                const glm::vec3 at = neonRoom.spot();
+                auto put = [&](const std::unique_ptr<redline::Mesh>& mesh, const glm::vec3& local) {
+                    if (mesh)
+                        instances.push_back({mesh.get(), r, at + q * local, bp});
+                };
+                put(m.frame, glm::vec3(0.0f));
+                put(m.front, glm::vec3(0.0f));
+                put(m.bars, glm::vec3(0.0f));
+                put(m.rear, glm::vec3(0.0f));
+                put(m.wheelFront, glm::vec3(0.0f, d.frontRadius, 0.5f * d.wheelbase));
+                put(m.wheelRear, m.parts.rearAxleRest);
+                put(m.crank, m.parts.bottomBracket);
+                const float L = m.parts.crankLength;
+                put(m.pedal, m.parts.bottomBracket + glm::vec3(-m.parts.pedalOffset, -L, 0.0f));
+                put(m.pedal, m.parts.bottomBracket + glm::vec3(m.parts.pedalOffset, L, 0.0f));
+            } else {
+                // The vehicle: its own paint if it's the player's, else its first colour; parking lights and the dash on.
+                const sandbox::Car* own = customizeMenu.isOpen() ? sim.cars().byId(customizeMenu.carId())
+                                        : sim.playerCar() && sim.playerCar()->model == roomModel ? sim.playerCar() : nullptr;
+                sandbox::CarPaint paint = own ? own->paint : sandbox::carPaint(sandbox::carCatalogue()[size_t(roomModel)], 0);
+                if (!own && opt.neonRoomPaint >= 0) {
+                    const auto& chart = sandbox::showroom::CustomizeMenu::paintChart();
+                    paint.linear = chart[size_t(opt.neonRoomPaint) % chart.size()].linear;
+                    paint.metallic = false;
+                }
+                int lamps = 1 | 4096; // parking lights and the dash
+                if (own) {
+                    lamps = 4096 | (own->headlights || !customizeMenu.isOpen() ? 1 : 0);
+                    lamps |= int(std::lround(own->dirt * 7.0f)) << 13;
+                    lamps |= std::clamp(own->age, 0, 3) << 22;
+                }
+                const size_t carLightsFrom = renderer.localLights.size();
+                drawCar(roomModel, nullptr, neonRoom.spot(), neonRoom.heading(), carParams(paint, lamps), nullptr, nullptr);
+                // On the stage the headlamps glow but throw no road beam (it made a hard white blob on the
+                // floor): just a soft, faint pool in front of each.
+                for (size_t k = carLightsFrom; k < renderer.localLights.size(); ++k) {
+                    redline::LocalLight& l = renderer.localLights[k];
+                    if (l.radius < 30.0f || l.cosOuter < 0.5f)
+                        continue;
+                    l.radius = 6.0f;
+                    l.color *= 0.05f;
+                    l.cosOuter = 0.35f;
+                    l.cosInner = 0.8f;
+                    l.direction = glm::normalize(l.direction + glm::vec3(0.0f, -0.35f, 0.0f));
+                }
             }
-            drawCar(roomModel, nullptr, neonRoom.spot(), neonRoom.heading(), carParams(paint, lamps), nullptr, nullptr);
             renderer.shadowCenter = neonRoom.spot();
-            neonRoomShown = roomModel;
+            neonRoomShown = roomBike >= 0 ? 100000 + roomBike : roomModel;
         } else {
             neonRoomShown = -1;
         }
@@ -9576,17 +9646,22 @@ int run(int argc, char** argv, bool timeTravel)
             // picked up hard-edged boxes of light from it (and itself); the tubes' line lights give the
             // floor its streaks and the paint its highlights.
             const bool lensWas = renderer.lensEffects, autoExposureWas = renderer.autoExposure, probeWas = renderer.sceneProbe;
+            const float bounceWas = renderer.bounceLight;
             if (roomOn) {
                 frameEnv = neonRoom.environment(frameEnv);
                 renderer.sceneProbe = false;
                 renderer.lensEffects = false;
                 renderer.autoExposure = false;
                 renderer.depthOfField.enabled = false;
+                // No screen-space bounce light either: its few random rays per pixel found the bright
+                // tubes and sprinkled their colour round them (and over the glass) as white speckle.
+                renderer.bounceLight = 0.0f;
             }
             renderer.render(drawList, instances, roomOn ? roomView : view, frameEnv, size);
             renderer.lensEffects = lensWas;
             renderer.autoExposure = autoExposureWas;
             renderer.sceneProbe = probeWas;
+            renderer.bounceLight = bounceWas;
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
             // A photo was taken this frame: into the gallery, and onto the disk (in the background).
             static uint64_t photosSaved = 0;

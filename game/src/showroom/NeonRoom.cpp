@@ -133,7 +133,7 @@ void NeonRoom::frameWhole()
     // From low at the front three-quarter, far enough that the whole vehicle fits with room round it.
     const float radius = std::sqrt(m_half.x * m_half.x + m_half.z * m_half.z + 0.25f * m_half.y * m_half.y);
     m_want.target = glm::vec3(0.0f, std::max(m_center.y * 0.82f, 0.45f), m_center.z);
-    m_want.distance = std::max(radius / std::tan(m_fovY * 0.5f) * 1.05f, 3.2f);
+    m_want.distance = std::max(radius / std::tan(m_fovY * 0.5f) * 1.05f, 4.2f);
     m_want.yaw = kRestYaw;
     m_want.pitch = kRestPitch;
 }
@@ -226,10 +226,12 @@ void NeonRoom::build()
         for (int r = 0; r < 3; ++r) {
             neon::Tube tube;
             wobblyRun(tube.points, runs[r][0], runs[r][1], wob, seed, false);
-            tube.radius = 0.011f * std::sqrt(s);
+            // Thick studio tube (about 5 cm across): one even, solid line even on the far frames,
+            // never thinner than a pixel (thin glass broke up into beads and gaps there).
+            tube.radius = 0.026f * std::sqrt(s);
             tube.gas = mint ? neon::Gas::Turquoise : neon::Gas::Pink;
             tube.colorOverride = mint ? mintColor() : pinkColor();
-            tube.brightness = 1.1f;
+            tube.brightness = 0.85f;
             tube.group = uint32_t(r);
             tube.seed = hash(uint32_t(i * 3 + r));
             sign.tubes.push_back(std::move(tube));
@@ -249,18 +251,21 @@ void NeonRoom::build()
         const glm::vec3 o = spot();
         const float X = 70.0f * s, Zb = -55.0f * s, Zf = 45.0f * s, H = 38.0f * s;
         const glm::vec3 navy(0.0150f, 0.0200f, 0.0420f), deep(0.0085f, 0.0110f, 0.0240f);
+        // Each wall a touch lighter right at its foot, the tone of the dark far floor there, so
+        // floor and wall meet without a line (a photo stage's curved backdrop, seen from afar).
+        auto foot = [](float v) { return glm::vec3(1.0f) + glm::vec3(1.6f, 0.8f, 0.0f) * std::exp(-v * 16.0f); };
         auto wallShade = [&](float u, float v) {
             const float c = 1.0f - std::abs(u - 0.55f) * 1.6f;
             const float low = 1.0f - v;
-            return glm::mix(deep, navy, std::clamp(c * (0.35f + 0.65f * low), 0.0f, 1.0f));
+            return glm::mix(deep, navy, std::clamp(c * (0.35f + 0.65f * low), 0.0f, 1.0f)) * foot(v);
         };
-        const int cells = 8;
+        const int cells = 24;
         // Back wall (facing +Z), sides, front wall behind the camera, ceiling.
         gridQuad(b, o + glm::vec3(-X, 0.0f, Zb), {2.0f * X, 0, 0}, {0, H, 0}, {0, 0, 1}, cells, Material::Emissive, wallShade);
         gridQuad(b, o + glm::vec3(-X, 0.0f, Zf), {0, 0, Zb - Zf}, {0, H, 0}, {1, 0, 0}, cells, Material::Emissive,
-                 [&](float, float v) { return glm::mix(deep, navy, 0.45f * (1.0f - v)); });
+                 [&](float, float v) { return glm::mix(deep, navy, 0.45f * (1.0f - v)) * foot(v); });
         gridQuad(b, o + glm::vec3(X, 0.0f, Zb), {0, 0, Zf - Zb}, {0, H, 0}, {-1, 0, 0}, cells, Material::Emissive,
-                 [&](float, float v) { return glm::mix(deep, navy, 0.45f * (1.0f - v)); });
+                 [&](float, float v) { return glm::mix(deep, navy, 0.45f * (1.0f - v)) * foot(v); });
         gridQuad(b, o + glm::vec3(X, 0.0f, Zf), {-2.0f * X, 0, 0}, {0, H, 0}, {0, 0, -1}, cells, Material::Emissive,
                  [&](float, float) { return deep; });
         gridQuad(b, o + glm::vec3(-X, H, Zb), {2.0f * X, 0, 0}, {0, 0, Zf - Zb}, {0, -1, 0}, cells, Material::Emissive,
@@ -274,8 +279,14 @@ void NeonRoom::build()
         const glm::vec3 o = spot();
         const float X = 70.0f * s, Zb = -55.0f * s, Zf = 45.0f * s;
         // (Material::Paint with uv.x = 2: its own colour under a deep clear coat, no flake.)
-        gridQuad(b, o + glm::vec3(-X, 0.0f, Zf), {2.0f * X, 0, 0}, {0, 0, Zb - Zf}, {0, 1, 0}, 16, Material::Paint,
-                 [&](float, float) { return glm::vec3(0.40f, 0.405f, 0.42f); }, 2.0f);
+        // Lit grey round the vehicle, fading into the room's navy dark well before the walls, so
+        // there's no line where the floor meets them.
+        auto floorShade = [&](float u, float v) {
+            const glm::vec2 at(-X + 2.0f * X * u, Zf + (Zb - Zf) * v);
+            const float r = glm::length(at * glm::vec2(1.0f, 1.15f)) / s;
+            return glm::mix(glm::vec3(0.30f, 0.305f, 0.32f), glm::vec3(0.012f, 0.014f, 0.026f), glm::smoothstep(6.0f, 34.0f, r));
+        };
+        gridQuad(b, o + glm::vec3(-X, 0.0f, Zf), {2.0f * X, 0, 0}, {0, 0, Zb - Zf}, {0, 1, 0}, 48, Material::Paint, floorShade, 2.0f);
         m_floor = std::make_unique<Mesh>(b.data());
         // What the reflection probe sees of it: the same floor, matte. (A mirror floor seen in the
         // probe would mirror the probe itself, frame after frame: a feedback that floods it white.)
@@ -283,6 +294,11 @@ void NeonRoom::build()
         gridQuad(m, o + glm::vec3(-X, 0.0f, Zf), {2.0f * X, 0, 0}, {0, 0, Zb - Zf}, {0, 1, 0}, 16, Material::Plain,
                  [&](float, float) { return glm::vec3(0.035f, 0.036f, 0.042f); });
         m_floorProbe = std::make_unique<Mesh>(m.data());
+        // The walls and ceiling cast no shadow (they'd shade the whole stage from the key light).
+        MeshBuilder z;
+        gridQuad(z, o + glm::vec3(0.0f, -40.0f * s, 0.0f), {0.001f, 0, 0}, {0, 0, 0.001f}, {0, 1, 0}, 1, Material::Plain,
+                 [&](float, float) { return glm::vec3(0.0f); });
+        m_noShadow = std::make_unique<Mesh>(z.data());
     }
     m_builtScale = s;
     m_builtTunnel = m_tunnel;
@@ -294,6 +310,8 @@ void NeonRoom::draw(float time, std::vector<MeshInstance>& instances, std::vecto
         build();
     const size_t firstLight = lights.size();
     instances.push_back({m_shell.get(), glm::mat3(1.0f), glm::vec3(0.0f)});
+    instances.back().shadowMesh = m_noShadow.get();
+    instances.back().shadowMeshEverywhere = true;
     instances.push_back({m_floor.get(), glm::mat3(1.0f), glm::vec3(0.0f)});
     instances.back().shadowMesh = m_floorProbe.get();
     instances.back().shadowMeshEverywhere = true;
@@ -305,37 +323,50 @@ void NeonRoom::draw(float time, std::vector<MeshInstance>& instances, std::vecto
     ctx.meshDistance = 1000.0f * m_scale;
     ctx.lightDistance = 1000.0f * m_scale;
     m_signs->draw(ctx, instances, lights);
-    // The tubes' line lights (a big room's frames reach a little further).
+    // The tubes' line lights. The legs' reach far along the floor, so their streaks fade out
+    // slowly toward the camera instead of stopping short with a hard end.
     for (size_t k = firstLight; k < lights.size(); ++k) {
-        lights[k].radius *= std::sqrt(m_scale);
+        lights[k].radius *= 2.4f * std::sqrt(m_scale);
         // The tops throw no light of their own: in the picture only the legs streak the floor,
         // and the tops' glints (even dimmed) stacked up into bright bars across the near floor.
-        // The studio light does the vehicle's roof.
+        // The studio lights do the vehicle's roof.
         const bool top = std::abs(lights[k].lineHalf.y) < std::abs(lights[k].lineHalf.x);
-        lights[k].color *= top ? 0.0f : 1.25f;
+        lights[k].color *= top ? 0.0f : 0.55f;
     }
-    // A big soft studio light high in front, as in a photo stage: the paint reads, the
-    // floor gets the vehicle's shadow and its reflection. Plus a cool and a warm fill
-    // low on either side, the colours of the tubes.
+    // A photo stage's soft boxes, sized to the vehicle: one high in front of the nose, one off
+    // the side the camera sees, one overhead, all white, so the paint shows its true colour,
+    // the front is lit edge to edge and the chrome catches them. The key "sun" (environment())
+    // adds the crisp shadow under it. Plus a cool and a warm fill low on either side, the
+    // colours of the tubes, for the rims.
     const glm::vec3 o = spot();
     const float s = m_scale;
-    LocalLight key;
-    key.position = o + glm::vec3(1.0f, 7.5f, 7.0f) * s;
-    key.direction = glm::normalize(o + glm::vec3(0, 0.6f, 0) * s - key.position);
-    key.cosOuter = 0.62f; // a big soft cone: the vehicle and a pool of floor round it
-    key.cosInner = 0.92f;
-    key.radius = 30.0f * s;
-    key.color = glm::vec3(1.0f, 0.97f, 0.95f) * 34.0f * s * s;
-    lights.push_back(key);
+    const glm::quat q = heading();
+    const glm::vec3 nose = q * glm::vec3(0, 0, 1), side = q * glm::vec3(1, 0, 0);
+    const float len = std::max(m_half.z, 2.2f), wide = std::max(m_half.x, 0.9f), tall = std::max(m_center.y + m_half.y, 1.3f);
+    const glm::vec3 aim = o + glm::vec3(0.0f, tall * 0.5f, 0.0f);
+    auto softBox = [&](const glm::vec3& at, float strength) {
+        LocalLight l;
+        l.position = at;
+        l.direction = glm::normalize(aim - at);
+        l.cosOuter = 0.45f; // a wide, soft-edged cone (a big diffuser)
+        l.cosInner = 0.88f;
+        const float d = glm::length(aim - at);
+        l.radius = d * 2.6f;
+        l.color = glm::vec3(1.0f, 0.98f, 0.96f) * strength * d * d;
+        lights.push_back(l);
+    };
+    softBox(o + nose * (len + 3.2f * s) + glm::vec3(0.0f, tall + 1.2f * s, 0.0f) - side * (0.8f * s), 3.2f);
+    softBox(o + side * (wide + 3.6f * s) + nose * (0.4f * len) + glm::vec3(0.0f, tall * 0.8f + 0.6f * s, 0.0f), 1.1f);
+    softBox(o + glm::vec3(0.0f, tall + 3.5f * s, 0.0f) + nose * 0.6f, 1.2f);
     LocalLight cool;
     cool.position = o + glm::vec3(-4.5f, 1.0f, 2.5f) * s;
     cool.radius = 8.0f * s;
-    cool.color = mintColor() * 9.0f * s;
+    cool.color = mintColor() * 7.0f * s;
     lights.push_back(cool);
     LocalLight warm;
     warm.position = o + glm::vec3(4.0f, 0.8f, -0.5f) * s;
     warm.radius = 8.0f * s;
-    warm.color = pinkColor() * 9.0f * s;
+    warm.color = pinkColor() * 4.5f * s;
     lights.push_back(warm);
     m_lastLights = lights.size() - firstLight;
 }
@@ -346,14 +377,19 @@ Environment NeonRoom::environment(const Environment& base) const
     Environment e;
     e.time = base.time;
     e.grade = base.grade;
-    // A dim key from high in front (the studio light's direction) for the shadow under the vehicle.
-    e.sunDirection = glm::normalize(glm::vec3(0.15f, 0.9f, 0.45f));
-    e.sunColor = glm::vec3(0.95f, 0.95f, 1.0f);
-    e.sunIntensity = 0.35f;
-    e.skyZenith = glm::vec3(0.010f, 0.013f, 0.028f);
-    e.skyHorizon = glm::vec3(0.018f, 0.022f, 0.045f);
-    e.groundBounce = glm::vec3(0.02f, 0.02f, 0.03f);
-    e.ambientIntensity = 0.35f;
+    // The key: from high in front of the nose, as a photo stage's main light, for a crisp shadow
+    // under the vehicle and an even light over its front and top.
+    const glm::vec3 nose = heading() * glm::vec3(0, 0, 1);
+    e.sunDirection = glm::normalize(nose * 0.55f + glm::vec3(0.25f, 0.85f, 0.35f));
+    e.sunColor = glm::vec3(1.0f, 0.98f, 0.96f);
+    e.sunIntensity = 0.15f;
+    // What the paint and chrome reflect (no probe in here): the stage's lit ceiling of soft boxes
+    // overhead, falling to the room's navy dark at the horizon. The floor, seen low, mirrors the
+    // dark, so it fades away from the camera.
+    e.skyZenith = glm::vec3(0.06f, 0.062f, 0.072f);
+    e.skyHorizon = glm::vec3(0.005f, 0.007f, 0.016f);
+    e.groundBounce = glm::vec3(0.03f, 0.03f, 0.04f);
+    e.ambientIntensity = 0.5f;
     e.fogDensity = 0.0f;
     e.fogEnd = 0.0f;
     e.exposure = 1.35f;

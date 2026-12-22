@@ -124,24 +124,58 @@ void DevMenu::draw(redline::OverlayCanvas& c, glm::ivec2 screen, float s, int te
     const float w = std::min(620.0f * s, size.x * 0.5f);
     const glm::vec2 top{size.x - w - 24.0f * s, 24.0f * s};
     const glm::vec2 panel{w, size.y - 48.0f * s};
-    c.rect(top, panel, theme::panel(0.88f));
-    c.rect(top, {panel.x, 4.0f * s}, theme::gold());
+    const Rgba mint{0.42f, 1.0f, 0.78f, 1.0f}, pink{0.86f, 0.42f, 1.0f, 1.0f};
+    const auto head = [&](float a) { return neonLook ? Rgba{mint.r, mint.g, mint.b, a} : theme::gold(a); };
+    c.rect(top, panel, neonLook ? Rgba{0.02f, 0.025f, 0.06f, 0.86f} : theme::panel(0.88f));
+    if (neonLook)
+        c.horizontalGradient(top, {panel.x, 4.0f * s}, mint, pink);
+    else
+        c.rect(top, {panel.x, 4.0f * s}, theme::gold());
     c.setFont(theme::kTitleFont);
-    c.text("DEV MENU", {top.x + 22.0f * s, top.y + 52.0f * s}, 40.0f * s, theme::gold());
+    c.text("DEV MENU", {top.x + 22.0f * s, top.y + 52.0f * s}, 40.0f * s, head(1.0f));
     c.setFont(textFont);
     c.text("~ close   Q / E tab   R reset", {top.x + w - 22.0f * s, top.y + 46.0f * s}, 17.0f * s, theme::muted(0.8f),
            redline::TextAlign::Right);
-    // Tabs.
-    float x = top.x + 22.0f * s;
+    // Tabs: a row that slides along to keep the chosen one in view, never past the panel's edges
+    // (there are more tabs than fit across), with a small arrow where more are hidden.
     const float ty = top.y + 92.0f * s;
     c.setFont(theme::kTitleFont);
+    const float left = top.x + 22.0f * s, right = top.x + w - 22.0f * s, gap = 22.0f * s;
+    std::vector<float> tabX(m_categories.size()), tabW(m_categories.size());
+    float run = 0.0f;
     for (size_t i = 0; i < m_categories.size(); ++i) {
-        const float tw = c.textWidth(m_categories[i].name, 24.0f * s);
-        if (i == m_tab)
-            c.rect({x - 6.0f * s, ty - 24.0f * s}, {tw + 12.0f * s, 32.0f * s}, theme::gold(0.9f));
-        c.text(m_categories[i].name, {x, ty}, 24.0f * s, i == m_tab ? Rgba::black() : theme::text(0.75f));
-        x += tw + 22.0f * s;
+        tabW[i] = c.textWidth(m_categories[i].name, 24.0f * s);
+        tabX[i] = run;
+        run += tabW[i] + gap;
     }
+    float shift = 0.0f;
+    if (m_tab < m_categories.size()) {
+        const float room = right - left - 24.0f * s; // leave space for the arrows
+        // Keep the chosen tab in view, with its neighbour showing after it when there is one.
+        const size_t after = std::min(m_tab + 1, m_categories.size() - 1);
+        shift = std::max(0.0f, tabX[after] + tabW[after] - room);
+        shift = std::min(shift, tabX[m_tab]);
+    }
+    bool hiddenLeft = false, hiddenRight = false;
+    for (size_t i = 0; i < m_categories.size(); ++i) {
+        const float x = left + 12.0f * s + tabX[i] - shift;
+        if (x < left + 10.0f * s) {
+            hiddenLeft = true;
+            continue;
+        }
+        if (x + tabW[i] > right - 12.0f * s) {
+            hiddenRight = true;
+            continue;
+        }
+        if (i == m_tab)
+            c.rect({x - 6.0f * s, ty - 24.0f * s}, {tabW[i] + 12.0f * s, 32.0f * s}, head(0.9f));
+        c.text(m_categories[i].name, {x, ty}, 24.0f * s, i == m_tab ? Rgba::black() : theme::text(0.75f));
+    }
+    const float a = 6.0f * s, ay = ty - 8.0f * s;
+    if (hiddenLeft)
+        c.triangle({left - 4.0f * s, ay}, {left - 4.0f * s + a * 1.4f, ay - a}, {left - 4.0f * s + a * 1.4f, ay + a}, theme::muted(0.8f));
+    if (hiddenRight)
+        c.triangle({right + 4.0f * s, ay}, {right + 4.0f * s - a * 1.4f, ay + a}, {right + 4.0f * s - a * 1.4f, ay - a}, theme::muted(0.8f));
     // The list.
     const float listTop = ty + 22.0f * s;
     const float helpH = 86.0f * s;
@@ -149,6 +183,7 @@ void DevMenu::draw(redline::OverlayCanvas& c, glm::ivec2 screen, float s, int te
     st.scale = s * 0.9f;
     st.textFont = textFont;
     st.valueColumn = 0.55f;
+    st.neon = neonLook;
     m_list.draw(c, {top.x + 10.0f * s, listTop}, {w - 36.0f * s, panel.y - (listTop - top.y) - helpH}, st, nullptr, -1, false);
     // Help for the focused row, and the last thing that happened.
     c.setFont(textFont);
@@ -159,7 +194,7 @@ void DevMenu::draw(redline::OverlayCanvas& c, glm::ivec2 screen, float s, int te
             hy += 24.0f * s;
         }
     if (m_messageTime > 0.0f)
-        c.text(m_message, {top.x + 22.0f * s, top.y + panel.y - 16.0f * s}, 19.0f * s, theme::gold(std::min(1.0f, m_messageTime)));
+        c.text(m_message, {top.x + 22.0f * s, top.y + panel.y - 16.0f * s}, 19.0f * s, head(std::min(1.0f, m_messageTime)));
     c.setFont(theme::kTitleFont);
 }
 
@@ -171,7 +206,6 @@ void DevMenu::recordFrame(float ms)
 
 void DevMenu::drawStats(redline::OverlayCanvas& c, glm::ivec2 screen, float s, int textFont) const
 {
-    (void)screen;
     if (!showStats)
         return;
     std::vector<std::string> lines = statsLines ? statsLines() : std::vector<std::string>{};
@@ -184,14 +218,26 @@ void DevMenu::drawStats(redline::OverlayCanvas& c, glm::ivec2 screen, float s, i
     char head[96];
     std::snprintf(head, sizeof head, "%.0f FPS   %.1f ms   worst %.1f ms", avg > 0.0f ? 1000.0f / avg : 0.0, double(avg), double(worst));
     lines.insert(lines.begin(), head);
-    const float w = 430.0f * s, lineH = 21.0f * s, graphH = 60.0f * s;
-    const glm::vec2 top{18.0f * s, 18.0f * s};
+    // Over the neon room: just the frame rate and its graph, small, down in the bottom left corner
+    // (the room's vehicle stands in the top left and middle).
+    if (neonLook)
+        lines.resize(1);
+    const float w = 430.0f * s, lineH = 21.0f * s, graphH = neonLook ? 36.0f * s : 60.0f * s;
     const float h = 14.0f * s + lineH * float(lines.size()) + graphH + 12.0f * s;
+    const glm::vec2 top = neonLook ? glm::vec2{18.0f * s, float(screen.y) - h - 18.0f * s} : glm::vec2{18.0f * s, 18.0f * s};
     c.rect(top, {w, h}, Rgba::black(0.6f));
     c.setFont(textFont);
     float y = top.y + 24.0f * s;
     for (size_t i = 0; i < lines.size(); ++i) {
-        c.text(lines[i], {top.x + 12.0f * s, y}, 17.0f * s, i == 0 ? theme::gold() : theme::text(0.9f));
+        // A line too long for the box is cut short (it ran on across the screen and into the menu).
+        std::string line = lines[i];
+        const float fit = w - 24.0f * s;
+        if (c.textWidth(line, 17.0f * s) > fit) {
+            while (!line.empty() && c.textWidth(line + "...", 17.0f * s) > fit)
+                line.pop_back();
+            line += "...";
+        }
+        c.text(line, {top.x + 12.0f * s, y}, 17.0f * s, i == 0 ? theme::gold() : theme::text(0.9f));
         y += lineH;
     }
     // Frame-time graph: green under 16.7 ms (60 FPS), amber to 33 ms, red beyond.

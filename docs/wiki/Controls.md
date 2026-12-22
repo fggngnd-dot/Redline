@@ -63,8 +63,10 @@ To cross the map fast: V, hold Shift, scroll the wheel up, then V to land.
 
 While it's open the street behind it is swapped for the **neon room** (the backdrop of every vehicle
 menu): on **SPAWN** it shows the car picked in **Car** before you spawn it, on the other tabs the car
-you're in. **WORLD > Neon room behind this menu** turns that off when you want to watch the world
-while you change things.
+or bike you're on. The menu then takes the room's mint and pink, and the performance stats shrink to
+the frame rate and its graph in the bottom left corner. **WORLD > Neon room behind this menu** turns
+that off when you want to watch the world while you change things. More tabs than fit across: the row
+slides along with **Q / E**, an arrow showing where more are hidden.
 
 | Tab | Useful things in it |
 | --- | --- |

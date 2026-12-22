@@ -30,7 +30,7 @@ namespace sandbox::showroom {
 // tower). Nothing of the world is drawn while the room shows, so it only has to
 // be near the origin: far out (tens of km) the shaders' float maths gets coarse
 // enough to break the lights into blocks and dull the tubes' glow.
-inline constexpr glm::vec3 kRoomOrigin{0.0f, 900.0f, 0.0f};
+inline constexpr glm::vec3 kRoomOrigin{0.0f, 2.0f, 0.0f};
 
 // Which side of the screen the menu panel takes (the vehicle is framed in the rest).
 enum class MenuSide { None, Left, Right };
@@ -108,6 +108,7 @@ private:
     std::unique_ptr<redline::Mesh> m_shell;  // backdrop walls and ceiling
     std::unique_ptr<redline::Mesh> m_floor;  // the glossy floor
     std::unique_ptr<redline::Mesh> m_floorProbe; // ... as the reflection probe sees it (matte)
+    std::unique_ptr<redline::Mesh> m_noShadow;   // the shell's shadow: nothing (one speck out of sight)
     std::unique_ptr<redline::neon::SignSet> m_signs;
 };
 
