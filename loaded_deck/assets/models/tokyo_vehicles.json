@@ -1,0 +1,1891 @@
+{
+ "about": "Loaded Deck, 1964 Tokyo vehicles. Metres, each vehicle's own frame: +Z the nose, +X its left, +Y up, origin on the ground under the middle (the launch: on the waterline). Written by loaded_deck/tools/blender/make_tokyo_vehicles.py.",
+ "vehicles": {
+  "taxi_small": {
+   "size": {
+    "width": 1.577,
+    "height": 1.566,
+    "length": 3.981
+   },
+   "triangles": 22432,
+   "nodes": [
+    "taxi_small_body",
+    "taxi_small_body_b",
+    "taxi_small_body_c",
+    "taxi_small_steering",
+    "taxi_small_glow",
+    "taxi_small_wheel_fl",
+    "taxi_small_wheel_fr",
+    "taxi_small_wheel_rl",
+    "taxi_small_wheel_rr",
+    "taxi_small_glass",
+    "taxi_small_lamps"
+   ],
+   "pivots": {
+    "taxi_small_steering": [
+     -0.31,
+     0.88,
+     0.28
+    ],
+    "taxi_small_wheel_fl": [
+     0.603,
+     0.302,
+     1.19
+    ],
+    "taxi_small_wheel_fr": [
+     -0.603,
+     0.302,
+     1.19
+    ],
+    "taxi_small_wheel_rl": [
+     0.599,
+     0.302,
+     -1.19
+    ],
+    "taxi_small_wheel_rr": [
+     -0.599,
+     0.302,
+     -1.19
+    ]
+   },
+   "lamps": [
+    {
+     "kind": "head",
+     "at": [
+      0.508,
+      0.62,
+      1.867
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      -0.508,
+      0.62,
+      1.867
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.535,
+      0.452,
+      1.836
+     ],
+     "facing": [
+      0.25,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.535,
+      0.452,
+      1.836
+     ],
+     "facing": [
+      -0.25,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      0.572,
+      0.715,
+      -1.895
+     ],
+     "facing": [
+      0.12,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      -0.572,
+      0.715,
+      -1.895
+     ],
+     "facing": [
+      -0.12,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.572,
+      0.605,
+      -1.888
+     ],
+     "facing": [
+      0.12,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.572,
+      0.605,
+      -1.888
+     ],
+     "facing": [
+      -0.12,
+      0,
+      -1
+     ]
+    }
+   ],
+   "seats": [
+    {
+     "who": "driver",
+     "hip": [
+      -0.31,
+      0.575,
+      -0.03
+     ]
+    },
+    {
+     "who": "front",
+     "hip": [
+      0.31,
+      0.575,
+      -0.03
+     ]
+    },
+    {
+     "who": "rear",
+     "hip": [
+      0.31,
+      0.575,
+      -0.66
+     ]
+    },
+    {
+     "who": "rear",
+     "hip": [
+      -0.31,
+      0.575,
+      -0.66
+     ]
+    }
+   ],
+   "steering_axis": [
+    0,
+    0.5,
+    -0.866
+   ]
+  },
+  "sedan_large": {
+   "size": {
+    "width": 1.751,
+    "height": 1.551,
+    "length": 4.578
+   },
+   "triangles": 23643,
+   "nodes": [
+    "sedan_large_body",
+    "sedan_large_body_b",
+    "sedan_large_body_c",
+    "sedan_large_steering",
+    "sedan_large_wheel_fl",
+    "sedan_large_wheel_fr",
+    "sedan_large_wheel_rl",
+    "sedan_large_wheel_rr",
+    "sedan_large_glass",
+    "sedan_large_lamps"
+   ],
+   "pivots": {
+    "sedan_large_steering": [
+     -0.36,
+     0.9,
+     0.37
+    ],
+    "sedan_large_wheel_fl": [
+     0.68,
+     0.322,
+     1.36
+    ],
+    "sedan_large_wheel_fr": [
+     -0.68,
+     0.322,
+     1.36
+    ],
+    "sedan_large_wheel_rl": [
+     0.69,
+     0.322,
+     -1.33
+    ],
+    "sedan_large_wheel_rr": [
+     -0.69,
+     0.322,
+     -1.33
+    ]
+   },
+   "lamps": [
+    {
+     "kind": "head",
+     "at": [
+      0.468,
+      0.7,
+      2.187
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      -0.468,
+      0.7,
+      2.187
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      0.645,
+      0.7,
+      2.169
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      -0.645,
+      0.7,
+      2.169
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.6,
+      0.492,
+      2.131
+     ],
+     "facing": [
+      0.2,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.6,
+      0.492,
+      2.131
+     ],
+     "facing": [
+      -0.2,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      0.655,
+      0.765,
+      -2.233
+     ],
+     "facing": [
+      0.1,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      -0.655,
+      0.765,
+      -2.233
+     ],
+     "facing": [
+      -0.1,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      0.505,
+      0.765,
+      -2.246
+     ],
+     "facing": [
+      0.02,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      -0.505,
+      0.765,
+      -2.246
+     ],
+     "facing": [
+      -0.02,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.4,
+      0.765,
+      -2.254
+     ],
+     "facing": [
+      0.02,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.4,
+      0.765,
+      -2.254
+     ],
+     "facing": [
+      -0.02,
+      0,
+      -1
+     ]
+    }
+   ],
+   "seats": [
+    {
+     "who": "driver",
+     "hip": [
+      -0.36,
+      0.585,
+      -0.06
+     ]
+    },
+    {
+     "who": "front",
+     "hip": [
+      0.36,
+      0.585,
+      -0.06
+     ]
+    },
+    {
+     "who": "rear",
+     "hip": [
+      0.36,
+      0.585,
+      -0.82
+     ]
+    },
+    {
+     "who": "rear",
+     "hip": [
+      -0.36,
+      0.585,
+      -0.82
+     ]
+    }
+   ],
+   "steering_axis": [
+    0,
+    0.5,
+    -0.866
+   ]
+  },
+  "kei_van": {
+   "size": {
+    "width": 1.525,
+    "height": 1.52,
+    "length": 2.977
+   },
+   "triangles": 19972,
+   "nodes": [
+    "kei_van_body",
+    "kei_van_body_b",
+    "kei_van_steering",
+    "kei_van_wheel_fl",
+    "kei_van_wheel_fr",
+    "kei_van_wheel_rl",
+    "kei_van_wheel_rr",
+    "kei_van_glass",
+    "kei_van_lamps"
+   ],
+   "pivots": {
+    "kei_van_steering": [
+     -0.29,
+     0.92,
+     0.88
+    ],
+    "kei_van_wheel_fl": [
+     0.545,
+     0.245,
+     0.83
+    ],
+    "kei_van_wheel_fr": [
+     -0.545,
+     0.245,
+     0.83
+    ],
+    "kei_van_wheel_rl": [
+     0.535,
+     0.245,
+     -0.84
+    ],
+    "kei_van_wheel_rr": [
+     -0.535,
+     0.245,
+     -0.84
+    ]
+   },
+   "lamps": [
+    {
+     "kind": "head",
+     "at": [
+      0.405,
+      0.56,
+      1.427
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      -0.405,
+      0.56,
+      1.427
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.42,
+      0.425,
+      1.406
+     ],
+     "facing": [
+      0.3,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.42,
+      0.425,
+      1.406
+     ],
+     "facing": [
+      -0.3,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      0.545,
+      0.62,
+      -1.421
+     ],
+     "facing": [
+      0.1,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      -0.545,
+      0.62,
+      -1.421
+     ],
+     "facing": [
+      -0.1,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.545,
+      0.53,
+      -1.42
+     ],
+     "facing": [
+      0.1,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.545,
+      0.53,
+      -1.42
+     ],
+     "facing": [
+      -0.1,
+      0,
+      -1
+     ]
+    }
+   ],
+   "seats": [
+    {
+     "who": "driver",
+     "hip": [
+      -0.29,
+      0.62,
+      0.47
+     ]
+    },
+    {
+     "who": "front",
+     "hip": [
+      0.29,
+      0.62,
+      0.47
+     ]
+    }
+   ],
+   "steering_axis": [
+    0,
+    0.7431,
+    -0.6691
+   ]
+  },
+  "three_wheel_truck": {
+   "size": {
+    "width": 1.99,
+    "height": 1.93,
+    "length": 5.025
+   },
+   "triangles": 20797,
+   "nodes": [
+    "three_wheel_truck_body",
+    "three_wheel_truck_body_b",
+    "three_wheel_truck_steering",
+    "three_wheel_truck_load",
+    "three_wheel_truck_wheel_f",
+    "three_wheel_truck_wheel_rl",
+    "three_wheel_truck_wheel_rr",
+    "three_wheel_truck_glass",
+    "three_wheel_truck_lamps"
+   ],
+   "pivots": {
+    "three_wheel_truck_steering": [
+     -0.36,
+     1.19,
+     1.83
+    ],
+    "three_wheel_truck_wheel_f": [
+     0.0,
+     0.37,
+     1.95
+    ],
+    "three_wheel_truck_wheel_rl": [
+     0.72,
+     0.395,
+     -1.18
+    ],
+    "three_wheel_truck_wheel_rr": [
+     -0.72,
+     0.395,
+     -1.18
+    ]
+   },
+   "lamps": [
+    {
+     "kind": "head",
+     "at": [
+      0.455,
+      0.865,
+      2.397
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      -0.455,
+      0.865,
+      2.397
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.585,
+      1.0,
+      2.278
+     ],
+     "facing": [
+      0.75,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.585,
+      1.0,
+      2.278
+     ],
+     "facing": [
+      -0.75,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      0.7,
+      0.8,
+      -2.47
+     ],
+     "facing": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      -0.7,
+      0.8,
+      -2.47
+     ],
+     "facing": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.6,
+      0.8,
+      -2.47
+     ],
+     "facing": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.6,
+      0.8,
+      -2.47
+     ],
+     "facing": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ],
+   "seats": [
+    {
+     "who": "driver",
+     "hip": [
+      -0.36,
+      0.99,
+      1.32
+     ]
+    },
+    {
+     "who": "front",
+     "hip": [
+      0.36,
+      0.99,
+      1.32
+     ]
+    }
+   ],
+   "steering_axis": [
+    0,
+    0.6691,
+    -0.7431
+   ]
+  },
+  "flatbed_truck": {
+   "size": {
+    "width": 2.53,
+    "height": 2.27,
+    "length": 7.438
+   },
+   "triangles": 24235,
+   "nodes": [
+    "flatbed_truck_body",
+    "flatbed_truck_body_b",
+    "flatbed_truck_steering",
+    "flatbed_truck_wheel_fl",
+    "flatbed_truck_wheel_fr",
+    "flatbed_truck_wheel_rl",
+    "flatbed_truck_wheel_rr",
+    "flatbed_truck_glass",
+    "flatbed_truck_lamps"
+   ],
+   "pivots": {
+    "flatbed_truck_steering": [
+     -0.48,
+     1.52,
+     1.76
+    ],
+    "flatbed_truck_wheel_fl": [
+     0.88,
+     0.48,
+     2.52
+    ],
+    "flatbed_truck_wheel_fr": [
+     -0.88,
+     0.48,
+     2.52
+    ],
+    "flatbed_truck_wheel_rl": [
+     0.86,
+     0.48,
+     -1.78
+    ],
+    "flatbed_truck_wheel_rr": [
+     -0.86,
+     0.48,
+     -1.78
+    ]
+   },
+   "lamps": [
+    {
+     "kind": "head",
+     "at": [
+      0.585,
+      1.03,
+      3.548
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      -0.585,
+      1.03,
+      3.548
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      0.79,
+      1.03,
+      3.528
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      -0.79,
+      1.03,
+      3.528
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.8,
+      0.76,
+      3.463
+     ],
+     "facing": [
+      0.15,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.8,
+      0.76,
+      3.463
+     ],
+     "facing": [
+      -0.15,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      0.84,
+      0.88,
+      -3.62
+     ],
+     "facing": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      -0.84,
+      0.88,
+      -3.62
+     ],
+     "facing": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.74,
+      0.88,
+      -3.62
+     ],
+     "facing": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.74,
+      0.88,
+      -3.62
+     ],
+     "facing": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ],
+   "seats": [
+    {
+     "who": "driver",
+     "hip": [
+      -0.48,
+      1.27,
+      1.34
+     ]
+    },
+    {
+     "who": "front",
+     "hip": [
+      0.48,
+      1.27,
+      1.34
+     ]
+    }
+   ],
+   "steering_axis": [
+    0,
+    0.7431,
+    -0.6691
+   ]
+  },
+  "city_bus": {
+   "size": {
+    "width": 2.82,
+    "height": 3.035,
+    "length": 10.369
+   },
+   "triangles": 24518,
+   "nodes": [
+    "city_bus_body",
+    "city_bus_body_b",
+    "city_bus_glow",
+    "city_bus_steering",
+    "city_bus_wheel_fl",
+    "city_bus_wheel_fr",
+    "city_bus_wheel_rl",
+    "city_bus_wheel_rr",
+    "city_bus_glass",
+    "city_bus_lamps"
+   ],
+   "pivots": {
+    "city_bus_steering": [
+     -0.62,
+     1.52,
+     4.46
+    ],
+    "city_bus_wheel_fl": [
+     1.02,
+     0.5,
+     2.9
+    ],
+    "city_bus_wheel_fr": [
+     -1.02,
+     0.5,
+     2.9
+    ],
+    "city_bus_wheel_rl": [
+     0.92,
+     0.5,
+     -2.3
+    ],
+    "city_bus_wheel_rr": [
+     -0.92,
+     0.5,
+     -2.3
+    ]
+   },
+   "lamps": [
+    {
+     "kind": "head",
+     "at": [
+      0.8,
+      0.8,
+      5.046
+     ],
+     "facing": [
+      0.12,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      -0.8,
+      0.8,
+      5.046
+     ],
+     "facing": [
+      -0.12,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.93,
+      1.1,
+      5.019
+     ],
+     "facing": [
+      0.35,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.93,
+      1.1,
+      5.019
+     ],
+     "facing": [
+      -0.35,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      0.96,
+      1.1,
+      -5.055
+     ],
+     "facing": [
+      0.3,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      -0.96,
+      1.1,
+      -5.055
+     ],
+     "facing": [
+      -0.3,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.96,
+      0.8,
+      -5.052
+     ],
+     "facing": [
+      0.3,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.96,
+      0.8,
+      -5.052
+     ],
+     "facing": [
+      -0.3,
+      0,
+      -1
+     ]
+    }
+   ],
+   "seats": [
+    {
+     "who": "rider",
+     "hip": [
+      -0.7,
+      1.27,
+      1.8
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.7,
+      1.27,
+      1.0
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.7,
+      1.27,
+      0.2
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.7,
+      1.27,
+      -0.6
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.7,
+      1.27,
+      -1.4
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.7,
+      1.27,
+      -2.9
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.7,
+      1.27,
+      -3.65
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.7,
+      1.27,
+      1.8
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.7,
+      1.27,
+      1.06
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.7,
+      1.27,
+      -1.15
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.7,
+      1.27,
+      -2.9
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.7,
+      1.27,
+      -3.65
+     ]
+    },
+    {
+     "who": "driver",
+     "hip": [
+      -0.62,
+      1.33,
+      3.94
+     ]
+    },
+    {
+     "who": "conductor",
+     "hip": [
+      0.74,
+      1.65,
+      -0.86
+     ]
+    }
+   ],
+   "steering_axis": [
+    0,
+    0.9135,
+    -0.4067
+   ]
+  },
+  "tram": {
+   "size": {
+    "width": 2.42,
+    "height": 5.178,
+    "length": 12.52
+   },
+   "triangles": 24127,
+   "nodes": [
+    "tram_body",
+    "tram_glow",
+    "tram_bow",
+    "tram_bogie_f",
+    "tram_bogie_r",
+    "tram_wheel_f1",
+    "tram_wheel_f2",
+    "tram_wheel_r1",
+    "tram_wheel_r2",
+    "tram_glass",
+    "tram_lamps"
+   ],
+   "pivots": {
+    "tram_bow": [
+     0.0,
+     3.36,
+     0.0
+    ],
+    "tram_bogie_f": [
+     0.0,
+     0.5,
+     3.15
+    ],
+    "tram_bogie_r": [
+     0.0,
+     0.5,
+     -3.15
+    ],
+    "tram_wheel_f1": [
+     0.0,
+     0.33,
+     3.885
+    ],
+    "tram_wheel_f2": [
+     0.0,
+     0.33,
+     2.415
+    ],
+    "tram_wheel_r1": [
+     0.0,
+     0.33,
+     -2.415
+    ],
+    "tram_wheel_r2": [
+     0.0,
+     0.33,
+     -3.885
+    ]
+   },
+   "lamps": [
+    {
+     "kind": "head",
+     "at": [
+      0.0,
+      0.87,
+      6.17
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      0.68,
+      0.87,
+      -6.066
+     ],
+     "facing": [
+      0.12,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      -0.68,
+      0.87,
+      -6.066
+     ],
+     "facing": [
+      -0.12,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.82,
+      0.87,
+      -6.01
+     ],
+     "facing": [
+      0.25,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.82,
+      0.87,
+      -6.01
+     ],
+     "facing": [
+      -0.25,
+      0,
+      -1
+     ]
+    }
+   ],
+   "seats": [
+    {
+     "who": "rider",
+     "hip": [
+      0.8,
+      1.32,
+      3.58
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.8,
+      1.32,
+      -3.58
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.8,
+      1.32,
+      2.96
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.8,
+      1.32,
+      -2.96
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.8,
+      1.32,
+      2.34
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.8,
+      1.32,
+      -2.34
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.8,
+      1.32,
+      1.72
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.8,
+      1.32,
+      -1.72
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.8,
+      1.32,
+      1.1
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.8,
+      1.32,
+      -1.1
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.8,
+      1.32,
+      -1.02
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.8,
+      1.32,
+      1.02
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.8,
+      1.32,
+      -1.64
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.8,
+      1.32,
+      1.64
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.8,
+      1.32,
+      -2.26
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.8,
+      1.32,
+      2.26
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.8,
+      1.32,
+      -2.88
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.8,
+      1.32,
+      2.88
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.8,
+      1.32,
+      -3.5
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.8,
+      1.32,
+      3.5
+     ]
+    },
+    {
+     "who": "driver",
+     "hip": [
+      0,
+      1.76,
+      5.2
+     ],
+     "stands": true
+    }
+   ],
+   "bow": {
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "built_at_degrees": 38,
+    "length": 2.9,
+    "contact_height": 5.145
+   }
+  },
+  "scooter": {
+   "size": {
+    "width": 0.717,
+    "height": 1.231,
+    "length": 2.016
+   },
+   "triangles": 9591,
+   "nodes": [
+    "scooter_body",
+    "scooter_body_b",
+    "scooter_steering",
+    "scooter_wheel_f",
+    "scooter_wheel_r",
+    "scooter_lamps"
+   ],
+   "pivots": {
+    "scooter_steering": [
+     0.0,
+     0.915,
+     0.325
+    ],
+    "scooter_wheel_f": [
+     0.0,
+     0.212,
+     0.665
+    ],
+    "scooter_wheel_r": [
+     0.0,
+     0.212,
+     -0.635
+    ]
+   },
+   "lamps": [
+    {
+     "kind": "amber",
+     "at": [
+      0.205,
+      0.665,
+      0.352
+     ],
+     "facing": [
+      0.35,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.205,
+      0.665,
+      0.352
+     ],
+     "facing": [
+      -0.35,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "tail",
+     "at": [
+      0.0,
+      0.64,
+      -0.93
+     ],
+     "facing": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      0.105,
+      0.62,
+      -0.895
+     ],
+     "facing": [
+      0.3,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "amber",
+     "at": [
+      -0.105,
+      0.62,
+      -0.895
+     ],
+     "facing": [
+      -0.3,
+      0,
+      -1
+     ]
+    },
+    {
+     "kind": "head",
+     "at": [
+      0.0,
+      0.96,
+      0.425
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "seats": [
+    {
+     "who": "driver",
+     "hip": [
+      0,
+      0.82,
+      -0.24
+     ]
+    },
+    {
+     "who": "pillion",
+     "hip": [
+      0,
+      0.855,
+      -0.66
+     ]
+    }
+   ],
+   "steering_axis": [
+    0.0,
+    0.8964,
+    -0.4432
+   ]
+  },
+  "harbour_launch": {
+   "size": {
+    "width": 3.341,
+    "height": 4.052,
+    "length": 13.639
+   },
+   "triangles": 19630,
+   "nodes": [
+    "harbour_launch_body",
+    "harbour_launch_body_b",
+    "harbour_launch_steering",
+    "harbour_launch_glow",
+    "harbour_launch_screw",
+    "harbour_launch_rudder",
+    "harbour_launch_glass",
+    "harbour_launch_lamps"
+   ],
+   "pivots": {
+    "harbour_launch_steering": [
+     -0.38,
+     1.16,
+     2.61
+    ],
+    "harbour_launch_screw": [
+     0.0,
+     -0.46,
+     -5.62
+    ],
+    "harbour_launch_rudder": [
+     0.0,
+     0.0,
+     -6.0
+    ]
+   },
+   "lamps": [
+    {
+     "kind": "head",
+     "at": [
+      0.0,
+      2.62,
+      3.03
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "kind": "nav_red",
+     "at": [
+      1.08,
+      2.12,
+      2.8
+     ],
+     "facing": [
+      0.7,
+      0,
+      0.7
+     ]
+    },
+    {
+     "kind": "nav_green",
+     "at": [
+      -1.08,
+      2.12,
+      2.8
+     ],
+     "facing": [
+      -0.7,
+      0,
+      0.7
+     ]
+    },
+    {
+     "kind": "nav_white",
+     "at": [
+      0,
+      3.67,
+      1.37
+     ],
+     "facing": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "seats": [
+    {
+     "who": "driver",
+     "hip": [
+      -0.38,
+      1.12,
+      1.95
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.64,
+      0.46,
+      0.7
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.64,
+      0.46,
+      0.7
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.64,
+      0.46,
+      -0.05
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.64,
+      0.46,
+      -0.05
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.64,
+      0.46,
+      -0.8
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.64,
+      0.46,
+      -0.8
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.64,
+      0.46,
+      -1.55
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.64,
+      0.46,
+      -1.55
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      0.64,
+      0.46,
+      -2.3
+     ]
+    },
+    {
+     "who": "rider",
+     "hip": [
+      -0.64,
+      0.46,
+      -2.3
+     ]
+    }
+   ],
+   "steering_axis": [
+    0,
+    0,
+    -1
+   ],
+   "screw_axis": [
+    0,
+    0,
+    1
+   ]
+  }
+ }
+}
