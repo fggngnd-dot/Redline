@@ -10,3 +10,4 @@ springfield-electric | The Electric Theater's neon on a night in 1955 | --start-
 springfield-phone-booth | A phone booth, an olive green mailbox and the four-way signal, Springfield in 1955 | --start-date 061519551000 --nopeople --notraffic --fly-at 0 --camera 85.6 1.6 -4.0 149 3 | time
 springfield-stop-signs | A stop sign of 1955: red since the year before, and yellow until then | --start-date 061519551000 --nopeople --notraffic --fly-at 0 --camera -1.4 1.9 599.2 153 0 | time
 springfield-1950s-cars | The cars of 1955 in Springfield: chrome, whitewalls and two-tone paint, one to fourteen years old | --start-date 061519551000 --nopeople --fly-at 0 --camera -21 1.5 6 -68 4 | time
+springfield-1950s-clothes | Dressed for 1955: suits and fedoras, shirtwaist dresses, saddle shoes and overalls | --start-date 061519551000 --hour 10.5 --nopeople --notraffic --player-at 0.9 27.5 220 --lineup 4,3,12,5,10,29,2 3.6 1.35 | time
