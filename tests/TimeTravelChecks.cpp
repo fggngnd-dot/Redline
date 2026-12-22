@@ -415,6 +415,12 @@ void oldShyTown()
     check(mNow > 0, "today's downtown has meters, payphones, newspaper boxes", mNow);
     check(m26 == 0 && p26 > 0, "1926 has none of them", m26);
     check(s26 > 0 && s71 == 0, "signals in 1926 (from 1924), none in 1871", s26);
+    const glm::vec3 lamp(10.0f, kStreetLampLightHeight, 10.0f);
+    using redline::photometry::Fixture;
+    check(streetLampFixture(*fire, lamp).fixture == Fixture::GasFlatFlame, "1871's street lamps burn gas");
+    check(streetLampFixture(*twenties, lamp).fixture == Fixture::IncandescentPostTop, "1926's are electric globes");
+    redline::MeshData lantern;
+    check(streetPropMeshFor(*fire, StreetPropKind::Lamp, true, lantern) && !lantern.indices.empty(), "a lantern on its post", double(lantern.indices.size() / 3));
 }
 
 // Up on the thrusters, out over the city and back down on its wheels.

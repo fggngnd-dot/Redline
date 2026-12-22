@@ -1578,7 +1578,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
 
 // ---- Blocks -------------------------------------------------------------------
 
-void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bool globes)
+void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bool globes, bool gas)
 {
     struct Edge { glm::vec3 start, dir, out; float length; };
     const Edge edges[] = {
@@ -1591,9 +1591,13 @@ void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bo
         for (float t = 9.0f; t < e.length - 8.0f; t += 22.0f) {
             // The lamp itself is a model drawn near the camera (StreetProps.cpp);
             // its glowing glass is part of the chunk, so it shines from far away.
-            mb.ellipsoid(e.start + e.dir * t - e.out * 0.6f + glm::vec3(0, kStreetLampLightHeight, 0),
-                         globes ? glm::vec3(0.2f, 0.28f, 0.2f) : glm::vec3(0.12f, 0.2f, 0.12f), {1.0f, 0.86f, 0.62f}, Material::Emissive,
-                         globes ? 14 : 8, globes ? 9 : 5);
+            if (gas) // a lantern's small warm flame
+                mb.ellipsoid(e.start + e.dir * t - e.out * 0.6f + glm::vec3(0, kStreetLampLightHeight, 0), glm::vec3(0.09f, 0.13f, 0.09f),
+                             {0.55f, 0.36f, 0.16f}, Material::Emissive, 6, 4);
+            else
+                mb.ellipsoid(e.start + e.dir * t - e.out * 0.6f + glm::vec3(0, kStreetLampLightHeight, 0),
+                             globes ? glm::vec3(0.2f, 0.28f, 0.2f) : glm::vec3(0.12f, 0.2f, 0.12f), {1.0f, 0.86f, 0.62f}, Material::Emissive,
+                             globes ? 14 : 8, globes ? 9 : 5);
             const glm::vec3 treeBase = e.start + e.dir * (t + 11.0f) - e.out * 1.6f;
             if (t + 11.0f < e.length - 8.0f && rng.chance(0.75f)) {
                 mb.quadXZ(treeBase.x - 0.7f, treeBase.z - 0.7f, treeBase.x + 0.7f, treeBase.z + 0.7f, k + 0.03f, kSoil,
@@ -1616,7 +1620,7 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     mb.texture = sf.grass;
     Random props(hashOf(b.seed, 3));
     if (!far)
-        sidewalkProps(mb, b, k, props, springfield::globeLamps(s.year)); // any town's past year
+        sidewalkProps(mb, b, k, props, springfield::globeLamps(s.year), s.year != 0 && s.year < kElectricStreetLights); // any town's past year
 
     const float sw = s.sidewalkWidth;
     const float ix0 = b.x0 + sw, iz0 = b.z0 + sw, ix1 = b.x1 - sw, iz1 = b.z1 - sw;

@@ -148,9 +148,57 @@ redline::MeshData streetPropSimpleMesh(StreetPropKind kind)
     return std::move(mb.data());
 }
 
+// A street lamp of the gaslight city (before the 1880s; our own design after the
+// period's cast-iron posts): a fluted post with a crossbar for the lamplighter's
+// ladder, and a four-sided glazed lantern with a vented roof, the flame at
+// kStreetLampLightHeight. Front +Z.
+redline::MeshData gasLantern(bool detail)
+{
+    redline::MeshBuilder mb;
+    using redline::LoftRing;
+    using redline::Material;
+    const glm::vec3 iron{0.05f, 0.055f, 0.05f}, ironLit = iron * 1.6f;
+    const int seg = detail ? 14 : 6;
+    std::vector<LoftRing> post = {
+        {{0, 0.00f, 0}, 0.16f, 0.16f, iron},    {{0, 0.12f, 0}, 0.16f, 0.16f, iron},   // base
+        {{0, 0.18f, 0}, 0.12f, 0.12f, ironLit}, {{0, 0.30f, 0}, 0.075f, 0.075f, iron}, // its moulding
+        {{0, 2.70f, 0}, 0.055f, 0.055f, iron},  {{0, 2.76f, 0}, 0.08f, 0.08f, ironLit}, // shaft and collar
+        {{0, 2.95f, 0}, 0.05f, 0.05f, iron},    {{0, 3.02f, 0}, 0.12f, 0.12f, iron},   // the lantern's seat
+    };
+    mb.loft(post, {1, 0, 0}, {0, 0, -1}, seg, Material::Metal, true, true);
+    // The ladder bar.
+    mb.box({-0.34f, 2.62f, -0.018f}, {0.34f, 2.66f, 0.018f}, iron, Material::Metal);
+    // The lantern: four glass sides wider at the top, iron corners, a pyramid roof and its vent.
+    const float y0 = 3.04f, y1 = 3.62f, b = 0.12f, t = 0.17f;
+    const glm::vec3 glass{0.16f, 0.13f, 0.08f}; // lit by the flame (Emissive is brighter at night)
+    for (int i = 0; i < 4; ++i) {
+        const float a = float(i) * 1.5707963f;
+        const glm::vec3 u(std::cos(a), 0, std::sin(a)), n(-std::sin(a), 0, std::cos(a));
+        const glm::vec3 p0 = n * b - u * b + glm::vec3(0, y0, 0), p1 = n * b + u * b + glm::vec3(0, y0, 0);
+        const glm::vec3 p2 = n * t + u * t + glm::vec3(0, y1, 0), p3 = n * t - u * t + glm::vec3(0, y1, 0);
+        mb.quad(p0, p1, p2, p3, glass, Material::Emissive);
+        mb.quad(p1, p0, p3, p2, glass, Material::Emissive);
+        // The corner bar.
+        const glm::vec3 c0 = n * b + u * b + glm::vec3(0, y0, 0), c1 = n * t + u * t + glm::vec3(0, y1, 0);
+        mb.box(glm::min(c0, c1) - glm::vec3(0.012f), glm::max(c0, c1) + glm::vec3(0.012f), iron, Material::Metal);
+    }
+    mb.box({-t - 0.02f, y1, -t - 0.02f}, {t + 0.02f, y1 + 0.035f, t + 0.02f}, ironLit, Material::Metal); // the rim
+    std::vector<LoftRing> roof = {
+        {{0, y1 + 0.035f, 0}, t + 0.02f, t + 0.02f, iron}, {{0, y1 + 0.2f, 0}, 0.04f, 0.04f, iron},
+        {{0, y1 + 0.26f, 0}, 0.05f, 0.05f, ironLit},       {{0, y1 + 0.3f, 0}, 0.01f, 0.01f, iron},
+    };
+    mb.loft(roof, {1, 0, 0}, {0, 0, -1}, 4, Material::Metal, false, true);
+    return std::move(mb.data());
+}
+
 bool streetPropMeshFor(const World& world, StreetPropKind kind, bool detail, redline::MeshData& out)
 {
-    return world.settings().year != 0 && springfield::periodStreetProp(kind, world.settings().year, detail, out);
+    const int year = world.settings().year;
+    if (kind == StreetPropKind::Lamp && year != 0 && year < kElectricStreetLights) {
+        out = gasLantern(detail);
+        return true;
+    }
+    return year != 0 && springfield::periodStreetProp(kind, year, detail, out);
 }
 
 float streetPropDetailDistance(StreetPropKind kind)
@@ -394,6 +442,8 @@ StreetLampFixture streetLampFixture(const World& world, glm::vec3 lampPosition)
     // The time travel game's past: incandescent globes, then mercury, then sodium.
     if (world.settings().year != 0) { // any town in a past year
         const int year = world.settings().year;
+        if (year < kElectricStreetLights)
+            return {Fixture::GasFlatFlame, false, h};
         return {year < 1960 ? Fixture::IncandescentPostTop : year < 1980 ? Fixture::MercuryVapour175W : Fixture::HpsPostTop70W, false, h};
     }
     Fixture f;

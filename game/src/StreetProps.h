@@ -67,6 +67,9 @@ bool streetPropMeshFor(const World& world, StreetPropKind kind, bool detail, red
 
 // Height of a street lamp's light above the ground (for the glowing bulb).
 constexpr float kStreetLampLightHeight = 3.35f;
+// Before this year street lamps burn gas (StreetProps.cpp): electric street light
+// spread through American cities in the 1880s.
+constexpr int kElectricStreetLights = 1885;
 
 // What fixture a street lamp at this spot holds (Unreal 5.9 study U6: real
 // fixtures). Shy Town is part way through swapping sodium for LED, like most
