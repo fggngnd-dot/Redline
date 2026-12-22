@@ -247,9 +247,13 @@ namespace {
 // site (a minimum spanning tree), each one only over its own island (a crossing of open sea
 // waits for its bridge or ferry). Each runs from town edge to town edge, the land finding its
 // way between (followLand), and is numbered like Kaskaw's state routes.
-std::vector<RouteSpec> stateHighways(const World& world)
+struct StateLink {
+    size_t a = 0, b = 0; // settlements joined
+    RouteSpec spec;
+};
+std::vector<StateLink> stateHighways(const World& world, const std::vector<std::pair<size_t, size_t>>& noWay)
 {
-    std::vector<RouteSpec> out;
+    std::vector<StateLink> out;
     const std::vector<Settlement>& towns = world.settlements();
     const size_t n = towns.size();
     if (n < 2)
@@ -262,7 +266,26 @@ std::vector<RouteSpec> stateHighways(const World& world)
             wet += isl.mainlandDistance(glm::mix(a, b, float(k) / float(steps))) < 0.0f ? 50.0f : 0.0f;
         return wet;
     };
-    // Prim's tree over the towns, by distance; long stretches of open sea are no edge at all.
+    // How hard a link is: its length, and every metre it would climb and drop on the straight line
+    // (a road over Misery's plateau is many times the work of one along a valley), so the tree
+    // prefers the valleys and the land search is only asked for ways it can find.
+    std::vector<float> costs(n * n, -1.0f);
+    auto cost = [&](size_t i, size_t j) {
+        float& c = costs[std::min(i, j) * n + std::max(i, j)];
+        if (c < 0.0f) {
+            const glm::vec2 a = towns[i].centre, b = towns[j].centre;
+            const int steps = int(glm::distance(a, b) / 60.0f) + 1;
+            float climb = 0.0f, prev = std::max(isl.heightAt(a), 0.0f);
+            for (int k = 1; k <= steps; ++k) {
+                const float h = std::max(isl.heightAt(glm::mix(a, b, float(k) / float(steps))), 0.0f);
+                climb += std::abs(h - prev);
+                prev = h;
+            }
+            c = glm::distance(a, b) + climb * 25.0f;
+        }
+        return c;
+    };
+    // Prim's tree over the towns, by that cost; long stretches of open sea are no edge at all.
     std::vector<bool> in(n, false);
     std::vector<std::pair<size_t, size_t>> edges;
     for (size_t start = 0; start < n; ++start) {
@@ -277,7 +300,10 @@ std::vector<RouteSpec> stateHighways(const World& world)
                     for (size_t j = 0; j < n; ++j) {
                         if (in[j])
                             continue;
-                        const float d = glm::distance(towns[i].centre, towns[j].centre);
+                        if (std::find(noWay.begin(), noWay.end(), std::make_pair(std::min(i, j), std::max(i, j))) !=
+                            noWay.end())
+                            continue; // (the land has no way there: tried already)
+                        const float d = cost(i, j);
                         if (d < best && overSea(towns[i].centre, towns[j].centre) < 400.0f) {
                             best = d;
                             bi = i;
@@ -310,17 +336,24 @@ std::vector<RouteSpec> stateHighways(const World& world)
         spec.median = "";
         // From edge to edge (a town's own streets carry on from there).
         spec.metres = {a.centre + dir * (a.radius + 60.0f), b.centre - dir * (b.radius + 60.0f)};
-        out.push_back(std::move(spec));
+        out.push_back({std::min(i, j), std::max(i, j), std::move(spec)});
     }
     return out;
+}
+
+// Whether a built state highway is fit to keep: one the land had no way for would sit in a deep cut.
+bool stateHighwayFits(const Route& r)
+{
+    float worst = 0.0f;
+    for (const RouteSample& sm : r.samples)
+        worst = std::max(worst, sm.ground - sm.deck);
+    return !r.samples.empty() && worst <= 12.0f;
 }
 
 } // namespace
 
 RoadNetwork::RoadNetwork(const World& world) : m_world(world)
 {
-    if (world.neighbourState())
-        m_plan = stateHighways(world);
     // Each route is laid out on its own thread (finding a way over the
     // mountains takes a moment), the railroad alongside; then in plan order.
     std::future<void> rail = std::async(std::launch::async, [this] { buildRail(); });
@@ -339,25 +372,59 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
                 spec.metres.push_back(world.settlements().front().centre + p);
             m_plan.push_back(std::move(spec));
         }
-    for (const RouteSpec& spec : !world.kaskaw() ? m_plan : plan())
+    if (world.neighbourState()) {
+        // A neighbour state's highways: the tree over its towns, and where the land has no way
+        // for a link (it would sit in a deep cut), the tree again without it, so that every town
+        // still joins the network by the next best link.
+        std::vector<std::pair<size_t, size_t>> noWay, built;
+        for (int round = 0; round < 4; ++round) {
+            std::vector<StateLink> links = stateHighways(world, noWay);
+            std::vector<std::pair<StateLink, std::future<std::vector<Route>>>> tries;
+            for (StateLink& link : links) {
+                if (std::find(built.begin(), built.end(), std::make_pair(link.a, link.b)) != built.end())
+                    continue;
+                auto job = std::async(std::launch::async, [this, spec = link.spec] {
+                    std::vector<Route> r;
+                    buildRoute(spec, r);
+                    return r;
+                });
+                tries.emplace_back(std::move(link), std::move(job));
+            }
+            if (tries.empty())
+                break;
+            for (auto& [link, job] : tries) {
+                std::vector<Route> r = job.get();
+                if (r.empty() || !stateHighwayFits(r.front())) {
+                    noWay.push_back({link.a, link.b});
+                    continue;
+                }
+                built.push_back({link.a, link.b});
+                // Numbered in the order they're kept (the same world always keeps the same).
+                const std::string number =
+                    "Route " + std::to_string((world.state() == states::State::Misery ? 20 : 30) + 2 * int(m_plan.size()));
+                const std::string towns = link.spec.name.substr(link.spec.shortName.size());
+                for (RouteSpec* sp : {&link.spec, &r.front().spec}) {
+                    sp->shortName = number;
+                    sp->name = number + towns;
+                }
+                m_plan.push_back(link.spec);
+                for (Route& one : r)
+                    m_routes.push_back(std::move(one));
+            }
+        }
+    }
+    for (const RouteSpec& spec : !world.kaskaw() ? m_plan : plan()) {
+        if (world.neighbourState() && spec.kind == RouteKind::Highway)
+            continue; // (built above)
         jobs.push_back(std::async(std::launch::async, [this, &spec] {
             std::vector<Route> built;
             buildRoute(spec, built);
             return built;
         }));
+    }
     for (auto& job : jobs)
-        for (Route& r : job.get()) {
-            // A state highway the land had no way for (it would sit in a deep cut) isn't built;
-            // the country roads still join its towns.
-            if (world.neighbourState() && r.spec.kind == RouteKind::Highway) {
-                float worst = 0.0f;
-                for (const RouteSample& sm : r.samples)
-                    worst = std::max(worst, sm.ground - sm.deck);
-                if (worst > 12.0f)
-                    continue;
-            }
+        for (Route& r : job.get())
             m_routes.push_back(std::move(r));
-        }
     findInterchanges();
     buildRamps();
     buildIndex();
@@ -794,6 +861,12 @@ std::vector<glm::vec2> RoadNetwork::followLand(const std::vector<glm::vec2>& pts
     rules.maxCut = route.spec.kind == RouteKind::Rail ? 8.0f : 4.0f;  // a railway takes a cutting or a tunnel
     rules.maxFill = route.spec.kind == RouteKind::Rail ? 20.0f : 9.0f;
     rules.tunnelCost = route.spec.kind == RouteKind::Rail ? 5.0f : 0.0f; // roads climb over by switchbacks
+    if (!m_world.kaskaw() && route.spec.kind == RouteKind::Highway) {
+        // The other states' highways: through a ridge in a short tunnel where climbing over it
+        // would take a long way round, and a search that gives up quickly where there's no way.
+        rules.tunnelCost = 8.0f;
+        rules.maxExpanded = 600000;
+    }
     rules.minBend = route.spec.kind == RouteKind::Highway && route.spec.designSpeedKmh <= 55.0f ? 18.0f : 36.0f;
     // Switchback lines far enough apart that the ground between them can
     // fall from one to the other on the 8 m height grid (no step, no wall).

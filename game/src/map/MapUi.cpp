@@ -124,7 +124,6 @@ void drawContourAt(MapPainter& p, const ContourLevel& lv, glm::vec2 offset, Rgba
 }
 
 // The full map's panels (worked out the same way by update and draw).
-constexpr int kLegendRows = kCategoryCount + 3; // title, categories, all/none, tiers
 
 } // namespace
 
@@ -135,9 +134,19 @@ struct MapUi::Layout {
     glm::vec2 card{0.0f};
     float cardW = 380.0f;
     float top = 72.0f, bottom = 58.0f;
+    // The key's category rows: only those with places in this state (a state with no shops yet
+    // has no SHOPS 0 row), and the rob tiers only when there's anything to rob.
+    std::vector<int> cats;
+    bool tiers = true;
+    int rows = 0; // title, categories, all/none, tiers
 
-    explicit Layout(glm::ivec2 s)
+    Layout(glm::ivec2 s, const MapPlaces& places)
     {
+        for (int c = 0; c < kCategoryCount; ++c)
+            if (places.count(PlaceCategory(c)) > 0)
+                cats.push_back(c);
+        tiers = places.count(PlaceCategory::Rob) > 0;
+        rows = int(cats.size()) + 2 + (tiers ? 1 : 0);
         W = float(s.x);
         H = float(s.y);
         u = std::max(H / 1080.0f, 0.5f);
@@ -145,17 +154,17 @@ struct MapUi::Layout {
         top = 72.0f * u;
         bottom = 58.0f * u;
         legend = {28.0f * u, top + 24.0f * u};
-        legendSize = {300.0f * u, row * float(kLegendRows) + 20.0f * u};
+        legendSize = {300.0f * u, row * float(rows) + 20.0f * u};
         cardW = 390.0f * u;
         card = {W - 28.0f * u - cardW, top + 24.0f * u};
     }
-    // Which legend row is at a point (-1: none). Rows: 0 title, 1..N categories, N+1 all/none, N+2 tiers.
+    // Which legend row is at a point (-1: none). Rows: 0 title, 1..N shown categories, N+1 all/none, N+2 tiers.
     int rowAt(glm::vec2 c) const
     {
         if (c.x < legend.x || c.x > legend.x + legendSize.x || c.y < legend.y + 10.0f * u)
             return -1;
         const int r = int((c.y - legend.y - 10.0f * u) / row);
-        return r >= 0 && r < kLegendRows ? r : -1;
+        return r >= 0 && r < rows ? r : -1;
     }
 };
 
@@ -322,7 +331,7 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
         return;
 
     // --- The full map's controls ---
-    const Layout l(screen);
+    const Layout l(screen, *m_places);
     glm::vec2 boundsMin, boundsMax;
     mapBounds(boundsMin, boundsMax);
     const glm::vec2 span = boundsMax - boundsMin;
@@ -350,11 +359,12 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
     // Legend rows under the cursor.
     m_legendHover = -1;
     const int row = l.rowAt(m_cursor);
-    if (row >= 1 && row <= kCategoryCount)
-        m_legendHover = row - 1;
-    else if (row == kCategoryCount + 1)
+    const int shown = int(l.cats.size());
+    if (row >= 1 && row <= shown)
+        m_legendHover = l.cats[size_t(row - 1)];
+    else if (row == shown + 1)
         m_legendHover = kCategoryCount;
-    else if (row == kCategoryCount + 2) {
+    else if (row == shown + 2 && l.tiers) {
         // Tier chips: four across the row's right part.
         const float x0 = l.legend.x + 110.0f * l.u, w = (l.legendSize.x - 124.0f * l.u) / 4.0f;
         const int chip = int((m_cursor.x - x0) / w);
@@ -1246,7 +1256,7 @@ void MapUi::drawLegend(const Layout& l)
     m_canvas.text("CLICK TO SHOW / HIDE", {l.legend.x + l.legendSize.x - 14.0f * u, y + 21.0f * u}, 15.0f * u,
                   Rgba::white(0.45f), TextAlign::Right);
     y += l.row;
-    for (int c = 0; c < kCategoryCount; ++c) {
+    for (const int c : l.cats) {
         const bool on = m_filter[size_t(c)];
         if (m_legendHover == c)
             m_canvas.rect({l.legend.x + 4.0f * u, y + 1.0f * u}, {l.legendSize.x - 8.0f * u, l.row - 2.0f * u}, Rgba::white(0.07f));
@@ -1282,7 +1292,7 @@ void MapUi::drawLegend(const Layout& l)
                       18.0f * u, kAccent.withAlpha(0.9f));
         y += l.row;
     }
-    {
+    if (l.tiers) {
         const float base = y + l.row * 0.5f + m_canvas.capHeight(17.0f * u) * 0.5f;
         m_canvas.text("ROB TIER", {l.legend.x + 16.0f * u, base}, 17.0f * u, Rgba::white(0.6f));
         const float x0 = l.legend.x + 110.0f * u, w = (l.legendSize.x - 124.0f * u) / 4.0f;
@@ -1372,7 +1382,7 @@ void MapUi::drawCard(const Layout& l, const MapLive& live)
 
 void MapUi::drawFullMap(glm::ivec2 screen, const MapLive& live)
 {
-    const Layout l(screen);
+    const Layout l(screen, *m_places);
     const float u = l.u;
 
     MapPainter p(m_canvas, m_full);

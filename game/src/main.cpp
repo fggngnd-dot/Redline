@@ -3451,7 +3451,15 @@ int run(int argc, char** argv, bool timeTravel)
     // its strait's midline, so start-up and the city's streaming have the cores to themselves.
     // Until then the pause map draws a light outline of it (stateOutlines: a few MB, ~0.1 s).
     // --states-ready builds them all before the first frame (README shots).
+    // Coming fast (a jet, the fly camera at full tilt), it starts sooner: as far out as the
+    // build takes (the last one measured, half again for a busy machine) at the speed Teo is
+    // closing on the strait, so it's done before he gets there.
     constexpr double kStateBuildReach = 9000.0;
+    double stateBuildSeconds = 6.0;            // the last build's time (Misery ~5 s on all cores)
+    std::map<sandbox::states::State, std::chrono::steady_clock::time_point> stateBuildStarted;
+    double closingSpeed = 0.0;                 // m/s along x, smoothed
+    glm::vec3 lastAt(0.0f);
+    std::chrono::steady_clock::time_point lastAtTime{};
     const bool buildEveryState = opt.statesReady;
     std::map<sandbox::states::State, std::shared_ptr<const sandbox::map::MapGeometry>> stateOutlines;
     std::future<decltype(stateOutlines)> stateOutlinesComing;
@@ -3474,6 +3482,7 @@ int run(int argc, char** argv, bool timeTravel)
         auto build = [&](sandbox::states::State st) {
             if (st == inState || stateWorlds.count(st) || stateBuilds.count(st))
                 return;
+            stateBuildStarted[st] = std::chrono::steady_clock::now();
             stateBuilds[st] = std::async(std::launch::async, [&town, &seed, stateThreads, st] {
                 WorldData d = buildWorldData(town, seed, 0, nullptr, stateThreads, st);
                 d.map = std::make_shared<const sandbox::map::MapGeometry>(*d.world); // ~0.17 s: off the crossing
@@ -3485,9 +3494,24 @@ int run(int argc, char** argv, bool timeTravel)
                 build(si.id);
             return;
         }
-        for (const sandbox::states::Border& b : sandbox::states::borders())
-            if ((b.west == inState || b.east == inState) && std::abs(a.x - b.x) <= kStateBuildReach)
+        // How fast Teo is going east or west (a teleport isn't speed).
+        const auto now = std::chrono::steady_clock::now();
+        const double dt = std::chrono::duration<double>(now - lastAtTime).count();
+        if (lastAtTime.time_since_epoch().count() != 0 && dt > 0.0 && dt < 0.5) {
+            const double v = double(at.x - lastAt.x) / dt;
+            if (std::abs(v) < 4000.0)
+                closingSpeed += (v - closingSpeed) * std::min(1.0, dt * 2.0);
+        }
+        lastAt = at;
+        lastAtTime = now;
+        for (const sandbox::states::Border& b : sandbox::states::borders()) {
+            if (b.west != inState && b.east != inState)
+                continue;
+            const double toward = b.x > a.x ? closingSpeed : -closingSpeed; // m/s toward this strait
+            const double reach = std::max(kStateBuildReach, toward * (stateBuildSeconds * 1.5 + 2.0));
+            if (std::abs(a.x - b.x) <= reach)
                 build(b.west == inState ? b.east : b.west);
+        }
     };
     // The state's World, ready to swap in (waits for its build if it isn't done).
     auto takeStateWorld = [&](sandbox::states::State st) {
@@ -5579,11 +5603,13 @@ int run(int argc, char** argv, bool timeTravel)
                     double bytes = double(data.horizon.vertices.size() * sizeof(redline::Vertex) + data.horizon.indices.size() * 4);
                     for (const redline::MeshData& d : data.skyline)
                         bytes += double(d.vertices.size() * sizeof(redline::Vertex) + d.indices.size() * 4);
+                    if (auto st = stateBuildStarted.find(it->first); st != stateBuildStarted.end())
+                        stateBuildSeconds = std::chrono::duration<double>(upT0 - st->second).count();
                     stateWorlds[it->first] = uploadWorld(data);
                     makeAside(stateWorlds[it->first]);
                     char up[160];
-                    std::snprintf(up, sizeof up, "%s's far view uploaded in %.3f s, %.1f MB of video memory (its build ran beside the game)",
-                                  sandbox::states::info(it->first).name.data(),
+                    std::snprintf(up, sizeof up, "%s built in %.1f s beside the game; far view uploaded in %.3f s, %.1f MB of video memory",
+                                  sandbox::states::info(it->first).name.data(), stateBuildSeconds,
                                   std::chrono::duration<double>(std::chrono::steady_clock::now() - upT0).count(), bytes / (1024.0 * 1024.0));
                     redline::log::info(up);
                     mapNeighbours();

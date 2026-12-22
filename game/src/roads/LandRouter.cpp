@@ -207,7 +207,7 @@ std::vector<glm::vec2> routeOverLand(const Island& island, glm::vec2 a, glm::vec
     };
     int32_t goal = -1;
     size_t expanded = 0;
-    const size_t budget = states;
+    const size_t budget = rules.maxExpanded ? std::min(states, rules.maxExpanded) : states;
     while (!open.empty() && expanded < budget) {
         const Open o = open.top();
         open.pop();

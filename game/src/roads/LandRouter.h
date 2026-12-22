@@ -51,6 +51,8 @@ struct LandRouteRules {
     float lineGap = 40.0f;      // least distance, centre to centre, between the lines of a switchback
     // Where the road may not go at all (a mountain lake, a town's houses...).
     std::function<bool(glm::vec2)> blocked;
+    // At most this many search states looked at before giving up (0: the whole search area).
+    size_t maxExpanded = 0;
 };
 
 // A way from `a` to `b` (world metres) that the land allows, as a polyline
