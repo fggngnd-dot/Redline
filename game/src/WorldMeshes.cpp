@@ -618,7 +618,9 @@ void rollShape(Random& rng, const Lot& lot, float density, int& floors, bool& gl
     if (density > 0.55f && rng.chance(0.04f)) floors += rng.range(10, 25);
     if (lot.shop != ShopKind::None) floors = std::max(floors, 2);
     if (lot.lowRise) floors = std::min(floors, 3);
+    if (lot.maxFloors > 0) floors = std::min(floors, lot.maxFloors);
     glass = floors >= 14 && rng.chance(0.55f);
+    if (lot.masonry) glass = false;
     if (lot.shop != ShopKind::None) glass = false;
 }
 

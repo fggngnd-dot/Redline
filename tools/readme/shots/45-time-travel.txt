@@ -1,0 +1,5 @@
+@section The time travel game
+# Its own program on the same engine (RedlineTimeTravel): the "time" option draws with it.
+time-car-hover | The time car hovering: wheels folded flat into thrusters, over a wet street at night | --hovering 1.2 --start-date 122120261000 --time 3 --wet --no-lens --notraffic --nopeople --fly-at 4 --orbit 145 6 1.0 | time, at=14
+time-car-booster | Pulling away on the booster, out from behind the folded-away number plate | --hovering 1.4 --start-date 122120261000 --time 2 --notraffic --nopeople --throttle 1 | time, at=45
+time-jump | A hundred miles an hour, coils charged, 5 November 1955 on the clock | --jump-to 11051955 --start-date 122120261000 --time 3 --no-lens | time, at=20

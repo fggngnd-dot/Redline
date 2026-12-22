@@ -1,0 +1,282 @@
+{
+ "name": "AEON",
+ "length": 4.6444,
+ "width": 2.156,
+ "height": 1.0354,
+ "clearance": 0.066,
+ "frontAxleZ": 1.485,
+ "rearAxleZ": -1.275,
+ "frontTrack": 1.85,
+ "rearTrack": 1.81,
+ "frontWheelRadius": 0.35,
+ "rearWheelRadius": 0.378,
+ "frontTyreWidth": 0.265,
+ "rearTyreWidth": 0.315,
+ "hinges": {
+  "door_left": {
+   "pivot": [
+    0.058,
+    1.037,
+    0.0
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "openDegrees": 68.0
+  },
+  "door_right": {
+   "pivot": [
+    -0.058,
+    1.037,
+    0.0
+   ],
+   "axis": [
+    0,
+    0,
+    -1
+   ],
+   "openDegrees": 68.0
+  },
+  "fuel_hatch": {
+   "pivot": [
+    0,
+    1.0132,
+    -0.408
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 58.0
+  },
+  "steering": {
+   "pivot": [
+    0.365,
+    0.585,
+    0.485
+   ],
+   "axis": [
+    0.0,
+    0.3401,
+    -0.9404
+   ],
+   "openDegrees": 170
+  }
+ },
+ "driverHips": [
+  0.365,
+  0.262,
+  0.07
+ ],
+ "passengerHips": [
+  -0.365,
+  0.262,
+  0.07
+ ],
+ "driverEye": [
+  0.365,
+  0.8,
+  -0.15
+ ],
+ "fuelPort": [
+  0,
+  0.75,
+  -0.745
+ ],
+ "displays": [
+  {
+   "name": "destination",
+   "centre": [
+    -0.0028,
+    0.6836,
+    0.6188
+   ],
+   "right": [
+    -0.99123,
+    0.0,
+    -0.13216
+   ],
+   "up": [
+    -0.05549,
+    0.9076,
+    0.41615
+   ],
+   "width": 0.192,
+   "height": 0.024
+  },
+  {
+   "name": "present",
+   "centre": [
+    0.0004,
+    0.631,
+    0.5946
+   ],
+   "right": [
+    -0.99123,
+    0.0,
+    -0.13216
+   ],
+   "up": [
+    -0.05549,
+    0.9076,
+    0.41615
+   ],
+   "width": 0.192,
+   "height": 0.024
+  },
+  {
+   "name": "departed",
+   "centre": [
+    0.0037,
+    0.5783,
+    0.5705
+   ],
+   "right": [
+    -0.99123,
+    0.0,
+    -0.13216
+   ],
+   "up": [
+    -0.05549,
+    0.9076,
+    0.41615
+   ],
+   "width": 0.192,
+   "height": 0.024
+  }
+ ],
+ "exhausts": [],
+ "trashStacks": [
+  [
+   0.07,
+   0.885,
+   -1.67
+  ],
+  [
+   -0.07,
+   0.885,
+   -1.67
+  ]
+ ],
+ "hover": {
+  "front": {
+   "pivot": [
+    0.66,
+    0.195,
+    1.485
+   ],
+   "axis": [
+    0,
+    0,
+    -1
+   ],
+   "degrees": 90.0,
+   "slideOut": 0.2
+  },
+  "rear": {
+   "pivot": [
+    0.64,
+    0.175,
+    -1.275
+   ],
+   "axis": [
+    0,
+    0,
+    -1
+   ],
+   "degrees": 90.0,
+   "slideOut": 0.2
+  },
+  "plate": {
+   "pivot": [
+    0.0,
+    0.332,
+    -2.168
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "degrees": 172.0,
+   "slide": [
+    0,
+    0,
+    0
+   ]
+  },
+  "booster": {
+   "stowed": [
+    0.0,
+    0.0,
+    0.262
+   ],
+   "nozzle": [
+    0.0,
+    0.44,
+    -2.395
+   ]
+  },
+  "thrusters": {
+   "front": [
+    1.015,
+    -0.145,
+    1.485
+   ],
+   "rear": [
+    1.043,
+    -0.165,
+    -1.275
+   ]
+  },
+  "minLift": 0.35,
+  "liftBeforeSwing": true,
+  "timing": {
+   "seconds": 1.6,
+   "slideOut": [
+    0,
+    0.25
+   ],
+   "swing": [
+    0.2,
+    0.85
+   ],
+   "plate": [
+    0,
+    0.45
+   ],
+   "booster": [
+    0.4,
+    1.0
+   ]
+  }
+ },
+ "widthWithCameras": 2.214,
+ "meshes": {
+  "body": 328483,
+  "glass": 76,
+  "mid": 59824,
+  "far": 3803,
+  "door_left": 32450,
+  "door_right": 32450,
+  "door_glass_left": 9092,
+  "door_glass_right": 9092,
+  "fuel_hatch": 11466,
+  "steering": 7182,
+  "wheel_front": 26895,
+  "hover_arm_front": 5600,
+  "hover_slide_front": 2808,
+  "wheel_rear": 26892,
+  "hover_arm_rear": 5600,
+  "hover_slide_rear": 2808,
+  "caliper": 2172,
+  "caliper_rear": 1812,
+  "reactor_trash": 60670,
+  "reactor_core": 49157,
+  "plate_panel": 3171,
+  "booster": 8136
+ }
+}
