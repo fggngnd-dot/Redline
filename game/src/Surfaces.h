@@ -42,7 +42,7 @@ bool unpavedIn(int year);
 int roadSurface(int year);
 // How dark a dirt street is drawn (times the mud photo): wet, trodden and full of dung, never sandy
 // (Lake Street in the late 1860s).
-inline constexpr glm::vec3 kMudStreetTone{0.25f, 0.235f, 0.22f};
+inline constexpr glm::vec3 kMudStreetTone{0.21f, 0.17f, 0.135f};
 int sidewalkSurface(int year);
 
 } // namespace sandbox

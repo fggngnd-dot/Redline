@@ -24,7 +24,8 @@
   lake schooners moor along the river and the harbour piers (`PeriodHarbour.cpp`). In 1926 the police
   drive a black Halden Eight squad car (1924-1931: running boards, a mechanical siren, gold POLICE
   lettering, no beacon, `halden-eight-police`), and from 1906 on mounted officers ride in the traffic
-  (`PeriodKind::Mounted`); Shy Town's mounted squad did not exist yet in 1871.
+  (`PeriodKind::Mounted`); Shy Town's mounted squad did not exist yet in 1871. Horses walk four-beat and trot in diagonal pairs on
+  legs that bend at the knee and hock, and rest a hind leg when they stand.
 - **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
 - **The handling file** (`assets/handling/handling.txt`): every car's engine, gears, brakes, springs,
