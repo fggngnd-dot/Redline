@@ -193,7 +193,10 @@ jobs:
             python tools/ci/compare_frames.py $gpu $cpu (Join-Path $shots "gpu-vs-cpu-clusters-diff.bmp")
             $global:LASTEXITCODE = 0 # a report, not a gate (WARP runs may differ slightly)
           }
-          Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" -ErrorAction SilentlyContinue | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
+          # on-foot-noon runs only in frames-1: a missing path stops the script even with SilentlyContinue.
+          if (Test-Path "$shots\on-foot-noon.log") {
+            Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
+          }
           # Frame-time regression check on the benchmark runs: Direct3D 12 work
           # counters vs tools/perf/baseline.json (warnings only: WARP's frame
           # times say nothing about a real card).
