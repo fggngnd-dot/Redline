@@ -114,12 +114,14 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.anti_aliasing", &s.antiAliasing);
     add("graphics.temporal_aa", &s.temporalAA);
     add("graphics.film_grain", &s.filmGrain);
+    add("graphics.film_highlights", &s.filmHighlights);
     add("graphics.motion_blur", &s.motionBlur);
     add("graphics.depth_of_field", &s.depthOfField);
     add("graphics.lens_effects", &s.lensEffects);
     add("graphics.volumetric_light", &s.volumetricLight);
     add("graphics.ray_tracing", &s.rayTracing);
     add("graphics.render_scale", &s.renderScale);
+    add("graphics.local_exposure", &s.localExposure);
     add("graphics.dlss", &s.dlss);
     add("graphics.frame_generation", &s.frameGeneration);
     add("graphics.reflex", &s.reflex);
@@ -134,6 +136,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("audio.headphones", &s.headphones3D);
     add("audio.reverb", &s.reverbAmount);
     add("audio.score", &s.scoreInPlay);
+    add("audio.explore_music", &s.exploreMusic);
     add("controls.mouse_sensitivity", &s.mouseSensitivity);
     add("controls.invert_mouse_y", &s.invertMouseY);
     add("controls.pad_sensitivity", &s.padSensitivity);
@@ -216,6 +219,7 @@ void clampAll(GameSettings& s)
     s.shadows = std::clamp(s.shadows, 0, 4);
     s.worldDetail = std::clamp(s.worldDetail, 0, 3);
     s.renderScale = std::clamp(s.renderScale, 0, 3);
+    s.localExposure = std::clamp(s.localExposure, 0, 3);
     s.dlss = std::clamp(s.dlss, 0, 5);
     s.frameGeneration = std::clamp(s.frameGeneration, 0, 3);
     s.reflex = std::clamp(s.reflex, 0, 2);

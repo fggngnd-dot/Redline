@@ -34,7 +34,13 @@
 
 namespace sandbox::phone {
 
-enum class Screen : uint8_t { Home, Contacts, Call, Emergency, Messages, Thread, Settings, Camera, Gallery, Photo, Count };
+enum class Screen : uint8_t {
+    Home, Contacts, Call, Emergency, Messages, Thread, Settings, Camera, Gallery, Photo,
+    DoorDosh, ParcelRun, RideLine, // the gig apps: drawn and run by gigs/GigApps.h through the hooks below
+    Count
+};
+// A screen another part of the game draws and runs (Phone::appInput, PhoneView::drawApp).
+inline bool hostedApp(Screen s) { return s == Screen::DoorDosh || s == Screen::ParcelRun || s == Screen::RideLine; }
 
 // One app on the home screen.
 struct AppInfo {
@@ -261,6 +267,13 @@ public:
 
     void step(const PhoneInput& input, const PhoneContext& ctx, float dt, PhoneOutput& out);
 
+    // ---- Apps run by other code (hostedApp: the gig apps) ----
+    // Their keys while one is open; return true when Back should go to the home screen.
+    std::function<bool(Screen, const PhoneInput&)> appInput;
+    std::function<void(Screen)> appOpened; // one was opened (from the home screen or openApp)
+    // Opens one straight away (a gig offer pinged and Teo took the phone out).
+    void openApp(Screen s);
+
     // Calls from contacts every so often (off: only what the game sends).
     bool ambientCalls = true;
     // Seconds of game time between two calls from the same contact (3 game hours at 120 s an hour).
@@ -271,7 +284,8 @@ public:
     bool loadLine(const std::string& line);
 
     // For checks and screenshot runs: opens a screen by name (home, contacts, 911,
-    // yapp, thread = the first thread, settings, camera, selfie, gallery, photo),
+    // yapp, thread = the first thread, settings, camera, selfie, gallery, photo,
+    // doordosh, amazoom, lyfted),
     // or dials 911 (1 police, 2 ambulance, 3 fire).
     void showForTest(const std::string& name);
     void setSelfiePoseForTest(SelfiePose p) { m_camera.pose = p; }

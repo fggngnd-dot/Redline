@@ -1,5 +1,5 @@
 {
-  "_about": "Dodgy Chargeback: the four-door muscle car. A full-width black mouth with the lamps set in it, a race-track tail bar.",
+  "_about": "Halden Brawler: the four-door muscle car. A full-width black mouth with the lamps set in it, a race-track tail bar.",
   "head": {"x": 0.72, "y": 0.075, "rx": 0.17, "ry": 0.032, "p": 7.0, "sweep": 0.0, "taper": 0.0, "projectors": 2, "drl": "ring"},
   "grille": {"rx": 0.92, "top": 0.035, "bottom": 0.13, "p": 9.0, "pattern": "honeycomb", "chromeSurround": false},
   "interior": "red"

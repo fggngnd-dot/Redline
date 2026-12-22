@@ -134,7 +134,7 @@ private:
     static constexpr uint32_t kRecordPre = 0, kRecordCascade0 = 1, kRecordProbe = 1 + kCascades,
                               kRecordLists = 2 + kCascades;
     static constexpr uint32_t kBloomLevels = 6;
-    static constexpr uint32_t kTableSize = 10;   // shader-resource slots per pass
+    static constexpr uint32_t kTableSize = 16;   // shader-resource slots per pass (10-14: clouds)
 
     struct Texture {
         ComPtr<ID3D12Resource> resource;
@@ -234,7 +234,8 @@ private:
     void transition(ID3D12GraphicsCommandList* cl, Texture& t, D3D12_RESOURCE_STATES to);
     // rows: 12 more floats (the draw constants' rotation rows), for passes that need them.
     void drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12PipelineState* pso, Texture& target, uint32_t table,
-                        uint32_t drawIndex = 0, const float* params = nullptr, const float* rows = nullptr);
+                        uint32_t drawIndex = 0, const float* params = nullptr, const float* rows = nullptr,
+                        const glm::vec3* origin = nullptr); // origin: gMeshOrigin, three more floats
 
     std::string m_deviceName;
     bool m_vsync = true;
@@ -308,13 +309,41 @@ private:
 
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
-        m_tonemapPso, m_fxaaPso, m_upscalePso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso,
+        m_tonemapPso, m_fxaaPso, m_upscalePso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_localLumPso, m_localBlurPso, m_taaPso,
         m_dofPso, m_motionBlurPso;
     ComPtr<ID3D12PipelineState> m_dlssMotionPso; // DLSS: full motion vectors (the sky too), pointing at last frame
     ComPtr<ID3D12PipelineState> m_stretchPso;    // DLSS's stand-in: a plain stretch (emulated or failed)
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
     ComPtr<ID3D12PipelineState> m_probePso, m_probeSkyPso, m_probeDownPso; // scene probe faces: scene, sky, mips
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
+    // Volumetric clouds (clouds C1): half-size light + see-through, and where
+    // the cloud starts / turns opaque; last frame's light for the temporal blend.
+    ComPtr<ID3D12PipelineState> m_cloudPso;   // null if it failed: the sky's old flat layer then
+    Texture m_cloudLight, m_cloudDepth, m_cloudHistory;
+    ComPtr<ID3D12Resource> m_cloudPlace, m_cloudShape, m_cloudDetail; // engine-made noise (Clouds.h)
+    ComPtr<ID3D12Resource> m_cloudWeather;    // the game's weather map (Renderer::setCloudMap)
+    ComPtr<ID3D12Resource> m_cloudMapUpload;  // upload heap, mapped: one slice per frame in flight
+    uint8_t* m_cloudMapUploadPtr = nullptr;
+    uint32_t m_cloudWeatherSize = 0, m_cloudWeatherVersion = ~0u, m_cloudUploadPitch = 0;
+    uint32_t m_cloudFrame = 0;
+    bool m_cloudHistoryValid = false, m_cloudsDrawn = false, m_cloudWeatherPending = false;
+    glm::vec3 m_cloudLastCamera{0.0f};
+    void createCloudTextures();
+    void createCloudTargets();
+    void writeCloudViews();
+    void writeSrv3d(uint32_t table, uint32_t slot, ID3D12Resource* resource, DXGI_FORMAT format);
+    // Before recording: the weather map's upload, the pass's five constant rows
+    // (FrameConstants::cloudMapInfo on, six rows). Then drawClouds records the pass
+    // (after ambient occlusion, before the composite).
+    void prepareClouds(const Environment& env, const glm::vec3& cameraPos, glm::vec4* constants);
+    void drawClouds(ID3D12GraphicsCommandList* cl);
+    void drawCloudShadow(ID3D12GraphicsCommandList* cl);
+    void uploadCloudWeather(ID3D12GraphicsCommandList* cl);
+    static constexpr uint32_t kCloudShadowSize = 512;
+    static constexpr float kCloudShadowArea = 24000.0f; // m: 12 km round the camera
+    ComPtr<ID3D12PipelineState> m_cloudShadowPso;
+    Texture m_cloudShadow; // RGBA16F: sun transmittance, coverage, base, top (slot 15 of every table)
+    bool m_cloudShadowDrawn = false;
 
     // Render targets.
     std::array<Texture, kFrames> m_backBuffers;
@@ -328,6 +357,7 @@ private:
     std::array<Texture, 2> m_taaImages; // temporal AA: this frame's result and last frame's (m_taa.history)
     glm::mat4 m_prevWorldViewProj{1.0f}; // last frame's, unjittered, world space (Direct3D style)
     Texture m_luminance;    // auto exposure: log2 brightness of 32x16 patches of the screen
+    Texture m_localLum[2];  // local exposure: log2 brightness at 1/16 size (r edge-aware, g plain blur)
     Texture m_exposure;     // auto exposure: 1x1, this frame's exposure (eased over time)
     float m_exposureClock = 0.0f; // Environment::time at the last exposure update
     Texture m_motion;       // screen motion since last frame (motion blur; later upscaling)

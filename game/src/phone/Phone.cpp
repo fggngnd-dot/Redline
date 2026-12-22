@@ -60,6 +60,9 @@ const std::vector<AppInfo>& apps()
         {"Photos", Screen::Gallery, 0xf2a93b, "Pix"},
         {"911", Screen::Emergency, 0xd8262c, "911"},
         {"Settings", Screen::Settings, 0x6d7480, "S"},
+        {"DoorDosh", Screen::DoorDosh, 0xe8452c, "DD"},
+        {"ParcelRun", Screen::ParcelRun, 0xf0a020, "PR"},
+        {"RideLine", Screen::RideLine, 0xe0187a, "RL"},
     };
     return list;
 }
@@ -214,6 +217,23 @@ void Phone::open(Screen s)
     m_backCursor.push_back(m_cursor);
     m_screen = s;
     m_cursor = 0;
+    if (hostedApp(s) && appOpened)
+        appOpened(s);
+}
+
+void Phone::openApp(Screen s)
+{
+    if (!hostedApp(s) || m_screen == s || m_call.state != CallState::None)
+        return;
+    m_backCursor.clear();
+    // Back from it goes to the home screen, with that app's icon picked.
+    for (size_t i = 0; i < apps().size(); ++i)
+        if (apps()[i].screen == s)
+            m_backCursor.push_back(int(i));
+    m_screen = s;
+    m_cursor = 0;
+    if (appOpened)
+        appOpened(s);
 }
 
 void Phone::putAway(PhoneOutput& out)
@@ -285,6 +305,19 @@ int Phone::itemCount(const PhoneContext& ctx) const
 void Phone::stepScreens(const PhoneInput& in, const PhoneContext& ctx, PhoneOutput& out)
 {
     const int count = itemCount(ctx);
+    if (hostedApp(m_screen)) {
+        if (in.up || in.down || in.left || in.right || in.select || in.back)
+            out.sounds.push_back(PhoneSound::Tap);
+        if (appInput && appInput(m_screen, in)) {
+            m_screen = Screen::Home;
+            m_cursor = m_backCursor.empty() ? 0 : m_backCursor.back();
+            m_backCursor.clear();
+        } else if (!appInput && in.back) {
+            m_screen = Screen::Home;
+            m_cursor = 0;
+        }
+        return;
+    }
     if (m_screen == Screen::Camera) {
         stepCamera(in, out);
         return;
@@ -786,6 +819,11 @@ void Phone::showForTest(const std::string& name)
         m_camera.selfie = name == "selfie";
     } else if (name == "gallery")
         m_screen = Screen::Gallery;
+    else if (name == "doordosh" || name == "amazoom" || name == "lyfted") {
+        m_screen = name == "doordosh" ? Screen::DoorDosh : name == "amazoom" ? Screen::ParcelRun : Screen::RideLine;
+        if (appOpened)
+            appOpened(m_screen);
+    }
     else if (name == "photo") {
         m_screen = m_photos.empty() ? Screen::Gallery : Screen::Photo;
         m_viewed = int(m_photos.size()) - 1;

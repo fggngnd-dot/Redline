@@ -65,15 +65,55 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
         if (const weather::WeatherSystem* w = activeWeather())
             line = w->snowLine();
         env.winter = glm::vec4(roadCover, slush, std::clamp(ground.ice, 0.0f, 1.0f), line);
+        // Winter S7: the grass's season, hoar frost, frozen puddles; spring S9:
+        // mud (soft and wet above freezing, hard frozen ruts with a dusting below).
+        const float green = activeWeather() ? activeWeather()->grassGreen() : 1.0f;
+        const float mud = std::clamp(ground.mud, 0.0f, 1.0f) * smooth(-3.0f, 0.5f, here.temperature) * (1.0f - smooth(0.02f, 0.08f, ground.snowDepth));
+        env.season = glm::vec4(green, std::clamp(ground.frost, 0.0f, 1.0f),
+                               std::clamp(ground.puddleIce, 0.0f, 1.0f) * smooth(0.0f, 0.3f, ground.puddles + 0.15f), mud);
         if (murk > 0.05f) {
             // Snow light: the cloud deck and the white ground bounce light around,
             // flat and shadowless; the snow murk is bright, not grey.
             const float k = smooth(0.1f, 3.0f, murk);
             env.sunIntensity *= 1.0f - 0.6f * k;
         }
+        // Snow falls from a deep, even deck (nimbostratus, base often under the
+        // tower tops): no sun disc and no shadows, the whole sky one pale grey
+        // that is brighter than a rain sky (snow and ice crystals scatter, the
+        // white ground throws it back), cool and colourless. The look of every
+        // snowy Shy Town street photo: white ground, grey-white air, dark wet
+        // trunks and cars the only contrast.
+        const float deck = smooth(0.05f, 0.8f, snowMMh) * smooth(0.4f, 0.85f, here.cloudCover);
+        if (deck > 0.0f) {
+            const float lum = glm::dot(env.skyHorizon, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+            const glm::vec3 grey = glm::vec3(0.94f, 0.96f, 1.0f) * lum * 0.78f;
+            env.skyHorizon = glm::mix(env.skyHorizon, grey, deck);
+            env.skyZenith = glm::mix(env.skyZenith, grey * 0.86f, deck);
+            env.sunIntensity *= 1.0f - 0.93f * deck;
+            env.ambientIntensity *= 1.0f + 0.7f * deck;
+            env.groundBounce = glm::mix(env.groundBounce, glm::vec3(0.78f, 0.8f, 0.84f), deck * smooth(0.0f, 0.05f, ground.snowDepth));
+            env.sunColor = glm::mix(env.sunColor, glm::vec3(0.92f, 0.95f, 1.0f), deck);
+        }
         // White ground throws light back up (snow reflects ~80% where grass takes ~20%).
         env.groundBounce = glm::mix(env.groundBounce, glm::vec3(0.7f, 0.72f, 0.76f), 0.6f * smooth(0.0f, 0.1f, ground.snowDepth));
     }
+    // Summer S10: road heat. Dark asphalt in full sun runs 20-30 C above the air
+    // (it soaks ~95% of the sunlight), so a mirage layer forms on any clear,
+    // warm afternoon and is strongest past ~30 C; cloud, a wet road or snow
+    // takes it away, and a stiff wind stirs the layer so it shimmers less.
+    {
+        const float sunUp = smooth(0.2f, 0.7f, env.sunDirection.y);
+        const float clear = 1.0f - 0.85f * smooth(0.4f, 0.95f, here.cloudCover);
+        const float dry = (1.0f - std::clamp(ground.wet, 0.0f, 1.0f)) * (1.0f - smooth(0.0f, 0.02f, ground.snowDepth));
+        const float heat = sunUp * clear * dry * smooth(14.0f, 31.0f, here.temperature);
+        const float wind = glm::length(glm::vec2(here.wind.x, here.wind.z));
+        const float feels = weather::WeatherSystem::heatIndex(here.temperature, here.humidity);
+        env.summer = glm::vec4(heat, heat * (1.0f - 0.75f * smooth(2.0f, 9.0f, wind)), smooth(26.0f, 38.0f, feels),
+                               smooth(13.0f, 22.0f, here.dewPoint));
+    }
+    // Autumn S11: the fallen leaves under foot, how fresh, wet, and how hard they're coming down.
+    env.autumn = glm::vec4(std::clamp(ground.leaves, 0.0f, 1.0f), std::clamp(ground.leafFresh, 0.0f, 1.0f),
+                           std::clamp(std::max(ground.wet, ground.puddles), 0.0f, 1.0f), env.autumn.w); // w: set by the caller (WeatherSystem::leafFall)
     // Storms are dark: the cloud overhead takes most of the sun and some of the sky.
     const float sev = std::clamp(here.severity, 0.0f, 1.0f);
     const float overcast = smooth(0.6f, 1.0f, here.cloudCover);
@@ -173,6 +213,13 @@ void applyRegionalSky(const glm::vec3& camera, redline::Environment& env, const 
     env.cloudCover = s.cloudCover;
     env.cloudDensity = s.cloudDensity;
     env.aurora = s.aurora;
+    // Summer S10: how much water the air holds decides the haze: crisp, deep
+    // blue winter days (dew point well below freezing), milky, washed-out July
+    // afternoons (dew point 18-22 C: sulphate and water swelling the aerosol).
+    if (here)
+        s.haze = std::clamp(s.haze * glm::mix(0.3f, 1.35f, smooth(-2.0f, 19.0f, here->dewPoint)) +
+                                0.25f * smooth(18.0f, 23.0f, here->dewPoint),
+                            0.0f, 1.0f);
     // Haze scatters the sunlight: a warmer, softer sun, more light from the
     // whole sky (gentler shadows), and a paler, warmer distance.
     const float hz = s.haze;

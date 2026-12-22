@@ -18,7 +18,7 @@
 namespace sandbox::wild {
 
 enum class PoiKind {
-    OutdoorStore, // Bass Ackwards Outdoor World: buy guns and licences, sell pelts
+    OutdoorStore, // Ironback Outdoor World: buy guns and licences, sell pelts
     Trailhead,    // a gravel lot and a board at the bottom of a trail
     HuntingStand, // a ladder stand at a wood's edge
     Cabin,        // an old hunting cabin by a lake

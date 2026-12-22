@@ -1,6 +1,6 @@
 # Redline, Act 1, mission 3 (when the teller was taken hostage in "Out"):
 # "Loose Ends". Lena Shaw of WMLC Channel 7 has the teller's interview and a
-# sketch of the driver. She'll meet Teo at Tribulation Tower before the
+# sketch of the driver. She'll meet Teo at Herald Tower before the
 # six o'clock news. Then the car goes in the crusher.
 #   choice.loose_ends_hostage.lena   1 pay  2 lie (blame the Ashby Boys)  3 threaten
 #   lena.paid / lena.lied / lena.enemy
@@ -21,7 +21,7 @@ cast yard "Crusher man" voice 0
 
 marker garage place "Mill Ave Rental Garages" kerb
 marker bay near garage 0 0
-marker tower place "Tribulation Tower" kerb
+marker tower place "Herald Tower" kerb
 marker lenaspot near tower 0 5
 marker crusher place "Calder Auto Crusher" kerb
 marker crushspot near crusher 0 0
@@ -30,10 +30,10 @@ marker yardspot near crusher 3 5
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
 say lena phone "Mr. Marisol? Lena Shaw, Channel 7. The teller you took for a ride gave me an hour of tape."
-say lena phone "And a very good sketch of the driver. Tribulation Tower, front steps. Before the six o'clock."
+say lena phone "And a very good sketch of the driver. Herald Tower, front steps. Before the six o'clock."
 wait_talk
 car getaway 2 at bay paint 5
-objective "Meet Lena Shaw at Tribulation Tower"
+objective "Meet Lena Shaw at Herald Tower"
 enter any
 checkpoint meet
 reach tower in_car 14 stop

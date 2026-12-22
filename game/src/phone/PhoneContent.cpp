@@ -147,7 +147,7 @@ TextReply ambientText(const std::string& c, uint32_t seed, float hour)
                                seed);
     if (c == "chuy")
         return pick<TextReply>({{"Portly's beef combo tonight? Hot peppers, dipped, no excuses", {"I'm in", "Can't tonight"}},
-                                {"Bro the Cubbies lost AGAIN. At Wriggly. To a minor league team basically", {"Every year", "Next year"}}},
+                                {"Bro the Ivies lost AGAIN. At Lakeview Field. To a minor league team basically", {"Every year", "Next year"}}},
                                seed);
     if (c == "pop")
         return {"Keep tomorrow open.", {"Ok", "For what?"}};

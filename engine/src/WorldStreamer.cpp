@@ -522,6 +522,12 @@ void WorldStreamer::rebuild(ChunkCoord c)
     }
 }
 
+void WorldStreamer::rebuildAll()
+{
+    for (const auto& [key, c] : m_coords)
+        rebuild(c);
+}
+
 void WorldStreamer::uploadFinished(const glm::vec3& cameraPos, float budgetMs)
 {
     std::vector<Result> ready;

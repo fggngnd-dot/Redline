@@ -76,7 +76,7 @@ struct DayContext {
     float dayOfYear = 172; // 0 = 1 January
     float tempC = 20.0f;   // the day's high, roughly
     bool wet = false;      // a rainy (or snowy) day: people stay in more
-    // A ballgame today (Events: Wriggly Field), -1 if none.
+    // A ballgame today (Events: Lakeview Field), -1 if none.
     float gameStart = -1.0f, gameEnd = -1.0f;
     int gameBx = 0, gameBz = 0;
 };

@@ -50,10 +50,15 @@ enum class FrameStyle : int {
     Mountain,  // full suspension, wide bar, knobblies
     Road,      // drop bars, skinny tyres
     CargoBox,  // long-john: box ahead of the rider, small front wheel
+    // Stand-up scooters (fleet F2): a deck between two small wheels, a folding stem to a T-bar.
+    ShareScooter,    // rental: heavy cast frame, swappable battery in the deck, phone mount, QR plate, double stand
+    FoldingScooter,  // owned commuter: folding stem latch, battery in the deck, side stand
+    DualScooter,     // performance: a motor in each wheel, swingarms on springs, wide deck, big lights
+    KickScooter,     // no motor: polyurethane wheels, a foot brake over the back wheel
 };
 
 struct BikeDesign {
-    std::string name;  // "Divvy-Up"
+    std::string name;  // "Lake Cycle"
     std::string maker; // parody maker
     std::string style; // "share bike"
     BikeKind kind = BikeKind::Bicycle;
@@ -88,6 +93,19 @@ struct BikeDesign {
     // Motor help (e-bikes): up to `assistPower`, fading out over the 2 km/h before `assistCutoff`.
     float assistPower = 0.0f;      // W
     float assistCutoff = 0.0f;     // m/s
+    bool throttle = false;         // a twist/thumb throttle runs the motor without pedalling (US class 2)
+    // Stand-up scooters: a hub motor (or two), a governor, and kicking off by foot.
+    float motorPower = 0.0f;       // W the motor(s) hold on the throttle (rated)
+    float motorPeak = 0.0f;        // W in the sport mode (Shift), for as long as the battery lasts
+    float motorForce = 0.0f;       // N at the tyre(s) from a standstill (the controller's current limit)
+    int motorWheels = 1;           // 1 = the rear hub, 2 = both
+    float topSpeed = 0.0f;         // m/s the controller holds it to (share fleets are capped by the city)
+    float cruiseTopSpeed = 0.0f;   // m/s in the everyday mode (0 = the same); Shift picks the sport mode
+    float batteryWh = 0.0f;        // pack size (e-bikes and scooters)
+    float kickStart = 0.0f;        // m/s the rider has to kick it up to before the motor will engage
+    float deckHeight = 0.0f;       // top of the deck (rider's feet)
+    float deckFront = 0.0f, deckRear = 0.0f; // where the front and back foot stand on it (z)
+    bool standing = false;         // stood on, not sat on
     // Aboard (bike frame).
     glm::vec3 saddle{0.0f, 0.95f, -0.18f};  // the rider's hips
     glm::vec3 grips{0.0f, 1.05f, 0.42f};    // middle of the handlebar
@@ -107,6 +125,13 @@ enum class BikeModel : int {
     VelocitronAero,   // road bike
     HaulsomeLongJohn, // cargo bike
     DivvyUpE,         // share e-bike
+    BurdOne,          // share e-scooter
+    LameGen4,         // share e-scooter
+    NinenotMax,       // folding commuter e-scooter
+    Twinbolt,       // dual-motor performance e-scooter
+    RazzleKick,       // kick scooter
+    Hauler20,        // fat-tyre utility e-bike with a throttle
+    TurboLethargo,    // electric mountain bike
     Count
 };
 const std::vector<BikeDesign>& bikeCatalogue();
@@ -143,6 +168,7 @@ enum class BikeEventKind : int {
     StandDown,  // the kickstand went down (left standing)
     StandUp,    // ... and came up (taken off its stand)
     Knocked,    // something hit it while nobody was on it
+    Kick,       // a foot pushed off the ground (scooters)
 };
 struct BikeEvent {
     BikeEventKind kind = BikeEventKind::Thrown;
@@ -172,7 +198,11 @@ struct Bike {
     float power = 0.0f;       // W going into the pedals right now
     float assist = 0.0f;      // W the motor adds
     float stamina = 1.0f;     // 1 fresh .. 0 spent (sprinting drains it)
-    float battery = 1.0f;     // e-bikes: state of charge
+    float battery = 1.0f;     // e-bikes and scooters: state of charge
+    float motor = 0.0f;       // W the scooter's motor is putting out right now
+    float kick = -1.0f;       // a kick under way: 0..1 through it (foot plants, pushes, comes back), else -1
+    float kickRest = 0.0f;    // s gliding before the next kick
+    float pullAway = -1.0f;   // s since it set off from a stop, -1 while stopped (the rider's free arm goes out, then back to the bar)
     // How it is moving.
     float lean = 0.0f;        // radians, + = leaning right
     float pitch = 0.0f;       // radians, + = nose up (a wheelie)
@@ -237,6 +267,13 @@ private:
     void setParked(Bike& b, bool parked);
     void throwRider(Bike& b, float strength);
 };
+
+// The scooter's motor: force at the tyre (N) for a throttle (0..1) at speed v (m/s), sport mode or not,
+// held under the governor (pure function, for the checks).
+float scooterDrive(const BikeDesign& d, float throttle, float v, bool sport);
+bool isScooter(const BikeDesign& d);
+// What a rider calls it: "Skip One", "Ferro Max"; the maker is left off when the name already says it ("Lake Cycle").
+std::string displayName(const BikeDesign& d);
 
 // Rider power at a cadence (rpm): a person is strongest near 80-90 rpm and
 // can do little turning the cranks much faster or slower (pure function, for the checks).

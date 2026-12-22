@@ -96,7 +96,7 @@ private:
     redline::audio::AudioDevice& m_device;
     redline::audio::SoundBank& m_bank;
     std::shared_ptr<EngineVoice> m_engine;
-    std::shared_ptr<redline::audio::LoopVoice> m_road, m_roadWet, m_squeal, m_horn, m_helicopter;
+    std::shared_ptr<redline::audio::LoopVoice> m_road, m_roadWet, m_roadSnow, m_squeal, m_horn, m_helicopter;
     std::vector<redline::audio::ClipPtr> m_wetPass; // cars going by on a wet road (audio A3)
     std::vector<float> m_wetPassPeak;               // where each is loudest, seconds
     int m_wetPasses = 0;
@@ -117,6 +117,7 @@ private:
     static constexpr int kTrafficVoices = 5;
     TrafficVoice m_traffic[kTrafficVoices];
     uint32_t m_engineCar = 0;
+    float m_engineLevel = 1.0f; // 0 engine off .. 1 running
     std::unordered_map<uint32_t, glm::vec3> m_sirenLast; // where each siren was last frame
     float m_sirenDt = 1.0f / 60.0f;
     uint32_t m_seed = 1;

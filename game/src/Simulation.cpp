@@ -1,7 +1,14 @@
 #include "Simulation.h"
+#include "weather/CarSnow.h"
+#include <redline/Profiler.h>
+#include <chrono>
+// A profiler section for one part of the step (shows in hitch logs and live stats).
+#define RL_SIM_SCOPE(name) redline::profile::Scope simSection_(name)
 #include "life/Life.h"
 #include "memory/Memory.h"
 #include "memory/Social.h"
+#include "memory/Revenge.h"
+#include "memory/Ties.h"
 #include "investigation/Cases.h"
 #include <redline/Profiler.h>
 #include "destruction/Blast.h"
@@ -18,6 +25,8 @@
 #include "damage/Scene.h"
 #include "gore/GoreSettings.h"
 #include "water/BoatMeshes.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 #include "weather/IceMesh.h"
 #include "weather/RoadGrip.h"
 #include "wildlife/Species.h"
@@ -346,6 +355,8 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_life = std::make_unique<life::LifeSystem>(*m_world);
     m_memory = std::make_unique<memory::MemoryStore>();
     m_cases = std::make_unique<investigation::Cases>();
+    m_revenge = std::make_unique<memory::RevengeDirector>();
+    m_memorials = std::make_unique<memory::Memorials>();
     m_scenes = std::make_unique<std::vector<investigation::CrimeScene>>();
     m_reputation = std::make_unique<memory::Reputation>();
     // Whether a witness calls it in: what they think of Teo, and his standing round here.
@@ -459,6 +470,7 @@ Simulation::~Simulation()
 {
     m_playerCar = nullptr;
     m_playerBoat = nullptr;
+    m_deckBoatId = m_climbBoatId = 0;
     m_ride = {};
     m_excavatorBodies.clear(); // (they go with the physics world)
     m_marina.clear();
@@ -474,6 +486,7 @@ Simulation::~Simulation()
     m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
+    m_skyscrapers.reset();
     m_spans.reset();
     m_heroes.reset();
     m_destruction.reset();
@@ -527,6 +540,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_dose = m_doseRate = 0.0f;
     m_doseStage = 0;
     m_playerBoat = nullptr;
+    m_deckBoatId = m_climbBoatId = 0;
     m_ride = {};
     for (auto& [id, b] : m_excavatorBodies) {
         m_physics->removeAndDestroy(b.tracks);
@@ -545,6 +559,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
                            m_grid.get());
+    m_skyscrapers.reset();
     m_spans.reset();
     m_heroes.reset();
     m_destruction.reset();
@@ -597,12 +612,15 @@ void Simulation::resetAfterStressTest()
     m_destruction->clear(true); // every building stands again
     if (m_propKnocks) {
         m_propKnocks->clear(); // and every meter and lamp post
+        if (m_openHydrants)
+            m_openHydrants->clear();
         for (const glm::ivec2& c : m_propKnocks->takeCollisionRebuilds())
             m_collision->rebuild({c.x, c.y});
         m_destruction->ghostBoxes.clear();
     }
     m_heroes->clear();          // and every tower and stack
     m_spans->clear();           // and every bridge and El span
+    m_skyscrapers->clear();     // and every tower standing again
     m_fuel->clear();           // and every gas station is back open
     m_fuelEvents.clear();
     m_reactor->clear();        // and Unit 0 sealed again, the fallout gone
@@ -697,6 +715,23 @@ Car* Simulation::spawnCar(int model, uint32_t paint, const glm::vec3& position, 
     return m_cars->spawn(model, paint, at, yaw);
 }
 
+const Car* Simulation::lastCar() const
+{
+    if (!m_cars->lastCarId)
+        return nullptr;
+    for (const auto& c : m_cars->cars())
+        if (c->id == m_cars->lastCarId)
+            return c.get();
+    return nullptr;
+}
+
+std::vector<vehicles::ControlEvent> Simulation::takeVehicleEvents()
+{
+    std::vector<vehicles::ControlEvent> out;
+    out.swap(m_vehicleEvents);
+    return out;
+}
+
 void Simulation::putPlayerInCar(Car& car)
 {
     if (m_playerCar == &car)
@@ -714,6 +749,8 @@ void Simulation::putPlayerInCar(Car& car)
     m_player->enterCar();
     m_playerCar = &car;
     m_cars->playerCarId = car.id;
+    car.controls.driverEntered();
+    car.controls.setRunning(true); // put straight at the wheel (tests, missions): already running
     m_playerCarVelocity = car.vehicle->state().velocity;
     m_player->sitIn(seatPosition(car), car.current.rotation);
     for (int b = 0; b < BoneCount; ++b)
@@ -991,13 +1028,68 @@ bool Simulation::getOffBoat()
         const glm::vec3 feet = hit.point + glm::vec3(0.0f, 0.03f, 0.0f);
         const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
         m_player->exitCar(feet, std::atan2(fwd.x, fwd.z), boat.velocity);
+        if (glm::length(boat.velocity) < 1.5f && boat.anchor.state == water::BoatAnchor::State::Stowed)
+            m_boats->moor(boat); // tied up alongside where she lies
         m_boats->leave(boat);
         m_playerBoat = nullptr;
         redline::log::info("Off the boat");
         return true;
     }
-    m_messages.push_back("Nowhere to step off here: bring her alongside a dock or the shore.");
     return false;
+}
+
+void Simulation::standUpFromHelm()
+{
+    // Up from the wheel onto the deck (boats B1): the engine idles on and she carries on as she was.
+    water::Boat& boat = *m_playerBoat;
+    const glm::vec3 fwd = boat.current.rotation * glm::vec3(0, 0, 1);
+    const glm::vec3 at = m_boats->standPosition(boat);
+    m_boats->standUp(boat);
+    m_playerBoat = nullptr;
+    m_player->teleportMoving(at, std::atan2(fwd.x, fwd.z), boat.velocity + glm::cross(boat.angularVelocity, at - boat.current.position));
+    m_deckBoatId = boat.id;
+    redline::log::info("Up from the helm");
+}
+
+void Simulation::stepDeck()
+{
+    // Boats B1: standing on a boat's deck. He turns as she turns, and his weight presses where he stands.
+    water::Boat* deck = nullptr;
+    if (!m_playerCar && !m_playerBoat && m_player->state() == Player::State::OnFoot) {
+        const JPH::BodyID g = m_player->groundBody();
+        if (!g.IsInvalid())
+            deck = m_boats->find(g);
+    }
+    if (deck) {
+        m_player->turnWith(deck->angularVelocity.y * kStep);
+        m_boats->addLoad(*deck, glm::vec3(0.0f, -m_player->rig().mass() * 9.81f, 0.0f), m_player->feet());
+    }
+    if (water::Boat* was = m_boats->byId(m_deckBoatId); was && !deck && m_player->state() == Player::State::OnFoot &&
+                                                         m_player->onGround()) {
+        // Stepped ashore (onto a dock or the beach): the engine's switched off, and alongside she's tied up.
+        was->helmLeft = false;
+        const glm::vec3 off = m_player->feet() - was->current.position;
+        if (glm::length(was->velocity) < 1.5f && glm::length(glm::vec2(off.x, off.z)) < m_boats->design(*was).hull.length &&
+            was->anchor.state == water::BoatAnchor::State::Stowed)
+            m_boats->moor(*was);
+        m_deckBoatId = 0;
+    }
+    if (deck)
+        m_deckBoatId = deck->id;
+    else if (m_player->state() != Player::State::OnFoot)
+        m_deckBoatId = 0;
+    // Climbing aboard: his weight on the rail while he hangs and pulls himself up (she rolls toward him).
+    if (water::Boat* c = m_boats->byId(m_climbBoatId)) {
+        if (m_player->climbing()) {
+            if (m_player->climbTime() < 2.0f)
+                m_boats->addLoad(*c, glm::vec3(0.0f, -m_player->rig().mass() * 9.81f, 0.0f),
+                                 c->current.position + c->current.rotation * m_player->climbGrip().point);
+        } else {
+            m_climbBoatId = 0;
+        }
+    } else {
+        m_climbBoatId = 0;
+    }
 }
 
 void Simulation::getInOrOut()
@@ -1015,9 +1107,13 @@ void Simulation::getInOrOut()
     if (m_ride.phase != ExcavatorRide::Phase::None)
         return; // (halfway in or out already)
     if (m_playerBoat) {
-        getOffBoat();
+        // Slow alongside a dock or the shore: step off and tie her up. Anywhere else: up from the wheel.
+        if (glm::length(m_playerBoat->velocity) > 1.2f || !getOffBoat())
+            standUpFromHelm();
         return;
     }
+    if (m_player->climbing())
+        return;
     if (m_player->state() == Player::State::OnFoot && !m_playerCar) {
         // A bike in reach wins over a car only if it is the nearer of the two.
         const glm::vec3 me = m_player->feet();
@@ -1030,15 +1126,39 @@ void Simulation::getInOrOut()
         }
     }
     if (m_player->swimming()) {
-        // Alongside a boat in the water: climb aboard (over the stern, onto the swim platform).
-        if (water::Boat* boat = m_boats->nearest(m_player->feet() + glm::vec3(0.0f, 1.35f, 0.0f), 1.6f)) {
-            const glm::vec3 helm = m_boats->helmPosition(*boat);
-            if (helm.y > m_water->heightAt({helm.x, helm.z}) + 0.2f) {
-                m_player->stopSwimming(helm);
-                putPlayerInBoat(*boat);
+        // Alongside a boat in the water: climb aboard at the nearest place on her gunwale (boats B1).
+        const glm::vec3 chest = m_player->feet() + glm::vec3(0.0f, 1.35f, 0.0f);
+        if (water::Boat* boat = m_boats->nearest(chest, 1.6f); boat && glm::length(boat->velocity) < 2.0f && !boat->sunk) {
+            const std::vector<water::BoatGrip>& grips = m_boats->grips(boat->model);
+            const water::BoatGrip* best = nullptr;
+            float bestD = 1e9f;
+            for (const water::BoatGrip& g : grips) {
+                const glm::vec3 w = boat->current.position + boat->current.rotation * g.point;
+                const float dd = glm::length(glm::vec2(w.x - chest.x, w.z - chest.z));
+                if (dd < bestD && g.freeboard < 2.4f) {
+                    bestD = dd;
+                    best = &g;
+                }
+            }
+            if (best) {
+                water::BoatGrip g = *best;
+                g.boat = boat->id;
+                m_player->climbAboard(g, glm::translate(glm::mat4(1.0f), boat->current.position) * glm::mat4_cast(boat->current.rotation));
+                m_climbBoatId = boat->id;
+            } else {
+                m_messages.push_back("Her sides are too high to climb from the water.");
             }
         }
         return;
+    }
+    if (water::Boat* deck = m_boats->byId(m_deckBoatId); deck && m_player->state() == Player::State::OnFoot) {
+        // On deck by the helm: take the wheel.
+        const glm::vec3 helm = m_boats->standPosition(*deck);
+        if (glm::length(glm::vec2(helm.x - m_player->feet().x, helm.z - m_player->feet().z)) < 1.6f) {
+            putPlayerInBoat(*deck);
+            m_deckBoatId = 0;
+            return;
+        }
     }
     if (m_player->state() == Player::State::OnFoot && !m_playerCar) {
         // A boat alongside wins over a car only if no car is in reach.
@@ -1067,6 +1187,7 @@ void Simulation::getInOrOut()
             feet.y = ground.point.y + 0.03f;
         const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
         m_player->exitCar(feet, std::atan2(fwd.x, fwd.z), m_playerCar->vehicle->state().velocity);
+        m_playerCar->controls.driverLeft(); // the key turns as Teo gets out (unless he leaves it running)
         m_cars->lastCarId = m_playerCar->id; // left where you parked it (towed if it's in the street cleaning's way)
         m_playerCar = nullptr;
         m_cars->playerCarId = 0;
@@ -1118,6 +1239,9 @@ void Simulation::getInOrOut()
     m_playerCar = car;
     m_cars->playerCarId = car->id;
     m_playerCarVelocity = car->vehicle->state().velocity;
+    // In at the wheel: a car someone just left running runs on; otherwise it stays off until the
+    // engine is started from the vehicle menu or Teo drives off (the throttle turns the key: Cars.cpp).
+    car->controls.driverEntered();
     const CarDesign& d = carCatalogue()[size_t(car->model)];
     redline::log::info("Driving a " + d.make + " " + d.model);
 }
@@ -1175,6 +1299,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
     m_pending.blast |= input.blast;
     m_pending.enterExit |= input.enterExit;
     m_pending.diceAct |= input.diceAct;
+    m_pending.leaveRunning |= input.leaveRunning;
+    m_pending.vehicleCommands.insert(m_pending.vehicleCommands.end(), input.vehicleCommands.begin(), input.vehicleCommands.end());
     m_pending.encounterAct |= input.encounterAct;
     combat::CombatInput& pc = m_pending.combat;
     pc.firePressed |= input.combat.firePressed;
@@ -1188,6 +1314,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
 
     m_accumulator += std::min(frameSeconds, 0.25f);
     int steps = 0;
+    bool overBudget = false;
+    const auto started = std::chrono::steady_clock::now();
     while (m_accumulator >= kStep && steps < 5) {
         SimInput in = input;
         in.jump = m_pending.jump;
@@ -1198,6 +1326,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         in.blast = m_pending.blast;
         in.enterExit = m_pending.enterExit;
         in.diceAct = m_pending.diceAct;
+        in.leaveRunning = m_pending.leaveRunning;
+        in.vehicleCommands = std::move(m_pending.vehicleCommands);
         in.encounterAct = m_pending.encounterAct;
         in.combat.firePressed = m_pending.combat.firePressed;
         in.combat.reload = m_pending.combat.reload;
@@ -1206,12 +1336,25 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         in.combat.select = m_pending.combat.select;
         in.combat.cycle = m_pending.combat.cycle;
         m_pending = SimInput{};
+        const auto stepStart = std::chrono::steady_clock::now();
         step(in);
+        const auto stepEnd = std::chrono::steady_clock::now();
+        m_lastStepMs = std::chrono::duration<float, std::milli>(stepEnd - stepStart).count();
         m_accumulator -= kStep;
         ++steps;
+        if (stepBudgetMs > 0.0f && m_accumulator >= kStep &&
+            std::chrono::duration<float, std::milli>(stepEnd - started).count() + m_lastStepMs > stepBudgetMs) {
+            overBudget = true; // another step would run past the budget
+            break;
+        }
     }
-    if (steps == 5)
-        m_accumulator = std::min(m_accumulator, kStep); // running slow: don't spiral
+    if (steps == 5 || overBudget) {
+        // Running slow: drop the time we couldn't simulate instead of owing it to
+        // the next frame (which would make that frame slower still).
+        const float owed = m_accumulator;
+        m_accumulator = std::min(m_accumulator, kStep * 0.999f);
+        m_stepsDropped += uint64_t((owed - m_accumulator) / kStep + 0.5f);
+    }
 }
 
 void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive)
@@ -1226,6 +1369,8 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
             m_heroes->blast(centre, radius, strength);
         if (m_spans)
             m_spans->blast(centre, destruction::chargeForRadius(radius), highExplosive);
+        if (m_skyscrapers)
+            m_skyscrapers->blast(centre, destruction::chargeForRadius(radius), highExplosive);
         forwardChunkRebuilds();
     }
     if (m_fuel)
@@ -1356,8 +1501,8 @@ void Simulation::lookAround(const SimInput& input)
     // With stealth, people notice the weapon one by one as their detection
     // meters fill (stealth/), and only they react (Disturbance::onlyFor).
     if (stealthEnabled)
-        stepStealth(input);
-    stepPayphone(input);
+        { RL_SIM_SCOPE("sim: stealth"); stepStealth(input); }
+    { RL_SIM_SCOPE("sim: payphone"); stepPayphone(input); }
     double newest = m_heardUpTo;
     for (const combat::Gunshot& g : noise.recent) {
         if (g.time <= m_heardUpTo)
@@ -1416,7 +1561,7 @@ void Simulation::lookAround(const SimInput& input)
                     break;
                 }
     if (pedestriansEnabled)
-        postShocks();
+        { RL_SIM_SCOPE("sim: shocks"); postShocks(); }
     m_scratchObstacles.clear();
     if (pedestriansEnabled)
         m_peds->obstacles(m_scratchObstacles);
@@ -1451,14 +1596,11 @@ void Simulation::lookAround(const SimInput& input)
         m_scratchObstacles.push_back(o);
     }
 
-    if (trafficEnabled) {
-        redline::profile::Scope ps("sim: traffic");
-        m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep);
-    } else {
+    if (trafficEnabled)
+        { RL_SIM_SCOPE("sim: traffic"); m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep); }
+    else
         m_traffic->clear();
-    }
     if (pedestriansEnabled) {
-        redline::profile::Scope ps("sim: people");
         if (lifeEnabled) {
             // The residents' clock: today (from the body clock) at the hour the street is set to.
             const double today = std::floor(m_body->clock() / 24.0) * 24.0;
@@ -1470,27 +1612,27 @@ void Simulation::lookAround(const SimInput& input)
             const auto here = m_weather->at(centre);
             m_peds->rain = here.rainRate;
             m_peds->snowing = here.snowRate > 0.3f;
+            // Winter look: bundled against a raw wind, people walk hunched, chin down, hands in pockets.
+            const float wind = glm::length(glm::vec2(here.wind.x, here.wind.z));
+            const float chill = windChill(here.temperature, wind * 1.4f);
+            m_peds->hunch = std::clamp((-chill - 2.0f) / 16.0f, 0.0f, 1.0f) * std::clamp(0.45f + wind / 12.0f + (here.snowRate > 0.3f ? 0.25f : 0.0f), 0.0f, 1.0f);
+            m_peds->windDir = wind > 0.5f ? glm::vec2(here.wind.x, here.wind.z) / wind : glm::vec2(0.0f);
         }
-        m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
+        { RL_SIM_SCOPE("sim: people"); m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep); }
         if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
         if (lifeEnabled) {
-            stepMemory();
-            stepInvestigation();
+            { RL_SIM_SCOPE("sim: memory"); stepMemory(); }
+            { RL_SIM_SCOPE("sim: investigation"); stepInvestigation(); }
+            { RL_SIM_SCOPE("sim: revenge"); stepRevenge(); }
         }
     } else {
         m_peds->clear();
     }
-    {
-        redline::profile::Scope ps("sim: services");
-        serviceStep(m_disturbances);
-    }
-    {
-        redline::profile::Scope ps("sim: city services");
-        stepCity(input);
-    }
-    stepDice();
-    stepEncounters(input);
+    { RL_SIM_SCOPE("sim: services"); serviceStep(m_disturbances); }
+    { RL_SIM_SCOPE("sim: city"); stepCity(input); }
+    { RL_SIM_SCOPE("sim: dice"); stepDice(); }
+    { RL_SIM_SCOPE("sim: encounters"); stepEncounters(input); }
     m_disturbances.clear();
     // What the services did this step (officers' shots, a burning car) is seen next step.
     m_disturbances.insert(m_disturbances.end(), m_serviceDisturbances.begin(), m_serviceDisturbances.end());
@@ -1806,10 +1948,9 @@ void Simulation::step(const SimInput& rawInput)
     // Busted or wasted: no say in what happens for a few seconds.
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
+    { RL_SIM_SCOPE("sim: weather"); m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f)); }
+    { RL_SIM_SCOPE("sim: ice"); m_ice->step(kStep, *m_weather); }
     {
-        redline::profile::Scope ps("sim: weather + water");
-        m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f));
-        m_ice->step(kStep, *m_weather);
         // The waves follow the weather over the water near the camera.
         const glm::vec3 focus = m_waterFocusSet ? m_waterFocus : m_player->feet();
         const weather::WeatherHere here = m_weather->at(focus);
@@ -1840,23 +1981,40 @@ void Simulation::step(const SimInput& rawInput)
     stepExcavatorRide(input);
     stepExcavatorBodies();
     lookAround(input);
-    {
-        redline::profile::Scope ps("sim: power grid");
-        stepPower(input);
-    }
+    { RL_SIM_SCOPE("sim: power"); stepPower(input); }
     stepBoatDamage();
-    {
-        redline::profile::Scope ps("sim: wildlife");
-        stepWildlife(input);
+    { RL_SIM_SCOPE("sim: wildlife"); stepWildlife(input); }
+    { RL_SIM_SCOPE("sim: ice step"); stepIce(input); }
+    { RL_SIM_SCOPE("sim: road grip"); stepRoadGrip(); }
+    // The driver's switches: what the menu and the keys asked for, then the car left running.
+    m_ducking = input.duck && m_playerCar != nullptr;
+    if (m_playerCar) {
+        vehicles::VehicleControls& vc = m_playerCar->controls;
+        for (vehicles::Command c : input.vehicleCommands)
+            vc.command(c);
+        vc.setHighBeamFlash(input.flashHighBeams);
     }
-    stepIce(input);
-    stepRoadGrip();
-    {
-        redline::profile::Scope ps("sim: cars");
-        m_cars->beforePhysics(m_playerCar, input.drive, kStep);
-    }
+    if (input.leaveRunning && !m_playerCar && m_cars->lastCarId)
+        for (const auto& c : m_cars->cars())
+            if (c->id == m_cars->lastCarId)
+                c->controls.command(vehicles::Command::LeaveRunning);
+    { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, input.drive, kStep); }
     stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet());
-    stepBikesBefore(input);
+    { RL_SIM_SCOPE("sim: bikes before"); stepBikesBefore(input); }
+    {
+        // Collect what the switches did (sounds, the menu's notes): the player's car and the one they left.
+        auto collect = [&](Car& c) {
+            for (vehicles::ControlEvent& e : c.controls.takeEvents())
+                if (m_vehicleEvents.size() < 256)
+                    m_vehicleEvents.push_back(std::move(e));
+        };
+        for (const auto& c : m_cars->cars()) {
+            if (c.get() == m_playerCar || c->id == m_cars->lastCarId)
+                collect(*c);
+            else if (!c->controls.events().empty())
+                c->controls.takeEvents(); // nobody's listening: traffic's own switches
+        }
+    }
     if (m_playerBoat) {
         // W/S: throttle ahead and astern; A/D: the wheel.
         m_playerBoat->controls.throttle = std::clamp(input.drive.throttle - input.drive.brake, -1.0f, 1.0f);
@@ -1906,16 +2064,18 @@ void Simulation::step(const SimInput& rawInput)
         m_player->swimBottom = m_world->groundHeight({f.x, f.z});
     }
     m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time));
-    stepFight(input, m_fightGrab, false);
+    { RL_SIM_SCOPE("sim: fight"); stepFight(input, m_fightGrab, false); }
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
         input.jump = false; // (jump while guarding slips instead)
+    if (water::Boat* c = m_boats->byId(m_climbBoatId); c && m_player->climbing())
     {
-        redline::profile::Scope ps("sim: player");
-        m_player->step(input, kStep);
+        m_player->climbFrame = glm::translate(glm::mat4(1.0f), c->current.position) * glm::mat4_cast(c->current.rotation);
+        m_player->climbFrameVelocity = c->velocity;
     }
+    { RL_SIM_SCOPE("sim: player"); m_player->step(input, kStep); }
     m_combat->afterPlayer(*m_player, m_playerCar);
     m_combat->dummies().beforePhysics(kStep);
-    stepBody(input);
+    { RL_SIM_SCOPE("sim: body"); stepBody(input); }
 
     const glm::vec3 fwd(std::sin(m_player->yaw()), 0.0f, std::cos(m_player->yaw()));
     if (input.dropProp) {
@@ -1955,29 +2115,28 @@ void Simulation::step(const SimInput& rawInput)
 
     if (beforePhysicsStep)
         beforePhysicsStep(kStep);
-    {
-        redline::profile::Scope ps("sim: physics");
-        m_physics->step(kStep);
-    }
+    { RL_SIM_SCOPE("sim: physics"); m_physics->step(kStep); }
     m_player->afterPhysics();
-    {
-        redline::profile::Scope ps("sim: people");
-        m_peds->afterPhysics();
-    }
-    m_wildlife->afterPhysics();
+    { RL_SIM_SCOPE("sim: people after"); m_peds->afterPhysics(); }
+    { RL_SIM_SCOPE("sim: wildlife after"); m_wildlife->afterPhysics(); }
     m_combat->afterPhysics(*m_player);
     // Grenades, charges and rockets that went off: a blast sized by the charge
     // (destruction/Blast.h), through the one path every explosion takes.
     for (const combat::Detonation& d : m_combat->takeDetonations())
         blastAt(d.position, destruction::blastRadius(d.tntKg), destruction::blastStrength(d.tntKg), true);
-    stepBuildingShots();
-    stepFight(input, false, true);
-    m_boats->afterPhysics(kStep);
-    stepBikesAfter();
+    { RL_SIM_SCOPE("sim: building shots"); stepBuildingShots(); }
+    { RL_SIM_SCOPE("sim: fight after"); stepFight(input, false, true); }
+    { RL_SIM_SCOPE("sim: boats after"); m_boats->afterPhysics(kStep); }
+    { RL_SIM_SCOPE("sim: bikes after"); stepBikesAfter(); }
     if (m_playerBoat)
         m_player->sitIn(m_boats->helmPosition(*m_playerBoat), m_playerBoat->current.rotation);
+    stepDeck();
     m_boatPrompt.clear();
-    if (!m_playerCar && !m_playerBoat && m_player->state() == Player::State::OnFoot)
+    if (water::Boat* deck = m_boats->byId(m_deckBoatId)) {
+        const glm::vec3 helm = m_boats->standPosition(*deck);
+        if (glm::length(glm::vec2(helm.x - m_player->feet().x, helm.z - m_player->feet().z)) < 1.6f)
+            m_boatPrompt = "F: take the helm";
+    } else if (!m_playerCar && !m_playerBoat && m_player->state() == Player::State::OnFoot)
         if (const water::Boat* b = m_boats->nearest(m_player->feet(), 1.8f); b && !m_cars->nearest(m_player->feet(), 2.6f))
             m_boatPrompt = "F: take the " + m_boats->design(*b).name;
     if (m_player->swimming())
@@ -1996,17 +2155,18 @@ void Simulation::step(const SimInput& rawInput)
             spawnPlayer({land.x, (hit.hit ? hit.point.y : land.y) + 0.05f, land.z}, m_player->yaw());
         }
     }
-    {
-        redline::profile::Scope ps("sim: cars");
-        m_cars->afterPhysics(kStep);
-    }
+    { RL_SIM_SCOPE("sim: cars after"); m_cars->afterPhysics(kStep); }
     // The people in the traffic: in their seats where the cars went.
-    if (pedestriansEnabled && occupantsEnabled)
-        m_occupants.update(*m_cars, *m_peds, m_carModels, m_playerCar ? m_playerCar->current.position : m_player->feet(),
-                           m_playerCar ? m_playerCar->id : 0);
-    else
-        m_occupants.clear(*m_peds);
-    stepSnowTracks();
+    {
+        RL_SIM_SCOPE("sim: occupants");
+        if (pedestriansEnabled && occupantsEnabled)
+            m_occupants.update(*m_cars, *m_peds, m_carModels, m_playerCar ? m_playerCar->current.position : m_player->feet(),
+                               m_playerCar ? m_playerCar->id : 0);
+        else
+            m_occupants.clear(*m_peds);
+    }
+    { RL_SIM_SCOPE("sim: snow tracks"); stepSnowTracks(); }
+    { RL_SIM_SCOPE("sim: car snow"); stepCarSnow(); }
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
         for (const auto& c : m_cars->cars())
@@ -2052,19 +2212,10 @@ void Simulation::step(const SimInput& rawInput)
             m_playerCarVelocity = v;
         }
     }
-    {
-        redline::profile::Scope ps("sim: cars");
-        m_cars->updateParked(*m_world, m_player->feet());
-    }
-    {
-        redline::profile::Scope ps("sim: destruction");
-        stepDestruction();
-    }
-    {
-        redline::profile::Scope ps("sim: construction");
-        stepConstruction();
-    }
-    stepReactor(input);
+    { RL_SIM_SCOPE("sim: parked cars"); m_cars->updateParked(*m_world, m_player->feet()); }
+    { RL_SIM_SCOPE("sim: destruction"); stepDestruction(); }
+    { RL_SIM_SCOPE("sim: construction"); stepConstruction(); }
+    { RL_SIM_SCOPE("sim: reactor"); stepReactor(input); }
 
     // Traffic law: how the player is driving (TrafficLaw.h). The police only
     // care if one of them sees it (services/TrafficStops.cpp).
@@ -2672,10 +2823,12 @@ void Simulation::makeDestruction()
     m_heroes = std::make_unique<destruction::HeroSystem>(*m_physics, m_world);
     m_spans = std::make_unique<destruction::SpanSystem>(*m_physics, m_world);
     m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
+    m_skyscrapers = std::make_unique<destruction::SkyscraperSystem>(*m_physics, m_world);
     m_destruction->extraContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& p) {
         return !m_spans || m_spans->allowContact(a, b, p);
     };
     m_propKnocks = std::make_unique<destruction::PropKnocks>(m_world, *m_physics);
+    m_openHydrants = std::make_unique<city::OpenHydrants>(m_world);
     // A woken building's pieces may only move once the baked walls' collision is gone.
     m_destruction->collisionClear = [this](glm::vec2 lo, glm::vec2 hi) {
         for (const glm::vec2 c : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)})
@@ -2713,6 +2866,13 @@ void Simulation::stepPropKnocks()
         knockers.push_back(k);
     }
     m_propKnocks->step(kStep, knockers, me);
+    // Summer S10: hydrants opened on a hot day (checked once a second).
+    m_hydrantTimer += kStep;
+    if (m_hydrantTimer >= 1.0f) {
+        m_hydrantTimer = 0.0f;
+        const weather::WeatherHere here = m_weather->at(me);
+        m_openHydrants->step(m_body->clock(), weather::WeatherSystem::heatIndex(here.temperature, here.humidity), me);
+    }
     for (const glm::ivec2& c : m_propKnocks->takeCollisionRebuilds())
         m_collision->rebuild({c.x, c.y});
     m_destruction->ghostBoxes.clear();
@@ -2745,6 +2905,9 @@ void Simulation::forwardChunkRebuilds()
             chunks.push_back(c);
     if (m_spans)
         for (const redline::ChunkCoord& c : m_spans->takeChunkRebuilds())
+            chunks.push_back(c);
+    if (m_skyscrapers)
+        for (const redline::ChunkCoord& c : m_skyscrapers->takeChunkRebuilds())
             chunks.push_back(c);
     for (const redline::ChunkCoord& c : chunks) {
         m_collision->rebuild(c);
@@ -2886,6 +3049,7 @@ void Simulation::stepDestruction()
         m_destruction->carImpact(e.position, e.speed, mass, dir);
         m_destruction->facades().impact(e.position, dir, 0.5f * mass * e.speed * e.speed); // through a shop front
         m_spans->carImpact(e.position, e.speed, mass, dir); // El columns
+        m_skyscrapers->hit(e.position, 0.5f * mass * e.speed * e.speed); // a truck into a tower's columns
     }
     stepPropKnocks();
     forwardChunkRebuilds();
@@ -2910,6 +3074,25 @@ void Simulation::stepDestruction()
         const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
         for (auto& msg : m_spans->takeMessages())
             if (glm::distance(glm::vec2(me.x, me.z), glm::vec2(msg.first.x, msg.first.z)) < 700.0f)
+                m_messages.push_back(std::move(msg.second));
+    }
+    // Whole towers. Fires weaken their frames: once a second, every zone's
+    // exposure against what its frame is rated for.
+    m_towerFireFeed -= kStep;
+    if (m_towerFireFeed <= 0.0f) {
+        m_towerFireFeed = 1.0f;
+        for (const destruction::TowerFire& f : m_destruction->towerFires())
+            for (const destruction::TowerZone& z : f.zones())
+                if (z.room.exposure > 0.0f)
+                    m_skyscrapers->fireExposure(f.lot(), f.bx(), f.bz(), 0.5f * (z.room.lo + z.room.hi), z.room.floor,
+                                                z.room.exposure / f.rating(z));
+    }
+    m_skyscrapers->step(kStep, m_peds.get(), m_playerCar ? m_playerCar->current.position : m_player->feet(), damage, push);
+    m_destruction->addEvents(m_skyscrapers->takeEvents());
+    {
+        const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+        for (auto& msg : m_skyscrapers->takeMessages())
+            if (glm::distance(glm::vec2(me.x, me.z), glm::vec2(msg.first.x, msg.first.z)) < 900.0f)
                 m_messages.push_back(std::move(msg.second));
     }
     forwardChunkRebuilds();
@@ -3008,6 +3191,14 @@ std::string Simulation::blowFacadeNear(float kg, float reach, glm::vec3* charge,
     std::snprintf(line, sizeof line, "%.0f kg at %.1f %.1f %.1f in front of a %s face (out %.2f %.2f): %zu bays out", kg, at.x, at.y, at.z,
                   pick.glass ? "curtain-wall" : "masonry", pick.normal.x, pick.normal.z, m_destruction->facades().wounds().size());
     return line;
+}
+
+std::string Simulation::bringDownNearestSkyscraper(float reach, const std::string& how, int storey)
+{
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    std::string what = m_skyscrapers->bringDownNearest(at, reach, how, storey);
+    forwardChunkRebuilds();
+    return what;
 }
 
 std::string Simulation::bringDownNearestSpan(float reach, bool bridge)
@@ -3650,6 +3841,27 @@ weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p) const
         break;
     }
     return t;
+}
+
+void Simulation::stepCarSnow()
+{
+    if (!m_weather)
+        return;
+    // Each car about twice a second (spread over the steps), it's slow stuff.
+    for (auto& c : m_cars->cars()) {
+        c->snowClock += kStep;
+        if (c->snow >= 0.0f && c->snowClock < 0.5f)
+            continue;
+        const float dt = c->snow < 0.0f ? 0.0f : c->snowClock;
+        c->snowClock = 0.0f;
+        const glm::vec3 p = c->current.position;
+        const weather::GroundWater& g = m_weather->groundAt(p);
+        const weather::WeatherHere here = m_weather->at(p);
+        // A car the game just woke at the kerb has stood there through the snow.
+        const bool parkedLong = c->slot != 0 && !c->traffic && !c->driven;
+        weather::stepCarSnow(c->snow, parkedLong, glm::length(c->vehicle->state().velocity),
+                             here.snowRate, g.snowDepth, here.temperature, dt);
+    }
 }
 
 void Simulation::stepSnowTracks()
@@ -4411,6 +4623,10 @@ void Simulation::stepConstruction()
     forwardChunkRebuilds();
 }
 
+namespace {
+glm::vec3 memorialSpot(const World& w, const glm::vec3& at, float& yaw);
+}
+
 void Simulation::noteCustomer(const glm::vec3& staffFeet)
 {
     for (const auto& p : m_peds->people())
@@ -4445,7 +4661,11 @@ void Simulation::stepMemory()
             const uint64_t pick = uint64_t(std::llround(p.post.x * 4.0f)) * 73856093ull ^ uint64_t(std::llround(p.post.z * 4.0f)) * 19349663ull;
             for (int k = 0; k < std::min(workers.second, 24); ++k) {
                 const life::ResidentId id = workers.first[(pick + uint64_t(k)) % uint64_t(workers.second)];
-                const life::Occupation job = m_life->census().resident(id).job;
+                const life::Resident who = m_life->census().resident(id);
+                const life::Occupation job = who.job;
+                // (not someone who's died, left, quit or moved on to another job since: someone new serves)
+                if (who.gone || who.workBx != bx || who.workBz != bz)
+                    continue;
                 if (job == life::Occupation::Retail || job == life::Occupation::Food || job == life::Occupation::Bar) {
                     p.resident = id;
                     p.memoryApplied = false;
@@ -4481,7 +4701,12 @@ void Simulation::stepMemory()
         if (p.hurtByPlayer && !p.hurtNoted) {
             p.hurtNoted = true;
             mem.note(p.resident, memory::Deed::Hurt, now, at);
+            if (!p.wounds.dead) // (a death reaches them below, harder)
+                memory::spreadHarm(mem, m_life->census(), p.resident, false, now, at, outfit);
         }
+        // Living city L12: whoever killed them, a resident who dies stays dead (a funeral follows).
+        if (p.wounds.dead && !m_life->changes().dead(p.resident))
+            m_life->changes().died(p.resident, now);
         if (p.hurtByPlayer && p.wounds.dead && !p.deathNoted) {
             // Killed: their family will hear what happened, and what the man who did it was wearing.
             p.deathNoted = true;
@@ -4494,11 +4719,21 @@ void Simulation::stepMemory()
                         w->lastLead = now;
                         break;
                     }
-            for (memory::ResidentId kin : memory::householdOf(m_life->census(), p.resident)) {
-                memory::PersonMemory& k = mem.note(kin, memory::Deed::KinKilled, now, at);
-                if (k.meetings == 0)
-                    k.outfit = outfit;
-                k.grudge = true;
+            // Everyone close to them hears: family and close friends take it personally.
+            memory::spreadHarm(mem, m_life->census(), p.resident, true, now, at, outfit);
+            // Some of the family can't bear to stay (the timid, the frightened): they leave town
+            // within a fortnight. The bold stay, and some of them want him to pay.
+            for (const memory::Tie& t : memory::tiesOf(m_life->census(), p.resident))
+                if ((t.kind == memory::TieKind::Household || t.kind == memory::TieKind::Kin) &&
+                    memory::nerveOf(m_life->census(), t.id) < 0.3f && (t.id * 2654435761u >> 28) < 9u)
+                    m_life->changes().leaveTown(t.id, now + 48.0 + double((t.id * 40503u) % 288u));
+            // A memorial where they fell, facing the street.
+            const life::Resident who = m_life->census().resident(p.resident);
+            if (who.id != life::kNobody)
+            {
+                float yaw = p.yaw;
+                const glm::vec3 spot = memorialSpot(*m_world, p.position, yaw);
+                m_memorials->add(p.resident, who.first + " " + who.last, spot, yaw, now);
             }
         }
         // A crime they saw: his, if he's wanted now and was right there.
@@ -4555,8 +4790,16 @@ void Simulation::stepMemory()
             const std::string line = m.knowsName ? kKnows[h % 3] : kFace[h % 4];
             m_peds->acknowledge(p, feet, true, (h >> 8) % 3 == 0 ? std::string() : line);
         } else if (m.attitude < -0.3f) {
+            // Shunned or threatened: what they'd like to do about him decides what they say.
+            const memory::RevengeStage st =
+                memory::revengeStage(memory::revengeResolve(m, memory::nerveOf(m_life->census(), p.resident), now));
             static const char* const kCold[] = {"You again.", "Keep walking.", "Oh, great.", ""};
-            m_peds->acknowledge(p, feet, false, kCold[(h >> 4) % 4]);
+            static const char* const kThreat[] = {"You've got some nerve showing your face here.", "Watch yourself. People know what you did.",
+                                                  "One day, man. One day.", "I see you. I always see you."};
+            if (st >= memory::RevengeStage::Threaten)
+                m_peds->acknowledge(p, feet, false, kThreat[(h >> 4) % 4]);
+            else
+                m_peds->acknowledge(p, feet, false, kCold[(h >> 4) % 4]);
         } else {
             p.acknowledged = true; // they know the face; a glance, nothing more
             p.lookPoint = feet + glm::vec3(0.0f, 1.6f, 0.0f);
@@ -5189,6 +5432,20 @@ void Simulation::stepBodyCold()
     }
     const glm::vec3 v = m_player->velocity();
     in.speed = in.inCar ? 0.0f : glm::length(glm::vec2(v.x, v.z));
+    // Summer S10: the air's water and the sun on him (out from under any roof).
+    in.humidity = here.humidity;
+    if (!m_sheltered && !in.inCar) {
+        const float h = m_hourOfDay;
+        const float sunUp = std::clamp(std::sin((h - 6.0f) / 12.0f * 3.14159f), 0.0f, 1.0f);
+        const glm::vec3 head = feet + glm::vec3(0.0f, 1.8f, 0.0f);
+        m_shadeCheck -= kStep;
+        if (m_shadeCheck <= 0.0f) {
+            m_shadeCheck = 2.0f;
+            // In the shade of a building or a tree: anything right above him or toward the afternoon sun.
+            m_shaded = m_physics->castRay(head, head + glm::vec3(-0.3f, 1.0f, 0.25f) * 60.0f).hit;
+        }
+        in.sun = sunUp * (1.0f - 0.85f * here.cloudCover) * (m_shaded ? 0.15f : 1.0f);
+    }
     weather::stepCold(m_cold, in, kStep);
     if (godMode) {
         m_cold.chill = 0.0f;
@@ -5210,6 +5467,24 @@ void Simulation::stepBodyCold()
         m_toldChill = 0;
     if (m_cold.chill > 2.0f)
         changeHealth(-kStep * 0.12f * (m_cold.chill - 1.8f));
+    // Summer S10: heat. Exhaustion past ~38 C core (dizzy, weak: his aim
+    // wanders), heat stroke past ~39.5 C (it hurts him, fast). Shade, a car's
+    // air conditioning, a building or a swim bring him back.
+    if (godMode) {
+        m_cold.heat = 0.0f;
+        m_cold.sweat = 0.0f;
+    }
+    const int hot = m_cold.heat > 2.5f ? 2 : m_cold.heat > 1.0f ? 1 : 0;
+    if (hot > m_toldHeat) {
+        m_messages.push_back(hot == 1 ? "The heat's getting to you: dizzy and drained. Get in the shade or somewhere cool."
+                                      : "Heat stroke! Your head's pounding and you've stopped sweating right. Get cool, now!");
+        m_toldHeat = hot;
+    } else if (hot == 0 && m_cold.heat < 0.5f) {
+        m_toldHeat = 0;
+    }
+    if (m_cold.heat > 2.5f)
+        changeHealth(-kStep * 0.15f * (m_cold.heat - 2.3f));
+    m_combat->bodySpread += 0.008f * std::clamp((m_cold.heat - 1.0f) / 1.5f, 0.0f, 1.0f);
     if (m_cold.frost >= 1.0f && !m_toldFrost) {
         m_messages.push_back("Frostnip: your ears and fingers burn, then go numb. Cover up and get warm!");
         changeHealth(-4.0f);
@@ -5224,5 +5499,301 @@ void Simulation::stepBodyCold()
     m_combat->bodySpread += 0.012f * m_cold.shiver;
 }
 
-} // namespace sandbox
+// --- Living city L7: revenge and mourning ---------------------------------------------
 
+namespace {
+// Where a street memorial goes for someone who fell at `at`: on a city block, against the
+// building line on the nearest sidewalk (out of the road and the walkway), facing the street;
+// elsewhere where they fell. `yaw` gets the way it faces.
+glm::vec3 memorialSpot(const World& w, const glm::vec3& at, float& yaw)
+{
+    const int bx = w.blockX(at.x), bz = w.blockZ(at.z);
+    if (w.blockKind(bx, bz) != BlockKind::Urban)
+        return at;
+    const float size = w.settings().blockSize, inset = w.settings().sidewalkWidth - 0.45f;
+    const glm::vec2 lo = w.blockMin(bx, bz);
+    const glm::vec2 raw = glm::vec2(at.x, at.z) - lo;
+    glm::vec2 l = glm::clamp(raw, glm::vec2(0.0f), glm::vec2(size));
+    const float up = l != raw ? w.settings().kerbHeight : 0.0f; // (fell in the road: up onto the sidewalk)
+    // The nearest edge of the block: the street is past it.
+    const float d[4] = {l.x, size - l.x, l.y, size - l.y};
+    const int e = int(std::min_element(d, d + 4) - d);
+    switch (e) {
+    case 0: l.x = inset; yaw = -1.5708f; break;        // street to -X
+    case 1: l.x = size - inset; yaw = 1.5708f; break;  // to +X
+    case 2: l.y = inset; yaw = 3.14159f; break;         // to -Z
+    default: l.y = size - inset; yaw = 0.0f; break;     // to +Z
+    }
+    l = glm::clamp(l, glm::vec2(inset), glm::vec2(size - inset));
+    return {lo.x + l.x, at.y + up, lo.y + l.y};
+}
+} // namespace
+
+bool Simulation::refusesService(const glm::vec3& staffFeet) const
+{
+    if (!lifeEnabled)
+        return false;
+    const double now = m_body->clock();
+    for (const auto& pp : m_peds->people()) {
+        const Pedestrian& p = *pp;
+        if (!p.stationed || !p.resident || glm::length(p.post - staffFeet) > 2.5f)
+            continue;
+        const memory::PersonMemory* m = m_memory->find(p.resident);
+        if (!m || m_memory->recognition(p.resident, now, memory::outfitHash(describePlayer())) < 0.5f)
+            return false;
+        const float res = memory::revengeResolve(*m, memory::nerveOf(m_life->census(), p.resident), now);
+        return memory::revengeStage(res) >= memory::RevengeStage::Shun || m->attitude < -0.55f;
+    }
+    return false;
+}
+
+bool Simulation::sendAvenger() { return spawnAvenger(true); }
+
+bool Simulation::spawnAvenger(bool force)
+{
+    const double now = m_body->clock();
+    const glm::vec3 feet = m_player->feet();
+    memory::RevengePlan plan;
+    memory::RevengeDirector dir = *m_revenge;
+    if (force)
+        dir.reach = 1e9f;
+    if (!dir.next(*m_memory, m_life->census(), now, glm::vec2(feet.x, feet.z), plan))
+        return false;
+    const life::Census& census = m_life->census();
+    // They come up the sidewalk from behind him, out of sight, a little apart.
+    const float yaw = m_player->yaw();
+    const glm::vec2 back{-std::sin(yaw), -std::cos(yaw)}, side{back.y, -back.x};
+    std::vector<memory::ResidentId> who{plan.avenger};
+    who.insert(who.end(), plan.crew.begin(), plan.crew.end());
+    m_avengerPeds.clear();
+    for (size_t k = 0; k < who.size(); ++k) {
+        const life::Resident r = census.resident(who[k]);
+        if (r.id == life::kNobody)
+            continue;
+        const glm::vec2 at = glm::vec2(feet.x, feet.z) + back * (16.0f + 1.5f * float(k)) + side * (float(k) - 0.5f * float(who.size() - 1)) * 1.4f;
+        Pedestrian& p = m_peds->spawnResident(*m_world, who[k], r.look, at, yaw, false);
+        p.memoryApplied = true;
+        p.acknowledged = true;
+        p.confronted = true;
+        p.keep = true; // (not culled or steered off while they come for him)
+        if (k == 0) {
+            p.carried = plan.weapon;
+            p.carriedRounds = plan.weapon == uint8_t(combat::WeaponId::Pistol) ? 12 : 0;
+        } else if (plan.stage >= memory::RevengeStage::Ambush) {
+            p.carried = uint8_t((who[k] % 2) ? combat::WeaponId::Bat : combat::WeaponId::Knife);
+        }
+        m_avengerPeds.push_back(p.id);
+    }
+    if (m_avengerPeds.empty())
+        return false;
+    // The one with the grudge says it, then they come at him.
+    if (Pedestrian* lead = m_peds->find(m_avengerPeds.front()))
+        m_peds->acknowledge(*lead, feet, false, plan.line);
+    for (uint32_t id : m_avengerPeds)
+        if (Pedestrian* p = m_peds->find(id))
+            m_fight->engage(*p, 0, true, plan.stage == memory::RevengeStage::Confront);
+    memory::RevengeDirector::tried(*m_memory, plan.avenger, now);
+    ++m_revengeTries;
+    redline::log::info(std::string("Revenge: ") + census.resident(plan.avenger).name() + " (" + memory::revengeStageName(plan.stage) + ", " +
+                       std::to_string(plan.crew.size()) + " with them): " + plan.line);
+    return true;
+}
+
+void Simulation::stepRevenge()
+{
+    m_revengeTick -= kStep;
+    if (m_revengeTick > 0.0f)
+        return;
+    m_revengeTick = 1.0f;
+    const double now = m_body->clock();
+    const glm::vec3 feet = m_player->feet();
+    m_memorials->step(now);
+    // The avengers from the last try: gone, down or far off, it's over.
+    m_avengerPeds.erase(std::remove_if(m_avengerPeds.begin(), m_avengerPeds.end(),
+                                       [&](uint32_t id) {
+                                           const Pedestrian* p = m_peds->find(id);
+                                           return !p || p->wounds.dead || glm::length(p->position - feet) > 120.0f;
+                                       }),
+                        m_avengerPeds.end());
+    for (uint32_t id : m_avengerPeds)
+        if (Pedestrian* p = m_peds->find(id); p && p->state != Pedestrian::State::Fighting && (p->wounds.hurt() || p->state == Pedestrian::State::Fleeing))
+            p->keep = false; // (beaten or scared off: they're just people again)
+    // Someone comes for him: now and then, only on foot, not mid-chase, not while others are at it.
+    m_revengeLook -= 1.0f;
+    if (m_revengeLook <= 0.0f && m_avengerPeds.empty()) {
+        m_revengeLook = 45.0f;
+        if (!m_playerCar && m_services->wanted().stars() == 0 && !m_dice->playerIn() && m_player->state() == Player::State::OnFoot)
+            spawnAvenger(false);
+    }
+    // The vigil, the evening after: family and friends at the memorial with candles.
+    if (memory::Memorial* m = m_memorials->vigilDue(now, m_hourOfDay); m && !m_vigilFor) {
+        m->vigilHeld = true;
+        if (glm::length(m->at - feet) < 260.0f)
+            startVigil(*m);
+    }
+    stepLives(now, feet);
+    if (m_vigilFor && !m_vigilForced && (m_hourOfDay > 21.5f || m_hourOfDay < 12.0f)) {
+        for (uint32_t id : m_mourners)
+            if (Pedestrian* p = m_peds->find(id); p && p->state == Pedestrian::State::Idle) {
+                p->stationed = false; // they go home
+                p->keep = false;
+                p->activityFor = 0.5f; // (the ambient step ends it and sends them off)
+            }
+        m_mourners.clear();
+        m_vigilFor = 0;
+    }
+}
+
+int Simulation::startVigil(memory::Memorial& m)
+{
+    m_vigilFor = m.who;
+    const auto ties = memory::tiesOf(m_life->census(), m.who);
+    int n = 0;
+    for (const memory::Tie& t : ties) {
+        if (n >= 9 || t.kind == memory::TieKind::Workmate)
+            continue;
+        const life::Resident r = m_life->census().resident(t.id);
+        if (r.id == life::kNobody || r.gone)
+            continue;
+        // In an arc round the candles, facing them, the closest family nearest.
+        const float a = m.yaw + (float(n) - 4.0f) * 0.32f;
+        const glm::vec2 at = glm::vec2(m.at.x, m.at.z) + glm::vec2(std::sin(a), std::cos(a)) * (1.6f + 0.5f * float(n % 2));
+        const float face = std::atan2(m.at.x - at.x, m.at.z - at.y);
+        Pedestrian& p = m_peds->spawnResident(*m_world, t.id, r.look, at, face, true);
+        p.memoryApplied = true; // (stepMemory still sees them: a mourner who knows him reacts)
+        p.keep = true;
+        p.activity = n % 3 == 0 ? motion::Activity::PhoneText : motion::Activity::Listen; // (a phone held up as a light, or heads bowed)
+        p.activityTime = 0.0f;
+        p.activityBlend = 0.0f;
+        p.activityFor = 1e6f;
+        m_mourners.push_back(p.id);
+        ++n;
+    }
+    m_messages.push_back("A vigil for " + m.name + " where they died");
+    return n;
+}
+
+int Simulation::stageMemorial(const glm::vec3& at, float yaw, bool vigil)
+{
+    // Someone from the nearest block with people on it, as though they'd died here.
+    const life::Census& census = m_life->census();
+    const int bx0 = m_world->blockX(at.x), bz0 = m_world->blockZ(at.z);
+    memory::ResidentId who = 0;
+    for (int r = 0; r < 6 && !who; ++r)
+        for (int dz = -r; dz <= r && !who; ++dz)
+            for (int dx = -r; dx <= r && !who; ++dx)
+                if (census.inside(bx0 + dx, bz0 + dz))
+                    who = census.residentOn(bx0 + dx, bz0 + dz, 0);
+    if (!who)
+        return -1;
+    const double now = m_body->clock();
+    const glm::vec3 spot = memorialSpot(*m_world, at, yaw);
+    memory::Memorial& m = m_memorials->add(who, census.resident(who).name(), spot, yaw, now - 20.0);
+    m.candles = 14;
+    m.flowers = 8;
+    if (!vigil)
+        return 0;
+    m.vigilHeld = true;
+    m_vigilForced = true;
+    return startVigil(m);
+}
+
+// --- Living city L12: lives that move on --------------------------------------------------
+
+void Simulation::stepLives(double now, const glm::vec3& feet)
+{
+    life::LifeChanges& ch = m_life->changes();
+    const life::Census& census = m_life->census();
+    // Every half game hour: the frightened leave, the robbed quit.
+    m_livesTick -= 1.0f;
+    if (m_livesTick <= 0.0f) {
+        m_livesTick = 60.0f;
+        for (const auto& [id, m] : m_memory->all()) {
+            if (ch.gone(id, now))
+                continue;
+            const float nerve = memory::nerveOf(census, id);
+            // Too frightened of him to stay (robbed at gunpoint, a beating, their street shot up).
+            if (m.fear > 0.8f && nerve < 0.3f && m.attitude < -0.3f && (id * 2246822519u >> 28) < 7u)
+                ch.leaveTown(id, now + 72.0 + double((id * 40503u) % 240u));
+            // Held up at work: some don't go back.
+            if (m.has(memory::Deed::Robbed) && nerve < 0.55f) {
+                const life::Resident r = census.resident(id);
+                if (r.employed() && glm::length(m.lastWhere - r.work) < 45.0f)
+                    ch.quitJob(id, now + 24.0);
+            }
+        }
+    }
+    // Funerals: a weekday morning at the church, family and friends outside the doors.
+    if (life::LifeChanges::Funeral* f = ch.funeralAt(now); f && !m_funeralFor) {
+        f->held = true;
+        if (glm::length(f->door - glm::vec2(feet.x, feet.z)) < 300.0f)
+            startFuneral(*f);
+    }
+    if (m_funeralFor && !m_funeralForced && (m_hourOfDay > 12.75f || m_hourOfDay < 9.0f)) {
+        for (uint32_t id : m_funeralGoers)
+            if (Pedestrian* p = m_peds->find(id); p && p->stationed) {
+                p->stationed = false;
+                p->keep = false;
+                p->activityFor = 0.5f;
+            }
+        m_funeralGoers.clear();
+        m_funeralFor = 0;
+    }
+}
+
+int Simulation::startFuneral(const life::LifeChanges::Funeral& f)
+{
+    const life::Census& census = m_life->census();
+    m_funeralFor = f.who;
+    // The church steps: along the sidewalk either side of the door, facing it.
+    float yaw = 0.0f;
+    const glm::vec3 door = memorialSpot(*m_world, glm::vec3(f.door.x, 0.0f, f.door.y), yaw);
+    const glm::vec2 out{std::sin(yaw), std::cos(yaw)}, along{out.y, -out.x};
+    int n = 0;
+    for (const memory::Tie& t : memory::tiesOf(census, f.who)) {
+        if (n >= 14)
+            break;
+        const life::Resident r = census.resident(t.id);
+        if (r.id == life::kNobody || r.gone)
+            continue;
+        // Family nearest the door, the rest behind them.
+        const int row = n < 6 ? 0 : 1, col = n < 6 ? n : n - 6;
+        const float side = (col % 2 ? 1.0f : -1.0f) * (0.9f + 0.75f * float(col / 2));
+        const glm::vec2 at = glm::vec2(door.x, door.z) + out * (1.6f + 0.9f * float(row)) + along * side;
+        const float face = std::atan2(door.x - at.x, door.z - at.y);
+        // In their funeral clothes: a dark suit, a black dress or coat (by sex and age).
+        using RL = ResponderLook;
+        const RL dark = r.female ? (r.age >= 55 ? ((t.id & 1) ? RL::MournerOldWoman : RL::MournerOldWoman2)
+                                                : ((t.id & 1) ? RL::MournerWoman : RL::MournerWoman2))
+                                 : (r.age >= 55 ? RL::MournerOldMan
+                                                : (t.id % 3 == 0 ? RL::MournerMan : t.id % 3 == 1 ? RL::MournerMan2 : RL::MournerMan3));
+        Pedestrian& p = m_peds->spawnResident(*m_world, t.id, responderLook(dark), at, face, true);
+        p.memoryApplied = true;
+        p.keep = true; // (held there till it's over, wherever he is)
+        p.activity = (n % 4 == 1) ? motion::Activity::Talk : motion::Activity::Listen;
+        p.activityTime = 0.0f;
+        p.activityBlend = 0.0f;
+        p.activityFor = 1e6f;
+        m_funeralGoers.push_back(p.id);
+        ++n;
+    }
+    const life::Resident who = census.baseResident(f.who);
+    m_messages.push_back("The funeral of " + who.name() + " at the church");
+    return n;
+}
+
+int Simulation::holdFuneral(uint32_t resident)
+{
+    life::LifeChanges& ch = m_life->changes();
+    if (!ch.dead(resident))
+        ch.died(resident, m_body->clock() - 24.0 * 6.0);
+    for (life::LifeChanges::Funeral& f : ch.funerals())
+        if (f.who == resident && f.churchBx >= 0) {
+            f.held = true;
+            m_funeralForced = true;
+            return startFuneral(f);
+        }
+    return -1;
+}
+
+} // namespace sandbox

@@ -541,6 +541,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(custom(toggle("Ambient occlusion", "Soft shade in corners, under cars and where walls meet the ground.", &s.ambientOcclusion)));
         items.push_back(custom(toggle("Ray-traced shading (experimental)", "Ambient occlusion from real rays against the world nearby: correct shade under cars and in doorways, even for things off screen. Direct3D 12 with a ray tracing card (RTX, RX 6000 or newer) only; costs frame rate.", &s.rayTracing)));
         items.push_back(custom(toggle("Reflections", "Screen-space reflections in glass, paint and puddles (Direct 3D 12).", &s.reflections)));
+        items.push_back(custom(choice("Local exposure", "Like your eye: each part of the picture gets its own exposure, so a bright sky, lit signs and a dark alley stay readable together. Off, Subtle, Normal, Strong.", &s.localExposure, {"Off", "Subtle", "Normal", "Strong"})));
         items.push_back(withReset(slider("Reflection strength", "How strongly windows, water, car paint and wet streets mirror the world and catch lights. 100% is true to life; lower is softer.", &s.reflectionStrength, 0.25f, 1.5f, 0.05f, percent), def.reflectionStrength));
         items.push_back(custom(toggle("Bloom", "Glow around bright lights.", &s.bloom)));
         items.push_back(custom(choice("NVIDIA DLSS", "NVIDIA's AI upscaler, on GeForce RTX cards with Direct3D 12: draws fewer pixels and rebuilds a sharper, steadier full-size picture than temporal AA. DLAA keeps the full size for the best edges; Quality 67%, Balanced 58%, Performance 50%, Ultra Performance 33%. Replaces temporal AA and the resolution scale while on; other cards use those instead.", &s.dlss, {"Off", "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"})));
@@ -552,6 +553,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA), when temporal anti-aliasing is off.", &s.antiAliasing)));
         items.push_back(header("CAMERA"));
         items.push_back(withReset(slider("Film grain", "A fine film-like grain over the picture.", &s.filmGrain, 0.0f, 1.0f, 0.05f, percent), 0.0f));
+        items.push_back(withReset(slider("Film highlights", "Bright coloured lights (neon, sodium lamps, tail lights, a sunset) fade toward white like film instead of clipping to flat colour. 0 = the old curve.", &s.filmHighlights, 0.0f, 1.0f, 0.05f, percent), def.filmHighlights));
         items.push_back(withReset(slider("Motion blur", "Off by default. Moving things and quick turns smear like a film camera's shutter.", &s.motionBlur, 0.0f, 1.0f, 0.05f, percent), def.motionBlur));
         items.push_back(custom(toggle("Depth of field", "Aiming focuses on what's under the crosshair, and cutscene close-ups on faces, softening the background.", &s.depthOfField)));
         items.push_back(custom(toggle("Lens effects", "Lens dirt lit by bright lights, slight colour fringing at the edges, faint ghosts of bright lights.", &s.lensEffects)));
@@ -567,6 +569,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(withReset(slider("Interface", "Menu clicks and HUD sounds.", &s.interfaceVolume, 0.0f, 1.0f, 0.05f, percent), def.interfaceVolume));
         items.push_back(withReset(slider("Echo and reverb", "How much tunnels, alleys, garages and rooms ring (real recorded spaces).", &s.reverbAmount, 0.0f, 1.0f, 0.05f, percent), def.reverbAmount));
         items.push_back(withReset(toggle("Score in chases and fights", "Music that builds with the action: a star, the police on you, a gunfight. Played by real orchestral recordings. Off: only the city.", &s.scoreInPlay), true));
+        items.push_back(withReset(toggle("Music while exploring", "Now and then a calm piece of score while you walk or drive round. Off: just the city, the car radio and Teo's headphones.", &s.exploreMusic), false));
         items.push_back(header("OUTPUT"));
         items.push_back(withReset(toggle("Headphones (3D sound)", "Sounds sit in front of you, behind you and above you, the way your two ears hear them. Use with headphones; leave off for speakers.", &s.headphones3D), false));
         items.push_back(withReset(toggle("Mono audio", "Both speakers play the same sound: nothing is lost with one ear or one speaker.", &s.monoAudio), false));

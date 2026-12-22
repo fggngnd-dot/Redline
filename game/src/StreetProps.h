@@ -11,6 +11,7 @@
 #include <array>
 #include <glm/vec3.hpp>
 #include <redline/Mesh.h>
+#include <redline/Photometry.h>
 #include <redline/Textures.h>
 #include <vector>
 
@@ -60,5 +61,19 @@ float streetPropDetailDistance(StreetPropKind kind);
 
 // Height of a street lamp's light above the ground (for the glowing bulb).
 constexpr float kStreetLampLightHeight = 3.35f;
+
+// What fixture a street lamp at this spot holds (Unreal 5.9 study U6: real
+// fixtures). Shy Town is part way through swapping sodium for LED, like most
+// real cities: downtown is crisp 4,000 K LED and ceramic metal halide, the
+// mid-rise streets a mix of LED and sodium, the neighbourhoods still mostly
+// amber sodium with a few warm LEDs and the odd old mercury lamp, the
+// industrial side sodium, mercury and the deep yellow of low-pressure sodium.
+// Outside the city: sodium, with LED on newer roads. Stable per lamp.
+struct StreetLampFixture {
+    redline::photometry::Fixture fixture;
+    bool cycling; // an old sodium lamp at the end of its life (redline::photometry::sodiumCycling)
+    unsigned seed;
+};
+StreetLampFixture streetLampFixture(const World& world, glm::vec3 lampPosition);
 
 } // namespace sandbox

@@ -3,7 +3,7 @@ add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
-add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
 target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -147,6 +147,10 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+# Volumetric clouds C1: the noise, the density, light through cloud, the
+# game's weather map and the gameplay questions (in cloud, sight, visibility).
+add_executable(RedlineCloudChecks CloudChecks.cpp)
+target_link_libraries(RedlineCloudChecks PRIVATE RedlineGame)
 add_executable(RedlineWinterChecks WinterChecks.cpp)
 target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 # Winter S5: ice on the lake, the harbours and the river (growth, loads,
@@ -154,7 +158,7 @@ target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 add_executable(RedlineIceChecks IceChecks.cpp)
 target_link_libraries(RedlineIceChecks PRIVATE RedlineGame)
 
-# Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
+# Sentinel Tower: lift motion limits, the tower's layout, riding the Skydeck
 # express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
 add_executable(RedlineTowerChecks TowerChecks.cpp)
 target_link_libraries(RedlineTowerChecks PRIVATE RedlineGame)
@@ -218,6 +222,16 @@ target_link_libraries(RedlineLifeChecks PRIVATE RedlineGame)
 add_executable(RedlineMemoryChecks MemoryChecks.cpp)
 target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 
+# Kin, friends and revenge (living city L7): ties, word of a killing, resolve and stages,
+# the revenge director, saves, memorials and vigils, avengers in the street, refused service.
+add_executable(RedlineRevengeChecks RevengeChecks.cpp)
+target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
+
+# Lives that move on (living city L12): the city's turnover, the dead staying dead, funerals,
+# leaving town, quitting, the neighbourhood news, saves, and a funeral in the street.
+add_executable(RedlineLifeChangesChecks LifeChangesChecks.cpp)
+target_link_libraries(RedlineLifeChangesChecks PRIVATE RedlineGame)
+
 # Detectives working his crimes afterwards (living city L5): case files, evidence,
 # heat, sketches, names, warrants, sightings, linked guns, saves, and a street shooting.
 add_executable(RedlineInvestigationChecks InvestigationChecks.cpp)
@@ -229,6 +243,10 @@ target_link_libraries(RedlineInvestigationChecks PRIVATE RedlineGame)
 add_executable(RedlineClusterChecks ClusterChecks.cpp)
 target_link_libraries(RedlineClusterChecks PRIVATE RedlineGame)
 
+# Neon signs: lettering, tube meshes, line lights, flicker sums, chunk removal.
+add_executable(RedlineNeonChecks NeonChecks.cpp)
+target_link_libraries(RedlineNeonChecks PRIVATE RedlineGame)
+
 # How sound travels (audio A1): ISO 9613-1 air absorption against the standard's
 # table, Doppler, direction in the head, the Brown-Duda head model, speakers
 # darker behind, walls that block and corners that obstruct, the city far off.
@@ -239,9 +257,25 @@ target_link_libraries(RedlineAcousticsChecks PRIVATE RedlineGame)
 add_executable(RedlineMusicChecks MusicChecks.cpp)
 target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 
+# The vehicle controls (VC1): signals that self-cancel and blink at the legal
+# rate, auto headlights, the starter, leaving it running, windows, trunk and
+# roof rules, the menu's tiles for each kind of car, keys, the switch sounds.
+add_executable(RedlineVehicleControlsChecks VehicleControlsChecks.cpp)
+target_link_libraries(RedlineVehicleControlsChecks PRIVATE RedlineGame)
+# Gig apps (DoorDosh, ParcelRun, RideLine): demand by hour, pay (base, peak,
+# surge, tips), offers that ping and run out, stars and tips from how a run
+# went, streaks and challenges, the low-rating pause, ride smoothness, saving.
+add_executable(RedlineGigChecks GigChecks.cpp)
+target_link_libraries(RedlineGigChecks PRIVATE RedlineGame)
+
 # Winter S6: breath, winter dress and Teo's body in the cold.
 add_executable(RedlineColdChecks ColdChecks.cpp)
 target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
+
+# Bar games (gigs J7): the pool table's physics against real billiards numbers, eight-ball's rules,
+# the computer players.
+add_executable(RedlinePoolChecks PoolChecks.cpp)
+target_link_libraries(RedlinePoolChecks PRIVATE RedlineGame)
 
 # Excavators anyone can drive: climbing in and out, the arm's speeds and chain, slewing,
 # digging and dumping, the tracks, the pose kept after leaving.
@@ -275,3 +309,17 @@ target_link_libraries(RedlineSimBudgetChecks PRIVATE RedlineGame)
 # helping end and the darker one, with the money and police reports; saving.
 add_executable(RedlineEncounterChecks EncounterChecks.cpp)
 target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
+
+# The time travel game: dates, fuel, the coils, the city of a year, and a car
+# that comes out on the road at speed in 1955 and back again.
+add_executable(RedlineTimeTravelChecks TimeTravelChecks.cpp)
+target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
+
+# Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
+# white balance, lumens against measured street lighting, dying sodium cycle.
+add_executable(RedlinePhotometryChecks PhotometryChecks.cpp)
+target_link_libraries(RedlinePhotometryChecks PRIVATE RedlineEngine)
+
+# The island's night sky glow grid (for the clouds): lamps by fixture + windows.
+add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
+target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
