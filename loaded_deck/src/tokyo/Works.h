@@ -26,6 +26,7 @@ class Works {
 public:
     static void clear(City& city); // pulls down what stood on the two plots. Before any CityView.
     Works(const City& city, redline::physics::PhysicsWorld& physics);
+    static void registerTextures(redline::TextureLibrary& lib);
     void upload();
     void begin(uint64_t seed, Traffic& traffic); // a new night; a lorry in the yard
 

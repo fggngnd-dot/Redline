@@ -552,8 +552,12 @@ void Expressway::upload(redline::physics::PhysicsWorld& physics)
         Chunk c;
         c.middle = {(float(k.first) + 0.5f) * kChunk, kTop, (float(k.second) + 0.5f) * kChunk};
         redline::MeshData n = std::move(g.data()), w = std::move(far[k].data());
-        n.rebase(c.middle);
-        w.rebase(c.middle);
+        for (redline::MeshData* m : {&n, &w}) { // round their own middle, for an instance to put back
+            for (redline::Vertex& v : m->vertices)
+                v.position -= c.middle;
+            m->bounds.min -= c.middle;
+            m->bounds.max -= c.middle;
+        }
         c.near = std::make_unique<redline::Mesh>(n);
         if (!w.indices.empty())
             c.far = std::make_unique<redline::Mesh>(w);

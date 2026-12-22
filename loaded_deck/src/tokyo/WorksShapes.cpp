@@ -7,6 +7,8 @@
 #include "City.h"
 #include "WorksPlan.h"
 
+#include <redline/Textures.h>
+
 #include <algorithm>
 
 namespace deck::tokyo {
@@ -14,6 +16,7 @@ using namespace plan;
 
 namespace {
 const glm::vec3 X{1, 0, 0}, Y{0, 1, 0};
+int g_soil = -1, g_wood = -1;
 Skin plain(glm::vec3 c) { return {c, redline::Material::Plain, -1}; }
 
 // Rolled steel, along x, y or z: two flanges and a web. a: the middle of the section at one end.
@@ -70,9 +73,58 @@ void tyre(Geo& g, const glm::vec3& c, float r, float wide)
     const Skin rubber = plain({0.03f, 0.03f, 0.03f});
     g.bar({c, c + glm::vec3(0, 0, wide)}, r, rubber, 18);
     for (float z : {-0.004f, wide + 0.004f})
-        g.bar({c + glm::vec3(0, 0, z - 0.004f), c + glm::vec3(0, 0, z + 0.004f)}, r * 0.55f, cloth(deck::look().steel, {0.55f, 0.42f, 0.12f}), 14);
+        g.bar({c + glm::vec3(0, 0, z - 0.004f), c + glm::vec3(0, 0, z + 0.004f)}, r * 0.55f, plain({0.35f, 0.22f, 0.03f}), 14);
+}
+// Trodden earth over a plot, lo to hi: lumps, ruts and dark wet hollows, thinning to nothing at the edge.
+void earthen(Geo& g, glm::vec2 lo, glm::vec2 hi, glm::vec2 gateAt, glm::vec2 rutTo, float seed)
+{
+    const float step = 0.35f;
+    const int nx = int((hi.x - lo.x) / step), nz = int((hi.y - lo.y) / step);
+    const glm::vec2 along = glm::normalize(rutTo - gateAt), over{-along.y, along.x};
+    const float far = glm::distance(gateAt, rutTo);
+    auto wave = [&](float x, float z) { return 0.5f + 0.17f * (std::sin(x * 0.9f + seed) + std::sin(z * 1.1f - seed + x * 0.4f)) + 0.08f * (std::sin(x * 3.1f + z * 1.7f) + std::sin(z * 4.3f - x * 2.3f + seed)); };
+    auto rut = [&](glm::vec2 p) { // 1 in a wheel's track
+        const float s = glm::dot(p - gateAt, along), o = std::abs(glm::dot(p - gateAt, over) + 0.25f * std::sin(s * 0.5f));
+        return std::exp(-std::pow((o - 0.72f) / 0.16f, 2.0f)) * (1.0f - glm::smoothstep(far - 2.0f, far + 1.0f, s));
+    };
+    auto height = [&](glm::vec2 p) {
+        const float in = std::min(std::min(p.x - lo.x, hi.x - p.x), std::min(p.y - lo.y, hi.y - p.y));
+        return glm::mix(-0.02f, 0.012f + 0.045f * wave(p.x, p.y) * (1.0f - 0.8f * rut(p)), glm::smoothstep(0.0f, 0.5f, in));
+    };
+    const auto first = uint32_t(g.vertexCount());
+    for (int k = 0; k <= nz; ++k)
+        for (int i = 0; i <= nx; ++i) {
+            const glm::vec2 p = lo + (hi - lo) * glm::vec2(float(i) / float(nx), float(k) / float(nz));
+            const float e = 0.12f, h = height(p);
+            const glm::vec3 n = glm::normalize(glm::vec3(height(p - glm::vec2(e, 0)) - height(p + glm::vec2(e, 0)), 2.0f * e, height(p - glm::vec2(0, e)) - height(p + glm::vec2(0, e))));
+            const float wet = glm::clamp(1.35f - wave(p.x, p.y) * 1.3f + 0.35f * rut(p), 0.0f, 1.0f);
+            g.put({p.x, h, p.y}, n, cloth(g_soil, glm::mix(glm::vec3(0.72f, 0.58f, 0.44f), glm::vec3(0.34f, 0.27f, 0.21f), wet)), {p.x, -p.y});
+        }
+    for (int k = 0; k < nz; ++k)
+        for (int i = 0; i < nx; ++i) {
+            const uint32_t a = first + uint32_t(k * (nx + 1) + i), b = a + 1, c = a + uint32_t(nx + 1), d = c + 1;
+            g.addTriangle(a, c, b);
+            g.addTriangle(b, c, d);
+        }
 }
 } // namespace
+
+void Works::registerTextures(redline::TextureLibrary& lib)
+{
+    auto scan = [&](const char* name, float tile, glm::vec3 flat) { // Poly Haven, CC0, already among the game's
+        redline::TextureLayerDesc d;
+        d.name = std::string("works_") + name;
+        const std::string file = std::string("textures/") + name + "/" + name;
+        d.albedo = redline::assetPath(file + "_diff.jpg");
+        d.normal = redline::assetPath(file + "_nor_gl.jpg");
+        d.arm = redline::assetPath(file + "_arm.jpg");
+        d.tileMetres = tile;
+        d.flatColor = flat;
+        return lib.add(d);
+    };
+    g_soil = scan("coast_sand_01", 2.6f, {0.35f, 0.30f, 0.22f});
+    g_wood = scan("kitchen_wood", 0.9f, {0.35f, 0.28f, 0.21f});
+}
 
 void Works::upload()
 {
@@ -84,13 +136,12 @@ void Works::upload()
 
 void Works::makeFrame()
 {
-    const Look& l = deck::look();
     const Finishes& f = finishes();
-    const Skin lead = cloth(l.steel, {0.62f, 0.20f, 0.12f}), leadHead = plain({0.33f, 0.10f, 0.06f}), cedar = cloth(l.darkWood, {1.25f, 0.95f, 0.62f}), grey = cloth(l.steel, {0.42f, 0.44f, 0.42f}),
-               yellow = cloth(l.steel, {0.80f, 0.55f, 0.10f}), dark = cloth(l.steel, {0.14f, 0.14f, 0.14f}), rope = plain({0.45f, 0.36f, 0.22f}), black = plain({0.02f, 0.02f, 0.02f});
+    const Skin lead = plain({0.36f, 0.085f, 0.045f}), leadHead = plain({0.30f, 0.07f, 0.04f}), cedar = cloth(g_wood, {1.10f, 0.92f, 0.70f}), grey = plain({0.17f, 0.18f, 0.17f}),
+               yellow = plain({0.50f, 0.27f, 0.025f}), dark = plain({0.045f, 0.045f, 0.047f}), rope = plain({0.45f, 0.36f, 0.22f}), black = plain({0.02f, 0.02f, 0.02f});
     Rng rng(31);
-    auto plank = [&] { return cloth(l.darkWood, glm::vec3(1.10f, 0.88f, 0.62f) * rng.range(0.70f, 1.15f)); };
-    auto weathered = [&] { return cloth(l.darkWood, glm::vec3(0.75f, 0.62f, 0.46f) * rng.range(0.8f, 1.1f)); };
+    auto plank = [&] { return cloth(g_wood, glm::vec3(1.15f, 1.00f, 0.80f) * rng.range(0.70f, 1.15f)); };
+    auto weathered = [&] { return cloth(g_wood, glm::vec3(0.80f, 0.74f, 0.66f) * rng.range(0.8f, 1.1f)); };
     Geo steel, d, lamps; // seen from afar; close to; lit
     const float top = kStorey * float(kFloors) + 1.2f;
 
@@ -120,6 +171,8 @@ void Works::makeFrame()
                 for (float in : {1.83f, 3.67f})
                     joist(steel, 2, {kFrame.x + kBayX * float(i) + in, y + 0.05f, kFrame.z}, 2 * kBayZ, 0.25f, 0.12f, lead);
         }
+
+    earthen(steel, {0.2f, kShibaLo.y + 0.2f}, {kShibaHi.x - 0.1f, kShibaHi.y - 0.2f}, {0.0f, 0.0f}, {12.0f, -4.0f}, 1.0f);
 
     // Planks: each its own length and shade.
     for (const Board& b : decks()) {
@@ -214,7 +267,7 @@ void Works::makeFrame()
         if (window)
             steel.block({x, 1.85f, 9.0f}, {x + 0.19f, 2.35f, 9.04f}, 0.003f, weathered());
     }
-    steel.block({3.25f, 0.1f, 9.02f}, {4.25f, 2.1f, 9.05f}, 0.004f, cloth(l.darkWood, {0.42f, 0.50f, 0.40f}));
+    steel.block({3.25f, 0.1f, 9.02f}, {4.25f, 2.1f, 9.05f}, 0.004f, cloth(g_wood, {0.55f, 0.72f, 0.55f}));
     lamps.face({6.3f, 1.05f, 9.03f}, {5.0f, 1.05f, 9.03f}, {5.0f, 1.85f, 9.03f}, {6.3f, 1.85f, 9.03f}, glow({1.6f, 1.05f, 0.50f}));
     steel.block({5.62f, 1.05f, 8.99f}, {5.66f, 1.85f, 9.03f}, 0.002f, cedar);
     steel.block({5.0f, 1.43f, 8.99f}, {6.3f, 1.46f, 9.03f}, 0.002f, cedar);
@@ -272,8 +325,7 @@ void Works::makeFrame()
 // A tracked crane with the hammer's guide up its front. The pile stands at the origin, the crane behind it.
 void Works::makeRig()
 {
-    const Look& l = deck::look();
-    const Skin yellow = cloth(l.steel, {0.80f, 0.55f, 0.10f}), dark = cloth(l.steel, {0.14f, 0.14f, 0.14f}), grey = cloth(l.steel, {0.42f, 0.44f, 0.42f}), worn = cloth(l.steel, {0.22f, 0.20f, 0.18f});
+    const Skin yellow = plain({0.50f, 0.27f, 0.025f}), dark = plain({0.045f, 0.045f, 0.047f}), grey = plain({0.17f, 0.18f, 0.17f}), worn = metal({0.30f, 0.27f, 0.24f}, 0.5f);
     Geo g;
     for (float x : {-1.25f, 1.25f}) {
         g.block({x - 0.30f, 0.05f, -6.9f}, {x + 0.30f, 0.84f, -2.3f}, 0.16f, dark);
@@ -347,8 +399,7 @@ void Works::makeRig()
 // Forge, bucket, rivet, chalk board, pay tin.
 void Works::makeSmall()
 {
-    const Look& l = deck::look();
-    const Skin cedar = cloth(l.darkWood, {1.25f, 0.95f, 0.62f}), dark = cloth(l.steel, {0.14f, 0.14f, 0.14f}), chalk = plain({0.75f, 0.75f, 0.70f});
+    const Skin cedar = cloth(g_wood, {1.10f, 0.92f, 0.70f}), dark = plain({0.045f, 0.045f, 0.047f}), chalk = plain({0.75f, 0.75f, 0.70f});
     Rng rng(9);
     Geo g, e, b, c, t;
     g.turned({0, 0.62f, 0}, {{0.0f, 0.0f}, {0.26f, 0.02f}, {0.34f, 0.10f}, {0.36f, 0.17f}, {0.345f, 0.17f}, {0.32f, 0.11f}, {0.0f, 0.09f}}, dark, 28);
@@ -411,21 +462,36 @@ void Works::makeYard()
 {
     const Look& l = deck::look();
     const Finishes& f = finishes();
-    const Skin earth = cloth(f.concrete, {0.24f, 0.17f, 0.115f}), clay = cloth(f.concrete, {0.31f, 0.23f, 0.155f}), cedar = cloth(l.darkWood, {1.25f, 0.95f, 0.62f}), dark = cloth(l.steel, {0.14f, 0.14f, 0.14f});
+    const Skin earth = cloth(g_soil, {0.42f, 0.33f, 0.26f}), clay = cloth(g_soil, {0.60f, 0.47f, 0.35f}), cedar = cloth(g_wood, {1.10f, 0.92f, 0.70f}), dark = plain({0.045f, 0.045f, 0.047f});
     Rng rng(47);
     Geo g, lamps, heap, clod;
     auto mound = [&](Geo& o, const glm::vec3& at, glm::vec3 size, float seed) { // rough all over
-        constexpr int around = 48, rings = 16;
+        constexpr int around = 72, rings = 24;
         auto p = [&](int i, int k) {
             const float a = float(i % around) / float(around) * kTau, u = float(k) / float(rings);
             const float lump = 1.0f + 0.07f * std::sin(a * 5.0f + seed) * u + 0.05f * std::sin(a * 11.0f + u * 9.0f) * u + 0.03f * std::sin(a * 23.0f + u * 31.0f) * u;
             const float y = (1.0f - u) * (1.0f + (0.10f * std::sin(a * 3.0f + u * 7.0f) + 0.06f * std::sin(a * 9.0f - u * 17.0f)) * std::min(1.0f, u * 3.0f)) - (k == rings ? 0.02f : 0.0f);
             return at + size * glm::vec3(std::sin(a) * u * lump, y, std::cos(a) * u * lump);
         };
+        const auto first = uint32_t(o.vertexCount());
+        for (int k = 0; k <= rings; ++k)
+            for (int i = 0; i <= around; ++i) {
+                const glm::vec3 v = p(i, k), round = p(i + 1, k) - p(i + around - 1, k), down = p(i, std::min(k + 1, rings)) - p(i, std::max(k - 1, 0));
+                const glm::vec3 n = k == 0 ? Y : glm::normalize(glm::cross(down, round));
+                const float pick = 0.5f + 0.5f * std::sin(float(i) * 0.9f + float(k) * 1.7f + seed);
+                Skin sk = earth;
+                sk.color = glm::mix(earth.color, clay.color, pick * pick);
+                const float reach = float(k) / float(rings) * std::max(size.x, size.z) * 1.15f;
+                o.put(v, n, sk, {float(i) / float(around) * kTau * std::max(size.x, size.z) * 0.6f, -reach});
+            }
         for (int k = 0; k < rings; ++k)
-            for (int i = 0; i < around; ++i)
-                o.face(p(i, k + 1), p(i + 1, k + 1), p(i + 1, k), p(i, k), (i * 7 + k * 5) % 9 < 3 ? clay : earth);
+            for (int i = 0; i < around; ++i) {
+                const uint32_t v = first + uint32_t(k * (around + 1) + i), w = v + uint32_t(around + 1);
+                o.addTriangle(v, w, w + 1);
+                o.addTriangle(v, w + 1, v + 1);
+            }
     };
+    earthen(g, {-0.4f, kYardLo.y}, {kYardHi.x, kYardHi.y}, {0.0f, -0.6f}, {7.0f, 1.2f}, 4.0f);
     mound(g, kHeap, {2.7f, 1.45f, 2.4f}, 3.0f);
     for (int k = 0; k < 70; ++k) { // broken setts and lumps on it and round it
         const float a = rng.range(0, kTau), d = rng.range(0.2f, 1.2f), s = rng.range(0.04f, 0.12f);
@@ -445,7 +511,7 @@ void Works::makeYard()
         for (float e : {-0.78f, 0.78f}) { // paraffin lamps, red
             const glm::vec3 c{0.0f, 1.04f, z + e};
             g.turned(c, {{0.0f, 0.0f}, {0.06f, 0.0f}, {0.06f, 0.04f}, {0.045f, 0.05f}}, dark, 16);
-            lamps.turned(c + glm::vec3(0, 0.05f, 0), {{0.042f, 0.0f}, {0.052f, 0.04f}, {0.048f, 0.09f}, {0.038f, 0.11f}}, glow({3.6f, 0.22f, 0.08f}), 16);
+            lamps.turned(c + glm::vec3(0, 0.05f, 0), {{0.042f, 0.0f}, {0.052f, 0.04f}, {0.048f, 0.09f}, {0.038f, 0.11f}}, glow({1.5f, 0.07f, 0.025f}), 16);
             g.turned(c + glm::vec3(0, 0.16f, 0), {{0.05f, 0.0f}, {0.045f, 0.02f}, {0.02f, 0.05f}, {0.0f, 0.055f}}, dark, 16);
             g.bar({c + glm::vec3(0, 0.03f, -0.06f), c + glm::vec3(0, 0.20f, -0.065f), c + glm::vec3(0, 0.27f, 0), c + glm::vec3(0, 0.20f, 0.065f), c + glm::vec3(0, 0.03f, 0.06f)}, 0.003f, dark, 5);
         }
