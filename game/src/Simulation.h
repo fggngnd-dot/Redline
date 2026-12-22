@@ -302,6 +302,10 @@ public:
     bool wildlifeEnabled = true;
     float time() const { return m_time; } // game seconds (traffic lights run on this)
     void setTime(float t) { m_time = t; }
+    // The date in the time travel game, YYYYMMDD (0: today). What people carry, say and are used to.
+    int today = 0;
+    // The time car doing something nobody has seen a car do: people react and drivers stop.
+    void showOff(Shock kind, const glm::vec3& at, uint32_t source);
     // Since the last call: horns, and calls to the police.
     // Horns honked since the last call (each one is also a shocking event for the people near it).
     std::vector<HornEvent> takeHorns();

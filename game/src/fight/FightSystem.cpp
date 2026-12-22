@@ -3,6 +3,7 @@
 #include "Cars.h"
 #include "CarModels.h"
 #include "Player.h"
+#include "timetravel/Era.h"
 #include "Random.h"
 #include "combat/Combat.h"
 #include "gore/GoreSettings.h"
@@ -746,7 +747,7 @@ void FightSystem::stepCrowds(Context& ctx, float dt)
                 w.orders.hasFace = true;
                 w.orders.face = b.centre + glm::vec3(0.0f, 1.2f, 0.0f);
                 w.stance = Stance{};
-                w.stance.mode = r.chance(0.4f) ? Stance::Mode::Film : r.chance(0.6f) ? Stance::Mode::Cheer : Stance::Mode::Off;
+                w.stance.mode = r.chance(0.4f) && era::filming(ctx.peds.year()) ? Stance::Mode::Film : r.chance(0.6f) ? Stance::Mode::Cheer : Stance::Mode::Off;
                 b.crowd.push_back(w.id);
             }
         }

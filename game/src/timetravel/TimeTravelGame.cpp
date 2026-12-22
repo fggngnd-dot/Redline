@@ -287,6 +287,7 @@ void TimeTravelGame::save(story::StoryState& flags) const
     flags.set("tt.cores", circuits.fuel.coreJumps());
     flags.set("tt.carried_g", int(m_carriedKg * 1000.0f));
     flags.set("tt.carried_core", m_carryingCore ? 1 : 0);
+    purse.save(flags);
 }
 
 void TimeTravelGame::restore(const story::StoryState& flags)
@@ -314,6 +315,8 @@ void TimeTravelGame::restore(const story::StoryState& flags)
     circuits.fuel.set(float(flags.get("tt.trash_g")) * 0.001f, flags.get("tt.cores", FuelBay::kJumpsPerCore));
     m_carriedKg = float(flags.get("tt.carried_g")) * 0.001f;
     m_carryingCore = flags.get("tt.carried_core") != 0;
+    purse.restore(flags, circuits.present.year);
+    saucerDay = flags.get("tt.did.saucer");
     m_taken.clear();
     m_keypad = false;
 }
@@ -374,9 +377,37 @@ void TimeTravelGame::step(Simulation& sim, float dt)
 {
     const Car* car = sim.cars().byId(carId);
     const bool driving = car && sim.playerCar() == car;
+    sim.today = today();
+    beSeen(sim, car, dt);
     if (!driving && hover.mode() != HoverDrive::Mode::Wheels && hover.mode() != HoverDrive::Mode::Landing)
         hover.toggle(); // nobody in it: it sets itself down
     hover.step(sim.physics(), sim.world(), car, driving ? hoverInput : HoverInput{}, dt);
+}
+
+void TimeTravelGame::beSeen(Simulation& sim, const Car* car, float dt)
+{
+    m_arriving = std::max(m_arriving - dt, 0.0f);
+    if (!car)
+        return;
+    constexpr uint32_t kCarSource = 0x7FFFFE00u;
+    const glm::vec3 at = car->current.position;
+    if (m_arriving > 0.0f)
+        sim.showOff(Shock::OutOfNowhere, at, kCarSource | uint32_t(circuits.history.size() & 0xFF));
+    const PedestrianSystem& people = sim.pedestrians();
+    int gapers = 0;
+    for (ShockReaction r : {ShockReaction::Watch, ShockReaction::Comment, ShockReaction::BackAway, ShockReaction::Flee, ShockReaction::Point, ShockReaction::Faint})
+        gapers += people.shockReactions(Shock::FlyingCar, r);
+    if (hover.lift() > 0.3f && hover.height() > 0.3f) {
+        sim.showOff(Shock::FlyingCar, at, kCarSource);
+        // Between the papers finding the word and a man on the moon.
+        constexpr int kEnough = 5;
+        if (saucerDay == 0 && sim.today >= 19470626 && sim.today < 19690720 && gapers - m_gapersBefore >= kEnough)
+            saucerDay = sim.today;
+    } else {
+        m_gapersBefore = gapers;
+        if (glm::length(car->vehicle->state().velocity) < 9.0f)
+            sim.showOff(Shock::OddCar, at, kCarSource);
+    }
 }
 
 void TimeTravelGame::sounds(const Car* car, float dt)
@@ -407,8 +438,15 @@ void TimeTravelGame::sounds(const Car* car, float dt)
     }
 }
 
+int TimeTravelGame::today() const
+{
+    const Date& d = circuits.present;
+    return d.year * 10000 + d.month * 100 + d.day;
+}
+
 void TimeTravelGame::placeCar(Simulation& sim, const glm::vec3& near)
 {
+    sim.today = today();
     // The kerb lane of the road beside them, a few steps along.
     const World& w = sim.world();
     float yaw = glm::half_pi<float>();
@@ -696,6 +734,7 @@ void TimeTravelGame::arrived(bool newCity)
 {
     m_flash = 1.0f;
     m_keypad = false;
+    m_arriving = 1.5f;
     if (newCity || circuits.hasDeparted)
         m_taken.clear(); // other bins, or the same ones on another day
     playOneOf("weather/thunder_near", 6, 0.8f);
