@@ -25,6 +25,7 @@
 #include "fight/Impact.h"
 #include "fight/Styles.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -782,9 +783,13 @@ int main()
                 run(sim, idle, 2.0f);
         }
         check(started, "two strangers start a street fight", started);
+        // (Only the two strangers: someone come for Teo himself in the meantime, a
+        // resident out for revenge, is in a fight too, but not this one.)
+        std::vector<uint32_t> foes;
+        sim.fight().playerFoes(foes);
         std::vector<uint32_t> pair;
         for (const auto& p : sim.pedestrians().people())
-            if (p->inFight && !wasFighting.count(p->id))
+            if (p->inFight && !wasFighting.count(p->id) && std::find(foes.begin(), foes.end(), p->id) == foes.end())
                 pair.push_back(p->id);
         int watching = 0, hurt = 0;
         for (int i = 0; i < 60 * 25; ++i) {
