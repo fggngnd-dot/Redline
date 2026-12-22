@@ -74,7 +74,7 @@ Set these in `CMakePresets.json` or with `-D` when configuring:
 | `REDLINE_DXC` | `ON` | Download DXC and compile D3D12 shaders as Shader Model 6 |
 | `REDLINE_DLSS` | `ON` | Download NVIDIA Streamline and offer DLSS on RTX cards (never committed: NVIDIA's licence) |
 
-Presets: `x64-release` (play), `x64-debug` (step through code), `unix-release` (Linux and macOS).
+Presets: `x64-release` (play), `x64-debug` (step through code), `unix-release` (Linux and macOS). `x64-release` builds RelWithDebInfo with full inlining (`/Ob2`) on MSVC.
 
 ## Linux
 
