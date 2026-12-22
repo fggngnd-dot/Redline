@@ -422,6 +422,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.halfSize = m_world->sizeMetres() * 0.5f;
         geo.stillLevel = kWaterLevel;
         // Winter S5: the ice. Its geography first, so the waves can die under it.
+        // (Read through this simulation: a crossing swaps in another state's ice.)
         m_ice = std::make_unique<weather::LakeIce>(iceGeography(), mixHash(m_world->settings().seed, 0x1CE5ULL));
         geo.iceCover = [this](glm::vec2 p) { return m_ice->coverAt(p); };
         m_water = std::make_unique<water::WaterSystem>(mixHash(m_world->settings().seed, 0x3A7E5ULL), std::move(geo));
@@ -599,8 +600,13 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_boats->clear();
     m_playerBike = nullptr;
     m_bikeDocks.clear();
+    m_bikeDockNoRoom.clear(); // the new world's blocks have their own kerbs
     m_bikes->clear();
     m_world = std::move(world);
+    // The census is of this world's blocks (a new seed, or another year).
+    if (m_peds)
+        m_peds->life = nullptr;
+    m_life = std::make_unique<life::LifeSystem>(*m_world);
     placeMarina();
     m_city->setWorld(m_world.get());
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
