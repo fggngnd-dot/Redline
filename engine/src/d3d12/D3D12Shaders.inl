@@ -1152,7 +1152,7 @@ LitVSOut LitVS(VSIn i)
         if (pick > cover * 1.6) drawn = 0.0;
         o.rel += W * (sign(i.uv.x) * drawn);
         uvOut.x = sign(i.uv.x); // -1..1 across, whatever the width
-        o.strand = abs(i.uv.x) < 0.35 ? 0.3 : 1.0; // brow and stubble hairs lie on the skin: little of the sky's sheen reaches them
+        o.strand = abs(i.uv.x) < 0.35 ? 0.3 : abs(i.uv.x) < 0.42 ? 0.5 : 1.0; // brow and stubble hairs lie on the skin, cropped hair on the skull: less of the sky's sheen reaches them
     }
     o.params = i.instParams;
     o.fade = i.instExtra.y;

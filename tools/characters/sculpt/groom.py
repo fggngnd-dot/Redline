@@ -31,10 +31,11 @@ def masks(P):
     low = between(z, [(-110, -58), (-80, -64), (-55, -52), (-34, -26), (-22, 6), (-14, 40), (2, 40), (6, -4), (12, -12), (27, -12), (31, 2), (36, 14), (44, 34), (54, 56), (62, 70), (72, 68), (80, 71), (110, 71)])
     low = low + 1.6 * np.sin(P[:, 0] * 0.55) * (z > 40) + 1.2 * np.sin(P[:, 0] * 0.21 + 1)
     on_head = 1 - smooth(x - between(y, [(-200, 60), (-80, 52), (-40, 62), (-10, 69.5), (20, 74), (60, 77), (130, 77)]), 0.5, 3.0)      # not the ear
-    scalp = smooth(y - low, -3, 10) * on_head
+    low = low + 2.2 * np.sin(P[:, 0] * 1.31 + 0.7 * z) * np.sin(P[:, 0] * 0.83 - 0.4 * z)                    # no two hairs start on one line
+    scalp = smooth(y - low, -5, 17) * on_head
     up = between(x, [(0, -57.4), (5, -56.4), (12, -58.8), (19.5, -62.3), (25.5, -65.3)])
     lo = between(x, [(0, -73.8), (7, -73.6), (13.5, -71.8), (19, -69.4), (25.5, -66.0)])
-    lips = smooth(np.minimum(up - y, y - lo), -0.9, 1.0) * (1 - 0.85 * smooth(x, 20.5, 25)) * (x < 26) * (z > 78)
+    lips = smooth(np.minimum(up - y, y - lo), -1.8, 2.4) * (1 - 0.95 * smooth(x, 16, 25)) * (x < 26) * (z > 78)
     line = between(x, [(0, -46), (12, -47), (20, -50), (30, -58), (44, -50), (56, -36), (64, -20), (70, -10)])
     beard = smooth(line - y, -4, 26) * smooth(y, -150, -118) * smooth(z, -12, 2) * (1 - lips)
     beard *= 1 - 0.75 * np.exp(-((x - 17) / 5) ** 2 - ((y + 80) / 5) ** 2)
@@ -93,9 +94,10 @@ def scalp_hair(g, n, rng, points=12):
     lead_of = lead[who]
     wild = unit(rng.normal(size=(n, 3)))
     clump_wild = unit(rng.normal(size=(k, 3)))[who]
-    comb = unit(comb + 0.30 * clump_wild + 0.10 * wild)
-    length = length * 0.55 + length[lead_of] * 0.45
-    length = length * (0.82 + 0.36 * rng.random(k)[who])
+    inner = smooth(edge, 0.35, 0.95)                                          # at the hairline each hair goes its own way: no clumps to end in teeth
+    comb = unit(comb + (0.06 + 0.24 * inner)[:, None] * clump_wild + (0.22 - 0.12 * inner)[:, None] * wild)
+    length = length * (1 - 0.45 * inner) + length[lead_of] * 0.45 * inner
+    length = length * (1 + inner * (0.36 * rng.random(k)[who] - 0.18)) * (1 - 0.45 * (1 - inner) * rng.random(n))
     pts = np.zeros((n, points, 3)); pts[:, 0] = R - N * 0.4
     step = (length / (points - 1))[:, None]
     d = unit(N * lift + comb * 0.55)
@@ -110,7 +112,7 @@ def scalp_hair(g, n, rng, points=12):
         along = unit(comb - g.N[hit] * (comb * g.N[hit]).sum(1, keepdims=True))
         d = unit(d * 0.62 + along * 0.42 + [0, -0.07, 0] + 0.05 * wild * np.sin(9 * t + 6 * far)[:, None])
     t = np.linspace(0, 1, points)[None, :, None]
-    pull = 0.62 * smooth(t, 0.12, 1.0) * smooth(length, 15, 32)[:, None, None] * (rng.random(n) > 0.06)[:, None, None]
+    pull = 0.62 * inner[:, None, None] * smooth(t, 0.12, 1.0) * smooth(length, 15, 32)[:, None, None] * (rng.random(n) > 0.06)[:, None, None]
     pts = pts + pull * (pts[lead_of] + 0.35 * (R - R[lead_of])[:, None, :] - pts)
     return pts, 0.040
 

@@ -137,7 +137,7 @@ def iris_image(n=1024, seed=5):
     """Painted fibre by fibre: a brown iris with a dark rim and a lighter ring by the pupil."""
     rng = np.random.default_rng(seed)
     g = (np.arange(n) + 0.5) / n * 2 - 1
-    x, y = np.meshgrid(g, g); r, a = np.hypot(x, y) / 0.5, np.arctan2(y, x)          # r = 1 at the edge of the iris
+    x, y = np.meshgrid(g, g); r, a = np.hypot(x, y) / 0.45, np.arctan2(y, x)          # r = 1 at the edge of the iris
     fib = np.zeros_like(r)
     for k in range(5):
         f = 40 * 1.7 ** k

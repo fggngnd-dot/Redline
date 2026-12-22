@@ -60,8 +60,8 @@ def lid(az, el, r):
 
 
 # The lid edges, nose side to temple side (degrees on the eyeball).
-UPPER = [(-62, -8), (-51, 1.5), (-32, 10.6), (-8, 14.2), (15, 14.3), (42, 9.8), (71, 1)]
-LOWER = [(-62, -8), (-51, -12.5), (-28, -18.5), (0, -22), (26, -20.5), (50, -12), (71, 1)]
+UPPER = [(-65, -8), (-53, 0), (-33, 8.0), (-8, 11.0), (15, 11.2), (44, 7.4), (76, -1)]
+LOWER = [(-65, -8), (-53, -12.5), (-28, -18.0), (0, -21), (26, -20.0), (52, -12.5), (76, -1)]
 
 
 def build():
@@ -104,11 +104,11 @@ def eyes_and_mouth(s):
     """The openings: cut last, so their edges stay crisp."""
     t, b = s.tube, s.ball
     # lips: body of the upper and lower, then the line between them
-    up = [(0, -60.9, 98.4, 3.7), (5.5, -60.4, 98.0, 3.7), (12, -61.4, 95.6, 3.4), (18.5, -63.5, 90.2, 2.8), (25, -66.0, 82.0, 1.5)]
+    up = [(0, -60.9, 98.4, 3.7), (5.5, -60.4, 98.0, 3.7), (12, -61.4, 95.6, 3.4), (18.5, -63.5, 90.2, 2.8), (25, -66.0, 82.0, 1.6)]
     lo = [(0, -69.2, 97.0, 5.0), (7, -69.1, 96.3, 5.0), (13.5, -68.6, 93.4, 4.4), (19, -67.7, 88.4, 3.0), (25, -66.7, 81.8, 1.5)]
     b((0, -81, 104), (15, 4.0, 5), k=8, mode=CARVE)                       # dip under the lower lip
-    t(up, k=4.6)
-    t(lo, k=4.6)
+    t(up, k=6.0)
+    t(lo, k=6.0)
     # eyelids: open the shell between the two edges
     U, L = spline(UPPER, 10), spline(LOWER, 10)
     n = 80
@@ -126,7 +126,7 @@ LIP_Y = np.interp(LIP_X, _q[:, 0], _q[:, 1])
 # sides alike. TEO_FACE picks one; A is the sculpt as it stands.
 FACES = {
     "A": [],
-    "B": [((52, -66, 18), (20, 26, 30), (1.0, -0.5, 0)), ((30, -92, 58), (24, 18, 26), (0.8, 0, 0.5)), ((0, -98, 92), (24, 18, 26), (0, -0.5, 1.4)),      # rugged: heavy jaw and brow
+    "B": [((50, -70, 22), (22, 30, 34), (-1.8, 1.2, 0)), ((34, -88, 56), (34, 28, 36), (-1.5, 1.6, -0.6)), ((0, -100, 92), (26, 20, 28), (0, 2.0, -2.6)),      # the one in the game: an ordinary, light jaw and chin
           ((24, 16, 92), (24, 9, 18), (0, 0.3, 0.9)), ((0, -12, 108), (9, 11, 16), (0, 0, 1.6)), ((0, -30, 110), (17, 11, 18), (0.9, 0, 0.6))],
     "C": [((52, -62, 18), (20, 26, 34), (-2.6, 1.0, 0)), ((42, -44, 58), (16, 18, 24), (-1.6, 0, -2.2)), ((0, -100, 88), (34, 22, 34), (0, -3.4, 1.0)),      # lean: long nose, hollow cheeks
           ((0, -30, 112), (13, 12, 16), (0, -1.6, 2.6)), ((0, -10, 106), (9, 13, 14), (0, 0, 1.9)), ((44, -14, 66), (14, 10, 18), (1.0, 0.5, 0.8))],
@@ -145,8 +145,8 @@ def another(V):
 
 
 def eye_room(P, s):
-    """How much the eye on side s, its lids and lashes are grown here: 0.17 at the eye, fading out before the brow and the nose."""
-    return 0.17 * np.exp(-(((P - EYE * [s, 1, 1]) / [27, 20, 26]) ** 2).sum(-1) ** 2)
+    """How much the eye on side s, its lids and lashes are grown here: 0.08 at the eye, fading out before the brow and the nose."""
+    return 0.08 * np.exp(-(((P - EYE * [s, 1, 1]) / [27, 20, 26]) ** 2).sum(-1) ** 2)
 
 
 def warp(V):
@@ -156,7 +156,7 @@ def warp(V):
     face = 1 / (1 + np.exp(-(z - 55) / 9))
     low = np.exp(-((y + 36) / 26) ** 2)
     out = V.copy()
-    for s in (1, -1):                                                                        # lifelike eye size (30 mm corner to corner): ball, lids and lashes grow together
+    for s in (1, -1):                                                                        # lifelike eye size (28 mm corner to corner): ball, lids and lashes grow together
         out += (V - EYE * [s, 1, 1]) * [1, 1, 0.35] * eye_room(V, s)[:, None]
     out[:, 0] += face * (0.6 * low * np.exp(-(x / 22) ** 2) + 0.9 * np.exp(-((y + 100) / 22) ** 2))         # nose and chin off line
     out[:, 1] += face * (0.5 * np.exp(-((y - 16) / 11) ** 2) * np.tanh(x / 14)                               # one brow higher
@@ -202,7 +202,7 @@ def creases(V, F):
     k = Skin(V, F)
     L = k.line
     k.dab((26.5, -65.5, 87), 3.5, -0.4)                                                                           # the corner tucks in
-    L([(0, -56.6, 107, 0.9, -0.1), (4.8, -55.6, 107, 0.9, -0.5), (13, -58.2, 102, 0.9, -0.4), (19.5, -62.3, 95, 0.8, -0.25), (25, -65.3, 90, 0.8, 0)])   # raised lip border
+    L([(0, -56.6, 107, 1.3, -0.05), (4.8, -55.6, 107, 1.3, -0.22), (13, -58.2, 102, 1.3, -0.16), (19.5, -62.3, 95, 1.2, -0.06), (25, -65.3, 90, 0.8, 0)])   # raised lip border
     L([(0, -45.5, 106, 3.0, 0.25), (0, -55, 106, 3.2, 0.45)], both=False)                                          # philtrum
     L([(4.0, -45, 105, 2.0, -0.1), (4.8, -54.5, 106, 2.2, -0.35)])
     L([(14.6, -28.0, 100, 1.4, 0.3), (17.0, -33, 97, 1.6, 0.8), (16.6, -38.5, 96, 1.6, 0.9), (13.8, -42, 98, 1.6, 0.35)])   # behind the wing
