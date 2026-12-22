@@ -32,11 +32,11 @@
 
 #include "../Random.h"
 #include "../services/Places.h"
+#include "../timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <glm/geometric.hpp>
 
 namespace sandbox::city {
@@ -130,6 +130,8 @@ const char* stationShort(NewsStation s)
 void CityServices::newsDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people)
 {
     // (Once a second.)
+    if (!era::since(w.settings().year, era::kLiveTrucks))
+        return; // a man with a notebook, and it's in tomorrow's paper
     const glm::vec2 me = flat(in.player);
     m_wantedFor = in.wantedStars >= 3 ? m_wantedFor + 1.0f : 0.0f;
     m_newsCooldown = std::max(0.0f, m_newsCooldown - 1.0f);
@@ -421,22 +423,15 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
 
     Pedestrian* photog = nullptr;
     Pedestrian* reporter = nullptr;
-    const Crew::Job* reporterJob = nullptr;
     for (size_t i = 0; i < c.people.size(); ++i) {
         Pedestrian* p = people.find(c.people[i]);
         if (!working(p))
             continue;
         if (c.jobs[i].stage >= ToMark)
-            reporter = p, reporterJob = &c.jobs[i];
+            reporter = p;
         else
             photog = p;
     }
-    static const bool debug = std::getenv("NEWS_DEBUG") != nullptr; // (each of them every 5 s)
-    if (debug && std::fmod(c.phaseTime, 5.0f) < dt)
-        for (size_t i = 0; i < c.people.size(); ++i)
-            if (const Pedestrian* p = people.find(c.people[i]))
-                std::printf("NDBG t %.0f person %zu stage %d state %d keep %d hidden %d off %.1f slot %d next %.0f live %.0f\n", double(c.phaseTime), i, c.jobs[i].stage,
-                            int(p->state), int(p->keep), int(p->hidden), double(glm::length(flat(p->position) - c.reporterSpot)), c.slot, double(c.nextLive), double(c.liveTime));
     // One left: they do both (a one-person crew, "MMJ").
     const bool linked = c.overhead || c.mast >= 1.0f;
     const bool cameraUp = c.tripod && photog && c.jobs.size() > 0;
@@ -445,13 +440,37 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
     // ---- Live shots ----
     if (c.slot != PackUp) {
         c.nextLive -= dt;
-        // On the mark; or, someone standing on it (a passer-by stopped there, the crowd pressing in),
-        // as near as they can get after a few seconds trying: the photographer reframes.
-        const bool ready = cameraUp && linked && reporter &&
-                           (near(*reporter, c.reporterSpot, 0.8f) ||
-                            (reporterJob && reporterJob->stage == OnAir && reporterJob->time > 4.0f && near(*reporter, c.reporterSpot, 1.8f)));
-        if (c.liveTime < 0.0f && ready && c.nextLive <= 0.0f) {
+        const bool ready = cameraUp && linked && reporter && near(*reporter, c.reporterSpot, 0.8f);
+        // Something on the mark (a crash shoved the truck up the kerb, a wreck came to rest there)? They
+        // can see it's no good: further along the sidewalk, one way then the other, clear of the truck.
+        const bool keptOff = c.liveTime < 0.0f && c.nextLive <= 0.0f && cameraUp && linked && reporter && !ready &&
+                             near(*reporter, c.reporterSpot, 12.0f);
+        c.markBlocked = keptOff ? c.markBlocked + dt : 0.0f;
+        if (c.markBlocked > 20.0f) {
+            c.markBlocked = 0.0f;
+            glm::vec2 by{0.0f};
+            for (int tries = 0; tries < 4; ++tries) {
+                ++c.markMoves; // (7 m on, 7 m back from where they first stood, 14 m on...)
+                by = toReporter * (7.0f * float(c.markMoves) * (c.markMoves % 2 ? 1.0f : -1.0f));
+                const float clear = a->halfLength + 1.5f;
+                if (glm::length(c.reporterSpot + by - truck) > clear && glm::length(c.cameraSpot + by - truck) > clear)
+                    break;
+            }
+            c.reporterSpot += by;
+            c.cameraSpot += by;
+            c.tripod = false;
+            for (size_t i = 0; i < c.people.size(); ++i)
+                if (Pedestrian* p = people.find(c.people[i]); working(p)) {
+                    const bool talks = c.jobs[i].stage >= ToMark;
+                    c.jobs[i].stage = talks ? ToMark : BackToSticks;
+                    c.jobs[i].time = 0.0f;
+                    if (!talks)
+                        p->carry = motion::Prop::NewsCamera;
+                }
+            std::printf("[city] %s %u: something's on their mark, they set up further along\n", crewName(c.kind), c.id);
+        } else if (c.liveTime < 0.0f && ready && c.nextLive <= 0.0f) {
             c.liveTime = 0.0f;
+            c.markMoves = 0;
             ++c.liveShots;
             ++m_liveShots;
             if (c.liveShots == 1) {
@@ -531,14 +550,6 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
         if (c.phaseTime > 720.0f || (c.storyOver >= 0.0f && c.phaseTime - c.storyOver > 150.0f)) {
             c.slot = PackUp; // (an hour on scene, or the story's long gone: the desk calls them back)
             c.liveTime = -1.0f;
-            std::printf("[city] %s %u: called back after %.0f s (%s), %d live shots; camera %s, link %s, reporter %s\n", crewName(c.kind), c.id,
-                        double(c.phaseTime), c.phaseTime > 720.0f ? "time's up" : "story over", c.liveShots, cameraUp ? "up" : "not up",
-                        linked ? "up" : "down",
-                        reporter ? (std::to_string(glm::length(flat(reporter->position) - c.reporterSpot)).substr(0, 4) + " m off the mark").c_str() : "not working");
-            for (size_t i = 0; i < c.people.size(); ++i)
-                if (const Pedestrian* p = people.find(c.people[i]))
-                    std::printf("    crew %zu: stage %d, state %d, injury %.2f, %.1f m off the mark\n", i, c.jobs[i].stage, int(p->state), double(p->injury),
-                                double(glm::length(flat(p->position) - c.reporterSpot)));
         }
     }
     const bool live = c.liveTime >= 0.0f;
@@ -684,7 +695,6 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
             doing(*p, Pedestrian::Action::Work, j.stage == Desk ? motion::Activity::PhoneCall : motion::Activity::PhoneText);
             if (live || (cameraUp && linked && c.nextLive <= 0.0f)) {
                 next(OnAir);
-                j.count = live ? c.liveShots - 1 : c.liveShots; // (to tell a shot done from one that never started)
             } else if (j.time > 30.0f) {
                 next(j.stage == Desk ? Writing : Desk);
             }
@@ -694,29 +704,8 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
             goTo(*p, c.reporterSpot, 1.2f, 0.2f);
             faceTo(*p, c.cameraSpot);
             doing(*p, Pedestrian::Action::Work, motion::Activity::ReportLive);
-            if (!live && j.time > 8.0f) {
-                if (c.liveShots == j.count) {
-                    std::printf("[city] %s %u: no live shot: the reporter %.1f m off the mark, camera %s, link %s\n", crewName(c.kind), c.id,
-                                double(glm::length(flat(p->position) - c.reporterSpot)), cameraUp ? "up" : "not up", linked ? "up" : "down");
-                    // Something's sitting on the mark (a car up on the sidewalk after a crash, a
-                    // van unloading): twice and they move the shot along the kerb, a few metres one
-                    // way and then the other, and the photographer sets the sticks up again there.
-                    if (++c.missedShots % 2 == 0) {
-                        const int tries = c.missedShots / 2;
-                        const glm::vec2 shift = toReporter * (4.5f * float(tries) * (tries % 2 ? 1.0f : -1.0f)); // (the mark ends up 4.5 m one way, then 4.5 m the other, then 9 m...)
-                        c.reporterSpot += shift;
-                        c.cameraSpot += shift;
-                        c.tripod = false;
-                        for (Crew::Job& o : c.jobs)
-                            if (o.stage == OnSticks || o.stage == SetSticks || o.stage == BackToSticks) {
-                                o.stage = BackToSticks;
-                                o.time = 0.0f;
-                            }
-                        std::printf("[city] %s %u: the shot moved %.1f m along the kerb\n", crewName(c.kind), c.id, double(glm::length(shift)));
-                    }
-                }
+            if (!live && j.time > 3.0f)
                 next(Writing);
-            }
             break;
         default: break;
         }
@@ -827,6 +816,8 @@ void CityServices::newsOnlookers(const World& w, Crew& c, PedestrianSystem& peop
 
 void CityServices::sendNewsChopper(const glm::vec3& story, const std::string& what, bool chase, int station)
 {
+    if (m_world && !era::since(m_world->settings().year, era::kLiveTrucks))
+        return;
     NewsChopper& h = m_chopper;
     if (station < 0)
         station = int(hashOf(uint64_t(h.sorties), uint64_t(story.x), 0xC0C7) % uint32_t(NewsStation::Count));

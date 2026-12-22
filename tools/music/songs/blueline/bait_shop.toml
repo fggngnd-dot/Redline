@@ -1,0 +1,43 @@
+# Boogie at the Bait Shop: written by tools/music/songs/blueline/bait_shop.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Boogie at the Bait Shop"
+artist = "Lefty Two-Hands & the Minnows"
+station = "blueline"
+energy = 3
+
+[master]
+room = "room"
+room_level = 0.5
+loudness = -15.5
+
+[track."Drums"]
+program = "karoryfer.big-rusty-drums/Programs/01-full.sfz"
+cc = { 4 = 0 }
+gain = -1.5
+room = 0.12
+
+[track."Bass"]
+program = "karoryfer.ergo/ergo_pizz.sfz"
+gain = -6.0
+room = 0.04
+
+[track."Piano"]
+program = "SplendidGrandPiano/Splendid Grand Piano.sfz"
+gain = -1.5
+pan = 0.1
+room = 0.15
+
+[track."Harmonica"]
+program = "@vcsl_harmonica"
+amp = 1.8
+tone = 4000
+gain = -3.5
+pan = -0.2
+room = 0.2
+
+[track."Rhythm Guitar"]
+program = "karoryfer.black-and-green-guitars/Programs/05-green_staccato.sfz"
+amp = 2.0
+gain = -10.0
+pan = -0.5
+room = 0.12

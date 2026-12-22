@@ -60,6 +60,32 @@ const std::vector<District>& districts()
     return list;
 }
 
+int landmarkYear(LandmarkId id)
+{
+    // Tallest buildings: en.wikipedia.org/wiki/List_of_tallest_buildings_in_Chicago. Museums, ballparks,
+    // the library, Cloud Gate: en.wikipedia.org/wiki/Timeline_of_Chicago_history. The pier:
+    // wttw.com/navypier/timeline.
+    switch (id) {
+    case LandmarkId::WheeliesTower: return 1974;      // Willis (Sears) Tower
+    case LandmarkId::HandcuffTower: return 1969;      // John Hancock Center
+    case LandmarkId::WrigglyBuilding: return 1922;    // Wrigley Building (the city's tallest from 1922)
+    case LandmarkId::TribulationTower: return 1925;   // Tribune Tower
+    case LandmarkId::WashingtomeLibrary: return 1991; // Harold Washington Library
+    case LandmarkId::TheLegume: return 2006;          // Cloud Gate
+    case LandmarkId::CourtlandFountain: return 1927;  // Buckingham Fountain
+    case LandmarkId::NavelPier: return 1916;          // Municipal (Navy) Pier; its wheel is really 1995
+    case LandmarkId::FieldMuseum: return 1921;
+    case LandmarkId::SheddingAquarium: return 1930;
+    case LandmarkId::AddledPlanetarium: return 1930;
+    case LandmarkId::WrigglyField: return 1914;       // Weeghman Park, now Wrigley Field
+    case LandmarkId::ShoulderField: return 1924;      // Soldier Field
+    // Drawn like Byron or Braidwood, dated as Illinois's first, Dresden 1 (en.wikipedia.org/wiki/Dresden_Generating_Station).
+    case LandmarkId::KaskawPoint: return 1960;
+    case LandmarkId::MarinaPity: return 1964;         // Marina City
+    default: return 0;
+    }
+}
+
 const std::vector<LandmarkSite>& landmarks()
 {
     // Centres from the map draft where it places them; sizes are true to the
