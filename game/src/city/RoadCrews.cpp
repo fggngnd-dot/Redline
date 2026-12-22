@@ -1,6 +1,6 @@
-// The Dept. of Transportation's pothole crews and Animal Scare & Control
+// The Dept. of Transportation's pothole crews and Animal Care & Control
 // (city/CityServices.h). Split from CityServices.cpp to keep that file to the
-// Streets & Sanitization side of things.
+// Streets & Sanitation side of things.
 //
 // Pothole crew, as Chicago's CDOT runs them: a hot-patch truck parks just
 // short of the hole, amber beacons and the arrow board on; one worker sets a
@@ -223,7 +223,7 @@ bool CityServices::startPotholeCrew(const World& w, TrafficSystem& traffic, Pede
     const uint64_t key = potholeKey(hole.id, t.cycle);
     m_potholesFixed.erase(key); // (sent by hand to one already filled: it's broken open again)
     const FaceGeometry g = faceGeometry(w, hole.face);
-    const float truckHalf = 4.35f; // (the WorkStir Patcher is 8.7 m)
+    const float truckHalf = 4.35f; // (the WP Patcher is 8.7 m)
     // The truck stops a couple of metres short of the hole, in the lane.
     const float stopAlong = std::max(truckHalf + 1.0f, hole.along - 2.5f - truckHalf);
     const glm::vec2 target = g.lane(stopAlong);
@@ -770,7 +770,7 @@ void CityServices::stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, P
             CityEvent e;
             e.kind = CityEvent::Kind::Message;
             e.position = a->position;
-            e.text = "Animal Scare & Control took the dog to the shelter";
+            e.text = "Animal Care & Control took the dog to the shelter";
             m_events.push_back(e);
             j.stage = DogBoard;
             j.time = 0.0f;

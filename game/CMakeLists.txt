@@ -123,6 +123,8 @@ add_library(RedlineGame STATIC
     src/Streets.cpp
     src/Streets.h
     src/StreetProps.cpp
+    src/CityGlow.cpp
+    src/CityGlow.h
     src/StreetProps.h
     src/Surfaces.cpp
     src/Foliage.cpp
@@ -150,11 +152,17 @@ add_library(RedlineGame STATIC
     src/memory/Memory.h
     src/memory/Social.cpp
     src/memory/Social.h
+    src/memory/Ties.cpp
+    src/memory/Ties.h
+    src/memory/Revenge.cpp
+    src/memory/Revenge.h
     src/investigation/Cases.cpp
     src/investigation/Cases.h
     src/investigation/SceneView.cpp
     src/investigation/SceneView.h
     src/life/Census.cpp
+    src/life/Changes.cpp
+    src/life/Changes.h
     src/life/Census.h
     src/life/Life.cpp
     src/life/Life.h
@@ -196,6 +204,7 @@ add_library(RedlineGame STATIC
     src/weather/FireworksView.cpp
     src/weather/FireworksView.h
     src/weather/WeatherSystem.cpp
+    src/weather/CloudSky.cpp
     src/weather/Seasons.cpp
     src/weather/RoadGrip.cpp
     src/weather/IceMesh.cpp
@@ -363,10 +372,13 @@ add_library(RedlineGame STATIC
     src/destruction/GlassSystem.cpp
     src/destruction/PropKnocks.cpp
     src/destruction/Spans.cpp
+    src/destruction/Skyscrapers.cpp
+    src/destruction/SkyscrapersView.cpp
     src/destruction/Craters.cpp
     src/destruction/Facades.cpp
     src/destruction/TowerFire.cpp
     src/destruction/Spans.h
+    src/destruction/Skyscrapers.h
     src/destruction/Craters.h
     src/destruction/GlassView.cpp
     src/destruction/BlastMarks.cpp

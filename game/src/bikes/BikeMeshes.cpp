@@ -1309,7 +1309,7 @@ BikeMeshes bikeMeshes(int model)
 
 BikeDockMeshes bikeDockMeshes()
 {
-    // Sized round the Divvy-Up: its front tyre ends at wheelbase/2 + radius ahead of the middle.
+    // Sized round the Lake Cycle: its front tyre ends at wheelbase/2 + radius ahead of the middle.
     const BikeDesign& d = bikeCatalogue()[size_t(BikeModel::DivvyUp)];
     const float tyreFront = 0.5f * d.wheelbase + d.frontRadius;
     const glm::vec3 dockGrey{0.32f, 0.33f, 0.35f};

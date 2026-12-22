@@ -397,7 +397,7 @@ def koi(c):
 
 
 def bear(c):
-    """A bear cub's head, a nod to the city's ball club (our own, the Grubs)."""
+    """A bear cub's head, a nod to the city's ball club (our own, the Ivies)."""
     c.ellipse(0.27, 0.2, 0.1, 0.1, colour=BROWN, outline=INK, width=0.012)  # ears
     c.ellipse(0.73, 0.2, 0.1, 0.1, colour=BROWN, outline=INK, width=0.012)
     c.ellipse(0.27, 0.21, 0.05, 0.05, colour=DEEP_RED, ink=220)
@@ -415,7 +415,7 @@ def bear(c):
     # A ball club's banner underneath.
     rib = [(0.12, 0.8), (0.88, 0.8), (0.84, 0.86), (0.88, 0.92), (0.12, 0.92), (0.16, 0.86)]
     c.poly(rib, colour=BLUE, outline=INK, width=0.012)
-    c.text(0.5, 0.86, "GRUBS", 0.055)
+    c.text(0.5, 0.86, "IVIES", 0.055)
 
 
 def star(c):

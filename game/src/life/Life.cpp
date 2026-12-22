@@ -28,6 +28,8 @@ uint64_t blockKey(int bx, int bz) { return (uint64_t(uint32_t(bx)) << 32) | uint
 
 LifeSystem::LifeSystem(const World& world) : m_world(world), m_census(std::make_unique<Census>(world))
 {
+    m_census->setChanges(&m_changes);
+    m_changes.m_census = m_census.get();
     for (const LandmarkPlacement& lm : world.landmarks()) {
         const int cx = world.blockX(lm.centre.x), cz = world.blockZ(lm.centre.y);
         if (lm.id == LandmarkId::WrigglyField) {
@@ -74,6 +76,7 @@ LifeSystem::~LifeSystem() = default;
 void LifeSystem::setTime(double clockHours, float dayOfYear, float rainRate)
 {
     m_clock = clockHours;
+    m_changes.setClock(clockHours);
     m_dayOfYear = dayOfYear;
     m_rain = rainRate;
 }
@@ -88,7 +91,7 @@ GameDay LifeSystem::gameOn(int d) const
     float doy = m_dayOfYear + float(d - day());
     doy = std::fmod(doy + 3650.0f, 365.0f);
     const int weekday = d % 7;
-    // Ballgames at Wriggly Field: three-game series, about half of them at home.
+    // Ballgames at Lakeview Field: three-game series, about half of them at home.
     if (m_wrigglyBx >= 0 && doy >= 88.0f && doy <= 270.0f) {
         const int series = int((doy - 88.0f) / 3.0f);
         const bool home = (hashOf(0xBA5EBA11ULL, series) & 1u) == 0u;
@@ -103,7 +106,7 @@ GameDay LifeSystem::gameOn(int d) const
             return g;
         }
     }
-    // Football at Shoulder Field: every other Sunday, September to December, noon.
+    // Football at Lakefront Stadium: every other Sunday, September to December, noon.
     if (m_shoulderBx >= 0 && doy >= 250.0f && doy <= 362.0f && weekday == 6 &&
         (hashOf(0xF007ULL, int(doy / 7.0f)) & 1u) == 0u) {
         g.on = true;
@@ -139,6 +142,15 @@ DayContext LifeSystem::context(int d) const
 
 Whereabouts LifeSystem::whereNow(const Resident& r) const
 {
+    if (r.gone) {
+        // Dead, or gone from the city: never out on the street.
+        Whereabouts w;
+        w.bx = r.homeBx;
+        w.bz = r.homeBz;
+        w.at = r.home;
+        w.doing = Doing::Home;
+        return w;
+    }
     const int d = day();
     return whereAt(*m_census, r, context(d), context(d - 1), hour());
 }
@@ -348,7 +360,8 @@ float LifeSystem::blockOutdoors(int cx, int cz)
             workers += pk.workers;
             blocks[size_t(nb++)] = pk;
         }
-    Random rng(hashOf(0x0D7D0045ULL, cx, cz, slot));
+    // (The same people sampled wet or dry, so rain only ever sends some of them indoors.)
+    Random rng(hashOf(0x0D7D0045ULL, cx, cz, slot & ~1));
     auto outsideHere = [&](ResidentId id) {
         const Resident r = m_census->resident(id);
         if (r.id == kNobody || r.job == Occupation::Child)
@@ -418,7 +431,7 @@ ResidentId LifeSystem::companionFor(const Resident& r, uint64_t seed) const
             continue;
         const ResidentId id = m_census->residentOn(r.homeBx, r.homeBz, unit);
         const Resident o = m_census->resident(id);
-        if (o.id != kNobody && o.age >= 16 && rng.chance(0.7f))
+        if (o.id != kNobody && !o.gone && o.age >= 16 && rng.chance(0.7f))
             return id;
     }
     // A workmate.
@@ -426,7 +439,7 @@ ResidentId LifeSystem::companionFor(const Resident& r, uint64_t seed) const
         const auto w = m_census->workersOn(r.workBx, r.workBz);
         if (w.second > 1) {
             const ResidentId id = w.first[rng.range(0, w.second - 1)];
-            if (id != r.id)
+            if (id != r.id && !m_changes.gone(id, m_clock))
                 return id;
         }
     }

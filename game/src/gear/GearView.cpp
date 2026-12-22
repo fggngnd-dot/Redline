@@ -506,7 +506,7 @@ void GearView::drawDetector(const GearSystem& gear, glm::ivec2 size)
     case Ground::RiverBed: ground = "RIVER BED"; break;
     default: break;
     }
-    m_hud.text(std::string("GARROT DEEPDIVER   ") + ground, at + glm::vec2(18.0f * s, box.y - 12.0f * s), 14.0f * s, Rgba::white(0.55f));
+    m_hud.text(std::string("FATHOM DEEPDIVER   ") + ground, at + glm::vec2(18.0f * s, box.y - 12.0f * s), 14.0f * s, Rgba::white(0.55f));
     // Digging: a bar under the screen.
     if (gear.digging() >= 0.0f) {
         const glm::vec2 bar = at + glm::vec2(0.0f, box.y + 12.0f * s);

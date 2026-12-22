@@ -119,7 +119,7 @@ int main()
     // --- Pedalling speeds ---
     {
         const float divvy = steadySpeed(int(BikeModel::DivvyUp), 1.0f, false);
-        check(divvy > 18.0f && divvy < 27.0f, "Divvy-Up pedalled steadily on the flat settles at 18-27 km/h", double(divvy));
+        check(divvy > 18.0f && divvy < 27.0f, "Lake Cycle pedalled steadily on the flat settles at 18-27 km/h", double(divvy));
         const float road = steadySpeed(int(BikeModel::VelocitronAero), 1.0f, false);
         check(road > 29.0f && road < 38.0f, "Velocitron Aero road bike at 200 W: 29-38 km/h", double(road));
         const float roadSprint = steadySpeed(int(BikeModel::VelocitronAero), 1.0f, true, 22.0f);
@@ -197,7 +197,7 @@ int main()
             rearUp |= !b->wheels[1].onGround;
         }
         const float decel = v0 / std::max(t, 0.01f) / 9.81f;
-        check(decel > 0.3f && decel < 0.75f, "Divvy-Up full brakes from cruising: 0.3-0.75 g", double(decel));
+        check(decel > 0.3f && decel < 0.75f, "Lake Cycle full brakes from cruising: 0.3-0.75 g", double(decel));
         check(b->ridden && !rearUp, "and stays on both wheels with the rider aboard", double(rearUp));
     }
     {
@@ -349,20 +349,20 @@ int main()
     // --- Scooters and e-bikes (F2) ---
     {
         const float burd = steadySpeed(int(BikeModel::BurdOne), 1.0f, false, 25.0f);
-        check(burd > 22.0f && burd < 24.4f, "Burd One rental on full throttle: held to Shy Town's 15 mph (24.1 km/h)", double(burd));
+        check(burd > 22.0f && burd < 24.4f, "Skip One rental on full throttle: held to Shy Town's 15 mph (24.1 km/h)", double(burd));
         const float lame = steadySpeed(int(BikeModel::LameGen4), 1.0f, true, 25.0f);
-        check(lame > 22.0f && lame < 24.4f, "Lame Gen 4: the same cap, no sport mode on a rental (km/h)", double(lame));
+        check(lame > 22.0f && lame < 24.4f, "Verde Gen 4: the same cap, no sport mode on a rental (km/h)", double(lame));
         const float maxD = steadySpeed(int(BikeModel::NinenotMax), 1.0f, false, 25.0f);
         const float maxS = steadySpeed(int(BikeModel::NinenotMax), 1.0f, true, 25.0f);
-        check(maxD > 18.0f && maxD < 20.5f, "Ninenot Max in D mode: 20 km/h", double(maxD));
-        check(maxS > 28.0f && maxS < 30.5f, "Ninenot Max in sport: 30 km/h on 350 W rated / 700 W peak", double(maxS));
+        check(maxD > 18.0f && maxD < 20.5f, "Ferro Max in D mode: 20 km/h", double(maxD));
+        check(maxS > 28.0f && maxS < 30.5f, "Ferro Max in sport: 30 km/h on 350 W rated / 700 W peak", double(maxS));
         const float kick = steadySpeed(int(BikeModel::RazzleKick), 1.0f, false, 40.0f);
-        check(kick > 11.0f && kick < 19.0f, "Razzle kick scooter, kicking steadily: a brisk 11-19 km/h", double(kick));
-        const float plod = steadySpeed(int(BikeModel::Plodrunner), 1.0f, false, 40.0f);
-        check(plod > 29.0f && plod < 33.0f, "Plodrunner on the throttle: up to the class 2 cut-off, 20 mph (km/h)", double(plod));
+        check(kick > 11.0f && kick < 19.0f, "Kickline kick scooter, kicking steadily: a brisk 11-19 km/h", double(kick));
+        const float plod = steadySpeed(int(BikeModel::Hauler20), 1.0f, false, 40.0f);
+        check(plod > 29.0f && plod < 33.0f, "Hauler 20 on the throttle: up to the class 2 cut-off, 20 mph (km/h)", double(plod));
         const float trail = steadySpeed(int(BikeModel::SwitchrockTrail), 1.0f, false);
         const float turbo = steadySpeed(int(BikeModel::TurboLethargo), 1.0f, false);
-        check(turbo > trail + 4.0f && turbo < 33.0f, "Turbo Lethargo e-MTB: clearly quicker than the plain trail bike, cut off at 20 mph", double(turbo));
+        check(turbo > trail + 4.0f && turbo < 33.0f, "Trail E e-MTB: clearly quicker than the plain trail bike, cut off at 20 mph", double(turbo));
     }
     {
         // A rental will not start its motor from a standstill: the rider kicks it to walking pace first.
@@ -400,7 +400,7 @@ int main()
     {
         // The dual-motor one in sport mode: savage, but the rider keeps the front down.
         Yard y;
-        Bike* b = y.bikes.spawn(int(BikeModel::Dualthrone), {0.0f, 0.0f, 0.0f}, 0.0f);
+        Bike* b = y.bikes.spawn(int(BikeModel::Twinbolt), {0.0f, 0.0f, 0.0f}, 0.0f);
         y.bikes.take(*b);
         y.run(1.0f);
         b->controls.pedal = 1.0f;
@@ -411,7 +411,7 @@ int main()
             t += kDt;
             maxPitch = std::max(maxPitch, b->pitch);
         }
-        check(t < 5.0f, "Dualthrone 0-40 km/h in sport (s)", double(t));
+        check(t < 5.0f, "Twinbolt 0-40 km/h in sport (s)", double(t));
         check(maxPitch < 0.35f && b->ridden, "and the front stays down, the rider aboard (pitch deg)", double(maxPitch * 180.0f / kPi));
         y.run(25.0f);
         const float top = y.bikes.speed(*b) * 3.6f;
@@ -439,7 +439,7 @@ int main()
         check(b->ridden, "a full stab of the bars at speed: the rider only turns as far as the lean allows, no crash", double(b->ridden));
     }
     {
-        // The battery: ten minutes flat out on the Ninenot uses a sliver of its 551 Wh.
+        // The battery: ten minutes flat out on the Ferro uses a sliver of its 551 Wh.
         Yard y;
         Bike* b = y.bikes.spawn(int(BikeModel::NinenotMax), {0.0f, 0.0f, 0.0f}, 0.0f);
         y.bikes.take(*b);
@@ -452,9 +452,9 @@ int main()
         const float pull = scooterDrive(bikeCatalogue()[size_t(BikeModel::NinenotMax)], 1.0f, 1.0f, false);
         const float atCap = scooterDrive(bikeCatalogue()[size_t(BikeModel::NinenotMax)], 1.0f, 30.0f / 3.6f, true);
         check(pull > 200.0f && atCap < 1.0f, "the motor pulls hard from low speed and nothing at the governor (N)", double(pull));
-        check(displayName(bikeCatalogue()[size_t(BikeModel::BurdOne)]) == "Burd One" &&
-                  displayName(bikeCatalogue()[size_t(BikeModel::DivvyUp)]) == "Divvy-Up",
-              "riders call them by maker and model (\"Burd One\", \"Divvy-Up\")", 1.0);
+        check(displayName(bikeCatalogue()[size_t(BikeModel::BurdOne)]) == "Skip One" &&
+                  displayName(bikeCatalogue()[size_t(BikeModel::DivvyUp)]) == "Lake Cycle",
+              "riders call them by maker and model (\"Skip One\", \"Lake Cycle\")", 1.0);
     }
 
     // --- Sounds: real recordings, following the wheels and the pedals ---
