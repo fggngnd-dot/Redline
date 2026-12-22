@@ -16,6 +16,7 @@
 
 **The game**
 - [[The World|The-World]]
+- [[Sentinel Tower|Sentinel-Tower]]
 - [[Game Systems|Game-Systems]]
 - [[Vehicles]]
 - [[Police, Crime and Combat|Police-Crime-and-Combat]]

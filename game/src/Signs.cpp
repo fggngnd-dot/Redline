@@ -107,6 +107,15 @@ const Brand kBrands[] = {
     {"THE GREAT FIRE", SignKind::Landmark, 0x2B1A12, 0xF0C27A, Face::Serif},
     {"BLUES ON THE SOUTH SIDE", SignKind::Landmark, 0x0F2240, 0xE8E3D3, Face::Script},
     {"THE TALLEST IN THE WORLD", SignKind::Landmark, 0x16181C, 0xFFFFFF, Face::Tall},
+    {"BUILT HIGHER", SignKind::Landmark, 0x0B3B40, 0xF2F2F2, Face::Wide},
+    {"THE LEDGER", SignKind::Landmark, 0x1B1714, 0xF4EFE6, Face::Serif}, // the tower's base: food hall, shops, offices
+    // The Ledger's food hall kiosks (buildings/SentinelBase.cpp).
+    {"SUSHI-SHY", SignKind::Food, 0x111111, 0xF2F2F2, Face::Wide, 0xD7263D},
+    {"THE BEEF STAND", SignKind::Food, 0x7A1E12, 0xF6E7C8, Face::Bold},
+    {"LAKE EFFECT COFFEE", SignKind::Food, 0x1F3A4D, 0xEAF2F5, Face::Serif},
+    {"DEEP DISH DYNASTY", SignKind::Food, 0x2A1A12, 0xF0B43C, Face::Script},
+    {"TACO TERMINAL", SignKind::Food, 0x0F5E4E, 0xF7D046, Face::Bold},
+    {"NOODLE DISTRICT", SignKind::Food, 0x141414, 0xE94F37, Face::Tall},
     // Marina Towers (buildings/MarinaPity.cpp).
     {"MARINA TOWERS", SignKind::Landmark, 0xF3EFE6, 0x2B2B2B, Face::Wide, 0xD9A400},
     {"THE COLLECTION", SignKind::Landmark, 0x111111, 0xE2B13C, Face::Serif},

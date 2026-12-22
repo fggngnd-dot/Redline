@@ -656,7 +656,7 @@ void Simulation::dropPlayerAt(float x, float z, float yaw, float castFrom)
 {
     float ground = m_world->groundHeight({x, z});
     // Out in the lake: onto the nearest dry land instead (on foot; swimming starts from the shore).
-    if (m_water && ground < m_water->heightAt({x, z}) - 1.45f && !m_world->roads().dryBelowSea({x, z})) {
+    if (m_water && ground < m_water->heightAt({x, z}) - 1.45f && !m_world->dugBelowSea({x, z})) {
         const glm::vec3 land = m_world->nearestDryLand({x, z});
         x = land.x;
         z = land.z;
@@ -2144,10 +2144,11 @@ void Simulation::step(const SimInput& rawInput)
     if (!m_playerCar && !m_playerBoat && !m_playerBike)
         stepSwimming(input);
     if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming()) {
-        // Fell through the world before its collision loaded: back to the nearest dry land.
+        // Fell through the world before its collision loaded: back to the nearest dry land. (Where
+        // the ground is dug out, an expressway trench or a basement, only well below its floor.)
         const glm::vec3 f = m_player->feet();
         const float ground = m_world->groundHeight({f.x, f.z});
-        if (f.y < ground - 4.0f) {
+        if (f.y < ground - (m_world->dugBelowSea({f.x, f.z}) ? 14.0f : 4.0f)) {
             const glm::vec3 land = m_world->nearestDryLand({f.x, f.z});
             m_collision->preload(land, 60.0f);
             const RayHit hit = m_physics->castRay(land + glm::vec3(0, 40.0f, 0), land - glm::vec3(0, 10.0f, 0));
@@ -2599,7 +2600,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         float level = kWaterLevel;
         const bool inland = m_world->island().inlandWater(at, &level);
         ps.inWater = !inCar && (ps.feet.y < (inland ? level : kWaterLevel) + 0.15f) &&
-                     (inland || (m_world->groundHeight(at) < kWaterLevel && !m_world->roads().dryBelowSea(at)));
+                     (inland || (m_world->groundHeight(at) < kWaterLevel && !m_world->dugBelowSea(at)));
         ps.wind = m_wildlife->wind();
     }
     ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;
@@ -3675,7 +3676,7 @@ void Simulation::stepSwimming(const SimInput& input)
     const float ground = m_world->groundHeight(xz);
     const float surface = m_water->heightAt(xz);
     // Lake or sea here (not a dry expressway trench below lake level).
-    const bool wet = ground < surface - 0.05f && !m_world->roads().dryBelowSea(xz);
+    const bool wet = ground < surface - 0.05f && !m_world->dugBelowSea(xz);
     const float deep = surface - ground;
     using S = Player::State;
     switch (m_player->state()) {

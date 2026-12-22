@@ -307,6 +307,11 @@ public:
     const std::vector<County>& counties() const { return m_counties; }
     const std::vector<Settlement>& settlements() const { return m_settlements; }
     const std::vector<LandmarkPlacement>& landmarks() const { return m_landmarks; }
+    // Ground dug out below the lake's level: the expressway trenches (roads), and landmarks with
+    // basements (Sentinel Tower's food hall and Skydeck museum, 10 m down). No water there: the
+    // water plane has holes and the moving lake isn't drawn near one.
+    bool dugBelowSea(glm::vec2 p) const;
+    bool dugNear(glm::vec2 p, float radius) const;
     int countyAt(glm::vec2 p) const;
     // The settlement you're in, or nullptr out in the country.
     const Settlement* settlementAt(glm::vec2 p) const;

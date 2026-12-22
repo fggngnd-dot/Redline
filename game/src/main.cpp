@@ -7542,7 +7542,7 @@ int run(int argc, char** argv, bool timeTravel)
         instances.push_back({world.water.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 16.0f)});
         // The moving lake round the camera (look step 13), snapped to a 4 m grid so it doesn't swim.
         // (Not near a city trench: it's dug below the lake's level, and the patch has no holes.)
-        if (viewPos.y < sandbox::kWaterLevel + 400.0f && !world.world->roads().trenchNear({viewPos.x, viewPos.z}, 300.0f))
+        if (viewPos.y < sandbox::kWaterLevel + 400.0f && !world.world->dugNear({viewPos.x, viewPos.z}, 300.0f))
             instances.push_back({wavePatch.get(), glm::mat3(1.0f),
                                  glm::vec3(std::round(viewPos.x / 4.0f) * 4.0f, sandbox::kWaterLevel, std::round(viewPos.z / 4.0f) * 4.0f),
                                  glm::vec4(0.0f, 0.0f, 0.0f, 16.0f + 512.0f)});
@@ -9318,7 +9318,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // below): with it on, the flat water hides itself round the camera,
                 // which left the river dry wherever a trench ran close by.
                 wtr.patchOn = viewPos.y < sandbox::kWaterLevel + 400.0f &&
-                              !world.world->roads().trenchNear({viewPos.x, viewPos.z}, 300.0f);
+                              !world.world->dugNear({viewPos.x, viewPos.z}, 300.0f);
                 const sandbox::water::Packed pk = wtr.pack();
                 for (int w = 0; w < 16; ++w)
                     frameEnv.water.waves[w] = pk.waves[size_t(w)];

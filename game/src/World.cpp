@@ -1311,4 +1311,27 @@ void World::setWounds(std::vector<FacadeWound> wounds) const
     m_wounds = std::move(next);
 }
 
+bool World::dugBelowSea(glm::vec2 p) const
+{
+    if (m_roads && m_roads->dryBelowSea(p))
+        return true;
+    for (const LandmarkPlacement& l : m_landmarks)
+        if (l.id == LandmarkId::WheeliesTower && p.x >= l.min.x && p.x <= l.max.x && p.y >= l.min.y && p.y <= l.max.y)
+            return true;
+    return false;
+}
+
+bool World::dugNear(glm::vec2 p, float radius) const
+{
+    if (m_roads && m_roads->trenchNear(p, radius))
+        return true;
+    for (const LandmarkPlacement& l : m_landmarks)
+        if (l.id == LandmarkId::WheeliesTower) {
+            const glm::vec2 q = glm::clamp(p, l.min, l.max);
+            if (glm::length(q - p) < radius)
+                return true;
+        }
+    return false;
+}
+
 } // namespace sandbox

@@ -65,7 +65,7 @@ TowerSystem::TowerSystem(const World& world, redline::physics::PhysicsWorld& phy
             ElevatorStop st;
             st.y = i < b.heights.size() ? L.frame.base + b.heights[i] : L.frame.floorY(b.floors[i]);
             st.label = i < b.labels.size() ? b.labels[i] : std::to_string(b.floors[i]);
-            st.floor = b.floors[i] == 1 ? "L" : std::to_string(b.floors[i]);
+            st.floor = b.floors[i] == 1 ? "L" : b.floors[i] < 0 ? "LL" + std::to_string(-b.floors[i]) : std::to_string(b.floors[i]);
             stops.push_back(st);
         }
         m_banks.emplace_back(b.name, stops, b.cars, b.motion);
@@ -199,7 +199,7 @@ void TowerSystem::update(Player& player, const TowerInput& in, float dt)
     const glm::vec3 feet = player.feet();
     const glm::vec2 d2{feet.x - L.frame.centre.x, feet.z - L.frame.centre.y};
     const bool onFoot = player.state() == Player::State::OnFoot;
-    if (!onFoot || std::abs(d2.x) > L.halfExtent.x + 4.0f || std::abs(d2.y) > L.halfExtent.y + 4.0f || feet.y < L.frame.base - 2.0f) {
+    if (!onFoot || std::abs(d2.x) > L.halfExtent.x + 4.0f || std::abs(d2.y) > L.halfExtent.y + 4.0f || feet.y < L.frame.base - 12.0f) { // (Sentinel's Skydeck express starts 10 m down, LL2)
         m_riding = -1;
         return;
     }
