@@ -133,9 +133,11 @@ GLMesh::~GLMesh()
 void GLMesh::updateVertices(const Vertex* vertices, size_t count)
 {
     m_packed.resize(count);
-    packVertices(vertices, count, m_packed.data());
+    packVerticesParallel(vertices, count, m_packed.data());
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(count * sizeof(GpuVertex)), m_packed.data());
+    // Orphan the old store first: the GPU may still be drawing last frame's vertices from it, and writing into it
+    // in place makes the driver wait for that (or copy it). A fresh store of the same size is handed out at once.
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(count * sizeof(GpuVertex)), m_packed.data(), GL_STREAM_DRAW);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
