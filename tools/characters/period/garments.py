@@ -480,7 +480,7 @@ def overcoat(f):
     """A single-breasted wool overcoat to below the knee, cut full enough for the suit under it."""
     coat = wool(GREY, tile=0.30, contrast=0.5)
     if f.female:  # the 'swing' coat of the 1950s: narrow shoulders, a full hem
-        return jacket(f, 0.315, 0.040, cling=-0.04, button_y=f.neck - 0.16, nbuttons=4, spacing=0.12, cut=0.012, lapel=0.075, gorge=0.05, notch=0.06,
+        return jacket(f, 0.315, 0.050, cling=-0.04, button_y=f.neck - 0.16, nbuttons=4, spacing=0.12, cut=0.012, lapel=0.075, gorge=0.05, notch=0.06,
                       pad=0.004, sleeve_end=0.93, sleeve_ease=0.034, wrist=0.062, cloth=coat, pockets="flap", vent=False, flare=0.055, breast=False,
                       collar_fall=0.06, collar_point=0.085, notched=False, shoulder=0.024, thick=0.004)
     return jacket(f, 0.435, 0.037, cling=0.03, button_y=f.waist + 0.10, nbuttons=4, spacing=0.125, cut=0.02, lapel=0.10, gorge=0.06, notch=0.085,

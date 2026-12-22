@@ -68,7 +68,9 @@ void dressMan(PedLook& l, LookStyle style, DressTier tier, Random& rng)
     default: kind = r < 0.22f ? Suit : r < 0.42f ? Plaid : r < 0.66f ? Sport : r < 0.80f ? Overalls : Work; break;
     }
     // Nobody goes out in shirt sleeves in the cold: it is a coat or a jacket over a long-sleeved shirt.
-    if (cool && (kind == Sport || kind == Plaid || kind == Overalls))
+    // (Jeans stay on under it.)
+    const bool jeans = kind == Plaid;
+    if (cool && (kind == Sport || kind == Overalls || (kind == Plaid && !cold)))
         kind = Work;
     o.wear("socks", pick(kTrousers, rng) * 0.6f);
     o.wear("oxfords", shoes);
@@ -83,7 +85,10 @@ void dressMan(PedLook& l, LookStyle style, DressTier tier, Random& rng)
         break;
     case Work:
         o.wear("shirt", pick(kWork, rng));
-        o.wear("trousers", pick(kTrousers, rng));
+        if (jeans)
+            o.wear("jeans");
+        else
+            o.wear("trousers", pick(kTrousers, rng));
         if (cool && !cold)
             o.wear("jacket", cloth);
         break;
@@ -133,7 +138,12 @@ void dressWoman(PedLook& l, LookStyle style, DressTier tier, Random& rng)
         if (mild || rng.chance(0.15f))
             o.wear("cardigan", pick(kKnits, rng));
     } else if (cool || style == LookStyle::Office || r < 0.2f) {
-        o.wear("flats", shoes);
+        if (girl) { // socks and saddle shoes all year
+            o.wear("bobby_socks");
+            o.wear("saddle_shoes");
+        } else {
+            o.wear("flats", shoes);
+        }
         o.wear("blouse", rng.chance(0.7f) ? kWhite : pick(kDresses, rng));
         o.wear("straight_skirt", pick(kSuits, rng));
         if (cold)
