@@ -249,7 +249,7 @@ redline::MeshData growStrands(const redline::MeshData& hair, const Scalp& scalp,
     };
 
     // Trace each guide along the groom, root to tip.
-    const float step = 0.004f;
+    const float step = std::min(0.004f, o.maxLength / 8.0f);
     std::vector<std::vector<glm::vec3>> guides;
     std::vector<std::vector<glm::vec3>> guideUp; // outward direction at each point
     float lengthSum = 0.0f;
@@ -259,13 +259,15 @@ redline::MeshData growStrands(const redline::MeshData& hair, const Scalp& scalp,
         if (scalpRoot(seed, root))
             pts.push_back(root + outward(root, scalp) * 0.0005f);
         glm::vec3 p = seed, dir(0.0f);
-        float lastV = -1.0f;
-        for (int k = 0; k < 400; ++k) {
+        float lastV = -1.0f, traced = 0.0f;
+        for (int k = 0; k < 400 && traced < o.maxLength; ++k) {
             glm::vec3 q;
             uint32_t tri;
             float v;
             if (!surf.nearest(p, 0.012f, q, tri, v))
                 break;
+            if (!pts.empty())
+                traced += glm::length(q - pts.back());
             pts.push_back(q);
             if (v > 0.985f || (lastV >= 0.0f && v < lastV - 0.2f))
                 break;
@@ -279,7 +281,7 @@ redline::MeshData growStrands(const redline::MeshData& hair, const Scalp& scalp,
         float len = 0.0f;
         for (size_t i = 1; i < pts.size(); ++i)
             len += glm::length(pts[i] - pts[i - 1]);
-        if (len < 0.01f)
+        if (len < std::min(0.01f, o.maxLength * 0.3f))
             continue;
         lengthSum += len;
         std::vector<glm::vec3> g = resample(pts, std::max(o.points, 3));

@@ -35,6 +35,7 @@ struct StrandOptions {
     float clump = 0.6f;       // how much a bundle pulls together at the tips
     float depth = 0.007f;     // m: how far into the hair the strands spread
     float frizz = 0.0006f;    // m: stray waviness at the tips
+    float maxLength = 1.0f;   // m: no guide traces further (lashes, brows)
     glm::vec3 colour{0.1f};   // sRGB
     uint32_t seed = 1;
 };

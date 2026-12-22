@@ -1005,14 +1005,44 @@ float sunShadow()
 const vec2 kShadowDisc[12] = vec2[12](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457), vec2(-0.203, 0.621),
                                      vec2(0.962, -0.195), vec2(0.473, -0.480), vec2(0.519, 0.767), vec2(0.185, -0.893),
                                      vec2(0.507, 0.064), vec2(0.896, 0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598));
+// The sun's shadow at one point (no filter, no offset): is the far side of a
+// thin part lit? (light through an ear, not through a lower lid under the brow).
+uniform mat4 uLightViewProj;
+float sunShadowAt(vec3 worldP)
+{
+    if (uShadowsEnabled == 0) return 1.0;
+    vec4 l = uLightViewProj * vec4(worldP, 1.0);
+    vec3 p = l.xyz / l.w * 0.5 + 0.5;
+    if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
+    float sum = 0.0;
+    for (int k = 0; k < 4; ++k)
+        sum += texture(uShadowMap, vec3(p.xy + kShadowDisc[k * 3] * uShadowTexel, p.z - 0.0004));
+    return sum * 0.25;
+}
+
+// How the shadow map's depth runs across this pixel's surface (receiver plane
+// depth bias, Isidoro 2006): set once at the top of the lit shader. A wide
+// filter's outer taps compare against the surface's own depth over there,
+// not the centre's; without it, gently curved skin turned to the sun shadows
+// itself in rings, one per shadow texel of depth (contour lines on cheeks).
+vec3 gShadowDx = vec3(0.0), gShadowDy = vec3(0.0);
+float receiverPlane(vec2 off)
+{
+    float det = gShadowDx.x * gShadowDy.y - gShadowDx.y * gShadowDy.x;
+    if (abs(det) < 1e-14) return 0.0;
+    vec2 dz = vec2(gShadowDy.y * gShadowDx.z - gShadowDx.y * gShadowDy.z, gShadowDx.x * gShadowDy.z - gShadowDy.x * gShadowDx.z) / det;
+    return clamp(dot(dz, off), -0.002, 0.002);
+}
 float sunShadowSoft(float spread)
 {
     if (uShadowsEnabled == 0) return 1.0;
     vec3 p = vLightSpacePos.xyz / vLightSpacePos.w * 0.5 + 0.5;
     if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
     float sum = 0.0;
-    for (int k = 0; k < 12; ++k)
-        sum += texture(uShadowMap, vec3(p.xy + kShadowDisc[k] * spread * uShadowTexel, p.z - 0.0004));
+    for (int k = 0; k < 12; ++k) {
+        vec2 off = kShadowDisc[k] * spread * uShadowTexel;
+        sum += texture(uShadowMap, vec3(p.xy + off, p.z + receiverPlane(off) - 0.0004));
+    }
     return sum / 12.0;
 }
 
@@ -1175,16 +1205,18 @@ vec3 hairLobes(vec3 T, vec3 V, vec3 L, vec3 absorb, float rough, out vec3 scatte
     float th = sinI + sinO;
     vec3 S = vec3(0.0);
     // R
-    S += vec3(hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * hairFresnel(sqrt(clamp(0.5 + 0.5 * dot(L, V), 0.0, 1.0))));
+    S += vec3(hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * min(hairFresnel(sqrt(clamp(0.5 + 0.5 * dot(L, V), 0.0, 1.0))), 0.2));
     // TT
     float a = 1.0 / (1.19 / cosThetaD + 0.36 * cosThetaD);
     float h = cosHalfPhi * (1.0 + a * (0.6 - 0.8 * cosPhi));
     float f = hairFresnel(cosThetaD * sqrt(clamp(1.0 - h * h, 0.0, 1.0)));
-    vec3 Tp = pow(max(absorb, vec3(1e-4)), vec3(0.5 * sqrt(clamp(1.0 - h * h * a * a, 0.0, 1.0)) / cosThetaD));
+    // Through the fibre and out: the hair's colour once per pass (dark hair passes next to nothing;
+    // Karis's half-strength absorption made dark lashes glow gold against the sun).
+    vec3 Tp = pow(max(absorb, vec3(1e-4)), vec3(sqrt(clamp(1.0 - h * h * a * a, 0.0, 1.0)) / cosThetaD));
     S += hairGauss(0.5 * b, th - shift) * exp(-3.65 * cosPhi - 3.98) * (1.0 - f) * (1.0 - f) * Tp;
     // TRT
     f = hairFresnel(cosThetaD * 0.5);
-    Tp = pow(max(absorb, vec3(1e-4)), vec3(0.8 / cosThetaD));
+    Tp = pow(max(absorb, vec3(1e-4)), vec3(1.6 / cosThetaD));
     S += hairGauss(2.0 * b, th - 4.0 * shift) * exp(17.0 * cosPhi - 16.78) * (1.0 - f) * (1.0 - f) * f * Tp;
     // Multiple scattering: soft, wrapped, coloured (in proportion to the hair's
     // colour: Karis's sqrt(colour) lifted dark hair to mid brown in sun).
@@ -1576,6 +1608,8 @@ void main()
     // log(distance) instead (good to a centimetre at 10 km). Written first:
     // every path through the shader must set it.
     gl_FragDepth = log2(max(1.0 + vClipW, 1e-6)) * (1.0 / log2(1.0 + 20000.0));
+    gShadowDx = dFdx(vLightSpacePos.xyz / vLightSpacePos.w * 0.5);
+    gShadowDy = dFdy(vLightSpacePos.xyz / vLightSpacePos.w * 0.5);
 
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCameraPos - vWorldPos);
@@ -1598,6 +1632,11 @@ void main()
         vec3 front = cross(B, strandT);
         float s = clamp(vUV.x, -1.0, 1.0);
         N = normalize(front * sqrt(1.0 - s * s) + B * s);
+        // No hair runs dead straight: each strand tilts its own way and waves a
+        // little along its length, which spreads the glint into a broken band
+        // of sparkle instead of one stripe (or none, on straight hanging hair).
+        float own = fract(sin(dot(vRawColor, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+        strandT = normalize(strandT + front * ((own - 0.5) * 0.35 + 0.12 * sin(vUV.y * 23.0 + own * 40.0)));
     }
     vec3 L = normalize(uSunDir);
     vec3 P = vWorldPos;
@@ -2839,7 +2878,7 @@ void main()
         }
         if (strandRibbon) {
             vec3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.36, 0.26, wet), scatter) * (1.0 + 0.8 * wet);
+            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet);
             diffuse = scatter;
         }
         if (fur) {
@@ -2866,10 +2905,14 @@ void main()
             // Back-lit: the sun through ears, nostrils, lips and fingers (the
             // baked thinness picks the distance through; thick parts pass nothing).
             // The sun shadow's bias is far wider than an ear, so it only says
-            // whether a building or a tree is between the head and the sun.
+            // whether a building or a tree is between the head and the sun;
+            // the far side must be in the sun too (1.2 cm in: behind an ear
+            // that's open air, behind a lower lid or a lip it's under the brow
+            // or the nose, which glowed orange at noon).
             float through = clamp(0.3 - NdotLraw, 0.0, 1.0);
             vec3 tr = skinTransmittance(mix(2.6, 0.25, skinThin)) * skinThin;
-            direct += diffuseColor * tr * through * radiance / PI * shadow * clamp(1.4 * ao, 0.0, 1.0);
+            float farSide = sunShadowAt(P - Ngeo * 0.012);
+            direct += diffuseColor * tr * through * radiance / PI * shadow * farSide * clamp(1.4 * ao, 0.0, 1.0);
         }
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         // Skin's creases stay a little warm (light bounces around inside them: red survives; stronger went orange under a jaw).
@@ -2884,6 +2927,7 @@ void main()
     if (!indoors) {
         vec2 brdf = envBRDF(NdotV, roughness);
         vec3 envSpec = f0 * brdf.x + brdf.y;
+        if (strandRibbon) envSpec = vec3(0.03); // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
         vec3 R = reflect(-V, N);
         vec3 refl;
 #ifndef PROBE

@@ -1117,6 +1117,34 @@ void sampleSet(int layer, float2 uvMetres, out float3 albedo, out float2 nxy, ou
 static const float2 kShadowDisc[12] = {float2(-0.326, -0.406), float2(-0.840, -0.074), float2(-0.696, 0.457), float2(-0.203, 0.621),
                                        float2(0.962, -0.195), float2(0.473, -0.480), float2(0.519, 0.767), float2(0.185, -0.893),
                                        float2(0.507, 0.064), float2(0.896, 0.412), float2(-0.322, -0.933), float2(-0.792, -0.598)};
+// The sun's shadow at one point (no filter, no offset): is the far side of a
+// thin part lit? (see the GL shader's sunShadowAt).
+float sunShadowAt(float3 rel, float viewDepth)
+{
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
+    uint c = 0;
+    [unroll] for (uint k = 0; k < 3; ++k)
+        if (viewDepth > gCascadeSplits[k]) c = k + 1;
+    float4 ls = mul(gLightViewProj[c], float4(rel, 1.0));
+    float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float sum = 0.0;
+    [unroll] for (int k = 0; k < 4; ++k)
+        sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + kShadowDisc[k * 3] * gShadowTexel, c), ls.z - 0.0002);
+    return sum * 0.25;
+}
+
+// How the surface's position runs across this pixel (set at the top of LitPS;
+// zero elsewhere): the receiver plane depth bias for the wide people's filter
+// (see the GL shader's receiverPlane: rings of self-shadow on sunlit cheeks).
+static float3 gRelDx = float3(0.0, 0.0, 0.0), gRelDy = float3(0.0, 0.0, 0.0);
+float receiverPlane(float3 dx, float3 dy, float2 off)
+{
+    float det = dx.x * dy.y - dx.y * dy.x;
+    if (abs(det) < 1e-14) return 0.0;
+    float2 dz = float2(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det;
+    return clamp(dot(dz, off), -0.002, 0.002);
+}
 float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
 {
     if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
@@ -1132,8 +1160,14 @@ float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
     float sum = 0.0;
     float s;
     if (spread > 0.0) {
-        [unroll] for (int k = 0; k < 12; ++k)
-            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + kShadowDisc[k] * spread * gShadowTexel, c), ls.z - 0.0002);
+        // The light's projection is orthographic: screen-space steps map straight through it.
+        float3 dx = mul((float3x3)gLightViewProj[c], gRelDx), dy = mul((float3x3)gLightViewProj[c], gRelDy);
+        dx.xy *= float2(0.5, -0.5);
+        dy.xy *= float2(0.5, -0.5);
+        [unroll] for (int k = 0; k < 12; ++k) {
+            float2 off = kShadowDisc[k] * spread * gShadowTexel;
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + off, c), ls.z + receiverPlane(dx, dy, off) - 0.0002);
+        }
         s = sum / 12.0;
     } else {
         [unroll] for (int y = -1; y <= 1; ++y)
@@ -1259,14 +1293,14 @@ float3 hairLobes(float3 T, float3 V, float3 L, float3 absorb, float rough, out f
     float cosThetaD = max(cos(0.5 * abs(asin(sinI) - asin(sinO))), 0.05);
     float shift = 0.035, b = rough * rough;
     float th = sinI + sinO;
-    float3 S = hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * hairFresnel(sqrt(saturate(0.5 + 0.5 * dot(L, V))));
+    float3 S = hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * min(hairFresnel(sqrt(saturate(0.5 + 0.5 * dot(L, V)))), 0.2);
     float a = 1.0 / (1.19 / cosThetaD + 0.36 * cosThetaD);
     float h = cosHalfPhi * (1.0 + a * (0.6 - 0.8 * cosPhi));
     float f = hairFresnel(cosThetaD * sqrt(saturate(1.0 - h * h)));
-    float3 Tp = pow(max(absorb, 1e-4), 0.5 * sqrt(saturate(1.0 - h * h * a * a)) / cosThetaD);
+    float3 Tp = pow(max(absorb, 1e-4), sqrt(saturate(1.0 - h * h * a * a)) / cosThetaD); // dark hair passes next to nothing
     S += hairGauss(0.5 * b, th - shift) * exp(-3.65 * cosPhi - 3.98) * (1.0 - f) * (1.0 - f) * Tp;
     f = hairFresnel(cosThetaD * 0.5);
-    Tp = pow(max(absorb, 1e-4), 0.8 / cosThetaD);
+    Tp = pow(max(absorb, 1e-4), 1.6 / cosThetaD);
     S += hairGauss(2.0 * b, th - 4.0 * shift) * exp(17.0 * cosPhi - 16.78) * (1.0 - f) * (1.0 - f) * f * Tp;
     float3 Nf = normalize(V - T * sinO + float3(0.0, 1e-5, 0.0));
     float wrapL = saturate((dot(Nf, L) + 1.0) * 0.25);
@@ -1685,6 +1719,8 @@ float3 indoorLight(float3 rel)
 LitOut LitPS(LitVSOut i)
 {
     float4 drawParams = i.params; // this instance's MeshInstance::params
+    gRelDx = ddx(i.rel);
+    gRelDy = ddy(i.rel);
     float3 N = normalize(i.nrm);
     float dist = length(i.rel);
     float3 V = -i.rel / max(dist, 1e-4);
@@ -1765,6 +1801,9 @@ LitOut LitPS(LitVSOut i)
         float3 front = cross(B, strandT);
         float s = clamp(i.uv.x, -1.0, 1.0);
         N = normalize(front * sqrt(1.0 - s * s) + B * s);
+        // No hair runs dead straight: each strand tilts its own way and waves a little (see the GL shader).
+        float own = frac(sin(dot(i.rawColor, float3(127.1, 311.7, 74.7))) * 43758.5453);
+        strandT = normalize(strandT + front * ((own - 0.5) * 0.35 + 0.12 * sin(i.uv.y * 23.0 + own * 40.0)));
     }
     // Skin detail (HF1): a pack's skin reads its detail layer (the next layer):
     // wrinkle normals that show only where the face bunches up (Jimenez et al.,
@@ -2926,7 +2965,7 @@ LitOut LitPS(LitVSOut i)
         }
         if (strandRibbon) {
             float3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.36, 0.26, wet), scatter) * (1.0 + 0.8 * wet);
+            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet);
             diffuse = scatter;
         }
         if (fur) {
@@ -2954,9 +2993,11 @@ LitOut LitPS(LitVSOut i)
             // Back-lit: the sun through ears, nostrils, lips and fingers (the
             // baked thinness picks the distance through; thick parts pass nothing).
             // The sun shadow only says whether a building or a tree is in the way.
+            // The far side must be in the sun too (see the GL shader: no glow through a lid under the brow).
             float through = saturate(0.3 - NdotLraw);
             float3 tr = skinTransmittance(lerp(2.6, 0.25, skinThin)) * skinThin;
-            direct += diffuseColor * tr * through * radiance / PI * shadow * saturate(1.4 * ao);
+            float farSide = sunShadowAt(i.rel - normalize(i.nrm) * 0.012, viewDepth);
+            direct += diffuseColor * tr * through * radiance / PI * shadow * farSide * saturate(1.4 * ao);
         }
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
@@ -2974,6 +3015,7 @@ LitOut LitPS(LitVSOut i)
     float2 brdf = envBRDF(NdotV, roughness);
     float3 envSpec3 = f0 * brdf.x + brdf.y;
     if (skinDetail) envSpec3 *= skinCavity * specOcclusion(NdotV, ao, roughness);
+    if (strandRibbon) envSpec3 = 0.03; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
     float envSpec = luminance(envSpec3);
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
     // in front of it looking straight on (water 2%), nearly all of it at a

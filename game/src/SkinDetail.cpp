@@ -705,10 +705,25 @@ void bakeSkinDetail()
         }
         // Thinness: ears ~2-5 mm through, nostril wings ~5, lids; lips ~10 a little; a cheek or chin none.
         const std::vector<float> through = throughDistance(verts, idx, unit, wanted);
+        // The lids are thin, but behind them is the eyeball: no light comes
+        // through them (they glowed orange under the brow at noon).
+        glm::vec3 eyeSum[2] = {glm::vec3(0.0f), glm::vec3(0.0f)};
+        int eyeN[2] = {0, 0};
+        for (const redline::Vertex& v : verts)
+            if (int(v.material + 0.5f) == int(redline::Material::Eye)) {
+                const int e = v.position.x >= 0.0f ? 0 : 1;
+                eyeSum[e] += v.position * unit;
+                ++eyeN[e];
+            }
         for (size_t v = 0; v < verts.size(); ++v) {
             const float d = through[v];
             bv[v].thin = d >= 1.0f ? 0.0f : 1.0f - std::clamp((d - 0.0025f) / 0.011f, 0.0f, 1.0f);
             bv[v].thin = bv[v].thin * bv[v].thin * (3.0f - 2.0f * bv[v].thin);
+            for (int e = 0; e < 2; ++e)
+                if (eyeN[e] > 0) {
+                    const float r = glm::length(bv[v].p - eyeSum[e] / float(eyeN[e]));
+                    bv[v].thin *= std::clamp((r - 0.019f) / 0.008f, 0.0f, 1.0f);
+                }
         }
         // Creases: for each vertex, the unit that bunches it most, and which way.
         std::vector<float> best(verts.size(), 0.0f);
