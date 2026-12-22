@@ -979,12 +979,22 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     // skin it grows from and moving with the face's expressions.
     if (pack && look.groom && !pack->hair.empty()) {
         std::vector<uint32_t> browId(pack->hair.size(), UINT32_MAX);
+        // Each card is moved so its root sits on the skin vertex it rides on, just
+        // off the skin: the cards are built on the base face, and on a pack whose
+        // face differs (the Heroine's) they ended up inside the head, at eye level.
+        glm::vec3 shift(0.0f);
         for (size_t i = 0; i < pack->hair.size(); ++i) {
             const HairCardVertex& h = pack->hair[i];
             if (h.kind != 4 || h.anchor < 0 || size_t(h.anchor) >= pos.size())
                 continue;
+            if (i % 2 == 0 && h.uv.y <= 0.0f && i + 1 < pack->hair.size()) {
+                const glm::vec3 root = (h.position + pack->hair[i + 1].position) * 0.5f;
+                const glm::vec3 n = normals[size_t(h.anchor)];
+                const float nl = glm::length(n);
+                shift = pos[size_t(h.anchor)] + (nl > 0.0f ? n / nl : glm::vec3(0.0f)) * (0.0004f / scale) - root;
+            }
             redline::Vertex v;
-            v.position = h.position;
+            v.position = h.position + shift;
             v.normal = h.normal;
             v.color = glm::min(look.hair * 1.3f, glm::vec3(1.0f));
             v.material = float(redline::Material::Strands);
@@ -1108,14 +1118,14 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     if (!browTris.empty()) {
         // Brows: short hairs lying along the brow, a few hundred a side.
         StrandOptions bo;
-        bo.strands = 900;
-        bo.perGuide = 3;
+        bo.strands = 1400;
+        bo.perGuide = 10;
         bo.points = 5;
         bo.clump = 0.2f;
-        bo.depth = 0.0008f;
+        bo.depth = 0.0006f;
         bo.frizz = 0.0004f;
         bo.maxLength = 0.014f;
-        bo.width = 0.6f;
+        bo.width = 0.8f;
         bo.colour = glm::min(look.hair * 1.3f, glm::vec3(1.0f));
         bo.seed = 57;
         growFaceHairs(browTris, [&](uint32_t id) { return out.bindPose.vertices[id].uv; }, bo, "brows");
@@ -1280,10 +1290,12 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 for (redline::Vertex& v : hairFull.vertices) {
                     const glm::vec3 in = v.position - hc;
                     const float len = glm::length(in);
-                    // In 3 mm, and its ends tucked up inside the strands (no cut edge).
+                    // In 8 mm (under every strand; where it sat closer to the scalp than that it
+                    // goes under the skin, so a parting shows scalp, not the cap's straight edges),
+                    // and its ends tucked up inside the strands (no cut edge).
                     const float t = std::clamp(v.uv.y, 0.0f, 1.0f);
                     if (len > 1e-4f)
-                        v.position -= in / len * (0.003f + 0.012f * t * t);
+                        v.position -= in / len * (0.008f + 0.012f * t * t);
                     v.color *= 0.6f;
                 }
         }

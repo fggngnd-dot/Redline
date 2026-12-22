@@ -3050,6 +3050,14 @@ LitOut LitPS(LitVSOut i)
         float3 ao3 = skinLit ? pow(float3(ao, ao, ao) + 1e-4, float3(0.75, 0.92, 1.0)) : float3(ao, ao, ao);
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
+        if (strandRibbon) {
+            // The sky's sheen on hair runs along each strand (see the GL shader).
+            float3 sc;
+            float3 T = normalize(strandT);
+            ambient += (hairLobes(T, V, float3(0.0, 1.0, 0.0), albedo, 0.5, sc) * gSkyZenith +
+                        hairLobes(T, V, normalize(float3(V.x, 0.3, V.z)), albedo, 0.5, sc) * gSkyHorizon * 0.5) *
+                       gAmbientIntensity * ao * 1.6;
+        }
         color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
     }

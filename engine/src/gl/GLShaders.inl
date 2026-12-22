@@ -2958,6 +2958,15 @@ void main()
         vec3 ao3 = skinLit ? pow(vec3(ao), vec3(0.75, 0.92, 1.0)) : vec3(ao);
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao3;
+        if (strandRibbon) {
+            // The sky's sheen on hair runs along each strand (its R lobe lit from above, and
+            // a little from the horizon), so even dark hair in shade shows its strands.
+            vec3 sc;
+            vec3 T = normalize(strandT);
+            ambient += (hairLobes(T, V, vec3(0.0, 1.0, 0.0), albedo, 0.5, sc) * uSkyZenith +
+                        hairLobes(T, V, normalize(vec3(V.x, 0.3, V.z)), albedo, 0.5, sc) * uSkyHorizon * 0.5) *
+                       uAmbientIntensity * ao * 1.6;
+        }
         color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
     }
