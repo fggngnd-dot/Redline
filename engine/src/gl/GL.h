@@ -90,6 +90,7 @@ constexpr GLenum GL_TEXTURE_BASE_LEVEL = 0x813C;
 constexpr GLenum GL_TEXTURE_3D = 0x806F;
 constexpr GLenum GL_UNPACK_ALIGNMENT = 0x0CF5;
 constexpr GLenum GL_TEXTURE_WRAP_R = 0x8072;
+constexpr GLenum GL_VIEWPORT = 0x0BA2;
 constexpr GLenum GL_TEXTURE_MAX_LEVEL = 0x813D;
 constexpr GLenum GL_DYNAMIC_DRAW = 0x88E8;
 constexpr GLenum GL_STREAM_DRAW = 0x88E0;
