@@ -9,6 +9,7 @@
 #include "Cast.h"
 #include "Network.h"
 
+#include <functional>
 #include <deque>
 #include <map>
 
@@ -53,6 +54,9 @@ public:
               std::vector<redline::LocalLight>& lights, std::vector<glm::vec4>& bones) const;
     // Anyone in the road, for the traffic to brake for.
     const std::vector<glm::vec2>& inTheRoad() const { return m_inRoad; }
+
+    // What the wind does to one of them, each moment, if anything is set (Gale::carry).
+    std::function<void(Actor&, float dt)> wind;
 
     // Since the last update.
     std::vector<StreetCue> cues;

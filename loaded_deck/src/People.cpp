@@ -1,5 +1,7 @@
 #include "People.h"
 
+#include "tokyo/Brolly.h"
+
 #include "Geo.h"
 #include "Look.h"
 
@@ -212,14 +214,23 @@ redline::MeshData umbrella(glm::vec3 cloth, bool paper)
 
 void People::upload()
 {
-    m_umbrella[0] = std::make_unique<redline::Mesh>(umbrella({0.36f, 0.07f, 0.05f}, true));
-    m_umbrella[1] = std::make_unique<redline::Mesh>(umbrella({0.10f, 0.12f, 0.26f}, true));
-    m_umbrella[2] = std::make_unique<redline::Mesh>(umbrella({0.035f, 0.035f, 0.04f}, false));
-    m_umbrella[3] = std::make_unique<redline::Mesh>(umbrella({0.42f, 0.10f, 0.16f}, false));
+    m_umbrella[0][0] = std::make_unique<redline::Mesh>(umbrella({0.36f, 0.07f, 0.05f}, true));
+    m_umbrella[0][1] = std::make_unique<redline::Mesh>(umbrella({0.10f, 0.12f, 0.26f}, true));
+    m_umbrella[0][2] = std::make_unique<redline::Mesh>(umbrella({0.035f, 0.035f, 0.04f}, false));
+    m_umbrella[0][3] = std::make_unique<redline::Mesh>(umbrella({0.42f, 0.10f, 0.16f}, false));
+    for (int kind = 0; kind < 4; ++kind)
+        for (int shape = 1; shape < 3; ++shape)
+            m_umbrella[shape][kind] = std::make_unique<redline::Mesh>(tokyo::blownUmbrella(kind, shape));
     for (Body& b : m_bodies) {
         b.fullMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(b.full));
         b.lightMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(b.light));
     }
+}
+
+int Person::umbrellaKind() const
+{
+    const bool lady = dress == Dress::OfficeLady || dress == Dress::LadyCoat;
+    return dress == Dress::OldMan || dress == Dress::Labourer || seed % 5 == 0 ? int(seed % 2) : lady && seed % 3 ? 3 : 2;
 }
 
 void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float seconds, const glm::vec3& down) const
@@ -250,13 +261,15 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
         }
         if (p.umbrella)
             sandbox::holdUmbrella(pose, t);
+        if (p.hunch > 0.0f)
+            sandbox::bundleUp(pose, p.umbrella ? 0.0f : p.hunch, p.seed % 2 ? 0.6f : -0.6f, p.seed % 3 == 0);
     }
     if (p.act)
         p.act(pose, t, p.how);
     if (p.glance != 0.0f || p.nod != 0.0f)
         pose.local[Head] = about(p.glance, Y) * about(p.nod, X) * pose.local[Head];
     // Upright is against whatever's pulling them down, whichever way the deck lies.
-    const glm::vec3 up = -glm::normalize(down);
+    const glm::vec3 up = glm::normalize(glm::vec3(p.lean.x, 0.0f, p.lean.y) - glm::normalize(down));
     const glm::quat upright = glm::normalize(glm::quat(1.0f + up.y, glm::cross(Y, up)));
     std::array<BoneTransform, BoneCount> world;
     b.rig->poseToWorld(pose, p.at, upright * glm::angleAxis(p.yaw, Y), world);
@@ -279,11 +292,9 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
     s.out->push_back(i);
     if (!p.umbrella || p.stance != Stance::Move)
         return;
-    const bool lady = p.dress == Dress::OfficeLady || p.dress == Dress::LadyCoat;
-    const int kind = p.dress == Dress::OldMan || p.dress == Dress::Labourer || p.seed % 5 == 0 ? int(p.seed % 2) : lady && p.seed % 3 ? 3 : 2;
     const glm::vec3 ahead{std::sin(p.yaw), 0, std::cos(p.yaw)};
-    const glm::vec3 top = glm::normalize(up + ahead * (0.10f + 0.06f * p.speed)), across = glm::normalize(glm::cross(top, ahead));
-    s.put(m_umbrella[kind].get(), world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0), glm::mat3(across, top, glm::cross(across, top)));
+    const glm::vec3 top = p.shaft != glm::vec3(0.0f) ? p.shaft : glm::normalize(up + ahead * (0.10f + 0.06f * p.speed)), across = glm::normalize(glm::cross(top, ahead));
+    s.put(m_umbrella[std::min<int>(p.brolly, 2)][p.umbrellaKind()].get(), world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0), glm::mat3(across, top, glm::cross(across, top)));
 }
 
 } // namespace deck

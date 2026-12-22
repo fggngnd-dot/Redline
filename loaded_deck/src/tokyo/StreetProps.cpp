@@ -744,6 +744,32 @@ redline::MeshData map()
         }
     return std::move(g.data());
 }
+redline::MeshData news(int how)
+{
+    Geo g;
+    Rng r(uint64_t(how) + 3u);
+    const glm::vec2 half = how ? glm::vec2(0.14f, 0.20f) : glm::vec2(0.27f, 0.20f);
+    constexpr int N = 9;
+    float bump[N + 1][N + 1];
+    for (auto& row : bump)
+        for (float& b : row)
+            b = r.range(-1.0f, 1.0f);
+    auto at = [&](int i, int j) {
+        const float u = float(i) / N * 2.0f - 1.0f, v = float(j) / N * 2.0f - 1.0f;
+        const float curl = how ? 0.05f * std::sin(u * 5.0f + v * 3.0f) + 0.035f * bump[j][i] : 0.07f * u * u * (v > 0 ? 1.4f : 0.7f) - 0.05f * std::abs(u) + 0.014f * bump[j][i];
+        return glm::vec3(u * half.x * (how ? 1.0f - 0.2f * std::abs(v) : 1.0f), v * half.y, curl);
+    };
+    const Skin print = cloth(g_sheet);
+    auto uv = [&](int i, int j) { return glm::vec2(glm::mix(kNews.x, kNews.z, float(i) / N), glm::mix(kNews.w, kNews.y, float(j) / N)); };
+    for (int j = 0; j < N; ++j)
+        for (int i = 0; i < N; ++i) {
+            const glm::vec3 a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1), back{0, 0, -0.0012f};
+            const glm::vec2 p = uv(i, j), q = uv(i + 1, j + 1);
+            g.picture(a, b, c, d, print, {p.x, p.y, q.x, q.y});
+            g.picture(b + back, a + back, d + back, c + back, print, {q.x, p.y, p.x, q.y});
+        }
+    return std::move(g.data());
+}
 redline::MeshData umbrella(int kind)
 {
     static const glm::vec3 dyes[] = {{0.36f, 0.07f, 0.05f}, {0.10f, 0.12f, 0.26f}, {0.035f, 0.035f, 0.04f}, {0.42f, 0.10f, 0.16f}};

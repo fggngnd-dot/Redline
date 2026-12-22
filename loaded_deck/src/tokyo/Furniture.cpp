@@ -266,6 +266,14 @@ void furnish(City& city, const Network& net)
     shopfronts(p);
 }
 
+const char* StreetThings::light(const City::Set& s)
+{
+    switch (s.kind) {
+    case BeerCrate: case BinPoly: case Litter: case WorksBoard: case Bicycle: case BicycleGreen: case BicycleDelivery: return kKinds[s.kind].name;
+    default: return nullptr;
+    }
+}
+
 void StreetThings::draw(const glm::vec3& eye, float seconds, float nightLights, std::vector<redline::MeshInstance>& instances, std::vector<redline::LocalLight>& lights) const
 {
     const Stage world{glm::mat3(1.0f), glm::vec3(0.0f), &instances, &lights, nullptr};
@@ -279,9 +287,10 @@ void StreetThings::draw(const glm::vec3& eye, float seconds, float nightLights, 
             for (const City::Set& s : c->sets) {
                 const Kind& k = kKinds[s.kind];
                 const float d = glm::distance(s.at, eye);
-                if (d > k.seen)
+                if (d > k.seen || (!loose.empty() && loose.count(&s)))
                     continue;
-                const glm::mat3 r = yawed(s.yaw);
+                const bool hangs = s.kind == LanternRed || s.kind == LanternWhite || s.kind == LanternString;
+                const glm::mat3 r = hangs && swing && d < 60.0f ? swing(s) * yawed(s.yaw) : yawed(s.yaw);
                 const std::string name = k.name;
                 const std::vector<Kit::Piece>& whole = m_kit.whole(name);
                 for (size_t i = 0; i < whole.size(); ++i) { // the body first, then what's lit and glazed

@@ -272,6 +272,10 @@ SOUNDS = {
     "metal/bang": [("cut", "usc/METLMvmt_Moving_large_metal_objects_around_in_building_", a, b) for a, b in
                    ((0.18, 0.70), (0.84, 2.3), (2.45, 4.65), (5.1, 6.5), (6.5, 8.4), (9.2, 10.95))],
     "metal/flapping": [("loop", "usc/METLMvmt_Fender_flapping_on_damaged_car_bouncing", 1.0, 23.5, 0.5)],
+    # The typhoon: neon tube is thin blown glass with the air out of it, like a bulb, so its breaking is bulbs breaking.
+    "glass/tube_break": [("hits", "usc/G26_03_Bulbs_Break", 2.9, 15.9, 8, 0.50), ("cut", "usc/G26_11_Glass_Globe_Break", 1.05, 2.60)],
+    "cloth/flapping": [("loop", "usc/R27_32_Heavy_Cloth_Fluttering", 1.0, 28.6, 0.6)],
+    "cloth/crack": [("cut", "usc/R24_18_Tent_or_Tarp_Whoosh", a, b) for a, b in ((3.18, 3.50), (4.54, 5.18), (8.44, 9.26), (11.74, 12.06), (12.82, 13.88), (17.64, 17.92))],
 
     # Music: whole pieces, not loops. The tunes' own rights are listed in TUNES.
     "music/record_japan": [("cut", "mu/modoribashi_1902", 0.0, 999.0), ("cut", "mu/tsubozakadera_1906", 0.0, 999.0)],
@@ -298,7 +302,7 @@ TUNES = {
 }
 # Takes that must sound the moment they are played: any quiet before the first knock is trimmed off.
 PROMPT = ("roulette/ball_deflector", "roulette/ball_pocket", "roulette/ball_drop", "chips/", "slots/bell", "slots/reel_stop", "slots/coin_payout",
-          "coins/drop_coins", "room/glass_toast", "ship/horn", "ship/bell", "ship/valve_wheel", "ship/thunder", "tram/bell", "street/bicycle_bell", "cars/horn", "cars/small_horn", "pachinko/payout", "metal/bang")
+          "coins/drop_coins", "room/glass_toast", "ship/horn", "ship/bell", "ship/valve_wheel", "ship/thunder", "tram/bell", "street/bicycle_bell", "cars/horn", "cars/small_horn", "pachinko/payout", "metal/bang", "glass/tube_break", "cloth/crack")
 LOOPS = {k for k, v in SOUNDS.items() if v[0][0] in ("loop", "quilt", "scatter")}
 
 

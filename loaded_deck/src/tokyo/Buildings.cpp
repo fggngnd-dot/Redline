@@ -1,5 +1,6 @@
 // Tokyo's blocks in 1964, built lot by lot: tiled and mortar-faced concrete up
 // to 31 m, two-storey timber shops with tiled pent roofs, tin warehouses.
+#include "Awnings.h"
 #include "Wall.h"
 
 #include <algorithm>
@@ -72,8 +73,7 @@ void shopfront(Builder& g, const Lot& l, const Frame& f, float top, Rng& rng, bo
         if (timber || rng.below(3) == 0) { // noren: split curtains over the door
             const float w = std::min(std::max(pane, 1.4f), u1 - u0), a = std::min(u0 + pane * float(door), u1 - w);
             const Skin dye = paint(kDyes[rng.below(5)] * 0.8f);
-            for (int k = 0; k < 4; ++k)
-                g.rect(f, a + w * float(k) / 4 + 0.012f, a + w * float(k + 1) / 4 - 0.012f, head - 0.62f, head - 0.04f, 0.03f + 0.012f * float(k % 2), dye);
+            listAwning({Awning::Kind::Curtain, f, a, a + w, head - 0.04f, dye.color}); // the wind moves them: Awnings.h
             g.bar3(f, a - 0.05f, a + w + 0.05f, head - 0.05f, head - 0.02f, 0.02f, 0.05f, paint({0.4f, 0.3f, 0.18f}));
         }
     }
@@ -84,15 +84,7 @@ void shopfront(Builder& g, const Lot& l, const Frame& f, float top, Rng& rng, bo
     if (timber || shut || rng.below(2) || l.district == District::Docks)
         return;
     const glm::vec3 dye = kDyes[rng.below(5)];
-    const int stripes = std::max(2, int(L / 0.35f));
-    for (int k = 0; k < stripes; ++k) {
-        const float a = L * float(k) / float(stripes), b = L * float(k + 1) / float(stripes);
-        const Skin s = paint(k % 2 ? glm::vec3(0.80f, 0.77f, 0.68f) : dye);
-        const glm::vec3 p0 = f.at(a, head, 0.05f), p1 = f.at(b, head, 0.05f), p2 = f.at(b, head - 0.45f, 1.05f), p3 = f.at(a, head - 0.45f, 1.05f);
-        g.face(p3, p2, p1, p0, s);
-        g.face(p0, p1, p2, p3, s);
-        g.rect(f, a, b, head - 0.65f, head - 0.45f, 1.05f, s);
-    }
+    listAwning({Awning::Kind::Shop, f, 0.0f, L, head, dye});
 }
 
 // An office block's stone base.

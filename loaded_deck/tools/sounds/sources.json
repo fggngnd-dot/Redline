@@ -1744,5 +1744,41 @@
   "page": "https://commons.wikimedia.org/wiki/File:Divagaci%C3%B3n_chopiniana_Garc%C3%ADa_C%C3%A9lebre_concertista_de_guitarra_Agust%C3%ADn_Barrios_344z_1912_Atlanta_%28uxY-XDQ4zB4%29.ogg",
   "file": "https://upload.wikimedia.org/wikipedia/commons/7/7b/Divagaci%C3%B3n_chopiniana_Garc%C3%ADa_C%C3%A9lebre_concertista_de_guitarra_Agust%C3%ADn_Barrios_344z_1912_Atlanta_%28uxY-XDQ4zB4%29.ogg",
   "ext": "ogg"
+ },
+ "usc/G26_03_Bulbs_Break": {
+  "title": "G26-03-Bulbs Break",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/GOLD_TAPE_26_Crashes",
+  "file": "https://archive.org/download/GOLD_TAPE_26_Crashes/G26-03-Bulbs%20Break.wav",
+  "ext": "wav"
+ },
+ "usc/G26_11_Glass_Globe_Break": {
+  "title": "G26-11-Glass Globe Break",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/GOLD_TAPE_26_Crashes",
+  "file": "https://archive.org/download/GOLD_TAPE_26_Crashes/G26-11-Glass%20Globe%20Break.wav",
+  "ext": "wav"
+ },
+ "usc/R24_18_Tent_or_Tarp_Whoosh": {
+  "title": "R24-18-Tent or Tarp Whoosh",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/Red_Library_Foley_Props_3",
+  "file": "https://archive.org/download/Red_Library_Foley_Props_3/R24-18-Tent%20or%20Tarp%20Whoosh.wav",
+  "ext": "wav"
+ },
+ "usc/R27_32_Heavy_Cloth_Fluttering": {
+  "title": "R27-32-Heavy Cloth Fluttering or Torch",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/Red_Library_Foley_Props_5",
+  "file": "https://archive.org/download/Red_Library_Foley_Props_5/R27-32-Heavy%20Cloth%20Fluttering%20or%20Torch.wav",
+  "ext": "wav"
  }
 }

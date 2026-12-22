@@ -217,16 +217,20 @@ void SignLights::draw(const glm::vec3& eye, float hour, float seconds, float nig
                 continue;
             for (const Hung& h : it->second) {
                 const Design& d = m_designs[size_t(h.sign * kSignVariants + h.variant)];
-                const glm::vec3 at(h.place[3]);
+                const auto torn = moved.empty() ? moved.end() : moved.find(&h);
+                if (torn != moved.end() && torn->second.lit < 0.0f)
+                    continue;
+                const glm::mat4& place = torn != moved.end() ? torn->second.place : h.place;
+                const glm::vec3 at(place[3]);
                 const float far = glm::distance(at, eye) - d.reach;
                 if (!d.mesh[0] || far > (signCatalogue()[size_t(h.sign)].shape == SignShape::Rooftop ? kRoofs : kGlass))
                     continue;
-                const float on = neon::switchedOn(d.hours, std::fmod(hour, 24.0f));
+                const float on = neon::switchedOn(d.hours, std::fmod(hour, 24.0f)) * (torn != moved.end() ? torn->second.lit : 1.0f);
                 redline::MeshInstance i;
                 i.mesh = d.mesh[far < kNear ? 0 : far < kMid ? 1 : 2].get();
                 i.shadowMesh = d.mesh[3].get();
                 i.shadowMeshEverywhere = true;
-                i.rotation = glm::mat3(h.place);
+                i.rotation = glm::mat3(place);
                 i.position = at;
                 i.params.x = on;
                 instances.push_back(i);
@@ -235,7 +239,7 @@ void SignLights::draw(const glm::vec3& eye, float hour, float seconds, float nig
                 const float fade = glm::smoothstep(kLight, kLight * 0.7f, far) * std::min(1.0f, nightLights * 1.5f);
                 for (const neon::TubeLight& t : d.lights) {
                     redline::LocalLight l;
-                    l.position = glm::vec3(h.place * glm::vec4(t.centre, 1.0f));
+                    l.position = glm::vec3(place * glm::vec4(t.centre, 1.0f));
                     l.lineHalf = i.rotation * t.half;
                     l.radius = std::min(t.radius, 10.0f);
                     l.color = t.color * (0.28f * on * fade * neon::level(t.state, t.seed, t.blink, seconds));

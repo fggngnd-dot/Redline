@@ -119,3 +119,19 @@ endif()
 
 # The rooms ashore: cho-han under the railway, oicho-kabu over the lender's.
 target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Parlour.cpp src/rooms/Parlour.h src/rooms/ParlourKit.cpp src/rooms/ParlourKit.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)
+
+# The typhoon: wind among the buildings, what it moves, and the signs it brings down.
+target_sources(LoadedDeckCore PRIVATE src/tokyo/WindField.cpp src/tokyo/AwningList.cpp src/tokyo/WindField.h src/tokyo/Aero.cpp src/tokyo/Aero.h src/tokyo/Brolly.cpp src/tokyo/Brolly.h)
+add_executable(LoadedDeckWindChecks tests/WindChecks.cpp)
+target_link_libraries(LoadedDeckWindChecks PRIVATE LoadedDeckCore)
+if(MSVC)
+    target_compile_options(LoadedDeckWindChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckWindChecks PRIVATE -Wall -Wextra)
+endif()
+target_sources(LoadedDeck PRIVATE src/tokyo/Gale.cpp src/tokyo/GaleBits.cpp src/tokyo/Gale.h src/tokyo/Tear.cpp src/tokyo/Tear.h src/tokyo/Knock.h src/tokyo/Awnings.cpp src/tokyo/Awnings.h src/tokyo/Cloth.h)
+# The same on the real streets, with real bodies.
+add_executable(LoadedDeckGaleChecks EXCLUDE_FROM_ALL tests/GaleChecks.cpp src/tokyo/Gale.cpp src/tokyo/GaleBits.cpp src/tokyo/Tear.cpp src/tokyo/Crowd.cpp src/tokyo/Garage.cpp src/tokyo/StreetProps.cpp
+    src/People.cpp src/Sound.cpp)
+target_link_libraries(LoadedDeckGaleChecks PRIVATE LoadedDeckCore RedlineGame)
+target_compile_definitions(LoadedDeckGaleChecks PRIVATE _CRT_SECURE_NO_WARNINGS)

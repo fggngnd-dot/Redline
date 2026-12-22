@@ -63,6 +63,8 @@ inline constexpr glm::vec3 kCameraLug{0.068f, 0.030f, 0.012f};
 // A sheet map open like a book, facing -z (its reader), origin: the middle of its bottom edge.
 redline::MeshData map();
 inline constexpr glm::vec2 kMapSize{0.56f, 0.38f};
+// A newspaper the wind has opened: 0 one sheet, curled; 1 folded and crushed. Lies in x and y, two-sided.
+redline::MeshData news(int how);
 // Handle at the origin, shaft up +y. 0 and 1 oiled paper, 2 black cloth, 3 a lady's.
 redline::MeshData umbrella(int kind);
 // A tin dish of rice and fish, for a cat.
