@@ -59,6 +59,8 @@ std::vector<glm::vec3> everydayPaints()
             {0.55f, 0.50f, 0.42f}, {0.20f, 0.30f, 0.48f}};
 }
 
+bool g_timeCar = false; // addTimeCarToCatalogue()
+
 std::vector<CarDesign> makeCatalogue()
 {
     using redline::physics::DriveLayout;
@@ -939,6 +941,44 @@ std::vector<CarDesign> makeCatalogue()
             d.slug = slugs[i];
             list.push_back(d);
         }
+    }
+    if (g_timeCar) {
+        // AEON: a mid-engined electric hypercar of the sort General Motors' UK studio showed in 2025
+        // (4.67 x 2.18 x 1.03 m, 22 and 23 inch wheels), with a time machine and a reactor behind the
+        // seats. The sizes are its model's (assets/cars/aeon/aeon.json); the lines here only shape its
+        // collision hull and crash structure.
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.scissorDoors)
+                d = e; // the supercar's brakes, springs and grip
+        d.make = "Aeon";
+        d.model = "One";
+        d.slug = "aeon";
+        d.length = 4.644f; d.width = 2.156f; d.frontOverhang = 0.837f; d.wheelbase = 2.76f;
+        d.wheelRadius = 0.364f; d.rimRadius = 0.29f; d.tyreWidth = 0.29f; d.frontTrack = 1.85f; d.rearTrack = 1.81f;
+        d.clearance = 0.066f; d.bumperFront = 0.10f; d.bumperRear = 0.20f;
+        d.beltFront = 0.70f; d.beltRear = 0.76f; d.noseHeight = 0.42f; d.cowlHeight = 0.70f;
+        d.deckHeight = 0.88f; d.tailHeight = 0.80f; d.roofHeight = 1.035f;
+        d.windshieldBase = 1.15f; d.roofFront = 2.05f; d.roofBack = 2.75f; d.backlightBase = 3.85f;
+        d.paints = {{0.86f, 0.87f, 0.88f}};
+        d.metallicShare = 0.0f;
+        d.driverHips = {0.365f, 0.262f, 0.07f};
+        d.physics.mass = 1650.0f;             // the reactor weighs what a battery pack would
+        d.physics.engineTorque = 950.0f;      // two motors, one on each axle
+        d.physics.idleRpm = 0.0f;
+        d.physics.redlineRpm = 16500.0f;
+        d.physics.shiftUpRpm = 16000.0f;
+        d.physics.shiftDownRpm = 100.0f;
+        d.physics.shiftTime = 0.02f;
+        d.physics.gearRatios = {2.0f};
+        d.physics.finalDrive = 3.2f;          // one gear: 220 mph at the motors' limit
+        d.physics.centerOfMassHeight = 0.36f;
+        d.physics.centerOfMassForward = -0.12f;
+        d.physics.dragCoefficient = 0.28f;
+        d.physics.frontalArea = 1.85f;
+        d.sound = EngineSound::Electric;
+        d.cylinders = 0;
+        list.push_back(d);
     }
     return list;
 }
@@ -3104,6 +3144,8 @@ void orientAll(MeshData& m) { fixWinding(m, 0); }
 
 } // namespace
 
+void addTimeCarToCatalogue() { g_timeCar = true; }
+
 const std::vector<CarDesign>& carCatalogue()
 {
     static const std::vector<CarDesign> list = makeCatalogue();
@@ -4684,6 +4726,12 @@ CarModelData buildCarModel(const CarDesign& d)
     if (backSeat)
         for (float x : {0.38f, -0.38f})
             out.seats.push_back({x, seatY, seatZ - 0.88f - 0.06f});
+    if (d.driverHips.y > 0.0f) {
+        out.driverSeat = d.driverHips;
+        out.seats = {d.driverHips, d.driverHips * glm::vec3(-1, 1, 1)};
+        out.driverDoor.z = d.driverHips.z + 0.15f;
+        out.exhausts.clear();
+    }
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
     if (d.livery == Livery::None)
         loadCarPack(carSlug(d), out);

@@ -299,6 +299,11 @@ target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
 add_executable(RedlineEncounterChecks EncounterChecks.cpp)
 target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
 
+# The time travel game: dates, fuel, the coils, the city of a year, and a car
+# that comes out on the road at speed in 1955 and back again.
+add_executable(RedlineTimeTravelChecks TimeTravelChecks.cpp)
+target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
+
 # Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
 # white balance, lumens against measured street lighting, dying sodium cycle.
 add_executable(RedlinePhotometryChecks PhotometryChecks.cpp)

@@ -199,7 +199,7 @@ glm::vec3 collectionPlaque(const World& world, const OneOff& car, glm::vec3* fac
 
 bool collectionHideout(const World& world, const OneOff& car, glm::vec3& at, float& yaw)
 {
-    const glm::vec2 p = shytown::toWorld(car.hideout, world.origin());
+    const glm::vec2 p = world.fromDraft(car.hideout);
     const int bx0 = world.blockX(p.x), bz0 = world.blockZ(p.y);
     const float kerbSide = world.roadWidth() * 0.5f - 1.25f;
     for (int r = 0; r <= 4; ++r)
