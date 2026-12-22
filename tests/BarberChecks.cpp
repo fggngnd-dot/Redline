@@ -304,6 +304,64 @@ int main()
             for (const auto& od : u.offsets)
                 moving += od.first < isBeard.size() && isBeard[od.first];
         check(moving > 0, "...and moves with his face's expressions", double(moving));
+        {
+            // Beard cards sit on the skin: their roots a hair off it, outside, not buried in the face.
+            std::vector<glm::vec3> skinP, skinN;
+            for (size_t i = 0; i < bs.bindPose.vertices.size(); ++i) {
+                const auto& v = bs.bindPose.vertices[i];
+                if (v.material == float(redline::Material::Skin) && !isBeard[i])
+                    skinP.push_back(v.position), skinN.push_back(v.normal);
+            }
+            int buried = 0, n = 0;
+            double sumOff = 0.0;
+            for (size_t ci = 0; ci < bg.cards.size(); ci += 7) {
+                const GroomCut::Card& c = bg.cards[ci];
+                if (c.beard < 0)
+                    continue;
+                const glm::vec3 tip = bs.bindPose.vertices[c.first + c.count - 1].position;
+                float best = 1e9f;
+                size_t bi = 0;
+                for (size_t k = 0; k < skinP.size(); ++k) {
+                    const float d = glm::length(skinP[k] - tip);
+                    if (d < best)
+                        best = d, bi = k;
+                }
+                const float off = glm::dot(tip - skinP[bi], skinN[bi]) / bg.unit;
+                sumOff += off;
+                buried += off < 0.0f;
+                ++n;
+            }
+            std::printf("  beard tips: %.1f mm off the skin on average, %d of %d inside it\n", 1000.0 * sumOff / std::max(n, 1), buried, n);
+            {
+                // Seen from the middle of the head: is each root outside the face's outermost skin that way?
+                glm::vec3 hc(0.0f);
+                int ne = 0;
+                for (const auto& v : bs.bindPose.vertices)
+                    if (v.material == float(redline::Material::Eye))
+                        hc += v.position, ++ne;
+                hc /= float(std::max(ne, 1));
+                hc.z -= 0.6f; // back into the skull (decimetres)
+                int inside = 0, m = 0;
+                double depth = 0.0;
+                for (size_t ci = 0; ci < bg.cards.size(); ci += 5) {
+                    const GroomCut::Card& c = bg.cards[ci];
+                    const glm::vec3 r = bs.bindPose.vertices[c.first].position;
+                    const glm::vec3 u = glm::normalize(r - hc);
+                    float outer = 0.0f;
+                    for (const glm::vec3& sp : skinP)
+                        if (glm::length(glm::normalize(sp - hc) - u) < 0.03f)
+                            outer = std::max(outer, glm::length(sp - hc));
+                    if (outer <= 0.0f)
+                        continue;
+                    ++m;
+                    const float d = glm::length(r - hc) - outer;
+                    depth += d;
+                    inside += d < 0.0f;
+                }
+                std::printf("  beard roots vs the outer face: %d of %d inside, mean %.1f mm\n", inside, m, 100.0 * depth / std::max(m, 1));
+            }
+            check(buried * 10 < n, "...its tips stand off the skin, not buried in the face", double(buried) / std::max(n, 1));
+        }
         auto trim = [&](const char* style) {
             const int b = body::findBeardStyle(style);
             BeardLengths len{};

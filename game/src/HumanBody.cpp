@@ -1076,6 +1076,21 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 sw.weight[size_t(k)] = total > 0.0f ? order[size_t(k)].first / total : (k == 0 ? 1.0f : 0.0f);
             }
             if (total <= 0.0f) sw.bone[0] = uint8_t(Head);
+            // The groom was grown on the pack's head as the tool saw it; this body's face can sit
+            // a few millimetres further out (a rebake, a body shape). Each card keeps its root
+            // just outside the skin it grows from: moved out along that skin's normal if it's under.
+            glm::vec3 shift(0.0f);
+            {
+                const glm::vec3 an = glm::length(normals[size_t(anchor)]) > 0.0f ? glm::normalize(normals[size_t(anchor)]) : glm::vec3(0.0f);
+                glm::vec3 root(0.0f);
+                for (uint32_t k = 0; k < c.across; ++k)
+                    root += bh[c.first + k].position;
+                root /= float(c.across);
+                const float d = glm::dot(root - pos[size_t(anchor)], an);
+                const float want = 0.0012f / scale; // 1.2 mm, in model units
+                if (d < want)
+                    shift = an * (want - d);
+            }
             GroomCut::Card gcCard;
             gcCard.first = uint32_t(out.bindPose.vertices.size());
             gcCard.count = n;
@@ -1085,7 +1100,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             for (uint32_t k = 0; k < n; ++k) {
                 const HairCardVertex& h = bh[c.first + k];
                 redline::Vertex v;
-                v.position = h.position;
+                v.position = h.position + shift;
                 v.normal = h.normal;
                 v.color = glm::min(look.hair * shade[std::clamp(int(c.kind) - 5, 0, 3)] * 1.5f, glm::vec3(1.0f));
                 v.material = float(redline::Material::Strands);

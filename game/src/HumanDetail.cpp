@@ -186,6 +186,10 @@ bool readGroom(const std::string& data, PackGroom& g)
                 const uint32_t j0 = i0 + h.across, j1 = i1 + h.across;
                 g.triangles.push_back({i0, j0, i1});
                 g.triangles.push_back({i1, j0, j1});
+                if ((h.flags & 1u) || !c.closed) { // flat cards are seen from both sides (curls turn them over)
+                    g.triangles.push_back({i0, i1, j0});
+                    g.triangles.push_back({i1, j1, j0});
+                }
             }
         g.cards.push_back(c);
         v += n;
