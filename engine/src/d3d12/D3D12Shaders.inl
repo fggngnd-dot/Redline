@@ -3070,10 +3070,10 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     // brow shades the lid and the jaw the neck: 8 steps over 10-40 cm, and a
     // surface only millimetres behind counts as an occluder.
     float nearK = clamp(dist / 3.0, 0.0, 1.0);
-    float reach = dist < 3.0 ? mix(0.1, 0.436, nearK) : min(0.4 + dist * 0.012, 1.2);
-    float thick = mix(0.004, 0.02, nearK);
+    float reach = dist < 3.0 ? lerp(0.1, 0.436, nearK) : min(0.4 + dist * 0.012, 1.2);
+    float thick = lerp(0.004, 0.02, nearK);
     float jitter = hash12(pixel + frac(gTime * 5.3) * 517.0);
-    float3 start = rel + N * (mix(0.004, 0.02, nearK) + dist * 0.001);
+    float3 start = rel + N * (lerp(0.004, 0.02, nearK) + dist * 0.001);
     float hit = 0.0;
     [loop] for (int k = 0; k < 8; ++k) {
         float3 S = start + L * reach * (k + jitter) / 8.0;
