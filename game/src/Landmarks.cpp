@@ -731,43 +731,81 @@ void shoulderField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
 // top, standing on the levee's lawn with a walk to each leg. The curve is the real arch's
 // published formula (Gateway Arch, y = 693.8597 - 68.7672 cosh(0.0100333 x), in feet; nps.gov
 // "Mathematics of the Gateway Arch"), turned to metres; the arch itself is our own model.
-// A sternwheel riverboat moored along the bank: a white two-deck cabin on a flat hull, a pilot
-// house, twin black stacks and the red paddle wheel at the stern. `at` is its middle on the
-// water, `along` the way it lies.
+// A sternwheel riverboat moored along the bank, after the excursion boats on the Mississippi:
+// a black-and-red hull, three white decks stacked and stepped back, each with its railing, a
+// pilothouse on top, twin black stacks and the red paddlewheel in its frame at the stern. Built
+// along +X in its own space (so every box faces the right way), then turned to `along` and set
+// at `at` on the water.
 void riverboat(MeshBuilder& mb, glm::vec3 at, glm::vec2 along, float length, bool far)
 {
-    const glm::vec3 a{along.x, 0.0f, along.y}, s{-along.y, 0.0f, along.x};
-    const float half = length * 0.5f, beam = length * 0.2f;
-    auto box = [&](float u0, float u1, float v0, float v1, float y0, float y1, glm::vec3 col, Material m) {
-        const glm::vec3 p[8] = {at + a * u0 + s * v0 + glm::vec3(0, y0, 0), at + a * u1 + s * v0 + glm::vec3(0, y0, 0),
-                                at + a * u1 + s * v1 + glm::vec3(0, y0, 0), at + a * u0 + s * v1 + glm::vec3(0, y0, 0),
-                                at + a * u0 + s * v0 + glm::vec3(0, y1, 0), at + a * u1 + s * v0 + glm::vec3(0, y1, 0),
-                                at + a * u1 + s * v1 + glm::vec3(0, y1, 0), at + a * u0 + s * v1 + glm::vec3(0, y1, 0)};
-        mb.quad(p[4], p[7], p[6], p[5], col, m); // top
-        mb.quad(p[0], p[1], p[5], p[4], col, m);
-        mb.quad(p[1], p[2], p[6], p[5], col, m);
-        mb.quad(p[2], p[3], p[7], p[6], col, m);
-        mb.quad(p[3], p[0], p[4], p[7], col, m);
+    const size_t first = mb.vertexCount();
+    const float half = length * 0.5f, beam = std::max(7.0f, length * 0.2f) * 0.5f;
+    const glm::vec3 white{1.25f, 1.24f, 1.2f}, red{0.62f, 0.07f, 0.06f}, black{0.06f, 0.06f, 0.07f}, hullCol{0.12f, 0.12f, 0.13f};
+    auto box = [&](float x0, float x1, float z0, float z1, float y0, float y1, glm::vec3 c, Material m) {
+        mb.box({x0, y0, z0}, {x1, y1, z1}, c, m, true);
     };
-    const glm::vec3 white{1.25f, 1.24f, 1.2f}, red{0.55f, 0.08f, 0.07f}, black{0.06f, 0.06f, 0.07f};
-    box(-half, half, -beam, beam, -0.8f, 0.9f, glm::vec3(0.85f), Material::Metal);                 // hull
-    box(-half * 0.75f, half * 0.85f, -beam * 0.92f, beam * 0.92f, 0.9f, 3.6f, white, Material::Plain); // main deck
-    box(-half * 0.55f, half * 0.6f, -beam * 0.8f, beam * 0.8f, 3.6f, 6.2f, white, Material::Plain);  // texas deck
-    box(half * 0.1f, half * 0.35f, -beam * 0.35f, beam * 0.35f, 6.2f, 8.4f, white, Material::Plain);  // pilot house
-    box(-half * 0.8f, -half * 0.75f, -beam * 0.95f, beam * 0.95f, 3.55f, 3.75f, red, Material::Plain); // trim
-    for (float v : {-0.45f, 0.45f})
-        box(half * 0.42f, half * 0.47f, beam * v - 0.6f, beam * v + 0.6f, 6.2f, 14.0f, black, Material::Metal); // stacks
-    // The paddle wheel: buckets round an axle across the stern.
-    const float r = 3.4f;
-    const glm::vec3 hub = at - a * (half + r * 0.9f) + glm::vec3(0, 1.4f, 0);
-    const int buckets = far ? 6 : 14;
-    for (int i = 0; i < buckets; ++i) {
-        const float t = float(i) / float(buckets) * 2.0f * kPi;
-        const glm::vec3 dir = a * std::cos(t) + glm::vec3(0, std::sin(t), 0);
-        const glm::vec3 o = hub + dir * r * 0.55f;
-        const glm::vec3 lo = o - dir * r * 0.45f, hi = o + dir * r * 0.45f;
-        mb.quad(lo - s * beam * 0.85f, lo + s * beam * 0.85f, hi + s * beam * 0.85f, hi - s * beam * 0.85f, red, Material::Plain);
-        mb.quad(hi - s * beam * 0.85f, hi + s * beam * 0.85f, lo + s * beam * 0.85f, lo - s * beam * 0.85f, red, Material::Plain);
+    // Hull: dark, a red band at the deck edge, a raked bow.
+    box(-half, half - 4.0f, -beam, beam, -1.0f, 1.2f, hullCol, Material::Metal);
+    taperedBox(mb, {half - 4.0f, -beam}, {half, beam}, {half - 4.0f, -beam}, {half + 2.0f, beam}, -1.0f, 1.2f, hullCol, Material::Metal);
+    box(-half - 0.05f, half - 3.9f, -beam - 0.05f, beam + 0.05f, 0.9f, 1.25f, red, Material::Plain);
+    // Three decks, each a little shorter, with a red trim line under its eaves.
+    struct Deck { float x0, x1, w, y0, y1; };
+    const Deck decks[3] = {{-half + 1.0f, half - 5.0f, beam - 0.3f, 1.2f, 4.2f},
+                           {-half + 3.0f, half - 9.0f, beam - 0.6f, 4.4f, 7.2f},
+                           {-half + 8.0f, half - 15.0f, beam - 1.6f, 7.4f, 9.8f}};
+    for (int d = 0; d < 3; ++d) {
+        const Deck& k = decks[d];
+        // The cabin is set in from the deck edge: a walk all round, under the deck above.
+        box(k.x0 + 1.5f, k.x1 - 1.5f, -k.w + 1.4f, k.w - 1.4f, k.y0, k.y1 - 0.25f, white, Material::Plain);
+        box(k.x0, k.x1, -k.w, k.w, k.y1 - 0.25f, k.y1, white, Material::Plain); // the deck above / the roof
+        box(k.x0, k.x1, -k.w - 0.02f, k.w + 0.02f, k.y1 - 0.45f, k.y1 - 0.25f, red, Material::Plain);
+        if (!far) {
+            // Windows: a dark band along each side of the cabin.
+            box(k.x0 + 2.0f, k.x1 - 2.0f, -k.w + 1.37f, k.w - 1.37f, k.y0 + 1.0f, k.y0 + 2.1f, glm::vec3(0.08f, 0.09f, 0.1f), Material::Glass);
+            // Railing round the deck edge: a top rail and posts.
+            for (float z : {-k.w + 0.05f, k.w - 0.05f}) {
+                box(k.x0, k.x1, z - 0.04f, z + 0.04f, k.y0 + 1.0f, k.y0 + 1.08f, white, Material::Plain);
+                for (float x = k.x0; x <= k.x1; x += 1.6f)
+                    box(x - 0.04f, x + 0.04f, z - 0.04f, z + 0.04f, k.y0, k.y0 + 1.0f, white, Material::Plain);
+            }
+        }
+    }
+    // Rail round the top deck's roof, the pilothouse on it, and the stacks forward of it.
+    const Deck& top = decks[2];
+    box(top.x1 - 9.0f, top.x1 - 3.0f, -2.6f, 2.6f, top.y1, top.y1 + 2.8f, white, Material::Plain);
+    box(top.x1 - 9.3f, top.x1 - 2.7f, -2.9f, 2.9f, top.y1 + 2.8f, top.y1 + 3.1f, red, Material::Plain);
+    if (!far)
+        box(top.x1 - 8.8f, top.x1 - 3.2f, -2.62f, 2.62f, top.y1 + 1.2f, top.y1 + 2.3f, glm::vec3(0.08f, 0.09f, 0.1f), Material::Glass);
+    for (float z : {-2.2f, 2.2f}) {
+        mb.cylinder({top.x1 + 1.0f, top.y1 - 2.0f, z}, 0.65f, 11.0f, black, Material::Metal, 10);
+        mb.cylinder({top.x1 + 1.0f, top.y1 + 8.6f, z}, 0.95f, 0.5f, black, Material::Metal, 10); // the crown
+    }
+    // The paddlewheel at the stern: two red rims, the buckets between them, in a white frame.
+    const float r = 3.8f, wx = -half - r - 0.4f, wy = 2.4f, ww = beam - 0.8f;
+    const int n = far ? 8 : 16;
+    for (int i = 0; i < n; ++i) {
+        const float a = float(i) / float(n) * 2.0f * kPi, a1 = float(i + 1) / float(n) * 2.0f * kPi;
+        const glm::vec2 p0{std::cos(a), std::sin(a)}, p1{std::cos(a1), std::sin(a1)};
+        // A bucket: a board from the hub out to the rim, across the wheel's width.
+        const glm::vec3 in{wx + p0.x * 0.8f, wy + p0.y * 0.8f, 0.0f}, out{wx + p0.x * r, wy + p0.y * r, 0.0f};
+        const glm::vec3 t = glm::vec3(-p0.y, p0.x, 0.0f) * 0.12f;
+        mb.box(glm::min(in, out) - glm::abs(t) - glm::vec3(0, 0, ww), glm::max(in, out) + glm::abs(t) + glm::vec3(0, 0, ww), red, Material::Plain, false);
+        for (float z : {-ww, ww}) { // the rims
+            const glm::vec3 q0{wx + p0.x * r, wy + p0.y * r, z}, q1{wx + p1.x * r, wy + p1.y * r, z};
+            mb.box(glm::min(q0, q1) - glm::vec3(0.12f), glm::max(q0, q1) + glm::vec3(0.12f), red, Material::Plain, false);
+        }
+    }
+    box(wx - 0.3f, wx + 0.3f, -ww - 0.4f, ww + 0.4f, wy - 0.3f, wy + 0.3f, black, Material::Metal); // the axle
+    for (float z : {-beam + 0.3f, beam - 0.3f}) // the frame from the hull to the axle
+        box(-half - 0.2f, wx + 0.3f, z - 0.25f, z + 0.25f, wy - 0.3f, wy + 0.3f, white, Material::Plain);
+    // Turn into place.
+    auto& v = mb.data().vertices;
+    const glm::vec2 f = glm::normalize(along);
+    const glm::vec3 X{f.x, 0.0f, f.y}, Z{-f.y, 0.0f, f.x};
+    for (size_t i = first; i < v.size(); ++i) {
+        const glm::vec3 p = v[i].position, nrm = v[i].normal;
+        v[i].position = at + X * p.x + glm::vec3(0, p.y, 0) + Z * p.z;
+        v[i].normal = X * nrm.x + glm::vec3(0, nrm.y, 0) + Z * nrm.z;
     }
 }
 
@@ -815,7 +853,7 @@ void riverArch(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, floa
             const float len = moored == 0 ? 62.0f : 48.0f;
             const glm::vec2 p = water + along * t;
             if (moored < 2 && clear(p, len)) {
-                riverboat(mb, {p.x, kWaterLevel, p.y}, moored == 0 ? along : -along, len, far);
+                riverboat(mb, {p.x, kWaterLevel, p.y}, along, len, far); // (both bows downstream: each wheel shows)
                 ++moored;
             }
         }

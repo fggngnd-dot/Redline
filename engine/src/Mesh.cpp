@@ -29,8 +29,11 @@ void packVertices(const Vertex* in, size_t count, GpuVertex* out)
         const Vertex& v = in[i];
         GpuVertex& g = out[i];
         g.position = v.position;
+        // A zero or broken normal (a degenerate triangle's) would unpack as zero and
+        // normalise to NaN in the shaders, which then spreads through the reflection
+        // probe's mips as black blocks: point it up instead.
         const float len = glm::length(v.normal);
-        const glm::vec3 n = len > 1e-12f ? v.normal / len : v.normal;
+        const glm::vec3 n = std::isfinite(len) && len > 1e-6f ? v.normal / len : glm::vec3(0.0f, 1.0f, 0.0f);
         for (int k = 0; k < 3; ++k)
             g.normal[k] = int16_t(std::lround(std::clamp(n[k], -1.0f, 1.0f) * 32767.0f));
         const float own = ownWetness(v.material);
