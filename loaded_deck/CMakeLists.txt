@@ -21,3 +21,7 @@ foreach(_target LoadedDeckCore LoadedDeckChecks)
         target_compile_options(${_target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
+
+# Headless: does the engine read the landmarks (tools/blender/make_tokyo_landmarks.py) whole?
+add_executable(LandmarkChecks EXCLUDE_FROM_ALL tests/LandmarkChecks.cpp)
+target_link_libraries(LandmarkChecks PRIVATE Redline::Engine)
