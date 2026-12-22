@@ -14,6 +14,13 @@
 //
 // Cost: a handful of guides per character plus one rotation per loose
 // vertex; characters far away skip it (their garments ride the bones).
+//
+// The crowd (C10) is skinned on the GPU, so there the guides become skin
+// bones instead: bakeClothBones() adds, for each guide and each body bone its
+// loose vertices hang from, a bone that is that body bone turned about the
+// guide's pivot, and moves each loose vertex's weight onto those by as much
+// as it is loose. Each frame poseClothBones() steps the guides and writes
+// those bones (or, out of range, leaves them on their body bones).
 
 #include "HumanBody.h"
 
@@ -43,5 +50,29 @@ struct ClothState {
 bool updateCloth(ClothState& state, const ClothRig& rig, const redline::SkinnedMeshData& skin,
                  const std::vector<glm::mat4>& boneMatrices, const glm::vec3& anchor, float dt, const ClothWeather& weather,
                  std::vector<redline::Vertex>& skinned);
+
+// The guides as skin bones (people drawn with GPU skinning).
+struct ClothBones {
+    struct Bone {
+        uint16_t guide = 0;
+        uint16_t base = 0;  // the body bone it is a turned copy of
+        uint16_t index = 0; // its own index in the skin
+    };
+    std::vector<Bone> bones;
+    bool valid() const { return !bones.empty(); }
+};
+
+// Appends the cloth bones to `skin` (after every bone it has, hair guides
+// included) and reweights the loose vertices. Call before making lighter
+// copies of the skin (they copy the weights). False (skin untouched) if the
+// rig has nothing loose or the bones would pass 255.
+bool bakeClothBones(const ClothRig& rig, redline::SkinnedMeshData& skin, ClothBones& out);
+
+// Steps the guides by dt (simulate false: no motion, the cloth rides the body)
+// and writes the cloth bones into boneMatrices, whose body bones (and detail
+// and hair bones) must already be posed, relative to `anchor`.
+void poseClothBones(ClothState& state, const ClothRig& rig, const ClothBones& bones, const redline::SkinnedMeshData& skin,
+                    std::vector<glm::mat4>& boneMatrices, const glm::vec3& anchor, float dt, const ClothWeather& weather,
+                    bool simulate);
 
 } // namespace sandbox

@@ -7,6 +7,7 @@
 //     when overcast, storm towers reaching high;
 //   * light through the cloud: clear air lets everything through, a storm
 //     core hides the sun and the ground;
+//   * cloud shadows: the sun hidden under a storm, shining far from it;
 //   * the game's weather map (weather/CloudSky): a storm cell makes dense,
 //     towering, dark cloud where it is and leaves fair sky elsewhere; a pilot
 //     inside it sees a few dozen metres; the map's texels match the weather.
@@ -156,6 +157,11 @@ int main()
         check(sky2.sightDistance({7000.0f, 100.0f, -7000.0f}) > 1e8f, "low over clear ground: no cloud in the way", 1.0);
         const float down = sky2.visibility({stormAt.x, 9000.0f, stormAt.y}, {stormAt.x, 50.0f, stormAt.y});
         check(down < 0.05f, "a helicopter above the storm can't see the ground under it", down);
+        const glm::vec3 sunUp = glm::normalize(glm::vec3(0.3f, 1.0f, 0.2f));
+        const float underStorm = sky2.sunVisibility({stormAt.x, 5.0f, stormAt.y}, sunUp);
+        const float clearGround = sky2.sunVisibility({7000.0f, 5.0f, -7000.0f}, sunUp);
+        check(underStorm < 0.05f, "under the storm the sun is hidden (cloud shadow)", underStorm);
+        check(clearGround > 0.9f, "in fair weather far away the sun shines", clearGround);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll cloud checks passed\n", g_failures);
