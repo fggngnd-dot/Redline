@@ -56,7 +56,11 @@ aircraft have somewhere to go:
   uptown centre, the **Gilded Building** under its green-tile roof (`World::placeDebtroitLandmarks`,
   `Landmarks.cpp`). Its waterfront is a concrete seawall with a rail, not a beach: the walk
   stands about a metre over the water and the lake is deep right at the wall (`World::seawall`,
-  `seawall()` in `GroundMeshes.cpp`).
+  `seawall()` in `GroundMeshes.cpp`). Circus Park is a half-round park in two halves either side of Main Line
+  Avenue, a fountain in each; out west in the old station quarter stands **Central Station** (a
+  Beaux-Arts waiting hall under three great arched windows, an 18-storey office tower behind), out
+  east the open-air **Market Sheds**, and east of the avenue between the circus and downtown **The
+  Ballpark** and the covered **Harbor Dome**, an old brick warehouse kept in its side.
 
 Each has its own **towns** (seven in Misery, eight in Mittengan; Debtroit comes later and has land
 kept clear for it) and its own **counties** (five in Misery, with Riverfront County round St. Lose;

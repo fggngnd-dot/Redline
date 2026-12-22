@@ -224,6 +224,13 @@ void World::placeDebtroitLandmarks()
         {LandmarkId::BankersHall, "Bankers' Hall", blockCentre(core + glm::vec2(-2.0f * p, 1.0f * p)), {60.0f, 60.0f}},
         {LandmarkId::SpireCenter, "Spire Center", blockCentre(core + glm::vec2(1.0f * p, -2.0f * p)), {60.0f, 60.0f}},
         {LandmarkId::GildedBuilding, "Gilded Building", blockCentre(upper + glm::vec2(1.0f * p, 0.0f)), {60.0f, 60.0f}},
+        // Out west in the old station quarter, the station faces the water down its own drive.
+        {LandmarkId::CentralStation, "Central Station", blockCentre(front + glm::vec2(-17.0f * p, -4.0f * p)) + glm::vec2(39.0f, 0.0f), {150.0f, 140.0f}},
+        // Out east, the market quarter's sheds.
+        {LandmarkId::MarketSheds, "Market Sheds", blockCentre(front + glm::vec2(11.0f * p, -19.0f * p)) + glm::vec2(39.0f, 39.0f), {150.0f, 150.0f}},
+        // The two stadiums east of Main Line Avenue between the circus and downtown.
+        {LandmarkId::Ballpark, "The Ballpark", blockCentre(circusPark() + glm::vec2(4.0f * p, 3.0f * p)), {230.0f, 230.0f}},
+        {LandmarkId::DomeStadium, "Harbor Dome", blockCentre(circusPark() + glm::vec2(4.0f * p, 6.0f * p)), {230.0f, 230.0f}},
     };
     // Circus Park: a half each side of Main Line Avenue, the blocks inside the arc north of the
     // cross street (World::debtroitBlock keeps them park; the streets inside each half close).

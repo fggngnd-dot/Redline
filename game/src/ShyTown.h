@@ -57,6 +57,10 @@ enum class LandmarkId {
     SpireCenter,         // Mittengan: Debtroit's granite tower with twin spires
     GildedBuilding,      // Mittengan: Debtroit's uptown tower under a green-tile roof lit gold
     CircusPark,          // Mittengan: Debtroit's half-round park, one half each side of Main Line Avenue
+    CentralStation,      // Mittengan: Debtroit's Beaux-Arts station hall and office tower out west
+    MarketSheds,         // Mittengan: Debtroit's open-air market sheds out east
+    Ballpark,            // Mittengan: Debtroit's open ballpark east of Main Line Avenue
+    DomeStadium,         // Mittengan: Debtroit's covered football stadium beside it, an old warehouse in its side
     Count
 };
 
