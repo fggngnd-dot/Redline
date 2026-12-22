@@ -153,22 +153,23 @@ def blob(n=14, m=9):
 
 def teeth():
     """Head-space vertices, normals, triangles, colours (sRGB), and which hang from the jaw."""
-    d, T = blob(); out = []
-    for row, wide, y0, tall, z0, rx, rz in ((0, (8.6, 6.8, 7.6, 7.0, 6.8, 9.8), -60.6, (10.4, 9.7, 10.2, 9.3, 8.8, 8.0), 60, 21.5, 26.5), (1, (5.4, 5.9, 6.8, 7.0, 7.1, 10.4), -69.4, (8.8, 8.8, 9.6, 8.4, 8.0, 7.6), 60, 19.8, 23.8)):
+    d, T = blob(); out = []; lean = []
+    for row, wide, y0, tall, z0, rx, rz in ((0, (8.8, 7.0, 7.8, 7.4, 7.2, 10.0), -60.6, (10.4, 9.7, 10.2, 9.3, 8.8, 8.0), 60, 25.0, 26.5), (1, (5.4, 5.9, 6.8, 7.0, 7.1, 10.4), -69.4, (8.8, 8.8, 9.6, 8.4, 8.0, 7.6), 60, 23.2, 23.8)):
         t = np.linspace(0, np.pi / 2, 400); C = np.column_stack([rx * np.sin(t), z0 + rz * np.cos(t)]); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]; at = 0.0
         for w, h in zip(wide, tall):
             mid = at + w / 2; at += w; a = np.interp(mid, s, t); x, z = rx * np.sin(a), z0 + rz * np.cos(a); f = np.arctan2(rz * np.sin(a), rx * np.cos(a)); n = np.array([np.sin(f), 0, np.cos(f)]); g = np.array([np.cos(f), 0, -np.sin(f)])
-            q = np.sign(d) * np.abs(d) ** np.array([0.40, 0.42, 0.60]); taper = 1 - 0.16 * smooth(q[:, 1] * (1 if row == 0 else -1), -0.6, 1.0)                       # narrower at the gum
-            y = y0 + (h - 8.4) / 2 * (0 if row == 0 else -1); V = np.array([x, y, z]) + g * (q[:, :1] * taper[:, None] * w * 0.51) + np.array([0, 1, 0]) * (q[:, 1:2] * h / 2) + n * (q[:, 2:] * 2.7 * (1 - 0.35 * (q[:, 1:2] * (-1 if row == 0 else 1)).clip(0)))
+            q = np.sign(d) * np.abs(d) ** np.array([0.34, 0.38, 0.60]); taper = 1 - 0.16 * smooth(q[:, 1] * (1 if row == 0 else -1), -0.6, 1.0)                       # narrower at the gum
+            y = y0 + (h - 8.4) / 2 * (0 if row == 0 else -1); V = np.array([x, y, z]) + g * (q[:, :1] * taper[:, None] * w * 0.515) + np.array([0, 1, 0]) * (q[:, 1:2] * h / 2) + n * (q[:, 2:] * 2.7 * (1 - 0.35 * (q[:, 1:2] * (-1 if row == 0 else 1)).clip(0)))
             root = smooth(q[:, 1] * (1 if row == 0 else -1), 0.2, 1.0)[:, None]; col = np.array([0.80, 0.765, 0.69]) * (1 - root) + np.array([0.74, 0.65, 0.53]) * root
-            for m in (1, -1): out.append((V * [m, 1, 1], T[:, ::m], col, row))
+            for m in (1, -1): out.append((V * [m, 1, 1], T[:, ::m], col, row)); lean.append(np.tile(n * [m, 0, 1], (len(V), 1)))
         a = np.linspace(-1.45, 1.45, 40); up = 1 if row == 0 else -1; r = 8; b = np.linspace(0, 2 * np.pi, r, endpoint=False)                 # the gum
         ring = np.stack([np.column_stack([(rx + 2.4 * np.cos(k)) * np.sin(a), np.full(40, y0 + up * 6.6) + 3.6 * np.sin(k), z0 + (rz + 2.4 * np.cos(k)) * np.cos(a)]) for k in b], 1).reshape(-1, 3)
         i = np.arange(39 * r).reshape(39, r); j = np.roll(i, -1, 1); G = np.vstack([np.stack([i, i + r, j], -1).reshape(-1, 3), np.stack([j, i + r, j + r], -1).reshape(-1, 3)])
         c = ring.reshape(40, r, 3).mean(1).repeat(r, 0); fn = np.cross(ring[G[:, 1]] - ring[G[:, 0]], ring[G[:, 2]] - ring[G[:, 0]])
-        out.append((ring, G if (fn * (ring - c)[G].mean(1)).sum() > 0 else G[:, ::-1], np.tile([0.60, 0.30, 0.29], (len(ring), 1)), row))
-    V = d * [15.5, 4.6, 21] + [0, -70.6, 62]; V[:, 1] -= 1.6 * np.exp(-(V[:, 0] / 3.0) ** 2) * (d[:, 1] > 0); out.append((V, T, np.tile([0.62, 0.30, 0.28], (len(V), 1)), 1))
+        out.append((ring, G if (fn * (ring - c)[G].mean(1)).sum() > 0 else G[:, ::-1], np.tile([0.60, 0.30, 0.29], (len(ring), 1)), row)); lean.append(np.zeros((len(ring), 3)))
+    V = d * [15.5, 4.6, 21] + [0, -70.6, 62]; V[:, 1] -= 1.6 * np.exp(-(V[:, 0] / 3.0) ** 2) * (d[:, 1] > 0); out.append((V, T, np.tile([0.62, 0.30, 0.28], (len(V), 1)), 1)); lean.append(np.zeros((len(V), 3)))
     VV, TT, CC, LL, n = [], [], [], [], 0
     for v, t, c, l in out: VV.append(v); TT.append(t + n); CC.append(c); LL.append(np.full(len(v), l)); n += len(v)
     VV, TT = np.vstack(VV), np.vstack(TT); deep = np.clip((VV[:, 2] - 48) / 32, 0.10, 1)[:, None]                                              # the mouth is dark further in
-    return VV, normals(VV, TT), TT, np.vstack(CC) * deep ** 0.7, np.concatenate(LL).astype(float)
+    N = normals(VV, TT) + 1.3 * np.vstack(lean); N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9                                        # a row of teeth takes the light as one curve
+    return VV, N, TT, np.vstack(CC) * deep ** 0.7, np.concatenate(LL).astype(float)

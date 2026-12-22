@@ -33,6 +33,7 @@ struct HairRig {
     glm::vec3 headCentre{0.0f};                      // model space
     float headRadius = 0.1f;                         // model units
     float length = 0.0f;                             // metres, root to tip
+    float loose = 0.0f;                              // 0..1: short hair cut in locks that lift and settle one by one (sculpted heads, OwnBody.cpp)
     bool valid() const { return guides > 0; }
 };
 

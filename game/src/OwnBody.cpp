@@ -372,7 +372,7 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             pivots[size_t(g)] = centre + glm::vec3(std::sin(ang) * radii.x * 0.75f, radii.y * 0.55f, std::cos(ang) * radii.z * 0.75f);
             tips[size_t(g)] = w[size_t(g)] > 0.0f ? tips[size_t(g)] / w[size_t(g)] : pivots[size_t(g)] - glm::vec3(0.0f, 40.0f, 0.0f);
         }
-        mobility = std::clamp((length - 0.01f) / 0.10f, 0.15f, 1.0f);
+        mobility = std::clamp((length - 0.01f) / 0.10f, 0.45f, 1.0f);
     }
     if (moving)
         for (int g = 0; g < kHairGuides; ++g)
@@ -385,17 +385,22 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         for (uint32_t i = 0; i < n; ++i) {
             const uint32_t k = uint32_t(uint64_t(i) * h.hairs / n);
             const glm::vec3* p = &h.position[size_t(k) * h.points];
+            // Which lock this hair is in (about 11 mm across): each follows the guides its own way, so they part and settle one by one.
+            const glm::vec3 cell = glm::floor(p[0] / 11.0f);
+            const float own = glm::fract(std::sin(glm::dot(cell, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.55f);
+            const float strand = glm::fract(float(k) * 0.61803f);
             const size_t first = to.bindPose.vertices.size();
             addRibbon(to.bindPose, p, int(h.points), h.colour[k], width);
             for (size_t v = first; v < to.bindPose.vertices.size(); ++v) {
                 redline::SkinWeights w = h.weights[k];
                 if (swings && moving) {
                     const float t = to.bindPose.vertices[v].uv.y;
-                    const float follow = mobility * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
+                    const float follow = mobility * (0.50f + 0.80f * own + 0.25f * strand) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
                     int a, b;
                     float f;
                     sectorOf(p[0], a, b, f);
                     w.bone = {uint8_t(Head), uint8_t(firstGuide + a), uint8_t(firstGuide + b), 0};
+                    f = std::clamp(f + 0.7f * (own - 0.5f), 0.0f, 1.0f);
                     w.weight = {1.0f - follow, follow * (1.0f - f), follow * f, 0.0f};
                 }
                 to.weights.push_back(w);
@@ -441,6 +446,7 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         hairRig->headCentre = centre;
         hairRig->headRadius = (radii.x + radii.y + radii.z) / 3.0f;
         hairRig->length = length;
+        hairRig->loose = 1.0f;
     }
     prepareSkinDetail(faceRig, out);
     return true;

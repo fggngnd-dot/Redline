@@ -91,7 +91,7 @@ def paint(P, R, N, pit, chart):
         nail = np.maximum(nail, (1 - smooth(np.hypot(l[:, 0], l[:, 2]), 0.80, 0.95)) * (np.abs(l[:, 1]) < 2.2) * (l[:, 1] > -0.6))
     # the face
     under, eye, scalp, brow, blood = m["under"], m["eye"], m["scalp"], m["brow"], m["blood"]
-    c = mix(c, (0.385, 0.150, 0.092), blood * (0.30 + 0.30 * smooth(mid, 0.2, 0.8)))
+    c = mix(c, (0.385, 0.150, 0.092), blood * (0.38 + 0.40 * smooth(mid, 0.2, 0.8)))
     c = mix(c, (0.22, 0.095, 0.075), 0.45 * under); c = mix(c, (0.24, 0.10, 0.070), 0.22 * eye)
     c = mix(c, (0.180, 0.104, 0.078), 0.60 * beard * (0.75 + 0.5 * smooth(mid, 0.3, 0.7))); c = mix(c, (0.105, 0.057, 0.039), 0.54 * brow)
     spots = np.zeros(n)                                                                    # freckles and sun marks: small, few, each its own strength
@@ -110,13 +110,18 @@ def paint(P, R, N, pit, chart):
     p1, _ = cells(w, 105.0, 30); p2, _ = cells(w, 230.0, 40); _, net = cells(w, 150.0, 50); _, wide = cells(w, 62.0, 60)
     pore = smooth(p1, 0.10, 0.42); tiny = smooth(p2, 0.0, 0.5); net = smooth(net, 0.0, 0.12); wide = smooth(wide, 0.0, 0.10)
     onface = head * (1 - scalp)
+    # pores seen as colour too: from a step away the light no longer finds them, the eye still does
+    grain = noise(Q, 34.0, 3, 101); patch = noise(Q, 5.0, 3, 102); keep = (1 - lips) * (1 - nail) * (1 - palm)
+    c = c * (1 - (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
+    c = c * (1 + keep * 0.34 * (grain - 0.5))[:, None] * (1 + (keep * 0.42 * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
+    c = mix(c, (0.330, 0.205, 0.120), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
     hgt = onface * (pore * (0.55 + 0.6 * blood) + 0.30 * tiny + 0.30 * net) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
     hgt *= (1 - lips) * (1 - nail)
     hgt += lips * 2.4 * noise(Q * [110 / 14, 1.0, 12 / 14], 14.0, 3, 70)
     hgt += 1.6 * noise(Q, 22.0, 4, 71) * (1 - nail)
     lines = np.abs(np.sin(along * 0.9)); hgt -= 1.3 * knuck * (1 - smooth(lines, 0.0, 0.35))        # the knuckles' folds
-    hgt = hgt * 0.115 + 0.18 * nail
-    rough = 0.47 + 0.15 * smooth(mid, 0.2, 0.8) - 0.10 * lips + 0.05 * (1 - head)
+    hgt = hgt * (0.115 + 0.085 * onface) + 0.18 * nail
+    rough = 0.52 + 0.22 * smooth(mid, 0.2, 0.8) + 0.25 * (noise(Q, 34.0, 3, 103) - 0.5) - 0.10 * lips + 0.05 * (1 - head)
     oil = np.clip(np.exp(-(H[:, 0] / 16) ** 2) * (H[:, 1] > -48) * (H[:, 2] > 70) + 0.6 * np.exp(-((H[:, 1] - 45) / 22) ** 2) * (H[:, 2] > 60), 0, 1) * head
     rough -= 0.10 * oil; rough += 0.05 * (1 - pore) * onface; rough = rough * (1 - nail) + 0.30 * nail
     rough -= 0.22 * m["pink"]
@@ -156,7 +161,7 @@ def main():
         shade = k.of(ao) * (1 - 0.65 * np.clip(pit / 0.9, 0, 1))
         if name == "face":                                                                     # shut lips and the mouth behind them: no light
             q = P + dr - [0, EYES, 0]; lid = (np.abs(q[:, 0]) < 26.5) * (q[:, 2] > 60) * (np.abs(q[:, 1] + 65) < 12)
-            shade = shade * (1 - 0.97 * lid * np.maximum(np.exp(-((q[:, 1] - face.lip_line(np.abs(q[:, 0]))) / 0.9) ** 2), face.inside(q)))
+            shade = shade * (1 - 0.97 * lid * np.maximum(np.exp(-((q[:, 1] - face.lip_line(np.abs(q[:, 0]))) / 1.4) ** 2), face.inside(q)))
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)
             strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)

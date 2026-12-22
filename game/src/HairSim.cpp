@@ -89,12 +89,13 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
 
     // Long hair swings slowly and far; short hair is stiff and quick.
     const float longness = std::clamp((rig.length - 0.04f) / 0.3f, 0.0f, 1.0f);
-    const float freq = glm::mix(9.0f, 1.7f, longness) * (1.0f - 0.25f * s.wet);
+    const float freq = glm::mix(glm::mix(9.0f, 4.2f, rig.loose), 1.7f, longness) * (1.0f - 0.25f * s.wet);
     const float omega = 6.2831853f * freq;
-    const float damping = glm::mix(glm::mix(0.6f, 0.16f, longness), 0.55f, s.wet); // long and dry: bouncy; wet: heavy
-    const float drag = glm::mix(5.0f, 1.6f, s.wet) * glm::mix(0.5f, 1.0f, longness); // how much the air pushes it
+    const float damping = glm::mix(glm::mix(glm::mix(0.6f, 0.30f, rig.loose), 0.16f, longness), 0.55f, s.wet); // long and dry: bouncy; wet: heavy
+    const float drag = glm::mix(5.0f, 1.6f, s.wet) * glm::mix(glm::mix(0.5f, 0.85f, rig.loose), 1.0f, longness); // how much the air pushes it
     const int steps = std::max(1, int(std::ceil(dt / (1.0f / 120.0f))));
     const float h = dt / float(steps);
+    s.time += dt;
 
     for (int g = 0; g < rig.guides; ++g) {
         const size_t gi = size_t(g);
@@ -110,11 +111,18 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
         rest += glm::vec3(0.0f, -len * 0.25f * s.wet, 0.0f) - out * (len * 0.08f * s.wet);
         rest = pivot + glm::normalize(rest - pivot) * len;
 
+        // Wind is never even: each part of loose hair meets its own gusts, a slow swell with quick flutters on it.
+        const float ph = r.range(0.0f, 6.28f);
+        const float swell = 0.5f + 0.5f * std::sin(s.time * 2.3f + 0.6f * float(g)) * std::sin(s.time * 0.9f + 1.0f);
+        const float flutter = 0.6f * std::sin(s.time * 13.0f + ph) + 0.4f * std::sin(s.time * 21.0f + 2.0f * ph);
+        const glm::vec3 side(-weather.wind.z, 0.0f, weather.wind.x);
+        const glm::vec3 wind = glm::mix(weather.wind, weather.wind * (0.35f + 1.1f * swell + 0.30f * flutter) + side * (0.45f * flutter)
+            + glm::vec3(0.0f, glm::length(weather.wind) * (0.35f + 0.75f * swell + 0.35f * flutter), 0.0f), rig.loose); // (air caught under a lock lifts it)
         glm::vec3 x = s.tip[gi], xo = s.previous[gi];
         for (int k = 0; k < steps; ++k) {
             const glm::vec3 v = (x - xo) / h;
             glm::vec3 a = omega * omega * (rest - x) - 2.0f * damping * omega * v;
-            a += (weather.wind - v) * drag; // the air: wind, and the drag of moving through it
+            a += (wind - v) * drag; // the air: wind, and the drag of moving through it
             a.y -= 9.81f * 0.35f * s.wet;   // water weighs it down
             const glm::vec3 nx = x + v * h + a * (h * h);
             xo = x;
@@ -126,9 +134,10 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
             d = dl > 1e-5f ? d / dl : (rest - pivot) / len;
             const glm::vec3 restDir = (rest - pivot) / len;
             const float c = glm::dot(d, restDir);
-            if (c < 0.17f) {
+            const float least = glm::mix(0.17f, 0.86f, rig.loose * (1.0f - longness)); // (loose short hair: about 30)
+            if (c < least) {
                 const glm::vec3 perp = glm::normalize(d - restDir * c + restDir * 1e-4f);
-                d = restDir * 0.17f + perp * std::sqrt(1.0f - 0.17f * 0.17f);
+                d = restDir * least + perp * std::sqrt(1.0f - least * least);
             }
             x = pivot + d * len;
             // ...and not through the skull.
