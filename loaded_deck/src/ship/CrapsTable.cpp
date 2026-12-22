@@ -15,6 +15,17 @@ public:
     Seat seat() const override { return {{-0.25f, 1.72f, 1.30f}, {0.10f, kCrapsBed, -0.10f}, 66.0f}; }
     bool mayLeave() const override { return !m_dice.rolling(); }
 
+    Call called() const override { return {m_rolls, m_last[0], m_last[1], m_craps.point(), !m_dice.rolling()}; }
+    bool shoot(Night& night) override
+    {
+        if (m_dice.rolling() || m_craps.riding() > 0)
+            return false;
+        m_dice.roll(night.rng, night.rng.range(0.45f, 0.9f), night.rng.range(-0.5f, 0.5f), m_g);
+        m_call.clear();
+        m_net = 0;
+        return true;
+    }
+
     void step(float dt, const glm::vec3& gravity, Night& night, bool playing) override
     {
         m_g = turnToTable(gravity);
@@ -35,6 +46,8 @@ public:
         }
         const int stake = m_craps.riding(), back = m_craps.roll(m_dice.faces()[0], m_dice.faces()[1]);
         const int left = m_craps.riding();
+        m_last = m_dice.faces();
+        ++m_rolls;
         m_call = m_craps.call().empty() ? std::to_string(m_dice.total()) : m_craps.call();
         m_net = back + left - stake;
         if (back > 0 || left < stake)
@@ -135,7 +148,8 @@ private:
     CrapsBet m_over = CrapsBet::Count;
     glm::vec3 m_g{0, -kG, 0};
     float m_power = 0.0f, m_aim = 0.0f, m_quiet = 0.0f;
-    int m_net = 0;
+    int m_net = 0, m_rolls = 0;
+    std::array<int, 2> m_last{1, 1};
     std::string m_call;
 };
 } // namespace

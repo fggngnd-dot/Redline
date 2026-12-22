@@ -1000,8 +1000,10 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 out.bindPose.indices.insert(out.bindPose.indices.end(), {browId[t[0]], browId[t[1]], browId[t[2]]});
     }
 
-    if (faceRig && pack)
-        for (const ExpressionUnit& e : pack->expressions) {
+    // Expressions are offsets of the base mesh, so a body with no pack of its own can use Teo's.
+    const CharacterPack* moves = pack ? pack : characterPack("teo");
+    if (faceRig && moves)
+        for (const ExpressionUnit& e : moves->expressions) {
             FaceRig::Unit u;
             u.name = e.name;
             for (const auto& [bv, d] : e.offsets)

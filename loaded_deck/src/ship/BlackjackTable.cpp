@@ -15,10 +15,12 @@ public:
     Seat seat() const override { return {{0.0f, 1.42f, 1.02f}, {0.0f, kBlackjackFelt, -0.04f}, 56.0f}; }
     bool mayLeave() const override { return m_game.phase() == Blackjack::Phase::Bet || m_game.phase() == Blackjack::Phase::Done; }
 
-    void step(float dt, const glm::vec3&, Night& night, bool) override
+    void step(float dt, const glm::vec3&, Night& night, bool playing) override
     {
         using P = Blackjack::Phase;
         m_age += dt;
+        if (!playing && mayLeave())
+            m_shown = false; // nobody leaves cards lying about
         if (m_game.phase() != P::Dealer || (m_wait -= dt) > 0.0f)
             return;
         m_wait = 0.75f; // the dealer takes her time

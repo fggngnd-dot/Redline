@@ -212,6 +212,53 @@ int signSheet(redline::TextureLibrary& lib, const Fonts& f)
     for (int i = 0; i <= 20; ++i)
         c.rect({1064.0f + 46.0f * float(i), 1080.0f - (i % 5 ? 20.0f : 44.0f)}, {1068.0f + 46.0f * float(i), 1080.0f}, {kInk});
     c.text(f.slab, "TONS OF WATER", m + glm::vec2(0, -50), 38.0f, {kInk});
+    m = plate("captain", {0, 912}, {512, 200}, kNavy, kGold);
+    c.text(f.deco, "CAPTAIN", m + glm::vec2(0, -18), 64.0f, {kGold});
+    c.text(f.slab, "O. LINDQVIST, MASTER", m + glm::vec2(0, 52), 26.0f, {kCream});
+    { // his chart of the bay: drawn by eye, not to steer by
+        const glm::vec3 land = rgb(0xd9c48f), paper = rgb(0xe9e3cf), shoal = rgb(0xb9d3d6), line = rgb(0x3a3a36), magenta = rgb(0x9a2f6b);
+        m = plate("chart", {0, 1180}, {1024, 680}, paper, line);
+        auto C = [&](float x, float y) { return glm::vec2(20.0f + x * 984.0f, 1200.0f + y * 640.0f); }; // 0..1, north up
+        auto coast = [&](std::vector<glm::vec2> p, glm::vec2 out) { // land, with shallow water along it
+            std::vector<glm::vec2> wide, in;
+            for (const glm::vec2& q : p) {
+                in.push_back(C(q.x, q.y));
+                const bool edge = q.x <= 0.0f || q.x >= 1.0f || q.y <= 0.0f || q.y >= 1.0f;
+                wide.push_back(edge ? in.back() : in.back() + out);
+            }
+            c.polygon(wide, {shoal});
+            c.polygon(in, {land});
+            for (size_t i = 0; i + 1 < in.size(); ++i)
+                c.line(in[i], in[i + 1], 2.5f, {line});
+        };
+        coast({{0, 0}, {0.44f, 0}, {0.42f, 0.10f}, {0.35f, 0.16f}, {0.33f, 0.26f}, {0.27f, 0.36f}, {0.29f, 0.45f}, {0.23f, 0.52f}, {0.25f, 0.62f}, {0.33f, 0.70f}, {0.30f, 0.80f}, {0.21f, 0.86f}, {0.18f, 1}, {0, 1}}, {17, 6});
+        coast({{0.44f, 0}, {0.58f, 0.07f}, {0.66f, 0.17f}, {0.69f, 0.30f}, {0.63f, 0.42f}, {0.57f, 0.52f}, {0.50f, 0.60f}, {0.41f, 0.67f}, {0.46f, 0.74f}, {0.48f, 0.86f}, {0.55f, 1}, {1, 1}, {1, 0}}, {-17, 8});
+        Rng r(24);
+        for (int i = 0; i < 90; ++i) { // soundings, fathoms: deeper to the south
+            const glm::vec2 q{r.range(0.24f, 0.66f), r.range(0.10f, 0.97f)};
+            const float left = q.y < 0.5f ? glm::mix(0.40f, 0.31f, q.y * 2.0f) : 0.36f, right = q.y < 0.4f ? 0.62f : q.y < 0.7f ? 0.43f : 0.45f;
+            if (q.x > left && q.x < right)
+                c.text(f.sans, std::to_string(3 + int(q.y * q.y * 60.0f + r.range(0.0f, 5.0f))), C(q.x, q.y), 13.0f, {line});
+        }
+        for (int i = 0; i < 9; ++i) { // the course in, and where she lies
+            const glm::vec2 a = glm::mix(glm::vec2(0.40f, 1.0f), glm::vec2(0.365f, 0.70f), float(i) / 9.0f), b = glm::mix(glm::vec2(0.40f, 1.0f), glm::vec2(0.365f, 0.70f), (float(i) + 0.6f) / 9.0f);
+            c.line(C(a.x, a.y), C(b.x, b.y), 2.5f, {magenta});
+            const glm::vec2 d = glm::mix(glm::vec2(0.365f, 0.70f), glm::vec2(0.46f, 0.16f), float(i) / 9.0f), e = glm::mix(glm::vec2(0.365f, 0.70f), glm::vec2(0.46f, 0.16f), (float(i) + 0.6f) / 9.0f);
+            c.line(C(d.x, d.y), C(e.x, e.y), 2.5f, {magenta});
+        }
+        c.ring(C(0.46f, 0.15f), 9.0f, 12.0f, {magenta});
+        for (int i = 1; i < 8; ++i) {
+            c.line(C(float(i) / 8.0f, 0), C(float(i) / 8.0f, 1), 1.0f, {line, 0.45f});
+            c.line(C(0, float(i) / 8.0f), C(1, float(i) / 8.0f), 1.0f, {line, 0.45f});
+        }
+        c.ring(C(0.80f, 0.70f), 78.0f, 80.0f, {magenta});
+        c.ring(C(0.80f, 0.70f), 60.0f, 61.5f, {magenta});
+        c.star(C(0.80f, 0.70f), 74.0f, 9.0f, 4, {magenta});
+        c.text(f.slab, "TOKYO WAN", C(0.80f, 0.20f), 46.0f, {line});
+        c.text(f.sans, "SOUNDINGS IN FATHOMS", C(0.80f, 0.28f), 19.0f, {line});
+        c.text(f.sans, "TOKYO", C(0.27f, 0.10f), 24.0f, {line});
+        c.text(f.sans, "YOKOHAMA", C(0.13f, 0.44f), 22.0f, {line});
+    }
     Finish fin;
     fin.roughness = 0.35f;
     return addPainted(lib, "deck_signs", c, 1.0f, fin);

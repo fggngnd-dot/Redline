@@ -5,6 +5,7 @@ add_library(LoadedDeckCore STATIC
     src/Core.h
     src/CupDice.cpp src/CupDice.h
     src/Geo.cpp src/Geo.h
+    src/Habits.cpp src/Habits.h
     src/Kit.cpp src/Kit.h
     src/Layout.cpp src/Layout.h
     src/Look.h src/LookFelts.cpp src/LookPrint.cpp src/LookRoom.cpp
@@ -114,3 +115,14 @@ endif()
 
 # The rooms ashore: cho-han under the railway, oicho-kabu over the lender's.
 target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)
+
+# The rivals and the Captain's table: their money and habits headless, the rest in the game.
+add_executable(LoadedDeckRivalChecks tests/RivalChecks.cpp)
+target_link_libraries(LoadedDeckRivalChecks PRIVATE LoadedDeckCore)
+if(MSVC)
+    target_compile_options(LoadedDeckRivalChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckRivalChecks PRIVATE -Wall -Wextra)
+endif()
+target_sources(LoadedDeck PRIVATE src/ship/Cabin.cpp src/ship/Cabin.h src/ship/Figures.cpp src/ship/Figures.h src/ship/Rivals.cpp src/ship/Rivals.h
+    src/ship/StudTable.cpp)
