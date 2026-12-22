@@ -51,7 +51,7 @@ redline::TextureLayerDesc polishedConcrete()
             uint8_t* a = &(*albedo)[(size_t(y) * N + x) * 4];
             a[0] = uint8_t(g); a[1] = uint8_t(g); a[2] = uint8_t(std::min(255.0f, g + 3.0f)); a[3] = 255;
             uint8_t* r = &(*arm)[(size_t(y) * N + x) * 4];
-            r[0] = 255; r[1] = uint8_t(std::clamp(70.0f + 30.0f * clouds, 30.0f, 120.0f)); r[2] = 0; r[3] = 255;
+            r[0] = 255; r[1] = uint8_t(std::clamp(38.0f + 16.0f * clouds, 18.0f, 70.0f)); r[2] = 0; r[3] = 255;
             uint8_t* n = &(*normal)[(size_t(y) * N + x) * 4];
             n[0] = 128; n[1] = 128; n[2] = 255; n[3] = 255;
         }

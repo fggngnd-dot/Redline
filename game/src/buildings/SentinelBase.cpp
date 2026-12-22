@@ -76,7 +76,7 @@ Plan planFor(glm::vec2 lo, glm::vec2 hi)
     p.west = {x0, 12.0f, -kT, kT};
     p.atrium = {-22.0f, kT, 4.0f, kT + 22.86f};
     p.atriumUpper = {-22.0f, kT + 3.2f, 4.0f, kT + 22.86f};
-    p.opening = {-15.0f, kT + 13.0f, -1.0f, kT + 21.0f}; // the well down to LL1: at the south end, under the gallery you look from, as the real one
+    p.opening = {-15.0f, kT + 3.2f, -1.0f, kT + 10.6f}; // the well down to LL1: at the tower's end, under the gallery you look from (the long view runs south to the Jackson glass), as the real one
     p.ll1 = p.south;
     p.ll2 = {-kT, -kTube * 0.5f, kTube * 0.5f, z1 - 1.0f};
     p.ticketHall = {x0, kT + 1.5f, -24.0f, z1};
@@ -114,7 +114,7 @@ std::vector<Run> runsFor(const Plan& p)
     r.push_back({true, p.south.z1 - 3.0f, -1.0f, -31.0f, -27.0f, 0.0f, kLL1, Run::Escalator});
     r.push_back({true, kT + 11.5f, -1.0f, -31.0f, -27.0f, kLL1, kLL2, Run::Escalator});
     r.push_back({true, kT + 3.8f, 1.0f, 10.0f, 13.6f, 0.0f, kLL1, Run::Escalator});
-    r.push_back({true, p.atriumUpper.z0, 1.0f, 1.2f, 3.6f, kL2, 0.0f, Run::Timber}); // beside the bakery's pavilion
+    r.push_back({true, p.atriumUpper.z1, -1.0f, 1.2f, 3.6f, kL2, 0.0f, Run::Timber}); // down from the south gallery, beside the bakery's pavilion
     r.push_back({true, kT + 5.5f, 1.0f, 5.0f, 8.0f, kL3, kL2, Run::Stair});
     return r;
 }
@@ -621,7 +621,7 @@ void annexInside(const Ctx& c, const Plan& p)
     const Surfaces& sf = surfaces();
     slab(c, p.south, 0.0f, gOuter, sf.polished, kPolished, -1, glm::vec3(0.12f));
     slab(c, p.west, 0.0f, {}, sf.polished, kPolished, -1, glm::vec3(0.12f));
-    slab(c, p.atrium, 0.0f, gHoles, sf.polished, kPolished * 1.08f, -1, glm::vec3(0.12f));
+    slab(c, p.atrium, 0.0f, gHoles, sf.polished, kPolished * 0.78f, -1, glm::vec3(0.12f));
     railRound(c, p.opening, 0.0f);
     railRound(c, runs[0].rect(), 0.0f, 2);
     railRound(c, runs[2].rect(), 0.0f, 1);
@@ -648,7 +648,11 @@ void annexInside(const Ctx& c, const Plan& p)
         railing(c, {p.atriumUpper.x0, p.atriumUpper.z0}, {p.atriumUpper.x1, p.atriumUpper.z0}, y);
         railing(c, {p.atriumUpper.x0, p.atriumUpper.z0}, {p.atriumUpper.x0, p.atriumUpper.z1}, y);
         railing(c, {p.atriumUpper.x1, p.atriumUpper.z0}, {p.atriumUpper.x1, p.atriumUpper.z1}, y);
-        railing(c, {p.atriumUpper.x0, p.atriumUpper.z1}, {p.atriumUpper.x1, p.atriumUpper.z1}, y);
+        if (y == kL2) { // the oak stair comes up through the south rail
+            railing(c, {p.atriumUpper.x0, p.atriumUpper.z1}, {runs[3].a0, p.atriumUpper.z1}, y);
+            railing(c, {runs[3].a1, p.atriumUpper.z1}, {p.atriumUpper.x1, p.atriumUpper.z1}, y);
+        } else
+            railing(c, {p.atriumUpper.x0, p.atriumUpper.z1}, {p.atriumUpper.x1, p.atriumUpper.z1}, y);
     }
     railRound(c, runs[4].rect(), kL3, 1);
     for (const Run& r : runs)
@@ -1061,6 +1065,32 @@ void mural(const Ctx& c, float x, float z0, float z1, float y0, float y1)
     boxL(c, {x, base - 0.08f, zs + 0.2f}, {x + 0.04f, base, z1 - 0.4f}, ink, Material::Interior); // the ground line
 }
 
+// Draws what `draw` makes, turned half round about the upright through `pivot` (local x/z): a
+// rotation, not a mirror, so faces keep their winding and words still read. The lamps it adds
+// turn with it.
+template <typename Draw>
+void turnAround(const Ctx& c, glm::vec2 pivot, Draw draw)
+{
+    const size_t v0 = c.mb.vertexCount(), l0 = g_lamps ? g_lamps->size() : 0;
+    draw();
+    const glm::vec3 o = c.P(pivot.x, 0.0f, pivot.y);
+    auto& verts = c.mb.data().vertices;
+    for (size_t k = v0; k < verts.size(); ++k) {
+        verts[k].position.x = 2.0f * o.x - verts[k].position.x;
+        verts[k].position.z = 2.0f * o.z - verts[k].position.z;
+        verts[k].normal.x = -verts[k].normal.x;
+        verts[k].normal.z = -verts[k].normal.z;
+    }
+    if (g_lamps)
+        for (size_t k = l0; k < g_lamps->size(); ++k) {
+            redline::LocalLight& l = (*g_lamps)[k];
+            l.position.x = 2.0f * o.x - l.position.x;
+            l.position.z = 2.0f * o.z - l.position.z;
+            l.direction.x = -l.direction.x;
+            l.direction.z = -l.direction.z;
+        }
+}
+
 void foodHall(const Ctx& c, const Plan& p)
 {
     // Street level, laid out as the real hall: counters in the tower's face under the gallery (both
@@ -1069,30 +1099,35 @@ void foodHall(const Ctx& c, const Plan& p)
     // wall up on the west gallery.
     stallRow(c, 14.6f, 34.0f, kT, 0.0f, 2.6f, {"SUSHI-SHY", "RIVERSIDE RAMEN", "SOUTH SIDE SMOKEHOUSE", "LAKE EFFECT COFFEE"});
     stallRow(c, -21.6f, -8.4f, kT, 0.0f, 2.6f, {"THE BEEF STAND", "SHY TOWN SLICE", "LAKESHORE POKE"});
-    pavilion(c, {-4.0f, kT + 7.4f}, 0.0f);
+    // The pavilion faces north, up the hall toward the tower and the well.
+    turnAround(c, {-4.0f, kT + 16.4f}, [&] { pavilion(c, {-4.0f, kT + 16.4f}, 0.0f); });
     kiosk(c, {20.0f, p.south.z1 - 4.0f}, 0.0f, 0.0f, "LOOP DE LOOP DONUTS", 13);
     kiosk(c, {31.0f, p.south.z1 - 4.0f}, 0.0f, 0.0f, "GREEN LINE GREENS", 14);
     for (float z : {kT + 9.5f, kT + 12.5f, kT + 15.5f, kT + 18.5f})
         highTable(c, 32.0f, z, 0.0f, 3.2f);
-    for (float z : {kT + 14.6f, kT + 17.2f, kT + 19.8f}) // high tables on the well's east side
+    for (float z : {kT + 5.0f, kT + 7.6f, kT + 10.2f}) // high tables on the well's east side
         highTable(c, 1.8f, z, 0.0f, 2.6f);
     for (int i = 0; i < 3; ++i)
         longTable(c, 22.0f, kT + 12.0f + float(i) * 3.2f, 0.0f, 5.0f);
     for (float z : {kT + 16.5f, kT + 19.5f, kT + 24.8f})
         longTable(c, 9.0f, z, 0.0f, 6.0f);
-    for (float z : {kT + 5.4f, kT + 8.2f, kT + 11.0f}) // the hall's rows, between the counters and the well
+    for (float z : {kT + 12.6f, kT + 15.4f, kT + 18.2f, kT + 21.0f}) // the hall's rows, from the well down to the Jackson glass
         for (float x : {-18.5f, -12.5f})
             longTable(c, x, z, 0.0f, 4.4f);
-    for (float z : {kT + 14.2f, kT + 17.0f, kT + 19.8f}) // and down the well's west side
+    for (float z : {kT + 4.4f, kT + 7.2f, kT + 10.0f}) // and down the well's west side
         longTable(c, -18.8f, z, 0.0f, 4.0f);
-    mural(c, -25.5f, kT + 1.0f, kT + 21.5f, kL2, kL3 - 0.3f);
-    // The lower level, seen through the well from the gallery: rows of long tables reaching back
-    // under the street floor (the stretch you see through it), more under the well itself.
-    for (float z : {kT + 6.4f, kT + 9.2f, kT + 12.0f, kT + 15.4f, kT + 18.2f})
-        for (float x : {-11.5f, -4.5f})
-            longTable(c, x, z, kLL1, 5.0f);
+    // The mural wall up on the east gallery, facing across the void.
+    turnAround(c, {6.95f, kT + 11.75f}, [&] { mural(c, 5.3f, kT + 1.5f, kT + 22.0f, kL2, kL3 - 0.3f); });
+    // The lower level: dark cafe tables under the well and beyond (chairs are the layout's furniture):
+    // black round tops on a steel pedestal.
+    for (float z : {kT + 4.6f, kT + 7.6f, kT + 10.6f, kT + 13.6f, kT + 16.6f})
+        for (float x : {-13.0f, -9.5f, -6.0f, -2.5f}) {
+            c.mb.cylinder(c.P(x, kLL1, z), 0.24f, 0.03f, glm::vec3(0.05f), Material::Interior, 16);
+            c.mb.cylinder(c.P(x, kLL1 + 0.03f, z), 0.04f, 0.68f, glm::vec3(0.05f), Material::Interior, 8);
+            c.mb.cylinder(c.P(x, kLL1 + 0.71f, z), 0.42f, 0.04f, glm::vec3(0.045f, 0.042f, 0.04f), Material::Interior, 20);
+        }
     // Round planters of greenery (oak rings) about the lower level and the street floor.
-    for (const glm::vec3& q : {glm::vec3(-8.0f, kLL1, kT + 7.8f), glm::vec3(-8.0f, kLL1, kT + 3.5f), glm::vec3(6.5f, kLL1, kT + 14.0f),
+    for (const glm::vec3& q : {glm::vec3(-17.5f, kLL1, kT + 8.0f), glm::vec3(-17.5f, kLL1, kT + 3.5f), glm::vec3(6.5f, kLL1, kT + 14.0f),
                                glm::vec3(6.5f, 0.0f, kT + 22.0f), glm::vec3(-20.0f, 0.0f, kT + 22.0f)}) {
         c.mb.texture = surfaces().oak;
         c.mb.cylinder(c.P(q.x, q.y, q.z), 0.9f, 0.55f, kOakTex, Material::Interior, 20);
@@ -1115,7 +1150,27 @@ void foodHall(const Ctx& c, const Plan& p)
             bush(c.mb, c.P(x, y + 0.8f, z0 + 0.6f), 0.55f, uint64_t(x * 31.0f + y * 7.0f + 1000.0f));
     }
     globes(c, p);
-    signAt(c, "THE LEDGER", {p.atrium.x1 - 0.32f, kL2 + 1.9f, (p.atrium.z0 + p.atrium.z1) * 0.5f}, {-1, 0, 0}, 1.1f, 12.0f);
+    // The hall's street end on Jackson: a two-storey wall of glass in a black steel grid (mullions on
+    // the 5 ft module, a transom over the doors), three revolving doors in it, as the real hall's.
+    {
+        const float zg = p.south.z1 - 0.06f, top = kL2 - 0.35f;
+        for (float x = p.atrium.x0 + 0.3f; x <= p.atrium.x1 - 0.2f; x += 1.524f)
+            boxL(c, {x - 0.04f, 0.0f, zg - 0.12f}, {x + 0.04f, top, zg}, kBlack, Material::Metal);
+        for (float y : {0.12f, 2.75f, top - 0.1f})
+            boxL(c, {p.atrium.x0 + 0.3f, y - 0.06f, zg - 0.12f}, {p.atrium.x1 - 0.2f, y + 0.06f, zg}, kBlack, Material::Metal, false);
+        for (float x : {-15.0f, -9.0f, -3.0f}) {
+            const float zc = zg - 1.15f;
+            c.mb.cylinder(c.P(x, 0.0f, zc), 1.12f, 0.03f, glm::vec3(0.06f), Material::Interior, 28);
+            c.mb.cylinder(c.P(x, 2.42f, zc), 1.15f, 0.3f, kBlack, Material::Metal, 28, true, true);
+            for (int k = 0; k < 4; ++k) { // the wings: black-framed glass leaves round a centre post
+                const float a = 0.4f + float(k) * kPi * 0.5f;
+                beam(c, {x, 1.2f, zc}, {x + 1.05f * std::cos(a), 1.2f, zc + 1.05f * std::sin(a)}, 0.025f, kBlack, Material::Metal);
+                beam(c, {x + 1.05f * std::cos(a), 0.05f, zc + 1.05f * std::sin(a)}, {x + 1.05f * std::cos(a), 2.4f, zc + 1.05f * std::sin(a)},
+                     0.025f, kBlack, Material::Metal);
+            }
+            boxL(c, {x - 0.05f, 0.0f, zc - 0.05f}, {x + 0.05f, 2.42f, zc + 0.05f}, kBlack, Material::Metal);
+        }
+    }
     // The Skydeck ticket hall: the counter, queue rails, the sign.
     const Rect& th = p.ticketHall;
     boxL(c, {th.x0 + 3.0f, 0.0f, th.z0 + 3.0f}, {th.x0 + 4.2f, 1.1f, th.z0 + 14.0f}, glm::vec3(0.06f), Material::Interior);
@@ -2018,37 +2073,38 @@ void addBaseLayout(TowerLayout& L, glm::vec2 lo, glm::vec2 hi)
         table(22.0f, kT + 15.2f, 0.0f, 5.0f, 3);
         table(9.0f, kT + 16.5f, 0.0f, 6.0f, 2);
         table(9.0f, kT + 19.5f, 0.0f, 6.0f, 3);
-        // The hall's own rows: the ones nearest the gallery you look from are full, as at lunch.
-        for (float z : {kT + 14.2f, kT + 17.0f, kT + 19.8f})
+        // The hall's own rows: lunch, nearly full down to the glass.
+        for (float z : {kT + 4.4f, kT + 7.2f, kT + 10.0f})
             table(-18.8f, z, 0.0f, 4.0f, 1);
-        table(-18.5f, kT + 11.0f, 0.0f, 4.4f, 1);
-        table(-12.5f, kT + 11.0f, 0.0f, 4.4f, 1);
-        table(-18.5f, kT + 8.2f, 0.0f, 4.4f, 2);
-        table(-12.5f, kT + 8.2f, 0.0f, 4.4f, 1);
-        table(-18.5f, kT + 5.4f, 0.0f, 4.4f, 3);
-        table(-12.5f, kT + 5.4f, 0.0f, 4.4f, 2);
-        // The lower level: the rows you see through the well from the gallery are full.
-        for (float z : {kT + 6.4f, kT + 9.2f, kT + 12.0f, kT + 15.4f, kT + 18.2f})
-            for (float x : {-11.5f, -4.5f})
-                table(x, z, kLL1, 5.0f, z > kT + 15.0f ? 2 : 1);
-        // People at the high tables by the well, eating standing up.
-        person(1.4f, 0.0f, kT + 14.0f, 0.0f, Activity::Eat);
-        person(2.3f, 0.0f, kT + 15.2f, kP, Activity::Talk);
-        person(1.1f, 0.0f, kT + 17.8f, kP, Activity::Sandwich, 0.75f);
-        person(2.5f, 0.0f, kT + 17.8f, kP, Activity::Listen, 0.75f);
-        person(2.5f, 0.0f, kT + 20.4f, kP, Activity::PhoneText, 0.75f);
+        for (float z : {kT + 12.6f, kT + 15.4f, kT + 18.2f, kT + 21.0f})
+            for (float x : {-18.5f, -12.5f})
+                table(x, z, 0.0f, 4.4f, z > kT + 20.0f ? 2 : 1);
+        // The lower level: two at each cafe table under the well and beyond it.
+        for (float z : {kT + 4.6f, kT + 7.6f, kT + 10.6f, kT + 13.6f, kT + 16.6f})
+            for (float x : {-13.0f, -9.5f, -6.0f, -2.5f}) {
+                person(x + 0.95f * std::sin(1.2f), kLL1, z + 0.95f * std::cos(1.2f), 1.2f + kP, Activity::SitTalk, 0.46f);
+                if (int(x + z) % 3 != 0)
+                    person(x + 0.95f * std::sin(1.2f + 2.094f * 2.0f), kLL1, z + 0.95f * std::cos(1.2f + 2.094f * 2.0f), 1.2f + 2.094f * 2.0f + kP,
+                           Activity::Eat, 0.46f);
+            }
+        // People at the high tables by the well, on the stools.
+        for (float z : {kT + 5.0f, kT + 7.6f, kT + 10.2f}) {
+            person(1.1f, 0.0f, z + 0.62f, kP, Activity::Sandwich, 0.75f);
+            if (z < kT + 9.0f)
+                person(2.5f, 0.0f, z + 0.62f, kP, Activity::Talk, 0.75f);
+        }
         // Walking through: carrying trays and coffee along the aisles, the rail, the stair's foot.
-        person(-15.6f, 0.0f, kT + 12.4f, 1.4f, Activity::Coffee);
-        person(-9.8f, 0.0f, kT + 9.6f, -2.0f, Activity::Sandwich);
-        person(-9.4f, 0.0f, kT + 5.9f, 0.2f, Activity::PhoneText);
-        person(-0.4f, 0.0f, kT + 12.3f, -0.6f, Activity::Coffee);
-        person(2.4f, 0.0f, kT + 12.6f, 2.8f, Activity::Soda);
-        person(-7.0f, 0.0f, kT + 12.2f, 1.6f, Activity::PhoneCall);
-        person(-16.2f, 0.0f, kT + 21.6f, 0.4f, Activity::Water);
+        person(-15.6f, 0.0f, kT + 12.0f, 1.4f, Activity::Coffee);
+        person(-9.8f, 0.0f, kT + 11.6f, -2.0f, Activity::Sandwich);
+        person(-15.9f, 0.0f, kT + 5.8f, 0.2f, Activity::PhoneText);
+        person(-0.4f, 0.0f, kT + 11.6f, -0.6f, Activity::Coffee);
+        person(2.4f, 0.0f, kT + 12.4f, 2.8f, Activity::Soda);
+        person(-10.0f, 0.0f, kT + 22.3f, 0.4f, Activity::Water);
         person(-3.0f, 0.0f, kT + 21.7f, kP, Activity::Talk);
         person(-2.2f, 0.0f, kT + 21.9f, -2.4f, Activity::Laugh);
-        person(-8.0f, kLL1, kT + 10.6f, 0.9f, Activity::Coffee);
-        person(-1.0f, kLL1, kT + 16.0f, -1.2f, Activity::PhoneText);
+        person(2.6f, 0.0f, kT + 13.2f, kP, Activity::PhoneCall); // at the oak stair's foot
+        person(-8.0f, kLL1, kT + 19.6f, 0.9f, Activity::Coffee);
+        person(-1.0f, kLL1, kT + 19.0f, -1.2f, Activity::PhoneText);
         // Queues at the west counters.
         for (int i = 0; i < 3; ++i) {
             const float x = -21.6f + 4.4f * (float(i) + 0.5f);
@@ -2063,10 +2119,10 @@ void addBaseLayout(TowerLayout& L, glm::vec2 lo, glm::vec2 hi)
                 person(x + 0.5f, 0.0f, kT + 4.1f, kP + 0.3f, Activity::Wait);
         }
         person(20.3f, 0.0f, p.south.z1 - 1.4f, kP, Activity::Coffee);
-        person(-5.6f, 0.0f, kT + 11.15f, kP, Activity::Wait); // at the bakery pavilion's front counter
-        person(-4.4f, 0.0f, kT + 11.3f, kP + 0.4f, Activity::Coffee);
-        person(-2.6f, 0.0f, kT + 11.6f, -2.6f, Activity::Listen);
-        person(-8.3f, 0.0f, kT + 8.0f, kP * 0.5f, Activity::Wait); // and at its side counter
+        person(-5.6f, 0.0f, kT + 12.65f, 0.0f, Activity::Wait); // at the bakery pavilion's front counter (it faces north)
+        person(-4.4f, 0.0f, kT + 12.5f, 0.4f, Activity::Coffee);
+        person(-2.6f, 0.0f, kT + 12.2f, 0.5f, Activity::Listen);
+        person(0.3f, 0.0f, kT + 16.0f, -kP * 0.5f, Activity::Wait); // and at its side counter
         person(-8.0f, kLL1, p.ll1.z1 - 1.2f, kP, Activity::Wait); // at DEEP DISH DYNASTY
         person(2.3f, kLL1, p.ll1.z1 - 1.0f, kP, Activity::PhoneText);
         // Standing about, and people at the rails looking down into the hall.
@@ -2139,8 +2195,16 @@ void addBaseLayout(TowerLayout& L, glm::vec2 lo, glm::vec2 hi)
     }
     for (float z : {kT + 21.0f, kT + 23.0f})
         addFit(L, FurnitureId::LoungeChair, 4.5f, kLL1, z, -kPi * 0.5f);
-    for (float x : {-8.1f, -10.6f})
-        addFit(L, FurnitureId::PlantFern, x, 0.0f, x < -9.0f ? kT + 12.4f : kT + 10.9f, 0.0f);
+    addFit(L, FurnitureId::PlantFern, -16.0f, 0.0f, kT + 11.4f, 0.0f);
+    addFit(L, FurnitureId::PlantFern, 3.6f, 0.0f, kT + 11.6f, 0.0f);
+    // The lower level's dark cafe tables, under the well and on beyond it (the real hall's).
+    for (float z : {kT + 4.6f, kT + 7.6f, kT + 10.6f, kT + 13.6f, kT + 16.6f})
+        for (float x : {-13.0f, -9.5f, -6.0f, -2.5f}) {
+            for (int s2 = 0; s2 < 3; ++s2) { // (the tables themselves are drawn: foodHall)
+                const float a = float(s2) * 2.094f + 1.2f;
+                addFit(L, FurnitureId::WoodenChair, x + std::sin(a) * 0.95f, kLL1, z + std::cos(a) * 0.95f, a + kPi);
+            }
+        }
     for (int i = 0; i < 4; ++i) {
         addFit(L, FurnitureId::RoundTable, 24.0f + float(i % 2) * 6.0f, kL2, kT + 8.0f + float(i / 2) * 6.0f, 0.0f);
         for (int s = 0; s < 4; ++s) {
@@ -2157,7 +2221,7 @@ void addBaseLayout(TowerLayout& L, glm::vec2 lo, glm::vec2 hi)
         for (float dx : {-1.0f, 0.0f, 1.0f})
             for (float s2 : {-1.0f, 1.0f})
                 addFit(L, FurnitureId::BarStool, 32.0f + dx, 0.0f, z + s2 * 0.62f, s2 > 0 ? kPi : 0.0f);
-    for (float z : {kT + 14.6f, kT + 17.2f, kT + 19.8f}) // and at the ones by the well
+    for (float z : {kT + 5.0f, kT + 7.6f, kT + 10.2f}) // and at the ones by the well
         for (float dx : {-0.7f, 0.7f})
             addFit(L, FurnitureId::BarStool, 1.8f + dx, 0.0f, z + 0.62f, kPi);
     for (const glm::vec2 t : {glm::vec2(26.5f, kT + 21.0f), glm::vec2(5.5f, kT + 22.4f)}) { // cafe tables
