@@ -162,6 +162,9 @@ public:
         const glm::vec4 paint{1, 1, 1, 0};
         auto lay = [&](const redline::Mesh* m, const glm::vec3& p, const glm::mat3& r = glm::mat3(1.0f), const glm::vec4& params = glm::vec4(0.0f)) { s.put(m, toShip(p), m_turn * r, params); };
         lay(m_things.table.get(), glm::vec3(0.0f));
+        s.put(m_things.door.get(), glm::vec3(0.0f));
+        s.lamp({11.72f, 2.24f, 0.0f}, glm::vec3(1.0f, 0.72f, 0.42f) * 2.4f, 4.0f);
+        s.lamp({10.55f, 2.35f, 0.0f}, glm::vec3(1.0f, 0.74f, 0.46f) * 1.6f, 3.0f); // so the way out can be found
         const glm::mat3 swing(glm::rotate(glm::mat4(1.0f), m_swing.x, glm::vec3(0, 0, 1)) * glm::rotate(glm::mat4(1.0f), -m_swing.y, glm::vec3(1, 0, 0)));
         lay(m_things.lamp.get(), kLampFrom, swing);
         const glm::vec3 warm{1.0f, 0.80f, 0.55f};

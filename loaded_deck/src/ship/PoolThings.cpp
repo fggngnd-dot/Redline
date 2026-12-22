@@ -341,6 +341,57 @@ void lamp(Maker& g)
     }
 }
 
+// The door to the deck. x: the wall's face; way: +1 looks out to sea, -1 into the hall.
+void doorFace(Maker& g, float x, float way, float sill)
+{
+    const bool sea = way > 0;
+    constexpr float w = 0.44f, h = 2.02f;
+    const Skin frame = sea ? cloth(look().plaster, {0.70f, 0.69f, 0.64f}) : mahogany(1.1f), leaf = sea ? cloth(look().parquet, {0.55f, 0.42f, 0.30f}) : cloth(look().panelling, {1.0f, 0.85f, 0.75f});
+    auto box = [&](float d0, float d1, float y0, float y1, float z0, float z1, float bevel, const Skin& s) {
+        g.block({std::min(x + way * d0, x + way * d1), sill + y0, z0}, {std::max(x + way * d0, x + way * d1), sill + y1, z1}, bevel, s);
+    };
+    for (float z : {-1.0f, 1.0f})
+        box(-0.02f, 0.085f, 0.0f, h + 0.10f, std::min(z * w, z * (w + 0.10f)), std::max(z * w, z * (w + 0.10f)), 0.010f, frame);
+    box(-0.02f, 0.085f, h, h + 0.10f, -w, w, 0.010f, frame);
+    box(-0.02f, 0.115f, 0.0f, sea ? 0.13f : 0.03f, -w, w, 0.008f, brass()); // a coaming, against the green ones
+    box(0.0f, 0.055f, 0.03f, h, -w + 0.004f, w - 0.004f, 0.004f, leaf);
+    // Two sunk panels below and a round light above.
+    for (float z : {-0.20f, 0.20f})
+        box(0.050f, 0.062f, 0.38f, 0.96f, z - 0.155f, z + 0.155f, 0.008f, sea ? cloth(look().parquet, {0.48f, 0.36f, 0.26f}) : walnut());
+    box(0.052f, 0.060f, 0.14f, 0.32f, -0.40f, 0.40f, 0.002f, brass());
+    std::vector<glm::vec3> ring, bolts;
+    for (int i = 0; i < 40; ++i) {
+        const float a = float(i) * kTau / 40;
+        ring.push_back({x + way * 0.062f, sill + 1.50f + 0.185f * std::cos(a), 0.185f * std::sin(a)});
+    }
+    g.bar(ring, 0.022f, brass(), 10, true);
+    for (int i = 0; i < 8; ++i)
+        g.ellipsoid({x + way * 0.080f, sill + 1.50f + 0.187f * std::cos(float(i) * kPi / 4), 0.187f * std::sin(float(i) * kPi / 4)}, glm::vec3(0.008f), {0.88f, 0.68f, 0.36f}, Material::Metal, 8, 6);
+    const glm::vec3 mid{x + way * 0.058f, sill + 1.50f, 0.0f};
+    const Skin pane = sea ? glow({0.42f, 0.27f, 0.13f}) : metal({0.10f, 0.13f, 0.16f}, 0.06f); // the hall's light, or the night
+    for (size_t i = 0; i < ring.size(); ++i) {
+        const glm::vec3 a = ring[i], b = ring[(i + 1) % ring.size()];
+        g.f(mid, {mid.x, a.y, a.z}, {mid.x, b.y, b.z}, mid, {way, 0, 0}, pane);
+    }
+    // Lever, plate and hinges.
+    const float hz = sea ? -0.36f : 0.36f;
+    box(0.055f, 0.062f, 0.94f, 1.16f, hz - 0.028f, hz + 0.028f, 0.003f, brass());
+    g.bar({{x + way * 0.06f, sill + 1.08f, hz}, {x + way * 0.115f, sill + 1.08f, hz}, {x + way * 0.118f, sill + 1.075f, hz * 0.62f}}, 0.0095f, brass(), 10);
+    for (float y : {0.30f, 1.02f, 1.74f})
+        g.bar({{x + way * 0.066f, sill + y - 0.055f, -hz * 1.19f}, {x + way * 0.066f, sill + y + 0.055f, -hz * 1.19f}}, 0.011f, brass(), 10);
+    if (!sea)
+        return;
+    // A caged lamp over it.
+    const glm::vec3 l{x + 0.11f, sill + 2.34f, 0.0f};
+    g.bar({{x, l.y + 0.06f, 0}, {l.x, l.y + 0.06f, 0}}, 0.012f, brass(), 10);
+    g.turned(l + glm::vec3(0, 0.02f, 0), {{0.052f, 0.0f}, {0.054f, 0.020f}, {0.030f, 0.045f}, {0.0f, 0.050f}}, brass(), 24);
+    g.ellipsoid(l - glm::vec3(0, 0.035f, 0), {0.038f, 0.055f, 0.038f}, {3.6f, 2.6f, 1.5f}, Material::Emissive, 18, 12);
+    for (int k = 0; k < 4; ++k) {
+        const glm::vec3 o{std::cos(float(k) * kPi / 4), 0, std::sin(float(k) * kPi / 4)};
+        g.bar({l + o * 0.050f + glm::vec3(0, 0.02f, 0), l + o * 0.053f - glm::vec3(0, 0.05f, 0), l + o * 0.030f - glm::vec3(0, 0.098f, 0), l - o * 0.030f - glm::vec3(0, 0.098f, 0), l - o * 0.053f - glm::vec3(0, 0.05f, 0), l - o * 0.050f + glm::vec3(0, 0.02f, 0)}, 0.0028f, brass(), 6);
+    }
+}
+
 // A ball: ivory, all colour (1 to 8) or a band of it (9 to 15), and its number twice.
 void ball(Maker& g, int n, const redline::Font& font)
 {
@@ -442,6 +493,10 @@ Things::Things()
     table = make([](Maker& g) {
         bedAndRails(g);
         round(g);
+    });
+    door = make([](Maker& g) {
+        doorFace(g, 11.0f, -1.0f, 0.0f);
+        doorFace(g, 11.555f, 1.0f, -0.05f);
     });
     lamp = make(pool::lamp);
     triangle = make([](Maker& g) {

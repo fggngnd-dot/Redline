@@ -134,7 +134,7 @@ void matches(int games)
 {
     std::printf("\nHim against himself, %d games an hour (his aim out by 0.4 degrees)\n", games);
     for (float hour : {18.0f, 22.0f, 27.0f}) {
-        int wins[3]{}, sea = 0, strokes = 0, sunk = 0, bad = 0;
+        int wins[3]{}, broke = 0, sea = 0, strokes = 0, sunk = 0, bad = 0;
         double seconds = 0.0, thought = 0.0, longest = 0.0;
         for (int k = 0; k < games; ++k) {
             Ship ship(uint64_t(k + 1));
@@ -174,12 +174,13 @@ void matches(int games)
             bad += m.score(0) + m.score(1) + m.score(2) + m.table().left() != 15 || m.on();
             const int w = m.winner();
             ++wins[w < 0 ? 2 : w];
+            broke += w == k % 2;
             sea += m.score(2);
             sunk += m.score(0) + m.score(1);
             seconds += t;
         }
-        std::printf("%4.0f h: %d / %d, %d drawn; %.1f balls a game to the players, %.1f to the sea; %.0f strokes, %.1f minutes; he thinks %.0f ms, %.0f at worst\n", double(hour), wins[0],
-                    wins[1], wins[2], double(sunk) / games, double(sea) / games, double(strokes) / games, seconds / games / 60.0, thought / std::max(1, strokes), longest);
+        std::printf("%4.0f h: %d / %d, %d drawn, the breaker won %d; %.1f balls a game to the players, %.1f to the sea; %.0f strokes, %.1f minutes; he thinks %.0f ms, %.0f at worst\n", double(hour), wins[0],
+                    wins[1], wins[2], broke, double(sunk) / games, double(sea) / games, double(strokes) / games, seconds / games / 60.0, thought / std::max(1, strokes), longest);
         check(bad == 0, "every game ends, and all fifteen balls are accounted for");
         check(seconds / games < 60 * 8, "in under eight minutes");
     }

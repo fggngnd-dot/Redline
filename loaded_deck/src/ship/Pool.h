@@ -19,12 +19,15 @@ struct Things {
     std::unique_ptr<redline::Mesh> lamp;     // hangs from its own origin
     std::unique_ptr<redline::Mesh> triangle; // round a rack on the foot spot, at the cloth
     std::unique_ptr<redline::Mesh> cue;      // along +z from the tip at the origin
+    std::unique_ptr<redline::Mesh> door;     // out to the deck, both its faces; the ship's frame
     std::unique_ptr<redline::Mesh> bubble, dot, ring, bead[2];
     std::unique_ptr<redline::Mesh> balls[SeaPool::kBalls];
 };
 inline constexpr float kCue = 1.45f, kLampDrop = 1.42f;
 inline constexpr glm::vec3 kLampFrom{0.0f, 3.62f, 0.0f};
 inline constexpr glm::vec3 kLevel{0.0f, kBed + 0.0465f, -1.098f}; // the spirit level in the foot rail
+// The door through the hall's starboard side: where you stand to open it, and where it lets you out.
+inline constexpr glm::vec3 kDoorIn{10.45f, 0.02f, 0.0f}, kDoorOut{12.15f, -0.03f, 0.0f};
 } // namespace pool
 
 std::unique_ptr<Table> makePool(const hall::Spot&, const Kit&, const Props&, const People&, uint64_t seed);
