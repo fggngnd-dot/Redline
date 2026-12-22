@@ -269,7 +269,13 @@ def settle(C, BV, BN):
     # and its band hangs clear of the belt
     _, avg = ridge(V, C["bomber_f"], normals(V, C["bomber_f"]), 1); out = ((V - J[i[:, 0]]) * JN[i[:, 0]]).sum(1); push = (17.0 - out).clip(0, 18) * near * (d[:, 0] < 60)
     for _ in range(12): push = np.maximum(push, 0.96 * (avg @ push)) * ~slv
-    C["bomber_v"], C["bomber_w"] = V + JN[i].mean(1) * [1, 0, 1] * push[:, None], W; print("jacket moved out %.1f mm at most" % push.max())
+    V = V + JN[i].mean(1) * [1, 0, 1] * push[:, None]
+    # and its fronts hang clear of the shirt, and lean the way the shirt leans, so it never shows through them
+    T, TF = C["tee_v"], C["tee_f"]; TN = normals(T, TF); d, i = cKDTree(T).query(V, k=6); front = smooth(V[:, 2], -10, 30) * (1 - smooth(np.abs(X[:, 0]), 120, 165)) * (1 - smooth(X[:, 1], 1400, 1480)) * ~slv
+    out = ((V - T[i[:, 0]]) * TN[i[:, 0]]).sum(1); lift = (16.0 - out).clip(0, 20) * front * (d[:, 0] < 60)
+    for _ in range(12): lift = np.maximum(lift, 0.96 * (avg @ lift)) * ~slv
+    k = 0.8 * front * (1 - near); W = W * (1 - k[:, None]) + C["tee_w"][i].mean(1) * k[:, None]; print("jacket fronts lifted %.1f mm at most" % lift.max())
+    C["bomber_v"], C["bomber_w"] = V + unit(TN[i].mean(1)) * lift[:, None], W; print("jacket moved out %.1f mm at most" % push.max())
 
 
 def swing(X, slv):
