@@ -251,7 +251,7 @@ vehicles::Capabilities carCapabilities(const CarDesign& d)
     // A service vehicle whose own model has them (tools/cars/reworked/gear.py): the back doors, and what it works.
     if (d.reworked)
         switch (d.livery) {
-        case Livery::AnimalControl: case Livery::NewsVan: case Livery::IceCream: case Livery::RoadCrew: case Livery::SnowPlow: case Livery::SchoolBus: case Livery::Sweeper: case Livery::FireEngine: case Livery::Garbage: case Livery::Army:
+        case Livery::AnimalControl: case Livery::NewsVan: case Livery::IceCream: case Livery::RoadCrew: case Livery::SnowPlow: case Livery::SchoolBus: case Livery::Sweeper: case Livery::FireEngine: case Livery::Garbage: case Livery::Army: case Livery::ArmyApc:
             c |= kEquipment;
             [[fallthrough]];
         case Livery::Ambulance: case Livery::Mail: case Livery::Coroner:
@@ -282,6 +282,7 @@ vehicles::VehicleControls carControls(const CarDesign& d)
     case Livery::FireEngine: w.rear = "Lockers"; w.rearSeconds = 3.0f; w.gear = "Ladder rack"; w.in = "Up"; w.out = "Down"; w.putOut = "LOWER"; w.putIn = "RAISE"; w.gearSeconds = 7.0f; break;
     case Livery::DumpTruck: w.gear = "Dump body"; w.in = "Down"; w.out = "Tipped"; w.putOut = "TIP"; w.putIn = "LOWER"; w.gearSeconds = 16.0f; break;
     case Livery::Mixer: w.gear = "Chute"; w.in = "Folded"; w.out = "Out"; w.putOut = "SWING OUT"; w.putIn = "FOLD"; w.gearSeconds = 9.0f; break;
+    case Livery::ArmyApc: w.gear = "Door ram"; w.in = "Up"; w.out = "Out"; w.putOut = "LOWER"; w.putIn = "RAISE"; w.gearSeconds = 6.0f; break;
     case Livery::Army: w.rear = "Tailgate"; w.gear = "Roof hatch"; w.in = "Closed"; w.out = "Open"; w.putOut = "OPEN"; w.putIn = "CLOSE"; w.gearSeconds = 3.0f; w.powered = false; break;
     case Livery::BoomTruck: w.gear = "Crane"; w.in = "Stowed"; w.out = "Up"; w.putOut = "SET UP"; w.putIn = "STOW"; w.gearSeconds = 40.0f; break;
     case Livery::Garbage: w.rear = "Tailgate"; w.rearSeconds = 14.0f; w.gear = "Packer"; w.in = "Ready"; w.out = "Packed"; w.putOut = "PACK"; w.putIn = "BACK"; w.gearSeconds = 12.0f; break;

@@ -23,7 +23,7 @@
  "roofFront": 2.0244,
  "roofBack": 3.7376,
  "backlightBase": 4.3657,
- "tumblehome": 0.6401,
+ "tumblehome": 0.6402,
  "twoDoors": false,
  "driverHips": [
   0.385,
@@ -120,9 +120,9 @@
   0.059
  ],
  "triangles": {
-  "LOD0": 921330,
-  "LOD1": 175275,
-  "LOD2": 48317,
+  "LOD0": 921609,
+  "LOD1": 175358,
+  "LOD2": 49171,
   "LOD3": 4926
  }
 }

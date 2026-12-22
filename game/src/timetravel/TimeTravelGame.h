@@ -88,7 +88,7 @@ public:
     // The car as it is this frame, without its body (main.cpp draws that like any car's). False: it has no
     // model of its own here, so its wheels need drawing too.
     bool drawParts(const Car& car, const glm::vec3& position, const glm::quat& rotation, const glm::vec4& paint, float blend,
-                   float distance, std::vector<redline::MeshInstance>& out) const;
+                   float distance, std::vector<redline::MeshInstance>& out, bool open = false) const;
 
     float carriedKg() const { return m_carriedKg; }
     bool carryingCore() const { return m_carryingCore; }

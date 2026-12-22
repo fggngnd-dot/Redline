@@ -978,7 +978,7 @@ std::vector<CarDesign> makeCatalogue()
         d.spokes = 6;
         d.rimColor = {0.16f, 0.18f, 0.12f};
         d.rimRoughness = 0.8f;
-        d.physics.mass = 8800.0f;
+        d.physics.mass = 7900.0f;
         d.physics.engineTorque = 1700.0f;
         d.physics.drive = DriveLayout::AllWheel;
         d.physics.centerOfMassHeight = 0.85f;

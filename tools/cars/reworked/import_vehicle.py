@@ -234,6 +234,9 @@ def main():
     seats = list(info.get("redline", {}).get("seats", {}).values())
     for k, lv in enumerate(levels):  # the game draws fronts only: nothing may be inside out
         did = facing.face_out({n: v for n, v in lv.items() if not is_wheel(n)}, seats=seats, double=k < 3)  # (nobody sees the inside of the far model)
+        c = facing.panes_out({n: v for n, v in lv.items() if not is_wheel(n)}, seats)
+        if c:
+            did["turned panes"] = c
         for w in sorted({hub(n) for n in lv if is_wheel(n)}):  # (each wheel is looked at by itself, all round)
             for what, c in facing.face_out({n: v for n, v in lv.items() if hub(n) == w}, 6000, double=k < 3).items():
                 did[what] = did.get(what, 0) + c

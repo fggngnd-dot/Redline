@@ -674,7 +674,7 @@ glm::vec3 TimeTravelGame::fuelPort(const Car& car) const
 }
 
 bool TimeTravelGame::drawParts(const Car& car, const glm::vec3& position, const glm::quat& rotation, const glm::vec4& paint, float blend,
-                               float distance, std::vector<redline::MeshInstance>& out) const
+                               float distance, std::vector<redline::MeshInstance>& out, bool open) const
 {
     if (!m_parts.ready())
         return false;
@@ -689,9 +689,10 @@ bool TimeTravelGame::drawParts(const Car& car, const glm::vec3& position, const 
                                                          (glm::mix(car.previousWheels[i].position, car.wheels[i].position, blend) -
                                                           glm::mix(car.previous.position, car.current.position, blend)));
     look.fold = hover.fold();
-    look.hatch = m_hatch * m_hatch * (3.0f - 2.0f * m_hatch);
+    look.hatch = open ? 1.0f : std::max(m_hatch * m_hatch * (3.0f - 2.0f * m_hatch), car.controls.trunk());
+    look.hood = open ? 1.0f : car.controls.hood();
     look.distance = distance;
-    look.doors = {car.door[0], car.door[1]};
+    look.doors = {open ? 1.0f : car.door[0], open ? 1.0f : car.door[1]};
     look.circuits = &circuits;
     look.lever = m_lever * m_lever * (3.0f - 2.0f * m_lever);
     m_parts.draw(look, out);

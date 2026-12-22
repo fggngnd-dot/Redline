@@ -50,10 +50,13 @@ PLANS = {
     # A troop carrier: the canvas flap up, the tailgate down on its stays; the roof hatch open and its ring turned to the side.
     "ardent_troop_carrier": {BACK: [("canvas_flap", 0, .5, .95), ("tailgate", .3, 1, 1)],
                              GEAR: [("hatch_roof_L", 0, .6, 1), ("hatch_roof_R", .1, .7, 1), ("gun_ring", .6, 1, .3)]},
+    # An armoured car: its door ram comes down level and slides out; the turret looks round to the side with its hatch up.
+    "bastion_rampart": {BACK: [("door_back_L", 0, .8, 1), ("door_back_R", .1, .9, 1)],
+                        GEAR: [("ram", 0, .5, 90 / 95), ("ram_extension", .5, .8, 1), ("turret", .3, 1, .25), ("hatch_roof", .3, .8, .95)]},
 }
 # Turns for as long as its control is out: turns a second.
 SPIN = {"cone": .25, "auger_L": 1.5, "auger_R": -1.5, "spinner": 4.0, "broom_main": 2.2, "broom_side_L": 1.6, "broom_side_R": -1.6, "drum": -.2, "roller_L": -1.416, "roller_R": -1.416}
-FAR = {("livetruck", GEAR), ("melty", GEAR), ("patcher", GEAR), ("plow", GEAR), ("schoolbus", GEAR), ("sweeper", BACK), ("sweeper", GEAR), ("packer", BACK), ("packer", GEAR), ("vanguard", GEAR), ("ironhead_quarry_dump", GEAR), ("stonebridge_mixer_10", GEAR), ("liftway_40_boom", GEAR)}  # seen from down the street
+FAR = {("livetruck", GEAR), ("melty", GEAR), ("patcher", GEAR), ("plow", GEAR), ("schoolbus", GEAR), ("sweeper", BACK), ("sweeper", GEAR), ("packer", BACK), ("packer", GEAR), ("vanguard", GEAR), ("ironhead_quarry_dump", GEAR), ("stonebridge_mixer_10", GEAR), ("liftway_40_boom", GEAR), ("bastion_rampart", GEAR)}  # seen from down the street
 
 
 def turn(axis, a):

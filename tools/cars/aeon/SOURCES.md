@@ -2,6 +2,8 @@
 
 The car (`assets/cars/aeon/`) is drawn by the scripts in this folder with Blender. There are no downloaded models, textures or fonts beyond Blender's own, and nothing from an AI image or 3D generator. The badge, name (AEON) and plate are made up; no real maker's marks are used. Reference photos were only looked at and measured, and none are stored here.
 
+The model now in the game was rebuilt to the same drawings and measurements at 850,000 triangles (`tools/cars/reworked/import_hourglass.py` brings it in), with a hood that opens. The scripts here are the first version's; running them overwrites the new one.
+
 ## Shape
 - GM Advanced Design UK's Corvette concept, 2025: proportions, wheel sizes, split screen on a central spine, gullwing doors, side tunnels, dorsal fins. https://news.gm.com/home.detail.html/Pages/news/us/en/2025/apr/0407-uk-gm-advanced-design-studio.html
 - More views: https://www.supercars.net/blog/breaking-new-gm-corvette-concept/ , https://www.topgear.com/car-news/usa/official-incredible-new-corvette-concept-previews-next-gen-us-supercar , https://www.cardesignnews.com/cars/gms-uk-studio-reveals-first-major-project-an-electric-corvette-concept/475569

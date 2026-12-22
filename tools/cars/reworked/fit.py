@@ -65,6 +65,9 @@ def measure(key, info, pieces, near, shift):
     # The windscreen and back window on the centre line, by which way they face; side glass for the belt line.
     mid = (np.abs(G[:, 0]) < .25) & (G[:, 1] > .5 * H)
     screen, back = G[mid & (GN[:, 2] > .25)], G[mid & (GN[:, 2] < -.12) & (G[:, 2] < 0)]
+    if len(screen):  # (the inner face of the back window looks forward too: only the pane that starts at the front)
+        z = -np.sort(-screen[:, 2]); gap = np.flatnonzero(z[:-1] - z[1:] > .35)
+        screen = screen[screen[:, 2] >= (z[gap[0]] if len(gap) else z[-1])]
     side = [p.arrays()[0] for k, p in near.items() if k.startswith(("glass_door_front", "glass_gear_door_front"))]
     side = np.concatenate(side) if side else G[(np.abs(G[:, 0]) > .4 * W) & (G[:, 2] > at["steering_wheel"][2] - 1) & (G[:, 2] < at["steering_wheel"][2])]  # (a bus driver has no door)
     if not len(side):  # an open car without side windows: the top of its door

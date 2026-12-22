@@ -20,8 +20,8 @@
  "deckHeight": 3.0421,
  "tailHeight": 2.7171,
  "windshieldBase": 2.0988,
- "roofFront": 3.4307,
- "roofBack": 3.7307,
+ "roofFront": 2.3046,
+ "roofBack": 3.1705,
  "backlightBase": 3.5205,
  "tumblehome": 0.8012,
  "twoDoors": true,
@@ -89,7 +89,7 @@
  ],
  "triangles": {
   "LOD0": 802414,
-  "LOD1": 136002,
+  "LOD1": 83061,
   "LOD2": 28922,
   "LOD3": 3088
  }

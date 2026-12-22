@@ -27,7 +27,7 @@
   Brawler Pursuit police car (its roof bar's own lamps flash), the Varenna Fulmine (its doors swing up), the Garland G-650 rollback,
   the ComEdy bucket truck, the Overland 590 sleeper tractor and its box trailer, tanker and flatbed, and the city's
   working trucks and vans: school bus, street sweeper, snow plow, pothole patcher, refuse packer, fire pumper, ambulance,
-  kennel van, removal van, mail truck, Mister Melty's ice cream van, the four stations' news trucks and the contractors' dump truck, concrete mixer and boom truck, and the National Guard's Ardent troop carrier.
+  kennel van, removal van, mail truck, Mister Melty's ice cream van, the four stations' news trucks and the contractors' dump truck, concrete mixer and boom truck, and the National Guard's Ardent troop carrier and Bastion Rampart armoured car (its door ram, turret and roof hatch work).
   Their equipment works on its own joints from two tiles in the vehicle menu, back doors and equipment: the plow and its
   wing drop, the brooms swing out and spin, the packer packs and lifts its tailgate, the mast or dish goes up, the bus
   swings out its stop arm (its red lamps flash), the arrow board, ladder rack, kennels and serving window open, the dump body tips on its ram, the mixer's drum turns and its chute unfolds, the
@@ -40,6 +40,9 @@
   the bucket truck's booms, rams and outriggers do the line crews' work (`city/Boom.h`; `--drive 15 --boom-up 1` shows it),
   the rollback's bed slides back and tips its tail to the road from the vehicle menu's **Bed** tile (stopped, engine on),
   taking a car on its deck with it, and `--semi 0|1|2 --drop-trailer` leaves the trailer standing by the tractor.
+- **The time car**, the Aeon Hourglass: 850,000 triangles up close, gullwing doors, a hood and reactor lid that open, wheels that
+  fold flat into thrusters, a keypad and lever you press, and either of its two reactors (`timetravel/TimeCarParts.cpp`,
+  `tools/cars/reworked/import_hourglass.py`).
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats) are built in
   Blender by `tools/cars/period/build_period_car.py` from the measurements in `models.py`;

@@ -1,7 +1,7 @@
 {
  "key": "buckettruck",
  "length": 9.4939,
- "width": 2.5,
+ "width": 2.4998,
  "roofHeight": 2.3379,
  "frontOverhang": 1.1369,
  "wheelbase": 5.3,
@@ -20,8 +20,8 @@
  "deckHeight": 2.6089,
  "tailHeight": 1.3044,
  "windshieldBase": 1.7046,
- "roofFront": 3.0162,
- "roofBack": 3.3162,
+ "roofFront": 2.1401,
+ "roofBack": 2.8502,
  "backlightBase": 3.2002,
  "tumblehome": 0.6181,
  "twoDoors": true,
@@ -159,7 +159,7 @@
  },
  "triangles": {
   "LOD0": 886574,
-  "LOD1": 149172,
+  "LOD1": 141368,
   "LOD2": 37696,
   "LOD3": 4588
  }

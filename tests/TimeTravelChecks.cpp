@@ -460,6 +460,7 @@ void model()
     check(std::abs(d.length - s.length) < 0.01f && std::abs(d.width - s.width) < 0.01f && std::abs(d.roofHeight - s.height) < 0.01f, "the same size there");
     check(std::abs(d.wheelbase - (s.frontAxleZ - s.rearAxleZ)) < 0.01f, "the same wheelbase", d.wheelbase);
     const CarModelData m = buildCarModel(d);
+    check(s.hood.degrees > 30.0f && s.hatch.degrees > 30.0f && s.doorLeft.degrees > 30.0f, "its doors, hood and reactor lid open", s.hood.degrees);
     check(m.body.indices.size() > 300000, "its own body", double(m.body.indices.size() / 3));
     float lowest = 1e9f, flattest = 1.0f, out = 0.0f;
     const float height = HoverDrive::kHoverHeight;

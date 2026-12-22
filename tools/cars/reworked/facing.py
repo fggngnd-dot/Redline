@@ -83,6 +83,46 @@ def face_out(pieces, rays=120000, seats=(), double=True):
     return did
 
 
+def panes_out(pieces, seats=(), rays=40):
+    """Window glass is a single sheet, and the game draws its front only: every pane is turned to face the open air,
+    in place. It looks which side of a pane sees more of it past everything solid; where both see as much (an open
+    car's windscreen) the front is the side away from the seats. The triangles turned."""
+    import bpy  # noqa: F401 (it brings mathutils)
+    from mathutils.bvhtree import BVHTree
+    prims = [(n, i, "glass" in m["name"]) for n, (_, pr) in pieces.items() for i, (_, _, T, m) in enumerate(pr) if len(T)]
+    solid = [pieces[n][1][i] for n, i, clear in prims if not clear]
+    if not solid:
+        return 0
+    start = np.cumsum([0] + [len(p[0]) for p in solid])
+    tree = BVHTree.FromPolygons(np.concatenate([p[0] for p in solid]).tolist(), np.concatenate([p[2] + s for p, s in zip(solid, start)]).tolist(), all_triangles=True)
+    r = np.random.default_rng(4); eyes = np.asarray(seats, float).reshape(-1, 3) + (0, 0.65, 0.05); turned = 0
+
+    def sky(at, way):  # the share of the sight lines from a spot, all round a direction, that meet nothing
+        d = r.normal(size=(rays, 3)); d /= np.linalg.norm(d, axis=1)[:, None]; d[d @ way < 0] *= -1
+        return np.mean([tree.ray_cast((at + 0.004 * way).tolist(), q.tolist())[0] is None for q in d])
+
+    for n, i, clear in prims:
+        if not clear:
+            continue
+        P, N, T, m = pieces[n][1][i]; who, k, _ = shells(P, T); q = P[T].astype(float)
+        g = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]) / 2; area = np.linalg.norm(g, axis=1); flip = np.zeros(k, bool)
+        for s in range(k):
+            mine = np.flatnonzero(who == s); size = area[mine].sum(); net = g[mine].sum(0)
+            if size < 0.002 or np.linalg.norm(net) < 0.5 * size:  # a speck, or a pane with both its faces
+                continue
+            some = r.choice(mine, 10, p=area[mine] / size); ways = [g[t] / area[t] for t in some]
+            ahead, behind = (np.mean([sky(q[t].mean(0), f * w) for t, w in zip(some, ways)]) for f in (1, -1))
+            flip[s] = behind > ahead
+            if len(eyes) and size > 0.05 and (flip[s] or abs(ahead - behind) < 0.12):  # (nor does a window behind a shutter turn in)
+                c = (q[mine].mean(1) * area[mine][:, None]).sum(0) / size
+                flip[s] = net @ (c - eyes[np.argmin(np.linalg.norm(eyes - c, axis=1))]) < 0
+        turn = flip[who]
+        if turn.any():
+            T2 = T.copy(); own, inv = np.unique(T[turn][:, ::-1], return_inverse=True); T2[turn] = inv.reshape(-1, 3) + len(P)
+            pieces[n][1][i] = (np.concatenate([P, P[own]]), np.concatenate([N, -N[own]]), T2, m); turned += int(turn.sum())
+    return turned
+
+
 def tyre_faces_out(prims, centre):
     """The share of the tread's area, on the outside of the wheel (a rough far wheel has few faces: then its outer half), that faces outward."""
     q = np.concatenate([P[T] for P, _, T, _ in prims]) - centre

@@ -1,7 +1,7 @@
 {
  "key": "rollback",
  "length": 8.9358,
- "width": 2.506,
+ "width": 2.3951,
  "roofHeight": 2.3379,
  "frontOverhang": 1.1358,
  "wheelbase": 5.2,
@@ -20,10 +20,10 @@
  "deckHeight": 1.1999,
  "tailHeight": 1.1999,
  "windshieldBase": 1.7035,
- "roofFront": 3.0748,
- "roofBack": 3.3748,
+ "roofFront": 2.139,
+ "roofBack": 2.8491,
  "backlightBase": 3.1991,
- "tumblehome": 0.6153,
+ "tumblehome": 0.6438,
  "twoDoors": true,
  "driverHips": [
   0.46,
