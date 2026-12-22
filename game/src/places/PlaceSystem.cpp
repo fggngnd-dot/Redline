@@ -803,17 +803,35 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
                 part = -1;
         }
     }
+    // Looking at a seat with a drawer under it (a sleeper sofa), he sits; the drawer opens by its front.
+    if (part >= 0 && in.viewDir.y < -0.05f && bestPiece->moving[size_t(part)].node.find("lid") == std::string::npos) {
+        const furniture::MovingPart& under = bestPiece->moving[size_t(part)];
+        const glm::vec3 from = back * (eye - best->position), dir = back * in.viewDir;
+        for (const furniture::Seat& s : bestPiece->seats) {
+            const glm::vec3 on = from + dir * ((s.position.y - from.y) / dir.y);
+            if (under.lumens <= 0.0f && under.hi.y < s.position.y && from.y > s.position.y
+                && std::abs(on.x - s.position.x) < 0.28f && std::abs(on.z - s.position.z) < 0.28f) {
+                part = -1;
+                break;
+            }
+        }
+    }
     if (part < 0 && bestPiece->seats.empty())
         return;
     if (part < 0) {
-        // The seat nearest to him.
+        // The seat he looks at (a pit sofa has them two deep), or else the one nearest to him.
         const glm::quat turn = glm::angleAxis(best->yaw, glm::vec3(0, 1, 0));
         int seat = 0;
         float nearest = 1e9f;
+        const glm::vec3 from = back * (eye - best->position), dir = back * in.viewDir;
         for (size_t k = 0; k < bestPiece->seats.size(); ++k) {
             const float d = flatDistance(me, best->position + turn * bestPiece->seats[k].position);
-            if (d < nearest) {
-                nearest = d;
+            const glm::vec3& at = bestPiece->seats[k].position;
+            const glm::vec3 on = from + dir * (dir.y < -0.05f ? (at.y - from.y) / dir.y : 0.0f);
+            const float aimed = dir.y < -0.05f && from.y > at.y ? glm::length(glm::vec2(on.x - at.x, on.z - at.z)) : 1e9f;
+            const float score = aimed < 0.45f ? aimed - 100.0f : d;
+            if (score < nearest) {
+                nearest = score;
                 seat = int(k);
             }
         }

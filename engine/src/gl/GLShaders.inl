@@ -3137,7 +3137,10 @@ void main()
     float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * screen);
     if (radiusPx < 1.0) { fragColor = vec4(1.0); return; }
     radiusPx = min(radiusPx, 160.0);
-    float noise = hash12(gl_FragCoord.xy);
+    // A 4x4 pattern the blur cancels exactly (see aoPattern in D3D12Shaders.inl).
+    ivec2 cell = ivec2(gl_FragCoord.xy) & 3;
+    int k16 = (((cell.x + cell.y) & 3) << 2) + cell.x;
+    float noise = fract(float((k16 * 7) & 15) / 16.0 + 0.03125);
     float spin = noise * 3.14159265;
     const int kSlices = 2, kSteps = 6;
     float visibility = 0.0;
@@ -3200,6 +3203,7 @@ void main()
             vec2 uv = vUv + vec2(x, y) * uTexel;
             float d = texture(uSurface, uv).w;
             float w = 1.0 / (1.0 + abs(d - d0) * 8.0 / max(d0, 0.5));
+            w *= (abs(x) == 2 ? 0.5 : 1.0) * (abs(y) == 2 ? 0.5 : 1.0);
             sum += texture(uAo, uv).r * w;
             weight += w;
         }

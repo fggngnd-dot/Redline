@@ -294,13 +294,19 @@ const char* MovingPart::action(bool opened) const
     const auto is = [&](const char* word) { return node.find(word) != std::string::npos; };
     if (lumens > 0.0f && !openWords.empty())
         return (opened ? shutWords : openWords).c_str();
+    if (lumens > 0.0f && is("clock"))
+        return nullptr; // (an oven's clock is always on)
+    if (lumens > 0.0f && (is("ember") || is("fire")))
+        return opened ? "put the fire out" : "light the fire";
+    if (lumens > 0.0f && is("flame"))
+        return opened ? "blow the candles out" : "light the candles";
     if (lumens > 0.0f)
         return is("screen") ? (opened ? "switch it off" : "switch it on") : (opened ? "switch the lamp off" : "switch the lamp on");
     if (seat >= 0 || tips >= 0 || open == closed)
         return nullptr;
     if (!openWords.empty() && !swivels())
         return (opened ? shutWords : openWords).c_str();
-    if (is("swivel") || is("wheel") || is("castor") || is("seat"))
+    if (is("swivel") || is("wheel") || is("castor") || (is("seat") && !is("lid")))
         return nullptr;
     if (is("mirror"))
         return opened ? "tilt the mirror back" : "tilt the mirror";
