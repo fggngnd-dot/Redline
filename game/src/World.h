@@ -367,9 +367,12 @@ private:
     };
     DistrictKind styleOf(const BlockInfo* in) const;
     void claimLandmark(LandmarkPlacement p, glm::vec2 size); // the blocks under its footprint
+    void cityEdges(); // a state city's loose blocks dropped, its edge thinned (classifyBlocks)
 public:
     // A neighbour state's city quarter at p ("Downtown", "The Levee"...), or null.
     const char* cityQuarter(glm::vec2 p) const;
+    // A neighbour state's city block's style (its DistrictKind as an int), or -1.
+    int cityStyle(glm::vec2 p) const;
 private:
     bool cityBlock(glm::vec2 c, BlockInfo& b) const; // a neighbour state's city: this block's part in it
     struct Strip {

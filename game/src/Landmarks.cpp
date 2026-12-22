@@ -731,13 +731,95 @@ void shoulderField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
 // top, standing on the levee's lawn with a walk to each leg. The curve is the real arch's
 // published formula (Gateway Arch, y = 693.8597 - 68.7672 cosh(0.0100333 x), in feet; nps.gov
 // "Mathematics of the Gateway Arch"), turned to metres; the arch itself is our own model.
-void riverArch(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+// A sternwheel riverboat moored along the bank: a white two-deck cabin on a flat hull, a pilot
+// house, twin black stacks and the red paddle wheel at the stern. `at` is its middle on the
+// water, `along` the way it lies.
+void riverboat(MeshBuilder& mb, glm::vec3 at, glm::vec2 along, float length, bool far)
+{
+    const glm::vec3 a{along.x, 0.0f, along.y}, s{-along.y, 0.0f, along.x};
+    const float half = length * 0.5f, beam = length * 0.2f;
+    auto box = [&](float u0, float u1, float v0, float v1, float y0, float y1, glm::vec3 col, Material m) {
+        const glm::vec3 p[8] = {at + a * u0 + s * v0 + glm::vec3(0, y0, 0), at + a * u1 + s * v0 + glm::vec3(0, y0, 0),
+                                at + a * u1 + s * v1 + glm::vec3(0, y0, 0), at + a * u0 + s * v1 + glm::vec3(0, y0, 0),
+                                at + a * u0 + s * v0 + glm::vec3(0, y1, 0), at + a * u1 + s * v0 + glm::vec3(0, y1, 0),
+                                at + a * u1 + s * v1 + glm::vec3(0, y1, 0), at + a * u0 + s * v1 + glm::vec3(0, y1, 0)};
+        mb.quad(p[4], p[7], p[6], p[5], col, m); // top
+        mb.quad(p[0], p[1], p[5], p[4], col, m);
+        mb.quad(p[1], p[2], p[6], p[5], col, m);
+        mb.quad(p[2], p[3], p[7], p[6], col, m);
+        mb.quad(p[3], p[0], p[4], p[7], col, m);
+    };
+    const glm::vec3 white{1.25f, 1.24f, 1.2f}, red{0.55f, 0.08f, 0.07f}, black{0.06f, 0.06f, 0.07f};
+    box(-half, half, -beam, beam, -0.8f, 0.9f, glm::vec3(0.85f), Material::Metal);                 // hull
+    box(-half * 0.75f, half * 0.85f, -beam * 0.92f, beam * 0.92f, 0.9f, 3.6f, white, Material::Plain); // main deck
+    box(-half * 0.55f, half * 0.6f, -beam * 0.8f, beam * 0.8f, 3.6f, 6.2f, white, Material::Plain);  // texas deck
+    box(half * 0.1f, half * 0.35f, -beam * 0.35f, beam * 0.35f, 6.2f, 8.4f, white, Material::Plain);  // pilot house
+    box(-half * 0.8f, -half * 0.75f, -beam * 0.95f, beam * 0.95f, 3.55f, 3.75f, red, Material::Plain); // trim
+    for (float v : {-0.45f, 0.45f})
+        box(half * 0.42f, half * 0.47f, beam * v - 0.6f, beam * v + 0.6f, 6.2f, 14.0f, black, Material::Metal); // stacks
+    // The paddle wheel: buckets round an axle across the stern.
+    const float r = 3.4f;
+    const glm::vec3 hub = at - a * (half + r * 0.9f) + glm::vec3(0, 1.4f, 0);
+    const int buckets = far ? 6 : 14;
+    for (int i = 0; i < buckets; ++i) {
+        const float t = float(i) / float(buckets) * 2.0f * kPi;
+        const glm::vec3 dir = a * std::cos(t) + glm::vec3(0, std::sin(t), 0);
+        const glm::vec3 o = hub + dir * r * 0.55f;
+        const glm::vec3 lo = o - dir * r * 0.45f, hi = o + dir * r * 0.45f;
+        mb.quad(lo - s * beam * 0.85f, lo + s * beam * 0.85f, hi + s * beam * 0.85f, hi - s * beam * 0.85f, red, Material::Plain);
+        mb.quad(hi - s * beam * 0.85f, hi + s * beam * 0.85f, lo + s * beam * 0.85f, lo - s * beam * 0.85f, red, Material::Plain);
+    }
+}
+
+void riverArch(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, bool far)
 {
     const glm::vec2 c = (l.min + l.max) * 0.5f;
     lawn(mb, l.min, l.max, k + 0.01f);
     mb.texture = surfaces().sidewalk;
     mb.quadXZ(l.min.x, c.y - 3.0f, l.max.x, c.y + 3.0f, k + 0.03f, glm::vec3(1.0f), redline::Material::Concrete);
+    // The walk on the arch's axis, from the city side down to the river.
+    mb.quadXZ(c.x - 4.0f, l.min.y, c.x + 4.0f, l.max.y, k + 0.035f, glm::vec3(1.0f), redline::Material::Concrete);
     mb.texture = -1;
+    // Which way the river is, and the grand stairs down the levee to it (the real arch's grounds
+    // meet the riverfront by a broad flight of steps), then a riverboat or two along the wharf.
+    const RiverInfo ri = w.island().river(c);
+    if (ri.halfWidth > 0.0f) {
+        glm::vec2 n(-ri.direction.y, ri.direction.x);
+        if (w.island().river(c + n * 20.0f).distance > ri.distance)
+            n = -n; // (towards the water)
+        const float edge = n.y < 0.0f ? l.min.y : l.max.y, sgn = n.y < 0.0f ? -1.0f : 1.0f;
+        const float drop = std::max(0.4f, k - std::max(w.groundHeight({c.x, edge + sgn * 14.0f}), kWaterLevel + 0.4f));
+        const int steps = std::max(3, int(drop / 0.16f));
+        mb.texture = surfaces().concrete;
+        for (int i = 0; i < steps; ++i) {
+            const float z0 = edge + sgn * (14.0f * float(i) / float(steps)), z1 = edge + sgn * (14.0f * float(i + 1) / float(steps));
+            const float top = k - drop * float(i + 1) / float(steps);
+            mb.box({c.x - 30.0f, top - 1.5f, std::min(z0, z1)}, {c.x + 30.0f, top, std::max(z0, z1)}, glm::vec3(0.95f, 0.93f, 0.88f),
+                   Material::Concrete, true);
+        }
+        mb.texture = -1;
+        const glm::vec2 water = c + n * (ri.distance - ri.halfWidth * 0.55f);
+        const glm::vec2 along = glm::normalize(ri.direction);
+        // Clear of the bridges (the city's through streets: every eighth line, World::mergeTownBlocks).
+        auto clear = [&](glm::vec2 p, float len) {
+            for (int line = 0; line < w.blocksPerSide(); line += 8) {
+                const float x = w.origin().x + float(line + 4) * w.pitch() + w.roadWidth() * 0.5f;
+                const float z = w.origin().y + float(line + 4) * w.pitch() + w.roadWidth() * 0.5f;
+                if (std::abs(p.x - x) < len * 0.5f + 25.0f || std::abs(p.y - z) < len * 0.5f + 25.0f)
+                    return false;
+            }
+            return true;
+        };
+        int moored = 0;
+        for (float t : {-50.0f, 60.0f, -110.0f, 120.0f, -170.0f, 180.0f, -240.0f, 250.0f}) {
+            const float len = moored == 0 ? 62.0f : 48.0f;
+            const glm::vec2 p = water + along * t;
+            if (moored < 2 && clear(p, len)) {
+                riverboat(mb, {p.x, kWaterLevel, p.y}, moored == 0 ? along : -along, len, far);
+                ++moored;
+            }
+        }
+    }
     constexpr float kFt = 0.3048f;
     auto curve = [](float xm) { return kFt * (693.8597f - 68.7672f * std::cosh(0.0100333f * xm / kFt)); };
     const float span = 299.2239f * kFt; // half the span at the ground: where the curve meets it
@@ -804,7 +886,7 @@ void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, 
     case LandmarkId::WrigglyField: wrigglyField(mb, l, k, far); break;
     case LandmarkId::ShoulderField: shoulderField(mb, l, k, far); break;
     case LandmarkId::KaskawPoint: nuclear::buildPlant(mb, w, l, far); break;
-    case LandmarkId::RiverArch: riverArch(mb, l, k, far); break;
+    case LandmarkId::RiverArch: riverArch(mb, w, l, k, far); break;
     default: break;
     }
     mb.texture = -1;

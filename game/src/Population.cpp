@@ -370,8 +370,10 @@ PopDistrict popDistrict(const World& world, glm::vec2 p)
     const BlockKind bk = world.blockKind(world.blockX(p.x), world.blockZ(p.y));
     if (bk == BlockKind::Park || bk == BlockKind::Shore)
         return PopDistrict::Park;
-    if (const District* d = world.districtAt(p)) {
-        switch (d->kind) {
+    const District* d = world.districtAt(p);
+    const int style = d ? int(d->kind) : world.cityStyle(p); // (a state city's blocks: their own style)
+    if (style >= 0) {
+        switch (DistrictKind(style)) {
         case DistrictKind::Downtown: return PopDistrict::Downtown;
         case DistrictKind::Midrise: return PopDistrict::Midrise;
         case DistrictKind::Neighbour: return PopDistrict::Neighbour;

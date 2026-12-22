@@ -516,6 +516,7 @@ struct Massing {
     float height = 0.0f;
     bool glass = false;
     glm::vec3 color{1.0f};
+    glm::vec3 roof{1.0f}; // the roof's tint over the gravel texture (roofTint)
     struct Tier { glm::vec2 min, max; float y0, y1; };
     std::vector<Tier> tiers; // the main block, then any stepped-back upper parts
     float roofY = 0.0f;
@@ -654,6 +655,20 @@ void rollShape(Random& rng, const Lot& lot, float density, int& floors, bool& gl
     if (lot.front != Front::None) floors = springfield::frontLook(lot).floors;
 }
 
+// What a flat roof is covered in, as a tint over the pale gravel texture. From the air a real
+// city's roofs are mostly dark tar and bitumen, grey gravel and weathered membrane, with the odd
+// newer white one and a few rust-brown or green-grey ones, not a field of white.
+glm::vec3 roofTint(uint64_t seed)
+{
+    Random r(hashOf(seed, 0x500F));
+    const float u = r.unit(), v = r.range(0.9f, 1.08f);
+    if (u < 0.34f) return glm::vec3(0.30f, 0.30f, 0.32f) * v;  // tar and bitumen
+    if (u < 0.64f) return glm::vec3(0.62f, 0.60f, 0.57f) * v;  // grey gravel
+    if (u < 0.78f) return glm::vec3(0.56f, 0.44f, 0.38f) * v;  // weathered, rusty
+    if (u < 0.88f) return glm::vec3(0.46f, 0.50f, 0.47f) * v;  // green-grey membrane
+    return glm::vec3(0.95f, 0.95f, 0.93f);                    // a new white roof
+}
+
 Massing massingFor(const Lot& lot, float baseY, float density)
 {
     // Same random sequence as the original city, so streets keep their skyline.
@@ -663,6 +678,7 @@ Massing massingFor(const Lot& lot, float baseY, float density)
     m.height = kGroundH + float(m.floors - 1) * kFloorH + 0.6f;
     const float footprint = std::min(lot.x1 - lot.x0, lot.z1 - lot.z0);
     m.color = pick(rng, kGlassTints);
+    m.roof = roofTint(lot.seed);
 
     float roofY = baseY + m.height;
     glm::vec2 rmin{lot.x0, lot.z0}, rmax{lot.x1, lot.z1};
@@ -926,7 +942,7 @@ void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng
     const float roofY = m.roofY;
     const Surfaces& s = surfaces();
     mb.texture = s.roofGravel;
-    mb.quadXZ(rmin.x + 0.2f, rmin.y + 0.2f, rmax.x - 0.2f, rmax.y - 0.2f, roofY + 0.06f, glm::vec3(1.0f), Material::Plain);
+    mb.quadXZ(rmin.x + 0.2f, rmin.y + 0.2f, rmax.x - 0.2f, rmax.y - 0.2f, roofY + 0.06f, m.roof, Material::Plain);
     const glm::vec2 rs = rmax - rmin;
     mb.texture = s.metal;
     if (rs.x > 6.0f && rs.y > 6.0f) {
@@ -1262,7 +1278,7 @@ void glassTower(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const M
                    style == TowerStyle::CurtainWall ? metal * 0.9f : stone, Material::Plain);
         }
         mb.texture = sf.roofGravel;
-        mb.quadXZ(t.min.x + 0.3f, t.min.y + 0.3f, t.max.x - 0.3f, t.max.y - 0.3f, t.y1 + 0.06f, glm::vec3(1.0f), Material::Plain);
+        mb.quadXZ(t.min.x + 0.3f, t.min.y + 0.3f, t.max.x - 0.3f, t.max.y - 0.3f, t.y1 + 0.06f, m.roof, Material::Plain);
     }
     // Plant room behind a louvred screen on the top roof.
     const glm::vec2 rs = m.roofMax - m.roofMin;
@@ -1385,8 +1401,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
         for (const Massing::Tier& t : m.tiers)
             mb.box({t.min.x, t.y0, t.min.y}, {t.max.x, t.y1, t.max.y}, m.color, Material::Glass);
         mb.texture = surfaces().roofGravel;
-        mb.quadXZ(m.roofMin.x + 0.3f, m.roofMin.y + 0.3f, m.roofMax.x - 0.3f, m.roofMax.y - 0.3f, m.roofY + 0.06f,
-                  glm::vec3(1.0f), Material::Plain);
+        // (Just over the cornice farRoofAndCornices puts round the tier, whose top would cover it.)
+        mb.quadXZ(m.roofMin.x + 0.3f, m.roofMin.y + 0.3f, m.roofMax.x - 0.3f, m.roofMax.y - 0.3f, m.roofY + 0.2f,
+                  m.roof, Material::Plain);
         mb.texture = -1;
         if (!far)
             rooftop(mb, m, f, rng);
@@ -1401,8 +1418,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
         for (const Massing::Tier& t : m.tiers)
             mb.box({t.min.x, t.y0, t.min.y}, {t.max.x, t.y1, t.max.y}, f.tint, Material::Facade);
         mb.texture = surfaces().roofGravel;
-        mb.quadXZ(m.roofMin.x + 0.3f, m.roofMin.y + 0.3f, m.roofMax.x - 0.3f, m.roofMax.y - 0.3f, m.roofY + 0.06f,
-                  glm::vec3(1.0f), Material::Plain);
+        // (Just over the cornice farRoofAndCornices puts round the tier, whose top would cover it.)
+        mb.quadXZ(m.roofMin.x + 0.3f, m.roofMin.y + 0.3f, m.roofMax.x - 0.3f, m.roofMax.y - 0.3f, m.roofY + 0.2f,
+                  m.roof, Material::Plain);
         mb.texture = -1;
         farRoofAndCornices(mb, m, f.tint, false, lot.seed);
         if (lot.front != Front::None)
@@ -1505,7 +1523,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
         // Roof of a lower tier (where the next tier steps back).
         if (!top) {
             mb.texture = surfaces().roofGravel;
-            mb.quadXZ(t.min.x, t.min.y, t.max.x, t.max.y, t.y1 + 0.03f, glm::vec3(1.0f), Material::Plain);
+            mb.quadXZ(t.min.x, t.min.y, t.max.x, t.max.y, t.y1 + 0.03f, m.roof, Material::Plain);
         }
     }
     rooftop(mb, m, f, rng, roofAccess);

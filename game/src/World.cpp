@@ -728,6 +728,12 @@ float World::townDensity(glm::vec2 p) const
     return std::clamp(d, 0.0f, 1.0f);
 }
 
+int World::cityStyle(glm::vec2 p) const
+{
+    const BlockInfo* in = info(blockX(p.x), blockZ(p.y));
+    return in ? in->style : -1;
+}
+
 const char* World::cityQuarter(glm::vec2 p) const
 {
     if (!neighbourState())
@@ -842,7 +848,61 @@ bool World::cityBlock(glm::vec2 c, BlockInfo& b) const
     }
     if (b.kind == BlockKind::Urban && b.style != int8_t(DistrictKind::Downtown) && rng.chance(0.05f))
         b.kind = BlockKind::Park; // a square here and there
+    if (b.style < 0)
+        b.style = int8_t(DistrictKind::Neighbour); // (a park: part of the city all the same)
     return true;
+}
+
+// A state city doesn't stop in a hard line of full blocks: a block standing out on its own (a
+// strip of low ground along the shore) is left as open country, and the blocks on the city's
+// edge (beside open ground, the bluffs or the water) thin out into loose houses on big yards
+// with their sheds and trees, while the warehouse blocks there stay yards and sheds.
+void World::cityEdges()
+{
+    const int n = blocksPerSide();
+    auto at = [&](int bx, int bz) -> BlockInfo* {
+        return bx >= 0 && bz >= 0 && bx < n && bz < n ? &m_blocks[size_t(bz) * size_t(n) + size_t(bx)] : nullptr;
+    };
+    auto inCity = [&](int bx, int bz) {
+        const BlockInfo* b = at(bx, bz);
+        return b && b->style >= 0;
+    };
+    auto around = [&](int bx, int bz) {
+        int k = 0;
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx)
+                k += (dx || dz) && inCity(bx + dx, bz + dz) ? 1 : 0;
+        return k;
+    };
+    // Twice: a strip two blocks wide is still a loose edge once its neighbours go.
+    for (int pass = 0; pass < 2; ++pass) {
+        std::vector<std::pair<int, int>> drop;
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx)
+                if (at(bx, bz)->style >= 0 && around(bx, bz) <= 3)
+                    drop.push_back({bx, bz});
+        for (auto [bx, bz] : drop) {
+            BlockInfo& b = *at(bx, bz);
+            b = BlockInfo{};
+            b.kind = BlockKind::Rural;
+        }
+    }
+    std::vector<std::pair<int, int>> edge;
+    for (int bz = 0; bz < n; ++bz)
+        for (int bx = 0; bx < n; ++bx) {
+            const BlockInfo& b = *at(bx, bz);
+            if (b.kind == BlockKind::Urban && b.style >= 0 && b.style != int8_t(DistrictKind::Downtown) && around(bx, bz) <= 6)
+                edge.push_back({bx, bz});
+        }
+    for (auto [bx, bz] : edge) {
+        BlockInfo& b = *at(bx, bz);
+        if (b.style == int8_t(DistrictKind::Industrial)) {
+            b.density = std::min(b.density, 0.3f);
+            continue;
+        }
+        b.style = int8_t(DistrictKind::Bungalow);
+        b.density = around(bx, bz) <= 4 ? 0.15f : 0.2f; // (World::planBlock leaves more unbuilt the thinner)
+    }
 }
 
 void World::classifyBlocks()
@@ -872,22 +932,25 @@ void World::classifyBlocks()
                                                            : BlockKind::Rural;
                 if (b.kind != BlockKind::Rural)
                     continue;
-                if (cityBlock(c, b))
-                    continue;
-                b.density = townDensity(c);
                 // A block a river cuts a corner off stays open ground: no square corner of
                 // houses standing out into the water.
                 bool wetCorner = false;
                 for (const glm::vec2 k : {blockMin(bx, bz), blockMin(bx, bz) + glm::vec2(m_s.blockSize),
                                           blockMin(bx, bz) + glm::vec2(m_s.blockSize, 0.0f), blockMin(bx, bz) + glm::vec2(0.0f, m_s.blockSize)}) {
                     const RiverInfo rk = m_island->river(k);
-                    wetCorner = wetCorner || rk.distance < rk.halfWidth + 6.0f;
+                    wetCorner = wetCorner || rk.distance < rk.halfWidth + 6.0f || m_island->shoreDistance(k) < 4.0f;
                 }
+                if (!wetCorner && cityBlock(c, b))
+                    continue;
+                b.kind = BlockKind::Rural;
+                b.style = -1;
+                b.density = townDensity(c);
                 if (b.density >= kUrbanThreshold && !wetCorner && std::abs(m_island->heightAt(c)) < 0.3f) {
                     Random rng(hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz)));
                     b.kind = (b.density < 0.85f && rng.chance(b.density < 0.3f ? 0.06f : 0.1f)) ? BlockKind::Park : BlockKind::Urban;
                 }
             }
+        cityEdges();
         for (size_t li = 0; li < m_landmarks.size(); ++li) {
             const LandmarkPlacement& l = m_landmarks[li];
             for (int bz = l.bz0; bz <= l.bz1; ++bz)

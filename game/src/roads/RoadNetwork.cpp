@@ -381,10 +381,16 @@ std::vector<RouteSpec> riverDrives(const World& world)
     static const char* const kNames[] = {"Front Street", "Water Street", "River Road", "Mill Street"};
     int k = 0;
     for (const Settlement& town : world.settlements()) {
-        if (town.isCity)
+        // A state's city has its riverfront on both banks (St. Lose: the wharf under the arch and
+        // the yards across the water); Shy Town's river streets are its own.
+        const bool city = town.isCity && town.radius > 0.0f && world.neighbourState();
+        if (town.isCity && !city)
             continue;
         const float reach = town.radius * 0.95f;
-        for (const Island::River& r : isl.rivers()) {
+        for (const Island::River& r : isl.rivers())
+        for (int bank = 0; bank < (city ? 2 : 1); ++bank) {
+            if (city && r.halfWidth < 60.0f)
+                break; // (only along its big river)
             // The river's line, every 40 m, while it's in town.
             std::vector<glm::vec2> in;
             std::vector<glm::vec2> best;
@@ -412,8 +418,13 @@ std::vector<RouteSpec> riverDrives(const World& world)
             glm::vec2 side(-along.y, along.x);
             if (glm::dot(town.centre - mid, side) < 0.0f)
                 side = -side;
+            if (city) {
+                // Bank 0: the right bank going downstream (World::cityBlock's downtown side).
+                const glm::vec2 right(-along.y, along.x);
+                side = bank == 0 ? right : -right;
+            }
             RouteSpec spec;
-            spec.shortName = kNames[k++ % 4];
+            spec.shortName = city ? (bank == 0 ? "Wharf Street" : "Ferry Street") : kNames[k++ % 4];
             spec.name = spec.shortName + " (" + town.name + ")";
             spec.kind = RouteKind::Highway;
             spec.lanesEachWay = 1;
